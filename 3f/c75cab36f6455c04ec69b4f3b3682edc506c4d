@@ -1,0 +1,40 @@
+engine/src/selftools.ts
+  s_4b96431d52a7fa::t_34a8baceb6e69f 3
+  s_4b96431d52a7fa::t_70de09b1f95c2b 47
+  s_4b96431d52a7fa::t_1eab50a97d6858 1-2,4-46,48-141
+engine/test/adapter.test.ts
+  s_4b96431d52a7fa::t_e8d191ac49ecae 1-111
+engine/test/fixtures/fake-claude.mjs
+  s_4b96431d52a7fa::t_e8d191ac49ecae 2-20
+  s_4b96431d52a7fa::t_34a8baceb6e69f 1
+engine/src/adapter/claude.ts
+  s_4b96431d52a7fa::t_1eab50a97d6858 1-145
+engine/src/brain.ts
+  s_4b96431d52a7fa::t_1eab50a97d6858 289-293
+engine/src/adapter/fake.ts
+  s_4b96431d52a7fa::t_e8d191ac49ecae 1-21
+engine/package.json
+  s_4b96431d52a7fa::t_a45dcb5c975a57 6-8,16-19
+engine/src/adapter/types.ts
+  s_4b96431d52a7fa::t_e8d191ac49ecae 1-14
+engine/test/selftools.test.ts
+  s_4b96431d52a7fa::t_e8d191ac49ecae 1-98
+engine/package-lock.json
+  s_4b96431d52a7fa::t_62a50e123df734 10-13,22-73,84-1186,1207-1263
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "3fc75cab36f6455c04ec69b4f3b3682edc506c4d",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}
