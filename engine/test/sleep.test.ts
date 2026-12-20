@@ -121,8 +121,8 @@ test("material holds the episodes since the last applied sleep and older memorie
   const m = gatherMaterial(x.db, x.c);
   assert.equal(m.since, T0 + HOUR);
   assert.deepEqual(m.episodes.map((e) => e.id), [x.e1, x.e2, x.e3]);
-  // two links out first, then the least recently used older memories
-  assert.deepEqual(m.distant.map((d) => d.id), [x.old2, x.old1, x.old3, x.near]);
+  // two links out first, then the least recently used older memories; beliefs are listed apart
+  assert.deepEqual(m.distant.map((d) => d.id), [x.old2, x.old3, x.near]);
   assert.ok(!m.distant.some((d) => [x.e1, x.e2, x.e3, x.dreamt].includes(d.id)));
   assert.ok(m.distant.length <= 5);
   assert.deepEqual(m.beliefs.map((b) => b.id), [x.old1]);
@@ -213,6 +213,12 @@ test("invalid replies change nothing", () => {
     JSON.stringify({ links: Array.from({ length: 21 }, () => ({ from: x.e1, to: x.e2, kind: "associated" })) }),
     JSON.stringify({ self: "x".repeat(2001) }),
     JSON.stringify({ links: [{ from: x.e1, to: x.dreamt, kind: "associated" }] }), // not in the material
+    JSON.stringify({ revisions: [{ id: x.old1, text: "x", why: "y", from: [x.old1] }] }),
+    JSON.stringify({ links: [{ from: x.e1, to: x.e3, kind: "associated" }], merges: [{ episodes: [x.e1, x.e2], text: "m" }] }),
+    JSON.stringify({ contradictions: [{ a: x.e3, b: x.e2 }], merges: [{ episodes: [x.e1, x.e2], text: "m" }] }),
+    JSON.stringify({ merges: [{ episodes: [x.e1, x.e1], text: "twice" }] }),
+    JSON.stringify({ merges: [{ episodes: [x.e1, x.e1, x.e2], text: "twice" }] }),
+    JSON.stringify({ beliefs: [{ text: "many", from: Array.from({ length: 101 }, () => x.e1) }] }),
     "[1,2]",
     "{" + " ".repeat(200_000) + "}",
   ];
@@ -235,7 +241,7 @@ test("a memory archived after the reply was read stops the whole apply", () => {
   assert.deepEqual(counts(x.db), before);
 });
 
-test("a link that already exists is left as it is", () => {
+test("a link that already exists keeps its weight and source, and only its last use moves", () => {
   const x = world();
   const m = gatherMaterial(x.db, x.c);
   const p = parseSleep(JSON.stringify({ links: [{ from: x.e1, to: x.near, kind: "associated" }] }), m);
@@ -244,6 +250,58 @@ test("a link that already exists is left as it is", () => {
   const l = x.db.prepare("SELECT weight, source_wake FROM links WHERE from_node = ? AND to_node = ?").get(x.e1, x.near) as any;
   assert.equal(l.weight, 0.9);
   assert.equal(l.source_wake, x.w1);
+  // only its last use moves
+  assert.equal((x.db.prepare("SELECT last_used_at FROM links WHERE from_node = ? AND to_node = ?").get(x.e1, x.near) as any).last_used_at, x.clock.now());
+});
+
+test("two revisions that come from each other are rejected", () => {
+  const x = world();
+  const b2 = x.brain.remember({ kind: "belief", text: "birds sing at dawn" }, x.w0).id;
+  const m = gatherMaterial(x.db, x.c);
+  const p = parseSleep(
+    JSON.stringify({
+      revisions: [
+        { id: x.old1, text: "a", why: "w", from: [b2] },
+        { id: b2, text: "b", why: "w", from: [x.old1] },
+      ],
+    }),
+    m,
+  );
+  assert.equal(p.ok, false);
+});
+
+test("a blank self means no change, and a rewritten self is recorded", () => {
+  const x = world();
+  const m = gatherMaterial(x.db, x.c);
+  const blank = parseSleep('{"self":"   "}', m);
+  assert.ok(blank.ok && blank.changes.self === null);
+  const p = parseSleep('{"self":" I watch the rain. "}', m);
+  assert.ok(p.ok);
+  applySleep(x.db, x.clock.now(), x.sl, p.changes);
+  assert.ok(x.db.prepare("SELECT 1 FROM changes WHERE subject = 'identity' AND action = 'rewritten' AND wake_id = ?").get(x.sl));
+});
+
+test("a contradiction already known adds no new change", () => {
+  const x = world();
+  const m = gatherMaterial(x.db, x.c);
+  const p = parseSleep(JSON.stringify({ contradictions: [{ a: x.e3, b: x.old1 }] }), m);
+  assert.ok(p.ok);
+  applySleep(x.db, x.clock.now(), x.sl, p.changes);
+  applySleep(x.db, x.clock.now(), x.sl, p.changes);
+  assert.equal((x.db.prepare("SELECT count(*) AS n FROM changes WHERE action = 'contradicts'").get() as any).n, 1);
+});
+
+test("sleep timing follows Berlin across the clock changes", () => {
+  const { c } = setup();
+  const b = { ...c, timeZone: "Europe/Berlin" };
+  const need = 21 * HOUR;
+  const at = (t: number) => due(b, { now: t, lastSleepAt: t - need });
+  // summer time from 29 March 2026: 22:00 there is 20:00 UTC
+  assert.equal(at(Date.UTC(2026, 2, 29, 20)), true);
+  assert.equal(at(Date.UTC(2026, 2, 29, 19)), false);
+  // winter time from 25 October 2026: 22:00 there is 21:00 UTC
+  assert.equal(at(Date.UTC(2026, 9, 25, 21)), true);
+  assert.equal(at(Date.UTC(2026, 9, 25, 20)), false);
 });
 
 test("a failure partway through apply rolls everything back", () => {

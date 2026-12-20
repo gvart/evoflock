@@ -94,14 +94,18 @@ export function gatherMaterial(db: DatabaseSync, _c: Config): Material {
     }
     frontier = next;
   }
+  const beliefs = (
+    db.prepare("SELECT * FROM nodes WHERE kind = 'belief' AND archived = 0 ORDER BY strength DESC, id LIMIT ?").all(MAX_BELIEFS) as Row[]
+  ).map(memory);
+  const listed = new Set(beliefs.map((b) => b.id));
   const distant: Memory[] = [];
   for (const [id] of [...far].sort((a, b) => b[1] - a[1])) {
     if (distant.length >= MAX_DISTANT) break;
     const r = node.get(id) as Row | undefined;
-    if (r && r.archived === 0 && r.created_at <= since) distant.push(memory(r));
+    if (r && !listed.has(id) && r.archived === 0 && r.created_at <= since) distant.push(memory(r));
   }
   if (distant.length < MAX_DISTANT) {
-    const skip = new Set(distant.map((d) => d.id));
+    const skip = new Set([...listed, ...distant.map((d) => d.id)]);
     const rest = db
       .prepare("SELECT * FROM nodes WHERE archived = 0 AND created_at <= ? ORDER BY COALESCE(last_used_at, created_at), id")
       .iterate(since) as Iterable<Row>;
@@ -111,9 +115,6 @@ export function gatherMaterial(db: DatabaseSync, _c: Config): Material {
     }
   }
 
-  const beliefs = (
-    db.prepare("SELECT * FROM nodes WHERE kind = 'belief' AND archived = 0 ORDER BY strength DESC, id LIMIT ?").all(MAX_BELIEFS) as Row[]
-  ).map(memory);
   const self = (db.prepare("SELECT text FROM identity ORDER BY version DESC LIMIT 1").get() as Row | undefined)?.text ?? null;
   return { since, episodes, distant, beliefs, self };
 }
@@ -170,7 +171,13 @@ const Reply = z.object({
     .max(20)
     .default([]),
   contradictions: z.array(z.object({ a: id, b: id })).max(10).default([]),
-  self: z.string().trim().min(1).max(MAX_SELF).nullable().default(null),
+  // a blank self means no change
+  self: z
+    .string()
+    .max(MAX_SELF)
+    .nullable()
+    .default(null)
+    .transform((s) => (s?.trim() ? s.trim() : null)),
 });
 
 function problem(ch: SleepChanges, m: Material): string | null {
@@ -193,7 +200,10 @@ function problem(ch: SleepChanges, m: Material): string | null {
     const u = unknown(b.from);
     if (u !== undefined) return `belief ${i}: memory ${u} is not one of the memories shown`;
   }
+  const revised = new Set(ch.revisions.map((r) => r.id));
   for (const [i, r] of ch.revisions.entries()) {
+    const own = r.from.find((f) => revised.has(f));
+    if (own !== undefined) return `revision ${i}: comes from memory ${own}, which is itself being revised`;
     if (!m.beliefs.some((b) => b.id === r.id)) return `revision ${i}: memory ${r.id} is not one of the beliefs shown`;
     if (r.from.length === 0) return `revision ${i}: says no memory it comes from`;
     const u = unknown(r.from);
@@ -203,11 +213,15 @@ function problem(ch: SleepChanges, m: Material): string | null {
     const u = unknown([l.from, l.to]);
     if (u !== undefined) return `link ${i}: memory ${u} is not one of the memories shown`;
     if (l.from === l.to) return `link ${i}: joins memory ${l.from} to itself`;
+    const gone = [l.from, l.to].find((x) => used.has(x));
+    if (gone !== undefined) return `link ${i}: memory ${gone} is folded into a merge`;
   }
   for (const [i, c] of ch.contradictions.entries()) {
     const u = unknown([c.a, c.b]);
     if (u !== undefined) return `contradiction ${i}: memory ${u} is not one of the memories shown`;
     if (c.a === c.b) return `contradiction ${i}: joins memory ${c.a} to itself`;
+    const gone = [c.a, c.b].find((x) => used.has(x));
+    if (gone !== undefined) return `contradiction ${i}: memory ${gone} is folded into a merge`;
   }
   return null;
 }
@@ -236,6 +250,8 @@ export function parseSleep(text: string, m: Material): { ok: true; changes: Slee
 // one transaction: any throw rolls everything back; writes nothing to the journal
 export function applySleep(db: DatabaseSync, now: number, wakeId: number, ch: SleepChanges): Record<string, number> {
   const node = db.prepare("SELECT * FROM nodes WHERE id = ?");
+  const archive = db.prepare("UPDATE nodes SET archived = 1, archived_at = ? WHERE id = ?");
+  const linked = db.prepare("SELECT 1 FROM links WHERE from_node = ? AND to_node = ? AND kind = 'contradicts'");
   const derive = db.prepare("INSERT OR IGNORE INTO derived_from (node_id, from_node, source_wake) VALUES (?, ?, ?)");
   const live = (nid: number): Row => {
     const r = node.get(nid) as Row | undefined;
@@ -267,7 +283,7 @@ export function applySleep(db: DatabaseSync, now: number, wakeId: number, ch: Sl
       for (const r of rows) {
         derive.run(merged, r.id, wakeId);
         upsertLink(db, { from: r.id, to: merged, kind: "part-of", at: now, wakeId, weight: SLEEP_LINK });
-        db.prepare("UPDATE nodes SET archived = 1, archived_at = ? WHERE id = ?").run(now, r.id);
+        archive.run(now, r.id);
         addChange(db, { at: now, wakeId, subject: "node", subjectId: String(r.id), action: "merged", detail: { into: merged } });
       }
     }
@@ -283,13 +299,15 @@ export function applySleep(db: DatabaseSync, now: number, wakeId: number, ch: Sl
     }
     for (const l of ch.links) upsertLink(db, { from: l.from, to: l.to, kind: l.kind, at: now, wakeId });
     for (const c of ch.contradictions) {
+      const known = linked.get(c.a, c.b);
       upsertLink(db, { from: c.a, to: c.b, kind: "contradicts", at: now, wakeId, weight: SLEEP_LINK });
-      addChange(db, { at: now, wakeId, subject: "link", subjectId: `${c.a}-${c.b}`, action: "contradicts" });
+      if (!known) addChange(db, { at: now, wakeId, subject: "link", subjectId: `${c.a}-${c.b}`, action: "contradicts" });
     }
     if (ch.self !== null) {
       db.prepare(
         "INSERT INTO identity (version, text, created_at, source_wake) VALUES ((SELECT COALESCE(MAX(version), 0) + 1 FROM identity), ?, ?, ?)",
       ).run(ch.self, now, wakeId);
+      addChange(db, { at: now, wakeId, subject: "identity", subjectId: "self", action: "rewritten" });
     }
     db.exec("COMMIT");
   } catch (e) {
