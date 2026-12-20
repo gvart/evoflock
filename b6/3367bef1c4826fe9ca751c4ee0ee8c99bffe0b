@@ -1,0 +1,26 @@
+engine/test/foundations.test.ts
+  s_4b96431d52a7fa::t_a0366ecd6fb769 9,43,91-104,125-193
+engine/src/db.ts
+  s_4b96431d52a7fa::t_84d8e8c588546b 7,100-151
+  s_4b96431d52a7fa::t_68b434cac6266b 152
+keeper/test/fixtures/brain-schema.ts
+  s_4b96431d52a7fa::t_84d8e8c588546b 95-147
+engine/src/config.ts
+  s_4b96431d52a7fa::t_84d8e8c588546b 19-32,37,43-51,76-89,107-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "b63367bef1c4826fe9ca751c4ee0ee8c99bffe0b",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}
