@@ -164,6 +164,17 @@ test('captureScreen runs grim and deletes shots older than 14 days', () => {
   assert.deepEqual(readdirSync(dir).sort(), [`${now - 13 * day}.png`])
 })
 
+test('captureScreen with a drop dir runs grim as the creature via sudo, then moves the shot in', () => {
+  const dir = tmp(); const drop = join(dir, 'drop'); const shots = join(dir, 'shots'); mkdirSync(drop)
+  const now = 5_000
+  const calls: string[][] = []
+  const path = captureScreen((cmd, args) => { calls.push([cmd, ...args]); writeFileSync(args.at(-1)!, 'png'); return '' }, shots, now, drop)
+  assert.deepEqual(calls, [['sudo', '-n', '-u', 'creature', '/usr/bin/grim', join(drop, `${now}.png`)]])
+  assert.equal(path, join(shots, `${now}.png`))
+  assert.deepEqual(readdirSync(drop), [])
+  assert.deepEqual(readdirSync(shots), [`${now}.png`])
+})
+
 test('one unreadable file does not block others; its error is recorded once', () => {
   const dir = tmp(); const j = join(dir, 'journal'); mkdirSync(j)
   const bad = join(j, '2026-01-01.jsonl')

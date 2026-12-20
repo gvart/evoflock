@@ -15,6 +15,7 @@ if (!creatureData || !keeperData) {
 }
 mkdirSync(keeperData, { recursive: true })
 const shotsDir = join(keeperData, 'screenshots')
+const shotDrop = process.env.SHOT_DROP || undefined
 
 const run: Run = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', timeout: 20_000, stdio: ['ignore', 'pipe', 'ignore'] })
 
@@ -47,7 +48,7 @@ const shoot = guarded('screenshot', () => {
   const now = systemNow()
   if (!awake || now - lastShot < shotInterval(freeBytes(keeperData))) return
   lastShot = now
-  captureScreen(run, shotsDir, now)
+  captureScreen(run, shotsDir, now, shotDrop)
 })
 
 pollJournal()

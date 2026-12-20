@@ -1,0 +1,24 @@
+[Unit]
+Description=Creature
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=creature
+Group=creature
+WorkingDirectory=/home/creature/home
+EnvironmentFile=/etc/creature.env
+Environment=HOME=/home/creature
+Environment=PATH=/home/creature/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=CREATURE_DATA=/var/lib/creature
+Environment=CLAUDE_BIN=/home/creature/.local/bin/claude
+# Runs as root ("+"). Its variables are passed on its own command line so they never reach the
+# engine's environment. It always exits 0.
+ExecStartPre=+/usr/bin/env CREATURE_DATA=/var/lib/creature ENGINE_DIR=/home/creature/engine KEEPER_DATA=/var/lib/keeper /usr/bin/node /opt/keeper/src/main-guard.ts
+ExecStart=/usr/bin/node /home/creature/engine/src/main.ts
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

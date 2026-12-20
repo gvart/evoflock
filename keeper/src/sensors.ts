@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, statfsSync, unlinkSync } from 'node:fs'
+import { mkdirSync, readdirSync, renameSync, statfsSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 
 export type Run = (cmd: string, args: string[]) => string
@@ -83,11 +83,19 @@ export function freeBytes(dir: string): number {
   return s.bavail * s.bsize
 }
 
-/** Takes one screenshot and deletes those older than 14 days. Returns the new file's path. */
-export function captureScreen(run: Run, shotsDir: string, now: number): string {
+/** Takes one screenshot and deletes those older than 14 days. Returns the new file's path.
+ *  With a drop dir, grim runs as the creature (whose Wayland session it is) through a narrow sudo
+ *  rule, writes into the drop dir, and the shot is then moved into shotsDir. */
+export function captureScreen(run: Run, shotsDir: string, now: number, dropDir?: string): string {
   mkdirSync(shotsDir, { recursive: true })
   const path = join(shotsDir, `${now}.png`)
-  run('grim', [path])
+  if (dropDir) {
+    const dropped = join(dropDir, `${now}.png`)
+    run('sudo', ['-n', '-u', 'creature', '/usr/bin/grim', dropped])
+    renameSync(dropped, path)
+  } else {
+    run('grim', [path])
+  }
   for (const f of readdirSync(shotsDir)) {
     const m = /^(\d+)\.png$/.exec(f)
     if (m && now - Number(m[1]) > SHOT_RETENTION_MS) unlinkSync(join(shotsDir, f))
