@@ -1,9 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, statSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, statSync, symlinkSync, renameSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { connect } from 'node:net'
+import { rmSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { handle, listBackups, startHelper, type HelperEnv } from '../src/helper.ts'
 
@@ -177,4 +178,50 @@ test('the socket answers one JSON line per connection and refuses requests over 
   } finally {
     server.close()
   }
+})
+
+test('a symlinked control or inbox folder is refused', () => {
+  const { env, dataDir, root } = setup()
+  const elsewhere = join(root, 'elsewhere')
+  mkdirSync(elsewhere)
+  symlinkSync(elsewhere, join(dataDir, 'control'))
+  for (const cmd of [{ do: 'pause' }, { do: 'message', text: 'hi' }, { do: 'limits', weeklyShare: 0.5 }]) {
+    assert.equal(handle(cmd, env).ok, false)
+  }
+  assert.deepEqual(readdirSync(elsewhere), [])
+  rmSync(join(dataDir, 'control'))
+  mkdirSync(join(dataDir, 'control'))
+  symlinkSync(elsewhere, join(dataDir, 'control', 'inbox'))
+  assert.equal(handle({ do: 'message', text: 'hi' }, env).ok, false)
+  assert.deepEqual(readdirSync(elsewhere), [])
+})
+
+test('a symlinked brain.db is refused for backup and restore', () => {
+  const { env, dataDir, backupDir, root, calls } = setup()
+  makeBrain(join(root, 'real.db'), 'real')
+  symlinkSync(join(root, 'real.db'), join(dataDir, 'brain.db'))
+  assert.equal(handle({ do: 'backup' }, env).ok, false)
+  assert.deepEqual(listBackups(backupDir), [])
+  mkdirSync(backupDir)
+  makeBrain(join(backupDir, 'brain-2026-01-01T00-00-00.db'), 'old')
+  assert.equal(handle({ do: 'restore', name: 'brain-2026-01-01T00-00-00.db' }, env).ok, false)
+  assert.deepEqual(calls, [])
+  assert.equal(readBrain(join(root, 'real.db')), 'real')
+})
+
+test('backup opens the brain read-only and leaves no new -wal or -shm files', () => {
+  const { env, dataDir } = setup()
+  makeBrain(join(dataDir, 'brain.db'), 'x')
+  const before = readdirSync(dataDir).sort()
+  assert.deepEqual(handle({ do: 'backup' }, env), { ok: true })
+  assert.deepEqual(readdirSync(dataDir).sort(), before)
+})
+
+test('restore keeps only the newest 5 before-restore copies', () => {
+  const { env, dataDir, backupDir } = setup()
+  makeBrain(join(dataDir, 'brain.db'), 'x')
+  handle({ do: 'backup' }, env)
+  const [name] = listBackups(backupDir)
+  for (let i = 0; i < 7; i++) assert.equal(handle({ do: 'restore', name }, env).ok, true)
+  assert.equal(readdirSync(backupDir).filter((f) => f.startsWith('before-restore-')).length, 5)
 })

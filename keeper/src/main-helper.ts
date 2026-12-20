@@ -3,6 +3,7 @@ import { mkdirSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { startHelper, handle, listBackups, type HelperEnv } from './helper.ts'
 import { systemNow } from './clock.ts'
+import { resolveOwner } from './creature-fs.ts'
 
 const dataDir = process.env.CREATURE_DATA
 const keeperData = process.env.KEEPER_DATA
@@ -16,7 +17,7 @@ mkdirSync(backupDir, { recursive: true })
 mkdirSync(dirname(socketPath), { recursive: true })
 
 const env: HelperEnv = {
-  dataDir, backupDir, clock: systemNow,
+  dataDir, backupDir, clock: systemNow, owner: resolveOwner(dataDir),
   service: (action) => { execFileSync('systemctl', [action, 'creature.service'], { stdio: 'ignore', timeout: 60_000 }) },
 }
 

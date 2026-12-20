@@ -1,18 +1,21 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:net'
 import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { utcStamp } from './clock.ts'
+import { readAs, removeAs, resolveOwner, writeAs, type Owner } from './creature-fs.ts'
 
 export type Command =
   | { do: 'pause' } | { do: 'resume' } | { do: 'wake-now' } | { do: 'message'; text: string }
   | { do: 'limits'; weeklyShare?: number; fiveHourReserve?: number; weeklyReserve?: number }
   | { do: 'backup' } | { do: 'restore'; name: string }
-export type HelperEnv = { dataDir: string; backupDir: string; service(action: 'stop' | 'start'): void; clock: () => number }
+export type HelperEnv = { dataDir: string; backupDir: string; service(action: 'stop' | 'start'): void; clock: () => number; owner?: Owner }
 export type Result = { ok: boolean; error?: string }
 
 const KEEP = 14
+const KEEP_BEFORE_RESTORE = 5
 const MAX_TEXT = 4000
 const MAX_REQUEST = 16 * 1024
 const BACKUP_NAME = /^brain-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.db$/
@@ -54,14 +57,6 @@ function parse(cmd: unknown): Command {
   }
 }
 
-/** Writes a whole file: a temp file in the same folder, then a rename. */
-function writeWhole(path: string, data: string): void {
-  mkdirSync(join(path, '..'), { recursive: true })
-  const tmp = path + '.tmp'
-  writeFileSync(tmp, data)
-  renameSync(tmp, path)
-}
-
 export function listBackups(backupDir: string): string[] {
   if (!existsSync(backupDir)) return []
   return readdirSync(backupDir).filter((f) => BACKUP_NAME.test(f)).sort()
@@ -81,14 +76,29 @@ function integrity(path: string): boolean {
 }
 
 function vacuumInto(from: string, to: string): void {
-  const db = new DatabaseSync(from)
+  // A read-only open of a WAL database creates root-owned -wal/-shm files when none exist. With no -wal there
+  // is nothing uncheckpointed to miss, so open it immutable and create nothing.
+  const db = new DatabaseSync(existsSync(from + '-wal') ? from : pathToFileURL(from).href + '?immutable=1', { readOnly: true })
   try { db.prepare('VACUUM INTO ?').run(to) } finally { db.close() }
 }
 
+/** The brain must be a plain file (or missing). Never follow a symlink. */
+function brainState(brain: string): 'file' | 'missing' {
+  let st
+  try { st = lstatSync(brain) } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return 'missing'
+    throw err
+  }
+  if (!st.isFile()) throw new Error('brain.db is not a regular file')
+  return 'file'
+}
+
 function backup(env: HelperEnv): void {
+  const brain = join(env.dataDir, 'brain.db')
+  if (brainState(brain) === 'missing') throw new Error('brain.db does not exist')
   mkdirSync(env.backupDir, { recursive: true })
   const target = join(env.backupDir, `brain-${utcStamp(env.clock())}.db`)
-  vacuumInto(join(env.dataDir, 'brain.db'), target)
+  vacuumInto(brain, target)
   if (!integrity(target)) {
     rmSync(target, { force: true })
     throw new Error('backup failed its integrity check and was deleted')
@@ -96,19 +106,25 @@ function backup(env: HelperEnv): void {
   for (const old of listBackups(env.backupDir).slice(0, -KEEP)) rmSync(join(env.backupDir, old), { force: true })
 }
 
-function restore(env: HelperEnv, name: string): void {
+function restore(env: HelperEnv, owner: Owner, name: string): void {
   if (name.includes('/') || name.includes('..') || !listBackups(env.backupDir).includes(name)) throw new Invalid('no such backup')
   const source = join(env.backupDir, name)
-  if (!integrity(source)) throw new Error('backup failed its integrity check; nothing was changed')
   const brain = join(env.dataDir, 'brain.db')
-  env.service('stop')
+  const state = brainState(brain)
+  if (!integrity(source)) throw new Error('backup failed its integrity check; nothing was changed')
   let failure: unknown
   try {
-    const keep = join(env.backupDir, `before-restore-${utcStamp(env.clock())}.db`)
-    try { vacuumInto(brain, keep) } catch { copyFileSync(brain, keep) }
-    copyFileSync(source, brain)
-    rmSync(brain + '-wal', { force: true })
-    rmSync(brain + '-shm', { force: true })
+    env.service('stop')
+    if (state === 'file') {
+      const keep = join(env.backupDir, `before-restore-${utcStamp(env.clock())}.db`)
+      try { vacuumInto(brain, keep) } catch { copyFileSync(brain, keep) }
+      const olds = readdirSync(env.backupDir).filter((f) => /^before-restore-.*\.db$/.test(f)).sort().slice(0, -KEEP_BEFORE_RESTORE)
+      for (const old of olds) rmSync(join(env.backupDir, old), { force: true })
+    }
+    const fd = openSync(source, 'r')
+    try { writeAs(owner, env.dataDir, brain, fd) } finally { closeSync(fd) }
+    removeAs(owner, env.dataDir, brain + '-wal')
+    removeAs(owner, env.dataDir, brain + '-shm')
   } catch (err) {
     failure = err
   }
@@ -120,29 +136,31 @@ function restore(env: HelperEnv, name: string): void {
   if (failure) throw failure
 }
 
-function limits(env: HelperEnv, patch: Record<string, number>): void {
+function limits(env: HelperEnv, owner: Owner, patch: Record<string, number>): void {
   const path = join(env.dataDir, 'control', 'limits.json')
   let current: Record<string, unknown> = {}
   try {
-    const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'))
+    const parsed: unknown = JSON.parse(readAs(owner, env.dataDir, path))
     if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) current = parsed as Record<string, unknown>
   } catch { /* missing or unreadable: start fresh */ }
-  writeWhole(path, JSON.stringify({ ...current, ...patch }))
+  writeAs(owner, env.dataDir, path, JSON.stringify({ ...current, ...patch }))
 }
 
 export function handle(cmd: unknown, env: HelperEnv): Result {
   let c: Command
   try { c = parse(cmd) } catch (err) { return { ok: false, error: (err as Error).message } }
   const control = join(env.dataDir, 'control')
+  const put = (owner: Owner, path: string, data: string) => writeAs(owner, env.dataDir, path, data)
   try {
+    const owner = env.owner ?? resolveOwner(env.dataDir)
     switch (c.do) {
-      case 'pause': writeWhole(join(control, 'pause'), ''); break
-      case 'resume': rmSync(join(control, 'pause'), { force: true }); break
-      case 'wake-now': writeWhole(join(control, 'wake-now'), ''); break
-      case 'message': writeWhole(join(control, 'inbox', `${env.clock()}-${randomBytes(4).toString('hex')}.json`), JSON.stringify({ text: c.text })); break
-      case 'limits': { const { do: _do, ...patch } = c; limits(env, patch as Record<string, number>); break }
+      case 'pause': put(owner, join(control, 'pause'), ''); break
+      case 'resume': removeAs(owner, env.dataDir, join(control, 'pause')); break
+      case 'wake-now': put(owner, join(control, 'wake-now'), ''); break
+      case 'message': put(owner, join(control, 'inbox', `${env.clock()}-${randomBytes(4).toString('hex')}.json`), JSON.stringify({ text: c.text })); break
+      case 'limits': { const { do: _do, ...patch } = c; limits(env, owner, patch as Record<string, number>); break }
       case 'backup': backup(env); break
-      case 'restore': restore(env, c.name); break
+      case 'restore': restore(env, owner, c.name); break
     }
     return { ok: true }
   } catch (err) {
