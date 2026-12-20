@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import type { Wake } from "../src/brain.ts";
-import { engineHead, keepGood } from "../src/keep.ts";
+import { engineHead, keepGood, healthWatch } from "../src/keep.ts";
+import { fakeClock } from "../src/clock.ts";
 
 const git = (dir: string, ...a: string[]) => execFileSync("git", ["-C", dir, ...a], { encoding: "utf8" }).trim();
 const wake = (id: number, status: Wake["status"]): Wake =>
@@ -43,4 +44,50 @@ test("engineHead is null when the folder is not its own repo root", () => {
   fs.mkdirSync(path.join(dir, "sub"));
   assert.equal(engineHead(path.join(dir, "sub")), null);
   assert.equal(engineHead(fs.mkdtempSync(path.join(os.tmpdir(), "norepo-"))), null);
+});
+
+function health() {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "health-")), "healthy");
+  const clock = fakeClock(1000);
+  return { file, clock, h: healthWatch({ file, clock }) };
+}
+
+test("healthy is not written while every tick fails, however long it runs", () => {
+  const { file, clock, h } = health();
+  for (let i = 0; i < 200; i++) {
+    clock.advance(1000);
+    h.tick(false);
+  }
+  assert.equal(fs.existsSync(file), false);
+});
+
+test("healthy is written after 60 s and 30 good ticks in a row", () => {
+  const { file, clock, h } = health();
+  for (let i = 0; i < 59; i++) {
+    clock.advance(1000);
+    h.tick(true);
+  }
+  assert.equal(fs.existsSync(file), false, "not yet 60 s");
+  clock.advance(1000);
+  h.tick(false); // a failed tick resets the run
+  for (let i = 0; i < 29; i++) {
+    clock.advance(1000);
+    h.tick(true);
+  }
+  assert.equal(fs.existsSync(file), false, "only 29 good in a row");
+  clock.advance(1000);
+  h.tick(true);
+  assert.equal(fs.readFileSync(file, "utf8"), String(clock.now()));
+});
+
+test("a clean shutdown after a good tick writes healthy; with no good tick it does not", () => {
+  const a = health();
+  a.h.tick(true);
+  a.h.shutdown();
+  assert.equal(fs.existsSync(a.file), true);
+
+  const b = health();
+  b.h.tick(false);
+  b.h.shutdown();
+  assert.equal(fs.existsSync(b.file), false);
 });

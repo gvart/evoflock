@@ -13,7 +13,7 @@ import type { ModelAdapter, ModelEvent } from "./adapter/types.ts";
 import { detectBody } from "./hardware.ts";
 import { startFace } from "./face/server.ts";
 import { Life } from "./life.ts";
-import { engineHead, keepGood } from "./keep.ts";
+import { engineHead, healthWatch, keepGood } from "./keep.ts";
 
 const MIN = 60_000;
 const dataDir = process.env.CREATURE_DATA || path.join(os.homedir(), ".creature");
@@ -78,24 +78,25 @@ life.recover();
 
 let timer: NodeJS.Timeout | undefined;
 let stopped = false;
+const health = healthWatch({ file: path.join(dataDir, "healthy"), clock });
 const loop = async () => {
   try {
     await life.tick();
+    health.tick(true);
   } catch (e) {
+    health.tick(false);
     journal.write("tick-error", null, { error: e instanceof Error ? e.message : String(e) });
   }
   if (!stopped) timer = setTimeout(loop, 1000);
 };
 void loop();
 
-const healthy = setTimeout(() => fs.writeFileSync(path.join(dataDir, "healthy"), String(clock.now())), MIN);
-
 const shutdown = async () => {
   if (stopped) return;
   stopped = true;
   clearTimeout(timer);
-  clearTimeout(healthy);
   await life.stop();
+  health.shutdown();
   await face.close();
   process.exit(0);
 };
