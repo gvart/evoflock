@@ -1,0 +1,398 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { fileURLToPath } from 'node:url'
+import type { EventLog, Event } from './log.ts'
+import type { Command, Result } from './helper.ts'
+import { listBackups } from './helper.ts'
+import { systemNow, type Now } from './clock.ts'
+
+export type WebOptions = {
+  port: number
+  host?: string
+  passwordHash: string
+  log: EventLog
+  brainPath: string
+  shotsDir: string
+  backupDir?: string
+  send(c: Command): Promise<Result>
+  clock?: Now
+  publicDir?: string
+}
+export type Web = { server: Server; port: number; close(): Promise<void> }
+export type Alert = { kind: 'chain' | 'tampered' | 'login' | 'pause-undone'; at: number | null; text: string }
+
+const SESSION_MS = 30 * 24 * 3_600_000
+const LOCK_MS = 60_000
+const MAX_FAILS = 5
+const MAX_BODY = 64 * 1024
+const VERIFY_EVERY_MS = 30_000
+const PAGE_SIZE = 30
+const KEY_LEN = 64
+
+export function hashPassword(pw: string): string {
+  const salt = randomBytes(16)
+  return `scrypt$${salt.toString('hex')}$${scryptSync(pw, salt, KEY_LEN).toString('hex')}`
+}
+
+function checkPassword(pw: string, stored: string): boolean {
+  const [scheme, saltHex, hashHex] = stored.split('$')
+  if (scheme !== 'scrypt' || !saltHex || !hashHex) return false
+  const want = Buffer.from(hashHex, 'hex')
+  const got = scryptSync(pw, Buffer.from(saltHex, 'hex'), want.length)
+  return got.length === want.length && timingSafeEqual(got, want)
+}
+
+const FILES: Record<string, [string, string]> = {
+  '/': ['index.html', 'text/html; charset=utf-8'],
+  '/index.html': ['index.html', 'text/html; charset=utf-8'],
+  '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/style.css': ['style.css', 'text/css; charset=utf-8'],
+}
+
+const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : {})
+
+/** Alert and pause state, folded once over every event, so a request never rescans the log. */
+class Watch {
+  private seq = 0
+  paused: boolean | null = null
+  private ownerPaused = false
+  private pendingResume = 0
+  private undone: Alert | null = null
+  private tampered: Alert | null = null
+  private login: Alert | null = null
+  private log: EventLog
+  constructor(log: EventLog) { this.log = log }
+
+  refresh(): void {
+    for (;;) {
+      const batch = this.log.since(this.seq, 500)
+      if (batch.length === 0) return
+      for (const e of batch) this.fold(e)
+      this.seq = batch[batch.length - 1].seq
+    }
+  }
+
+  alerts(): Alert[] {
+    return [this.undone, this.tampered, this.login].filter((a): a is Alert => a !== null)
+  }
+
+  private fold(e: Event): void {
+    const p = obj(e.payload)
+    switch (e.type) {
+      case 'owner-command':
+        if (p.ok === false) break
+        if (p.do === 'pause') { this.ownerPaused = true; this.undone = null }
+        if (p.do === 'resume') { this.pendingResume++; this.undone = null }
+        break
+      case 'paused': this.paused = true; break
+      case 'resumed':
+        this.paused = false
+        if (this.pendingResume > 0) { this.pendingResume--; this.ownerPaused = false }
+        else if (this.ownerPaused) {
+          this.ownerPaused = false
+          this.undone = { kind: 'pause-undone', at: e.at, text: 'You paused it, but it was resumed without your command.' }
+        }
+        break
+      case 'journal-tampered':
+        this.tampered = { kind: 'tampered', at: e.at, text: 'A journal file was changed or truncated after it was recorded.' }
+        break
+      case 'wake-end':
+        if (p.status === 'error') this.login = { kind: 'login', at: e.at, text: 'A wake ended in error. It may not be able to log in.' }
+        else this.login = null
+        break
+      case 'decision': {
+        const d = String(p.decision ?? '')
+        if (d === 'cant-think' || /auth/i.test(`${d} ${String(p.reason ?? '')}`)) {
+          this.login = { kind: 'login', at: e.at, text: 'It cannot think: a login or authentication failure.' }
+        } else if (d === 'awake') this.login = null
+        break
+      }
+    }
+  }
+}
+
+export function startWeb(o: WebOptions): Promise<Web> {
+  const now = o.clock ?? systemNow
+  const publicDir = o.publicDir ?? fileURLToPath(new URL('../public/', import.meta.url))
+  const sessions = new Map<string, number>()
+  const watch = new Watch(o.log)
+  const streams = new Set<ServerResponse>()
+  let fails = 0
+  let lockedUntil = 0
+  let chain: { at: number; alert: Alert | null } | null = null
+
+  const json = (res: ServerResponse, status: number, body: unknown) => {
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+    res.end(JSON.stringify(body))
+  }
+
+  function brain<T>(fn: (db: DatabaseSync) => T): T | null {
+    let db: DatabaseSync | undefined
+    try {
+      db = new DatabaseSync(o.brainPath, { readOnly: true })
+      db.exec('PRAGMA busy_timeout = 300')
+      return fn(db)
+    } catch {
+      return null // missing, locked or mid-restore: callers show "unavailable"
+    } finally {
+      try { db?.close() } catch { /* ignore */ }
+    }
+  }
+
+  function chainAlert(): Alert | null {
+    const t = now()
+    if (!chain || t - chain.at > VERIFY_EVERY_MS) {
+      const v = o.log.verify()
+      chain = { at: t, alert: v.ok ? null : { kind: 'chain', at: null, text: `The recorded history no longer adds up (first break at event ${v.seq}).` } }
+    }
+    return chain.alert
+  }
+
+  function cookieOf(req: IncomingMessage): string | undefined {
+    for (const part of (req.headers.cookie ?? '').split(';')) {
+      const i = part.indexOf('=')
+      if (i > 0 && part.slice(0, i).trim() === 'session') return part.slice(i + 1).trim()
+    }
+    return undefined
+  }
+
+  function authed(req: IncomingMessage): boolean {
+    const token = cookieOf(req)
+    if (!token) return false
+    const exp = sessions.get(token)
+    if (exp === undefined) return false
+    if (exp <= now()) { sessions.delete(token); return false }
+    return true
+  }
+
+  function readBody(req: IncomingMessage): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      let size = 0
+      const chunks: Buffer[] = []
+      req.on('data', (c: Buffer) => {
+        size += c.length
+        if (size > MAX_BODY) { reject(new Error('body too large')); req.destroy(); return }
+        chunks.push(c)
+      })
+      req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))) } catch { reject(new Error('invalid JSON')) } })
+      req.on('error', reject)
+    })
+  }
+
+  function latest(type: string | string[]): Event | undefined {
+    const types = Array.isArray(type) ? type : [type]
+    const row = o.log.db.prepare(`SELECT seq FROM events WHERE type IN (${types.map(() => '?').join(',')}) ORDER BY seq DESC LIMIT 1`).get(...types) as { seq: number } | undefined
+    return row ? o.log.since(row.seq - 1, 1)[0] : undefined
+  }
+
+  function latestShot(): { file: string; at: number } | null {
+    if (!existsSync(o.shotsDir)) return null
+    let best: { file: string; at: number } | null = null
+    for (const f of readdirSync(o.shotsDir)) {
+      const m = /^(\d+)\.png$/.exec(f)
+      if (m && (!best || Number(m[1]) > best.at)) best = { file: f, at: Number(m[1]) }
+    }
+    return best
+  }
+
+  function nowView() {
+    watch.refresh()
+    const b = brain((db) => {
+      const row = (sql: string, ...a: (string | number)[]) => db.prepare(sql).get(...a) as Record<string, unknown> | undefined
+      const state: Record<string, string> = {}
+      for (const r of db.prepare("SELECT key, value FROM state WHERE key IN ('usage','ownWeek','ownCostUsd')").all() as { key: string; value: string }[]) state[r.key] = r.value
+      let usage: unknown = null
+      try { usage = state.usage ? JSON.parse(state.usage) : null } catch { /* unreadable: unknown */ }
+      const next = row('SELECT next_wake_at AS nextWakeAt FROM wakes WHERE next_wake_at IS NOT NULL ORDER BY id DESC LIMIT 1')
+      return {
+        mood: row('SELECT at, label, intensity, note, valence, arousal FROM mood ORDER BY at DESC, id DESC LIMIT 1') ?? null,
+        wake: row('SELECT id, reason, started_at AS startedAt, ended_at AS endedAt, status, cost_usd AS costUsd, note FROM wakes ORDER BY id DESC LIMIT 1') ?? null,
+        nextWakeAt: (next?.nextWakeAt as number | undefined) ?? null,
+        energy: { usage, ownWeek: Number(state.ownWeek ?? 0), ownCostUsd: Number(state.ownCostUsd ?? 0) },
+      }
+    })
+    const lifecycle = latest(['wake-start', 'wake-end'])
+    const decision = latest('decision')
+    const tool = latest('model-tool_call')
+    const shot = latestShot()
+    const alerts = watch.alerts()
+    const c = chainAlert()
+    if (c) alerts.unshift(c)
+    return {
+      brain: b ? 'ok' : 'unavailable',
+      mood: b?.mood ?? null, wake: b?.wake ?? null, nextWakeAt: b?.nextWakeAt ?? null,
+      energy: b?.energy ?? null,
+      activity: {
+        lifecycle: lifecycle ? { type: lifecycle.type, at: lifecycle.at, wakeId: lifecycle.wakeId } : null,
+        decision: decision ? { at: decision.at, ...obj(decision.payload) } : null,
+        tool: tool ? { at: tool.at, name: obj(tool.payload).name ?? null } : null,
+      },
+      paused: watch.paused,
+      shot: shot ? { at: shot.at } : null,
+      alerts,
+      at: now(),
+    }
+  }
+
+  function wakesView(before: number) {
+    const rows = brain((db) => db.prepare(
+      'SELECT id, reason, started_at AS startedAt, ended_at AS endedAt, status, cost_usd AS costUsd, note FROM wakes WHERE id < ? ORDER BY id DESC LIMIT ?',
+    ).all(before, PAGE_SIZE) as { id: number }[])
+    if (!rows) return { brain: 'unavailable', wakes: [] }
+    const actions = new Map<number, string[]>()
+    if (rows.length) {
+      const q = o.log.db.prepare(
+        `SELECT wake_id AS id, json_extract(payload, '$.name') AS name FROM events WHERE type = 'model-tool_call' AND wake_id IN (${rows.map(() => '?').join(',')}) ORDER BY seq`,
+      ).all(...rows.map((r) => r.id)) as { id: number; name: string | null }[]
+      for (const r of q) actions.set(r.id, [...(actions.get(r.id) ?? []), String(r.name ?? '?')])
+    }
+    return { brain: 'ok', wakes: rows.map((r) => ({ ...r, actions: actions.get(r.id) ?? [] })) }
+  }
+
+  function wakeView(id: number) {
+    const wake = brain((db) => db.prepare(
+      'SELECT id, reason, started_at AS startedAt, ended_at AS endedAt, status, cost_usd AS costUsd, note FROM wakes WHERE id = ?',
+    ).get(id) ?? null)
+    return { wake, events: o.log.byWake(id) }
+  }
+
+  function live(req: IncomingMessage, res: ServerResponse) {
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' })
+    res.write('retry: 2000\n\n')
+    streams.add(res)
+    // the recorder is another process, so poll the shared log instead of subscribing to this one
+    let last = (o.log.db.prepare('SELECT max(seq) AS n FROM events').get() as { n: number | null }).n ?? 0
+    const poll = setInterval(() => {
+      try {
+        for (const e of o.log.since(last, 100)) {
+          last = e.seq
+          res.write(`data: ${JSON.stringify({ seq: e.seq, at: e.at, type: e.type, wakeId: e.wakeId })}\n\n`)
+        }
+      } catch { /* the next tick tries again */ }
+    }, 1000)
+    const beat = setInterval(() => res.write(': \n\n'), 25_000)
+    const done = () => { clearInterval(poll); clearInterval(beat); streams.delete(res) }
+    req.on('close', done)
+    res.on('error', done)
+  }
+
+  async function command(req: IncomingMessage, res: ServerResponse) {
+    let body: unknown
+    try { body = await readBody(req) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+    const c = obj(body)
+    if (typeof c.do !== 'string') return json(res, 400, { ok: false, error: 'command must have a "do"' })
+    let result: Result
+    try { result = await o.send(body as Command) } catch (err) { result = { ok: false, error: err instanceof Error ? err.message : String(err) } }
+    // audit trail, and how an undone pause is told from the owner's own resume
+    const payload: Record<string, unknown> = { do: c.do, ok: result.ok }
+    if (c.do === 'restore' && typeof c.name === 'string') payload.name = c.name
+    if (c.do === 'message' && typeof c.text === 'string') payload.length = c.text.length
+    if (c.do === 'limits') for (const k of ['weeklyShare', 'fiveHourReserve', 'weeklyReserve']) if (k in c) payload[k] = c[k]
+    if (!result.ok && result.error) payload.error = result.error
+    try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* the command already ran */ }
+    json(res, result.ok ? 200 : 502, result)
+  }
+
+  async function login(req: IncomingMessage, res: ServerResponse) {
+    if (now() < lockedUntil) return json(res, 429, { ok: false, error: 'too many attempts; try again in a minute' })
+    let body: unknown
+    try { body = await readBody(req) } catch { return json(res, 400, { ok: false, error: 'invalid request' }) }
+    const pw = obj(body).password
+    if (typeof pw !== 'string' || !checkPassword(pw, o.passwordHash)) {
+      if (++fails >= MAX_FAILS) { fails = 0; lockedUntil = now() + LOCK_MS }
+      return json(res, 401, { ok: false, error: 'wrong password' })
+    }
+    fails = 0
+    const token = randomBytes(32).toString('hex')
+    sessions.set(token, now() + SESSION_MS)
+    res.writeHead(200, {
+      'content-type': 'application/json; charset=utf-8',
+      'set-cookie': `session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}`,
+    })
+    res.end('{"ok":true}')
+  }
+
+  async function route(req: IncomingMessage, res: ServerResponse) {
+    const url = new URL(req.url ?? '/', 'http://keeper')
+    const path = url.pathname
+    const method = req.method ?? 'GET'
+    res.setHeader('x-content-type-options', 'nosniff')
+    res.setHeader('content-security-policy', "default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'")
+
+    if (method === 'GET' && FILES[path]) {
+      const [file, type] = FILES[path]
+      try {
+        const data = readFileSync(join(publicDir, file))
+        res.writeHead(200, { 'content-type': type, 'cache-control': 'no-cache' })
+        return res.end(data)
+      } catch { return json(res, 404, { error: 'not found' }) }
+    }
+
+    if (method === 'POST') {
+      const origin = req.headers.origin
+      if (origin !== undefined) {
+        let same = false
+        try { same = new URL(origin).host === req.headers.host } catch { /* malformed */ }
+        if (!same) return json(res, 403, { ok: false, error: 'cross-origin request refused' })
+      }
+      if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return json(res, 415, { ok: false, error: 'content-type must be application/json' })
+    }
+
+    if (method === 'POST' && path === '/login') return login(req, res)
+    if (!authed(req)) return json(res, 401, { error: 'login required' })
+
+    if (method === 'GET') {
+      if (path === '/api/now') return json(res, 200, nowView())
+      if (path === '/api/wakes') {
+        const b = Number(url.searchParams.get('before'))
+        return json(res, 200, wakesView(Number.isFinite(b) && b > 0 ? b : Number.MAX_SAFE_INTEGER))
+      }
+      const m = /^\/api\/wakes\/(\d+)$/.exec(path)
+      if (m) return json(res, 200, wakeView(Number(m[1])))
+      if (path === '/api/live') return live(req, res)
+      if (path === '/api/shot/latest') {
+        const s = latestShot()
+        if (!s) return json(res, 404, { error: 'no screenshot' })
+        try {
+          const data = readFileSync(join(o.shotsDir, s.file))
+          res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' })
+          return res.end(data)
+        } catch { return json(res, 404, { error: 'no screenshot' }) }
+      }
+      if (path === '/api/messages') {
+        const rows = brain((db) => db.prepare('SELECT id, direction, text, at, read_at AS readAt FROM messages ORDER BY id DESC LIMIT 200').all().reverse())
+        return json(res, 200, { brain: rows ? 'ok' : 'unavailable', messages: rows ?? [] })
+      }
+      if (path === '/api/backups') return json(res, 200, { backups: o.backupDir ? listBackups(o.backupDir).reverse() : [] })
+    }
+    if (method === 'POST' && path === '/api/command') return command(req, res)
+    return json(res, 404, { error: 'not found' })
+  }
+
+  const server = createServer((req, res) => {
+    route(req, res).catch((err) => {
+      if (!res.headersSent) json(res, 500, { error: 'internal error' })
+      else res.end()
+      console.error('web:', err)
+    })
+  })
+
+  return new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(o.port, o.host ?? '0.0.0.0', () => {
+      const addr = server.address()
+      resolve({
+        server,
+        port: typeof addr === 'object' && addr ? addr.port : o.port,
+        close: () => new Promise<void>((done) => {
+          for (const s of streams) s.end()
+          server.close(() => done())
+          server.closeAllConnections()
+        }),
+      })
+    })
+  })
+}

@@ -1,0 +1,114 @@
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { deflateSync } from 'node:zlib'
+import { DatabaseSync } from 'node:sqlite'
+import { EventLog } from '../../src/log.ts'
+import { hashPassword, startWeb, type Web } from '../../src/web.ts'
+import type { Command, Result } from '../../src/helper.ts'
+import { MIGRATIONS } from './brain-schema.ts'
+
+export const T0 = Date.UTC(2026, 11, 20, 22, 0, 0)
+export const PASSWORD = 'correct horse'
+const MIN = 60_000
+
+export function createBrain(path: string, opts: { wal?: boolean } = {}): DatabaseSync {
+  const db = new DatabaseSync(path)
+  if (opts.wal !== false) db.exec('PRAGMA journal_mode = WAL')
+  MIGRATIONS.forEach((sql, i) => { db.exec(sql); db.exec(`PRAGMA user_version = ${i + 1}`) })
+  return db
+}
+
+/** A small valid RGB PNG with a soft dark gradient, standing in for a screenshot. */
+export function fakePng(w = 320, h = 200): Buffer {
+  const raw = Buffer.alloc((w * 3 + 1) * h)
+  for (let y = 0; y < h; y++) {
+    const row = y * (w * 3 + 1)
+    for (let x = 0; x < w; x++) {
+      const o = row + 1 + x * 3
+      raw[o] = 24 + Math.floor((x / w) * 40); raw[o + 1] = 34 + Math.floor((y / h) * 50); raw[o + 2] = 58 + Math.floor(((x + y) / (w + h)) * 70)
+    }
+  }
+  const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0 })
+  const crc = (b: Buffer) => { let c = 0xffffffff; for (const x of b) c = crcTable[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0 }
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length)
+    const body = Buffer.concat([Buffer.from(type), data])
+    const sum = Buffer.alloc(4); sum.writeUInt32BE(crc(body))
+    return Buffer.concat([len, body, sum])
+  }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])
+}
+
+export type World = {
+  dir: string; log: EventLog; brainPath: string; shotsDir: string; backupDir: string
+  sent: Command[]; reply: { next: Result }; onSend: { fn: ((c: Command) => void) | null }
+  now: { t: number }; web: Web; base: string
+  brain(): DatabaseSync; close(): Promise<void>
+}
+
+/** A temp keeper + creature data folder with seeded history, and the web app running on a free port. */
+export async function makeWorld(opts: { seed?: boolean; brain?: boolean } = {}): Promise<World> {
+  const dir = mkdtempSync(join(tmpdir(), 'obs-'))
+  const brainPath = join(dir, 'brain.db')
+  const shotsDir = join(dir, 'shots')
+  const backupDir = join(dir, 'backups')
+  mkdirSync(shotsDir); mkdirSync(backupDir)
+  const log = new EventLog(join(dir, 'events.db'))
+  const now = { t: T0 }
+  const sent: Command[] = []
+  const reply = { next: { ok: true } as Result }
+  const onSend = { fn: null as ((c: Command) => void) | null }
+  if (opts.brain !== false) {
+    const db = createBrain(brainPath)
+    if (opts.seed !== false) seedBrain(db)
+    db.close()
+  }
+  if (opts.seed !== false) {
+    seedEvents(log)
+    writeFileSync(join(shotsDir, `${T0 - 2 * MIN}.png`), fakePng())
+    writeFileSync(join(backupDir, 'brain-2026-12-20T03-00-00.db'), '')
+    writeFileSync(join(backupDir, 'brain-2026-12-19T03-00-00.db'), '')
+  }
+  const web = await startWeb({
+    port: 0, host: '127.0.0.1', passwordHash: hashPassword(PASSWORD), log, brainPath, shotsDir, backupDir,
+    clock: () => now.t,
+    send: async (c) => { sent.push(c); onSend.fn?.(c); return reply.next },
+  })
+  const world: World = {
+    dir, log, brainPath, shotsDir, backupDir, sent, reply, onSend, now, web, base: `http://127.0.0.1:${web.port}`,
+    brain: () => new DatabaseSync(brainPath),
+    close: async () => { await web.close(); log.close() },
+  }
+  return world
+}
+
+function seedBrain(db: DatabaseSync): void {
+  const wake = db.prepare('INSERT INTO wakes (id, reason, started_at, ended_at, status, model, cost_usd, note, next_wake_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+  wake.run(1, 'first light', T0 - 300 * MIN, T0 - 290 * MIN, 'ok', 'sonnet', 0.12, 'I looked around the garden and wrote down what I saw.', T0 - 200 * MIN)
+  wake.run(2, 'curiosity', T0 - 120 * MIN, T0 - 108 * MIN, 'ok', 'sonnet', 0.31, 'Read about tide tables. Wondering how the moon decides.', T0 - 30 * MIN)
+  wake.run(3, 'owner message', T0 - 10 * MIN, T0 - 5 * MIN, 'ok', 'sonnet', 0.08, 'Answered the owner and went back to rest.', T0 + 80 * MIN)
+  db.prepare('INSERT INTO mood (at, label, intensity, note, valence, arousal, source_wake) VALUES (?, ?, ?, ?, ?, ?, ?)').run(T0 - 6 * MIN, 'curious', 0.6, 'tide tables', 0.4, 0.5, 3)
+  const msg = db.prepare('INSERT INTO messages (direction, text, at, read_at, source_wake) VALUES (?, ?, ?, ?, ?)')
+  msg.run('in', 'Good evening. What did you read today?', T0 - 12 * MIN, T0 - 10 * MIN, 3)
+  msg.run('out', 'Tide tables. I like that the sea keeps a schedule.', T0 - 6 * MIN, null, 3)
+  const st = db.prepare('INSERT INTO state (key, value) VALUES (?, ?)')
+  st.run('usage', JSON.stringify({ fiveHour: { used: 0.32, resetsAt: T0 + 140 * MIN }, week: { used: 0.41, resetsAt: T0 + 3 * 86_400_000 }, at: T0 - 5 * MIN }))
+  st.run('ownWeek', '0.12'); st.run('ownCostUsd', '1.84')
+}
+
+function seedEvents(log: EventLog): void {
+  const ev = (at: number, wakeId: number | null, type: string, payload: unknown, source: 'creature' | 'host' | 'keeper' = 'creature') => log.append({ at, wakeId, source, type, payload })
+  ev(T0 - 120 * MIN, 2, 'wake-start', { reason: 'curiosity', model: 'sonnet' })
+  ev(T0 - 119 * MIN, 2, 'prompt', { system: 'You are a creature.', prompt: 'It is evening. Why are you awake?' })
+  ev(T0 - 118 * MIN, 2, 'model-thinking', { type: 'thinking', text: 'Tide tables feel like a place to start.' })
+  ev(T0 - 117 * MIN, 2, 'model-tool_call', { type: 'tool_call', name: 'mcp__self__remember', input: { text: 'tides follow the moon' } })
+  ev(T0 - 116 * MIN, 2, 'model-tool_result', { type: 'tool_result', output: 'stored' })
+  ev(T0 - 110 * MIN, 2, 'model-text', { type: 'text', text: 'I read about tides.' })
+  ev(T0 - 108 * MIN, 2, 'wake-end', { status: 'ok', costUsd: 0.31, weekDelta: 0.01 })
+  ev(T0 - 10 * MIN, 3, 'wake-start', { reason: 'owner message', model: 'sonnet' })
+  ev(T0 - 8 * MIN, 3, 'model-tool_call', { type: 'tool_call', name: 'mcp__self__say', input: { text: 'Tide tables.' } })
+  ev(T0 - 5 * MIN, 3, 'wake-end', { status: 'ok', costUsd: 0.08, weekDelta: 0 })
+  ev(T0 - 4 * MIN, null, 'decision', { decision: 'asleep', reason: '', until: T0 + 80 * MIN })
+}

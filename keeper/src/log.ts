@@ -38,6 +38,7 @@ export class EventLog {
   constructor(path: string) {
     this.db = new DatabaseSync(path)
     this.db.exec(`
+      PRAGMA busy_timeout = 5000;
       CREATE TABLE IF NOT EXISTS events (
         seq INTEGER PRIMARY KEY, at INTEGER NOT NULL, wake_id INTEGER, source TEXT NOT NULL,
         type TEXT NOT NULL, payload TEXT NOT NULL, prev TEXT NOT NULL, hash TEXT NOT NULL);
@@ -62,8 +63,10 @@ export class EventLog {
   /** Stores events and the journal position in one transaction. */
   appendWithPosition(events: NewEvent[], pos: Position | { file: string; remove: true } | null): Event[] {
     const saved = this.lastHash
-    this.db.exec('BEGIN')
+    this.db.exec('BEGIN IMMEDIATE')
     try {
+      // another process (the observatory) may have appended since this one last did
+      this.lastHash = this.head()?.hash ?? this.lastHash
       const out = events.map((e) => this.insert(e))
       if (pos === null) { /* events only */ }
       else if ('remove' in pos) this.db.prepare('DELETE FROM positions WHERE file = ?').run(pos.file)

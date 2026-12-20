@@ -1,0 +1,95 @@
+// Copied from engine/src/db.ts (schema only; keeper shares no code with engine).
+export const MIGRATIONS: string[] = [
+  `
+  CREATE TABLE wakes (
+    id INTEGER PRIMARY KEY,
+    reason TEXT NOT NULL,
+    started_at INTEGER NOT NULL,
+    ended_at INTEGER,
+    status TEXT NOT NULL DEFAULT 'running',
+    model TEXT,
+    cost_usd REAL NOT NULL DEFAULT 0,
+    week_delta REAL,
+    note TEXT,
+    next_wake_at INTEGER,
+    deep_next INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE nodes (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('episode','belief','preference','person','project','skill','question','self')),
+    text TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    last_used_at INTEGER,
+    strength REAL NOT NULL DEFAULT 0.5 CHECK (strength BETWEEN 0 AND 1),
+    valence REAL NOT NULL DEFAULT 0 CHECK (valence BETWEEN -1 AND 1),
+    source_wake INTEGER REFERENCES wakes(id),
+    archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0,1))
+  );
+  CREATE INDEX nodes_kind ON nodes(kind, archived);
+  CREATE INDEX nodes_source_wake ON nodes(source_wake);
+  CREATE VIRTUAL TABLE nodes_fts USING fts5(text, content='nodes', content_rowid='id');
+  CREATE TRIGGER nodes_ai AFTER INSERT ON nodes BEGIN
+    INSERT INTO nodes_fts(rowid, text) VALUES (new.id, new.text);
+  END;
+  CREATE TRIGGER nodes_ad AFTER DELETE ON nodes BEGIN
+    INSERT INTO nodes_fts(nodes_fts, rowid, text) VALUES ('delete', old.id, old.text);
+  END;
+  CREATE TRIGGER nodes_au AFTER UPDATE ON nodes BEGIN
+    INSERT INTO nodes_fts(nodes_fts, rowid, text) VALUES ('delete', old.id, old.text);
+    INSERT INTO nodes_fts(rowid, text) VALUES (new.id, new.text);
+  END;
+  CREATE TABLE links (
+    from_node INTEGER NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+    to_node INTEGER NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('associated','caused','supports','contradicts','part-of')),
+    weight REAL NOT NULL DEFAULT 0.3 CHECK (weight BETWEEN 0 AND 1),
+    last_used_at INTEGER,
+    source_wake INTEGER REFERENCES wakes(id),
+    PRIMARY KEY (from_node, to_node, kind)
+  );
+  CREATE INDEX links_to ON links(to_node);
+  CREATE TABLE mood (
+    id INTEGER PRIMARY KEY,
+    at INTEGER NOT NULL,
+    label TEXT NOT NULL,
+    intensity REAL,
+    note TEXT,
+    source_wake INTEGER REFERENCES wakes(id)
+  );
+  CREATE INDEX mood_at ON mood(at);
+  CREATE TABLE goals (
+    id INTEGER PRIMARY KEY,
+    text TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER,
+    source_wake INTEGER REFERENCES wakes(id)
+  );
+  CREATE INDEX goals_status ON goals(status);
+  CREATE TABLE identity (
+    version INTEGER PRIMARY KEY,
+    text TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    source_wake INTEGER REFERENCES wakes(id)
+  );
+  CREATE TABLE messages (
+    id INTEGER PRIMARY KEY,
+    direction TEXT NOT NULL CHECK (direction IN ('in','out')),
+    text TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    read_at INTEGER,
+    source_wake INTEGER REFERENCES wakes(id)
+  );
+  CREATE INDEX messages_unread ON messages(direction, read_at);
+  CREATE TABLE state (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+  `,
+  `
+  ALTER TABLE goals ADD COLUMN reason TEXT NOT NULL DEFAULT '';
+  ALTER TABLE goals ADD COLUMN notes TEXT NOT NULL DEFAULT '';
+  ALTER TABLE mood ADD COLUMN valence REAL NOT NULL DEFAULT 0;
+  ALTER TABLE mood ADD COLUMN arousal REAL NOT NULL DEFAULT 0.3;
+  `,
+];
