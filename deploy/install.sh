@@ -134,6 +134,11 @@ put 0644 root:root /etc/lightdm/lightdm.conf.d/50-creature-autologin.conf <<EOF
 [Seat:*]
 autologin-user=creature
 EOF
+# lightdm.conf is read after conf.d, so an autologin user set there (Raspberry Pi OS sets the
+# first user) would win. Point it at creature too.
+if [[ -f /etc/lightdm/lightdm.conf ]]; then
+  sed -i 's/^autologin-user=.*/autologin-user=creature/' /etc/lightdm/lightdm.conf
+fi
 chromium_bin=$(command -v chromium || command -v chromium-browser)
 as_creature install -d -m 0755 /home/creature/.config/autostart
 sed "s|@CHROMIUM@|$chromium_bin|" "$stage/deploy/kiosk/creature-face.desktop.in" \
