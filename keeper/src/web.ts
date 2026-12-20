@@ -30,6 +30,7 @@ const MAX_FAILS = 5
 const MAX_BODY = 64 * 1024
 const VERIFY_EVERY_MS = 30_000
 const PAGE_SIZE = 30
+const MAX_WAKE_EVENTS = 2000
 const KEY_LEN = 64
 
 export function hashPassword(pw: string): string {
@@ -256,7 +257,8 @@ export function startWeb(o: WebOptions): Promise<Web> {
     const wake = brain((db) => db.prepare(
       'SELECT id, reason, started_at AS startedAt, ended_at AS endedAt, status, cost_usd AS costUsd, note FROM wakes WHERE id = ?',
     ).get(id) ?? null)
-    return { wake, events: o.log.byWake(id) }
+    const all = o.log.byWake(id)
+    return { wake, events: all.slice(-MAX_WAKE_EVENTS), truncated: all.length > MAX_WAKE_EVENTS }
   }
 
   function live(req: IncomingMessage, res: ServerResponse) {
@@ -300,12 +302,15 @@ export function startWeb(o: WebOptions): Promise<Web> {
     if (now() < lockedUntil) return json(res, 429, { ok: false, error: 'too many attempts; try again in a minute' })
     let body: unknown
     try { body = await readBody(req) } catch { return json(res, 400, { ok: false, error: 'invalid request' }) }
+    // re-check after the await: parallel requests all passed the first check
+    if (now() < lockedUntil) return json(res, 429, { ok: false, error: 'too many attempts; try again in a minute' })
     const pw = obj(body).password
     if (typeof pw !== 'string' || !checkPassword(pw, o.passwordHash)) {
       if (++fails >= MAX_FAILS) { fails = 0; lockedUntil = now() + LOCK_MS }
       return json(res, 401, { ok: false, error: 'wrong password' })
     }
     fails = 0
+    for (const [t, exp] of sessions) if (exp <= now()) sessions.delete(t)
     const token = randomBytes(32).toString('hex')
     sessions.set(token, now() + SESSION_MS)
     res.writeHead(200, {

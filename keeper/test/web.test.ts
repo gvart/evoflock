@@ -223,3 +223,26 @@ test('opening the brain read-only never writes to it', async () => {
     db.close()
   } finally { await w.close() }
 })
+
+test('parallel wrong-password logins cannot bypass the lockout', async () => {
+  const w = await makeWorld()
+  try {
+    const rs = await Promise.all(Array.from({ length: 10 }, () => post(w, '/login', { password: 'nope' })))
+    const codes = rs.map((r) => r.status)
+    assert.equal(codes.filter((c) => c === 401).length, 5)
+    assert.equal(codes.filter((c) => c === 429).length, 5)
+    assert.equal((await post(w, '/login', { password: PASSWORD })).status, 429)
+  } finally { await w.close() }
+})
+
+test('a wake with more than 2000 events returns the last 2000 and says so', async () => {
+  const w = await makeWorld()
+  try {
+    const cookie = await login(w)
+    for (let i = 0; i < 2005; i++) w.log.append({ at: T0, wakeId: 9, source: 'creature', type: 'model-text', payload: { i } })
+    const one = await (await get(w, '/api/wakes/9', cookie)).json() as any
+    assert.equal(one.events.length, 2000); assert.equal(one.truncated, true)
+    assert.equal(one.events[1999].payload.i, 2004)
+    assert.equal(((await (await get(w, '/api/wakes/2', cookie)).json()) as any).truncated, false)
+  } finally { await w.close() }
+})
