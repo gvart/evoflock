@@ -1,0 +1,43 @@
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_3b34e830616b5f 121
+engine/src/life.ts
+  s_4b96431d52a7fa::t_a6291a98bdf5b3 8,16-18,28-29,33-35,153-157,211,213-277,280-334,345-349,371-378,402-424,426-428,439-440,442-445,461,579,590
+engine/src/face/server.ts
+  s_4b96431d52a7fa::t_3b34e830616b5f 12,24
+keeper/test/web.test.ts
+  s_4b96431d52a7fa::t_f0e7706ca49a77 200-211
+engine/src/adapter/types.ts
+  s_4b96431d52a7fa::t_3b34e830616b5f 1
+engine/test/life.test.ts
+  s_4b96431d52a7fa::t_19ec7265bcec43 20,576-654,656-707,709-740
+  s_4b96431d52a7fa::t_722e4d5ffd21dd 655,708
+engine/src/face/index.html
+  s_4b96431d52a7fa::t_092139a43129a0 11,17-19,27,32,42-61,78
+engine/test/face.spec.ts
+  s_4b96431d52a7fa::t_f0e7706ca49a77 6,88-107
+engine/test/adapter.test.ts
+  s_4b96431d52a7fa::t_f0e7706ca49a77 10,63-74
+  s_4b96431d52a7fa::t_5b4ee9909c7e69 75-76
+engine/src/adapter/claude.ts
+  s_4b96431d52a7fa::t_3b34e830616b5f 69-70,140
+engine/src/brain.ts
+  s_4b96431d52a7fa::t_3b34e830616b5f 150
+engine/src/context.ts
+  s_4b96431d52a7fa::t_6f136ad3234ec5 23-47,69-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "0a1733d5af609239356bbe57fc3cc07a894f0456",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}
