@@ -20,7 +20,7 @@ import { Life } from "../src/life.ts";
 const START = Date.UTC(2026, 0, 1, 8);
 const MIN = 60_000;
 const HOUR = 60 * MIN;
-const BODY: Body = { memoryMb: 4096, diskFreeMb: 20_000, cpus: 4, screens: [], touch: false, audioOut: false, microphone: false, camera: false };
+const BODY: Body = { memoryMb: 4096, diskFreeMb: 20_000, cpus: 4, screens: [], touch: false, audioOut: false, microphone: false, camera: false, desktop: null };
 
 type Script = (req: WakeRequest) => ModelEvent[] | Promise<ModelEvent[]>;
 

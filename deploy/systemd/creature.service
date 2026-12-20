@@ -13,6 +13,9 @@ Environment=HOME=/home/creature
 Environment=PATH=/home/creature/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=CREATURE_DATA=/var/lib/creature
 Environment=CLAUDE_BIN=/home/creature/.local/bin/claude
+# The creature's desktop session (autologin user creature). Pi-specific: the engine only reads these.
+Environment=XDG_RUNTIME_DIR=/run/user/%U
+Environment=WAYLAND_DISPLAY=wayland-0
 # Runs as root ("+"). Its variables are passed on its own command line so they never reach the
 # engine's environment. It always exits 0.
 ExecStartPre=+/usr/bin/env CREATURE_DATA=/var/lib/creature ENGINE_DIR=/home/creature/engine KEEPER_DATA=/var/lib/keeper /usr/bin/node /opt/keeper/src/main-guard.ts

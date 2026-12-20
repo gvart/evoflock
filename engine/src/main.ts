@@ -73,7 +73,7 @@ const keep = (w: Wake) =>
   keepGood(engineDir, startHead, w, (e) => journal.write("keep-failed", w.id, { error: e instanceof Error ? e.message : String(e) }));
 
 const face = startFace(config().facePort);
-const life = new Life({ brain, adapter, config, clock, journal, body: detectBody(), onState: (s) => face.update(s), onWakeEnd: keep });
+const life = new Life({ brain, adapter, config, clock, journal, body: { ...detectBody(), faceUrl: `http://127.0.0.1:${config().facePort}` }, onState: (s) => face.update(s), onWakeEnd: keep });
 life.recover();
 
 let timer: NodeJS.Timeout | undefined;

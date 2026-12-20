@@ -48,3 +48,18 @@ test("description only mentions what exists", () => {
   const bare = describeBody(detectBody(() => null, () => [], () => 0));
   assert.doesNotMatch(bare, /screen|touch|camera|microphone|speaker|audio/i);
 });
+
+test("reports a desktop session from the environment, and the face page when given", () => {
+  const wl = detectBody(read, list, () => 0, { WAYLAND_DISPLAY: "wayland-0", XDG_RUNTIME_DIR: "/run/user/1000" });
+  assert.deepEqual(wl.desktop, { kind: "wayland", display: "wayland-0" });
+  const x = detectBody(read, list, () => 0, { DISPLAY: ":0" });
+  assert.deepEqual(x.desktop, { kind: "x11", display: ":0" });
+  const none = detectBody(read, list, () => 0, {});
+  assert.equal(none.desktop, null);
+
+  const text = describeBody({ ...wl, faceUrl: "http://127.0.0.1:7070" });
+  assert.match(text, /desktop session \(wayland, wayland-0\)/);
+  assert.match(text, /WAYLAND_DISPLAY=wayland-0/);
+  assert.match(text, /http:\/\/127\.0\.0\.1:7070/);
+  assert.doesNotMatch(describeBody(none), /desktop|face/i);
+});

@@ -10,6 +10,8 @@ export type Body = {
   audioOut: boolean;
   microphone: boolean;
   camera: boolean;
+  desktop: { kind: "wayland" | "x11"; display: string } | null;
+  faceUrl?: string;
 };
 
 const defaultRead = (path: string): string | null => {
@@ -39,6 +41,7 @@ export function detectBody(
   read: (path: string) => string | null = defaultRead,
   list: (dir: string) => string[] = defaultList,
   diskFreeMb: () => number = defaultDiskFreeMb,
+  env: Record<string, string | undefined> = process.env,
 ): Body {
   const mem = /^MemTotal:\s+(\d+)\s*kB/m.exec(read("/proc/meminfo") ?? "");
   const memoryMb = mem ? Math.floor(Number(mem[1]) / 1024) : 0;
@@ -68,6 +71,11 @@ export function detectBody(
     audioOut: pcm.some((l) => /playback/i.test(l)),
     microphone: pcm.some((l) => /capture/i.test(l)),
     camera,
+    desktop: env.WAYLAND_DISPLAY
+      ? { kind: "wayland", display: env.WAYLAND_DISPLAY }
+      : env.DISPLAY
+        ? { kind: "x11", display: env.DISPLAY }
+        : null,
   };
 }
 
@@ -87,5 +95,10 @@ export function describeBody(b: Body): string {
   if (b.audioOut) parts.push("You can make sound.");
   if (b.microphone) parts.push("You can hear through a microphone.");
   if (b.camera) parts.push("You have a camera.");
+  if (b.desktop) {
+    const v = b.desktop.kind === "wayland" ? "WAYLAND_DISPLAY" : "DISPLAY";
+    parts.push(`A desktop session (${b.desktop.kind}, ${b.desktop.display}) is running: programs you open with ${v}=${b.desktop.display} appear on your screen.`);
+  }
+  if (b.faceUrl) parts.push(`Your face is the page at ${b.faceUrl}, served from src/face/ in your engine.`);
   return parts.join(" ");
 }
