@@ -64,7 +64,6 @@ test("unknown usage is limited by own cost", () => {
   assert.equal(energyLevel(s, c), 0);
   const d = mayWake(s, c);
   assert.equal(d.ok, false);
-  assert.equal(state(null, 0, 0).usage, null);
   assert.equal(energyLevel(state(null, 0, 0), c), 100);
   assert.equal(energyLevel(state(null, 0, 10), c), 50);
   assert.deepEqual(mayWake(state(null, 0, 0), c), { ok: true });
@@ -113,9 +112,18 @@ test("a passed reset clears the window", () => {
 test("weekDelta across a weekly reset is never negative", () => {
   const before = usage(0, 0.9, NOW - HOUR);
   const after: Usage = { fiveHour: before!.fiveHour, week: { used: 0.02, resetsAt: WEEK_END + 7 * DAY }, at: NOW };
-  assert.ok(weekDelta([before, after], null) >= 0);
-  assert.ok(weekDelta([after], before) >= 0);
+  assert.equal(weekDelta([before, after], null), 0);
+  assert.equal(weekDelta([after], before), 0);
   assert.equal(weekDelta([], before), 0);
-  assert.ok(Math.abs(weekDelta([usage(0, 0.1), usage(0, 0.14)], null) - 0.04) < 1e-9);
+  const after2: Usage = { ...after, week: { ...after.week, used: 0.05 }, at: NOW + HOUR };
+  assert.ok(Math.abs(weekDelta([before, after, after2], null) - 0.03) < 1e-9);
   assert.equal(weekDelta([usage(0, 0.14), usage(0, 0.1)], null), 0);
+});
+
+test("weekDelta only trusts a fresh same-week baseline", () => {
+  const min = 60_000;
+  assert.equal(weekDelta([usage(0, 0.1)], null), 0);
+  assert.equal(weekDelta([usage(0, 0.1, NOW)], usage(0, 0.05, NOW - 31 * min)), 0);
+  assert.ok(Math.abs(weekDelta([usage(0, 0.1, NOW)], usage(0, 0.07, NOW - 10 * min)) - 0.03) < 1e-9);
+  assert.ok(Math.abs(weekDelta([usage(0, 0.1), usage(0, 0.14)], usage(0, 0, NOW - 5 * min)) - 0.04) < 1e-9);
 });

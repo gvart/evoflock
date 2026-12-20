@@ -26,16 +26,22 @@ export function parseUsage(rateLimitInfo: unknown, scale: 1 | 100 | null, now: n
   return fiveHour && week ? { fiveHour, week, at: now } : null;
 }
 
-// Weekly use the wake caused: last reading minus first. With fewer than two readings, subtract
-// from lastKnown (may overcount, never undercounts). A weekly reset in between counts the new
-// week's use so far. Never negative.
+// Weekly use the wake caused. The owner's own use between wakes must not be billed to the
+// creature (the 70%/85% reserves protect the owner's work), so only trustworthy baselines count:
+// two or more readings in the wake's current week (last minus first), or a single reading with a
+// lastKnown from the same week taken at most 30 minutes earlier. Anything else is 0. Never negative.
+const LAST_KNOWN_MAX_AGE = 30 * 60_000;
 export function weekDelta(readings: Usage[], lastKnown: Usage): number {
   const rs = readings.filter((r): r is NonNullable<Usage> => r !== null);
   const last = rs[rs.length - 1];
   if (!last) return 0;
-  const first = rs.length >= 2 ? rs[0]! : lastKnown;
-  if (!first || first.week.resetsAt !== last.week.resetsAt) return last.week.used;
-  return Math.max(0, last.week.used - first.week.used);
+  if (rs.length >= 2) {
+    const sameWeek = rs.filter((r) => r.week.resetsAt === last.week.resetsAt);
+    return sameWeek.length >= 2 ? Math.max(0, last.week.used - sameWeek[0]!.week.used) : 0;
+  }
+  if (!lastKnown || lastKnown.week.resetsAt !== last.week.resetsAt) return 0;
+  if (last.at - lastKnown.at > LAST_KNOWN_MAX_AGE) return 0;
+  return Math.max(0, last.week.used - lastKnown.week.used);
 }
 
 // a window whose reset has passed counts as unused
