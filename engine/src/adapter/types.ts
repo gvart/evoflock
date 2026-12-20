@@ -1,0 +1,14 @@
+export type WakeRequest = { wakeId: number; model: string; system: string; prompt: string; cwd: string };
+export type EndReason = "done" | "limit" | "auth" | "aborted" | "error";
+export type ModelEvent =
+  | { type: "text" | "thinking"; text: string }
+  | { type: "tool_call"; id: string; name: string; input: unknown }
+  | { type: "tool_result"; id: string; output: string; isError: boolean }
+  | { type: "usage"; info: unknown }
+  | { type: "other"; raw: unknown }
+  | { type: "end"; reason: EndReason; costUsd: number; detail?: string };
+
+// Always ends with exactly one 'end' event.
+export interface ModelAdapter {
+  run(req: WakeRequest, signal: AbortSignal): AsyncIterable<ModelEvent>;
+}

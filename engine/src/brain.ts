@@ -286,6 +286,11 @@ export class Brain {
     }
   }
 
+  state(key: string): string | null {
+    const r = this.db.prepare("SELECT value FROM state WHERE key = ?").get(key) as Row | undefined;
+    return r?.value ?? null;
+  }
+
   lastWakes(n: number): Wake[] {
     return (this.db.prepare("SELECT * FROM wakes ORDER BY id DESC LIMIT ?").all(n) as Row[]).map(wake);
   }

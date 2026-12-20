@@ -1,0 +1,111 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { claudeAdapter } from "../src/adapter/claude.ts";
+import type { ModelEvent, WakeRequest } from "../src/adapter/types.ts";
+
+const FAKE = path.join(import.meta.dirname, "fixtures", "fake-claude.mjs");
+const req: WakeRequest = { wakeId: 3, model: "sonnet", system: "you are", prompt: "hello", cwd: os.tmpdir() };
+
+function adapter(env: Record<string, string>) {
+  return claudeAdapter({
+    bin: FAKE,
+    mcpConfig: (id) => ({ mcpServers: { self: { command: "x", args: [String(id)] } } }),
+    env: { ...process.env, ...env },
+  });
+}
+async function collect(a: ReturnType<typeof adapter>, signal = new AbortController().signal) {
+  const out: ModelEvent[] = [];
+  for await (const e of a.run(req, signal)) out.push(e);
+  return out;
+}
+const jsonl = (...evs: unknown[]) => evs.map((e) => (typeof e === "string" ? e : JSON.stringify(e))).join("\n");
+const result = (extra: object = {}) => ({ type: "result", subtype: "success", is_error: false, total_cost_usd: 0.25, ...extra });
+
+test("maps text, thinking, tool calls, results, usage and result events in order", async () => {
+  const events = await collect(
+    adapter({
+      FAKE_CLAUDE_JSONL: jsonl(
+        { type: "system", subtype: "init" },
+        { type: "assistant", message: { content: [{ type: "thinking", thinking: "hm" }, { type: "text", text: "hi" }] } },
+        { type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "remember", input: { a: 1 } }] } },
+        { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "ok", is_error: false }] } },
+        { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t2", content: [{ type: "text", text: "a" }, { type: "text", text: "b" }], is_error: true }] } },
+        { type: "rate_limit_event", rate_limit_info: { status: "allowed" } },
+        result(),
+      ),
+    }),
+  );
+  assert.deepEqual(events.map((e) => e.type), ["other", "thinking", "text", "tool_call", "tool_result", "tool_result", "usage", "end"]);
+  assert.deepEqual(events[3], { type: "tool_call", id: "t1", name: "remember", input: { a: 1 } });
+  assert.deepEqual(events[4], { type: "tool_result", id: "t1", output: "ok", isError: false });
+  assert.deepEqual(events[5], { type: "tool_result", id: "t2", output: "ab", isError: true });
+  assert.deepEqual(events[6], { type: "usage", info: { status: "allowed" } });
+  assert.deepEqual(events[7], { type: "end", reason: "done", costUsd: 0.25 });
+});
+
+test("passes the documented arguments, the prompt on stdin and the cwd", async () => {
+  const dump = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ad-")), "dump.json");
+  await collect(adapter({ FAKE_CLAUDE_DUMP: dump, FAKE_CLAUDE_JSONL: jsonl(result()) }));
+  const d = JSON.parse(fs.readFileSync(dump, "utf8"));
+  assert.deepEqual(d.args, [
+    "-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
+    "--setting-sources", "", "--strict-mcp-config", "--dangerously-skip-permissions",
+    "--model", "sonnet", "--system-prompt", "you are",
+    "--mcp-config", JSON.stringify({ mcpServers: { self: { command: "x", args: ["3"] } } }),
+  ]);
+  assert.equal(d.stdin, "hello");
+  assert.equal(fs.realpathSync(d.cwd), fs.realpathSync(os.tmpdir()));
+});
+
+test("status 429 ends with limit and 401 ends with auth", async () => {
+  const a = await collect(adapter({ FAKE_CLAUDE_JSONL: jsonl(result({ is_error: true, api_error_status: 429, result: "x" })) }));
+  assert.equal(a.at(-1)?.type === "end" && a.at(-1)!.type === "end" && (a.at(-1) as any).reason, "limit");
+  const b = await collect(adapter({ FAKE_CLAUDE_JSONL: jsonl(result({ is_error: true, api_error_status: 401, result: "x" })) }));
+  assert.equal((b.at(-1) as any).reason, "auth");
+  const c = await collect(adapter({ FAKE_CLAUDE_JSONL: jsonl(result({ is_error: true, result: "Claude AI usage limit reached" })) }));
+  assert.equal((c.at(-1) as any).reason, "limit");
+  const d = await collect(adapter({ FAKE_CLAUDE_JSONL: jsonl(result({ is_error: true, api_error_status: 500, result: "boom" })) }));
+  assert.equal((d.at(-1) as any).reason, "error");
+  assert.match((d.at(-1) as any).detail, /boom/);
+});
+
+test("a crash with no result event still yields one end with reason error", async () => {
+  const events = await collect(adapter({ FAKE_CLAUDE_JSONL: jsonl({ type: "assistant", message: { content: [{ type: "text", text: "x" }] } }), FAKE_CLAUDE_EXIT: "2" }));
+  assert.equal(events.filter((e) => e.type === "end").length, 1);
+  assert.equal((events.at(-1) as any).reason, "error");
+  assert.equal((events.at(-1) as any).costUsd, 0);
+  const missing = await collect(claudeAdapter({ bin: "/nonexistent/claude", mcpConfig: () => ({}), env: {} }));
+  assert.deepEqual(missing.map((e) => e.type), ["end"]);
+  assert.equal((missing[0] as any).reason, "error");
+});
+
+test("abort stops the child and ends with aborted", async () => {
+  const ac = new AbortController();
+  const a = adapter({ FAKE_CLAUDE_HANG: "1", FAKE_CLAUDE_JSONL: jsonl({ type: "system", subtype: "init" }) });
+  const out: ModelEvent[] = [];
+  const t0 = Date.now();
+  for await (const e of a.run(req, ac.signal)) {
+    out.push(e);
+    if (e.type === "other") ac.abort();
+  }
+  assert.equal((out.at(-1) as any).reason, "aborted");
+  assert.equal(out.filter((e) => e.type === "end").length, 1);
+  assert.ok(Date.now() - t0 < 5000);
+});
+
+test("the child never receives ANTHROPIC_API_KEY", async () => {
+  const dump = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ad-")), "dump.json");
+  await collect(adapter({ ANTHROPIC_API_KEY: "sk-secret", FAKE_CLAUDE_DUMP: dump, FAKE_CLAUDE_JSONL: jsonl(result()) }));
+  const d = JSON.parse(fs.readFileSync(dump, "utf8"));
+  assert.equal("ANTHROPIC_API_KEY" in d.env, false);
+});
+
+test("an unknown event type becomes other, and a non-JSON line does not throw", async () => {
+  const events = await collect(adapter({ FAKE_CLAUDE_JSONL: jsonl({ type: "weird", x: 1 }, "not json {", result()) }));
+  assert.deepEqual(events.map((e) => e.type), ["other", "other", "end"]);
+  assert.deepEqual((events[0] as any).raw, { type: "weird", x: 1 });
+  assert.equal((events[1] as any).raw, "not json {");
+});
