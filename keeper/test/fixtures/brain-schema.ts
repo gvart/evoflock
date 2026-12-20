@@ -92,4 +92,57 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE mood ADD COLUMN valence REAL NOT NULL DEFAULT 0;
   ALTER TABLE mood ADD COLUMN arousal REAL NOT NULL DEFAULT 0.3;
   `,
+  `
+  ALTER TABLE wakes ADD COLUMN kind TEXT NOT NULL DEFAULT 'wake';
+  ALTER TABLE nodes ADD COLUMN archived_at INTEGER;
+  ALTER TABLE nodes ADD COLUMN decayed_at INTEGER;
+  ALTER TABLE links ADD COLUMN created_at INTEGER;
+  ALTER TABLE links ADD COLUMN decayed_at INTEGER;
+  ALTER TABLE links ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE links ADD COLUMN archived_at INTEGER;
+  CREATE TABLE wake_uses (
+    wake_id INTEGER NOT NULL REFERENCES wakes(id),
+    node_id INTEGER NOT NULL REFERENCES nodes(id),
+    at INTEGER NOT NULL,
+    PRIMARY KEY (wake_id, node_id)
+  );
+  CREATE TABLE derived_from (
+    node_id INTEGER NOT NULL REFERENCES nodes(id),
+    from_node INTEGER NOT NULL REFERENCES nodes(id),
+    source_wake INTEGER REFERENCES wakes(id),
+    PRIMARY KEY (node_id, from_node)
+  );
+  CREATE INDEX derived_from_from ON derived_from(from_node);
+  CREATE TABLE revisions (
+    id INTEGER PRIMARY KEY,
+    node_id INTEGER NOT NULL REFERENCES nodes(id),
+    before TEXT NOT NULL,
+    after TEXT NOT NULL,
+    why TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    source_wake INTEGER REFERENCES wakes(id)
+  );
+  CREATE INDEX revisions_node ON revisions(node_id);
+  CREATE TABLE changes (
+    id INTEGER PRIMARY KEY,
+    at INTEGER NOT NULL,
+    wake_id INTEGER REFERENCES wakes(id),
+    subject TEXT NOT NULL,
+    subject_id TEXT NOT NULL,
+    action TEXT NOT NULL,
+    detail TEXT
+  );
+  CREATE INDEX changes_subject ON changes(subject, subject_id);
+  CREATE TABLE sleeps (
+    wake_id INTEGER PRIMARY KEY REFERENCES wakes(id),
+    started_at INTEGER NOT NULL,
+    ended_at INTEGER,
+    status TEXT NOT NULL DEFAULT 'running',
+    error TEXT,
+    output TEXT,
+    applied TEXT,
+    archived_nodes INTEGER NOT NULL DEFAULT 0,
+    archived_links INTEGER NOT NULL DEFAULT 0
+  );
+  `,
 ];
