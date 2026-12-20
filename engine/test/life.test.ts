@@ -738,3 +738,65 @@ test("no sleep starts while a notice is waiting, even when sleep is overdue", as
   await s.run(8 * HOUR, 5 * MIN);
   assert.equal(sleeps(s).length, 1);
 });
+
+for (const [name, sleeper, wakeStatus] of [
+  ["ends in error", (): ModelEvent[] => [{ type: "end", reason: "error", costUsd: 0, detail: "boom" }], "error"],
+  ["throws", (): ModelEvent[] => { throw new Error("adapter broke"); }, "error"],
+] as const) {
+  test(`a sleep that ${name} is recorded as failed, not retried that night, and wakes go on`, async () => {
+    const s = day(UTC, sleeper);
+    await s.step();
+    await s.run(40 * HOUR, 5 * MIN); // to 00:00 two nights on; the next sleep is due at 01:00
+    const sl = sleeps(s);
+    assert.equal(sl.length, 1);
+    assert.equal(sl[0]!.status, wakeStatus);
+    const row = sleepsRow(s, sl[0]!.id);
+    assert.equal(row.status, "failed");
+    assert.ok(row.error);
+    assert.equal(sl[0]!.nextWakeAt, sl[0]!.startedAt + 6 * HOUR);
+    assert.ok(s.brain.lastWakes(1000).some((w) => w.kind === "wake" && w.startedAt > sl[0]!.startedAt));
+  });
+}
+
+test("a sleep that hits the limit rests until the limit lifts when that is later", async () => {
+  const lifts = START + 30 * HOUR; // 9 h after the sleep starts, later than 6 h of sleep
+  const s = day({ ...UTC, utilizationScale: 1 }, () => [usageInfo(1, 0.4, lifts, START + 5 * 24 * HOUR), { type: "end", reason: "limit", costUsd: 0 }]);
+  await s.step();
+  await s.run(21 * HOUR, 5 * MIN);
+  const sl = sleeps(s);
+  assert.equal(sl.length, 1);
+  assert.equal(sl[0]!.startedAt, START + 21 * HOUR);
+  assert.equal(sl[0]!.status, "limit");
+  assert.equal(sleepsRow(s, sl[0]!.id).status, "failed");
+  assert.equal(sl[0]!.nextWakeAt, lifts);
+});
+
+test("a restart during a sleep closes it as failed; the next wake is not told it was cut off", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  let n = 0;
+  const s = (h.s = setup(
+    {
+      run: (req, signal) =>
+        req.kind === "sleep" ? blocking.run(req, signal) : fakeAdapter([rests(h.s!.brain, h.s!.clock, 90, { note: `wake ${++n} went fine` })]).run(req, signal),
+    },
+    UTC,
+  ));
+  await s.step();
+  await s.run(21 * HOUR - 5 * MIN, 5 * MIN);
+  s.clock.advance(5 * MIN);
+  await s.life.tick(); // the sleep starts and never ends: the engine stops here
+  const sl = s.brain.lastSleep()!;
+  assert.equal(sl.status, "running");
+  const life2 = s.newLife();
+  life2.recover();
+  assert.equal(sleepsRow(s, sl.id).status, "failed");
+  assert.equal(s.brain.wakeById(sl.id)!.status, "interrupted");
+  s.clock.advance(5 * MIN);
+  await life2.tick();
+  await life2.settled();
+  const w = s.brain.lastWakes(1)[0]!;
+  assert.equal(w.kind, "wake");
+  assert.equal(w.reason, "after sleep");
+  assert.ok(!s.requests.at(-1)!.prompt.includes("cut off"));
+  assert.equal(sleeps(s).length, 1);
+});

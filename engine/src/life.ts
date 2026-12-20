@@ -92,6 +92,9 @@ export class Life {
     if (w) {
       this.outMs = now - Math.max(w.startedAt, num(brain.state("aliveAt")));
       if (!w.note) brain.rest(w.id, { note: MINIMAL_NOTE, nextWakeAt: now, deepNext: false });
+      if (w.kind === "sleep") {
+        brain.db.prepare("UPDATE sleeps SET status = 'failed', ended_at = ?, error = 'interrupted' WHERE wake_id = ? AND status = 'running'").run(now, w.id);
+      }
       brain.endWake(w.id, { status: "interrupted", costUsd: this.guessCost(), weekDelta: 0 });
       brain.setState("ownCostUsd", String(brain.costSince(now - WEEK)));
       journal.write("recovered", w.id, { outMs: this.outMs });
@@ -195,7 +198,7 @@ export class Life {
       try {
         notice = readText(noticeFile);
       } catch {}
-      const interrupted = last.status === "interrupted";
+      const interrupted = last.status === "interrupted" && last.kind === "wake";
       const asleepMs = interrupted && this.outMs !== null ? this.outMs : now - (last.endedAt ?? last.startedAt);
       unreadIds = brain.unread().map((m) => m.id);
       prompt = buildPrompt({ brain, body, energy, reason, now, asleepMs, interrupted, notice, wakeId: w.id });
@@ -213,7 +216,17 @@ export class Life {
     r.done = this.live(r, { kind: "wake", wakeId: w.id, model, system: SYSTEM, prompt, cwd: c.homeDir });
   }
 
+  // a failure here never blocks a wake: it is journaled and counts as not due
   private sleepDue(now: number, c: Config): boolean {
+    try {
+      return this.sleepDueNow(now, c);
+    } catch (e) {
+      this.d.journal.write("sleep-error", null, { error: e instanceof Error ? e.message : String(e) });
+      return false;
+    }
+  }
+
+  private sleepDueNow(now: number, c: Config): boolean {
     const { brain } = this.d;
     const ls = brain.lastSleep();
     const first = (brain.db.prepare("SELECT MIN(started_at) AS t FROM wakes WHERE kind = 'wake'").get() as { t: number | null }).t;
