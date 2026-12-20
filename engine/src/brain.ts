@@ -101,7 +101,8 @@ export function upsertLink(
   db.prepare(
     `INSERT INTO links (from_node, to_node, kind, weight, created_at, last_used_at, source_wake) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)
      ON CONFLICT(from_node, to_node, kind) DO UPDATE SET
-       weight = CASE WHEN ?7 = 1 THEN weight + ${STRENGTHEN} * (1 - weight) ELSE weight END, last_used_at = ?5`,
+       weight = CASE WHEN ?7 = 1 THEN weight + ${STRENGTHEN} * (1 - weight) ELSE weight END, last_used_at = ?5,
+       archived = CASE WHEN ?7 = 1 THEN 0 ELSE archived END, archived_at = CASE WHEN ?7 = 1 THEN NULL ELSE archived_at END`,
   ).run(l.from, l.to, l.kind, l.weight ?? LINK_WEIGHT, l.at, l.wakeId, l.strengthen ? 1 : 0);
 }
 
