@@ -16,8 +16,10 @@ export type Memory = {
 };
 export type Mood = { valence: number; arousal: number; word: string; cause: string; at: number };
 export type Goal = { id: number; text: string; reason: string; status: "active" | "done" | "dropped"; notes: string };
+export type WakeKind = "wake" | "sleep";
 export type Wake = {
   id: number;
+  kind: WakeKind;
   reason: string;
   startedAt: number;
   endedAt: number | null;
@@ -41,6 +43,8 @@ const BASE_AROUSAL = 0.3;
 const FTS_CANDIDATES = 200;
 const NEIGHBOURS = 20;
 const HOPS = 2;
+const WIRED_USES = 8;
+const STRENGTHEN = 0.1;
 const MAX_RESTORED = 2;
 const RESTORED_STRENGTH = 0.3;
 
@@ -80,9 +84,50 @@ export function addChange(
   );
 }
 
+export function insertNode(
+  db: DatabaseSync,
+  n: { kind: NodeKind; text: string; strength: number; valence: number; at: number; wakeId: number },
+): number {
+  const r = db
+    .prepare("INSERT INTO nodes (kind, text, created_at, strength, valence, source_wake) VALUES (?, ?, ?, ?, ?, ?) RETURNING id")
+    .get(n.kind, n.text, n.at, n.strength, n.valence, n.wakeId) as Row;
+  return r.id;
+}
+
+export function upsertLink(
+  db: DatabaseSync,
+  l: { from: number; to: number; kind: LinkKind; at: number; wakeId: number; weight?: number; strengthen?: boolean },
+): void {
+  db.prepare(
+    `INSERT INTO links (from_node, to_node, kind, weight, created_at, last_used_at, source_wake) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)
+     ON CONFLICT(from_node, to_node, kind) DO UPDATE SET
+       weight = CASE WHEN ?7 = 1 THEN weight + ${STRENGTHEN} * (1 - weight) ELSE weight END, last_used_at = ?5`,
+  ).run(l.from, l.to, l.kind, l.weight ?? LINK_WEIGHT, l.at, l.wakeId, l.strengthen ? 1 : 0);
+}
+
+export function insertRevision(
+  db: DatabaseSync,
+  r: { nodeId: number; after: string; why: string; at: number; wakeId: number; from?: number[] },
+): void {
+  const cur = db.prepare("SELECT text FROM nodes WHERE id = ?").get(r.nodeId) as Row;
+  db.prepare("UPDATE nodes SET text = ? WHERE id = ?").run(r.after, r.nodeId);
+  db.prepare("INSERT INTO revisions (node_id, before, after, why, at, source_wake) VALUES (?, ?, ?, ?, ?, ?)").run(
+    r.nodeId,
+    cur.text,
+    r.after,
+    r.why,
+    r.at,
+    r.wakeId,
+  );
+  const st = db.prepare("INSERT OR IGNORE INTO derived_from (node_id, from_node, source_wake) VALUES (?, ?, ?)");
+  for (const f of r.from ?? []) st.run(r.nodeId, f, r.wakeId);
+  addChange(db, { at: r.at, wakeId: r.wakeId, subject: "node", subjectId: String(r.nodeId), action: "revised" });
+}
+
 function wake(r: Row): Wake {
   return {
     id: r.id,
+    kind: r.kind ?? "wake",
     reason: r.reason,
     startedAt: r.started_at,
     endedAt: r.ended_at,
@@ -112,12 +157,15 @@ export class Brain {
   }
 
   remember(m: { kind: NodeKind; text: string; valence?: number }, wakeId: number): Memory {
-    const r = this.db
-      .prepare(
-        "INSERT INTO nodes (kind, text, created_at, strength, valence, source_wake) VALUES (?, ?, ?, ?, ?, ?) RETURNING *",
-      )
-      .get(m.kind, m.text, this.clock.now(), NEW_STRENGTH, clamp(m.valence ?? 0, -1, 1), wakeId) as Row;
-    const mem = memory(r);
+    const id = insertNode(this.db, {
+      kind: m.kind,
+      text: m.text,
+      strength: NEW_STRENGTH,
+      valence: clamp(m.valence ?? 0, -1, 1),
+      at: this.clock.now(),
+      wakeId,
+    });
+    const mem = memory(this.db.prepare("SELECT * FROM nodes WHERE id = ?").get(id) as Row);
     this.use(wakeId, [mem.id]);
     this.journal.write("memory-added", wakeId, { id: mem.id, kind: mem.kind, text: mem.text, valence: mem.valence });
     return mem;
@@ -325,11 +373,27 @@ export class Brain {
     this.journal.write("messages-read", null, { ids });
   }
 
-  startWake(reason: string, model: string): Wake {
+  reviseBelief(id: number, text: string, why: string, wakeId: number, from?: number[]): Memory {
+    const cur = this.db.prepare("SELECT * FROM nodes WHERE id = ?").get(id) as Row | undefined;
+    if (!cur || cur.kind !== "belief" || cur.archived === 1) throw new Error(`memory ${id} is not a belief I can change`);
+    this.db.exec("BEGIN");
+    try {
+      insertRevision(this.db, { nodeId: id, after: text, why, at: this.clock.now(), wakeId, from });
+      this.use(wakeId, [id]);
+      this.db.exec("COMMIT");
+    } catch (e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
+    this.journal.write("belief-revised", wakeId, { id, before: cur.text, after: text, why });
+    return memory(this.db.prepare("SELECT * FROM nodes WHERE id = ?").get(id) as Row);
+  }
+
+  startWake(reason: string, model: string, kind: WakeKind = "wake"): Wake {
     const w = wake(
       this.db
-        .prepare("INSERT INTO wakes (reason, started_at, status, model) VALUES (?, ?, 'running', ?) RETURNING *")
-        .get(reason, this.clock.now(), model) as Row,
+        .prepare("INSERT INTO wakes (reason, started_at, status, model, kind) VALUES (?, ?, 'running', ?, ?) RETURNING *")
+        .get(reason, this.clock.now(), model, kind) as Row,
     );
     this.journal.write("wake-start", w.id, { reason, model });
     return w;
@@ -355,13 +419,35 @@ export class Brain {
           )
           .get(r.status, r.costUsd, r.weekDelta, this.clock.now(), wakeId) as Row,
       );
-      if (w.note && w.note !== MINIMAL_NOTE) this.remember({ kind: "episode", text: w.note }, wakeId);
+      if (w.kind === "wake") {
+        const episode =
+          w.note && w.note !== MINIMAL_NOTE ? this.remember({ kind: "episode", text: w.note }, wakeId).id : null;
+        this.wire(wakeId, episode);
+      }
       this.db.exec("COMMIT");
-      this.journal.write("wake-end", wakeId, { status: r.status, costUsd: r.costUsd, weekDelta: r.weekDelta });
+      this.journal.write("wake-end", wakeId, { status: r.status, kind: w.kind, costUsd: r.costUsd, weekDelta: r.weekDelta });
       return w;
     } catch (e) {
       this.db.exec("ROLLBACK");
       throw e;
+    }
+  }
+
+  // memories used together in one wake are tied together
+  private wire(wakeId: number, episode: number | null): void {
+    const newest = this.db
+      .prepare("SELECT node_id FROM wake_uses WHERE wake_id = ? AND node_id IS NOT ? ORDER BY at DESC, rowid DESC LIMIT ?")
+      .all(wakeId, episode, WIRED_USES) as Row[];
+    const ids = newest.map((r) => r.node_id as number);
+    if (episode !== null) ids.push(episode);
+    ids.sort((a, b) => a - b);
+    const at = this.clock.now();
+    for (let i = 0; i < ids.length; i++) {
+      for (let j = i + 1; j < ids.length; j++) {
+        const [a, b] = [ids[i]!, ids[j]!];
+        upsertLink(this.db, { from: a, to: b, kind: "associated", at, wakeId, strengthen: true });
+        addChange(this.db, { at, wakeId, subject: "link", subjectId: `${a}-${b}`, action: "wired" });
+      }
     }
   }
 
@@ -392,8 +478,20 @@ export class Brain {
     return r.c;
   }
 
-  lastWakes(n: number): Wake[] {
-    return (this.db.prepare("SELECT * FROM wakes ORDER BY id DESC LIMIT ?").all(n) as Row[]).map(wake);
+  lastWakes(n: number, kind?: WakeKind): Wake[] {
+    const rows = kind
+      ? this.db.prepare("SELECT * FROM wakes WHERE kind = ? ORDER BY id DESC LIMIT ?").all(kind, n)
+      : this.db.prepare("SELECT * FROM wakes ORDER BY id DESC LIMIT ?").all(n);
+    return (rows as Row[]).map(wake);
+  }
+
+  lastSleep(): Wake | null {
+    return this.lastWakes(1, "sleep")[0] ?? null;
+  }
+
+  wakesSince(t: number, kind: WakeKind): number {
+    const r = this.db.prepare("SELECT COUNT(*) AS n FROM wakes WHERE kind = ? AND started_at >= ?").get(kind, t) as Row;
+    return r.n;
   }
 
   openWake(): Wake | null {

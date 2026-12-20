@@ -64,6 +64,13 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
     { cue: z.string().min(1), limit: z.number().int().min(1).max(20).optional() },
     (a) => brain.recall(a.cue, { limit: a.limit, wakeId, restoreMatch: config.restoreMatch }).map((m) => ({ id: m.id, kind: m.kind, text: m.text, strength: Math.round(m.strength * 100) / 100 })));
 
+  tool("revise_belief", "Change a belief you hold when you see it differently now. Give its id, the new wording, and why. The old wording is kept, so you can look back at how your mind has moved.",
+    { id: z.number().int(), text: z.string().min(1), why: z.string().min(1) },
+    (a) => {
+      brain.reviseBelief(a.id, a.text, a.why, wakeId);
+      return "revised";
+    });
+
   tool("link", "Tie two memories together by their ids, so one brings the other to mind.",
     { from: z.number().int(), to: z.number().int(), kind: z.enum(linkKinds) },
     (a) => {
