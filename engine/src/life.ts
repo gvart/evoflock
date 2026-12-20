@@ -203,6 +203,7 @@ export class Life {
     let saying: string | null = null;
     try {
       for await (const ev of this.d.adapter.run(req, r.ctrl.signal)) {
+        if (r.abandoned) break; // late events from a wake already given up on
         journal.write(`model-${ev.type}`, r.id, ev);
         if (ev.type === "usage") readings.push(parseUsage(ev.info, this.d.config().utilizationScale, clock.now()));
         else if (ev.type === "text" || ev.type === "thinking") this.face("awake", "thinking", saying);
@@ -232,8 +233,12 @@ export class Life {
       this.d.journal.write("wake-error", r.id, { error: e instanceof Error ? e.message : String(e) });
       try {
         const { brain, clock } = this.d;
-        if (!brain.wakeById(r.id)?.note) brain.rest(r.id, { note: MINIMAL_NOTE, nextWakeAt: clock.now() + this.interval(this.d.config()), deepNext: false });
-        brain.endWake(r.id, { status: "error", costUsd: end.costUsd, weekDelta: 0 });
+        const w = brain.wakeById(r.id);
+        if (w && w.status === "running") {
+          // only close a wake still open: never a double close
+          if (!w.note) brain.rest(r.id, { note: MINIMAL_NOTE, nextWakeAt: clock.now() + this.interval(this.d.config()), deepNext: false });
+          brain.endWake(r.id, { status: "error", costUsd: end.costUsd, weekDelta: 0 });
+        }
       } catch {}
       try {
         this.face("asleep", "");
@@ -323,7 +328,8 @@ export class Life {
       const file = path.join(dir, f);
       try {
         if (now - fs.statSync(file).mtimeMs < INBOX_SETTLE_MS) continue;
-      } catch {
+      } catch (e) {
+        this.d.journal.write("inbox-error", null, { file: f, error: e instanceof Error ? e.message : String(e) });
         continue;
       }
       let text: string | null = null;
@@ -331,8 +337,12 @@ export class Life {
         text = readText(file);
       } catch {}
       if (text === null) {
-        fs.renameSync(file, `${file}.bad`);
-        this.d.journal.write("inbox-bad", null, { file: f });
+        try {
+          fs.renameSync(file, `${file}.bad`);
+          this.d.journal.write("inbox-bad", null, { file: f });
+        } catch (e) {
+          this.d.journal.write("inbox-error", null, { file: f, error: e instanceof Error ? e.message : String(e) });
+        }
         continue;
       }
       this.d.brain.receive(text);

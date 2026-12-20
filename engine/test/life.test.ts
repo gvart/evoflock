@@ -414,3 +414,33 @@ test("rest without chosen minutes is rescaled by arousal", async () => {
   assert.equal(w.note, "bye");
   assert.equal(w.nextWakeAt! - w.endedAt!, Math.round(0.7 * 90 * MIN));
 });
+
+test("late events from an abandoned wake are not journaled and do not touch the face", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const deaf: ModelAdapter = {
+    async *run() {
+      yield { type: "text", text: "not listening" };
+      await gate;
+      yield { type: "text", text: "too late" };
+      yield { type: "tool_call", id: "x", name: "say", input: { text: "late words" } };
+      yield { type: "end", reason: "done", costUsd: 0 };
+    },
+  };
+  const s = setup(deaf);
+  await s.life.tick();
+  const id = s.brain.lastWakes(1)[0]!.id;
+  s.clock.advance(15 * MIN + 1000);
+  await s.life.tick();
+  s.clock.advance(61_000);
+  await s.life.tick();
+  assert.equal(s.brain.wakeById(id)!.status, "interrupted");
+  const modelLines = () => s.entries().filter((e) => e.wakeId === id && String(e.type).startsWith("model-")).length;
+  const before = modelLines();
+  const faces = s.states.length;
+  release();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(modelLines(), before, "no late model lines");
+  assert.equal(s.states.length, faces, "face unchanged");
+  assert.ok(!s.states.some((f) => f.saying === "late words"));
+});
