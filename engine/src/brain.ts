@@ -95,7 +95,7 @@ export class Brain {
   }
 
   recall(cue: string, opts: { limit?: number; wakeId?: number } = {}): Memory[] {
-    const tokens = cue.match(/[\p{L}\p{N}]+/gu) ?? [];
+    const tokens = cue.match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
     if (tokens.length === 0) return [];
     const query = tokens.map((t) => `"${t}"`).join(" OR ");
     const now = this.clock.now();
@@ -264,16 +264,26 @@ export class Brain {
   }
 
   endWake(wakeId: number, r: { status: Wake["status"]; costUsd: number; weekDelta: number }): Wake {
-    const w = wake(
-      this.db
-        .prepare(
-          "UPDATE wakes SET status = ?, cost_usd = ?, week_delta = ?, ended_at = ? WHERE id = ? RETURNING *",
-        )
-        .get(r.status, r.costUsd, r.weekDelta, this.clock.now(), wakeId) as Row,
-    );
-    if (w.note) this.remember({ kind: "episode", text: w.note }, wakeId);
-    this.journal.write("wake-end", wakeId, { status: r.status, costUsd: r.costUsd, weekDelta: r.weekDelta });
-    return w;
+    const cur = this.db.prepare("SELECT * FROM wakes WHERE id = ?").get(wakeId) as Row | undefined;
+    if (!cur) throw new Error(`no wake ${wakeId}`);
+    if (cur.status !== "running") return wake(cur);
+    this.db.exec("BEGIN");
+    try {
+      const w = wake(
+        this.db
+          .prepare(
+            "UPDATE wakes SET status = ?, cost_usd = ?, week_delta = ?, ended_at = ? WHERE id = ? RETURNING *",
+          )
+          .get(r.status, r.costUsd, r.weekDelta, this.clock.now(), wakeId) as Row,
+      );
+      if (w.note) this.remember({ kind: "episode", text: w.note }, wakeId);
+      this.db.exec("COMMIT");
+      this.journal.write("wake-end", wakeId, { status: r.status, costUsd: r.costUsd, weekDelta: r.weekDelta });
+      return w;
+    } catch (e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
   }
 
   lastWakes(n: number): Wake[] {

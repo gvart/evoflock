@@ -47,11 +47,12 @@ test("recall brings in a linked memory that does not match the words", () => {
 });
 
 test("of two equal matches, the recently used one ranks first", () => {
-  const { brain, clock, wake } = setup();
+  const { brain, db, clock, wake } = setup();
   const old = brain.remember({ kind: "belief", text: "shared apple alpha" }, wake);
   const fresh = brain.remember({ kind: "belief", text: "shared apple beta" }, wake);
   clock.advance(30 * DAY);
-  brain.recall("beta"); // touches only `fresh`
+  // equal strength; they differ only in how long ago they were last used
+  db.prepare("UPDATE nodes SET last_used_at = ? WHERE id = ?").run(clock.now(), fresh.id);
   const ids = brain.recall("apple").map((x) => x.id);
   assert.deepEqual(ids, [fresh.id, old.id]);
 });
@@ -66,11 +67,14 @@ test("happy mood favours happy memories", () => {
 
 test("recall handles awkward cues", () => {
   const { brain, wake } = setup();
-  brain.remember({ kind: "belief", text: "something to find" }, wake);
-  for (const cue of ['"', "AND OR NOT", "a* (b", "🌧️", ""]) {
-    assert.doesNotThrow(() => brain.recall(cue), cue);
+  const m = brain.remember({ kind: "belief", text: "b and AND the café" }, wake);
+  for (const cue of ["a* (b", "AND OR NOT"]) {
+    assert.deepEqual(brain.recall(cue).map((x) => x.id), [m.id], cue);
   }
-  assert.deepEqual(brain.recall(""), []);
+  assert.deepEqual(brain.recall("café").map((x) => x.id), [m.id]);
+  for (const cue of ['"', "🌧️", ""]) {
+    assert.deepEqual(brain.recall(cue), [], cue);
+  }
 });
 
 test("mood halves its distance to baseline after 12 hours", () => {
@@ -157,4 +161,14 @@ test("messages: unread, mark read, wakes list", () => {
   assert.deepEqual(brain.unread().map((x) => x.text), ["in2"]);
   assert.equal(brain.lastWakes(5).length, 1);
   assert.equal(brain.openWake()?.id, wake);
+});
+
+test("endWake twice is a no-op, and an unknown wake throws", () => {
+  const { brain, db, wake } = setup();
+  brain.rest(wake, { note: "once", nextWakeAt: 1, deepNext: false });
+  const first = brain.endWake(wake, { status: "rested", costUsd: 0.1, weekDelta: 0 });
+  const second = brain.endWake(wake, { status: "error", costUsd: 9, weekDelta: 9 });
+  assert.deepEqual(second, first);
+  assert.equal((db.prepare("SELECT COUNT(*) AS c FROM nodes").get() as { c: number }).c, 1);
+  assert.throws(() => brain.endWake(999, { status: "rested", costUsd: 0, weekDelta: 0 }), /no wake 999/);
 });
