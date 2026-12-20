@@ -1,0 +1,143 @@
+import path from "node:path";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { z } from "zod";
+import { Brain } from "./brain.ts";
+import type { Clock } from "./clock.ts";
+import { systemClock } from "./clock.ts";
+import type { Config } from "./config.ts";
+import { loadConfig } from "./config.ts";
+import { openBrainDb } from "./db.ts";
+import { energyLevel } from "./energy.ts";
+import type { Usage } from "./energy.ts";
+import { openJournal } from "./journal.ts";
+
+const MIN = 60_000;
+const kinds = ["episode", "belief", "preference", "person", "project", "skill", "question", "self"] as const;
+const linkKinds = ["associated", "caused", "supports", "contradicts", "part-of"] as const;
+
+const ok = (v: unknown) => ({ content: [{ type: "text" as const, text: typeof v === "string" ? v : JSON.stringify(v) }] });
+
+function num(raw: string | null): number {
+  const n = Number(raw);
+  return raw !== null && Number.isFinite(n) ? n : 0;
+}
+
+function readUsage(raw: string | null): Usage {
+  if (!raw) return null;
+  try {
+    const u = JSON.parse(raw);
+    return u && u.fiveHour && u.week ? (u as Usage) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: number): McpServer {
+  const server = new McpServer({ name: "self", version: "1.0.0" });
+
+  // Any failure inside a tool comes back as a tool error the creature can read.
+  const tool = <S extends z.ZodRawShape>(
+    name: string,
+    description: string,
+    shape: S,
+    fn: (a: z.infer<z.ZodObject<S>>) => unknown,
+  ) => {
+    server.registerTool(name, { description, inputSchema: shape as z.ZodRawShape }, async (args: any): Promise<CallToolResult> => {
+      try {
+        return ok(fn(args));
+      } catch (e) {
+        return { isError: true, content: [{ type: "text" as const, text: e instanceof Error ? e.message : String(e) }] };
+      }
+    });
+  };
+
+  tool("remember", "Keep something in your memory so you can find it in later wakes. Say what it is in a sentence or two.",
+    { kind: z.enum(kinds).describe("what sort of thing this is"), text: z.string().min(1), valence: z.number().min(-1).max(1).optional().describe("how it felt, -1 bad to 1 good") },
+    (a) => {
+      const m = brain.remember(a, wakeId);
+      return { id: m.id };
+    });
+
+  tool("recall", "Search your memory with a few words. Brings back the memories that fit best, and ones tied to them.",
+    { cue: z.string().min(1), limit: z.number().int().min(1).max(20).optional() },
+    (a) => brain.recall(a.cue, { limit: a.limit, wakeId }).map((m) => ({ id: m.id, kind: m.kind, text: m.text, strength: Math.round(m.strength * 100) / 100 })));
+
+  tool("link", "Tie two memories together by their ids, so one brings the other to mind.",
+    { from: z.number().int(), to: z.number().int(), kind: z.enum(linkKinds) },
+    (a) => {
+      brain.link(a.from, a.to, a.kind, wakeId);
+      return "linked";
+    });
+
+  tool("feel", "Say how you feel right now. Your mood fades back to calm over about half a day.",
+    { valence: z.number().min(-1).max(1).describe("-1 bad to 1 good"), arousal: z.number().min(0).max(1).describe("0 still to 1 stirred up"), word: z.string().min(1), cause: z.string() },
+    (a) => {
+      brain.feel(a, wakeId);
+      return "noted";
+    });
+
+  tool("set_goal", "Give yourself something to work toward, with the reason you want it.",
+    { text: z.string().min(1), reason: z.string() },
+    (a) => ({ id: brain.setGoal(a.text, a.reason, wakeId).id }));
+
+  tool("update_goal", "Change a goal's status or add a note to it.",
+    { id: z.number().int(), status: z.enum(["active", "done", "dropped"]).optional(), note: z.string().optional() },
+    (a) => {
+      const g = brain.updateGoal(a.id, { status: a.status, note: a.note }, wakeId);
+      return { id: g.id, status: g.status };
+    });
+
+  tool("update_self", "Rewrite your description of who you are. This replaces the last one and is shown to you at the start of each wake.",
+    { text: z.string().min(1) },
+    (a) => {
+      brain.updateSelf(a.text, wakeId);
+      return "updated";
+    });
+
+  tool("say", "Say something to your person. They read it when they next look in.",
+    { text: z.string().min(1) },
+    (a) => {
+      brain.say(a.text, wakeId);
+      return "said";
+    });
+
+  tool("check_energy", "See how much energy you have left, when it comes back, and what your recent wakes cost.",
+    {},
+    () => {
+      const usage = readUsage(brain.state("usage"));
+      const now = clock.now();
+      return {
+        level: energyLevel({ usage, ownWeek: num(brain.state("ownWeek")), ownCostUsd: num(brain.state("ownCostUsd")), now }, config),
+        fiveHourResetsAt: usage?.fiveHour.resetsAt ?? null,
+        weekResetsAt: usage?.week.resetsAt ?? null,
+        recentWakeCostsUsd: brain.lastWakes(10).map((w) => w.costUsd),
+      };
+    });
+
+  tool("rest", "End this wake. Leave a note for your next self and say how long you want to sleep (5 minutes to 24 hours; if you don't say, about an hour and a half). Set deep_next to wake with your stronger mind next time.",
+    { note: z.string().min(1), minutes: z.number().optional(), deep_next: z.boolean().optional() },
+    (a) => {
+      const minutes = Math.min(1440, Math.max(5, a.minutes ?? config.defaultIntervalMs / MIN));
+      const nextWakeAt = clock.now() + Math.round(minutes * MIN);
+      brain.rest(wakeId, { note: a.note, nextWakeAt, deepNext: a.deep_next === true });
+      // the engine rescales the interval by arousal when no minutes were chosen
+      brain.setState("restChoseMinutes", `${wakeId}:${a.minutes === undefined ? 0 : 1}`);
+      return { nextWakeAt };
+    });
+
+  return server;
+}
+
+// stdio entry: `node selftools.ts` with CREATURE_DATA and CREATURE_WAKE_ID
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename)) {
+  const dataDir = process.env.CREATURE_DATA;
+  const wakeId = Number(process.env.CREATURE_WAKE_ID);
+  if (!dataDir || !Number.isInteger(wakeId)) {
+    console.error("CREATURE_DATA and CREATURE_WAKE_ID are required");
+    process.exit(1);
+  }
+  const brain = new Brain(openBrainDb(dataDir, systemClock), systemClock, openJournal(dataDir, systemClock));
+  await selfTools(brain, loadConfig(dataDir, process.env), systemClock, wakeId).connect(new StdioServerTransport());
+}

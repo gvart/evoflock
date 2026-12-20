@@ -1,0 +1,104 @@
+import fs from "node:fs";
+import os from "node:os";
+
+export type Body = {
+  memoryMb: number;
+  diskFreeMb: number;
+  cpus: number;
+  screens: { name: string; width: number; height: number }[];
+  touch: boolean;
+  audioOut: boolean;
+  microphone: boolean;
+  camera: boolean;
+  desktop: { kind: "wayland" | "x11"; display: string } | null;
+  faceUrl?: string;
+};
+
+const defaultRead = (path: string): string | null => {
+  try {
+    return fs.readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
+};
+const defaultList = (dir: string): string[] => {
+  try {
+    return fs.readdirSync(dir);
+  } catch {
+    return [];
+  }
+};
+const defaultDiskFreeMb = (): number => {
+  try {
+    const s = fs.statfsSync("/");
+    return Math.floor((s.bavail * s.bsize) / 1024 / 1024);
+  } catch {
+    return 0;
+  }
+};
+
+export function detectBody(
+  read: (path: string) => string | null = defaultRead,
+  list: (dir: string) => string[] = defaultList,
+  diskFreeMb: () => number = defaultDiskFreeMb,
+  env: Record<string, string | undefined> = process.env,
+): Body {
+  const mem = /^MemTotal:\s+(\d+)\s*kB/m.exec(read("/proc/meminfo") ?? "");
+  const memoryMb = mem ? Math.floor(Number(mem[1]) / 1024) : 0;
+
+  const screens: Body["screens"] = [];
+  for (const entry of list("/sys/class/drm")) {
+    if (!/^card\d+-/.test(entry)) continue;
+    if ((read(`/sys/class/drm/${entry}/status`) ?? "").trim() !== "connected") continue;
+    const first = (read(`/sys/class/drm/${entry}/modes`) ?? "").split("\n")[0].trim();
+    const m = /^(\d+)x(\d+)/.exec(first);
+    if (m) screens.push({ name: entry, width: Number(m[1]), height: Number(m[2]) });
+  }
+
+  const touch = (read("/proc/bus/input/devices") ?? "")
+    .split(/\n\s*\n/)
+    .some((block) => /^N: Name=".*(touch|FT5406|goodix)/im.test(block));
+
+  const pcm = (read("/proc/asound/pcm") ?? "").split("\n");
+  const camera = list("/dev").some((f) => /^video\d+$/.test(f));
+
+  return {
+    memoryMb,
+    diskFreeMb: diskFreeMb(),
+    cpus: os.availableParallelism(),
+    screens,
+    touch,
+    audioOut: pcm.some((l) => /playback/i.test(l)),
+    microphone: pcm.some((l) => /capture/i.test(l)),
+    camera,
+    desktop: env.WAYLAND_DISPLAY
+      ? { kind: "wayland", display: env.WAYLAND_DISPLAY }
+      : env.DISPLAY
+        ? { kind: "x11", display: env.DISPLAY }
+        : null,
+  };
+}
+
+export function describeBody(b: Body): string {
+  const parts: string[] = [];
+  const have: string[] = [];
+  if (b.memoryMb > 0) have.push(`${Math.round(b.memoryMb / 1024)} GB of memory`);
+  have.push(`${b.cpus} processor${b.cpus === 1 ? "" : "s"}`);
+  if (b.screens.length > 0) {
+    const names = b.screens.map((s) => `${s.width}x${s.height}`);
+    const n = b.screens.length;
+    const count = n === 1 ? "one" : String(n);
+    have.push(`${count} ${names.join(" and ")} screen${n === 1 ? "" : "s"}${b.touch ? " with touch" : ""}`);
+  }
+  parts.push(`You have ${have.length > 1 ? have.slice(0, -1).join(", ") + ", and " + have.at(-1) : have[0]}.`);
+  if (b.diskFreeMb > 0) parts.push(`About ${Math.round(b.diskFreeMb / 1024)} GB of disk is free.`);
+  if (b.audioOut) parts.push("You can make sound.");
+  if (b.microphone) parts.push("You can hear through a microphone.");
+  if (b.camera) parts.push("You have a camera.");
+  if (b.desktop) {
+    const v = b.desktop.kind === "wayland" ? "WAYLAND_DISPLAY" : "DISPLAY";
+    parts.push(`A desktop session (${b.desktop.kind}, ${b.desktop.display}) is running: programs you open with ${v}=${b.desktop.display} appear on your screen.`);
+  }
+  if (b.faceUrl) parts.push(`Your face is the page at ${b.faceUrl}, served from src/face/ in your engine.`);
+  return parts.join(" ");
+}

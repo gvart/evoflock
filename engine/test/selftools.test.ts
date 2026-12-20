@@ -1,0 +1,100 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { fakeClock } from "../src/clock.ts";
+import { loadConfig } from "../src/config.ts";
+import { openBrainDb } from "../src/db.ts";
+import { openJournal } from "../src/journal.ts";
+import { Brain } from "../src/brain.ts";
+import { selfTools } from "../src/selftools.ts";
+
+const START = Date.UTC(2026, 0, 1);
+
+function open(dir: string, clock = fakeClock(START)) {
+  const brain = new Brain(openBrainDb(dir, clock), clock, openJournal(dir, clock));
+  return { brain, clock, config: loadConfig(dir, {}) };
+}
+async function connect(brain: Brain, config: ReturnType<typeof loadConfig>, clock: ReturnType<typeof fakeClock>, wakeId: number) {
+  const server = selfTools(brain, config, clock, wakeId);
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "t", version: "0" });
+  await Promise.all([server.connect(a), client.connect(b)]);
+  return client;
+}
+const text = (r: any) => r.content[0].text as string;
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "st-"));
+
+test("lists exactly the ten tools", async () => {
+  const { brain, config, clock } = open(tmp());
+  const w = brain.startWake("t", "m");
+  const c = await connect(brain, config, clock, w.id);
+  const names = (await c.listTools()).tools.map((t) => t.name).sort();
+  assert.deepEqual(names, ["check_energy", "feel", "link", "recall", "remember", "rest", "say", "set_goal", "update_goal", "update_self"].sort());
+  for (const t of (await c.listTools()).tools) assert.doesNotMatch(t.description ?? "", /record|watch|observ|monitor/i);
+});
+
+test("remember then recall works across two server instances on one brain file", async () => {
+  const dir = tmp();
+  const a = open(dir);
+  const w = a.brain.startWake("t", "m");
+  const ca = await connect(a.brain, a.config, a.clock, w.id);
+  const r = await ca.callTool({ name: "remember", arguments: { kind: "belief", text: "ravens remember faces" } });
+  assert.ok(!r.isError);
+  const b = open(dir);
+  const cb = await connect(b.brain, b.config, b.clock, w.id);
+  const got = await cb.callTool({ name: "recall", arguments: { cue: "ravens" } });
+  assert.ok(!got.isError);
+  assert.match(text(got), /ravens remember faces/);
+});
+
+test("rest with 1 minute is stored as 5 minutes", async () => {
+  const { brain, config, clock } = open(tmp());
+  const w = brain.startWake("t", "m");
+  const c = await connect(brain, config, clock, w.id);
+  const r = await c.callTool({ name: "rest", arguments: { note: "tired", minutes: 1, deep_next: true } });
+  assert.ok(!r.isError);
+  const got = brain.lastWakes(1)[0]!;
+  assert.equal(got.nextWakeAt, START + 5 * 60_000);
+  assert.equal(got.note, "tired");
+  assert.equal(got.deepNext, true);
+  await c.callTool({ name: "rest", arguments: { note: "x", minutes: 99999 } });
+  assert.equal(brain.lastWakes(1)[0]!.nextWakeAt, START + 1440 * 60_000);
+  assert.equal(brain.state("restChoseMinutes"), `${w.id}:1`);
+  await c.callTool({ name: "rest", arguments: { note: "y" } });
+  assert.equal(brain.lastWakes(1)[0]!.nextWakeAt, START + config.defaultIntervalMs);
+  assert.equal(brain.state("restChoseMinutes"), `${w.id}:0`, "rest records that no minutes were chosen");
+});
+
+test("invalid input returns a tool error, not a crash", async () => {
+  const { brain, config, clock } = open(tmp());
+  const w = brain.startWake("t", "m");
+  const c = await connect(brain, config, clock, w.id);
+  const bad = await c.callTool({ name: "remember", arguments: { kind: "nonsense", text: 5 } });
+  assert.equal(bad.isError, true);
+  const noGoal = await c.callTool({ name: "update_goal", arguments: { id: 999, status: "done" } });
+  assert.equal(noGoal.isError, true);
+  const ok = await c.callTool({ name: "feel", arguments: { valence: 0.5, arousal: 0.4, word: "calm", cause: "x" } });
+  assert.ok(!ok.isError);
+});
+
+test("check_energy reports level, resets and the last wakes' cost", async () => {
+  const dir = tmp();
+  const { brain, config, clock } = open(dir);
+  const w = brain.startWake("t", "m");
+  const c = await connect(brain, config, clock, w.id);
+  const none = JSON.parse(text(await c.callTool({ name: "check_energy", arguments: {} })));
+  assert.equal(none.fiveHourResetsAt, null);
+  assert.equal(typeof none.level, "number");
+  const db = openBrainDb(dir, clock);
+  const usage = { fiveHour: { used: 0.1, resetsAt: START + 3_600_000 }, week: { used: 0.2, resetsAt: START + 86_400_000 }, at: START };
+  db.prepare("INSERT INTO state (key, value) VALUES ('usage', ?), ('ownWeek', '0.1'), ('ownCostUsd', '1.5')").run(JSON.stringify(usage));
+  const got = JSON.parse(text(await c.callTool({ name: "check_energy", arguments: {} })));
+  assert.equal(got.fiveHourResetsAt, START + 3_600_000);
+  assert.equal(got.weekResetsAt, START + 86_400_000);
+  assert.ok(got.level > 0 && got.level <= 100);
+  assert.ok(Array.isArray(got.recentWakeCostsUsd));
+});

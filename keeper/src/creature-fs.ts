@@ -1,0 +1,82 @@
+import { execFileSync } from 'node:child_process'
+import { statSync } from 'node:fs'
+
+/** The creature's OS user. Everything inside its data and engine folders runs as this user. */
+export type Owner = { uid: number; gid: number }
+
+export function resolveOwner(dataDir: string, env: Record<string, string | undefined> = process.env): Owner {
+  if (env.CREATURE_UID !== undefined && env.CREATURE_GID !== undefined) return { uid: Number(env.CREATURE_UID), gid: Number(env.CREATURE_GID) }
+  const st = statSync(dataDir)
+  return { uid: st.uid, gid: st.gid }
+}
+
+const PATH = '/usr/local/bin:/usr/bin:/bin'
+
+// Runs as the creature. Refuses symlinked or non-directory folders on the way down and a symlinked or
+// special target. Writes go to an exclusively created random temp file, then a rename.
+const SCRIPT = `
+const fs = require('fs'), path = require('path'), crypto = require('crypto');
+const [op, target, root] = process.argv.slice(1);
+function lst(p) { try { return fs.lstatSync(p) } catch (e) { if (e.code === 'ENOENT') return null; throw e } }
+function dirs(create) {
+  const rel = path.relative(root, path.dirname(target));
+  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('path is outside the data folder');
+  let cur = root;
+  for (const part of rel.split(path.sep).filter(Boolean)) {
+    cur = path.join(cur, part);
+    const st = lst(cur);
+    if (!st) { if (!create) return false; fs.mkdirSync(cur); continue }
+    if (st.isSymbolicLink() || !st.isDirectory()) throw new Error(part + ' is not a plain folder');
+  }
+  return true;
+}
+if (op === 'write') {
+  dirs(true);
+  const st = lst(target);
+  if (st && (st.isSymbolicLink() || !st.isFile())) throw new Error(path.basename(target) + ' is not a regular file');
+  const tmp = target + '.' + crypto.randomBytes(6).toString('hex') + '.tmp';
+  const fd = fs.openSync(tmp, 'wx', 0o644);
+  try {
+    const buf = Buffer.alloc(65536);
+    for (;;) {
+      let n;
+      try { n = fs.readSync(0, buf, 0, buf.length, null) } catch (e) { if (e.code === 'EOF') break; if (e.code === 'EAGAIN') continue; throw e }
+      if (n === 0) break;
+      fs.writeSync(fd, buf, 0, n);
+    }
+    fs.fsyncSync(fd); fs.closeSync(fd);
+    fs.renameSync(tmp, target);
+  } catch (e) { try { fs.closeSync(fd) } catch {} try { fs.unlinkSync(tmp) } catch {} throw e }
+} else if (op === 'rm') {
+  if (dirs(false)) { try { fs.unlinkSync(target) } catch (e) { if (e.code !== 'ENOENT') throw e } }
+} else if (op === 'read') {
+  if (dirs(false)) { try { process.stdout.write(fs.readFileSync(target)) } catch (e) { if (e.code !== 'ENOENT') throw e } }
+} else throw new Error('bad op');
+`
+
+function run(owner: Owner, args: string[], stdin: string | number): string {
+  try {
+    return execFileSync(process.execPath, ['-e', SCRIPT, ...args], {
+      uid: owner.uid, gid: owner.gid, env: { PATH }, encoding: 'utf8', timeout: 10 * 60_000,
+      ...(typeof stdin === 'number' ? { stdio: [stdin, 'pipe', 'pipe'] as const } : { input: stdin, stdio: ['pipe', 'pipe', 'pipe'] as const }),
+    })
+  } catch (err) {
+    const e = err as { stderr?: unknown; message: string }
+    const last = String(e.stderr ?? '').trim().split('\n').filter((l) => l.startsWith('Error:')).pop()
+    throw new Error(last ? last.replace(/^Error: /, '') : e.message)
+  }
+}
+
+/** Writes a whole file as the creature: random temp name (O_EXCL), then rename. `data` is a string or an open fd to copy from. */
+export const writeAs = (o: Owner, root: string, path: string, data: string | number): void => { run(o, ['write', path, root], data) }
+export const removeAs = (o: Owner, root: string, path: string): void => { run(o, ['rm', path, root], '') }
+export const readAs = (o: Owner, root: string, path: string): string => run(o, ['read', path, root], '')
+
+export type Git = (args: string[]) => string
+/** git as the creature, with a minimal environment and no system config. */
+export function gitAs(o: Owner): Git {
+  return (args) => execFileSync('git', args, {
+    uid: o.uid, gid: o.gid, encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { PATH, HOME: '/nonexistent', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0' },
+  })
+}

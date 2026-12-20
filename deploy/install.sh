@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# Sets up the Pi. Run as root on the Pi, from the folder push.sh copied over:
+#
+#   sudo bash <stage>/deploy/install.sh
+#
+# <stage> holds deploy/, keeper/ and engine.bundle. Safe to run again: it never touches an
+# existing brain.db or events.db, never replaces an existing engine repo (updates go through
+# update-engine.sh), and leaves creature.service disabled.
+set -euo pipefail
+
+[[ $EUID -eq 0 ]] || { echo "run as root (sudo)" >&2; exit 1; }
+stage=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+[[ -f "$stage/engine.bundle" && -d "$stage/keeper/src" ]] || { echo "missing $stage/engine.bundle or $stage/keeper/src" >&2; exit 1; }
+
+say() { printf '\n== %s\n' "$*"; }
+as_creature() { runuser -u creature -- env HOME=/home/creature "$@"; }
+put() { # mode owner:group path, content on stdin
+  local tmp; tmp=$(mktemp); cat > "$tmp"
+  install -m "$1" -o "${2%:*}" -g "${2#*:}" "$tmp" "$3"; rm -f "$tmp"
+}
+
+say "packages"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -q
+apt-get install -y -q ca-certificates curl git rsync sqlite3 grim
+if ! dpkg -s chromium >/dev/null 2>&1 && ! dpkg -s chromium-browser >/dev/null 2>&1; then
+  apt-get install -y -q chromium || apt-get install -y -q chromium-browser
+fi
+node_major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
+if (( node_major < 26 )); then
+  curl -fsSL https://deb.nodesource.com/setup_26.x | bash -
+  apt-get install -y -q nodejs
+fi
+node --version
+
+say "users"
+id creature >/dev/null 2>&1 || useradd --create-home --shell /bin/bash creature
+for grp in video render input audio; do if getent group "$grp" >/dev/null; then usermod -aG "$grp" creature; fi; done
+id keeper >/dev/null 2>&1 || useradd --system --user-group --home-dir /nonexistent --shell /usr/sbin/nologin keeper
+usermod -aG creature keeper   # read access to the creature's data folder
+creature_uid=$(id -u creature)
+
+write_sudoers() { # name content
+  local tmp; tmp=$(mktemp)
+  printf '%s\n' "$2" > "$tmp"
+  visudo -cqf "$tmp" || { rm -f "$tmp"; echo "bad sudoers for $1" >&2; exit 1; }
+  install -m 0440 -o root -g root "$tmp" "/etc/sudoers.d/$1"; rm -f "$tmp"
+}
+write_sudoers 010-creature 'creature ALL=(ALL) NOPASSWD: ALL'
+# Exactly one command: grim, as the creature, into the drop folder, keeping only the two
+# variables grim needs to find the creature's Wayland session.
+write_sudoers 020-keeper-shot 'Defaults:keeper env_keep += "XDG_RUNTIME_DIR WAYLAND_DISPLAY"
+keeper ALL=(creature) NOPASSWD: /usr/bin/grim ^/var/lib/keeper-shot-drop/[0-9]+\.png$'
+
+say "folders"
+install -d -m 0750 -o creature -g creature /var/lib/creature /home/creature/home
+install -d -m 0750 -o keeper -g keeper /var/lib/keeper /var/lib/keeper/screenshots /var/lib/keeper/backups
+# Outside /var/lib/keeper (0750), so grim running as the creature can write into it.
+install -d -m 2770 -o keeper -g creature /var/lib/keeper-shot-drop
+# The working folder lives outside the data folder. Written once, never overwritten.
+if [[ ! -e /var/lib/creature/config.json ]]; then
+  printf '{"homeDir":"/home/creature/home"}\n' | as_creature tee /var/lib/creature/config.json >/dev/null
+fi
+for f in /var/lib/creature/brain.db /var/lib/keeper/events.db; do
+  [[ -e $f ]] && echo "kept existing $f"
+done
+
+say "claude code"
+if [[ ! -x /home/creature/.local/bin/claude ]]; then
+  as_creature bash -c 'curl -fsSL https://claude.ai/install.sh | bash'
+fi
+as_creature /home/creature/.local/bin/claude --version
+
+say "engine"
+if [[ -d /home/creature/engine/.git ]]; then
+  echo "engine repo exists; leaving it alone (use update-engine.sh)"
+else
+  install -m 0644 "$stage/engine.bundle" /tmp/engine.bundle
+  as_creature git clone -q -b main /tmp/engine.bundle /home/creature/engine
+  as_creature git -C /home/creature/engine fetch -q --tags /tmp/engine.bundle
+  as_creature git -C /home/creature/engine remote remove origin
+  rm -f /tmp/engine.bundle
+fi
+(cd /home/creature/engine && as_creature npm ci --omit=dev --no-audit --no-fund)
+
+say "keeper code"
+install -d -m 0750 -o root -g keeper /opt/keeper
+rsync -a --delete --chown=root:keeper --chmod=D0750,F0640 \
+  --exclude node_modules/ --exclude test/ --exclude test-results/ \
+  "$stage/keeper/" /opt/keeper/
+
+say "settings"
+put 0640 root:keeper /etc/keeper.env <<EOF
+CREATURE_DATA=/var/lib/creature
+KEEPER_DATA=/var/lib/keeper
+ENGINE_DIR=/home/creature/engine
+HELPER_SOCKET=/run/keeper/helper.sock
+EOF
+put 0640 root:keeper /etc/keeper-recorder.env <<EOF
+SHOT_DROP=/var/lib/keeper-shot-drop
+XDG_RUNTIME_DIR=/run/user/$creature_uid
+WAYLAND_DISPLAY=wayland-0
+EOF
+
+if ! grep -qs '^CLAUDE_CODE_OAUTH_TOKEN=.' /etc/creature.env; then
+  read -rsp "Claude token from 'claude setup-token': " token; echo
+  [[ -n $token ]] || { echo "no token given" >&2; exit 1; }
+  install -m 0600 -o root -g root /dev/null /etc/creature.env
+  printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$token" > /etc/creature.env
+  unset token
+fi
+sed -i '/^ANTHROPIC_API_KEY=/d' /etc/creature.env
+chmod 0600 /etc/creature.env; chown root:root /etc/creature.env
+
+if ! grep -qs '^WEB_PASSWORD_HASH=scrypt\$' /etc/keeper-web.env; then
+  read -rsp "Observatory password: " pw1; echo
+  read -rsp "Again: " pw2; echo
+  [[ -n $pw1 && $pw1 == "$pw2" ]] || { echo "passwords empty or different" >&2; exit 1; }
+  hash=$(printf '%s' "$pw1" | node --input-type=module -e '
+    import { hashPassword } from "/opt/keeper/src/web.ts"
+    let pw = ""; for await (const c of process.stdin) pw += c
+    console.log(hashPassword(pw))')
+  unset pw1 pw2
+  put 0640 root:keeper /etc/keeper-web.env <<EOF
+WEB_PASSWORD_HASH=$hash
+WEB_HOST=0.0.0.0
+WEB_PORT=8080
+EOF
+fi
+
+say "desktop autologin and kiosk"
+install -d -m 0755 /etc/lightdm/lightdm.conf.d
+put 0644 root:root /etc/lightdm/lightdm.conf.d/50-creature-autologin.conf <<EOF
+[Seat:*]
+autologin-user=creature
+EOF
+# lightdm.conf is read after conf.d, so an autologin user set there (Raspberry Pi OS sets the
+# first user) would win. Point it at creature too.
+if [[ -f /etc/lightdm/lightdm.conf ]]; then
+  sed -i 's/^autologin-user=.*/autologin-user=creature/' /etc/lightdm/lightdm.conf
+fi
+chromium_bin=$(command -v chromium || command -v chromium-browser)
+as_creature install -d -m 0755 /home/creature/.config/autostart
+sed "s|@CHROMIUM@|$chromium_bin|" "$stage/deploy/kiosk/creature-face.desktop.in" \
+  | as_creature tee /home/creature/.config/autostart/creature-face.desktop >/dev/null
+
+say "services"
+for u in creature keeper-recorder keeper-helper keeper-web; do
+  install -m 0644 "$stage/deploy/systemd/$u.service" "/etc/systemd/system/$u.service"
+done
+install -m 0750 -o root -g root "$stage/deploy/update-engine.sh" /usr/local/sbin/update-engine
+install -m 0750 -o root -g root "$stage/deploy/birth-check.sh" /usr/local/sbin/birth-check
+systemctl daemon-reload
+systemctl enable --now keeper-helper keeper-recorder keeper-web
+systemctl restart keeper-helper keeper-recorder keeper-web
+
+say "done"
+scale=$(node -e 'try { console.log(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).utilizationScale ?? "") } catch { console.log("") }' /var/lib/creature/config.json)
+if [[ $scale != 1 && $scale != 100 ]]; then
+  echo "WARNING: utilizationScale is not set in /var/lib/creature/config.json. Birth is blocked until it is (step 7)."
+fi
+cat <<EOF
+Everything is installed. creature.service is left as it was (disabled on a first install).
+Run the throwaway checks and the probe first (docs/pi-setup.md steps 6 and 7). Then, for birth:
+
+  sudo birth-check && sudo systemctl enable --now creature.service
+
+Observatory: http://$(hostname -I | awk '{print $1}'):8080
+EOF

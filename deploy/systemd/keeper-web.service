@@ -1,0 +1,17 @@
+[Unit]
+Description=Keeper web (observatory)
+After=network-online.target keeper-helper.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=keeper
+Group=keeper
+EnvironmentFile=/etc/keeper.env
+EnvironmentFile=/etc/keeper-web.env
+ExecStart=/usr/bin/node /opt/keeper/src/main-web.ts
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

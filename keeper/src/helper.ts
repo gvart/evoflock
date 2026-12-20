@@ -1,0 +1,208 @@
+import { chmodSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, rmSync } from 'node:fs'
+import { createServer, type Server } from 'node:net'
+import { randomBytes } from 'node:crypto'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { DatabaseSync } from 'node:sqlite'
+import { utcStamp } from './clock.ts'
+import { readAs, removeAs, resolveOwner, writeAs, type Owner } from './creature-fs.ts'
+
+export type Command =
+  | { do: 'pause' } | { do: 'resume' } | { do: 'wake-now' } | { do: 'message'; text: string }
+  | { do: 'limits'; weeklyShare?: number; fiveHourReserve?: number; weeklyReserve?: number }
+  | { do: 'backup' } | { do: 'restore'; name: string }
+export type HelperEnv = { dataDir: string; backupDir: string; service(action: 'stop' | 'start'): void; isEnabled(): boolean; clock: () => number; owner?: Owner }
+export type Result = { ok: boolean; error?: string; note?: string }
+
+const KEEP = 14
+const KEEP_BEFORE_RESTORE = 5
+const MAX_TEXT = 4000
+const MAX_REQUEST = 16 * 1024
+const BACKUP_NAME = /^brain-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.db$/
+const LIMIT_KEYS = ['weeklyShare', 'fiveHourReserve', 'weeklyReserve'] as const
+
+class Invalid extends Error {}
+
+function parse(cmd: unknown): Command {
+  if (typeof cmd !== 'object' || cmd === null || Array.isArray(cmd)) throw new Invalid('command must be an object')
+  const o = cmd as Record<string, unknown>
+  const keys = Object.keys(o)
+  const only = (allowed: string[]) => {
+    const extra = keys.filter((k) => k !== 'do' && !allowed.includes(k))
+    if (extra.length) throw new Invalid(`unexpected fields: ${extra.join(', ')}`)
+  }
+  switch (o.do) {
+    case 'pause': case 'resume': case 'wake-now': case 'backup':
+      only([]); return { do: o.do }
+    case 'message':
+      only(['text'])
+      if (typeof o.text !== 'string' || o.text.length === 0 || o.text.length > MAX_TEXT) throw new Invalid(`text must be a string of 1 to ${MAX_TEXT} characters`)
+      return { do: 'message', text: o.text }
+    case 'restore':
+      only(['name'])
+      if (typeof o.name !== 'string') throw new Invalid('name must be a string')
+      return { do: 'restore', name: o.name }
+    case 'limits': {
+      only([...LIMIT_KEYS])
+      const out: Record<string, number> = {}
+      for (const k of LIMIT_KEYS) {
+        if (!(k in o)) continue
+        const v = o[k]
+        if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1) throw new Invalid(`${k} must be a number from 0 to 1`)
+        out[k] = v
+      }
+      return { do: 'limits', ...out }
+    }
+    default: throw new Invalid('unknown command')
+  }
+}
+
+export function listBackups(backupDir: string): string[] {
+  if (!existsSync(backupDir)) return []
+  return readdirSync(backupDir).filter((f) => BACKUP_NAME.test(f)).sort()
+}
+
+function integrity(path: string): boolean {
+  let db: DatabaseSync | undefined
+  try {
+    db = new DatabaseSync(path, { readOnly: true })
+    const rows = db.prepare('PRAGMA integrity_check').all() as { integrity_check: string }[]
+    return rows.length === 1 && rows[0].integrity_check === 'ok'
+  } catch {
+    return false
+  } finally {
+    try { db?.close() } catch { /* ignore */ }
+  }
+}
+
+function vacuumInto(from: string, to: string): void {
+  // A read-only open of a WAL database creates root-owned -wal/-shm files when none exist. With no -wal there
+  // is nothing uncheckpointed to miss, so open it immutable and create nothing.
+  const db = new DatabaseSync(existsSync(from + '-wal') ? from : pathToFileURL(from).href + '?immutable=1', { readOnly: true })
+  try { db.prepare('VACUUM INTO ?').run(to) } finally { db.close() }
+}
+
+/** The brain must be a plain file (or missing). Never follow a symlink. */
+function brainState(brain: string): 'file' | 'missing' {
+  let st
+  try { st = lstatSync(brain) } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return 'missing'
+    throw err
+  }
+  if (!st.isFile()) throw new Error('brain.db is not a regular file')
+  return 'file'
+}
+
+function backup(env: HelperEnv): void {
+  const brain = join(env.dataDir, 'brain.db')
+  if (brainState(brain) === 'missing') throw new Error('brain.db does not exist')
+  mkdirSync(env.backupDir, { recursive: true })
+  const target = join(env.backupDir, `brain-${utcStamp(env.clock())}.db`)
+  vacuumInto(brain, target)
+  if (!integrity(target)) {
+    rmSync(target, { force: true })
+    throw new Error('backup failed its integrity check and was deleted')
+  }
+  for (const old of listBackups(env.backupDir).slice(0, -KEEP)) rmSync(join(env.backupDir, old), { force: true })
+}
+
+const NOT_STARTED = 'creature.service is not enabled, so it was not started'
+
+/** Returns a note when the engine was left stopped. */
+function restore(env: HelperEnv, owner: Owner, name: string): string | undefined {
+  if (name.includes('/') || name.includes('..') || !listBackups(env.backupDir).includes(name)) throw new Invalid('no such backup')
+  const source = join(env.backupDir, name)
+  const brain = join(env.dataDir, 'brain.db')
+  const state = brainState(brain)
+  if (!integrity(source)) throw new Error('backup failed its integrity check; nothing was changed')
+  let failure: unknown
+  try {
+    env.service('stop')
+    if (state === 'file') {
+      const keep = join(env.backupDir, `before-restore-${utcStamp(env.clock())}.db`)
+      try { vacuumInto(brain, keep) } catch { copyFileSync(brain, keep) }
+      const olds = readdirSync(env.backupDir).filter((f) => /^before-restore-.*\.db$/.test(f)).sort().slice(0, -KEEP_BEFORE_RESTORE)
+      for (const old of olds) rmSync(join(env.backupDir, old), { force: true })
+    }
+    const fd = openSync(source, 'r')
+    try { writeAs(owner, env.dataDir, brain, fd) } finally { closeSync(fd) }
+    removeAs(owner, env.dataDir, brain + '-wal')
+    removeAs(owner, env.dataDir, brain + '-shm')
+  } catch (err) {
+    failure = err
+  }
+  // never start a creature that is not enabled: before birth the brain must not come alive
+  let note: string | undefined
+  try {
+    if (env.isEnabled()) env.service('start')
+    else note = NOT_STARTED
+  } catch (err) {
+    failure ??= err
+  }
+  if (failure) throw failure
+  return note
+}
+
+function limits(env: HelperEnv, owner: Owner, patch: Record<string, number>): void {
+  const path = join(env.dataDir, 'control', 'limits.json')
+  let current: Record<string, unknown> = {}
+  try {
+    const parsed: unknown = JSON.parse(readAs(owner, env.dataDir, path))
+    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) current = parsed as Record<string, unknown>
+  } catch { /* missing or unreadable: start fresh */ }
+  writeAs(owner, env.dataDir, path, JSON.stringify({ ...current, ...patch }))
+}
+
+export function handle(cmd: unknown, env: HelperEnv): Result {
+  let c: Command
+  try { c = parse(cmd) } catch (err) { return { ok: false, error: (err as Error).message } }
+  const control = join(env.dataDir, 'control')
+  const put = (owner: Owner, path: string, data: string) => writeAs(owner, env.dataDir, path, data)
+  let note: string | undefined
+  try {
+    const owner = env.owner ?? resolveOwner(env.dataDir)
+    switch (c.do) {
+      case 'pause': put(owner, join(control, 'pause'), ''); break
+      case 'resume': removeAs(owner, env.dataDir, join(control, 'pause')); break
+      case 'wake-now': put(owner, join(control, 'wake-now'), ''); break
+      case 'message': put(owner, join(control, 'inbox', `${env.clock()}-${randomBytes(4).toString('hex')}.json`), JSON.stringify({ text: c.text })); break
+      case 'limits': { const { do: _do, ...patch } = c; limits(env, owner, patch as Record<string, number>); break }
+      case 'backup': backup(env); break
+      case 'restore': note = restore(env, owner, c.name); break
+    }
+    return note ? { ok: true, note } : { ok: true }
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+/** One JSON line in, one JSON line out, per connection. */
+export function startHelper(opts: { socketPath: string; env: HelperEnv }): Promise<Server> {
+  rmSync(opts.socketPath, { force: true })
+  const server = createServer((socket) => {
+    let buf = ''
+    let done = false
+    const reply = (r: Result) => { if (!done) { done = true; socket.end(JSON.stringify(r) + '\n') } }
+    socket.setEncoding('utf8')
+    socket.setTimeout(10_000, () => socket.destroy())
+    socket.on('error', () => { /* client went away */ })
+    socket.on('data', (chunk: string) => {
+      if (done) return
+      buf += chunk
+      const nl = buf.indexOf('\n')
+      if (nl >= 0 && nl <= MAX_REQUEST) {
+        let cmd: unknown
+        try { cmd = JSON.parse(buf.slice(0, nl)) } catch { return reply({ ok: false, error: 'invalid JSON' }) }
+        return reply(handle(cmd, opts.env))
+      }
+      if (buf.length > MAX_REQUEST) reply({ ok: false, error: 'request too large' })
+    })
+  })
+  return new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(opts.socketPath, () => {
+      try { chmodSync(opts.socketPath, 0o660) } catch (err) { return reject(err) }
+      resolve(server)
+    })
+  })
+}

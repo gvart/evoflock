@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Observatory</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main id="login" hidden>
+  <form id="login-form" class="card narrow">
+    <h1>Observatory</h1>
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <button type="submit" class="primary">Enter</button>
+    <p id="login-error" class="note error" role="alert"></p>
+  </form>
+</main>
+
+<div id="app" hidden>
+  <header class="top">
+    <h1>Observatory</h1>
+    <span id="live" class="live" data-state="off" title="live updates"><i></i><span id="live-text">connecting</span></span>
+  </header>
+  <div id="alerts" class="alerts"></div>
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="now" aria-selected="true">Now</button>
+    <button role="tab" data-tab="timeline" aria-selected="false">Timeline</button>
+    <button role="tab" data-tab="talk" aria-selected="false">Talk</button>
+    <button role="tab" data-tab="controls" aria-selected="false">Controls</button>
+  </nav>
+
+  <section id="tab-now" class="view" role="tabpanel">
+    <figure class="shot">
+      <img id="shot-img" alt="Latest screenshot of the creature's screen" hidden>
+      <p id="shot-empty" class="note">No screenshot yet.</p>
+      <figcaption id="shot-at" class="note"></figcaption>
+    </figure>
+    <div class="grid">
+      <article class="card"><h2>Activity</h2><p id="activity" class="big"></p><p id="activity-sub" class="note"></p></article>
+      <article class="card"><h2>Mood</h2><p id="mood" class="big"></p><p id="mood-sub" class="note"></p></article>
+      <article class="card"><h2>Next wake</h2><p id="next-wake" class="big"></p><p id="next-wake-sub" class="note"></p></article>
+      <article class="card"><h2>Energy</h2><div id="energy"></div></article>
+      <article class="card wide"><h2>Last wake</h2><p id="last-wake" class="big"></p><p id="last-wake-sub" class="note"></p></article>
+    </div>
+    <p id="brain-note" class="note"></p>
+  </section>
+
+  <section id="tab-timeline" class="view" role="tabpanel" hidden>
+    <div id="wake-list"></div>
+    <button id="more-wakes" class="ghost" hidden>Older wakes</button>
+    <div id="wake-detail" hidden>
+      <button id="back" class="ghost">Back to timeline</button>
+      <h2 id="detail-title"></h2>
+      <p id="detail-sub" class="note"></p>
+      <p id="detail-note" class="quote"></p>
+      <ol id="stream" class="stream"></ol>
+    </div>
+  </section>
+
+  <section id="tab-talk" class="view" role="tabpanel" hidden>
+    <ol id="messages" class="messages"></ol>
+    <p id="talk-note" class="note"></p>
+    <form id="talk-form" class="talk">
+      <label for="talk-text" class="sr">Message</label>
+      <textarea id="talk-text" rows="2" maxlength="4000" placeholder="Say something. It may wake for it or answer later."></textarea>
+      <button type="submit" class="primary">Send</button>
+    </form>
+  </section>
+
+  <section id="tab-controls" class="view" role="tabpanel" hidden>
+    <article class="card">
+      <h2>State</h2>
+      <p id="paused-state" class="big"></p>
+      <div class="row">
+        <button id="pause" class="danger">Pause</button>
+        <button id="resume">Resume</button>
+        <button id="wake-now">Wake now</button>
+      </div>
+      <p class="note">Pause ends the current wake and holds until you resume. Wake now overrides pacing and reserves, but not Anthropic's own limit.</p>
+    </article>
+    <article class="card">
+      <h2>Limits</h2>
+      <form id="limits-form">
+        <label for="lim-share">Weekly share (%)</label><input id="lim-share" type="number" min="0" max="100" step="1" inputmode="numeric">
+        <label for="lim-five">Five-hour reserve (%)</label><input id="lim-five" type="number" min="0" max="100" step="1" inputmode="numeric">
+        <label for="lim-week">Weekly reserve (%)</label><input id="lim-week" type="number" min="0" max="100" step="1" inputmode="numeric">
+        <button type="submit">Save limits</button>
+      </form>
+    </article>
+    <article class="card">
+      <h2>Backups</h2>
+      <div class="row"><button id="backup">Back up now</button></div>
+      <label for="backup-select">Restore from</label>
+      <select id="backup-select"></select>
+      <button id="restore" class="danger">Restore...</button>
+      <div id="confirm" class="confirm" hidden role="alertdialog" aria-labelledby="confirm-text">
+        <p id="confirm-text"></p>
+        <div class="row"><button id="confirm-yes" class="danger">Yes, restore</button><button id="confirm-no">Cancel</button></div>
+      </div>
+    </article>
+    <p id="cmd-status" class="note" role="status"></p>
+  </section>
+</div>
+<script src="/app.js" type="module"></script>
+</body>
+</html>

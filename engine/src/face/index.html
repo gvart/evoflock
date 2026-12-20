@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>face</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #05060a; color: #cfd6e6; }
+  body { font-family: "Iowan Old Style", Georgia, "Times New Roman", serif; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  #status, #doing, #saying { position: fixed; left: 0; right: 0; text-align: center; margin: 0; padding: 0 6vw; box-sizing: border-box; pointer-events: none; }
+  #status { top: 6vh; font-size: clamp(14px, 2.4vmin, 28px); letter-spacing: .3em; text-transform: lowercase; opacity: .7; }
+  #doing { top: 6vh; font-size: clamp(11px, 1.6vmin, 18px); letter-spacing: .2em; opacity: .28; }
+  #status:not(:empty) ~ #doing { display: none; }
+  #saying { bottom: 7vh; font-size: clamp(16px, 3.4vmin, 40px); line-height: 1.35; font-style: italic; opacity: 0; transition: opacity 1.6s ease; max-height: 30vh; overflow: hidden; }
+  #saying.on { opacity: .92; }
+  @media (prefers-reduced-motion: reduce) { #saying { transition: none; } }
+</style>
+</head>
+<body data-activity="asleep">
+<canvas id="c"></canvas>
+<p id="status"></p>
+<p id="doing"></p>
+<p id="saying"></p>
+<script>
+(() => {
+  "use strict";
+  const body = document.body, cv = document.getElementById("c"), ctx = cv.getContext("2d");
+  const statusEl = document.getElementById("status"), doingEl = document.getElementById("doing"), sayingEl = document.getElementById("saying");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  const lerp = (a, b, t) => a + (b - a) * t;
+
+  // What the form is heading towards, and what it currently shows (eased).
+  const target = { hue: 215, sat: 0.0, light: 0.3, speed: 0.15, size: 0.8, flicker: 0, breath: 1 };
+  const cur = { ...target };
+  let activity = "asleep", sayTimer = 0, sayText = "";
+
+  function apply(s) {
+    activity = s.activity;
+    body.dataset.activity = s.activity;
+    const v = clamp(s.mood.valence, -1, 1), a = clamp(s.mood.arousal, 0, 1), e = clamp(s.energy, 0, 1);
+    // cool blue (negative) through violet-teal to warm amber (positive)
+    target.hue = v < 0 ? lerp(220, 265, -v) : lerp(220, 35, v);
+    target.sat = 0.55;
+    target.light = 0.25 + 0.4 * e;
+    target.speed = 0.15 + 1.1 * a;
+    target.size = 0.9 + 0.2 * e;
+    target.flicker = 0;
+    target.breath = 0;
+    if (s.activity === "asleep") { target.sat = 0.3; target.light = 0.12 + 0.1 * e; target.speed = 0.08; target.size = 0.7; target.breath = 1; }
+    if (s.activity === "cant-think") { target.sat = 0.04; target.light = 0.3; target.speed = 0.05; target.flicker = 1; target.size = 0.75; }
+    statusEl.textContent = s.activity === "cant-think" ? "can't think" : "";
+    doingEl.textContent = s.activity === "awake" ? s.doing || "" : "";
+    const text = s.saying || "";
+    if (text !== sayText) {
+      sayText = text;
+      sayingEl.classList.remove("on");
+      clearTimeout(sayTimer);
+      if (text) { sayingEl.textContent = text; requestAnimationFrame(() => sayingEl.classList.add("on")); }
+      else sayTimer = setTimeout(() => { sayingEl.textContent = ""; }, 1700);
+    }
+  }
+
+  // The state stays on screen while disconnected; EventSource retries by itself.
+  const es = new EventSource("/state");
+  es.onmessage = (ev) => { try { apply(JSON.parse(ev.data)); } catch {} };
+
+  function resize() {
+    const d = devicePixelRatio || 1;
+    cv.width = Math.round(innerWidth * d); cv.height = Math.round(innerHeight * d);
+    // canvas element is sized by CSS; bitmap tracks it
+  }
+  addEventListener("resize", resize); resize();
+
+  const LAYERS = 5;
+  let t = 0, last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    const k = 1 - Math.exp(-dt * 1.5);
+    for (const key of Object.keys(target)) cur[key] = lerp(cur[key], target[key], k);
+    const still = reduced.matches;
+    t += dt * (still ? 0 : cur.speed);
+
+    const w = cv.width, h = cv.height, m = Math.min(w, h);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.fillStyle = "#05060a"; ctx.fillRect(0, 0, w, h);
+
+    // slow breath when asleep; a slow irregular flicker when it cannot think
+    const clock = still ? 0 : now / 1000;
+    const breath = 1 + cur.breath * (still ? 0 : 0.06 * Math.sin(clock * 0.9));
+    const flick = cur.flicker * (still ? 0.6 : 0.5 + 0.5 * Math.sin(clock * 1.7) * Math.sin(clock * 0.53 + 1));
+    const bright = cur.light * (1 - 0.6 * cur.flicker * (1 - flick));
+
+    ctx.globalCompositeOperation = "lighter";
+    for (let i = 0; i < LAYERS; i++) {
+      const f = i / (LAYERS - 1);
+      const r0 = m * 0.2 * cur.size * breath * (0.7 + 0.5 * f);
+      const hue = cur.hue + (f - 0.5) * 40;
+      ctx.beginPath();
+      const N = 96;
+      for (let j = 0; j <= N; j++) {
+        const a = (j / N) * Math.PI * 2;
+        const wob = 0.10 * Math.sin(a * 3 + t * 1.3 + i * 1.7) + 0.06 * Math.sin(a * 5 - t * 0.9 + i * 2.9) + 0.03 * Math.sin(a * 8 + t * 1.9 + i);
+        const r = r0 * (1 + wob);
+        const x = w / 2 + Math.cos(a) * r + Math.sin(t * 0.4 + i) * m * 0.015;
+        const y = h * 0.46 + Math.sin(a) * r + Math.cos(t * 0.33 + i * 1.3) * m * 0.015;
+        j ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fillStyle = `hsla(${hue}, ${cur.sat * 100}%, ${bright * 55}%, ${0.10 + 0.04 * f})`;
+      ctx.shadowColor = `hsla(${hue}, ${cur.sat * 100}%, ${bright * 80}%, ${0.6 * bright})`;
+      ctx.shadowBlur = m * 0.06;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.lineWidth = Math.max(1, m * 0.0018);
+      ctx.strokeStyle = `hsla(${hue}, ${cur.sat * 100}%, ${bright * 100}%, ${0.25 * bright + 0.05})`;
+      ctx.stroke();
+    }
+    // a faint core
+    const g = ctx.createRadialGradient(w / 2, h * 0.46, 0, w / 2, h * 0.46, m * 0.14 * cur.size * breath);
+    g.addColorStop(0, `hsla(${cur.hue}, ${cur.sat * 100}%, ${bright * 100}%, ${0.35 * bright})`);
+    g.addColorStop(1, `hsla(${cur.hue}, ${cur.sat * 100}%, ${bright * 60}%, 0)`);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

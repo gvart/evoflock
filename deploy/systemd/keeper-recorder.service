@@ -1,0 +1,18 @@
+[Unit]
+Description=Keeper recorder (event log, host sensors, screenshots)
+After=local-fs.target
+Before=creature.service
+
+[Service]
+Type=simple
+User=keeper
+Group=keeper
+EnvironmentFile=/etc/keeper.env
+# XDG_RUNTIME_DIR and WAYLAND_DISPLAY for grim (passed through sudo by env_keep).
+EnvironmentFile=/etc/keeper-recorder.env
+ExecStart=/usr/bin/node /opt/keeper/src/main-recorder.ts
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

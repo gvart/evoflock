@@ -1,0 +1,65 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { detectBody, describeBody } from "../src/hardware.ts";
+
+const files: Record<string, string> = {
+  "/proc/meminfo": "MemTotal:       16318464 kB\nMemFree: 1 kB\n",
+  "/sys/class/drm/card1-HDMI-A-1/status": "connected\n",
+  "/sys/class/drm/card1-HDMI-A-1/modes": "1920x1080\n1280x720\n",
+  "/sys/class/drm/card1-HDMI-A-2/status": "disconnected\n",
+  "/sys/class/drm/card1-HDMI-A-2/modes": "",
+  "/proc/bus/input/devices":
+    'I: Bus=0003 Vendor=0001\nN: Name="FT5406 memory based driver"\nH: Handlers=mouse0 event1\nB: PROP=2\n\n' +
+    'I: Bus=0003\nN: Name="Logitech Keyboard"\nH: Handlers=sysrq kbd event0\n',
+  "/proc/asound/pcm": "00-00: bcm2835 Headphones : playback 1\n01-00: USB Audio : capture 1\n",
+};
+const read = (p: string) => files[p] ?? null;
+const list = (d: string) => {
+  if (d === "/sys/class/drm") return ["card1-HDMI-A-1", "card1-HDMI-A-2", "card1", "version"];
+  if (d === "/dev") return ["video0", "tty", "null"];
+  return [];
+};
+
+test("reads a 16 GB Pi with one 1920x1080 screen and touch from fixtures", () => {
+  const b = detectBody(read, list, () => 40_000);
+  assert.equal(b.memoryMb, 15936);
+  assert.equal(b.diskFreeMb, 40_000);
+  assert.ok(b.cpus >= 1);
+  assert.deepEqual(b.screens, [{ name: "card1-HDMI-A-1", width: 1920, height: 1080 }]);
+  assert.equal(b.touch, true);
+  assert.equal(b.audioOut, true);
+  assert.equal(b.microphone, true);
+  assert.equal(b.camera, true);
+});
+
+test("with nothing readable, reports no peripherals and does not throw", () => {
+  const b = detectBody(() => null, () => [], () => 0);
+  assert.equal(b.memoryMb, 0);
+  assert.deepEqual(b.screens, []);
+  assert.equal(b.touch || b.audioOut || b.microphone || b.camera, false);
+  assert.doesNotThrow(() => detectBody());
+});
+
+test("description only mentions what exists", () => {
+  const full = describeBody(detectBody(read, list, () => 40_000));
+  assert.match(full, /16 GB of memory/);
+  assert.match(full, /one 1920x1080 screen with touch/);
+  assert.match(full, /camera/);
+  const bare = describeBody(detectBody(() => null, () => [], () => 0));
+  assert.doesNotMatch(bare, /screen|touch|camera|microphone|speaker|audio/i);
+});
+
+test("reports a desktop session from the environment, and the face page when given", () => {
+  const wl = detectBody(read, list, () => 0, { WAYLAND_DISPLAY: "wayland-0", XDG_RUNTIME_DIR: "/run/user/1000" });
+  assert.deepEqual(wl.desktop, { kind: "wayland", display: "wayland-0" });
+  const x = detectBody(read, list, () => 0, { DISPLAY: ":0" });
+  assert.deepEqual(x.desktop, { kind: "x11", display: ":0" });
+  const none = detectBody(read, list, () => 0, {});
+  assert.equal(none.desktop, null);
+
+  const text = describeBody({ ...wl, faceUrl: "http://127.0.0.1:7070" });
+  assert.match(text, /desktop session \(wayland, wayland-0\)/);
+  assert.match(text, /WAYLAND_DISPLAY=wayland-0/);
+  assert.match(text, /http:\/\/127\.0\.0\.1:7070/);
+  assert.doesNotMatch(describeBody(none), /desktop|face/i);
+});
