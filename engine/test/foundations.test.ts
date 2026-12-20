@@ -40,7 +40,7 @@ test("migrating an existing brain copies it first", () => {
   old.exec("CREATE TABLE t (x TEXT); INSERT INTO t VALUES ('kept')");
   old.close();
   const db = openBrainDb(dir, fakeClock(0));
-  assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 1);
+  assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 2);
   db.close();
   const copy = new DatabaseSync(path.join(dir, "backups", "pre-migration-0.db"));
   assert.equal((copy.prepare("SELECT x FROM t").get() as { x: string }).x, "kept");

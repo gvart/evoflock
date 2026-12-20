@@ -91,6 +91,12 @@ const migrations: string[] = [
     value TEXT NOT NULL
   );
   `,
+  `
+  ALTER TABLE goals ADD COLUMN reason TEXT NOT NULL DEFAULT '';
+  ALTER TABLE goals ADD COLUMN notes TEXT NOT NULL DEFAULT '';
+  ALTER TABLE mood ADD COLUMN valence REAL NOT NULL DEFAULT 0;
+  ALTER TABLE mood ADD COLUMN arousal REAL NOT NULL DEFAULT 0.3;
+  `,
 ];
 
 function userVersion(db: DatabaseSync): number {

@@ -1,0 +1,160 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fakeClock } from "../src/clock.ts";
+import { openBrainDb } from "../src/db.ts";
+import { openJournal } from "../src/journal.ts";
+import { Brain } from "../src/brain.ts";
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+function setup() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "brain-"));
+  const clock = fakeClock(Date.UTC(2026, 0, 1));
+  const db = openBrainDb(dir, clock);
+  const brain = new Brain(db, clock, openJournal(dir, clock));
+  const wake = brain.startWake("test", "m");
+  return { dir, clock, db, brain, wake: wake.id };
+}
+
+function journalTypes(dir: string): string[] {
+  const d = path.join(dir, "journal");
+  return fs
+    .readdirSync(d)
+    .flatMap((f) => fs.readFileSync(path.join(d, f), "utf8").trim().split("\n"))
+    .map((l) => JSON.parse(l).type);
+}
+
+test("recall finds a memory by a word in it and strengthens it", () => {
+  const { brain, wake } = setup();
+  const m = brain.remember({ kind: "belief", text: "rain makes the garden happy" }, wake);
+  assert.equal(m.strength, 0.5);
+  const got = brain.recall("garden");
+  assert.deepEqual(got.map((x) => x.id), [m.id]);
+  assert.ok(Math.abs(got[0]!.strength - 0.55) < 1e-9);
+});
+
+test("recall brings in a linked memory that does not match the words", () => {
+  const { brain, wake } = setup();
+  const a = brain.remember({ kind: "belief", text: "the lighthouse blinks at night" }, wake);
+  const b = brain.remember({ kind: "episode", text: "yesterday I felt calm" }, wake);
+  brain.link(a.id, b.id, "associated", wake);
+  const ids = brain.recall("lighthouse").map((x) => x.id);
+  assert.deepEqual(ids, [a.id, b.id]);
+});
+
+test("of two equal matches, the recently used one ranks first", () => {
+  const { brain, clock, wake } = setup();
+  const old = brain.remember({ kind: "belief", text: "shared apple alpha" }, wake);
+  const fresh = brain.remember({ kind: "belief", text: "shared apple beta" }, wake);
+  clock.advance(30 * DAY);
+  brain.recall("beta"); // touches only `fresh`
+  const ids = brain.recall("apple").map((x) => x.id);
+  assert.deepEqual(ids, [fresh.id, old.id]);
+});
+
+test("happy mood favours happy memories", () => {
+  const { brain, wake } = setup();
+  const sad = brain.remember({ kind: "episode", text: "a walk by the river", valence: -1 }, wake);
+  const glad = brain.remember({ kind: "episode", text: "a walk by the river", valence: 1 }, wake);
+  brain.feel({ valence: 1, arousal: 0.5, word: "glad", cause: "x" }, wake);
+  assert.deepEqual(brain.recall("river").map((x) => x.id), [glad.id, sad.id]);
+});
+
+test("recall handles awkward cues", () => {
+  const { brain, wake } = setup();
+  brain.remember({ kind: "belief", text: "something to find" }, wake);
+  for (const cue of ['"', "AND OR NOT", "a* (b", "🌧️", ""]) {
+    assert.doesNotThrow(() => brain.recall(cue), cue);
+  }
+  assert.deepEqual(brain.recall(""), []);
+});
+
+test("mood halves its distance to baseline after 12 hours", () => {
+  const { brain, clock, wake } = setup();
+  assert.deepEqual(
+    { ...brain.mood(), at: 0 },
+    { valence: 0, arousal: 0.3, word: "new", cause: "", at: 0 },
+  );
+  brain.feel({ valence: 0.8, arousal: 0.9, word: "excited", cause: "news" }, wake);
+  clock.advance(12 * HOUR);
+  const m = brain.mood();
+  assert.ok(Math.abs(m.valence - 0.4) < 1e-9);
+  assert.ok(Math.abs(m.arousal - 0.6) < 1e-9);
+  assert.equal(m.word, "excited");
+  assert.equal(m.cause, "news");
+});
+
+test("values outside range are clamped", () => {
+  const { brain, wake } = setup();
+  const m = brain.feel({ valence: 9, arousal: -4, word: "w", cause: "c" }, wake);
+  assert.equal(m.valence, 1);
+  assert.equal(m.arousal, 0);
+  assert.equal(brain.remember({ kind: "belief", text: "x", valence: -7 }, wake).valence, -1);
+});
+
+test("updating self keeps every version", () => {
+  const { brain, db, wake } = setup();
+  assert.equal(brain.self(), null);
+  brain.updateSelf("I am new", wake);
+  brain.updateSelf("I am curious", wake);
+  assert.equal(brain.self(), "I am curious");
+  assert.equal((db.prepare("SELECT COUNT(*) AS c FROM identity").get() as { c: number }).c, 2);
+});
+
+test("ending a wake with a note creates one episode memory with that wake as source", () => {
+  const { brain, db, wake } = setup();
+  brain.rest(wake, { note: "tidied my thoughts", nextWakeAt: 5, deepNext: true });
+  const w = brain.endWake(wake, { status: "rested", costUsd: 0.2, weekDelta: 0.01 });
+  assert.equal(w.status, "rested");
+  assert.equal(w.deepNext, true);
+  assert.equal(brain.openWake(), null);
+  const rows = db.prepare("SELECT * FROM nodes WHERE kind = 'episode'").all() as any[];
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].text, "tidied my thoughts");
+  assert.equal(rows[0].source_wake, wake);
+
+  const w2 = brain.startWake("again", "m");
+  brain.endWake(w2.id, { status: "unfinished", costUsd: 0, weekDelta: 0 });
+  assert.equal((db.prepare("SELECT COUNT(*) AS c FROM nodes").get() as { c: number }).c, 1);
+});
+
+test("every change writes a journal entry", () => {
+  const { brain, dir, wake } = setup();
+  const a = brain.remember({ kind: "belief", text: "alpha" }, wake);
+  const b = brain.remember({ kind: "belief", text: "beta" }, wake);
+  brain.recall("alpha");
+  brain.link(a.id, b.id, "supports", wake);
+  brain.feel({ valence: 0, arousal: 0.3, word: "ok", cause: "" }, wake);
+  const g = brain.setGoal("learn", "why", wake);
+  brain.updateGoal(g.id, { status: "done", note: "finished" }, wake);
+  brain.updateSelf("me", wake);
+  brain.say("hello", wake);
+  brain.receive("hi");
+  brain.rest(wake, { note: "n", nextWakeAt: 1, deepNext: false });
+  brain.endWake(wake, { status: "rested", costUsd: 0.1, weekDelta: 0 });
+  const types = journalTypes(dir);
+  for (const t of [
+    "wake-start", "memory-added", "memory-recalled", "link-added", "mood-changed", "goal-set",
+    "goal-updated", "self-updated", "said", "message-received", "wake-end",
+  ]) {
+    assert.ok(types.includes(t), `missing ${t}`);
+  }
+  assert.equal(brain.goals("done")[0]!.notes, "finished");
+});
+
+test("messages: unread, mark read, wakes list", () => {
+  const { brain, wake } = setup();
+  brain.say("out", wake);
+  brain.receive("in1");
+  brain.receive("in2");
+  const u = brain.unread();
+  assert.deepEqual(u.map((x) => x.text), ["in1", "in2"]);
+  brain.markRead([u[0]!.id]);
+  assert.deepEqual(brain.unread().map((x) => x.text), ["in2"]);
+  assert.equal(brain.lastWakes(5).length, 1);
+  assert.equal(brain.openWake()?.id, wake);
+});
