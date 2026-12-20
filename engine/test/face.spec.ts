@@ -6,7 +6,7 @@ const mood = { valence: 0.3, arousal: 0.5, word: "curious", cause: "", at: 0 };
 const base: FaceState = { activity: "awake", mood, energy: 0.8, doing: "reading", saying: null, nextWakeAt: null };
 const PORT = 47311;
 
-test("shows awake, asleep and cannot think as visibly different states", async ({ page }) => {
+test("shows awake, asleep and cannot think as visibly different states", async ({ page }, testInfo) => {
   const face = startFace(PORT);
   try {
     await page.goto(`http://127.0.0.1:${PORT}/`);
@@ -56,6 +56,7 @@ test("speech containing <img onerror> appears as literal text", async ({ page })
     const evil = `<img src=x onerror="window.pwned=1">`;
     face.update({ ...base, saying: evil, doing: evil });
     await expect(page.locator("#saying")).toHaveText(evil);
+    await expect(page.locator("#doing")).toHaveText(evil);
     expect(await page.locator("img").count()).toBe(0);
     expect(await page.evaluate(() => (window as any).pwned)).toBeUndefined();
   } finally {
