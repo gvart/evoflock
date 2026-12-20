@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import os from "node:os";
 import path from "node:path";
 import { fakeClock } from "../src/clock.ts";
@@ -546,4 +547,16 @@ test("a huge self-description does not cut off a message", async () => {
   assert.match(p, /the message at the end/);
   assert.ok(p.length <= 12_000);
   assert.ok(p.indexOf("the message at the end") < p.indexOf("Who you are"));
+});
+
+test("the prompt's recall counts as use in the new wake", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 30, { note: "polishing the lantern" })(r)]));
+  await s.step();
+  await s.run(31 * MIN);
+  const second = s.brain.lastWakes(5).find((w) => w.id !== 1)!;
+  const db = new DatabaseSync(path.join(s.dir, "brain.db"));
+  const rows = db.prepare("SELECT wake_id FROM wake_uses WHERE wake_id = ?").all(second.id) as { wake_id: number }[];
+  assert.ok(rows.length > 0);
+  db.close();
 });

@@ -172,3 +172,87 @@ test("endWake twice is a no-op, and an unknown wake throws", () => {
   assert.equal((db.prepare("SELECT COUNT(*) AS c FROM nodes").get() as { c: number }).c, 1);
   assert.throws(() => brain.endWake(999, { status: "rested", costUsd: 0, weekDelta: 0 }), /no wake 999/);
 });
+
+const setWeight = (db: any, from: number, to: number, w: number) =>
+  db.prepare("UPDATE links SET weight = ? WHERE from_node = ? AND to_node = ?").run(w, from, to);
+
+test("recall reaches a memory two links away, and not three", () => {
+  const { brain, db, wake } = setup();
+  const a = brain.remember({ kind: "belief", text: "the zephyr lantern hums" }, wake);
+  const b = brain.remember({ kind: "belief", text: "bread rises slowly" }, wake);
+  const c = brain.remember({ kind: "belief", text: "moss grows on stone" }, wake);
+  const d = brain.remember({ kind: "belief", text: "tides follow the moon" }, wake);
+  for (const [x, y] of [[a, b], [b, c], [c, d]] as const) {
+    brain.link(x.id, y.id, "associated", wake);
+    setWeight(db, x.id, y.id, 1);
+  }
+  assert.deepEqual(brain.recall("zephyr").map((x) => x.id).sort(), [a.id, b.id, c.id].sort());
+});
+
+test("a stronger link carries more activation", () => {
+  const { brain, db, wake } = setup();
+  const a = brain.remember({ kind: "belief", text: "the zephyr lantern hums" }, wake);
+  const weak = brain.remember({ kind: "belief", text: "bread rises slowly" }, wake);
+  const strong = brain.remember({ kind: "belief", text: "moss grows on stone" }, wake);
+  brain.link(a.id, weak.id, "associated", wake);
+  brain.link(a.id, strong.id, "associated", wake);
+  setWeight(db, a.id, weak.id, 0.2);
+  setWeight(db, a.id, strong.id, 0.9);
+  assert.deepEqual(brain.recall("zephyr").map((x) => x.id), [a.id, strong.id, weak.id]);
+});
+
+test("only returned memories are strengthened", () => {
+  const { brain, db, wake } = setup();
+  const ids = [1, 2, 3, 4, 5, 6].map((i) => brain.remember({ kind: "belief", text: `shared apple n${i}` }, wake).id);
+  ids.forEach((id, i) => db.prepare("UPDATE nodes SET strength = ? WHERE id = ?").run(0.9 - i * 0.1, id));
+  const got = brain.recall("apple");
+  assert.equal(got.length, 5);
+  const last = db.prepare("SELECT strength FROM nodes WHERE id = ?").get(ids[5]!) as { strength: number };
+  assert.ok(Math.abs(last.strength - 0.4) < 1e-9);
+});
+
+function archive(db: any, id: number) {
+  db.prepare("UPDATE nodes SET archived = 1, archived_at = 1, strength = 0.1 WHERE id = ?").run(id);
+}
+
+test("an archived memory returns when cued strongly", () => {
+  const { brain, db, wake } = setup();
+  const k = brain.remember({ kind: "episode", text: "a blue kettle on the windowsill" }, wake);
+  archive(db, k.id);
+  const got = brain.recall("blue kettle windowsill");
+  assert.deepEqual(got.map((x) => x.id), [k.id]);
+  assert.equal(got[0]!.archived, false);
+  // restored at 0.3, then strengthened once as a returned memory
+  assert.ok(Math.abs(got[0]!.strength - 0.37) < 1e-9);
+  const row = db.prepare("SELECT archived, archived_at FROM nodes WHERE id = ?").get(k.id) as any;
+  assert.equal(row.archived, 0);
+  assert.equal(row.archived_at, null);
+  const ch = db.prepare("SELECT * FROM changes WHERE subject = 'node' AND action = 'restored'").all() as any[];
+  assert.equal(ch.length, 1);
+  assert.equal(ch[0].subject_id, String(k.id));
+});
+
+test("an archived memory stays put for a weak cue", () => {
+  const { brain, db, wake } = setup();
+  const k = brain.remember({ kind: "episode", text: "a blue kettle on the windowsill" }, wake);
+  archive(db, k.id);
+  assert.deepEqual(brain.recall("kettle"), []);
+  assert.deepEqual(brain.recall("blue kettle windowsill", { restoreMatch: 1.01 }), []);
+  const row = db.prepare("SELECT archived, strength FROM nodes WHERE id = ?").get(k.id) as any;
+  assert.equal(row.archived, 1);
+  assert.equal(row.strength, 0.1);
+  assert.equal((db.prepare("SELECT COUNT(*) AS c FROM changes").get() as any).c, 0);
+});
+
+test("recall, remember and link record use in the wake, once per node", () => {
+  const { brain, db, wake } = setup();
+  const a = brain.remember({ kind: "belief", text: "ravens remember faces" }, wake);
+  const b = brain.remember({ kind: "belief", text: "owls are quiet" }, wake);
+  brain.link(a.id, b.id, "associated", wake);
+  brain.recall("ravens", { wakeId: wake });
+  brain.recall("ravens", { wakeId: wake });
+  const rows = db.prepare("SELECT node_id FROM wake_uses WHERE wake_id = ? ORDER BY node_id").all(wake) as any[];
+  assert.deepEqual(rows.map((r) => r.node_id), [a.id, b.id]);
+  brain.use(wake, [a.id]);
+  assert.equal((db.prepare("SELECT COUNT(*) AS c FROM wake_uses").get() as any).c, 2);
+});

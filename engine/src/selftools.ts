@@ -60,9 +60,9 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       return { id: m.id };
     });
 
-  tool("recall", "Search your memory with a few words. Brings back the memories that fit best, and ones tied to them.",
+  tool("recall", "Search your memory with a few words. Brings back the memories that fit best, and ones tied to them. A faded memory can come back if your words fit it closely.",
     { cue: z.string().min(1), limit: z.number().int().min(1).max(20).optional() },
-    (a) => brain.recall(a.cue, { limit: a.limit, wakeId }).map((m) => ({ id: m.id, kind: m.kind, text: m.text, strength: Math.round(m.strength * 100) / 100 })));
+    (a) => brain.recall(a.cue, { limit: a.limit, wakeId, restoreMatch: config.restoreMatch }).map((m) => ({ id: m.id, kind: m.kind, text: m.text, strength: Math.round(m.strength * 100) / 100 })));
 
   tool("link", "Tie two memories together by their ids, so one brings the other to mind.",
     { from: z.number().int(), to: z.number().int(), kind: z.enum(linkKinds) },

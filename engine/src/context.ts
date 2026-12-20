@@ -29,6 +29,7 @@ export function buildPrompt(i: {
   asleepMs: number;
   interrupted: boolean;
   notice: string | null;
+  wakeId: number;
 }): string {
   const { brain } = i;
   const head: string[] = [];
@@ -51,7 +52,7 @@ export function buildPrompt(i: {
   if (goals.length > 0) head.push(`Your active goals:\n${cap(goals.map((g) => `- [${g.id}] ${g.text} (because ${g.reason})${g.notes ? `\n  notes: ${g.notes}` : ""}`).join("\n"))}`);
 
   const cue = [last?.note && last.note !== MINIMAL_NOTE ? last.note : "", ...goals.map((g) => g.text), ...unread.map((u) => u.text)].join(" ");
-  const mems = cue.trim() ? brain.recall(cue, { limit: MAX_MEMORIES }) : [];
+  const mems = cue.trim() ? brain.recall(cue, { limit: MAX_MEMORIES, wakeId: i.wakeId }) : [];
   const build = (n: number) => {
     const parts = [...head];
     if (n > 0) parts.push(`Things you remember:\n${mems.slice(0, n).map((x) => `- [${x.id}, ${x.kind}] ${x.text}`).join("\n")}`);

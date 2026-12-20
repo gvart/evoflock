@@ -12,6 +12,7 @@ export type Memory = {
   valence: number;
   createdAt: number;
   sourceWake: number | null;
+  archived: boolean;
 };
 export type Mood = { valence: number; arousal: number; word: string; cause: string; at: number };
 export type Goal = { id: number; text: string; reason: string; status: "active" | "done" | "dropped"; notes: string };
@@ -37,7 +38,11 @@ const LINK_WEIGHT = 0.3;
 const DAY = 86_400_000;
 const MOOD_HALF_LIFE = 12 * 3_600_000;
 const BASE_AROUSAL = 0.3;
-const FTS_CANDIDATES = 50;
+const FTS_CANDIDATES = 200;
+const NEIGHBOURS = 20;
+const HOPS = 2;
+const MAX_RESTORED = 2;
+const RESTORED_STRENGTH = 0.3;
 
 type Row = Record<string, any>;
 
@@ -52,7 +57,27 @@ function memory(r: Row): Memory {
     valence: r.valence,
     createdAt: r.created_at,
     sourceWake: r.source_wake,
+    archived: r.archived === 1,
   };
+}
+
+// the same word, whatever its case or accents
+const fold = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const words = (s: string) => (s.match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).map(fold);
+
+// Writes nothing to the journal, so a caller can use it inside its own transaction.
+export function addChange(
+  db: DatabaseSync,
+  c: { at: number; wakeId: number | null; subject: "node" | "link" | "identity"; subjectId: string; action: string; detail?: unknown },
+): void {
+  db.prepare("INSERT INTO changes (at, wake_id, subject, subject_id, action, detail) VALUES (?, ?, ?, ?, ?, ?)").run(
+    c.at,
+    c.wakeId,
+    c.subject,
+    c.subjectId,
+    c.action,
+    c.detail === undefined ? null : JSON.stringify(c.detail),
+  );
 }
 
 function wake(r: Row): Wake {
@@ -93,44 +118,75 @@ export class Brain {
       )
       .get(m.kind, m.text, this.clock.now(), NEW_STRENGTH, clamp(m.valence ?? 0, -1, 1), wakeId) as Row;
     const mem = memory(r);
+    this.use(wakeId, [mem.id]);
     this.journal.write("memory-added", wakeId, { id: mem.id, kind: mem.kind, text: mem.text, valence: mem.valence });
     return mem;
   }
 
-  recall(cue: string, opts: { limit?: number; wakeId?: number } = {}): Memory[] {
+  use(wakeId: number, nodeIds: number[]): void {
+    const st = this.db.prepare("INSERT OR IGNORE INTO wake_uses (wake_id, node_id, at) VALUES (?, ?, ?)");
+    const now = this.clock.now();
+    for (const id of nodeIds) st.run(wakeId, id, now);
+  }
+
+  recall(cue: string, opts: { limit?: number; wakeId?: number; restoreMatch?: number } = {}): Memory[] {
     const tokens = cue.match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
     if (tokens.length === 0) return [];
     const query = tokens.map((t) => `"${t}"`).join(" OR ");
     const now = this.clock.now();
     const moodValence = this.mood().valence;
+    const restoreMatch = opts.restoreMatch ?? 0.75;
+    const cueWords = new Set(tokens.map(fold));
 
     const hits = this.db
       .prepare(
         `SELECT n.*, -bm25(nodes_fts) AS rel FROM nodes_fts JOIN nodes n ON n.id = nodes_fts.rowid
-         WHERE nodes_fts MATCH ? AND n.archived = 0 ORDER BY rel DESC LIMIT ?`,
+         WHERE nodes_fts MATCH ? ORDER BY rel DESC LIMIT ?`,
       )
       .all(query, FTS_CANDIDATES) as Row[];
     if (hits.length === 0) return [];
     const best = Math.max(...hits.map((h) => h.rel)) || 1;
 
     const scored = new Map<number, { row: Row; score: number }>();
+    const seeds: number[] = [];
+    let restored = 0;
     for (const h of hits) {
+      if (h.archived === 1) {
+        const found = new Set(words(h.text).filter((w) => cueWords.has(w))).size;
+        if (restored >= MAX_RESTORED || h.rel / best < restoreMatch || found < 2) continue;
+        h.strength = Math.max(h.strength, RESTORED_STRENGTH);
+        h.archived = 0;
+        this.db.prepare("UPDATE nodes SET archived = 0, archived_at = NULL, strength = ? WHERE id = ?").run(h.strength, h.id);
+        addChange(this.db, { at: now, wakeId: opts.wakeId ?? null, subject: "node", subjectId: String(h.id), action: "restored" });
+        restored++;
+      }
       const days = (now - (h.last_used_at ?? h.created_at)) / DAY;
       const score =
         (h.rel / best) * h.strength * 0.5 ** (Math.max(0, days) / 14) * (1 + 0.2 * moodValence * h.valence);
       scored.set(h.id, { row: h, score });
+      seeds.push(h.id);
     }
 
     const neighbours = this.db.prepare(
       `SELECT n.*, l.weight AS w FROM links l JOIN nodes n ON n.id = CASE WHEN l.from_node = ?1 THEN l.to_node ELSE l.from_node END
-       WHERE (l.from_node = ?1 OR l.to_node = ?1) AND n.archived = 0`,
+       WHERE (l.from_node = ?1 OR l.to_node = ?1) AND l.archived = 0 AND n.archived = 0
+       ORDER BY l.weight DESC LIMIT ${NEIGHBOURS}`,
     );
-    for (const parent of [...scored.values()]) {
-      for (const n of neighbours.all(parent.row.id) as Row[]) {
-        const score = parent.score * n.w * 0.5;
-        const have = scored.get(n.id);
-        if (!have || score > have.score) scored.set(n.id, { row: n, score });
+    let frontier = seeds;
+    for (let hop = 0; hop < HOPS; hop++) {
+      const next: number[] = [];
+      for (const pid of frontier) {
+        const parent = scored.get(pid)!;
+        for (const n of neighbours.all(pid) as Row[]) {
+          const score = parent.score * n.w * 0.5;
+          const have = scored.get(n.id);
+          if (score > (have?.score ?? 0)) {
+            scored.set(n.id, { row: n, score });
+            next.push(n.id);
+          }
+        }
       }
+      frontier = next;
     }
 
     const top = [...scored.values()].sort((a, b) => b.score - a.score).slice(0, opts.limit ?? 5);
@@ -138,6 +194,7 @@ export class Brain {
       "UPDATE nodes SET strength = strength + 0.1 * (1 - strength), last_used_at = ? WHERE id = ? RETURNING *",
     );
     const out = top.map((t) => memory(touch.get(now, t.row.id) as Row));
+    if (opts.wakeId !== undefined) this.use(opts.wakeId, out.map((m) => m.id));
     this.journal.write("memory-recalled", opts.wakeId ?? null, { cue, ids: out.map((m) => m.id) });
     return out;
   }
@@ -148,6 +205,7 @@ export class Brain {
         "INSERT OR IGNORE INTO links (from_node, to_node, kind, weight, source_wake) VALUES (?, ?, ?, ?, ?)",
       )
       .run(from, to, kind, LINK_WEIGHT, wakeId);
+    this.use(wakeId, [from, to]);
     this.journal.write("link-added", wakeId, { from, to, kind });
   }
 

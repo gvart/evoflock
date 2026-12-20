@@ -171,6 +171,7 @@ export class Life {
     const { brain, clock, journal, body } = this.d;
     const now = clock.now();
     const model = last?.deepNext && energy >= 50 ? c.models.deep : c.models.routine;
+    const w = brain.startWake(reason, model);
     let prompt: string;
     let unreadIds: number[] = [];
     if (!last || brain.state("born") !== "1") {
@@ -185,11 +186,10 @@ export class Life {
       const interrupted = last.status === "interrupted";
       const asleepMs = interrupted && this.outMs !== null ? this.outMs : now - (last.endedAt ?? last.startedAt);
       unreadIds = brain.unread().map((m) => m.id);
-      prompt = buildPrompt({ brain, body, energy, reason, now, asleepMs, interrupted, notice });
+      prompt = buildPrompt({ brain, body, energy, reason, now, asleepMs, interrupted, notice, wakeId: w.id });
       fs.rmSync(noticeFile, { force: true });
       this.outMs = null;
     }
-    const w = brain.startWake(reason, model);
     if (unreadIds.length > 0) brain.markRead(unreadIds);
     journal.write("prompt", w.id, { system: SYSTEM, prompt });
     this.decide("awake", reason);
