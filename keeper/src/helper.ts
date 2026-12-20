@@ -11,8 +11,8 @@ export type Command =
   | { do: 'pause' } | { do: 'resume' } | { do: 'wake-now' } | { do: 'message'; text: string }
   | { do: 'limits'; weeklyShare?: number; fiveHourReserve?: number; weeklyReserve?: number }
   | { do: 'backup' } | { do: 'restore'; name: string }
-export type HelperEnv = { dataDir: string; backupDir: string; service(action: 'stop' | 'start'): void; clock: () => number; owner?: Owner }
-export type Result = { ok: boolean; error?: string }
+export type HelperEnv = { dataDir: string; backupDir: string; service(action: 'stop' | 'start'): void; isEnabled(): boolean; clock: () => number; owner?: Owner }
+export type Result = { ok: boolean; error?: string; note?: string }
 
 const KEEP = 14
 const KEEP_BEFORE_RESTORE = 5
@@ -106,7 +106,10 @@ function backup(env: HelperEnv): void {
   for (const old of listBackups(env.backupDir).slice(0, -KEEP)) rmSync(join(env.backupDir, old), { force: true })
 }
 
-function restore(env: HelperEnv, owner: Owner, name: string): void {
+const NOT_STARTED = 'creature.service is not enabled, so it was not started'
+
+/** Returns a note when the engine was left stopped. */
+function restore(env: HelperEnv, owner: Owner, name: string): string | undefined {
   if (name.includes('/') || name.includes('..') || !listBackups(env.backupDir).includes(name)) throw new Invalid('no such backup')
   const source = join(env.backupDir, name)
   const brain = join(env.dataDir, 'brain.db')
@@ -128,12 +131,16 @@ function restore(env: HelperEnv, owner: Owner, name: string): void {
   } catch (err) {
     failure = err
   }
+  // never start a creature that is not enabled: before birth the brain must not come alive
+  let note: string | undefined
   try {
-    env.service('start')
+    if (env.isEnabled()) env.service('start')
+    else note = NOT_STARTED
   } catch (err) {
     failure ??= err
   }
   if (failure) throw failure
+  return note
 }
 
 function limits(env: HelperEnv, owner: Owner, patch: Record<string, number>): void {
@@ -151,6 +158,7 @@ export function handle(cmd: unknown, env: HelperEnv): Result {
   try { c = parse(cmd) } catch (err) { return { ok: false, error: (err as Error).message } }
   const control = join(env.dataDir, 'control')
   const put = (owner: Owner, path: string, data: string) => writeAs(owner, env.dataDir, path, data)
+  let note: string | undefined
   try {
     const owner = env.owner ?? resolveOwner(env.dataDir)
     switch (c.do) {
@@ -160,9 +168,9 @@ export function handle(cmd: unknown, env: HelperEnv): Result {
       case 'message': put(owner, join(control, 'inbox', `${env.clock()}-${randomBytes(4).toString('hex')}.json`), JSON.stringify({ text: c.text })); break
       case 'limits': { const { do: _do, ...patch } = c; limits(env, owner, patch as Record<string, number>); break }
       case 'backup': backup(env); break
-      case 'restore': restore(env, owner, c.name); break
+      case 'restore': note = restore(env, owner, c.name); break
     }
-    return { ok: true }
+    return note ? { ok: true, note } : { ok: true }
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }
   }

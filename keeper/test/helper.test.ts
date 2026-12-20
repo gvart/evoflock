@@ -15,7 +15,7 @@ function setup() {
   mkdirSync(dataDir)
   const calls: string[] = []
   let t = Date.UTC(2026, 11, 20, 10, 0, 0)
-  const env: HelperEnv = { dataDir, backupDir, service: (a) => { calls.push(a) }, clock: () => (t += 1000) }
+  const env: HelperEnv = { dataDir, backupDir, service: (a) => { calls.push(a) }, isEnabled: () => true, clock: () => (t += 1000) }
   return { root, dataDir, backupDir, calls, env }
 }
 function makeBrain(path: string, value: string): void {
@@ -140,6 +140,20 @@ test('a corrupt backup fails its integrity check and the current brain stays', (
   assert.deepEqual(calls, [])
   assert.equal(readBrain(join(dataDir, 'brain.db')), 'current')
   assert.deepEqual(readdirSync(backupDir).filter((f) => f.startsWith('before-restore-')), [])
+})
+
+test('restore while creature.service is not enabled swaps the brain but does not start it, and says so', () => {
+  const { dataDir, backupDir, calls, env } = setup()
+  makeBrain(join(dataDir, 'brain.db'), 'old')
+  assert.equal(handle({ do: 'backup' }, env).ok, true)
+  const name = listBackups(backupDir)[0]!
+  makeBrain(join(dataDir, 'brain.db'), 'new')
+  calls.length = 0
+  const r = handle({ do: 'restore', name }, { ...env, isEnabled: () => false })
+  assert.equal(r.ok, true)
+  assert.match(r.note ?? '', /not enabled/)
+  assert.deepEqual(calls, ['stop'])
+  assert.equal(readBrain(join(dataDir, 'brain.db')), 'old')
 })
 
 test('restore still starts the engine when something fails after the stop', () => {
