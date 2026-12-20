@@ -39,17 +39,18 @@ export function loadConfig(dataDir: string, _env: NodeJS.ProcessEnv): Config {
     homeDir: path.join(dataDir, "home"),
     facePort: 7070,
     wakeLimitMs: 15 * MIN,
-    defaultIntervalMs: HOUR,
-    minIntervalMs: 10 * MIN,
+    defaultIntervalMs: 90 * MIN,
+    minIntervalMs: 5 * MIN,
     maxIntervalMs: 24 * HOUR,
     weeklyShare: 0.5,
-    fiveHourReserve: 0.2,
-    weeklyReserve: 0.1,
+    fiveHourReserve: 0.7,
+    weeklyReserve: 0.85,
     utilizationScale: null,
     weeklyBudgetUsd: 20,
     models: { routine: "sonnet", deep: "opus" },
   };
   // later layers override earlier ones; each field is validated on its own
+  // fiveHourReserve / weeklyReserve are USE thresholds: no wake when total use exceeds them
   const layers = [readJson(path.join(dataDir, "config.json")), readJson(path.join(dataDir, "control", "limits.json"))];
   const c: Config = { ...defaults, models: { ...defaults.models } };
   for (const l of layers) {

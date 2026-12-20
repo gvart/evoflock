@@ -53,7 +53,7 @@ test("a fresh brain is migrated without a copy, and reopening makes none", () =>
   assert.equal(fs.existsSync(path.join(dir, "backups")), false);
   const db = openBrainDb(dir, fakeClock(0));
   assert.equal(fs.existsSync(path.join(dir, "backups")), false);
-  db.prepare("INSERT INTO nodes (kind, title, body, created_at, source_wake) VALUES ('note','hello','world',1,NULL)").run();
+  db.prepare("INSERT INTO nodes (kind, text, created_at, source_wake) VALUES ('episode','hello world',1,NULL)").run();
   assert.equal(db.prepare("SELECT count(*) c FROM nodes_fts WHERE nodes_fts MATCH 'world'").get()?.c, 1);
   db.close();
 });
@@ -70,4 +70,35 @@ test("journal writes one JSON line with at, wakeId, type, payload", () => {
   assert.deepEqual(JSON.parse(l1[0]!), { at: Date.UTC(2026, 11, 20, 23, 59), wakeId: 3, type: "wake.start", payload: { a: 1 } });
   const l2 = fs.readFileSync(path.join(dir, "journal", "2026-12-21.jsonl"), "utf8").trim();
   assert.deepEqual(JSON.parse(l2), { at: Date.UTC(2026, 11, 21, 0, 1), wakeId: null, type: "note", payload: "x" });
+});
+
+test("defaults are exactly the spec values", () => {
+  const dir = tmp();
+  assert.deepEqual(loadConfig(dir, {}), {
+    dataDir: dir,
+    homeDir: path.join(dir, "home"),
+    facePort: 7070,
+    wakeLimitMs: 15 * 60_000,
+    defaultIntervalMs: 90 * 60_000,
+    minIntervalMs: 5 * 60_000,
+    maxIntervalMs: 24 * 3_600_000,
+    weeklyShare: 0.5,
+    fiveHourReserve: 0.7,
+    weeklyReserve: 0.85,
+    utilizationScale: null,
+    weeklyBudgetUsd: 20,
+    models: { routine: "sonnet", deep: "opus" },
+  });
+});
+
+test("schema enforces node kinds and ranges, links use from_node/to_node", () => {
+  const db = openBrainDb(tmp(), fakeClock(0));
+  assert.throws(() => db.exec("INSERT INTO nodes (kind,text,created_at) VALUES ('note','x',1)"));
+  assert.throws(() => db.exec("INSERT INTO nodes (kind,text,created_at,strength) VALUES ('belief','x',1,2)"));
+  db.exec("INSERT INTO nodes (kind,text,created_at) VALUES ('belief','a',1),('self','b',1)");
+  db.exec("INSERT INTO links (from_node,to_node,kind) VALUES (1,2,'part-of')");
+  assert.equal((db.prepare("SELECT weight w FROM links").get() as { w: number }).w, 0.3);
+  assert.throws(() => db.exec("INSERT INTO links (from_node,to_node,kind) VALUES (1,2,'bogus')"));
+  assert.throws(() => db.exec("INSERT INTO links (from_node,to_node,kind) VALUES (1,2,'part-of')"));
+  db.close();
 });

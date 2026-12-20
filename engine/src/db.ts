@@ -21,41 +21,38 @@ const migrations: string[] = [
   );
   CREATE TABLE nodes (
     id INTEGER PRIMARY KEY,
-    kind TEXT NOT NULL,
-    title TEXT NOT NULL,
-    body TEXT NOT NULL DEFAULT '',
-    importance REAL NOT NULL DEFAULT 0.5,
+    kind TEXT NOT NULL CHECK (kind IN ('episode','belief','preference','person','project','skill','question','self')),
+    text TEXT NOT NULL,
     created_at INTEGER NOT NULL,
-    updated_at INTEGER,
-    last_accessed_at INTEGER,
-    access_count INTEGER NOT NULL DEFAULT 0,
-    archived INTEGER NOT NULL DEFAULT 0,
-    source_wake INTEGER REFERENCES wakes(id)
+    last_used_at INTEGER,
+    strength REAL NOT NULL DEFAULT 0.5 CHECK (strength BETWEEN 0 AND 1),
+    valence REAL NOT NULL DEFAULT 0 CHECK (valence BETWEEN -1 AND 1),
+    source_wake INTEGER REFERENCES wakes(id),
+    archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0,1))
   );
   CREATE INDEX nodes_kind ON nodes(kind, archived);
   CREATE INDEX nodes_source_wake ON nodes(source_wake);
-  CREATE VIRTUAL TABLE nodes_fts USING fts5(title, body, content='nodes', content_rowid='id');
+  CREATE VIRTUAL TABLE nodes_fts USING fts5(text, content='nodes', content_rowid='id');
   CREATE TRIGGER nodes_ai AFTER INSERT ON nodes BEGIN
-    INSERT INTO nodes_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+    INSERT INTO nodes_fts(rowid, text) VALUES (new.id, new.text);
   END;
   CREATE TRIGGER nodes_ad AFTER DELETE ON nodes BEGIN
-    INSERT INTO nodes_fts(nodes_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
+    INSERT INTO nodes_fts(nodes_fts, rowid, text) VALUES ('delete', old.id, old.text);
   END;
   CREATE TRIGGER nodes_au AFTER UPDATE ON nodes BEGIN
-    INSERT INTO nodes_fts(nodes_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
-    INSERT INTO nodes_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+    INSERT INTO nodes_fts(nodes_fts, rowid, text) VALUES ('delete', old.id, old.text);
+    INSERT INTO nodes_fts(rowid, text) VALUES (new.id, new.text);
   END;
   CREATE TABLE links (
-    id INTEGER PRIMARY KEY,
-    from_id INTEGER NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
-    to_id INTEGER NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
-    kind TEXT NOT NULL DEFAULT 'related',
-    weight REAL NOT NULL DEFAULT 1,
-    created_at INTEGER NOT NULL,
+    from_node INTEGER NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+    to_node INTEGER NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('associated','caused','supports','contradicts','part-of')),
+    weight REAL NOT NULL DEFAULT 0.3 CHECK (weight BETWEEN 0 AND 1),
+    last_used_at INTEGER,
     source_wake INTEGER REFERENCES wakes(id),
-    UNIQUE (from_id, to_id, kind)
+    PRIMARY KEY (from_node, to_node, kind)
   );
-  CREATE INDEX links_to ON links(to_id);
+  CREATE INDEX links_to ON links(to_node);
   CREATE TABLE mood (
     id INTEGER PRIMARY KEY,
     at INTEGER NOT NULL,
