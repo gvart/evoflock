@@ -3,7 +3,7 @@ import { startFace } from "../src/face/server.ts";
 import type { FaceState } from "../src/face/server.ts";
 
 const mood = { valence: 0.3, arousal: 0.5, word: "curious", cause: "", at: 0 };
-const base: FaceState = { activity: "awake", mood, energy: 0.8, doing: "reading", saying: null, nextWakeAt: null };
+const base: FaceState = { activity: "awake", mood, energy: 0.8, doing: "reading", saying: null, nextWakeAt: null, dreams: [] };
 const PORT = 47311;
 
 test("shows awake, asleep and cannot think as visibly different states", async ({ page }, testInfo) => {
@@ -85,3 +85,23 @@ for (const [w, h] of [[800, 480], [1920, 1080]] as const) {
     }
   });
 }
+
+test("dreaming shows memory fragments one at a time; asleep shows none", async ({ page }, testInfo) => {
+  const face = startFace(PORT);
+  try {
+    await page.goto(`http://127.0.0.1:${PORT}/`);
+    const evil = `<img src=x onerror="window.pwned=1">`;
+    const dreams = ["the warm router hums", evil, "a cat called Miso"];
+    face.update({ ...base, activity: "asleep", doing: "", dreams });
+    await expect(page.locator("#dream")).toHaveText(dreams[0]!);
+    await page.waitForTimeout(1800);
+    await page.screenshot({ path: testInfo.outputPath("face-dreaming.png") });
+    await expect(page.locator("#dream")).toHaveText(evil, { timeout: 10_000 });
+    expect(await page.locator("img").count()).toBe(0);
+    expect(await page.evaluate(() => (window as any).pwned)).toBeUndefined();
+    face.update({ ...base, activity: "asleep", doing: "", dreams: [] });
+    await expect(page.locator("#dream")).toHaveText("", { timeout: 5_000 });
+  } finally {
+    await face.close();
+  }
+});

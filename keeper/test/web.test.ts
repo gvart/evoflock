@@ -197,6 +197,18 @@ test('alerts: broken chain, journal-tampered, login failure and an undone pause'
   } finally { await w.close() }
 })
 
+test('a sleep that ends in error raises no login alert', async () => {
+  const w = await makeWorld()
+  try {
+    const cookie = await login(w)
+    const alerts = async () => ((await (await get(w, '/api/now', cookie)).json()) as any).alerts.map((a: any) => a.kind)
+    w.log.append({ at: w.now.t, wakeId: null, source: 'creature', type: 'wake-end', payload: { status: 'error', kind: 'sleep' } })
+    assert.deepEqual(await alerts(), [])
+    w.log.append({ at: w.now.t, wakeId: null, source: 'creature', type: 'wake-end', payload: { status: 'error', kind: 'wake' } })
+    assert.deepEqual(await alerts(), ['login'])
+  } finally { await w.close() }
+})
+
 test('the live stream announces new events', async () => {
   const w = await makeWorld()
   try {

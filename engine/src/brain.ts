@@ -147,7 +147,7 @@ function goal(r: Row): Goal {
 }
 
 export class Brain {
-  private db: DatabaseSync;
+  readonly db: DatabaseSync;
   private clock: Clock;
   private journal: Journal;
 

@@ -5,7 +5,7 @@ import type { Brain, Wake } from "./brain.ts";
 import type { Clock } from "./clock.ts";
 import type { Config } from "./config.ts";
 import type { Journal } from "./journal.ts";
-import type { ModelAdapter, ModelEvent } from "./adapter/types.ts";
+import type { ModelAdapter, ModelEvent, WakeRequest } from "./adapter/types.ts";
 import type { Body } from "./hardware.ts";
 import { describeBody } from "./hardware.ts";
 import type { FaceState } from "./face/server.ts";
@@ -13,6 +13,9 @@ import { energyLevel, mayWake, parseUsage, weekDelta } from "./energy.ts";
 import type { EnergyState, Usage } from "./energy.ts";
 import { BIRTH } from "./birth.ts";
 import { SYSTEM, buildPrompt } from "./context.ts";
+import { decay } from "./forget.ts";
+import { SLEEP_SYSTEM, applySleep, dreamFragments, gatherMaterial, parseSleep, sleepDue, sleepPrompt } from "./sleep.ts";
+import type { Material } from "./sleep.ts";
 
 const MIN = 60_000;
 const WEEK = 7 * 24 * 60 * MIN;
@@ -22,10 +25,14 @@ const ABANDON_MS = MIN; // a wake still running this long after abort is given u
 const INBOX_SETTLE_MS = 2000;
 const COST_SAMPLE = 10; // wakes averaged to price one that ended without a cost
 const MIN_GUESS_USD = 0.05;
+const SLEPT = "I slept.";
+const MAX_SLEEP_OUTPUT = 20_000;
 
 type End = Extract<ModelEvent, { type: "end" }>;
 type AbortWhy = "limit" | "pause" | "stop";
-type Running = { id: number; startedAt: number; ctrl: AbortController; why: AbortWhy | null; abortedAt: number; abandoned: boolean; events: number; spoke: boolean; done: Promise<void> };
+type Dreaming = { material: Material; energy: number; text: string[] };
+type SleepStatus = "applied" | "invalid" | "failed" | "skipped";
+type Running = { sleep: Dreaming | null; id: number; startedAt: number; ctrl: AbortController; why: AbortWhy | null; abortedAt: number; abandoned: boolean; events: number; spoke: boolean; done: Promise<void> };
 
 export type LifeDeps = {
   brain: Brain;
@@ -143,6 +150,11 @@ export class Life {
       reason = last.status === "interrupted" ? "recovery" : "alarm";
     }
     if (!reason) return this.decide("asleep", "", last?.nextWakeAt ?? null);
+    if (reason === "alarm" || reason === "recovery") {
+      // a waiting notice is read in a wake first
+      if (!fs.existsSync(path.join(ctl, "notice.json")) && this.sleepDue(now, c)) return this.sleep(c);
+      if (last?.kind === "sleep") reason = "after sleep";
+    }
 
     const es = this.energyState(now);
     const may = mayWake(es, c, { force: reason === "wake-now" });
@@ -196,12 +208,130 @@ export class Life {
     this.face("awake", "waking");
     fs.mkdirSync(c.homeDir, { recursive: true });
     const ctrl = new AbortController();
-    const r: Running = { id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve() };
+    const r: Running = { sleep: null, id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve() };
     this.running = r;
-    r.done = this.live(r, { wakeId: w.id, model, system: SYSTEM, prompt, cwd: c.homeDir });
+    r.done = this.live(r, { kind: "wake", wakeId: w.id, model, system: SYSTEM, prompt, cwd: c.homeDir });
   }
 
-  private async live(r: Running, req: { wakeId: number; model: string; system: string; prompt: string; cwd: string }) {
+  private sleepDue(now: number, c: Config): boolean {
+    const { brain } = this.d;
+    const ls = brain.lastSleep();
+    const first = (brain.db.prepare("SELECT MIN(started_at) AS t FROM wakes WHERE kind = 'wake'").get() as { t: number | null }).t;
+    return sleepDue(
+      { now, lastSleepAt: ls?.startedAt ?? null, firstWakeAt: first, wakesSinceSleep: brain.wakesSince(ls?.startedAt ?? 0, "wake"), energy: energyLevel(this.energyState(now), c) },
+      c,
+    );
+  }
+
+  // A sleep is a wake of kind 'sleep': memories fade, then the model, without tools, folds the day into
+  // what it knows. It never reads the notice, never marks messages read and never counts as being born.
+  private sleep(c: Config): void {
+    const { brain, clock, journal } = this.d;
+    const db = brain.db;
+    const now = clock.now();
+    const w = brain.startWake("sleep", c.models.routine, "sleep");
+    try {
+      db.prepare("INSERT INTO sleeps (wake_id, started_at) VALUES (?, ?)").run(w.id, now);
+      this.decide("sleeping");
+      try {
+        const d = decay(db, now, c, w.id, journal);
+        db.prepare("UPDATE sleeps SET archived_nodes = ?, archived_links = ? WHERE wake_id = ?").run(d.nodesArchived.length, d.linksArchived, w.id);
+      } catch (e) {
+        journal.write("sleep-error", w.id, { error: e instanceof Error ? e.message : String(e) });
+      }
+      const es = this.energyState(now);
+      const energy = energyLevel(es, c);
+      if (!mayWake(es, c).ok) {
+        this.closeSleep(w.id, energy, null, { status: "skipped" }, "rested", 0, 0);
+        return;
+      }
+      const material = gatherMaterial(db, c);
+      this.face("asleep", "", null, dreamFragments(material));
+      fs.mkdirSync(c.homeDir, { recursive: true });
+      const ctrl = new AbortController();
+      const r: Running = { sleep: { material, energy, text: [] }, id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve() };
+      this.running = r;
+      r.done = this.live(r, { kind: "sleep", wakeId: w.id, model: w.model, system: SLEEP_SYSTEM, prompt: sleepPrompt(material), cwd: c.homeDir });
+    } catch (e) {
+      this.sleepBroke(w.id, e, 0);
+    }
+  }
+
+  // a failure while sleeping is journaled and the sleep closed; it is not retried until the next is due
+  private sleepBroke(id: number, e: unknown, costUsd: number): void {
+    const { brain, clock, journal } = this.d;
+    const error = e instanceof Error ? e.message : String(e);
+    journal.write("sleep-error", id, { error });
+    try {
+      brain.db.prepare("UPDATE sleeps SET status = 'failed', ended_at = ?, error = ? WHERE wake_id = ? AND status = 'running'").run(clock.now(), error, id);
+    } catch {}
+    try {
+      const w = brain.wakeById(id);
+      if (w && w.status === "running") {
+        if (!w.note) brain.rest(id, { note: SLEPT, nextWakeAt: clock.now() + this.d.config().sleepMs, deepNext: false });
+        brain.endWake(id, { status: "error", costUsd, weekDelta: 0 });
+      }
+    } catch {}
+    try {
+      this.face("asleep", "");
+    } catch {}
+  }
+
+  private closeSleep(
+    id: number,
+    energy: number,
+    limitAt: number | null,
+    s: { status: SleepStatus; error?: string; output?: string; applied?: object },
+    status: Wake["status"],
+    costUsd: number,
+    delta: number,
+  ): Wake {
+    const { brain, clock, journal } = this.d;
+    const c = this.d.config();
+    const now = clock.now();
+    brain.db
+      .prepare("UPDATE sleeps SET status = ?, ended_at = ?, error = ?, output = ?, applied = ? WHERE wake_id = ?")
+      .run(s.status, now, s.error ?? null, s.output ?? null, s.applied ? JSON.stringify(s.applied) : null, id);
+    journal.write("sleep-end", id, { status: s.status, error: s.error ?? null, applied: s.applied ?? null });
+    const next = Math.max(now + (energy < c.lowEnergy ? c.sleepLowEnergyMs : c.sleepMs), limitAt ?? 0);
+    brain.rest(id, { note: SLEPT, nextWakeAt: next, deepNext: false });
+    const w = brain.endWake(id, { status, costUsd, weekDelta: delta });
+    brain.setState("ownCostUsd", String(brain.costSince(now - WEEK)));
+    this.face(this.cantThink ? "cant-think" : "asleep", "");
+    return w;
+  }
+
+  private finishSleep(r: Running, end: End, readings: Usage[]): void {
+    const { brain, clock } = this.d;
+    const now = clock.now();
+    const dream = r.sleep!;
+    const { delta, latest } = this.account(readings);
+    let status: Wake["status"];
+    if (r.why || end.reason === "aborted") status = "interrupted";
+    else if (end.reason === "limit") status = "limit";
+    else if (end.reason === "auth" || end.reason === "error") status = "error";
+    else status = "rested";
+    const limitAt = this.afterEnd(status, end, latest, now);
+
+    let s: { status: SleepStatus; error?: string; output?: string; applied?: object };
+    if (status !== "rested") s = { status: "failed", error: end.detail ?? (r.why ? `interrupted: ${r.why}` : end.reason) };
+    else {
+      const text = dream.text.join("");
+      const p = parseSleep(text, dream.material);
+      if (!p.ok) s = { status: "invalid", error: p.error, output: text.slice(0, MAX_SLEEP_OUTPUT) };
+      else {
+        try {
+          s = { status: "applied", applied: applySleep(brain.db, now, r.id, p.changes) };
+        } catch (e) {
+          s = { status: "invalid", error: e instanceof Error ? e.message : String(e), output: text.slice(0, MAX_SLEEP_OUTPUT) };
+        }
+      }
+    }
+    const w = this.closeSleep(r.id, dream.energy, limitAt, s, status, this.charge(r, end), delta);
+    this.d.onWakeEnd?.(w);
+  }
+
+  private async live(r: Running, req: WakeRequest) {
     const { journal, clock } = this.d;
     const readings: Usage[] = [];
     let end: End = { type: "end", reason: "error", costUsd: 0, detail: "no end event" };
@@ -212,7 +342,11 @@ export class Life {
         journal.write(`model-${ev.type}`, r.id, ev);
         if (ev.type !== "end") r.events++;
         if (ev.type === "text" || ev.type === "thinking" || ev.type === "tool_call" || ev.type === "tool_result") r.spoke = true;
-        if (ev.type === "usage") readings.push(parseUsage(ev.info, this.d.config().utilizationScale, clock.now()));
+        if (r.sleep) {
+          if (ev.type === "usage") readings.push(parseUsage(ev.info, this.d.config().utilizationScale, clock.now()));
+          else if (ev.type === "text") r.sleep.text.push(ev.text);
+          else if (ev.type === "end") end = ev;
+        } else if (ev.type === "usage") readings.push(parseUsage(ev.info, this.d.config().utilizationScale, clock.now()));
         else if (ev.type === "text" || ev.type === "thinking") this.face("awake", "thinking", saying);
         else if (ev.type === "tool_call") {
           const name = ev.name.replace(/^mcp__[^_]+__/, "");
@@ -234,6 +368,14 @@ export class Life {
 
   // never throws: a failure while closing a wake is journaled and the wake closed as 'error'
   private safeFinish(r: Running, end: End, readings: Usage[]): void {
+    if (r.sleep) {
+      try {
+        this.finishSleep(r, end, readings);
+      } catch (e) {
+        this.sleepBroke(r.id, e, this.charge(r, end));
+      }
+      return;
+    }
     try {
       this.finish(r, end, readings);
     } catch (e) {
@@ -257,18 +399,7 @@ export class Life {
     const { brain, clock } = this.d;
     const c = this.d.config();
     const now = clock.now();
-
-    // energy bookkeeping
-    const lastKnown = readUsage(brain.state("usage"));
-    const delta = weekDelta(readings, lastKnown);
-    const latest = readings.filter((u): u is NonNullable<Usage> => u !== null).at(-1) ?? null;
-    let ownWeek = num(brain.state("ownWeek"));
-    if (latest) {
-      if (lastKnown && lastKnown.week.resetsAt !== latest.week.resetsAt) ownWeek = 0;
-      brain.setState("usage", JSON.stringify(latest));
-    }
-    ownWeek += delta;
-    brain.setState("ownWeek", String(ownWeek));
+    const { delta, latest } = this.account(readings);
 
     const cur = brain.wakeById(r.id);
     const rested = !!cur?.note;
@@ -279,7 +410,39 @@ export class Life {
     else if (end.reason === "aborted") status = "interrupted";
     else status = rested ? "rested" : "unfinished";
 
-    let next = now + this.interval(c);
+    const next = this.afterEnd(status, end, latest, now) ?? now + this.interval(c);
+    // rest without chosen minutes: the engine picks the interval, scaled by arousal
+    if (rested && status === "rested" && cur && brain.state("restChoseMinutes") === `${r.id}:0`) {
+      brain.rest(r.id, { note: cur.note!, nextWakeAt: next, deepNext: cur.deepNext });
+    }
+    if (!rested) brain.rest(r.id, { note: MINIMAL_NOTE, nextWakeAt: next, deepNext: false });
+    const w = brain.endWake(r.id, { status, costUsd: this.charge(r, end), weekDelta: delta });
+    if (status === "rested" || end.costUsd > 0 || r.spoke) brain.setState("born", "1");
+    brain.setState("ownCostUsd", String(brain.costSince(now - WEEK)));
+    this.face(this.cantThink ? "cant-think" : "asleep", "");
+    this.d.onWakeEnd?.(w);
+  }
+
+  // energy bookkeeping for the readings a wake or sleep saw
+  private account(readings: Usage[]): { delta: number; latest: NonNullable<Usage> | null } {
+    const { brain } = this.d;
+    const lastKnown = readUsage(brain.state("usage"));
+    const delta = weekDelta(readings, lastKnown);
+    const latest = readings.filter((u): u is NonNullable<Usage> => u !== null).at(-1) ?? null;
+    let ownWeek = num(brain.state("ownWeek"));
+    if (latest) {
+      if (lastKnown && lastKnown.week.resetsAt !== latest.week.resetsAt) ownWeek = 0;
+      brain.setState("usage", JSON.stringify(latest));
+    }
+    ownWeek += delta;
+    brain.setState("ownWeek", String(ownWeek));
+    return { delta, latest };
+  }
+
+  // limit backoff and cant-think after a wake or sleep ends; returns when the limit lifts, if limited
+  private afterEnd(status: Wake["status"], end: End, latest: NonNullable<Usage> | null, now: number): number | null {
+    const { brain } = this.d;
+    let next: number | null = null;
     if (status === "limit") {
       const exhausted = latest ? [latest.fiveHour, latest.week].filter((w) => w.used >= 1 && w.resetsAt > now) : [];
       if (exhausted.length > 0) next = Math.min(...exhausted.map((w) => w.resetsAt));
@@ -295,16 +458,7 @@ export class Life {
       this.cantThink = true;
       brain.setState("cantThink", "1");
     }
-    // rest without chosen minutes: the engine picks the interval, scaled by arousal
-    if (rested && status === "rested" && cur && brain.state("restChoseMinutes") === `${r.id}:0`) {
-      brain.rest(r.id, { note: cur.note!, nextWakeAt: next, deepNext: cur.deepNext });
-    }
-    if (!rested) brain.rest(r.id, { note: MINIMAL_NOTE, nextWakeAt: next, deepNext: false });
-    const w = brain.endWake(r.id, { status, costUsd: this.charge(r, end), weekDelta: delta });
-    if (status === "rested" || end.costUsd > 0 || r.spoke) brain.setState("born", "1");
-    brain.setState("ownCostUsd", String(brain.costSince(now - WEEK)));
-    this.face(this.cantThink ? "cant-think" : "asleep", "");
-    this.d.onWakeEnd?.(w);
+    return next;
   }
 
   // a wake that ran but reported no cost is charged what recent wakes cost
@@ -422,7 +576,7 @@ export class Life {
     this.d.journal.write("decision", this.running?.id ?? null, { decision, reason, until });
   }
 
-  private face(activity: FaceState["activity"], doing: string, saying: string | null = null): void {
+  private face(activity: FaceState["activity"], doing: string, saying: string | null = null, dreams: string[] = []): void {
     const { brain, clock } = this.d;
     const c = this.d.config();
     const now = clock.now();
@@ -433,6 +587,7 @@ export class Life {
       doing,
       saying,
       nextWakeAt: activity === "awake" ? null : (brain.lastWakes(1)[0]?.nextWakeAt ?? null),
+      dreams,
     });
   }
 }

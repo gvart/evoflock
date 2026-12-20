@@ -118,6 +118,7 @@ class Watch {
         this.tampered = { kind: 'tampered', at: e.at, text: 'A journal file was changed or truncated after it was recorded.' }
         break
       case 'wake-end':
+        if (p.kind === 'sleep') break // a sleep has no login of its own
         if (p.status === 'error') this.login = { kind: 'login', at: e.at, text: 'A wake ended in error. It may not be able to log in.' }
         else this.login = null
         break

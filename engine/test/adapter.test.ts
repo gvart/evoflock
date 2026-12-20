@@ -7,7 +7,7 @@ import { claudeAdapter } from "../src/adapter/claude.ts";
 import type { ModelEvent, WakeRequest } from "../src/adapter/types.ts";
 
 const FAKE = path.join(import.meta.dirname, "fixtures", "fake-claude.mjs");
-const req: WakeRequest = { wakeId: 3, model: "sonnet", system: "you are", prompt: "hello", cwd: os.tmpdir() };
+const req: WakeRequest = { kind: "wake", wakeId: 3, model: "sonnet", system: "you are", prompt: "hello", cwd: os.tmpdir() };
 
 function adapter(env: Record<string, string>) {
   return claudeAdapter({
@@ -58,6 +58,20 @@ test("passes the documented arguments, the prompt on stdin and the cwd", async (
   ]);
   assert.equal(d.stdin, "hello");
   assert.equal(fs.realpathSync(d.cwd), fs.realpathSync(os.tmpdir()));
+});
+
+test("the adapter passes --tools \"\" and no --mcp-config for a sleep", async () => {
+  const dump = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ad-")), "dump.json");
+  const a = adapter({ FAKE_CLAUDE_DUMP: dump, FAKE_CLAUDE_JSONL: jsonl(result()) });
+  for await (const _ of a.run({ ...req, kind: "sleep" }, new AbortController().signal));
+  const d = JSON.parse(fs.readFileSync(dump, "utf8"));
+  assert.deepEqual(d.args, [
+    "-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
+    "--setting-sources", "", "--strict-mcp-config", "--dangerously-skip-permissions",
+    "--model", "sonnet", "--system-prompt", "you are",
+    "--tools", "",
+  ]);
+  assert.ok(!d.args.includes("--mcp-config"));
 });
 
 test("status 429 ends with limit and 401 ends with auth", async () => {
