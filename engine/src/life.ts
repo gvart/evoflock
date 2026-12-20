@@ -298,7 +298,7 @@ export class Life {
   }
 
   private decide(decision: string, reason = "", until: number | null = null): void {
-    const key = `${decision}|${reason}|${until}`;
+    const key = `${decision}|${reason}`; // a moving retry time alone is not a new decision
     if (key === this.lastDecision) return;
     this.lastDecision = key;
     this.d.journal.write("decision", this.running?.id ?? null, { decision, reason, until });
