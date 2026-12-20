@@ -291,6 +291,20 @@ export class Brain {
     return r?.value ?? null;
   }
 
+  setState(key: string, value: string): void {
+    this.db.prepare("INSERT INTO state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
+  }
+
+  wakeById(id: number): Wake | null {
+    const r = this.db.prepare("SELECT * FROM wakes WHERE id = ?").get(id) as Row | undefined;
+    return r ? wake(r) : null;
+  }
+
+  costSince(t: number): number {
+    const r = this.db.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS c FROM wakes WHERE started_at >= ?").get(t) as Row;
+    return r.c;
+  }
+
   lastWakes(n: number): Wake[] {
     return (this.db.prepare("SELECT * FROM wakes ORDER BY id DESC LIMIT ?").all(n) as Row[]).map(wake);
   }

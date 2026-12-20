@@ -1,0 +1,320 @@
+import fs from "node:fs";
+import path from "node:path";
+import type { Brain, Wake } from "./brain.ts";
+import type { Clock } from "./clock.ts";
+import type { Config } from "./config.ts";
+import type { Journal } from "./journal.ts";
+import type { ModelAdapter, ModelEvent } from "./adapter/types.ts";
+import type { Body } from "./hardware.ts";
+import { describeBody } from "./hardware.ts";
+import type { FaceState } from "./face/server.ts";
+import { energyLevel, mayWake, parseUsage, weekDelta } from "./energy.ts";
+import type { EnergyState, Usage } from "./energy.ts";
+import { BIRTH } from "./birth.ts";
+import { SYSTEM, buildPrompt } from "./context.ts";
+
+const MIN = 60_000;
+const WEEK = 7 * 24 * 60 * MIN;
+const MINIMAL_NOTE = "I stopped without resting.";
+const LIMIT_BACKOFF = [15, 30, 60, 120, 240].map((m) => m * MIN);
+const HEARTBEAT_MS = MIN;
+
+type End = Extract<ModelEvent, { type: "end" }>;
+type AbortWhy = "limit" | "pause" | "stop";
+type Running = { id: number; startedAt: number; ctrl: AbortController; why: AbortWhy | null; done: Promise<void> };
+
+export type LifeDeps = {
+  brain: Brain;
+  adapter: ModelAdapter;
+  config: () => Config;
+  clock: Clock;
+  journal: Journal;
+  body: Body;
+  onState(s: FaceState): void;
+  onWakeEnd?(w: Wake): void;
+};
+
+const num = (raw: string | null) => {
+  const n = Number(raw);
+  return raw !== null && Number.isFinite(n) ? n : 0;
+};
+
+function readUsage(raw: string | null): Usage {
+  if (!raw) return null;
+  try {
+    const u = JSON.parse(raw);
+    return u && u.fiveHour && u.week ? (u as Usage) : null;
+  } catch {
+    return null;
+  }
+}
+
+function readText(file: string): string | null {
+  const v: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
+  const t = v && typeof v === "object" ? (v as Record<string, unknown>).text : undefined;
+  return typeof t === "string" && t.trim() ? t : null;
+}
+
+export class Life {
+  private d: LifeDeps;
+  private running: Running | null = null;
+  private paused = false;
+  private stopping = false;
+  private cantThink: boolean;
+  private limitUntil = 0;
+  private limitStep = 0;
+  private outMs: number | null = null;
+  private lastDecision = "";
+  private lastBeat = 0;
+
+  constructor(d: LifeDeps) {
+    this.d = d;
+    this.cantThink = d.brain.state("cantThink") === "1";
+  }
+
+  recover(): void {
+    const { brain, clock, journal } = this.d;
+    const now = clock.now();
+    const w = brain.openWake();
+    if (w) {
+      this.outMs = now - Math.max(w.startedAt, num(brain.state("aliveAt")));
+      if (!w.note) brain.rest(w.id, { note: MINIMAL_NOTE, nextWakeAt: now, deepNext: false });
+      brain.endWake(w.id, { status: "interrupted", costUsd: 0, weekDelta: 0 });
+      journal.write("recovered", w.id, { outMs: this.outMs });
+    }
+    this.face(this.cantThink ? "cant-think" : "asleep", "");
+  }
+
+  async tick(): Promise<void> {
+    if (this.stopping) return;
+    const { brain, clock, journal } = this.d;
+    const c = this.d.config();
+    const now = clock.now();
+    if (now - this.lastBeat >= HEARTBEAT_MS) {
+      brain.setState("aliveAt", String(now));
+      this.lastBeat = now;
+    }
+    const ctl = path.join(c.dataDir, "control");
+    this.importInbox(path.join(ctl, "inbox"));
+
+    const pause = fs.existsSync(path.join(ctl, "pause"));
+    if (pause !== this.paused) {
+      this.paused = pause;
+      journal.write(pause ? "paused" : "resumed", this.running?.id ?? null, {});
+    }
+    if (this.running) {
+      if (pause) this.abort("pause");
+      else if (now - this.running.startedAt > c.wakeLimitMs) this.abort("limit");
+      return;
+    }
+    if (pause) return this.decide("paused");
+
+    const wakeNowFile = path.join(ctl, "wake-now");
+    const wakeNow = fs.existsSync(wakeNowFile);
+    if (this.cantThink && !wakeNow) {
+      this.face("cant-think", "");
+      return this.decide("cant-think");
+    }
+    if (now < this.limitUntil) return this.decide("limit", "out of usage", this.limitUntil);
+
+    const last = brain.lastWakes(1)[0];
+    let reason: string | null = null;
+    if (!last) reason = "birth";
+    else if (wakeNow) reason = "wake-now";
+    else if (brain.unread().length > 0) reason = "message";
+    else if (now >= (last.nextWakeAt ?? (last.endedAt ?? last.startedAt) + c.defaultIntervalMs)) {
+      reason = last.status === "interrupted" ? "recovery" : "alarm";
+    }
+    if (!reason) return this.decide("asleep", "", last?.nextWakeAt ?? null);
+
+    const es = this.energyState(now);
+    const may = mayWake(es, c, { force: reason === "wake-now" });
+    if (!may.ok) return this.decide("waiting", `${reason}: ${may.why}`, may.retryAt);
+
+    if (wakeNow) fs.rmSync(wakeNowFile, { force: true });
+    if (this.cantThink) {
+      this.cantThink = false;
+      brain.setState("cantThink", "0");
+    }
+    this.start(reason, last ?? null, energyLevel(es, c), c, ctl);
+  }
+
+  // resolves when no wake is running
+  async settled(): Promise<void> {
+    while (this.running) await this.running.done;
+  }
+
+  async stop(): Promise<void> {
+    this.stopping = true;
+    this.abort("stop");
+    await this.settled();
+  }
+
+  private start(reason: string, last: Wake | null, energy: number, c: Config, ctl: string): void {
+    const { brain, clock, journal, body } = this.d;
+    const now = clock.now();
+    const model = last?.deepNext && energy >= 50 ? c.models.deep : c.models.routine;
+    let prompt: string;
+    let unreadIds: number[] = [];
+    if (!last) {
+      prompt = `${BIRTH}\n\n${describeBody(body)}`;
+    } else {
+      const noticeFile = path.join(ctl, "notice.json");
+      let notice: string | null = null;
+      try {
+        notice = readText(noticeFile);
+      } catch {}
+      const interrupted = last.status === "interrupted";
+      const asleepMs = interrupted && this.outMs !== null ? this.outMs : now - (last.endedAt ?? last.startedAt);
+      unreadIds = brain.unread().map((m) => m.id);
+      prompt = buildPrompt({ brain, body, energy, reason, now, asleepMs, interrupted, notice });
+      fs.rmSync(noticeFile, { force: true });
+      this.outMs = null;
+    }
+    const w = brain.startWake(reason, model);
+    if (unreadIds.length > 0) brain.markRead(unreadIds);
+    journal.write("prompt", w.id, { system: SYSTEM, prompt });
+    this.decide("awake", reason);
+    this.face("awake", "waking");
+    fs.mkdirSync(c.homeDir, { recursive: true });
+    const ctrl = new AbortController();
+    const r: Running = { id: w.id, startedAt: now, ctrl, why: null, done: Promise.resolve() };
+    this.running = r;
+    r.done = this.live(r, { wakeId: w.id, model, system: SYSTEM, prompt, cwd: c.homeDir });
+  }
+
+  private async live(r: Running, req: { wakeId: number; model: string; system: string; prompt: string; cwd: string }) {
+    const { journal, clock } = this.d;
+    const readings: Usage[] = [];
+    let end: End = { type: "end", reason: "error", costUsd: 0, detail: "no end event" };
+    let saying: string | null = null;
+    try {
+      for await (const ev of this.d.adapter.run(req, r.ctrl.signal)) {
+        journal.write(`model-${ev.type}`, r.id, ev);
+        if (ev.type === "usage") readings.push(parseUsage(ev.info, this.d.config().utilizationScale, clock.now()));
+        else if (ev.type === "text" || ev.type === "thinking") this.face("awake", "thinking", saying);
+        else if (ev.type === "tool_call") {
+          const name = ev.name.replace(/^mcp__[^_]+__/, "");
+          const input = ev.input as { text?: unknown } | null;
+          if (name === "say" && typeof input?.text === "string") saying = input.text;
+          this.face("awake", name, saying);
+        } else if (ev.type === "end") end = ev;
+      }
+    } catch (e) {
+      end = { type: "end", reason: "error", costUsd: 0, detail: e instanceof Error ? e.message : String(e) };
+    }
+    try {
+      this.finish(r, end, readings);
+    } finally {
+      this.running = null;
+    }
+  }
+
+  private finish(r: Running, end: End, readings: Usage[]): void {
+    const { brain, clock } = this.d;
+    const c = this.d.config();
+    const now = clock.now();
+
+    // energy bookkeeping
+    const lastKnown = readUsage(brain.state("usage"));
+    const delta = weekDelta(readings, lastKnown);
+    const latest = readings.filter((u): u is NonNullable<Usage> => u !== null).at(-1) ?? null;
+    let ownWeek = num(brain.state("ownWeek"));
+    if (latest) {
+      if (lastKnown && lastKnown.week.resetsAt !== latest.week.resetsAt) ownWeek = 0;
+      brain.setState("usage", JSON.stringify(latest));
+    }
+    ownWeek += delta;
+    brain.setState("ownWeek", String(ownWeek));
+
+    const rested = !!brain.wakeById(r.id)?.note;
+    let status: Wake["status"];
+    if (r.why) status = "interrupted";
+    else if (end.reason === "limit") status = "limit";
+    else if (end.reason === "auth" || end.reason === "error") status = "error";
+    else if (end.reason === "aborted") status = "interrupted";
+    else status = rested ? "rested" : "unfinished";
+
+    let next = now + this.interval(c);
+    if (status === "limit") {
+      const exhausted = latest ? [latest.fiveHour, latest.week].filter((w) => w.used >= 1 && w.resetsAt > now) : [];
+      if (exhausted.length > 0) next = Math.min(...exhausted.map((w) => w.resetsAt));
+      else if (latest && latest.fiveHour.resetsAt > now) next = latest.fiveHour.resetsAt;
+      else next = now + LIMIT_BACKOFF[Math.min(this.limitStep++, LIMIT_BACKOFF.length - 1)]!;
+      this.limitUntil = next;
+    } else {
+      this.limitStep = 0;
+    }
+    if (end.reason === "auth") {
+      this.cantThink = true;
+      brain.setState("cantThink", "1");
+    }
+    if (!rested) brain.rest(r.id, { note: MINIMAL_NOTE, nextWakeAt: next, deepNext: false });
+    const w = brain.endWake(r.id, { status, costUsd: end.costUsd, weekDelta: delta });
+    brain.setState("ownCostUsd", String(brain.costSince(now - WEEK)));
+    this.face(this.cantThink ? "cant-think" : "asleep", "");
+    this.d.onWakeEnd?.(w);
+  }
+
+  // default interval, ±30% by arousal: high arousal wakes sooner
+  private interval(c: Config): number {
+    const a = Math.min(1, Math.max(0, this.d.brain.mood().arousal));
+    return Math.min(c.maxIntervalMs, Math.max(c.minIntervalMs, Math.round(c.defaultIntervalMs * (1.3 - 0.6 * a))));
+  }
+
+  private abort(why: AbortWhy): void {
+    if (!this.running || this.running.why) return;
+    this.running.why = why;
+    this.d.journal.write("wake-abort", this.running.id, { why });
+    this.running.ctrl.abort();
+  }
+
+  private importInbox(dir: string): void {
+    let names: string[];
+    try {
+      names = fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort();
+    } catch {
+      return;
+    }
+    for (const f of names) {
+      const file = path.join(dir, f);
+      let text: string | null = null;
+      try {
+        text = readText(file);
+      } catch {}
+      if (text === null) {
+        fs.renameSync(file, `${file}.bad`);
+        this.d.journal.write("inbox-bad", null, { file: f });
+        continue;
+      }
+      this.d.brain.receive(text);
+      fs.rmSync(file, { force: true });
+    }
+  }
+
+  private energyState(now: number): EnergyState {
+    const { brain } = this.d;
+    return { usage: readUsage(brain.state("usage")), ownWeek: num(brain.state("ownWeek")), ownCostUsd: num(brain.state("ownCostUsd")), now };
+  }
+
+  private decide(decision: string, reason = "", until: number | null = null): void {
+    const key = `${decision}|${reason}|${until}`;
+    if (key === this.lastDecision) return;
+    this.lastDecision = key;
+    this.d.journal.write("decision", this.running?.id ?? null, { decision, reason, until });
+  }
+
+  private face(activity: FaceState["activity"], doing: string, saying: string | null = null): void {
+    const { brain, clock } = this.d;
+    const c = this.d.config();
+    const now = clock.now();
+    this.d.onState({
+      activity,
+      mood: brain.mood(),
+      energy: energyLevel(this.energyState(now), c) / 100,
+      doing,
+      saying,
+      nextWakeAt: activity === "awake" ? null : (brain.lastWakes(1)[0]?.nextWakeAt ?? null),
+    });
+  }
+}
