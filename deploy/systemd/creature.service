@@ -1,7 +1,7 @@
 [Unit]
 Description=Creature
-After=network-online.target keeper-recorder.service keeper-helper.service
-Wants=network-online.target keeper-recorder.service keeper-helper.service
+After=network-online.target time-sync.target keeper-recorder.service keeper-helper.service
+Wants=network-online.target time-sync.target keeper-recorder.service keeper-helper.service
 
 [Service]
 Type=simple

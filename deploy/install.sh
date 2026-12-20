@@ -57,6 +57,10 @@ install -d -m 0750 -o creature -g creature /var/lib/creature /home/creature/home
 install -d -m 0750 -o keeper -g keeper /var/lib/keeper /var/lib/keeper/screenshots /var/lib/keeper/backups
 # Outside /var/lib/keeper (0750), so grim running as the creature can write into it.
 install -d -m 2770 -o keeper -g creature /var/lib/keeper-shot-drop
+# The working folder lives outside the data folder. Written once, never overwritten.
+if [[ ! -e /var/lib/creature/config.json ]]; then
+  printf '{"homeDir":"/home/creature/home"}\n' | as_creature tee /var/lib/creature/config.json >/dev/null
+fi
 for f in /var/lib/creature/brain.db /var/lib/keeper/events.db; do
   [[ -e $f ]] && echo "kept existing $f"
 done
@@ -140,16 +144,21 @@ for u in creature keeper-recorder keeper-helper keeper-web; do
   install -m 0644 "$stage/deploy/systemd/$u.service" "/etc/systemd/system/$u.service"
 done
 install -m 0750 -o root -g root "$stage/deploy/update-engine.sh" /usr/local/sbin/update-engine
+install -m 0750 -o root -g root "$stage/deploy/birth-check.sh" /usr/local/sbin/birth-check
 systemctl daemon-reload
 systemctl enable --now keeper-helper keeper-recorder keeper-web
 systemctl restart keeper-helper keeper-recorder keeper-web
 
 say "done"
+scale=$(node -e 'try { console.log(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).utilizationScale ?? "") } catch { console.log("") }' /var/lib/creature/config.json)
+if [[ $scale != 1 && $scale != 100 ]]; then
+  echo "WARNING: utilizationScale is not set in /var/lib/creature/config.json. Birth is blocked until it is (step 7)."
+fi
 cat <<EOF
 Everything is installed. creature.service is left as it was (disabled on a first install).
-Run the probe and the on-Pi checks first (docs/pi-setup.md). Then, for birth:
+Run the throwaway checks and the probe first (docs/pi-setup.md steps 6 and 7). Then, for birth:
 
-  sudo systemctl enable --now creature.service
+  sudo birth-check && sudo systemctl enable --now creature.service
 
 Observatory: http://$(hostname -I | awk '{print $1}'):8080
 EOF

@@ -5,8 +5,8 @@
 #   sudo update-engine <engine.bundle> [why]
 #
 # Pauses the creature, backs up its brain, then fetches and merges as the creature user. On a
-# conflict it aborts the merge, resumes and reports. On success it leaves the creature a notice
-# with what changed and restarts it.
+# conflict it aborts the merge, resumes and reports. On success it restarts the creature (still
+# paused), leaves it a notice with what changed, and resumes.
 set -euo pipefail
 
 [[ $EUID -eq 0 ]] || { echo "run as root (sudo)" >&2; exit 1; }
@@ -83,6 +83,10 @@ if (( ! born )); then
   exit 0
 fi
 
+# Restart while still paused, so no wake can take the notice and then be killed by the restart.
+echo "restarting"
+systemctl try-restart creature.service
+
 changes=$(g log --format='- %s' "$before..refs/maker/main" | head -20)
 text="Your code was updated by the person who made you.${why:+ Why: $why}
 What changed:
@@ -96,6 +100,4 @@ printf '%s' "$text" | as_creature node -e '
   })' "$data"
 
 resume
-echo "restarting"
-systemctl try-restart creature.service
 echo "updated: $before -> $(g rev-parse --short HEAD)"
