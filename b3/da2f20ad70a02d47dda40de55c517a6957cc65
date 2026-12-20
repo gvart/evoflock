@@ -1,0 +1,29 @@
+deploy/birth-check.sh
+  s_4b96431d52a7fa::t_cab6fc605ffa2b 1-36
+deploy/install.sh
+  s_4b96431d52a7fa::t_418f4aafd31287 60-63,147,153-156,159,161
+deploy/update-engine.sh
+  s_4b96431d52a7fa::t_418f4aafd31287 8-9,86-89
+deploy/systemd/creature.service
+  s_4b96431d52a7fa::t_418f4aafd31287 3-4
+docs/pi-setup.md
+  s_4b96431d52a7fa::t_0ec95dba0a9063 63,65,67,69,72-108,111-161,166,169
+  s_4b96431d52a7fa::t_c25ebb685c8035 61
+  s_4b96431d52a7fa::t_4eb617102bff51 170,179
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "b3da2f20ad70a02d47dda40de55c517a6957cc65",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}
