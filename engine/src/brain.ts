@@ -155,9 +155,6 @@ export class Brain {
         const found = new Set(words(h.text).filter((w) => cueWords.has(w))).size;
         if (restored >= MAX_RESTORED || h.rel / best < restoreMatch || found < 2) continue;
         h.strength = Math.max(h.strength, RESTORED_STRENGTH);
-        h.archived = 0;
-        this.db.prepare("UPDATE nodes SET archived = 0, archived_at = NULL, strength = ? WHERE id = ?").run(h.strength, h.id);
-        addChange(this.db, { at: now, wakeId: opts.wakeId ?? null, subject: "node", subjectId: String(h.id), action: "restored" });
         restored++;
       }
       const days = (now - (h.last_used_at ?? h.created_at)) / DAY;
@@ -193,7 +190,23 @@ export class Brain {
     const touch = this.db.prepare(
       "UPDATE nodes SET strength = strength + 0.1 * (1 - strength), last_used_at = ? WHERE id = ? RETURNING *",
     );
-    const out = top.map((t) => memory(touch.get(now, t.row.id) as Row));
+    const own = !this.db.isTransaction;
+    if (own) this.db.exec("BEGIN");
+    let out: Memory[];
+    try {
+      out = top.map((t) => {
+        if (t.row.archived === 1) {
+          // only an archived memory that is really returned comes back
+          this.db.prepare("UPDATE nodes SET archived = 0, archived_at = NULL, strength = ? WHERE id = ?").run(t.row.strength, t.row.id);
+          addChange(this.db, { at: now, wakeId: opts.wakeId ?? null, subject: "node", subjectId: String(t.row.id), action: "restored" });
+        }
+        return memory(touch.get(now, t.row.id) as Row);
+      });
+      if (own) this.db.exec("COMMIT");
+    } catch (e) {
+      if (own) this.db.exec("ROLLBACK");
+      throw e;
+    }
     if (opts.wakeId !== undefined) this.use(opts.wakeId, out.map((m) => m.id));
     this.journal.write("memory-recalled", opts.wakeId ?? null, { cue, ids: out.map((m) => m.id) });
     return out;

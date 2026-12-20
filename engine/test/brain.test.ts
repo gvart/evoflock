@@ -256,3 +256,35 @@ test("recall, remember and link record use in the wake, once per node", () => {
   brain.use(wake, [a.id]);
   assert.equal((db.prepare("SELECT COUNT(*) AS c FROM wake_uses").get() as any).c, 2);
 });
+
+test("at most two archived memories are restored in one recall", () => {
+  const { brain, db, wake } = setup();
+  const ids = [1, 2, 3].map((i) => brain.remember({ kind: "episode", text: `a blue kettle on the windowsill ${i}` }, wake).id);
+  ids.forEach((id) => archive(db, id));
+  const got = brain.recall("blue kettle windowsill");
+  assert.equal(got.length, 2);
+  assert.equal((db.prepare("SELECT COUNT(*) AS c FROM changes WHERE action = 'restored'").get() as any).c, 2);
+  assert.equal((db.prepare("SELECT COUNT(*) AS c FROM nodes WHERE archived = 1").get() as any).c, 1);
+});
+
+test("an archived memory that matches much worse than the best hit stays put", () => {
+  const { brain, db, wake } = setup();
+  brain.remember({ kind: "episode", text: "blue kettle windowsill" }, wake);
+  for (let i = 0; i < 5; i++) brain.remember({ kind: "episode", text: `filler number ${i} about nothing` }, wake);
+  const k = brain.remember({ kind: "episode", text: "a blue kettle on the windowsill beside many other things in a long old rambling sentence" }, wake);
+  archive(db, k.id);
+  assert.ok(!brain.recall("blue kettle windowsill").some((m) => m.id === k.id));
+  assert.equal((db.prepare("SELECT archived FROM nodes WHERE id = ?").get(k.id) as any).archived, 1);
+});
+
+test("an archived link or node is not followed when spreading", () => {
+  const { brain, db, wake } = setup();
+  const a = brain.remember({ kind: "belief", text: "the zephyr lantern hums" }, wake);
+  const viaLink = brain.remember({ kind: "belief", text: "bread rises slowly" }, wake);
+  const viaNode = brain.remember({ kind: "belief", text: "moss grows on stone" }, wake);
+  brain.link(a.id, viaLink.id, "associated", wake);
+  brain.link(a.id, viaNode.id, "associated", wake);
+  db.prepare("UPDATE links SET archived = 1 WHERE to_node = ?").run(viaLink.id);
+  db.prepare("UPDATE nodes SET archived = 1 WHERE id = ?").run(viaNode.id);
+  assert.deepEqual(brain.recall("zephyr").map((x) => x.id), [a.id]);
+});

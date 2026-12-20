@@ -553,10 +553,22 @@ test("the prompt's recall counts as use in the new wake", async () => {
   const h: { s?: ReturnType<typeof setup> } = {};
   const s = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 30, { note: "polishing the lantern" })(r)]));
   await s.step();
+  const noteNode = (new DatabaseSync(path.join(s.dir, "brain.db")).prepare("SELECT id FROM nodes WHERE text = ?").get("polishing the lantern") as { id: number }).id;
   await s.run(31 * MIN);
   const second = s.brain.lastWakes(5).find((w) => w.id !== 1)!;
   const db = new DatabaseSync(path.join(s.dir, "brain.db"));
-  const rows = db.prepare("SELECT wake_id FROM wake_uses WHERE wake_id = ?").all(second.id) as { wake_id: number }[];
-  assert.ok(rows.length > 0);
+  const rows = db.prepare("SELECT node_id FROM wake_uses WHERE wake_id = ?").all(second.id) as { node_id: number }[];
+  assert.ok(rows.some((r) => r.node_id === noteNode));
   db.close();
+});
+
+test("an earlier note still reaches the prompt when the wake before had none", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 30, { note: "polishing the lantern" })(r)]));
+  await s.step();
+  const cut = s.brain.startWake("test", "m");
+  s.brain.endWake(cut.id, { status: "interrupted", costUsd: 0, weekDelta: 0 });
+  await s.run(100 * MIN);
+  const prompt = s.requests[s.requests.length - 1]!.prompt;
+  assert.ok(prompt.includes("Your last note to yourself:\npolishing the lantern"));
 });

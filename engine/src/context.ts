@@ -41,7 +41,7 @@ export function buildPrompt(i: {
   head.push(`Energy: ${i.energy} of 100.`);
   const m = brain.mood();
   head.push(`Mood: ${m.word} (valence ${m.valence.toFixed(2)}, arousal ${m.arousal.toFixed(2)})${m.cause ? `, because ${m.cause}` : ""}.`);
-  const last = brain.lastWakes(2).find((w) => w.status !== "running" && w.note);
+  const last = brain.lastWakes(3).filter((w) => w.id !== i.wakeId).slice(0, 2).find((w) => w.status !== "running" && w.note);
   if (last?.note) head.push(`Your last note to yourself:\n${last.note}`);
   // messages come before the sections that can grow
   const unread = brain.unread();
