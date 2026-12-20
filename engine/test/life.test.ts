@@ -26,11 +26,12 @@ const BODY: Body = { memoryMb: 4096, diskFreeMb: 20_000, cpus: 4, screens: [], t
 
 type Script = (req: WakeRequest) => ModelEvent[] | Promise<ModelEvent[]>;
 
-function setup(adapterOrScripts: ModelAdapter | Script[], limits?: object) {
+// every life test runs on UTC, whatever the machine's zone
+function setup(adapterOrScripts: ModelAdapter | Script[], limits?: object, onWakeEnd?: (w: import("../src/brain.ts").Wake) => void) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "life-"));
   fs.mkdirSync(path.join(dir, "control", "inbox"), { recursive: true });
   // the working folder is kept out of the real home during tests
-  fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ homeDir: fs.mkdtempSync(path.join(os.tmpdir(), "life-home-")) }));
+  fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ homeDir: fs.mkdtempSync(path.join(os.tmpdir(), "life-home-")), timeZone: "UTC" }));
   if (limits) fs.writeFileSync(path.join(dir, "control", "limits.json"), JSON.stringify(limits));
   const clock = fakeClock(START);
   const journal = openJournal(dir, clock);
@@ -39,7 +40,7 @@ function setup(adapterOrScripts: ModelAdapter | Script[], limits?: object) {
   const requests: WakeRequest[] = [];
   const adapter: ModelAdapter = { run: (req, signal) => (requests.push(req), inner.run(req, signal)) };
   const states: FaceState[] = [];
-  const life = new Life({ brain, adapter, config: () => loadConfig(dir, {}), clock, journal, body: BODY, onState: (s) => states.push(s) });
+  const life = new Life({ brain, adapter, config: () => loadConfig(dir, {}), clock, journal, body: BODY, onState: (s) => states.push(s), onWakeEnd });
   const ctl = (...p: string[]) => path.join(dir, "control", ...p);
   const step = async () => {
     await life.tick();
@@ -799,4 +800,36 @@ test("a restart during a sleep closes it as failed; the next wake is not told it
   assert.equal(w.reason, "after sleep");
   assert.ok(!s.requests.at(-1)!.prompt.includes("cut off"));
   assert.equal(sleeps(s).length, 1);
+});
+
+test("a deep next wake asked for before a sleep is kept after it", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  let n = 0;
+  const s = (h.s = setup(
+    [(req) => (req.kind === "sleep" ? reply({}) : rests(h.s!.brain, h.s!.clock, 90, { note: `wake ${++n}`, deepNext: n === 14 })(req))],
+    UTC,
+  ));
+  await s.step();
+  await s.run(27 * HOUR, 5 * MIN);
+  const sl = sleeps(s)[0]!;
+  assert.equal(sl.startedAt, START + 21 * HOUR);
+  const after = s.brain.lastWakes(1)[0]!;
+  assert.equal(after.kind, "wake");
+  assert.ok(after.startedAt > sl.startedAt);
+  assert.equal(after.model, "opus");
+});
+
+test("onWakeEnd is called for wakes only, never for a sleep", async () => {
+  const ended: string[] = [];
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup(
+    [(req) => (req.kind === "sleep" ? reply({}) : rests(h.s!.brain, h.s!.clock, 90)(req))],
+    UTC,
+    (w) => ended.push(w.kind),
+  ));
+  await s.step();
+  await s.run(28 * HOUR, 5 * MIN);
+  assert.equal(sleeps(s).length, 1);
+  assert.ok(ended.length > 10);
+  assert.ok(ended.every((k) => k === "wake"));
 });

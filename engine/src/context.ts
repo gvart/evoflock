@@ -20,28 +20,17 @@ export function duration(ms: number): string {
   return `${Math.round(h / 24)} days`;
 }
 
-type Row = Record<string, any>;
-
 // what a sleep left behind, told to the wake after it
 function afterSleep(brain: Brain, sleepId: number): string | null {
-  const db = brain.db;
-  const s = db.prepare("SELECT status, archived_nodes FROM sleeps WHERE wake_id = ?").get(sleepId) as Row | undefined;
+  const s = brain.sleepSummary(sleepId);
   if (!s) return null;
   if (s.status === "skipped") return "You were low on energy, so you slept without dreaming. Some unused memories faded.";
   if (s.status !== "applied") return "You slept, but your dreaming didn't settle into anything this time. Only unused memories faded.";
-  const count = (action: string, subject = "node") =>
-    (db.prepare("SELECT COUNT(*) AS n FROM changes WHERE wake_id = ? AND subject = ? AND action = ?").get(sleepId, subject, action) as Row).n as number;
-  const created = db
-    .prepare("SELECT n.id, n.text FROM changes c JOIN nodes n ON n.id = CAST(c.subject_id AS INTEGER) WHERE c.wake_id = ? AND c.subject = 'node' AND c.action = 'created' AND n.kind = 'belief' ORDER BY c.id")
-    .all(sleepId) as Row[];
-  const revised = db
-    .prepare("SELECT DISTINCT n.id, n.text FROM revisions r JOIN nodes n ON n.id = r.node_id WHERE r.source_wake = ? ORDER BY r.id")
-    .all(sleepId) as Row[];
   const lines = [
-    `While you slept, things settled. ${created.length} new belief(s), ${revised.length} changed, ${count("merged")} memories folded together, ${s.archived_nodes} unused memories faded and were put away.`,
+    `While you slept, things settled. ${s.created.length} new belief(s), ${s.revised.length} changed, ${s.merged} memories folded together, ${s.archivedNodes} unused memories faded and were put away.`,
   ];
-  if (count("rewritten", "identity") > 0) lines.push("You also rewrote how you describe yourself.");
-  for (const b of [...created, ...revised].slice(0, 3)) lines.push(`- [${b.id}] ${b.text}`);
+  if (s.selfRewritten) lines.push("You also rewrote how you describe yourself.");
+  for (const b of [...s.created, ...s.revised].slice(0, 3)) lines.push(`- [${b.id}] ${b.text}`);
   return lines.join("\n");
 }
 

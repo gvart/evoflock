@@ -93,7 +93,7 @@ export class Life {
       this.outMs = now - Math.max(w.startedAt, num(brain.state("aliveAt")));
       if (!w.note) brain.rest(w.id, { note: MINIMAL_NOTE, nextWakeAt: now, deepNext: false });
       if (w.kind === "sleep") {
-        brain.db.prepare("UPDATE sleeps SET status = 'failed', ended_at = ?, error = 'interrupted' WHERE wake_id = ? AND status = 'running'").run(now, w.id);
+        brain.markRunningSleepFailed(w.id, now, "interrupted");
       }
       brain.endWake(w.id, { status: "interrupted", costUsd: this.guessCost(), weekDelta: 0 });
       brain.setState("ownCostUsd", String(brain.costSince(now - WEEK)));
@@ -185,7 +185,9 @@ export class Life {
   private start(reason: string, last: Wake | null, energy: number, c: Config, ctl: string): void {
     const { brain, clock, journal, body } = this.d;
     const now = clock.now();
-    const model = last?.deepNext && energy >= 50 ? c.models.deep : c.models.routine;
+    // deep_next is asked for by a wake; a sleep in between does not drop it
+    const lastWake = last?.kind === "wake" ? last : (this.d.brain.lastWakes(1, "wake")[0] ?? null);
+    const model = lastWake?.deepNext && energy >= 50 ? c.models.deep : c.models.routine;
     const w = brain.startWake(reason, model);
     let prompt: string;
     let unreadIds: number[] = [];
@@ -229,7 +231,7 @@ export class Life {
   private sleepDueNow(now: number, c: Config): boolean {
     const { brain } = this.d;
     const ls = brain.lastSleep();
-    const first = (brain.db.prepare("SELECT MIN(started_at) AS t FROM wakes WHERE kind = 'wake'").get() as { t: number | null }).t;
+    const first = brain.firstWakeAt();
     return sleepDue(
       { now, lastSleepAt: ls?.startedAt ?? null, firstWakeAt: first, wakesSinceSleep: brain.wakesSince(ls?.startedAt ?? 0, "wake"), energy: energyLevel(this.energyState(now), c) },
       c,
@@ -244,11 +246,11 @@ export class Life {
     const now = clock.now();
     const w = brain.startWake("sleep", c.models.routine, "sleep");
     try {
-      db.prepare("INSERT INTO sleeps (wake_id, started_at) VALUES (?, ?)").run(w.id, now);
+      brain.insertSleep(w.id, now);
       this.decide("sleeping");
       try {
         const d = decay(db, now, c, w.id, journal);
-        db.prepare("UPDATE sleeps SET archived_nodes = ?, archived_links = ? WHERE wake_id = ?").run(d.nodesArchived.length, d.linksArchived, w.id);
+        brain.setSleepDecay(w.id, d.nodesArchived.length, d.linksArchived);
       } catch (e) {
         journal.write("sleep-error", w.id, { error: e instanceof Error ? e.message : String(e) });
       }
@@ -276,7 +278,7 @@ export class Life {
     const error = e instanceof Error ? e.message : String(e);
     journal.write("sleep-error", id, { error });
     try {
-      brain.db.prepare("UPDATE sleeps SET status = 'failed', ended_at = ?, error = ? WHERE wake_id = ? AND status = 'running'").run(clock.now(), error, id);
+      brain.markRunningSleepFailed(id, clock.now(), error);
     } catch {}
     try {
       const w = brain.wakeById(id);
@@ -302,9 +304,7 @@ export class Life {
     const { brain, clock, journal } = this.d;
     const c = this.d.config();
     const now = clock.now();
-    brain.db
-      .prepare("UPDATE sleeps SET status = ?, ended_at = ?, error = ?, output = ?, applied = ? WHERE wake_id = ?")
-      .run(s.status, now, s.error ?? null, s.output ?? null, s.applied ? JSON.stringify(s.applied) : null, id);
+    brain.closeSleep(id, { status: s.status, at: now, error: s.error, output: s.output, applied: s.applied });
     journal.write("sleep-end", id, { status: s.status, error: s.error ?? null, applied: s.applied ?? null });
     const next = Math.max(now + (energy < c.lowEnergy ? c.sleepLowEnergyMs : c.sleepMs), limitAt ?? 0);
     brain.rest(id, { note: SLEPT, nextWakeAt: next, deepNext: false });
@@ -340,8 +340,8 @@ export class Life {
         }
       }
     }
-    const w = this.closeSleep(r.id, dream.energy, limitAt, s, status, this.charge(r, end), delta);
-    this.d.onWakeEnd?.(w);
+    // a sleep is not a wake: onWakeEnd is for wakes only
+    this.closeSleep(r.id, dream.energy, limitAt, s, status, this.charge(r, end), delta);
   }
 
   private async live(r: Running, req: WakeRequest) {

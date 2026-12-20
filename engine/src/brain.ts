@@ -486,6 +486,51 @@ export class Brain {
     return (rows as Row[]).map(wake);
   }
 
+  firstWakeAt(): number | null {
+    return (this.db.prepare("SELECT MIN(started_at) AS t FROM wakes WHERE kind = 'wake'").get() as Row).t ?? null;
+  }
+
+  insertSleep(wakeId: number, at: number): void {
+    this.db.prepare("INSERT INTO sleeps (wake_id, started_at) VALUES (?, ?)").run(wakeId, at);
+  }
+
+  setSleepDecay(wakeId: number, nodes: number, links: number): void {
+    this.db.prepare("UPDATE sleeps SET archived_nodes = ?, archived_links = ? WHERE wake_id = ?").run(nodes, links, wakeId);
+  }
+
+  closeSleep(wakeId: number, s: { status: string; at: number; error?: string | null; output?: string | null; applied?: object | null }): void {
+    this.db
+      .prepare("UPDATE sleeps SET status = ?, ended_at = ?, error = ?, output = ?, applied = ? WHERE wake_id = ?")
+      .run(s.status, s.at, s.error ?? null, s.output ?? null, s.applied ? JSON.stringify(s.applied) : null, wakeId);
+  }
+
+  // a sleep still running is closed as failed; a closed one is left as it is
+  markRunningSleepFailed(wakeId: number, at: number, error: string): void {
+    this.db.prepare("UPDATE sleeps SET status = 'failed', ended_at = ?, error = ? WHERE wake_id = ? AND status = 'running'").run(at, error, wakeId);
+  }
+
+  // what a sleep left behind, for the wake after it
+  sleepSummary(wakeId: number): {
+    status: string;
+    archivedNodes: number;
+    merged: number;
+    selfRewritten: boolean;
+    created: { id: number; text: string }[];
+    revised: { id: number; text: string }[];
+  } | null {
+    const s = this.db.prepare("SELECT status, archived_nodes FROM sleeps WHERE wake_id = ?").get(wakeId) as Row | undefined;
+    if (!s) return null;
+    const count = (subject: string, action: string) =>
+      (this.db.prepare("SELECT COUNT(*) AS n FROM changes WHERE wake_id = ? AND subject = ? AND action = ?").get(wakeId, subject, action) as Row).n as number;
+    const created = this.db
+      .prepare("SELECT n.id, n.text FROM changes c JOIN nodes n ON n.id = CAST(c.subject_id AS INTEGER) WHERE c.wake_id = ? AND c.subject = 'node' AND c.action = 'created' AND n.kind = 'belief' ORDER BY c.id")
+      .all(wakeId) as { id: number; text: string }[];
+    const revised = this.db
+      .prepare("SELECT DISTINCT n.id, n.text FROM revisions r JOIN nodes n ON n.id = r.node_id WHERE r.source_wake = ? ORDER BY r.id")
+      .all(wakeId) as { id: number; text: string }[];
+    return { status: s.status, archivedNodes: s.archived_nodes, merged: count("node", "merged"), selfRewritten: count("identity", "rewritten") > 0, created, revised };
+  }
+
   lastSleep(): Wake | null {
     return this.lastWakes(1, "sleep")[0] ?? null;
   }
