@@ -49,7 +49,7 @@ What it sets up:
 | Creature's working folder | `/home/creature/home` |
 | Brain, journal, control | `/var/lib/creature` (owner `creature`) |
 | Events, screenshots, backups | `/var/lib/keeper` (owner `keeper`, mode 0750) |
-| Screenshot drop folder | `/var/lib/keeper/shot-drop` (`keeper:creature`, mode 2770) |
+| Screenshot drop folder | `/var/lib/keeper-shot-drop` (`keeper:creature`, mode 2770) |
 | Keeper code | `/opt/keeper` (`root:keeper`, mode 0750) |
 | Services | `creature`, `keeper-recorder`, `keeper-helper`, `keeper-web` |
 | Engine updater | `/usr/local/sbin/update-engine` |
@@ -58,7 +58,7 @@ What it sets up:
 
 The kiosk uses the XDG autostart folder, which Raspberry Pi OS's labwc session runs through `lxsession-xdg-autostart` from `/etc/xdg/labwc/autostart`. A `~/.config/labwc/autostart` file is not used, because it would replace the system one (panel and desktop). Daily brain backups run inside `keeper-helper`, so there is no backup timer.
 
-`creature.service` stays **disabled** until birth.
+`creature.service` stays **disabled** until birth. Re-running install.sh after birth leaves it enabled.
 
 ## 6. Probe
 
@@ -88,4 +88,4 @@ The observatory is at `http://<pi-host>:8080`.
 deploy/push.sh <pi-host> update "why this change"
 ```
 
-It pauses the creature, backs up its brain, merges the new export as the `creature` user, and on a conflict aborts, resumes and tells you. On success the creature gets a notice of what changed and why, and restarts. Keep the export folder (`~/.cache/creature-export/engine`, or `$EXPORT_DIR`): updates build on its history.
+Before birth (creature.service not enabled) it only merges: no pause, notice or restart. After birth it pauses the creature, backs up its brain, commits any uncommitted edits the creature made to its engine (author `creature`, so nothing is lost), merges the new export as the `creature` user, and on a conflict aborts, resumes and tells you. On success the creature gets a notice of what changed and why, and restarts (`try-restart`). Keep the export folder (`~/.cache/creature-export/engine`, or `$EXPORT_DIR`): updates build on its history.

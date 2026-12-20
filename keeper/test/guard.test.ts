@@ -57,6 +57,7 @@ test('the third failed start rolls back, keeps the broken branch and leaves a no
   assert.equal(s.g('show', `${branch}:index.js`), 'broken uncommitted\n')
   assert.equal(s.g('show', `${branch}:new.js`), 'new file\n')
   assert.equal(s.g('log', '-1', '--format=%an <%ae>', branch).trim(), 'creature <creature@localhost>')
+  assert.equal(s.g('log', '-1', '--format=%s', branch).trim(), 'set aside code that kept me from waking')
   const notice = JSON.parse(readFileSync(join(s.dataDir, 'control', 'notice.json'), 'utf8'))
   assert.equal(notice.text, `Your last change to your own code kept you from waking. It was set aside on the branch ${branch}, and the version before it is running.`)
   assert.deepEqual(JSON.parse(readFileSync(s.stateFile, 'utf8')), { failedStarts: 0 })

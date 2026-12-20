@@ -1,9 +1,9 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { EventLog, Event } from './log.ts'
 import type { Command, Result } from './helper.ts'
 import { listBackups } from './helper.ts'
@@ -36,6 +36,23 @@ const KEY_LEN = 64
 export function hashPassword(pw: string): string {
   const salt = randomBytes(16)
   return `scrypt$${salt.toString('hex')}$${scryptSync(pw, salt, KEY_LEN).toString('hex')}`
+}
+
+/** Read-only brain, as the helper does it. A running engine leaves a -wal, so read through it. A
+ *  stopped WAL-mode brain has none: nothing is uncheckpointed, so open it immutable and create no
+ *  -shm or -wal in a folder we may not write. A non-WAL file keeps a plain open, so locks still count. */
+export function openBrain(path: string): DatabaseSync {
+  const stoppedWal = !existsSync(path + '-wal') && isWalMode(path)
+  return new DatabaseSync(stoppedWal ? pathToFileURL(path).href + '?immutable=1' : path, { readOnly: true })
+}
+
+function isWalMode(path: string): boolean {
+  let fd: number | undefined
+  try {
+    fd = openSync(path, 'r')
+    const head = Buffer.alloc(2) // header bytes 18-19, file format write/read versions: 2 = WAL
+    return readSync(fd, head, 0, 2, 18) === 2 && head[0] === 2 && head[1] === 2
+  } catch { return false } finally { if (fd !== undefined) closeSync(fd) }
 }
 
 function checkPassword(pw: string, stored: string): boolean {
@@ -133,7 +150,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
   function brain<T>(fn: (db: DatabaseSync) => T): T | null {
     let db: DatabaseSync | undefined
     try {
-      db = new DatabaseSync(o.brainPath, { readOnly: true })
+      db = openBrain(o.brainPath)
       db.exec('PRAGMA busy_timeout = 300')
       return fn(db)
     } catch {

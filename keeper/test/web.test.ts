@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { makeWorld, createBrain, PASSWORD, T0, type World } from './fixtures/seed.ts'
-import { hashPassword } from '../src/web.ts'
+import { hashPassword, openBrain } from '../src/web.ts'
 
 const post = (w: World, path: string, body: unknown, headers: Record<string, string> = {}) =>
   fetch(w.base + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
@@ -245,4 +245,28 @@ test('a wake with more than 2000 events returns the last 2000 and says so', asyn
     assert.equal(one.events[1999].payload.i, 2004)
     assert.equal(((await (await get(w, '/api/wakes/2', cookie)).json()) as any).truncated, false)
   } finally { await w.close() }
+})
+
+test('openBrain reads a running brain (with -wal) through the live WAL', async () => {
+  const { mkdtempSync } = await import('node:fs'); const { tmpdir } = await import('node:os'); const { join } = await import('node:path')
+  const p = join(mkdtempSync(join(tmpdir(), 'keeper-brain-')), 'brain.db')
+  const writer = new DatabaseSync(p)
+  writer.exec('PRAGMA journal_mode = WAL; CREATE TABLE t (x); INSERT INTO t VALUES (1)')
+  try {
+    const db = openBrain(p)
+    try { assert.deepEqual({ ...db.prepare('SELECT count(*) AS n FROM t').get() }, { n: 1 }) } finally { db.close() }
+  } finally { writer.close() }
+})
+
+test('openBrain opens a stopped brain (no -wal) immutable, in a folder it cannot write, creating nothing', async () => {
+  const { mkdtempSync, chmodSync, readdirSync } = await import('node:fs'); const { tmpdir } = await import('node:os'); const { join } = await import('node:path')
+  const dir = mkdtempSync(join(tmpdir(), 'keeper-brain-')); const p = join(dir, 'brain.db')
+  const w = new DatabaseSync(p); w.exec('PRAGMA journal_mode = WAL; CREATE TABLE t (x); INSERT INTO t VALUES (2)'); w.close()
+  assert.deepEqual(readdirSync(dir), ['brain.db'])
+  chmodSync(dir, 0o555)
+  try {
+    const db = openBrain(p)
+    try { assert.deepEqual({ ...db.prepare('SELECT x FROM t').get() }, { x: 2 }) } finally { db.close() }
+    assert.deepEqual(readdirSync(dir), ['brain.db'])
+  } finally { chmodSync(dir, 0o755) }
 })

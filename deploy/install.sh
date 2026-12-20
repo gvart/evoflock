@@ -50,12 +50,13 @@ write_sudoers 010-creature 'creature ALL=(ALL) NOPASSWD: ALL'
 # Exactly one command: grim, as the creature, into the drop folder, keeping only the two
 # variables grim needs to find the creature's Wayland session.
 write_sudoers 020-keeper-shot 'Defaults:keeper env_keep += "XDG_RUNTIME_DIR WAYLAND_DISPLAY"
-keeper ALL=(creature) NOPASSWD: /usr/bin/grim ^/var/lib/keeper/shot-drop/[0-9]+\.png$'
+keeper ALL=(creature) NOPASSWD: /usr/bin/grim ^/var/lib/keeper-shot-drop/[0-9]+\.png$'
 
 say "folders"
 install -d -m 0750 -o creature -g creature /var/lib/creature /home/creature/home
 install -d -m 0750 -o keeper -g keeper /var/lib/keeper /var/lib/keeper/screenshots /var/lib/keeper/backups
-install -d -m 2770 -o keeper -g creature /var/lib/keeper/shot-drop
+# Outside /var/lib/keeper (0750), so grim running as the creature can write into it.
+install -d -m 2770 -o keeper -g creature /var/lib/keeper-shot-drop
 for f in /var/lib/creature/brain.db /var/lib/keeper/events.db; do
   [[ -e $f ]] && echo "kept existing $f"
 done
@@ -92,7 +93,7 @@ ENGINE_DIR=/home/creature/engine
 HELPER_SOCKET=/run/keeper/helper.sock
 EOF
 put 0640 root:keeper /etc/keeper-recorder.env <<EOF
-SHOT_DROP=/var/lib/keeper/shot-drop
+SHOT_DROP=/var/lib/keeper-shot-drop
 XDG_RUNTIME_DIR=/run/user/$creature_uid
 WAYLAND_DISPLAY=wayland-0
 EOF
@@ -142,11 +143,10 @@ install -m 0750 -o root -g root "$stage/deploy/update-engine.sh" /usr/local/sbin
 systemctl daemon-reload
 systemctl enable --now keeper-helper keeper-recorder keeper-web
 systemctl restart keeper-helper keeper-recorder keeper-web
-systemctl disable creature.service >/dev/null 2>&1 || true
 
 say "done"
 cat <<EOF
-Everything is installed. creature.service is DISABLED on purpose.
+Everything is installed. creature.service is left as it was (disabled on a first install).
 Run the probe and the on-Pi checks first (docs/pi-setup.md). Then, for birth:
 
   sudo systemctl enable --now creature.service

@@ -54,7 +54,7 @@ export function runGuard(o: { dataDir: string; engineDir: string; stateFile: str
   git('checkout', '-q', '-b', branch)
   try {
     git('add', '-A')
-    git(...author, 'commit', '-q', '--no-verify', '--allow-empty', '-m', 'keeper: set aside broken engine code')
+    git(...author, 'commit', '-q', '--no-verify', '--allow-empty', '-m', 'set aside code that kept me from waking')
     git('checkout', '-q', previous)
     git('reset', '-q', '--hard', 'last-good')
     writeAs(o.owner, o.dataDir, join(o.dataDir, 'control', 'notice.json'), JSON.stringify({

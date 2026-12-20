@@ -31,14 +31,26 @@ helper() { # one JSON command to the helper; fails unless it answers ok
 as_creature() { runuser -u creature -- env HOME=/home/creature "$@"; }
 g() { as_creature git -C "$engine" -c user.name=maker -c user.email=maker@localhost "$@"; }
 
-echo "pausing"
-helper '{"do":"pause"}'
-resumed=0
-resume() { (( resumed )) || { helper '{"do":"resume"}' && resumed=1; }; }
-trap 'resume || echo "could not resume; resume from the observatory" >&2' EXIT
+# The "why" goes into the creature's notice: same disclosure words as export-engine.sh.
+pattern="rec""order|kee""per|observ""ator|moni""tor(ing|ed)|watched"" by"
+if grep -qiE "$pattern" <<<"$why"; then echo "the reason text fails the disclosure check" >&2; exit 1; fi
 
-echo "backing up the brain"
-if [[ -e $data/brain.db ]]; then helper '{"do":"backup"}'; else echo "no brain yet, nothing to back up"; fi
+# Not born yet (creature.service not enabled): only merge. No pause, notice or restart.
+born=0
+[[ $(systemctl is-enabled creature.service 2>/dev/null || true) == enabled ]] && born=1
+
+resumed=1
+resume() { (( resumed )) || { helper '{"do":"resume"}' && resumed=1; }; }
+if (( born )); then
+  echo "pausing"
+  helper '{"do":"pause"}'
+  resumed=0
+  trap 'resume || echo "could not resume; resume from the observatory" >&2' EXIT
+  echo "backing up the brain"
+  if [[ -e $data/brain.db ]]; then helper '{"do":"backup"}'; else echo "no brain yet, nothing to back up"; fi
+else
+  echo "creature.service is not enabled (not born yet): merging only"
+fi
 
 cp "$bundle" /tmp/engine-update.bundle && chmod 0644 /tmp/engine-update.bundle
 before=$(g rev-parse HEAD)
@@ -51,7 +63,7 @@ if [[ -n $(g status --porcelain) ]]; then
 fi
 
 if ! g merge --no-edit -m "update from maker" refs/maker/main; then
-  g merge --abort
+  g merge --abort 2>/dev/null || true
   echo "CONFLICT: the merge was aborted and the engine is unchanged." >&2
   echo "Resolve it by hand in $engine (as creature), or adjust the export, then run again." >&2
   exit 1
@@ -64,6 +76,11 @@ fi
 
 if ! g diff --quiet "$before" HEAD -- package.json package-lock.json; then
   (cd "$engine" && as_creature npm ci --omit=dev --no-audit --no-fund)
+fi
+
+if (( ! born )); then
+  echo "merged: $before -> $(g rev-parse --short HEAD)"
+  exit 0
 fi
 
 changes=$(g log --format='- %s' "$before..refs/maker/main" | head -20)
@@ -80,5 +97,5 @@ printf '%s' "$text" | as_creature node -e '
 
 resume
 echo "restarting"
-systemctl restart creature.service
+systemctl try-restart creature.service
 echo "updated: $before -> $(g rev-parse --short HEAD)"
