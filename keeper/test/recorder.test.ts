@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, appendFileSync, writeFileSync, rmSync, readdirSync } from 'node:fs'
+import { chmodSync, mkdtempSync, mkdirSync, appendFileSync, writeFileSync, rmSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -162,4 +162,62 @@ test('captureScreen runs grim and deletes shots older than 14 days', () => {
   assert.equal(path, join(dir, `${now}.png`))
   assert.deepEqual(calls, [['grim', path]])
   assert.deepEqual(readdirSync(dir).sort(), [`${now - 13 * day}.png`])
+})
+
+test('one unreadable file does not block others; its error is recorded once', () => {
+  const dir = tmp(); const j = join(dir, 'journal'); mkdirSync(j)
+  const bad = join(j, '2026-01-01.jsonl')
+  writeFileSync(bad, line('prompt', 1)); chmodSync(bad, 0)
+  appendFileSync(join(j, '2026-01-02.jsonl'), line('prompt', 2))
+  const log = new EventLog(join(dir, 'events.db'))
+  const t = tailJournal(j, log)
+  for (let i = 0; i < 5; i++) t.poll()
+  chmodSync(bad, 0o600)
+  const types = log.since(0, 100).map((e) => e.type)
+  assert.deepEqual(types.filter((x) => x === 'prompt'), ['prompt'])
+  assert.deepEqual(types.filter((x) => x === 'recorder-error'), ['recorder-error'])
+})
+
+test('a shrunk journal resumes at the last newline without duplicating events', () => {
+  const dir = tmp(); const j = join(dir, 'journal'); mkdirSync(j)
+  const f = join(j, '2026-01-01.jsonl')
+  const l1 = line('prompt', 1), l2 = line('prompt', 2)
+  appendFileSync(f, l1 + l2)
+  const log = new EventLog(join(dir, 'events.db'))
+  const t = tailJournal(j, log)
+  t.poll()
+  writeFileSync(f, l1 + l2.slice(0, 8))
+  t.poll()
+  appendFileSync(f, line('decision', 3))
+  t.poll(); t.poll()
+  const all = log.since(0, 100)
+  const tamper = all.filter((e) => e.type === 'journal-tampered')
+  assert.equal(tamper.length, 1)
+  assert.deepEqual(tamper[0].payload, { file: '2026-01-01.jsonl', reason: 'shrunk', storedOffset: l1.length + l2.length, size: l1.length + 8 })
+  assert.equal(all.filter((e) => e.source === 'creature' && e.type === 'prompt').length, 2)
+})
+
+test('rewriting earlier content with a longer file is one tamper event and no unparsed lines', () => {
+  const dir = tmp(); const j = join(dir, 'journal'); mkdirSync(j)
+  const f = join(j, '2026-01-01.jsonl')
+  appendFileSync(f, line('prompt', 1) + line('prompt', 2))
+  const log = new EventLog(join(dir, 'events.db'))
+  const t = tailJournal(j, log)
+  t.poll()
+  writeFileSync(f, line('forged', 10) + line('forged', 11) + line('forged', 12) + line('forged', 13))
+  t.poll(); t.poll()
+  const all = log.since(0, 100)
+  const tamper = all.filter((e) => e.type === 'journal-tampered')
+  assert.equal(tamper.length, 1)
+  assert.equal((tamper[0].payload as { reason: string }).reason, 'rewritten')
+  assert.equal(all.filter((e) => e.type === 'unparsed').length, 0)
+})
+
+test('deleting the newest event is detected through the stored head', () => {
+  const dir = tmp(); const p = join(dir, 'events.db')
+  const log = new EventLog(p)
+  for (let i = 0; i < 3; i++) log.append(ev('t', i))
+  log.close()
+  new DatabaseSync(p).prepare('DELETE FROM events WHERE seq = 3').run()
+  assert.deepEqual(new EventLog(p).verify(), { ok: false, seq: 3 })
 })

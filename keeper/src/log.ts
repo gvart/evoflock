@@ -5,6 +5,7 @@ export type Event = {
   seq: number; at: number; wakeId: number | null; source: 'creature' | 'host' | 'keeper'
   type: string; payload: unknown; prev: string; hash: string
 }
+export type Position = { file: string; offset: number; size: number; tailLen: number; check: string }
 export type NewEvent = Omit<Event, 'seq' | 'prev' | 'hash'>
 
 const ZERO = '0'.repeat(64)
@@ -41,25 +42,32 @@ export class EventLog {
         seq INTEGER PRIMARY KEY, at INTEGER NOT NULL, wake_id INTEGER, source TEXT NOT NULL,
         type TEXT NOT NULL, payload TEXT NOT NULL, prev TEXT NOT NULL, hash TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS events_wake ON events (wake_id);
-      CREATE TABLE IF NOT EXISTS positions (file TEXT PRIMARY KEY, offset INTEGER NOT NULL, size INTEGER NOT NULL);`)
+      CREATE TABLE IF NOT EXISTS positions (
+        file TEXT PRIMARY KEY, offset INTEGER NOT NULL, size INTEGER NOT NULL,
+        tail_len INTEGER NOT NULL DEFAULT 0, check_hash TEXT NOT NULL DEFAULT '');
+      CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY CHECK (id = 1), seq INTEGER NOT NULL, hash TEXT NOT NULL);`)
     const last = this.db.prepare('SELECT hash FROM events ORDER BY seq DESC LIMIT 1').get() as { hash: string } | undefined
-    this.lastHash = last?.hash ?? ZERO
+    // the stored head wins, so deleting the newest event cannot be papered over by the next append
+    this.lastHash = this.head()?.hash ?? last?.hash ?? ZERO
   }
 
   append(e: NewEvent): Event {
-    const out = this.insert(e)
-    this.emit([out])
-    return out
+    return this.appendWithPosition([e], null)[0]
+  }
+
+  private head(): { seq: number; hash: string } | undefined {
+    return this.db.prepare('SELECT seq, hash FROM meta WHERE id = 1').get() as { seq: number; hash: string } | undefined
   }
 
   /** Stores events and the journal position in one transaction. */
-  appendWithPosition(events: NewEvent[], pos: { file: string; offset: number; size: number } | { file: string; remove: true }): Event[] {
+  appendWithPosition(events: NewEvent[], pos: Position | { file: string; remove: true } | null): Event[] {
     const saved = this.lastHash
     this.db.exec('BEGIN')
     try {
       const out = events.map((e) => this.insert(e))
-      if ('remove' in pos) this.db.prepare('DELETE FROM positions WHERE file = ?').run(pos.file)
-      else this.db.prepare('INSERT OR REPLACE INTO positions (file, offset, size) VALUES (?, ?, ?)').run(pos.file, pos.offset, pos.size)
+      if (pos === null) { /* events only */ }
+      else if ('remove' in pos) this.db.prepare('DELETE FROM positions WHERE file = ?').run(pos.file)
+      else this.db.prepare('INSERT OR REPLACE INTO positions (file, offset, size, tail_len, check_hash) VALUES (?, ?, ?, ?, ?)').run(pos.file, pos.offset, pos.size, pos.tailLen, pos.check)
       this.db.exec('COMMIT')
       this.emit(out)
       return out
@@ -70,9 +78,10 @@ export class EventLog {
     }
   }
 
-  positions(): Map<string, { offset: number; size: number }> {
-    const rows = this.db.prepare('SELECT file, offset, size FROM positions').all() as { file: string; offset: number; size: number }[]
-    return new Map(rows.map((r) => [r.file, { offset: r.offset, size: r.size }]))
+  positions(): Map<string, Omit<Position, 'file'>> {
+    const rows = this.db.prepare('SELECT file, offset, size, tail_len, check_hash FROM positions').all() as
+      { file: string; offset: number; size: number; tail_len: number; check_hash: string }[]
+    return new Map(rows.map((r) => [r.file, { offset: r.offset, size: r.size, tailLen: r.tail_len, check: r.check_hash }]))
   }
 
   since(seq: number, limit: number): Event[] {
@@ -93,6 +102,10 @@ export class EventLog {
       prev = e.hash
       expected++
     }
+    const head = this.head()
+    const last = expected - 1
+    if (head && head.seq > last) return { ok: false, seq: last + 1 }
+    if (head && (head.seq < last || head.hash !== prev)) return { ok: false, seq: head.seq }
     return { ok: true }
   }
 
@@ -105,11 +118,12 @@ export class EventLog {
 
   private insert(e: NewEvent): Event {
     const prev = this.lastHash
-    const hash = hashOf(prev, e)
     const payload = JSON.stringify(e.payload === undefined ? null : e.payload)
+    const hash = hashOf(prev, { ...e, payload: JSON.parse(payload) })
     const r = this.db.prepare('INSERT INTO events (at, wake_id, source, type, payload, prev, hash) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .run(e.at, e.wakeId, e.source, e.type, payload, prev, hash)
     this.lastHash = hash
+    this.db.prepare('INSERT OR REPLACE INTO meta (id, seq, hash) VALUES (1, ?, ?)').run(Number(r.lastInsertRowid), hash)
     return { seq: Number(r.lastInsertRowid), at: e.at, wakeId: e.wakeId, source: e.source, type: e.type, payload: JSON.parse(payload), prev, hash }
   }
 

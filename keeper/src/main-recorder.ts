@@ -5,6 +5,7 @@ import { EventLog } from './log.ts'
 import { tailJournal } from './tail.ts'
 import { HostSensor, captureScreen, freeBytes, shotInterval, type Run } from './sensors.ts'
 import { systemNow } from './clock.ts'
+import { makeReporter } from './errors.ts'
 
 const creatureData = process.env.CREATURE_DATA
 const keeperData = process.env.KEEPER_DATA
@@ -21,7 +22,8 @@ const log = new EventLog(join(keeperData, 'events.db'))
 const tail = tailJournal(join(creatureData, 'journal'), log, systemNow)
 const sensor = new HostSensor(run)
 
-let awake = false
+const lastWake = log.db.prepare("SELECT type FROM events WHERE source = 'creature' AND type IN ('wake-start','wake-end') ORDER BY seq DESC LIMIT 1").get() as { type: string } | undefined
+let awake = lastWake?.type === 'wake-start'
 let lastShot = 0
 log.subscribe((e) => {
   if (e.source !== 'creature') return
@@ -29,11 +31,11 @@ log.subscribe((e) => {
   else if (e.type === 'wake-end') awake = false
 })
 
+const report = makeReporter(log, systemNow)
+
 function guarded(name: string, fn: () => void): () => void {
   return () => {
-    try { fn() } catch (err) {
-      log.append({ at: systemNow(), wakeId: null, source: 'keeper', type: 'recorder-error', payload: { name, message: String(err) } })
-    }
+    try { fn() } catch (err) { report(name, err) }
   }
 }
 
