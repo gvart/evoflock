@@ -1,3 +1,4 @@
+import { MINIMAL_NOTE } from "./brain.ts";
 import type { Brain } from "./brain.ts";
 import type { Body } from "./hardware.ts";
 import { describeBody } from "./hardware.ts";
@@ -7,6 +8,9 @@ export const SYSTEM =
 
 const MAX_CHARS = 12_000;
 const MAX_MEMORIES = 8;
+const MAX_SECTION = 2_000; // self and goals each
+
+const cap = (t: string) => (t.length > MAX_SECTION ? `${t.slice(0, MAX_SECTION - 1)}…` : t);
 
 export function duration(ms: number): string {
   const min = Math.max(0, Math.round(ms / 60_000));
@@ -36,23 +40,22 @@ export function buildPrompt(i: {
   head.push(`Energy: ${i.energy} of 100.`);
   const m = brain.mood();
   head.push(`Mood: ${m.word} (valence ${m.valence.toFixed(2)}, arousal ${m.arousal.toFixed(2)})${m.cause ? `, because ${m.cause}` : ""}.`);
-  const self = brain.self();
-  if (self) head.push(`Who you are, in your words:\n${self}`);
-  const goals = brain.goals("active");
-  if (goals.length > 0) head.push(`Your active goals:\n${goals.map((g) => `- [${g.id}] ${g.text} (because ${g.reason})${g.notes ? `\n  notes: ${g.notes}` : ""}`).join("\n")}`);
   const last = brain.lastWakes(2).find((w) => w.status !== "running" && w.note);
   if (last?.note) head.push(`Your last note to yourself:\n${last.note}`);
-
+  // messages come before the sections that can grow
   const unread = brain.unread();
-  const tail: string[] = [];
-  if (unread.length > 0) tail.push(`Unread messages from your person:\n${unread.map((u) => `- ${u.text}`).join("\n")}`);
+  if (unread.length > 0) head.push(`Unread messages from your person:\n${unread.map((u) => `- ${u.text}`).join("\n")}`);
+  const self = brain.self();
+  if (self) head.push(`Who you are, in your words:\n${cap(self)}`);
+  const goals = brain.goals("active");
+  if (goals.length > 0) head.push(`Your active goals:\n${cap(goals.map((g) => `- [${g.id}] ${g.text} (because ${g.reason})${g.notes ? `\n  notes: ${g.notes}` : ""}`).join("\n"))}`);
 
-  const cue = [last?.note ?? "", ...goals.map((g) => g.text), ...unread.map((u) => u.text)].join(" ");
+  const cue = [last?.note && last.note !== MINIMAL_NOTE ? last.note : "", ...goals.map((g) => g.text), ...unread.map((u) => u.text)].join(" ");
   const mems = cue.trim() ? brain.recall(cue, { limit: MAX_MEMORIES }) : [];
   const build = (n: number) => {
     const parts = [...head];
     if (n > 0) parts.push(`Things you remember:\n${mems.slice(0, n).map((x) => `- [${x.id}, ${x.kind}] ${x.text}`).join("\n")}`);
-    return [...parts, ...tail].join("\n\n");
+    return parts.join("\n\n");
   };
   let n = mems.length;
   let out = build(n);

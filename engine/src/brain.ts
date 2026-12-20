@@ -29,6 +29,9 @@ export type Wake = {
   deepNext: boolean;
 };
 
+// written by the engine when a wake ends without rest: kept on the wake row, never a memory
+export const MINIMAL_NOTE = "I stopped without resting.";
+
 const NEW_STRENGTH = 0.5;
 const LINK_WEIGHT = 0.3;
 const DAY = 86_400_000;
@@ -233,6 +236,11 @@ export class Brain {
     this.journal.write("message-received", null, { text });
   }
 
+  lastReceived(): string | null {
+    const r = this.db.prepare("SELECT text FROM messages WHERE direction = 'in' ORDER BY id DESC LIMIT 1").get() as Row | undefined;
+    return r?.text ?? null;
+  }
+
   unread(): { id: number; text: string; at: number }[] {
     return this.db
       .prepare("SELECT id, text, at FROM messages WHERE direction = 'in' AND read_at IS NULL ORDER BY id")
@@ -276,7 +284,7 @@ export class Brain {
           )
           .get(r.status, r.costUsd, r.weekDelta, this.clock.now(), wakeId) as Row,
       );
-      if (w.note) this.remember({ kind: "episode", text: w.note }, wakeId);
+      if (w.note && w.note !== MINIMAL_NOTE) this.remember({ kind: "episode", text: w.note }, wakeId);
       this.db.exec("COMMIT");
       this.journal.write("wake-end", wakeId, { status: r.status, costUsd: r.costUsd, weekDelta: r.weekDelta });
       return w;
@@ -302,6 +310,14 @@ export class Brain {
 
   costSince(t: number): number {
     const r = this.db.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS c FROM wakes WHERE started_at >= ?").get(t) as Row;
+    return r.c;
+  }
+
+  // average cost of the last n wakes that had a cost
+  avgCost(n: number): number {
+    const r = this.db
+      .prepare("SELECT COALESCE(AVG(cost_usd), 0) AS c FROM (SELECT cost_usd FROM wakes WHERE cost_usd > 0 ORDER BY id DESC LIMIT ?)")
+      .get(n) as Row;
     return r.c;
   }
 

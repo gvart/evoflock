@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 export type Config = {
@@ -36,7 +37,7 @@ function readJson(file: string): Record<string, unknown> {
 export function loadConfig(dataDir: string, _env: NodeJS.ProcessEnv): Config {
   const defaults: Config = {
     dataDir,
-    homeDir: path.join(dataDir, "home"),
+    homeDir: path.join(os.homedir(), "home"), // never inside dataDir
     facePort: 7070,
     wakeLimitMs: 15 * MIN,
     defaultIntervalMs: 90 * MIN,

@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { systemClock } from "./clock.ts";
 import { loadConfig } from "./config.ts";
@@ -14,6 +13,7 @@ import type { ModelAdapter, ModelEvent } from "./adapter/types.ts";
 import { detectBody } from "./hardware.ts";
 import { startFace } from "./face/server.ts";
 import { Life } from "./life.ts";
+import { engineHead, keepGood } from "./keep.ts";
 
 const MIN = 60_000;
 const dataDir = process.env.CREATURE_DATA || path.join(os.homedir(), ".creature");
@@ -25,7 +25,7 @@ const config = () => loadConfig(dataDir, process.env);
 const journal = openJournal(dataDir, clock);
 const brain = new Brain(openBrainDb(dataDir, clock), clock, journal);
 
-// a short scripted wake, so the face can be watched without a model
+// a short scripted wake, so the face can run without a model
 function demoAdapter(): ModelAdapter {
   const pause = (ms: number, signal: AbortSignal) =>
     new Promise<void>((r) => {
@@ -67,30 +67,13 @@ const adapter: ModelAdapter =
         }),
       });
 
-// keep its own engine changes after a good wake, only when the engine is its own repo
-function keepGood(w: Wake): void {
-  if (w.status !== "rested") return;
-  const git = (...args: string[]) => execFileSync("git", ["-C", engineDir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
-  let top: string;
-  try {
-    top = fs.realpathSync(git("rev-parse", "--show-toplevel"));
-  } catch {
-    return; // not in a repo
-  }
-  if (top !== fs.realpathSync(engineDir)) return;
-  try {
-    git("add", "-A");
-    if (git("status", "--porcelain")) {
-      git("-c", "user.name=creature", "-c", "user.email=creature@localhost", "commit", "-q", "--author", "creature <creature@localhost>", "-m", `wake ${w.id}: keep my changes`);
-    }
-    git("tag", "-f", "last-good", "HEAD");
-  } catch (e) {
-    journal.write("keep-failed", w.id, { error: e instanceof Error ? e.message : String(e) });
-  }
-}
+// the code running now, before any change it makes to itself
+const startHead = engineHead(engineDir);
+const keep = (w: Wake) =>
+  keepGood(engineDir, startHead, w, (e) => journal.write("keep-failed", w.id, { error: e instanceof Error ? e.message : String(e) }));
 
 const face = startFace(config().facePort);
-const life = new Life({ brain, adapter, config, clock, journal, body: detectBody(), onState: (s) => face.update(s), onWakeEnd: keepGood });
+const life = new Life({ brain, adapter, config, clock, journal, body: detectBody(), onState: (s) => face.update(s), onWakeEnd: keep });
 life.recover();
 
 let timer: NodeJS.Timeout | undefined;

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { MINIMAL_NOTE } from "./brain.ts";
 import type { Brain, Wake } from "./brain.ts";
 import type { Clock } from "./clock.ts";
 import type { Config } from "./config.ts";
@@ -15,15 +16,16 @@ import { SYSTEM, buildPrompt } from "./context.ts";
 
 const MIN = 60_000;
 const WEEK = 7 * 24 * 60 * MIN;
-const MINIMAL_NOTE = "I stopped without resting.";
 const LIMIT_BACKOFF = [15, 30, 60, 120, 240].map((m) => m * MIN);
 const HEARTBEAT_MS = MIN;
 const ABANDON_MS = MIN; // a wake still running this long after abort is given up on
 const INBOX_SETTLE_MS = 2000;
+const COST_SAMPLE = 10; // wakes averaged to price one that ended without a cost
+const MIN_GUESS_USD = 0.05;
 
 type End = Extract<ModelEvent, { type: "end" }>;
 type AbortWhy = "limit" | "pause" | "stop";
-type Running = { id: number; startedAt: number; ctrl: AbortController; why: AbortWhy | null; abortedAt: number; abandoned: boolean; done: Promise<void> };
+type Running = { id: number; startedAt: number; ctrl: AbortController; why: AbortWhy | null; abortedAt: number; abandoned: boolean; events: number; spoke: boolean; done: Promise<void> };
 
 export type LifeDeps = {
   brain: Brain;
@@ -83,9 +85,11 @@ export class Life {
     if (w) {
       this.outMs = now - Math.max(w.startedAt, num(brain.state("aliveAt")));
       if (!w.note) brain.rest(w.id, { note: MINIMAL_NOTE, nextWakeAt: now, deepNext: false });
-      brain.endWake(w.id, { status: "interrupted", costUsd: 0, weekDelta: 0 });
+      brain.endWake(w.id, { status: "interrupted", costUsd: this.guessCost(), weekDelta: 0 });
+      brain.setState("ownCostUsd", String(brain.costSince(now - WEEK)));
       journal.write("recovered", w.id, { outMs: this.outMs });
     }
+    this.recoverInbox(path.join(this.d.config().dataDir, "control", "inbox"));
     this.face(this.cantThink ? "cant-think" : "asleep", "");
   }
 
@@ -169,7 +173,8 @@ export class Life {
     const model = last?.deepNext && energy >= 50 ? c.models.deep : c.models.routine;
     let prompt: string;
     let unreadIds: number[] = [];
-    if (!last) {
+    if (!last || brain.state("born") !== "1") {
+      // the birth text stays until a wake has really happened
       prompt = `${BIRTH}\n\n${describeBody(body)}`;
     } else {
       const noticeFile = path.join(ctl, "notice.json");
@@ -191,7 +196,7 @@ export class Life {
     this.face("awake", "waking");
     fs.mkdirSync(c.homeDir, { recursive: true });
     const ctrl = new AbortController();
-    const r: Running = { id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, done: Promise.resolve() };
+    const r: Running = { id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve() };
     this.running = r;
     r.done = this.live(r, { wakeId: w.id, model, system: SYSTEM, prompt, cwd: c.homeDir });
   }
@@ -205,6 +210,8 @@ export class Life {
       for await (const ev of this.d.adapter.run(req, r.ctrl.signal)) {
         if (r.abandoned) break; // late events from a wake already given up on
         journal.write(`model-${ev.type}`, r.id, ev);
+        if (ev.type !== "end") r.events++;
+        if (ev.type === "text" || ev.type === "thinking" || ev.type === "tool_call" || ev.type === "tool_result") r.spoke = true;
         if (ev.type === "usage") readings.push(parseUsage(ev.info, this.d.config().utilizationScale, clock.now()));
         else if (ev.type === "text" || ev.type === "thinking") this.face("awake", "thinking", saying);
         else if (ev.type === "tool_call") {
@@ -237,7 +244,7 @@ export class Life {
         if (w && w.status === "running") {
           // only close a wake still open: never a double close
           if (!w.note) brain.rest(r.id, { note: MINIMAL_NOTE, nextWakeAt: clock.now() + this.interval(this.d.config()), deepNext: false });
-          brain.endWake(r.id, { status: "error", costUsd: end.costUsd, weekDelta: 0 });
+          brain.endWake(r.id, { status: "error", costUsd: this.charge(r, end), weekDelta: 0 });
         }
       } catch {}
       try {
@@ -293,10 +300,22 @@ export class Life {
       brain.rest(r.id, { note: cur.note!, nextWakeAt: next, deepNext: cur.deepNext });
     }
     if (!rested) brain.rest(r.id, { note: MINIMAL_NOTE, nextWakeAt: next, deepNext: false });
-    const w = brain.endWake(r.id, { status, costUsd: end.costUsd, weekDelta: delta });
+    const w = brain.endWake(r.id, { status, costUsd: this.charge(r, end), weekDelta: delta });
+    if (status === "rested" || end.costUsd > 0 || r.spoke) brain.setState("born", "1");
     brain.setState("ownCostUsd", String(brain.costSince(now - WEEK)));
     this.face(this.cantThink ? "cant-think" : "asleep", "");
     this.d.onWakeEnd?.(w);
+  }
+
+  // a wake that ran but reported no cost is charged what recent wakes cost
+  private charge(r: Running, end: End): number {
+    if (end.costUsd > 0 || end.reason === "done") return end.costUsd;
+    if (end.reason === "aborted" || r.why || r.events > 0) return this.guessCost();
+    return end.costUsd;
+  }
+
+  private guessCost(): number {
+    return Math.max(MIN_GUESS_USD, this.d.brain.avgCost(COST_SAMPLE));
   }
 
   // default interval, ±30% by arousal: high arousal wakes sooner
@@ -313,7 +332,7 @@ export class Life {
     this.running.ctrl.abort();
   }
 
-  // Inbox write contract: the owner's side writes `inbox/<id>.json.tmp`, then renames it to
+  // Inbox write contract: the person who made you writes `inbox/<id>.json.tmp`, then renames it to
   // `<id>.json`. Only names ending exactly in `.json` are read, and a `.json` modified less than
   // 2 s ago is left for a later tick. Only an older file that fails to parse is renamed `.bad`.
   private importInbox(dir: string): void {
@@ -345,8 +364,49 @@ export class Life {
         }
         continue;
       }
-      this.d.brain.receive(text);
-      fs.rmSync(file, { force: true });
+      // taken out of the inbox before it is received, so it can never be received twice
+      const taking = `${file}.taking`;
+      try {
+        fs.renameSync(file, taking);
+      } catch (e) {
+        this.d.journal.write("inbox-error", null, { file: f, error: e instanceof Error ? e.message : String(e) });
+        continue;
+      }
+      this.take(taking, text);
+    }
+  }
+
+  private take(taking: string, text: string): void {
+    this.d.brain.receive(text);
+    try {
+      fs.rmSync(taking, { force: true });
+    } catch (e) {
+      this.d.journal.write("inbox-error", null, { file: path.basename(taking), error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  // once at start: a `.taking` file left by a stop between rename and remove. It is received
+  // unless it is the last message already received.
+  private recoverInbox(dir: string): void {
+    let names: string[];
+    try {
+      names = fs.readdirSync(dir).filter((f) => f.endsWith(".json.taking")).sort();
+    } catch {
+      return;
+    }
+    for (const f of names) {
+      const file = path.join(dir, f);
+      let text: string | null = null;
+      try {
+        text = readText(file);
+      } catch {}
+      if (text === null || text === this.d.brain.lastReceived()) {
+        try {
+          fs.rmSync(file, { force: true });
+        } catch {}
+        continue;
+      }
+      this.take(file, text);
     }
   }
 

@@ -27,6 +27,8 @@ type Script = (req: WakeRequest) => ModelEvent[] | Promise<ModelEvent[]>;
 function setup(adapterOrScripts: ModelAdapter | Script[], limits?: object) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "life-"));
   fs.mkdirSync(path.join(dir, "control", "inbox"), { recursive: true });
+  // the working folder is kept out of the real home during tests
+  fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ homeDir: fs.mkdtempSync(path.join(os.tmpdir(), "life-home-")) }));
   if (limits) fs.writeFileSync(path.join(dir, "control", "limits.json"), JSON.stringify(limits));
   const clock = fakeClock(START);
   const journal = openJournal(dir, clock);
@@ -191,6 +193,7 @@ test("auth: state is cant-think and no new wake starts until wake-now", async ()
 
 test("recover closes an open wake as interrupted and tells it how long it was out", async () => {
   const s = setup([() => []]);
+  s.brain.setState("born", "1");
   s.brain.startWake("alarm", "sonnet");
   s.clock.advance(2 * HOUR);
   s.life.recover();
@@ -443,4 +446,104 @@ test("late events from an abandoned wake are not journaled and do not touch the 
   assert.equal(modelLines(), before, "no late model lines");
   assert.equal(s.states.length, faces, "face unchanged");
   assert.ok(!s.states.some((f) => f.saying === "late words"));
+});
+
+test("birth text stays until a wake has really happened: errors with no cost and no output do not count", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([
+    () => [{ type: "end", reason: "error", costUsd: 0, detail: "spawn failed" }],
+    () => [{ type: "end", reason: "auth", costUsd: 0, detail: "401" }],
+    (r) => rests(h.s!.brain, h.s!.clock, 30)(r),
+    () => [],
+  ]));
+  await s.step();
+  assert.equal(s.brain.lastWakes(1)[0]!.status, "error");
+  await s.run(3 * HOUR, 10 * MIN);
+  assert.equal(s.requests.length, 2);
+  assert.ok(s.requests[1]!.prompt.startsWith(BIRTH), "second wake still gets the birth text");
+  fs.writeFileSync(s.ctl("wake-now"), "");
+  await s.run(MIN);
+  assert.equal(s.requests.length, 3);
+  assert.ok(s.requests[2]!.prompt.startsWith(BIRTH), "after an auth failure too");
+  await s.run(30 * MIN);
+  assert.equal(s.requests.length, 4);
+  assert.ok(!s.requests[3]!.prompt.includes(BIRTH), "not after a rested wake");
+});
+
+test("a wake that ends without a cost is charged the recent average, at least $0.05", async () => {
+  const s = setup([
+    () => [{ type: "text", text: "a" }, { type: "end", reason: "done", costUsd: 0.4 }],
+    () => [{ type: "text", text: "b" }, { type: "end", reason: "done", costUsd: 0.2 }],
+    () => [{ type: "text", text: "c" }, { type: "end", reason: "error", costUsd: 0, detail: "crash" }],
+  ]);
+  await s.run(5 * HOUR, 10 * MIN);
+  const ws = s.brain.lastWakes(3).reverse();
+  assert.deepEqual(ws.map((w) => w.status), ["unfinished", "unfinished", "error"]);
+  assert.ok(Math.abs(ws[2]!.costUsd - 0.3) < 1e-9, `charged ${ws[2]!.costUsd}`);
+
+  // with no history the minimum is charged; an aborted wake counts too
+  const a = setup(blocking);
+  await a.life.tick();
+  a.clock.advance(16 * MIN);
+  await a.life.tick();
+  await a.life.settled();
+  const w = a.brain.lastWakes(1)[0]!;
+  assert.equal(w.status, "interrupted");
+  assert.equal(w.costUsd, 0.05);
+  assert.equal(a.brain.state("ownCostUsd"), "0.05");
+  await a.life.stop();
+});
+
+test("the engine's minimal note is kept on the wake but never becomes a memory or a recall cue", async () => {
+  const s = setup([() => [{ type: "text", text: "x" }]]);
+  await s.run(6 * HOUR, 10 * MIN);
+  const ws = s.brain.lastWakes(1000);
+  assert.ok(ws.length >= 3);
+  assert.ok(ws.every((w) => w.status !== "unfinished" || w.note === "I stopped without resting."));
+  assert.deepEqual(s.brain.recall("stopped without resting"), []);
+  const cues = s.entries().filter((e) => e.type === "memory-recalled").map((e) => e.payload.cue as string);
+  assert.ok(!cues.some((c) => c.includes("stopped without resting")));
+});
+
+test("an inbox message is never received twice, even if removing it fails", async (t) => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 600)(r)]));
+  await s.step();
+  const rm = fs.rmSync;
+  const mock = t.mock.method(fs, "rmSync", (p: fs.PathLike, o?: fs.RmOptions) => {
+    if (String(p).endsWith(".taking")) throw new Error("EIO");
+    return rm(p, o);
+  });
+  s.inbox("m.json", JSON.stringify({ text: "only once" }));
+  await s.step();
+  await s.step();
+  mock.mock.restore();
+  const count = () => s.entries().filter((e) => e.type === "message-received").length;
+  assert.equal(count(), 1);
+  assert.ok(fs.existsSync(s.ctl("inbox", "m.json.taking")));
+  // a restart takes the leftover once: already received, so only removed
+  s.newLife().recover();
+  assert.equal(count(), 1);
+  assert.ok(!fs.existsSync(s.ctl("inbox", "m.json.taking")));
+  // a leftover never received is received once
+  fs.writeFileSync(s.ctl("inbox", "n.json.taking"), JSON.stringify({ text: "left behind" }));
+  s.newLife().recover();
+  s.newLife().recover();
+  assert.equal(count(), 2);
+});
+
+test("a huge self-description does not cut off a message", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 600)(r), () => []]));
+  await s.step();
+  s.brain.updateSelf("me ".repeat(20_000), 1);
+  for (let i = 0; i < 30; i++) s.brain.setGoal(`goal ${i} ${"g".repeat(200)}`, "why not", 1);
+  s.inbox("m.json", JSON.stringify({ text: "the message at the end" }));
+  s.clock.advance(MIN);
+  await s.step();
+  assert.equal(s.requests.length, 2);
+  const p = s.requests[1]!.prompt;
+  assert.match(p, /the message at the end/);
+  assert.ok(p.length <= 12_000);
+  assert.ok(p.indexOf("the message at the end") < p.indexOf("Who you are"));
 });

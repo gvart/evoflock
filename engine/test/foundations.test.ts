@@ -76,7 +76,7 @@ test("defaults are exactly the spec values", () => {
   const dir = tmp();
   assert.deepEqual(loadConfig(dir, {}), {
     dataDir: dir,
-    homeDir: path.join(dir, "home"),
+    homeDir: path.join(os.homedir(), "home"),
     facePort: 7070,
     wakeLimitMs: 15 * 60_000,
     defaultIntervalMs: 90 * 60_000,
@@ -89,6 +89,12 @@ test("defaults are exactly the spec values", () => {
     weeklyBudgetUsd: 20,
     models: { routine: "sonnet", deep: "opus" },
   });
+});
+
+test("the working folder is never inside the data folder", () => {
+  const c = loadConfig(tmp(), {});
+  const rel = path.relative(c.dataDir, c.homeDir);
+  assert.ok(rel.startsWith("..") || path.isAbsolute(rel), `${c.homeDir} is inside ${c.dataDir}`);
 });
 
 test("schema enforces node kinds and ranges, links use from_node/to_node", () => {

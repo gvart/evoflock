@@ -26,8 +26,8 @@ export function parseUsage(rateLimitInfo: unknown, scale: 1 | 100 | null, now: n
   return fiveHour && week ? { fiveHour, week, at: now } : null;
 }
 
-// Weekly use the wake caused. The owner's own use between wakes must not be billed to the
-// creature (the 70%/85% reserves protect the owner's work), so only trustworthy baselines count:
+// Weekly use the wake caused. Use outside its own wakes must not be counted as the wake's
+// (the 70%/85% reserves keep room for that use), so only trustworthy baselines count:
 // two or more readings in the wake's current week (last minus first), or a single reading with a
 // lastKnown from the same week taken at most 30 minutes earlier. Anything else is 0. Never negative.
 const LAST_KNOWN_MAX_AGE = 30 * 60_000;
