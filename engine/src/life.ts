@@ -18,10 +18,12 @@ const WEEK = 7 * 24 * 60 * MIN;
 const MINIMAL_NOTE = "I stopped without resting.";
 const LIMIT_BACKOFF = [15, 30, 60, 120, 240].map((m) => m * MIN);
 const HEARTBEAT_MS = MIN;
+const ABANDON_MS = MIN; // a wake still running this long after abort is given up on
+const INBOX_SETTLE_MS = 2000;
 
 type End = Extract<ModelEvent, { type: "end" }>;
 type AbortWhy = "limit" | "pause" | "stop";
-type Running = { id: number; startedAt: number; ctrl: AbortController; why: AbortWhy | null; done: Promise<void> };
+type Running = { id: number; startedAt: number; ctrl: AbortController; why: AbortWhy | null; abortedAt: number; abandoned: boolean; done: Promise<void> };
 
 export type LifeDeps = {
   brain: Brain;
@@ -70,6 +72,8 @@ export class Life {
   constructor(d: LifeDeps) {
     this.d = d;
     this.cantThink = d.brain.state("cantThink") === "1";
+    this.limitUntil = num(d.brain.state("limitUntil"));
+    this.limitStep = num(d.brain.state("limitStep"));
   }
 
   recover(): void {
@@ -103,6 +107,15 @@ export class Life {
       journal.write(pause ? "paused" : "resumed", this.running?.id ?? null, {});
     }
     if (this.running) {
+      const r = this.running;
+      if (r.why && now - r.abortedAt > ABANDON_MS) {
+        // the adapter ignored the abort: close the wake and leave the generator behind
+        r.abandoned = true;
+        this.running = null;
+        journal.write("wake-abandoned", r.id, { why: r.why });
+        this.safeFinish(r, { type: "end", reason: "aborted", costUsd: 0 }, []);
+        return;
+      }
       if (pause) this.abort("pause");
       else if (now - this.running.startedAt > c.wakeLimitMs) this.abort("limit");
       return;
@@ -178,7 +191,7 @@ export class Life {
     this.face("awake", "waking");
     fs.mkdirSync(c.homeDir, { recursive: true });
     const ctrl = new AbortController();
-    const r: Running = { id: w.id, startedAt: now, ctrl, why: null, done: Promise.resolve() };
+    const r: Running = { id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, done: Promise.resolve() };
     this.running = r;
     r.done = this.live(r, { wakeId: w.id, model, system: SYSTEM, prompt, cwd: c.homeDir });
   }
@@ -203,10 +216,28 @@ export class Life {
     } catch (e) {
       end = { type: "end", reason: "error", costUsd: 0, detail: e instanceof Error ? e.message : String(e) };
     }
+    if (r.abandoned) return;
+    try {
+      this.safeFinish(r, end, readings);
+    } finally {
+      if (this.running === r) this.running = null;
+    }
+  }
+
+  // never throws: a failure while closing a wake is journaled and the wake closed as 'error'
+  private safeFinish(r: Running, end: End, readings: Usage[]): void {
     try {
       this.finish(r, end, readings);
-    } finally {
-      this.running = null;
+    } catch (e) {
+      this.d.journal.write("wake-error", r.id, { error: e instanceof Error ? e.message : String(e) });
+      try {
+        const { brain, clock } = this.d;
+        if (!brain.wakeById(r.id)?.note) brain.rest(r.id, { note: MINIMAL_NOTE, nextWakeAt: clock.now() + this.interval(this.d.config()), deepNext: false });
+        brain.endWake(r.id, { status: "error", costUsd: end.costUsd, weekDelta: 0 });
+      } catch {}
+      try {
+        this.face("asleep", "");
+      } catch {}
     }
   }
 
@@ -227,7 +258,8 @@ export class Life {
     ownWeek += delta;
     brain.setState("ownWeek", String(ownWeek));
 
-    const rested = !!brain.wakeById(r.id)?.note;
+    const cur = brain.wakeById(r.id);
+    const rested = !!cur?.note;
     let status: Wake["status"];
     if (r.why) status = "interrupted";
     else if (end.reason === "limit") status = "limit";
@@ -245,9 +277,15 @@ export class Life {
     } else {
       this.limitStep = 0;
     }
+    brain.setState("limitUntil", String(this.limitUntil));
+    brain.setState("limitStep", String(this.limitStep));
     if (end.reason === "auth") {
       this.cantThink = true;
       brain.setState("cantThink", "1");
+    }
+    // rest without chosen minutes: the engine picks the interval, scaled by arousal
+    if (rested && status === "rested" && cur && brain.state("restChoseMinutes") === `${r.id}:0`) {
+      brain.rest(r.id, { note: cur.note!, nextWakeAt: next, deepNext: cur.deepNext });
     }
     if (!rested) brain.rest(r.id, { note: MINIMAL_NOTE, nextWakeAt: next, deepNext: false });
     const w = brain.endWake(r.id, { status, costUsd: end.costUsd, weekDelta: delta });
@@ -265,12 +303,17 @@ export class Life {
   private abort(why: AbortWhy): void {
     if (!this.running || this.running.why) return;
     this.running.why = why;
+    this.running.abortedAt = this.d.clock.now();
     this.d.journal.write("wake-abort", this.running.id, { why });
     this.running.ctrl.abort();
   }
 
+  // Inbox write contract: the owner's side writes `inbox/<id>.json.tmp`, then renames it to
+  // `<id>.json`. Only names ending exactly in `.json` are read, and a `.json` modified less than
+  // 2 s ago is left for a later tick. Only an older file that fails to parse is renamed `.bad`.
   private importInbox(dir: string): void {
     let names: string[];
+    const now = this.d.clock.now();
     try {
       names = fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort();
     } catch {
@@ -278,6 +321,11 @@ export class Life {
     }
     for (const f of names) {
       const file = path.join(dir, f);
+      try {
+        if (now - fs.statSync(file).mtimeMs < INBOX_SETTLE_MS) continue;
+      } catch {
+        continue;
+      }
       let text: string | null = null;
       try {
         text = readText(file);

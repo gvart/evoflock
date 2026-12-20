@@ -51,7 +51,16 @@ function setup(adapterOrScripts: ModelAdapter | Script[], limits?: object) {
     fs.readdirSync(path.join(dir, "journal")).sort().flatMap((f) =>
       fs.readFileSync(path.join(dir, "journal", f), "utf8").trim().split("\n").map((l) => JSON.parse(l)),
     );
-  return { dir, clock, brain, life, requests, states, ctl, step, run, entries };
+  // an inbox file finished `ageMs` ago on the fake clock
+  const inbox = (name: string, content: string, ageMs = 5000) => {
+    const f = ctl("inbox", name);
+    fs.writeFileSync(f, content);
+    const t = (clock.now() - ageMs) / 1000;
+    fs.utimesSync(f, t, t);
+  };
+  const newLife = () =>
+    new Life({ brain, adapter, config: () => loadConfig(dir, {}), clock, journal, body: BODY, onState: (s) => states.push(s) });
+  return { dir, clock, brain, life, requests, states, ctl, step, run, entries, inbox, newLife, journal };
 }
 
 const rests = (brain: Brain, clock: { now(): number }, minutes: number, extra: Partial<{ note: string; deepNext: boolean }> = {}): Script =>
@@ -218,7 +227,7 @@ test("a message wakes it at once with energy available, and waits without", asyn
   const a = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 600)(r), () => []]));
   await a.step();
   a.clock.advance(MIN);
-  fs.writeFileSync(a.ctl("inbox", "1.json"), JSON.stringify({ text: "hello little one" }));
+  a.inbox("1.json", JSON.stringify({ text: "hello little one" }));
   await a.step();
   assert.equal(a.requests.length, 2);
   assert.equal(a.brain.lastWakes(1)[0]!.reason, "message");
@@ -233,7 +242,7 @@ test("a message wakes it at once with energy available, and waits without", asyn
     { utilizationScale: 1 },
   ));
   await b.step();
-  fs.writeFileSync(b.ctl("inbox", "1.json"), JSON.stringify({ text: "are you there" }));
+  b.inbox("1.json", JSON.stringify({ text: "are you there" }));
   await b.run(3 * HOUR, 10 * MIN);
   assert.equal(b.requests.length, 1, "waits without energy");
   await b.run(HOUR + 10 * MIN, 10 * MIN);
@@ -248,7 +257,7 @@ test("wake-now ignores the reserve", async () => {
     { utilizationScale: 1 },
   ));
   await b.step();
-  fs.writeFileSync(b.ctl("inbox", "1.json"), JSON.stringify({ text: "hi" }));
+  b.inbox("1.json", JSON.stringify({ text: "hi" }));
   await b.run(10 * MIN);
   assert.equal(b.requests.length, 1);
   fs.writeFileSync(b.ctl("wake-now"), "");
@@ -278,8 +287,8 @@ test("a malformed inbox file is renamed .bad and the loop continues", async () =
   const h: { s?: ReturnType<typeof setup> } = {};
   const s = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 600)(r), () => []]));
   await s.step();
-  fs.writeFileSync(s.ctl("inbox", "a.json"), "{not json");
-  fs.writeFileSync(s.ctl("inbox", "b.json"), JSON.stringify({ text: "the good one" }));
+  s.inbox("a.json", "{not json");
+  s.inbox("b.json", JSON.stringify({ text: "the good one" }));
   s.clock.advance(MIN);
   await s.step();
   assert.ok(fs.existsSync(s.ctl("inbox", "a.json.bad")));
@@ -307,4 +316,101 @@ test("two days of scripted life: a fact saved on day one is in a day-two prompt"
   for (const r of s.requests) assert.ok(r.prompt.length <= 12_000);
   const types = new Set(s.entries().map((e) => e.type));
   for (const t of ["prompt", "model-text", "decision", "wake-start", "wake-end"]) assert.ok(types.has(t), t);
+});
+
+test("a failure while closing a wake is journaled, the wake closed as error, and the loop goes on", async () => {
+  const s = setup([() => [], () => []]);
+  const orig = s.brain.endWake.bind(s.brain);
+  let thrown = false;
+  s.brain.endWake = (id, r) => {
+    if (!thrown) {
+      thrown = true;
+      throw new Error("disk full");
+    }
+    return orig(id, r);
+  };
+  await s.step();
+  assert.ok(s.entries().some((e) => e.type === "wake-error" && e.payload.error === "disk full"));
+  assert.equal(s.brain.lastWakes(1)[0]!.status, "error");
+  await s.run(3 * HOUR, 10 * MIN);
+  assert.equal(s.requests.length >= 2, true, "wakes again later");
+});
+
+test("a half-written inbox file is left alone, and imported once complete", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 600)(r), () => []]));
+  await s.step();
+  s.inbox("m.json", '{"text": "half', 500);
+  fs.writeFileSync(s.ctl("inbox", "n.json.tmp"), "{");
+  await s.step();
+  assert.ok(fs.existsSync(s.ctl("inbox", "m.json")), "fresh file untouched");
+  assert.ok(fs.existsSync(s.ctl("inbox", "n.json.tmp")), "tmp file untouched");
+  assert.ok(!s.entries().some((e) => e.type === "inbox-bad"));
+  assert.equal(s.requests.length, 1);
+  s.inbox("m.json", '{"text": "half and whole"}', 500);
+  s.clock.advance(2000);
+  await s.step();
+  assert.ok(!fs.existsSync(s.ctl("inbox", "m.json")));
+  assert.equal(s.requests.length, 2);
+  assert.match(s.requests[1]!.prompt, /half and whole/);
+});
+
+test("a wake that ignores the abort is abandoned after 60 s and closed as interrupted", async () => {
+  const deaf: ModelAdapter = {
+    async *run() {
+      yield { type: "text", text: "not listening" };
+      await new Promise(() => {});
+    },
+  };
+  const s = setup(deaf);
+  await s.life.tick();
+  s.clock.advance(15 * MIN + 1000);
+  await s.life.tick();
+  s.clock.advance(59_000);
+  await s.life.tick();
+  assert.equal(s.brain.lastWakes(1)[0]!.status, "running");
+  s.clock.advance(2000);
+  await s.life.tick();
+  assert.equal(s.brain.lastWakes(1)[0]!.status, "interrupted");
+  assert.ok(s.entries().some((e) => e.type === "wake-abandoned"));
+  await s.life.settled(); // nothing left running
+});
+
+test("a restart during a limit sleep keeps sleeping and keeps the backoff step", async () => {
+  const s = setup([() => [{ type: "end", reason: "limit", costUsd: 0 }]]);
+  await s.step();
+  const first = s.brain.lastWakes(1)[0]!;
+  const life2 = s.newLife();
+  life2.recover();
+  for (let i = 0; i < 14; i++) {
+    s.clock.advance(MIN);
+    await life2.tick();
+    await life2.settled();
+  }
+  assert.equal(s.requests.length, 1, "still asleep after restart");
+  s.clock.advance(MIN);
+  await life2.tick();
+  await life2.settled();
+  assert.equal(s.requests.length, 2);
+  const second = s.brain.lastWakes(1)[0]!;
+  assert.equal((second.startedAt - first.startedAt) / MIN, 15);
+  assert.equal(second.nextWakeAt! - second.startedAt, 30 * MIN, "backoff step carried over");
+});
+
+test("rest without chosen minutes is rescaled by arousal", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([
+    (req) => {
+      const b = h.s!.brain;
+      b.feel({ valence: 0, arousal: 1, word: "up", cause: "x" }, req.wakeId);
+      b.rest(req.wakeId, { note: "bye", nextWakeAt: h.s!.clock.now() + 90 * MIN, deepNext: false });
+      b.setState("restChoseMinutes", `${req.wakeId}:0`);
+      return [];
+    },
+  ]));
+  await s.step();
+  const w = s.brain.lastWakes(1)[0]!;
+  assert.equal(w.status, "rested");
+  assert.equal(w.note, "bye");
+  assert.equal(w.nextWakeAt! - w.endedAt!, Math.round(0.7 * 90 * MIN));
 });

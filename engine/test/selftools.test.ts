@@ -63,8 +63,10 @@ test("rest with 1 minute is stored as 5 minutes", async () => {
   assert.equal(got.deepNext, true);
   await c.callTool({ name: "rest", arguments: { note: "x", minutes: 99999 } });
   assert.equal(brain.lastWakes(1)[0]!.nextWakeAt, START + 1440 * 60_000);
+  assert.equal(brain.state("restChoseMinutes"), `${w.id}:1`);
   await c.callTool({ name: "rest", arguments: { note: "y" } });
   assert.equal(brain.lastWakes(1)[0]!.nextWakeAt, START + config.defaultIntervalMs);
+  assert.equal(brain.state("restChoseMinutes"), `${w.id}:0`, "rest records that no minutes were chosen");
 });
 
 test("invalid input returns a tool error, not a crash", async () => {

@@ -122,6 +122,8 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       const minutes = Math.min(1440, Math.max(5, a.minutes ?? config.defaultIntervalMs / MIN));
       const nextWakeAt = clock.now() + Math.round(minutes * MIN);
       brain.rest(wakeId, { note: a.note, nextWakeAt, deepNext: a.deep_next === true });
+      // the engine rescales the interval by arousal when no minutes were chosen
+      brain.setState("restChoseMinutes", `${wakeId}:${a.minutes === undefined ? 0 : 1}`);
       return { nextWakeAt };
     });
 
