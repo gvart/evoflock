@@ -11,20 +11,20 @@ test("shows awake, asleep and cannot think as visibly different states", async (
   try {
     await page.goto(`http://127.0.0.1:${PORT}/`);
     await expect(page.locator("body")).toHaveAttribute("data-activity", "asleep");
-    await page.screenshot({ path: "../.superpowers/sdd/2026-12-20-stage-1-it-lives/face-asleep.png" });
+    await page.screenshot({ path: testInfo.outputPath("face-asleep.png") });
     face.update(base);
     await expect(page.locator("body")).toHaveAttribute("data-activity", "awake");
     await page.waitForTimeout(600);
-    await page.screenshot({ path: "../.superpowers/sdd/2026-12-20-stage-1-it-lives/face-awake.png" });
+    await page.screenshot({ path: testInfo.outputPath("face-awake.png") });
     face.update({ ...base, saying: "I am here." });
     await expect(page.locator("#saying")).toHaveText("I am here.");
     await page.waitForTimeout(900);
-    await page.screenshot({ path: "../.superpowers/sdd/2026-12-20-stage-1-it-lives/face-awake-saying.png" });
+    await page.screenshot({ path: testInfo.outputPath("face-awake-saying.png") });
     face.update({ ...base, activity: "cant-think", mood: { ...mood, valence: -0.6 } });
     await expect(page.locator("body")).toHaveAttribute("data-activity", "cant-think");
     await expect(page.locator("#status")).toHaveText("can't think");
     await page.waitForTimeout(600);
-    await page.screenshot({ path: "../.superpowers/sdd/2026-12-20-stage-1-it-lives/face-cant-think.png" });
+    await page.screenshot({ path: testInfo.outputPath("face-cant-think.png") });
     face.update({ ...base, activity: "asleep", energy: 0.3 });
     await expect(page.locator("body")).toHaveAttribute("data-activity", "asleep");
   } finally {
