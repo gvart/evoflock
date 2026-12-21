@@ -72,7 +72,9 @@ test('its engine is cloned and installed in a throwaway container as its own uid
   await host.ops(e.id).freshEngine(p.engine)
   const c = calls.find((x) => x.args[0] === 'run' && x.args.includes('--rm'))!.args.join(' ')
   assert.ok(c.includes('--user 60002:60002'), c)
-  assert.ok(c.includes(`:/tmp/engine.bundle:ro`), c)
+  // from its own copy: the kept bundle is readable by the keeper alone, and the copy is gone afterwards
+  assert.ok(c.includes(`${join(p.home, '.engine.bundle')}:/tmp/engine.bundle:ro`), c)
+  assert.equal(existsSync(join(p.home, '.engine.bundle')), false)
   assert.ok(c.includes('git clone -q -b main /tmp/engine.bundle /home/creature/engine'), c)
   assert.ok(c.includes('npm ci --omit=dev'), c)
   // on its own network and as bare as its living container: what its package.json runs reaches only the internet
@@ -101,4 +103,13 @@ test('its folders are made for it, its env file is root-only, and its config and
   host.prepare(e.id)
   assert.equal(readFileSync(join(p.data, 'config.json'), 'utf8'), '{"homeDir":"/x"}')
   updateEntry(roots.keeperData, e.id, { enabled: true })
+})
+
+test('a note made by the helper leaves its events writable by the keeper group', () => {
+  const { roots, host } = world()
+  const e = addCreature(roots.keeperData, 1)
+  const p = pathsOf(roots, e.id)
+  mkdirSync(p.keeper, { recursive: true })
+  host.ops(e.id).note('born')
+  assert.equal(statSync(join(p.keeper, 'events.db')).mode & 0o777, 0o660)
 })

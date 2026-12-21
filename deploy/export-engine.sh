@@ -34,10 +34,10 @@ fi
 # Replace the tracked tree with the current engine, leaving .git alone.
 find "$out" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
 rsync -a \
-  --exclude node_modules/ --exclude /test/ --exclude test-results/ \
+  --exclude node_modules --exclude /test/ --exclude test-results/ \
   --exclude playwright.config.ts \
   "$src"/ "$out"/
-printf 'node_modules/\n' > "$out/.gitignore"
+printf 'node_modules\n' > "$out/.gitignore"
 g add -A
 
 fresh_msg=${msg:-first version}
