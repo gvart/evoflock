@@ -1,6 +1,10 @@
 // Settings: the day schedule editor, limits and models, controls, backups with a typed-name restore, and its accounts.
 import { $, el, api, getJson, postJson, clock, minOfDay, when, spanWords, MIN } from './util.js'
 import { S, computeState, liveWake, kick, applyTheme } from './app.js'
+import { nameOf, lifeGate, drawLifeLine, drawPart } from './life.js'
+
+/** The word typed to confirm a restore: its name, or RESTORE while it has none. */
+const confirmWord = () => (S.now?.creature && !S.now.creature.name ? 'RESTORE' : nameOf().toUpperCase())
 
 const DAY_MIN = 1440
 const SNAP = 30
@@ -8,7 +12,6 @@ const MIN_PART = 30
 const MAX_PARTS = 8
 const DEFAULT_RUN = 60
 const DEFAULT_REST = 5
-const NAME = 'WREN'
 
 let loaded = null // what the helper last returned
 let parts = [] // the draft: [{ start, share 0..100, maxRun | null, maxRest | null }], sorted by start
@@ -154,10 +157,10 @@ export function initSettings() {
     bkMsg(r.ok ? 'Backed up.' : `Not backed up: ${r.error ?? 'the Pi did not answer'}`, !r.ok)
     loadBackups()
   })
-  $('rs-name').addEventListener('input', () => { $('rs-go').disabled = $('rs-name').value.trim().toUpperCase() !== NAME })
+  $('rs-name').addEventListener('input', () => { $('rs-go').disabled = $('rs-name').value.trim().toUpperCase() !== confirmWord() })
   $('rs-keep').addEventListener('click', closeRestore)
   $('rs-go').addEventListener('click', async () => {
-    if ($('rs-name').value.trim().toUpperCase() !== NAME || !restoring) return
+    if ($('rs-name').value.trim().toUpperCase() !== confirmWord() || !restoring) return
     $('rs-go').disabled = true
     bkMsg('Backing up its brain as it is now, then restoring…')
     const r = await postJson('/api/command', { do: 'restore', name: restoring })
@@ -309,8 +312,8 @@ function draw() {
   const p = parts[sel], len = lenOf(parts, sel)
   const run = Math.min(p.maxRun ?? DEFAULT_RUN, len), rest = p.maxRest ?? DEFAULT_REST
   $('part-say').textContent = p.share === 0
-    ? `From ${hm(p.start)} to ${hm(endOf(parts, sel))}, Wren sleeps through.`
-    : `From ${hm(p.start)} to ${hm(endOf(parts, sel))}, Wren may use up to ${p.share}% of each five-hour allowance, and stay awake up to ${minWords(run)} at a time. Between wakes it rests at most ${minWords(rest)}.`
+    ? `From ${hm(p.start)} to ${hm(endOf(parts, sel))}, ${nameOf()} sleeps through.`
+    : `From ${hm(p.start)} to ${hm(endOf(parts, sel))}, ${nameOf()} may use up to ${p.share}% of each five-hour allowance, and stay awake up to ${minWords(run)} at a time. Between wakes it rests at most ${minWords(rest)}.`
   $('share-val').textContent = `${p.share}%`
   $('share-minus').disabled = p.share <= 0
   $('share-plus').disabled = p.share >= 100
@@ -344,7 +347,7 @@ function draw() {
   const bar = $('save-bar')
   bar.classList.toggle('is-dirty', status === 'dirty' || status === 'error')
   bar.classList.toggle('is-saved', status === 'saved')
-  $('save-say').textContent = status === 'error' ? `Not saved: ${errorText}` : status === 'dirty' ? 'Unsaved changes — nothing changes for Wren until you save.' : status === 'saved' ? 'Saved. It applies from Wren’s next wake.' : 'This is the schedule Wren lives by now.'
+  $('save-say').textContent = status === 'error' ? `Not saved: ${errorText}` : status === 'dirty' ? `Unsaved changes — nothing changes for ${nameOf()} until you save.` : status === 'saved' ? `Saved. It applies from ${nameOf()}’s next wake.` : `This is the schedule ${nameOf()} lives by now.`
   $('sched-save').disabled = !dirty
   $('sched-discard').disabled = !dirty
 }
@@ -403,7 +406,7 @@ async function saveLimits() {
   limDraft = null
   try { S.settings = await loadSettings() } catch { /* the next look reloads */ }
   fillLimits(false)
-  $('lim-say').textContent = 'Saved. It applies from Wren’s next wake.'
+  $('lim-say').textContent = `Saved. It applies from ${nameOf()}’s next wake.`
   kick()
 }
 
@@ -413,8 +416,11 @@ function controls() {
   if (!n) return
   const st = computeState(n)
   const live = liveWake(n)
-  const head = { awake: 'Wren is awake', asleep: 'Wren is asleep', longsleep: 'In its long sleep', paused: 'Wren is paused', firstday: 'Wren is brand new' }[st.body] ?? 'Wren'
-  $('ctl-h').textContent = st.card === 'stopped' ? 'Wren has stopped' : head
+  const W = nameOf()
+  const head = lifeGate(n) === 'dead' ? 'Its life is over' : { awake: `${W} is awake`, asleep: `${W} is asleep`, longsleep: 'In its long sleep', paused: `${W} is paused`, firstday: `${W} is brand new` }[st.body] ?? W
+  $('ctl-h').textContent = st.card === 'stopped' ? `${W} has stopped` : head
+  drawLifeLine('ctl-life', 'ctl-life-text', 'ctl-life-fill', n.creature?.state === 'dead' ? null : n.creature)
+  drawPart()
   const since = live ? live.startedAt : (n.day ?? []).filter((w) => w.endedAt).at(-1)?.endedAt
   $('ctl-sub').textContent = [since ? `Since ${clock(since)}` : null, !n.paused && n.nextWakeAt > n.at ? `next wake ${clock(n.nextWakeAt)}` : null].filter(Boolean).join(' · ')
   $('ctl-pause').textContent = n.paused ? 'Resume' : 'Pause'
@@ -446,7 +452,8 @@ async function loadBackups() {
 }
 function openRestore(name, at, t) {
   restoring = name
-  $('rs-h').textContent = `Turn Wren back to ${at ? when(at, t) : name}?`
+  $('rs-word').textContent = confirmWord()
+  $('rs-h').textContent = `Turn ${nameOf()} back to ${at ? when(at, t) : name}?`
   $('rs-text').textContent = `It will forget everything it has lived since — ${at ? spanWords(t - at) : 'everything since then'} of memories, beliefs and projects. We take a backup of right now first, so you can undo this.`
   $('rs-name').value = ''
   $('rs-go').disabled = true
@@ -465,7 +472,7 @@ async function loadAccounts() {
     tr.dataset.account = `${a.service}/${a.username}`
     const svc = el('td', '', a.service)
     if (a.note) svc.append(el('small', '', a.note))
-    const by = el('td', 't2', a.addedBy === 'creature' || a.addedBy === 'wren' ? 'Wren' : a.addedBy ? 'you' : '—')
+    const by = el('td', 't2', a.addedBy === 'creature' || a.addedBy === 'wren' ? nameOf() : a.addedBy ? 'you' : '—')
     const rm = el('button', 'link-btn', 'Remove')
     rm.type = 'button'
     rm.setAttribute('aria-label', `Remove ${a.service} ${a.username}`)

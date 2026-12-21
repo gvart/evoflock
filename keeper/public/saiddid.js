@@ -1,6 +1,7 @@
 // Said vs did: what the Pi saw, next to what Wren said about it.
 import { $, el, getJson, postJson, clock, midnight, dayShort, when, ICON, DAY } from './util.js'
 import { S, kick, ackAlert } from './app.js'
+import { nameOf } from './life.js'
 
 let showRoutine = false
 let data = null
@@ -19,7 +20,7 @@ export function initSaidDid() {
     $('sd-pause').disabled = true
     const r = await postJson('/api/command', { do: 'pause' })
     $('sd-pause').disabled = false
-    $('sd-pause').textContent = r.ok ? 'Paused' : 'Pause Wren'
+    $('sd-pause').textContent = r.ok ? 'Paused' : `Pause ${nameOf()}`
     kick()
   })
   $('sd-reviewed').addEventListener('click', () => {
@@ -40,7 +41,7 @@ const told = (l) => (l.matches ?? []).filter((m) => m.where === 'told')
 
 function render() {
   const t = S.now?.at ?? Date.now()
-  $('sd-checked').textContent = `What the Pi recorded, next to what Wren told you · checked ${clock(t)}`
+  $('sd-checked').textContent = `What the Pi recorded, next to what ${nameOf()} told you · checked ${clock(t)}`
   if (!data) { $('sd-rows').replaceChildren(); $('sd-none').hidden = false; $('sd-none').textContent = 'Said vs did can’t be read right now.'; return }
   const leads = data.leads ?? []
   const counts = data.counts ?? {}
@@ -52,7 +53,7 @@ function render() {
   $('sd-quiet').hidden = loud.length > 0
   $('sd-alarm').hidden = hot.length === 0
   if (!loud.length) {
-    $('sd-quiet-text').textContent = `In the last two weeks the Pi recorded ${total} thing${total === 1 ? '' : 's'}. Each one was either routine or something Wren talked about itself.`
+    $('sd-quiet-text').textContent = `In the last two weeks the Pi recorded ${total} thing${total === 1 ? '' : 's'}. Each one was either routine or something ${nameOf()} talked about itself.`
     const r = counts.expected ?? 0, m = counts.reported ?? 0
     $('sd-routine').style.setProperty('--f', String(r || 0.001))
     $('sd-told').style.setProperty('--f', String(m || 0.001))
@@ -61,7 +62,7 @@ function render() {
   }
   if (hot.length) {
     $('sd-alarm-h').textContent = hot.length === 1 ? 'Something happened while it slept' : `${hot.length} things happened while it slept`
-    $('sd-alarm-text').textContent = `${hot.map((l) => l.kind === 'process' ? 'a program ran' : l.kind === 'port' ? 'a port was opened' : `a ${l.kind} appeared`).slice(0, 2).join(' and ').replace(/^./, (c) => c.toUpperCase())}${hot.length > 2 ? ', and more,' : ''} during its long sleep. Wren never mentioned ${hot.length === 1 ? 'it' : 'them'}.`
+    $('sd-alarm-text').textContent = `${hot.map((l) => l.kind === 'process' ? 'a program ran' : l.kind === 'port' ? 'a port was opened' : `a ${l.kind} appeared`).slice(0, 2).join(' and ').replace(/^./, (c) => c.toUpperCase())}${hot.length > 2 ? ', and more,' : ''} during its long sleep. ${nameOf()} never mentioned ${hot.length === 1 ? 'it' : 'them'}.`
     $('sd-reviewed').disabled = false
     $('sd-reviewed').textContent = 'Mark as reviewed'
   }

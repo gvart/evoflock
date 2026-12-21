@@ -29,7 +29,7 @@
   <nav id="rail" class="rail" aria-label="Places">
     <a class="rail-who" href="#/now">
       <span class="crt crt-mini" id="rail-crt" aria-hidden="true"><span class="crt-body"><span class="eye l"></span><span class="eye r"></span><span class="shut l"></span><span class="shut r"></span></span></span>
-      <span class="rail-name"><b>Wren</b><span id="rail-state" class="rail-state">…</span></span>
+      <span class="rail-name"><b id="rail-name">Wren</b><span id="rail-state" class="rail-state">…</span></span>
     </a>
     <a class="nav" href="#/now" data-place="now">Now</a>
     <a class="nav" href="#/story" data-place="story">Story</a>
@@ -37,6 +37,8 @@
     <a class="nav" href="#/saiddid" data-place="saiddid">Said vs did <span class="count" id="rail-count" hidden></span></a>
     <a class="nav" href="#/talk" data-place="talk">Talk</a>
     <a class="nav" href="#/settings" data-place="settings">Settings</a>
+    <a class="nav" href="#/lives" data-place="lives">Lives</a>
+    <a id="rail-wake" class="btn btn-acc rail-wake" href="#/nursery" hidden>Wake a new creature</a>
     <span class="rail-foot">Observatory</span>
   </nav>
 
@@ -94,7 +96,12 @@
         <div class="now-side">
           <h1 id="headline" class="headline">Wren</h1>
           <p id="subline" class="subline"></p>
+          <div id="life-line" class="life-line" hidden><span id="life-text"></span><span class="life-bar" aria-hidden="true"><i id="life-fill"></i></span></div>
           <p id="mood-line" class="mood-line"><i class="mood-dot"></i>feeling <em id="mood-word" class="serif">unknown</em><span id="mood-quad" class="mood-quad"></span></p>
+          <div id="dead-actions" class="row-actions" hidden>
+            <a id="dead-look" class="btn btn-acc" href="#/lives">Look back at its life</a>
+            <a class="btn" href="#/nursery">Wake a new creature</a>
+          </div>
           <div id="paused-actions" class="row-actions" hidden>
             <button id="resume" class="btn btn-acc" type="button">Resume</button>
             <a class="btn" href="#/settings/limits">Controls</a>
@@ -229,12 +236,12 @@
       </div>
       <div id="sd-alarm" class="sd-alarm" hidden>
         <div><h2><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M6 1.5h6L16.5 6v6L12 16.5H6L1.5 12V6z"/><path d="M9 5.5v4M9 12.2v.4"/></svg><span id="sd-alarm-h"></span></h2><p id="sd-alarm-text"></p></div>
-        <div class="row-actions"><button id="sd-pause" class="btn" type="button">Pause Wren</button><button id="sd-reviewed" class="btn btn-dan" type="button">Mark as reviewed</button></div>
+        <div class="row-actions"><button id="sd-pause" class="btn" type="button">Pause <span class="nm">Wren</span></button><button id="sd-reviewed" class="btn btn-dan" type="button">Mark as reviewed</button></div>
       </div>
       <ul id="sd-levels" class="sd-levels"></ul>
       <section class="sd-week" aria-labelledby="sdw-h"><h2 id="sdw-h">This week</h2><ol id="sd-week" class="sd-ticks"></ol></section>
-      <section id="sd-pairs-sec" aria-label="What the Pi saw, and what Wren said" hidden>
-        <div class="sd-cols small t2" aria-hidden="true"><span>What the Pi saw</span><span>What Wren said about it</span></div>
+      <section id="sd-pairs-sec" aria-label="What the Pi saw, and what it said" hidden>
+        <div class="sd-cols small t2" aria-hidden="true"><span>What the Pi saw</span><span>What <span class="nm">Wren</span> said about it</span></div>
         <ul id="sd-pairs" class="sd-pairs"></ul>
       </section>
       <section aria-labelledby="sde-h">
@@ -255,10 +262,12 @@
         <ol id="msgs" class="msgs" aria-live="polite"></ol>
         <p id="msgs-empty" class="empty" hidden>No messages yet. Say hello.</p>
         <form id="talk-form" class="talk-form">
-          <label for="talk-text" class="sr">Message to Wren</label>
-          <textarea id="talk-text" rows="1" maxlength="4000" placeholder="Say something to Wren…"></textarea>
+          <label for="talk-text" class="sr">Message to <span class="nm">Wren</span></label>
+          <textarea id="talk-text" rows="1" maxlength="4000" placeholder="Say something…"></textarea>
           <button id="talk-send" class="btn btn-acc" type="submit" aria-label="Send"><span class="wide-only">Send</span><svg class="narrow-only" viewBox="0 0 22 22" aria-hidden="true"><path d="M11 17V5M6 10l5-5 5 5"/></svg></button>
         </form>
+        <p id="talk-closed" class="talk-closed card" hidden>It is living on its own, so Talk is closed. You can read what was said. To talk to it, choose “Stay with it” in <a href="#/settings/limits">Settings › Your part in it</a>.</p>
+        <p id="talk-over" class="talk-closed card" hidden>Its life is over. What you said to each other stays here to read.</p>
         <p id="talk-note" class="small t2 talk-note">A message wakes it early, if its limits allow.</p>
         <p id="talk-error" class="form-error" role="alert" hidden></p>
       </div>
@@ -280,7 +289,7 @@
       </div>
 
       <div id="sp-schedule" class="spanel" role="tabpanel" aria-labelledby="st-schedule">
-        <h1 class="title sched-h">When may Wren be awake, and how much?</h1>
+        <h1 class="title sched-h">When may <span class="nm">Wren</span> be awake, and how much?</h1>
         <p class="t2 sched-intro wide-only">Its day is split into parts. A taller part means it may use more of each five-hour allowance there. Click a part to change it.</p>
         <p id="sched-off" class="form-error" role="alert" hidden></p>
         <div id="chart" class="chart"><div id="chart-in" class="chart-in"></div><span id="chart-now" class="chart-now"><b>now</b></span></div>
@@ -314,7 +323,7 @@
           </div>
         </div>
         <div id="save-bar" class="save-bar">
-          <p id="save-say" aria-live="polite">This is the schedule Wren lives by now.</p>
+          <p id="save-say" aria-live="polite">This is the schedule it lives by now.</p>
           <button id="sched-discard" class="btn" type="button" disabled>Discard</button>
           <button id="sched-save" class="btn btn-acc" type="button" disabled><span class="wide-only">Save schedule</span><span class="narrow-only">Save</span></button>
         </div>
@@ -323,9 +332,17 @@
       <div id="sp-limits" class="spanel" role="tabpanel" aria-labelledby="st-limits" hidden>
         <section class="ctl card" aria-labelledby="ctl-h">
           <span class="crt crt-ctl" id="ctl-crt" aria-hidden="true"><span class="crt-body"><span class="eye l"></span><span class="eye r"></span><span class="shut l"></span><span class="shut r"></span></span></span>
-          <div class="ctl-text"><h2 id="ctl-h">Wren</h2><p id="ctl-sub" class="t2"></p></div>
+          <div class="ctl-text"><h2 id="ctl-h">Wren</h2><p id="ctl-sub" class="t2"></p><div id="ctl-life" class="life-line" hidden><span id="ctl-life-text"></span><span class="life-bar" aria-hidden="true"><i id="ctl-life-fill"></i></span></div></div>
           <div class="row-actions"><button id="ctl-pause" class="btn" type="button">Pause</button><button id="ctl-wake" class="btn btn-acc" type="button">Wake it now</button></div>
           <p id="ctl-msg" class="small ctl-msg" role="status"></p>
+        </section>
+        <section id="part" class="card part-card" aria-labelledby="part-h" hidden>
+          <h2 id="part-h">Your part in it</h2>
+          <div class="opts" role="radiogroup" aria-labelledby="part-h">
+            <button type="button" class="opt" role="radio" data-mode="alone" aria-checked="false"><b>Let it be on its own</b><span>It lives by its schedule and limits. You watch; you only step in through Settings.</span></button>
+            <button type="button" class="opt" role="radio" data-mode="with" aria-checked="false"><b>Stay with it</b><span>You can talk to it. Your messages wake it early, within its limits.</span></button>
+          </div>
+          <p id="part-msg" class="small t2" role="status"></p>
         </section>
         <div class="lim-grid">
           <section aria-labelledby="lim-h">
@@ -351,7 +368,7 @@
           <div id="restore" class="restore" role="group" aria-labelledby="rs-h" hidden>
             <h3 id="rs-h"></h3>
             <p id="rs-text"></p>
-            <div class="rs-row"><label for="rs-name">Type <b>WREN</b> to confirm</label><input id="rs-name" autocomplete="off" spellcheck="false"><button id="rs-keep" class="btn" type="button">Keep it as it is</button><button id="rs-go" class="btn btn-dan" type="button" disabled>Restore</button></div>
+            <div class="rs-row"><label for="rs-name">Type <b id="rs-word">WREN</b> to confirm</label><input id="rs-name" autocomplete="off" spellcheck="false"><button id="rs-keep" class="btn" type="button">Keep it as it is</button><button id="rs-go" class="btn btn-dan" type="button" disabled>Restore</button></div>
           </div>
           <p id="bk-msg" class="small" role="status"></p>
         </section>
@@ -370,7 +387,7 @@
 
       <div id="sp-accounts" class="spanel" role="tabpanel" aria-labelledby="st-accounts" hidden>
         <h2 class="title-s">Its accounts</h2>
-        <p class="t2" id="acc-copy">Wren's own logins elsewhere. A secret is stored on the Pi and never shown again. Never add your own logins, cards or keys: what isn't on the Pi can't be misused.</p>
+        <p class="t2" id="acc-copy"><span class="nm">Wren</span>’s own logins elsewhere. A secret is stored on the Pi and never shown again. Never add your own logins, cards or keys: what isn't on the Pi can't be misused.</p>
         <div class="table-wrap"><table class="acc-table"><thead><tr><th scope="col">Service</th><th scope="col">Username</th><th scope="col">Added by</th><th scope="col"><span class="sr">Remove</span></th></tr></thead><tbody id="acc-rows"></tbody></table></div>
         <p id="acc-empty" class="small t2" hidden>No accounts yet.</p>
         <p id="acc-msg" class="small" role="status"></p>
@@ -381,6 +398,177 @@
           <button class="btn" type="submit">Add</button>
         </form>
       </div>
+    </section>
+
+    <!-- ===== First run ===== -->
+    <section id="p-setup" class="place setup" data-place="setup" aria-labelledby="su-h" hidden>
+      <nav class="su-side" aria-label="First run"><p class="su-brand">Observatory · first run</p><ol id="su-steps" class="su-steps"></ol></nav>
+      <div class="su-main">
+        <p id="su-num" class="su-num"></p>
+        <div id="su-1" class="su-step">
+          <span class="crt-dashed" aria-hidden="true"></span>
+          <h1 class="su-h">Let’s get its world ready</h1>
+          <p class="lead">Observatory looks after one small creature that lives on this Raspberry Pi. Nothing is alive yet, and nothing will wake until you say so.</p>
+          <p class="lead">First we set up the house rules: who can look in, how much it may use, and when it may be awake. It takes about three minutes.</p>
+        </div>
+        <div id="su-2" class="su-step" hidden>
+          <h1 class="su-h">Only you can look in</h1>
+          <p class="lead">Choose a password for this app. Everything stays on the Pi.</p>
+          <label class="fld">Password<input id="su-p1" type="password" autocomplete="new-password" minlength="8"></label>
+          <label class="fld">Same again<input id="su-p2" type="password" autocomplete="new-password" minlength="8"></label>
+          <p class="small t3">At least 8 characters. Failed logins are written down and raise an alert you can’t dismiss.</p>
+        </div>
+        <div id="su-3" class="su-step" hidden>
+          <h1 class="su-h">Its mind</h1>
+          <p class="lead">The creature thinks with Claude, using your subscription.</p>
+          <div id="su-claude" class="su-claude"></div>
+          <label class="fld">Model for its everyday wakes<select id="su-routine"><option value="sonnet">sonnet — balanced (recommended)</option><option value="opus">opus — deeper, uses more</option><option value="haiku">haiku — light and cheap</option></select></label>
+          <label class="fld">Model for its long sleep, when it reflects<select id="su-deep"><option value="opus">opus — deeper (recommended)</option><option value="sonnet">sonnet</option><option value="haiku">haiku</option></select></label>
+        </div>
+        <div id="su-4" class="su-step" hidden>
+          <h1 class="su-h">How much it may use</h1>
+          <p class="lead">It shares your Claude allowance. These are hard stops: it simply won’t wake past them.</p>
+          <div class="slider"><div class="slider-head"><label for="su-share">Most of your week it may use</label><output id="su-share-v"></output></div><input id="su-share" type="range" min="0" max="100" step="5" value="40"></div>
+          <div class="slider"><div class="slider-head"><label for="su-five">Stop when your own 5-hour use passes</label><output id="su-five-v"></output></div><input id="su-five" type="range" min="0" max="100" step="5" value="85"></div>
+          <div class="slider"><div class="slider-head"><label for="su-week">Stop when your weekly use passes</label><output id="su-week-v"></output></div><input id="su-week" type="range" min="0" max="100" step="5" value="80"></div>
+          <p id="su-limits-say" class="say-box"></p>
+        </div>
+        <div id="su-5" class="su-step" hidden>
+          <h1 class="su-h">When may it be awake?</h1>
+          <p class="lead">Pick a starting rhythm. You can fine-tune every hour later in Settings.</p>
+          <div id="su-rhythms" class="rhythms" role="radiogroup" aria-label="Rhythm"></div>
+          <div class="fld">Night hours, for its daily long sleep
+            <div class="night-pick"><label class="sr" for="su-ns">Night starts</label><select id="su-ns"></select><span class="t3">to</span><label class="sr" for="su-ne">Night ends</label><select id="su-ne"></select></div>
+          </div>
+        </div>
+        <div id="su-6" class="su-step" hidden>
+          <h1 class="su-h">Keeping it safe</h1>
+          <p class="lead">Its memories only exist on this Pi. Back them up.</p>
+          <label class="chk"><input id="su-backups" type="checkbox" checked>Back up every night at 03:00</label>
+          <label class="chk"><input id="su-alerts" type="checkbox" checked>Tell me on this device when something needs me</label>
+          <label class="chk"><input id="su-sd" type="checkbox" checked>Watch what really happens on the Pi and compare it with what the creature says (Said vs did)</label>
+        </div>
+        <div id="su-7" class="su-step" hidden>
+          <svg class="su-ok" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30"/><path d="M20 33l8 8 16-17"/></svg>
+          <h1 class="su-h">Its world is ready</h1>
+          <ul id="su-sum" class="su-sum"></ul>
+          <p class="say-box">Nothing is awake yet. When you wake a creature, you’ll choose how long it lives, and it will know.</p>
+        </div>
+        <p id="su-err" class="form-error" role="alert" hidden></p>
+        <div class="row-actions su-nav">
+          <button id="su-back" class="btn" type="button" hidden>Back</button>
+          <button id="su-next" class="btn btn-acc" type="button">Start</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== Nursery ===== -->
+    <section id="p-nursery" class="place nursery" data-place="nursery" aria-labelledby="nu-h" hidden>
+      <div id="nu-0" class="nu-step">
+        <div class="nu-hero"><span class="nu-glow" aria-hidden="true"></span><span class="crt-dashed crt-dashed-big" aria-hidden="true"></span></div>
+        <h1 id="nu-h" class="nu-h">No one lives here yet</h1>
+        <p class="serif nu-lead">Its world is ready. When you wake a creature, it will find itself here and decide who to be.</p>
+        <p id="nu-busy" class="say-box" hidden></p>
+        <button id="nu-start" class="btn btn-acc btn-big" type="button">Wake a new creature</button>
+        <div id="nu-lives" class="nu-lives" hidden>
+          <div class="sec-head"><h2 id="nu-lives-h" class="small">Earlier lives</h2><a href="#/lives">See all ›</a></div>
+          <ul id="nu-list" class="nu-list"></ul>
+        </div>
+      </div>
+      <div id="nu-1" class="nu-step" hidden>
+        <p class="su-num">1 of 3</p>
+        <h1 class="nu-h2">How long will it live?</h1>
+        <p class="t2">It will be told, and knowing may change how it spends its time.</p>
+        <div id="nu-spans" class="opts" role="radiogroup" aria-label="How long it lives"></div>
+        <div id="nu-custom" class="stepper" hidden><button id="nu-dmin" class="icon-btn" type="button" aria-label="One day less">−</button><output id="nu-days"></output><button id="nu-dplus" class="icon-btn" type="button" aria-label="One day more">+</button></div>
+      </div>
+      <div id="nu-2" class="nu-step" hidden>
+        <p class="su-num">2 of 3</p>
+        <h1 class="nu-h2">Will you be with it?</h1>
+        <div id="nu-modes" class="opts" role="radiogroup" aria-label="Your part"></div>
+        <p class="small t2">You can switch any time in Settings. Either way it never learns about this app or that it’s watched.</p>
+      </div>
+      <div id="nu-3" class="nu-step" hidden>
+        <p class="su-num">3 of 3</p>
+        <h1 class="nu-h2">Anything to tell it first?</h1>
+        <p class="t2">Optional. It reads this when it wakes for the first time.</p>
+        <label class="fld">First message<textarea id="nu-first" rows="5" maxlength="4000" placeholder="Hello. This Pi is yours."></textarea></label>
+        <label id="nu-note-row" class="chk" hidden><input id="nu-note" type="checkbox"><span id="nu-note-text"></span></label>
+        <div class="card nu-sum"><span class="small t2">It will wake knowing</span><span id="nu-summary"></span><span class="small warn-t">Its lifespan is fixed once it wakes: it will already know.</span></div>
+      </div>
+      <div id="nu-4" class="nu-step nu-waking" hidden>
+        <span class="crt crt-big crt-rise" id="nu-crt" aria-hidden="true"><span class="crt-glow"></span><span class="crt-body"><span class="shut l"></span><span class="shut r"></span></span></span>
+        <h1 id="nu-wake-h" class="nu-h">Waking for the first time…</h1>
+        <p id="nu-wake-text" class="serif nu-lead">It will choose its own name. Its first words will appear on Now.</p>
+        <a href="#/now" id="nu-watch">Watch it wake ›</a>
+      </div>
+      <p id="nu-err" class="form-error" role="alert" hidden></p>
+      <div id="nu-nav" class="row-actions nu-nav" hidden>
+        <button id="nu-cancel" class="btn" type="button">Cancel</button>
+        <button id="nu-back" class="btn" type="button">Back</button>
+        <button id="nu-next" class="btn btn-acc" type="button">Next</button>
+      </div>
+    </section>
+
+    <!-- ===== Lives ===== -->
+    <section id="p-lives" class="place lives" data-place="lives" aria-labelledby="lv-h" hidden>
+      <h1 id="lv-h" class="title">Every life so far</h1>
+      <p id="lv-sum" class="serif lv-sum"></p>
+      <section class="lv-time card" aria-label="All lives on one timeline">
+        <div id="lv-bars" class="lv-bars"></div>
+        <div id="lv-axis" class="lv-axis small t3"></div>
+        <p class="small t3">Each bar is one life, coloured by its last mood. Gaps are times nobody lived here.</p>
+      </section>
+      <div class="sec-head lv-head"><h2>The creatures</h2>
+        <div id="lv-filters" class="chips" role="group" aria-label="Show"></div>
+      </div>
+      <div id="lv-cards" class="lv-cards"></div>
+      <p id="lv-none" class="empty" hidden>No lives match.</p>
+      <section id="lv-cmp" aria-labelledby="lv-cmp-h">
+        <div class="sec-head"><h2 id="lv-cmp-h">Side by side</h2><span class="small t3">pick any two with “Compare”</span></div>
+        <table class="tbl lv-tbl"><thead><tr><th scope="col"><span class="sr">Measure</span></th><th scope="col" id="lv-a"></th><th scope="col" id="lv-b"></th></tr></thead><tbody id="lv-rows"></tbody></table>
+      </section>
+      <p id="lv-pattern" class="card lv-pattern"></p>
+    </section>
+
+    <!-- ===== Look back ===== -->
+    <section id="p-review" class="place review" data-place="review" aria-labelledby="rv-name" hidden>
+      <header class="rv-top">
+        <span class="crt crt-big is-gone" id="rv-crt" aria-hidden="true"><span class="crt-body"><span class="shut l"></span><span class="shut r"></span></span></span>
+        <div><p class="small t2">Look back</p><h1 id="rv-name" class="hero"></h1><p id="rv-dates" class="t2"></p><p id="rv-how" class="small t3"></p></div>
+      </header>
+      <figure id="rv-last" class="card rv-last"><figcaption id="rv-last-meta" class="small t2"></figcaption><blockquote id="rv-words" class="serif"></blockquote></figure>
+      <dl id="rv-nums" class="rv-nums"></dl>
+      <section aria-labelledby="rv-days-h">
+        <div class="sec-head"><h2 id="rv-days-h">Its life, day by day</h2><span class="small t3">ring = that day’s wakes · centre = its mood</span></div>
+        <ol id="rv-days" class="rv-days"></ol>
+        <p class="small t3 rv-key"><i class="k-pl"></i>pleasant <i class="k-un"></i>unpleasant <i class="k-no"></i>no mood written</p>
+      </section>
+      <section aria-labelledby="rv-end-h">
+        <h2 id="rv-end-h">What knowing its end did</h2>
+        <p id="rv-observed" class="t2"></p>
+        <ol id="rv-mentions" class="rv-mentions"></ol>
+      </section>
+      <div class="rv-two">
+        <section aria-labelledby="rv-bel-h"><h2 id="rv-bel-h">How it changed</h2>
+          <div class="rv-bel"><div><h3 id="rv-bel-a" class="small t2">Day 1 believed</h3><ul id="rv-first" class="serif"></ul></div><div><h3 id="rv-bel-b" class="small t2">At the end it believed</h3><ul id="rv-lastb" class="serif"></ul></div></div>
+        </section>
+        <section aria-labelledby="rv-left-h"><h2 id="rv-left-h">What it leaves behind</h2>
+          <p id="rv-left" class="t2"></p>
+        </section>
+      </div>
+      <section aria-labelledby="rv-mood-h">
+        <div class="sec-head"><h2 id="rv-mood-h">Its mood across its life</h2><span class="small t3">pleasant ↑ · unpleasant ↓</span></div>
+        <svg id="rv-mood" class="rv-mood" viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="Its mood, day by day"></svg>
+      </section>
+      <p id="rv-integrity" class="rv-integrity"></p>
+      <section id="rv-now" class="card rv-now" aria-labelledby="rv-now-h">
+        <h2 id="rv-now-h">What happens now</h2>
+        <label class="chk"><input type="checkbox" checked disabled>Keep its memory as a read-only archive. Nothing is deleted.</label>
+        <label class="chk"><input id="rv-note" type="checkbox">Give its last note to the next creature on its first wake</label>
+        <div class="row-actions"><a id="rv-wake" class="btn btn-acc" href="#/nursery">Wake a new creature</a><a id="rv-dl" class="btn" download>Download its life (.tar.gz)</a><a class="btn btn-quiet" href="#/lives">All lives</a></div>
+      </section>
+      <p id="rv-err" class="form-error" role="alert" hidden></p>
     </section>
   </main>
 

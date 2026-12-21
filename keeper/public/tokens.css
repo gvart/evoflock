@@ -96,6 +96,7 @@
   color-scheme: dark;
   --raised-2: #222A35; --edge: #2F3945; --acc-hi: #B5E9FF;
   --ink: #1A1220; --shadow: rgba(0, 0, 0, .35);
+  --mood-gone: #8E8A9E; /* section 0: a creature whose life is over: grey, still, eyes shut */
 }
 [data-theme="light"] {
   color-scheme: light;

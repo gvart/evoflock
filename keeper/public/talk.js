@@ -1,6 +1,7 @@
 // Talk: messages both ways, whether it has read yours, and when it will.
 import { $, el, getJson, postJson, clock, midnight, dateLong, sig, DAY } from './util.js'
 import { S, liveWake, kick } from './app.js'
+import { nameOf } from './life.js'
 
 let msgs = []
 let seen = null
@@ -52,7 +53,15 @@ function renderState() {
   const st = $('talk-state')
   st.textContent = !n ? '' : n.paused ? 'paused' : awake ? 'awake · replies in a few minutes' : n.nextWakeAt > n.at ? `asleep · wakes ${clock(n.nextWakeAt)}` : 'asleep'
   st.classList.toggle('is-asleep', !awake)
-  $('talk-h').textContent = matchMedia('(min-width: 800px)').matches ? 'Talk' : 'Wren'
+  $('talk-h').textContent = matchMedia('(min-width: 800px)').matches ? 'Talk' : nameOf()
+  // on its own, or its life over: Talk can be read, not written
+  const c = n?.creature
+  const closed = !!c && (c.mode === 'alone' || c.state === 'dead')
+  $('talk-form').hidden = closed
+  $('talk-note').hidden = closed
+  $('talk-closed').hidden = !closed || c.state === 'dead'
+  $('talk-over').hidden = !closed || c.state !== 'dead'
+  $('talk-text').placeholder = `Say something to ${nameOf()}…`
 }
 
 function render() {
@@ -96,7 +105,7 @@ async function send() {
   const text = ta.value.trim()
   const err = $('talk-error')
   err.hidden = true
-  if (!text || sending) return
+  if (!text || sending || $('talk-form').hidden) return
   if (text === lastSent.text && Date.now() - lastSent.at < SAME_TEXT_MS) {
     err.textContent = 'You just sent that. It will see it.'
     err.hidden = false

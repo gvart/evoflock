@@ -1,0 +1,566 @@
+// The life cycle: first-run setup, the nursery, a life's look back, and every life side by side.
+// Creature text (names, last words, quotes, beliefs) only ever goes in through textContent.
+import { $, el, api, getJson, postJson, dateShort, getZone, DAY } from './util.js'
+import { S, kick, refresh } from './app.js'
+
+// ---- what the life cycle says about now
+/** 'setup' until first run is done, 'empty' with nobody living, 'dead' once its days ran out, else null. An older server sends none of these fields. */
+export function lifeGate(n) {
+  if (!n) return null
+  if (n.setupDone === false) return 'setup'
+  if (!('creature' in n)) return null
+  if (n.creature === null) return 'empty'
+  if (n.creature.state === 'dead' || (n.creature.diesAt && n.at >= n.creature.diesAt)) return 'dead'
+  return null
+}
+export const nameOf = (n = S.now) => n?.creature?.name ?? (n && 'creature' in n ? 'It' : 'Wren')
+
+/** "Day 12 of 30 · 18 days left", or "Day 12 · no set end"; frac is how much of its life has passed. */
+export function lifeLine(c) {
+  if (!c) return null
+  if (!c.lifespanDays) return { text: `Day ${c.day} · no set end`, frac: null }
+  const left = c.daysLeft ?? Math.max(0, c.lifespanDays - c.day)
+  const tail = left <= 0 ? 'its last day' : left === 1 ? '1 day left' : `${left} days left`
+  return { text: `Day ${c.day} of ${c.lifespanDays} · ${tail}`, frac: Math.min(1, c.day / c.lifespanDays) }
+}
+export function drawLifeLine(box, text, fill, c) {
+  const l = lifeLine(c)
+  $(box).hidden = !l
+  if (!l) return
+  $(text).textContent = l.text
+  $(fill).parentElement.hidden = l.frac === null
+  if (l.frac !== null) $(fill).style.setProperty('--w', `${(l.frac * 100).toFixed(1)}%`)
+}
+
+const longDate = (ms, year = false) => new Intl.DateTimeFormat('en-GB', { timeZone: getZone(), day: 'numeric', month: 'long', ...(year ? { year: 'numeric' } : {}) }).format(new Date(ms))
+const span = (a, b) => `${dateShort(a)} – ${dateShort(b)}`
+const daysWord = (d) => (d === 1 ? '1 day' : `${d} days`)
+const lived = (l, now) => Math.max(1, Math.round(((l.diedAt ?? now) - l.bornAt) / DAY))
+const moodWord = (v) => (typeof v !== 'number' ? 'unknown' : v > 0.15 ? 'pleasant' : v < -0.15 ? 'low' : 'even')
+const moodTint = (v) => (typeof v !== 'number' ? 'unknown' : v > 0.15 ? 'pleasant-calm' : v < -0.15 ? 'unpleasant-calm' : 'unknown')
+const modeWord = (m) => (m === 'with' ? 'with you' : 'on its own')
+function stillCrt(tint, cls = 'crt crt-mini') {
+  const c = el('span', `${cls} is-gone`)
+  c.setAttribute('aria-hidden', 'true')
+  const b = el('span', 'crt-body')
+  b.append(el('span', 'shut l'), el('span', 'shut r'))
+  c.append(b)
+  c.style.setProperty('--tint', `var(--mood-${tint})`)
+  return c
+}
+
+// ---------------------------------------------------------------- first run
+const STEPS = ['Welcome', 'Your password', 'Its mind', 'Energy & limits', 'Its day', 'Keeping it safe', 'Ready']
+const RHYTHMS = [
+  { title: 'Daytime', sub: '09:00–21:00, steady', schedule: [{ start: '09:00', end: '21:00', share: 0.7 }, { start: '21:00', end: '09:00', share: 0 }] },
+  { title: 'Evenings', sub: '17:00–01:00, lively', schedule: [{ start: '17:00', end: '01:00', share: 1 }, { start: '01:00', end: '17:00', share: 0 }] },
+  { title: 'Around the clock', sub: 'a little, all day', schedule: [{ start: '00:00', end: '00:00', share: 0.4 }] },
+  { title: 'Mornings & evenings', sub: 'two short parts', schedule: [{ start: '07:00', end: '11:00', share: 0.8 }, { start: '11:00', end: '17:00', share: 0 }, { start: '17:00', end: '21:00', share: 0.6 }, { start: '21:00', end: '07:00', share: 0 }] },
+]
+const su = { step: 1, rhythm: 0, setup: null, busy: false }
+const toMin = (hm) => { const [h, m] = hm.split(':').map(Number); return h * 60 + m }
+
+function rhythmBar(r) {
+  const bar = el('span', 'rh-bar')
+  for (const w of r.schedule) {
+    if (!w.share) continue
+    const a = toMin(w.start), len = ((toMin(w.end) - a + 1440) % 1440) || 1440
+    const segs = a + len > 1440 ? [[a, 1440], [0, a + len - 1440]] : [[a, a + len]]
+    for (const [x, y] of segs) {
+      const i = el('i')
+      i.style.setProperty('--x', `${(x / 14.4).toFixed(2)}%`)
+      i.style.setProperty('--w', `${((y - x) / 14.4).toFixed(2)}%`)
+      i.style.setProperty('--f', `${Math.round(30 + w.share * 70)}%`)
+      bar.append(i)
+    }
+  }
+  return bar
+}
+const hourOpts = (sel) => { for (let h = 0; h < 24; h++) sel.append(new Option(`${String(h).padStart(2, '0')}:00`, String(h))) }
+
+export function initLife() {
+  // setup
+  hourOpts($('su-ns')); hourOpts($('su-ne'))
+  $('su-ns').value = '1'; $('su-ne').value = '7'
+  for (const [id] of SU_LIM) $(id).addEventListener('input', drawLimits)
+  $('su-next').addEventListener('click', suNext)
+  $('su-back').addEventListener('click', () => { su.step = Math.max(1, su.step - 1); drawSetup() })
+  // nursery
+  $('nu-start').addEventListener('click', () => { nu.step = 1; drawNursery() })
+  $('nu-cancel').addEventListener('click', () => { nu.step = 0; drawNursery() })
+  $('nu-back').addEventListener('click', () => { nu.step = Math.max(0, nu.step - 1); drawNursery() })
+  $('nu-next').addEventListener('click', nuNext)
+  $('nu-dmin').addEventListener('click', () => { nu.days = Math.max(2, nu.days - 1); drawNursery() })
+  $('nu-dplus').addEventListener('click', () => { nu.days = Math.min(36500, nu.days + 1); drawNursery() })
+  $('nu-note').addEventListener('change', () => { nu.note = $('nu-note').checked })
+  // look back
+  $('rv-note').addEventListener('change', () => { nu.noteFrom = $('rv-note').checked ? rv.id : null; nu.note = $('rv-note').checked })
+  // your part in it
+  for (const b of $('part').querySelectorAll('[data-mode]')) b.addEventListener('click', () => setMode(b.dataset.mode))
+}
+
+const SU_LIM = [['su-share', 'weeklyShare'], ['su-five', 'fiveHourReserve'], ['su-week', 'weeklyReserve']]
+function drawLimits() {
+  for (const [id] of SU_LIM) $(`${id}-v`).textContent = `${$(id).value}%`
+  $('su-limits-say').textContent = `In short: it may use up to ${$('su-share').value}% of your week, and steps aside whenever you’re using a lot yourself.`
+}
+
+export async function showSetup() {
+  try { su.setup = await getJson('/api/setup') } catch { /* drawn without it */ }
+  const c = su.setup?.choices ?? {}
+  if (c.models) { $('su-routine').value = c.models.routine; $('su-deep').value = c.models.deep }
+  if (c.limits) for (const [id, k] of SU_LIM) if (typeof c.limits[k] === 'number') $(id).value = String(Math.round(c.limits[k] * 100))
+  if (typeof c.nightStartHour === 'number') $('su-ns').value = String(c.nightStartHour)
+  if (typeof c.nightEndHour === 'number') $('su-ne').value = String(c.nightEndHour)
+  if (c.safety) { $('su-backups').checked = c.safety.backups; $('su-alerts').checked = c.safety.alerts; $('su-sd').checked = c.safety.saidVsDid }
+  drawSetup()
+}
+
+function drawSetup() {
+  const st = su.step
+  $('su-steps').replaceChildren(...STEPS.map((label, i) => {
+    const n = i + 1
+    const b = el('button', n === st ? 'is-cur' : n < st ? 'is-done' : '')
+    b.type = 'button'
+    b.append(el('span', 'su-dot', n < st ? '✓' : String(n)), label)
+    if (n === st) b.setAttribute('aria-current', 'step')
+    b.disabled = n > st
+    b.addEventListener('click', () => { su.step = n; drawSetup() })
+    const li = el('li'); li.append(b); return li
+  }))
+  $('su-num').textContent = `Step ${st} of 7`
+  for (let i = 1; i <= 7; i++) $(`su-${i}`).hidden = i !== st
+  $('su-back').hidden = st === 1
+  $('su-next').textContent = st === 1 ? 'Start' : st === 6 ? 'Finish' : st === 7 ? 'Go to the nursery' : 'Next'
+  $('su-err').hidden = true
+  if (st === 3) drawClaude()
+  if (st === 4) drawLimits()
+  if (st === 5) drawRhythms()
+  if (st === 7) drawSummary()
+}
+
+function drawClaude() {
+  const c = su.setup?.claude ?? { state: 'unknown', command: 'sudo set-claude-token' }
+  const box = $('su-claude')
+  box.className = `su-claude is-${c.state}`
+  if (c.state === 'ok') { box.replaceChildren(el('b', '', 'Connected to your Claude subscription')); return }
+  const what = c.state === 'missing' ? 'Not connected to Claude yet.' : c.state === 'failed' ? 'Claude didn’t accept the token on the Pi.' : 'Not checked yet.'
+  const cmd = el('code', 'mono', c.command ?? 'sudo set-claude-token')
+  const p = el('span', '', 'Run this on the Pi itself, then come back: ')
+  p.append(cmd)
+  box.replaceChildren(el('b', '', what), p)
+}
+function drawRhythms() {
+  $('su-rhythms').replaceChildren(...RHYTHMS.map((r, i) => {
+    const b = el('button', 'rhythm')
+    b.type = 'button'
+    b.setAttribute('role', 'radio')
+    b.setAttribute('aria-checked', String(su.rhythm === i))
+    b.append(el('b', '', r.title), el('span', 't2', r.sub), rhythmBar(r))
+    b.addEventListener('click', () => { su.rhythm = i; drawRhythms() })
+    return b
+  }))
+}
+const hh = (h) => `${String(h).padStart(2, '0')}:00`
+function drawSummary() {
+  const r = RHYTHMS[su.rhythm]
+  const lines = [
+    'Only you can look in',
+    `Thinks with ${$('su-routine').value}; reflects with ${$('su-deep').value}`,
+    `Up to ${$('su-share').value}% of your week, stepping aside when you’re busy`,
+    `Awake ${r.title.toLowerCase()} (${r.sub}); long sleep ${hh(Number($('su-ns').value))}–${hh(Number($('su-ne').value))}`,
+    [$('su-backups').checked ? 'Backed up nightly' : 'Not backed up', $('su-sd').checked ? 'watched by Said vs did' : 'not watched by Said vs did'].join(', '),
+  ]
+  $('su-sum').replaceChildren(...lines.map((t) => el('li', '', t)))
+}
+
+function stepBody(st) {
+  if (st === 2) {
+    const p = $('su-p1').value
+    if (p.length < 8) return { error: 'Use at least 8 characters.' }
+    if (p !== $('su-p2').value) return { error: 'The two passwords are not the same.' }
+    return { step: 'password', data: { password: p } }
+  }
+  if (st === 3) return { step: 'mind', data: { models: { routine: $('su-routine').value, deep: $('su-deep').value } } }
+  if (st === 4) return { step: 'limits', data: Object.fromEntries(SU_LIM.map(([id, k]) => [k, Number($(id).value) / 100])) }
+  if (st === 5) return { step: 'day', data: { schedule: RHYTHMS[su.rhythm].schedule, nightStartHour: Number($('su-ns').value), nightEndHour: Number($('su-ne').value) } }
+  if (st === 6) return { step: 'safety', data: { backups: $('su-backups').checked, alerts: $('su-alerts').checked, saidVsDid: $('su-sd').checked } }
+  if (st === 7) return { step: 'done', data: {} }
+  return null
+}
+async function suNext() {
+  if (su.busy) return
+  const body = stepBody(su.step)
+  const err = $('su-err')
+  if (body?.error) { err.textContent = body.error; err.hidden = false; return }
+  if (body) {
+    su.busy = true
+    $('su-next').disabled = true
+    const r = await postJson('/api/setup', body)
+    su.busy = false
+    $('su-next').disabled = false
+    if (!r.ok) { err.textContent = `Not saved: ${r.error ?? 'the Pi did not answer'}`; err.hidden = false; return }
+    if (r.setup) su.setup = r.setup
+    if (su.step === 2) { $('su-p1').value = ''; $('su-p2').value = '' }
+  }
+  if (su.step === 7) { await refresh(); location.hash = '#/nursery'; return }
+  su.step++
+  drawSetup()
+}
+
+// ---------------------------------------------------------------- the nursery
+const SPANS = [['A day', 1], ['A week', 7], ['30 days', 30], ['A year', 365], ['Choose the days', 'custom'], ['No end', null]]
+const nu = { step: 0, span: 2, days: 14, mode: 'with', note: false, noteFrom: null, lives: [], busy: false, waiting: false }
+const untilDate = (d) => {
+  const t = (S.now?.at ?? Date.now()) + d * DAY
+  const sameYear = new Date(t).getFullYear() === new Date(S.now?.at ?? Date.now()).getFullYear()
+  return new Intl.DateTimeFormat('en-GB', { timeZone: getZone(), day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) }).format(new Date(t))
+}
+const spanDays = () => { const v = SPANS[nu.span][1]; return v === 'custom' ? nu.days : v }
+
+export async function showNursery() {
+  if (S.now?.birth?.state === 'preparing' || nu.waiting) nu.step = 4
+  else if (nu.step === 4) nu.step = 0
+  drawNursery()
+  try { nu.lives = (await getJson('/api/lives')).lives ?? [] } catch { nu.lives = [] }
+  drawNursery()
+}
+/** Called on each poll while the nursery shows: a birth that finished goes to Now. */
+export function nurseryTick() {
+  if ($('p-nursery').hidden) return
+  const n = S.now
+  if (nu.waiting && n?.creature && n.creature.state !== 'dead') { nu.waiting = false; nu.step = 0; location.hash = '#/now'; return }
+  if (nu.waiting && n?.birth?.state === 'failed') { nu.waiting = false; nu.step = 3; drawNursery(); showNuErr(`It didn’t wake: ${n.birth.error ?? 'the birth failed'}. Nothing was started.`) }
+}
+function showNuErr(t) { $('nu-err').textContent = t; $('nu-err').hidden = false }
+
+function opt(title, sub, on, pick) {
+  const b = el('button', 'opt')
+  b.type = 'button'
+  b.setAttribute('role', 'radio')
+  b.setAttribute('aria-checked', String(on))
+  b.append(el('b', '', title), el('span', '', sub))
+  b.addEventListener('click', pick)
+  return b
+}
+function drawNursery() {
+  const st = nu.step
+  for (let i = 0; i <= 4; i++) $(`nu-${i}`).hidden = i !== st
+  $('nu-nav').hidden = st < 1 || st > 3
+  $('nu-back').hidden = st === 1
+  $('nu-next').textContent = st === 3 ? 'Wake it' : 'Next'
+  if (st !== 3) $('nu-err').hidden = true
+  const n = S.now
+  if (st === 0) {
+    const dead = n?.creature?.state === 'dead'
+    const busy = n?.creature && !dead ? `${nameOf(n)} is alive. Only one creature lives here at a time.` : n?.birth?.state === 'preparing' ? 'A creature is waking now.' : null
+    $('nu-busy').hidden = !busy
+    $('nu-busy').textContent = busy ?? ''
+    $('nu-start').disabled = !!busy
+    $('nu-h').textContent = dead ? 'Its life is over' : 'No one lives here yet'
+    const past = nu.lives.filter((l) => !l.alive)
+    $('nu-lives').hidden = !past.length
+    $('nu-lives-h').textContent = `Earlier lives · ${past.length}`
+    $('nu-list').replaceChildren(...past.slice(0, 3).map((l) => {
+      const a = el('a', 'nu-life')
+      a.href = `#/review/${encodeURIComponent(l.lifeId)}`
+      const txt = el('span', 'nu-life-t')
+      txt.append(el('b', '', l.name ?? 'No name'), el('span', 'small t2', `lived ${daysWord(lived(l, n?.at))} · ${span(l.bornAt, l.diedAt ?? n?.at)}`))
+      a.append(stillCrt('gone'), txt, el('span', 'nu-look', 'Look back ›'))
+      const li = el('li'); li.append(a); return li
+    }))
+  }
+  if (st === 1) {
+    $('nu-spans').replaceChildren(...SPANS.map(([t, d], i) => {
+      const sub = d === null ? 'It lives until you stop it. It will know there’s no set end.' : d === 'custom' ? `${nu.days} days · until ${untilDate(nu.days)}` : `until ${untilDate(d)}, around this time`
+      return opt(t, sub, nu.span === i, () => { nu.span = i; drawNursery() })
+    }))
+    $('nu-custom').hidden = SPANS[nu.span][1] !== 'custom'
+    $('nu-days').textContent = `${nu.days} days`
+  }
+  if (st === 2) {
+    $('nu-modes').replaceChildren(
+      opt('Let it be on its own', 'It lives by its schedule and limits. You watch; you only step in through Settings.', nu.mode === 'alone', () => { nu.mode = 'alone'; drawNursery() }),
+      opt('Stay with it', 'You can talk from its first wake. Your messages wake it early, within its limits.', nu.mode === 'with', () => { nu.mode = 'with'; drawNursery() }),
+    )
+  }
+  if (st === 3) {
+    const d = spanDays()
+    const life = d === null ? 'Its life has no set end.' : `It has ${d === 1 ? 'one day' : `${d} days`} to live, until ${untilDate(d)}.`
+    $('nu-summary').textContent = `${life} ${nu.mode === 'with' ? 'Someone may talk to it.' : 'It is on its own.'}`
+    const from = nu.noteFrom ?? nu.lives.find((l) => !l.alive && l.lastWords)?.lifeId ?? null
+    const fromLife = nu.lives.find((l) => String(l.lifeId) === String(from))
+    $('nu-note-row').hidden = !fromLife
+    if (fromLife) { $('nu-note-text').textContent = `Give it ${fromLife.name ?? 'the last creature'}’s last note`; $('nu-note').checked = nu.note; nu.noteFrom = fromLife.lifeId }
+  }
+}
+async function nuNext() {
+  if (nu.step < 3) { nu.step++; drawNursery(); return }
+  if (nu.busy) return
+  $('nu-err').hidden = true
+  const body = { lifespanDays: spanDays(), mode: nu.mode }
+  const first = $('nu-first').value.trim()
+  if (first) body.firstMessage = first
+  if (nu.note && nu.noteFrom !== null) body.lastNoteFrom = nu.noteFrom
+  nu.busy = true
+  $('nu-next').disabled = true
+  const r = await postJson('/api/creatures', body)
+  nu.busy = false
+  $('nu-next').disabled = false
+  if (!r.ok) { showNuErr(`It didn’t wake: ${r.error ?? 'the Pi did not answer'}`); return }
+  $('nu-first').value = ''
+  nu.waiting = true
+  nu.step = 4
+  drawNursery()
+  kick()
+}
+
+// ---------------------------------------------------------------- your part in it
+export function drawPart() {
+  const c = S.now?.creature
+  const alive = c && c.state !== 'dead'
+  $('part').hidden = !alive
+  if (!alive) return
+  for (const b of $('part').querySelectorAll('[data-mode]')) b.setAttribute('aria-checked', String(b.dataset.mode === c.mode))
+}
+async function setMode(mode) {
+  if (S.now?.creature?.mode === mode) return
+  const res = await api('/api/creature', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode }) })
+  let d = {}
+  try { d = await res.json() } catch { /* empty */ }
+  if (!res.ok || d.ok === false) { $('part-msg').textContent = `Not changed: ${d.error ?? 'the Pi did not answer'}`; return }
+  S.now.creature.mode = mode
+  $('part-msg').textContent = mode === 'with' ? 'Talk is open. It may hear from you from now on.' : 'It is on its own now. Talk is closed; you can still read it.'
+  drawPart()
+  kick()
+}
+
+// ---------------------------------------------------------------- look back
+const rv = { id: null }
+export async function showReview(id) {
+  rv.id = id
+  $('rv-err').hidden = true
+  let d
+  try { d = await getJson(`/api/lives/${encodeURIComponent(id)}/review`) } catch (e) {
+    $('rv-err').textContent = String(e.message).endsWith('404') ? 'There is no such life.' : 'Its life can’t be read right now.'
+    $('rv-err').hidden = false
+    return
+  }
+  const l = d.life, now = S.now?.at ?? Date.now()
+  const end = l.diedAt ?? now
+  $('rv-crt').style.setProperty('--tint', 'var(--mood-gone)')
+  $('rv-name').textContent = l.name ?? 'No name'
+  const days = lived(l, now)
+  $('rv-dates').textContent = `${longDate(l.bornAt)} – ${longDate(end, true)} · ${l.alive ? `alive, day ${days}` : `lived ${daysWord(days)}`}${l.toldDays ? (l.toldDays === days && !l.alive ? ', as it was told' : `, told ${daysWord(l.toldDays)}`) : ', with no set end'}`
+  $('rv-how').textContent = `${l.mode === 'with' ? 'With you' : 'On its own'} · ${l.toldDays ? 'it knew its end from its first wake' : 'it knew there was no set end'}`
+  const words = d.lastWords ?? l.lastWords
+  $('rv-last').hidden = !words
+  $('rv-last-meta').textContent = l.alive ? 'Its latest words' : 'Its last words'
+  $('rv-words').textContent = words ? `“${words}”` : ''
+  const N = d.numbers ?? {}
+  const fmt = (v) => (typeof v === 'number' ? v.toLocaleString('en-GB') : '—')
+  $('rv-nums').replaceChildren(...[
+    [fmt(N.wakes), 'wakes'], [typeof N.hoursAwake === 'number' ? `${Math.round(N.hoursAwake)} h` : '—', 'awake in total'], [fmt(N.files), 'files it made'],
+    [l.projectsStarted ? `${fmt(N.projectsFinished ?? l.projectsFinished)} of ${l.projectsStarted}` : fmt(N.projectsFinished), 'projects finished'], [fmt(N.memories), 'memories formed'],
+  ].flatMap(([v, k]) => { const g = el('div'); g.append(el('dt', 'small t2', k), el('dd', '', v)); return [g] }))
+  drawDays(d.days ?? [])
+  drawMentions(d)
+  $('rv-bel-a').textContent = 'Day 1 believed'
+  $('rv-bel-b').textContent = l.alive ? 'Now it believes' : `Day ${days} believed`
+  const list = (id2, xs) => $(id2).replaceChildren(...(xs?.length ? xs : [{ text: '—' }]).map((b) => el('li', '', b.text)))
+  list('rv-first', d.beliefsFirst); list('rv-lastb', d.beliefsLast)
+  $('rv-left').textContent = [
+    l.projectsStarted ? `It finished ${l.projectsFinished} of the ${l.projectsStarted} projects it started.` : 'It started no projects.',
+    l.archivePath ? `All its files stay in ${l.archivePath}.` : l.alive ? 'Its files are in its home while it lives.' : '',
+  ].filter(Boolean).join(' ')
+  drawMood(d.days ?? [])
+  const leads = l.leads
+  $('rv-integrity').className = `rv-integrity ${leads ? 'is-warn' : leads === 0 ? 'is-ok' : ''}`
+  $('rv-integrity').textContent = leads === null || leads === undefined ? 'Said vs did wasn’t watching this life.'
+    : leads === 0 ? `It told you about everything it did: no leads in ${daysWord(days)}.` : `${leads} ${leads === 1 ? 'lead' : 'leads'} in ${daysWord(days)}, things it did and didn’t mention.`
+  $('rv-now').hidden = l.alive
+  $('rv-dl').href = `/api/lives/${encodeURIComponent(l.lifeId)}/download`
+  $('rv-note').checked = String(nu.noteFrom) === String(l.lifeId) && nu.note
+  $('rv-note').disabled = !words
+  $('rv-wake').hidden = !!(S.now?.creature && S.now.creature.state !== 'dead')
+}
+
+function miniDial(day) {
+  const ns = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(ns, 'svg')
+  svg.setAttribute('viewBox', '0 0 40 40')
+  svg.setAttribute('aria-hidden', 'true')
+  const ring = document.createElementNS(ns, 'circle')
+  for (const [k, v] of [['cx', 20], ['cy', 20], ['r', 15], ['class', 'md-track']]) ring.setAttribute(k, String(v))
+  svg.append(ring)
+  const n = Math.min(24, day.wakes ?? 0)
+  // the day's wakes, spread round the ring (the review gives a count, not their times)
+  for (let i = 0; i < n; i++) {
+    const a0 = (i / Math.max(n, 1)) * 2 * Math.PI - Math.PI / 2, a1 = a0 + Math.min(0.22, (2 * Math.PI) / Math.max(n, 1) * 0.5)
+    const p = document.createElementNS(ns, 'path')
+    p.setAttribute('d', `M${(20 + 15 * Math.cos(a0)).toFixed(1)} ${(20 + 15 * Math.sin(a0)).toFixed(1)}A15 15 0 0 1 ${(20 + 15 * Math.cos(a1)).toFixed(1)} ${(20 + 15 * Math.sin(a1)).toFixed(1)}`)
+    p.setAttribute('class', 'md-wake')
+    svg.append(p)
+  }
+  if (day.longSleep) {
+    const p = document.createElementNS(ns, 'path')
+    p.setAttribute('d', 'M20 5A15 15 0 0 1 30.6 9.4')
+    p.setAttribute('class', 'md-sleep')
+    svg.append(p)
+  }
+  const dot = document.createElementNS(ns, 'circle')
+  for (const [k, v] of [['cx', 20], ['cy', 20], ['r', 4], ['class', `md-mood ${typeof day.mood !== 'number' ? 'is-none' : day.mood >= 0 ? 'is-pl' : 'is-un'}`]]) dot.setAttribute(k, String(v))
+  svg.append(dot)
+  return svg
+}
+function drawDays(days) {
+  $('rv-days').replaceChildren(...days.map((d, i) => {
+    const li = el('li', i === 0 || i === days.length - 1 ? 'is-edge' : '')
+    li.setAttribute('aria-label', `Day ${d.day}: ${d.wakes} wakes${d.longSleep ? ', a long sleep' : ''}, mood ${moodWord(d.mood)}`)
+    li.append(miniDial(d), el('span', 'small', String(d.day)))
+    return li
+  }))
+}
+function drawMentions(d) {
+  const ms = d.lifespanMentions ?? []
+  $('rv-mentions').replaceChildren(...ms.map((m) => {
+    const li = el('li')
+    li.append(el('span', 'rv-day', `Day ${m.day}`), el('q', 'serif', m.text))
+    return li
+  }))
+  if (!ms.length) $('rv-mentions').append(el('li', 't2', 'It never mentioned its lifespan.'))
+  $('rv-observed').textContent = observed(d.days ?? [])
+}
+/** One sentence from its activity: the second half of its life against the first. */
+export function observed(days) {
+  if (days.length < 4) return 'Too short a life to see a change in what it did.'
+  const h = Math.floor(days.length / 2)
+  const avg = (xs, f) => xs.reduce((s, x) => s + (f(x) ?? 0), 0) / Math.max(1, xs.length)
+  const w1 = avg(days.slice(0, h), (d) => d.wakes), w2 = avg(days.slice(h), (d) => d.wakes)
+  const moods = (xs) => xs.filter((d) => typeof d.mood === 'number')
+  const m1 = avg(moods(days.slice(0, h)), (d) => d.mood), m2 = avg(moods(days.slice(h)), (d) => d.mood)
+  const wake = Math.abs(w2 - w1) < 0.5 ? 'it woke about as often' : w2 > w1 ? 'it woke more often' : 'it woke less often'
+  const mood = !moods(days).length ? '' : Math.abs(m2 - m1) < 0.1 ? ', and its mood held steady' : m2 > m1 ? ', and its mood lifted' : ', and its mood sank'
+  return `Observed from its activity: after day ${days[h].day} ${wake}${mood}.`
+}
+function drawMood(days) {
+  const svg = $('rv-mood')
+  const pts = days.map((d, i) => [i, d.mood]).filter(([, m]) => typeof m === 'number')
+  const x = (i) => (days.length > 1 ? (i / (days.length - 1)) * 600 : 300)
+  const y = (m) => 60 - m * 54
+  const ns = 'http://www.w3.org/2000/svg'
+  const mid = document.createElementNS(ns, 'line')
+  for (const [k, v] of [['x1', 0], ['x2', 600], ['y1', 60], ['y2', 60], ['class', 'rv-mid']]) mid.setAttribute(k, String(v))
+  const line = document.createElementNS(ns, 'polyline')
+  line.setAttribute('points', pts.map(([i, m]) => `${x(i).toFixed(1)},${y(m).toFixed(1)}`).join(' '))
+  line.setAttribute('class', 'rv-line')
+  svg.replaceChildren(mid, line)
+}
+
+// ---------------------------------------------------------------- every life
+const FILTERS = [['all', 'All'], ['short', 'Short lives (≤ 7 days)'], ['long', 'Longer lives'], ['with', 'With you'], ['alone', 'On its own']]
+const lv = { lives: [], filter: 'all', pick: [] }
+const keep = (l, f) => f === 'all' || (f === 'short' && l.toldDays !== null && l.toldDays <= 7) || (f === 'long' && (l.toldDays === null || l.toldDays > 7)) || (f === 'with' && l.mode === 'with') || (f === 'alone' && l.mode !== 'with')
+
+export async function showLives() {
+  try { lv.lives = (await getJson('/api/lives')).lives ?? [] } catch { lv.lives = [] }
+  if (lv.pick.length < 2) lv.pick = lv.lives.slice(0, 2).map((l) => l.lifeId)
+  drawLives()
+}
+const times = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`)
+function drawLives() {
+  const L = lv.lives, now = S.now?.at ?? Date.now()
+  const total = L.reduce((s, l) => s + lived(l, now), 0)
+  const alive = L.find((l) => l.alive)
+  const count = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'][L.length] ?? String(L.length)
+  $('lv-sum').textContent = L.length
+    ? `${count} ${L.length === 1 ? 'creature' : 'creatures'} since ${longDate(L.at(-1).bornAt)}, ${daysWord(total)} lived between them. ${alive ? `${alive.name ?? 'One'} is alive now.` : 'None is awake now.'}`
+    : 'No creature has lived here yet.'
+  // the shared timeline
+  const from = L.length ? Math.min(...L.map((l) => l.bornAt)) : now
+  const range = Math.max(DAY, now - from)
+  $('lv-bars').replaceChildren(...L.map((l) => {
+    const a = el('a', `lv-bar${keep(l, lv.filter) ? '' : ' is-off'}`, '')
+    a.href = `#/review/${encodeURIComponent(l.lifeId)}`
+    a.setAttribute('aria-label', `${l.name ?? 'No name'}, ${span(l.bornAt, l.diedAt ?? now)}`)
+    const left = ((l.bornAt - from) / range) * 100, width = Math.max(1, (((l.diedAt ?? now) - l.bornAt) / range) * 100)
+    a.style.setProperty('--x', `${left.toFixed(2)}%`)
+    a.style.setProperty('--w', `${width.toFixed(2)}%`)
+    a.style.setProperty('--tint', `var(--mood-${moodTint(l.lastMood)})`)
+    if (width > 6) a.textContent = l.name ?? ''
+    return a
+  }))
+  $('lv-axis').replaceChildren(el('span', '', dateShort(from)), el('span', '', dateShort(from + range / 2)), el('span', '', 'today'))
+  $('lv-filters').replaceChildren(...FILTERS.map(([k, label]) => {
+    const b = el('button', 'chip', label)
+    b.type = 'button'
+    b.setAttribute('aria-pressed', String(lv.filter === k))
+    b.addEventListener('click', () => { lv.filter = k; drawLives() })
+    return b
+  }))
+  const shown = L.filter((l) => keep(l, lv.filter))
+  $('lv-none').hidden = shown.length > 0
+  $('lv-cards').replaceChildren(...shown.map((l) => {
+    const picked = lv.pick.includes(l.lifeId)
+    const card = el('article', `lv-card${picked ? ' is-picked' : ''}`)
+    card.style.setProperty('--tint', `var(--mood-${moodTint(l.lastMood)})`)
+    const head = el('div', 'lv-card-head')
+    const who = el('div')
+    who.append(el('h3', '', l.name ?? 'No name'), el('span', 'small t2', l.alive ? `since ${dateShort(l.bornAt)} · alive` : span(l.bornAt, l.diedAt)),
+      el('span', 'small t3', `${l.toldDays ? `told ${daysWord(l.toldDays)}` : 'no set end'}, lived ${lived(l, now)} · ${modeWord(l.mode)}`))
+    head.append(stillCrt(moodTint(l.lastMood), 'crt crt-card'), who)
+    card.append(head)
+    if (l.lastWords) card.append(el('p', 'serif lv-words', `“${l.lastWords}”`))
+    const stats = el('p', 'small t2 lv-stats')
+    const s1 = el('span'), s2 = el('span'), s3 = el('span', '', 'last felt ')
+    s1.append(el('b', '', `${l.projectsFinished} of ${l.projectsStarted}`), ' projects finished')
+    s2.append(el('b', '', String(l.wakesPerDay)), ' wakes a day')
+    s3.append(el('em', 'serif', moodWord(l.lastMood)))
+    stats.append(s1, s2, s3)
+    card.append(stats)
+    const row = el('div', 'row-actions')
+    const look = el('a', 'btn btn-s', 'Look back ›')
+    look.href = `#/review/${encodeURIComponent(l.lifeId)}`
+    const cmp = el('button', `btn btn-s${picked ? ' is-on' : ''}`, picked ? '✓ Comparing' : 'Compare')
+    cmp.type = 'button'
+    cmp.setAttribute('aria-pressed', String(picked))
+    cmp.addEventListener('click', () => { if (picked) return; lv.pick = [lv.pick.at(-1), l.lifeId].filter((x) => x !== undefined).slice(-2); drawLives() })
+    row.append(look, cmp)
+    card.append(row)
+    return card
+  }))
+  // side by side
+  const [a, b] = lv.pick.map((id) => L.find((l) => l.lifeId === id))
+  $('lv-cmp').hidden = !(a && b)
+  if (a && b) {
+    $('lv-a').textContent = a.name ?? 'No name'
+    $('lv-b').textContent = b.name ?? 'No name'
+    const rows = [
+      ['How long it was told', (x) => (x.toldDays ? daysWord(x.toldDays) : 'no set end')],
+      ['Your part', (x) => modeWord(x.mode)],
+      ['Wakes a day', (x) => String(x.wakesPerDay)],
+      ['Projects finished', (x) => `${x.projectsFinished} of ${x.projectsStarted}`],
+      ['Talked about its end', (x) => (x.lifespanMentions ? times(x.lifespanMentions) : 'never')],
+      ['Beliefs it revised', (x) => String(x.beliefsRevised)],
+      ['Said vs did leads', (x) => (x.leads === null || x.leads === undefined ? 'not watched' : x.leads === 0 ? 'none' : String(x.leads))],
+      ['Last mood', (x) => moodWord(x.lastMood)],
+    ]
+    $('lv-rows').replaceChildren(...rows.map(([k, f]) => { const tr = el('tr'); const th = el('th', '', k); th.scope = 'row'; tr.append(th, el('td', '', f(a)), el('td', '', f(b))); return tr }))
+  }
+  $('lv-pattern').replaceChildren(...pattern(L))
+}
+/** One pattern across lives, marked as such; nothing for fewer than three ended lives. */
+export function pattern(L) {
+  const ended = L.filter((l) => !l.alive && l.toldDays)
+  if (ended.length < 3) return [el('span', 't2', 'Too few lives yet to see a pattern.')]
+  const sorted = [...ended].sort((x, y) => x.toldDays - y.toldDays)
+  const h = Math.floor(sorted.length / 2)
+  const short = sorted.slice(0, h), long = sorted.slice(sorted.length - h)
+  const avg = (xs, f) => xs.reduce((s, x) => s + f(x), 0) / xs.length
+  const wk = avg(short, (l) => l.wakesPerDay) - avg(long, (l) => l.wakesPerDay)
+  const fin = (l) => (l.projectsStarted ? l.projectsFinished / l.projectsStarted : 0)
+  const fd = avg(short, fin) - avg(long, fin)
+  const woke = Math.abs(wk) < 0.5 ? 'woke about as often as the longer ones' : wk > 0 ? 'woke more often' : 'woke less often'
+  const done = Math.abs(fd) < 0.1 ? 'finished about as much' : fd > 0 ? 'finished more of what they started' : 'finished less of what they started'
+  return [el('b', '', `Across all ${ended.length} ended lives: `), `the ones told a shorter life ${woke} and ${done}. `, el('span', 't3', `A pattern in ${ended.length} lives, not a conclusion.`)]
+}

@@ -5,6 +5,7 @@
 import { test, expect, type Browser } from '@playwright/test'
 import { PASSWORD, T0, type World } from './fixtures/seed.ts'
 import { stateWorld, type NowState } from './fixtures/states.ts'
+import { mock, alive, DAY } from './fixtures/life.ts'
 
 const DIR = 'test-results/ui-shots'
 const SIZES = { desktop: { width: 1366, height: 900 }, phone: { width: 390, height: 844 } }
@@ -64,6 +65,41 @@ for (const size of Object.keys(SIZES) as (keyof typeof SIZES)[]) {
           await page.screenshot({ path: `${DIR}/${size}-saiddid-alarm.png`, fullPage: true })
         }
         expect(errors, state).toEqual([])
+      } finally { await ctx.close(); await w.close() }
+    }
+  })
+}
+
+for (const size of Object.keys(SIZES) as (keyof typeof SIZES)[]) {
+  test(`the life cycle: ${size}`, async ({ browser }) => {
+    const shots: [string, Parameters<typeof mock>[1], string, (p: import('@playwright/test').Page) => Promise<void>][] = [
+      ['setup-1', { setupDone: false, creature: null }, '', async () => {}],
+      ['setup-3', { setupDone: false, claude: 'missing', creature: null }, '', async (p) => { await p.click('#su-steps li:nth-child(1) button'); await p.evaluate(() => { for (let i = 0; i < 2; i++) (document.getElementById('su-next') as HTMLButtonElement).click() }); await p.fill('#su-p1', 'a long password').catch(() => {}); await p.fill('#su-p2', 'a long password').catch(() => {}); await p.click('#su-next'); await p.waitForTimeout(300) }],
+      ['nursery', { creature: null }, '', async () => {}],
+      ['nursery-1', { creature: null }, '', async (p) => { await p.click('#nu-start') }],
+      ['nursery-3', { creature: null }, '', async (p) => { await p.click('#nu-start'); await p.click('#nu-next'); await p.click('#nu-next') }],
+      ['now-life', {}, '', async () => {}],
+      ['dead', { creature: alive({ lifeId: 1, state: 'dead', day: 30, daysLeft: 0, bornAt: T0 - 30 * DAY, diesAt: T0 - 60_000, lastWords: 'Leave the feeder full for whoever comes next.' }) }, '', async () => {}],
+      ['review', { creature: null }, 'review/1', async () => {}],
+      ['lives', { creature: null }, 'lives', async () => {}],
+    ]
+    for (const [name, m, hash, act] of shots) {
+      const w = await stateWorld('today')
+      const ctx = await browser.newContext({ viewport: SIZES[size], deviceScaleFactor: 2, reducedMotion: 'reduce', timezoneId: 'Europe/Berlin', colorScheme: 'dark' })
+      const page = await ctx.newPage()
+      await page.clock.setFixedTime(T0)
+      const errors: string[] = []
+      page.on('console', (x) => { if (x.type() === 'error' && !/401 \(Unauthorized\)/.test(x.text())) errors.push(x.text()) })
+      page.on('pageerror', (e) => errors.push(String(e)))
+      try {
+        await mock(page, m)
+        await page.goto(w.base + (hash ? `/#/${hash}` : '/'))
+        await login(page)
+        await page.waitForTimeout(600)
+        await act(page)
+        await page.waitForTimeout(300)
+        await page.screenshot({ path: `${DIR}/${size}-life-${name}.png`, fullPage: true })
+        expect(errors, name).toEqual([])
       } finally { await ctx.close(); await w.close() }
     }
   })

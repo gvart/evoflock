@@ -9,6 +9,7 @@ import { showMind, initMind } from './mind.js'
 import { showTalk, initTalk, talkTick } from './talk.js'
 import { showSaidDid, initSaidDid } from './saiddid.js'
 import { showSettings, initSettings, settingsTick, loadSettings } from './settings.js'
+import { initLife, lifeGate, nameOf, drawLifeLine, showSetup, showNursery, nurseryTick, showLives, showReview, drawPart } from './life.js'
 
 // ---- theme: follows the device unless chosen
 const themeQuery = matchMedia('(prefers-color-scheme: light)')
@@ -48,12 +49,19 @@ $('login-form').addEventListener('submit', async (e) => {
 })
 
 // ---- router
-const PLACES = ['now', 'story', 'mind', 'talk', 'saiddid', 'settings']
-const TITLES = { now: 'Observatory', story: 'Story', mind: 'Mind', talk: 'Talk', saiddid: 'Said vs did', settings: 'Settings' }
-let place = null
+const PLACES = ['now', 'story', 'mind', 'talk', 'saiddid', 'settings', 'lives', 'review', 'nursery', 'setup']
+const TITLES = { now: 'Observatory', story: 'Story', mind: 'Mind', talk: 'Talk', saiddid: 'Said vs did', settings: 'Settings', lives: 'Lives', review: 'Look back', nursery: 'Observatory', setup: 'Observatory · first run' }
+// with nobody living, these show the nursery instead
+const NEEDS_CREATURE = new Set(['now', 'story', 'mind', 'talk', 'saiddid'])
+let place = null, gate = null
 function route() {
   const [, p = 'now', sub = ''] = location.hash.split('/')
-  const want = PLACES.includes(p) ? p : 'now'
+  let want = PLACES.includes(p) ? p : 'now'
+  gate = lifeGate(S.now)
+  if (gate === 'setup') want = 'setup'
+  else if (want === 'setup') want = 'now'
+  else if (gate === 'empty' && NEEDS_CREATURE.has(want)) want = 'nursery'
+  document.body.classList.toggle('is-setup', want === 'setup')
   for (const id of PLACES) $(`p-${id}`).hidden = id !== want
   for (const a of document.querySelectorAll('[data-place]')) {
     if (a.classList.contains('place')) continue
@@ -65,7 +73,7 @@ function route() {
   $('top-back').hidden = !sub2
   $('top-title').textContent = want === 'settings' && sub === 'accounts' ? 'Its accounts' : TITLES[want]
   document.title = want === 'now' ? 'Observatory' : `${TITLES[want]} · Observatory`
-  const changed = place !== want
+  const changed = place !== want || want === 'review'
   place = want
   if (changed) window.scrollTo(0, 0)
   if (want === 'story') showStory(sub)
@@ -74,6 +82,10 @@ function route() {
   if (want === 'saiddid') showSaidDid()
   if (want === 'settings') showSettings(sub)
   if (want === 'now') renderNow(true)
+  if (want === 'setup') showSetup()
+  if (want === 'nursery') showNursery()
+  if (want === 'lives') showLives()
+  if (want === 'review') showReview(decodeURIComponent(sub))
 }
 addEventListener('hashchange', route)
 
@@ -92,9 +104,11 @@ async function refresh() {
     S.now = n
     $('offline').hidden = true
     document.body.classList.remove('stale')
+    if (lifeGate(n) !== gate && place) route()
     renderNow()
     talkTick()
     settingsTick()
+    nurseryTick()
   } catch (err) {
     if (String(err.message) === 'login required') return
     S.fails++
@@ -146,6 +160,7 @@ export function computeState(n) {
   const sensorsDown = alerts.some((a) => a.kind === 'sensors')
   const firstWakes = (n.day ?? []).filter((w) => w.kind !== 'sleep').length
   let body
+  if (lifeGate(n) === 'dead') return { card: null, body: 'dead', alerts, live: null }
   if (n.paused) body = 'paused'
   else if (n.firstWakeAt && t - n.firstWakeAt < DAY && firstWakes <= 1) body = 'firstday'
   else if (live && live.kind === 'sleep') body = 'longsleep'
@@ -197,27 +212,32 @@ function nowCopy(n, st) {
   const live = st.live
   const parts = partsOf(S.settings)
   switch (st.card === 'stopped' ? 'stopped' : st.card === 'error' && n.brain !== 'ok' ? 'error' : st.body) {
-    case 'stopped': return { h: 'Wren is stopped', s: `Not by you · it was due at ${clock(n.nextWakeAt)}` }
+    case 'dead': {
+      const c = n.creature
+      const days = Math.max(1, Math.round(((c.diesAt ?? t) - c.bornAt) / DAY))
+      return { h: 'Its life is over.', s: `${nameOf(n)} lived ${days === 1 ? '1 day' : `${days} days`}${c.lifespanDays ? ', as it was told' : ''}` }
+    }
+    case 'stopped': return { h: `${nameOf(n)} is stopped`, s: `Not by you · it was due at ${clock(n.nextWakeAt)}` }
     case 'error': {
       const last = (n.day ?? []).filter((w) => w.endedAt).at(-1)
-      return { h: 'Wren', s: last ? `Last seen awake at ${clock(last.endedAt)}` : 'Its brain cannot be read right now' }
+      return { h: nameOf(n), s: last ? `Last seen awake at ${clock(last.endedAt)}` : 'Its brain cannot be read right now' }
     }
-    case 'paused': return { h: 'Wren is paused', s: 'It won’t wake until you resume' }
+    case 'paused': return { h: `${nameOf(n)} is paused`, s: 'It won’t wake until you resume' }
     case 'firstday': return live
       ? { h: 'Someone new is waking up', s: `No name yet · its first wake began ${dur(t - live.startedAt)} ago` }
       : { h: 'Someone new is here', s: n.nextWakeAt ? `No name yet · wakes at ${clock(n.nextWakeAt)}` : 'No name yet' }
     case 'longsleep': return { h: 'In its long sleep', s: n.nextWakeAt && n.nextWakeAt > t ? `Going over its memories · back around ${clock(n.nextWakeAt)}` : 'Going over its memories' }
-    case 'asleep': return { h: 'Wren is asleep', s: n.nextWakeAt && n.nextWakeAt > t ? `Wakes at ${clock(n.nextWakeAt)} · in ${dur(n.nextWakeAt - t)}` : 'No wake planned yet' }
+    case 'asleep': return { h: `${nameOf(n)} is asleep`, s: n.nextWakeAt && n.nextWakeAt > t ? `Wakes at ${clock(n.nextWakeAt)} · in ${dur(n.nextWakeAt - t)}` : 'No wake planned yet' }
     default: {
       const p = partAt(parts, minOfDay(live.startedAt))
       const by = live.startedAt + (p?.maxRun ?? DEFAULT_RUN) * MIN
-      return { h: 'Wren is awake', s: `${dur(t - live.startedAt)} in · back to sleep by ${clock(Math.max(by, t))}` }
+      return { h: `${nameOf(n)} is awake`, s: `${dur(t - live.startedAt)} in · back to sleep by ${clock(Math.max(by, t))}` }
     }
   }
 }
 
 const CARD_COPY = {
-  stopped: (n) => ({ cls: '', title: 'Wren has stopped', text: `It was due to wake at ${clock(n.nextWakeAt)} and hasn’t, so its service may not be running. Your schedule is unchanged.`, action: 'Open controls', href: '#/settings/limits' }),
+  stopped: (n) => ({ cls: '', title: `${nameOf(n)} has stopped`, text: `It was due to wake at ${clock(n.nextWakeAt)} and hasn’t, so its service may not be running. Your schedule is unchanged.`, action: 'Open controls', href: '#/settings/limits' }),
   error: (n) => n.brain !== 'ok'
     ? { cls: 'is-warn', title: 'Can’t read its mind', text: 'Its brain can’t be read right now. Mood and words may be stale; energy and the ring are live.', action: 'Check the Pi', href: '#/settings/limits' }
     : { cls: 'is-warn', title: 'The Pi’s sensors are quiet', text: sortAlerts(n.alerts).find((a) => a.kind === 'sensors')?.text ?? '', action: 'See Said vs did', href: '#/saiddid' },
@@ -254,20 +274,33 @@ function renderNow(force = false) {
     longsleep: { tint: 'pleasant-calm', asleep: true },
     paused: { tint: 'unpleasant-calm', asleep: true, faded: true },
     firstday: { tint: 'pleasant-calm', awake: !!st.live },
+    dead: { tint: 'gone', asleep: true },
   }[st.body] ?? { tint: 'unknown' }
   if (st.card === 'stopped') Object.assign(look, { tint: 'unknown', awake: false, asleep: true, dim: true })
   if (brainDown) Object.assign(look, { tint: 'unknown', awake: false, asleep: false })
   for (const id of ['crt', 'rail-crt', 'talk-crt', 'ctl-crt']) setCreature($(id), look)
   document.documentElement.style.setProperty('--tint', `var(--mood-${look.tint})`)
-  const sleepy = look.asleep && st.card !== 'stopped'
+  const sleepy = look.asleep && st.card !== 'stopped' && st.body !== 'dead'
   $('crt-wrap').classList.toggle('is-asleep', sleepy && !brainDown)
   $('crt-wrap').classList.toggle('is-dark', st.card === 'stopped')
   $('zz').textContent = st.body === 'longsleep' ? '✧' : 'z'
   document.body.classList.toggle('dim', (st.body === 'asleep' || st.body === 'longsleep') && !st.card)
 
-  // rail
-  const rail = { awake: 'awake', asleep: n.nextWakeAt > t ? `asleep · wakes ${clock(n.nextWakeAt)}` : 'asleep', longsleep: 'in its long sleep', paused: 'paused', firstday: 'brand new' }[st.body]
-  $('rail-state').textContent = st.card === 'stopped' ? 'stopped' : rail
+  // names, the rail and the life line
+  const W = nameOf(n)
+  for (const s of document.querySelectorAll('.nm')) s.textContent = W
+  const gateNow = lifeGate(n)
+  $('rail-name').textContent = gateNow === 'empty' ? 'No one yet' : W
+  $('rail-wake').hidden = gateNow !== 'empty' && gateNow !== 'dead'
+  document.body.classList.toggle('is-empty', gateNow === 'empty')
+  document.body.classList.toggle('is-dead', gateNow === 'dead')
+  drawLifeLine('life-line', 'life-text', 'life-fill', st.body === 'dead' ? null : n.creature)
+  $('dead-actions').hidden = st.body !== 'dead'
+  if (st.body === 'dead') $('dead-look').href = `#/review/${encodeURIComponent(n.creature.lifeId)}`
+  $('energy').hidden = st.body === 'dead'
+  $('mood-line').hidden = st.body === 'dead'
+  const rail = { awake: 'awake', asleep: n.nextWakeAt > t ? `asleep · wakes ${clock(n.nextWakeAt)}` : 'asleep', longsleep: 'in its long sleep', paused: 'paused', firstday: 'brand new', dead: 'its life is over' }[st.body]
+  $('rail-state').textContent = gateNow === 'empty' ? 'the nursery is empty' : st.card === 'stopped' ? 'stopped' : rail
   $('rail-state').classList.toggle('is-awake', st.body === 'awake' && st.card !== 'stopped')
 
   // alerts: the bell, the counts, the card
@@ -286,7 +319,7 @@ function renderNow(force = false) {
     card = { kind: a.kind, cls: a.level === 'danger' ? '' : 'is-warn', title: c.title, text: a.text, action: c.action, href: c.href }
   }
   $('alert-card').hidden = !card
-  $('verdict').hidden = !!card
+  $('verdict').hidden = !!card || st.body === 'dead'
   if (card) {
     $('alert-card').className = `alert-card ${card.cls}`
     $('alert-card').dataset.kind = card.kind ?? st.card
@@ -330,7 +363,11 @@ function renderBubble(n, st) {
   const metaParts = []
   const t = n.at
   const goal = n.goals?.find((g) => g.status === 'active') ?? n.goal
-  if (n.brain !== 'ok') {
+  if (st.body === 'dead') {
+    const w = n.creature.lastWords
+    text = w ? `“${w}”` : 'It left no last words.'; quiet = !w
+    metaParts.push('its last words')
+  } else if (n.brain !== 'ok') {
     text = 'Its words will come back when its brain can be read again.'; quiet = true
     const last = (n.day ?? []).filter((w) => w.endedAt).at(-1)
     metaParts.push(last ? `nothing new since ${clock(last.endedAt)}` : 'nothing new')
@@ -364,10 +401,11 @@ function renderDial(n, st) {
   const { wakes, sleeps } = arcsFor(n.day ?? [], from, t)
   const parts = partsOf(S.settings)
   const nowM = minOfDay(t)
-  const next = st.body !== 'paused' && st.card !== 'stopped' && n.nextWakeAt && n.nextWakeAt > t && n.nextWakeAt - t < DAY ? minOfDay(n.nextWakeAt) : null
+  const next = st.body !== 'paused' && st.body !== 'dead' && st.card !== 'stopped' && n.nextWakeAt && n.nextWakeAt > t && n.nextWakeAt - t < DAY ? minOfDay(n.nextWakeAt) : null
   const dial = $('dial')
   dial.classList.toggle('is-paused', st.body === 'paused')
   dial.classList.toggle('is-long', st.body === 'longsleep')
+  dial.classList.toggle('is-dead', st.body === 'dead')
   $('dial-svg').innerHTML = daySvg({ wakes, sleeps, parts, now: nowM, next })
   const sentence = []
   const ls = sleeps[0]
@@ -560,7 +598,7 @@ $('resume').addEventListener('click', async () => {
 })
 export { kick, refresh, renderNow }
 
-initStory(); initMind(); initTalk(); initSaidDid(); initSettings()
+initStory(); initMind(); initTalk(); initSaidDid(); initSettings(); initLife()
 
 // loops rest while nobody is looking
 document.addEventListener('visibilitychange', () => document.documentElement.classList.toggle('hidden-page', document.hidden))
