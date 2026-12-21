@@ -1525,3 +1525,21 @@ test("a message wake still waits for energy", async () => {
   await s.step();
   assert.equal(s.requests.length, 1);
 });
+
+test("a message taken in during a wake and never handed over wakes it right after that wake rests", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([
+    (r) => {
+      h.s!.brain.receive("are you there?"); // taken in while it ran; the hook never gave it
+      return rests(h.s!.brain, h.s!.clock, 600)(r);
+    },
+    () => [],
+  ]));
+  s.brain.setState("born", "1");
+  await s.step();
+  assert.equal(s.brain.unread().length, 1);
+  s.clock.advance(MIN);
+  await s.step();
+  assert.equal(s.requests.length, 2);
+  assert.equal(s.brain.lastWakes(1)[0]!.reason, "message");
+});
