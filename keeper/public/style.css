@@ -18,7 +18,7 @@
   --danger: #f07f6f; --danger-soft: rgba(240, 127, 111, .12);
   --muted: #95a39d;
   /* mood: violet, teal and indigo hues only, so a feeling never reads as a status or the brand */
-  --m-bright: #c7a3f5; --m-content: #6fd0c4; --m-calm: #6ec6d0; --m-tense: #b48cf0; --m-low: #8b97e6; --m-unknown: #9aa39f;
+  --m-bright: #c7a3f5; --m-content: #7fb2f2; --m-calm: #6ec6d0; --m-tense: #ec8fc0; --m-low: #9590dc; --m-unknown: #9aa39f;
   /* data: categories that are not mood and not status */
   --k-episode: #8fb6dd; --k-belief: #e6b964; --k-fact: #b7a4e0; --k-goal: #82cc9f; --k-sleep: #b7a4e0; --k-wake: #cfe0d8;
   /* space: a 4px grid */
@@ -241,7 +241,7 @@ body[data-state="rest"] .being i:nth-child(2) { filter: saturate(.8) brightness(
 @keyframes settle { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 /* while the brain is unreadable, what predates the outage steps back */
 body.brain-down .day-panel, body.brain-down .energy-panel { position: relative; }
-body.brain-down .day-panel::after, body.brain-down .energy-panel::after { content: 'from before the brain went quiet'; position: absolute; top: var(--s-4); right: var(--s-4); padding: 2px 10px; border-radius: var(--r-pill); font-size: var(--t-xs); color: var(--warn); border: 1px solid color-mix(in oklab, var(--warn) 45%, transparent); background: var(--surface-1); }
+body.brain-down .day-panel::before, body.brain-down .energy-panel::before { content: 'From before the brain went quiet'; display: inline-block; margin-bottom: var(--s-3); padding: 2px 10px; border-radius: var(--r-pill); font-size: var(--t-xs); color: var(--warn); border: 1px solid color-mix(in oklab, var(--warn) 45%, transparent); background: var(--surface-1); }
 #shot-at[data-stale="true"] { color: var(--warn); }
 
 /* the day strip */
@@ -992,3 +992,24 @@ input::placeholder, textarea::placeholder { color: color-mix(in oklab, var(--tex
   #tab-settings .view-head { margin-bottom: var(--s-3); }
 }
 @media (max-width: 700px) { .wake { grid-template-columns: 76px 18px minmax(0, 1fr); } .wake-time span { white-space: nowrap; font-size: 12px; } }
+
+/* round 5 */
+/* the mood chart's line is neutral; each point carries its own mood's colour, keyed by the chips */
+.mood-line { stroke: var(--text-3); }
+.mood-area { fill: rgba(196, 222, 208, .05); }
+.mood-over .mood-dot { width: 12px; height: 12px; margin: -6px 0 0 -6px; background: var(--mk); border-color: var(--bg); }
+
+/* Now: the day strip leads; energy steps back */
+.energy-panel { background: transparent; border-color: var(--line); box-shadow: none; padding-top: var(--s-4); padding-bottom: var(--s-4); }
+.energy-panel h2 { color: var(--text-3); }
+.energy-panel .panel-head .note { font-size: var(--t-xs); }
+.day-panel { box-shadow: var(--e-2); }
+.day-last .shot { width: 240px; }
+.day-last .shot-open { position: relative; }
+.day-last .shot-open::after { content: 'Open full size'; position: absolute; right: 6px; bottom: 6px; padding: 2px 8px; border-radius: var(--r-pill); font-size: 12px; color: var(--text); background: rgba(8, 12, 11, .8); }
+@media (max-width: 700px) { .day-last { grid-template-columns: minmax(0, 1fr); } .day-last .shot { width: 100%; } }
+/* the brain's empty note shows on every size; search and the list/map switch wait for data */
+#tab-brain.no-brain .graph-wrap { display: block !important; }
+#tab-brain.no-brain .brain-view, #tab-brain.no-brain .search { display: none !important; }
+.strip-legend > span { display: inline-flex; align-items: center; gap: var(--s-1); margin-right: var(--s-2); }
+.strip-legend > span i { margin-left: 0; }

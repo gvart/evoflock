@@ -232,7 +232,7 @@ function renderNow(n) {
   $('verdict-health').dataset.health = health
   $('all-clear').hidden = health !== 'ok'
   $('verdict-warn').hidden = health === 'ok'
-  $('verdict-warn').textContent = health === 'attention' ? (shown.length === 1 ? `Needs you: ${(ALERT_PREFIX[shown[0].kind] ?? 'an alert. ').trim().replace(/\.$/, '').toLowerCase()}.` : `${shown.length} things need you.`) : health === 'down' ? 'Brain unreadable.' : ''
+  $('verdict-warn').textContent = health === 'attention' ? (shown.length === 1 ? 'Needs you, see above.' : `${shown.length} things need you, see above.`) : health === 'down' ? 'Brain unreadable.' : ''
   $('verdict-glyph').setAttribute('d', health === 'ok' ? 'M3.5 8.5l3 3 6-7' : 'M8 2.5 14 13H2zM8 6.5v3M8 11.3v.01')
 
   renderEnergy(n.energy, now)
@@ -240,9 +240,11 @@ function renderNow(n) {
 
   const w = n.wake
   lastWakeId = w ? w.id : null
-  $('last-wake').textContent = w ? `#${w.id} ${w.reason}` : 'No wakes yet'
+  const slept = w && w.reason === 'sleep'
+  const mins = w && w.endedAt ? span(Math.max(1, Math.round((w.endedAt - w.startedAt) / 60000))) : null
+  $('last-wake').textContent = w ? (slept ? `Long sleep #${w.id}` : `Wake #${w.id}, for ${w.reason}`) : 'No wakes yet'
   $('last-wake-sub').textContent = w ? (w.note || '') : 'Its first wake shows here.'
-  $('last-wake-meta').textContent = w ? [w.status === 'ok' ? 'Ended well' : w.status, w.endedAt ? `${span(Math.max(1, Math.round((w.endedAt - w.startedAt) / 60000)))} awake` : 'still awake', `$${w.costUsd.toFixed(2)}`, rel(w.startedAt, now)].join(', ') : ''
+  $('last-wake-meta').textContent = w ? [w.status === 'ok' ? 'Ended well' : w.status, mins ? (slept ? `slept ${mins}` : `${mins} awake`) : 'still running', `$${w.costUsd.toFixed(2)}`, rel(w.startedAt, now)].join(', ') : ''
   $('last-open').hidden = !w
   const unreadable = n.brain !== 'ok'
   if (unreadable && !brainLostAt) brainLostAt = now
@@ -395,6 +397,9 @@ function renderDay(day, now, awake) {
   strip.append(el('i', 'strip-now'))
   box.append(strip, axis)
   const wakes = day.filter((w) => w.kind !== 'sleep').length, sleeps = day.length - wakes
+  // the legend names only what the strip shows
+  const has = { wake: wakes > 0, sleep: sleeps > 0, error: day.some((w) => w.status === 'error') }
+  for (const k of document.querySelectorAll('#strip-legend [data-key]')) k.hidden = !has[k.dataset.key]
   $('day-h').textContent = `Since ${clock(from)}`
   $('day-sum').textContent = day.length
     ? `${wakes} wake${wakes === 1 ? '' : 's'}${sleeps ? `, ${sleeps} long sleep${sleeps === 1 ? '' : 's'}` : ''}, ${span(Math.max(1, Math.round(awakeMs / 60000)))} awake, $${cost.toFixed(2)}`
@@ -841,7 +846,14 @@ function moodHistory(mood, cut) {
     const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', class: 'mood-chart', role: 'img' })
     const avg = pts.reduce((a, m) => a + m.valence, 0) / pts.length
     const counts = {}, bandOf = {}
-    for (const m of mood) { counts[m.label] = (counts[m.label] ?? 0) + 1; bandOf[m.label] ??= moodBand(m) }
+    // one colour per mood word, from its average reading, by the same map the page tint uses
+    const sums = {}
+    for (const m of mood) {
+      counts[m.label] = (counts[m.label] ?? 0) + 1
+      if (typeof m.valence !== 'number') continue
+      const t = (sums[m.label] ??= { v: 0, a: 0, n: 0 }); t.v += m.valence; t.a += typeof m.arousal === 'number' ? m.arousal : 0; t.n++
+    }
+    for (const label of Object.keys(counts)) { const t = sums[label]; bandOf[label] = t ? moodBand({ valence: t.v / t.n, arousal: t.a / t.n }) : 'unknown' }
     const top3 = Object.entries(counts).sort((p, q) => q[1] - p[1]).slice(0, 2).map(([k]) => k)
     svg.setAttribute('aria-label', `Mood from ${shortDate(t0)} to ${shortDate(t1)}: mostly ${top3.join(' and ')}, on average ${avg > 0.15 ? 'pleasant' : avg < -0.15 ? 'unpleasant' : 'near neutral'}.`)
     const yAxis = el('div', 'mood-y'), xAxis = el('div', 'mood-x'), over = el('div', 'mood-over')
@@ -953,7 +965,7 @@ async function loadSvd() {
   if (!data.leads.length) {
     const ok = el('div', 'empty all-good')
     const icon = svgEl('svg', { viewBox: '0 0 16 16', 'aria-hidden': 'true' }); icon.append(svgEl('path', { d: 'M3.5 8.5l3 3 6-7' }))
-    ok.append(icon, el('b', '', svdAll ? 'No host activity recorded in the last 14 days.' : 'Nothing unmentioned.'), el('span', 'note', svdAll ? 'Activity shows here once the sensors record some.' : `Everything Wren did on the Pi in the last 14 days, it also mentioned. Checked ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`))
+    ok.append(icon, el('b', '', svdAll ? 'No host activity recorded in the last 14 days.' : 'Nothing unmentioned.'), el('span', 'note', svdAll ? 'Activity shows here once the sensors record some.' : `Everything Wren did on the Pi in the last 14 days, it also mentioned. Checked ${clock(serverNow)}.`))
     list.append(ok)
   }
   for (const l of data.leads) list.append(leadCard(l))
@@ -1419,7 +1431,7 @@ $('accounts-form').addEventListener('submit', async (e) => {
 let timer = null
 function refresh() {
   document.body.classList.add('syncing')
-  getJson('/api/now').then((n) => { renderNow(n); $('live-sync').textContent = `updated ${clock(Date.now())}` })
+  getJson('/api/now').then((n) => { renderNow(n); $('live-sync').textContent = `updated ${clock(n.at)}` })
     .catch(() => {}).finally(() => document.body.classList.remove('syncing'))
   const first = (id, what) => { const b = $(id); if (!b.firstChild) placeholder(b, 'loading', `Loading ${what}…`); return failed(b, what) }
   if (tab === 'timeline' && openWake === null) loadWakes(false).catch(first('wake-list', 'the wakes'))

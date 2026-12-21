@@ -62,10 +62,10 @@
       <section class="panel day-panel" aria-labelledby="day-h">
         <div class="panel-head"><h2 id="day-h">Recent wakes</h2><span id="day-sum" class="note"></span></div>
         <div id="day-strip" class="day-strip"></div>
-        <p class="strip-legend" aria-hidden="true"><i class="key-wake"></i>wake <i class="key-sleep"></i>long sleep <i class="key-error"></i>ended badly <i class="key-now"></i>now</p>
+        <p id="strip-legend" class="strip-legend" aria-hidden="true"><span data-key="wake"><i class="key-wake"></i>wake</span> <span data-key="sleep"><i class="key-sleep"></i>long sleep</span> <span data-key="error"><i class="key-error"></i>ended badly</span> <span><i class="key-now"></i>now</span></p>
         <div class="day-last">
           <section class="last-panel" aria-labelledby="last-h">
-            <div class="last-head"><h3 id="last-h">Last wake</h3><p id="last-wake-meta" class="note"></p></div>
+            <div class="last-head"><h3 id="last-h">Last activity</h3><p id="last-wake-meta" class="note"></p></div>
             <p id="last-wake" class="voice-title"></p>
             <p id="last-wake-sub" class="voice"></p>
             <button type="button" id="last-open" class="link" hidden>Open in timeline</button>
