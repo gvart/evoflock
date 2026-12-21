@@ -5,7 +5,7 @@
 #   sudo bash <stage>/deploy/update-keeper.sh <stage>
 #
 # Same copy to /opt/keeper as install.sh (same owner and modes), then restarts the keeper
-# services. Touches nothing in /var/lib/creature.
+# services and records an owner-update note. Touches nothing in /var/lib/creature.
 set -euo pipefail
 
 [[ $EUID -eq 0 ]] || { echo "run as root (sudo)" >&2; exit 1; }
@@ -17,5 +17,8 @@ install -d -m 0750 -o root -g keeper /opt/keeper
 rsync -a --delete --chown=root:keeper --chmod=D0750,F0640 \
   --exclude node_modules/ --exclude test/ --exclude test-results/ \
   "$stage/keeper/" /opt/keeper/
-systemctl restart keeper-recorder keeper-web keeper-helper
+units=(keeper-recorder keeper-web keeper-helper)
+[[ -f /etc/systemd/system/keeper-sensors.service ]] && units+=(keeper-sensors)
+systemctl restart "${units[@]}"
+runuser -u keeper -- env KEEPER_DATA=/var/lib/keeper node /opt/keeper/src/note.ts owner-update "keeper update"
 echo "keeper updated"

@@ -33,7 +33,8 @@ RestrictRealtime=yes
 RestrictNamespaces=yes
 LockPersonality=yes
 SystemCallArchitectures=native
-UMask=0077
+# 0027, not 0077: it also writes events.db, whose -wal and -shm the mirror account reads by group.
+UMask=0027
 # Netlink for ss and unix sockets for systemctl only; no IP sockets.
 RestrictAddressFamilies=AF_UNIX AF_NETLINK
 IPAddressDeny=any

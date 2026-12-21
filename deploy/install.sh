@@ -144,15 +144,18 @@ as_creature install -d -m 0755 /home/creature/.config/autostart
 sed "s|@CHROMIUM@|$chromium_bin|" "$stage/deploy/kiosk/creature-face.desktop.in" \
   | as_creature tee /home/creature/.config/autostart/creature-face.desktop >/dev/null
 
+say "host"
+bash "$stage/deploy/upgrade-host.sh" "$stage"
+
 say "services"
-for u in creature keeper-recorder keeper-helper keeper-web; do
+for u in creature keeper-recorder keeper-helper keeper-web keeper-sensors; do
   install -m 0644 "$stage/deploy/systemd/$u.service" "/etc/systemd/system/$u.service"
 done
 install -m 0750 -o root -g root "$stage/deploy/update-engine.sh" /usr/local/sbin/update-engine
 install -m 0750 -o root -g root "$stage/deploy/birth-check.sh" /usr/local/sbin/birth-check
 systemctl daemon-reload
-systemctl enable --now keeper-helper keeper-recorder keeper-web
-systemctl restart keeper-helper keeper-recorder keeper-web
+systemctl enable --now keeper-helper keeper-recorder keeper-web keeper-sensors
+systemctl restart keeper-helper keeper-recorder keeper-web keeper-sensors
 
 say "done"
 scale=$(node -e 'try { console.log(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).utilizationScale ?? "") } catch { console.log("") }' /var/lib/creature/config.json)
