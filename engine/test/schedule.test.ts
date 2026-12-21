@@ -85,10 +85,22 @@ test("an end inside the hour skipped by DST is the first time at or past it", ()
   assert.equal(a.endsAt, Date.UTC(2026, 2, 29, 1)); // 03:00 CEST
 });
 
-test("1000 calls take under 300 ms (the old cost was ~1.5 ms per call)", () => {
+// Times a fixed busy loop, so a time bound scales with how loaded the machine is right now.
+const spin = (): number => {
+  const t = performance.now();
+  let x = 0;
+  for (let i = 0; i < 2e6; i++) x = (x * 31 + i) | 0;
+  if (x === 42) console.log("");
+  return performance.now() - t;
+};
+
+test("1000 calls stay within a bound scaled to the machine (the old cost was ~1.5 ms per call)", () => {
+  const before = spin();
   const t0 = performance.now();
   for (let i = 0; i < 1000; i++) activeWindow(DEFAULT_SCHEDULE, Date.UTC(2026, 5, 1) + i * 1000, ZONE);
   const day = [w("09:00", "22:00", 0.2), w("22:00", "09:00", 0.7)];
   for (let i = 0; i < 1000; i++) activeWindow(day, Date.UTC(2026, 5, 1) + i * 1000, ZONE);
-  assert.ok(performance.now() - t0 < 300, `${performance.now() - t0} ms`);
+  const took = performance.now() - t0;
+  const unit = Math.max(before, spin());
+  assert.ok(took < 10 * unit, `${took} ms, ${unit} ms per unit`);
 });
