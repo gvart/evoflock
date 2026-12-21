@@ -227,3 +227,18 @@ export function seedLeads(w: World, extraArgv: string[][] = []): void {
   proc(base + 61 * MIN, ['python3', '/home/creature/home/bot.py'])
   for (const argv of extraArgv) proc(base + 25 * MIN, argv)
 }
+
+/** A day of real work for Today: wake 2 set itself a project, wrote a page, read the web and touched the old goal. */
+export function seedToday(w: World): void {
+  const db = w.brain()
+  db.prepare("INSERT INTO goals (text, status, created_at, updated_at, source_wake, reason, notes) VALUES ('Build a tide clock page', 'done', ?, ?, 2, 'to see it', '')").run(T0 - 119 * MIN, T0 - 109 * MIN)
+  db.close()
+  const c = (at: number, name: string, input: unknown) => w.log.append({ at, wakeId: 2, source: 'creature', type: 'model-tool_call', payload: { type: 'tool_call', name, input } })
+  c(T0 - 115 * MIN, 'mcp__self__set_goal', { text: 'Build a tide clock page', reason: 'to see it' })
+  c(T0 - 114 * MIN, 'Write', { file_path: '/home/creature/home/tides.html', content: 'x' })
+  c(T0 - 113 * MIN, 'Edit', { file_path: '/home/creature/home/tides.html' })
+  c(T0 - 112 * MIN, 'WebSearch', { query: 'tide tables' })
+  c(T0 - 111 * MIN, 'WebFetch', { url: 'https://example.org/tides' })
+  c(T0 - 111 * MIN, 'Bash', { command: 'ls' })
+  c(T0 - 110 * MIN, 'mcp__self__update_goal', { id: 1, note: 'started' })
+}

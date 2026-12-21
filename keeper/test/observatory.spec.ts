@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { createBrain, CREATURE_UID, makeWorld, PASSWORD, seedLeads, T0, type World } from './fixtures/seed.ts'
+import { createBrain, CREATURE_UID, makeWorld, PASSWORD, seedLeads, seedToday, T0, type World } from './fixtures/seed.ts'
 
 async function open(page: Page, w: World): Promise<void> {
   await page.goto(w.base)
@@ -1171,5 +1171,29 @@ test('on a phone, the bottom bar never covers the last control of a page', async
       const [b, bar] = await page.evaluate((sel) => [document.querySelector(sel)!.getBoundingClientRect().bottom, document.querySelector('nav.tabs')!.getBoundingClientRect().top], last)
       expect(b, name).toBeLessThanOrEqual(bar)
     }
+  } finally { await w.close() }
+})
+
+test('Now shows Today: projects and what each wake did, in plain sentences', async ({ page }) => {
+  const w = await makeWorld()
+  seedToday(w)
+  try {
+    await page.clock.setFixedTime(T0)
+    await open(page, w)
+    const projects = page.locator('#projects > li')
+    await expect(projects).toHaveCount(2)
+    await expect(projects.first()).toContainText('Build a tide clock page')
+    await expect(projects.first()).toContainText('done')
+    await expect(projects.nth(1)).toContainText('Understand the tides')
+    await expect(projects.nth(1)).toContainText('working on it')
+    await expect(page.locator('#today-wakes > li')).toHaveCount(3)
+    const two = page.locator('#today-wakes > li[data-wake="2"]')
+    await expect(two).toContainText('awake 12 min')
+    await expect(two).toContainText('Worked on: Build a tide clock page; Understand the tides.')
+    await expect(two).toContainText('It used 8 tools, wrote 1 file and looked up 2 things on the web.')
+    await expect(two).toContainText('Files: /home/creature/home/tides.html')
+    await expect(two).toContainText('Its note: \u201CRead about tide tables. Wondering how the moon decides.\u201D')
+    await expect(page.locator('#today-wakes > li[data-wake="3"]')).toContainText('It said: \u201CTide tables.\u201D')
+    await expect(page.locator('#today-sum')).toHaveText('3 wakes in the last day')
   } finally { await w.close() }
 })

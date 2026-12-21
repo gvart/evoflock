@@ -406,6 +406,46 @@ function renderDay(day, now, awake) {
     : awake ? 'Awake now' : 'No wakes in the last day'
 }
 
+// ---- today: projects, and what each wake of the last day did
+function wakeSentence(w) {
+  const parts = []
+  if (w.tools) parts.push(`used ${plural(w.tools, 'tool')}`)
+  if (w.filesTotal) parts.push(`wrote ${plural(w.filesTotal, 'file')}`)
+  if (w.web) parts.push(`looked up ${plural(w.web, 'thing')} on the web`)
+  if (w.said.length) parts.push(`said ${plural(w.said.length, 'thing')} to you`)
+  if (!parts.length) return 'It did nothing it could show.'
+  const last = parts.pop()
+  return `It ${parts.length ? `${parts.join(', ')} and ${last}` : last}.`
+}
+function renderToday(t, now) {
+  const pl = $('projects'), wl = $('today-wakes')
+  clear(pl); clear(wl)
+  if (t.brain !== 'ok') { pl.append(el('li', 'empty', 'Its memory cannot be read right now.')); return }
+  if (!t.projects.length) pl.append(el('li', 'empty', 'No projects yet. They appear when Wren sets itself a goal.'))
+  for (const p of t.projects) {
+    const li = el('li')
+    const head = el('div', 'did', p.text)
+    head.append(el('span', 'tag project-status', p.status === 'active' ? 'working on it' : p.status === 'done' ? 'done' : 'dropped'))
+    li.append(head, el('div', 'when', `Last touched ${rel(p.lastTouched, now)}.`))
+    pl.append(li)
+  }
+  if (!t.wakes.length) wl.append(el('li', 'empty', 'No wakes in the last day.'))
+  for (const w of t.wakes) {
+    const li = el('li')
+    li.dataset.wake = w.id
+    const mins = Math.max(1, Math.round(w.lengthMs / 60000))
+    li.append(el('div', 'when', `${clock(w.startedAt)}, ${w.endedAt === null ? `awake for ${span(mins)} so far` : `awake ${span(mins)}`}`))
+    if (w.goals.length) li.append(el('div', 'did', `Worked on: ${w.goals.join('; ')}.`))
+    li.append(el('div', 'did', wakeSentence(w)))
+    if (w.files.length) li.append(el('div', 'files', `Files: ${w.files.join(', ')}${w.filesTotal > w.files.length ? `, and ${w.filesTotal - w.files.length} more` : ''}`))
+    for (const x of w.said) li.append(el('div', 'own', `It said: \u201C${x}\u201D`))
+    if (w.note) li.append(el('div', 'own', `Its note: \u201C${w.note}\u201D`))
+    wl.append(li)
+  }
+  const n = t.wakes.length
+  $('today-sum').textContent = n ? `${plural(n, 'wake')} in the last day` : ''
+}
+
 // ---- timeline
 function dayName(ms) {
   const d = new Date(ms), t = new Date(nowAt ?? Date.now())
@@ -1433,6 +1473,7 @@ function refresh() {
   document.body.classList.add('syncing')
   getJson('/api/now').then((n) => { renderNow(n); $('live-sync').textContent = `updated ${clock(n.at)}` })
     .catch(() => {}).finally(() => document.body.classList.remove('syncing'))
+  if (tab === 'now') getJson('/api/today').then((t) => renderToday(t, t.at)).catch(() => {})
   const first = (id, what) => { const b = $(id); if (!b.firstChild) placeholder(b, 'loading', `Loading ${what}…`); return failed(b, what) }
   if (tab === 'timeline' && openWake === null) loadWakes(false).catch(first('wake-list', 'the wakes'))
   if (tab === 'timeline' && openWake !== null) openStream({ id: openWake }).catch(() => {})

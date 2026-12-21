@@ -13,7 +13,7 @@ export type Settings = {
 export const DEFAULTS: Settings = {
   schedule: [{ start: '00:00', end: '00:00', share: 1, maxWakeMinutes: 60 }],
   weeklyShare: 0.5, fiveHourReserve: 0.7, weeklyReserve: 0.85,
-  models: { routine: 'sonnet', deep: 'opus' }, nightStartHour: 22, nightEndHour: 6,
+  models: { routine: 'opus', deep: 'opus' }, nightStartHour: 22, nightEndHour: 6,
 }
 export const KEYS = Object.keys(DEFAULTS) as (keyof Settings)[]
 const MODELS: readonly string[] = ['haiku', 'sonnet', 'opus']

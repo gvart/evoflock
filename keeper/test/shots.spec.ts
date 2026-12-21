@@ -2,7 +2,7 @@
 // test-results/ui-shots/, which is not committed. The checks here are only that each view rendered
 // without a console error (a CSP violation shows as one).
 import { test, expect, type Page } from '@playwright/test'
-import { makeWorld, PASSWORD, seedLeads, CREATURE_UID, T0, type World } from './fixtures/seed.ts'
+import { makeWorld, PASSWORD, seedLeads, seedToday, CREATURE_UID, T0, type World } from './fixtures/seed.ts'
 
 const DIR = 'test-results/ui-shots'
 const TABS = ['now', 'timeline', 'talk', 'brain', 'self', 'origins', 'saidvsdid', 'controls', 'settings', 'accounts']
@@ -21,6 +21,7 @@ async function open(page: Page, w: World): Promise<string[]> {
 for (const [size, viewport] of Object.entries(SIZES)) {
   test(`every view renders cleanly: ${size}`, async ({ browser }) => {
     const w = await makeWorld({ settings: true })
+    seedToday(w)
     const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2, reducedMotion: 'reduce', timezoneId: 'Europe/Berlin' })
     const page = await ctx.newPage(); await page.clock.setFixedTime(T0) // the browser's now is the server's now
     try {

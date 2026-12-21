@@ -1013,3 +1013,14 @@ input::placeholder, textarea::placeholder { color: color-mix(in oklab, var(--tex
 #tab-brain.no-brain .brain-view, #tab-brain.no-brain .search { display: none !important; }
 .strip-legend > span { display: inline-flex; align-items: center; gap: var(--s-1); margin-right: var(--s-2); }
 .strip-legend > span i { margin-left: 0; }
+
+/* Today: projects and what each wake of the last day did, in plain sentences */
+.today-h { font-size: var(--t-sm); font-weight: 600; color: var(--text-2); margin: 0 0 var(--s-2); }
+.today-list { list-style: none; margin: 0; padding: 0; }
+.today-list > li { padding: var(--s-3) 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.today-list > li:first-child { border-top: 0; }
+.today-list .when { color: var(--text-2); font-size: var(--t-sm); }
+.today-list .did { color: var(--text); margin-top: var(--s-1); }
+.today-list .own { font-family: var(--serif); color: var(--text); margin-top: var(--s-1); }
+.today-list .files { color: var(--text-2); font-size: var(--t-sm); margin-top: var(--s-1); }
+.project-status { margin-left: var(--s-2); }

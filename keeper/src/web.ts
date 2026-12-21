@@ -53,6 +53,9 @@ const LIST_CAP = 100
 const MOOD_ROWS = 500
 const DAY_WAKES = 200
 const VOICE_CAP = 300
+const TODAY_PROJECTS = 30
+const TODAY_FILES = 20 // file names listed per wake; the count covers all
+const FILE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
 const TEXT_CAP = 1000
 const MIN = 60_000
 const DAY = 86_400_000
@@ -475,6 +478,55 @@ export function startWeb(o: WebOptions): Promise<Web> {
     }
   }
 
+  /** Today: its projects (goals) and, for each wake of the last day, what it did, counted from its tool calls. */
+  function todayView() {
+    type W = { id: number; reason: string; started_at: number; ended_at: number | null; status: string; note: string | null }
+    const b = brain((db) => {
+      const projects = (db.prepare(`SELECT id, substr(text, 1, ${VOICE_CAP}) AS text, status, COALESCE(updated_at, created_at) AS lastTouched FROM goals ORDER BY lastTouched DESC, id DESC LIMIT ?`)
+        .all(TODAY_PROJECTS) as { id: number; text: string; status: string; lastTouched: number }[]).map((r) => ({ ...r }))
+      const goalText = new Map((db.prepare('SELECT id, text FROM goals').all() as { id: number; text: string }[]).map((g) => [g.id, g.text]))
+      const wakes = db.prepare("SELECT id, reason, started_at, ended_at, status, note FROM wakes WHERE COALESCE(kind, 'wake') = 'wake' AND (started_at >= ? OR ended_at IS NULL OR ended_at >= ?) ORDER BY id DESC LIMIT ?")
+        .all(now() - DAY, now() - DAY, DAY_WAKES) as W[]
+      return { projects, goalText, wakes }
+    })
+    if (!b) return { brain: 'unavailable', projects: [], wakes: [], at: now() }
+    const calls = new Map<number, { name: string; input: Record<string, unknown> }[]>()
+    if (b.wakes.length) {
+      const rows = o.log.db.prepare(
+        `SELECT wake_id AS id, payload FROM events WHERE type = 'model-tool_call' AND wake_id IN (${b.wakes.map(() => '?').join(',')}) ORDER BY seq`,
+      ).all(...b.wakes.map((w) => w.id)) as { id: number; payload: string }[]
+      for (const r of rows) {
+        const p = obj(parseJson(r.payload))
+        const name = String(p.name ?? '?').replace(/^mcp__[^_]+__/, '')
+        calls.set(r.id, [...(calls.get(r.id) ?? []), { name, input: obj(p.input) }])
+      }
+    }
+    const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null)
+    return {
+      brain: 'ok',
+      at: now(),
+      projects: b.projects,
+      wakes: b.wakes.map((w) => {
+        const cs = calls.get(w.id) ?? []
+        const goals: string[] = [], files: string[] = [], said: string[] = []
+        let web = 0
+        for (const c of cs) {
+          const goal = c.name === 'set_goal' ? str(c.input.text) : c.name === 'update_goal' ? (b.goalText.get(Number(c.input.id)) ?? null) : null
+          if (goal && !goals.includes(goal)) goals.push(goal.slice(0, VOICE_CAP))
+          const file = FILE_TOOLS.has(c.name) ? str(c.input.file_path) ?? str(c.input.notebook_path) : null
+          if (file && !files.includes(file)) files.push(file)
+          if (c.name === 'WebSearch' || c.name === 'WebFetch') web++
+          const t = c.name === 'say' ? str(c.input.text) : null
+          if (t) said.push(t.slice(0, VOICE_CAP))
+        }
+        return {
+          id: w.id, reason: w.reason, status: w.status, startedAt: w.started_at, endedAt: w.ended_at,
+          lengthMs: (w.ended_at ?? now()) - w.started_at, note: w.note, goals, tools: cs.length, files: files.slice(0, TODAY_FILES), filesTotal: files.length, web, said,
+        }
+      }),
+    }
+  }
+
   function wakesView(before: number) {
     type WakeRow = { id: number; reason: string; started_at: number; ended_at: number | null; status: string; cost_usd: number; note: string | null; kind?: string }
     const rows = brain((db) => {
@@ -798,6 +850,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
       const om = /^\/api\/brain\/nodes\/(\d+)\/origin$/.exec(path)
       if (om) { const r = originView(Number(om[1])); return json(res, r.status, r.body) }
       if (path === '/api/self') return json(res, 200, selfView())
+      if (path === '/api/today') return json(res, 200, todayView())
       if (path === '/api/origins') return json(res, 200, originsView())
       if (path === '/api/saidvsdid') {
         const d = Math.floor(Number(url.searchParams.get('days') ?? 14))

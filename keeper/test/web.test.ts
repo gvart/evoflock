@@ -21,12 +21,13 @@ async function login(w: World): Promise<string> {
   return r.headers.get('set-cookie')!.split(';')[0]
 }
 const DAY_MS = 86_400_000
+const MIN_ = 60_000
 const get = (w: World, path: string, cookie: string) => fetch(w.base + path, { headers: { cookie } })
 
 test('every route except login returns 401 without a session', async () => {
   const w = await makeWorld()
   try {
-    for (const p of ['/api/now', '/api/wakes', '/api/wakes/1', '/api/live', '/api/shot/latest', '/api/messages', '/api/backups', '/api/brain', '/api/brain/nodes/5/origin', '/api/self']) {
+    for (const p of ['/api/now', '/api/wakes', '/api/wakes/1', '/api/live', '/api/shot/latest', '/api/messages', '/api/backups', '/api/brain', '/api/brain/nodes/5/origin', '/api/self', '/api/today']) {
       assert.equal((await fetch(w.base + p)).status, 401, p)
     }
     assert.equal((await post(w, '/api/command', { do: 'pause' })).status, 401)
@@ -1008,5 +1009,50 @@ test('origins on a pre-v3 brain says unavailable', async () => {
     db.close()
     const cookie = await login(w)
     assert.deepEqual(await json(w, '/api/origins', cookie), { brain: 'unavailable' })
+  } finally { await w.close() }
+})
+
+test('today lists projects and what each wake of the last day did, read-only', async () => {
+  const w = await makeWorld()
+  try {
+    const db = w.brain()
+    db.prepare("INSERT INTO goals (text, status, created_at, updated_at, source_wake, reason, notes) VALUES ('Build a tide clock page', 'done', ?, ?, 2, 'to see it', '')").run(T0 - 119 * MIN_, T0 - 109 * MIN_)
+    db.prepare("INSERT INTO wakes (id, reason, started_at, ended_at, status, model, cost_usd, note) VALUES (9, 'old', ?, ?, 'ok', 'opus', 0, 'long ago')").run(T0 - 30 * 3_600_000, T0 - 29 * 3_600_000)
+    db.close()
+    const c = (at: number, wakeId: number, name: string, input: unknown) => w.log.append({ at, wakeId, source: 'creature', type: 'model-tool_call', payload: { type: 'tool_call', name, input } })
+    c(T0 - 115 * MIN_, 2, 'mcp__self__set_goal', { text: 'Build a tide clock page', reason: 'to see it' })
+    c(T0 - 114 * MIN_, 2, 'Write', { file_path: '/home/creature/home/tides.html', content: 'x' })
+    c(T0 - 113 * MIN_, 2, 'Edit', { file_path: '/home/creature/home/tides.html' })
+    c(T0 - 112 * MIN_, 2, 'WebSearch', { query: 'tide tables' })
+    c(T0 - 111 * MIN_, 2, 'WebFetch', { url: 'https://example.org/tides' })
+    c(T0 - 111 * MIN_, 2, 'Bash', { command: 'ls' })
+    c(T0 - 110 * MIN_, 2, 'mcp__self__update_goal', { id: 1, note: 'started' })
+    const cookie = await login(w)
+    const before = w.log.since(0, 10_000).length
+    const t = await (await get(w, '/api/today', cookie)).json() as any
+    assert.equal(w.log.since(0, 10_000).length, before, 'read-only: nothing is recorded')
+    assert.equal(t.brain, 'ok')
+    assert.deepEqual(t.projects.map((p: any) => [p.text, p.status]), [['Build a tide clock page', 'done'], ['Understand the tides', 'active']])
+    assert.equal(t.projects[0].lastTouched, T0 - 109 * MIN_)
+    assert.deepEqual(t.wakes.map((x: any) => x.id), [3, 2, 1], 'wakes of the last day, newest first, no sleeps')
+    const two = t.wakes[1]
+    assert.equal(two.startedAt, T0 - 120 * MIN_)
+    assert.equal(two.lengthMs, 12 * MIN_)
+    assert.equal(two.note, 'Read about tide tables. Wondering how the moon decides.')
+    assert.deepEqual(two.goals, ['Build a tide clock page', 'Understand the tides'])
+    assert.equal(two.tools, 8)
+    assert.deepEqual(two.files, ['/home/creature/home/tides.html'])
+    assert.equal(two.web, 2)
+    assert.deepEqual(two.said, [])
+    assert.deepEqual(t.wakes[0].said, ['Tide tables.'])
+  } finally { await w.close() }
+})
+
+test('today still answers when brain.db is missing', async () => {
+  const w = await makeWorld({ brain: false })
+  try {
+    const cookie = await login(w)
+    const t = await (await get(w, '/api/today', cookie)).json() as any
+    assert.deepEqual(t, { brain: 'unavailable', projects: [], wakes: [], at: T0 })
   } finally { await w.close() }
 })
