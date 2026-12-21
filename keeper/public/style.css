@@ -3,7 +3,7 @@
    - mood (body[data-mood] → --mood) tints only the creature: the orb, the hero's mood word, the page glow and mood charts;
    - function (--accent, --ok, --warn, --danger, --muted) is fixed, so a control or a risk looks the same whatever Wren feels.
    Wren's own words are set in a serif; everything the keeper measures is in the sans. */
-@property --mood { syntax: '<color>'; inherits: true; initial-value: #7cc4b4; }
+@property --mood { syntax: '<color>'; inherits: true; initial-value: #6ec6d0; }
 
 :root {
   /* surfaces */
@@ -16,7 +16,9 @@
   --ok: #82cc9f; --ok-soft: rgba(130, 204, 159, .14);
   --warn: #f2a457; --warn-soft: rgba(242, 164, 87, .13);
   --danger: #f07f6f; --danger-soft: rgba(240, 127, 111, .12);
-  --muted: #8e9c96;
+  --muted: #95a39d;
+  /* mood: violet, teal and indigo hues only, so a feeling never reads as a status or the brand */
+  --m-bright: #c7a3f5; --m-content: #6fd0c4; --m-calm: #6ec6d0; --m-tense: #b48cf0; --m-low: #8b97e6; --m-unknown: #9aa39f;
   /* data: categories that are not mood and not status */
   --k-episode: #8fb6dd; --k-belief: #e6b964; --k-fact: #b7a4e0; --k-goal: #82cc9f; --k-sleep: #b7a4e0; --k-wake: #cfe0d8;
   /* space: a 4px grid */
@@ -38,13 +40,13 @@
   color-scheme: dark;
 }
 /* the mood hue lives on body; only creature visuals read it */
-body { --mood: #7cc4b4; --glow: color-mix(in oklab, var(--mood) 26%, transparent); transition: --mood 2s ease; }
-body[data-mood="bright"] { --mood: #f2c66d; }
-body[data-mood="content"] { --mood: #93d6a4; }
-body[data-mood="calm"] { --mood: #7cc4b4; }
-body[data-mood="tense"] { --mood: #ef8f78; }
-body[data-mood="low"] { --mood: #95a3c4; }
-body[data-mood="unknown"] { --mood: #9aa39f; }
+body { --mood: var(--m-calm); --glow: color-mix(in oklab, var(--mood) 26%, transparent); transition: --mood 2s ease; }
+body[data-mood="bright"] { --mood: var(--m-bright); }
+body[data-mood="content"] { --mood: var(--m-content); }
+body[data-mood="calm"] { --mood: var(--m-calm); }
+body[data-mood="tense"] { --mood: var(--m-tense); }
+body[data-mood="low"] { --mood: var(--m-low); }
+body[data-mood="unknown"] { --mood: var(--m-unknown); }
 body[data-state="awake"] { --breath: 4.5s; }
 body[data-state="rest"] { --breath: 10s; }
 
@@ -238,7 +240,8 @@ body[data-state="rest"] .being i:nth-child(2) { filter: saturate(.8) brightness(
 .state.changed, .verdict.changed { animation: settle 900ms var(--ease) both; }
 @keyframes settle { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 /* while the brain is unreadable, what predates the outage steps back */
-body.brain-down .voice-now, body.brain-down .now-secondary, body.brain-down .day-panel, body.brain-down .energy-panel { opacity: .5; }
+body.brain-down .day-panel, body.brain-down .energy-panel { position: relative; }
+body.brain-down .day-panel::after, body.brain-down .energy-panel::after { content: 'from before the brain went quiet'; position: absolute; top: var(--s-4); right: var(--s-4); padding: 2px 10px; border-radius: var(--r-pill); font-size: var(--t-xs); color: var(--warn); border: 1px solid color-mix(in oklab, var(--warn) 45%, transparent); background: var(--surface-1); }
 #shot-at[data-stale="true"] { color: var(--warn); }
 
 /* the day strip */
@@ -845,3 +848,147 @@ html.paused *, html.paused *::before, html.paused *::after { animation-play-stat
 #tab-brain.no-brain .graph { display: none; }
 #tab-brain.no-brain #graph-note { padding: var(--s-6) var(--s-4); text-align: center; border: 1px dashed var(--line-2); border-radius: var(--r-m); font-size: var(--t-md); }
 @media (max-width: 700px) { .wake { grid-template-columns: 70px 18px minmax(0, 1fr); } .wake-time { padding-right: 6px; } .wake-time b { font-size: 12.5px; } .day-h { margin-left: 88px; } }
+
+/* ================= round 4 ================= */
+
+/* status is a shape as well as a colour: a tick for good, a cross for bad */
+.wake-meta .status::before { content: '\2713'; width: auto; height: auto; border-radius: 0; background: none !important; margin-right: 4px; color: var(--ok); font-weight: 700; vertical-align: 0; }
+.wake-meta .status:not([data-status="ok"])::before { content: '\2022'; color: var(--muted); }
+.wake-meta .status-error::before { content: '\2715'; margin-right: 4px; font-weight: 700; }
+.wake-meta > span:last-child:not(.status):not(.status-error) { color: var(--text-3); }
+.sleep-applied { color: var(--text); font-weight: 500; }
+.sleep-line .note { color: var(--text-2); }
+
+/* the day strip says what a block is by shape, not by colour alone */
+.strip-wake.is-sleep, .key-sleep { background: repeating-linear-gradient(135deg, var(--k-sleep) 0 3px, color-mix(in oklab, var(--k-sleep) 35%, transparent) 3px 6px); }
+.strip-wake.is-error, .key-error { background: repeating-linear-gradient(90deg, var(--danger) 0 2px, transparent 2px 4px), var(--danger-soft); outline: 1px solid var(--danger); outline-offset: -1px; }
+.strip-wake:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* Now: last wake and the screen sit under the strip they belong to */
+.day-last { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-5); align-items: start; margin-top: var(--s-4); padding-top: var(--s-4); border-top: 1px solid var(--line); }
+.last-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-3); }
+.last-head h3 { margin: 0; font-size: var(--t-xs); font-weight: 600; color: var(--text-2); }
+.last-head #last-wake-meta { margin: 0; padding: 0; font-size: var(--t-xs); }
+.last-panel { gap: 2px; }
+.last-panel .voice-title { font-size: var(--t-md); margin-top: var(--s-1); }
+.last-panel .voice { font-size: var(--t-sm); color: var(--text-2); -webkit-line-clamp: 2; }
+.last-panel #last-open { align-self: start; margin-top: var(--s-1); }
+.day-last .shot { width: 168px; display: grid; gap: var(--s-1); }
+.day-last .shot-open img { aspect-ratio: 16 / 10; max-height: none; }
+.day-last figcaption { font-size: var(--t-xs); color: var(--text-3); line-height: var(--lh-snug); }
+.shot-label { color: var(--text-2); font-weight: 600; }
+.day-last .shot-none { font-size: var(--t-xs); padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-s); text-align: center; }
+
+/* Energy: one compact row */
+.energy { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; gap: var(--s-3) var(--s-6); align-items: center; }
+.meter-value { font-size: var(--t-xl); }
+.meter-bar { margin-top: var(--s-2); height: 6px; }
+.meter-foot { margin-top: var(--s-1); }
+.own { grid-auto-flow: column; gap: var(--s-5); padding-left: var(--s-5); }
+.stat b { font-size: var(--t-lg); }
+@media (max-width: 979px) { .own { grid-column: auto; grid-auto-flow: row; border-top: 0; padding: 0 0 0 var(--s-4); border-left: 1px solid var(--line); gap: var(--s-2); } }
+@media (max-width: 700px) {
+  .energy { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-4); }
+  .own { grid-column: 1 / -1; grid-auto-flow: column; grid-template-columns: none; justify-content: start; gap: var(--s-6); padding: var(--s-3) 0 0; border-left: 0; border-top: 1px solid var(--line); }
+  .meter-foot { font-size: 12px; }
+  .day-last { grid-template-columns: minmax(0, 1fr) 104px; gap: var(--s-3); }
+  .day-last .shot { width: 104px; }
+}
+
+/* rail groups are named */
+.tabs-gap[data-label] { height: auto; background: none; margin: var(--s-4) var(--s-3) var(--s-1); padding-top: var(--s-3); border-top: 1px solid var(--line); font-size: 12px; font-weight: 600; color: var(--text-3); }
+.tabs-gap[data-label]::after { content: attr(data-label); }
+
+/* the alert does not point at the page it is already on */
+body[data-view="saidvsdid"] .alert[data-kind="unmentioned"] { display: none; }
+/* an all-clear is solid and quiet, not a dashed placeholder */
+.empty.all-good { border: 1px solid color-mix(in oklab, var(--ok) 30%, transparent); background: color-mix(in oklab, var(--ok) 6%, var(--surface-1)); }
+
+/* sliders: a 44px hit area round a visible thumb */
+input[type="range"] { min-height: var(--tap); }
+
+/* Settings: the day line names its marks */
+.now-label { position: absolute; bottom: calc(100% + 2px); left: 50%; transform: translateX(-50%); font-size: 12px; color: var(--text-2); white-space: nowrap; }
+.day-legend { margin-top: var(--s-2); }
+.key-part { background: color-mix(in oklab, var(--accent) 35%, var(--surface-3)); }
+.key-night { height: 3px !important; background: color-mix(in oklab, var(--k-sleep) 70%, transparent); }
+.status-msg:not(:empty) { display: inline-flex; gap: 6px; align-items: center; margin-top: var(--s-2); padding: 4px 12px; border-radius: var(--r-pill); color: var(--ok); background: var(--ok-soft); }
+.status-msg:not(:empty)::before { content: '\2713'; font-weight: 700; }
+
+/* Controls: Back up now is the routine action; restore lives in the chosen row */
+.backup-top { display: flex; gap: var(--s-4); align-items: center; justify-content: space-between; margin-bottom: var(--s-3); }
+.backup-top .note { margin: 0; }
+.backup-top button { flex: none; }
+.backup-list li .restore-box { padding: var(--s-2) var(--s-3) var(--s-3) 52px; }
+.restore-box .confirm { margin-top: var(--s-2); }
+@media (max-width: 700px) { .backup-top { flex-direction: column; align-items: stretch; } .backup-list li .restore-box { padding-left: var(--s-3); } .restore-box button { width: 100%; } }
+
+/* Accounts: the add form waits behind its summary */
+.acct-add { margin-top: var(--s-4); border-top: 1px solid var(--line); padding-top: var(--s-3); }
+.acct-add summary { display: inline-flex; align-items: center; min-height: var(--tap); cursor: pointer; font-weight: 600; color: var(--accent); }
+.acct-add[open] summary { color: var(--text-2); }
+input::placeholder, textarea::placeholder { color: color-mix(in oklab, var(--text-3) 75%, transparent); font-style: italic; }
+
+/* Talk: a quiet read receipt, the hint under the box */
+.talk-hint { margin: var(--s-2) 0 0; font-size: var(--t-xs); color: var(--text-3); }
+.messages .read { color: var(--text-3) !important; }
+
+/* Origins: one column, strength with its value */
+.origins-grid { grid-template-columns: minmax(0, 1fr); }
+.strength-row { display: flex; align-items: center; gap: var(--s-3); margin: var(--s-2) 0 var(--s-1); }
+.strength-row .strength { margin: 0; }
+.strength-value { font-size: var(--t-xs); color: var(--text-2); font-variant-numeric: tabular-nums; }
+
+/* Wake detail: times in a left gutter, as on the list */
+.ev .label { grid-template-columns: 64px minmax(0, 1fr) auto; }
+.ev .label time { grid-column: 1; grid-row: 1; order: -1; }
+.ev .label .ev-what { grid-column: 2; grid-row: 1; }
+.ev .label .raw-toggle { grid-column: 3; grid-row: 1; opacity: 1; border-color: var(--line); }
+.ev .label .ev-chip { grid-column: 2; margin-left: 26px; }
+.stream .body, .ev .fold { margin-left: calc(64px + var(--s-3) + 26px); }
+@media (max-width: 700px) {
+  .ev .label { grid-template-columns: 56px minmax(0, 1fr) auto; column-gap: var(--s-2); }
+  .stream .body, .ev .fold { margin-left: calc(56px + var(--s-2)); }
+}
+
+/* Login */
+.login-error:not(:empty) { margin: calc(-1 * var(--s-2)) 0 var(--s-1); padding: var(--s-2) var(--s-3); border-radius: var(--r-s); font-size: var(--t-sm); color: var(--danger); background: var(--danger-soft); border: 1px solid color-mix(in oklab, var(--danger) 35%, transparent); }
+#password[aria-invalid="true"] { border-color: var(--danger); }
+.pw-show { display: inline-flex; align-items: center; gap: 6px; }
+.pw-show svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; }
+
+/* Self: mood chart with HTML text that never shrinks */
+.mood-plot { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: 180px auto; column-gap: var(--s-3); margin-top: var(--s-2); }
+.mood-y { position: relative; min-width: 72px; font-size: 12px; color: var(--text-3); }
+.mood-y span { position: absolute; right: 0; top: var(--y); transform: translateY(-50%); white-space: nowrap; }
+.mood-area-box { position: relative; }
+.mood-area-box .mood-chart { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.mood-chart .mood-gap { fill: rgba(196, 222, 208, .05); stroke: none; opacity: 1; stroke-dasharray: none; }
+.mood-over { position: absolute; inset: 0; pointer-events: none; }
+.mood-over .mood-dot { position: absolute; left: var(--x); top: var(--y); width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--bg); border: 2px solid var(--mk, var(--mood)); pointer-events: auto; }
+.mood-gap-label { position: absolute; left: var(--x); top: 6px; transform: translateX(-50%); font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.mood-x { position: relative; height: 22px; margin-top: var(--s-1); font-size: 12px; color: var(--text-3); }
+.mood-x span { position: absolute; left: var(--x); transform: translateX(-50%); white-space: nowrap; }
+.mood-x span.first { transform: none; } .mood-x span.last { transform: translateX(-100%); }
+@media (max-width: 700px) { .mood-x span:nth-child(2), .mood-x span:nth-child(4) { display: none; } .mood-y { min-width: 56px; } }
+[data-band="bright"] { --mk: var(--m-bright); } [data-band="content"] { --mk: var(--m-content); } [data-band="calm"] { --mk: var(--m-calm); }
+[data-band="tense"] { --mk: var(--m-tense); } [data-band="low"] { --mk: var(--m-low); } [data-band="unknown"] { --mk: var(--m-unknown); }
+.mood-key { width: 8px; height: 8px; align-self: center; border-radius: 50%; background: var(--mk, var(--mood)); }
+
+/* Brain: the pips are explained, and on a phone the list comes first */
+.travel-key { margin: 2px 0 0; font-size: 12px; color: var(--text-3); }
+.brain-view { display: none; }
+@media (max-width: 979px) {
+  .brain-view { display: inline-flex; margin-bottom: var(--s-3); }
+  #tab-brain:not(.map) .graph-wrap { display: none; }
+  #tab-brain.map .brain-side .list-h, #tab-brain.map .brain-list { display: none; }
+}
+
+/* Settings tabs on a phone: one scrolling row with a fade, nothing cut without a hint */
+@media (max-width: 979px) {
+  .section-index { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, #000 85%, transparent); mask-image: linear-gradient(to right, #000 85%, transparent); padding-right: var(--s-6); }
+  .section-index::-webkit-scrollbar { display: none; }
+  .section-index a, .section-index button { flex: none; min-height: var(--tap); }
+  #tab-settings .view-head { margin-bottom: var(--s-3); }
+}
+@media (max-width: 700px) { .wake { grid-template-columns: 76px 18px minmax(0, 1fr); } .wake-time span { white-space: nowrap; font-size: 12px; } }
