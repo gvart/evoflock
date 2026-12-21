@@ -102,3 +102,9 @@ export function captureScreen(run: Run, shotsDir: string, now: number, dropDir?:
   }
   return path
 }
+
+export type HostEvent =
+  | { type: 'host-process'; payload: { action: 'start' | 'end'; key: string; pid: number; ppid: number; uid: number; user: string;
+      startedAt: number; comm: string; argv: string[]; unit: string | null; boot: boolean } }
+  | { type: 'host-baseline'; payload: { processes: string[]; counts: Record<string, number> } }
+  | { type: 'host-boot'; payload: { bootId: string; previous: string | null } }
