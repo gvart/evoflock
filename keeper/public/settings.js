@@ -16,13 +16,15 @@ function drawMind() {
 /** End this life now: only for a living creature with a name, on a server with the life cycle. */
 function drawDanger() {
   const c = S.now?.creature
-  const show = !!c && c.state !== 'dead' && !!c.name
+  const show = !!c && c.state !== 'dead'
   $('g-danger').hidden = !show
   $('toc-danger').hidden = !show
   $('toc-part').hidden = !show
-  if (show) $('end-word').textContent = c.name
+  if (show) $('end-word').textContent = endWord()
 }
-const endMatches = () => !!S.now?.creature?.name && $('end-name').value.trim().toLowerCase() === S.now.creature.name.trim().toLowerCase()
+/** The exact words to type: its name, or "life <id>" while it has none. */
+const endWord = () => { const c = S.now?.creature; return c?.name ? c.name.trim() : `life ${c?.lifeId}` }
+const endMatches = () => !!S.now?.creature && $('end-name').value.trim() === endWord()
 
 /** The word typed to confirm a restore: its name, or RESTORE while it has none. */
 const confirmWord = () => (S.now?.creature && !S.now.creature.name ? 'RESTORE' : nameOf().toUpperCase())
@@ -184,11 +186,12 @@ export function initSettings() {
     $('end-go').disabled = true
     $('end-msg').className = 'small'
     $('end-msg').textContent = 'Ending its life…'
-    const r = await postJson('/api/creature/end', { name: $('end-name').value.trim() })
+    const r = await postJson('/api/creature/end', { confirmName: $('end-name').value.trim() })
     if (!r.ok) { $('end-msg').className = 'small is-err'; $('end-msg').textContent = `It was not ended: ${r.error ?? 'the Pi did not answer'}`; $('end-go').disabled = !endMatches(); return }
     $('end-name').value = ''
     $('end-msg').textContent = 'Its life has ended. It is archived; nothing was deleted.'
-    kick()
+    await kick()
+    location.hash = '#/nursery'
   })
   $('rs-name').addEventListener('input', () => { $('rs-go').disabled = $('rs-name').value.trim().toUpperCase() !== confirmWord() })
   $('rs-keep').addEventListener('click', closeRestore)

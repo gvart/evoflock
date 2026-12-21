@@ -145,7 +145,7 @@ test('the life line reads Day N of M on Now and Controls, or no set end', async 
   } finally { await w.close() }
 })
 
-test('Settings › End this life now: only the typed name enables the red button, and it ends at once', async ({ page }) => {
+test('Settings › End this life now: only the exact name enables the red button, and it ends at once', async ({ page }) => {
   const w = await makeWorld({ settings: true })
   try {
     const m = await mock(page, {})
@@ -160,11 +160,13 @@ test('Settings › End this life now: only the typed name enables the red button
     await page.fill('#end-name', 'Wre')
     await expect(go).toBeDisabled()
     await page.fill('#end-name', 'wren')
+    await expect(go).toBeDisabled()
+    await page.fill('#end-name', ' Wren ')
     await expect(go).toBeEnabled()
     expect(await go.evaluate((e) => getComputedStyle(e).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
     await go.click()
-    await expect.poll(() => m.posts.find((p) => p.path === '/api/creature/end')?.body).toEqual({ name: 'wren' })
-    await expect(page.locator('#g-danger')).toBeHidden()
+    await expect.poll(() => m.posts.find((p) => p.path === '/api/creature/end')?.body).toEqual({ confirmName: 'Wren' })
+    await expect(page).toHaveURL(/#\/nursery/)
   } finally { await w.close() }
 })
 

@@ -251,6 +251,19 @@ function threadNode(item) {
   return li
 }
 
+/** The engine's own thread, in the shapes threadNode draws. */
+function fromServer(list) {
+  return list.map((x) => {
+    const e = { type: x.kind, at: x.at, payload: x }
+    if (x.kind === 'tools') {
+      const label = `${String(x.summary ?? '').replace(/^./, (c) => c.toUpperCase())}${x.cwd ? ` in ${x.cwd}` : ''}`
+      const items = (x.items ?? []).map((i) => ({ at: i.at, text: `${i.text}${i.isError ? ' (failed)' : ''}`, e: { type: i.name, at: i.at, payload: i } }))
+      return items.length === 1 ? { kind: 'act', at: x.at, text: items[0].text, e } : { kind: 'run', at: x.at, label, items }
+    }
+    return { kind: x.kind === 'decision' ? 'decided' : x.kind, at: x.at, text: x.text, e }
+  }).filter((x) => x.kind === 'run' || x.text)
+}
+
 let detailFor = null
 async function detail(w, t) {
   if (!w) return
@@ -271,7 +284,7 @@ async function detail(w, t) {
   if (w.files?.length) parts.push(`wrote ${plural(w.filesTotal ?? w.files.length, 'file')}`)
   if (w.web) parts.push(`looked up ${plural(w.web, 'thing')}`)
   if (w.said?.length) parts.push(`said ${plural(w.said.length, 'thing')} aloud`)
-  const items = thread(events)
+  const items = data.thread ? fromServer(data.thread) : thread(events)
   const acts = items.reduce((a, x) => a + (x.kind === 'run' ? x.items.length : x.kind === 'act' ? 1 : 0), 0)
   const thoughts = items.filter((x) => x.kind === 'thought' || x.kind === 'said' || x.kind === 'decided').length
   if (!parts.length && acts) parts.push(`took ${plural(acts, 'step')}`)

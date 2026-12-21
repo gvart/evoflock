@@ -60,9 +60,11 @@ export async function mock(page: Page, m: Partial<Mock>): Promise<Mock> {
   await page.route('**/api/creature/end', async (r) => {
     const body = r.request().postDataJSON()
     st.posts.push({ path: '/api/creature/end', body })
-    if (!st.creature || String(body.name ?? '').trim().toLowerCase() !== String(st.creature.name ?? '').toLowerCase()) return r.fulfill({ status: 409, json: { ok: false, error: 'the name does not match' } })
-    st.creature = { ...st.creature, state: 'dead', diesAt: T0, daysLeft: 0, lastWords: null }
-    await r.fulfill({ json: { ok: true } })
+    if (!st.creature) return r.fulfill({ status: 409, json: { ok: false, error: 'nobody lives here' } })
+    if (String(body.confirmName ?? '').trim() !== (st.creature.name ?? `life ${st.creature.lifeId}`)) return r.fulfill({ status: 400, json: { ok: false, error: 'the name does not match' } })
+    const lifeId = st.creature.lifeId
+    st.creature = null
+    await r.fulfill({ json: { ok: true, lifeId } })
   })
   // connecting Claude: a secret or code with "good" in it works; anything else fails and keeps the old connection
   const status = () => ({ state: st.claude, kind: st.claudeKind, checkedAt: T0, providers: { supported: ['claude'], note: 'More providers later. Only Claude is supported now.' } })

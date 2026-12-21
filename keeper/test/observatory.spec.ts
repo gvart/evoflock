@@ -385,6 +385,31 @@ test('Story: a wake reads as a thread; runs of commands fold into one row that o
   } finally { await w.close() }
 })
 
+test('Story: the engine’s own thread is drawn when it sends one', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  seedToday(w)
+  try {
+    await page.route('**/api/wakes/2', async (route) => {
+      const r = await route.fetch()
+      const d = await r.json()
+      d.thread = [
+        { kind: 'thought', at: T0 - 119 * MIN, text: 'Start with the tide table.' },
+        { kind: 'tools', at: T0 - 118 * MIN, endAt: T0 - 117 * MIN, count: 2, summary: '2 commands', cwd: '~/engine', items: [{ seq: 1, at: T0 - 118 * MIN, name: 'Bash', text: 'ls', isError: false }, { seq: 2, at: T0 - 117 * MIN, name: 'Bash', text: 'cat x', isError: true }] },
+        { kind: 'decision', at: T0 - 110 * MIN, tool: 'rest', text: 'rest: tides read' },
+      ]
+      await route.fulfill({ response: r, json: d })
+    })
+    await page.setViewportSize(WIDE)
+    await open(page, w, 'story/2')
+    const d = page.locator('#wake-detail')
+    await expect(d.locator('.th-thought')).toContainText('Start with the tide table.')
+    await d.locator('.th-run-btn', { hasText: '2 commands in ~/engine' }).click()
+    await expect(d.locator('.th-run-items')).toContainText('cat x (failed)')
+    await expect(d.locator('.th-decided')).toContainText('rest: tides read')
+    await noErrors(page)
+  } finally { await w.close() }
+})
+
 test('Story: the range picker and zoom change the window, the bars and the heading', async ({ page }) => {
   const w = await makeWorld({ settings: true })
   seedToday(w)
