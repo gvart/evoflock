@@ -1,0 +1,38 @@
+engine/test/context.test.ts
+  s_4b96431d52a7fa::t_22dbf734824637 119-130
+engine/test/foundations.test.ts
+  s_4b96431d52a7fa::t_72097e6c6554f4 154,205-215,217-220,222-225,227
+  s_4b96431d52a7fa::t_5a722a98b70110 216,221,226
+  s_4b96431d52a7fa::t_a63a39c2ec16b4 42
+  s_4b96431d52a7fa::t_3a02431111279f 228
+engine/test/selftools.test.ts
+  s_4b96431d52a7fa::t_3cb2b509b1f36b 31,36,178-193
+  s_4b96431d52a7fa::t_ff3b71e3961c3a 194
+engine/src/brain.ts
+  s_4b96431d52a7fa::t_5a722a98b70110 19,146-149,301,311,315-344
+  s_4b96431d52a7fa::t_824ff0dd5ff8c5 345
+engine/test/brain.test.ts
+  s_4b96431d52a7fa::t_72097e6c6554f4 432-449
+engine/src/db.ts
+  s_4b96431d52a7fa::t_5a722a98b70110 153-165
+engine/src/context.ts
+  s_4b96431d52a7fa::t_22dbf734824637 3,51,133-141,179
+engine/src/selftools.ts
+  s_4b96431d52a7fa::t_3cb2b509b1f36b 92-107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "4228064ec94a6539220decdb75de81001c039d19",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}
