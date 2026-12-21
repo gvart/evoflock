@@ -1,0 +1,31 @@
+// Plain-language tips. Hover or keyboard focus shows one on desktop; a tap or click pins it, a second
+// tap, a tap elsewhere or Escape closes it. Only one is open at a time. State lives in aria-expanded.
+export function tips(root) {
+  const buttons = [...root.querySelectorAll('button.tip[aria-controls]')]
+  const box = (b) => document.getElementById(b.getAttribute('aria-controls'))
+  let open = null, pinned = false, touch = false
+  function hide(b) {
+    b.setAttribute('aria-expanded', 'false'); box(b).hidden = true
+    if (open === b) { open = null; pinned = false }
+  }
+  function show(b, pin) {
+    if (open && open !== b) hide(open)
+    open = b; pinned = pin
+    b.setAttribute('aria-expanded', 'true'); box(b).hidden = false
+  }
+  for (const b of buttons) {
+    b.type = 'button'
+    hide(b)
+    b.addEventListener('pointerdown', (e) => { touch = e.pointerType !== 'mouse' })
+    b.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse' && !pinned) show(b, false) })
+    b.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && open === b && !pinned) hide(b) })
+    b.addEventListener('focus', () => { if (!touch && open !== b) show(b, false) })
+    b.addEventListener('blur', () => { if (open === b && !pinned) hide(b) })
+    b.addEventListener('click', () => { if (open === b && pinned) hide(b); else show(b, true) })
+  }
+  // closing on click, not pointerdown: a box collapsing mid-tap would move the tap onto another element
+  document.addEventListener('click', (e) => {
+    if (open && !open.contains(e.target) && !box(open).contains(e.target)) hide(open)
+  })
+  document.addEventListener('keydown', (e) => { touch = false; if (e.key === 'Escape' && open) hide(open) })
+}

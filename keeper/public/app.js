@@ -1,5 +1,7 @@
 // Every piece of creature or server text goes through textContent. Never innerHTML.
 import { draw } from '/graph.js'
+import { ring } from '/ring.js'
+import { tips } from '/tips.js'
 const $ = (id) => document.getElementById(id)
 const el = (tag, cls, text) => {
   const n = document.createElement(tag)
@@ -75,6 +77,7 @@ function renderNow(n) {
   $('activity').textContent = head
   $('activity-sub').textContent = sub
 
+  document.body.dataset.mood = moodBand(n.mood)
   $('mood').textContent = n.mood ? n.mood.label : 'Unknown'
   $('mood-sub').textContent = n.mood ? [n.mood.note, rel(n.mood.at, now)].filter(Boolean).join(', ') : ''
 
@@ -83,17 +86,16 @@ function renderNow(n) {
 
   const e = $('energy')
   clear(e)
-  const row = (label, value, used) => {
-    const r = el('div', 'energy-row'); r.append(el('span', '', label), el('b', '', value)); e.append(r)
-    if (used !== null) { const bar = el('div', 'bar' + (used > 0.8 ? ' high' : '')); const fill = el('i'); fill.style.width = `${Math.round(Math.min(1, used) * 100)}%`; bar.append(fill); e.append(bar) }
-  }
+  const rows = el('div', 'energy-rows')
+  const row = (label, value) => { const r = el('div', 'energy-row'); r.append(el('span', '', label), el('b', '', value)); rows.append(r) }
+  e.append(energyRing(n.energy && n.energy.usage ? n.energy.usage.week.used : null), rows)
   if (n.energy && n.energy.usage) {
-    row('Five-hour window used', pct(n.energy.usage.fiveHour.used), n.energy.usage.fiveHour.used)
-    row('Week used', pct(n.energy.usage.week.used), n.energy.usage.week.used)
-  } else row('Usage', 'unknown', null)
+    row('Five-hour window used', pct(n.energy.usage.fiveHour.used))
+    row('Week used', pct(n.energy.usage.week.used))
+  } else row('Usage', 'unknown')
   if (n.energy) {
-    row('Its share this week', pct(n.energy.ownWeek), n.energy.ownWeek)
-    row('Its cost, last 7 days', `$${n.energy.ownCostUsd.toFixed(2)}`, null)
+    row('Its share this week', pct(n.energy.ownWeek))
+    row('Its cost, last 7 days', `$${n.energy.ownCostUsd.toFixed(2)}`)
   }
 
   const w = n.wake
@@ -108,7 +110,35 @@ function renderNow(n) {
   } else { $('shot-img').hidden = true; $('shot-empty').hidden = false; $('shot-at').textContent = '' }
 
   paused = n.paused
+  nowAt = n.at
+  markNow()
   $('paused-state').textContent = n.paused === true ? 'Paused' : n.paused === false ? 'Running' : 'Not paused'
+}
+
+/** The mood bands the page is tinted by. */
+function moodBand(m) {
+  if (!m || typeof m.valence !== 'number') return 'unknown'
+  const v = m.valence, a = typeof m.arousal === 'number' ? m.arousal : 0
+  if (v >= 0.3) return a >= 0.5 ? 'bright' : 'content'
+  if (v < -0.3) return a >= 0.5 ? 'tense' : 'low'
+  return 'calm'
+}
+const NS = 'http://www.w3.org/2000/svg'
+const svgEl = (tag, attrs) => { const x = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) x.setAttribute(k, String(v)); return x }
+/** A breathing ring: the part of the week's allowance already used. */
+function energyRing(used) {
+  const box = el('div', 'energy-ring')
+  const svg = svgEl('svg', { viewBox: '0 0 120 120', 'aria-hidden': 'true' })
+  const c = 2 * Math.PI * 50
+  svg.append(svgEl('circle', { class: 'e-track', cx: 60, cy: 60, r: 50 }))
+  if (used !== null) {
+    const u = Math.max(0, Math.min(1, used))
+    svg.append(svgEl('circle', { class: 'e-fill' + (u > 0.8 ? ' high' : ''), cx: 60, cy: 60, r: 50, 'stroke-dasharray': `${(u * c).toFixed(1)} ${c.toFixed(1)}`, transform: 'rotate(-90 60 60)' }))
+  }
+  const mid = el('div', 'e-mid')
+  mid.append(el('b', '', used === null ? '?' : pct(used)), el('span', '', 'of the week used'))
+  box.append(svg, mid)
+  return box
 }
 
 // ---- timeline
@@ -420,16 +450,6 @@ $('pause').addEventListener('click', () => run({ do: 'pause' }, 'Pausing...', 'P
 $('resume').addEventListener('click', () => run({ do: 'resume' }, 'Resuming...', 'Resume requested. The state above changes when it confirms.'))
 $('wake-now').addEventListener('click', () => run({ do: 'wake-now' }, 'Waking...', 'Wake requested.'))
 $('backup').addEventListener('click', async () => { await run({ do: 'backup' }, 'Backing up...', 'Backup made.'); loadBackups() })
-$('limits-form').addEventListener('submit', (e) => {
-  e.preventDefault()
-  const cmd = { do: 'limits' }
-  for (const [id, key] of [['lim-share', 'weeklyShare'], ['lim-five', 'fiveHourReserve'], ['lim-week', 'weeklyReserve']]) {
-    const v = $(id).value.trim()
-    if (v !== '') cmd[key] = Number(v) / 100
-  }
-  if (Object.keys(cmd).length === 1) return status('Enter at least one limit.')
-  run(cmd, 'Saving...', 'Limits saved.')
-})
 async function loadBackups() {
   const { backups } = await getJson('/api/backups')
   const sel = $('backup-select')
@@ -448,6 +468,88 @@ $('confirm-yes').addEventListener('click', async () => {
   await run({ do: 'restore', name: $('backup-select').value }, 'Restoring...', 'Restored.')
 })
 
+// ---- settings
+let dial = null
+let loaded = null // the form as the helper last returned it, as strings, so a save sends only what changed
+let nowAt = null
+let zone = null
+const PCT_KEYS = [['set-share', 'weeklyShare'], ['set-five', 'fiveHourReserve'], ['set-week', 'weeklyReserve']]
+for (const id of ['set-night-start', 'set-night-end']) {
+  for (let h = 0; h < 24; h++) { const o = el('option', '', `${String(h).padStart(2, '0')}:00`); o.value = String(h); $(id).append(o) }
+}
+tips($('tab-settings'))
+function markNow() {
+  if (!dial || nowAt === null || !zone) return
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(nowAt))
+  const get = (t) => Number(parts.find((p) => p.type === t)?.value ?? 0)
+  dial.mark(get('hour') * 60 + get('minute'))
+}
+function showWindows(ws) {
+  const ol = $('ring-legend')
+  clear(ol)
+  for (const w of ws) ol.append(el('li', '', `${w.start}\u2013${w.end} \u00b7 ${Math.round(w.share * 100)}%`))
+  $('win-split').hidden = ws.length >= 8
+  $('win-merge').hidden = ws.length <= 1
+  showShare()
+}
+function showShare() {
+  const v = Math.round(dial.selectedShare() * 100)
+  $('win-share').value = String(v)
+  $('win-share-out').textContent = `${v}%`
+}
+function formValues() {
+  const v = { schedule: JSON.stringify(dial.windows()) }
+  for (const [id, key] of PCT_KEYS) v[key] = $(id).value.trim()
+  v.weeklyBudgetUsd = $('set-budget').value.trim()
+  v.routine = $('set-routine').value; v.deep = $('set-deep').value
+  v.nightStartHour = $('set-night-start').value; v.nightEndHour = $('set-night-end').value
+  return v
+}
+async function loadSettings() {
+  const res = await api('/api/settings')
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || !data.settings) { $('settings-note').textContent = `Settings cannot be read right now${data.error ? `: ${data.error}` : '.'}`; return }
+  $('settings-note').textContent = ''
+  const s = data.settings
+  zone = data.timeZone
+  for (const t of document.querySelectorAll('.tz')) t.textContent = zone
+  for (const [id, key] of PCT_KEYS) $(id).value = String(Math.round(s[key] * 100))
+  $('set-budget').value = String(s.weeklyBudgetUsd)
+  for (const [id, v] of [['set-routine', s.models.routine], ['set-deep', s.models.deep]]) {
+    const sel = $(id)
+    if (![...sel.options].some((o) => o.value === v)) { const o = el('option', '', v); o.value = v; sel.append(o) } // config.json may name any model
+    sel.value = v
+  }
+  $('set-night-start').value = String(s.nightStartHour); $('set-night-end').value = String(s.nightEndHour)
+  if (dial) dial.set(s.schedule)
+  else dial = ring($('ring'), s.schedule, { onChange: showWindows, onSelect: showShare })
+  showWindows(dial.windows())
+  markNow()
+  for (const b of document.querySelectorAll('[data-badge]')) b.hidden = !data.overridden.includes(b.dataset.badge)
+  loaded = formValues()
+}
+$('win-share').addEventListener('input', () => { if (dial) dial.share(Number($('win-share').value) / 100) })
+$('win-split').addEventListener('click', () => { if (dial) dial.split() })
+$('win-merge').addEventListener('click', () => { if (dial) dial.merge() })
+$('settings-form').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  if (!loaded) return
+  const now = formValues()
+  const set = {}
+  if (now.schedule !== loaded.schedule) set.schedule = JSON.parse(now.schedule)
+  for (const [, key] of PCT_KEYS) if (now[key] !== loaded[key]) set[key] = Number(now[key]) / 100
+  if (now.weeklyBudgetUsd !== loaded.weeklyBudgetUsd) set.weeklyBudgetUsd = Number(now.weeklyBudgetUsd)
+  for (const k of ['routine', 'deep']) if (now[k] !== loaded[k]) (set.models ??= {})[k] = now[k]
+  for (const k of ['nightStartHour', 'nightEndHour']) if (now[k] !== loaded[k]) set[k] = Number(now[k])
+  const st = $('settings-status')
+  if (!Object.keys(set).length) { st.textContent = 'Nothing changed.'; return }
+  st.textContent = 'Saving...'
+  const r = await postJson('/api/command', { do: 'settings', set })
+  if (!r.ok) { st.textContent = `Not saved: ${r.error ?? 'unknown error'}`; return }
+  await loadSettings().catch(() => {})
+  st.textContent = 'Saved. Wren follows it within a minute.'
+})
+
 // ---- refresh and live
 let timer = null
 function refresh() {
@@ -459,6 +561,12 @@ function refresh() {
   if (tab === 'talk') loadMessages().catch(() => {})
   if (tab === 'controls') loadBackups().catch(() => {})
 }
+// Settings load when their tab is opened, never on a live tick, so an edit in progress is kept.
+document.querySelector('.tabs button[data-tab="settings"]').addEventListener('click', () => loadSettings().catch(() => {}))
+// Every animation rests while nobody is looking.
+const rest = () => document.documentElement.classList.toggle('paused', document.hidden)
+document.addEventListener('visibilitychange', rest)
+rest()
 function schedule() { if (!timer) timer = setTimeout(() => { timer = null; refresh() }, 400) }
 
 let source = null
