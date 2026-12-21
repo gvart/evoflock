@@ -1,0 +1,19 @@
+[Unit]
+Description=Keeper host agent (this host's creatures, for the observatory it is paired with)
+After=network-online.target keeper-helper.service creatures-firewall.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=keeper
+Group=keeper
+EnvironmentFile=/etc/keeper.env
+EnvironmentFile=-/etc/keeper-agent.env
+ExecStart=/usr/bin/node /opt/keeper/src/main-agent.ts
+UMask=0027
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
