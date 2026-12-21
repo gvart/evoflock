@@ -2,9 +2,10 @@
 import { daySvg, pt } from './dial.js'
 import {
   $, el, api, getJson, postJson, setAuthLost, setZone, clock, minOfDay, midnight, dur, pct, clamp, home, base, sig,
-  moodQuad, QUAD_WORDS, setCreature, ICON, MIN, HOUR, DAY,
+  moodQuad, QUAD_WORDS, setCreature, ICON, MIN, HOUR, DAY, setScope, getScope, scoped,
 } from './util.js'
-import { showStory, initStory } from './story.js'
+import { society, loadSociety, drawSwitcher, showAll } from './society.js'
+import { showStory, initStory, resetStory } from './story.js'
 import { showMind, initMind } from './mind.js'
 import { showTalk, initTalk, talkTick } from './talk.js'
 import { showSaidDid, initSaidDid } from './saiddid.js'
@@ -49,18 +50,34 @@ $('login-form').addEventListener('submit', async (e) => {
 })
 
 // ---- router
-const PLACES = ['now', 'story', 'mind', 'talk', 'saiddid', 'settings', 'lives', 'review', 'nursery', 'setup']
-const TITLES = { now: 'Observatory', story: 'Story', mind: 'Mind', talk: 'Talk', saiddid: 'Said vs did', settings: 'Settings', lives: 'Lives', review: 'Look back', nursery: 'Observatory', setup: 'Observatory · first run' }
+const PLACES = ['now', 'story', 'mind', 'talk', 'saiddid', 'settings', 'lives', 'review', 'nursery', 'setup', 'all']
+// with many creatures these belong to no one creature; every other place is the chosen creature's
+const GLOBAL = new Set(['lives', 'review', 'nursery', 'setup', 'all'])
+const TITLES = { all: 'All creatures', now: 'Observatory', story: 'Story', mind: 'Mind', talk: 'Talk', saiddid: 'Said vs did', settings: 'Settings', lives: 'Lives', review: 'Look back', nursery: 'Observatory', setup: 'Observatory · first run' }
 // with nobody living, these show the nursery instead
 const NEEDS_CREATURE = new Set(['now', 'story', 'mind', 'talk', 'saiddid'])
 let place = null, gate = null
+/** "#/c/2/story/5" or "#/story/5": the creature (if named), the place, and what follows. */
+function parseHash() {
+  const parts = location.hash.replace(/^#\/?/, '').split('/')
+  let cid = null
+  if (parts[0] === 'c' && /^\d+$/.test(parts[1] ?? '')) { cid = Number(parts[1]); parts.splice(0, 2) }
+  return { cid, p: parts[0] || 'now', sub: parts[1] ?? '' }
+}
 function route() {
-  const [, p = 'now', sub = ''] = location.hash.split('/')
+  const { cid, p, sub } = parseHash()
   let want = PLACES.includes(p) ? p : 'now'
+  if (society() && !GLOBAL.has(want)) {
+    const id = cid ?? getScope()
+    if (cid === null) history.replaceState(null, '', `#/c/${id}/${location.hash.replace(/^#\/?/, '') || 'now'}`)
+    if (id !== getScope()) { switchTo(id); return }
+  }
+  drawSwitcher(GLOBAL.has(want) ? null : getScope(), want)
   gate = lifeGate(S.now)
   if (gate === 'setup') want = 'setup'
   else if (want === 'setup') want = 'now'
   else if (gate === 'empty' && NEEDS_CREATURE.has(want)) want = 'nursery'
+  if (want === 'all' && !society()) want = 'now'
   document.body.classList.toggle('is-setup', want === 'setup')
   for (const id of PLACES) $(`p-${id}`).hidden = id !== want
   for (const a of document.querySelectorAll('[data-place]')) {
@@ -86,6 +103,22 @@ function route() {
   if (want === 'nursery') showNursery()
   if (want === 'lives') showLives()
   if (want === 'review') showReview(decodeURIComponent(sub))
+  if (want === 'all') showAll()
+}
+
+/** Watch another creature: its data replaces the last one's everywhere. */
+async function switchTo(id) {
+  localStorage.setItem('creature', String(id))
+  setScope(id)
+  S.now = S.today = S.week = S.settings = null
+  resetStory()
+  $('loading').hidden = false
+  for (const pl of PLACES) $(`p-${pl}`).hidden = true
+  await refresh()
+  $('loading').hidden = true
+  await refreshSlow()
+  listen()
+  route()
 }
 addEventListener('hashchange', route)
 
@@ -106,6 +139,8 @@ async function refresh() {
     document.body.classList.remove('stale')
     if (lifeGate(n) !== gate && place) route()
     renderNow()
+    await loadSociety()
+    if (society() && place) drawSwitcher(GLOBAL.has(place) ? null : getScope(), place)
     talkTick()
     settingsTick()
     nurseryTick()
@@ -133,13 +168,23 @@ async function start() {
   stopPolling()
   if (!S.now) { $('loading').hidden = false; for (const id of PLACES) $(`p-${id}`).hidden = true }
   await refresh()
+  if (society()) { // many creatures: watch the one in the address, else the last one watched, else the first
+    const ids = society().creatures.map((c) => c.id)
+    const want = parseHash().cid ?? Number(localStorage.getItem('creature'))
+    setScope(ids.includes(want) ? want : ids[0] ?? 1)
+    await refresh()
+  }
   $('loading').hidden = true
   await refreshSlow()
   route()
   timer = setInterval(refresh, 15_000)
   slow = setInterval(refreshSlow, 120_000)
+  listen()
+}
+function listen() {
+  source?.close()
   try {
-    source = new EventSource('/api/live')
+    source = new EventSource(scoped('/api/live'))
     source.onmessage = (e) => {
       let ev = {}
       try { ev = JSON.parse(e.data) } catch { /* a heartbeat */ }
@@ -296,7 +341,7 @@ function renderNow(force = false) {
   document.body.classList.toggle('is-dead', gateNow === 'dead')
   drawLifeLine('life-line', 'life-text', 'life-fill', st.body === 'dead' ? null : n.creature)
   $('dead-actions').hidden = st.body !== 'dead'
-  if (st.body === 'dead') $('dead-look').href = `#/review/${encodeURIComponent(n.creature.lifeId)}`
+  if (st.body === 'dead') $('dead-look').href = `#/review/${encodeURIComponent(society() ? `${getScope()}.${n.creature.lifeId}` : n.creature.lifeId)}`
   $('energy').hidden = st.body === 'dead'
   $('mood-line').hidden = st.body === 'dead'
   const rail = { awake: 'awake', asleep: n.nextWakeAt > t ? `asleep · wakes ${clock(n.nextWakeAt)}` : 'asleep', longsleep: 'in its long sleep', paused: 'paused', firstday: 'brand new', dead: 'its life is over' }[st.body]
@@ -517,7 +562,7 @@ function renderMade(t) {
 function renderShot(n) {
   const img = $('shot-img')
   if (n.shot) {
-    const src = `/api/shot/latest?at=${n.shot.at}`
+    const src = scoped(`/api/shot/latest?at=${n.shot.at}`)
     if (img.getAttribute('src') !== src) img.src = src
     img.hidden = false
     $('shot-empty').hidden = true

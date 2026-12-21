@@ -45,6 +45,7 @@ export async function mock(page: Page, m: Partial<Mock>): Promise<Mock> {
   await page.route('**/api/lives', (r) => r.fulfill({ json: { lives: st.lives } }))
   await page.route('**/api/lives/*/review', (r) => r.fulfill({ json: REVIEW }))
   await page.route('**/api/creatures', async (r) => {
+    if (r.request().method() === 'GET') return r.fulfill({ json: {} }) // one creature: no registry
     st.posts.push({ path: '/api/creatures', body: r.request().postDataJSON() })
     st.birth = { state: 'preparing' }
     st.nowCalls = 0

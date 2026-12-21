@@ -1,7 +1,7 @@
 // Story: a stretch of its life you can zoom, from a few hours to its whole life. A big dial for the shape of its
 // days, bars for time awake, a strip of every wake, and each wake told as a thread of what it thought and did.
 import { daySvg } from './dial.js'
-import { $, el, getJson, home, clock, minOfDay, midnight, dur, dateLong, dateShort, dayShort, dayLong, DAY, HOUR } from './util.js'
+import { $, el, getJson, home, hrefFor, clock, minOfDay, midnight, dur, dateLong, dateShort, dayShort, dayLong, DAY, HOUR } from './util.js'
 import { S, arcsFor, madeFrom, projectNode, markSeen } from './app.js'
 import { thread, wakeTitle } from './thread.js'
 import { windowFor, zoom, pan, buckets, ticks, at, canGoForward } from './timeline.js'
@@ -14,6 +14,9 @@ let noMore = false
 const MAX_WAKES = 80
 
 const bornAt = () => S.now?.creature?.bornAt ?? Math.min(...[...known.values()].map((w) => w.startedAt), S.now?.at ?? Date.now())
+
+/** Forget the last creature's wakes, before watching another. */
+export function resetStory() { win = null; picked = null; known.clear(); oldest = Infinity; noMore = false; detailFor = null }
 
 export function initStory() {
   $('day-prev').addEventListener('click', () => move(pan(win, -1, S.now.at)))
@@ -200,7 +203,7 @@ function render() {
 
 function pick(id) {
   picked = id
-  history.replaceState(null, '', `#/story/${id}`)
+  history.replaceState(null, '', hrefFor(`#/story/${id}`))
   render()
 }
 

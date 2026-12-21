@@ -11,11 +11,18 @@ export const MIN = 60_000
 export const HOUR = 3_600_000
 export const DAY = 86_400_000
 
-// ---- the API
+// ---- the API. With many creatures, per-creature paths go to /api/c/<id>/...; the rest stay global.
+let scope = null
+export const setScope = (id) => { scope = id }
+export const getScope = () => scope
+const SCOPED = /^\/api\/(now|today|week|wakes|events|stream|mood|brain|self|origins|saidvsdid|live|shot|messages|settings|accounts|backups|command|claude|creature)(?=[/?]|$)/
+export const scoped = (p, id = scope) => (id !== null && SCOPED.test(p) ? `/api/c/${id}${p.slice(4)}` : p)
+/** A place's address: with many creatures it names the creature. */
+export const hrefFor = (path) => (scope !== null && !/^#\/(all|lives|review|nursery|setup)(\/|$)/.test(path) ? `#/c/${scope}${path.slice(1)}` : path)
 let onAuthLost = () => {}
 export const setAuthLost = (fn) => { onAuthLost = fn }
 export async function api(path, opts) {
-  const res = await fetch(path, opts)
+  const res = await fetch(scoped(path), opts)
   if (res.status === 401) { onAuthLost(); throw new Error('login required') }
   return res
 }

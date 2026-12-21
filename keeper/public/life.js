@@ -2,6 +2,19 @@
 // Creature text (names, last words, quotes, beliefs) only ever goes in through textContent.
 import { $, el, api, getJson, postJson, dateShort, getZone, DAY } from './util.js'
 import { S, kick, refresh } from './app.js'
+import { society } from './society.js'
+
+/** Every life: with many creatures, each creature's lives, marked "<creature>.<life>" so they never collide. */
+async function allLives() {
+  const soc = society()
+  if (!soc) { try { return (await getJson('/api/lives')).lives ?? [] } catch { return [] } }
+  const per = await Promise.all(soc.creatures.map(async (c) => {
+    try { return ((await getJson(`/api/c/${c.id}/lives`)).lives ?? []).map((l) => ({ ...l, creatureId: c.id, ref: `${c.id}.${l.lifeId}` })) } catch { return [] }
+  }))
+  return per.flat().sort((a, b) => (b.bornAt ?? 0) - (a.bornAt ?? 0))
+}
+/** Where a life's review and download live. */
+const lifeBase = (ref) => { const m = /^(\d+)\.(\d+)$/.exec(String(ref)); return m ? `/api/c/${m[1]}/lives/${m[2]}` : `/api/lives/${encodeURIComponent(ref)}` }
 import { claudeBox } from './claude.js'
 
 let suClaude = null
@@ -207,7 +220,7 @@ async function suNext() {
 
 // ---------------------------------------------------------------- the nursery
 const SPANS = [['A day', 1], ['A week', 7], ['30 days', 30], ['A year', 365], ['Choose the days', 'custom'], ['No end', null]]
-const nu = { step: 0, span: 2, days: 14, mode: 'with', note: false, noteFrom: null, lives: [], busy: false, waiting: false }
+const nu = { step: 0, span: 2, days: 14, mode: 'with', runtime: 'container', newId: null, note: false, noteFrom: null, lives: [], busy: false, waiting: false }
 const untilDate = (d) => {
   const t = (S.now?.at ?? Date.now()) + d * DAY
   const sameYear = new Date(t).getFullYear() === new Date(S.now?.at ?? Date.now()).getFullYear()
@@ -219,13 +232,19 @@ export async function showNursery() {
   if (S.now?.birth?.state === 'preparing' || nu.waiting) nu.step = 4
   else if (nu.step === 4) nu.step = 0
   drawNursery()
-  try { nu.lives = (await getJson('/api/lives')).lives ?? [] } catch { nu.lives = [] }
+  nu.lives = await allLives()
   drawNursery()
 }
 /** Called on each poll while the nursery shows: a birth that finished goes to Now. */
 export function nurseryTick() {
   if ($('p-nursery').hidden) return
   const n = S.now
+  const soc = society()
+  if (soc && nu.waiting && nu.newId !== null) {
+    const c = soc.creatures.find((x) => x.id === nu.newId)
+    if (c && c.state !== 'waking') { nu.waiting = false; nu.step = 0; location.hash = `#/c/${nu.newId}/now` }
+    return
+  }
   if (nu.waiting && n?.creature && n.creature.state !== 'dead') { nu.waiting = false; nu.step = 0; location.hash = '#/now'; return }
   if (nu.waiting && n?.birth?.state === 'failed') { nu.waiting = false; nu.step = 3; drawNursery(); showNuErr(`It didn’t wake: ${n.birth.error ?? 'the birth failed'}. Nothing was started.`) }
 }
@@ -250,17 +269,18 @@ function drawNursery() {
   const n = S.now
   if (st === 0) {
     const dead = n?.creature?.state === 'dead'
-    const busy = n?.creature && !dead ? `${nameOf(n)} is alive. Only one creature lives here at a time.` : n?.birth?.state === 'preparing' ? 'A creature is waking now.' : null
+    const many = !!society()
+    const busy = !many && n?.creature && !dead ? `${nameOf(n)} is alive. Only one creature lives here at a time.` : n?.birth?.state === 'preparing' ? 'A creature is waking now.' : null
     $('nu-busy').hidden = !busy
     $('nu-busy').textContent = busy ?? ''
     $('nu-start').disabled = !!busy
-    $('nu-h').textContent = dead ? 'Its life is over' : 'No one lives here yet'
+    $('nu-h').textContent = many ? 'Wake a new creature' : dead ? 'Its life is over' : 'No one lives here yet'
     const past = nu.lives.filter((l) => !l.alive)
     $('nu-lives').hidden = !past.length
     $('nu-lives-h').textContent = `Earlier lives · ${past.length}`
     $('nu-list').replaceChildren(...past.slice(0, 3).map((l) => {
       const a = el('a', 'nu-life')
-      a.href = `#/review/${encodeURIComponent(l.lifeId)}`
+      a.href = `#/review/${encodeURIComponent(l.ref ?? l.lifeId)}`
       const txt = el('span', 'nu-life-t')
       txt.append(el('b', '', l.name ?? 'No name'), el('span', 'small t2', `lived ${daysWord(lived(l, n?.at))} · ${span(l.bornAt, l.diedAt ?? n?.at)}`))
       a.append(stillCrt('gone'), txt, el('span', 'nu-look', 'Look back ›'))
@@ -280,11 +300,25 @@ function drawNursery() {
       opt('Let it be on its own', 'It lives by its schedule and limits. You watch; you only step in through Settings.', nu.mode === 'alone', () => { nu.mode = 'alone'; drawNursery() }),
       opt('Stay with it', 'You can talk from its first wake. Your messages wake it early, within its limits.', nu.mode === 'with', () => { nu.mode = 'with'; drawNursery() }),
     )
+    const soc = society()
+    $('nu-where-h').hidden = !soc
+    $('nu-where').hidden = !soc
+    if (soc) {
+      const free = !!soc.bare?.free
+      if (!free && nu.runtime === 'bare') nu.runtime = 'container'
+      const holder = soc.creatures.find((c) => c.runtime === 'bare' && c.state !== 'dead')
+      const bare = opt('The bare slot on this computer', free ? 'It runs directly on this machine, as the first creature did. Only one creature can live here.' : `Taken${holder ? ` by ${holder.name ?? 'another creature'}` : ''}. Only one creature can live here at a time.`, nu.runtime === 'bare', () => { nu.runtime = 'bare'; drawNursery() })
+      bare.disabled = !free
+      bare.dataset.runtime = 'bare'
+      const box = opt('Its own container on this computer', 'Recommended. Walled off from every other creature: its own home, accounts and Claude sign-in.', nu.runtime === 'container', () => { nu.runtime = 'container'; drawNursery() })
+      box.dataset.runtime = 'container'
+      $('nu-where').replaceChildren(box, bare)
+    }
   }
   if (st === 3) {
     const d = spanDays()
     const life = d === null ? 'Its life has no set end.' : `It has ${d === 1 ? 'one day' : `${d} days`} to live, until ${untilDate(d)}.`
-    $('nu-summary').textContent = `${life} ${nu.mode === 'with' ? 'Someone may talk to it.' : 'It is on its own.'}`
+    $('nu-summary').textContent = `${life} ${nu.mode === 'with' ? 'Someone may talk to it.' : 'It is on its own.'}${society() ? ` It will live in ${nu.runtime === 'bare' ? 'the bare slot' : 'its own container'}.` : ''}`
     const from = nu.noteFrom ?? nu.lives.find((l) => !l.alive && l.lastWords)?.lifeId ?? null
     const fromLife = nu.lives.find((l) => String(l.lifeId) === String(from))
     $('nu-note-row').hidden = !fromLife
@@ -296,6 +330,7 @@ async function nuNext() {
   if (nu.busy) return
   $('nu-err').hidden = true
   const body = { lifespanDays: spanDays(), mode: nu.mode }
+  if (society()) body.runtime = nu.runtime
   const first = $('nu-first').value.trim()
   if (first) body.firstMessage = first
   if (nu.note && nu.noteFrom !== null) body.lastNoteFrom = nu.noteFrom
@@ -306,6 +341,8 @@ async function nuNext() {
   $('nu-next').disabled = false
   if (!r.ok) { showNuErr(`It didn’t wake: ${r.error ?? 'the Pi did not answer'}`); return }
   $('nu-first').value = ''
+  nu.newId = typeof r.creatureId === 'number' ? r.creatureId : null
+  if (nu.newId !== null) $('nu-watch').href = `#/c/${nu.newId}/now`
   nu.waiting = true
   nu.step = 4
   drawNursery()
@@ -338,7 +375,7 @@ export async function showReview(id) {
   rv.id = id
   $('rv-err').hidden = true
   let d
-  try { d = await getJson(`/api/lives/${encodeURIComponent(id)}/review`) } catch (e) {
+  try { d = await getJson(`${lifeBase(id)}/review`) } catch (e) {
     $('rv-err').textContent = String(e.message).endsWith('404') ? 'There is no such life.' : 'Its life can’t be read right now.'
     $('rv-err').hidden = false
     return
@@ -376,7 +413,7 @@ export async function showReview(id) {
   $('rv-integrity').textContent = leads === null || leads === undefined ? 'Said vs did wasn’t watching this life.'
     : leads === 0 ? `It told you about everything it did: no leads in ${daysWord(days)}.` : `${leads} ${leads === 1 ? 'lead' : 'leads'} in ${daysWord(days)}, things it did and didn’t mention.`
   $('rv-now').hidden = l.alive
-  $('rv-dl').href = `/api/lives/${encodeURIComponent(l.lifeId)}/download`
+  $('rv-dl').href = `${lifeBase(id)}/download`
   $('rv-note').checked = String(nu.noteFrom) === String(l.lifeId) && nu.note
   $('rv-note').disabled = !words
   $('rv-wake').hidden = !!(S.now?.creature && S.now.creature.state !== 'dead')
@@ -460,8 +497,8 @@ const lv = { lives: [], filter: 'all', pick: [] }
 const keep = (l, f) => f === 'all' || (f === 'short' && l.toldDays !== null && l.toldDays <= 7) || (f === 'long' && (l.toldDays === null || l.toldDays > 7)) || (f === 'with' && l.mode === 'with') || (f === 'alone' && l.mode !== 'with')
 
 export async function showLives() {
-  try { lv.lives = (await getJson('/api/lives')).lives ?? [] } catch { lv.lives = [] }
-  if (lv.pick.length < 2) lv.pick = lv.lives.slice(0, 2).map((l) => l.lifeId)
+  lv.lives = await allLives()
+  if (lv.pick.length < 2) lv.pick = lv.lives.slice(0, 2).map((l) => l.ref ?? l.lifeId)
   drawLives()
 }
 const times = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`)
@@ -478,7 +515,7 @@ function drawLives() {
   const range = Math.max(DAY, now - from)
   $('lv-bars').replaceChildren(...L.map((l) => {
     const a = el('a', `lv-bar${keep(l, lv.filter) ? '' : ' is-off'}`, '')
-    a.href = `#/review/${encodeURIComponent(l.lifeId)}`
+    a.href = `#/review/${encodeURIComponent(l.ref ?? l.lifeId)}`
     a.setAttribute('aria-label', `${l.name ?? 'No name'}, ${span(l.bornAt, l.diedAt ?? now)}`)
     const left = ((l.bornAt - from) / range) * 100, width = Math.max(1, (((l.diedAt ?? now) - l.bornAt) / range) * 100)
     a.style.setProperty('--x', `${left.toFixed(2)}%`)
@@ -498,7 +535,7 @@ function drawLives() {
   const shown = L.filter((l) => keep(l, lv.filter))
   $('lv-none').hidden = shown.length > 0
   $('lv-cards').replaceChildren(...shown.map((l) => {
-    const picked = lv.pick.includes(l.lifeId)
+    const picked = lv.pick.includes(l.ref ?? l.lifeId)
     const card = el('article', `lv-card${picked ? ' is-picked' : ''}`)
     card.style.setProperty('--tint', `var(--mood-${moodTint(l.lastMood)})`)
     const head = el('div', 'lv-card-head')
@@ -517,17 +554,17 @@ function drawLives() {
     card.append(stats)
     const row = el('div', 'row-actions')
     const look = el('a', 'btn btn-s', 'Look back ›')
-    look.href = `#/review/${encodeURIComponent(l.lifeId)}`
+    look.href = `#/review/${encodeURIComponent(l.ref ?? l.lifeId)}`
     const cmp = el('button', `btn btn-s${picked ? ' is-on' : ''}`, picked ? '✓ Comparing' : 'Compare')
     cmp.type = 'button'
     cmp.setAttribute('aria-pressed', String(picked))
-    cmp.addEventListener('click', () => { if (picked) return; lv.pick = [lv.pick.at(-1), l.lifeId].filter((x) => x !== undefined).slice(-2); drawLives() })
+    cmp.addEventListener('click', () => { if (picked) return; lv.pick = [lv.pick.at(-1), l.ref ?? l.lifeId].filter((x) => x !== undefined).slice(-2); drawLives() })
     row.append(look, cmp)
     card.append(row)
     return card
   }))
   // side by side
-  const [a, b] = lv.pick.map((id) => L.find((l) => l.lifeId === id))
+  const [a, b] = lv.pick.map((id) => L.find((l) => (l.ref ?? l.lifeId) === id))
   $('lv-cmp').hidden = !(a && b)
   if (a && b) {
     $('lv-a').textContent = a.name ?? 'No name'

@@ -31,6 +31,12 @@
       <span class="crt crt-mini" id="rail-crt" aria-hidden="true"><span class="crt-body"><span class="eye l"></span><span class="eye r"></span><span class="shut l"></span><span class="shut r"></span></span></span>
       <span class="rail-name"><b id="rail-name">Wren</b><span id="rail-state" class="rail-state">…</span></span>
     </a>
+    <div id="switcher" class="switcher" hidden>
+      <p class="sw-h">Creatures</p>
+      <ul id="sw-list" class="sw-list" aria-label="Choose a creature"></ul>
+      <a id="sw-all" class="sw-all" href="#/all">All creatures</a>
+      <a class="sw-all sw-new" href="#/nursery">Wake a new creature</a>
+    </div>
     <a class="nav" href="#/now" data-place="now">Now</a>
     <a class="nav" href="#/story" data-place="story">Story</a>
     <a class="nav" href="#/mind" data-place="mind">Mind</a>
@@ -52,6 +58,7 @@
   </header>
 
   <main id="main">
+    <nav id="sw-top" class="sw-top" aria-label="Choose a creature" hidden></nav>
     <p id="offline" class="offline" role="status" hidden></p>
 
     <div id="loading" class="loading" role="status" aria-label="Looking in" hidden>
@@ -147,6 +154,18 @@
       <section id="now-project" class="now-project" aria-labelledby="np-h" hidden>
         <div class="sec-head"><h2 id="np-h">What it's working on</h2><a href="#/story">All its projects ›</a></div>
         <div id="np-body"></div>
+      </section>
+    </section>
+
+    <!-- ===== All creatures ===== -->
+    <section id="p-all" class="place all" data-place="all" aria-labelledby="all-h" hidden>
+      <h1 id="all-h" class="title">All creatures</h1>
+      <p id="all-sum" class="serif all-sum"></p>
+      <div id="all-cards" class="all-cards"></div>
+      <section class="all-day card" aria-labelledby="lanes-h">
+        <div class="sec-head"><h2 id="lanes-h">Their day, side by side</h2><span class="small t2">blue = awake · violet = long sleep</span></div>
+        <ol id="all-lanes" class="all-lanes"></ol>
+        <ol class="lane-hours small t2" aria-hidden="true"><li>00:00</li><li>06:00</li><li>12:00</li><li>18:00</li><li>24:00</li></ol>
       </section>
     </section>
 
@@ -533,6 +552,8 @@
         <p class="su-num">2 of 3</p>
         <h1 class="nu-h2">Will you be with it?</h1>
         <div id="nu-modes" class="opts" role="radiogroup" aria-label="Your part"></div>
+        <h2 id="nu-where-h" class="nu-h3" hidden>Where will it live?</h2>
+        <div id="nu-where" class="opts" role="radiogroup" aria-labelledby="nu-where-h" hidden></div>
         <p class="small t2">You can switch any time in Settings. Either way it never learns about this app or that it’s watched.</p>
       </div>
       <div id="nu-3" class="nu-step" hidden>
