@@ -384,3 +384,33 @@ test("reviseBelief refuses an episode or an unknown id", () => {
   assert.throws(() => brain.reviseBelief(999, "x", "y", wake), /memory 999 is not a belief I can change/);
   assert.equal((db.prepare("SELECT COUNT(*) AS n FROM revisions").get() as any).n, 0);
 });
+
+test("link: a new link has created_at and last_used_at; linking again strengthens it", () => {
+  const { brain, db, clock, wake } = setup();
+  const a = brain.remember({ kind: "episode", text: "alpha" }, wake);
+  const b = brain.remember({ kind: "episode", text: "beta" }, wake);
+  brain.link(a.id, b.id, "associated", wake);
+  const q = () => db.prepare("SELECT * FROM links WHERE from_node = ? AND to_node = ?").get(a.id, b.id) as any;
+  const first = q();
+  assert.equal(first.created_at, clock.now());
+  assert.equal(first.last_used_at, clock.now());
+  assert.ok(Math.abs(first.weight - 0.3) < 1e-9);
+  clock.advance(HOUR);
+  brain.link(a.id, b.id, "associated", wake);
+  const second = q();
+  assert.ok(Math.abs(second.weight - 0.37) < 1e-9);
+  assert.equal(second.created_at, first.created_at);
+  assert.equal(second.last_used_at, clock.now());
+});
+
+test("link: linking an archived pair again un-archives it", () => {
+  const { brain, db, wake } = setup();
+  const a = brain.remember({ kind: "episode", text: "alpha" }, wake);
+  const b = brain.remember({ kind: "episode", text: "beta" }, wake);
+  brain.link(a.id, b.id, "associated", wake);
+  db.prepare("UPDATE links SET archived = 1, archived_at = 1").run();
+  brain.link(a.id, b.id, "associated", wake);
+  const row = db.prepare("SELECT archived, archived_at FROM links WHERE from_node = ? AND to_node = ?").get(a.id, b.id) as any;
+  assert.equal(row.archived, 0);
+  assert.equal(row.archived_at, null);
+});

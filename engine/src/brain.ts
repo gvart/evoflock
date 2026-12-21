@@ -262,11 +262,7 @@ export class Brain {
   }
 
   link(from: number, to: number, kind: LinkKind, wakeId: number): void {
-    this.db
-      .prepare(
-        "INSERT OR IGNORE INTO links (from_node, to_node, kind, weight, source_wake) VALUES (?, ?, ?, ?, ?)",
-      )
-      .run(from, to, kind, LINK_WEIGHT, wakeId);
+    upsertLink(this.db, { from, to, kind, at: this.clock.now(), wakeId, strengthen: true });
     this.use(wakeId, [from, to]);
     this.journal.write("link-added", wakeId, { from, to, kind });
   }
@@ -503,6 +499,11 @@ export class Brain {
   // a sleep still running is closed as failed; a closed one is left as it is
   markRunningSleepFailed(wakeId: number, at: number, error: string): void {
     this.db.prepare("UPDATE sleeps SET status = 'failed', ended_at = ?, error = ? WHERE wake_id = ? AND status = 'running'").run(at, error, wakeId);
+  }
+
+  // every sleep still running, whatever wake it belongs to (e.g. one left by an older engine)
+  markAllRunningSleepsFailed(at: number, error: string): void {
+    this.db.prepare("UPDATE sleeps SET status = 'failed', ended_at = ?, error = ? WHERE status = 'running'").run(at, error);
   }
 
   // what a sleep left behind, for the wake after it
