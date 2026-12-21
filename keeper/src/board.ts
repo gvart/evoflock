@@ -34,10 +34,16 @@ const imageRef = (r: Row): ImageRef | null => r.image_id == null ? null : { id: 
 export class Board {
   readonly db: DatabaseSync
   private readonly now: () => number
-  constructor(path: string, now: () => number) {
-    mkdirSync(dirname(path), { recursive: true })
-    this.db = new DatabaseSync(path)
-    this.db.exec(SCHEMA + APPEND_ONLY)
+  /** readOnly: for looking at it only (the observatory), never creating or changing it */
+  constructor(path: string, now: () => number, o: { readOnly?: boolean } = {}) {
+    if (o.readOnly) {
+      this.db = new DatabaseSync(path, { readOnly: true })
+      this.db.exec('PRAGMA busy_timeout = 1000')
+    } else {
+      mkdirSync(dirname(path), { recursive: true })
+      this.db = new DatabaseSync(path)
+      this.db.exec(SCHEMA + APPEND_ONLY)
+    }
     this.now = now
   }
 

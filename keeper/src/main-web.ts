@@ -57,6 +57,7 @@ const web = await startWeb({
   creatureUid,
   keeperData,
   creatureData,
+  boardDb: join(keeperData, 'board', 'board.db'),
   send: (c) => send(c),
   creatures: {
     list: () => [{ id: 1, runtime: 'bare' as const }, ...readRegistry(keeperData).map((c) => ({ id: c.id, runtime: c.runtime }))],
