@@ -55,6 +55,9 @@ keeper ALL=(creature) NOPASSWD: /usr/bin/grim ^/var/lib/keeper-shot-drop/[0-9]+\
 say "folders"
 install -d -m 0750 -o creature -g creature /var/lib/creature /home/creature/home
 install -d -m 0750 -o keeper -g keeper /var/lib/keeper /var/lib/keeper/screenshots /var/lib/keeper/backups
+# ended lives, read-only, readable by keeper; the latest engine bundle each new creature is born from
+install -d -m 0750 -o root -g keeper /var/lib/creature-lives /var/lib/keeper/engine
+install -m 0640 -o root -g keeper "$stage/engine.bundle" /var/lib/keeper/engine/engine.bundle
 # Outside /var/lib/keeper (0750), so grim running as the creature can write into it.
 install -d -m 2770 -o keeper -g creature /var/lib/keeper-shot-drop
 # The working folder lives outside the data folder. Written once, never overwritten.
@@ -103,13 +106,8 @@ XDG_RUNTIME_DIR=/run/user/$creature_uid
 WAYLAND_DISPLAY=wayland-0
 EOF
 
-if ! grep -qs '^CLAUDE_CODE_OAUTH_TOKEN=.' /etc/creature.env; then
-  read -rsp "Claude token from 'claude setup-token': " token; echo
-  [[ -n $token ]] || { echo "no token given" >&2; exit 1; }
-  install -m 0600 -o root -g root /dev/null /etc/creature.env
-  printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$token" > /etc/creature.env
-  unset token
-fi
+# The Claude login is checked in setup; it can be given now or later with: sudo set-claude-token
+[[ -f /etc/creature.env ]] || install -m 0600 -o root -g root /dev/null /etc/creature.env
 sed -i '/^ANTHROPIC_API_KEY=/d' /etc/creature.env
 chmod 0600 /etc/creature.env; chown root:root /etc/creature.env
 
@@ -154,6 +152,7 @@ for u in creature keeper-recorder keeper-helper keeper-web keeper-sensors; do
 done
 install -m 0750 -o root -g root "$stage/deploy/update-engine.sh" /usr/local/sbin/update-engine
 install -m 0750 -o root -g root "$stage/deploy/birth-check.sh" /usr/local/sbin/birth-check
+install -m 0750 -o root -g root "$stage/deploy/set-claude-token.sh" /usr/local/sbin/set-claude-token
 systemctl daemon-reload
 systemctl enable --now keeper-helper keeper-recorder keeper-web keeper-sensors
 systemctl restart keeper-helper keeper-recorder keeper-web keeper-sensors
@@ -165,9 +164,10 @@ if [[ $scale != 1 && $scale != 100 ]]; then
 fi
 cat <<EOF
 Everything is installed. creature.service is left as it was (disabled on a first install).
-Run the throwaway checks and the probe first (docs/pi-setup.md steps 6 and 7). Then, for birth:
+Open the observatory to finish setting up; a creature is woken from its nursery, never from here.
+If setup says Claude is not connected, run:
 
-  sudo birth-check && sudo systemctl enable --now creature.service
+  sudo set-claude-token
 
 Observatory: http://$(hostname -I | awk '{print $1}'):8080
 EOF

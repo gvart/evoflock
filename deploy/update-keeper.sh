@@ -17,6 +17,10 @@ install -d -m 0750 -o root -g keeper /opt/keeper
 rsync -a --delete --chown=root:keeper --chmod=D0750,F0640 \
   --exclude node_modules/ --exclude test/ --exclude test-results/ \
   "$stage/keeper/" /opt/keeper/
+# the life cycle: ended lives, and the engine bundle each new creature is born from
+install -d -m 0750 -o root -g keeper /var/lib/creature-lives /var/lib/keeper/engine
+install -m 0750 -o root -g root "$stage/deploy/set-claude-token.sh" /usr/local/sbin/set-claude-token
+# The helper adopts the creature living now as life 1 when it starts (once).
 units=(keeper-recorder keeper-web keeper-helper)
 # Enabled here, not in upgrade-host.sh, so a reboot after a failed update never starts it on old code.
 if [[ -f /etc/systemd/system/keeper-sensors.service ]]; then

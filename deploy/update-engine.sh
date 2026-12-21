@@ -62,6 +62,9 @@ else
   echo "note.ts not found; no owner-update recorded" >&2
 fi
 
+# every new creature is born from the latest engine: kept where the helper finds it
+install -D -m 0640 -o root -g keeper "$bundle" /var/lib/keeper/engine/engine.bundle
+
 cp "$bundle" /tmp/engine-update.bundle && chmod 0644 /tmp/engine-update.bundle
 before=$(g rev-parse HEAD)
 g fetch -q /tmp/engine-update.bundle main:refs/maker/main

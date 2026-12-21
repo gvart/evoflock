@@ -49,6 +49,8 @@ const web = await startWeb({
   sensorsDb: join(keeperData, 'sensors.db'),
   mirrorState: join(keeperData, 'mirror', 'state.json'),
   creatureUid,
+  keeperData,
+  creatureData,
   send,
 })
 console.log(`observatory listening on ${process.env.WEB_HOST ?? '0.0.0.0'}:${web.port}`)
