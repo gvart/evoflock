@@ -64,7 +64,12 @@ test('a container creature is ended by name and archived into its own lives fold
   assert.equal(readRegistry(w.roots.keeperData)[0]!.enabled, false)
   w.host.supervise()
   assert.equal(w.state.exists.has('creature-2'), false)
-  assert.deepEqual(await w.s.handle({ do: 'creature-new', runtime: 'bare', lifespanDays: null, mode: 'with', creature: 2 }), { ok: false, error: 'a new creature is born with runtime container, or in creature 1' })
+  assert.deepEqual(await w.s.handle({ do: 'creature-new', runtime: 'bare', lifespanDays: null, mode: 'with', creature: 2 }), { ok: false, error: 'creature 2 lives in a container' })
+  // a new life in the same place
+  assert.deepEqual(await w.s.handle({ do: 'creature-new', lifespanDays: null, mode: 'alone', creature: 2 }), { ok: true, lifeId: 2, creatureId: 2 })
+  await helper.lastBirth
+  assert.equal(w.state.running.has('creature-2'), true)
+  assert.deepEqual(readLives(p.keeper).map((l) => [l.lifeId, l.diedAt === null]), [[1, false], [2, true]])
 })
 
 test('life checks run for every creature', async () => {

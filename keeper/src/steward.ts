@@ -52,8 +52,7 @@ export function makeSteward(o: StewardOptions) {
     if (rest?.do === 'creature-new') {
       const { runtime, ...n } = rest
       if (runtime !== undefined && runtime !== 'bare' && runtime !== 'container') return { ok: false, error: 'runtime must be bare or container' }
-      if (runtime === 'container') {
-        if ((cmd as Record<string, unknown>).creature !== undefined) return { ok: false, error: 'a container creature is new: do not name one' }
+      if (runtime === 'container' && (cmd as Record<string, unknown>).creature === undefined) {
         let created: number
         try {
           created = addCreature(o.roots.keeperData, o.clock()).id
@@ -62,8 +61,13 @@ export function makeSteward(o: StewardOptions) {
         const r = handle(n, envFor(created)!)
         return r.ok ? { ...r, creatureId: created } : r
       }
-      if (id !== 1) return { ok: false, error: 'a new creature is born with runtime container, or in creature 1' }
-      return handle(n, o.one)
+      if (id === 1) return runtime === 'container' ? { ok: false, error: 'creature 1 lives bare' } : handle(n, o.one)
+      // a new life where a container creature lived before
+      if (runtime === 'bare') return { ok: false, error: `creature ${id} lives in a container` }
+      const env = envFor(id)
+      if (!env) return { ok: false, error: 'no such creature' }
+      const r = handle(n, env)
+      return r.ok ? { ...r, creatureId: id } : r
     }
     const env = envFor(id)
     if (!env) return { ok: false, error: 'no such creature' }
