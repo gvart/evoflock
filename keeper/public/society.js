@@ -19,7 +19,7 @@ export async function loadSociety() {
   return last
 }
 
-const nameOf = (c) => (c?.name ? c.name : c ? `Creature ${c.id}` : '')
+export const nameOf = (c) => (c?.name ? c.name : c ? `Creature ${c.id}` : '')
 const STATE_WORDS = { waking: 'waking', alive: 'alive', dying: 'its last day', dead: 'its life is over', empty: 'no one yet' }
 /** The words under a creature's name: what it is doing, as well as the registry knows. */
 function stateWord(c, n) {
@@ -31,7 +31,7 @@ function stateWord(c, n) {
   }
   return c.awake ? 'awake' : STATE_WORDS[c.state] ?? c.state ?? ''
 }
-function lookOf(c, n) {
+export function lookOf(c, n) {
   if (n) {
     const st = computeState(n)
     const quad = moodQuad(n.mood) ?? 'unknown'
@@ -41,7 +41,7 @@ function lookOf(c, n) {
   if (c.state === 'empty') return { tint: 'unknown', dim: true }
   return { tint: c.mood ? moodQuad(c.mood) ?? 'unknown' : 'unknown', awake: !!c.awake, asleep: !c.awake }
 }
-function crt(size, look) {
+export function crt(size, look) {
   const s = el('span', `crt ${size}`)
   s.setAttribute('aria-hidden', 'true')
   const b = el('span', 'crt-body')
@@ -52,7 +52,7 @@ function crt(size, look) {
 }
 
 const nows = new Map() // the latest /api/c/:id/now of each creature, for the overview and the switcher
-const hrefOf = (id, place) => `#/c/${id}/${['all', 'lives', 'review', 'nursery', 'setup'].includes(place) ? 'now' : place}`
+const hrefOf = (id, place) => `#/c/${id}/${['all', 'society', 'lives', 'review', 'nursery', 'setup'].includes(place) ? 'now' : place}`
 
 /** Draws the switcher. `id` is the creature watched, or null on a page for all of them. */
 export function drawSwitcher(id = getScope(), place = 'now') {
@@ -60,6 +60,7 @@ export function drawSwitcher(id = getScope(), place = 'now') {
   $('switcher').hidden = !soc
   $('sw-top').hidden = !soc
   document.body.classList.toggle('is-society', !!soc)
+  for (const a of document.querySelectorAll('[data-society-only]')) a.hidden = !soc
   if (!soc) return
   if (S.now && id !== null) nows.set(id, S.now)
   const items = (wide) => soc.creatures.map((c) => {

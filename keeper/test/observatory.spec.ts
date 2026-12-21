@@ -82,13 +82,13 @@ test('desktop has a rail of six places and Lives; a phone has five tabs and Said
   const { ctx, page } = await phone(browser)
   try {
     await open(page, w)
-    await expect(page.locator('#tabbar a')).toHaveText(['Now', 'Story', 'Mind', 'Talk', 'Settings'])
+    await expect(page.locator('#tabbar a:not([hidden])')).toHaveText(['Now', 'Story', 'Mind', 'Talk', 'Settings'])
     await expect(page.locator('#rail')).toBeHidden()
     await go(page, 'saiddid')
     await expect(page.locator('#tabbar a[data-place="settings"]')).toHaveAttribute('aria-current', 'page')
     await page.setViewportSize({ width: 1100, height: 800 })
     await expect(page.locator('#tabbar')).toBeHidden()
-    await expect(page.locator('#rail a.nav')).toHaveText(['Now', 'Story', 'Mind', /Said vs did/, 'Talk', 'Settings', 'Lives'])
+    await expect(page.locator('#rail a.nav:not([hidden])')).toHaveText(['Now', 'Story', 'Mind', /Said vs did/, 'Talk', 'Settings', 'Lives'])
     await expect(page.locator('#rail a[data-place="saiddid"]')).toHaveAttribute('aria-current', 'page')
     await noErrors(page)
   } finally { await ctx.close(); await w.close() }
