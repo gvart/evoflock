@@ -185,8 +185,9 @@ function seedMind(db: DatabaseSync): void {
   id.run(1, 'I am new, and curious.', T0 - 300 * MIN, 1)
   id.run(2, 'I am curious about things that keep a schedule.', T0 - 51 * MIN, 4)
   db.prepare("INSERT INTO goals (text, status, created_at, source_wake, reason, notes) VALUES ('Understand the tides', 'active', ?, 2, 'They fascinate me', '')").run(T0 - 115 * MIN)
-  const mood = db.prepare('INSERT INTO mood (at, label, intensity, valence, arousal, source_wake) VALUES (?, ?, 0.5, ?, 0.4, 2)')
-  for (let i = 0; i < 19; i++) mood.run(T0 - (300 - i * 10) * MIN, i % 2 ? 'calm' : 'curious', (i % 5) / 5)
+  // the same words always mean the same feeling: curious is pleasant and lively, calm is quiet
+  const mood = db.prepare('INSERT INTO mood (at, label, intensity, valence, arousal, source_wake) VALUES (?, ?, 0.5, ?, ?, 2)')
+  for (let i = 0; i < 19; i++) mood.run(T0 - (300 - i * 10) * MIN, i % 2 ? 'calm' : 'curious', i % 2 ? 0.1 + (i % 3) / 20 : 0.55 + (i % 5) / 20, i % 2 ? 0.25 : 0.7)
 }
 
 export const CREATURE_UID = 1001

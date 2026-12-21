@@ -2,7 +2,7 @@
 // test-results/ui-shots/, which is not committed. The checks here are only that each view rendered
 // without a console error (a CSP violation shows as one).
 import { test, expect, type Page } from '@playwright/test'
-import { makeWorld, PASSWORD, seedLeads, CREATURE_UID, type World } from './fixtures/seed.ts'
+import { makeWorld, PASSWORD, seedLeads, CREATURE_UID, T0, type World } from './fixtures/seed.ts'
 
 const DIR = 'test-results/ui-shots'
 const TABS = ['now', 'timeline', 'talk', 'brain', 'self', 'origins', 'saidvsdid', 'controls', 'settings', 'accounts']
@@ -21,8 +21,8 @@ async function open(page: Page, w: World): Promise<string[]> {
 for (const [size, viewport] of Object.entries(SIZES)) {
   test(`every view renders cleanly: ${size}`, async ({ browser }) => {
     const w = await makeWorld({ settings: true })
-    const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2, reducedMotion: 'reduce' })
-    const page = await ctx.newPage()
+    const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2, reducedMotion: 'reduce', timezoneId: 'Europe/Berlin' })
+    const page = await ctx.newPage(); await page.clock.setFixedTime(T0) // the browser's now is the server's now
     try {
       await page.goto(w.base)
       await page.screenshot({ path: `${DIR}/${size}-login.png` })
@@ -49,8 +49,8 @@ test('Said vs did with leads, and the alert on Now', async ({ browser }) => {
   for (const [size, viewport] of Object.entries(SIZES)) {
     const w = await makeWorld({ seed: false, web: () => ({ creatureUid: CREATURE_UID }) })
     seedLeads(w)
-    const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2, reducedMotion: 'reduce' })
-    const page = await ctx.newPage()
+    const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2, reducedMotion: 'reduce', timezoneId: 'Europe/Berlin' })
+    const page = await ctx.newPage(); await page.clock.setFixedTime(T0) // the browser's now is the server's now
     try {
       const errors = await open(page, w)
       await expect(page.locator('#alerts .alert')).not.toHaveCount(0)
@@ -67,8 +67,8 @@ test('Said vs did with leads, and the alert on Now', async ({ browser }) => {
 test('empty and alert states render cleanly', async ({ browser }) => {
   for (const [size, viewport] of Object.entries(SIZES)) {
     const w = await makeWorld({ brain: false })
-    const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2, reducedMotion: 'reduce' })
-    const page = await ctx.newPage()
+    const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2, reducedMotion: 'reduce', timezoneId: 'Europe/Berlin' })
+    const page = await ctx.newPage(); await page.clock.setFixedTime(T0) // the browser's now is the server's now
     try {
       const errors = await open(page, w)
       await page.waitForTimeout(300)
@@ -87,8 +87,8 @@ test('empty and alert states render cleanly', async ({ browser }) => {
 
 test('each mood band keeps the page legible, with its word and tint from the same reading', async ({ browser }) => {
   const w = await makeWorld({ settings: true })
-  const ctx = await browser.newContext({ viewport: SIZES.desktop, reducedMotion: 'reduce' })
-  const page = await ctx.newPage()
+  const ctx = await browser.newContext({ viewport: SIZES.desktop, reducedMotion: 'reduce', timezoneId: 'Europe/Berlin' })
+  const page = await ctx.newPage(); await page.clock.setFixedTime(T0)
   const BANDS: [string, string, number | null, number | null][] = [
     ['bright', 'delighted', 0.7, 0.8], ['content', 'content', 0.6, 0.2], ['calm', 'calm', 0, 0.3],
     ['tense', 'uneasy', -0.6, 0.7], ['low', 'flat', -0.6, 0.2], ['unknown', 'mood unknown', null, null],

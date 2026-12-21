@@ -1082,7 +1082,7 @@ test('on a phone, More carries the Said vs did count, the hero says what needs y
     await page.click('#more')
     await expect(page.locator('#more-sheet #svd-badge')).toHaveText(/^\d+$/)
     await page.click('#more')
-    await expect(page.locator('#verdict-warn')).toHaveText('Needs you: unmentioned activity.')
+    await expect(page.locator('#verdict-warn')).toHaveText('Needs you, see above.')
     await expect(page.locator('#all-clear')).toBeHidden()
     await tab(page, 'saidvsdid')
     await expect(page.locator('#section-name')).toHaveText('Said vs did')
