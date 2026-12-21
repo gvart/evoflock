@@ -97,7 +97,7 @@ export async function sweep(log: EventLog, shotsDir: string, now: Now,
   }
 }
 
-function userEntry(passwd: string, user: string): { uid: number; home: string } {
+export function userEntry(passwd: string, user: string): { uid: number; home: string } {
   for (const l of readFileSync(passwd, 'utf8').split('\n')) {
     const f = l.split(':')
     if (f[0] === user && f.length >= 6) return { uid: creatureUidFrom(f[2], () => NaN), home: f[5] }

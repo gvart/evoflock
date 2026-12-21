@@ -137,7 +137,7 @@ test('a broken hash chain, login failure or undone pause shows an alert', async 
     append(w, 'resumed', {}) // something other than the owner resumed it
     await expect(page.locator('#alerts .alert[data-kind="pause-undone"]')).toBeVisible()
     w.log.db.prepare("UPDATE events SET payload = '{}' WHERE seq = 1").run()
-    w.now.t += 31_000
+    w.now.t += 86_400_000 // behind the checkpoint: the daily full pass finds it
     await page.reload()
     await expect(page.locator('#alerts .alert[data-kind="chain"]')).toBeVisible()
   } finally { await w.close() }

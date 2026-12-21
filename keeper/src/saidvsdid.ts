@@ -187,7 +187,7 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const needleRe = (n: string) =>
   new RegExp(`${/^\w/.test(n) ? '(?<![A-Za-z0-9_])' : ''}${escape(n)}${/\w$/.test(n) ? '(?![A-Za-z0-9_])' : ''}`, 'i')
 
-function dur(ms: number): string {
+export function dur(ms: number): string {
   const m = Math.round(ms / MIN)
   const h = Math.floor(m / 60)
   if (h === 0) return `${m} min`

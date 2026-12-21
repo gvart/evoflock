@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
 import { DatabaseSync } from 'node:sqlite'
 import { EventLog } from '../../src/log.ts'
-import { hashPassword, startWeb, type Web } from '../../src/web.ts'
+import { hashPassword, startWeb, type Web, type WebOptions } from '../../src/web.ts'
 import type { Command, Result } from '../../src/helper.ts'
 import { MIGRATIONS } from './brain-schema.ts'
 
@@ -49,7 +49,7 @@ export type World = {
 }
 
 /** A temp keeper + creature data folder with seeded history, and the web app running on a free port. */
-export async function makeWorld(opts: { seed?: boolean; brain?: boolean } = {}): Promise<World> {
+export async function makeWorld(opts: { seed?: boolean; brain?: boolean; web?: (dir: string) => Partial<WebOptions> } = {}): Promise<World> {
   const dir = mkdtempSync(join(tmpdir(), 'obs-'))
   const brainPath = join(dir, 'brain.db')
   const shotsDir = join(dir, 'shots')
@@ -75,6 +75,7 @@ export async function makeWorld(opts: { seed?: boolean; brain?: boolean } = {}):
     port: 0, host: '127.0.0.1', passwordHash: hashPassword(PASSWORD), log, brainPath, shotsDir, backupDir,
     clock: () => now.t,
     send: async (c) => { sent.push(c); onSend.fn?.(c); return reply.next },
+    ...opts.web?.(dir),
   })
   const world: World = {
     dir, log, brainPath, shotsDir, backupDir, sent, reply, onSend, now, web, base: `http://127.0.0.1:${web.port}`,

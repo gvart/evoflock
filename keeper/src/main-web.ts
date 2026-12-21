@@ -2,6 +2,7 @@ import { connect } from 'node:net'
 import { join } from 'node:path'
 import { EventLog } from './log.ts'
 import { startWeb } from './web.ts'
+import { userEntry } from './main-sensors.ts'
 import type { Command, Result } from './helper.ts'
 
 const keeperData = process.env.KEEPER_DATA
@@ -30,6 +31,12 @@ function send(c: Command): Promise<Result> {
   })
 }
 
+let creatureUid: number
+try { creatureUid = userEntry('/etc/passwd', process.env.CREATURE_USER || 'creature').uid } catch (err) {
+  console.error(String(err))
+  process.exit(1)
+}
+
 const log = new EventLog(join(keeperData, 'events.db'))
 const web = await startWeb({
   port: Number(process.env.WEB_PORT ?? 8080),
@@ -39,6 +46,9 @@ const web = await startWeb({
   brainPath: join(creatureData, 'brain.db'),
   shotsDir: join(keeperData, 'screenshots'),
   backupDir: join(keeperData, 'backups'),
+  sensorsDb: join(keeperData, 'sensors.db'),
+  mirrorState: join(keeperData, 'mirror', 'state.json'),
+  creatureUid,
   send,
 })
 console.log(`observatory listening on ${process.env.WEB_HOST ?? '0.0.0.0'}:${web.port}`)

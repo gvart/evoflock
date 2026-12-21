@@ -41,8 +41,8 @@ export function hashV2(prev: string, e: NewEvent, payloadSha: string, bytes?: nu
   return sha256(prev + body)
 }
 
-type Row = { seq: number; at: number; wake_id: number | null; source: Event['source']; type: string; payload: string; prev: string; hash: string; payload_sha: string | null; trimmed: number; payload_bytes: number | null; recorded_at: number | null }
-const toEvent = (r: Row): Event => ({
+export type Row = { seq: number; at: number; wake_id: number | null; source: Event['source']; type: string; payload: string; prev: string; hash: string; payload_sha: string | null; trimmed: number; payload_bytes: number | null; recorded_at: number | null }
+export const toEvent = (r: Row): Event => ({
   seq: r.seq, at: r.at, wakeId: r.wake_id, source: r.source, type: r.type,
   payload: JSON.parse(r.payload), prev: r.prev, hash: r.hash,
 })
@@ -78,6 +78,7 @@ export class EventLog {
     add('events', 'recorded_at', 'INTEGER')
     add('positions', 'prefix_len', 'INTEGER NOT NULL DEFAULT 0')
     add('positions', 'prefix_hash', "TEXT NOT NULL DEFAULT ''")
+    this.db.exec('CREATE INDEX IF NOT EXISTS events_type_at ON events (type, at)') // Said vs did and alerts load by type and time
     const last = this.db.prepare('SELECT hash FROM events ORDER BY seq DESC LIMIT 1').get() as { hash: string } | undefined
     // the stored head wins, so deleting the newest event cannot be papered over by the next append
     this.lastHash = this.head()?.hash ?? last?.hash ?? ZERO
