@@ -1,0 +1,87 @@
+deploy/install.sh
+  s_4b96431d52a7fa::t_1e80b527dd2adf 58-60,109-110,154,166,168
+deploy/update-engine.sh
+  s_4b96431d52a7fa::t_a72d6f1de81895 65-67
+deploy/update-keeper.sh
+  s_4b96431d52a7fa::t_18f49bca4c66b0 20-23
+engine/src/adapter/claude.ts
+  s_4b96431d52a7fa::t_16369ef26a7734 65-66
+engine/src/birth.ts
+  s_4b96431d52a7fa::t_fa8860faa56ecd 1-6
+engine/src/context.ts
+  s_4b96431d52a7fa::t_70f7f40bb16ec6 151,165
+engine/src/life.ts
+  s_4b96431d52a7fa::t_e2cfe5a37feb94 18,20,55-56,91-99,226-231,243,248-249,255-258,261,287-295,314-320,325-329,339,343-344,351,507-508,639,653-658,660-661,664-667,678-685,784
+engine/src/lifespan.ts
+  s_4b96431d52a7fa::t_ba563c40057913 1-46
+engine/src/selftools.ts
+  s_4b96431d52a7fa::t_c4ec7752683581 159-168
+engine/test/adapter.test.ts
+  s_4b96431d52a7fa::t_40c47bf7c8042e 125,127,130-137
+engine/test/life.test.ts
+  s_4b96431d52a7fa::t_727d0a96df013f 1464-1562
+engine/test/lifecycle.test.ts
+  s_4b96431d52a7fa::t_0435f893166846 1-160
+engine/test/lifespan.test.ts
+  s_4b96431d52a7fa::t_a971055edcb9fa 1-45
+engine/test/selftools.test.ts
+  s_4b96431d52a7fa::t_7380ef33113d84 31,36,224-235
+keeper/src/claude-auth.ts
+  s_4b96431d52a7fa::t_ceb0a8cd92c2e2 1-136
+keeper/src/helper.ts
+  s_4b96431d52a7fa::t_a4beb6388bd486 1,11,20-29,48-53,225-232,246-251,260-269,278-309,325-330
+keeper/src/lifecycle.ts
+  s_4b96431d52a7fa::t_02be453bd59118 1-256
+keeper/src/lives.ts
+  s_4b96431d52a7fa::t_2eddde4a526e0f 1-141
+keeper/src/main-helper.ts
+  s_4b96431d52a7fa::t_04287120a6c7b8 1-4,9-10,23-102,104-106,126-140
+keeper/src/main-web.ts
+  s_4b96431d52a7fa::t_d0e8c3c618d24a 6,18,24-25,53-54
+keeper/src/setup.ts
+  s_4b96431d52a7fa::t_f6a143d11239e2 1-38
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_4b576f685af927 9-10,16-18,28,38-41,536-537,551-700,781-783,986,1013-1014,1024,1055,1069-1080,1138-1145
+keeper/test/claude-auth.test.ts
+  s_4b96431d52a7fa::t_a2a2fd3f02e830 1-108
+keeper/test/claude-helper.test.ts
+  s_4b96431d52a7fa::t_d541a6fafc6d1e 1-85
+keeper/test/fixtures/claude.ts
+  s_4b96431d52a7fa::t_580e4914e4e693 1-41
+keeper/test/fixtures/life.ts
+  s_4b96431d52a7fa::t_0767cc0dc8718d 1-42
+keeper/test/fixtures/seed.ts
+  s_4b96431d52a7fa::t_df2e6225bcd041 8,56,72,74
+keeper/test/life-e2e.test.ts
+  s_4b96431d52a7fa::t_3375c89d36c899 1-107
+keeper/test/lifecycle.spec.ts
+  s_4b96431d52a7fa::t_253d0f19d2854d 5
+keeper/test/lifecycle.test.ts
+  s_4b96431d52a7fa::t_d4a45c98da1f77 1-252
+keeper/test/lives.test.ts
+  s_4b96431d52a7fa::t_e1e4dbc11a2951 1-80
+keeper/test/shots.spec.ts
+  s_4b96431d52a7fa::t_7eed60501524fd 8
+keeper/test/web-claude.test.ts
+  s_4b96431d52a7fa::t_e96f1f5d8ca473 1-109
+keeper/test/web-life.test.ts
+  s_4b96431d52a7fa::t_1da928bb8879c5 1-146
+keeper/test/web.test.ts
+  s_4b96431d52a7fa::t_7a63c1e5e8189c 1189-1197
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "c840bdf398860c816bd2ccc520a441104150b888",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}
