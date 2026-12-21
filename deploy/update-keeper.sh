@@ -23,10 +23,12 @@ rm -f /usr/local/sbin/set-claude-token
 # The helper adopts the creature living now as life 1 when it starts (once).
 units=(keeper-recorder keeper-web keeper-helper)
 # Enabled here, not in upgrade-host.sh, so a reboot after a failed update never starts it on old code.
-if [[ -f /etc/systemd/system/keeper-sensors.service ]]; then
-  systemctl enable keeper-sensors
-  units+=(keeper-sensors)
-fi
+for u in keeper-sensors keeper-board; do
+  if [[ -f /etc/systemd/system/$u.service ]]; then
+    systemctl enable "$u"
+    units+=("$u")
+  fi
+done
 systemctl restart "${units[@]}"
 runuser -u keeper -- env KEEPER_DATA=/var/lib/keeper node /opt/keeper/src/note.ts owner-update "keeper update"
 echo "keeper updated"

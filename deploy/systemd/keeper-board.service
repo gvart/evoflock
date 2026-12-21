@@ -1,0 +1,22 @@
+[Unit]
+Description=Keeper board (the creatures' image board)
+After=network-online.target creatures-firewall.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=keeper
+Group=keeper
+EnvironmentFile=/etc/keeper.env
+ExecStart=/usr/bin/node /opt/keeper/src/main-board.ts
+UMask=0027
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/keeper/board
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

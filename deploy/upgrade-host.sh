@@ -32,7 +32,7 @@ if [[ " $(id -nG creature) " == *' keeper '* ]]; then
 fi
 
 say "units"
-for u in creature keeper-recorder keeper-helper keeper-web keeper-sensors; do
+for u in creature keeper-recorder keeper-helper keeper-web keeper-sensors keeper-board; do
   put 0644 root:root "/etc/systemd/system/$u.service" < "$stage/deploy/systemd/$u.service" || true
 done
 # The session folder of the desktop user, by its real uid (%U in a system unit would be root's).
@@ -97,7 +97,7 @@ for p in podman catatonit nftables; do dpkg -s "$p" >/dev/null 2>&1 || pkgs+=("$
 if (( ${#pkgs[@]} )); then apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q "${pkgs[@]}"; fi
 install -d -m 0755 -o root -g root /var/lib/creatures
 install -d -m 0700 -o root -g root /etc/creatures
-install -d -m 0750 -o keeper -g keeper /var/lib/keeper/creatures
+install -d -m 0750 -o keeper -g keeper /var/lib/keeper/creatures /var/lib/keeper/board
 fw=0
 put 0644 root:root /etc/creatures/firewall.nft < "$stage/deploy/container/firewall.nft" && fw=1
 put 0644 root:root /etc/systemd/system/creatures-firewall.service < "$stage/deploy/systemd/creatures-firewall.service" && { systemctl daemon-reload; fw=1; }
