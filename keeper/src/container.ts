@@ -44,6 +44,8 @@ export type ContainerHostOptions = {
   timeZone: string
   /** settings every new creature starts with, as creature 1 has them */
   config: Record<string, unknown>
+  /** locks an archived life to root and the keeper's group; chown by default */
+  lockDown?(dir: string): void
   /** runs before each start the supervisor makes: the same guard as creature 1's */
   guard(id: number): void
 }
@@ -132,7 +134,7 @@ export function containerHost(o: ContainerHostOptions) {
         mkdirSync(dir, { recursive: true })
         try { chownSync(dir, e().uid, e().uid) } catch { /* only root can */ }
       },
-      lockDown: (dir) => execFileSync('chown', ['-R', `0:${o.keeperGid}`, dir], { stdio: 'ignore', timeout: 300_000 }),
+      lockDown: (dir) => (o.lockDown ? o.lockDown(dir) : void execFileSync('chown', ['-R', `0:${o.keeperGid}`, dir], { stdio: 'ignore', timeout: 300_000 })),
       engineReady: () => existsSync(o.bundle),
       // a container creature lives once: its journal positions start empty
       forgetJournal: () => {},
