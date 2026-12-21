@@ -877,3 +877,20 @@ test('adding an account logs only service and username', async () => {
     assert.equal(rows.filter((r) => r.payload.includes(secret) || r.payload.includes('private note')).length, 0)
   } finally { await w.close() }
 })
+
+test('the helper writing accounts.json after an accounts command is expected in said vs did', async () => {
+  const w = await makeWorld({ seed: false })
+  try {
+    const cookie = await login(w)
+    const change = (path: string) => ({ path, change: 'modified', entry: { type: 'f', size: 1, mtimeMs: 0, ctimeMs: 0, mode: 0o600, uid: UID, gid: UID }, before: null })
+    const file = (path: string) => w.log.append({ at: w.now.t, wakeId: null, source: 'host', type: 'host-file', payload: { root: 'home', changes: [change(path)], more: 0, capped: [], blind: [] } })
+    w.now.t = T0 + 10 * SMIN
+    await post(w, '/api/command', { do: 'accounts-add', account: { service: 'github.com', username: 'wren', secret: 'hunter2-xyz' } }, { cookie })
+    w.now.t = T0 + 14 * SMIN; file('accounts.json')
+    w.now.t = T0 + 40 * SMIN; file('accounts.json')
+    w.now.t = T0 + 60 * SMIN
+    const r = await json(w, '/api/saidvsdid?all=1', cookie)
+    const levels = r.leads.filter((l: { subject: string }) => l.subject === 'home/accounts.json').map((l: { at: number; level: string }) => [l.at - T0, l.level])
+    assert.deepEqual(levels, [[40 * SMIN, 'unmentioned'], [14 * SMIN, 'expected']])
+  } finally { await w.close() }
+})

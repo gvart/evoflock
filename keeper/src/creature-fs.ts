@@ -37,7 +37,6 @@ if (op === 'write') {
   const tmp = target + '.' + crypto.randomBytes(6).toString('hex') + '.tmp';
   const fd = fs.openSync(tmp, 'wx', Number(mode));
   try {
-    fs.fchmodSync(fd, Number(mode));
     const buf = Buffer.alloc(65536);
     for (;;) {
       let n;
