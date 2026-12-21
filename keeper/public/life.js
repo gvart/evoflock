@@ -14,7 +14,7 @@ async function allLives() {
   return per.flat().sort((a, b) => (b.bornAt ?? 0) - (a.bornAt ?? 0))
 }
 /** Where a life's review and download live. */
-const lifeBase = (ref) => { const m = /^(\d+)\.(\d+)$/.exec(String(ref)); return m ? `/api/c/${m[1]}/lives/${m[2]}` : `/api/lives/${encodeURIComponent(ref)}` }
+const lifeBase = (ref) => { const m = /^(\d+|[\w-]+:\d+)\.(\d+)$/.exec(String(ref)); return m ? `/api/c/${m[1]}/lives/${m[2]}` : `/api/lives/${encodeURIComponent(ref)}` }
 import { claudeBox } from './claude.js'
 
 let suClaude = null
@@ -220,7 +220,7 @@ async function suNext() {
 
 // ---------------------------------------------------------------- the nursery
 const SPANS = [['A day', 1], ['A week', 7], ['30 days', 30], ['A year', 365], ['Choose the days', 'custom'], ['No end', null]]
-const nu = { step: 0, span: 2, days: 14, mode: 'with', runtime: 'container', newId: null, note: false, noteFrom: null, lives: [], busy: false, waiting: false }
+const nu = { step: 0, span: 2, days: 14, mode: 'with', runtime: 'container', host: null, newId: null, note: false, noteFrom: null, lives: [], busy: false, waiting: false }
 const untilDate = (d) => {
   const t = (S.now?.at ?? Date.now()) + d * DAY
   const sameYear = new Date(t).getFullYear() === new Date(S.now?.at ?? Date.now()).getFullYear()
@@ -305,20 +305,34 @@ function drawNursery() {
     $('nu-where').hidden = !soc
     if (soc) {
       const free = !!soc.bare?.free
-      if (!free && nu.runtime === 'bare') nu.runtime = 'container'
-      const holder = soc.creatures.find((c) => c.runtime === 'bare' && c.state !== 'dead')
-      const bare = opt('The bare slot on this computer', free ? 'It runs directly on this machine, as the first creature did. Only one creature can live here.' : `Taken${holder ? ` by ${holder.name ?? 'another creature'}` : ''}. Only one creature can live here at a time.`, nu.runtime === 'bare', () => { nu.runtime = 'bare'; drawNursery() })
+      if (!free && nu.runtime === 'bare' && nu.host === null) nu.runtime = 'container'
+      const holder = soc.creatures.find((c) => c.runtime === 'bare' && !c.host && c.state !== 'dead')
+      const bare = opt('The bare slot on this computer', free ? 'It runs directly on this machine, as the first creature did. Only one creature can live here.' : `Taken${holder ? ` by ${holder.name ?? 'another creature'}` : ''}. Only one creature can live here at a time.`, nu.runtime === 'bare' && nu.host === null, () => { nu.runtime = 'bare'; nu.host = null; drawNursery() })
       bare.disabled = !free
       bare.dataset.runtime = 'bare'
-      const box = opt('Its own container on this computer', 'Recommended. Walled off from every other creature: its own home, accounts and Claude sign-in.', nu.runtime === 'container', () => { nu.runtime = 'container'; drawNursery() })
+      const box = opt('Its own container on this computer', 'Recommended. Walled off from every other creature: its own home, accounts and Claude sign-in.', nu.runtime === 'container' && nu.host === null, () => { nu.runtime = 'container'; nu.host = null; drawNursery() })
       box.dataset.runtime = 'container'
-      $('nu-where').replaceChildren(box, bare)
+      // the paired computers: a container or the bare slot on each, while it can be reached
+      const away = (soc.hosts ?? []).flatMap((h) => {
+        const on = h.status === 'online'
+        if (!on && nu.host === h.id) { nu.host = null; nu.runtime = 'container' }
+        const taker = soc.creatures.find((c) => c.host === h.id && c.runtime === 'bare' && c.state !== 'dead')
+        if (taker && nu.host === h.id && nu.runtime === 'bare') nu.runtime = 'container'
+        const pick = (runtime) => () => { nu.runtime = runtime; nu.host = h.id; drawNursery() }
+        const hb = opt(`Its own container on ${h.name}`, on ? 'Walled off on that computer, which you paired.' : `${h.name} can’t be reached right now.`, nu.host === h.id && nu.runtime === 'container', pick('container'))
+        const hs = opt(`The bare slot on ${h.name}`, !on ? `${h.name} can’t be reached right now.` : taker ? `Taken by ${taker.name ?? 'another creature'}.` : 'It runs directly on that computer. Only one creature can live there.', nu.host === h.id && nu.runtime === 'bare', pick('bare'))
+        hb.disabled = !on
+        hs.disabled = !on || !!taker
+        for (const [b, r] of [[hb, 'container'], [hs, 'bare']]) { b.dataset.runtime = r; b.dataset.host = h.id }
+        return [hb, hs]
+      })
+      $('nu-where').replaceChildren(box, bare, ...away)
     }
   }
   if (st === 3) {
     const d = spanDays()
     const life = d === null ? 'Its life has no set end.' : `It has ${d === 1 ? 'one day' : `${d} days`} to live, until ${untilDate(d)}.`
-    $('nu-summary').textContent = `${life} ${nu.mode === 'with' ? 'Someone may talk to it.' : 'It is on its own.'}${society() ? ` It will live in ${nu.runtime === 'bare' ? 'the bare slot' : 'its own container'}.` : ''}`
+    $('nu-summary').textContent = `${life} ${nu.mode === 'with' ? 'Someone may talk to it.' : 'It is on its own.'}${society() ? ` It will live in ${nu.runtime === 'bare' ? 'the bare slot' : 'its own container'}${nu.host !== null ? ` on ${society().hosts?.find((h) => h.id === nu.host)?.name ?? nu.host}` : ''}.` : ''}`
     const from = nu.noteFrom ?? nu.lives.find((l) => !l.alive && l.lastWords)?.lifeId ?? null
     const fromLife = nu.lives.find((l) => String(l.lifeId) === String(from))
     $('nu-note-row').hidden = !fromLife
@@ -331,6 +345,7 @@ async function nuNext() {
   $('nu-err').hidden = true
   const body = { lifespanDays: spanDays(), mode: nu.mode }
   if (society()) body.runtime = nu.runtime
+  if (society() && nu.host !== null) body.host = nu.host
   const first = $('nu-first').value.trim()
   if (first) body.firstMessage = first
   if (nu.note && nu.noteFrom !== null) body.lastNoteFrom = nu.noteFrom
@@ -341,7 +356,7 @@ async function nuNext() {
   $('nu-next').disabled = false
   if (!r.ok) { showNuErr(`It didn’t wake: ${r.error ?? 'the Pi did not answer'}`); return }
   $('nu-first').value = ''
-  nu.newId = typeof r.creatureId === 'number' ? r.creatureId : null
+  nu.newId = typeof r.creatureId === 'number' || typeof r.creatureId === 'string' ? r.creatureId : null
   if (nu.newId !== null) $('nu-watch').href = `#/c/${nu.newId}/now`
   nu.waiting = true
   nu.step = 4

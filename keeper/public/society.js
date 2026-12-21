@@ -9,16 +9,31 @@ export const society = () => last
 
 /** Reads GET /api/creatures (a server with the life cycle only) and keeps it in plain terms. */
 export async function loadSociety() {
-  if (!S.now || !('setupDone' in S.now)) return last
+  if (!last && (!S.now || !('setupDone' in S.now))) return last
   let d
   try { const res = await fetch('/api/creatures'); if (!res.ok) return last; d = await res.json() } catch { return last }
   if (!Array.isArray(d?.creatures)) return last
   const creatures = d.creatures.map((c) => ({ ...c, mood: typeof c.mood === 'string' ? { label: c.mood } : c.mood, state: c.birth?.state === 'preparing' ? 'waking' : c.alive ? 'alive' : c.lifeId === null ? 'empty' : 'dead' }))
-  const bare = creatures.find((c) => c.runtime === 'bare')
-  last = { creatures, bare: { free: !bare || (!bare.alive && !bare.birth) } }
+  const bare = creatures.find((c) => c.runtime === 'bare' && !c.host)
+  const hosts = Array.isArray(d.hosts) ? d.hosts : []
+  last = { creatures, hosts, bare: { free: !bare || (!bare.alive && !bare.birth) } }
   return last
 }
 
+/** The computer a creature lives on: null for this one. */
+export const hostOf = (c) => (c?.host ? last?.hosts?.find((h) => h.id === c.host) ?? { id: c.host, name: c.host, status: 'unknown' } : null)
+const isOff = (c) => hostOf(c)?.status === 'unreachable'
+/** The host of the creature being watched, if it lives elsewhere. */
+export const scopeHost = () => hostOf(last?.creatures.find((c) => c.id === getScope()))
+/** The last /now seen of a creature this visit, if any. */
+export const lastNowOf = (id) => nows.get(id) ?? null
+function hostBadge(c) {
+  const h = hostOf(c)
+  if (!h) return null
+  const b = el('span', 'host-badge', h.name)
+  b.title = isOff(c) ? `On ${h.name}, which can’t be reached` : `On ${h.name}`
+  return b
+}
 export const nameOf = (c) => (c?.name ? c.name : c ? `Creature ${c.id}` : '')
 const STATE_WORDS = { waking: 'waking', alive: 'alive', dying: 'its last day', dead: 'its life is over', empty: 'no one yet' }
 /** The words under a creature's name: what it is doing, as well as the registry knows. */
@@ -64,15 +79,18 @@ export function drawSwitcher(id = getScope(), place = 'now') {
   if (!soc) return
   if (S.now && id !== null) nows.set(id, S.now)
   const items = (wide) => soc.creatures.map((c) => {
-    const a = el('a', `sw-item${wide ? '' : ' sw-chip'}`)
+    const a = el('a', `sw-item${wide ? '' : ' sw-chip'}${isOff(c) ? ' is-off' : ''}`)
     a.href = hrefOf(c.id, place)
     a.dataset.creature = String(c.id)
     if (c.id === id) a.setAttribute('aria-current', 'true')
     const n = nows.get(c.id)
     const tx = el('span', 'sw-t')
-    tx.append(el('b', '', nameOf(c)), el('span', 'sw-s', stateWord(c, n)))
+    const nm = el('b', '', nameOf(c))
+    const badge = hostBadge(c)
+    if (badge) nm.append(' ', badge)
+    tx.append(nm, el('span', 'sw-s', isOff(c) ? `can’t be reached · ${stateWord(c, n)}` : stateWord(c, n)))
     a.append(crt('crt-mini', lookOf(c, n)), tx)
-    a.setAttribute('aria-label', `${nameOf(c)}, ${stateWord(c, n)}`)
+    a.setAttribute('aria-label', `${nameOf(c)}${badge ? ` on ${hostOf(c).name}` : ''}, ${isOff(c) ? 'can’t be reached, ' : ''}${stateWord(c, n)}`)
     return a
   })
   $('sw-list').replaceChildren(...items(true).map((a) => { const li = el('li'); li.append(a); return li }))
@@ -95,7 +113,7 @@ export async function showAll() {
   const soc = society()
   if (!soc) return
   draw()
-  await Promise.all(soc.creatures.map(async (c) => { try { nows.set(c.id, await nowOf(c.id)) } catch { /* shown as unknown */ } }))
+  await Promise.all(soc.creatures.filter((c) => !isOff(c)).map(async (c) => { try { nows.set(c.id, await nowOf(c.id)) } catch { /* shown as unknown */ } }))
   draw()
   drawSwitcher(null, 'all')
 }
@@ -108,12 +126,15 @@ function draw() {
   $('all-sum').textContent = `${alive.length === 1 ? 'One creature lives' : `${alive.length} creatures live`} here${awake.length ? `; ${awake.length === 1 ? `${nameOf(awake[0])} is` : `${awake.length} are`} awake now` : '; all asleep right now'}.`
   $('all-cards').replaceChildren(...soc.creatures.map((c) => {
     const n = nows.get(c.id)
-    const a = el('a', `all-card card${c.state === 'dead' ? ' is-dead' : ''}`)
+    const a = el('a', `all-card card${c.state === 'dead' ? ' is-dead' : ''}${isOff(c) ? ' is-off' : ''}`)
     a.href = `#/c/${c.id}/now`
     a.dataset.creature = String(c.id)
     const head = el('div', 'ac-head')
     const tx = el('div')
-    tx.append(el('h2', 'ac-name', nameOf(c)), el('p', 'ac-state', stateWord(c, n)))
+    const h2 = el('h2', 'ac-name', nameOf(c))
+    const badge = hostBadge(c)
+    if (badge) h2.append(' ', badge)
+    tx.append(h2, el('p', 'ac-state', isOff(c) ? `Can’t reach ${hostOf(c).name} — showing what it last said` : stateWord(c, n)))
     head.append(crt('crt-card', lookOf(c, n)), tx)
     a.append(head)
     const cr = n?.creature ?? c
@@ -123,7 +144,7 @@ function draw() {
     const quad = moodQuad(n?.mood ?? c.mood)
     fact('Mood', (n?.mood ?? c.mood)?.label ? `${(n?.mood ?? c.mood).label}${quad ? `, ${QUAD_WORDS[quad]}` : ''}` : null)
     if (n?.energy) fact('Energy', `${pct(n.energy.ownWeek ?? 0)} of the week used`)
-    fact('Lives in', c.runtime === 'bare' ? 'the bare slot' : c.runtime === 'container' ? 'its own container' : null)
+    fact('Lives in', `${c.runtime === 'bare' ? 'the bare slot' : c.runtime === 'container' ? 'its own container' : 'its home'}${hostOf(c) ? ` on ${hostOf(c).name}` : ''}`)
     a.append(facts)
     const words = cr.lastWords ?? c.lastWords ?? n?.voice?.text ?? null
     if (words) a.append(el('q', 'ac-words', words))

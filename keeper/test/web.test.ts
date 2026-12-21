@@ -1156,7 +1156,7 @@ test('week lists the last seven days of wakes and sleeps, oldest first, and need
 test('every observatory file is served without a session, under the strict CSP', async () => {
   const w = await makeWorld()
   try {
-    for (const f of ['/', '/tokens.css', '/app.css', '/app.js', '/util.js', '/dial.js', '/story.js', '/mind.js', '/talk.js', '/saiddid.js', '/settings.js', '/graph.js', '/life.js', '/claude.js', '/thread.js', '/timeline.js', '/society.js', '/board.js']) {
+    for (const f of ['/', '/tokens.css', '/app.css', '/app.js', '/util.js', '/dial.js', '/story.js', '/mind.js', '/talk.js', '/saiddid.js', '/settings.js', '/graph.js', '/life.js', '/claude.js', '/thread.js', '/timeline.js', '/society.js', '/board.js', '/hosts.js']) {
       const r = await fetch(w.base + f)
       assert.equal(r.status, 200, f)
       assert.match(r.headers.get('content-security-policy')!, /default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'/)
