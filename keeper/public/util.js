@@ -15,6 +15,8 @@ export const DAY = 86_400_000
 let scope = null
 export const setScope = (id) => { scope = id }
 export const getScope = () => scope
+/** A creature id from an address: 2 here, or "h1:2" on another host. */
+export const cidOf = (s) => (/^\d+$/.test(s ?? '') ? Number(s) : /^[\w-]+:\d+$/.test(s ?? '') ? s : null)
 const SCOPED = /^\/api\/(now|today|week|wakes|events|stream|mood|brain|self|origins|saidvsdid|live|shot|messages|settings|accounts|backups|command|claude|creature)(?=[/?]|$)/
 export const scoped = (p, id = scope) => (id !== null && SCOPED.test(p) ? `/api/c/${id}${p.slice(4)}` : p)
 /** A place's address: with many creatures it names the creature. */

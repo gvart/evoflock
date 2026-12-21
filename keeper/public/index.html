@@ -371,6 +371,7 @@
         <button role="tab" id="st-schedule" data-st="schedule" aria-selected="true" aria-controls="sp-schedule">Day schedule</button>
         <button role="tab" id="st-limits" data-st="limits" aria-selected="false" aria-controls="sp-limits"><span class="wide-only">Limits &amp; controls</span><span class="narrow-only">Limits &amp; more</span></button>
         <button role="tab" id="st-accounts" data-st="accounts" aria-selected="false" aria-controls="sp-accounts" class="wide-only">Its accounts</button>
+        <button role="tab" id="st-hosts" data-st="hosts" aria-selected="false" aria-controls="sp-hosts" data-society-only hidden>Hosts</button>
       </div>
 
       <div id="sp-schedule" class="spanel" role="tabpanel" aria-labelledby="st-schedule">
@@ -511,6 +512,34 @@
           <label>Secret · shown only now<input id="acc-secret" type="password" autocomplete="off" required maxlength="4000"></label>
           <button class="btn" type="submit">Add</button>
         </form>
+      </div>
+
+      <div id="sp-hosts" class="spanel" role="tabpanel" aria-labelledby="st-hosts" hidden>
+        <h2 class="title-s">Hosts</h2>
+        <p class="t2">Other computers that keep creatures for this observatory. Each one runs a small agent; you watch its creatures from here.</p>
+        <ul id="ho-list" class="ho-list"></ul>
+        <p id="ho-empty" class="small t2" hidden>Only this computer so far.</p>
+        <p id="ho-msg" class="small" role="status"></p>
+        <div id="ho-remove" class="restore" role="group" aria-labelledby="ho-rm-h" hidden>
+          <h3 id="ho-rm-h"></h3>
+          <p id="ho-rm-text"></p>
+          <div class="rs-row">
+            <label for="ho-rm-name">Type <b id="ho-rm-word"></b> to confirm</label>
+            <input id="ho-rm-name" autocomplete="off" spellcheck="false">
+            <button id="ho-rm-go" class="btn btn-dan" type="button" disabled>Remove host</button>
+            <button id="ho-rm-keep" class="btn btn-s" type="button">Keep it</button>
+          </div>
+        </div>
+        <button id="ho-add" class="btn" type="button">Add a host</button>
+        <div id="ho-pair" class="ho-pair card" hidden>
+          <h3 class="title-s">Pair a new computer</h3>
+          <p class="t2">On the new computer, in the folder with <b>install.sh</b>, run:</p>
+          <pre class="ho-cmd"><code id="ho-cmd"></code></pre>
+          <div class="ho-row">
+            <button id="ho-copy" class="btn btn-s" type="button">Copy the command</button>
+            <p class="small t2">It will ask for this code: <b id="ho-code"></b>. The code works once. <span id="ho-left" role="timer"></span></p>
+          </div>
+        </div>
       </div>
     </section>
 

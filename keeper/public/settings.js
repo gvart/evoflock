@@ -3,6 +3,7 @@ import { $, el, api, getJson, postJson, clock, minOfDay, when, spanWords, MIN } 
 import { S, computeState, liveWake, kick, applyTheme } from './app.js'
 import { nameOf, lifeGate, drawLifeLine, drawPart } from './life.js'
 import { claudeBox } from './claude.js'
+import { loadHosts } from './hosts.js'
 
 let setClaude = null
 /** Its mind: only a server with the life cycle can connect Claude from here. */
@@ -224,10 +225,10 @@ function bkMsg(t, bad = false) { $('bk-msg').textContent = t; $('bk-msg').classL
 function accMsg(t, bad = false) { $('acc-msg').textContent = t; $('acc-msg').classList.toggle('is-err', bad) }
 
 export async function showSettings(sub) {
-  const want = ['schedule', 'limits', 'accounts'].includes(sub) ? sub : (tab === 'accounts' && !matchMedia('(min-width: 800px)').matches ? 'schedule' : tab)
+  const want = ['schedule', 'limits', 'accounts', 'hosts'].includes(sub) ? sub : (tab === 'accounts' && !matchMedia('(min-width: 800px)').matches ? 'schedule' : tab)
   tab = want
   for (const b of document.querySelectorAll('[data-st]')) { b.setAttribute('aria-selected', String(b.dataset.st === want)); b.tabIndex = b.dataset.st === want ? 0 : -1 }
-  for (const id of ['schedule', 'limits', 'accounts']) $(`sp-${id}`).hidden = id !== want
+  for (const id of ['schedule', 'limits', 'accounts', 'hosts']) $(`sp-${id}`).hidden = id !== want
   $('p-settings').querySelector('.st-seg').hidden = want === 'accounts' && !matchMedia('(min-width: 800px)').matches
   if (want === 'schedule') {
     try { S.settings = await loadSettings(); $('sched-off').hidden = true } catch { $('sched-off').textContent = 'The schedule can’t be read right now. Is the helper running on the Pi?'; $('sched-off').hidden = !!loaded }
@@ -235,6 +236,7 @@ export async function showSettings(sub) {
   }
   if (want === 'limits') { try { S.settings = await loadSettings() } catch { /* shown below */ } fillLimits(false); controls(); loadBackups(); drawMind(); drawDanger() }
   if (want === 'accounts') loadAccounts()
+  if (want === 'hosts') loadHosts()
   applyTheme()
 }
 export function settingsTick() { if (!$('p-settings').hidden) { if (tab === 'limits') controls(); if (tab === 'schedule') nowLine() } }

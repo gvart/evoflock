@@ -1206,3 +1206,27 @@ body.is-setup #main { padding: 0 !important; margin: 0 !important; max-width: no
   .so-act li { grid-template-columns: 160px 1fr; }
   .so-act-axis { margin-left: 172px; }
 }
+
+/* ---- hosts: creatures on other computers, and Settings › Hosts */
+.host-badge { display: inline-block; vertical-align: 2px; margin-left: 2px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--t2); font-size: 11px; font-weight: 500; letter-spacing: .01em; white-space: nowrap; }
+.ac-name .host-badge { font-size: 12px; vertical-align: 4px; }
+.sw-item.is-off, .sw-chip.is-off, .all-card.is-off { filter: grayscale(1); opacity: .6; }
+.all-card.is-off .ac-state { color: var(--warn); }
+.ho-list { list-style: none; padding: 0; margin: 18px 0 14px; display: grid; gap: 10px; }
+.ho-item { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 16px; padding: 14px 18px; }
+.ho-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ho-name { display: flex; flex-direction: column; min-width: 0; }
+.ho-name b { font-size: 17px; }
+.ho-url { font-size: 13px; overflow-wrap: anywhere; }
+.ho-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--t3, var(--t2)); }
+.ho-item.is-online .ho-dot { background: var(--ok); }
+.ho-item.is-unreachable .ho-dot { background: var(--warn); }
+.ho-item.is-unreachable .ho-status { color: var(--warn); }
+.ho-facts { grid-column: 1; margin: 0; }
+.ho-item .link-btn { grid-column: 2; grid-row: 1 / span 2; color: var(--t2); }
+.ho-pair { margin-top: 16px; padding: 20px; }
+.ho-cmd { margin: 10px 0 12px; padding: 12px 14px; border-radius: var(--r-sm); background: var(--surface); overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; user-select: all; }
+.ho-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.ho-row p { margin: 0; }
+.ho-pair.is-expired .ho-cmd { opacity: .45; text-decoration: line-through; }
+#ho-msg { margin-top: 4px; }

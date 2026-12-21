@@ -2,10 +2,11 @@
 import { daySvg, pt } from './dial.js'
 import {
   $, el, api, getJson, postJson, setAuthLost, setZone, clock, minOfDay, midnight, dur, pct, clamp, home, base, sig,
-  moodQuad, QUAD_WORDS, setCreature, ICON, MIN, HOUR, DAY, setScope, getScope, scoped,
+  moodQuad, QUAD_WORDS, setCreature, ICON, MIN, HOUR, DAY, setScope, getScope, cidOf, scoped,
 } from './util.js'
-import { society, loadSociety, drawSwitcher, showAll } from './society.js'
+import { society, loadSociety, drawSwitcher, showAll, scopeHost, lastNowOf } from './society.js'
 import { showSociety, initBoard } from './board.js'
+import { initHosts } from './hosts.js'
 import { showStory, initStory, resetStory } from './story.js'
 import { showMind, initMind } from './mind.js'
 import { showTalk, initTalk, talkTick } from './talk.js'
@@ -57,12 +58,12 @@ const GLOBAL = new Set(['lives', 'review', 'nursery', 'setup', 'all', 'society']
 const TITLES = { society: 'Society', all: 'All creatures', now: 'Observatory', story: 'Story', mind: 'Mind', talk: 'Talk', saiddid: 'Said vs did', settings: 'Settings', lives: 'Lives', review: 'Look back', nursery: 'Observatory', setup: 'Observatory · first run' }
 // with nobody living, these show the nursery instead
 const NEEDS_CREATURE = new Set(['now', 'story', 'mind', 'talk', 'saiddid'])
-let place = null, gate = null
+let place = null, gate = null, blank = false
 /** "#/c/2/story/5" or "#/story/5": the creature (if named), the place, and what follows. */
 function parseHash() {
   const parts = location.hash.replace(/^#\/?/, '').split('/')
   let cid = null
-  if (parts[0] === 'c' && /^\d+$/.test(parts[1] ?? '')) { cid = Number(parts[1]); parts.splice(0, 2) }
+  if (parts[0] === 'c' && cidOf(parts[1]) !== null) { cid = cidOf(parts[1]); parts.splice(0, 2) }
   return { cid, p: parts[0] || 'now', sub: parts[1] ?? '' }
 }
 function route() {
@@ -74,6 +75,8 @@ function route() {
     if (id !== getScope()) { switchTo(id); return }
   }
   drawSwitcher(GLOBAL.has(want) ? null : getScope(), want)
+  // a creature on a computer that can't be reached, not seen yet this visit: only the banner says anything
+  if (!S.now && !GLOBAL.has(want) && scopeHost()?.status === 'unreachable') { for (const pl of PLACES) $(`p-${pl}`).hidden = true; blank = true; return }
   gate = lifeGate(S.now)
   if (gate === 'setup') want = 'setup'
   else if (want === 'setup') want = 'now'
@@ -137,9 +140,10 @@ async function refresh() {
     S.lastOkAt = n.at
     setZone(n.timeZone)
     S.now = n
+    S.nowOf = getScope()
     $('offline').hidden = true
     document.body.classList.remove('stale')
-    if (lifeGate(n) !== gate && place) route()
+    if ((lifeGate(n) !== gate && place) || blank) { blank = false; route() }
     renderNow()
     await loadSociety()
     if (society() && place) drawSwitcher(GLOBAL.has(place) ? null : getScope(), place)
@@ -149,6 +153,17 @@ async function refresh() {
   } catch (err) {
     if (String(err.message) === 'login required') return
     S.fails++
+    // a creature on another computer that can't be reached: say so at once, and keep what it last said
+    await loadSociety()
+    const h = scopeHost()
+    if (h?.status === 'unreachable') {
+      if (S.nowOf !== getScope()) { S.now = lastNowOf(getScope()); S.nowOf = getScope() }
+      $('offline').textContent = `Can’t reach ${h.name} — showing what it last said.`
+      $('offline').hidden = false
+      document.body.classList.add('stale')
+      if (place) drawSwitcher(GLOBAL.has(place) ? null : getScope(), place)
+      return
+    }
     if (S.fails >= 2 && S.now) {
       $('offline').textContent = `Can't reach the Pi. Showing ${clock(S.lastOkAt)}.`
       $('offline').hidden = false
@@ -172,7 +187,7 @@ async function start() {
   await refresh()
   if (society()) { // many creatures: watch the one in the address, else the last one watched, else the first
     const ids = society().creatures.map((c) => c.id)
-    const want = parseHash().cid ?? Number(localStorage.getItem('creature'))
+    const want = parseHash().cid ?? cidOf(localStorage.getItem('creature'))
     setScope(ids.includes(want) ? want : ids[0] ?? 1)
     await refresh()
   }
@@ -645,7 +660,7 @@ $('resume').addEventListener('click', async () => {
 })
 export { kick, refresh, renderNow }
 
-initBoard(); initStory(); initMind(); initTalk(); initSaidDid(); initSettings(); initLife()
+initBoard(); initHosts(); initStory(); initMind(); initTalk(); initSaidDid(); initSettings(); initLife()
 
 // loops rest while nobody is looking
 document.addEventListener('visibilitychange', () => document.documentElement.classList.toggle('hidden-page', document.hidden))
