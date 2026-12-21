@@ -27,7 +27,7 @@ const BODY: Body = { memoryMb: 4096, diskFreeMb: 20_000, cpus: 4, screens: [], t
 type Script = (req: WakeRequest) => ModelEvent[] | Promise<ModelEvent[]>;
 
 // every life test runs on UTC, whatever the machine's zone
-function setup(adapterOrScripts: ModelAdapter | Script[], limits?: object, onWakeEnd?: (w: import("../src/brain.ts").Wake) => void) {
+function setup(adapterOrScripts: ModelAdapter | Script[], limits?: object, onWakeEnd?: (w: import("../src/brain.ts").Wake) => void, onRestart?: () => void) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "life-"));
   fs.mkdirSync(path.join(dir, "control", "inbox"), { recursive: true });
   // the working folder is kept out of the real home during tests
@@ -40,7 +40,7 @@ function setup(adapterOrScripts: ModelAdapter | Script[], limits?: object, onWak
   const requests: WakeRequest[] = [];
   const adapter: ModelAdapter = { run: (req, signal) => (requests.push(req), inner.run(req, signal)) };
   const states: FaceState[] = [];
-  const life = new Life({ brain, adapter, config: () => loadConfig(dir, {}), clock, journal, body: BODY, onState: (s) => states.push(s), onWakeEnd });
+  const life = new Life({ brain, adapter, config: () => loadConfig(dir, {}), clock, journal, body: BODY, onState: (s) => states.push(s), onWakeEnd, onRestart });
   const ctl = (...p: string[]) => path.join(dir, "control", ...p);
   const step = async () => {
     await life.tick();
@@ -63,8 +63,8 @@ function setup(adapterOrScripts: ModelAdapter | Script[], limits?: object, onWak
     const t = (clock.now() - ageMs) / 1000;
     fs.utimesSync(f, t, t);
   };
-  const newLife = () =>
-    new Life({ brain, adapter, config: () => loadConfig(dir, {}), clock, journal, body: BODY, onState: (s) => states.push(s) });
+  const newLife = (engine?: { version: string | null; startedAt: number }) =>
+    new Life({ brain, adapter, config: () => loadConfig(dir, {}), clock, journal, body: BODY, onState: (s) => states.push(s), engine });
   return { dir, clock, brain, life, requests, states, ctl, step, run, entries, inbox, newLife, journal };
 }
 
@@ -935,4 +935,61 @@ test("sleepLatest still applies while the window refuses", async () => {
   assert.equal(sl.length, 1);
   assert.equal(sl[0]!.startedAt, START + 28 * HOUR);
   assert.equal(sleepsRow(s, sl[0]!.id).status, "skipped");
+});
+
+const asksRestart = (brain: Brain, clock: { now(): number }): Script =>
+  (req) => {
+    brain.setState("restartAsked", String(req.wakeId));
+    return rests(brain, clock, 30)(req);
+  };
+
+test("a rested wake that asked for restart calls onRestart after onWakeEnd", async () => {
+  const order: string[] = [];
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => asksRestart(h.s!.brain, h.s!.clock)(r)], undefined, () => order.push("wakeEnd"), () => order.push("restart")));
+  await s.step();
+  assert.equal(s.brain.lastWakes(1)[0]!.status, "rested");
+  assert.deepEqual(order, ["wakeEnd", "restart"]);
+  assert.equal(s.brain.state("restartAsked"), "");
+});
+
+test("restart is ignored unless the wake that asked ends rested", async () => {
+  let restarts = 0;
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup(
+    [
+      (r) => {
+        h.s!.brain.setState("restartAsked", String(r.wakeId));
+        return [{ type: "end", reason: "limit", costUsd: 0 }];
+      },
+      (r) => rests(h.s!.brain, h.s!.clock, 30)(r),
+    ],
+    undefined,
+    undefined,
+    () => restarts++,
+  ));
+  await s.step();
+  assert.equal(s.brain.lastWakes(1)[0]!.status, "limit");
+  assert.equal(restarts, 0);
+  assert.equal(s.brain.state("restartAsked"), "", "the request is used up");
+  s.brain.setState("limitUntil", "0");
+  // a rested wake that did not ask does not restart, even with a stale request from another wake
+  s.brain.setState("restartAsked", "999");
+  await s.run(5 * HOUR);
+  assert.ok(s.brain.lastWakes(5).some((w) => w.status === "rested"));
+  assert.equal(restarts, 0);
+});
+
+test("a start after an asked restart has cause asked, and the next start has cause other", async () => {
+  const s = setup([]);
+  s.brain.setState("restartAsked", "7");
+  const a = s.newLife({ version: "abc1234", startedAt: START });
+  a.recover();
+  assert.deepEqual(a.engineStart(), { version: "abc1234", startedAt: START, cause: "asked" });
+  assert.equal(s.brain.state("restartAsked"), "");
+  const b = s.newLife({ version: "abc1234", startedAt: START + MIN });
+  b.recover();
+  assert.equal(b.engineStart().cause, "other");
+  const starts = s.entries().filter((e) => e.type === "engine-start");
+  assert.deepEqual(starts.map((e) => e.payload.cause), ["asked", "other"]);
 });

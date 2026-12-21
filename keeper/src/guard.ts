@@ -60,6 +60,7 @@ export function runGuard(o: { dataDir: string; engineDir: string; stateFile: str
     writeAs(o.owner, o.dataDir, join(o.dataDir, 'control', 'notice.json'), JSON.stringify({
       text: `Your last change to your own code kept you from waking. It was set aside on the branch ${branch}, and the version before it is running.`,
     }))
+    writeAs(o.owner, o.dataDir, join(o.dataDir, 'control', 'rollback.json'), JSON.stringify({ at: o.clock(), branch }))
   } catch (err) {
     try { git('checkout', '-q', previous) } catch { /* report the original failure */ }
     throw err

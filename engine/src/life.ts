@@ -44,7 +44,11 @@ export type LifeDeps = {
   body: Body;
   onState(s: FaceState): void;
   onWakeEnd?(w: Wake): void;
+  onRestart?(): void;
+  engine?: { version: string | null; startedAt: number };
 };
+
+export type EngineStart = { version: string | null; startedAt: number; cause: "asked" | "other" };
 
 const num = (raw: string | null) => {
   const n = Number(raw);
@@ -78,17 +82,29 @@ export class Life {
   private outMs: number | null = null;
   private lastDecision = "";
   private lastBeat = 0;
+  private started: EngineStart;
 
   constructor(d: LifeDeps) {
     this.d = d;
     this.cantThink = d.brain.state("cantThink") === "1";
     this.limitUntil = num(d.brain.state("limitUntil"));
     this.limitStep = num(d.brain.state("limitStep"));
+    this.started = { version: d.engine?.version ?? null, startedAt: d.engine?.startedAt ?? d.clock.now(), cause: "other" };
+  }
+
+  engineStart(): EngineStart {
+    return this.started;
   }
 
   recover(): void {
     const { brain, clock, journal } = this.d;
     const now = clock.now();
+    // a start the last wake asked for; the request is used up here so it can never fire twice
+    if (brain.state("restartAsked")) {
+      this.started.cause = "asked";
+      brain.setState("restartAsked", "");
+    }
+    journal.write("engine-start", null, { version: this.started.version, cause: this.started.cause });
     const w = brain.openWake();
     brain.markAllRunningSleepsFailed(now, "interrupted");
     if (w) {
@@ -441,10 +457,14 @@ export class Life {
     }
     if (!rested) brain.rest(r.id, { note: MINIMAL_NOTE, nextWakeAt: next, deepNext: false });
     const w = brain.endWake(r.id, { status, costUsd: this.charge(r, end), weekDelta: delta });
+    const asked = brain.state("restartAsked");
+    if (asked) brain.setState("restartAsked", "");
     if (status === "rested" || end.costUsd > 0 || r.spoke) brain.setState("born", "1");
     brain.setState("ownCostUsd", String(brain.costSince(now - WEEK)));
     this.face(this.cantThink ? "cant-think" : "asleep", "");
     this.d.onWakeEnd?.(w);
+    // only a wake that ended well restarts, and only once its results are kept
+    if (asked === String(r.id) && status === "rested") this.d.onRestart?.();
   }
 
   // energy bookkeeping for the readings a wake or sleep saw

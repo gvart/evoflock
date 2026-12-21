@@ -80,7 +80,11 @@ const face = startFace(config().facePort, {
     brain.setState("faceFallbackAt", String(at));
   },
 });
-const life = new Life({ brain, adapter, config, clock, journal, body: { ...detectBody(), faceUrl: `http://127.0.0.1:${config().facePort}` }, onState: (s) => face.update(s), onWakeEnd: keep });
+const life = new Life({ brain, adapter, config, clock, journal, body: { ...detectBody(), faceUrl: `http://127.0.0.1:${config().facePort}` }, onState: (s) => face.update(s),
+  onWakeEnd: keep,
+  onRestart: () => void shutdown(),
+  engine: { version: startHead?.slice(0, 7) ?? null, startedAt: clock.now() },
+});
 life.recover();
 
 let timer: NodeJS.Timeout | undefined;

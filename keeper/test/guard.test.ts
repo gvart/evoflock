@@ -118,3 +118,17 @@ test('a failed step after the branch is created returns to the previous branch a
   assert.equal(s.g('rev-parse', '--abbrev-ref', 'HEAD').trim(), 'main')
   assert.match(s.g('branch', '--list', 'broken-*'), /broken-/)
 })
+
+test('a rollback also records rollback.json with its time and branch', () => {
+  const s = setup()
+  writeFileSync(join(s.engineDir, 'index.js'), 'broken committed\n')
+  s.g('commit', '-q', '-am', 'bad change')
+  const clock = () => 1_800_000_000_000
+  const args = { dataDir: s.dataDir, engineDir: s.engineDir, stateFile: s.stateFile, git: guardGit, owner, clock }
+  runGuard(args)
+  runGuard(args)
+  assert.equal(existsSync(join(s.dataDir, 'control', 'rollback.json')), false)
+  const r = runGuard(args) as { action: string; branch: string }
+  assert.equal(r.action, 'rollback')
+  assert.deepEqual(JSON.parse(readFileSync(join(s.dataDir, 'control', 'rollback.json'), 'utf8')), { at: clock(), branch: r.branch })
+})

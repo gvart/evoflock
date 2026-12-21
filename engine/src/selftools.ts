@@ -134,14 +134,18 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       };
     });
 
-  tool("rest", "End this wake. Leave a note for your next self and say how long you want to sleep (5 minutes to 24 hours; if you don't say, about an hour and a half). Set deep_next to wake with your stronger mind next time.",
-    { note: z.string().min(1), minutes: z.number().optional(), deep_next: z.boolean().optional() },
+  tool("rest", "End this wake. Leave a note for your next self and say how long you want to sleep (5 minutes to 24 hours; if you don't say, about an hour and a half). Set deep_next to wake with your stronger mind next time. Set restart to start your engine again after this wake, so code you changed in it runs.",
+    { note: z.string().min(1), minutes: z.number().optional(), deep_next: z.boolean().optional(), restart: z.boolean().optional() },
     (a) => {
       const minutes = Math.min(1440, Math.max(5, a.minutes ?? config.defaultIntervalMs / MIN));
       const nextWakeAt = clock.now() + Math.round(minutes * MIN);
       brain.rest(wakeId, { note: a.note, nextWakeAt, deepNext: a.deep_next === true });
       // the engine rescales the interval by arousal when no minutes were chosen
       brain.setState("restChoseMinutes", `${wakeId}:${a.minutes === undefined ? 0 : 1}`);
+      if (a.restart === true) {
+        brain.setState("restartAsked", String(wakeId));
+        return { nextWakeAt, restart: true };
+      }
       return { nextWakeAt };
     });
 
