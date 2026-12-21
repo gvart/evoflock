@@ -41,7 +41,7 @@ function get(port: number, p: string): Promise<{ status: number; type: string; b
 async function served(dir: string, fn: (port: number) => Promise<void>) {
   const port = await freePort();
   const face = startFace(port, { dir, clock: fakeClock(0), onFallback() {} });
-  await new Promise((r) => setTimeout(r, 50));
+  await face.ready;
   try {
     await fn(port);
   } finally {
@@ -57,7 +57,7 @@ test("with no ~/face/index.html the default face is served", async () => {
     const r = await get(port, "/");
     assert.equal(r.status, 200);
     assert.match(r.type, /text\/html/);
-    assert.ok(r.body.length > 0);
+    assert.equal(r.body, fs.readFileSync(new URL("../src/face/index.html", import.meta.url), "utf8"));
   });
 });
 
@@ -163,4 +163,59 @@ test("the default face never falls back", () => {
   c.check();
   assert.equal(c.page().kind, "default");
   assert.equal(called, 0);
+});
+
+const DEFAULT_PAGE = () => fs.readFileSync(new URL("../src/face/index.html", import.meta.url), "utf8");
+
+test("an unreadable or vanished index.html or asset still gets a response", async () => {
+  const { dir } = tmp();
+  const index = path.join(dir, "index.html");
+  fs.writeFileSync(index, "<p>mine</p>");
+  fs.writeFileSync(path.join(dir, "a.css"), "x");
+  fs.chmodSync(index, 0o000);
+  fs.chmodSync(path.join(dir, "a.css"), 0o000);
+  await served(dir, async (port) => {
+    const page = await get(port, "/");
+    assert.equal(page.status, 200);
+    assert.equal(page.body, DEFAULT_PAGE());
+    assert.equal((await get(port, "/a.css")).status, 404);
+    fs.rmSync(dir, { recursive: true });
+    assert.equal((await get(port, "/")).body, DEFAULT_PAGE());
+    assert.equal((await get(port, "/a.css")).status, 404);
+  });
+});
+
+test("a /state stream holds the custom face until it closes, then five minutes bring the default back", async () => {
+  const { dir } = tmp();
+  fs.writeFileSync(path.join(dir, "index.html"), "<p>mine</p>");
+  const clock = fakeClock(0);
+  let calls = 0;
+  const port = await freePort();
+  const face = startFace(port, { dir, clock, onFallback: () => calls++ });
+  await face.ready;
+  try {
+    const res = await new Promise<http.IncomingMessage>((resolve) => http.get({ host: "127.0.0.1", port, path: "/state" }, resolve));
+    clock.advance(3_600_000);
+    face.check();
+    assert.equal((await get(port, "/")).body, "<p>mine</p>");
+    const closed = new Promise((r) => setTimeout(r, 100));
+    res.destroy();
+    await closed;
+    clock.advance(FALLBACK_MS);
+    face.check();
+    assert.equal((await get(port, "/")).body, DEFAULT_PAGE());
+    assert.equal(calls, 1);
+  } finally {
+    await face.close();
+  }
+});
+
+test("a throwing onFallback does not break check()", () => {
+  const { dir } = tmp();
+  fs.writeFileSync(path.join(dir, "index.html"), "<p>mine</p>");
+  const clock = fakeClock(0);
+  const c = faceChooser({ dir, clock, onFallback: () => { throw new Error("x"); } });
+  clock.advance(FALLBACK_MS);
+  assert.doesNotThrow(() => c.check());
+  assert.equal(c.page().kind, "default");
 });

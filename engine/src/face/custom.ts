@@ -32,6 +32,15 @@ export function contentType(file: string): string {
   return TYPES[path.extname(file).toLowerCase()] ?? "application/octet-stream";
 }
 
+// The folder can change under us at any moment: a failed read is just "nothing there".
+export function readOrNull(file: string): Buffer | null {
+  try {
+    return fs.readFileSync(file);
+  } catch {
+    return null;
+  }
+}
+
 function mtime(file: string): number | null {
   try {
     const s = fs.statSync(file);
@@ -99,7 +108,11 @@ export function faceChooser(o: { dir: string; clock: Clock; onFallback(at: numbe
       const now = o.clock.now();
       if (now - since >= FALLBACK_MS) {
         fallen = true;
-        o.onFallback(now);
+        try {
+          o.onFallback(now);
+        } catch {
+          // reporting is best effort; the default face is back either way
+        }
       }
     },
   };

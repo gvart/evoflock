@@ -194,3 +194,13 @@ test("memory and sleep config fall back to defaults when invalid", () => {
 test("migrations only add", () => {
   for (const m of migrations.slice(2)) assert.doesNotMatch(m, /\bDROP\b|\bRENAME\b|\bUPDATE\b|\bDELETE\b/i);
 });
+
+test("faceDir comes from config.json and never from limits.json", () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, "control"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ faceDir: "/a/face", accountsFile: "/a/acc.json" }));
+  fs.writeFileSync(path.join(dir, "control", "limits.json"), JSON.stringify({ faceDir: "/b/face", accountsFile: "/b/acc.json" }));
+  const c = loadConfig(dir, {});
+  assert.equal(c.faceDir, "/a/face");
+  assert.equal(c.accountsFile, "/a/acc.json");
+});
