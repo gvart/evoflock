@@ -112,6 +112,7 @@ export async function makeWorld(opts: { seed?: boolean; brain?: boolean; setting
       }
       return reply.next
     },
+    timeZone: 'Europe/Berlin',
     ...opts.web?.(dir),
   })
   const world: World = {

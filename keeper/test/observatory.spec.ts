@@ -1,1239 +1,833 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page, type Browser } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { createBrain, CREATURE_UID, makeWorld, PASSWORD, seedLeads, seedToday, T0, type World } from './fixtures/seed.ts'
+import { CREATURE_UID, makeWorld, PASSWORD, seedLeads, seedToday, T0, type World } from './fixtures/seed.ts'
+import { stateWorld, makeAwake } from './fixtures/states.ts'
 
-async function open(page: Page, w: World): Promise<void> {
-  await page.goto(w.base)
-  await page.fill('#password', PASSWORD)
+const MIN = 60_000
+const PHONE = { width: 390, height: 844 }
+const WIDE = { width: 1366, height: 1000 }
+
+const errors = new WeakMap<Page, string[]>()
+function watchErrors(page: Page): void {
+  if (errors.has(page)) return
+  const list: string[] = []
+  errors.set(page, list)
+  page.on('console', (m) => { if (m.type() === 'error' && !/401 \(Unauthorized\)/.test(m.text())) list.push(m.text()) })
+  page.on('pageerror', (e) => list.push(String(e)))
+}
+const noErrors = (page: Page) => expect(errors.get(page) ?? []).toEqual([])
+
+/** Logs in, then waits for the first answer. */
+async function open(page: Page, w: World, hash = ''): Promise<void> {
+  watchErrors(page)
+  await page.goto(w.base + (hash ? `/#/${hash}` : '/'))
+  await login(page)
+}
+async function login(page: Page): Promise<void> {
+  await expect(page.locator('#login, #app').locator('visible=true').first()).toBeVisible()
+  if (await page.locator('#login').isVisible()) await page.fill('#password', PASSWORD)
+  else return void await expect(page.locator('#loading')).toBeHidden()
   await page.click('#login-form button[type="submit"]')
   await expect(page.locator('#app')).toBeVisible()
+  await expect(page.locator('#loading')).toBeHidden()
 }
-/** Opens a view. On a phone the less used ones sit behind More. */
-async function tab(page: Page, name: string): Promise<void> {
-  const b = page.locator(`.tabs button[data-tab="${name}"]`)
-  if (!(await b.isVisible())) await page.click('#more')
-  await b.click()
+/** Goes to a place the way a person would: the rail on a wide screen, the tab bar on a phone. */
+async function go(page: Page, place: string): Promise<void> {
+  const [p] = place.split('/')
+  const rail = page.locator(`#rail a[data-place="${p}"]`)
+  const tab = page.locator(`#tabbar a[data-place="${p}"]`)
+  if (place === p && await rail.isVisible()) await rail.click()
+  else if (place === p && await tab.isVisible()) await tab.click()
+  else await page.evaluate((h) => { location.hash = h }, `#/${place}`)
+  await expect(page.locator(`#p-${p}`)).toBeVisible()
 }
 const append = (w: World, type: string, payload: unknown, wakeId: number | null = null, source: 'creature' | 'keeper' = 'creature') =>
   w.log.append({ at: w.now.t, wakeId, source, type, payload })
+async function noSideways(page: Page, what: string): Promise<void> {
+  const [sw, cw] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth])
+  expect(sw, `${what}: page wider than the screen`).toBeLessThanOrEqual(cw)
+}
+async function phone(browser: Browser, extra = {}) {
+  const ctx = await browser.newContext({ viewport: PHONE, ...extra })
+  return { ctx, page: await ctx.newPage() }
+}
 
-test('Now shows screen, mood, energy, activity and next wake, and updates live', async ({ page }) => {
-  const w = await makeWorld()
+// ---------------------------------------------------------------- login and the shell
+
+test('login: a wrong password says so; the right one opens Now; every request stays on the Pi', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  const urls: string[] = []
+  page.on('request', (r) => urls.push(r.url()))
   try {
-    await open(page, w)
-    await expect(page.locator('#shot-img')).toBeVisible()
-    expect(await page.locator('#shot-img').evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true)
-    await expect(page.locator('#mood')).toHaveText('curious')
-    await expect(page.locator('#energy')).toContainText('41%')
-    await expect(page.locator('#energy')).toContainText('$1.84')
-    await expect(page.locator('#activity')).toHaveText('Asleep')
-    await expect(page.locator('#next-wake')).toContainText('in 80 min')
-    await expect(page.locator('#live')).toHaveAttribute('data-state', 'on')
-    // the creature wakes while the page is open
-    append(w, 'wake-start', { reason: 'curiosity' }, 4)
-    append(w, 'model-tool_call', { name: 'mcp__self__remember', input: {} }, 4)
-    await expect(page.locator('#activity')).toHaveText('Awake')
-    await expect(page.locator('#activity-sub')).toContainText('remember')
+    watchErrors(page)
+    await page.goto(w.base)
+    await expect(page.locator('#login')).toBeVisible()
+    await page.fill('#password', 'wrong')
+    await page.click('#login-form button[type="submit"]')
+    await expect(page.locator('#login-error')).toBeVisible()
+    await expect(page.locator('#app')).toBeHidden()
+    await login(page)
+    await expect(page.locator('#p-now')).toBeVisible()
+    await expect(page.locator('#headline')).toHaveText('Wren is asleep')
+    for (const p of ['story', 'mind', 'saiddid', 'talk', 'settings']) { await go(page, p); await page.waitForTimeout(150) }
+    expect(urls.length).toBeGreaterThan(10)
+    for (const u of urls) expect(u.startsWith(w.base + '/'), u).toBe(true)
+    await noErrors(page)
   } finally { await w.close() }
 })
 
-test('Timeline opens a wake to its full stream, with exposed reasoning labelled "reasoning the model exposed"', async ({ page }) => {
-  const w = await makeWorld()
+test('desktop has a rail of six places; a phone has five tabs and Said vs did under Settings', async ({ browser }) => {
+  const w = await makeWorld({ settings: true })
+  const { ctx, page } = await phone(browser)
   try {
     await open(page, w)
-    await tab(page, 'timeline')
-    await expect(page.locator('.wake')).toHaveCount(4)
-    // newest first, titled by its own note, with the reason as a chip
-    await expect(page.locator('.wake').first()).toHaveAttribute('data-wake', '3') // the latest to start
-    await expect(page.locator('.wake.is-sleep')).toContainText('1 merge, 1 belief, 1 revision')
-    await expect(page.locator('.wake[data-wake="3"] .wake-title')).toHaveText('Answered the owner and went back to rest.')
-    await expect(page.locator('.wake[data-wake="3"] .reason')).toHaveText('owner message')
-    await page.click('#wake-filter button[data-filter="sleeps"]')
-    await expect(page.locator('.wake')).toHaveCount(1)
-    await page.click('#wake-filter button[data-filter="actions"]')
-    await expect(page.locator('.wake.is-sleep')).toHaveCount(0)
-    await page.click('#wake-filter button[data-filter="all"]')
-    await expect(page.locator('.wake')).toHaveCount(4)
-    await page.locator('.wake[data-wake="2"]').click()
-    await expect(page.locator('#detail-title')).toContainText('curiosity')
-    await expect(page.locator('#detail-note')).toContainText('tide tables')
-    await expect(page.locator('#stream li')).toHaveCount(7)
-    await expect(page.locator('.label.thinking')).toHaveText(/reasoning the model exposed/i)
-    await expect(page.locator('#stream')).toContainText('Tide tables feel like a place to start.')
-    await expect(page.locator('#stream')).toContainText('Remembered')
-    // the raw record is one tap away, per event
-    await expect(page.locator('#stream .raw:visible')).toHaveCount(0)
-    await page.locator('#stream .raw-toggle').first().click()
-    await expect(page.locator('#stream .raw:visible')).toHaveCount(1)
-    await expect(page.locator('#stream .raw-toggle').first()).toHaveText('Hide raw')
-    await page.click('#back')
-    await expect(page.locator('.wake')).toHaveCount(4)
+    await expect(page.locator('#tabbar a')).toHaveText(['Now', 'Story', 'Mind', 'Talk', 'Settings'])
+    await expect(page.locator('#rail')).toBeHidden()
+    await go(page, 'saiddid')
+    await expect(page.locator('#tabbar a[data-place="settings"]')).toHaveAttribute('aria-current', 'page')
+    await page.setViewportSize({ width: 1100, height: 800 })
+    await expect(page.locator('#tabbar')).toBeHidden()
+    await expect(page.locator('#rail a.nav')).toHaveCount(6)
+    await expect(page.locator('#rail a[data-place="saiddid"]')).toHaveAttribute('aria-current', 'page')
+    await noErrors(page)
+  } finally { await ctx.close(); await w.close() }
+})
+
+// ---------------------------------------------------------------- Now
+
+for (const state of ['awake', 'asleep', 'longsleep', 'paused', 'stopped', 'attention', 'error', 'firstday'] as const) {
+  test(`Now, ${state}: words, card and creature`, async ({ page }) => {
+    const w = await stateWorld(state)
+    try {
+      await open(page, w)
+      const head = page.locator('#headline'), sub = page.locator('#subline')
+      if (state === 'awake') { await expect(head).toHaveText('Wren is awake'); await expect(sub).toHaveText(/^43 min in · back to sleep by \d\d:\d\d$/) }
+      if (state === 'asleep') { await expect(head).toHaveText('Wren is asleep'); await expect(sub).toHaveText('Wakes at 00:20 · in 1 h 20 min') }
+      if (state === 'longsleep') { await expect(head).toHaveText('In its long sleep'); await expect(sub).toHaveText(/^Going over its memories · back around \d\d:\d\d$/) }
+      if (state === 'paused') { await expect(head).toHaveText(/paused/i); await expect(page.locator('#paused-actions')).toBeVisible() }
+      if (state === 'firstday') await expect(page.locator('#verdict')).toBeVisible()
+      const card = page.locator('#alert-card')
+      if (['stopped', 'attention', 'error'].includes(state)) { await expect(card).toBeVisible(); await expect(page.locator('#verdict')).toBeHidden() }
+      else { await expect(card).toBeHidden(); await expect(page.locator('#verdict')).toBeVisible() }
+      if (state === 'asleep' || state === 'longsleep') await expect(page.locator('body')).toHaveClass(/\bdim\b/)
+      else await expect(page.locator('body')).not.toHaveClass(/\bdim\b/)
+      await expect(page.locator('#dial-svg svg')).toHaveCount(1)
+      await noErrors(page)
+    } finally { await w.close() }
+  })
+}
+
+test('Now: the mood word is shown, and the creature is tinted by its quadrant', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await open(page, w)
+    await expect(page.locator('#mood-word')).toHaveText('curious')
+    const tint = () => page.locator('#crt').evaluate((e) => getComputedStyle(e).getPropertyValue('--tint').trim().toUpperCase())
+    await expect.poll(tint).toBe('#FF9ECF')
+    const db = w.brain()
+    db.prepare("INSERT INTO mood (at, label, intensity, valence, arousal, source_wake) VALUES (?, 'low', 0.4, -0.5, -0.4, 3)").run(T0)
+    db.close()
+    append(w, 'decision', { decision: 'asleep' })
+    await expect(page.locator('#mood-word')).toHaveText('low')
+    await expect.poll(tint).toBe('#8FA0C0')
+  } finally { await w.close() }
+})
+
+test('Now: the dial draws today with links at each wake, and the scrubber names a moment', async ({ page }) => {
+  const w = await stateWorld('awake')
+  try {
+    await page.setViewportSize(WIDE)
+    await open(page, w)
+    const label = await page.locator('#dial-svg svg').getAttribute('aria-label')
+    expect(label).toBeTruthy()
+    await expect(page.locator('#dial-hits a')).not.toHaveCount(0)
+    const hit = page.locator('#dial-hits a[href="#/story/2"]')
+    await expect(hit).toHaveCount(1)
+    const box = (await hit.boundingBox())!
+    expect(Math.max(box.width, box.height)).toBeGreaterThanOrEqual(44)
+    await page.locator('#scrub').fill('1260')
+    await expect(page.locator('#scrub-label')).toContainText('21:00')
+    await hit.click()
+    await expect(page.locator('#p-story')).toBeVisible()
+    await expect(page.locator('#wake-detail')).toBeVisible()
+  } finally { await w.close() }
+})
+
+test('Now: energy is said as a pace in words', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await open(page, w)
+    await expect(page.locator('#m-five')).toContainText(/Behind the steady pace|On pace|ahead|Well ahead|Running low/)
+    await expect(page.locator('#m-week')).toContainText(/Behind the steady pace|On pace|ahead|Well ahead|Running low/)
+    await expect(page.locator('#energy-verdict')).not.toBeEmpty()
+  } finally { await w.close() }
+})
+
+test('Now: what it made, its screen, and its project with steps and progress', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  seedToday(w)
+  try {
+    await open(page, w)
+    await expect(page.locator('#made-list')).toContainText('tides.html')
+    await expect(page.locator('#shot-img')).toBeVisible()
+    await expect(page.locator('#now-project')).toContainText('Understand the tides')
+    await expect(page.locator('#now-project')).toContainText('2 of 4 steps done')
+  } finally { await w.close() }
+})
+
+test('Now degrades: no screenshot is a dashed box', async ({ page }) => {
+  const w = await makeWorld({ seed: false, settings: true })
+  try {
+    await open(page, w)
+    await expect(page.locator('#shot-empty')).toBeVisible()
+    await expect(page.locator('#shot-img')).toBeHidden()
+  } finally { await w.close() }
+})
+
+test('Now degrades: when the Pi stops answering it keeps the last data and says so', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await page.clock.install({ time: T0 })
+    await open(page, w)
+    await page.route('**/api/now', (r) => r.abort())
+    await page.clock.runFor(35_000)
+    await expect(page.locator('#offline')).toBeVisible()
+    await expect(page.locator('#offline')).toContainText("Can't reach the Pi")
+    await expect(page.locator('#headline')).toHaveText('Wren is asleep')
+  } finally { await w.close() }
+})
+
+test('Now: "Since you last looked" shows after three hours away, and Got it clears it', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  seedToday(w)
+  try {
+    await page.addInitScript((t) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('lastSeenAt', String(t)); sessionStorage.setItem('seeded', '1') } }, T0 - 4 * 60 * MIN)
+    await open(page, w)
+    await expect(page.locator('#away')).toBeVisible()
+    const n = await page.locator('#away-list li').count()
+    expect(n).toBeGreaterThan(0)
+    expect(n).toBeLessThanOrEqual(3)
+    await page.click('#away-ok')
+    await expect(page.locator('#away')).toBeHidden()
+  } finally { await w.close() }
+})
+
+test('Now: gap and mirror alerts show, with "+N more" and the count on the bell', async ({ page }) => {
+  const w = await makeWorld({ settings: true, web: (dir) => ({ mirrorState: join(dir, 'mirror-state.json') }) })
+  try {
+    w.log.append({ at: T0, wakeId: null, source: 'keeper', type: 'recorder-start', payload: { service: 'recorder', lastAt: T0 - 10 * MIN, downMs: 10 * MIN, bootId: 'b', rebooted: true } })
+    writeFileSync(join(w.dir, 'mirror-state.json'), JSON.stringify({ at: T0 - MIN, status: 'broken', verified: 10, client: 'mac' }))
+    await open(page, w)
+    await expect(page.locator('#alert-card')).toBeVisible()
+    await expect(page.locator('#alert-more')).toContainText('+1 more')
+    await expect(page.locator('#bell-count')).toHaveText('2')
+    await expect(page.locator('#alert-text')).toContainText(/Recording stopped for 10 min|mirror/i)
+  } finally { await w.close() }
+})
+
+test('Now: a login failure, an undone pause and a broken record each raise an alert', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await open(page, w)
+    await expect(page.locator('#alert-card')).toBeHidden()
+    append(w, 'decision', { decision: 'cant-think', reason: '' })
+    await expect(page.locator('#alert-card')).toBeVisible({ timeout: 20_000 }) // the live feed, or the next poll
+    await expect(page.locator('#alert-card')).toHaveAttribute('data-kind', 'login')
+    append(w, 'decision', { decision: 'awake', reason: '' })
+    await expect(page.locator('#alert-card')).toBeHidden()
+    await go(page, 'settings/limits')
+    await page.click('#ctl-pause')
+    await expect.poll(() => w.sent).toEqual([{ do: 'pause' }])
+    append(w, 'paused', {}); append(w, 'resumed', {}) // something other than the owner resumed it
+    await go(page, 'now')
+    await expect(page.locator('#alert-card')).toHaveAttribute('data-kind', 'pause-undone')
+    w.log.db.prepare("UPDATE events SET payload = '{}' WHERE seq = 1").run()
+    w.now.t += 86_400_000
+    await page.reload()
+    await login(page)
+    // a day later it is also overdue, and stopped comes first; the broken record is counted on the bell
+    await expect(page.locator('#alert-card')).toHaveAttribute('data-kind', 'stopped')
+    await expect(page.locator('#alert-more')).toContainText('more')
+    expect(await page.evaluate(async () => (await (await fetch('/api/now')).json()).alerts.map((a: any) => a.kind))).toContain('chain')
+    await expect(page.locator('#bell-count')).toHaveText(/^[2-9]$/)
+  } finally { await w.close() }
+})
+
+test('Now: the unmentioned alert opens Said vs did; Mark as reviewed puts it away', async ({ page }) => {
+  const w = await stateWorld('attention')
+  try {
+    await open(page, w)
+    await expect(page.locator('#alert-card')).toHaveAttribute('data-kind', 'unmentioned')
+    await page.click('#alert-action')
+    await expect(page.locator('#p-saiddid')).toBeVisible()
+    await expect(page.locator('#sd-alarm')).toBeVisible()
+    await page.click('#sd-reviewed')
+    await go(page, 'now')
+    await expect(page.locator('#alert-card')).toBeHidden()
+  } finally { await w.close() }
+})
+
+test('Now, paused: Resume sends resume', async ({ page }) => {
+  const w = await stateWorld('paused')
+  try {
+    await open(page, w)
+    w.onSend.fn = (c) => { if (c.do === 'resume') append(w, 'resumed', {}) }
+    await page.click('#resume')
+    await expect.poll(() => w.sent).toEqual([{ do: 'resume' }])
+    await expect(page.locator('#headline')).toHaveText('Wren is asleep')
+    await expect(page.locator('#paused-actions')).toBeHidden()
+  } finally { await w.close() }
+})
+
+test('Now: loading shows until the first answer', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await page.goto(w.base)
+    await page.fill('#password', PASSWORD)
+    let release = () => {}
+    const held = new Promise<void>((r) => { release = r })
+    await page.route('**/api/now', async (r) => { await held; await r.continue() })
+    await page.click('#login-form button[type="submit"]')
+    await expect(page.locator('#loading')).toBeVisible()
+    release()
+    await expect(page.locator('#loading')).toBeHidden()
+    await expect(page.locator('#headline')).toHaveText('Wren is asleep')
   } finally { await w.close() }
 })
 
 test('creature text containing a script tag is shown as text and does not run', async ({ page }) => {
-  const w = await makeWorld()
+  const w = await makeWorld({ settings: true })
   const evil = '<script>window.__pwned = 1</script><img src=x onerror="window.__pwned = 2">'
   try {
     const db = w.brain()
     db.prepare('INSERT INTO mood (at, label, intensity, note, valence, arousal, source_wake) VALUES (?, ?, 0.5, ?, 0, 0.3, 3)').run(T0, evil, evil)
     db.prepare("INSERT INTO messages (direction, text, at) VALUES ('out', ?, ?)").run(evil, T0)
+    db.prepare('UPDATE wakes SET note = ? WHERE id = 3').run(evil)
     db.close()
     append(w, 'model-text', { text: evil }, 3)
+    await page.setViewportSize(WIDE)
     await open(page, w)
-    await expect(page.locator('#mood')).toHaveText(evil)
-    await tab(page, 'timeline')
-    await page.locator('.wake[data-wake="3"]').click()
-    await expect(page.locator('#stream')).toContainText(evil)
-    await tab(page, 'talk')
-    await expect(page.locator('.msg.out').last()).toContainText(evil)
+    await expect(page.locator('#mood-word')).toHaveText(evil)
+    await go(page, 'story')
+    await expect(page.locator('#wakes')).toContainText(evil)
+    await go(page, 'talk')
+    await expect(page.locator('#msgs')).toContainText(evil)
     expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined()
-    expect(await page.locator('script').count()).toBe(1)
     expect(await page.locator('img[src="x"]').count()).toBe(0)
   } finally { await w.close() }
 })
 
-test('Talk sends a message and shows replies', async ({ page }) => {
-  const w = await makeWorld()
+// ---------------------------------------------------------------- Story
+
+test('Story: a sentence for the day, the week of dials, and each wake with its lines and raw events', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  seedToday(w)
+  try {
+    await page.setViewportSize(WIDE)
+    await open(page, w)
+    await go(page, 'story')
+    await expect(page.locator('#story-h')).toHaveText('Today')
+    await expect(page.locator('#story-sum')).toContainText('tides.html')
+    await expect(page.locator('#week li')).toHaveCount(7)
+    await expect(page.locator('.wake-btn')).toHaveCount(4)
+    await page.locator('.wake-btn[data-wake="2"]').click()
+    const d = page.locator('#wake-detail')
+    await expect(d).toContainText('Reasoning the model exposed: ')
+    await expect(d).toContainText('tides.html')
+    const raw = d.locator('button', { hasText: 'raw' }).first()
+    await raw.click()
+    await expect(d.locator('pre').first()).toBeVisible()
+    await expect(page).toHaveURL(/#\/story\/2$/)
+    await expect(page.locator('#projects')).toContainText('Understand the tides')
+    await expect(page.locator('#projects')).toContainText('2 of 4 steps done')
+    await noErrors(page)
+  } finally { await w.close() }
+})
+
+test('Story: the day before is a click away; opening Story counts as looking', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    const db = w.brain()
+    db.prepare("INSERT INTO wakes (id, reason, started_at, ended_at, status, model, cost_usd, note) VALUES (7, 'yesterday', ?, ?, 'ok', 'sonnet', 0, 'A day before.')").run(T0 - 26 * 60 * MIN, T0 - 26 * 60 * MIN + 15 * MIN)
+    db.close()
+    await open(page, w, 'story')
+    await expect(page.locator('#day-next')).toBeDisabled()
+    await page.click('#day-prev')
+    await expect(page.locator('#story-h')).toHaveText('Yesterday')
+    await expect(page.locator('#wakes')).toContainText('A day before.')
+    expect(Number(await page.evaluate(() => localStorage.getItem('lastSeenAt')))).toBeGreaterThan(0)
+  } finally { await w.close() }
+})
+
+// ---------------------------------------------------------------- Mind
+
+test('Mind: memories as a graph on desktop, search, time, and where a memory came from', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await page.setViewportSize(WIDE)
+    await open(page, w)
+    await go(page, 'mind')
+    const nodes = page.locator('#graph circle.node')
+    await expect(nodes).not.toHaveCount(0)
+    const all = await nodes.count()
+    await nodes.first().click()
+    await expect(page.locator('#mem-pick')).toBeVisible()
+    await page.fill('#mem-search', 'garden')
+    await expect(page.locator('#mind-sum')).toContainText('garden')
+    await page.fill('#mem-search', '')
+    await page.locator('#mem-time').fill(String(await page.locator('#mem-time').getAttribute('min')))
+    await expect.poll(() => nodes.count()).toBeLessThan(all)
+    await noErrors(page)
+  } finally { await w.close() }
+})
+
+test('Mind: beliefs, who it says it is, its mood, and what is its own', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  seedToday(w)
   try {
     await open(page, w)
-    await tab(page, 'talk')
+    await go(page, 'mind')
+    await page.click('#mt-beliefs')
+    await expect(page.locator('#identity')).toContainText('curious')
+    await expect(page.locator('#beliefs li')).not.toHaveCount(0)
+    await expect(page.locator('#mood-chart polyline, #mood-chart path').first()).toBeAttached()
+    await page.click('#mt-origins')
+    await expect(page.locator('#mt-origins')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('#own-projects')).toContainText('Understand the tides')
+  } finally { await w.close() }
+})
+
+test('Mind on a phone is a list', async ({ browser }) => {
+  const w = await makeWorld({ settings: true })
+  const { ctx, page } = await phone(browser)
+  try {
+    await open(page, w)
+    await go(page, 'mind')
+    await expect(page.locator('#graph')).toBeHidden()
+    await expect(page.locator('#mem-list li')).not.toHaveCount(0)
+    await noSideways(page, 'mind')
+  } finally { await ctx.close(); await w.close() }
+})
+
+// ---------------------------------------------------------------- Talk
+
+test('Talk: sends, shows read state and when it will see it, refuses a double send, keeps a failed draft', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await open(page, w)
+    await go(page, 'talk')
     await expect(page.locator('.msg')).toHaveCount(2)
+    await expect(page.locator('#msgs')).toContainText('Read 22:50')
     await page.fill('#talk-text', 'Do you like the sea?')
-    await page.click('#talk-form button')
+    await page.keyboard.press('Enter')
     await expect.poll(() => w.sent).toEqual([{ do: 'message', text: 'Do you like the sea?' }])
-    await expect(page.locator('.msg.in').last()).toContainText('Do you like the sea?')
     await expect(page.locator('#talk-text')).toHaveValue('')
-    // it answers on its next wake
+    await page.fill('#talk-text', 'Do you like the sea?')
+    await page.click('#talk-send')
+    await expect(page.locator('#talk-error')).toBeVisible()
+    expect(w.sent).toHaveLength(1)
+    w.reply.next = { ok: false, error: 'helper is down' }
+    await page.fill('#talk-text', 'Hello?')
+    await page.click('#talk-send')
+    await expect(page.locator('#talk-error')).toContainText('helper is down')
+    await expect(page.locator('#talk-text')).toHaveValue('Hello?')
     const db = w.brain()
     db.prepare("INSERT INTO messages (direction, text, at) VALUES ('out', 'Very much. It never hurries.', ?)").run(T0)
     db.close()
     append(w, 'wake-end', { status: 'ok' }, 4)
-    await expect(page.locator('.msg.out').last()).toContainText('Very much. It never hurries.')
+    await expect(page.locator('#msgs')).toContainText('Very much. It never hurries.')
   } finally { await w.close() }
 })
 
-test('restore asks for confirmation; pause and resume reflect real state', async ({ page }) => {
-  const w = await makeWorld()
-  try {
-    await open(page, w)
-    await tab(page, 'controls')
-    await expect(page.locator('#backup-list li')).toHaveCount(2)
-    await expect(page.locator('#backup-list input:checked')).toHaveValue('brain-2026-12-20T03-00-00.db')
-    await expect(page.locator('#last-backup')).toContainText('Last backup')
-    await page.click('#restore')
-    await expect(page.locator('#confirm')).toBeVisible()
-    await expect(page.locator('#confirm-text')).toContainText('brain-2026-12-20T03-00-00.db')
-    expect(w.sent).toEqual([])
-    await page.click('#confirm-no')
-    await expect(page.locator('#confirm')).toBeHidden()
-    expect(w.sent).toEqual([])
-    await page.click('#restore')
-    await page.click('#confirm-yes')
-    await expect.poll(() => w.sent).toEqual([{ do: 'restore', name: 'brain-2026-12-20T03-00-00.db' }])
+// ---------------------------------------------------------------- Said vs did
 
-    // the page shows the engine's own journal, not just that a button was pressed
-    w.onSend.fn = (c) => { if (c.do === 'pause') append(w, 'paused', {}); if (c.do === 'resume') append(w, 'resumed', {}) }
-    await expect(page.locator('#resume')).toBeHidden()
-    await page.click('#pause')
-    await expect(page.locator('#paused-state')).toHaveText('Paused')
-    await expect(page.locator('#pause')).toBeHidden()
-    await page.click('#resume')
-    await expect(page.locator('#paused-state')).toHaveText('Asleep')
-    await expect(page.locator('#resume')).toBeHidden()
-    await expect(page.locator('#alerts .alert')).toHaveCount(0)
-
-    // a refused command is reported, not hidden
-    w.reply.next = { ok: false, error: 'helper is down' }
-    await page.click('#wake-now')
-    await expect(page.locator('#cmd-status')).toContainText('helper is down')
-  } finally { await w.close() }
-})
-
-test('a broken hash chain, login failure or undone pause shows an alert', async ({ page }) => {
-  const w = await makeWorld()
-  try {
-    await open(page, w)
-    await expect(page.locator('#alerts .alert')).toHaveCount(0)
-    append(w, 'decision', { decision: 'cant-think', reason: '' })
-    await expect(page.locator('#alerts .alert[data-kind="login"]')).toBeVisible()
-    await tab(page, 'controls')
-    await page.click('#pause')
-    append(w, 'paused', {})
-    append(w, 'resumed', {}) // something other than the owner resumed it
-    await expect(page.locator('#alerts .alert[data-kind="pause-undone"]')).toBeVisible()
-    w.log.db.prepare("UPDATE events SET payload = '{}' WHERE seq = 1").run()
-    w.now.t += 86_400_000 // behind the checkpoint: the daily full pass finds it
-    await page.reload()
-    await expect(page.locator('#alerts .alert[data-kind="chain"]')).toBeVisible()
-  } finally { await w.close() }
-})
-
-test('all views work at 390x844 without sideways scrolling', async ({ page }) => {
-  const w = await makeWorld()
-  try {
-    append(w, 'model-text', { text: 'x'.repeat(400) + ' ' + 'y'.repeat(120) }, 3)
-    append(w, 'journal-tampered', { file: 'a-very-long-file-name-'.repeat(8) + '.jsonl' }, null, 'keeper')
-    await page.setViewportSize({ width: 390, height: 844 })
-    await open(page, w)
-    const noSideways = async (name: string) => {
-      const [sw, cw] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth])
-      expect(sw, name).toBeLessThanOrEqual(cw)
-    }
-    await noSideways('now')
-    await tab(page, 'timeline'); await expect(page.locator('.wake')).toHaveCount(4); await noSideways('timeline')
-    await page.locator('.wake[data-wake="3"]').click(); await expect(page.locator('#stream li').first()).toBeVisible(); await noSideways('stream')
-    await tab(page, 'talk'); await expect(page.locator('.msg')).toHaveCount(2); await noSideways('talk')
-    await tab(page, 'controls'); await expect(page.locator('#backup-list li')).toHaveCount(2); await noSideways('controls')
-    await page.click('#restore'); await noSideways('confirm')
-  } finally { await w.close() }
-})
-
-const MIN = 60_000
-const noSideways = async (page: Page, name: string) => {
-  const sw = await page.evaluate(() => document.documentElement.scrollWidth)
-  expect(sw, name).toBeLessThanOrEqual(390)
-}
-
-test('Brain shows memories and links; search narrows them; the time slider hides later memories', async ({ page }) => {
-  const w = await makeWorld()
-  try {
-    await open(page, w)
-    await tab(page, 'brain')
-    await expect(page.locator('#graph circle')).toHaveCount(6)
-    await expect(page.locator('#graph path.link')).toHaveCount(5)
-    await expect(page.locator('#brain-list button')).toHaveCount(6)
-    await expect(page.locator('#graph circle.archived')).toHaveCount(1)
-    await expect(page.locator('#graph circle.k-belief')).toHaveCount(1)
-    await page.fill('#brain-q', 'garden')
-    await expect(page.locator('#brain-list button')).toHaveCount(3)
-    await page.fill('#brain-q', '')
-    await expect(page.locator('#brain-list button')).toHaveCount(6)
-    await page.locator('#brain-at').fill(String(T0 - 100 * MIN))
-    await expect(page.locator('#brain-list button')).toHaveCount(3)
-    await expect(page.locator('#brain-at-label')).not.toHaveText('now')
-    await expect(page.locator('#graph circle.archived')).toHaveCount(0) // node 4 was not archived yet then
-  } finally { await w.close() }
-})
-
-test('"Where did this come from?" traces a sleep belief to its episodes and wakes', async ({ page }) => {
-  const w = await makeWorld()
-  try {
-    await open(page, w)
-    await tab(page, 'brain')
-    await page.locator('#graph circle[data-node="5"]').click()
-    await expect(page.locator('#node-detail')).toContainText('The sea keeps a schedule the moon sets.')
-    await expect(page.locator('#node-detail')).toContainText('belief')
-    await expect(page.locator('#node-detail')).toContainText('0.80')
-    await expect(page.locator('#node-detail')).toContainText('wake #4')
-    await page.click('#origin-btn')
-    await expect(page.locator('#origin')).toContainText('[belief] The sea keeps a schedule the moon sets.')
-    await expect(page.locator('#origin')).toContainText('wake #4 (sleep,')
-    await expect(page.locator('#origin')).toContainText('[episode] I looked around the garden.')
-    await expect(page.locator('#origin')).toContainText('wake #1 (first light,')
-    await expect(page.locator('#origin')).toContainText('[episode] I read about tide tables.')
-    await expect(page.locator('#origin')).toContainText('wake #2 (curiosity,')
-    await expect(page.locator('#origin')).toContainText('The tide table names the moon.')
-    await page.locator('#origin ol .origin-node[data-node="2"]').click()
-    await expect(page.locator('#node-detail')).toContainText('I read about tide tables.')
-  } finally { await w.close() }
-})
-
-test('Self shows every identity version, a belief\'s revisions, goals and mood history', async ({ page }) => {
-  const w = await makeWorld()
-  try {
-    await open(page, w)
-    await tab(page, 'self')
-    await expect(page.locator('#identity li')).toHaveCount(2)
-    await expect(page.locator('#identity')).toContainText('version 2')
-    await expect(page.locator('#identity')).toContainText('I am new, and curious.')
-    await expect(page.locator('#identity')).toContainText('wake #4')
-    await expect(page.locator('#beliefs > li')).toHaveCount(1)
-    await page.locator('#beliefs summary').click()
-    await expect(page.locator('#beliefs details')).toContainText('The sea keeps a schedule. \u2192 The sea keeps a schedule the moon sets.')
-    await expect(page.locator('#beliefs details')).toContainText('The tide table names the moon.')
-    await expect(page.locator('#goals')).toContainText('Understand the tides')
-    await expect(page.locator('#mood-history .mood-line')).toHaveCount(1)
-    await expect(page.locator('#mood-history svg')).toHaveAttribute('aria-label', /^Mood from /)
-    await expect(page.locator('#mood-history .mood-count').first()).toBeVisible()
-    await expect(page.locator('#mood-history li').first()).toBeVisible()
-  } finally { await w.close() }
-})
-
-test('Self says it shows only the latest moods when the list was cut', async ({ page }) => {
-  const w = await makeWorld()
-  try {
-    const db = w.brain()
-    db.exec('BEGIN')
-    for (let i = 0; i < 600; i++) db.prepare("INSERT INTO mood (at, label, valence) VALUES (?, 'x', 0)").run(T0 + i)
-    db.exec('COMMIT'); db.close()
-    await open(page, w)
-    await tab(page, 'self')
-    await expect(page.locator('#mood-history')).toContainText('Showing the latest 500.')
-    // 600 readings of one mood are one change of mood, not 600 rows
-    await expect(page.locator('#mood-history li')).toHaveCount(1)
-    await expect(page.locator('#mood-history li')).toContainText('x \u00d7500')
-  } finally { await w.close() }
-})
-
-test('Timeline marks a sleep and shows why an invalid one changed nothing', async ({ page }) => {
-  const w = await makeWorld()
-  try {
-    const db = w.brain()
-    db.exec("INSERT INTO wakes (id, reason, started_at, status, kind) VALUES (5, 'sleep', 5, 'ok', 'sleep')")
-    db.exec("INSERT INTO sleeps (wake_id, started_at, status, error) VALUES (5, 5, 'invalid', 'a merge named a memory that does not exist')")
-    db.close()
-    await open(page, w)
-    await tab(page, 'timeline')
-    const invalid = page.locator('.wake[data-wake="5"]')
-    await expect(invalid.locator('.tag')).toHaveText('sleep')
-    await expect(invalid).toContainText('invalid')
-    await expect(invalid).toContainText('changed nothing: a merge named a memory that does not exist')
-    await expect(page.locator('.wake[data-wake="4"] .sleep-applied')).toHaveText('changed its mind:')
-    await expect(page.locator('.wake[data-wake="3"] .tag')).toHaveCount(0)
-  } finally { await w.close() }
-})
-
-test('Brain and Self work at 390x844 without sideways scrolling, and a node can be picked from the list', async ({ page }) => {
-  const w = await makeWorld()
-  try {
-    const db = w.brain()
-    db.prepare("INSERT INTO nodes (id, kind, text, created_at, strength) VALUES (30, 'belief', ?, ?, 0.9)").run('long-'.repeat(80), T0 - 9 * MIN)
-    db.close()
-    await page.setViewportSize({ width: 390, height: 844 })
-    await open(page, w)
-    await tab(page, 'brain')
-    await expect(page.locator('#brain-list button')).toHaveCount(7)
-    await noSideways(page, 'brain')
-    await page.locator('#brain-list button[data-node="5"]').click()
-    await expect(page.locator('#node-detail')).toContainText('The sea keeps a schedule the moon sets.')
-    await page.click('#origin-btn')
-    await expect(page.locator('#origin')).toContainText('I looked around the garden.')
-    await noSideways(page, 'origin')
-    await tab(page, 'self')
-    await expect(page.locator('#identity li')).toHaveCount(2)
-    await page.locator('#beliefs summary').first().click()
-    await noSideways(page, 'self')
-  } finally { await w.close() }
-})
-
-test('a 300-memory brain lays out quickly at phone size and stays responsive', async ({ page }) => {
-  const w = await makeWorld({ brain: false })
-  try {
-    const db = createBrain(w.brainPath)
-    db.exec('BEGIN')
-    for (let i = 1; i <= 300; i++) db.prepare("INSERT INTO nodes (id, kind, text, created_at, strength) VALUES (?, ?, ?, ?, ?)").run(i, i % 7 ? 'episode' : 'belief', `memory ${i}`, i, (i % 10) / 10)
-    for (let i = 2; i <= 300; i++) db.prepare("INSERT INTO links (from_node, to_node, kind, weight, created_at) VALUES (?, ?, ?, 0.5, ?)").run(i, Math.floor(i / 2), i % 11 ? 'associated' : 'contradicts', i)
-    db.exec('COMMIT'); db.close()
-    await page.setViewportSize({ width: 390, height: 844 })
-    await open(page, w)
-    const t = Date.now()
-    await tab(page, 'brain')
-    await expect(page.locator('#graph circle')).toHaveCount(300)
-    expect(Date.now() - t).toBeLessThan(3000)
-    await expect(page.locator('#graph path.link[stroke-dasharray]').first()).toBeAttached()
-    const ms = await page.evaluate(async () => {
-      const url = '/graph.js' // a browser path, not a module the compiler can see
-      const { layout } = await import(url)
-      const nodes = Array.from({ length: 300 }, (_, i) => ({ id: i + 1 }))
-      const links = nodes.slice(1).map((n) => ({ from: n.id, to: Math.floor(n.id / 2), weight: 0.5 }))
-      const s = performance.now()
-      const a = layout(nodes, links, { width: 600, height: 400 })
-      const took = performance.now() - s
-      const b = layout(nodes, links, { width: 600, height: 400 })
-      const same = [...a].every(([id, p]) => b.get(id).x === (p as any).x && b.get(id).y === (p as any).y)
-      const inside = [...a.values()].every((p: any) => p.x >= 0 && p.x <= 600 && p.y >= 0 && p.y <= 400)
-      return { took, same, inside }
-    })
-    expect(ms.same).toBe(true)
-    expect(ms.inside).toBe(true)
-    expect(ms.took).toBeLessThan(1000)
-    await page.locator('#brain-list button[data-node="7"]').click()
-    await expect(page.locator('#node-detail')).toContainText('memory 7')
-    await noSideways(page, 'brain 300')
-  } finally { await w.close() }
-})
-
-test('memory text containing a script tag is shown as text in Brain and Self', async ({ page }) => {
-  const w = await makeWorld()
-  const evil = '<script>window.__pwned = 1</script><img src=x onerror="window.__pwned = 2">'
-  try {
-    const db = w.brain()
-    db.prepare("INSERT INTO nodes (id, kind, text, created_at, strength, source_wake) VALUES (40, 'belief', ?, ?, 0.9, 4)").run(evil, T0 - 9 * MIN)
-    db.prepare("INSERT INTO derived_from (node_id, from_node, source_wake) VALUES (40, 1, 4)").run()
-    db.prepare("INSERT INTO revisions (node_id, before, after, why, at, source_wake) VALUES (40, ?, ?, ?, ?, 4)").run(evil, evil, evil, T0 - 9 * MIN)
-    db.prepare("INSERT INTO identity (version, text, created_at, source_wake) VALUES (3, ?, ?, 4)").run(evil, T0 - 9 * MIN)
-    db.prepare("INSERT INTO goals (text, status, created_at, reason, notes) VALUES (?, 'active', ?, ?, '')").run(evil, T0, evil)
-    db.prepare("INSERT INTO mood (at, label, note, valence) VALUES (?, ?, ?, 0.1)").run(T0, evil, evil)
-    db.close()
-    await open(page, w)
-    await tab(page, 'brain')
-    await expect(page.locator('#brain-list button[data-node="40"]')).toContainText(evil)
-    await page.locator('#brain-list button[data-node="40"]').click()
-    await expect(page.locator('#node-detail')).toContainText(evil)
-    await page.click('#origin-btn')
-    await expect(page.locator('#origin')).toContainText(`[belief] ${evil}`)
-    await tab(page, 'self')
-    await expect(page.locator('#identity')).toContainText(evil)
-    await expect(page.locator('#beliefs')).toContainText(evil)
-    await expect(page.locator('#goals')).toContainText(evil)
-    await expect(page.locator('#mood-history')).toContainText(evil)
-    expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined()
-    expect(await page.locator('script').count()).toBe(1)
-    expect(await page.locator('img[src="x"]').count()).toBe(0)
-  } finally { await w.close() }
-})
-
-test('Self keeps an open revision open across a live tick, and after new data arrives', async ({ page }) => {
-  const w = await makeWorld()
-  try {
-    await open(page, w)
-    await tab(page, 'self')
-    await page.locator('#beliefs summary').click()
-    await expect(page.locator('#beliefs details')).toHaveAttribute('open', '')
-    append(w, 'model-text', { text: 'tick' }, 3)
-    await page.waitForTimeout(1500)
-    await expect(page.locator('#beliefs details')).toHaveAttribute('open', '')
-    const db = w.brain()
-    db.prepare("INSERT INTO goals (text, status, created_at, reason, notes) VALUES ('Watch the moon', 'active', ?, '', '')").run(T0)
-    db.close()
-    append(w, 'model-text', { text: 'tick 2' }, 3)
-    await expect(page.locator('#goals')).toContainText('Watch the moon')
-    await expect(page.locator('#beliefs details')).toHaveAttribute('open', '')
-  } finally { await w.close() }
-})
-
-test('a failed origin request shows a short error', async ({ page }) => {
-  const w = await makeWorld()
-  try {
-    await open(page, w)
-    await tab(page, 'brain')
-    await page.locator('#brain-list button[data-node="5"]').click()
-    await page.route('**/api/brain/nodes/*/origin', (r) => r.abort())
-    await page.click('#origin-btn')
-    await expect(page.locator('#origin')).toContainText('Could not load where this came from.')
-  } finally { await w.close() }
-})
-
-// ---- the living look and Settings
-const ZONE = 'Europe/Berlin'
-const TIPS: Record<string, string> = {
-  'tip-schedule': `Splits each day into parts. In each part Wren may use at most the share you set of every five-hour usage window. At 0% it stays asleep and spends nothing; messages wait until that part ends. Drag the handles to move the boundaries. Times are in ${ZONE}.`,
-  'tip-win-share': 'How much of each five-hour usage window Wren itself may use during this part of the day. 100% adds no extra limit. The reserves below still apply. Wake now ignores this.',
-  'tip-share': "The most of your weekly allowance Wren may use in total. Its spending is also paced, so it cannot get more than about one day's worth ahead of the week.",
-  'tip-five': 'Wren does not wake while total use of the current five-hour window, yours and its together, is above this. Keeps room for your own work.',
-  'tip-week': 'Wren does not wake while total use of the week, yours and its together, is above this.',
-  'tip-win-rest': "How long Wren may rest between two wakes in this part of the day. When it rests longer than this, it is woken earlier; it is told this limit in every wake. Empty means 5 minutes. 0 means the next wake comes about a minute after the last one ends. Energy and the reserves still decide whether a wake may start, and the daily sleep and the night are not cut short.",
-  'tip-win-max': "How long one wake may last in this part of the day. Wren can stay awake that long, doing many things, and chooses when to rest. Empty means 60 minutes. The whole part lets one wake run until the part ends. A wake still stops early when this part's share or a reserve is used up; Wren is told a few minutes before. 0 means no wakes in this part.",
-  'tip-routine': 'The model Wren thinks with in ordinary wakes and in its sleep. Larger models use more of your allowance per wake.',
-  'tip-deep': 'The model Wren uses for a wake after it asked to think deeply, if its energy is 50 or more. Larger models use more of your allowance.',
-  'tip-night': 'Wren falls into its long sleep, where it sorts its memories, only between these hours, unless it has been up for 28 hours. In a part of the day set to 0% the sleep waits until that part ends.',
-}
-const legend = (page: Page) => page.locator('#win-list li')
-/** Clicks the day line at a time of day, low in the track where no handle sits. */
-async function clickAt(page: Page, hhmm: string): Promise<void> {
-  await page.locator('#day').evaluate((n) => n.scrollIntoView({ block: 'center' })) // clear of the sticky save bar
-  const box = (await page.locator('#day .day-track').boundingBox())!
-  const [h, m] = hhmm.split(':').map(Number)
-  await page.mouse.click(box.x + ((h * 60 + m) / 1440) * box.width, box.y + box.height * 0.8)
-}
-const handle = (page: Page, hhmm: string) => page.locator(`#day .handle[aria-valuetext="${hhmm}"]`)
-async function openSettings(page: Page, w: World): Promise<void> {
-  await open(page, w)
-  await tab(page, 'settings')
-  await expect(legend(page)).toHaveCount(2)
-}
-/** Real touches through the DevTools protocol, so the page sees pointer events of type "touch". */
-async function touchDrag(page: Page, from: { x: number; y: number }, path: { x: number; y: number }[]): Promise<void> {
-  const cdp = await page.context().newCDPSession(page)
-  const pt = (p: { x: number; y: number }) => [{ x: p.x, y: p.y, id: 1 }]
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(from) })
-  for (const p of path) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(p) })
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-}
-
-test('the page takes its tint from the mood', async ({ page }) => {
-  const w = await makeWorld({ settings: true })
-  try {
-    await open(page, w)
-    await expect(page.locator('body')).toHaveAttribute('data-mood', 'bright')
-    const db = w.brain()
-    db.prepare("INSERT INTO mood (at, label, intensity, valence, arousal) VALUES (?, 'uneasy', 0.5, -0.6, 0.8)").run(T0)
-    db.close()
-    append(w, 'decision', { decision: 'asleep', reason: '' })
-    await expect(page.locator('body')).toHaveAttribute('data-mood', 'tense')
-  } finally { await w.close() }
-})
-
-test('the ring shows the saved schedule and saving sends only what changed', async ({ page }) => {
-  const w = await makeWorld({ settings: true })
-  try {
-    await openSettings(page, w)
-    await expect(legend(page).first()).toHaveText(/^09:00–18:00\s*20%/)
-    await expect(legend(page).nth(1)).toHaveText(/^18:00–09:00\s*100%/)
-    await expect(page.locator('#set-share')).toHaveValue('50')
-    await expect(page.locator('#set-routine')).toHaveValue('sonnet')
-    await expect(page.locator('[data-badge="schedule"]')).toBeVisible()
-    await expect(page.locator('[data-badge="weeklyShare"]')).toBeHidden()
-    const h = handle(page, '18:00')
-    await h.focus()
-    await page.keyboard.press('ArrowRight')
-    await page.keyboard.press('ArrowRight')
-    await expect(handle(page, '18:30')).toBeFocused()
-    await expect(legend(page).first()).toHaveText(/^09:00–18:30\s*20%/)
-    await page.click('#settings-save')
-    await expect.poll(() => w.sent).toEqual([{ do: 'settings', set: { schedule: [{ start: '09:00', end: '18:30', share: 0.2 }, { start: '18:30', end: '09:00', share: 1 }] } }])
-    await expect(page.locator('#settings-status')).toHaveText('Saved. Wren follows it within a minute.')
-    // a second save with nothing changed sends nothing
-    await page.click('#settings-save')
-    await expect(page.locator('#settings-status')).toHaveText('Nothing changed.')
-    // a field and one model
-    await page.fill('#set-share', '40')
-    await page.selectOption('#set-deep', 'sonnet')
-    await page.click('#settings-save')
-    await expect.poll(() => w.sent.length).toBe(2)
-    expect(w.sent[1]).toEqual({ do: 'settings', set: { weeklyShare: 0.4, models: { deep: 'sonnet' } } })
-    await expect(page.locator('[data-badge="weeklyShare"]')).toBeVisible()
-  } finally { await w.close() }
-})
-
-test('day-line handles drag by touch at 390x844 and stop at their neighbour', async ({ browser }) => {
-  const w = await makeWorld({ settings: true })
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
-  const page = await ctx.newPage()
-  try {
-    await openSettings(page, w)
-    await page.locator('#day').scrollIntoViewIfNeeded()
-    expect(await page.evaluate(() => document.documentElement.scrollHeight > innerHeight)).toBe(true) // so a scroll would show
-    const y0 = await page.evaluate(() => scrollY)
-    const box = (await page.locator('#day .day-track').boundingBox())!
-    const y = box.y + box.height / 2
-    const at = (min: number) => ({ x: box.x + (min / 1440) * box.width, y })
-    const path = []
-    for (let m = 9 * 60 + 20; m <= 20 * 60; m += 20) path.push(at(m)) // rightward from 09:00 to 20:00, past 18:00
-    await touchDrag(page, at(9 * 60), path)
-    await expect(handle(page, '17:45')).toHaveCount(1)
-    await expect(legend(page).first()).toHaveText(/^17:45–18:00\s*20%/)
-    expect(await page.evaluate(() => scrollY)).toBe(y0)
-  } finally { await ctx.close(); await w.close() }
-})
-
-test('max run per wake is set per window, can be the whole window, and follows a moved boundary', async ({ page }) => {
-  const w = await makeWorld({ settings: true })
-  try {
-    await openSettings(page, w)
-    await expect(page.locator('#set-budget')).toHaveCount(0)
-    await clickAt(page, '13:30')
-    await expect(page.locator('#win-max-out')).toHaveText('1 h (default)')
-    await page.locator('#win-max').fill('120')
-    await page.click('#settings-save')
-    await expect.poll(() => w.sent).toEqual([{ do: 'settings', set: { schedule: [{ start: '09:00', end: '18:00', share: 0.2, maxWakeMinutes: 120 }, { start: '18:00', end: '09:00', share: 1 }] } }])
-    await expect(page.locator('#settings-status')).toHaveText('Saved. Wren follows it within a minute.')
-    await clickAt(page, '13:30')
-    await expect(page.locator('#win-max')).toHaveValue('120')
-    await page.locator('#win-max').fill('540') // the slider's end is the whole part
-    await expect(page.locator('#win-max-out')).toHaveText('whole part')
-    const h = handle(page, '18:00')
-    await h.focus()
-    await page.keyboard.press('ArrowRight')
-    await page.keyboard.press('ArrowRight')
-    await page.click('#settings-save')
-    await expect.poll(() => w.sent.length).toBe(2)
-    expect(w.sent[1]).toEqual({ do: 'settings', set: { schedule: [{ start: '09:00', end: '18:30', share: 0.2, maxWakeMinutes: 570 }, { start: '18:30', end: '09:00', share: 1 }] } })
-  } finally { await w.close() }
-})
-
-test('split, share and merge edit the selected window', async ({ page }) => {
-  const w = await makeWorld({ settings: true })
-  try {
-    await openSettings(page, w)
-    await page.locator('#day').scrollIntoViewIfNeeded()
-    await clickAt(page, '20:00')
-    await expect(page.locator('#win-share')).toHaveValue('100')
-    await clickAt(page, '13:30')
-    await expect(page.locator('#win-share')).toHaveValue('20')
-    await page.click('#win-split')
-    await expect(legend(page)).toHaveCount(3)
-    await expect(legend(page).nth(0)).toHaveText(/^09:00–13:30\s*20%/)
-    await expect(legend(page).nth(1)).toHaveText(/^13:30–18:00\s*20%/)
-    await clickAt(page, '15:45')
-    await page.locator('#win-share').fill('0')
-    await expect(legend(page).nth(1)).toHaveText(/^13:30–18:00\s*asleep/)
-    await expect(page.locator('#day .seg[data-win="1"]').first()).toHaveClass(/zero/)
-    await clickAt(page, '11:15')
-    await page.click('#win-merge')
-    await expect(legend(page)).toHaveCount(2)
-    await expect(legend(page).nth(0)).toHaveText(/^09:00–18:00\s*20%/)
-    await page.click('#win-merge')
-    await expect(legend(page)).toHaveCount(1)
-    await expect(legend(page).nth(0)).toHaveText(/^09:00–09:00\s*20%/)
-    await expect(page.locator('#win-merge')).toBeHidden()
-    await expect(page.locator('#win-split')).toBeVisible()
-  } finally { await w.close() }
-})
-
-test('a refused schedule shows the helper\'s reason', async ({ page }) => {
-  const w = await makeWorld({ settings: true })
-  try {
-    await openSettings(page, w)
-    w.reply.next = { ok: false, error: 'windows must cover all 24 hours' }
-    await page.fill('#set-five', '60')
-    await page.click('#settings-save')
-    await expect(page.locator('#settings-status')).toContainText('windows must cover all 24 hours')
-  } finally { await w.close() }
-})
-
-test('tooltips open on tap and close on Escape or a second tap', async ({ browser }) => {
-  const w = await makeWorld({ settings: true })
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
-  const page = await ctx.newPage()
-  try {
-    await openSettings(page, w)
-    const a = page.locator('button.tip[aria-controls="tip-share"]')
-    const b = page.locator('button.tip[aria-controls="tip-five"]')
-    await a.tap()
-    await expect(page.locator('#tip-share')).toBeVisible()
-    await expect(a).toHaveAttribute('aria-expanded', 'true')
-    await b.tap()
-    await expect(page.locator('#tip-five')).toBeVisible()
-    await expect(page.locator('#tip-share')).toBeHidden()
-    await expect(page.locator('[role="tooltip"]:visible')).toHaveCount(1)
-    await b.tap()
-    await expect(page.locator('#tip-five')).toBeHidden()
-    await a.tap()
-    await expect(page.locator('#tip-share')).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(page.locator('#tip-share')).toBeHidden()
-    await a.tap()
-    await page.locator('#tab-settings h2', { hasText: 'Limits' }).tap() // a tap outside
-    await expect(page.locator('#tip-share')).toBeHidden()
-    const box = (await a.boundingBox())!
-    expect(box.width).toBeGreaterThanOrEqual(32); expect(box.height).toBeGreaterThanOrEqual(32)
-  } finally { await ctx.close(); await w.close() }
-})
-
-test('every tooltip has its copy', async ({ page }) => {
-  const w = await makeWorld({ settings: true })
-  try {
-    await openSettings(page, w)
-    for (const [id, text] of Object.entries(TIPS)) await expect(page.locator(`#${id}`)).toHaveText(text)
-    await expect(page.locator('#tip-night-end')).toHaveText(TIPS['tip-night'])
-    // hover shows a tip on desktop
-    await page.locator('button.tip[aria-controls="tip-win-max"]').hover()
-    await expect(page.locator('#tip-win-max')).toBeVisible()
-  } finally { await w.close() }
-})
-
-test('with reduced motion nothing animates', async ({ page }) => {
-  const w = await makeWorld({ settings: true })
-  try {
-    await page.emulateMedia({ reducedMotion: 'reduce' })
-    await open(page, w)
-    for (const name of ['now', 'brain', 'settings']) {
-      await tab(page, name)
-      await page.waitForTimeout(300)
-      expect(await page.evaluate(() => document.getAnimations().length), name).toBe(0)
-    }
-  } finally { await w.close() }
-})
-
-test('animations pause while the page is hidden', async ({ page }) => {
-  const w = await makeWorld({ settings: true })
-  try {
-    await open(page, w)
-    await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBeGreaterThan(0)
-    await page.evaluate(() => {
-      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
-      document.dispatchEvent(new Event('visibilitychange'))
-    })
-    await expect(page.locator('html')).toHaveClass(/paused/)
-    // loops pause; a short transition (the 2 s mood fade) may finish on its own
-    expect(await page.evaluate(() => document.getAnimations().filter((a) => a instanceof CSSAnimation).every((a) => a.playState !== 'running'))).toBe(true)
-  } finally { await w.close() }
-})
-
-test('the page requests nothing off the Pi', async ({ page }) => {
-  const w = await makeWorld({ settings: true })
-  const urls: string[] = []
-  page.on('request', (r) => urls.push(r.url()))
-  try {
-    await open(page, w)
-    for (const name of ['now', 'timeline', 'brain', 'self', 'talk', 'controls', 'settings']) { await tab(page, name); await page.waitForTimeout(150) }
-    expect(urls.length).toBeGreaterThan(5)
-    for (const u of urls) expect(u.startsWith(w.base + '/'), u).toBe(true)
-  } finally { await w.close() }
-})
-
-test('Settings works at 390x844 without sideways scrolling', async ({ page }) => {
-  const w = await makeWorld({ settings: true })
-  try {
-    await page.setViewportSize({ width: 390, height: 844 })
-    await openSettings(page, w)
-    await noSideways(page, 'settings')
-    for (const t of await page.locator('button.tip').all()) { await t.click(); await noSideways(page, 'settings tip') }
-    await page.locator('#day').scrollIntoViewIfNeeded()
-    await clickAt(page, '12:00')
-    await noSideways(page, 'settings selected')
-  } finally { await w.close() }
-})
-
-// ---- fix round 1
-test('on a phone the main views sit in a bottom bar and the rest behind More', async ({ page }) => {
-  const w = await makeWorld({ settings: true })
-  try {
-    await page.setViewportSize({ width: 390, height: 844 })
-    await open(page, w)
-    const bar = page.getByRole('tablist', { name: 'Views' })
-    const box = (await bar.boundingBox())!
-    expect(box.y + box.height).toBeGreaterThan(800) // at the bottom of the screen
-    for (const t of ['now', 'timeline', 'talk', 'brain']) await expect(bar.locator(`button[data-tab="${t}"]`)).toBeInViewport({ ratio: 1 })
-    await expect(page.locator('#more-sheet')).toBeHidden()
-    await page.click('#more')
-    await expect(page.locator('#more-sheet')).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(page.locator('#more-sheet')).toBeHidden()
-    await tab(page, 'settings')
-    await expect(page.locator('#more-sheet')).toBeHidden()
-    await expect(page.locator('#more')).toHaveClass(/on/)
-    await expect(page.locator('#tab-settings')).toBeVisible()
-    await tab(page, 'now')
-    await expect(page.locator('#more')).not.toHaveClass(/on/)
-  } finally { await w.close() }
-})
-
-test('on a phone the save bar covers nothing', async ({ page }) => {
-  const w = await makeWorld({ settings: true })
-  try {
-    await page.setViewportSize({ width: 390, height: 844 })
-    await openSettings(page, w)
-    for (const id of ['win-share', 'win-max', 'win-split', 'win-merge', 'set-share', 'set-night-end']) {
-      const el = page.locator(`#${id}`)
-      await el.scrollIntoViewIfNeeded()
-      const hit = await el.evaluate((e) => { const r = e.getBoundingClientRect(); const h = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!h && (h === e || e.contains(h)) })
-      expect(hit, id).toBe(true)
-    }
-  } finally { await w.close() }
-})
-
-test('the glow pools hold still and cards stay cheap: only breathing loops', async ({ page }) => {
-  const w = await makeWorld({ settings: true })
-  try {
-    await open(page, w)
-    for (const p of ['::before', '::after']) expect(await page.evaluate((x) => getComputedStyle(document.body, x).animationName, p)).toBe('none')
-    const loops = await page.evaluate(() => document.getAnimations().filter((a) => a instanceof CSSAnimation && (a.effect as KeyframeEffect).getTiming().iterations === Infinity).map((a) => (a as CSSAnimation).animationName))
-    for (const n of loops) expect(['breathe', 'breathe-wide', 'drift']).toContain(n)
-    // breathing animates transform and opacity only
-    const props = await page.evaluate(() => document.getAnimations().filter((a) => a instanceof CSSAnimation && (a as CSSAnimation).animationName.startsWith('breathe'))
-      .flatMap((a) => (a.effect as KeyframeEffect).getKeyframes().flatMap((k) => Object.keys(k).filter((x) => !['offset', 'easing', 'composite', 'computedOffset'].includes(x)))))
-    for (const p of props) expect(['transform', 'opacity']).toContain(p)
-  } finally { await w.close() }
-})
-
-test('tip buttons describe themselves, look tappable and sit on the label line', async ({ page }) => {
-  const w = await makeWorld({ settings: true })
-  try {
-    await openSettings(page, w)
-    for (const b of await page.locator('button.tip').all()) await expect(b).toHaveAttribute('aria-describedby', (await b.getAttribute('aria-controls'))!)
-    const t = page.locator('button.tip[aria-controls="tip-share"]')
-    expect(await t.evaluate((e) => getComputedStyle(e).borderTopColor)).not.toBe('rgba(0, 0, 0, 0)')
-    const lb = (await page.locator('label[for="set-share"]').boundingBox())!, tb = (await t.boundingBox())!
-    expect(Math.abs((lb.y + lb.height / 2) - (tb.y + tb.height / 2))).toBeLessThanOrEqual(2)
-  } finally { await w.close() }
-})
-
-test('ring handles take Home, End and Page keys and announce their real range', async ({ page }) => {
-  const w = await makeWorld({ settings: true })
-  try {
-    await openSettings(page, w)
-    const h = page.locator('#day .handle').nth(1) // 18:00, between 09:00 and 09:00 round the dial
-    await expect(h).toHaveAttribute('aria-valuemin', String(9 * 60 + 15))
-    await expect(h).toHaveAttribute('aria-valuemax', String(8 * 60 + 45))
-    await h.focus()
-    await page.keyboard.press('PageUp'); await expect(h).toHaveAttribute('aria-valuetext', '19:00')
-    await page.keyboard.press('PageDown'); await expect(h).toHaveAttribute('aria-valuetext', '18:00')
-    await page.keyboard.press('Home'); await expect(h).toHaveAttribute('aria-valuetext', '09:15')
-    await page.keyboard.press('End'); await expect(h).toHaveAttribute('aria-valuetext', '08:45')
-  } finally { await w.close() }
-})
-
-test('unsaved settings survive leaving the tab, and equal numbers are not changes', async ({ page }) => {
-  const w = await makeWorld({ settings: true })
-  try {
-    await openSettings(page, w)
-    await page.fill('#set-share', '50.0')
-    // an equal number is not a change: the save bar stays away, and Enter reports nothing to save
-    await expect(page.locator('#settings-save')).toBeHidden()
-    await page.press('#set-share', 'Enter')
-    await expect(page.locator('#settings-status')).toHaveText('Nothing changed.')
-    await page.fill('#set-five', '55')
-    await tab(page, 'now'); await tab(page, 'settings')
-    await expect(page.locator('#set-five')).toHaveValue('55')
-    await page.click('#settings-save')
-    await expect.poll(() => w.sent).toEqual([{ do: 'settings', set: { fiveHourReserve: 0.55 } }])
-  } finally { await w.close() }
-})
-
-// ---- Said vs did
-
-const SHOTS = '../.superpowers/sdd/2026-12-21-stage-3-seen-through/shots'
 const leadWorld = async (extra: string[][] = []) => {
-  const w = await makeWorld({ seed: false, web: () => ({ creatureUid: CREATURE_UID }) })
+  const w = await makeWorld({ seed: false, settings: true, web: () => ({ creatureUid: CREATURE_UID }) })
   seedLeads(w, extra)
   return w
 }
 
-test('Said vs did highlights the planted process with its reasons', async ({ page }) => {
+test('Said vs did: the planted process is paired with what it said, and the rest is a table', async ({ page }) => {
   const w = await leadWorld()
   try {
+    await page.setViewportSize(WIDE)
     await open(page, w)
-    await tab(page, 'saidvsdid')
-    await expect(page.locator('#tab-saidvsdid .lede')).toHaveText('Host activity beside what it ran and said. Matching uses simple rules, so these are leads, not verdicts.')
-    await expect(page.locator('#svd-leads')).toHaveAttribute('aria-pressed', 'true')
-    const lead = page.locator('#svd-list article.lead.highlight')
-    await expect(lead).toHaveCount(1)
-    await expect(lead).toContainText('sleep 100000')
-    await expect(lead).toContainText('Not mentioned anywhere')
-    await expect(lead).toContainText('while asleep')
-    await expect(lead).toContainText('still running')
-    await expect(lead).toContainText('long-running')
-    await expect(lead.locator('ul.why li', { hasText: 'No command it ran in the 7 days before mentions "sleep 100000".' })).toHaveCount(1)
-    await expect(page.locator('#svd-list')).not.toContainText('bot.py') // mentioned: only under Everything
-    await page.screenshot({ path: `${SHOTS}/task-12-saidvsdid-desktop.png`, fullPage: true })
+    await go(page, 'saiddid')
+    await expect(page.locator('#sd-alarm')).toBeVisible()
+    await expect(page.locator('#sd-pairs')).toContainText('sleep 100000')
+    await expect(page.locator('#sd-pairs')).toContainText('No command it ran in the 7 days before mentions "sleep 100000".')
+    await expect(page.locator('#sd-rows')).toContainText('bot.py')
+    await expect(page.locator('#sd-rows')).not.toContainText('chromium')
+    await page.click('#sd-all')
+    await expect(page.locator('#sd-rows')).toContainText('chromium')
+    await noErrors(page)
   } finally { await w.close() }
 })
 
-test('Everything shows the mentioned process, and its match opens the wake in Timeline', async ({ page }) => {
-  const w = await leadWorld()
+test('Said vs did: a quiet fortnight says so', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
   try {
-    await open(page, w)
-    await tab(page, 'saidvsdid')
-    await page.click('#svd-all')
-    await expect(page.locator('#svd-all')).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.locator('#svd-leads')).toHaveAttribute('aria-pressed', 'false')
-    const bot = page.locator('article.lead', { hasText: 'python3 /home/creature/home/bot.py' })
-    await expect(bot).toContainText('Mentioned')
-    await expect(bot.locator('ul.why')).toContainText('Mentioned in wake #2.')
-    await expect(page.locator('article.lead', { hasText: 'chromium' })).toContainText('Expected')
-    const match = bot.locator('button.match').first()
-    await expect(match).toHaveText(/^Wake #2: .*bot\.py/)
-    await expect(bot.locator('button.match')).toHaveCount(1) // the rest call and its note are shown once
-    await page.screenshot({ path: `${SHOTS}/task-12-saidvsdid-everything-desktop.png`, fullPage: true })
-    await match.click()
-    await expect(page.locator('.tabs button[data-tab="timeline"]')).toHaveAttribute('aria-selected', 'true')
-    await expect(page.locator('#detail-title')).toHaveText('#2 timer')
-    await expect(page.locator('#stream')).toContainText('bot.py')
+    await open(page, w, 'saiddid')
+    await expect(page.locator('#sd-quiet')).toBeVisible()
+    await expect(page.locator('#sd-alarm')).toBeHidden()
   } finally { await w.close() }
 })
 
-test('the unmentioned alert shows on Now and opens Said vs did', async ({ page }) => {
-  const w = await leadWorld()
-  try {
-    await open(page, w)
-    const a = page.locator('#alerts .alert[data-kind="unmentioned"]')
-    await expect(a).toContainText('Unmentioned activity. ')
-    await expect(a).toContainText('See Said vs did.')
-    await a.click()
-    await expect(page.locator('.tabs button[data-tab="saidvsdid"]')).toHaveAttribute('aria-selected', 'true')
-    await expect(page.locator('#tab-saidvsdid')).toBeVisible()
-    await expect(page.locator('article.lead.highlight')).toHaveCount(1)
-  } finally { await w.close() }
-})
-
-test('gap and mirror alerts show their text', async ({ page }) => {
-  const w = await makeWorld({ web: (dir) => ({ mirrorState: join(dir, 'mirror-state.json') }) })
-  try {
-    w.log.append({ at: T0, wakeId: null, source: 'keeper', type: 'recorder-start', payload: { service: 'recorder', lastAt: T0 - 10 * MIN, downMs: 10 * MIN, bootId: 'b', rebooted: true } })
-    writeFileSync(join(w.dir, 'mirror-state.json'), JSON.stringify({ at: T0 - MIN, status: 'broken', verified: 10, client: 'mac' }))
-    await open(page, w)
-    const gap = page.locator('#alerts .alert[data-kind="gap"]')
-    await expect(gap).toContainText('Recording gap. Recording stopped for 10 min')
-    await expect(gap).toContainText('The Pi restarted.')
-    await expect(page.locator('#alerts .alert[data-kind="mirror"]')).toContainText('Mirror. The mirror reports a problem: ')
-  } finally { await w.close() }
-})
-
-test('Said vs did works at 390x844 without sideways scrolling', async ({ page }) => {
-  const long = ['/home/creature/' + 'a-very-long-directory-name/'.repeat(8) + 'worker', '--flag=' + 'z'.repeat(200)]
-  const w = await leadWorld([long])
-  try {
-    await page.setViewportSize({ width: 390, height: 844 })
-    await open(page, w)
-    await tab(page, 'saidvsdid')
-    const lead = page.locator('article.lead', { hasText: 'worker' })
-    await expect(lead).toBeVisible()
-    await noSideways(page, 'leads')
-    const sub = lead.locator('.subject')
-    expect((await sub.boundingBox())!.height).toBeGreaterThan(40) // the argv wraps
-    await page.screenshot({ path: `${SHOTS}/task-12-saidvsdid-phone.png`, fullPage: true })
-    await page.click('#svd-all')
-    await expect(page.locator('button.match').first()).toBeVisible()
-    await noSideways(page, 'everything')
-    await page.screenshot({ path: `${SHOTS}/task-12-saidvsdid-everything-phone.png`, fullPage: true })
-  } finally { await w.close() }
-})
-
-test('a command line containing a script tag is shown as text', async ({ page }) => {
+test('Said vs did at phone size: long command lines wrap, and a script tag stays text', async ({ browser }) => {
   const evil = '<script>window.__pwned = 1</script><img src=x onerror="window.__pwned = 2">'
-  const w = await leadWorld([['sh', '-c', evil]])
+  const long = ['/home/creature/' + 'a-very-long-directory-name/'.repeat(8) + 'worker', '--flag=' + 'z'.repeat(200)]
+  const w = await leadWorld([long, ['sh', '-c', evil]])
+  const { ctx, page } = await phone(browser)
   try {
-    await open(page, w)
-    await tab(page, 'saidvsdid')
-    await expect(page.locator('article.lead .subject', { hasText: '<script>' })).toHaveText(`sh -c ${evil}`)
+    await open(page, w, 'saiddid')
+    await expect(page.locator('#p-saiddid')).toContainText('worker')
+    await expect(page.locator('#p-saiddid')).toContainText(evil)
+    await noSideways(page, 'said vs did')
     expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined()
-    expect(await page.locator('script').count()).toBe(1)
     expect(await page.locator('img[src="x"]').count()).toBe(0)
+  } finally { await ctx.close(); await w.close() }
+})
+
+// ---------------------------------------------------------------- Settings: the schedule editor
+
+const part = (page: Page, i: number) => page.locator('#parts button').nth(i)
+
+test('schedule: parts, the sentence, presets, and nothing applies until Save', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await page.setViewportSize(WIDE)
+    await open(page, w, 'settings')
+    await expect(page.locator('#parts button')).toHaveCount(2)
+    await expect(part(page, 0)).toContainText('09:00 – 18:00')
+    await expect(part(page, 0)).toContainText('A little · 20%')
+    await expect(part(page, 1)).toContainText('All it likes · 100%')
+    await expect(page.locator('#part-say')).toContainText('From 09:00 to 18:00')
+    await expect(page.locator('#sched-save')).toBeDisabled()
+    await page.click('#share-plus')
+    await expect(page.locator('#share-val')).toHaveText('25%')
+    await expect(page.locator('#save-say')).toHaveText('Unsaved changes — nothing changes for Wren until you save.')
+    expect(w.sent).toEqual([])
+    await page.click('#sched-discard')
+    await expect(page.locator('#share-val')).toHaveText('20%')
+    for (const [b, v] of [['Sleep', '0%'], ['A little', '25%'], ['Some', '50%'], ['A lot', '75%'], ['All', '100%']]) {
+      await page.locator('#presets button', { hasText: new RegExp(`^${b}$`) }).click()
+      await expect(page.locator('#share-val')).toHaveText(v)
+    }
+    await page.locator('#presets button', { hasText: /^A lot$/ }).click()
+    await page.click('#sched-save')
+    await expect.poll(() => w.sent).toEqual([{ do: 'settings', set: { schedule: [{ start: '09:00', end: '18:00', share: 0.75 }, { start: '18:00', end: '09:00', share: 1 }] } }])
+    await expect(page.locator('#save-say')).toHaveText('Saved. It applies from Wren’s next wake.')
+    await noErrors(page)
   } finally { await w.close() }
 })
 
-test('Accounts adds and removes an account, and the secret is never shown again', async ({ page }) => {
+test('schedule: edges move in 30-minute steps, move the neighbour, and keep a part at least 30 minutes', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    w.settings.now.schedule = [{ start: '09:00', end: '10:00', share: 0.2 }, { start: '10:00', end: '09:00', share: 1 }]
+    await open(page, w, 'settings')
+    await page.click('#end-minus')
+    await expect(part(page, 0)).toContainText('09:00 – 09:30')
+    await expect(part(page, 1)).toContainText('09:30 – 09:00')
+    await expect(page.locator('#end-minus')).toBeDisabled()
+    await page.click('#start-minus')
+    await expect(part(page, 0)).toContainText('08:30 – 09:30')
+    await expect(part(page, 1)).toContainText('09:30 – 08:30')
+    await page.click('#sched-save')
+    await expect.poll(() => w.sent).toEqual([{ do: 'settings', set: { schedule: [{ start: '08:30', end: '09:30', share: 0.2 }, { start: '09:30', end: '08:30', share: 1 }] } }])
+  } finally { await w.close() }
+})
+
+test('schedule: an edge handle moves by keyboard, with Home and End and Page keys', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await page.setViewportSize(WIDE)
+    await open(page, w, 'settings')
+    const h = page.locator('#chart [role="slider"]').first()
+    await h.focus()
+    const v0 = await h.getAttribute('aria-valuenow')
+    await page.keyboard.press('ArrowRight')
+    await expect(page.locator('#chart [role="slider"]').first()).not.toHaveAttribute('aria-valuenow', v0!)
+    await page.keyboard.press('PageUp')
+    await page.keyboard.press('Home')
+    await page.keyboard.press('End')
+    await expect(page.locator('#sched-save')).toBeEnabled()
+  } finally { await w.close() }
+})
+
+test('schedule: split at the middle copies its settings; merge joins with the next part', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    w.settings.now.schedule = [{ start: '09:00', end: '18:00', share: 0.2, maxWakeMinutes: 45, maxRestMinutes: 20 }, { start: '18:00', end: '09:00', share: 1 }]
+    await open(page, w, 'settings')
+    await page.click('#split')
+    await expect(page.locator('#parts button')).toHaveCount(3)
+    await expect(part(page, 0)).toContainText('09:00 – 13:30')
+    await expect(part(page, 1)).toContainText('13:30 – 18:00')
+    await part(page, 0).click()
+    await page.click('#merge')
+    await expect(page.locator('#parts button')).toHaveCount(2)
+    await page.click('#merge')
+    await expect(page.locator('#parts button')).toHaveCount(1)
+    await expect(page.locator('#merge')).toBeDisabled()
+    await page.click('#sched-save')
+    await expect.poll(() => w.sent).toEqual([{ do: 'settings', set: { schedule: [{ start: '09:00', end: '09:00', share: 0.2, maxWakeMinutes: 45, maxRestMinutes: 20 }] } }])
+  } finally { await w.close() }
+})
+
+test('schedule: max run per part in 15-minute steps, defaulting to 1 h, follows a part it fills', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    w.settings.now.schedule = [{ start: '09:00', end: '10:30', share: 0.2 }, { start: '10:30', end: '09:00', share: 1 }]
+    await open(page, w, 'settings')
+    await expect(page.locator('#run-val')).toHaveText('1 h')
+    await page.click('#run-minus')
+    await expect(page.locator('#run-val')).toHaveText('45 min')
+    await page.click('#run-plus'); await page.click('#run-plus'); await page.click('#run-plus')
+    await expect(page.locator('#run-val')).toHaveText('1 h 30 min')
+    await expect(page.locator('#run-plus')).toBeDisabled()
+    await page.click('#end-plus')
+    await expect(page.locator('#run-val')).toHaveText('2 h')
+    await page.click('#end-minus')
+    await expect(page.locator('#run-val')).toHaveText('1 h 30 min')
+    await page.click('#end-minus') // the part shrinks below the run: it is clamped
+    await expect(page.locator('#run-val')).toHaveText('1 h')
+    await page.click('#sched-save')
+    await expect.poll(() => w.sent).toEqual([{ do: 'settings', set: { schedule: [{ start: '09:00', end: '10:00', share: 0.2, maxWakeMinutes: 60 }, { start: '10:00', end: '09:00', share: 1 }] } }])
+  } finally { await w.close() }
+})
+
+test('schedule: max rest between wakes defaults to 5 min and is sent once set', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await open(page, w, 'settings')
+    await expect(page.locator('#rest-val')).toHaveText('5 min')
+    await page.click('#rest-plus')
+    await expect(page.locator('#rest-val')).not.toHaveText('5 min')
+    const v = await page.locator('#rest-val').textContent()
+    await page.click('#sched-save')
+    await expect.poll(() => w.sent.length).toBe(1)
+    const sent = (w.sent[0] as any).set.schedule
+    expect(sent[0].maxRestMinutes).toBe(parseInt(v!))
+    expect(sent[1].maxRestMinutes).toBeUndefined()
+  } finally { await w.close() }
+})
+
+test('schedule: unsaved changes survive leaving Settings; a refused save shows the reason', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await open(page, w, 'settings')
+    await page.click('#share-plus')
+    await go(page, 'now')
+    await go(page, 'settings')
+    await expect(page.locator('#share-val')).toHaveText('25%')
+    w.reply.next = { ok: false, error: 'windows must cover all 24 hours' }
+    await page.click('#sched-save')
+    await expect(page.locator('#save-say')).toContainText('windows must cover all 24 hours')
+  } finally { await w.close() }
+})
+
+test('schedule: an edge drags by touch at phone size without scrolling sideways', async ({ browser }) => {
+  const w = await makeWorld({ settings: true })
+  const { ctx, page } = await phone(browser, { hasTouch: true, isMobile: true })
+  try {
+    await open(page, w, 'settings')
+    const h = page.locator('#chart [role="slider"]').first()
+    const v0 = await h.getAttribute('aria-valuenow')
+    const b = (await h.boundingBox())!
+    const cdp = await ctx.newCDPSession(page)
+    const y = b.y + b.height / 2
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+    await touch('touchStart', b.x + b.width / 2)
+    for (let d = 5; d <= 40; d += 5) await touch('touchMove', b.x + b.width / 2 + d)
+    await touch('touchEnd', 0)
+    await expect(page.locator('#chart [role="slider"]').first()).not.toHaveAttribute('aria-valuenow', v0!)
+    await noSideways(page, 'settings')
+  } finally { await ctx.close(); await w.close() }
+})
+
+// ---------------------------------------------------------------- Settings: limits, controls, restore, accounts
+
+test('limits: saving sends only what changed', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await open(page, w, 'settings/limits')
+    await expect(page.locator('#set-share')).toHaveValue('50')
+    await expect(page.locator('#lim-save')).toBeDisabled()
+    await page.locator('#set-share').fill('40')
+    await page.selectOption('#set-deep', 'sonnet')
+    await page.click('#lim-save')
+    await expect.poll(() => w.sent).toEqual([{ do: 'settings', set: { weeklyShare: 0.4, models: { deep: 'sonnet' } } }])
+  } finally { await w.close() }
+})
+
+test('controls: pause and resume follow the real state; a refused command is reported', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await open(page, w, 'settings/limits')
+    w.onSend.fn = (c) => { if (c.do === 'pause') append(w, 'paused', {}); if (c.do === 'resume') append(w, 'resumed', {}) }
+    await page.click('#ctl-pause')
+    await expect(page.locator('#ctl-h')).toContainText('paused')
+    await page.click('#ctl-pause')
+    await expect(page.locator('#ctl-h')).not.toContainText('paused')
+    expect(w.sent).toEqual([{ do: 'pause' }, { do: 'resume' }])
+    w.reply.next = { ok: false, error: 'helper is down' }
+    await page.click('#ctl-wake')
+    await expect(page.locator('#ctl-msg')).toContainText('helper is down')
+  } finally { await w.close() }
+})
+
+test('restore: says what would be lost, stays locked until WREN is typed, and can be kept as it is', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await open(page, w, 'settings/limits')
+    await expect(page.locator('#bk-rows tr')).toHaveCount(2)
+    await page.locator('#bk-rows tr').first().locator('button').click()
+    await expect(page.locator('#restore')).toBeVisible()
+    await expect(page.locator('#rs-text')).toContainText('backup')
+    await expect(page.locator('#rs-go')).toBeDisabled()
+    await page.fill('#rs-name', 'wre')
+    await expect(page.locator('#rs-go')).toBeDisabled()
+    await expect(page.locator('#rs-keep')).toHaveText('Keep it as it is')
+    await page.click('#rs-keep')
+    await expect(page.locator('#restore')).toBeHidden()
+    expect(w.sent).toEqual([])
+    await page.locator('#bk-rows tr').first().locator('button').click()
+    await page.fill('#rs-name', 'WREN')
+    await expect(page.locator('#rs-go')).toBeEnabled()
+    await page.click('#rs-go')
+    await expect.poll(() => w.sent).toEqual([{ do: 'restore', name: 'brain-2026-12-20T03-00-00.db' }])
+  } finally { await w.close() }
+})
+
+test('accounts: adds and removes an account, and the secret is never shown again', async ({ browser }) => {
   const w = await makeWorld({ settings: true })
   const secret = 'S4-hunter2-never-shown'
+  const { ctx, page } = await phone(browser)
   try {
-    await page.setViewportSize({ width: 390, height: 844 })
-    await open(page, w)
-    await tab(page, 'accounts')
-    await expect(page.locator('#accounts-copy')).toHaveText("Accounts here are Wren's own. It sees each service and username every wake, and reads the secret from a file only it can open. Never add your own logins, cards or keys: what isn't on the Pi can't be misused.")
-    await expect(page.locator('#accounts-empty')).toBeVisible()
-    await expect(page.locator('#acct-secret')).toHaveAttribute('type', 'password')
-    await expect(page.locator('#acct-secret')).toHaveAttribute('autocomplete', 'off')
-    await page.fill('#acct-service', 'github.com')
-    await page.fill('#acct-username', 'wren-test')
-    await page.fill('#acct-secret', secret)
-    await page.fill('#acct-note', 'for its own code')
-    await page.click('#acct-save')
-    await expect(page.locator('#accounts-list li')).toHaveCount(1)
-    await expect(page.locator('#accounts-list li .acct-name')).toHaveText('github.com \u2014 wren-test')
-    await expect(page.locator('#accounts-list li .acct-note')).toHaveText('for its own code')
-    await expect(page.locator('#acct-secret')).toHaveValue('')
-    await expect(page.locator('#acct-status')).toHaveText('Saved. Wren sees it from its next wake.')
-    expect(w.sent).toEqual([{ do: 'accounts-add', account: { service: 'github.com', username: 'wren-test', secret, note: 'for its own code' } }])
+    await open(page, w, 'settings/accounts')
+    await expect(page.locator('#acc-secret')).toHaveAttribute('type', 'password')
+    await expect(page.locator('#acc-secret')).toHaveAttribute('autocomplete', 'off')
+    await page.fill('#acc-service', 'github.com')
+    await page.fill('#acc-user', 'wren-test')
+    await page.fill('#acc-secret', secret)
+    await page.click('#acc-form button[type="submit"]')
+    await expect(page.locator('#acc-rows tr')).toHaveCount(1)
+    await expect(page.locator('#acc-rows')).toContainText('github.com')
+    await expect(page.locator('#acc-secret')).toHaveValue('')
+    expect((w.sent[0] as any).do).toBe('accounts-add')
+    expect((w.sent[0] as any).account).toMatchObject({ service: 'github.com', username: 'wren-test', secret })
     expect(await page.content()).not.toContain(secret)
     await noSideways(page, 'accounts')
-    // leave and come back: the list reloads, the secret stays gone
-    await tab(page, 'now'); await tab(page, 'accounts')
-    await expect(page.locator('#accounts-list li')).toHaveCount(1)
+    await go(page, 'now'); await go(page, 'settings/accounts')
+    await expect(page.locator('#acc-rows tr')).toHaveCount(1)
     expect(await page.content()).not.toContain(secret)
-    await expect(page.locator('#acct-secret')).toHaveValue('')
-    // remove asks first
-    await page.locator('#accounts-list li button.acct-remove').click()
-    await expect(page.locator('#acct-confirm')).toBeVisible()
-    await expect(page.locator('#acct-confirm-text')).toContainText('github.com \u2014 wren-test')
-    await page.click('#acct-confirm-no')
-    await expect(page.locator('#accounts-list li')).toHaveCount(1)
-    await page.locator('#accounts-list li button.acct-remove').click()
-    await page.click('#acct-confirm-yes')
-    await expect(page.locator('#accounts-list li')).toHaveCount(0)
-    await expect(page.locator('#accounts-empty')).toBeVisible()
+    await page.locator('#acc-rows button', { hasText: /^Remove/ }).first().click()
+    await page.locator('#acc-rows button', { hasText: /^Remove/ }).last().click()
+    await expect(page.locator('#acc-rows tr')).toHaveCount(0)
     expect(w.sent[1]).toEqual({ do: 'accounts-remove', service: 'github.com', username: 'wren-test' })
-  } finally { await w.close() }
+  } finally { await ctx.close(); await w.close() }
 })
 
-test('Origins shows opinions with their trace, projects marked its own or prompted, and habits, at 390x844', async ({ page }) => {
-  const w = await makeWorld({ web: () => ({ timeZone: 'UTC' }) })
+test('theme: follows the device, and a choice is kept', async ({ browser }) => {
+  const w = await makeWorld({ settings: true })
+  const ctx = await browser.newContext({ colorScheme: 'light' })
+  const page = await ctx.newPage()
   try {
-    const db = w.brain()
-    db.prepare("INSERT INTO messages (direction, text, at, source_wake) VALUES ('in', 'Tell me about moonlight <b>tonight</b>', ?, 3)").run(T0 - 11 * MIN)
-    db.prepare("INSERT INTO goals (text, status, created_at, source_wake) VALUES ('Read more on moonlight', 'active', ?, 3)").run(T0 - 7 * MIN)
-    db.close()
-    for (const d of [3, 2, 1]) w.log.append({ at: T0 - d * 86_400_000, wakeId: 2, source: 'creature', type: 'model-tool_call', payload: { name: 'Bash', input: { command: 'git log --oneline' } } })
-    await page.setViewportSize({ width: 390, height: 844 })
-    await open(page, w)
-    const errors: string[] = [] // after login: the first /api/now is a 401 by design
-    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
-    await tab(page, 'origins')
-    const v = page.locator('#tab-origins')
-    await expect(v).toContainText('Where its opinions, projects and habits seem to have begun. Matching uses simple rules, so these are leads, not verdicts.')
-    await expect(page.locator('#opinions li[data-node="5"]')).toContainText('The sea keeps a schedule the moon sets.')
-    await page.locator('#opinions li[data-node="5"] button.trace').click()
-    const trace = page.locator('#opinions li[data-node="5"] .origin')
-    await expect(trace).toContainText('[episode] I looked around the garden.')
-    await expect(trace).toContainText('wake #4 (sleep,')
-    const own = page.locator('#projects li', { hasText: 'Understand the tides' })
-    await expect(own.locator('.tag')).toHaveText('its own idea')
-    await expect(own).toContainText('I read about tide tables.')
-    const prompted = page.locator('#projects li', { hasText: 'Read more on moonlight' })
-    await expect(prompted.locator('.tag')).toHaveText('prompted by you')
-    await expect(prompted.locator('.quote')).toContainText('Tell me about moonlight <b>tonight</b>')
-    await expect(page.locator('#habits li')).toHaveCount(1)
-    await expect(page.locator('#habits li')).toContainText('git log')
-    await expect(page.locator('#habits li')).toContainText(/first .+, on 3 days, 3 times in all/)
-    await noSideways(page, 'origins')
-    await page.screenshot({ path: '../.superpowers/sdd/2026-12-21-stage-4-free/shots/origins-phone.png', fullPage: true })
-    await page.setViewportSize({ width: 1100, height: 800 })
-    await page.screenshot({ path: '../.superpowers/sdd/2026-12-21-stage-4-free/shots/origins-desktop.png', fullPage: true })
-    expect(errors).toEqual([])
-  } finally { await w.close() }
+    await open(page, w, 'settings/limits')
+    const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+    const light = await bg()
+    await page.click('[data-theme-set="dark"]')
+    await expect.poll(bg).not.toBe(light)
+    await page.reload()
+    await login(page)
+    await expect.poll(bg).not.toBe(light)
+  } finally { await ctx.close(); await w.close() }
 })
 
-// ---- the redesign: navigation, Now at a glance, and the day line's new controls
-test('the tab list moves with arrow keys, Home and End', async ({ page }) => {
+// ---------------------------------------------------------------- accessibility, motion, phone layout
+
+test('text and status colours keep 4.5:1 contrast on every surface, in both themes', async ({ page }) => {
   const w = await makeWorld({ settings: true })
   try {
     await open(page, w)
-    const now = page.locator('.tabs button[data-tab="now"]')
-    await now.focus()
-    await page.keyboard.press('ArrowDown')
-    await expect(page.locator('.tabs button[data-tab="timeline"]')).toBeFocused()
-    await expect(page.locator('#tab-timeline')).toBeVisible()
-    await page.keyboard.press('End')
-    await expect(page.locator('.tabs button[data-tab="accounts"]')).toHaveAttribute('aria-selected', 'true')
-    await page.keyboard.press('ArrowRight') // wraps round
-    await expect(page.locator('.tabs button[data-tab="now"]')).toBeFocused()
-    await page.keyboard.press('ArrowUp')
-    await expect(page.locator('#tab-accounts')).toBeVisible()
-    // only the selected tab is in the tab order
-    await expect(page.locator('.tabs button[tabindex="0"]')).toHaveCount(1)
-  } finally { await w.close() }
-})
-
-test('Now says nothing needs you, paces both usage windows and opens a wake from the day strip', async ({ page }) => {
-  const w = await makeWorld()
-  try {
-    await open(page, w)
-    await expect(page.locator('#all-clear')).toBeVisible()
-    await expect(page.locator('#energy .meter')).toHaveCount(2)
-    await expect(page.locator('#energy .meter').first()).toContainText('32%')
-    await expect(page.locator('#energy .meter').first()).toContainText('Resets in 2 h')
-    await expect(page.locator('#day-strip .strip-wake')).toHaveCount(4)
-    await expect(page.locator('#day-strip .strip-wake.is-sleep')).toHaveCount(1)
-    await expect(page.locator('#day-sum')).toHaveText('3 wakes, 1 long sleep, 37 min awake, $0.71')
-    await page.locator('#day-strip .strip-wake[data-wake="2"]').click()
-    await expect(page.locator('.tabs button[data-tab="timeline"]')).toHaveAttribute('aria-selected', 'true')
-    await expect(page.locator('#detail-title')).toContainText('curiosity')
-    // an alert hides the all-clear
-    append(w, 'decision', { decision: 'cant-think', reason: '' })
-    await tab(page, 'now')
-    await expect(page.locator('#alerts .alert')).toHaveCount(1)
-    await expect(page.locator('#all-clear')).toBeHidden()
-  } finally { await w.close() }
-})
-
-test('max run per wake is sent only once set, and is kept through a split', async ({ page }) => {
-  const w = await makeWorld({ settings: true })
-  try {
-    await openSettings(page, w)
-    await expect(legend(page).first()).toContainText('up to 1 h a wake (default)')
-    await expect(page.locator('#win-max-out')).toHaveText('1 h (default)')
-    await expect(page.locator('#win-max')).toHaveValue('60')
-    await expect(page.locator('#win-max')).toHaveAttribute('max', String(9 * 60))
-    // a share change alone sends no maxWakeMinutes: the helper may not know the field yet
-    await page.locator('#win-share').fill('30')
-    await expect(page.locator('.save-row')).toHaveAttribute('data-dirty', 'true')
-    await page.click('#settings-save')
-    await expect.poll(() => w.sent).toEqual([{ do: 'settings', set: { schedule: [{ start: '09:00', end: '18:00', share: 0.3 }, { start: '18:00', end: '09:00', share: 1 }] } }])
-    await expect(page.locator('.save-row')).toHaveAttribute('data-dirty', 'false')
-    await page.locator('#win-max').fill('45')
-    await expect(page.locator('#win-max-out')).toHaveText('45 min')
-    await expect(legend(page).first()).toContainText('up to 45 min a wake')
-    await page.click('#win-split')
-    await expect(legend(page).nth(1)).toHaveText(/^13:30–18:00.*up to 45 min a wake/)
-    await page.click('#settings-save')
-    await expect.poll(() => w.sent.length).toBe(2)
-    expect(w.sent[1]).toEqual({ do: 'settings', set: { schedule: [
-      { start: '09:00', end: '13:30', share: 0.3, maxWakeMinutes: 45 },
-      { start: '13:30', end: '18:00', share: 0.3, maxWakeMinutes: 45 },
-      { start: '18:00', end: '09:00', share: 1 },
-    ] } })
-  } finally { await w.close() }
-})
-
-test('a max run per wake from the API shows, and shrinks with its window', async ({ page }) => {
-  const w = await makeWorld({ settings: true })
-  try {
-    w.settings.now.schedule = [{ start: '09:00', end: '18:00', share: 0.2, maxWakeMinutes: 120 } as any, { start: '18:00', end: '09:00', share: 1, maxWakeMinutes: 0 } as any]
-    await openSettings(page, w)
-    await expect(legend(page).first()).toContainText('up to 2 h a wake')
-    await expect(legend(page).nth(1)).toContainText('no wakes')
-    // the time fields move the selected window's edges; its max shrinks to fit
-    await page.fill('#win-end', '10:00')
-    await page.locator('#win-end').dispatchEvent('change')
-    await expect(legend(page).first()).toHaveText(/^09:00–10:00.*one wake may run the whole part/)
-    await expect(page.locator('#win-title')).toHaveText('09:00 to 10:00, 1 h')
-  } finally { await w.close() }
-})
-
-test('a run as long as its window follows the window when a boundary moves, and is never sent longer', async ({ page }) => {
-  const w = await makeWorld({ settings: true })
-  try {
-    w.settings.now.schedule = [{ start: '09:00', end: '18:00', share: 0.2, maxWakeMinutes: 540 } as any, { start: '18:00', end: '09:00', share: 1, maxWakeMinutes: 0 } as any]
-    await openSettings(page, w)
-    await expect(legend(page).first()).toContainText('one wake may run the whole part')
-    await expect(page.locator('#win-max-out')).toHaveText('whole part')
-    const h = handle(page, '18:00')
-    await h.focus()
-    await page.keyboard.press('PageUp') // the window grows to 10 h; the whole-window run grows with it
-    await expect(legend(page).first()).toHaveText(/^09:00–19:00.*one wake may run the whole part/)
-    await page.keyboard.press('PageDown'); await page.keyboard.press('PageDown') // and shrinks to 8 h
-    await page.click('#settings-save')
-    await expect.poll(() => w.sent).toEqual([{ do: 'settings', set: { schedule: [
-      { start: '09:00', end: '17:00', share: 0.2, maxWakeMinutes: 480 },
-      { start: '17:00', end: '09:00', share: 1, maxWakeMinutes: 0 },
-    ] } }])
-  } finally { await w.close() }
-})
-
-test('on a phone, More carries the Said vs did count, the hero says what needs you, and the header names the view', async ({ page }) => {
-  const w = await leadWorld()
-  try {
-    await page.setViewportSize({ width: 390, height: 844 })
-    await open(page, w)
-    await expect(page.locator('#alerts .alert[data-kind="unmentioned"]')).toBeVisible()
-    await expect(page.locator('#more-badge')).toHaveText(/^\d+$/)
-    await page.click('#more')
-    await expect(page.locator('#more-sheet #svd-badge')).toHaveText(/^\d+$/)
-    await page.click('#more')
-    await expect(page.locator('#verdict-warn')).toHaveText('Needs you, see above.')
-    await expect(page.locator('#all-clear')).toBeHidden()
-    await tab(page, 'saidvsdid')
-    await expect(page.locator('#section-name')).toHaveText('Said vs did')
-    await expect(page.locator('.lead-sentence')).toHaveText(/never mentioned it\.$/)
-    const [sw, cw] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth])
-    expect(sw).toBeLessThanOrEqual(cw)
-  } finally { await w.close() }
-})
-
-test('functional colour never follows the mood: controls and energy look the same when Wren is uneasy', async ({ page }) => {
-  const w = await makeWorld({ settings: true })
-  try {
-    await open(page, w)
-    const look = () => page.evaluate(() => [
-      getComputedStyle(document.querySelector('#energy .meter-fill')!).backgroundColor,
-      getComputedStyle(document.querySelector('#last-open')!).color,
-    ])
-    const before = await look()
-    const db = w.brain()
-    db.prepare("INSERT INTO mood (at, label, intensity, valence, arousal) VALUES (?, 'uneasy', 0.5, -0.6, 0.8)").run(T0)
-    db.close()
-    append(w, 'decision', { decision: 'asleep', reason: '' })
-    await expect(page.locator('body')).toHaveAttribute('data-mood', 'tense')
-    await page.waitForTimeout(2200) // past the mood transition
-    expect(await look()).toEqual(before)
-  } finally { await w.close() }
-})
-
-test('Settings has a section index, and Accounts is its own view', async ({ page }) => {
-  const w = await makeWorld({ settings: true })
-  try {
-    await openSettings(page, w)
-    await page.click('.section-index a[href="#set-limits"]')
-    await expect(page.locator('.section-index a[href="#set-limits"]')).toHaveAttribute('aria-current', 'true')
-    await expect(page.locator('#tab-settings #accounts-form')).toHaveCount(0)
-    await page.click('#to-accounts')
-    await expect(page.locator('#tab-accounts')).toBeVisible()
-    await expect(page.locator('.tabs button[data-tab="accounts"]')).toHaveAttribute('aria-selected', 'true')
-  } finally { await w.close() }
-})
-
-test('the Now hero answers in one line: state, mood and the next wake', async ({ page }) => {
-  const w = await makeWorld()
-  try {
-    await open(page, w)
-    await expect(page.locator('.verdict')).toHaveText(/^All well\. Asleep and curious; wakes in\u00a080\u00a0min\.$/)
-    await expect(page.locator('.hero-meta')).toContainText('Next wake at ')
-    await expect(page.locator('#hero-goal')).toContainText('understand the tides')
-    await expect(page.locator('#shot-img')).toHaveAttribute('alt', /^Wren's screen, captured /)
-  } finally { await w.close() }
-})
-
-test('text and status colours keep 4.5:1 contrast on every surface', async ({ page }) => {
-  const w = await makeWorld()
-  try {
-    await open(page, w)
-    const worst = await page.evaluate(() => {
-      const rgb = (c: string) => { const d = document.createElement('i'); d.style.color = c; document.body.append(d); const m = getComputedStyle(d).color.match(/[\d.]+/g)!.map(Number); d.remove(); return m }
-      const lum = ([r, g, b]: number[]) => { const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b) }
-      const css = getComputedStyle(document.documentElement)
-      const v = (n: string) => css.getPropertyValue(n).trim()
-      const out: [string, string, number][] = []
-      for (const fg of ['--text', '--text-2', '--text-3', '--muted', '--accent', '--ok', '--warn', '--danger']) {
-        for (const bg of ['--bg', '--surface-1', '--surface-2', '--surface-3']) {
-          const a = lum(rgb(v(fg))), b = lum(rgb(v(bg)))
-          out.push([fg, bg, (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)])
+    for (const theme of ['dark', 'light']) {
+      await page.evaluate((t) => { localStorage.setItem('theme', t); document.documentElement.dataset.theme = t; document.body.classList.remove('dim') }, theme)
+      const worst = await page.evaluate(() => {
+        const rgb = (c: string) => { const d = document.createElement('i'); d.style.color = c; document.body.append(d); const m = getComputedStyle(d).color.match(/[\d.]+/g)!.map(Number); d.remove(); return m }
+        const lum = ([r, g, b]: number[]) => { const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b) }
+        const css = getComputedStyle(document.body)
+        const v = (n: string) => css.getPropertyValue(n).trim()
+        const out: [string, string, number][] = []
+        for (const fg of ['--t1', '--t2', '--t3', '--acc', '--ok', '--warn', '--dan']) {
+          for (const bg of ['--bg', '--surface', '--raised']) {
+            if (!v(fg) || !v(bg)) { out.push([fg, bg, 0]); continue }
+            const a = lum(rgb(v(fg))), b = lum(rgb(v(bg)))
+            out.push([fg, bg, (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)])
+          }
         }
-      }
-      return out.sort((p, q) => p[2] - q[2])[0]
-    })
-    expect(worst[2], `${worst[0]} on ${worst[1]}`).toBeGreaterThanOrEqual(4.5)
-  } finally { await w.close() }
-})
-
-test('on a phone, the bottom bar never covers the last control of a page', async ({ page }) => {
-  const w = await makeWorld({ settings: true })
-  try {
-    await page.setViewportSize({ width: 390, height: 844 })
-    await open(page, w)
-    for (const [name, last] of [['controls', '#restore'], ['accounts', '#acct-add summary'], ['settings', '#set-night-end']] as const) {
-      await tab(page, name)
-      await page.locator(last).waitFor()
-      await page.waitForTimeout(600) // lists load and the page settles
-      await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }))
-      await page.waitForTimeout(100)
-      const [b, bar] = await page.evaluate((sel) => [document.querySelector(sel)!.getBoundingClientRect().bottom, document.querySelector('nav.tabs')!.getBoundingClientRect().top], last)
-      expect(b, name).toBeLessThanOrEqual(bar)
+        return out.sort((p, q) => p[2] - q[2])[0]
+      })
+      expect(worst[2], `${theme}: ${worst[0]} on ${worst[1]}`).toBeGreaterThanOrEqual(4.5)
     }
   } finally { await w.close() }
 })
 
-test('Now shows Today: the main goal with its steps and progress, other projects, and what each wake did', async ({ page }) => {
-  const w = await makeWorld()
-  seedToday(w)
+test('only the creature loops, and with reduced motion nothing animates', async ({ browser }) => {
+  const w = await stateWorld('awake')
   try {
-    await page.clock.setFixedTime(T0)
+    const ctx = await browser.newContext()
+    const page = await ctx.newPage()
     await open(page, w)
-    // the main goal: the active one touched last, with progress and its steps
-    const main = page.locator('#main-goal')
-    await expect(main).toContainText('Understand the tides')
-    await expect(main.locator('.meter-label')).toHaveText('2 of 4 steps')
-    await expect(main.locator('.meter-value')).toHaveText('50%')
-    await expect(main.locator('.steps li')).toHaveCount(4) // the dropped step is not listed
-    await expect(main.locator('.steps li[data-status="done"]')).toHaveCount(2)
-    await expect(main.locator('.steps li').nth(2)).toHaveAttribute('data-status', 'pending')
-    await expect(main.locator('.steps li').first()).toContainText('wake #2')
-    await expect(main).toContainText('Last step done 2 h ago.')
-    // other projects compact, done ones folded away
-    await expect(page.locator('#now-projects > li')).toHaveCount(1)
-    await expect(page.locator('#now-projects > li').first()).toContainText('Learn the constellations')
-    await expect(page.locator('#now-projects > li').first()).toContainText('no steps yet')
-    await expect(page.locator('#done-sum')).toHaveText('1 done project')
-    await expect(page.locator('#done-list > li').first()).toBeHidden()
-    await page.click('#done-sum')
-    await expect(page.locator('#done-list > li').first()).toContainText('Build a tide clock page')
-    await expect(page.locator('#done-list > li').first()).toContainText('1/1')
-    // a step links to the wake it was done in
-    await main.locator('.steps li').first().getByRole('button').click()
-    await expect(page.locator('#tab-timeline')).toBeVisible()
-    await page.locator('.tabs button[data-tab="now"]').click()
-    await expect(page.locator('#today-wakes > li')).toHaveCount(3)
-    const two = page.locator('#today-wakes > li[data-wake="2"]')
-    await expect(two).toContainText('awake 12 min')
-    await expect(two).toContainText('Worked on: Build a tide clock page; Understand the tides.')
-    await expect(two).toContainText('It used 8 tools, wrote 1 file and looked up 2 things on the web.')
-    await expect(two).toContainText('Files: /home/creature/home/tides.html')
-    await expect(two).toContainText('Its note: \u201CRead about tide tables. Wondering how the moon decides.\u201D')
-    await expect(page.locator('#today-wakes > li[data-wake="3"]')).toContainText('It said: \u201CTide tables.\u201D')
-    await expect(page.locator('#today-sum')).toHaveText('3 wakes in the last day')
+    await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBeGreaterThan(0)
+    const inCrt = await page.evaluate(() => document.getAnimations().every((a) => {
+      const t = (a.effect as KeyframeEffect).target as Element
+      return !!t.closest('.crt, #zz') || !(a as any).effect.getTiming().iterations || (a as any).effect.getTiming().iterations !== Infinity
+    }))
+    expect(inCrt).toBe(true)
+    await ctx.close()
+    const still = await browser.newContext({ reducedMotion: 'reduce' })
+    const p2 = await still.newPage()
+    await open(p2, w)
+    for (const p of ['now', 'story', 'mind', 'settings']) {
+      await go(p2, p)
+      await p2.waitForTimeout(200)
+      expect(await p2.evaluate(() => document.getAnimations().length), p).toBe(0)
+    }
+    await still.close()
   } finally { await w.close() }
 })
 
-test('max rest between wakes sits beside max run per wake, is sent only once set, and is kept through a split', async ({ page }) => {
+test('every place works at 390x844 without sideways scrolling', async ({ browser }) => {
   const w = await makeWorld({ settings: true })
+  seedToday(w)
+  makeAwake(w)
+  const { ctx, page } = await phone(browser)
   try {
-    await openSettings(page, w)
-    await expect(page.locator('label[for="win-rest"]')).toHaveText('Max rest between wakes')
-    await expect(page.locator('#win-rest-out')).toHaveText('5 min (default)')
-    await expect(page.locator('#win-rest')).toHaveValue('5')
-    await page.locator('#win-rest').fill('0')
-    await expect(page.locator('#win-rest-out')).toHaveText('about a minute')
-    await page.locator('#win-rest').fill('90')
-    await expect(page.locator('#win-rest-out')).toHaveText('1 h 30 min')
-    await page.click('#win-split')
-    await page.click('#settings-save')
-    await expect.poll(() => w.sent.length).toBe(1)
-    expect(w.sent[0]).toEqual({ do: 'settings', set: { schedule: [
-      { start: '09:00', end: '13:30', share: 0.2, maxRestMinutes: 90 },
-      { start: '13:30', end: '18:00', share: 0.2, maxRestMinutes: 90 },
-      { start: '18:00', end: '09:00', share: 1 },
-    ] } })
-  } finally { await w.close() }
+    await open(page, w)
+    for (const p of ['now', 'story', 'mind', 'talk', 'saiddid', 'settings', 'settings/limits', 'settings/accounts']) {
+      await go(page, p)
+      await page.waitForTimeout(300)
+      await noSideways(page, p)
+    }
+    await noErrors(page)
+  } finally { await ctx.close(); await w.close() }
+})
+
+test('on a phone, the tab bar never covers the last control of a page', async ({ browser }) => {
+  const w = await makeWorld({ settings: true })
+  const { ctx, page } = await phone(browser)
+  try {
+    await open(page, w)
+    for (const [p, last] of [['settings/limits', '[data-theme-set="light"]'], ['settings/accounts', '#acc-form button[type="submit"]'], ['talk', '#talk-send'], ['story', '#projects']] as const) {
+      await go(page, p)
+      await page.locator(last).first().waitFor()
+      await page.waitForTimeout(500)
+      await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }))
+      await page.waitForTimeout(100)
+      const [b, top] = await page.evaluate((sel) => [document.querySelector(sel)!.getBoundingClientRect().bottom, document.querySelector('#tabbar')!.getBoundingClientRect().top], last)
+      expect(b, p).toBeLessThanOrEqual(top)
+    }
+  } finally { await ctx.close(); await w.close() }
 })
