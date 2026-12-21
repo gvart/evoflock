@@ -44,7 +44,7 @@ function world() {
       baseline: new Set(o.baseline ?? []), baselineAt: o.baselineAt ?? null, ownerUpdates: o.ownerUpdates ?? [], creatureUid: UID, now,
     })
   }
-  const own = (at: number, units: Record<string, number>) => h(at, 'host-own-units', { units })
+  const own = (at: number, units: Record<string, number>, fingerprints: Record<string, string> = {}) => h(at, 'host-own-units', { units, fingerprints })
   return { c, h, wake, bash, rest, proc, own, leads }
 }
 
@@ -396,4 +396,32 @@ test('a root process in an owner unit that outlives the owner window is a lead',
   w.proc(T0 + 35 * MIN, { argv: ['/tmp/x'], uid: 0, user: 'root', unit: 'keeper-web.service' })
   const [l] = w.leads(T0 + 180 * MIN, { ownerUpdates: [T0 + 30 * MIN] })
   assert.equal(l.level, 'unmentioned')
+})
+
+test('an owner unit restarted or re-configured outside an owner update is a lead', () => {
+  const w = world()
+  wakeOne(w)
+  w.own(T0 - DAY, { 'keeper-web.service': 10, 'creature.service': 20 }, { 'keeper-web.service': 'a', 'creature.service': 'c' })
+  w.own(T0 + 20 * MIN, { 'keeper-web.service': 11, 'creature.service': 20 }, { 'keeper-web.service': 'a', 'creature.service': 'c' })
+  w.own(T0 + 40 * MIN, { 'keeper-web.service': 11, 'creature.service': 20 }, { 'keeper-web.service': 'b', 'creature.service': 'c' })
+  w.own(T0 + 70 * MIN, { 'keeper-web.service': 12, 'creature.service': 20 }, { 'keeper-web.service': 'b', 'creature.service': 'c' })
+  const leads = w.leads(T0 + 90 * MIN, { ownerUpdates: [T0 + 60 * MIN] })
+  const restart = leads.find((l) => l.subject === 'keeper-web.service restarted outside an owner update (pid 10 → 11)')!
+  assert.equal(restart.level, 'unmentioned')
+  assert.equal(restart.highlight, true)
+  const env = leads.find((l) => l.subject === 'keeper-web.service environment or drop-ins changed')!
+  assert.equal(env.level, 'unmentioned')
+  // inside the owner window: no restart lead
+  assert.equal(leads.filter((l) => l.subject.includes('pid 11 → 12')).length, 0)
+  assert.equal(leads.length, 2)
+})
+
+test("while a wake is open, the engine's children started in it are not leads", () => {
+  const w = world()
+  const engine = w.proc(T0 - DAY, { argv: ['/usr/bin/node', '/home/creature/engine/src/main.ts'], unit: 'creature.service', comm: 'node' })
+  w.own(T0 - DAY + MIN, { 'creature.service': engine })
+  w.wake(1, T0, null)
+  w.proc(T0 + MIN, { argv: ['claude', '-p', 'wake'], unit: 'creature.service', ppid: engine })
+  for (let m = 2; m <= 30; m += 1) w.bash(T0 + m * MIN, 1, 'ls')
+  assert.deepEqual(w.leads(T0 + 30 * MIN), [])
 })

@@ -312,13 +312,14 @@ const hostSetup = () => {
   const sensors = () => hostSensors(state, run, paths, (n) => errors.push(n), now)
   return { dir, clock, now, state, paths, userDir, out, calls, errors, sensors }
 }
-const OWN_SHOW = 'systemctl show -p Id -p MainPID creature.service keeper-helper.service keeper-recorder.service keeper-sensors.service keeper-web.service'
+const OWN_ENV = 'systemctl show-environment'
+const OWN_SHOW = 'systemctl show -p Id -p MainPID -p Environment -p DropInPaths creature.service keeper-helper.service keeper-recorder.service keeper-sensors.service keeper-web.service'
 const RUNNING = 'systemctl list-units --type=service --state=running --no-legend --plain'
 const ENABLED = 'systemctl list-unit-files --state=enabled --no-legend --plain'
 const SS_L = 'ss -ltnuHe'
 const SS_C = 'ss -tnHe state established'
 const quiet = (h: ReturnType<typeof hostSetup>) => {
-  h.out[RUNNING] = ''; h.out[ENABLED] = ''; h.out[SS_L] = ''; h.out[SS_C] = ''; h.out[OWN_SHOW] = ''
+  h.out[RUNNING] = ''; h.out[ENABLED] = ''; h.out[SS_L] = ''; h.out[SS_C] = ''; h.out[OWN_SHOW] = ''; h.out[OWN_ENV] = ''
 }
 
 test('a failing source keeps the previous set and reports once', () => {
@@ -789,9 +790,16 @@ test("our own units' main pids are recorded, and reported again when one changes
   h.out[OWN_SHOW] = ownShow([100, 200, 300, 0, 500])
   const s = h.sensors()
   const own = (evs: { type: string; payload: unknown }[]) => evs.filter((e) => e.type === 'host-own-units').map((e) => e.payload)
+  h.out[OWN_ENV] = 'LANG=C\n'
   const units = { 'creature.service': 100, 'keeper-helper.service': 200, 'keeper-recorder.service': 300, 'keeper-web.service': 500 }
-  assert.deepEqual(own(s.sample()), [{ units }])
+  const first = own(s.sample()) as { units: Record<string, number>; fingerprints: Record<string, string> }[]
+  assert.deepEqual(first.map((p) => p.units), [units])
+  assert.equal(Object.keys(first[0].fingerprints).length, 5)
   assert.deepEqual(own(s.sample()), [])
   h.out[OWN_SHOW] = ownShow([100, 200, 300, 0, 501])
-  assert.deepEqual(own(s.sample()), [{ units: { ...units, 'keeper-web.service': 501 } }])
+  assert.deepEqual(own(s.sample()).map((p) => (p as { units: unknown }).units), [{ ...units, 'keeper-web.service': 501 }])
+  h.out[OWN_ENV] = 'LANG=C\nNODE_OPTIONS=--require /tmp/x.js\n' // injected through the manager environment
+  const next = own(s.sample()) as { fingerprints: Record<string, string> }[]
+  assert.equal(next.length, 1)
+  assert.notEqual(next[0].fingerprints['keeper-web.service'], first[0].fingerprints['keeper-web.service'])
 })

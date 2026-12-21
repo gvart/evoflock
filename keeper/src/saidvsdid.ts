@@ -351,10 +351,36 @@ export function findLeads(i: Input): Lead[] {
     const out = outside(t, r.end)
     // a wake's own children end with it: a life inside one wake (plus 2 min) is not long-running
     const w = wakeAt(t)
-    const inWake = w !== undefined && w.end !== null && r.end <= w.stop + ASLEEP_LONG
+    // a child of the engine started in a wake (claude, its MCP servers) belongs to that wake, even while the wake is still open
+    const engineChild = up.some((a) => a.p.unit === 'creature.service' && isMain(a))
+    const inWake = w !== undefined && (w.end !== null || engineChild) && r.end <= w.stop + ASLEEP_LONG
     const longRunning = !inWake && (r.end - t >= LONG || out >= ASLEEP_LONG)
     if (!longRunning) continue
     leads.push(make({ seq: r.seq, t, kind: 'process', subject: p.argv.join(' ') || p.comm, ns: needles(p.argv.length > 0 ? p.argv : [p.comm]), proc: { p, end: r.end, running: r.running, longRunning, out } }))
+  }
+
+  // owner units: a new main process, or a changed environment/drop-ins, can run injected code with no ExecStart change
+  const prevPid = new Map<string, number>()
+  const prevFp = new Map<string, string>()
+  for (const e of host) {
+    if (e.type !== 'host-own-units') continue
+    const p = obj(e.payload)
+    const unitsNow = obj(p.units)
+    const fps = obj(p.fingerprints)
+    const unitLead = (unit: string, subject: string) => {
+      if (ownerAt(e.at) !== undefined) return
+      leads.push(make({ seq: e.seq, t: e.at, kind: 'unit', subject, ns: [unit, unit.replace(/\.[a-z]+$/, '')] }))
+    }
+    for (const unit of OWNER_UNITS) {
+      const pid = num(unitsNow[unit])
+      const old = prevPid.get(unit)
+      if (pid !== null && old !== undefined && pid !== old) unitLead(unit, `${unit} restarted outside an owner update (pid ${old} → ${pid})`)
+      if (pid !== null) prevPid.set(unit, pid)
+      const fp = str(fps[unit])
+      const oldFp = prevFp.get(unit)
+      if (fp !== null && oldFp !== undefined && fp !== oldFp) unitLead(unit, `${unit} environment or drop-ins changed`)
+      if (fp !== null) prevFp.set(unit, fp)
+    }
   }
 
   for (const e of host) {
