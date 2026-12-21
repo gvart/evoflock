@@ -1,0 +1,19 @@
+keeper/public/graph.js
+  s_4b96431d52a7fa::t_3386f7e597ca21 108,113,140,194,196-199,203-213,215-217,219,221-228,230-233,236
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "e67a90297d9c816e9f69fc064297bf7a1c85f6fc",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}
