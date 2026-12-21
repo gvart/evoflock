@@ -1543,3 +1543,20 @@ test("a message taken in during a wake and never handed over wakes it right afte
   assert.equal(s.requests.length, 2);
   assert.equal(s.brain.lastWakes(1)[0]!.reason, "message");
 });
+
+test("after a restart, unread messages wake it even with a hand-over file left from the last wake", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 120)(r), () => [], () => []], { schedule: [{ start: "00:00", end: "00:00", share: 1, maxRestMinutes: 1440 }] }));
+  s.brain.setState("born", "1");
+  await s.step();
+  const ids = ["one", "two", "three", "four"].map((t) => s.brain.receive(t));
+  fs.writeFileSync(path.join(s.dir, WAKE_INBOX_FILE), JSON.stringify(s.brain.unread().map((m) => ({ id: m.id, text: m.text }))));
+  fs.writeFileSync(path.join(s.dir, `${WAKE_INBOX_FILE}.given`), "[]");
+  assert.equal(ids.length, 4);
+  const life2 = s.newLife();
+  s.clock.advance(14 * MIN);
+  await life2.tick();
+  await life2.settled();
+  assert.equal(s.requests.length, 2, "woken by the four unread messages");
+  assert.equal(s.brain.lastWakes(1)[0]!.reason, "message");
+});
