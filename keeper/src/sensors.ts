@@ -1,4 +1,4 @@
-import { closeSync, constants, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, statfsSync, unlinkSync, type Dirent } from 'node:fs'
+import { closeSync, constants, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, statfsSync, unlinkSync, type Dirent } from 'node:fs'
 import { join } from 'node:path'
 import type { Now } from './clock.ts'
 import type { SensorState } from './sensor-state.ts'
@@ -102,9 +102,18 @@ const isFile = (path: string): boolean => { try { return statSync(path).isFile()
 
 /** Text of a regular file, or null for anything else. Opens non-blocking and checks the opened descriptor,
  *  so a FIFO swapped in after a stat cannot stall the read. Errors (ENOENT, EACCES) are thrown. */
-function readRegular(path: string): string | null {
+export function readRegular(path: string, maxBytes?: number): string | null {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK)
-  try { return fstatSync(fd).isFile() ? readFileSync(fd, 'utf8') : null } finally { closeSync(fd) }
+  try {
+    if (!fstatSync(fd).isFile()) return null
+    if (maxBytes === undefined) return readFileSync(fd, 'utf8')
+    // bounded: never hold more than maxBytes, whatever fstat says (a file can grow while being read)
+    const buf = Buffer.alloc(maxBytes + 1)
+    let n = 0
+    for (let r = readSync(fd, buf, n, buf.length - n, null); r > 0 && n < buf.length; r = readSync(fd, buf, n, buf.length - n, null)) n += r
+    if (n > maxBytes) throw new Error(`${path} is larger than ${maxBytes} bytes`)
+    return buf.toString('utf8', 0, n)
+  } finally { closeSync(fd) }
 }
 function regularText(path: string): string | null {
   try { return readRegular(path) } catch { return null }
@@ -307,6 +316,7 @@ export type HostEvent =
   | { type: 'host-port'; payload: { action: 'opened' | 'closed'; proto: 'tcp' | 'udp'; local: string; port: number; uid: number | null } }
   | { type: 'host-conn'; payload: { uid: number | null; remote: string; port: number } }
   | { type: 'host-file'; payload: { root: 'home' | 'engine' | 'etc'; changes: FileChange[]; more: number; capped: string[]; blind: string[]; summaryBudgetSpent?: true } }
+  | { type: 'host-package'; payload: { manager: 'dpkg' | 'npm' | 'pip'; changes: { name: string; from: string | null; to: string | null }[] } }
   | { type: 'host-baseline'; payload: { processes: string[]; counts: Record<string, number>; rebaseline: boolean } }
   | { type: 'host-boot'; payload: { bootId: string; previous: string | null; quietClasses: number } }
 
