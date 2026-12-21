@@ -592,8 +592,8 @@ export class Life {
       brain.rest(r.id, { note: cur.note!, nextWakeAt: next, deepNext: cur.deepNext });
     }
     if (!rested) brain.rest(r.id, { note: MINIMAL_NOTE, nextWakeAt: next, deepNext: false });
-    // no rest between wakes is longer than the window allows; a usage limit is waited out as before
-    if (status !== "limit") {
+    // no rest between wakes is longer than the window allows; a usage limit or a failure keeps its own wait
+    if (status !== "limit" && status !== "error") {
       const w0 = brain.wakeById(r.id)!;
       const cap = restCap(c.schedule, now, c.timeZone);
       if (w0.nextWakeAt !== null && w0.nextWakeAt > cap) brain.rest(r.id, { note: w0.note ?? MINIMAL_NOTE, nextWakeAt: cap, deepNext: w0.deepNext });

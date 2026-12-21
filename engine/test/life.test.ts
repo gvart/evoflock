@@ -1452,3 +1452,12 @@ test("a secret saved mid-wake is scrubbed from a later tool result in the same w
   assert.ok(all.some((e) => e.type === "model-tool_result" && /\[secret\]/.test(e.payload.output)));
   assert.doesNotMatch(JSON.stringify(all), /zq-secret-77/);
 });
+
+test("a wake that fails with an error keeps its own interval, not the max rest", async () => {
+  const s = setup([() => [{ type: "end", reason: "error", costUsd: 0, detail: "broken" }]], { schedule: [{ start: "00:00", end: "00:00", share: 1, maxRestMinutes: 5 }] });
+  s.brain.setState("born", "1");
+  await s.step();
+  const w = s.brain.lastWakes(1)[0]!;
+  assert.equal(w.status, "error");
+  assert.ok(w.nextWakeAt! - s.clock.now() > 5 * MIN, `next in ${(w.nextWakeAt! - s.clock.now()) / MIN} min`);
+});
