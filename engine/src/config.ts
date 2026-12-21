@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DEFAULT_SCHEDULE, validSchedule } from "./schedule.ts";
+import { DEFAULT_SCHEDULE, copySchedule, validSchedule } from "./schedule.ts";
 import type { WindowSpec } from "./schedule.ts";
 
 export type Config = {
@@ -18,7 +18,6 @@ export type Config = {
   fiveHourReserve: number;
   weeklyReserve: number;
   utilizationScale: 1 | 100 | null;
-  weeklyBudgetUsd: number;
   models: { routine: string; deep: string };
   nodeHalfLifeMs: number;
   linkHalfLifeMs: number;
@@ -70,7 +69,7 @@ export function loadConfig(dataDir: string, _env: NodeJS.ProcessEnv): Config {
     facePort: 7070,
     faceDir: path.join(os.homedir(), "face"),
     accountsFile: path.join(os.homedir(), "accounts.json"),
-    wakeLimitMs: 15 * MIN,
+    wakeLimitMs: 60 * MIN, // used when a window does not set its own run time per wake
     defaultIntervalMs: 90 * MIN,
     minIntervalMs: 5 * MIN,
     maxIntervalMs: 24 * HOUR,
@@ -78,7 +77,6 @@ export function loadConfig(dataDir: string, _env: NodeJS.ProcessEnv): Config {
     fiveHourReserve: 0.7,
     weeklyReserve: 0.85,
     utilizationScale: null,
-    weeklyBudgetUsd: 20,
     models: { routine: "sonnet", deep: "opus" },
     nodeHalfLifeMs: 10 * DAY,
     linkHalfLifeMs: 10 * DAY,
@@ -127,8 +125,7 @@ export function loadConfig(dataDir: string, _env: NodeJS.ProcessEnv): Config {
     }
     if (isStr(l.timeZone) && validZone(l.timeZone)) c.timeZone = l.timeZone;
     // a schedule is taken whole or not at all
-    if (validSchedule(l.schedule) === null) c.schedule = (l.schedule as WindowSpec[]).map((w) => ({ start: w.start, end: w.end, share: w.share }));
-    if (isNum(l.weeklyBudgetUsd, 0, Number.MAX_SAFE_INTEGER)) c.weeklyBudgetUsd = l.weeklyBudgetUsd;
+    if (validSchedule(l.schedule) === null) c.schedule = copySchedule(l.schedule as WindowSpec[]);
     const m = l.models;
     if (m && typeof m === "object" && !Array.isArray(m)) {
       const mm = m as Record<string, unknown>;

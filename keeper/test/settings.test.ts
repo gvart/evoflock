@@ -36,10 +36,15 @@ const CASES: unknown[] = [
   'all day',
   [null],
   [w('06:00', '18:00', 0.05), w('18:00', '06:00', 0.95)],
+  [{ ...w('06:00', '18:00'), maxWakeMinutes: 720 }, { ...w('18:00', '06:00'), maxWakeMinutes: 0 }],
+  [{ ...w('06:00', '18:00'), maxWakeMinutes: 721 }, w('18:00', '06:00')],
+  [{ ...w('06:00', '18:00'), maxWakeMinutes: 1.5 }, w('18:00', '06:00')],
+  [{ ...w('06:00', '18:00'), maxWakeMinutes: -5 }, w('18:00', '06:00')],
+  [{ ...w('00:00', '00:00'), maxWakeMinutes: '60' }],
 ]
 
-test('validSchedule agrees with the engine\'s on 20 cases', () => {
-  assert.equal(CASES.length, 20)
+test('validSchedule agrees with the engine\'s on 25 cases', () => {
+  assert.equal(CASES.length, 25)
   for (const c of CASES) assert.equal(validSchedule(c), engineValid(c), JSON.stringify(c))
 })
 
@@ -50,7 +55,7 @@ test('effective layers limits.json over config.json over defaults', () => {
     { weeklyShare: 0.4, schedule: sched, nightEndHour: 7.5 },
   )
   assert.equal(s.weeklyShare, 0.4)
-  assert.equal(s.weeklyBudgetUsd, 50)
+  assert.equal('weeklyBudgetUsd' in s, false, 'an old budget key is ignored')
   assert.deepEqual(s.models, { routine: 'haiku', deep: 'opus' })
   assert.equal(s.nightStartHour, 23)
   assert.equal(s.nightEndHour, 6)
@@ -68,8 +73,14 @@ test('effective layers limits.json over config.json over defaults', () => {
 
 test('checkPatch keeps valid fields and refuses the rest', () => {
   assert.deepEqual(checkPatch({ weeklyShare: 0.3, models: { deep: 'sonnet' } }), { weeklyShare: 0.3, models: { deep: 'sonnet' } })
-  for (const bad of [null, [], { extra: 1 }, { models: { routine: 'gpt' } }, { models: { other: 'opus' } }, { weeklyBudgetUsd: 1001 },
-    { weeklyBudgetUsd: -1 }, { nightStartHour: 24 }, { nightEndHour: 1.5 }, { fiveHourReserve: 2 }, { schedule: [w('00:00', '12:00')] }, {}]) {
+  for (const bad of [null, [], { extra: 1 }, { models: { routine: 'gpt' } }, { models: { other: 'opus' } }, { weeklyBudgetUsd: 20 }, { nightStartHour: 24 }, { nightEndHour: 1.5 }, { fiveHourReserve: 2 }, { schedule: [w('00:00', '12:00')] }, {}]) {
     assert.throws(() => checkPatch(bad), JSON.stringify(bad))
   }
+})
+
+test('a schedule keeps maxWakeMinutes through checkPatch and effective', () => {
+  const sched = [{ ...w('08:00', '20:00', 0.5), maxWakeMinutes: 720 }, w('20:00', '08:00', 0)]
+  assert.deepEqual(checkPatch({ schedule: sched }), { schedule: sched })
+  assert.deepEqual(effective(null, { schedule: sched }).schedule, sched)
+  assert.throws(() => checkPatch({ schedule: [{ ...w('08:00', '20:00'), maxWakeMinutes: 721 }, w('20:00', '08:00')] }), /run time per wake/)
 })

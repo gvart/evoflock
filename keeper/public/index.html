@@ -204,7 +204,7 @@
             </div>
             <div class="field">
               <div class="lab"><label for="win-max">Max run per wake</label><button class="tip" aria-controls="tip-win-max" aria-label="About max run per wake">?</button></div>
-              <div id="tip-win-max" class="tipbox" role="tooltip" hidden>The longest one wake may last in this part of the day. When the time is up, Wren is asked to finish and rest. Unset, it is 60 minutes. At 0 Wren does not wake in this part; at the whole part one wake may run until the part ends. Usage limits can still end a wake sooner.</div>
+              <div id="tip-win-max" class="tipbox" role="tooltip" hidden>How long one wake may last in this part of the day. Wren can stay awake that long, doing many things, and chooses when to rest. Empty means 60 minutes. The whole part lets one wake run until the part ends. A wake still stops early when this part's share or a reserve is used up; Wren is told a few minutes before. 0 means no wakes in this part.</div>
               <div class="range-row"><input id="win-max" type="range" min="0" step="5"><output id="win-max-out" for="win-max"></output></div>
             </div>
             <div class="row win-actions"><button type="button" id="win-split" class="ghost">Split this part</button><button type="button" id="win-merge" class="ghost">Merge with the next</button></div>

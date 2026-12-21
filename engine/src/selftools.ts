@@ -117,14 +117,15 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
     () => {
       const usage = readUsage(brain.state("usage"));
       const now = clock.now();
+      const window = activeWindow(config.schedule, now, config.timeZone);
       return {
         level: energyLevel(
           {
             usage,
             ownWeek: num(brain.state("ownWeek")),
             ownFive: num(brain.state("ownFive")),
-            window: activeWindow(config.schedule, now, config.timeZone),
-            ownCostUsd: num(brain.state("ownCostUsd")),
+            window,
+            ownRunMs: brain.runMsSince(window.startsAt),
             now,
           },
           config,

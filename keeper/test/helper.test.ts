@@ -258,6 +258,18 @@ test('settings merges into limits.json and keeps other keys', () => {
   assert.equal(st.uid, statSync(dataDir).uid)
 })
 
+test('a schedule with run time per wake is saved, and an old budget key in limits.json is kept', () => {
+  const { env, dataDir } = setup()
+  const c = join(dataDir, 'control')
+  mkdirSync(c)
+  writeFileSync(join(c, 'limits.json'), JSON.stringify({ weeklyBudgetUsd: 20, weeklyShare: 0.3 }))
+  const sched = [{ ...SCHED[0]!, maxWakeMinutes: 720 }, { ...SCHED[1]!, maxWakeMinutes: 0 }]
+  assert.deepEqual(handle({ do: 'settings', set: { schedule: sched } }, env), { ok: true })
+  assert.deepEqual(JSON.parse(readFileSync(join(c, 'limits.json'), 'utf8')), { weeklyBudgetUsd: 20, weeklyShare: 0.3, schedule: sched })
+  const r = handle({ do: 'settings', set: { schedule: [{ ...SCHED[0]!, maxWakeMinutes: 721 }, SCHED[1]] } }, env)
+  assert.deepEqual(r, { ok: false, error: "run time per wake must be whole minutes from 0 to the window's length" })
+})
+
 test('a schedule with a gap is refused and limits.json is unchanged', () => {
   const { env, dataDir } = setup()
   const c = join(dataDir, 'control')
@@ -268,10 +280,10 @@ test('a schedule with a gap is refused and limits.json is unchanged', () => {
   assert.equal(readFileSync(join(c, 'limits.json'), 'utf8'), '{"weeklyShare":0.3}')
 })
 
-test('models outside haiku, sonnet and opus, a budget over 1000 and unknown keys are refused', () => {
+test('models outside haiku, sonnet and opus, the removed budget and unknown keys are refused', () => {
   const { env, dataDir } = setup()
   for (const b of [
-    { do: 'settings', set: { models: { routine: 'gpt-5' } } }, { do: 'settings', set: { weeklyBudgetUsd: 1000.01 } },
+    { do: 'settings', set: { models: { routine: 'gpt-5' } } }, { do: 'settings', set: { weeklyBudgetUsd: 20 } },
     { do: 'settings', set: { timeZone: 'UTC' } }, { do: 'settings', set: { weeklyShare: 0.2 }, extra: 1 }, { do: 'settings' },
     { do: 'settings-get', extra: 1 },
   ]) {
@@ -300,7 +312,7 @@ test('settings-get returns effective settings, the zone and which keys are overr
   assert.equal(r.ok, true)
   assert.deepEqual(r.settings.schedule, SCHED)
   assert.equal(r.settings.weeklyShare, 0.3)
-  assert.equal(r.settings.weeklyBudgetUsd, 40)
+  assert.equal('weeklyBudgetUsd' in r.settings, false, 'an old budget key is ignored')
   assert.equal(r.timeZone, 'Europe/Berlin')
   assert.deepEqual(r.overridden.sort(), ['schedule', 'weeklyShare'])
   writeFileSync(join(dataDir, 'config.json'), '{"timeZone":null}')

@@ -104,7 +104,7 @@ test("check_energy reports level, resets and the last wakes' cost", async () => 
   assert.equal(typeof none.level, "number");
   const db = openBrainDb(dir, clock);
   const usage = { fiveHour: { used: 0.1, resetsAt: START + 3_600_000 }, week: { used: 0.2, resetsAt: START + 86_400_000 }, at: START };
-  db.prepare("INSERT INTO state (key, value) VALUES ('usage', ?), ('ownWeek', '0.1'), ('ownCostUsd', '1.5')").run(JSON.stringify(usage));
+  db.prepare("INSERT INTO state (key, value) VALUES ('usage', ?), ('ownWeek', '0.1')").run(JSON.stringify(usage));
   const got = JSON.parse(text(await c.callTool({ name: "check_energy", arguments: {} })));
   assert.equal(got.fiveHourResetsAt, START + 3_600_000);
   assert.equal(got.weekResetsAt, START + 86_400_000);

@@ -147,7 +147,7 @@ Then confirm: `systemctl is-enabled creature.service` says `disabled`, `systemct
 
 ## 7. Probe and utilizationScale (a hard birth gate)
 
-Until `utilizationScale` is set, the engine can't read the plan's usage numbers, so the 70% five-hour and 85% weekly reserves that protect your own use of the plan are **not checked at all**; only the dollar budget holds it back. Do not give birth with it unset.
+Until `utilizationScale` is set, the engine can't read the plan's usage numbers, so the 70% five-hour and 85% weekly reserves that protect your own use of the plan are **not checked at all**; only its own wake time against each window's share holds it back. Do not give birth with it unset.
 
 1. Use Claude Code on your personal plan for a while first (a few real prompts), so the five-hour and weekly utilization are above 0. With every reading at 0 the scale can't be told.
 2. On the Pi, run the probe with your personal token (Task 11 step 5) and fill in `docs/probe-results.md`. Readings like `0.23` mean scale `1`; readings like `23` mean scale `100`.

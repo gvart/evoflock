@@ -2,13 +2,22 @@ import type { Config } from "./config.ts";
 
 export type Window = { used: number; resetsAt: number }; // used 0..1, resetsAt epoch ms
 export type Usage = { fiveHour: Window; week: Window; at: number } | null; // null = unknown
-// ownFive: five-hour use its own wakes caused; window: the share of the day's window in force now
-export type EnergyState = { usage: Usage; ownWeek: number; ownFive: number; window: { share: number; endsAt: number }; ownCostUsd: number; now: number };
+// ownFive: five-hour use its own wakes caused; window: the day's window in force now (see activeWindow);
+// ownRunMs: how long its own wakes ran in that window, counted only while usage is unknown
+export type EnergyWindow = { share: number; endsAt: number; startsAt?: number; maxWakeMs?: number | null };
+export type EnergyState = { usage: Usage; ownWeek: number; ownFive: number; window: EnergyWindow; ownRunMs: number; now: number };
 export type Decision = { ok: true } | { ok: false; why: "reserve" | "share" | "pace" | "exhausted" | "window"; retryAt: number };
 
 const HOUR = 3_600_000;
 const WEEK = 7 * 24 * HOUR;
 const DAY_FRACTION = 1 / 7;
+const DAY = 24 * HOUR;
+
+// a window with no share or no run time per wake allows no wakes
+const closed = (w: EnergyWindow) => w.share === 0 || w.maxWakeMs === 0;
+// how long its wakes may run in the window, its share of the window's length
+// (at most a day: the all-day window counts the last 24 hours)
+const runCap = (w: EnergyWindow) => w.share * Math.min(DAY, w.endsAt - (w.startsAt ?? w.endsAt - DAY));
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -57,7 +66,7 @@ export function energyLevel(s: EnergyState, c: Config): number {
   const ownTerm = (own: number, cap: number) => (cap > 0 ? 1 - own / cap : 0);
   let m: number;
   if (s.usage === null) {
-    m = ownTerm(s.ownCostUsd, c.weeklyBudgetUsd);
+    m = ownTerm(s.ownRunMs, runCap(s.window));
   } else {
     m = Math.min(
       ownTerm(s.ownWeek, c.weeklyShare),
@@ -66,6 +75,8 @@ export function energyLevel(s: EnergyState, c: Config): number {
     );
     const share = s.window.share;
     if (share > 0 && share < 1) m = Math.min(m, 1 - ownFiveNow(s) / share);
+    // usage numbers rarely arrive mid-wake, so own wake time always counts too
+    if (share > 0) m = Math.min(m, ownTerm(s.ownRunMs, runCap(s.window)));
   }
   return Math.min(100, Math.max(0, Math.round(100 * m)));
 }
@@ -75,9 +86,9 @@ export function mayWake(s: EnergyState, c: Config, opts?: { force?: boolean }): 
   const u = s.usage;
   const win = s.window;
   if (u === null) {
-    if (!force && win.share === 0) return { ok: false, why: "window", retryAt: win.endsAt };
-    // unknown usage: own rolling 7-day cost against the budget stands in for the share
-    if (!force && energyLevel(s, c) <= 0) return { ok: false, why: "share", retryAt: s.now + HOUR };
+    if (!force && closed(win)) return { ok: false, why: "window", retryAt: win.endsAt };
+    // unknown usage: own wake time in the window, against its share of the window, stands in for use
+    if (!force && energyLevel(s, c) <= 0) return { ok: false, why: "share", retryAt: win.endsAt };
     return { ok: true };
   }
   const five = usedNow(u.fiveHour, s.now);
@@ -88,10 +99,13 @@ export function mayWake(s: EnergyState, c: Config, opts?: { force?: boolean }): 
     return { ok: false, why: "exhausted", retryAt: Math.min(...exhausted.map((w) => w.resetsAt)) };
   }
   if (force) return { ok: true };
-  if (win.share === 0) return { ok: false, why: "window", retryAt: win.endsAt };
+  if (closed(win)) return { ok: false, why: "window", retryAt: win.endsAt };
   if (win.share < 1 && ownFiveNow(s) >= win.share) {
     return { ok: false, why: "window", retryAt: Math.min(win.endsAt, u.fiveHour.resetsAt) };
   }
+
+  // own wake time against the window's share of its length, whatever the usage numbers say
+  if (s.ownRunMs >= runCap(win)) return { ok: false, why: "share", retryAt: win.endsAt };
 
   const blocking: Window[] = [];
   if (five > c.fiveHourReserve) blocking.push(u.fiveHour);

@@ -121,7 +121,7 @@ test("no rest call: status unfinished, default 90-minute interval, minimal note"
   const holder: { s?: ReturnType<typeof setup> } = {};
   const script: Script = (req) => {
     holder.s!.brain.feel({ valence: 0, arousal: 0.5, word: "even", cause: "nothing" }, req.wakeId);
-    return [{ type: "text", text: "just looking" }];
+    return []; // did nothing: a wake that did something goes on sooner
   };
   const s = (holder.s = setup([script]));
   await s.step();
@@ -141,10 +141,10 @@ test("no rest call: status unfinished, default 90-minute interval, minimal note"
   assert.equal(wl.nextWakeAt! - wl.endedAt!, Math.round(1.3 * 90 * MIN));
 });
 
-test("a wake over 15 minutes is aborted and marked interrupted", async () => {
-  const s = setup(blocking);
+test("a wake over the 60 minute fallback is aborted and marked interrupted", async () => {
+  const s = setup(blocking, { schedule: [{ start: "00:00", end: "00:00", share: 1 }] });
   await s.life.tick();
-  s.clock.advance(14 * MIN);
+  s.clock.advance(59 * MIN);
   await s.life.tick();
   assert.equal(s.brain.lastWakes(1)[0]!.status, "running");
   s.clock.advance(MIN + 1000);
@@ -280,11 +280,11 @@ test("deep_next uses the deep model only at energy 50 or more", async () => {
   await a.run(10 * MIN);
   assert.equal(a.requests[1]!.model, "opus");
 
-  // a costly first wake: 15 of the 20 dollar budget leaves energy 25
+  // five-hour use at 0.5 of the 0.7 reserve leaves energy 29
   const h2: { s?: ReturnType<typeof setup> } = {};
-  const b = (h2.s = setup([(r) => [...(rests(h2.s!.brain, h2.s!.clock, 10, { deepNext: true })(r) as ModelEvent[]), { type: "end", reason: "done", costUsd: 15 }], () => []]));
+  const b = (h2.s = setup([(r) => rests(h2.s!.brain, h2.s!.clock, 10, { deepNext: true })(r), () => []], { utilizationScale: 1 }));
+  known(b, 0.5, 0.1);
   await b.step();
-  assert.equal(b.brain.state("ownCostUsd"), "15");
   await b.run(10 * MIN);
   assert.equal(b.requests[1]!.model, "sonnet");
 });
@@ -370,7 +370,7 @@ test("a wake that ignores the abort is abandoned after 60 s and closed as interr
   };
   const s = setup(deaf);
   await s.life.tick();
-  s.clock.advance(15 * MIN + 1000);
+  s.clock.advance(60 * MIN + 1000);
   await s.life.tick();
   s.clock.advance(59_000);
   await s.life.tick();
@@ -436,7 +436,7 @@ test("late events from an abandoned wake are not journaled and do not touch the 
   const s = setup(deaf);
   await s.life.tick();
   const id = s.brain.lastWakes(1)[0]!.id;
-  s.clock.advance(15 * MIN + 1000);
+  s.clock.advance(60 * MIN + 1000);
   await s.life.tick();
   s.clock.advance(61_000);
   await s.life.tick();
@@ -475,8 +475,8 @@ test("birth text stays until a wake has really happened: errors with no cost and
 
 test("a wake that ends without a cost is charged the recent average, at least $0.05", async () => {
   const s = setup([
-    () => [{ type: "text", text: "a" }, { type: "end", reason: "done", costUsd: 0.4 }],
-    () => [{ type: "text", text: "b" }, { type: "end", reason: "done", costUsd: 0.2 }],
+    () => [{ type: "other", raw: "a" }, { type: "end", reason: "done", costUsd: 0.4 }],
+    () => [{ type: "other", raw: "b" }, { type: "end", reason: "done", costUsd: 0.2 }],
     () => [{ type: "text", text: "c" }, { type: "end", reason: "error", costUsd: 0, detail: "crash" }],
   ]);
   await s.run(5 * HOUR, 10 * MIN);
@@ -487,7 +487,7 @@ test("a wake that ends without a cost is charged the recent average, at least $0
   // with no history the minimum is charged; an aborted wake counts too
   const a = setup(blocking);
   await a.life.tick();
-  a.clock.advance(16 * MIN);
+  a.clock.advance(61 * MIN);
   await a.life.tick();
   await a.life.settled();
   const w = a.brain.lastWakes(1)[0]!;
@@ -883,16 +883,23 @@ test("a schedule change in limits.json applies on the next tick without a restar
   assert.equal(s.requests.length, 2);
 });
 
-test("a wake running when a 0 window starts is not aborted", async () => {
-  const s = setup(blocking, { ...CLOSED_DAY, wakeLimitMs: 4 * HOUR });
-  await s.life.tick();
-  for (let i = 0; i < 120; i++) {
+test("a wake running when its window ends is stopped at the end, even with a whole-window run time", async () => {
+  const sched = [{ start: "00:00", end: "09:00", share: 1, maxWakeMinutes: 540 }, { start: "09:00", end: "00:00", share: 1, maxWakeMinutes: 900 }];
+  const s = setup(blocking, { schedule: sched });
+  await s.life.tick(); // 08:00
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(s.dir, "wake-end.json"), "utf8")), { wakeId: 1, endsAt: at(9), why: null });
+  while (s.clock.now() < at(9) - MIN) {
     s.clock.advance(MIN);
     await s.life.tick();
   }
-  assert.ok(s.clock.now() >= at(10));
-  assert.ok(!s.entries().some((e) => e.type === "wake-abort"));
-  await s.life.stop();
+  assert.ok(!s.entries().some((e) => e.type === "wake-abort"), "not before the window ends");
+  s.clock.advance(MIN);
+  await s.life.tick();
+  await s.life.settled();
+  const ab = s.entries().filter((e) => e.type === "wake-abort");
+  assert.equal(ab.length, 1);
+  assert.equal(ab[0].at, at(9));
+  assert.ok(!fs.existsSync(path.join(s.dir, "wake-end.json")), "the end file goes with the wake");
 });
 
 test("wake-now overrides a share-0 window", async () => {
@@ -1109,4 +1116,198 @@ test("the prompt never contains a secret from the accounts file", async () => {
   assert.ok(prompt.includes('- "mail": "wren@example.org"'));
   assert.ok(!prompt.includes("hunter2-xyz"));
   assert.ok(!prompt.includes("the note"));
+});
+
+const runFor = async (s: ReturnType<typeof setup>, ms: number) => {
+  const until = s.clock.now() + ms;
+  while (s.clock.now() < until) {
+    s.clock.advance(MIN);
+    await s.life.tick();
+  }
+};
+
+test("a window's run time per wake lets one wake run for hours, and stops it there", async () => {
+  const s = setup(blocking, { schedule: [{ start: "00:00", end: "00:00", share: 1, maxWakeMinutes: 480 }] });
+  await s.life.tick();
+  assert.match(s.requests[0]!.prompt, /stay up to about 8 hours \(until 16:00 UTC\)/);
+  await runFor(s, 8 * HOUR - MIN);
+  assert.ok(!s.entries().some((e) => e.type === "wake-abort"), "still awake after 7 h 59 min");
+  await runFor(s, MIN);
+  await s.life.settled();
+  assert.equal(s.entries().filter((e) => e.type === "wake-abort").length, 1);
+});
+
+test("a window without its own run time per wake uses the 60 minute fallback", async () => {
+  const s = setup(blocking, { schedule: [{ start: "00:00", end: "12:00", share: 1 }, { start: "12:00", end: "00:00", share: 1 }] });
+  await s.life.tick();
+  await runFor(s, 59 * MIN);
+  assert.ok(!s.entries().some((e) => e.type === "wake-abort"));
+  await runFor(s, MIN);
+  await s.life.settled();
+  assert.equal(s.entries().filter((e) => e.type === "wake-abort").length, 1);
+});
+
+test("the prompt tells the wake how long it may stay, that energy refills, and that it need not rest after each step", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 10)(r), () => []], { schedule: [{ start: "00:00", end: "00:00", share: 1, maxWakeMinutes: 45 }] }));
+  await s.step();
+  assert.match(s.requests[0]!.prompt, /This wake you can stay up to about 45 minutes \(until 08:45 UTC\)/, "the birth wake too");
+  await s.run(10 * MIN);
+  const p = s.requests[1]!.prompt;
+  assert.match(p, /This wake you can stay up to about 45 minutes \(until 08:55 UTC\)/);
+  assert.match(p, /Energy \d+ of 100, which refills over time\./);
+  assert.match(p, /not after every small step/);
+  assert.doesNotMatch(SYSTEM, /When you are done for now/);
+});
+
+// yields the readings, then waits until aborted; rests first if asked
+const usesThenBlocks = (evs: ModelEvent[], rest?: (wakeId: number) => void): ModelAdapter => ({
+  async *run(req, signal) {
+    for (const e of evs) yield e;
+    rest?.(req.wakeId);
+    if (!signal.aborted) await new Promise((r) => signal.addEventListener("abort", r, { once: true }));
+    yield { type: "end", reason: "aborted", costUsd: 0 };
+  },
+});
+const FAR_RESET = START + 30 * 24 * HOUR;
+const known = (s: ReturnType<typeof setup>, five: number, week: number) =>
+  s.brain.setState("usage", JSON.stringify({ fiveHour: { used: five, resetsAt: FAR_RESET }, week: { used: week, resetsAt: FAR_RESET }, at: s.clock.now() }));
+
+test("a reserve crossed mid-wake tells the wake to end, gives it 3 minutes, then stops it", async () => {
+  const s = setup(usesThenBlocks([usageInfo(0.1, 0.1, FAR_RESET, FAR_RESET), usageInfo(0.75, 0.1, FAR_RESET, FAR_RESET)]), { utilizationScale: 1, schedule: [{ start: "00:00", end: "00:00", share: 1, maxWakeMinutes: 480 }] });
+  known(s, 0.1, 0.1);
+  await s.life.tick();
+  await new Promise((r) => setImmediate(r));
+  s.clock.advance(MIN);
+  await s.life.tick();
+  const ending = s.entries().find((e) => e.type === "wake-ending");
+  assert.deepEqual(ending?.payload, { why: "reserve", endsAt: START + 4 * MIN });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(s.dir, "wake-end.json"), "utf8")), { wakeId: 1, endsAt: START + 4 * MIN, why: "reserve" });
+  await runFor(s, 2 * MIN);
+  assert.ok(!s.entries().some((e) => e.type === "wake-abort"), "time to rest first");
+  await runFor(s, MIN);
+  await s.life.settled();
+  assert.equal(s.entries().filter((e) => e.type === "wake-abort").length, 1);
+});
+
+test("a window's share used up mid-wake ends the wake; one that rested in time ends as rested", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup(
+    usesThenBlocks([usageInfo(0.1, 0.1, FAR_RESET, FAR_RESET), usageInfo(0.35, 0.12, FAR_RESET, FAR_RESET)], (id) =>
+      h.s!.brain.rest(id, { note: "the share is spent, more later", nextWakeAt: h.s!.clock.now() + HOUR, deepNext: false })),
+    { utilizationScale: 1, schedule: [{ start: "00:00", end: "12:00", share: 0.2, maxWakeMinutes: 720 }, { start: "12:00", end: "00:00", share: 1 }] },
+  ));
+  known(s, 0.1, 0.1);
+  await s.life.tick();
+  await new Promise((r) => setImmediate(r));
+  s.clock.advance(MIN);
+  await s.life.tick();
+  assert.equal(s.entries().find((e) => e.type === "wake-ending")?.payload.why, "window");
+  await runFor(s, 3 * MIN);
+  await s.life.settled();
+  const w = s.brain.lastWakes(1)[0]!;
+  assert.equal(w.status, "rested");
+  assert.equal(w.note, "the share is spent, more later");
+});
+
+// a wake already lived, resting until tomorrow, so the next start is not a birth
+const lived = (s: ReturnType<typeof setup>) => {
+  const w = s.brain.startWake("alarm", "sonnet");
+  s.brain.rest(w.id, { note: "until tomorrow", nextWakeAt: START + 24 * HOUR, deepNext: false });
+  s.brain.endWake(w.id, { status: "rested", costUsd: 0, weekDelta: 0 });
+  s.brain.setState("born", "1");
+};
+
+test("wake-now is not ended by the reserve it overrode, and gets the 60 minute fallback, not the window's run time", async () => {
+  const s = setup(usesThenBlocks([usageInfo(0.75, 0.1, FAR_RESET, FAR_RESET)]), { utilizationScale: 1, schedule: [{ start: "00:00", end: "00:00", share: 1, maxWakeMinutes: 480 }] });
+  known(s, 0.75, 0.1);
+  lived(s);
+  fs.writeFileSync(s.ctl("wake-now"), "");
+  await s.life.tick();
+  await runFor(s, 59 * MIN);
+  assert.ok(!s.entries().some((e) => e.type === "wake-ending" || e.type === "wake-abort"));
+  await runFor(s, MIN);
+  await s.life.settled();
+  assert.equal(s.entries().filter((e) => e.type === "wake-abort").length, 1);
+});
+
+test("a wake-now that energy allowed anyway is an ordinary wake: a reserve crossed mid-wake ends it", async () => {
+  const s = setup(usesThenBlocks([usageInfo(0.1, 0.1, FAR_RESET, FAR_RESET), usageInfo(0.75, 0.1, FAR_RESET, FAR_RESET)]), { utilizationScale: 1, schedule: [{ start: "00:00", end: "00:00", share: 1, maxWakeMinutes: 480 }] });
+  known(s, 0.1, 0.1);
+  lived(s);
+  fs.writeFileSync(s.ctl("wake-now"), "");
+  await s.life.tick();
+  await new Promise((r) => setImmediate(r));
+  await runFor(s, MIN);
+  assert.equal(s.entries().find((e) => e.type === "wake-ending")?.payload.why, "reserve");
+  await s.life.stop();
+});
+
+test("a running wake follows a shorter run time saved while it runs, never a longer one", async () => {
+  const s = setup(blocking, { schedule: [{ start: "00:00", end: "00:00", share: 1, maxWakeMinutes: 480 }] });
+  await s.life.tick();
+  await runFor(s, 10 * MIN);
+  fs.writeFileSync(s.ctl("limits.json"), JSON.stringify({ schedule: [{ start: "00:00", end: "00:00", share: 1, maxWakeMinutes: 30 }] }));
+  await runFor(s, MIN);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(s.dir, "wake-end.json"), "utf8")).endsAt, START + 30 * MIN);
+  await runFor(s, 19 * MIN);
+  await s.life.settled();
+  const ab = s.entries().filter((e) => e.type === "wake-abort");
+  assert.equal(ab.length, 1);
+  assert.equal(ab[0].at, START + 30 * MIN);
+  // a limit already passed still gives time to rest
+  const t = setup(blocking, { schedule: [{ start: "00:00", end: "00:00", share: 1, maxWakeMinutes: 480 }] });
+  await t.life.tick();
+  await runFor(t, 60 * MIN);
+  fs.writeFileSync(t.ctl("limits.json"), JSON.stringify({ schedule: [{ start: "00:00", end: "00:00", share: 1, maxWakeMinutes: 30 }] }));
+  await runFor(t, MIN);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(t.dir, "wake-end.json"), "utf8")).endsAt, START + 64 * MIN);
+  await t.life.stop();
+});
+
+test("unknown usage: a wake stops once its wake time uses up the window's share", async () => {
+  const s = setup(blocking, { schedule: [{ start: "08:00", end: "10:00", share: 0.5, maxWakeMinutes: 120 }, { start: "10:00", end: "08:00", share: 0 }] });
+  await s.life.tick(); // 08:00; one hour of wakes allowed
+  await runFor(s, 58 * MIN);
+  assert.ok(!s.entries().some((e) => e.type === "wake-ending"));
+  await runFor(s, 2 * MIN);
+  assert.equal(s.entries().find((e) => e.type === "wake-ending")?.payload.why, "share");
+  await runFor(s, 3 * MIN);
+  await s.life.settled();
+  assert.equal(s.entries().filter((e) => e.type === "wake-abort").length, 1);
+});
+
+test("a wake that ended by itself after doing something goes on a minute later, inside the same time", async () => {
+  const s = setup([() => [{ type: "text", text: "looking around" }], () => [{ type: "text", text: "more" }], () => []], { schedule: [{ start: "00:00", end: "00:00", share: 1, maxWakeMinutes: 60 }] });
+  // a first wake that rests, so the birth is over
+  s.brain.setState("born", "1");
+  await s.step();
+  const first = s.brain.lastWakes(1)[0]!;
+  assert.equal(first.status, "unfinished");
+  assert.equal(first.nextWakeAt, START + MIN);
+  s.clock.advance(MIN);
+  await s.step();
+  assert.equal(s.requests.length, 2);
+  assert.match(s.requests[1]!.prompt, /about 59 minutes \(until 09:00 UTC\)/, "keeps the first wake's end");
+});
+
+test("a wake that ended by itself having done nothing waits the usual interval", async () => {
+  const s = setup([() => [], () => []]);
+  await s.step();
+  const w = s.brain.lastWakes(1)[0]!;
+  assert.equal(w.status, "unfinished");
+  assert.ok(w.nextWakeAt! - START >= 5 * MIN);
+});
+
+test("known usage that never updates: a wake at share 0.5 in an 8 h window stops after 4 h of wake time", async () => {
+  const s = setup(blocking, { utilizationScale: 1, schedule: [{ start: "08:00", end: "16:00", share: 0.5, maxWakeMinutes: 480 }, { start: "16:00", end: "08:00", share: 0 }] });
+  known(s, 0.1, 0.1);
+  await s.life.tick(); // 08:00
+  await runFor(s, 4 * HOUR - 2 * MIN);
+  assert.ok(!s.entries().some((e) => e.type === "wake-ending"));
+  await runFor(s, 2 * MIN);
+  assert.deepEqual(s.entries().find((e) => e.type === "wake-ending")?.payload, { why: "share", endsAt: START + 4 * HOUR + 3 * MIN });
+  await runFor(s, 3 * MIN);
+  await s.life.settled();
+  assert.equal(s.entries().filter((e) => e.type === "wake-abort").length, 1);
 });

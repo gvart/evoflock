@@ -60,6 +60,18 @@ test("passes the documented arguments, the prompt on stdin and the cwd", async (
   assert.equal(fs.realpathSync(d.cwd), fs.realpathSync(os.tmpdir()));
 });
 
+test("a wake gets the tool hook settings, a sleep does not", async () => {
+  const hooks = { hooks: { PostToolUse: [{ matcher: "", hooks: [{ type: "command", command: "nudge" }] }] } };
+  const withHooks = (env: Record<string, string>) =>
+    claudeAdapter({ bin: FAKE, mcpConfig: () => ({}), settings: () => hooks, env: { ...process.env, ...env } });
+  const dump = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ad-")), "dump.json");
+  for await (const _ of withHooks({ FAKE_CLAUDE_DUMP: dump, FAKE_CLAUDE_JSONL: jsonl(result()) }).run(req, new AbortController().signal));
+  const d = JSON.parse(fs.readFileSync(dump, "utf8"));
+  assert.deepEqual(d.args.slice(-2), ["--settings", JSON.stringify(hooks)]);
+  for await (const _ of withHooks({ FAKE_CLAUDE_DUMP: dump, FAKE_CLAUDE_JSONL: jsonl(result()) }).run({ ...req, kind: "sleep" }, new AbortController().signal));
+  assert.ok(!JSON.parse(fs.readFileSync(dump, "utf8")).args.includes("--settings"));
+});
+
 test("the adapter passes --tools \"\" and no --mcp-config for a sleep", async () => {
   const dump = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ad-")), "dump.json");
   const a = adapter({ FAKE_CLAUDE_DUMP: dump, FAKE_CLAUDE_JSONL: jsonl(result()) });

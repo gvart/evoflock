@@ -395,7 +395,7 @@ const TIPS: Record<string, string> = {
   'tip-share': "The most of your weekly allowance Wren may use in total. Its spending is also paced, so it cannot get more than about one day's worth ahead of the week.",
   'tip-five': 'Wren does not wake while total use of the current five-hour window, yours and its together, is above this. Keeps room for your own work.',
   'tip-week': 'Wren does not wake while total use of the week, yours and its together, is above this.',
-  'tip-win-max': 'The longest one wake may last in this part of the day. When the time is up, Wren is asked to finish and rest. Unset, it is 60 minutes. At 0 Wren does not wake in this part; at the whole part one wake may run until the part ends. Usage limits can still end a wake sooner.',
+  'tip-win-max': "How long one wake may last in this part of the day. Wren can stay awake that long, doing many things, and chooses when to rest. Empty means 60 minutes. The whole part lets one wake run until the part ends. A wake still stops early when this part's share or a reserve is used up; Wren is told a few minutes before. 0 means no wakes in this part.",
   'tip-routine': 'The model Wren thinks with in ordinary wakes and in its sleep. Larger models use more of your allowance per wake.',
   'tip-deep': 'The model Wren uses for a wake after it asked to think deeply, if its energy is 50 or more. Larger models use more of your allowance.',
   'tip-night': 'Wren falls into its long sleep, where it sorts its memories, only between these hours, unless it has been up for 28 hours. In a part of the day set to 0% the sleep waits until that part ends.',
@@ -489,6 +489,31 @@ test('day-line handles drag by touch at 390x844 and stop at their neighbour', as
   } finally { await ctx.close(); await w.close() }
 })
 
+test('max run per wake is set per window, can be the whole window, and follows a moved boundary', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await openSettings(page, w)
+    await expect(page.locator('#set-budget')).toHaveCount(0)
+    await clickAt(page, '13:30')
+    await expect(page.locator('#win-max-out')).toHaveText('1 h (default)')
+    await page.locator('#win-max').fill('120')
+    await page.click('#settings-save')
+    await expect.poll(() => w.sent).toEqual([{ do: 'settings', set: { schedule: [{ start: '09:00', end: '18:00', share: 0.2, maxWakeMinutes: 120 }, { start: '18:00', end: '09:00', share: 1 }] } }])
+    await expect(page.locator('#settings-status')).toHaveText('Saved. Wren follows it within a minute.')
+    await clickAt(page, '13:30')
+    await expect(page.locator('#win-max')).toHaveValue('120')
+    await page.locator('#win-max').fill('540') // the slider's end is the whole part
+    await expect(page.locator('#win-max-out')).toHaveText('whole part')
+    const h = handle(page, '18:00')
+    await h.focus()
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowRight')
+    await page.click('#settings-save')
+    await expect.poll(() => w.sent.length).toBe(2)
+    expect(w.sent[1]).toEqual({ do: 'settings', set: { schedule: [{ start: '09:00', end: '18:30', share: 0.2, maxWakeMinutes: 570 }, { start: '18:30', end: '09:00', share: 1 }] } })
+  } finally { await w.close() }
+})
+
 test('split, share and merge edit the selected window', async ({ page }) => {
   const w = await makeWorld({ settings: true })
   try {
@@ -565,8 +590,8 @@ test('every tooltip has its copy', async ({ page }) => {
     for (const [id, text] of Object.entries(TIPS)) await expect(page.locator(`#${id}`)).toHaveText(text)
     await expect(page.locator('#tip-night-end')).toHaveText(TIPS['tip-night'])
     // hover shows a tip on desktop
-    await page.locator('button.tip[aria-controls="tip-week"]').hover()
-    await expect(page.locator('#tip-week')).toBeVisible()
+    await page.locator('button.tip[aria-controls="tip-win-max"]').hover()
+    await expect(page.locator('#tip-win-max')).toBeVisible()
   } finally { await w.close() }
 })
 
@@ -642,7 +667,7 @@ test('on a phone the save bar covers nothing', async ({ page }) => {
   try {
     await page.setViewportSize({ width: 390, height: 844 })
     await openSettings(page, w)
-    for (const id of ['win-share', 'win-split', 'win-merge', 'set-share', 'set-night-end']) {
+    for (const id of ['win-share', 'win-max', 'win-split', 'win-merge', 'set-share', 'set-night-end']) {
       const el = page.locator(`#${id}`)
       await el.scrollIntoViewIfNeeded()
       const hit = await el.evaluate((e) => { const r = e.getBoundingClientRect(); const h = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!h && (h === e || e.contains(h)) })

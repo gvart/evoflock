@@ -414,3 +414,18 @@ test("link: linking an archived pair again un-archives it", () => {
   assert.equal(row.archived, 0);
   assert.equal(row.archived_at, null);
 });
+
+test("runMsSince counts wake time inside the span, a running wake up to now, and no sleeps", () => {
+  const { clock, brain, wake } = setup();
+  const t0 = clock.now();
+  clock.advance(HOUR);
+  brain.endWake(wake, { status: "rested", costUsd: 0, weekDelta: 0 });
+  clock.advance(HOUR);
+  const s = brain.startWake("sleep", "m", "sleep");
+  clock.advance(HOUR);
+  brain.endWake(s.id, { status: "rested", costUsd: 0, weekDelta: 0 });
+  brain.startWake("alarm", "m");
+  clock.advance(30 * 60_000);
+  assert.equal(brain.runMsSince(t0), HOUR + 30 * 60_000);
+  assert.equal(brain.runMsSince(t0 + 30 * 60_000), 30 * 60_000 + 30 * 60_000, "only the part inside the span");
+});

@@ -19,7 +19,6 @@ test("limits.json overrides config.json, which overrides defaults", () => {
   const c = loadConfig(dir, {});
   assert.equal(c.facePort, 8000);
   assert.equal(c.weeklyShare, 0.7);
-  assert.equal(c.weeklyBudgetUsd, 20);
   assert.deepEqual(c.models, { routine: "sonnet", deep: "opus" });
 });
 
@@ -80,7 +79,7 @@ test("defaults are exactly the spec values", () => {
     facePort: 7070,
     faceDir: path.join(os.homedir(), "face"),
     accountsFile: path.join(os.homedir(), "accounts.json"),
-    wakeLimitMs: 15 * 60_000,
+    wakeLimitMs: 60 * 60_000,
     defaultIntervalMs: 90 * 60_000,
     minIntervalMs: 5 * 60_000,
     maxIntervalMs: 24 * 3_600_000,
@@ -88,7 +87,6 @@ test("defaults are exactly the spec values", () => {
     fiveHourReserve: 0.7,
     weeklyReserve: 0.85,
     utilizationScale: null,
-    weeklyBudgetUsd: 20,
     models: { routine: "sonnet", deep: "opus" },
     nodeHalfLifeMs: 10 * 86_400_000,
     linkHalfLifeMs: 10 * 86_400_000,
@@ -104,7 +102,7 @@ test("defaults are exactly the spec values", () => {
     nightStartHour: 22,
     nightEndHour: 6,
     timeZone: null,
-    schedule: [{ start: "00:00", end: "00:00", share: 1 }],
+    schedule: [{ start: "00:00", end: "00:00", share: 1, maxWakeMinutes: 60 }],
   });
 });
 
