@@ -37,7 +37,11 @@ $('login-form').addEventListener('submit', async (e) => {
   e.preventDefault()
   const res = await fetch('/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: $('password').value }) })
   if (res.ok) { $('password').value = ''; $('login-error').textContent = ''; start() }
-  else $('login-error').textContent = res.status === 429 ? 'Too many attempts. Wait a minute.' : 'Wrong password.'
+  else {
+    $('login-error').textContent = res.status === 429 ? 'Too many attempts. Wait a minute, then try again.' : 'That password did not work. Try again.'
+    const f = $('login-form'); f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake')
+    $('password').select()
+  }
 })
 
 // ---- tabs: a tablist with roving focus. Arrow keys move along it; the view follows the focus.
@@ -101,7 +105,16 @@ for (const box of [document.querySelector('nav.tabs'), $('more-sheet')]) box.add
 /** A view's loading, empty and error states share one look. */
 function placeholder(box, kind, text) {
   clear(box)
-  box.append(el('p', kind === 'error' ? 'empty error-state' : kind === 'loading' ? 'empty loading' : 'empty', text))
+  if (kind === 'loading') {
+    // quiet grey bars in the shape of what is coming, with the words for screen readers
+    const sk = el('div', 'empty loading skeleton')
+    sk.setAttribute('role', 'status')
+    for (const w of ['w1', 'w2', 'w3']) sk.append(el('span', `sk ${w}`))
+    sk.append(el('span', 'sr', text))
+    box.append(sk)
+    return
+  }
+  box.append(el('p', kind === 'error' ? 'empty error-state' : 'empty', text))
 }
 const failed = (box, what) => () => { if (!box.querySelector(':not(.empty)')) placeholder(box, 'error', `Could not load ${what}. It tries again with the next update.`) }
 
@@ -227,7 +240,7 @@ function renderNow(n) {
   paused = n.paused
   nowAt = n.at
   markNow()
-  nextWakeAt = n.nextWakeAt
+  nextWakeAt = n.nextWakeAt; serverNow = n.at
   const isPaused = n.paused === true
   $('paused-state').textContent = isPaused ? 'Paused' : 'Running'
   $('paused-state').dataset.on = String(isPaused)
@@ -876,7 +889,10 @@ async function loadOrigins() {
     const li = el('li')
     li.dataset.node = b.id
     li.append(el('div', 'text' + (b.archived ? ' archived' : ''), b.text),
-      el('div', 'note', [`strength ${Number(b.strength).toFixed(2)}`, typeof b.sourceWake === 'number' ? `wake #${b.sourceWake}` : '', b.createdAt ? shortDate(b.createdAt) : ''].filter(Boolean).join(' \u00b7 ')))
+      el('div', 'note', [typeof b.sourceWake === 'number' ? `formed in wake #${b.sourceWake}` : '', b.createdAt ? shortDate(b.createdAt) : ''].filter(Boolean).join(', ')))
+    const bar = el('span', 'strength'); bar.style.setProperty('--s', String(Math.max(0, Math.min(1, Number(b.strength) || 0))))
+    bar.title = `strength ${Number(b.strength).toFixed(2)}`
+    li.append(bar)
     const btn = el('button', 'ghost trace', 'Where did this come from?')
     const ol = el('ol', 'origin'); ol.hidden = true
     btn.addEventListener('click', () => {
@@ -891,7 +907,7 @@ async function loadOrigins() {
   for (const p of data.projects) {
     const li = el('li', 'project')
     const head = el('div', 'lead-head')
-    head.append(el('span', 'tag' + (p.origin === 'prompted' ? ' prompted' : ''), p.origin === 'prompted' ? 'prompted' : 'its own'), el('span', 'note', [p.status, p.wakeId !== null ? `wake #${p.wakeId}` : '', shortDate(p.createdAt)].filter(Boolean).join(' \u00b7 ')))
+    head.append(el('span', 'tag' + (p.origin === 'prompted' ? ' prompted' : ''), p.origin === 'prompted' ? 'prompted by you' : 'its own idea'), el('span', 'note', [p.status, p.wakeId !== null ? `wake #${p.wakeId}` : '', shortDate(p.createdAt)].filter(Boolean).join(', ')))
     li.append(head, el('div', 'text', p.text))
     if (p.message) li.append(el('p', 'note', `After your message, ${shortDate(p.message.at)}:`), el('p', 'quote', p.message.text.length > 160 ? p.message.text.slice(0, 159) + '\u2026' : p.message.text))
     if (p.episode) li.append(el('p', 'note', `Its wake began with: ${p.episode.text}`))
@@ -902,7 +918,7 @@ async function loadOrigins() {
   for (const h of data.habits) {
     const li = el('li', 'habit')
     li.append(el('div', 'subject', h.key.replace(/^(cmd|tool):/, '')),
-      el('div', 'note', `first ${shortDate(h.firstAt)} \u00b7 ${h.days} days \u00b7 ${h.count} times`))
+      el('div', 'note', `first ${shortDate(h.firstAt)}, on ${plural(h.days, 'day')}, ${plural(h.count, 'time')} in all`))
     if (typeof h.firstWakeId === 'number') {
       const b = el('button', 'match', `First in wake #${h.firstWakeId}`)
       b.addEventListener('click', () => { openWake = h.firstWakeId; selectTab('timeline') })
@@ -916,6 +932,7 @@ async function loadOrigins() {
 // ---- talk
 let pending = []
 let nextWakeAt = null
+let serverNow = Date.now()
 async function loadMessages() {
   const data = await getJson('/api/messages')
   const ol = $('messages')
@@ -936,7 +953,7 @@ async function loadMessages() {
   for (const m of data.messages) bubble(m.direction, m.text, m.at, m.direction === 'in' ? (m.readAt ? { cls: 'read', text: 'Read' } : waiting) : null)
   for (const text of pending) bubble('in', text, null, waiting)
   $('talk-note').textContent = data.brain === 'ok' ? (data.messages.length || pending.length ? '' : 'Nothing said yet. Say hello below.') : 'The brain is not readable, so replies cannot be shown right now.'
-  $('talk-hint').textContent = nextWakeAt ? `Wren next wakes ${rel(nextWakeAt, Date.now())}, about ${clock(nextWakeAt)}. Enter sends, Shift+Enter starts a new line.` : 'Enter sends, Shift+Enter starts a new line.'
+  $('talk-hint').textContent = nextWakeAt ? `${nextWakeAt > serverNow ? `Wren next wakes ${rel(nextWakeAt, serverNow)}, about ${clock(nextWakeAt)}` : 'Wren reads this at its next wake'}. Enter sends, Shift+Enter starts a new line.` : 'Enter sends, Shift+Enter starts a new line.'
   if (atEnd) window.scrollTo({ top: document.documentElement.scrollHeight })
 }
 $('talk-text').addEventListener('keydown', (e) => {
@@ -984,7 +1001,7 @@ async function loadBackups() {
     input.type = 'radio'; input.name = 'backup'; input.value = b; input.checked = b === chosenBackup
     input.addEventListener('change', () => { chosenBackup = b; $('confirm').hidden = true })
     const text = el('span', 'backup-text')
-    text.append(el('b', '', at ? new Date(at).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : b), el('span', 'note', at ? `${rel(at, Date.now())}, ${b}` : b))
+    text.append(el('b', '', at ? new Date(at).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : b), el('span', 'note', at ? `${rel(at, serverNow)}, ${b}` : b))
     label.append(input, text)
     li.append(label)
     list.append(li)
@@ -992,7 +1009,7 @@ async function loadBackups() {
   $('backups-empty').hidden = backups.length > 0
   $('restore').disabled = !backups.length
   const newest = backups.length ? backupDate(backups[0]) : null
-  $('last-backup').textContent = newest ? `Last backup ${rel(newest, Date.now())}.` : 'No backups yet.'
+  $('last-backup').textContent = newest ? `Last backup ${rel(newest, serverNow)}.` : 'No backups yet.'
 }
 $('restore').addEventListener('click', () => {
   const at = backupDate(chosenBackup ?? '')

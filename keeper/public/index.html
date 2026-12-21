@@ -13,7 +13,7 @@
   <form id="login-form" class="login">
     <div class="being small" aria-hidden="true"><i></i><i></i><i></i></div>
     <h1>Observatory</h1>
-    <p class="login-sub">Look in on Wren.</p>
+    <p class="login-sub">Look in on Wren, the small mind on your Pi.</p>
     <label for="password">Password</label>
     <input id="password" type="password" autocomplete="current-password" required>
     <button type="submit" class="primary">Enter</button>
@@ -156,9 +156,11 @@
     <section id="tab-origins" class="view" role="tabpanel" aria-labelledby="t-origins" tabindex="-1" hidden>
       <header class="view-head"><h1>Origins</h1><p class="note lede">Where its opinions, projects and habits seem to have begun. Matching uses simple rules, so these are leads, not verdicts.</p></header>
       <p id="origins-note" class="note"></p>
-      <article class="panel"><h2>Opinions</h2><ol id="opinions" class="plain-list"></ol></article>
-      <article class="panel"><h2>Projects</h2><ol id="projects" class="plain-list"></ol></article>
-      <article class="panel"><h2>Habits</h2><ol id="habits" class="plain-list"></ol></article>
+      <div class="origins-grid">
+        <article class="panel"><div class="panel-head"><h2>Opinions</h2><span class="note">what it came to believe</span></div><ol id="opinions" class="plain-list origin-cards"></ol></article>
+        <article class="panel"><div class="panel-head"><h2>Projects</h2><span class="note">what it set out to do</span></div><ol id="projects" class="plain-list origin-cards"></ol></article>
+        <article class="panel habits-panel"><div class="panel-head"><h2>Habits</h2><span class="note">done on three or more days</span></div><ol id="habits" class="plain-list habit-list"></ol></article>
+      </div>
     </section>
 
     <section id="tab-talk" class="view" role="tabpanel" aria-labelledby="t-talk" tabindex="-1" hidden>
