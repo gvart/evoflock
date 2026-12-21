@@ -63,11 +63,13 @@ test('profiles: built-ins in plain words; make your own with "the whole part" an
     const m = await limits(page)
     await page.setViewportSize(WIDE)
     await open(page, w)
-    await expect(page.locator('#pf-list > li')).toHaveCount(3)
+    await expect(page.locator('#pf-list > li')).toHaveCount(4)
     await expect(card(page, 'steady')).toContainText('Sessions up to 1 h, rests up to 45 min.')
-    await expect(card(page, 'lively')).toContainText('the whole part')
+    await expect(card(page, 'restless')).toContainText('the whole part')
     await expect(card(page, 'steady')).toContainText('Used by one part of its day.')
     await expect(card(page, 'steady').getByRole('button', { name: /Delete/ })).toHaveCount(0) // built-ins stay
+    await expect(card(page, 'asleep')).toContainText('Sleeps through.')
+    await expect(card(page, 'asleep')).toContainText('never')
 
     await page.click('#pf-new')
     await page.click('#pf-ok')
@@ -76,8 +78,8 @@ test('profiles: built-ins in plain words; make your own with "the whole part" an
     await page.check('#pf-sess-whole')
     await page.check('#pf-rest-none')
     await page.click('#pf-ok')
-    await expect(page.locator('#pf-list > li')).toHaveCount(4)
-    const own = page.locator('#pf-list > li').nth(3)
+    await expect(page.locator('#pf-list > li')).toHaveCount(5)
+    const own = page.locator('#pf-list > li').nth(4)
     await expect(own).toContainText('Night owl')
     await expect(own).toContainText('Awake as long as the part lasts, rests as long as it likes.')
     await expect(own).toContainText('no limit')
@@ -96,7 +98,7 @@ test('profiles: built-ins in plain words; make your own with "the whole part" an
     expect(m.sent[0].set.profiles).toEqual([{ id: 'new-1', name: 'Night owl', maxSessionMinutes: 90, maxRestMinutes: null }])
     expect(m.sent[0].set.schedule).toEqual([{ start: '09:00', end: '18:00', profile: 'steady' }, { start: '18:00', end: '09:00', profile: 'new-1' }])
     // the helper names it; the page follows
-    await expect(page.locator('#pf-list [data-profile="own-1"]')).toContainText('Night owl')
+    await expect(page.locator('#pf-list [data-profile="p1"]')).toContainText('Night owl')
     await expect(part(page, 1)).toContainText('Night owl')
     await expect(page.locator('#sched-save')).toBeDisabled()
     expect(errors).toEqual([])
@@ -125,12 +127,12 @@ test('profiles: one in use cannot go without a replacement; an unused one just g
     await page.click('#pf-del-keep')
     await expect(card(page, 'own-7')).toHaveCount(1)
     await card(page, 'own-7').getByRole('button', { name: 'Delete Dozy' }).click()
-    await page.selectOption('#pf-del-to', 'quiet')
+    await page.selectOption('#pf-del-to', 'dozing')
     await page.click('#pf-del-go')
     await expect(card(page, 'own-7')).toHaveCount(0)
-    await expect(part(page, 1)).toContainText('Quiet')
+    await expect(part(page, 1)).toContainText('Dozing')
     await page.click('#sched-save')
-    await expect.poll(() => m.sent).toEqual([{ do: 'settings', set: { profiles: [], schedule: [{ start: '09:00', end: '18:00', profile: 'steady' }, { start: '18:00', end: '09:00', profile: 'quiet' }] } }])
+    await expect.poll(() => m.sent).toEqual([{ do: 'settings', set: { profiles: [], schedule: [{ start: '09:00', end: '18:00', profile: 'steady' }, { start: '18:00', end: '09:00', profile: 'dozing' }] } }])
   } finally { await w.close() }
 })
 
@@ -151,3 +153,17 @@ test('phone: the Limits tab fits at 390 without sideways scrolling', async ({ br
 })
 
 const part = (page: Page, i: number) => page.locator('#parts button').nth(i)
+
+test('its day: a part on Asleep sleeps through, on the chart and in words', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    const m = await limits(page)
+    await open(page, w)
+    await part(page, 1).click()
+    await page.locator('#pick [data-profile="asleep"]').click()
+    await expect(page.locator('#part-say')).toHaveText('18:00–09:00 · Asleep: sleeps through')
+    await expect(page.locator('#chart .chart-part[data-part="1"]').first()).toHaveClass(/is-asleep/)
+    await page.click('#sched-save')
+    await expect.poll(() => m.sent[0]?.set?.schedule?.[1]?.profile).toBe('asleep')
+  } finally { await w.close() }
+})

@@ -220,7 +220,6 @@ async function suNext() {
 
 // ---------------------------------------------------------------- the nursery
 const SPANS = [['A day', 1], ['A week', 7], ['30 days', 30], ['A year', 365], ['Choose the days', 'custom'], ['No end', null]]
-const REMOTE_NURSERY = false
 const nu = { step: 0, span: 2, days: 14, mode: 'with', runtime: 'container', host: null, newId: null, note: false, noteFrom: null, lives: [], busy: false, waiting: false }
 const untilDate = (d) => {
   const t = (S.now?.at ?? Date.now()) + d * DAY
@@ -314,11 +313,10 @@ function drawNursery() {
       const box = opt('Its own container on this computer', 'Recommended. Walled off from every other creature: its own home, accounts and Claude sign-in.', nu.runtime === 'container' && nu.host === null, () => { nu.runtime = 'container'; nu.host = null; drawNursery() })
       box.dataset.runtime = 'container'
       // the paired computers: a container or the bare slot on each, while it can be reached
-      // hidden until creating a creature on another computer is supported (phase 4)
-      const away = (REMOTE_NURSERY ? soc.hosts ?? [] : []).flatMap((h) => {
+      const away = (soc.hosts ?? []).flatMap((h) => {
         const on = h.status === 'online'
         if (!on && nu.host === h.id) { nu.host = null; nu.runtime = 'container' }
-        const taker = soc.creatures.find((c) => c.host === h.id && c.runtime === 'bare' && c.state !== 'dead')
+        const taker = soc.creatures.find((c) => c.host === h.id && c.runtime === 'bare' && c.state !== 'dead' && c.state !== 'empty')
         if (taker && nu.host === h.id && nu.runtime === 'bare') nu.runtime = 'container'
         const pick = (runtime) => () => { nu.runtime = runtime; nu.host = h.id; drawNursery() }
         const hb = opt(`Its own container on ${h.name}`, on ? 'Walled off on that computer, which you paired.' : `${h.name} can’t be reached right now.`, nu.host === h.id && nu.runtime === 'container', pick('container'))

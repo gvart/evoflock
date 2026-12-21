@@ -1278,3 +1278,5 @@ body.is-setup #main { padding: 0 !important; margin: 0 !important; max-width: no
   .q-grid { grid-template-columns: 1fr 1fr; }
   .pf-list { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 }
+.chart-part.is-asleep { height: 40%; background: var(--sleep); border-top-color: var(--night); color: var(--night); }
+.chart-part.is-asleep[aria-pressed="true"] { background: var(--sleep-hi); }

@@ -250,7 +250,7 @@ export function partsOf(settings) {
   const sched = settings?.schedule
   if (!Array.isArray(sched) || !sched.length) return []
   const m = (s) => { const [h, mm] = String(s).split(':').map(Number); return h * 60 + mm }
-  return sched.map((w) => ({ start: m(w.start), end: m(w.end), share: typeof w.share === 'number' ? Math.round(w.share * 100) : 100, maxRun: w.maxWakeMinutes ?? null, maxRest: w.maxRestMinutes ?? null }))
+  return sched.map((w) => ({ start: m(w.start), end: m(w.end), share: typeof w.share === 'number' ? Math.round(w.share * 100) : settings.profiles?.find((p) => p.id === w.profile)?.maxSessionMinutes === 0 ? 0 : 100, maxRun: w.maxWakeMinutes ?? null, maxRest: w.maxRestMinutes ?? null }))
 }
 function partAt(parts, minute) {
   return parts.find((p) => (p.end > p.start ? minute >= p.start && minute < p.end : minute >= p.start || minute < p.end)) ?? null

@@ -86,6 +86,7 @@ const profileOf = (id) => profiles.find((p) => p.id === id) ?? null
 /** "Steady: sessions up to 1 h, rests up to 45 min" */
 export function profileWords(p) {
   if (!p) return 'no profile'
+  if (p.maxSessionMinutes === 0) return 'sleeps through'
   const sess = p.maxSessionMinutes === null ? 'awake as long as the part lasts' : `sessions up to ${minWords(p.maxSessionMinutes)}`
   const rest = p.maxRestMinutes === null ? 'rests as long as it likes' : `rests up to ${minWords(p.maxRestMinutes)}`
   return `${sess}, ${rest}`
@@ -281,7 +282,7 @@ function draw() {
     const segs = p.start + len > DAY_MIN ? [[p.start, DAY_MIN], [0, p.start + len - DAY_MIN]] : [[p.start, p.start + len]]
     segs.forEach(([a, b], k) => {
       const pf = profileOf(p.profile)
-      const bar = el('button', `chart-part pf-${hueOf(p.profile)}`)
+      const bar = el('button', `chart-part pf-${hueOf(p.profile)}${pf?.maxSessionMinutes === 0 ? ' is-asleep' : ''}`)
       bar.type = 'button'
       bar.dataset.part = String(i)
       bar.dataset.profile = String(p.profile)
@@ -291,6 +292,7 @@ function draw() {
       bar.style.setProperty('left', `calc(${(a / DAY_MIN) * 100}% + 3px)`)
       bar.style.setProperty('width', `calc(${((b - a) / DAY_MIN) * 100}% - 6px)`)
       if ((b - a) >= 120 && pf) bar.append(el('span', '', pf.name))
+      else if (pf?.maxSessionMinutes === 0 && (b - a) >= 60) bar.append(el('span', '', '☾'))
       bar.addEventListener('click', () => { sel = i; draw() })
       chart.append(bar)
     })
@@ -434,7 +436,7 @@ function drawProfiles() {
     if (x.builtin) head.append(el('span', 'pf-tag', 'built in'))
     const used = parts.filter((q) => q.profile === x.id).length
     const nums = el('dl', 'pf-nums')
-    nums.append(el('dt', '', 'Awake at once'), el('dd', '', x.maxSessionMinutes === null ? 'the whole part' : minWords(x.maxSessionMinutes)), el('dt', '', 'Rest between'), el('dd', '', x.maxRestMinutes === null ? 'no limit' : `up to ${minWords(x.maxRestMinutes)}`))
+    nums.append(el('dt', '', 'Awake at once'), el('dd', '', x.maxSessionMinutes === null ? 'the whole part' : x.maxSessionMinutes === 0 ? 'never' : minWords(x.maxSessionMinutes)), el('dt', '', 'Rest between'), el('dd', '', x.maxRestMinutes === null ? 'no limit' : `up to ${minWords(x.maxRestMinutes)}`))
     li.append(head, el('p', 'pf-words t2', `${profileWords(x).replace(/^\w/, (c) => c.toUpperCase())}.`), nums, el('p', 'pf-use small t2', used ? `Used by ${used === 1 ? 'one part' : `${used} parts`} of its day.` : 'Not used yet.'))
     if (!x.builtin) {
       const row = el('div', 'pf-acts')
@@ -473,7 +475,7 @@ function submitForm() {
   const rest = $('pf-rest-none').checked ? null : Math.round(Number($('pf-rest').value))
   const bad = !name ? 'Give it a name.'
     : profiles.some((x) => x.id !== editing && x.name.toLowerCase() === name.toLowerCase()) ? 'There is already a profile with that name.'
-    : sess !== null && !(sess >= 5 && sess <= 1440) ? 'Awake at once must be 5 to 1440 minutes, or the whole part.'
+    : sess !== null && !(sess >= 1 && sess <= 1440) ? 'Awake at once must be 1 to 1440 minutes, or the whole part.'
     : rest !== null && !(rest >= 1 && rest <= 1440) ? 'A rest must be 1 to 1440 minutes, or no limit.' : null
   if (bad) { $('pf-err').textContent = bad; $('pf-err').hidden = false; return }
   const was = editing

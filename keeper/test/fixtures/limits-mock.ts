@@ -12,16 +12,17 @@ export type LimitsMock = {
   reply: { ok: boolean, error?: string } | null
 }
 export const BUILTINS: Profile[] = [
-  { id: 'quiet', name: 'Quiet', builtin: true, maxSessionMinutes: 20, maxRestMinutes: 180 },
+  { id: 'asleep', name: 'Asleep', builtin: true, maxSessionMinutes: 0, maxRestMinutes: null },
+  { id: 'dozing', name: 'Dozing', builtin: true, maxSessionMinutes: 20, maxRestMinutes: 180 },
   { id: 'steady', name: 'Steady', builtin: true, maxSessionMinutes: 60, maxRestMinutes: 45 },
-  { id: 'lively', name: 'Lively', builtin: true, maxSessionMinutes: null, maxRestMinutes: 5 },
+  { id: 'restless', name: 'Restless', builtin: true, maxSessionMinutes: null, maxRestMinutes: 5 },
 ]
 
 export async function limits(page: Page, m: Partial<LimitsMock> = {}): Promise<LimitsMock> {
   const st: LimitsMock = {
     quota: { fiveHour: 0.5, week: 0.3 },
     profiles: structuredClone(BUILTINS),
-    schedule: [{ start: '09:00', end: '18:00', profile: 'steady' }, { start: '18:00', end: '09:00', profile: 'quiet' }],
+    schedule: [{ start: '09:00', end: '18:00', profile: 'steady' }, { start: '18:00', end: '09:00', profile: 'dozing' }],
     sent: [], reply: null, ...m,
   }
   let ids = 0
@@ -50,7 +51,7 @@ export async function limits(page: Page, m: Partial<LimitsMock> = {}): Promise<L
     const map = new Map<string, string>()
     if (set.profiles) {
       st.profiles = [...st.profiles.filter((p) => p.builtin), ...set.profiles.map((p: Profile) => {
-        const id = !p.id || p.id.startsWith('new-') ? `own-${++ids}` : p.id
+        const id = !p.id || p.id.startsWith('new-') ? `p${++ids}` : p.id
         if (p.id) map.set(p.id, id)
         return { ...p, id, builtin: false }
       })]
