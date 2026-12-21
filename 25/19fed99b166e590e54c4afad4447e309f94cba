@@ -1,0 +1,23 @@
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_191e1925bd9b86 54-55,615,1271-1277,1295,1304-1317
+keeper/test/web-creatures.test.ts
+  s_4b96431d52a7fa::t_316c45f1a47d8b 91-108
+deploy/upgrade-host.sh
+  s_4b96431d52a7fa::t_be41bc11ece48d 112-121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "2519fed99b166e590e54c4afad4447e309f94cba",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

@@ -1,0 +1,43 @@
+keeper/test/board-server.test.ts
+  s_4b96431d52a7fa::t_f69ea54e0b856e 1-65
+keeper/test/board-tokens.test.ts
+  s_4b96431d52a7fa::t_e9c5c1762c0237 1-25
+deploy/systemd/keeper-board.service
+  s_4b96431d52a7fa::t_3429824ba86b07 1-22
+keeper/src/main-board.ts
+  s_4b96431d52a7fa::t_3429824ba86b07 1-34
+keeper/src/container.ts
+  s_4b96431d52a7fa::t_fa336374129a55 6,49-50,115-119
+keeper/test/fixtures/container.ts
+  s_4b96431d52a7fa::t_fa336374129a55 42
+keeper/src/board-server.ts
+  s_4b96431d52a7fa::t_0aac4255870bdc 1-106
+keeper/test/container.test.ts
+  s_4b96431d52a7fa::t_fa336374129a55 92-93
+keeper/src/main-helper.ts
+  s_4b96431d52a7fa::t_3429824ba86b07 13,141,158,209-215
+deploy/upgrade-host.sh
+  s_4b96431d52a7fa::t_50efbd85f97e55 35,100
+deploy/update-keeper.sh
+  s_4b96431d52a7fa::t_50efbd85f97e55 26-31
+keeper/src/board-tokens.ts
+  s_4b96431d52a7fa::t_e9c5c1762c0237 1-35
+deploy/container/firewall.nft
+  s_4b96431d52a7fa::t_50efbd85f97e55 3,11-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "a8ac80704288be4274d71d550b7f46a99edcbba6",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

@@ -1,0 +1,31 @@
+engine/test/lifecycle.test.ts
+  s_4b96431d52a7fa::t_239b584d522c44 1,26,51,170-195
+engine/test/board.test.ts
+  s_4b96431d52a7fa::t_821f2b6f16a7df 1-106
+engine/src/board.ts
+  s_4b96431d52a7fa::t_8d695956b28d51 1-54
+engine/src/context.ts
+  s_4b96431d52a7fa::t_0622a1e5e21721 1,17,47
+engine/src/life.ts
+  s_4b96431d52a7fa::t_230081d96296f0 24,73-74,133,288-289,335,416
+engine/src/main.ts
+  s_4b96431d52a7fa::t_3f7479a375f418 1,60-61,72,102
+engine/src/selftools.ts
+  s_4b96431d52a7fa::t_24111ff6c726ab 1,42,228,232-270,281
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "53b551940c775fa6e62b0c71658205268ef6689f",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
