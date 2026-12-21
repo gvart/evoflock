@@ -72,7 +72,9 @@ test('its engine is cloned and installed in a throwaway container as its own uid
   await host.ops(e.id).freshEngine(p.engine)
   const c = calls.find((x) => x.args[0] === 'run' && x.args.includes('--rm'))!.args.join(' ')
   assert.ok(c.includes('--user 60002:60002'), c)
-  assert.ok(c.includes(`:/tmp/engine.bundle:ro`), c)
+  // from its own copy: the kept bundle is readable by the keeper alone, and the copy is gone afterwards
+  assert.ok(c.includes(`${join(p.home, '.engine.bundle')}:/tmp/engine.bundle:ro`), c)
+  assert.equal(existsSync(join(p.home, '.engine.bundle')), false)
   assert.ok(c.includes('git clone -q -b main /tmp/engine.bundle /home/creature/engine'), c)
   assert.ok(c.includes('npm ci --omit=dev'), c)
   // on its own network and as bare as its living container: what its package.json runs reaches only the internet

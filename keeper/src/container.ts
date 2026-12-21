@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { chmodSync, chownSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, chownSync, copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathsOf, readRegistry, updateEntry, type CreatureEntry, type CreaturePaths, type Roots } from './creatures.ts'
 import type { LifeOps } from './lifecycle.ts'
@@ -133,10 +133,19 @@ export function containerHost(o: ContainerHostOptions) {
         if (dir !== p.engine) throw new Error('the engine lives in the creature home')
         const { uid } = e()
         ensureNetwork(p)
-        await o.runner.runAsync([
-          'run', '--rm', '--user', `${uid}:${uid}`, ...BARE, '--network', p.network, '-e', `HOME=${HOME}`, '-v', `${p.home}:${HOME}`, '-v', `${o.bundle}:${BUNDLE_AT}:ro`, o.image,
-          'sh', '-c', `git clone -q -b main ${BUNDLE_AT} ${HOME}/engine && git -C ${HOME}/engine remote remove origin && cd ${HOME}/engine && npm ci --omit=dev --no-audit --no-fund`,
-        ], { timeout: 900_000 })
+        // the kept bundle is the keeper's alone: the creature clones from its own copy, gone when done
+        const copy = join(p.home, '.engine.bundle')
+        mkdirSync(p.home, { recursive: true })
+        copyFileSync(o.bundle, copy)
+        try { chownSync(copy, uid, uid) } catch { /* only root can */ }
+        try {
+          await o.runner.runAsync([
+            'run', '--rm', '--user', `${uid}:${uid}`, ...BARE, '--network', p.network, '-e', `HOME=${HOME}`, '-v', `${p.home}:${HOME}`, '-v', `${copy}:${BUNDLE_AT}:ro`, o.image,
+            'sh', '-c', `git clone -q -b main ${BUNDLE_AT} ${HOME}/engine && git -C ${HOME}/engine remote remove origin && cd ${HOME}/engine && npm ci --omit=dev --no-audit --no-fund`,
+          ], { timeout: 900_000 })
+        } finally {
+          rmSync(copy, { force: true })
+        }
       },
       creatureDir: (dir) => {
         mkdirSync(dir, { recursive: true })
