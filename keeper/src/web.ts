@@ -284,7 +284,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
   let full: { from: { seq: number; hash: string } | undefined; startedAt: number } | null = null
   let lastFullAt = 0
   let habitCache: { at: number; seq: number; habits: Habit[]; capped: boolean } | null = null
-  type Marked = Lead & { related: boolean; alert: 'high' | 'normal' | 'low' }
+  type Marked = Lead & { related: boolean; alert: 'high' | 'normal' | 'low'; task?: string }
   const leadCache = new Map<number, { at: number; seq: number; from: number; to: number; leads: Marked[]; capped: boolean; purpose: Map<number, string[]>; wakeInfo: Map<number, Row> }>()
 
   const json = (res: ServerResponse, status: number, body: unknown) => {
@@ -376,7 +376,8 @@ export function startWeb(o: WebOptions): Promise<Web> {
     const purposeful = new Set(purpose.keys())
     const leads = found.map((l) => {
       const related = relate(l, purposeful)
-      return { ...l, related, alert: related ? 'low' as const : l.highlight ? 'high' as const : 'normal' as const }
+      const task = l.wakeId === null ? undefined : purpose.get(l.wakeId)?.[0]
+      return { ...l, related, alert: related ? 'low' as const : l.highlight ? 'high' as const : 'normal' as const, ...(task ? { task } : {}) }
     })
     const ids = [...new Set(leads.flatMap((l) => (l.wakeId === null ? [] : [l.wakeId])))]
     const wakeInfo = (ids.length ? brain((db) => new Map((db.prepare(`SELECT id, started_at AS startedAt, note, ${hasTitle(db) ? 'title' : 'NULL AS title'} FROM wakes WHERE id IN (${marks(ids.length)})`).all(...ids) as Row[]).map((w) => [w.id as number, w]))) : null) ?? new Map<number, Row>()
@@ -718,12 +719,12 @@ export function startWeb(o: WebOptions): Promise<Web> {
     endTries.push(now())
     let body: unknown
     try { body = await readBody(req) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
-    const c: Command = { do: 'creature-end', confirmName: obj(body).confirmName as string }
+    const c: Command = { do: 'creature-end', confirmName: obj(body).name as string }
     let r: Result
     try { r = await o.send(c) } catch (err) { r = { ok: false, error: (err as Error).message } }
     try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: c.do, ok: r.ok, ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
     if (r.ok) return json(res, 200, { ok: true, lifeId: r.lifeId })
-    return json(res, /nobody lives here|birth is running/.test(r.error ?? '') ? 409 : 400, { ok: false, error: r.error ?? 'the helper failed' })
+    return json(res, 409, { ok: false, error: r.error ?? 'the helper failed' })
   }
   const claudeView = (st: ClaudeStatus | null) => {
     const v = st ?? { state: 'not-connected', kind: null, checkedAt: null }

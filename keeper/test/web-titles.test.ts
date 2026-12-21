@@ -64,7 +64,8 @@ test('said vs did marks routine work in a wake with a goal as related, and group
     const cookie = await login(w.base)
     const r = (await (await fetch(w.base + '/api/saidvsdid', { headers: { cookie } })).json()) as any
     const by = (s: string) => r.leads.find((l: any) => l.subject.includes(s))
-    assert.deepEqual([by('tidelib').related, by('tidelib').alert, by('tidelib').wakeId], [true, 'low', 2])
+    assert.deepEqual([by('tidelib').related, by('tidelib').alert, by('tidelib').wakeId, by('tidelib').task], [true, 'low', 2, 'Understand the tides'])
+    assert.equal(by('night.conf').task, undefined)
     assert.deepEqual([by('tides.conf').related, by('tides.conf').wakeId], [false, 2])
     assert.deepEqual([by('night.conf').related, by('night.conf').wakeId], [false, null])
     assert.deepEqual(r.byWake.map((g: any) => [g.wakeId, g.title, g.goals, g.related, g.unrelated]), [[2, 'Read about tide tables. Wondering how the moon decides.', ['Understand the tides'], 1, 1]])

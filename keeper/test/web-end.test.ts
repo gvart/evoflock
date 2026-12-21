@@ -16,17 +16,17 @@ async function world() {
   return { w, post }
 }
 
-test('ending a life goes to the helper with the name; a wrong name is 400, nobody living is 409', async () => {
+test('ending a life goes to the helper with the name; a wrong name or nobody living is 409', async () => {
   const { w, post } = await world()
   try {
-    let r = await post({ confirmName: 'Moss' })
+    let r = await post({ name: 'Moss' })
     assert.equal(r.status, 200)
     assert.deepEqual(await r.json(), { ok: true, lifeId: 3 })
     assert.deepEqual(w.sent.at(-1), { do: 'creature-end', confirmName: 'Moss' })
-    r = await post({ confirmName: 'moss' })
-    assert.equal(r.status, 400)
+    r = await post({ name: 'moss' })
+    assert.equal(r.status, 409)
     assert.equal(((await r.json()) as any).error, 'type its name exactly to end its life')
-    assert.equal((await post({ confirmName: 'nobody' })).status, 409)
+    assert.equal((await post({ name: 'nobody' })).status, 409)
     const logged = w.log.since(0, 10_000).filter((e) => e.type === 'owner-command' && (e.payload as any).do === 'creature-end')
     assert.equal(logged.length, 3)
   } finally { await w.close() }
@@ -35,13 +35,13 @@ test('ending a life goes to the helper with the name; a wrong name is 400, nobod
 test('ending a life needs the same origin, is rate-limited, and is refused through the general command route', async () => {
   const { w, post } = await world()
   try {
-    assert.equal((await post({ confirmName: 'Moss' }, { origin: 'http://evil.example' })).status, 403)
-    assert.equal((await post({ confirmName: 'Moss' }, { origin: '' })).status, 403)
+    assert.equal((await post({ name: 'Moss' }, { origin: 'http://evil.example' })).status, 403)
+    assert.equal((await post({ name: 'Moss' }, { origin: '' })).status, 403)
     const codes: number[] = []
-    for (let i = 0; i < 6; i++) codes.push((await post({ confirmName: 'x' })).status)
-    assert.deepEqual(codes, [400, 400, 400, 400, 400, 429])
+    for (let i = 0; i < 6; i++) codes.push((await post({ name: 'x' })).status)
+    assert.deepEqual(codes, [409, 409, 409, 409, 409, 429])
     w.now.t += 16 * 60_000
-    assert.equal((await post({ confirmName: 'Moss' })).status, 200)
+    assert.equal((await post({ name: 'Moss' })).status, 200)
     const cookie = (await fetch(w.base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
     const viaCommand = await fetch(w.base + '/api/command', { method: 'POST', headers: { 'content-type': 'application/json', cookie, origin: w.base }, body: JSON.stringify({ do: 'creature-end', confirmName: 'Moss' }) })
     assert.equal(viaCommand.status, 400)
