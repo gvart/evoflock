@@ -145,4 +145,17 @@ export const MIGRATIONS: string[] = [
     archived_links INTEGER NOT NULL DEFAULT 0
   );
   `,
+  `
+  CREATE TABLE goal_steps (
+    id INTEGER PRIMARY KEY,
+    goal_id INTEGER NOT NULL REFERENCES goals(id),
+    text TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','done','dropped')),
+    created_at INTEGER NOT NULL,
+    done_at INTEGER,
+    done_wake INTEGER REFERENCES wakes(id),
+    source_wake INTEGER REFERENCES wakes(id)
+  );
+  CREATE INDEX goal_steps_goal ON goal_steps(goal_id);
+  `,
 ];

@@ -187,6 +187,32 @@ function parseJson(t: string | null): unknown {
 }
 
 /** A v3 brain has the memory-history columns and tables. A v2 brain answers "unavailable" for them. */
+export type GoalStep = { id: number; text: string; status: string; createdAt: number; doneAt: number | null; doneWake: number | null }
+export type GoalView = {
+  id: number; text: string; status: string; createdAt: number; updatedAt: number | null; lastTouched: number
+  steps: GoalStep[]; progress: { done: number; total: number }; lastStepDoneAt: number | null
+}
+/** Goals, most recently touched first, each with its steps and progress (dropped steps do not count). A brain from
+ *  before steps existed gives every goal no steps. */
+export function goalsWithSteps(db: DatabaseSync, limit: number): GoalView[] {
+  const goals = db.prepare(`SELECT id, substr(text, 1, ${VOICE_CAP}) AS text, status, created_at AS createdAt, updated_at AS updatedAt, COALESCE(updated_at, created_at) AS lastTouched FROM goals ORDER BY lastTouched DESC, id DESC LIMIT ?`)
+    .all(limit) as Omit<GoalView, 'steps' | 'progress' | 'lastStepDoneAt'>[]
+  const steps = new Map<number, GoalStep[]>()
+  if (goals.length) {
+    try {
+      const rows = db.prepare(`SELECT id, goal_id AS goalId, substr(text, 1, ${VOICE_CAP}) AS text, status, created_at AS createdAt, done_at AS doneAt, done_wake AS doneWake FROM goal_steps WHERE goal_id IN (${goals.map(() => '?').join(',')}) ORDER BY id`)
+        .all(...goals.map((g) => g.id)) as (GoalStep & { goalId: number })[]
+      for (const { goalId, ...st } of rows) steps.set(goalId, [...(steps.get(goalId) ?? []), { ...st }])
+    } catch { /* no goal_steps table yet */ }
+  }
+  return goals.map((g) => {
+    const st = steps.get(g.id) ?? []
+    const live = st.filter((x) => x.status !== 'dropped')
+    const doneAts = st.filter((x) => x.status === 'done' && x.doneAt !== null).map((x) => x.doneAt!)
+    return { ...g, steps: st, progress: { done: live.filter((x) => x.status === 'done').length, total: live.length }, lastStepDoneAt: doneAts.length ? Math.max(...doneAts) : null }
+  })
+}
+
 function isV3(db: DatabaseSync): boolean {
   const n = db.prepare("SELECT count(*) AS n FROM pragma_table_info('nodes') WHERE name = 'archived_at'").get() as { n: number }
   const t = db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('derived_from','revisions','changes','identity')").get() as { n: number }
@@ -443,7 +469,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
       const goal = row(`SELECT substr(text, 1, ${VOICE_CAP}) AS text, created_at AS createdAt FROM goals WHERE status = 'active' ORDER BY created_at DESC, id DESC LIMIT 1`) ?? null
       const message = row(`SELECT direction, substr(text, 1, ${VOICE_CAP}) AS text, at, read_at AS readAt FROM messages ORDER BY id DESC LIMIT 1`) ?? null
       return {
-        day, goal, message,
+        day, goal, message, goals: goalsWithSteps(db, TODAY_PROJECTS),
         mood: row('SELECT at, label, intensity, note, valence, arousal FROM mood ORDER BY at DESC, id DESC LIMIT 1') ?? null,
         wake: row('SELECT id, reason, started_at AS startedAt, ended_at AS endedAt, status, cost_usd AS costUsd, note FROM wakes ORDER BY id DESC LIMIT 1') ?? null,
         nextWakeAt: (next?.nextWakeAt as number | undefined) ?? null,
@@ -465,7 +491,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
       mood: b?.mood ?? null, wake: b?.wake ?? null, nextWakeAt: b?.nextWakeAt ?? null,
       energy: b?.energy ?? null,
       day: b?.day ?? [],
-      goal: b?.goal ?? null, message: b?.message ?? null, voice: voiceNow(),
+      goal: b?.goal ?? null, goals: b?.goals ?? [], message: b?.message ?? null, voice: voiceNow(),
       activity: {
         lifecycle: lifecycle ? { type: lifecycle.type, at: lifecycle.at, wakeId: lifecycle.wakeId } : null,
         decision: decision ? { at: decision.at, ...obj(decision.payload) } : null,
@@ -482,8 +508,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
   function todayView() {
     type W = { id: number; reason: string; started_at: number; ended_at: number | null; status: string; note: string | null }
     const b = brain((db) => {
-      const projects = (db.prepare(`SELECT id, substr(text, 1, ${VOICE_CAP}) AS text, status, COALESCE(updated_at, created_at) AS lastTouched FROM goals ORDER BY lastTouched DESC, id DESC LIMIT ?`)
-        .all(TODAY_PROJECTS) as { id: number; text: string; status: string; lastTouched: number }[]).map((r) => ({ ...r }))
+      const projects = goalsWithSteps(db, TODAY_PROJECTS)
       const goalText = new Map((db.prepare('SELECT id, text FROM goals').all() as { id: number; text: string }[]).map((g) => [g.id, g.text]))
       const wakes = db.prepare("SELECT id, reason, started_at, ended_at, status, note FROM wakes WHERE COALESCE(kind, 'wake') = 'wake' AND (started_at >= ? OR ended_at IS NULL OR ended_at >= ?) ORDER BY id DESC LIMIT ?")
         .all(now() - DAY, now() - DAY, DAY_WAKES) as W[]

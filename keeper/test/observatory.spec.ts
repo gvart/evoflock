@@ -1174,18 +1174,35 @@ test('on a phone, the bottom bar never covers the last control of a page', async
   } finally { await w.close() }
 })
 
-test('Now shows Today: projects and what each wake did, in plain sentences', async ({ page }) => {
+test('Now shows Today: the main goal with its steps and progress, other projects, and what each wake did', async ({ page }) => {
   const w = await makeWorld()
   seedToday(w)
   try {
     await page.clock.setFixedTime(T0)
     await open(page, w)
-    const projects = page.locator('#projects > li')
-    await expect(projects).toHaveCount(2)
-    await expect(projects.first()).toContainText('Build a tide clock page')
-    await expect(projects.first()).toContainText('done')
-    await expect(projects.nth(1)).toContainText('Understand the tides')
-    await expect(projects.nth(1)).toContainText('working on it')
+    // the main goal: the active one touched last, with progress and its steps
+    const main = page.locator('#main-goal')
+    await expect(main).toContainText('Understand the tides')
+    await expect(main.locator('.meter-label')).toHaveText('2 of 4 steps')
+    await expect(main.locator('.meter-value')).toHaveText('50%')
+    await expect(main.locator('.steps li')).toHaveCount(4) // the dropped step is not listed
+    await expect(main.locator('.steps li[data-status="done"]')).toHaveCount(2)
+    await expect(main.locator('.steps li').nth(2)).toHaveAttribute('data-status', 'pending')
+    await expect(main.locator('.steps li').first()).toContainText('wake #2')
+    await expect(main).toContainText('Last step done 2 h ago.')
+    // other projects compact, done ones folded away
+    await expect(page.locator('#now-projects > li')).toHaveCount(1)
+    await expect(page.locator('#now-projects > li').first()).toContainText('Learn the constellations')
+    await expect(page.locator('#now-projects > li').first()).toContainText('no steps yet')
+    await expect(page.locator('#done-sum')).toHaveText('1 done project')
+    await expect(page.locator('#done-list > li').first()).toBeHidden()
+    await page.click('#done-sum')
+    await expect(page.locator('#done-list > li').first()).toContainText('Build a tide clock page')
+    await expect(page.locator('#done-list > li').first()).toContainText('1/1')
+    // a step links to the wake it was done in
+    await main.locator('.steps li').first().getByRole('button').click()
+    await expect(page.locator('#tab-timeline')).toBeVisible()
+    await page.locator('.tabs button[data-tab="now"]').click()
     await expect(page.locator('#today-wakes > li')).toHaveCount(3)
     const two = page.locator('#today-wakes > li[data-wake="2"]')
     await expect(two).toContainText('awake 12 min')

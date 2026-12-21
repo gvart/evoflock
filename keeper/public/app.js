@@ -417,18 +417,67 @@ function wakeSentence(w) {
   const last = parts.pop()
   return `It ${parts.length ? `${parts.join(', ')} and ${last}` : last}.`
 }
-function renderToday(t, now) {
-  const pl = $('projects'), wl = $('today-wakes')
-  clear(pl); clear(wl)
-  if (t.brain !== 'ok') { pl.append(el('li', 'empty', 'Its memory cannot be read right now.')); return }
-  if (!t.projects.length) pl.append(el('li', 'empty', 'No projects yet. They appear when Wren sets itself a goal.'))
-  for (const p of t.projects) {
+const stepsSaid = (p) => (p.progress.total ? `${p.progress.done} of ${p.progress.total} steps` : 'no steps yet')
+function stepList(p) {
+  const ul = el('ul', 'steps')
+  for (const st of p.steps.filter((x) => x.status !== 'dropped')) {
     const li = el('li')
-    const head = el('div', 'did', p.text)
-    head.append(el('span', 'tag project-status', p.status === 'active' ? 'working on it' : p.status === 'done' ? 'done' : 'dropped'))
-    li.append(head, el('div', 'when', `Last touched ${rel(p.lastTouched, now)}.`))
-    pl.append(li)
+    li.dataset.status = st.status
+    li.append(el('span', '', st.text))
+    if (st.status === 'done' && st.doneWake !== null) {
+      const b = el('button', 'link', `wake #${st.doneWake}`)
+      b.type = 'button'
+      b.setAttribute('aria-label', `Done in wake #${st.doneWake}. Open it.`)
+      b.addEventListener('click', () => { openWake = st.doneWake; selectTab('timeline') })
+      li.append(b)
+    }
+    ul.append(li)
   }
+  return ul
+}
+function projectRow(p, now) {
+  const li = el('li')
+  li.dataset.goal = p.id
+  const row = el('div', 'project-row')
+  row.append(el('span', 'did', p.text), el('span', 'frac', p.progress.total ? `${p.progress.done}/${p.progress.total}` : 'no steps yet'))
+  li.append(row, el('div', 'when', `${p.status === 'dropped' ? 'Dropped' : 'Last touched'} ${rel(p.lastTouched, now)}.`))
+  return li
+}
+function renderProjects(projects, now) {
+  const main = $('main-goal'), pl = $('now-projects'), done = $('done-list')
+  clear(main); clear(pl); clear(done)
+  const lead = projects.find((p) => p.status === 'active')
+  if (!projects.length) main.append(el('p', 'empty', 'No projects yet. They appear when Wren sets itself a goal.'))
+  else if (!lead) main.append(el('p', 'note', 'No project in progress.'))
+  if (lead) {
+    main.dataset.goal = lead.id
+    main.append(el('p', 'voice-title', lead.text))
+    const m = el('div', 'meter')
+    m.dataset.level = 'ok'
+    const head = el('div', 'meter-head')
+    head.append(el('span', 'meter-label', stepsSaid(lead)), el('b', 'meter-value', lead.progress.total ? pct(lead.progress.done / lead.progress.total) : '\u2014'))
+    const bar = el('div', 'meter-bar')
+    const fill = el('i', 'meter-fill')
+    pos(fill, '--v', lead.progress.total ? lead.progress.done / lead.progress.total : 0)
+    bar.append(fill)
+    bar.setAttribute('role', 'img')
+    bar.setAttribute('aria-label', stepsSaid(lead))
+    m.append(head, bar)
+    main.append(m)
+    if (lead.progress.total) main.append(stepList(lead))
+    main.append(el('p', 'when', lead.lastStepDoneAt ? `Last step done ${rel(lead.lastStepDoneAt, now)}.` : lead.progress.total ? 'No step done yet.' : 'It has not broken this into steps yet.'))
+  }
+  for (const p of projects) if (p !== lead && p.status !== 'done') pl.append(projectRow(p, now))
+  const finished = projects.filter((p) => p.status === 'done')
+  for (const p of finished) done.append(projectRow(p, now))
+  $('done-projects').hidden = !finished.length
+  $('done-sum').textContent = `${plural(finished.length, 'done project')}`
+}
+function renderToday(t, now) {
+  const wl = $('today-wakes')
+  clear(wl)
+  if (t.brain !== 'ok') { clear($('main-goal')); clear($('now-projects')); $('main-goal').append(el('p', 'empty', 'Its memory cannot be read right now.')); return }
+  renderProjects(t.projects, now)
   if (!t.wakes.length) wl.append(el('li', 'empty', 'No wakes in the last day.'))
   for (const w of t.wakes) {
     const li = el('li')

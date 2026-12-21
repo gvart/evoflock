@@ -1024,3 +1024,18 @@ input::placeholder, textarea::placeholder { color: color-mix(in oklab, var(--tex
 .today-list .own { font-family: var(--serif); color: var(--text); margin-top: var(--s-1); }
 .today-list .files { color: var(--text-2); font-size: var(--t-sm); margin-top: var(--s-1); }
 .project-status { margin-left: var(--s-2); }
+
+/* the main goal: progress and its steps; other projects compact; done ones folded */
+.main-goal { padding-bottom: var(--s-4); }
+.main-goal .meter { margin-top: var(--s-3); }
+.main-goal .meter-bar { margin-top: var(--s-2); }
+.steps { list-style: none; margin: var(--s-3) 0 0; padding: 0; }
+.steps li { display: flex; gap: var(--s-2); align-items: baseline; padding: 3px 0; color: var(--text); overflow-wrap: anywhere; }
+.steps li::before { content: '\25CB'; flex: none; width: 1.2em; color: var(--text-3); }
+.steps li[data-status="done"] { color: var(--text-2); }
+.steps li[data-status="done"]::before { content: '\2713'; color: var(--ok); }
+.steps .link { margin-left: auto; font-size: var(--t-sm); white-space: nowrap; }
+.project-row { display: flex; gap: var(--s-3); align-items: baseline; justify-content: space-between; }
+.project-row .frac { color: var(--text-2); font-size: var(--t-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.done-projects { margin-top: var(--s-2); }
+.done-projects summary { cursor: pointer; color: var(--text-2); font-size: var(--t-sm); padding: var(--s-2) 0; }

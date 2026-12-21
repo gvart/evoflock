@@ -232,6 +232,16 @@ export function seedLeads(w: World, extraArgv: string[][] = []): void {
 export function seedToday(w: World): void {
   const db = w.brain()
   db.prepare("INSERT INTO goals (text, status, created_at, updated_at, source_wake, reason, notes) VALUES ('Build a tide clock page', 'done', ?, ?, 2, 'to see it', '')").run(T0 - 119 * MIN, T0 - 109 * MIN)
+  db.prepare("INSERT INTO goals (text, status, created_at, updated_at, source_wake, reason, notes) VALUES ('Learn the constellations', 'active', ?, ?, 1, 'night sky', '')").run(T0 - 290 * MIN, T0 - 290 * MIN)
+  // the tides goal (1) in steps: two done in wake 2, one dropped, two to go
+  const step = db.prepare('INSERT INTO goal_steps (goal_id, text, status, created_at, done_at, done_wake) VALUES (?, ?, ?, ?, ?, ?)')
+  step.run(1, 'Read a tide table', 'done', T0 - 115 * MIN, T0 - 113 * MIN, 2)
+  step.run(1, 'Find the moon column', 'done', T0 - 115 * MIN, T0 - 111 * MIN, 2)
+  step.run(1, 'Ask a sailor', 'dropped', T0 - 115 * MIN, null, null)
+  step.run(1, 'Draw a tide clock', 'pending', T0 - 115 * MIN, null, null)
+  step.run(1, 'Predict tomorrow', 'pending', T0 - 115 * MIN, null, null)
+  step.run(2, 'Write the page', 'done', T0 - 118 * MIN, T0 - 110 * MIN, 2)
+  db.prepare('UPDATE goals SET updated_at = ? WHERE id = 1').run(T0 - 111 * MIN)
   db.close()
   const c = (at: number, name: string, input: unknown) => w.log.append({ at, wakeId: 2, source: 'creature', type: 'model-tool_call', payload: { type: 'tool_call', name, input } })
   c(T0 - 115 * MIN, 'mcp__self__set_goal', { text: 'Build a tide clock page', reason: 'to see it' })

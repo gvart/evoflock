@@ -1056,3 +1056,38 @@ test('today still answers when brain.db is missing', async () => {
     assert.deepEqual(t, { brain: 'unavailable', projects: [], wakes: [], at: T0 })
   } finally { await w.close() }
 })
+
+test('today and now carry goals with their steps, progress and when the last step was done', async () => {
+  const w = await makeWorld()
+  try {
+    const db = w.brain()
+    const step = db.prepare('INSERT INTO goal_steps (goal_id, text, status, created_at, done_at, done_wake) VALUES (1, ?, ?, ?, ?, ?)')
+    step.run('read a tide table', 'done', T0 - 115 * MIN_, T0 - 112 * MIN_, 2)
+    step.run('find the moon column', 'done', T0 - 115 * MIN_, T0 - 111 * MIN_, 2)
+    step.run('an old idea', 'dropped', T0 - 115 * MIN_, null, null)
+    step.run('draw a tide clock', 'pending', T0 - 115 * MIN_, null, null)
+    db.close()
+    const cookie = await login(w)
+    const t = await (await get(w, '/api/today', cookie)).json() as any
+    const g = t.projects.find((p: any) => p.text === 'Understand the tides')
+    assert.deepEqual(g.progress, { done: 2, total: 3 })
+    assert.equal(g.lastStepDoneAt, T0 - 111 * MIN_)
+    assert.deepEqual(g.steps.map((s: any) => [s.text, s.status, s.doneWake]), [
+      ['read a tide table', 'done', 2], ['find the moon column', 'done', 2], ['an old idea', 'dropped', null], ['draw a tide clock', 'pending', null],
+    ])
+    assert.equal(g.createdAt, T0 - 115 * MIN_)
+    const n = await (await get(w, '/api/now', cookie)).json() as any
+    assert.deepEqual(n.goals.find((p: any) => p.id === g.id).progress, { done: 2, total: 3 })
+  } finally { await w.close() }
+})
+
+test('a brain from before steps gives goals no steps', async () => {
+  const w = await makeWorld()
+  try {
+    const db = w.brain(); db.exec('DROP TABLE goal_steps'); db.close()
+    const cookie = await login(w)
+    const t = await (await get(w, '/api/today', cookie)).json() as any
+    assert.deepEqual(t.projects[0].steps, [])
+    assert.deepEqual(t.projects[0].progress, { done: 0, total: 0 })
+  } finally { await w.close() }
+})
