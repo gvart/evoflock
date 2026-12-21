@@ -107,3 +107,13 @@ test('the status reaches the Pi on the next pull', async () => {
   const state = JSON.parse(readFileSync(join(s.eventsDb, '..', 'state.json'), 'utf8'))
   assert.equal(state.status, 'rewritten')
 })
+
+test('a failed fetch keeps the last verdict for the next pull', async () => {
+  const { s, o } = setup(25)
+  await pull(o)
+  s.eventsDb = pi(25, 5)
+  await pull(o)
+  await assert.rejects(pull({ ...o, fetch: async () => { throw new Error('ssh timed out') } }))
+  await pull(o)
+  assert.equal(s.requests.at(-1), 'pull 25 rewritten 25')
+})

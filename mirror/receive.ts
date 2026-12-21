@@ -73,9 +73,10 @@ export async function pull(o: { db: string; fetch: Fetch; now: () => number; ale
       if (end.head < expected - 1) { status = 'rewritten'; faultSeq = expected - 1; break } // the Pi's history is shorter than the mirror's
       if (!end.more || good.length === 0) break
     }
-  } finally {
+    // only a finished run records a verdict, so a failed fetch never turns a fault back into ok
     db.prepare('INSERT OR REPLACE INTO meta (id, status, at) VALUES (1, ?, ?)').run(status, o.now())
     final = headOf().seq
+  } finally {
     db.close()
   }
   if (status !== 'ok') {
