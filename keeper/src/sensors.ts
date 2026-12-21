@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, renameSync, statfsSync, unlinkSync, type Dirent } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, statfsSync, unlinkSync, type Dirent } from 'node:fs'
 import { join } from 'node:path'
 import type { Now } from './clock.ts'
 import type { SensorState } from './sensor-state.ts'
@@ -77,11 +77,13 @@ class ConnSensor {
   }
 }
 
-// Transient and system-run units. Matched by exact shape, never by a prefix the creature could pick
-// (it is root: `keeper-` or `systemd-` in a name proves nothing). Our own units are exact names.
-const TRANSIENT = [/^run-[ur]?[0-9a-f]+\.service$/, /^user@\d+\.service$/, /^user-runtime-dir@\d+\.service$/, /^session-\d+\.scope$/, /\.scope$/]
+// System units that are never worth an event. Matched by exact shape, never by a prefix the creature could pick
+// (it is root: `keeper-` or `systemd-` in a name proves nothing). `run-uN.service` is skipped only when systemd
+// says the unit is transient; our own units are exact names and are tracked by their ExecStart instead.
+const TRANSIENT = [/^user@\d+\.service$/, /^user-runtime-dir@\d+\.service$/, /^session-\d+\.scope$/, /\.scope$/]
+const RUN_UNIT = /^run-u\d+\.service$/
 const OWN_UNITS = new Set(['creature.service', 'keeper-helper.service', 'keeper-recorder.service', 'keeper-sensors.service', 'keeper-web.service'])
-const sensed = (unit: string): boolean => !OWN_UNITS.has(unit) && !TRANSIENT.some((r) => r.test(unit))
+const MAX_CGROUP_DEPTH = 8
 
 const lines = (out: string): string[] => out.split('\n').map((l) => l.trim()).filter((l) => l !== '')
 
@@ -93,29 +95,43 @@ function entries(dir: string): Dirent[] {
   }
 }
 
+/** Follows symlinks, so a symlinked directory counts as a directory. */
+const isDir = (path: string): boolean => { try { return statSync(path).isDirectory() } catch { return false } }
+const isFile = (path: string): boolean => { try { return statSync(path).isFile() } catch { return false } }
+
+/** Text of a regular file; a FIFO, device or missing file gives null without being opened. */
+function regularText(path: string): string | null {
+  try { return isFile(path) ? readFileSync(path, 'utf8') : null } catch { return null }
+}
+
 function walkServices(dir: string, depth: number): string[] {
   const out: string[] = []
   for (const e of entries(dir)) {
     if (!e.isDirectory()) continue
     if (e.name.endsWith('.service')) out.push(e.name)
-    if (depth < 3) out.push(...walkServices(join(dir, e.name), depth + 1))
+    if (depth < MAX_CGROUP_DEPTH) out.push(...walkServices(join(dir, e.name), depth + 1))
   }
   return out
 }
 
+/** One property of a system unit; throws when systemctl fails. */
+const show = (run: Run, prop: string, unit: string): string => run('systemctl', ['show', '-p', prop, '--value', unit]).trim()
+
+function parseExec(out: string): string | null {
+  const m = /argv\[\]=(.*?) ;/.exec(out) ?? /path=(.*?) ;/.exec(out)
+  return m && m[1].trim() !== '' ? m[1].trim() : null
+}
+
 function systemExec(run: Run, unit: string): string | null {
   try {
-    const out = run('systemctl', ['show', '-p', 'ExecStart', '--value', unit])
-    const m = /argv\[\]=(.*?) ;/.exec(out) ?? /path=(.*?) ;/.exec(out)
-    return m && m[1].trim() !== '' ? m[1].trim() : null
+    return unit.endsWith('.timer') ? show(run, 'Unit', unit) || null : parseExec(show(run, 'ExecStart', unit))
   } catch { return null }
 }
 
 function userExec(userDir: string, unit: string): string | null {
-  try {
-    const m = /^ExecStart=(.*)$/m.exec(readFileSync(join(userDir, unit), 'utf8'))
-    return m && m[1].trim() !== '' ? m[1].trim() : null
-  } catch { return null }
+  const key = unit.endsWith('.timer') ? 'Unit' : 'ExecStart'
+  const m = new RegExp(`^${key}=(.*)$`, 'm').exec(regularText(join(userDir, unit)) ?? '')
+  return m && m[1].trim() !== '' ? m[1].trim() : null
 }
 
 const loopback = (ip: string): boolean => /^127\./.test(ip) || ip === '::1' || /^::ffff:127\./i.test(ip)
@@ -127,7 +143,7 @@ const uidOf = (line: string): string => /\buid:(\d+)/.exec(line)?.[1] ?? 'none'
 
 function cronFiles(paths: Paths): { file: string; names: boolean }[] {
   const out: { file: string; names: boolean }[] = []
-  const filesIn = (dir: string) => entries(dir).filter((e) => !e.isDirectory()).map((e) => join(dir, e.name)).sort()
+  const filesIn = (dir: string) => entries(dir).map((e) => join(dir, e.name)).filter(isFile).sort()
   for (const f of filesIn(paths.cronSpool)) out.push({ file: f, names: false })
   out.push({ file: join(paths.etc, 'crontab'), names: false })
   for (const f of filesIn(join(paths.etc, 'cron.d'))) out.push({ file: f, names: false })
@@ -135,48 +151,71 @@ function cronFiles(paths: Paths): { file: string; names: boolean }[] {
   return out
 }
 
-function readCron(paths: Paths): string[] {
+/** Keys are `file<TAB>line`. A file that cannot be read keeps its previous lines and is reported, so it neither
+ *  blinds the other files nor looks like a mass deletion. */
+function readCron(paths: Paths, prev: Map<string, string>, report: Report): string[] {
   const out: string[] = []
   for (const { file, names } of cronFiles(paths)) {
-    if (names) {
-      for (const e of entries(file)) out.push(`${file}\t${e.name}`)
-      continue
+    try {
+      if (names) {
+        for (const e of entries(file)) out.push(`${file}\t${e.name}`)
+        continue
+      }
+      let text: string
+      try { text = readFileSync(file, 'utf8') } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue
+        throw err
+      }
+      for (const l of lines(text)) if (!l.startsWith('#')) out.push(`${file}\t${l}`)
+    } catch (err) {
+      report('cron', err)
+      for (const k of prev.keys()) if (k.startsWith(`${file}\t`)) out.push(k)
     }
-    let text: string
-    try { text = readFileSync(file, 'utf8') } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue
-      throw err
-    }
-    for (const l of lines(text)) if (!l.startsWith('#')) out.push(`${file}\t${l}`)
   }
   return out
 }
 
 export function hostSensors(state: SensorState, run: Run, paths: Paths, report: Report, now: Now): { sample(): HostEvent[]; counts(): Record<string, number> } {
   const userDir = join(paths.creatureHome, '.config/systemd/user')
+  type Change = 'started' | 'stopped' | 'enabled' | 'disabled'
   const unitEvents = (scope: 'system' | 'user', running: boolean) => (added: string[], removed: string[]): HostEvent[] => {
     const exec = (unit: string) => (scope === 'system' ? systemExec(run, unit) : userExec(userDir, unit))
-    const ev = (unit: string, change: 'started' | 'stopped' | 'enabled' | 'disabled', withExec: boolean): HostEvent =>
-      ({ type: 'host-unit', payload: { scope, unit, change, exec: withExec ? exec(unit) : null } })
-    return [...added.map((u) => ev(u, running ? 'started' : 'enabled', true)), ...removed.map((u) => ev(u, running ? 'stopped' : 'disabled', false))]
+    const ev = (unit: string, change: Change, exec: string | null): HostEvent => ({ type: 'host-unit', payload: { scope, unit, change, exec } })
+    const out: HostEvent[] = []
+    // Our own units are keyed `unit<TAB>exec`: only a changed ExecStart is reported, never a routine restart.
+    const ownRemoved = new Set(removed.filter((k) => k.includes('\t')).map((k) => k.slice(0, k.indexOf('\t'))))
+    for (const k of added) {
+      const i = k.indexOf('\t')
+      if (i < 0) out.push(ev(k, running ? 'started' : 'enabled', exec(k)))
+      else if (ownRemoved.has(k.slice(0, i))) out.push(ev(k.slice(0, i), running ? 'started' : 'enabled', k.slice(i + 1) || null))
+    }
+    for (const k of removed) if (!k.includes('\t')) out.push(ev(k, running ? 'stopped' : 'disabled', null))
+    return out
   }
-  const unitNames = (out: string, suffix: RegExp) => lines(out).map((l) => l.split(/\s+/)[0]).filter((u) => suffix.test(u) && sensed(u))
+  const systemNames = (out: string, suffix: RegExp): string[] => lines(out).map((l) => l.split(/\s+/)[0]).filter((u) => suffix.test(u)).flatMap((u) => {
+    if (TRANSIENT.some((r) => r.test(u))) return []
+    if (OWN_UNITS.has(u)) return [`${u}\t${parseExec(show(run, 'ExecStart', u)) ?? ''}`]   // throws: the source keeps its state
+    if (RUN_UNIT.test(u) && show(run, 'Transient', u) === 'yes') return []
+    return [u]
+  })
   const userSlice = join(paths.cgroup, 'user.slice', `user-${paths.creatureUid}.slice`, `user@${paths.creatureUid}.service`)
 
   const sets: SetSensor[] = [
-    new SetSensor(state, 'system-running', () => unitNames(run('systemctl', ['list-units', '--type=service', '--state=running', '--no-legend', '--plain']), /\.service$/),
+    new SetSensor(state, 'system-running', () => systemNames(run('systemctl', ['list-units', '--type=service', '--state=running', '--no-legend', '--plain']), /\.service$/),
       unitEvents('system', true), report),
-    new SetSensor(state, 'system-enabled', () => unitNames(run('systemctl', ['list-unit-files', '--state=enabled', '--no-legend', '--plain']), /\.(service|timer)$/),
+    new SetSensor(state, 'system-enabled', () => systemNames(run('systemctl', ['list-unit-files', '--state=enabled', '--no-legend', '--plain']), /\.(service|timer)$/),
       unitEvents('system', false), report),
-    new SetSensor(state, 'user-enabled', () => entries(userDir).filter((e) => e.isDirectory() && e.name.endsWith('.wants'))
-      .flatMap((w) => entries(join(userDir, w.name)).map((e) => e.name)).filter(sensed), unitEvents('user', false), report),
-    new SetSensor(state, 'user-running', () => walkServices(userSlice, 1).filter(sensed), unitEvents('user', true), report),
-    new SetSensor(state, 'cron', () => readCron(paths), (added, removed) => {
+    // The creature is root and owns its user units: no exclusions, whatever they are called.
+    new SetSensor(state, 'user-enabled', () => entries(userDir).filter((e) => e.name.endsWith('.wants') && isDir(join(userDir, e.name)))
+      .flatMap((w) => entries(join(userDir, w.name)).map((e) => e.name)), unitEvents('user', false), report),
+    new SetSensor(state, 'user-running', () => walkServices(userSlice, 1), unitEvents('user', true), report),
+    new SetSensor(state, 'cron', () => readCron(paths, state.get('cron'), report), (added, removed) => {
       const byFile = new Map<string, { added: string[]; removed: string[] }>()
       const slot = (k: string) => {
-        const [file, line] = k.split('\t')
+        const i = k.indexOf('\t')
+        const file = k.slice(0, i)
         if (!byFile.has(file)) byFile.set(file, { added: [], removed: [] })
-        return { entry: byFile.get(file)!, line }
+        return { entry: byFile.get(file)!, line: k.slice(i + 1) }
       }
       for (const k of added) { const s = slot(k); s.entry.added.push(s.line) }
       for (const k of removed) { const s = slot(k); s.entry.removed.push(s.line) }
@@ -201,7 +240,9 @@ export function hostSensors(state: SensorState, run: Run, paths: Paths, report: 
   }), report, now)
   const all = [...sets, conns]
   return {
-    sample: () => all.flatMap((s) => s.sample()),
+    sample: () => all.flatMap((s) => {
+      try { return s.sample() } catch (err) { report(s.name, err); return [] }
+    }),
     counts: () => Object.fromEntries(all.map((s) => [s.name, s.count()])),
   }
 }

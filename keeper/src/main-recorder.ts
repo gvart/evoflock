@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync } from 'node:fs'
+import { lstatSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { EventLog } from './log.ts'
 import { tailJournal } from './tail.ts'
@@ -33,9 +33,16 @@ log.subscribe((e) => {
 })
 
 const report = makeReporter(log, systemNow)
+const creatureHome = '/home/creature'
+const envUid = process.env.CREATURE_UID
+const creatureUid = envUid !== undefined && envUid !== '' ? Number(envUid) : lstatSync(creatureHome).uid
+if (!Number.isInteger(creatureUid) || creatureUid <= 0) {
+  console.error(`creature uid must be a positive integer, got ${creatureUid}`)
+  process.exit(1)
+}
 const sensor = hostSensors(new SensorState(join(keeperData, 'sensors.db')), run, {
-  cronSpool: '/var/spool/cron/crontabs', etc: '/etc', creatureHome: '/home/creature', cgroup: '/sys/fs/cgroup',
-  creatureUid: Number(process.env.CREATURE_UID ?? 1000),
+  cronSpool: '/var/spool/cron/crontabs', etc: '/etc', creatureHome, cgroup: '/sys/fs/cgroup',
+  creatureUid,
 }, report, systemNow)
 
 function guarded(name: string, fn: () => void): () => void {
