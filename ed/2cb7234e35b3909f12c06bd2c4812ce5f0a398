@@ -1,0 +1,21 @@
+keeper/public/claude.js
+  s_4b96431d52a7fa::t_0e953928a35f59 79
+keeper/test/fixtures/life.ts
+  s_4b96431d52a7fa::t_9ca31b36c0098b 30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "ed2cb7234e35b3909f12c06bd2c4812ce5f0a398",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}
