@@ -296,31 +296,36 @@ test("memories used together in a wake become linked, with the wake recorded", (
   const y = brain.remember({ kind: "belief", text: "crows hold grudges" }, wake);
   brain.rest(wake, { note: "a day of birds", nextWakeAt: 1, deepNext: false });
   brain.endWake(wake, { status: "rested", costUsd: 0, weekDelta: 0 });
-  const l = db
-    .prepare("SELECT * FROM links WHERE from_node = ? AND to_node = ? AND kind = 'associated'")
-    .get(Math.min(x.id, y.id), Math.max(x.id, y.id)) as any;
-  assert.ok(l);
-  assert.equal(l.source_wake, wake);
-  assert.ok(l.created_at !== null);
+  const ep = (db.prepare("SELECT id FROM nodes WHERE kind = 'episode'").get() as any).id as number;
   const c = db.prepare("SELECT * FROM changes WHERE subject = 'link' AND action = 'wired' AND wake_id = ?").all(wake) as any[];
-  assert.ok(c.some((r) => r.subject_id === `${Math.min(x.id, y.id)}-${Math.max(x.id, y.id)}`));
+  for (const m of [x.id, y.id]) {
+    const [a, b] = [Math.min(ep, m), Math.max(ep, m)];
+    const l = db.prepare("SELECT * FROM links WHERE from_node = ? AND to_node = ? AND kind = 'associated'").get(a, b) as any;
+    assert.ok(l);
+    assert.equal(l.source_wake, wake);
+    assert.ok(l.created_at !== null);
+    assert.ok(c.some((r) => r.subject_id === `${a}-${b}`));
+  }
+  assert.equal(c.length, 2, "a star, not a clique: x and y are not tied to each other");
 });
 
-test("using the same pair again strengthens the link", () => {
+test("a memory used in a second wake is tied to that wake's own episode", () => {
   const { brain, db } = setup();
   const w1 = brain.startWake("a", "m").id;
   const x = brain.remember({ kind: "belief", text: "alpha" }, w1);
-  const y = brain.remember({ kind: "belief", text: "beta" }, w1);
+  brain.rest(w1, { note: "first", nextWakeAt: 1, deepNext: false });
   brain.endWake(w1, { status: "rested", costUsd: 0, weekDelta: 0 });
-  const get = () => (db.prepare("SELECT weight FROM links WHERE from_node = ? AND to_node = ?").get(x.id, y.id) as any).weight;
-  assert.ok(Math.abs(get() - 0.3) < 1e-9);
   const w2 = brain.startWake("b", "m").id;
-  brain.use(w2, [x.id, y.id]);
+  brain.use(w2, [x.id]);
+  brain.rest(w2, { note: "second", nextWakeAt: 1, deepNext: false });
   brain.endWake(w2, { status: "rested", costUsd: 0, weekDelta: 0 });
-  assert.ok(Math.abs(get() - 0.37) < 1e-9);
+  const rows = db.prepare("SELECT * FROM links WHERE from_node = ? AND kind = 'associated' ORDER BY to_node").all(x.id) as any[];
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows.map((r) => r.source_wake), [w1, w2]);
+  assert.ok(rows.every((r) => Math.abs(r.weight - 0.3) < 1e-9));
 });
 
-test("wiring is capped at the 8 newest uses plus the episode", () => {
+test("wiring is capped at 8 links per wake, each including the episode", () => {
   const { brain, db, wake, clock } = setup();
   for (let i = 0; i < 12; i++) {
     brain.remember({ kind: "belief", text: `thing${i}` }, wake);
@@ -329,8 +334,10 @@ test("wiring is capped at the 8 newest uses plus the episode", () => {
   brain.rest(wake, { note: "many things", nextWakeAt: 1, deepNext: false });
   brain.endWake(wake, { status: "rested", costUsd: 0, weekDelta: 0 });
   const n = (db.prepare("SELECT COUNT(*) AS n FROM changes WHERE action = 'wired'").get() as any).n;
-  assert.equal(n, 36);
-  assert.equal((db.prepare("SELECT COUNT(*) AS n FROM links").get() as any).n, 36);
+  assert.equal(n, 8);
+  const ep = (db.prepare("SELECT id FROM nodes WHERE kind = 'episode'").get() as any).id as number;
+  assert.equal((db.prepare("SELECT COUNT(*) AS n FROM links").get() as any).n, 8);
+  assert.equal((db.prepare("SELECT COUNT(*) AS n FROM links WHERE from_node = ?1 OR to_node = ?1").get(ep) as any).n, 8);
 });
 
 test("a sleep-kind wake writes no episode and wires nothing", () => {

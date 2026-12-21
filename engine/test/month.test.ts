@@ -21,7 +21,7 @@ const BODY: Body = { memoryMb: 4096, diskFreeMb: 20_000, cpus: 4, screens: [], t
 
 type Row = Record<string, any>;
 
-test("a simulated month shows strengthening, forgetting, daily sleep and traceable beliefs", async () => {
+test("a simulated month shows strengthening, forgetting, daily sleep and traceable beliefs", async (t) => {
   const t0 = performance.now();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "month-"));
   fs.mkdirSync(path.join(dir, "control", "inbox"), { recursive: true });
@@ -67,15 +67,21 @@ test("a simulated month shows strengthening, forgetting, daily sleep and traceab
   const all = (sql: string, ...a: any[]) => db.prepare(sql).all(...a) as Row[];
   const one = (sql: string, ...a: any[]) => db.prepare(sql).get(...a) as Row;
 
-  // The tide memory is whichever tide memory the recall keeps returning. The seed
-  // ("Tide tables for the harbour.") is outcompeted by the tide episodes within days
-  // and fades; the episodes it lost to are the ones that grow strong.
+  // strengthening: the oldest tide episode still active after a week of being recalled
   const seed = one("SELECT * FROM nodes WHERE text LIKE 'Tide tables for%'");
-  const tide = one("SELECT * FROM nodes WHERE text LIKE '%tide tables%' AND archived = 0 ORDER BY strength DESC LIMIT 1");
-  assert.equal(tide.archived, 0);
-  assert.ok(tide.strength > 0.5, `tide strength ${tide.strength}`);
+  const tide = one(
+    "SELECT * FROM nodes WHERE kind = 'episode' AND text LIKE '%tide tables%' AND archived = 0 AND created_at <= ? ORDER BY created_at, id LIMIT 1",
+    clock.now() - 7 * 24 * HOUR,
+  );
+  assert.ok(tide, "a tide episode older than 7 days is still active");
+  assert.ok(tide.created_at <= clock.now() - 7 * 24 * HOUR);
+  assert.ok(tide.strength > 0.8, `tide strength ${tide.strength}`);
   assert.ok(tide.last_used_at > clock.now() - 24 * HOUR, "still being recalled at the end");
-  assert.ok(tide.strength > seed.strength, "recalled memories end up stronger than one that was not");
+  // the seed is outcompeted by the episodes and fades by decay, never by deletion
+  assert.ok(seed, "the seed is never deleted");
+  assert.ok(seed.strength < 0.5, "the seed faded below its start strength");
+  assert.ok(seed.strength < tide.strength);
+  if (seed.archived === 1) assert.ok(one("SELECT 1 AS x FROM changes WHERE subject = 'node' AND subject_id = ? AND action = 'archived'", String(seed.id)));
 
   const kettle = one("SELECT * FROM nodes WHERE text LIKE 'Blue kettle%'");
   assert.equal(kettle.archived, 1);
@@ -128,10 +134,14 @@ test("a simulated month shows strengthening, forgetting, daily sleep and traceab
   assert.ok(wired.length > 0, "tide episodes are associated");
   assert.ok(wired.every((l) => l.source_wake !== null));
 
+  const live = one("SELECT COUNT(*) AS n FROM links WHERE archived = 0").n;
+  const nWakes = one("SELECT SUM(kind='wake') AS w FROM wakes").w;
+  assert.ok(live <= 8 * nWakes + 20 * sleepWakes.length, `${live} active links for ${nWakes} wakes and ${sleepWakes.length} sleeps`);
+
   const ms = performance.now() - t0;
   assert.ok(ms < 60_000, `took ${ms} ms`);
   const wakeKinds = one("SELECT SUM(kind='wake') AS w, SUM(kind='sleep') AS s FROM wakes");
-  console.log(
+  t.diagnostic(
     JSON.stringify({
       ms: Math.round(ms),
       wakes: wakeKinds.w,

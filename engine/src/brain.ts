@@ -434,21 +434,17 @@ export class Brain {
     }
   }
 
-  // memories used together in one wake are tied together
+  // the wake's episode is tied to each memory the wake used; no episode, nothing wired
   private wire(wakeId: number, episode: number | null): void {
+    if (episode === null) return;
     const newest = this.db
       .prepare("SELECT node_id FROM wake_uses WHERE wake_id = ? AND node_id IS NOT ? ORDER BY at DESC, rowid DESC LIMIT ?")
       .all(wakeId, episode, WIRED_USES) as Row[];
-    const ids = newest.map((r) => r.node_id as number);
-    if (episode !== null) ids.push(episode);
-    ids.sort((a, b) => a - b);
     const at = this.clock.now();
-    for (let i = 0; i < ids.length; i++) {
-      for (let j = i + 1; j < ids.length; j++) {
-        const [a, b] = [ids[i]!, ids[j]!];
-        upsertLink(this.db, { from: a, to: b, kind: "associated", at, wakeId, strengthen: true });
-        addChange(this.db, { at, wakeId, subject: "link", subjectId: `${a}-${b}`, action: "wired" });
-      }
+    for (const r of newest) {
+      const [a, b] = [Math.min(episode, r.node_id as number), Math.max(episode, r.node_id as number)];
+      upsertLink(this.db, { from: a, to: b, kind: "associated", at, wakeId, strengthen: true });
+      addChange(this.db, { at, wakeId, subject: "link", subjectId: `${a}-${b}`, action: "wired" });
     }
   }
 
