@@ -54,6 +54,7 @@ export function dayline(root, windows, { onChange = () => {}, onSelect = () => {
       parts.segs.push(pieces)
     }
     parts.now = div('now-mark', { 'aria-hidden': 'true' })
+    const nowLabel = div('now-label'); nowLabel.textContent = 'now'; parts.now.append(nowLabel)
     parts.track.append(parts.now)
     parts.handles = []
     for (let i = 0; i < n; i++) {

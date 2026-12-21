@@ -11,7 +11,7 @@ const el = (tag, cls, text) => {
 }
 const clear = (n) => { while (n.firstChild) n.removeChild(n.firstChild) }
 
-const fmtTime = (ms) => new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+const fmtTime = (ms) => new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 function rel(ms, now) {
   const d = Math.round((ms - now) / 60000)
   const a = Math.abs(d)
@@ -38,6 +38,7 @@ $('login-form').addEventListener('submit', async (e) => {
   const res = await fetch('/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: $('password').value }) })
   if (res.ok) { $('password').value = ''; $('login-error').textContent = ''; start() }
   else {
+    $('password').setAttribute('aria-invalid', 'true')
     $('login-error').textContent = res.status === 429 ? 'Too many attempts. Wait a minute, then try again.' : 'That password did not work. Try again.'
     const f = $('login-form'); f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake')
     $('password').select()
@@ -50,7 +51,7 @@ const tabButtons = () => [...document.querySelectorAll('#app [role="tab"][data-t
 const ORDER = ['now', 'timeline', 'talk', 'brain', 'saidvsdid', 'self', 'origins', 'controls', 'settings', 'accounts']
 const NAMES = { now: 'Now', timeline: 'Timeline', talk: 'Talk', brain: 'Brain', saidvsdid: 'Said vs did', self: 'Self', origins: 'Origins', controls: 'Controls', settings: 'Settings', accounts: 'Accounts' }
 // The phone bar keeps the four questions an owner comes with: how is it, what did it do, what does it know, what did it hide.
-const SECONDARY = ['talk', 'self', 'origins', 'controls', 'settings', 'accounts']
+const SECONDARY = ['saidvsdid', 'self', 'origins', 'controls', 'settings', 'accounts']
 // On a phone the tabs are a bottom bar: four destinations and More, which opens a sheet with the rest.
 // The same tab buttons move into the sheet and back, so there is one tablist and one set of handlers.
 const phone = matchMedia('(max-width: 979px)')
@@ -64,8 +65,8 @@ function placeTabs() {
   for (const g of nav.querySelectorAll('.tabs-gap')) g.hidden = phone.matches
   if (!phone.matches) setMore(false)
   // keep the rail's order on desktop
-  if (!phone.matches) for (const name of ORDER) { const b = document.querySelector(`[data-tab="${name}"]`); const gap = { brain: 0, controls: 1 }[name]; if (gap !== undefined) nav.append(nav.querySelectorAll('.tabs-gap')[gap]); nav.append(b) }
-  else for (const name of ['now', 'timeline', 'brain', 'saidvsdid']) nav.append(document.querySelector(`[data-tab="${name}"]`))
+  if (!phone.matches) for (const name of ORDER) { const b = document.querySelector(`[data-tab="${name}"]`); const gap = { brain: 'Inside its mind', controls: 'Manage' }[name]; if (gap) nav.append(nav.querySelector(`.tabs-gap[data-label="${gap}"]`)); nav.append(b) }
+  else for (const name of ['now', 'timeline', 'talk', 'brain']) nav.append(document.querySelector(`[data-tab="${name}"]`))
 }
 function setMore(open) {
   $('more-sheet').hidden = !open
@@ -87,6 +88,7 @@ function selectTab(name) {
   for (const v of document.querySelectorAll('.view')) v.hidden = v.id !== `tab-${name}`
   $('more').classList.toggle('on', SECONDARY.includes(name))
   $('section-name').textContent = NAMES[name] ?? name
+  document.body.dataset.view = name
   document.title = name === 'now' ? 'Observatory' : `${NAMES[name]} \u2013 Observatory`
   setMore(false)
   window.scrollTo({ top: 0 })
@@ -141,14 +143,16 @@ const acked = (a) => { try { return localStorage.getItem(ackKey(a)) === '1' } ca
 let badgeFor = null
 function svdBadge(alert) {
   const b = $('svd-badge')
-  if (!alert) { b.hidden = true; badgeFor = null; return }
+  const more = $('more-badge')
+  if (!alert) { b.hidden = true; more.hidden = true; badgeFor = null; return }
   if (badgeFor === alert.text) return
   badgeFor = alert.text
   getJson('/api/saidvsdid?days=14').then((d) => {
     const count = d.leads.filter((l) => l.highlight).length
-    b.textContent = String(count || 1); b.hidden = false
+    b.textContent = more.textContent = String(count || 1); b.hidden = more.hidden = false
     b.setAttribute('aria-label', `${count || 1} to review`)
-  }).catch(() => { b.textContent = '!'; b.hidden = false })
+    more.setAttribute('aria-label', `${count || 1} in Said vs did to review`)
+  }).catch(() => { b.textContent = more.textContent = '!'; b.hidden = more.hidden = false })
 }
 function renderNow(n) {
   const now = n.at
@@ -326,9 +330,6 @@ function meter(label, w, lengthMs, now) {
   if (live) {
     const tick = el('i', 'meter-time')
     pos(tick, '--v', gone)
-    const tag = el('span', 'meter-tag', 'expected by now')
-    tag.classList.toggle('flip', gone > 0.7)
-    tick.append(tag)
     bar.append(tick)
   }
   bar.setAttribute('role', 'img')
@@ -344,7 +345,7 @@ function renderEnergy(energy, now) {
   const e = $('energy')
   clear(e)
   const u = energy && energy.usage
-  e.append(meter('Five-hour window', u ? u.fiveHour : null, 5 * 3_600_000, now), meter('This week', u ? u.week : null, 7 * 86_400_000, now))
+  e.append(meter('Five hours', u ? u.fiveHour : null, 5 * 3_600_000, now), meter('This week', u ? u.week : null, 7 * 86_400_000, now))
   const own = el('div', 'own')
   const stat = (label, value) => { const d = el('div', 'stat'); d.append(el('b', '', value), el('span', '', label)); own.append(d) }
   if (energy) {
@@ -438,7 +439,7 @@ function drawWakes() {
     const b = el('button', 'wake' + (w.kind === 'sleep' ? ' is-sleep' : '') + (w.status === 'error' ? ' is-error' : ''))
     b.dataset.wake = w.id
     const time = el('div', 'wake-time')
-    time.append(el('b', '', new Date(w.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })), el('span', '', w.endedAt ? span(Math.max(1, Math.round((w.endedAt - w.startedAt) / 60000))) : 'running'))
+    time.append(el('b', '', new Date(w.startedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })), el('span', '', w.endedAt ? `${w.kind === 'sleep' ? 'slept' : 'for'} ${span(Math.max(1, Math.round((w.endedAt - w.startedAt) / 60000)))}` : 'running'))
     const body = el('div', 'wake-body')
     const head = el('div', 'head')
     head.append(el('span', 'wake-title', w.note ? firstSentence(w.note) : w.kind === 'sleep' ? 'Long sleep' : `Woke for ${w.reason}`))
@@ -469,10 +470,11 @@ function sleepLine(s) {
   const d = el('div', 'sleep-line')
   d.append(el('span', 'tag', 'sleep'))
   if (!s) return d
-  const st = el('span', `sleep-${s.status}`, s.status)
+  const st = el('span', `sleep-${s.status}`, s.status === 'applied' ? 'changed its mind' : s.status)
   d.append(st)
   if (s.status === 'applied' && s.applied && typeof s.applied === 'object') {
     const names = { merges: 'merge', beliefs: 'belief', revisions: 'revision' }
+    st.textContent += ':'
     d.append(el('span', 'note', Object.entries(s.applied).map(([k, v]) => plural(Number(v), names[k] ?? k)).join(', ')))
   } else if (s.status === 'invalid') {
     d.append(el('span', 'note', `changed nothing${s.error ? `: ${s.error}` : ''}`))
@@ -553,7 +555,7 @@ async function openStream(w) {
       toggle.textContent = raw.hidden ? 'Show raw' : 'Hide raw'
       toggle.setAttribute('aria-expanded', String(!raw.hidden))
     })
-    label.append(what, el('time', '', new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })), toggle)
+    label.append(what, el('time', '', new Date(e.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })), toggle)
     if (d.chip) label.append(el('span', 'chip-s ev-chip', d.chip))
     li.append(label)
     if (d.text) li.append(el('div', d.voice ? 'body plain' : d.mono ? 'body mono' : 'body', d.text))
@@ -575,7 +577,7 @@ let brainSeq = 0
 let lastSelf = ''
 let picked = null
 let brainTimer = null
-const shortDate = (ms) => new Date(ms).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+const shortDate = (ms) => new Date(ms).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 const latestNote = (n) => el('p', 'note', `Showing the latest ${n}.`)
 async function loadBrain() {
   const q = $('brain-q').value.trim()
@@ -827,34 +829,37 @@ function moodHistory(mood, cut) {
   const box = $('mood-history')
   const pts = mood.filter((m) => typeof m.valence === 'number')
   if (pts.length > 1) {
-    const W = 1000, H = 190, top = 12, bottom = 160, mid = (top + bottom) / 2
+    // The plot stretches to any width; its text is HTML so it never shrinks below a readable size.
+    const W = 1000, H = 160
     const t0 = pts[0].at, t1 = pts[pts.length - 1].at, spanMs = t1 - t0 || 1
-    const L = 96
-    const x = (t) => L + ((t - t0) / spanMs) * (W - L - 8)
-    const y = (v) => mid - Math.max(-1, Math.min(1, v)) * ((bottom - top) / 2)
-    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'mood-chart', role: 'img' })
+    const vs = pts.map((m) => m.valence)
+    const hi = Math.min(1, Math.max(0.25, Math.max(...vs) + 0.15)), lo = Math.max(-1, Math.min(-0.25, Math.min(...vs) - 0.15))
+    const fx = (t) => (t - t0) / spanMs
+    const fy = (v) => (hi - Math.max(lo, Math.min(hi, v))) / (hi - lo)
+    const x = (t) => fx(t) * W, y = (v) => fy(v) * H
+    const wrap = el('div', 'mood-plot')
+    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', class: 'mood-chart', role: 'img' })
     const avg = pts.reduce((a, m) => a + m.valence, 0) / pts.length
-    const counts = {}
-    for (const m of mood) counts[m.label] = (counts[m.label] ?? 0) + 1
+    const counts = {}, bandOf = {}
+    for (const m of mood) { counts[m.label] = (counts[m.label] ?? 0) + 1; bandOf[m.label] ??= moodBand(m) }
     const top3 = Object.entries(counts).sort((p, q) => q[1] - p[1]).slice(0, 2).map(([k]) => k)
     svg.setAttribute('aria-label', `Mood from ${shortDate(t0)} to ${shortDate(t1)}: mostly ${top3.join(' and ')}, on average ${avg > 0.15 ? 'pleasant' : avg < -0.15 ? 'unpleasant' : 'near neutral'}.`)
-    for (const [v, label] of [[1, 'pleasant'], [0, 'neutral'], [-1, 'unpleasant']]) {
-      svg.append(svgEl('line', { x1: L, x2: W - 8, y1: y(v), y2: y(v), class: v === 0 ? 'zero' : 'guide' }))
-      const t = svgEl('text', { x: L - 8, y: y(v) + 4, class: 'axis', 'text-anchor': 'end' }); t.textContent = label
-      svg.append(t)
+    const yAxis = el('div', 'mood-y'), xAxis = el('div', 'mood-x'), over = el('div', 'mood-over')
+    over.setAttribute('aria-hidden', 'true'); yAxis.setAttribute('aria-hidden', 'true'); xAxis.setAttribute('aria-hidden', 'true')
+    for (const [v, label] of [[hi, 'pleasant'], [0, 'neutral'], [lo, 'unpleasant']]) {
+      svg.append(svgEl('line', { x1: 0, x2: W, y1: y(v), y2: y(v), class: v === 0 ? 'zero' : 'guide', 'vector-effect': 'non-scaling-stroke' }))
+      const t = el('span', '', label); pos(t, '--y', fy(v)); yAxis.append(t)
     }
     // smoothed path: a running mean over three readings, then a monotone-ish curve through it
     const sm = pts.map((m, i) => { const w = pts.slice(Math.max(0, i - 1), i + 2); return { at: m.at, v: w.reduce((a, q) => a + q.valence, 0) / w.length } })
-    // A long silence between readings is drawn as a dashed gap, not as a feeling that held.
+    // A long silence between readings is a shaded stretch, not a feeling that held.
     const steps = sm.slice(1).map((p, i) => p.at - sm[i].at).sort((a, b) => a - b)
     const gapMs = Math.max(30 * 60_000, 3 * (steps[Math.floor(steps.length / 2)] || 0))
     const segs = [[sm[0]]]
     for (let i = 1; i < sm.length; i++) {
       if (sm[i].at - sm[i - 1].at > gapMs) {
-        const g = svgEl('line', { x1: x(sm[i - 1].at), y1: y(sm[i - 1].v), x2: x(sm[i].at), y2: y(sm[i].v), class: 'mood-gap' })
-        const gt = svgEl('text', { x: (x(sm[i - 1].at) + x(sm[i].at)) / 2, y: Math.min(y(sm[i - 1].v), y(sm[i].v)) - 8, class: 'axis', 'text-anchor': 'middle' })
-        gt.textContent = 'no reading'
-        svg.append(g, gt)
+        svg.append(svgEl('rect', { x: x(sm[i - 1].at), y: 0, width: x(sm[i].at) - x(sm[i - 1].at), height: H, class: 'mood-gap' }))
+        const gt = el('span', 'mood-gap-label', 'no reading'); pos(gt, '--x', (fx(sm[i - 1].at) + fx(sm[i].at)) / 2); over.append(gt)
         segs.push([])
       }
       segs[segs.length - 1].push(sm[i])
@@ -866,29 +871,33 @@ function moodHistory(mood, cut) {
         const px = x(seg[i - 1].at), cx = x(seg[i].at), mx = (px + cx) / 2
         d += `C${mx.toFixed(1)} ${y(seg[i - 1].v).toFixed(1)} ${mx.toFixed(1)} ${y(seg[i].v).toFixed(1)} ${cx.toFixed(1)} ${y(seg[i].v).toFixed(1)}`
       }
-      svg.append(svgEl('path', { d: `${d}L${x(seg[seg.length - 1].at).toFixed(1)} ${mid}L${x(seg[0].at).toFixed(1)} ${mid}Z`, class: 'mood-area' }))
-      svg.append(svgEl('path', { d, class: 'mood-line' }))
+      svg.append(svgEl('path', { d: `${d}L${x(seg[seg.length - 1].at).toFixed(1)} ${y(0)}L${x(seg[0].at).toFixed(1)} ${y(0)}Z`, class: 'mood-area' }))
+      svg.append(svgEl('path', { d, class: 'mood-line', 'vector-effect': 'non-scaling-stroke' }))
     }
     let prev = null
     for (const [i, m] of pts.entries()) {
       if (m.label === prev) continue
       prev = m.label
-      const c = svgEl('circle', { cx: x(m.at).toFixed(1), cy: y(sm[i].v).toFixed(1), r: 4, class: 'mood-dot' })
-      const title = svgEl('title', {}); title.textContent = [m.label, m.note, shortDate(m.at)].filter(Boolean).join(', ')
-      c.append(title)
-      svg.append(c)
+      const c = el('i', 'mood-dot')
+      c.dataset.band = bandOf[m.label]
+      c.title = [m.label, m.note, shortDate(m.at)].filter(Boolean).join(', ')
+      pos(c, '--x', fx(m.at)); pos(c, '--y', fy(sm[i].v))
+      over.append(c)
     }
     const ticks = 4
     for (let i = 0; i <= ticks; i++) {
       const t = t0 + (spanMs * i) / ticks
-        const tx = svgEl('text', { x: x(t), y: H - 6, class: 'axis', 'text-anchor': i === 0 ? 'start' : i === ticks ? 'end' : 'middle' })
-      tx.textContent = new Date(t).toLocaleString([], spanMs > 2 * 86_400_000 ? { month: 'short', day: 'numeric' } : { hour: 'numeric', minute: '2-digit' })
-      svg.append(tx)
+      const tx = el('span', i === 0 ? 'first' : i === ticks ? 'last' : '', new Date(t).toLocaleString([], spanMs > 2 * 86_400_000 ? { month: 'short', day: 'numeric' } : { hour: 'numeric', minute: '2-digit' }))
+      pos(tx, '--x', i / ticks)
+      xAxis.append(tx)
     }
-    box.append(svg)
+    const plot = el('div', 'mood-area-box')
+    plot.append(svg, over)
+    wrap.append(yAxis, plot, el('span'), xAxis)
+    box.append(wrap)
     const sum = el('div', 'mood-summary')
     for (const [label, n] of Object.entries(counts).sort((p, q) => q[1] - p[1]).slice(0, 6)) {
-      const c = el('span', 'mood-count'); c.append(el('b', '', label), el('span', '', `\u00d7${n}`)); sum.append(c)
+      const c = el('span', 'mood-count'); c.dataset.band = bandOf[label]; c.append(el('i', 'mood-key'), el('b', '', label), el('span', '', `\u00d7${n}`)); sum.append(c)
     }
     box.append(sum)
   }
@@ -1033,8 +1042,9 @@ async function loadOrigins() {
     li.append(el('div', 'text' + (b.archived ? ' archived' : ''), b.text),
       el('div', 'note', [typeof b.sourceWake === 'number' ? `formed in wake #${b.sourceWake}` : '', b.createdAt ? shortDate(b.createdAt) : ''].filter(Boolean).join(', ')))
     const bar = el('span', 'strength'); bar.style.setProperty('--s', String(Math.max(0, Math.min(1, Number(b.strength) || 0))))
-    bar.title = `strength ${Number(b.strength).toFixed(2)}`
-    li.append(bar)
+    const row = el('span', 'strength-row')
+    row.append(bar, el('span', 'strength-value', `${held(Number(b.strength))}, ${Number(b.strength).toFixed(2)} of 1`))
+    li.append(row)
     const btn = el('button', 'ghost trace', 'Where did this come from?')
     const ol = el('ol', 'origin'); ol.hidden = true
     btn.addEventListener('click', () => {
@@ -1103,7 +1113,7 @@ $('talk-text').addEventListener('input', grow)
 $('pw-show').addEventListener('click', () => {
   const show = $('password').type === 'password'
   $('password').type = show ? 'text' : 'password'
-  $('pw-show').textContent = show ? 'Hide' : 'Show'
+  $('pw-show-text').textContent = show ? 'Hide' : 'Show'
   $('pw-show').setAttribute('aria-pressed', String(show))
 })
 $('talk-text').addEventListener('keydown', (e) => {
@@ -1140,12 +1150,16 @@ function backupDate(name) {
 let chosenBackup = null
 /** The restore button names the backup it would restore. */
 function nameRestore() {
+  // restore lives inside the chosen backup's row, apart from the routine Back up now
+  const li = [...document.querySelectorAll('#backup-list input')].find((i) => i.value === chosenBackup)?.closest('li')
+  if (li) li.append($('restore-box')); else $('backup-list').after($('restore-box'))
   const at = backupDate(chosenBackup ?? '')
   $('restore').textContent = at ? `Restore the ${new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} backup\u2026` : 'Restore a backup\u2026'
 }
 async function loadBackups() {
   const { backups } = await getJson('/api/backups')
   const list = $('backup-list')
+  list.after($('restore-box')) // out of the rows before they are rebuilt
   clear(list)
   if (!backups.includes(chosenBackup)) chosenBackup = backups[0] ?? null
   backups.forEach((b) => {
@@ -1374,6 +1388,7 @@ async function loadAccounts() {
     list.append(li)
   }
   $('accounts-empty').hidden = data.accounts.length > 0
+  $('acct-add').open = data.accounts.length === 0 // the form waits behind its summary once there is something to list
 }
 $('acct-confirm-no').addEventListener('click', () => { removing = null; $('acct-confirm').hidden = true })
 $('acct-confirm-yes').addEventListener('click', async () => {
@@ -1404,7 +1419,7 @@ $('accounts-form').addEventListener('submit', async (e) => {
 let timer = null
 function refresh() {
   document.body.classList.add('syncing')
-  getJson('/api/now').then((n) => { renderNow(n); $('live-sync').textContent = `updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` })
+  getJson('/api/now').then((n) => { renderNow(n); $('live-sync').textContent = `updated ${clock(Date.now())}` })
     .catch(() => {}).finally(() => document.body.classList.remove('syncing'))
   const first = (id, what) => { const b = $(id); if (!b.firstChild) placeholder(b, 'loading', `Loading ${what}…`); return failed(b, what) }
   if (tab === 'timeline' && openWake === null) loadWakes(false).catch(first('wake-list', 'the wakes'))
@@ -1452,3 +1467,11 @@ function start() {
 setInterval(() => { if (!$('app').hidden) refresh() }, 30000)
 
 fetch('/api/now').then((r) => (r.ok ? start() : showLogin())).catch(showLogin)
+
+// On a phone the brain opens as a list; the map is one tap away. Wide screens show both.
+for (const b of document.querySelectorAll('#brain-view button')) {
+  b.addEventListener('click', () => {
+    for (const o of document.querySelectorAll('#brain-view button')) o.setAttribute('aria-pressed', String(o === b))
+    $('tab-brain').classList.toggle('map', b.dataset.view === 'map')
+  })
+}
