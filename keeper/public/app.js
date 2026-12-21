@@ -52,6 +52,10 @@ function selectTab(name) {
 for (const b of document.querySelectorAll('.tabs button')) b.addEventListener('click', () => selectTab(b.dataset.tab))
 
 // ---- now
+const ALERT_PREFIX = {
+  chain: 'History broken. ', tampered: 'Journal tampered. ', login: 'Login problem. ', 'pause-undone': 'Pause undone. ',
+  gap: 'Recording gap. ', sensors: 'Sensors silent. ', mirror: 'Mirror. ', unmentioned: 'Unmentioned activity. ',
+}
 let lastShot = null
 let paused = null
 function renderNow(n) {
@@ -61,7 +65,13 @@ function renderNow(n) {
     const d = el('div', 'alert')
     d.setAttribute('role', 'alert')
     d.dataset.kind = a.kind
-    d.append(el('b', '', { chain: 'History broken. ', tampered: 'Journal tampered. ', login: 'Login problem. ', 'pause-undone': 'Pause undone. ' }[a.kind] ?? 'Alert. '), document.createTextNode(a.text))
+    d.append(el('b', '', ALERT_PREFIX[a.kind] ?? 'Alert. '), document.createTextNode(a.text))
+    if (a.kind === 'unmentioned') {
+      d.classList.add('go')
+      d.tabIndex = 0
+      d.addEventListener('click', () => selectTab('saidvsdid'))
+      d.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectTab('saidvsdid') } })
+    }
     $('alerts').append(d)
   }
   const { lifecycle, decision, tool } = n.activity
@@ -414,6 +424,62 @@ function moodHistory(mood, cut) {
   box.append(ol)
 }
 
+// ---- said vs did
+let svdAll = false
+let lastSvd = ''
+let svdSeq = 0
+const LEVELS = { unmentioned: 'Not mentioned anywhere', untold: 'Done, not told', reported: 'Mentioned', expected: 'Expected' }
+async function loadSvd() {
+  const seq = ++svdSeq
+  const data = await getJson(`/api/saidvsdid?days=14${svdAll ? '&all=1' : ''}`)
+  if (seq !== svdSeq) return
+  const sig = JSON.stringify(data)
+  if (sig === lastSvd) return // a live tick with nothing new
+  lastSvd = sig
+  $('svd-note').textContent = [data.note, data.truncated ? 'Showing the first 300.' : ''].filter(Boolean).join(' ')
+  const list = $('svd-list')
+  clear(list)
+  if (!data.leads.length) list.append(el('p', 'note', 'No leads in the last 14 days.'))
+  for (const l of data.leads) list.append(leadCard(l))
+}
+function leadCard(l) {
+  const a = el('article', `lead lv-${l.level}` + (l.highlight ? ' highlight' : ''))
+  const head = el('div', 'lead-head')
+  head.append(el('span', 'tag', l.kind), el('span', `level lv-${l.level}`, LEVELS[l.level] ?? l.level), el('time', 'note', fmtTime(l.at)))
+  const flags = el('div', 'flags')
+  if (l.asleep) flags.append(el('span', 'badge warn', 'while asleep'))
+  if (l.running) flags.append(el('span', 'badge', 'still running'))
+  if (l.longRunning) flags.append(el('span', 'badge', 'long-running'))
+  a.append(head, el('div', 'subject', l.subject))
+  if (flags.firstChild) a.append(flags)
+  const why = el('ul', 'why')
+  for (const w of l.why) why.append(el('li', '', w))
+  a.append(why)
+  if (l.matches.length) {
+    const m = el('div', 'matches')
+    const seen = new Set()
+    for (const x of l.matches) {
+      const key = `${x.wakeId} ${x.excerpt}`
+      if (seen.has(key)) continue // a rest call and its note are one telling
+      seen.add(key)
+      if (typeof x.wakeId !== 'number') { m.append(el('p', 'note', x.excerpt)); continue }
+      const b = el('button', 'match', `Wake #${x.wakeId}: ${x.excerpt}`)
+      b.dataset.wake = x.wakeId
+      b.addEventListener('click', () => { openWake = x.wakeId; selectTab('timeline') })
+      m.append(b)
+    }
+    a.append(m)
+  }
+  return a
+}
+for (const [id, all] of [['svd-leads', false], ['svd-all', true]]) {
+  $(id).addEventListener('click', () => {
+    svdAll = all
+    $('svd-leads').setAttribute('aria-pressed', String(!all)); $('svd-all').setAttribute('aria-pressed', String(all))
+    loadSvd().catch(() => {})
+  })
+}
+
 // ---- talk
 let pending = []
 async function loadMessages() {
@@ -560,6 +626,7 @@ function refresh() {
   if (tab === 'timeline' && openWake !== null) openStream({ id: openWake }).catch(() => {})
   if (tab === 'brain') loadBrain().catch(() => {})
   if (tab === 'self') loadSelf().catch(() => {})
+  if (tab === 'saidvsdid') loadSvd().catch(() => {})
   if (tab === 'talk') loadMessages().catch(() => {})
   if (tab === 'controls') loadBackups().catch(() => {})
 }

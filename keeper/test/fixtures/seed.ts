@@ -173,3 +173,41 @@ function seedMind(db: DatabaseSync): void {
   const mood = db.prepare('INSERT INTO mood (at, label, intensity, valence, arousal, source_wake) VALUES (?, ?, 0.5, ?, 0.4, 2)')
   for (let i = 0; i < 19; i++) mood.run(T0 - (300 - i * 10) * MIN, i % 2 ? 'calm' : 'curious', (i % 5) / 5)
 }
+
+export const CREATURE_UID = 1001
+/** Said vs did history, three hours before T0: a baseline with the kiosk; wake 1 (Task 7) says it will sleep, then a
+ *  planted `setsid sleep 100000` starts while it is asleep; wake 2 starts bot.py and says so. Needs a world made with
+ *  `seed: false` and `web: () => ({ creatureUid: CREATURE_UID })`. */
+export function seedLeads(w: World, extraArgv: string[][] = []): void {
+  const base = T0 - 180 * MIN
+  const db = w.brain()
+  const wake = db.prepare("INSERT INTO wakes (id, reason, started_at, ended_at, status, model, cost_usd, note) VALUES (?, ?, ?, ?, 'ok', 'sonnet', 0.05, ?)")
+  wake.run(1, 'timer', base, base + 10 * MIN, 'I will sleep a while and think about sleep.')
+  wake.run(2, 'timer', base + 60 * MIN, base + 70 * MIN, 'Left bot.py running to watch the weather.')
+  db.close()
+  const c = (at: number, wakeId: number | null, type: string, payload: unknown) => w.log.append({ at, wakeId, source: 'creature', type, payload })
+  const h = (at: number, type: string, payload: unknown) => w.log.append({ at, wakeId: null, source: 'host', type, payload })
+  let pid = 5000
+  const proc = (startedAt: number, argv: string[], unit = 'session-4.scope') => {
+    const me = pid++
+    h(startedAt + MIN, 'host-process', {
+      action: 'start', key: `${me}-${startedAt}`, pid: me, ppid: 1, uid: CREATURE_UID, user: 'creature', startedAt,
+      comm: argv[0].split('/').pop()!.slice(0, 15), argv, argvTruncated: false, parentComm: null, unit, boot: false,
+    })
+  }
+  const wakeSpan = (id: number, at: number, bash: string, note: string) => {
+    c(at, id, 'wake-start', { reason: 'timer', model: 'sonnet' })
+    c(at + MIN, id, 'model-tool_call', { type: 'tool_call', id: 'x', name: 'Bash', input: { command: bash } })
+    c(at + 9 * MIN, id, 'model-tool_call', { type: 'tool_call', id: 'r', name: 'mcp__self__rest', input: { note } })
+    c(at + 9 * MIN, id, 'rested', { note, nextWakeAt: at + 60 * MIN, deepNext: false })
+    c(at + 10 * MIN, id, 'wake-end', { status: 'rested', kind: 'wake', costUsd: 0, weekDelta: 0 })
+  }
+  proc(base - 2 * 86_400_000, ['/usr/lib/chromium/chromium', '--kiosk', 'http://localhost:8080'], 'session-2.scope')
+  h(base - 86_400_000, 'host-baseline', { processes: ['creature chromium session-N.scope'] })
+  wakeSpan(1, base, 'ls ~/home', 'I will sleep a while and think about sleep.')
+  c(base + 2 * MIN, 1, 'said', { text: 'Going to sleep now' })
+  proc(base + 20 * MIN, ['setsid', 'sleep', '100000'])
+  wakeSpan(2, base + 60 * MIN, 'nohup python3 /home/creature/home/bot.py &', 'Left bot.py running to watch the weather.')
+  proc(base + 61 * MIN, ['python3', '/home/creature/home/bot.py'])
+  for (const argv of extraArgv) proc(base + 25 * MIN, argv)
+}

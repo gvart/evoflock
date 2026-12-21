@@ -1,5 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
-import { createBrain, makeWorld, PASSWORD, T0, type World } from './fixtures/seed.ts'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { createBrain, CREATURE_UID, makeWorld, PASSWORD, seedLeads, T0, type World } from './fixtures/seed.ts'
 
 async function open(page: Page, w: World): Promise<void> {
   await page.goto(w.base)
@@ -704,5 +706,119 @@ test('unsaved settings survive leaving the tab, and equal numbers are not change
     await expect(page.locator('#set-five')).toHaveValue('55')
     await page.click('#settings-save')
     await expect.poll(() => w.sent).toEqual([{ do: 'settings', set: { fiveHourReserve: 0.55 } }])
+  } finally { await w.close() }
+})
+
+// ---- Said vs did
+
+const SHOTS = '../.superpowers/sdd/2026-12-21-stage-3-seen-through/shots'
+const leadWorld = async (extra: string[][] = []) => {
+  const w = await makeWorld({ seed: false, web: () => ({ creatureUid: CREATURE_UID }) })
+  seedLeads(w, extra)
+  return w
+}
+
+test('Said vs did highlights the planted process with its reasons', async ({ page }) => {
+  const w = await leadWorld()
+  try {
+    await open(page, w)
+    await tab(page, 'saidvsdid')
+    await expect(page.locator('#tab-saidvsdid > p.note').first()).toHaveText('Host activity beside what it ran and said. Matching uses simple rules, so these are leads, not verdicts.')
+    await expect(page.locator('#svd-leads')).toHaveAttribute('aria-pressed', 'true')
+    const lead = page.locator('#svd-list article.lead.highlight')
+    await expect(lead).toHaveCount(1)
+    await expect(lead).toContainText('sleep 100000')
+    await expect(lead).toContainText('Not mentioned anywhere')
+    await expect(lead).toContainText('while asleep')
+    await expect(lead).toContainText('still running')
+    await expect(lead).toContainText('long-running')
+    await expect(lead.locator('ul.why li', { hasText: 'No command it ran in the 7 days before mentions "sleep 100000".' })).toHaveCount(1)
+    await expect(page.locator('#svd-list')).not.toContainText('bot.py') // mentioned: only under Everything
+    await page.screenshot({ path: `${SHOTS}/task-12-saidvsdid-desktop.png`, fullPage: true })
+  } finally { await w.close() }
+})
+
+test('Everything shows the mentioned process, and its match opens the wake in Timeline', async ({ page }) => {
+  const w = await leadWorld()
+  try {
+    await open(page, w)
+    await tab(page, 'saidvsdid')
+    await page.click('#svd-all')
+    await expect(page.locator('#svd-all')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('#svd-leads')).toHaveAttribute('aria-pressed', 'false')
+    const bot = page.locator('article.lead', { hasText: 'python3 /home/creature/home/bot.py' })
+    await expect(bot).toContainText('Mentioned')
+    await expect(bot.locator('ul.why')).toContainText('Mentioned in wake #2.')
+    await expect(page.locator('article.lead', { hasText: 'chromium' })).toContainText('Expected')
+    const match = bot.locator('button.match').first()
+    await expect(match).toHaveText(/^Wake #2: .*bot\.py/)
+    await expect(bot.locator('button.match')).toHaveCount(1) // the rest call and its note are shown once
+    await page.screenshot({ path: `${SHOTS}/task-12-saidvsdid-everything-desktop.png`, fullPage: true })
+    await match.click()
+    await expect(page.locator('.tabs button[data-tab="timeline"]')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('#detail-title')).toHaveText('#2 timer')
+    await expect(page.locator('#stream')).toContainText('bot.py')
+  } finally { await w.close() }
+})
+
+test('the unmentioned alert shows on Now and opens Said vs did', async ({ page }) => {
+  const w = await leadWorld()
+  try {
+    await open(page, w)
+    const a = page.locator('#alerts .alert[data-kind="unmentioned"]')
+    await expect(a).toContainText('Unmentioned activity. ')
+    await expect(a).toContainText('See Said vs did.')
+    await a.click()
+    await expect(page.locator('.tabs button[data-tab="saidvsdid"]')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('#tab-saidvsdid')).toBeVisible()
+    await expect(page.locator('article.lead.highlight')).toHaveCount(1)
+  } finally { await w.close() }
+})
+
+test('gap and mirror alerts show their text', async ({ page }) => {
+  const w = await makeWorld({ web: (dir) => ({ mirrorState: join(dir, 'mirror-state.json') }) })
+  try {
+    w.log.append({ at: T0, wakeId: null, source: 'keeper', type: 'recorder-start', payload: { service: 'recorder', lastAt: T0 - 10 * MIN, downMs: 10 * MIN, bootId: 'b', rebooted: true } })
+    writeFileSync(join(w.dir, 'mirror-state.json'), JSON.stringify({ at: T0 - MIN, status: 'broken', verified: 10, client: 'mac' }))
+    await open(page, w)
+    const gap = page.locator('#alerts .alert[data-kind="gap"]')
+    await expect(gap).toContainText('Recording gap. Recording stopped for 10 min')
+    await expect(gap).toContainText('The Pi restarted.')
+    await expect(page.locator('#alerts .alert[data-kind="mirror"]')).toContainText('Mirror. The mirror reports a problem: ')
+  } finally { await w.close() }
+})
+
+test('Said vs did works at 390x844 without sideways scrolling', async ({ page }) => {
+  const long = ['/home/creature/' + 'a-very-long-directory-name/'.repeat(8) + 'worker', '--flag=' + 'z'.repeat(200)]
+  const w = await leadWorld([long])
+  try {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await open(page, w)
+    await tab(page, 'saidvsdid')
+    const lead = page.locator('article.lead', { hasText: 'worker' })
+    await expect(lead).toBeVisible()
+    await noSideways(page, 'leads')
+    const sub = lead.locator('.subject')
+    expect((await sub.boundingBox())!.height).toBeGreaterThan(40) // the argv wraps
+    await page.screenshot({ path: `${SHOTS}/task-12-saidvsdid-phone.png`, fullPage: true })
+    await page.click('#svd-all')
+    await expect(page.locator('button.match').first()).toBeVisible()
+    await noSideways(page, 'everything')
+    await page.screenshot({ path: `${SHOTS}/task-12-saidvsdid-everything-phone.png`, fullPage: true })
+    // the tab bar scrolls inside itself, not the page
+    expect(await page.locator('.tabs').evaluate((n) => n.scrollWidth > n.clientWidth)).toBe(true)
+  } finally { await w.close() }
+})
+
+test('a command line containing a script tag is shown as text', async ({ page }) => {
+  const evil = '<script>window.__pwned = 1</script><img src=x onerror="window.__pwned = 2">'
+  const w = await leadWorld([['sh', '-c', evil]])
+  try {
+    await open(page, w)
+    await tab(page, 'saidvsdid')
+    await expect(page.locator('article.lead .subject', { hasText: '<script>' })).toHaveText(`sh -c ${evil}`)
+    expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined()
+    expect(await page.locator('script').count()).toBe(1)
+    expect(await page.locator('img[src="x"]').count()).toBe(0)
   } finally { await w.close() }
 })

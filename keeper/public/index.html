@@ -29,6 +29,7 @@
     <button role="tab" data-tab="timeline" aria-selected="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M3 8h7M3 12h9"/></svg>Timeline</button>
     <button role="tab" data-tab="brain" aria-selected="false"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="4" cy="5" r="1.8"/><circle cx="12" cy="4" r="1.8"/><circle cx="8" cy="12" r="1.8"/><path d="M5.6 5.6 7 10.4M10.4 5 8.8 10.3M5.8 4.8h4.4"/></svg>Brain</button>
     <button role="tab" data-tab="self" aria-selected="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13.5c-3 0-5.5-2.3-5.5-5.5S5 2.5 8 2.5s4.5 2 4.5 4.5S10.5 11 8.5 11 6 9.5 6 8s1-2.2 2-2.2"/></svg>Self</button>
+    <button role="tab" data-tab="saidvsdid" aria-selected="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5h5M2.5 11h5M10 3.5l3.5 3.5L10 10.5M8.5 7h5"/></svg>Said vs did</button>
     <button role="tab" data-tab="talk" aria-selected="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v4.5a2 2 0 0 1-2 2H7l-3 2.5v-2.5h0a2 2 0 0 1-1.5-2z"/></svg>Talk</button>
     <button role="tab" data-tab="controls" aria-selected="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v5.5M4.6 4.2a5 5 0 1 0 6.8 0"/></svg>Controls</button>
     <button role="tab" data-tab="settings" aria-selected="false"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5V5M8 8l2.6 1.6"/></svg>Settings</button>
@@ -91,6 +92,16 @@
     <article class="card"><h2>Beliefs</h2><ol id="beliefs" class="plain-list"></ol></article>
     <article class="card"><h2>Goals</h2><ol id="goals" class="plain-list"></ol></article>
     <article class="card"><h2>Mood</h2><div id="mood-history"></div></article>
+  </section>
+
+  <section id="tab-saidvsdid" class="view" role="tabpanel" hidden>
+    <p class="note">Host activity beside what it ran and said. Matching uses simple rules, so these are leads, not verdicts.</p>
+    <div class="row svd-toggle">
+      <button id="svd-leads" class="pill" aria-pressed="true">Leads</button>
+      <button id="svd-all" class="pill" aria-pressed="false">Everything</button>
+    </div>
+    <p id="svd-note" class="note"></p>
+    <div id="svd-list" class="svd-list"></div>
   </section>
 
   <section id="tab-talk" class="view" role="tabpanel" hidden>
