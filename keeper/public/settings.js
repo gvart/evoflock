@@ -475,7 +475,6 @@ function openForm(id) {
   $('pf-err').hidden = true
   $('pf-form').hidden = false
   $('pf-new').hidden = true
-  $('pf-name').focus()
 }
 function closeForm() { editing = null; $('pf-form').hidden = true; $('pf-new').hidden = false }
 function submitForm() {
@@ -579,6 +578,7 @@ function controls() {
   const W = nameOf()
   const head = lifeGate(n) === 'dead' ? 'Its life is over' : { awake: `${W} is awake`, asleep: `${W} is asleep`, longsleep: 'In its long sleep', paused: `${W} is paused`, firstday: `${W} is brand new` }[st.body] ?? W
   $('ctl-h').textContent = st.card === 'stopped' ? `${W} has stopped` : head
+  $('ct-sum').textContent = lifeGate(n) === 'dead' ? 'Its life is over; what it left is kept in Lives.' : `${head.replace(/^In its/, `${W} is in its`)}. You can pause it or wake it, choose how it thinks, and bring back an older night.`
   drawLifeLine('ctl-life', 'ctl-life-text', 'ctl-life-fill', n.creature?.state === 'dead' ? null : n.creature)
   drawPart()
   const since = live ? live.startedAt : (n.day ?? []).filter((w) => w.endedAt).at(-1)?.endedAt

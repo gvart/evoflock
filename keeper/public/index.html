@@ -424,8 +424,9 @@
         <section class="lm-sec" aria-labelledby="pf-h">
           <h2 id="pf-h" class="lm-h">Profiles</h2>
           <p class="t2 lm-lead">A profile says how long it may stay awake at once, and how long it may rest between wakes.</p>
+          <div class="pf-grid">
           <ul id="pf-list" class="pf-list"></ul>
-          <button id="pf-new" class="btn" type="button">Make your own</button>
+          <button id="pf-new" class="pf-new" type="button"><b>Make your own</b><span>Choose how long it may stay awake, and how long it rests.</span></button>
           <form id="pf-form" class="pf-form card" novalidate hidden>
             <h3 id="pf-form-h" class="title-s">A new profile</h3>
             <label>Name<input id="pf-name" autocomplete="off" maxlength="40" required></label>
@@ -440,6 +441,7 @@
             <p id="pf-err" class="form-error" role="alert" hidden></p>
             <div class="row-actions"><button id="pf-cancel" class="btn" type="button">Cancel</button><button id="pf-ok" class="btn btn-acc" type="submit">Add profile</button></div>
           </form>
+          </div>
           <div id="pf-del" class="restore" role="group" aria-labelledby="pf-del-h" hidden>
             <h3 id="pf-del-h"></h3>
             <p id="pf-del-text"></p>
@@ -462,6 +464,7 @@
         <div class="st-layout">
           <div class="st-head-c">
             <h1 class="title sched-h">What can you do for <span class="nm">Wren</span> now?</h1>
+            <p id="ct-sum" class="serif so-sum"></p>
           </div>
           <div class="st-groups">
             <div id="g-now" class="st-group">

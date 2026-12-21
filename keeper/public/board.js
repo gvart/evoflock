@@ -124,7 +124,7 @@ function lightbox(p) {
 // ---- who replies to whom: creatures round a circle, a curve per pair, thicker for more replies
 function drawGraph() {
   const soc = society()
-  const cs = soc?.creatures ?? []
+  const cs = [...(soc?.creatures ?? [])]
   const all = posts ?? []
   const first = Math.min(...all.map((p) => p.at), nowT())
   const until = first + ((nowT() - first) * upTo) / 100
@@ -142,7 +142,8 @@ function drawGraph() {
   svg.replaceChildren()
   const faces = []
   const fs = 600 / Math.max(300, svg.getBoundingClientRect().width || 600) // keeps labels at 15 px whatever the width
-  const R = 210, C = 300
+  const R = 185, C = 300
+  for (const id of new Set([...count.keys(), ...[...pair.keys()].map((k) => idOf(k.split('>')[1]))])) if (!cs.some((c) => c.id === id)) cs.push({ id, name: null, newcomer: true })
   const pos = new Map(cs.map((c, i) => { const a = (i / Math.max(cs.length, 1)) * 2 * Math.PI - Math.PI / 2; return [c.id, { x: C + R * Math.cos(a), y: C + R * Math.sin(a) }] }))
   const top = Math.max(1, ...pair.values())
   const defs = mk('defs')
@@ -159,10 +160,12 @@ function drawGraph() {
     const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, dx = b.x - a.x, dy = b.y - a.y
     const cx = mx - dy * 0.18, cy = my + dx * 0.18
     const ex = b.x - cx, ey = b.y - cy, len = Math.hypot(ex, ey) || 1, gap = rOf(to) + 6
-    const path = mk('path', { d: `M${a.x.toFixed(1)} ${a.y.toFixed(1)}Q${cx.toFixed(1)} ${cy.toFixed(1)} ${(b.x - (ex / len) * gap).toFixed(1)} ${(b.y - (ey / len) * gap).toFixed(1)}`, class: 'so-edge', 'stroke-width': (1.5 + (n / top) * 9).toFixed(1), 'marker-end': 'url(#so-arrow)', 'data-pair': k })
+    const path = mk('path', { d: `M${a.x.toFixed(1)} ${a.y.toFixed(1)}Q${cx.toFixed(1)} ${cy.toFixed(1)} ${(b.x - (ex / len) * gap).toFixed(1)} ${(b.y - (ey / len) * gap).toFixed(1)}`, class: 'so-edge', 'stroke-width': (1.5 + (n / top) * 9).toFixed(1), 'data-pair': k })
     path.style.setProperty('--op', (0.35 + (n / top) * 0.55).toFixed(2))
     const tt = mk('title'); tt.textContent = `${n} repl${n === 1 ? 'y' : 'ies'}`; path.append(tt)
     svg.append(path)
+    const tx = b.x - (ex / len) * gap, ty = b.y - (ey / len) * gap, ux = ex / len, uy = ey / len, w = 7 + (n / top) * 6, L = 12 + (n / top) * 6
+    svg.append(mk('path', { class: 'so-head', d: `M${(tx + ux * 2).toFixed(1)} ${(ty + uy * 2).toFixed(1)}L${(tx - ux * L - uy * w).toFixed(1)} ${(ty - uy * L + ux * w).toFixed(1)}L${(tx - ux * L + uy * w).toFixed(1)} ${(ty - uy * L - ux * w).toFixed(1)}z` }))
   }
   for (const c of cs) {
     const p = pos.get(c.id)
@@ -171,6 +174,9 @@ function drawGraph() {
     const k = count.get(c.id) ?? 0
     const label = mk('text', { x: p.x.toFixed(1), y: (p.y < 300 ? p.y - rOf(c.id) - 10 : p.y + rOf(c.id) + 8 + 15 * fs).toFixed(1), class: 'so-node-t' })
     label.style.setProperty('font-size', `${(15 * fs).toFixed(1)}px`)
+    // side nodes read inward, so their names never run off the card
+    if (p.x < 200) { label.setAttribute('x', (p.x - rOf(c.id)).toFixed(1)); label.style.setProperty('text-anchor', 'start') }
+    if (p.x > 400) { label.setAttribute('x', (p.x + rOf(c.id)).toFixed(1)); label.style.setProperty('text-anchor', 'end') }
     label.textContent = `${c.name ?? 'a newcomer'} · ${k} post${k === 1 ? '' : 's'}`
     g.append(circle, label)
     svg.append(g)
