@@ -2,11 +2,11 @@
 # Sets up the Pi. Run as root on the Pi, from the folder push.sh copied over:
 #
 #   sudo bash <stage>/deploy/install.sh
-#   sudo bash <stage>/deploy/install.sh --host-agent --observatory http://<observatory>:8080 --code <code> [--url https://<this host>:8444]
+#   sudo bash <stage>/deploy/install.sh --host-agent --observatory http://<observatory>:8080 [--url https://<this host>:8444]
 #
 # --host-agent: this machine holds creatures for another machine's observatory. No observatory or board here;
 # keeper-agent shows its creatures to that observatory over mutual TLS once paired with the code from
-# Settings > Hosts (valid 10 minutes, once).
+# Settings > Hosts (valid 10 minutes, once), typed when asked.
 #
 # <stage> holds deploy/, keeper/ and engine.bundle. Safe to run again: it never touches an
 # existing brain.db or events.db, never replaces an existing engine repo (updates go through
@@ -19,7 +19,6 @@ while (( $# )); do
   case $1 in
     --host-agent) agent=1 ;;
     --observatory) observatory=${2:?}; shift ;;
-    --code) code=${2:?}; shift ;;
     --url) agent_url=${2:?}; shift ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
@@ -180,8 +179,8 @@ install -m 0750 -o root -g root "$stage/deploy/birth-check.sh" /usr/local/sbin/b
 rm -f /usr/local/sbin/set-claude-token
 systemctl daemon-reload
 if (( agent )); then
-  # pair: the code goes in the environment, never on a command line
-  runuser -u keeper -- env PAIR_CODE="$code" KEEPER_DATA=/var/lib/keeper CREATURE_DATA=/var/lib/creature \
+  # pair: the code goes on stdin (printf is a builtin), never on a command line
+  printf '%s\n' "$code" | runuser -u keeper -- env KEEPER_DATA=/var/lib/keeper CREATURE_DATA=/var/lib/creature \
     node /opt/keeper/src/main-agent.ts pair --observatory "$observatory" --url "$agent_url" --name "$(hostname)"
   unset code
   systemctl disable --now keeper-web keeper-board 2>/dev/null || true
