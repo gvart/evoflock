@@ -4,7 +4,6 @@ import type { PeerCertificate } from 'node:tls'
 import type { Host, Hosts } from './pairing.ts'
 import { fingerprint } from './tls.ts'
 
-const TIMEOUT_MS = 15_000
 export type HostStatus = { id: string; name: string; url: string; pairedAt: number; status: 'online' | 'unreachable' | 'unknown'; lastSeen: number | null }
 export type RemoteCreature = Record<string, unknown> & { id: string; host: string }
 export type AgentResponse = { status: number; headers: IncomingMessage['headers']; stream: IncomingMessage; body(): Promise<Buffer> }
@@ -16,10 +15,12 @@ export class Federation {
   private readonly now: () => number
   private readonly seen = new Map<string, { at: number; creatures: Record<string, unknown>[] }>()
   private readonly failed = new Set<string>()
+  /** how long a host may be silent: a stream beats every 25 s; a command waits on the host's helper (up to 130 s) */
+  timeouts = { get: 60_000, other: 140_000 }
   constructor(hosts: Hosts, now: () => number) { this.hostsReg = hosts; this.now = now }
 
   /** One request to a host's API. Only what the caller passes goes: never the browser's cookie or address. */
-  request(hostId: string, method: string, path: string, headers: Record<string, string>, body?: Buffer, timeoutMs = TIMEOUT_MS): Promise<AgentResponse> {
+  request(hostId: string, method: string, path: string, headers: Record<string, string>, body?: Buffer, timeoutMs = method === 'GET' || method === 'HEAD' ? this.timeouts.get : this.timeouts.other): Promise<AgentResponse> {
     const h = this.hostsReg.byId(hostId)
     if (!h) return Promise.reject(new Error('no such host'))
     const c = this.hostsReg.client()

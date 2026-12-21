@@ -1278,7 +1278,7 @@ function makeSite(o: SiteOptions) {
       if (tries.pair.length >= 10) return json(res, 429, { ok: false, error: 'too many codes; wait a while' })
       tries.pair.push(now())
       const c = fed.hosts.newCode()
-      return json(res, 200, { ...c, command: `sudo bash install.sh --host-agent --observatory http://${req.headers.host ?? 'this-observatory:8080'} --code ${c.code}` })
+      return json(res, 200, { ...c, command: `sudo bash install.sh --host-agent --observatory http://${req.headers.host ?? 'this-observatory:8080'}` })
     }
     const hd = /^\/api\/hosts\/(h\d{1,6})$/.exec(path)
     if (method === 'DELETE' && hd && fed) {
@@ -1397,6 +1397,7 @@ function makeSite(o: SiteOptions) {
       name: c?.name ?? null, lifeId: c?.lifeId ?? null, alive: c !== null && c.state !== 'dead', birth: birthNow(), mode: c?.mode ?? null,
       awake: last !== undefined && last.endedAt === null && c?.state !== 'dead',
       lastWakeAt: (last?.startedAt as number | undefined) ?? null, lastTitle: last ? titleOf(last.title, last.note) : null, mood: b?.mood ?? null,
+      state: c?.state ?? 'empty', day: c?.day ?? null,
     }
   }
 
@@ -1411,7 +1412,7 @@ function makeSite(o: SiteOptions) {
 type Site = ReturnType<typeof makeSite>
 
 const SCOPED = /^\/api\/c\/(\d{1,4})(\/[^?]*)?(\?.*)?$/
-const REMOTE = /^\/api\/c\/(h\d{1,6}):(\d{1,4})(\/[^?]*)?(\?.*)?$/
+const REMOTE = /^\/api\/c\/(h\d{1,6})(?::|%3[aA])(\d{1,4})(\/[^?]*)?(\?.*)?$/
 const PROXY_MAX = 1_000_000
 
 /** The observatory: creature 1 at /api/..., every creature also at /api/c/:id/..., one login for all. */
@@ -1463,7 +1464,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     })
   }
   const { mtls, ...rest } = o
-  const root = makeSite({ ...rest, trusted: !!mtls, sessions, all, society: o.creatures ? society : undefined, wildAll })
+  const root = makeSite({ ...rest, trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll })
 
   /** A creature of another host: the request goes on to that host as the observatory's own, with no cookie or address. */
   async function proxy(req: IncomingMessage, res: ServerResponse, r: RegExpExecArray) {
@@ -1486,6 +1487,9 @@ export function startWeb(o: WebOptions): Promise<Web> {
     const out: Record<string, string> = {}
     for (const h of ['content-type', 'cache-control', 'content-disposition', 'content-length']) if (typeof up.headers[h] === 'string') out[h] = up.headers[h] as string
     res.writeHead(up.status, out)
+    // a host that drops the stream ends it here too
+    up.stream.on('error', () => res.end())
+    up.stream.on('close', () => res.end())
     up.stream.pipe(res)
     req.on('close', () => up.stream.destroy())
   }

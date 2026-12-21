@@ -16,7 +16,11 @@ export async function agent(hosts: Hosts, name: string) {
     const fp = fingerprint((req.socket as any).getPeerCertificate(true).raw)
     if (fp !== reply.clientFingerprint) { res.writeHead(401); return res.end() }
     seen.push(`${req.method} ${req.url}`)
-    if (req.url === '/api/creatures') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ creatures: [{ id: 1, runtime: 'bare', name: 'Moss', alive: true }, { id: 2, runtime: 'container', name: null, alive: true }] })) }
+    if (req.url === '/api/creatures') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ creatures: [{ id: 1, runtime: 'bare', name: 'Moss', alive: true, state: 'alive', day: 3, lifeId: 1 }, { id: 2, runtime: 'container', name: null, alive: false, state: 'empty', day: null, lifeId: null }] })) }
+    // a command the helper takes its time over
+    if (req.url === '/api/c/2/slow') { setTimeout(() => { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"ok":true}') }, 300); return }
+    // a stream the host drops halfway
+    if (req.url === '/api/c/2/dropped') { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write('data: 1\n\n'); setTimeout(() => res.socket?.destroy(), 50); return }
     if (req.url === '/api/c/2/now') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ name: 'Remote two', state: 'awake' })) }
     if (req.url === '/api/c/2/live') { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write('data: 1\n\n'); setTimeout(() => res.end('data: 2\n\n'), 50); return }
     let b = ''

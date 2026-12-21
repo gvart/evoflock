@@ -8,7 +8,7 @@ import { creatureOfToken } from './board-tokens.ts'
 import { nameReader, rootsFromEnv } from './names.ts'
 
 // A host agent: this machine's creatures, shown to the observatory it is paired with over mutual TLS, and the
-// observatory's board for its creatures. `main-agent.ts pair` pairs it (the code comes in PAIR_CODE, never as an argument).
+// observatory's board for its creatures. `main-agent.ts pair` pairs it (the code comes on stdin, never as an argument).
 const keeperData = process.env.KEEPER_DATA
 const creatureData = process.env.CREATURE_DATA
 if (!keeperData || !creatureData) {
@@ -19,9 +19,12 @@ const dir = join(keeperData, 'agent')
 
 if (process.argv[2] === 'pair') {
   const arg = (name: string) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined }
-  const observatory = arg('observatory'), url = arg('url'), code = process.env.PAIR_CODE
+  const observatory = arg('observatory'), url = arg('url')
+  let code = ''
+  for await (const c of process.stdin) code += c
+  code = code.trim()
   if (!observatory || !url || !code) {
-    console.error('usage: PAIR_CODE=… main-agent.ts pair --observatory http://observatory:8080 --url https://this-host:8444 [--name name]')
+    console.error('usage: echo <code> | main-agent.ts pair --observatory http://observatory:8080 --url https://this-host:8444 [--name name]')
     process.exit(2)
   }
   try {

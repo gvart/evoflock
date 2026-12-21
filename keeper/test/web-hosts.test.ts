@@ -32,7 +32,8 @@ test('Settings › Hosts: a code to pair with, the hosts and their state, removi
     assert.equal(p.status, 200)
     assert.match(p.body.code, /^\w{4}-\w{4}-\w{2}$/)
     assert.equal(p.body.expiresAt, T0 + 600_000)
-    assert.match(p.body.command, new RegExp(`install\\.sh --host-agent --observatory \\S+ --code ${p.body.code}$`))
+    assert.match(p.body.command, /^sudo bash install\.sh --host-agent --observatory http:\/\/\S+$/)
+    assert.ok(!p.body.command.includes(p.body.code), 'the code is typed when asked, not put on a command line')
     assert.equal((await fetch(w.base + '/api/hosts/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401)
     const a = await agent(hosts, 'attic')
     await fed.poll()
@@ -61,6 +62,21 @@ test("other hosts' creatures are listed and reached by global id, through their 
     assert.deepEqual(c.body.hosts.map((h: any) => [h.id, h.status]), [['h1', 'online']])
     const now = await call('GET', '/api/c/h1:2/now')
     assert.deepEqual(now, { status: 200, body: { name: 'Remote two', state: 'awake' } })
+    assert.equal((await call('GET', '/api/c/h1%3A2/now')).status, 200, 'an encoded colon too')
+    const soc = (await call('GET', '/api/now')).body.society
+    assert.deepEqual(soc.creatures.filter((c: any) => c.host), [
+      { id: 'h1:1', name: 'Moss', state: 'alive', runtime: 'bare', lifeId: 1, day: 3, host: 'h1' },
+      { id: 'h1:2', name: null, state: 'empty', runtime: 'container', lifeId: null, day: null, host: 'h1' },
+    ])
+    // slower than a GET may take: a command waits for the host's helper
+    fed.timeouts = { get: 100, other: 2000 }
+    assert.equal((await call('POST', '/api/c/h1:2/slow', {})).status, 200)
+    // a stream that its host drops ends here too
+    const dropped = await fetch(w.base + '/api/c/h1:2/dropped', { headers: { cookie } })
+    assert.equal(await dropped.text().catch(() => 'ended'), 'data: 1\n\n')
+    const live = await fetch(w.base + '/api/c/h1:2/live', { headers: { cookie } })
+    assert.equal(live.headers.get('content-type'), 'text/event-stream')
+    assert.equal(await live.text(), 'data: 1\n\ndata: 2\n\n')
     const cmd = await call('POST', '/api/c/h1:2/command?x=1', { do: 'pause' })
     assert.deepEqual([cmd.status, cmd.body.url, cmd.body.body, cmd.body.cookie], [201, '/api/c/2/command?x=1', '{"do":"pause"}', null])
     assert.equal((await call('GET', '/api/c/h9:2/now')).status, 404)
