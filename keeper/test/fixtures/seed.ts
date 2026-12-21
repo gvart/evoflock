@@ -21,14 +21,22 @@ export function createBrain(path: string, opts: { wal?: boolean } = {}): Databas
   return db
 }
 
-/** A small valid RGB PNG with a soft dark gradient, standing in for a screenshot. */
+/** A small valid RGB PNG drawn as a desktop with one text window, standing in for a screenshot. */
 export function fakePng(w = 320, h = 200): Buffer {
   const raw = Buffer.alloc((w * 3 + 1) * h)
   for (let y = 0; y < h; y++) {
     const row = y * (w * 3 + 1)
     for (let x = 0; x < w; x++) {
       const o = row + 1 + x * 3
-      raw[o] = 24 + Math.floor((x / w) * 40); raw[o + 1] = 34 + Math.floor((y / h) * 50); raw[o + 2] = 58 + Math.floor(((x + y) / (w + h)) * 70)
+      // a plain desktop with one window of text, so the shot reads as a screen
+      let c = [38, 44, 52]
+      if (y < 10) c = [22, 26, 30]
+      else if (x > 30 && x < w - 40 && y > 26 && y < h - 22) {
+        c = y < 40 ? [64, 70, 80] : [236, 236, 232]
+        const line = (y - 50) % 14
+        if (y >= 50 && line < 5 && x > 44 && x < 44 + ((y * 37) % 160) + 60) c = [90, 96, 104]
+      }
+      raw[o] = c[0]; raw[o + 1] = c[1]; raw[o + 2] = c[2]
     }
   }
   const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0 })

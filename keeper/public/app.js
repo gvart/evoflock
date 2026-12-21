@@ -1,6 +1,6 @@
 // Every piece of creature or server text goes through textContent. Never innerHTML.
 import { draw } from '/graph.js'
-import { dayline, toHHMM, span } from '/day.js'
+import { dayline, toHHMM, toMinutes, span } from '/day.js'
 import { tips } from '/tips.js'
 const $ = (id) => document.getElementById(id)
 const el = (tag, cls, text) => {
@@ -48,7 +48,7 @@ $('login-form').addEventListener('submit', async (e) => {
 let tab = 'now'
 const tabButtons = () => [...document.querySelectorAll('#app [role="tab"][data-tab]')].sort((a, b) => ORDER.indexOf(a.dataset.tab) - ORDER.indexOf(b.dataset.tab))
 const ORDER = ['now', 'timeline', 'talk', 'brain', 'self', 'origins', 'saidvsdid', 'controls', 'settings']
-const SECONDARY = ['self', 'origins', 'saidvsdid', 'controls', 'settings']
+const SECONDARY = ['brain', 'origins', 'saidvsdid', 'controls', 'settings']
 // On a phone the tabs are a bottom bar: four destinations and More, which opens a sheet with the rest.
 // The same tab buttons move into the sheet and back, so there is one tablist and one set of handlers.
 const phone = matchMedia('(max-width: 979px)')
@@ -136,14 +136,17 @@ const acked = (a) => { try { return localStorage.getItem(ackKey(a)) === '1' } ca
 let badgeFor = null
 function svdBadge(alert) {
   const b = $('svd-badge')
-  if (!alert) { b.hidden = true; badgeFor = null; return }
+  const mb = $('more-badge')
+  if (!alert) { b.hidden = true; mb.hidden = true; badgeFor = null; return }
   if (badgeFor === alert.text) return
   badgeFor = alert.text
   getJson('/api/saidvsdid?days=14').then((d) => {
     const count = d.leads.filter((l) => l.highlight).length
     b.textContent = String(count || 1); b.hidden = false
     b.setAttribute('aria-label', `${count || 1} to review`)
-  }).catch(() => { b.textContent = '!'; b.hidden = false })
+    mb.textContent = b.textContent; mb.hidden = false
+    mb.setAttribute('aria-label', `${count || 1} to review in Said vs did`)
+  }).catch(() => { b.textContent = '!'; b.hidden = false; mb.textContent = '!'; mb.hidden = false })
 }
 function renderNow(n) {
   const now = n.at
@@ -167,7 +170,7 @@ function renderNow(n) {
       actions.append(review)
     }
     if (ACKABLE.has(a.kind)) {
-      const ack = el('button', 'ack ghost', 'Acknowledge')
+      const ack = el('button', 'ack ghost', 'Mark seen')
       ack.type = 'button'
       ack.title = 'Hide this alert in this browser until it changes'
       ack.addEventListener('click', () => { localStorage.setItem(ackKey(a), '1'); d.remove(); $('all-clear').hidden = $('alerts').children.length > 0 })
@@ -176,7 +179,7 @@ function renderNow(n) {
     if (actions.firstChild) d.append(actions)
     $('alerts').append(d)
   }
-  $('all-clear').hidden = shown.length > 0
+  $('all-clear').hidden = shown.length > 0 || n.brain !== 'ok'
   svdBadge(shown.find((a) => a.kind === 'unmentioned'))
   const { lifecycle, decision, tool } = n.activity
   const awake = lifecycle && lifecycle.type === 'wake-start'
@@ -204,21 +207,19 @@ function renderNow(n) {
     $('voice-at').textContent = `${v.kind === 'thought' ? 'Thought' : 'Said'} ${rel(v.at, now)}${typeof v.wakeId === 'number' ? `, wake #${v.wakeId}` : ''}`
   }
   const g = n.goal
-  $('chip-goal').hidden = !g
-  if (g) $('chip-goal-text').textContent = g.text
-  const m = n.message
-  $('chip-message').hidden = !m
-  if (m) {
-    $('chip-message-k').textContent = m.direction === 'out' ? 'Wren said' : m.readAt ? 'You said, read' : 'You said, unread'
-    $('chip-message-text').textContent = m.text
-  }
+  $('hero-goal').hidden = !g
+  if (g) $('chip-goal-text').textContent = g.text.replace(/[.]$/, '').replace(/^./, (c) => c.toLowerCase())
+  since(n, now)
 
   document.body.dataset.mood = moodBand(n.mood)
   $('mood').textContent = n.mood ? n.mood.label : 'Mood unknown'
-  $('mood-sub').textContent = n.mood ? [n.mood.note, rel(n.mood.at, now)].filter(Boolean).join(', ') : ''
+  document.querySelector('.hero-k').hidden = !n.mood
+  $('mood-sub').textContent = n.mood ? `Mood set ${rel(n.mood.at, now)}${n.mood.note ? `, about ${n.mood.note}` : ''}.` : ''
+  $('mood-sub').hidden = !n.mood
 
-  $('next-wake').textContent = n.nextWakeAt ? rel(n.nextWakeAt, now) : awake ? 'Now' : 'Not set'
-  $('next-wake-sub').textContent = n.nextWakeAt ? fmtTime(n.nextWakeAt) : awake ? 'It is awake.' : 'It wakes for a message or the schedule.'
+  $('next-wake-k').textContent = awake ? 'Awake' : n.nextWakeAt ? 'Wakes' : 'No wake planned.'
+  $('next-wake').textContent = awake ? 'now' : n.nextWakeAt ? rel(n.nextWakeAt, now) : ''
+  $('next-wake-sub').textContent = !awake && n.nextWakeAt ? `, at ${clock(n.nextWakeAt)}` : ''
 
   renderEnergy(n.energy, now)
   renderDay(n.day ?? [], now, awake)
@@ -229,27 +230,52 @@ function renderNow(n) {
   $('last-wake-sub').textContent = w ? (w.note || '') : 'Its first wake shows here.'
   $('last-wake-meta').textContent = w ? [w.status === 'ok' ? 'Ended well' : w.status, w.endedAt ? `${span(Math.max(1, Math.round((w.endedAt - w.startedAt) / 60000)))} awake` : 'still awake', `$${w.costUsd.toFixed(2)}`, rel(w.startedAt, now)].join(', ') : ''
   $('last-open').hidden = !w
-  $('brain-note').textContent = n.brain === 'ok' ? '' : 'The brain is not readable right now. Mood, energy and wakes return when it is.'
+  const unreadable = n.brain !== 'ok'
+  if (unreadable && !brainLostAt) brainLostAt = now
+  if (!unreadable) brainLostAt = null
+  $('brain-note').hidden = !unreadable
+  $('brain-note').textContent = unreadable ? `Wren's brain has not been readable since ${clock(brainLostAt)}. Mood, wakes and memories come back on their own once it is; this page keeps checking.` : ''
+  document.body.classList.toggle('brain-down', unreadable)
 
   if (n.shot) {
     if (n.shot.at !== lastShot) { lastShot = n.shot.at; $('shot-img').src = `/api/shot/latest?t=${n.shot.at}` }
     $('shot-img').hidden = false; $('shot-open').hidden = false; $('shot-empty').hidden = true
+    $('shot-img').alt = `Wren's screen, captured ${clock(n.shot.at)}`
     $('shot-at').textContent = rel(n.shot.at, now)
   } else { $('shot-img').hidden = true; $('shot-open').hidden = true; $('shot-empty').hidden = false; $('shot-at').textContent = '' }
+  document.querySelector('.shot').classList.toggle('is-empty', !n.shot)
 
   paused = n.paused
   nowAt = n.at
   markNow()
   nextWakeAt = n.nextWakeAt; serverNow = n.at
   const isPaused = n.paused === true
-  $('paused-state').textContent = isPaused ? 'Paused' : 'Running'
+  $('paused-state').textContent = isPaused ? 'Paused' : awake ? 'Awake' : 'Asleep'
   $('paused-state').dataset.on = String(isPaused)
-  $('paused-sub').textContent = isPaused ? 'Wren stays asleep until you resume.' : awake ? 'Awake now.' : n.nextWakeAt ? `Asleep until about ${clock(n.nextWakeAt)}.` : 'Asleep. It wakes for a message or the schedule.'
+  $('paused-state').dataset.state = isPaused ? 'paused' : awake ? 'awake' : 'asleep'
+  $('paused-sub').textContent = isPaused ? 'Held asleep until you resume.' : awake ? 'In a wake right now, on its schedule.' : n.nextWakeAt ? `On its schedule. Next wake about ${clock(n.nextWakeAt)}.` : 'On its schedule. It wakes for a message or the next part of the day.'
   $('pause').hidden = isPaused
   $('resume').hidden = !isPaused
 }
 $('chip-goal').addEventListener('click', () => selectTab('self'))
-$('chip-message').addEventListener('click', () => selectTab('talk'))
+let brainLostAt = null
+/** A short digest of what happened since this browser last looked, from the day's wakes. */
+function since(n, now) {
+  let seen = 0
+  try { seen = Number(localStorage.getItem('seen-at')) || 0 } catch {}
+  const box = $('since')
+  const fresh = seen ? (n.day ?? []).filter((w) => w.startedAt > seen) : []
+  if (!fresh.length) box.hidden = true
+  else {
+    const sleeps = fresh.filter((w) => w.kind === 'sleep').length
+    const wakes = fresh.length - sleeps
+    box.textContent = `Since you last looked, ${rel(seen, now).replace(/ ago$/, ' ago')}: ${[wakes ? plural(wakes, 'wake') : '', sleeps ? plural(sleeps, 'long sleep') : ''].filter(Boolean).join(' and ')}.`
+    box.hidden = false
+  }
+  // remember this visit once it has been on screen a little while
+  clearTimeout(since.t)
+  since.t = setTimeout(() => { try { localStorage.setItem('seen-at', String(now)) } catch {} }, 20_000)
+}
 $('shot-open').addEventListener('click', () => { $('shot-big').src = $('shot-img').src; $('shot-box').showModal() })
 $('shot-box').addEventListener('click', (e) => { if (e.target === $('shot-box')) $('shot-box').close() })
 $('last-open').addEventListener('click', () => { if (lastWakeId !== null) { openWake = lastWakeId; selectTab('timeline') } })
@@ -308,8 +334,8 @@ function renderEnergy(energy, now) {
   if (energy) {
     stat("Wren's share of the week", pct(energy.ownWeek))
     stat('Its cost, last 7 days', `$${energy.ownCostUsd.toFixed(2)}`)
-  } else stat('Energy', '\u2014')
-  e.append(own)
+  }
+  if (own.firstChild) e.append(own)
 }
 
 const HOUR = 3_600_000
@@ -385,6 +411,7 @@ function drawWakes() {
   const list = $('wake-list')
   clear(list)
   const shown = [...wakes].sort((a, b) => b.startedAt - a.startedAt).filter(FILTERS[wakeFilter])
+  if (openWake === null) $('wake-filter').hidden = !wakes.length
   if (data.brain === 'unavailable' && !wakes.length) list.append(el('p', 'empty error-state', 'The brain is not readable right now. Wakes return when it is.'))
   else if (!wakes.length) list.append(el('p', 'empty', 'No wakes yet. Each wake and sleep shows here as it happens.'))
   else if (!shown.length) list.append(el('p', 'empty', 'Nothing here matches this filter.'))
@@ -462,7 +489,7 @@ function describe(e) {
       icon: 'end', label: p.status === 'ok' ? 'Ended well' : `Ended: ${p.status ?? 'unknown'}`,
       meta: [typeof p.costUsd === 'number' ? `$${p.costUsd.toFixed(2)}` : '', typeof p.weekDelta === 'number' && p.weekDelta > 0 ? `+${pct(p.weekDelta)} of the week` : ''].filter(Boolean).join(', '),
     }
-    case 'model-thinking': return { icon: 'think', label: 'reasoning the model exposed', text: said, voice: true, cls: 'thinking' }
+    case 'model-thinking': return { icon: 'think', label: 'Reasoning the model exposed', text: said, voice: true, cls: 'thinking' }
     case 'model-text': return { icon: 'say', label: 'Said', text: said, voice: true }
     case 'prompt': return { icon: 'prompt', label: 'Was given its prompt', fold: `${p.system ?? ''}\n\n${p.prompt ?? ''}`.trim() }
     case 'decision': return { icon: 'decide', label: `Decided: ${p.decision ?? '?'}${p.reason ? `, ${p.reason}` : ''}`, meta: typeof p.until === 'number' ? `until ${clock(p.until)}` : '' }
@@ -502,6 +529,7 @@ async function openStream(w) {
     const raw = el('pre', 'raw', JSON.stringify(e.payload, null, 1))
     raw.hidden = !opened.has(li.dataset.key)
     const toggle = el('button', 'raw-toggle', raw.hidden ? 'Show raw' : 'Hide raw')
+    toggle.setAttribute('aria-label', `${raw.hidden ? 'Show' : 'Hide'} the raw record of: ${d.label}`)
     toggle.type = 'button'
     toggle.setAttribute('aria-expanded', String(!raw.hidden))
     toggle.addEventListener('click', () => {
@@ -546,6 +574,8 @@ async function loadBrain() {
     graph = null; lastBrain = ''
     $('graph-note').textContent = 'The brain is not readable right now, or has no memory history yet.'
     clear($('graph')); clear($('brain-list'))
+    document.querySelector('#tab-brain').classList.add('no-brain')
+    const t = svgEl('text', { x: 300, y: 200, 'text-anchor': 'middle', class: 'graph-empty' }); t.textContent = 'No memories to show yet'; $('graph').append(t)
     return
   }
   if (data.range.first !== null) {
@@ -556,11 +586,20 @@ async function loadBrain() {
   $('brain-play').disabled = slider.disabled
   $('brain-from').textContent = data.range.first === null ? '' : shortDate(data.range.first)
   $('brain-to').textContent = data.range.first === null ? '' : 'now'
+  const ticks = $('brain-ticks')
+  clear(ticks)
+  if (data.range.first !== null && data.range.last > data.range.first) {
+    const lo = data.range.first, hi = data.range.last, span = hi - lo
+    const d = new Date(lo); d.setHours(24, 0, 0, 0)
+    for (let t = d.getTime(), i = 0; t < hi && i < 40; t += 86_400_000, i++) { const m = el('i', 'tick-day'); pos(m, '--v', (t - lo) / span); m.title = new Date(t).toLocaleDateString(); ticks.append(m) }
+    for (const n of data.nodes) if (n.createdAt >= lo && n.createdAt <= hi) { const m = el('i', `tick-mem k-${n.kind}`); pos(m, '--v', (n.createdAt - lo) / span); ticks.append(m) }
+  }
   $('brain-at-label').textContent = data.range.first === null ? 'now' : atEnd ? 'now' : shortDate(Number(slider.value))
   const sig = JSON.stringify(data)
   if (sig === lastBrain) return // a live tick with nothing new: keep the drawing as it is
   lastBrain = sig
   graph = data
+  document.querySelector('#tab-brain').classList.remove('no-brain')
   const cut = data.truncated && data.truncated.nodes
   $('graph-note').textContent = data.nodes.length
     ? `${data.nodes.length} memories, ${data.links.length} links${cut ? `. Showing the strongest ${data.nodes.length}.` : '.'}`
@@ -578,7 +617,11 @@ async function loadBrain() {
 }
 function drawGraph() {
   if (!graph) return
-  draw($('graph'), graph.nodes, graph.links, { selected: picked, onPick: pickNode })
+  const g = $('graph')
+  const ls = Math.max(1, Math.min(1.9, 600 / (g.clientWidth || 600)))
+  g.dataset.labelScale = ls.toFixed(2)
+  g.style.setProperty('--ls', ls.toFixed(2))
+  draw(g, graph.nodes, graph.links, { selected: picked, onPick: pickNode })
   const kinds = {}
   for (const n of graph.nodes) kinds[n.kind] = (kinds[n.kind] ?? 0) + 1
   const sel = graph.nodes.find((n) => n.id === picked)
@@ -613,6 +656,7 @@ $('brain-play').addEventListener('click', () => {
 function pickNode(n) {
   picked = n.id
   drawGraph()
+  $('graph-live').textContent = `${n.kind}: ${n.text}`
   for (const b of $('brain-list').children) b.classList.toggle('sel', Number(b.dataset.node) === n.id)
   const d = $('node-detail')
   clear(d)
@@ -735,7 +779,8 @@ function moodHistory(mood, cut) {
   if (pts.length > 1) {
     const W = 1000, H = 190, top = 12, bottom = 160, mid = (top + bottom) / 2
     const t0 = pts[0].at, t1 = pts[pts.length - 1].at, spanMs = t1 - t0 || 1
-    const x = (t) => 36 + ((t - t0) / spanMs) * (W - 44)
+    const L = 96
+    const x = (t) => L + ((t - t0) / spanMs) * (W - L - 8)
     const y = (v) => mid - Math.max(-1, Math.min(1, v)) * ((bottom - top) / 2)
     const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'mood-chart', role: 'img' })
     const avg = pts.reduce((a, m) => a + m.valence, 0) / pts.length
@@ -744,33 +789,49 @@ function moodHistory(mood, cut) {
     const top3 = Object.entries(counts).sort((p, q) => q[1] - p[1]).slice(0, 2).map(([k]) => k)
     svg.setAttribute('aria-label', `Mood from ${shortDate(t0)} to ${shortDate(t1)}: mostly ${top3.join(' and ')}, on average ${avg > 0.15 ? 'pleasant' : avg < -0.15 ? 'unpleasant' : 'near neutral'}.`)
     for (const [v, label] of [[1, 'pleasant'], [0, 'neutral'], [-1, 'unpleasant']]) {
-      svg.append(svgEl('line', { x1: 36, x2: W - 8, y1: y(v), y2: y(v), class: v === 0 ? 'zero' : 'guide' }))
-      const t = svgEl('text', { x: 30, y: y(v) + 4, class: 'axis', 'text-anchor': 'end' }); t.textContent = label === 'neutral' ? '0' : v > 0 ? '+' : '\u2212'
+      svg.append(svgEl('line', { x1: L, x2: W - 8, y1: y(v), y2: y(v), class: v === 0 ? 'zero' : 'guide' }))
+      const t = svgEl('text', { x: L - 8, y: y(v) + 4, class: 'axis', 'text-anchor': 'end' }); t.textContent = label
       svg.append(t)
     }
-    const mt = svgEl('text', { x: W - 10, y: y(0) - 6, class: 'axis', 'text-anchor': 'end' }); mt.textContent = 'neutral'; svg.append(mt)
     // smoothed path: a running mean over three readings, then a monotone-ish curve through it
     const sm = pts.map((m, i) => { const w = pts.slice(Math.max(0, i - 1), i + 2); return { at: m.at, v: w.reduce((a, q) => a + q.valence, 0) / w.length } })
-    let d = `M${x(sm[0].at).toFixed(1)} ${y(sm[0].v).toFixed(1)}`
+    // A long silence between readings is drawn as a dashed gap, not as a feeling that held.
+    const steps = sm.slice(1).map((p, i) => p.at - sm[i].at).sort((a, b) => a - b)
+    const gapMs = Math.max(30 * 60_000, 3 * (steps[Math.floor(steps.length / 2)] || 0))
+    const segs = [[sm[0]]]
     for (let i = 1; i < sm.length; i++) {
-      const px = x(sm[i - 1].at), cx = x(sm[i].at), mx = (px + cx) / 2
-      d += `C${mx.toFixed(1)} ${y(sm[i - 1].v).toFixed(1)} ${mx.toFixed(1)} ${y(sm[i].v).toFixed(1)} ${cx.toFixed(1)} ${y(sm[i].v).toFixed(1)}`
+      if (sm[i].at - sm[i - 1].at > gapMs) {
+        const g = svgEl('line', { x1: x(sm[i - 1].at), y1: y(sm[i - 1].v), x2: x(sm[i].at), y2: y(sm[i].v), class: 'mood-gap' })
+        const gt = svgEl('text', { x: (x(sm[i - 1].at) + x(sm[i].at)) / 2, y: Math.min(y(sm[i - 1].v), y(sm[i].v)) - 8, class: 'axis', 'text-anchor': 'middle' })
+        gt.textContent = 'no reading'
+        svg.append(g, gt)
+        segs.push([])
+      }
+      segs[segs.length - 1].push(sm[i])
     }
-    svg.append(svgEl('path', { d: `${d}L${x(t1).toFixed(1)} ${mid}L${x(t0).toFixed(1)} ${mid}Z`, class: 'mood-area' }))
-    svg.append(svgEl('path', { d, class: 'mood-line' }))
+    for (const seg of segs) {
+      if (seg.length < 2) continue
+      let d = `M${x(seg[0].at).toFixed(1)} ${y(seg[0].v).toFixed(1)}`
+      for (let i = 1; i < seg.length; i++) {
+        const px = x(seg[i - 1].at), cx = x(seg[i].at), mx = (px + cx) / 2
+        d += `C${mx.toFixed(1)} ${y(seg[i - 1].v).toFixed(1)} ${mx.toFixed(1)} ${y(seg[i].v).toFixed(1)} ${cx.toFixed(1)} ${y(seg[i].v).toFixed(1)}`
+      }
+      svg.append(svgEl('path', { d: `${d}L${x(seg[seg.length - 1].at).toFixed(1)} ${mid}L${x(seg[0].at).toFixed(1)} ${mid}Z`, class: 'mood-area' }))
+      svg.append(svgEl('path', { d, class: 'mood-line' }))
+    }
     let prev = null
     for (const [i, m] of pts.entries()) {
       if (m.label === prev) continue
       prev = m.label
-      const c = svgEl('circle', { cx: x(m.at).toFixed(1), cy: y(sm[i].v).toFixed(1), r: 3.5, class: 'mood-dot' })
-      const title = svgEl('title', {}); title.textContent = `${m.label}, ${shortDate(m.at)}`
+      const c = svgEl('circle', { cx: x(m.at).toFixed(1), cy: y(sm[i].v).toFixed(1), r: 4, class: 'mood-dot' })
+      const title = svgEl('title', {}); title.textContent = [m.label, m.note, shortDate(m.at)].filter(Boolean).join(', ')
       c.append(title)
       svg.append(c)
     }
     const ticks = 4
     for (let i = 0; i <= ticks; i++) {
       const t = t0 + (spanMs * i) / ticks
-      const tx = svgEl('text', { x: x(t), y: H - 6, class: 'axis', 'text-anchor': i === 0 ? 'start' : i === ticks ? 'end' : 'middle' })
+        const tx = svgEl('text', { x: x(t), y: H - 6, class: 'axis', 'text-anchor': i === 0 ? 'start' : i === ticks ? 'end' : 'middle' })
       tx.textContent = new Date(t).toLocaleString([], spanMs > 2 * 86_400_000 ? { month: 'short', day: 'numeric' } : { hour: 'numeric', minute: '2-digit' })
       svg.append(tx)
     }
@@ -789,11 +850,20 @@ function moodHistory(mood, cut) {
     if (last && last.label === m.label) { last.n++; last.to = m.at; last.note = m.note || last.note }
     else runs.push({ label: m.label, n: 1, from: m.at, to: m.at, note: m.note })
   }
+  // Back-and-forth between two moods is one row, not a row per swing.
+  for (let i = 0; i < runs.length; i++) {
+    let k = i + 2
+    while (k < runs.length && runs[k].label === runs[k - 2].label && runs[k].label !== runs[k - 1].label) k++
+    if (k - i >= 4) {
+      const [a, b] = [runs[i].label, runs[i + 1].label]
+      runs.splice(i, k - i, { label: `${a} and ${b}, alternating`, n: 1, swings: k - i, from: runs[i].from, to: runs[k - 1].to, note: `${k - i} changes` })
+    }
+  }
   const ol = el('ol', 'plain-list mood-list')
   const shortTime = (ms) => new Date(ms).toLocaleString([], dayName(ms) === 'Today' ? { hour: 'numeric', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
   runs.slice(-30).reverse().forEach((r, i) => {
     const li = el('li', i >= 8 ? 'more-row' : '')
-    li.append(el('span', 'text', r.n > 1 ? `${r.label} \u00d7${r.n}` : r.label), el('span', 'note', [r.note, r.n > 1 ? `${shortTime(r.from)} to ${shortTime(r.to)}` : shortTime(r.from)].filter(Boolean).join(', ')))
+    li.append(el('span', 'text', r.n > 1 ? `${r.label} \u00d7${r.n}` : r.label), el('span', 'note', [r.note, r.n > 1 || r.swings ? `${shortTime(r.from)} to ${shortTime(r.to)}` : shortTime(r.from)].filter(Boolean).join(', ')))
     ol.append(li)
   })
   if (!mood.length) ol.append(el('li', 'note', 'No mood recorded yet.'))
@@ -956,6 +1026,14 @@ async function loadMessages() {
   $('talk-hint').textContent = nextWakeAt ? `${nextWakeAt > serverNow ? `Wren next wakes ${rel(nextWakeAt, serverNow)}, about ${clock(nextWakeAt)}` : 'Wren reads this at its next wake'}. Enter sends, Shift+Enter starts a new line.` : 'Enter sends, Shift+Enter starts a new line.'
   if (atEnd) window.scrollTo({ top: document.documentElement.scrollHeight })
 }
+const grow = () => { const t = $('talk-text'); t.style.setProperty('height', 'auto'); t.style.setProperty('height', `${Math.min(t.scrollHeight + 2, 200)}px`) }
+$('talk-text').addEventListener('input', grow)
+$('pw-show').addEventListener('click', () => {
+  const show = $('password').type === 'password'
+  $('password').type = show ? 'text' : 'password'
+  $('pw-show').textContent = show ? 'Hide' : 'Show'
+  $('pw-show').setAttribute('aria-pressed', String(show))
+})
 $('talk-text').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('talk-form').requestSubmit() }
 })
@@ -964,7 +1042,7 @@ $('talk-form').addEventListener('submit', async (e) => {
   const text = $('talk-text').value.trim()
   if (!text) return
   const r = await postJson('/api/command', { do: 'message', text })
-  if (r.ok) { pending.push(text); $('talk-text').value = ''; $('talk-note').textContent = 'Sent. Wren reads it when it next wakes.' } else $('talk-note').textContent = `Not sent: ${r.error ?? 'unknown error'}`
+  if (r.ok) { pending.push(text); $('talk-text').value = ''; grow(); $('talk-note').textContent = 'Sent. Wren reads it when it next wakes.' } else $('talk-note').textContent = `Not sent: ${r.error ?? 'unknown error'}`
   loadMessages().then(() => { if (!r.ok) $('talk-note').textContent = `Not sent: ${r.error ?? 'unknown error'}` })
 })
 
@@ -1001,7 +1079,9 @@ async function loadBackups() {
     input.type = 'radio'; input.name = 'backup'; input.value = b; input.checked = b === chosenBackup
     input.addEventListener('change', () => { chosenBackup = b; $('confirm').hidden = true })
     const text = el('span', 'backup-text')
-    text.append(el('b', '', at ? new Date(at).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : b), el('span', 'note', at ? `${rel(at, serverNow)}, ${b}` : b))
+    const file = el('span', 'backup-file', b)
+    file.title = b
+    text.append(el('b', '', at ? `${new Date(at).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}, ${rel(at, serverNow)}` : b), file)
     label.append(input, text)
     li.append(label)
     list.append(li)
@@ -1053,7 +1133,9 @@ function showWindows(ws) {
     b.type = 'button'
     b.setAttribute('aria-pressed', String(j === current))
     const bar = el('i', 'win-bar'); pos(bar, '--v', w.share)
-    b.append(el('span', 'win-time', `${w.start}\u2013${w.end}`), bar, el('span', 'win-share', w.share === 0 ? 'asleep' : pct(w.share)), el('span', 'win-max', maxText(w)))
+    const wt = el('span', 'win-time', `${w.start}\u2013${w.end}`)
+    if (toMinutes(w.end) < toMinutes(w.start)) { wt.dataset.overnight = ''; wt.title = 'Runs past midnight into the next day' }
+    b.append(wt, bar, el('span', 'win-share', w.share === 0 ? 'asleep' : pct(w.share)), el('span', 'win-max', maxText(w)))
     b.addEventListener('click', () => dial.selectByList(j))
     li.append(b)
     ol.append(li)
@@ -1066,7 +1148,7 @@ function showWindows(ws) {
 function showSelected() {
   const w = dial.selectedWindow()
   const v = Math.round(w.share * 100)
-  $('win-title').textContent = `${toHHMM(w.start)}\u2013${toHHMM(w.end)}, ${span(w.length)}`
+  $('win-title').textContent = `${toHHMM(w.start)} to ${toHHMM(w.end)}${w.end < w.start ? ' next day' : ''}, ${span(w.length)}`
   $('win-start').value = toHHMM(w.start); $('win-end').value = toHHMM(w.end)
   $('win-share').value = String(v)
   $('win-share-out').textContent = v === 0 ? 'asleep' : `${v}%`
@@ -1134,6 +1216,7 @@ async function loadSettings() {
   loaded = formValues()
   showWindows(dial.windows())
   markNow()
+  shadeNight()
   for (const b of document.querySelectorAll('[data-badge]')) b.hidden = !data.overridden.includes(b.dataset.badge)
 }
 $('win-share').addEventListener('input', () => { if (dial) dial.share(Number($('win-share').value) / 100) })
@@ -1147,6 +1230,18 @@ for (const which of ['start', 'end']) {
 }
 $('win-split').addEventListener('click', () => { if (dial) dial.split() })
 $('win-merge').addEventListener('click', () => { if (dial) dial.merge() })
+/** Shades the long-sleep hours on the day line, so the schedule and Sleep read as one picture. */
+function shadeNight() {
+  const track = document.querySelector('#day .day-track')
+  if (!track) return
+  for (const n of track.querySelectorAll('.night')) n.remove()
+  const a = Number($('set-night-start').value), b = Number($('set-night-end').value)
+  if (!Number.isFinite(a) || !Number.isFinite(b) || a === b) return
+  const band = (from, to) => { const n = el('i', 'night'); pos(n, '--a', from / 24); pos(n, '--b', to / 24); n.title = 'Long-sleep hours'; track.prepend(n) }
+  if (a < b) band(a, b); else { band(a, 24); band(0, b) }
+}
+for (const id of ['set-night-start', 'set-night-end']) $(id).addEventListener('change', shadeNight)
+$('settings-discard').addEventListener('click', () => { $('settings-status').textContent = ''; loadSettings().then(markDirty) })
 $('settings-form').addEventListener('input', markDirty)
 $('settings-form').addEventListener('change', markDirty)
 $('settings-form').addEventListener('submit', async (e) => {

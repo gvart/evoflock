@@ -12,7 +12,7 @@ async function open(page: Page, w: World): Promise<string[]> {
   const errors: string[] = []
   await page.goto(w.base)
   await page.fill('#password', PASSWORD)
-  await page.click('#login-form button')
+  await page.click('#login-form button[type="submit"]')
   await expect(page.locator('#app')).toBeVisible()
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
   return errors
@@ -85,22 +85,35 @@ test('empty and alert states render cleanly', async ({ browser }) => {
   }
 })
 
-test('each mood band keeps the page legible', async ({ browser }) => {
+test('each mood band keeps the page legible, with its word and tint from the same reading', async ({ browser }) => {
   const w = await makeWorld({ settings: true })
   const ctx = await browser.newContext({ viewport: SIZES.desktop, reducedMotion: 'reduce' })
   const page = await ctx.newPage()
+  const BANDS: [string, string, number | null, number | null][] = [
+    ['bright', 'delighted', 0.7, 0.8], ['content', 'content', 0.6, 0.2], ['calm', 'calm', 0, 0.3],
+    ['tense', 'uneasy', -0.6, 0.7], ['low', 'flat', -0.6, 0.2], ['unknown', 'Mood unknown', null, null],
+  ]
+  const seen = new Set<string>()
   try {
     await open(page, w)
-    for (const mood of ['bright', 'content', 'calm', 'tense', 'low', 'unknown']) {
-      await page.evaluate((m) => { document.body.dataset.mood = m }, mood)
+    let t = w.now.t
+    for (const [band, label, valence, arousal] of BANDS) {
+      const db = w.brain()
+      if (valence === null) db.exec('DELETE FROM mood') // no reading at all: the unknown band
+      else db.prepare('INSERT INTO mood (at, label, intensity, note, valence, arousal, source_wake) VALUES (?, ?, 0.5, NULL, ?, ?, 3)').run(++t, label, valence, arousal)
+      db.close()
+      await page.reload()
+      await expect(page.locator('#mood')).toHaveText(label)
+      await expect(page.locator('body')).toHaveAttribute('data-mood', band)
+      await page.waitForTimeout(150)
+      const now = await page.screenshot({ path: `${DIR}/mood-${band}-now.png` })
+      seen.add(now.toString('base64'))
       await page.locator('.tabs button[data-tab="settings"]').click()
       await page.locator('#tab-settings').evaluate((n) => n.scrollIntoView())
       await page.waitForTimeout(100)
-      await page.screenshot({ path: `${DIR}/mood-${mood}-settings.png` })
-      // keep the tint: the page re-applies the real mood on the next update, so set it again
+      await page.screenshot({ path: `${DIR}/mood-${band}-settings.png` })
       await page.locator('.tabs button[data-tab="now"]').click()
-      await page.evaluate((m) => { document.body.dataset.mood = m }, mood)
-      await page.screenshot({ path: `${DIR}/mood-${mood}-now.png` })
     }
+    expect(seen.size).toBe(6)
   } finally { await ctx.close(); await w.close() }
 })

@@ -6,7 +6,7 @@ import { createBrain, CREATURE_UID, makeWorld, PASSWORD, seedLeads, T0, type Wor
 async function open(page: Page, w: World): Promise<void> {
   await page.goto(w.base)
   await page.fill('#password', PASSWORD)
-  await page.click('#login-form button')
+  await page.click('#login-form button[type="submit"]')
   await expect(page.locator('#app')).toBeVisible()
 }
 /** Opens a view. On a phone the less used ones sit behind More. */
@@ -59,7 +59,7 @@ test('Timeline opens a wake to its full stream, with exposed reasoning labelled 
     await expect(page.locator('#detail-title')).toContainText('curiosity')
     await expect(page.locator('#detail-note')).toContainText('tide tables')
     await expect(page.locator('#stream li')).toHaveCount(7)
-    await expect(page.locator('.label.thinking')).toHaveText(/reasoning the model exposed/)
+    await expect(page.locator('.label.thinking')).toHaveText(/reasoning the model exposed/i)
     await expect(page.locator('#stream')).toContainText('Tide tables feel like a place to start.')
     await expect(page.locator('#stream')).toContainText('Remembered')
     // the raw record is one tap away, per event
@@ -140,7 +140,7 @@ test('restore asks for confirmation; pause and resume reflect real state', async
     await expect(page.locator('#paused-state')).toHaveText('Paused')
     await expect(page.locator('#pause')).toBeHidden()
     await page.click('#resume')
-    await expect(page.locator('#paused-state')).toHaveText('Running')
+    await expect(page.locator('#paused-state')).toHaveText('Asleep')
     await expect(page.locator('#resume')).toBeHidden()
     await expect(page.locator('#alerts .alert')).toHaveCount(0)
 
@@ -686,7 +686,7 @@ test('on a phone the main views sit in a bottom bar and the rest behind More', a
     const bar = page.getByRole('tablist', { name: 'Views' })
     const box = (await bar.boundingBox())!
     expect(box.y + box.height).toBeGreaterThan(800) // at the bottom of the screen
-    for (const t of ['now', 'timeline', 'talk', 'brain']) await expect(bar.locator(`button[data-tab="${t}"]`)).toBeInViewport({ ratio: 1 })
+    for (const t of ['now', 'timeline', 'talk', 'self']) await expect(bar.locator(`button[data-tab="${t}"]`)).toBeInViewport({ ratio: 1 })
     await expect(page.locator('#more-sheet')).toBeHidden()
     await page.click('#more')
     await expect(page.locator('#more-sheet')).toBeVisible()
@@ -761,7 +761,9 @@ test('unsaved settings survive leaving the tab, and equal numbers are not change
   try {
     await openSettings(page, w)
     await page.fill('#set-share', '50.0')
-    await page.click('#settings-save')
+    // an equal number is not a change: the save bar stays away, and Enter reports nothing to save
+    await expect(page.locator('#settings-save')).toBeHidden()
+    await page.press('#set-share', 'Enter')
     await expect(page.locator('#settings-status')).toHaveText('Nothing changed.')
     await page.fill('#set-five', '55')
     await tab(page, 'now'); await tab(page, 'settings')
@@ -1045,7 +1047,7 @@ test('a max run per wake from the API shows, and shrinks with its window', async
     await page.fill('#win-end', '10:00')
     await page.locator('#win-end').dispatchEvent('change')
     await expect(legend(page).first()).toHaveText(/^09:00–10:00.*one wake may run the whole part/)
-    await expect(page.locator('#win-title')).toHaveText('09:00–10:00, 1 h')
+    await expect(page.locator('#win-title')).toHaveText('09:00 to 10:00, 1 h')
   } finally { await w.close() }
 })
 
@@ -1066,5 +1068,28 @@ test('a run as long as its window follows the window when a boundary moves, and 
       { start: '09:00', end: '17:00', share: 0.2, maxWakeMinutes: 480 },
       { start: '17:00', end: '09:00', share: 1, maxWakeMinutes: 0 },
     ] } }])
+  } finally { await w.close() }
+})
+
+test('on a phone, More carries the Said vs did count when a lead needs review', async ({ page }) => {
+  const w = await leadWorld()
+  try {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await open(page, w)
+    await expect(page.locator('#alerts .alert[data-kind="unmentioned"]')).toBeVisible()
+    await expect(page.locator('#more-badge')).toBeVisible()
+    await expect(page.locator('#more-badge')).toHaveText(/^\d+$/)
+    await page.click('#more')
+    await expect(page.locator('#more-sheet #svd-badge')).toBeVisible()
+  } finally { await w.close() }
+})
+
+test('the Now hero answers in one line: state, mood and the next wake', async ({ page }) => {
+  const w = await makeWorld()
+  try {
+    await open(page, w)
+    await expect(page.locator('.hero-line')).toHaveText(/Feeling curious\. Wakes in 80 min, at /)
+    await expect(page.locator('#hero-goal')).toContainText('understand the tides')
+    await expect(page.locator('#shot-img')).toHaveAttribute('alt', /^Wren's screen, captured /)
   } finally { await w.close() }
 })

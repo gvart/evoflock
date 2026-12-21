@@ -85,7 +85,18 @@ function fit(pos, width, height, pad) {
   return out
 }
 let cache = { key: '', pos: null }
-const short = (t) => { const s = String(t).replace(/\s+/g, ' ').trim(); return s.length > 30 ? `${s.slice(0, 29)}\u2026` : s }
+/** Splits text into at most two lines of about n characters, ending in an ellipsis if cut. */
+function wrap(t, n) {
+  const words = t.replace(/\s+/g, ' ').trim().split(' ')
+  const lines = ['']
+  for (const w of words) {
+    const cur = lines[lines.length - 1]
+    if (!cur || (cur + ' ' + w).length <= n) lines[lines.length - 1] = cur ? `${cur} ${w}` : w
+    else if (lines.length < 2) lines.push(w)
+    else { lines[1] = `${lines[1].slice(0, n - 1).trimEnd()}\u2026`; return lines }
+  }
+  return lines.map((l) => (l.length > n ? `${l.slice(0, n - 1)}\u2026` : l))
+}
 
 /** Draw the graph into an <svg viewBox="0 0 600 400">. onPick(node) runs when a node is clicked.
  *  The selected node and its neighbours are named and their links lit; the rest step back.
@@ -111,6 +122,7 @@ export function draw(svg, nodes, links, { selected = null, onPick } = {}) {
   }
   const dots = make('g', { class: 'nodes' })
   const labels = make('g', { class: 'labels', 'aria-hidden': 'true' })
+  const wanted = []
   for (const node of nodes) {
     const p = pos.get(node.id)
     const strength = typeof node.strength === 'number' ? node.strength : 0.5
@@ -131,12 +143,33 @@ export function draw(svg, nodes, links, { selected = null, onPick } = {}) {
     c.append(title)
     if (onPick) c.addEventListener('click', () => onPick(node))
     dots.append(c)
-    if (near.has(node.id) || nodes.length <= 12) {
-      const right = p.x < 430
-      const t = make('text', { x: (p.x + (right ? r + 6 : -(r + 6))).toFixed(1), y: (p.y + 4).toFixed(1), 'text-anchor': right ? 'start' : 'end', class: `label${node.id === selected ? ' sel' : ''}${dim ? ' dim' : ''}` })
-      t.textContent = short(node.text)
-      labels.append(t)
-    }
+    if (near.has(node.id) || (selected === null && nodes.length <= 12)) wanted.push({ node, p, r, dim })
+  }
+  // Labels: the selected memory first, then its neighbours, each placed where it clears the
+  // others and the canvas edge, in up to two lines. One that fits nowhere is left to its tooltip.
+  wanted.sort((a, b) => (b.node.id === selected) - (a.node.id === selected) || (b.node.strength ?? 0) - (a.node.strength ?? 0))
+  const boxes = []
+  const scale = Number(svg.dataset.labelScale) || 1
+  const CH = 6.2 * scale, LH = 13 * scale
+  for (const { node, p, r, dim } of wanted) {
+    const lines = wrap(String(node.text), node.id === selected ? 26 : 22)
+    const w = Math.max(...lines.map((l) => l.length)) * CH, h = lines.length * LH
+    const spots = [
+      { x: p.x + r + 6, y: p.y - h / 2 + LH * 0.75, a: 'start', bx: p.x + r + 6 },
+      { x: p.x - r - 6, y: p.y - h / 2 + LH * 0.75, a: 'end', bx: p.x - r - 6 - w },
+      { x: p.x, y: p.y + r + LH, a: 'middle', bx: p.x - w / 2 },
+      { x: p.x, y: p.y - r - h + LH * 0.6, a: 'middle', bx: p.x - w / 2 },
+    ]
+    const spot = spots.find((sp) => {
+      const by = sp.y - LH * 0.75
+      if (sp.bx < 4 || sp.bx + w > 596 || by < 2 || by + h > 398) return false
+      return !boxes.some((b) => sp.bx < b.x + b.w && sp.bx + w > b.x && by < b.y + b.h && by + h > b.y)
+    })
+    if (!spot) continue
+    boxes.push({ x: spot.bx, y: spot.y - LH * 0.75, w, h })
+    const t = make('text', { x: spot.x.toFixed(1), y: spot.y.toFixed(1), 'text-anchor': spot.a, class: `label${node.id === selected ? ' sel' : ''}${dim ? ' dim' : ''}` })
+    lines.forEach((l, i) => { const ts = make('tspan', { x: spot.x.toFixed(1), dy: i ? LH.toFixed(1) : '0' }); ts.textContent = l; t.append(ts) })
+    labels.append(t)
   }
   drift.append(halos, edges, dots, labels)
   svg.append(drift)

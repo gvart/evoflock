@@ -15,7 +15,7 @@
     <h1>Observatory</h1>
     <p class="login-sub">Look in on Wren, the small mind on your Pi.</p>
     <label for="password">Password</label>
-    <input id="password" type="password" autocomplete="current-password" required>
+    <div class="pw-row"><input id="password" type="password" autocomplete="current-password" required><button type="button" id="pw-show" class="ghost pw-show" aria-pressed="false" aria-controls="password">Show</button></div>
     <button type="submit" class="primary">Enter</button>
     <p id="login-error" class="note error" role="alert"></p>
   </form>
@@ -38,7 +38,7 @@
       <button role="tab" id="t-controls" aria-controls="tab-controls" data-tab="controls" aria-selected="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v5.5M4.6 4.2a5 5 0 1 0 6.8 0"/></svg><span>Controls</span></button>
       <button role="tab" id="t-settings" aria-controls="tab-settings" data-tab="settings" aria-selected="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5h11M2.5 11h11"/><circle cx="6" cy="5" r="1.7" class="fill"/><circle cx="10.5" cy="11" r="1.7" class="fill"/></svg><span>Settings</span></button>
     </nav>
-    <button type="button" id="more" class="more" aria-expanded="false" aria-controls="more-sheet"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2" class="fill"/><circle cx="8" cy="8" r="1.2" class="fill"/><circle cx="12.5" cy="8" r="1.2" class="fill"/></svg><span>More</span></button>
+    <button type="button" id="more" class="more" aria-expanded="false" aria-controls="more-sheet"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2" class="fill"/><circle cx="8" cy="8" r="1.2" class="fill"/><circle cx="12.5" cy="8" r="1.2" class="fill"/></svg><span>More</span><span id="more-badge" class="nav-badge more-badge" hidden></span></button>
     <div id="more-sheet" class="more-sheet" hidden></div>
   </aside>
 
@@ -46,22 +46,17 @@
     <div id="alerts" class="alerts" aria-live="polite"></div>
 
     <section id="tab-now" class="view" role="tabpanel" aria-labelledby="t-now" tabindex="-1">
+      <p id="brain-note" class="brain-banner" role="status" hidden></p>
       <header class="presence">
         <div class="being" aria-hidden="true"><i></i><i></i><i></i></div>
         <div class="presence-text">
           <h1 id="activity" class="state"></h1>
+          <p class="hero-line"><span class="swatch" aria-hidden="true"></span><span class="sr">Mood: </span><span class="hero-k">Feeling </span><span id="mood" class="hero-mood"></span><span class="hero-next">. <span id="next-wake-k">Wakes</span> <b id="next-wake"></b><span id="next-wake-sub" class="note"></span></span></p>
+          <p id="hero-goal" class="hero-goal" hidden>Working toward <button type="button" id="chip-goal" class="link-inline"><span id="chip-goal-text"></span></button></p>
           <p id="activity-sub" class="state-sub"></p>
+          <p id="mood-sub" class="note mood-sub"></p>
           <blockquote id="voice" class="voice-now" hidden><p id="voice-text"></p><footer id="voice-at"></footer></blockquote>
-          <div class="chips">
-            <p class="feeling chip-mood"><span class="swatch" aria-hidden="true"></span><span class="sr">Mood: </span><span id="mood"></span><span id="mood-sub" class="note"></span></p>
-            <button type="button" id="chip-goal" class="chip" hidden><span class="chip-k">Goal</span><span id="chip-goal-text"></span></button>
-            <button type="button" id="chip-message" class="chip" hidden><span class="chip-k" id="chip-message-k">Last message</span><span id="chip-message-text"></span></button>
-          </div>
-        </div>
-        <div class="next">
-          <h2>Next wake</h2>
-          <p id="next-wake" class="next-big"></p>
-          <p id="next-wake-sub" class="note"></p>
+          <p id="since" class="since" hidden></p>
         </div>
       </header>
       <p id="all-clear" class="all-clear" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>Nothing needs you right now.</p>
@@ -87,12 +82,11 @@
         <figure class="panel shot">
           <div class="panel-head"><h2>Its screen</h2><figcaption id="shot-at" class="note"></figcaption></div>
           <button type="button" id="shot-open" class="shot-open" aria-label="Open the screenshot larger" hidden><img id="shot-img" alt="Latest screenshot of Wren's screen" hidden></button>
-          <p id="shot-empty" class="empty">No screenshot yet.</p>
+          <p id="shot-empty" class="shot-none">No screenshot yet. Wren's screen shows here after its next wake.</p>
         </figure>
         </div>
       </div>
       <dialog id="shot-box" class="shot-box" aria-label="Wren's screen"><form method="dialog"><button class="ghost close" aria-label="Close">Close</button></form><img id="shot-big" alt="Wren's screen, full size"></dialog>
-      <p id="brain-note" class="note warn-note"></p>
     </section>
 
     <section id="tab-timeline" class="view" role="tabpanel" aria-labelledby="t-timeline" tabindex="-1" hidden>
@@ -115,13 +109,13 @@
       <header class="view-head"><h1>Brain</h1><p class="lede">Its memories and how they link. Pick one to see where it came from.</p></header>
       <div class="brain-controls">
         <div class="search"><label for="brain-q" class="sr">Search memories</label><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg><input id="brain-q" type="search" placeholder="Search memories" autocomplete="off"></div>
-        <div class="time-travel"><label for="brain-at">As it was <b id="brain-at-label"></b></label><div class="travel-row"><button type="button" id="brain-play" class="ghost play">Play</button><input id="brain-at" type="range" min="0" max="0" step="1"></div><div class="travel-ends" aria-hidden="true"><span id="brain-from"></span><span id="brain-to"></span></div></div>
+        <div class="time-travel"><label for="brain-at">As it was <b id="brain-at-label"></b></label><div class="travel-row"><button type="button" id="brain-play" class="ghost play">Play</button><input id="brain-at" type="range" min="0" max="0" step="1"></div><div id="brain-ticks" class="travel-ticks" aria-hidden="true"></div><div class="travel-ends" aria-hidden="true"><span id="brain-from"></span><span id="brain-to"></span></div></div>
       </div>
       <div class="brain-stage">
         <div class="graph-wrap">
           <svg id="graph" class="graph" viewBox="0 0 600 400" width="100%" role="img" aria-label="Memory graph"></svg>
           <p class="legend"><i class="dot k-episode"></i>episode <i class="dot k-belief"></i>belief <i class="dot k-fact"></i>fact <i class="dot hollow"></i>archived</p>
-          <p id="graph-note" class="note"></p>
+          <p id="graph-live" class="sr" aria-live="polite"></p><p id="graph-note" class="note"></p>
         </div>
         <aside class="brain-side">
           <article id="node-detail" class="panel node-detail" hidden></article>
@@ -169,7 +163,7 @@
       <p id="talk-note" class="note"></p>
       <form id="talk-form" class="talk">
         <label for="talk-text" class="sr">Message</label>
-        <textarea id="talk-text" rows="2" maxlength="4000" placeholder="Say something to Wren"></textarea>
+        <textarea id="talk-text" rows="1" maxlength="4000" placeholder="Say something to Wren"></textarea>
         <button type="submit" class="primary">Send</button>
         <p id="talk-hint" class="talk-hint"></p>
       </form>
@@ -183,7 +177,7 @@
         <p id="paused-sub" class="note"></p>
         <div class="row control-row">
           <button id="wake-now" class="primary">Wake now</button>
-          <button id="pause" class="danger">Pause</button>
+          <button id="pause">Pause</button>
           <button id="resume" class="primary" hidden>Resume</button>
         </div>
         <p class="note">Wake now starts a wake within a minute, past pacing and reserves but not Anthropic's own limit. Pause ends the current wake and holds Wren asleep until you resume. Limits, the day schedule and models are in Settings.</p>
@@ -282,6 +276,7 @@
         <div class="save-row" data-dirty="false">
           <p id="unsaved" class="unsaved"></p>
           <p id="settings-status" class="note" role="status"></p>
+          <button type="button" id="settings-discard" class="ghost">Discard</button>
           <button type="submit" id="settings-save" class="primary">Save settings</button>
         </div>
       </form>
