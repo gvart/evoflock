@@ -1,19 +1,19 @@
 import { createHmac, randomInt, timingSafeEqual } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { ensureCa, fingerprint, newCsr, signCsr } from './tls.ts'
+import { boardServerCert, ensureCa, fingerprint, newCsr, signCsr } from './tls.ts'
 
 /** A host the observatory is paired with. */
 export type Host = { id: string; name: string; url: string; fingerprint: string; pairedAt: number }
 export type PairRequest = { csr: string; url: string; name: string; mac: string }
-export type PairReply = { hostId: string; cert: string; ca: string; clientFingerprint: string; boardPort: number; mac: string }
+export type PairReply = { hostId: string; cert: string; ca: string; clientFingerprint: string; boardPort: number; boardFingerprint: string; mac: string }
 
 export const CODE_MS = 10 * 60_000
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ' // Crockford: no I, L, O, U
 const norm = (code: string) => code.toUpperCase().replace(/[^0-9A-Z]/g, '')
 const mac = (code: string, parts: (string | number)[]) => createHmac('sha256', norm(code)).update(parts.map(String).join('\n')).digest('hex')
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
-const replyParts = (r: Omit<PairReply, 'mac'>) => [r.hostId, r.cert, r.ca, r.clientFingerprint, r.boardPort]
+const replyParts = (r: Omit<PairReply, 'mac'>) => [r.hostId, r.cert, r.ca, r.clientFingerprint, r.boardPort, r.boardFingerprint]
 
 /** What the agent sends: its request, its address and name, and proof it holds the code. The code itself stays home. */
 export function pairRequest(code: string, csr: string, url: string, name: string): PairRequest {
@@ -90,7 +90,7 @@ export class Hosts {
     const all = this.read()
     const host: Host = { id: `h${all.next}`, name, url: url.origin, fingerprint: fingerprint(cert), pairedAt: t }
     this.write({ next: all.next + 1, hosts: [...all.hosts, host] })
-    const r = { hostId: host.id, cert, ca: this.client().ca, clientFingerprint: fingerprint(this.client().cert), boardPort: this.o.boardPort }
+    const r = { hostId: host.id, cert, ca: this.client().ca, clientFingerprint: fingerprint(this.client().cert), boardPort: this.o.boardPort, boardFingerprint: fingerprint(boardServerCert(this.tlsDir).cert) }
     return { ...r, mac: mac(code, replyParts(r)) }
   }
 

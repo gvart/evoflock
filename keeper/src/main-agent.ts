@@ -1,0 +1,66 @@
+import { hostname } from 'node:os'
+import { join } from 'node:path'
+import { startWeb } from './web.ts'
+import { userEntry } from './main-sensors.ts'
+import { localWeb } from './local-web.ts'
+import { agentTls, forgetAgent, pairAgent, readAgent, startBoardProxy } from './agent.ts'
+import { creatureOfToken } from './board-tokens.ts'
+import { nameReader, rootsFromEnv } from './names.ts'
+
+// A host agent: this machine's creatures, shown to the observatory it is paired with over mutual TLS, and the
+// observatory's board for its creatures. `main-agent.ts pair` pairs it (the code comes in PAIR_CODE, never as an argument).
+const keeperData = process.env.KEEPER_DATA
+const creatureData = process.env.CREATURE_DATA
+if (!keeperData || !creatureData) {
+  console.error('KEEPER_DATA and CREATURE_DATA must be set')
+  process.exit(1)
+}
+const dir = join(keeperData, 'agent')
+
+if (process.argv[2] === 'pair') {
+  const arg = (name: string) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined }
+  const observatory = arg('observatory'), url = arg('url'), code = process.env.PAIR_CODE
+  if (!observatory || !url || !code) {
+    console.error('usage: PAIR_CODE=… main-agent.ts pair --observatory http://observatory:8080 --url https://this-host:8444 [--name name]')
+    process.exit(2)
+  }
+  try {
+    const st = await pairAgent(dir, { observatory, code, url, name: arg('name') ?? hostname() })
+    console.log(`paired with ${st.observatory} as ${st.hostId}`)
+    process.exit(0)
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err))
+    process.exit(1)
+  }
+}
+
+// not paired yet: wait for it (systemd restarts the agent after pairing, too)
+while (!agentTls(dir)) await new Promise((r) => setTimeout(r, 5000))
+const tls = agentTls(dir)!
+
+let creatureUid: number
+try { creatureUid = userEntry('/etc/passwd', process.env.CREATURE_USER || 'creature').uid } catch (err) {
+  console.error(String(err))
+  process.exit(1)
+}
+
+const web = await startWeb({
+  port: Number(process.env.AGENT_PORT ?? 8444),
+  host: process.env.AGENT_HOST ?? '0.0.0.0',
+  passwordHash: '',
+  ...localWeb({ keeperData, creatureData, socketPath: process.env.HELPER_SOCKET ?? '/run/keeper/helper.sock', creatureUid }),
+  // one board, the observatory's: this host keeps none
+  boardDb: undefined,
+  mtls: {
+    ...tls,
+    peer: () => readAgent(dir)?.clientFingerprint ?? null,
+    // unpaired: forget it, and start again waiting for a pairing
+    forget: () => { forgetAgent(dir); setTimeout(() => process.exit(0), 200) },
+  },
+})
+const board = await startBoardProxy({
+  dir, port: Number(process.env.BOARD_PORT ?? 8090), host: process.env.BOARD_HOST ?? '0.0.0.0',
+  creatureOf: creatureOfToken(keeperData), nameOf: nameReader(rootsFromEnv(keeperData), creatureData),
+})
+console.log(`agent ${readAgent(dir)!.hostId} listening on ${web.port}, the board for its creatures on ${board.port}`)
+process.on('SIGTERM', () => { void Promise.all([web.close(), board.close()]).then(() => process.exit(0)) })

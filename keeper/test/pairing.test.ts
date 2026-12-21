@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Hosts, pairRequest, checkReply } from '../src/pairing.ts'
-import { fingerprint, newCsr } from '../src/tls.ts'
+import { boardServerCert, fingerprint, newCsr } from '../src/tls.ts'
 
 function world() {
   const k = mkdtempSync(join(tmpdir(), 'pair-'))
@@ -26,6 +26,7 @@ test('a code pairs one host once: each side proves it holds the code without sen
   assert.equal(got.hostId, 'h1')
   assert.ok(new X509Certificate(got.cert).checkIssued(new X509Certificate(got.ca)))
   assert.equal(got.boardPort, 8443)
+  assert.equal(got.boardFingerprint, fingerprint(boardServerCert(join(k, 'tls')).cert))
   assert.equal(got.clientFingerprint, fingerprint(hosts.client().cert))
   const list = hosts.list()
   assert.deepEqual(list.map((h) => [h.id, h.name, h.url, h.fingerprint]), [['h1', 'attic pi', 'https://10.0.0.5:8444', fingerprint(got.cert)]])

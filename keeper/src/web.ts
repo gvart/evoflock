@@ -1,5 +1,8 @@
 import { Board, type ImageRef } from './board.ts'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { createServer as createHttpsServer } from 'node:https'
+import type { TLSSocket } from 'node:tls'
+import { fingerprint } from './tls.ts'
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -25,6 +28,8 @@ import { spawn } from 'node:child_process'
 export type WebOptions = {
   /** the observatory's paired hosts: their creatures are listed and reached through them */
   federation?: { hosts: Hosts; fed: Federation }
+  /** a host agent: HTTPS, open only to the paired observatory's certificate (by fingerprint), with no login of its own */
+  mtls?: { key: string; cert: string; ca: string; peer(): string | null; forget(): void }
   port: number
   host?: string
   passwordHash: string
@@ -53,7 +58,9 @@ export type WebOptions = {
   /** The other creatures on this host, each seen at /api/c/:id/...: their ids, and the options to see one with. */
   creatures?: { list(): { id: number; runtime: 'bare' | 'container' }[]; options(id: number): Omit<WebOptions, 'port' | 'host' | 'passwordHash' | 'creatures'> | null }
 }
-type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures'> & {
+type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
+  /** every caller is already known (the agent's observatory) */
+  trusted?: boolean
   sessions: Map<string, number>
   /** a site for one creature of many: no setup and no login of its own */
   scoped?: boolean
@@ -525,6 +532,7 @@ function makeSite(o: SiteOptions) {
   }
 
   function authed(req: IncomingMessage): boolean {
+    if (o.trusted) return true
     const token = cookieOf(req)
     if (!token) return false
     const exp = sessions.get(token)
@@ -1418,7 +1426,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     if (cached) return cached
     const so = o.creatures?.options(id)
     if (!so) return null
-    const s = makeSite({ ...so, passwordHash: o.passwordHash, sessions, scoped: true, globalData: o.globalData ?? o.keeperData, society: o.creatures ? society : undefined })
+    const s = makeSite({ ...so, passwordHash: o.passwordHash, sessions, scoped: true, trusted: !!o.mtls, globalData: o.globalData ?? o.keeperData, society: o.creatures ? society : undefined })
     sites.set(id, s)
     return s
   }
@@ -1454,7 +1462,8 @@ export function startWeb(o: WebOptions): Promise<Web> {
       try { return [{ creatureId: c.id, ...s.wildness(), posts: posts.get(c.id) ?? 0 }] } catch (err) { console.error('web: wildness', c.id, err); return [] }
     })
   }
-  const root = makeSite({ ...o, sessions, all, society: o.creatures ? society : undefined, wildAll })
+  const { mtls, ...rest } = o
+  const root = makeSite({ ...rest, trusted: !!mtls, sessions, all, society: o.creatures ? society : undefined, wildAll })
 
   /** A creature of another host: the request goes on to that host as the observatory's own, with no cookie or address. */
   async function proxy(req: IncomingMessage, res: ServerResponse, r: RegExpExecArray) {
@@ -1481,7 +1490,20 @@ export function startWeb(o: WebOptions): Promise<Web> {
     req.on('close', () => up.stream.destroy())
   }
 
-  const server = createServer((req, res) => {
+  const handler = (req: IncomingMessage, res: ServerResponse) => {
+    if (mtls) {
+      const peer = (req.socket as TLSSocket).getPeerCertificate?.(true)
+      const want = mtls.peer()
+      if (!peer?.raw || !want || fingerprint(peer.raw) !== want) {
+        res.writeHead(401, { 'content-type': 'application/json; charset=utf-8' })
+        return void res.end('{"error":"not the paired observatory"}')
+      }
+      if (req.method === 'POST' && req.url === '/api/agent/forget') {
+        mtls.forget()
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+        return void res.end('{"ok":true}')
+      }
+    }
     const rm = fed ? REMOTE.exec(req.url ?? '') : null
     if (rm) return void proxy(req, res, rm).catch((err) => { console.error('web: proxy', err); if (!res.headersSent) { res.writeHead(502); res.end() } else res.end() })
     const m = SCOPED.exec(req.url ?? '')
@@ -1502,7 +1524,8 @@ export function startWeb(o: WebOptions): Promise<Web> {
       } else res.end()
       console.error('web:', err)
     })
-  })
+  }
+  const server = mtls ? createHttpsServer({ key: mtls.key, cert: mtls.cert, ca: mtls.ca, requestCert: true, rejectUnauthorized: true }, handler) : createServer(handler)
 
   return new Promise((resolve, reject) => {
     server.once('error', reject)

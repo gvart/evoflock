@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { generateKeyPairSync, randomBytes, X509Certificate } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -24,9 +24,16 @@ export function ensureCa(dir: string): { cert: string } {
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const key = join(dir, 'ca.key'), crt = join(dir, 'ca.crt')
   if (!existsSync(crt)) {
-    writeFileSync(key, newKey(), { mode: 0o600 })
-    chmodSync(key, 0o600)
-    openssl(['req', '-x509', '-new', '-key', key, '-subj', cn('observatory-ca'), '-days', DAYS, '-out', crt])
+    // the web and the board may both start first: whoever makes the key makes the certificate, the other waits for it
+    let mine = true
+    try { writeFileSync(key, newKey(), { mode: 0o600, flag: 'wx' }) } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err; mine = false }
+    if (mine) {
+      chmodSync(key, 0o600)
+      openssl(['req', '-x509', '-new', '-key', key, '-subj', cn('observatory-ca'), '-days', DAYS, '-out', `${crt}.tmp`])
+      renameSync(`${crt}.tmp`, crt)
+    } else {
+      for (let i = 0; i < 300 && !existsSync(crt); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100)
+    }
   }
   return { cert: readFileSync(crt, 'utf8') }
 }
