@@ -2,12 +2,14 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** The owner can see what Wren does that it doesn't mention. Full host sensors record processes, units, timers, cron, ports, connections, file changes and packages. A rules-based Said vs did view sets that activity beside what Wren ran and said, and flags what it never mentioned. An optional mirror on another machine keeps a verified copy of the history that the Pi cannot erase.
+**Goal:** The owner can see what Wren does that it doesn't mention. Full host sensors record processes, units, timers, cron, ports, connections, file changes and packages. A rules-based Said vs did view sets that activity beside what Wren ran and said, and flags what it never mentioned. An optional mirror on another machine keeps a verified copy of the history that the Pi cannot erase. The owner can also split the day into windows, each with its own share of the allowance, and change every budget setting from a redesigned, "living" observatory.
 
-**Architecture:** This stage ships as a keeper-only update; the engine does not change.
+**Architecture:** This stage ships as one engine update (only the day schedule, Task 9) plus a keeper update.
 - Host sensing moves out of the recorder into a new service, `keeper-sensors`. It runs as `keeper` with one ambient capability, `CAP_DAC_READ_SEARCH` (read any file, write none). It reads `/proc`, `/sys/fs/cgroup`, unit and cron files and the dpkg status directly instead of running `ps` and `crontab`, keeps its last snapshot in `sensors.db`, and appends typed, diffed events to `events.db` through `EventLog`.
 - Events gain an additive v2 hash, `payload_sha`. Large payloads can then be trimmed after 90 days and the chain still verifies.
 - The matcher (`saidvsdid.ts`) is a pure function over events. The web serves it, and its alerts, to a new phone-friendly tab.
+- The schedule lives in the engine's existing override file `/var/lib/creature/control/limits.json`, which the engine already re-reads on every tick (`main.ts` calls `loadConfig` per tick), so settings apply within a minute with no restart. The keeper writes it only through a new root-helper command.
+- The observatory is restyled (Task 11) before the Said vs did view (Task 12) is built, so Task 12 is written in the new style.
 - The mirror has two halves. On the Pi, an sshd forced command runs under a dedicated `keeper-mirror` account. On the other machine, a standalone Node receiver pulls, verifies and stores the events.
 
 **Tech Stack:** As in Stages 1 and 2: Node running TypeScript directly, `node:sqlite`, `node:test`, plain HTML/CSS/JS, Playwright, bash, systemd, OpenSSH.
@@ -18,7 +20,10 @@
 
 - Node `>=24` on the Mac; current LTS on the Pi. Use only erasable TypeScript syntax.
 - No new runtime dependencies. `keeper/` and `mirror/` stay at none; `engine/` keeps `@modelcontextprotocol/sdk` and `zod`.
-- **The engine does not change.** No file under `engine/` is edited, nothing new reaches the creature's prompt, tools, home or engine folder, and no update notice is sent. `engine/test/disclosure.test.ts` still passes.
+- **The engine changes only in Task 9** (`config.ts`, `energy.ts`, `life.ts`, new `schedule.ts` and their tests). Nothing new reaches the creature's prompt or tools; the schedule shows to it only through its energy number and its wake timing. The one notice is the update's `why` (Task 15), which passes the disclosure check. `engine/test/disclosure.test.ts` still passes.
+- The keeper web process never writes creature files; settings go through the root helper, which validates and writes atomically (`writeAs`: temp file, then rename).
+- The observatory loads nothing from outside the Pi: no CDN, no web fonts, no remote images. System fonts only.
+- Every animation stops under `prefers-reduced-motion: reduce`, and while the page is hidden (`document.hidden`).
 - Sensors never write, create or open-for-content anything under `/home/creature` or `/home/creature/engine`. The file sensor uses `lstat` and `readdir` only. The one exception is reading unit files under `~/.config/systemd/user` and crontabs, which never write.
 - Every new event goes through `EventLog.append`/`appendWithPosition`; nothing writes `events` rows directly. Schema changes to `events.db` are additive (`ADD COLUMN`, `CREATE TABLE IF NOT EXISTS`), because a live `events.db` exists.
 - Retention: screenshots 14 days; events indefinitely; payloads over 4096 bytes trimmed after 90 days.
@@ -34,8 +39,10 @@
 1. **The recorder or sensors restart, or the Pi reboots, while a planted process runs:** it is still reported once (not lost to a fresh baseline, and not duplicated), and boot-time processes are not all flagged as new. (Task 2: `a process started while the sensors were down is reported after restart`, `a reboot reports user processes once with boot: true`)
 2. **Wren's notes contain the word "sleep":** a planted `sleep 100000` is still unmentioned. (Task 7 acceptance fixture)
 3. **A command fails or a privilege is missing** (`systemctl` times out, cap not granted, cron not installed): that sensor keeps its last state and records one `recorder-error`, never a flood of removed/added. (Task 3: `a failing source keeps the previous set and reports once`)
-4. **The Pi's history is rebuilt into a fully valid chain:** the Pi's own `verify()` passes, and the mirror catches it. (Task 11: `a rewritten but valid chain on the Pi is caught at the mirror's head`)
+4. **The Pi's history is rebuilt into a fully valid chain:** the Pi's own `verify()` passes, and the mirror catches it. (Task 14: `a rewritten but valid chain on the Pi is caught at the mirror's head`)
 5. **A burst of file changes** (an `npm install` in its home, `apt upgrade` in `/etc`): events stay bounded (200 entries each plus a count) and the scan stays within its entry cap. (Task 4: `a burst of 5000 new files gives one event of 200 entries with more: 4800`)
+6. **A schedule edit that leaves a gap or overlap, or a window across midnight** (`22:00`→`06:00`): the helper refuses gaps and overlaps with a plain message and writes nothing; a wrapping window gates the hours on both sides of midnight in the configured zone, including across a DST change. (Task 9: `a window across midnight applies on both sides`, `a DST change shifts nothing by an hour`; Task 10: `a schedule with a gap is refused and limits.json is unchanged`)
+7. **Dragging a ring handle on a phone:** the page does not scroll or zoom while dragging, a handle cannot pass its neighbour, and a tap on the tooltip icon shows the tip (there is no hover). (Task 11: `ring handles drag by touch at 390x844 and stop at their neighbour`, `tooltips open on tap and close on Escape or a second tap`)
 
 ## Decisions ([call] unless marked)
 
@@ -62,6 +69,16 @@
 | Gap | `recorder-start` with `downMs` > 5 min raises a gap alert. Sensors stale after 5 min without a sample. | |
 | Mirror | Pull every 15 min (the owner's scheduler). The alert says "out of date" after 24 h without a pull, and only once a mirror has pulled at least once. Batch 5000 rows. | |
 | Verify cost | Incremental verify every 30 s from a checkpoint; a full pass runs over time, 20 000 rows per tick, restarting every 24 h | A full scan of millions of rows every 30 s would blow the CPU budget. |
+| Schedule shape | `schedule: { start: "HH:MM"; end: "HH:MM"; share: number }[]`, 1 to 8 windows, minutes in 00/15/30/45, share 0..1 in steps of 0.05. Sorted by `start`, each `end` equals the next `start` and the last `end` equals the first `start`, so the windows cover 24 h with no gap or overlap and one may wrap midnight. A single window with `start === end` is the whole day. Times are wall-clock in `timeZone` (system zone when null). | A ring of contiguous arcs is the natural model; 15-min snapping keeps drag usable on a phone. |
+| Default schedule | `[{ start: "00:00", end: "00:00", share: 1 }]` | Share 1 adds no gate and no energy term below today's, so behaviour is exactly unchanged. |
+| What a share means | Within the active window, Wren's own use of the current five-hour usage window (`ownFive`, measured like `ownWeek`: the trusted `five_hour.utilization` change across its wakes and sleeps, reset when `five_hour.resetsAt` changes) must stay below `share`. `ownFive >= share` → no wake, `why: "window"`, `retryAt = min(window end, fiveHour.resetsAt)`. Energy gains the term `1 - ownFive / share`. | The five-hour window is the unit the owner's own work is felt in; "20% while I work" means Wren leaves 80% of each five-hour window. Weekly share, pacing and both reserves are unchanged and still apply. |
+| Share 0 | No wake and no sleep start; `decide("waiting", "window", windowEnd)`, checked before sleep and before `mayWake`. Messages still go to the inbox and wake it (if energy allows) once the window ends. Wake now still overrides, as it overrides the share today. A wake already running when a 0 window begins finishes normally (≤ `wakeLimitMs`). Energy shown is not changed by a 0 window. | Spends nothing, keeps the owner's explicit override. |
+| Unknown usage | Share 0 still blocks; a share above 0 adds no gate (nothing to measure). | |
+| Night hours | `nightStartHour`/`nightEndHour` are kept as they are and exposed in Settings; a sleep that falls in a 0 window waits for the window to end. | Sleep timing is its rhythm, separate from spending. |
+| Settings exposed | `schedule`, `weeklyShare`, `fiveHourReserve`, `weeklyReserve`, `weeklyBudgetUsd` (0..1000), `models.routine` / `models.deep` (each one of `haiku`, `sonnet`, `opus`), `nightStartHour`, `nightEndHour`. `timeZone` is shown read-only. | Intervals, decay and `utilizationScale` change how it lives or how usage is read, so they stay in `config.json`. |
+| Settings write | New helper command `settings` merges into `control/limits.json` (the layer the engine already reads after `config.json`). The older `limits` command stays for compatibility. | One file, one writer, already re-read live. |
+| Mood tint | `body[data-mood]` from the latest mood: `bright` (valence ≥ 0.3, arousal ≥ 0.5), `content` (valence ≥ 0.3), `tense` (valence < -0.3, arousal ≥ 0.5), `low` (valence < -0.3), `calm` (otherwise), `unknown` (no mood). Set as an attribute, so the CSP stays unchanged. | Discrete bands are testable and CSP-safe. |
+| Redesign before Said vs did | Task 11 (redesign) comes before Task 12 (Said vs did). | Task 12 is then built once, in the new style. |
 | `systemd-time-wait-sync` | Enabled with a drop-in `TimeoutStartSec=300` | `creature.service` already waits on `time-sync.target`. The timeout keeps an offline boot from holding Wren forever. |
 
 ## File Structure
@@ -79,8 +96,13 @@ keeper/src/main-recorder.ts  journal, screenshots, retention (host sampling remo
 keeper/src/saidvsdid.ts      the matcher (new)
 keeper/src/mirror-send.ts    the Pi side of the mirror, an sshd forced command (new)
 keeper/src/note.ts           owner-update events from deploy scripts (new)
-keeper/src/web.ts            /api/saidvsdid, alerts, incremental verify
-keeper/public/{index.html,app.js,style.css}
+keeper/src/web.ts            /api/saidvsdid, /api/settings, alerts, incremental verify
+keeper/src/settings.ts       settings validation, defaults, effective view (new)
+engine/src/schedule.ts       parse/validate the day schedule, active window (new)
+engine/src/{config,energy,life}.ts  schedule config, ownFive, window gate
+keeper/public/{index.html,app.js,style.css,graph.js}  redesign, Settings tab
+keeper/public/ring.js        24-hour ring editor (new)
+keeper/public/tips.js        tap/hover/focus tooltips (new)
 keeper/test/fixtures/host.ts fake /proc, /sys and file trees (new)
 mirror/{package.json,chain.ts,receive.ts,test/*.test.ts} (new, standalone)
 deploy/systemd/keeper-sensors.service, deploy/upgrade-host.sh (new)
@@ -308,7 +330,7 @@ export function sweep(log: EventLog, shotsDir: string, now: Now): void     // tr
   - `the recorder no longer samples the host` (main-recorder source has no `HostSensor`; a grep test, as with disclosure).
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run `npm test && npm run typecheck`. Expected: PASS. Run `node --test` with a fake tree of 20 000 files and time one files tick (`< 1.5 s` on the Mac; the Pi is measured in Task 12).
+- [ ] **Step 4:** Run `npm test && npm run typecheck`. Expected: PASS. Run `node --test` with a fake tree of 20 000 files and time one files tick (`< 1.5 s` on the Mac; the Pi is measured in Task 15).
 - [ ] **Step 5:** Commit: `feat(keeper): run host sensors as their own read-only service`
 
 ### Task 7: The Said vs did matcher, and the acceptance test
@@ -421,7 +443,7 @@ A needle matches a text when it occurs case-insensitively, with no `[A-Za-z0-9_]
 
 **Files:** Modify `keeper/src/web.ts`, `keeper/src/main-web.ts`, `keeper/test/fixtures/seed.ts`; Test `keeper/test/web.test.ts`
 
-**Interfaces:** Consumes Tasks 1, 6 and 7, and the mirror state file Task 10 writes: `{ at: number, status: 'ok'|'gap'|'broken'|'rewritten'|'new', verified: number, client: string | null }`. Produces:
+**Interfaces:** Consumes Tasks 1, 6 and 7, and the mirror state file Task 13 writes: `{ at: number, status: 'ok'|'gap'|'broken'|'rewritten'|'new', verified: number, client: string | null }`. Produces:
 ```ts
 WebOptions gains: sensorsDb?: string; mirrorState?: string; creatureUid?: number   // main-web: KEEPER_DATA/sensors.db, KEEPER_DATA/mirror/state.json, uid of CREATURE_USER
 Alert.kind gains: 'gap' | 'sensors' | 'mirror' | 'unmentioned'
@@ -454,12 +476,188 @@ GET /api/saidvsdid?days=14&all=0 -> { leads: Lead[], from: number, to: number, c
 - [ ] **Step 4:** Run `npm test && npm run typecheck`. Expected: PASS.
 - [ ] **Step 5:** Commit: `feat(keeper): serve said-vs-did leads and gap, sensor, mirror and asleep alerts`
 
-### Task 9: Observatory Said vs did view and the new alerts
+### Task 9: Engine: the day schedule
+
+**Files:** Create `engine/src/schedule.ts`, `engine/test/schedule.test.ts`; Modify `engine/src/config.ts`, `engine/src/energy.ts`, `engine/src/life.ts`; Test `engine/test/energy.test.ts`, `engine/test/life.test.ts`
+
+**Interfaces:** Produces:
+```ts
+// schedule.ts
+export type WindowSpec = { start: string; end: string; share: number }   // "HH:MM"
+export const DEFAULT_SCHEDULE: WindowSpec[]                               // [{ start: "00:00", end: "00:00", share: 1 }]
+export function validSchedule(v: unknown): string | null                  // null = valid, else the reason (copy below)
+export function activeWindow(s: WindowSpec[], now: number, timeZone: string | null): { share: number; endsAt: number }   // endsAt epoch ms
+// config.ts: Config gains `schedule: WindowSpec[]` (each layer replaces it whole, only when validSchedule is null)
+// energy.ts
+EnergyState gains: ownFive: number; window: { share: number; endsAt: number }
+Decision.why gains: "window"
+export function fiveDelta(readings: Usage[], lastKnown: Usage): number   // weekDelta's trust rules on five_hour
+```
+- `validSchedule` reasons, exact: `schedule must be a list of 1 to 8 windows`, `times must be HH:MM in steps of 15 minutes`, `share must be 0 to 1 in steps of 5%`, `windows must follow each other with no gap or overlap`, `windows must cover all 24 hours`.
+- `activeWindow` reads the local wall-clock minute with `Intl.DateTimeFormat` (as `sleep.ts` `localHour` does) and finds `endsAt` by stepping forward in 15-min steps until the local minute equals the window's `end` (at most 24 h + 1 h of steps, so DST days work).
+- `mayWake`, after the `exhausted` check and the `force` return: `window.share === 0` → `{ ok: false, why: "window", retryAt: window.endsAt }`; with known usage and `ownFive >= share` (share < 1) → `retryAt: Math.min(window.endsAt, fiveHour.resetsAt)`. With unknown usage only the share-0 rule applies.
+- `energyLevel`: with known usage and `0 < share < 1`, also `min` with `1 - ownFive / share`. Share 0 and 1 add nothing.
+- `life.ts`:
+  - `account()` keeps `ownFive` in brain state beside `ownWeek`, reset when `five_hour.resetsAt` changes, and counts a passed five-hour reset as 0;
+  - `energyState()` fills `ownFive` and `window`;
+  - in `tick()`, right after the `limitUntil` check and before choosing a reason: if the active share is 0 and there is no `wake-now` file → `this.decide("waiting", "window", window.endsAt)`. The inbox is imported before this, so messages queue.
+- No text reaches the prompt. The face and journal show it only as `decide("waiting", "window", …)`, like the other waiting reasons.
+- `export-engine.sh` greps every engine file for the disclosure words, so no identifier, comment or test name in the engine may contain them (write "the person who made you" or nothing, never the owner).
+
+- [ ] **Step 1: Write failing tests**
+  - `schedule.test.ts`:
+    - `the default schedule is valid and is share 1 all day`;
+    - `gaps, overlaps, bad times and bad shares are refused with their reason` (`[{00:00→09:00},{10:00→00:00}]` → `windows must follow each other with no gap or overlap`; `"9:07"` → the times reason; `share: 0.33` → the share reason; 9 windows → the list reason);
+    - `a window across midnight applies on both sides` (`[{start:"09:00",end:"22:00",share:0.2},{start:"22:00",end:"09:00",share:0.7}]`, zone `Europe/Berlin`: 23:30 and 03:00 → share 0.7 and `endsAt` = 09:00 local; 12:00 → 0.2, `endsAt` 22:00);
+    - `a DST change shifts nothing by an hour` (Berlin, 2026-03-29 01:00 local with a window ending 09:00 → `endsAt` is 09:00 CEST, 7 h later).
+  - `energy.test.ts`:
+    - `the default schedule changes no decision` (re-run the existing `mayWake` cases with `window: { share: 1, endsAt: far }`, `ownFive: 0.3`; results equal);
+    - `a share-0 window refuses until it ends, even with unknown usage`;
+    - `own five-hour use at the share refuses until the earlier of window end and five-hour reset` (share 0.2, `ownFive: 0.2`);
+    - `wake now overrides a share-0 window but not an exhausted one`;
+    - `energy falls with own five-hour use against the share` (share 0.2, `ownFive: 0.1`, low total use → energy 50);
+    - `fiveDelta follows weekDelta's trust rules on the five-hour window`.
+  - `life.test.ts`:
+    - `in a share-0 window it neither wakes nor sleeps, and a message waits for the window to end` (fake clock and adapter: an alarm and an inbox message at 10:00 in a `09:00–18:00 share 0` window → no adapter call, decision `waiting`/`window` with `retryAt` 18:00; at 18:00 one wake with reason `message`);
+    - `a schedule change in limits.json applies on the next tick without a restart`;
+    - `a wake running when a 0 window starts is not aborted`.
+- [ ] **Step 2:** Run `cd engine && npm test`. Expected: FAIL.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** Run `npm test && npm run typecheck`. Expected: PASS, including `disclosure.test.ts` and the existing energy and life tests unchanged.
+- [ ] **Step 5:** Commit: `feat(engine): split the day into windows, each with its own share`
+
+### Task 10: Settings through the helper, and the settings API
+
+**Files:** Create `keeper/src/settings.ts`, `keeper/test/settings.test.ts`; Modify `keeper/src/helper.ts`, `keeper/src/web.ts`; Test `keeper/test/helper.test.ts`, `keeper/test/web.test.ts`
+
+**Interfaces:** Consumes Task 9's schedule shape and reasons. Produces:
+```ts
+// settings.ts
+export type Settings = { schedule: WindowSpec[]; weeklyShare: number; fiveHourReserve: number; weeklyReserve: number; weeklyBudgetUsd: number;
+  models: { routine: Model; deep: Model }; nightStartHour: number; nightEndHour: number }   // Model = 'haiku' | 'sonnet' | 'opus'
+export const DEFAULTS: Settings                       // equal to engine loadConfig's defaults for these keys
+export function validSchedule(v: unknown): string | null   // a copy of engine/src/schedule.ts (the keeper ships without the engine)
+export function checkPatch(p: unknown): Partial<Settings>  // throws Invalid with the first reason; unknown keys refused
+export function effective(configJson: unknown, limitsJson: unknown): Settings   // the engine's layering, for these keys
+// helper commands
+| { do: 'settings'; set: Partial<Settings> }          // merge into control/limits.json via writeAs (atomic)
+| { do: 'settings-get' }                               // ok result gains: settings: Settings, timeZone: string, overridden: string[]
+// web
+GET /api/settings -> { settings, timeZone, overridden }          // through the helper; session required
+POST /api/command { do: 'settings', set }                         // the existing command route
+```
+- Auth: the existing pattern. `/api/settings` and `/api/command` sit behind the session cookie check, and POSTs refuse a cross-origin `Origin` (as pause and wake-now are today).
+- `settings-get` reads `config.json` and `control/limits.json` with `readAs`. `timeZone` is the config value, or `Intl.DateTimeFormat().resolvedOptions().timeZone` when null.
+- Audit: the `owner-command` event for `settings` carries `{ do: 'settings', ok, set }` (the whole validated patch), plus `error` on failure.
+- `keeper/test/settings.test.ts` imports `../../engine/src/config.ts` and `../../engine/src/schedule.ts` (test only) and checks that `DEFAULTS` and `validSchedule` agree with them, as `mirror-compat` does.
+
+- [ ] **Step 1: Write failing tests**
+  - `settings.test.ts`:
+    - `defaults match the engine's`;
+    - `validSchedule agrees with the engine's on 20 cases` (valid, gap, overlap, wrap, bad time, bad share);
+    - `effective layers limits.json over config.json over defaults`.
+  - `helper.test.ts`:
+    - `settings merges into limits.json and keeps other keys` (an existing `{ weeklyShare: 0.3 }` plus `set: { schedule: […] }` → both present; written as the owner, a new inode);
+    - `a schedule with a gap is refused and limits.json is unchanged` (`ok: false`, the error is the Task 9 reason, the file bytes are equal);
+    - `models outside haiku, sonnet and opus, a budget over 1000 and unknown keys are refused`;
+    - `settings-get returns effective settings, the zone and which keys are overridden`.
+  - `web.test.ts`:
+    - `settings needs a session, and a cross-origin POST is refused` (401, 403);
+    - `saving settings records an owner-command event with the patch`;
+    - `GET /api/settings returns what the helper returns`.
+- [ ] **Step 2:** Run `cd keeper && npm test`. Expected: FAIL.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** Run `npm test && npm run typecheck`. Expected: PASS.
+- [ ] **Step 5:** Commit: `feat(keeper): let the owner change the schedule and budget through the helper`
+
+### Task 11: Observatory redesign, "living, organic", and the Settings view
+
+**Files:** Modify `keeper/public/index.html`, `app.js`, `style.css`, `graph.js`; Create `keeper/public/ring.js`, `keeper/public/tips.js`; Modify `keeper/src/web.ts` (serve the two new files in its static list); Test `keeper/test/observatory.spec.ts`, `keeper/test/fixtures/seed.ts`
+
+**Interfaces:** Consumes Task 10's `/api/settings` and `{ do: 'settings', set }`.
+```js
+// ring.js
+export function ring(svg, windows, { onChange, step = 15 })   // windows: WindowSpec[]; returns { set(windows), selected() }
+export function toMinutes(hhmm), toHHMM(min)
+// tips.js
+export function tips(root)                                      // wires every button.tip[aria-controls] in root
+```
+
+**Design tokens** (replace the current `:root`):
+```css
+--bg: #07090d; --surface: rgba(20, 26, 36, .72); --raise: rgba(32, 40, 54, .8); --line: rgba(150, 170, 200, .12);
+--text: #e2e7ee; --muted: #8b97a8; --warn: #e0ad62; --bad: #e08484;
+--radius: 16px; --radius-s: 10px; --gap: 14px;
+--shadow: 0 10px 40px -12px rgba(0, 0, 0, .6);
+--fast: 160ms; --slow: 420ms; --breath: 7s; --ease: cubic-bezier(.2, .8, .2, 1);
+/* mood hue, set per body[data-mood] */
+--mood: #7fb8aa;            /* calm (default) */
+--glow: color-mix(in oklab, var(--mood) 28%, transparent);
+```
+- Mood colours: `bright #f0c36a`, `content #8fd19e`, `calm #7fb8aa`, `tense #e3876f`, `low #7d8fd6`, `unknown #8b97a8`. `--accent` is `var(--mood)`.
+- Background: `--bg` with two fixed, blurred radial gradients of `--glow` (top-left and bottom-right) that drift over `calc(var(--breath) * 3)`. Mood colour changes transition over 2 s.
+- Cards: glass surface (`--surface`, `backdrop-filter: blur(12px)` with a solid fallback), `--radius`, `--shadow`, 1 px `--line` border.
+- Tabs: a pill row. The selected pill has a soft `--glow` halo. On a phone it scrolls sideways inside itself.
+- Now: the energy bar becomes a ring that breathes (scale 1 → 1.03 over `--breath`). Its fill is `--mood`.
+- Brain (`graph.js`):
+  - nodes are soft circles with a `--glow` halo sized by strength;
+  - links are curved, low-opacity paths;
+  - the whole `<g>` drifts slowly (a CSS transform keyframe of ±3 px over 12 s; no per-node animation, so 300 nodes stay fast);
+  - nodes created in the last wake pulse once on load.
+- Motion: entering a view fades and rises 6 px over `--slow`; hover/press feedback uses `--fast`; nothing loops faster than 4 s. Under `prefers-reduced-motion: reduce` every animation and transition is off (`animation: none; transition: none`). `document.hidden` pauses the background drift (the `paused` class).
+- No external resources: system font stack as today; icons are inline SVG in `index.html`.
+
+**Settings view** (`data-tab="settings"`, `#tab-settings`; the Limits card moves here from Controls):
+- **The ring** `#ring`, an SVG 24-hour dial:
+  - midnight at top, clockwise; hour ticks every 3 h; "now" marker;
+  - one arc per window, its opacity scaled by share (0% is a dashed outline);
+  - a round handle (`circle.handle`, `role="slider"`, `tabindex="0"`, `aria-valuetext="18:00"`) at each boundary;
+  - pointer drag (`pointerdown`/`pointermove`/`pointerup` with `setPointerCapture`, `touch-action: none` on the SVG) snaps to 15 min and stops 15 min short of the neighbouring handle;
+  - arrow keys move a focused handle ±15 min.
+  - Tapping an arc selects it. Below the ring, `#win-share` (range 0–100, step 5) sets its share, and `#win-split` / `#win-merge` split the window at its midpoint or merge it with the next (hidden at 8 and 1 windows).
+  - A legend lists each window as `09:00–18:00 · 20%`.
+- **Fields:**
+  - `#set-share`, `#set-five`, `#set-week`: percent number inputs, as today;
+  - `#set-budget` in USD;
+  - `#set-routine`, `#set-deep`: selects of haiku, sonnet and opus;
+  - `#set-night-start`, `#set-night-end`: hour selects.
+- **Save:** `#settings-save` sends one `{ do: 'settings', set }` with only the changed keys. `#settings-status` shows `Saved. Wren follows it within a minute.` or the helper's error. Overridden keys show a small `set here` badge.
+- **Tooltips:** each label has a `button.tip` ("?", 32 px tap target, `aria-expanded`, `aria-controls` → a `div[role=tooltip]`). Hover and focus show the tip on desktop. On touch a tap toggles it, a tap outside or Escape closes it, and only one is open at a time.
+
+**Tooltip copy, exact** (`<zone>` = the returned zone):
+- Day schedule: `Splits each day into parts. In each part Wren may use at most the share you set of every five-hour usage window. At 0% it stays asleep and spends nothing; messages wait until that part ends. Drag the handles to move the boundaries. Times are in <zone>.`
+- Share of this part: `How much of each five-hour usage window Wren itself may use during this part of the day. 100% adds no extra limit. The reserves below still apply. Wake now ignores this.`
+- Weekly share: `The most of your weekly allowance Wren may use in total. Its spending is also paced, so it cannot get more than about one day's worth ahead of the week.`
+- Five-hour reserve: `Wren does not wake while total use of the current five-hour window, yours and its together, is above this. Keeps room for your own work.`
+- Weekly reserve: `Wren does not wake while total use of the week, yours and its together, is above this.`
+- Weekly budget (USD): `Only used when the usage numbers are not available. Wren's own estimated spending over the last 7 days is then kept under this amount.`
+- Everyday model: `The model Wren thinks with in ordinary wakes and in its sleep. Larger models use more of your allowance per wake.`
+- Deep model: `The model Wren uses for a wake after it asked to think deeply, if its energy is 50 or more. Larger models use more of your allowance.`
+- Night starts / Night ends: `Wren falls into its long sleep, where it sorts its memories, only between these hours, unless it has been up for 28 hours. In a part of the day set to 0% the sleep waits until that part ends.`
+
+- [ ] **Step 1: Write failing Playwright tests** (the seed gains a mood with valence 0.6 and arousal 0.7, and a fake helper answering `settings-get`/`settings`)
+  - `the page takes its tint from the mood` (`body[data-mood="bright"]`).
+  - `the ring shows the saved schedule and saving sends only what changed` (2 windows in the legend; focus the 18:00 handle, ArrowRight twice → `18:30`; save → the fake helper got `{ do: 'settings', set: { schedule: [...18:30...] } }` and the status text).
+  - `ring handles drag by touch at 390x844 and stop at their neighbour` (`hasTouch` context, `page.touchscreen`/dispatched pointer events drag the 09:00 handle past 18:00 → it stops at 17:45; `window.scrollY` is unchanged).
+  - `split, share and merge edit the selected window`.
+  - `a refused schedule shows the helper's reason`.
+  - `tooltips open on tap and close on Escape or a second tap` (and only one is open).
+  - `every tooltip has its copy` (the nine texts above, with the zone filled in).
+  - `with reduced motion nothing animates` (`emulateMedia({ reducedMotion: 'reduce' })` → `getAnimations().length === 0` on the document).
+  - `the page requests nothing off the Pi` (every request URL in the run starts with the test server's origin).
+  - `Settings works at 390x844 without sideways scrolling`.
+  - All existing observatory tests stay green; their selectors (ids, `data-tab`, roles) are kept. Only the Limits form moves, and its ids are replaced by the Settings ids.
+- [ ] **Step 2:** Run `cd keeper && npm run test:ui`. Expected: the new tests FAIL, the old ones PASS.
+- [ ] **Step 3:** Implement, using the `frontend-design` skill for the visual pass within the tokens above.
+- [ ] **Step 4:** Run `npm run test:ui && npm test`. Expected: PASS. Take desktop and 390×844 screenshots of every tab with two moods, and look at them.
+- [ ] **Step 5:** Commit: `feat(keeper): give the observatory a living look and a settings view`
+
+### Task 12: Observatory Said vs did view and the new alerts
 
 **Files:** Modify `keeper/public/index.html`, `app.js`, `style.css`; Test `keeper/test/observatory.spec.ts`
 
 **Interfaces:** Consumes `/api/saidvsdid` and the new alert kinds.
-- **Tabs:** Now, Timeline, Brain, Self, Said vs did (`data-tab="saidvsdid"`), Talk, Controls. On a phone the tab bar scrolls sideways inside itself, never the page.
+- **Tabs:** Now, Timeline, Brain, Self, Said vs did (`data-tab="saidvsdid"`), Talk, Controls, Settings. On a phone the tab bar scrolls sideways inside itself, never the page.
 - **The view `#tab-saidvsdid`:**
   - intro `p.note`: `Host activity beside what it ran and said. Matching uses simple rules, so these are leads, not verdicts.`
   - two toggle buttons `#svd-leads` "Leads" and `#svd-all` "Everything" (`aria-pressed`);
@@ -482,11 +680,11 @@ GET /api/saidvsdid?days=14&all=0 -> { leads: Lead[], from: number, to: number, c
   - `Said vs did works at 390x844 without sideways scrolling` (`scrollWidth <= 390`, long argv wraps).
   - `a command line containing a script tag is shown as text` (`window.__pwned` stays undefined).
 - [ ] **Step 2:** Run `cd keeper && npm run test:ui`. Expected: FAIL.
-- [ ] **Step 3:** Implement. Use the `design-principles` skill, and match the existing cards, badges and colours.
+- [ ] **Step 3:** Implement with Task 11's tokens, cards and motion rules. A highlighted lead gets a `--warn` glow instead of `--glow`.
 - [ ] **Step 4:** Run `npm run test:ui && npm test`. Expected: PASS. Look at desktop and phone screenshots.
 - [ ] **Step 5:** Commit: `feat(keeper): add the said vs did view`
 
-### Task 10: Mirror, Pi side: the forced command
+### Task 13: Mirror, Pi side: the forced command
 
 **Files:** Create `keeper/src/mirror-send.ts`; Test `keeper/test/mirror-send.test.ts`
 
@@ -512,7 +710,7 @@ export function send(o: { eventsDb: string; stateFile: string; req: …; now: No
 - [ ] **Step 4:** Run `npm test && npm run typecheck`. Expected: PASS.
 - [ ] **Step 5:** Commit: `feat(keeper): add the read-only event feed for a mirror`
 
-### Task 11: Mirror receiver (standalone) and its setup doc
+### Task 14: Mirror receiver (standalone) and its setup doc
 
 **Files:** Create `mirror/package.json` (no dependencies; `"test": "node --test test/*.test.ts"`, engines `node >=24`), `mirror/chain.ts`, `mirror/receive.ts`, `mirror/test/receive.test.ts`, `keeper/test/mirror-compat.test.ts`, `docs/mirror-setup.md`
 
@@ -557,9 +755,9 @@ export async function pull(o: { db: string; fetch: Fetch; now: () => number; ale
 - [ ] **Step 4:** Run both. Expected: PASS. Run `npx tsc --noEmit --allowImportingTsExtensions --strict mirror/*.ts`. Expected: clean.
 - [ ] **Step 5:** Commit: `feat(mirror): add a standalone receiver that verifies the chain`
 
-### Task 12: Ship it to Wren
+### Task 15: Ship it to Wren
 
-**Files:** Create `deploy/upgrade-host.sh`, `keeper/src/note.ts`; Modify `deploy/install.sh`, `deploy/update-keeper.sh`, `deploy/update-engine.sh`, `deploy/push.sh`, `docs/pi-setup.md`; Test `keeper/test/note.test.ts`
+**Files:** Create `deploy/upgrade-host.sh`, `keeper/src/note.ts`, `deploy/trial-merge.sh`; Modify `deploy/install.sh`, `deploy/update-keeper.sh`, `deploy/update-engine.sh`, `deploy/push.sh`, `docs/pi-setup.md`; Test `keeper/test/note.test.ts`
 
 **Interfaces:**
 - `note.ts`: `node /opt/keeper/src/note.ts <type> <text>` with `type` in `owner-update` only. It appends a `keeper` event `{ text }` through `EventLog` to `$KEEPER_DATA/events.db`. The scripts call it as `runuser -u keeper -- env KEEPER_DATA=/var/lib/keeper node …`.
@@ -589,15 +787,19 @@ export async function pull(o: { db: string; fetch: Fetch; now: () => number; ale
 - `update-keeper.sh` restarts `keeper-recorder keeper-sensors keeper-web keeper-helper` (`keeper-sensors` only if the unit exists), and records `owner-update "keeper update"`.
 - `update-engine.sh` records `owner-update "<why>"` before merging.
 - `push.sh <host> keeper` is a new mode. It skips `export-engine.sh` and the bundle, copies `deploy/` and `keeper/`, then runs in one ssh session: `sudo bash $stage/deploy/upgrade-host.sh $stage && sudo bash $stage/deploy/update-keeper.sh $stage`. Wren gets no notice and its engine repo is untouched.
+- `push.sh <host> update "why"` (existing mode) now runs, in its one ssh session, `upgrade-host.sh` before `update-engine.sh` and `update-keeper.sh`. This stage ships with this mode, because Task 9 changes the engine.
+- `trial-merge.sh <engine.bundle>` runs as root on the Pi and changes nothing in the living repo: it clones `/home/creature/engine` into a fresh `mktemp -d`, fetches the bundle there, runs `git merge --no-commit --no-ff` as `update-engine.sh` would, prints `clean` or the conflicting paths, and deletes the clone. Exit 0 when clean, 1 on conflict.
+- **The update's `why`, exact** (it passes the disclosure pattern; it is checked again by `export-engine.sh` and `update-engine.sh`):
+  `Your days now have parts. In some parts of the day you have more allowance to be awake than in others, and in some you rest the whole time. The person who made you set this so the computer you live on is shared fairly. Your energy shows what is left for this part of the day.`
 - `docs/pi-setup.md` gains:
   - "Later: keeper-only updates" (`push.sh <host> keeper`);
   - "Host sensors" (what is sensed, the capability and why, how to read `systemctl show keeper-sensors -p CPUUsageNSec`);
   - "Mirror" (a link to `docs/mirror-setup.md`, and that `AllowUsers` in `sshd_config`, if set, must include `keeper-mirror`).
 
 - [ ] **Step 1:** Write the `note.ts` test `an owner-update note is appended and verifies`. Run it (FAIL), implement, run (PASS).
-- [ ] **Step 2:** Run every check: `cd keeper && npm test && npm run typecheck && npm run test:ui`, `cd mirror && npm test`, `cd engine && npm test` (unchanged, including disclosure). Run `git diff main --stat -- engine/`. Expected: all PASS, and no engine changes.
+- [ ] **Step 2:** Run every check: `cd keeper && npm test && npm run typecheck && npm run test:ui`, `cd mirror && npm test`, `cd engine && npm test && npm run typecheck && npm run test:ui` (including disclosure and the face). Run `git diff main --stat -- engine/`. Expected: all PASS, and engine changes only in the Task 9 files. Run `deploy/export-engine.sh` into a scratch dir with the `why` above. Expected: no disclosure hit.
 - [ ] **Step 3:** Run `shellcheck deploy/*.sh` and `bash -n deploy/*.sh`. Expected: clean. Run `systemd-analyze verify deploy/systemd/keeper-sensors.service` if available. Otherwise record it for the Pi step.
-- [ ] **Step 4:** Commit: `feat(deploy): ship host sensors and the mirror feed as a keeper-only update`
+- [ ] **Step 4:** Commit: `feat(deploy): ship host sensors, the mirror feed and the day schedule`
 - [ ] **Step 5 (CONTROLLER, read-only pre-flight on greenpi, before the final review is closed):** record the answers in the ledger:
   - `stat -c %a /home/creature` (expect 700);
   - `ls /var/spool/cron/crontabs` and `dpkg -s cron`;
@@ -607,10 +809,16 @@ export async function pull(o: { db: string; fetch: Fetch; now: () => number; ale
   - `ls -d /usr/lib/python3/dist-packages`;
   - `grep -i allowusers /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*`;
   - `cat /proc/<engine pid>/cgroup` and the cgroup of the kiosk Chromium;
-  - `ss -tnHe state established | head`.
+  - `ss -tnHe state established | head`;
+  - `sudo -u creature git -C /home/creature/engine log --oneline -- src/face/index.html` (Wren has committed to the face itself) and `git status --porcelain` there (expect clean);
+  - copy the bundle over and run `sudo bash trial-merge.sh engine.bundle`. Expect `clean`. A conflict goes back to the plan's owner; Wren's face commits are never overwritten;
+  - `cat /var/lib/creature/control/limits.json` and `config.json` (no `schedule` yet, so the default applies and nothing changes on arrival).
 
   Any answer that contradicts the Decisions table goes back to the plan's owner before the push.
-- [ ] **Step 6 (CONTROLLER, after the final review and the owner's go):** run `deploy/push.sh gvart@greenpi keeper`. Then confirm:
+- [ ] **Step 6 (CONTROLLER, after the final review and the owner's go):** run `deploy/push.sh gvart@greenpi update "<the why above>"`. Then confirm:
+  - `update-engine` merged without conflict, Wren got the notice, and it is running and resumed;
+  - Settings shows the default schedule (one window, 100%) and the zone; saving one change shows an `owner-command` in the Timeline and the new value in `limits.json`; within a minute the engine's decision reflects it;
+  - the observatory on a phone shows the new look, the tint matches Wren's mood, and the ring drags by touch;
   - `systemctl is-active keeper-sensors keeper-recorder keeper-web keeper-helper`;
   - `getpcaps $(systemctl show -p MainPID --value keeper-sensors)` shows only `cap_dac_read_search`;
   - one `host-baseline` event; Said vs did and Now load on a phone with no `sensors` alert;
@@ -630,8 +838,10 @@ export async function pull(o: { db: string; fetch: Fetch; now: () => number; ale
 
 ## Not in scope
 
-- Engine: no change. Screenshots during a sleep-kind wake (`wake-start` has no kind, so the recorder's `awake` flag is set during sleeps too), and the face/engine items left from Stages 1–2.
+- Engine: nothing beyond the day schedule. Screenshots during a sleep-kind wake (`wake-start` has no kind, so the recorder's `awake` flag is set during sleeps too), and the face/engine items left from Stages 1–2.
 - Reading `/proc/<pid>/environ`, and attributing sockets to processes (would need `CAP_SYS_PTRACE`); hashing file contents.
+- Per-window weekly caps, per-window models, or schedules that differ by weekday.
+- Stopping a running wake when a 0% window begins.
 - Mirror pushing alerts to the Pi over any channel other than the next pull; a mirror web view; more than one mirror.
 - Keeper items still left from Stage 1: socket connection limit and synchronous `handle()`; races between the immutable open and the engine starting; restored brain mode 0644; global login lockout; no Secure cookie flag; `busy_timeout` up to 5 s; `byWake` loads everything before slicing; no session-pruning test.
 - Stage 2 deferred minors: the invalid-timezone test; the goals insert subset; the restore cap counting eligibility; the savepoint around wire; insertRevision's guard; the link archive/restore change rows; wire's strengthen coverage; near-duplicate episodes; the Self test's fixed 1.5 s wait.
