@@ -1,0 +1,26 @@
+keeper/src/tls.ts
+  s_4b96431d52a7fa::t_e9147c0aa90af2 1-54
+keeper/test/tls.test.ts
+  s_4b96431d52a7fa::t_e9147c0aa90af2 1-40
+keeper/src/pairing.ts
+  s_4b96431d52a7fa::t_857ff0275bc37b 1-34,39-88,90-104
+  s_4b96431d52a7fa::t_058e40a4eec450 35-38,89
+keeper/test/pairing.test.ts
+  s_4b96431d52a7fa::t_857ff0275bc37b 1-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "e9826de35330b57f0bb1cc685a7083756aeee46f",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
