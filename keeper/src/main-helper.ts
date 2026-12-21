@@ -1,11 +1,12 @@
-import { execFileSync } from 'node:child_process'
-import { chownSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { execFile, execFileSync, spawn } from 'node:child_process'
+import { chmodSync, chownSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { note } from './note.ts'
 import { dirname, join } from 'node:path'
 import { startHelper, handle, listBackups, type HelperEnv } from './helper.ts'
 import { systemNow } from './clock.ts'
 import { resolveOwner } from './creature-fs.ts'
+import { ClaudeConnect, envVar } from './claude-auth.ts'
 import { abandonBirth, adoptExisting, type LifeOps } from './lifecycle.ts'
 
 const dataDir = process.env.CREATURE_DATA
@@ -25,8 +26,6 @@ const sh = (cmd: string, args: string[], timeout = 60_000, cwd?: string) => exec
 const asCreature = (args: string[], timeout = 60_000, cwd?: string) => sh('runuser', ['-u', 'creature', '--', 'env', `HOME=${creatureHome}`, 'PATH=/usr/local/bin:/usr/bin:/bin', ...args], timeout, cwd)
 // the engine bundle update-engine keeps: every new creature starts from it
 const ENGINE_BUNDLE = join(keeperData, 'engine', 'engine.bundle')
-let claudeAt = 0
-let claudeWas: 'ok' | 'missing' | 'failed' = 'missing'
 const ops: LifeOps = {
   active: () => { try { sh('systemctl', ['is-active', '--quiet', 'creature.service'], 10_000); return true } catch { return false } },
   stop: () => sh('systemctl', ['stop', 'creature.service']),
@@ -44,22 +43,6 @@ const ops: LifeOps = {
   },
   creatureDir: (dir) => { mkdirSync(dir, { recursive: true }); chownSync(dir, owner.uid, owner.gid) },
   lockDown: (dir) => sh('chown', ['-R', `0:${process.getgid!()}`, dir], 300_000),
-  // a token in /etc/creature.env, and one short call that works with it; checked at most every 10 minutes.
-  // The token goes in the environment of a process run as the creature, never on a command line.
-  claude: () => {
-    if (Date.now() - claudeAt < 600_000) return claudeWas
-    claudeAt = Date.now()
-    let token = ''
-    try { token = /^CLAUDE_CODE_OAUTH_TOKEN=(.+)$/m.exec(readFileSync('/etc/creature.env', 'utf8'))?.[1]?.trim() ?? '' } catch { /* missing */ }
-    if (!token) return (claudeWas = 'missing')
-    try {
-      execFileSync(`${creatureHome}/.local/bin/claude`, ['-p', 'Reply with the word ok.', '--model', 'haiku', '--max-turns', '1'], {
-        uid: owner.uid, gid: owner.gid, cwd: creatureHome, stdio: 'ignore', timeout: 50_000,
-        env: { HOME: creatureHome, PATH: '/usr/local/bin:/usr/bin:/bin', CLAUDE_CODE_OAUTH_TOKEN: token },
-      })
-      return (claudeWas = 'ok')
-    } catch { return (claudeWas = 'failed') }
-  },
   engineReady: () => existsSync(ENGINE_BUNDLE),
   // its positions in the old journal: a new life writes files with the same day names
   forgetJournal: () => {
@@ -72,7 +55,46 @@ const ops: LifeOps = {
   note: (text) => { try { note(join(keeperData, 'events.db'), 'owner-update', text) } catch (err) { console.error('note failed:', err) } },
 }
 
+// Claude's login lives in /etc/creature.env (root, 0600), which creature.service reads at start.
+// A secret only ever travels in the environment of a process run as the creature: never on a command line, never logged.
+const CREATURE_ENV = '/etc/creature.env'
+const claudeBin = `${creatureHome}/.local/bin/claude`
+const claude = new ClaudeConnect({
+  clock: systemNow,
+  readEnv: () => { try { return readFileSync(CREATURE_ENV, 'utf8') } catch { return '' } },
+  writeEnv: (content) => {
+    const tmp = `${CREATURE_ENV}.tmp`
+    writeFileSync(tmp, content, { mode: 0o600 })
+    chownSync(tmp, 0, 0)
+    chmodSync(tmp, 0o600)
+    renameSync(tmp, CREATURE_ENV)
+    // a running creature takes it at its next start; a wake running now is cut short and recovers
+    try { sh('systemctl', ['try-restart', 'creature.service']) } catch (err) { console.error('could not restart the creature:', (err as Error).message) }
+  },
+  test: (kind, secret) => new Promise((resolve) => {
+    execFile(claudeBin, ['-p', 'Reply with the word ok.', '--model', 'haiku', '--max-turns', '1'], {
+      uid: owner.uid, gid: owner.gid, cwd: creatureHome, timeout: 30_000,
+      env: { HOME: creatureHome, PATH: '/usr/local/bin:/usr/bin:/bin', [envVar(kind)]: secret },
+    }, (err) => resolve(!err)) // its output is never kept: it could echo the secret
+  }),
+  // setup-token in a terminal of its own (util-linux script), wide enough that the token is not wrapped
+  spawnLogin: () => {
+    const p = spawn('runuser', ['-u', 'creature', '--', 'env', `HOME=${creatureHome}`, 'PATH=/usr/local/bin:/usr/bin:/bin', 'TERM=xterm-256color',
+      'script', '-qfec', `stty cols 1000 rows 50; exec ${claudeBin} setup-token`, '/dev/null'], { stdio: ['pipe', 'pipe', 'pipe'], detached: true })
+    let out = ''
+    let exited = false
+    const keep = (b: Buffer) => { out = (out + b.toString('utf8')).slice(-200_000) }
+    p.stdout.on('data', keep)
+    p.stderr.on('data', keep)
+    p.stdin.on('error', () => {})
+    p.on('exit', () => { exited = true })
+    p.on('error', () => { exited = true })
+    return { output: () => out, write: (x) => { if (!exited) p.stdin.write(x) }, kill: () => { if (!exited) try { process.kill(-p.pid!, 'SIGKILL') } catch { /* gone */ } }, exited: () => exited }
+  },
+})
+
 const env: HelperEnv = {
+  claude,
   dataDir, backupDir, creatureHome, clock: systemNow, owner,
   life: { keeperData, livesDir: process.env.LIVES_DIR ?? '/var/lib/creature-lives', ops },
   service: (action) => { execFileSync('systemctl', [action, 'creature.service'], { stdio: 'ignore', timeout: 60_000 }) },

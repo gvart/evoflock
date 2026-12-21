@@ -6,7 +6,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { toEvent, type EventLog, type Event, type Row as EventRow } from './log.ts'
 import { dur, findLeads, saidFrom, spansFrom, type Lead } from './saidvsdid.ts'
-import type { Command, Result } from './helper.ts'
+import type { ClaudeCommand, Command, Result } from './helper.ts'
+import { PROVIDERS, type ClaudeStatus } from './claude-auth.ts'
 import { listBackups } from './helper.ts'
 import { systemNow, type Now } from './clock.ts'
 import { checkPatch } from './settings.ts'
@@ -24,7 +25,7 @@ export type WebOptions = {
   brainPath: string
   shotsDir: string
   backupDir?: string
-  send(c: Command): Promise<Result>
+  send(c: Command | ClaudeCommand): Promise<Result>
   clock?: Now
   publicDir?: string
   /** KEEPER_DATA/sensors.db, read only for the sensors' last sample time. */
@@ -569,15 +570,52 @@ export function startWeb(o: WebOptions): Promise<Web> {
     })
   }
   const lifeById = (id: number) => (o.keeperData ? readLives(o.keeperData).find((l) => l.lifeId === id) ?? null : null)
-  let claudeSeen: { state: 'ok' | 'missing' | 'failed' | 'unknown'; at: number | null } = { state: 'unknown', at: null }
+  // the last Claude status the helper gave; the helper itself calls Claude at most every 10 minutes
+  let claudeSeen: ClaudeStatus | null = null
+  async function claudeStatus(): Promise<ClaudeStatus> {
+    let r: Result
+    try { r = await o.send({ do: 'claude-status' }) } catch { r = { ok: false } }
+    if (r.ok && r.claude) claudeSeen = r.claude
+    return claudeSeen ?? { state: 'not-connected', kind: null, checkedAt: null }
+  }
   async function setupView() {
-    if (claudeSeen.at === null || now() - claudeSeen.at > 5 * 60_000 || claudeSeen.state !== 'ok') {
-      let r: Result
-      try { r = await o.send({ do: 'claude-status' }) } catch { r = { ok: false } }
-      if (r.ok && r.claude) claudeSeen = { state: r.claude, at: now() }
-    }
     const s = setupState()
-    return { setupDone: s.setupDone, choices: s.choices, passwordChanged: s.passwordChanged, claude: { state: claudeSeen.state, checkedAt: claudeSeen.at, command: 'sudo set-claude-token' } }
+    return { setupDone: s.setupDone, choices: s.choices, passwordChanged: s.passwordChanged, claude: await claudeStatus() }
+  }
+  // Claude: a secret or a sign-in code goes to the helper and only a status comes back. Changes are few:
+  // at most CLAUDE_MAX in CLAUDE_WINDOW, together.
+  const CLAUDE_MAX = 10
+  const CLAUDE_WINDOW = 15 * 60_000
+  let claudeChanges: number[] = []
+  async function claudeChange(req: IncomingMessage, res: ServerResponse, what: string) {
+    const origin = req.headers.origin
+    let same = false
+    try { same = origin !== undefined && new URL(origin).host === req.headers.host } catch { /* malformed */ }
+    if (!same) return json(res, 403, { ok: false, error: 'cross-origin request refused' })
+    claudeChanges = claudeChanges.filter((t) => now() - t < CLAUDE_WINDOW)
+    if (claudeChanges.length >= CLAUDE_MAX) return json(res, 429, { ok: false, error: 'too many tries; wait a few minutes' })
+    claudeChanges.push(now())
+    let body: unknown
+    try { body = await readBody(req) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+    const b = obj(body)
+    const c: ClaudeCommand =
+      what === 'token' ? { do: 'claude-use', kind: b.kind, secret: b.secret }
+      : what === 'check' ? { do: 'claude-status', force: true }
+      : what === 'login' ? { do: 'claude-login' }
+      : what === 'login/code' ? { do: 'claude-code', loginId: b.loginId, code: b.code }
+      : { do: 'claude-disconnect' }
+    let r: Result
+    try { r = await o.send(c) } catch (err) { r = { ok: false, error: (err as Error).message } }
+    // only what was done and whether it worked: never the secret or the code
+    try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: c.do, ok: r.ok } }) } catch { /* it ran */ }
+    if (!r.ok) return json(res, 400, { ok: false, error: r.error ?? 'the helper failed' })
+    if (c.do === 'claude-login') return json(res, 200, { ok: true, url: r.url, loginId: r.loginId })
+    if (r.claude) claudeSeen = r.claude
+    return json(res, 200, { ...claudeView(r.claude ?? null) })
+  }
+  const claudeView = (st: ClaudeStatus | null) => {
+    const v = st ?? { state: 'not-connected', kind: null, checkedAt: null }
+    return { state: v.state, kind: v.kind, checkedAt: v.checkedAt, providers: PROVIDERS }
   }
   const STEP_KEYS: Record<string, string[]> = {
     mind: ['models'], limits: ['weeklyShare', 'fiveHourReserve', 'weeklyReserve'], day: ['schedule', 'nightStartHour', 'nightEndHour'],
@@ -1000,6 +1038,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
 
     if (method === 'GET') {
       if (path === '/api/setup') return json(res, 200, await setupView())
+      if (path === '/api/claude') return json(res, 200, claudeView(await claudeStatus()))
       if (path === '/api/lives') return json(res, 200, { lives: livesView() })
       const lr = /^\/api\/lives\/(\d+)\/(review|download)$/.exec(path)
       if (lr) {
@@ -1067,6 +1106,8 @@ export function startWeb(o: WebOptions): Promise<Web> {
     }
     if (method === 'POST' && path === '/api/command') return command(req, res)
     if (method === 'POST' && path === '/api/setup') return setupStep(req, res)
+    const cm = /^\/api\/claude\/(token|check|login|login\/code|disconnect)$/.exec(path)
+    if (method === 'POST' && cm) return claudeChange(req, res, cm[1]!)
     if (method === 'POST' && path === '/api/creatures') {
       if (!setupState().setupDone) return json(res, 409, { ok: false, error: 'finish setting up first' })
       return helperCall(req, res, (b) => ({ ...b, do: 'creature-new' }) as Command)

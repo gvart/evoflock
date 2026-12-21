@@ -1,3 +1,4 @@
+import type { ClaudeConnect, ClaudeStatus } from './claude-auth.ts'
 import { chmodSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:net'
 import { randomBytes } from 'node:crypto'
@@ -16,11 +17,16 @@ export type Command =
   | { do: 'backup' } | { do: 'restore'; name: string }
   | { do: 'settings'; set: Partial<Settings> } | { do: 'settings-get' }
   | { do: 'accounts-add'; account: Account } | { do: 'accounts-remove'; service: string; username: string } | { do: 'accounts-get' }
-  | ({ do: 'creature-new' } & NewLife) | { do: 'creature-mode'; mode: 'alone' | 'with' } | { do: 'life-check' } | { do: 'claude-status' }
+  | ({ do: 'creature-new' } & NewLife) | { do: 'creature-mode'; mode: 'alone' | 'with' } | { do: 'life-check' }
 export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: string; service(action: 'stop' | 'start'): void; isEnabled(): boolean; clock: () => number; owner?: Owner
   /** The life cycle: where lives are kept and what only root can do. Without it, no creature can be woken here. */
-  life?: { keeperData: string; livesDir: string; ops: LifeOps } }
-export type Result = { ok: boolean; error?: string; id?: string; lifeId?: number; claude?: 'ok' | 'missing' | 'failed'; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[] }
+  life?: { keeperData: string; livesDir: string; ops: LifeOps }
+  /** How the creature reaches Claude. Without it, Claude cannot be connected from here. */
+  claude?: ClaudeConnect }
+/** Connecting Claude, answered by handleClaude. */
+export type ClaudeCommand = { do: 'claude-status'; force?: boolean } | { do: 'claude-use'; kind: unknown; secret: unknown }
+  | { do: 'claude-login' } | { do: 'claude-code'; loginId: unknown; code: unknown } | { do: 'claude-disconnect' }
+export type Result = { ok: boolean; error?: string; id?: string; lifeId?: number; claude?: ClaudeStatus; url?: string; loginId?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[] }
 
 const KEEP = 14
 const KEEP_BEFORE_RESTORE = 5
@@ -44,7 +50,7 @@ function parse(cmd: unknown): Command {
       only(['mode'])
       if (o.mode !== 'alone' && o.mode !== 'with') throw new Invalid('mode must be alone or with')
       return { do: 'creature-mode', mode: o.mode }
-    case 'life-check': case 'claude-status': only([]); return { do: o.do }
+    case 'life-check': only([]); return { do: o.do }
     case 'pause': case 'resume': case 'wake-now': case 'backup': case 'settings-get': case 'accounts-get':
       only([]); return { do: o.do }
     case 'message':
@@ -261,7 +267,6 @@ export function handle(cmd: unknown, env: HelperEnv): Result {
       }
       case 'creature-mode': setMode(lifeEnv(env, owner), c.mode); break
       case 'life-check': note = checkDeath(lifeEnv(env, owner)); break
-      case 'claude-status': return { ok: true, claude: lifeEnv(env, owner).ops.claude() }
     }
     return { ok: true, ...(note ? { note } : {}), ...(id ? { id } : {}) }
   } catch (err) {
@@ -270,7 +275,38 @@ export function handle(cmd: unknown, env: HelperEnv): Result {
 }
 
 /** One JSON line in, one JSON line out, per connection. */
-export function startHelper(opts: { socketPath: string; env: HelperEnv }): Promise<Server> {
+/** Connecting Claude: these wait on a call to Claude, so they are answered on their own. The secret and
+ *  the sign-in code go in; only a status, a sign-in link and its id come out. */
+export async function handleClaude(cmd: unknown, env: HelperEnv): Promise<Result> {
+  try {
+    const o = (cmd && typeof cmd === 'object' ? cmd : {}) as Record<string, unknown>
+    const only = (keys: string[]) => {
+      const extra = Object.keys(o).filter((k) => k !== 'do' && !keys.includes(k))
+      if (extra.length) throw new Error(`unexpected fields: ${extra.join(', ')}`)
+    }
+    if (!env.claude) throw new Error('Claude cannot be connected from this helper')
+    const c = env.claude
+    switch (o.do) {
+      case 'claude-status':
+        only(['force'])
+        if (o.force !== undefined && typeof o.force !== 'boolean') throw new Error('force must be true or false')
+        return { ok: true, claude: await c.status(o.force === true) }
+      case 'claude-use': only(['kind', 'secret']); return { ok: true, claude: await c.use(o.kind, o.secret) }
+      case 'claude-disconnect': only([]); return { ok: true, claude: c.disconnect() }
+      case 'claude-login': { only([]); const l = await c.startLogin(); return { ok: true, url: l.url, loginId: l.loginId } }
+      case 'claude-code':
+        only(['loginId', 'code'])
+        if (typeof o.loginId !== 'string') throw new Error('loginId must be text')
+        return { ok: true, claude: await c.finishLogin(o.loginId, o.code) }
+      default: throw new Error('unknown command')
+    }
+  } catch (err) {
+    // these messages are written in claude-auth.ts and never hold what was sent
+    return { ok: false, error: (err as Error).message }
+  }
+}
+
+export function startHelper(opts: { socketPath: string; env: HelperEnv; claudeWaitMs?: number }): Promise<Server> {
   rmSync(opts.socketPath, { force: true })
   const server = createServer((socket) => {
     let buf = ''
@@ -286,6 +322,12 @@ export function startHelper(opts: { socketPath: string; env: HelperEnv }): Promi
       if (nl >= 0 && nl <= MAX_REQUEST) {
         let cmd: unknown
         try { cmd = JSON.parse(buf.slice(0, nl)) } catch { return reply({ ok: false, error: 'invalid JSON' }) }
+        const what = (cmd as { do?: unknown } | null)?.do
+        if (typeof what === 'string' && what.startsWith('claude-')) {
+          // a call to Claude, or a sign-in, takes longer than a command may usually wait
+          socket.setTimeout(opts.claudeWaitMs ?? 120_000, () => socket.destroy())
+          return void handleClaude(cmd, opts.env).then(reply)
+        }
         return reply(handle(cmd, opts.env))
       }
       if (buf.length > MAX_REQUEST) reply({ ok: false, error: 'request too large' })

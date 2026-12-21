@@ -5,7 +5,7 @@ import { deflateSync } from 'node:zlib'
 import { DatabaseSync } from 'node:sqlite'
 import { EventLog } from '../../src/log.ts'
 import { hashPassword, startWeb, type Web, type WebOptions } from '../../src/web.ts'
-import type { Command, Result } from '../../src/helper.ts'
+import type { Command, ClaudeCommand, Result } from '../../src/helper.ts'
 import type { Settings } from '../../src/settings.ts'
 import { addAccount, removeAccount, views, type Account } from '../../src/accounts.ts'
 import { MIGRATIONS } from './brain-schema.ts'
@@ -53,7 +53,7 @@ export function fakePng(w = 320, h = 200): Buffer {
 
 export type World = {
   dir: string; log: EventLog; brainPath: string; shotsDir: string; backupDir: string
-  sent: Command[]; reply: { next: Result }; onSend: { fn: ((c: Command) => void) | null }
+  sent: (Command | ClaudeCommand)[]; reply: { next: Result }; onSend: { fn: ((c: Command | ClaudeCommand) => void) | null }
   settings: { now: Settings; overridden: string[]; timeZone: string }
   accounts: Account[]
   now: { t: number }; web: Web; base: string
@@ -69,9 +69,9 @@ export async function makeWorld(opts: { seed?: boolean; brain?: boolean; setting
   mkdirSync(shotsDir); mkdirSync(backupDir)
   const log = new EventLog(join(dir, 'events.db'))
   const now = { t: T0 }
-  const sent: Command[] = []
+  const sent: (Command | ClaudeCommand)[] = []
   const reply = { next: { ok: true } as Result }
-  const onSend = { fn: null as ((c: Command) => void) | null }
+  const onSend = { fn: null as ((c: Command | ClaudeCommand) => void) | null }
   // with opts.settings, a fake helper's settings: settings-get answers from here (and is not recorded in sent); an accepted
   // settings command merges into it, as the real helper merges into control/limits.json
   const settings = {

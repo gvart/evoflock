@@ -32,7 +32,6 @@ export function lifeWorld(opts: { setupDone?: boolean } = {}) {
       freshEngine: (dir) => { calls.push('fresh-engine'); mkdirSync(join(dir, 'src'), { recursive: true }); writeFileSync(join(dir, 'src', 'main.ts'), '// engine') },
       creatureDir: (dir) => { mkdirSync(dir, { recursive: true }) },
       lockDown: (dir) => { calls.push(`lock ${dir}`) },
-      claude: () => 'ok',
       engineReady: () => true,
       forgetJournal: () => { calls.push('forget-journal') },
       note: (text) => { notes.push(text) },

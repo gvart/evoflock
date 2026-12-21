@@ -164,7 +164,6 @@ test('through the helper: wake a creature, refuse Talk on its own, switch to wit
   const helper = await import('../src/helper.ts')
   const { e, now } = lifeWorld()
   const env = { dataDir: e.dataDir, backupDir: e.backupDir, creatureHome: e.creatureHome, service: () => {}, isEnabled: () => true, clock: e.clock, owner: e.owner, life: { keeperData: e.keeperData, livesDir: e.livesDir, ops: e.ops } }
-  assert.deepEqual(handle({ do: 'claude-status' }, env), { ok: true, claude: 'ok' })
   assert.equal(handle({ do: 'creature-new', lifespanDays: 0, mode: 'alone' }, env).ok, false)
   assert.deepEqual(handle({ do: 'creature-new', lifespanDays: 1, mode: 'alone' }, env), { ok: true, lifeId: 1 })
   await helper.lastBirth

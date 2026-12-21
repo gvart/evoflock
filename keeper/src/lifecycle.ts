@@ -20,7 +20,6 @@ export type LifeOps = {
   /** root:keeper, so keeper can read it and a later creature cannot write it. */
   lockDown(dir: string): void
   /** Whether the creature's Claude login is there and works. Never returns the token. */
-  claude(): 'ok' | 'missing' | 'failed'
   /** Whether the engine bundle a new creature is born from is on the Pi. */
   engineReady(): boolean
   /** The keeper forgets where it was in the old journal, whose file names a new life reuses. */

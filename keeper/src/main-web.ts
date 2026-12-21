@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { EventLog } from './log.ts'
 import { startWeb } from './web.ts'
 import { userEntry } from './main-sensors.ts'
-import type { Command, Result } from './helper.ts'
+import type { Command, ClaudeCommand, Result } from './helper.ts'
 
 const keeperData = process.env.KEEPER_DATA
 const creatureData = process.env.CREATURE_DATA
@@ -15,7 +15,7 @@ if (!keeperData || !creatureData || !passwordHash) {
 }
 
 /** One JSON line to the helper socket, one JSON line back. */
-function send(c: Command): Promise<Result> {
+function send(c: Command | ClaudeCommand): Promise<Result> {
   return new Promise((resolve) => {
     let buf = ''
     const socket = connect(socketPath)
