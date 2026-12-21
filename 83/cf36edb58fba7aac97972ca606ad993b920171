@@ -1,0 +1,30 @@
+keeper/src/container.ts
+  s_4b96431d52a7fa::t_f12e3181e661f6 2-66,69-134,136-161
+  s_4b96431d52a7fa::t_fea0aadf7b009b 1,135
+  s_4b96431d52a7fa::t_90cbe6f0496260 67-68
+keeper/test/creatures.test.ts
+  s_4b96431d52a7fa::t_e9c815f3c6b68f 1-30
+deploy/container/Containerfile
+  s_4b96431d52a7fa::t_55820c8ed4f309 1-18
+keeper/src/creatures.ts
+  s_4b96431d52a7fa::t_b51aba92d195c6 1-90
+keeper/test/container.test.ts
+  s_4b96431d52a7fa::t_90cbe6f0496260 31-32,69-70
+  s_4b96431d52a7fa::t_c63b85b43ac4c3 1-30,33-68,71-125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "83cf36edb58fba7aac97972ca606ad993b920171",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
