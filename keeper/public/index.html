@@ -206,34 +206,34 @@
         <div class="mem-grid">
           <div class="mem-main">
             <input id="mem-search" class="search" type="search" placeholder="Search its memories…" aria-label="Search its memories">
-            <div class="graph-box wide-only"><svg id="graph" class="graph" role="img" aria-label="Its memories and how they link"></svg></div>
-            <ul class="graph-legend small wide-only" aria-hidden="true"><li><i class="gl-linked"></i>linked</li><li><i class="gl-supports"></i>supports</li><li><i class="gl-contra"></i>contradicts</li><li>bigger dot = stronger memory</li></ul>
+            <div class="graph-box"><svg id="graph" class="graph" role="img" aria-label="Its memories and how they link"></svg>
+              <div class="graph-tools"><button id="g-in" class="icon-btn boxed" type="button" aria-label="Zoom in on the map"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="M6 11h10M11 6v10"/></svg></button><button id="g-out" class="icon-btn boxed" type="button" aria-label="Zoom out of the map"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="M6 11h10"/></svg></button><button id="g-fit" class="btn btn-quiet g-fit" type="button">Fit</button></div>
+              <p class="graph-hint small t2 wide-only">Drag to move around. Scroll or use + and − to zoom. Click a memory to follow its links.</p>
+            </div>
+            <ul class="graph-legend small" aria-hidden="true"><li><b class="gk gk-mem"></b>memory</li><li><b class="gk gk-bel"></b>belief</li><li><i class="gl-linked"></i>linked</li><li><i class="gl-supports"></i>supports</li><li><i class="gl-contra"></i>contradicts</li><li>bigger dot = stronger</li></ul>
             <div class="time-box">
               <div class="scrub-head"><label for="mem-time">Show its mind as it was on…</label><b id="mem-time-label">today</b></div>
               <input id="mem-time" type="range" min="0" max="100" value="100">
               <div class="time-ends small t2"><span id="mem-first"></span><span id="mem-last"></span></div>
             </div>
-            <ol id="mem-list" class="mem-list narrow-only"></ol>
+            <details class="mem-all"><summary>Every memory, newest first</summary><ol id="mem-list" class="mem-list"></ol></details>
           </div>
-          <aside id="mem-pick" class="mem-pick card wide-only" aria-live="polite"></aside>
+          <aside id="mem-pick" class="mem-pick card" aria-live="polite"></aside>
         </div>
       </div>
       <div id="mp-beliefs" class="mpanel" role="tabpanel" aria-labelledby="mt-beliefs" hidden>
-        <div class="bel-grid">
-          <section aria-labelledby="who-h"><h2 id="who-h">Who it says it is</h2><blockquote id="identity" class="identity serif"></blockquote><p id="identity-meta" class="small t2"></p></section>
-          <section aria-labelledby="bel-h"><div class="sec-head"><h2 id="bel-h">What it believes</h2><span class="small t2">bar = how firmly</span></div><ul id="beliefs" class="beliefs"></ul></section>
-        </div>
+        <section class="who card" aria-labelledby="who-h"><h2 id="who-h" class="small t2">Who it says it is</h2><blockquote id="identity" class="identity serif"></blockquote><p id="identity-meta" class="small t2"></p></section>
+        <section aria-labelledby="bel-h"><div class="sec-head"><h2 id="bel-h">What it believes</h2><span class="small t2">ring = how firmly it holds it</span></div><ul id="beliefs" class="belief-cards"></ul></section>
         <section class="mood-week card" aria-labelledby="mw-h">
-          <div class="mw-chart"><div class="sec-head"><h2 id="mw-h">Its mood this week</h2><span class="small t2 mw-key"><i class="k-pl"></i>pleasant <i class="k-li"></i>lively</span></div><svg id="mood-chart" class="mood-chart" viewBox="0 0 600 140" preserveAspectRatio="none" role="img" aria-label="Its mood over the last week"></svg></div>
+          <div class="mw-chart"><div class="sec-head"><h2 id="mw-h">Its mood</h2><span class="small t2 mw-key"><i class="k-pl"></i>pleasant <i class="k-li"></i>lively</span></div><p id="mw-span" class="small t2"></p><svg id="mood-chart" class="mood-chart" viewBox="0 0 600 180" preserveAspectRatio="none" role="img" aria-label="Its mood over time"></svg><ol id="mood-axis" class="mood-axis small t2" aria-hidden="true"></ol></div>
           <div class="mw-shifts"><h3>Its latest shifts</h3><ol id="mood-shifts" class="shifts"></ol></div>
         </section>
       </div>
       <div id="mp-origins" class="mpanel" role="tabpanel" aria-labelledby="mt-origins" hidden>
         <h2 class="title-s">Is it its own?</h2>
         <div id="own-stats" class="own-stats"></div>
-        <section aria-labelledby="op-h"><h2 id="op-h">Its opinions, and what they grew from</h2><ul id="opinions" class="opinions"></ul></section>
-        <section aria-labelledby="pr-h"><h2 id="pr-h">Its projects: its own idea, or yours?</h2><ul id="own-projects" class="own-projects"></ul></section>
-        <section aria-labelledby="hb-h"><h2 id="hb-h">Its habits</h2><ul id="habits" class="habits"></ul></section>
+        <ul class="og-key small t2" aria-hidden="true"><li><b class="ok-own"></b>its own idea</li><li><b class="ok-you"></b>after your message</li><li><b class="ok-op"></b>an opinion</li><li><b class="ok-hb"></b>a habit</li></ul>
+        <ol id="og-line" class="og-line" aria-label="How its own mind grew, oldest first"></ol>
       </div>
     </section>
 

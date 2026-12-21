@@ -429,6 +429,11 @@ test('Mind: memories as a graph on desktop, search, time, and where a memory cam
     await page.fill('#mem-search', '')
     await page.locator('#mem-time').fill(String(await page.locator('#mem-time').getAttribute('min')))
     await expect.poll(() => nodes.count()).toBeLessThan(all)
+    const vb = await page.locator('#graph').getAttribute('viewBox')
+    await page.click('#g-in')
+    expect(await page.locator('#graph').getAttribute('viewBox')).not.toBe(vb)
+    await page.click('#g-fit')
+    await expect(page.locator('#graph')).toHaveAttribute('viewBox', '0.0 0.0 600.0 400.0')
     await noErrors(page)
   } finally { await w.close() }
 })
@@ -441,22 +446,28 @@ test('Mind: beliefs, who it says it is, its mood, and what is its own', async ({
     await go(page, 'mind')
     await page.click('#mt-beliefs')
     await expect(page.locator('#identity')).toContainText('curious')
-    await expect(page.locator('#beliefs li')).not.toHaveCount(0)
-    await expect(page.locator('#mood-chart polyline, #mood-chart path').first()).toBeAttached()
+    await expect(page.locator('#beliefs .bl-card')).not.toHaveCount(0)
+    await expect(page.locator('#beliefs .bl-ring').first()).toBeVisible()
+    await page.locator('#beliefs .bl-card button', { hasText: 'How it got here' }).first().click()
+    await expect(page.locator('.bl-why').first()).toBeVisible()
+    await expect(page.locator('#mood-chart polyline').first()).toBeAttached()
+    await expect(page.locator('#mw-span')).toContainText('readings since')
     await page.click('#mt-origins')
     await expect(page.locator('#mt-origins')).toHaveAttribute('aria-selected', 'true')
-    await expect(page.locator('#own-projects')).toContainText('Understand the tides')
+    await expect(page.locator('#og-line .og-item.is-own')).toContainText(['Learn the constellations', 'Build a tide clock page', 'Understand the tides'])
+    await expect(page.locator('#og-line .og-item.is-op')).toHaveCount(1)
   } finally { await w.close() }
 })
 
-test('Mind on a phone is a list', async ({ browser }) => {
+test('Mind on a phone: the map, and every memory as a list', async ({ browser }) => {
   const w = await makeWorld({ settings: true })
   const { ctx, page } = await phone(browser)
   try {
     await open(page, w)
     await go(page, 'mind')
-    await expect(page.locator('#graph')).toBeHidden()
-    await expect(page.locator('#mem-list li')).not.toHaveCount(0)
+    await expect(page.locator('#graph circle.node')).not.toHaveCount(0)
+    await page.click('.mem-all summary')
+    await expect(page.locator('#mem-list li').first()).toBeVisible()
     await noSideways(page, 'mind')
   } finally { await ctx.close(); await w.close() }
 })

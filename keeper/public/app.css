@@ -926,3 +926,77 @@ body.is-setup #main { padding: 0 !important; margin: 0 !important; max-width: no
 .mind-card { margin-top: 20px; display: flex; flex-direction: column; gap: 12px; }
 .mind-card h2 { margin: 0; }
 .mind-card > p { margin: 0; }
+
+/* ---- Mind: an explorable map, belief cards, mood over the time there is, origins as a timeline ---- */
+.graph-box { position: relative; }
+.graph { height: 340px; touch-action: none; cursor: grab; }
+.graph.is-drag { cursor: grabbing; }
+.graph-tools { position: absolute; top: 12px; right: 12px; display: flex; gap: 4px; }
+.graph-tools .icon-btn { background: var(--raised); }
+.g-fit { min-height: 44px; padding: 0 14px; }
+.graph-hint { position: absolute; left: 16px; bottom: 12px; pointer-events: none; }
+.gk { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--t3); }
+.gk-bel { background: var(--acc); }
+.mem-all { margin-top: 22px; }
+.mem-all summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; color: var(--t2); }
+.who { margin-top: 24px; }
+.who .identity { font-size: 26px; line-height: 1.35; margin: 8px 0 6px; }
+.belief-cards { display: grid; gap: 14px; margin: 14px 0 0; }
+.bl-card { background: var(--surface); border-radius: var(--r-lg); padding: 20px 22px; display: flex; flex-direction: column; gap: 12px; border-left: 4px solid var(--raised-2); }
+.bl-card.is-firm { border-left-color: var(--acc); }
+.bl-card.is-loose { border-left-color: var(--t3); }
+.bl-top { display: grid; grid-template-columns: 1fr 52px; gap: 14px; align-items: start; }
+.bl-text { font-family: var(--font-voice); font-size: 21px; line-height: 1.35; }
+.bl-ring { width: 52px; height: 52px; }
+.bl-ring-track { fill: none; stroke: var(--track); stroke-width: 5; }
+.bl-ring-fill { fill: none; stroke: var(--acc); stroke-width: 5; stroke-linecap: round; }
+.bl-ring-n { fill: var(--t1); font: 600 12px var(--font-ui); text-anchor: middle; }
+.bl-shift { font-size: 14px; color: var(--night); }
+.bl-hist-line { position: relative; height: 14px; margin: 0 6px; }
+.bl-hist-line::before { content: ''; position: absolute; left: 0; right: 0; top: 6px; height: 2px; background: var(--line); }
+.bl-dot { position: absolute; top: 2px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--t3); }
+.bl-dot.is-change { background: var(--night); }
+.bl-dot.is-now { background: var(--acc); }
+.bl-hist-ends { display: flex; justify-content: space-between; margin-top: 4px; }
+.bl-card .link-btn { align-self: flex-start; font-size: 15px; }
+.bl-why { display: flex; flex-direction: column; gap: 10px; border-left: 2px solid var(--line); padding-left: 14px; }
+.bl-why li { display: flex; flex-direction: column; gap: 2px; font-size: 15px; }
+.bl-why time { font-size: 13px; color: var(--t3); }
+.bl-why q { font-family: var(--font-voice); font-size: 17px; }
+.bl-why q.is-before { color: var(--t3); text-decoration: line-through; }
+.mood-chart { height: 180px; display: block; margin-top: 8px; }
+.mood-chart .mz-good { fill: var(--acc); opacity: .04; }
+.mood-chart .pl-area { fill: var(--mood-pleasant-lively); opacity: .16; }
+.mood-chart .pl, .mood-chart .li { vector-effect: non-scaling-stroke; }
+.mood-chart .pl-dot { fill: var(--mood-pleasant-lively); }
+.mood-axis { position: relative; height: 20px; margin-top: 6px; }
+.mood-axis li { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.mood-axis li:first-child { transform: none; }
+.mood-axis li:last-child { transform: translateX(-100%); }
+.og-stat { border-top: 3px solid var(--raised-2); padding-top: 12px; }
+.og-stat.is-own { border-top-color: var(--ok); }
+.og-stat.is-op { border-top-color: var(--night); }
+.og-stat.is-hb { border-top-color: var(--warn); }
+.og-key { display: flex; flex-wrap: wrap; gap: 18px; margin-bottom: 18px; }
+.og-key li { display: flex; align-items: center; gap: 8px; }
+.og-key b { width: 12px; height: 12px; border-radius: 50%; }
+.ok-own { background: var(--ok); } .ok-you { background: var(--acc); } .ok-op { background: var(--night); } .ok-hb { background: var(--warn); }
+.og-line { position: relative; display: flex; flex-direction: column; }
+.og-line::before { content: ''; position: absolute; left: 58px; top: 6px; bottom: 6px; width: 2px; background: var(--line); }
+.og-day { padding: 18px 0 6px 76px; font-size: 14px; font-weight: 650; color: var(--t2); }
+.og-item { position: relative; display: grid; grid-template-columns: 46px 1fr; gap: 30px; padding: 10px 0; }
+.og-item time { font-size: 13px; color: var(--t3); text-align: right; padding-top: 4px; }
+.og-item::before { content: ''; position: absolute; left: 53px; top: 16px; width: 12px; height: 12px; border-radius: 50%; background: var(--raised-2); box-shadow: 0 0 0 4px var(--bg); }
+.og-item.is-own::before { background: var(--ok); } .og-item.is-you::before { background: var(--acc); }
+.og-item.is-op::before { background: var(--night); } .og-item.is-hb::before { background: var(--warn); }
+.og-body { background: var(--surface); border-radius: var(--r-md); padding: 14px 18px; min-width: 0; }
+.og-tag { font-size: 13px; font-weight: 650; color: var(--t2); }
+.is-own .og-tag { color: var(--ok); } .is-you .og-tag { color: var(--acc); } .is-op .og-tag { color: var(--night); } .is-hb .og-tag { color: var(--warn); }
+.og-text { font-family: var(--font-voice); font-size: 20px; line-height: 1.35; margin: 4px 0; }
+.og-from { font-size: 14px; color: var(--t2); }
+@media (min-width: 800px) {
+  .graph { height: 520px; }
+  .mind .mpanel { margin-top: 8px; }
+  .belief-cards { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+  .og-line { max-width: 900px; }
+}
