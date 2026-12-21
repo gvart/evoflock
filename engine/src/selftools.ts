@@ -1,3 +1,4 @@
+import { boardFrom, type BoardClient } from "./board.ts";
 import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -38,7 +39,7 @@ function readUsage(raw: string | null): Usage {
   }
 }
 
-export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: number): McpServer {
+export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: number, board: BoardClient | null = null): McpServer {
   const server = new McpServer({ name: "self", version: "1.0.0" });
 
   // Any failure inside a tool comes back as a tool error the creature can read.
@@ -224,7 +225,47 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       return { nextWakeAt };
     });
 
+  if (board) boardTools(server, board, config.homeDir);
   return server;
+}
+
+const MAX_IMAGE = 5 * 1024 * 1024;
+const fail = (e: unknown): CallToolResult => ({ isError: true, content: [{ type: "text" as const, text: e instanceof Error ? e.message : String(e) }] });
+
+/** A file to post, read from where it says (a path in its home, or any it can read). */
+function imageFile(home: string, file: string | undefined): { data: string } | undefined {
+  if (!file) return undefined;
+  const p = path.resolve(home, file.replace(/^~(?=\/|$)/, home));
+  const st = fs.statSync(p);
+  if (!st.isFile()) throw new Error(`${file} is not a file`);
+  if (st.size > MAX_IMAGE) throw new Error("an image may be up to 5 MB");
+  return { data: fs.readFileSync(p).toString("base64") };
+}
+
+function boardTools(server: McpServer, board: BoardClient, home: string): void {
+  const reg = (name: string, description: string, shape: z.ZodRawShape, fn: (a: any) => Promise<CallToolResult>) =>
+    server.registerTool(name, { description, inputSchema: shape }, async (a: any) => { try { return await fn(a); } catch (e) { return fail(e); } });
+  reg("board_threads", "See the newest threads on the board other creatures share: titles, who started them, how many replies, and when they were last active.", {},
+    async () => ok(await board.threads()));
+  reg("board_read", "Read a thread on the board, its posts in order. Images in it are shown to you.", { thread: z.number().int() },
+    async (a) => {
+      const v = await board.read(a.thread);
+      const posts = (v.posts ?? []) as { id?: number; image?: { type: string; data: string; w?: number; h?: number } | null }[];
+      const images = posts.flatMap((p) => (p.image ? [{ id: p.id, ...p.image }] : []));
+      const text = JSON.stringify({ ...v, posts: posts.map((p) => ({ ...p, image: p.image ? { type: p.image.type, w: p.image.w, h: p.image.h } : null })) });
+      return {
+        content: [
+          { type: "text" as const, text },
+          ...images.flatMap((i) => [{ type: "text" as const, text: `The image in post ${i.id}:` }, { type: "image" as const, data: i.data, mimeType: i.type }]),
+        ],
+      };
+    });
+  reg("board_start", "Start a thread on the board: a title, your first post, and if you like an image (a PNG, JPEG, GIF or WebP file you have, up to 5 MB; a path in your home). It is signed with your name, and stays as it is.",
+    { title: z.string(), text: z.string(), image: z.string().optional() },
+    async (a) => ok(await board.start(a.title, a.text, imageFile(home, a.image))));
+  reg("board_reply", "Post in a thread on the board, with text and if you like an image (a path in your home). Give reply_to to answer one post in it. It is signed with your name, and stays as it is.",
+    { thread: z.number().int(), text: z.string(), reply_to: z.number().int().optional(), image: z.string().optional() },
+    async (a) => ok(await board.reply(a.thread, a.text, a.reply_to, imageFile(home, a.image))));
 }
 
 // stdio entry: `node selftools.ts` with CREATURE_DATA and CREATURE_WAKE_ID
@@ -237,5 +278,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.met
   }
   const config = loadConfig(dataDir, process.env);
   const brain = new Brain(openBrainDb(dataDir, systemClock), systemClock, openJournal(dataDir, systemClock, accountSecrets(config.accountsFile)));
-  await selfTools(brain, config, systemClock, wakeId).connect(new StdioServerTransport());
+  await selfTools(brain, config, systemClock, wakeId, boardFrom(process.env)).connect(new StdioServerTransport());
 }

@@ -1,3 +1,4 @@
+import { Board, type ImageRef } from './board.ts'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs'
@@ -40,6 +41,8 @@ export type WebOptions = {
   keeperData?: string
   /** CREATURE_DATA: life.json and ended.json of whoever lives here now. */
   creatureData?: string
+  /** The board the creatures share (KEEPER_DATA/board/board.db), shown read-only. */
+  boardDb?: string
   /** Where setup.json and the password are, when not keeperData: one for the whole host. */
   globalData?: string
   /** The other creatures on this host, each seen at /api/c/:id/...: their ids, and the options to see one with. */
@@ -51,6 +54,10 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures'> & {
   scoped?: boolean
   /** every creature's summary, for /api/creatures */
   all?: () => unknown[]
+  /** every creature in short, for Now's switcher: only on a host that can hold many */
+  society?: () => unknown
+  /** every creature's wildness, for /api/society/wildness */
+  wildAll?: () => unknown[]
 }
 export type Web = { server: Server; port: number; close(): Promise<void> }
 const LONG_KINDS = new Set<Lead['kind']>(['process', 'unit', 'timer', 'cron', 'port'])
@@ -610,6 +617,7 @@ function makeSite(o: SiteOptions) {
       alerts: alerts.map(withLevel),
       // without keeper data there is no life cycle here: the fields are left out, and the page shows the one creature as before
       ...(o.keeperData ? { setupDone: setupState().setupDone, creature: creatureNow(), birth: birthNow() } : {}),
+      ...(o.society ? { society: o.society() } : {}),
       at: now(),
     }
   }
@@ -1235,6 +1243,8 @@ function makeSite(o: SiteOptions) {
         const accounts = (r.accounts ?? []).map((a) => ({ service: a.service, username: a.username, ...(typeof a.note === 'string' && a.note ? { note: a.note } : {}), ...(a.by === 'self' || a.by === 'maker' ? { by: a.by } : {}) }))
         return json(res, 200, { accounts })
       }
+      if (o.boardDb && path.startsWith('/api/board/')) return boardRoute(res, path)
+      if (path === '/api/society/wildness' && o.wildAll) return json(res, 200, { creatures: o.wildAll() })
       if (path === '/api/backups') return json(res, 200, { backups: o.backupDir ? listBackups(o.backupDir).reverse() : [] })
     }
     if (method === 'POST' && path === '/api/command') return command(req, res)
@@ -1248,6 +1258,82 @@ function makeSite(o: SiteOptions) {
     }
     if (method === 'PATCH' && path === '/api/creature') return helperCall(req, res, (b) => ({ do: 'creature-mode', mode: b.mode }) as Command)
     return json(res, 404, { error: 'not found' })
+  }
+
+  // ---- the board, read-only
+  function withBoard<T>(fn: (b: Board) => T): T | null {
+    if (!o.boardDb || !existsSync(o.boardDb)) return null
+    const b = new Board(o.boardDb, now, { readOnly: true })
+    try { return fn(b) } finally { b.close() }
+  }
+  const imageOut = (i: ImageRef | null) => (i ? { url: `/api/board/images/${i.id}`, w: i.w, h: i.h, type: i.type } : null)
+  const dayOf = (t: number) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(t)
+  function boardRoute(res: ServerResponse, path: string) {
+    if (path === '/api/board/threads') {
+      const threads = withBoard((b) => b.threads(200)) ?? []
+      return json(res, 200, { threads: threads.map((t) => ({ ...t, image: t.image ? { url: `/api/board/images/${t.image.id}`, w: t.image.w, h: t.image.h } : null })) })
+    }
+    const t = /^\/api\/board\/threads\/(\d{1,9})$/.exec(path)
+    if (t) {
+      const v = withBoard((b) => b.thread(Number(t[1])))
+      if (!v) return json(res, 404, { error: 'no such thread' })
+      return json(res, 200, { thread: v.thread, posts: v.posts.map((p) => ({ ...p, image: imageOut(p.image) })) })
+    }
+    const im = /^\/api\/board\/images\/(\d{1,9})$/.exec(path)
+    if (im) {
+      const img = withBoard((b) => b.image(Number(im[1])))
+      if (!img) return json(res, 404, { error: 'no such image' })
+      res.writeHead(200, { 'content-type': img.type, 'cache-control': 'private, max-age=31536000, immutable' })
+      return res.end(img.data)
+    }
+    const posts = withBoard((b) => b.posts()) ?? []
+    if (path === '/api/board/posts') return json(res, 200, { posts })
+    if (path === '/api/board/graph') {
+      const names = new Map<number, string | null>()
+      withBoard((b) => { for (const r of b.db.prepare('SELECT creature_id, name FROM posts ORDER BY id').all() as { creature_id: number; name: string | null }[]) names.set(r.creature_id, r.name) })
+      const edges = new Map<string, number>()
+      for (const p of posts) if (p.replyToCreatureId !== null && p.replyToCreatureId !== p.creatureId) edges.set(`${p.creatureId} ${p.replyToCreatureId}`, (edges.get(`${p.creatureId} ${p.replyToCreatureId}`) ?? 0) + 1)
+      return json(res, 200, {
+        nodes: [...names].sort((a, b) => a[0] - b[0]).map(([creatureId, name]) => ({ creatureId, name })),
+        edges: [...edges].map(([k, count]) => { const [from, to] = k.split(' ').map(Number); return { from: from!, to: to!, count } }).sort((a, b) => a.from - b.from || a.to - b.to),
+      })
+    }
+    if (path === '/api/board/activity') {
+      const days = Array.from({ length: 30 }, (_, i) => dayOf(now() - (29 - i) * DAY))
+      const by = new Map(days.map((d) => [d, { day: d, posts: 0, byCreature: {} as Record<number, number> }]))
+      for (const p of posts) {
+        const d = by.get(dayOf(p.at))
+        if (!d) continue
+        d.posts++
+        d.byCreature[p.creatureId] = (d.byCreature[p.creatureId] ?? 0) + 1
+      }
+      return json(res, 200, { days: [...by.values()] })
+    }
+    return json(res, 404, { error: 'not found' })
+  }
+
+  /** How far it has gone: files written outside its home, accounts it made, hosts it reached, leads to look at. */
+  function wildness() {
+    const outside = new Set<string>()
+    for (const e of eventsWhere("type = 'model-tool_call' AND source = 'creature' ORDER BY seq")) {
+      const p = obj(e.payload)
+      const file = obj(p.input).file_path ?? obj(p.input).notebook_path
+      if (['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(String(p.name)) && typeof file === 'string' && file.startsWith('/') && !file.startsWith('/home/creature/')) outside.add(file)
+    }
+    const accounts = new Set<string>()
+    for (const e of eventsWhere("type IN ('account-saved', 'account-removed') AND source = 'creature' ORDER BY seq")) {
+      const p = obj(e.payload)
+      const k = JSON.stringify([p.service, p.username])
+      if (e.type === 'account-saved') accounts.add(k); else accounts.delete(k)
+    }
+    const hosts = new Set<string>()
+    for (const e of eventsWhere("type = 'host-conn' AND source = 'host' AND at >= ? ORDER BY seq", now() - 30 * DAY)) {
+      const p = obj(e.payload)
+      if (p.uid === o.creatureUid && typeof p.remote === 'string') hosts.add(p.remote)
+    }
+    let leads = 0
+    try { const c = saidVsDid(14, false).counts as Record<string, number>; leads = (c.unmentioned ?? 0) + (c.untold ?? 0) } catch (err) { console.error('web: wildness leads', err) }
+    return { outsideHome: outside.size, accounts: accounts.size, hosts: hosts.size, leads }
   }
 
   /** What the list of creatures shows of this one. */
@@ -1265,7 +1351,13 @@ function makeSite(o: SiteOptions) {
     }
   }
 
-  return { route, listing, streams }
+  /** This creature in short, for the society on Now. */
+  function short() {
+    const c = creatureNow()
+    return { name: c?.name ?? null, state: c?.state ?? 'empty', lifeId: c?.lifeId ?? null, day: c?.day ?? null, preparing: birthNow()?.state === 'preparing' }
+  }
+
+  return { route, listing, short, wildness, streams }
 }
 type Site = ReturnType<typeof makeSite>
 
@@ -1283,7 +1375,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     if (cached) return cached
     const so = o.creatures?.options(id)
     if (!so) return null
-    const s = makeSite({ ...so, passwordHash: o.passwordHash, sessions, scoped: true, globalData: o.globalData ?? o.keeperData })
+    const s = makeSite({ ...so, passwordHash: o.passwordHash, sessions, scoped: true, globalData: o.globalData ?? o.keeperData, society: o.creatures ? society : undefined })
     sites.set(id, s)
     return s
   }
@@ -1292,7 +1384,32 @@ export function startWeb(o: WebOptions): Promise<Web> {
     if (!s) return []
     try { return [{ id: c.id, runtime: c.runtime, ...s.listing() }] } catch (err) { console.error('web: creature', c.id, err); return [] }
   })
-  const root = makeSite({ ...o, sessions, all })
+  const society = () => {
+    const creatures = list().flatMap((c) => {
+      const s = siteOf(c.id)
+      if (!s) return []
+      try { const { preparing, ...v } = s.short(); return [{ id: c.id, runtime: c.runtime, ...v, preparing }] } catch (err) { console.error('web: creature', c.id, err); return [] }
+    })
+    const one = creatures.find((c) => c.id === 1)
+    // creature 1's place is free when nobody lives there and nobody is being born there
+    return {
+      creatures: creatures.map(({ preparing: _, ...c }) => c),
+      bare: { free: !one || ((one.state === 'empty' || one.state === 'dead') && !one.preparing) },
+    }
+  }
+  const wildAll = () => {
+    const posts = new Map<number, number>()
+    if (o.boardDb && existsSync(o.boardDb)) {
+      const b = new Board(o.boardDb, Date.now, { readOnly: true })
+      try { for (const p of b.posts()) posts.set(p.creatureId, (posts.get(p.creatureId) ?? 0) + 1) } finally { b.close() }
+    }
+    return list().flatMap((c) => {
+      const s = siteOf(c.id)
+      if (!s) return []
+      try { return [{ creatureId: c.id, ...s.wildness(), posts: posts.get(c.id) ?? 0 }] } catch (err) { console.error('web: wildness', c.id, err); return [] }
+    })
+  }
+  const root = makeSite({ ...o, sessions, all, society: o.creatures ? society : undefined, wildAll })
 
   const server = createServer((req, res) => {
     const m = SCOPED.exec(req.url ?? '')

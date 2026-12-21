@@ -1,3 +1,4 @@
+import type { BoardClient } from "../src/board.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -22,7 +23,7 @@ const DAY = 24 * HOUR;
 const BODY: Body = { memoryMb: 4096, diskFreeMb: 20_000, cpus: 4, screens: [], touch: false, audioOut: false, microphone: false, camera: false, desktop: null };
 
 // a creature with a life record, resting `minutes` (and leaving `note`) each wake
-function world(life: object | null, opts: { rest?: number; limits?: object; inbox?: string[] } = {}) {
+function world(life: object | null, opts: { rest?: number; limits?: object; inbox?: string[]; board?: BoardClient } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lifecycle-"));
   fs.mkdirSync(path.join(dir, "control", "inbox"), { recursive: true });
   fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ homeDir: fs.mkdtempSync(path.join(os.tmpdir(), "lc-home-")), timeZone: "UTC" }));
@@ -47,7 +48,7 @@ function world(life: object | null, opts: { rest?: number; limits?: object; inbo
     return [{ type: "text", text: "ok" }];
   };
   const inner = fakeAdapter(Array.from({ length: 200 }, () => rests));
-  const life_ = new Life({ brain, adapter: { run: (r, s) => (requests.push(r), inner.run(r, s)) }, config: () => loadConfig(dir, {}), clock, journal, body: BODY, onState: () => {} });
+  const life_ = new Life({ brain, adapter: { run: (r, s) => (requests.push(r), inner.run(r, s)) }, config: () => loadConfig(dir, {}), clock, journal, body: BODY, onState: () => {}, board: opts.board ?? null });
   const step = async () => { await life_.tick(); await life_.settled(); };
   const run = async (ms: number, every = 5 * MIN) => { for (let t = 0; t < ms; t += every) { clock.advance(every); await step(); } };
   const entries = () => fs.readdirSync(path.join(dir, "journal")).sort().flatMap((f) => fs.readFileSync(path.join(dir, "journal", f), "utf8").trim().split("\n").map((l) => JSON.parse(l)));
@@ -165,4 +166,30 @@ test("a creature with no screen is not told it has one", async () => {
   const p = w.requests[0]!.prompt;
   assert.match(p, /You run on a small computer\. It is yours/);
   assert.doesNotMatch(p, /screen/i);
+});
+
+const fakeBoard = (news: { newPosts: number; replies: number } | null): BoardClient => ({
+  threads: async () => ({}), read: async () => ({}), start: async () => ({}), reply: async () => ({}), news: async () => news,
+});
+
+test("with a board, the first wake is told that others live nearby and of the board; without one, nothing", async () => {
+  const w = world(null, { board: fakeBoard({ newPosts: 0, replies: 0 }) });
+  await w.step();
+  assert.match(w.requests[0]!.prompt, /Other creatures live nearby, each by the name it chose\. There is a board you share with them, where you can start threads and post text and images for each other\./);
+  const lone = world(null);
+  await lone.step();
+  assert.doesNotMatch(lone.requests[0]!.prompt, /board|Other creatures/);
+});
+
+test("each later wake is told what is new on the board, or that it could not be reached", async () => {
+  let news: { newPosts: number; replies: number } | null = { newPosts: 2, replies: 1 };
+  const b = fakeBoard(null);
+  b.news = async () => news;
+  const w = world(null, { board: b, rest: 10 });
+  await w.step();
+  await w.run(15 * MIN);
+  assert.match(w.requests.at(-1)!.prompt, /The board: 2 new posts since you last looked; 1 reply to you\./);
+  news = null;
+  await w.run(15 * MIN);
+  assert.match(w.requests.at(-1)!.prompt, /The board could not be reached just now\./);
 });

@@ -10,6 +10,7 @@ import { ClaudeConnect, envVar, type LoginProc } from './claude-auth.ts'
 import { BARE, containerHost, type Runner } from './container.ts'
 import { pathsOf, readRegistry, type Roots } from './creatures.ts'
 import { makeSteward } from './steward.ts'
+import { boardEnv, ensureToken } from './board-tokens.ts'
 import { runGuard } from './guard.ts'
 import { gitAs } from './creature-fs.ts'
 import { abandonBirth, adoptExisting, type LifeOps } from './lifecycle.ts'
@@ -137,6 +138,7 @@ const roots: Roots = {
   keeperData, creaturesDir: process.env.CREATURES_DIR ?? '/var/lib/creatures', envDir: process.env.CREATURES_ENV_DIR ?? '/etc/creatures',
   livesDir: env.life!.livesDir,
 }
+const BOARD_PORT = Number(process.env.BOARD_PORT ?? 8090)
 const RUNTIME = process.env.CONTAINER_RUNTIME === 'docker' ? 'docker' : 'podman'
 const IMAGE = process.env.CREATURE_IMAGE ?? 'localhost/creature'
 const runtimeEnv = (extra?: Record<string, string>) => ({ PATH: '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin', ...extra })
@@ -153,7 +155,7 @@ const keeperGid = process.getgid!()
 const memoryLimit = (() => { try { return /\bmemory\b/.test(readFileSync('/sys/fs/cgroup/cgroup.controllers', 'utf8')) } catch { return false } })()
 if (!memoryLimit) console.error('the kernel has no memory controller: creatures in containers run without a memory limit')
 const containers = containerHost({
-  roots, runner, image: IMAGE, bundle: ENGINE_BUNDLE, keeperGid, memoryLimit,
+  roots, runner, image: IMAGE, bundle: ENGINE_BUNDLE, keeperGid, memoryLimit, boardPort: BOARD_PORT,
   timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, config: firstConfig,
   guard: (id) => {
     const e = readRegistry(keeperData).find((c) => c.id === id)!
@@ -204,6 +206,13 @@ try {
 // a birth cut off by a restart of this helper did not finish
 try { abandonBirth(lifeEnv) } catch (err) { console.error('birth state:', err) }
 steward.abandonBirths()
+// creature 1 reaches the board on this host, with its own token; it takes it at its next start
+try {
+  const env = (() => { try { return readFileSync(CREATURE_ENV, 'utf8') } catch { return '' } })()
+  const next = boardEnv(env, `http://127.0.0.1:${BOARD_PORT}`, ensureToken(keeperData, 1))
+  if (next !== env) { writeSecretFile(CREATURE_ENV, next); console.log('creature 1 was given the board') }
+} catch (err) { console.error('could not give creature 1 the board:', err) }
+for (const c of readRegistry(keeperData)) { try { containers.prepare(c.id) } catch (err) { console.error(`board for creature ${c.id}:`, err) } }
 // its end, when it has one: checked every minute
 setInterval(() => {
   for (const r of steward.lifeCheckAll()) {

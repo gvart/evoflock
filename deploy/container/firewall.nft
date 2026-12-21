@@ -1,6 +1,6 @@
 #!/usr/sbin/nft -f
 # Creatures in containers (10.90.<id>.0/24, one network each) reach the internet, and nothing else:
-# not this host (the keeper's ports), not each other, not the local network. DNS is allowed.
+# not this host (except its board, on 8090), not each other, not the local network. DNS is allowed.
 table inet creatures
 delete table inet creatures
 table inet creatures {
@@ -8,6 +8,8 @@ table inet creatures {
     type filter hook input priority -10; policy accept;
     ip saddr 10.90.0.0/16 udp dport 53 accept
     ip saddr 10.90.0.0/16 tcp dport 53 accept
+    # the board, and nothing else on this host
+    ip saddr 10.90.0.0/16 tcp dport 8090 accept
     ip saddr 10.90.0.0/16 drop
   }
   chain forward {

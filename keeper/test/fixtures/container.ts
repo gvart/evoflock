@@ -39,7 +39,7 @@ export function containerWorld(kind: 'podman' | 'docker' = 'podman', over: Parti
   writeFileSync(bundle, 'bundle')
   const guards: string[] = []
   const locked: string[] = []
-  const host = containerHost({ roots, runner, image: 'localhost/creature', bundle, keeperGid: 990, memoryLimit: true, timeZone: 'Europe/Berlin', config: { utilizationScale: 100 }, guard: (id) => { guards.push(String(id)) }, lockDown: (dir) => { locked.push(dir) }, ...over })
+  const host = containerHost({ roots, runner, image: 'localhost/creature', bundle, keeperGid: 990, memoryLimit: true, timeZone: 'Europe/Berlin', config: { utilizationScale: 100 }, guard: (id) => { guards.push(String(id)) }, boardPort: 8090, lockDown: (dir) => { locked.push(dir) }, ...over })
   return { root, roots, calls, state, runner, host, guards, locked }
 }
 

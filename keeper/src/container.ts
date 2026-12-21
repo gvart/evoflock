@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { chmodSync, chownSync, copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, chownSync, copyFileSync, existsSync, readFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathsOf, readRegistry, updateEntry, type CreatureEntry, type CreaturePaths, type Roots } from './creatures.ts'
 import type { LifeOps } from './lifecycle.ts'
+import { boardEnv, ensureToken } from './board-tokens.ts'
 import { note } from './note.ts'
 
 /** The container runtime's command line: podman on the host, docker in the Mac's integration test. Both take the same verbs. */
@@ -45,6 +46,8 @@ export type ContainerHostOptions = {
   timeZone: string
   /** settings every new creature starts with, as creature 1 has them */
   config: Record<string, unknown>
+  /** the board's port on each creature network's gateway; each creature is given it with its own token */
+  boardPort?: number
   /** locks an archived life to root and the keeper's group; chown by default */
   lockDown?(dir: string): void
   /** runs before each start the supervisor makes: the same guard as creature 1's */
@@ -109,6 +112,11 @@ export function containerHost(o: ContainerHostOptions) {
     chmodSync(p.keeper, 0o2770)
     mkdirSync(o.roots.envDir, { recursive: true })
     if (!existsSync(p.envFile)) writeFileSync(p.envFile, '', { mode: 0o600 })
+    if (o.boardPort !== undefined) {
+      const env = readFileSync(p.envFile, 'utf8')
+      const next = boardEnv(env, `http://${p.gateway}:${o.boardPort}`, ensureToken(o.roots.keeperData, id))
+      if (next !== env) writeFileSync(p.envFile, next, { mode: 0o600 })
+    }
     const cfg = join(p.data, 'config.json')
     if (!existsSync(cfg)) {
       writeFileSync(cfg, JSON.stringify({ homeDir: `${HOME}/home`, timeZone: o.timeZone, ...o.config }))

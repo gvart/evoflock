@@ -32,7 +32,7 @@ if [[ " $(id -nG creature) " == *' keeper '* ]]; then
 fi
 
 say "units"
-for u in creature keeper-recorder keeper-helper keeper-web keeper-sensors; do
+for u in creature keeper-recorder keeper-helper keeper-web keeper-sensors keeper-board; do
   put 0644 root:root "/etc/systemd/system/$u.service" < "$stage/deploy/systemd/$u.service" || true
 done
 # The session folder of the desktop user, by its real uid (%U in a system unit would be root's).
@@ -97,7 +97,7 @@ for p in podman catatonit nftables; do dpkg -s "$p" >/dev/null 2>&1 || pkgs+=("$
 if (( ${#pkgs[@]} )); then apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q "${pkgs[@]}"; fi
 install -d -m 0755 -o root -g root /var/lib/creatures
 install -d -m 0700 -o root -g root /etc/creatures
-install -d -m 0750 -o keeper -g keeper /var/lib/keeper/creatures
+install -d -m 0750 -o keeper -g keeper /var/lib/keeper/creatures /var/lib/keeper/board
 fw=0
 put 0644 root:root /etc/creatures/firewall.nft < "$stage/deploy/container/firewall.nft" && fw=1
 put 0644 root:root /etc/systemd/system/creatures-firewall.service < "$stage/deploy/systemd/creatures-firewall.service" && { systemctl daemon-reload; fw=1; }
@@ -109,8 +109,16 @@ if [[ $(podman image inspect --format '{{index .Labels "creature.sum"}}' localho
   echo "building the creature image (this takes a while)"
   podman build -q --label "creature.sum=$sum" -t localhost/creature -f "$stage/deploy/container/Containerfile" "$stage/deploy/container"
 fi
-if ! grep -q 'memory' /sys/fs/cgroup/cgroup.controllers 2>/dev/null; then
-  echo "NOTE: no memory controller (add cgroup_enable=memory to cmdline.txt and reboot); creatures in containers run without a 2 GB limit"
+# The 2 GB limit needs the memory controller, which Pi OS turns off. Turned on at the next boot; until then the
+# helper runs creatures without a memory limit and says so in its log.
+cmdline=/boot/firmware/cmdline.txt
+if [[ -f $cmdline ]] && ! grep -qw 'cgroup_enable=memory' "$cmdline"; then
+  cp "$cmdline" "$cmdline.bak-creatures"
+  sed -i '1 s/$/ cgroup_enable=memory cgroup_memory=1/' "$cmdline"
+  echo "added cgroup_enable=memory to $cmdline (backup: $cmdline.bak-creatures)"
+fi
+if ! grep -qw memory /sys/fs/cgroup/cgroup.controllers 2>/dev/null; then
+  echo "NOTE: the memory controller is off until a reboot; creatures in containers run without a 2 GB limit until then"
 fi
 
 say "note"

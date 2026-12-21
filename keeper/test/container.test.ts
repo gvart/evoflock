@@ -89,6 +89,8 @@ test('its folders are made for it, its env file is root-only, and its config and
   const p = pathsOf(roots, e.id)
   for (const d of [p.home, p.data, join(p.data, 'control'), p.keeper]) assert.ok(existsSync(d), d)
   assert.equal(statSync(p.envFile).mode & 0o777, 0o600)
+  // the board, on its own network's gateway, with a token of its own
+  assert.match(readFileSync(p.envFile, 'utf8'), /^BOARD_URL=http:\/\/10\.90\.2\.1:8090\nBOARD_TOKEN=[0-9a-f]{64}\n$/)
   // its data is read by the keeper's group, through a setgid folder; its home is its own
   assert.equal(statSync(p.data).mode & 0o7777, 0o2750)
   assert.equal(statSync(p.home).mode & 0o7777, 0o700)

@@ -88,3 +88,21 @@ test('a container birth goes to the steward with its runtime', async () => {
     assert.deepEqual(w.sent.at(-1), { runtime: 'container', lifespanDays: null, mode: 'with', do: 'creature-new' })
   } finally { await close() }
 })
+
+test('now carries the society, scoped or not; a single-creature server has none', async () => {
+  const { get, close } = await world()
+  try {
+    for (const path of ['/api/now', '/api/c/2/now']) {
+      const s = ((await (await get(path)).json()) as any).society
+      assert.deepEqual(s.creatures.map((c: any) => [c.id, c.runtime, c.state]), [[1, 'bare', s.creatures[0].state], [2, 'container', 'alive']], path)
+      assert.deepEqual(Object.keys(s.creatures[1]).sort(), ['day', 'id', 'lifeId', 'name', 'runtime', 'state'])
+      assert.equal(s.creatures[1].name, 'Fern')
+      assert.equal(typeof s.bare.free, 'boolean')
+    }
+  } finally { await close() }
+  const w = await makeWorld()
+  try {
+    const cookie = (await fetch(w.base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
+    assert.equal('society' in ((await (await fetch(w.base + '/api/now', { headers: { cookie } })).json()) as any), false)
+  } finally { await w.close() }
+})
