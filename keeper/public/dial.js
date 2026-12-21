@@ -50,15 +50,28 @@ export function daySvg({ wakes = [], sleeps = [], parts = [], now = null, next =
     out.push(`<circle class="d-next" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="7"/>`)
     if (nextLabel) {
       const [tx, ty] = pt(next, 104)
-      out.push(`<text class="d-next-t" x="${tx.toFixed(1)}" y="${(ty + 5).toFixed(1)}">${hhmm(next)}</text>`)
+      out.push(`<text class="d-next-t" x="${tx.toFixed(1)}" y="${(ty + 5).toFixed(1)}">next ${hhmm(next)}</text>`)
     }
   }
   if (now !== null && Number.isFinite(now)) {
     const [x, y] = pt(now, 136)
     out.push(`<circle class="d-halo" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="15"/><circle class="d-now" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="7.5"/>`)
   }
-  // hour labels step aside for the next wake's time
-  const near = (h) => nextLabel && next !== null && Number.isFinite(next) && Math.min(Math.abs(next - h), DAY_MIN - Math.abs(next - h)) < 75
+  // words on the ring: now, the allowed ring and the long sleep, each only where it has room
+  const gap = (x, y) => Math.min(Math.abs(x - y), DAY_MIN - Math.abs(x - y))
+  const hasNext = nextLabel && next !== null && Number.isFinite(next)
+  const words = []
+  if (now !== null && Number.isFinite(now) && !(hasNext && gap(now, next) < 120)) words.push(['d-lbl', now, 108, 'now'])
+  const big = parts.filter((p) => p.share > 0).map((p) => ({ a: p.start, len: ((p.end - p.start + DAY_MIN) % DAY_MIN) || DAY_MIN })).sort((x, y) => y.len - x.len)[0]
+  if (big && big.len >= 180) {
+    const mid = (big.a + big.len / 2) % DAY_MIN
+    if (!(now !== null && gap(mid, now) < 120) && !(hasNext && gap(mid, next) < 120)) words.push(['d-lbl d-lbl-allowed', mid, 90, 'allowed'])
+  }
+  const sl = sleeps[sleeps.length - 1]
+  if (sl) { const { a, b } = span(sl); const mid = (a + b) / 2; if (b - a >= 30) words.push(['d-lbl d-lbl-sleep', mid, 112, 'long sleep']) }
+  out.push('<g class="d-words">' + words.map(([cls, m, r, t]) => { const [x, y] = pt(m, r); return `<text class="${cls}" x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}">${t}</text>` }).join('') + '</g>')
+  // hour labels step aside for the next wake's time and the now word
+  const near = (h) => (hasNext && gap(next, h) < 75) || words.some(([, m]) => gap(m, h) < 60)
   const hours = [[0, 160, 53, '00'], [360, 272, 165, '06'], [720, 160, 277, '12']].filter(([h]) => !near(h))
   out.push('<g class="d-hours">' + hours.map(([, x, y, t]) => `<text x="${x}" y="${y}">${t}</text>`).join('') + '</g>')
   out.push('</svg>')

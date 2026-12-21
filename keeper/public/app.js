@@ -117,7 +117,9 @@ async function start() {
   $('login').hidden = true
   $('app').hidden = false
   stopPolling()
+  if (!S.now) { $('loading').hidden = false; for (const id of PLACES) $(`p-${id}`).hidden = true }
   await refresh()
+  $('loading').hidden = true
   await refreshSlow()
   route()
   timer = setInterval(refresh, 15_000)
@@ -281,12 +283,13 @@ function renderNow(force = false) {
   else if (st.card) {
     const a = st.alerts[0]
     const c = ALERT_COPY[a.kind] ?? { title: 'Needs you', action: 'Open controls', href: '#/settings/limits' }
-    card = { cls: a.level === 'danger' ? '' : 'is-warn', title: c.title, text: a.text, action: c.action, href: c.href }
+    card = { kind: a.kind, cls: a.level === 'danger' ? '' : 'is-warn', title: c.title, text: a.text, action: c.action, href: c.href }
   }
   $('alert-card').hidden = !card
   $('verdict').hidden = !!card
   if (card) {
     $('alert-card').className = `alert-card ${card.cls}`
+    $('alert-card').dataset.kind = card.kind ?? st.card
     $('alert-title').textContent = card.title
     $('alert-text').textContent = card.text
     $('alert-action').textContent = card.action
@@ -306,7 +309,7 @@ function renderNow(force = false) {
   const copy = nowCopy(n, st)
   $('headline').textContent = copy.h
   $('subline').textContent = copy.s
-  const word = brainDown ? 'unknown' : st.body === 'longsleep' ? 'dreaming' : st.body === 'paused' ? 'unaware' : (n.mood?.label ?? 'unknown')
+  const word = brainDown || st.card === 'stopped' ? 'unknown' : st.body === 'longsleep' ? 'dreaming' : st.body === 'paused' ? 'unaware' : (n.mood?.label ?? 'unknown')
   $('mood-word').textContent = word
   $('mood-quad').textContent = !brainDown && quad && st.body !== 'longsleep' && st.body !== 'paused' ? ` — ${QUAD_WORDS[quad]}` : ''
   $('paused-actions').hidden = st.body !== 'paused'
@@ -558,6 +561,9 @@ $('resume').addEventListener('click', async () => {
 export { kick, refresh, renderNow }
 
 initStory(); initMind(); initTalk(); initSaidDid(); initSettings()
+
+// loops rest while nobody is looking
+document.addEventListener('visibilitychange', () => document.documentElement.classList.toggle('hidden-page', document.hidden))
 
 // ---- go
 api('/api/now').then((r) => (r.ok ? start() : showLogin())).catch(showLogin)

@@ -52,6 +52,11 @@
   <main id="main">
     <p id="offline" class="offline" role="status" hidden></p>
 
+    <div id="loading" class="loading" role="status" aria-label="Looking in" hidden>
+      <span class="sk sk-line"></span><span class="sk sk-ring"></span><span class="sk sk-short"></span><span class="sk sk-card"></span>
+      <p class="t2">Looking in…</p>
+    </div>
+
     <!-- ===== Now ===== -->
     <section id="p-now" class="place now" data-place="now" aria-labelledby="headline">
       <p id="verdict" class="verdict" role="status">
@@ -365,14 +370,14 @@
 
       <div id="sp-accounts" class="spanel" role="tabpanel" aria-labelledby="st-accounts" hidden>
         <h2 class="title-s">Its accounts</h2>
-        <p class="t2">Wren's own logins elsewhere. A secret is stored on the Pi and never shown again.</p>
+        <p class="t2" id="acc-copy">Wren's own logins elsewhere. A secret is stored on the Pi and never shown again. Never add your own logins, cards or keys: what isn't on the Pi can't be misused.</p>
         <div class="table-wrap"><table class="acc-table"><thead><tr><th scope="col">Service</th><th scope="col">Username</th><th scope="col">Added by</th><th scope="col"><span class="sr">Remove</span></th></tr></thead><tbody id="acc-rows"></tbody></table></div>
         <p id="acc-empty" class="small t2" hidden>No accounts yet.</p>
         <p id="acc-msg" class="small" role="status"></p>
         <form id="acc-form" class="acc-form card">
           <label>Service<input id="acc-service" placeholder="e.g. Mastodon" autocomplete="off" required maxlength="60"></label>
           <label>Username<input id="acc-user" autocomplete="off" required maxlength="200"></label>
-          <label>Secret · shown only now<input id="acc-secret" type="password" autocomplete="new-password" required maxlength="4000"></label>
+          <label>Secret · shown only now<input id="acc-secret" type="password" autocomplete="off" required maxlength="4000"></label>
           <button class="btn" type="submit">Add</button>
         </form>
       </div>

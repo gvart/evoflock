@@ -134,6 +134,16 @@ html:has(body.dim) { background: #07090D; }
   #main { margin-left: 202px; padding: 40px 56px 64px; }
 }
 
+/* ---- loading ---- */
+.loading { display: flex; flex-direction: column; align-items: center; gap: 22px; padding-top: 12px; }
+.sk { display: block; background: var(--surface); border-radius: 14px; }
+.sk-line { width: 100%; max-width: 640px; height: 28px; }
+.sk-ring { width: 260px; height: 260px; border-radius: 50%; border: 18px solid var(--surface); background: transparent; position: relative; }
+.sk-ring::after { content: ''; position: absolute; left: 50%; top: 50%; width: 80px; height: 80px; margin: -40px 0 0 -40px; border-radius: 50%; background: var(--surface); }
+.sk-short { width: 160px; height: 24px; }
+.sk-card { width: 100%; max-width: 640px; height: 80px; border-radius: var(--r-l); }
+html.hidden-page *, html.hidden-page *::before, html.hidden-page *::after { animation-play-state: paused !important; }
+
 /* ---- Now ---- */
 .verdict { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0 18px; font-size: 17px; color: var(--t2); }
 .verdict svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; flex: none; }
@@ -182,6 +192,9 @@ html:has(body.dim) { background: #07090D; }
 .dial-svg .d-now { fill: var(--t1); }
 .dial-svg .d-halo { fill: var(--t1); opacity: .18; }
 .dial-svg .d-hours text { fill: var(--t3); font: 600 13px var(--sans); text-anchor: middle; }
+.dial-svg .d-lbl { fill: var(--t1); font: 600 12px var(--sans); text-anchor: middle; }
+.dial-svg .d-lbl-allowed { fill: var(--acc); font-weight: 500; opacity: .8; }
+.dial-svg .d-lbl-sleep { fill: var(--sleep-hi); font-weight: 500; }
 .dial.is-first .d-sleeps, .dial.is-paused .d-next, .dial.is-paused .d-next-t { display: none; }
 .dial.is-long .d-wakes { opacity: .35; }
 .crt-wrap { position: absolute; left: 50%; top: 50%; width: 112px; height: 104px; margin: -52px 0 0 -56px; }
