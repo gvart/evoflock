@@ -191,8 +191,14 @@ function settingsGet(env: HelperEnv, owner: Owner): Result {
 const ACCOUNTS = 'accounts.json'
 
 function readAccounts(env: HelperEnv, owner: Owner): Account[] {
-  // too large, a folder, a symlink: treat as empty, so the next add replaces it whole (the write refuses a symlink itself)
-  try { return parseAccounts(readAs(owner, env.creatureHome, join(env.creatureHome, ACCOUNTS))) } catch { return [] }
+  // missing ('' from readAs), too large or not JSON: empty, so the next add replaces it whole.
+  // Any other failure (EACCES, EIO, a folder) fails the command: treating it as empty would wipe the list on add.
+  let raw: string
+  try { raw = readAs(owner, env.creatureHome, join(env.creatureHome, ACCOUNTS)) } catch (err) {
+    if (err instanceof Error && /is over 1 MB|ENOENT/.test(err.message)) return []
+    throw err
+  }
+  return parseAccounts(raw)
 }
 
 /** The whole list, as the creature, readable only by it. */

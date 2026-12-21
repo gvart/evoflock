@@ -60,7 +60,7 @@ export function saidFrom(events: Event[]): Said[] {
     }
     switch (e.type) {
       case 'model-tool_call': {
-        const name = (str(p.name) ?? '').replace(/^mcp__[^_]+__/, '')
+        const name = (str(p.name) ?? '').replace(/^mcp__.+?__/, '')
         const input = obj(p.input)
         if (SELF_TOOLS.has(name)) push('told', values(p.input).join('\n'))
         else if (name === 'Bash') push('tool', str(input.command))

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, statSync, symlinkSync, renameSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, statSync, symlinkSync, renameSync, chmodSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { connect } from 'node:net'
@@ -375,8 +375,22 @@ test('an oversized or unreadable accounts.json is replaced whole on add', () => 
   assert.deepEqual(handle({ do: 'accounts-get' }, env), { ok: true, accounts: [] })
   assert.equal(handle(acct('a', 'b'), env).ok, true)
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).map((a: { service: string }) => a.service), ['a'])
-  rmSync(file); mkdirSync(file) // unreadable: a folder
+  writeFileSync(file, '{not json')
   assert.deepEqual(handle({ do: 'accounts-get' }, env), { ok: true, accounts: [] })
+})
+
+test('an accounts.json that cannot be read fails the command and is kept', () => {
+  const { creatureHome, env } = setup()
+  const file = join(creatureHome, 'accounts.json')
+  assert.equal(handle(acct('a', 'b'), env).ok, true)
+  chmodSync(file, 0o000) // EACCES: never treated as empty, or the next add would wipe it
+  try {
+    assert.equal(handle({ do: 'accounts-get' }, env).ok, false)
+    assert.equal(handle(acct('c', 'd'), env).ok, false)
+  } finally { chmodSync(file, 0o600) }
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).map((a: { service: string }) => a.service), ['a'])
+  rmSync(file); mkdirSync(file) // a folder is not a file to replace
+  assert.equal(handle({ do: 'accounts-get' }, env).ok, false)
 })
 
 test('readAs refuses a symlinked target', () => {

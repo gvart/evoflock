@@ -629,8 +629,9 @@ export function startWeb(o: WebOptions): Promise<Web> {
       const to = Math.max(0, ...goals.map((g) => g.createdAt))
       const messages = own.length
         ? db.prepare("SELECT at, substr(text, 1, ?) AS text FROM messages WHERE direction = 'in' AND at >= ? AND at <= ? ORDER BY at DESC LIMIT ?")
-          .all(TEXT_CAP, from, to, MAX_ORIGIN_MESSAGES) as { at: number; text: string }[]
+          .all(TEXT_CAP, from, to, MAX_ORIGIN_MESSAGES + 1) as { at: number; text: string }[]
         : []
+      if (messages.length > MAX_ORIGIN_MESSAGES) { messages.length = MAX_ORIGIN_MESSAGES; truncated.messages = true }
       const episodes = own.length
         ? db.prepare(`SELECT min(id) AS id, substr(text, 1, ?) AS text, source_wake AS sourceWake FROM nodes WHERE kind = 'episode' AND source_wake IN (${marks(own.length)}) GROUP BY source_wake`)
           .all(TEXT_CAP, ...own) as { id: number; text: string; sourceWake: number }[]

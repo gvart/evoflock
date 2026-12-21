@@ -283,6 +283,11 @@ test('said: tool items and told items, never thinking', () => {
   ])
 })
 
+test('said: a server name with underscores is still cut from a self tool name', () => {
+  const e: Event = { seq: 1, at: T0, wakeId: 1, source: 'creature', type: 'model-tool_call', payload: { name: 'mcp__self_tools__say', input: { text: 'hello' } }, prev: '', hash: '' }
+  assert.deepEqual(saidFrom([e]).map((s) => [s.where, s.text]), [['told', 'hello']])
+})
+
 test('a system binary path is matched like a bare command, not by its basename', () => {
   assert.deepEqual(needles(['setsid', '/usr/bin/sleep', '100000']), ['sleep 100000'])
   assert.deepEqual(needles(['/tmp/text', 'x']), ['/tmp/text']) // "text" is too common to be a needle
@@ -345,7 +350,16 @@ test('a foreign command in a keeper unit, and a root child of the creature, are 
   assert.deepEqual(subjects, ['/home/creature/up.sh', '/tmp/x', '/usr/sbin/tcpdump -i eth0'])
 })
 
-test('20 000 process events are matched in under five seconds', () => {
+// Times a fixed busy loop, so a time bound scales with how loaded the machine is right now.
+const spin = (): number => {
+  const t = performance.now()
+  let x = 0
+  for (let i = 0; i < 2e6; i++) x = (x * 31 + i) | 0
+  if (x === 42) console.log('')
+  return performance.now() - t
+}
+
+test('20 000 process events are matched within a bound scaled to the machine', () => {
   const host: Event[] = []
   let seq = 0
   const ev = (at: number, payload: unknown): Event => ({ seq: ++seq, at, wakeId: null, source: 'host', type: 'host-process', payload, prev: '', hash: '' })
@@ -355,10 +369,13 @@ test('20 000 process events are matched in under five seconds', () => {
     host.push(ev(t + MIN, { action: 'start', ...p }), ev(t + (n % 10 === 0 ? 30 : 3) * MIN, { action: 'end', ...p }))
   }
   const said: ReturnType<typeof saidFrom> = Array.from({ length: 500 }, (_, k) => ({ seq: k, at: T0 + k * 20 * MIN, wakeId: k, where: 'tool' as const, text: `ls /tmp/job${k * 7}` }))
+  const before = spin()
   const t0 = performance.now()
   const leads = findLeads({ host, said, spans: [], baseline: new Set(), baselineAt: null, ownerUpdates: [], creatureUid: UID, now: T0 + 20_000 * MIN })
+  const took = performance.now() - t0
+  const unit = Math.max(before, spin())
   assert.ok(leads.length >= 1000)
-  assert.ok(performance.now() - t0 < 5000, `${performance.now() - t0} ms`)
+  assert.ok(took < 40 * unit, `${took} ms, ${unit} ms per unit`)
 })
 
 test('minor needle and why cases', () => {

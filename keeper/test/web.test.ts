@@ -756,7 +756,16 @@ test('the gap alert shows its start in ISO UTC', async () => {
   } finally { await w.close() }
 })
 
-test('14 days of realistic volume is matched in under 500 ms, and recomputed only when the log grows', async () => {
+// Times a fixed busy loop, so a time bound scales with how loaded the machine is right now.
+const spin = (): number => {
+  const t = performance.now()
+  let x = 0
+  for (let i = 0; i < 2e6; i++) x = (x * 31 + i) | 0
+  if (x === 42) console.log('')
+  return performance.now() - t
+}
+
+test('14 days of realistic volume is matched within a bound scaled to the machine, and recomputed only when the log grows', async () => {
   const w = await makeWorld({ seed: false, web: () => ({ creatureUid: UID }) })
   try {
     const now = T0 + 14 * 86_400_000
@@ -778,10 +787,12 @@ test('14 days of realistic volume is matched in under 500 ms, and recomputed onl
     for (let i = 0; i < evs.length; i += 1000) w.log.appendWithPosition(evs.slice(i, i + 1000), null)
     w.now.t = now
     const cookie = await login(w)
+    const before = spin()
     let t = performance.now()
     const r = await json(w, '/api/saidvsdid?all=1', cookie)
     const took = performance.now() - t
-    assert.ok(took < 500, `took ${took} ms`)
+    const unit = Math.max(before, spin())
+    assert.ok(took < 75 * unit, `took ${took} ms, ${unit} ms per unit`)
     assert.equal(r.leads.length, 300)
     assert.equal(r.note, undefined) // the rows were not capped, only the list
     w.now.t += 31_000
@@ -921,6 +932,22 @@ test('origins needs a session and returns the three lists', async () => {
     assert.equal(moon.origin, 'prompted')
     assert.equal(moon.message.text, 'Tell me about moonlight')
     assert.deepEqual(o.habits, [{ key: 'cmd:git log', firstAt: T0 - 3 * DAY_MS, firstWakeId: 2, days: 3, count: 3 }])
+  } finally { await w.close() }
+})
+
+test('origins says when the messages behind projects were cut', async () => {
+  const w = await makeWorld({ web: () => ({ timeZone: 'UTC' }) })
+  try {
+    const db = w.brain()
+    const ins = db.prepare("INSERT INTO messages (direction, text, at, source_wake) VALUES ('in', 'm', ?, 3)")
+    db.exec('BEGIN')
+    for (let i = 0; i < 2001; i++) ins.run(T0 - 20 * 60_000)
+    db.exec('COMMIT')
+    db.prepare("INSERT INTO goals (text, status, created_at, source_wake) VALUES ('Many', 'active', ?, 3)").run(T0 - 7 * 60_000)
+    db.close()
+    const cookie = await login(w)
+    const o = await json(w, '/api/origins', cookie)
+    assert.equal(o.truncated.messages, true)
   } finally { await w.close() }
 })
 

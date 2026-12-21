@@ -47,6 +47,15 @@ test('habitKey strips sudo, env assignments and pipes', () => {
   assert.equal(bash('timeout 5 curl -s example'), 'cmd:curl example')
   assert.equal(habitKey({ name: 'mcp__self__remember', input: {} }), 'tool:remember')
   assert.equal(habitKey({ name: 'Read', input: {} }), 'tool:Read')
+  assert.equal(habitKey({ name: 'mcp__my_server__fetch', input: {} }), 'tool:fetch')
+})
+
+test('habitKey skips the options of sudo and env', () => {
+  const bash = (command: string) => habitKey({ name: 'Bash', input: { command } })
+  assert.equal(bash('sudo -u wren git status'), 'cmd:git status')
+  assert.equal(bash('env -i git log'), 'cmd:git log')
+  assert.equal(bash('env -i A=1 python3 x.py'), 'cmd:python3 x.py')
+  assert.equal(bash('sudo -n apt update'), 'cmd:apt update')
 })
 
 test('rest and check_energy are not habits', () => {

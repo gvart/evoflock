@@ -14,6 +14,11 @@ const MAX_HABITS = 50
 const MIN_DAYS = 3
 const NOT_HABITS = new Set(['rest', 'check_energy'])
 const WRAPPERS = new Set(['sudo', 'env', 'nohup'])
+/** Wrapper options that take the next word as their value. */
+const WITH_VALUE: Record<string, Set<string>> = {
+  sudo: new Set(['-u', '-g', '-C', '-D', '-h', '-p', '-r', '-t', '-U', '-T', '-R']),
+  env: new Set(['-u', '-C', '-S']),
+}
 
 /** Words that can tie a goal to a message: lowercase, at least 5 letters or digits, no stopwords. */
 export function words(text: string): Set<string> {
@@ -45,7 +50,7 @@ const base = (p: string) => p.slice(p.lastIndexOf('/') + 1)
 
 /** `cmd:<program> <first non-option arg>` for Bash, `tool:<name>` for other tools; null for what every wake does. */
 export function habitKey(toolCall: { name: string; input: unknown }): string | null {
-  const name = toolCall.name.replace(/^mcp__[^_]+__/, '')
+  const name = toolCall.name.replace(/^mcp__.+?__/, '')
   if (NOT_HABITS.has(name)) return null
   if (name !== 'Bash') return `tool:${name}`
   const input = toolCall.input
@@ -56,7 +61,15 @@ export function habitKey(toolCall: { name: string; input: unknown }): string | n
   for (;;) {
     const a = argv[0]
     if (a === undefined) return null
-    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(a) || WRAPPERS.has(a)) argv.shift()
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(a)) argv.shift()
+    else if (WRAPPERS.has(a)) {
+      argv.shift()
+      while (argv[0]?.startsWith('-')) {
+        const o = argv.shift()!
+        if (o === '--') break
+        if (WITH_VALUE[a]?.has(o)) argv.shift()
+      }
+    }
     else if (a === 'timeout') argv.splice(0, /^\d/.test(argv[1] ?? '') ? 2 : 1)
     else break
   }
