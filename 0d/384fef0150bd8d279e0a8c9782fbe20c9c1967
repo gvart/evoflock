@@ -1,0 +1,119 @@
+docs/design/observatory/ControlsDesktop.dc.html
+  s_4b96431d52a7fa::t_1bff0cc2a65c58 1-185
+docs/design/observatory/DesignSystem.dc.html
+  s_4b96431d52a7fa::t_b2cbb57e2decb3 1-177
+docs/design/observatory/HANDOFF.md
+  s_4b96431d52a7fa::t_7d3d4eb9f8ccd5 1-285
+docs/design/observatory/LifeReviewDesktop.dc.html
+  s_4b96431d52a7fa::t_14376387ac98f7 1-146
+docs/design/observatory/LivesDesktop.dc.html
+  s_4b96431d52a7fa::t_263b4e0f325e80 1-140
+docs/design/observatory/Main.dc.html
+  s_4b96431d52a7fa::t_79146243d1d9ba 1-93
+docs/design/observatory/MindDesktop.dc.html
+  s_4b96431d52a7fa::t_f37180585f39d6 1-155
+docs/design/observatory/MindPhone.dc.html
+  s_4b96431d52a7fa::t_9a550fdbe093fe 1-96
+docs/design/observatory/NowDesktop.dc.html
+  s_4b96431d52a7fa::t_026409415e62c5 1-176
+docs/design/observatory/NowPhone.dc.html
+  s_4b96431d52a7fa::t_f5e4f698e145ae 1-251
+docs/design/observatory/OnboardingDesktop.dc.html
+  s_4b96431d52a7fa::t_fd8f7b235f8722 1-149
+docs/design/observatory/PhoneStates.dc.html
+  s_4b96431d52a7fa::t_d006e129318002 1-43
+docs/design/observatory/README.md
+  s_4b96431d52a7fa::t_6540056fa65a6e 1-38
+docs/design/observatory/SaidDidDesktop.dc.html
+  s_4b96431d52a7fa::t_6d746d0ac447d2 1-109
+docs/design/observatory/SaidDidPhone.dc.html
+  s_4b96431d52a7fa::t_9cdcf76bbe3523 1-80
+docs/design/observatory/ScheduleDesktop.dc.html
+  s_4b96431d52a7fa::t_b46216acb4505d 1-204
+docs/design/observatory/SchedulePhone.dc.html
+  s_4b96431d52a7fa::t_15cc2117d03f8b 1-151
+docs/design/observatory/StoryDesktop.dc.html
+  s_4b96431d52a7fa::t_951afa02cd59e4 1-153
+docs/design/observatory/StoryPhone.dc.html
+  s_4b96431d52a7fa::t_1e98ad7cb88607 1-137
+docs/design/observatory/TalkDesktop.dc.html
+  s_4b96431d52a7fa::t_a80f23bba81483 1-109
+docs/design/observatory/TalkPhone.dc.html
+  s_4b96431d52a7fa::t_25f307d8fa166e 1-101
+docs/design/observatory/WakePhone.dc.html
+  s_4b96431d52a7fa::t_dcc7e9051baf48 1-152
+docs/design/observatory/_runtime/react-dom.js
+  s_4b96431d52a7fa::t_e1dc3a4ec534be 1-267
+docs/design/observatory/_runtime/react.js
+  s_4b96431d52a7fa::t_6e33e32816ad33 1-31
+docs/design/observatory/_runtime/support.js
+  s_4b96431d52a7fa::t_e49c9600ed9b04 1-25
+docs/design/observatory/canvas.json
+  s_4b96431d52a7fa::t_7e42ad63e5112a 1-242
+docs/design/observatory/observatory-tokens.css
+  s_4b96431d52a7fa::t_0264f25ac0da35 1-147
+engine/src/accounts.ts
+  s_4b96431d52a7fa::t_06bcc8b7dc4609 2,4-5,37,48-103
+engine/src/brain.ts
+  s_4b96431d52a7fa::t_36500492dd2b6e 397-401,411
+engine/src/context.ts
+  s_4b96431d52a7fa::t_e40611726e1d3a 51
+engine/src/life.ts
+  s_4b96431d52a7fa::t_678db750c5067c 4,19,41,53,190,225-231,237,259,308,513-515,539-545,606-607,698-732
+engine/src/nudge.ts
+  s_4b96431d52a7fa::t_1c134cd34bdb00 7-25,63-65
+engine/src/selftools.ts
+  s_4b96431d52a7fa::t_1f19145dbbcc2f 18,159-174
+engine/test/accounts.test.ts
+  s_4b96431d52a7fa::t_08e132e90e72ab 69-122
+engine/test/life.test.ts
+  s_4b96431d52a7fa::t_da88ab9b111002 19,1382-1463
+engine/test/nudge.test.ts
+  s_4b96431d52a7fa::t_80311e3900d019 46-67
+engine/test/selftools.test.ts
+  s_4b96431d52a7fa::t_3b8b431b41e14d 31,36,205-223
+keeper/public/settings.js
+  s_e71e5bba8d9a09::t_efdb32a3c43079 475
+keeper/public/talk.js
+  s_e71e5bba8d9a09::t_0fce79ee49b5c2 9,43,75-78,97,119,121,128
+keeper/src/accounts.ts
+  s_4b96431d52a7fa::t_456a397a106004 3-5,41-45,60
+keeper/src/helper.ts
+  s_4b96431d52a7fa::t_15968993268379 19,215,222,228,232
+keeper/src/saidvsdid.ts
+  s_4b96431d52a7fa::t_826cb54207143f 229-230,315-318,338
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_033aa0ffd44cda 47,255-256,346-347,351,824-836,956
+keeper/test/helper.test.ts
+  s_4b96431d52a7fa::t_cd32ce5ea13a68 336-337,347,362,427-449
+keeper/test/observatory.spec.ts
+  s_4b96431d52a7fa::t_2a9512966b524d 834-881
+keeper/test/saidvsdid.test.ts
+  s_4b96431d52a7fa::t_8f8cf32ac4265e 41,45,550-561
+keeper/test/web.test.ts
+  s_4b96431d52a7fa::t_0e639167478227 909,913,1167-1188
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "0d384fef0150bd8d279e0a8c9782fbe20c9c1967",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    },
+    "s_e71e5bba8d9a09": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "61c15921-8166-46e7-b3fc-4087e348ca15",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}
