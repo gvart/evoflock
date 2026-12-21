@@ -76,7 +76,7 @@ export function claudeBox(root, { onChange = () => {} } = {}) {
       e.preventDefault()
       const v = code.value.trim(); code.value = ''
       if (!v) return
-      const r = await call('/api/claude/login/code', { loginId: l.id, code: v }, 'Checking the code with Claude… this can take up to a minute.')
+      const r = await call('/api/claude/login/code', { loginId: l.id, code: v }, 'Checking the code with Claude… this can take up to a minute and a half.')
       if (!r) { st.error = `${st.error}. Pasting a token below is the dependable way.`; draw(); return }
       if (r.state !== 'connected') st.error = 'Claude didn’t accept that sign-in. Start again, or paste a token below.'
       setStatus(r)

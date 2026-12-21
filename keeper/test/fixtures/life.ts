@@ -27,7 +27,7 @@ export const alive = (o: Partial<Creature> = {}): Creature => ({ lifeId: 5, name
 export type Mock = { setupDone: boolean, creature: Creature | null, birth: null | { state: string, error?: string }, lives: unknown[], posts: { path: string, body: any }[], claude: string, claudeKind: string | null, onBirth?: () => void, nowCalls: number }
 export async function mock(page: Page, m: Partial<Mock>): Promise<Mock> {
   const st: Mock = { setupDone: true, creature: alive(), birth: null, lives: LIVES, posts: [], claude: 'connected', claudeKind: 'subscription', nowCalls: 0, ...m }
-  const setup = () => ({ setupDone: st.setupDone, choices: {}, passwordChanged: false, claude: { state: st.claude === 'connected' ? 'ok' : 'missing', checkedAt: null } })
+  const setup = () => ({ setupDone: st.setupDone, choices: {}, passwordChanged: false, claude: { state: st.claude, kind: st.claudeKind, checkedAt: T0 } })
   await page.route('**/api/now', async (r) => {
     const res = await r.fetch()
     if (res.status() !== 200) return r.fulfill({ response: res })
