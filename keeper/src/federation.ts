@@ -1,0 +1,80 @@
+import { request, type RequestOptions } from 'node:https'
+import type { IncomingMessage } from 'node:http'
+import type { PeerCertificate } from 'node:tls'
+import type { Host, Hosts } from './pairing.ts'
+import { fingerprint } from './tls.ts'
+
+const TIMEOUT_MS = 15_000
+export type HostStatus = { id: string; name: string; url: string; pairedAt: number; status: 'online' | 'unreachable' | 'unknown'; lastSeen: number | null }
+export type RemoteCreature = Record<string, unknown> & { id: string; host: string }
+export type AgentResponse = { status: number; headers: IncomingMessage['headers']; stream: IncomingMessage; body(): Promise<Buffer> }
+
+/** The observatory's side of its paired hosts: requests to them as the observatory (its client certificate), each host
+ *  checked by the fingerprint it was paired with; and what each host last said it has. */
+export class Federation {
+  private readonly hostsReg: Hosts
+  private readonly now: () => number
+  private readonly seen = new Map<string, { at: number; creatures: Record<string, unknown>[] }>()
+  private readonly failed = new Set<string>()
+  constructor(hosts: Hosts, now: () => number) { this.hostsReg = hosts; this.now = now }
+
+  /** One request to a host's API. Only what the caller passes goes: never the browser's cookie or address. */
+  request(hostId: string, method: string, path: string, headers: Record<string, string>, body?: Buffer, timeoutMs = TIMEOUT_MS): Promise<AgentResponse> {
+    const h = this.hostsReg.byId(hostId)
+    if (!h) return Promise.reject(new Error('no such host'))
+    const c = this.hostsReg.client()
+    const u = new URL(h.url)
+    const o: RequestOptions = {
+      host: u.hostname, port: Number(u.port) || 443, method, path, headers: { ...headers, ...(body ? { 'content-length': String(body.length) } : {}) },
+      key: c.key, cert: c.cert, ca: c.ca,
+      // a new connection each time, so every one is checked against the pin (a pooled one would not be)
+      agent: false,
+      // the host is who it was when it paired: its certificate's fingerprint, not its name or address
+      checkServerIdentity: (_name: string, cert: PeerCertificate) => (cert.raw && fingerprint(cert.raw) === h.fingerprint ? undefined : new Error('not the paired host')),
+    }
+    return new Promise((resolve, reject) => {
+      const r = request(o, (res) => resolve({
+        status: res.statusCode ?? 502, headers: res.headers, stream: res,
+        body: () => new Promise((ok, no) => { const ch: Buffer[] = []; res.on('data', (x: Buffer) => ch.push(x)); res.on('end', () => ok(Buffer.concat(ch))); res.on('error', no) }),
+      }))
+      r.setTimeout(timeoutMs, () => r.destroy(new Error('timed out')))
+      r.on('error', (err) => reject(new Error(`that host cannot be reached (${err.message})`)))
+      r.end(body)
+    })
+  }
+
+  /** Asks every host what it has; one that does not answer keeps what it last said. */
+  async poll(): Promise<void> {
+    await Promise.all(this.hostsReg.list().map(async (h: Host) => {
+      try {
+        const r = await this.request(h.id, 'GET', '/api/creatures', { accept: 'application/json' }, undefined, 10_000)
+        if (r.status !== 200) throw new Error(`status ${r.status}`)
+        const v = JSON.parse((await r.body()).toString('utf8'))
+        this.seen.set(h.id, { at: this.now(), creatures: Array.isArray(v?.creatures) ? v.creatures : [] })
+        this.failed.delete(h.id)
+      } catch { this.failed.add(h.id) }
+    }))
+  }
+
+  hosts(): HostStatus[] {
+    return this.hostsReg.list().map((h) => {
+      const s = this.seen.get(h.id)
+      return { id: h.id, name: h.name, url: h.url, pairedAt: h.pairedAt, status: this.failed.has(h.id) ? 'unreachable' : s ? 'online' : 'unknown', lastSeen: s?.at ?? null }
+    })
+  }
+
+  /** Every paired host's creatures, by global id. */
+  creatures(): RemoteCreature[] {
+    return this.hostsReg.list().flatMap((h) => (this.seen.get(h.id)?.creatures ?? []).flatMap((c) => {
+      const n = Number(c.id)
+      return Number.isInteger(n) && n > 0 ? [{ ...c, id: `${h.id}:${n}`, host: h.id }] : []
+    }))
+  }
+
+  /** A host was removed: tell it, if it listens, and forget what it said. */
+  async forget(hostId: string): Promise<void> {
+    try { await this.request(hostId, 'POST', '/api/agent/forget', { 'content-type': 'application/json' }, Buffer.from('{}'), 5000) } catch { /* it is forgotten here either way */ }
+    this.seen.delete(hostId)
+    this.failed.delete(hostId)
+  }
+}
