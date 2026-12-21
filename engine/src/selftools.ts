@@ -10,6 +10,7 @@ import type { Config } from "./config.ts";
 import { loadConfig } from "./config.ts";
 import { openBrainDb } from "./db.ts";
 import { energyLevel } from "./energy.ts";
+import { activeWindow } from "./schedule.ts";
 import type { Usage } from "./energy.ts";
 import { openJournal } from "./journal.ts";
 
@@ -116,7 +117,17 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       const usage = readUsage(brain.state("usage"));
       const now = clock.now();
       return {
-        level: energyLevel({ usage, ownWeek: num(brain.state("ownWeek")), ownCostUsd: num(brain.state("ownCostUsd")), now }, config),
+        level: energyLevel(
+          {
+            usage,
+            ownWeek: num(brain.state("ownWeek")),
+            ownFive: usage && usage.fiveHour.resetsAt > now ? num(brain.state("ownFive")) : 0,
+            window: activeWindow(config.schedule, now, config.timeZone),
+            ownCostUsd: num(brain.state("ownCostUsd")),
+            now,
+          },
+          config,
+        ),
         fiveHourResetsAt: usage?.fiveHour.resetsAt ?? null,
         weekResetsAt: usage?.week.resetsAt ?? null,
         recentWakeCostsUsd: brain.lastWakes(10).map((w) => w.costUsd),

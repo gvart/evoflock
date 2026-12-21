@@ -2,8 +2,9 @@ import type { Config } from "./config.ts";
 
 export type Window = { used: number; resetsAt: number }; // used 0..1, resetsAt epoch ms
 export type Usage = { fiveHour: Window; week: Window; at: number } | null; // null = unknown
-export type EnergyState = { usage: Usage; ownWeek: number; ownCostUsd: number; now: number };
-export type Decision = { ok: true } | { ok: false; why: "reserve" | "share" | "pace" | "exhausted"; retryAt: number };
+// ownFive: five-hour use its own wakes caused; window: the share of the day's window in force now
+export type EnergyState = { usage: Usage; ownWeek: number; ownFive: number; window: { share: number; endsAt: number }; ownCostUsd: number; now: number };
+export type Decision = { ok: true } | { ok: false; why: "reserve" | "share" | "pace" | "exhausted" | "window"; retryAt: number };
 
 const HOUR = 3_600_000;
 const WEEK = 7 * 24 * HOUR;
@@ -31,21 +32,25 @@ export function parseUsage(rateLimitInfo: unknown, scale: 1 | 100 | null, now: n
 // two or more readings in the wake's current week (last minus first), or a single reading with a
 // lastKnown from the same week taken at most 30 minutes earlier. Anything else is 0. Never negative.
 const LAST_KNOWN_MAX_AGE = 30 * 60_000;
-export function weekDelta(readings: Usage[], lastKnown: Usage): number {
+function delta(readings: Usage[], lastKnown: Usage, k: "week" | "fiveHour"): number {
   const rs = readings.filter((r): r is NonNullable<Usage> => r !== null);
   const last = rs[rs.length - 1];
   if (!last) return 0;
   if (rs.length >= 2) {
-    const sameWeek = rs.filter((r) => r.week.resetsAt === last.week.resetsAt);
-    return sameWeek.length >= 2 ? Math.max(0, last.week.used - sameWeek[0]!.week.used) : 0;
+    const same = rs.filter((r) => r[k].resetsAt === last[k].resetsAt);
+    return same.length >= 2 ? Math.max(0, last[k].used - same[0]![k].used) : 0;
   }
-  if (!lastKnown || lastKnown.week.resetsAt !== last.week.resetsAt) return 0;
+  if (!lastKnown || lastKnown[k].resetsAt !== last[k].resetsAt) return 0;
   if (last.at - lastKnown.at > LAST_KNOWN_MAX_AGE) return 0;
-  return Math.max(0, last.week.used - lastKnown.week.used);
+  return Math.max(0, last[k].used - lastKnown[k].used);
 }
+export const weekDelta = (readings: Usage[], lastKnown: Usage): number => delta(readings, lastKnown, "week");
+// five-hour use the wake caused, by the same rules
+export const fiveDelta = (readings: Usage[], lastKnown: Usage): number => delta(readings, lastKnown, "fiveHour");
 
 // a window whose reset has passed counts as unused
 const usedNow = (w: Window, now: number) => (w.resetsAt <= now ? 0 : w.used);
+const ownFiveNow = (s: EnergyState) => (s.usage === null || s.usage.fiveHour.resetsAt <= s.now ? 0 : s.ownFive);
 
 export function energyLevel(s: EnergyState, c: Config): number {
   const ownTerm = (own: number, cap: number) => (cap > 0 ? 1 - own / cap : 0);
@@ -58,6 +63,8 @@ export function energyLevel(s: EnergyState, c: Config): number {
       1 - usedNow(s.usage.week, s.now) / c.weeklyReserve,
       1 - usedNow(s.usage.fiveHour, s.now) / c.fiveHourReserve,
     );
+    const share = s.window.share;
+    if (share > 0 && share < 1) m = Math.min(m, 1 - ownFiveNow(s) / share);
   }
   return Math.min(100, Math.max(0, Math.round(100 * m)));
 }
@@ -65,7 +72,9 @@ export function energyLevel(s: EnergyState, c: Config): number {
 export function mayWake(s: EnergyState, c: Config, opts?: { force?: boolean }): Decision {
   const force = opts?.force === true;
   const u = s.usage;
+  const win = s.window;
   if (u === null) {
+    if (!force && win.share === 0) return { ok: false, why: "window", retryAt: win.endsAt };
     // unknown usage: own rolling 7-day cost against the budget stands in for the share
     if (!force && energyLevel(s, c) <= 0) return { ok: false, why: "share", retryAt: s.now + HOUR };
     return { ok: true };
@@ -78,6 +87,10 @@ export function mayWake(s: EnergyState, c: Config, opts?: { force?: boolean }): 
     return { ok: false, why: "exhausted", retryAt: Math.min(...exhausted.map((w) => w.resetsAt)) };
   }
   if (force) return { ok: true };
+  if (win.share === 0) return { ok: false, why: "window", retryAt: win.endsAt };
+  if (win.share < 1 && ownFiveNow(s) >= win.share) {
+    return { ok: false, why: "window", retryAt: Math.min(win.endsAt, u.fiveHour.resetsAt) };
+  }
 
   const blocking: Window[] = [];
   if (five > c.fiveHourReserve) blocking.push(u.fiveHour);

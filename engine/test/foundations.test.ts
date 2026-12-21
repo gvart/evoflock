@@ -102,6 +102,7 @@ test("defaults are exactly the spec values", () => {
     nightStartHour: 22,
     nightEndHour: 6,
     timeZone: null,
+    schedule: [{ start: "00:00", end: "00:00", share: 1 }],
   });
 });
 
