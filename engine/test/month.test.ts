@@ -138,6 +138,18 @@ test("a simulated month shows strengthening, forgetting, daily sleep and traceab
   const nWakes = one("SELECT SUM(kind='wake') AS w FROM wakes").w;
   assert.ok(live <= 8 * nWakes + 20 * sleepWakes.length, `${live} active links for ${nWakes} wakes and ${sleepWakes.length} sleeps`);
 
+  // a star, not a clique: each wired link has exactly one end that is that wake's own episode
+  const wiredChanges = all("SELECT subject_id, wake_id FROM changes WHERE subject = 'link' AND action = 'wired'");
+  assert.ok(wiredChanges.length > 0);
+  for (const c of wiredChanges) {
+    const ends = String(c.subject_id).split("-").map(Number);
+    const own = ends.filter((id) => {
+      const n = one("SELECT kind, source_wake FROM nodes WHERE id = ?", id);
+      return n.kind === "episode" && n.source_wake === c.wake_id;
+    });
+    assert.equal(own.length, 1, `link ${c.subject_id} wired in wake ${c.wake_id}`);
+  }
+
   const ms = performance.now() - t0;
   assert.ok(ms < 60_000, `took ${ms} ms`);
   const wakeKinds = one("SELECT SUM(kind='wake') AS w, SUM(kind='sleep') AS s FROM wakes");
