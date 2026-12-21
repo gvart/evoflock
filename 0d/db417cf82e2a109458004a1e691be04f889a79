@@ -1,0 +1,26 @@
+keeper/test/packages.test.ts
+  s_4b96431d52a7fa::t_2f4e9b41f25cfc 186
+  s_4b96431d52a7fa::t_c0fa1fb3795b7f 8,20-21,28-29,31,50-51,78,89,91,93,98,100,113-114,116,121-185,187-241,244,249,252-260
+  s_4b96431d52a7fa::t_2e5a26f4221f48 242-243,245-248,250-251
+keeper/src/packages.ts
+  s_4b96431d52a7fa::t_6243080e7d6e57 2-3,16-17,19-24,26-29,33,35,38-39,44-49,51-53,57-66,68-77,79,83,88,93,96,98,100-102,110,115,119,122-123,125-127,134-140,142-143,149-151,154,156,158-160,162,170-171,177-191,193-249,252-254,256-268
+  s_4b96431d52a7fa::t_bd4dbf1c179f73 192
+keeper/src/sensors.ts
+  s_4b96431d52a7fa::t_86c8866bd66efa 108-109,111-112,114-123,328
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "0ddb417cf82e2a109458004a1e691be04f889a79",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}
