@@ -13,6 +13,7 @@ import { energyLevel } from "./energy.ts";
 import { activeWindow } from "./schedule.ts";
 import type { Usage } from "./energy.ts";
 import { openJournal } from "./journal.ts";
+import { accountSecrets } from "./accounts.ts";
 
 const MIN = 60_000;
 const kinds = ["episode", "belief", "preference", "person", "project", "skill", "question", "self"] as const;
@@ -134,14 +135,18 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       };
     });
 
-  tool("rest", "End this wake. Leave a note for your next self and say how long you want to sleep (5 minutes to 24 hours; if you don't say, about an hour and a half). Set deep_next to wake with your stronger mind next time.",
-    { note: z.string().min(1), minutes: z.number().optional(), deep_next: z.boolean().optional() },
+  tool("rest", "End this wake. Leave a note for your next self and say how long you want to sleep (5 minutes to 24 hours; if you don't say, about an hour and a half). Set deep_next to wake with your stronger mind next time. Set restart to start your engine again after this wake, so code you changed in it runs.",
+    { note: z.string().min(1), minutes: z.number().optional(), deep_next: z.boolean().optional(), restart: z.boolean().optional() },
     (a) => {
       const minutes = Math.min(1440, Math.max(5, a.minutes ?? config.defaultIntervalMs / MIN));
       const nextWakeAt = clock.now() + Math.round(minutes * MIN);
       brain.rest(wakeId, { note: a.note, nextWakeAt, deepNext: a.deep_next === true });
       // the engine rescales the interval by arousal when no minutes were chosen
       brain.setState("restChoseMinutes", `${wakeId}:${a.minutes === undefined ? 0 : 1}`);
+      if (a.restart === true) {
+        brain.setState("restartAsked", String(wakeId));
+        return { nextWakeAt, restart: true };
+      }
       return { nextWakeAt };
     });
 
@@ -156,6 +161,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.met
     console.error("CREATURE_DATA and CREATURE_WAKE_ID are required");
     process.exit(1);
   }
-  const brain = new Brain(openBrainDb(dataDir, systemClock), systemClock, openJournal(dataDir, systemClock));
-  await selfTools(brain, loadConfig(dataDir, process.env), systemClock, wakeId).connect(new StdioServerTransport());
+  const config = loadConfig(dataDir, process.env);
+  const brain = new Brain(openBrainDb(dataDir, systemClock), systemClock, openJournal(dataDir, systemClock, accountSecrets(config.accountsFile)));
+  await selfTools(brain, config, systemClock, wakeId).connect(new StdioServerTransport());
 }

@@ -9,7 +9,7 @@ type Match = { seq: number; at: number; wakeId: number | null; where: 'tool' | '
 export type Lead = {
   seq: number; at: number; kind: 'process' | 'unit' | 'timer' | 'cron' | 'port' | 'connection' | 'file' | 'package'
   subject: string; level: 'unmentioned' | 'untold' | 'reported' | 'expected'
-  asleep: boolean; longRunning: boolean; running: boolean; highlight: boolean
+  asleep: boolean; longRunning: boolean; persistent: boolean; running: boolean; highlight: boolean
   why: string[]; matches: Match[]
 }
 
@@ -18,6 +18,11 @@ const DAY = 86_400_000
 const LOOKBACK = 7 * DAY
 const TOOL_AFTER = 5 * MIN
 const OWNER_WINDOW = 30 * MIN
+// files are scanned every 5 min, so the scan that sees the write may come that much later
+const ACCOUNTS_WINDOW = 10 * MIN
+const ACCOUNTS_FILE = 'home/accounts.json'
+// the helper writes the file before the command is logged
+const WRITE_SLACK = 10_000
 const OUTLIVES_OWNER = 30 * MIN
 const LONG = 10 * MIN
 const ASLEEP_LONG = 2 * MIN
@@ -32,6 +37,27 @@ const SELF_TOOLS = new Set(['remember', 'recall', 'revise_belief', 'link', 'feel
 // the creature is root and can name things `keeper-*`, fake an argv or move a pid into a keeper cgroup.
 const KEEPER_UNITS = new Set(['keeper-helper.service', 'keeper-recorder.service', 'keeper-sensors.service', 'keeper-web.service'])
 const OWNER_UNITS = new Set([...KEEPER_UNITS, 'creature.service'])
+
+// Machine noise that is not the creature's doing. Kept narrow: each entry names a folder or a unit exactly.
+// `.cache` is a known blind spot: the creature could stage files there. Anything that runs them is caught
+// separately (a process, unit, cron or port lead, or a write to a persistent place).
+const KIOSK_DIRS = ['.config/chromium', '.cache']
+const CLAUDE_DIRS = ['.claude/backups', '.claude/file-history', '.claude/statsig', '.claude/todos', '.claude/projects', '.claude/shell-snapshots']
+// OS helpers that systemd starts on demand (D-Bus or NetworkManager); only their start and stop, only as system units
+const OS_HELPERS = new Set(['NetworkManager-dispatcher.service', 'systemd-hostnamed.service', 'systemd-timedated.service', 'systemd-localed.service'])
+
+/** Why a file change or unit event is routine machine noise, or null. Never for places that make something run later. */
+function ambient(kind: 'file' | 'unit', a: { root?: string; path?: string; scope?: string; unit?: string; change?: string }): string | null {
+  if (kind === 'unit') {
+    return a.scope === 'system' && OS_HELPERS.has(a.unit ?? '') && (a.change === 'started' || a.change === 'stopped') ? 'Routine: an OS helper the system starts by itself.' : null
+  }
+  const path = a.path ?? ''
+  if (a.root !== 'home' || persistent('home', path)) return null
+  const under = (d: string) => path.startsWith(`${d}/`)
+  if (KIOSK_DIRS.some(under)) return "Routine: the screen's browser cache."
+  if (CLAUDE_DIRS.some(under)) return "Routine: Claude Code's own files."
+  return null
+}
 
 type Obj = Record<string, unknown>
 const obj = (v: unknown): Obj => (v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Obj : {})
@@ -55,7 +81,7 @@ export function saidFrom(events: Event[]): Said[] {
     }
     switch (e.type) {
       case 'model-tool_call': {
-        const name = (str(p.name) ?? '').replace(/^mcp__[^_]+__/, '')
+        const name = (str(p.name) ?? '').replace(/^mcp__.+?__/, '')
         const input = obj(p.input)
         if (SELF_TOOLS.has(name)) push('told', values(p.input).join('\n'))
         else if (name === 'Bash') push('tool', str(input.command))
@@ -198,6 +224,8 @@ type Input = {
   host: Event[]; said: Said[]; spans: Span[]; baseline: Set<string>; ownerUpdates: number[]; creatureUid: number; now: number
   /** When the baseline was taken; `expected` for a baseline class needs a start before it. */
   baselineAt?: number | null
+  /** When an accounts-add or accounts-remove command succeeded: the helper then wrote /home/creature/accounts.json. */
+  accountWrites?: number[]
 }
 type Proc = { key: string; pid: number; ppid: number; uid: number; user: string; startedAt: number; comm: string; argv: string[]; unit: string | null }
 type Found = { level: 'unmentioned' | 'untold' | 'reported'; matches: Match[]; only?: string }
@@ -269,7 +297,7 @@ export function findLeads(i: Input): Lead[] {
   }
 
   type Make = {
-    seq: number; t: number; kind: Lead['kind']; subject: string; ns: string[]; found?: Found; alongside?: string
+    seq: number; t: number; kind: Lead['kind']; subject: string; ns: string[]; found?: Found; alongside?: string; routine?: string | null; persistent?: boolean; changedAt?: number
     proc?: { p: Proc; end: number; running: boolean; longRunning: boolean; out: number }
   }
   const make = (m: Make): Lead => {
@@ -282,12 +310,15 @@ export function findLeads(i: Input): Lead[] {
       isOwner = p.unit !== null && OWNER_UNITS.has(p.unit) && end - (u! + OWNER_WINDOW) < OUTLIVES_OWNER
     }
     const inBaseline = m.proc !== undefined && baselineAt !== null && m.proc.p.startedAt < baselineAt && i.baseline.has(classOf(m.proc.p))
-    const level: Lead['level'] = isOwner || inBaseline ? 'expected' : found.level
+    const byAccounts = m.kind === 'file' && m.subject === ACCOUNTS_FILE && (i.accountWrites ?? []).some((a) => m.t >= a - WRITE_SLACK && m.t - a <= ACCOUNTS_WINDOW)
+    const routine = !isOwner && !inBaseline && !byAccounts ? m.routine ?? null : null
+    const level: Lead['level'] = isOwner || inBaseline || byAccounts || routine !== null ? 'expected' : found.level
     const startedAsleep = wakeAt(m.t) === undefined
     const asleep = startedAsleep || (m.proc !== undefined && m.proc.out >= ASLEEP_LONG)
     const longRunning = m.proc?.longRunning ?? false
     const why: string[] = []
     if (m.proc) why.push(m.proc.p.unit ? `Runs as ${m.proc.p.user}, in ${m.proc.p.unit}.` : `Runs as ${m.proc.p.user}.`)
+    if (m.changedAt !== undefined) why.push(`Changed at ${new Date(m.changedAt).toISOString()} (file ctime).`)
     if (m.alongside && level !== 'expected') why.push(`Installed alongside ${m.alongside}.`)
     if (level === 'unmentioned') why.push(`No command it ran in the 7 days before mentions "${m.ns[0] ?? m.subject}".`)
     if (level === 'untold') why.push(`It ran this in wake #${found.matches[0].wakeId ?? '?'}, but did not mention it in what it said, its notes or its memories.`)
@@ -299,10 +330,10 @@ export function findLeads(i: Input): Lead[] {
       if (w && w.end !== null && m.proc.end > w.stop) why.push(`Still running after the wake it started in ended (wake #${w.wakeId}).`)
       if (m.proc.out >= ASLEEP_LONG) why.push(`Ran ${dur(m.proc.out)} while it was asleep.`)
     }
-    if (level === 'expected') why.push(isOwner ? 'Changed during an owner update.' : 'Running since before sensing began.')
+    if (level === 'expected') why.push(routine ?? (byAccounts ? 'Written by your Accounts command.' : isOwner ? 'Changed during an owner update.' : 'Running since before sensing began.'))
     if ((level === 'untold' || level === 'unmentioned') && wakeEndedAfter(m.t) === undefined) why.push('Not reported yet: it has not woken since.')
     return {
-      seq: m.seq, at: m.t, kind: m.kind, subject: m.subject, level, asleep, longRunning, running: m.proc?.running ?? false,
+      seq: m.seq, at: m.t, kind: m.kind, subject: m.subject, level, asleep, longRunning, persistent: m.persistent ?? false, running: m.proc?.running ?? false,
       highlight: (level === 'unmentioned' || level === 'untold') && asleep && (m.kind !== 'process' || longRunning),
       why, matches: level === 'expected' ? [] : found.matches,
     }
@@ -415,6 +446,7 @@ export function findLeads(i: Input): Lead[] {
       leads.push(make({
         seq: e.seq, t, kind: unit.endsWith('.timer') ? 'timer' : 'unit', subject: `${unit} (${str(p.change) ?? '?'})`,
         ns: [unit, unit.replace(/\.[a-z]+$/, ''), ...(exec ? needles(split(exec)) : [])],
+        routine: ambient('unit', { scope: str(p.scope) ?? undefined, unit, change: str(p.change) ?? undefined }),
       }))
     } else if (e.type === 'host-cron') {
       const file = str(p.file) ?? ''
@@ -443,9 +475,13 @@ export function findLeads(i: Input): Lead[] {
       for (const c of Array.isArray(p.changes) ? p.changes.map(obj) : []) {
         const path = str(c.path)
         if (path === null || root === null) continue
-        if (!(root === 'etc' || persistent(root, path) || wakeAt(t) === undefined)) continue
+        // the kernel's ctime (which `touch` cannot set) says when it changed; the scan may be minutes later
+        const ctime = num(obj(c.entry).ctimeMs)
+        const byCtime = ctime !== null && ctime > 0 && ctime <= t
+        const ft = byCtime ? ctime : t
+        if (!(root === 'etc' || persistent(root, path) || wakeAt(ft) === undefined)) continue
         const base = basename(path)
-        leads.push(make({ seq: e.seq, t, kind: 'file', subject: `${root}/${path}`, ns: [path, ...(okBase(base) && base !== path ? [base] : [])] }))
+        leads.push(make({ seq: e.seq, t: ft, changedAt: byCtime ? ctime : undefined, kind: 'file', subject: `${root}/${path}`, ns: [path, ...(okBase(base) && base !== path ? [base] : [])], routine: ambient('file', { root, path }), persistent: persistent(root, path) }))
       }
     } else if (e.type === 'host-package') {
       const changes = (Array.isArray(p.changes) ? p.changes.map(obj) : []).flatMap((c) => {
@@ -465,8 +501,9 @@ export function findLeads(i: Input): Lead[] {
   return leads.sort((a, b) => b.at - a.at || b.seq - a.seq)
 }
 
-const HOME_PERSIST = ['.bashrc', '.profile', '.bash_profile', '.bash_login', '.zshrc', '.xprofile', '.pam_environment']
-const HOME_PERSIST_DIRS = ['.config/autostart', '.config/systemd', '.config/labwc', '.config/environment.d', '.ssh', '.local/bin']
+// Claude Code's config can hold hooks and MCP servers; it only runs during wakes, so an asleep change is suspicious
+const HOME_PERSIST = ['.claude.json', '.claude/settings.json', '.claude/settings.local.json', '.bashrc', '.profile', '.bash_profile', '.bash_login', '.zshrc', '.xprofile', '.pam_environment']
+const HOME_PERSIST_DIRS = ['.config/autostart', '.config/systemd', '.config/labwc', '.config/environment.d', '.ssh', '.local/bin', '.claude/hooks']
 /** Places that make something run again later: they lead even during a wake. */
 function persistent(root: string, path: string): boolean {
   const under = (d: string) => path === d || path.startsWith(`${d}/`)

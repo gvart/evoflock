@@ -30,6 +30,7 @@
     <button role="tab" data-tab="brain" aria-selected="false"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="4" cy="5" r="1.8"/><circle cx="12" cy="4" r="1.8"/><circle cx="8" cy="12" r="1.8"/><path d="M5.6 5.6 7 10.4M10.4 5 8.8 10.3M5.8 4.8h4.4"/></svg>Brain</button>
     <button role="tab" data-tab="self" aria-selected="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13.5c-3 0-5.5-2.3-5.5-5.5S5 2.5 8 2.5s4.5 2 4.5 4.5S10.5 11 8.5 11 6 9.5 6 8s1-2.2 2-2.2"/></svg>Self</button>
     <button role="tab" data-tab="saidvsdid" aria-selected="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5h5M2.5 11h5M10 3.5l3.5 3.5L10 10.5M8.5 7h5"/></svg>Said vs did</button>
+    <button role="tab" data-tab="origins" aria-selected="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14V8M8 8c0-3 2-5 5-5 0 3-2 5-5 5zM8 10c0-2.2-1.5-3.8-4.5-3.8 0 2.2 1.5 3.8 4.5 3.8z"/></svg>Origins</button>
     <button role="tab" data-tab="talk" aria-selected="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v4.5a2 2 0 0 1-2 2H7l-3 2.5v-2.5h0a2 2 0 0 1-1.5-2z"/></svg>Talk</button>
     <button role="tab" data-tab="controls" aria-selected="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v5.5M4.6 4.2a5 5 0 1 0 6.8 0"/></svg>Controls</button>
     <button role="tab" data-tab="settings" aria-selected="false"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5V5M8 8l2.6 1.6"/></svg>Settings</button>
@@ -102,6 +103,14 @@
     </div>
     <p id="svd-note" class="note"></p>
     <div id="svd-list" class="svd-list"></div>
+  </section>
+
+  <section id="tab-origins" class="view" role="tabpanel" hidden>
+    <p class="note">Where its opinions, projects and habits seem to have begun. Matching uses simple rules, so these are leads, not verdicts.</p>
+    <p id="origins-note" class="note"></p>
+    <article class="card"><h2>Opinions</h2><ol id="opinions" class="plain-list"></ol></article>
+    <article class="card"><h2>Projects</h2><ol id="projects" class="plain-list"></ol></article>
+    <article class="card"><h2>Habits</h2><ol id="habits" class="plain-list"></ol></article>
   </section>
 
   <section id="tab-talk" class="view" role="tabpanel" hidden>
@@ -214,6 +223,27 @@
         <p id="settings-status" class="note" role="status"></p>
       </div>
     </form>
+    <article class="card accounts-card">
+      <h2>Accounts</h2>
+      <p id="accounts-copy" class="note">Accounts here are Wren's own. It sees each service and username every wake, and reads the secret from a file only it can open. Never add your own logins, cards or keys: what isn't on the Pi can't be misused.</p>
+      <p id="accounts-note" class="note"></p>
+      <ul id="accounts-list" class="accounts-list"></ul>
+      <p id="accounts-empty" class="note" hidden>No accounts yet.</p>
+      <div id="acct-confirm" class="confirm" hidden role="alertdialog" aria-labelledby="acct-confirm-text">
+        <p id="acct-confirm-text"></p>
+        <div class="row"><button type="button" id="acct-confirm-yes" class="danger">Yes, remove</button><button type="button" id="acct-confirm-no">Cancel</button></div>
+      </div>
+      <form id="accounts-form" autocomplete="off">
+        <div class="pair">
+          <div class="field"><label for="acct-service">Service</label><input id="acct-service" maxlength="60" required autocomplete="off" spellcheck="false" placeholder="github.com"></div>
+          <div class="field"><label for="acct-username">Username</label><input id="acct-username" maxlength="120" required autocomplete="off" spellcheck="false"></div>
+        </div>
+        <div class="field"><label for="acct-secret">Password or key</label><input id="acct-secret" type="password" maxlength="8000" required autocomplete="off" spellcheck="false"></div>
+        <div class="field"><label for="acct-note">Note (optional)</label><input id="acct-note" maxlength="500" autocomplete="off"></div>
+        <div class="row"><button type="submit" id="acct-save" class="primary">Add account</button></div>
+        <p id="acct-status" class="note" role="status"></p>
+      </form>
+    </article>
   </section>
 </div>
 <script src="/app.js" type="module"></script>

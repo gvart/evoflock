@@ -28,6 +28,15 @@ rsync -a --delete "$root/deploy/" "$host:$stage/deploy/"
 rsync -a --delete --exclude node_modules/ --exclude test/ --exclude test-results/ "$root/keeper/" "$host:$stage/keeper/"
 [[ $mode == keeper ]] || rsync -a "$export_dir.bundle" "$host:$stage/engine.bundle"
 
+if [[ $mode == update ]]; then
+  # The creature's own commits must merge cleanly. trial-merge.sh prints "clean" or the
+  # conflicting paths; on a conflict we stop before anything on the Pi has changed.
+  if ! ssh -t "$host" "sudo bash $stage/deploy/trial-merge.sh $stage/engine.bundle"; then
+    echo "trial merge failed (conflicting paths above); nothing changed on the Pi" >&2
+    exit 1
+  fi
+fi
+
 case $mode in
   install) ssh -t "$host" "sudo bash $stage/deploy/install.sh" ;;
   update)

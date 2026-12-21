@@ -1,10 +1,12 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { MINIMAL_NOTE } from "./brain.ts";
 import type { Brain, Wake } from "./brain.ts";
 import type { Clock } from "./clock.ts";
 import type { Config } from "./config.ts";
 import type { Journal } from "./journal.ts";
+import { scrub } from "./journal.ts";
 import type { ModelAdapter, ModelEvent, WakeRequest } from "./adapter/types.ts";
 import type { Body } from "./hardware.ts";
 import { describeBody } from "./hardware.ts";
@@ -14,6 +16,8 @@ import { activeWindow } from "./schedule.ts";
 import type { EnergyState, Usage } from "./energy.ts";
 import { BIRTH } from "./birth.ts";
 import { SYSTEM, buildPrompt } from "./context.ts";
+import type { LifeFacts } from "./context.ts";
+import { accountNames } from "./accounts.ts";
 import { decay } from "./forget.ts";
 import { SLEEP_SYSTEM, applySleep, dreamFragments, gatherMaterial, parseSleep, sleepDue, sleepPrompt } from "./sleep.ts";
 import type { Material } from "./sleep.ts";
@@ -28,12 +32,13 @@ const COST_SAMPLE = 10; // wakes averaged to price one that ended without a cost
 const MIN_GUESS_USD = 0.05;
 const SLEPT = "I slept.";
 const MAX_SLEEP_OUTPUT = 20_000;
+const RESTART_FRESH_MS = 5 * MIN;
 
 type End = Extract<ModelEvent, { type: "end" }>;
 type AbortWhy = "limit" | "pause" | "stop";
 type Dreaming = { material: Material; energy: number; text: string[] };
 type SleepStatus = "applied" | "invalid" | "failed" | "skipped";
-type Running = { sleep: Dreaming | null; id: number; startedAt: number; ctrl: AbortController; why: AbortWhy | null; abortedAt: number; abandoned: boolean; events: number; spoke: boolean; done: Promise<void> };
+type Running = { sleep: Dreaming | null; id: number; startedAt: number; ctrl: AbortController; why: AbortWhy | null; abortedAt: number; abandoned: boolean; events: number; spoke: boolean; done: Promise<void>; restart?: boolean };
 
 export type LifeDeps = {
   brain: Brain;
@@ -44,7 +49,13 @@ export type LifeDeps = {
   body: Body;
   onState(s: FaceState): void;
   onWakeEnd?(w: Wake): void;
+  onRestart?(): void;
+  faceOwn?(): boolean; // its own face is what the face server serves right now
+  engine?: { version: string | null; startedAt: number };
+  secrets?: () => string[];
 };
+
+export type EngineStart = { version: string | null; startedAt: number; cause: "asked" | "other" };
 
 const num = (raw: string | null) => {
   const n = Number(raw);
@@ -59,6 +70,21 @@ function readUsage(raw: string | null): Usage {
   } catch {
     return null;
   }
+}
+
+function readAt(file: string): number | null {
+  try {
+    const at: unknown = JSON.parse(fs.readFileSync(file, "utf8"))?.at;
+    return typeof at === "number" && Number.isFinite(at) ? at : null;
+  } catch {
+    return null;
+  }
+}
+
+// a path in the home folder, written with ~ as the prompt says it
+function tilde(file: string): string {
+  const home = os.homedir();
+  return file === home || file.startsWith(home + path.sep) ? "~" + file.slice(home.length) : file;
 }
 
 function readText(file: string): string | null {
@@ -78,17 +104,32 @@ export class Life {
   private outMs: number | null = null;
   private lastDecision = "";
   private lastBeat = 0;
+  private started: EngineStart;
 
   constructor(d: LifeDeps) {
     this.d = d;
     this.cantThink = d.brain.state("cantThink") === "1";
     this.limitUntil = num(d.brain.state("limitUntil"));
     this.limitStep = num(d.brain.state("limitStep"));
+    this.started = { version: d.engine?.version ?? null, startedAt: d.engine?.startedAt ?? d.clock.now(), cause: "other" };
+  }
+
+  engineStart(): EngineStart {
+    return this.started;
   }
 
   recover(): void {
     const { brain, clock, journal } = this.d;
     const now = clock.now();
+    // a start the last wake asked for; the request is used up here so it can never fire twice
+    // only a restart this engine itself made, moments ago, counts as asked
+    const mark = brain.state("restarting");
+    // a rollback since the mark means this start ran other code than the one asked for
+    const rolledBack = readAt(path.join(this.d.config().dataDir, "control", "rollback.json"));
+    if (mark && Math.abs(now - Number(mark)) <= RESTART_FRESH_MS && !(rolledBack !== null && rolledBack > Number(mark))) this.started.cause = "asked";
+    if (mark) brain.setState("restarting", "");
+    if (brain.state("restartAsked")) brain.setState("restartAsked", "");
+    journal.write("engine-start", null, { version: this.started.version, cause: this.started.cause });
     const w = brain.openWake();
     brain.markAllRunningSleepsFailed(now, "interrupted");
     if (w) {
@@ -209,7 +250,7 @@ export class Life {
       const interrupted = last.status === "interrupted" && last.kind === "wake";
       const asleepMs = interrupted && this.outMs !== null ? this.outMs : now - (last.endedAt ?? last.startedAt);
       unreadIds = brain.unread().map((m) => m.id);
-      prompt = buildPrompt({ brain, body, energy, reason, now, asleepMs, interrupted, notice, wakeId: w.id });
+      prompt = buildPrompt({ brain, body, energy, reason, now, asleepMs, interrupted, notice, wakeId: w.id, life: this.lifeFacts(c, ctl, w.id) });
       fs.rmSync(noticeFile, { force: true });
       this.outMs = null;
     }
@@ -222,6 +263,20 @@ export class Life {
     const r: Running = { sleep: null, id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve() };
     this.running = r;
     r.done = this.live(r, { kind: "wake", wakeId: w.id, model, system: SYSTEM, prompt, cwd: c.homeDir });
+  }
+
+  private lifeFacts(c: Config, ctl: string, wakeId: number): LifeFacts {
+    const { brain } = this.d;
+    const fallback = brain.state("faceFallbackAt");
+    return {
+      faceOwn: this.d.faceOwn?.() ?? false,
+      faceFallbackAt: fallback ? num(fallback) : null,
+      engine: this.started,
+      rolledBackAt: readAt(path.join(ctl, "rollback.json")),
+      accounts: accountNames(c.accountsFile),
+      accountsFile: tilde(c.accountsFile),
+      previousWakeAt: brain.lastWakes(2, "wake").find((x) => x.id !== wakeId)?.startedAt ?? null,
+    };
   }
 
   // a failure here never blocks a wake: it is journaled and counts as not due
@@ -340,7 +395,7 @@ export class Life {
     let s: { status: SleepStatus; error?: string; output?: string; applied?: object };
     if (status !== "rested") s = { status: "failed", error: end.detail ?? (r.why ? `interrupted: ${r.why}` : end.reason) };
     else {
-      const text = dream.text.join("");
+      const text = scrub(dream.text.join(""), this.d.secrets?.() ?? []);
       const p = parseSleep(text, dream.material);
       if (!p.ok) s = { status: "invalid", error: p.error, output: text.slice(0, MAX_SLEEP_OUTPUT) };
       else {
@@ -388,6 +443,8 @@ export class Life {
     } finally {
       if (this.running === r) this.running = null;
     }
+    // only once nothing is running, so the stop it leads to aborts no wake
+    if (r.restart) this.d.onRestart?.();
   }
 
   // never throws: a failure while closing a wake is journaled and the wake closed as 'error'
@@ -441,10 +498,17 @@ export class Life {
     }
     if (!rested) brain.rest(r.id, { note: MINIMAL_NOTE, nextWakeAt: next, deepNext: false });
     const w = brain.endWake(r.id, { status, costUsd: this.charge(r, end), weekDelta: delta });
+    const asked = brain.state("restartAsked");
+    if (asked) brain.setState("restartAsked", "");
     if (status === "rested" || end.costUsd > 0 || r.spoke) brain.setState("born", "1");
     brain.setState("ownCostUsd", String(brain.costSince(now - WEEK)));
     this.face(this.cantThink ? "cant-think" : "asleep", "");
     this.d.onWakeEnd?.(w);
+    // only a wake that ended well restarts, and only once its results are kept
+    if (asked === String(r.id) && status === "rested" && this.d.onRestart) {
+      brain.setState("restarting", String(now)); // read by the next start, so it knows why it started
+      r.restart = true;
+    }
   }
 
   // energy bookkeeping for the readings a wake or sleep saw

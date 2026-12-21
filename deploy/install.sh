@@ -95,6 +95,7 @@ CREATURE_DATA=/var/lib/creature
 KEEPER_DATA=/var/lib/keeper
 ENGINE_DIR=/home/creature/engine
 HELPER_SOCKET=/run/keeper/helper.sock
+CREATURE_HOME=/home/creature
 EOF
 put 0640 root:keeper /etc/keeper-recorder.env <<EOF
 SHOT_DROP=/var/lib/keeper-shot-drop

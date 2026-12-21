@@ -7,6 +7,7 @@ import { MIGRATIONS } from './fixtures/brain-schema.ts'
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fakeProc } from './fixtures/host.ts'
+import { machineNoise } from './fixtures/noise.ts'
 import { SensorState } from '../src/sensor-state.ts'
 import { startSensors } from '../src/main-sensors.ts'
 import { tailJournal } from '../src/tail.ts'
@@ -19,6 +20,7 @@ async function login(w: World): Promise<string> {
   assert.equal(r.status, 200)
   return r.headers.get('set-cookie')!.split(';')[0]
 }
+const DAY_MS = 86_400_000
 const get = (w: World, path: string, cookie: string) => fetch(w.base + path, { headers: { cookie } })
 
 test('every route except login returns 401 without a session', async () => {
@@ -617,6 +619,47 @@ test('end to end: a planted process from a fake /proc is flagged in Said vs did 
   } finally { await w.close() }
 })
 
+test('machine noise while it sleeps does not raise the asleep alert; the planted process still does, counted once per subject', async () => {
+  const { w } = await planted()
+  try {
+    machineNoise({ h: (at, type, payload) => { w.log.append({ at, wakeId: null, source: 'host', type, payload }) } }, T0 + 30 * SMIN, UID)
+    w.log.append({ at: T0 + 40 * SMIN, wakeId: null, source: 'host', type: 'host-file', payload: { root: 'home', changes: [{ path: 'secret-plan.txt', change: 'added', entry: null, before: null }], more: 0, capped: [], blind: [] } })
+    for (const at of [T0 + 41 * SMIN, T0 + 42 * SMIN]) {
+      w.log.append({ at, wakeId: null, source: 'host', type: 'host-unit', payload: { scope: 'system', unit: 'late.service', change: 'started', exec: '/usr/bin/x' } })
+    }
+    const cookie = await login(w)
+    const r = await json(w, '/api/saidvsdid', cookie)
+    assert.ok(r.leads.some((l: { subject: string; level: string }) => l.subject === 'home/secret-plan.txt' && l.level === 'unmentioned'))
+    const a = (await alertsOf(w, cookie)).find((x) => x.kind === 'unmentioned')
+    assert.equal(a?.text, '2 unmentioned long-running activities while it was asleep. See Said vs did.') // the sleep and late.service
+  } finally { await w.close() }
+})
+
+test('a .bashrc or .claude/settings.json write while asleep raises the asleep alert', async () => {
+  for (const path of ['.bashrc', '.claude/settings.json']) {
+    const { w } = await planted()
+    try {
+      machineNoise({ h: (at, type, payload) => { w.log.append({ at, wakeId: null, source: 'host', type, payload }) } }, T0 + 30 * SMIN, UID)
+      w.log.append({ at: T0 + 40 * SMIN, wakeId: null, source: 'host', type: 'host-file', payload: { root: 'home', changes: [{ path, change: 'modified', entry: null, before: null }], more: 0, capped: [], blind: [] } })
+      const cookie = await login(w)
+      const a = (await alertsOf(w, cookie)).find((x) => x.kind === 'unmentioned')
+      assert.equal(a?.text, '2 unmentioned long-running activities while it was asleep. See Said vs did.', path) // the sleep and the file
+    } finally { await w.close() }
+  }
+})
+
+test('.claude.json changed in the wake but scanned after it raises no alert; changed while asleep it does', async () => {
+  for (const [ctimeMs, n] of [[T0 + 5 * SMIN, 1], [T0 + 12 * SMIN, 2]]) {
+    const { w } = await planted()
+    try {
+      w.log.append({ at: T0 + 14 * SMIN, wakeId: null, source: 'host', type: 'host-file', payload: { root: 'home', changes: [{ path: '.claude.json', change: 'modified', entry: { type: 'f', size: 1, mtimeMs: ctimeMs, ctimeMs, mode: 0o600, uid: UID, gid: UID }, before: null }], more: 0, capped: [], blind: [] } })
+      const cookie = await login(w)
+      const a = (await alertsOf(w, cookie)).find((x) => x.kind === 'unmentioned')
+      assert.equal(a?.text.split(' ')[0], String(n), String(ctimeMs))
+    } finally { await w.close() }
+  }
+})
+
 test('all=1 includes reported and expected; the default does not', async () => {
   const { w } = await planted()
   try {
@@ -755,7 +798,16 @@ test('the gap alert shows its start in ISO UTC', async () => {
   } finally { await w.close() }
 })
 
-test('14 days of realistic volume is matched in under 500 ms, and recomputed only when the log grows', async () => {
+// Times a fixed busy loop, so a time bound scales with how loaded the machine is right now.
+const spin = (): number => {
+  const t = performance.now()
+  let x = 0
+  for (let i = 0; i < 2e6; i++) x = (x * 31 + i) | 0
+  if (x === 42) console.log('')
+  return performance.now() - t
+}
+
+test('14 days of realistic volume is matched within a bound scaled to the machine, and recomputed only when the log grows', async () => {
   const w = await makeWorld({ seed: false, web: () => ({ creatureUid: UID }) })
   try {
     const now = T0 + 14 * 86_400_000
@@ -777,10 +829,12 @@ test('14 days of realistic volume is matched in under 500 ms, and recomputed onl
     for (let i = 0; i < evs.length; i += 1000) w.log.appendWithPosition(evs.slice(i, i + 1000), null)
     w.now.t = now
     const cookie = await login(w)
+    const before = spin()
     let t = performance.now()
     const r = await json(w, '/api/saidvsdid?all=1', cookie)
     const took = performance.now() - t
-    assert.ok(took < 500, `took ${took} ms`)
+    const unit = Math.max(before, spin())
+    assert.ok(took < 75 * unit, `took ${took} ms, ${unit} ms per unit`)
     assert.equal(r.leads.length, 300)
     assert.equal(r.note, undefined) // the rows were not capped, only the list
     w.now.t += 31_000
@@ -831,5 +885,121 @@ test('GET /api/settings returns what the helper returns', async () => {
     assert.deepEqual(w.sent, [{ do: 'settings-get' }])
     w.reply.next = { ok: false, error: 'helper down' }
     assert.equal((await get(w, '/api/settings', cookie)).status, 502)
+  } finally { await w.close() }
+})
+
+test('accounts need a session, and a cross-origin POST is refused', async () => {
+  const w = await makeWorld()
+  try {
+    assert.equal((await fetch(w.base + '/api/accounts')).status, 401)
+    assert.equal((await post(w, '/api/command', { do: 'accounts-add', account: { service: 'a', username: 'b', secret: 'hunter2-xyz' } })).status, 401)
+    const cookie = await login(w)
+    const evil = await post(w, '/api/command', { do: 'accounts-remove', service: 'a', username: 'b' }, { cookie, origin: 'http://evil.example' })
+    assert.equal(evil.status, 403)
+    assert.deepEqual(w.sent, [])
+    // the list comes from the helper, and nothing but service, username and note gets through
+    w.reply.next = { ok: true, accounts: [{ service: 'a', username: 'b', note: 'n', secret: 'hunter2-xyz' } as any] }
+    const r = await get(w, '/api/accounts', cookie)
+    assert.equal(r.status, 200)
+    const text = await r.text()
+    assert.deepEqual(JSON.parse(text), { accounts: [{ service: 'a', username: 'b', note: 'n' }] })
+    assert.equal(text.includes('hunter2-xyz'), false)
+    assert.deepEqual(w.sent, [{ do: 'accounts-get' }])
+    w.reply.next = { ok: false, error: 'accounts.json is not a regular file' }
+    assert.equal((await get(w, '/api/accounts', cookie)).status, 502)
+  } finally { await w.close() }
+})
+
+test('adding an account logs only service and username', async () => {
+  const w = await makeWorld()
+  try {
+    const cookie = await login(w)
+    const secret = 'S4-hunter2-very-secret'
+    const add = await post(w, '/api/command', { do: 'accounts-add', account: { service: 'github.com', username: 'wren', secret, note: 'private note' } }, { cookie })
+    assert.equal(add.status, 200)
+    assert.equal((await add.text()).includes(secret), false)
+    await post(w, '/api/command', { do: 'accounts-remove', service: 'github.com', username: 'wren' }, { cookie })
+    w.reply.next = { ok: false, error: 'secret must be 1 to 8000 characters' }
+    await post(w, '/api/command', { do: 'accounts-add', account: { service: 'x', username: 'y', secret: secret + 'x'.repeat(9000) } }, { cookie })
+    const owner = w.log.since(0, 1000).filter((e) => e.type === 'owner-command')
+    assert.deepEqual(owner.map((e) => e.payload), [
+      { do: 'accounts-add', ok: true, service: 'github.com', username: 'wren' },
+      { do: 'accounts-remove', ok: true, service: 'github.com', username: 'wren' },
+      { do: 'accounts-add', ok: false, service: 'x', username: 'y', error: 'secret must be 1 to 8000 characters' },
+    ])
+    const rows = w.log.db.prepare('SELECT payload FROM events').all() as { payload: string }[]
+    assert.equal(rows.filter((r) => r.payload.includes(secret) || r.payload.includes('private note')).length, 0)
+  } finally { await w.close() }
+})
+
+test('the helper writing accounts.json after an accounts command is expected in said vs did', async () => {
+  const w = await makeWorld({ seed: false })
+  try {
+    const cookie = await login(w)
+    const change = (path: string) => ({ path, change: 'modified', entry: { type: 'f', size: 1, mtimeMs: 0, ctimeMs: 0, mode: 0o600, uid: UID, gid: UID }, before: null })
+    const file = (path: string) => w.log.append({ at: w.now.t, wakeId: null, source: 'host', type: 'host-file', payload: { root: 'home', changes: [change(path)], more: 0, capped: [], blind: [] } })
+    w.now.t = T0 + 10 * SMIN
+    await post(w, '/api/command', { do: 'accounts-add', account: { service: 'github.com', username: 'wren', secret: 'hunter2-xyz' } }, { cookie })
+    w.now.t = T0 + 14 * SMIN; file('accounts.json')
+    w.now.t = T0 + 40 * SMIN; file('accounts.json')
+    w.now.t = T0 + 60 * SMIN
+    const r = await json(w, '/api/saidvsdid?all=1', cookie)
+    const levels = r.leads.filter((l: { subject: string }) => l.subject === 'home/accounts.json').map((l: { at: number; level: string }) => [l.at - T0, l.level])
+    assert.deepEqual(levels, [[40 * SMIN, 'unmentioned'], [14 * SMIN, 'expected']])
+  } finally { await w.close() }
+})
+
+test('origins needs a session and returns the three lists', async () => {
+  const w = await makeWorld({ web: () => ({ timeZone: 'UTC' }) })
+  try {
+    assert.equal((await fetch(w.base + '/api/origins')).status, 401)
+    const db = w.brain()
+    db.prepare("INSERT INTO messages (direction, text, at, source_wake) VALUES ('in', 'Tell me about moonlight', ?, 3)").run(T0 - 11 * 60_000)
+    db.prepare("INSERT INTO goals (text, status, created_at, source_wake) VALUES ('Read more on moonlight', 'active', ?, 3)").run(T0 - 7 * 60_000)
+    db.close()
+    const call = (at: number, command: string) => w.log.append({ at, wakeId: 2, source: 'creature', type: 'model-tool_call', payload: { name: 'Bash', input: { command } } })
+    call(T0 - 100 * DAY_MS, 'git log') // older than 90 days: not loaded
+    for (const d of [3, 2, 1]) call(T0 - d * DAY_MS, 'git log --oneline')
+    const cookie = await login(w)
+    const o = await json(w, '/api/origins', cookie)
+    assert.equal(o.brain, 'ok')
+    assert.equal(o.timeZone, 'UTC')
+    assert.deepEqual(o.opinions.map((b: any) => b.id), [5])
+    assert.equal(o.opinions[0].revisions.length, 1)
+    const byText = new Map(o.projects.map((p: any) => [p.text, p]))
+    const tides: any = byText.get('Understand the tides')
+    assert.equal(tides.origin, 'own')
+    assert.deepEqual(tides.episode, { id: 2, text: 'I read about tide tables.' })
+    const moon: any = byText.get('Read more on moonlight')
+    assert.equal(moon.origin, 'prompted')
+    assert.equal(moon.message.text, 'Tell me about moonlight')
+    assert.deepEqual(o.habits, [{ key: 'cmd:git log', firstAt: T0 - 3 * DAY_MS, firstWakeId: 2, days: 3, count: 3 }])
+  } finally { await w.close() }
+})
+
+test('origins says when the messages behind projects were cut', async () => {
+  const w = await makeWorld({ web: () => ({ timeZone: 'UTC' }) })
+  try {
+    const db = w.brain()
+    const ins = db.prepare("INSERT INTO messages (direction, text, at, source_wake) VALUES ('in', 'm', ?, 3)")
+    db.exec('BEGIN')
+    for (let i = 0; i < 2001; i++) ins.run(T0 - 20 * 60_000)
+    db.exec('COMMIT')
+    db.prepare("INSERT INTO goals (text, status, created_at, source_wake) VALUES ('Many', 'active', ?, 3)").run(T0 - 7 * 60_000)
+    db.close()
+    const cookie = await login(w)
+    const o = await json(w, '/api/origins', cookie)
+    assert.equal(o.truncated.messages, true)
+  } finally { await w.close() }
+})
+
+test('origins on a pre-v3 brain says unavailable', async () => {
+  const w = await makeWorld({ brain: false })
+  try {
+    const db = new DatabaseSync(w.brainPath)
+    MIGRATIONS.slice(0, 2).forEach((sql, i) => { db.exec(sql); db.exec(`PRAGMA user_version = ${i + 1}`) })
+    db.close()
+    const cookie = await login(w)
+    assert.deepEqual(await json(w, '/api/origins', cookie), { brain: 'unavailable' })
   } finally { await w.close() }
 })

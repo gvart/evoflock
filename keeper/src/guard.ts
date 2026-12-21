@@ -65,5 +65,7 @@ export function runGuard(o: { dataDir: string; engineDir: string; stateFile: str
     throw err
   }
   saveCount(o.stateFile, 0)
+  // only a report: failing to write it must not undo the rollback or the reset count
+  try { writeAs(o.owner, o.dataDir, join(o.dataDir, 'control', 'rollback.json'), JSON.stringify({ at: o.clock(), branch })) } catch { /* the notice already tells it */ }
   return { action: 'rollback', branch }
 }

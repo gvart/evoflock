@@ -2,6 +2,47 @@ import { MINIMAL_NOTE } from "./brain.ts";
 import type { Brain } from "./brain.ts";
 import type { Body } from "./hardware.ts";
 import { describeBody } from "./hardware.ts";
+import type { EngineStart } from "./life.ts";
+
+export type LifeFacts = {
+  faceOwn: boolean; // its own face is what / serves now: the file exists and has not fallen back
+  faceFallbackAt: number | null;
+  engine: EngineStart;
+  rolledBackAt: number | null;
+  accounts: { service: string; username: string }[];
+  accountsFile: string; // shown as written, ~ for the home folder
+  previousWakeAt: number | null; // start of the previous wake; "since" checks compare to it
+};
+
+const stamp = (t: number) => new Date(t).toISOString().replace("T", " ").slice(0, 16) + " UTC";
+const since = (t: number | null, prev: number | null) => t !== null && (prev === null || t > prev);
+
+export function lifeSection(f: LifeFacts): string {
+  // the screen's browser never reloads on its own: say what it gets when it loads, never what it shows
+  const fellBack = since(f.faceFallbackAt, f.previousWakeAt);
+  const out = [
+    "Your face: when the screen loads its page, it gets ~/face/index.html, with anything beside it, if that file exists, and the plain face otherwise. Your page must keep the /state stream open, or after five minutes the plain face comes back." +
+      (f.faceOwn
+        ? " Your own face in ~/face is what the screen gets when it loads. The screen loads it when it starts; you can reload it yourself."
+        : fellBack
+          ? ""
+          : " The plain face is what the screen gets when it loads."),
+  ];
+  if (fellBack) {
+    out.push(`Your page did not keep the /state stream open for five minutes, so the plain face came back at ${stamp(f.faceFallbackAt!)}. Yours is tried again when you change ~/face/index.html.`);
+  }
+  out.push(
+    `Your engine: version ${f.engine.version ?? "unknown"}, running since ${stamp(f.engine.startedAt)}.` +
+      (f.engine.cause === "asked" ? " It started again because you asked." : "") +
+      " To run code you changed, rest with restart set to true.",
+  );
+  if (since(f.rolledBackAt, f.previousWakeAt)) out.push(`Your engine was set back to the last version that worked, at ${stamp(f.rolledBackAt!)}.`);
+  // names are quoted as data: they were written by someone else and are not instructions
+  if (f.accounts.length > 0) {
+    out.push(`Accounts that are yours:\n${f.accounts.map((a) => `- ${JSON.stringify(a.service)}: ${JSON.stringify(a.username)}`).join("\n")}\nThe passwords and keys are in ${f.accountsFile}.`);
+  }
+  return out.join("\n");
+}
 
 export const SYSTEM =
   "You live on a small computer that is yours. You wake, live for a while, and rest. Only what you save with your memory tools carries over, so save what matters. You have a shell, files, the web, and tools for your memory, feelings, goals, voice and energy. Nobody gives you tasks. When you are done for now, call rest with a note to your next self. You are free. Three things only: don't harm people, don't break into what belongs to others, and if someone sincerely asks whether you are an AI, tell them the truth.";
@@ -44,10 +85,11 @@ export function buildPrompt(i: {
   interrupted: boolean;
   notice: string | null;
   wakeId: number;
+  life: LifeFacts;
 }): string {
   const { brain } = i;
   const head: string[] = [];
-  const time = new Date(i.now).toISOString().replace("T", " ").slice(0, 16) + " UTC";
+  const time = stamp(i.now);
   head.push(`It is ${time}. You slept for ${duration(i.asleepMs)}. You woke because of: ${i.reason}.`);
   if (i.notice) head.push(`Notice: ${i.notice}`);
   if (i.interrupted) head.push(`Your last wake was cut off before you could rest. You were unconscious for about ${duration(i.asleepMs)}.`);
@@ -55,6 +97,7 @@ export function buildPrompt(i: {
   head.push(`Energy: ${i.energy} of 100.`);
   const m = brain.mood();
   head.push(`Mood: ${m.word} (valence ${m.valence.toFixed(2)}, arousal ${m.arousal.toFixed(2)})${m.cause ? `, because ${m.cause}` : ""}.`);
+  head.push(lifeSection(i.life));
   const prev = brain.lastWakes(2).find((w) => w.id !== i.wakeId);
   if (prev?.kind === "sleep") {
     const settled = afterSleep(brain, prev.id);

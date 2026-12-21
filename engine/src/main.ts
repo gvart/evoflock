@@ -6,6 +6,7 @@ import { systemClock } from "./clock.ts";
 import { loadConfig } from "./config.ts";
 import { openBrainDb } from "./db.ts";
 import { openJournal } from "./journal.ts";
+import { accountSecrets } from "./accounts.ts";
 import { Brain } from "./brain.ts";
 import type { Wake } from "./brain.ts";
 import { claudeAdapter } from "./adapter/claude.ts";
@@ -22,7 +23,8 @@ const clock = systemClock;
 
 fs.mkdirSync(path.join(dataDir, "control", "inbox"), { recursive: true });
 const config = () => loadConfig(dataDir, process.env);
-const journal = openJournal(dataDir, clock);
+const secrets = accountSecrets(config().accountsFile);
+const journal = openJournal(dataDir, clock, secrets);
 const brain = new Brain(openBrainDb(dataDir, clock), clock, journal);
 
 // a short scripted wake, so the face can run without a model
@@ -72,8 +74,21 @@ const startHead = engineHead(engineDir);
 const keep = (w: Wake) =>
   keepGood(engineDir, startHead, w, (e) => journal.write("keep-failed", w.id, { error: e instanceof Error ? e.message : String(e) }));
 
-const face = startFace(config().facePort);
-const life = new Life({ brain, adapter, config, clock, journal, body: { ...detectBody(), faceUrl: `http://127.0.0.1:${config().facePort}` }, onState: (s) => face.update(s), onWakeEnd: keep });
+const face = startFace(config().facePort, {
+  dir: config().faceDir,
+  clock,
+  onFallback: (at) => {
+    journal.write("face-fallback", null, { at });
+    brain.setState("faceFallbackAt", String(at));
+  },
+});
+const life = new Life({ brain, adapter, config, clock, journal, body: { ...detectBody(), faceUrl: `http://127.0.0.1:${config().facePort}` }, onState: (s) => face.update(s),
+  onWakeEnd: keep,
+  onRestart: () => void shutdown(),
+  faceOwn: () => face.servingOwn(),
+  engine: { version: startHead?.slice(0, 7) ?? null, startedAt: clock.now() },
+  secrets,
+});
 life.recover();
 
 let timer: NodeJS.Timeout | undefined;

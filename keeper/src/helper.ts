@@ -7,14 +7,16 @@ import { DatabaseSync } from 'node:sqlite'
 import { utcStamp } from './clock.ts'
 import { readAs, removeAs, resolveOwner, writeAs, type Owner } from './creature-fs.ts'
 import { checkPatch, effectiveWith, Invalid, type Settings } from './settings.ts'
+import { addAccount, checkAccount, checkName, parseAccounts, removeAccount, views, type Account, type AccountView } from './accounts.ts'
 
 export type Command =
   | { do: 'pause' } | { do: 'resume' } | { do: 'wake-now' } | { do: 'message'; text: string }
   | { do: 'limits'; weeklyShare?: number; fiveHourReserve?: number; weeklyReserve?: number }
   | { do: 'backup' } | { do: 'restore'; name: string }
   | { do: 'settings'; set: Partial<Settings> } | { do: 'settings-get' }
-export type HelperEnv = { dataDir: string; backupDir: string; service(action: 'stop' | 'start'): void; isEnabled(): boolean; clock: () => number; owner?: Owner }
-export type Result = { ok: boolean; error?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[] }
+  | { do: 'accounts-add'; account: Account } | { do: 'accounts-remove'; service: string; username: string } | { do: 'accounts-get' }
+export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: string; service(action: 'stop' | 'start'): void; isEnabled(): boolean; clock: () => number; owner?: Owner }
+export type Result = { ok: boolean; error?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[] }
 
 const KEEP = 14
 const KEEP_BEFORE_RESTORE = 5
@@ -33,7 +35,7 @@ function parse(cmd: unknown): Command {
     if (extra.length) throw new Invalid(`unexpected fields: ${extra.join(', ')}`)
   }
   switch (o.do) {
-    case 'pause': case 'resume': case 'wake-now': case 'backup': case 'settings-get':
+    case 'pause': case 'resume': case 'wake-now': case 'backup': case 'settings-get': case 'accounts-get':
       only([]); return { do: o.do }
     case 'message':
       only(['text'])
@@ -57,6 +59,12 @@ function parse(cmd: unknown): Command {
     case 'settings':
       only(['set'])
       return { do: 'settings', set: checkPatch(o.set) }
+    case 'accounts-add':
+      only(['account'])
+      return { do: 'accounts-add', account: checkAccount(o.account) }
+    case 'accounts-remove':
+      only(['service', 'username'])
+      return { do: 'accounts-remove', ...checkName(o.service, o.username) }
     default: throw new Invalid('unknown command')
   }
 }
@@ -180,6 +188,24 @@ function settingsGet(env: HelperEnv, owner: Owner): Result {
   return { ok: true, settings, timeZone, overridden }
 }
 
+const ACCOUNTS = 'accounts.json'
+
+function readAccounts(env: HelperEnv, owner: Owner): Account[] {
+  // missing ('' from readAs), too large or not JSON: empty, so the next add replaces it whole.
+  // Any other failure (EACCES, EIO, a folder) fails the command: treating it as empty would wipe the list on add.
+  let raw: string
+  try { raw = readAs(owner, env.creatureHome, join(env.creatureHome, ACCOUNTS)) } catch (err) {
+    if (err instanceof Error && /is over 1 MB|ENOENT/.test(err.message)) return []
+    throw err
+  }
+  return parseAccounts(raw)
+}
+
+/** The whole list, as the creature, readable only by it. */
+function writeAccounts(env: HelperEnv, owner: Owner, list: Account[]): void {
+  writeAs(owner, env.creatureHome, join(env.creatureHome, ACCOUNTS), JSON.stringify(list, null, 2) + '\n', 0o600)
+}
+
 export function handle(cmd: unknown, env: HelperEnv): Result {
   let c: Command
   try { c = parse(cmd) } catch (err) { return { ok: false, error: (err as Error).message } }
@@ -198,6 +224,9 @@ export function handle(cmd: unknown, env: HelperEnv): Result {
       case 'restore': note = restore(env, owner, c.name); break
       case 'settings': settings(env, owner, c.set); break
       case 'settings-get': return settingsGet(env, owner)
+      case 'accounts-add': writeAccounts(env, owner, addAccount(readAccounts(env, owner), c.account)); break
+      case 'accounts-remove': writeAccounts(env, owner, removeAccount(readAccounts(env, owner), c.service, c.username)); break
+      case 'accounts-get': return { ok: true, accounts: views(readAccounts(env, owner)) }
     }
     return note ? { ok: true, note } : { ok: true }
   } catch (err) {

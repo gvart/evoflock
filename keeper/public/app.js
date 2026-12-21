@@ -301,7 +301,7 @@ function originItem(node, wake, extra) {
   const b = el('button', 'origin-node')
   b.dataset.node = node.id
   b.append(el('span', 'text', `[${node.kind}] ${node.text}`), el('span', 'note', wakeText(wake)))
-  b.addEventListener('click', () => { pickNode(node); $('node-detail').scrollIntoView({ block: 'nearest' }) })
+  b.addEventListener('click', () => { if (tab !== 'brain') selectTab('brain'); pickNode(node); $('node-detail').scrollIntoView({ block: 'nearest' }) })
   li.append(b)
   if (extra) li.append(extra)
   return li
@@ -311,8 +311,7 @@ function originTree(o) {
   if (o.sources.length) { const ol = el('ol'); for (const s of o.sources) ol.append(originTree(s)); li.append(ol) }
   return li
 }
-async function loadOrigin(id) {
-  const o = $('origin')
+async function loadOrigin(id, o = $('origin')) {
   let data
   try { data = await (await api(`/api/brain/nodes/${id}/origin`)).json() } catch {
     clear(o); o.hidden = false; o.append(el('li', 'note error', 'Could not load where this came from. Try again.')); return
@@ -480,6 +479,58 @@ for (const [id, all] of [['svd-leads', false], ['svd-all', true]]) {
   })
 }
 
+// ---- origins
+let lastOrigins = ''
+async function loadOrigins() {
+  const data = await getJson('/api/origins')
+  const sig = JSON.stringify(data)
+  if (sig === lastOrigins) return // nothing new: keep open traces
+  lastOrigins = sig
+  for (const id of ['opinions', 'projects', 'habits']) clear($(id))
+  if (data.brain !== 'ok') { $('origins-note').textContent = 'The brain is not readable right now, or has no memory history yet.'; return }
+  const t = data.truncated ?? {}
+  $('origins-note').textContent = data.habitsCapped ? 'Habits come from the newest tool calls only.' : ''
+  for (const b of data.opinions) {
+    const li = el('li')
+    li.dataset.node = b.id
+    li.append(el('div', 'text' + (b.archived ? ' archived' : ''), b.text),
+      el('div', 'note', [`strength ${Number(b.strength).toFixed(2)}`, typeof b.sourceWake === 'number' ? `wake #${b.sourceWake}` : '', b.createdAt ? shortDate(b.createdAt) : ''].filter(Boolean).join(' \u00b7 ')))
+    const btn = el('button', 'ghost trace', 'Where did this come from?')
+    const ol = el('ol', 'origin'); ol.hidden = true
+    btn.addEventListener('click', () => {
+      if (!ol.hidden) { ol.hidden = true; return }
+      loadOrigin(b.id, ol).catch(() => {})
+    })
+    li.append(btn, ol)
+    $('opinions').append(li)
+  }
+  if (!data.opinions.length) $('opinions').append(el('li', 'note', 'No opinions yet.'))
+  if (t.beliefs) $('opinions').append(el('p', 'note', `Showing the strongest ${data.opinions.length}.`))
+  for (const p of data.projects) {
+    const li = el('li', 'project')
+    const head = el('div', 'lead-head')
+    head.append(el('span', 'tag' + (p.origin === 'prompted' ? ' prompted' : ''), p.origin === 'prompted' ? 'prompted' : 'its own'), el('span', 'note', [p.status, p.wakeId !== null ? `wake #${p.wakeId}` : '', shortDate(p.createdAt)].filter(Boolean).join(' \u00b7 ')))
+    li.append(head, el('div', 'text', p.text))
+    if (p.message) li.append(el('p', 'note', `After your message, ${shortDate(p.message.at)}:`), el('p', 'quote', p.message.text.length > 160 ? p.message.text.slice(0, 159) + '\u2026' : p.message.text))
+    if (p.episode) li.append(el('p', 'note', `Its wake began with: ${p.episode.text}`))
+    $('projects').append(li)
+  }
+  if (!data.projects.length) $('projects').append(el('li', 'note', 'No projects yet.'))
+  if (t.projects) $('projects').append(latestNote(data.projects.length))
+  for (const h of data.habits) {
+    const li = el('li', 'habit')
+    li.append(el('div', 'subject', h.key.replace(/^(cmd|tool):/, '')),
+      el('div', 'note', `first ${shortDate(h.firstAt)} \u00b7 ${h.days} days \u00b7 ${h.count} times`))
+    if (typeof h.firstWakeId === 'number') {
+      const b = el('button', 'match', `First in wake #${h.firstWakeId}`)
+      b.addEventListener('click', () => { openWake = h.firstWakeId; selectTab('timeline') })
+      li.append(b)
+    }
+    $('habits').append(li)
+  }
+  if (!data.habits.length) $('habits').append(el('li', 'note', 'Nothing done on three different days in the last 90 days.'))
+}
+
 // ---- talk
 let pending = []
 async function loadMessages() {
@@ -618,6 +669,59 @@ $('settings-form').addEventListener('submit', async (e) => {
   st.textContent = 'Saved. Wren follows it within a minute.'
 })
 
+// ---- accounts: the secret only ever goes out, in the add command; it is never read back or shown
+let removing = null
+async function loadAccounts() {
+  const res = await api('/api/accounts')
+  const data = await res.json().catch(() => ({}))
+  const list = $('accounts-list')
+  clear(list)
+  if (!res.ok || !Array.isArray(data.accounts)) { $('accounts-note').textContent = `Accounts cannot be read right now${data.error ? `: ${data.error}` : '.'}`; return }
+  $('accounts-note').textContent = ''
+  for (const a of data.accounts) {
+    const li = el('li')
+    const name = `${a.service} \u2014 ${a.username}`
+    const text = el('div', 'acct-text')
+    text.append(el('span', 'acct-name', name))
+    if (a.note) text.append(el('span', 'acct-note', a.note))
+    const rm = el('button', 'acct-remove ghost', 'Remove')
+    rm.type = 'button'
+    rm.setAttribute('aria-label', `Remove ${name}`)
+    rm.addEventListener('click', () => {
+      removing = { service: a.service, username: a.username }
+      $('acct-confirm-text').textContent = `Remove ${name}? Wren no longer sees it, and its secret is deleted from the Pi.`
+      $('acct-confirm').hidden = false
+    })
+    li.append(text, rm)
+    list.append(li)
+  }
+  $('accounts-empty').hidden = data.accounts.length > 0
+}
+$('acct-confirm-no').addEventListener('click', () => { removing = null; $('acct-confirm').hidden = true })
+$('acct-confirm-yes').addEventListener('click', async () => {
+  $('acct-confirm').hidden = true
+  if (!removing) return
+  const r = await postJson('/api/command', { do: 'accounts-remove', ...removing })
+  removing = null
+  $('acct-status').textContent = r.ok ? 'Removed.' : `Not removed: ${r.error ?? 'unknown error'}`
+  loadAccounts().catch(() => {})
+})
+$('accounts-form').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  const account = { service: $('acct-service').value.trim(), username: $('acct-username').value.trim(), secret: $('acct-secret').value }
+  const note = $('acct-note').value.trim()
+  if (note) account.note = note
+  const st = $('acct-status')
+  if (!account.service || !account.username || !account.secret) { st.textContent = 'Service, username and secret are all needed.'; return }
+  st.textContent = 'Saving...'
+  const r = await postJson('/api/command', { do: 'accounts-add', account })
+  $('acct-secret').value = ''
+  if (!r.ok) { st.textContent = `Not saved: ${r.error ?? 'unknown error'}`; return }
+  for (const id of ['acct-service', 'acct-username', 'acct-note']) $(id).value = ''
+  await loadAccounts().catch(() => {})
+  st.textContent = 'Saved. Wren sees it from its next wake.'
+})
+
 // ---- refresh and live
 let timer = null
 function refresh() {
@@ -627,11 +731,13 @@ function refresh() {
   if (tab === 'brain') loadBrain().catch(() => {})
   if (tab === 'self') loadSelf().catch(() => {})
   if (tab === 'saidvsdid') loadSvd().catch(() => {})
+  if (tab === 'origins') loadOrigins().catch(() => {})
   if (tab === 'talk') loadMessages().catch(() => {})
   if (tab === 'controls') loadBackups().catch(() => {})
 }
 // Settings load when their tab is opened, never on a live tick, so an edit in progress is kept.
 document.querySelector('.tabs button[data-tab="settings"]').addEventListener('click', () => { if (!unsaved()) loadSettings().catch(() => {}) })
+document.querySelector('.tabs button[data-tab="settings"]').addEventListener('click', () => { loadAccounts().catch(() => {}) })
 function unsaved() { if (!loaded || !dial) return false; const v = formValues(); return Object.keys(v).some((k) => v[k] !== loaded[k]) }
 // Every animation rests while nobody is looking.
 const rest = () => document.documentElement.classList.toggle('paused', document.hidden)

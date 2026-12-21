@@ -69,6 +69,19 @@ test("rest with 1 minute is stored as 5 minutes", async () => {
   assert.equal(brain.state("restChoseMinutes"), `${w.id}:0`, "rest records that no minutes were chosen");
 });
 
+test("rest with restart true records the request for this wake", async () => {
+  const { brain, config, clock } = open(tmp());
+  const w = brain.startWake("t", "m");
+  const c = await connect(brain, config, clock, w.id);
+  const plain = await c.callTool({ name: "rest", arguments: { note: "x" } });
+  assert.equal(JSON.parse(text(plain)).restart, undefined);
+  assert.equal(brain.state("restartAsked"), null);
+  const r = await c.callTool({ name: "rest", arguments: { note: "new code", restart: true } });
+  assert.ok(!r.isError);
+  assert.equal(JSON.parse(text(r)).restart, true);
+  assert.equal(brain.state("restartAsked"), String(w.id));
+});
+
 test("invalid input returns a tool error, not a crash", async () => {
   const { brain, config, clock } = open(tmp());
   const w = brain.startWake("t", "m");

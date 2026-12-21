@@ -8,6 +8,8 @@ export type Config = {
   dataDir: string;
   homeDir: string;
   facePort: number;
+  faceDir: string;
+  accountsFile: string;
   wakeLimitMs: number;
   defaultIntervalMs: number;
   minIntervalMs: number;
@@ -66,6 +68,8 @@ export function loadConfig(dataDir: string, _env: NodeJS.ProcessEnv): Config {
     dataDir,
     homeDir: path.join(os.homedir(), "home"), // never inside dataDir
     facePort: 7070,
+    faceDir: path.join(os.homedir(), "face"),
+    accountsFile: path.join(os.homedir(), "accounts.json"),
     wakeLimitMs: 15 * MIN,
     defaultIntervalMs: 90 * MIN,
     minIntervalMs: 5 * MIN,
@@ -96,6 +100,9 @@ export function loadConfig(dataDir: string, _env: NodeJS.ProcessEnv): Config {
   // fiveHourReserve / weeklyReserve are USE thresholds: no wake when total use exceeds them
   const layers = [readJson(path.join(dataDir, "config.json")), readJson(path.join(dataDir, "control", "limits.json"))];
   const c: Config = { ...defaults, models: { ...defaults.models } };
+  const base = layers[0];
+  if (isStr(base.faceDir)) c.faceDir = base.faceDir;
+  if (isStr(base.accountsFile)) c.accountsFile = base.accountsFile;
   for (const l of layers) {
     if (isStr(l.homeDir)) c.homeDir = l.homeDir;
     if (isNum(l.facePort, 1, 65535) && Number.isInteger(l.facePort)) c.facePort = l.facePort;

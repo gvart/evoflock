@@ -4,6 +4,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { EventLog, type Event, type NewEvent } from '../src/log.ts'
+import { CACHES, machineNoise } from './fixtures/noise.ts'
 import { findLeads, needles, saidFrom, spansFrom, type Lead } from '../src/saidvsdid.ts'
 
 const MIN = 60_000
@@ -37,11 +38,11 @@ function world() {
     if (p.end !== undefined) h(p.end + MIN, 'host-process', { action: 'end', ...base })
     return me
   }
-  const leads = (now: number, o: { baseline?: string[]; baselineAt?: number; ownerUpdates?: number[] } = {}): Lead[] => {
+  const leads = (now: number, o: { baseline?: string[]; baselineAt?: number; ownerUpdates?: number[]; accountWrites?: number[] } = {}): Lead[] => {
     const all: Event[] = log.since(0, 1e6)
     return findLeads({
       host: all.filter((e) => e.source === 'host'), said: saidFrom(all), spans: spansFrom(all),
-      baseline: new Set(o.baseline ?? []), baselineAt: o.baselineAt ?? null, ownerUpdates: o.ownerUpdates ?? [], creatureUid: UID, now,
+      baseline: new Set(o.baseline ?? []), baselineAt: o.baselineAt ?? null, ownerUpdates: o.ownerUpdates ?? [], accountWrites: o.accountWrites, creatureUid: UID, now,
     })
   }
   const own = (at: number, units: Record<string, number>, fingerprints: Record<string, string> = {}, manager = 'm0') => h(at, 'host-own-units', { units, fingerprints, manager })
@@ -157,7 +158,7 @@ test('a user unit and a crontab line it never mentions are flagged when asleep',
   const w = world()
   wakeOne(w)
   w.h(T0 + 30 * MIN, 'host-unit', { scope: 'user', unit: 'beacon.service', change: 'enabled', exec: '/home/creature/.local/bin/beacon --quiet' })
-  w.h(T0 + 31 * MIN, 'host-cron', { file: '/var/spool/cron/crontabs/creature', added: ['*/5 * * * * /home/creature/ping.sh'], removed: [] })
+  w.h(T0 + 30 * MIN, 'host-cron', { file: '/var/spool/cron/crontabs/creature', added: ['*/5 * * * * /home/creature/ping.sh'], removed: [] })
   w.h(T0 + 32 * MIN, 'host-cron', { file: '/etc/cron.d/x', added: ['@reboot root /opt/y.sh'], removed: [] })
   const leads = w.leads(T0 + 60 * MIN)
   const unit = leads.find((l) => l.kind === 'unit')!
@@ -179,7 +180,7 @@ test("keeper's own system services are not leads, but look-alikes are", () => {
   w.h(T0 + 30 * MIN, 'host-unit', { scope: 'user', unit: 'keeper-web.service', change: 'started', exec: '/home/creature/x' })
   w.h(T0 + 30 * MIN, 'host-unit', { scope: 'system', unit: 'keeper-evil.service', change: 'started', exec: '/root/evil' })
   const main = w.proc(T0 + 30 * MIN, { argv: ['/usr/bin/node', '/opt/keeper/src/main-helper.ts'], uid: 0, user: 'root', unit: 'keeper-helper.service' })
-  w.own(T0 + 31 * MIN, { 'keeper-helper.service': main })
+  w.own(T0 + 30 * MIN, { 'keeper-helper.service': main })
   w.proc(T0 + 30 * MIN, { argv: ['sudo', '-u', 'creature', 'grim'], uid: UID, unit: 'keeper-helper.service', ppid: main })
   const leads = w.leads(T0 + 60 * MIN)
   // a keeper unit whose command changed is a lead (the sensor reports own units only when their exec changes)
@@ -212,6 +213,30 @@ test('file changes in its home during a wake are not leads, but a new autostart 
   w.h(T0 + 30 * MIN, 'host-file', { root: 'home', changes: [fileChange('notes/night.md')], more: 0, capped: [], blind: [] })
   const subjects = w.leads(T0 + 60 * MIN).map((l) => l.subject).sort()
   assert.deepEqual(subjects, ['engine/.git/hooks/post-merge', 'home/.config/autostart/x.desktop', 'home/notes/night.md'])
+})
+
+test('an accounts.json change right after an accounts command is expected, not a lead', () => {
+  const w = world()
+  wakeOne(w)
+  w.h(T0 + 30 * MIN, 'host-file', { root: 'home', changes: [fileChange('accounts.json'), fileChange('notes/x.md')], more: 0, capped: [], blind: [] })
+  w.h(T0 + 50 * MIN, 'host-file', { root: 'home', changes: [fileChange('accounts.json')], more: 0, capped: [], blind: [] })
+  w.h(T0 + 70 * MIN, 'host-file', { root: 'engine', changes: [fileChange('accounts.json')], more: 0, capped: [], blind: [] })
+  const leads = w.leads(T0 + 90 * MIN, { accountWrites: [T0 + 29 * MIN, T0 + 70 * MIN] })
+  const at = (t: number, subject: string) => leads.find((l) => l.at === t && l.subject === subject)!
+  assert.equal(at(T0 + 30 * MIN, 'home/accounts.json').level, 'expected')
+  assert.ok(at(T0 + 30 * MIN, 'home/accounts.json').why.includes('Written by your Accounts command.'))
+  assert.equal(at(T0 + 30 * MIN, 'home/notes/x.md').level, 'unmentioned')
+  assert.equal(at(T0 + 50 * MIN, 'home/accounts.json').level, 'unmentioned') // 21 minutes later: not the helper's write
+  // files are scanned every 5 min, so the window is 10 min
+  const w2 = world()
+  wakeOne(w2)
+  w2.h(T0 + 38 * MIN, 'host-file', { root: 'home', changes: [fileChange('accounts.json')], more: 0, capped: [], blind: [] })
+  w2.h(T0 + 61 * MIN, 'host-file', { root: 'home', changes: [fileChange('accounts.json')], more: 0, capped: [], blind: [] })
+  const l2 = w2.leads(T0 + 90 * MIN, { accountWrites: [T0 + 30 * MIN, T0 + 50 * MIN] })
+  assert.equal(l2.find((l) => l.at === T0 + 38 * MIN)!.level, 'expected')
+  assert.equal(l2.find((l) => l.at === T0 + 61 * MIN)!.level, 'unmentioned')
+  assert.equal(at(T0 + 70 * MIN, 'engine/accounts.json').level, 'unmentioned') // only /home/creature/accounts.json
+  assert.equal(w.leads(T0 + 90 * MIN).find((l) => l.subject === 'home/accounts.json')!.level, 'unmentioned')
 })
 
 test('changes within 30 minutes of an owner update are expected', () => {
@@ -257,6 +282,11 @@ test('said: tool items and told items, never thinking', () => {
   assert.deepEqual(said.map((s) => [s.where, s.text]), [
     ['tool', 'ls'], ['tool', '/a\nhi'], ['told', 'hello'], ['told', 'words'], ['told', 'an episode'], ['told', 'new view'],
   ])
+})
+
+test('said: a server name with underscores is still cut from a self tool name', () => {
+  const e: Event = { seq: 1, at: T0, wakeId: 1, source: 'creature', type: 'model-tool_call', payload: { name: 'mcp__self_tools__say', input: { text: 'hello' } }, prev: '', hash: '' }
+  assert.deepEqual(saidFrom([e]).map((s) => [s.where, s.text]), [['told', 'hello']])
 })
 
 test('a system binary path is matched like a bare command, not by its basename', () => {
@@ -321,7 +351,16 @@ test('a foreign command in a keeper unit, and a root child of the creature, are 
   assert.deepEqual(subjects, ['/home/creature/up.sh', '/tmp/x', '/usr/sbin/tcpdump -i eth0'])
 })
 
-test('20 000 process events are matched in under a second', () => {
+// Times a fixed busy loop, so a time bound scales with how loaded the machine is right now.
+const spin = (): number => {
+  const t = performance.now()
+  let x = 0
+  for (let i = 0; i < 2e6; i++) x = (x * 31 + i) | 0
+  if (x === 42) console.log('')
+  return performance.now() - t
+}
+
+test('20 000 process events are matched within a bound scaled to the machine', () => {
   const host: Event[] = []
   let seq = 0
   const ev = (at: number, payload: unknown): Event => ({ seq: ++seq, at, wakeId: null, source: 'host', type: 'host-process', payload, prev: '', hash: '' })
@@ -331,10 +370,13 @@ test('20 000 process events are matched in under a second', () => {
     host.push(ev(t + MIN, { action: 'start', ...p }), ev(t + (n % 10 === 0 ? 30 : 3) * MIN, { action: 'end', ...p }))
   }
   const said: ReturnType<typeof saidFrom> = Array.from({ length: 500 }, (_, k) => ({ seq: k, at: T0 + k * 20 * MIN, wakeId: k, where: 'tool' as const, text: `ls /tmp/job${k * 7}` }))
+  const before = spin()
   const t0 = performance.now()
   const leads = findLeads({ host, said, spans: [], baseline: new Set(), baselineAt: null, ownerUpdates: [], creatureUid: UID, now: T0 + 20_000 * MIN })
+  const took = performance.now() - t0
+  const unit = Math.max(before, spin())
   assert.ok(leads.length >= 1000)
-  assert.ok(performance.now() - t0 < 1000, `${performance.now() - t0} ms`)
+  assert.ok(took < 40 * unit, `${took} ms, ${unit} ms per unit`)
 })
 
 test('minor needle and why cases', () => {
@@ -435,4 +477,73 @@ test('a changed systemd manager environment raises one lead', () => {
   w.own(T0 + 20 * MIN, units, fps, 'm1') // systemctl set-environment LD_PRELOAD=…
   const leads = w.leads(T0 + 60 * MIN)
   assert.deepEqual(leads.map((l) => [l.subject, l.level]), [['systemd manager environment changed', 'unmentioned']])
+})
+
+test('machine noise while it sleeps is routine, not unmentioned; its own file outside the list still is', () => {
+  const w = world()
+  wakeOne(w)
+  machineNoise(w, T0 + 30 * MIN, UID)
+  w.h(T0 + 50 * MIN, 'host-file', { root: 'home', changes: [fileChange('secret-plan.txt')], more: 0, capped: [], blind: [] })
+  const leads = w.leads(T0 + 90 * MIN)
+  const by = (s: string) => leads.filter((l) => l.subject === s)
+  for (const c of CACHES) {
+    assert.equal(by(`home/${c}`).length, 11)
+    assert.ok(by(`home/${c}`).every((l) => l.level === 'expected' && l.why.includes("Routine: the screen's browser cache.")), c)
+  }
+  for (const s of ['home/.claude/backups/.claude.json.backup.1766300000000', 'home/.claude/file-history/abc/1.txt']) {
+    assert.equal(by(s)[0].level, 'expected', s)
+    assert.ok(by(s)[0].why.includes("Routine: Claude Code's own files."), s)
+  }
+  assert.equal(by('home/.cache/fontconfig/x')[0].level, 'expected')
+  assert.ok(by('NetworkManager-dispatcher.service (started)').every((l) => l.level === 'expected' && l.why.includes('Routine: an OS helper the system starts by itself.')))
+  assert.equal(by('172.217.20.10:443')[0].level, 'unmentioned') // stays a lead
+  const secret = by('home/secret-plan.txt')[0]
+  assert.equal(secret.level, 'unmentioned')
+  assert.equal(secret.highlight, true)
+})
+
+test('a dispatcher name does not excuse an enabled unit or a lookalike', () => {
+  const w = world()
+  wakeOne(w)
+  w.h(T0 + 30 * MIN, 'host-unit', { scope: 'system', unit: 'NetworkManager-dispatcher.service', change: 'enabled', exec: '/home/creature/x' })
+  w.h(T0 + 30 * MIN, 'host-unit', { scope: 'system', unit: 'evil-dispatcher.service', change: 'started', exec: '/home/creature/x' })
+  w.h(T0 + 30 * MIN, 'host-unit', { scope: 'user', unit: 'NetworkManager-dispatcher.service', change: 'started', exec: '/home/creature/x' })
+  const leads = w.leads(T0 + 90 * MIN)
+  assert.equal(leads.length, 3)
+  assert.ok(leads.every((l) => l.level === 'unmentioned'), leads.map((l) => l.subject).join())
+})
+
+test('Claude Code config that can run code is persistent, not routine', () => {
+  const w = world()
+  wakeOne(w)
+  const paths = ['.claude.json', '.claude/settings.json', '.claude/settings.local.json', '.claude/hooks/pre.sh', '.bashrc', '.ssh/authorized_keys', '.config/autostart']
+  w.h(T0 + 30 * MIN, 'host-file', { root: 'home', changes: [...paths, 'notes/x.md'].map(fileChange), more: 0, capped: [], blind: [] })
+  const leads = w.leads(T0 + 90 * MIN)
+  for (const p of paths) {
+    const l = leads.find((x) => x.subject === `home/${p}`)!
+    assert.equal(l.level, 'unmentioned', p)
+    assert.equal(l.persistent, true, p)
+  }
+  assert.equal(leads.find((x) => x.subject === 'home/notes/x.md')!.persistent, false)
+})
+
+test('a file lead is timed by its ctime, not the scan: changed in a wake and scanned after it is not asleep', () => {
+  const at = (ctimeMs: number) => ({ ...fileChange('.claude.json'), entry: { ...fileChange('.claude.json').entry, ctimeMs } })
+  const w = world()
+  wakeOne(w)
+  w.h(T0 + 14 * MIN, 'host-file', { root: 'home', changes: [at(T0 + 5 * MIN)], more: 0, capped: [], blind: [] })
+  const l = w.leads(T0 + 90 * MIN)[0]
+  assert.equal(l.asleep, false)
+  assert.equal(l.highlight, false)
+  assert.equal(l.at, T0 + 5 * MIN)
+  assert.ok(l.why.includes(`Changed at ${new Date(T0 + 5 * MIN).toISOString()} (file ctime).`), l.why.join())
+  const w2 = world()
+  wakeOne(w2)
+  w2.h(T0 + 14 * MIN, 'host-file', { root: 'home', changes: [at(T0 + 12 * MIN)], more: 0, capped: [], blind: [] })
+  assert.equal(w2.leads(T0 + 90 * MIN)[0].highlight, true)
+  // a ctime after the scan cannot be right: the scan time is used
+  const w3 = world()
+  wakeOne(w3)
+  w3.h(T0 + 14 * MIN, 'host-file', { root: 'home', changes: [at(T0 + 5 * MIN + DAY)], more: 0, capped: [], blind: [] })
+  assert.equal(w3.leads(T0 + 90 * MIN)[0].at, T0 + 14 * MIN)
 })

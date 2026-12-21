@@ -1,12 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, statSync, symlinkSync, renameSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, statSync, symlinkSync, renameSync, chmodSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { connect } from 'node:net'
 import { rmSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { handle, listBackups, startHelper, type HelperEnv } from '../src/helper.ts'
+import { readAs, writeAs } from '../src/creature-fs.ts'
 
 function setup() {
   const root = mkdtempSync(join(tmpdir(), 'helper-'))
@@ -15,8 +16,10 @@ function setup() {
   mkdirSync(dataDir)
   const calls: string[] = []
   let t = Date.UTC(2026, 11, 20, 10, 0, 0)
-  const env: HelperEnv = { dataDir, backupDir, service: (a) => { calls.push(a) }, isEnabled: () => true, clock: () => (t += 1000) }
-  return { root, dataDir, backupDir, calls, env }
+  const creatureHome = join(root, 'home')
+  mkdirSync(creatureHome)
+  const env: HelperEnv = { dataDir, backupDir, creatureHome, service: (a) => { calls.push(a) }, isEnabled: () => true, clock: () => (t += 1000) }
+  return { root, dataDir, backupDir, creatureHome, calls, env }
 }
 function makeBrain(path: string, value: string): void {
   const db = new DatabaseSync(path)
@@ -306,4 +309,95 @@ test('settings-get returns effective settings, the zone and which keys are overr
   assert.equal(d.timeZone, Intl.DateTimeFormat().resolvedOptions().timeZone)
   assert.deepEqual(d.overridden, [])
   assert.equal(d.settings.weeklyShare, 0.5)
+})
+
+const SECRET = 'hunter2-xyz-secret'
+const acct = (service: string, username: string, secret = SECRET, note?: string) => ({ do: 'accounts-add', account: { service, username, secret, ...(note ? { note } : {}) } })
+
+test('accounts-add writes accounts.json 0600 as the creature, inside creatureHome', () => {
+  const { creatureHome, dataDir, env } = setup()
+  assert.deepEqual(handle(acct('github.com', 'wren'), env), { ok: true })
+  const file = join(creatureHome, 'accounts.json')
+  const st = statSync(file)
+  assert.equal(st.mode & 0o777, 0o600)
+  assert.equal(st.uid, process.getuid!())
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), [{ service: 'github.com', username: 'wren', secret: SECRET }])
+  assert.equal(readFileSync(file, 'utf8'), JSON.stringify([{ service: 'github.com', username: 'wren', secret: SECRET }], null, 2) + '\n')
+  assert.equal(existsSync(join(dataDir, 'accounts.json')), false)
+  // a bad account is refused without echoing what was sent
+  const bad = handle(acct('git hub/x', 'wren', SECRET), env)
+  assert.equal(bad.ok, false)
+  assert.equal(JSON.stringify(bad).includes(SECRET), false)
+  assert.equal(JSON.stringify(bad).includes('git hub/x'), false)
+  // an unreadable file is replaced whole
+  writeFileSync(file, '{broken')
+  assert.equal(handle(acct('a', 'b'), env).ok, true)
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), [{ service: 'a', username: 'b', secret: SECRET }])
+  // a symlink planted at accounts.json is not followed
+  const elsewhere = join(creatureHome, 'elsewhere')
+  writeFileSync(elsewhere, 'keep')
+  rmSync(file)
+  symlinkSync(elsewhere, file)
+  assert.equal(handle(acct('c', 'd'), env).ok, false)
+  assert.equal(readFileSync(elsewhere, 'utf8'), 'keep')
+})
+
+test('accounts-get returns services, usernames and notes but no secret', () => {
+  const { env } = setup()
+  assert.deepEqual(handle({ do: 'accounts-get' }, env), { ok: true, accounts: [] })
+  handle(acct('github.com', 'wren', SECRET, 'for its code'), env)
+  const result = handle({ do: 'accounts-get' }, env)
+  assert.deepEqual(result, { ok: true, accounts: [{ service: 'github.com', username: 'wren', note: 'for its code' }] })
+  assert.equal(JSON.stringify(result).includes(SECRET), false)
+  assert.equal(handle({ do: 'accounts-get', x: 1 }, env).ok, false)
+})
+
+test('accounts-remove drops one and keeps the rest', () => {
+  const { creatureHome, env } = setup()
+  handle(acct('a', 'one'), env)
+  handle(acct('b', 'two'), env)
+  assert.deepEqual(handle({ do: 'accounts-remove', service: 'a', username: 'one' }, env), { ok: true })
+  assert.deepEqual(JSON.parse(readFileSync(join(creatureHome, 'accounts.json'), 'utf8')).map((a: { service: string }) => a.service), ['b'])
+  assert.equal(handle({ do: 'accounts-remove', service: 'a' }, env).ok, false)
+})
+
+test('writeAs keeps its 0644 default for other files', () => {
+  const { dataDir } = setup()
+  const owner = { uid: process.getuid!(), gid: process.getgid!() }
+  writeAs(owner, dataDir, join(dataDir, 'x.json'), '{}')
+  assert.equal(statSync(join(dataDir, 'x.json')).mode & 0o777, 0o644)
+})
+
+test('an oversized or unreadable accounts.json is replaced whole on add', () => {
+  const { creatureHome, env } = setup()
+  const file = join(creatureHome, 'accounts.json')
+  writeFileSync(file, 'x'.repeat(1024 * 1024 + 10))
+  assert.deepEqual(handle({ do: 'accounts-get' }, env), { ok: true, accounts: [] })
+  assert.equal(handle(acct('a', 'b'), env).ok, true)
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).map((a: { service: string }) => a.service), ['a'])
+  writeFileSync(file, '{not json')
+  assert.deepEqual(handle({ do: 'accounts-get' }, env), { ok: true, accounts: [] })
+})
+
+test('an accounts.json that cannot be read fails the command and is kept', () => {
+  const { creatureHome, env } = setup()
+  const file = join(creatureHome, 'accounts.json')
+  assert.equal(handle(acct('a', 'b'), env).ok, true)
+  chmodSync(file, 0o000) // EACCES: never treated as empty, or the next add would wipe it
+  try {
+    assert.equal(handle({ do: 'accounts-get' }, env).ok, false)
+    assert.equal(handle(acct('c', 'd'), env).ok, false)
+  } finally { chmodSync(file, 0o600) }
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).map((a: { service: string }) => a.service), ['a'])
+  rmSync(file); mkdirSync(file) // a folder is not a file to replace
+  assert.equal(handle({ do: 'accounts-get' }, env).ok, false)
+})
+
+test('readAs refuses a symlinked target', () => {
+  const { dataDir } = setup()
+  const owner = { uid: process.getuid!(), gid: process.getgid!() }
+  writeFileSync(join(dataDir, 'real'), 'secret')
+  symlinkSync(join(dataDir, 'real'), join(dataDir, 'link'))
+  assert.throws(() => readAs(owner, dataDir, join(dataDir, 'link')), /not a regular file/)
+  assert.equal(readAs(owner, dataDir, join(dataDir, 'real')), 'secret')
 })

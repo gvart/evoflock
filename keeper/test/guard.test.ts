@@ -118,3 +118,33 @@ test('a failed step after the branch is created returns to the previous branch a
   assert.equal(s.g('rev-parse', '--abbrev-ref', 'HEAD').trim(), 'main')
   assert.match(s.g('branch', '--list', 'broken-*'), /broken-/)
 })
+
+test('a rollback also records rollback.json with its time and branch', () => {
+  const s = setup()
+  writeFileSync(join(s.engineDir, 'index.js'), 'broken committed\n')
+  s.g('commit', '-q', '-am', 'bad change')
+  const clock = () => 1_800_000_000_000
+  const args = { dataDir: s.dataDir, engineDir: s.engineDir, stateFile: s.stateFile, git: guardGit, owner, clock }
+  runGuard(args)
+  runGuard(args)
+  assert.equal(existsSync(join(s.dataDir, 'control', 'rollback.json')), false)
+  const r = runGuard(args) as { action: string; branch: string }
+  assert.equal(r.action, 'rollback')
+  assert.deepEqual(JSON.parse(readFileSync(join(s.dataDir, 'control', 'rollback.json'), 'utf8')), { at: clock(), branch: r.branch })
+})
+
+test('an asked restart into bad code rolls back on the third start', () => {
+  const s = setup()
+  const clock = () => 1_800_000_000_000
+  const args = { dataDir: s.dataDir, engineDir: s.engineDir, stateFile: s.stateFile, git: guardGit, owner, clock }
+  assert.equal(runGuard(args).action, 'start')
+  writeFileSync(join(s.dataDir, 'healthy'), '1') // it ran well, changed its code, and asked to restart
+  writeFileSync(join(s.engineDir, 'index.js'), 'broken\n')
+  s.g('commit', '-q', '-am', 'bad change')
+  assert.equal(runGuard(args).action, 'start') // the restart itself: the count starts over at one
+  assert.equal(runGuard(args).action, 'start')
+  assert.equal(runGuard(args).action, 'rollback')
+  assert.equal(readFileSync(join(s.engineDir, 'index.js'), 'utf8'), 'good\n')
+  assert.equal(JSON.parse(readFileSync(s.stateFile, 'utf8')).failedStarts, 0)
+  assert.equal(JSON.parse(readFileSync(join(s.dataDir, 'control', 'rollback.json'), 'utf8')).at, clock())
+})

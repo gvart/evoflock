@@ -16,7 +16,7 @@ const PATH = '/usr/local/bin:/usr/bin:/bin'
 // special target. Writes go to an exclusively created random temp file, then a rename.
 const SCRIPT = `
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
-const [op, target, root] = process.argv.slice(1);
+const [op, target, root, mode] = process.argv.slice(1);
 function lst(p) { try { return fs.lstatSync(p) } catch (e) { if (e.code === 'ENOENT') return null; throw e } }
 function dirs(create) {
   const rel = path.relative(root, path.dirname(target));
@@ -35,7 +35,7 @@ if (op === 'write') {
   const st = lst(target);
   if (st && (st.isSymbolicLink() || !st.isFile())) throw new Error(path.basename(target) + ' is not a regular file');
   const tmp = target + '.' + crypto.randomBytes(6).toString('hex') + '.tmp';
-  const fd = fs.openSync(tmp, 'wx', 0o644);
+  const fd = fs.openSync(tmp, 'wx', Number(mode));
   try {
     const buf = Buffer.alloc(65536);
     for (;;) {
@@ -50,7 +50,15 @@ if (op === 'write') {
 } else if (op === 'rm') {
   if (dirs(false)) { try { fs.unlinkSync(target) } catch (e) { if (e.code !== 'ENOENT') throw e } }
 } else if (op === 'read') {
-  if (dirs(false)) { try { process.stdout.write(fs.readFileSync(target)) } catch (e) { if (e.code !== 'ENOENT') throw e } }
+  if (dirs(false)) {
+    const st = lst(target);
+    if (st) {
+      if (st.isSymbolicLink() || !st.isFile()) throw new Error(path.basename(target) + ' is not a regular file');
+      if (st.size > 1048576) throw new Error(path.basename(target) + ' is over 1 MB');
+      const fd = fs.openSync(target, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+      try { const data = fs.readFileSync(fd); if (data.length > 1048576) throw new Error(path.basename(target) + ' is over 1 MB'); process.stdout.write(data) } finally { fs.closeSync(fd) }
+    }
+  }
 } else throw new Error('bad op');
 `
 
@@ -67,9 +75,10 @@ function run(owner: Owner, args: string[], stdin: string | number): string {
   }
 }
 
-/** Writes a whole file as the creature: random temp name (O_EXCL), then rename. `data` is a string or an open fd to copy from. */
-export const writeAs = (o: Owner, root: string, path: string, data: string | number): void => { run(o, ['write', path, root], data) }
+/** Writes a whole file as the creature: random temp name (O_EXCL, created with `mode`), then rename. `data` is a string or an open fd to copy from. */
+export const writeAs = (o: Owner, root: string, path: string, data: string | number, mode = 0o644): void => { run(o, ['write', path, root, String(mode)], data) }
 export const removeAs = (o: Owner, root: string, path: string): void => { run(o, ['rm', path, root], '') }
+/** Reads a regular file (not a symlink, at most 1 MB) as the creature; '' when missing. */
 export const readAs = (o: Owner, root: string, path: string): string => run(o, ['read', path, root], '')
 
 export type Git = (args: string[]) => string

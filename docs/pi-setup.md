@@ -196,9 +196,27 @@ deploy/push.sh <pi-host> keeper
 
 Skips the engine export and the bundle. It copies `deploy/` and `keeper/`, then in one ssh session runs `deploy/upgrade-host.sh` and `deploy/update-keeper.sh`. The creature gets no notice and its engine repo is untouched. `update` mode runs `upgrade-host.sh` first as well.
 
-`upgrade-host.sh` is idempotent (files are only rewritten when their content changes). It installs the unit files, writes `creature.service.d/session.conf` with the creature's real `XDG_RUNTIME_DIR`, enables `keeper-sensors` and `systemd-time-wait-sync` (with a 300 s start timeout), sets up the mirror account and its sshd block, records an `owner-update` event, and makes `events.db` and its `-wal`/`-shm` files readable by group `keeper` (never world). `update-keeper.sh` and `update-engine.sh` record `owner-update` events too.
+`upgrade-host.sh` is idempotent (files are only rewritten when their content changes). It installs the unit files, writes `creature.service.d/session.conf` with the creature's real `XDG_RUNTIME_DIR`, enables `systemd-time-wait-sync` (with a 300 s start timeout), adds `CREATURE_HOME=/home/creature` to `/etc/keeper.env` when no `CREATURE_HOME=` line is there, sets up the mirror account and its sshd block, records an `owner-update` event, and makes `events.db` and its `-wal`/`-shm` files readable by group `keeper` (never world). `update-keeper.sh` and `update-engine.sh` record `owner-update` events too.
 
 Before an engine update, `deploy/trial-merge.sh <engine.bundle>` (as root on the Pi) tries the merge in a throwaway clone and prints `clean` or the conflicting paths. It does not see uncommitted changes in the living repo.
+
+`update-keeper.sh` enables `keeper-sensors` (when its unit is installed) right after copying the new code to `/opt/keeper`, so a failed update followed by a reboot never starts it on old code.
+
+`push.sh <pi-host> update` runs `trial-merge.sh` on the Pi first, after copying and before the update session. If it is not `clean`, push stops with the conflicting paths printed and nothing on the Pi changed. The creature's own commits are never overwritten: resolve the conflict in the export, then push again.
+
+## Its own face
+
+The creature can make its own face: an `index.html`, and anything it needs, in `~/face` (`/home/creature/face`). When that file exists, the face server on `127.0.0.1:7070` serves it at `/` and serves the other files from the same folder; otherwise it serves the plain face. The page should keep the `/state` stream (`EventSource("/state")`) open. If no client holds `/state` for five minutes, the plain face comes back, a `face-fallback` journal entry is written, and the next wake's prompt says `the plain face came back`. Its own face is tried again when `~/face/index.html` changes. The kiosk browser is not reloaded when this happens: it shows the plain face the next time it loads the page (restart the kiosk to see it at once).
+
+## Restart on request
+
+At the end of a wake the creature can call `rest` with `restart: true`. If that wake ended as rested, the engine marks the restart and exits, and systemd starts it again on its current code. The journal then shows `engine-start` with `cause: "asked"`, and the next prompt says `It started again because you asked.`
+
+The start guard still applies. Every start counts as failed until the engine writes `healthy`; `failedStarts` is in `/var/lib/keeper/guard-state.json`. On the third failed start in a row the guard sets the broken code aside on a `broken-<time>-<id>` branch, resets the engine to the `last-good` tag (the code of the last wake that ended well) and leaves the creature a notice saying so.
+
+## Accounts
+
+The creature can have accounts of its own. Add or remove them in Settings → Accounts in the observatory. The helper writes the whole list to `/home/creature/accounts.json` as the creature, mode `600`; the creature reads the passwords and keys from there, and each wake's prompt lists only service and username. The timeline's `owner-command` event records only service and username: secrets never enter `events.db`, the engine journal or any observatory response. Never put your own logins there; give the creature accounts made for it.
 
 ## Host sensors
 
