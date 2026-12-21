@@ -9,6 +9,7 @@ import { dur, findLeads, saidFrom, spansFrom, type Lead } from './saidvsdid.ts'
 import type { Command, Result } from './helper.ts'
 import { listBackups } from './helper.ts'
 import { systemNow, type Now } from './clock.ts'
+import { checkPatch } from './settings.ts'
 
 export type WebOptions = {
   port: number
@@ -620,6 +621,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     if (c.do === 'restore' && typeof c.name === 'string') payload.name = c.name
     if (c.do === 'message' && typeof c.text === 'string') payload.length = c.text.length
     if (c.do === 'limits') for (const k of ['weeklyShare', 'fiveHourReserve', 'weeklyReserve']) if (k in c) payload[k] = c[k]
+    if (c.do === 'settings') { try { payload.set = checkPatch(c.set) } catch { /* the helper refused it too */ } }
     if (!result.ok && result.error) payload.error = result.error
     try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* the command already ran */ }
     json(res, result.ok ? 200 : 502, result)
@@ -713,6 +715,12 @@ export function startWeb(o: WebOptions): Promise<Web> {
       if (path === '/api/messages') {
         const rows = brain((db) => db.prepare('SELECT id, direction, text, at, read_at AS readAt FROM messages ORDER BY id DESC LIMIT 200').all().reverse())
         return json(res, 200, { brain: rows ? 'ok' : 'unavailable', messages: rows ?? [] })
+      }
+      if (path === '/api/settings') {
+        let r: Result
+        try { r = await o.send({ do: 'settings-get' }) } catch (err) { r = { ok: false, error: err instanceof Error ? err.message : String(err) } }
+        if (!r.ok) return json(res, 502, { error: r.error ?? 'helper failed' })
+        return json(res, 200, { settings: r.settings, timeZone: r.timeZone, overridden: r.overridden })
       }
       if (path === '/api/backups') return json(res, 200, { backups: o.backupDir ? listBackups(o.backupDir).reverse() : [] })
     }

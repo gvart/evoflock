@@ -789,3 +789,47 @@ test('14 days of realistic volume is matched in under 500 ms, and recomputed onl
     assert.ok(performance.now() - t < 50)
   } finally { await w.close() }
 })
+
+const SET = { schedule: [{ start: '08:00', end: '20:00', share: 0.5 }, { start: '20:00', end: '08:00', share: 0 }], weeklyBudgetUsd: 30 }
+
+test('settings needs a session, and a cross-origin POST is refused', async () => {
+  const w = await makeWorld()
+  try {
+    assert.equal((await fetch(w.base + '/api/settings')).status, 401)
+    assert.equal((await post(w, '/api/command', { do: 'settings', set: SET })).status, 401)
+    const cookie = await login(w)
+    assert.equal((await post(w, '/api/command', { do: 'settings', set: SET }, { cookie, origin: 'http://evil.example' })).status, 403)
+    assert.deepEqual(w.sent, [])
+  } finally { await w.close() }
+})
+
+test('saving settings records an owner-command event with the patch', async () => {
+  const w = await makeWorld()
+  try {
+    const cookie = await login(w)
+    assert.equal((await post(w, '/api/command', { do: 'settings', set: SET }, { cookie, origin: w.base })).status, 200)
+    assert.deepEqual(w.sent, [{ do: 'settings', set: SET }])
+    w.reply.next = { ok: false, error: 'share must be 0 to 1 in steps of 5%' }
+    assert.equal((await post(w, '/api/command', { do: 'settings', set: { weeklyShare: 0.3, junk: 1 } }, { cookie })).status, 502)
+    const owner = w.log.since(0, 1000).filter((e) => e.type === 'owner-command')
+    assert.deepEqual(owner.map((e) => e.payload), [
+      { do: 'settings', ok: true, set: SET },
+      { do: 'settings', ok: false, error: 'share must be 0 to 1 in steps of 5%' },
+    ])
+  } finally { await w.close() }
+})
+
+test('GET /api/settings returns what the helper returns', async () => {
+  const w = await makeWorld()
+  try {
+    const cookie = await login(w)
+    const body = { ok: true, settings: { weeklyShare: 0.5 }, timeZone: 'Europe/Berlin', overridden: ['schedule'] }
+    w.reply.next = body as any
+    const r = await get(w, '/api/settings', cookie)
+    assert.equal(r.status, 200)
+    assert.deepEqual(await r.json(), { settings: body.settings, timeZone: 'Europe/Berlin', overridden: ['schedule'] })
+    assert.deepEqual(w.sent, [{ do: 'settings-get' }])
+    w.reply.next = { ok: false, error: 'helper down' }
+    assert.equal((await get(w, '/api/settings', cookie)).status, 502)
+  } finally { await w.close() }
+})
