@@ -18,7 +18,11 @@ rsync -a --delete --chown=root:keeper --chmod=D0750,F0640 \
   --exclude node_modules/ --exclude test/ --exclude test-results/ \
   "$stage/keeper/" /opt/keeper/
 units=(keeper-recorder keeper-web keeper-helper)
-[[ -f /etc/systemd/system/keeper-sensors.service ]] && units+=(keeper-sensors)
+# Enabled here, not in upgrade-host.sh, so a reboot after a failed update never starts it on old code.
+if [[ -f /etc/systemd/system/keeper-sensors.service ]]; then
+  systemctl enable keeper-sensors
+  units+=(keeper-sensors)
+fi
 systemctl restart "${units[@]}"
 runuser -u keeper -- env KEEPER_DATA=/var/lib/keeper node /opt/keeper/src/note.ts owner-update "keeper update"
 echo "keeper updated"

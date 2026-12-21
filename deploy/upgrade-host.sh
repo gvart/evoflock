@@ -49,7 +49,15 @@ put 0644 root:root /etc/systemd/system/systemd-time-wait-sync.service.d/timeout.
 TimeoutStartSec=300
 EOF
 if (( changed )); then systemctl daemon-reload; fi
-systemctl enable keeper-sensors systemd-time-wait-sync
+# keeper-sensors is enabled by update-keeper.sh, once /opt/keeper holds the code it runs.
+systemctl enable systemd-time-wait-sync
+
+say "keeper env"
+# The helper writes the creature's face and accounts under this folder. Added once, never changed.
+if ! grep -q '^CREATURE_HOME=' /etc/keeper.env; then
+  echo 'CREATURE_HOME=/home/creature' >> /etc/keeper.env
+  echo "added CREATURE_HOME to /etc/keeper.env"
+fi
 
 say "mirror account"
 id keeper-mirror >/dev/null 2>&1 \
