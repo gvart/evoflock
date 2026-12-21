@@ -108,6 +108,8 @@ others() {
   [[ $creature == 1 && -f $registry ]] || return 0
   local id failed=0
   for id in $(node -e 'for (const c of JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))) console.log(c.id)' "$registry"); do
+    # an ended life's engine went to its archive: nothing lives there to update until a new life
+    [[ -d /var/lib/creatures/$id/home/engine ]] || { echo "creature $id has no living engine: skipped"; continue; }
     CREATURE=$id bash "$(realpath "$0")" "$bundle" "$why" || { echo "creature $id was not updated" >&2; failed=1; }
   done
   return $failed
