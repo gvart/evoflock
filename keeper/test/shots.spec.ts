@@ -8,7 +8,7 @@ import { stateWorld, type NowState } from './fixtures/states.ts'
 import { mock, alive, DAY } from './fixtures/life-mock.ts'
 
 const DIR = 'test-results/ui-shots'
-const SIZES = { desktop: { width: 1366, height: 900 }, phone: { width: 390, height: 844 } }
+const SIZES = { desktop: { width: 1440, height: 900 }, phone: { width: 390, height: 844 } }
 const PLACES = ['story', 'mind', 'mind/beliefs', 'mind/origins', 'talk', 'saiddid', 'settings', 'settings/limits', 'settings/accounts']
 const STATES: NowState[] = ['awake', 'asleep', 'longsleep', 'paused', 'stopped', 'attention', 'error', 'firstday']
 

@@ -326,6 +326,7 @@ html.hidden-page *, html.hidden-page *::before, html.hidden-page *::after { anim
 .strip-ticks { position: relative; height: 22px; margin-top: 6px; font-size: 13px; font-weight: 600; color: var(--t2); }
 .strip-ticks li { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
 .strip-ticks li:first-child { transform: none; }
+.strip-ticks li:last-child { transform: translateX(-100%); }
 .story-made { margin: 26px 0 8px; }
 .story-made h2 { font-size: 17px; margin-bottom: 12px; }
 .made-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -1045,3 +1046,26 @@ body.is-setup #main { padding: 0 !important; margin: 0 !important; max-width: no
   .sd-items li { grid-template-columns: 200px minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: baseline; }
   .sd-items .sd-said.is-nothing { display: block; }
 }
+
+/* ---- Settings › Limits & controls: grouped sections, a contents list, and a danger zone ---- */
+.st-layout { display: grid; gap: 24px; margin-top: 20px; }
+.st-groups { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.st-group { scroll-margin-top: 24px; }
+.st-group > .card, .st-group > section.card { margin: 0; }
+.st-gh { margin-bottom: 10px; }
+.st-gt { font-size: 20px; }
+.st-group.card { padding: 24px; }
+.st-group .lim-grid, .st-group .backups { margin: 0; padding: 0; border: 0; }
+.st-group .theme-sec { margin: 0; }
+.st-toc { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 24px; align-self: start; }
+.st-toc a { display: flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 10px; color: var(--t2); text-decoration: none; font-size: 15px; font-weight: 500; }
+.st-toc a:hover { background: var(--surface); color: var(--t1); }
+.st-toc a.is-dan { color: var(--danger); }
+.danger { border: 1px solid var(--danger); background: var(--danger-bg); }
+.danger h2 { color: var(--danger); font-size: 20px; margin-bottom: 8px; }
+.danger p { max-width: 70ch; }
+.danger .rs-row { margin-top: 16px; }
+@media (min-width: 1000px) {
+  .st-layout { grid-template-columns: 190px minmax(0, 1fr); gap: 40px; }
+}
+.st-group:has(> [hidden]:only-child) { display: none; }
