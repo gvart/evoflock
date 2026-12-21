@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { chownSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, chownSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathsOf, readRegistry, updateEntry, type CreatureEntry, type CreaturePaths, type Roots } from './creatures.ts'
 import type { LifeOps } from './lifecycle.ts'
@@ -95,9 +95,11 @@ export function containerHost(o: ContainerHostOptions) {
   function prepare(id: number): void {
     const e = entry(id)
     const p = pathsOf(o.roots, id)
-    for (const d of [p.home, join(p.home, 'home'), p.data, join(p.data, 'control')]) {
+    // its home is its own; its data is read by the keeper's group (setgid, so what it writes there stays readable)
+    for (const [d, gid, mode] of [[p.home, e.uid, 0o700], [join(p.home, 'home'), e.uid, 0o755], [p.data, o.keeperGid, 0o2750], [join(p.data, 'control'), o.keeperGid, 0o2750]] as const) {
       mkdirSync(d, { recursive: true })
-      try { chownSync(d, e.uid, e.uid) } catch { /* only root can; tests run as themselves */ }
+      try { chownSync(d, e.uid, gid) } catch { /* only root can; tests run as themselves */ }
+      chmodSync(d, mode)
     }
     mkdirSync(p.keeper, { recursive: true })
     mkdirSync(o.roots.envDir, { recursive: true })

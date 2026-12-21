@@ -1,0 +1,21 @@
+#!/usr/sbin/nft -f
+# Creatures in containers (10.90.<id>.0/24, one network each) reach the internet, and nothing else:
+# not this host (the keeper's ports), not each other, not the local network. DNS is allowed.
+table inet creatures
+delete table inet creatures
+table inet creatures {
+  chain input {
+    type filter hook input priority -10; policy accept;
+    ip saddr 10.90.0.0/16 udp dport 53 accept
+    ip saddr 10.90.0.0/16 tcp dport 53 accept
+    ip saddr 10.90.0.0/16 drop
+  }
+  chain forward {
+    type filter hook forward priority -10; policy accept;
+    # names: the runtime may hand them the host's resolver, which is often the router
+    ip saddr 10.90.0.0/16 udp dport 53 accept
+    ip saddr 10.90.0.0/16 tcp dport 53 accept
+    ip saddr 10.90.0.0/16 ip daddr { 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4 } drop
+    ip saddr 10.90.0.0/16 meta nfproto ipv6 drop
+  }
+}

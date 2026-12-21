@@ -90,6 +90,29 @@ then
   systemctl reload ssh
 fi
 
+say "creatures in containers"
+# Rootful podman runs them; each gets its own uid (60000+id), network and folders. Installed once.
+pkgs=()
+for p in podman catatonit nftables; do dpkg -s "$p" >/dev/null 2>&1 || pkgs+=("$p"); done
+if (( ${#pkgs[@]} )); then apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q "${pkgs[@]}"; fi
+install -d -m 0755 -o root -g root /var/lib/creatures
+install -d -m 0700 -o root -g root /etc/creatures
+install -d -m 0750 -o keeper -g keeper /var/lib/keeper/creatures
+fw=0
+put 0644 root:root /etc/creatures/firewall.nft < "$stage/deploy/container/firewall.nft" && fw=1
+put 0644 root:root /etc/systemd/system/creatures-firewall.service < "$stage/deploy/systemd/creatures-firewall.service" && { systemctl daemon-reload; fw=1; }
+systemctl enable creatures-firewall.service
+if (( fw )) || ! systemctl is-active --quiet creatures-firewall.service; then systemctl restart creatures-firewall.service; fi
+# the image, built here from the Containerfile; rebuilt only when it changes
+sum=$(sha256sum "$stage/deploy/container/Containerfile" | cut -c1-16)
+if [[ $(podman image inspect --format '{{index .Labels "creature.sum"}}' localhost/creature 2>/dev/null || true) != "$sum" ]]; then
+  echo "building the creature image (this takes a while)"
+  podman build -q --label "creature.sum=$sum" -t localhost/creature -f "$stage/deploy/container/Containerfile" "$stage/deploy/container"
+fi
+if ! grep -q 'memory' /sys/fs/cgroup/cgroup.controllers 2>/dev/null; then
+  echo "NOTE: no memory controller (add cgroup_enable=memory to cmdline.txt and reboot); creatures in containers run without a 2 GB limit"
+fi
+
 say "note"
 runuser -u keeper -- env KEEPER_DATA=/var/lib/keeper node "$stage/keeper/src/note.ts" owner-update "host upgrade"
 

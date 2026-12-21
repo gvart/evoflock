@@ -1,0 +1,13 @@
+[Unit]
+Description=Firewall for creatures in containers
+Before=keeper-helper.service network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/creatures/firewall.nft
+ExecStop=/usr/sbin/nft delete table inet creatures
+
+[Install]
+WantedBy=multi-user.target

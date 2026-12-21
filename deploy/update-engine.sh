@@ -13,9 +13,26 @@ set -euo pipefail
 [[ $# -ge 1 && -f $1 ]] || { echo "usage: $0 <engine.bundle> [why]" >&2; exit 2; }
 bundle=$(realpath "$1")
 why=${2:-}
-engine=/home/creature/engine
-data=/var/lib/creature
 socket=/run/keeper/helper.sock
+registry=/var/lib/keeper/creatures.json
+# CREATURE=<id> updates one creature in a container; without it, creature 1 and then every other one.
+creature=${CREATURE:-1}
+if [[ $creature == 1 ]]; then
+  engine=/home/creature/engine
+  data=/var/lib/creature
+  keeper_data=/var/lib/keeper
+  target=''
+  as_creature() { runuser -u creature -- env HOME=/home/creature "$@"; }
+else
+  [[ $creature =~ ^[0-9]+$ ]] || { echo "CREATURE must be a creature id" >&2; exit 2; }
+  uid=$(node -e 'const c = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).find((c) => c.id === Number(process.argv[2])); if (!c) process.exit(1); console.log(c.uid)' "$registry" "$creature") \
+    || { echo "no creature $creature" >&2; exit 1; }
+  engine=/var/lib/creatures/$creature/home/engine
+  data=/var/lib/creatures/$creature/data
+  keeper_data=/var/lib/keeper/creatures/$creature
+  target=",\"creature\":$creature"
+  as_creature() { setpriv --reuid="$uid" --regid="$uid" --clear-groups -- env HOME=/nonexistent PATH=/usr/local/bin:/usr/bin:/bin "$@"; }
+fi
 
 helper() { # one JSON command to the helper; fails unless it answers ok
   node --input-type=module -e '
@@ -28,7 +45,6 @@ helper() { # one JSON command to the helper; fails unless it answers ok
     s.on("end", () => { const r = JSON.parse(buf); if (!r.ok) { console.error(r.error); process.exit(1) } })
   ' "$socket" "$1"
 }
-as_creature() { runuser -u creature -- env HOME=/home/creature "$@"; }
 g() { as_creature git -C "$engine" -c user.name=maker -c user.email=maker@localhost "$@"; }
 
 # The "why" goes into the creature's notice: same disclosure words as export-engine.sh.
@@ -37,17 +53,22 @@ if grep -qiE "$pattern" <<<"$why"; then echo "the reason text fails the disclosu
 
 # Not born yet (creature.service not enabled): only merge. No pause, notice or restart.
 born=0
-[[ $(systemctl is-enabled creature.service 2>/dev/null || true) == enabled ]] && born=1
+if [[ $creature == 1 ]]; then
+  [[ $(systemctl is-enabled creature.service 2>/dev/null || true) == enabled ]] && born=1
+else
+  node -e 'process.exit(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).find((c) => c.id === Number(process.argv[2]))?.enabled ? 0 : 1)' "$registry" "$creature" && born=1
+fi
+echo "== creature $creature"
 
 resumed=1
-resume() { (( resumed )) || { helper '{"do":"resume"}' && resumed=1; }; }
+resume() { (( resumed )) || { helper "{\"do\":\"resume\"$target}" && resumed=1; }; }
 if (( born )); then
   echo "pausing"
-  helper '{"do":"pause"}'
+  helper "{\"do\":\"pause\"$target}"
   resumed=0
   trap 'resume || echo "could not resume; resume from the observatory" >&2' EXIT
   echo "backing up the brain"
-  if [[ -e $data/brain.db ]]; then helper '{"do":"backup"}'; else echo "no brain yet, nothing to back up"; fi
+  if [[ -e $data/brain.db ]]; then helper "{\"do\":\"backup\"$target}"; else echo "no brain yet, nothing to back up"; fi
 else
   echo "creature.service is not enabled (not born yet): merging only"
 fi
@@ -57,7 +78,7 @@ fi
 note_ts=/opt/keeper/src/note.ts
 [[ -f $note_ts ]] || note_ts=$(dirname "$(realpath "$0")")/../keeper/src/note.ts
 if [[ -f $note_ts ]]; then
-  runuser -u keeper -- env KEEPER_DATA=/var/lib/keeper node "$note_ts" owner-update "${why:-engine update}"
+  runuser -u keeper -- env KEEPER_DATA="$keeper_data" node "$note_ts" owner-update "${why:-engine update}"
 else
   echo "note.ts not found; no owner-update recorded" >&2
 fi
@@ -82,23 +103,42 @@ if ! g merge --no-edit -m "update from maker" refs/maker/main; then
   exit 1
 fi
 
+# then every creature in a container, each on its own; one that fails does not stop the others
+others() {
+  [[ $creature == 1 && -f $registry ]] || return 0
+  local id failed=0
+  for id in $(node -e 'for (const c of JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))) console.log(c.id)' "$registry"); do
+    CREATURE=$id bash "$(realpath "$0")" "$bundle" "$why" || { echo "creature $id was not updated" >&2; failed=1; }
+  done
+  return $failed
+}
+
 if [[ $(g rev-parse HEAD) == "$before" ]]; then
   echo "already up to date"
-  exit 0
+  resume; trap - EXIT
+  others
+  exit
 fi
 
 if ! g diff --quiet "$before" HEAD -- package.json package-lock.json; then
-  (cd "$engine" && as_creature npm ci --omit=dev --no-audit --no-fund)
+  if [[ $creature == 1 ]]; then (cd "$engine" && as_creature npm ci --omit=dev --no-audit --no-fund)
+  # with the node its container has, in a container of its own
+  else podman run --rm --user "$uid:$uid" -e HOME=/home/creature -v "/var/lib/creatures/$creature/home:/home/creature" localhost/creature \
+    sh -c 'cd /home/creature/engine && npm ci --omit=dev --no-audit --no-fund'
+  fi
 fi
 
 if (( ! born )); then
   echo "merged: $before -> $(g rev-parse --short HEAD)"
-  exit 0
+  others
+  exit
 fi
 
 # Restart while still paused, so no wake can take the notice and then be killed by the restart.
 echo "restarting"
-systemctl try-restart creature.service
+if [[ $creature == 1 ]]; then systemctl try-restart creature.service
+elif [[ $(podman inspect --format '{{.State.Running}}' "creature-$creature" 2>/dev/null) == true ]]; then podman restart -t 30 "creature-$creature" >/dev/null
+fi
 
 # A commit whose subject is the why would repeat the same text, so it is left out.
 changes=$(g log --format='%s' "$before..refs/maker/main" | grep -vxF -- "$why" | head -20 | sed 's/^/- /' || true)
@@ -114,5 +154,6 @@ printf '%s' "$text" | as_creature node -e '
     fs.writeFileSync(f + ".tmp", JSON.stringify({ text: t })); fs.renameSync(f + ".tmp", f)
   })' "$data"
 
-resume
+resume; trap - EXIT
 echo "updated: $before -> $(g rev-parse --short HEAD)"
+others
