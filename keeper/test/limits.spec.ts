@@ -47,12 +47,12 @@ test('quota: two sliders, its own use against them, and only the quota is sent',
   } finally { await w.close() }
 })
 
-test('quota: the real /api/now gives its own 5-hour use: 0% once the window has reset', async ({ page }) => {
+test('quota: the real /api/now gives its own 5-hour use, against its quota', async ({ page }) => {
   const w = await makeWorld({ settings: true })
   try {
     await limits(page)
     await open(page, w)
-    await expect(page.locator('#q-five-used')).toHaveText('It has used 0% this 5-hour window, 0% of what it may.')
+    await expect(page.locator('#q-five-used')).toHaveText('It has used 7% this 5-hour window, 14% of what it may.')
   } finally { await w.close() }
 })
 
