@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawn } from "node:child_process";
 import { MINIMAL_NOTE } from "./brain.ts";
 import type { Brain, Wake } from "./brain.ts";
 import type { Clock } from "./clock.ts";
@@ -221,11 +222,19 @@ export class Life {
     const win = activeWindow(c.schedule, now, c.timeZone);
     if ((win.share === 0 || win.maxWakeMs === 0) && !wakeNow) return this.decide("waiting", "window", win.endsAt);
 
+    // my ears leave control/called.json when someone says my name (Wren's own addition)
+    const calledFile = path.join(ctl, "called.json");
+    let called: string | null = null;
+    try {
+      const j = JSON.parse(fs.readFileSync(calledFile, "utf8"));
+      called = typeof j.text === "string" ? j.text.slice(0, 300) : "";
+    } catch {}
     const last = brain.lastWakes(1)[0];
     let reason: string | null = null;
     if (!last) reason = "birth";
     else if (wakeNow) reason = "wake-now";
     else if (brain.unread().length > 0) reason = "message";
+    else if (called) reason = `someone in the room said your name (your ears heard: "${called}"; the last 15 minutes of what they heard are in /dev/shm/wren-heard.jsonl)`;
     else if (now >= (last.nextWakeAt ?? (last.endedAt ?? last.startedAt) + c.defaultIntervalMs)) {
       reason = last.status === "interrupted" ? "recovery" : "alarm";
     }
@@ -247,6 +256,7 @@ export class Life {
     const overrode = reason === "wake-now" && !mayWake(es, c).ok;
 
     if (wakeNow) fs.rmSync(wakeNowFile, { force: true });
+    if (called !== null) fs.rmSync(calledFile, { force: true });
     if (this.cantThink) {
       this.cantThink = false;
       brain.setState("cantThink", "0");
@@ -295,6 +305,7 @@ export class Life {
     journal.write("prompt", w.id, { system: SYSTEM, prompt });
     this.decide("awake", reason);
     this.face("awake", "waking");
+    this.onWakeHook();
     fs.mkdirSync(c.homeDir, { recursive: true });
     const ctrl = new AbortController();
     const r: Running = { sleep: null, id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve(), endsAt, forced: overrode, readings: [], ending: null };
@@ -708,6 +719,15 @@ export class Life {
     }
     if (ids.length > 0) this.d.brain.markRead(ids);
     fs.rmSync(given, { force: true });
+  }
+
+  // Wren's own addition: run ~/home/bin/on-wake if it exists (e.g. a short song). Fire and forget.
+  private onWakeHook(): void {
+    const hook = path.join(os.homedir(), "home", "bin", "on-wake");
+    try {
+      fs.accessSync(hook, fs.constants.X_OK);
+      spawn(hook, [], { detached: true, stdio: "ignore" }).unref();
+    } catch {}
   }
 
   // Inbox write contract: the person who made you writes `inbox/<id>.json.tmp`, then renames it to
