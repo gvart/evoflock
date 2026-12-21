@@ -403,8 +403,7 @@ export class Brain {
   markRead(ids: number[]): void {
     const st = this.db.prepare("UPDATE messages SET read_at = ? WHERE id = ? AND direction = 'in' AND read_at IS NULL");
     const now = this.clock.now();
-    for (const id of ids) st.run(now, id);
-    this.journal.write("messages-read", null, { ids });
+    for (const id of ids) if (st.run(now, id).changes > 0) this.journal.write("message-read", null, { id });
   }
 
   reviseBelief(id: number, text: string, why: string, wakeId: number, from?: number[]): Memory {

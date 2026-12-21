@@ -15,6 +15,7 @@ import { energyLevel, fiveDelta, mayWake, parseUsage, weekDelta } from "./energy
 import { activeWindow, restCap, restMinutes } from "./schedule.ts";
 import type { EnergyState, Usage } from "./energy.ts";
 import { BIRTH } from "./birth.ts";
+import { WAKE_INBOX_FILE } from "./nudge.ts";
 import { SYSTEM, buildPrompt, localZone, timeLine } from "./context.ts";
 import type { LifeFacts } from "./context.ts";
 import { accountNames } from "./accounts.ts";
@@ -36,6 +37,7 @@ const RESTART_FRESH_MS = 5 * MIN;
 const ENDING_GRACE_MS = 3 * MIN; // time given to rest once energy runs out mid-wake
 const CONTINUE_MS = MIN; // a wake that ended by itself, did something and did not rest, goes on this soon
 export const WAKE_END_FILE = "wake-end.json"; // in the data folder: when the running wake ends
+export { WAKE_INBOX_FILE };
 
 type End = Extract<ModelEvent, { type: "end" }>;
 type AbortWhy = "limit" | "pause" | "stop";
@@ -47,6 +49,7 @@ type Running = {
   forced: boolean; // a wake-now that energy would have refused: energy does not stop it, and the fallback limit does
   readings: Usage[];
   ending: string | null; // why it was told to end early
+  offered?: Set<number>; // messages put out for the running wake to read with its next tool call
 };
 
 export type LifeDeps = {
@@ -183,6 +186,7 @@ export class Life {
       else if (r.sleep) {
         if (now - r.startedAt > c.wakeLimitMs) this.abort("limit");
       } else {
+        this.handOver(r, c);
         if (!r.forced) {
           // a shorter run time or end saved while it runs applies at once, with time to rest
           const cut = Math.max(this.currentEnd(r, now, c), Math.min(r.endsAt, now + ENDING_GRACE_MS));
@@ -519,7 +523,13 @@ export class Life {
       this.safeFinish(r, end, readings);
     } finally {
       if (this.running === r) this.running = null;
-      if (!r.sleep) fs.rmSync(this.endFile(this.d.config()), { force: true });
+      if (!r.sleep) {
+        const c = this.d.config();
+        fs.rmSync(this.endFile(c), { force: true });
+        // what the wake read is read; what it never took waits for the next wake's prompt
+        this.bookGiven(c);
+        fs.rmSync(path.join(c.dataDir, WAKE_INBOX_FILE), { force: true });
+      }
     }
     // only once nothing is running, so the stop it leads to aborts no wake
     if (r.restart) this.d.onRestart?.();
@@ -670,6 +680,32 @@ export class Life {
     this.running.abortedAt = this.d.clock.now();
     this.d.journal.write("wake-abort", this.running.id, { why });
     this.running.ctrl.abort();
+  }
+
+  // New messages reach a running wake through its tool-call hook: they are put out in WAKE_INBOX_FILE,
+  // the hook moves that file to `.given` as it hands them over, and they are marked read here.
+  private handOver(r: Running, c: Config): void {
+    this.bookGiven(c);
+    const file = path.join(c.dataDir, WAKE_INBOX_FILE);
+    if (fs.existsSync(file) || fs.existsSync(`${file}.given`)) return;
+    r.offered ??= new Set();
+    const fresh = this.d.brain.unread().filter((m) => !r.offered!.has(m.id));
+    if (fresh.length === 0) return;
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify(fresh.map((m) => ({ id: m.id, text: m.text }))));
+    fs.renameSync(`${file}.tmp`, file);
+    for (const m of fresh) r.offered.add(m.id);
+  }
+
+  private bookGiven(c: Config): void {
+    const given = path.join(c.dataDir, `${WAKE_INBOX_FILE}.given`);
+    let ids: number[] = [];
+    try {
+      ids = (JSON.parse(fs.readFileSync(given, "utf8")) as { id: number }[]).map((m) => m.id);
+    } catch {
+      return;
+    }
+    if (ids.length > 0) this.d.brain.markRead(ids);
+    fs.rmSync(given, { force: true });
   }
 
   // Inbox write contract: the person who made you writes `inbox/<id>.json.tmp`, then renames it to

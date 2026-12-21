@@ -16,7 +16,7 @@ import { describeBody } from "../src/hardware.ts";
 import type { FaceState } from "../src/face/server.ts";
 import { BIRTH } from "../src/birth.ts";
 import { SYSTEM } from "../src/context.ts";
-import { Life } from "../src/life.ts";
+import { Life, WAKE_INBOX_FILE } from "../src/life.ts";
 import { SLEEP_SYSTEM } from "../src/sleep.ts";
 
 const START = Date.UTC(2026, 0, 1, 8);
@@ -1378,4 +1378,54 @@ test("the long sleep is not capped by max rest", async () => {
   const ts = sleeps(t);
   assert.ok(ts.length >= 1);
   assert.equal(ts[0]!.nextWakeAt! - ts[0]!.endedAt!, 6 * HOUR);
+});
+
+test("a message that arrives mid-wake is handed to the running wake, then marked read with a message-read event", async () => {
+  const { deliver } = await import("../src/nudge.ts");
+  const s = setup(blocking);
+  s.brain.setState("born", "1");
+  await s.life.tick(); // the wake is running
+  const pendingFile = path.join(s.dir, WAKE_INBOX_FILE);
+  assert.equal(deliver(pendingFile), null, "nothing to hand over yet");
+  s.clock.advance(MIN);
+  s.inbox("1.json", JSON.stringify({ text: "there is no speaker" }));
+  await s.life.tick();
+  const [m] = s.brain.unread();
+  assert.ok(m, "received, not yet read");
+  assert.equal(s.brain.lastWakes(1)[0]!.status, "running");
+  // the hook, after Wren's next tool call
+  assert.equal(deliver(pendingFile), "A message from the person who made you: there is no speaker");
+  assert.equal(deliver(pendingFile), null, "handed over once");
+  s.clock.advance(5_000);
+  await s.life.tick();
+  assert.deepEqual(s.brain.unread(), []);
+  const read = s.entries().filter((e) => e.type === "message-read");
+  assert.deepEqual(read.map((e) => e.payload.id), [m.id]);
+  assert.equal(read[0].at, START + MIN + 5_000);
+  await s.life.stop();
+});
+
+test("a message not handed over before the wake ends stays unread for the next wake", async () => {
+  const s = setup(blocking);
+  s.brain.setState("born", "1");
+  await s.life.tick();
+  s.clock.advance(MIN);
+  s.inbox("1.json", JSON.stringify({ text: "later then" }));
+  await s.life.tick();
+  assert.ok(fs.existsSync(path.join(s.dir, WAKE_INBOX_FILE)));
+  s.clock.advance(2 * HOUR); // past the wake's end
+  await s.step();
+  assert.ok(!fs.existsSync(path.join(s.dir, WAKE_INBOX_FILE)), "nothing left to hand over between wakes");
+  assert.deepEqual(s.brain.unread().map((m) => m.text), ["later then"]);
+});
+
+test("messages read at the start of a wake each get a message-read event", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const a = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 600)(r), () => []]));
+  await a.step();
+  a.clock.advance(MIN);
+  a.inbox("1.json", JSON.stringify({ text: "one" }));
+  a.inbox("2.json", JSON.stringify({ text: "two" }));
+  await a.step();
+  assert.equal(a.entries().filter((e) => e.type === "message-read").length, 2);
 });
