@@ -16,7 +16,8 @@ const DAY = 24 * HOUR;
 // a window with no share or no run time per wake allows no wakes
 const closed = (w: EnergyWindow) => w.share === 0 || w.maxWakeMs === 0;
 // with usage unknown: how long its wakes may run in the window, its share of the window's length
-const runCap = (w: EnergyWindow) => w.share * (w.endsAt - (w.startsAt ?? w.endsAt - DAY));
+// (at most a day: the all-day window counts the last 24 hours)
+const runCap = (w: EnergyWindow) => w.share * Math.min(DAY, w.endsAt - (w.startsAt ?? w.endsAt - DAY));
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 

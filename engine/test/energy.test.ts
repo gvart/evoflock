@@ -216,3 +216,8 @@ test("a window with no run time per wake refuses like a share of 0", () => {
   assert.deepEqual(mayWake({ ...state(null), window: none }, c), { ok: false, why: "window", retryAt: end });
   assert.deepEqual(mayWake({ ...state(null), window: none }, c, { force: true }), { ok: true });
 });
+
+test("unknown usage on the all-day default: a day's allowance is 24 hours of wakes, not 48", () => {
+  const all = { share: 0.5, startsAt: NOW - DAY, endsAt: NOW + DAY, maxWakeMs: null };
+  assert.equal(energyLevel({ ...state(null, 0, 6 * HOUR), window: all }, c), 50);
+});

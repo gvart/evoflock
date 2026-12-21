@@ -44,7 +44,7 @@ type SleepStatus = "applied" | "invalid" | "failed" | "skipped";
 type Running = {
   sleep: Dreaming | null; id: number; startedAt: number; ctrl: AbortController; why: AbortWhy | null; abortedAt: number; abandoned: boolean; events: number; spoke: boolean; done: Promise<void>; restart?: boolean;
   endsAt: number; // a wake is stopped here; pulled in when energy runs out
-  forced: boolean; // wake-now: energy does not stop it
+  forced: boolean; // a wake-now that energy would have refused: energy does not stop it, and the fallback limit does
   readings: Usage[];
   ending: string | null; // why it was told to end early
 };
@@ -183,6 +183,15 @@ export class Life {
       else if (r.sleep) {
         if (now - r.startedAt > c.wakeLimitMs) this.abort("limit");
       } else {
+        if (!r.forced) {
+          // a shorter run time or end saved while it runs applies at once, with time to rest
+          const cut = Math.max(this.currentEnd(r, now, c), Math.min(r.endsAt, now + ENDING_GRACE_MS));
+          if (cut < r.endsAt) {
+            r.endsAt = cut;
+            this.writeEnd(r, c);
+            journal.write("wake-end-moved", r.id, { endsAt: r.endsAt });
+          }
+        }
         if (!r.forced && !r.ending) {
           const why = this.outOfEnergy(r, now, c);
           if (why) {
@@ -231,13 +240,14 @@ export class Life {
     const es = this.energyState(now, c);
     const may = mayWake(es, c, { force: reason === "wake-now" });
     if (!may.ok) return this.decide("waiting", `${reason}: ${may.why}`, may.retryAt);
+    const overrode = reason === "wake-now" && !mayWake(es, c).ok;
 
     if (wakeNow) fs.rmSync(wakeNowFile, { force: true });
     if (this.cantThink) {
       this.cantThink = false;
       brain.setState("cantThink", "0");
     }
-    this.start(reason, last ?? null, energyLevel(es, c), c, ctl);
+    this.start(reason, last ?? null, energyLevel(es, c), c, ctl, overrode);
   }
 
   // resolves when no wake is running
@@ -251,14 +261,14 @@ export class Life {
     await this.settled();
   }
 
-  private start(reason: string, last: Wake | null, energy: number, c: Config, ctl: string): void {
+  private start(reason: string, last: Wake | null, energy: number, c: Config, ctl: string, overrode: boolean): void {
     const { brain, clock, journal, body } = this.d;
     const now = clock.now();
     // deep_next is asked for by a wake; a sleep in between does not drop it
     const lastWake = last?.kind === "wake" ? last : (this.d.brain.lastWakes(1, "wake")[0] ?? null);
     const model = lastWake?.deepNext && energy >= 50 ? c.models.deep : c.models.routine;
     const w = brain.startWake(reason, model);
-    const endsAt = this.wakeEnd(now, c, reason === "wake-now", last);
+    const endsAt = this.wakeEnd(now, c, overrode, last);
     let prompt: string;
     let unreadIds: number[] = [];
     if (!last || brain.state("born") !== "1") {
@@ -283,21 +293,28 @@ export class Life {
     this.face("awake", "waking");
     fs.mkdirSync(c.homeDir, { recursive: true });
     const ctrl = new AbortController();
-    const r: Running = { sleep: null, id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve(), endsAt, forced: reason === "wake-now", readings: [], ending: null };
+    const r: Running = { sleep: null, id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve(), endsAt, forced: overrode, readings: [], ending: null };
     this.running = r;
     this.writeEnd(r, c);
     r.done = this.live(r, { kind: "wake", wakeId: w.id, model, system: SYSTEM, prompt, cwd: c.homeDir });
   }
 
   // when a wake starting now must end: the window's run time per wake, never past the window's end.
-  // A wake-now in a window that allows no wakes gets the fallback limit. A wake that goes on after
-  // one that ended by itself keeps that one's end.
-  private wakeEnd(now: number, c: Config, forced: boolean, last: Wake | null): number {
+  // A wake-now that overrode a refusal gets the fallback limit. A wake that goes on after one that
+  // ended by itself keeps that one's end.
+  private wakeEnd(now: number, c: Config, overrode: boolean, last: Wake | null): number {
     const win = activeWindow(c.schedule, now, c.timeZone);
-    let end = forced && (win.share === 0 || win.maxWakeMs === 0) ? now + c.wakeLimitMs : Math.min(now + (win.maxWakeMs ?? c.wakeLimitMs), win.endsAt);
+    let end = overrode ? now + c.wakeLimitMs : Math.min(now + (win.maxWakeMs ?? c.wakeLimitMs), win.endsAt);
     const [id, at] = (this.d.brain.state("continueUntil") ?? "").split(":").map(Number);
     if (last && last.id === id && last.status === "unfinished" && at! > now) end = Math.min(end, at!);
     return end;
+  }
+
+  // the end the current schedule gives a running wake; a window that allows no wakes ends it now
+  private currentEnd(r: Running, now: number, c: Config): number {
+    const win = activeWindow(c.schedule, now, c.timeZone);
+    if (win.share === 0 || win.maxWakeMs === 0) return now;
+    return Math.min(r.startedAt + (win.maxWakeMs ?? c.wakeLimitMs), win.endsAt);
   }
 
   private endFile(c: Config): string {
