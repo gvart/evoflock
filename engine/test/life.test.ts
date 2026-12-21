@@ -1129,7 +1129,7 @@ const runFor = async (s: ReturnType<typeof setup>, ms: number) => {
 test("a window's run time per wake lets one wake run for hours, and stops it there", async () => {
   const s = setup(blocking, { schedule: [{ start: "00:00", end: "00:00", share: 1, maxWakeMinutes: 480 }] });
   await s.life.tick();
-  assert.match(s.requests[0]!.prompt, /stay up to about 8 hours \(until 16:00\)/);
+  assert.match(s.requests[0]!.prompt, /stay up to 8 h \(until 16:00\)/);
   await runFor(s, 8 * HOUR - MIN);
   assert.ok(!s.entries().some((e) => e.type === "wake-abort"), "still awake after 7 h 59 min");
   await runFor(s, MIN);
@@ -1151,10 +1151,10 @@ test("the prompt tells the wake how long it may stay, that energy refills, and t
   const h: { s?: ReturnType<typeof setup> } = {};
   const s = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 10)(r), () => []], { schedule: [{ start: "00:00", end: "00:00", share: 1, maxWakeMinutes: 45 }] }));
   await s.step();
-  assert.match(s.requests[0]!.prompt, /This wake you can stay up to about 45 minutes \(until 08:45\)/, "the birth wake too");
+  assert.match(s.requests[0]!.prompt, /This wake you can stay up to 45 min \(until 08:45\)/, "the birth wake too");
   await s.run(10 * MIN);
   const p = s.requests[1]!.prompt;
-  assert.match(p, /This wake you can stay up to about 45 minutes \(until 08:55\)/);
+  assert.match(p, /This wake you can stay up to 45 min \(until 08:55\)/);
   assert.match(p, /Energy \d+ of 100, which refills over time\./);
   assert.match(p, /not after every small step/);
   assert.doesNotMatch(SYSTEM, /When you are done for now/);
@@ -1288,7 +1288,7 @@ test("a wake that ended by itself after doing something goes on a minute later, 
   s.clock.advance(MIN);
   await s.step();
   assert.equal(s.requests.length, 2);
-  assert.match(s.requests[1]!.prompt, /about 59 minutes \(until 09:00\)/, "keeps the first wake's end");
+  assert.match(s.requests[1]!.prompt, /59 min \(until 09:00\)/, "keeps the first wake's end");
 });
 
 test("a wake that ended by itself having done nothing waits the usual interval", async () => {
@@ -1319,7 +1319,7 @@ test("the Pi's all-day 00:15 window without a run time: the wake gets the 60 min
   await s.step();
   await s.run(20 * MIN);
   const p = s.requests[1]!.prompt;
-  assert.match(p, /stay up to about 60 minutes \(until 09:20\)/);
+  assert.match(p, /stay up to 1 h \(until 09:20\)/);
   assert.match(p, /It is 2026-01-01 08:20 \(UTC\)\./);
   assert.equal(enforced, START + 80 * MIN, "the end enforced is the end told");
 });

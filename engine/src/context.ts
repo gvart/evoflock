@@ -109,9 +109,17 @@ export function localStamp(t: number, zone: string): string {
   return `${g("year")}-${g("month")}-${g("day")} ${g("hour")}:${g("minute")}`;
 }
 
+// an exact length: "45 min", "8 h", "4 h 30 min"
+function span(ms: number): string {
+  const min = Math.max(0, Math.round(ms / 60_000));
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return h === 0 ? `${m} min` : m === 0 ? `${h} h` : `${h} h ${m} min`;
+}
+
 // how long this wake may last, told up front in local time
 export function timeLine(now: number, endsAt: number, zone: string): string {
-  return `This wake you can stay up to about ${duration(endsAt - now)} (until ${localStamp(endsAt, zone).slice(11)}). A wake can hold as many steps as you like: explore, build, follow what interests you. Rest when you are tired, waiting on something, or want to sleep, not after every small step.`;
+  return `This wake you can stay up to ${span(endsAt - now)} (until ${localStamp(endsAt, zone).slice(11)}). A wake can hold as many steps as you like: explore, build, follow what interests you. Rest when you are tired, waiting on something, or want to sleep, not after every small step.`;
 }
 
 export function buildPrompt(i: {

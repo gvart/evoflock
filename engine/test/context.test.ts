@@ -79,7 +79,7 @@ test("the accounts line names the configured file", () => {
 test("the wake's end is told in local wall-clock time", async () => {
   const { timeLine } = await import("../src/context.ts");
   // winter: Berlin is UTC+1
-  assert.match(timeLine(START, START + HOUR, "Europe/Berlin"), /^This wake you can stay up to about 60 minutes \(until 10:00\)\./);
+  assert.match(timeLine(START, START + HOUR, "Europe/Berlin"), /^This wake you can stay up to 1 h \(until 10:00\)\./);
   assert.match(timeLine(START, START + HOUR, "UTC"), /\(until 09:00\)/);
 });
 
@@ -90,4 +90,15 @@ test("with no zone set, the machine's zone is used; a UTC that only means TZ is 
   assert.equal(localZone(null, () => "UTC", () => "Europe/Berlin\n"), "Europe/Berlin");
   assert.equal(localZone(null, () => "Etc/UTC", () => { throw new Error("no file"); }), "Etc/UTC");
   assert.equal(localZone(null, () => "UTC", () => "Not/AZone"), "UTC");
+});
+
+test("the wake's length is told exactly in hours and minutes", async () => {
+  const { timeLine } = await import("../src/context.ts");
+  const MIN = 60_000;
+  // the Pi's case: 14:08 Berlin plus 270 minutes
+  const now = Date.UTC(2026, 11, 21, 13, 8);
+  assert.match(timeLine(now, now + 270 * MIN, "Europe/Berlin"), /^This wake you can stay up to 4 h 30 min \(until 18:38\)\./);
+  assert.match(timeLine(now, now + 45 * MIN, "UTC"), /up to 45 min \(/);
+  assert.match(timeLine(now, now + 8 * HOUR, "UTC"), /up to 8 h \(/);
+  assert.match(timeLine(now, now + 61 * MIN + 20_000, "UTC"), /up to 1 h 1 min \(/);
 });
