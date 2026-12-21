@@ -284,7 +284,8 @@ export function startWeb(o: WebOptions): Promise<Web> {
   let full: { from: { seq: number; hash: string } | undefined; startedAt: number } | null = null
   let lastFullAt = 0
   let habitCache: { at: number; seq: number; habits: Habit[]; capped: boolean } | null = null
-  const leadCache = new Map<number, { at: number; seq: number; from: number; to: number; leads: Lead[]; capped: boolean }>()
+  type Marked = Lead & { related: boolean; alert: 'high' | 'normal' | 'low' }
+  const leadCache = new Map<number, { at: number; seq: number; from: number; to: number; leads: Marked[]; capped: boolean; purpose: Map<number, string[]>; wakeInfo: Map<number, Row> }>()
 
   const json = (res: ServerResponse, status: number, body: unknown) => {
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
@@ -369,8 +370,17 @@ export function startWeb(o: WebOptions): Promise<Web> {
       baseline: new Set(base ? (obj(base.payload).processes as unknown[] ?? []).filter((x): x is string => typeof x === 'string') : []),
       baselineAt: base?.at ?? null, ownerUpdates, accountWrites, selfAccountWrites, creatureUid: o.creatureUid ?? -1, now: t,
     })
-    const leads = all.filter((l) => l.at >= from)
-    const entry = { at: t, seq, from, to, leads, capped }
+    const found = all.filter((l) => l.at >= from)
+    // what each lead's wake was for, and so whether the lead is routine work for it: kept with the leads
+    const purpose = purposeOf(found)
+    const purposeful = new Set(purpose.keys())
+    const leads = found.map((l) => {
+      const related = relate(l, purposeful)
+      return { ...l, related, alert: related ? 'low' as const : l.highlight ? 'high' as const : 'normal' as const }
+    })
+    const ids = [...new Set(leads.flatMap((l) => (l.wakeId === null ? [] : [l.wakeId])))]
+    const wakeInfo = (ids.length ? brain((db) => new Map((db.prepare(`SELECT id, started_at AS startedAt, note, ${hasTitle(db) ? 'title' : 'NULL AS title'} FROM wakes WHERE id IN (${marks(ids.length)})`).all(...ids) as Row[]).map((w) => [w.id as number, w]))) : null) ?? new Map<number, Row>()
+    const entry = { at: t, seq, from, to, leads, capped, purpose, wakeInfo }
     leadCache.set(days, entry)
     return entry
   }
@@ -408,22 +418,12 @@ export function startWeb(o: WebOptions): Promise<Web> {
     const r = leadsFor(days)
     const counts: Record<Lead['level'], number> = { unmentioned: 0, untold: 0, reported: 0, expected: 0 }
     for (const l of r.leads) counts[l.level]++
-    const purpose = purposeOf(r.leads)
-    const marked = r.leads.map((l) => {
-      const related = relate(l, new Set(purpose.keys()))
-      return { ...l, related, alert: related ? 'low' as const : l.highlight ? 'high' as const : 'normal' as const }
-    })
-    const shown = marked.filter((l) => all || l.level === 'unmentioned' || l.level === 'untold')
-      .sort((a, b) => Number(b.highlight) - Number(a.highlight) || Number(a.related) - Number(b.related) || b.at - a.at || b.seq - a.seq)
+    const { purpose, wakeInfo } = r
+    const listed = r.leads.filter((l) => all || l.level === 'unmentioned' || l.level === 'untold')
+    const shown = [...listed].sort((a, b) => Number(b.highlight) - Number(a.highlight) || Number(a.related) - Number(b.related) || b.at - a.at || b.seq - a.seq)
       .slice(0, LEAD_CAP)
     const groups = new Map<number, { wakeId: number; title: string | null; startedAt: number | null; goals: string[]; related: number; unrelated: number; seqs: number[] }>()
     const outside = { count: 0, seqs: [] as number[] }
-    const wakeInfo = brain((db) => {
-      const ids = [...new Set(shown.flatMap((l) => (l.wakeId === null ? [] : [l.wakeId])))]
-      if (!ids.length) return new Map<number, Row>()
-      const rows = db.prepare(`SELECT id, started_at AS startedAt, note, ${hasTitle(db) ? 'title' : 'NULL AS title'} FROM wakes WHERE id IN (${marks(ids.length)})`).all(...ids) as Row[]
-      return new Map(rows.map((w) => [w.id as number, w]))
-    }) ?? new Map<number, Row>()
     for (const l of shown) {
       if (l.wakeId === null) { outside.count++; outside.seqs.push(l.seq); continue }
       const w = wakeInfo.get(l.wakeId)
@@ -434,7 +434,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     }
     return {
       leads: shown, byWake: [...groups.values()].sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0) || b.wakeId - a.wakeId), outside,
-      from: r.from, to: r.to, counts, truncated: marked.filter((l) => all || l.level === 'unmentioned' || l.level === 'untold').length > LEAD_CAP || r.capped,
+      from: r.from, to: r.to, counts, truncated: listed.length > LEAD_CAP || r.capped,
       ...(r.capped ? { note: `Only the newest ${MAX_LEAD_ROWS} events were read; older activity in this range is not shown.` } : {}),
     }
   }
