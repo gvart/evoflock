@@ -710,7 +710,11 @@ function markNow() {
   const get = (t) => Number(parts.find((p) => p.type === t)?.value ?? 0)
   dial.mark(get('hour') * 60 + get('minute'))
 }
-const maxText = (w) => (typeof w.maxWakeMinutes !== 'number' ? 'no run limit' : w.maxWakeMinutes === 0 ? 'no wakes' : `up to ${span(w.maxWakeMinutes)} a wake`)
+const DEFAULT_MAX = 60 // the engine's run time per wake when a window sets none
+const winLen = (w) => { const d = (toMin(w.end) - toMin(w.start) + 1440) % 1440; return d || 1440 }
+const toMin = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m }
+const maxText = (w) => (typeof w.maxWakeMinutes !== 'number' ? `up to ${span(Math.min(DEFAULT_MAX, winLen(w)))} a wake (default)`
+  : w.maxWakeMinutes === 0 ? 'no wakes' : w.maxWakeMinutes >= winLen(w) ? 'one wake may run the whole part' : `up to ${span(w.maxWakeMinutes)} a wake`)
 function showWindows(ws) {
   const ol = $('win-list')
   clear(ol)
@@ -740,8 +744,9 @@ function showSelected() {
   $('win-share-out').textContent = v === 0 ? 'asleep' : `${v}%`
   const m = $('win-max')
   m.max = String(w.length)
-  m.value = String(typeof w.maxWakeMinutes === 'number' ? w.maxWakeMinutes : w.length)
-  $('win-max-out').textContent = typeof w.maxWakeMinutes !== 'number' || w.maxWakeMinutes >= w.length ? 'whole part' : w.maxWakeMinutes === 0 ? 'no wakes' : span(w.maxWakeMinutes)
+  const x = w.maxWakeMinutes
+  m.value = String(typeof x !== 'number' ? Math.min(DEFAULT_MAX, w.length) : Math.min(x, w.length))
+  $('win-max-out').textContent = typeof x !== 'number' ? `${span(Math.min(DEFAULT_MAX, w.length))} (default)` : x === 0 ? 'no wakes' : x >= w.length ? 'whole part' : span(x)
   for (const li of $('win-list').children) {
     const on = li === $('win-list').children[dial.selectedListIndex()]
     li.firstChild.classList.toggle('sel', on); li.firstChild.setAttribute('aria-pressed', String(on))

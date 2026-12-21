@@ -18,7 +18,8 @@ const div = (cls, attrs = {}) => {
 }
 const at = (e, name, min) => e.style.setProperty(name, `${((min / DAY) * 100).toFixed(4)}%`) // CSSOM, which the CSP allows
 
-/** windows: { start, end, share, maxWakeMinutes? }[] covering the day. onChange(windows) after an edit, onSelect(index) on a pick. */
+/** windows: { start, end, share, maxWakeMinutes? }[] covering the day. Absent maxWakeMinutes is the engine's 60 min default;
+ *  one equal to its window's length is the whole window, kept as Infinity so it grows and shrinks with the window. onChange(windows) after an edit, onSelect(index) on a pick. */
 export function dayline(root, windows, { onChange = () => {}, onSelect = () => {}, step = 15 } = {}) {
   let bounds = [], shares = [], maxes = [], sel = 0, nowMin = null
   let built = -1
@@ -28,14 +29,14 @@ export function dayline(root, windows, { onChange = () => {}, onSelect = () => {
     const n = bounds.length
     const ws = bounds.map((b, i) => {
       const w = { start: toHHMM(b), end: toHHMM(bounds[(i + 1) % n]), share: shares[i] }
-      if (typeof maxes[i] === 'number') w.maxWakeMinutes = maxes[i] // only when the API gave it or the owner set it
+      if (typeof maxes[i] === 'number') w.maxWakeMinutes = Math.min(maxes[i], lengthOf(i)) // only when the API gave it or the owner set it; Infinity, the whole window, goes out as its length
       return w
     })
     const first = bounds.indexOf(Math.min(...bounds)) // the order the engine keeps: sorted by start
     return ws.slice(first).concat(ws.slice(0, first))
   }
   const lengthOf = (i) => len(bounds[i], bounds[(i + 1) % bounds.length])
-  const clampMaxes = () => { for (let i = 0; i < bounds.length; i++) if (typeof maxes[i] === 'number') maxes[i] = Math.min(maxes[i], lengthOf(i)) }
+  const clampMaxes = () => { for (let i = 0; i < bounds.length; i++) if (Number.isFinite(maxes[i]) && maxes[i] >= lengthOf(i)) maxes[i] = Infinity } // a run as long as its window follows the window
   const changed = () => { clampMaxes(); update(); onChange(list()) }
 
   function build() {
@@ -150,7 +151,7 @@ export function dayline(root, windows, { onChange = () => {}, onSelect = () => {
   const api = {
     set(ws) {
       bounds = ws.map((w) => toMinutes(w.start)); shares = ws.map((w) => w.share)
-      maxes = ws.map((w) => (typeof w.maxWakeMinutes === 'number' ? w.maxWakeMinutes : undefined))
+      maxes = ws.map((w) => (typeof w.maxWakeMinutes === 'number' ? (w.maxWakeMinutes >= len(toMinutes(w.start), toMinutes(w.end)) ? Infinity : w.maxWakeMinutes) : undefined))
       sel = Math.min(sel, bounds.length - 1)
       built = -1; clampMaxes(); update()
     },
@@ -163,7 +164,7 @@ export function dayline(root, windows, { onChange = () => {}, onSelect = () => {
     select,
     mark(min) { nowMin = min; if (bounds.length) update() },
     share(v) { shares[sel] = v; changed() },
-    max(v) { maxes[sel] = Math.max(0, Math.min(lengthOf(sel), Math.round(v))); changed() },
+    max(v) { const m = Math.max(0, Math.round(v)); maxes[sel] = m >= lengthOf(sel) ? Infinity : m; changed() },
     /** Sets the selected window's start (which: 'start') or end ('end') boundary. */
     time(which, min) { const n = bounds.length; move(which === 'start' ? sel : (sel + 1) % n, min) },
     split() {

@@ -395,7 +395,7 @@ const TIPS: Record<string, string> = {
   'tip-share': "The most of your weekly allowance Wren may use in total. Its spending is also paced, so it cannot get more than about one day's worth ahead of the week.",
   'tip-five': 'Wren does not wake while total use of the current five-hour window, yours and its together, is above this. Keeps room for your own work.',
   'tip-week': 'Wren does not wake while total use of the week, yours and its together, is above this.',
-  'tip-win-max': 'The longest one wake may last in this part of the day. When the time is up, Wren is asked to finish and rest. Set to the whole part for no extra limit.',
+  'tip-win-max': 'The longest one wake may last in this part of the day. When the time is up, Wren is asked to finish and rest. Unset, it is 60 minutes. At 0 Wren does not wake in this part; at the whole part one wake may run until the part ends. Usage limits can still end a wake sooner.',
   'tip-routine': 'The model Wren thinks with in ordinary wakes and in its sleep. Larger models use more of your allowance per wake.',
   'tip-deep': 'The model Wren uses for a wake after it asked to think deeply, if its energy is 50 or more. Larger models use more of your allowance.',
   'tip-night': 'Wren falls into its long sleep, where it sorts its memories, only between these hours, unless it has been up for 28 hours. In a part of the day set to 0% the sleep waits until that part ends.',
@@ -947,8 +947,9 @@ test('max run per wake is sent only once set, and is kept through a split', asyn
   const w = await makeWorld({ settings: true })
   try {
     await openSettings(page, w)
-    await expect(legend(page).first()).toContainText('no run limit')
-    await expect(page.locator('#win-max-out')).toHaveText('whole part')
+    await expect(legend(page).first()).toContainText('up to 1 h a wake (default)')
+    await expect(page.locator('#win-max-out')).toHaveText('1 h (default)')
+    await expect(page.locator('#win-max')).toHaveValue('60')
     await expect(page.locator('#win-max')).toHaveAttribute('max', String(9 * 60))
     // a share change alone sends no maxWakeMinutes: the helper may not know the field yet
     await page.locator('#win-share').fill('30')
@@ -981,7 +982,27 @@ test('a max run per wake from the API shows, and shrinks with its window', async
     // the time fields move the selected window's edges; its max shrinks to fit
     await page.fill('#win-end', '10:00')
     await page.locator('#win-end').dispatchEvent('change')
-    await expect(legend(page).first()).toHaveText(/^09:00–10:00.*up to 1 h a wake/)
+    await expect(legend(page).first()).toHaveText(/^09:00–10:00.*one wake may run the whole part/)
     await expect(page.locator('#win-title')).toHaveText('09:00–10:00, 1 h')
+  } finally { await w.close() }
+})
+
+test('a run as long as its window follows the window when a boundary moves, and is never sent longer', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    w.settings.now.schedule = [{ start: '09:00', end: '18:00', share: 0.2, maxWakeMinutes: 540 } as any, { start: '18:00', end: '09:00', share: 1, maxWakeMinutes: 0 } as any]
+    await openSettings(page, w)
+    await expect(legend(page).first()).toContainText('one wake may run the whole part')
+    await expect(page.locator('#win-max-out')).toHaveText('whole part')
+    const h = handle(page, '18:00')
+    await h.focus()
+    await page.keyboard.press('PageUp') // the window grows to 10 h; the whole-window run grows with it
+    await expect(legend(page).first()).toHaveText(/^09:00–19:00.*one wake may run the whole part/)
+    await page.keyboard.press('PageDown'); await page.keyboard.press('PageDown') // and shrinks to 8 h
+    await page.click('#settings-save')
+    await expect.poll(() => w.sent).toEqual([{ do: 'settings', set: { schedule: [
+      { start: '09:00', end: '17:00', share: 0.2, maxWakeMinutes: 480 },
+      { start: '17:00', end: '09:00', share: 1, maxWakeMinutes: 0 },
+    ] } }])
   } finally { await w.close() }
 })
