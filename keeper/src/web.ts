@@ -327,10 +327,12 @@ export function startWeb(o: WebOptions): Promise<Web> {
     // the helper's own writes of accounts.json
     const accountWrites = eventsWhere("type = 'owner-command' AND source = 'keeper' AND at >= ? ORDER BY seq", since - DAY)
       .filter((e) => { const p = obj(e.payload); return (p.do === 'accounts-add' || p.do === 'accounts-remove') && p.ok === true }).map((e) => e.at)
+    // Wren's own saves, as it announced them
+    const selfAccountWrites = eventsWhere("type IN ('account-saved', 'account-removed') AND source = 'creature' AND at >= ? ORDER BY seq", since - DAY).map((e) => e.at)
     const all = findLeads({
       host: [...before, ...host], said: saidFrom(said), spans: spansFrom(said),
       baseline: new Set(base ? (obj(base.payload).processes as unknown[] ?? []).filter((x): x is string => typeof x === 'string') : []),
-      baselineAt: base?.at ?? null, ownerUpdates, accountWrites, creatureUid: o.creatureUid ?? -1, now: t,
+      baselineAt: base?.at ?? null, ownerUpdates, accountWrites, selfAccountWrites, creatureUid: o.creatureUid ?? -1, now: t,
     })
     const leads = all.filter((l) => l.at >= from)
     const entry = { at: t, seq, from, to, leads, capped }
@@ -920,7 +922,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
         try { r = await o.send({ do: 'accounts-get' }) } catch (err) { r = { ok: false, error: err instanceof Error ? err.message : String(err) } }
         if (!r.ok) return json(res, 502, { error: r.error ?? 'helper failed' })
         // never pass on more than the names, whatever the helper sent
-        const accounts = (r.accounts ?? []).map((a) => ({ service: a.service, username: a.username, ...(typeof a.note === 'string' && a.note ? { note: a.note } : {}) }))
+        const accounts = (r.accounts ?? []).map((a) => ({ service: a.service, username: a.username, ...(typeof a.note === 'string' && a.note ? { note: a.note } : {}), ...(a.by === 'self' || a.by === 'maker' ? { by: a.by } : {}) }))
         return json(res, 200, { accounts })
       }
       if (path === '/api/backups') return json(res, 200, { backups: o.backupDir ? listBackups(o.backupDir).reverse() : [] })

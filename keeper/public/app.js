@@ -1492,6 +1492,7 @@ async function loadAccounts() {
     const text = el('div', 'acct-text')
     text.append(el('span', 'acct-name', name))
     if (a.note) text.append(el('span', 'acct-note', a.note))
+    text.append(el('span', 'acct-by', a.by === 'self' ? 'added by Wren' : 'added by you'))
     const rm = el('button', 'acct-remove ghost', 'Remove')
     rm.type = 'button'
     rm.setAttribute('aria-label', `Remove ${name}`)

@@ -15,7 +15,7 @@ import { energyBand, span } from "./context.ts";
 import fs from "node:fs";
 import type { Usage } from "./energy.ts";
 import { openJournal } from "./journal.ts";
-import { accountSecrets } from "./accounts.ts";
+import { accountSecrets, removeOwnAccount, saveAccount } from "./accounts.ts";
 
 const MIN = 60_000;
 const kinds = ["episode", "belief", "preference", "person", "project", "skill", "question", "self"] as const;
@@ -155,6 +155,22 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
     brain.setState("restTurnedBack", String(wakeId));
     return `You still have ${span(endsAt - now)} and plenty of energy. If you really want to stop now, call rest again.`;
   };
+
+  tool("save_account", "Keep an account you made on some service: its name, your username and its password or key, and a note if you like. Saving the same service and username again replaces it. The password is kept out of your journal from now on.",
+    { service: z.string(), username: z.string(), secret: z.string(), note: z.string().optional() },
+    (a) => {
+      saveAccount(config.accountsFile, a);
+      brain.journalWrite("account-saved", wakeId, { service: a.service, username: a.username });
+      return `Saved your ${a.service} account ${a.username}.`;
+    });
+
+  tool("remove_account", "Forget an account you made yourself, by its service and username.",
+    { service: z.string(), username: z.string() },
+    (a) => {
+      removeOwnAccount(config.accountsFile, a.service, a.username);
+      brain.journalWrite("account-removed", wakeId, { service: a.service, username: a.username });
+      return `Removed your ${a.service} account ${a.username}.`;
+    });
 
   tool("check_energy", "See how much energy you have left, when it comes back, and what your recent wakes cost.",
     {},

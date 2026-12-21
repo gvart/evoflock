@@ -906,11 +906,11 @@ test('accounts need a session, and a cross-origin POST is refused', async () => 
     assert.equal(evil.status, 403)
     assert.deepEqual(w.sent, [])
     // the list comes from the helper, and nothing but service, username and note gets through
-    w.reply.next = { ok: true, accounts: [{ service: 'a', username: 'b', note: 'n', secret: 'hunter2-xyz' } as any] }
+    w.reply.next = { ok: true, accounts: [{ service: 'a', username: 'b', note: 'n', secret: 'hunter2-xyz', by: 'self' } as any, { service: 'c', username: 'd', by: 'other' } as any] }
     const r = await get(w, '/api/accounts', cookie)
     assert.equal(r.status, 200)
     const text = await r.text()
-    assert.deepEqual(JSON.parse(text), { accounts: [{ service: 'a', username: 'b', note: 'n' }] })
+    assert.deepEqual(JSON.parse(text), { accounts: [{ service: 'a', username: 'b', note: 'n', by: 'self' }, { service: 'c', username: 'd' }] })
     assert.equal(text.includes('hunter2-xyz'), false)
     assert.deepEqual(w.sent, [{ do: 'accounts-get' }])
     w.reply.next = { ok: false, error: 'accounts.json is not a regular file' }

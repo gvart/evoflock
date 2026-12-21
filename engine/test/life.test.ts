@@ -1429,3 +1429,26 @@ test("messages read at the start of a wake each get a message-read event", async
   await a.step();
   assert.equal(a.entries().filter((e) => e.type === "message-read").length, 2);
 });
+
+test("a secret saved mid-wake is scrubbed from a later tool result in the same wake, and from the call itself", async () => {
+  const { saveAccount, accountSecrets } = await import("../src/accounts.ts");
+  const h: { file?: string } = {};
+  const adapter: ModelAdapter = {
+    async *run() {
+      yield { type: "tool_call", id: "1", name: "mcp__self__save_account", input: { service: "forum", username: "wren_", secret: "zq-secret-77" } };
+      saveAccount(h.file!, { service: "forum", username: "wren_", secret: "zq-secret-77" });
+      yield { type: "tool_result", id: "1", output: "saved", isError: false };
+      yield { type: "tool_call", id: "2", name: "Bash", input: { command: "cat ~/accounts.json" } };
+      yield { type: "tool_result", id: "2", output: '[{"secret": "zq-secret-77"}]', isError: false };
+      yield { type: "end", reason: "done", costUsd: 0 };
+    },
+  };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "acct-"));
+  h.file = path.join(dir, "accounts.json");
+  const s = setup(adapter, undefined, undefined, undefined, accountSecrets(h.file));
+  s.brain.setState("born", "1");
+  await s.step();
+  const all = s.entries();
+  assert.ok(all.some((e) => e.type === "model-tool_result" && /\[secret\]/.test(e.payload.output)));
+  assert.doesNotMatch(JSON.stringify(all), /zq-secret-77/);
+});

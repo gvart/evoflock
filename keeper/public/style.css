@@ -677,7 +677,7 @@ form .tip { margin: 0; }
 .accounts-list li:first-child { border-top: 0; }
 .acct-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .acct-name { font-weight: 600; overflow-wrap: anywhere; }
-.acct-note { font-size: var(--t-sm); color: var(--text-2); overflow-wrap: anywhere; }
+.acct-note, .acct-by { font-size: var(--t-sm); color: var(--text-2); overflow-wrap: anywhere; }
 .accounts-list button { margin: 0; flex: none; }
 #accounts-empty { margin-top: var(--s-4); }
 

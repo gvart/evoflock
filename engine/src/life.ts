@@ -499,7 +499,9 @@ export class Life {
     try {
       for await (const ev of this.d.adapter.run(req, r.ctrl.signal)) {
         if (r.abandoned) break; // late events from a wake already given up on
-        journal.write(`model-${ev.type}`, r.id, ev);
+        // a secret handed to a tool is not yet in the accounts file when the call is written down
+        const input = ev.type === "tool_call" ? (ev.input as Record<string, unknown> | null) : null;
+        journal.write(`model-${ev.type}`, r.id, input && typeof input === "object" && "secret" in input ? { ...ev, input: { ...input, secret: "[secret]" } } : ev);
         if (ev.type !== "end") r.events++;
         if (ev.type === "text" || ev.type === "thinking" || ev.type === "tool_call" || ev.type === "tool_result") r.spoke = true;
         if (r.sleep) {

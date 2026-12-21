@@ -1275,3 +1275,15 @@ test('Talk says Wren sees a message with its next step while it is awake', async
     await expect(page.locator('.msg.in').last()).toContainText('Wren is awake; it will see this with its next step')
   } finally { await w.close() }
 })
+
+test('Accounts says who added each account, and never shows a secret', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    w.accounts.push({ service: 'forum', username: 'wren_', secret: 'its-own-secret-1', by: 'self' }, { service: 'mail', username: 'wren', secret: 'given-secret-2', by: 'maker' }, { service: 'old', username: 'o', secret: 'older-secret-3' })
+    await open(page, w)
+    await tab(page, 'accounts')
+    await expect(page.locator('#accounts-list li .acct-by')).toHaveText(['added by Wren', 'added by you', 'added by you'])
+    const html = await page.content()
+    for (const s of ['its-own-secret-1', 'given-secret-2', 'older-secret-3']) expect(html).not.toContain(s)
+  } finally { await w.close() }
+})

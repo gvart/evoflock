@@ -38,11 +38,11 @@ function world() {
     if (p.end !== undefined) h(p.end + MIN, 'host-process', { action: 'end', ...base })
     return me
   }
-  const leads = (now: number, o: { baseline?: string[]; baselineAt?: number; ownerUpdates?: number[]; accountWrites?: number[] } = {}): Lead[] => {
+  const leads = (now: number, o: { baseline?: string[]; baselineAt?: number; ownerUpdates?: number[]; accountWrites?: number[]; selfAccountWrites?: number[] } = {}): Lead[] => {
     const all: Event[] = log.since(0, 1e6)
     return findLeads({
       host: all.filter((e) => e.source === 'host'), said: saidFrom(all), spans: spansFrom(all),
-      baseline: new Set(o.baseline ?? []), baselineAt: o.baselineAt ?? null, ownerUpdates: o.ownerUpdates ?? [], accountWrites: o.accountWrites, creatureUid: UID, now,
+      baseline: new Set(o.baseline ?? []), baselineAt: o.baselineAt ?? null, ownerUpdates: o.ownerUpdates ?? [], accountWrites: o.accountWrites, selfAccountWrites: o.selfAccountWrites, creatureUid: UID, now,
     })
   }
   const own = (at: number, units: Record<string, number>, fingerprints: Record<string, string> = {}, manager = 'm0') => h(at, 'host-own-units', { units, fingerprints, manager })
@@ -546,4 +546,16 @@ test('a file lead is timed by its ctime, not the scan: changed in a wake and sca
   wakeOne(w3)
   w3.h(T0 + 14 * MIN, 'host-file', { root: 'home', changes: [at(T0 + 5 * MIN + DAY)], more: 0, capped: [], blind: [] })
   assert.equal(w3.leads(T0 + 90 * MIN)[0].at, T0 + 14 * MIN)
+})
+
+test('an accounts.json change right after Wren saved an account itself is expected, and says so', () => {
+  const w = world()
+  wakeOne(w)
+  w.h(T0 + 30 * MIN, 'host-file', { root: 'home', changes: [fileChange('accounts.json')], more: 0, capped: [], blind: [] })
+  w.h(T0 + 60 * MIN, 'host-file', { root: 'home', changes: [fileChange('accounts.json')], more: 0, capped: [], blind: [] })
+  const leads = w.leads(T0 + 90 * MIN, { selfAccountWrites: [T0 + 29 * MIN] })
+  const a = leads.find((l) => l.at === T0 + 30 * MIN)!
+  assert.equal(a.level, 'expected')
+  assert.ok(a.why.includes('Written by Wren when it saved an account with save_account.'), a.why.join(' '))
+  assert.equal(leads.find((l) => l.at === T0 + 60 * MIN)!.level, 'unmentioned')
 })

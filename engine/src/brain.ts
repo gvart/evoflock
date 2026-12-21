@@ -394,6 +394,11 @@ export class Brain {
     return r?.text ?? null;
   }
 
+  // an event that belongs to no table, such as an account kept by name
+  journalWrite(type: string, wakeId: number | null, payload: Record<string, unknown>): void {
+    this.journal.write(type, wakeId, payload);
+  }
+
   unread(): { id: number; text: string; at: number }[] {
     return this.db
       .prepare("SELECT id, text, at FROM messages WHERE direction = 'in' AND read_at IS NULL ORDER BY id")

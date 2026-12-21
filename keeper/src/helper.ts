@@ -225,7 +225,7 @@ export function handle(cmd: unknown, env: HelperEnv): Result {
       case 'restore': note = restore(env, owner, c.name); break
       case 'settings': settings(env, owner, c.set); break
       case 'settings-get': return settingsGet(env, owner)
-      case 'accounts-add': writeAccounts(env, owner, addAccount(readAccounts(env, owner), c.account)); break
+      case 'accounts-add': writeAccounts(env, owner, addAccount(readAccounts(env, owner), { ...c.account, by: 'maker' })); break
       case 'accounts-remove': writeAccounts(env, owner, removeAccount(readAccounts(env, owner), c.service, c.username)); break
       case 'accounts-get': return { ok: true, accounts: views(readAccounts(env, owner)) }
     }
