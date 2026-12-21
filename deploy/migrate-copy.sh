@@ -22,8 +22,9 @@ node --disable-warning=ExperimentalWarning --input-type=module -e '
   import { DatabaseSync } from "node:sqlite"
   import fs from "node:fs"
   import path from "node:path"
+  import { pathToFileURL } from "node:url"
   const [dir, dbModule] = process.argv.slice(1)
-  const { openBrainDb } = await import(dbModule)
+  const { openBrainDb } = await import(pathToFileURL(dbModule).href)
   const tables = ["wakes", "nodes", "links", "mood", "goals", "identity", "messages", "state"]
   const snapshot = (db) => ({
     version: db.prepare("PRAGMA user_version").get().user_version,
