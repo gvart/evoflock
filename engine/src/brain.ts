@@ -463,6 +463,15 @@ export class Brain {
     return r.c;
   }
 
+  // how long wakes (not sleeps) ran from t to now; a running wake counts up to now
+  runMsSince(t: number): number {
+    const now = this.clock.now();
+    const r = this.db
+      .prepare("SELECT COALESCE(SUM(MIN(COALESCE(ended_at, ?), ?) - MAX(started_at, ?)), 0) AS ms FROM wakes WHERE kind = 'wake' AND COALESCE(ended_at, ?) > ? AND started_at < ?")
+      .get(now, now, t, now, t, now) as Row;
+    return Math.max(0, r.ms);
+  }
+
   // average cost of the last n wakes that had a cost
   avgCost(n: number): number {
     const r = this.db

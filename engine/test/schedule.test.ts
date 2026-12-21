@@ -8,7 +8,7 @@ const ZONE = "Europe/Berlin";
 const w = (start: string, end: string, share = 1): WindowSpec => ({ start, end, share });
 
 test("the default schedule is valid and is share 1 all day", () => {
-  assert.deepEqual(DEFAULT_SCHEDULE, [{ start: "00:00", end: "00:00", share: 1 }]);
+  assert.deepEqual(DEFAULT_SCHEDULE, [{ start: "00:00", end: "00:00", share: 1, maxWakeMinutes: 60 }]);
   assert.equal(validSchedule(DEFAULT_SCHEDULE), null);
   for (let h = 0; h < 24; h++) {
     const now = Date.UTC(2026, 5, 1, h, 7);
@@ -46,9 +46,10 @@ test("a window across midnight applies on both sides", () => {
   assert.equal(validSchedule(s), null);
   // June: Berlin is UTC+2
   const nine = Date.UTC(2026, 5, 2, 7);
-  assert.deepEqual(activeWindow(s, Date.UTC(2026, 5, 1, 21, 30), ZONE), { share: 0.7, endsAt: nine });
-  assert.deepEqual(activeWindow(s, Date.UTC(2026, 5, 2, 1), ZONE), { share: 0.7, endsAt: nine });
-  assert.deepEqual(activeWindow(s, Date.UTC(2026, 5, 2, 10), ZONE), { share: 0.2, endsAt: Date.UTC(2026, 5, 2, 20) });
+  const night = { share: 0.7, startsAt: nine - 11 * HOUR, endsAt: nine, maxWakeMs: null };
+  assert.deepEqual(activeWindow(s, Date.UTC(2026, 5, 1, 21, 30), ZONE), night);
+  assert.deepEqual(activeWindow(s, Date.UTC(2026, 5, 2, 1), ZONE), night);
+  assert.deepEqual(activeWindow(s, Date.UTC(2026, 5, 2, 10), ZONE), { share: 0.2, startsAt: Date.UTC(2026, 5, 2, 7), endsAt: Date.UTC(2026, 5, 2, 20), maxWakeMs: null });
 });
 
 test("a DST change shifts nothing by an hour", () => {
@@ -103,4 +104,33 @@ test("1000 calls stay within a bound scaled to the machine (the old cost was ~1.
   const took = performance.now() - t0;
   const unit = Math.max(before, spin());
   assert.ok(took < 10 * unit, `${took} ms, ${unit} ms per unit`);
+});
+
+test("maxWakeMinutes is optional, whole minutes from 0 to the window's length", () => {
+  const why = "run time per wake must be whole minutes from 0 to the window's length";
+  assert.equal(validSchedule([w("09:00", "17:00"), w("17:00", "09:00")]), null, "a schedule from before still loads");
+  assert.equal(validSchedule([{ ...w("09:00", "17:00"), maxWakeMinutes: 480 }, { ...w("17:00", "09:00"), maxWakeMinutes: 0 }]), null);
+  assert.equal(validSchedule([{ ...w("09:00", "17:00"), maxWakeMinutes: 481 }, w("17:00", "09:00")]), why);
+  assert.equal(validSchedule([{ ...w("09:00", "17:00"), maxWakeMinutes: 30.5 }, w("17:00", "09:00")]), why);
+  assert.equal(validSchedule([{ ...w("09:00", "17:00"), maxWakeMinutes: -1 }, w("17:00", "09:00")]), why);
+  assert.equal(validSchedule([{ ...w("00:00", "00:00"), maxWakeMinutes: 1440 }]), null);
+});
+
+test("activeWindow gives the window's run time per wake", () => {
+  const s = [{ ...w("09:00", "17:00"), maxWakeMinutes: 480 }, w("17:00", "09:00", 0.5)];
+  assert.equal(activeWindow(s, Date.UTC(2026, 5, 1, 10), "UTC").maxWakeMs, 480 * 60_000);
+  assert.equal(activeWindow(s, Date.UTC(2026, 5, 1, 18), "UTC").maxWakeMs, null);
+  assert.equal(activeWindow(DEFAULT_SCHEDULE, Date.UTC(2026, 5, 1, 18), "UTC").maxWakeMs, 60 * 60_000);
+});
+
+test("a config layer keeps maxWakeMinutes", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { loadConfig } = await import("../src/config.ts");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "schedule-"));
+  fs.mkdirSync(path.join(dir, "control"));
+  const s = [{ ...w("09:00", "17:00"), maxWakeMinutes: 480 }, w("17:00", "09:00", 0)];
+  fs.writeFileSync(path.join(dir, "control", "limits.json"), JSON.stringify({ schedule: s }));
+  assert.deepEqual(loadConfig(dir, {}).schedule, s);
 });

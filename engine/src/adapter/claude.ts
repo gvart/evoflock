@@ -52,6 +52,7 @@ function endFromResult(ev: Record<string, any>): ModelEvent {
 export function claudeAdapter(opts: {
   bin: string;
   mcpConfig(wakeId: number): object;
+  settings?(wakeId: number): object; // more settings for a wake, such as hooks
   env: NodeJS.ProcessEnv;
 }): ModelAdapter {
   return {
@@ -68,6 +69,7 @@ export function claudeAdapter(opts: {
         "--model", req.model, "--system-prompt", req.system,
         // a sleep has no tools at all
         ...(req.kind === "sleep" ? ["--tools", ""] : ["--mcp-config", JSON.stringify(opts.mcpConfig(req.wakeId))]),
+        ...(req.kind === "wake" && opts.settings ? ["--settings", JSON.stringify(opts.settings(req.wakeId))] : []),
       ];
       const child = spawn(opts.bin, args, { cwd: req.cwd, env, stdio: ["pipe", "pipe", "pipe"] });
 

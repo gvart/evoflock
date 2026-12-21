@@ -19,7 +19,7 @@ const usage = (five: number, week: number, at = NOW): Usage => ({
 });
 const FAR = NOW + 365 * DAY;
 const ALL_DAY = { share: 1, endsAt: FAR };
-const state = (u: Usage, ownWeek = 0, ownCostUsd = 0, now = NOW): EnergyState => ({ usage: u, ownWeek, ownFive: 0, window: ALL_DAY, ownCostUsd, now });
+const state = (u: Usage, ownWeek = 0, ownRunMs = 0, now = NOW): EnergyState => ({ usage: u, ownWeek, ownFive: 0, window: ALL_DAY, ownRunMs, now });
 
 const info = (five: number, week: number) => ({
   status: "allowed",
@@ -61,14 +61,28 @@ test("a null scale or malformed event gives null", () => {
   assert.equal(parseUsage(badReset, 1, NOW), null);
 });
 
-test("unknown usage is limited by own cost", () => {
-  const s = state(null, 0, 20);
-  assert.equal(energyLevel(s, c), 0);
-  const d = mayWake(s, c);
-  assert.equal(d.ok, false);
-  assert.equal(energyLevel(state(null, 0, 0), c), 100);
-  assert.equal(energyLevel(state(null, 0, 10), c), 50);
-  assert.deepEqual(mayWake(state(null, 0, 0), c), { ok: true });
+test("unknown usage is limited by own wake time against the window's share of its length", () => {
+  // an 8 hour window at share 0.5 allows 4 hours of wakes
+  const win = { share: 0.5, startsAt: NOW - 2 * HOUR, endsAt: NOW + 6 * HOUR, maxWakeMs: null };
+  const run = (ms: number): EnergyState => ({ ...state(null, 0, ms), window: win });
+  assert.equal(energyLevel(run(0), c), 100);
+  assert.equal(energyLevel(run(2 * HOUR), c), 50);
+  assert.equal(energyLevel(run(4 * HOUR), c), 0);
+  assert.deepEqual(mayWake(run(HOUR), c), { ok: true });
+  assert.deepEqual(mayWake(run(4 * HOUR), c), { ok: false, why: "share", retryAt: win.endsAt });
+});
+
+test("a budget in dollars no longer exists: the key is ignored and cost does not lower energy", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "budget-"));
+  fs.mkdirSync(path.join(dir, "control"));
+  fs.writeFileSync(path.join(dir, "control", "limits.json"), JSON.stringify({ weeklyBudgetUsd: 0, weeklyShare: 0.3 }));
+  const cc = loadConfig(dir, {});
+  assert.equal("weeklyBudgetUsd" in cc, false);
+  assert.equal(cc.weeklyShare, 0.3, "the other keys still load");
+  assert.equal(energyLevel(state(null), cc), 100);
 });
 
 test("five-hour use of 0.71 refuses with the five-hour reset as retryAt", () => {
@@ -164,8 +178,8 @@ test("own five-hour use at the share refuses until the earlier of window end and
   const sooner = { share: 0.2, endsAt: NOW + HOUR };
   assert.deepEqual(mayWake({ ...state(usage(0.3, 0.1)), ownFive: 0.2, window: sooner }, c), { ok: false, why: "window", retryAt: NOW + HOUR });
   assert.deepEqual(mayWake({ ...state(usage(0.3, 0.1)), ownFive: 0.19, window: sooner }, c), { ok: true });
-  // unknown usage: only a share of 0 applies
-  assert.deepEqual(mayWake({ ...state(null), ownFive: 0.2, window: sooner }, c), { ok: true });
+  // unknown usage: own five-hour use is not known, only own wake time counts
+  assert.deepEqual(mayWake({ ...state(null), ownFive: 0.2, window: { ...sooner, startsAt: NOW - HOUR } }, c), { ok: true });
 });
 
 test("wake now overrides a share-0 window but not an exhausted one", () => {
@@ -193,4 +207,12 @@ test("fiveDelta follows weekDelta's trust rules on the five-hour window", () => 
   // across a five-hour reset only readings in the current window count
   assert.equal(fiveDelta([five(0.5, NOW - HOUR), five(0.02, NOW, FIVE_END + 5 * HOUR)], null), 0);
   assert.equal(fiveDelta([five(0.02)], five(0.5, NOW - 5 * min, FIVE_END - 5 * HOUR)), 0);
+});
+
+test("a window with no run time per wake refuses like a share of 0", () => {
+  const end = NOW + 2 * HOUR;
+  const none = { share: 1, endsAt: end, maxWakeMs: 0 };
+  assert.deepEqual(mayWake({ ...state(usage(0.1, 0.1)), window: none }, c), { ok: false, why: "window", retryAt: end });
+  assert.deepEqual(mayWake({ ...state(null), window: none }, c), { ok: false, why: "window", retryAt: end });
+  assert.deepEqual(mayWake({ ...state(null), window: none }, c, { force: true }), { ok: true });
 });

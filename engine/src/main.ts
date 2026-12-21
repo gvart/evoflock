@@ -13,7 +13,7 @@ import { claudeAdapter } from "./adapter/claude.ts";
 import type { ModelAdapter, ModelEvent } from "./adapter/types.ts";
 import { detectBody } from "./hardware.ts";
 import { startFace } from "./face/server.ts";
-import { Life } from "./life.ts";
+import { Life, WAKE_END_FILE } from "./life.ts";
 import { engineHead, healthWatch, keepGood } from "./keep.ts";
 
 const MIN = 60_000;
@@ -56,6 +56,8 @@ function demoAdapter(): ModelAdapter {
 }
 
 const selfToolsPath = path.join(engineDir, "src", "selftools.ts");
+const nudgePath = path.join(engineDir, "src", "nudge.ts");
+const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 const adapter: ModelAdapter =
   process.env.CREATURE_FAKE === "1"
     ? demoAdapter()
@@ -65,6 +67,12 @@ const adapter: ModelAdapter =
         mcpConfig: (wakeId) => ({
           mcpServers: {
             self: { command: process.execPath, args: [selfToolsPath], env: { CREATURE_DATA: dataDir, CREATURE_WAKE_ID: String(wakeId) } },
+          },
+        }),
+        // after each tool call: a reminder when the wake is near its end
+        settings: () => ({
+          hooks: {
+            PostToolUse: [{ matcher: "", hooks: [{ type: "command", command: [process.execPath, nudgePath, path.join(dataDir, WAKE_END_FILE)].map(quote).join(" ") }] }],
           },
         }),
       });

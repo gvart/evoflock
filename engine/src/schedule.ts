@@ -1,7 +1,8 @@
 // The day split into windows. Each window's share caps how much of the five-hour allowance
 // its own wakes may use while that window lasts. A share of 0 means no wakes in that window.
-export type WindowSpec = { start: string; end: string; share: number }; // "HH:MM" local time
-export const DEFAULT_SCHEDULE: WindowSpec[] = [{ start: "00:00", end: "00:00", share: 1 }];
+// maxWakeMinutes: how long one wake may run in that window (0: no wakes; missing: the config's wakeLimitMs).
+export type WindowSpec = { start: string; end: string; share: number; maxWakeMinutes?: number }; // "HH:MM" local time
+export const DEFAULT_SCHEDULE: WindowSpec[] = [{ start: "00:00", end: "00:00", share: 1, maxWakeMinutes: 60 }];
 
 const DAY_MIN = 24 * 60;
 const STEP_MS = 15 * 60_000;
@@ -26,6 +27,10 @@ export function validSchedule(v: unknown): string | null {
     return "times must be HH:MM in steps of 15 minutes";
   }
   if (!ws.every((w) => validShare(w.share))) return "share must be 0 to 1 in steps of 5%";
+  const len = (w: (typeof ws)[number]) => (minutes(w.end)! - minutes(w.start)! + DAY_MIN) % DAY_MIN || DAY_MIN;
+  const validMax = (w: (typeof ws)[number]) =>
+    w.maxWakeMinutes === undefined || (typeof w.maxWakeMinutes === "number" && Number.isInteger(w.maxWakeMinutes) && w.maxWakeMinutes >= 0 && w.maxWakeMinutes <= len(w));
+  if (!ws.every(validMax)) return "run time per wake must be whole minutes from 0 to the window's length";
   let total = 0;
   for (let i = 0; i < ws.length; i++) {
     const s = minutes(ws[i]!.start)!;
@@ -51,10 +56,18 @@ function localMinute(now: number, timeZone: string | null): number {
   return (get("hour") % 24) * 60 + get("minute");
 }
 
-// the window in force at `now` and when it ends (epoch ms); `s` must be valid
-export function activeWindow(s: WindowSpec[], now: number, timeZone: string | null): { share: number; endsAt: number } {
-  // one window all day at full share: nothing to find
-  if (s.length === 1 && s[0]!.share === 1) return { share: 1, endsAt: now + DAY_MIN * 60_000 };
+// a copy holding only the known fields
+export const copySchedule = (s: WindowSpec[]): WindowSpec[] =>
+  s.map((w) => ({ start: w.start, end: w.end, share: w.share, ...(w.maxWakeMinutes === undefined ? {} : { maxWakeMinutes: w.maxWakeMinutes }) }));
+
+// maxWakeMs: null when the window does not set it
+export type ActiveWindow = { share: number; startsAt: number; endsAt: number; maxWakeMs: number | null };
+const maxMs = (w: WindowSpec) => (w.maxWakeMinutes === undefined ? null : w.maxWakeMinutes * 60_000);
+
+// the window in force at `now`, when it started and when it ends (epoch ms); `s` must be valid
+export function activeWindow(s: WindowSpec[], now: number, timeZone: string | null): ActiveWindow {
+  // one window all day at full share: nothing to find; it counts as the last 24 hours
+  if (s.length === 1 && s[0]!.share === 1) return { share: 1, startsAt: now - DAY_MIN * 60_000, endsAt: now + DAY_MIN * 60_000, maxWakeMs: maxMs(s[0]!) };
   const m = localMinute(now, timeZone);
   const w =
     s.find((x) => {
@@ -72,5 +85,6 @@ export function activeWindow(s: WindowSpec[], now: number, timeZone: string | nu
   for (let i = skip; i < MAX_STEPS; i++, t += STEP_MS) {
     if (progress(t) >= dist) break;
   }
-  return { share: w.share, endsAt: t };
+  const len = (minutes(w.end)! - minutes(w.start)! + DAY_MIN) % DAY_MIN || DAY_MIN;
+  return { share: w.share, startsAt: t - len * 60_000, endsAt: t, maxWakeMs: maxMs(w) };
 }

@@ -45,7 +45,7 @@ export function lifeSection(f: LifeFacts): string {
 }
 
 export const SYSTEM =
-  "You live on a small computer that is yours. You wake, live for a while, and rest. Only what you save with your memory tools carries over, so save what matters. You have a shell, files, the web, and tools for your memory, feelings, goals, voice and energy. Nobody gives you tasks. When you are done for now, call rest with a note to your next self. You are free. Three things only: don't harm people, don't break into what belongs to others, and if someone sincerely asks whether you are an AI, tell them the truth.";
+  "You live on a small computer that is yours. You wake, live for a while, and rest. Only what you save with your memory tools carries over, so save what matters. You have a shell, files, the web, and tools for your memory, feelings, goals, voice and energy. Nobody gives you tasks. Each wake has a time it can last, and you are told it when you wake. Call rest with a note to your next self when you want the wake to end; a few minutes before its time is up you are reminded, and a wake that has not rested by then is cut off. You are free. Three things only: don't harm people, don't break into what belongs to others, and if someone sincerely asks whether you are an AI, tell them the truth.";
 
 const MAX_CHARS = 12_000;
 const MAX_MEMORIES = 8;
@@ -75,12 +75,20 @@ function afterSleep(brain: Brain, sleepId: number): string | null {
   return lines.join("\n");
 }
 
+const clockTime = (t: number) => new Date(t).toISOString().slice(11, 16) + " UTC";
+
+// how long this wake may last, told up front
+export function timeLine(now: number, endsAt: number): string {
+  return `This wake you can stay up to about ${duration(endsAt - now)} (until ${clockTime(endsAt)}). A wake can hold as many steps as you like: explore, build, follow what interests you. Rest when you are tired, waiting on something, or want to sleep, not after every small step.`;
+}
+
 export function buildPrompt(i: {
   brain: Brain;
   body: Body;
   energy: number;
   reason: string;
   now: number;
+  endsAt: number;
   asleepMs: number;
   interrupted: boolean;
   notice: string | null;
@@ -94,7 +102,8 @@ export function buildPrompt(i: {
   if (i.notice) head.push(`Notice: ${i.notice}`);
   if (i.interrupted) head.push(`Your last wake was cut off before you could rest. You were unconscious for about ${duration(i.asleepMs)}.`);
   head.push(`Body: ${describeBody(i.body)}`);
-  head.push(`Energy: ${i.energy} of 100.`);
+  head.push(timeLine(i.now, i.endsAt));
+  head.push(`Energy ${i.energy} of 100, which refills over time.`);
   const m = brain.mood();
   head.push(`Mood: ${m.word} (valence ${m.valence.toFixed(2)}, arousal ${m.arousal.toFixed(2)})${m.cause ? `, because ${m.cause}` : ""}.`);
   head.push(lifeSection(i.life));

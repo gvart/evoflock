@@ -15,7 +15,7 @@ import { energyLevel, fiveDelta, mayWake, parseUsage, weekDelta } from "./energy
 import { activeWindow } from "./schedule.ts";
 import type { EnergyState, Usage } from "./energy.ts";
 import { BIRTH } from "./birth.ts";
-import { SYSTEM, buildPrompt } from "./context.ts";
+import { SYSTEM, buildPrompt, timeLine } from "./context.ts";
 import type { LifeFacts } from "./context.ts";
 import { accountNames } from "./accounts.ts";
 import { decay } from "./forget.ts";
@@ -33,12 +33,21 @@ const MIN_GUESS_USD = 0.05;
 const SLEPT = "I slept.";
 const MAX_SLEEP_OUTPUT = 20_000;
 const RESTART_FRESH_MS = 5 * MIN;
+const ENDING_GRACE_MS = 3 * MIN; // time given to rest once energy runs out mid-wake
+const CONTINUE_MS = MIN; // a wake that ended by itself, did something and did not rest, goes on this soon
+export const WAKE_END_FILE = "wake-end.json"; // in the data folder: when the running wake ends
 
 type End = Extract<ModelEvent, { type: "end" }>;
 type AbortWhy = "limit" | "pause" | "stop";
 type Dreaming = { material: Material; energy: number; text: string[] };
 type SleepStatus = "applied" | "invalid" | "failed" | "skipped";
-type Running = { sleep: Dreaming | null; id: number; startedAt: number; ctrl: AbortController; why: AbortWhy | null; abortedAt: number; abandoned: boolean; events: number; spoke: boolean; done: Promise<void>; restart?: boolean };
+type Running = {
+  sleep: Dreaming | null; id: number; startedAt: number; ctrl: AbortController; why: AbortWhy | null; abortedAt: number; abandoned: boolean; events: number; spoke: boolean; done: Promise<void>; restart?: boolean;
+  endsAt: number; // a wake is stopped here; pulled in when energy runs out
+  forced: boolean; // wake-now: energy does not stop it
+  readings: Usage[];
+  ending: string | null; // why it was told to end early
+};
 
 export type LifeDeps = {
   brain: Brain;
@@ -171,7 +180,20 @@ export class Life {
         return;
       }
       if (pause) this.abort("pause");
-      else if (now - this.running.startedAt > c.wakeLimitMs) this.abort("limit");
+      else if (r.sleep) {
+        if (now - r.startedAt > c.wakeLimitMs) this.abort("limit");
+      } else {
+        if (!r.forced && !r.ending) {
+          const why = this.outOfEnergy(r, now, c);
+          if (why) {
+            r.ending = why;
+            r.endsAt = Math.min(r.endsAt, now + ENDING_GRACE_MS);
+            this.writeEnd(r, c);
+            journal.write("wake-ending", r.id, { why, endsAt: r.endsAt });
+          }
+        }
+        if (now >= r.endsAt) this.abort("limit");
+      }
       return;
     }
     if (pause) return this.decide("paused");
@@ -184,7 +206,7 @@ export class Life {
     }
     if (now < this.limitUntil) return this.decide("limit", "out of usage", this.limitUntil);
     const win = activeWindow(c.schedule, now, c.timeZone);
-    if (win.share === 0 && !wakeNow) return this.decide("waiting", "window", win.endsAt);
+    if ((win.share === 0 || win.maxWakeMs === 0) && !wakeNow) return this.decide("waiting", "window", win.endsAt);
 
     const last = brain.lastWakes(1)[0];
     let reason: string | null = null;
@@ -236,11 +258,12 @@ export class Life {
     const lastWake = last?.kind === "wake" ? last : (this.d.brain.lastWakes(1, "wake")[0] ?? null);
     const model = lastWake?.deepNext && energy >= 50 ? c.models.deep : c.models.routine;
     const w = brain.startWake(reason, model);
+    const endsAt = this.wakeEnd(now, c, reason === "wake-now", last);
     let prompt: string;
     let unreadIds: number[] = [];
     if (!last || brain.state("born") !== "1") {
       // the birth text stays until a wake has really happened
-      prompt = `${BIRTH}\n\n${describeBody(body)}`;
+      prompt = `${BIRTH}\n\n${describeBody(body)}\n\n${timeLine(now, endsAt)}`;
     } else {
       const noticeFile = path.join(ctl, "notice.json");
       let notice: string | null = null;
@@ -250,7 +273,7 @@ export class Life {
       const interrupted = last.status === "interrupted" && last.kind === "wake";
       const asleepMs = interrupted && this.outMs !== null ? this.outMs : now - (last.endedAt ?? last.startedAt);
       unreadIds = brain.unread().map((m) => m.id);
-      prompt = buildPrompt({ brain, body, energy, reason, now, asleepMs, interrupted, notice, wakeId: w.id, life: this.lifeFacts(c, ctl, w.id) });
+      prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, asleepMs, interrupted, notice, wakeId: w.id, life: this.lifeFacts(c, ctl, w.id) });
       fs.rmSync(noticeFile, { force: true });
       this.outMs = null;
     }
@@ -260,9 +283,46 @@ export class Life {
     this.face("awake", "waking");
     fs.mkdirSync(c.homeDir, { recursive: true });
     const ctrl = new AbortController();
-    const r: Running = { sleep: null, id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve() };
+    const r: Running = { sleep: null, id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve(), endsAt, forced: reason === "wake-now", readings: [], ending: null };
     this.running = r;
+    this.writeEnd(r, c);
     r.done = this.live(r, { kind: "wake", wakeId: w.id, model, system: SYSTEM, prompt, cwd: c.homeDir });
+  }
+
+  // when a wake starting now must end: the window's run time per wake, never past the window's end.
+  // A wake-now in a window that allows no wakes gets the fallback limit. A wake that goes on after
+  // one that ended by itself keeps that one's end.
+  private wakeEnd(now: number, c: Config, forced: boolean, last: Wake | null): number {
+    const win = activeWindow(c.schedule, now, c.timeZone);
+    let end = forced && (win.share === 0 || win.maxWakeMs === 0) ? now + c.wakeLimitMs : Math.min(now + (win.maxWakeMs ?? c.wakeLimitMs), win.endsAt);
+    const [id, at] = (this.d.brain.state("continueUntil") ?? "").split(":").map(Number);
+    if (last && last.id === id && last.status === "unfinished" && at! > now) end = Math.min(end, at!);
+    return end;
+  }
+
+  private endFile(c: Config): string {
+    return path.join(c.dataDir, WAKE_END_FILE);
+  }
+
+  // read by the tool hook, so the wake is told before its time is up
+  private writeEnd(r: Running, c: Config): void {
+    try {
+      fs.writeFileSync(this.endFile(c), JSON.stringify({ wakeId: r.id, endsAt: r.endsAt, why: r.ending }));
+    } catch (e) {
+      this.d.journal.write("wake-end-error", r.id, { error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  // why the running wake must end early: the share or a reserve, judged on what it has used so far
+  private outOfEnergy(r: Running, now: number, c: Config): string | null {
+    const p = this.provisional(r.readings);
+    const latest = p.latest ?? readUsage(this.d.brain.state("usage"));
+    const win = activeWindow(c.schedule, now, c.timeZone);
+    const es: EnergyState = { usage: latest, ownWeek: p.ownWeek, ownFive: p.ownFive, window: win, ownRunMs: this.d.brain.runMsSince(win.startsAt), now };
+    const may = mayWake(es, c);
+    // pacing only delays the next wake; a closed window is handled by the wake's end
+    if (may.ok || may.why === "pace" || (may.why === "window" && (win.share === 0 || win.maxWakeMs === 0))) return null;
+    return may.why;
   }
 
   private lifeFacts(c: Config, ctl: string, wakeId: number): LifeFacts {
@@ -330,7 +390,7 @@ export class Life {
       this.face("asleep", "", null, dreamFragments(material));
       fs.mkdirSync(c.homeDir, { recursive: true });
       const ctrl = new AbortController();
-      const r: Running = { sleep: { material, energy, text: [] }, id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve() };
+      const r: Running = { sleep: { material, energy, text: [] }, id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve(), endsAt: now + c.wakeLimitMs, forced: false, readings: [], ending: null };
       this.running = r;
       r.done = this.live(r, { kind: "sleep", wakeId: w.id, model: w.model, system: SLEEP_SYSTEM, prompt: sleepPrompt(material), cwd: c.homeDir });
     } catch (e) {
@@ -412,7 +472,7 @@ export class Life {
 
   private async live(r: Running, req: WakeRequest) {
     const { journal, clock } = this.d;
-    const readings: Usage[] = [];
+    const readings = r.readings;
     let end: End = { type: "end", reason: "error", costUsd: 0, detail: "no end event" };
     let saying: string | null = null;
     try {
@@ -442,6 +502,7 @@ export class Life {
       this.safeFinish(r, end, readings);
     } finally {
       if (this.running === r) this.running = null;
+      if (!r.sleep) fs.rmSync(this.endFile(this.d.config()), { force: true });
     }
     // only once nothing is running, so the stop it leads to aborts no wake
     if (r.restart) this.d.onRestart?.();
@@ -485,13 +546,18 @@ export class Life {
     const cur = brain.wakeById(r.id);
     const rested = !!cur?.note;
     let status: Wake["status"];
-    if (r.why) status = "interrupted";
+    // a wake that rested before its time ran out was not cut off
+    if (r.why === "limit" && rested) status = "rested";
+    else if (r.why) status = "interrupted";
     else if (end.reason === "limit") status = "limit";
     else if (end.reason === "auth" || end.reason === "error") status = "error";
     else if (end.reason === "aborted") status = "interrupted";
     else status = rested ? "rested" : "unfinished";
 
-    const next = this.afterEnd(status, end, latest, now) ?? now + this.interval(c);
+    // a wake that ended by itself after doing something, without resting, goes on soon, in the same time
+    const goesOn = status === "unfinished" && r.spoke && r.endsAt > now + CONTINUE_MS;
+    if (goesOn) brain.setState("continueUntil", `${r.id}:${r.endsAt}`);
+    const next = this.afterEnd(status, end, latest, now) ?? (goesOn ? now + CONTINUE_MS : now + this.interval(c));
     // rest without chosen minutes: the engine picks the interval, scaled by arousal
     if (rested && status === "rested" && cur && brain.state("restChoseMinutes") === `${r.id}:0`) {
       brain.rest(r.id, { note: cur.note!, nextWakeAt: next, deepNext: cur.deepNext });
@@ -514,6 +580,16 @@ export class Life {
   // energy bookkeeping for the readings a wake or sleep saw
   private account(readings: Usage[]): { delta: number; latest: NonNullable<Usage> | null } {
     const { brain } = this.d;
+    const p = this.provisional(readings);
+    if (p.latest) brain.setState("usage", JSON.stringify(p.latest));
+    brain.setState("ownWeek", String(p.ownWeek));
+    brain.setState("ownFive", String(p.ownFive));
+    return { delta: p.delta, latest: p.latest };
+  }
+
+  // own use with the readings counted, without keeping it
+  private provisional(readings: Usage[]): { delta: number; latest: NonNullable<Usage> | null; ownWeek: number; ownFive: number } {
+    const { brain } = this.d;
     const lastKnown = readUsage(brain.state("usage"));
     const delta = weekDelta(readings, lastKnown);
     const latest = readings.filter((u): u is NonNullable<Usage> => u !== null).at(-1) ?? null;
@@ -522,13 +598,8 @@ export class Life {
     if (latest) {
       if (lastKnown && lastKnown.week.resetsAt !== latest.week.resetsAt) ownWeek = 0;
       if (lastKnown && lastKnown.fiveHour.resetsAt !== latest.fiveHour.resetsAt) ownFive = 0;
-      brain.setState("usage", JSON.stringify(latest));
     } else if (lastKnown && lastKnown.fiveHour.resetsAt <= this.d.clock.now()) ownFive = 0;
-    ownWeek += delta;
-    ownFive += fiveDelta(readings, lastKnown);
-    brain.setState("ownWeek", String(ownWeek));
-    brain.setState("ownFive", String(ownFive));
-    return { delta, latest };
+    return { delta, latest, ownWeek: ownWeek + delta, ownFive: ownFive + fiveDelta(readings, lastKnown) };
   }
 
   // limit backoff and cant-think after a wake or sleep ends; returns when the limit lifts, if limited
@@ -659,12 +730,13 @@ export class Life {
   private energyState(now: number, c: Config): EnergyState {
     const { brain } = this.d;
     const usage = readUsage(brain.state("usage"));
+    const window = activeWindow(c.schedule, now, c.timeZone);
     return {
       usage,
       ownWeek: num(brain.state("ownWeek")),
       ownFive: num(brain.state("ownFive")),
-      window: activeWindow(c.schedule, now, c.timeZone),
-      ownCostUsd: num(brain.state("ownCostUsd")),
+      window,
+      ownRunMs: brain.runMsSince(window.startsAt),
       now,
     };
   }
