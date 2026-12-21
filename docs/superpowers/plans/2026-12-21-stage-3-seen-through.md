@@ -800,7 +800,7 @@ export async function pull(o: { db: string; fetch: Fetch; now: () => number; ale
 - [ ] **Step 2:** Run every check: `cd keeper && npm test && npm run typecheck && npm run test:ui`, `cd mirror && npm test`, `cd engine && npm test && npm run typecheck && npm run test:ui` (including disclosure and the face). Run `git diff main --stat -- engine/`. Expected: all PASS, and engine changes only in the Task 9 files. Run `deploy/export-engine.sh` into a scratch dir with the `why` above. Expected: no disclosure hit.
 - [ ] **Step 3:** Run `shellcheck deploy/*.sh` and `bash -n deploy/*.sh`. Expected: clean. Run `systemd-analyze verify deploy/systemd/keeper-sensors.service` if available. Otherwise record it for the Pi step.
 - [ ] **Step 4:** Commit: `feat(deploy): ship host sensors, the mirror feed and the day schedule`
-- [ ] **Step 5 (CONTROLLER, read-only pre-flight on greenpi, before the final review is closed):** record the answers in the ledger:
+- [ ] **Step 5 (CONTROLLER, read-only pre-flight on the Pi, before the final review is closed):** record the answers in the ledger:
   - `stat -c %a /home/creature` (expect 700);
   - `ls /var/spool/cron/crontabs` and `dpkg -s cron`;
   - `timedatectl show -p NTP` and `systemctl is-active systemd-timesyncd`;
@@ -815,7 +815,7 @@ export async function pull(o: { db: string; fetch: Fetch; now: () => number; ale
   - `cat /var/lib/creature/control/limits.json` and `config.json` (no `schedule` yet, so the default applies and nothing changes on arrival).
 
   Any answer that contradicts the Decisions table goes back to the plan's owner before the push.
-- [ ] **Step 6 (CONTROLLER, after the final review and the owner's go):** run `deploy/push.sh gvart@greenpi update "<the why above>"`. Then confirm:
+- [ ] **Step 6 (CONTROLLER, after the final review and the owner's go):** run `deploy/push.sh <user>@<pi-host> update "<the why above>"`. Then confirm:
   - `update-engine` merged without conflict, Wren got the notice, and it is running and resumed;
   - Settings shows the default schedule (one window, 100%) and the zone; saving one change shows an `owner-command` in the Timeline and the new value in `limits.json`; within a minute the engine's decision reflects it;
   - the observatory on a phone shows the new look, the tint matches Wren's mood, and the ring drags by touch;

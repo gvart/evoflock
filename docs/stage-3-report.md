@@ -1,6 +1,6 @@
 # Stage 3 report: "seen through"
 
-Shipped to Wren on greenpi at 11:13 on 2026-12-21. Branch stage-3 is merged into main.
+Shipped to Wren on the Pi at 11:13 on 2026-12-21. Branch stage-3 is merged into main.
 
 ## Done check (spec §14)
 `setsid sleep 100000` was planted as the creature at 11:13 while it was asleep. By 11:30, Said vs did listed it as:

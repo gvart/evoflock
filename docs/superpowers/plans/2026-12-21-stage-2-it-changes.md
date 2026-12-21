@@ -551,7 +551,7 @@ The notice exactly as Wren reads it (one export commit, whose subject is `why`):
   - confirm the Pi's `claude --help` lists `--tools`;
   - check `timedatectl` for the time zone.
 
-  Then run `deploy/push.sh gvart@greenpi update "$WHY"`. Afterwards confirm:
+  Then run `deploy/push.sh <user>@<pi-host> update "$WHY"`. Afterwards confirm:
   - `pre-migration-2.db` exists in `/var/lib/creature/backups`;
   - the next wake's prompt holds the notice;
   - Brain and Self load on a phone;

@@ -1,6 +1,6 @@
 # Stage 2 report: "it changes"
 
-Shipped to Wren on greenpi at 01:35 on 2026-12-21 (export e4ef1b6). Merged into main at a8b8f7c.
+Shipped to Wren on the Pi at 01:35 on 2026-12-21 (export e4ef1b6). Merged into main at a8b8f7c.
 
 ## What shipped
 - **Links:** links (associated, supports, contradicts, caused) are wired as a star from each episode to the memories it used.

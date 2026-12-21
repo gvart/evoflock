@@ -1,6 +1,6 @@
 # Stage 4 report: "it's free"
 
-Deployed to Wren on greenpi on 2026-12-21: the engine at 12:45, and a keeper-only follow-up at about 13:30. Branch stage-4 is merged into main.
+Deployed to Wren on the Pi on 2026-12-21: the engine at 12:45, and a keeper-only follow-up at about 13:30. Branch stage-4 is merged into main.
 
 ## What shipped
 - **Its own face.** `~/face/index.html` and its files are served in place of the plain face. If nothing holds the `/state` stream for 5 minutes, the plain face comes back and the next wake is told. Paths are kept inside `~/face`, including through symlinks, and a half-written file never crashes the engine.
