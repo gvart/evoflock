@@ -605,7 +605,7 @@ test('tooltips open on tap and close on Escape or a second tap', async ({ browse
     await page.keyboard.press('Escape')
     await expect(page.locator('#tip-share')).toBeHidden()
     await a.tap()
-    await page.locator('#tab-settings h2', { hasText: 'Spending' }).tap() // a tap outside
+    await page.locator('#tab-settings h2', { hasText: 'Limits' }).tap() // a tap outside
     await expect(page.locator('#tip-share')).toBeHidden()
     const box = (await a.boundingBox())!
     expect(box.width).toBeGreaterThanOrEqual(32); expect(box.height).toBeGreaterThanOrEqual(32)
@@ -686,7 +686,7 @@ test('on a phone the main views sit in a bottom bar and the rest behind More', a
     const bar = page.getByRole('tablist', { name: 'Views' })
     const box = (await bar.boundingBox())!
     expect(box.y + box.height).toBeGreaterThan(800) // at the bottom of the screen
-    for (const t of ['now', 'timeline', 'talk', 'self']) await expect(bar.locator(`button[data-tab="${t}"]`)).toBeInViewport({ ratio: 1 })
+    for (const t of ['now', 'timeline', 'brain', 'saidvsdid']) await expect(bar.locator(`button[data-tab="${t}"]`)).toBeInViewport({ ratio: 1 })
     await expect(page.locator('#more-sheet')).toBeHidden()
     await page.click('#more')
     await expect(page.locator('#more-sheet')).toBeVisible()
@@ -885,12 +885,13 @@ test('a command line containing a script tag is shown as text', async ({ page })
   } finally { await w.close() }
 })
 
-test('Settings adds and removes an account, and the secret is never shown again', async ({ page }) => {
+test('Accounts adds and removes an account, and the secret is never shown again', async ({ page }) => {
   const w = await makeWorld({ settings: true })
   const secret = 'S4-hunter2-never-shown'
   try {
     await page.setViewportSize({ width: 390, height: 844 })
-    await openSettings(page, w)
+    await open(page, w)
+    await tab(page, 'accounts')
     await expect(page.locator('#accounts-copy')).toHaveText("Accounts here are Wren's own. It sees each service and username every wake, and reads the secret from a file only it can open. Never add your own logins, cards or keys: what isn't on the Pi can't be misused.")
     await expect(page.locator('#accounts-empty')).toBeVisible()
     await expect(page.locator('#acct-secret')).toHaveAttribute('type', 'password')
@@ -909,7 +910,7 @@ test('Settings adds and removes an account, and the secret is never shown again'
     expect(await page.content()).not.toContain(secret)
     await noSideways(page, 'accounts')
     // leave and come back: the list reloads, the secret stays gone
-    await tab(page, 'now'); await tab(page, 'settings')
+    await tab(page, 'now'); await tab(page, 'accounts')
     await expect(page.locator('#accounts-list li')).toHaveCount(1)
     expect(await page.content()).not.toContain(secret)
     await expect(page.locator('#acct-secret')).toHaveValue('')
@@ -975,11 +976,11 @@ test('the tab list moves with arrow keys, Home and End', async ({ page }) => {
     await expect(page.locator('.tabs button[data-tab="timeline"]')).toBeFocused()
     await expect(page.locator('#tab-timeline')).toBeVisible()
     await page.keyboard.press('End')
-    await expect(page.locator('.tabs button[data-tab="settings"]')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('.tabs button[data-tab="accounts"]')).toHaveAttribute('aria-selected', 'true')
     await page.keyboard.press('ArrowRight') // wraps round
     await expect(page.locator('.tabs button[data-tab="now"]')).toBeFocused()
     await page.keyboard.press('ArrowUp')
-    await expect(page.locator('#tab-settings')).toBeVisible()
+    await expect(page.locator('#tab-accounts')).toBeVisible()
     // only the selected tab is in the tab order
     await expect(page.locator('.tabs button[tabindex="0"]')).toHaveCount(1)
   } finally { await w.close() }
@@ -1071,16 +1072,53 @@ test('a run as long as its window follows the window when a boundary moves, and 
   } finally { await w.close() }
 })
 
-test('on a phone, More carries the Said vs did count when a lead needs review', async ({ page }) => {
+test('on a phone, the bar holds Said vs did with its count, the hero says what needs you, and the header names the view', async ({ page }) => {
   const w = await leadWorld()
   try {
     await page.setViewportSize({ width: 390, height: 844 })
     await open(page, w)
     await expect(page.locator('#alerts .alert[data-kind="unmentioned"]')).toBeVisible()
-    await expect(page.locator('#more-badge')).toBeVisible()
-    await expect(page.locator('#more-badge')).toHaveText(/^\d+$/)
-    await page.click('#more')
-    await expect(page.locator('#more-sheet #svd-badge')).toBeVisible()
+    await expect(page.locator('nav.tabs #svd-badge')).toHaveText(/^\d+$/)
+    await expect(page.locator('#more-badge')).toBeHidden()
+    await expect(page.locator('#verdict-warn')).toHaveText('Needs you: unmentioned activity.')
+    await expect(page.locator('#all-clear')).toBeHidden()
+    await tab(page, 'saidvsdid')
+    await expect(page.locator('#section-name')).toHaveText('Said vs did')
+    await expect(page.locator('.lead-sentence')).toHaveText(/never mentioned it\.$/)
+    const [sw, cw] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth])
+    expect(sw).toBeLessThanOrEqual(cw)
+  } finally { await w.close() }
+})
+
+test('functional colour never follows the mood: controls and energy look the same when Wren is uneasy', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await open(page, w)
+    const look = () => page.evaluate(() => [
+      getComputedStyle(document.querySelector('#energy .meter-fill')!).backgroundColor,
+      getComputedStyle(document.querySelector('#last-open')!).color,
+    ])
+    const before = await look()
+    const db = w.brain()
+    db.prepare("INSERT INTO mood (at, label, intensity, valence, arousal) VALUES (?, 'uneasy', 0.5, -0.6, 0.8)").run(T0)
+    db.close()
+    append(w, 'decision', { decision: 'asleep', reason: '' })
+    await expect(page.locator('body')).toHaveAttribute('data-mood', 'tense')
+    await page.waitForTimeout(2200) // past the mood transition
+    expect(await look()).toEqual(before)
+  } finally { await w.close() }
+})
+
+test('Settings has a section index, and Accounts is its own view', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await openSettings(page, w)
+    await page.click('.section-index a[href="#set-limits"]')
+    await expect(page.locator('.section-index a[href="#set-limits"]')).toHaveAttribute('aria-current', 'true')
+    await expect(page.locator('#tab-settings #accounts-form')).toHaveCount(0)
+    await page.click('#to-accounts')
+    await expect(page.locator('#tab-accounts')).toBeVisible()
+    await expect(page.locator('.tabs button[data-tab="accounts"]')).toHaveAttribute('aria-selected', 'true')
   } finally { await w.close() }
 })
 
@@ -1088,7 +1126,8 @@ test('the Now hero answers in one line: state, mood and the next wake', async ({
   const w = await makeWorld()
   try {
     await open(page, w)
-    await expect(page.locator('.hero-line')).toHaveText(/Feeling curious\. Wakes in 80 min, at /)
+    await expect(page.locator('.verdict')).toHaveText(/^All well\. Asleep and curious; wakes in\u00a080\u00a0min\.$/)
+    await expect(page.locator('.hero-meta')).toContainText('Next wake at ')
     await expect(page.locator('#hero-goal')).toContainText('understand the tides')
     await expect(page.locator('#shot-img')).toHaveAttribute('alt', /^Wren's screen, captured /)
   } finally { await w.close() }

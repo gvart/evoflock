@@ -5,7 +5,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { makeWorld, PASSWORD, seedLeads, CREATURE_UID, type World } from './fixtures/seed.ts'
 
 const DIR = 'test-results/ui-shots'
-const TABS = ['now', 'timeline', 'talk', 'brain', 'self', 'origins', 'saidvsdid', 'controls', 'settings']
+const TABS = ['now', 'timeline', 'talk', 'brain', 'self', 'origins', 'saidvsdid', 'controls', 'settings', 'accounts']
 const SIZES = { desktop: { width: 1366, height: 900 }, phone: { width: 390, height: 844 } }
 
 async function open(page: Page, w: World): Promise<string[]> {
@@ -91,7 +91,7 @@ test('each mood band keeps the page legible, with its word and tint from the sam
   const page = await ctx.newPage()
   const BANDS: [string, string, number | null, number | null][] = [
     ['bright', 'delighted', 0.7, 0.8], ['content', 'content', 0.6, 0.2], ['calm', 'calm', 0, 0.3],
-    ['tense', 'uneasy', -0.6, 0.7], ['low', 'flat', -0.6, 0.2], ['unknown', 'Mood unknown', null, null],
+    ['tense', 'uneasy', -0.6, 0.7], ['low', 'flat', -0.6, 0.2], ['unknown', 'mood unknown', null, null],
   ]
   const seen = new Set<string>()
   try {
