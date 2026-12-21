@@ -1149,7 +1149,7 @@ test('week lists the last seven days of wakes and sleeps, oldest first, and need
     assert.equal(r.brain, 'ok')
     assert.deepEqual(r.wakes.map((x: any) => x.id), [1, 2, 4, 3])
     assert.equal(r.wakes.find((x: any) => x.id === 4).kind, 'sleep')
-    assert.deepEqual(Object.keys(r.wakes[0]).sort(), ['costUsd', 'endedAt', 'id', 'kind', 'note', 'reason', 'startedAt', 'status'])
+    assert.deepEqual(Object.keys(r.wakes[0]).sort(), ['costUsd', 'endedAt', 'id', 'kind', 'note', 'reason', 'startedAt', 'status', 'title'])
   } finally { await w.close() }
 })
 

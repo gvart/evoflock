@@ -236,6 +236,15 @@ export function goalsWithSteps(db: DatabaseSync, limit: number): GoalView[] {
 }
 
 /** A v2 brain's wakes have no kind: every row is a wake. */
+const hasTitle = (db: DatabaseSync) => (db.prepare("SELECT count(*) AS n FROM pragma_table_info('wakes') WHERE name = 'title'").get() as { n: number }).n === 1
+const TITLE_CHARS = 60
+/** A wake's title: the one it gave when it rested, or the first line of its note. */
+export function titleOf(title: unknown, note: unknown): string | null {
+  if (typeof title === 'string' && title.trim()) return title.trim()
+  const line = typeof note === 'string' ? note.trim().split('\n')[0]!.trim() : ''
+  if (!line) return null
+  return line.length > TITLE_CHARS ? line.slice(0, TITLE_CHARS - 1).trimEnd() + '…' : line
+}
 const hasKind = (db: DatabaseSync) => (db.prepare("SELECT count(*) AS n FROM pragma_table_info('wakes') WHERE name = 'kind'").get() as { n: number }).n === 1
 
 function isV3(db: DatabaseSync): boolean {
@@ -542,11 +551,11 @@ export function startWeb(o: WebOptions): Promise<Web> {
   /** The last seven days of wakes and long sleeps, oldest first, for the week of dials and a chosen day in Story. */
   function weekView() {
     const rows = brain((db) => db.prepare(
-      `SELECT id, ${hasKind(db) ? "COALESCE(kind, 'wake')" : "'wake'"} AS kind, reason, status, started_at AS startedAt, ended_at AS endedAt, note, cost_usd AS costUsd FROM wakes WHERE started_at >= ? OR ended_at IS NULL ORDER BY started_at DESC, id DESC LIMIT ?`,
+      `SELECT id, ${hasKind(db) ? "COALESCE(kind, 'wake')" : "'wake'"} AS kind, reason, status, started_at AS startedAt, ended_at AS endedAt, note, ${hasTitle(db) ? 'title' : 'NULL'} AS title, cost_usd AS costUsd FROM wakes WHERE started_at >= ? OR ended_at IS NULL ORDER BY started_at DESC, id DESC LIMIT ?`,
     ).all(now() - 7 * DAY, WEEK_WAKES + 1) as Row[])
     if (!rows) return { brain: 'unavailable', wakes: [], timeZone, at: now() }
     const c = capped(rows, WEEK_WAKES)
-    return { brain: 'ok', wakes: c.rows.reverse(), ...(c.cut ? { truncated: true } : {}), timeZone, at: now() }
+    return { brain: 'ok', wakes: c.rows.reverse().map((w) => ({ ...w, title: titleOf(w.title, w.note) })), ...(c.cut ? { truncated: true } : {}), timeZone, at: now() }
   }
   // ---- the life cycle
   const setupState = (): SetupState => (o.keeperData ? readSetup(o.keeperData) : { setupDone: true, passwordChanged: false, choices: {} })
@@ -701,11 +710,11 @@ export function startWeb(o: WebOptions): Promise<Web> {
 
   /** Today: its projects (goals) and, for each wake of the last day, what it did, counted from its tool calls. */
   function todayView() {
-    type W = { id: number; reason: string; started_at: number; ended_at: number | null; status: string; note: string | null }
+    type W = { id: number; reason: string; started_at: number; ended_at: number | null; status: string; note: string | null; title: string | null }
     const b = brain((db) => {
       const projects = goalsWithSteps(db, TODAY_PROJECTS)
       const goalText = new Map((db.prepare('SELECT id, text FROM goals').all() as { id: number; text: string }[]).map((g) => [g.id, g.text]))
-      const wakes = db.prepare("SELECT id, reason, started_at, ended_at, status, note FROM wakes WHERE COALESCE(kind, 'wake') = 'wake' AND (started_at >= ? OR ended_at IS NULL OR ended_at >= ?) ORDER BY id DESC LIMIT ?")
+      const wakes = db.prepare(`SELECT id, reason, started_at, ended_at, status, note, ${hasTitle(db) ? 'title' : 'NULL AS title'} FROM wakes WHERE COALESCE(kind, 'wake') = 'wake' AND (started_at >= ? OR ended_at IS NULL OR ended_at >= ?) ORDER BY id DESC LIMIT ?`)
         .all(now() - DAY, now() - DAY, DAY_WAKES) as W[]
       return { projects, goalText, wakes }
     })
@@ -741,14 +750,14 @@ export function startWeb(o: WebOptions): Promise<Web> {
         }
         return {
           id: w.id, reason: w.reason, status: w.status, startedAt: w.started_at, endedAt: w.ended_at,
-          lengthMs: (w.ended_at ?? now()) - w.started_at, note: w.note, goals, tools: cs.length, files: files.slice(0, TODAY_FILES), filesTotal: files.length, web, said,
+          lengthMs: (w.ended_at ?? now()) - w.started_at, note: w.note, title: titleOf(w.title, w.note), goals, tools: cs.length, files: files.slice(0, TODAY_FILES), filesTotal: files.length, web, said,
         }
       }),
     }
   }
 
   function wakesView(before: number) {
-    type WakeRow = { id: number; reason: string; started_at: number; ended_at: number | null; status: string; cost_usd: number; note: string | null; kind?: string }
+    type WakeRow = { id: number; reason: string; started_at: number; ended_at: number | null; status: string; cost_usd: number; note: string | null; kind?: string; title?: string | null }
     const rows = brain((db) => {
       const wakes = db.prepare('SELECT * FROM wakes WHERE id < ? ORDER BY id DESC LIMIT ?').all(before, PAGE_SIZE) as WakeRow[]
       const sleeps = new Map<number, unknown>()
@@ -760,7 +769,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
       } catch { /* no sleeps: every wake gets null */ }
       return wakes.map((r) => ({
         id: r.id, reason: r.reason, startedAt: r.started_at, endedAt: r.ended_at, status: r.status, costUsd: r.cost_usd, note: r.note,
-        kind: r.kind ?? 'wake', sleep: sleeps.get(r.id) ?? null,
+        title: titleOf(r.title, r.note), kind: r.kind ?? 'wake', sleep: sleeps.get(r.id) ?? null,
       }))
     })
     if (!rows) return { brain: 'unavailable', wakes: [] }
@@ -775,9 +784,12 @@ export function startWeb(o: WebOptions): Promise<Web> {
   }
 
   function wakeView(id: number) {
-    const wake = brain((db) => db.prepare(
-      'SELECT id, reason, started_at AS startedAt, ended_at AS endedAt, status, cost_usd AS costUsd, note FROM wakes WHERE id = ?',
-    ).get(id) ?? null)
+    const wake = brain((db) => {
+      const r = db.prepare(
+        `SELECT id, reason, started_at AS startedAt, ended_at AS endedAt, status, cost_usd AS costUsd, note, ${hasTitle(db) ? 'title' : 'NULL AS title'} FROM wakes WHERE id = ?`,
+      ).get(id) as Row | undefined
+      return r ? { ...r, title: titleOf(r.title, r.note) } : null
+    })
     // wake ids start again with each life: events from before this wake began belong to an earlier life
     const w = wake as { startedAt?: number } | null
     const all = o.log.byWake(id).filter((e) => !w?.startedAt || e.at >= w.startedAt - 60_000)
