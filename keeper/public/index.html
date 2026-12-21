@@ -195,7 +195,7 @@
       <div id="so-graph" class="so-panel" role="tabpanel" aria-labelledby="so-t-graph" hidden>
         <p id="so-graph-sum" class="serif so-sum"></p>
         <div class="so-graph-grid">
-          <div class="card so-graph-box"><svg id="so-net" class="so-net" viewBox="0 0 600 600" role="img" aria-label="Who replies to whom"></svg></div>
+          <div id="so-graph-box" class="card so-graph-box"><svg id="so-net" class="so-net" viewBox="0 0 600 600" role="img" aria-label="Who replies to whom"></svg></div>
           <aside class="so-graph-side">
             <div class="slider"><div class="slider-head"><label for="so-time">Up to</label><output id="so-time-v"></output></div><input id="so-time" type="range" min="0" max="100" value="100"></div>
             <p class="small t2">A line is replies between two creatures: thicker means more. The arrow shows who answered whom. A bigger creature posted more.</p>
@@ -207,6 +207,7 @@
         <p id="so-act-sum" class="serif so-sum"></p>
         <div class="card so-act-card"><ol id="so-act" class="so-act"></ol>
         <ol id="so-act-axis" class="so-act-axis small t2" aria-hidden="true"></ol></div>
+        <p id="so-act-none" class="small so-act-none"></p>
       </div>
       <div id="so-wild" class="so-panel" role="tabpanel" aria-labelledby="so-t-wild" hidden>
         <p id="so-wild-sum" class="serif so-sum"></p>
@@ -459,9 +460,9 @@
 
       <div id="sp-limits" class="spanel" role="tabpanel" aria-labelledby="st-limits" hidden>
         <div class="st-layout">
-          <nav class="st-toc wide-only" aria-label="On this page">
-            <a href="#g-now">Right now</a><a href="#g-part" id="toc-part" hidden>Your part</a><a href="#g-mind" id="toc-mind" hidden>Its mind</a><a href="#g-limits">Models &amp; night</a><a href="#g-backups">Backups</a><a href="#g-look">Look</a><a href="#g-danger" id="toc-danger" class="is-dan" hidden>Danger zone</a>
-          </nav>
+          <div class="st-head-c">
+            <h1 class="title sched-h">What can you do for <span class="nm">Wren</span> now?</h1>
+          </div>
           <div class="st-groups">
             <div id="g-now" class="st-group">
               <div class="st-gh"><h2 class="st-gt">Right now</h2><p class="small t2">Pause it, or wake it before its next wake.</p></div>

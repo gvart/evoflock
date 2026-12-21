@@ -47,6 +47,7 @@ function stateWord(c, n) {
   return c.awake ? 'awake' : STATE_WORDS[c.state] ?? c.state ?? ''
 }
 export function lookOf(c, n) {
+  if (!n && isOff(c)) return { tint: 'unknown', asleep: true, faded: true } // a computer that can't be reached: grey, as stopped is
   if (n) {
     const st = computeState(n)
     const quad = moodQuad(n.mood) ?? 'unknown'
@@ -87,7 +88,7 @@ export function drawSwitcher(id = getScope(), place = 'now') {
     const tx = el('span', 'sw-t')
     const badge = hostBadge(c)
     const sub = el('span', 'sw-s')
-    if (badge) sub.append(badge, ' · ')
+    if (badge) sub.append(badge, isOff(c) ? el('br') : ' · ')
     sub.append(isOff(c) ? '⚠ can’t be reached' : stateWord(c, n))
     tx.append(el('b', '', nameOf(c)), sub)
     a.append(crt('crt-mini', lookOf(c, n)), tx)
@@ -110,6 +111,14 @@ async function nowOf(id) {
 }
 
 /** All creatures: a card each, then one 24-hour lane per creature, so their days line up. */
+/** Reads each reachable creature's /now once, so every mini creature wears its own mood from the start. */
+let warmed = null
+export function warmNows() {
+  const soc = society()
+  if (!soc) return Promise.resolve()
+  warmed ??= Promise.all(soc.creatures.filter((c) => !isOff(c) && !nows.has(c.id)).map(async (c) => { try { nows.set(c.id, await nowOf(c.id)) } catch { /* its registry entry stands in */ } }))
+  return warmed
+}
 export async function showAll() {
   const soc = society()
   if (!soc) return

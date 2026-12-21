@@ -2,7 +2,7 @@
 // far each one has gone beyond its home. Every word a creature wrote goes in as text; images come from the Pi.
 import { $, el, getJson, clock, when, dateShort, midnight, DAY } from './util.js'
 import { S } from './app.js'
-import { society, crt, lookOf } from './society.js'
+import { society, crt, lookOf, warmNows, lastNowOf } from './society.js'
 
 let tab = 'board'
 let threads = null, posts = null, wild = null
@@ -30,6 +30,7 @@ export async function showSociety(sub = '') {
   for (const id of ['board', 'graph', 'activity', 'wild']) $(`so-${id}`).hidden = id !== tab || !!m
   $('so-thread').hidden = !m
   $('so-off').hidden = true
+  await warmNows()
   try {
     if (m) return await openThread(Number(m[1]))
     if (tab === 'board') { threads = (await getJson('/api/board/threads')).threads ?? []; drawBoard() }
@@ -42,7 +43,7 @@ export async function showSociety(sub = '') {
 function byline(author, at) {
   const c = creatureOf(author?.creatureId)
   const b = el('span', 'so-by')
-  const who = crt('crt-mini', lookOf(c))
+  const who = crt('crt-mini', lookOf(c, lastNowOf(c.id)))
   b.append(who, el('b', '', authorName(author)), el('time', '', when(at, nowT())))
   return b
 }
@@ -139,6 +140,8 @@ function drawGraph() {
   }
   const svg = $('so-net')
   svg.replaceChildren()
+  const faces = []
+  const fs = 600 / Math.max(300, svg.getBoundingClientRect().width || 600) // keeps labels at 15 px whatever the width
   const R = 210, C = 300
   const pos = new Map(cs.map((c, i) => { const a = (i / Math.max(cs.length, 1)) * 2 * Math.PI - Math.PI / 2; return [c.id, { x: C + R * Math.cos(a), y: C + R * Math.sin(a) }] }))
   const top = Math.max(1, ...pair.values())
@@ -165,13 +168,21 @@ function drawGraph() {
     const p = pos.get(c.id)
     const g = mk('g', { class: 'so-node', 'data-creature': c.id })
     const circle = mk('circle', { cx: p.x.toFixed(1), cy: p.y.toFixed(1), r: rOf(c.id).toFixed(1) })
-    const label = mk('text', { x: p.x.toFixed(1), y: (p.y + rOf(c.id) + 20).toFixed(1), class: 'so-node-t' })
-    label.textContent = c.name ?? 'a newcomer'
-    const n = mk('text', { x: p.x.toFixed(1), y: (p.y + 5).toFixed(1), class: 'so-node-n' })
-    n.textContent = String(count.get(c.id) ?? 0)
-    g.append(circle, n, label)
+    const k = count.get(c.id) ?? 0
+    const label = mk('text', { x: p.x.toFixed(1), y: (p.y < 300 ? p.y - rOf(c.id) - 10 : p.y + rOf(c.id) + 8 + 15 * fs).toFixed(1), class: 'so-node-t' })
+    label.style.setProperty('font-size', `${(15 * fs).toFixed(1)}px`)
+    label.textContent = `${c.name ?? 'a newcomer'} · ${k} post${k === 1 ? '' : 's'}`
+    g.append(circle, label)
     svg.append(g)
+    const face = crt('crt-mini', lookOf(c, lastNowOf(c.id)))
+    face.classList.add('so-face')
+    face.style.setProperty('left', `${(p.x / 6).toFixed(2)}%`)
+    face.style.setProperty('top', `${(p.y / 6).toFixed(2)}%`)
+    face.style.setProperty('--d', `${((rOf(c.id) * 1.5) / 6).toFixed(2)}%`)
+    faces.push(face)
   }
+  for (const f of $('so-graph-box').querySelectorAll('.so-face')) f.remove()
+  $('so-graph-box').append(...faces)
   const names = (id) => creatureOf(id).name ?? 'a newcomer'
   const list = [...pair.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8)
   const both = new Map()
@@ -206,6 +217,8 @@ function drawActivity() {
     li.append(name, bars)
     return li
   }))
+  const quiet = cs.filter((c) => !grid.get(c.id).some(Boolean)).map((c) => c.name ?? 'a newcomer')
+  $('so-act-none').textContent = quiet.length ? `${quiet.join(' and ')} ${quiet.length === 1 ? 'hasn’t' : 'haven’t'} posted in these two weeks.` : ''
   $('so-act-axis').replaceChildren(...[0, 7, 13].map((i) => { const li = el('li', '', i === 13 ? 'today' : dateShort(start + i * DAY + DAY / 2)); li.style.setProperty('left', `${((i + 0.5) / days) * 100}%`); return li }))
 }
 
@@ -230,13 +243,13 @@ function drawWild() {
     const head = el('header', 'so-wh')
     const tx = el('div')
     tx.append(el('h2', '', c.name ?? 'a newcomer'), el('p', 'small t2', c.state === 'dead' ? 'its life is over' : c.runtime === 'bare' ? 'the bare slot' : 'its own container'))
-    head.append(crt('crt-card', lookOf(c)), tx)
+    head.append(crt('crt-card', lookOf(c, lastNowOf(c.id))), tx)
     const dl = el('dl', 'so-wstats')
     for (const [k, word, sub] of WILD) {
       const v = w[k] ?? 0
       const row = el('div', `so-ws${k === 'leads' && v ? ' is-warn' : ''}`)
       const bar = el('span', 'so-wbar'); const f = el('i'); f.style.setProperty('--f', String(v / top[k])); bar.append(f)
-      const dt = el('dt'); dt.append(el('span', '', word), el('small', '', k === 'leads' && v ? `⚠ ${sub}: worth a look` : sub))
+      const dt = el('dt'); dt.append(el('span', '', word), el('small', '', k === 'leads' && v ? '⚠ never explained' : sub))
       row.append(dt, el('dd', '', String(v)), bar)
       dl.append(row)
     }

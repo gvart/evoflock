@@ -4,7 +4,7 @@ import {
   $, el, api, getJson, postJson, setAuthLost, setZone, clock, minOfDay, midnight, dur, pct, clamp, home, base, sig,
   moodQuad, QUAD_WORDS, setCreature, ICON, MIN, HOUR, DAY, setScope, getScope, cidOf, scoped,
 } from './util.js'
-import { society, loadSociety, drawSwitcher, showAll, scopeHost, lastNowOf } from './society.js'
+import { society, loadSociety, drawSwitcher, showAll, scopeHost, lastNowOf, warmNows } from './society.js'
 import { showSociety, initBoard } from './board.js'
 import { initHosts } from './hosts.js'
 import { showStory, initStory, resetStory } from './story.js'
@@ -148,6 +148,7 @@ async function refresh() {
     renderNow()
     await loadSociety()
     if (society() && place) drawSwitcher(GLOBAL.has(place) ? null : getScope(), place)
+    if (society()) warmNows().then(() => { if (place) drawSwitcher(GLOBAL.has(place) ? null : getScope(), place) })
     talkTick()
     settingsTick()
     nurseryTick()

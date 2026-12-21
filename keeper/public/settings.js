@@ -10,7 +10,6 @@ let setClaude = null
 function drawMind() {
   const has = !!S.now && 'setupDone' in S.now
   $('mind-card').hidden = !has
-  $('toc-mind').hidden = !has
   if (has) (setClaude ??= claudeBox($('set-claude'))).load()
 }
 
@@ -19,8 +18,6 @@ function drawDanger() {
   const c = S.now?.creature
   const show = !!c && c.state !== 'dead'
   $('g-danger').hidden = !show
-  $('toc-danger').hidden = !show
-  $('toc-part').hidden = !show
   if (show) $('end-word').textContent = endWord()
 }
 /** The exact words to type: its name, or "life <id>" while it has none. */
