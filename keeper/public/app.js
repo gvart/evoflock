@@ -1,4 +1,5 @@
 // Every piece of creature or server text goes through textContent. Never innerHTML.
+import { draw } from '/graph.js'
 const $ = (id) => document.getElementById(id)
 const el = (tag, cls, text) => {
   const n = document.createElement(tag)
@@ -126,12 +127,26 @@ async function loadWakes(more) {
     b.dataset.wake = w.id
     const head = el('div', 'head'); head.append(el('span', '', `#${w.id}  ${fmtTime(w.startedAt)}`), el('span', w.status === 'error' ? 'status-error' : '', `${w.status}  $${w.costUsd.toFixed(2)}`))
     b.append(head, el('div', 'reason', w.reason))
+    if (w.kind === 'sleep') b.append(sleepLine(w.sleep))
     if (w.actions.length) b.append(el('div', 'note', `${w.actions.length} actions: ${[...new Set(w.actions.map((a) => a.replace(/^mcp__[^_]+__/, '')))].join(', ')}`))
     if (w.note) b.append(el('div', 'note', w.note))
     b.addEventListener('click', () => openStream(w))
     list.append(b)
   }
   $('more-wakes').hidden = data.wakes.length < 30
+}
+function sleepLine(s) {
+  const d = el('div', 'sleep-line')
+  d.append(el('span', 'tag', 'sleep'))
+  if (!s) return d
+  const st = el('span', `sleep-${s.status}`, s.status)
+  d.append(st)
+  if (s.status === 'applied' && s.applied && typeof s.applied === 'object') {
+    d.append(el('span', 'note', Object.entries(s.applied).map(([k, v]) => `${v} ${k}`).join(', ')))
+  } else if (s.status === 'invalid') {
+    d.append(el('span', 'note', `changed nothing${s.error ? `: ${s.error}` : ''}`))
+  } else if (s.error) d.append(el('span', 'note', s.error))
+  return d
 }
 $('more-wakes').addEventListener('click', () => loadWakes(true))
 
@@ -170,6 +185,190 @@ async function openStream(w) {
   }
 }
 $('back').addEventListener('click', () => { openWake = null; $('wake-detail').hidden = true; $('wake-list').hidden = false; loadWakes(false) })
+
+// ---- brain
+let graph = null
+let lastBrain = ''
+let picked = null
+let brainTimer = null
+const shortDate = (ms) => new Date(ms).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+const latestNote = (n) => el('p', 'note', `Showing the latest ${n}.`)
+async function loadBrain() {
+  const q = $('brain-q').value.trim()
+  const slider = $('brain-at')
+  const atEnd = !graph || slider.value === slider.max
+  const params = new URLSearchParams()
+  if (q) params.set('q', q)
+  if (!atEnd) params.set('at', slider.value)
+  const data = await getJson(`/api/brain?${params}`)
+  if (data.brain !== 'ok') {
+    graph = null; lastBrain = ''
+    $('graph-note').textContent = 'The brain is not readable right now, or has no memory history yet.'
+    clear($('graph')); clear($('brain-list'))
+    return
+  }
+  if (data.range.first !== null) {
+    slider.min = String(data.range.first); slider.max = String(data.range.last)
+    if (atEnd) slider.value = slider.max
+  }
+  slider.disabled = data.range.first === null
+  $('brain-at-label').textContent = data.range.first === null ? 'now' : atEnd ? 'now' : shortDate(Number(slider.value))
+  const sig = JSON.stringify(data)
+  if (sig === lastBrain) return // a live tick with nothing new: keep the drawing as it is
+  lastBrain = sig
+  graph = data
+  const cut = data.truncated && data.truncated.nodes
+  $('graph-note').textContent = data.nodes.length
+    ? `${data.nodes.length} memories, ${data.links.length} links${cut ? `. Showing the strongest ${data.nodes.length}.` : '.'}`
+    : q ? 'Nothing matches.' : 'No memories yet.'
+  drawGraph()
+  const list = $('brain-list')
+  clear(list)
+  for (const n of data.nodes) {
+    const b = el('button', 'node-item' + (n.archived ? ' archived' : ''))
+    b.dataset.node = n.id
+    b.append(el('span', `kind k-${n.kind}`, n.kind), el('span', 'text', n.text))
+    b.addEventListener('click', () => pickNode(n))
+    list.append(b)
+  }
+}
+function drawGraph() { if (graph) draw($('graph'), graph.nodes, graph.links, { selected: picked, onPick: pickNode }) }
+function pickNode(n) {
+  picked = n.id
+  for (const c of $('graph').querySelectorAll('circle')) c.classList.toggle('sel', Number(c.dataset.node) === n.id)
+  const d = $('node-detail')
+  clear(d)
+  d.hidden = false
+  d.append(el('h2', '', `${n.kind} #${n.id}${n.archived ? ', archived' : ''}`), el('p', 'big', n.text))
+  const meta = [`strength ${typeof n.strength === 'number' ? n.strength.toFixed(2) : '?'}`]
+  meta.push(typeof n.sourceWake === 'number' ? `made in wake #${n.sourceWake}` : 'made in no recorded wake')
+  if (n.createdAt) meta.push(shortDate(n.createdAt))
+  d.append(el('p', 'note', meta.join(', ')))
+  const btn = el('button', '', 'Where did this come from?')
+  btn.id = 'origin-btn'
+  btn.addEventListener('click', () => loadOrigin(n.id))
+  d.append(btn)
+  const o = $('origin'); clear(o); o.hidden = true
+}
+const wakeText = (w) => w ? `wake #${w.id} (${w.kind === 'sleep' ? 'sleep' : w.reason}, ${shortDate(w.startedAt)})` : 'no recorded wake'
+function originItem(node, wake, extra) {
+  const li = el('li')
+  const b = el('button', 'origin-node')
+  b.dataset.node = node.id
+  b.append(el('span', 'text', `[${node.kind}] ${node.text}`), el('span', 'note', wakeText(wake)))
+  b.addEventListener('click', () => { pickNode(node); $('node-detail').scrollIntoView({ block: 'nearest' }) })
+  li.append(b)
+  if (extra) li.append(extra)
+  return li
+}
+function originTree(o) {
+  const li = originItem(o.node, o.wake)
+  if (o.sources.length) { const ol = el('ol'); for (const s of o.sources) ol.append(originTree(s)); li.append(ol) }
+  return li
+}
+async function loadOrigin(id) {
+  const r = await api(`/api/brain/nodes/${id}/origin`)
+  const data = await r.json()
+  const o = $('origin')
+  clear(o); o.hidden = false
+  if (data.brain !== 'ok' || !data.node) { o.append(el('li', 'note', data.error ?? 'The brain is not readable right now.')); return }
+  const extra = el('div')
+  if (data.revisions.length) {
+    const rl = el('ol', 'revisions')
+    for (const v of data.revisions) rl.append(revItem(v))
+    extra.append(el('p', 'note', `${data.revisions.length} revision${data.revisions.length === 1 ? '' : 's'}`), rl)
+    if (data.revisions.length >= 100) extra.append(latestNote(100))
+  }
+  if (data.changes.length) {
+    extra.append(el('p', 'note', 'History: ' + data.changes.map((c) => `${c.action}${c.wakeId ? ` in wake #${c.wakeId}` : ''}`).join(', ')))
+  }
+  const root = originItem(data.node, data.wake, extra)
+  root.classList.add('root')
+  const kids = data.sources.length ? data.sources : data.wakeEpisodes.map((n) => ({ node: n, wake: data.wake, sources: [] }))
+  if (kids.length) {
+    const ol = el('ol')
+    for (const s of kids) ol.append(originTree(s))
+    root.append(el('p', 'note', data.sources.length ? 'Came from:' : 'Made in a wake with these episodes:'), ol)
+  } else root.append(el('p', 'note', 'Nothing recorded before it.'))
+  o.append(root)
+}
+function revItem(v) {
+  const li = el('li')
+  li.append(el('div', 'rev', `${v.before} \u2192 ${v.after}`))
+  li.append(el('div', 'note', [v.why, shortDate(v.at), typeof v.sourceWake === 'number' ? `wake #${v.sourceWake}` : ''].filter(Boolean).join(', ')))
+  return li
+}
+$('brain-q').addEventListener('input', () => { clearTimeout(brainTimer); brainTimer = setTimeout(() => loadBrain().catch(() => {}), 250) })
+$('brain-at').addEventListener('input', () => { const s = $('brain-at'); $('brain-at-label').textContent = s.value === s.max ? 'now' : shortDate(Number(s.value)) })
+$('brain-at').addEventListener('change', () => loadBrain().catch(() => {}))
+
+// ---- self
+async function loadSelf() {
+  const data = await getJson('/api/self')
+  for (const id of ['identity', 'beliefs', 'goals', 'mood-history']) clear($(id))
+  if (data.brain !== 'ok') { $('self-note').textContent = 'The brain is not readable right now, or has no memory history yet.'; return }
+  $('self-note').textContent = ''
+  const t = data.truncated ?? {}
+  for (const v of data.identity) {
+    const li = el('li')
+    li.append(el('div', 'note', `version ${v.version}, ${shortDate(v.createdAt)}${typeof v.sourceWake === 'number' ? `, wake #${v.sourceWake}` : ''}`), el('div', 'text', v.text))
+    $('identity').append(li)
+  }
+  if (!data.identity.length) $('identity').append(el('li', 'note', 'No identity written yet.'))
+  if (t.identity) $('identity').append(latestNote(data.identity.length))
+  for (const b of data.beliefs) {
+    const li = el('li')
+    li.dataset.node = b.id
+    li.append(el('div', 'text' + (b.archived ? ' archived' : ''), b.text), el('div', 'note', `strength ${Number(b.strength).toFixed(2)}${b.archived ? ', archived' : ''}`))
+    if (b.revisions.length) {
+      const det = el('details')
+      det.append(el('summary', '', `${b.revisions.length} revision${b.revisions.length === 1 ? '' : 's'}`))
+      const ol = el('ol', 'revisions')
+      for (const v of b.revisions) ol.append(revItem(v))
+      det.append(ol)
+      if (b.revisionsTruncated) det.append(latestNote(b.revisions.length))
+      li.append(det)
+    }
+    $('beliefs').append(li)
+  }
+  if (!data.beliefs.length) $('beliefs').append(el('li', 'note', 'No beliefs yet.'))
+  if (t.beliefs) $('beliefs').append(el('p', 'note', `Showing the strongest ${data.beliefs.length}.`))
+  for (const g of data.goals) {
+    const li = el('li')
+    li.append(el('div', 'text', g.text), el('div', 'note', [g.status, g.reason].filter(Boolean).join(': ')))
+    $('goals').append(li)
+  }
+  if (!data.goals.length) $('goals').append(el('li', 'note', 'No goals yet.'))
+  if (t.goals) $('goals').append(latestNote(data.goals.length))
+  moodHistory(data.mood, t.mood)
+}
+function moodHistory(mood, cut) {
+  const box = $('mood-history')
+  const pts = mood.filter((m) => typeof m.valence === 'number')
+  if (pts.length > 1) {
+    const NS = 'http://www.w3.org/2000/svg'
+    const svg = document.createElementNS(NS, 'svg')
+    svg.setAttribute('viewBox', '0 0 600 120'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('class', 'mood-chart')
+    svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'Valence over time')
+    const t0 = pts[0].at, t1 = pts[pts.length - 1].at, span = t1 - t0 || 1
+    const zero = document.createElementNS(NS, 'line')
+    for (const [k, v] of Object.entries({ x1: 0, x2: 600, y1: 60, y2: 60, class: 'zero', 'vector-effect': 'non-scaling-stroke' })) zero.setAttribute(k, String(v))
+    const line = document.createElementNS(NS, 'polyline')
+    line.setAttribute('points', pts.map((m) => `${(((m.at - t0) / span) * 596 + 2).toFixed(1)},${(60 - Math.max(-1, Math.min(1, m.valence)) * 55).toFixed(1)}`).join(' '))
+    line.setAttribute('vector-effect', 'non-scaling-stroke')
+    svg.append(zero, line)
+    box.append(svg, el('p', 'note', `Valence from ${shortDate(t0)} to ${shortDate(t1)}. Above the line is pleasant.`))
+  }
+  if (cut) box.append(latestNote(mood.length))
+  const ol = el('ol', 'plain-list mood-list')
+  for (const m of mood.slice(-30).reverse()) {
+    const li = el('li')
+    li.append(el('span', 'text', m.label), el('span', 'note', [m.note, shortDate(m.at)].filter(Boolean).join(', ')))
+    ol.append(li)
+  }
+  if (!mood.length) ol.append(el('li', 'note', 'No mood recorded yet.'))
+  box.append(ol)
+}
 
 // ---- talk
 let pending = []
@@ -242,6 +441,8 @@ function refresh() {
   getJson('/api/now').then(renderNow).catch(() => {})
   if (tab === 'timeline' && openWake === null) loadWakes(false).catch(() => {})
   if (tab === 'timeline' && openWake !== null) openStream({ id: openWake }).catch(() => {})
+  if (tab === 'brain') loadBrain().catch(() => {})
+  if (tab === 'self') loadSelf().catch(() => {})
   if (tab === 'talk') loadMessages().catch(() => {})
   if (tab === 'controls') loadBackups().catch(() => {})
 }
