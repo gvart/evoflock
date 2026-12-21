@@ -15,6 +15,7 @@ export function tips(root) {
   }
   for (const b of buttons) {
     b.type = 'button'
+    b.setAttribute('aria-describedby', b.getAttribute('aria-controls'))
     hide(b)
     b.addEventListener('pointerdown', (e) => { touch = e.pointerType !== 'mouse' })
     b.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse' && !pinned) show(b, false) })

@@ -104,6 +104,7 @@ export function ring(svg, windows, { onChange = () => {}, onSelect = () => {}, s
       const [x, y] = point(a)
       h.setAttribute('cx', f(x)); h.setAttribute('cy', f(y))
       h.setAttribute('aria-valuenow', a)
+      if (n > 1) { h.setAttribute('aria-valuemin', (bounds[(i - 1 + n) % n] + step) % DAY); h.setAttribute('aria-valuemax', (b - step + DAY) % DAY) }
       h.setAttribute('aria-valuetext', toHHMM(a))
       h.setAttribute('aria-label', n === 1 ? `Day starts at ${toHHMM(a)}` : `Boundary at ${toHHMM(a)}`)
     }
@@ -155,10 +156,14 @@ export function ring(svg, windows, { onChange = () => {}, onSelect = () => {}, s
     h.addEventListener('pointerup', end)
     h.addEventListener('pointercancel', end)
     h.addEventListener('keydown', (e) => {
-      const d = { ArrowRight: step, ArrowUp: step, ArrowLeft: -step, ArrowDown: -step }[e.key]
-      if (!d) return
+      const n = bounds.length
+      const d = { ArrowRight: step, ArrowUp: step, ArrowLeft: -step, ArrowDown: -step, PageUp: 60, PageDown: -60 }[e.key]
+      if (d) { e.preventDefault(); return move(i, bounds[i] + d) }
+      if (n < 2 || (e.key !== 'Home' && e.key !== 'End')) return
       e.preventDefault()
-      move(i, bounds[i] + d)
+      const prev = bounds[(i - 1 + n) % n], next = bounds[(i + 1) % n]
+      const v = (prev + (e.key === 'Home' ? step : len(prev, next) - step)) % DAY
+      if (v !== bounds[i]) { bounds[i] = v; changed() }
     })
   }
 

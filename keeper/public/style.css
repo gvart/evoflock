@@ -35,11 +35,10 @@ body::before, body::after {
   width: 70vmax; height: 70vmax; border-radius: 50%;
   background: radial-gradient(circle, var(--glow) 0%, transparent 62%);
   filter: blur(40px); opacity: .9;
-  animation: pool calc(var(--breath) * 3) ease-in-out infinite alternate;
+  /* static: the light moves only with the mood colour, so cards' backdrop blur never re-renders over a moving layer */
 }
 body::before { top: -32vmax; left: -28vmax; }
-body::after { bottom: -36vmax; right: -30vmax; animation-delay: calc(var(--breath) * -1.5); opacity: .6; }
-@keyframes pool { from { transform: translate(0, 0) scale(1); } to { transform: translate(4vmax, 3vmax) scale(1.08); } }
+body::after { bottom: -36vmax; right: -30vmax; opacity: .6; }
 
 #app { max-width: 920px; margin: 0 auto; padding: 0 16px 64px; }
 .top { display: flex; justify-content: space-between; align-items: center; padding: 18px 0 12px; }
@@ -53,6 +52,10 @@ body::after { bottom: -36vmax; right: -30vmax; animation-delay: calc(var(--breat
 /* tabs: a row of pills that scrolls sideways inside itself on a phone */
 .tabs { display: flex; gap: 6px; margin: 4px -16px 18px; padding: 4px 16px 8px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
 .tabs::-webkit-scrollbar { display: none; }
+.tabs { scroll-padding-inline: 16px 36px; }
+/* a fade at the edges says there is more to scroll to */
+.tabs { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 16px, #000 calc(100% - 32px), transparent 100%); mask-image: linear-gradient(to right, transparent 0, #000 16px, #000 calc(100% - 32px), transparent 100%); }
+@media (min-width: 900px) { .tabs { -webkit-mask-image: none; mask-image: none; } }
 .tabs button {
   flex: none; display: inline-flex; align-items: center; gap: 7px;
   background: var(--surface); border: 1px solid var(--line); border-radius: 999px;
@@ -251,16 +254,17 @@ input[type="range"] { padding: 0; accent-color: var(--mood); background: none; b
 
 /* settings */
 .lab { display: flex; align-items: center; gap: 4px; min-width: 0; flex-wrap: wrap; }
-.lab label, .lab h2 { margin: 0; }
+.lab label, .lab h2 { margin: 0; line-height: 32px; }
 .field { margin-top: 12px; min-width: 0; }
 .field .lab + .tipbox + * , .field .lab + * { margin-top: 6px; }
 .tip {
   flex: none; width: 32px; height: 32px; min-height: 32px; padding: 0; border-radius: 50%;
   display: inline-grid; place-items: center; font-size: 13px; line-height: 1; color: var(--muted);
-  background: transparent; border: 1px solid transparent;
+  background: transparent; border: 1px solid var(--line);
 }
 .tip:hover, .tip[aria-expanded="true"] { color: var(--text); border-color: color-mix(in oklab, var(--mood) 40%, transparent); background: color-mix(in oklab, var(--mood) 10%, transparent); }
 .tip:active { transform: none; }
+form .tip { margin: 0; }
 .tipbox {
   margin: 4px 0 8px; padding: 10px 12px; font-size: 13px; line-height: 1.5; color: var(--text);
   background: rgb(24, 31, 43); border: 1px solid color-mix(in oklab, var(--mood) 30%, var(--line)); border-radius: var(--radius-s);
@@ -319,4 +323,5 @@ html.paused *, html.paused *::before, html.paused *::after { animation-play-stat
   .being i:nth-child(2) { inset: 14px; }
   .huge { font-size: 26px; }
   .card { padding: 14px; }
+  .save-row { position: static; margin-top: var(--gap); }
 }

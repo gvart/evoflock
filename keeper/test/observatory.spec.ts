@@ -622,3 +622,87 @@ test('Settings works at 390x844 without sideways scrolling', async ({ page }) =>
     await noSideways(page, 'settings selected')
   } finally { await w.close() }
 })
+
+// ---- fix round 1
+test('on a phone the tab row fades at its edge and keeps the selected pill in view', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await open(page, w)
+    expect(await page.locator('.tabs').evaluate((t) => getComputedStyle(t).maskImage || getComputedStyle(t).webkitMaskImage)).toContain('gradient')
+    await tab(page, 'settings')
+    await expect(page.locator('.tabs button[data-tab="settings"]')).toBeInViewport({ ratio: 1 })
+    await tab(page, 'now')
+    await expect(page.locator('.tabs button[data-tab="now"]')).toBeInViewport({ ratio: 1 })
+  } finally { await w.close() }
+})
+
+test('on a phone the save bar covers nothing', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await openSettings(page, w)
+    for (const id of ['win-share', 'win-split', 'win-merge', 'set-share', 'set-night-end']) {
+      const el = page.locator(`#${id}`)
+      await el.scrollIntoViewIfNeeded()
+      const hit = await el.evaluate((e) => { const r = e.getBoundingClientRect(); const h = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!h && (h === e || e.contains(h)) })
+      expect(hit, id).toBe(true)
+    }
+  } finally { await w.close() }
+})
+
+test('the glow pools hold still and cards stay cheap: only breathing loops', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await open(page, w)
+    for (const p of ['::before', '::after']) expect(await page.evaluate((x) => getComputedStyle(document.body, x).animationName, p)).toBe('none')
+    const loops = await page.evaluate(() => document.getAnimations().filter((a) => a instanceof CSSAnimation && (a.effect as KeyframeEffect).getTiming().iterations === Infinity).map((a) => (a as CSSAnimation).animationName))
+    for (const n of loops) expect(['breathe', 'breathe-wide', 'drift']).toContain(n)
+    // breathing animates transform and opacity only
+    const props = await page.evaluate(() => document.getAnimations().filter((a) => a instanceof CSSAnimation && (a as CSSAnimation).animationName.startsWith('breathe'))
+      .flatMap((a) => (a.effect as KeyframeEffect).getKeyframes().flatMap((k) => Object.keys(k).filter((x) => !['offset', 'easing', 'composite', 'computedOffset'].includes(x)))))
+    for (const p of props) expect(['transform', 'opacity']).toContain(p)
+  } finally { await w.close() }
+})
+
+test('tip buttons describe themselves, look tappable and sit on the label line', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await openSettings(page, w)
+    for (const b of await page.locator('button.tip').all()) await expect(b).toHaveAttribute('aria-describedby', (await b.getAttribute('aria-controls'))!)
+    const t = page.locator('button.tip[aria-controls="tip-share"]')
+    expect(await t.evaluate((e) => getComputedStyle(e).borderTopColor)).not.toBe('rgba(0, 0, 0, 0)')
+    const lb = (await page.locator('label[for="set-share"]').boundingBox())!, tb = (await t.boundingBox())!
+    expect(Math.abs((lb.y + lb.height / 2) - (tb.y + tb.height / 2))).toBeLessThanOrEqual(2)
+  } finally { await w.close() }
+})
+
+test('ring handles take Home, End and Page keys and announce their real range', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await openSettings(page, w)
+    const h = page.locator('#ring circle.handle').nth(1) // 18:00, between 09:00 and 09:00 round the dial
+    await expect(h).toHaveAttribute('aria-valuemin', String(9 * 60 + 15))
+    await expect(h).toHaveAttribute('aria-valuemax', String(8 * 60 + 45))
+    await h.focus()
+    await page.keyboard.press('PageUp'); await expect(h).toHaveAttribute('aria-valuetext', '19:00')
+    await page.keyboard.press('PageDown'); await expect(h).toHaveAttribute('aria-valuetext', '18:00')
+    await page.keyboard.press('Home'); await expect(h).toHaveAttribute('aria-valuetext', '09:15')
+    await page.keyboard.press('End'); await expect(h).toHaveAttribute('aria-valuetext', '08:45')
+  } finally { await w.close() }
+})
+
+test('unsaved settings survive leaving the tab, and equal numbers are not changes', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await openSettings(page, w)
+    await page.fill('#set-share', '50.0')
+    await page.click('#settings-save')
+    await expect(page.locator('#settings-status')).toHaveText('Nothing changed.')
+    await page.fill('#set-five', '55')
+    await tab(page, 'now'); await tab(page, 'settings')
+    await expect(page.locator('#set-five')).toHaveValue('55')
+    await page.click('#settings-save')
+    await expect.poll(() => w.sent).toEqual([{ do: 'settings', set: { fiveHourReserve: 0.55 } }])
+  } finally { await w.close() }
+})

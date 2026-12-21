@@ -46,6 +46,7 @@ function selectTab(name) {
   tab = name
   for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === name))
   for (const v of document.querySelectorAll('.view')) v.hidden = v.id !== `tab-${name}`
+  document.querySelector(`.tabs button[data-tab="${name}"]`)?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
   refresh()
 }
 for (const b of document.querySelectorAll('.tabs button')) b.addEventListener('click', () => selectTab(b.dataset.tab))
@@ -537,10 +538,11 @@ $('settings-form').addEventListener('submit', async (e) => {
   const now = formValues()
   const set = {}
   if (now.schedule !== loaded.schedule) set.schedule = JSON.parse(now.schedule)
-  for (const [, key] of PCT_KEYS) if (now[key] !== loaded[key]) set[key] = Number(now[key]) / 100
-  if (now.weeklyBudgetUsd !== loaded.weeklyBudgetUsd) set.weeklyBudgetUsd = Number(now.weeklyBudgetUsd)
+  const differs = (k) => Number(now[k]) !== Number(loaded[k])
+  for (const [, key] of PCT_KEYS) if (differs(key)) set[key] = Number(now[key]) / 100
+  if (differs('weeklyBudgetUsd')) set.weeklyBudgetUsd = Number(now.weeklyBudgetUsd)
   for (const k of ['routine', 'deep']) if (now[k] !== loaded[k]) (set.models ??= {})[k] = now[k]
-  for (const k of ['nightStartHour', 'nightEndHour']) if (now[k] !== loaded[k]) set[k] = Number(now[k])
+  for (const k of ['nightStartHour', 'nightEndHour']) if (differs(k)) set[k] = Number(now[k])
   const st = $('settings-status')
   if (!Object.keys(set).length) { st.textContent = 'Nothing changed.'; return }
   st.textContent = 'Saving...'
@@ -562,7 +564,8 @@ function refresh() {
   if (tab === 'controls') loadBackups().catch(() => {})
 }
 // Settings load when their tab is opened, never on a live tick, so an edit in progress is kept.
-document.querySelector('.tabs button[data-tab="settings"]').addEventListener('click', () => loadSettings().catch(() => {}))
+document.querySelector('.tabs button[data-tab="settings"]').addEventListener('click', () => { if (!unsaved()) loadSettings().catch(() => {}) })
+function unsaved() { if (!loaded || !dial) return false; const v = formValues(); return Object.keys(v).some((k) => v[k] !== loaded[k]) }
 // Every animation rests while nobody is looking.
 const rest = () => document.documentElement.classList.toggle('paused', document.hidden)
 document.addEventListener('visibilitychange', rest)
