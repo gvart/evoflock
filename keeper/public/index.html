@@ -153,15 +153,27 @@
     <!-- ===== Story ===== -->
     <section id="p-story" class="place story" data-place="story" aria-labelledby="story-h" hidden>
       <div class="story-top">
-        <h1 id="story-h" class="title">Today</h1><span id="story-date" class="story-date"></span>
-        <span class="day-nav"><button id="day-prev" class="icon-btn boxed" type="button" aria-label="The day before"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="M13.5 5l-6 6 6 6"/></svg></button><button id="day-next" class="icon-btn boxed" type="button" aria-label="The day after"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="M8.5 5l6 6-6 6"/></svg></button></span>
+        <div class="story-head"><h1 id="story-h" class="title">Today</h1><span id="story-date" class="story-date"></span></div>
+        <div class="tl-tools">
+          <div id="tl-range" class="seg" role="group" aria-label="How much time to show">
+            <button type="button" data-range="hours">Hours</button><button type="button" data-range="day">Day</button><button type="button" data-range="week">Week</button><button type="button" data-range="month">Month</button><button type="button" data-range="life">Whole life</button>
+          </div>
+          <span class="tl-zoom"><button id="tl-out" class="icon-btn boxed" type="button" aria-label="Zoom out"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="M6 11h10"/></svg></button><button id="tl-in" class="icon-btn boxed" type="button" aria-label="Zoom in"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="M6 11h10M11 6v10"/></svg></button></span>
+          <span class="day-nav"><button id="day-prev" class="icon-btn boxed" type="button" aria-label="Earlier"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="M13.5 5l-6 6 6 6"/></svg></button><button id="day-next" class="icon-btn boxed" type="button" aria-label="Later"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="M8.5 5l6 6-6 6"/></svg></button></span>
+        </div>
       </div>
-      <p id="story-sum" class="story-sum serif"></p>
-      <section class="week" aria-labelledby="week-h">
-        <div class="sec-head"><h2 id="week-h">This week</h2><span id="week-sum" class="small t2"></span></div>
-        <ol id="week" class="week-dials"></ol>
-      </section>
-      <div id="strip" class="strip" aria-hidden="true"><div id="strip-in" class="strip-in"></div><ol class="strip-hours"><li>00:00</li><li>03</li><li>06</li><li>09</li><li>12</li><li>15</li><li>18</li><li>21</li><li>24:00</li></ol></div>
+      <div class="story-hero">
+        <figure class="story-dial"><div id="story-dial" class="big-dial"></div><figcaption id="dial-cap" class="small t2"></figcaption></figure>
+        <div class="story-chart">
+          <p id="story-sum" class="story-sum serif"></p>
+          <section class="week" aria-labelledby="week-h">
+            <div class="sec-head"><h2 id="week-h">Time awake</h2><span id="week-sum" class="small t2"></span></div>
+            <ol id="week" class="bars"></ol>
+            <ol id="bar-labels" class="bar-labels" aria-hidden="true"></ol>
+          </section>
+          <div id="strip" class="strip"><div id="strip-in" class="strip-in"></div><ol id="strip-ticks" class="strip-ticks" aria-hidden="true"></ol></div>
+        </div>
+      </div>
       <section class="story-made" id="story-made-sec" aria-labelledby="sm-h" hidden>
         <h2 id="sm-h">What it made</h2>
         <ul id="story-made" class="made-cards"></ul>

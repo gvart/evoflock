@@ -1,115 +1,178 @@
-// Story: a day in plain words, the week as small dials, each wake with what it did, and its projects.
-import { weekSvg } from './dial.js'
-import { $, el, getJson, clock, minOfDay, midnight, dur, dateLong, dayShort, dayLong, home, DAY, MIN } from './util.js'
+// Story: a stretch of its life you can zoom, from a few hours to its whole life. A big dial for the shape of its
+// days, bars for time awake, a strip of every wake, and each wake told as a thread of what it thought and did.
+import { daySvg } from './dial.js'
+import { $, el, getJson, clock, minOfDay, midnight, dur, dateLong, dateShort, dayShort, dayLong, DAY, HOUR } from './util.js'
 import { S, arcsFor, madeFrom, projectNode, markSeen } from './app.js'
+import { thread, wakeTitle } from './thread.js'
+import { windowFor, zoom, pan, buckets, ticks, at, canGoForward } from './timeline.js'
 
-let offset = 0 // days back from today
+let win = null // the window shown: {from, to, range}
 let picked = null // the chosen wake's id
-let wanted = null // a wake asked for by the address
-const MAX_LINES = 60
+const known = new Map() // every wake fetched so far, by id
+let oldest = Infinity // the oldest wake id fetched by paging
+let noMore = false
+const MAX_WAKES = 80
+
+const bornAt = () => S.now?.creature?.bornAt ?? Math.min(...[...known.values()].map((w) => w.startedAt), S.now?.at ?? Date.now())
 
 export function initStory() {
-  $('day-prev').addEventListener('click', () => { offset = Math.min(6, offset + 1); picked = null; render() })
-  $('day-next').addEventListener('click', () => { offset = Math.max(0, offset - 1); picked = null; render() })
+  $('day-prev').addEventListener('click', () => move(pan(win, -1, S.now.at)))
+  $('day-next').addEventListener('click', () => move(pan(win, 1, S.now.at)))
+  $('tl-in').addEventListener('click', () => move(zoom(win, 0.5, S.now.at, bornAt())))
+  $('tl-out').addEventListener('click', () => move(zoom(win, 2, S.now.at, bornAt())))
+  for (const b of $('tl-range').querySelectorAll('button')) {
+    b.addEventListener('click', () => move(windowFor(b.dataset.range, S.now.at, bornAt())))
+  }
+}
+
+async function move(w) {
+  win = w
+  picked = null
+  await fill()
+  render()
 }
 
 export async function showStory(sub) {
   markSeen()
-  wanted = /^\d+$/.test(sub) ? Number(sub) : null
+  const wanted = /^\d+$/.test(sub) ? Number(sub) : null
   try { [S.week, S.today] = await Promise.all([getJson('/api/week'), getJson('/api/today')]) } catch { /* show what we have */ }
+  for (const w of S.week?.wakes ?? []) known.set(w.id, { ...known.get(w.id), ...w })
+  if (!win) win = windowFor('day', S.now.at, bornAt())
   if (wanted !== null) {
-    const w = (S.week?.wakes ?? []).find((x) => x.id === wanted)
-    if (w) { offset = Math.round((midnight(S.now.at) - midnight(w.startedAt)) / DAY); picked = w.id }
+    const w = known.get(wanted)
+    if (w) { picked = w.id; if (w.startedAt < win.from || w.startedAt >= win.to) win = windowFor('day', w.startedAt, bornAt()) }
   }
+  await fill()
   render()
 }
 
-const titleOf = (w) => {
-  if (w.kind === 'sleep') return 'Long sleep'
-  const note = (w.note ?? '').trim()
-  if (note) { const s = note.split(/(?<=[.!?])\s/)[0]; return s.length > 90 ? `${s.slice(0, 88)}…` : s }
-  return w.reason ? `Woke for ${w.reason}` : 'A wake'
-}
-const endWords = (w) => (w.status === 'error' ? 'ended in error' : /cut|limit|timeout/.test(w.status ?? '') ? 'cut off at its limit' : 'rested')
-
-function daysOf(t) {
-  const today = midnight(t)
-  const out = []
-  for (let i = 6; i >= 0; i--) {
-    const from = midnight(today - i * DAY + DAY / 2) // a day back, kept at local midnight across a clock change
-    const to = i === 0 ? today + DAY : midnight(from + DAY + DAY / 2)
-    const list = (S.week?.wakes ?? []).filter((w) => (w.endedAt ?? t) >= from && w.startedAt < to)
-    out.push({ i, from, to, list, wakes: list.filter((w) => w.kind !== 'sleep' && w.startedAt >= from) })
+/** Page back through older wakes until the window is covered. */
+async function fill() {
+  for (let pages = 0; pages < 60 && !noMore && win.from < Math.min(...[...known.values()].map((w) => w.startedAt), Infinity); pages++) {
+    let data
+    try { data = await getJson(`/api/wakes${Number.isFinite(oldest) ? `?before=${oldest}` : ''}`) } catch { return }
+    const rows = data.wakes ?? []
+    if (!rows.length) { noMore = true; return }
+    for (const w of rows) { if (!known.has(w.id)) known.set(w.id, w); oldest = Math.min(oldest, w.id) }
+    if (rows.length < 30) noMore = true
   }
-  return out
+}
+
+const endWords = (w) => (w.status === 'error' ? 'ended in error' : /cut|limit|timeout/.test(w.status ?? '') ? 'cut off at its limit' : 'rested')
+const withToday = (w) => ({ ...w, ...((S.today?.wakes ?? []).find((x) => x.id === w.id) ?? {}), kind: w.kind })
+const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`
+
+function heading(t) {
+  const { from, to, range } = win
+  if (range === 'day' && to - from <= DAY + 2 * HOUR) {
+    const d = Math.round((midnight(t) - from) / DAY)
+    return [d === 0 ? 'Today' : d === 1 ? 'Yesterday' : dayLong(from + HOUR), dateLong(from + HOUR)]
+  }
+  if (range === 'life') return ['Its whole life', `${dateShort(from)} to ${to >= t - HOUR ? 'now' : dateShort(to)}`]
+  if (range === 'hours') return [`${clock(from)} to ${clock(to)}`, dateLong(from)]
+  const days = Math.round((to - from) / DAY)
+  const label = to >= t - HOUR ? (days === 7 ? 'This week' : `The last ${days} days`) : `${days} days`
+  return [label, `${dateShort(from)} to ${dateShort(to - 1)}`]
 }
 
 function render() {
   const n = S.now
-  if (!n) return
+  if (!n || !win) return
   const t = n.at
-  const days = daysOf(t)
-  const day = days[6 - offset]
-  $('day-prev').disabled = offset >= 6
-  $('day-next').disabled = offset <= 0
-  $('story-h').textContent = offset === 0 ? 'Today' : offset === 1 ? 'Yesterday' : dayLong(day.from)
-  $('story-date').textContent = dateLong(day.from)
+  const life = bornAt()
+  const [h, sub] = heading(t)
+  $('story-h').textContent = h
+  $('story-date').textContent = sub
+  for (const b of $('tl-range').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.range === win.range))
+  $('day-prev').disabled = win.from <= life
+  $('day-next').disabled = !canGoForward(win, t)
+  $('tl-in').disabled = win.to - win.from <= HOUR
+  $('tl-out').disabled = win.from <= life && win.to >= t - HOUR
 
-  // the week
-  const busiest = days.reduce((a, b) => (b.wakes.length > a.wakes.length ? b : a), days[0])
-  const allSlept = days.slice(0, 6).every((d) => d.list.some((w) => w.kind === 'sleep'))
-  $('week-sum').textContent = busiest.wakes.length
-    ? `Busiest ${busiest.i === 0 ? 'today' : `on ${dayLong(busiest.from)}`}.${allSlept ? ' It had its long sleep every night.' : ''}`
-    : 'A quiet week.'
-  $('week').replaceChildren(...days.map((d) => {
+  const all = [...known.values()].map(withToday)
+  const inWin = all.filter((w) => (w.endedAt ?? t) > win.from && w.startedAt < win.to)
+  const wakes = inWin.filter((w) => w.kind !== 'sleep')
+
+  // the big dial: one day as it was, or for a longer stretch every day laid over each other
+  const oneDay = win.to - win.from <= DAY + 2 * HOUR
+  const dayFrom = oneDay ? midnight(win.from + HOUR) : null
+  let arcs = { wakes: [], sleeps: [] }
+  if (oneDay) arcs = arcsFor(inWin, dayFrom, Math.min(t, dayFrom + DAY))
+  else for (let d = midnight(win.from); d < win.to; d = midnight(d + DAY + DAY / 2)) {
+    const a = arcsFor(inWin, d, Math.min(t, d + DAY)); arcs.wakes.push(...a.wakes); arcs.sleeps.push(...a.sleeps)
+  }
+  const dial = $('story-dial')
+  dial.innerHTML = daySvg({ wakes: arcs.wakes.map((a) => ({ a: a.a, b: a.b, live: a.live })), sleeps: arcs.sleeps.map((a) => ({ a: a.a, b: a.b, live: a.live })), now: oneDay && dayFrom === midnight(t) ? minOfDay(t) : null })
+  dial.classList.toggle('is-many', !oneDay)
+  dial.firstElementChild?.setAttribute('aria-label', oneDay ? `${h}: ${plural(wakes.length, 'wake')} on a 24-hour ring` : `${plural(wakes.length, 'wake')} laid on one 24-hour ring`)
+  $('dial-cap').textContent = oneDay ? 'Its day as a clock: midnight at the top.' : 'Every day in this stretch laid on one clock: where wakes pile up is when it tends to be awake.'
+
+  // bars: time awake per hour, day or week, each one a step into that stretch
+  const bs = buckets(win, inWin, t)
+  const top = Math.max(...bs.map((b) => b.awake + b.asleep), 1)
+  const labelEvery = Math.ceil(bs.length / (matchMedia('(min-width: 800px)').matches ? 12 : 6))
+  const bucketName = (b) => (b.step < DAY ? clock(b.from) : b.step === DAY ? (bs.length <= 7 ? dayShort(b.from) : dateShort(b.from)) : `week of ${dateShort(b.from)}`)
+  $('week').replaceChildren(...bs.map((b) => {
     const li = el('li')
-    const b = el('button')
-    b.type = 'button'
-    b.classList.toggle('is-today', d.i === 0)
-    b.setAttribute('aria-current', String(d === day))
-    const { wakes, sleeps } = arcsFor(d.list, d.from, Math.min(t, d.to))
-    const dial = el('span'); dial.innerHTML = weekSvg({ wakes, sleeps })
-    b.append(dial, el('span', 'wk-day', d.i === 0 ? 'Today' : dayShort(d.from)), el('span', 'wk-n', `${d.wakes.length} wake${d.wakes.length === 1 ? '' : 's'}`))
-    b.setAttribute('aria-label', `${d.i === 0 ? 'Today' : dayLong(d.from)}: ${d.wakes.length} wake${d.wakes.length === 1 ? '' : 's'}`)
-    b.addEventListener('click', () => { offset = d.i; picked = null; render() })
-    li.append(b)
+    const btn = el('button', 'tbar')
+    btn.type = 'button'
+    btn.style.setProperty('--f', String(b.awake / top))
+    btn.style.setProperty('--s', String(b.asleep / top))
+    btn.classList.toggle('is-now', b.from <= t && t < b.to)
+    btn.setAttribute('aria-label', `${bucketName(b)}: ${b.awake ? `awake ${dur(b.awake)}` : 'not awake'}${b.wakes ? `, ${plural(b.wakes, 'wake')}` : ''}${b.asleep ? `, long sleep ${dur(b.asleep)}` : ''}`)
+    btn.title = btn.getAttribute('aria-label')
+    btn.append(el('span', 'bar-s'), el('span', 'bar-a'))
+    btn.addEventListener('click', () => move(b.step >= DAY ? windowFor(b.step === DAY ? 'day' : 'week', b.to - HOUR, bornAt()) : { from: b.from - 2 * b.step, to: Math.min(b.to + 2 * b.step, Math.ceil(t / HOUR) * HOUR), range: 'hours' }))
+    li.append(btn)
+    return li
+  }))
+  $('bar-labels').replaceChildren(...bs.map((b, i) => el('li', '', i % labelEvery === 0 ? bucketName(b) : '')))
+  const awake = bs.reduce((a, b) => a + b.awake, 0)
+  const busiest = bs.reduce((a, b) => (b.awake > a.awake ? b : a), bs[0])
+  $('week-sum').textContent = awake ? `${dur(awake)} awake in all · most ${bs[0].step < DAY ? `at ${clock(busiest.from)}` : bs[0].step === DAY ? `on ${dateShort(busiest.from)}` : `in the week of ${dateShort(busiest.from)}`}` : 'Not awake in this stretch.'
+
+  // the strip: every wake and sleep in the window, to scale
+  const strip = $('strip-in')
+  strip.replaceChildren()
+  for (const w of inWin) {
+    const a = at(win, w.startedAt), b = at(win, w.endedAt ?? t)
+    const s = el('button', `tl-w${w.kind === 'sleep' ? ' is-sleep' : ''}${w.id === picked ? ' is-pick' : ''}`)
+    s.type = 'button'
+    s.style.setProperty('left', `${a}%`)
+    s.style.setProperty('width', `${Math.max(b - a, 0.4)}%`)
+    s.setAttribute('aria-label', `${clock(w.startedAt)}: ${wakeTitle(w)}`)
+    s.title = `${clock(w.startedAt)} · ${wakeTitle(w)}`
+    s.addEventListener('click', () => pick(w.id))
+    strip.append(s)
+  }
+  if (t >= win.from && t <= win.to) { const now = el('span', 'strip-now'); now.style.setProperty('left', `${at(win, t)}%`); strip.append(now) }
+  $('strip-ticks').replaceChildren(...ticks(win, matchMedia('(min-width: 800px)').matches ? 8 : 4).map((k) => {
+    const li = el('li', '', k.day ? (win.to - win.from > 21 * DAY ? dateShort(k.at) : dayShort(k.at)) : clock(k.at))
+    li.style.setProperty('left', `${at(win, k.at)}%`)
     return li
   }))
 
-  // the day strip
-  const end = Math.min(t, day.to)
-  const { wakes, sleeps } = arcsFor(day.list, day.from, end)
-  const strip = $('strip-in')
-  strip.replaceChildren()
-  for (const a of [...sleeps, ...wakes]) {
-    const s = el('span', a.w.kind === 'sleep' ? 'is-sleep' : '', a.w.kind === 'sleep' && a.b - a.a > 60 ? 'long sleep' : '')
-    s.style.setProperty('left', `${(a.a / 1440) * 100}%`)
-    s.style.setProperty('width', `${(Math.max(a.b - a.a, 6) / 1440) * 100}%`)
-    if (a.id === picked) s.classList.add('is-pick')
-    strip.append(s)
-  }
-  if (offset === 0) { const now = el('span', 'strip-now'); now.style.setProperty('left', `${(minOfDay(t) / 1440) * 100}%`); strip.append(now) }
-
-  // what it made
-  const made = madeFrom(S.today, day.from, day.to).filter((m) => m.kind !== 'web').slice(0, 4)
+  // what it made (phones only; the wide page shows it in the wake)
+  const made = madeFrom(S.today, win.from, win.to).filter((m) => m.kind !== 'web').slice(0, 4)
   $('story-made-sec').hidden = !made.length
   $('story-made').replaceChildren(...made.map((m) => { const li = el('li'); li.append(el('b', '', m.title), el('code', '', m.sub)); return li }))
 
-  // the summary, in a sentence
-  const sl = day.list.find((w) => w.kind === 'sleep')
-  const goals = [...new Set((S.today?.wakes ?? []).filter((w) => w.startedAt >= day.from && w.startedAt < day.to).flatMap((w) => w.goals ?? []))]
+  // the sentence
+  const sleeps = inWin.filter((w) => w.kind === 'sleep').length
+  const goals = [...new Set(wakes.flatMap((w) => w.goals ?? []))]
   const bits = []
-  bits.push(day.wakes.length ? `${day.wakes.length} wake${day.wakes.length === 1 ? '' : 's'}${sl ? ' and a long sleep' : ''}` : sl ? 'Only its long sleep' : '')
+  bits.push(wakes.length ? `${plural(wakes.length, 'wake')}${sleeps ? sleeps === 1 ? ' and a long sleep' : ` and ${sleeps} long sleeps` : ''}` : sleeps ? 'Only its long sleep' : '')
   if (goals.length) bits.push(`it worked on ${goals.slice(0, 2).join(' and ')}`)
   if (made.length) bits.push(`made ${made.slice(0, 2).map((m) => m.title).join(' and ')}`)
   const sum = bits.filter(Boolean)
-  $('story-sum').textContent = sum.length ? `${sum.join(', ').replace(/^./, (c) => c.toUpperCase())}.` : (offset === 0 ? 'Nothing yet today.' : 'A quiet day.')
+  $('story-sum').textContent = sum.length ? `${sum.join(', ').replace(/^./, (c) => c.toUpperCase())}.` : (win.to >= t - HOUR ? 'Nothing yet.' : 'A quiet stretch.')
 
   // the wakes, newest first
-  const list = [...day.list].filter((w) => w.kind === 'sleep' || w.startedAt >= day.from).sort((a, b) => b.startedAt - a.startedAt)
-  $('story-empty').hidden = list.length > 0 || offset !== 0
+  const list = inWin.filter((w) => w.kind === 'sleep' || w.startedAt >= win.from).sort((a, b) => b.startedAt - a.startedAt)
+  $('story-empty').hidden = list.length > 0
   if (picked === null || !list.some((w) => w.id === picked)) picked = list.find((w) => w.kind !== 'sleep')?.id ?? list[0]?.id ?? null
-  $('wakes').replaceChildren(...list.map((w) => {
+  const multiDay = win.to - win.from > DAY + 2 * HOUR
+  $('wakes').replaceChildren(...list.slice(0, MAX_WAKES).map((w) => {
     const li = el('li')
     const b = el('button', `wake-btn${w.kind === 'sleep' ? ' is-sleep' : ''}`)
     b.type = 'button'
@@ -119,12 +182,13 @@ function render() {
     const len = dur((w.endedAt ?? t) - w.startedAt)
     const meta = w.kind === 'sleep' ? (live ? 'going over its memories now' : `${len} · went over its memories`) : live ? `${len} so far · awake now` : `${len} · ${endWords(w)}`
     const body = el('span')
-    body.append(el('span', 'wake-title', titleOf(w)), el('span', 'wake-meta', meta))
+    body.append(el('span', 'wake-title', wakeTitle(w)), el('span', 'wake-meta', multiDay ? `${dateShort(w.startedAt)} · ${meta}` : meta))
     b.append(el('span', 'wake-time', clock(w.startedAt)), body)
-    b.addEventListener('click', () => { picked = w.id; history.replaceState(null, '', `#/story/${w.id}`); render() })
+    b.addEventListener('click', () => pick(w.id))
     li.append(b)
     return li
   }))
+  if (list.length > MAX_WAKES) $('wakes').append(el('li', 'small t2 wakes-more', `And ${list.length - MAX_WAKES} more. Zoom in to see them.`))
   $('wake-detail').hidden = picked === null
   if (picked !== null) detail(list.find((w) => w.id === picked), t)
 
@@ -134,37 +198,57 @@ function render() {
   $('projects-empty').hidden = pj.length > 0
 }
 
-/** One line per thing it did, in plain words. */
-export function lineFor(e) {
-  const p = e.payload ?? {}
-  const i = p.input ?? {}
-  const s = (v, n = 140) => { const x = String(v ?? '').trim(); return x.length > n ? `${x.slice(0, n - 1)}…` : x }
-  switch (e.type) {
-    case 'wake-start': return `Woke${p.reason ? `, for ${p.reason}` : ''}`
-    case 'wake-end': return p.status === 'error' ? 'The wake ended in error' : 'Went back to sleep'
-    case 'model-text': return `Said “${s(p.text)}”`
-    case 'model-thinking': return `Reasoning the model exposed: ${s(p.text, 200)}`
-    case 'said': return `Said aloud “${s(p.text)}”`
-    case 'rested': return `Rested${p.note ? `: ${s(p.note)}` : ''}`
-    case 'model-tool_call': {
-      const name = String(p.name ?? '?').replace(/^mcp__[^_]+__/, '')
-      switch (name) {
-        case 'Write': return `Wrote ${home(i.file_path ?? '')}`
-        case 'Edit': case 'MultiEdit': return `Changed ${home(i.file_path ?? '')}`
-        case 'Read': return `Read ${home(i.file_path ?? '')}`
-        case 'Bash': return `Ran ${s(i.command, 100)}`
-        case 'WebSearch': return `Looked up “${s(i.query, 100)}”`
-        case 'WebFetch': return `Opened ${s(i.url, 100)}`
-        case 'say': return `Said “${s(i.text)}”`
-        case 'remember': return `Remembered: ${s(i.text)}`
-        case 'set_goal': return `Set itself a project: ${s(i.text)}`
-        case 'update_goal': return 'Updated a project'
-        case 'rest': return 'Decided to rest'
-        default: return `Used ${name}`
+function pick(id) {
+  picked = id
+  history.replaceState(null, '', `#/story/${id}`)
+  render()
+}
+
+// ---- one wake, as a thread
+
+const KIND_WORD = { thought: 'Thought', said: 'Said', decided: 'Decided' }
+
+function rawToggle(li, e) {
+  const raw = el('button', 'link-btn raw-btn', 'raw')
+  raw.type = 'button'
+  raw.setAttribute('aria-expanded', 'false')
+  raw.setAttribute('aria-label', `Raw event at ${clock(e.at)}`)
+  raw.addEventListener('click', () => {
+    const open = li.querySelector(':scope > pre')
+    if (open) { open.remove(); raw.setAttribute('aria-expanded', 'false'); return }
+    li.append(el('pre', '', JSON.stringify({ type: e.type, at: e.at, payload: e.payload }, null, 2)))
+    raw.setAttribute('aria-expanded', 'true')
+  })
+  return raw
+}
+
+function threadNode(item) {
+  if (item.kind === 'run') {
+    const li = el('li', 'th-run')
+    const btn = el('button', 'th-run-btn')
+    btn.type = 'button'
+    btn.setAttribute('aria-expanded', 'false')
+    btn.append(el('time', '', clock(item.at)), el('span', 'th-run-label', item.label), el('span', 'th-run-n', String(item.items.length)))
+    const inner = el('ol', 'th-run-items')
+    inner.hidden = true
+    btn.addEventListener('click', () => {
+      const open = inner.hidden
+      inner.hidden = !open
+      btn.setAttribute('aria-expanded', String(open))
+      if (open && !inner.childElementCount) {
+        inner.append(...item.items.map((x) => { const r = el('li'); r.append(el('time', '', clock(x.at)), el('span', '', x.text), rawToggle(r, x.e)); return r }))
       }
-    }
-    default: return null
+    })
+    li.append(btn, inner)
+    return li
   }
+  const li = el('li', `th-${item.kind}`)
+  li.append(el('time', '', clock(item.at)))
+  const body = el('div', 'th-body')
+  if (KIND_WORD[item.kind]) body.append(el('span', 'th-kind', KIND_WORD[item.kind]))
+  body.append(el(item.kind === 'said' ? 'q' : 'p', 'th-text', item.text))
+  li.append(body, rawToggle(li, item.e))
+  return li
 }
 
 let detailFor = null
@@ -175,45 +259,28 @@ async function detail(w, t) {
   if (detailFor === key) return
   detailFor = key
   const live = w.endedAt === null || w.endedAt === undefined
-  const head = el('p', 'wd-meta', [clock(w.startedAt), live ? `${dur(t - w.startedAt)} so far` : dur(w.endedAt - w.startedAt), w.kind === 'sleep' ? 'its long sleep' : w.reason ? `woke for ${w.reason}` : null].filter(Boolean).join(' · '))
-  const title = el('h2', 'wd-title', titleOf(w))
+  const head = el('p', 'wd-meta', [`${dateShort(w.startedAt)}, ${clock(w.startedAt)}`, live ? `${dur(t - w.startedAt)} so far` : dur(w.endedAt - w.startedAt), w.kind === 'sleep' ? 'its long sleep' : w.reason ? `woke for ${w.reason}` : null].filter(Boolean).join(' · '))
+  const title = el('h2', 'wd-title', wakeTitle(w))
   box.replaceChildren(head, title, el('p', 'small t2', 'Loading what it did…'))
   let data
   try { data = await getJson(`/api/wakes/${w.id}`) } catch { box.lastChild.textContent = 'What it did can’t be read right now.'; detailFor = null; return }
   if (detailFor !== key) return
-  const tw = (S.today?.wakes ?? []).find((x) => x.id === w.id)
+  const events = data.events ?? []
+  title.textContent = wakeTitle({ ...w, title: w.title ?? data.wake?.title }, events)
   const parts = []
-  if (tw?.files?.length) parts.push(`wrote ${tw.filesTotal ?? tw.files.length} file${(tw.filesTotal ?? tw.files.length) === 1 ? '' : 's'}`)
-  if (tw?.web) parts.push(`looked up ${tw.web} thing${tw.web === 1 ? '' : 's'}`)
-  if (tw?.said?.length) parts.push(`said ${tw.said.length} thing${tw.said.length === 1 ? '' : 's'} aloud`)
+  if (w.files?.length) parts.push(`wrote ${plural(w.filesTotal ?? w.files.length, 'file')}`)
+  if (w.web) parts.push(`looked up ${plural(w.web, 'thing')}`)
+  if (w.said?.length) parts.push(`said ${plural(w.said.length, 'thing')} aloud`)
+  const items = thread(events)
+  const acts = items.reduce((a, x) => a + (x.kind === 'run' ? x.items.length : x.kind === 'act' ? 1 : 0), 0)
+  const thoughts = items.filter((x) => x.kind === 'thought' || x.kind === 'said' || x.kind === 'decided').length
+  if (!parts.length && acts) parts.push(`took ${plural(acts, 'step')}`)
   const sum = el('p', 'wd-sum', parts.length ? `It ${parts.join(', ').replace(/, ([^,]*)$/, ' and $1')}.` : '')
-  const rows = (data.events ?? []).map((e) => ({ e, line: lineFor(e) })).filter((r) => r.line)
-  const ol = el('ol', 'wd-lines')
-  const draw = (all) => {
-    ol.replaceChildren(...(all ? rows : rows.slice(0, MAX_LINES)).map(({ e, line }) => {
-      const li = el('li', e.type === 'model-thinking' ? 'is-thought' : '')
-      const raw = el('button', 'link-btn raw-btn', 'raw')
-      raw.type = 'button'
-      raw.setAttribute('aria-expanded', 'false')
-      raw.setAttribute('aria-label', `Raw event at ${clock(e.at)}`)
-      raw.addEventListener('click', () => {
-        const open = li.querySelector('pre')
-        if (open) { open.remove(); raw.setAttribute('aria-expanded', 'false'); return }
-        li.append(el('pre', '', JSON.stringify({ type: e.type, at: e.at, payload: e.payload }, null, 2)))
-        raw.setAttribute('aria-expanded', 'true')
-      })
-      li.append(el('time', '', clock(e.at)), el('span', '', line), raw)
-      return li
-    }))
-  }
-  draw(false)
-  const kids = [head, title, sum, ol]
-  if (rows.length > MAX_LINES) {
-    const more = el('button', 'link-btn wd-more', `Show all ${rows.length}`)
-    more.type = 'button'
-    more.addEventListener('click', () => { draw(true); more.remove() })
-    kids.push(more)
-  }
+  const ol = el('ol', 'thread')
+  ol.append(...items.map(threadNode))
+  const kids = [head, title, sum]
+  if (!thoughts && acts) kids.push(el('p', 'small t2 wd-quiet', 'It said nothing about its thinking in this wake; only what it did is shown.'))
+  kids.push(ol)
   if (data.truncated) kids.push(el('p', 'small t2', 'Only its latest events are kept here.'))
   if (w.note && !live) {
     const note = el('div', 'wd-note')
@@ -221,5 +288,5 @@ async function detail(w, t) {
     kids.push(note)
   }
   box.replaceChildren(...kids)
-  void MIN
 }
+
