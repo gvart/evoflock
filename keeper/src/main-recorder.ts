@@ -34,8 +34,8 @@ log.subscribe((e) => {
 })
 
 const report = makeReporter(log, systemNow)
-// host sensing runs in keeper-sensors; the recorder only shares sensors.db to remember when it last ran
-const state = new SensorState(join(keeperData, 'sensors.db'))
+// host sensing runs in keeper-sensors; the recorder keeps its own liveness in recorder.db, so it never waits on a sensors tick
+const state = new SensorState(join(keeperData, 'recorder.db'))
 recordStart(log, state, 'recorder', systemNow, readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim())
 
 function guarded(name: string, fn: () => void): () => void {
@@ -46,7 +46,7 @@ function guarded(name: string, fn: () => void): () => void {
 
 const pollJournal = guarded('journal', () => tail.poll())
 const alive = guarded('alive', () => state.setMeta('recorder:lastAt', String(systemNow())))
-const retain = guarded('retention', () => sweep(log, shotsDir, systemNow))
+const retain = () => { sweep(log, shotsDir, systemNow).catch((err) => report('retention', err)) }
 const shoot = guarded('screenshot', () => {
   const now = systemNow()
   if (!awake || now - lastShot < shotInterval(freeBytes(keeperData))) return

@@ -371,7 +371,7 @@ test('an edit inside bytes appended between checks is still reported as rewritte
 import { sweep } from '../src/main-sensors.ts'
 import { existsSync } from 'node:fs'
 
-test('sweep deletes screenshots older than 14 days even while asleep, and trims payloads older than 90 days', () => {
+test('sweep deletes screenshots older than 14 days even while asleep, and trims payloads older than 90 days', async () => {
   const { c, log } = clocked()
   add(log, 0, big(10_000))                       // day 0: trimmed at day 100
   c.t = 95 * DAY; add(log, 95 * DAY, big(10_000)) // 5 days old at day 100: kept
@@ -379,7 +379,7 @@ test('sweep deletes screenshots older than 14 days even while asleep, and trims 
   const shots = join(tmp(), 'screenshots'); mkdirSync(shots)
   const old = join(shots, `${c.t - 15 * DAY}.png`); const fresh = join(shots, `${c.t - 13 * DAY}.png`)
   writeFileSync(old, ''); writeFileSync(fresh, '')
-  sweep(log, shots, () => c.t)
+  await sweep(log, shots, () => c.t)
   assert.equal(existsSync(old), false)
   assert.equal(existsSync(fresh), true)
   const [a, b] = log.since(0, 2)
@@ -388,12 +388,12 @@ test('sweep deletes screenshots older than 14 days even while asleep, and trims 
   assert.equal(log.verify().ok, true)
 })
 
-test('sweep without a screenshots folder still trims, and a broken chain is reported', () => {
+test('sweep without a screenshots folder still trims, and a broken chain is reported', async () => {
   const { c, log } = clocked()
   add(log, 0, { n: 1 }); add(log, 0, { n: 2 })
   log.db.prepare("UPDATE events SET payload = '{\"n\":9}' WHERE seq = 1").run()
   c.t = 100 * DAY
-  sweep(log, join(tmp(), 'none'), () => c.t)
+  await sweep(log, join(tmp(), 'none'), () => c.t)
   const last = log.since(0, 10).at(-1)!
   assert.equal(last.type, 'recorder-error')
   assert.equal((last.payload as { name: string }).name, 'chain')
@@ -404,4 +404,28 @@ test('trim never trims rows younger than 90 days, whatever cutoff it is given', 
   c.t = 99 * DAY; add(log, 99 * DAY, big(10_000)); c.t = 100 * DAY
   assert.equal(log.trim(100 * DAY), 3)
   assert.equal(log.verify().ok, true)
+})
+
+test('the daily verify runs in chunks and yields between them', async () => {
+  const { c, log } = clocked()
+  for (let i = 0; i < 5; i++) add(log, 0, { n: i })
+  c.t = DAY
+  let yields = 0
+  await sweep(log, join(tmp(), 'none'), () => c.t, { chunk: 2, defer: (fn) => { yields++; setImmediate(fn) } })
+  assert.equal(yields, 2)
+  assert.equal(log.since(0, 10).length, 5) // no chain error
+  log.db.prepare("UPDATE events SET payload = '{\"n\":9}' WHERE seq = 5").run()
+  await sweep(log, join(tmp(), 'none'), () => c.t, { chunk: 2, defer: setImmediate })
+  assert.equal(log.since(0, 10).at(-1)!.type, 'recorder-error')
+})
+
+test('both databases use WAL, and an existing rollback-journal events.db converts with its chain intact', () => {
+  const path = join(tmp(), 'events.db')
+  const old = new DatabaseSync(path); old.exec('PRAGMA journal_mode=DELETE'); old.close()
+  const log = new EventLog(path); add(log, 0, { n: 1 }); log.db.close()
+  const raw = new DatabaseSync(path); raw.exec('PRAGMA journal_mode=DELETE'); raw.close()
+  const again = new EventLog(path)
+  assert.equal((again.db.prepare('PRAGMA journal_mode').get() as { journal_mode: string }).journal_mode, 'wal')
+  add(again, 0, { n: 2 })
+  assert.equal(again.verify().ok, true)
 })

@@ -714,7 +714,7 @@ test('a tick over 5 s records a slow-tick error', () => {
     s.clock.t += 300_000; s.svc.tick()
     const slow = s.log.since(0, 1000).find((e) => e.type === 'recorder-error' && (e.payload as { name: string }).name === 'slow-tick')
     assert.ok(slow)
-    assert.ok((slow.payload as { ms: number }).ms >= 6_000)
+    assert.match((slow.payload as { message: string }).message, /^tick took [6-9] s$/)
   } finally { s.svc.stop() }
 })
 
@@ -758,4 +758,24 @@ test('a reported non-boot start does not silence that class at later boots', () 
 test('the recorder no longer samples the host', () => {
   const src = readSrc(fileURLToPath(new URL('../src/main-recorder.ts', import.meta.url)), 'utf8')
   assert.doesNotMatch(src, /HostSensor|hostSensors|pollHost|ProcessSensor/)
+})
+
+test('while a sensors tick holds its transaction, the recorder and the event log are written at once', () => {
+  const s = serviceSetup()
+  try {
+    s.svc.tick()
+    const recorder = new SensorState(join(s.dir, 'recorder.db'))
+    const other = new EventLog(join(s.dir, 'events.db'), s.now)
+    let ms = -1
+    Object.defineProperty(s.out, RUNNING, { get: () => {
+      const t = performance.now()
+      recorder.setMeta('recorder:lastAt', '1')
+      other.append({ at: 0, wakeId: null, source: 'keeper', type: 'owner-note', payload: {} })
+      ms = performance.now() - t
+      return ''
+    }, configurable: true })
+    s.clock.t += 300_000; s.svc.tick()
+    assert.ok(ms >= 0 && ms < 500, `took ${ms} ms`)
+    assert.equal(s.state.meta('sensors:lastSampleAt'), String(s.clock.t))
+  } finally { s.svc.stop() }
 })

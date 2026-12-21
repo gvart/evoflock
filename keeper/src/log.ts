@@ -29,7 +29,7 @@ function hashOf(prev: string, e: NewEvent): string {
 }
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex')
-const TRIM_AFTER_MS = 90 * 86_400_000
+export const TRIM_AFTER_MS = 90 * 86_400_000
 const MIN_TRIM_BYTES = 4096
 
 /** v2: the payload is hashed on its own, so it can be trimmed later without breaking the chain. */
@@ -58,6 +58,7 @@ export class EventLog {
     this.db = new DatabaseSync(path)
     this.db.exec(`
       PRAGMA busy_timeout = 5000;
+      PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS events (
         seq INTEGER PRIMARY KEY, at INTEGER NOT NULL, wake_id INTEGER, source TEXT NOT NULL,
         type TEXT NOT NULL, payload TEXT NOT NULL, prev TEXT NOT NULL, hash TEXT NOT NULL);
