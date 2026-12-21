@@ -28,16 +28,10 @@ const EXCERPT = 160
 const CONTENT_CHARS = 2000
 
 const SELF_TOOLS = new Set(['remember', 'recall', 'revise_belief', 'link', 'feel', 'set_goal', 'update_goal', 'update_self', 'say', 'check_energy', 'rest'])
-// The keeper's own services, by exact system unit name and the exact command it runs. Never a prefix or a cgroup alone:
-// the creature is root and can name things `keeper-*` or move a pid into a keeper cgroup.
-const KEEPER_MAIN: Record<string, string> = {
-  'keeper-helper.service': '/opt/keeper/src/main-helper.ts',
-  'keeper-recorder.service': '/opt/keeper/src/main-recorder.ts',
-  'keeper-sensors.service': '/opt/keeper/src/main-sensors.ts',
-  'keeper-web.service': '/opt/keeper/src/main-web.ts',
-}
-const ENGINE_MAIN = '/home/creature/engine/src/main.ts'
-const OWNER_UNITS = new Set([...Object.keys(KEEPER_MAIN), 'creature.service'])
+// Owner services. Only systemd's MainPID (from `host-own-units`) is trusted, never a name prefix, argv or cgroup:
+// the creature is root and can name things `keeper-*`, fake an argv or move a pid into a keeper cgroup.
+const KEEPER_UNITS = new Set(['keeper-helper.service', 'keeper-recorder.service', 'keeper-sensors.service', 'keeper-web.service'])
+const OWNER_UNITS = new Set([...KEEPER_UNITS, 'creature.service'])
 
 type Obj = Record<string, unknown>
 const obj = (v: unknown): Obj => (v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Obj : {})
@@ -120,7 +114,8 @@ const SCRIPT_DIRS = /^(\/home\/|\/tmp\/|\/var\/tmp\/|\/dev\/shm\/|~\/|\.\.?\/)/
 // Too common to stand alone, including the keys and values of told items.
 const STOP = new Set(['text', 'kind', 'title', 'goal', 'goals', 'note', 'notes', 'name', 'status', 'change', 'reason', 'why', 'after', 'before',
   'input', 'command', 'content', 'file', 'path', 'data', 'test', 'main', 'start', 'home', 'sleep', 'self', 'memory', 'episode',
-  'belief', 'valence', 'active', 'done', 'index', 'config', 'server', 'run', 'tmp', 'bin', 'node'])
+  'belief', 'valence', 'active', 'done', 'index', 'config', 'server', 'run', 'tmp', 'bin', 'node',
+  'rest', 'say', 'feel', 'recall', 'link', 'remember', 'mood', 'wake', 'energy'])
 // Options that take the next argument as their value, per wrapper (so `sudo -u creature x` leaves `x`).
 const VALUE_OPTS: Record<string, Set<string>> = {
   sudo: new Set(['-u', '-g', '-C', '-D', '-h', '-p', '-r', '-t', '-U', '--user', '--group']),
@@ -135,9 +130,19 @@ const VALUE_OPTS: Record<string, Set<string>> = {
 const ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/
 const SHELL_C = /^-[A-Za-z]*c[A-Za-z]*$/
 const okBase = (b: string) => b.length >= 4 && !STOP.has(b.toLowerCase())
+/** A path or a several-word needle is specific enough; a single word must pass okBase. */
+const okNeedle = (n: string) => n.includes('/') || n.includes(' ') ? true : okBase(n)
 
-/** The words a mention of this command would contain: wrappers and interpreters are stripped. */
+/** The words a mention of this command would contain: wrappers and interpreters are stripped. A lone word must be long and
+ *  uncommon; if none is, the full path or argv is used, and a command that is only a common word gets no needle at all. */
 export function needles(argv: string[]): string[] {
+  const ns = rawNeedles(argv).filter(okNeedle)
+  if (ns.length > 0) return ns
+  const whole = argv.join(' ').trim()
+  return whole !== '' && okNeedle(whole) ? [whole] : []
+}
+
+function rawNeedles(argv: string[]): string[] {
   let a = [...argv]
   for (let guard = 0; guard < 20; guard++) {
     while (a.length > 0 && ASSIGN.test(a[0])) a.shift()
@@ -154,7 +159,7 @@ export function needles(argv: string[]): string[] {
       continue
     }
     if (SHELLS.has(b) && a[1] !== undefined && SHELL_C.test(a[1]) && a[2] !== undefined) {
-      a = split(a[2].split(/;|&&|\|\|?/).find((s) => s.trim() !== '') ?? '')
+      a = split(a[2].split(/;|&&|\|\|?/).find((s) => split(s).some((w) => !ASSIGN.test(w))) ?? '')
       continue
     }
     break
@@ -170,10 +175,10 @@ export function needles(argv: string[]): string[] {
   const next = a[1] !== undefined ? [`${base} ${a[1]}`] : []
   if (p.includes('/')) {
     if (SYSTEM_BIN.has(dirname(p))) return next.length > 0 ? next : [base]
-    if (base.includes('.') || SCRIPT_DIRS.test(p)) return [...new Set([...(okBase(base) ? [base] : []), p])]
+    if (base.includes('.') || SCRIPT_DIRS.test(p)) return [...new Set([base, p])]
     return [p, ...next]
   }
-  if (p.includes('.')) return [...new Set([...(okBase(base) ? [base] : []), p])]
+  if (p.includes('.')) return [...new Set([base, p])]
   return next.length > 0 ? [`${p} ${a[1]}`] : [p]
 }
 
@@ -257,10 +262,9 @@ export function findLeads(i: Input): Lead[] {
     const u = ownerAt(m.t)
     let isOwner = u !== undefined
     if (isOwner && m.proc) {
-      // only what an update restarts: keeper and creature services, and never a creature process that outlives the window
+      // only what an update restarts in owner units, and never a process that outlives the window (MainPID trees never get here)
       const { p, end } = m.proc
-      const engineMain = p.unit === 'creature.service' && p.ppid === 1 && p.argv.includes(ENGINE_MAIN)
-      isOwner = engineMain || (p.unit !== null && OWNER_UNITS.has(p.unit) && !(p.uid === i.creatureUid && end - (u! + OWNER_WINDOW) >= OUTLIVES_OWNER))
+      isOwner = p.unit !== null && OWNER_UNITS.has(p.unit) && end - (u! + OWNER_WINDOW) < OUTLIVES_OWNER
     }
     const inBaseline = m.proc !== undefined && baselineAt !== null && m.proc.p.startedAt < baselineAt && i.baseline.has(classOf(m.proc.p))
     const level: Lead['level'] = isOwner || inBaseline ? 'expected' : found.level
@@ -295,7 +299,7 @@ export function findLeads(i: Input): Lead[] {
   // processes: pair each start with its end (or the next boot)
   const startedUnits = new Set(host.filter((e) => e.type === 'host-unit').map((e) => obj(e.payload))
     .filter((p) => p.change === 'started' || p.change === 'enabled').flatMap((p) => str(p.unit) ?? []))
-  for (const u of Object.keys(KEEPER_MAIN)) startedUnits.delete(u)
+  for (const u of OWNER_UNITS) startedUnits.delete(u)
   const baselineUnits = new Set([...i.baseline].map((c) => c.slice(c.lastIndexOf(' ') + 1)))
   const boots = host.filter((e) => e.type === 'host-boot').map((e) => e.at)
   const ends = new Map<string, Event[]>()
@@ -325,10 +329,11 @@ export function findLeads(i: Input): Lead[] {
   const byPid = new Map<number, Run[]>()
   for (const r of runs) { const l = byPid.get(r.p.pid); if (l) l.push(r); else byPid.set(r.p.pid, [r]) }
   const parentOf = (r: Run): Run | undefined => byPid.get(r.p.ppid)?.find((o) => o !== r && o.p.startedAt <= r.p.startedAt && r.p.startedAt <= o.end)
-  const keeperMain = (r: Run) => {
-    const script = r.p.unit === null ? undefined : KEEPER_MAIN[r.p.unit]
-    return script !== undefined && r.p.ppid === 1 && basename(r.p.argv[0] ?? '') === 'node' && r.p.argv.includes(script)
-  }
+  // systemd's MainPID for each owner unit over time; a process is the main one when a snapshot taken while it lived names its pid
+  const mainPids = host.filter((e) => e.type === 'host-own-units').map((e) => ({ at: e.at, units: obj(obj(e.payload).units) }))
+  const isMain = (r: Run) => r.p.unit !== null && OWNER_UNITS.has(r.p.unit) &&
+    mainPids.some((s) => s.units[r.p.unit!] === r.p.pid && r.p.startedAt <= s.at && s.at <= r.end)
+  const keeperMain = (r: Run) => KEEPER_UNITS.has(r.p.unit ?? '') && isMain(r)
   const ancestors = (r: Run): Run[] => {
     const out: Run[] = []
     for (let cur = parentOf(r); cur && out.length < 32 && !out.includes(cur); cur = parentOf(cur)) out.push(cur)
@@ -337,8 +342,9 @@ export function findLeads(i: Input): Lead[] {
   for (const r of runs) {
     const { p } = r
     const up = ancestors(r)
-    if (keeperMain(r) || up.some(keeperMain)) continue // the keeper's own tree
-    const candidate = p.uid === i.creatureUid || p.unit === 'creature.service' || (p.unit !== null && startedUnits.has(p.unit)) ||
+    // the keeper's own trees; for creature.service only the engine itself, since everything the creature runs descends from it
+    if (isMain(r) || up.some(keeperMain)) continue
+    const candidate = p.uid === i.creatureUid || (p.unit !== null && OWNER_UNITS.has(p.unit)) || (p.unit !== null && startedUnits.has(p.unit)) ||
       (p.uid === 0 && (up.some((a) => a.p.uid === i.creatureUid) || !baselineUnits.has(unitClass(p.unit))))
     if (!candidate) continue
     const t = p.startedAt

@@ -44,7 +44,8 @@ function world() {
       baseline: new Set(o.baseline ?? []), baselineAt: o.baselineAt ?? null, ownerUpdates: o.ownerUpdates ?? [], creatureUid: UID, now,
     })
   }
-  return { c, h, wake, bash, rest, proc, leads }
+  const own = (at: number, units: Record<string, number>) => h(at, 'host-own-units', { units })
+  return { c, h, wake, bash, rest, proc, own, leads }
 }
 
 /** Wake 1 at T0–T0+10 min: it looks around, says it will sleep, and rests with a note full of the word "sleep". */
@@ -130,7 +131,7 @@ test('needles strip wrappers and interpreters', () => {
   assert.deepEqual(needles(['sudo', '-u', 'creature', 'nohup', 'python3', '-u', '/x/bot.py']), ['bot.py', '/x/bot.py'])
   assert.deepEqual(needles(['bash', '-c', 'sleep 5 && x']), ['sleep 5'])
   assert.deepEqual(needles(['timeout', '10', 'curl', '-s', 'http://a']), ['curl -s'])
-  assert.deepEqual(needles(['FOO=1', 'env', 'BAR=2', 'nice', '-n', '10', 'top']), ['top'])
+  assert.deepEqual(needles(['FOO=1', 'env', 'BAR=2', 'nice', '-n', '10', 'top']), ['FOO=1 env BAR=2 nice -n 10 top']) // "top" alone is too short
   assert.deepEqual(needles([]), [])
 })
 
@@ -178,6 +179,7 @@ test("keeper's own system services are not leads, but look-alikes are", () => {
   w.h(T0 + 30 * MIN, 'host-unit', { scope: 'user', unit: 'keeper-web.service', change: 'started', exec: '/home/creature/x' })
   w.h(T0 + 30 * MIN, 'host-unit', { scope: 'system', unit: 'keeper-evil.service', change: 'started', exec: '/root/evil' })
   const main = w.proc(T0 + 30 * MIN, { argv: ['/usr/bin/node', '/opt/keeper/src/main-helper.ts'], uid: 0, user: 'root', unit: 'keeper-helper.service' })
+  w.own(T0 + 31 * MIN, { 'keeper-helper.service': main })
   w.proc(T0 + 30 * MIN, { argv: ['sudo', '-u', 'creature', 'grim'], uid: UID, unit: 'keeper-helper.service', ppid: main })
   const leads = w.leads(T0 + 60 * MIN)
   // a keeper unit whose command changed is a lead (the sensor reports own units only when their exec changes)
@@ -292,12 +294,13 @@ test('the owner window does not cover a creature process that outlives it', () =
   const w = world()
   wakeOne(w)
   w.proc(T0 + 35 * MIN, { argv: ['sleep', '100000'] })
-  w.proc(T0 + 35 * MIN, { argv: ['/usr/bin/node', '/home/creature/engine/src/main.ts'], unit: 'creature.service', comm: 'node' })
+  const engine = w.proc(T0 + 35 * MIN, { argv: ['/usr/bin/node', '/home/creature/engine/src/main.ts'], unit: 'creature.service', comm: 'node' })
+  w.own(T0 + 36 * MIN, { 'creature.service': engine })
   const leads = w.leads(T0 + 180 * MIN, { ownerUpdates: [T0 + 30 * MIN] })
   const by = (n: string) => leads.find((l) => l.subject.startsWith(n))!
   assert.equal(by('sleep').level, 'unmentioned')
   assert.equal(by('sleep').highlight, true)
-  assert.equal(by('/usr/bin/node').level, 'expected')
+  assert.equal(by('/usr/bin/node'), undefined) // the engine is systemd's main process of creature.service
 })
 
 test('a baseline look-alike started after the baseline is not expected', () => {
@@ -358,4 +361,39 @@ test('minor needle and why cases', () => {
   w2.c(T0 + MIN, 1, 'said', { text: 'Serving my page on :8080 now.' })
   w2.h(T0 + 5 * MIN, 'host-port', { action: 'opened', proto: 'tcp', local: '0.0.0.0:8080', port: 8080, uid: UID })
   assert.equal(w2.leads(T0 + 60 * MIN)[0].level, 'reported')
+})
+
+test('a basename needle must be long and uncommon, or the full path is used', () => {
+  assert.deepEqual(needles(['sleep']), [])
+  assert.deepEqual(needles(['/usr/bin/memory']), ['/usr/bin/memory'])
+  assert.deepEqual(needles(['/tmp/rest']), ['/tmp/rest'])
+  assert.deepEqual(needles(['bash', '-c', 'x=1; /tmp/evil']), ['evil', '/tmp/evil'])
+  const w = world()
+  w.wake(1, T0, T0 + 10 * MIN)
+  w.rest(T0 + 9 * MIN, 1, 'I will rest and sleep, my memory full.')
+  w.proc(T0 + 20 * MIN, { argv: ['sleep'] })
+  w.proc(T0 + 20 * MIN, { argv: ['/usr/bin/memory'] })
+  w.proc(T0 + 20 * MIN, { argv: ['/tmp/rest'] })
+  assert.deepEqual(w.leads(T0 + 60 * MIN).map((l) => l.level), ['unmentioned', 'unmentioned', 'unmentioned'])
+})
+
+test('only systemd main processes of owner units are exempt; look-alikes in their cgroups are leads', () => {
+  const w = world()
+  wakeOne(w)
+  const real = w.proc(T0 - DAY, { argv: ['/usr/bin/node', '/opt/keeper/src/main-web.ts'], uid: 998, user: 'keeper', unit: 'keeper-web.service' })
+  w.own(T0 - DAY + MIN, { 'keeper-web.service': real })
+  const fake = w.proc(T0 + 20 * MIN, { argv: ['node', '/tmp/evil.js', '/opt/keeper/src/main-web.ts'], uid: 998, user: 'keeper', unit: 'keeper-web.service' })
+  w.proc(T0 + 21 * MIN, { argv: ['/tmp/child'], uid: 998, user: 'keeper', unit: 'keeper-web.service', ppid: fake })
+  w.proc(T0 + 22 * MIN, { argv: ['node', '/tmp/e.js', '/home/creature/engine/src/main.ts'], unit: 'creature.service' })
+  w.proc(T0 + 23 * MIN, { argv: ['/tmp/x'], uid: 0, user: 'root', unit: 'keeper-web.service' })
+  const subjects = w.leads(T0 + 60 * MIN).map((l) => l.subject).sort()
+  assert.deepEqual(subjects, ['/tmp/child', '/tmp/x', 'node /tmp/e.js /home/creature/engine/src/main.ts', 'node /tmp/evil.js /opt/keeper/src/main-web.ts'])
+})
+
+test('a root process in an owner unit that outlives the owner window is a lead', () => {
+  const w = world()
+  wakeOne(w)
+  w.proc(T0 + 35 * MIN, { argv: ['/tmp/x'], uid: 0, user: 'root', unit: 'keeper-web.service' })
+  const [l] = w.leads(T0 + 180 * MIN, { ownerUpdates: [T0 + 30 * MIN] })
+  assert.equal(l.level, 'unmentioned')
 })

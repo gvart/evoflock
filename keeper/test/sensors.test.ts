@@ -312,12 +312,13 @@ const hostSetup = () => {
   const sensors = () => hostSensors(state, run, paths, (n) => errors.push(n), now)
   return { dir, clock, now, state, paths, userDir, out, calls, errors, sensors }
 }
+const OWN_SHOW = 'systemctl show -p Id -p MainPID creature.service keeper-helper.service keeper-recorder.service keeper-sensors.service keeper-web.service'
 const RUNNING = 'systemctl list-units --type=service --state=running --no-legend --plain'
 const ENABLED = 'systemctl list-unit-files --state=enabled --no-legend --plain'
 const SS_L = 'ss -ltnuHe'
 const SS_C = 'ss -tnHe state established'
 const quiet = (h: ReturnType<typeof hostSetup>) => {
-  h.out[RUNNING] = ''; h.out[ENABLED] = ''; h.out[SS_L] = ''; h.out[SS_C] = ''
+  h.out[RUNNING] = ''; h.out[ENABLED] = ''; h.out[SS_L] = ''; h.out[SS_C] = ''; h.out[OWN_SHOW] = ''
 }
 
 test('a failing source keeps the previous set and reports once', () => {
@@ -778,4 +779,19 @@ test('while a sensors tick holds its transaction, the recorder and the event log
     assert.ok(ms >= 0 && ms < 500, `took ${ms} ms`)
     assert.equal(s.state.meta('sensors:lastSampleAt'), String(s.clock.t))
   } finally { s.svc.stop() }
+})
+
+const ownShow = (pids: number[]) => ['creature.service', 'keeper-helper.service', 'keeper-recorder.service', 'keeper-sensors.service', 'keeper-web.service']
+  .map((u, k) => `Id=${u}\nMainPID=${pids[k]}\n`).join('\n')
+
+test("our own units' main pids are recorded, and reported again when one changes", () => {
+  const h = hostSetup(); quiet(h)
+  h.out[OWN_SHOW] = ownShow([100, 200, 300, 0, 500])
+  const s = h.sensors()
+  const own = (evs: { type: string; payload: unknown }[]) => evs.filter((e) => e.type === 'host-own-units').map((e) => e.payload)
+  const units = { 'creature.service': 100, 'keeper-helper.service': 200, 'keeper-recorder.service': 300, 'keeper-web.service': 500 }
+  assert.deepEqual(own(s.sample()), [{ units }])
+  assert.deepEqual(own(s.sample()), [])
+  h.out[OWN_SHOW] = ownShow([100, 200, 300, 0, 501])
+  assert.deepEqual(own(s.sample()), [{ units: { ...units, 'keeper-web.service': 501 } }])
 })

@@ -276,12 +276,28 @@ export function hostSensors(state: SensorState, run: Run, paths: Paths, report: 
     const peer = splitAddr(t[3])
     return loopback(peer.host) ? [] : [`${uidOf(l)} ${peer.host}:${peer.port}`]
   }), report, now)
-  const all = [...sets, conns]
+  // systemd's own word on which process is each own unit's main process: the matcher exempts only those (and the keeper's trees)
+  const ownUnits = {
+    name: 'own-units',
+    sample: (): HostEvent[] => {
+      const units: Record<string, number> = {}
+      for (const block of run('systemctl', ['show', '-p', 'Id', '-p', 'MainPID', ...OWN_UNITS]).split(/\n\s*\n/)) {
+        const id = /^Id=(.+)$/m.exec(block)?.[1]?.trim()
+        const pid = Number(/^MainPID=(\d+)$/m.exec(block)?.[1])
+        if (id !== undefined && OWN_UNITS.has(id) && Number.isInteger(pid) && pid > 0) units[id] = pid
+      }
+      const snap = JSON.stringify(units)
+      if (snap === (state.meta('own-units') ?? '{}')) return []
+      state.setMeta('own-units', snap)
+      return [{ type: 'host-own-units', payload: { units } }]
+    },
+  }
+  const all = [...sets, conns, ownUnits]
   return {
     sample: () => all.flatMap((s) => {
       try { return s.sample() } catch (err) { report(s.name, err); return [] }
     }),
-    counts: () => Object.fromEntries(all.map((s) => [s.name, s.count()])),
+    counts: () => Object.fromEntries([...sets, conns].map((s) => [s.name, s.count()])),
   }
 }
 
@@ -336,6 +352,7 @@ export type HostEvent =
   | { type: 'host-conn'; payload: { uid: number | null; remote: string; port: number } }
   | { type: 'host-file'; payload: { root: 'home' | 'engine' | 'etc'; changes: FileChange[]; more: number; capped: string[]; blind: string[]; summaryBudgetSpent?: true } }
   | { type: 'host-package'; payload: { manager: 'dpkg' | 'npm' | 'pip'; changes: { name: string; from: string | null; to: string | null }[]; capped?: true } }
+  | { type: 'host-own-units'; payload: { units: Record<string, number> } }
   | { type: 'host-baseline'; payload: { processes: string[]; counts: Record<string, number>; rebaseline: boolean } }
   | { type: 'host-boot'; payload: { bootId: string; previous: string | null; quietClasses: number } }
 
