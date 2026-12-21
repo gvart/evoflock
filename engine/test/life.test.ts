@@ -772,7 +772,7 @@ test("a sleep that hits the limit rests until the limit lifts when that is later
   assert.equal(sl[0]!.nextWakeAt, lifts);
 });
 
-test("a restart during a sleep closes it as failed; the next wake is not told it was cut off", async () => {
+test("a restart during a sleep closes it as failed; the next wake has reason recovery and is not told it was cut off", async () => {
   const h: { s?: ReturnType<typeof setup> } = {};
   let n = 0;
   const s = (h.s = setup(
@@ -797,9 +797,22 @@ test("a restart during a sleep closes it as failed; the next wake is not told it
   await life2.settled();
   const w = s.brain.lastWakes(1)[0]!;
   assert.equal(w.kind, "wake");
-  assert.equal(w.reason, "after sleep");
+  assert.equal(w.reason, "recovery");
   assert.ok(!s.requests.at(-1)!.prompt.includes("cut off"));
   assert.equal(sleeps(s).length, 1);
+});
+
+test("recover fails every sleep still running, not only the one of the open wake", () => {
+  const s = setup([() => []]);
+  s.brain.setState("born", "1");
+  const old = s.brain.startWake("sleep", "sonnet", "sleep");
+  s.brain.insertSleep(old.id, s.clock.now());
+  s.brain.endWake(old.id, { status: "rested", costUsd: 0, weekDelta: 0 });
+  s.brain.startWake("alarm", "sonnet");
+  s.clock.advance(HOUR);
+  s.life.recover();
+  assert.equal(sleepsRow(s, old.id).status, "failed");
+  assert.equal(sleepsRow(s, old.id).error, "interrupted");
 });
 
 test("a deep next wake asked for before a sleep is kept after it", async () => {

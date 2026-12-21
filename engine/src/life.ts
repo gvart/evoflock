@@ -89,12 +89,10 @@ export class Life {
     const { brain, clock, journal } = this.d;
     const now = clock.now();
     const w = brain.openWake();
+    brain.markAllRunningSleepsFailed(now, "interrupted");
     if (w) {
       this.outMs = now - Math.max(w.startedAt, num(brain.state("aliveAt")));
       if (!w.note) brain.rest(w.id, { note: MINIMAL_NOTE, nextWakeAt: now, deepNext: false });
-      if (w.kind === "sleep") {
-        brain.markRunningSleepFailed(w.id, now, "interrupted");
-      }
       brain.endWake(w.id, { status: "interrupted", costUsd: this.guessCost(), weekDelta: 0 });
       brain.setState("ownCostUsd", String(brain.costSince(now - WEEK)));
       journal.write("recovered", w.id, { outMs: this.outMs });
@@ -156,7 +154,7 @@ export class Life {
     if (reason === "alarm" || reason === "recovery") {
       // a waiting notice is read in a wake first
       if (!fs.existsSync(path.join(ctl, "notice.json")) && this.sleepDue(now, c)) return this.sleep(c);
-      if (last?.kind === "sleep") reason = "after sleep";
+      if (last?.kind === "sleep" && last.status !== "interrupted") reason = "after sleep";
     }
 
     const es = this.energyState(now);
