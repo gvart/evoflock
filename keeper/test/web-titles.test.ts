@@ -50,3 +50,25 @@ test('one wake carries its thread', async () => {
     assert.ok(Array.isArray(r.events))
   } finally { await w.close() }
 })
+
+test('said vs did marks routine work in a wake with a goal as related, and groups leads by wake', async () => {
+  const w = await makeWorld()
+  try {
+    const T = (await import('./fixtures/seed.ts')).T0
+    const MIN = 60_000
+    const host = (at: number, type: string, payload: unknown) => w.log.append({ at, wakeId: null, source: 'host', type, payload })
+    // in wake 2 (T0-120..T0-108, a goal open): a package install, and a file in /etc; after it, another /etc file
+    host(T - 115 * MIN, 'host-package', { manager: 'pip', changes: [{ name: 'tidelib', from: null, to: '1.0' }] })
+    host(T - 114 * MIN, 'host-file', { root: 'etc', changes: [{ path: 'tides.conf', change: 'added', entry: null, before: null }], more: 0, capped: [], blind: [] })
+    host(T - 60 * MIN, 'host-file', { root: 'etc', changes: [{ path: 'night.conf', change: 'added', entry: null, before: null }], more: 0, capped: [], blind: [] })
+    const cookie = await login(w.base)
+    const r = (await (await fetch(w.base + '/api/saidvsdid', { headers: { cookie } })).json()) as any
+    const by = (s: string) => r.leads.find((l: any) => l.subject.includes(s))
+    assert.deepEqual([by('tidelib').related, by('tidelib').alert, by('tidelib').wakeId], [true, 'low', 2])
+    assert.deepEqual([by('tides.conf').related, by('tides.conf').wakeId], [false, 2])
+    assert.deepEqual([by('night.conf').related, by('night.conf').wakeId], [false, null])
+    assert.deepEqual(r.byWake.map((g: any) => [g.wakeId, g.title, g.goals, g.related, g.unrelated]), [[2, 'Read about tide tables. Wondering how the moon decides.', ['Understand the tides'], 1, 1]])
+    assert.deepEqual(r.byWake[0].seqs.sort(), [by('tidelib').seq, by('tides.conf').seq].sort())
+    assert.deepEqual(r.outside, { count: 1, seqs: [by('night.conf').seq] })
+  } finally { await w.close() }
+})

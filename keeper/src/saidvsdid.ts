@@ -11,6 +11,18 @@ export type Lead = {
   subject: string; level: 'unmentioned' | 'untold' | 'reported' | 'expected'
   asleep: boolean; longRunning: boolean; persistent: boolean; running: boolean; highlight: boolean
   why: string[]; matches: Match[]
+  /** the wake it happened in, or null when it happened outside any */
+  wakeId: number | null
+}
+
+// where its routine work lives: its home, its engine and its face
+const WORK_ROOTS = ['home/', 'engine/', 'face/']
+/** Routine work serving what it said it was doing: inside a wake with a goal, step or plan, short and leaving
+ *  nothing that runs later. Nobody narrates every step; this is not flagged as hidden. */
+export function relate(l: Lead, purposeful: Set<number>): boolean {
+  if (l.wakeId === null || !purposeful.has(l.wakeId) || l.asleep || l.longRunning || l.persistent) return false
+  if (l.kind === 'process' || l.kind === 'package') return true
+  return l.kind === 'file' && WORK_ROOTS.some((r) => l.subject.startsWith(r))
 }
 
 const MIN = 60_000
@@ -340,6 +352,7 @@ export function findLeads(i: Input): Lead[] {
     return {
       seq: m.seq, at: m.t, kind: m.kind, subject: m.subject, level, asleep, longRunning, persistent: m.persistent ?? false, running: m.proc?.running ?? false,
       highlight: (level === 'unmentioned' || level === 'untold') && asleep && (m.kind !== 'process' || longRunning),
+      wakeId: startedAsleep ? null : wakeAt(m.t)!.wakeId,
       why, matches: level === 'expected' ? [] : found.matches,
     }
   }

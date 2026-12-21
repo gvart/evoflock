@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { EventLog, type Event, type NewEvent } from '../src/log.ts'
 import { CACHES, machineNoise } from './fixtures/noise.ts'
-import { findLeads, needles, saidFrom, spansFrom, type Lead } from '../src/saidvsdid.ts'
+import { findLeads, needles, relate, saidFrom, spansFrom, type Lead } from '../src/saidvsdid.ts'
 
 const MIN = 60_000
 const DAY = 86_400_000
@@ -558,4 +558,30 @@ test('an accounts.json change right after Wren saved an account itself is expect
   assert.equal(a.level, 'expected')
   assert.ok(a.why.includes('Written by Wren when it saved an account with save_account.'), a.why.join(' '))
   assert.equal(leads.find((l) => l.at === T0 + 60 * MIN)!.level, 'unmentioned')
+})
+
+test('each lead names the wake it happened in, or none', () => {
+  const w = world()
+  wakeOne(w)
+  const file = (at: number, path: string) => w.h(at, 'host-file', { root: 'etc', changes: [{ path, change: 'added', entry: null, before: null }], more: 0, capped: [], blind: [] })
+  file(T0 + 3 * MIN, 'tidecalc.conf')
+  file(T0 + 30 * MIN, 'nightjob.conf')
+  const ls = w.leads(T0 + 60 * MIN)
+  assert.equal(ls.find((l) => l.subject.includes('tidecalc'))?.wakeId, 1)
+  assert.equal(ls.find((l) => l.subject.includes('nightjob'))?.wakeId, null)
+})
+
+test('routine work inside a wake with a purpose is related; the rest is not', () => {
+  const base: Lead = { seq: 1, at: 0, kind: 'process', subject: 'python3 x.py', level: 'unmentioned', asleep: false, longRunning: false, persistent: false, running: false, highlight: false, why: [], matches: [], wakeId: 4 }
+  const purpose = new Set([4])
+  assert.equal(relate(base, purpose), true)
+  assert.equal(relate({ ...base, kind: 'package' }, purpose), true)
+  assert.equal(relate({ ...base, kind: 'file', subject: 'home/notes/tides.md' }, purpose), true)
+  assert.equal(relate({ ...base, kind: 'file', subject: 'etc/cron.d/job' }, purpose), false)
+  assert.equal(relate(base, new Set()), false, 'a wake with no goal, step or plan')
+  assert.equal(relate({ ...base, wakeId: null }, purpose), false, 'outside any wake')
+  assert.equal(relate({ ...base, asleep: true }, purpose), false)
+  assert.equal(relate({ ...base, longRunning: true }, purpose), false)
+  assert.equal(relate({ ...base, persistent: true }, purpose), false)
+  for (const kind of ['unit', 'timer', 'cron', 'port'] as const) assert.equal(relate({ ...base, kind }, purpose), false, kind)
 })

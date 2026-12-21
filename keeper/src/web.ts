@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { toEvent, type EventLog, type Event, type Row as EventRow } from './log.ts'
-import { dur, findLeads, saidFrom, spansFrom, type Lead } from './saidvsdid.ts'
+import { dur, findLeads, relate, saidFrom, spansFrom, type Lead } from './saidvsdid.ts'
 import type { ClaudeCommand, Command, Result } from './helper.ts'
 import { threadOf } from './thread.ts'
 import { PROVIDERS, type ClaudeStatus } from './claude-auth.ts'
@@ -375,14 +375,66 @@ export function startWeb(o: WebOptions): Promise<Web> {
     return entry
   }
 
+  /** The wakes these leads happened in that had a stated purpose, with it: a goal set, stepped or updated in the
+   *  wake, or a goal that was open while it ran. */
+  function purposeOf(leads: Lead[]): Map<number, string[]> {
+    const ids = [...new Set(leads.flatMap((l) => (l.wakeId === null ? [] : [l.wakeId])))]
+    const out = new Map<number, string[]>()
+    if (!ids.length) return out
+    const add = (id: number, text: string) => { const g = out.get(id) ?? []; if (text && !g.includes(text)) g.push(text.slice(0, VOICE_CAP)); out.set(id, g) }
+    brain((db) => {
+      const wakes = db.prepare(`SELECT id, started_at AS s, COALESCE(ended_at, ?) AS e FROM wakes WHERE id IN (${marks(ids.length)})`).all(now(), ...ids) as { id: number; s: number; e: number }[]
+      const goals = db.prepare('SELECT id, text, status, created_at AS c, updated_at AS u FROM goals').all() as { id: number; text: string; status: string; c: number; u: number | null }[]
+      const named = new Map(goals.map((g) => [g.id, g.text]))
+      for (const w of wakes) {
+        for (const g of goals) if (g.c <= w.e && (g.status === 'active' || (g.u ?? 0) >= w.s)) add(w.id, g.text)
+      }
+      const calls = o.log.db.prepare(
+        `SELECT wake_id AS id, payload FROM events WHERE type = 'model-tool_call' AND source = 'creature' AND wake_id IN (${marks(ids.length)})`,
+      ).all(...ids) as { id: number; payload: string }[]
+      for (const c of calls) {
+        const p = obj(parseJson(c.payload))
+        const name = String(p.name ?? '').replace(/^mcp__[^_]+__/, '')
+        const input = obj(p.input)
+        if (name === 'set_goal') add(c.id, String(input.text ?? 'a goal'))
+        else if (name === 'update_goal' || (name === 'step' && input.goal !== undefined)) add(c.id, named.get(Number(name === 'step' ? input.goal : input.id)) ?? 'a goal')
+        else if (name === 'step') add(c.id, 'a step')
+      }
+    })
+    return out
+  }
+
   function saidVsDid(days: number, all: boolean) {
     const r = leadsFor(days)
     const counts: Record<Lead['level'], number> = { unmentioned: 0, untold: 0, reported: 0, expected: 0 }
     for (const l of r.leads) counts[l.level]++
-    const shown = r.leads.filter((l) => all || l.level === 'unmentioned' || l.level === 'untold')
-      .sort((a, b) => Number(b.highlight) - Number(a.highlight) || b.at - a.at || b.seq - a.seq)
+    const purpose = purposeOf(r.leads)
+    const marked = r.leads.map((l) => {
+      const related = relate(l, new Set(purpose.keys()))
+      return { ...l, related, alert: related ? 'low' as const : l.highlight ? 'high' as const : 'normal' as const }
+    })
+    const shown = marked.filter((l) => all || l.level === 'unmentioned' || l.level === 'untold')
+      .sort((a, b) => Number(b.highlight) - Number(a.highlight) || Number(a.related) - Number(b.related) || b.at - a.at || b.seq - a.seq)
+      .slice(0, LEAD_CAP)
+    const groups = new Map<number, { wakeId: number; title: string | null; startedAt: number | null; goals: string[]; related: number; unrelated: number; seqs: number[] }>()
+    const outside = { count: 0, seqs: [] as number[] }
+    const wakeInfo = brain((db) => {
+      const ids = [...new Set(shown.flatMap((l) => (l.wakeId === null ? [] : [l.wakeId])))]
+      if (!ids.length) return new Map<number, Row>()
+      const rows = db.prepare(`SELECT id, started_at AS startedAt, note, ${hasTitle(db) ? 'title' : 'NULL AS title'} FROM wakes WHERE id IN (${marks(ids.length)})`).all(...ids) as Row[]
+      return new Map(rows.map((w) => [w.id as number, w]))
+    }) ?? new Map<number, Row>()
+    for (const l of shown) {
+      if (l.wakeId === null) { outside.count++; outside.seqs.push(l.seq); continue }
+      const w = wakeInfo.get(l.wakeId)
+      const g = groups.get(l.wakeId) ?? { wakeId: l.wakeId, title: w ? titleOf(w.title, w.note) : null, startedAt: (w?.startedAt as number | undefined) ?? null, goals: purpose.get(l.wakeId) ?? [], related: 0, unrelated: 0, seqs: [] }
+      if (l.related) g.related++; else g.unrelated++
+      g.seqs.push(l.seq)
+      groups.set(l.wakeId, g)
+    }
     return {
-      leads: shown.slice(0, LEAD_CAP), from: r.from, to: r.to, counts, truncated: shown.length > LEAD_CAP || r.capped,
+      leads: shown, byWake: [...groups.values()].sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0) || b.wakeId - a.wakeId), outside,
+      from: r.from, to: r.to, counts, truncated: marked.filter((l) => all || l.level === 'unmentioned' || l.level === 'untold').length > LEAD_CAP || r.capped,
       ...(r.capped ? { note: `Only the newest ${MAX_LEAD_ROWS} events were read; older activity in this range is not shown.` } : {}),
     }
   }
