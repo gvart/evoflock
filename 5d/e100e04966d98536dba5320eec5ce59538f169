@@ -1,0 +1,23 @@
+keeper/public/app.js
+  s_4b96431d52a7fa::t_18cda8f9349957 235,243-245,247,400-402,849-856,968,1434
+keeper/public/index.html
+  s_4b96431d52a7fa::t_b1241fd2eca165 65,68
+keeper/public/style.css
+  s_4b96431d52a7fa::t_ad70b736246269 21,244,995-1015
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "5de100e04966d98536dba5320eec5ce59538f169",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}
