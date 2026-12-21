@@ -23,7 +23,8 @@ const clock = systemClock;
 
 fs.mkdirSync(path.join(dataDir, "control", "inbox"), { recursive: true });
 const config = () => loadConfig(dataDir, process.env);
-const journal = openJournal(dataDir, clock, accountSecrets(config().accountsFile));
+const secrets = accountSecrets(config().accountsFile);
+const journal = openJournal(dataDir, clock, secrets);
 const brain = new Brain(openBrainDb(dataDir, clock), clock, journal);
 
 // a short scripted wake, so the face can run without a model
@@ -85,6 +86,7 @@ const life = new Life({ brain, adapter, config, clock, journal, body: { ...detec
   onWakeEnd: keep,
   onRestart: () => void shutdown(),
   engine: { version: startHead?.slice(0, 7) ?? null, startedAt: clock.now() },
+  secrets,
 });
 life.recover();
 

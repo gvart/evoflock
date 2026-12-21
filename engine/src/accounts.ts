@@ -3,7 +3,7 @@ import fs from "node:fs";
 // Accounts of its own, written by the person who made you as an array of
 // { service, username, secret, note? }. Only service and username are ever shown; the note is left out.
 const MAX_ACCOUNTS = 20;
-const MIN_SECRET = 6; // shorter secrets are too common to scrub safely
+const MIN_SECRET = 4; // shorter ones are too common to scrub; a short PIN is still scrubbed
 
 function read(file: string): Record<string, unknown>[] {
   try {
@@ -14,7 +14,9 @@ function read(file: string): Record<string, unknown>[] {
   }
 }
 
-const clean = (s: string, max: number) => s.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").slice(0, max);
+// control, line and paragraph separators, bidi and zero-width characters; cut by code point
+const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
+const clean = (s: string, max: number) => Array.from(s.replace(UNSAFE, "")).slice(0, max).join("");
 
 export function accountNames(file: string): { service: string; username: string }[] {
   return read(file)

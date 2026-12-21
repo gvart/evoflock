@@ -40,7 +40,7 @@ function setup(adapterOrScripts: ModelAdapter | Script[], limits?: object, onWak
   const requests: WakeRequest[] = [];
   const adapter: ModelAdapter = { run: (req, signal) => (requests.push(req), inner.run(req, signal)) };
   const states: FaceState[] = [];
-  const life = new Life({ brain, adapter, config: () => loadConfig(dir, {}), clock, journal, body: BODY, onState: (s) => states.push(s), onWakeEnd, onRestart });
+  const life = new Life({ brain, adapter, config: () => loadConfig(dir, {}), clock, journal, body: BODY, onState: (s) => states.push(s), onWakeEnd, onRestart, secrets });
   const ctl = (...p: string[]) => path.join(dir, "control", ...p);
   const step = async () => {
     await life.tick();
@@ -980,13 +980,13 @@ test("restart is ignored unless the wake that asked ends rested", async () => {
   assert.equal(restarts, 0);
 });
 
-test("a start after an asked restart has cause asked, and the next start has cause other", async () => {
+test("a start just after an asked restart has cause asked, and the next start has cause other", async () => {
   const s = setup([]);
-  s.brain.setState("restartAsked", "7");
+  s.brain.setState("restarting", String(START - MIN));
   const a = s.newLife({ version: "abc1234", startedAt: START });
   a.recover();
   assert.deepEqual(a.engineStart(), { version: "abc1234", startedAt: START, cause: "asked" });
-  assert.equal(s.brain.state("restartAsked"), "");
+  assert.equal(s.brain.state("restarting"), "");
   const b = s.newLife({ version: "abc1234", startedAt: START + MIN });
   b.recover();
   assert.equal(b.engineStart().cause, "other");
@@ -1025,4 +1025,66 @@ test("after an asked restart the next prompt says it started again because you a
   const prompts = s.entries().filter((e) => e.type === "prompt");
   assert.ok(prompts.at(-1)!.payload.prompt.includes("Your engine: version abc1234, running since"));
   assert.ok(prompts.at(-1)!.payload.prompt.includes("It started again because you asked."));
+});
+
+test("a wake that asked for restart and then crashed starts again with cause other", async () => {
+  const s = setup([]);
+  s.brain.setState("restartAsked", "7");
+  const a = s.newLife({ version: "abc1234", startedAt: START });
+  a.recover();
+  assert.equal(a.engineStart().cause, "other");
+  assert.equal(s.brain.state("restartAsked"), "", "a leftover request is cleared");
+});
+
+test("a restart mark older than five minutes gives cause other", async () => {
+  const s = setup([]);
+  s.brain.setState("restarting", String(START));
+  s.clock.advance(HOUR);
+  const a = s.newLife({ version: "abc1234", startedAt: s.clock.now() });
+  a.recover();
+  assert.equal(a.engineStart().cause, "other");
+  assert.equal(s.brain.state("restarting"), "");
+});
+
+test("without a way to restart, no restart mark is left", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => asksRestart(h.s!.brain, h.s!.clock)(r)]));
+  await s.step();
+  assert.equal(s.brain.lastWakes(1)[0]!.status, "rested");
+  assert.ok(!s.brain.state("restarting"));
+});
+
+test("a secret in an invalid sleep reply is kept out of the stored output, even past the cut", async () => {
+  const secret = "dream-secret-1";
+  const h: { s?: ReturnType<typeof setup> } = {};
+  let n = 0;
+  const text = "y".repeat(20_000 - 15) + secret + " " + secret;
+  const s = (h.s = setup(
+    [(req) => (req.kind === "sleep" ? [{ type: "text", text }, { type: "end", reason: "done", costUsd: 0.05 }] : rests(h.s!.brain, h.s!.clock, 90, { note: `wake ${++n} went fine` })(req))],
+    UTC, undefined, undefined, () => [secret],
+  ));
+  await s.step();
+  await s.run(21 * HOUR, 5 * MIN);
+  const sl = sleeps(s);
+  assert.equal(sl.length, 1);
+  const row = sleepsRow(s, sl[0]!.id);
+  assert.equal(row.status, "invalid");
+  assert.ok(!row.output.includes(secret.slice(0, 5)), "no piece of it is left at the cut");
+  assert.ok(row.output.includes("[secret]"));
+});
+
+test("the prompt never contains a secret from the accounts file", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 30)(r)]));
+  const file = path.join(s.dir, "accounts.json");
+  fs.writeFileSync(file, JSON.stringify([{ service: "mail", username: "wren@example.org", secret: "hunter2-xyz", note: "the note" }]));
+  const cfg = JSON.parse(fs.readFileSync(path.join(s.dir, "config.json"), "utf8"));
+  fs.writeFileSync(path.join(s.dir, "config.json"), JSON.stringify({ ...cfg, accountsFile: file }));
+  await s.step();
+  s.clock.advance(31 * MIN);
+  await s.step();
+  const prompt = s.requests.at(-1)!.prompt;
+  assert.ok(prompt.includes('- "mail": "wren@example.org"'));
+  assert.ok(!prompt.includes("hunter2-xyz"));
+  assert.ok(!prompt.includes("the note"));
 });

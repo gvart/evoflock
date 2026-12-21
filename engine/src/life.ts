@@ -5,6 +5,7 @@ import type { Brain, Wake } from "./brain.ts";
 import type { Clock } from "./clock.ts";
 import type { Config } from "./config.ts";
 import type { Journal } from "./journal.ts";
+import { scrub } from "./journal.ts";
 import type { ModelAdapter, ModelEvent, WakeRequest } from "./adapter/types.ts";
 import type { Body } from "./hardware.ts";
 import { describeBody } from "./hardware.ts";
@@ -30,6 +31,7 @@ const COST_SAMPLE = 10; // wakes averaged to price one that ended without a cost
 const MIN_GUESS_USD = 0.05;
 const SLEPT = "I slept.";
 const MAX_SLEEP_OUTPUT = 20_000;
+const RESTART_FRESH_MS = 5 * MIN;
 
 type End = Extract<ModelEvent, { type: "end" }>;
 type AbortWhy = "limit" | "pause" | "stop";
@@ -48,6 +50,7 @@ export type LifeDeps = {
   onWakeEnd?(w: Wake): void;
   onRestart?(): void;
   engine?: { version: string | null; startedAt: number };
+  secrets?: () => string[];
 };
 
 export type EngineStart = { version: string | null; startedAt: number; cause: "asked" | "other" };
@@ -119,11 +122,11 @@ export class Life {
     const { brain, clock, journal } = this.d;
     const now = clock.now();
     // a start the last wake asked for; the request is used up here so it can never fire twice
-    if (brain.state("restartAsked") || brain.state("restarting")) {
-      this.started.cause = "asked";
-      brain.setState("restartAsked", "");
-      brain.setState("restarting", "");
-    }
+    // only a restart this engine itself made, moments ago, counts as asked
+    const mark = brain.state("restarting");
+    if (mark && Math.abs(now - Number(mark)) <= RESTART_FRESH_MS) this.started.cause = "asked";
+    if (mark) brain.setState("restarting", "");
+    if (brain.state("restartAsked")) brain.setState("restartAsked", "");
     journal.write("engine-start", null, { version: this.started.version, cause: this.started.cause });
     const w = brain.openWake();
     brain.markAllRunningSleepsFailed(now, "interrupted");
@@ -389,7 +392,7 @@ export class Life {
     let s: { status: SleepStatus; error?: string; output?: string; applied?: object };
     if (status !== "rested") s = { status: "failed", error: end.detail ?? (r.why ? `interrupted: ${r.why}` : end.reason) };
     else {
-      const text = dream.text.join("");
+      const text = scrub(dream.text.join(""), this.d.secrets?.() ?? []);
       const p = parseSleep(text, dream.material);
       if (!p.ok) s = { status: "invalid", error: p.error, output: text.slice(0, MAX_SLEEP_OUTPUT) };
       else {
@@ -497,9 +500,9 @@ export class Life {
     this.face(this.cantThink ? "cant-think" : "asleep", "");
     this.d.onWakeEnd?.(w);
     // only a wake that ended well restarts, and only once its results are kept
-    if (asked === String(r.id) && status === "rested") {
-      brain.setState("restarting", "1"); // read by the next start, so it knows why it started
-      this.d.onRestart?.();
+    if (asked === String(r.id) && status === "rested" && this.d.onRestart) {
+      brain.setState("restarting", String(now)); // read by the next start, so it knows why it started
+      this.d.onRestart();
     }
   }
 

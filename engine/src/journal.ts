@@ -6,13 +6,21 @@ export type Journal = { write(type: string, wakeId: number | null, payload: unkn
 
 const esc = (s: string) => JSON.stringify(s).slice(1, -1);
 
-// every form a secret can take in a serialized line: raw, JSON-escaped, and escaped twice
-// (a tool output that itself held JSON), longest first
-function scrub(line: string, secrets: string[]): string {
-  if (secrets.length === 0) return line;
-  const forms = [...new Set(secrets.flatMap((s) => [s, esc(s), esc(esc(s))]))].sort((a, b) => b.length - a.length);
-  for (const f of forms) line = line.split(f).join("[secret]");
-  return line;
+// every form a secret can take in a serialized line: raw, JSON-escaped, escaped twice
+// (a tool output that itself held JSON) and base64, longest first; kept per secrets array
+const formsOf = new WeakMap<string[], string[]>();
+function forms(secrets: string[]): string[] {
+  let f = formsOf.get(secrets);
+  if (!f) {
+    f = [...new Set(secrets.flatMap((s) => [s, esc(s), esc(esc(s)), Buffer.from(s).toString("base64")]))].sort((a, b) => b.length - a.length);
+    formsOf.set(secrets, f);
+  }
+  return f;
+}
+
+export function scrub(text: string, secrets: string[]): string {
+  for (const f of forms(secrets)) text = text.split(f).join("[secret]");
+  return text;
 }
 
 export function openJournal(dataDir: string, clock: Clock, secrets: () => string[] = () => []): Journal {

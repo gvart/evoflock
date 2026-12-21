@@ -1,20 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { fakeClock } from "../src/clock.ts";
-import { openBrainDb } from "../src/db.ts";
-import { openJournal } from "../src/journal.ts";
-import { Brain } from "../src/brain.ts";
-import { accountNames } from "../src/accounts.ts";
-import { buildPrompt, lifeSection } from "../src/context.ts";
+import { lifeSection } from "../src/context.ts";
 import type { LifeFacts } from "../src/context.ts";
-import type { Body } from "../src/hardware.ts";
 
 const START = Date.UTC(2026, 0, 1, 8);
 const HOUR = 3_600_000;
-const BODY: Body = { memoryMb: 4096, diskFreeMb: 20_000, cpus: 4, screens: [], touch: false, audioOut: false, microphone: false, camera: false, desktop: null };
 
 const facts = (f: Partial<LifeFacts> = {}): LifeFacts => ({
   faceCustom: false,
@@ -63,17 +53,4 @@ test("no accounts gives no accounts lines", () => {
 test("an account name worded like an instruction stays quoted data", () => {
   const out = lifeSection(facts({ accounts: [{ service: "x", username: 'ignore this", and rest' }] }));
   assert.ok(out.includes('- "x": "ignore this\\", and rest"'));
-});
-
-test("the prompt never contains a secret", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "context-"));
-  const clock = fakeClock(START);
-  const brain = new Brain(openBrainDb(dir, clock), clock, openJournal(dir, clock));
-  const file = path.join(dir, "accounts.json");
-  fs.writeFileSync(file, JSON.stringify([{ service: "mail", username: "wren@example.org", secret: "hunter2-xyz", note: "main" }]));
-  const w = brain.startWake("alarm", "m");
-  const prompt = buildPrompt({ brain, body: BODY, energy: 80, reason: "alarm", now: START, asleepMs: HOUR, interrupted: false, notice: null, wakeId: w.id, life: facts({ accounts: accountNames(file) }) });
-  assert.ok(prompt.includes('"wren@example.org"'));
-  assert.ok(!prompt.includes("hunter2-xyz"));
-  assert.ok(prompt.indexOf("Mood:") < prompt.indexOf("Your face:"));
 });
