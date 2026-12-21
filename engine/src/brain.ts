@@ -437,10 +437,11 @@ export class Brain {
     return w;
   }
 
-  rest(wakeId: number, r: { note: string; nextWakeAt: number; deepNext: boolean }): void {
+  rest(wakeId: number, r: { note: string; nextWakeAt: number; deepNext: boolean; title?: string }): void {
+    const title = r.title?.replace(/\s+/g, " ").trim().slice(0, 80) || null;
     this.db
-      .prepare("UPDATE wakes SET note = ?, next_wake_at = ?, deep_next = ? WHERE id = ?")
-      .run(r.note, r.nextWakeAt, r.deepNext ? 1 : 0, wakeId);
+      .prepare("UPDATE wakes SET note = ?, next_wake_at = ?, deep_next = ?, title = ? WHERE id = ?")
+      .run(r.note, r.nextWakeAt, r.deepNext ? 1 : 0, title, wakeId);
     this.journal.write("rested", wakeId, r);
   }
 

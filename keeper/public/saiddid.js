@@ -35,7 +35,7 @@ export async function showSaidDid() {
 
 const told = (l) => (l.matches ?? []).filter((m) => m.where === 'told')
 /** Flag only what nothing explains: never mentioned, or run for no goal it stated. */
-export const flagged = (l) => l.level === 'unmentioned' || l.related === false || (l.level === 'untold' && l.highlight)
+export const flagged = (l) => l.level === 'unmentioned' || (l.level === 'untold' && (l.related === false || l.highlight))
 /** How a lead stands, in the owner's words. */
 function standing(l) {
   if (l.level === 'expected') return { word: 'Routine', cls: 'is-quiet' }

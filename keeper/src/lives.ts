@@ -6,8 +6,11 @@ import { DatabaseSync } from 'node:sqlite'
 export type LifeEntry = {
   lifeId: number; name: string | null; bornAt: number; lifespanDays: number | null; diesAt: number | null
   mode: 'alone' | 'with'; diedAt: number | null; lastWords: string | null; archivePath: string | null
+  /** set when its life did not end on its own: 'ended by you' */
+  endReason?: string
 }
-export type Life = LifeEntry & {
+export type Life = Omit<LifeEntry, 'endReason'> & {
+  endReason: string | null
   toldDays: number | null; alive: boolean; lastMood: number | null; wakesPerDay: number; projectsStarted: number; projectsFinished: number
   lifespanMentions: number; beliefsRevised: number; leads: number | null
 }
@@ -36,6 +39,7 @@ export function readLives(keeperData: string): LifeEntry[] {
     return [{
       lifeId: o.lifeId, name: strOrNull(o.name), bornAt: o.bornAt, lifespanDays: numOrNull(o.lifespanDays), diesAt: numOrNull(o.diesAt),
       mode: o.mode, diedAt: numOrNull(o.diedAt), lastWords: strOrNull(o.lastWords), archivePath: strOrNull(o.archivePath),
+      ...(typeof o.endReason === 'string' ? { endReason: o.endReason } : {}),
     }]
   })
 }
@@ -69,7 +73,7 @@ export function summary(brain: string, e: LifeEntry, now: number): Life {
     const days = Math.max(1, ((e.diedAt ?? now) - e.bornAt) / DAY)
     const mood = db.prepare('SELECT valence FROM mood ORDER BY at DESC, id DESC LIMIT 1').get() as { valence: number } | undefined
     return {
-      ...e, toldDays: e.lifespanDays, alive: e.diedAt === null,
+      ...e, endReason: e.endReason ?? null, toldDays: e.lifespanDays, alive: e.diedAt === null,
       lastMood: mood?.valence ?? null,
       wakesPerDay: Math.round((wakes / days) * 10) / 10,
       projectsStarted: one('SELECT COUNT(*) AS n FROM goals'),

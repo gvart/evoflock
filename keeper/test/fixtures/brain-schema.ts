@@ -158,4 +158,7 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX goal_steps_goal ON goal_steps(goal_id);
   `,
+  `
+  ALTER TABLE wakes ADD COLUMN title TEXT;
+  `,
 ];

@@ -1,7 +1,7 @@
 // Story: a stretch of its life you can zoom, from a few hours to its whole life. A big dial for the shape of its
 // days, bars for time awake, a strip of every wake, and each wake told as a thread of what it thought and did.
 import { daySvg } from './dial.js'
-import { $, el, getJson, clock, minOfDay, midnight, dur, dateLong, dateShort, dayShort, dayLong, DAY, HOUR } from './util.js'
+import { $, el, getJson, home, clock, minOfDay, midnight, dur, dateLong, dateShort, dayShort, dayLong, DAY, HOUR } from './util.js'
 import { S, arcsFor, madeFrom, projectNode, markSeen } from './app.js'
 import { thread, wakeTitle } from './thread.js'
 import { windowFor, zoom, pan, buckets, ticks, at, canGoForward } from './timeline.js'
@@ -253,11 +253,11 @@ function threadNode(item) {
 
 /** The engine's own thread, in the shapes threadNode draws. */
 function fromServer(list) {
-  return list.map((x) => {
+  return [...list].sort((a, b) => a.at - b.at).map((x) => {
     const e = { type: x.kind, at: x.at, payload: x }
     if (x.kind === 'tools') {
-      const label = `${String(x.summary ?? '').replace(/^./, (c) => c.toUpperCase())}${x.cwd ? ` in ${x.cwd}` : ''}`
-      const items = (x.items ?? []).map((i) => ({ at: i.at, text: `${i.text}${i.isError ? ' (failed)' : ''}`, e: { type: i.name, at: i.at, payload: i } }))
+      const label = `${String(x.summary ?? '').replace(/^./, (c) => c.toUpperCase())}${x.cwd ? ` in ${home(x.cwd)}` : ''}`
+      const items = (x.items ?? []).map((i) => ({ at: i.at, text: `${String(i.text ?? '').replace(/\/home\/creature(\/home)?(?=\/|\s|$)/g, '~')}${i.isError ? ' (failed)' : ''}`, e: { type: i.name, at: i.at, payload: i } }))
       return items.length === 1 ? { kind: 'act', at: x.at, text: items[0].text, e } : { kind: 'run', at: x.at, label, items }
     }
     return { kind: x.kind === 'decision' ? 'decided' : x.kind, at: x.at, text: x.text, e }

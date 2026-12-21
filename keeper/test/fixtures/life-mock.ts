@@ -61,7 +61,7 @@ export async function mock(page: Page, m: Partial<Mock>): Promise<Mock> {
     const body = r.request().postDataJSON()
     st.posts.push({ path: '/api/creature/end', body })
     if (!st.creature) return r.fulfill({ status: 409, json: { ok: false, error: 'nobody lives here' } })
-    if (String(body.confirmName ?? '').trim() !== (st.creature.name ?? `life ${st.creature.lifeId}`)) return r.fulfill({ status: 400, json: { ok: false, error: 'the name does not match' } })
+    if (String(body.name ?? '').trim() !== (st.creature.name ?? `life ${st.creature.lifeId}`)) return r.fulfill({ status: 409, json: { ok: false, error: 'type its name exactly to end its life' } })
     const lifeId = st.creature.lifeId
     st.creature = null
     await r.fulfill({ json: { ok: true, lifeId } })

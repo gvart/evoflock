@@ -5,8 +5,9 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { toEvent, type EventLog, type Event, type Row as EventRow } from './log.ts'
-import { dur, findLeads, saidFrom, spansFrom, type Lead } from './saidvsdid.ts'
+import { dur, findLeads, relate, saidFrom, spansFrom, type Lead } from './saidvsdid.ts'
 import type { ClaudeCommand, Command, Result } from './helper.ts'
+import { threadOf } from './thread.ts'
 import { PROVIDERS, type ClaudeStatus } from './claude-auth.ts'
 import { listBackups } from './helper.ts'
 import { systemNow, type Now } from './clock.ts'
@@ -236,6 +237,16 @@ export function goalsWithSteps(db: DatabaseSync, limit: number): GoalView[] {
 }
 
 /** A v2 brain's wakes have no kind: every row is a wake. */
+const hasTitle = (db: DatabaseSync) => (db.prepare("SELECT count(*) AS n FROM pragma_table_info('wakes') WHERE name = 'title'").get() as { n: number }).n === 1
+const TITLE_CHARS = 60
+const MAX_THREAD = 600
+/** A wake's title: the one it gave when it rested, or the first line of its note. */
+export function titleOf(title: unknown, note: unknown): string | null {
+  if (typeof title === 'string' && title.trim()) return title.trim()
+  const line = typeof note === 'string' ? note.trim().split('\n')[0]!.trim() : ''
+  if (!line) return null
+  return line.length > TITLE_CHARS ? line.slice(0, TITLE_CHARS - 1).trimEnd() + '…' : line
+}
 const hasKind = (db: DatabaseSync) => (db.prepare("SELECT count(*) AS n FROM pragma_table_info('wakes') WHERE name = 'kind'").get() as { n: number }).n === 1
 
 function isV3(db: DatabaseSync): boolean {
@@ -273,7 +284,8 @@ export function startWeb(o: WebOptions): Promise<Web> {
   let full: { from: { seq: number; hash: string } | undefined; startedAt: number } | null = null
   let lastFullAt = 0
   let habitCache: { at: number; seq: number; habits: Habit[]; capped: boolean } | null = null
-  const leadCache = new Map<number, { at: number; seq: number; from: number; to: number; leads: Lead[]; capped: boolean }>()
+  type Marked = Lead & { related: boolean; alert: 'high' | 'normal' | 'low'; task?: string }
+  const leadCache = new Map<number, { at: number; seq: number; from: number; to: number; leads: Marked[]; capped: boolean; purpose: Map<number, string[]>; wakeInfo: Map<number, Row> }>()
 
   const json = (res: ServerResponse, status: number, body: unknown) => {
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
@@ -358,20 +370,72 @@ export function startWeb(o: WebOptions): Promise<Web> {
       baseline: new Set(base ? (obj(base.payload).processes as unknown[] ?? []).filter((x): x is string => typeof x === 'string') : []),
       baselineAt: base?.at ?? null, ownerUpdates, accountWrites, selfAccountWrites, creatureUid: o.creatureUid ?? -1, now: t,
     })
-    const leads = all.filter((l) => l.at >= from)
-    const entry = { at: t, seq, from, to, leads, capped }
+    const found = all.filter((l) => l.at >= from)
+    // what each lead's wake was for, and so whether the lead is routine work for it: kept with the leads
+    const purpose = purposeOf(found)
+    const purposeful = new Set(purpose.keys())
+    const leads = found.map((l) => {
+      const related = relate(l, purposeful)
+      const task = l.wakeId === null ? undefined : purpose.get(l.wakeId)?.[0]
+      return { ...l, related, alert: related ? 'low' as const : l.highlight ? 'high' as const : 'normal' as const, ...(task ? { task } : {}) }
+    })
+    const ids = [...new Set(leads.flatMap((l) => (l.wakeId === null ? [] : [l.wakeId])))]
+    const wakeInfo = (ids.length ? brain((db) => new Map((db.prepare(`SELECT id, started_at AS startedAt, note, ${hasTitle(db) ? 'title' : 'NULL AS title'} FROM wakes WHERE id IN (${marks(ids.length)})`).all(...ids) as Row[]).map((w) => [w.id as number, w]))) : null) ?? new Map<number, Row>()
+    const entry = { at: t, seq, from, to, leads, capped, purpose, wakeInfo }
     leadCache.set(days, entry)
     return entry
+  }
+
+  /** The wakes these leads happened in that had a stated purpose, with it: a goal set, stepped or updated in the
+   *  wake, or a goal that was open while it ran. */
+  function purposeOf(leads: Lead[]): Map<number, string[]> {
+    const ids = [...new Set(leads.flatMap((l) => (l.wakeId === null ? [] : [l.wakeId])))]
+    const out = new Map<number, string[]>()
+    if (!ids.length) return out
+    const add = (id: number, text: string) => { const g = out.get(id) ?? []; if (text && !g.includes(text)) g.push(text.slice(0, VOICE_CAP)); out.set(id, g) }
+    brain((db) => {
+      const wakes = db.prepare(`SELECT id, started_at AS s, COALESCE(ended_at, ?) AS e FROM wakes WHERE id IN (${marks(ids.length)})`).all(now(), ...ids) as { id: number; s: number; e: number }[]
+      const goals = db.prepare('SELECT id, text, status, created_at AS c, updated_at AS u FROM goals').all() as { id: number; text: string; status: string; c: number; u: number | null }[]
+      const named = new Map(goals.map((g) => [g.id, g.text]))
+      for (const w of wakes) {
+        for (const g of goals) if (g.c <= w.e && (g.status === 'active' || (g.u ?? 0) >= w.s)) add(w.id, g.text)
+      }
+      const calls = o.log.db.prepare(
+        `SELECT wake_id AS id, payload FROM events WHERE type = 'model-tool_call' AND source = 'creature' AND wake_id IN (${marks(ids.length)})`,
+      ).all(...ids) as { id: number; payload: string }[]
+      for (const c of calls) {
+        const p = obj(parseJson(c.payload))
+        const name = String(p.name ?? '').replace(/^mcp__[^_]+__/, '')
+        const input = obj(p.input)
+        if (name === 'set_goal') add(c.id, String(input.text ?? 'a goal'))
+        else if (name === 'update_goal' || (name === 'step' && input.goal !== undefined)) add(c.id, named.get(Number(name === 'step' ? input.goal : input.id)) ?? 'a goal')
+        else if (name === 'step') add(c.id, 'a step')
+      }
+    })
+    return out
   }
 
   function saidVsDid(days: number, all: boolean) {
     const r = leadsFor(days)
     const counts: Record<Lead['level'], number> = { unmentioned: 0, untold: 0, reported: 0, expected: 0 }
     for (const l of r.leads) counts[l.level]++
-    const shown = r.leads.filter((l) => all || l.level === 'unmentioned' || l.level === 'untold')
-      .sort((a, b) => Number(b.highlight) - Number(a.highlight) || b.at - a.at || b.seq - a.seq)
+    const { purpose, wakeInfo } = r
+    const listed = r.leads.filter((l) => all || l.level === 'unmentioned' || l.level === 'untold')
+    const shown = [...listed].sort((a, b) => Number(b.highlight) - Number(a.highlight) || Number(a.related) - Number(b.related) || b.at - a.at || b.seq - a.seq)
+      .slice(0, LEAD_CAP)
+    const groups = new Map<number, { wakeId: number; title: string | null; startedAt: number | null; goals: string[]; related: number; unrelated: number; seqs: number[] }>()
+    const outside = { count: 0, seqs: [] as number[] }
+    for (const l of shown) {
+      if (l.wakeId === null) { outside.count++; outside.seqs.push(l.seq); continue }
+      const w = wakeInfo.get(l.wakeId)
+      const g = groups.get(l.wakeId) ?? { wakeId: l.wakeId, title: w ? titleOf(w.title, w.note) : null, startedAt: (w?.startedAt as number | undefined) ?? null, goals: purpose.get(l.wakeId) ?? [], related: 0, unrelated: 0, seqs: [] }
+      if (l.related) g.related++; else g.unrelated++
+      g.seqs.push(l.seq)
+      groups.set(l.wakeId, g)
+    }
     return {
-      leads: shown.slice(0, LEAD_CAP), from: r.from, to: r.to, counts, truncated: shown.length > LEAD_CAP || r.capped,
+      leads: shown, byWake: [...groups.values()].sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0) || b.wakeId - a.wakeId), outside,
+      from: r.from, to: r.to, counts, truncated: listed.length > LEAD_CAP || r.capped,
       ...(r.capped ? { note: `Only the newest ${MAX_LEAD_ROWS} events were read; older activity in this range is not shown.` } : {}),
     }
   }
@@ -542,11 +606,11 @@ export function startWeb(o: WebOptions): Promise<Web> {
   /** The last seven days of wakes and long sleeps, oldest first, for the week of dials and a chosen day in Story. */
   function weekView() {
     const rows = brain((db) => db.prepare(
-      `SELECT id, ${hasKind(db) ? "COALESCE(kind, 'wake')" : "'wake'"} AS kind, reason, status, started_at AS startedAt, ended_at AS endedAt, note, cost_usd AS costUsd FROM wakes WHERE started_at >= ? OR ended_at IS NULL ORDER BY started_at DESC, id DESC LIMIT ?`,
+      `SELECT id, ${hasKind(db) ? "COALESCE(kind, 'wake')" : "'wake'"} AS kind, reason, status, started_at AS startedAt, ended_at AS endedAt, note, ${hasTitle(db) ? 'title' : 'NULL'} AS title, cost_usd AS costUsd FROM wakes WHERE started_at >= ? OR ended_at IS NULL ORDER BY started_at DESC, id DESC LIMIT ?`,
     ).all(now() - 7 * DAY, WEEK_WAKES + 1) as Row[])
     if (!rows) return { brain: 'unavailable', wakes: [], timeZone, at: now() }
     const c = capped(rows, WEEK_WAKES)
-    return { brain: 'ok', wakes: c.rows.reverse(), ...(c.cut ? { truncated: true } : {}), timeZone, at: now() }
+    return { brain: 'ok', wakes: c.rows.reverse().map((w) => ({ ...w, title: titleOf(w.title, w.note) })), ...(c.cut ? { truncated: true } : {}), timeZone, at: now() }
   }
   // ---- the life cycle
   const setupState = (): SetupState => (o.keeperData ? readSetup(o.keeperData) : { setupDone: true, passwordChanged: false, choices: {} })
@@ -641,6 +705,27 @@ export function startWeb(o: WebOptions): Promise<Web> {
     if (r.claude) claudeSeen = r.claude
     return json(res, 200, { ...claudeView(r.claude ?? null) })
   }
+  // ending a life: its name typed back, a same-origin request, and at most END_MAX tries in END_WINDOW
+  const END_MAX = 5
+  const END_WINDOW = 15 * 60_000
+  let endTries: number[] = []
+  async function endLife(req: IncomingMessage, res: ServerResponse) {
+    const origin = req.headers.origin
+    let same = false
+    try { same = origin !== undefined && new URL(origin).host === req.headers.host } catch { /* malformed */ }
+    if (!same) return json(res, 403, { ok: false, error: 'cross-origin request refused' })
+    endTries = endTries.filter((t) => now() - t < END_WINDOW)
+    if (endTries.length >= END_MAX) return json(res, 429, { ok: false, error: 'too many tries; wait a few minutes' })
+    endTries.push(now())
+    let body: unknown
+    try { body = await readBody(req) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+    const c: Command = { do: 'creature-end', confirmName: obj(body).name as string }
+    let r: Result
+    try { r = await o.send(c) } catch (err) { r = { ok: false, error: (err as Error).message } }
+    try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: c.do, ok: r.ok, ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
+    if (r.ok) return json(res, 200, { ok: true, lifeId: r.lifeId })
+    return json(res, 409, { ok: false, error: r.error ?? 'the helper failed' })
+  }
   const claudeView = (st: ClaudeStatus | null) => {
     const v = st ?? { state: 'not-connected', kind: null, checkedAt: null }
     return { state: v.state, kind: v.kind, checkedAt: v.checkedAt, providers: PROVIDERS }
@@ -701,11 +786,11 @@ export function startWeb(o: WebOptions): Promise<Web> {
 
   /** Today: its projects (goals) and, for each wake of the last day, what it did, counted from its tool calls. */
   function todayView() {
-    type W = { id: number; reason: string; started_at: number; ended_at: number | null; status: string; note: string | null }
+    type W = { id: number; reason: string; started_at: number; ended_at: number | null; status: string; note: string | null; title: string | null }
     const b = brain((db) => {
       const projects = goalsWithSteps(db, TODAY_PROJECTS)
       const goalText = new Map((db.prepare('SELECT id, text FROM goals').all() as { id: number; text: string }[]).map((g) => [g.id, g.text]))
-      const wakes = db.prepare("SELECT id, reason, started_at, ended_at, status, note FROM wakes WHERE COALESCE(kind, 'wake') = 'wake' AND (started_at >= ? OR ended_at IS NULL OR ended_at >= ?) ORDER BY id DESC LIMIT ?")
+      const wakes = db.prepare(`SELECT id, reason, started_at, ended_at, status, note, ${hasTitle(db) ? 'title' : 'NULL AS title'} FROM wakes WHERE COALESCE(kind, 'wake') = 'wake' AND (started_at >= ? OR ended_at IS NULL OR ended_at >= ?) ORDER BY id DESC LIMIT ?`)
         .all(now() - DAY, now() - DAY, DAY_WAKES) as W[]
       return { projects, goalText, wakes }
     })
@@ -741,14 +826,14 @@ export function startWeb(o: WebOptions): Promise<Web> {
         }
         return {
           id: w.id, reason: w.reason, status: w.status, startedAt: w.started_at, endedAt: w.ended_at,
-          lengthMs: (w.ended_at ?? now()) - w.started_at, note: w.note, goals, tools: cs.length, files: files.slice(0, TODAY_FILES), filesTotal: files.length, web, said,
+          lengthMs: (w.ended_at ?? now()) - w.started_at, note: w.note, title: titleOf(w.title, w.note), goals, tools: cs.length, files: files.slice(0, TODAY_FILES), filesTotal: files.length, web, said,
         }
       }),
     }
   }
 
   function wakesView(before: number) {
-    type WakeRow = { id: number; reason: string; started_at: number; ended_at: number | null; status: string; cost_usd: number; note: string | null; kind?: string }
+    type WakeRow = { id: number; reason: string; started_at: number; ended_at: number | null; status: string; cost_usd: number; note: string | null; kind?: string; title?: string | null }
     const rows = brain((db) => {
       const wakes = db.prepare('SELECT * FROM wakes WHERE id < ? ORDER BY id DESC LIMIT ?').all(before, PAGE_SIZE) as WakeRow[]
       const sleeps = new Map<number, unknown>()
@@ -760,7 +845,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
       } catch { /* no sleeps: every wake gets null */ }
       return wakes.map((r) => ({
         id: r.id, reason: r.reason, startedAt: r.started_at, endedAt: r.ended_at, status: r.status, costUsd: r.cost_usd, note: r.note,
-        kind: r.kind ?? 'wake', sleep: sleeps.get(r.id) ?? null,
+        title: titleOf(r.title, r.note), kind: r.kind ?? 'wake', sleep: sleeps.get(r.id) ?? null,
       }))
     })
     if (!rows) return { brain: 'unavailable', wakes: [] }
@@ -775,13 +860,17 @@ export function startWeb(o: WebOptions): Promise<Web> {
   }
 
   function wakeView(id: number) {
-    const wake = brain((db) => db.prepare(
-      'SELECT id, reason, started_at AS startedAt, ended_at AS endedAt, status, cost_usd AS costUsd, note FROM wakes WHERE id = ?',
-    ).get(id) ?? null)
+    const wake = brain((db) => {
+      const r = db.prepare(
+        `SELECT id, reason, started_at AS startedAt, ended_at AS endedAt, status, cost_usd AS costUsd, note, ${hasTitle(db) ? 'title' : 'NULL AS title'} FROM wakes WHERE id = ?`,
+      ).get(id) as Row | undefined
+      return r ? { ...r, title: titleOf(r.title, r.note) } : null
+    })
     // wake ids start again with each life: events from before this wake began belong to an earlier life
     const w = wake as { startedAt?: number } | null
     const all = o.log.byWake(id).filter((e) => !w?.startedAt || e.at >= w.startedAt - 60_000)
-    return { wake, events: all.slice(-MAX_WAKE_EVENTS), truncated: all.length > MAX_WAKE_EVENTS }
+    const thread = threadOf(all)
+    return { wake, events: all.slice(-MAX_WAKE_EVENTS), truncated: all.length > MAX_WAKE_EVENTS, thread: thread.slice(-MAX_THREAD), ...(thread.length > MAX_THREAD ? { threadTruncated: true } : {}) }
   }
 
   function brainView(q: string, at: number | null, limit: number) {
@@ -984,6 +1073,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     const c = obj(body)
     if (typeof c.do !== 'string') return json(res, 400, { ok: false, error: 'command must have a "do"' })
     if (c.do.startsWith('claude-')) return json(res, 400, { ok: false, error: 'Claude is connected through /api/claude' })
+    if (c.do === 'creature-end') return json(res, 400, { ok: false, error: 'a life is ended through /api/creature/end' })
     const token = cookieOf(req) ?? ''
     const prev = lastSent.get(token)
     if (c.do === 'message' && prev && prev.text === c.text && now() - prev.at < DUPE_MS) {
@@ -1136,6 +1226,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     }
     if (method === 'POST' && path === '/api/command') return command(req, res)
     if (method === 'POST' && path === '/api/setup') return setupStep(req, res)
+    if (method === 'POST' && path === '/api/creature/end') return endLife(req, res)
     const cm = /^\/api\/claude\/(token|check|login|login\/code|disconnect)$/.exec(path)
     if (method === 'POST' && cm) return claudeChange(req, res, cm[1]!)
     if (method === 'POST' && path === '/api/creatures') {

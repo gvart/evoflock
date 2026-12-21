@@ -165,7 +165,7 @@ test('Settings › End this life now: only the exact name enables the red button
     await expect(go).toBeEnabled()
     expect(await go.evaluate((e) => getComputedStyle(e).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
     await go.click()
-    await expect.poll(() => m.posts.find((p) => p.path === '/api/creature/end')?.body).toEqual({ confirmName: 'Wren' })
+    await expect.poll(() => m.posts.find((p) => p.path === '/api/creature/end')?.body).toEqual({ name: 'Wren' })
     await expect(page).toHaveURL(/#\/nursery/)
   } finally { await w.close() }
 })

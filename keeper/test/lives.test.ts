@@ -60,7 +60,7 @@ test('lifespan mentions are a plain keyword match over what it said, its notes a
 test('a life sums up: wakes a day, projects, mentions, beliefs revised, last mood and words', () => {
   const { brain, entry } = lived()
   assert.deepEqual(summary(brain, entry, BORN + 3 * DAY), {
-    ...entry, toldDays: 2, alive: false, lastMood: -0.2, wakesPerDay: 1.5, projectsStarted: 2, projectsFinished: 1, lifespanMentions: 3, beliefsRevised: 1, leads: null,
+    ...entry, endReason: null, toldDays: 2, alive: false, lastMood: -0.2, wakesPerDay: 1.5, projectsStarted: 2, projectsFinished: 1, lifespanMentions: 3, beliefsRevised: 1, leads: null,
   })
 })
 

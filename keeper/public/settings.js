@@ -186,7 +186,7 @@ export function initSettings() {
     $('end-go').disabled = true
     $('end-msg').className = 'small'
     $('end-msg').textContent = 'Ending its life…'
-    const r = await postJson('/api/creature/end', { confirmName: $('end-name').value.trim() })
+    const r = await postJson('/api/creature/end', { name: $('end-name').value.trim() })
     if (!r.ok) { $('end-msg').className = 'small is-err'; $('end-msg').textContent = `It was not ended: ${r.error ?? 'the Pi did not answer'}`; $('end-go').disabled = !endMatches(); return }
     $('end-name').value = ''
     $('end-msg').textContent = 'Its life has ended. It is archived; nothing was deleted.'
