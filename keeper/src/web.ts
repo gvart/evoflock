@@ -955,6 +955,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     try { body = await readBody(req) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
     const c = obj(body)
     if (typeof c.do !== 'string') return json(res, 400, { ok: false, error: 'command must have a "do"' })
+    if (c.do.startsWith('claude-')) return json(res, 400, { ok: false, error: 'Claude is connected through /api/claude' })
     const token = cookieOf(req) ?? ''
     const prev = lastSent.get(token)
     if (c.do === 'message' && prev && prev.text === c.text && now() - prev.at < DUPE_MS) {

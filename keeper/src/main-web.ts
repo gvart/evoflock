@@ -21,7 +21,8 @@ function send(c: Command | ClaudeCommand): Promise<Result> {
     const socket = connect(socketPath)
     const fail = (error: string) => { socket.destroy(); resolve({ ok: false, error }) }
     socket.setEncoding('utf8')
-    socket.setTimeout(70_000, () => fail('the helper did not answer'))
+    // connecting Claude waits on setup-token and a call to Claude: longer than the helper waits for it
+    socket.setTimeout(c.do.startsWith('claude-') ? 130_000 : 70_000, () => fail('the helper did not answer'))
     socket.on('error', (err) => fail(`cannot reach the helper: ${err.message}`))
     socket.on('connect', () => socket.write(JSON.stringify(c) + '\n'))
     socket.on('data', (chunk: string) => { buf += chunk })

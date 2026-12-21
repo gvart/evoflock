@@ -76,3 +76,10 @@ test('over the socket a slow claude call is waited for past the usual ten second
     assert.deepEqual(JSON.parse(out), { ok: true, claude: { state: 'connected', kind: 'api-key', checkedAt: 1_000_000 } })
   } finally { server.close() }
 })
+
+test('a failure from outside the Claude connection is not passed on as it is', async () => {
+  const { env, d } = setup()
+  d.writeEnv = () => { throw new Error(`EACCES writing ${TOKEN}`) }
+  const r = await handleClaude({ do: 'claude-use', kind: 'subscription', secret: TOKEN }, env)
+  assert.deepEqual(r, { ok: false, error: 'the helper could not do that' })
+})

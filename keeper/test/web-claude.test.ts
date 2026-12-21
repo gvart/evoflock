@@ -97,3 +97,13 @@ test('the secret and the code never appear in a response, the event log or the c
     for (const where of [...bodies, db, ...said]) assert.ok(!where.includes('SENTINEL'), where.slice(0, 200))
   } finally { Object.assign(console, orig); await w.close() }
 })
+
+test('claude commands are refused through the general command route', async () => {
+  const { w, post } = await world()
+  try {
+    const r = await post('/api/command', { do: 'claude-use', kind: 'api-key', secret: KEY })
+    assert.equal(r.status, 400)
+    assert.ok(!(await r.text()).includes('SENTINEL'))
+    assert.equal(w.sent.length, 0)
+  } finally { await w.close() }
+})

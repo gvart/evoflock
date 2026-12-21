@@ -16,7 +16,9 @@ test('the env file keeps its other lines and holds one Claude secret', () => {
 test('the sign-in link is read whole from the terminal link, and the token across wrapped lines', () => {
   assert.equal(parseLoginUrl(SCREEN), URL)
   assert.equal(parseLoginUrl(`Visit: ${URL}\r\n`), URL)
-  assert.equal(parseToken(`\x1b[1m${TOKEN.slice(0, 15)}\r\n${TOKEN.slice(15)}\x1b[0m\r\n`), TOKEN)
+  assert.equal(parseToken(`\x1b[1m${TOKEN}\x1b[0m\r\n`), TOKEN)
+  assert.equal(parseToken(`${TOKEN}\r\nStore this token safely`), TOKEN, 'the next line is not part of it')
+  assert.equal(parseToken(`token: ${TOKEN.slice(0, 30)}`), null, 'a token still arriving is not taken')
   assert.equal(parseToken('no token here'), null)
 })
 
@@ -75,6 +77,20 @@ test('the guided sign-in shows the link, gives the code and its own enter, and k
   assert.ok(procs[0]!.exited())
   assert.deepEqual(d.tested, [['subscription', TOKEN]])
   await assert.rejects(c.finishLogin(loginId, 'again'), /expired/)
+})
+
+test('an unexpected failure is not passed on as it is', async () => {
+  const d = deps({ test: async () => { throw new Error(`spawn failed with ${KEY}`) } })
+  await assert.rejects(new ClaudeConnect(d).use('api-key', KEY), (e: Error) => !e.message.includes('SENTINEL') && /could not check/.test(e.message))
+})
+
+test('a sign-in left unfinished is stopped after fifteen minutes', async () => {
+  const procs: ReturnType<typeof fakeLogin>[] = []
+  const d = deps({ loginMaxMs: 50 })
+  d.spawnLogin = () => { const p = fakeLogin(() => ''); procs.push(p); return p }
+  await new ClaudeConnect(d).startLogin()
+  await new Promise((r) => setTimeout(r, 120))
+  assert.ok(procs[0]!.exited())
 })
 
 test('a sign-in that shows no link, gives no token or has expired fails plainly', async () => {

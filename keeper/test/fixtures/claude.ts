@@ -29,7 +29,7 @@ export function deps(over: Partial<ClaudeDeps> = {}) {
     readEnv: () => env,
     writeEnv: (c) => { env = c },
     test: async (kind, secret) => { tested.push([kind, secret]); return d.works },
-    spawnLogin: () => fakeLogin(() => `\r\n Long-lived token created:\r\n${TOKEN.slice(0, 20)}\r\n${TOKEN.slice(20)}\r\n Store it somewhere safe.`),
+    spawnLogin: () => fakeLogin(() => `\r\n Long-lived token created:\r\n${TOKEN}\r\nStore it somewhere safe.`),
     clock: () => t,
     waitMs: { url: 300, token: 300 },
     env: () => env,

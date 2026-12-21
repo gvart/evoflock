@@ -1,4 +1,4 @@
-import type { ClaudeConnect, ClaudeStatus } from './claude-auth.ts'
+import { ClaudeError, type ClaudeConnect, type ClaudeStatus } from './claude-auth.ts'
 import { chmodSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:net'
 import { randomBytes } from 'node:crypto'
@@ -282,27 +282,27 @@ export async function handleClaude(cmd: unknown, env: HelperEnv): Promise<Result
     const o = (cmd && typeof cmd === 'object' ? cmd : {}) as Record<string, unknown>
     const only = (keys: string[]) => {
       const extra = Object.keys(o).filter((k) => k !== 'do' && !keys.includes(k))
-      if (extra.length) throw new Error(`unexpected fields: ${extra.join(', ')}`)
+      if (extra.length) throw new ClaudeError(`unexpected fields: ${extra.join(', ')}`)
     }
-    if (!env.claude) throw new Error('Claude cannot be connected from this helper')
+    if (!env.claude) throw new ClaudeError('Claude cannot be connected from this helper')
     const c = env.claude
     switch (o.do) {
       case 'claude-status':
         only(['force'])
-        if (o.force !== undefined && typeof o.force !== 'boolean') throw new Error('force must be true or false')
+        if (o.force !== undefined && typeof o.force !== 'boolean') throw new ClaudeError('force must be true or false')
         return { ok: true, claude: await c.status(o.force === true) }
       case 'claude-use': only(['kind', 'secret']); return { ok: true, claude: await c.use(o.kind, o.secret) }
       case 'claude-disconnect': only([]); return { ok: true, claude: c.disconnect() }
       case 'claude-login': { only([]); const l = await c.startLogin(); return { ok: true, url: l.url, loginId: l.loginId } }
       case 'claude-code':
         only(['loginId', 'code'])
-        if (typeof o.loginId !== 'string') throw new Error('loginId must be text')
+        if (typeof o.loginId !== 'string') throw new ClaudeError('loginId must be text')
         return { ok: true, claude: await c.finishLogin(o.loginId, o.code) }
-      default: throw new Error('unknown command')
+      default: throw new ClaudeError('unknown command')
     }
   } catch (err) {
-    // these messages are written in claude-auth.ts and never hold what was sent
-    return { ok: false, error: (err as Error).message }
+    // messages written here and in claude-auth.ts never hold what was sent; any other could
+    return { ok: false, error: err instanceof ClaudeError ? err.message : 'the helper could not do that' }
   }
 }
 

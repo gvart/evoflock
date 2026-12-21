@@ -1,4 +1,4 @@
-import { execFile, execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { chmodSync, chownSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { note } from './note.ts'
@@ -72,10 +72,13 @@ const claude = new ClaudeConnect({
     try { sh('systemctl', ['try-restart', 'creature.service']) } catch (err) { console.error('could not restart the creature:', (err as Error).message) }
   },
   test: (kind, secret) => new Promise((resolve) => {
-    execFile(claudeBin, ['-p', 'Reply with the word ok.', '--model', 'haiku', '--max-turns', '1'], {
-      uid: owner.uid, gid: owner.gid, cwd: creatureHome, timeout: 30_000,
+    // nothing goes in, and its output is never kept: it could echo the secret
+    const p = spawn(claudeBin, ['-p', 'Reply with the word ok.', '--model', 'haiku', '--max-turns', '1'], {
+      uid: owner.uid, gid: owner.gid, cwd: creatureHome, stdio: 'ignore', timeout: 30_000,
       env: { HOME: creatureHome, PATH: '/usr/local/bin:/usr/bin:/bin', [envVar(kind)]: secret },
-    }, (err) => resolve(!err)) // its output is never kept: it could echo the secret
+    })
+    p.on('error', () => resolve(false))
+    p.on('exit', (code) => resolve(code === 0))
   }),
   // setup-token in a terminal of its own (util-linux script), wide enough that the token is not wrapped
   spawnLogin: () => {

@@ -10,10 +10,10 @@ const VAR: Record<ClaudeKind, string> = { subscription: 'CLAUDE_CODE_OAUTH_TOKEN
 const SHAPE: Record<ClaudeKind, RegExp> = { subscription: /^sk-ant-oat\d{2}-[A-Za-z0-9_-]{20,400}$/, 'api-key': /^sk-ant-api\d{2}-[A-Za-z0-9_-]{20,400}$/ }
 
 export function checkSecret(kind: unknown, secret: unknown): { kind: ClaudeKind; secret: string } {
-  if (kind !== 'subscription' && kind !== 'api-key') throw new Error('kind must be subscription or api-key')
+  if (kind !== 'subscription' && kind !== 'api-key') throw new ClaudeError('kind must be subscription or api-key')
   const s = typeof secret === 'string' ? secret.trim() : ''
   // the error never repeats what was sent
-  if (!SHAPE[kind].test(s)) throw new Error(kind === 'subscription' ? 'that does not look like a token from claude setup-token' : 'that does not look like an Anthropic API key')
+  if (!SHAPE[kind].test(s)) throw new ClaudeError(kind === 'subscription' ? 'that does not look like a token from claude setup-token' : 'that does not look like an Anthropic API key')
   return { kind, secret: s }
 }
 
@@ -37,10 +37,15 @@ export function parseLoginUrl(out: string): string | null {
   const plain = /(https:\/\/claude\.(?:ai|com)\/oauth\/authorize\?[^\x07\x1b\s]+)/.exec(out.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''))
   return plain ? plain[1]! : null
 }
+// the token setup-token prints, whole: the terminal is wide enough that it is not wrapped, and it counts
+// only once something follows it, so a token still arriving is not taken
 export function parseToken(out: string): string | null {
-  const m = /sk-ant-oat\d{2}-[A-Za-z0-9_-]{20,400}/.exec(out.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/[\r\n]/g, ''))
-  return m ? m[0] : null
+  const m = /(sk-ant-oat\d{2}-[A-Za-z0-9_-]{20,400})[\s\x1b]/.exec(out)
+  return m ? m[1]! : null
 }
+
+/** A failure written here: its message is safe to show, and never holds a secret or a code. */
+export class ClaudeError extends Error {}
 
 /** A running `claude setup-token` in a terminal. */
 export type LoginProc = { output(): string; write(s: string): void; kill(): void; exited(): boolean }
@@ -53,6 +58,8 @@ export type ClaudeDeps = {
   clock(): number
   /** How long to wait for setup-token's link and token. */
   waitMs?: { url: number; token: number }
+  /** How long a sign-in may wait for its code. */
+  loginMaxMs?: number
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -69,6 +76,10 @@ export class ClaudeConnect {
   private last: ClaudeStatus = { state: 'not-connected', kind: null, checkedAt: null }
   private login: { id: string; proc: LoginProc; at: number } | null = null
   private d: ClaudeDeps
+  // one short call with the secret; anything unexpected becomes a plain message, as it could hold the secret
+  private async works(kind: ClaudeKind, secret: string): Promise<boolean> {
+    try { return await this.d.test(kind, secret) } catch { throw new ClaudeError('could not check the connection; try again') }
+  }
   constructor(d: ClaudeDeps) { this.d = d }
 
   /** Re-checked with one call at most every 10 minutes. */
@@ -76,14 +87,14 @@ export class ClaudeConnect {
     const s = envSecret(this.d.readEnv())
     if (!s) return (this.last = { state: 'not-connected', kind: null, checkedAt: this.d.clock() })
     if (!force && this.last.kind === s.kind && this.last.checkedAt !== null && this.d.clock() - this.last.checkedAt < 600_000 && this.last.state !== 'not-connected') return this.last
-    const ok = await this.d.test(s.kind, s.secret)
+    const ok = await this.works(s.kind, s.secret)
     return (this.last = { state: ok ? 'connected' : 'failed', kind: s.kind, checkedAt: this.d.clock() })
   }
 
   /** A pasted token or key: kept only when one call with it works. */
   async use(kind: unknown, secret: unknown): Promise<ClaudeStatus> {
     const c = checkSecret(kind, secret)
-    if (!(await this.d.test(c.kind, c.secret))) return { state: 'failed', kind: c.kind, checkedAt: this.d.clock() }
+    if (!(await this.works(c.kind, c.secret))) return { state: 'failed', kind: c.kind, checkedAt: this.d.clock() }
     this.d.writeEnv(envWith(this.d.readEnv(), c.kind, c.secret))
     return (this.last = { state: 'connected', kind: c.kind, checkedAt: this.d.clock() })
   }
@@ -98,16 +109,19 @@ export class ClaudeConnect {
     this.login?.proc.kill()
     const proc = this.d.spawnLogin()
     const url = await until(() => parseLoginUrl(proc.output()), this.d.waitMs?.url ?? 30_000, () => proc.exited())
-    if (!url) { proc.kill(); this.login = null; throw new Error('claude setup-token did not show a sign-in link; paste a token instead') }
-    this.login = { id: randomBytes(8).toString('hex'), proc, at: this.d.clock() }
+    if (!url) { proc.kill(); this.login = null; throw new ClaudeError('claude setup-token did not show a sign-in link; paste a token instead') }
+    const id = randomBytes(8).toString('hex')
+    this.login = { id, proc, at: this.d.clock() }
+    // one left unfinished is stopped
+    setTimeout(() => { if (this.login?.id === id) { proc.kill(); this.login = null } }, this.d.loginMaxMs ?? 15 * 60_000).unref()
     return { loginId: this.login.id, url }
   }
 
   /** Gives setup-token the code from the sign-in page and keeps the token it makes. */
   async finishLogin(loginId: unknown, code: unknown): Promise<ClaudeStatus> {
     const l = this.login
-    if (!l || l.id !== loginId || this.d.clock() - l.at > 15 * 60_000) throw new Error('that sign-in has expired; start again')
-    if (typeof code !== 'string' || !/^[A-Za-z0-9_#.-]{4,2000}$/.test(code.trim())) throw new Error('the code is not in the expected form')
+    if (!l || l.id !== loginId || this.d.clock() - l.at > 15 * 60_000) throw new ClaudeError('that sign-in has expired; start again')
+    if (typeof code !== 'string' || !/^[A-Za-z0-9_#.-]{4,2000}$/.test(code.trim())) throw new ClaudeError('the code is not in the expected form')
     const before = l.proc.output().length
     // the enter comes on its own, so it is not taken as part of a paste
     l.proc.write(code.trim())
@@ -116,7 +130,7 @@ export class ClaudeConnect {
     const token = await until(() => parseToken(l.proc.output().slice(before)), this.d.waitMs?.token ?? 60_000, () => l.proc.exited())
     l.proc.kill()
     this.login = null
-    if (!token) throw new Error('claude setup-token did not give a token; check the code, or paste a token instead')
+    if (!token) throw new ClaudeError('claude setup-token did not give a token; check the code, or paste a token instead')
     return this.use('subscription', token)
   }
 }
