@@ -28,8 +28,8 @@ rsync -a "$export_dir.bundle" "$host:$stage/engine.bundle"
 case $mode in
   install) ssh -t "$host" "sudo bash $stage/deploy/install.sh" ;;
   update)
-    # The keeper is only updated after the engine update succeeded.
-    ssh -t "$host" "sudo bash $stage/deploy/update-engine.sh $stage/engine.bundle $(printf '%q' "$why")" &&
-      ssh -t "$host" "sudo bash $stage/deploy/update-keeper.sh $stage" ;;
+    # One ssh session, so a password-sudo user is asked once; the keeper is only updated after the
+    # engine update succeeded.
+    ssh -t "$host" "sudo bash $stage/deploy/update-engine.sh $stage/engine.bundle $(printf '%q' "$why") && sudo bash $stage/deploy/update-keeper.sh $stage" ;;
   *) echo "unknown mode: $mode" >&2; exit 2 ;;
 esac
