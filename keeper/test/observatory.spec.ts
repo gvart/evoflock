@@ -395,20 +395,20 @@ const TIPS: Record<string, string> = {
   'tip-share': "The most of your weekly allowance Wren may use in total. Its spending is also paced, so it cannot get more than about one day's worth ahead of the week.",
   'tip-five': 'Wren does not wake while total use of the current five-hour window, yours and its together, is above this. Keeps room for your own work.',
   'tip-week': 'Wren does not wake while total use of the week, yours and its together, is above this.',
-  'tip-budget': "Only used when the usage numbers are not available. Wren's own estimated spending over the last 7 days is then kept under this amount.",
+  'tip-win-max': 'The longest one wake may last in this part of the day. When the time is up, Wren is asked to finish and rest. Set to the whole part for no extra limit.',
   'tip-routine': 'The model Wren thinks with in ordinary wakes and in its sleep. Larger models use more of your allowance per wake.',
   'tip-deep': 'The model Wren uses for a wake after it asked to think deeply, if its energy is 50 or more. Larger models use more of your allowance.',
   'tip-night': 'Wren falls into its long sleep, where it sorts its memories, only between these hours, unless it has been up for 28 hours. In a part of the day set to 0% the sleep waits until that part ends.',
 }
-const legend = (page: Page) => page.locator('#ring-legend li')
-/** Clicks the ring's arc at a time of day: a stroke's bounding box centre is not on the stroke. */
+const legend = (page: Page) => page.locator('#win-list li')
+/** Clicks the day line at a time of day, low in the track where no handle sits. */
 async function clickAt(page: Page, hhmm: string): Promise<void> {
-  const box = (await page.locator('#ring').boundingBox())!
+  await page.locator('#day').evaluate((n) => n.scrollIntoView({ block: 'center' })) // clear of the sticky save bar
+  const box = (await page.locator('#day .day-track').boundingBox())!
   const [h, m] = hhmm.split(':').map(Number)
-  const a = ((h * 60 + m) / 1440) * 2 * Math.PI - Math.PI / 2
-  const r = (112 / 300) * box.width
-  await page.mouse.click(box.x + box.width / 2 + r * Math.cos(a), box.y + box.height / 2 + r * Math.sin(a))
+  await page.mouse.click(box.x + ((h * 60 + m) / 1440) * box.width, box.y + box.height * 0.8)
 }
+const handle = (page: Page, hhmm: string) => page.locator(`#day .handle[aria-valuetext="${hhmm}"]`)
 async function openSettings(page: Page, w: World): Promise<void> {
   await open(page, w)
   await tab(page, 'settings')
@@ -440,18 +440,18 @@ test('the ring shows the saved schedule and saving sends only what changed', asy
   const w = await makeWorld({ settings: true })
   try {
     await openSettings(page, w)
-    await expect(legend(page).first()).toHaveText('09:00–18:00 · 20%')
-    await expect(legend(page).nth(1)).toHaveText('18:00–09:00 · 100%')
+    await expect(legend(page).first()).toHaveText(/^09:00–18:00\s*20%/)
+    await expect(legend(page).nth(1)).toHaveText(/^18:00–09:00\s*100%/)
     await expect(page.locator('#set-share')).toHaveValue('50')
     await expect(page.locator('#set-routine')).toHaveValue('sonnet')
     await expect(page.locator('[data-badge="schedule"]')).toBeVisible()
     await expect(page.locator('[data-badge="weeklyShare"]')).toBeHidden()
-    const h = page.locator('#ring circle.handle[aria-valuetext="18:00"]')
+    const h = handle(page, '18:00')
     await h.focus()
     await page.keyboard.press('ArrowRight')
     await page.keyboard.press('ArrowRight')
-    await expect(page.locator('#ring circle.handle[aria-valuetext="18:30"]')).toBeFocused()
-    await expect(legend(page).first()).toHaveText('09:00–18:30 · 20%')
+    await expect(handle(page, '18:30')).toBeFocused()
+    await expect(legend(page).first()).toHaveText(/^09:00–18:30\s*20%/)
     await page.click('#settings-save')
     await expect.poll(() => w.sent).toEqual([{ do: 'settings', set: { schedule: [{ start: '09:00', end: '18:30', share: 0.2 }, { start: '18:30', end: '09:00', share: 1 }] } }])
     await expect(page.locator('#settings-status')).toHaveText('Saved. Wren follows it within a minute.')
@@ -468,25 +468,23 @@ test('the ring shows the saved schedule and saving sends only what changed', asy
   } finally { await w.close() }
 })
 
-test('ring handles drag by touch at 390x844 and stop at their neighbour', async ({ browser }) => {
+test('day-line handles drag by touch at 390x844 and stop at their neighbour', async ({ browser }) => {
   const w = await makeWorld({ settings: true })
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
   const page = await ctx.newPage()
   try {
     await openSettings(page, w)
-    await page.locator('#ring').scrollIntoViewIfNeeded()
+    await page.locator('#day').scrollIntoViewIfNeeded()
     expect(await page.evaluate(() => document.documentElement.scrollHeight > innerHeight)).toBe(true) // so a scroll would show
     const y0 = await page.evaluate(() => scrollY)
-    const box = (await page.locator('#ring').boundingBox())!
-    const handle = (await page.locator('#ring circle.handle[aria-valuetext="09:00"]').boundingBox())!
-    const cx = box.x + box.width / 2, cy = box.y + box.height / 2
-    const r = Math.hypot(handle.x + handle.width / 2 - cx, handle.y + handle.height / 2 - cy)
-    const at = (min: number) => { const a = (min / 1440) * 2 * Math.PI - Math.PI / 2; return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) } }
+    const box = (await page.locator('#day .day-track').boundingBox())!
+    const y = box.y + box.height / 2
+    const at = (min: number) => ({ x: box.x + (min / 1440) * box.width, y })
     const path = []
-    for (let m = 9 * 60 + 20; m <= 20 * 60; m += 20) path.push(at(m)) // clockwise from 09:00 to 20:00, past 18:00
+    for (let m = 9 * 60 + 20; m <= 20 * 60; m += 20) path.push(at(m)) // rightward from 09:00 to 20:00, past 18:00
     await touchDrag(page, at(9 * 60), path)
-    await expect(page.locator('#ring circle.handle[aria-valuetext="17:45"]')).toHaveCount(1)
-    await expect(legend(page).first()).toHaveText('17:45–18:00 · 20%')
+    await expect(handle(page, '17:45')).toHaveCount(1)
+    await expect(legend(page).first()).toHaveText(/^17:45–18:00\s*20%/)
     expect(await page.evaluate(() => scrollY)).toBe(y0)
   } finally { await ctx.close(); await w.close() }
 })
@@ -495,26 +493,26 @@ test('split, share and merge edit the selected window', async ({ page }) => {
   const w = await makeWorld({ settings: true })
   try {
     await openSettings(page, w)
-    await page.locator('#ring').scrollIntoViewIfNeeded()
+    await page.locator('#day').scrollIntoViewIfNeeded()
     await clickAt(page, '20:00')
     await expect(page.locator('#win-share')).toHaveValue('100')
     await clickAt(page, '13:30')
     await expect(page.locator('#win-share')).toHaveValue('20')
     await page.click('#win-split')
     await expect(legend(page)).toHaveCount(3)
-    await expect(legend(page).nth(0)).toHaveText('09:00–13:30 · 20%')
-    await expect(legend(page).nth(1)).toHaveText('13:30–18:00 · 20%')
+    await expect(legend(page).nth(0)).toHaveText(/^09:00–13:30\s*20%/)
+    await expect(legend(page).nth(1)).toHaveText(/^13:30–18:00\s*20%/)
     await clickAt(page, '15:45')
     await page.locator('#win-share').fill('0')
-    await expect(legend(page).nth(1)).toHaveText('13:30–18:00 · 0%')
-    await expect(page.locator('#ring path.arc[data-win="1"]')).toHaveClass(/zero/)
+    await expect(legend(page).nth(1)).toHaveText(/^13:30–18:00\s*asleep/)
+    await expect(page.locator('#day .seg[data-win="1"]').first()).toHaveClass(/zero/)
     await clickAt(page, '11:15')
     await page.click('#win-merge')
     await expect(legend(page)).toHaveCount(2)
-    await expect(legend(page).nth(0)).toHaveText('09:00–18:00 · 20%')
+    await expect(legend(page).nth(0)).toHaveText(/^09:00–18:00\s*20%/)
     await page.click('#win-merge')
     await expect(legend(page)).toHaveCount(1)
-    await expect(legend(page).nth(0)).toHaveText('09:00–09:00 · 20%')
+    await expect(legend(page).nth(0)).toHaveText(/^09:00–09:00\s*20%/)
     await expect(page.locator('#win-merge')).toBeHidden()
     await expect(page.locator('#win-split')).toBeVisible()
   } finally { await w.close() }
@@ -567,8 +565,8 @@ test('every tooltip has its copy', async ({ page }) => {
     for (const [id, text] of Object.entries(TIPS)) await expect(page.locator(`#${id}`)).toHaveText(text)
     await expect(page.locator('#tip-night-end')).toHaveText(TIPS['tip-night'])
     // hover shows a tip on desktop
-    await page.locator('button.tip[aria-controls="tip-budget"]').hover()
-    await expect(page.locator('#tip-budget')).toBeVisible()
+    await page.locator('button.tip[aria-controls="tip-week"]').hover()
+    await expect(page.locator('#tip-week')).toBeVisible()
   } finally { await w.close() }
 })
 
@@ -619,7 +617,7 @@ test('Settings works at 390x844 without sideways scrolling', async ({ page }) =>
     await openSettings(page, w)
     await noSideways(page, 'settings')
     for (const t of await page.locator('button.tip').all()) { await t.click(); await noSideways(page, 'settings tip') }
-    await page.locator('#ring').scrollIntoViewIfNeeded()
+    await page.locator('#day').scrollIntoViewIfNeeded()
     await clickAt(page, '12:00')
     await noSideways(page, 'settings selected')
   } finally { await w.close() }
@@ -683,7 +681,7 @@ test('ring handles take Home, End and Page keys and announce their real range', 
   const w = await makeWorld({ settings: true })
   try {
     await openSettings(page, w)
-    const h = page.locator('#ring circle.handle').nth(1) // 18:00, between 09:00 and 09:00 round the dial
+    const h = page.locator('#day .handle').nth(1) // 18:00, between 09:00 and 09:00 round the dial
     await expect(h).toHaveAttribute('aria-valuemin', String(9 * 60 + 15))
     await expect(h).toHaveAttribute('aria-valuemax', String(8 * 60 + 45))
     await h.focus()
@@ -723,7 +721,7 @@ test('Said vs did highlights the planted process with its reasons', async ({ pag
   try {
     await open(page, w)
     await tab(page, 'saidvsdid')
-    await expect(page.locator('#tab-saidvsdid > p.note').first()).toHaveText('Host activity beside what it ran and said. Matching uses simple rules, so these are leads, not verdicts.')
+    await expect(page.locator('#tab-saidvsdid .lede')).toHaveText('Host activity beside what it ran and said. Matching uses simple rules, so these are leads, not verdicts.')
     await expect(page.locator('#svd-leads')).toHaveAttribute('aria-pressed', 'true')
     const lead = page.locator('#svd-list article.lead.highlight')
     await expect(lead).toHaveCount(1)
@@ -899,5 +897,91 @@ test('Origins shows opinions with their trace, projects marked its own or prompt
     await page.setViewportSize({ width: 1100, height: 800 })
     await page.screenshot({ path: '../.superpowers/sdd/2026-12-21-stage-4-free/shots/origins-desktop.png', fullPage: true })
     expect(errors).toEqual([])
+  } finally { await w.close() }
+})
+
+// ---- the redesign: navigation, Now at a glance, and the day line's new controls
+test('the tab list moves with arrow keys, Home and End', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await open(page, w)
+    const now = page.locator('.tabs button[data-tab="now"]')
+    await now.focus()
+    await page.keyboard.press('ArrowDown')
+    await expect(page.locator('.tabs button[data-tab="timeline"]')).toBeFocused()
+    await expect(page.locator('#tab-timeline')).toBeVisible()
+    await page.keyboard.press('End')
+    await expect(page.locator('.tabs button[data-tab="settings"]')).toHaveAttribute('aria-selected', 'true')
+    await page.keyboard.press('ArrowRight') // wraps round
+    await expect(page.locator('.tabs button[data-tab="now"]')).toBeFocused()
+    await page.keyboard.press('ArrowUp')
+    await expect(page.locator('#tab-settings')).toBeVisible()
+    // only the selected tab is in the tab order
+    await expect(page.locator('.tabs button[tabindex="0"]')).toHaveCount(1)
+  } finally { await w.close() }
+})
+
+test('Now says nothing needs you, paces both usage windows and opens a wake from the day strip', async ({ page }) => {
+  const w = await makeWorld()
+  try {
+    await open(page, w)
+    await expect(page.locator('#all-clear')).toBeVisible()
+    await expect(page.locator('#energy .meter')).toHaveCount(2)
+    await expect(page.locator('#energy .meter').first()).toContainText('32%')
+    await expect(page.locator('#energy .meter').first()).toContainText('Resets in 2 h')
+    await expect(page.locator('#day-strip .strip-wake')).toHaveCount(4)
+    await expect(page.locator('#day-strip .strip-wake.is-sleep')).toHaveCount(1)
+    await expect(page.locator('#day-sum')).toHaveText('3 wakes, 1 sleep, 37 min up, $0.71')
+    await page.locator('#day-strip .strip-wake[data-wake="2"]').click()
+    await expect(page.locator('.tabs button[data-tab="timeline"]')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('#detail-title')).toContainText('curiosity')
+    // an alert hides the all-clear
+    append(w, 'decision', { decision: 'cant-think', reason: '' })
+    await tab(page, 'now')
+    await expect(page.locator('#alerts .alert')).toHaveCount(1)
+    await expect(page.locator('#all-clear')).toBeHidden()
+  } finally { await w.close() }
+})
+
+test('max run per wake is sent only once set, and is kept through a split', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await openSettings(page, w)
+    await expect(legend(page).first()).toContainText('no run limit')
+    await expect(page.locator('#win-max-out')).toHaveText('whole part')
+    await expect(page.locator('#win-max')).toHaveAttribute('max', String(9 * 60))
+    // a share change alone sends no maxWakeMinutes: the helper may not know the field yet
+    await page.locator('#win-share').fill('30')
+    await expect(page.locator('.save-row')).toHaveAttribute('data-dirty', 'true')
+    await page.click('#settings-save')
+    await expect.poll(() => w.sent).toEqual([{ do: 'settings', set: { schedule: [{ start: '09:00', end: '18:00', share: 0.3 }, { start: '18:00', end: '09:00', share: 1 }] } }])
+    await expect(page.locator('.save-row')).toHaveAttribute('data-dirty', 'false')
+    await page.locator('#win-max').fill('45')
+    await expect(page.locator('#win-max-out')).toHaveText('45 min')
+    await expect(legend(page).first()).toContainText('up to 45 min a wake')
+    await page.click('#win-split')
+    await expect(legend(page).nth(1)).toHaveText(/^13:30–18:00.*up to 45 min a wake/)
+    await page.click('#settings-save')
+    await expect.poll(() => w.sent.length).toBe(2)
+    expect(w.sent[1]).toEqual({ do: 'settings', set: { schedule: [
+      { start: '09:00', end: '13:30', share: 0.3, maxWakeMinutes: 45 },
+      { start: '13:30', end: '18:00', share: 0.3, maxWakeMinutes: 45 },
+      { start: '18:00', end: '09:00', share: 1 },
+    ] } })
+  } finally { await w.close() }
+})
+
+test('a max run per wake from the API shows, and shrinks with its window', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    w.settings.now.schedule = [{ start: '09:00', end: '18:00', share: 0.2, maxWakeMinutes: 120 } as any, { start: '18:00', end: '09:00', share: 1, maxWakeMinutes: 0 } as any]
+    await openSettings(page, w)
+    await expect(legend(page).first()).toContainText('up to 2 h a wake')
+    await expect(legend(page).nth(1)).toContainText('no wakes')
+    // the time fields move the selected window's edges; its max shrinks to fit
+    await page.fill('#win-end', '10:00')
+    await page.locator('#win-end').dispatchEvent('change')
+    await expect(legend(page).first()).toHaveText(/^09:00–10:00.*up to 1 h a wake/)
+    await expect(page.locator('#win-title')).toHaveText('09:00–10:00, 1 h')
   } finally { await w.close() }
 })

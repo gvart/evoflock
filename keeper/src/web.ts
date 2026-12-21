@@ -110,7 +110,7 @@ const FILES: Record<string, [string, string]> = {
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
   '/graph.js': ['graph.js', 'text/javascript; charset=utf-8'],
-  '/ring.js': ['ring.js', 'text/javascript; charset=utf-8'],
+  '/day.js': ['day.js', 'text/javascript; charset=utf-8'],
   '/tips.js': ['tips.js', 'text/javascript; charset=utf-8'],
 }
 

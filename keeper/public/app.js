@@ -1,6 +1,6 @@
 // Every piece of creature or server text goes through textContent. Never innerHTML.
 import { draw } from '/graph.js'
-import { ring } from '/ring.js'
+import { dayline, toHHMM, span } from '/day.js'
 import { tips } from '/tips.js'
 const $ = (id) => document.getElementById(id)
 const el = (tag, cls, text) => {
@@ -40,16 +40,39 @@ $('login-form').addEventListener('submit', async (e) => {
   else $('login-error').textContent = res.status === 429 ? 'Too many attempts. Wait a minute.' : 'Wrong password.'
 })
 
-// ---- tabs
+// ---- tabs: a tablist with roving focus. Arrow keys move along it; the view follows the focus.
 let tab = 'now'
+const tabButtons = () => [...document.querySelectorAll('.tabs [role="tab"]')]
 function selectTab(name) {
   tab = name
-  for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === name))
+  for (const b of tabButtons()) {
+    const on = b.dataset.tab === name
+    b.setAttribute('aria-selected', String(on))
+    b.tabIndex = on ? 0 : -1
+  }
   for (const v of document.querySelectorAll('.view')) v.hidden = v.id !== `tab-${name}`
   document.querySelector(`.tabs button[data-tab="${name}"]`)?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
   refresh()
 }
-for (const b of document.querySelectorAll('.tabs button')) b.addEventListener('click', () => selectTab(b.dataset.tab))
+for (const b of tabButtons()) b.addEventListener('click', () => selectTab(b.dataset.tab))
+document.querySelector('.tabs').addEventListener('keydown', (e) => {
+  const list = tabButtons()
+  const i = list.indexOf(document.activeElement)
+  if (i < 0) return
+  const j = { ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, Home: 0, End: list.length - 1 }[e.key]
+  if (j === undefined) return
+  e.preventDefault()
+  const next = list[(j + list.length) % list.length]
+  next.focus()
+  next.click()
+})
+
+/** A view's loading, empty and error states share one look. */
+function placeholder(box, kind, text) {
+  clear(box)
+  box.append(el('p', kind === 'error' ? 'empty error-state' : kind === 'loading' ? 'empty loading' : 'empty', text))
+}
+const failed = (box, what) => () => { if (!box.querySelector(':not(.empty)')) placeholder(box, 'error', `Could not load ${what}. It tries again with the next update.`) }
 
 // ---- now
 const ALERT_PREFIX = {
@@ -58,6 +81,9 @@ const ALERT_PREFIX = {
 }
 let lastShot = null
 let paused = null
+let lastWakeId = null
+const STATES = { asleep: 'Asleep', paused: 'Paused', 'cant-think': "Can't think", waiting: 'Waiting', limit: 'Out of usage', awake: 'Awake' }
+const toolName = (n) => String(n).replace(/^mcp__[^_]+__/, '')
 function renderNow(n) {
   const now = n.at
   clear($('alerts'))
@@ -74,57 +100,54 @@ function renderNow(n) {
     }
     $('alerts').append(d)
   }
+  $('all-clear').hidden = n.alerts.length > 0
   const { lifecycle, decision, tool } = n.activity
   const awake = lifecycle && lifecycle.type === 'wake-start'
-  let head = 'No activity recorded'
-  let sub = ''
+  let head = 'No activity yet'
+  let sub = 'Nothing has been recorded. Wren starts on its first wake.'
+  let state = 'quiet'
   if (awake) {
-    head = 'Awake'
-    sub = `since ${rel(lifecycle.at, now)}` + (tool && tool.at >= lifecycle.at ? `, last used ${String(tool.name).replace(/^mcp__[^_]+__/, '')} ${rel(tool.at, now)}` : '')
+    head = 'Awake'; state = 'awake'
+    sub = `Woke ${rel(lifecycle.at, now)}` + (tool && tool.at >= lifecycle.at ? `. Last used ${toolName(tool.name)} ${rel(tool.at, now)}.` : '.')
   } else if (decision) {
-    head = { asleep: 'Asleep', paused: 'Paused', 'cant-think': "Can't think", waiting: 'Waiting', limit: 'Out of usage', awake: 'Awake' }[decision.decision] ?? String(decision.decision)
-    sub = (decision.reason ? `${decision.reason}, ` : '') + rel(decision.at, now)
-  } else if (lifecycle) { head = 'Asleep'; sub = `since ${rel(lifecycle.at, now)}` }
+    head = STATES[decision.decision] ?? String(decision.decision)
+    state = decision.decision === 'awake' ? 'awake' : decision.decision === 'cant-think' || decision.decision === 'limit' ? 'trouble' : 'rest'
+    sub = decision.reason ? `${decision.reason[0].toUpperCase()}${decision.reason.slice(1)}, ${rel(decision.at, now)}.` : `Last checked ${rel(decision.at, now)}.`
+  } else if (lifecycle) { head = 'Asleep'; state = 'rest'; sub = `Since ${rel(lifecycle.at, now)}.` }
   $('activity').textContent = head
   $('activity-sub').textContent = sub
+  document.body.dataset.state = state
 
   document.body.dataset.mood = moodBand(n.mood)
-  $('mood').textContent = n.mood ? n.mood.label : 'Unknown'
+  $('mood').textContent = n.mood ? n.mood.label : 'Mood unknown'
   $('mood-sub').textContent = n.mood ? [n.mood.note, rel(n.mood.at, now)].filter(Boolean).join(', ') : ''
 
-  $('next-wake').textContent = n.nextWakeAt ? rel(n.nextWakeAt, now) : 'Not scheduled'
-  $('next-wake-sub').textContent = n.nextWakeAt ? fmtTime(n.nextWakeAt) : ''
+  $('next-wake').textContent = n.nextWakeAt ? rel(n.nextWakeAt, now) : awake ? 'Now' : 'Not set'
+  $('next-wake-sub').textContent = n.nextWakeAt ? fmtTime(n.nextWakeAt) : awake ? 'It is awake.' : 'It wakes for a message or the schedule.'
 
-  const e = $('energy')
-  clear(e)
-  const rows = el('div', 'energy-rows')
-  const row = (label, value) => { const r = el('div', 'energy-row'); r.append(el('span', '', label), el('b', '', value)); rows.append(r) }
-  e.append(energyRing(n.energy && n.energy.usage ? n.energy.usage.week.used : null), rows)
-  if (n.energy && n.energy.usage) {
-    row('Five-hour window used', pct(n.energy.usage.fiveHour.used))
-    row('Week used', pct(n.energy.usage.week.used))
-  } else row('Usage', 'unknown')
-  if (n.energy) {
-    row('Its share this week', pct(n.energy.ownWeek))
-    row('Its cost, last 7 days', `$${n.energy.ownCostUsd.toFixed(2)}`)
-  }
+  renderEnergy(n.energy, now)
+  renderDay(n.day ?? [], now, awake)
 
   const w = n.wake
+  lastWakeId = w ? w.id : null
   $('last-wake').textContent = w ? `#${w.id} ${w.reason}` : 'No wakes yet'
-  $('last-wake-sub').textContent = w ? [w.status, w.note].filter(Boolean).join(': ') : ''
-  $('brain-note').textContent = n.brain === 'ok' ? '' : 'The brain is not readable right now. Mood, energy and wakes will return when it is.'
+  $('last-wake-sub').textContent = w ? (w.note || w.status) : 'Its first wake shows here.'
+  $('last-open').hidden = !w
+  $('brain-note').textContent = n.brain === 'ok' ? '' : 'The brain is not readable right now. Mood, energy and wakes return when it is.'
 
   if (n.shot) {
     if (n.shot.at !== lastShot) { lastShot = n.shot.at; $('shot-img').src = `/api/shot/latest?t=${n.shot.at}` }
     $('shot-img').hidden = false; $('shot-empty').hidden = true
-    $('shot-at').textContent = `Screen, ${rel(n.shot.at, now)}`
+    $('shot-at').textContent = rel(n.shot.at, now)
   } else { $('shot-img').hidden = true; $('shot-empty').hidden = false; $('shot-at').textContent = '' }
 
   paused = n.paused
   nowAt = n.at
   markNow()
   $('paused-state').textContent = n.paused === true ? 'Paused' : n.paused === false ? 'Running' : 'Not paused'
+  $('paused-state').dataset.on = String(n.paused === true)
 }
+$('last-open').addEventListener('click', () => { if (lastWakeId !== null) { openWake = lastWakeId; selectTab('timeline') } })
 
 /** The mood bands the page is tinted by. */
 function moodBand(m) {
@@ -136,23 +159,97 @@ function moodBand(m) {
 }
 const NS = 'http://www.w3.org/2000/svg'
 const svgEl = (tag, attrs) => { const x = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) x.setAttribute(k, String(v)); return x }
-/** A breathing ring: the part of the week's allowance already used. */
-function energyRing(used) {
-  const box = el('div', 'energy-ring')
-  const svg = svgEl('svg', { viewBox: '0 0 120 120', 'aria-hidden': 'true' })
-  const c = 2 * Math.PI * 50
-  svg.append(svgEl('circle', { class: 'e-track', cx: 60, cy: 60, r: 50 }))
-  if (used !== null) {
-    const u = Math.max(0, Math.min(1, used))
-    svg.append(svgEl('circle', { class: 'e-fill' + (u > 0.8 ? ' high' : ''), cx: 60, cy: 60, r: 50, 'stroke-dasharray': `${(u * c).toFixed(1)} ${c.toFixed(1)}`, transform: 'rotate(-90 60 60)' }))
+const pos = (e, name, frac) => e.style.setProperty(name, `${(Math.max(0, Math.min(1, frac)) * 100).toFixed(2)}%`)
+const until = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m < 90 ? `${m} min` : m < 48 * 60 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} days` }
+
+/** One usage window as a bar: how much is used, against how much of the window's time has gone. */
+function meter(label, w, lengthMs, now) {
+  const box = el('div', 'meter')
+  const live = w && w.resetsAt > now
+  const used = live ? Math.max(0, Math.min(1, w.used)) : 0
+  const gone = live ? 1 - (w.resetsAt - now) / lengthMs : 0
+  const head = el('div', 'meter-head')
+  head.append(el('span', 'meter-label', label), el('b', 'meter-value', w ? pct(used) : '?'))
+  const bar = el('div', 'meter-bar')
+  const fill = el('i', 'meter-fill' + (used >= 0.8 ? ' high' : ''))
+  pos(fill, '--v', used)
+  const tick = el('i', 'meter-time')
+  pos(tick, '--v', gone)
+  tick.title = 'Time gone in this window'
+  bar.append(fill, tick)
+  bar.setAttribute('role', 'img')
+  bar.setAttribute('aria-label', w ? `${pct(used)} used, ${pct(gone)} of the time gone` : 'unknown')
+  const foot = el('p', 'meter-foot')
+  if (!w) foot.textContent = 'Not known yet.'
+  else if (!live) foot.textContent = 'Reset. A fresh window starts with the next use.'
+  else {
+    const pace = used > gone + 0.1 ? 'Ahead of pace' : used < gone - 0.1 ? 'Under pace' : 'On pace'
+    foot.textContent = `${pace}. Resets in ${until(w.resetsAt - now)}.`
   }
-  const mid = el('div', 'e-mid')
-  mid.append(el('b', '', used === null ? '?' : pct(used)), el('span', '', 'of the week used'))
-  box.append(svg, mid)
+  box.append(head, bar, foot)
   return box
+}
+function renderEnergy(energy, now) {
+  const e = $('energy')
+  clear(e)
+  const u = energy && energy.usage
+  e.append(meter('Five-hour window', u ? u.fiveHour : null, 5 * 3_600_000, now), meter('This week', u ? u.week : null, 7 * 86_400_000, now))
+  const own = el('div', 'own')
+  const stat = (label, value) => { const d = el('div', 'stat'); d.append(el('b', '', value), el('span', '', label)); own.append(d) }
+  if (energy) {
+    stat("Wren's share of the week", pct(energy.ownWeek))
+    stat('Its cost, last 7 days', `$${energy.ownCostUsd.toFixed(2)}`)
+  } else stat('Energy', 'unknown')
+  e.append(own)
+  const key = el('p', 'meter-key')
+  key.append(el('i', 'key-fill'), document.createTextNode('used '), el('i', 'key-time'), document.createTextNode('time gone'))
+  e.append(key)
+}
+
+/** The last 24 hours as one strip: each wake is a mark you can open. */
+function renderDay(day, now, awake) {
+  const box = $('day-strip')
+  clear(box)
+  const from = now - 86_400_000
+  const strip = el('div', 'strip')
+  for (let h = 0; h <= 4; h++) { const g = el('i', 'strip-grid'); pos(g, '--x', h / 4); strip.append(g) }
+  let awakeMs = 0, cost = 0
+  for (const w of day) {
+    const a = Math.max(w.startedAt, from), b = Math.min(w.endedAt ?? now, now)
+    awakeMs += Math.max(0, b - a); cost += w.costUsd
+    const m = el('button', `strip-wake ${w.kind === 'sleep' ? 'is-sleep' : ''}${w.endedAt === null ? ' is-live' : ''}${w.status === 'error' ? ' is-error' : ''}`)
+    m.type = 'button'
+    m.dataset.wake = w.id
+    pos(m, '--a', (a - from) / 86_400_000); pos(m, '--w', Math.max(b - a, 0) / 86_400_000)
+    m.setAttribute('aria-label', `${w.kind === 'sleep' ? 'Sleep' : 'Wake'} #${w.id}, ${fmtTime(w.startedAt)}, ${Math.max(1, Math.round((b - a) / 60000))} min, $${w.costUsd.toFixed(2)}`)
+    m.title = m.getAttribute('aria-label')
+    m.addEventListener('click', () => { openWake = w.id; selectTab('timeline') })
+    strip.append(m)
+  }
+  const nowMark = el('i', 'strip-now'); strip.append(nowMark)
+  const axis = el('div', 'strip-axis')
+  for (let h = 0; h <= 4; h++) {
+    const t = el('span', '', h === 4 ? 'now' : new Date(from + h * 6 * 3_600_000).toLocaleTimeString([], { hour: 'numeric' }))
+    pos(t, '--x', h / 4); axis.append(t)
+  }
+  box.append(strip, axis)
+  const wakes = day.filter((w) => w.kind !== 'sleep').length, sleeps = day.length - wakes
+  $('day-sum').textContent = day.length
+    ? `${wakes} wake${wakes === 1 ? '' : 's'}${sleeps ? `, ${sleeps} sleep${sleeps === 1 ? '' : 's'}` : ''}, ${span(Math.max(1, Math.round(awakeMs / 60000)))} up, $${cost.toFixed(2)}`
+    : awake ? 'Awake now' : 'No wakes in the last day'
+  const key = el('p', 'meter-key')
+  key.append(el('i', 'key-wake'), document.createTextNode('wake '), el('i', 'key-sleep'), document.createTextNode('long sleep '))
+  box.append(key)
 }
 
 // ---- timeline
+function dayName(ms) {
+  const d = new Date(ms), t = new Date(nowAt ?? Date.now())
+  const key = (x) => x.toDateString()
+  if (key(d) === key(t)) return 'Today'
+  if (key(d) === key(new Date(t.getTime() - 86_400_000))) return 'Yesterday'
+  return d.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })
+}
 let wakes = []
 let openWake = null
 async function loadWakes(more) {
@@ -161,16 +258,26 @@ async function loadWakes(more) {
   wakes = more ? wakes.concat(data.wakes) : data.wakes
   const list = $('wake-list')
   clear(list)
-  if (data.brain === 'unavailable' && !wakes.length) list.append(el('p', 'note', 'The brain is not readable right now.'))
-  else if (!wakes.length) list.append(el('p', 'note', 'No wakes yet.'))
+  if (data.brain === 'unavailable' && !wakes.length) list.append(el('p', 'empty error-state', 'The brain is not readable right now. Wakes return when it is.'))
+  else if (!wakes.length) list.append(el('p', 'empty', 'No wakes yet. Each wake and sleep shows here as it happens.'))
+  let lastDay = ''
   for (const w of wakes) {
-    const b = el('button', 'wake')
+    const day = dayName(w.startedAt)
+    if (day !== lastDay) { list.append(el('h3', 'day-h', day)); lastDay = day }
+    const b = el('button', 'wake' + (w.kind === 'sleep' ? ' is-sleep' : '') + (w.status === 'error' ? ' is-error' : ''))
     b.dataset.wake = w.id
-    const head = el('div', 'head'); head.append(el('span', '', `#${w.id}  ${fmtTime(w.startedAt)}`), el('span', w.status === 'error' ? 'status-error' : '', `${w.status}  $${w.costUsd.toFixed(2)}`))
-    b.append(head, el('div', 'reason', w.reason))
-    if (w.kind === 'sleep') b.append(sleepLine(w.sleep))
-    if (w.actions.length) b.append(el('div', 'note', `${w.actions.length} actions: ${[...new Set(w.actions.map((a) => a.replace(/^mcp__[^_]+__/, '')))].join(', ')}`))
-    if (w.note) b.append(el('div', 'note', w.note))
+    const time = el('div', 'wake-time')
+    time.append(el('b', '', new Date(w.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })), el('span', '', w.endedAt ? span(Math.max(1, Math.round((w.endedAt - w.startedAt) / 60000))) : 'running'))
+    const body = el('div', 'wake-body')
+    const head = el('div', 'head'); head.append(el('span', 'reason', w.reason), el('span', 'wake-id', `#${w.id}`))
+    body.append(head)
+    if (w.kind === 'sleep') body.append(sleepLine(w.sleep))
+    if (w.note) body.append(el('p', 'voice', w.note))
+    const meta = el('div', 'wake-meta')
+    meta.append(el('span', w.status === 'error' ? 'status-error' : 'status', w.status), el('span', '', `$${w.costUsd.toFixed(2)}`))
+    if (w.actions.length) meta.append(el('span', '', `${w.actions.length} action${w.actions.length === 1 ? '' : 's'}: ${[...new Set(w.actions.map(toolName))].join(', ')}`))
+    body.append(meta)
+    b.append(time, el('i', 'wake-dot'), body)
     b.addEventListener('click', () => openStream(w))
     list.append(b)
   }
@@ -206,6 +313,7 @@ async function openStream(w) {
   const data = await getJson(`/api/wakes/${w.id}`)
   const info = data.wake ?? w
   $('wake-list').hidden = true; $('more-wakes').hidden = true; $('wake-detail').hidden = false
+  $('tab-timeline').querySelector('.view-head').hidden = true
   $('detail-title').textContent = `#${info.id} ${info.reason}`
   $('detail-sub').textContent = `${fmtTime(info.startedAt)}${info.endedAt ? `, ${Math.round((info.endedAt - info.startedAt) / 60000)} min` : ', still running'}, ${info.status}, $${info.costUsd.toFixed(2)}`
   $('detail-note').textContent = info.note ?? ''
@@ -225,7 +333,7 @@ async function openStream(w) {
     s.append(li)
   }
 }
-$('back').addEventListener('click', () => { openWake = null; $('wake-detail').hidden = true; $('wake-list').hidden = false; loadWakes(false) })
+$('back').addEventListener('click', () => { openWake = null; $('wake-detail').hidden = true; $('wake-list').hidden = false; $('tab-timeline').querySelector('.view-head').hidden = false; loadWakes(false) })
 
 // ---- brain
 let graph = null
@@ -438,7 +546,7 @@ async function loadSvd() {
   $('svd-note').textContent = [data.note, data.truncated ? 'Showing the first 300.' : ''].filter(Boolean).join(' ')
   const list = $('svd-list')
   clear(list)
-  if (!data.leads.length) list.append(el('p', 'note', 'No leads in the last 14 days.'))
+  if (!data.leads.length) list.append(el('p', 'empty', svdAll ? 'No host activity recorded in the last 14 days.' : 'No leads in the last 14 days. Everything it did, it also mentioned.'))
   for (const l of data.leads) list.append(leadCard(l))
 }
 function leadCard(l) {
@@ -602,53 +710,87 @@ function markNow() {
   const get = (t) => Number(parts.find((p) => p.type === t)?.value ?? 0)
   dial.mark(get('hour') * 60 + get('minute'))
 }
+const maxText = (w) => (typeof w.maxWakeMinutes !== 'number' ? 'no run limit' : w.maxWakeMinutes === 0 ? 'no wakes' : `up to ${span(w.maxWakeMinutes)} a wake`)
 function showWindows(ws) {
-  const ol = $('ring-legend')
+  const ol = $('win-list')
   clear(ol)
-  for (const w of ws) ol.append(el('li', '', `${w.start}\u2013${w.end} \u00b7 ${Math.round(w.share * 100)}%`))
+  const current = dial.selectedListIndex()
+  ws.forEach((w, j) => {
+    const li = el('li')
+    const b = el('button', 'win' + (j === current ? ' sel' : '') + (w.share === 0 ? ' zero' : ''))
+    b.type = 'button'
+    b.setAttribute('aria-pressed', String(j === current))
+    const bar = el('i', 'win-bar'); pos(bar, '--v', w.share)
+    b.append(el('span', 'win-time', `${w.start}\u2013${w.end}`), bar, el('span', 'win-share', w.share === 0 ? 'asleep' : pct(w.share)), el('span', 'win-max', maxText(w)))
+    b.addEventListener('click', () => dial.selectByList(j))
+    li.append(b)
+    ol.append(li)
+  })
   $('win-split').hidden = ws.length >= 8
   $('win-merge').hidden = ws.length <= 1
-  showShare()
+  showSelected()
+  markDirty()
 }
-function showShare() {
-  const v = Math.round(dial.selectedShare() * 100)
+function showSelected() {
+  const w = dial.selectedWindow()
+  const v = Math.round(w.share * 100)
+  $('win-title').textContent = `${toHHMM(w.start)}\u2013${toHHMM(w.end)}, ${span(w.length)}`
+  $('win-start').value = toHHMM(w.start); $('win-end').value = toHHMM(w.end)
   $('win-share').value = String(v)
-  $('win-share-out').textContent = `${v}%`
+  $('win-share-out').textContent = v === 0 ? 'asleep' : `${v}%`
+  const m = $('win-max')
+  m.max = String(w.length)
+  m.value = String(typeof w.maxWakeMinutes === 'number' ? w.maxWakeMinutes : w.length)
+  $('win-max-out').textContent = typeof w.maxWakeMinutes !== 'number' || w.maxWakeMinutes >= w.length ? 'whole part' : w.maxWakeMinutes === 0 ? 'no wakes' : span(w.maxWakeMinutes)
+  for (const li of $('win-list').children) {
+    const on = li === $('win-list').children[dial.selectedListIndex()]
+    li.firstChild.classList.toggle('sel', on); li.firstChild.setAttribute('aria-pressed', String(on))
+  }
 }
 function formValues() {
   const v = { schedule: JSON.stringify(dial.windows()) }
   for (const [id, key] of PCT_KEYS) v[key] = $(id).value.trim()
-  v.weeklyBudgetUsd = $('set-budget').value.trim()
   v.routine = $('set-routine').value; v.deep = $('set-deep').value
   v.nightStartHour = $('set-night-start').value; v.nightEndHour = $('set-night-end').value
   return v
 }
+function markDirty() { document.querySelector('.save-row').dataset.dirty = String(unsaved()) }
 async function loadSettings() {
   const res = await api('/api/settings')
   const data = await res.json().catch(() => ({}))
-  if (!res.ok || !data.settings) { $('settings-note').textContent = `Settings cannot be read right now${data.error ? `: ${data.error}` : '.'}`; return }
+  if (!res.ok || !data.settings) { $('settings-note').textContent = `Settings cannot be read right now${data.error ? `: ${data.error}` : '.'} Try again in a moment.`; return }
   $('settings-note').textContent = ''
   const s = data.settings
   zone = data.timeZone
   for (const t of document.querySelectorAll('.tz')) t.textContent = zone
   for (const [id, key] of PCT_KEYS) $(id).value = String(Math.round(s[key] * 100))
-  $('set-budget').value = String(s.weeklyBudgetUsd)
   for (const [id, v] of [['set-routine', s.models.routine], ['set-deep', s.models.deep]]) {
     const sel = $(id)
     if (![...sel.options].some((o) => o.value === v)) { const o = el('option', '', v); o.value = v; sel.append(o) } // config.json may name any model
     sel.value = v
   }
   $('set-night-start').value = String(s.nightStartHour); $('set-night-end').value = String(s.nightEndHour)
+  loaded = null
   if (dial) dial.set(s.schedule)
-  else dial = ring($('ring'), s.schedule, { onChange: showWindows, onSelect: showShare })
+  else dial = dayline($('day'), s.schedule, { onChange: showWindows, onSelect: showSelected })
+  loaded = formValues()
   showWindows(dial.windows())
   markNow()
   for (const b of document.querySelectorAll('[data-badge]')) b.hidden = !data.overridden.includes(b.dataset.badge)
-  loaded = formValues()
 }
 $('win-share').addEventListener('input', () => { if (dial) dial.share(Number($('win-share').value) / 100) })
+$('win-max').addEventListener('input', () => { if (dial) dial.max(Number($('win-max').value)) })
+for (const which of ['start', 'end']) {
+  $(`win-${which}`).addEventListener('change', (e) => {
+    const [h, m] = String(e.target.value).split(':').map(Number)
+    if (dial && Number.isFinite(h) && Number.isFinite(m)) dial.time(which, h * 60 + m)
+    showSelected()
+  })
+}
 $('win-split').addEventListener('click', () => { if (dial) dial.split() })
 $('win-merge').addEventListener('click', () => { if (dial) dial.merge() })
+$('settings-form').addEventListener('input', markDirty)
+$('settings-form').addEventListener('change', markDirty)
 $('settings-form').addEventListener('submit', async (e) => {
   e.preventDefault()
   if (!loaded) return
@@ -657,15 +799,15 @@ $('settings-form').addEventListener('submit', async (e) => {
   if (now.schedule !== loaded.schedule) set.schedule = JSON.parse(now.schedule)
   const differs = (k) => Number(now[k]) !== Number(loaded[k])
   for (const [, key] of PCT_KEYS) if (differs(key)) set[key] = Number(now[key]) / 100
-  if (differs('weeklyBudgetUsd')) set.weeklyBudgetUsd = Number(now.weeklyBudgetUsd)
   for (const k of ['routine', 'deep']) if (now[k] !== loaded[k]) (set.models ??= {})[k] = now[k]
   for (const k of ['nightStartHour', 'nightEndHour']) if (differs(k)) set[k] = Number(now[k])
   const st = $('settings-status')
   if (!Object.keys(set).length) { st.textContent = 'Nothing changed.'; return }
-  st.textContent = 'Saving...'
+  st.textContent = 'Saving…'
   const r = await postJson('/api/command', { do: 'settings', set })
   if (!r.ok) { st.textContent = `Not saved: ${r.error ?? 'unknown error'}`; return }
   await loadSettings().catch(() => {})
+  markDirty()
   st.textContent = 'Saved. Wren follows it within a minute.'
 })
 
@@ -726,13 +868,14 @@ $('accounts-form').addEventListener('submit', async (e) => {
 let timer = null
 function refresh() {
   getJson('/api/now').then(renderNow).catch(() => {})
-  if (tab === 'timeline' && openWake === null) loadWakes(false).catch(() => {})
+  const first = (id, what) => { const b = $(id); if (!b.firstChild) placeholder(b, 'loading', `Loading ${what}…`); return failed(b, what) }
+  if (tab === 'timeline' && openWake === null) loadWakes(false).catch(first('wake-list', 'the wakes'))
   if (tab === 'timeline' && openWake !== null) openStream({ id: openWake }).catch(() => {})
-  if (tab === 'brain') loadBrain().catch(() => {})
-  if (tab === 'self') loadSelf().catch(() => {})
-  if (tab === 'saidvsdid') loadSvd().catch(() => {})
-  if (tab === 'origins') loadOrigins().catch(() => {})
-  if (tab === 'talk') loadMessages().catch(() => {})
+  if (tab === 'brain') loadBrain().catch(first('brain-list', 'the memories'))
+  if (tab === 'self') loadSelf().catch(() => { $('self-note').textContent = 'Could not load Self. It tries again with the next update.' })
+  if (tab === 'saidvsdid') loadSvd().catch(first('svd-list', 'the leads'))
+  if (tab === 'origins') loadOrigins().catch(() => { $('origins-note').textContent = 'Could not load Origins. It tries again with the next update.' })
+  if (tab === 'talk') loadMessages().catch(() => { $('talk-note').textContent = 'Could not load the messages. It tries again with the next update.' })
   if (tab === 'controls') loadBackups().catch(() => {})
 }
 // Settings load when their tab is opened, never on a live tick, so an edit in progress is kept.
