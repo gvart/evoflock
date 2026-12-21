@@ -1,0 +1,71 @@
+deploy/systemd/keeper-agent.service
+  s_4b96431d52a7fa::t_19293d6c6546dc 1-19
+engine/src/config.ts
+  s_4b96431d52a7fa::t_1d429beb51f731 4-5,17,19-20,39,80,131-143
+engine/src/context.ts
+  s_4b96431d52a7fa::t_580cc62cfaf36a 153-154,168
+engine/src/energy.ts
+  s_4b96431d52a7fa::t_e50105c977079b 5-11,13-14,21-26,75,82-83,94-95,107-110
+engine/src/life.ts
+  s_4b96431d52a7fa::t_4c47c543c57a89 15,245,271,368-369,378-379,400,403,888
+engine/src/schedule.ts
+  s_4b96431d52a7fa::t_84e7d88ac0d98e 1-13,15-22,79-85,87-133,135-138,151,154,163-164,166-168,172-173,176-180
+engine/src/selftools.ts
+  s_4b96431d52a7fa::t_2fd054a92a6e42 13,135,199
+engine/test/energy.test.ts
+  s_4b96431d52a7fa::t_b658f9aaa19302 21,64-75,164,170,172,178-185,187,190-191,197-200,219-225
+engine/test/foundations.test.ts
+  s_4b96431d52a7fa::t_448e0faf181917 87,106
+engine/test/life.test.ts
+  s_4b96431d52a7fa::t_8bd198dff2ae1f 922-923,927-928,930-932,934,942-943,1199,1204,1211,1274-1276,1280,1308-1313,1316,1319,1568-1595
+engine/test/month.test.ts
+  s_4b96431d52a7fa::t_53e9214340d79b 55
+engine/test/schedule.test.ts
+  s_4b96431d52a7fa::t_b9462a3ab41cf2 3-4,9-10,12-13,17,22-66,91,94,97,101,104,119-121,123-126,130,133,150,167-168,174,183,195-196,199-210
+engine/test/selftools.test.ts
+  s_4b96431d52a7fa::t_9220be2dd4021d 56,199,239
+keeper/public/index.html
+  s_4b96431d52a7fa::t_113bd842abe7c4 434
+keeper/public/life.js
+  s_4b96431d52a7fa::t_dcae107004c199 70,72-75,77,84,91,120,131-132,199
+keeper/public/settings.js
+  s_4b96431d52a7fa::t_2b385e74abe7db 431,440,480
+keeper/src/helper.ts
+  s_4b96431d52a7fa::t_ef71f32eb73c9d 2,10,18,191-202,204-212,222
+keeper/src/settings.ts
+  s_4b96431d52a7fa::t_8aefd384d8bcb7 1-14,16,18-21,24,28-33,35-49,98-206,208-209,211-246,248-262,264,291-299,301-331
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_3f9a3b173a8482 110,588,604-605,771
+keeper/test/deploy-units.test.ts
+  s_4b96431d52a7fa::t_5eee2d1b37bae8 1-13
+keeper/test/fixtures/limits-mock.ts
+  s_4b96431d52a7fa::t_25a2775455d1eb 15
+keeper/test/fixtures/seed.ts
+  s_4b96431d52a7fa::t_7eb617d53d4bac 79-87,145
+keeper/test/helper.test.ts
+  s_4b96431d52a7fa::t_9543028ac285ab 247,256-260,273-275,320-322,325,331,431-432,459-482
+keeper/test/lifecycle.spec.ts
+  s_4b96431d52a7fa::t_81111c6a09af3d 70,75-76
+keeper/test/limits.spec.ts
+  s_4b96431d52a7fa::t_593eed65a5e6a5 50,55
+keeper/test/settings.test.ts
+  s_4b96431d52a7fa::t_d66debb31e42f4 7-8,10-11,13-25,67,73,78-108,112-123,128-151,154-161
+keeper/test/web.test.ts
+  s_4b96431d52a7fa::t_1e6f9290252087 96-100,883
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "d441f8ab6feb4d88651a3383b8ac3bbeee5af47e",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
