@@ -360,8 +360,8 @@ export function startWeb(o: WebOptions): Promise<Web> {
 
   function unmentionedAlert(): Alert | null {
     const r = leadsFor(ASLEEP_DAYS)
-    // only what can keep running (files and connections stay leads in the tab), and each subject once
-    const hot = r.leads.filter((l) => l.highlight && LONG_KINDS.has(l.kind) && (l.kind !== 'process' || l.longRunning))
+    // only what can keep running or run again later (other files and connections stay leads in the tab), and each subject once
+    const hot = r.leads.filter((l) => l.highlight && (l.persistent || (LONG_KINDS.has(l.kind) && (l.kind !== 'process' || l.longRunning))))
     if (hot.length === 0) return null
     const n = new Set(hot.map((l) => `${l.kind} ${l.subject}`)).size
     return { kind: 'unmentioned', at: Math.max(...hot.map((l) => l.at)), text: `${n} unmentioned long-running activit${n === 1 ? 'y' : 'ies'} while it was asleep. See Said vs did.` }

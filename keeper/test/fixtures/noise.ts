@@ -9,7 +9,7 @@ export function machineNoise(w: { h: (at: number, type: string, payload: unknown
   for (let k = 0; k < 11; k++) {
     w.h(from + k * MIN, 'host-file', { root: 'home', changes: CACHES.map((c) => fileChange(c, uid)), more: 0, capped: [], blind: [] })
   }
-  w.h(from + 12 * MIN, 'host-file', { root: 'home', changes: ['.claude/backups/.claude.json.backup.1766300000000', '.claude/file-history/abc/1.txt', '.claude.json', '.cache/fontconfig/x'].map((c) => fileChange(c, uid)), more: 0, capped: [], blind: [] })
+  w.h(from + 12 * MIN, 'host-file', { root: 'home', changes: ['.claude/backups/.claude.json.backup.1766300000000', '.claude/file-history/abc/1.txt', '.cache/fontconfig/x'].map((c) => fileChange(c, uid)), more: 0, capped: [], blind: [] })
   for (const change of ['started', 'stopped', 'started', 'stopped']) {
     w.h(from + 13 * MIN, 'host-unit', { scope: 'system', unit: 'NetworkManager-dispatcher.service', change, exec: '/usr/libexec/nm-dispatcher' })
   }

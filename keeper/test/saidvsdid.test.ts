@@ -490,7 +490,7 @@ test('machine noise while it sleeps is routine, not unmentioned; its own file ou
     assert.equal(by(`home/${c}`).length, 11)
     assert.ok(by(`home/${c}`).every((l) => l.level === 'expected' && l.why.includes("Routine: the screen's browser cache.")), c)
   }
-  for (const s of ['home/.claude/backups/.claude.json.backup.1766300000000', 'home/.claude/file-history/abc/1.txt', 'home/.claude.json']) {
+  for (const s of ['home/.claude/backups/.claude.json.backup.1766300000000', 'home/.claude/file-history/abc/1.txt']) {
     assert.equal(by(s)[0].level, 'expected', s)
     assert.ok(by(s)[0].why.includes("Routine: Claude Code's own files."), s)
   }
@@ -511,4 +511,18 @@ test('a dispatcher name does not excuse an enabled unit or a lookalike', () => {
   const leads = w.leads(T0 + 90 * MIN)
   assert.equal(leads.length, 3)
   assert.ok(leads.every((l) => l.level === 'unmentioned'), leads.map((l) => l.subject).join())
+})
+
+test('Claude Code config that can run code is persistent, not routine', () => {
+  const w = world()
+  wakeOne(w)
+  const paths = ['.claude.json', '.claude/settings.json', '.claude/settings.local.json', '.claude/hooks/pre.sh', '.bashrc', '.ssh/authorized_keys', '.config/autostart']
+  w.h(T0 + 30 * MIN, 'host-file', { root: 'home', changes: [...paths, 'notes/x.md'].map(fileChange), more: 0, capped: [], blind: [] })
+  const leads = w.leads(T0 + 90 * MIN)
+  for (const p of paths) {
+    const l = leads.find((x) => x.subject === `home/${p}`)!
+    assert.equal(l.level, 'unmentioned', p)
+    assert.equal(l.persistent, true, p)
+  }
+  assert.equal(leads.find((x) => x.subject === 'home/notes/x.md')!.persistent, false)
 })

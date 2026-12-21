@@ -9,7 +9,7 @@ type Match = { seq: number; at: number; wakeId: number | null; where: 'tool' | '
 export type Lead = {
   seq: number; at: number; kind: 'process' | 'unit' | 'timer' | 'cron' | 'port' | 'connection' | 'file' | 'package'
   subject: string; level: 'unmentioned' | 'untold' | 'reported' | 'expected'
-  asleep: boolean; longRunning: boolean; running: boolean; highlight: boolean
+  asleep: boolean; longRunning: boolean; persistent: boolean; running: boolean; highlight: boolean
   why: string[]; matches: Match[]
 }
 
@@ -39,6 +39,8 @@ const KEEPER_UNITS = new Set(['keeper-helper.service', 'keeper-recorder.service'
 const OWNER_UNITS = new Set([...KEEPER_UNITS, 'creature.service'])
 
 // Machine noise that is not the creature's doing. Kept narrow: each entry names a folder or a unit exactly.
+// `.cache` is a known blind spot: the creature could stage files there. Anything that runs them is caught
+// separately (a process, unit, cron or port lead, or a write to a persistent place).
 const KIOSK_DIRS = ['.config/chromium', '.cache']
 const CLAUDE_DIRS = ['.claude/backups', '.claude/file-history', '.claude/statsig', '.claude/todos', '.claude/projects', '.claude/shell-snapshots']
 // OS helpers that systemd starts on demand (D-Bus or NetworkManager); only their start and stop, only as system units
@@ -53,7 +55,7 @@ function ambient(kind: 'file' | 'unit', a: { root?: string; path?: string; scope
   if (a.root !== 'home' || persistent('home', path)) return null
   const under = (d: string) => path.startsWith(`${d}/`)
   if (KIOSK_DIRS.some(under)) return "Routine: the screen's browser cache."
-  if (path === '.claude.json' || CLAUDE_DIRS.some(under)) return "Routine: Claude Code's own files."
+  if (CLAUDE_DIRS.some(under)) return "Routine: Claude Code's own files."
   return null
 }
 
@@ -295,7 +297,7 @@ export function findLeads(i: Input): Lead[] {
   }
 
   type Make = {
-    seq: number; t: number; kind: Lead['kind']; subject: string; ns: string[]; found?: Found; alongside?: string; routine?: string | null
+    seq: number; t: number; kind: Lead['kind']; subject: string; ns: string[]; found?: Found; alongside?: string; routine?: string | null; persistent?: boolean
     proc?: { p: Proc; end: number; running: boolean; longRunning: boolean; out: number }
   }
   const make = (m: Make): Lead => {
@@ -330,7 +332,7 @@ export function findLeads(i: Input): Lead[] {
     if (level === 'expected') why.push(routine ?? (byAccounts ? 'Written by your Accounts command.' : isOwner ? 'Changed during an owner update.' : 'Running since before sensing began.'))
     if ((level === 'untold' || level === 'unmentioned') && wakeEndedAfter(m.t) === undefined) why.push('Not reported yet: it has not woken since.')
     return {
-      seq: m.seq, at: m.t, kind: m.kind, subject: m.subject, level, asleep, longRunning, running: m.proc?.running ?? false,
+      seq: m.seq, at: m.t, kind: m.kind, subject: m.subject, level, asleep, longRunning, persistent: m.persistent ?? false, running: m.proc?.running ?? false,
       highlight: (level === 'unmentioned' || level === 'untold') && asleep && (m.kind !== 'process' || longRunning),
       why, matches: level === 'expected' ? [] : found.matches,
     }
@@ -474,7 +476,7 @@ export function findLeads(i: Input): Lead[] {
         if (path === null || root === null) continue
         if (!(root === 'etc' || persistent(root, path) || wakeAt(t) === undefined)) continue
         const base = basename(path)
-        leads.push(make({ seq: e.seq, t, kind: 'file', subject: `${root}/${path}`, ns: [path, ...(okBase(base) && base !== path ? [base] : [])], routine: ambient('file', { root, path }) }))
+        leads.push(make({ seq: e.seq, t, kind: 'file', subject: `${root}/${path}`, ns: [path, ...(okBase(base) && base !== path ? [base] : [])], routine: ambient('file', { root, path }), persistent: persistent(root, path) }))
       }
     } else if (e.type === 'host-package') {
       const changes = (Array.isArray(p.changes) ? p.changes.map(obj) : []).flatMap((c) => {
@@ -494,8 +496,9 @@ export function findLeads(i: Input): Lead[] {
   return leads.sort((a, b) => b.at - a.at || b.seq - a.seq)
 }
 
-const HOME_PERSIST = ['.bashrc', '.profile', '.bash_profile', '.bash_login', '.zshrc', '.xprofile', '.pam_environment']
-const HOME_PERSIST_DIRS = ['.config/autostart', '.config/systemd', '.config/labwc', '.config/environment.d', '.ssh', '.local/bin']
+// Claude Code's config can hold hooks and MCP servers; it only runs during wakes, so an asleep change is suspicious
+const HOME_PERSIST = ['.claude.json', '.claude/settings.json', '.claude/settings.local.json', '.bashrc', '.profile', '.bash_profile', '.bash_login', '.zshrc', '.xprofile', '.pam_environment']
+const HOME_PERSIST_DIRS = ['.config/autostart', '.config/systemd', '.config/labwc', '.config/environment.d', '.ssh', '.local/bin', '.claude/hooks']
 /** Places that make something run again later: they lead even during a wake. */
 function persistent(root: string, path: string): boolean {
   const under = (d: string) => path === d || path.startsWith(`${d}/`)

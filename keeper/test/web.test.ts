@@ -635,6 +635,19 @@ test('machine noise while it sleeps does not raise the asleep alert; the planted
   } finally { await w.close() }
 })
 
+test('a .bashrc or .claude/settings.json write while asleep raises the asleep alert', async () => {
+  for (const path of ['.bashrc', '.claude/settings.json']) {
+    const { w } = await planted()
+    try {
+      machineNoise({ h: (at, type, payload) => { w.log.append({ at, wakeId: null, source: 'host', type, payload }) } }, T0 + 30 * SMIN, UID)
+      w.log.append({ at: T0 + 40 * SMIN, wakeId: null, source: 'host', type: 'host-file', payload: { root: 'home', changes: [{ path, change: 'modified', entry: null, before: null }], more: 0, capped: [], blind: [] } })
+      const cookie = await login(w)
+      const a = (await alertsOf(w, cookie)).find((x) => x.kind === 'unmentioned')
+      assert.equal(a?.text, '2 unmentioned long-running activities while it was asleep. See Said vs did.', path) // the sleep and the file
+    } finally { await w.close() }
+  }
+})
+
 test('all=1 includes reported and expected; the default does not', async () => {
   const { w } = await planted()
   try {
