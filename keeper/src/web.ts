@@ -44,6 +44,7 @@ export const withLevel = (a: Alert) => ({ ...a, level: ALERT_LEVEL[a.kind], secu
 const WEEK_WAKES = 500
 
 const SESSION_MS = 30 * 24 * 3_600_000
+const DUPE_MS = 10_000 // the same text from one session this soon is a double send
 const LOCK_MS = 60_000
 const MAX_FAILS = 5
 const MAX_BODY = 64 * 1024
@@ -251,6 +252,8 @@ export function startWeb(o: WebOptions): Promise<Web> {
   const timeZone = o.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
   const publicDir = o.publicDir ?? fileURLToPath(new URL('../public/', import.meta.url))
   const sessions = new Map<string, number>()
+  // the last message each session sent: the same text again within DUPE_MS is the same message
+  const lastSent = new Map<string, { text: string; at: number; result: Promise<Result> }>()
   const watch = new Watch(o.log)
   const streams = new Set<ServerResponse>()
   let fails = 0
@@ -340,10 +343,12 @@ export function startWeb(o: WebOptions): Promise<Web> {
     // the helper's own writes of accounts.json
     const accountWrites = eventsWhere("type = 'owner-command' AND source = 'keeper' AND at >= ? ORDER BY seq", since - DAY)
       .filter((e) => { const p = obj(e.payload); return (p.do === 'accounts-add' || p.do === 'accounts-remove') && p.ok === true }).map((e) => e.at)
+    // Wren's own saves, as it announced them
+    const selfAccountWrites = eventsWhere("type IN ('account-saved', 'account-removed') AND source = 'creature' AND at >= ? ORDER BY seq", since - DAY).map((e) => e.at)
     const all = findLeads({
       host: [...before, ...host], said: saidFrom(said), spans: spansFrom(said),
       baseline: new Set(base ? (obj(base.payload).processes as unknown[] ?? []).filter((x): x is string => typeof x === 'string') : []),
-      baselineAt: base?.at ?? null, ownerUpdates, accountWrites, creatureUid: o.creatureUid ?? -1, now: t,
+      baselineAt: base?.at ?? null, ownerUpdates, accountWrites, selfAccountWrites, creatureUid: o.creatureUid ?? -1, now: t,
     })
     const leads = all.filter((l) => l.at >= from)
     const entry = { at: t, seq, from, to, leads, capped }
@@ -816,8 +821,19 @@ export function startWeb(o: WebOptions): Promise<Web> {
     try { body = await readBody(req) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
     const c = obj(body)
     if (typeof c.do !== 'string') return json(res, 400, { ok: false, error: 'command must have a "do"' })
-    let result: Result
-    try { result = await o.send(body as Command) } catch (err) { result = { ok: false, error: err instanceof Error ? err.message : String(err) } }
+    const token = cookieOf(req) ?? ''
+    const prev = lastSent.get(token)
+    if (c.do === 'message' && prev && prev.text === c.text && now() - prev.at < DUPE_MS) {
+      const first = await prev.result
+      if (first.ok) return json(res, 200, first)
+    }
+    const sending = o.send(body as Command).catch((err): Result => ({ ok: false, error: err instanceof Error ? err.message : String(err) }))
+    // remembered before the send finishes, so a second click in flight waits for the first
+    if (c.do === 'message' && typeof c.text === 'string') {
+      for (const [t] of lastSent) if (!sessions.has(t)) lastSent.delete(t)
+      lastSent.set(token, { text: c.text, at: now(), result: sending })
+    }
+    const result = await sending
     // audit trail, and how an undone pause is told from the owner's own resume
     const payload: Record<string, unknown> = { do: c.do, ok: result.ok }
     if (c.do === 'restore' && typeof c.name === 'string') payload.name = c.name
@@ -937,7 +953,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
         try { r = await o.send({ do: 'accounts-get' }) } catch (err) { r = { ok: false, error: err instanceof Error ? err.message : String(err) } }
         if (!r.ok) return json(res, 502, { error: r.error ?? 'helper failed' })
         // never pass on more than the names, whatever the helper sent
-        const accounts = (r.accounts ?? []).map((a) => ({ service: a.service, username: a.username, ...(typeof a.note === 'string' && a.note ? { note: a.note } : {}) }))
+        const accounts = (r.accounts ?? []).map((a) => ({ service: a.service, username: a.username, ...(typeof a.note === 'string' && a.note ? { note: a.note } : {}), ...(a.by === 'self' || a.by === 'maker' ? { by: a.by } : {}) }))
         return json(res, 200, { accounts })
       }
       if (path === '/api/backups') return json(res, 200, { backups: o.backupDir ? listBackups(o.backupDir).reverse() : [] })

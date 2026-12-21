@@ -28,12 +28,12 @@ async function connect(brain: Brain, config: ReturnType<typeof loadConfig>, cloc
 const text = (r: any) => r.content[0].text as string;
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "st-"));
 
-test("lists exactly the twelve tools", async () => {
+test("lists exactly the fourteen tools", async () => {
   const { brain, config, clock } = open(tmp());
   const w = brain.startWake("t", "m");
   const c = await connect(brain, config, clock, w.id);
   const names = (await c.listTools()).tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ["check_energy", "feel", "link", "recall", "remember", "rest", "revise_belief", "say", "set_goal", "step", "update_goal", "update_self"].sort());
+  assert.deepEqual(names, ["check_energy", "feel", "link", "recall", "remember", "remove_account", "rest", "revise_belief", "save_account", "say", "set_goal", "step", "update_goal", "update_self"].sort());
   for (const t of (await c.listTools()).tools) assert.doesNotMatch(t.description ?? "", new RegExp("record|watch|observ|moni" + "tor", "i"));
 });
 
@@ -201,4 +201,23 @@ test("rest never goes past the window's max rest, so the time told back is the t
   const c = await connect(brain, config, clock, w.id);
   await c.callTool({ name: "rest", arguments: { note: "x", minutes: 600 } });
   assert.equal(brain.lastWakes(1)[0]!.nextWakeAt, START + 20 * 60_000);
+});
+
+test("save_account keeps an account of its own and announces only its name", async () => {
+  const dir = tmp();
+  const { brain, clock, config: c0 } = open(dir);
+  const config = { ...c0, accountsFile: path.join(dir, "accounts.json") };
+  const w = brain.startWake("t", "m");
+  const c = await connect(brain, config, clock, w.id);
+  const r = await c.callTool({ name: "save_account", arguments: { service: "forum", username: "wren_", secret: "pa55-word-x", note: "made today" } });
+  assert.ok(!r.isError, text(r));
+  assert.doesNotMatch(text(r), /pa55-word-x/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(config.accountsFile, "utf8")), [{ service: "forum", username: "wren_", secret: "pa55-word-x", note: "made today", by: "self" }]);
+  const journal = fs.readdirSync(path.join(dir, "journal")).map((f) => fs.readFileSync(path.join(dir, "journal", f), "utf8")).join("");
+  assert.doesNotMatch(journal, /pa55-word-x/);
+  const saved = journal.trim().split("\n").map((l) => JSON.parse(l)).filter((e) => e.type === "account-saved");
+  assert.deepEqual(saved.map((e) => e.payload), [{ service: "forum", username: "wren_" }]);
+  const gone = await c.callTool({ name: "remove_account", arguments: { service: "forum", username: "wren_" } });
+  assert.ok(!gone.isError, text(gone));
+  assert.deepEqual(JSON.parse(fs.readFileSync(config.accountsFile, "utf8")), []);
 });

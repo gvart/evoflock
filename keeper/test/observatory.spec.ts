@@ -831,3 +831,51 @@ test('on a phone, the tab bar never covers the last control of a page', async ({
     }
   } finally { await ctx.close(); await w.close() }
 })
+
+test('Talk sends once however fast Enter and Send are pressed, and shows each message once', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await open(page, w, 'talk')
+    let release = () => {}
+    const held = new Promise<void>((r) => { release = r })
+    await page.route('**/api/command', async (route) => { await held; await route.continue() })
+    await page.fill('#talk-text', 'there is no speaker')
+    await page.press('#talk-text', 'Enter')
+    await expect(page.locator('#talk-text')).toBeDisabled()
+    await expect(page.locator('#talk-send')).toBeDisabled()
+    await page.locator('#talk-form').evaluate((f: HTMLFormElement) => { f.requestSubmit(); f.requestSubmit() })
+    await page.locator('#talk-text').dispatchEvent('keydown', { key: 'Enter', repeat: true })
+    release()
+    await expect(page.locator('#talk-text')).toBeEnabled()
+    expect(w.sent.filter((c: any) => c.do === 'message')).toEqual([{ do: 'message', text: 'there is no speaker' }])
+    await expect(page.locator('.msg.is-me', { hasText: 'there is no speaker' })).toHaveCount(1)
+    // once the brain has it, it shows once, not also as waiting
+    const db = w.brain()
+    db.prepare("INSERT INTO messages (direction, text, at) VALUES ('in', 'there is no speaker', ?)").run(w.now.t)
+    db.close()
+    append(w, 'wake-end', { status: 'ok' }, 4)
+    await page.waitForTimeout(1500)
+    await expect(page.locator('.msg.is-me', { hasText: 'there is no speaker' })).toHaveCount(1)
+  } finally { await w.close() }
+})
+
+test('Talk says Wren sees a message with its next step while it is awake', async ({ page }) => {
+  const w = await stateWorld('awake')
+  try {
+    await open(page, w, 'talk')
+    await page.fill('#talk-text', 'are you there?')
+    await page.click('#talk-send')
+    await expect(page.locator('.msg.is-me').last()).toContainText('Wren is awake; it will see this with its next step')
+  } finally { await w.close() }
+})
+
+test('Accounts says who added each account, and never shows a secret', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    w.accounts.push({ service: 'forum', username: 'wren_', secret: 'its-own-secret-1', by: 'self' } as never, { service: 'mail', username: 'wren', secret: 'given-secret-2', by: 'maker' } as never, { service: 'old', username: 'o', secret: 'older-secret-3' })
+    await open(page, w, 'settings/accounts')
+    await expect(page.locator('#acc-rows tr td:nth-child(3)')).toHaveText(['Wren', 'you', 'you'])
+    const html = await page.content()
+    for (const s of ['its-own-secret-1', 'given-secret-2', 'older-secret-3']) expect(html).not.toContain(s)
+  } finally { await w.close() }
+})

@@ -1,7 +1,8 @@
 import { Invalid } from './settings.ts'
 
-/** One of Wren's own accounts, as stored in /home/creature/accounts.json. Keyed by (service, username). */
-export type Account = { service: string; username: string; secret: string; note?: string }
+/** One of Wren's own accounts, as stored in /home/creature/accounts.json. Keyed by (service, username).
+ *  by: 'maker' when added here, 'self' when Wren saved it itself; older entries have none. */
+export type Account = { service: string; username: string; secret: string; note?: string; by?: 'self' | 'maker' }
 export type AccountView = Omit<Account, 'secret'>
 
 const SERVICE = /^[A-Za-z0-9 ._@+-]{1,60}$/
@@ -37,8 +38,11 @@ export function parseAccounts(raw: string): Account[] {
   if (!Array.isArray(parsed)) return []
   return parsed.flatMap((e) => {
     if (typeof e !== 'object' || e === null) return []
-    const { service, username, secret, note } = e as Record<string, unknown>
-    try { return [checkAccount({ service, username, secret, ...(note !== undefined ? { note } : {}) })] } catch { return [] }
+    const { service, username, secret, note, by } = e as Record<string, unknown>
+    try {
+      const a = checkAccount({ service, username, secret, ...(note !== undefined ? { note } : {}) })
+      return [by === 'self' || by === 'maker' ? { ...a, by } : a]
+    } catch { return [] }
   })
 }
 
@@ -53,4 +57,4 @@ export function removeAccount(list: Account[], service: string, username: string
 }
 
 export const views = (list: Account[]): AccountView[] =>
-  list.map((a) => ({ service: a.service, username: a.username, ...(a.note ? { note: a.note } : {}) }))
+  list.map((a) => ({ service: a.service, username: a.username, ...(a.note ? { note: a.note } : {}), ...(a.by ? { by: a.by } : {}) }))

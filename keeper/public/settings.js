@@ -472,7 +472,7 @@ async function loadAccounts() {
     tr.dataset.account = `${a.service}/${a.username}`
     const svc = el('td', '', a.service)
     if (a.note) svc.append(el('small', '', a.note))
-    const by = el('td', 't2', a.addedBy === 'creature' || a.addedBy === 'wren' ? nameOf() : a.addedBy ? 'you' : '—')
+    const by = el('td', 't2', a.by === 'self' ? nameOf() : 'you')
     const rm = el('button', 'link-btn', 'Remove')
     rm.type = 'button'
     rm.setAttribute('aria-label', `Remove ${a.service} ${a.username}`)

@@ -6,6 +6,7 @@ import { nameOf } from './life.js'
 let msgs = []
 let seen = null
 let sending = false
+let pending = []
 let lastSent = { text: '', at: 0 }
 const SAME_TEXT_MS = 30_000
 
@@ -39,7 +40,7 @@ function willSee() {
   const n = S.now
   if (!n) return { short: '', long: '' }
   if (n.paused) return { short: 'When you resume', long: 'It’s paused. It reads messages when you resume it.', by: null }
-  if (liveWake(n)) return { short: 'Within a few minutes', long: 'It’s awake now. Asleep, a message wakes it early if its limits allow; otherwise it reads it at its next wake.', by: 'soon' }
+  if (liveWake(n)) return { short: 'With its next step', long: 'It’s awake now and reads a message with its next step. Asleep, a message wakes it early if its limits allow.', by: 'soon' }
   if (n.nextWakeAt && n.nextWakeAt > n.at) return { short: `By ${clock(n.nextWakeAt)} at the latest`, long: 'It’s asleep. A message wakes it early if its limits allow; otherwise it reads it at its next wake.', by: n.nextWakeAt }
   return { short: 'At its next wake', long: 'It’s asleep. A message wakes it early if its limits allow.', by: null }
 }
@@ -71,7 +72,10 @@ function render() {
   const w = willSee()
   const out = []
   let lastDay = null
-  for (const m of msgs) {
+  // a sent message shows once: as waiting until the brain has it
+  const stored = msgs.filter((m) => m.direction === 'in').map((m) => m.text)
+  pending = pending.filter((p) => { const i = stored.lastIndexOf(p.text); if (i < 0) return true; stored.splice(i, 1); return false })
+  for (const m of [...msgs, ...pending.map((p) => ({ direction: 'in', text: p.text, at: p.at, readAt: null }))]) {
     const d = midnight(m.at)
     if (d !== lastDay) {
       lastDay = d
@@ -90,7 +94,7 @@ function render() {
     if (me) {
       if (m.readAt) meta = el('span', 'msg-meta', `✓ Read ${clock(m.readAt)}`)
       else {
-        meta = el('span', 'msg-meta is-wait', w.by === 'soon' ? 'It’ll see this within a few minutes' : w.by ? `It’ll see this by ${clock(w.by)}` : S.now?.paused ? 'It’ll see this when you resume' : 'It’ll see this at its next wake')
+        meta = el('span', 'msg-meta is-wait', w.by === 'soon' ? `${nameOf()} is awake; it will see this with its next step` : w.by ? `It’ll see this by ${clock(w.by)}` : S.now?.paused ? 'It’ll see this when you resume' : 'It’ll see this at its next wake')
       }
     } else meta = el('span', 'msg-meta', clock(m.at))
     li.append(meta)
@@ -112,16 +116,16 @@ async function send() {
     return
   }
   sending = true
+  ta.disabled = true
   $('talk-send').disabled = true
-  const r = await postJson('/api/command', { do: 'message', text })
-  sending = false
-  $('talk-send').disabled = false
+  const r = await postJson('/api/command', { do: 'message', text }).finally(() => { sending = false; ta.disabled = false; $('talk-send').disabled = false; ta.focus() })
   if (!r.ok) {
     err.textContent = `Not sent: ${r.error ?? 'the Pi did not answer'}. Your message is still here.`
     err.hidden = false
     return
   }
   lastSent = { text, at: Date.now() }
+  pending.push({ text, at: S.now?.at ?? Date.now() })
   ta.value = ''
   ta.rows = 1
   await load(true)

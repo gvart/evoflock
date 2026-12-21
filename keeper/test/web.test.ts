@@ -906,11 +906,11 @@ test('accounts need a session, and a cross-origin POST is refused', async () => 
     assert.equal(evil.status, 403)
     assert.deepEqual(w.sent, [])
     // the list comes from the helper, and nothing but service, username and note gets through
-    w.reply.next = { ok: true, accounts: [{ service: 'a', username: 'b', note: 'n', secret: 'hunter2-xyz' } as any] }
+    w.reply.next = { ok: true, accounts: [{ service: 'a', username: 'b', note: 'n', secret: 'hunter2-xyz', by: 'self' } as any, { service: 'c', username: 'd', by: 'other' } as any] }
     const r = await get(w, '/api/accounts', cookie)
     assert.equal(r.status, 200)
     const text = await r.text()
-    assert.deepEqual(JSON.parse(text), { accounts: [{ service: 'a', username: 'b', note: 'n' }] })
+    assert.deepEqual(JSON.parse(text), { accounts: [{ service: 'a', username: 'b', note: 'n', by: 'self' }, { service: 'c', username: 'd' }] })
     assert.equal(text.includes('hunter2-xyz'), false)
     assert.deepEqual(w.sent, [{ do: 'accounts-get' }])
     w.reply.next = { ok: false, error: 'accounts.json is not a regular file' }
@@ -1162,5 +1162,27 @@ test('every observatory file is served without a session, under the strict CSP',
       assert.match(r.headers.get('content-security-policy')!, /default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'/)
       assert.match(r.headers.get('content-type')!, f.endsWith('.css') ? /text\/css/ : f.endsWith('.js') ? /javascript/ : /text\/html/)
     }
+  } finally { await w.close() }
+})
+
+test('the same text from the same session within 10 s is sent once and returns the first id', async () => {
+  const w = await makeWorld()
+  try {
+    const cookie = await login(w)
+    const other = await login(w)
+    let n = 0
+    w.onSend.fn = (c: any) => { if (c.do === 'message') w.reply.next = { ok: true, id: `m${++n}` } }
+    const send = async (text: string, ck = cookie) => (await (await post(w, '/api/command', { do: 'message', text }, { cookie: ck })).json()) as any
+    assert.equal((await send('there is no speaker')).id, 'm1')
+    w.now.t += 9_000
+    assert.deepEqual(await send('there is no speaker'), { ok: true, id: 'm1' })
+    assert.equal((await send('there is no speaker', other)).id, 'm2', 'another session is another sender')
+    assert.equal((await send('something else')).id, 'm3')
+    w.now.t += 11_000
+    assert.equal((await send('something else')).id, 'm4', 'after 10 s the same text is a new message')
+    w.now.t += 11_000
+    const both = await Promise.all([send('twice at once'), send('twice at once')])
+    assert.deepEqual(both.map((b) => b.id), ['m5', 'm5'], 'a double click in flight is one message')
+    assert.equal(w.sent.filter((c: any) => c.do === 'message').length, 5)
   } finally { await w.close() }
 })

@@ -333,8 +333,8 @@ test('accounts-add writes accounts.json 0600 as the creature, inside creatureHom
   const st = statSync(file)
   assert.equal(st.mode & 0o777, 0o600)
   assert.equal(st.uid, process.getuid!())
-  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), [{ service: 'github.com', username: 'wren', secret: SECRET }])
-  assert.equal(readFileSync(file, 'utf8'), JSON.stringify([{ service: 'github.com', username: 'wren', secret: SECRET }], null, 2) + '\n')
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), [{ service: 'github.com', username: 'wren', secret: SECRET, by: 'maker' }])
+  assert.equal(readFileSync(file, 'utf8'), JSON.stringify([{ service: 'github.com', username: 'wren', secret: SECRET, by: 'maker' }], null, 2) + '\n')
   assert.equal(existsSync(join(dataDir, 'accounts.json')), false)
   // a bad account is refused without echoing what was sent
   const bad = handle(acct('git hub/x', 'wren', SECRET), env)
@@ -344,7 +344,7 @@ test('accounts-add writes accounts.json 0600 as the creature, inside creatureHom
   // an unreadable file is replaced whole
   writeFileSync(file, '{broken')
   assert.equal(handle(acct('a', 'b'), env).ok, true)
-  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), [{ service: 'a', username: 'b', secret: SECRET }])
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), [{ service: 'a', username: 'b', secret: SECRET, by: 'maker' }])
   // a symlink planted at accounts.json is not followed
   const elsewhere = join(creatureHome, 'elsewhere')
   writeFileSync(elsewhere, 'keep')
@@ -359,7 +359,7 @@ test('accounts-get returns services, usernames and notes but no secret', () => {
   assert.deepEqual(handle({ do: 'accounts-get' }, env), { ok: true, accounts: [] })
   handle(acct('github.com', 'wren', SECRET, 'for its code'), env)
   const result = handle({ do: 'accounts-get' }, env)
-  assert.deepEqual(result, { ok: true, accounts: [{ service: 'github.com', username: 'wren', note: 'for its code' }] })
+  assert.deepEqual(result, { ok: true, accounts: [{ service: 'github.com', username: 'wren', note: 'for its code', by: 'maker' }] })
   assert.equal(JSON.stringify(result).includes(SECRET), false)
   assert.equal(handle({ do: 'accounts-get', x: 1 }, env).ok, false)
 })
@@ -423,4 +423,27 @@ test('a schedule with max rest between wakes is saved; out of range is refused',
   assert.deepEqual(JSON.parse(readFileSync(join(c, 'limits.json'), 'utf8')).schedule, sched)
   const r = handle({ do: 'settings', set: { schedule: [{ ...SCHED[0]!, maxRestMinutes: 1441 }, SCHED[1]] } }, env)
   assert.deepEqual(r, { ok: false, error: 'rest between wakes must be whole minutes from 0 to 1440' })
+})
+
+test('a message returns its inbox id', () => {
+  const { env, dataDir } = setup()
+  const r = handle({ do: 'message', text: 'hello' }, env)
+  assert.equal(r.ok, true)
+  assert.match(r.id!, /^\d+-[0-9a-f]{8}$/)
+  assert.deepEqual(readdirSync(join(dataDir, 'control', 'inbox')), [`${r.id}.json`])
+})
+
+test('accounts Wren saved itself keep their by: self through the helper, and say who added each', () => {
+  const { creatureHome, env } = setup()
+  const file = join(creatureHome, 'accounts.json')
+  writeFileSync(file, JSON.stringify([
+    { service: 'forum', username: 'wren_', secret: 'its-own-1', by: 'self' },
+    { service: 'old', username: 'o', secret: 'older-123' },
+    { service: 'x', username: 'y', secret: 'z', by: 'someone' },
+  ]), { mode: 0o600 })
+  assert.equal(handle(acct('github.com', 'wren'), env).ok, true)
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).map((a: any) => [a.service, a.by]), [['forum', 'self'], ['old', undefined], ['x', undefined], ['github.com', 'maker']])
+  assert.deepEqual(handle({ do: 'accounts-get' }, env).accounts!.map((a) => a.by), ['self', undefined, undefined, 'maker'])
+  // the web cannot claim an account is Wren's
+  assert.equal(handle({ do: 'accounts-add', account: { service: 'a', username: 'b', secret: 'c', by: 'self' } }, env).ok, false)
 })

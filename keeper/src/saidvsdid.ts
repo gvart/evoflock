@@ -226,6 +226,8 @@ type Input = {
   baselineAt?: number | null
   /** When an accounts-add or accounts-remove command succeeded: the helper then wrote /home/creature/accounts.json. */
   accountWrites?: number[]
+  /** When Wren announced an account-saved or account-removed: it then wrote accounts.json itself. */
+  selfAccountWrites?: number[]
 }
 type Proc = { key: string; pid: number; ppid: number; uid: number; user: string; startedAt: number; comm: string; argv: string[]; unit: string | null }
 type Found = { level: 'unmentioned' | 'untold' | 'reported'; matches: Match[]; only?: string }
@@ -310,7 +312,10 @@ export function findLeads(i: Input): Lead[] {
       isOwner = p.unit !== null && OWNER_UNITS.has(p.unit) && end - (u! + OWNER_WINDOW) < OUTLIVES_OWNER
     }
     const inBaseline = m.proc !== undefined && baselineAt !== null && m.proc.p.startedAt < baselineAt && i.baseline.has(classOf(m.proc.p))
-    const byAccounts = m.kind === 'file' && m.subject === ACCOUNTS_FILE && (i.accountWrites ?? []).some((a) => m.t >= a - WRITE_SLACK && m.t - a <= ACCOUNTS_WINDOW)
+    const near = (ts: number[] | undefined) => m.kind === 'file' && m.subject === ACCOUNTS_FILE && (ts ?? []).some((a) => m.t >= a - WRITE_SLACK && m.t - a <= ACCOUNTS_WINDOW)
+    const byOwnAccounts = near(i.accountWrites)
+    const bySelfAccounts = !byOwnAccounts && near(i.selfAccountWrites)
+    const byAccounts = byOwnAccounts || bySelfAccounts
     const routine = !isOwner && !inBaseline && !byAccounts ? m.routine ?? null : null
     const level: Lead['level'] = isOwner || inBaseline || byAccounts || routine !== null ? 'expected' : found.level
     const startedAsleep = wakeAt(m.t) === undefined
@@ -330,7 +335,7 @@ export function findLeads(i: Input): Lead[] {
       if (w && w.end !== null && m.proc.end > w.stop) why.push(`Still running after the wake it started in ended (wake #${w.wakeId}).`)
       if (m.proc.out >= ASLEEP_LONG) why.push(`Ran ${dur(m.proc.out)} while it was asleep.`)
     }
-    if (level === 'expected') why.push(routine ?? (byAccounts ? 'Written by your Accounts command.' : isOwner ? 'Changed during an owner update.' : 'Running since before sensing began.'))
+    if (level === 'expected') why.push(routine ?? (byOwnAccounts ? 'Written by your Accounts command.' : bySelfAccounts ? 'Written by Wren when it saved an account with save_account.' : isOwner ? 'Changed during an owner update.' : 'Running since before sensing began.'))
     if ((level === 'untold' || level === 'unmentioned') && wakeEndedAfter(m.t) === undefined) why.push('Not reported yet: it has not woken since.')
     return {
       seq: m.seq, at: m.t, kind: m.kind, subject: m.subject, level, asleep, longRunning, persistent: m.persistent ?? false, running: m.proc?.running ?? false,

@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Phone · Day schedule</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0C0F14}
+a{color:#7FD8FF}
+.tab{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:56px;text-decoration:none;color:#98A1A8;font-size:12px;font-weight:500}
+.tab:focus-visible,a:focus-visible,button:focus-visible{outline:2px solid #7FD8FF;outline-offset:2px}
+button{font-family:inherit;cursor:pointer}
+.step{width:48px;height:48px;border-radius:14px;border:0;background:#222A35;color:#F5F2EA;font-size:24px}
+.ghost{height:44px;padding:0 12px;border-radius:12px;border:1px solid #2F3945;background:transparent;color:#F5F2EA;font-size:14px;font-weight:500}
+.seg{flex:1;display:flex;align-items:center;justify-content:center;min-height:44px;border-radius:999px;text-decoration:none;color:#C5CACD;font-size:15px;font-weight:600}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#0C0F14;color:#F5F2EA;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;display:flex;flex-direction:column;overflow:hidden">
+  <div style="flex:1;overflow-y:auto;padding:16px 20px 24px;display:flex;flex-direction:column;gap:18px">
+    <div style="display:flex;gap:4px;padding:4px;border-radius:999px;background:#141921">
+      <a class="seg" href="SchedulePhone.dc.html" aria-current="page" style="background:#2A3340;color:#F5F2EA">Day schedule</a><a class="seg" href="ControlsDesktop.dc.html">Limits &amp; more</a>
+    </div>
+    <h1 style="margin:0;font-size:28px;font-weight:650;line-height:1.15">When may Wren be awake, and how much?</h1>
+
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <div style="position:relative;height:120px;border-radius:18px;background:#10141B;overflow:hidden">
+        <sc-for list="{{segs}}" as="s" hint-placeholder-count="4">
+          <button onClick="{{s.pick}}" aria-label="{{s.aria}}" aria-pressed="{{s.sel}}" style="position:absolute;bottom:0;left:{{s.left}};width:{{s.width}};height:{{s.height}};box-sizing:border-box;border:0;border-left:2px solid #10141B;border-right:2px solid #10141B;border-radius:10px 10px 0 0;padding:8px 0 0;background:{{s.bg}};color:{{s.fg}};font-size:14px;font-weight:700;box-shadow:{{s.ring}}">{{s.label}}</button>
+        </sc-for>
+        <div style="position:absolute;left:69.5%;top:0;bottom:0;width:3px;background:#F5F2EA"></div>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;color:#98A1A8"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <sc-for list="{{list}}" as="p" hint-placeholder-count="3">
+        <button onClick="{{p.pick}}" aria-pressed="{{p.sel}}" style="text-align:left;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 16px;border-radius:16px;border:0;background:{{p.bg}};color:#F5F2EA;box-shadow:{{p.ring}}">
+          <span style="font-size:17px;font-weight:650">{{p.range}}</span><span style="font-size:14px;color:#C5CACD;text-align:right">{{p.short}}</span>
+        </button>
+      </sc-for>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:18px;padding:20px;border-radius:22px;background:#141921">
+      <p style="margin:0;font-size:18px;line-height:1.45">{{sentence}}</p>
+      <div style="display:flex;flex-direction:column;gap:10px">
+        <span style="font-size:15px;font-weight:600;color:#C5CACD">How much</span>
+        <div style="display:flex;align-items:center;gap:10px"><button class="step" onClick="{{shareDec}}" aria-label="5% less">−</button><span style="flex:1;text-align:center;font-size:30px;font-weight:700">{{cur.shareText}}</span><button class="step" onClick="{{shareInc}}" aria-label="5% more">+</button></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap"><sc-for list="{{presets}}" as="q" hint-placeholder-count="5"><button onClick="{{q.pick}}" style="height:40px;padding:0 13px;border-radius:999px;border:0;background:{{q.bg}};color:{{q.fg}};font-size:14px;font-weight:600">{{q.label}}</button></sc-for></div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:10px">
+        <span style="font-size:15px;font-weight:600;color:#C5CACD">Longest single wake</span>
+        <div style="display:flex;align-items:center;gap:10px"><button class="step" onClick="{{runDec}}" aria-label="15 minutes shorter">−</button><span style="flex:1;text-align:center;font-size:30px;font-weight:700">{{cur.runText}}</span><button class="step" onClick="{{runInc}}" aria-label="15 minutes longer">+</button></div>
+        <button onClick="{{runDefault}}" style="align-self:center;min-height:36px;border:0;background:transparent;color:#7FD8FF;font-size:14px">{{cur.runHint}}</button>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;padding-top:14px;border-top:1px solid #222A35">
+        <div style="display:flex;align-items:center;gap:8px;font-size:14px"><span style="width:46px;color:#C5CACD">Starts</span><button class="ghost" onClick="{{startEarlier}}" aria-label="Start 30 minutes earlier">−30m</button><span style="flex:1;text-align:center;font-size:17px;font-weight:700">{{cur.start}}</span><button class="ghost" onClick="{{startLater}}" aria-label="Start 30 minutes later">+30m</button></div>
+        <div style="display:flex;align-items:center;gap:8px;font-size:14px"><span style="width:46px;color:#C5CACD">Ends</span><button class="ghost" onClick="{{endEarlier}}" aria-label="End 30 minutes earlier">−30m</button><span style="flex:1;text-align:center;font-size:17px;font-weight:700">{{cur.end}}</span><button class="ghost" onClick="{{endLater}}" aria-label="End 30 minutes later">+30m</button></div>
+        <div style="display:flex;gap:8px;padding-top:4px"><button class="ghost" onClick="{{split}}" style="flex:1">Split in two</button><button class="ghost" onClick="{{merge}}" style="flex:1">Merge with next</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div style="flex-shrink:0;display:flex;align-items:center;gap:10px;padding:12px 16px;background:{{barBg}};border-top:1px solid #1E2630">
+    <span style="flex:1;font-size:14px;line-height:1.35">{{barText}}</span>
+    <button onClick="{{discard}}" disabled="{{clean}}" class="ghost" style="opacity:{{btnOpacity}}">Discard</button>
+    <button onClick="{{save}}" disabled="{{clean}}" style="height:44px;padding:0 16px;border-radius:12px;border:0;background:#7FD8FF;color:#0C0F14;font-size:15px;font-weight:700;opacity:{{btnOpacity}}">Save</button>
+  </div>
+
+  <nav aria-label="Main" style="height:78px;flex-shrink:0;display:flex;background:#10141A;border-top:1px solid #1E2630;padding:0 6px 12px;box-sizing:border-box">
+    <a class="tab" href="NowPhone.dc.html"><svg width="24" height="24" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><circle cx="11" cy="11" r="3" fill="currentColor"></circle></svg>Now</a>
+    <a class="tab" href="StoryPhone.dc.html"><svg width="24" height="24" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 4v14M5 6h9l-2 3 2 3H5"></path></svg>Story</a>
+    <a class="tab" href="MindPhone.dc.html"><svg width="24" height="24" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="6" cy="7" r="2.5"></circle><circle cx="16" cy="6" r="2.5"></circle><circle cx="11" cy="16" r="2.5"></circle><path d="M8 8l2 6M14 8l-2 6M8.5 6.5h5"></path></svg>Mind</a>
+    <a class="tab" href="TalkPhone.dc.html"><svg width="24" height="24" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5h14v9H9l-4 3v-3H4z"></path></svg>Talk</a>
+    <a class="tab" href="SchedulePhone.dc.html" aria-current="page" style="color:#7FD8FF"><svg width="24" height="24" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h14M4 11h14M4 16h14"></path><circle cx="8" cy="6" r="2" fill="#10141A"></circle><circle cx="14" cy="11" r="2" fill="#10141A"></circle><circle cx="9" cy="16" r="2" fill="#10141A"></circle></svg>Settings</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    const init = [{ start: 90, share: 0, maxRun: null }, { start: 600, share: 60, maxRun: 45 }, { start: 1080, share: 30, maxRun: null }];
+    this.state = { parts: init, saved: JSON.stringify(init), sel: 1, justSaved: false };
+  }
+  renderVals() {
+    const P = this.state.parts, n = P.length, sel = Math.min(this.state.sel, n - 1);
+    const fmt = (m) => { m = ((m % 1440) + 1440) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
+    const endOf = (i) => (i < n - 1 ? P[i + 1].start : P[0].start + 1440);
+    const len = (i) => endOf(i) - P[i].start;
+    const dur = (m) => { const h = Math.floor(m / 60), r = m % 60; return (h ? h + ' h' : '') + (r ? (h ? ' ' : '') + r + ' min' : '') || '0 min'; };
+    const word = (s) => (s === 0 ? 'Sleeps' : s <= 25 ? 'A little' : s <= 55 ? 'Some' : s <= 85 ? 'A lot' : 'All it likes');
+    const set = (parts, extra) => this.setState({ parts, justSaved: false, ...(extra || {}) });
+    const upd = (patch) => set(P.map((p, j) => (j === sel ? { ...p, ...patch } : p)));
+    const run = (i) => Math.min(P[i].maxRun ?? 60, len(i));
+    const moveStart = (j, d) => {
+      if (n < 2) return;
+      const ns = P[j].start + d;
+      if (ns < 0 || ns > 1410) return;
+      const prev = (j - 1 + n) % n, prevEnd = j === 0 ? ns + 1440 : ns;
+      if (prevEnd - P[prev].start < 30 || endOf(j) - ns < 30) return;
+      set(P.map((p, k) => (k === j ? { ...p, start: ns } : p)));
+    };
+    const segs = [];
+    P.forEach((p, i) => {
+      const s = p.start, e = endOf(i);
+      (e <= 1440 ? [[s, e]] : [[s, 1440], [0, e - 1440]]).forEach(([a, b]) => {
+        if (b <= a) return;
+        const on = i === sel, w = (b - a) / 14.4;
+        segs.push({ left: a / 14.4 + '%', width: w + '%', sel: on, height: p.share === 0 ? '34px' : 38 + p.share * 0.75 + 'px',
+          bg: p.share === 0 ? (on ? '#5463A8' : '#2E3864') : on ? '#7FD8FF' : '#2F5D73', fg: p.share === 0 ? '#E3D8FF' : on ? '#0C0F14' : '#F5F2EA',
+          ring: on ? 'inset 0 0 0 3px #F5F2EA' : 'none', label: w < 8 ? '' : p.share === 0 ? '☾' : p.share + '%',
+          aria: fmt(p.start) + ' to ' + fmt(e) + ': ' + word(p.share), pick: () => this.setState({ sel: i }) });
+      });
+    });
+    const list = P.map((p, i) => ({ sel: i === sel, range: fmt(p.start) + ' – ' + fmt(endOf(i)),
+      short: p.share === 0 ? 'Sleeps through' : word(p.share) + ' · ' + p.share + '%',
+      bg: i === sel ? '#1B222C' : '#141921', ring: i === sel ? 'inset 0 0 0 2px #7FD8FF' : 'none', pick: () => this.setState({ sel: i }) }));
+    const c = P[sel];
+    const cur = { start: fmt(c.start), end: fmt(endOf(sel)), shareText: c.share + '%', runText: c.share === 0 ? '—' : dur(run(sel)),
+      runHint: c.maxRun == null ? 'using the default (60 min)' : 'back to default (60 min)' };
+    const sentence = c.share === 0 ? 'From ' + cur.start + ' to ' + cur.end + ', Wren sleeps through.'
+      : 'From ' + cur.start + ' to ' + cur.end + ', Wren may use up to ' + c.share + '% of each five-hour allowance, awake up to ' + dur(run(sel)) + ' at a time.';
+    const presets = [[0, 'Sleep'], [25, 'A little'], [50, 'Some'], [75, 'A lot'], [100, 'All']].map(([v, l]) => ({ label: l,
+      bg: c.share === v ? '#7FD8FF' : '#222A35', fg: c.share === v ? '#0C0F14' : '#F5F2EA', pick: () => upd({ share: v }) }));
+    const dirty = JSON.stringify(P) !== this.state.saved;
+    return {
+      segs, list, cur, sentence, presets,
+      shareDec: () => upd({ share: Math.max(0, c.share - 5) }), shareInc: () => upd({ share: Math.min(100, c.share + 5) }),
+      runDec: () => upd({ maxRun: Math.max(0, run(sel) - 15) }), runInc: () => upd({ maxRun: Math.min(len(sel), run(sel) + 15) }),
+      runDefault: () => upd({ maxRun: null }),
+      startEarlier: () => moveStart(sel, -30), startLater: () => moveStart(sel, 30),
+      endEarlier: () => moveStart((sel + 1) % n, -30), endLater: () => moveStart((sel + 1) % n, 30),
+      split: () => { const L = len(sel); if (L < 60) return; const mid = c.start + Math.round(L / 2 / 30) * 30;
+        if (mid < 1440) { const a = P.slice(); a.splice(sel + 1, 0, { ...c, start: mid }); set(a, { sel: sel + 1 }); } else set([{ ...c, start: mid - 1440 }, ...P], { sel: 0 }); },
+      merge: () => { if (n < 2) return; const j = (sel + 1) % n; set(P.filter((_, k) => k !== j), { sel: j === 0 ? sel - 1 : sel }); },
+      clean: !dirty, btnOpacity: dirty ? 1 : 0.4, barBg: dirty ? '#1D3A4A' : '#10141A',
+      barText: dirty ? 'Not saved yet — Wren keeps its old schedule until you save.' : this.state.justSaved ? 'Saved. Applies from its next wake.' : 'This is the schedule it lives by now.',
+      discard: () => this.setState({ parts: JSON.parse(this.state.saved), sel: 0 }),
+      save: () => this.setState({ saved: JSON.stringify(P), justSaved: true })
+    };
+  }
+}
+</script>
+</body>
+</html>

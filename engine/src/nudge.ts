@@ -4,6 +4,25 @@ import fs from "node:fs";
 import path from "node:path";
 
 export const NUDGE_BEFORE_MS = 5 * 60_000;
+export const WAKE_INBOX_FILE = "wake-inbox.json"; // next to the wake-end file: messages waiting for the running wake
+
+// the messages waiting for the running wake, handed over once: the file moves to `.given`, and the
+// engine marks them read. Nothing new is handed over until the last hand-over is booked.
+export function deliver(file: string): string | null {
+  const given = `${file}.given`;
+  if (fs.existsSync(given)) return null;
+  try {
+    fs.renameSync(file, given);
+  } catch {
+    return null;
+  }
+  try {
+    const ms = JSON.parse(fs.readFileSync(given, "utf8")) as { text: string }[];
+    return ms.map((m) => `A message from the person who made you: ${m.text}`).join("\n\n") || null;
+  } catch {
+    return null;
+  }
+}
 
 // wall-clock time in the zone the engine wrote, as the wake's prompt told it
 const clockTime = (t: number, zone: unknown) => {
@@ -41,7 +60,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.met
   process.stdin.resume();
   process.stdin.on("data", () => {});
   process.stdin.on("end", () => {
-    const text = process.argv[2] ? nudge(process.argv[2], Date.now()) : null;
+    const file = process.argv[2];
+    const said = file ? [deliver(path.join(path.dirname(file), WAKE_INBOX_FILE)), nudge(file, Date.now())].filter(Boolean) : [];
+    const text = said.length ? said.join("\n\n") : null;
     if (text) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: text } }));
   });
 }

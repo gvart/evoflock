@@ -394,6 +394,11 @@ export class Brain {
     return r?.text ?? null;
   }
 
+  // an event that belongs to no table, such as an account kept by name
+  journalWrite(type: string, wakeId: number | null, payload: Record<string, unknown>): void {
+    this.journal.write(type, wakeId, payload);
+  }
+
   unread(): { id: number; text: string; at: number }[] {
     return this.db
       .prepare("SELECT id, text, at FROM messages WHERE direction = 'in' AND read_at IS NULL ORDER BY id")
@@ -403,8 +408,7 @@ export class Brain {
   markRead(ids: number[]): void {
     const st = this.db.prepare("UPDATE messages SET read_at = ? WHERE id = ? AND direction = 'in' AND read_at IS NULL");
     const now = this.clock.now();
-    for (const id of ids) st.run(now, id);
-    this.journal.write("messages-read", null, { ids });
+    for (const id of ids) if (st.run(now, id).changes > 0) this.journal.write("message-read", null, { id });
   }
 
   reviseBelief(id: number, text: string, why: string, wakeId: number, from?: number[]): Memory {

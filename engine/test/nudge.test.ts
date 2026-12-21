@@ -43,3 +43,25 @@ test("run as a hook it prints added context for Claude Code", () => {
   assert.equal(out.hookSpecificOutput.hookEventName, "PostToolUse");
   assert.match(out.hookSpecificOutput.additionalContext, /^About 2 minutes/);
 });
+
+test("deliver hands over waiting messages once, in the words Wren reads", async () => {
+  const { deliver } = await import("../src/nudge.ts");
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "inbox-")), "wake-inbox.json");
+  assert.equal(deliver(f), null);
+  fs.writeFileSync(f, JSON.stringify([{ id: 3, text: "hi" }, { id: 4, text: "and hello" }]));
+  assert.equal(deliver(f), "A message from the person who made you: hi\n\nA message from the person who made you: and hello");
+  assert.equal(deliver(f), null);
+  assert.deepEqual(JSON.parse(fs.readFileSync(`${f}.given`, "utf8")).map((m: { id: number }) => m.id), [3, 4]);
+  // while the last hand-over is not yet booked, nothing new is handed over
+  fs.writeFileSync(f, JSON.stringify([{ id: 5, text: "more" }]));
+  assert.equal(deliver(f), null);
+});
+
+test("run as a hook it hands over a waiting message mid-wake, before any reminder", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nudge-"));
+  const f = path.join(dir, "wake-end.json");
+  fs.writeFileSync(f, JSON.stringify({ wakeId: 1, endsAt: Date.now() + 60 * MIN, why: null }));
+  fs.writeFileSync(path.join(dir, "wake-inbox.json"), JSON.stringify([{ id: 1, text: "there is no speaker" }]));
+  const r = spawnSync(process.execPath, [path.join(import.meta.dirname, "..", "src", "nudge.ts"), f], { input: "{}", encoding: "utf8" });
+  assert.equal(JSON.parse(r.stdout).hookSpecificOutput.additionalContext, "A message from the person who made you: there is no speaker");
+});
