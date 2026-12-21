@@ -243,10 +243,10 @@ export class Life {
     else if (wakeNow) reason = "wake-now";
     else if (brain.unread().length > 0) reason = "message";
     else if (called) reason = `someone in the room said your name (your ears heard: "${called}"; the last 15 minutes of what they heard are in /dev/shm/wren-heard.jsonl)`;
-    else if (now >= (last.nextWakeAt ?? (last.endedAt ?? last.startedAt) + c.defaultIntervalMs)) {
+    else if (now >= this.nextAt(last, c)) {
       reason = last.status === "interrupted" ? "recovery" : "alarm";
     }
-    if (!reason) return this.decide("asleep", "", last?.nextWakeAt ?? null);
+    if (!reason) return this.decide("asleep", "", last ? this.nextAt(last, c) : null);
     if (reason === "alarm" || reason === "recovery") {
       // a waiting notice is read in a wake first
       if (!fs.existsSync(path.join(ctl, "notice.json")) && this.sleepDue(now, c)) {
@@ -270,6 +270,15 @@ export class Life {
       brain.setState("cantThink", "0");
     }
     this.start(reason, last ?? null, energyLevel(es, c), c, ctl, overrode);
+  }
+
+  // when the last wake or sleep said to wake next. A rest set before the max rest came (or under a
+  // longer one) is held to the current max rest, counted from when that wake ended; the long sleep,
+  // a usage limit's wait and a failed wake's wait keep their own time.
+  private nextAt(last: Wake, c: Config): number {
+    const at = last.nextWakeAt ?? (last.endedAt ?? last.startedAt) + c.defaultIntervalMs;
+    if (last.kind !== "wake" || last.status === "limit" || last.status === "error" || last.endedAt === null) return at;
+    return Math.min(at, restCap(c.schedule, last.endedAt, c.timeZone));
   }
 
   // resolves when no wake is running

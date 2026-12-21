@@ -1461,3 +1461,31 @@ test("a wake that fails with an error keeps its own interval, not the max rest",
   assert.equal(w.status, "error");
   assert.ok(w.nextWakeAt! - s.clock.now() > 5 * MIN, `next in ${(w.nextWakeAt! - s.clock.now()) / MIN} min`);
 });
+
+test("a rest stored before the max rest came is held to it, counted from when that wake ended", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 120)(r), () => []], { schedule: [{ start: "00:00", end: "00:00", share: 1, maxRestMinutes: 1440 }] }));
+  s.brain.setState("born", "1");
+  await s.step(); // rests 2 hours, stored as is
+  assert.equal(s.brain.lastWakes(1)[0]!.nextWakeAt, START + 120 * MIN);
+  const ended = s.brain.lastWakes(1)[0]!.endedAt!;
+  // now the cap is 5 minutes
+  fs.writeFileSync(s.ctl("limits.json"), JSON.stringify({ timeZone: "UTC", schedule: [{ start: "00:00", end: "00:00", share: 1, maxRestMinutes: 5 }] }));
+  s.clock.advance(4 * MIN);
+  await s.step();
+  assert.equal(s.requests.length, 1, "not before the cap");
+  s.clock.advance(ended + 5 * MIN - s.clock.now());
+  await s.step();
+  assert.equal(s.requests.length, 2, "woken at the cap");
+});
+
+test("a failed wake's wait is not held to the max rest while asleep", async () => {
+  const s = setup([() => [{ type: "end", reason: "error", costUsd: 0, detail: "broken" }], () => []], { schedule: [{ start: "00:00", end: "00:00", share: 1, maxRestMinutes: 5 }] });
+  s.brain.setState("born", "1");
+  await s.step();
+  const next = s.brain.lastWakes(1)[0]!.nextWakeAt!;
+  assert.ok(next - s.clock.now() > 5 * MIN);
+  s.clock.advance(6 * MIN);
+  await s.step();
+  assert.equal(s.requests.length, 1);
+});
