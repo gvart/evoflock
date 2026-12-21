@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Updates the observatory code on the Pi. Run as root on the Pi, from the folder push.sh
+# copied over (it holds keeper/):
+#
+#   sudo bash <stage>/deploy/update-keeper.sh <stage>
+#
+# Same copy to /opt/keeper as install.sh (same owner and modes), then restarts the keeper
+# services. Touches nothing in /var/lib/creature.
+set -euo pipefail
+
+[[ $EUID -eq 0 ]] || { echo "run as root (sudo)" >&2; exit 1; }
+[[ $# -eq 1 ]] || { echo "usage: $0 <stage>" >&2; exit 2; }
+stage=$(realpath "$1")
+[[ -d "$stage/keeper/src" ]] || { echo "missing $stage/keeper/src" >&2; exit 1; }
+
+install -d -m 0750 -o root -g keeper /opt/keeper
+rsync -a --delete --chown=root:keeper --chmod=D0750,F0640 \
+  --exclude node_modules/ --exclude test/ --exclude test-results/ \
+  "$stage/keeper/" /opt/keeper/
+systemctl restart keeper-recorder keeper-web keeper-helper
+echo "keeper updated"

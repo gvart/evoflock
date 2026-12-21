@@ -2,7 +2,7 @@
 # From the Mac: export the engine, copy everything to the Pi and run install.sh there.
 #
 #   deploy/push.sh <pi-host>            # first install (or re-run install)
-#   deploy/push.sh <pi-host> update "why"  # later: merge a new engine into the living creature
+#   deploy/push.sh <pi-host> update "why"  # later: merge a new engine, then update the keeper
 #
 # The export repo is kept in $EXPORT_DIR (default ~/.cache/creature-export/engine) so later
 # exports share history with what is on the Pi.
@@ -27,6 +27,9 @@ rsync -a "$export_dir.bundle" "$host:$stage/engine.bundle"
 
 case $mode in
   install) ssh -t "$host" "sudo bash $stage/deploy/install.sh" ;;
-  update) ssh -t "$host" "sudo bash $stage/deploy/update-engine.sh $stage/engine.bundle $(printf '%q' "$why")" ;;
+  update)
+    # The keeper is only updated after the engine update succeeded.
+    ssh -t "$host" "sudo bash $stage/deploy/update-engine.sh $stage/engine.bundle $(printf '%q' "$why")" &&
+      ssh -t "$host" "sudo bash $stage/deploy/update-keeper.sh $stage" ;;
   *) echo "unknown mode: $mode" >&2; exit 2 ;;
 esac

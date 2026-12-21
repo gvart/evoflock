@@ -177,3 +177,13 @@ deploy/push.sh <pi-host> update "why this change"
 ```
 
 Before birth (creature.service not enabled) it only merges: no pause, notice or restart. After birth it pauses the creature, backs up its brain, commits any uncommitted edits the creature made to its engine (author `creature`, so nothing is lost), merges the new export as the `creature` user, and on a conflict aborts, resumes and tells you. On success the creature is restarted while still paused (`try-restart`), gets a notice of what changed and why, and is resumed. Keep the export folder (`~/.cache/creature-export/engine`, or `$EXPORT_DIR`): updates build on its history.
+
+When the engine update succeeds, `push.sh` then runs `deploy/update-keeper.sh` on the Pi: the same copy to `/opt/keeper` as `install.sh`, then a restart of `keeper-recorder`, `keeper-web` and `keeper-helper`. It touches nothing in `/var/lib/creature`. If the engine update fails, the keeper is left as it was. A commit whose subject equals the "why" is left out of the creature's "What changed" list, and the heading is dropped when nothing else is left, so it never reads the same text twice.
+
+Before an update that changes the brain's schema, rehearse the migration on a copy of a real brain (the original is never opened for writing):
+
+```
+deploy/migrate-copy.sh <brain.db>
+```
+
+It prints `user_version` and the row count of each table before and after, the integrity check, and whether `backups/pre-migration-2.db` was made. It exits 1 on any mismatch or failed check.

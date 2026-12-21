@@ -87,8 +87,10 @@ fi
 echo "restarting"
 systemctl try-restart creature.service
 
-changes=$(g log --format='- %s' "$before..refs/maker/main" | head -20)
-text="Your code was updated by the person who made you.${why:+ Why: $why}
+# A commit whose subject is the why would repeat the same text, so it is left out.
+changes=$(g log --format='%s' "$before..refs/maker/main" | grep -vxF -- "$why" | head -20 | sed 's/^/- /' || true)
+text="Your code was updated by the person who made you.${why:+ Why: $why}"
+[[ -z $changes ]] || text+="
 What changed:
 $changes"
 printf '%s' "$text" | as_creature node -e '
