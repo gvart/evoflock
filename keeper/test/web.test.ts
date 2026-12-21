@@ -514,6 +514,8 @@ test('capped revision and change lists keep the newest, oldest first, and say th
     assert.equal(o.revisions[0].why, 'r50'); assert.equal(o.revisions[99].why, 'r149')
     assert.equal(o.changes.length, 100)
     assert.equal(o.changes[0].action, 'c50'); assert.equal(o.changes[99].action, 'c149')
+    assert.deepEqual(o.truncated, { revisions: true, changes: true })
+    assert.deepEqual((await json(w, '/api/brain/nodes/1/origin', cookie)).truncated, {})
     const s = await json(w, '/api/self', cookie)
     assert.equal(s.beliefs[0].revisions.length, 100)
     assert.equal(s.beliefs[0].revisions[0].why, 'r50'); assert.equal(s.beliefs[0].revisions[99].why, 'r149')

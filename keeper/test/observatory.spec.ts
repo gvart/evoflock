@@ -353,3 +353,34 @@ test('memory text containing a script tag is shown as text in Brain and Self', a
     expect(await page.locator('img[src="x"]').count()).toBe(0)
   } finally { await w.close() }
 })
+
+test('Self keeps an open revision open across a live tick, and after new data arrives', async ({ page }) => {
+  const w = await makeWorld()
+  try {
+    await open(page, w)
+    await tab(page, 'self')
+    await page.locator('#beliefs summary').click()
+    await expect(page.locator('#beliefs details')).toHaveAttribute('open', '')
+    append(w, 'model-text', { text: 'tick' }, 3)
+    await page.waitForTimeout(1500)
+    await expect(page.locator('#beliefs details')).toHaveAttribute('open', '')
+    const db = w.brain()
+    db.prepare("INSERT INTO goals (text, status, created_at, reason, notes) VALUES ('Watch the moon', 'active', ?, '', '')").run(T0)
+    db.close()
+    append(w, 'model-text', { text: 'tick 2' }, 3)
+    await expect(page.locator('#goals')).toContainText('Watch the moon')
+    await expect(page.locator('#beliefs details')).toHaveAttribute('open', '')
+  } finally { await w.close() }
+})
+
+test('a failed origin request shows a short error', async ({ page }) => {
+  const w = await makeWorld()
+  try {
+    await open(page, w)
+    await tab(page, 'brain')
+    await page.locator('#brain-list button[data-node="5"]').click()
+    await page.route('**/api/brain/nodes/*/origin', (r) => r.abort())
+    await page.click('#origin-btn')
+    await expect(page.locator('#origin')).toContainText('Could not load where this came from.')
+  } finally { await w.close() }
+})

@@ -189,6 +189,8 @@ $('back').addEventListener('click', () => { openWake = null; $('wake-detail').hi
 // ---- brain
 let graph = null
 let lastBrain = ''
+let brainSeq = 0
+let lastSelf = ''
 let picked = null
 let brainTimer = null
 const shortDate = (ms) => new Date(ms).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -200,7 +202,9 @@ async function loadBrain() {
   const params = new URLSearchParams()
   if (q) params.set('q', q)
   if (!atEnd) params.set('at', slider.value)
+  const seq = ++brainSeq
   const data = await getJson(`/api/brain?${params}`)
+  if (seq !== brainSeq) return // a newer request is in flight or done
   if (data.brain !== 'ok') {
     graph = null; lastBrain = ''
     $('graph-note').textContent = 'The brain is not readable right now, or has no memory history yet.'
@@ -246,7 +250,7 @@ function pickNode(n) {
   d.append(el('p', 'note', meta.join(', ')))
   const btn = el('button', '', 'Where did this come from?')
   btn.id = 'origin-btn'
-  btn.addEventListener('click', () => loadOrigin(n.id))
+  btn.addEventListener('click', () => loadOrigin(n.id).catch(() => {}))
   d.append(btn)
   const o = $('origin'); clear(o); o.hidden = true
 }
@@ -267,20 +271,24 @@ function originTree(o) {
   return li
 }
 async function loadOrigin(id) {
-  const r = await api(`/api/brain/nodes/${id}/origin`)
-  const data = await r.json()
   const o = $('origin')
+  let data
+  try { data = await (await api(`/api/brain/nodes/${id}/origin`)).json() } catch {
+    clear(o); o.hidden = false; o.append(el('li', 'note error', 'Could not load where this came from. Try again.')); return
+  }
   clear(o); o.hidden = false
+  const t = data.truncated ?? {}
   if (data.brain !== 'ok' || !data.node) { o.append(el('li', 'note', data.error ?? 'The brain is not readable right now.')); return }
   const extra = el('div')
   if (data.revisions.length) {
     const rl = el('ol', 'revisions')
     for (const v of data.revisions) rl.append(revItem(v))
     extra.append(el('p', 'note', `${data.revisions.length} revision${data.revisions.length === 1 ? '' : 's'}`), rl)
-    if (data.revisions.length >= 100) extra.append(latestNote(100))
+    if (t.revisions) extra.append(latestNote(data.revisions.length))
   }
   if (data.changes.length) {
     extra.append(el('p', 'note', 'History: ' + data.changes.map((c) => `${c.action}${c.wakeId ? ` in wake #${c.wakeId}` : ''}`).join(', ')))
+    if (t.changes) extra.append(latestNote(data.changes.length))
   }
   const root = originItem(data.node, data.wake, extra)
   root.classList.add('root')
@@ -305,6 +313,10 @@ $('brain-at').addEventListener('change', () => loadBrain().catch(() => {}))
 // ---- self
 async function loadSelf() {
   const data = await getJson('/api/self')
+  const sig = JSON.stringify(data)
+  if (sig === lastSelf) return // nothing new: keep open revisions and the scroll position
+  lastSelf = sig
+  const open = new Set([...$('beliefs').querySelectorAll('li[data-node] details[open]')].map((d) => d.closest('li').dataset.node))
   for (const id of ['identity', 'beliefs', 'goals', 'mood-history']) clear($(id))
   if (data.brain !== 'ok') { $('self-note').textContent = 'The brain is not readable right now, or has no memory history yet.'; return }
   $('self-note').textContent = ''
@@ -327,6 +339,7 @@ async function loadSelf() {
       for (const v of b.revisions) ol.append(revItem(v))
       det.append(ol)
       if (b.revisionsTruncated) det.append(latestNote(b.revisions.length))
+      det.open = open.has(String(b.id))
       li.append(det)
     }
     $('beliefs').append(li)

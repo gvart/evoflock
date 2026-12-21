@@ -388,13 +388,17 @@ export function startWeb(o: WebOptions): Promise<Web> {
       }
       const root = walk(node, 0)
       // keep the newest, shown oldest first
-      const revisions = db.prepare('SELECT before, after, why, at, source_wake AS sourceWake FROM revisions WHERE node_id = ? ORDER BY at DESC, id DESC LIMIT ?').all(id, LIST_CAP).reverse()
-      const changes = (db.prepare("SELECT at, wake_id AS wakeId, action, detail FROM changes WHERE subject = 'node' AND subject_id = ? ORDER BY at DESC, id DESC LIMIT ?").all(String(id), LIST_CAP) as Row[])
-        .reverse().map((c) => ({ ...c, detail: parseJson(c.detail as string | null) }))
+      const revisions = db.prepare('SELECT before, after, why, at, source_wake AS sourceWake FROM revisions WHERE node_id = ? ORDER BY at DESC, id DESC LIMIT ?').all(id, LIST_CAP + 1) as Row[]
+      const changes = (db.prepare("SELECT at, wake_id AS wakeId, action, detail FROM changes WHERE subject = 'node' AND subject_id = ? ORDER BY at DESC, id DESC LIMIT ?").all(String(id), LIST_CAP + 1) as Row[])
+        .map((c) => ({ ...c, detail: parseJson(c.detail as string | null) }))
+      const truncated: Record<string, true> = {}
+      const rv = capped(revisions, LIST_CAP), cv = capped(changes, LIST_CAP)
+      if (rv.cut) truncated.revisions = true
+      if (cv.cut) truncated.changes = true
       const wakeEpisodes = root.sources.length === 0 && node.kind !== 'episode' && typeof node.sourceWake === 'number'
         ? db.prepare(`SELECT ${NODE_COLS} FROM nodes WHERE kind = 'episode' AND source_wake = ? ORDER BY id LIMIT ?`).all(node.sourceWake, ORIGIN_FANOUT)
         : []
-      return { node: root.node, wake: root.wake, revisions, changes, sources: root.sources, wakeEpisodes }
+      return { node: root.node, wake: root.wake, revisions: rv.rows.reverse(), changes: cv.rows.reverse(), sources: root.sources, wakeEpisodes, truncated }
     })
     if (r === null) return { status: 200, body: { brain: 'unavailable' } }
     if ('missing' in r) return { status: 404, body: { brain: 'ok', error: 'no such memory' } }
