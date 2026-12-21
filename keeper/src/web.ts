@@ -76,6 +76,7 @@ const FILES: Record<string, [string, string]> = {
   '/index.html': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
+  '/graph.js': ['graph.js', 'text/javascript; charset=utf-8'],
 }
 
 const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : {})
@@ -156,6 +157,10 @@ function isV3(db: DatabaseSync): boolean {
 const likeEscape = (q: string) => q.replace(/[\\%_]/g, (c) => '\\' + c)
 const marks = (n: number) => Array(n).fill('?').join(',')
 type Row = Record<string, unknown>
+/** Fetch one row past a cap, so a capped list can say it was cut. */
+function capped<T>(rows: T[], cap: number): { rows: T[]; cut: boolean } {
+  return rows.length > cap ? { rows: rows.slice(0, cap), cut: true } : { rows, cut: false }
+}
 const NODE_COLS = `id, kind, substr(text, 1, ${TEXT_CAP}) AS text, strength, valence, archived, created_at AS createdAt, archived_at AS archivedAt, source_wake AS sourceWake`
 
 export type Origin = { node: Row; wake: Row | null; sources: Origin[] }
@@ -332,23 +337,28 @@ export function startWeb(o: WebOptions): Promise<Web> {
       }
       const rows = db.prepare(
         `SELECT ${NODE_COLS} FROM nodes ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY strength DESC, id LIMIT ?`,
-      ).all(...args, limit) as Row[]
-      const nodes: Row[] = rows.map((n) => ({ ...n, archived: n.archived === 1 && (at === null || n.archivedAt === null || (n.archivedAt as number) <= at) }))
+      ).all(...args, limit + 1) as Row[]
+      const truncated: Record<string, true> = {}
+      const nc = capped(rows, limit)
+      if (nc.cut) truncated.nodes = true
+      const nodes: Row[] = nc.rows.map((n) => ({ ...n, archived: n.archived === 1 && (at === null || n.archivedAt === null || (n.archivedAt as number) <= at) }))
       const ids = nodes.map((n) => n.id as number)
       let links: Row[] = []
       if (ids.length) {
         const lw = ['l.from_node IN (' + marks(ids.length) + ')', 'l.to_node IN (' + marks(ids.length) + ')']
         const la: number[] = [...ids, ...ids]
         if (at !== null) { lw.push('(l.created_at IS NULL OR l.created_at <= ?)'); la.push(at) }
-        links = (db.prepare(
+        const lc = capped(db.prepare(
           `SELECT l.from_node AS "from", l.to_node AS "to", l.kind, l.weight, l.archived, l.archived_at AS archivedAt FROM links l WHERE ${lw.join(' AND ')} ORDER BY l.weight DESC LIMIT ?`,
-        ).all(...la, MAX_GRAPH_LINKS) as Row[]).map((l) => ({
+        ).all(...la, MAX_GRAPH_LINKS + 1) as Row[], MAX_GRAPH_LINKS)
+        if (lc.cut) truncated.links = true
+        links = lc.rows.map((l) => ({
           from: l.from, to: l.to, kind: l.kind, weight: l.weight,
           archived: l.archived === 1 && (at === null || l.archivedAt === null || (l.archivedAt as number) <= at),
         }))
       }
       const range = db.prepare('SELECT min(created_at) AS first, max(created_at) AS last FROM nodes').get() as Row
-      return { range: { first: range.first ?? null, last: range.last ?? null }, nodes, links }
+      return { range: { first: range.first ?? null, last: range.last ?? null }, nodes, links, truncated }
     })
     return r ? { brain: 'ok', ...r } : { brain: 'unavailable' }
   }
@@ -377,9 +387,10 @@ export function startWeb(o: WebOptions): Promise<Web> {
         return out
       }
       const root = walk(node, 0)
-      const revisions = db.prepare('SELECT before, after, why, at, source_wake AS sourceWake FROM revisions WHERE node_id = ? ORDER BY at, id LIMIT ?').all(id, LIST_CAP)
-      const changes = (db.prepare("SELECT at, wake_id AS wakeId, action, detail FROM changes WHERE subject = 'node' AND subject_id = ? ORDER BY at, id LIMIT ?").all(String(id), LIST_CAP) as Row[])
-        .map((c) => ({ ...c, detail: parseJson(c.detail as string | null) }))
+      // keep the newest, shown oldest first
+      const revisions = db.prepare('SELECT before, after, why, at, source_wake AS sourceWake FROM revisions WHERE node_id = ? ORDER BY at DESC, id DESC LIMIT ?').all(id, LIST_CAP).reverse()
+      const changes = (db.prepare("SELECT at, wake_id AS wakeId, action, detail FROM changes WHERE subject = 'node' AND subject_id = ? ORDER BY at DESC, id DESC LIMIT ?").all(String(id), LIST_CAP) as Row[])
+        .reverse().map((c) => ({ ...c, detail: parseJson(c.detail as string | null) }))
       const wakeEpisodes = root.sources.length === 0 && node.kind !== 'episode' && typeof node.sourceWake === 'number'
         ? db.prepare(`SELECT ${NODE_COLS} FROM nodes WHERE kind = 'episode' AND source_wake = ? ORDER BY id LIMIT ?`).all(node.sourceWake, ORIGIN_FANOUT)
         : []
@@ -393,21 +404,31 @@ export function startWeb(o: WebOptions): Promise<Web> {
   function selfView() {
     const r = brain((db) => {
       if (!isV3(db)) return null
-      const identity = db.prepare('SELECT version, text, created_at AS createdAt, source_wake AS sourceWake FROM identity ORDER BY version DESC LIMIT ?').all(LIST_CAP)
-      const beliefs = db.prepare(`SELECT ${NODE_COLS} FROM nodes WHERE kind = 'belief' ORDER BY strength DESC, id LIMIT ?`).all(LIST_CAP) as Row[]
+      const truncated: Record<string, true> = {}
+      const cap = <T>(name: string, rows: T[], n: number): T[] => { const c = capped(rows, n); if (c.cut) truncated[name] = true; return c.rows }
+      const identity = cap('identity', db.prepare('SELECT version, text, created_at AS createdAt, source_wake AS sourceWake FROM identity ORDER BY version DESC LIMIT ?').all(LIST_CAP + 1), LIST_CAP)
+      const beliefs = cap('beliefs', db.prepare(`SELECT ${NODE_COLS} FROM nodes WHERE kind = 'belief' ORDER BY strength DESC, id LIMIT ?`).all(LIST_CAP + 1) as Row[], LIST_CAP)
       const revs = new Map<number, Row[]>()
-      if (beliefs.length) {
-        const q = db.prepare(`SELECT node_id AS nodeId, before, after, why, at, source_wake AS sourceWake FROM revisions WHERE node_id IN (${marks(beliefs.length)}) ORDER BY at, id`)
+      const cutRevs = new Set<number>()
+      if (beliefs.length) { // newest first, so each belief keeps its latest LIST_CAP, then shown oldest first
+        const q = db.prepare(`SELECT node_id AS nodeId, before, after, why, at, source_wake AS sourceWake FROM revisions WHERE node_id IN (${marks(beliefs.length)}) ORDER BY at DESC, id DESC`)
         for (const v of q.all(...beliefs.map((b) => b.id as number)) as Row[]) {
           const list = revs.get(v.nodeId as number) ?? []
-          if (list.length < LIST_CAP) { list.push(v); revs.set(v.nodeId as number, list) }
+          if (list.length < LIST_CAP) { list.push(v); revs.set(v.nodeId as number, list) } else cutRevs.add(v.nodeId as number)
         }
       }
-      const goals = db.prepare(
+      const goals = cap('goals', db.prepare(
         'SELECT id, text, status, reason, notes, created_at AS createdAt, updated_at AS updatedAt, source_wake AS sourceWake FROM goals ORDER BY id DESC LIMIT ?',
-      ).all(LIST_CAP * 2)
-      const mood = (db.prepare('SELECT at, label, valence, arousal, note FROM mood ORDER BY at DESC, id DESC LIMIT ?').all(MOOD_ROWS) as Row[]).reverse()
-      return { identity, beliefs: beliefs.map((b) => ({ ...b, revisions: revs.get(b.id as number) ?? [] })), goals, mood }
+      ).all(LIST_CAP * 2 + 1), LIST_CAP * 2)
+      const mood = cap('mood', db.prepare('SELECT at, label, valence, arousal, note FROM mood ORDER BY at DESC, id DESC LIMIT ?').all(MOOD_ROWS + 1) as Row[], MOOD_ROWS).reverse()
+      return {
+        identity,
+        beliefs: beliefs.map((b) => {
+          const id = b.id as number
+          return { ...b, revisions: (revs.get(id) ?? []).reverse(), ...(cutRevs.has(id) ? { revisionsTruncated: true } : {}) }
+        }),
+        goals, mood, truncated,
+      }
     })
     return r ? { brain: 'ok', ...r } : { brain: 'unavailable' }
   }

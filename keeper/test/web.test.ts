@@ -326,7 +326,7 @@ test('a derived_from cycle ends', async () => {
     const count = (o: any): number => 1 + o.sources.reduce((n: number, s: any) => n + count(s), 0)
     const a = await json(w, '/api/brain/nodes/1/origin', cookie)
     assert.equal(a.node.id, 1)
-    assert.ok(count(a) <= 3, 'two-cycle visits each node once')
+    assert.equal(count(a), 2, 'two-cycle visits each node once')
     const b = await json(w, '/api/brain/nodes/3/origin', cookie)
     assert.deepEqual(b.sources, [])
   } finally { await w.close() }
@@ -416,6 +416,7 @@ test('a brain of 2000 nodes returns at most 300, strongest first', async () => {
     const cookie = await login(w)
     const b = await json(w, '/api/brain', cookie)
     assert.equal(b.nodes.length, 300)
+    assert.deepEqual(b.truncated, { nodes: true })
     assert.ok(b.nodes.every((n: any, i: number) => i === 0 || b.nodes[i - 1].strength >= n.strength))
     assert.ok(b.nodes[299].strength >= 0.85)
     assert.equal((await json(w, '/api/brain?limit=10', cookie)).nodes.length, 10)
@@ -475,6 +476,7 @@ test('self returns at most the last 500 moods', async () => {
     const s = await json(w, '/api/self', await login(w))
     assert.equal(s.mood.length, 500)
     assert.equal(s.mood[499].at, T0 + 599)
+    assert.equal(s.truncated.mood, true)
   } finally { await w.close() }
 })
 
@@ -493,5 +495,30 @@ test('wakes include a sleep\'s status and error, and a wake\'s kind', async () =
     assert.deepEqual(by(4).sleep, { status: 'applied', error: null, applied: { merges: 1, beliefs: 1, revisions: 1 } })
     assert.equal(by(3).kind, 'wake')
     assert.equal(by(3).sleep, null)
+  } finally { await w.close() }
+})
+
+test('capped revision and change lists keep the newest, oldest first, and say they were cut', async () => {
+  const w = await makeWorld()
+  try {
+    const db = w.brain()
+    db.exec('BEGIN')
+    for (let i = 0; i < 150; i++) {
+      db.prepare("INSERT INTO revisions (node_id, before, after, why, at, source_wake) VALUES (5, 'a', 'b', ?, ?, 4)").run(`r${i}`, T0 + i)
+      db.prepare("INSERT INTO changes (at, wake_id, subject, subject_id, action, detail) VALUES (?, 4, 'node', '5', ?, NULL)").run(T0 + i, `c${i}`)
+    }
+    db.exec('COMMIT'); db.close()
+    const cookie = await login(w)
+    const o = await json(w, '/api/brain/nodes/5/origin', cookie)
+    assert.equal(o.revisions.length, 100)
+    assert.equal(o.revisions[0].why, 'r50'); assert.equal(o.revisions[99].why, 'r149')
+    assert.equal(o.changes.length, 100)
+    assert.equal(o.changes[0].action, 'c50'); assert.equal(o.changes[99].action, 'c149')
+    const s = await json(w, '/api/self', cookie)
+    assert.equal(s.beliefs[0].revisions.length, 100)
+    assert.equal(s.beliefs[0].revisions[0].why, 'r50'); assert.equal(s.beliefs[0].revisions[99].why, 'r149')
+    assert.equal(s.beliefs[0].revisionsTruncated, true)
+    assert.deepEqual(s.truncated, {})
+    assert.deepEqual((await json(w, '/api/brain', cookie)).truncated, {})
   } finally { await w.close() }
 })
