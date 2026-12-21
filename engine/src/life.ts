@@ -14,6 +14,8 @@ import { activeWindow } from "./schedule.ts";
 import type { EnergyState, Usage } from "./energy.ts";
 import { BIRTH } from "./birth.ts";
 import { SYSTEM, buildPrompt } from "./context.ts";
+import type { LifeFacts } from "./context.ts";
+import { accountNames } from "./accounts.ts";
 import { decay } from "./forget.ts";
 import { SLEEP_SYSTEM, applySleep, dreamFragments, gatherMaterial, parseSleep, sleepDue, sleepPrompt } from "./sleep.ts";
 import type { Material } from "./sleep.ts";
@@ -65,6 +67,23 @@ function readUsage(raw: string | null): Usage {
   }
 }
 
+function readAt(file: string): number | null {
+  try {
+    const at: unknown = JSON.parse(fs.readFileSync(file, "utf8"))?.at;
+    return typeof at === "number" && Number.isFinite(at) ? at : null;
+  } catch {
+    return null;
+  }
+}
+
+function isFile(file: string): boolean {
+  try {
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
 function readText(file: string): string | null {
   const v: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
   const t = v && typeof v === "object" ? (v as Record<string, unknown>).text : undefined;
@@ -100,9 +119,10 @@ export class Life {
     const { brain, clock, journal } = this.d;
     const now = clock.now();
     // a start the last wake asked for; the request is used up here so it can never fire twice
-    if (brain.state("restartAsked")) {
+    if (brain.state("restartAsked") || brain.state("restarting")) {
       this.started.cause = "asked";
       brain.setState("restartAsked", "");
+      brain.setState("restarting", "");
     }
     journal.write("engine-start", null, { version: this.started.version, cause: this.started.cause });
     const w = brain.openWake();
@@ -225,7 +245,7 @@ export class Life {
       const interrupted = last.status === "interrupted" && last.kind === "wake";
       const asleepMs = interrupted && this.outMs !== null ? this.outMs : now - (last.endedAt ?? last.startedAt);
       unreadIds = brain.unread().map((m) => m.id);
-      prompt = buildPrompt({ brain, body, energy, reason, now, asleepMs, interrupted, notice, wakeId: w.id });
+      prompt = buildPrompt({ brain, body, energy, reason, now, asleepMs, interrupted, notice, wakeId: w.id, life: this.lifeFacts(c, ctl, w.id) });
       fs.rmSync(noticeFile, { force: true });
       this.outMs = null;
     }
@@ -238,6 +258,19 @@ export class Life {
     const r: Running = { sleep: null, id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve() };
     this.running = r;
     r.done = this.live(r, { kind: "wake", wakeId: w.id, model, system: SYSTEM, prompt, cwd: c.homeDir });
+  }
+
+  private lifeFacts(c: Config, ctl: string, wakeId: number): LifeFacts {
+    const { brain } = this.d;
+    const fallback = brain.state("faceFallbackAt");
+    return {
+      faceCustom: isFile(path.join(c.faceDir, "index.html")),
+      faceFallbackAt: fallback ? num(fallback) : null,
+      engine: this.started,
+      rolledBackAt: readAt(path.join(ctl, "rollback.json")),
+      accounts: accountNames(c.accountsFile),
+      previousWakeAt: brain.lastWakes(2, "wake").find((x) => x.id !== wakeId)?.startedAt ?? null,
+    };
   }
 
   // a failure here never blocks a wake: it is journaled and counts as not due
@@ -464,7 +497,10 @@ export class Life {
     this.face(this.cantThink ? "cant-think" : "asleep", "");
     this.d.onWakeEnd?.(w);
     // only a wake that ended well restarts, and only once its results are kept
-    if (asked === String(r.id) && status === "rested") this.d.onRestart?.();
+    if (asked === String(r.id) && status === "rested") {
+      brain.setState("restarting", "1"); // read by the next start, so it knows why it started
+      this.d.onRestart?.();
+    }
   }
 
   // energy bookkeeping for the readings a wake or sleep saw

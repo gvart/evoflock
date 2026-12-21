@@ -6,6 +6,7 @@ import { systemClock } from "./clock.ts";
 import { loadConfig } from "./config.ts";
 import { openBrainDb } from "./db.ts";
 import { openJournal } from "./journal.ts";
+import { accountSecrets } from "./accounts.ts";
 import { Brain } from "./brain.ts";
 import type { Wake } from "./brain.ts";
 import { claudeAdapter } from "./adapter/claude.ts";
@@ -22,7 +23,7 @@ const clock = systemClock;
 
 fs.mkdirSync(path.join(dataDir, "control", "inbox"), { recursive: true });
 const config = () => loadConfig(dataDir, process.env);
-const journal = openJournal(dataDir, clock);
+const journal = openJournal(dataDir, clock, accountSecrets(config().accountsFile));
 const brain = new Brain(openBrainDb(dataDir, clock), clock, journal);
 
 // a short scripted wake, so the face can run without a model

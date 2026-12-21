@@ -13,6 +13,7 @@ import { energyLevel } from "./energy.ts";
 import { activeWindow } from "./schedule.ts";
 import type { Usage } from "./energy.ts";
 import { openJournal } from "./journal.ts";
+import { accountSecrets } from "./accounts.ts";
 
 const MIN = 60_000;
 const kinds = ["episode", "belief", "preference", "person", "project", "skill", "question", "self"] as const;
@@ -160,6 +161,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.met
     console.error("CREATURE_DATA and CREATURE_WAKE_ID are required");
     process.exit(1);
   }
-  const brain = new Brain(openBrainDb(dataDir, systemClock), systemClock, openJournal(dataDir, systemClock));
-  await selfTools(brain, loadConfig(dataDir, process.env), systemClock, wakeId).connect(new StdioServerTransport());
+  const config = loadConfig(dataDir, process.env);
+  const brain = new Brain(openBrainDb(dataDir, systemClock), systemClock, openJournal(dataDir, systemClock, accountSecrets(config.accountsFile)));
+  await selfTools(brain, config, systemClock, wakeId).connect(new StdioServerTransport());
 }

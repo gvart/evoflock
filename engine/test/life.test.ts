@@ -27,14 +27,14 @@ const BODY: Body = { memoryMb: 4096, diskFreeMb: 20_000, cpus: 4, screens: [], t
 type Script = (req: WakeRequest) => ModelEvent[] | Promise<ModelEvent[]>;
 
 // every life test runs on UTC, whatever the machine's zone
-function setup(adapterOrScripts: ModelAdapter | Script[], limits?: object, onWakeEnd?: (w: import("../src/brain.ts").Wake) => void, onRestart?: () => void) {
+function setup(adapterOrScripts: ModelAdapter | Script[], limits?: object, onWakeEnd?: (w: import("../src/brain.ts").Wake) => void, onRestart?: () => void, secrets?: () => string[]) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "life-"));
   fs.mkdirSync(path.join(dir, "control", "inbox"), { recursive: true });
   // the working folder is kept out of the real home during tests
   fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ homeDir: fs.mkdtempSync(path.join(os.tmpdir(), "life-home-")), timeZone: "UTC" }));
   if (limits) fs.writeFileSync(path.join(dir, "control", "limits.json"), JSON.stringify(limits));
   const clock = fakeClock(START);
-  const journal = openJournal(dir, clock);
+  const journal = openJournal(dir, clock, secrets);
   const brain = new Brain(openBrainDb(dir, clock), clock, journal);
   const inner = Array.isArray(adapterOrScripts) ? fakeAdapter(adapterOrScripts) : adapterOrScripts;
   const requests: WakeRequest[] = [];
@@ -992,4 +992,37 @@ test("a start after an asked restart has cause asked, and the next start has cau
   assert.equal(b.engineStart().cause, "other");
   const starts = s.entries().filter((e) => e.type === "engine-start");
   assert.deepEqual(starts.map((e) => e.payload.cause), ["asked", "other"]);
+});
+
+test("a secret in a tool result is written as [secret], including its JSON-escaped form", async () => {
+  const secret = 'pa"ss\\word';
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([
+    (r) => [
+      { type: "tool_result", id: "1", output: `x`.repeat(50_000) + secret + " and " + JSON.stringify({ k: secret }), isError: false },
+      ...(rests(h.s!.brain, h.s!.clock, 30)(r) as ModelEvent[]),
+    ],
+  ], undefined, undefined, undefined, () => [secret]));
+  await s.step();
+  const raw = fs.readdirSync(path.join(s.dir, "journal")).map((f) => fs.readFileSync(path.join(s.dir, "journal", f), "utf8")).join("");
+  assert.ok(raw.includes("[secret]"));
+  assert.ok(!raw.includes(secret));
+  assert.ok(!raw.includes(JSON.stringify(secret).slice(1, -1)));
+  assert.ok(!raw.includes(JSON.stringify(JSON.stringify(secret)).slice(1, -1)));
+});
+
+test("after an asked restart the next prompt says it started again because you asked", async () => {
+  let restarted = false;
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => asksRestart(h.s!.brain, h.s!.clock)(r)], undefined, undefined, () => (restarted = true)));
+  await s.step();
+  assert.ok(restarted);
+  const next = s.newLife({ version: "abc1234", startedAt: s.clock.now() });
+  next.recover();
+  s.clock.advance(31 * MIN);
+  await next.tick();
+  await next.settled();
+  const prompts = s.entries().filter((e) => e.type === "prompt");
+  assert.ok(prompts.at(-1)!.payload.prompt.includes("Your engine: version abc1234, running since"));
+  assert.ok(prompts.at(-1)!.payload.prompt.includes("It started again because you asked."));
 });
