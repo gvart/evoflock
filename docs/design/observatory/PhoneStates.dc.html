@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Phone · Now, every state</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#080A0E}
+</style>
+</helmet>
+<div style="width:2190px;height:1990px;box-sizing:border-box;padding:40px;background:#080A0E;color:#F5F2EA;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;display:flex;flex-direction:column;gap:24px">
+  <div style="display:flex;align-items:baseline;gap:20px">
+    <h2 style="margin:0;font-size:30px;font-weight:650">Now — every state</h2>
+    <span style="font-size:17px;color:#C5CACD">The verdict always comes first. Missing data fades in place; everything else stays live.</span>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;gap:40px">
+    <div style="display:flex;flex-direction:column;gap:12px"><span style="font-size:16px;font-weight:600;color:#C5CACD">Asleep · the app dims with it</span><dc-import name="NowPhone" variant="asleep" show-away="{{ false }}" hint-size="390px,844px"></dc-import></div>
+    <div style="display:flex;flex-direction:column;gap:12px"><span style="font-size:16px;font-weight:600;color:#C5CACD">Long sleep · dreaming</span><dc-import name="NowPhone" variant="longsleep" show-away="{{ false }}" hint-size="390px,844px"></dc-import></div>
+    <div style="display:flex;flex-direction:column;gap:12px"><span style="font-size:16px;font-weight:600;color:#C5CACD">Paused by you</span><dc-import name="NowPhone" variant="paused" show-away="{{ false }}" hint-size="390px,844px"></dc-import></div>
+    <div style="display:flex;flex-direction:column;gap:12px"><span style="font-size:16px;font-weight:600;color:#C5CACD">First day · no name yet</span><dc-import name="NowPhone" variant="firstday" show-away="{{ false }}" hint-size="390px,844px"></dc-import></div>
+    <div style="display:flex;flex-direction:column;gap:12px"><span style="font-size:16px;font-weight:600;color:#C5CACD">Light theme</span><dc-import name="NowPhone" variant="awake" theme="light" show-away="{{ false }}" hint-size="390px,844px"></dc-import></div>
+    <div style="display:flex;flex-direction:column;gap:12px"><span style="font-size:16px;font-weight:600;color:#C5CACD">Needs attention</span><dc-import name="NowPhone" variant="attention" show-away="{{ false }}" hint-size="390px,844px"></dc-import></div>
+    <div style="display:flex;flex-direction:column;gap:12px"><span style="font-size:16px;font-weight:600;color:#C5CACD">Stopped · not by you</span><dc-import name="NowPhone" variant="stopped" show-away="{{ false }}" hint-size="390px,844px"></dc-import></div>
+    <div style="display:flex;flex-direction:column;gap:12px"><span style="font-size:16px;font-weight:600;color:#C5CACD">Error · brain unreadable</span><dc-import name="NowPhone" variant="error" show-away="{{ false }}" hint-size="390px,844px"></dc-import></div>
+    <div style="display:flex;flex-direction:column;gap:12px"><span style="font-size:16px;font-weight:600;color:#C5CACD">Loading</span><dc-import name="NowPhone" variant="loading" show-away="{{ false }}" hint-size="390px,844px"></dc-import></div>
+    <div style="display:flex;flex-direction:column;gap:12px"><span style="font-size:16px;font-weight:600;color:#C5CACD">Login</span><dc-import name="NowPhone" variant="login" show-away="{{ false }}" hint-size="390px,844px"></dc-import></div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":2190,"height":1990}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

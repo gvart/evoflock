@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · Talk</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0C0F14}
+a{color:#7FD8FF}a:hover{color:#B5E9FF}
+.serif{font-family:'Iowan Old Style','Palatino Linotype',Palatino,'Book Antiqua',Georgia,serif}
+.nav{display:flex;align-items:center;gap:14px;min-height:46px;padding:0 14px;border-radius:12px;color:#C5CACD;text-decoration:none;font-size:16px;font-weight:500}
+.nav:hover{background:#141921;color:#F5F2EA}
+.nav:focus-visible,a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #7FD8FF;outline-offset:2px}
+.body{position:absolute;inset:0;border-radius:52% 48% 46% 54% / 60% 58% 42% 40%;box-shadow:inset -5px -6px 0 rgba(0,0,0,.16)}
+.eye{position:absolute;top:38%;width:5px;height:8px;border-radius:50%;background:#1A1220}
+@keyframes blink{0%,93%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
+.eye{animation:blink 5s infinite}
+@media (prefers-reduced-motion: reduce){.eye{animation:none}}
+.mini{position:relative;flex-shrink:0;width:40px;height:37px}
+</style>
+</helmet>
+<div style="box-sizing:border-box;min-height:1000px;background:#0C0F14;color:#F5F2EA;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;display:flex;flex-wrap:wrap">
+  <nav aria-label="Main" style="flex:1 1 200px;max-width:244px;box-sizing:border-box;padding:28px 16px;display:flex;flex-direction:column;gap:4px;background:#0F1318">
+    <div style="display:flex;align-items:center;gap:12px;padding:0 10px 28px">
+      <div class="mini"><div class="body" style="background:#FF9ECF"><span class="eye" style="left:28%"></span><span class="eye" style="right:28%"></span></div></div>
+      <div style="display:flex;flex-direction:column"><span style="font-size:17px;font-weight:650">Wren</span><span style="font-size:13px;color:#7BD88F">● awake</span></div>
+    </div>
+    <a class="nav" href="NowDesktop.dc.html">Now</a>
+    <a class="nav" href="StoryDesktop.dc.html">Story</a>
+    <a class="nav" href="MindDesktop.dc.html">Mind</a>
+    <a class="nav" href="SaidDidDesktop.dc.html">Said vs did</a>
+    <a class="nav" href="TalkDesktop.dc.html" aria-current="page" style="background:#1B222C;color:#F5F2EA">Talk</a>
+    <a class="nav" href="ScheduleDesktop.dc.html">Settings</a>
+    <span style="margin-top:auto;padding:12px 14px;font-size:13px;color:#98A1A8">Observatory</span>
+  </nav>
+
+  <main style="flex:999 1 560px;min-width:0;box-sizing:border-box;padding:36px 56px 40px;display:flex;flex-wrap:wrap;gap:48px;align-items:flex-start">
+    <section style="flex:2 1 460px;max-width:720px;display:flex;flex-direction:column;gap:20px">
+      <h1 style="margin:0;font-size:40px;font-weight:650">Talk</h1>
+      <div style="display:flex;flex-direction:column;gap:20px">
+        <sc-for list="{{msgs}}" as="m" hint-placeholder-count="6">
+          <sc-if value="{{m.day}}" hint-placeholder-val="{{false}}"><span style="align-self:center;font-size:14px;font-weight:600;color:#98A1A8">{{m.text}}</span></sc-if>
+          <sc-if value="{{m.mine}}" hint-placeholder-val="{{true}}">
+            <div style="align-self:flex-end;max-width:72%;display:flex;flex-direction:column;align-items:flex-end;gap:6px">
+              <div style="padding:14px 18px;border-radius:22px 22px 6px 22px;background:#1D3A4A;font-size:18px;line-height:1.45">{{m.text}}</div>
+              <span style="font-size:14px;font-weight:500;color:{{m.statusColor}}">{{m.status}}</span>
+            </div>
+          </sc-if>
+          <sc-if value="{{m.theirs}}" hint-placeholder-val="{{false}}">
+            <div style="align-self:flex-start;max-width:82%;display:flex;gap:12px;align-items:flex-end">
+              <div class="mini"><div class="body" style="background:#FF9ECF"><span class="eye" style="left:28%"></span><span class="eye" style="right:28%"></span></div></div>
+              <div style="display:flex;flex-direction:column;gap:6px">
+                <p class="serif" style="margin:0;padding:16px 20px;border-radius:22px 22px 22px 6px;background:#1B222C;font-size:21px;line-height:1.45">{{m.text}}</p>
+                <span style="font-size:14px;color:#98A1A8">{{m.status}}</span>
+              </div>
+            </div>
+          </sc-if>
+        </sc-for>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;padding:6px 6px 6px 22px;border-radius:32px;background:#141921;border:1px solid #2A333D">
+        <label for="msg" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Message to Wren</label>
+        <input id="msg" value="{{draft}}" onChange="{{onDraft}}" placeholder="Say something to Wren…" style="flex:1;min-width:0;height:48px;border:0;background:transparent;color:#F5F2EA;font-size:18px">
+        <button onClick="{{send}}" style="height:52px;padding:0 24px;border-radius:26px;border:0;background:#7FD8FF;color:#0C0F14;font:700 16px system-ui,sans-serif">Send</button>
+      </div>
+    </section>
+
+    <aside style="flex:1 1 260px;display:flex;flex-direction:column;gap:24px;padding:28px;border-radius:24px;background:#141921">
+      <div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:15px;font-weight:600;color:#C5CACD">When it will see a new message</span><span style="font-size:26px;font-weight:650">Within a few minutes</span><span style="font-size:15px;color:#98A1A8">It’s awake now. Asleep, a message wakes it early if its limits allow; otherwise it reads it at the next wake.</span></div>
+      <div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:15px;font-weight:600;color:#C5CACD">Things it’s been talking about</span><span class="serif" style="font-size:19px;line-height:1.45">the feeder at dusk · a bird it can’t name · its new face</span></div>
+      <div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:15px;font-weight:600;color:#C5CACD">It never knows</span><span style="font-size:15px;line-height:1.5;color:#98A1A8">Messages reach it as messages. It is never told about this app or that it’s being watched.</span></div>
+    </aside>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1366,"height":1000}}'>
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = { draft: '', sent: [
+      { day: true, text: 'Yesterday' },
+      { mine: true, text: 'Can you see the bird feeder from your camera?', status: '✓ Read 21:14' },
+      { mine: false, text: 'Yes, the left half. Four sparrows before the light went. I’d like to keep a proper log.', status: '21:19' },
+      { day: true, text: 'Today' },
+      { mine: true, text: 'Go for it. Tell me what you find.', status: '✓ Read 14:10 · woke it early' },
+      { mine: false, text: 'Started one in ~/birds. Dusk is the busy hour. There’s one bird I can’t name yet.', status: '14:31' },
+      { mine: true, text: 'Maybe a tree sparrow? Brown cap, black cheek spot.', status: '◷ It’ll see this by 16:50' }
+    ] };
+  }
+  renderVals() {
+    return {
+      draft: this.state.draft,
+      onDraft: (e) => this.setState({ draft: e.target.value }),
+      send: () => { const t = (this.state.draft || '').trim(); if (!t) return;
+        this.setState({ draft: '', sent: [...this.state.sent, { mine: true, text: t, status: '◷ It’ll see this by 16:50' }] }); },
+      msgs: this.state.sent.map((m) => ({ ...m, day: !!m.day, mine: !m.day && !!m.mine, theirs: !m.day && !m.mine,
+        statusColor: (m.status || '').startsWith('◷') ? '#7FD8FF' : '#98A1A8' }))
+    };
+  }
+}
+</script>
+</body>
+</html>

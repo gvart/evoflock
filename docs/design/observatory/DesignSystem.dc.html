@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Observatory · Design system</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0C0F14}
+.serif{font-family:'Iowan Old Style','Palatino Linotype',Palatino,'Book Antiqua',Georgia,serif}
+.lbl{font-size:14px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#98A1A8}
+.sw{display:flex;flex-direction:column;gap:8px;font-size:14px;color:#C5CACD}
+.chip{height:64px;border-radius:16px}
+.body{position:absolute;inset:0;border-radius:52% 48% 46% 54% / 60% 58% 42% 40%;box-shadow:inset -9px -11px 0 rgba(0,0,0,.16),inset 7px 9px 0 rgba(255,255,255,.28)}
+.eye{position:absolute;top:40%;width:7px;height:11px;border-radius:50%;background:#1A1220}
+.shut{position:absolute;top:47%;width:11px;height:3px;border-radius:2px;background:#1A1220}
+@keyframes wob{0%,100%{border-radius:52% 48% 46% 54% / 60% 58% 42% 40%}50%{border-radius:47% 53% 52% 48% / 55% 62% 38% 45%}}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+@keyframes blink{0%,93%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
+.alive{animation:bob 4s ease-in-out infinite}.alive .body{animation:wob 7s ease-in-out infinite}.alive .eye{animation:blink 5s infinite}
+@media (prefers-reduced-motion: reduce){.alive,.alive .body,.alive .eye{animation:none}}
+.crt{position:relative;width:76px;height:70px}
+.mouth{position:absolute;left:50%;top:60%;width:13px;height:7px;margin-left:-6.5px;border:2.5px solid #1A1220;border-top:0;border-radius:0 0 9px 9px;box-sizing:border-box}
+.mood{display:flex;flex-direction:column;align-items:center;gap:12px;font-size:15px;color:#C5CACD}
+</style>
+</helmet>
+<div style="width:1366px;height:1760px;box-sizing:border-box;padding:64px 72px;background:#0C0F14;color:#F5F2EA;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;display:flex;flex-direction:column;gap:52px">
+  <div style="display:flex;justify-content:space-between;gap:48px;align-items:flex-end">
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <span class="lbl">Design system</span>
+      <h1 style="margin:0;font-size:56px;font-weight:650;letter-spacing:-.02em">Night window</h1>
+      <p class="serif" style="margin:0;font-size:24px;line-height:1.4;color:#C5CACD;max-width:640px">Looking at a small creature through a window at night. Dark and quiet around it, so it can glow.</p>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:12px;font-size:17px;line-height:1.4;max-width:420px">
+      <span><b style="font-weight:650">1 · The creature is the hero.</b> <span style="color:#C5CACD">Numbers support, never lead.</span></span>
+      <span><b style="font-weight:650">2 · Say it in a sentence.</b> <span style="color:#C5CACD">“Wren is asleep · wakes 18:10”, not a table.</span></span>
+      <span><b style="font-weight:650">3 · A colour means one thing.</b> <span style="color:#C5CACD">Cyan = Wren’s activity. Green, amber, red = status, always with an icon.</span></span>
+    </div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:64px">
+    <div style="display:flex;flex-direction:column;gap:20px">
+      <span class="lbl">Colour</span>
+      <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px">
+        <div class="sw"><div class="chip" style="background:#0C0F14;box-shadow:inset 0 0 0 1px #2A333D"></div>Night #0C0F14</div>
+        <div class="sw"><div class="chip" style="background:#141921"></div>Surface #141921</div>
+        <div class="sw"><div class="chip" style="background:#1B222C"></div>Raised #1B222C</div>
+        <div class="sw"><div class="chip" style="background:#7FD8FF"></div>Activity #7FD8FF</div>
+        <div class="sw"><div class="chip" style="background:#F5F2EA"></div>Text #F5F2EA</div>
+        <div class="sw"><div class="chip" style="background:#C5CACD"></div>Text 2 #C5CACD</div>
+        <div class="sw"><div class="chip" style="background:#98A1A8"></div>Text 3 #98A1A8</div>
+        <div class="sw"><div class="chip" style="background:#3F4C82"></div>Sleep #3F4C82</div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px">
+        <div style="display:flex;align-items:center;gap:10px;padding:14px 16px;border-radius:14px;background:#16301F;color:#7BD88F;font-size:16px;font-weight:600"><svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="9" cy="9" r="7.5"></circle><path d="M5.5 9.2l2.3 2.3 4.7-4.8"></path></svg>OK</div>
+        <div style="display:flex;align-items:center;gap:10px;padding:14px 16px;border-radius:14px;background:#2A2112;color:#FFB547;font-size:16px;font-weight:600"><svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M9 2l7.5 13h-15z"></path><path d="M9 7v3.5M9 12.6v.4"></path></svg>Look soon</div>
+        <div style="display:flex;align-items:center;gap:10px;padding:14px 16px;border-radius:14px;background:#2A1416;color:#FF6E6E;font-size:16px;font-weight:600"><svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 1.5h6L16.5 6v6L12 16.5H6L1.5 12V6z"></path><path d="M9 5.5v4M9 12.2v.4"></path></svg>Needs you</div>
+      </div>
+      <span style="font-size:15px;color:#98A1A8">All text pairs reach 4.5:1 or more on Night and Surface; Text 3 is 6:1.</span>
+      <div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:#F4F1EA;color:#1A1D22">
+        <span style="font-size:14px;font-weight:700">Light theme</span>
+        <span style="width:30px;height:30px;border-radius:8px;background:#FFFFFF;box-shadow:inset 0 0 0 1px #DDD6C8"></span>
+        <span style="width:30px;height:30px;border-radius:8px;background:#E9E4D8"></span>
+        <span style="width:30px;height:30px;border-radius:8px;background:#1A1D22"></span>
+        <span style="width:30px;height:30px;border-radius:8px;background:#076C9A"></span>
+        <span style="font-size:13px;color:#474D55">paper, darker activity blue, same layout</span>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:20px">
+      <span class="lbl">Type · system fonts only</span>
+      <div style="display:flex;flex-direction:column;gap:14px">
+        <div style="display:flex;align-items:baseline;gap:20px"><span style="width:90px;flex-shrink:0;font-size:13px;color:#98A1A8">Hero 52</span><span style="font-size:52px;font-weight:650;letter-spacing:-.02em;line-height:1">Wren is awake</span></div>
+        <div style="display:flex;align-items:baseline;gap:20px"><span style="width:90px;flex-shrink:0;font-size:13px;color:#98A1A8">Title 30</span><span style="font-size:30px;font-weight:650">All well.</span></div>
+        <div style="display:flex;align-items:baseline;gap:20px"><span style="width:90px;flex-shrink:0;font-size:13px;color:#98A1A8">Heading 21</span><span style="font-size:21px;font-weight:650">Energy</span></div>
+        <div style="display:flex;align-items:baseline;gap:20px"><span style="width:90px;flex-shrink:0;font-size:13px;color:#98A1A8">Body 17</span><span style="font-size:17px">Back to sleep by 16:55, next wake 18:10.</span></div>
+        <div style="display:flex;align-items:baseline;gap:20px"><span style="width:90px;flex-shrink:0;font-size:13px;color:#98A1A8">Small 14</span><span style="font-size:14px;color:#C5CACD">Refills at 18:00 — the smallest size used</span></div>
+        <div style="display:flex;align-items:baseline;gap:20px"><span style="width:90px;flex-shrink:0;font-size:13px;color:#98A1A8">Its voice</span><span class="serif" style="font-size:26px;line-height:1.35">“Dusk again. Three sparrows, and one I don’t know yet.”</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:64px">
+    <div style="display:flex;flex-direction:column;gap:22px">
+      <span class="lbl">The creature · mood tints only this</span>
+      <div style="display:flex;justify-content:space-between;align-items:flex-end;padding:36px 32px;border-radius:28px;background:#10141B">
+        <div class="mood"><div class="crt alive"><div class="body" style="background:#FF9ECF"><span class="eye" style="left:30%"></span><span class="eye" style="right:30%"></span><span class="mouth"></span></div></div><span class="serif" style="font-size:18px;font-style:italic;color:#F5F2EA">curious</span>pleasant · lively</div>
+        <div class="mood"><div class="crt alive"><div class="body" style="background:#C4A8FF"><span class="eye" style="left:30%"></span><span class="eye" style="right:30%"></span><span class="mouth"></span></div></div><span class="serif" style="font-size:18px;font-style:italic;color:#F5F2EA">content</span>pleasant · calm</div>
+        <div class="mood"><div class="crt alive"><div class="body" style="background:#8FA0C0"><span class="eye" style="left:30%;height:8px"></span><span class="eye" style="right:30%;height:8px"></span></div></div><span class="serif" style="font-size:18px;font-style:italic;color:#F5F2EA">low</span>unpleasant · calm</div>
+        <div class="mood"><div class="crt alive"><div class="body" style="background:#D6AE9A"><span class="eye" style="left:30%"></span><span class="eye" style="right:30%"></span><span class="mouth"></span></div></div><span class="serif" style="font-size:18px;font-style:italic;color:#F5F2EA">restless</span>unpleasant · lively</div>
+        <div class="mood"><div class="crt"><div class="body" style="background:#C4A8FF;opacity:.8"><span class="shut" style="left:24%"></span><span class="shut" style="right:24%"></span></div></div><span class="serif" style="font-size:18px;font-style:italic;color:#F5F2EA">asleep</span>still, eyes shut</div>
+      </div>
+      <span style="font-size:16px;line-height:1.5;color:#C5CACD">Awake: it bobs, its outline wobbles and it blinks every few seconds. Asleep: still. Reduced motion: still always.</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:22px">
+      <span class="lbl">The day dial</span>
+      <div style="display:flex;gap:32px;align-items:center">
+        <svg viewBox="0 0 320 320" width="250" height="250" role="img" aria-label="Example day dial">
+          <circle cx="160" cy="160" r="136" fill="none" stroke="#1B222C" stroke-width="16"></circle>
+          <g fill="none" stroke="#7FD8FF" stroke-linecap="round" opacity=".35"><path d="M216.0 257.0A112 112 0 0 1 48.0 160.0" stroke-width="7"></path><path d="M48.0 160.0A112 112 0 0 1 202.9 56.5" stroke-width="3.5"></path></g>
+          <path d="M212.0 34.4A136 136 0 0 1 280.6 97.2" fill="none" stroke="#3F4C82" stroke-width="16" stroke-linecap="round"></path>
+          <g fill="none" stroke="#7FD8FF" stroke-width="16" stroke-linecap="round"><path d="M225.4 279.2A136 136 0 0 1 219.1 282.5"></path><path d="M136.4 293.9A136 136 0 0 1 124.8 291.4"></path><path d="M86.9 274.7A136 136 0 0 1 74.9 266.1"></path><path d="M42.8 229.0A136 136 0 0 1 32.0 206.0"></path></g>
+          <circle cx="24.1" cy="154.1" r="7" fill="#0C0F14" stroke="#F5F2EA" stroke-width="2.5"></circle>
+          <circle cx="32" cy="206" r="8" fill="#F5F2EA"></circle>
+          <g font-family="system-ui,sans-serif" font-size="14" font-weight="600" fill="#98A1A8" text-anchor="middle"><text x="160" y="50">00</text><text x="274" y="165">06</text><text x="160" y="284">12</text><text x="48" y="165">18</text></g>
+        </svg>
+        <div style="display:flex;flex-direction:column;gap:14px;font-size:17px">
+          <span style="display:flex;align-items:center;gap:12px"><span style="width:28px;height:10px;border-radius:5px;background:#7FD8FF"></span>a wake</span>
+          <span style="display:flex;align-items:center;gap:12px"><span style="width:28px;height:10px;border-radius:5px;background:#3F4C82"></span>the long sleep</span>
+          <span style="display:flex;align-items:center;gap:12px"><span style="width:28px;height:5px;border-radius:3px;background:#7FD8FF;opacity:.5"></span>allowed by the schedule (thicker = more)</span>
+          <span style="display:flex;align-items:center;gap:12px"><span style="width:14px;height:14px;margin:0 7px;border-radius:50%;background:#F5F2EA"></span>now</span>
+          <span style="display:flex;align-items:center;gap:12px"><span style="width:10px;height:10px;margin:0 7px;border-radius:50%;border:2.5px solid #F5F2EA"></span>next wake</span>
+          <span style="font-size:15px;color:#98A1A8;max-width:260px">Midnight at the top, clockwise like a clock. The creature sits in the middle.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:22px">
+    <span class="lbl">Components</span>
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px">
+      <div style="display:flex;flex-direction:column;gap:18px">
+        <span style="font-size:15px;color:#98A1A8">Verdict — a sentence, not a badge</span>
+        <div style="display:flex;align-items:center;gap:10px"><svg width="26" height="26" viewBox="0 0 18 18" fill="none" stroke="#7BD88F" stroke-width="1.8" aria-hidden="true"><circle cx="9" cy="9" r="7.5"></circle><path d="M5.5 9.2l2.3 2.3 4.7-4.8"></path></svg><span style="font-size:26px;font-weight:650;color:#7BD88F">All well.</span></div>
+        <div style="display:flex;flex-direction:column;gap:10px;padding:18px;border-radius:20px;background:#2A1416">
+          <span style="font-size:20px;font-weight:650;color:#FF6E6E">Needs you</span>
+          <span style="font-size:16px;line-height:1.45">Two things ran for hours while it slept and it never mentioned them.</span>
+          <span style="align-self:flex-start;display:inline-flex;align-items:center;height:44px;padding:0 18px;border-radius:12px;background:#FF6E6E;color:#0C0F14;font-size:16px;font-weight:650">See what happened</span>
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:18px">
+        <span style="font-size:15px;color:#98A1A8">Its words — a speech bubble</span>
+        <div style="position:relative;padding:20px 22px;border-radius:22px;background:#1B222C;margin-top:8px">
+          <span style="position:absolute;top:-9px;left:40px;width:18px;height:18px;transform:rotate(45deg);background:#1B222C;border-radius:3px"></span>
+          <p class="serif" style="position:relative;margin:0;font-size:21px;line-height:1.4">“Left the bird log half done. Next time: compare tonight with yesterday.”</p>
+          <span style="position:relative;display:block;margin-top:10px;font-size:14px;color:#98A1A8">its note to itself, 16:29</span>
+        </div>
+        <span style="font-size:15px;color:#98A1A8">Energy — bar plus a plain verdict</span>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <div style="display:flex;justify-content:space-between;font-size:16px"><span>This 5 hours</span><span style="color:#C5CACD">42% used</span></div>
+          <div style="position:relative;height:12px;border-radius:6px;background:#1B222C"><div style="width:42%;height:12px;border-radius:6px;background:#7FD8FF"></div><div style="position:absolute;left:55%;top:-4px;width:3px;height:20px;border-radius:2px;background:#F5F2EA"></div></div>
+          <span style="font-size:14px;color:#98A1A8">│ marks the steady pace · refills 18:00</span>
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:18px">
+        <span style="font-size:15px;color:#98A1A8">Actions — 48 px tall, words that say what happens</span>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button style="height:48px;padding:0 22px;border-radius:14px;border:0;background:#7FD8FF;color:#0C0F14;font:700 16px system-ui,sans-serif">Wake it now</button>
+          <button style="height:48px;padding:0 20px;border-radius:14px;border:1px solid #2F3945;background:transparent;color:#F5F2EA;font:500 16px system-ui,sans-serif">Pause</button>
+          <button style="height:48px;padding:0 20px;border-radius:14px;border:0;background:#FF6E6E;color:#0C0F14;font:700 16px system-ui,sans-serif">Restore</button>
+        </div>
+        <span style="font-size:15px;color:#98A1A8">Choices — plain words over numbers</span>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <span style="display:inline-flex;align-items:center;height:40px;padding:0 14px;border-radius:999px;background:#222A35;font-size:14px;font-weight:600">Sleep</span>
+          <span style="display:inline-flex;align-items:center;height:40px;padding:0 14px;border-radius:999px;background:#222A35;font-size:14px;font-weight:600">A little</span>
+          <span style="display:inline-flex;align-items:center;height:40px;padding:0 14px;border-radius:999px;background:#7FD8FF;color:#0C0F14;font-size:14px;font-weight:600">Some</span>
+          <span style="display:inline-flex;align-items:center;height:40px;padding:0 14px;border-radius:999px;background:#222A35;font-size:14px;font-weight:600">A lot</span>
+        </div>
+        <span style="font-size:15px;line-height:1.5;color:#C5CACD">Focus: 2 px cyan ring, 2 px gap. Touch targets 44 px or more. Status is never colour alone.</span>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1366,"height":1760}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
