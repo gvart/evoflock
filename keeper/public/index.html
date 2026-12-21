@@ -250,18 +250,24 @@
         <div><h2><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M6 1.5h6L16.5 6v6L12 16.5H6L1.5 12V6z"/><path d="M9 5.5v4M9 12.2v.4"/></svg><span id="sd-alarm-h"></span></h2><p id="sd-alarm-text"></p></div>
         <div class="row-actions"><button id="sd-pause" class="btn" type="button">Pause <span class="nm">Wren</span></button><button id="sd-reviewed" class="btn btn-dan" type="button">Mark as reviewed</button></div>
       </div>
-      <ul id="sd-levels" class="sd-levels"></ul>
+      <section class="sd-sum" aria-labelledby="sds-h">
+        <h2 id="sds-h" class="sr-only">In the last two weeks</h2>
+        <div id="sd-stack" class="sd-stack" role="img"></div>
+        <ul id="sd-levels" class="sd-legend"></ul>
+      </section>
       <section class="sd-week" aria-labelledby="sdw-h"><h2 id="sdw-h">This week</h2><ol id="sd-week" class="sd-ticks"></ol></section>
-      <section id="sd-pairs-sec" aria-label="What the Pi saw, and what it said" hidden>
-        <div class="sd-cols small t2" aria-hidden="true"><span>What the Pi saw</span><span>What <span class="nm">Wren</span> said about it</span></div>
+      <section id="sd-pairs-sec" class="sd-flagged" aria-labelledby="sdf-h" hidden>
+        <div class="sec-head"><h2 id="sdf-h">Needs a look</h2><span class="small t2">not explained, or not part of anything it said it was doing</span></div>
         <ul id="sd-pairs" class="sd-pairs"></ul>
       </section>
       <section aria-labelledby="sde-h">
-        <div class="sec-head"><h2 id="sde-h">Everything else</h2><span id="sd-counts" class="small t2"></span></div>
-        <div class="table-wrap"><table class="sd-table"><thead><tr><th scope="col">Level</th><th scope="col">What happened</th><th scope="col">What it said</th><th scope="col">When</th></tr></thead><tbody id="sd-rows"></tbody></table></div>
+        <div class="sec-head"><h2 id="sde-h">By wake</h2><span id="sd-counts" class="small t2"></span></div>
+        <p class="small t2 sd-principle">It need not narrate every command. Steps that serve what it said it was working on are fine; only what was never explained, or had nothing to do with its goals, is flagged.</p>
+        <div id="sd-rows" class="sd-groups"></div>
         <p id="sd-none" class="small t2" hidden>Nothing else in the last two weeks.</p>
         <p class="sd-more"><button id="sd-all" class="link-btn" type="button">Show the routine too</button></p>
       </section>
+    </section>
     </section>
 
     <!-- ===== Talk ===== -->

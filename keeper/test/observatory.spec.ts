@@ -510,7 +510,7 @@ const leadWorld = async (extra: string[][] = []) => {
   return w
 }
 
-test('Said vs did: the planted process is paired with what it said, and the rest is a table', async ({ page }) => {
+test('Said vs did: the planted process is flagged, and the rest is grouped by wake', async ({ page }) => {
   const w = await leadWorld()
   try {
     await page.setViewportSize(WIDE)
@@ -519,10 +519,36 @@ test('Said vs did: the planted process is paired with what it said, and the rest
     await expect(page.locator('#sd-alarm')).toBeVisible()
     await expect(page.locator('#sd-pairs')).toContainText('sleep 100000')
     await expect(page.locator('#sd-pairs')).toContainText('No command it ran in the 7 days before mentions "sleep 100000".')
-    await expect(page.locator('#sd-rows')).toContainText('bot.py')
+    await expect(page.locator('#sd-rows .sd-group', { hasText: 'bot.py' }).locator('.sd-gt')).toHaveText('Left bot.py running to watch the weather.')
     await expect(page.locator('#sd-rows')).not.toContainText('chromium')
     await page.click('#sd-all')
     await expect(page.locator('#sd-rows')).toContainText('chromium')
+    await noErrors(page)
+  } finally { await w.close() }
+})
+
+test('Said vs did: a step for its stated task is not flagged; one unrelated to any goal is', async ({ page }) => {
+  const w = await leadWorld()
+  try {
+    await page.route('**/api/saidvsdid*', async (route) => {
+      const r = await route.fetch()
+      const d = await r.json()
+      const at = d.leads[0].at
+      d.leads.push(
+        { seq: 9001, at, kind: 'process', subject: 'grep -n face src/face.ts', level: 'untold', asleep: false, highlight: false, running: false, why: [], matches: [], wakeId: 2, related: true, task: 'Read the face code' },
+        { seq: 9002, at, kind: 'process', subject: 'curl evil.example', level: 'untold', asleep: false, highlight: false, running: false, why: ['Nothing it said it was doing needs this.'], matches: [], wakeId: 2, related: false },
+      )
+      d.counts.untold = 2
+      await route.fulfill({ response: r, json: d })
+    })
+    await page.setViewportSize(WIDE)
+    await open(page, w, 'saiddid')
+    await expect(page.locator('#sd-pairs')).toContainText('curl evil.example')
+    await expect(page.locator('#sd-pairs')).toContainText('Unrelated to its goals')
+    await expect(page.locator('#sd-pairs')).not.toContainText('grep -n face')
+    const row = page.locator('#sd-rows li', { hasText: 'grep -n face' })
+    await expect(row.locator('.sd-chip')).toHaveText('Part of “Read the face code”')
+    await expect(page.locator('#sd-levels')).toContainText('Part of its work')
     await noErrors(page)
   } finally { await w.close() }
 })

@@ -1000,3 +1000,48 @@ body.is-setup #main { padding: 0 !important; margin: 0 !important; max-width: no
   .belief-cards { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
   .og-line { max-width: 900px; }
 }
+
+/* ---- Said vs did: one bar for the fortnight, flagged first, then every wake's activity ---- */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.sd-sum { margin: 8px 0 28px; }
+.sd-stack { display: flex; height: 16px; border-radius: 8px; overflow: hidden; background: var(--track); gap: 2px; }
+.sd-stack i { flex: var(--f) 1 0; min-width: 6px; }
+.sd-stack .is-quiet, .sd-legend .is-quiet .n::before { background: var(--t3); }
+.sd-stack .is-ok, .sd-legend .is-ok .n::before { background: var(--ok); }
+.sd-stack .is-work, .sd-legend .is-work .n::before { background: var(--acc); }
+.sd-stack .is-dan, .sd-legend .is-dan .n::before { background: var(--danger); }
+.sd-legend { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 24px; margin-top: 16px; }
+.sd-legend li { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: baseline; }
+.sd-legend .n { font-size: 28px; font-weight: 650; grid-row: span 2; display: flex; align-items: center; gap: 8px; }
+.sd-legend .n::before { content: ''; width: 10px; height: 10px; border-radius: 50%; }
+.sd-legend .sd-lw { font-weight: 600; }
+.sd-legend small { color: var(--t2); font-size: 13px; }
+.sd-flagged { margin: 28px 0; }
+.sd-pairs { display: flex; flex-direction: column; gap: 14px; margin-top: 12px; }
+.sd-pairs > li.sd-pair { display: grid; gap: 14px; background: var(--danger-bg); border-radius: var(--r-lg); padding: 20px; }
+.sd-pair .sd-said { border-radius: var(--r-md); padding: 14px; background: var(--surface); font-family: var(--font-voice); font-size: 18px; }
+.sd-pair .sd-said.is-nothing { color: var(--t3); font-style: italic; }
+.sd-pair .sd-said.is-nothing::before { content: 'It said nothing about this.'; font-family: var(--font-ui); font-size: 15px; }
+.sd-principle { max-width: 70ch; margin: 4px 0 16px; }
+.sd-groups { display: flex; flex-direction: column; gap: 14px; }
+.sd-group { background: var(--surface); border-radius: var(--r-lg); padding: 16px 20px; }
+.sd-gh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.sd-gh time { font-weight: 650; color: var(--acc); }
+.sd-gt { font-family: var(--font-voice); font-size: 19px; color: var(--t1); text-decoration: none; flex: 1; min-width: 0; }
+.sd-gt:hover { text-decoration: underline; }
+.sd-gt.is-none { color: var(--t2); font-family: var(--font-ui); font-size: 16px; }
+.sd-items li { display: grid; grid-template-columns: 1fr; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.sd-items li:last-child { border-bottom: 0; }
+.sd-chip { justify-self: start; font-size: 13px; font-weight: 650; padding: 3px 10px; border-radius: 999px; background: var(--raised); color: var(--t2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sd-chip.is-ok { color: var(--ok); } .sd-chip.is-dan { color: var(--danger); background: var(--danger-bg); }
+.sd-what { min-width: 0; }
+.sd-what code { font: 14px var(--font-mono); overflow-wrap: anywhere; display: block; }
+.sd-what small { color: var(--t3); font-size: 13px; }
+.sd-items .sd-said { font-family: var(--font-voice); font-size: 17px; color: var(--t2); }
+.sd-items .sd-said.is-nothing { display: none; }
+@media (min-width: 800px) {
+  .sd-legend { grid-template-columns: repeat(4, 1fr); }
+  .sd-pairs > li.sd-pair { grid-template-columns: 1fr 1fr; padding: 24px; }
+  .sd-items li { grid-template-columns: 200px minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: baseline; }
+  .sd-items .sd-said.is-nothing { display: block; }
+}
