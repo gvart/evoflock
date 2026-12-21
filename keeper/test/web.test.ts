@@ -93,6 +93,11 @@ test('now shows mood, energy, wake, next wake, activity and the latest screensho
     assert.equal(n.mood.label, 'curious')
     assert.equal(n.energy.usage.week.used, 0.41)
     assert.equal(n.energy.ownWeek, 0.12)
+    assert.equal(n.energy.ownFiveHour, 0.07)
+    // once its five-hour allowance has reset, none of it is its own yet
+    w.now.t = T0 + 141 * 60_000
+    assert.equal((await (await get(w, '/api/now', cookie)).json() as any).energy.ownFiveHour, 0)
+    w.now.t = T0
     assert.equal(n.energy.ownCostUsd, 1.84)
     assert.equal(n.wake.id, 4) // the sleep
     assert.equal(n.nextWakeAt, T0 + 80 * 60_000)
@@ -875,7 +880,7 @@ test('saving settings records an owner-command event with the patch', async () =
     assert.equal((await post(w, '/api/command', { do: 'settings', set: { weeklyShare: 0.3, junk: 1 } }, { cookie })).status, 502)
     const owner = w.log.since(0, 1000).filter((e) => e.type === 'owner-command')
     assert.deepEqual(owner.map((e) => e.payload), [
-      { do: 'settings', ok: true, set: SET },
+      { do: 'settings', ok: true, set: { quota: { week: 0.3 }, oldSchedule: SET.schedule } },
       { do: 'settings', ok: false, error: 'share must be 0 to 1 in steps of 5%' },
     ])
   } finally { await w.close() }

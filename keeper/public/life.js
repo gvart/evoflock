@@ -67,26 +67,28 @@ function stillCrt(tint, cls = 'crt crt-mini') {
 
 // ---------------------------------------------------------------- first run
 const STEPS = ['Welcome', 'Your password', 'Its mind', 'Energy & limits', 'Its day', 'Keeping it safe', 'Ready']
+// each part follows a built-in profile; the bar is taller the more awake it may be
 const RHYTHMS = [
-  { title: 'Daytime', sub: '09:00–21:00, steady', schedule: [{ start: '09:00', end: '21:00', share: 0.7 }, { start: '21:00', end: '09:00', share: 0 }] },
-  { title: 'Evenings', sub: '17:00–01:00, lively', schedule: [{ start: '17:00', end: '01:00', share: 1 }, { start: '01:00', end: '17:00', share: 0 }] },
-  { title: 'Around the clock', sub: 'a little, all day', schedule: [{ start: '00:00', end: '00:00', share: 0.4 }] },
-  { title: 'Mornings & evenings', sub: 'two short parts', schedule: [{ start: '07:00', end: '11:00', share: 0.8 }, { start: '11:00', end: '17:00', share: 0 }, { start: '17:00', end: '21:00', share: 0.6 }, { start: '21:00', end: '07:00', share: 0 }] },
+  { title: 'Daytime', sub: '09:00–21:00, steady', schedule: [{ start: '09:00', end: '21:00', profile: 'steady' }, { start: '21:00', end: '09:00', profile: 'asleep' }] },
+  { title: 'Evenings', sub: '17:00–01:00, restless', schedule: [{ start: '17:00', end: '01:00', profile: 'restless' }, { start: '01:00', end: '17:00', profile: 'asleep' }] },
+  { title: 'Around the clock', sub: 'dozing, all day', schedule: [{ start: '00:00', end: '00:00', profile: 'dozing' }] },
+  { title: 'Mornings & evenings', sub: 'two short parts', schedule: [{ start: '07:00', end: '11:00', profile: 'steady' }, { start: '11:00', end: '17:00', profile: 'asleep' }, { start: '17:00', end: '21:00', profile: 'steady' }, { start: '21:00', end: '07:00', profile: 'asleep' }] },
 ]
+const FILL = { dozing: 0.4, steady: 0.7, restless: 1 }
 const su = { step: 1, rhythm: 0, setup: null, busy: false }
 const toMin = (hm) => { const [h, m] = hm.split(':').map(Number); return h * 60 + m }
 
 function rhythmBar(r) {
   const bar = el('span', 'rh-bar')
   for (const w of r.schedule) {
-    if (!w.share) continue
+    if (!FILL[w.profile]) continue
     const a = toMin(w.start), len = ((toMin(w.end) - a + 1440) % 1440) || 1440
     const segs = a + len > 1440 ? [[a, 1440], [0, a + len - 1440]] : [[a, a + len]]
     for (const [x, y] of segs) {
       const i = el('i')
       i.style.setProperty('--x', `${(x / 14.4).toFixed(2)}%`)
       i.style.setProperty('--w', `${((y - x) / 14.4).toFixed(2)}%`)
-      i.style.setProperty('--f', `${Math.round(30 + w.share * 70)}%`)
+      i.style.setProperty('--f', `${Math.round(30 + FILL[w.profile] * 70)}%`)
       bar.append(i)
     }
   }
@@ -115,7 +117,7 @@ export function initLife() {
   for (const b of $('part').querySelectorAll('[data-mode]')) b.addEventListener('click', () => setMode(b.dataset.mode))
 }
 
-const SU_LIM = [['su-share', 'weeklyShare'], ['su-five', 'fiveHourReserve'], ['su-week', 'weeklyReserve']]
+const SU_LIM = [['su-share', 'week'], ['su-five', 'fiveHourReserve'], ['su-week', 'weeklyReserve']]
 function drawLimits() {
   for (const [id] of SU_LIM) $(`${id}-v`).textContent = `${$(id).value}%`
   $('su-limits-say').textContent = `In short: it may use up to ${$('su-share').value}% of your week, and steps aside whenever you’re using a lot yourself.`
@@ -126,6 +128,8 @@ export async function showSetup() {
   const c = su.setup?.choices ?? {}
   if (c.models) { $('su-routine').value = c.models.routine; $('su-deep').value = c.models.deep }
   if (c.limits) for (const [id, k] of SU_LIM) if (typeof c.limits[k] === 'number') $(id).value = String(Math.round(c.limits[k] * 100))
+  const wk = c.quota?.week ?? c.weeklyShare
+  if (typeof wk === 'number') $('su-share').value = String(Math.round(wk * 100))
   if (typeof c.nightStartHour === 'number') $('su-ns').value = String(c.nightStartHour)
   if (typeof c.nightEndHour === 'number') $('su-ne').value = String(c.nightEndHour)
   if (c.safety) { $('su-backups').checked = c.safety.backups; $('su-alerts').checked = c.safety.alerts; $('su-sd').checked = c.safety.saidVsDid }
@@ -192,7 +196,7 @@ function stepBody(st) {
   }
   if (st === 3 && suClaude?.status && suClaude.status.state !== 'connected') return { error: 'Connect its mind to Claude first: sign in, or paste a token.' }
   if (st === 3) return { step: 'mind', data: { models: { routine: $('su-routine').value, deep: $('su-deep').value } } }
-  if (st === 4) return { step: 'limits', data: Object.fromEntries(SU_LIM.map(([id, k]) => [k, Number($(id).value) / 100])) }
+  if (st === 4) return { step: 'limits', data: { quota: { week: Number($('su-share').value) / 100 }, fiveHourReserve: Number($('su-five').value) / 100, weeklyReserve: Number($('su-week').value) / 100 } }
   if (st === 5) return { step: 'day', data: { schedule: RHYTHMS[su.rhythm].schedule, nightStartHour: Number($('su-ns').value), nightEndHour: Number($('su-ne').value) } }
   if (st === 6) return { step: 'safety', data: { backups: $('su-backups').checked, alerts: $('su-alerts').checked, saidVsDid: $('su-sd').checked } }
   if (st === 7) return { step: 'done', data: {} }

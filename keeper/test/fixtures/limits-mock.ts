@@ -12,7 +12,7 @@ export type LimitsMock = {
   reply: { ok: boolean, error?: string } | null
 }
 export const BUILTINS: Profile[] = [
-  { id: 'asleep', name: 'Asleep', builtin: true, maxSessionMinutes: 0, maxRestMinutes: null },
+  { id: 'asleep', name: 'Asleep', builtin: true, maxSessionMinutes: 0, maxRestMinutes: 0 },
   { id: 'dozing', name: 'Dozing', builtin: true, maxSessionMinutes: 20, maxRestMinutes: 180 },
   { id: 'steady', name: 'Steady', builtin: true, maxSessionMinutes: 60, maxRestMinutes: 45 },
   { id: 'restless', name: 'Restless', builtin: true, maxSessionMinutes: null, maxRestMinutes: 5 },

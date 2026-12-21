@@ -428,6 +428,7 @@ function drawQuota() {
 
 /** The profiles: built-ins first, then yours, each with plain words and its numbers. */
 function drawProfiles() {
+  $('pf-new').disabled = profiles.filter((x) => !x.builtin).length >= 16
   $('pf-list').replaceChildren(...profiles.map((x) => {
     const li = el('li', `pf-card card pf-${hueOf(x.id)}`)
     li.dataset.profile = x.id
@@ -436,7 +437,7 @@ function drawProfiles() {
     if (x.builtin) head.append(el('span', 'pf-tag', 'built in'))
     const used = parts.filter((q) => q.profile === x.id).length
     const nums = el('dl', 'pf-nums')
-    nums.append(el('dt', '', 'Awake at once'), el('dd', '', x.maxSessionMinutes === null ? 'the whole part' : x.maxSessionMinutes === 0 ? 'never' : minWords(x.maxSessionMinutes)), el('dt', '', 'Rest between'), el('dd', '', x.maxRestMinutes === null ? 'no limit' : `up to ${minWords(x.maxRestMinutes)}`))
+    nums.append(el('dt', '', 'Awake at once'), el('dd', '', x.maxSessionMinutes === null ? 'the whole part' : x.maxSessionMinutes === 0 ? 'never' : minWords(x.maxSessionMinutes)), el('dt', '', 'Rest between'), el('dd', '', x.maxSessionMinutes === 0 ? 'asleep' : x.maxRestMinutes === null ? 'no limit' : x.maxRestMinutes === 0 ? 'none' : `up to ${minWords(x.maxRestMinutes)}`))
     li.append(head, el('p', 'pf-words t2', `${profileWords(x).replace(/^\w/, (c) => c.toUpperCase())}.`), nums, el('p', 'pf-use small t2', used ? `Used by ${used === 1 ? 'one part' : `${used} parts`} of its day.` : 'Not used yet.'))
     if (!x.builtin) {
       const row = el('div', 'pf-acts')
@@ -476,7 +477,7 @@ function submitForm() {
   const bad = !name ? 'Give it a name.'
     : profiles.some((x) => x.id !== editing && x.name.toLowerCase() === name.toLowerCase()) ? 'There is already a profile with that name.'
     : sess !== null && !(sess >= 1 && sess <= 1440) ? 'Awake at once must be 1 to 1440 minutes, or the whole part.'
-    : rest !== null && !(rest >= 1 && rest <= 1440) ? 'A rest must be 1 to 1440 minutes, or no limit.' : null
+    : rest !== null && !(rest >= 0 && rest <= 1440) ? 'A rest must be 0 to 1440 minutes, or no limit.' : null
   if (bad) { $('pf-err').textContent = bad; $('pf-err').hidden = false; return }
   const was = editing
   closeForm()

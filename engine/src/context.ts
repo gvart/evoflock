@@ -150,7 +150,8 @@ export function buildPrompt(i: {
   now: number;
   endsAt: number;
   zone: string;
-  restMin: number;
+  /** the longest rest between wakes in this part of the day; null when there is no limit */
+  restMin: number | null;
   lifespan?: string; // how long it lives, and whether this is its last wake
   asleepMs: number;
   interrupted: boolean;
@@ -164,7 +165,7 @@ export function buildPrompt(i: {
   if (i.notice) head.push(`Notice: ${i.notice}`);
   if (i.interrupted) head.push(`Your last wake was cut off before you could rest. You were unconscious for about ${duration(i.asleepMs)}.`);
   head.push(`Body: ${describeBody(i.body)}`);
-  head.push(`${timeLine(i.now, i.endsAt, i.zone, i.energy)} In this part of the day you rest at most ${i.restMin} min between wakes.`);
+  head.push(`${timeLine(i.now, i.endsAt, i.zone, i.energy)}${i.restMin === null ? "" : ` In this part of the day you rest at most ${i.restMin} min between wakes.`}`);
   if (i.lifespan) head.push(i.lifespan);
   const m = brain.mood();
   head.push(`Mood: ${m.word} (valence ${m.valence.toFixed(2)}, arousal ${m.arousal.toFixed(2)})${m.cause ? `, because ${m.cause}` : ""}.`);

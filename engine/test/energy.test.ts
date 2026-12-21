@@ -18,7 +18,7 @@ const usage = (five: number, week: number, at = NOW): Usage => ({
   at,
 });
 const FAR = NOW + 365 * DAY;
-const ALL_DAY = { share: 1, endsAt: FAR };
+const ALL_DAY = { endsAt: FAR };
 const state = (u: Usage, ownWeek = 0, ownRunMs = 0, now = NOW): EnergyState => ({ usage: u, ownWeek, ownFive: 0, window: ALL_DAY, ownRunMs, now });
 
 const info = (five: number, week: number) => ({
@@ -61,15 +61,18 @@ test("a null scale or malformed event gives null", () => {
   assert.equal(parseUsage(badReset, 1, NOW), null);
 });
 
-test("unknown usage is limited by own wake time against the window's share of its length", () => {
-  // an 8 hour window at share 0.5 allows 4 hours of wakes
-  const win = { share: 0.5, startsAt: NOW - 2 * HOUR, endsAt: NOW + 6 * HOUR, maxWakeMs: null };
-  const run = (ms: number): EnergyState => ({ ...state(null, 0, ms), window: win });
-  assert.equal(energyLevel(run(0), c), 100);
-  assert.equal(energyLevel(run(2 * HOUR), c), 50);
-  assert.equal(energyLevel(run(4 * HOUR), c), 0);
-  assert.deepEqual(mayWake(run(HOUR), c), { ok: true });
-  assert.deepEqual(mayWake(run(4 * HOUR), c), { ok: false, why: "share", retryAt: win.endsAt });
+test("unknown usage: its own wake time in the last five hours stands in for use, against its five-hour quota of them", () => {
+  // a quota of 0.5 allows 2.5 hours of wakes in five hours
+  const q = { ...c, fiveHourShare: 0.5 };
+  const run = (ms: number): EnergyState => state(null, 0, ms);
+  assert.equal(energyLevel(run(0), q), 100);
+  assert.equal(energyLevel(run(1.25 * HOUR), q), 50);
+  assert.equal(energyLevel(run(2.5 * HOUR), q), 0);
+  assert.deepEqual(mayWake(run(HOUR), q), { ok: true });
+  assert.deepEqual(mayWake(run(2.5 * HOUR), q), { ok: false, why: "quota", retryAt: NOW + 15 * 60_000 });
+  // a quota of 1 sets no cap of its own
+  assert.deepEqual(mayWake(run(5 * HOUR), c), { ok: true });
+  assert.equal(energyLevel(run(5 * HOUR), c), 100);
 });
 
 test("a budget in dollars no longer exists: the key is ignored and cost does not lower energy", async () => {
@@ -158,41 +161,43 @@ test("the default schedule changes no decision", () => {
     [state(usage(1, 0.1)), true],
   ];
   for (const [s, force] of cases) {
-    const scheduled = { ...s, ownFive: 0.3, window: { share: 1, endsAt: FAR } };
+    const scheduled = { ...s, ownFive: 0.3, window: { endsAt: FAR } };
     assert.deepEqual(mayWake(scheduled, c, { force }), mayWake(s, c, { force }));
     assert.equal(energyLevel(scheduled, c), energyLevel(s, c));
   }
 });
 
-test("a share-0 window refuses until it ends, even with unknown usage", () => {
+test("a part that sleeps through refuses until it ends, even with unknown usage", () => {
   const end = NOW + 2 * HOUR;
-  const closed = { share: 0, endsAt: end };
+  const closed = { endsAt: end, maxWakeMs: 0 };
   assert.deepEqual(mayWake({ ...state(null), window: closed }, c), { ok: false, why: "window", retryAt: end });
   assert.deepEqual(mayWake({ ...state(usage(0.1, 0.1)), window: closed }, c), { ok: false, why: "window", retryAt: end });
   assert.equal(energyLevel({ ...state(usage(0.1, 0.1)), window: closed }, c), energyLevel(state(usage(0.1, 0.1)), c));
 });
 
-test("own five-hour use at the share refuses until the earlier of window end and five-hour reset", () => {
-  const later = { share: 0.2, endsAt: FIVE_END + HOUR };
-  assert.deepEqual(mayWake({ ...state(usage(0.3, 0.1)), ownFive: 0.2, window: later }, c), { ok: false, why: "window", retryAt: FIVE_END });
-  const sooner = { share: 0.2, endsAt: NOW + HOUR };
-  assert.deepEqual(mayWake({ ...state(usage(0.3, 0.1)), ownFive: 0.2, window: sooner }, c), { ok: false, why: "window", retryAt: NOW + HOUR });
-  assert.deepEqual(mayWake({ ...state(usage(0.3, 0.1)), ownFive: 0.19, window: sooner }, c), { ok: true });
+test("its own five-hour use at its five-hour quota refuses until the five-hour allowance resets", () => {
+  const q = { ...c, fiveHourShare: 0.2 };
+  assert.deepEqual(mayWake({ ...state(usage(0.3, 0.1)), ownFive: 0.2 }, q), { ok: false, why: "quota", retryAt: FIVE_END });
+  assert.deepEqual(mayWake({ ...state(usage(0.3, 0.1)), ownFive: 0.19 }, q), { ok: true });
+  // others' use of the account does not count: 0.6 used in all, 0.05 of it its own
+  assert.deepEqual(mayWake({ ...state(usage(0.6, 0.1)), ownFive: 0.05 }, q), { ok: true });
+  // after the reset its own use counts from zero
+  assert.deepEqual(mayWake({ ...state(usage(0.3, 0.1)), ownFive: 0.2, now: FIVE_END + 1 }, q), { ok: true });
   // unknown usage: own five-hour use is not known, only own wake time counts
-  assert.deepEqual(mayWake({ ...state(null), ownFive: 0.2, window: { ...sooner, startsAt: NOW - HOUR } }, c), { ok: true });
+  assert.deepEqual(mayWake({ ...state(null), ownFive: 0.2 }, q), { ok: true });
 });
 
-test("wake now overrides a share-0 window but not an exhausted one", () => {
-  const closed = { share: 0, endsAt: NOW + 2 * HOUR };
+test("wake now overrides a sleeping part but not an exhausted allowance", () => {
+  const closed = { endsAt: NOW + 2 * HOUR, maxWakeMs: 0 };
   assert.deepEqual(mayWake({ ...state(usage(0.1, 0.1)), window: closed }, c, { force: true }), { ok: true });
   assert.deepEqual(mayWake({ ...state(null), window: closed }, c, { force: true }), { ok: true });
   assert.deepEqual(mayWake({ ...state(usage(1, 0.1)), window: closed }, c, { force: true }), { ok: false, why: "exhausted", retryAt: FIVE_END });
 });
 
-test("energy falls with own five-hour use against the share", () => {
-  const s = { ...state(usage(0.1, 0.01)), ownFive: 0.1, window: { share: 0.2, endsAt: FAR } };
-  assert.equal(energyLevel(s, c), 50);
-  assert.equal(energyLevel({ ...s, ownFive: 0.2 }, c), 0);
+test("energy falls with its own five-hour use against its five-hour quota", () => {
+  const s = { ...state(usage(0.1, 0.01)), ownFive: 0.1 };
+  assert.equal(energyLevel(s, { ...c, fiveHourShare: 0.2 }), 50);
+  assert.equal(energyLevel({ ...s, ownFive: 0.2 }, { ...c, fiveHourShare: 0.2 }), 0);
 });
 
 test("fiveDelta follows weekDelta's trust rules on the five-hour window", () => {
@@ -209,24 +214,13 @@ test("fiveDelta follows weekDelta's trust rules on the five-hour window", () => 
   assert.equal(fiveDelta([five(0.02)], five(0.5, NOW - 5 * min, FIVE_END - 5 * HOUR)), 0);
 });
 
-test("a window with no run time per wake refuses like a share of 0", () => {
-  const end = NOW + 2 * HOUR;
-  const none = { share: 1, endsAt: end, maxWakeMs: 0 };
-  assert.deepEqual(mayWake({ ...state(usage(0.1, 0.1)), window: none }, c), { ok: false, why: "window", retryAt: end });
-  assert.deepEqual(mayWake({ ...state(null), window: none }, c), { ok: false, why: "window", retryAt: end });
-  assert.deepEqual(mayWake({ ...state(null), window: none }, c, { force: true }), { ok: true });
-});
 
-test("unknown usage on the all-day default: a day's allowance is 24 hours of wakes, not 48", () => {
-  const all = { share: 0.5, startsAt: NOW - DAY, endsAt: NOW + DAY, maxWakeMs: null };
-  assert.equal(energyLevel({ ...state(null, 0, 6 * HOUR), window: all }, c), 50);
-});
 
-test("known usage: own wake time still counts against the window's share of its length", () => {
-  const win = { share: 0.5, startsAt: NOW - 2 * HOUR, endsAt: NOW + 6 * HOUR, maxWakeMs: null };
-  const run = (ms: number): EnergyState => ({ ...state(usage(0.1, 0.1), 0, ms), window: win });
-  assert.deepEqual(mayWake(run(HOUR), c), { ok: true });
-  assert.equal(energyLevel(run(3 * HOUR), c), 25);
-  assert.deepEqual(mayWake(run(4 * HOUR), c), { ok: false, why: "share", retryAt: win.endsAt });
-  assert.equal(energyLevel(run(4 * HOUR), c), 0);
+test("known usage that stops moving: its own wake time in five hours still counts against its five-hour quota", () => {
+  const q = { ...c, fiveHourShare: 0.5 };
+  const run = (ms: number): EnergyState => state(usage(0.1, 0.1), 0, ms);
+  assert.deepEqual(mayWake(run(HOUR), q), { ok: true });
+  assert.equal(energyLevel(run(1.25 * HOUR), q), 50);
+  assert.deepEqual(mayWake(run(2.5 * HOUR), q), { ok: false, why: "quota", retryAt: NOW + 15 * 60_000 });
+  assert.equal(energyLevel(run(2.5 * HOUR), q), 0);
 });

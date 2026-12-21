@@ -1,22 +1,52 @@
-// The owner's settings: the engine's schedule, limits and model keys. The keeper ships without the
-// engine, so the validation and defaults are copied here; test/settings.test.ts checks they agree.
+// The owner's settings: the day's parts and their activity profiles, the quota, the reserves and the models.
+// The keeper ships without the engine, so the validation, the built-in profiles and the reading of the older
+// schedule form are copied here; test/settings.test.ts checks they agree with the engine.
+//
+// What the owner sees (Settings) and what limits.json holds differ in two ways: a profile's name is kept on the
+// keeper's side (names.json in the creature's keeper data), never where the creature can read it; and limits.json
+// calls a session maxWakeMinutes, as the engine does.
+//
+// The quota is the creature's own use, not the account's. The engine reads the account's usage (five-hour and weekly
+// percentages) before and during each wake and counts the rise during its own wakes as its own (ownFive, ownWeek);
+// what the owner or another creature uses between its wakes never counts against it. The limit: anything else using
+// the same account while it is awake is counted as its own, since the usage reading cannot tell them apart. When
+// usage cannot be read and its five-hour quota is under 100%, its wake time in the last five hours stands in
+// (a quota of 40% allows 2 hours in any 5). When the whole subscription runs out, the usual backoff applies.
 
-// maxWakeMinutes: run time per wake in that window; missing means the engine's 60 minute fallback
-// maxRestMinutes: the longest rest between wakes in that window; missing means the engine's 5 minutes
+/** the older window form, still read and migrated */
 export type WindowSpec = { start: string; end: string; share: number; maxWakeMinutes?: number; maxRestMinutes?: number } // "HH:MM" local time
+/** maxSessionMinutes null: the whole part (0 only for the built-in asleep); maxRestMinutes null: no limit */
+export type ProfileView = { id: string; name: string; builtin: boolean; maxSessionMinutes: number | null; maxRestMinutes: number | null }
+export type PartView = { start: string; end: string; profile: string }
+export type Quota = { fiveHour: number; week: number }
 export type Model = 'haiku' | 'sonnet' | 'opus'
 export type Settings = {
-  schedule: WindowSpec[]; weeklyShare: number; fiveHourReserve: number; weeklyReserve: number
+  quota: Quota; profiles: ProfileView[]; schedule: PartView[]; fiveHourReserve: number; weeklyReserve: number
   // what the engine runs with; config.json may name any model, only a patch is held to MODELS
   models: { routine: string; deep: string }; nightStartHour: number; nightEndHour: number
 }
-
-export const DEFAULTS: Settings = {
-  schedule: [{ start: '00:00', end: '00:00', share: 1, maxWakeMinutes: 60 }],
-  weeklyShare: 0.5, fiveHourReserve: 0.7, weeklyReserve: 0.85,
-  models: { routine: 'opus', deep: 'opus' }, nightStartHour: 22, nightEndHour: 6,
+/** a custom profile as the owner sends it: id null or 'new-…' for a new one */
+export type ProfileIn = { id: string | null; name: string; maxSessionMinutes: number | null; maxRestMinutes: number | null }
+export type Patch = Partial<Omit<Settings, 'quota' | 'profiles' | 'schedule'>> & {
+  quota?: Partial<Quota>; profiles?: ProfileIn[]; schedule?: PartView[]
+  /** the older form of a schedule: migrated by the helper against the profiles it has */
+  oldSchedule?: WindowSpec[]
 }
-export const KEYS = Object.keys(DEFAULTS) as (keyof Settings)[]
+
+// --- a copy of engine/src/schedule.ts BUILTIN_PROFILES, with the names the owner sees ---
+export const BUILTINS: ProfileView[] = [
+  { id: 'asleep', name: 'Asleep', builtin: true, maxSessionMinutes: 0, maxRestMinutes: 0 },
+  { id: 'dozing', name: 'Dozing', builtin: true, maxSessionMinutes: 20, maxRestMinutes: 180 },
+  { id: 'steady', name: 'Steady', builtin: true, maxSessionMinutes: 60, maxRestMinutes: 45 },
+  { id: 'restless', name: 'Restless', builtin: true, maxSessionMinutes: null, maxRestMinutes: 5 },
+]
+const BUILTIN_IDS = new Set(BUILTINS.map((b) => b.id))
+// the engine's run time per wake when an older window does not set one, and its rest
+const WAKE_LIMIT_MIN = 60
+const DEFAULT_MAX_REST_MIN = 5
+// --- end of copy ---
+
+export const KEYS = ['quota', 'profiles', 'schedule', 'fiveHourReserve', 'weeklyReserve', 'models', 'nightStartHour', 'nightEndHour'] as const
 const MODELS: readonly string[] = ['haiku', 'sonnet', 'opus']
 
 export class Invalid extends Error {}
@@ -65,25 +95,173 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 const isNum = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi
 const isStr = (v: unknown): v is string => typeof v === 'string' && v.length > 0
 const isHour = (v: unknown): v is number => isNum(v, 0, 23) && Number.isInteger(v)
-const copySchedule = (s: WindowSpec[]): WindowSpec[] =>
-  s.map((w) => ({
-    start: w.start, end: w.end, share: w.share,
-    ...(w.maxWakeMinutes === undefined ? {} : { maxWakeMinutes: w.maxWakeMinutes }),
-    ...(w.maxRestMinutes === undefined ? {} : { maxRestMinutes: w.maxRestMinutes }),
-  }))
+const isMin = (v: unknown, lo: number, hi: number) => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi
+const lenOf = (w: { start: string; end: string }) => (minutes(w.end)! - minutes(w.start)! + DAY_MIN) % DAY_MIN || DAY_MIN
+const PROFILE_ID = /^[a-z0-9][a-z0-9-]{0,39}$/
+const NEW_ID = /^new-[A-Za-z0-9_-]{1,30}$/
 
-/** A validated copy of the patch, holding only known keys. Throws Invalid with the first reason. */
-export function checkPatch(p: unknown): Partial<Settings> {
-  if (!isObj(p)) throw new Invalid('settings must be an object')
-  const extra = Object.keys(p).filter((k) => !(KEYS as string[]).includes(k))
-  if (extra.length) throw new Invalid(`unexpected fields: ${extra.join(', ')}`)
-  const out: Partial<Settings> = {}
-  if ('schedule' in p) {
-    const why = validSchedule(p.schedule)
-    if (why) throw new Invalid(why)
-    out.schedule = copySchedule(p.schedule as WindowSpec[])
+/** A part's shape (times that follow each other over 24 hours) and a profile name on each. */
+function validPartShape(v: unknown): string | null {
+  const why = validSchedule(Array.isArray(v) ? v.map((w) => ({ start: w?.start, end: w?.end, share: 1 })) : v)
+  if (why) return why
+  return (v as Record<string, unknown>[]).every((w) => typeof w.profile === 'string') ? null : 'every part must name a profile'
+}
+/** limits.json's custom profiles: {id: {maxWakeMinutes, maxRestMinutes}} — a copy of the engine's validProfile rule */
+function validStored(p: unknown): boolean {
+  if (!isObj(p)) return false
+  return Object.entries(p).every(([id, v]) => PROFILE_ID.test(id) && !BUILTIN_IDS.has(id) && isObj(v) &&
+    (v.maxWakeMinutes === null || isMin(v.maxWakeMinutes, 1, DAY_MIN)) && (v.maxRestMinutes === null || isMin(v.maxRestMinutes, 0, DAY_MIN)))
+}
+const isNew = (l: Record<string, unknown>) => Array.isArray(l.schedule) && l.schedule.length > 0 && l.schedule.every((w) => isObj(w) && 'profile' in w)
+
+/** The older windows as parts and profiles: share 0 or no run time sleeps, a missing run time is the engine's
+ *  wake limit, a missing rest is 5 minutes, a rest as long as the window is no limit. Profiles with the same
+ *  numbers are one; new ones get ids after `taken`. */
+export function migrate(ws: WindowSpec[], customs: ProfileView[], taken: Set<string>, wakeLimitMin = WAKE_LIMIT_MIN): { schedule: PartView[]; customs: ProfileView[]; fiveHour: number } {
+  const out = [...customs]
+  let n = 0
+  const schedule = ws.map((w) => {
+    if (w.share === 0 || w.maxWakeMinutes === 0) return { start: w.start, end: w.end, profile: 'asleep' }
+    const session = w.maxWakeMinutes ?? wakeLimitMin
+    const rest = w.maxRestMinutes === undefined ? DEFAULT_MAX_REST_MIN : w.maxRestMinutes >= lenOf(w) ? null : w.maxRestMinutes
+    let p = out.find((c) => c.maxSessionMinutes === session && c.maxRestMinutes === rest)
+    if (!p) {
+      let id: string
+      do id = `p${++n}`; while (taken.has(id) || out.some((c) => c.id === id))
+      p = { id, name: `Custom ${out.length + 1}`, builtin: false, maxSessionMinutes: session, maxRestMinutes: rest }
+      out.push(p)
+    }
+    return { start: w.start, end: w.end, profile: p.id }
+  })
+  const most = Math.max(0, ...ws.map((w) => w.share))
+  return { schedule, customs: out, fiveHour: most > 0 ? most : 1 }
+}
+
+type View = Settings & { customs: ProfileView[] }
+function defaults(): View {
+  const m = migrate([{ start: '00:00', end: '00:00', share: 1, maxWakeMinutes: WAKE_LIMIT_MIN }], [], new Set())
+  return {
+    quota: { fiveHour: 1, week: 0.5 }, profiles: [], schedule: m.schedule, customs: m.customs,
+    fiveHourReserve: 0.7, weeklyReserve: 0.85, models: { routine: 'opus', deep: 'opus' }, nightStartHour: 22, nightEndHour: 6,
   }
-  for (const k of ['weeklyShare', 'fiveHourReserve', 'weeklyReserve'] as const) {
+}
+
+/** Applies one layer the way engine/src/config.ts loadConfig does; returns the keys it took. */
+function layer(c: View, l: unknown, wakeLimitMin: number): (keyof Settings)[] {
+  if (!isObj(l)) return []
+  const took = new Set<keyof Settings>()
+  if (isNum(l.weeklyShare, 0, 1)) { c.quota.week = l.weeklyShare; took.add('quota') }
+  for (const k of ['fiveHourReserve', 'weeklyReserve'] as const) if (isNum(l[k], 0, 1)) { c[k] = l[k]; took.add(k) }
+  for (const k of ['nightStartHour', 'nightEndHour'] as const) if (isHour(l[k])) { c[k] = l[k]; took.add(k) }
+  if (isNew(l)) {
+    const stored = l.profiles === undefined ? {} : l.profiles
+    if (validPartShape(l.schedule) === null && validStored(stored) &&
+      (l.schedule as PartView[]).every((w) => BUILTIN_IDS.has(w.profile) || Object.hasOwn(stored as object, w.profile))) {
+      c.schedule = (l.schedule as PartView[]).map((w) => ({ start: w.start, end: w.end, profile: w.profile }))
+      c.customs = Object.entries(stored as Record<string, { maxWakeMinutes: number | null; maxRestMinutes: number | null }>)
+        .map(([id, v], i) => ({ id, name: `Custom ${i + 1}`, builtin: false, maxSessionMinutes: v.maxWakeMinutes, maxRestMinutes: v.maxRestMinutes }))
+      took.add('schedule'); took.add('profiles')
+    }
+  } else if (validSchedule(l.schedule) === null) {
+    const m = migrate(l.schedule as WindowSpec[], [], new Set(), wakeLimitMin)
+    c.schedule = m.schedule; c.customs = m.customs; c.quota.fiveHour = m.fiveHour
+    took.add('schedule'); took.add('profiles'); took.add('quota')
+  }
+  if (isObj(l.quota)) {
+    if (isNum(l.quota.week, 0, 1)) { c.quota.week = l.quota.week; took.add('quota') }
+    if (isNum(l.quota.fiveHour, 0, 1)) { c.quota.fiveHour = l.quota.fiveHour; took.add('quota') }
+  }
+  if (isObj(l.models)) {
+    let any = false
+    if (isStr(l.models.routine)) { c.models.routine = l.models.routine; any = true }
+    if (isStr(l.models.deep)) { c.models.deep = l.models.deep; any = true }
+    if (any) took.add('models')
+  }
+  return [...took]
+}
+
+export function effective(configJson: unknown, limitsJson: unknown, names: Record<string, string> = {}): Settings {
+  return effectiveWith(configJson, limitsJson, names).settings
+}
+
+/** The settings as the owner sees them. `overridden`: the keys the owner's limits.json decides. */
+export function effectiveWith(configJson: unknown, limitsJson: unknown, names: Record<string, string> = {}): { settings: Settings; customs: ProfileView[]; overridden: (keyof Settings)[] } {
+  const c = defaults()
+  const wakeLimitMin = isObj(configJson) && isNum(configJson.wakeLimitMs, 1, Number.MAX_SAFE_INTEGER) ? configJson.wakeLimitMs / 60_000 : WAKE_LIMIT_MIN
+  layer(c, configJson, wakeLimitMin)
+  const overridden = layer(c, limitsJson, wakeLimitMin)
+  const customs = c.customs.map((p) => ({ ...p, name: typeof names[p.id] === 'string' && names[p.id] ? names[p.id]! : p.name }))
+  const { customs: _, ...rest } = c
+  return { settings: { ...rest, profiles: [...BUILTINS.map((b) => ({ ...b })), ...customs] }, customs, overridden }
+}
+
+/** The numbers a part's profile gives, as the engine reads them. */
+export const resolve = (s: Settings) => s.schedule.map((w) => {
+  const p = s.profiles.find((x) => x.id === w.profile)!
+  return { start: w.start, end: w.end, maxWakeMinutes: p.maxSessionMinutes, maxRestMinutes: p.maxRestMinutes }
+})
+
+/** A validated copy of the patch, holding only known keys. Throws Invalid with the first reason. Whether every part
+ *  names a profile that exists is the helper's to check, against the profiles it has. */
+export function checkPatch(p: unknown): Patch {
+  if (!isObj(p)) throw new Invalid('settings must be an object')
+  const allowed = [...KEYS, 'weeklyShare'] as string[]
+  const extra = Object.keys(p).filter((k) => !allowed.includes(k))
+  if (extra.length) throw new Invalid(`unexpected fields: ${extra.join(', ')}`)
+  const out: Patch = {}
+  if ('quota' in p || 'weeklyShare' in p) {
+    const q = 'quota' in p ? p.quota : {}
+    if (!isObj(q)) throw new Invalid('quota must be an object')
+    const bad = Object.keys(q).filter((k) => k !== 'fiveHour' && k !== 'week')
+    if (bad.length) throw new Invalid(`unexpected fields: ${bad.map((k) => 'quota.' + k).join(', ')}`)
+    const qq: Partial<Quota> = {}
+    // weeklyShare: the older name of the weekly quota
+    if ('weeklyShare' in p) { if (!isNum(p.weeklyShare, 0, 1)) throw new Invalid('weeklyShare must be a number from 0 to 1'); qq.week = p.weeklyShare }
+    for (const k of ['fiveHour', 'week'] as const) {
+      if (!(k in q)) continue
+      if (!validShare(q[k])) throw new Invalid(`quota.${k} must be 0 to 1 in steps of 5%`)
+      qq[k] = q[k] as number
+    }
+    out.quota = qq
+  }
+  if ('profiles' in p) {
+    const ps = p.profiles
+    if (!Array.isArray(ps) || ps.length > 16) throw new Invalid('profiles must be a list of up to 16')
+    const names = new Set<string>()
+    out.profiles = ps.map((x) => {
+      if (!isObj(x)) throw new Invalid('each profile must be an object')
+      const extra = Object.keys(x).filter((k) => !['id', 'name', 'builtin', 'maxSessionMinutes', 'maxRestMinutes'].includes(k))
+      if (extra.length) throw new Invalid(`unexpected fields: ${extra.map((k) => 'profiles.' + k).join(', ')}`)
+      if (x.builtin === true || (typeof x.id === 'string' && BUILTIN_IDS.has(x.id))) throw new Invalid('the built-in profiles cannot be changed')
+      if (!(x.id === null || x.id === undefined || (typeof x.id === 'string' && (PROFILE_ID.test(x.id) || NEW_ID.test(x.id))))) throw new Invalid('a profile id must be null, new-… or one it has')
+      const name = typeof x.name === 'string' ? x.name.trim() : ''
+      if (name.length < 1 || name.length > 40) throw new Invalid('a profile name must be 1 to 40 characters')
+      const key = name.toLowerCase()
+      if (names.has(key) || BUILTINS.some((b) => b.name.toLowerCase() === key)) throw new Invalid(`two profiles are called ${name}`)
+      names.add(key)
+      if (!(x.maxSessionMinutes === null || isMin(x.maxSessionMinutes, 1, DAY_MIN))) throw new Invalid('a session must be 1 to 1440 minutes, or the whole part')
+      if (!(x.maxRestMinutes === null || isMin(x.maxRestMinutes, 0, DAY_MIN))) throw new Invalid('a rest must be 0 to 1440 minutes, or no limit')
+      return { id: (x.id ?? null) as string | null, name, maxSessionMinutes: x.maxSessionMinutes as number | null, maxRestMinutes: x.maxRestMinutes as number | null }
+    })
+  }
+  if ('schedule' in p) {
+    const v = p.schedule
+    if (Array.isArray(v) && v.length > 0 && v.every((w) => isObj(w) && 'share' in w && !('profile' in w))) {
+      // the older form, as first-run setup may still send it
+      const why = validSchedule(v)
+      if (why) throw new Invalid(why)
+      out.oldSchedule = (v as WindowSpec[]).map((w) => ({
+        start: w.start, end: w.end, share: w.share,
+        ...(w.maxWakeMinutes === undefined ? {} : { maxWakeMinutes: w.maxWakeMinutes }),
+        ...(w.maxRestMinutes === undefined ? {} : { maxRestMinutes: w.maxRestMinutes }),
+      }))
+    } else {
+      const why = validPartShape(v)
+      if (why) throw new Invalid(why)
+      out.schedule = (v as PartView[]).map((w) => ({ start: w.start, end: w.end, profile: w.profile }))
+    }
+  }
+  for (const k of ['fiveHourReserve', 'weeklyReserve'] as const) {
     if (!(k in p)) continue
     if (!isNum(p[k], 0, 1)) throw new Invalid(`${k} must be a number from 0 to 1`)
     out[k] = p[k]
@@ -110,29 +288,45 @@ export function checkPatch(p: unknown): Partial<Settings> {
   return out
 }
 
-/** Applies one layer the way engine/src/config.ts loadConfig does; returns the keys it took. */
-function layer(c: Settings, l: unknown): (keyof Settings)[] {
-  if (!isObj(l)) return []
-  const took: (keyof Settings)[] = []
-  if (validSchedule(l.schedule) === null) { c.schedule = copySchedule(l.schedule as WindowSpec[]); took.push('schedule') }
-  for (const k of ['weeklyShare', 'fiveHourReserve', 'weeklyReserve'] as const) if (isNum(l[k], 0, 1)) { c[k] = l[k]; took.push(k) }
-  for (const k of ['nightStartHour', 'nightEndHour'] as const) if (isHour(l[k])) { c[k] = l[k]; took.push(k) }
-  if (isObj(l.models)) {
-    let any = false
-    if (isStr(l.models.routine)) { c.models.routine = l.models.routine; any = true }
-    if (isStr(l.models.deep)) { c.models.deep = l.models.deep; any = true }
-    if (any) took.push('models')
+/** The patch applied to what limits.json holds: the new limits.json, and the names of its own profiles.
+ *  Throws Invalid when a part names a profile that would not exist. */
+export function applyPatch(configJson: unknown, limitsJson: Record<string, unknown>, names: Record<string, string>, set: Patch): { limits: Record<string, unknown>; names: Record<string, string> | null } {
+  const { settings: cur, customs } = effectiveWith(configJson, limitsJson, names)
+  const { quota, profiles, schedule, oldSchedule, models, ...plain } = set
+  const out: Record<string, unknown> = { ...limitsJson, ...plain }
+  if (models) {
+    const old = limitsJson.models
+    out.models = isObj(old) ? { ...old, ...models } : models
   }
-  return took
-}
-
-export function effective(configJson: unknown, limitsJson: unknown): Settings {
-  return effectiveWith(configJson, limitsJson).settings
-}
-
-/** `overridden`: the keys the owner's limits.json decides. */
-export function effectiveWith(configJson: unknown, limitsJson: unknown): { settings: Settings; overridden: (keyof Settings)[] } {
-  const c: Settings = { ...DEFAULTS, schedule: copySchedule(DEFAULTS.schedule), models: { ...DEFAULTS.models } }
-  layer(c, configJson)
-  return { settings: c, overridden: layer(c, limitsJson) }
+  if (!quota && !profiles && !schedule && !oldSchedule) return { limits: out, names: null }
+  // anything about the day or the quota writes all three in the newer form: a save migrates the older one
+  let mine = customs
+  const ids = new Map<string, string>()
+  // ids in use stay theirs; a profile that is dropped frees its id
+  const kept = (p: ProfileIn) => p.id !== null && customs.some((c) => c.id === p.id)
+  const taken = new Set(profiles ? profiles.filter(kept).map((p) => p.id!) : customs.map((c) => c.id))
+  const fresh = () => { let n = 0, id: string; do id = `p${++n}`; while (taken.has(id)); taken.add(id); return id }
+  if (profiles) {
+    mine = profiles.map((p) => {
+      const keep = kept(p)
+      const id = keep ? p.id! : fresh()
+      if (p.id !== null && !keep) ids.set(p.id, id)
+      return { id, name: p.name, builtin: false, maxSessionMinutes: p.maxSessionMinutes, maxRestMinutes: p.maxRestMinutes }
+    })
+  }
+  let parts = cur.schedule
+  let q = { ...cur.quota }
+  if (oldSchedule) {
+    // merged with the profiles it keeps in the newer form; profiles read from an older or missing schedule go with it
+    const m = migrate(oldSchedule, profiles || isNew(limitsJson) ? mine : [], profiles ? taken : new Set())
+    parts = m.schedule; mine = m.customs; q.fiveHour = m.fiveHour
+  }
+  if (schedule) parts = schedule.map((w) => ({ ...w, profile: ids.get(w.profile) ?? w.profile }))
+  if (!parts.every((w) => BUILTIN_IDS.has(w.profile) || mine.some((c) => c.id === w.profile))) throw new Invalid('every part must name a known profile')
+  q = { ...q, ...quota }
+  delete out.weeklyShare
+  out.quota = q
+  out.profiles = Object.fromEntries(mine.map((c) => [c.id, { maxWakeMinutes: c.maxSessionMinutes, maxRestMinutes: c.maxRestMinutes }]))
+  out.schedule = parts
+  return { limits: out, names: Object.fromEntries(mine.map((c) => [c.id, c.name])) }
 }

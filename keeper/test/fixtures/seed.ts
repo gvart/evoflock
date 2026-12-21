@@ -76,8 +76,15 @@ export async function makeWorld(opts: { seed?: boolean; brain?: boolean; setting
   // settings command merges into it, as the real helper merges into control/limits.json
   const settings = {
     now: {
-      schedule: [{ start: '09:00', end: '18:00', share: 0.2 }, { start: '18:00', end: '09:00', share: 1 }],
-      weeklyShare: 0.5, fiveHourReserve: 0.7, weeklyReserve: 0.85,
+      quota: { fiveHour: 0.5, week: 0.5 },
+      profiles: [
+        { id: 'asleep', name: 'Asleep', builtin: true, maxSessionMinutes: 0, maxRestMinutes: 0 },
+        { id: 'dozing', name: 'Dozing', builtin: true, maxSessionMinutes: 20, maxRestMinutes: 180 },
+        { id: 'steady', name: 'Steady', builtin: true, maxSessionMinutes: 60, maxRestMinutes: 45 },
+        { id: 'restless', name: 'Restless', builtin: true, maxSessionMinutes: null, maxRestMinutes: 5 },
+      ],
+      schedule: [{ start: '09:00', end: '18:00', profile: 'dozing' }, { start: '18:00', end: '09:00', profile: 'restless' }],
+      fiveHourReserve: 0.7, weeklyReserve: 0.85,
       models: { routine: 'sonnet', deep: 'opus' }, nightStartHour: 22, nightEndHour: 6,
     } as Settings,
     overridden: ['schedule'], timeZone: 'Europe/Berlin',
@@ -135,7 +142,7 @@ function seedBrain(db: DatabaseSync): void {
   seedMind(db)
   const st = db.prepare('INSERT INTO state (key, value) VALUES (?, ?)')
   st.run('usage', JSON.stringify({ fiveHour: { used: 0.32, resetsAt: T0 + 140 * MIN }, week: { used: 0.41, resetsAt: T0 + 3 * 86_400_000 }, at: T0 - 5 * MIN }))
-  st.run('ownWeek', '0.12'); st.run('ownCostUsd', '1.84')
+  st.run('ownWeek', '0.12'); st.run('ownFive', '0.07'); st.run('ownCostUsd', '1.84')
 }
 
 function seedEvents(log: EventLog): void {

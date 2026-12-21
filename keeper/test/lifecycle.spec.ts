@@ -67,13 +67,13 @@ test('first run: seven steps, then the nursery, then waking a creature that live
     await page.uncheck('#su-sd')
     await expect(page.locator('#su-next')).toHaveText('Finish')
     await page.click('#su-next')
-    await expect(page.locator('#su-sum li')).toHaveText(['Only you can look in', 'Thinks with haiku; reflects with opus', 'Up to 30% of your week, stepping aside when you’re busy', 'Awake evenings (17:00–01:00, lively); long sleep 02:00–07:00', 'Backed up nightly, not watched by Said vs did'])
+    await expect(page.locator('#su-sum li')).toHaveText(['Only you can look in', 'Thinks with haiku; reflects with opus', 'Up to 30% of your week, stepping aside when you’re busy', 'Awake evenings (17:00–01:00, restless); long sleep 02:00–07:00', 'Backed up nightly, not watched by Said vs did'])
     await page.click('#su-next') // Go to the nursery
     expect(m.posts.filter((p) => p.path === '/api/setup').map((p) => p.body.step)).toEqual(['password', 'mind', 'limits', 'day', 'safety', 'done'])
     expect(m.posts.find((p) => p.body.step === 'password')!.body.data).toEqual({ password: 'a long password' })
     expect(m.posts.find((p) => p.body.step === 'mind')!.body.data).toEqual({ models: { routine: 'haiku', deep: 'opus' } })
-    expect(m.posts.find((p) => p.body.step === 'limits')!.body.data).toEqual({ weeklyShare: 0.3, fiveHourReserve: 0.85, weeklyReserve: 0.8 })
-    expect(m.posts.find((p) => p.body.step === 'day')!.body.data).toEqual({ schedule: [{ start: '17:00', end: '01:00', share: 1 }, { start: '01:00', end: '17:00', share: 0 }], nightStartHour: 2, nightEndHour: 7 })
+    expect(m.posts.find((p) => p.body.step === 'limits')!.body.data).toEqual({ quota: { week: 0.3 }, fiveHourReserve: 0.85, weeklyReserve: 0.8 })
+    expect(m.posts.find((p) => p.body.step === 'day')!.body.data).toEqual({ schedule: [{ start: '17:00', end: '01:00', profile: 'restless' }, { start: '01:00', end: '17:00', profile: 'asleep' }], nightStartHour: 2, nightEndHour: 7 })
     expect(m.posts.find((p) => p.body.step === 'safety')!.body.data).toEqual({ backups: true, alerts: true, saidVsDid: false })
 
     // the nursery

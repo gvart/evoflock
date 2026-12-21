@@ -244,6 +244,7 @@ test('restore keeps only the newest 5 before-restore copies', () => {
 })
 
 const SCHED = [{ start: '08:00', end: '20:00', share: 0.5 }, { start: '20:00', end: '08:00', share: 0 }]
+const PARTS = [{ start: '08:00', end: '20:00', profile: 'p1' }, { start: '20:00', end: '08:00', profile: 'asleep' }]
 
 test('settings merges into limits.json and keeps other keys', () => {
   const { env, dataDir } = setup()
@@ -252,7 +253,11 @@ test('settings merges into limits.json and keeps other keys', () => {
   writeFileSync(join(c, 'limits.json'), JSON.stringify({ weeklyShare: 0.3, models: { routine: 'haiku' } }))
   const before = statSync(join(c, 'limits.json')).ino
   assert.deepEqual(handle({ do: 'settings', set: { schedule: SCHED, models: { deep: 'sonnet' } } }, env), { ok: true })
-  assert.deepEqual(JSON.parse(readFileSync(join(c, 'limits.json'), 'utf8')), { weeklyShare: 0.3, schedule: SCHED, models: { routine: 'haiku', deep: 'sonnet' } })
+  // the older schedule is saved in the newer form: parts naming profiles, and the quota
+  assert.deepEqual(JSON.parse(readFileSync(join(c, 'limits.json'), 'utf8')), {
+    models: { routine: 'haiku', deep: 'sonnet' }, quota: { fiveHour: 0.5, week: 0.3 },
+    profiles: { p1: { maxWakeMinutes: 60, maxRestMinutes: 5 } }, schedule: PARTS,
+  })
   const st = statSync(join(c, 'limits.json'))
   assert.notEqual(st.ino, before)
   assert.equal(st.uid, statSync(dataDir).uid)
@@ -265,7 +270,9 @@ test('a schedule with run time per wake is saved, and an old budget key in limit
   writeFileSync(join(c, 'limits.json'), JSON.stringify({ weeklyBudgetUsd: 20, weeklyShare: 0.3 }))
   const sched = [{ ...SCHED[0]!, maxWakeMinutes: 720 }, { ...SCHED[1]!, maxWakeMinutes: 0 }]
   assert.deepEqual(handle({ do: 'settings', set: { schedule: sched } }, env), { ok: true })
-  assert.deepEqual(JSON.parse(readFileSync(join(c, 'limits.json'), 'utf8')), { weeklyBudgetUsd: 20, weeklyShare: 0.3, schedule: sched })
+  assert.deepEqual(JSON.parse(readFileSync(join(c, 'limits.json'), 'utf8')), {
+    weeklyBudgetUsd: 20, quota: { fiveHour: 0.5, week: 0.3 }, profiles: { p1: { maxWakeMinutes: 720, maxRestMinutes: 5 } }, schedule: PARTS,
+  })
   const r = handle({ do: 'settings', set: { schedule: [{ ...SCHED[0]!, maxWakeMinutes: 721 }, SCHED[1]] } }, env)
   assert.deepEqual(r, { ok: false, error: "run time per wake must be whole minutes from 0 to the window's length" })
 })
@@ -310,17 +317,18 @@ test('settings-get returns effective settings, the zone and which keys are overr
   writeFileSync(join(dataDir, 'control', 'limits.json'), JSON.stringify({ schedule: SCHED, weeklyShare: 0.3, bogus: 1 }))
   const r = handle({ do: 'settings-get' }, env) as any
   assert.equal(r.ok, true)
-  assert.deepEqual(r.settings.schedule, SCHED)
-  assert.equal(r.settings.weeklyShare, 0.3)
+  assert.deepEqual(r.settings.schedule, PARTS)
+  assert.deepEqual(r.settings.quota, { fiveHour: 0.5, week: 0.3 })
+  assert.deepEqual(r.settings.profiles.map((p: any) => p.id), ['asleep', 'dozing', 'steady', 'restless', 'p1'])
   assert.equal('weeklyBudgetUsd' in r.settings, false, 'an old budget key is ignored')
   assert.equal(r.timeZone, 'Europe/Berlin')
-  assert.deepEqual(r.overridden.sort(), ['schedule', 'weeklyShare'])
+  assert.deepEqual(r.overridden.sort(), ['profiles', 'quota', 'schedule'])
   writeFileSync(join(dataDir, 'config.json'), '{"timeZone":null}')
   rmSync(join(dataDir, 'control', 'limits.json'))
   const d = handle({ do: 'settings-get' }, env) as any
   assert.equal(d.timeZone, Intl.DateTimeFormat().resolvedOptions().timeZone)
   assert.deepEqual(d.overridden, [])
-  assert.equal(d.settings.weeklyShare, 0.5)
+  assert.deepEqual(d.settings.quota, { fiveHour: 1, week: 0.5 })
 })
 
 const SECRET = 'hunter2-xyz-secret'
@@ -420,7 +428,8 @@ test('a schedule with max rest between wakes is saved; out of range is refused',
   mkdirSync(c)
   const sched = [{ ...SCHED[0]!, maxRestMinutes: 30 }, { ...SCHED[1]!, maxRestMinutes: 0 }]
   assert.deepEqual(handle({ do: 'settings', set: { schedule: sched } }, env), { ok: true })
-  assert.deepEqual(JSON.parse(readFileSync(join(c, 'limits.json'), 'utf8')).schedule, sched)
+  const l = JSON.parse(readFileSync(join(c, 'limits.json'), 'utf8'))
+  assert.deepEqual([l.schedule, l.profiles], [PARTS, { p1: { maxWakeMinutes: 60, maxRestMinutes: 30 } }])
   const r = handle({ do: 'settings', set: { schedule: [{ ...SCHED[0]!, maxRestMinutes: 1441 }, SCHED[1]] } }, env)
   assert.deepEqual(r, { ok: false, error: 'rest between wakes must be whole minutes from 0 to 1440' })
 })
@@ -446,4 +455,28 @@ test('accounts Wren saved itself keep their by: self through the helper, and say
   assert.deepEqual(handle({ do: 'accounts-get' }, env).accounts!.map((a) => a.by), ['self', undefined, undefined, 'maker'])
   // the web cannot claim an account is Wren's
   assert.equal(handle({ do: 'accounts-add', account: { service: 'a', username: 'b', secret: 'c', by: 'self' } }, env).ok, false)
+})
+
+test("its own profiles' names are kept in its keeper data, not in limits.json where it reads", () => {
+  const { env, dataDir, root } = setup()
+  mkdirSync(join(dataDir, 'control'))
+  const keeperData = join(root, 'keeper')
+  mkdirSync(keeperData)
+  const e = { ...env, life: { keeperData } as HelperEnv['life'] }
+  const set = {
+    profiles: [{ id: 'new-a', name: 'Night owl', maxSessionMinutes: null, maxRestMinutes: null }],
+    schedule: [{ start: '20:00', end: '08:00', profile: 'new-a' }, { start: '08:00', end: '20:00', profile: 'steady' }],
+  }
+  assert.deepEqual(handle({ do: 'settings', set }, e), { ok: true })
+  const limits = readFileSync(join(dataDir, 'control', 'limits.json'), 'utf8')
+  assert.ok(!limits.includes('Night owl'))
+  assert.deepEqual(JSON.parse(readFileSync(join(keeperData, 'profile-names.json'), 'utf8')), { p1: 'Night owl' })
+  assert.equal(statSync(join(keeperData, 'profile-names.json')).mode & 0o777, 0o640)
+  const r = handle({ do: 'settings-get' }, e) as any
+  assert.deepEqual(r.settings.profiles.at(-1), { id: 'p1', name: 'Night owl', builtin: false, maxSessionMinutes: null, maxRestMinutes: null })
+  assert.deepEqual(r.settings.schedule, [{ start: '20:00', end: '08:00', profile: 'p1' }, { start: '08:00', end: '20:00', profile: 'steady' }])
+  // a part naming a profile that does not exist is refused, and nothing changes
+  const bad = handle({ do: 'settings', set: { schedule: [{ start: '00:00', end: '00:00', profile: 'p7' }] } }, e)
+  assert.deepEqual(bad, { ok: false, error: 'every part must name a known profile' })
+  assert.equal(readFileSync(join(dataDir, 'control', 'limits.json'), 'utf8'), limits)
 })

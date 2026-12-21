@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DEFAULT_SCHEDULE, copySchedule, validSchedule } from "./schedule.ts";
-import type { WindowSpec } from "./schedule.ts";
+import { DEFAULT_SCHEDULE, partsFrom } from "./schedule.ts";
+import type { Part } from "./schedule.ts";
 
 export type Config = {
   dataDir: string;
@@ -14,7 +14,10 @@ export type Config = {
   defaultIntervalMs: number;
   minIntervalMs: number;
   maxIntervalMs: number;
+  /** its quota: the share of the weekly allowance its own use may take */
   weeklyShare: number;
+  /** its quota: the share of each five-hour allowance its own use may take */
+  fiveHourShare: number;
   fiveHourReserve: number;
   weeklyReserve: number;
   utilizationScale: 1 | 100 | null;
@@ -33,7 +36,7 @@ export type Config = {
   nightStartHour: number;
   nightEndHour: number;
   timeZone: string | null;
-  schedule: WindowSpec[];
+  schedule: Part[];
 };
 
 const MIN = 60_000;
@@ -74,6 +77,7 @@ export function loadConfig(dataDir: string, _env: NodeJS.ProcessEnv): Config {
     minIntervalMs: 5 * MIN,
     maxIntervalMs: 24 * HOUR,
     weeklyShare: 0.5,
+    fiveHourShare: 1,
     fiveHourReserve: 0.7,
     weeklyReserve: 0.85,
     utilizationScale: null,
@@ -124,8 +128,19 @@ export function loadConfig(dataDir: string, _env: NodeJS.ProcessEnv): Config {
       if (isNum(l[k], 0, 23) && Number.isInteger(l[k])) c[k] = l[k];
     }
     if (isStr(l.timeZone) && validZone(l.timeZone)) c.timeZone = l.timeZone;
-    // a schedule is taken whole or not at all
-    if (validSchedule(l.schedule) === null) c.schedule = copySchedule(l.schedule as WindowSpec[]);
+    // a schedule is taken whole or not at all; an older one with shares also sets the five-hour quota
+    const parts = partsFrom(l, c.wakeLimitMs / 60_000);
+    if (parts) {
+      c.schedule = parts.schedule;
+      if (parts.fiveHourShare !== null) c.fiveHourShare = parts.fiveHourShare;
+    }
+    // the quota, the newer form of weeklyShare and the five-hour share
+    const q = l.quota;
+    if (q && typeof q === "object" && !Array.isArray(q)) {
+      const qq = q as Record<string, unknown>;
+      if (isNum(qq.week, 0, 1)) c.weeklyShare = qq.week;
+      if (isNum(qq.fiveHour, 0, 1)) c.fiveHourShare = qq.fiveHour;
+    }
     const m = l.models;
     if (m && typeof m === "object" && !Array.isArray(m)) {
       const mm = m as Record<string, unknown>;
