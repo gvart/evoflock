@@ -3,39 +3,12 @@ import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createServer } from 'node:https'
-import { Federation } from '../src/federation.ts'
-import { Hosts, checkReply, pairRequest } from '../src/pairing.ts'
-import { fingerprint, newCsr } from '../src/tls.ts'
-
-/** A paired agent: answers /api/creatures, and echoes anything else; only the observatory's client cert gets in. */
-async function agent(hosts: Hosts, name: string) {
-  const { code } = hosts.newCode()
-  const csr = newCsr('agent')
-  let port = 0
-  // pair with a placeholder url, then serve on a real port with the signed cert
-  const reply = checkReply(code, hosts.accept(pairRequest(code, csr.csr, 'https://127.0.0.1:1', name)))
-  const seen: string[] = []
-  const server = createServer({ key: csr.key, cert: reply.cert, ca: reply.ca, requestCert: true, rejectUnauthorized: true }, (req, res) => {
-    const fp = fingerprint((req.socket as any).getPeerCertificate(true).raw)
-    if (fp !== reply.clientFingerprint) { res.writeHead(401); return res.end() }
-    seen.push(`${req.method} ${req.url}`)
-    if (req.url === '/api/creatures') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ creatures: [{ id: 1, runtime: 'bare', name: 'Moss', alive: true }, { id: 2, runtime: 'container', name: null, alive: true }] })) }
-    if (req.url === '/api/c/2/live') { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write('data: 1\n\n'); setTimeout(() => res.end('data: 2\n\n'), 50); return }
-    let b = ''
-    req.on('data', (c) => (b += c))
-    req.on('end', () => { res.writeHead(201, { 'content-type': 'application/json', 'set-cookie': 'x=1' }); res.end(JSON.stringify({ url: req.url, method: req.method, body: b, cookie: req.headers.cookie ?? null })) })
-  })
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
-  port = (server.address() as any).port
-  // the host's address as it will be known
-  const all = JSON.parse(require_('fs').readFileSync(join((hosts as any).dir, 'hosts.json'), 'utf8'))
-  all.hosts.find((h: any) => h.id === reply.hostId).url = `https://127.0.0.1:${port}`
-  require_('fs').writeFileSync(join((hosts as any).dir, 'hosts.json'), JSON.stringify(all))
-  return { id: reply.hostId, seen, close: () => new Promise<void>((r) => { server.close(() => r()); server.closeAllConnections() }) }
-}
 import { createRequire } from 'node:module'
+import { agent } from './fixtures/agents.ts'
+import { Federation } from '../src/federation.ts'
+import { Hosts } from '../src/pairing.ts'
 const require_ = createRequire(import.meta.url)
+
 
 test('creatures of every paired host are listed by global ids, with each host online or not', async () => {
   const k = mkdtempSync(join(tmpdir(), 'fed-'))

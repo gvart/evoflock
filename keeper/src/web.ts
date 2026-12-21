@@ -2,7 +2,10 @@ import { Board, type ImageRef } from './board.ts'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import type { Federation } from './federation.ts'
+import { Hosts, type PairRequest } from './pairing.ts'
+import { remoteIds } from './board-server.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { toEvent, type EventLog, type Event, type Row as EventRow } from './log.ts'
@@ -20,6 +23,8 @@ import { readPasswordHash, readSetup, writePasswordHash, writeSetup, type SetupS
 import { spawn } from 'node:child_process'
 
 export type WebOptions = {
+  /** the observatory's paired hosts: their creatures are listed and reached through them */
+  federation?: { hosts: Hosts; fed: Federation }
   port: number
   host?: string
   passwordHash: string
@@ -94,6 +99,7 @@ const FILE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
 const TEXT_CAP = 1000
 const MIN = 60_000
 const DAY = 86_400_000
+const HOUR = 3_600_000
 const VERIFY_CHUNK = 20_000
 const FULL_VERIFY_EVERY_MS = DAY
 const LEAD_CAP = 300
@@ -309,6 +315,7 @@ function makeSite(o: SiteOptions) {
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
     res.end(JSON.stringify(body))
   }
+  const jsonOut = json
 
   function brain<T>(fn: (db: DatabaseSync) => T): T | null {
     let db: DatabaseSync | undefined
@@ -1124,6 +1131,14 @@ function makeSite(o: SiteOptions) {
     json(res, result.ok ? 200 : /Talk is closed|nobody lives here/.test(result.error ?? '') ? 409 : 502, result)
   }
 
+  const fed = o.scoped ? undefined : o.federation
+  const tries = { pair: [] as number[], accept: [] as number[] }
+  async function accept(req: IncomingMessage, res: ServerResponse) {
+    tries.accept = tries.accept.filter((t) => t > now() - 10 * 60_000)
+    if (tries.accept.length >= 20) return json(res, 429, { ok: false, error: 'too many tries; wait a few minutes' })
+    tries.accept.push(now())
+    try { return json(res, 200, fed!.hosts.accept((await readBody(req)) as PairRequest)) } catch (err) { return json(res, 403, { ok: false, error: err instanceof Error ? err.message : String(err) }) }
+  }
   async function login(req: IncomingMessage, res: ServerResponse) {
     if (now() < lockedUntil) return json(res, 429, { ok: false, error: 'too many attempts; try again in a minute' })
     let body: unknown
@@ -1162,22 +1177,25 @@ function makeSite(o: SiteOptions) {
       } catch { return json(res, 404, { error: 'not found' }) }
     }
 
-    if (method === 'POST' || method === 'PATCH') {
+    if (method === 'POST' || method === 'PATCH' || method === 'DELETE') {
       const origin = req.headers.origin
       if (origin !== undefined) {
         let same = false
         try { same = new URL(origin).host === req.headers.host } catch { /* malformed */ }
         if (!same) return json(res, 403, { ok: false, error: 'cross-origin request refused' })
       }
-      if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return json(res, 415, { ok: false, error: 'content-type must be application/json' })
+      if (method !== 'DELETE' && !/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return json(res, 415, { ok: false, error: 'content-type must be application/json' })
     }
 
     if (method === 'POST' && path === '/login') return login(req, res)
+    // a new host pairing: it proves it holds a code; no login, few tries
+    if (method === 'POST' && path === '/api/hosts/accept' && fed) return accept(req, res)
     if (!authed(req)) return json(res, 401, { error: 'login required' })
 
     if (method === 'GET') {
       if (path === '/api/setup') return json(res, 200, await setupView())
-      if (path === '/api/creatures' && o.all) return json(res, 200, { creatures: o.all() })
+      if (path === '/api/creatures' && o.all) return json(res, 200, { creatures: o.all(), ...(fed ? { hosts: fed.fed.hosts() } : {}) })
+      if (path === '/api/hosts' && fed) return json(res, 200, { hosts: fed.fed.hosts() })
       if (path === '/api/claude') return json(res, 200, claudeView(await claudeStatus()))
       if (path === '/api/lives') return json(res, 200, { lives: livesView() })
       const lr = /^\/api\/lives\/(\d+)\/(review|download)$/.exec(path)
@@ -1247,6 +1265,20 @@ function makeSite(o: SiteOptions) {
       if (path === '/api/society/wildness' && o.wildAll) return json(res, 200, { creatures: o.wildAll() })
       if (path === '/api/backups') return json(res, 200, { backups: o.backupDir ? listBackups(o.backupDir).reverse() : [] })
     }
+    if (method === 'POST' && path === '/api/hosts/pair' && fed) {
+      tries.pair = tries.pair.filter((t) => t > now() - HOUR)
+      if (tries.pair.length >= 10) return json(res, 429, { ok: false, error: 'too many codes; wait a while' })
+      tries.pair.push(now())
+      const c = fed.hosts.newCode()
+      return json(res, 200, { ...c, command: `sudo bash install.sh --host-agent --observatory http://${req.headers.host ?? 'this-observatory:8080'} --code ${c.code}` })
+    }
+    const hd = /^\/api\/hosts\/(h\d{1,6})$/.exec(path)
+    if (method === 'DELETE' && hd && fed) {
+      if (!fed.hosts.byId(hd[1]!)) return json(res, 404, { error: 'no such host' })
+      await fed.fed.forget(hd[1]!)
+      fed.hosts.remove(hd[1]!)
+      return json(res, 200, { ok: true })
+    }
     if (method === 'POST' && path === '/api/command') return command(req, res)
     if (method === 'POST' && path === '/api/setup') return setupStep(req, res)
     if (method === 'POST' && path === '/api/creature/end') return endLife(req, res)
@@ -1269,6 +1301,15 @@ function makeSite(o: SiteOptions) {
   const imageOut = (i: ImageRef | null) => (i ? { url: `/api/board/images/${i.id}`, w: i.w, h: i.h, type: i.type } : null)
   const dayOf = (t: number) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(t)
   function boardRoute(res: ServerResponse, path: string) {
+    // creatures of other hosts by their global ids ("h1:2")
+    const ids = o.boardDb ? remoteIds(dirname(dirname(o.boardDb))) : new Map<number, string>()
+    const g = (v: unknown, key = ''): unknown => {
+      if (typeof v === 'number' && ['creatureId', 'replyToCreatureId', 'from', 'to'].includes(key)) return ids.get(v) ?? v
+      if (Array.isArray(v)) return v.map((x) => g(x))
+      if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [key === 'byCreature' ? (ids.get(Number(k)) ?? k) : k, g(x, key === 'byCreature' ? '' : k)]))
+      return v
+    }
+    const json = (r: ServerResponse, status: number, body: unknown) => jsonOut(r, status, ids.size ? g(body) : body)
     if (path === '/api/board/threads') {
       const threads = withBoard((b) => b.threads(200)) ?? []
       return json(res, 200, { threads: threads.map((t) => ({ ...t, image: t.image ? { url: `/api/board/images/${t.image.id}`, w: t.image.w, h: t.image.h } : null })) })
@@ -1357,11 +1398,13 @@ function makeSite(o: SiteOptions) {
     return { name: c?.name ?? null, state: c?.state ?? 'empty', lifeId: c?.lifeId ?? null, day: c?.day ?? null, preparing: birthNow()?.state === 'preparing' }
   }
 
-  return { route, listing, short, wildness, streams }
+  return { route, listing, short, wildness, streams, authed }
 }
 type Site = ReturnType<typeof makeSite>
 
 const SCOPED = /^\/api\/c\/(\d{1,4})(\/[^?]*)?(\?.*)?$/
+const REMOTE = /^\/api\/c\/(h\d{1,6}):(\d{1,4})(\/[^?]*)?(\?.*)?$/
+const PROXY_MAX = 1_000_000
 
 /** The observatory: creature 1 at /api/..., every creature also at /api/c/:id/..., one login for all. */
 export function startWeb(o: WebOptions): Promise<Web> {
@@ -1379,11 +1422,12 @@ export function startWeb(o: WebOptions): Promise<Web> {
     sites.set(id, s)
     return s
   }
-  const all = () => list().flatMap((c) => {
+  const fed = o.federation
+  const all = () => [...list().flatMap((c) => {
     const s = siteOf(c.id)
     if (!s) return []
-    try { return [{ id: c.id, runtime: c.runtime, ...s.listing() }] } catch (err) { console.error('web: creature', c.id, err); return [] }
-  })
+    try { return [{ id: c.id, runtime: c.runtime, ...s.listing(), ...(fed ? { host: null } : {}) }] } catch (err) { console.error('web: creature', c.id, err); return [] }
+  }), ...(fed?.fed.creatures() ?? [])]
   const society = () => {
     const creatures = list().flatMap((c) => {
       const s = siteOf(c.id)
@@ -1392,8 +1436,9 @@ export function startWeb(o: WebOptions): Promise<Web> {
     })
     const one = creatures.find((c) => c.id === 1)
     // creature 1's place is free when nobody lives there and nobody is being born there
+    const remote = (fed?.fed.creatures() ?? []).map((c) => ({ id: c.id, name: c.name ?? null, state: c.state ?? null, runtime: c.runtime ?? null, lifeId: c.lifeId ?? null, day: c.day ?? null, host: c.host }))
     return {
-      creatures: creatures.map(({ preparing: _, ...c }) => c),
+      creatures: [...creatures.map(({ preparing: _, ...c }) => c), ...remote],
       bare: { free: !one || ((one.state === 'empty' || one.state === 'dead') && !one.preparing) },
     }
   }
@@ -1411,7 +1456,34 @@ export function startWeb(o: WebOptions): Promise<Web> {
   }
   const root = makeSite({ ...o, sessions, all, society: o.creatures ? society : undefined, wildAll })
 
+  /** A creature of another host: the request goes on to that host as the observatory's own, with no cookie or address. */
+  async function proxy(req: IncomingMessage, res: ServerResponse, r: RegExpExecArray) {
+    const fail = (status: number, error: string) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify({ error })) }
+    const method = req.method ?? 'GET'
+    if (method !== 'GET' && method !== 'HEAD') {
+      let same = false
+      try { same = req.headers.origin === undefined || new URL(req.headers.origin).host === req.headers.host } catch { /* malformed */ }
+      if (!same) return fail(403, 'cross-origin request refused')
+    }
+    if (!root.authed(req)) return fail(401, 'login required')
+    if (!fed!.hosts.byId(r[1]!)) return fail(404, 'no such creature')
+    const chunks: Buffer[] = []
+    let size = 0
+    for await (const c of req) { size += (c as Buffer).length; if (size > PROXY_MAX) return fail(413, 'too large'); chunks.push(c as Buffer) }
+    const headers: Record<string, string> = {}
+    for (const h of ['content-type', 'accept', 'last-event-id', 'range']) if (typeof req.headers[h] === 'string') headers[h] = req.headers[h] as string
+    let up
+    try { up = await fed!.fed.request(r[1]!, method, `/api/c/${r[2]}${r[3] ?? ''}${r[4] ?? ''}`, headers, chunks.length ? Buffer.concat(chunks) : undefined) } catch { return fail(502, 'that host cannot be reached') }
+    const out: Record<string, string> = {}
+    for (const h of ['content-type', 'cache-control', 'content-disposition', 'content-length']) if (typeof up.headers[h] === 'string') out[h] = up.headers[h] as string
+    res.writeHead(up.status, out)
+    up.stream.pipe(res)
+    req.on('close', () => up.stream.destroy())
+  }
+
   const server = createServer((req, res) => {
+    const rm = fed ? REMOTE.exec(req.url ?? '') : null
+    if (rm) return void proxy(req, res, rm).catch((err) => { console.error('web: proxy', err); if (!res.headersSent) { res.writeHead(502); res.end() } else res.end() })
     const m = SCOPED.exec(req.url ?? '')
     let site = root
     if (m) {
