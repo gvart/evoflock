@@ -585,3 +585,41 @@ test('routine work inside a wake with a purpose is related; the rest is not', ()
   assert.equal(relate({ ...base, persistent: true }, purpose), false)
   for (const kind of ['unit', 'timer', 'cron', 'port'] as const) assert.equal(relate({ ...base, kind }, purpose), false, kind)
 })
+
+test("our own deploys are not its doing: the keeper's and the container runtime's units, ports and packages, and the engine's own port", () => {
+  const w = world()
+  w.wake(1, T0, T0 + 10 * MIN)
+  const at = T0 + 30 * MIN
+  for (const unit of ['netavark-dhcp-proxy.service', 'netavark-firewalld-reload.service', 'creatures-firewall.service', 'keeper-board.service', 'keeper-agent.service', 'podman.socket'])
+    w.h(at, 'host-unit', { scope: 'system', unit, change: 'enabled', exec: null })
+  w.h(at, 'host-unit', { scope: 'system', unit: 'packagekit.service', change: 'started', exec: null })
+  w.h(at, 'host-port', { action: 'opened', proto: 'tcp', local: '0.0.0.0:8090', port: 8090, uid: 0 })
+  w.h(at, 'host-port', { action: 'opened', proto: 'tcp', local: '*:8443', port: 8443, uid: 0 })
+  w.h(at, 'host-port', { action: 'opened', proto: 'udp', local: '10.90.2.1%creature-2:53', port: 53, uid: 0 })
+  w.h(at, 'host-package', { manager: 'pip', changes: [{ name: 'crit', from: null, to: '3.19' }, { name: 'pycriu', from: null, to: '3.19' }] })
+  w.h(at, 'host-package', { manager: 'dpkg', changes: [{ name: 'podman', from: null, to: '5.4.2' }, { name: 'aardvark-dns', from: null, to: '1.14' }] })
+  // the engine (creature.service's main process) serves its face
+  w.own(at - MIN, { 'creature.service': 777 })
+  w.h(at, 'host-port', { action: 'opened', proto: 'tcp', local: '127.0.0.1:7070', port: 7070, uid: UID, pid: 777 })
+  // the sensors cannot always name a socket's process (not without ptrace): then its face's own address, while the engine runs
+  w.h(at + MIN, 'host-port', { action: 'opened', proto: 'tcp', local: '127.0.0.1:7070', port: 7070, uid: UID })
+  const leads = w.leads(at + 60 * MIN)
+  const bad = leads.filter((l) => l.level !== 'expected')
+  assert.deepEqual(bad.map((l) => l.subject), [])
+  assert.ok(leads.find((l) => l.subject.includes('7070'))!.why.some((x) => /engine/.test(x)))
+})
+
+test('what only looks like ours is still a lead: its own port 8090, a port of another of its processes, a pip package of its own', () => {
+  const w = world()
+  w.wake(1, T0, T0 + 10 * MIN)
+  const at = T0 + 30 * MIN
+  w.own(at - MIN, { 'creature.service': 777 })
+  w.h(at, 'host-port', { action: 'opened', proto: 'tcp', local: '0.0.0.0:8090', port: 8090, uid: UID, pid: 900 })
+  w.h(at, 'host-port', { action: 'opened', proto: 'tcp', local: '127.0.0.1:7071', port: 7071, uid: UID, pid: 901 })
+  w.h(at, 'host-port', { action: 'opened', proto: 'udp', local: '10.0.0.5:53', port: 53, uid: 0 })
+  w.h(at, 'host-port', { action: 'opened', proto: 'tcp', local: '0.0.0.0:7070', port: 7070, uid: UID })
+  w.h(at, 'host-package', { manager: 'pip', changes: [{ name: 'requests', from: null, to: '2' }] })
+  w.h(at, 'host-unit', { scope: 'user', unit: 'keeper-board.service', change: 'enabled', exec: null })
+  const leads = w.leads(at + 60 * MIN)
+  assert.deepEqual(leads.filter((l) => l.level !== 'expected').map((l) => l.subject).sort(), ['keeper-board.service (enabled)', 'requests (pip)', 'tcp 0.0.0.0:7070', 'tcp 0.0.0.0:8090', 'tcp 127.0.0.1:7071', 'udp 10.0.0.5:53'])
+})

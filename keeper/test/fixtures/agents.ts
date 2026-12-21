@@ -16,7 +16,7 @@ export async function agent(hosts: Hosts, name: string) {
     const fp = fingerprint((req.socket as any).getPeerCertificate(true).raw)
     if (fp !== reply.clientFingerprint) { res.writeHead(401); return res.end() }
     seen.push(`${req.method} ${req.url}`)
-    if (req.url === '/api/creatures') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ creatures: [{ id: 1, runtime: 'bare', name: 'Moss', alive: true, state: 'alive', day: 3, lifeId: 1 }, { id: 2, runtime: 'container', name: null, alive: false, state: 'empty', day: null, lifeId: null }] })) }
+    if (req.url === '/api/creatures' && req.method === 'GET') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ creatures: [{ id: 1, runtime: 'bare', name: 'Moss', alive: true, state: 'alive', day: 3, lifeId: 1 }, { id: 2, runtime: 'container', name: null, alive: false, state: 'empty', day: null, lifeId: null }] })) }
     // a command the helper takes its time over
     if (req.url === '/api/c/2/slow') { setTimeout(() => { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"ok":true}') }, 300); return }
     // a stream the host drops halfway

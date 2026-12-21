@@ -316,7 +316,7 @@ const OWN_ENV = 'systemctl show-environment'
 const OWN_SHOW = 'systemctl show -p Id -p MainPID -p Environment -p DropInPaths creature.service keeper-helper.service keeper-recorder.service keeper-sensors.service keeper-web.service'
 const RUNNING = 'systemctl list-units --type=service --state=running --no-legend --plain'
 const ENABLED = 'systemctl list-unit-files --state=enabled --no-legend --plain'
-const SS_L = 'ss -ltnuHe'
+const SS_L = 'ss -ltnuHep'
 const SS_C = 'ss -tnHe state established'
 const quiet = (h: ReturnType<typeof hostSetup>) => {
   h.out[RUNNING] = ''; h.out[ENABLED] = ''; h.out[SS_L] = ''; h.out[SS_C] = ''; h.out[OWN_SHOW] = ''; h.out[OWN_ENV] = ''
@@ -516,7 +516,7 @@ test('a new line in the creature\'s crontab is reported with its file', () => {
 
 const LISTEN = [
   'tcp   LISTEN 0 128 0.0.0.0:22 0.0.0.0:* ino:100 sk:1 cgroup:/system.slice/ssh.service <->',
-  'tcp   LISTEN 0 5 127.0.0.1:8080 0.0.0.0:* uid:1000 ino:200 sk:2 cgroup:/user.slice <->',
+  'tcp   LISTEN 0 5 127.0.0.1:8080 0.0.0.0:* users:(("node",pid=4321,fd=21)) uid:1000 ino:200 sk:2 cgroup:/user.slice <->',
   'udp   UNCONN 0 0 *:5353 *:* uid:104 ino:300 sk:3 <->',
 ].join('\n')
 
@@ -526,7 +526,7 @@ test('a new listening port is reported with its uid, and closed when gone', () =
   const s = h.sensors(); s.sample()
   h.out[SS_L] = LISTEN
   assert.deepEqual(s.sample().map((e) => e.payload), [
-    { action: 'opened', proto: 'tcp', local: '127.0.0.1:8080', port: 8080, uid: 1000 },
+    { action: 'opened', proto: 'tcp', local: '127.0.0.1:8080', port: 8080, uid: 1000, pid: 4321 },
     { action: 'opened', proto: 'udp', local: '*:5353', port: 5353, uid: 104 },
   ])
   h.out[SS_L] = LISTEN.split('\n')[1] + '\n'

@@ -13,6 +13,11 @@ set -euo pipefail
 stage=$(realpath "$1")
 [[ -d "$stage/keeper/src" ]] || { echo "missing $stage/keeper/src" >&2; exit 1; }
 
+# Noted before anything changes, so what the update does on the host is expected on Said vs did.
+note_ts=/opt/keeper/src/note.ts
+[[ -f $note_ts ]] || note_ts=$stage/keeper/src/note.ts
+runuser -u keeper -- env KEEPER_DATA=/var/lib/keeper node "$note_ts" owner-update "keeper update" || echo "no owner-update recorded" >&2
+
 install -d -m 0750 -o root -g keeper /opt/keeper
 rsync -a --delete --chown=root:keeper --chmod=D0750,F0640 \
   --exclude node_modules/ --exclude test/ --exclude test-results/ \

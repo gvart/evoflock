@@ -2,11 +2,11 @@
 # Sets up the Pi. Run as root on the Pi, from the folder push.sh copied over:
 #
 #   sudo bash <stage>/deploy/install.sh
-#   sudo bash <stage>/deploy/install.sh --host-agent --observatory http://<observatory>:8080 [--url https://<this host>:8444]
+#   sudo bash <stage>/deploy/install.sh --pair <code> --observatory http://<observatory>:8080 [--url https://<this host>:8444]
 #
-# --host-agent: this machine holds creatures for another machine's observatory. No observatory or board here;
+# --pair: this machine holds creatures for another machine's observatory. No observatory or board here;
 # keeper-agent shows its creatures to that observatory over mutual TLS once paired with the code from
-# Settings > Hosts (valid 10 minutes, once), typed when asked.
+# Settings > Hosts (valid 10 minutes, once; asked for if --pair has none). The command there is ready to paste.
 #
 # <stage> holds deploy/, keeper/ and engine.bundle. Safe to run again: it never touches an
 # existing brain.db or events.db, never replaces an existing engine repo (updates go through
@@ -17,6 +17,7 @@ set -euo pipefail
 agent=0 observatory='' code='' agent_url=''
 while (( $# )); do
   case $1 in
+    --pair) agent=1; if [[ ${2:-} != --* && -n ${2:-} ]]; then code=$2; shift; fi ;;
     --host-agent) agent=1 ;;
     --observatory) observatory=${2:?}; shift ;;
     --url) agent_url=${2:?}; shift ;;
@@ -25,7 +26,7 @@ while (( $# )); do
   shift
 done
 if (( agent )); then
-  [[ $observatory == http://* || $observatory == https://* ]] || { echo "--host-agent needs --observatory http://<observatory>:8080" >&2; exit 2; }
+  [[ $observatory == http://* || $observatory == https://* ]] || { echo "--pair needs --observatory http://<observatory>:8080" >&2; exit 2; }
   [[ -n $code ]] || { read -rsp "Pairing code (Settings > Hosts): " code; echo; }
   [[ -n $agent_url ]] || agent_url="https://$(hostname -I | awk '{print $1}'):8444"
 fi
