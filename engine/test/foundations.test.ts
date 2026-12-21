@@ -84,6 +84,7 @@ test("defaults are exactly the spec values", () => {
     minIntervalMs: 5 * 60_000,
     maxIntervalMs: 24 * 3_600_000,
     weeklyShare: 0.5,
+    fiveHourShare: 1,
     fiveHourReserve: 0.7,
     weeklyReserve: 0.85,
     utilizationScale: null,
@@ -102,7 +103,7 @@ test("defaults are exactly the spec values", () => {
     nightStartHour: 22,
     nightEndHour: 6,
     timeZone: null,
-    schedule: [{ start: "00:00", end: "00:00", share: 1, maxWakeMinutes: 60 }],
+    schedule: [{ start: "00:00", end: "00:00", maxWakeMinutes: 60, maxRestMinutes: 5 }],
   });
 });
 

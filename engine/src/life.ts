@@ -12,7 +12,7 @@ import type { ModelAdapter, ModelEvent, WakeRequest } from "./adapter/types.ts";
 import type { Body } from "./hardware.ts";
 import { describeBody } from "./hardware.ts";
 import type { FaceState } from "./face/server.ts";
-import { energyLevel, fiveDelta, mayWake, parseUsage, weekDelta } from "./energy.ts";
+import { FIVE_HOURS, energyLevel, fiveDelta, mayWake, parseUsage, weekDelta } from "./energy.ts";
 import { activeWindow, restCap, restMinutes } from "./schedule.ts";
 import type { EnergyState, Usage } from "./energy.ts";
 import { birthText } from "./birth.ts";
@@ -242,7 +242,7 @@ export class Life {
     }
     if (now < this.limitUntil) return this.decide("limit", "out of usage", this.limitUntil);
     const win = activeWindow(c.schedule, now, c.timeZone);
-    if ((win.share === 0 || win.maxWakeMs === 0) && !wakeNow) return this.decide("waiting", "window", win.endsAt);
+    if (win.maxWakeMs === 0 && !wakeNow) return this.decide("waiting", "window", win.endsAt);
 
     // ears of its own leave control/called.json when someone says its name: { text, heardFile? }
     const calledFile = path.join(ctl, "called.json");
@@ -268,7 +268,7 @@ export class Life {
       if (!fs.existsSync(path.join(ctl, "notice.json")) && this.sleepDue(now, c)) {
         // while the window refuses, a due sleep waits for it, unless it is already overdue
         const may = mayWake(this.energyState(now, c), c);
-        if (!may.ok && may.why === "window" && !this.sleepOverdue(now, c)) return this.decide("waiting", "sleep: window", may.retryAt);
+        if (!may.ok && (may.why === "window" || may.why === "quota") && !this.sleepOverdue(now, c)) return this.decide("waiting", `sleep: ${may.why}`, may.retryAt);
         return this.sleep(c);
       }
       if (last?.kind === "sleep" && last.status !== "interrupted") reason = "after sleep";
@@ -365,7 +365,8 @@ export class Life {
   // ended by itself keeps that one's end.
   private wakeEnd(now: number, c: Config, overrode: boolean, last: Wake | null): number {
     const win = activeWindow(c.schedule, now, c.timeZone);
-    let end = overrode ? now + c.wakeLimitMs : Math.min(now + (win.maxWakeMs ?? c.wakeLimitMs), win.endsAt);
+    // a part without a session limit lets the wake run to the part's end
+    let end = overrode ? now + c.wakeLimitMs : Math.min(win.maxWakeMs === null ? win.endsAt : now + win.maxWakeMs, win.endsAt);
     const [id, at] = (this.d.brain.state("continueUntil") ?? "").split(":").map(Number);
     if (last && last.id === id && last.status === "unfinished" && at! > now) end = Math.min(end, at!);
     return end;
@@ -374,8 +375,8 @@ export class Life {
   // the end the current schedule gives a running wake; a window that allows no wakes ends it now
   private currentEnd(r: Running, now: number, c: Config): number {
     const win = activeWindow(c.schedule, now, c.timeZone);
-    if (win.share === 0 || win.maxWakeMs === 0) return now;
-    return Math.min(r.startedAt + (win.maxWakeMs ?? c.wakeLimitMs), win.endsAt);
+    if (win.maxWakeMs === 0) return now;
+    return Math.min(win.maxWakeMs === null ? win.endsAt : r.startedAt + win.maxWakeMs, win.endsAt);
   }
 
   private endFile(c: Config): string {
@@ -396,10 +397,10 @@ export class Life {
     const p = this.provisional(r.readings);
     const latest = p.latest ?? readUsage(this.d.brain.state("usage"));
     const win = activeWindow(c.schedule, now, c.timeZone);
-    const es: EnergyState = { usage: latest, ownWeek: p.ownWeek, ownFive: p.ownFive, window: win, ownRunMs: this.d.brain.runMsSince(win.startsAt), now };
+    const es: EnergyState = { usage: latest, ownWeek: p.ownWeek, ownFive: p.ownFive, window: win, ownRunMs: this.d.brain.runMsSince(now - FIVE_HOURS), now };
     const may = mayWake(es, c);
     // pacing only delays the next wake; a closed window is handled by the wake's end
-    if (may.ok || may.why === "pace" || (may.why === "window" && (win.share === 0 || win.maxWakeMs === 0))) return null;
+    if (may.ok || may.why === "pace" || (may.why === "window" && win.maxWakeMs === 0)) return null;
     return may.why;
   }
 
@@ -884,7 +885,7 @@ export class Life {
       ownWeek: num(brain.state("ownWeek")),
       ownFive: num(brain.state("ownFive")),
       window,
-      ownRunMs: brain.runMsSince(window.startsAt),
+      ownRunMs: brain.runMsSince(now - FIVE_HOURS),
       now,
     };
   }

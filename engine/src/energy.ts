@@ -2,22 +2,28 @@ import type { Config } from "./config.ts";
 
 export type Window = { used: number; resetsAt: number }; // used 0..1, resetsAt epoch ms
 export type Usage = { fiveHour: Window; week: Window; at: number } | null; // null = unknown
-// ownFive: five-hour use its own wakes caused; window: the day's window in force now (see activeWindow);
-// ownRunMs: how long its own wakes ran in that window, counted only while usage is unknown
-export type EnergyWindow = { share: number; endsAt: number; startsAt?: number; maxWakeMs?: number | null };
+// The quota is its own use: ownWeek and ownFive are the use its own wakes caused (see weekDelta), against
+// weeklyShare and fiveHourShare. Use outside its wakes, by anyone, is not counted against it; the reserves
+// and the exhausted check still see the whole account.
+// ownRunMs: how long its own wakes ran in the last five hours. Under a five-hour quota below 1, that share of
+// five hours of wake time stands in for use when usage is unknown, and bounds it when the numbers stop moving.
+// window: the part of the day in force now (see activeWindow); a part with no session sleeps through.
+export type EnergyWindow = { endsAt: number; startsAt?: number; maxWakeMs?: number | null };
 export type EnergyState = { usage: Usage; ownWeek: number; ownFive: number; window: EnergyWindow; ownRunMs: number; now: number };
-export type Decision = { ok: true } | { ok: false; why: "reserve" | "share" | "pace" | "exhausted" | "window"; retryAt: number };
+export type Decision = { ok: true } | { ok: false; why: "reserve" | "share" | "pace" | "exhausted" | "window" | "quota"; retryAt: number };
+export const FIVE_HOURS = 5 * 3_600_000;
 
 const HOUR = 3_600_000;
 const WEEK = 7 * 24 * HOUR;
 const DAY_FRACTION = 1 / 7;
 const DAY = 24 * HOUR;
 
-// a window with no share or no run time per wake allows no wakes
-const closed = (w: EnergyWindow) => w.share === 0 || w.maxWakeMs === 0;
-// how long its wakes may run in the window, its share of the window's length
-// (at most a day: the all-day window counts the last 24 hours)
-const runCap = (w: EnergyWindow) => w.share * Math.min(DAY, w.endsAt - (w.startsAt ?? w.endsAt - DAY));
+// a part with no session allows no wakes
+const closed = (w: EnergyWindow) => w.maxWakeMs === 0;
+// how long its wakes may run in five hours: its five-hour quota of them
+const runCap = (c: Config) => c.fiveHourShare * FIVE_HOURS;
+// a run-time quota spent: look again in a while, as older wake time leaves the five hours
+const RUN_RETRY = 15 * 60_000;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -66,17 +72,15 @@ export function energyLevel(s: EnergyState, c: Config): number {
   const ownTerm = (own: number, cap: number) => (cap > 0 ? 1 - own / cap : 0);
   let m: number;
   if (s.usage === null) {
-    m = ownTerm(s.ownRunMs, runCap(s.window));
+    m = c.fiveHourShare < 1 ? ownTerm(s.ownRunMs, runCap(c)) : 1;
   } else {
     m = Math.min(
       ownTerm(s.ownWeek, c.weeklyShare),
       1 - usedNow(s.usage.week, s.now) / c.weeklyReserve,
       1 - usedNow(s.usage.fiveHour, s.now) / c.fiveHourReserve,
     );
-    const share = s.window.share;
-    if (share > 0 && share < 1) m = Math.min(m, 1 - ownFiveNow(s) / share);
-    // usage numbers rarely arrive mid-wake, so own wake time always counts too
-    if (share > 0) m = Math.min(m, ownTerm(s.ownRunMs, runCap(s.window)));
+    // usage numbers may stop moving, so own wake time counts too
+    if (c.fiveHourShare < 1) m = Math.min(m, ownTerm(ownFiveNow(s), c.fiveHourShare), ownTerm(s.ownRunMs, runCap(c)));
   }
   return Math.min(100, Math.max(0, Math.round(100 * m)));
 }
@@ -87,8 +91,8 @@ export function mayWake(s: EnergyState, c: Config, opts?: { force?: boolean }): 
   const win = s.window;
   if (u === null) {
     if (!force && closed(win)) return { ok: false, why: "window", retryAt: win.endsAt };
-    // unknown usage: own wake time in the window, against its share of the window, stands in for use
-    if (!force && energyLevel(s, c) <= 0) return { ok: false, why: "share", retryAt: win.endsAt };
+    // unknown usage: its own wake time in the last five hours, against its five-hour quota of them, stands in for use
+    if (!force && c.fiveHourShare < 1 && s.ownRunMs >= runCap(c)) return { ok: false, why: "quota", retryAt: s.now + RUN_RETRY };
     return { ok: true };
   }
   const five = usedNow(u.fiveHour, s.now);
@@ -100,12 +104,10 @@ export function mayWake(s: EnergyState, c: Config, opts?: { force?: boolean }): 
   }
   if (force) return { ok: true };
   if (closed(win)) return { ok: false, why: "window", retryAt: win.endsAt };
-  if (win.share < 1 && ownFiveNow(s) >= win.share) {
-    return { ok: false, why: "window", retryAt: Math.min(win.endsAt, u.fiveHour.resetsAt) };
-  }
-
-  // own wake time against the window's share of its length, whatever the usage numbers say
-  if (s.ownRunMs >= runCap(win)) return { ok: false, why: "share", retryAt: win.endsAt };
+  // its five-hour quota: its own use in this five-hour allowance
+  if (c.fiveHourShare < 1 && ownFiveNow(s) >= c.fiveHourShare) return { ok: false, why: "quota", retryAt: u.fiveHour.resetsAt };
+  // its own wake time, whatever the usage numbers say
+  if (c.fiveHourShare < 1 && s.ownRunMs >= runCap(c)) return { ok: false, why: "quota", retryAt: s.now + RUN_RETRY };
 
   const blocking: Window[] = [];
   if (five > c.fiveHourReserve) blocking.push(u.fiveHour);

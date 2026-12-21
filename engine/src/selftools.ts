@@ -10,7 +10,7 @@ import { systemClock } from "./clock.ts";
 import type { Config } from "./config.ts";
 import { loadConfig } from "./config.ts";
 import { openBrainDb } from "./db.ts";
-import { energyLevel } from "./energy.ts";
+import { FIVE_HOURS, energyLevel } from "./energy.ts";
 import { activeWindow, restCap } from "./schedule.ts";
 import { energyBand, span } from "./context.ts";
 import fs from "node:fs";
@@ -132,7 +132,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
     const now = clock.now();
     const window = activeWindow(config.schedule, now, config.timeZone);
     return energyLevel(
-      { usage: readUsage(brain.state("usage")), ownWeek: num(brain.state("ownWeek")), ownFive: num(brain.state("ownFive")), window, ownRunMs: brain.runMsSince(window.startsAt), now },
+      { usage: readUsage(brain.state("usage")), ownWeek: num(brain.state("ownWeek")), ownFive: num(brain.state("ownFive")), window, ownRunMs: brain.runMsSince(now - FIVE_HOURS), now },
       config,
     );
   };
@@ -196,7 +196,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
             ownWeek: num(brain.state("ownWeek")),
             ownFive: num(brain.state("ownFive")),
             window,
-            ownRunMs: brain.runMsSince(window.startsAt),
+            ownRunMs: brain.runMsSince(now - FIVE_HOURS),
             now,
           },
           config,

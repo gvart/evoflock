@@ -53,7 +53,7 @@ test("remember then recall works across two server instances on one brain file",
 
 test("rest with 1 minute is stored as 5 minutes", async () => {
   const { brain, clock, config: c0 } = open(tmp());
-  const config = { ...c0, schedule: [{ start: "00:00", end: "00:00", share: 1, maxRestMinutes: 1440 }] };
+  const config = { ...c0, schedule: [{ start: "00:00", end: "00:00", maxWakeMinutes: 60, maxRestMinutes: 1440 }] };
   const w = brain.startWake("t", "m");
   const c = await connect(brain, config, clock, w.id);
   const r = await c.callTool({ name: "rest", arguments: { note: "tired", minutes: 1, deep_next: true } });
@@ -196,7 +196,7 @@ test("set_goal takes steps; step adds one, or marks one done or dropped", async 
 
 test("rest never goes past the window's max rest, so the time told back is the true one", async () => {
   const { brain, clock, config: c0 } = open(tmp());
-  const config = { ...c0, schedule: [{ start: "00:00", end: "00:00", share: 1, maxRestMinutes: 20 }] };
+  const config = { ...c0, schedule: [{ start: "00:00", end: "00:00", maxWakeMinutes: 60, maxRestMinutes: 20 }] };
   const w = brain.startWake("t", "m");
   const c = await connect(brain, config, clock, w.id);
   await c.callTool({ name: "rest", arguments: { note: "x", minutes: 600 } });
@@ -236,7 +236,7 @@ test("choose_name keeps the name it chose, and a later choice replaces it", asyn
 
 test("rest keeps a short title for the wake, and asks for one", async () => {
   const { brain, clock, config: c0 } = open(tmp());
-  const config = { ...c0, schedule: [{ start: "00:00", end: "00:00", share: 1, maxRestMinutes: 1440 }] };
+  const config = { ...c0, schedule: [{ start: "00:00", end: "00:00", maxWakeMinutes: 60, maxRestMinutes: 1440 }] };
   const wakeId = brain.startWake("t", "m").id;
   const c = await connect(brain, config, clock, wakeId);
   const tools = await c.listTools();
