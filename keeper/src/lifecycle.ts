@@ -14,7 +14,7 @@ export type LifeOps = {
   disable(): void
   enableStart(): void
   /** A fresh engine repo at `dir`, cloned as the creature from the latest bundle, with npm ci. */
-  freshEngine(dir: string): void
+  freshEngine(dir: string): void | Promise<void>
   /** An empty folder at `dir` that the creature owns. */
   creatureDir(dir: string): void
   /** root:keeper, so keeper can read it and a later creature cannot write it. */
@@ -127,7 +127,7 @@ function clearDir(dir: string): void {
 }
 
 /** A clean birth: a fresh brain, home, face and engine; the Claude login, the accounts it was given and the limits stay. */
-export function birth(e: LifeEnv, n: NewLife, lifeId: number): void {
+export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<void> {
   try {
     const { ops } = e
     ops.note(`a new creature is woken (life ${lifeId})`)
@@ -147,7 +147,8 @@ export function birth(e: LifeEnv, n: NewLife, lifeId: number): void {
     if (existsSync(acc)) writeAs(e.owner, e.creatureHome, acc, JSON.stringify(parseAccounts(readFileSync(acc, 'utf8')).filter((a) => a.by !== 'self'), null, 2) + '\n', 0o600)
     ops.creatureDir(join(e.creatureHome, 'home'))
     rmSync(join(e.creatureHome, 'engine'), { recursive: true, force: true })
-    ops.freshEngine(join(e.creatureHome, 'engine'))
+    // the clone and install run as their own processes: the helper keeps answering meanwhile
+    await ops.freshEngine(join(e.creatureHome, 'engine'))
     ops.forgetJournal()
 
     const lives = readLives(e.keeperData)

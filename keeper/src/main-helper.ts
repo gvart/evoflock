@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from 'node:child_process'
+import { execFile, execFileSync, spawn } from 'node:child_process'
 import { chmodSync, chownSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { note } from './note.ts'
@@ -24,6 +24,10 @@ const creatureHome = process.env.CREATURE_HOME ?? '/home/creature'
 const owner = resolveOwner(dataDir)
 const sh = (cmd: string, args: string[], timeout = 60_000, cwd?: string) => execFileSync(cmd, args, { stdio: 'ignore', timeout, cwd })
 const asCreature = (args: string[], timeout = 60_000, cwd?: string) => sh('runuser', ['-u', 'creature', '--', 'env', `HOME=${creatureHome}`, 'PATH=/usr/local/bin:/usr/bin:/bin', ...args], timeout, cwd)
+// the same as the creature, without holding up the helper
+const asCreatureAsync = (args: string[], timeout = 60_000, cwd?: string) => new Promise<void>((resolve, reject) => {
+  execFile('runuser', ['-u', 'creature', '--', 'env', `HOME=${creatureHome}`, 'PATH=/usr/local/bin:/usr/bin:/bin', ...args], { timeout, cwd }, (err) => err ? reject(new Error(`${args[0]} failed`)) : resolve())
+})
 // the engine bundle update-engine keeps: every new creature starts from it
 const ENGINE_BUNDLE = join(keeperData, 'engine', 'engine.bundle')
 const ops: LifeOps = {
@@ -31,14 +35,14 @@ const ops: LifeOps = {
   stop: () => sh('systemctl', ['stop', 'creature.service']),
   disable: () => sh('systemctl', ['disable', 'creature.service']),
   enableStart: () => sh('systemctl', ['enable', '--now', 'creature.service']),
-  freshEngine: (dir) => {
+  freshEngine: async (dir) => {
     const tmp = '/tmp/engine-birth.bundle'
     copyFileSync(ENGINE_BUNDLE, tmp)
     try {
       sh('chmod', ['0644', tmp])
-      asCreature(['git', 'clone', '-q', '-b', 'main', tmp, dir], 300_000)
-      asCreature(['git', '-C', dir, 'remote', 'remove', 'origin'])
-      asCreature(['npm', 'ci', '--omit=dev', '--no-audit', '--no-fund'], 900_000, dir)
+      await asCreatureAsync(['git', 'clone', '-q', '-b', 'main', tmp, dir], 300_000)
+      await asCreatureAsync(['git', '-C', dir, 'remote', 'remove', 'origin'])
+      await asCreatureAsync(['npm', 'ci', '--omit=dev', '--no-audit', '--no-fund'], 900_000, dir)
     } finally { rmSync(tmp, { force: true }) }
   },
   creatureDir: (dir) => { mkdirSync(dir, { recursive: true }); chownSync(dir, owner.uid, owner.gid) },

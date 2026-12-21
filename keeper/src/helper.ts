@@ -262,7 +262,7 @@ export function handle(cmd: unknown, env: HelperEnv): Result {
         const { do: _do, ...n } = c
         const lifeId = startBirth(le, n)
         // a birth clones and installs the engine: longer than a command may wait, so it runs on its own
-        lastBirth = new Promise((resolve) => setImmediate(() => { birth(le, n, lifeId); resolve() }))
+        lastBirth = new Promise<void>((resolve) => setImmediate(resolve)).then(() => birth(le, n, lifeId))
         return { ok: true, lifeId }
       }
       case 'creature-mode': setMode(lifeEnv(env, owner), c.mode); break
