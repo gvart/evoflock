@@ -36,8 +36,8 @@ test('Timeline opens a wake to its full stream, with exposed reasoning labelled 
   try {
     await open(page, w)
     await tab(page, 'timeline')
-    await expect(page.locator('.wake')).toHaveCount(3)
-    await expect(page.locator('.wake').first()).toContainText('owner message')
+    await expect(page.locator('.wake')).toHaveCount(4)
+    await expect(page.locator('.wake').first()).toContainText('sleep')
     await page.locator('.wake[data-wake="2"]').click()
     await expect(page.locator('#detail-title')).toContainText('curiosity')
     await expect(page.locator('#detail-note')).toContainText('tide tables')
@@ -46,7 +46,7 @@ test('Timeline opens a wake to its full stream, with exposed reasoning labelled 
     await expect(page.locator('#stream')).toContainText('Tide tables feel like a place to start.')
     await expect(page.locator('#stream')).toContainText('tool: remember')
     await page.click('#back')
-    await expect(page.locator('.wake')).toHaveCount(3)
+    await expect(page.locator('.wake')).toHaveCount(4)
   } finally { await w.close() }
 })
 
@@ -155,7 +155,7 @@ test('all views work at 390x844 without sideways scrolling', async ({ page }) =>
       expect(sw, name).toBeLessThanOrEqual(cw)
     }
     await noSideways('now')
-    await tab(page, 'timeline'); await expect(page.locator('.wake')).toHaveCount(3); await noSideways('timeline')
+    await tab(page, 'timeline'); await expect(page.locator('.wake')).toHaveCount(4); await noSideways('timeline')
     await page.locator('.wake[data-wake="3"]').click(); await expect(page.locator('#stream li').first()).toBeVisible(); await noSideways('stream')
     await tab(page, 'talk'); await expect(page.locator('.msg')).toHaveCount(2); await noSideways('talk')
     await tab(page, 'controls'); await expect(page.locator('#backup-select option')).toHaveCount(2); await noSideways('controls')
