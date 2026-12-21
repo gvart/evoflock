@@ -116,3 +116,45 @@ test("a last wake that fails before its end does not end its life; the next wake
   assert.ok(fs.existsSync(path.join(w.dir, "ended.json")));
   assert.equal(w.requests.filter((r) => /This is your last wake/.test(r.prompt)).length, 2);
 });
+
+test("a first message stays unread when the first wake fails, and is read when one succeeds", async () => {
+  const w = world({ lifeId: 2, bornAt: START, lifespanDays: null, diesAt: null, mode: "with" }, { inbox: ["Hello, little one."] });
+  w.failNext();
+  await w.step();
+  assert.match(w.requests[0]!.prompt, /Hello, little one\./);
+  assert.deepEqual(w.brain.unread().map((m) => m.text), ["Hello, little one."]);
+  assert.equal(w.entries().filter((e) => e.type === "message-read").length, 0);
+  await w.run(30 * MIN);
+  assert.match(w.requests[1]!.prompt, /Hello, little one\./);
+  assert.deepEqual(w.brain.unread(), []);
+  assert.equal(w.entries().filter((e) => e.type === "message-read").length, 1);
+});
+
+test("a creature living on its own is not told at birth that it can write to the one who made it", async () => {
+  const alone = world({ lifeId: 2, bornAt: START, lifespanDays: null, diesAt: null, mode: "alone" });
+  await alone.step();
+  assert.match(alone.requests[0]!.prompt, /Someone made you\. You don't have to please them\./);
+  assert.doesNotMatch(alone.requests[0]!.prompt, /You can write to them/);
+  const together = world({ lifeId: 2, bornAt: START, lifespanDays: null, diesAt: null, mode: "with" });
+  await together.step();
+  assert.match(together.requests[0]!.prompt, /Someone made you\. You can write to them, and they may write to you\./);
+});
+
+test("a name heard in the room wakes it with what was heard, and points to the heard file only when it is there", async () => {
+  const w = world({ lifeId: 1, bornAt: START, lifespanDays: null, diesAt: null, mode: "with" }, { rest: 600 });
+  await w.step();
+  fs.writeFileSync(path.join(w.dir, "control", "called.json"), JSON.stringify({ text: "hey you", heardFile: path.join(w.dir, "nope.jsonl") }));
+  w.clock.advance(MIN);
+  await w.step();
+  const first = w.brain.lastWakes(1)[0]!.reason;
+  assert.equal(first, 'someone in the room said your name (your ears heard: "hey you")');
+  const heard = path.join(w.dir, "heard.jsonl");
+  fs.writeFileSync(heard, "");
+  fs.writeFileSync(path.join(w.dir, "control", "called.json"), JSON.stringify({ text: "again", heardFile: heard }));
+  w.clock.advance(15 * MIN);
+  await w.step();
+  w.clock.advance(MIN);
+  await w.step();
+  const reasons = w.entries().filter((e) => e.type === "wake-start").map((e) => e.payload.reason as string);
+  assert.ok(reasons.includes(`someone in the room said your name (your ears heard: "again"; what they heard lately is in ${heard})`), reasons.join(" | "));
+});

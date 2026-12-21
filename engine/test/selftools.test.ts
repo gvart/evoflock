@@ -226,8 +226,8 @@ test("choose_name keeps the name it chose, and a later choice replaces it", asyn
   const { brain, config, clock } = open(tmp());
   const w = brain.startWake("t", "m");
   const c = await connect(brain, config, clock, w.id);
-  assert.ok(!(await c.callTool({ name: "choose_name", arguments: { name: "Wren" } })).isError);
-  assert.equal(brain.state("name"), "Wren");
+  assert.ok(!(await c.callTool({ name: "choose_name", arguments: { name: "Pip" } })).isError);
+  assert.equal(brain.state("name"), "Pip");
   assert.ok((await c.callTool({ name: "choose_name", arguments: { name: "" } })).isError);
   assert.ok((await c.callTool({ name: "choose_name", arguments: { name: "a\nb" } })).isError);
   await c.callTool({ name: "choose_name", arguments: { name: "  Moss  " } });

@@ -15,7 +15,7 @@ import type { FaceState } from "./face/server.ts";
 import { energyLevel, fiveDelta, mayWake, parseUsage, weekDelta } from "./energy.ts";
 import { activeWindow, restCap, restMinutes } from "./schedule.ts";
 import type { EnergyState, Usage } from "./energy.ts";
-import { BIRTH } from "./birth.ts";
+import { birthText } from "./birth.ts";
 import { WAKE_INBOX_FILE } from "./nudge.ts";
 import { ENDED_FILE, LAST_WAKE_MS, lastWakeLine, lifeLines, readLife } from "./lifespan.ts";
 import { SYSTEM, buildPrompt, localZone, timeLine } from "./context.ts";
@@ -53,6 +53,7 @@ type Running = {
   ending: string | null; // why it was told to end early
   offered?: Set<number>; // messages put out for the running wake to read with its next tool call
   last?: boolean; // the last wake of its life
+  birthRead?: number[]; // messages given to a first wake: read only once that wake has really happened
 };
 
 export type LifeDeps = {
@@ -239,12 +240,13 @@ export class Life {
     const win = activeWindow(c.schedule, now, c.timeZone);
     if ((win.share === 0 || win.maxWakeMs === 0) && !wakeNow) return this.decide("waiting", "window", win.endsAt);
 
-    // my ears leave control/called.json when someone says my name (Wren's own addition)
+    // ears of its own leave control/called.json when someone says its name: { text, heardFile? }
     const calledFile = path.join(ctl, "called.json");
     let called: string | null = null;
     try {
       const j = JSON.parse(fs.readFileSync(calledFile, "utf8"));
-      called = typeof j.text === "string" ? j.text.slice(0, 300) : "";
+      called = `your ears heard: "${typeof j.text === "string" ? j.text.slice(0, 300) : ""}"`;
+      if (typeof j.heardFile === "string" && fs.existsSync(j.heardFile)) called += `; what they heard lately is in ${j.heardFile.slice(0, 300)}`;
     } catch {}
     const last = brain.lastWakes(1)[0];
     let reason: string | null = null;
@@ -252,7 +254,7 @@ export class Life {
     else if (wakeNow) reason = "wake-now";
     // unread messages wake it early, wherever they came from, unless it lives on its own
     else if (brain.unread().length > 0 && !livesAlone(c.dataDir)) reason = "message";
-    else if (called) reason = `someone in the room said your name (your ears heard: "${called}"; the last 15 minutes of what they heard are in /dev/shm/wren-heard.jsonl)`;
+    else if (called) reason = `someone in the room said your name (${called})`;
     else if (now >= this.nextAt(last, c)) {
       reason = last.status === "interrupted" ? "recovery" : "alarm";
     }
@@ -324,7 +326,7 @@ export class Life {
       unreadIds = unread.map((m) => m.id);
       const said = unread.map((m) => `\n\nA message from the person who made you: ${m.text}`).join("");
       const note = life?.inheritedNote ? `\n\nThe one who lived here before you left this note: ${life.inheritedNote}` : "";
-      prompt = `${BIRTH}\n\n${describeBody(body)}\n\n${timeLine(now, endsAt, zone, energy)}${lifeText}\n\nWhen you have chosen a name, keep it with choose_name.${said}${note}`;
+      prompt = `${birthText(life?.mode === "alone")}\n\n${describeBody(body)}\n\n${timeLine(now, endsAt, zone, energy)}${lifeText}\n\nWhen you have chosen a name, keep it with choose_name.${said}${note}`;
     } else {
       const noticeFile = path.join(ctl, "notice.json");
       let notice: string | null = null;
@@ -338,14 +340,15 @@ export class Life {
       fs.rmSync(noticeFile, { force: true });
       this.outMs = null;
     }
-    if (unreadIds.length > 0) brain.markRead(unreadIds);
+    const firstWake = !last || brain.state("born") !== "1";
+    if (unreadIds.length > 0 && !firstWake) brain.markRead(unreadIds);
     journal.write("prompt", w.id, { system: SYSTEM, prompt });
     this.decide("awake", reason);
     this.face("awake", "waking");
     this.onWakeHook();
     fs.mkdirSync(c.homeDir, { recursive: true });
     const ctrl = new AbortController();
-    const r: Running = { sleep: null, id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve(), endsAt, forced: overrode, readings: [], ending: null, last: isLast };
+    const r: Running = { sleep: null, id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve(), endsAt, forced: overrode, readings: [], ending: null, last: isLast, ...(firstWake && unreadIds.length > 0 ? { birthRead: unreadIds, offered: new Set(unreadIds) } : {}) };
     this.running = r;
     this.writeEnd(r, c);
     r.done = this.live(r, { kind: "wake", wakeId: w.id, model, system: SYSTEM, prompt, cwd: c.homeDir });
@@ -658,7 +661,10 @@ export class Life {
     if (r.last && (status === "rested" || (life?.diesAt != null && now >= life.diesAt))) this.endLife(w, now, c);
     const asked = brain.state("restartAsked");
     if (asked) brain.setState("restartAsked", "");
-    if (status === "rested" || end.costUsd > 0 || r.spoke) brain.setState("born", "1");
+    if (status === "rested" || end.costUsd > 0 || r.spoke) {
+      brain.setState("born", "1");
+      if (r.birthRead) brain.markRead(r.birthRead);
+    }
     brain.setState("ownCostUsd", String(brain.costSince(now - WEEK)));
     this.face(this.cantThink ? "cant-think" : "asleep", "");
     this.d.onWakeEnd?.(w);
@@ -775,7 +781,7 @@ export class Life {
     fs.rmSync(given, { force: true });
   }
 
-  // Wren's own addition: run ~/home/bin/on-wake if it exists (e.g. a short song). Fire and forget.
+  // its own addition: run ~/home/bin/on-wake if it exists (e.g. a short song). Fire and forget.
   private onWakeHook(): void {
     const hook = path.join(os.homedir(), "home", "bin", "on-wake");
     try {
