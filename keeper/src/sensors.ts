@@ -105,13 +105,22 @@ const isFile = (path: string): boolean => { try { return statSync(path).isFile()
 export function readRegular(path: string, maxBytes?: number): string | null {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK)
   try {
-    if (!fstatSync(fd).isFile()) return null
+    const st = fstatSync(fd)
+    if (!st.isFile()) return null
     if (maxBytes === undefined) return readFileSync(fd, 'utf8')
-    // bounded: never hold more than maxBytes, whatever fstat says (a file can grow while being read)
-    const buf = Buffer.alloc(maxBytes + 1)
+    // bounded: sized from fstat (one spare byte shows growth), never past maxBytes + 1, whatever the file does while being read
+    let buf = Buffer.alloc(Math.min(st.size + 1, maxBytes + 1))
     let n = 0
-    for (let r = readSync(fd, buf, n, buf.length - n, null); r > 0 && n < buf.length; r = readSync(fd, buf, n, buf.length - n, null)) n += r
-    if (n > maxBytes) throw new Error(`${path} is larger than ${maxBytes} bytes`)
+    for (;;) {
+      if (n === buf.length) {
+        if (n > maxBytes) throw new Error(`${path} is larger than ${maxBytes} bytes`)
+        const grown = Buffer.alloc(Math.min(buf.length * 2, maxBytes + 1)) // the file grew after fstat
+        buf.copy(grown); buf = grown
+      }
+      const r = readSync(fd, buf, n, buf.length - n, null)
+      if (r === 0) break
+      n += r
+    }
     return buf.toString('utf8', 0, n)
   } finally { closeSync(fd) }
 }
@@ -316,7 +325,7 @@ export type HostEvent =
   | { type: 'host-port'; payload: { action: 'opened' | 'closed'; proto: 'tcp' | 'udp'; local: string; port: number; uid: number | null } }
   | { type: 'host-conn'; payload: { uid: number | null; remote: string; port: number } }
   | { type: 'host-file'; payload: { root: 'home' | 'engine' | 'etc'; changes: FileChange[]; more: number; capped: string[]; blind: string[]; summaryBudgetSpent?: true } }
-  | { type: 'host-package'; payload: { manager: 'dpkg' | 'npm' | 'pip'; changes: { name: string; from: string | null; to: string | null }[] } }
+  | { type: 'host-package'; payload: { manager: 'dpkg' | 'npm' | 'pip'; changes: { name: string; from: string | null; to: string | null }[]; capped?: true } }
   | { type: 'host-baseline'; payload: { processes: string[]; counts: Record<string, number>; rebaseline: boolean } }
   | { type: 'host-boot'; payload: { bootId: string; previous: string | null; quietClasses: number } }
 
