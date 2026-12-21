@@ -867,3 +867,24 @@ body.is-setup #main { padding: 0 !important; margin: 0 !important; max-width: no
   .part-card .opt { flex: 1; }
   .nursery { padding-top: 24px; }
 }
+
+/* connecting its mind to Claude */
+.claude-box { display: flex; flex-direction: column; gap: 14px; }
+.cl-home { margin: 0; font-weight: 600; }
+.cl-status { display: flex; flex-direction: column; gap: 6px; padding: 16px 18px; border-radius: var(--r-md); background: var(--raised); color: var(--t1); }
+.cl-status.is-connected { background: var(--ok-bg); color: var(--ok); }
+.cl-status.is-failed { background: var(--danger-bg); color: var(--danger); }
+.cl-status .small { color: var(--t2); }
+.cl-status .row-actions { margin-top: 6px; }
+.cl-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.cl-way { display: flex; flex-direction: column; gap: 10px; padding: 18px; border-radius: 18px; background: var(--surface); }
+.cl-way.is-sure { box-shadow: inset 0 0 0 2px var(--acc-muted); }
+.cl-way h3 { margin: 0; font-size: 18px; }
+.cl-way p { margin: 0; }
+.cl-tag { display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 999px; background: var(--acc); color: var(--acc-ink); font-size: 14px; font-weight: 700; vertical-align: middle; }
+.cl-form { display: flex; flex-direction: column; gap: 10px; }
+.cl-link { font-weight: 600; min-height: 44px; display: inline-flex; align-items: center; }
+.cl-busy { margin: 0; color: var(--t2); }
+.mind-card { margin-top: 20px; display: flex; flex-direction: column; gap: 12px; }
+.mind-card h2 { margin: 0; }
+.mind-card > p { margin: 0; }

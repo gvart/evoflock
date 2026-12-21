@@ -2,6 +2,15 @@
 import { $, el, api, getJson, postJson, clock, minOfDay, when, spanWords, MIN } from './util.js'
 import { S, computeState, liveWake, kick, applyTheme } from './app.js'
 import { nameOf, lifeGate, drawLifeLine, drawPart } from './life.js'
+import { claudeBox } from './claude.js'
+
+let setClaude = null
+/** Its mind: only a server with the life cycle can connect Claude from here. */
+function drawMind() {
+  const has = !!S.now && 'setupDone' in S.now
+  $('mind-card').hidden = !has
+  if (has) (setClaude ??= claudeBox($('set-claude'))).load()
+}
 
 /** The word typed to confirm a restore: its name, or RESTORE while it has none. */
 const confirmWord = () => (S.now?.creature && !S.now.creature.name ? 'RESTORE' : nameOf().toUpperCase())
@@ -197,7 +206,7 @@ export async function showSettings(sub) {
     try { S.settings = await loadSettings(); $('sched-off').hidden = true } catch { $('sched-off').textContent = 'The schedule can’t be read right now. Is the helper running on the Pi?'; $('sched-off').hidden = !!loaded }
     draw()
   }
-  if (want === 'limits') { try { S.settings = await loadSettings() } catch { /* shown below */ } fillLimits(false); controls(); loadBackups() }
+  if (want === 'limits') { try { S.settings = await loadSettings() } catch { /* shown below */ } fillLimits(false); controls(); loadBackups(); drawMind() }
   if (want === 'accounts') loadAccounts()
   applyTheme()
 }

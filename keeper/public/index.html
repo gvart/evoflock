@@ -344,6 +344,11 @@
           </div>
           <p id="part-msg" class="small t2" role="status"></p>
         </section>
+        <section id="mind-card" class="card mind-card" aria-labelledby="cl-h" hidden>
+          <h2 id="cl-h">Its mind</h2>
+          <p class="t2">It thinks with Claude. Connect it here; nothing needs running on the Pi.</p>
+          <div id="set-claude" class="claude-box"></div>
+        </section>
         <div class="lim-grid">
           <section aria-labelledby="lim-h">
             <h2 id="lim-h">Limits</h2><p class="t2">Hard stops on top of the day schedule.</p>
@@ -421,7 +426,7 @@
         <div id="su-3" class="su-step" hidden>
           <h1 class="su-h">Its mind</h1>
           <p class="lead">The creature thinks with Claude, using your subscription.</p>
-          <div id="su-claude" class="su-claude"></div>
+          <div id="su-claude" class="claude-box"></div>
           <label class="fld">Model for its everyday wakes<select id="su-routine"><option value="sonnet">sonnet — balanced (recommended)</option><option value="opus">opus — deeper, uses more</option><option value="haiku">haiku — light and cheap</option></select></label>
           <label class="fld">Model for its long sleep, when it reflects<select id="su-deep"><option value="opus">opus — deeper (recommended)</option><option value="sonnet">sonnet</option><option value="haiku">haiku</option></select></label>
         </div>

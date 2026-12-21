@@ -24,10 +24,10 @@ export const REVIEW = {
 }
 export const alive = (o: Partial<Creature> = {}): Creature => ({ lifeId: 5, name: 'Wren', bornAt: T0 - 11.5 * DAY, lifespanDays: 30, diesAt: T0 + 18.5 * DAY, mode: 'with', day: 12, daysLeft: 19, state: 'alive', lastWords: null, ...o })
 
-export type Mock = { setupDone: boolean, creature: Creature | null, birth: null | { state: string, error?: string }, lives: unknown[], posts: { path: string, body: any }[], claude: string, onBirth?: () => void, nowCalls: number }
+export type Mock = { setupDone: boolean, creature: Creature | null, birth: null | { state: string, error?: string }, lives: unknown[], posts: { path: string, body: any }[], claude: string, claudeKind: string | null, onBirth?: () => void, nowCalls: number }
 export async function mock(page: Page, m: Partial<Mock>): Promise<Mock> {
-  const st: Mock = { setupDone: true, creature: alive(), birth: null, lives: LIVES, posts: [], claude: 'ok', nowCalls: 0, ...m }
-  const setup = () => ({ setupDone: st.setupDone, choices: {}, passwordChanged: false, claude: { state: st.claude, checkedAt: null, command: 'sudo set-claude-token' } })
+  const st: Mock = { setupDone: true, creature: alive(), birth: null, lives: LIVES, posts: [], claude: 'connected', claudeKind: 'subscription', nowCalls: 0, ...m }
+  const setup = () => ({ setupDone: st.setupDone, choices: {}, passwordChanged: false, claude: { state: st.claude === 'connected' ? 'ok' : 'missing', checkedAt: null } })
   await page.route('**/api/now', async (r) => {
     const res = await r.fetch()
     if (res.status() !== 200) return r.fulfill({ response: res })
@@ -55,6 +55,19 @@ export async function mock(page: Page, m: Partial<Mock>): Promise<Mock> {
     st.posts.push({ path: '/api/creature', body })
     if (st.creature) st.creature.mode = body.mode
     await r.fulfill({ json: { ok: true } })
+  })
+  // connecting Claude: a secret or code with "good" in it works; anything else fails and keeps the old connection
+  const status = () => ({ state: st.claude, kind: st.claudeKind, checkedAt: T0, providers: { supported: ['claude'], note: 'More providers later. Only Claude is supported now.' } })
+  await page.route('**/api/claude', (r) => r.fulfill({ json: status() }))
+  await page.route('**/api/claude/**', async (r) => {
+    const path = new URL(r.request().url()).pathname
+    const body = r.request().postDataJSON() ?? {}
+    st.posts.push({ path, body })
+    if (path.endsWith('/login')) return r.fulfill({ json: { ok: true, loginId: 'L1', url: 'https://claude.ai/oauth/authorize?test=1' } })
+    if (path.endsWith('/disconnect')) { st.claude = 'not-connected'; st.claudeKind = null }
+    if (path.endsWith('/token')) { if (String(body.secret).includes('good')) { st.claude = 'connected'; st.claudeKind = body.kind } else return r.fulfill({ json: { ...status(), state: 'failed' } }) }
+    if (path.endsWith('/code')) { if (String(body.code).includes('good')) { st.claude = 'connected'; st.claudeKind = 'subscription' } else return r.fulfill({ json: { ...status(), state: 'failed' } }) }
+    await r.fulfill({ json: status() })
   })
   return st
 }

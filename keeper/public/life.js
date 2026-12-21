@@ -2,6 +2,9 @@
 // Creature text (names, last words, quotes, beliefs) only ever goes in through textContent.
 import { $, el, api, getJson, postJson, dateShort, getZone, DAY } from './util.js'
 import { S, kick, refresh } from './app.js'
+import { claudeBox } from './claude.js'
+
+let suClaude = null
 
 // ---- what the life cycle says about now
 /** 'setup' until first run is done, 'empty' with nobody living, 'dead' once its days ran out, else null. An older server sends none of these fields. */
@@ -140,15 +143,8 @@ function drawSetup() {
 }
 
 function drawClaude() {
-  const c = su.setup?.claude ?? { state: 'unknown', command: 'sudo set-claude-token' }
-  const box = $('su-claude')
-  box.className = `su-claude is-${c.state}`
-  if (c.state === 'ok') { box.replaceChildren(el('b', '', 'Connected to your Claude subscription')); return }
-  const what = c.state === 'missing' ? 'Not connected to Claude yet.' : c.state === 'failed' ? 'Claude didn’t accept the token on the Pi.' : 'Not checked yet.'
-  const cmd = el('code', 'mono', c.command ?? 'sudo set-claude-token')
-  const p = el('span', '', 'Run this on the Pi itself, then come back: ')
-  p.append(cmd)
-  box.replaceChildren(el('b', '', what), p)
+  suClaude ??= claudeBox($('su-claude'), { onChange: () => { $('su-err').hidden = true } })
+  suClaude.load()
 }
 function drawRhythms() {
   $('su-rhythms').replaceChildren(...RHYTHMS.map((r, i) => {
@@ -181,6 +177,7 @@ function stepBody(st) {
     if (p !== $('su-p2').value) return { error: 'The two passwords are not the same.' }
     return { step: 'password', data: { password: p } }
   }
+  if (st === 3 && suClaude?.status && suClaude.status.state !== 'connected') return { error: 'Connect its mind to Claude first: sign in, or paste a token.' }
   if (st === 3) return { step: 'mind', data: { models: { routine: $('su-routine').value, deep: $('su-deep').value } } }
   if (st === 4) return { step: 'limits', data: Object.fromEntries(SU_LIM.map(([id, k]) => [k, Number($(id).value) / 100])) }
   if (st === 5) return { step: 'day', data: { schedule: RHYTHMS[su.rhythm].schedule, nightStartHour: Number($('su-ns').value), nightEndHour: Number($('su-ne').value) } }
