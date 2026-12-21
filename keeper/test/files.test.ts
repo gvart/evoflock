@@ -337,3 +337,35 @@ test('a root with more names than the limit keeps its state and says it is blind
   assert.deepEqual(p[0].blind, ['.'])
   assert.ok(state.get('files:home').has('a') && state.get('files:home').has('b'))
 })
+
+test('summary lstats are bounded per scan, and the payload says when the budget ran out', () => {
+  const { home, state, root, report } = setup()
+  for (let d = 0; d < 500; d++) for (let f = 0; f < 60; f++) put(home, `d${String(d).padStart(3, '0')}/.git/o${f}`)
+  let inGit = 0
+  const lstatSync = ((p: string, ...r: unknown[]) => {
+    if (/\/\.git\/o\d+$/.test(p)) inGit++
+    return (realFs.lstatSync as (...a: unknown[]) => unknown)(p, ...r)
+  }) as typeof realFs.lstatSync
+  const fs = { lstatSync, opendirSync: realFs.opendirSync, readlinkSync: realFs.readlinkSync }
+  const s = new FileSensor(state, [root], report, { fs })
+  s.sample()
+  assert.ok(inGit <= 20_000, `summary lstats ${inGit}`)
+  assert.ok(inGit > 0)
+  const rows = [...state.get('files:home')].filter(([k]) => k.endsWith('/.git')).map(([, v]) => JSON.parse(v) as { summary: { count: number; maxMtimeMs: number } })
+  assert.ok(rows.every((r) => r.summary.count === 60))
+  assert.ok(rows.some((r) => r.summary.maxMtimeMs === -1) && rows.some((r) => r.summary.maxMtimeMs > 0))
+  put(home, 'new')
+  const p = files(s.sample())[0] as { summaryBudgetSpent?: boolean }
+  assert.equal(p.summaryBudgetSpent, true)
+})
+
+test('a directory that becomes overfull keeps its recorded children', () => {
+  const { home, state, root, report } = setup()
+  put(home, 'big/a'); put(home, 'big/b'); put(home, 'big/c')
+  new FileSensor(state, [root], report).sample()
+  for (const n of ['d', 'e', 'f', 'g']) put(home, `big/${n}`)
+  const p = files(new FileSensor(state, [root], report, { maxNames: 5 }).sample())[0]
+  assert.ok(!p.changes.some((c) => c.change === 'removed'))
+  assert.ok(p.changes.some((c) => c.path === 'big' && c.change === 'changed'))
+  assert.ok(state.get('files:home').has('big/a'))
+})
