@@ -258,3 +258,34 @@ test('readRegular with a cap refuses a larger file and reads one exactly at the 
   assert.throws(() => readRegular(f, 3))
   assert.equal(readRegular(put(dir, 'empty', ''), 10), '')
 })
+
+test('after 6 hours a persistently failing manager is retried at most once every 30 minutes', () => {
+  let calls = 0
+  let fail = false
+  const t = setup(stanza('a', '1'), { read: { dpkg: (f) => { calls++; if (fail) throw new Error('x'); return readDpkg(f) } } })
+  t.sensor.sample()
+  fail = true
+  const start = t.c.t
+  const times: number[] = []
+  for (let i = 0; i < 100; i++) { // every minute for 100 minutes, 7 hours after the good read
+    t.c.t = start + 7 * 60 * MIN + i * MIN
+    const before = calls
+    t.sensor.sample()
+    if (calls > before) times.push(t.c.t)
+  }
+  assert.ok(times.length >= 1 && times.length <= 4, `reads: ${times.length}`)
+  for (let i = 1; i < times.length; i++) assert.ok(times[i] - times[i - 1] >= 30 * MIN)
+})
+
+test('an in-place rewrite of a package.json is seen', () => {
+  const dir = tmp()
+  const npm = join(dir, 'npm')
+  const pj = put(npm, 'a/package.json', '{"version":"1.0.0"}')
+  const state = new SensorState(join(dir, 's.db'))
+  const c = clock()
+  const sensor = new PackageSensor(state, { dpkg: join(dir, 'none'), npm: [npm], pip: [] }, () => {}, c.now)
+  sensor.sample()
+  c.t += 10 * MIN
+  writeFileSync(pj, '{"version":"1.0.1"}')
+  assert.deepEqual(names(sensor.sample()), [['a']])
+})

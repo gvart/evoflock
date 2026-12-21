@@ -185,14 +185,13 @@ export class PackageSensor {
     const lastGood = this.num(`good:${name}`)
     const lastTry = this.num(`try:${name}`)
     const forced = lastGood !== null && now - lastGood >= FORCE_MS
-    if (!forced) {
-      if (this.state.meta(`sig:${name}`) === sig) return null
-      if (lastGood !== null && lastTry !== null && now - lastTry < MIN_GAP_MS) return null
-      const failed = this.state.meta(`fail:${name}`)
-      if (failed !== null && failed !== '') {
-        const f = JSON.parse(failed) as { sig: string; at: number }
-        if (f.sig === sig && now - f.at < FAIL_SKIP_MS) return null
-      }
+    if (!forced && this.state.meta(`sig:${name}`) === sig) return null
+    // the gap and the failure skip bind a forced re-read too
+    if (lastGood !== null && lastTry !== null && now - lastTry < MIN_GAP_MS) return null
+    const failed = this.state.meta(`fail:${name}`)
+    if (failed !== null && failed !== '') {
+      const f = JSON.parse(failed) as { sig: string; at: number }
+      if ((f.sig === sig || forced) && now - f.at < FAIL_SKIP_MS) return null
     }
     this.state.setMeta(`try:${name}`, String(now))
     const info: Info = { capped: false }
@@ -261,7 +260,9 @@ export class PackageSensor {
         for (const n of namesOrEmpty(dir, info)) {
           if (n.startsWith('.')) continue
           watched.push(join(dir, n))
-          if (n.startsWith('@')) for (const m of namesOrEmpty(join(dir, n), info)) if (!m.startsWith('.')) watched.push(join(dir, n, m))
+          if (n.startsWith('@')) {
+            for (const m of namesOrEmpty(join(dir, n), info)) if (!m.startsWith('.')) watched.push(join(dir, n, m), join(dir, n, m, 'package.json'))
+          } else watched.push(join(dir, n, 'package.json'))
         }
       }
     } else for (const g of this.paths.pip) watched.push(...expand(g, info))
