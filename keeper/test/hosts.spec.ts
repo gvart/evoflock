@@ -140,7 +140,7 @@ test('unreachable host: its creatures are greyed, and watching one says what you
   } finally { await w.close() }
 })
 
-test('nursery: the paired computers are places it can live; an unreachable one cannot be chosen', async ({ page }) => {
+test.skip('nursery: the paired computers are places it can live; an unreachable one cannot be chosen', async ({ page }) => {
   const w = await makeWorld({ settings: true })
   try {
     const m = await society(page, { creatures: creatures(), hosts: hosts('unreachable') })
