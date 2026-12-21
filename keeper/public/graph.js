@@ -105,12 +105,12 @@ const radius = (node) => 4 + 7 * (typeof node.strength === 'number' ? node.stren
 const KINDS = ['supports', 'contradicts', 'part-of', 'associated']
 
 /** Stretches a layout to fill the canvas, so a small brain is not a ring in a corner. */
-function fit(pos, width, height, pad) {
+function fit(pos, width, height, padX, padY = padX) {
   const ps = [...pos.values()]
   if (ps.length < 2) return pos
   const xs = ps.map((p) => p.x), ys = ps.map((p) => p.y)
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys)
-  const k = Math.min((width - 2 * pad) / ((x1 - x0) || 1), (height - 2 * pad) / ((y1 - y0) || 1), 3)
+  const k = Math.min((width - 2 * padX) / ((x1 - x0) || 1), (height - 2 * padY) / ((y1 - y0) || 1), 4)
   const ox = (width - (x1 - x0) * k) / 2, oy = (height - (y1 - y0) * k) / 2
   const out = new Map()
   for (const [id, p] of pos) out.set(id, { x: ox + (p.x - x0) * k, y: oy + (p.y - y0) * k })
@@ -137,7 +137,7 @@ export function draw(svg, nodes, links, { selected = null, onPick } = {}) {
   while (svg.firstChild) svg.removeChild(svg.firstChild)
   const key = nodes.map((n) => n.id).join(',') + '|' + links.map((l) => `${l.from}-${l.to}`).join(',')
   if (cache.key !== key) {
-    const p = fit(layout(nodes, links, { width: 600, height: 400 }), 600, 400, 48)
+    const p = fit(layout(nodes, links, { width: 600, height: 400 }), 600, 400, 96, 36)
     separate(p, nodes, radius, 600, 400)
     cache = { key, pos: p }
   }
@@ -191,33 +191,49 @@ export function draw(svg, nodes, links, { selected = null, onPick } = {}) {
     c.append(title)
     if (onPick) c.addEventListener('click', () => onPick(node))
     dots.append(c)
-    if (near.has(node.id) || selected === null) wanted.push({ node, p, r, dim })
+    wanted.push({ node, p, r, dim })
   }
-  // with nothing picked, name the strongest few; the rest keep their tooltip
-  if (selected === null) wanted.splice(0, wanted.length, ...[...wanted].sort((a, b) => (b.node.strength ?? 0) - (a.node.strength ?? 0)).slice(0, 10))
-  // Labels: the selected memory first, then its neighbours, each placed where it clears the
-  // others and the canvas edge, in up to two lines. One that fits nowhere is left to its tooltip.
-  wanted.sort((a, b) => (b.node.id === selected) - (a.node.id === selected) || (b.node.strength ?? 0) - (a.node.strength ?? 0))
+  // Every memory is named: the selected one first, then its neighbours, then the strongest. Each
+  // label goes where it clears other labels, every dot and every link line, and the canvas edge.
+  // The selected memory may take two lines; the rest one line of about 24 characters, in full on hover.
+  wanted.sort((a, b) => (b.node.id === selected) - (a.node.id === selected) || near.has(b.node.id) - near.has(a.node.id) || (b.node.strength ?? 0) - (a.node.strength ?? 0))
   const boxes = []
   const scale = Number(svg.dataset.labelScale) || 1
   const CH = 6.2 * scale, LH = 13 * scale
+  // obstacles: points along each link, and each dot
+  const pts = []
+  for (const l of links) {
+    const a = pos.get(l.from), b = pos.get(l.to)
+    if (!a || !b) continue
+    const steps = Math.max(2, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 8))
+    for (let i = 1; i < steps; i++) pts.push({ x: a.x + ((b.x - a.x) * i) / steps, y: a.y + ((b.y - a.y) * i) / steps, r: 1 })
+  }
+  for (const { p, r } of wanted) pts.push({ x: p.x, y: p.y, r: r + 2 })
+  const clear = (bx, by, w, h) => !boxes.some((b) => bx < b.x + b.w && bx + w > b.x && by < b.y + b.h && by + h > b.y) &&
+    !pts.some((q) => q.x + q.r > bx && q.x - q.r < bx + w && q.y + q.r > by && q.y - q.r < by + h)
   for (const { node, p, r, dim } of wanted) {
-    const lines = wrap(String(node.text), node.id === selected ? 26 : 22)
+    const isSel = node.id === selected
+    const one = wrap(String(node.text), 24)
+    const lines = isSel ? wrap(String(node.text), 26) : [one.length > 1 && !one[0].endsWith('\u2026') ? `${one[0]}\u2026` : one[0]]
     const w = Math.max(...lines.map((l) => l.length)) * CH, h = lines.length * LH
+    const g = r + 5
     const spots = [
-      { x: p.x + r + 6, y: p.y - h / 2 + LH * 0.75, a: 'start', bx: p.x + r + 6 },
-      { x: p.x - r - 6, y: p.y - h / 2 + LH * 0.75, a: 'end', bx: p.x - r - 6 - w },
-      { x: p.x, y: p.y + r + LH, a: 'middle', bx: p.x - w / 2 },
-      { x: p.x, y: p.y - r - h + LH * 0.6, a: 'middle', bx: p.x - w / 2 },
+      { x: p.x + g, y: p.y - h / 2 + LH * 0.75, a: 'start', bx: p.x + g },
+      { x: p.x - g, y: p.y - h / 2 + LH * 0.75, a: 'end', bx: p.x - g - w },
+      { x: p.x, y: p.y + g + LH * 0.75, a: 'middle', bx: p.x - w / 2 },
+      { x: p.x, y: p.y - g - h + LH * 0.75, a: 'middle', bx: p.x - w / 2 },
+      { x: p.x + g, y: p.y + g + LH * 0.5, a: 'start', bx: p.x + g },
+      { x: p.x - g, y: p.y + g + LH * 0.5, a: 'end', bx: p.x - g - w },
+      { x: p.x + g, y: p.y - g - h + LH * 0.75, a: 'start', bx: p.x + g },
+      { x: p.x - g, y: p.y - g - h + LH * 0.75, a: 'end', bx: p.x - g - w },
     ]
-    const spot = spots.find((sp) => {
-      const by = sp.y - LH * 0.75
-      if (sp.bx < 4 || sp.bx + w > 596 || by < 2 || by + h > 398) return false
-      return !boxes.some((b) => sp.bx < b.x + b.w && sp.bx + w > b.x && by < b.y + b.h && by + h > b.y)
-    })
+    const inside = (sp) => { const by = sp.y - LH * 0.75; return sp.bx >= 4 && sp.bx + w <= 596 && by >= 2 && by + h <= 398 }
+    // first a spot clear of everything; failing that, one clear of other labels only
+    const spot = spots.find((sp) => inside(sp) && clear(sp.bx, sp.y - LH * 0.75, w, h)) ??
+      spots.find((sp) => inside(sp) && !boxes.some((b) => sp.bx < b.x + b.w && sp.bx + w > b.x && sp.y - LH * 0.75 < b.y + b.h && sp.y - LH * 0.75 + h > b.y))
     if (!spot) continue
     boxes.push({ x: spot.bx, y: spot.y - LH * 0.75, w, h })
-    const t = make('text', { x: spot.x.toFixed(1), y: spot.y.toFixed(1), 'text-anchor': spot.a, class: `label${node.id === selected ? ' sel' : ''}${dim ? ' dim' : ''}` })
+    const t = make('text', { x: spot.x.toFixed(1), y: spot.y.toFixed(1), 'text-anchor': spot.a, class: `label${isSel ? ' sel' : ''}${dim ? ' dim' : ''}` })
     lines.forEach((l, i) => { const ts = make('tspan', { x: spot.x.toFixed(1), dy: i ? LH.toFixed(1) : '0' }); ts.textContent = l; t.append(ts) })
     labels.append(t)
   }
