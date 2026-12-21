@@ -3,7 +3,8 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { EventLog } from './log.ts'
 import { tailJournal } from './tail.ts'
-import { HostSensor, captureScreen, freeBytes, shotInterval, type Run } from './sensors.ts'
+import { hostSensors, captureScreen, freeBytes, shotInterval, type Run } from './sensors.ts'
+import { SensorState } from './sensor-state.ts'
 import { systemNow } from './clock.ts'
 import { makeReporter } from './errors.ts'
 
@@ -21,7 +22,6 @@ const run: Run = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', time
 
 const log = new EventLog(join(keeperData, 'events.db'))
 const tail = tailJournal(join(creatureData, 'journal'), log, systemNow)
-const sensor = new HostSensor(run)
 
 const lastWake = log.db.prepare("SELECT type FROM events WHERE source = 'creature' AND type IN ('wake-start','wake-end') ORDER BY seq DESC LIMIT 1").get() as { type: string } | undefined
 let awake = lastWake?.type === 'wake-start'
@@ -33,6 +33,10 @@ log.subscribe((e) => {
 })
 
 const report = makeReporter(log, systemNow)
+const sensor = hostSensors(new SensorState(join(keeperData, 'sensors.db')), run, {
+  cronSpool: '/var/spool/cron/crontabs', etc: '/etc', creatureHome: '/home/creature', cgroup: '/sys/fs/cgroup',
+  creatureUid: Number(process.env.CREATURE_UID ?? 1000),
+}, report, systemNow)
 
 function guarded(name: string, fn: () => void): () => void {
   return () => {

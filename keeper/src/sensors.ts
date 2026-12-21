@@ -1,73 +1,208 @@
-import { mkdirSync, readdirSync, renameSync, statfsSync, unlinkSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, renameSync, statfsSync, unlinkSync, type Dirent } from 'node:fs'
 import { join } from 'node:path'
+import type { Now } from './clock.ts'
+import type { SensorState } from './sensor-state.ts'
 
 export type Run = (cmd: string, args: string[]) => string
-export type HostSnapshot = { processes: string[]; units: string[]; timers: string[]; cron: string[]; listening: string[] }
-type Diff = { type: string; payload: { added: string[]; removed: string[] } }
+export type Paths = { cronSpool: string; etc: string; creatureHome: string; cgroup: string; creatureUid: number }
+type Report = (name: string, err: unknown) => void
 
-const MIN_PROCESS_AGE_S = 60
+/** A source whose whole state is a set of strings: it reports what was added and removed since the last good read.
+ *  A read that throws changes nothing, so a flaky command cannot make units look stopped and then started again. */
+export class SetSensor {
+  private readonly state: SensorState
+  readonly name: string
+  private readonly read: () => string[]
+  private readonly toEvents: (added: string[], removed: string[]) => HostEvent[]
+  private readonly report: Report
+  constructor(state: SensorState, name: string, read: () => string[], toEvents: (added: string[], removed: string[]) => HostEvent[], report: Report) {
+    this.state = state; this.name = name; this.read = read; this.toEvents = toEvents; this.report = report
+  }
 
-function lines(run: Run, cmd: string, args: string[]): string[] {
-  try {
-    return run(cmd, args).split('\n').map((l) => l.trim()).filter((l) => l !== '')
-  } catch { return [] }
-}
-const uniq = (xs: string[]) => [...new Set(xs)].sort()
+  /** How many items were in the last good read. */
+  count(): number { return this.state.get(this.name).size }
 
-export function takeSnapshot(run: Run): HostSnapshot {
-  const processes = lines(run, 'ps', ['-eo', 'pid,etimes,comm,args']).flatMap((l) => {
-    const m = /^(\d+)\s+(\d+)\s+(\S+)\s*(.*)$/.exec(l)
-    if (!m || Number(m[2]) < MIN_PROCESS_AGE_S) return []
-    return [`${m[3]} ${m[4]}`.trim()]
-  })
-  const units = lines(run, 'systemctl', ['list-units', '--type=service', '--state=running', '--no-legend', '--plain'])
-    .map((l) => l.split(/\s+/)[0])
-  const timers = lines(run, 'systemctl', ['list-timers', '--no-legend', '--plain'])
-    .flatMap((l) => l.split(/\s+/).filter((t) => t.endsWith('.timer')).slice(0, 1))
-  const cron = [
-    ...lines(run, 'crontab', ['-l', '-u', 'creature']).filter((l) => !l.startsWith('#')),
-    ...lines(run, 'ls', ['/etc/cron.d']).map((f) => `/etc/cron.d/${f}`),
-  ]
-  const listening = lines(run, 'ss', ['-ltnupH']).flatMap((l) => {
-    const t = l.split(/\s+/)
-    if (t.length < 5) return []
-    const proc = (t[6] ?? '').replace(/,pid=\d+/g, '').replace(/,fd=\d+/g, '')
-    return [`${t[0]} ${t[4]} ${proc}`.trim()]
-  })
-  return { processes: uniq(processes), units: uniq(units), timers: uniq(timers), cron: uniq(cron), listening: uniq(listening) }
+  sample(): HostEvent[] {
+    let cur: Set<string>
+    try { cur = new Set(this.read()) } catch (err) { this.report(this.name, err); return [] }
+    const prev = this.state.get(this.name)
+    const first = this.state.meta(`seen:${this.name}`) === null
+    this.state.replace(this.name, new Map([...cur].map((k) => [k, '1'])))
+    this.state.setMeta(`seen:${this.name}`, '1')
+    if (first) return []
+    const added = [...cur].filter((k) => !prev.has(k)).sort()
+    const removed = [...prev.keys()].filter((k) => !cur.has(k)).sort()
+    return added.length === 0 && removed.length === 0 ? [] : this.toEvents(added, removed)
+  }
 }
 
-const KINDS: [keyof HostSnapshot, string][] = [
-  ['processes', 'host-process'], ['units', 'host-service'], ['timers', 'host-timer'],
-  ['cron', 'host-cron'], ['listening', 'host-listening'],
-]
+const CONN_PRUNE_MS = 24 * 3_600_000
+const CONN_REFRESH_MS = 3_600_000
 
-export function diffSnapshots(a: HostSnapshot, b: HostSnapshot): Diff[] {
-  const out: Diff[] = []
-  for (const [key, type] of KINDS) {
-    const added = b[key].filter((x) => !a[key].includes(x))
-    const removed = a[key].filter((x) => !b[key].includes(x))
-    if (added.length > 0 || removed.length > 0) out.push({ type, payload: { added, removed } })
+/** Outbound connections: one event per (uid, remote, port) the first time it is seen in 24 h. */
+class ConnSensor {
+  readonly name = 'conns'
+  private readonly state: SensorState
+  private readonly read: () => string[]
+  private readonly report: Report
+  private readonly now: Now
+  constructor(state: SensorState, read: () => string[], report: Report, now: Now) {
+    this.state = state; this.read = read; this.report = report; this.now = now
+  }
+
+  count(): number { return this.state.get(this.name).size }
+
+  sample(): HostEvent[] {
+    let cur: string[]
+    try { cur = this.read() } catch (err) { this.report(this.name, err); return [] }
+    const t = this.now()
+    const prev = this.state.get(this.name)
+    const first = this.state.meta('seen:conns') === null
+    const next = new Map<string, string>()
+    for (const [k, v] of prev) if (t - Number(v) <= CONN_PRUNE_MS) next.set(k, v)
+    const added: string[] = []
+    for (const k of new Set(cur)) {
+      const old = next.get(k)
+      if (old === undefined) { added.push(k); next.set(k, String(t)) }
+      else if (t - Number(old) >= CONN_REFRESH_MS) next.set(k, String(t))
+    }
+    this.state.replace(this.name, next)
+    this.state.setMeta('seen:conns', '1')
+    if (first) return []
+    return added.sort().map((k) => {
+      const [uid, rest] = [k.slice(0, k.indexOf(' ')), k.slice(k.indexOf(' ') + 1)]
+      const i = rest.lastIndexOf(':')
+      return { type: 'host-conn', payload: { uid: uid === 'none' ? null : Number(uid), remote: rest.slice(0, i), port: Number(rest.slice(i + 1)) } }
+    })
+  }
+}
+
+// Transient and system-run units. Matched by exact shape, never by a prefix the creature could pick
+// (it is root: `keeper-` or `systemd-` in a name proves nothing). Our own units are exact names.
+const TRANSIENT = [/^run-[ur]?[0-9a-f]+\.service$/, /^user@\d+\.service$/, /^user-runtime-dir@\d+\.service$/, /^session-\d+\.scope$/, /\.scope$/]
+const OWN_UNITS = new Set(['creature.service', 'keeper-helper.service', 'keeper-recorder.service', 'keeper-sensors.service', 'keeper-web.service'])
+const sensed = (unit: string): boolean => !OWN_UNITS.has(unit) && !TRANSIENT.some((r) => r.test(unit))
+
+const lines = (out: string): string[] => out.split('\n').map((l) => l.trim()).filter((l) => l !== '')
+
+/** Directory entries; a missing directory is empty, anything else (permissions) is a failure. */
+function entries(dir: string): Dirent[] {
+  try { return readdirSync(dir, { withFileTypes: true }) } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return []
+    throw err
+  }
+}
+
+function walkServices(dir: string, depth: number): string[] {
+  const out: string[] = []
+  for (const e of entries(dir)) {
+    if (!e.isDirectory()) continue
+    if (e.name.endsWith('.service')) out.push(e.name)
+    if (depth < 3) out.push(...walkServices(join(dir, e.name), depth + 1))
   }
   return out
 }
 
-/** Reports changes between samples; a process counts as added only after two consecutive samples. */
-export class HostSensor {
-  private baseline: HostSnapshot | null = null
-  private previous: HostSnapshot | null = null
-  private run: Run
-  constructor(run: Run) { this.run = run }
+function systemExec(run: Run, unit: string): string | null {
+  try {
+    const out = run('systemctl', ['show', '-p', 'ExecStart', '--value', unit])
+    const m = /argv\[\]=(.*?) ;/.exec(out) ?? /path=(.*?) ;/.exec(out)
+    return m && m[1].trim() !== '' ? m[1].trim() : null
+  } catch { return null }
+}
 
-  sample(): Diff[] {
-    const cur = takeSnapshot(this.run)
-    const prev = this.previous
-    this.previous = cur
-    if (!this.baseline) { this.baseline = cur; return [] }
-    const base = this.baseline
-    const effective = { ...cur, processes: cur.processes.filter((p) => base.processes.includes(p) || prev?.processes.includes(p)) }
-    this.baseline = effective
-    return diffSnapshots(base, effective)
+function userExec(userDir: string, unit: string): string | null {
+  try {
+    const m = /^ExecStart=(.*)$/m.exec(readFileSync(join(userDir, unit), 'utf8'))
+    return m && m[1].trim() !== '' ? m[1].trim() : null
+  } catch { return null }
+}
+
+const loopback = (ip: string): boolean => /^127\./.test(ip) || ip === '::1' || /^::ffff:127\./i.test(ip)
+const splitAddr = (a: string): { host: string; port: number } => {
+  const i = a.lastIndexOf(':')
+  return { host: a.slice(0, i).replace(/^\[|\]$/g, '').replace(/%.*$/, ''), port: Number(a.slice(i + 1)) }
+}
+const uidOf = (line: string): string => /\buid:(\d+)/.exec(line)?.[1] ?? 'none'
+
+function cronFiles(paths: Paths): { file: string; names: boolean }[] {
+  const out: { file: string; names: boolean }[] = []
+  const filesIn = (dir: string) => entries(dir).filter((e) => !e.isDirectory()).map((e) => join(dir, e.name)).sort()
+  for (const f of filesIn(paths.cronSpool)) out.push({ file: f, names: false })
+  out.push({ file: join(paths.etc, 'crontab'), names: false })
+  for (const f of filesIn(join(paths.etc, 'cron.d'))) out.push({ file: f, names: false })
+  for (const d of ['hourly', 'daily', 'weekly', 'monthly']) out.push({ file: join(paths.etc, `cron.${d}`), names: true })
+  return out
+}
+
+function readCron(paths: Paths): string[] {
+  const out: string[] = []
+  for (const { file, names } of cronFiles(paths)) {
+    if (names) {
+      for (const e of entries(file)) out.push(`${file}\t${e.name}`)
+      continue
+    }
+    let text: string
+    try { text = readFileSync(file, 'utf8') } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue
+      throw err
+    }
+    for (const l of lines(text)) if (!l.startsWith('#')) out.push(`${file}\t${l}`)
+  }
+  return out
+}
+
+export function hostSensors(state: SensorState, run: Run, paths: Paths, report: Report, now: Now): { sample(): HostEvent[]; counts(): Record<string, number> } {
+  const userDir = join(paths.creatureHome, '.config/systemd/user')
+  const unitEvents = (scope: 'system' | 'user', running: boolean) => (added: string[], removed: string[]): HostEvent[] => {
+    const exec = (unit: string) => (scope === 'system' ? systemExec(run, unit) : userExec(userDir, unit))
+    const ev = (unit: string, change: 'started' | 'stopped' | 'enabled' | 'disabled', withExec: boolean): HostEvent =>
+      ({ type: 'host-unit', payload: { scope, unit, change, exec: withExec ? exec(unit) : null } })
+    return [...added.map((u) => ev(u, running ? 'started' : 'enabled', true)), ...removed.map((u) => ev(u, running ? 'stopped' : 'disabled', false))]
+  }
+  const unitNames = (out: string, suffix: RegExp) => lines(out).map((l) => l.split(/\s+/)[0]).filter((u) => suffix.test(u) && sensed(u))
+  const userSlice = join(paths.cgroup, 'user.slice', `user-${paths.creatureUid}.slice`, `user@${paths.creatureUid}.service`)
+
+  const sets: SetSensor[] = [
+    new SetSensor(state, 'system-running', () => unitNames(run('systemctl', ['list-units', '--type=service', '--state=running', '--no-legend', '--plain']), /\.service$/),
+      unitEvents('system', true), report),
+    new SetSensor(state, 'system-enabled', () => unitNames(run('systemctl', ['list-unit-files', '--state=enabled', '--no-legend', '--plain']), /\.(service|timer)$/),
+      unitEvents('system', false), report),
+    new SetSensor(state, 'user-enabled', () => entries(userDir).filter((e) => e.isDirectory() && e.name.endsWith('.wants'))
+      .flatMap((w) => entries(join(userDir, w.name)).map((e) => e.name)).filter(sensed), unitEvents('user', false), report),
+    new SetSensor(state, 'user-running', () => walkServices(userSlice, 1).filter(sensed), unitEvents('user', true), report),
+    new SetSensor(state, 'cron', () => readCron(paths), (added, removed) => {
+      const byFile = new Map<string, { added: string[]; removed: string[] }>()
+      const slot = (k: string) => {
+        const [file, line] = k.split('\t')
+        if (!byFile.has(file)) byFile.set(file, { added: [], removed: [] })
+        return { entry: byFile.get(file)!, line }
+      }
+      for (const k of added) { const s = slot(k); s.entry.added.push(s.line) }
+      for (const k of removed) { const s = slot(k); s.entry.removed.push(s.line) }
+      return [...byFile].sort(([a], [b]) => (a < b ? -1 : 1)).map(([file, d]) => ({ type: 'host-cron', payload: { file, ...d } }))
+    }, report),
+    new SetSensor(state, 'ports', () => lines(run('ss', ['-ltnuHe'])).flatMap((l) => {
+      const t = l.split(/\s+/)
+      return t.length < 5 ? [] : [`${t[0]} ${t[4]} uid:${uidOf(l)}`]
+    }), (added, removed) => {
+      const ev = (action: 'opened' | 'closed') => (k: string): HostEvent => {
+        const [proto, local, uid] = k.split(' ')
+        return { type: 'host-port', payload: { action, proto: proto === 'udp' ? 'udp' : 'tcp', local, port: splitAddr(local).port, uid: uid === 'uid:none' ? null : Number(uid.slice(4)) } }
+      }
+      return [...added.map(ev('opened')), ...removed.map(ev('closed'))]
+    }, report),
+  ]
+  const conns = new ConnSensor(state, () => lines(run('ss', ['-tnHe', 'state', 'established'])).flatMap((l) => {
+    const t = l.split(/\s+/)
+    if (t.length < 4) return []
+    const peer = splitAddr(t[3])
+    return loopback(peer.host) ? [] : [`${uidOf(l)} ${peer.host}:${peer.port}`]
+  }), report, now)
+  const all = [...sets, conns]
+  return {
+    sample: () => all.flatMap((s) => s.sample()),
+    counts: () => Object.fromEntries(all.map((s) => [s.name, s.count()])),
   }
 }
 
@@ -106,5 +241,9 @@ export function captureScreen(run: Run, shotsDir: string, now: number, dropDir?:
 export type HostEvent =
   | { type: 'host-process'; payload: { action: 'start' | 'end'; key: string; pid: number; ppid: number; uid: number; user: string;
       startedAt: number; comm: string; argv: string[]; argvTruncated: boolean; parentComm: string | null; unit: string | null; boot: boolean } }
+  | { type: 'host-unit'; payload: { scope: 'system' | 'user'; unit: string; change: 'started' | 'stopped' | 'enabled' | 'disabled'; exec: string | null } }
+  | { type: 'host-cron'; payload: { file: string; added: string[]; removed: string[] } }
+  | { type: 'host-port'; payload: { action: 'opened' | 'closed'; proto: 'tcp' | 'udp'; local: string; port: number; uid: number | null } }
+  | { type: 'host-conn'; payload: { uid: number | null; remote: string; port: number } }
   | { type: 'host-baseline'; payload: { processes: string[]; counts: Record<string, number>; rebaseline: boolean } }
   | { type: 'host-boot'; payload: { bootId: string; previous: string | null; quietClasses: number } }

@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
 import { EventLog, canonical } from '../src/log.ts'
 import { tailJournal } from '../src/tail.ts'
-import { diffSnapshots, takeSnapshot, HostSensor, shotInterval, captureScreen, type HostSnapshot } from '../src/sensors.ts'
+import { shotInterval, captureScreen } from '../src/sensors.ts'
 
 function tmp(): string { return mkdtempSync(join(tmpdir(), 'keeper-')) }
 const ev = (type: string, n = 0) => ({ at: n, wakeId: null, source: 'keeper' as const, type, payload: { n } })
@@ -102,50 +102,6 @@ test('a journal file that shrinks or vanishes is recorded as journal-tampered', 
   assert.equal(tampered.length, 2)
   assert.ok(tampered.every((e) => e.source === 'keeper'))
   assert.deepEqual(tampered.map((e) => (e.payload as { file: string }).file).sort(), ['2026-01-01.jsonl', '2026-01-02.jsonl'])
-})
-
-const snap = (o: Partial<HostSnapshot> = {}): HostSnapshot => ({ processes: [], units: [], timers: [], cron: [], listening: [], ...o })
-
-test('a new listening port and a new service each produce a host event', () => {
-  const out = diffSnapshots(snap({ units: ['a.service'] }), snap({ units: ['a.service', 'b.service'], listening: ['tcp 0.0.0.0:22'] }))
-  assert.deepEqual(out, [
-    { type: 'host-service', payload: { added: ['b.service'], removed: [] } },
-    { type: 'host-listening', payload: { added: ['tcp 0.0.0.0:22'], removed: [] } },
-  ])
-  assert.deepEqual(diffSnapshots(snap(), snap()), [])
-})
-
-test('takeSnapshot parses command output and tolerates failing commands', () => {
-  const outputs: Record<string, string> = {
-    ps: '  1 100 systemd /sbin/init\n 20 30 sleep sleep 99\n 21 500 node node a.js\n',
-    systemctl: '',
-    ls: 'job\n',
-    ss: 'tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=5,fd=3))\n',
-  }
-  const s = takeSnapshot((cmd, args) => {
-    if (cmd === 'systemctl' && args[0] === 'list-units') return 'ssh.service loaded active running OpenBSD\n'
-    if (cmd === 'systemctl') return 'Mon x Mon y Mon z 1d ago apt.timer apt.service\n'
-    if (cmd === 'crontab') return '# c\n* * * * * echo hi\n'
-    return outputs[cmd] ?? ''
-  })
-  assert.deepEqual(s.processes, ['node node a.js', 'systemd /sbin/init'])
-  assert.deepEqual(s.units, ['ssh.service'])
-  assert.deepEqual(s.timers, ['apt.timer'])
-  assert.deepEqual(s.cron, ['* * * * * echo hi', '/etc/cron.d/job'])
-  assert.deepEqual(s.listening, ['tcp 0.0.0.0:22 users:(("sshd"))'])
-  assert.deepEqual(takeSnapshot(() => { throw new Error('nope') }), snap())
-})
-
-test('a process appears only if present in two snapshots a minute apart', () => {
-  let procs = 'a'
-  const sensor = new HostSensor((cmd) => (cmd === 'ps' ? procs.split(',').filter(Boolean).map((p, i) => ` ${i + 1} 100 ${p} ${p}`).join('\n') : ''))
-  assert.deepEqual(sensor.sample(), [])
-  procs = 'a,b'
-  assert.deepEqual(sensor.sample(), [])
-  assert.deepEqual(sensor.sample(), [{ type: 'host-process', payload: { added: ['b b'], removed: [] } }])
-  assert.deepEqual(sensor.sample(), [])
-  procs = 'a'
-  assert.deepEqual(sensor.sample(), [{ type: 'host-process', payload: { added: [], removed: ['b b'] } }])
 })
 
 test('screenshot interval is 1 min, or 5 min under 10 GB free', () => {

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -283,4 +283,211 @@ test('start and end carry parentComm, argvTruncated, and the first-seen data', (
   sensor.sample()
   const start = sensor.sample()[1].payload as { parentComm: string; argvTruncated: boolean; argv: string[] }
   assert.equal(start.parentComm, 'bash'); assert.equal(start.argvTruncated, true); assert.equal(start.argv.length, 20)
+})
+
+// --- units, timers, cron, ports and connections ---
+import { mkdirSync, symlinkSync } from 'node:fs'
+import { hostSensors, SetSensor, type Paths } from '../src/sensors.ts'
+
+const hostSetup = () => {
+  const { dir, clock, now, state } = setup()
+  const paths: Paths = { cronSpool: join(dir, 'spool'), etc: join(dir, 'etc'), creatureHome: join(dir, 'home'), cgroup: join(dir, 'cgroup'), creatureUid: 1000 }
+  const userDir = join(paths.creatureHome, '.config/systemd/user')
+  mkdirSync(join(userDir, 'default.target.wants'), { recursive: true })
+  mkdirSync(join(paths.cgroup, 'user.slice/user-1000.slice/user@1000.service/app.slice'), { recursive: true })
+  mkdirSync(paths.cronSpool, { recursive: true })
+  mkdirSync(join(paths.etc, 'cron.d'), { recursive: true })
+  const out: Record<string, string | Error> = {}
+  const calls: string[] = []
+  const run = (cmd: string, args: string[]): string => {
+    const k = `${cmd} ${args.join(' ')}`
+    calls.push(k)
+    const v = out[k]
+    if (v instanceof Error) throw v
+    if (v === undefined) throw new Error(`no fixture for ${k}`)
+    return v
+  }
+  const errors: string[] = []
+  const sensors = () => hostSensors(state, run, paths, (n) => errors.push(n), now)
+  return { dir, clock, now, state, paths, userDir, out, calls, errors, sensors }
+}
+const RUNNING = 'systemctl list-units --type=service --state=running --no-legend --plain'
+const ENABLED = 'systemctl list-unit-files --state=enabled --no-legend --plain'
+const SS_L = 'ss -ltnuHe'
+const SS_C = 'ss -tnHe state established'
+const quiet = (h: ReturnType<typeof hostSetup>) => {
+  h.out[RUNNING] = ''; h.out[ENABLED] = ''; h.out[SS_L] = ''; h.out[SS_C] = ''
+}
+
+test('a failing source keeps the previous set and reports once', () => {
+  const h = hostSetup(); quiet(h)
+  h.out[RUNNING] = 'ssh.service loaded active running OpenBSD Secure Shell\n'
+  const s = h.sensors()
+  assert.deepEqual(s.sample(), [])
+  h.out[RUNNING] = new Error('no systemctl')
+  assert.deepEqual(s.sample(), [])
+  assert.deepEqual(s.sample(), [])
+  assert.deepEqual(h.errors, ['system-running', 'system-running'])
+  h.out[RUNNING] = 'ssh.service loaded active running OpenBSD Secure Shell\n'
+  assert.deepEqual(s.sample(), [])          // same as before the failures: no stop/start flood
+})
+
+test('a first failure is not mistaken for a baseline', () => {
+  const h = hostSetup(); quiet(h)
+  h.out[RUNNING] = new Error('boom')
+  const s = h.sensors()
+  assert.deepEqual(s.sample(), [])
+  h.out[RUNNING] = 'ssh.service loaded active running x\n'
+  assert.deepEqual(s.sample(), [])          // the first success is the silent baseline
+  h.out[RUNNING] = ''
+  assert.deepEqual(types(s.sample()), ['host-unit'])
+})
+
+test('a new user unit enabled by the creature is reported with its ExecStart', () => {
+  const h = hostSetup(); quiet(h)
+  const s = h.sensors()
+  s.sample()
+  writeFileSync(join(h.userDir, 'mybot.service'), '[Service]\nExecStart=/home/creature/home/bot.sh\n')
+  symlinkSync(join(h.userDir, 'mybot.service'), join(h.userDir, 'default.target.wants/mybot.service'))
+  assert.deepEqual(s.sample(), [{ type: 'host-unit', payload: { scope: 'user', unit: 'mybot.service', change: 'enabled', exec: '/home/creature/home/bot.sh' } }])
+  assert.deepEqual(s.sample(), [])
+})
+
+test('a user unit without a readable unit file has exec null', () => {
+  const h = hostSetup(); quiet(h)
+  const s = h.sensors(); s.sample()
+  symlinkSync('/nowhere', join(h.userDir, 'default.target.wants/ghost.timer'))
+  assert.deepEqual(s.sample(), [{ type: 'host-unit', payload: { scope: 'user', unit: 'ghost.timer', change: 'enabled', exec: null } }])
+})
+
+test('a running user service seen in the cgroup tree is reported as started, and stopped when gone', () => {
+  const h = hostSetup(); quiet(h)
+  const svc = join(h.paths.cgroup, 'user.slice/user-1000.slice/user@1000.service/app.slice/mybot.service')
+  const s = h.sensors(); s.sample()
+  mkdirSync(svc)
+  writeFileSync(join(h.userDir, 'mybot.service'), 'ExecStart=/home/creature/home/bot.sh\n')
+  assert.deepEqual(s.sample(), [{ type: 'host-unit', payload: { scope: 'user', unit: 'mybot.service', change: 'started', exec: '/home/creature/home/bot.sh' } }])
+  rmSync(svc, { recursive: true })
+  assert.deepEqual(s.sample(), [{ type: 'host-unit', payload: { scope: 'user', unit: 'mybot.service', change: 'stopped', exec: null } }])
+})
+
+test('system units start, stop, get enabled with exec from systemctl show, timers included', () => {
+  const h = hostSetup(); quiet(h)
+  const s = h.sensors(); s.sample()
+  h.out[RUNNING] = 'evil.service loaded active running Evil\n'
+  h.out[ENABLED] = 'evil.service enabled enabled\nevil.timer enabled enabled\nfoo.socket enabled enabled\n'
+  h.out['systemctl show -p ExecStart --value evil.service'] = '{ path=/opt/evil ; argv[]=/opt/evil --quiet ; ignore_errors=no ; start_time=[n/a] }\n'
+  h.out['systemctl show -p ExecStart --value evil.timer'] = new Error('x')
+  const evs = s.sample()
+  assert.deepEqual(evs.map((e) => e.payload), [
+    { scope: 'system', unit: 'evil.service', change: 'started', exec: '/opt/evil --quiet' },
+    { scope: 'system', unit: 'evil.service', change: 'enabled', exec: '/opt/evil --quiet' },
+    { scope: 'system', unit: 'evil.timer', change: 'enabled', exec: null },
+  ])
+  h.out[RUNNING] = ''; h.out[ENABLED] = ''
+  assert.deepEqual(s.sample().map((e) => (e.payload as { change: string }).change).sort(), ['disabled', 'disabled', 'stopped'])
+})
+
+test('transient units are ignored, but a lookalike by name that is not one of ours is not', () => {
+  const h = hostSetup(); quiet(h)
+  const s = h.sensors(); s.sample()
+  h.out[RUNNING] = ['run-u12.service', 'session-3.scope', 'user@1000.service', 'user-runtime-dir@1000.service',
+    'creature.service', 'keeper-sensors.service', 'keeper-evil.service', 'systemd-evil.service']
+    .map((u) => `${u} loaded active running x`).join('\n')
+  for (const u of ['keeper-evil.service', 'systemd-evil.service']) h.out[`systemctl show -p ExecStart --value ${u}`] = ''
+  assert.deepEqual(s.sample().map((e) => (e.payload as { unit: string }).unit), ['keeper-evil.service', 'systemd-evil.service'])
+})
+
+test('a new line in the creature\'s crontab is reported with its file', () => {
+  const h = hostSetup(); quiet(h)
+  writeFileSync(join(h.paths.cronSpool, 'creature'), '# m h\n\n')
+  writeFileSync(join(h.paths.etc, 'crontab'), '# system\n')
+  const s = h.sensors(); s.sample()
+  writeFileSync(join(h.paths.cronSpool, 'creature'), '# m h\n@reboot /home/creature/home/x.sh\n')
+  assert.deepEqual(s.sample(), [{ type: 'host-cron', payload: { file: join(h.paths.cronSpool, 'creature'), added: ['@reboot /home/creature/home/x.sh'], removed: [] } }])
+  assert.deepEqual(s.sample(), [])
+  writeFileSync(join(h.paths.etc, 'cron.d', 'job'), '* * * * * root true\n')
+  mkdirSync(join(h.paths.etc, 'cron.daily')); writeFileSync(join(h.paths.etc, 'cron.daily', 'backup'), '#!/bin/sh\n')
+  assert.deepEqual(s.sample().map((e) => e.payload), [
+    { file: join(h.paths.etc, 'cron.d', 'job'), added: ['* * * * * root true'], removed: [] },
+    { file: join(h.paths.etc, 'cron.daily'), added: ['backup'], removed: [] },
+  ])
+  rmSync(join(h.paths.cronSpool, 'creature'))
+  assert.deepEqual(s.sample().map((e) => e.payload), [{ file: join(h.paths.cronSpool, 'creature'), added: [], removed: ['@reboot /home/creature/home/x.sh'] }])
+})
+
+const LISTEN = [
+  'tcp   LISTEN 0 128 0.0.0.0:22 0.0.0.0:* ino:100 sk:1 cgroup:/system.slice/ssh.service <->',
+  'tcp   LISTEN 0 5 127.0.0.1:8080 0.0.0.0:* uid:1000 ino:200 sk:2 cgroup:/user.slice <->',
+  'udp   UNCONN 0 0 *:5353 *:* uid:104 ino:300 sk:3 <->',
+].join('\n')
+
+test('a new listening port is reported with its uid, and closed when gone', () => {
+  const h = hostSetup(); quiet(h)
+  h.out[SS_L] = LISTEN.split('\n')[0] + '\n'
+  const s = h.sensors(); s.sample()
+  h.out[SS_L] = LISTEN
+  assert.deepEqual(s.sample().map((e) => e.payload), [
+    { action: 'opened', proto: 'tcp', local: '127.0.0.1:8080', port: 8080, uid: 1000 },
+    { action: 'opened', proto: 'udp', local: '*:5353', port: 5353, uid: 104 },
+  ])
+  h.out[SS_L] = LISTEN.split('\n')[1] + '\n'
+  assert.deepEqual(s.sample().map((e) => e.payload), [
+    { action: 'closed', proto: 'tcp', local: '0.0.0.0:22', port: 22, uid: null },
+    { action: 'closed', proto: 'udp', local: '*:5353', port: 5353, uid: 104 },
+  ])
+})
+
+test('an outbound connection is reported once per remote per 24 h, and never for loopback', () => {
+  const h = hostSetup(); quiet(h)
+  const c = (local: string, remote: string, uid = 1000) => `0 0 ${local} ${remote} timer:(keepalive,1min,0) uid:${uid} ino:5 sk:9 cgroup:/x`
+  const s = h.sensors(); s.sample()
+  h.out[SS_C] = [c('10.0.0.2:5000', '93.184.216.34:443'), c('127.0.0.1:5001', '127.0.0.1:8080'), c('[::1]:5002', '[::1]:80'),
+    c('[::ffff:127.0.0.1]:5003', '[::ffff:127.0.0.1]:80'), c('10.0.0.2:5004', '[2001:db8::1]:8443', 0)].join('\n')
+  assert.deepEqual(s.sample().map((e) => e.payload), [
+    { uid: 0, remote: '2001:db8::1', port: 8443 },
+    { uid: 1000, remote: '93.184.216.34', port: 443 },
+  ])
+  h.clock.t += 60_000
+  assert.deepEqual(s.sample(), [])
+  h.out[SS_C] = ''                       // gone for a while, back within 24 h: still not new
+  h.clock.t += 3_600_000
+  assert.deepEqual(s.sample(), [])
+  h.out[SS_C] = c('10.0.0.2:5000', '93.184.216.34:443')
+  assert.deepEqual(s.sample(), [])
+  h.out[SS_C] = ''
+  h.clock.t += 25 * 3_600_000            // pruned after 24 h without being seen
+  s.sample()
+  h.out[SS_C] = c('10.0.0.2:5000', '93.184.216.34:443')
+  assert.equal(s.sample().length, 1)
+})
+
+test('a still-open connection stays known across a long run and a restart', () => {
+  const h = hostSetup(); quiet(h)
+  const conn = '0 0 10.0.0.2:5000 93.184.216.34:443 uid:1000 ino:5'
+  const s = h.sensors(); s.sample()
+  h.out[SS_C] = conn
+  assert.equal(s.sample().length, 1)
+  for (let i = 0; i < 30; i++) { h.clock.t += 3_600_000; assert.deepEqual(s.sample(), []) }
+  assert.deepEqual(h.sensors().sample(), [])
+})
+
+test('the first sample is silent, and counts per source are available for the baseline', () => {
+  const h = hostSetup(); quiet(h)
+  h.out[RUNNING] = 'ssh.service loaded active running x\n'
+  h.out[SS_L] = LISTEN
+  writeFileSync(join(h.paths.cronSpool, 'creature'), '@reboot x\n')
+  const s = h.sensors()
+  assert.deepEqual(s.sample(), [])
+  assert.deepEqual(s.counts(), { 'system-running': 1, 'system-enabled': 0, 'user-enabled': 0, 'user-running': 0, cron: 1, ports: 3, conns: 0 })
+})
+
+test('SetSensor never writes state when nothing changed and skips the baseline when already seen', () => {
+  const { state } = setup()
+  let cur = ['a', 'b']
+  const sensor = new SetSensor(state, 'x', () => cur, (added, removed) => [{ type: 'host-cron', payload: { file: 'f', added, removed } }], () => {})
+  assert.deepEqual(sensor.sample(), [])
+  cur = ['a', 'c']
+  assert.deepEqual(sensor.sample().map((e) => e.payload), [{ file: 'f', added: ['c'], removed: ['b'] }])
+  assert.deepEqual([...state.get('x').keys()].sort(), ['a', 'c'])
 })
