@@ -338,25 +338,40 @@ test('a root with more names than the limit keeps its state and says it is blind
   assert.ok(state.get('files:home').has('a') && state.get('files:home').has('b'))
 })
 
+const gitTree = (home: string, top: string, dirs: number, files: number) => {
+  for (let d = 0; d < dirs; d++) for (let f = 0; f < files; f++) put(home, `${top}/d${String(d).padStart(3, '0')}/.git/o${f}`)
+}
+const countingFs = (counter: { n: number }) => ({
+  lstatSync: ((p: string, ...r: unknown[]) => {
+    if (/\/\.git\/o\d+$/.test(p)) counter.n++
+    return (realFs.lstatSync as (...a: unknown[]) => unknown)(p, ...r)
+  }) as typeof realFs.lstatSync,
+  opendirSync: realFs.opendirSync, readlinkSync: realFs.readlinkSync,
+})
+
 test('summary lstats are bounded per scan, and the payload says when the budget ran out', () => {
   const { home, state, root, report } = setup()
-  for (let d = 0; d < 500; d++) for (let f = 0; f < 60; f++) put(home, `d${String(d).padStart(3, '0')}/.git/o${f}`)
-  let inGit = 0
-  const lstatSync = ((p: string, ...r: unknown[]) => {
-    if (/\/\.git\/o\d+$/.test(p)) inGit++
-    return (realFs.lstatSync as (...a: unknown[]) => unknown)(p, ...r)
-  }) as typeof realFs.lstatSync
-  const fs = { lstatSync, opendirSync: realFs.opendirSync, readlinkSync: realFs.readlinkSync }
-  const s = new FileSensor(state, [root], report, { fs })
+  gitTree(home, 'a', 10, 20)
+  const c = { n: 0 }
+  const s = new FileSensor(state, [root], report, { fs: countingFs(c), summaryBudget: 100 })
   s.sample()
-  assert.ok(inGit <= 20_000, `summary lstats ${inGit}`)
-  assert.ok(inGit > 0)
+  assert.ok(c.n > 0 && c.n <= 100, `summary lstats ${c.n}`)
   const rows = [...state.get('files:home')].filter(([k]) => k.endsWith('/.git')).map(([, v]) => JSON.parse(v) as { summary: { count: number; maxMtimeMs: number } })
-  assert.ok(rows.every((r) => r.summary.count === 60))
+  assert.ok(rows.every((r) => r.summary.count === 20))
   assert.ok(rows.some((r) => r.summary.maxMtimeMs === -1) && rows.some((r) => r.summary.maxMtimeMs > 0))
   put(home, 'new')
   const p = files(s.sample())[0] as { summaryBudgetSpent?: boolean }
   assert.equal(p.summaryBudgetSpent, true)
+})
+
+test('a cut subtree that is rescanned does not get its summary budget twice', () => {
+  const { home } = setup()
+  gitTree(home, 'a', 30, 60); put(home, 'b/x')
+  const c = { n: 0 }
+  const r = scanTree({ name: 'home', path: home, skip: [] }, { maxEntries: 40, summaryBudget: 300, fs: countingFs(c) })
+  assert.deepEqual(r.capped, ['a'])
+  assert.ok(c.n <= 300, `summary lstats ${c.n}`)
+  assert.equal(r.summaryBudgetSpent, true)
 })
 
 test('a directory that becomes overfull keeps its recorded children', () => {

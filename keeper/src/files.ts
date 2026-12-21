@@ -17,7 +17,7 @@ export type FileChange = { path: string; change: 'removed' | 'added' | 'changed'
 type Dirish = { readSync(): { name: string } | null; closeSync(): void }
 type Fs = { lstatSync: typeof lstatSync; opendirSync: (path: string) => Dirish; readlinkSync: typeof readlinkSync }
 type Report = (name: string, err: unknown) => void
-type Opts = { maxEntries?: number; maxDepth?: number; maxNames?: number; fs?: Fs }
+type Opts = { maxEntries?: number; maxDepth?: number; maxNames?: number; summaryBudget?: number; fs?: Fs }
 
 const MAX_ENTRIES = 20_000
 const MAX_DEPTH = 12
@@ -51,7 +51,7 @@ export type Scan = {
 const typeOf = (st: Stats): Entry['type'] =>
   st.isSymbolicLink() ? 'l' : st.isDirectory() ? 'd' : st.isFIFO() ? 'p' : st.isCharacterDevice() ? 'c' : st.isSocket() ? 's' : st.isBlockDevice() ? 'b' : 'f'
 
-type Sub = { summaryUsed: number; entries: Map<string, Entry>; truncated: boolean; last: string | null; blind: string[]; unreadable: Scan['unreadable'] }
+type Sub = { entries: Map<string, Entry>; truncated: boolean; last: string | null; blind: string[]; unreadable: Scan['unreadable'] }
 
 /** lstat, opendir and readlink only: nothing is opened for content and no symlink is followed. Names are read up to a limit
  *  and sorted, so a cut scan is stable. The cap is split evenly between the top-level names (what one leaves unused goes to the
@@ -80,13 +80,12 @@ export function scanTree(root: Root, opts: Opts = {}): Scan {
     return false
   }
 
-  let summaryLeft = SUMMARY_BUDGET
-  let used = 0
+  let summaryLeft = opts.summaryBudget ?? SUMMARY_BUDGET
   const summarize = (abs: string): Summary => {
     const { names: ns } = names(abs)
     const take = ns.slice(0, SUMMARY_STATS)
     if (take.length > summaryLeft) { scan.summaryBudgetSpent = true; return { count: ns.length, maxMtimeMs: -1 } }
-    summaryLeft -= take.length; used += take.length
+    summaryLeft -= take.length
     let maxMtimeMs = 0
     for (const n of take) {
       try { maxMtimeMs = Math.max(maxMtimeMs, fs.lstatSync(join(abs, n)).mtimeMs) } catch { /* gone since the listing */ }
@@ -95,8 +94,7 @@ export function scanTree(root: Root, opts: Opts = {}): Scan {
   }
 
   const subtree = (top: string, budget: number): Sub => {
-    used = 0
-    const sub: Sub = { summaryUsed: 0, entries: new Map(), truncated: false, last: null, blind: [], unreadable: [] }
+    const sub: Sub = { entries: new Map(), truncated: false, last: null, blind: [], unreadable: [] }
     // returns false once the budget ran out
     const visit = (rel: string, name: string, depth: number, filter: Set<string> | null): boolean => {
       if (filter !== null && !filter.has(name)) return true
@@ -126,7 +124,6 @@ export function scanTree(root: Root, opts: Opts = {}): Scan {
       return true
     }
     visit(top, top, 1, null)
-    sub.summaryUsed = used
     return sub
   }
 
@@ -148,7 +145,6 @@ export function scanTree(root: Root, opts: Opts = {}): Scan {
     if (cut.length > 0 && spare > 0) {
       for (const t of cut) {
         const old = subs.get(t)!
-        summaryLeft += old.summaryUsed // the rescan redoes the summaries, so give back what the first pass spent
         for (const k of old.entries.keys()) scan.overfull.delete(k)
         subs.set(t, subtree(t, share + Math.floor(spare / cut.length)))
       }
