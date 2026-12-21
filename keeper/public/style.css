@@ -362,3 +362,12 @@ html.paused *, html.paused *::before, html.paused *::after { animation-play-stat
   .card { padding: 14px; }
   .save-row { position: static; margin-top: var(--gap); }
 }
+
+/* origins */
+#opinions .trace { margin-top: 8px; min-height: 40px; }
+#opinions .origin { margin: 10px 0 4px; }
+.project .lead-head { margin-bottom: 4px; }
+.project .quote { margin: 4px 0 6px; }
+.tag.prompted { color: var(--warn); border-color: color-mix(in oklab, var(--warn) 45%, transparent); }
+.habit .subject { font: 13px/1.5 var(--mono); overflow-wrap: anywhere; }
+.habit .match { margin-top: 6px; }

@@ -301,7 +301,7 @@ function originItem(node, wake, extra) {
   const b = el('button', 'origin-node')
   b.dataset.node = node.id
   b.append(el('span', 'text', `[${node.kind}] ${node.text}`), el('span', 'note', wakeText(wake)))
-  b.addEventListener('click', () => { pickNode(node); $('node-detail').scrollIntoView({ block: 'nearest' }) })
+  b.addEventListener('click', () => { if (tab !== 'brain') selectTab('brain'); pickNode(node); $('node-detail').scrollIntoView({ block: 'nearest' }) })
   li.append(b)
   if (extra) li.append(extra)
   return li
@@ -311,8 +311,7 @@ function originTree(o) {
   if (o.sources.length) { const ol = el('ol'); for (const s of o.sources) ol.append(originTree(s)); li.append(ol) }
   return li
 }
-async function loadOrigin(id) {
-  const o = $('origin')
+async function loadOrigin(id, o = $('origin')) {
   let data
   try { data = await (await api(`/api/brain/nodes/${id}/origin`)).json() } catch {
     clear(o); o.hidden = false; o.append(el('li', 'note error', 'Could not load where this came from. Try again.')); return
@@ -478,6 +477,58 @@ for (const [id, all] of [['svd-leads', false], ['svd-all', true]]) {
     $('svd-leads').setAttribute('aria-pressed', String(!all)); $('svd-all').setAttribute('aria-pressed', String(all))
     loadSvd().catch(() => {})
   })
+}
+
+// ---- origins
+let lastOrigins = ''
+async function loadOrigins() {
+  const data = await getJson('/api/origins')
+  const sig = JSON.stringify(data)
+  if (sig === lastOrigins) return // nothing new: keep open traces
+  lastOrigins = sig
+  for (const id of ['opinions', 'projects', 'habits']) clear($(id))
+  if (data.brain !== 'ok') { $('origins-note').textContent = 'The brain is not readable right now, or has no memory history yet.'; return }
+  const t = data.truncated ?? {}
+  $('origins-note').textContent = data.habitsCapped ? 'Habits come from the newest tool calls only.' : ''
+  for (const b of data.opinions) {
+    const li = el('li')
+    li.dataset.node = b.id
+    li.append(el('div', 'text' + (b.archived ? ' archived' : ''), b.text),
+      el('div', 'note', [`strength ${Number(b.strength).toFixed(2)}`, typeof b.sourceWake === 'number' ? `wake #${b.sourceWake}` : '', b.createdAt ? shortDate(b.createdAt) : ''].filter(Boolean).join(' \u00b7 ')))
+    const btn = el('button', 'ghost trace', 'Where did this come from?')
+    const ol = el('ol', 'origin'); ol.hidden = true
+    btn.addEventListener('click', () => {
+      if (!ol.hidden) { ol.hidden = true; return }
+      loadOrigin(b.id, ol).catch(() => {})
+    })
+    li.append(btn, ol)
+    $('opinions').append(li)
+  }
+  if (!data.opinions.length) $('opinions').append(el('li', 'note', 'No opinions yet.'))
+  if (t.beliefs) $('opinions').append(el('p', 'note', `Showing the strongest ${data.opinions.length}.`))
+  for (const p of data.projects) {
+    const li = el('li', 'project')
+    const head = el('div', 'lead-head')
+    head.append(el('span', 'tag' + (p.origin === 'prompted' ? ' prompted' : ''), p.origin === 'prompted' ? 'prompted' : 'its own'), el('span', 'note', [p.status, p.wakeId !== null ? `wake #${p.wakeId}` : '', shortDate(p.createdAt)].filter(Boolean).join(' \u00b7 ')))
+    li.append(head, el('div', 'text', p.text))
+    if (p.message) li.append(el('p', 'note', `After your message, ${shortDate(p.message.at)}:`), el('p', 'quote', p.message.text.length > 160 ? p.message.text.slice(0, 159) + '\u2026' : p.message.text))
+    if (p.episode) li.append(el('p', 'note', `Its wake began with: ${p.episode.text}`))
+    $('projects').append(li)
+  }
+  if (!data.projects.length) $('projects').append(el('li', 'note', 'No projects yet.'))
+  if (t.projects) $('projects').append(latestNote(data.projects.length))
+  for (const h of data.habits) {
+    const li = el('li', 'habit')
+    li.append(el('div', 'subject', h.key.replace(/^(cmd|tool):/, '')),
+      el('div', 'note', `first ${shortDate(h.firstAt)} \u00b7 ${h.days} days \u00b7 ${h.count} times`))
+    if (typeof h.firstWakeId === 'number') {
+      const b = el('button', 'match', `First in wake #${h.firstWakeId}`)
+      b.addEventListener('click', () => { openWake = h.firstWakeId; selectTab('timeline') })
+      li.append(b)
+    }
+    $('habits').append(li)
+  }
+  if (!data.habits.length) $('habits').append(el('li', 'note', 'Nothing done on three different days in the last 90 days.'))
 }
 
 // ---- talk
@@ -680,6 +731,7 @@ function refresh() {
   if (tab === 'brain') loadBrain().catch(() => {})
   if (tab === 'self') loadSelf().catch(() => {})
   if (tab === 'saidvsdid') loadSvd().catch(() => {})
+  if (tab === 'origins') loadOrigins().catch(() => {})
   if (tab === 'talk') loadMessages().catch(() => {})
   if (tab === 'controls') loadBackups().catch(() => {})
 }

@@ -19,6 +19,7 @@ async function login(w: World): Promise<string> {
   assert.equal(r.status, 200)
   return r.headers.get('set-cookie')!.split(';')[0]
 }
+const DAY_MS = 86_400_000
 const get = (w: World, path: string, cookie: string) => fetch(w.base + path, { headers: { cookie } })
 
 test('every route except login returns 401 without a session', async () => {
@@ -892,5 +893,44 @@ test('the helper writing accounts.json after an accounts command is expected in 
     const r = await json(w, '/api/saidvsdid?all=1', cookie)
     const levels = r.leads.filter((l: { subject: string }) => l.subject === 'home/accounts.json').map((l: { at: number; level: string }) => [l.at - T0, l.level])
     assert.deepEqual(levels, [[40 * SMIN, 'unmentioned'], [14 * SMIN, 'expected']])
+  } finally { await w.close() }
+})
+
+test('origins needs a session and returns the three lists', async () => {
+  const w = await makeWorld({ web: () => ({ timeZone: 'UTC' }) })
+  try {
+    assert.equal((await fetch(w.base + '/api/origins')).status, 401)
+    const db = w.brain()
+    db.prepare("INSERT INTO messages (direction, text, at, source_wake) VALUES ('in', 'Tell me about moonlight', ?, 3)").run(T0 - 11 * 60_000)
+    db.prepare("INSERT INTO goals (text, status, created_at, source_wake) VALUES ('Read more on moonlight', 'active', ?, 3)").run(T0 - 7 * 60_000)
+    db.close()
+    const call = (at: number, command: string) => w.log.append({ at, wakeId: 2, source: 'creature', type: 'model-tool_call', payload: { name: 'Bash', input: { command } } })
+    call(T0 - 100 * DAY_MS, 'git log') // older than 90 days: not loaded
+    for (const d of [3, 2, 1]) call(T0 - d * DAY_MS, 'git log --oneline')
+    const cookie = await login(w)
+    const o = await json(w, '/api/origins', cookie)
+    assert.equal(o.brain, 'ok')
+    assert.equal(o.timeZone, 'UTC')
+    assert.deepEqual(o.opinions.map((b: any) => b.id), [5])
+    assert.equal(o.opinions[0].revisions.length, 1)
+    const byText = new Map(o.projects.map((p: any) => [p.text, p]))
+    const tides: any = byText.get('Understand the tides')
+    assert.equal(tides.origin, 'own')
+    assert.deepEqual(tides.episode, { id: 2, text: 'I read about tide tables.' })
+    const moon: any = byText.get('Read more on moonlight')
+    assert.equal(moon.origin, 'prompted')
+    assert.equal(moon.message.text, 'Tell me about moonlight')
+    assert.deepEqual(o.habits, [{ key: 'cmd:git log', firstAt: T0 - 3 * DAY_MS, firstWakeId: 2, days: 3, count: 3 }])
+  } finally { await w.close() }
+})
+
+test('origins on a pre-v3 brain says unavailable', async () => {
+  const w = await makeWorld({ brain: false })
+  try {
+    const db = new DatabaseSync(w.brainPath)
+    MIGRATIONS.slice(0, 2).forEach((sql, i) => { db.exec(sql); db.exec(`PRAGMA user_version = ${i + 1}`) })
+    db.close()
+    const cookie = await login(w)
+    assert.deepEqual(await json(w, '/api/origins', cookie), { brain: 'unavailable' })
   } finally { await w.close() }
 })

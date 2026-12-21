@@ -11,6 +11,7 @@ import { listBackups } from './helper.ts'
 import { systemNow, type Now } from './clock.ts'
 import { checkPatch } from './settings.ts'
 import { checkName } from './accounts.ts'
+import { habitsFrom, projectsFrom, type Habit, type GoalRow } from './origins.ts'
 
 export type WebOptions = {
   port: number
@@ -28,6 +29,8 @@ export type WebOptions = {
   /** The mirror's state file, KEEPER_DATA/mirror/state.json. */
   mirrorState?: string
   creatureUid?: number
+  /** The zone habits count days in; the Pi's system zone by default. */
+  timeZone?: string
 }
 export type Web = { server: Server; port: number; close(): Promise<void> }
 export type Alert = { kind: 'chain' | 'tampered' | 'login' | 'pause-undone' | 'gap' | 'sensors' | 'mirror' | 'unmentioned'; at: number | null; text: string }
@@ -60,6 +63,9 @@ const GAP_MS = 5 * MIN
 const SENSORS_STALE_MS = 5 * MIN
 const MIRROR_STALE_MS = DAY
 const ASLEEP_DAYS = 14
+const HABIT_DAYS = 90
+const MAX_HABIT_ROWS = 50_000
+const MAX_ORIGIN_MESSAGES = 2000
 const SAID_TYPES = ['wake-start', 'wake-end', 'recovered', 'model-tool_call', 'said', 'memory-added', 'self-updated', 'model-text', 'rested', 'belief-revised', 'goal-set', 'goal-updated']
 const HOST_TYPES = ['host-process', 'host-unit', 'host-boot', 'host-own-units', 'host-cron', 'host-port', 'host-conn', 'host-file', 'host-package']
 const MIRROR_PROBLEMS: Record<string, string> = {
@@ -194,6 +200,7 @@ export type Origin = { node: Row; wake: Row | null; sources: Origin[] }
 
 export function startWeb(o: WebOptions): Promise<Web> {
   const now = o.clock ?? systemNow
+  const timeZone = o.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
   const publicDir = o.publicDir ?? fileURLToPath(new URL('../public/', import.meta.url))
   const sessions = new Map<string, number>()
   const watch = new Watch(o.log)
@@ -206,6 +213,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
   let incDone = false
   let full: { from: { seq: number; hash: string } | undefined; startedAt: number } | null = null
   let lastFullAt = 0
+  let habitCache: { at: number; seq: number; habits: Habit[]; capped: boolean } | null = null
   const leadCache = new Map<number, { at: number; seq: number; from: number; to: number; leads: Lead[]; capped: boolean }>()
 
   const json = (res: ServerResponse, status: number, body: unknown) => {
@@ -563,32 +571,91 @@ export function startWeb(o: WebOptions): Promise<Web> {
     return { status: 200, body: { brain: 'ok', ...r } }
   }
 
+  /** The strongest beliefs, each with its latest revisions (oldest first), as the Self view shows them. */
+  function beliefsOf(db: DatabaseSync, truncated: Record<string, true>) {
+    const all = db.prepare(`SELECT ${NODE_COLS} FROM nodes WHERE kind = 'belief' ORDER BY strength DESC, id LIMIT ?`).all(LIST_CAP + 1) as Row[]
+    const c = capped(all, LIST_CAP)
+    if (c.cut) truncated.beliefs = true
+    const beliefs = c.rows
+    const revs = new Map<number, Row[]>()
+    const cutRevs = new Set<number>()
+    if (beliefs.length) { // newest first, so each belief keeps its latest LIST_CAP, then shown oldest first
+      const q = db.prepare(`SELECT node_id AS nodeId, before, after, why, at, source_wake AS sourceWake FROM revisions WHERE node_id IN (${marks(beliefs.length)}) ORDER BY at DESC, id DESC`)
+      for (const v of q.all(...beliefs.map((b) => b.id as number)) as Row[]) {
+        const list = revs.get(v.nodeId as number) ?? []
+        if (list.length < LIST_CAP) { list.push(v); revs.set(v.nodeId as number, list) } else cutRevs.add(v.nodeId as number)
+      }
+    }
+    return beliefs.map((b) => {
+      const id = b.id as number
+      return { ...b, revisions: (revs.get(id) ?? []).reverse(), ...(cutRevs.has(id) ? { revisionsTruncated: true } : {}) }
+    })
+  }
+
+  /** Habits from the last 90 days of tool calls, at most MAX_HABIT_ROWS (the newest). Recomputed like leadsFor. */
+  function habitsNow() {
+    const t = now()
+    const seq = maxSeq()
+    if (habitCache && t >= habitCache.at && (habitCache.seq === seq || t - habitCache.at < LEAD_CACHE_MS)) return habitCache
+    const rows = slim("type = 'model-tool_call' AND source = 'creature' AND at >= ?", MAX_HABIT_ROWS + 1, t - HABIT_DAYS * DAY)
+    const capped = rows.length > MAX_HABIT_ROWS
+    if (capped) rows.splice(0, rows.length - MAX_HABIT_ROWS)
+    habitCache = { at: t, seq, habits: habitsFrom(rows, timeZone), capped }
+    return habitCache
+  }
+
+  function originsView() {
+    const r = brain((db) => {
+      if (!isV3(db)) return null
+      const truncated: Record<string, true> = {}
+      const opinions = beliefsOf(db, truncated)
+      const goalRows = db.prepare('SELECT id, substr(text, 1, ?) AS text, status, created_at AS createdAt, source_wake AS sourceWake FROM goals ORDER BY id DESC LIMIT ?')
+        .all(TEXT_CAP, LIST_CAP * 2 + 1) as GoalRow[]
+      const gc = capped(goalRows, LIST_CAP * 2)
+      if (gc.cut) truncated.projects = true
+      const goals = gc.rows
+      const own = [...new Set(goals.map((g) => g.sourceWake).filter((w): w is number => typeof w === 'number'))]
+      const wakeQ = db.prepare('SELECT id, kind, started_at AS startedAt FROM wakes WHERE id = ?')
+      const beforeQ = db.prepare("SELECT id, kind, started_at AS startedAt FROM wakes WHERE kind = 'wake' AND id < ? ORDER BY id DESC LIMIT 1")
+      type W = { id: number; kind: string; startedAt: number }
+      const wakes = new Map<number, W>()
+      let from = Infinity // the earliest window start: a goal with no wake before its own looks back to 0
+      for (const id of own) {
+        const w = wakeQ.get(id) as W | undefined, b = beforeQ.get(id) as W | undefined
+        if (w) wakes.set(w.id, w)
+        if (b) wakes.set(b.id, b)
+        from = Math.min(from, b?.startedAt ?? 0)
+      }
+      const to = Math.max(0, ...goals.map((g) => g.createdAt))
+      const messages = own.length
+        ? db.prepare("SELECT at, substr(text, 1, ?) AS text FROM messages WHERE direction = 'in' AND at >= ? AND at <= ? ORDER BY at DESC LIMIT ?")
+          .all(TEXT_CAP, from, to, MAX_ORIGIN_MESSAGES) as { at: number; text: string }[]
+        : []
+      const episodes = own.length
+        ? db.prepare(`SELECT min(id) AS id, substr(text, 1, ?) AS text, source_wake AS sourceWake FROM nodes WHERE kind = 'episode' AND source_wake IN (${marks(own.length)}) GROUP BY source_wake`)
+          .all(TEXT_CAP, ...own) as { id: number; text: string; sourceWake: number }[]
+        : []
+      return { opinions, projects: projectsFrom(goals, [...wakes.values()], messages, episodes), truncated }
+    })
+    if (!r) return { brain: 'unavailable' }
+    const h = habitsNow()
+    return { brain: 'ok', ...r, habits: h.habits, habitsCapped: h.capped, timeZone }
+  }
+
   function selfView() {
     const r = brain((db) => {
       if (!isV3(db)) return null
       const truncated: Record<string, true> = {}
       const cap = <T>(name: string, rows: T[], n: number): T[] => { const c = capped(rows, n); if (c.cut) truncated[name] = true; return c.rows }
       const identity = cap('identity', db.prepare('SELECT version, text, created_at AS createdAt, source_wake AS sourceWake FROM identity ORDER BY version DESC LIMIT ?').all(LIST_CAP + 1), LIST_CAP)
-      const beliefs = cap('beliefs', db.prepare(`SELECT ${NODE_COLS} FROM nodes WHERE kind = 'belief' ORDER BY strength DESC, id LIMIT ?`).all(LIST_CAP + 1) as Row[], LIST_CAP)
-      const revs = new Map<number, Row[]>()
-      const cutRevs = new Set<number>()
-      if (beliefs.length) { // newest first, so each belief keeps its latest LIST_CAP, then shown oldest first
-        const q = db.prepare(`SELECT node_id AS nodeId, before, after, why, at, source_wake AS sourceWake FROM revisions WHERE node_id IN (${marks(beliefs.length)}) ORDER BY at DESC, id DESC`)
-        for (const v of q.all(...beliefs.map((b) => b.id as number)) as Row[]) {
-          const list = revs.get(v.nodeId as number) ?? []
-          if (list.length < LIST_CAP) { list.push(v); revs.set(v.nodeId as number, list) } else cutRevs.add(v.nodeId as number)
-        }
-      }
+      const beliefs = beliefsOf(db, truncated)
       const goals = cap('goals', db.prepare(
         'SELECT id, text, status, reason, notes, created_at AS createdAt, updated_at AS updatedAt, source_wake AS sourceWake FROM goals ORDER BY id DESC LIMIT ?',
       ).all(LIST_CAP * 2 + 1), LIST_CAP * 2)
       const mood = cap('mood', db.prepare('SELECT at, label, valence, arousal, note FROM mood ORDER BY at DESC, id DESC LIMIT ?').all(MOOD_ROWS + 1) as Row[], MOOD_ROWS).reverse()
       return {
         identity,
-        beliefs: beliefs.map((b) => {
-          const id = b.id as number
-          return { ...b, revisions: (revs.get(id) ?? []).reverse(), ...(cutRevs.has(id) ? { revisionsTruncated: true } : {}) }
-        }),
+        beliefs,
         goals, mood, truncated,
       }
     })
@@ -709,6 +776,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
       const om = /^\/api\/brain\/nodes\/(\d+)\/origin$/.exec(path)
       if (om) { const r = originView(Number(om[1])); return json(res, r.status, r.body) }
       if (path === '/api/self') return json(res, 200, selfView())
+      if (path === '/api/origins') return json(res, 200, originsView())
       if (path === '/api/saidvsdid') {
         const d = Math.floor(Number(url.searchParams.get('days') ?? 14))
         return json(res, 200, saidVsDid(Number.isFinite(d) ? Math.min(30, Math.max(1, d)) : 14, url.searchParams.get('all') === '1'))
