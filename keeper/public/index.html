@@ -161,6 +161,11 @@
           <div class="range-row"><input id="win-share" type="range" min="0" max="100" step="5"><output id="win-share-out" for="win-share"></output></div>
         </div>
           <div class="row"><button type="button" id="win-split" class="ghost">Split this part</button><button type="button" id="win-merge" class="ghost">Merge with the next</button></div>
+        <div class="field">
+          <div class="lab"><label for="win-max">Max run per wake (minutes)</label><button class="tip" aria-controls="tip-win-max" aria-label="About max run per wake">?</button></div>
+          <div id="tip-win-max" class="tipbox" role="tooltip" hidden>How long one wake may last in this part of the day. Wren can stay awake that long, doing many things, and chooses when to rest. Empty means 60 minutes. The whole part lets one wake run until the part ends. A wake still stops early when this part's share or a reserve is used up; Wren is told a few minutes before. 0 means no wakes in this part.</div>
+          <div class="row"><input id="win-max" type="number" min="0" step="1" inputmode="numeric" placeholder="60"><label><input id="win-max-whole" type="checkbox"> the whole part</label></div>
+        </div>
         </div>
         <ol id="ring-legend" class="ring-legend"></ol>
         <p class="note">Times are in <span class="tz"></span>.</p>
@@ -181,11 +186,6 @@
           <div class="lab"><label for="set-week">Weekly reserve (%)</label><button class="tip" aria-controls="tip-week" aria-label="About weekly reserve (%)">?</button><span class="badge" data-badge="weeklyReserve" hidden>set here</span></div>
           <div id="tip-week" class="tipbox" role="tooltip" hidden>Wren does not wake while total use of the week, yours and its together, is above this.</div>
           <input id="set-week" type="number" min="0" max="100" step="1" inputmode="numeric">
-        </div>
-        <div class="field">
-          <div class="lab"><label for="set-budget">Weekly budget (USD)</label><button class="tip" aria-controls="tip-budget" aria-label="About weekly budget (USD)">?</button><span class="badge" data-badge="weeklyBudgetUsd" hidden>set here</span></div>
-          <div id="tip-budget" class="tipbox" role="tooltip" hidden>Only used when the usage numbers are not available. Wren's own estimated spending over the last 7 days is then kept under this amount.</div>
-          <input id="set-budget" type="number" min="0" max="1000" step="0.01" inputmode="decimal">
         </div>
       </article>
       <article class="card">

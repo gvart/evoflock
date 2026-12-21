@@ -69,7 +69,7 @@ export async function makeWorld(opts: { seed?: boolean; brain?: boolean; setting
   const settings = {
     now: {
       schedule: [{ start: '09:00', end: '18:00', share: 0.2 }, { start: '18:00', end: '09:00', share: 1 }],
-      weeklyShare: 0.5, fiveHourReserve: 0.7, weeklyReserve: 0.85, weeklyBudgetUsd: 20,
+      weeklyShare: 0.5, fiveHourReserve: 0.7, weeklyReserve: 0.85,
       models: { routine: 'sonnet', deep: 'opus' }, nightStartHour: 22, nightEndHour: 6,
     } as Settings,
     overridden: ['schedule'], timeZone: 'Europe/Berlin',

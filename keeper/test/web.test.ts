@@ -844,7 +844,7 @@ test('14 days of realistic volume is matched within a bound scaled to the machin
   } finally { await w.close() }
 })
 
-const SET = { schedule: [{ start: '08:00', end: '20:00', share: 0.5 }, { start: '20:00', end: '08:00', share: 0 }], weeklyBudgetUsd: 30 }
+const SET = { schedule: [{ start: '08:00', end: '20:00', share: 0.5 }, { start: '20:00', end: '08:00', share: 0, maxWakeMinutes: 0 }], weeklyShare: 0.3 }
 
 test('settings needs a session, and a cross-origin POST is refused', async () => {
   const w = await makeWorld()

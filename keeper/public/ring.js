@@ -28,15 +28,20 @@ function arcPath(a, b) {
   return `M${f(x0)} ${f(y0)}A${R} ${R} 0 ${L > DAY / 2 ? 1 : 0} 1 ${f(x1)} ${f(y1)}`
 }
 
-/** windows: { start, end, share }[] covering the day. onChange(windows) after an edit, onSelect(index) on a pick. */
+/** windows: { start, end, share, maxWakeMinutes? }[] covering the day. onChange(windows) after an edit, onSelect(index) on a pick. */
 export function ring(svg, windows, { onChange = () => {}, onSelect = () => {}, step = 15 } = {}) {
-  let bounds = [], shares = [], sel = 0, nowMin = null
+  // maxes: run time per wake; undefined is unset, Infinity is the whole window, so it follows a moved boundary
+  let bounds = [], shares = [], maxes = [], sel = 0, nowMin = null
   let built = -1
   let parts = { hits: [], arcs: [], handles: [], now: null, label: null, sub: null }
 
   const list = () => {
     const n = bounds.length
-    const ws = bounds.map((b, i) => ({ start: toHHMM(b), end: toHHMM(bounds[(i + 1) % n]), share: shares[i] }))
+    const ws = bounds.map((b, i) => {
+      const w = { start: toHHMM(b), end: toHHMM(bounds[(i + 1) % n]), share: shares[i] }
+      if (maxes[i] !== undefined) w.maxWakeMinutes = Math.min(maxes[i], len(b, bounds[(i + 1) % n])) // never longer than the window
+      return w
+    })
     const first = bounds.indexOf(Math.min(...bounds)) // the order the engine keeps: sorted by start
     return ws.slice(first).concat(ws.slice(0, first))
   }
@@ -172,31 +177,35 @@ export function ring(svg, windows, { onChange = () => {}, onSelect = () => {}, s
   const api = {
     set(ws) {
       bounds = ws.map((w) => toMinutes(w.start)); shares = ws.map((w) => w.share)
+      maxes = ws.map((w, i) => (w.maxWakeMinutes !== undefined && w.maxWakeMinutes >= len(bounds[i], toMinutes(w.end)) ? Infinity : w.maxWakeMinutes))
       sel = Math.min(sel, bounds.length - 1)
       built = -1; update()
     },
     windows: list,
     selected: () => sel,
     selectedShare: () => shares[sel],
+    selectedMax: () => maxes[sel],
+    selectedLength: () => len(bounds[sel], bounds[(sel + 1) % bounds.length]),
     select,
     mark(min) { nowMin = min; if (bounds.length) update() },
     share(v) { shares[sel] = v; changed() },
+    max(v) { maxes[sel] = v; changed() },
     split() {
       const n = bounds.length
       const a = bounds[sel], L = len(a, bounds[(sel + 1) % n])
       if (n >= 8 || L < 2 * step) return
       bounds.splice(sel + 1, 0, (a + Math.round(L / 2 / step) * step) % DAY)
-      shares.splice(sel + 1, 0, shares[sel])
+      shares.splice(sel + 1, 0, shares[sel]); maxes.splice(sel + 1, 0, maxes[sel])
       changed(); onSelect(sel)
     },
     merge() {
       const n = bounds.length
       if (n <= 1) return
       const j = (sel + 1) % n
-      const keep = shares[sel]
-      bounds.splice(j, 1); shares.splice(j, 1)
+      const keep = shares[sel], keepMax = maxes[sel]
+      bounds.splice(j, 1); shares.splice(j, 1); maxes.splice(j, 1)
       if (j === 0) sel = n - 2
-      shares[sel] = keep
+      shares[sel] = keep; maxes[sel] = keepMax
       changed(); onSelect(sel)
     },
   }

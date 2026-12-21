@@ -614,11 +614,14 @@ function showShare() {
   const v = Math.round(dial.selectedShare() * 100)
   $('win-share').value = String(v)
   $('win-share-out').textContent = `${v}%`
+  const m = dial.selectedMax(), whole = m === Infinity
+  $('win-max-whole').checked = whole
+  $('win-max').disabled = whole
+  $('win-max').value = whole ? String(dial.selectedLength()) : m === undefined ? '' : String(m)
 }
 function formValues() {
   const v = { schedule: JSON.stringify(dial.windows()) }
   for (const [id, key] of PCT_KEYS) v[key] = $(id).value.trim()
-  v.weeklyBudgetUsd = $('set-budget').value.trim()
   v.routine = $('set-routine').value; v.deep = $('set-deep').value
   v.nightStartHour = $('set-night-start').value; v.nightEndHour = $('set-night-end').value
   return v
@@ -632,7 +635,6 @@ async function loadSettings() {
   zone = data.timeZone
   for (const t of document.querySelectorAll('.tz')) t.textContent = zone
   for (const [id, key] of PCT_KEYS) $(id).value = String(Math.round(s[key] * 100))
-  $('set-budget').value = String(s.weeklyBudgetUsd)
   for (const [id, v] of [['set-routine', s.models.routine], ['set-deep', s.models.deep]]) {
     const sel = $(id)
     if (![...sel.options].some((o) => o.value === v)) { const o = el('option', '', v); o.value = v; sel.append(o) } // config.json may name any model
@@ -647,6 +649,12 @@ async function loadSettings() {
   loaded = formValues()
 }
 $('win-share').addEventListener('input', () => { if (dial) dial.share(Number($('win-share').value) / 100) })
+$('win-max').addEventListener('input', () => {
+  if (!dial) return
+  const t = $('win-max').value.trim()
+  dial.max(t === '' ? undefined : Number(t))
+})
+$('win-max-whole').addEventListener('change', () => { if (dial) { dial.max($('win-max-whole').checked ? Infinity : undefined); showShare() } })
 $('win-split').addEventListener('click', () => { if (dial) dial.split() })
 $('win-merge').addEventListener('click', () => { if (dial) dial.merge() })
 $('settings-form').addEventListener('submit', async (e) => {
@@ -657,7 +665,6 @@ $('settings-form').addEventListener('submit', async (e) => {
   if (now.schedule !== loaded.schedule) set.schedule = JSON.parse(now.schedule)
   const differs = (k) => Number(now[k]) !== Number(loaded[k])
   for (const [, key] of PCT_KEYS) if (differs(key)) set[key] = Number(now[key]) / 100
-  if (differs('weeklyBudgetUsd')) set.weeklyBudgetUsd = Number(now.weeklyBudgetUsd)
   for (const k of ['routine', 'deep']) if (now[k] !== loaded[k]) (set.models ??= {})[k] = now[k]
   for (const k of ['nightStartHour', 'nightEndHour']) if (differs(k)) set[k] = Number(now[k])
   const st = $('settings-status')

@@ -1,22 +1,22 @@
-// The owner's settings: the engine's schedule, budget and model keys. The keeper ships without the
+// The owner's settings: the engine's schedule, limits and model keys. The keeper ships without the
 // engine, so the validation and defaults are copied here; test/settings.test.ts checks they agree.
 
-export type WindowSpec = { start: string; end: string; share: number } // "HH:MM" local time
+// maxWakeMinutes: run time per wake in that window; missing means the engine's 60 minute fallback
+export type WindowSpec = { start: string; end: string; share: number; maxWakeMinutes?: number } // "HH:MM" local time
 export type Model = 'haiku' | 'sonnet' | 'opus'
 export type Settings = {
-  schedule: WindowSpec[]; weeklyShare: number; fiveHourReserve: number; weeklyReserve: number; weeklyBudgetUsd: number
+  schedule: WindowSpec[]; weeklyShare: number; fiveHourReserve: number; weeklyReserve: number
   // what the engine runs with; config.json may name any model, only a patch is held to MODELS
   models: { routine: string; deep: string }; nightStartHour: number; nightEndHour: number
 }
 
 export const DEFAULTS: Settings = {
-  schedule: [{ start: '00:00', end: '00:00', share: 1 }],
-  weeklyShare: 0.5, fiveHourReserve: 0.7, weeklyReserve: 0.85, weeklyBudgetUsd: 20,
+  schedule: [{ start: '00:00', end: '00:00', share: 1, maxWakeMinutes: 60 }],
+  weeklyShare: 0.5, fiveHourReserve: 0.7, weeklyReserve: 0.85,
   models: { routine: 'sonnet', deep: 'opus' }, nightStartHour: 22, nightEndHour: 6,
 }
 export const KEYS = Object.keys(DEFAULTS) as (keyof Settings)[]
 const MODELS: readonly string[] = ['haiku', 'sonnet', 'opus']
-const MAX_BUDGET = 1000
 
 export class Invalid extends Error {}
 
@@ -40,6 +40,10 @@ export function validSchedule(v: unknown): string | null {
     return 'times must be HH:MM in steps of 15 minutes'
   }
   if (!ws.every((w) => validShare(w.share))) return 'share must be 0 to 1 in steps of 5%'
+  const len = (w: (typeof ws)[number]) => (minutes(w.end)! - minutes(w.start)! + DAY_MIN) % DAY_MIN || DAY_MIN
+  const validMax = (w: (typeof ws)[number]) =>
+    w.maxWakeMinutes === undefined || (typeof w.maxWakeMinutes === 'number' && Number.isInteger(w.maxWakeMinutes) && w.maxWakeMinutes >= 0 && w.maxWakeMinutes <= len(w))
+  if (!ws.every(validMax)) return "run time per wake must be whole minutes from 0 to the window's length"
   let total = 0
   for (let i = 0; i < ws.length; i++) {
     const s = minutes(ws[i]!.start)!
@@ -57,7 +61,8 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 const isNum = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi
 const isStr = (v: unknown): v is string => typeof v === 'string' && v.length > 0
 const isHour = (v: unknown): v is number => isNum(v, 0, 23) && Number.isInteger(v)
-const copySchedule = (s: WindowSpec[]) => s.map((w) => ({ start: w.start, end: w.end, share: w.share }))
+const copySchedule = (s: WindowSpec[]): WindowSpec[] =>
+  s.map((w) => ({ start: w.start, end: w.end, share: w.share, ...(w.maxWakeMinutes === undefined ? {} : { maxWakeMinutes: w.maxWakeMinutes }) }))
 
 /** A validated copy of the patch, holding only known keys. Throws Invalid with the first reason. */
 export function checkPatch(p: unknown): Partial<Settings> {
@@ -74,10 +79,6 @@ export function checkPatch(p: unknown): Partial<Settings> {
     if (!(k in p)) continue
     if (!isNum(p[k], 0, 1)) throw new Invalid(`${k} must be a number from 0 to 1`)
     out[k] = p[k]
-  }
-  if ('weeklyBudgetUsd' in p) {
-    if (!isNum(p.weeklyBudgetUsd, 0, MAX_BUDGET)) throw new Invalid(`weeklyBudgetUsd must be a number from 0 to ${MAX_BUDGET}`)
-    out.weeklyBudgetUsd = p.weeklyBudgetUsd
   }
   for (const k of ['nightStartHour', 'nightEndHour'] as const) {
     if (!(k in p)) continue
@@ -107,7 +108,6 @@ function layer(c: Settings, l: unknown): (keyof Settings)[] {
   const took: (keyof Settings)[] = []
   if (validSchedule(l.schedule) === null) { c.schedule = copySchedule(l.schedule as WindowSpec[]); took.push('schedule') }
   for (const k of ['weeklyShare', 'fiveHourReserve', 'weeklyReserve'] as const) if (isNum(l[k], 0, 1)) { c[k] = l[k]; took.push(k) }
-  if (isNum(l.weeklyBudgetUsd, 0, Number.MAX_SAFE_INTEGER)) { c.weeklyBudgetUsd = l.weeklyBudgetUsd; took.push('weeklyBudgetUsd') }
   for (const k of ['nightStartHour', 'nightEndHour'] as const) if (isHour(l[k])) { c[k] = l[k]; took.push(k) }
   if (isObj(l.models)) {
     let any = false
