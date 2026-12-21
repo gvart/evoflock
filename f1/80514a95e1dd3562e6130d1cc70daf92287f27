@@ -1,0 +1,19 @@
+docs/superpowers/specs/2026-12-21-society-design.md
+  s_4b96431d52a7fa::t_32f5ccbc9e0f6a 14,32,39,62-64,66-76,80,92-94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f180514a95e1dd3562e6130d1cc70daf92287f27",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
