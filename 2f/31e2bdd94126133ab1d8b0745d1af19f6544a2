@@ -1,0 +1,54 @@
+keeper/test/container-sense.test.ts
+  s_4b96431d52a7fa::t_6acbb2d315186a 76-97
+keeper/test/container.test.ts
+  s_4b96431d52a7fa::t_716773cc571a65 78-80
+  s_4b96431d52a7fa::t_440f0d9e8604d3 93-94
+  s_4b96431d52a7fa::t_8bc1647cbd5ef8 95-97
+  s_4b96431d52a7fa::t_a13de9b9bc0bff 42,45-46
+keeper/src/main-helper.ts
+  s_4b96431d52a7fa::t_e64caf7e453fb2 10
+  s_4b96431d52a7fa::t_625a5928f20f00 170-174
+  s_4b96431d52a7fa::t_b1dccb0580e634 206
+keeper/src/steward.ts
+  s_4b96431d52a7fa::t_4ef5fe91051e41 3,63-64
+  s_4b96431d52a7fa::t_b1dccb0580e634 7,85-88,90-91
+  s_4b96431d52a7fa::t_4e698831407d39 89
+keeper/src/container-sense.ts
+  s_4b96431d52a7fa::t_94ae7b8d84ab97 19-57
+keeper/src/creatures.ts
+  s_4b96431d52a7fa::t_4ef5fe91051e41 72-76
+keeper/src/sensors.ts
+  s_4b96431d52a7fa::t_e793f133935c70 44-52,54,276
+deploy/update-engine.sh
+  s_4b96431d52a7fa::t_e64caf7e453fb2 126
+keeper/src/main-sensors.ts
+  s_4b96431d52a7fa::t_e793f133935c70 9,12,70,93-98,113-114
+keeper/test/container-sensors.test.ts
+  s_4b96431d52a7fa::t_520fb3a2eaadbe 29-32,34,40,52-53
+keeper/test/steward.test.ts
+  s_4b96431d52a7fa::t_f313bce681e8e9 3,92-101
+  s_4b96431d52a7fa::t_a9ad896688897c 84-91,102
+keeper/src/container.ts
+  s_4b96431d52a7fa::t_8bc1647cbd5ef8 99,108-109
+  s_4b96431d52a7fa::t_440f0d9e8604d3 98,100
+  s_4b96431d52a7fa::t_716773cc571a65 19-20,26,86-87,135,137
+  s_4b96431d52a7fa::t_1aeecb756ffb89 156-157
+keeper/test/docker.it.ts
+  s_4b96431d52a7fa::t_f16da4c273f074 58-62,98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "2f31e2bdd94126133ab1d8b0745d1af19f6544a2",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
