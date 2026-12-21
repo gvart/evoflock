@@ -27,7 +27,7 @@ export function unitOf(cgroupLine: string): string | null {
 }
 
 /** `session-12.scope` -> `session-N.scope`: digits and long hex runs become N. */
-const unitClass = (unit: string | null): string =>
+export const unitClass = (unit: string | null): string =>
   unit === null ? 'none' : unit.replace(/[0-9a-f]{8,}/g, 'N').replace(/\d+/g, 'N')
 export const classOf = (p: Pick<Proc, 'user' | 'comm' | 'unit'>): string => `${p.user} ${p.comm} ${unitClass(p.unit)}`
 

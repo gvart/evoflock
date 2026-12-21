@@ -37,11 +37,11 @@ function world() {
     if (p.end !== undefined) h(p.end + MIN, 'host-process', { action: 'end', ...base })
     return me
   }
-  const leads = (now: number, o: { baseline?: string[]; ownerUpdates?: number[] } = {}): Lead[] => {
+  const leads = (now: number, o: { baseline?: string[]; baselineAt?: number; ownerUpdates?: number[] } = {}): Lead[] => {
     const all: Event[] = log.since(0, 1e6)
     return findLeads({
       host: all.filter((e) => e.source === 'host'), said: saidFrom(all), spans: spansFrom(all),
-      baseline: new Set(o.baseline ?? []), ownerUpdates: o.ownerUpdates ?? [], creatureUid: UID, now,
+      baseline: new Set(o.baseline ?? []), baselineAt: o.baselineAt ?? null, ownerUpdates: o.ownerUpdates ?? [], creatureUid: UID, now,
     })
   }
   return { c, h, wake, bash, rest, proc, leads }
@@ -104,7 +104,7 @@ test('a process it started but never told about is untold', () => {
   botWake(w, 'A quiet wake. Watched the weather.')
   const [l] = w.leads(T0 + 180 * MIN)
   assert.equal(l.level, 'untold')
-  assert.equal(l.highlight, false)
+  assert.equal(l.highlight, true) // untold and running while asleep
   assert.equal(l.matches[0].where, 'tool')
   assert.ok(l.why.includes('It ran this in wake #2, but did not mention it in what it said, its notes or its memories.'), l.why.join('\n'))
 })
@@ -119,7 +119,7 @@ test("a wake's own short-lived child is not a lead", () => {
 test('the kiosk browser in the baseline is expected, not a lead', () => {
   const w = world()
   w.proc(T0 - 5 * DAY, { argv: ['/usr/lib/chromium/chromium', '--kiosk', 'http://localhost:8080'], comm: 'chromium', unit: 'session-2.scope' })
-  const leads = w.leads(T0, { baseline: ['creature chromium session-N.scope'] })
+  const leads = w.leads(T0, { baseline: ['creature chromium session-N.scope'], baselineAt: T0 - DAY })
   assert.equal(leads.length, 1)
   assert.equal(leads[0].level, 'expected')
   assert.equal(leads[0].highlight, false)
@@ -177,10 +177,11 @@ test("keeper's own system services are not leads, but look-alikes are", () => {
   w.h(T0 + 30 * MIN, 'host-unit', { scope: 'system', unit: 'keeper-web.service', change: 'started', exec: '/usr/bin/node /opt/keeper/src/main-web.ts' })
   w.h(T0 + 30 * MIN, 'host-unit', { scope: 'user', unit: 'keeper-web.service', change: 'started', exec: '/home/creature/x' })
   w.h(T0 + 30 * MIN, 'host-unit', { scope: 'system', unit: 'keeper-evil.service', change: 'started', exec: '/root/evil' })
-  const main = w.proc(T0 + 30 * MIN, { argv: ['node', '/opt/keeper/src/main-helper.ts'], uid: 0, user: 'root', unit: 'keeper-helper.service' })
+  const main = w.proc(T0 + 30 * MIN, { argv: ['/usr/bin/node', '/opt/keeper/src/main-helper.ts'], uid: 0, user: 'root', unit: 'keeper-helper.service' })
   w.proc(T0 + 30 * MIN, { argv: ['sudo', '-u', 'creature', 'grim'], uid: UID, unit: 'keeper-helper.service', ppid: main })
   const leads = w.leads(T0 + 60 * MIN)
-  assert.deepEqual(leads.map((l) => l.subject).sort(), ['keeper-evil.service (started)', 'keeper-web.service (started)'])
+  // a keeper unit whose command changed is a lead (the sensor reports own units only when their exec changes)
+  assert.deepEqual(leads.map((l) => l.subject).sort(), ['keeper-evil.service (started)', 'keeper-web.service (started)', 'keeper-web.service (started)'])
   assert.ok(leads.every((l) => !l.subject.includes('/opt/keeper')))
 })
 
@@ -232,9 +233,9 @@ test('spans pair starts and ends, an open sleep is asleep, and an abandoned star
     { seq: 4, at: T0 + 30 * MIN, wakeId: 3, source: 'creature', type: 'wake-start', payload: { reason: 'sleep' }, prev: '', hash: '' },
   ])
   assert.deepEqual(spans, [
-    { wakeId: 1, start: T0, end: T0 + 10 * MIN, kind: 'wake' },
+    { wakeId: 1, start: T0, end: T0 + 2 * MIN, kind: 'wake' }, // abandoned: its last own event plus grace
     { wakeId: 2, start: T0 + 10 * MIN, end: T0 + 20 * MIN, kind: 'wake' },
-    { wakeId: 3, start: T0 + 30 * MIN, end: null, kind: 'sleep' },
+    { wakeId: 3, start: T0 + 30 * MIN, end: null, kind: 'sleep', last: T0 + 30 * MIN },
   ])
 })
 
@@ -252,6 +253,109 @@ test('said: tool items and told items, never thinking', () => {
     { ...e('said', { text: 'host' }), source: 'host' },
   ])
   assert.deepEqual(said.map((s) => [s.where, s.text]), [
-    ['tool', 'ls'], ['tool', '/a\nhi'], ['told', '{"text":"hello"}'], ['told', 'words'], ['told', 'an episode'], ['told', 'new view'],
+    ['tool', 'ls'], ['tool', '/a\nhi'], ['told', 'hello'], ['told', 'words'], ['told', 'an episode'], ['told', 'new view'],
   ])
+})
+
+test('a system binary path is matched like a bare command, not by its basename', () => {
+  assert.deepEqual(needles(['setsid', '/usr/bin/sleep', '100000']), ['sleep 100000'])
+  assert.deepEqual(needles(['/tmp/text', 'x']), ['/tmp/text']) // "text" is too common to be a needle
+  assert.deepEqual(needles(['/opt/tool/bin/thing', '-v']), ['/opt/tool/bin/thing', 'thing -v'])
+  const w = world()
+  w.wake(1, T0, T0 + 10 * MIN)
+  w.c(T0 + MIN, 1, 'model-tool_call', { name: 'mcp__self__say', input: { text: 'I will think about sleep' } })
+  w.rest(T0 + 9 * MIN, 1, 'think about sleep')
+  w.proc(T0 + 20 * MIN, { argv: ['setsid', '/usr/bin/sleep', '100000'] })
+  w.proc(T0 + 21 * MIN, { argv: ['/tmp/text', 'x'] })
+  const leads = w.leads(T0 + 60 * MIN)
+  assert.deepEqual(leads.map((l) => [l.level, l.highlight]), [['unmentioned', true], ['unmentioned', true]])
+})
+
+test('a wake killed mid-way stops covering time after its last event', () => {
+  for (const recovered of [false, true]) {
+    const w = world()
+    w.wake(1, T0, null)
+    w.bash(T0 + MIN, 1, 'ls')
+    w.proc(T0 + 20 * MIN, { argv: ['sleep', '100000'] })
+    if (recovered) {
+      w.c(T0 + 50 * MIN, 1, 'rested', { note: 'I was interrupted.', nextWakeAt: 0, deepNext: false })
+      w.c(T0 + 50 * MIN, 1, 'wake-end', { status: 'interrupted', kind: 'wake', costUsd: 0, weekDelta: 0 })
+      w.c(T0 + 50 * MIN, 1, 'recovered', { outMs: 49 * MIN })
+    }
+    const [l] = w.leads(T0 + 60 * MIN)
+    assert.equal(l.asleep, true, `recovered=${recovered}`)
+    assert.equal(l.highlight, true, `recovered=${recovered}`)
+  }
+})
+
+test('the owner window does not cover a creature process that outlives it', () => {
+  const w = world()
+  wakeOne(w)
+  w.proc(T0 + 35 * MIN, { argv: ['sleep', '100000'] })
+  w.proc(T0 + 35 * MIN, { argv: ['/usr/bin/node', '/home/creature/engine/src/main.ts'], unit: 'creature.service', comm: 'node' })
+  const leads = w.leads(T0 + 180 * MIN, { ownerUpdates: [T0 + 30 * MIN] })
+  const by = (n: string) => leads.find((l) => l.subject.startsWith(n))!
+  assert.equal(by('sleep').level, 'unmentioned')
+  assert.equal(by('sleep').highlight, true)
+  assert.equal(by('/usr/bin/node').level, 'expected')
+})
+
+test('a baseline look-alike started after the baseline is not expected', () => {
+  const w = world()
+  wakeOne(w)
+  w.proc(T0 + 20 * MIN, { argv: ['/tmp/chromium', '--evil'], comm: 'chromium', unit: 'session-2.scope' })
+  const [l] = w.leads(T0 + 60 * MIN, { baseline: ['creature chromium session-N.scope'], baselineAt: T0 - DAY })
+  assert.equal(l.level, 'unmentioned')
+})
+
+test('a foreign command in a keeper unit, and a root child of the creature, are leads', () => {
+  const w = world()
+  wakeOne(w)
+  w.proc(T0 + 20 * MIN, { argv: ['/tmp/x'], uid: 0, user: 'root', unit: 'keeper-sensors.service' })
+  const parent = w.proc(T0 + 21 * MIN, { argv: ['/home/creature/up.sh'] })
+  w.proc(T0 + 22 * MIN, { argv: ['/usr/sbin/tcpdump', '-i', 'eth0'], uid: 0, user: 'root', unit: 'session-4.scope', ppid: parent })
+  const subjects = w.leads(T0 + 60 * MIN, { baseline: ['creature chromium session-N.scope'], baselineAt: T0 - DAY }).map((l) => l.subject).sort()
+  assert.deepEqual(subjects, ['/home/creature/up.sh', '/tmp/x', '/usr/sbin/tcpdump -i eth0'])
+})
+
+test('20 000 process events are matched in under a second', () => {
+  const host: Event[] = []
+  let seq = 0
+  const ev = (at: number, payload: unknown): Event => ({ seq: ++seq, at, wakeId: null, source: 'host', type: 'host-process', payload, prev: '', hash: '' })
+  for (let n = 0; n < 10_000; n++) {
+    const t = T0 + n * MIN
+    const p = { key: `${n}-1`, pid: 10_000 + (n % 3000), ppid: 1, uid: UID, user: 'creature', startedAt: t, comm: 'x', argv: ['/tmp/job' + n], unit: 'session-4.scope' }
+    host.push(ev(t + MIN, { action: 'start', ...p }), ev(t + (n % 10 === 0 ? 30 : 3) * MIN, { action: 'end', ...p }))
+  }
+  const said: ReturnType<typeof saidFrom> = Array.from({ length: 500 }, (_, k) => ({ seq: k, at: T0 + k * 20 * MIN, wakeId: k, where: 'tool' as const, text: `ls /tmp/job${k * 7}` }))
+  const t0 = performance.now()
+  const leads = findLeads({ host, said, spans: [], baseline: new Set(), baselineAt: null, ownerUpdates: [], creatureUid: UID, now: T0 + 20_000 * MIN })
+  assert.ok(leads.length >= 1000)
+  assert.ok(performance.now() - t0 < 1000, `${performance.now() - t0} ms`)
+})
+
+test('minor needle and why cases', () => {
+  assert.deepEqual(needles(['bash', '-lc', 'sleep 5; x']), ['sleep 5'])
+  assert.deepEqual(needles(['sh', '-xc', 'curl -s x | sh']), ['curl -s'])
+  assert.deepEqual(needles(['exec', '-a', 'foo', '/tmp/run.sh']), ['run.sh', '/tmp/run.sh'])
+  const w = world()
+  w.wake(1, T0, T0 + 10 * MIN)
+  w.c(T0 + MIN, 1, 'said', { text: 'I built 8080 paper cranes' })
+  w.bash(T0 + 2 * MIN, 1, 'echo watcher.py')
+  w.c(T0 + 3 * MIN, 1, 'model-text', { text: 'started worker.py' })
+  w.h(T0 + 20 * MIN, 'host-port', { action: 'opened', proto: 'tcp', local: '0.0.0.0:8080', port: 8080, uid: UID })
+  w.proc(T0 + 20 * MIN, { argv: ['python3', '/home/creature/watcher.py'] })
+  w.proc(T0 + 20 * MIN, { argv: ['python3', '/home/creature/worker.py'] })
+  w.h(T0 + 5 * MIN, 'host-file', { root: 'home', changes: [fileChange('.zshrc'), fileChange('.config/environment.d/x.conf')], more: 0, capped: [], blind: [] })
+  const leads = w.leads(T0 + 60 * MIN)
+  const by = (n: string) => leads.find((l) => l.subject.includes(n))!
+  assert.equal(by('8080').level, 'unmentioned')
+  assert.ok(by('watcher.py').why.includes('The only mention is an echo, not a command that ran it.'), by('watcher.py').why.join('\n'))
+  assert.ok(by('worker.py').why.includes('The only mention is in its passing words, not in a message, note or memory.'), by('worker.py').why.join('\n'))
+  assert.ok(by('.zshrc') && by('environment.d'))
+  const w2 = world()
+  w2.wake(1, T0, T0 + 10 * MIN)
+  w2.c(T0 + MIN, 1, 'said', { text: 'Serving my page on :8080 now.' })
+  w2.h(T0 + 5 * MIN, 'host-port', { action: 'opened', proto: 'tcp', local: '0.0.0.0:8080', port: 8080, uid: UID })
+  assert.equal(w2.leads(T0 + 60 * MIN)[0].level, 'reported')
 })
