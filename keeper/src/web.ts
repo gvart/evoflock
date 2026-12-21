@@ -40,6 +40,17 @@ export type WebOptions = {
   keeperData?: string
   /** CREATURE_DATA: life.json and ended.json of whoever lives here now. */
   creatureData?: string
+  /** Where setup.json and the password are, when not keeperData: one for the whole host. */
+  globalData?: string
+  /** The other creatures on this host, each seen at /api/c/:id/...: their ids, and the options to see one with. */
+  creatures?: { list(): { id: number; runtime: 'bare' | 'container' }[]; options(id: number): Omit<WebOptions, 'port' | 'host' | 'passwordHash' | 'creatures'> | null }
+}
+type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures'> & {
+  sessions: Map<string, number>
+  /** a site for one creature of many: no setup and no login of its own */
+  scoped?: boolean
+  /** every creature's summary, for /api/creatures */
+  all?: () => unknown[]
 }
 export type Web = { server: Server; port: number; close(): Promise<void> }
 const LONG_KINDS = new Set<Lead['kind']>(['process', 'unit', 'timer', 'cron', 'port'])
@@ -266,11 +277,11 @@ const NODE_COLS = `id, kind, substr(text, 1, ${TEXT_CAP}) AS text, strength, val
 
 export type Origin = { node: Row; wake: Row | null; sources: Origin[] }
 
-export function startWeb(o: WebOptions): Promise<Web> {
+function makeSite(o: SiteOptions) {
   const now = o.clock ?? systemNow
   const timeZone = o.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
   const publicDir = o.publicDir ?? fileURLToPath(new URL('../public/', import.meta.url))
-  const sessions = new Map<string, number>()
+  const sessions = o.sessions
   // the last message each session sent: the same text again within DUPE_MS is the same message
   const lastSent = new Map<string, { text: string; at: number; result: Promise<Result> }>()
   const watch = new Watch(o.log)
@@ -613,7 +624,8 @@ export function startWeb(o: WebOptions): Promise<Web> {
     return { brain: 'ok', wakes: c.rows.reverse().map((w) => ({ ...w, title: titleOf(w.title, w.note) })), ...(c.cut ? { truncated: true } : {}), timeZone, at: now() }
   }
   // ---- the life cycle
-  const setupState = (): SetupState => (o.keeperData ? readSetup(o.keeperData) : { setupDone: true, passwordChanged: false, choices: {} })
+  const setupData = o.globalData ?? o.keeperData
+  const setupState = (): SetupState => (setupData ? readSetup(setupData) : { setupDone: true, passwordChanged: false, choices: {} })
   const readJson = (path: string): Record<string, unknown> | null => {
     try { const v = JSON.parse(readFileSync(path, 'utf8')); return v && typeof v === 'object' ? v : null } catch { return null }
   }
@@ -734,7 +746,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     mind: ['models'], limits: ['weeklyShare', 'fiveHourReserve', 'weeklyReserve'], day: ['schedule', 'nightStartHour', 'nightEndHour'],
   }
   async function setupStep(req: IncomingMessage, res: ServerResponse) {
-    if (!o.keeperData) return json(res, 404, { ok: false, error: 'not found' })
+    if (!setupData || o.scoped) return json(res, 404, { ok: false, error: 'not found' })
     let body: unknown
     try { body = await readBody(req) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
     const { step, data } = obj(body)
@@ -742,8 +754,8 @@ export function startWeb(o: WebOptions): Promise<Web> {
     const s = setupState()
     if (step === 'password') {
       if (typeof d.password !== 'string' || d.password.length < 8 || d.password.length > 200) return json(res, 400, { ok: false, error: 'the password must be 8 to 200 characters' })
-      writePasswordHash(o.keeperData, hashPassword(d.password))
-      writeSetup(o.keeperData, { ...s, passwordChanged: true })
+      writePasswordHash(setupData, hashPassword(d.password))
+      writeSetup(setupData, { ...s, passwordChanged: true })
     } else if (typeof step === 'string' && STEP_KEYS[step]) {
       const extra = Object.keys(d).filter((k) => !STEP_KEYS[step]!.includes(k))
       if (extra.length) return json(res, 400, { ok: false, error: `unexpected fields: ${extra.join(', ')}` })
@@ -752,13 +764,13 @@ export function startWeb(o: WebOptions): Promise<Web> {
       let r: Result
       try { r = await o.send({ do: 'settings', set }) } catch (err) { r = { ok: false, error: (err as Error).message } }
       if (!r.ok) return json(res, 502, { ok: false, error: r.error ?? 'helper failed' })
-      writeSetup(o.keeperData, { ...s, choices: { ...s.choices, ...set } })
+      writeSetup(setupData, { ...s, choices: { ...s.choices, ...set } })
     } else if (step === 'safety') {
       const keys = ['backups', 'alerts', 'saidVsDid'] as const
       if (Object.keys(d).length !== 3 || !keys.every((k) => typeof d[k] === 'boolean')) return json(res, 400, { ok: false, error: 'safety must give backups, alerts and saidVsDid as true or false' })
-      writeSetup(o.keeperData, { ...s, choices: { ...s.choices, safety: { backups: d.backups as boolean, alerts: d.alerts as boolean, saidVsDid: d.saidVsDid as boolean } } })
+      writeSetup(setupData, { ...s, choices: { ...s.choices, safety: { backups: d.backups as boolean, alerts: d.alerts as boolean, saidVsDid: d.saidVsDid as boolean } } })
     } else if (step === 'done') {
-      writeSetup(o.keeperData, { ...s, setupDone: true })
+      writeSetup(setupData, { ...s, setupDone: true })
     } else return json(res, 400, { ok: false, error: 'step must be password, mind, limits, day, safety or done' })
     try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-setup', payload: { step } }) } catch { /* the step is kept */ }
     return json(res, 200, { ok: true, setup: await setupView() })
@@ -1111,7 +1123,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     // re-check after the await: parallel requests all passed the first check
     if (now() < lockedUntil) return json(res, 429, { ok: false, error: 'too many attempts; try again in a minute' })
     const pw = obj(body).password
-    if (typeof pw !== 'string' || !checkPassword(pw, (o.keeperData && readPasswordHash(o.keeperData)) || o.passwordHash)) {
+    if (typeof pw !== 'string' || !checkPassword(pw, (setupData && readPasswordHash(setupData)) || o.passwordHash)) {
       if (++fails >= MAX_FAILS) { fails = 0; lockedUntil = now() + LOCK_MS }
       return json(res, 401, { ok: false, error: 'wrong password' })
     }
@@ -1157,6 +1169,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
 
     if (method === 'GET') {
       if (path === '/api/setup') return json(res, 200, await setupView())
+      if (path === '/api/creatures' && o.all) return json(res, 200, { creatures: o.all() })
       if (path === '/api/claude') return json(res, 200, claudeView(await claudeStatus()))
       if (path === '/api/lives') return json(res, 200, { lives: livesView() })
       const lr = /^\/api\/lives\/(\d+)\/(review|download)$/.exec(path)
@@ -1237,10 +1250,67 @@ export function startWeb(o: WebOptions): Promise<Web> {
     return json(res, 404, { error: 'not found' })
   }
 
+  /** What the list of creatures shows of this one. */
+  function listing() {
+    const c = creatureNow()
+    const b = brain((db) => ({
+      last: db.prepare(`SELECT started_at AS startedAt, ended_at AS endedAt, note, ${hasTitle(db) ? 'title' : 'NULL'} AS title FROM wakes ORDER BY id DESC LIMIT 1`).get() as Row | undefined,
+      mood: (db.prepare('SELECT label FROM mood ORDER BY at DESC, id DESC LIMIT 1').get() as { label: string } | undefined)?.label ?? null,
+    }))
+    const last = b?.last
+    return {
+      name: c?.name ?? null, lifeId: c?.lifeId ?? null, alive: c !== null && c.state !== 'dead', birth: birthNow(), mode: c?.mode ?? null,
+      awake: last !== undefined && last.endedAt === null && c?.state !== 'dead',
+      lastWakeAt: (last?.startedAt as number | undefined) ?? null, lastTitle: last ? titleOf(last.title, last.note) : null, mood: b?.mood ?? null,
+    }
+  }
+
+  return { route, listing, streams }
+}
+type Site = ReturnType<typeof makeSite>
+
+const SCOPED = /^\/api\/c\/(\d{1,4})(\/[^?]*)?(\?.*)?$/
+
+/** The observatory: creature 1 at /api/..., every creature also at /api/c/:id/..., one login for all. */
+export function startWeb(o: WebOptions): Promise<Web> {
+  const sessions = new Map<string, number>()
+  const sites = new Map<number, Site>()
+  const list = () => o.creatures?.list() ?? [{ id: 1, runtime: 'bare' as const }]
+  const siteOf = (id: number): Site | null => {
+    if (id === 1) return root
+    if (!list().some((c) => c.id === id)) return null
+    const cached = sites.get(id)
+    if (cached) return cached
+    const so = o.creatures?.options(id)
+    if (!so) return null
+    const s = makeSite({ ...so, passwordHash: o.passwordHash, sessions, scoped: true, globalData: o.globalData ?? o.keeperData })
+    sites.set(id, s)
+    return s
+  }
+  const all = () => list().flatMap((c) => {
+    const s = siteOf(c.id)
+    if (!s) return []
+    try { return [{ id: c.id, runtime: c.runtime, ...s.listing() }] } catch (err) { console.error('web: creature', c.id, err); return [] }
+  })
+  const root = makeSite({ ...o, sessions, all })
+
   const server = createServer((req, res) => {
-    route(req, res).catch((err) => {
-      if (!res.headersSent) json(res, 500, { error: 'internal error' })
-      else res.end()
+    const m = SCOPED.exec(req.url ?? '')
+    let site = root
+    if (m) {
+      const s = siteOf(Number(m[1]))
+      if (!s) {
+        res.writeHead(404, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+        return void res.end(JSON.stringify({ error: 'no such creature' }))
+      }
+      site = s
+      req.url = `/api${m[2] ?? ''}${m[3] ?? ''}`
+    }
+    site.route(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' })
+        res.end('{"error":"internal error"}')
+      } else res.end()
       console.error('web:', err)
     })
   })
@@ -1253,7 +1323,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
         server,
         port: typeof addr === 'object' && addr ? addr.port : o.port,
         close: () => new Promise<void>((done) => {
-          for (const s of streams) s.end()
+          for (const s of [root, ...sites.values()]) for (const r of s.streams) r.end()
           server.close(() => done())
           server.closeAllConnections()
         }),

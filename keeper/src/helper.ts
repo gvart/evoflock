@@ -20,13 +20,13 @@ export type Command =
   | ({ do: 'creature-new' } & NewLife) | { do: 'creature-mode'; mode: 'alone' | 'with' } | { do: 'creature-end'; confirmName: string } | { do: 'life-check' }
 export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: string; service(action: 'stop' | 'start'): void; isEnabled(): boolean; clock: () => number; owner?: Owner
   /** The life cycle: where lives are kept and what only root can do. Without it, no creature can be woken here. */
-  life?: { keeperData: string; livesDir: string; ops: LifeOps }
+  life?: { keeperData: string; livesDir: string; ops: LifeOps; setupData?: string }
   /** How the creature reaches Claude. Without it, Claude cannot be connected from here. */
   claude?: ClaudeConnect }
 /** Connecting Claude, answered by handleClaude. */
 export type ClaudeCommand = { do: 'claude-status'; force?: boolean } | { do: 'claude-use'; kind: unknown; secret: unknown }
   | { do: 'claude-login' } | { do: 'claude-code'; loginId: unknown; code: unknown } | { do: 'claude-disconnect' }
-export type Result = { ok: boolean; error?: string; id?: string; lifeId?: number; claude?: ClaudeStatus; url?: string; loginId?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[] }
+export type Result = { ok: boolean; error?: string; id?: string; lifeId?: number; creatureId?: number; claude?: ClaudeStatus; url?: string; loginId?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[] }
 
 const KEEP = 14
 const KEEP_BEFORE_RESTORE = 5
@@ -311,7 +311,9 @@ export async function handleClaude(cmd: unknown, env: HelperEnv): Promise<Result
   }
 }
 
-export function startHelper(opts: { socketPath: string; env: HelperEnv; claudeWaitMs?: number }): Promise<Server> {
+export function startHelper(opts: { socketPath: string; env: HelperEnv; claudeWaitMs?: number
+  /** answers every command in place of `env`: the steward, which routes each to its creature */
+  dispatch?: (cmd: unknown) => Promise<Result> }): Promise<Server> {
   rmSync(opts.socketPath, { force: true })
   const server = createServer((socket) => {
     let buf = ''
@@ -328,6 +330,11 @@ export function startHelper(opts: { socketPath: string; env: HelperEnv; claudeWa
         let cmd: unknown
         try { cmd = JSON.parse(buf.slice(0, nl)) } catch { return reply({ ok: false, error: 'invalid JSON' }) }
         const what = (cmd as { do?: unknown } | null)?.do
+        if (opts.dispatch) {
+          // stopping a container, or calling Claude, takes longer than a command usually may
+          socket.setTimeout(opts.claudeWaitMs ?? 120_000, () => socket.destroy())
+          return void opts.dispatch(cmd).then(reply, (err) => reply({ ok: false, error: (err as Error).message }))
+        }
         if (typeof what === 'string' && what.startsWith('claude-')) {
           // a call to Claude, or a sign-in, takes longer than a command may usually wait
           socket.setTimeout(opts.claudeWaitMs ?? 120_000, () => socket.destroy())

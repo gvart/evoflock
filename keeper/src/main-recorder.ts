@@ -8,6 +8,7 @@ import { SensorState } from './sensor-state.ts'
 import { systemNow } from './clock.ts'
 import { makeReporter } from './errors.ts'
 import { recordStart, sweep } from './main-sensors.ts'
+import { pathsOf, readRegistry, type Roots } from './creatures.ts'
 
 const creatureData = process.env.CREATURE_DATA
 const keeperData = process.env.KEEPER_DATA
@@ -60,3 +61,29 @@ setInterval(pollJournal, 500)
 setInterval(alive, 60_000)
 setInterval(retain, 24 * 3_600_000)
 setInterval(shoot, 5_000)
+
+// each creature in a container: its journal, from its own data, into its own keeper data; no screens to shoot
+const roots: Roots = {
+  keeperData, creaturesDir: process.env.CREATURES_DIR ?? '/var/lib/creatures', envDir: process.env.CREATURES_ENV_DIR ?? '/etc/creatures',
+  livesDir: process.env.LIVES_DIR ?? '/var/lib/creature-lives',
+}
+const others = new Map<number, { log: EventLog; tail: ReturnType<typeof tailJournal> }>()
+const pollOthers = guarded('journals', () => {
+  for (const c of readRegistry(keeperData)) {
+    let o = others.get(c.id)
+    if (!o) {
+      const p = pathsOf(roots, c.id)
+      mkdirSync(p.keeper, { recursive: true })
+      const l = new EventLog(join(p.keeper, 'events.db'))
+      o = { log: l, tail: tailJournal(join(p.data, 'journal'), l, systemNow) }
+      others.set(c.id, o)
+    }
+    try { o.tail.poll() } catch (err) { report(`journal of creature ${c.id}`, err) }
+  }
+})
+const retainOthers = () => {
+  for (const [id, o] of others) sweep(o.log, join(pathsOf(roots, id).keeper, 'screenshots'), systemNow).catch((err) => report('retention', err))
+}
+pollOthers()
+setInterval(pollOthers, 1_000)
+setInterval(retainOthers, 24 * 3_600_000)

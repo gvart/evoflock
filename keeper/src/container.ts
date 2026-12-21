@@ -1,0 +1,163 @@
+import { execFileSync } from 'node:child_process'
+import { chownSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { pathsOf, readRegistry, updateEntry, type CreatureEntry, type CreaturePaths, type Roots } from './creatures.ts'
+import type { LifeOps } from './lifecycle.ts'
+import { note } from './note.ts'
+
+/** The container runtime's command line: podman on the host, docker in the Mac's integration test. Both take the same verbs. */
+export type Runner = {
+  kind: 'podman' | 'docker'
+  /** runs the runtime with these arguments and returns its output; throws when it fails */
+  run(args: string[], o?: { env?: Record<string, string>; timeout?: number }): string
+  runAsync(args: string[], o?: { env?: Record<string, string>; timeout?: number }): Promise<string>
+}
+
+const HOME = '/home/creature'
+const DATA = '/var/lib/creature'
+const BUNDLE_AT = '/tmp/engine.bundle'
+
+/** How the creature's container is run: its own uid, two processors, 2 GB, its home and data, its secret file and its own network. */
+export function runArgs(p: CreaturePaths, e: CreatureEntry, o: { image: string; kind: Runner['kind']; memoryLimit: boolean }): string[] {
+  return [
+    'run', '-d', '--name', p.name, '--hostname', p.name, '--init', '--restart=no', '--user', `${e.uid}:${e.uid}`,
+    '--cpus', '2', ...(o.memoryLimit ? ['--memory', '2g'] : []), '--pids-limit', '512',
+    '--network', p.network, '--cap-drop=ALL', '--security-opt', 'no-new-privileges',
+    // the host's screens are not its own
+    ...(o.kind === 'podman' ? ['--security-opt', 'mask=/sys/class/drm'] : []),
+    '-v', `${p.home}:${HOME}`, '-v', `${p.data}:${DATA}`, '--env-file', p.envFile,
+    '-e', `HOME=${HOME}`, '-e', `CREATURE_DATA=${DATA}`,
+    o.image, 'node', `${HOME}/engine/src/main.ts`,
+  ]
+}
+
+export type ContainerHostOptions = {
+  roots: Roots
+  runner: Runner
+  image: string
+  /** the engine bundle every new creature is cloned from */
+  bundle: string
+  /** the keeper's group: an archived life is locked to root and it */
+  keeperGid: number
+  /** false where the kernel has no memory controller */
+  memoryLimit: boolean
+  timeZone: string
+  /** settings every new creature starts with, as creature 1 has them */
+  config: Record<string, unknown>
+  /** locks an archived life to root and the keeper's group; chown by default */
+  lockDown?(dir: string): void
+  /** runs before each start the supervisor makes: the same guard as creature 1's */
+  guard(id: number): void
+}
+
+/** Every container creature on this host, driven through the runner. */
+export function containerHost(o: ContainerHostOptions) {
+  const held = new Set<number>()
+  const entry = (id: number) => {
+    const e = readRegistry(o.roots.keeperData).find((c) => c.id === id)
+    if (!e) throw new Error(`no creature ${id}`)
+    return e
+  }
+  const quiet = (args: string[]) => { try { o.runner.run(args) } catch { /* already so */ } }
+  const state = (name: string): { running: boolean; pid: number } | null => {
+    try {
+      const [running, pid] = o.runner.run(['inspect', '--format', '{{.State.Running}} {{.State.Pid}}', name]).trim().split(/\s+/)
+      return { running: running === 'true', pid: Number(pid) || 0 }
+    } catch { return null }
+  }
+  const ensureNetwork = (p: CreaturePaths) => {
+    try { o.runner.run(['network', 'inspect', p.network]) } catch {
+      o.runner.run(['network', 'create', '--subnet', p.subnet, '--gateway', p.gateway, p.network])
+    }
+  }
+  /** a fresh container from the image, in place of any earlier one */
+  const create = (id: number) => {
+    const e = entry(id)
+    const p = pathsOf(o.roots, id)
+    ensureNetwork(p)
+    quiet(['rm', '-f', p.name])
+    const cid = o.runner.run(runArgs(p, e, { image: o.image, kind: o.runner.kind, memoryLimit: o.memoryLimit })).trim()
+    updateEntry(o.roots.keeperData, id, { enabled: true, containerId: cid || null })
+  }
+  const start = (id: number) => {
+    held.delete(id)
+    const p = pathsOf(o.roots, id)
+    const s = state(p.name)
+    if (s === null) return create(id)
+    if (!s.running) o.runner.run(['start', p.name])
+  }
+  const stop = (id: number) => {
+    held.add(id)
+    quiet(['stop', '-t', '30', pathsOf(o.roots, id).name])
+  }
+
+  /** Its folders, owned by it; its root-only secret file; its config and limits, written once. */
+  function prepare(id: number): void {
+    const e = entry(id)
+    const p = pathsOf(o.roots, id)
+    for (const d of [p.home, join(p.home, 'home'), p.data, join(p.data, 'control')]) {
+      mkdirSync(d, { recursive: true })
+      try { chownSync(d, e.uid, e.uid) } catch { /* only root can; tests run as themselves */ }
+    }
+    mkdirSync(p.keeper, { recursive: true })
+    mkdirSync(o.roots.envDir, { recursive: true })
+    if (!existsSync(p.envFile)) writeFileSync(p.envFile, '', { mode: 0o600 })
+    const cfg = join(p.data, 'config.json')
+    if (!existsSync(cfg)) {
+      writeFileSync(cfg, JSON.stringify({ homeDir: `${HOME}/home`, timeZone: o.timeZone, ...o.config }))
+      try { chownSync(cfg, e.uid, e.uid) } catch { /* as above */ }
+    }
+  }
+
+  function ops(id: number): LifeOps {
+    const p = pathsOf(o.roots, id)
+    const e = () => entry(id)
+    return {
+      active: () => state(p.name)?.running === true,
+      stop: () => stop(id),
+      disable: () => {
+        held.add(id)
+        quiet(['rm', '-f', p.name])
+        updateEntry(o.roots.keeperData, id, { enabled: false, containerId: null })
+      },
+      enableStart: () => { held.delete(id); create(id) },
+      // cloned and installed as the creature, in a container of its own that is gone when done
+      freshEngine: async (dir) => {
+        if (dir !== p.engine) throw new Error('the engine lives in the creature home')
+        const { uid } = e()
+        await o.runner.runAsync([
+          'run', '--rm', '--user', `${uid}:${uid}`, '-e', `HOME=${HOME}`, '-v', `${p.home}:${HOME}`, '-v', `${o.bundle}:${BUNDLE_AT}:ro`, o.image,
+          'sh', '-c', `git clone -q -b main ${BUNDLE_AT} ${HOME}/engine && git -C ${HOME}/engine remote remove origin && cd ${HOME}/engine && npm ci --omit=dev --no-audit --no-fund`,
+        ], { timeout: 900_000 })
+      },
+      creatureDir: (dir) => {
+        mkdirSync(dir, { recursive: true })
+        try { chownSync(dir, e().uid, e().uid) } catch { /* only root can */ }
+      },
+      lockDown: (dir) => (o.lockDown ? o.lockDown(dir) : void execFileSync('chown', ['-R', `0:${o.keeperGid}`, dir], { stdio: 'ignore', timeout: 300_000 })),
+      engineReady: () => existsSync(o.bundle),
+      // a container creature lives once: its journal positions start empty
+      forgetJournal: () => {},
+      note: (text) => { try { note(join(p.keeper, 'events.db'), 'owner-update', text) } catch (err) { console.error('note failed:', err) } },
+    }
+  }
+
+  return {
+    prepare,
+    ops,
+    service: (id: number, action: 'stop' | 'start') => (action === 'stop' ? stop(id) : start(id)),
+    isEnabled: (id: number) => entry(id).enabled,
+    /** the container's init process on the host, when it runs */
+    pidOf: (id: number) => { const s = state(pathsOf(o.roots, id).name); return s?.running ? s.pid : null },
+    /** Every enabled creature that is not running and not held is guarded and started again, as systemd does for creature 1. */
+    supervise(): void {
+      for (const c of readRegistry(o.roots.keeperData)) {
+        if (!c.enabled || held.has(c.id)) continue
+        if (state(pathsOf(o.roots, c.id).name)?.running) continue
+        try { o.guard(c.id) } catch (err) { console.error(`guard of creature ${c.id} failed, starting anyway:`, err) }
+        try { start(c.id) } catch (err) { console.error(`could not start creature ${c.id}:`, err) }
+      }
+    },
+  }
+}
+export type ContainerHost = ReturnType<typeof containerHost>

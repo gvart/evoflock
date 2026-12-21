@@ -6,7 +6,12 @@ import { dirname, join } from 'node:path'
 import { startHelper, handle, listBackups, type HelperEnv } from './helper.ts'
 import { systemNow } from './clock.ts'
 import { resolveOwner } from './creature-fs.ts'
-import { ClaudeConnect, envVar } from './claude-auth.ts'
+import { ClaudeConnect, envVar, type LoginProc } from './claude-auth.ts'
+import { containerHost, type Runner } from './container.ts'
+import { pathsOf, readRegistry, type Roots } from './creatures.ts'
+import { makeSteward } from './steward.ts'
+import { runGuard } from './guard.ts'
+import { gitAs } from './creature-fs.ts'
 import { abandonBirth, adoptExisting, type LifeOps } from './lifecycle.ts'
 
 const dataDir = process.env.CREATURE_DATA
@@ -59,6 +64,29 @@ const ops: LifeOps = {
   note: (text) => { try { note(join(keeperData, 'events.db'), 'owner-update', text) } catch (err) { console.error('note failed:', err) } },
 }
 
+/** A program in a terminal of its own, read and written as a sign-in needs. */
+function terminal(cmd: string, args: string[]): LoginProc {
+  const p = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'], detached: true })
+  let out = ''
+  let exited = false
+  const keep = (b: Buffer) => { out = (out + b.toString('utf8')).slice(-200_000) }
+  p.stdout.on('data', keep)
+  p.stderr.on('data', keep)
+  p.stdin.on('error', () => {})
+  p.on('exit', () => { exited = true })
+  p.on('error', () => { exited = true })
+  return { output: () => out, write: (x) => { if (!exited) p.stdin.write(x) }, kill: () => { if (!exited) try { process.kill(-p.pid!, 'SIGKILL') } catch { /* gone */ } }, exited: () => exited }
+}
+
+/** Writes a root-only env file whole. */
+function writeSecretFile(path: string, content: string): void {
+  const tmp = `${path}.tmp`
+  writeFileSync(tmp, content, { mode: 0o600 })
+  chownSync(tmp, 0, 0)
+  chmodSync(tmp, 0o600)
+  renameSync(tmp, path)
+}
+
 // Claude's login lives in /etc/creature.env (root, 0600), which creature.service reads at start.
 // A secret only ever travels in the environment of a process run as the creature: never on a command line, never logged.
 const CREATURE_ENV = '/etc/creature.env'
@@ -67,11 +95,7 @@ const claude = new ClaudeConnect({
   clock: systemNow,
   readEnv: () => { try { return readFileSync(CREATURE_ENV, 'utf8') } catch { return '' } },
   writeEnv: (content) => {
-    const tmp = `${CREATURE_ENV}.tmp`
-    writeFileSync(tmp, content, { mode: 0o600 })
-    chownSync(tmp, 0, 0)
-    chmodSync(tmp, 0o600)
-    renameSync(tmp, CREATURE_ENV)
+    writeSecretFile(CREATURE_ENV, content)
     // a running creature takes it at its next start; a wake running now is cut short and recovers
     try { sh('systemctl', ['try-restart', 'creature.service']) } catch (err) { console.error('could not restart the creature:', (err as Error).message) }
   },
@@ -85,19 +109,8 @@ const claude = new ClaudeConnect({
     p.on('exit', (code) => resolve(code === 0))
   }),
   // setup-token in a terminal of its own (util-linux script), wide enough that the token is not wrapped
-  spawnLogin: () => {
-    const p = spawn('runuser', ['-u', 'creature', '--', 'env', `HOME=${creatureHome}`, 'PATH=/usr/local/bin:/usr/bin:/bin', 'TERM=xterm-256color',
-      'script', '-qfec', `stty cols 1000 rows 50; exec ${claudeBin} setup-token`, '/dev/null'], { stdio: ['pipe', 'pipe', 'pipe'], detached: true })
-    let out = ''
-    let exited = false
-    const keep = (b: Buffer) => { out = (out + b.toString('utf8')).slice(-200_000) }
-    p.stdout.on('data', keep)
-    p.stderr.on('data', keep)
-    p.stdin.on('error', () => {})
-    p.on('exit', () => { exited = true })
-    p.on('error', () => { exited = true })
-    return { output: () => out, write: (x) => { if (!exited) p.stdin.write(x) }, kill: () => { if (!exited) try { process.kill(-p.pid!, 'SIGKILL') } catch { /* gone */ } }, exited: () => exited }
-  },
+  spawnLogin: () => terminal('runuser', ['-u', 'creature', '--', 'env', `HOME=${creatureHome}`, 'PATH=/usr/local/bin:/usr/bin:/bin', 'TERM=xterm-256color',
+    'script', '-qfec', `stty cols 1000 rows 50; exec ${claudeBin} setup-token`, '/dev/null']),
 })
 
 const env: HelperEnv = {
@@ -114,9 +127,64 @@ const env: HelperEnv = {
 // newest backup is over a day old or missing, then every 24 hours.
 const DAY = 24 * 3600_000
 function backupNow(): void {
-  const r = handle({ do: 'backup' }, env)
-  if (!r.ok) console.error('backup failed:', r.error)
+  for (const id of steward.ids()) {
+    const r = handle({ do: 'backup' }, steward.envFor(id)!)
+    if (!r.ok) console.error(`backup of creature ${id} failed:`, r.error)
+  }
 }
+// ---- creatures in containers
+const roots: Roots = {
+  keeperData, creaturesDir: process.env.CREATURES_DIR ?? '/var/lib/creatures', envDir: process.env.CREATURES_ENV_DIR ?? '/etc/creatures',
+  livesDir: env.life!.livesDir,
+}
+const RUNTIME = process.env.CONTAINER_RUNTIME === 'docker' ? 'docker' : 'podman'
+const IMAGE = process.env.CREATURE_IMAGE ?? 'localhost/creature'
+const runtimeEnv = (extra?: Record<string, string>) => ({ PATH: '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin', ...extra })
+const runner: Runner = {
+  kind: RUNTIME,
+  run: (args, o) => execFileSync(RUNTIME, args, { encoding: 'utf8', timeout: o?.timeout ?? 120_000, stdio: ['ignore', 'pipe', 'ignore'], env: runtimeEnv(o?.env) }),
+  runAsync: (args, o) => new Promise((resolve, reject) => {
+    execFile(RUNTIME, args, { encoding: 'utf8', timeout: o?.timeout ?? 120_000, env: runtimeEnv(o?.env), maxBuffer: 16 * 1024 * 1024 }, (err, out) => (err ? reject(new Error(`${RUNTIME} ${args[0]} failed`)) : resolve(out)))
+  }),
+}
+// what creature 1 was set up with, for each new creature to start from
+const firstConfig = (() => { try { const c = JSON.parse(readFileSync(join(dataDir, 'config.json'), 'utf8')); return 'utilizationScale' in c ? { utilizationScale: c.utilizationScale } : {} } catch { return {} } })()
+const keeperGid = process.getgid!()
+const memoryLimit = (() => { try { return /\bmemory\b/.test(readFileSync('/sys/fs/cgroup/cgroup.controllers', 'utf8')) } catch { return false } })()
+if (!memoryLimit) console.error('the kernel has no memory controller: creatures in containers run without a memory limit')
+const containers = containerHost({
+  roots, runner, image: IMAGE, bundle: ENGINE_BUNDLE, keeperGid, memoryLimit,
+  timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, config: firstConfig,
+  guard: (id) => {
+    const e = readRegistry(keeperData).find((c) => c.id === id)!
+    const p = pathsOf(roots, id)
+    const who = { uid: e.uid, gid: e.uid }
+    const r = runGuard({ dataDir: p.data, engineDir: p.engine, stateFile: join(p.keeper, 'guard-state.json'), git: gitAs(who), clock: systemNow, owner: who })
+    if (r.action === 'rollback') console.log(`creature ${id}: guard set aside ${r.branch}`)
+  },
+})
+// each container creature's own Claude login, in /etc/creatures/<id>.env; checked and signed in from a container of its own
+const containerClaude = (id: number) => {
+  const p = pathsOf(roots, id)
+  const uid = () => readRegistry(keeperData).find((c) => c.id === id)!.uid
+  const oneOff = (extra: string[]) => ['run', '--rm', '--user', `${uid()}:${uid()}`, '-e', 'HOME=/tmp', ...extra]
+  return new ClaudeConnect({
+    clock: systemNow,
+    readEnv: () => { try { return readFileSync(p.envFile, 'utf8') } catch { return '' } },
+    writeEnv: (content) => {
+      writeSecretFile(p.envFile, content)
+      // a running creature takes it at its next start
+      if (containers.pidOf(id) !== null) { containers.service(id, 'stop'); containers.service(id, 'start') }
+    },
+    // the secret reaches the runtime in its environment, named on the command line only by its variable
+    test: async (kind, secret) => {
+      try { await runner.runAsync(oneOff(['-e', envVar(kind), IMAGE, 'claude', '-p', 'Reply with the word ok.', '--model', 'haiku', '--max-turns', '1']), { env: { [envVar(kind)]: secret }, timeout: 60_000 }); return true } catch { return false }
+    },
+    spawnLogin: () => terminal('script', ['-qfec', `stty cols 1000 rows 50; exec ${RUNTIME} ${oneOff(['-it', IMAGE, 'claude', 'setup-token']).join(' ')}`, '/dev/null']),
+  })
+}
+const steward = makeSteward({ roots, host: containers, one: env, clock: systemNow, claude: containerClaude })
+
 const newest = listBackups(backupDir).at(-1)
 let age = Infinity
 try { if (newest) age = systemNow() - statSync(join(backupDir, newest)).mtimeMs } catch { /* treat as missing */ }
@@ -133,10 +201,13 @@ try {
 try { abandonBirth(lifeEnv) } catch (err) { console.error('birth state:', err) }
 // its end, when it has one: checked every minute
 setInterval(() => {
-  const r = handle({ do: 'life-check' }, env)
-  if (!r.ok) console.error('life check failed:', r.error)
-  else if (r.note === 'died') console.log('its life is over; archived')
+  for (const r of steward.lifeCheckAll()) {
+    if (!r.ok) console.error(`life check of creature ${r.creature} failed:`, r.error)
+    else if (r.note === 'died') console.log(`creature ${r.creature}: its life is over; archived`)
+  }
 }, 60_000)
+// a creature in a container that stopped is guarded and started again, as systemd does for creature 1
+setInterval(() => { try { containers.supervise() } catch (err) { console.error('supervise:', err) } }, 10_000)
 
-await startHelper({ socketPath, env })
+await startHelper({ socketPath, env, dispatch: steward.handle })
 console.log(`helper listening on ${socketPath}`)

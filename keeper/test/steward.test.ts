@@ -1,0 +1,83 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { containerWorld } from './fixtures/container.ts'
+import { lifeWorld, T } from './fixtures/life.ts'
+import { pathsOf, readRegistry } from '../src/creatures.ts'
+import { makeSteward } from '../src/steward.ts'
+import { writeSetup } from '../src/setup.ts'
+import { readLives } from '../src/lives.ts'
+import * as helper from '../src/helper.ts'
+
+function world() {
+  const c = containerWorld()
+  const { e } = lifeWorld()
+  writeSetup(c.roots.keeperData, { setupDone: true, passwordChanged: true, choices: {} })
+  const one: helper.HelperEnv = { dataDir: e.dataDir, backupDir: e.backupDir, creatureHome: e.creatureHome, service: () => {}, isEnabled: () => true, clock: e.clock, owner: e.owner, life: { keeperData: e.keeperData, livesDir: e.livesDir, ops: e.ops } }
+  const now = { t: T }
+  const s = makeSteward({ roots: c.roots, host: c.host, one, clock: () => now.t, owner: () => e.owner })
+  return { ...c, s, one, e, now }
+}
+
+test('a command goes to the creature it names; without one, to creature 1; an unknown creature is refused', async () => {
+  const w = world()
+  const r = await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: 3, mode: 'with' })
+  assert.deepEqual(r, { ok: true, lifeId: 1, creatureId: 2 })
+  await helper.lastBirth
+  const p = pathsOf(w.roots, 2)
+  assert.equal((await w.s.handle({ do: 'pause', creature: 2 })).ok, true)
+  assert.ok(existsSync(join(p.data, 'control', 'pause')))
+  assert.ok(!existsSync(join(w.one.dataDir, 'control', 'pause')))
+  assert.equal((await w.s.handle({ do: 'pause' })).ok, true)
+  assert.ok(existsSync(join(w.one.dataDir, 'control', 'pause')))
+  assert.deepEqual(await w.s.handle({ do: 'pause', creature: 9 }), { ok: false, error: 'no such creature' })
+  assert.equal((await w.s.handle({ do: 'pause', creature: 'two' })).ok, false)
+})
+
+test('a container birth makes a new creature with its life, and starts it; a second one gets the next id', async () => {
+  const w = world()
+  await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'alone', firstMessage: 'Hello.' })
+  await helper.lastBirth
+  const p = pathsOf(w.roots, 2)
+  const life = JSON.parse(readFileSync(join(p.data, 'life.json'), 'utf8'))
+  assert.deepEqual([life.lifeId, life.mode], [1, 'alone'])
+  assert.deepEqual(readLives(p.keeper).map((l) => l.lifeId), [1])
+  assert.equal(readRegistry(w.roots.keeperData)[0]!.enabled, true)
+  assert.ok(w.state.running.has('creature-2'))
+  assert.ok(readdirSync(join(p.data, 'control', 'inbox')).some((f) => f.endsWith('-first.json')))
+  const r = await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with' })
+  assert.equal(r.creatureId, 3)
+  await helper.lastBirth
+  assert.deepEqual(await w.s.handle({ do: 'creature-new', runtime: 'vm', lifespanDays: null, mode: 'with' }), { ok: false, error: 'runtime must be bare or container' })
+})
+
+test('a container creature is ended by name and archived into its own lives folder; its container is gone and stays gone', async () => {
+  const w = world()
+  await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with' })
+  await helper.lastBirth
+  const p = pathsOf(w.roots, 2)
+  mkdirSync(join(p.home, 'home'), { recursive: true })
+  assert.deepEqual(await w.s.handle({ do: 'creature-end', confirmName: 'life 1', creature: 2 }), { ok: true, lifeId: 1 })
+  assert.ok(existsSync(join(p.lives, readdirSync(p.lives)[0]!, 'life.json')))
+  assert.equal(w.state.exists.has('creature-2'), false)
+  assert.equal(readRegistry(w.roots.keeperData)[0]!.enabled, false)
+  w.host.supervise()
+  assert.equal(w.state.exists.has('creature-2'), false)
+  assert.deepEqual(await w.s.handle({ do: 'creature-new', runtime: 'bare', lifespanDays: null, mode: 'with', creature: 2 }), { ok: false, error: 'creature 2 lives in a container' })
+  // a new life in the same place
+  assert.deepEqual(await w.s.handle({ do: 'creature-new', lifespanDays: null, mode: 'alone', creature: 2 }), { ok: true, lifeId: 2, creatureId: 2 })
+  await helper.lastBirth
+  assert.equal(w.state.running.has('creature-2'), true)
+  assert.deepEqual(readLives(p.keeper).map((l) => [l.lifeId, l.diedAt === null]), [[1, false], [2, true]])
+})
+
+test('life checks run for every creature', async () => {
+  const w = world()
+  await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: 1, mode: 'with' })
+  await helper.lastBirth
+  w.now.t = T + 2 * 86_400_000
+  const notes = w.s.lifeCheckAll()
+  assert.deepEqual(notes.map((n) => n.creature), [1, 2])
+  assert.equal(notes[1]!.note, 'died')
+})

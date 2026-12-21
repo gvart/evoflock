@@ -22,7 +22,7 @@ import { SLEEP_SYSTEM } from "../src/sleep.ts";
 const START = Date.UTC(2026, 0, 1, 8);
 const MIN = 60_000;
 const HOUR = 60 * MIN;
-const BODY: Body = { memoryMb: 4096, diskFreeMb: 20_000, cpus: 4, screens: [], touch: false, audioOut: false, microphone: false, camera: false, desktop: null };
+const BODY: Body = { memoryMb: 4096, diskFreeMb: 20_000, cpus: 4, screens: [{ name: "card1-HDMI-A-1", width: 800, height: 480 }], touch: false, audioOut: false, microphone: false, camera: false, desktop: null };
 
 type Script = (req: WakeRequest) => ModelEvent[] | Promise<ModelEvent[]>;
 

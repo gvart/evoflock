@@ -30,6 +30,8 @@ export type LifeOps = {
 export type LifeEnv = {
   dataDir: string; backupDir: string; creatureHome: string; keeperData: string; livesDir: string
   clock: () => number; owner: Owner; ops: LifeOps
+  /** where setup.json is, when it is not keeperData: a creature in a container has keeper data of its own */
+  setupData?: string
 }
 export type NewLife = { lifespanDays: number | null; mode: 'alone' | 'with'; firstMessage?: string; lastNoteFrom?: number }
 export type Birth = { state: 'preparing' | 'failed'; lifeId: number; error?: string }
@@ -103,7 +105,7 @@ export function checkNewLife(v: Record<string, unknown>): NewLife {
 
 /** Checks a birth may start, archiving a life that has ended first. Returns the new life's id. */
 export function startBirth(e: LifeEnv, n: NewLife): number {
-  if (!readSetup(e.keeperData).setupDone) throw new Invalid('finish setting up first')
+  if (!readSetup(e.setupData ?? e.keeperData).setupDone) throw new Invalid('finish setting up first')
   if (readBirth(e.keeperData)?.state === 'preparing') throw new Invalid('a creature is already being woken')
   const life = currentLife(e)
   if (life) {
