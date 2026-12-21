@@ -1,32 +1,104 @@
-/* Night window: the observatory's tokens, from the design handoff (DesignSystem and NowPhone boards).
-   Dark is the default; light is paper with a darker activity blue; dim is dark, darker still, while Wren sleeps. */
-:root, :root[data-theme="dark"] {
+/* Tokens copied verbatim from docs/design/observatory/observatory-tokens.css (token blocks only),
+   except body.dim, which is limited to the dark theme. */
+
+
+:root,
+[data-theme="dark"] {
+  /* Grounds */
+  --bg: #0C0F14;          /* night */
+  --surface: #141921;     /* cards, panels */
+  --raised: #1B222C;      /* speech bubble, selected rows, dial track */
+  --line: #1E2630;        /* hairlines */
+  --nav: #10141A;         /* phone tab bar */
+  --rail: #0F1318;        /* desktop left rail */
+
+  /* Text (all ≥ 4.5:1 on --bg and --surface) */
+  --t1: #F5F2EA;
+  --t2: #C5CACD;
+  --t3: #98A1A8;          /* smallest allowed text colour, ~6:1 */
+
+  /* One brand accent = Wren's activity (wakes, energy, links, focus) */
+  --acc: #7FD8FF;
+  --acc-ink: #0C0F14;     /* text on --acc */
+  --acc-muted: #2F5D73;   /* unselected schedule parts */
+
+  /* Sleep */
+  --sleep: #3F4C82;       /* long-sleep arc */
+  --sleep-hi: #8E8CF0;    /* long sleep in progress */
+  --night: #C4A8FF;       /* night-hours band label */
+
+  /* Status — never reused for mood, always paired with icon + word */
+  --ok: #7BD88F;    --ok-bg: #16301F;
+  --warn: #FFB547;  --warn-bg: #2A2112;
+  --danger: #FF6E6E; --danger-bg: #2A1416;
+
+  /* Dial */
+  --track: #1B222C;
+  --tick: #4A5562;
+  --star: #F5F2EA;
+  --star-op: .45;
+
+  /* Mood tints — creature + its glow ONLY */
+  --mood-pleasant-lively: #FF9ECF;   /* curious, playful */
+  --mood-pleasant-calm:   #C4A8FF;   /* content, asleep */
+  --mood-unpleasant-calm: #8FA0C0;   /* low */
+  --mood-unpleasant-lively: #D6AE9A; /* restless */
+  --mood-unknown: #7C868C;           /* brain unreadable, stopped, paused */
+
+  /* Type — system fonts only, nothing loaded from the network */
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-voice: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --fs-hero: 52px;   /* desktop "Wren is awake" */
+  --fs-title: 30px;  /* verdict, phone headline */
+  --fs-h2: 21px;
+  --fs-body: 17px;
+  --fs-small: 14px;  /* nothing smaller than this for text */
+  --fs-voice: 21px;  /* its words, phone; 28px desktop */
+
+  /* Space, radius, size */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px;
+  --r-sm: 12px; --r-md: 16px; --r-lg: 22px; --r-xl: 28px; --r-pill: 999px;
+  --tap: 44px;       /* minimum touch target */
+  --btn-h: 48px;
+
+  /* Motion */
+  --breathe: 4s;     /* bob */
+  --wobble: 7s;      /* outline morph */
+  --blink: 5s;
+}
+
+/* While Wren sleeps the whole app dims a little and the stars come out. */
+[data-theme="dark"] body.dim, :root:not([data-theme="light"]) body.dim {
+  --bg: #07090D;
+  --surface: #10141A;
+  --raised: #161C24;
+  --nav: #0A0D11;
+  --star-op: .95;
+}
+
+[data-theme="light"] {
+  --bg: #F4F1EA;  --surface: #FFFFFF;  --raised: #E9E4D8;  --line: #DDD6C8;
+  --nav: #EFEBE2; --rail: #EAE5DA;
+  --t1: #1A1D22;  --t2: #474D55;  --t3: #5F666E;
+  --acc: #076C9A; --acc-ink: #FFFFFF; --acc-muted: #9CC3D6;
+  --sleep: #9AA3D9; --sleep-hi: #5B5FC7; --night: #6B55B8;
+  --ok: #1F7A3A;  --ok-bg: #DDF0E1;
+  --warn: #8A5A00; --warn-bg: #F7E7C6;
+  --danger: #B3261E; --danger-bg: #F8DEDB;
+  --track: #E3DDCF; --tick: #A8A196; --star: #1A1D22; --star-op: 0;
+}
+
+
+/* ---------- Additions for this build (not in the handoff file) ---------- */
+:root, [data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0C0F14; --surface: #141921; --raised: #1B222C; --raised-2: #222A35; --line: #1E2630; --edge: #2F3945;
-  --t1: #F5F2EA; --t2: #C5CACD; --t3: #98A1A8;
-  --acc: #7FD8FF; --acc-hi: #B5E9FF; --acc-ink: #0C0F14; --acc-deep: #2E5A70;
-  --ok: #7BD88F; --ok-bg: #16301F; --warn: #FFB547; --warn-bg: #2A2112; --dan: #FF6E6E; --dan-bg: #2A1416;
-  --sleep: #3F4C82; --sleep-hi: #8E8CF0; --sleep-t: #C4B5FF;
-  --track: #1B222C; --tick: #4A5562; --nav: #10141A; --star: #F5F2EA; --star-op: .45;
-  --mood-pleasant-lively: #FF9ECF; --mood-pleasant-calm: #C4A8FF; --mood-unpleasant-calm: #8FA0C0;
-  --mood-unpleasant-lively: #D6AE9A; --mood-unknown: #7C868C;
-  --ink: #1A1220;
-  --shadow: rgba(0, 0, 0, .35);
-  --serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
-  --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
-  --r-s: 12px; --r-m: 16px; --r-l: 22px; --r-xl: 28px;
+  --raised-2: #222A35; --edge: #2F3945; --acc-hi: #B5E9FF;
+  --ink: #1A1220; --shadow: rgba(0, 0, 0, .35);
 }
-:root[data-theme="light"] {
+[data-theme="light"] {
   color-scheme: light;
-  --bg: #F4F1EA; --surface: #FFFFFF; --raised: #E9E4D8; --raised-2: #E3DDCF; --line: #DDD6C8; --edge: #C9C1B2;
-  --t1: #1A1D22; --t2: #474D55; --t3: #5F666E;
-  --acc: #076C9A; --acc-hi: #05557A; --acc-ink: #FFFFFF; --acc-deep: #9CC8DC;
-  --ok: #1A6B32; --ok-bg: #DDF0E1; --warn: #8A5A00; --warn-bg: #F7E7C6; --dan: #B3261E; --dan-bg: #F8DEDB;
-  --sleep: #9AA3D9; --sleep-hi: #5B5FC7; --sleep-t: #4A4FB0;
-  --track: #E3DDCF; --tick: #A8A196; --nav: #EFEBE2; --star: #1A1D22; --star-op: 0;
-  --shadow: rgba(60, 50, 30, .12);
-}
-:root[data-theme="dark"] body.dim, :root:not([data-theme="light"]) body.dim {
-  --bg: #07090D; --surface: #10141A; --raised: #161C24; --nav: #0A0D11; --star-op: .95;
+  --raised-2: #E3DDCF; --edge: #C9C1B2; --acc-hi: #05557A; --shadow: rgba(60, 50, 30, .12);
+  --ok: #1A6B32; /* the handoff's #1F7A3A is 4.2:1 on --raised; this keeps 4.5:1 */
 }

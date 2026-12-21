@@ -760,7 +760,7 @@ test('text and status colours keep 4.5:1 contrast on every surface, in both them
         const css = getComputedStyle(document.body)
         const v = (n: string) => css.getPropertyValue(n).trim()
         const out: [string, string, number][] = []
-        for (const fg of ['--t1', '--t2', '--t3', '--acc', '--ok', '--warn', '--dan']) {
+        for (const fg of ['--t1', '--t2', '--t3', '--acc', '--ok', '--warn', '--danger']) {
           for (const bg of ['--bg', '--surface', '--raised']) {
             if (!v(fg) || !v(bg)) { out.push([fg, bg, 0]); continue }
             const a = lum(rgb(v(fg))), b = lum(rgb(v(bg)))
