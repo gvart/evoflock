@@ -2,6 +2,7 @@ import { closeSync, constants, fstatSync, mkdirSync, openSync, readdirSync, read
 import { join } from 'node:path'
 import type { Now } from './clock.ts'
 import type { SensorState } from './sensor-state.ts'
+import type { FileChange } from './files.ts'
 
 export type Run = (cmd: string, args: string[]) => string
 export type Paths = { cronSpool: string; etc: string; creatureHome: string; cgroup: string; creatureUid: number }
@@ -305,6 +306,7 @@ export type HostEvent =
   | { type: 'host-cron'; payload: { file: string; added: string[]; removed: string[] } }
   | { type: 'host-port'; payload: { action: 'opened' | 'closed'; proto: 'tcp' | 'udp'; local: string; port: number; uid: number | null } }
   | { type: 'host-conn'; payload: { uid: number | null; remote: string; port: number } }
+  | { type: 'host-file'; payload: { root: 'home' | 'engine' | 'etc'; changes: FileChange[]; more: number; capped: boolean } }
   | { type: 'host-baseline'; payload: { processes: string[]; counts: Record<string, number>; rebaseline: boolean } }
   | { type: 'host-boot'; payload: { bootId: string; previous: string | null; quietClasses: number } }
 
