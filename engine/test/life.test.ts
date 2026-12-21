@@ -1489,3 +1489,39 @@ test("a failed wake's wait is not held to the max rest while asleep", async () =
   await s.step();
   assert.equal(s.requests.length, 1);
 });
+
+test("unread messages already in the brain wake it early while asleep", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 600)(r), () => []]));
+  s.brain.setState("born", "1");
+  await s.step();
+  s.brain.receive("are you there?"); // taken in during an earlier wake and never handed over
+  s.clock.advance(MIN);
+  await s.step();
+  assert.equal(s.requests.length, 2);
+  assert.equal(s.brain.lastWakes(1)[0]!.reason, "message");
+});
+
+test("on its own, unread messages do not wake it early", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 600)(r), () => []]));
+  fs.writeFileSync(path.join(s.dir, "life.json"), JSON.stringify({ lifeId: 1, bornAt: START, lifespanDays: null, diesAt: null, mode: "alone" }));
+  s.brain.setState("born", "1");
+  await s.step();
+  s.brain.receive("are you there?");
+  s.clock.advance(MIN);
+  await s.step();
+  assert.equal(s.requests.length, 1);
+});
+
+test("a message wake still waits for energy", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 600)(r), () => []], { schedule: [{ start: "00:00", end: "00:00", share: 1, maxRestMinutes: 1440 }] }));
+  s.brain.setState("born", "1");
+  await s.step();
+  fs.writeFileSync(s.ctl("limits.json"), JSON.stringify({ timeZone: "UTC", schedule: [{ start: "00:00", end: "00:00", share: 0, maxRestMinutes: 1440 }] }));
+  s.brain.receive("are you there?");
+  s.clock.advance(MIN);
+  await s.step();
+  assert.equal(s.requests.length, 1);
+});

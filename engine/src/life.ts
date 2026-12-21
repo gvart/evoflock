@@ -87,6 +87,15 @@ function readUsage(raw: string | null): Usage {
   }
 }
 
+// whether the life it was given is one on its own (life.json mode "alone"); no record means it is written to
+function livesAlone(dataDir: string): boolean {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(dataDir, "life.json"), "utf8")).mode === "alone";
+  } catch {
+    return false;
+  }
+}
+
 function readAt(file: string): number | null {
   try {
     const at: unknown = JSON.parse(fs.readFileSync(file, "utf8"))?.at;
@@ -241,7 +250,8 @@ export class Life {
     let reason: string | null = null;
     if (!last) reason = "birth";
     else if (wakeNow) reason = "wake-now";
-    else if (brain.unread().length > 0) reason = "message";
+    // unread messages wake it early, wherever they came from, unless it lives on its own
+    else if (brain.unread().length > 0 && !livesAlone(c.dataDir)) reason = "message";
     else if (called) reason = `someone in the room said your name (your ears heard: "${called}"; the last 15 minutes of what they heard are in /dev/shm/wren-heard.jsonl)`;
     else if (now >= this.nextAt(last, c)) {
       reason = last.status === "interrupted" ? "recovery" : "alarm";
