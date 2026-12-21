@@ -9,7 +9,12 @@ async function open(page: Page, w: World): Promise<void> {
   await page.click('#login-form button')
   await expect(page.locator('#app')).toBeVisible()
 }
-const tab = (page: Page, name: string) => page.locator(`.tabs button[data-tab="${name}"]`).click()
+/** Opens a view. On a phone the less used ones sit behind More. */
+async function tab(page: Page, name: string): Promise<void> {
+  const b = page.locator(`.tabs button[data-tab="${name}"]`)
+  if (!(await b.isVisible())) await page.click('#more')
+  await b.click()
+}
 const append = (w: World, type: string, payload: unknown, wakeId: number | null = null, source: 'creature' | 'keeper' = 'creature') =>
   w.log.append({ at: w.now.t, wakeId, source, type, payload })
 
@@ -39,14 +44,29 @@ test('Timeline opens a wake to its full stream, with exposed reasoning labelled 
     await open(page, w)
     await tab(page, 'timeline')
     await expect(page.locator('.wake')).toHaveCount(4)
-    await expect(page.locator('.wake').first()).toContainText('sleep')
+    // newest first, titled by its own note, with the reason as a chip
+    await expect(page.locator('.wake').first()).toHaveAttribute('data-wake', '3') // the latest to start
+    await expect(page.locator('.wake.is-sleep')).toContainText('1 merge, 1 belief, 1 revision')
+    await expect(page.locator('.wake[data-wake="3"] .wake-title')).toHaveText('Answered the owner and went back to rest.')
+    await expect(page.locator('.wake[data-wake="3"] .reason')).toHaveText('owner message')
+    await page.click('#wake-filter button[data-filter="sleeps"]')
+    await expect(page.locator('.wake')).toHaveCount(1)
+    await page.click('#wake-filter button[data-filter="actions"]')
+    await expect(page.locator('.wake.is-sleep')).toHaveCount(0)
+    await page.click('#wake-filter button[data-filter="all"]')
+    await expect(page.locator('.wake')).toHaveCount(4)
     await page.locator('.wake[data-wake="2"]').click()
     await expect(page.locator('#detail-title')).toContainText('curiosity')
     await expect(page.locator('#detail-note')).toContainText('tide tables')
     await expect(page.locator('#stream li')).toHaveCount(7)
     await expect(page.locator('.label.thinking')).toHaveText(/reasoning the model exposed/)
     await expect(page.locator('#stream')).toContainText('Tide tables feel like a place to start.')
-    await expect(page.locator('#stream')).toContainText('tool: remember')
+    await expect(page.locator('#stream')).toContainText('Remembered')
+    // the raw record is one tap away, per event
+    await expect(page.locator('#stream .raw:visible')).toHaveCount(0)
+    await page.locator('#stream .raw-toggle').first().click()
+    await expect(page.locator('#stream .raw:visible')).toHaveCount(1)
+    await expect(page.locator('#stream .raw-toggle').first()).toHaveText('Hide raw')
     await page.click('#back')
     await expect(page.locator('.wake')).toHaveCount(4)
   } finally { await w.close() }
@@ -99,7 +119,9 @@ test('restore asks for confirmation; pause and resume reflect real state', async
   try {
     await open(page, w)
     await tab(page, 'controls')
-    await expect(page.locator('#backup-select option')).toHaveCount(2)
+    await expect(page.locator('#backup-list li')).toHaveCount(2)
+    await expect(page.locator('#backup-list input:checked')).toHaveValue('brain-2026-12-20T03-00-00.db')
+    await expect(page.locator('#last-backup')).toContainText('Last backup')
     await page.click('#restore')
     await expect(page.locator('#confirm')).toBeVisible()
     await expect(page.locator('#confirm-text')).toContainText('brain-2026-12-20T03-00-00.db')
@@ -113,10 +135,13 @@ test('restore asks for confirmation; pause and resume reflect real state', async
 
     // the page shows the engine's own journal, not just that a button was pressed
     w.onSend.fn = (c) => { if (c.do === 'pause') append(w, 'paused', {}); if (c.do === 'resume') append(w, 'resumed', {}) }
+    await expect(page.locator('#resume')).toBeHidden()
     await page.click('#pause')
     await expect(page.locator('#paused-state')).toHaveText('Paused')
+    await expect(page.locator('#pause')).toBeHidden()
     await page.click('#resume')
     await expect(page.locator('#paused-state')).toHaveText('Running')
+    await expect(page.locator('#resume')).toBeHidden()
     await expect(page.locator('#alerts .alert')).toHaveCount(0)
 
     // a refused command is reported, not hidden
@@ -160,7 +185,7 @@ test('all views work at 390x844 without sideways scrolling', async ({ page }) =>
     await tab(page, 'timeline'); await expect(page.locator('.wake')).toHaveCount(4); await noSideways('timeline')
     await page.locator('.wake[data-wake="3"]').click(); await expect(page.locator('#stream li').first()).toBeVisible(); await noSideways('stream')
     await tab(page, 'talk'); await expect(page.locator('.msg')).toHaveCount(2); await noSideways('talk')
-    await tab(page, 'controls'); await expect(page.locator('#backup-select option')).toHaveCount(2); await noSideways('controls')
+    await tab(page, 'controls'); await expect(page.locator('#backup-list li')).toHaveCount(2); await noSideways('controls')
     await page.click('#restore'); await noSideways('confirm')
   } finally { await w.close() }
 })
@@ -229,8 +254,10 @@ test('Self shows every identity version, a belief\'s revisions, goals and mood h
     await expect(page.locator('#beliefs details')).toContainText('The sea keeps a schedule. \u2192 The sea keeps a schedule the moon sets.')
     await expect(page.locator('#beliefs details')).toContainText('The tide table names the moon.')
     await expect(page.locator('#goals')).toContainText('Understand the tides')
-    await expect(page.locator('#mood-history polyline')).toHaveCount(1)
-    await expect(page.locator('#mood-history li')).toHaveCount(20)
+    await expect(page.locator('#mood-history .mood-line')).toHaveCount(1)
+    await expect(page.locator('#mood-history svg')).toHaveAttribute('aria-label', /^Mood from /)
+    await expect(page.locator('#mood-history .mood-count').first()).toBeVisible()
+    await expect(page.locator('#mood-history li').first()).toBeVisible()
   } finally { await w.close() }
 })
 
@@ -244,7 +271,9 @@ test('Self says it shows only the latest moods when the list was cut', async ({ 
     await open(page, w)
     await tab(page, 'self')
     await expect(page.locator('#mood-history')).toContainText('Showing the latest 500.')
-    await expect(page.locator('#mood-history li')).toHaveCount(30)
+    // 600 readings of one mood are one change of mood, not 600 rows
+    await expect(page.locator('#mood-history li')).toHaveCount(1)
+    await expect(page.locator('#mood-history li')).toContainText('x \u00d7500')
   } finally { await w.close() }
 })
 
@@ -649,16 +678,26 @@ test('Settings works at 390x844 without sideways scrolling', async ({ page }) =>
 })
 
 // ---- fix round 1
-test('on a phone the tab row fades at its edge and keeps the selected pill in view', async ({ page }) => {
+test('on a phone the main views sit in a bottom bar and the rest behind More', async ({ page }) => {
   const w = await makeWorld({ settings: true })
   try {
     await page.setViewportSize({ width: 390, height: 844 })
     await open(page, w)
-    expect(await page.locator('.tabs').evaluate((t) => getComputedStyle(t).maskImage || getComputedStyle(t).webkitMaskImage)).toContain('gradient')
+    const bar = page.getByRole('tablist', { name: 'Views' })
+    const box = (await bar.boundingBox())!
+    expect(box.y + box.height).toBeGreaterThan(800) // at the bottom of the screen
+    for (const t of ['now', 'timeline', 'talk', 'brain']) await expect(bar.locator(`button[data-tab="${t}"]`)).toBeInViewport({ ratio: 1 })
+    await expect(page.locator('#more-sheet')).toBeHidden()
+    await page.click('#more')
+    await expect(page.locator('#more-sheet')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('#more-sheet')).toBeHidden()
     await tab(page, 'settings')
-    await expect(page.locator('.tabs button[data-tab="settings"]')).toBeInViewport({ ratio: 1 })
+    await expect(page.locator('#more-sheet')).toBeHidden()
+    await expect(page.locator('#more')).toHaveClass(/on/)
+    await expect(page.locator('#tab-settings')).toBeVisible()
     await tab(page, 'now')
-    await expect(page.locator('.tabs button[data-tab="now"]')).toBeInViewport({ ratio: 1 })
+    await expect(page.locator('#more')).not.toHaveClass(/on/)
   } finally { await w.close() }
 })
 
@@ -828,8 +867,6 @@ test('Said vs did works at 390x844 without sideways scrolling', async ({ page })
     await expect(page.locator('button.match').first()).toBeVisible()
     await noSideways(page, 'everything')
     await page.screenshot({ path: `${SHOTS}/task-12-saidvsdid-everything-phone.png`, fullPage: true })
-    // the tab bar scrolls inside itself, not the page
-    expect(await page.locator('.tabs').evaluate((n) => n.scrollWidth > n.clientWidth)).toBe(true)
   } finally { await w.close() }
 })
 
@@ -956,7 +993,7 @@ test('Now says nothing needs you, paces both usage windows and opens a wake from
     await expect(page.locator('#energy .meter').first()).toContainText('Resets in 2 h')
     await expect(page.locator('#day-strip .strip-wake')).toHaveCount(4)
     await expect(page.locator('#day-strip .strip-wake.is-sleep')).toHaveCount(1)
-    await expect(page.locator('#day-sum')).toHaveText('3 wakes, 1 sleep, 37 min up, $0.71')
+    await expect(page.locator('#day-sum')).toHaveText('3 wakes, 1 long sleep, 37 min awake, $0.71')
     await page.locator('#day-strip .strip-wake[data-wake="2"]').click()
     await expect(page.locator('.tabs button[data-tab="timeline"]')).toHaveAttribute('aria-selected', 'true')
     await expect(page.locator('#detail-title')).toContainText('curiosity')

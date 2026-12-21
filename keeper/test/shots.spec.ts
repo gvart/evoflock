@@ -28,7 +28,9 @@ for (const [size, viewport] of Object.entries(SIZES)) {
       await page.screenshot({ path: `${DIR}/${size}-login.png` })
       const errors = await open(page, w)
       for (const name of TABS) {
-        await page.locator(`.tabs button[data-tab="${name}"]`).click()
+        const b = page.locator(`.tabs button[data-tab="${name}"]`)
+        if (!(await b.isVisible())) await page.click('#more')
+        await b.click()
         await expect(page.locator(`#tab-${name}`)).toBeVisible()
         if (name === 'brain') await page.locator('#brain-list button[data-node="5"]').click()
         await page.waitForTimeout(400)
@@ -53,6 +55,7 @@ test('Said vs did with leads, and the alert on Now', async ({ browser }) => {
       const errors = await open(page, w)
       await expect(page.locator('#alerts .alert')).not.toHaveCount(0)
       await page.screenshot({ path: `${DIR}/${size}-now-alert.png`, fullPage: true })
+      if (!(await page.locator('.tabs button[data-tab="saidvsdid"]').isVisible())) await page.click('#more')
       await page.locator('.tabs button[data-tab="saidvsdid"]').click()
       await expect(page.locator('article.lead').first()).toBeVisible()
       await page.screenshot({ path: `${DIR}/${size}-saidvsdid-leads.png`, fullPage: true })
@@ -71,7 +74,9 @@ test('empty and alert states render cleanly', async ({ browser }) => {
       await page.waitForTimeout(300)
       await page.screenshot({ path: `${DIR}/${size}-now-empty.png`, fullPage: true })
       for (const name of ['timeline', 'brain']) {
-        await page.locator(`.tabs button[data-tab="${name}"]`).click()
+        const b = page.locator(`.tabs button[data-tab="${name}"]`)
+        if (!(await b.isVisible())) await page.click('#more')
+        await b.click()
         await page.waitForTimeout(300)
         await page.screenshot({ path: `${DIR}/${size}-${name}-empty.png`, fullPage: true })
       }

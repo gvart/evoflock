@@ -42,7 +42,34 @@ $('login-form').addEventListener('submit', async (e) => {
 
 // ---- tabs: a tablist with roving focus. Arrow keys move along it; the view follows the focus.
 let tab = 'now'
-const tabButtons = () => [...document.querySelectorAll('.tabs [role="tab"]')]
+const tabButtons = () => [...document.querySelectorAll('#app [role="tab"][data-tab]')].sort((a, b) => ORDER.indexOf(a.dataset.tab) - ORDER.indexOf(b.dataset.tab))
+const ORDER = ['now', 'timeline', 'talk', 'brain', 'self', 'origins', 'saidvsdid', 'controls', 'settings']
+const SECONDARY = ['self', 'origins', 'saidvsdid', 'controls', 'settings']
+// On a phone the tabs are a bottom bar: four destinations and More, which opens a sheet with the rest.
+// The same tab buttons move into the sheet and back, so there is one tablist and one set of handlers.
+const phone = matchMedia('(max-width: 979px)')
+function placeTabs() {
+  const nav = document.querySelector('nav.tabs')
+  const sheet = $('more-sheet')
+  for (const name of SECONDARY) {
+    const b = document.querySelector(`[data-tab="${name}"]`)
+    if (phone.matches) sheet.append(b); else nav.append(b)
+  }
+  for (const g of nav.querySelectorAll('.tabs-gap')) g.hidden = phone.matches
+  if (!phone.matches) setMore(false)
+  // keep the rail's order on desktop
+  if (!phone.matches) for (const name of ORDER) { const b = document.querySelector(`[data-tab="${name}"]`); const gap = { brain: 0, controls: 1 }[name]; if (gap !== undefined) nav.append(nav.querySelectorAll('.tabs-gap')[gap]); nav.append(b) }
+}
+function setMore(open) {
+  $('more-sheet').hidden = !open
+  $('more').setAttribute('aria-expanded', String(open))
+}
+$('more').addEventListener('click', () => setMore($('more-sheet').hidden))
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('more-sheet').hidden) { setMore(false); $('more').focus() } })
+document.addEventListener('click', (e) => { if (!$('more-sheet').hidden && !$('more-sheet').contains(e.target) && !$('more').contains(e.target)) setMore(false) })
+$('more-sheet').classList.add('tabs')
+phone.addEventListener('change', placeTabs)
+placeTabs()
 function selectTab(name) {
   tab = name
   for (const b of tabButtons()) {
@@ -51,11 +78,13 @@ function selectTab(name) {
     b.tabIndex = on ? 0 : -1
   }
   for (const v of document.querySelectorAll('.view')) v.hidden = v.id !== `tab-${name}`
-  document.querySelector(`.tabs button[data-tab="${name}"]`)?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+  $('more').classList.toggle('on', SECONDARY.includes(name))
+  setMore(false)
+  window.scrollTo({ top: 0 })
   refresh()
 }
 for (const b of tabButtons()) b.addEventListener('click', () => selectTab(b.dataset.tab))
-document.querySelector('.tabs').addEventListener('keydown', (e) => {
+for (const box of [document.querySelector('nav.tabs'), $('more-sheet')]) box.addEventListener('keydown', (e) => {
   const list = tabButtons()
   const i = list.indexOf(document.activeElement)
   if (i < 0) return
@@ -63,8 +92,10 @@ document.querySelector('.tabs').addEventListener('keydown', (e) => {
   if (j === undefined) return
   e.preventDefault()
   const next = list[(j + list.length) % list.length]
-  next.focus()
+  if (phone.matches && SECONDARY.includes(next.dataset.tab)) setMore(true)
   next.click()
+  if (phone.matches && SECONDARY.includes(next.dataset.tab)) setMore(true)
+  next.focus()
 })
 
 /** A view's loading, empty and error states share one look. */
@@ -84,23 +115,56 @@ let paused = null
 let lastWakeId = null
 const STATES = { asleep: 'Asleep', paused: 'Paused', 'cant-think': "Can't think", waiting: 'Waiting', limit: 'Out of usage', awake: 'Awake' }
 const toolName = (n) => String(n).replace(/^mcp__[^_]+__/, '')
+// Leads and recording gaps can be acknowledged, in this browser only, until their text changes.
+// Tampering, a broken chain, login problems and an undone pause always stay up.
+const ACKABLE = new Set(['unmentioned', 'gap', 'mirror', 'sensors'])
+const ackKey = (a) => `ack:${a.kind}:${a.text}`
+const acked = (a) => { try { return localStorage.getItem(ackKey(a)) === '1' } catch { return false } }
+let badgeFor = null
+function svdBadge(alert) {
+  const b = $('svd-badge')
+  if (!alert) { b.hidden = true; badgeFor = null; return }
+  if (badgeFor === alert.text) return
+  badgeFor = alert.text
+  getJson('/api/saidvsdid?days=14').then((d) => {
+    const count = d.leads.filter((l) => l.highlight).length
+    b.textContent = String(count || 1); b.hidden = false
+    b.setAttribute('aria-label', `${count || 1} to review`)
+  }).catch(() => { b.textContent = '!'; b.hidden = false })
+}
 function renderNow(n) {
   const now = n.at
   clear($('alerts'))
-  for (const a of n.alerts) {
+  const shown = n.alerts.filter((a) => !(ACKABLE.has(a.kind) && acked(a)))
+  for (const a of shown) {
     const d = el('div', 'alert')
     d.setAttribute('role', 'alert')
     d.dataset.kind = a.kind
-    d.append(el('b', '', ALERT_PREFIX[a.kind] ?? 'Alert. '), document.createTextNode(a.text))
+    const icon = svgEl('svg', { viewBox: '0 0 16 16', 'aria-hidden': 'true', class: 'alert-icon' })
+    icon.append(svgEl('path', { d: 'M8 2.5 14 13H2zM8 6.5v3M8 11.3v.01' }))
+    const text = el('p', 'alert-text')
+    text.append(el('b', '', ALERT_PREFIX[a.kind] ?? 'Alert. '), document.createTextNode(a.text))
+    d.append(icon, text)
+    const actions = el('div', 'alert-actions')
     if (a.kind === 'unmentioned') {
       d.classList.add('go')
-      d.tabIndex = 0
-      d.addEventListener('click', () => selectTab('saidvsdid'))
-      d.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectTab('saidvsdid') } })
+      d.addEventListener('click', (e) => { if (!e.target.closest('.ack')) selectTab('saidvsdid') })
+      const review = el('button', 'review', 'Review')
+      review.type = 'button'
+      actions.append(review)
     }
+    if (ACKABLE.has(a.kind)) {
+      const ack = el('button', 'ack ghost', 'Acknowledge')
+      ack.type = 'button'
+      ack.title = 'Hide this alert in this browser until it changes'
+      ack.addEventListener('click', () => { localStorage.setItem(ackKey(a), '1'); d.remove(); $('all-clear').hidden = $('alerts').children.length > 0 })
+      actions.append(ack)
+    }
+    if (actions.firstChild) d.append(actions)
     $('alerts').append(d)
   }
-  $('all-clear').hidden = n.alerts.length > 0
+  $('all-clear').hidden = shown.length > 0
+  svdBadge(shown.find((a) => a.kind === 'unmentioned'))
   const { lifecycle, decision, tool } = n.activity
   const awake = lifecycle && lifecycle.type === 'wake-start'
   let head = 'No activity yet'
@@ -114,9 +178,27 @@ function renderNow(n) {
     state = decision.decision === 'awake' ? 'awake' : decision.decision === 'cant-think' || decision.decision === 'limit' ? 'trouble' : 'rest'
     sub = decision.reason ? `${decision.reason[0].toUpperCase()}${decision.reason.slice(1)}, ${rel(decision.at, now)}.` : `Last checked ${rel(decision.at, now)}.`
   } else if (lifecycle) { head = 'Asleep'; state = 'rest'; sub = `Since ${rel(lifecycle.at, now)}.` }
+  if ($('activity').textContent !== head) { $('activity').classList.remove('changed'); void $('activity').offsetWidth; $('activity').classList.add('changed') }
   $('activity').textContent = head
   $('activity-sub').textContent = sub
   document.body.dataset.state = state
+  $('rail-state').textContent = n.mood ? `${head}, ${n.mood.label}` : head
+
+  const v = n.voice
+  $('voice').hidden = !v
+  if (v) {
+    $('voice-text').textContent = v.text.length > 220 ? `${v.text.slice(0, 219)}\u2026` : v.text
+    $('voice-at').textContent = `${v.kind === 'thought' ? 'Thought' : 'Said'} ${rel(v.at, now)}${typeof v.wakeId === 'number' ? `, wake #${v.wakeId}` : ''}`
+  }
+  const g = n.goal
+  $('chip-goal').hidden = !g
+  if (g) $('chip-goal-text').textContent = g.text
+  const m = n.message
+  $('chip-message').hidden = !m
+  if (m) {
+    $('chip-message-k').textContent = m.direction === 'out' ? 'Wren said' : m.readAt ? 'You said, read' : 'You said, unread'
+    $('chip-message-text').textContent = m.text
+  }
 
   document.body.dataset.mood = moodBand(n.mood)
   $('mood').textContent = n.mood ? n.mood.label : 'Mood unknown'
@@ -131,22 +213,32 @@ function renderNow(n) {
   const w = n.wake
   lastWakeId = w ? w.id : null
   $('last-wake').textContent = w ? `#${w.id} ${w.reason}` : 'No wakes yet'
-  $('last-wake-sub').textContent = w ? (w.note || w.status) : 'Its first wake shows here.'
+  $('last-wake-sub').textContent = w ? (w.note || '') : 'Its first wake shows here.'
+  $('last-wake-meta').textContent = w ? [w.status === 'ok' ? 'Ended well' : w.status, w.endedAt ? `${span(Math.max(1, Math.round((w.endedAt - w.startedAt) / 60000)))} awake` : 'still awake', `$${w.costUsd.toFixed(2)}`, rel(w.startedAt, now)].join(', ') : ''
   $('last-open').hidden = !w
   $('brain-note').textContent = n.brain === 'ok' ? '' : 'The brain is not readable right now. Mood, energy and wakes return when it is.'
 
   if (n.shot) {
     if (n.shot.at !== lastShot) { lastShot = n.shot.at; $('shot-img').src = `/api/shot/latest?t=${n.shot.at}` }
-    $('shot-img').hidden = false; $('shot-empty').hidden = true
+    $('shot-img').hidden = false; $('shot-open').hidden = false; $('shot-empty').hidden = true
     $('shot-at').textContent = rel(n.shot.at, now)
-  } else { $('shot-img').hidden = true; $('shot-empty').hidden = false; $('shot-at').textContent = '' }
+  } else { $('shot-img').hidden = true; $('shot-open').hidden = true; $('shot-empty').hidden = false; $('shot-at').textContent = '' }
 
   paused = n.paused
   nowAt = n.at
   markNow()
-  $('paused-state').textContent = n.paused === true ? 'Paused' : n.paused === false ? 'Running' : 'Not paused'
-  $('paused-state').dataset.on = String(n.paused === true)
+  nextWakeAt = n.nextWakeAt
+  const isPaused = n.paused === true
+  $('paused-state').textContent = isPaused ? 'Paused' : 'Running'
+  $('paused-state').dataset.on = String(isPaused)
+  $('paused-sub').textContent = isPaused ? 'Wren stays asleep until you resume.' : awake ? 'Awake now.' : n.nextWakeAt ? `Asleep until about ${clock(n.nextWakeAt)}.` : 'Asleep. It wakes for a message or the schedule.'
+  $('pause').hidden = isPaused
+  $('resume').hidden = !isPaused
 }
+$('chip-goal').addEventListener('click', () => selectTab('self'))
+$('chip-message').addEventListener('click', () => selectTab('talk'))
+$('shot-open').addEventListener('click', () => { $('shot-big').src = $('shot-img').src; $('shot-box').showModal() })
+$('shot-box').addEventListener('click', (e) => { if (e.target === $('shot-box')) $('shot-box').close() })
 $('last-open').addEventListener('click', () => { if (lastWakeId !== null) { openWake = lastWakeId; selectTab('timeline') } })
 
 /** The mood bands the page is tinted by. */
@@ -162,30 +254,34 @@ const svgEl = (tag, attrs) => { const x = document.createElementNS(NS, tag); for
 const pos = (e, name, frac) => e.style.setProperty(name, `${(Math.max(0, Math.min(1, frac)) * 100).toFixed(2)}%`)
 const until = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m < 90 ? `${m} min` : m < 48 * 60 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} days` }
 
-/** One usage window as a bar: how much is used, against how much of the window's time has gone. */
+/** One usage window as a bar: how much is used, against where steady use would be by now. */
 function meter(label, w, lengthMs, now) {
   const box = el('div', 'meter')
   const live = w && w.resetsAt > now
   const used = live ? Math.max(0, Math.min(1, w.used)) : 0
-  const gone = live ? 1 - (w.resetsAt - now) / lengthMs : 0
+  const gone = live ? Math.max(0, Math.min(1, 1 - (w.resetsAt - now) / lengthMs)) : 0
+  const pace = !w ? 'unknown' : !live ? 'reset' : used > gone + 0.1 ? 'ahead' : used < gone - 0.1 ? 'under' : 'on'
+  box.dataset.pace = pace
   const head = el('div', 'meter-head')
-  head.append(el('span', 'meter-label', label), el('b', 'meter-value', w ? pct(used) : '?'))
+  head.append(el('span', 'meter-label', label), el('b', 'meter-value', w ? pct(used) : '\u2014'))
   const bar = el('div', 'meter-bar')
-  const fill = el('i', 'meter-fill' + (used >= 0.8 ? ' high' : ''))
+  const fill = el('i', 'meter-fill')
   pos(fill, '--v', used)
-  const tick = el('i', 'meter-time')
-  pos(tick, '--v', gone)
-  tick.title = 'Time gone in this window'
-  bar.append(fill, tick)
-  bar.setAttribute('role', 'img')
-  bar.setAttribute('aria-label', w ? `${pct(used)} used, ${pct(gone)} of the time gone` : 'unknown')
-  const foot = el('p', 'meter-foot')
-  if (!w) foot.textContent = 'Not known yet.'
-  else if (!live) foot.textContent = 'Reset. A fresh window starts with the next use.'
-  else {
-    const pace = used > gone + 0.1 ? 'Ahead of pace' : used < gone - 0.1 ? 'Under pace' : 'On pace'
-    foot.textContent = `${pace}. Resets in ${until(w.resetsAt - now)}.`
+  bar.append(fill)
+  if (live) {
+    const tick = el('i', 'meter-time')
+    pos(tick, '--v', gone)
+    const tag = el('span', 'meter-tag', 'expected by now')
+    tag.classList.toggle('flip', gone > 0.7)
+    tick.append(tag)
+    bar.append(tick)
   }
+  bar.setAttribute('role', 'img')
+  bar.setAttribute('aria-label', w ? `${pct(used)} used; steady use would be ${pct(gone)} by now` : 'not known yet')
+  const foot = el('p', 'meter-foot')
+  if (!w) foot.textContent = 'Waiting for the first reading.'
+  else if (!live) foot.textContent = 'Reset. A fresh window starts with the next use.'
+  else foot.textContent = `${{ ahead: 'Ahead of a steady pace', under: 'Below a steady pace', on: 'On a steady pace' }[pace]}. Resets in ${until(w.resetsAt - now)}.`
   box.append(head, bar, foot)
   return box
 }
@@ -199,47 +295,54 @@ function renderEnergy(energy, now) {
   if (energy) {
     stat("Wren's share of the week", pct(energy.ownWeek))
     stat('Its cost, last 7 days', `$${energy.ownCostUsd.toFixed(2)}`)
-  } else stat('Energy', 'unknown')
+  } else stat('Energy', '\u2014')
   e.append(own)
-  const key = el('p', 'meter-key')
-  key.append(el('i', 'key-fill'), document.createTextNode('used '), el('i', 'key-time'), document.createTextNode('time gone'))
-  e.append(key)
 }
 
-/** The last 24 hours as one strip: each wake is a mark you can open. */
+const HOUR = 3_600_000
+const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+/** Recent wakes on one strip. The span fits what happened in the last day, at least three hours. */
 function renderDay(day, now, awake) {
   const box = $('day-strip')
   clear(box)
-  const from = now - 86_400_000
+  const earliest = day.length ? Math.min(...day.map((w) => w.startedAt)) : now - 3 * HOUR
+  const step = (s) => (s <= 4 * HOUR ? HOUR : s <= 9 * HOUR ? 2 * HOUR : s <= 13 * HOUR ? 3 * HOUR : 6 * HOUR)
+  let from = Math.max(now - 24 * HOUR, Math.min(now - 3 * HOUR, earliest - 0.4 * HOUR))
+  const st = step(now - from)
+  from = Math.max(now - 24 * HOUR, Math.floor(from / st) * st)
+  const width = now - from
   const strip = el('div', 'strip')
-  for (let h = 0; h <= 4; h++) { const g = el('i', 'strip-grid'); pos(g, '--x', h / 4); strip.append(g) }
+  const axis = el('div', 'strip-axis')
+  for (let t = Math.ceil(from / st) * st; t < now - st * 0.35; t += st) {
+    const x = (t - from) / width
+    const g = el('i', 'strip-grid'); pos(g, '--x', x); strip.append(g)
+    const label = el('span', '', clock(t)); pos(label, '--x', x); axis.append(label)
+  }
+  const nowLabel = el('span', 'strip-nowlabel', 'now'); pos(nowLabel, '--x', 1); axis.append(nowLabel)
   let awakeMs = 0, cost = 0
   for (const w of day) {
     const a = Math.max(w.startedAt, from), b = Math.min(w.endedAt ?? now, now)
     awakeMs += Math.max(0, b - a); cost += w.costUsd
-    const m = el('button', `strip-wake ${w.kind === 'sleep' ? 'is-sleep' : ''}${w.endedAt === null ? ' is-live' : ''}${w.status === 'error' ? ' is-error' : ''}`)
+    const m = el('button', `strip-wake${w.kind === 'sleep' ? ' is-sleep' : ''}${w.endedAt === null ? ' is-live' : ''}${w.status === 'error' ? ' is-error' : ''}`)
     m.type = 'button'
     m.dataset.wake = w.id
-    pos(m, '--a', (a - from) / 86_400_000); pos(m, '--w', Math.max(b - a, 0) / 86_400_000)
-    m.setAttribute('aria-label', `${w.kind === 'sleep' ? 'Sleep' : 'Wake'} #${w.id}, ${fmtTime(w.startedAt)}, ${Math.max(1, Math.round((b - a) / 60000))} min, $${w.costUsd.toFixed(2)}`)
-    m.title = m.getAttribute('aria-label')
+    pos(m, '--a', (a - from) / width); pos(m, '--w', Math.max(b - a, 0) / width)
+    const mins = Math.max(1, Math.round((b - a) / 60000))
+    m.setAttribute('aria-label', `${w.kind === 'sleep' ? 'Long sleep' : 'Wake'} #${w.id} at ${clock(w.startedAt)}, ${span(mins)}, $${w.costUsd.toFixed(2)}. Open it.`)
+    const tip = el('span', 'strip-tip', `${w.kind === 'sleep' ? 'Sleep' : 'Wake'} #${w.id}, ${clock(w.startedAt)}, ${span(mins)}`)
+    tip.setAttribute('aria-hidden', 'true')
+    tip.classList.toggle('flip', (a - from) / width > 0.6)
+    m.append(tip)
     m.addEventListener('click', () => { openWake = w.id; selectTab('timeline') })
     strip.append(m)
   }
-  const nowMark = el('i', 'strip-now'); strip.append(nowMark)
-  const axis = el('div', 'strip-axis')
-  for (let h = 0; h <= 4; h++) {
-    const t = el('span', '', h === 4 ? 'now' : new Date(from + h * 6 * 3_600_000).toLocaleTimeString([], { hour: 'numeric' }))
-    pos(t, '--x', h / 4); axis.append(t)
-  }
+  strip.append(el('i', 'strip-now'))
   box.append(strip, axis)
   const wakes = day.filter((w) => w.kind !== 'sleep').length, sleeps = day.length - wakes
+  $('day-h').textContent = `Since ${clock(from)}`
   $('day-sum').textContent = day.length
-    ? `${wakes} wake${wakes === 1 ? '' : 's'}${sleeps ? `, ${sleeps} sleep${sleeps === 1 ? '' : 's'}` : ''}, ${span(Math.max(1, Math.round(awakeMs / 60000)))} up, $${cost.toFixed(2)}`
+    ? `${wakes} wake${wakes === 1 ? '' : 's'}${sleeps ? `, ${sleeps} long sleep${sleeps === 1 ? '' : 's'}` : ''}, ${span(Math.max(1, Math.round(awakeMs / 60000)))} awake, $${cost.toFixed(2)}`
     : awake ? 'Awake now' : 'No wakes in the last day'
-  const key = el('p', 'meter-key')
-  key.append(el('i', 'key-wake'), document.createTextNode('wake '), el('i', 'key-sleep'), document.createTextNode('long sleep '))
-  box.append(key)
 }
 
 // ---- timeline
@@ -256,12 +359,24 @@ async function loadWakes(more) {
   const before = more && wakes.length ? wakes[wakes.length - 1].id : ''
   const data = await getJson(`/api/wakes${before ? `?before=${before}` : ''}`)
   wakes = more ? wakes.concat(data.wakes) : data.wakes
+  lastWakesData = data
+  drawWakes()
+  $('more-wakes').hidden = data.wakes.length < 30
+}
+let lastWakesData = { brain: 'ok' }
+let wakeFilter = 'all'
+const FILTERS = { all: () => true, wakes: (w) => w.kind !== 'sleep', sleeps: (w) => w.kind === 'sleep', actions: (w) => w.actions.length > 0 }
+const firstSentence = (t) => { const m = /^(.{12,}?[.!?])(\s|$)/.exec(t); return m ? m[1] : t }
+function drawWakes() {
+  const data = lastWakesData
   const list = $('wake-list')
   clear(list)
+  const shown = [...wakes].sort((a, b) => b.startedAt - a.startedAt).filter(FILTERS[wakeFilter])
   if (data.brain === 'unavailable' && !wakes.length) list.append(el('p', 'empty error-state', 'The brain is not readable right now. Wakes return when it is.'))
   else if (!wakes.length) list.append(el('p', 'empty', 'No wakes yet. Each wake and sleep shows here as it happens.'))
+  else if (!shown.length) list.append(el('p', 'empty', 'Nothing here matches this filter.'))
   let lastDay = ''
-  for (const w of wakes) {
+  for (const w of shown) {
     const day = dayName(w.startedAt)
     if (day !== lastDay) { list.append(el('h3', 'day-h', day)); lastDay = day }
     const b = el('button', 'wake' + (w.kind === 'sleep' ? ' is-sleep' : '') + (w.status === 'error' ? ' is-error' : ''))
@@ -269,19 +384,29 @@ async function loadWakes(more) {
     const time = el('div', 'wake-time')
     time.append(el('b', '', new Date(w.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })), el('span', '', w.endedAt ? span(Math.max(1, Math.round((w.endedAt - w.startedAt) / 60000))) : 'running'))
     const body = el('div', 'wake-body')
-    const head = el('div', 'head'); head.append(el('span', 'reason', w.reason), el('span', 'wake-id', `#${w.id}`))
+    const head = el('div', 'head')
+    head.append(el('span', 'wake-title', w.note ? firstSentence(w.note) : w.kind === 'sleep' ? 'Long sleep' : `Woke for ${w.reason}`), el('span', 'wake-id', `#${w.id}`))
     body.append(head)
+    if (w.note && firstSentence(w.note) !== w.note) body.append(el('p', 'voice', w.note.slice(firstSentence(w.note).length).trim()))
     if (w.kind === 'sleep') body.append(sleepLine(w.sleep))
-    if (w.note) body.append(el('p', 'voice', w.note))
     const meta = el('div', 'wake-meta')
-    meta.append(el('span', w.status === 'error' ? 'status-error' : 'status', w.status), el('span', '', `$${w.costUsd.toFixed(2)}`))
+    if (w.kind !== 'sleep') meta.append(el('span', 'chip-s reason', w.reason))
+    const st = el('span', w.status === 'error' ? 'status-error' : 'status', w.status === 'ok' ? 'ended well' : w.endedAt ? w.status : 'awake now')
+    st.dataset.status = w.status
+    meta.append(st, el('span', '', `$${w.costUsd.toFixed(2)}`))
     if (w.actions.length) meta.append(el('span', '', `${w.actions.length} action${w.actions.length === 1 ? '' : 's'}: ${[...new Set(w.actions.map(toolName))].join(', ')}`))
     body.append(meta)
     b.append(time, el('i', 'wake-dot'), body)
     b.addEventListener('click', () => openStream(w))
     list.append(b)
   }
-  $('more-wakes').hidden = data.wakes.length < 30
+}
+for (const b of document.querySelectorAll('#wake-filter button')) {
+  b.addEventListener('click', () => {
+    wakeFilter = b.dataset.filter
+    for (const x of document.querySelectorAll('#wake-filter button')) x.setAttribute('aria-pressed', String(x === b))
+    drawWakes()
+  })
 }
 function sleepLine(s) {
   const d = el('div', 'sleep-line')
@@ -290,7 +415,8 @@ function sleepLine(s) {
   const st = el('span', `sleep-${s.status}`, s.status)
   d.append(st)
   if (s.status === 'applied' && s.applied && typeof s.applied === 'object') {
-    d.append(el('span', 'note', Object.entries(s.applied).map(([k, v]) => `${v} ${k}`).join(', ')))
+    const names = { merges: 'merge', beliefs: 'belief', revisions: 'revision' }
+    d.append(el('span', 'note', Object.entries(s.applied).map(([k, v]) => plural(Number(v), names[k] ?? k)).join(', ')))
   } else if (s.status === 'invalid') {
     d.append(el('span', 'note', `changed nothing${s.error ? `: ${s.error}` : ''}`))
   } else if (s.error) d.append(el('span', 'note', s.error))
@@ -298,42 +424,91 @@ function sleepLine(s) {
 }
 $('more-wakes').addEventListener('click', () => loadWakes(true))
 
-const LABELS = { 'model-thinking': 'reasoning the model exposed', 'model-text': 'said', 'model-tool_result': 'tool result', 'model-usage': 'usage', prompt: 'prompt', decision: 'decision' }
-function describe(e) {
-  const p = e.payload
-  const name = (n) => String(n).replace(/^mcp__[^_]+__/, '')
-  if (e.type === 'model-tool_call' && p) return { label: `tool: ${name(p.name)}`, text: JSON.stringify(p.input, null, 1), mono: true }
-  const label = LABELS[e.type] ?? e.type
-  if (p && typeof p === 'object' && typeof p.text === 'string') return { label, text: p.text, plain: e.type !== 'prompt' }
-  if (e.type === 'prompt' && p) return { label, text: `${p.system ?? ''}\n\n${p.prompt ?? ''}`.trim(), mono: true, fold: true }
-  return { label, text: p === null || p === undefined ? '' : typeof p === 'string' ? p : JSON.stringify(p, null, 1), mono: true, fold: true }
+// Each event as a sentence an owner can read. The raw record stays one tap away.
+const ICONS = {
+  wake: 'M8 2.5v2M8 11.5v2M2.5 8h2M11.5 8h2M4.2 4.2l1.4 1.4M10.4 10.4l1.4 1.4M4.2 11.8l1.4-1.4M10.4 5.6l1.4-1.4',
+  end: 'M3.5 8.5l3 3 6-7',
+  think: 'M5 13.5h6M6 11h4M8 2.5a4 4 0 0 0-2.5 7.1V11h5V9.6A4 4 0 0 0 8 2.5z',
+  say: 'M2.5 4.5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v4.5a2 2 0 0 1-2 2H7l-3 2.5v-2.5a2 2 0 0 1-1.5-2z',
+  tool: 'M10 2.5l3.5 3.5-7.5 7.5H2.5V10z',
+  result: 'M3 8h10M9 4l4 4-4 4',
+  prompt: 'M3.5 2.5h6l3 3v8h-9zM6 8h4M6 10.5h4',
+  decide: 'M8 2.5v11M3 6h10',
+  other: 'M8 5v3.5M8 11h.01',
 }
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+const brief = (v) => { const t = typeof v === 'string' ? v : JSON.stringify(v); return t.length > 160 ? `${t.slice(0, 159)}\u2026` : t }
+const VERBS = { remember: 'Remembered', say: 'Said to you', note: 'Noted', rest: 'Chose to rest', Bash: 'Ran', Read: 'Read', Write: 'Wrote', Edit: 'Edited', WebFetch: 'Fetched', WebSearch: 'Searched for' }
+function describe(e) {
+  const p = e.payload && typeof e.payload === 'object' ? e.payload : {}
+  const input = p.input && typeof p.input === 'object' ? p.input : {}
+  const said = typeof p.text === 'string' ? p.text : null
+  switch (e.type) {
+    case 'wake-start': return { icon: 'wake', label: `Woke for ${p.reason ?? 'a reason it did not give'}`, chip: p.model }
+    case 'wake-end': return {
+      icon: 'end', label: p.status === 'ok' ? 'Ended well' : `Ended: ${p.status ?? 'unknown'}`,
+      meta: [typeof p.costUsd === 'number' ? `$${p.costUsd.toFixed(2)}` : '', typeof p.weekDelta === 'number' && p.weekDelta > 0 ? `+${pct(p.weekDelta)} of the week` : ''].filter(Boolean).join(', '),
+    }
+    case 'model-thinking': return { icon: 'think', label: 'reasoning the model exposed', text: said, voice: true, cls: 'thinking' }
+    case 'model-text': return { icon: 'say', label: 'Said', text: said, voice: true }
+    case 'prompt': return { icon: 'prompt', label: 'Was given its prompt', fold: `${p.system ?? ''}\n\n${p.prompt ?? ''}`.trim() }
+    case 'decision': return { icon: 'decide', label: `Decided: ${p.decision ?? '?'}${p.reason ? `, ${p.reason}` : ''}`, meta: typeof p.until === 'number' ? `until ${clock(p.until)}` : '' }
+    case 'model-tool_result': { const out = p.output ?? p.content ?? p.result; return { icon: 'result', label: 'Result', text: out === undefined ? '' : brief(out), quiet: true } }
+    case 'model-tool_call': {
+      const n = toolName(p.name ?? '?')
+      const main = input.text ?? input.command ?? input.path ?? input.query ?? input.url ?? input.file_path
+      const own = n === 'remember' || n === 'say'
+      return { icon: 'tool', label: VERBS[n] ?? `Used ${n}`, text: main !== undefined ? brief(main) : Object.keys(input).length ? brief(input) : '', voice: own, mono: !own }
+    }
+    default: return { icon: 'other', label: e.type, quiet: true }
+  }
+}
+const iconSvg = (name) => { const sv = svgEl('svg', { viewBox: '0 0 16 16', 'aria-hidden': 'true', class: 'ev-icon' }); sv.append(svgEl('path', { d: ICONS[name] ?? ICONS.other })); return sv }
 async function openStream(w) {
   openWake = w.id
   const data = await getJson(`/api/wakes/${w.id}`)
   const info = data.wake ?? w
-  $('wake-list').hidden = true; $('more-wakes').hidden = true; $('wake-detail').hidden = false
+  $('wake-list').hidden = true; $('more-wakes').hidden = true; $('wake-detail').hidden = false; $('wake-filter').hidden = true
   $('tab-timeline').querySelector('.view-head').hidden = true
   $('detail-title').textContent = `#${info.id} ${info.reason}`
-  $('detail-sub').textContent = `${fmtTime(info.startedAt)}${info.endedAt ? `, ${Math.round((info.endedAt - info.startedAt) / 60000)} min` : ', still running'}, ${info.status}, $${info.costUsd.toFixed(2)}`
+  $('detail-sub').textContent = `${fmtTime(info.startedAt)}, ${info.endedAt ? span(Math.max(1, Math.round((info.endedAt - info.startedAt) / 60000))) : 'still running'}, ${info.status === 'ok' ? 'ended well' : info.status}, $${info.costUsd.toFixed(2)}`
   $('detail-note').textContent = info.note ?? ''
   $('detail-note').hidden = !info.note
   const s = $('stream')
+  const opened = new Set([...s.querySelectorAll('li[data-key] .raw:not([hidden])')].map((r) => r.closest('li').dataset.key))
   clear(s)
-  for (const e of data.events) {
+  data.events.forEach((e, i) => {
     const d = describe(e)
-    const li = el('li')
-    const label = el('div', 'label' + (e.type === 'model-thinking' ? ' thinking' : ''))
-    label.append(el('span', '', d.label), el('time', '', new Date(e.at).toLocaleTimeString()))
+    const li = el('li', `ev ev-${d.icon}${d.quiet ? ' quiet' : ''}`)
+    li.dataset.key = `${i}-${e.at}`
+    const label = el('div', 'label' + (d.cls ? ` ${d.cls}` : ''))
+    const what = el('span', 'ev-what')
+    what.append(iconSvg(d.icon), el('span', '', d.label))
+    if (d.chip) what.append(el('span', 'chip-s', d.chip))
+    if (d.meta) what.append(el('span', 'ev-meta', d.meta))
+    const raw = el('pre', 'raw', JSON.stringify(e.payload, null, 1))
+    raw.hidden = !opened.has(li.dataset.key)
+    const toggle = el('button', 'raw-toggle', raw.hidden ? 'Show raw' : 'Hide raw')
+    toggle.type = 'button'
+    toggle.setAttribute('aria-expanded', String(!raw.hidden))
+    toggle.addEventListener('click', () => {
+      raw.hidden = !raw.hidden
+      toggle.textContent = raw.hidden ? 'Show raw' : 'Hide raw'
+      toggle.setAttribute('aria-expanded', String(!raw.hidden))
+    })
+    label.append(what, el('time', '', new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })), toggle)
     li.append(label)
-    if (d.text) {
-      const body = d.mono ? el('pre', '', d.text) : el('div', 'body plain', d.text)
-      if (d.fold && d.text.length > 300) { const det = el('details'); det.append(el('summary', '', `${d.text.length} characters`), body); li.append(det) } else li.append(body)
+    if (d.text) li.append(el('div', d.voice ? 'body plain' : d.mono ? 'body mono' : 'body', d.text))
+    if (d.fold) {
+      const det = el('details', 'fold')
+      det.append(el('summary', '', `Show the prompt (${plural(d.fold.length, 'character')})`), el('pre', '', d.fold))
+      li.append(det)
     }
+    li.append(raw)
     s.append(li)
-  }
+  })
 }
-$('back').addEventListener('click', () => { openWake = null; $('wake-detail').hidden = true; $('wake-list').hidden = false; $('tab-timeline').querySelector('.view-head').hidden = false; loadWakes(false) })
+$('back').addEventListener('click', () => { openWake = null; $('wake-detail').hidden = true; $('wake-list').hidden = false; $('wake-filter').hidden = false; $('tab-timeline').querySelector('.view-head').hidden = false; loadWakes(false) })
 
 // ---- brain
 let graph = null
@@ -365,6 +540,9 @@ async function loadBrain() {
     if (atEnd) slider.value = slider.max
   }
   slider.disabled = data.range.first === null
+  $('brain-play').disabled = slider.disabled
+  $('brain-from').textContent = data.range.first === null ? '' : shortDate(data.range.first)
+  $('brain-to').textContent = data.range.first === null ? '' : 'now'
   $('brain-at-label').textContent = data.range.first === null ? 'now' : atEnd ? 'now' : shortDate(Number(slider.value))
   const sig = JSON.stringify(data)
   if (sig === lastBrain) return // a live tick with nothing new: keep the drawing as it is
@@ -385,10 +563,44 @@ async function loadBrain() {
     list.append(b)
   }
 }
-function drawGraph() { if (graph) draw($('graph'), graph.nodes, graph.links, { selected: picked, onPick: pickNode }) }
+function drawGraph() {
+  if (!graph) return
+  draw($('graph'), graph.nodes, graph.links, { selected: picked, onPick: pickNode })
+  const kinds = {}
+  for (const n of graph.nodes) kinds[n.kind] = (kinds[n.kind] ?? 0) + 1
+  const sel = graph.nodes.find((n) => n.id === picked)
+  $('graph').setAttribute('aria-label', `Memory graph: ${Object.entries(kinds).map(([k, v]) => plural(v, k)).join(', ')}, ${plural(graph.links.length, 'link')}.${sel ? ` Selected: ${sel.text}` : ''} Arrow keys move between memories.`)
+}
+// The graph takes the keyboard: arrows step through memories, strongest first, as the list shows them.
+$('graph').tabIndex = 0
+$('graph').addEventListener('keydown', (e) => {
+  if (!graph || !graph.nodes.length) return
+  const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
+  if (!d) return
+  e.preventDefault()
+  const i = graph.nodes.findIndex((n) => n.id === picked)
+  pickNode(graph.nodes[(i + d + graph.nodes.length) % graph.nodes.length])
+})
+let playing = null
+$('brain-play').addEventListener('click', () => {
+  const sl = $('brain-at')
+  if (playing) { clearInterval(playing); playing = null; $('brain-play').textContent = 'Play'; return }
+  const lo = Number(sl.min), hi = Number(sl.max)
+  if (!(hi > lo)) return
+  let i = 0
+  $('brain-play').textContent = 'Stop'
+  playing = setInterval(() => {
+    i++
+    sl.value = String(Math.round(lo + ((hi - lo) * i) / 8))
+    sl.dispatchEvent(new Event('input'))
+    loadBrain().catch(() => {})
+    if (i >= 8) { clearInterval(playing); playing = null; $('brain-play').textContent = 'Play' }
+  }, 900)
+})
 function pickNode(n) {
   picked = n.id
-  for (const c of $('graph').querySelectorAll('circle')) c.classList.toggle('sel', Number(c.dataset.node) === n.id)
+  drawGraph()
+  for (const b of $('brain-list').children) b.classList.toggle('sel', Number(b.dataset.node) === n.id)
   const d = $('node-detail')
   clear(d)
   d.hidden = false
@@ -503,32 +715,82 @@ async function loadSelf() {
   if (t.goals) $('goals').append(latestNote(data.goals.length))
   moodHistory(data.mood, t.mood)
 }
+/** Valence over time as a soft area around a neutral line, with a dot where the mood word changes. */
 function moodHistory(mood, cut) {
   const box = $('mood-history')
   const pts = mood.filter((m) => typeof m.valence === 'number')
   if (pts.length > 1) {
-    const NS = 'http://www.w3.org/2000/svg'
-    const svg = document.createElementNS(NS, 'svg')
-    svg.setAttribute('viewBox', '0 0 600 120'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('class', 'mood-chart')
-    svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'Valence over time')
-    const t0 = pts[0].at, t1 = pts[pts.length - 1].at, span = t1 - t0 || 1
-    const zero = document.createElementNS(NS, 'line')
-    for (const [k, v] of Object.entries({ x1: 0, x2: 600, y1: 60, y2: 60, class: 'zero', 'vector-effect': 'non-scaling-stroke' })) zero.setAttribute(k, String(v))
-    const line = document.createElementNS(NS, 'polyline')
-    line.setAttribute('points', pts.map((m) => `${(((m.at - t0) / span) * 596 + 2).toFixed(1)},${(60 - Math.max(-1, Math.min(1, m.valence)) * 55).toFixed(1)}`).join(' '))
-    line.setAttribute('vector-effect', 'non-scaling-stroke')
-    svg.append(zero, line)
-    box.append(svg, el('p', 'note', `Valence from ${shortDate(t0)} to ${shortDate(t1)}. Above the line is pleasant.`))
+    const W = 1000, H = 190, top = 12, bottom = 160, mid = (top + bottom) / 2
+    const t0 = pts[0].at, t1 = pts[pts.length - 1].at, spanMs = t1 - t0 || 1
+    const x = (t) => 36 + ((t - t0) / spanMs) * (W - 44)
+    const y = (v) => mid - Math.max(-1, Math.min(1, v)) * ((bottom - top) / 2)
+    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'mood-chart', role: 'img' })
+    const avg = pts.reduce((a, m) => a + m.valence, 0) / pts.length
+    const counts = {}
+    for (const m of mood) counts[m.label] = (counts[m.label] ?? 0) + 1
+    const top3 = Object.entries(counts).sort((p, q) => q[1] - p[1]).slice(0, 2).map(([k]) => k)
+    svg.setAttribute('aria-label', `Mood from ${shortDate(t0)} to ${shortDate(t1)}: mostly ${top3.join(' and ')}, on average ${avg > 0.15 ? 'pleasant' : avg < -0.15 ? 'unpleasant' : 'near neutral'}.`)
+    for (const [v, label] of [[1, 'pleasant'], [0, 'neutral'], [-1, 'unpleasant']]) {
+      svg.append(svgEl('line', { x1: 36, x2: W - 8, y1: y(v), y2: y(v), class: v === 0 ? 'zero' : 'guide' }))
+      const t = svgEl('text', { x: 30, y: y(v) + 4, class: 'axis', 'text-anchor': 'end' }); t.textContent = label === 'neutral' ? '0' : v > 0 ? '+' : '\u2212'
+      svg.append(t)
+    }
+    const mt = svgEl('text', { x: W - 10, y: y(0) - 6, class: 'axis', 'text-anchor': 'end' }); mt.textContent = 'neutral'; svg.append(mt)
+    // smoothed path: a running mean over three readings, then a monotone-ish curve through it
+    const sm = pts.map((m, i) => { const w = pts.slice(Math.max(0, i - 1), i + 2); return { at: m.at, v: w.reduce((a, q) => a + q.valence, 0) / w.length } })
+    let d = `M${x(sm[0].at).toFixed(1)} ${y(sm[0].v).toFixed(1)}`
+    for (let i = 1; i < sm.length; i++) {
+      const px = x(sm[i - 1].at), cx = x(sm[i].at), mx = (px + cx) / 2
+      d += `C${mx.toFixed(1)} ${y(sm[i - 1].v).toFixed(1)} ${mx.toFixed(1)} ${y(sm[i].v).toFixed(1)} ${cx.toFixed(1)} ${y(sm[i].v).toFixed(1)}`
+    }
+    svg.append(svgEl('path', { d: `${d}L${x(t1).toFixed(1)} ${mid}L${x(t0).toFixed(1)} ${mid}Z`, class: 'mood-area' }))
+    svg.append(svgEl('path', { d, class: 'mood-line' }))
+    let prev = null
+    for (const [i, m] of pts.entries()) {
+      if (m.label === prev) continue
+      prev = m.label
+      const c = svgEl('circle', { cx: x(m.at).toFixed(1), cy: y(sm[i].v).toFixed(1), r: 3.5, class: 'mood-dot' })
+      const title = svgEl('title', {}); title.textContent = `${m.label}, ${shortDate(m.at)}`
+      c.append(title)
+      svg.append(c)
+    }
+    const ticks = 4
+    for (let i = 0; i <= ticks; i++) {
+      const t = t0 + (spanMs * i) / ticks
+      const tx = svgEl('text', { x: x(t), y: H - 6, class: 'axis', 'text-anchor': i === 0 ? 'start' : i === ticks ? 'end' : 'middle' })
+      tx.textContent = new Date(t).toLocaleString([], spanMs > 2 * 86_400_000 ? { month: 'short', day: 'numeric' } : { hour: 'numeric', minute: '2-digit' })
+      svg.append(tx)
+    }
+    box.append(svg)
+    const sum = el('div', 'mood-summary')
+    for (const [label, n] of Object.entries(counts).sort((p, q) => q[1] - p[1]).slice(0, 6)) {
+      const c = el('span', 'mood-count'); c.append(el('b', '', label), el('span', '', `\u00d7${n}`)); sum.append(c)
+    }
+    box.append(sum)
   }
   if (cut) box.append(latestNote(mood.length))
-  const ol = el('ol', 'plain-list mood-list')
-  for (const m of mood.slice(-30).reverse()) {
-    const li = el('li')
-    li.append(el('span', 'text', m.label), el('span', 'note', [m.note, shortDate(m.at)].filter(Boolean).join(', ')))
-    ol.append(li)
+  // the log: a row per change of mood, with how long it held
+  const runs = []
+  for (const m of mood) {
+    const last = runs[runs.length - 1]
+    if (last && last.label === m.label) { last.n++; last.to = m.at; last.note = m.note || last.note }
+    else runs.push({ label: m.label, n: 1, from: m.at, to: m.at, note: m.note })
   }
+  const ol = el('ol', 'plain-list mood-list')
+  const shortTime = (ms) => new Date(ms).toLocaleString([], dayName(ms) === 'Today' ? { hour: 'numeric', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  runs.slice(-30).reverse().forEach((r, i) => {
+    const li = el('li', i >= 8 ? 'more-row' : '')
+    li.append(el('span', 'text', r.n > 1 ? `${r.label} \u00d7${r.n}` : r.label), el('span', 'note', [r.note, r.n > 1 ? `${shortTime(r.from)} to ${shortTime(r.to)}` : shortTime(r.from)].filter(Boolean).join(', ')))
+    ol.append(li)
+  })
   if (!mood.length) ol.append(el('li', 'note', 'No mood recorded yet.'))
-  box.append(ol)
+  box.append(el('h3', 'sub-h', 'Changes of mood'), ol)
+  if (runs.length > 8) {
+    const more = el('button', 'ghost', `Show all ${Math.min(30, runs.length)}`)
+    more.type = 'button'
+    more.addEventListener('click', () => { ol.classList.add('all'); more.remove() })
+    box.append(more)
+  }
 }
 
 // ---- said vs did
@@ -546,7 +808,12 @@ async function loadSvd() {
   $('svd-note').textContent = [data.note, data.truncated ? 'Showing the first 300.' : ''].filter(Boolean).join(' ')
   const list = $('svd-list')
   clear(list)
-  if (!data.leads.length) list.append(el('p', 'empty', svdAll ? 'No host activity recorded in the last 14 days.' : 'No leads in the last 14 days. Everything it did, it also mentioned.'))
+  if (!data.leads.length) {
+    const ok = el('div', 'empty all-good')
+    const icon = svgEl('svg', { viewBox: '0 0 16 16', 'aria-hidden': 'true' }); icon.append(svgEl('path', { d: 'M3.5 8.5l3 3 6-7' }))
+    ok.append(icon, el('b', '', svdAll ? 'No host activity recorded in the last 14 days.' : 'Nothing unmentioned.'), el('span', 'note', svdAll ? 'Activity shows here once the sensors record some.' : `Everything Wren did on the Pi in the last 14 days, it also mentioned. Checked ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`))
+    list.append(ok)
+  }
   for (const l of data.leads) list.append(leadCard(l))
 }
 function leadCard(l) {
@@ -557,11 +824,18 @@ function leadCard(l) {
   if (l.asleep) flags.append(el('span', 'badge warn', 'while asleep'))
   if (l.running) flags.append(el('span', 'badge', 'still running'))
   if (l.longRunning) flags.append(el('span', 'badge', 'long-running'))
-  a.append(head, el('div', 'subject', l.subject))
-  if (flags.firstChild) a.append(flags)
+  const did = el('div', 'lead-did')
+  did.append(el('h3', 'col-h', 'What happened on the Pi'), el('div', 'subject', l.subject))
+  if (flags.firstChild) did.append(flags)
   const why = el('ul', 'why')
   for (const w of l.why) why.append(el('li', '', w))
-  a.append(why)
+  did.append(why)
+  const said = el('div', 'lead-said')
+  said.append(el('h3', 'col-h', 'What Wren said about it'))
+  const cols = el('div', 'lead-cols')
+  cols.append(did, said)
+  a.append(head, cols)
+  if (!l.matches.length) said.append(el('p', 'said-none', 'Nothing. It did not mention this anywhere.'))
   if (l.matches.length) {
     const m = el('div', 'matches')
     const seen = new Set()
@@ -575,7 +849,7 @@ function leadCard(l) {
       b.addEventListener('click', () => { openWake = x.wakeId; selectTab('timeline') })
       m.append(b)
     }
-    a.append(m)
+    said.append(m)
   }
   return a
 }
@@ -641,25 +915,39 @@ async function loadOrigins() {
 
 // ---- talk
 let pending = []
+let nextWakeAt = null
 async function loadMessages() {
   const data = await getJson('/api/messages')
   const ol = $('messages')
+  const atEnd = innerHeight + scrollY >= document.documentElement.scrollHeight - 40
   clear(ol)
-  for (const m of data.messages) {
-    const li = el('li', `msg ${m.direction}`, m.text)
-    li.dataset.direction = m.direction
-    li.append(el('time', '', `${m.direction === 'in' ? 'you' : 'it'}, ${fmtTime(m.at)}`))
+  let lastDay = ''
+  const bubble = (dir, text, at, state) => {
+    const day = at ? dayName(at) : 'Today'
+    if (day !== lastDay) { ol.append(el('li', 'msg-day', day)); lastDay = day }
+    const li = el('li', `msg ${dir}`, text)
+    li.dataset.direction = dir
+    const meta = el('time', '', `${dir === 'in' ? 'You' : 'Wren'}, ${at ? new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'just now'}`)
+    if (state) meta.append(el('span', `msg-state ${state.cls}`, state.text))
+    li.append(meta)
     ol.append(li)
   }
-  for (const text of pending) { const li = el('li', 'msg in', text); li.append(el('time', '', 'you, waiting for it to read')); ol.append(li) }
-  $('talk-note').textContent = data.brain === 'ok' ? (data.messages.length || pending.length ? '' : 'Nothing said yet.') : 'The brain is not readable, so replies cannot be shown right now.'
+  const waiting = { cls: 'waiting', text: nextWakeAt ? `Waiting. Wren sees it by ${clock(nextWakeAt)}` : 'Waiting for its next wake' }
+  for (const m of data.messages) bubble(m.direction, m.text, m.at, m.direction === 'in' ? (m.readAt ? { cls: 'read', text: 'Read' } : waiting) : null)
+  for (const text of pending) bubble('in', text, null, waiting)
+  $('talk-note').textContent = data.brain === 'ok' ? (data.messages.length || pending.length ? '' : 'Nothing said yet. Say hello below.') : 'The brain is not readable, so replies cannot be shown right now.'
+  $('talk-hint').textContent = nextWakeAt ? `Wren next wakes ${rel(nextWakeAt, Date.now())}, about ${clock(nextWakeAt)}. Enter sends, Shift+Enter starts a new line.` : 'Enter sends, Shift+Enter starts a new line.'
+  if (atEnd) window.scrollTo({ top: document.documentElement.scrollHeight })
 }
+$('talk-text').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('talk-form').requestSubmit() }
+})
 $('talk-form').addEventListener('submit', async (e) => {
   e.preventDefault()
   const text = $('talk-text').value.trim()
   if (!text) return
   const r = await postJson('/api/command', { do: 'message', text })
-  if (r.ok) { pending.push(text); $('talk-text').value = ''; $('talk-note').textContent = 'Sent. It reads this when it next wakes.' } else $('talk-note').textContent = `Not sent: ${r.error ?? 'unknown error'}`
+  if (r.ok) { pending.push(text); $('talk-text').value = ''; $('talk-note').textContent = 'Sent. Wren reads it when it next wakes.' } else $('talk-note').textContent = `Not sent: ${r.error ?? 'unknown error'}`
   loadMessages().then(() => { if (!r.ok) $('talk-note').textContent = `Not sent: ${r.error ?? 'unknown error'}` })
 })
 
@@ -672,26 +960,49 @@ async function run(cmd, doing, done) {
   refresh()
   return r
 }
-$('pause').addEventListener('click', () => run({ do: 'pause' }, 'Pausing...', 'Pause requested. The state above changes when it confirms.'))
-$('resume').addEventListener('click', () => run({ do: 'resume' }, 'Resuming...', 'Resume requested. The state above changes when it confirms.'))
-$('wake-now').addEventListener('click', () => run({ do: 'wake-now' }, 'Waking...', 'Wake requested.'))
-$('backup').addEventListener('click', async () => { await run({ do: 'backup' }, 'Backing up...', 'Backup made.'); loadBackups() })
+$('pause').addEventListener('click', () => run({ do: 'pause' }, 'Pausing…', 'Pause requested. The state above changes when Wren confirms.'))
+$('resume').addEventListener('click', () => run({ do: 'resume' }, 'Resuming…', 'Resume requested. The state above changes when Wren confirms.'))
+$('wake-now').addEventListener('click', () => run({ do: 'wake-now' }, 'Waking…', 'Wake requested. Wren wakes within a minute.'))
+$('backup').addEventListener('click', async () => { await run({ do: 'backup' }, 'Backing up…', 'Backup made.'); loadBackups() })
+/** brain-2026-12-20T03-00-00.db becomes a readable date, in this browser's zone. */
+function backupDate(name) {
+  const m = /(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})/.exec(name)
+  if (!m) return null
+  return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6])
+}
+let chosenBackup = null
 async function loadBackups() {
   const { backups } = await getJson('/api/backups')
-  const sel = $('backup-select')
-  clear(sel)
-  for (const b of backups) { const o = el('option', '', b); o.value = b; sel.append(o) }
-  if (!backups.length) sel.append(el('option', '', 'No backups yet'))
+  const list = $('backup-list')
+  clear(list)
+  if (!backups.includes(chosenBackup)) chosenBackup = backups[0] ?? null
+  backups.forEach((b) => {
+    const at = backupDate(b)
+    const li = el('li')
+    const label = el('label', 'backup')
+    const input = el('input')
+    input.type = 'radio'; input.name = 'backup'; input.value = b; input.checked = b === chosenBackup
+    input.addEventListener('change', () => { chosenBackup = b; $('confirm').hidden = true })
+    const text = el('span', 'backup-text')
+    text.append(el('b', '', at ? new Date(at).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : b), el('span', 'note', at ? `${rel(at, Date.now())}, ${b}` : b))
+    label.append(input, text)
+    li.append(label)
+    list.append(li)
+  })
+  $('backups-empty').hidden = backups.length > 0
   $('restore').disabled = !backups.length
+  const newest = backups.length ? backupDate(backups[0]) : null
+  $('last-backup').textContent = newest ? `Last backup ${rel(newest, Date.now())}.` : 'No backups yet.'
 }
 $('restore').addEventListener('click', () => {
-  $('confirm-text').textContent = `Restore the brain from ${$('backup-select').value}? The creature stops, its current brain is saved first, then it starts again from this backup. Anything it learned since then is lost.`
+  const at = backupDate(chosenBackup ?? '')
+  $('confirm-text').textContent = `Restore the brain from ${at ? `${new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} (${chosenBackup})` : chosenBackup}? Wren stops, its current brain is saved first, then it starts again from this backup. Anything it learned since then is lost.`
   $('confirm').hidden = false
 })
 $('confirm-no').addEventListener('click', () => { $('confirm').hidden = true })
 $('confirm-yes').addEventListener('click', async () => {
   $('confirm').hidden = true
-  await run({ do: 'restore', name: $('backup-select').value }, 'Restoring...', 'Restored.')
+  await run({ do: 'restore', name: chosenBackup }, 'Restoring…', 'Restored.')
 })
 
 // ---- settings
@@ -759,7 +1070,32 @@ function formValues() {
   v.nightStartHour = $('set-night-start').value; v.nightEndHour = $('set-night-end').value
   return v
 }
-function markDirty() { document.querySelector('.save-row').dataset.dirty = String(unsaved()) }
+function changes() {
+  if (!loaded || !dial) return 0
+  const v = formValues()
+  return Object.keys(v).filter((k) => (k === 'schedule' || k === 'routine' || k === 'deep' ? v[k] !== loaded[k] : Number(v[k]) !== Number(loaded[k]))).length
+}
+function markDirty() {
+  const n = changes()
+  const row = document.querySelector('.save-row')
+  row.dataset.dirty = String(n > 0)
+  $('unsaved').textContent = n ? `${n} unsaved change${n === 1 ? '' : 's'}` : ''
+  for (const [id] of PCT_KEYS) sayPct(id)
+}
+const fraction = (v) => ({ 0: 'none', 25: 'a quarter', 50: 'half', 75: 'three quarters', 100: 'all' }[v] ?? `${v}%`)
+function sayPct(id) {
+  const v = Math.round(Number($(id).value))
+  $(`${id}-range`).value = String(v)
+  const t = !Number.isFinite(v) ? '' : {
+    'set-share': v === 0 ? 'Wren may not use any of your week.' : `Wren may use up to ${fraction(v)} of your weekly allowance.`,
+    'set-five': `Wren stays asleep once the current five-hour window is ${v}% used, by you and it together.`,
+    'set-week': `Wren stays asleep once the week is ${v}% used, by you and it together.`,
+  }[id]
+  $(`${id}-say`).textContent = t
+}
+for (const [id] of PCT_KEYS) {
+  $(`${id}-range`).addEventListener('input', () => { $(id).value = $(`${id}-range`).value; markDirty() })
+}
 async function loadSettings() {
   const res = await api('/api/settings')
   const data = await res.json().catch(() => ({}))
@@ -768,7 +1104,7 @@ async function loadSettings() {
   const s = data.settings
   zone = data.timeZone
   for (const t of document.querySelectorAll('.tz')) t.textContent = zone
-  for (const [id, key] of PCT_KEYS) $(id).value = String(Math.round(s[key] * 100))
+  for (const [id, key] of PCT_KEYS) { $(id).value = String(Math.round(s[key] * 100)); sayPct(id) }
   for (const [id, v] of [['set-routine', s.models.routine], ['set-deep', s.models.deep]]) {
     const sel = $(id)
     if (![...sel.options].some((o) => o.value === v)) { const o = el('option', '', v); o.value = v; sel.append(o) } // config.json may name any model
@@ -872,7 +1208,9 @@ $('accounts-form').addEventListener('submit', async (e) => {
 // ---- refresh and live
 let timer = null
 function refresh() {
-  getJson('/api/now').then(renderNow).catch(() => {})
+  document.body.classList.add('syncing')
+  getJson('/api/now').then((n) => { renderNow(n); $('live-sync').textContent = `updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` })
+    .catch(() => {}).finally(() => document.body.classList.remove('syncing'))
   const first = (id, what) => { const b = $(id); if (!b.firstChild) placeholder(b, 'loading', `Loading ${what}…`); return failed(b, what) }
   if (tab === 'timeline' && openWake === null) loadWakes(false).catch(first('wake-list', 'the wakes'))
   if (tab === 'timeline' && openWake !== null) openStream({ id: openWake }).catch(() => {})

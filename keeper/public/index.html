@@ -23,8 +23,8 @@
 
 <div id="app" class="shell" hidden>
   <aside class="rail">
-    <div class="brand"><span class="orb" aria-hidden="true"></span><span class="brand-text"><b>Wren</b><span>Observatory</span></span></div>
-    <span id="live" class="live" data-state="off" title="Live updates"><i aria-hidden="true"></i><span id="live-text">connecting</span></span>
+    <div class="brand"><span class="orb" aria-hidden="true"></span><span class="brand-text"><b>Wren</b><span id="rail-state" class="rail-state">Observatory</span></span></div>
+    <span id="live" class="live" data-state="off" title="Live updates"><i aria-hidden="true"></i><span id="live-text">connecting</span><span id="live-sync" class="live-sync"></span></span>
     <nav class="tabs" role="tablist" aria-label="Views">
       <button role="tab" id="t-now" aria-controls="tab-now" data-tab="now" aria-selected="true"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="1.6" class="fill"/></svg><span>Now</span></button>
       <button role="tab" id="t-timeline" aria-controls="tab-timeline" data-tab="timeline" aria-selected="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M3 8h7M3 12h9"/></svg><span>Timeline</span></button>
@@ -33,11 +33,13 @@
       <button role="tab" id="t-brain" aria-controls="tab-brain" data-tab="brain" aria-selected="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="4" cy="5" r="1.8"/><circle cx="12" cy="4" r="1.8"/><circle cx="8" cy="12" r="1.8"/><path d="M5.6 5.6 7 10.4M10.4 5 8.8 10.3M5.8 4.8h4.4"/></svg><span>Brain</span></button>
       <button role="tab" id="t-self" aria-controls="tab-self" data-tab="self" aria-selected="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13.5c-3 0-5.5-2.3-5.5-5.5S5 2.5 8 2.5s4.5 2 4.5 4.5S10.5 11 8.5 11 6 9.5 6 8s1-2.2 2-2.2"/></svg><span>Self</span></button>
       <button role="tab" id="t-origins" aria-controls="tab-origins" data-tab="origins" aria-selected="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14V8M8 8c0-3 2-5 5-5 0 3-2 5-5 5zM8 10c0-2.2-1.5-3.8-4.5-3.8 0 2.2 1.5 3.8 4.5 3.8z"/></svg><span>Origins</span></button>
-      <button role="tab" id="t-saidvsdid" aria-controls="tab-saidvsdid" data-tab="saidvsdid" aria-selected="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5h5M2.5 11h5M10 3.5l3.5 3.5L10 10.5M8.5 7h5"/></svg><span>Said vs did</span></button>
+      <button role="tab" id="t-saidvsdid" aria-controls="tab-saidvsdid" data-tab="saidvsdid" aria-selected="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5h5M2.5 11h5M10 3.5l3.5 3.5L10 10.5M8.5 7h5"/></svg><span>Said vs did</span><b id="svd-badge" class="nav-badge" hidden></b></button>
       <span class="tabs-gap" aria-hidden="true"></span>
       <button role="tab" id="t-controls" aria-controls="tab-controls" data-tab="controls" aria-selected="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v5.5M4.6 4.2a5 5 0 1 0 6.8 0"/></svg><span>Controls</span></button>
       <button role="tab" id="t-settings" aria-controls="tab-settings" data-tab="settings" aria-selected="false" tabindex="-1"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5h11M2.5 11h11"/><circle cx="6" cy="5" r="1.7" class="fill"/><circle cx="10.5" cy="11" r="1.7" class="fill"/></svg><span>Settings</span></button>
     </nav>
+    <button type="button" id="more" class="more" aria-expanded="false" aria-controls="more-sheet"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2" class="fill"/><circle cx="8" cy="8" r="1.2" class="fill"/><circle cx="12.5" cy="8" r="1.2" class="fill"/></svg><span>More</span></button>
+    <div id="more-sheet" class="more-sheet" hidden></div>
   </aside>
 
   <div class="main">
@@ -49,8 +51,12 @@
         <div class="presence-text">
           <h1 id="activity" class="state"></h1>
           <p id="activity-sub" class="state-sub"></p>
-          <p class="feeling"><span class="swatch" aria-hidden="true"></span><span class="sr">Mood: </span><span id="mood"></span></p>
-          <p id="mood-sub" class="note"></p>
+          <blockquote id="voice" class="voice-now" hidden><p id="voice-text"></p><footer id="voice-at"></footer></blockquote>
+          <div class="chips">
+            <p class="feeling chip-mood"><span class="swatch" aria-hidden="true"></span><span class="sr">Mood: </span><span id="mood"></span><span id="mood-sub" class="note"></span></p>
+            <button type="button" id="chip-goal" class="chip" hidden><span class="chip-k">Goal</span><span id="chip-goal-text"></span></button>
+            <button type="button" id="chip-message" class="chip" hidden><span class="chip-k" id="chip-message-k">Last message</span><span id="chip-message-text"></span></button>
+          </div>
         </div>
         <div class="next">
           <h2>Next wake</h2>
@@ -61,30 +67,39 @@
       <p id="all-clear" class="all-clear" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>Nothing needs you right now.</p>
 
       <div class="now-grid">
+        <div class="now-col">
         <section class="panel energy-panel" aria-labelledby="energy-h">
           <div class="panel-head"><h2 id="energy-h">Energy</h2><span class="note">Your Claude allowance</span></div>
           <div id="energy" class="energy"></div>
         </section>
         <section class="panel day-panel" aria-labelledby="day-h">
-          <div class="panel-head"><h2 id="day-h">The last 24 hours</h2><span id="day-sum" class="note"></span></div>
+          <div class="panel-head"><h2 id="day-h">Recent wakes</h2><span id="day-sum" class="note"></span></div>
           <div id="day-strip" class="day-strip"></div>
         </section>
-        <figure class="panel shot">
-          <div class="panel-head"><h2>Its screen</h2><figcaption id="shot-at" class="note"></figcaption></div>
-          <img id="shot-img" alt="Latest screenshot of Wren's screen" hidden>
-          <p id="shot-empty" class="empty">No screenshot yet.</p>
-        </figure>
+        </div>
+        <div class="now-col">
         <section class="panel last-panel" aria-labelledby="last-h">
           <div class="panel-head"><h2 id="last-h">Last wake</h2><button type="button" id="last-open" class="link" hidden>Open in timeline</button></div>
           <p id="last-wake" class="voice-title"></p>
           <p id="last-wake-sub" class="voice"></p>
+          <p id="last-wake-meta" class="note"></p>
         </section>
+        <figure class="panel shot">
+          <div class="panel-head"><h2>Its screen</h2><figcaption id="shot-at" class="note"></figcaption></div>
+          <button type="button" id="shot-open" class="shot-open" aria-label="Open the screenshot larger" hidden><img id="shot-img" alt="Latest screenshot of Wren's screen" hidden></button>
+          <p id="shot-empty" class="empty">No screenshot yet.</p>
+        </figure>
+        </div>
       </div>
+      <dialog id="shot-box" class="shot-box" aria-label="Wren's screen"><form method="dialog"><button class="ghost close" aria-label="Close">Close</button></form><img id="shot-big" alt="Wren's screen, full size"></dialog>
       <p id="brain-note" class="note warn-note"></p>
     </section>
 
     <section id="tab-timeline" class="view" role="tabpanel" aria-labelledby="t-timeline" tabindex="-1" hidden>
       <header class="view-head"><h1>Timeline</h1><p class="lede">Every wake and sleep, newest first. Open one to read all it thought, said and did.</p></header>
+      <div id="wake-filter" class="segmented" role="group" aria-label="Show">
+        <button type="button" data-filter="all" aria-pressed="true">All</button><button type="button" data-filter="wakes" aria-pressed="false">Wakes</button><button type="button" data-filter="sleeps" aria-pressed="false">Sleeps</button><button type="button" data-filter="actions" aria-pressed="false">With actions</button>
+      </div>
       <div id="wake-list" class="wake-list"></div>
       <button id="more-wakes" class="ghost" hidden>Show older wakes</button>
       <div id="wake-detail" hidden>
@@ -100,7 +115,7 @@
       <header class="view-head"><h1>Brain</h1><p class="lede">Its memories and how they link. Pick one to see where it came from.</p></header>
       <div class="brain-controls">
         <div class="search"><label for="brain-q" class="sr">Search memories</label><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg><input id="brain-q" type="search" placeholder="Search memories" autocomplete="off"></div>
-        <div class="time-travel"><label for="brain-at">As it was <b id="brain-at-label"></b></label><input id="brain-at" type="range" min="0" max="0" step="1"></div>
+        <div class="time-travel"><label for="brain-at">As it was <b id="brain-at-label"></b></label><div class="travel-row"><button type="button" id="brain-play" class="ghost play">Play</button><input id="brain-at" type="range" min="0" max="0" step="1"></div><div class="travel-ends" aria-hidden="true"><span id="brain-from"></span><span id="brain-to"></span></div></div>
       </div>
       <div class="brain-stage">
         <div class="graph-wrap">
@@ -154,6 +169,7 @@
         <label for="talk-text" class="sr">Message</label>
         <textarea id="talk-text" rows="2" maxlength="4000" placeholder="Say something to Wren"></textarea>
         <button type="submit" class="primary">Send</button>
+        <p id="talk-hint" class="talk-hint"></p>
       </form>
     </section>
 
@@ -162,18 +178,20 @@
       <article class="panel">
         <h2>State</h2>
         <p id="paused-state" class="state-pill"></p>
-        <div class="row">
+        <p id="paused-sub" class="note"></p>
+        <div class="row control-row">
+          <button id="wake-now" class="primary">Wake now</button>
           <button id="pause" class="danger">Pause</button>
-          <button id="resume">Resume</button>
-          <button id="wake-now">Wake now</button>
+          <button id="resume" class="primary" hidden>Resume</button>
         </div>
-        <p class="note">Pause ends the current wake and holds until you resume. Wake now overrides pacing and reserves, but not Anthropic's own limit. Limits, the day schedule and models are in Settings.</p>
+        <p class="note">Wake now starts a wake within a minute, past pacing and reserves but not Anthropic's own limit. Pause ends the current wake and holds Wren asleep until you resume. Limits, the day schedule and models are in Settings.</p>
       </article>
       <article class="panel">
-        <h2>Backups</h2>
-        <div class="row"><button id="backup">Back up now</button></div>
-        <label for="backup-select">Restore from</label>
-        <div class="row restore-row"><select id="backup-select"></select><button id="restore" class="danger">Restore…</button></div>
+        <div class="panel-head"><h2>Backups</h2><span id="last-backup" class="note"></span></div>
+        <p class="note">A backup is a copy of Wren's brain: its memories, beliefs and moods.</p>
+        <ul id="backup-list" class="backup-list" aria-label="Backups, newest first"></ul>
+        <p id="backups-empty" class="empty" hidden>No backups yet. Make one before changing anything big.</p>
+        <div class="row"><button id="backup">Back up now</button><button id="restore" class="danger">Restore the chosen backup…</button></div>
         <div id="confirm" class="confirm" hidden role="alertdialog" aria-labelledby="confirm-text">
           <p id="confirm-text"></p>
           <div class="row"><button id="confirm-yes" class="danger">Yes, restore</button><button id="confirm-no">Cancel</button></div>
@@ -185,9 +203,10 @@
     <section id="tab-settings" class="view" role="tabpanel" aria-labelledby="t-settings" tabindex="-1" hidden>
       <header class="view-head"><h1>Settings</h1><p class="lede">How much Wren may use, when, and with which model. Times are in <span class="tz"></span>.</p></header>
       <p id="settings-note" class="note warn-note"></p>
+      <p class="legend-line"><span class="badge">changed</span> marks a setting you changed from Wren's default.</p>
       <form id="settings-form" novalidate>
         <article class="panel schedule-card">
-          <div class="lab"><h2 id="schedule-h">Day schedule</h2><button class="tip" aria-controls="tip-schedule" aria-label="About the day schedule">?</button><span class="badge" data-badge="schedule" hidden>set here</span></div>
+          <div class="lab"><h2 id="schedule-h">Day schedule</h2><button class="tip" aria-controls="tip-schedule" aria-label="About the day schedule">?</button><span class="badge" data-badge="schedule" hidden>changed</span></div>
           <div id="tip-schedule" class="tipbox" role="tooltip" hidden>Splits each day into parts. In each part Wren may use at most the share you set of every five-hour usage window. At 0% it stays asleep and spends nothing; messages wait until that part ends. Drag the handles to move the boundaries. Times are in <span class="tz"></span>.</div>
           <div id="day" class="dayline" role="group" aria-labelledby="schedule-h"></div>
           <ol id="win-list" class="win-list" aria-label="Parts of the day"></ol>
@@ -213,31 +232,31 @@
         <article class="panel">
           <h2>Spending</h2>
           <div class="field">
-            <div class="lab"><label for="set-share">Weekly share (%)</label><button class="tip" aria-controls="tip-share" aria-label="About weekly share (%)">?</button><span class="badge" data-badge="weeklyShare" hidden>set here</span></div>
+            <div class="lab"><label for="set-share">Weekly share </label><button class="tip" aria-controls="tip-share" aria-label="About weekly share">?</button><span class="badge" data-badge="weeklyShare" hidden>changed</span></div>
             <div id="tip-share" class="tipbox" role="tooltip" hidden>The most of your weekly allowance Wren may use in total. Its spending is also paced, so it cannot get more than about one day's worth ahead of the week.</div>
-            <input id="set-share" type="number" min="0" max="100" step="1" inputmode="numeric">
+            <div class="pct-row"><input id="set-share-range" type="range" min="0" max="100" step="1" aria-label="weeklyShare" tabindex="-1" aria-hidden="true"><span class="pct-box"><input id="set-share" type="number" min="0" max="100" step="1" inputmode="numeric"><span aria-hidden="true">%</span></span></div><p id="set-share-say" class="say"></p>
           </div>
           <div class="field">
-            <div class="lab"><label for="set-five">Five-hour reserve (%)</label><button class="tip" aria-controls="tip-five" aria-label="About five-hour reserve (%)">?</button><span class="badge" data-badge="fiveHourReserve" hidden>set here</span></div>
+            <div class="lab"><label for="set-five">Five-hour reserve </label><button class="tip" aria-controls="tip-five" aria-label="About five-hour reserve">?</button><span class="badge" data-badge="fiveHourReserve" hidden>changed</span></div>
             <div id="tip-five" class="tipbox" role="tooltip" hidden>Wren does not wake while total use of the current five-hour window, yours and its together, is above this. Keeps room for your own work.</div>
-            <input id="set-five" type="number" min="0" max="100" step="1" inputmode="numeric">
+            <div class="pct-row"><input id="set-five-range" type="range" min="0" max="100" step="1" aria-label="fiveHourReserve" tabindex="-1" aria-hidden="true"><span class="pct-box"><input id="set-five" type="number" min="0" max="100" step="1" inputmode="numeric"><span aria-hidden="true">%</span></span></div><p id="set-five-say" class="say"></p>
           </div>
           <div class="field">
-            <div class="lab"><label for="set-week">Weekly reserve (%)</label><button class="tip" aria-controls="tip-week" aria-label="About weekly reserve (%)">?</button><span class="badge" data-badge="weeklyReserve" hidden>set here</span></div>
+            <div class="lab"><label for="set-week">Weekly reserve </label><button class="tip" aria-controls="tip-week" aria-label="About weekly reserve">?</button><span class="badge" data-badge="weeklyReserve" hidden>changed</span></div>
             <div id="tip-week" class="tipbox" role="tooltip" hidden>Wren does not wake while total use of the week, yours and its together, is above this.</div>
-            <input id="set-week" type="number" min="0" max="100" step="1" inputmode="numeric">
+            <div class="pct-row"><input id="set-week-range" type="range" min="0" max="100" step="1" aria-label="weeklyReserve" tabindex="-1" aria-hidden="true"><span class="pct-box"><input id="set-week" type="number" min="0" max="100" step="1" inputmode="numeric"><span aria-hidden="true">%</span></span></div><p id="set-week-say" class="say"></p>
           </div>
         </article>
         <article class="panel">
           <h2>Thinking</h2>
           <div class="pair">
             <div class="field">
-              <div class="lab"><label for="set-routine">Everyday model</label><button class="tip" aria-controls="tip-routine" aria-label="About everyday model">?</button><span class="badge" data-badge="models" hidden>set here</span></div>
+              <div class="lab"><label for="set-routine">Everyday model</label><button class="tip" aria-controls="tip-routine" aria-label="About everyday model">?</button><span class="badge" data-badge="models" hidden>changed</span></div>
               <div id="tip-routine" class="tipbox" role="tooltip" hidden>The model Wren thinks with in ordinary wakes and in its sleep. Larger models use more of your allowance per wake.</div>
               <select id="set-routine"><option value="haiku">haiku</option><option value="sonnet">sonnet</option><option value="opus">opus</option></select>
             </div>
             <div class="field">
-              <div class="lab"><label for="set-deep">Deep model</label><button class="tip" aria-controls="tip-deep" aria-label="About deep model">?</button><span class="badge" data-badge="models" hidden>set here</span></div>
+              <div class="lab"><label for="set-deep">Deep model</label><button class="tip" aria-controls="tip-deep" aria-label="About deep model">?</button><span class="badge" data-badge="models" hidden>changed</span></div>
               <div id="tip-deep" class="tipbox" role="tooltip" hidden>The model Wren uses for a wake after it asked to think deeply, if its energy is 50 or more. Larger models use more of your allowance.</div>
               <select id="set-deep"><option value="haiku">haiku</option><option value="sonnet">sonnet</option><option value="opus">opus</option></select>
             </div>
@@ -247,24 +266,26 @@
           <h2>Sleep</h2>
           <div class="pair">
             <div class="field">
-              <div class="lab"><label for="set-night-start">Night starts</label><button class="tip" aria-controls="tip-night" aria-label="About night starts">?</button><span class="badge" data-badge="nightStartHour" hidden>set here</span></div>
+              <div class="lab"><label for="set-night-start">Night starts</label><button class="tip" aria-controls="tip-night" aria-label="About night starts">?</button><span class="badge" data-badge="nightStartHour" hidden>changed</span></div>
               <div id="tip-night" class="tipbox" role="tooltip" hidden>Wren falls into its long sleep, where it sorts its memories, only between these hours, unless it has been up for 28 hours. In a part of the day set to 0% the sleep waits until that part ends.</div>
               <select id="set-night-start"></select>
             </div>
             <div class="field">
-              <div class="lab"><label for="set-night-end">Night ends</label><button class="tip" aria-controls="tip-night-end" aria-label="About night ends">?</button><span class="badge" data-badge="nightEndHour" hidden>set here</span></div>
+              <div class="lab"><label for="set-night-end">Night ends</label><button class="tip" aria-controls="tip-night-end" aria-label="About night ends">?</button><span class="badge" data-badge="nightEndHour" hidden>changed</span></div>
               <div id="tip-night-end" class="tipbox" role="tooltip" hidden>Wren falls into its long sleep, where it sorts its memories, only between these hours, unless it has been up for 28 hours. In a part of the day set to 0% the sleep waits until that part ends.</div>
               <select id="set-night-end"></select>
             </div>
           </div>
         </article>
         <div class="save-row" data-dirty="false">
+          <p id="unsaved" class="unsaved"></p>
           <p id="settings-status" class="note" role="status"></p>
           <button type="submit" id="settings-save" class="primary">Save settings</button>
         </div>
       </form>
+      <header class="view-head section-head"><h2 class="section-h">Wren's accounts</h2><p class="lede">Separate from the settings above. Each change here saves on its own.</p></header>
       <article class="panel accounts-card">
-        <h2>Accounts</h2>
+        <h2 class="sr">Accounts</h2>
         <p id="accounts-copy" class="note">Accounts here are Wren's own. It sees each service and username every wake, and reads the secret from a file only it can open. Never add your own logins, cards or keys: what isn't on the Pi can't be misused.</p>
         <p id="accounts-note" class="note warn-note"></p>
         <ul id="accounts-list" class="accounts-list"></ul>

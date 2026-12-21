@@ -72,35 +72,58 @@ function curve(a, b) {
   return `M${a.x.toFixed(1)} ${a.y.toFixed(1)}Q${cx.toFixed(1)} ${cy.toFixed(1)} ${b.x.toFixed(1)} ${b.y.toFixed(1)}`
 }
 
+/** Stretches a layout to fill the canvas, so a small brain is not a ring in a corner. */
+function fit(pos, width, height, pad) {
+  const ps = [...pos.values()]
+  if (ps.length < 2) return pos
+  const xs = ps.map((p) => p.x), ys = ps.map((p) => p.y)
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys)
+  const k = Math.min((width - 2 * pad) / ((x1 - x0) || 1), (height - 2 * pad) / ((y1 - y0) || 1), 3)
+  const ox = (width - (x1 - x0) * k) / 2, oy = (height - (y1 - y0) * k) / 2
+  const out = new Map()
+  for (const [id, p] of pos) out.set(id, { x: ox + (p.x - x0) * k, y: oy + (p.y - y0) * k })
+  return out
+}
+let cache = { key: '', pos: null }
+const short = (t) => { const s = String(t).replace(/\s+/g, ' ').trim(); return s.length > 30 ? `${s.slice(0, 29)}\u2026` : s }
+
 /** Draw the graph into an <svg viewBox="0 0 600 400">. onPick(node) runs when a node is clicked.
+ *  The selected node and its neighbours are named and their links lit; the rest step back.
  *  Nodes made in the latest wake pulse once. The whole drawing drifts as one group, never per node. */
 export function draw(svg, nodes, links, { selected = null, onPick } = {}) {
   while (svg.firstChild) svg.removeChild(svg.firstChild)
-  const pos = layout(nodes, links, { width: 600, height: 400 })
+  const key = nodes.map((n) => n.id).join(',') + '|' + links.map((l) => `${l.from}-${l.to}`).join(',')
+  if (cache.key !== key) cache = { key, pos: fit(layout(nodes, links, { width: 600, height: 400 }), 600, 400, 44) }
+  const pos = cache.pos
+  const near = new Set(selected === null ? [] : [selected])
+  for (const l of links) { if (l.from === selected) near.add(l.to); if (l.to === selected) near.add(l.from) }
   const lastWake = Math.max(-1, ...nodes.map((n) => (typeof n.sourceWake === 'number' ? n.sourceWake : -1)))
-  const drift = make('g', { class: 'drift' })
+  const drift = make('g', { class: `drift${selected !== null ? ' focus' : ''}` })
   const halos = make('g', { class: 'halos', 'aria-hidden': 'true' })
   const edges = make('g', { class: 'links' })
   for (const l of links) {
     const a = pos.get(l.from), b = pos.get(l.to)
     if (!a || !b) continue
-    const path = make('path', { d: curve(a, b), class: `link l-${safe(l.kind)}${l.archived ? ' archived' : ''}` })
+    const hot = selected !== null && (l.from === selected || l.to === selected)
+    const path = make('path', { d: curve(a, b), class: `link l-${safe(l.kind)}${l.archived ? ' archived' : ''}${hot ? ' hot' : ''}` })
     if (l.kind === 'contradicts') path.setAttribute('stroke-dasharray', '4 3')
     edges.append(path)
   }
   const dots = make('g', { class: 'nodes' })
+  const labels = make('g', { class: 'labels', 'aria-hidden': 'true' })
   for (const node of nodes) {
     const p = pos.get(node.id)
     const strength = typeof node.strength === 'number' ? node.strength : 0.5
-    const r = 3 + 6 * strength
+    const r = 3.5 + 7 * strength
     const fresh = lastWake >= 0 && node.sourceWake === lastWake
+    const dim = selected !== null && !near.has(node.id)
     if (!node.archived) {
       const hr = (r * (1.8 + 1.6 * strength)).toFixed(1)
-      halos.append(make('ellipse', { cx: p.x.toFixed(1), cy: p.y.toFixed(1), rx: hr, ry: hr, class: `halo k-${safe(node.kind)}${fresh ? ' fresh' : ''}` }))
+      halos.append(make('ellipse', { cx: p.x.toFixed(1), cy: p.y.toFixed(1), rx: hr, ry: hr, class: `halo k-${safe(node.kind)}${fresh ? ' fresh' : ''}${dim ? ' dim' : ''}` }))
     }
     const c = make('circle', {
       cx: p.x.toFixed(1), cy: p.y.toFixed(1), r: r.toFixed(1),
-      class: `node k-${safe(node.kind)}${node.archived ? ' archived' : ''}${node.id === selected ? ' sel' : ''}${fresh ? ' fresh' : ''}`,
+      class: `node k-${safe(node.kind)}${node.archived ? ' archived' : ''}${node.id === selected ? ' sel' : ''}${fresh ? ' fresh' : ''}${dim ? ' dim' : ''}`,
       'data-node': node.id,
     })
     const title = make('title', {})
@@ -108,7 +131,13 @@ export function draw(svg, nodes, links, { selected = null, onPick } = {}) {
     c.append(title)
     if (onPick) c.addEventListener('click', () => onPick(node))
     dots.append(c)
+    if (near.has(node.id) || nodes.length <= 12) {
+      const right = p.x < 430
+      const t = make('text', { x: (p.x + (right ? r + 6 : -(r + 6))).toFixed(1), y: (p.y + 4).toFixed(1), 'text-anchor': right ? 'start' : 'end', class: `label${node.id === selected ? ' sel' : ''}${dim ? ' dim' : ''}` })
+      t.textContent = short(node.text)
+      labels.append(t)
+    }
   }
-  drift.append(halos, edges, dots)
+  drift.append(halos, edges, dots, labels)
   svg.append(drift)
 }
