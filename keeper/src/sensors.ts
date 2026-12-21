@@ -310,11 +310,21 @@ export function captureScreen(run: Run, shotsDir: string, now: number, dropDir?:
   } else {
     run('grim', [path])
   }
-  for (const f of readdirSync(shotsDir)) {
+  pruneShots(shotsDir, now)
+  return path
+}
+
+/** Deletes screenshots older than 14 days. A missing folder is nothing to prune. */
+export function pruneShots(shotsDir: string, now: number): void {
+  let names: string[]
+  try { names = readdirSync(shotsDir) } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return
+    throw err
+  }
+  for (const f of names) {
     const m = /^(\d+)\.png$/.exec(f)
     if (m && now - Number(m[1]) > SHOT_RETENTION_MS) unlinkSync(join(shotsDir, f))
   }
-  return path
 }
 
 export type HostEvent =

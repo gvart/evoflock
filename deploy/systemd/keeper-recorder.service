@@ -1,5 +1,5 @@
 [Unit]
-Description=Keeper recorder (event log, host sensors, screenshots)
+Description=Keeper recorder (event log, journal tail, screenshots, retention)
 After=local-fs.target
 Before=creature.service
 

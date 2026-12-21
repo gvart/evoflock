@@ -171,9 +171,10 @@ export class EventLog {
     return { ok: true, seq: last, hash: prev, done: true }
   }
 
-  /** Replaces the payload of v2 rows recorded before `before` (keeper time) that are larger than `minBytes` (never below 4096). */
+  /** Replaces the payload of v2 rows recorded before `before` (keeper time, never later than 90 days ago) that are larger than `minBytes` (never below 4096). */
   trim(before: number, minBytes = MIN_TRIM_BYTES): number {
     minBytes = Math.max(minBytes, MIN_TRIM_BYTES)
+    before = Math.min(before, this.now() - TRIM_AFTER_MS) // a too-young cutoff would make verify see tampering
     const r = this.db.prepare(
       `UPDATE events SET payload = '{"trimmed":true,"bytes":' || length(CAST(payload AS BLOB)) || '}', trimmed = 1
        WHERE payload_sha IS NOT NULL AND payload_bytes IS NOT NULL AND recorded_at IS NOT NULL AND trimmed = 0 AND recorded_at < ? AND length(CAST(payload AS BLOB)) > ?`).run(before, minBytes)

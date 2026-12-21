@@ -263,7 +263,9 @@ test("editing a trimmed row's payload_sha breaks the chain at that row", () => {
 test('a payload trimmed too early is a break', () => {
   const { c, log } = bigLog()
   c.t = 99 * DAY; add(log, 99 * DAY, big(10_000)); c.t = 100 * DAY
-  assert.equal(log.trim(100 * DAY), 4)
+  // trim itself refuses young rows, so force one by raw SQL
+  const n = (log.db.prepare('SELECT length(CAST(payload AS BLOB)) AS n FROM events WHERE seq = 5').get() as { n: number }).n
+  log.db.prepare('UPDATE events SET trimmed = 1, payload = ? WHERE seq = 5').run(`{"trimmed":true,"bytes":${n}}`)
   assert.deepEqual(log.verify(), { ok: false, seq: 5 })
 })
 
@@ -363,4 +365,43 @@ test('an edit inside bytes appended between checks is still reported as rewritte
   const tamper = log.since(0, 5000).filter((e) => e.type === 'journal-tampered')
   assert.equal(tamper.length, 1)
   assert.equal((tamper[0].payload as { reason: string }).reason, 'rewritten')
+})
+
+// ---- Task 6: retention ----
+import { sweep } from '../src/main-sensors.ts'
+import { existsSync } from 'node:fs'
+
+test('sweep deletes screenshots older than 14 days even while asleep, and trims payloads older than 90 days', () => {
+  const { c, log } = clocked()
+  add(log, 0, big(10_000))                       // day 0: trimmed at day 100
+  c.t = 95 * DAY; add(log, 95 * DAY, big(10_000)) // 5 days old at day 100: kept
+  c.t = 100 * DAY
+  const shots = join(tmp(), 'screenshots'); mkdirSync(shots)
+  const old = join(shots, `${c.t - 15 * DAY}.png`); const fresh = join(shots, `${c.t - 13 * DAY}.png`)
+  writeFileSync(old, ''); writeFileSync(fresh, '')
+  sweep(log, shots, () => c.t)
+  assert.equal(existsSync(old), false)
+  assert.equal(existsSync(fresh), true)
+  const [a, b] = log.since(0, 2)
+  assert.deepEqual(Object.keys(a.payload as object), ['trimmed', 'bytes'])
+  assert.notDeepEqual(Object.keys(b.payload as object), ['trimmed', 'bytes'])
+  assert.equal(log.verify().ok, true)
+})
+
+test('sweep without a screenshots folder still trims, and a broken chain is reported', () => {
+  const { c, log } = clocked()
+  add(log, 0, { n: 1 }); add(log, 0, { n: 2 })
+  log.db.prepare("UPDATE events SET payload = '{\"n\":9}' WHERE seq = 1").run()
+  c.t = 100 * DAY
+  sweep(log, join(tmp(), 'none'), () => c.t)
+  const last = log.since(0, 10).at(-1)!
+  assert.equal(last.type, 'recorder-error')
+  assert.equal((last.payload as { name: string }).name, 'chain')
+})
+
+test('trim never trims rows younger than 90 days, whatever cutoff it is given', () => {
+  const { c, log } = bigLog()
+  c.t = 99 * DAY; add(log, 99 * DAY, big(10_000)); c.t = 100 * DAY
+  assert.equal(log.trim(100 * DAY), 3)
+  assert.equal(log.verify().ok, true)
 })

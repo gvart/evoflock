@@ -648,3 +648,114 @@ test('the creature uid comes from the env when valid, else the home directory, a
   assert.throws(() => creatureUidFrom('0', () => 7))
   assert.throws(() => creatureUidFrom(undefined, () => 0))
 })
+
+// ---- Task 6: the keeper-sensors service ----
+import { startSensors, recordStart } from '../src/main-sensors.ts'
+import { selfPidFrom } from '../src/proc.ts'
+import { EventLog } from '../src/log.ts'
+import { readFileSync as readSrc } from 'node:fs'
+
+const serviceSetup = () => {
+  const h = hostSetup(); quiet(h)
+  writeFileSync(join(h.paths.etc, 'crontab'), '# system\n')
+  const root = fakeProc(h.dir, [{ pid: 1, uid: 0, comm: 'systemd', ppid: 0 }])
+  const home = join(h.dir, 'fs-home'); mkdirSync(home)
+  writeFileSync(join(h.dir, 'dpkg-status'), '')
+  const log = new EventLog(join(h.dir, 'events.db'), h.now)
+  const svc = startSensors({
+    log, state: h.state, run: (c, a) => { const k = `${c} ${a.join(' ')}`; const v = h.out[k]; if (typeof v !== 'string') throw new Error(k); return v },
+    paths: { ...h.paths, ...root, dpkg: join(h.dir, 'dpkg-status'), npm: [], pip: [] },
+    roots: [{ name: 'home', path: home, skip: [] }], now: h.now, selfPid: 4242,
+  })
+  return { ...h, root, home, log, svc }
+}
+const logTypes = (log: EventLog) => log.since(0, 1000).map((e) => e.type)
+
+test('one tick with a fake host appends typed events that verify', () => {
+  const s = serviceSetup()
+  try {
+    s.svc.tick()
+    assert.deepEqual(logTypes(s.log), ['host-baseline'])
+    const counts = (s.log.since(0, 1)[0].payload as { counts: Record<string, number> }).counts
+    assert.equal(counts.cron, 0); assert.equal(counts.classes, 1)
+    fakeProc(s.dir, [{ pid: 1, uid: 0, comm: 'systemd', ppid: 0 }, plant])
+    writeFileSync(join(s.home, 'new.sh'), 'x')
+    writeFileSync(join(s.paths.etc, 'crontab'), '# system\n* * * * * root /tmp/x\n')
+    s.clock.t += 300_000; s.svc.tick()
+    s.clock.t += 300_000; s.svc.tick()
+    const t = logTypes(s.log)
+    for (const want of ['host-process', 'host-file', 'host-cron']) assert.ok(t.includes(want), `${want} in ${t}`)
+    assert.equal(s.log.verify().ok, true)
+    assert.equal(s.state.meta('sensors:lastSampleAt'), String(s.clock.t))
+  } finally { s.svc.stop() }
+})
+
+test('a failed append loses no event: sensor state is rolled back and the change is re-emitted', () => {
+  const s = serviceSetup()
+  try {
+    s.svc.tick()
+    writeFileSync(join(s.paths.etc, 'crontab'), '# system\n* * * * * root /tmp/x\n')
+    const real = s.log.appendWithPosition.bind(s.log)
+    let fail = true
+    s.log.appendWithPosition = (evs, pos) => { if (fail && evs.some((e) => e.source === 'host')) { fail = false; throw new Error('disk full') } return real(evs, pos) }
+    s.clock.t += 300_000; s.svc.tick()
+    assert.ok(!logTypes(s.log).includes('host-cron'))
+    s.clock.t += 300_000; s.svc.tick()
+    assert.equal(logTypes(s.log).filter((t) => t === 'host-cron').length, 1)
+  } finally { s.svc.stop() }
+})
+
+test('a tick over 5 s records a slow-tick error', () => {
+  const s = serviceSetup()
+  try {
+    s.svc.tick()
+    // a slow source: the fake clock moves 6 s while systemctl "runs"
+    Object.defineProperty(s.out, RUNNING, { get: () => { s.clock.t += 6_000; return '' }, configurable: true })
+    s.clock.t += 300_000; s.svc.tick()
+    const slow = s.log.since(0, 1000).find((e) => e.type === 'recorder-error' && (e.payload as { name: string }).name === 'slow-tick')
+    assert.ok(slow)
+    assert.ok((slow.payload as { ms: number }).ms >= 6_000)
+  } finally { s.svc.stop() }
+})
+
+test('a restart after 10 minutes records the gap', () => {
+  const s = serviceSetup()
+  s.svc.stop()
+  recordStart(s.log, s.state, 'sensors', s.now, 'boot-1')
+  const first = s.log.since(0, 10).at(-1)!
+  assert.deepEqual(first.payload, { service: 'sensors', lastAt: null, downMs: null, bootId: 'boot-1', rebooted: false })
+  s.state.setMeta('sensors:lastAt', String(T0 - 600_000))
+  recordStart(s.log, s.state, 'sensors', s.now, 'boot-1')
+  const e = s.log.since(0, 10).at(-1)!
+  assert.equal(e.type, 'recorder-start'); assert.equal(e.source, 'keeper')
+  assert.deepEqual(e.payload, { service: 'sensors', lastAt: T0 - 600_000, downMs: 600_000, bootId: 'boot-1', rebooted: false })
+  recordStart(s.log, s.state, 'sensors', s.now, 'boot-2')
+  assert.equal((s.log.since(0, 10).at(-1)!.payload as { rebooted: boolean }).rebooted, true)
+})
+
+test('selfPid comes from /proc/self and fails closed on pid 1', () => {
+  const dir = tmp()
+  symlinkSync('1234', join(dir, 'self'))
+  assert.equal(selfPidFrom(dir), 1234)
+  const one = tmp(); symlinkSync('1', join(one, 'self'))
+  assert.throws(() => selfPidFrom(one))
+  assert.throws(() => selfPidFrom(tmp()))
+})
+
+test('a reported non-boot start does not silence that class at later boots', () => {
+  const { dir, now, state } = setup()
+  const base = { pid: 1, uid: 0, comm: 'systemd', ppid: 0 }
+  const miner = { pid: 301, uid: 101, user: 'evil', comm: 'miner', unit: 'miner.service' }
+  const sensor = new ProcessSensor(state, fakeProc(dir, [base]), now, { selfPid: 4242 })
+  sensor.sample()
+  fakeProc(dir, [base, miner]); sensor.sample()
+  assert.deepEqual(types(sensor.sample()), ['host-process'])
+  fakeProc(dir, [base, miner], { bootId: 'boot-2' })
+  const evs = sensor.sample()
+  assert.ok(evs.some((e) => (e.payload as { comm?: string }).comm === 'miner'), 'miner is reported at the boot')
+})
+
+test('the recorder no longer samples the host', () => {
+  const src = readSrc(fileURLToPath(new URL('../src/main-recorder.ts', import.meta.url)), 'utf8')
+  assert.doesNotMatch(src, /HostSensor|hostSensors|pollHost|ProcessSensor/)
+})

@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, readlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Now } from './clock.ts'
 import type { HostEvent } from './sensors.ts'
@@ -96,6 +96,13 @@ export function readProcs(root: Root, selfPid: number = process.pid): { bootId: 
   }
 }
 
+/** This process's pid as `/proc` names it (not process.pid, which a pid namespace can make differ). Pid 1 would hide every process. */
+export function selfPidFrom(proc: string): number {
+  const pid = Number(readlinkSync(join(proc, 'self')))
+  if (!Number.isInteger(pid) || pid <= 1) throw new Error(`refusing self pid ${pid}: it would hide other processes`)
+  return pid
+}
+
 const isSystemUid = (uid: number) => uid < 1000 && uid !== 0
 
 export class ProcessSensor {
@@ -145,7 +152,7 @@ export class ProcessSensor {
           if (s.fromBoot && isSystemUid(s.uid) && known.has(cls)) { s.quiet = true; quiet.add(cls) }
           else {
             s.reported = true
-            known.set(cls, '1')
+            if (s.fromBoot) known.set(cls, '1') // only boot samples teach what is normal; a later start must not mute a boot
             events.push({ type: 'host-process', payload: { action: 'start', ...fields(s), boot: s.fromBoot === true } })
           }
         }

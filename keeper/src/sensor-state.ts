@@ -20,13 +20,26 @@ export class SensorState {
   /** Makes the stored state equal `next`, touching only the rows that differ, in one transaction.
  *  A caller that has just read the sensor's rows passes them as `cur` to save a second read. */
   replace(sensor: string, next: Map<string, string>, cur: Map<string, string> = this.get(sensor)): void {
-    this.db.exec('BEGIN IMMEDIATE')
+    this.db.exec('SAVEPOINT replace_state')
     try {
       const del = this.db.prepare('DELETE FROM state WHERE sensor = ? AND key = ?')
       const put = this.db.prepare('INSERT OR REPLACE INTO state (sensor, key, value) VALUES (?, ?, ?)')
       for (const k of cur.keys()) if (!next.has(k)) del.run(sensor, k)
       for (const [k, v] of next) if (cur.get(k) !== v) put.run(sensor, k, v)
+      this.db.exec('RELEASE replace_state')
+    } catch (err) {
+      this.db.exec('ROLLBACK TO replace_state; RELEASE replace_state')
+      throw err
+    }
+  }
+
+  /** Runs fn in one transaction: everything it writes here is kept only if it returns. */
+  atomically<T>(fn: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const out = fn()
       this.db.exec('COMMIT')
+      return out
     } catch (err) {
       this.db.exec('ROLLBACK')
       throw err

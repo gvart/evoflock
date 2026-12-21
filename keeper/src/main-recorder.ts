@@ -1,12 +1,13 @@
 import { execFileSync } from 'node:child_process'
-import { lstatSync, mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { EventLog } from './log.ts'
 import { tailJournal } from './tail.ts'
-import { creatureUidFrom, hostSensors, captureScreen, freeBytes, shotInterval, type Run } from './sensors.ts'
+import { captureScreen, freeBytes, shotInterval, type Run } from './sensors.ts'
 import { SensorState } from './sensor-state.ts'
 import { systemNow } from './clock.ts'
 import { makeReporter } from './errors.ts'
+import { recordStart, sweep } from './main-sensors.ts'
 
 const creatureData = process.env.CREATURE_DATA
 const keeperData = process.env.KEEPER_DATA
@@ -33,16 +34,9 @@ log.subscribe((e) => {
 })
 
 const report = makeReporter(log, systemNow)
-const creatureHome = '/home/creature'
-let creatureUid: number
-try { creatureUid = creatureUidFrom(process.env.CREATURE_UID, () => lstatSync(creatureHome).uid) } catch (err) {
-  console.error(String(err))
-  process.exit(1)
-}
-const sensor = hostSensors(new SensorState(join(keeperData, 'sensors.db')), run, {
-  cronSpool: '/var/spool/cron/crontabs', etc: '/etc', creatureHome, cgroup: '/sys/fs/cgroup',
-  creatureUid,
-}, report, systemNow)
+// host sensing runs in keeper-sensors; the recorder only shares sensors.db to remember when it last ran
+const state = new SensorState(join(keeperData, 'sensors.db'))
+recordStart(log, state, 'recorder', systemNow, readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim())
 
 function guarded(name: string, fn: () => void): () => void {
   return () => {
@@ -51,9 +45,8 @@ function guarded(name: string, fn: () => void): () => void {
 }
 
 const pollJournal = guarded('journal', () => tail.poll())
-const pollHost = guarded('host', () => {
-  for (const d of sensor.sample()) log.append({ at: systemNow(), wakeId: null, source: 'host', type: d.type, payload: d.payload })
-})
+const alive = guarded('alive', () => state.setMeta('recorder:lastAt', String(systemNow())))
+const retain = guarded('retention', () => sweep(log, shotsDir, systemNow))
 const shoot = guarded('screenshot', () => {
   const now = systemNow()
   if (!awake || now - lastShot < shotInterval(freeBytes(keeperData))) return
@@ -62,7 +55,8 @@ const shoot = guarded('screenshot', () => {
 })
 
 pollJournal()
-pollHost()
+retain()
 setInterval(pollJournal, 500)
-setInterval(pollHost, 60_000)
+setInterval(alive, 60_000)
+setInterval(retain, 24 * 3_600_000)
 setInterval(shoot, 5_000)
