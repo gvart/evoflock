@@ -1,0 +1,28 @@
+keeper/test/saidvsdid.test.ts
+  s_4b96431d52a7fa::t_8133ac9dac2c3c 47-48,182,297-298,303,365-369,371-399
+  s_4b96431d52a7fa::t_984492ac8dcfce 134,370
+keeper/src/sensors.ts
+  s_4b96431d52a7fa::t_9ec25bc62c6ef1 279-295,355
+  s_4b96431d52a7fa::t_9dfdd6f20d3a85 300
+keeper/src/saidvsdid.ts
+  s_4b96431d52a7fa::t_7bb1cb2514e57c 31-34,117-118,133-134,136-137,139-145,162,178,181,265,267,302,332-336,345-347
+keeper/test/sensors.test.ts
+  s_4b96431d52a7fa::t_9dfdd6f20d3a85 315,321
+  s_4b96431d52a7fa::t_8133ac9dac2c3c 783-797
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "6a272b348167f792acd1e5867cd8c2260e45b9ea",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}
