@@ -108,6 +108,20 @@ test("Wren's limits migrate: rests as long as the part are no limit, share 0 sle
   agree({}, pi)
 })
 
+test("the Pi's limits as they are: a session as long as its part is the whole part, a rest as long as its part no limit", () => {
+  const pi = { schedule: [
+    { start: '01:30', end: '10:00', share: 1, maxWakeMinutes: 510, maxRestMinutes: 510 },
+    { start: '10:00', end: '01:30', share: 1, maxWakeMinutes: 270, maxRestMinutes: 930 },
+  ] }
+  const s = effective({}, pi)
+  assert.deepEqual(s.profiles.filter((p) => !p.builtin).map((p) => [p.id, p.maxSessionMinutes, p.maxRestMinutes]), [['p1', null, null], ['p2', 270, null]])
+  assert.deepEqual(s.schedule.map((p) => p.profile), ['p1', 'p2'])
+  agree({}, pi)
+  const saved = applyPatch({}, pi, {}, checkPatch({ quota: { week: 0.5 } })).limits
+  assert.deepEqual(saved.profiles, { p1: { maxWakeMinutes: null, maxRestMinutes: null }, p2: { maxWakeMinutes: 270, maxRestMinutes: null } })
+  agree({}, saved)
+})
+
 test('checkPatch keeps valid fields and refuses the rest', () => {
   assert.deepEqual(checkPatch({ quota: { week: 0.3 }, models: { deep: 'sonnet' } }), { quota: { week: 0.3 }, models: { deep: 'sonnet' } })
   assert.deepEqual(checkPatch({ weeklyShare: 0.3 }), { quota: { week: 0.3 } }, 'the older name still works')

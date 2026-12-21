@@ -180,7 +180,7 @@ test("a config layer of old windows keeps maxWakeMinutes", async () => {
   fs.mkdirSync(path.join(dir, "control"));
   const s = [{ ...w("09:00", "17:00"), maxWakeMinutes: 480 }, w("17:00", "09:00", 0)];
   fs.writeFileSync(path.join(dir, "control", "limits.json"), JSON.stringify({ schedule: s }));
-  assert.deepEqual(loadConfig(dir, {}).schedule, [p("09:00", "17:00", 480), p("17:00", "09:00", 0, 0)]);
+  assert.deepEqual(loadConfig(dir, {}).schedule, [p("09:00", "17:00", null), p("17:00", "09:00", 0, 0)]);
 });
 
 test("maxRestMinutes is optional, whole minutes from 0 to 1440", () => {

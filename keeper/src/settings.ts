@@ -122,7 +122,7 @@ export function migrate(ws: WindowSpec[], customs: ProfileView[], taken: Set<str
   let n = 0
   const schedule = ws.map((w) => {
     if (w.share === 0 || w.maxWakeMinutes === 0) return { start: w.start, end: w.end, profile: 'asleep' }
-    const session = w.maxWakeMinutes ?? wakeLimitMin
+    const session = w.maxWakeMinutes === undefined ? wakeLimitMin : w.maxWakeMinutes >= lenOf(w) ? null : w.maxWakeMinutes
     const rest = w.maxRestMinutes === undefined ? DEFAULT_MAX_REST_MIN : w.maxRestMinutes >= lenOf(w) ? null : w.maxRestMinutes
     let p = out.find((c) => c.maxSessionMinutes === session && c.maxRestMinutes === rest)
     if (!p) {

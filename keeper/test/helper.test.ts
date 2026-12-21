@@ -271,7 +271,7 @@ test('a schedule with run time per wake is saved, and an old budget key in limit
   const sched = [{ ...SCHED[0]!, maxWakeMinutes: 720 }, { ...SCHED[1]!, maxWakeMinutes: 0 }]
   assert.deepEqual(handle({ do: 'settings', set: { schedule: sched } }, env), { ok: true })
   assert.deepEqual(JSON.parse(readFileSync(join(c, 'limits.json'), 'utf8')), {
-    weeklyBudgetUsd: 20, quota: { fiveHour: 0.5, week: 0.3 }, profiles: { p1: { maxWakeMinutes: 720, maxRestMinutes: 5 } }, schedule: PARTS,
+    weeklyBudgetUsd: 20, quota: { fiveHour: 0.5, week: 0.3 }, profiles: { p1: { maxWakeMinutes: null, maxRestMinutes: 5 } }, schedule: PARTS,
   })
   const r = handle({ do: 'settings', set: { schedule: [{ ...SCHED[0]!, maxWakeMinutes: 721 }, SCHED[1]] } }, env)
   assert.deepEqual(r, { ok: false, error: "run time per wake must be whole minutes from 0 to the window's length" })
