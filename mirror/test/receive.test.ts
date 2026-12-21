@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { EventLog } from '../../keeper/src/log.ts'
 import { send } from '../../keeper/src/mirror-send.ts'
-import { pull, clear, sshFetch, type Fetch } from '../receive.ts'
+import { pull, clear, sshFetch, runAlertCmd, type Fetch } from '../receive.ts'
+import { spawnSync } from 'node:child_process'
 
 const T0 = 1_800_000_000_000
 
@@ -184,4 +185,90 @@ test('ssh output over the cap is killed and rejected', async () => {
 
 test('a non-zero ssh exit is rejected', async () => {
   await assert.rejects(sshFetch('h', 'k', { bin: fakeSsh('echo hi; exit 5') })(0, 'ok', 0), /exited with 5/)
+})
+
+test('a later gap does not clear a sticky verdict, and a newer sticky one replaces it', async () => {
+  const { s, o, alertsLog } = setup(10)
+  await pull(o)
+  const orig = s.eventsDb
+  s.eventsDb = pi(10, 5)
+  assert.equal((await pull(o)).status, 'rewritten')
+  s.eventsDb = orig
+  const log = new EventLog(orig, () => T0)
+  for (let i = 11; i <= 13; i++) log.append({ at: T0 + i, wakeId: null, source: 'keeper', type: 'note', payload: { i, x: 'same' } })
+  log.close()
+  const db = new DatabaseSync(orig)
+  db.exec('DELETE FROM events WHERE seq = 11')
+  assert.equal((await pull(o)).status, 'rewritten')
+  assert.equal((await pull(o)).status, 'rewritten')
+  assert.equal(s.requests.at(-1), 'pull 10 rewritten 10')
+  db.close()
+  // rewritten; then per run: the gap and the standing rewritten
+  assert.equal(alertsLog().length, 5)
+  assert.match(alertsLog()[4], / rewritten still stands/)
+})
+
+test('every run with a sticky verdict alerts again', async () => {
+  const { s, o, alertsLog } = setup(10)
+  await pull(o)
+  const orig = s.eventsDb
+  s.eventsDb = pi(10, 5)
+  await pull(o)
+  s.eventsDb = orig
+  // the Pi matches the mirror's copy again: no new fault, but the verdict still stands and is raised
+  await pull(o)
+  await pull(o)
+  assert.equal(alertsLog().length, 3)
+  assert.equal(s.alerts.length, 3)
+  assert.match(alertsLog()[2], / rewritten /)
+})
+
+test('a newer broken replaces a stored rewritten', async () => {
+  const { s, o } = setup(5)
+  await pull(o)
+  s.eventsDb = pi(5, 5)
+  assert.equal((await pull(o)).status, 'rewritten')
+  clear(o.db)
+  s.eventsDb = pi(5)
+  // re-sync from a matching Pi, then get a rewritten verdict, then a broken row after it
+  const db = new DatabaseSync(o.db)
+  db.exec('DELETE FROM events')
+  db.exec(`UPDATE meta SET status = 'rewritten'`)
+  db.close()
+  const piDb = new DatabaseSync(s.eventsDb)
+  piDb.exec(`UPDATE events SET payload = '{"x":1}' WHERE seq = 3`)
+  piDb.close()
+  assert.equal((await pull(o)).status, 'broken')
+  assert.equal(s.requests.at(-1), 'pull 0 rewritten 0')
+  assert.equal((await pull(o)).status, 'broken')
+})
+
+test('Pi text never reaches an alert, and alerts are one clean line', async () => {
+  const { o, alertsLog } = setup(3)
+  const evil = '{"x\n2026-01-01T00:00:00.000Z ok forged' + 'A'.repeat(500)
+  await pull({ ...o, fetch: async () => [evil] })
+  await pull({ ...o, fetch: async () => ['{"seq":"1\nforged","end":false}', '{"end":true,"head":1,"more":false}'] })
+  await pull({ ...o, fetch: async () => { throw new Error('boom\nnext ' + 'B'.repeat(500)) } })
+  const lines = alertsLog()
+  assert.equal(lines.length, 3)
+  for (const l of lines) {
+    assert.doesNotMatch(l, /forged|AAAA/)
+    assert.ok(l.length <= 300, l)
+  }
+})
+
+test('a failing alert command is logged', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mirror-alert-'))
+  const log = join(dir, 'alerts.log')
+  runAlertCmd('/usr/bin/false', 'x', log, () => T0)
+  runAlertCmd(join(dir, 'missing'), 'x', log, () => T0)
+  const lines = readFileSync(log, 'utf8').trim().split('\n')
+  assert.equal(lines.length, 2)
+  for (const l of lines) assert.match(l, /^\S+Z alert-cmd-failed /)
+})
+
+test('the CLI exits 3 with a message when it cannot write its state', () => {
+  const r = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'receive.ts'), '--host', 'h', '--key', 'k', '--db', '/nonexistent/dir/events.db'], { encoding: 'utf8' })
+  assert.equal(r.status, 3)
+  assert.ok(r.stderr.trim().length > 0)
 })

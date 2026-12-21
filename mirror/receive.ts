@@ -23,6 +23,17 @@ function open(path: string): DatabaseSync {
   return db
 }
 
+/** One line, no control characters, at most 300 characters. */
+export const clean = (s: string) => s.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').slice(0, 300)
+
+/** Runs MIRROR_ALERT_CMD; a failure is written to alerts.log, since there is no one else to tell. */
+export function runAlertCmd(cmd: string, msg: string, alertsLog: string, now: () => number): void {
+  const r = spawnSync(cmd, [clean(msg)], { stdio: 'inherit', timeout: 60_000 })
+  if (r.error || r.status !== 0) {
+    appendFileSync(alertsLog, clean(`${new Date(now()).toISOString()} alert-cmd-failed ${r.error ? r.error.message : `exit ${r.status ?? r.signal}`}`) + '\n')
+  }
+}
+
 const STICKY: Status[] = ['broken', 'rewritten']
 const int = (v: unknown) => Number.isSafeInteger(v)
 const str = (v: unknown) => typeof v === 'string'
@@ -33,7 +44,7 @@ const strOrNull = (v: unknown) => v === null || str(v)
 function asRow(v: Record<string, unknown>): Row {
   if (!int(v.seq) || !int(v.at) || !intOrNull(v.wakeId) || !str(v.source) || !str(v.type) || !str(v.payload) ||
     !strOrNull(v.payloadSha) || !intOrNull(v.payloadBytes) || !intOrNull(v.recordedAt) || !(v.trimmed === 0 || v.trimmed === 1) ||
-    !str(v.prev) || !str(v.hash)) throw new Error(`bad row from the Pi near seq ${String(v.seq)}`)
+    !str(v.prev) || !str(v.hash)) throw new Error('bad row from the Pi')
   return v as unknown as Row
 }
 
@@ -56,7 +67,7 @@ export async function pull(o: { db: string; fetch: Fetch; now: () => number; ale
   let added = 0
   let error: string | undefined
   const raise = (msg: string) => {
-    const line = `${new Date(o.now()).toISOString()} ${msg}`
+    const line = clean(`${new Date(o.now()).toISOString()} ${msg}`)
     appendFileSync(join(dirname(o.db), 'alerts.log'), line + '\n')
     o.alert(line)
   }
@@ -69,7 +80,10 @@ export async function pull(o: { db: string; fetch: Fetch; now: () => number; ale
       const rows: Row[] = []
       let end: { head: number; more: boolean } | null = null
       for (const l of lines) {
-        const v = JSON.parse(l) as Record<string, unknown>
+        let v: Record<string, unknown>
+        // fixed messages only: nothing the Pi sent is ever put into an alert
+        try { v = JSON.parse(l) as Record<string, unknown> } catch { throw new Error('a line from the Pi is not JSON') }
+        if (v === null || typeof v !== 'object') throw new Error('a line from the Pi is not an object')
         if (v.end === true) {
           if (!int(v.head) || typeof v.more !== 'boolean') throw new Error('bad end line from the Pi')
           end = { head: v.head as number, more: v.more }
@@ -99,7 +113,7 @@ export async function pull(o: { db: string; fetch: Fetch; now: () => number; ale
       try {
         for (const r of good) insert.run(r.seq, r.at, r.wakeId, r.source, r.type, r.payload, r.prev, r.hash, r.payloadSha, r.trimmed, r.payloadBytes, r.recordedAt)
         db.exec('COMMIT')
-      } catch (err) { db.exec('ROLLBACK'); throw err }
+      } catch { db.exec('ROLLBACK'); throw new Error('the database refused a row') }
       added += good.length
       if (status !== 'ok') break
       if (end.head < expected - 1) { status = 'rewritten'; faultSeq = expected - 1; break } // the Pi's history is shorter than the mirror's
@@ -117,8 +131,10 @@ export async function pull(o: { db: string; fetch: Fetch; now: () => number; ale
       raise(`fault ${error}`)
       return { status: last ?? 'new', head: headOf().seq, added, error }
     }
+    // a stored broken/rewritten outlives every later status but a newer broken/rewritten
+    const verdict = STICKY.includes(status) ? status : sticky ?? status
     if (status !== 'ok') raise(`${status} at seq ${faultSeq}`)
-    const verdict = status === 'ok' && sticky ? sticky : status
+    if (verdict !== status) raise(`${verdict} still stands; clear it with --clear`)
     db.prepare(`INSERT INTO meta (id, status, at) VALUES (1, ?, ?)
       ON CONFLICT (id) DO UPDATE SET status = excluded.status, at = excluded.at`).run(verdict, o.now())
     return { status: verdict, head: headOf().seq, added }
@@ -163,14 +179,23 @@ if (import.meta.main) {
     process.stderr.write('usage: node receive.ts --host <user@pi> --key <path> --db <path>  |  node receive.ts --db <path> --clear\n')
     process.exit(2)
   }
-  const r = await pull({
-    db: values.db, fetch: sshFetch(values.host, values.key), now: () => Date.now(),
-    alert: (msg) => {
-      process.stderr.write(msg + '\n')
-      const cmd = process.env.MIRROR_ALERT_CMD
-      if (cmd) spawnSync(cmd, [msg], { stdio: 'inherit' })
-    },
-  })
+  const db = values.db
+  const now = () => Date.now()
+  let r: Awaited<ReturnType<typeof pull>>
+  try {
+    r = await pull({
+      db, fetch: sshFetch(values.host, values.key), now,
+      alert: (msg) => {
+        process.stderr.write(clean(msg) + '\n')
+        const cmd = process.env.MIRROR_ALERT_CMD
+        if (cmd) runAlertCmd(cmd, msg, join(dirname(db), 'alerts.log'), now)
+      },
+    })
+  } catch (err) {
+    // the mirror could not record its state or its alert: say so and fail loudly
+    process.stderr.write(clean(`mirror failed: ${err instanceof Error ? err.message : String(err)}`) + '\n')
+    process.exit(3)
+  }
   process.stdout.write(`${r.error ? 'fault' : r.status} head ${r.head} added ${r.added}\n`)
   process.exit(r.error === undefined && r.status === 'ok' ? 0 : 3)
 }

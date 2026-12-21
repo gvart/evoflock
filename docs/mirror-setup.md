@@ -11,7 +11,8 @@ about itself. Faults are `gap` (a row is missing), `broken` (a row does not hash
 pull reports the verdict back to the Pi, where the observatory can show it.
 
 `broken` and `rewritten` are sticky: the mirror keeps reporting them on every pull, even if the Pi
-later looks fine again, until you have looked into it and run
+later looks fine again, and a later `gap` does not replace them (a newer `broken` or `rewritten`
+does), until you have looked into it and run
 `node receive.ts --db <path> --clear`. `gap` clears itself once the missing rows arrive and verify.
 
 Anything else that goes wrong is a `fault`: ssh fails or exits non-zero, the output passes 64 MB,
@@ -132,7 +133,11 @@ Then `systemctl --user daemon-reload && systemctl --user enable --now aware-mirr
 
 Every problem appends one line to `alerts.log` next to the database
 (`~/aware-mirror/data/alerts.log`): `<ISO time> <status> at seq <n>` for a chain fault, or
-`<ISO time> fault <message>` when a pull could not finish. A quiet `alerts.log` does not prove
+`<ISO time> fault <message>` when a pull could not finish. While a `broken` or `rewritten` verdict
+stands, every run adds `<ISO time> <status> still stands; clear it with --clear` and runs the alert
+command again. Alert lines carry no text from the Pi, have no control characters and are at most 300
+characters long. If `MIRROR_ALERT_CMD` fails, an `alert-cmd-failed` line is added. If the mirror cannot
+write its own state or `alerts.log`, it prints to stderr and exits 3. A quiet `alerts.log` does not prove
 the mirror is working. A pull that never runs (the timer is off, or the machine is asleep or
 gone) writes nothing, so also check that `run.log` or `journalctl --user -u aware-mirror` shows
 recent `ok` lines.
