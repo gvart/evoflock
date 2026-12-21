@@ -1,12 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, readFileSync, existsSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { EventLog } from '../../keeper/src/log.ts'
 import { send } from '../../keeper/src/mirror-send.ts'
-import { pull, type Fetch } from '../receive.ts'
+import { pull, clear, sshFetch, type Fetch } from '../receive.ts'
 
 const T0 = 1_800_000_000_000
 
@@ -108,12 +108,80 @@ test('the status reaches the Pi on the next pull', async () => {
   assert.equal(state.status, 'rewritten')
 })
 
-test('a failed fetch keeps the last verdict for the next pull', async () => {
-  const { s, o } = setup(25)
+test('a failed fetch is a fault, and keeps the last verdict for the next pull', async () => {
+  const { s, o, alertsLog } = setup(25)
   await pull(o)
   s.eventsDb = pi(25, 5)
   await pull(o)
-  await assert.rejects(pull({ ...o, fetch: async () => { throw new Error('ssh timed out') } }))
+  const r = await pull({ ...o, fetch: async () => { throw new Error('ssh timed out') } })
+  assert.equal(r.error, 'ssh timed out')
+  assert.match(alertsLog().at(-1)!, /^\S+Z fault ssh timed out$/)
+  assert.equal(s.alerts.length, 2)
+  const meta = new DatabaseSync(o.db).prepare('SELECT last_error, last_error_at FROM meta').get() as Record<string, unknown>
+  assert.deepEqual({ ...meta }, { last_error: 'ssh timed out', last_error_at: T0 + 99 })
   await pull(o)
   assert.equal(s.requests.at(-1), 'pull 25 rewritten 25')
+})
+
+for (const [name, lines] of [
+  ['no end line', ['{"seq":1}']],
+  ['a JSON parse error', ['{nope']],
+  ['a bad field type', null],
+] as const) {
+  test(`${name} is a fault and stores nothing`, async () => {
+    const { o, stored, alertsLog } = setup(3)
+    const fetch: Fetch = lines ? async () => [...lines] : async (a, st, v) => {
+      const real = await o.fetch(a, st, v)
+      const r = JSON.parse(real[1]); r.recordedAt = String(r.recordedAt); real[1] = JSON.stringify(r)
+      return real
+    }
+    const r = await pull({ ...o, fetch })
+    assert.ok(r.error)
+    assert.deepEqual(stored(), [])
+    assert.match(alertsLog()[0], / fault /)
+  })
+}
+
+test('broken stays reported until cleared', async () => {
+  const { s, o } = setup(10)
+  const db = new DatabaseSync(s.eventsDb)
+  const good = (db.prepare('SELECT payload FROM events WHERE seq = 7').get() as { payload: string }).payload
+  db.prepare('UPDATE events SET payload = ? WHERE seq = 7').run('{"i":7,"x":"edited"}')
+  assert.equal((await pull(o)).status, 'broken')
+  db.prepare('UPDATE events SET payload = ? WHERE seq = 7').run(good)
+  db.close()
+  // the repaired rows verify and are kept, but the verdict stays until the owner clears it
+  assert.deepEqual(await pull(o), { status: 'broken', head: 10, added: 4 })
+  assert.equal(s.requests.at(-1), 'pull 6 broken 6')
+  assert.equal((await pull(o)).status, 'broken')
+  assert.equal(s.requests.at(-1), 'pull 10 broken 10')
+  clear(o.db)
+  assert.deepEqual(await pull(o), { status: 'ok', head: 10, added: 0 })
+  assert.equal(s.requests.at(-1), 'pull 10 ok 10')
+})
+
+test('rewritten stays reported even when the Pi goes back', async () => {
+  const { s, o } = setup(10)
+  await pull(o)
+  const orig = s.eventsDb
+  s.eventsDb = pi(10, 5)
+  await pull(o)
+  s.eventsDb = orig
+  assert.equal((await pull(o)).status, 'rewritten')
+  clear(o.db)
+  assert.equal((await pull(o)).status, 'ok')
+})
+
+function fakeSsh(body: string) {
+  const f = join(mkdtempSync(join(tmpdir(), 'mirror-ssh-')), 'ssh')
+  writeFileSync(f, '#!/bin/sh\n' + body + '\n', { mode: 0o755 })
+  return f
+}
+
+test('ssh output over the cap is killed and rejected', async () => {
+  await assert.rejects(sshFetch('h', 'k', { bin: fakeSsh('exec yes'), maxBytes: 4096 })(0, 'ok', 0), /output over/)
+})
+
+test('a non-zero ssh exit is rejected', async () => {
+  await assert.rejects(sshFetch('h', 'k', { bin: fakeSsh('echo hi; exit 5') })(0, 'ok', 0), /exited with 5/)
 })

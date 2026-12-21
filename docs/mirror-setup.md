@@ -10,6 +10,15 @@ about itself. Faults are `gap` (a row is missing), `broken` (a row does not hash
 (the Pi no longer holds the mirror's newest event unchanged, or its history is shorter). The next
 pull reports the verdict back to the Pi, where the observatory can show it.
 
+`broken` and `rewritten` are sticky: the mirror keeps reporting them on every pull, even if the Pi
+later looks fine again, until you have looked into it and run
+`node receive.ts --db <path> --clear`. `gap` clears itself once the missing rows arrive and verify.
+
+Anything else that goes wrong is a `fault`: ssh fails or exits non-zero, the output passes 64 MB,
+there is no end line, a line is not JSON, a field has the wrong type, or the database refuses a row.
+A fault stores nothing from that batch, keeps the last verdict for the next pull, records
+`last_error` and `last_error_at` in the mirror's `meta` table, raises an alert and exits 3.
+
 ## 1. Make a key on the mirror machine
 
 ```sh
@@ -18,29 +27,49 @@ ssh-keygen -t ed25519 -N '' -f ~/.ssh/aware_mirror
 
 ## 2. Allow it on the Pi
 
-Append the public key to `/etc/keeper-mirror/authorized_keys` with `restrict` in front, so it gets no
-shell, no forwarding and no pty; sshd forces the `keeper-mirror-send` command for that account anyway.
+The Pi upgrade must already have run: it creates the `keeper-mirror` account,
+`/etc/keeper-mirror/authorized_keys` and `/usr/local/sbin/keeper-mirror-send`.
+
+Append the public key with `restrict` and the forced command in front, so the key gets no shell,
+no forwarding and no pty, and can only run the sender:
 
 ```sh
 # on the Pi, with the contents of ~/.ssh/aware_mirror.pub from the mirror machine
-echo 'restrict ssh-ed25519 AAAA... mirror' | sudo tee -a /etc/keeper-mirror/authorized_keys
+echo 'restrict,command="/usr/local/sbin/keeper-mirror-send" ssh-ed25519 AAAA... mirror' | sudo tee -a /etc/keeper-mirror/authorized_keys
 ```
 
-## 3. Copy the receiver and run it once
+## 3. Connect once by hand and check the host key
+
+The receiver runs with `BatchMode=yes`, so it cannot accept a new host key. Connect once yourself:
+
+```sh
+ssh -i ~/.ssh/aware_mirror -o IdentitiesOnly=yes keeper-mirror@pi.local 'pull 0'
+```
+
+Before you answer `yes`, compare the fingerprint ssh shows with the Pi's own, read on the Pi:
+
+```sh
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+Accept only if they match. The command prints events and an end line.
+
+## 4. Copy the receiver and run it once
 
 `mirror/` has no dependencies; it needs Node 24 or newer.
 
 ```sh
-scp -r mirror/ me@mirror-machine:~/aware-mirror
+# only the runtime files; the tests need the keeper sources and stay in the repo
+ssh me@mirror-machine 'mkdir -p ~/aware-mirror/data'
+scp mirror/package.json mirror/chain.ts mirror/receive.ts me@mirror-machine:~/aware-mirror/
 # on the mirror machine
-mkdir -p ~/aware-mirror/data
 node ~/aware-mirror/receive.ts --host keeper-mirror@pi.local --key ~/.ssh/aware_mirror --db ~/aware-mirror/data/events.db
 ```
 
 It prints `ok head <n> added <n>` and exits 0, or exits 3 on a fault. Set `MIRROR_ALERT_CMD` to a
 program that takes the message as its one argument to be told some other way.
 
-## 4. Schedule it every 15 minutes
+## 5. Schedule it every 15 minutes
 
 ### Mac: launchd
 
@@ -99,7 +128,11 @@ WantedBy=timers.target
 Then `systemctl --user daemon-reload && systemctl --user enable --now aware-mirror.timer`, and
 `loginctl enable-linger $USER` so it runs while you are logged out.
 
-## 5. Read the alerts
+## 6. Read the alerts
 
-Every fault appends one line, `<ISO time> <status> at seq <n>`, to `alerts.log` next to the
-database (`~/aware-mirror/data/alerts.log`). An empty or missing file means every pull verified.
+Every problem appends one line to `alerts.log` next to the database
+(`~/aware-mirror/data/alerts.log`): `<ISO time> <status> at seq <n>` for a chain fault, or
+`<ISO time> fault <message>` when a pull could not finish. A quiet `alerts.log` does not prove
+the mirror is working. A pull that never runs (the timer is off, or the machine is asleep or
+gone) writes nothing, so also check that `run.log` or `journalctl --user -u aware-mirror` shows
+recent `ok` lines.
