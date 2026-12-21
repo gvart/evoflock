@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import type { Wake } from "../src/brain.ts";
-import { engineHead, keepGood, healthWatch } from "../src/keep.ts";
+import { engineHead, keepGood, healthCheck } from "../src/keep.ts";
 import { fakeClock } from "../src/clock.ts";
 
 const git = (dir: string, ...a: string[]) => execFileSync("git", ["-C", dir, ...a], { encoding: "utf8" }).trim();
@@ -49,7 +49,7 @@ test("engineHead is null when the folder is not its own repo root", () => {
 function health() {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "health-")), "healthy");
   const clock = fakeClock(1000);
-  return { file, clock, h: healthWatch({ file, clock }) };
+  return { file, clock, h: healthCheck({ file, clock }) };
 }
 
 test("healthy is not written while every tick fails, however long it runs", () => {

@@ -52,7 +52,7 @@ function mtime(file: string): number | null {
 
 export function faceChooser(o: { dir: string; clock: Clock; onFallback(at: number): void }) {
   const index = path.join(o.dir, "index.html");
-  let seen = mtime(index); // mtime of index.html last time we looked
+  let lastMtime = mtime(index); // mtime of index.html last time we looked
   let since = o.clock.now(); // start of the current stretch with no /state client
   let count = 0;
   let fallen = false;
@@ -60,8 +60,8 @@ export function faceChooser(o: { dir: string; clock: Clock; onFallback(at: numbe
   // A new or changed index.html gets a fresh chance.
   const refresh = (): boolean => {
     const m = mtime(index);
-    if (m !== seen) {
-      seen = m;
+    if (m !== lastMtime) {
+      lastMtime = m;
       fallen = false;
       since = o.clock.now();
     }

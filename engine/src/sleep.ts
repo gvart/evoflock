@@ -76,20 +76,20 @@ export function gatherMaterial(db: DatabaseSync, _c: Config): Material {
      FROM links WHERE (from_node = ?1 OR to_node = ?1) AND archived = 0`,
   );
   const node = db.prepare("SELECT * FROM nodes WHERE id = ?");
-  const seen = new Set(episodes.map((e) => e.id));
+  const picked = new Set(episodes.map((e) => e.id));
   const far = new Map<number, number>();
   let frontier = new Map(episodes.map((e) => [e.id, 1]));
   for (let hop = 1; hop <= DISTANT_HOPS; hop++) {
     const next = new Map<number, number>();
     for (const [id, w] of frontier) {
       for (const n of neighbours.all(id) as Row[]) {
-        if (seen.has(n.id)) continue;
+        if (picked.has(n.id)) continue;
         const pw = w * n.weight;
         if (pw > (next.get(n.id) ?? 0)) next.set(n.id, pw);
       }
     }
     for (const [id, w] of next) {
-      seen.add(id);
+      picked.add(id);
       if (hop >= 2) far.set(id, w);
     }
     frontier = next;

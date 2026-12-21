@@ -14,7 +14,7 @@ import type { ModelAdapter, ModelEvent } from "./adapter/types.ts";
 import { detectBody } from "./hardware.ts";
 import { startFace } from "./face/server.ts";
 import { Life, WAKE_END_FILE } from "./life.ts";
-import { engineHead, healthWatch, keepGood } from "./keep.ts";
+import { engineHead, healthCheck, keepGood } from "./keep.ts";
 
 const MIN = 60_000;
 const dataDir = process.env.CREATURE_DATA || path.join(os.homedir(), ".creature");
@@ -101,7 +101,7 @@ life.recover();
 
 let timer: NodeJS.Timeout | undefined;
 let stopped = false;
-const health = healthWatch({ file: path.join(dataDir, "healthy"), clock });
+const health = healthCheck({ file: path.join(dataDir, "healthy"), clock });
 const loop = async () => {
   try {
     await life.tick();
