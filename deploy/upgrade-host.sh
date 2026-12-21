@@ -16,6 +16,11 @@ id keeper >/dev/null 2>&1 || { echo "user keeper is missing; run install.sh" >&2
 id creature >/dev/null 2>&1 || { echo "user creature is missing; run install.sh" >&2; exit 1; }
 
 say() { printf '\n== %s\n' "$*"; }
+# Noted before anything changes (packages, units, firewall), so it is expected on Said vs did. Again at the end,
+# for a first install, whose events.db is made then.
+if [[ -f /var/lib/keeper/events.db ]]; then
+  runuser -u keeper -- env KEEPER_DATA=/var/lib/keeper node "$stage/keeper/src/note.ts" owner-update "host upgrade" || echo "no owner-update recorded" >&2
+fi
 changed=0
 put() { # mode owner:group path, content on stdin; writes only when the content or mode differs
   local tmp; tmp=$(mktemp); cat > "$tmp"

@@ -211,6 +211,7 @@ function readCron(paths: Paths, prev: Map<string, string>, report: Report): stri
 }
 
 export function hostSensors(state: SensorState, run: Run, paths: Paths, report: Report, now: Now): { sample(): HostEvent[]; counts(): Record<string, number> } {
+  const portPids = new Map<string, number>()
   const userDir = join(paths.creatureHome, '.config/systemd/user')
   type Change = 'started' | 'stopped' | 'enabled' | 'disabled'
   const ev = (scope: 'system' | 'user', unit: string, change: Change, exec: string | null): HostEvent => ({ type: 'host-unit', payload: { scope, unit, change, exec } })
@@ -270,10 +271,18 @@ export function hostSensors(state: SensorState, run: Run, paths: Paths, report: 
       for (const k of removed) { const s = slot(k); s.entry.removed.push(s.line) }
       return [...byFile].sort(([a], [b]) => (a < b ? -1 : 1)).map(([file, d]) => ({ type: 'host-cron', payload: { file, ...d } }))
     }, report),
-    new SetSensor(state, 'ports', () => lines(run('ss', ['-ltnuHe'])).flatMap((l) => {
+    // the owner's pid goes with a port it opens (the engine's own face is routine), never into the key
+    new SetSensor(state, 'ports', () => lines(run('ss', ['-ltnuHep'])).flatMap((l) => {
       const t = l.split(/\s+/)
-      return t.length < 5 ? [] : [`${t[0]} ${t[4]} uid:${uidOf(l)}`]
-    }), portEvents, report),
+      if (t.length < 5) return []
+      const key = `${t[0]} ${t[4]} uid:${uidOf(l)}`
+      const pid = /\bpid=(\d+)/.exec(l)?.[1]
+      if (pid) portPids.set(key, Number(pid)); else portPids.delete(key)
+      return [key]
+    }), (added, removed) => portEvents(added, removed).map((e, i) => {
+      const pid = i < added.length ? portPids.get(added[i]!) : undefined
+      return pid === undefined ? e : { ...e, payload: { ...e.payload, pid } } as HostEvent
+    }), report),
   ]
   const conns = new ConnSensor(state, () => lines(run('ss', ['-tnHe', 'state', 'established'])).flatMap((l) => {
     const t = l.split(/\s+/)
@@ -362,7 +371,7 @@ export type HostEvent =
       startedAt: number; comm: string; argv: string[]; argvTruncated: boolean; parentComm: string | null; unit: string | null; boot: boolean } }
   | { type: 'host-unit'; payload: { scope: 'system' | 'user'; unit: string; change: 'started' | 'stopped' | 'enabled' | 'disabled'; exec: string | null } }
   | { type: 'host-cron'; payload: { file: string; added: string[]; removed: string[] } }
-  | { type: 'host-port'; payload: { action: 'opened' | 'closed'; proto: 'tcp' | 'udp'; local: string; port: number; uid: number | null } }
+  | { type: 'host-port'; payload: { action: 'opened' | 'closed'; proto: 'tcp' | 'udp'; local: string; port: number; uid: number | null; pid?: number } }
   | { type: 'host-conn'; payload: { uid: number | null; remote: string; port: number } }
   | { type: 'host-file'; payload: { root: 'home' | 'engine' | 'etc'; changes: FileChange[]; more: number; capped: string[]; blind: string[]; summaryBudgetSpent?: true } }
   | { type: 'host-package'; payload: { manager: 'dpkg' | 'npm' | 'pip'; changes: { name: string; from: string | null; to: string | null }[]; capped?: true } }

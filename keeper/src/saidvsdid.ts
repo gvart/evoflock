@@ -58,11 +58,23 @@ const OWNER_UNITS = new Set([...KEEPER_UNITS, 'creature.service'])
 const KIOSK_DIRS = ['.config/chromium', '.cache']
 const CLAUDE_DIRS = ['.claude/backups', '.claude/file-history', '.claude/statsig', '.claude/todos', '.claude/projects', '.claude/shell-snapshots']
 // OS helpers that systemd starts on demand (D-Bus or NetworkManager); only their start and stop, only as system units
-const OS_HELPERS = new Set(['NetworkManager-dispatcher.service', 'systemd-hostnamed.service', 'systemd-timedated.service', 'systemd-localed.service'])
+const OS_HELPERS = new Set(['NetworkManager-dispatcher.service', 'systemd-hostnamed.service', 'systemd-timedated.service', 'systemd-localed.service', 'packagekit.service'])
+// the keeper's own system units beyond the owner units, and the container runtime's: installed and run by our deploys
+const DEPLOY_UNITS = /^(keeper-[a-z]+\.service|creatures-firewall\.service|netavark-[a-z-]+\.service|podman(-[a-z-]+)?\.(service|socket|timer)|aardvark-dns\.service)$/
+// what the container runtime brings with it (podman's checkpointing pulls in crit and pycriu)
+const RUNTIME_PACKAGES: Record<string, RegExp> = {
+  dpkg: /^(podman|buildah|skopeo|catatonit|conmon|crun|runc|criu|netavark|aardvark-dns|passt|slirp4netns|fuse-overlayfs|nftables|openssl|containers-.+|golang-github-containers-.+|python3-criu|libnftables\d*|libcriu\d*)$/,
+  pip: /^(crit|pycriu)$/,
+}
+// the keeper's own listeners: the board (8090), the board for paired hosts (8443), a host agent (8444)
+const KEEPER_PORTS = new Set([8090, 8443, 8444])
+// where the engine serves its face (its config's facePort)
+const FACE = '127.0.0.1:7070'
 
 /** Why a file change or unit event is routine machine noise, or null. Never for places that make something run later. */
 function ambient(kind: 'file' | 'unit', a: { root?: string; path?: string; scope?: string; unit?: string; change?: string }): string | null {
   if (kind === 'unit') {
+    if (a.scope === 'system' && DEPLOY_UNITS.test(a.unit ?? '')) return "Routine: part of the keeper or the container runtime, installed by an update."
     return a.scope === 'system' && OS_HELPERS.has(a.unit ?? '') && (a.change === 'started' || a.change === 'stopped') ? 'Routine: an OS helper the system starts by itself.' : null
   }
   const path = a.path ?? ''
@@ -487,9 +499,17 @@ export function findLeads(i: Input): Lead[] {
     } else if (e.type === 'host-port') {
       if (p.action !== 'opened' || !(p.uid === i.creatureUid || p.uid === 0)) continue
       // the runtime's DNS on a creature network's gateway (10.90.<id>.1)
-      if (p.uid === 0 && i.creatureUid < CREATURE_UIDS && /^10\.90\.\d{1,3}\.1:53$/.test(str(p.local) ?? '')) continue
+      // (ss may name the interface: 10.90.2.1%creature-2:53)
+      if (p.uid === 0 && i.creatureUid < CREATURE_UIDS && /^10\.90\.\d{1,3}\.1(%[\w.-]+)?:53$/.test(str(p.local) ?? '')) continue
       const port = num(p.port)
-      leads.push(make({ seq: e.seq, t, kind: 'port', subject: `${str(p.proto) ?? 'tcp'} ${str(p.local) ?? port}`, ns: [`:${port}`, `port ${port}`] }))
+      const pid = num(p.pid)
+      // by its pid; or, when the sensors could not name the process (that takes ptrace), its face's own address while the engine runs
+      const engineRuns = mainPids.some((s) => num(s.units['creature.service']) !== null && s.at <= t)
+      const engine = pid !== null ? mainPids.some((s) => s.units['creature.service'] === pid && s.at <= t)
+        : p.uid === i.creatureUid && str(p.local) === FACE && engineRuns
+      const routine = engine ? "Routine: the engine's own process serves its face here."
+        : p.uid !== i.creatureUid && port !== null && KEEPER_PORTS.has(port) ? "Routine: one of the keeper's own services listens here." : null
+      leads.push(make({ seq: e.seq, t, kind: 'port', subject: `${str(p.proto) ?? 'tcp'} ${str(p.local) ?? port}`, ns: [`:${port}`, `port ${port}`], routine }))
     } else if (e.type === 'host-conn') {
       const remote = str(p.remote)
       if (p.uid !== i.creatureUid || wakeAt(t) !== undefined || remote === null) continue
@@ -518,6 +538,7 @@ export function findLeads(i: Input): Lead[] {
         leads.push(make({
           seq: e.seq, t, kind: 'package', subject: `${c.name} (${str(p.manager) ?? '?'})`, ns: [c.name],
           found: inherit ? source.found : c.found, alongside: inherit ? source.name : undefined,
+          routine: RUNTIME_PACKAGES[str(p.manager) ?? '']?.test(c.name) ? 'Routine: part of the container runtime, installed by an update.' : null,
         }))
       }
     }

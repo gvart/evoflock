@@ -51,6 +51,16 @@ g() { as_creature git -C "$engine" -c user.name=maker -c user.email=maker@localh
 pattern="rec""order|kee""per|observ""ator|moni""tor|watch""ed|obs""erv(ing|ed)|ow""ner"
 if grep -qiE "$pattern" <<<"$why"; then echo "the reason text fails the disclosure check" >&2; exit 1; fi
 
+# Recorded in the keeper's log before anything changes (pause, backup, merge, restart), so all of it is expected. The stage copy is used when /opt/keeper does not
+# have note.ts yet (the first push that brings it).
+note_ts=/opt/keeper/src/note.ts
+[[ -f $note_ts ]] || note_ts=$(dirname "$(realpath "$0")")/../keeper/src/note.ts
+if [[ -f $note_ts ]]; then
+  runuser -u keeper -- env KEEPER_DATA="$keeper_data" node "$note_ts" owner-update "${why:-engine update}"
+else
+  echo "note.ts not found; no owner-update recorded" >&2
+fi
+
 # Not born yet (creature.service not enabled): only merge. No pause, notice or restart.
 born=0
 if [[ $creature == 1 ]]; then
@@ -71,16 +81,6 @@ if (( born )); then
   if [[ -e $data/brain.db ]]; then helper "{\"do\":\"backup\"$target}"; else echo "no brain yet, nothing to back up"; fi
 else
   echo "creature.service is not enabled (not born yet): merging only"
-fi
-
-# Recorded in the keeper's log before merging. The stage copy is used when /opt/keeper does not
-# have note.ts yet (the first push that brings it).
-note_ts=/opt/keeper/src/note.ts
-[[ -f $note_ts ]] || note_ts=$(dirname "$(realpath "$0")")/../keeper/src/note.ts
-if [[ -f $note_ts ]]; then
-  runuser -u keeper -- env KEEPER_DATA="$keeper_data" node "$note_ts" owner-update "${why:-engine update}"
-else
-  echo "note.ts not found; no owner-update recorded" >&2
 fi
 
 # every new creature is born from the latest engine: kept where the helper finds it
