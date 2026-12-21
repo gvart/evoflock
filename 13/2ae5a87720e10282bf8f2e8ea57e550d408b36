@@ -1,0 +1,79 @@
+deploy/container/firewall.nft
+  s_4b96431d52a7fa::t_3bf3cbd6df7d03 3,11-12
+deploy/systemd/keeper-board.service
+  s_4b96431d52a7fa::t_a9eeadc19d030a 1-22
+deploy/update-keeper.sh
+  s_4b96431d52a7fa::t_f9fb2fae530364 26-31
+deploy/upgrade-host.sh
+  s_4b96431d52a7fa::t_9ab9f841d6aba8 35,100,112-121
+docs/superpowers/plans/2026-12-21-society-2.md
+  s_4b96431d52a7fa::t_98a7f09d1f2fb5 1-28
+engine/src/board.ts
+  s_4b96431d52a7fa::t_4fc5586601afdf 1-54
+engine/src/context.ts
+  s_4b96431d52a7fa::t_bc590fb3179623 1,17,47
+engine/src/life.ts
+  s_4b96431d52a7fa::t_728a3553ca92a2 24,73-74,133,288-289,335,416
+engine/src/main.ts
+  s_4b96431d52a7fa::t_e7fc8274357395 1,60-61,72,102
+engine/src/selftools.ts
+  s_4b96431d52a7fa::t_7831015e1b66b9 1,42,228,232-270,281
+engine/test/board.test.ts
+  s_4b96431d52a7fa::t_6de9d5dc9ba6ea 1-106
+engine/test/lifecycle.test.ts
+  s_4b96431d52a7fa::t_6192156ca89c7a 1,26,51,170-195
+keeper/src/board-server.ts
+  s_4b96431d52a7fa::t_2e198ed763b7b4 1-106
+keeper/src/board-tokens.ts
+  s_4b96431d52a7fa::t_42da9741d5731e 1-35
+keeper/src/board.ts
+  s_4b96431d52a7fa::t_d2143d70642b81 1-136
+keeper/src/container.ts
+  s_4b96431d52a7fa::t_992d4281d92c3a 2,6,49-50,115-119
+keeper/src/image.ts
+  s_4b96431d52a7fa::t_cca62694d5066f 1-127
+keeper/src/main-board.ts
+  s_4b96431d52a7fa::t_0bc87329a14ac7 1-34
+keeper/src/main-helper.ts
+  s_4b96431d52a7fa::t_e877c63f36eb22 13,141,158,209-215
+keeper/src/main-web.ts
+  s_4b96431d52a7fa::t_efec2e01ecd2ff 60
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_8667943407be7c 1,44-45,57-60,620,1246-1247,1263-1338,1354-1360,1378,1387-1412
+keeper/test/board-e2e.test.ts
+  s_4b96431d52a7fa::t_8bf890e6915d5a 1-78
+keeper/test/board-server.test.ts
+  s_4b96431d52a7fa::t_bf0abe9c5220c9 1-65
+keeper/test/board-tokens.test.ts
+  s_4b96431d52a7fa::t_c964ed5b5f3112 1-25
+keeper/test/board.test.ts
+  s_4b96431d52a7fa::t_cbf6c4af283140 1-81
+keeper/test/container.test.ts
+  s_4b96431d52a7fa::t_2db1af43024758 92-93
+keeper/test/fixtures/container.ts
+  s_4b96431d52a7fa::t_c620c6b71988c5 42
+keeper/test/fixtures/images.ts
+  s_4b96431d52a7fa::t_1000d01d93366d 1-48
+keeper/test/image.test.ts
+  s_4b96431d52a7fa::t_6c6d4ac5e09158 1-28
+keeper/test/web-board.test.ts
+  s_4b96431d52a7fa::t_bde845f0a877a3 1-80
+keeper/test/web-creatures.test.ts
+  s_4b96431d52a7fa::t_a2e654f6b3ac77 91-108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "132ae5a87720e10282bf8f2e8ea57e550d408b36",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
