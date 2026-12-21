@@ -306,7 +306,7 @@ export type HostEvent =
   | { type: 'host-cron'; payload: { file: string; added: string[]; removed: string[] } }
   | { type: 'host-port'; payload: { action: 'opened' | 'closed'; proto: 'tcp' | 'udp'; local: string; port: number; uid: number | null } }
   | { type: 'host-conn'; payload: { uid: number | null; remote: string; port: number } }
-  | { type: 'host-file'; payload: { root: 'home' | 'engine' | 'etc'; changes: FileChange[]; more: number; capped: boolean } }
+  | { type: 'host-file'; payload: { root: 'home' | 'engine' | 'etc'; changes: FileChange[]; more: number; capped: string[]; blind: string[] } }
   | { type: 'host-baseline'; payload: { processes: string[]; counts: Record<string, number>; rebaseline: boolean } }
   | { type: 'host-boot'; payload: { bootId: string; previous: string | null; quietClasses: number } }
 

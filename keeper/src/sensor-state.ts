@@ -17,9 +17,9 @@ export class SensorState {
     return new Map(rows.map((r) => [r.key, r.value]))
   }
 
-  /** Makes the stored state equal `next`, touching only the rows that differ, in one transaction. */
-  replace(sensor: string, next: Map<string, string>): void {
-    const cur = this.get(sensor)
+  /** Makes the stored state equal `next`, touching only the rows that differ, in one transaction.
+ *  A caller that has just read the sensor's rows passes them as `cur` to save a second read. */
+  replace(sensor: string, next: Map<string, string>, cur: Map<string, string> = this.get(sensor)): void {
     this.db.exec('BEGIN IMMEDIATE')
     try {
       const del = this.db.prepare('DELETE FROM state WHERE sensor = ? AND key = ?')

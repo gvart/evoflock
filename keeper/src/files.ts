@@ -1,68 +1,154 @@
-import { lstatSync, readdirSync, readlinkSync } from 'node:fs'
+import { lstatSync, opendirSync, readlinkSync, type Stats } from 'node:fs'
 import { join } from 'node:path'
 import type { HostEvent } from './sensors.ts'
 import type { SensorState } from './sensor-state.ts'
 
-export type Entry = { type: 'f' | 'd' | 'l'; size: number; mtimeMs: number; mode: number; uid: number; target?: string }
+export type Summary = { count: number; maxMtimeMs: number }
+export type Entry = {
+  type: 'f' | 'd' | 'l' | 'p' | 'c' | 's' | 'b'; size: number; mtimeMs: number; ctimeMs: number; mode: number; uid: number; gid: number
+  target?: string
+  /** An excluded directory (or a .git) is not entered; this is a bounded look at what is directly inside it. */
+  summary?: Summary
+  /** The directory has more names than the limit, so it was not entered. The value is the limit. */
+  overfull?: number
+}
 export type Root = { name: 'home' | 'engine' | 'etc'; path: string; skip: string[] }
 export type FileChange = { path: string; change: 'removed' | 'added' | 'changed'; entry: Entry | null; before: Entry | null }
-type Fs = { lstatSync: typeof lstatSync; readdirSync: typeof readdirSync; readlinkSync: typeof readlinkSync }
+type Dirish = { readSync(): { name: string } | null; closeSync(): void }
+type Fs = { lstatSync: typeof lstatSync; opendirSync: (path: string) => Dirish; readlinkSync: typeof readlinkSync }
 type Report = (name: string, err: unknown) => void
+type Opts = { maxEntries?: number; maxDepth?: number; maxNames?: number; fs?: Fs }
 
 const MAX_ENTRIES = 20_000
 const MAX_DEPTH = 12
+const MAX_NAMES = 5000
+const SUMMARY_STATS = 200
 const CHANGE_CAP = 200
-const SKIPPED_DIRS = new Set(['node_modules', '.cache', '.npm'])
+const BLIND_CAP = 50
+const REPORT_CAP = 10
 const GIT_KEPT = new Set(['HEAD', 'config', 'hooks'])
 const CLAUDE_NOISE = new Set(['projects', 'shell-snapshots', 'todos', 'statsig', 'debug'])
 
 export type Scan = {
   entries: Map<string, Entry>
-  capped: boolean
+  /** Top-level names whose subtree was cut by its share of the cap ('.' when the root had more names than the cap). */
+  capped: string[]
+  /** Everything whose inside was not seen: excluded, overfull, too deep, .git internals, unreadable. */
+  blind: string[]
   /** Directories (or '' for the root) that could not be read, with the error. Their old entries must be kept. */
   unreadable: { path: string; error: unknown }[]
-  /** The last path recorded, in scan order: everything after it was not looked at when the scan is capped. */
-  last: string | null
+  /** For each cut top-level subtree, the last path recorded in it (scan order). */
+  partial: Map<string, string | null>
+  /** The last top-level name scanned when the root itself was cut. */
+  rootLast: string | undefined
 }
 
-/** lstat and readdir only: nothing is opened, nothing is read, no symlink is followed.
- *  Excluded directories are still recorded as entries but not entered. Names are sorted so a capped scan is stable. */
-export function scanTree(root: Root, opts: { maxEntries?: number; maxDepth?: number; fs?: Fs } = {}): Scan {
+const typeOf = (st: Stats): Entry['type'] =>
+  st.isSymbolicLink() ? 'l' : st.isDirectory() ? 'd' : st.isFIFO() ? 'p' : st.isCharacterDevice() ? 'c' : st.isSocket() ? 's' : st.isBlockDevice() ? 'b' : 'f'
+
+type Sub = { entries: Map<string, Entry>; truncated: boolean; last: string | null; blind: string[]; unreadable: Scan['unreadable'] }
+
+/** lstat, opendir and readlink only: nothing is opened for content and no symlink is followed. Names are read up to a limit
+ *  and sorted, so a cut scan is stable. The cap is split evenly between the top-level names (what one leaves unused goes to the
+ *  ones that ran out), so a huge directory cannot starve the others. */
+export function scanTree(root: Root, opts: Opts = {}): Scan {
   const maxEntries = opts.maxEntries ?? MAX_ENTRIES
   const maxDepth = opts.maxDepth ?? MAX_DEPTH
-  const fs: Fs = opts.fs ?? { lstatSync, readdirSync, readlinkSync }
+  const maxNames = opts.maxNames ?? MAX_NAMES
+  const fs: Fs = opts.fs ?? { lstatSync, opendirSync, readlinkSync }
   const skip = new Set(root.skip)
-  const scan: Scan = { entries: new Map(), capped: false, unreadable: [], last: null }
+  const scan: Scan = { entries: new Map(), capped: [], blind: [], unreadable: [], partial: new Map(), rootLast: undefined }
 
-  const walk = (rel: string, depth: number, filter: Set<string> | null): void => {
-    let names: string[]
-    try { names = (fs.readdirSync(rel === '' ? root.path : join(root.path, rel)) as string[]).slice().sort() } catch (error) { scan.unreadable.push({ path: rel, error }); return }
-    for (const name of names) {
-      if (scan.capped) return
-      if (filter !== null && !filter.has(name)) continue
-      const childRel = rel === '' ? name : `${rel}/${name}`
-      const abs = join(root.path, childRel)
-      if (skip.has(abs)) continue
+  const names = (abs: string): { names: string[]; over: boolean } => {
+    const dir = fs.opendirSync(abs)
+    const out: string[] = []
+    try {
+      for (let e = dir.readSync(); e !== null && out.length <= maxNames; e = dir.readSync()) out.push(e.name)
+    } finally { dir.closeSync() }
+    const over = out.length > maxNames
+    return { names: (over ? out.slice(0, maxNames) : out).sort(), over }
+  }
+
+  const excluded = (rel: string, name: string): boolean => {
+    if (root.name === 'home') return (!rel.includes('/') && (name === 'node_modules' || name === '.cache' || name === '.npm')) || (rel.startsWith('.claude/') && !rel.slice(8).includes('/') && CLAUDE_NOISE.has(name))
+    if (root.name === 'engine') return rel === 'node_modules'
+    return false
+  }
+
+  const summarize = (abs: string): Summary => {
+    const { names: ns } = names(abs)
+    let maxMtimeMs = 0
+    for (const n of ns.slice(0, SUMMARY_STATS)) {
+      try { maxMtimeMs = Math.max(maxMtimeMs, fs.lstatSync(join(abs, n)).mtimeMs) } catch { /* gone since the listing */ }
+    }
+    return { count: ns.length, maxMtimeMs }
+  }
+
+  const subtree = (top: string, budget: number): Sub => {
+    const sub: Sub = { entries: new Map(), truncated: false, last: null, blind: [], unreadable: [] }
+    // returns false once the budget ran out
+    const visit = (rel: string, name: string, depth: number, filter: Set<string> | null): boolean => {
+      if (filter !== null && !filter.has(name)) return true
+      const abs = join(root.path, rel)
+      if (skip.has(abs)) return true
       let entry: Entry
       try {
         const st = fs.lstatSync(abs)
-        entry = { type: st.isSymbolicLink() ? 'l' : st.isDirectory() ? 'd' : 'f', size: st.size, mtimeMs: st.mtimeMs, mode: st.mode & 0o7777, uid: st.uid }
+        entry = { type: typeOf(st), size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, mode: st.mode & 0o7777, uid: st.uid, gid: st.gid }
         if (entry.type === 'l') entry.target = String(fs.readlinkSync(abs))
-      } catch (error) { scan.unreadable.push({ path: childRel, error }); continue }
-      if (scan.entries.size >= maxEntries) { scan.capped = true; return }
-      scan.entries.set(childRel, entry)
-      scan.last = childRel
-      if (entry.type !== 'd' || depth + 1 >= maxDepth) continue
-      if (SKIPPED_DIRS.has(name) || (rel === '.claude' && CLAUDE_NOISE.has(name))) continue
-      walk(childRel, depth + 1, name === '.git' ? GIT_KEPT : null)
+      } catch (error) { sub.unreadable.push({ path: rel, error }); return true }
+      if (sub.entries.size >= budget) { sub.truncated = true; return false }
+      sub.entries.set(rel, entry)
+      sub.last = rel
+      if (entry.type !== 'd') return true
+      const isGit = name === '.git' && root.name !== 'etc'
+      const cut = depth >= maxDepth || excluded(rel, name)
+      if (cut || isGit) {
+        sub.blind.push(rel)
+        try { entry.summary = summarize(abs) } catch (error) { sub.unreadable.push({ path: rel, error }) }
+        if (cut) return true
+      }
+      let listing: { names: string[]; over: boolean }
+      try { listing = names(abs) } catch (error) { sub.unreadable.push({ path: rel, error }); sub.blind.push(rel); return true }
+      if (listing.over) { entry.overfull = maxNames; sub.blind.push(rel); return true }
+      for (const n of listing.names) if (!visit(`${rel}/${n}`, n, depth + 1, isGit ? GIT_KEPT : null)) return false
+      return true
     }
+    visit(top, top, 1, null)
+    return sub
   }
-  walk('', 0, null)
+
+  let tops: string[]
+  try {
+    const l = names(root.path)
+    tops = l.names
+    // too many names to list stably: see nothing, keep everything known, and say so
+    if (l.over) { tops = []; scan.rootLast = ''; scan.capped.push('.'); scan.blind.push('.') }
+  } catch (error) { scan.unreadable.push({ path: '', error }); return scan }
+  tops = tops.filter((n) => !skip.has(join(root.path, n)))
+  if (tops.length > maxEntries) { tops = tops.slice(0, maxEntries); scan.rootLast = tops[tops.length - 1]; scan.capped.push('.') }
+  const subs = new Map<string, Sub>()
+  if (tops.length > 0) {
+    const share = Math.max(1, Math.floor(maxEntries / tops.length))
+    let spare = 0
+    for (const t of tops) { const s = subtree(t, share); subs.set(t, s); if (!s.truncated) spare += share - s.entries.size }
+    const cut = tops.filter((t) => subs.get(t)!.truncated)
+    if (cut.length > 0 && spare > 0) for (const t of cut) subs.set(t, subtree(t, share + Math.floor(spare / cut.length)))
+  }
+  for (const [t, s] of subs) {
+    for (const [k, v] of s.entries) scan.entries.set(k, v)
+    scan.blind.push(...s.blind)
+    scan.unreadable.push(...s.unreadable)
+    if (s.truncated) { scan.partial.set(t, s.last); scan.capped.push(t) }
+  }
+  scan.blind.sort()
+  scan.capped.sort()
   return scan
 }
 
 const same = (a: Entry, b: Entry): boolean =>
-  a.type === b.type && a.size === b.size && a.mtimeMs === b.mtimeMs && a.mode === b.mode && a.uid === b.uid && a.target === b.target
+  a.type === b.type && a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs && a.mode === b.mode && a.uid === b.uid && a.gid === b.gid &&
+  a.target === b.target && a.overfull === b.overfull && a.summary?.count === b.summary?.count && a.summary?.maxMtimeMs === b.summary?.maxMtimeMs
 
 /** At most `cap` changes, ordered removed, added, changed and by path inside each; `more` counts the rest. */
 export function diffTrees(a: Map<string, Entry>, b: Map<string, Entry>, cap = CHANGE_CAP): { changes: FileChange[]; more: number } {
@@ -87,12 +173,21 @@ const after = (path: string, last: string): boolean => {
   return p.length > l.length
 }
 
+/** True when the path, or any directory above it, is in `dirs`. */
+const under = (path: string, dirs: Set<string>): boolean => {
+  if (dirs.size === 0) return false
+  for (let i = path.indexOf('/'); ; i = path.indexOf('/', i + 1)) {
+    if (dirs.has(i < 0 ? path : path.slice(0, i))) return true
+    if (i < 0) return false
+  }
+}
+
 export class FileSensor {
   private readonly state: SensorState
   private readonly roots: Root[]
   private readonly report: Report
-  private readonly opts: { maxEntries?: number; maxDepth?: number; cap?: number; fs?: Fs }
-  constructor(state: SensorState, roots: Root[], report: Report, opts: { maxEntries?: number; maxDepth?: number; cap?: number; fs?: Fs } = {}) {
+  private readonly opts: Opts & { cap?: number }
+  constructor(state: SensorState, roots: Root[], report: Report, opts: Opts & { cap?: number } = {}) {
     this.state = state; this.roots = roots; this.report = report; this.opts = opts
   }
 
@@ -101,23 +196,31 @@ export class FileSensor {
     for (const root of this.roots) {
       const name = `files:${root.name}`
       const scan = scanTree(root, this.opts)
-      for (const u of scan.unreadable) this.report(u.path === '' ? name : `${name}:${u.path}`, u.error)
+      for (const u of scan.unreadable.slice(0, REPORT_CAP)) this.report(u.path === '' ? name : `${name}:${u.path}`, u.error)
       if (scan.unreadable.some((u) => u.path === '')) continue // the root itself is unreadable: nothing is known, nothing changes
+      const raw = this.state.get(name)
       const prev = new Map<string, Entry>()
-      for (const [k, v] of this.state.get(name)) prev.set(k, JSON.parse(v) as Entry)
-      // what was not looked at keeps its old entry: under an unreadable directory, or past the cap
-      const next = new Map(scan.entries)
-      for (const [path, entry] of prev) {
-        if (next.has(path)) continue
-        const blind = scan.unreadable.some((u) => path === u.path || path.startsWith(`${u.path}/`))
-        if (blind || (scan.capped && (scan.last === null || after(path, scan.last)))) next.set(path, entry)
+      for (const [k, v] of raw) prev.set(k, JSON.parse(v) as Entry)
+      const unreadable = new Set(scan.unreadable.map((u) => u.path))
+      // what was not looked at keeps its old entry: under an unreadable directory, or past a cut subtree's last path
+      const unscanned = (path: string): boolean => {
+        const top = path.split('/', 1)[0]
+        if (scan.rootLast !== undefined && top > scan.rootLast) return true
+        const last = scan.partial.get(top)
+        return last !== undefined && (last === null || after(path, last))
       }
-      this.state.replace(name, new Map([...next].map(([k, v]) => [k, JSON.stringify(v)])))
+      const next = new Map(scan.entries)
+      for (const [path, entry] of prev) if (!next.has(path) && (under(path, unreadable) || unscanned(path))) next.set(path, entry)
+      this.state.replace(name, new Map([...next].map(([k, v]) => [k, JSON.stringify(v)])), raw)
       const first = this.state.meta(`seen:${name}`) === null
       this.state.setMeta(`seen:${name}`, '1')
+      const blind = [...new Set([...scan.blind, ...scan.unreadable.map((u) => u.path)])].sort().slice(0, BLIND_CAP)
+      const capKey = JSON.stringify(scan.capped); const blindKey = JSON.stringify(blind)
+      const stateChanged = this.state.meta(`capped:${name}`) !== capKey || this.state.meta(`blind:${name}`) !== blindKey
+      this.state.setMeta(`capped:${name}`, capKey); this.state.setMeta(`blind:${name}`, blindKey)
       if (first) continue
       const { changes, more } = diffTrees(prev, next, this.opts.cap)
-      if (changes.length > 0) events.push({ type: 'host-file', payload: { root: root.name, changes, more, capped: scan.capped } })
+      if (changes.length > 0 || stateChanged) events.push({ type: 'host-file', payload: { root: root.name, changes, more, capped: scan.capped, blind } })
     }
     return events
   }
