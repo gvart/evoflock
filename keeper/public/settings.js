@@ -34,14 +34,17 @@ const DAY_MIN = 1440
 const SNAP = 30
 const MIN_PART = 30
 const MAX_PARTS = 8
-const DEFAULT_RUN = 60
-const DEFAULT_REST = 5
-
 let loaded = null // what the helper last returned
-let parts = [] // the draft: [{ start, share 0..100, maxRun | null, maxRest | null }], sorted by start
+// the draft of the whole Limits tab, saved together: its quota (0..100), the profiles, and the parts of its day
+let parts = [] // [{ start, profile }], sorted by start
+let profiles = [] // [{ id, name, builtin, maxSessionMinutes | null, maxRestMinutes | null }]
+let quota = null // { fiveHour, week }, whole percents
 let sel = 0
 let status = 'idle' // idle | dirty | saved | error
 let errorText = ''
+let editing = null // the profile being edited: an id, 'new', or null
+let deleting = null
+let newIds = 0
 let tab = 'schedule'
 
 // ---- schedule model (pure)
@@ -50,31 +53,47 @@ const toMin = (s) => { const [h, m] = String(s).split(':').map(Number); return h
 export const lenOf = (ps, i) => ((ps[(i + 1) % ps.length].start - ps[i].start + DAY_MIN) % DAY_MIN) || DAY_MIN
 const endOf = (ps, i) => ps[(i + 1) % ps.length].start
 const snap = (m) => Math.round(m / SNAP) * SNAP
-export function shareWord(s) { return s === 0 ? 'Sleeps' : s <= 25 ? 'A little' : s <= 55 ? 'Some' : s <= 85 ? 'A lot' : 'All it likes' }
 export function minWords(m) { if (m < 60) return `${m} min`; const h = Math.floor(m / 60), r = m % 60; return r ? `${h} h ${r} min` : `${h} h` }
 
+// ---- the wire shape, in one place: what the helper sends, and the patch sent back
 export function fromWindows(ws) {
-  return ws.map((w) => ({ start: toMin(w.start), share: Math.round(w.share * 100), maxRun: w.maxWakeMinutes ?? null, maxRest: w.maxRestMinutes ?? null }))
-    .sort((a, b) => a.start - b.start)
+  return ws.map((w) => ({ start: toMin(w.start), profile: w.profile ?? null })).sort((a, b) => a.start - b.start)
 }
 export function toWindows(ps) {
-  return ps.map((p, i) => ({
-    start: hm(p.start), end: hm(endOf(ps, i)), share: Math.round(p.share) / 100,
-    ...(p.maxRun === null ? {} : { maxWakeMinutes: p.maxRun }),
-    ...(p.maxRest === null ? {} : { maxRestMinutes: p.maxRest }),
-  }))
+  return ps.map((p, i) => ({ start: hm(p.start), end: hm(endOf(ps, i)), profile: p.profile }))
 }
-/** Applies an edit, then keeps every run within its part: a run as long as its part grows and shrinks with it. */
+const fromQuota = (q) => ({ fiveHour: Math.round((q?.fiveHour ?? 1) * 100), week: Math.round((q?.week ?? 1) * 100) })
+const toQuota = (q) => ({ fiveHour: q.fiveHour / 100, week: q.week / 100 })
+const ownProfiles = (ps) => ps.filter((p) => !p.builtin).map(({ id, name, maxSessionMinutes, maxRestMinutes }) => ({ id, name, maxSessionMinutes, maxRestMinutes }))
+function fromLoaded() {
+  const st = loaded.settings
+  parts = fromWindows(st.schedule ?? [])
+  profiles = structuredClone(st.profiles ?? [])
+  quota = fromQuota(st.quota)
+  sel = Math.min(sel, Math.max(0, parts.length - 1))
+}
+/** Only what changed, as one settings patch. */
+export function patchOf() {
+  if (!loaded) return {}
+  const st = loaded.settings, out = {}
+  if (JSON.stringify(quota) !== JSON.stringify(fromQuota(st.quota))) out.quota = toQuota(quota)
+  if (JSON.stringify(ownProfiles(profiles)) !== JSON.stringify(ownProfiles(st.profiles ?? []))) out.profiles = ownProfiles(profiles)
+  if (JSON.stringify(toWindows(parts)) !== JSON.stringify(toWindows(fromWindows(st.schedule ?? [])))) out.schedule = toWindows(parts)
+  return out
+}
+const isDirty = () => Object.keys(patchOf()).length > 0
+const profileOf = (id) => profiles.find((p) => p.id === id) ?? null
+/** "Steady: sessions up to 1 h, rests up to 45 min" */
+export function profileWords(p) {
+  if (!p) return 'no profile'
+  const sess = p.maxSessionMinutes === null ? 'awake as long as the part lasts' : `sessions up to ${minWords(p.maxSessionMinutes)}`
+  const rest = p.maxRestMinutes === null ? 'rests as long as it likes' : `rests up to ${minWords(p.maxRestMinutes)}`
+  return `${sess}, ${rest}`
+}
+const hueOf = (id) => Math.max(0, profiles.findIndex((p) => p.id === id)) % 6
 function edit(fn) {
-  const full = parts.map((p, i) => p.maxRun !== null && p.maxRun >= lenOf(parts, i))
-  const ids = parts.map((p) => p)
   fn()
   parts.sort((a, b) => a.start - b.start)
-  parts.forEach((p, i) => {
-    const len = lenOf(parts, i)
-    const was = ids.indexOf(p)
-    if (p.maxRun !== null && (p.maxRun > len || (was >= 0 && full[was]))) p.maxRun = len
-  })
   if (status !== 'error') status = 'idle'
   errorText = ''
   draw()
@@ -97,16 +116,17 @@ function moveStart(i, m) {
 }
 
 // ---- data
+/** Another creature is watched: drafts belong to the last one, so they go. */
+export function resetSettings() { loaded = null; quota = null; parts = []; profiles = []; status = 'idle'; errorText = ''; closeForm(); closeDelete() }
 export async function loadSettings() {
   const res = await api('/api/settings')
   if (!res.ok) throw new Error('settings unavailable')
   const d = await res.json()
   loaded = d
-  if (status !== 'dirty' && !isDirty()) { parts = fromWindows(d.settings.schedule); sel = Math.min(sel, parts.length - 1) }
+  if (!quota || !isDirty()) fromLoaded() // a poll never wipes unsaved changes
   fillLimits(false)
   return d.settings
 }
-const isDirty = () => loaded && parts.length && JSON.stringify(toWindows(parts)) !== JSON.stringify(toWindows(fromWindows(loaded.settings.schedule)))
 
 export function initSettings() {
   for (const b of document.querySelectorAll('[data-st]')) b.addEventListener('click', () => { location.hash = `#/settings/${b.dataset.st}` })
@@ -117,21 +137,9 @@ export function initSettings() {
     const j = e.key === 'ArrowRight' ? (i + 1) % vis.length : e.key === 'ArrowLeft' ? (i + vis.length - 1) % vis.length : -1
     if (j >= 0) { e.preventDefault(); vis[j].focus(); location.hash = `#/settings/${vis[j].dataset.st}` }
   })
-  // schedule editor
+  // the Limits tab: quota, parts and profiles
+  for (const k of ['five', 'week']) $(`q-${k}`).addEventListener('input', () => { if (!quota) return; quota[k === 'five' ? 'fiveHour' : 'week'] = Number($(`q-${k}`).value); edit(() => {}) })
   const p = () => parts[sel]
-  $('share-minus').addEventListener('click', () => edit(() => { p().share = Math.max(0, p().share - 5) }))
-  $('share-plus').addEventListener('click', () => edit(() => { p().share = Math.min(100, p().share + 5) }))
-  for (const [word, v] of [['Sleep', 0], ['A little', 25], ['Some', 50], ['A lot', 75], ['All', 100]]) {
-    const b = el('button', '', word); b.type = 'button'; b.dataset.share = String(v)
-    b.addEventListener('click', () => edit(() => { p().share = v }))
-    $('presets').append(b)
-  }
-  $('run-minus').addEventListener('click', () => edit(() => { p().maxRun = Math.max(0, Math.min(p().maxRun ?? DEFAULT_RUN, lenOf(parts, sel)) - 15) }))
-  $('run-plus').addEventListener('click', () => edit(() => { p().maxRun = Math.min(lenOf(parts, sel), (p().maxRun ?? DEFAULT_RUN) + 15) }))
-  $('run-default').addEventListener('click', () => edit(() => { p().maxRun = null }))
-  $('rest-minus').addEventListener('click', () => edit(() => { p().maxRest = Math.max(0, (p().maxRest ?? DEFAULT_REST) - 5) }))
-  $('rest-plus').addEventListener('click', () => edit(() => { p().maxRest = Math.min(DAY_MIN, (p().maxRest ?? DEFAULT_REST) + 5) }))
-  $('rest-default').addEventListener('click', () => edit(() => { p().maxRest = null }))
   $('start-minus').addEventListener('click', () => moveStart(sel, snap(p().start - SNAP)))
   $('start-plus').addEventListener('click', () => moveStart(sel, snap(p().start + SNAP)))
   $('end-minus').addEventListener('click', () => { const j = (sel + 1) % parts.length; const keep = parts[sel]; if (moveStart(j, snap(parts[j].start - SNAP))) { sel = parts.indexOf(keep); draw() } })
@@ -151,10 +159,24 @@ export function initSettings() {
     sel = parts.indexOf(cur)
     draw()
   })
-  $('sched-discard').addEventListener('click', () => { parts = fromWindows(loaded.settings.schedule); sel = Math.min(sel, parts.length - 1); status = 'idle'; draw() })
+  $('pf-new').addEventListener('click', () => openForm('new'))
+  $('pf-cancel').addEventListener('click', closeForm)
+  for (const id of ['pf-sess', 'pf-rest']) $(id).addEventListener('focus', () => { $(`${id}-min`).checked = true })
+  $('pf-form').addEventListener('submit', (e) => { e.preventDefault(); submitForm() })
+  $('pf-del-keep').addEventListener('click', closeDelete)
+  $('pf-del-go').addEventListener('click', () => {
+    const gone = deleting, to = $('pf-del-to').value
+    if (!gone || (parts.some((x) => x.profile === gone) && !to)) return
+    closeDelete()
+    edit(() => {
+      for (const x of parts) if (x.profile === gone) x.profile = to
+      profiles = profiles.filter((x) => x.id !== gone)
+    })
+  })
+  $('sched-discard').addEventListener('click', () => { fromLoaded(); closeForm(); closeDelete(); status = 'idle'; draw() })
   $('sched-save').addEventListener('click', saveSchedule)
   // limits
-  for (const id of ['set-share', 'set-five', 'set-week']) $(id).addEventListener('input', () => fillLimits(true))
+  for (const id of ['set-five', 'set-week']) $(id).addEventListener('input', () => fillLimits(true))
   for (const id of ['set-routine', 'set-deep', 'set-night-start', 'set-night-end']) $(id).addEventListener('change', () => fillLimits(true))
   for (const id of ['set-night-start', 'set-night-end']) for (let h = 0; h < 24; h++) { const o = el('option', '', `${String(h).padStart(2, '0')}:00`); o.value = String(h); $(id).append(o) }
   $('lim-save').addEventListener('click', saveLimits)
@@ -258,17 +280,17 @@ function draw() {
     const len = lenOf(parts, i)
     const segs = p.start + len > DAY_MIN ? [[p.start, DAY_MIN], [0, p.start + len - DAY_MIN]] : [[p.start, p.start + len]]
     segs.forEach(([a, b], k) => {
-      const bar = el('button', `chart-part${p.share === 0 ? ' is-zero' : ''}`)
+      const pf = profileOf(p.profile)
+      const bar = el('button', `chart-part pf-${hueOf(p.profile)}`)
       bar.type = 'button'
       bar.dataset.part = String(i)
+      bar.dataset.profile = String(p.profile)
       bar.setAttribute('aria-pressed', String(i === sel))
-      bar.setAttribute('aria-label', `${hm(p.start)} to ${hm(endOf(parts, i))}: ${p.share === 0 ? 'sleeps through' : `${shareWord(p.share)}, ${p.share}%`}`)
+      bar.setAttribute('aria-label', `${hm(p.start)} to ${hm(endOf(parts, i))}: ${pf?.name ?? 'no profile'}`)
       if (k > 0) { bar.tabIndex = -1; bar.setAttribute('aria-hidden', 'true') }
       bar.style.setProperty('left', `calc(${(a / DAY_MIN) * 100}% + 3px)`)
       bar.style.setProperty('width', `calc(${((b - a) / DAY_MIN) * 100}% - 6px)`)
-      bar.style.setProperty('height', `${p.share === 0 ? 40 : 30 + p.share * 0.7}%`)
-      if (p.share > 0 && (b - a) >= 90) { bar.append(el('span', '', `${p.share}%`)); if ((b - a) >= 180) bar.append(el('small', '', shareWord(p.share))) }
-      else if (p.share === 0 && (b - a) >= 150) bar.append(el('small', '', 'Sleeps'))
+      if ((b - a) >= 120 && pf) bar.append(el('span', '', pf.name))
       bar.addEventListener('click', () => { sel = i; draw() })
       chart.append(bar)
     })
@@ -333,38 +355,33 @@ function draw() {
     $('night-text').textContent = `night ${hm(a)}–${hm(b)} · its long sleep happens here`
     $('night-text').style.setProperty('left', `${Math.min((left / DAY_MIN) * 100, 62)}%`)
   }
-  // the list of parts
+  // the list of parts: a coloured band and a sentence each
   $('parts').replaceChildren(...parts.map((p, i) => {
     const li = el('li')
-    const b = el('button')
+    const b = el('button', `pf-${hueOf(p.profile)}`)
     b.type = 'button'
     b.dataset.part = String(i)
     b.setAttribute('aria-current', String(i === sel))
-    const run = p.maxRun ?? DEFAULT_RUN
-    b.append(el('b', '', `${hm(p.start)} – ${hm(endOf(parts, i))}`), el('span', '', p.share === 0 ? 'Sleeps through' : `${shareWord(p.share)} · ${p.share}% · up to ${minWords(Math.min(run, lenOf(parts, i)))} a wake`))
+    const pf = profileOf(p.profile)
+    b.append(el('i', 'pf-band'), el('b', '', `${hm(p.start)}–${hm(endOf(parts, i))} · ${pf?.name ?? 'No profile'}`), el('span', '', profileWords(pf)))
     b.addEventListener('click', () => { sel = i; draw() })
     li.append(b)
     return li
   }))
   // the selected part
   const p = parts[sel], len = lenOf(parts, sel)
-  const run = Math.min(p.maxRun ?? DEFAULT_RUN, len), rest = p.maxRest ?? DEFAULT_REST
-  $('part-say').textContent = p.share === 0
-    ? `From ${hm(p.start)} to ${hm(endOf(parts, sel))}, ${nameOf()} sleeps through.`
-    : `From ${hm(p.start)} to ${hm(endOf(parts, sel))}, ${nameOf()} may use up to ${p.share}% of each five-hour allowance, and stay awake up to ${minWords(run)} at a time. Between wakes it rests at most ${minWords(rest)}.`
-  $('share-val').textContent = `${p.share}%`
-  $('share-minus').disabled = p.share <= 0
-  $('share-plus').disabled = p.share >= 100
-  for (const b of $('presets').children) b.setAttribute('aria-pressed', String(Number(b.dataset.share) === p.share))
-  $('run-val').textContent = p.maxRun === null ? `${minWords(run)}` : minWords(p.maxRun)
-  $('run-val').classList.toggle('t2', p.maxRun === null)
-  $('run-minus').disabled = run <= 0
-  $('run-plus').disabled = (p.maxRun ?? DEFAULT_RUN) >= len
-  $('run-default').hidden = p.maxRun === null
-  $('rest-val').textContent = minWords(rest)
-  $('rest-val').classList.toggle('t2', p.maxRest === null)
-  $('rest-minus').disabled = rest <= 0
-  $('rest-default').hidden = p.maxRest === null
+  const pf = profileOf(p.profile)
+  $('part-say').textContent = `${hm(p.start)}–${hm(endOf(parts, sel))} · ${pf ? `${pf.name}: ${profileWords(pf)}` : 'No profile yet: pick one below'}`
+  $('pick').replaceChildren(...profiles.map((x) => {
+    const b = el('button', `pick-b pf-${hueOf(x.id)}`)
+    b.type = 'button'
+    b.setAttribute('role', 'radio')
+    b.setAttribute('aria-checked', String(x.id === p.profile))
+    b.dataset.profile = x.id
+    b.append(el('i', 'pf-dot'), el('span', '', x.name))
+    b.addEventListener('click', () => edit(() => { p.profile = x.id }))
+    return b
+  }))
   $('start-val').textContent = hm(p.start)
   $('end-val').textContent = hm(endOf(parts, sel))
   const one = parts.length < 2
@@ -378,6 +395,8 @@ function draw() {
   }
   $('split').disabled = parts.length >= MAX_PARTS || len < 2 * MIN_PART
   $('merge').disabled = one
+  drawQuota()
+  drawProfiles()
   // the save bar
   const dirty = isDirty()
   if (dirty && status !== 'error') status = 'dirty'
@@ -385,25 +404,116 @@ function draw() {
   const bar = $('save-bar')
   bar.classList.toggle('is-dirty', status === 'dirty' || status === 'error')
   bar.classList.toggle('is-saved', status === 'saved')
-  $('save-say').textContent = status === 'error' ? `Not saved: ${errorText}` : status === 'dirty' ? `Unsaved changes — nothing changes for ${nameOf()} until you save.` : status === 'saved' ? `Saved. It applies from ${nameOf()}’s next wake.` : `This is the schedule ${nameOf()} lives by now.`
+  $('save-say').textContent = status === 'error' ? `Not saved: ${errorText}` : status === 'dirty' ? `Unsaved changes — nothing changes for ${nameOf()} until you save.` : status === 'saved' ? `Saved. It applies from ${nameOf()}’s next wake.` : `This is how ${nameOf()} lives now.`
   $('sched-save').disabled = !dirty
   $('sched-discard').disabled = !dirty
 }
 
+/** Its quota: the two sliders, and how much of its own share it has used. */
+function drawQuota() {
+  if (!quota) return
+  const e = S.now?.energy
+  for (const [k, key, own, span] of [['five', 'fiveHour', e?.ownFiveHour, 'this 5-hour window'], ['week', 'week', e?.ownWeek, 'this week']]) {
+    $(`q-${k}`).value = String(quota[key])
+    $(`q-${k}-v`).textContent = quota[key] === 0 ? 'nothing' : `${quota[key]}%`
+    $(`q-${k}-cap`).style.setProperty('left', `${quota[key]}%`)
+    const known = typeof own === 'number'
+    $(`q-${k}-bar`).style.setProperty('width', `${known ? Math.min(100, Math.round(own * 100)) : 0}%`)
+    $(`q-${k}-used`).textContent = !known ? `Its own use ${span} is not known yet.`
+      : `It has used ${Math.round(own * 100)}% ${span}${quota[key] > 0 ? `, ${Math.min(100, Math.round((own * 100 / quota[key]) * 100))}% of what it may` : ''}.`
+  }
+}
+
+/** The profiles: built-ins first, then yours, each with plain words and its numbers. */
+function drawProfiles() {
+  $('pf-list').replaceChildren(...profiles.map((x) => {
+    const li = el('li', `pf-card card pf-${hueOf(x.id)}`)
+    li.dataset.profile = x.id
+    const head = el('div', 'pf-head')
+    head.append(el('i', 'pf-dot'), el('b', 'pf-name', x.name))
+    if (x.builtin) head.append(el('span', 'pf-tag', 'built in'))
+    const used = parts.filter((q) => q.profile === x.id).length
+    const nums = el('dl', 'pf-nums')
+    nums.append(el('dt', '', 'Awake at once'), el('dd', '', x.maxSessionMinutes === null ? 'the whole part' : minWords(x.maxSessionMinutes)), el('dt', '', 'Rest between'), el('dd', '', x.maxRestMinutes === null ? 'no limit' : `up to ${minWords(x.maxRestMinutes)}`))
+    li.append(head, el('p', 'pf-words t2', `${profileWords(x).replace(/^\w/, (c) => c.toUpperCase())}.`), nums, el('p', 'pf-use small t2', used ? `Used by ${used === 1 ? 'one part' : `${used} parts`} of its day.` : 'Not used yet.'))
+    if (!x.builtin) {
+      const row = el('div', 'pf-acts')
+      const ed = el('button', 'link-btn', 'Edit'); ed.type = 'button'; ed.setAttribute('aria-label', `Edit ${x.name}`)
+      const del = el('button', 'link-btn', 'Delete'); del.type = 'button'; del.setAttribute('aria-label', `Delete ${x.name}`)
+      ed.addEventListener('click', () => openForm(x.id))
+      del.addEventListener('click', () => openDelete(x.id))
+      row.append(ed, del)
+      li.append(row)
+    }
+    return li
+  }))
+}
+function openForm(id) {
+  closeDelete()
+  editing = id
+  const x = id === 'new' ? { name: '', maxSessionMinutes: 60, maxRestMinutes: null } : profileOf(id)
+  $('pf-form-h').textContent = id === 'new' ? 'A new profile' : `Edit ${x.name}`
+  $('pf-ok').textContent = id === 'new' ? 'Add profile' : 'Keep changes'
+  $('pf-name').value = x.name
+  $('pf-sess-whole').checked = x.maxSessionMinutes === null
+  $('pf-sess-min').checked = x.maxSessionMinutes !== null
+  $('pf-sess').value = String(x.maxSessionMinutes ?? 60)
+  $('pf-rest-none').checked = x.maxRestMinutes === null
+  $('pf-rest-min').checked = x.maxRestMinutes !== null
+  $('pf-rest').value = String(x.maxRestMinutes ?? 30)
+  $('pf-err').hidden = true
+  $('pf-form').hidden = false
+  $('pf-new').hidden = true
+  $('pf-name').focus()
+}
+function closeForm() { editing = null; $('pf-form').hidden = true; $('pf-new').hidden = false }
+function submitForm() {
+  const name = $('pf-name').value.trim()
+  const sess = $('pf-sess-whole').checked ? null : Math.round(Number($('pf-sess').value))
+  const rest = $('pf-rest-none').checked ? null : Math.round(Number($('pf-rest').value))
+  const bad = !name ? 'Give it a name.'
+    : profiles.some((x) => x.id !== editing && x.name.toLowerCase() === name.toLowerCase()) ? 'There is already a profile with that name.'
+    : sess !== null && !(sess >= 5 && sess <= 1440) ? 'Awake at once must be 5 to 1440 minutes, or the whole part.'
+    : rest !== null && !(rest >= 1 && rest <= 1440) ? 'A rest must be 1 to 1440 minutes, or no limit.' : null
+  if (bad) { $('pf-err').textContent = bad; $('pf-err').hidden = false; return }
+  const was = editing
+  closeForm()
+  edit(() => {
+    if (was === 'new') profiles.push({ id: `new-${++newIds}`, name, builtin: false, maxSessionMinutes: sess, maxRestMinutes: rest })
+    else Object.assign(profileOf(was), { name, maxSessionMinutes: sess, maxRestMinutes: rest })
+  })
+}
+function openDelete(id) {
+  closeForm()
+  deleting = id
+  const x = profileOf(id)
+  const n = parts.filter((q) => q.profile === id).length
+  $('pf-del-h').textContent = `Delete ${x.name}?`
+  $('pf-del-text').textContent = n ? `${n === 1 ? 'One part' : `${n} parts`} of its day ${n === 1 ? 'uses' : 'use'} it. Pick the profile ${n === 1 ? 'that part' : 'those parts'} will follow instead.` : 'No part of its day uses it.'
+  const others = profiles.filter((q) => q.id !== id)
+  $('pf-del-to').replaceChildren(...others.map((q) => { const o = el('option', '', q.name); o.value = q.id; return o }))
+  $('pf-del-to').closest('.rs-row').querySelector('label').hidden = !n
+  $('pf-del-to').hidden = !n
+  $('pf-del').hidden = false
+  ;(n ? $('pf-del-to') : $('pf-del-go')).focus()
+}
+function closeDelete() { deleting = null; $('pf-del').hidden = true }
+
 async function saveSchedule() {
-  const schedule = toWindows(parts)
+  const set = patchOf()
+  if (!Object.keys(set).length) return
   $('sched-save').disabled = true
-  const r = await postJson('/api/command', { do: 'settings', set: { schedule } })
+  const r = await postJson('/api/command', { do: 'settings', set })
   if (!r.ok) { status = 'error'; errorText = r.error ?? 'the Pi did not answer'; draw(); return }
-  try { S.settings = await loadSettings() } catch { loaded = { ...loaded, settings: { ...loaded.settings, schedule } } }
-  parts = fromWindows(loaded.settings.schedule)
+  try { S.settings = await loadSettings() } catch { loaded = { ...loaded, settings: { ...loaded.settings, ...set } } }
+  fromLoaded()
   status = 'saved'
   draw()
   kick()
 }
 
 // ---- limits, models and night
-const LIM = [['set-share', 'weeklyShare'], ['set-five', 'fiveHourReserve'], ['set-week', 'weeklyReserve']]
+const LIM = [['set-five', 'fiveHourReserve'], ['set-week', 'weeklyReserve']]
 let limDraft = null
 function fillLimits(fromInput) {
   const s = loaded?.settings

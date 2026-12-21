@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CREATURE_UID, makeWorld, PASSWORD, seedLeads, seedToday, T0, type World } from './fixtures/seed.ts'
 import { stateWorld, makeAwake } from './fixtures/states.ts'
+import { limits } from './fixtures/limits-mock.ts'
 
 const MIN = 60_000
 const PHONE = { width: 390, height: 844 }
@@ -607,31 +608,31 @@ test('Said vs did at phone size: long command lines wrap, and a script tag stays
 
 const part = (page: Page, i: number) => page.locator('#parts button').nth(i)
 
-test('schedule: parts, the sentence, presets, and nothing applies until Save', async ({ page }) => {
+test('schedule: parts follow profiles, with a band and a sentence; nothing applies until Save', async ({ page }) => {
   const w = await makeWorld({ settings: true })
   try {
+    const m = await limits(page)
     await page.setViewportSize(WIDE)
     await open(page, w, 'settings')
     await expect(page.locator('#parts button')).toHaveCount(2)
-    await expect(part(page, 0)).toContainText('09:00 – 18:00')
-    await expect(part(page, 0)).toContainText('A little · 20%')
-    await expect(part(page, 1)).toContainText('All it likes · 100%')
-    await expect(page.locator('#part-say')).toContainText('From 09:00 to 18:00')
+    await expect(part(page, 0)).toContainText('09:00–18:00 · Steady')
+    await expect(part(page, 0)).toContainText('sessions up to 1 h, rests up to 45 min')
+    await expect(part(page, 1)).toContainText('18:00–09:00 · Quiet')
+    await expect(page.locator('#part-say')).toHaveText('09:00–18:00 · Steady: sessions up to 1 h, rests up to 45 min')
     await expect(page.locator('#sched-save')).toBeDisabled()
-    await page.click('#share-plus')
-    await expect(page.locator('#share-val')).toHaveText('25%')
+    await page.locator('#pick [data-profile="lively"]').click()
+    await expect(page.locator('#pick [data-profile="lively"]')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.locator('#part-say')).toHaveText('09:00–18:00 · Lively: awake as long as the part lasts, rests up to 5 min')
+    await expect(page.locator('#chart .chart-part[data-part="0"]').first()).toHaveAttribute('data-profile', 'lively')
     await expect(page.locator('#save-say')).toHaveText('Unsaved changes — nothing changes for Wren until you save.')
-    expect(w.sent).toEqual([])
+    expect(m.sent).toEqual([])
     await page.click('#sched-discard')
-    await expect(page.locator('#share-val')).toHaveText('20%')
-    for (const [b, v] of [['Sleep', '0%'], ['A little', '25%'], ['Some', '50%'], ['A lot', '75%'], ['All', '100%']]) {
-      await page.locator('#presets button', { hasText: new RegExp(`^${b}$`) }).click()
-      await expect(page.locator('#share-val')).toHaveText(v)
-    }
-    await page.locator('#presets button', { hasText: /^A lot$/ }).click()
+    await expect(part(page, 0)).toContainText('Steady')
+    await page.locator('#pick [data-profile="lively"]').click()
     await page.click('#sched-save')
-    await expect.poll(() => w.sent).toEqual([{ do: 'settings', set: { schedule: [{ start: '09:00', end: '18:00', share: 0.75 }, { start: '18:00', end: '09:00', share: 1 }] } }])
+    await expect.poll(() => m.sent).toEqual([{ do: 'settings', set: { schedule: [{ start: '09:00', end: '18:00', profile: 'lively' }, { start: '18:00', end: '09:00', profile: 'quiet' }] } }])
     await expect(page.locator('#save-say')).toHaveText('Saved. It applies from Wren’s next wake.')
+    await expect(page.locator('#sched-save')).toBeDisabled()
     await noErrors(page)
   } finally { await w.close() }
 })
@@ -639,23 +640,24 @@ test('schedule: parts, the sentence, presets, and nothing applies until Save', a
 test('schedule: edges move in 30-minute steps, move the neighbour, and keep a part at least 30 minutes', async ({ page }) => {
   const w = await makeWorld({ settings: true })
   try {
-    w.settings.now.schedule = [{ start: '09:00', end: '10:00', share: 0.2 }, { start: '10:00', end: '09:00', share: 1 }]
+    const m = await limits(page, { schedule: [{ start: '09:00', end: '10:00', profile: 'steady' }, { start: '10:00', end: '09:00', profile: 'quiet' }] })
     await open(page, w, 'settings')
     await page.click('#end-minus')
-    await expect(part(page, 0)).toContainText('09:00 – 09:30')
-    await expect(part(page, 1)).toContainText('09:30 – 09:00')
+    await expect(part(page, 0)).toContainText('09:00–09:30')
+    await expect(part(page, 1)).toContainText('09:30–09:00')
     await expect(page.locator('#end-minus')).toBeDisabled()
     await page.click('#start-minus')
-    await expect(part(page, 0)).toContainText('08:30 – 09:30')
-    await expect(part(page, 1)).toContainText('09:30 – 08:30')
+    await expect(part(page, 0)).toContainText('08:30–09:30')
+    await expect(part(page, 1)).toContainText('09:30–08:30')
     await page.click('#sched-save')
-    await expect.poll(() => w.sent).toEqual([{ do: 'settings', set: { schedule: [{ start: '08:30', end: '09:30', share: 0.2 }, { start: '09:30', end: '08:30', share: 1 }] } }])
+    await expect.poll(() => m.sent).toEqual([{ do: 'settings', set: { schedule: [{ start: '08:30', end: '09:30', profile: 'steady' }, { start: '09:30', end: '08:30', profile: 'quiet' }] } }])
   } finally { await w.close() }
 })
 
 test('schedule: an edge handle moves by keyboard, with Home and End and Page keys', async ({ page }) => {
   const w = await makeWorld({ settings: true })
   try {
+    await limits(page)
     await page.setViewportSize(WIDE)
     await open(page, w, 'settings')
     const h = page.locator('#chart [role="slider"]').first()
@@ -670,15 +672,15 @@ test('schedule: an edge handle moves by keyboard, with Home and End and Page key
   } finally { await w.close() }
 })
 
-test('schedule: split at the middle copies its settings; merge joins with the next part', async ({ page }) => {
+test('schedule: split at the middle keeps its profile; merge joins with the next part', async ({ page }) => {
   const w = await makeWorld({ settings: true })
   try {
-    w.settings.now.schedule = [{ start: '09:00', end: '18:00', share: 0.2, maxWakeMinutes: 45, maxRestMinutes: 20 }, { start: '18:00', end: '09:00', share: 1 }]
+    const m = await limits(page)
     await open(page, w, 'settings')
     await page.click('#split')
     await expect(page.locator('#parts button')).toHaveCount(3)
-    await expect(part(page, 0)).toContainText('09:00 – 13:30')
-    await expect(part(page, 1)).toContainText('13:30 – 18:00')
+    await expect(part(page, 0)).toContainText('09:00–13:30 · Steady')
+    await expect(part(page, 1)).toContainText('13:30–18:00 · Steady')
     await part(page, 0).click()
     await page.click('#merge')
     await expect(page.locator('#parts button')).toHaveCount(2)
@@ -686,57 +688,22 @@ test('schedule: split at the middle copies its settings; merge joins with the ne
     await expect(page.locator('#parts button')).toHaveCount(1)
     await expect(page.locator('#merge')).toBeDisabled()
     await page.click('#sched-save')
-    await expect.poll(() => w.sent).toEqual([{ do: 'settings', set: { schedule: [{ start: '09:00', end: '09:00', share: 0.2, maxWakeMinutes: 45, maxRestMinutes: 20 }] } }])
+    await expect.poll(() => m.sent).toEqual([{ do: 'settings', set: { schedule: [{ start: '09:00', end: '09:00', profile: 'steady' }] } }])
   } finally { await w.close() }
 })
 
-test('schedule: max run per part in 15-minute steps, defaulting to 1 h, follows a part it fills', async ({ page }) => {
+test('schedule: unsaved changes survive leaving Settings and a poll; a refused save shows the reason', async ({ page }) => {
   const w = await makeWorld({ settings: true })
   try {
-    w.settings.now.schedule = [{ start: '09:00', end: '10:30', share: 0.2 }, { start: '10:30', end: '09:00', share: 1 }]
+    const m = await limits(page)
     await open(page, w, 'settings')
-    await expect(page.locator('#run-val')).toHaveText('1 h')
-    await page.click('#run-minus')
-    await expect(page.locator('#run-val')).toHaveText('45 min')
-    await page.click('#run-plus'); await page.click('#run-plus'); await page.click('#run-plus')
-    await expect(page.locator('#run-val')).toHaveText('1 h 30 min')
-    await expect(page.locator('#run-plus')).toBeDisabled()
-    await page.click('#end-plus')
-    await expect(page.locator('#run-val')).toHaveText('2 h')
-    await page.click('#end-minus')
-    await expect(page.locator('#run-val')).toHaveText('1 h 30 min')
-    await page.click('#end-minus') // the part shrinks below the run: it is clamped
-    await expect(page.locator('#run-val')).toHaveText('1 h')
-    await page.click('#sched-save')
-    await expect.poll(() => w.sent).toEqual([{ do: 'settings', set: { schedule: [{ start: '09:00', end: '10:00', share: 0.2, maxWakeMinutes: 60 }, { start: '10:00', end: '09:00', share: 1 }] } }])
-  } finally { await w.close() }
-})
-
-test('schedule: max rest between wakes defaults to 5 min and is sent once set', async ({ page }) => {
-  const w = await makeWorld({ settings: true })
-  try {
-    await open(page, w, 'settings')
-    await expect(page.locator('#rest-val')).toHaveText('5 min')
-    await page.click('#rest-plus')
-    await expect(page.locator('#rest-val')).not.toHaveText('5 min')
-    const v = await page.locator('#rest-val').textContent()
-    await page.click('#sched-save')
-    await expect.poll(() => w.sent.length).toBe(1)
-    const sent = (w.sent[0] as any).set.schedule
-    expect(sent[0].maxRestMinutes).toBe(parseInt(v!))
-    expect(sent[1].maxRestMinutes).toBeUndefined()
-  } finally { await w.close() }
-})
-
-test('schedule: unsaved changes survive leaving Settings; a refused save shows the reason', async ({ page }) => {
-  const w = await makeWorld({ settings: true })
-  try {
-    await open(page, w, 'settings')
-    await page.click('#share-plus')
+    await page.locator('#pick [data-profile="quiet"]').click()
+    await page.locator('#q-week').fill('60')
     await go(page, 'now')
     await go(page, 'settings')
-    await expect(page.locator('#share-val')).toHaveText('25%')
-    w.reply.next = { ok: false, error: 'windows must cover all 24 hours' }
+    await expect(part(page, 0)).toContainText('Quiet')
+    await expect(page.locator('#q-week-v')).toHaveText('60%')
+    m.reply = { ok: false, error: 'windows must cover all 24 hours' }
     await page.click('#sched-save')
     await expect(page.locator('#save-say')).toContainText('windows must cover all 24 hours')
   } finally { await w.close() }
@@ -746,8 +713,10 @@ test('schedule: an edge drags by touch at phone size without scrolling sideways'
   const w = await makeWorld({ settings: true })
   const { ctx, page } = await phone(browser, { hasTouch: true, isMobile: true })
   try {
+    await limits(page)
     await open(page, w, 'settings')
     const h = page.locator('#chart [role="slider"]').first()
+    await h.scrollIntoViewIfNeeded()
     const v0 = await h.getAttribute('aria-valuenow')
     const b = (await h.boundingBox())!
     const cdp = await ctx.newCDPSession(page)
@@ -763,16 +732,18 @@ test('schedule: an edge drags by touch at phone size without scrolling sideways'
 
 // ---------------------------------------------------------------- Settings: limits, controls, restore, accounts
 
-test('limits: saving sends only what changed', async ({ page }) => {
+test('controls: models and the reserves under Advanced; saving sends only what changed', async ({ page }) => {
   const w = await makeWorld({ settings: true })
   try {
     await open(page, w, 'settings/limits')
-    await expect(page.locator('#set-share')).toHaveValue('50')
+    await expect(page.locator('#set-five')).toBeHidden()
+    await page.locator('.adv summary').click()
+    await expect(page.locator('#set-five')).toHaveValue('70')
     await expect(page.locator('#lim-save')).toBeDisabled()
-    await page.locator('#set-share').fill('40')
+    await page.locator('#set-five').fill('60')
     await page.selectOption('#set-deep', 'sonnet')
     await page.click('#lim-save')
-    await expect.poll(() => w.sent).toEqual([{ do: 'settings', set: { weeklyShare: 0.4, models: { deep: 'sonnet' } } }])
+    await expect.poll(() => w.sent).toEqual([{ do: 'settings', set: { fiveHourReserve: 0.6, models: { deep: 'sonnet' } } }])
   } finally { await w.close() }
 })
 

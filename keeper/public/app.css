@@ -643,7 +643,7 @@ td { padding: 14px 12px; border-bottom: 1px solid var(--line); vertical-align: m
 :root[data-theme="dark"] .chart-part, :root:not([data-theme]) .chart-part { background: #2E5A70; }
 .chart-part.is-zero { background: var(--sleep) !important; justify-content: center; padding-top: 0; }
 .chart-part.is-zero::before { content: '☾'; font-size: 16px; color: var(--night); }
-.chart-part[aria-pressed="true"] { background: var(--acc) !important; color: var(--acc-ink); outline: 3px solid var(--t1); outline-offset: -3px; }
+.chart-part[aria-pressed="true"]:not([data-profile]) { background: var(--acc) !important; color: var(--acc-ink); outline: 3px solid var(--t1); outline-offset: -3px; }
 .chart-part[aria-pressed="true"].is-zero { color: var(--t1); }
 .chart-part small { font-weight: 500; font-size: 13px; }
 .chart-handle { position: absolute; top: 0; bottom: 0; width: 24px; margin-left: -12px; cursor: ew-resize; z-index: 2; border: 0; background: transparent; padding: 0; }
@@ -1230,3 +1230,51 @@ body.is-setup #main { padding: 0 !important; margin: 0 !important; max-width: no
 .ho-row p { margin: 0; }
 .ho-pair.is-expired .ho-cmd { opacity: .45; text-decoration: line-through; }
 #ho-msg { margin-top: 4px; }
+
+/* ---- Settings › Limits: quota, its day by profile, and profiles */
+.pf-0 { --pf: var(--who-0); } .pf-1 { --pf: var(--who-1); } .pf-2 { --pf: var(--who-2); } .pf-3 { --pf: var(--who-3); } .pf-4 { --pf: var(--who-4); } .pf-5 { --pf: var(--who-5); }
+.lm-sec { margin-top: 34px; }
+.lm-sec:first-of-type { margin-top: 18px; }
+.lm-h { font-size: 22px; margin-bottom: 4px; }
+.lm-lead { max-width: 720px; margin-bottom: 14px; }
+.q-grid { display: grid; gap: 14px; }
+.q-box { padding: 18px 20px; }
+.q-box .slider { margin: 0; }
+.q-used { margin: 10px 0 8px; }
+.q-bar { position: relative; display: block; height: 8px; border-radius: 4px; background: var(--raised-2); }
+.q-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--acc); }
+.q-bar b { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--t1); }
+.chart-part[data-profile] { height: 74%; background: color-mix(in srgb, var(--pf) 42%, var(--surface)); border-top: 4px solid var(--pf); color: var(--t1); }
+.chart-part[data-profile][aria-pressed="true"] { background: color-mix(in srgb, var(--pf) 70%, var(--surface)); outline: 3px solid var(--t1); outline-offset: -3px; }
+.chart-part[data-profile] span { padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.parts button.pf-0, .parts button[class^="pf-"] { position: relative; padding-left: 26px; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; }
+.parts .pf-band { position: absolute; left: 10px; top: 10px; bottom: 10px; width: 6px; border-radius: 3px; background: var(--pf); }
+.parts b { font-size: 17px; }
+.pick { display: flex; flex-wrap: wrap; gap: 8px; }
+.pick-b { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 999px; border: 2px solid var(--line); background: var(--surface); color: var(--t1); font-size: 15px; font-weight: 600; cursor: pointer; }
+.pick-b[aria-checked="true"] { border-color: var(--pf); background: color-mix(in srgb, var(--pf) 30%, var(--surface)); }
+.pf-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--pf); }
+.pf-list { list-style: none; padding: 0; margin: 0 0 14px; display: grid; gap: 12px; }
+.pf-card { padding: 18px 20px; border-top: 4px solid var(--pf); display: flex; flex-direction: column; gap: 8px; }
+.pf-head { display: flex; align-items: center; gap: 10px; }
+.pf-name { font-size: 18px; }
+.pf-tag { margin-left: auto; font-size: 12px; color: var(--t2); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
+.pf-words { margin: 0; }
+.pf-nums { display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; margin: 0; font-size: 15px; }
+.pf-nums dt { color: var(--t2); }
+.pf-nums dd { margin: 0; font-weight: 600; }
+.pf-use { margin: 0; }
+.pf-acts { display: flex; gap: 16px; margin-top: auto; }
+.pf-acts .link-btn { color: var(--t2); }
+.pf-form { display: grid; gap: 14px; padding: 22px; margin-bottom: 14px; }
+.pf-form > label { display: flex; flex-direction: column; gap: 6px; max-width: 360px; }
+.pf-field { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.pf-field legend { font-weight: 600; margin-bottom: 6px; }
+.pf-choice { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.pf-choice input[type="number"] { width: 90px; }
+.adv { margin-top: 18px; }
+.adv summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+@media (min-width: 800px) {
+  .q-grid { grid-template-columns: 1fr 1fr; }
+  .pf-list { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+}

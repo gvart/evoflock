@@ -11,7 +11,7 @@ import { showStory, initStory, resetStory } from './story.js'
 import { showMind, initMind } from './mind.js'
 import { showTalk, initTalk, talkTick } from './talk.js'
 import { showSaidDid, initSaidDid } from './saiddid.js'
-import { showSettings, initSettings, settingsTick, loadSettings } from './settings.js'
+import { showSettings, initSettings, settingsTick, loadSettings, resetSettings } from './settings.js'
 import { initLife, lifeGate, nameOf, drawLifeLine, showSetup, showNursery, nurseryTick, showLives, showReview, drawPart } from './life.js'
 
 // ---- theme: follows the device unless chosen
@@ -117,6 +117,7 @@ async function switchTo(id) {
   setScope(id)
   S.now = S.today = S.week = S.settings = null
   resetStory()
+  resetSettings()
   $('loading').hidden = false
   for (const pl of PLACES) $(`p-${pl}`).hidden = true
   await refresh()
@@ -249,7 +250,7 @@ export function partsOf(settings) {
   const sched = settings?.schedule
   if (!Array.isArray(sched) || !sched.length) return []
   const m = (s) => { const [h, mm] = String(s).split(':').map(Number); return h * 60 + mm }
-  return sched.map((w) => ({ start: m(w.start), end: m(w.end), share: Math.round(w.share * 100), maxRun: w.maxWakeMinutes ?? null, maxRest: w.maxRestMinutes ?? null }))
+  return sched.map((w) => ({ start: m(w.start), end: m(w.end), share: typeof w.share === 'number' ? Math.round(w.share * 100) : 100, maxRun: w.maxWakeMinutes ?? null, maxRest: w.maxRestMinutes ?? null }))
 }
 function partAt(parts, minute) {
   return parts.find((p) => (p.end > p.start ? minute >= p.start && minute < p.end : minute >= p.start || minute < p.end)) ?? null

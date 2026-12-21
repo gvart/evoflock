@@ -368,57 +368,96 @@
     <!-- ===== Settings ===== -->
     <section id="p-settings" class="place settings" data-place="settings" aria-label="Settings" hidden>
       <div class="seg st-seg" role="tablist" aria-label="Settings">
-        <button role="tab" id="st-schedule" data-st="schedule" aria-selected="true" aria-controls="sp-schedule">Day schedule</button>
-        <button role="tab" id="st-limits" data-st="limits" aria-selected="false" aria-controls="sp-limits"><span class="wide-only">Limits &amp; controls</span><span class="narrow-only">Limits &amp; more</span></button>
+        <button role="tab" id="st-schedule" data-st="schedule" aria-selected="true" aria-controls="sp-schedule">Limits</button>
+        <button role="tab" id="st-limits" data-st="limits" aria-selected="false" aria-controls="sp-limits"><span class="wide-only">Controls &amp; more</span><span class="narrow-only">Controls</span></button>
         <button role="tab" id="st-accounts" data-st="accounts" aria-selected="false" aria-controls="sp-accounts" class="wide-only">Its accounts</button>
         <button role="tab" id="st-hosts" data-st="hosts" aria-selected="false" aria-controls="sp-hosts" data-society-only hidden>Hosts</button>
       </div>
 
       <div id="sp-schedule" class="spanel" role="tabpanel" aria-labelledby="st-schedule">
-        <h1 class="title sched-h">When may <span class="nm">Wren</span> be awake, and how much?</h1>
-        <p class="t2 sched-intro wide-only">Its day is split into parts. A taller part means it may use more of each five-hour allowance there. Click a part to change it.</p>
+        <h1 class="title sched-h">How much may <span class="nm">Wren</span> use, and when?</h1>
         <p id="sched-off" class="form-error" role="alert" hidden></p>
-        <div id="chart" class="chart"><div id="chart-in" class="chart-in"></div><span id="chart-now" class="chart-now"><b>now</b></span></div>
-        <ol class="chart-hours small" aria-hidden="true"><li>00:00</li><li>03</li><li>06</li><li>09</li><li>12:00</li><li>15</li><li>18</li><li>21</li><li>24:00</li></ol>
-        <div id="night-band" class="night-band small"><span id="night-text"></span></div>
-        <div class="sched-grid">
-          <ol id="parts" class="parts"></ol>
-          <div id="part-edit" class="part-edit card">
-            <p id="part-say" class="part-say" aria-live="polite"></p>
-            <h3 id="share-h">How much of each five-hour allowance</h3>
-            <div class="stepper-row" role="group" aria-labelledby="share-h">
-              <button id="share-minus" class="icon-btn boxed step" type="button" aria-label="Less">−</button><output id="share-val" class="big-val"></output><button id="share-plus" class="icon-btn boxed step" type="button" aria-label="More">+</button>
-              <span id="presets" class="presets"></span>
+
+        <section class="lm-sec" aria-labelledby="q-h">
+          <h2 id="q-h" class="lm-h">Its quota</h2>
+          <p class="t2 lm-lead">How much of your Claude allowance it may use. This counts only its own use, not yours.</p>
+          <div class="q-grid">
+            <div class="q-box card">
+              <div class="slider"><div class="slider-head"><label for="q-five">Of each 5-hour allowance, it may use</label><output id="q-five-v"></output></div><input id="q-five" type="range" min="0" max="100" step="5"></div>
+              <p class="q-used small t2"><span id="q-five-used"></span></p>
+              <span class="q-bar" aria-hidden="true"><i id="q-five-bar"></i><b id="q-five-cap"></b></span>
             </div>
-            <h3 id="run-h">Longest it may stay awake at once</h3>
-            <div class="stepper-row" role="group" aria-labelledby="run-h">
-              <button id="run-minus" class="icon-btn boxed step" type="button" aria-label="Shorter">−</button><output id="run-val" class="big-val"></output><button id="run-plus" class="icon-btn boxed step" type="button" aria-label="Longer">+</button>
-              <button id="run-default" class="link-btn" type="button">back to default (60 min)</button>
+            <div class="q-box card">
+              <div class="slider"><div class="slider-head"><label for="q-week">Of each week, it may use</label><output id="q-week-v"></output></div><input id="q-week" type="range" min="0" max="100" step="5"></div>
+              <p class="q-used small t2"><span id="q-week-used"></span></p>
+              <span class="q-bar" aria-hidden="true"><i id="q-week-bar"></i><b id="q-week-cap"></b></span>
             </div>
-            <h3 id="rest-h">Longest rest between wakes</h3>
-            <div class="stepper-row" role="group" aria-labelledby="rest-h">
-              <button id="rest-minus" class="icon-btn boxed step" type="button" aria-label="Shorter rest">−</button><output id="rest-val" class="big-val"></output><button id="rest-plus" class="icon-btn boxed step" type="button" aria-label="Longer rest">+</button>
-              <button id="rest-default" class="link-btn" type="button">back to default (5 min)</button>
-            </div>
-            <div class="edges">
-              <span class="edge"><span class="t2">Starts</span><button id="start-minus" class="btn btn-s" type="button" aria-label="Start 30 minutes earlier">−30m</button><output id="start-val"></output><button id="start-plus" class="btn btn-s" type="button" aria-label="Start 30 minutes later">+30m</button></span>
-              <span class="edge"><span class="t2">Ends</span><button id="end-minus" class="btn btn-s" type="button" aria-label="End 30 minutes earlier">−30m</button><output id="end-val"></output><button id="end-plus" class="btn btn-s" type="button" aria-label="End 30 minutes later">+30m</button></span>
-            </div>
-            <div class="row-actions"><button id="split" class="btn" type="button">Split this part in two</button><button id="merge" class="btn" type="button">Merge with the next part</button></div>
-            <p class="small t2">Moving an edge moves its neighbour too.</p>
           </div>
-        </div>
+        </section>
+
+        <section class="lm-sec" aria-labelledby="d-h">
+          <h2 id="d-h" class="lm-h">Its day</h2>
+          <p class="t2 lm-lead wide-only">Its day is split into parts, and each part follows a profile. Drag an edge to move it; pick a part to change its profile.</p>
+          <div id="chart" class="chart"><div id="chart-in" class="chart-in"></div><span id="chart-now" class="chart-now"><b>now</b></span></div>
+          <ol class="chart-hours small" aria-hidden="true"><li>00:00</li><li>03</li><li>06</li><li>09</li><li>12:00</li><li>15</li><li>18</li><li>21</li><li>24:00</li></ol>
+          <div id="night-band" class="night-band small"><span id="night-text"></span></div>
+          <div class="sched-grid">
+            <ol id="parts" class="parts"></ol>
+            <div id="part-edit" class="part-edit card">
+              <p id="part-say" class="part-say" aria-live="polite"></p>
+              <h3 id="pick-h">Profile for this part</h3>
+              <div id="pick" class="pick" role="radiogroup" aria-labelledby="pick-h"></div>
+              <div class="edges">
+                <span class="edge"><span class="t2">Starts</span><button id="start-minus" class="btn btn-s" type="button" aria-label="Start 30 minutes earlier">−30m</button><output id="start-val"></output><button id="start-plus" class="btn btn-s" type="button" aria-label="Start 30 minutes later">+30m</button></span>
+                <span class="edge"><span class="t2">Ends</span><button id="end-minus" class="btn btn-s" type="button" aria-label="End 30 minutes earlier">−30m</button><output id="end-val"></output><button id="end-plus" class="btn btn-s" type="button" aria-label="End 30 minutes later">+30m</button></span>
+              </div>
+              <div class="row-actions"><button id="split" class="btn" type="button">Split this part in two</button><button id="merge" class="btn" type="button">Merge with the next part</button></div>
+              <p class="small t2">Moving an edge moves its neighbour too.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="lm-sec" aria-labelledby="pf-h">
+          <h2 id="pf-h" class="lm-h">Profiles</h2>
+          <p class="t2 lm-lead">A profile says how long it may stay awake at once, and how long it may rest between wakes.</p>
+          <ul id="pf-list" class="pf-list"></ul>
+          <button id="pf-new" class="btn" type="button">Make your own</button>
+          <form id="pf-form" class="pf-form card" novalidate hidden>
+            <h3 id="pf-form-h" class="title-s">A new profile</h3>
+            <label>Name<input id="pf-name" autocomplete="off" maxlength="40" required></label>
+            <fieldset class="pf-field"><legend>Longest it may stay awake at once</legend>
+              <label class="pf-choice"><input type="radio" name="pf-sess" id="pf-sess-whole" value="whole"> The whole part</label>
+              <label class="pf-choice"><input type="radio" name="pf-sess" id="pf-sess-min" value="min"> <input id="pf-sess" type="number" min="5" max="1440" step="5" aria-label="Minutes awake at once"> minutes</label>
+            </fieldset>
+            <fieldset class="pf-field"><legend>Longest rest between wakes</legend>
+              <label class="pf-choice"><input type="radio" name="pf-rest" id="pf-rest-none" value="none"> No limit</label>
+              <label class="pf-choice"><input type="radio" name="pf-rest" id="pf-rest-min" value="min"> <input id="pf-rest" type="number" min="1" max="1440" step="1" aria-label="Minutes of rest at most"> minutes</label>
+            </fieldset>
+            <p id="pf-err" class="form-error" role="alert" hidden></p>
+            <div class="row-actions"><button id="pf-cancel" class="btn" type="button">Cancel</button><button id="pf-ok" class="btn btn-acc" type="submit">Add profile</button></div>
+          </form>
+          <div id="pf-del" class="restore" role="group" aria-labelledby="pf-del-h" hidden>
+            <h3 id="pf-del-h"></h3>
+            <p id="pf-del-text"></p>
+            <div class="rs-row">
+              <label for="pf-del-to">Use instead</label><select id="pf-del-to"></select>
+              <button id="pf-del-go" class="btn btn-dan" type="button">Delete profile</button>
+              <button id="pf-del-keep" class="btn btn-s" type="button">Keep it</button>
+            </div>
+          </div>
+        </section>
+
         <div id="save-bar" class="save-bar">
-          <p id="save-say" aria-live="polite">This is the schedule it lives by now.</p>
+          <p id="save-say" aria-live="polite">This is how it lives now.</p>
           <button id="sched-discard" class="btn" type="button" disabled>Discard</button>
-          <button id="sched-save" class="btn btn-acc" type="button" disabled><span class="wide-only">Save schedule</span><span class="narrow-only">Save</span></button>
+          <button id="sched-save" class="btn btn-acc" type="button" disabled>Save</button>
         </div>
       </div>
 
       <div id="sp-limits" class="spanel" role="tabpanel" aria-labelledby="st-limits" hidden>
         <div class="st-layout">
           <nav class="st-toc wide-only" aria-label="On this page">
-            <a href="#g-now">Right now</a><a href="#g-part" id="toc-part" hidden>Your part</a><a href="#g-mind" id="toc-mind" hidden>Its mind</a><a href="#g-limits">Limits &amp; models</a><a href="#g-backups">Backups</a><a href="#g-look">Look</a><a href="#g-danger" id="toc-danger" class="is-dan" hidden>Danger zone</a>
+            <a href="#g-now">Right now</a><a href="#g-part" id="toc-part" hidden>Your part</a><a href="#g-mind" id="toc-mind" hidden>Its mind</a><a href="#g-limits">Models &amp; night</a><a href="#g-backups">Backups</a><a href="#g-look">Look</a><a href="#g-danger" id="toc-danger" class="is-dan" hidden>Danger zone</a>
           </nav>
           <div class="st-groups">
             <div id="g-now" class="st-group">
@@ -449,12 +488,6 @@
             </div>
             <div id="g-limits" class="st-group card">
               <div class="lim-grid">
-          <section aria-labelledby="lim-h">
-            <h2 id="lim-h">Limits</h2><p class="t2">Hard stops on top of the day schedule.</p>
-            <div class="slider"><div class="slider-head"><label for="set-share">Never use more than this much of my week</label><output id="set-share-v"></output></div><input id="set-share" type="range" min="0" max="100" step="5"></div>
-            <div class="slider"><div class="slider-head"><label for="set-five">Stop waking once my own 5-hour use passes</label><output id="set-five-v"></output></div><input id="set-five" type="range" min="0" max="100" step="5"></div>
-            <div class="slider"><div class="slider-head"><label for="set-week">Stop waking once my weekly use passes</label><output id="set-week-v"></output></div><input id="set-week" type="range" min="0" max="100" step="5"></div>
-          </section>
           <section aria-labelledby="mn-h" class="mn">
             <h2 id="mn-h">Mind &amp; night</h2>
             <label for="set-routine">Model for its everyday wakes</label><select id="set-routine"><option>haiku</option><option>sonnet</option><option>opus</option></select>
@@ -463,7 +496,13 @@
             <div class="night-row" role="group" aria-labelledby="night-lbl"><select id="set-night-start" aria-label="Night starts"></select><span>to</span><select id="set-night-end" aria-label="Night ends"></select></div>
           </section>
         </div>
-        <div class="lim-save"><p id="lim-say" class="small t2" aria-live="polite"></p><button id="lim-save" class="btn btn-acc" type="button" disabled>Save limits</button></div>
+        <details class="adv">
+          <summary>Advanced: reserves</summary>
+          <p class="small t2">Hard stops on top of its quota, counted on your whole allowance.</p>
+          <div class="slider"><div class="slider-head"><label for="set-five">Stop waking once the 5-hour use passes</label><output id="set-five-v"></output></div><input id="set-five" type="range" min="0" max="100" step="5"></div>
+          <div class="slider"><div class="slider-head"><label for="set-week">Stop waking once the weekly use passes</label><output id="set-week-v"></output></div><input id="set-week" type="range" min="0" max="100" step="5"></div>
+        </details>
+        <div class="lim-save"><p id="lim-say" class="small t2" aria-live="polite"></p><button id="lim-save" class="btn btn-acc" type="button" disabled>Save</button></div>
             </div>
             <div id="g-backups" class="st-group card">
               <section class="backups" aria-labelledby="bk-h">
