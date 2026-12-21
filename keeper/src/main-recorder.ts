@@ -3,7 +3,7 @@ import { lstatSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { EventLog } from './log.ts'
 import { tailJournal } from './tail.ts'
-import { hostSensors, captureScreen, freeBytes, shotInterval, type Run } from './sensors.ts'
+import { creatureUidFrom, hostSensors, captureScreen, freeBytes, shotInterval, type Run } from './sensors.ts'
 import { SensorState } from './sensor-state.ts'
 import { systemNow } from './clock.ts'
 import { makeReporter } from './errors.ts'
@@ -34,10 +34,9 @@ log.subscribe((e) => {
 
 const report = makeReporter(log, systemNow)
 const creatureHome = '/home/creature'
-const envUid = process.env.CREATURE_UID
-const creatureUid = envUid !== undefined && envUid !== '' ? Number(envUid) : lstatSync(creatureHome).uid
-if (!Number.isInteger(creatureUid) || creatureUid <= 0) {
-  console.error(`creature uid must be a positive integer, got ${creatureUid}`)
+let creatureUid: number
+try { creatureUid = creatureUidFrom(process.env.CREATURE_UID, () => lstatSync(creatureHome).uid) } catch (err) {
+  console.error(String(err))
   process.exit(1)
 }
 const sensor = hostSensors(new SensorState(join(keeperData, 'sensors.db')), run, {

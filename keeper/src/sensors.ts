@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, statfsSync, unlinkSync, type Dirent } from 'node:fs'
+import { closeSync, constants, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, statfsSync, unlinkSync, type Dirent } from 'node:fs'
 import { join } from 'node:path'
 import type { Now } from './clock.ts'
 import type { SensorState } from './sensor-state.ts'
@@ -99,9 +99,14 @@ function entries(dir: string): Dirent[] {
 const isDir = (path: string): boolean => { try { return statSync(path).isDirectory() } catch { return false } }
 const isFile = (path: string): boolean => { try { return statSync(path).isFile() } catch { return false } }
 
-/** Text of a regular file; a FIFO, device or missing file gives null without being opened. */
+/** Text of a regular file, or null for anything else. Opens non-blocking and checks the opened descriptor,
+ *  so a FIFO swapped in after a stat cannot stall the read. Errors (ENOENT, EACCES) are thrown. */
+function readRegular(path: string): string | null {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK)
+  try { return fstatSync(fd).isFile() ? readFileSync(fd, 'utf8') : null } finally { closeSync(fd) }
+}
 function regularText(path: string): string | null {
-  try { return isFile(path) ? readFileSync(path, 'utf8') : null } catch { return null }
+  try { return readRegular(path) } catch { return null }
 }
 
 function walkServices(dir: string, depth: number): string[] {
@@ -161,12 +166,12 @@ function readCron(paths: Paths, prev: Map<string, string>, report: Report): stri
         for (const e of entries(file)) out.push(`${file}\t${e.name}`)
         continue
       }
-      let text: string
-      try { text = readFileSync(file, 'utf8') } catch (err) {
+      let text: string | null
+      try { text = readRegular(file) } catch (err) {
         if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue
         throw err
       }
-      for (const l of lines(text)) if (!l.startsWith('#')) out.push(`${file}\t${l}`)
+      for (const l of lines(text ?? '')) if (!l.startsWith('#')) out.push(`${file}\t${l}`)
     } catch (err) {
       report('cron', err)
       for (const k of prev.keys()) if (k.startsWith(`${file}\t`)) out.push(k)
@@ -178,37 +183,51 @@ function readCron(paths: Paths, prev: Map<string, string>, report: Report): stri
 export function hostSensors(state: SensorState, run: Run, paths: Paths, report: Report, now: Now): { sample(): HostEvent[]; counts(): Record<string, number> } {
   const userDir = join(paths.creatureHome, '.config/systemd/user')
   type Change = 'started' | 'stopped' | 'enabled' | 'disabled'
-  const unitEvents = (scope: 'system' | 'user', running: boolean) => (added: string[], removed: string[]): HostEvent[] => {
-    const exec = (unit: string) => (scope === 'system' ? systemExec(run, unit) : userExec(userDir, unit))
-    const ev = (unit: string, change: Change, exec: string | null): HostEvent => ({ type: 'host-unit', payload: { scope, unit, change, exec } })
-    const out: HostEvent[] = []
-    // Our own units are keyed `unit<TAB>exec`: only a changed ExecStart is reported, never a routine restart.
-    const ownRemoved = new Set(removed.filter((k) => k.includes('\t')).map((k) => k.slice(0, k.indexOf('\t'))))
-    for (const k of added) {
-      const i = k.indexOf('\t')
-      if (i < 0) out.push(ev(k, running ? 'started' : 'enabled', exec(k)))
-      else if (ownRemoved.has(k.slice(0, i))) out.push(ev(k.slice(0, i), running ? 'started' : 'enabled', k.slice(i + 1) || null))
-    }
-    for (const k of removed) if (!k.includes('\t')) out.push(ev(k, running ? 'stopped' : 'disabled', null))
-    return out
+  const ev = (scope: 'system' | 'user', unit: string, change: Change, exec: string | null): HostEvent => ({ type: 'host-unit', payload: { scope, unit, change, exec } })
+  const userEvents = (running: boolean) => (added: string[], removed: string[]): HostEvent[] => [
+    ...added.map((u) => ev('user', u, running ? 'started' : 'enabled', userExec(userDir, u))),
+    ...removed.map((u) => ev('user', u, running ? 'stopped' : 'disabled', null)),
+  ]
+  // System sources. Names come from whitespace-split command output, so they never contain whitespace; our own
+  // units are stored under `own <unit> <exec>` (a key no real name can match). Their last-known exec lives in
+  // meta across stops, and any appearance with a different exec is reported; plain start/stop/restart is not.
+  const OWN = 'own '
+  const systemSource = (name: string, args: string[], suffix: RegExp, running: boolean): SetSensor => {
+    let pending: HostEvent[] = []
+    return new SetSensor(state, name, () => {
+      pending = []
+      const found: { unit: string; exec: string }[] = []
+      const keys = lines(run('systemctl', args)).map((l) => l.split(/\s+/)[0]).filter((u) => suffix.test(u)).flatMap((u) => {
+        if (TRANSIENT.some((r) => r.test(u))) return []
+        if (OWN_UNITS.has(u)) {
+          const exec = parseExec(show(run, 'ExecStart', u)) ?? ''   // throws: the source keeps its state
+          found.push({ unit: u, exec })
+          return [`${OWN}${u} ${exec}`]
+        }
+        if (RUN_UNIT.test(u) && show(run, 'Transient', u) === 'yes') return []
+        return [u]
+      })
+      for (const { unit, exec } of found) {
+        const known = state.meta(`own-exec:${name}:${unit}`)
+        if (known !== null && known !== exec) pending.push(ev('system', unit, running ? 'started' : 'enabled', exec || null))
+        state.setMeta(`own-exec:${name}:${unit}`, exec)
+      }
+      return keys
+    }, (added, removed) => [
+      ...pending,
+      ...added.filter((k) => !k.startsWith(OWN)).map((u) => ev('system', u, running ? 'started' : 'enabled', systemExec(run, u))),
+      ...removed.filter((k) => !k.startsWith(OWN)).map((u) => ev('system', u, running ? 'stopped' : 'disabled', null)),
+    ], report)
   }
-  const systemNames = (out: string, suffix: RegExp): string[] => lines(out).map((l) => l.split(/\s+/)[0]).filter((u) => suffix.test(u)).flatMap((u) => {
-    if (TRANSIENT.some((r) => r.test(u))) return []
-    if (OWN_UNITS.has(u)) return [`${u}\t${parseExec(show(run, 'ExecStart', u)) ?? ''}`]   // throws: the source keeps its state
-    if (RUN_UNIT.test(u) && show(run, 'Transient', u) === 'yes') return []
-    return [u]
-  })
   const userSlice = join(paths.cgroup, 'user.slice', `user-${paths.creatureUid}.slice`, `user@${paths.creatureUid}.service`)
 
   const sets: SetSensor[] = [
-    new SetSensor(state, 'system-running', () => systemNames(run('systemctl', ['list-units', '--type=service', '--state=running', '--no-legend', '--plain']), /\.service$/),
-      unitEvents('system', true), report),
-    new SetSensor(state, 'system-enabled', () => systemNames(run('systemctl', ['list-unit-files', '--state=enabled', '--no-legend', '--plain']), /\.(service|timer)$/),
-      unitEvents('system', false), report),
+    systemSource('system-running', ['list-units', '--type=service', '--state=running', '--no-legend', '--plain'], /\.service$/, true),
+    systemSource('system-enabled', ['list-unit-files', '--state=enabled', '--no-legend', '--plain'], /\.(service|timer)$/, false),
     // The creature is root and owns its user units: no exclusions, whatever they are called.
     new SetSensor(state, 'user-enabled', () => entries(userDir).filter((e) => e.name.endsWith('.wants') && isDir(join(userDir, e.name)))
-      .flatMap((w) => entries(join(userDir, w.name)).map((e) => e.name)), unitEvents('user', false), report),
-    new SetSensor(state, 'user-running', () => walkServices(userSlice, 1), unitEvents('user', true), report),
+      .flatMap((w) => entries(join(userDir, w.name)).map((e) => e.name)), userEvents(false), report),
+    new SetSensor(state, 'user-running', () => walkServices(userSlice, 1), userEvents(true), report),
     new SetSensor(state, 'cron', () => readCron(paths, state.get('cron'), report), (added, removed) => {
       const byFile = new Map<string, { added: string[]; removed: string[] }>()
       const slot = (k: string) => {
@@ -288,3 +307,10 @@ export type HostEvent =
   | { type: 'host-conn'; payload: { uid: number | null; remote: string; port: number } }
   | { type: 'host-baseline'; payload: { processes: string[]; counts: Record<string, number>; rebaseline: boolean } }
   | { type: 'host-boot'; payload: { bootId: string; previous: string | null; quietClasses: number } }
+
+/** The creature's uid: the env value when set (it must be a positive integer), else the owner of its home. */
+export function creatureUidFrom(env: string | undefined, homeUid: () => number): number {
+  const uid = env !== undefined && env !== '' ? Number(env) : homeUid()
+  if (!Number.isInteger(uid) || uid <= 0) throw new Error(`creature uid must be a positive integer, got ${uid}`)
+  return uid
+}

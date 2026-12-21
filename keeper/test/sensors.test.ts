@@ -2,13 +2,14 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { SensorState } from '../src/sensor-state.ts'
 import { ProcessSensor, readProcs, unitOf } from '../src/proc.ts'
 import { fakeProc, T0 } from './fixtures/host.ts'
-import { hostSensors, SetSensor, type Paths } from '../src/sensors.ts'
+import { hostSensors, SetSensor, creatureUidFrom, type Paths } from '../src/sensors.ts'
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'keeper-sensors-'))
 const setup = () => {
@@ -595,4 +596,55 @@ test('SetSensor writes nothing when nothing changed, and only the changed rows o
   assert.deepEqual(sensor.sample().map((e) => e.payload), [{ file: 'f', added: ['c'], removed: ['b'] }])
   assert.equal(writes(), 4)
   raw.close()
+})
+
+test('a FIFO at /etc/crontab cannot stall sample() (run in a child with a timeout)', () => {
+  const h = hostSetup(); quiet(h)
+  execFileSync('mkfifo', [join(h.paths.etc, 'crontab')])
+  const code = `import { hostSensors } from ${JSON.stringify(fileURLToPath(new URL('../src/sensors.ts', import.meta.url)))};
+    import { SensorState } from ${JSON.stringify(fileURLToPath(new URL('../src/sensor-state.ts', import.meta.url)))};
+    const run = (c, a) => { if (c === 'ss' || a[0] === 'list-units' || a[0] === 'list-unit-files') return ''; throw new Error('x') };
+    const s = hostSensors(new SensorState(${JSON.stringify(join(h.dir, 'child.db'))}), run, ${JSON.stringify(h.paths)}, () => {}, () => 1);
+    s.sample(); s.sample(); console.log('done')`
+  const out = execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', code], { timeout: 15_000, encoding: 'utf8' })
+  assert.match(out, /done/)
+})
+
+test('a user unit whose name contains a tab or a space is reported, not mistaken for an own unit', () => {
+  const h = hostSetup(); quiet(h)
+  const s = h.sensors(); s.sample()
+  symlinkSync('x', join(h.userDir, 'default.target.wants/creature.service\tx'))
+  symlinkSync('x', join(h.userDir, 'default.target.wants/own x.service'))
+  assert.deepEqual(s.sample().map((e) => (e.payload as { unit: string }).unit), ['creature.service\tx', 'own x.service'])
+})
+
+test('an own unit stopped, edited and started again is reported', () => {
+  const h = hostSetup(); quiet(h)
+  h.out[RUNNING] = 'creature.service loaded active running x\n'
+  h.out['systemctl show -p ExecStart --value creature.service'] = '{ path=/a ; argv[]=/a ; }'
+  const s = h.sensors(); s.sample()
+  h.out[RUNNING] = ''
+  assert.deepEqual(s.sample(), [])
+  h.out['systemctl show -p ExecStart --value creature.service'] = '{ path=/b ; argv[]=/b ; }'
+  assert.deepEqual(s.sample(), [])
+  h.out[RUNNING] = 'creature.service loaded active running x\n'
+  assert.deepEqual(s.sample().map((e) => e.payload), [{ scope: 'system', unit: 'creature.service', change: 'started', exec: '/b' }])
+  assert.deepEqual(h.sensors().sample(), [])
+})
+
+test('a user timer records the Unit it starts', () => {
+  const h = hostSetup(); quiet(h)
+  const s = h.sensors(); s.sample()
+  writeFileSync(join(h.userDir, 'job.timer'), '[Timer]\nOnCalendar=daily\nUnit=payload.service\n')
+  symlinkSync(join(h.userDir, 'job.timer'), join(h.userDir, 'default.target.wants/job.timer'))
+  assert.deepEqual(s.sample().map((e) => e.payload), [{ scope: 'user', unit: 'job.timer', change: 'enabled', exec: 'payload.service' }])
+})
+
+test('the creature uid comes from the env when valid, else the home directory, and never 0 or NaN', () => {
+  assert.equal(creatureUidFrom('1001', () => 7), 1001)
+  assert.equal(creatureUidFrom(undefined, () => 7), 7)
+  assert.equal(creatureUidFrom('', () => 7), 7)
+  assert.throws(() => creatureUidFrom('abc', () => 7))
+  assert.throws(() => creatureUidFrom('0', () => 7))
+  assert.throws(() => creatureUidFrom(undefined, () => 0))
 })
