@@ -798,9 +798,9 @@ function makeSite(o: SiteOptions) {
     try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-setup', payload: { step } }) } catch { /* the step is kept */ }
     return json(res, 200, { ok: true, setup: await setupView() })
   }
-  async function helperCall(req: IncomingMessage, res: ServerResponse, make: (b: Record<string, unknown>) => Command) {
-    let body: unknown
-    try { body = await readBody(req) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+  async function helperCall(req: IncomingMessage, res: ServerResponse, make: (b: Record<string, unknown>) => Command, read?: Record<string, unknown>) {
+    let body: unknown = read
+    try { if (read === undefined) body = await readBody(req) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
     const c = make(obj(body))
     let r: Result
     try { r = await o.send(c) } catch (err) { r = { ok: false, error: (err as Error).message } }
@@ -1278,7 +1278,7 @@ function makeSite(o: SiteOptions) {
       if (tries.pair.length >= 10) return json(res, 429, { ok: false, error: 'too many codes; wait a while' })
       tries.pair.push(now())
       const c = fed.hosts.newCode()
-      return json(res, 200, { ...c, command: `sudo bash install.sh --host-agent --observatory http://${req.headers.host ?? 'this-observatory:8080'}` })
+      return json(res, 200, { ...c, command: `sudo bash install.sh --pair ${c.code} --observatory http://${req.headers.host ?? 'this-observatory:8080'}` })
     }
     const hd = /^\/api\/hosts\/(h\d{1,6})$/.exec(path)
     if (method === 'DELETE' && hd && fed) {
@@ -1293,8 +1293,21 @@ function makeSite(o: SiteOptions) {
     const cm = /^\/api\/claude\/(token|check|login|login\/code|disconnect)$/.exec(path)
     if (method === 'POST' && cm) return claudeChange(req, res, cm[1]!)
     if (method === 'POST' && path === '/api/creatures') {
-      if (!setupState().setupDone) return json(res, 409, { ok: false, error: 'finish setting up first' })
-      return helperCall(req, res, (b) => ({ ...b, do: 'creature-new' }) as Command)
+      // the observatory's setup is the one that counts for a host agent
+      if (!o.trusted && !setupState().setupDone) return json(res, 409, { ok: false, error: 'finish setting up first' })
+      let body: Record<string, unknown>
+      try { body = obj(await readBody(req)) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+      if (fed && typeof body.host === 'string') {
+        // a birth on another host is that host's to do
+        const { host, ...rest } = body
+        if (!fed.hosts.byId(host)) return json(res, 404, { ok: false, error: 'no such host' })
+        try {
+          const r = await fed.fed.request(host, 'POST', '/api/creatures', { 'content-type': 'application/json' }, Buffer.from(JSON.stringify(rest)))
+          res.writeHead(r.status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+          return res.end(await r.body())
+        } catch { return json(res, 502, { ok: false, error: 'that host cannot be reached' }) }
+      }
+      return helperCall(req, res, (b) => ({ ...b, do: 'creature-new' }) as Command, body)
     }
     if (method === 'PATCH' && path === '/api/creature') return helperCall(req, res, (b) => ({ do: 'creature-mode', mode: b.mode }) as Command)
     return json(res, 404, { error: 'not found' })
