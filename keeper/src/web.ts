@@ -52,6 +52,7 @@ const ORIGIN_FANOUT = 20
 const LIST_CAP = 100
 const MOOD_ROWS = 500
 const DAY_WAKES = 200
+const VOICE_CAP = 300
 const TEXT_CAP = 1000
 const MIN = 60_000
 const DAY = 86_400_000
@@ -405,6 +406,14 @@ export function startWeb(o: WebOptions): Promise<Web> {
     return row ? o.log.since(row.seq - 1, 1)[0] : undefined
   }
 
+  /** Its latest words, thought or said, for the line under its state on Now. */
+  function voiceNow(): { at: number; kind: 'thought' | 'said'; text: string; wakeId: number | null } | null {
+    const e = latest(['model-thinking', 'model-text'])
+    const text = e ? obj(e.payload).text : undefined
+    if (!e || typeof text !== 'string' || !text.trim()) return null
+    return { at: e.at, kind: e.type === 'model-thinking' ? 'thought' : 'said', text: text.trim().slice(0, VOICE_CAP), wakeId: e.wakeId }
+  }
+
   function latestShot(): { file: string; at: number } | null {
     if (!existsSync(o.shotsDir)) return null
     let best: { file: string; at: number } | null = null
@@ -428,8 +437,10 @@ export function startWeb(o: WebOptions): Promise<Web> {
       const day = (db.prepare('SELECT * FROM wakes WHERE started_at >= ? OR ended_at IS NULL OR ended_at >= ? ORDER BY id DESC LIMIT ?')
         .all(now() - DAY, now() - DAY, DAY_WAKES) as { id: number; started_at: number; ended_at: number | null; status: string; cost_usd: number; kind?: string }[])
         .reverse().map((r) => ({ id: r.id, startedAt: r.started_at, endedAt: r.ended_at, status: r.status, costUsd: r.cost_usd, kind: r.kind ?? 'wake' }))
+      const goal = row(`SELECT substr(text, 1, ${VOICE_CAP}) AS text, created_at AS createdAt FROM goals WHERE status = 'active' ORDER BY created_at DESC, id DESC LIMIT 1`) ?? null
+      const message = row(`SELECT direction, substr(text, 1, ${VOICE_CAP}) AS text, at, read_at AS readAt FROM messages ORDER BY id DESC LIMIT 1`) ?? null
       return {
-        day,
+        day, goal, message,
         mood: row('SELECT at, label, intensity, note, valence, arousal FROM mood ORDER BY at DESC, id DESC LIMIT 1') ?? null,
         wake: row('SELECT id, reason, started_at AS startedAt, ended_at AS endedAt, status, cost_usd AS costUsd, note FROM wakes ORDER BY id DESC LIMIT 1') ?? null,
         nextWakeAt: (next?.nextWakeAt as number | undefined) ?? null,
@@ -451,6 +462,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
       mood: b?.mood ?? null, wake: b?.wake ?? null, nextWakeAt: b?.nextWakeAt ?? null,
       energy: b?.energy ?? null,
       day: b?.day ?? [],
+      goal: b?.goal ?? null, message: b?.message ?? null, voice: voiceNow(),
       activity: {
         lifecycle: lifecycle ? { type: lifecycle.type, at: lifecycle.at, wakeId: lifecycle.wakeId } : null,
         decision: decision ? { at: decision.at, ...obj(decision.payload) } : null,

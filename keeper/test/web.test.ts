@@ -103,6 +103,10 @@ test('now shows mood, energy, wake, next wake, activity and the latest screensho
     assert.equal(shot.headers.get('content-type'), 'image/png')
     assert.equal((await shot.arrayBuffer()).byteLength > 100, true)
     assert.equal(n.shot.at, T0 - 120_000)
+    // its latest words, active goal and last message, for the line under its state
+    assert.deepEqual(n.voice, { at: T0 - 110 * 60_000, kind: 'said', text: 'I read about tides.', wakeId: 2 })
+    assert.deepEqual(n.goal, { text: 'Understand the tides', createdAt: T0 - 115 * 60_000 })
+    assert.equal(n.message.direction, 'out'); assert.equal(n.message.readAt, null)
     // the last day's wakes, oldest first, for the day strip
     assert.deepEqual(n.day.map((d: any) => [d.id, d.kind]), [[1, 'wake'], [2, 'wake'], [3, 'wake'], [4, 'sleep']])
     assert.deepEqual(n.day[0], { id: 1, startedAt: T0 - 300 * 60_000, endedAt: T0 - 290 * 60_000, status: 'ok', costUsd: 0.12, kind: 'wake' })
@@ -116,7 +120,7 @@ test('now still answers when brain.db is missing or locked', async () => {
     const r = await get(missing, '/api/now', cookie)
     assert.equal(r.status, 200)
     const n = await r.json() as any
-    assert.equal(n.brain, 'unavailable'); assert.equal(n.mood, null); assert.deepEqual(n.day, [])
+    assert.equal(n.brain, 'unavailable'); assert.equal(n.mood, null); assert.deepEqual(n.day, []); assert.equal(n.goal, null); assert.equal(n.message, null)
     assert.equal(n.activity.decision.decision, 'asleep')
     assert.equal((await (await get(missing, '/api/messages', cookie)).json() as any).brain, 'unavailable')
     assert.equal((await get(missing, '/api/wakes', cookie)).status, 200)
