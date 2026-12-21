@@ -328,9 +328,12 @@ function drawNursery() {
         hb.disabled = !on
         hs.disabled = !on || !!taker
         for (const [b, r] of [[hb, 'container'], [hs, 'bare']]) { b.dataset.runtime = r; b.dataset.host = h.id }
-        return [hb, hs]
+        const h3 = el('p', 'nu-host-h', `On ${h.name}${on ? '' : ' · ⚠ can’t be reached'}`)
+        h3.setAttribute('aria-hidden', 'true')
+        return [h3, hb, hs]
       })
-      $('nu-where').replaceChildren(box, bare, ...away)
+      const here = el('p', 'nu-host-h', 'On this computer'); here.setAttribute('aria-hidden', 'true')
+      $('nu-where').replaceChildren(...(away.length ? [here] : []), box, bare, ...away)
     }
   }
   if (st === 3) {

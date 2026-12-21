@@ -30,7 +30,7 @@ export const lastNowOf = (id) => nows.get(id) ?? null
 function hostBadge(c) {
   const h = hostOf(c)
   if (!h) return null
-  const b = el('span', 'host-badge', h.name)
+  const b = el('span', 'host-badge', `on ${h.name}`)
   b.title = isOff(c) ? `On ${h.name}, which can’t be reached` : `On ${h.name}`
   return b
 }
@@ -54,7 +54,7 @@ export function lookOf(c, n) {
   }
   if (c.state === 'dead') return { tint: 'gone', asleep: true }
   if (c.state === 'empty') return { tint: 'unknown', dim: true }
-  return { tint: c.mood ? moodQuad(c.mood) ?? 'unknown' : 'unknown', awake: !!c.awake, asleep: !c.awake }
+  return { tint: c.mood ? moodQuad(c.mood) ?? 'pleasant-calm' : 'pleasant-calm', awake: !!c.awake, asleep: !c.awake }
 }
 export function crt(size, look) {
   const s = el('span', `crt ${size}`)
@@ -85,10 +85,11 @@ export function drawSwitcher(id = getScope(), place = 'now') {
     if (c.id === id) a.setAttribute('aria-current', 'true')
     const n = nows.get(c.id)
     const tx = el('span', 'sw-t')
-    const nm = el('b', '', nameOf(c))
     const badge = hostBadge(c)
-    if (badge) nm.append(' ', badge)
-    tx.append(nm, el('span', 'sw-s', isOff(c) ? `can’t be reached · ${stateWord(c, n)}` : stateWord(c, n)))
+    const sub = el('span', 'sw-s')
+    if (badge) sub.append(badge, ' · ')
+    sub.append(isOff(c) ? '⚠ can’t be reached' : stateWord(c, n))
+    tx.append(el('b', '', nameOf(c)), sub)
     a.append(crt('crt-mini', lookOf(c, n)), tx)
     a.setAttribute('aria-label', `${nameOf(c)}${badge ? ` on ${hostOf(c).name}` : ''}, ${isOff(c) ? 'can’t be reached, ' : ''}${stateWord(c, n)}`)
     return a
@@ -134,7 +135,7 @@ function draw() {
     const h2 = el('h2', 'ac-name', nameOf(c))
     const badge = hostBadge(c)
     if (badge) h2.append(' ', badge)
-    tx.append(h2, el('p', 'ac-state', isOff(c) ? `Can’t reach ${hostOf(c).name} — showing what it last said` : stateWord(c, n)))
+    tx.append(h2, el('p', 'ac-state', isOff(c) ? `⚠ Can’t reach ${hostOf(c).name} — showing what it last said` : stateWord(c, n)))
     head.append(crt('crt-card', lookOf(c, n)), tx)
     a.append(head)
     const cr = n?.creature ?? c

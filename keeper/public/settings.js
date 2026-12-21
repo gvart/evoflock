@@ -91,7 +91,14 @@ export function profileWords(p) {
   const rest = p.maxRestMinutes === null ? 'rests as long as it likes' : `rests up to ${minWords(p.maxRestMinutes)}`
   return `${sess}, ${rest}`
 }
-const hueOf = (id) => Math.max(0, profiles.findIndex((p) => p.id === id)) % 6
+/** How awake a profile lets it be, on the accent scale the day chart uses: asleep, then 1 (least) to 4 (most). */
+const lvOf = (id) => {
+  const p = profileOf(id)
+  if (!p) return 1
+  if (p.maxSessionMinutes === 0) return 'asleep'
+  if (p.maxSessionMinutes === null) return 4
+  return p.maxSessionMinutes >= 60 ? 3 : p.maxSessionMinutes >= 20 ? 2 : 1
+}
 function edit(fn) {
   fn()
   parts.sort((a, b) => a.start - b.start)
@@ -282,7 +289,7 @@ function draw() {
     const segs = p.start + len > DAY_MIN ? [[p.start, DAY_MIN], [0, p.start + len - DAY_MIN]] : [[p.start, p.start + len]]
     segs.forEach(([a, b], k) => {
       const pf = profileOf(p.profile)
-      const bar = el('button', `chart-part pf-${hueOf(p.profile)}${pf?.maxSessionMinutes === 0 ? ' is-asleep' : ''}`)
+      const bar = el('button', `chart-part pf-${lvOf(p.profile)}${pf?.maxSessionMinutes === 0 ? ' is-asleep' : ''}`)
       bar.type = 'button'
       bar.dataset.part = String(i)
       bar.dataset.profile = String(p.profile)
@@ -360,7 +367,7 @@ function draw() {
   // the list of parts: a coloured band and a sentence each
   $('parts').replaceChildren(...parts.map((p, i) => {
     const li = el('li')
-    const b = el('button', `pf-${hueOf(p.profile)}`)
+    const b = el('button', `pf-${lvOf(p.profile)}`)
     b.type = 'button'
     b.dataset.part = String(i)
     b.setAttribute('aria-current', String(i === sel))
@@ -375,7 +382,7 @@ function draw() {
   const pf = profileOf(p.profile)
   $('part-say').textContent = `${hm(p.start)}–${hm(endOf(parts, sel))} · ${pf ? `${pf.name}: ${profileWords(pf)}` : 'No profile yet: pick one below'}`
   $('pick').replaceChildren(...profiles.map((x) => {
-    const b = el('button', `pick-b pf-${hueOf(x.id)}`)
+    const b = el('button', `pick-b pf-${lvOf(x.id)}`)
     b.type = 'button'
     b.setAttribute('role', 'radio')
     b.setAttribute('aria-checked', String(x.id === p.profile))
@@ -399,6 +406,10 @@ function draw() {
   $('merge').disabled = one
   drawQuota()
   drawProfiles()
+  if (quota) {
+    const awake = parts.filter((x) => profileOf(x.profile)?.maxSessionMinutes !== 0).length
+    $('lm-sum').textContent = `${nameOf()} may use ${quota.fiveHour}% of each five-hour allowance and ${quota.week}% of each week. Its day has ${parts.length === 1 ? 'one part' : `${parts.length} parts`}${awake < parts.length ? `, and it sleeps through ${parts.length - awake === 1 ? 'one' : parts.length - awake}` : ''}.`
+  }
   // the save bar
   const dirty = isDirty()
   if (dirty && status !== 'error') status = 'dirty'
@@ -430,7 +441,7 @@ function drawQuota() {
 function drawProfiles() {
   $('pf-new').disabled = profiles.filter((x) => !x.builtin).length >= 16
   $('pf-list').replaceChildren(...profiles.map((x) => {
-    const li = el('li', `pf-card card pf-${hueOf(x.id)}`)
+    const li = el('li', `pf-card card pf-${lvOf(x.id)}`)
     li.dataset.profile = x.id
     const head = el('div', 'pf-head')
     head.append(el('i', 'pf-dot'), el('b', 'pf-name', x.name))

@@ -7,7 +7,7 @@ let pairing = null // {code, expiresAt, command} while a code is fresh
 let removing = null
 let ticker = null
 
-const STATUS = { online: 'online', unreachable: 'can’t be reached', unknown: 'not heard from yet' }
+const STATUS = { online: '✓ online', unreachable: '⚠ can’t be reached', unknown: '… not heard from yet' }
 const msg = (t, bad = false) => { $('ho-msg').textContent = t; $('ho-msg').classList.toggle('is-err', bad) }
 
 export function initHosts() {
@@ -34,6 +34,9 @@ export async function loadHosts() {
   try { hosts = (await getJson('/api/hosts')).hosts ?? [] } catch { msg('The hosts can’t be read right now.', true); return }
   const soc = society()
   $('ho-empty').hidden = hosts.length > 0
+  const off = hosts.filter((h) => h.status === 'unreachable')
+  const N = ['No other computer', 'One other computer', 'Two other computers', 'Three other computers']
+  $('ho-sum').textContent = `${N[hosts.length] ?? `${hosts.length} other computers`} ${hosts.length === 1 ? 'keeps' : 'keep'} creatures here${off.length ? `; ${off.map((h) => h.name).join(' and ')} can’t be reached right now` : hosts.length ? ', and all of them answer' : ' yet'}.`
   $('ho-list').replaceChildren(...hosts.map((h) => {
     const mine = (soc?.creatures ?? []).filter((c) => c.host === h.id)
     const boxes = mine.filter((c) => c.runtime !== 'bare').length
@@ -47,8 +50,8 @@ export async function loadHosts() {
     head.append(dot, name)
     const facts = el('p', 'ho-facts small t2')
     const st = el('span', 'ho-status', STATUS[h.status] ?? h.status)
-    facts.append(st, ` · ${h.lastSeen ? `last seen ${when(h.lastSeen, Date.now()).replace(/^\w/, (c) => c.toLowerCase())}` : 'never seen'} · ${mine.length === 1 ? 'one creature' : `${mine.length} creatures`}${kinds.length ? ` in ${kinds.join(' and ')}` : ''}`)
-    const rm = el('button', 'link-btn', 'Remove host'); rm.type = 'button'
+    facts.append(st, ` · ${h.lastSeen ? `last seen ${when(h.lastSeen, Date.now()).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase())}` : 'never seen'} · ${mine.length === 1 ? 'one creature' : `${mine.length} creatures`}${kinds.length ? ` in ${kinds.join(' and ')}` : ''}`)
+    const rm = el('button', 'link-btn', 'Remove…'); rm.type = 'button'
     rm.setAttribute('aria-label', `Remove host ${h.name}`)
     rm.addEventListener('click', () => openRemove(h, mine.length))
     li.append(head, facts, rm)
@@ -79,6 +82,7 @@ async function pair() {
   $('ho-code').textContent = r.code
   $('ho-copy').textContent = 'Copy the command'
   $('ho-pair').hidden = false
+  $('ho-pair').querySelector('.ho-row').append($('ho-add')) // a fresh code is asked for from the card itself
   $('ho-add').textContent = 'New code'
   clearInterval(ticker)
   ticker = setInterval(tick, 1000)

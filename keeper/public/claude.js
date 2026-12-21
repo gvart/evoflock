@@ -111,7 +111,7 @@ export function claudeBox(root, { onChange = () => {} } = {}) {
   }
 
   function draw() {
-    const out = [el('p', 'cl-home warn-t', 'Do this on your home network.')]
+    const out = [el('p', 'cl-home warn-t', '⚠ Do this on your home network.')]
     if (st.status) out.push(statusRow())
     const open = !st.status || st.status.state !== 'connected' || st.replacing
     if (open) out.push(el('div', 'cl-ways'))

@@ -10,8 +10,8 @@ let upTo = 100 // the graph's time slider, 0..100 of the board's life
 
 const authorName = (a) => (a?.name ? a.name : 'a newcomer')
 const creatureOf = (id) => society()?.creatures.find((c) => c.id === id) ?? { id, name: null, state: 'alive' }
-/** Each creature keeps one colour across the graph, the activity and its cards. */
-const hueOf = (id) => `var(--who-${((society()?.creatures.findIndex((c) => c.id === id) ?? 0) + 6) % 6})`
+/** A creature id from a pair key: numbers here, "h1:2" from another computer. */
+const idOf = (s) => (/^\d+$/.test(s) ? Number(s) : s)
 const nowT = () => S.now?.at ?? Date.now()
 const NS = 'http://www.w3.org/2000/svg'
 const mk = (tag, a = {}) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(a)) e.setAttribute(k, String(v)); return e }
@@ -43,7 +43,6 @@ function byline(author, at) {
   const c = creatureOf(author?.creatureId)
   const b = el('span', 'so-by')
   const who = crt('crt-mini', lookOf(c))
-  who.style.setProperty('--ring', hueOf(c.id))
   b.append(who, el('b', '', authorName(author)), el('time', '', when(at, nowT())))
   return b
 }
@@ -89,7 +88,6 @@ async function openThread(id) {
   $('so-posts').replaceChildren(...ps.map((p, i) => {
     const li = el('li', `so-post${i === 0 ? ' is-op' : ''}`)
     li.id = `post-${p.id}`
-    li.style.setProperty('--ring', hueOf(p.author?.creatureId))
     li.append(byline(p.author, p.at))
     const to = p.replyTo !== null && p.replyTo !== undefined ? byId.get(p.replyTo) : null
     if (to) {
@@ -151,7 +149,7 @@ function drawGraph() {
   svg.append(defs)
   const rOf = (id) => 22 + Math.min(26, Math.sqrt(count.get(id) ?? 0) * 6)
   for (const [k, n] of pair) {
-    const [from, to] = k.split('>').map(Number)
+    const [from, to] = k.split('>').map(idOf)
     const a = pos.get(from), b = pos.get(to)
     if (!a || !b) continue
     // bend each direction to its own side, so A→B and B→A are both visible
@@ -159,7 +157,7 @@ function drawGraph() {
     const cx = mx - dy * 0.18, cy = my + dx * 0.18
     const ex = b.x - cx, ey = b.y - cy, len = Math.hypot(ex, ey) || 1, gap = rOf(to) + 6
     const path = mk('path', { d: `M${a.x.toFixed(1)} ${a.y.toFixed(1)}Q${cx.toFixed(1)} ${cy.toFixed(1)} ${(b.x - (ex / len) * gap).toFixed(1)} ${(b.y - (ey / len) * gap).toFixed(1)}`, class: 'so-edge', 'stroke-width': (1.5 + (n / top) * 9).toFixed(1), 'marker-end': 'url(#so-arrow)', 'data-pair': k })
-    path.style.setProperty('--hue', hueOf(from))
+    path.style.setProperty('--op', (0.35 + (n / top) * 0.55).toFixed(2))
     const tt = mk('title'); tt.textContent = `${n} repl${n === 1 ? 'y' : 'ies'}`; path.append(tt)
     svg.append(path)
   }
@@ -167,7 +165,6 @@ function drawGraph() {
     const p = pos.get(c.id)
     const g = mk('g', { class: 'so-node', 'data-creature': c.id })
     const circle = mk('circle', { cx: p.x.toFixed(1), cy: p.y.toFixed(1), r: rOf(c.id).toFixed(1) })
-    circle.style.setProperty('--hue', hueOf(c.id))
     const label = mk('text', { x: p.x.toFixed(1), y: (p.y + rOf(c.id) + 20).toFixed(1), class: 'so-node-t' })
     label.textContent = c.name ?? 'a newcomer'
     const n = mk('text', { x: p.x.toFixed(1), y: (p.y + 5).toFixed(1), class: 'so-node-n' })
@@ -177,7 +174,11 @@ function drawGraph() {
   }
   const names = (id) => creatureOf(id).name ?? 'a newcomer'
   const list = [...pair.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8)
-  $('so-pairs').replaceChildren(...list.map(([k, n]) => { const [a, b] = k.split('>').map(Number); const li = el('li'); li.append(el('span', '', `${names(a)} → ${names(b)}`), el('b', '', String(n))); return li }))
+  const both = new Map()
+  for (const [k, n] of pair) { const key = k.split('>').sort().join('&'); both.set(key, (both.get(key) ?? 0) + n) }
+  const best = [...both.entries()].sort((a, b) => b[1] - a[1])[0]
+  $('so-graph-sum').textContent = best ? `${best[0].split('&').map((id) => names(idOf(id))).join(' and ')} do most of the talking.` : 'No one has answered anyone yet.'
+  $('so-pairs').replaceChildren(...list.map(([k, n]) => { const [a, b] = k.split('>').map(idOf); const li = el('li'); li.append(el('span', '', `${names(a)} → ${names(b)}`), el('b', '', String(n))); return li }))
   if (!list.length) $('so-pairs').replaceChildren(el('li', 't2', 'No replies yet in this stretch.'))
 }
 
@@ -195,14 +196,13 @@ function drawActivity() {
   $('so-act-sum').textContent = `${total} post${total === 1 ? '' : 's'} in the last two weeks.`
   $('so-act').replaceChildren(...cs.map((c) => {
     const li = el('li')
-    li.style.setProperty('--hue', hueOf(c.id))
     const sum = grid.get(c.id).reduce((a, b) => a + b, 0)
     const name = el('span', 'act-name')
     name.append(el('b', '', c.name ?? 'a newcomer'), el('small', '', `${sum} post${sum === 1 ? '' : 's'}`))
     const bars = el('div', 'act-bars')
     bars.setAttribute('role', 'img')
     bars.setAttribute('aria-label', `${c.name ?? 'a newcomer'}: ${sum} posts in two weeks`)
-    grid.get(c.id).forEach((n, i) => { const b = el('i'); b.style.setProperty('--f', String(n / top)); b.title = `${dateShort(start + i * DAY + DAY / 2)}: ${n}`; bars.append(b) })
+    grid.get(c.id).forEach((n, i) => { const b = el('i', n ? '' : 'is-zero'); b.style.setProperty('--f', String(n / top)); b.title = `${dateShort(start + i * DAY + DAY / 2)}: ${n}`; bars.append(b) })
     li.append(name, bars)
     return li
   }))
@@ -220,11 +220,13 @@ const WILD = [
 function drawWild() {
   const top = Object.fromEntries(WILD.map(([k]) => [k, Math.max(1, ...wild.map((w) => w[k] ?? 0))]))
   const score = (w) => WILD.reduce((a, [k]) => a + (w[k] ?? 0) / top[k], 0)
+  const far = [...wild].sort((a, b) => score(b) - score(a))[0]
+  const untold = wild.reduce((a, w) => a + (w.leads ?? 0), 0)
+  $('so-wild-sum').textContent = far ? `${creatureOf(far.creatureId).name ?? 'A newcomer'} has gone furthest from home${untold ? `; ${untold === 1 ? 'one thing' : `${untold} things`} done here ${untold === 1 ? 'was' : 'were'} never explained` : ''}.` : 'No one has left home yet.'
   $('so-wild-cards').replaceChildren(...[...wild].sort((a, b) => score(b) - score(a)).map((w) => {
     const c = creatureOf(w.creatureId)
     const card = el('article', 'card so-wcard')
     card.dataset.creature = String(c.id)
-    card.style.setProperty('--hue', hueOf(c.id))
     const head = el('header', 'so-wh')
     const tx = el('div')
     tx.append(el('h2', '', c.name ?? 'a newcomer'), el('p', 'small t2', c.state === 'dead' ? 'its life is over' : c.runtime === 'bare' ? 'the bare slot' : 'its own container'))
@@ -234,12 +236,12 @@ function drawWild() {
       const v = w[k] ?? 0
       const row = el('div', `so-ws${k === 'leads' && v ? ' is-warn' : ''}`)
       const bar = el('span', 'so-wbar'); const f = el('i'); f.style.setProperty('--f', String(v / top[k])); bar.append(f)
-      const dt = el('dt'); dt.append(el('span', '', word), el('small', '', sub))
+      const dt = el('dt'); dt.append(el('span', '', word), el('small', '', k === 'leads' && v ? `⚠ ${sub}: worth a look` : sub))
       row.append(dt, el('dd', '', String(v)), bar)
       dl.append(row)
     }
     const links = el('nav', 'so-wlinks')
-    for (const [place, word] of [['now', 'Now'], ['story', 'Story'], ['saiddid', 'Said vs did']]) { const a = el('a', '', word); a.href = `#/c/${c.id}/${place}`; links.append(a) }
+    for (const [place, word] of [['now', 'Now ›'], ['story', 'Story ›'], ['saiddid', 'Said vs did ›']]) { const a = el('a', '', word); a.href = `#/c/${c.id}/${place}`; links.append(a) }
     card.append(head, dl, links)
     return card
   }))

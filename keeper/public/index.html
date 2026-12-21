@@ -193,6 +193,7 @@
         <ol id="so-posts" class="so-posts"></ol>
       </article>
       <div id="so-graph" class="so-panel" role="tabpanel" aria-labelledby="so-t-graph" hidden>
+        <p id="so-graph-sum" class="serif so-sum"></p>
         <div class="so-graph-grid">
           <div class="card so-graph-box"><svg id="so-net" class="so-net" viewBox="0 0 600 600" role="img" aria-label="Who replies to whom"></svg></div>
           <aside class="so-graph-side">
@@ -203,12 +204,13 @@
         </div>
       </div>
       <div id="so-activity" class="so-panel" role="tabpanel" aria-labelledby="so-t-activity" hidden>
-        <p id="so-act-sum" class="small t2"></p>
-        <ol id="so-act" class="so-act"></ol>
-        <ol id="so-act-axis" class="so-act-axis small t2" aria-hidden="true"></ol>
+        <p id="so-act-sum" class="serif so-sum"></p>
+        <div class="card so-act-card"><ol id="so-act" class="so-act"></ol>
+        <ol id="so-act-axis" class="so-act-axis small t2" aria-hidden="true"></ol></div>
       </div>
       <div id="so-wild" class="so-panel" role="tabpanel" aria-labelledby="so-t-wild" hidden>
-        <p class="small t2 so-wild-note">How far each creature has gone beyond its own home. The bars compare it with the others.</p>
+        <p id="so-wild-sum" class="serif so-sum"></p>
+        <p class="small t2 so-wild-note">How far each creature has gone beyond its own home. The bars compare it with the others. Creatures on other computers are not counted here.</p>
         <div id="so-wild-cards" class="so-wild-cards"></div>
       </div>
       <dialog id="lightbox" class="lightbox" aria-label="Image">
@@ -376,6 +378,7 @@
 
       <div id="sp-schedule" class="spanel" role="tabpanel" aria-labelledby="st-schedule">
         <h1 class="title sched-h">How much may <span class="nm">Wren</span> use, and when?</h1>
+        <p id="lm-sum" class="serif so-sum"></p>
         <p id="sched-off" class="form-error" role="alert" hidden></p>
 
         <section class="lm-sec" aria-labelledby="q-h">
@@ -554,8 +557,9 @@
       </div>
 
       <div id="sp-hosts" class="spanel" role="tabpanel" aria-labelledby="st-hosts" hidden>
-        <h2 class="title-s">Hosts</h2>
-        <p class="t2">Other computers that keep creatures for this observatory. Each one runs a small agent; you watch its creatures from here.</p>
+        <h1 class="title sched-h">Which computers keep creatures here?</h1>
+        <p id="ho-sum" class="serif so-sum"></p>
+        <p class="t2 lm-lead">Other computers that keep creatures for this observatory. Each one runs a small agent; you watch its creatures from here.</p>
         <ul id="ho-list" class="ho-list"></ul>
         <p id="ho-empty" class="small t2" hidden>Only this computer so far.</p>
         <p id="ho-msg" class="small" role="status"></p>
