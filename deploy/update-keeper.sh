@@ -21,9 +21,11 @@ rsync -a --delete --chown=root:keeper --chmod=D0750,F0640 \
 install -d -m 0750 -o root -g keeper /var/lib/creature-lives /var/lib/keeper/engine
 rm -f /usr/local/sbin/set-claude-token
 # The helper adopts the creature living now as life 1 when it starts (once).
-units=(keeper-recorder keeper-web keeper-helper)
+units=(keeper-recorder keeper-helper)
+# A host agent (installed with --host-agent) runs the agent in place of the observatory and its board.
+if [[ -f /etc/keeper-agent.env ]]; then extra=(keeper-sensors keeper-agent); else extra=(keeper-sensors keeper-board); units+=(keeper-web); fi
 # Enabled here, not in upgrade-host.sh, so a reboot after a failed update never starts it on old code.
-for u in keeper-sensors keeper-board; do
+for u in "${extra[@]}"; do
   if [[ -f /etc/systemd/system/$u.service ]]; then
     systemctl enable "$u"
     units+=("$u")

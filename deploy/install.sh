@@ -2,6 +2,11 @@
 # Sets up the Pi. Run as root on the Pi, from the folder push.sh copied over:
 #
 #   sudo bash <stage>/deploy/install.sh
+#   sudo bash <stage>/deploy/install.sh --host-agent --observatory http://<observatory>:8080 --code <code> [--url https://<this host>:8444]
+#
+# --host-agent: this machine holds creatures for another machine's observatory. No observatory or board here;
+# keeper-agent shows its creatures to that observatory over mutual TLS once paired with the code from
+# Settings > Hosts (valid 10 minutes, once).
 #
 # <stage> holds deploy/, keeper/ and engine.bundle. Safe to run again: it never touches an
 # existing brain.db or events.db, never replaces an existing engine repo (updates go through
@@ -9,6 +14,22 @@
 set -euo pipefail
 
 [[ $EUID -eq 0 ]] || { echo "run as root (sudo)" >&2; exit 1; }
+agent=0 observatory='' code='' agent_url=''
+while (( $# )); do
+  case $1 in
+    --host-agent) agent=1 ;;
+    --observatory) observatory=${2:?}; shift ;;
+    --code) code=${2:?}; shift ;;
+    --url) agent_url=${2:?}; shift ;;
+    *) echo "unknown option $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+if (( agent )); then
+  [[ $observatory == http://* || $observatory == https://* ]] || { echo "--host-agent needs --observatory http://<observatory>:8080" >&2; exit 2; }
+  [[ -n $code ]] || { read -rsp "Pairing code (Settings > Hosts): " code; echo; }
+  [[ -n $agent_url ]] || agent_url="https://$(hostname -I | awk '{print $1}'):8444"
+fi
 stage=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 [[ -f "$stage/engine.bundle" && -d "$stage/keeper/src" ]] || { echo "missing $stage/engine.bundle or $stage/keeper/src" >&2; exit 1; }
 
@@ -110,7 +131,12 @@ EOF
 [[ -f /etc/creature.env ]] || install -m 0600 -o root -g root /dev/null /etc/creature.env
 chmod 0600 /etc/creature.env; chown root:root /etc/creature.env
 
-if ! grep -qs '^WEB_PASSWORD_HASH=scrypt\$' /etc/keeper-web.env; then
+if (( agent )); then
+  put 0640 root:keeper /etc/keeper-agent.env <<EOF
+AGENT_HOST=0.0.0.0
+AGENT_PORT=8444
+EOF
+elif ! grep -qs '^WEB_PASSWORD_HASH=scrypt\$' /etc/keeper-web.env; then
   read -rsp "Observatory password: " pw1; echo
   read -rsp "Again: " pw2; echo
   [[ -n $pw1 && $pw1 == "$pw2" ]] || { echo "passwords empty or different" >&2; exit 1; }
@@ -146,15 +172,25 @@ say "host"
 bash "$stage/deploy/upgrade-host.sh" "$stage"
 
 say "services"
-for u in creature keeper-recorder keeper-helper keeper-web keeper-sensors; do
+for u in creature keeper-recorder keeper-helper keeper-web keeper-sensors keeper-agent; do
   install -m 0644 "$stage/deploy/systemd/$u.service" "/etc/systemd/system/$u.service"
 done
 install -m 0750 -o root -g root "$stage/deploy/update-engine.sh" /usr/local/sbin/update-engine
 install -m 0750 -o root -g root "$stage/deploy/birth-check.sh" /usr/local/sbin/birth-check
 rm -f /usr/local/sbin/set-claude-token
 systemctl daemon-reload
-systemctl enable --now keeper-helper keeper-recorder keeper-web keeper-sensors
-systemctl restart keeper-helper keeper-recorder keeper-web keeper-sensors
+if (( agent )); then
+  # pair: the code goes in the environment, never on a command line
+  runuser -u keeper -- env PAIR_CODE="$code" KEEPER_DATA=/var/lib/keeper CREATURE_DATA=/var/lib/creature \
+    node /opt/keeper/src/main-agent.ts pair --observatory "$observatory" --url "$agent_url" --name "$(hostname)"
+  unset code
+  systemctl disable --now keeper-web keeper-board 2>/dev/null || true
+  systemctl enable --now keeper-helper keeper-recorder keeper-sensors keeper-agent
+  systemctl restart keeper-helper keeper-recorder keeper-sensors keeper-agent
+else
+  systemctl enable --now keeper-helper keeper-recorder keeper-web keeper-sensors
+  systemctl restart keeper-helper keeper-recorder keeper-web keeper-sensors
+fi
 
 say "done"
 scale=$(node -e 'try { console.log(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).utilizationScale ?? "") } catch { console.log("") }' /var/lib/creature/config.json)
@@ -165,5 +201,9 @@ cat <<EOF
 Everything is installed. creature.service is left as it was (disabled on a first install).
 Claude is connected and a creature is woken from the observatory, never from here.
 
-Open http://$(hostname -I | awk '{print $1}'):8080 to finish setup.
 EOF
+if (( agent )); then
+  echo "This host is paired with $observatory; its creatures are looked after from there."
+else
+  echo "Open http://$(hostname -I | awk '{print $1}'):8080 to finish setup."
+fi
