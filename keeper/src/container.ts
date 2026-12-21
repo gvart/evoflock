@@ -16,13 +16,14 @@ export type Runner = {
 const HOME = '/home/creature'
 const DATA = '/var/lib/creature'
 const BUNDLE_AT = '/tmp/engine.bundle'
+/** No capabilities, no way to gain any, a bounded number of processes: every container a creature's code runs in. */
+export const BARE = ['--pids-limit', '512', '--cap-drop=ALL', '--security-opt', 'no-new-privileges']
 
 /** How the creature's container is run: its own uid, two processors, 2 GB, its home and data, its secret file and its own network. */
 export function runArgs(p: CreaturePaths, e: CreatureEntry, o: { image: string; kind: Runner['kind']; memoryLimit: boolean }): string[] {
   return [
     'run', '-d', '--name', p.name, '--hostname', p.name, '--init', '--restart=no', '--user', `${e.uid}:${e.uid}`,
-    '--cpus', '2', ...(o.memoryLimit ? ['--memory', '2g'] : []), '--pids-limit', '512',
-    '--network', p.network, '--cap-drop=ALL', '--security-opt', 'no-new-privileges',
+    '--cpus', '2', ...(o.memoryLimit ? ['--memory', '2g'] : []), ...BARE, '--network', p.network,
     // the host's screens are not its own
     ...(o.kind === 'podman' ? ['--security-opt', 'mask=/sys/class/drm'] : []),
     '-v', `${p.home}:${HOME}`, '-v', `${p.data}:${DATA}`, '--env-file', p.envFile,
@@ -82,9 +83,8 @@ export function containerHost(o: ContainerHostOptions) {
   const start = (id: number) => {
     held.delete(id)
     const p = pathsOf(o.roots, id)
-    const s = state(p.name)
-    if (s === null) return create(id)
-    if (!s.running) o.runner.run(['start', p.name])
+    // made anew each time: it takes its env file (a Claude login) as it is now; all it keeps is in its folders
+    if (state(p.name)?.running !== true) create(id)
   }
   const stop = (id: number) => {
     held.add(id)
@@ -95,6 +95,9 @@ export function containerHost(o: ContainerHostOptions) {
   function prepare(id: number): void {
     const e = entry(id)
     const p = pathsOf(o.roots, id)
+    mkdirSync(p.root, { recursive: true })
+    chmodSync(o.roots.creaturesDir, 0o755)
+    chmodSync(p.root, 0o711)
     // its home is its own; its data is read by the keeper's group (setgid, so what it writes there stays readable)
     for (const [d, gid, mode] of [[p.home, e.uid, 0o700], [join(p.home, 'home'), e.uid, 0o755], [p.data, o.keeperGid, 0o2750], [join(p.data, 'control'), o.keeperGid, 0o2750]] as const) {
       mkdirSync(d, { recursive: true })
@@ -102,6 +105,8 @@ export function containerHost(o: ContainerHostOptions) {
       chmodSync(d, mode)
     }
     mkdirSync(p.keeper, { recursive: true })
+    try { chownSync(p.keeper, 0, o.keeperGid) } catch { /* as above */ }
+    chmodSync(p.keeper, 0o2770)
     mkdirSync(o.roots.envDir, { recursive: true })
     if (!existsSync(p.envFile)) writeFileSync(p.envFile, '', { mode: 0o600 })
     const cfg = join(p.data, 'config.json')
@@ -127,8 +132,9 @@ export function containerHost(o: ContainerHostOptions) {
       freshEngine: async (dir) => {
         if (dir !== p.engine) throw new Error('the engine lives in the creature home')
         const { uid } = e()
+        ensureNetwork(p)
         await o.runner.runAsync([
-          'run', '--rm', '--user', `${uid}:${uid}`, '-e', `HOME=${HOME}`, '-v', `${p.home}:${HOME}`, '-v', `${o.bundle}:${BUNDLE_AT}:ro`, o.image,
+          'run', '--rm', '--user', `${uid}:${uid}`, ...BARE, '--network', p.network, '-e', `HOME=${HOME}`, '-v', `${p.home}:${HOME}`, '-v', `${o.bundle}:${BUNDLE_AT}:ro`, o.image,
           'sh', '-c', `git clone -q -b main ${BUNDLE_AT} ${HOME}/engine && git -C ${HOME}/engine remote remove origin && cd ${HOME}/engine && npm ci --omit=dev --no-audit --no-fund`,
         ], { timeout: 900_000 })
       },
@@ -147,6 +153,8 @@ export function containerHost(o: ContainerHostOptions) {
   return {
     prepare,
     ops,
+    /** its own network, made when missing: every container of its runs on it */
+    network: (id: number) => ensureNetwork(pathsOf(o.roots, id)),
     service: (id: number, action: 'stop' | 'start') => (action === 'stop' ? stop(id) : start(id)),
     isEnabled: (id: number) => entry(id).enabled,
     /** the container's init process on the host, when it runs */

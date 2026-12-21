@@ -39,8 +39,11 @@ test('starting creates its network once and a fresh container, and records it; s
   assert.equal(ops.active(), false)
   host.supervise()
   assert.equal(ops.active(), false, 'a stopped creature is held until it is started')
+  const before = calls.length
   host.service(e.id, 'start')
   assert.equal(ops.active(), true)
+  // a start makes the container anew, so it takes its env file (a Claude login) as it is now
+  assert.deepEqual(calls.slice(before).map((c) => c.args.slice(0, 2).join(' ')).filter((a) => a !== 'inspect --format' && a !== 'network inspect'), ['rm -f', 'run -d'])
   ops.disable()
   assert.equal(state.exists.has('creature-2'), false)
   assert.deepEqual(readRegistry(roots.keeperData).map((c) => [c.enabled, c.containerId]), [[false, null]])
@@ -72,6 +75,9 @@ test('its engine is cloned and installed in a throwaway container as its own uid
   assert.ok(c.includes(`:/tmp/engine.bundle:ro`), c)
   assert.ok(c.includes('git clone -q -b main /tmp/engine.bundle /home/creature/engine'), c)
   assert.ok(c.includes('npm ci --omit=dev'), c)
+  // on its own network and as bare as its living container: what its package.json runs reaches only the internet
+  for (const part of ['--network creature-2', '--cap-drop=ALL', '--security-opt no-new-privileges', '--pids-limit 512']) assert.ok(c.includes(part), part)
+  assert.ok(calls.findIndex((x) => x.args.join(' ').startsWith('network create')) < calls.findIndex((x) => x.args.includes('--rm')), 'its network is made first')
 })
 
 test('its folders are made for it, its env file is root-only, and its config and limits are seeded once', () => {
@@ -84,6 +90,11 @@ test('its folders are made for it, its env file is root-only, and its config and
   // its data is read by the keeper's group, through a setgid folder; its home is its own
   assert.equal(statSync(p.data).mode & 0o7777, 0o2750)
   assert.equal(statSync(p.home).mode & 0o7777, 0o700)
+  // its own folder is passed through, by it and by the keeper's group, whatever the helper's umask
+  assert.equal(statSync(p.root).mode & 0o7777, 0o711)
+  assert.equal(statSync(roots.creaturesDir).mode & 0o7777, 0o755)
+  // its record is written by the keeper's services, through their group
+  assert.equal(statSync(p.keeper).mode & 0o7777, 0o2770)
   const cfg = JSON.parse(readFileSync(join(p.data, 'config.json'), 'utf8'))
   assert.deepEqual(cfg, { homeDir: '/home/creature/home', timeZone: 'Europe/Berlin', utilizationScale: 100 })
   writeFileSync(join(p.data, 'config.json'), '{"homeDir":"/x"}')

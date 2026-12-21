@@ -7,7 +7,7 @@ import { startHelper, handle, listBackups, type HelperEnv } from './helper.ts'
 import { systemNow } from './clock.ts'
 import { resolveOwner } from './creature-fs.ts'
 import { ClaudeConnect, envVar, type LoginProc } from './claude-auth.ts'
-import { containerHost, type Runner } from './container.ts'
+import { BARE, containerHost, type Runner } from './container.ts'
 import { pathsOf, readRegistry, type Roots } from './creatures.ts'
 import { makeSteward } from './steward.ts'
 import { runGuard } from './guard.ts'
@@ -167,7 +167,11 @@ const containers = containerHost({
 const containerClaude = (id: number) => {
   const p = pathsOf(roots, id)
   const uid = () => readRegistry(keeperData).find((c) => c.id === id)!.uid
-  const oneOff = (extra: string[]) => ['run', '--rm', '--user', `${uid()}:${uid()}`, '-e', 'HOME=/tmp', ...extra]
+  // on its own network, made first when it has none yet
+  const oneOff = (extra: string[]) => {
+    containers.network(id)
+    return ['run', '--rm', '--user', `${uid()}:${uid()}`, ...BARE, '--network', p.network, '-e', 'HOME=/tmp', ...extra]
+  }
   return new ClaudeConnect({
     clock: systemNow,
     readEnv: () => { try { return readFileSync(p.envFile, 'utf8') } catch { return '' } },
@@ -199,6 +203,7 @@ try {
 } catch (err) { console.error('could not adopt the living creature:', err) }
 // a birth cut off by a restart of this helper did not finish
 try { abandonBirth(lifeEnv) } catch (err) { console.error('birth state:', err) }
+steward.abandonBirths()
 // its end, when it has one: checked every minute
 setInterval(() => {
   for (const r of steward.lifeCheckAll()) {

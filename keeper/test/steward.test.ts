@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { containerWorld } from './fixtures/container.ts'
 import { lifeWorld, T } from './fixtures/life.ts'
@@ -80,4 +80,23 @@ test('life checks run for every creature', async () => {
   const notes = w.s.lifeCheckAll()
   assert.deepEqual(notes.map((n) => n.creature), [1, 2])
   assert.equal(notes[1]!.note, 'died')
+})
+
+test('a refused container birth leaves no creature behind', async () => {
+  const w = world()
+  writeSetup(w.roots.keeperData, { setupDone: false, passwordChanged: true, choices: {} })
+  const r = await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with' })
+  assert.deepEqual(r, { ok: false, error: 'finish setting up first' })
+  assert.deepEqual(readRegistry(w.roots.keeperData), [])
+  assert.deepEqual(w.s.ids(), [1])
+})
+
+test("a container creature's birth cut off by a restart of the helper is marked failed, as creature 1's is", async () => {
+  const w = world()
+  await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with' })
+  await helper.lastBirth
+  const p = pathsOf(w.roots, 2)
+  writeFileSync(join(p.keeper, 'birth.json'), JSON.stringify({ state: 'preparing', lifeId: 2 }))
+  w.s.abandonBirths()
+  assert.equal(JSON.parse(readFileSync(join(p.keeper, 'birth.json'), 'utf8')).state, 'failed')
 })

@@ -51,12 +51,15 @@ test('a creature born in a container wakes, and its wake is seen at /api/c/2', {
     assert.equal(r.ok, true, r.error)
     assert.equal(r.creatureId, 2)
     const p = pathsOf(roots, 2)
-    // the fake adapter, where a Claude login would be; written while its engine is still being installed
-    writeFileSync(p.envFile, 'CREATURE_FAKE=1\n', { mode: 0o600 })
     await helper.lastBirth
     let birth: any = null
     try { birth = JSON.parse(readFileSync(join(p.keeper, 'birth.json'), 'utf8')) } catch { /* finished */ }
     assert.equal(birth, null, JSON.stringify(birth))
+    // born without a login; then given one (the fake adapter) and started again, as connecting Claude does
+    writeFileSync(p.envFile, 'CREATURE_FAKE=1\n', { mode: 0o600 })
+    host.service(2, 'stop')
+    host.service(2, 'start')
+    assert.match(runner.run(['exec', 'creature-2', 'printenv', 'CREATURE_FAKE']), /^1/)
     assert.equal(readRegistry(roots.keeperData)[0]!.enabled, true)
 
     const log = new EventLog(join(p.keeper, 'events.db'))
@@ -92,7 +95,7 @@ test('a creature born in a container wakes, and its wake is seen at /api/c/2', {
     assert.equal(runner.run(['exec', 'creature-2', 'id', '-u']).trim(), String(me.uid))
     assert.match(runner.run(['exec', 'creature-2', 'claude', '--version']), /\d+\.\d+/)
     runner.run(['exec', 'creature-2', 'sh', '-c', 'cd ~/engine && echo x >> NOTES && git add -A && git -c user.name=me -c user.email=me@here commit -qm try && git log --oneline -1'])
-    // and it reaches the internet, but not this host
+    // and it reaches the internet (that it cannot reach the host is the host's firewall, checked on the Pi)
     runner.run(['exec', 'creature-2', 'curl', '-sS', '-o', '/dev/null', '-m', '20', 'https://example.com'])
     log.close()
   } finally {

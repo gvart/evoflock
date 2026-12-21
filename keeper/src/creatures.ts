@@ -69,6 +69,11 @@ export function addCreature(keeperData: string, now: number): CreatureEntry {
   return entry
 }
 
+/** Forgets a creature that was never born; its folders are left for whoever looks. */
+export function removeCreature(keeperData: string, id: number): void {
+  writeRegistry(keeperData, readRegistry(keeperData).filter((c) => c.id !== id))
+}
+
 export type CreaturePaths = {
   root: string; home: string; data: string; engine: string; envFile: string
   /** its keeper-side data: events.db, sensors.db, lives.json, backups/ */

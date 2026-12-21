@@ -73,3 +73,25 @@ test("creature 1's record leaves out the DNS the runtime serves on each creature
   ], 1001, T0 + 60 * MIN)
   assert.deepEqual(leads.filter((l) => l.kind === 'port').map((l) => l.subject), ['tcp 0.0.0.0:8081'])
 })
+
+test("a container's listening ports and connections are read from its network namespace's tables", async () => {
+  const { netOf } = await import('../src/container-sense.ts')
+  const tcp = [
+    '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode',
+    '   0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000 60002        0 1 1 0000000000000000 100 0 0 10 0',
+    '   1: 0202A8C0:C350 22D8B85D:01BB 01 00000000:00000000 00:00000000 00000000 60002        0 2 1 0000000000000000 20 4 30 10 -1',
+    '   2: 0100007F:1F90 0100007F:D000 01 00000000:00000000 00:00000000 00000000 60002        0 3 1 0000000000000000 20 4 30 10 -1',
+  ].join('\n')
+  const tcp6 = [
+    '  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode',
+    '   0: 00000000000000000000000000000000:0050 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000 60002        0 4 1',
+  ].join('\n')
+  const udp = [
+    '   sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode ref pointer drops',
+    '  10: 00000000:14E9 00000000:0000 07 00000000:00000000 00:00000000 00000000 60002        0 5 2 0000000000000000 0',
+  ].join('\n')
+  const files: Record<string, string> = { tcp, tcp6, udp, udp6: '' }
+  const v = netOf((name) => files[name] ?? '')
+  assert.deepEqual(v.ports.sort(), ['tcp 0.0.0.0:8080 uid:60002', 'tcp [::]:80 uid:60002', 'udp 0.0.0.0:5353 uid:60002'])
+  assert.deepEqual(v.conns, ['60002 93.184.216.34:443'])
+})

@@ -6,10 +6,10 @@ import { SensorState } from './sensor-state.ts'
 import { ProcessSensor, selfPidFrom } from './proc.ts'
 import { FileSensor, type Root } from './files.ts'
 import { PackageSensor } from './packages.ts'
-import { creatureUidFrom, hostSensors, pruneShots, type HostEvent, type Paths, type Run } from './sensors.ts'
+import { ConnSensor, SetSensor, creatureUidFrom, hostSensors, portEvents, pruneShots, type HostEvent, type Paths, type Run } from './sensors.ts'
 import { systemNow, type Now } from './clock.ts'
 import { makeReporter } from './errors.ts'
-import { ownProcs } from './container-sense.ts'
+import { netOf, ownProcs } from './container-sense.ts'
 import { pathsOf, readRegistry, type Roots } from './creatures.ts'
 
 const SLOW_TICK_MS = 5_000
@@ -67,7 +67,7 @@ export function startSensors(o: {
 
 /** One container creature's sensors, into its own record: its processes (its container's scope), its engine as
  *  creature.service's main process, its home and engine files, and what it installed with npm or pip in its home.
- *  Its ports and connections live in its own network namespace and are not sensed here. */
+ *  Its ports and connections are read from its own network namespace, through its engine's /proc/<pid>/net. */
 export function containerSensors(o: {
   log: EventLog; state: SensorState; now: Now; proc: string; passwd: string; home: string; containerId: () => string | null
   every?: { fast: number; files: number }; selfPid?: number
@@ -90,6 +90,12 @@ export function containerSensors(o: {
     dpkg: join(o.home, '.dpkg-none', 'status'), npm: [join(o.home, '.npm-global/lib/node_modules')], pip: [join(o.home, '.local/lib/python3*/site-packages')],
   }, report, o.now, { read: { dpkg: () => new Map() } })
   const files = new FileSensor(o.state, [{ name: 'home', path: o.home, skip: [engine] }, { name: 'engine', path: engine, skip: [] }], report)
+  const net = () => {
+    if (enginePid === null) throw new Error('its container is not running')
+    return netOf((name) => { try { return readFileSync(join(o.proc, String(enginePid), 'net', name), 'utf8') } catch { return '' } })
+  }
+  const ports = new SetSensor(o.state, 'ports', () => net().ports, portEvents, () => {})
+  const conns = new ConnSensor(o.state, () => net().conns, () => {}, o.now)
   let lastFast = -Infinity
   let lastFiles = -Infinity
   return {
@@ -104,6 +110,8 @@ export function containerSensors(o: {
           if (fast) {
             one('processes', () => procs.sample())
             one('packages', () => packages.sample())
+            // while it is down there is nothing to read; the last ports are kept, not closed
+            if (enginePid !== null) { one('ports', () => ports.sample()); one('conns', () => conns.sample()) }
             // which process is its engine, as systemd says it for creature 1: told when it changes
             const units: Record<string, number> = enginePid === null ? {} : { 'creature.service': enginePid }
             const snap = JSON.stringify(units)

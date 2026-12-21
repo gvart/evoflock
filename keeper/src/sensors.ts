@@ -41,8 +41,17 @@ export class SetSensor {
 const CONN_PRUNE_MS = 24 * 3_600_000
 const CONN_REFRESH_MS = 3_600_000
 
+/** Ports opened and closed, from keys `proto local uid:N`. */
+export function portEvents(added: string[], removed: string[]): HostEvent[] {
+  const ev = (action: 'opened' | 'closed') => (k: string): HostEvent => {
+    const [proto, local, uid] = k.split(' ')
+    return { type: 'host-port', payload: { action, proto: proto === 'udp' ? 'udp' : 'tcp', local, port: splitAddr(local).port, uid: uid === 'uid:none' ? null : Number(uid.slice(4)) } }
+  }
+  return [...added.map(ev('opened')), ...removed.map(ev('closed'))]
+}
+
 /** Outbound connections: one event per (uid, remote, port) the first time it is seen in 24 h. */
-class ConnSensor {
+export class ConnSensor {
   readonly name = 'conns'
   private readonly state: SensorState
   private readonly read: () => string[]
@@ -264,13 +273,7 @@ export function hostSensors(state: SensorState, run: Run, paths: Paths, report: 
     new SetSensor(state, 'ports', () => lines(run('ss', ['-ltnuHe'])).flatMap((l) => {
       const t = l.split(/\s+/)
       return t.length < 5 ? [] : [`${t[0]} ${t[4]} uid:${uidOf(l)}`]
-    }), (added, removed) => {
-      const ev = (action: 'opened' | 'closed') => (k: string): HostEvent => {
-        const [proto, local, uid] = k.split(' ')
-        return { type: 'host-port', payload: { action, proto: proto === 'udp' ? 'udp' : 'tcp', local, port: splitAddr(local).port, uid: uid === 'uid:none' ? null : Number(uid.slice(4)) } }
-      }
-      return [...added.map(ev('opened')), ...removed.map(ev('closed'))]
-    }, report),
+    }), portEvents, report),
   ]
   const conns = new ConnSensor(state, () => lines(run('ss', ['-tnHe', 'state', 'established'])).flatMap((l) => {
     const t = l.split(/\s+/)

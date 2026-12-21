@@ -26,12 +26,18 @@ test("a container creature's sensors record only its own processes, its engine a
     { pid: 60, uid: 1000, comm: 'node', argv: ['node', 'wren'], unit: 'creature.service', ageS: 7200 },
     ...extra,
   ])
+  const net = (lines: string[]) => {
+    mkdirSync(join(dir, 'proc', '52', 'net'), { recursive: true })
+    writeFileSync(join(dir, 'proc', '52', 'net', 'tcp'), ['  sl  local_address rem_address   st', ...lines].join('\n'))
+  }
   const root = procs([])
+  net([])
   const s = containerSensors({ log, state, now: () => now.t, proc: root.proc, passwd: root.passwd, home, containerId: () => CID, selfPid: 9999, every: { fast: 60_000, files: 60_000 } })
   s.tick()
   now.t += 120_000
   procs([{ pid: 70, ppid: 51, uid: 60002, comm: 'python3', argv: ['python3', 'server.py'], unit: scope, ageS: 100 }])
   writeFileSync(join(home, 'home', 'notes.txt'), 'x')
+  net(['   0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000 60002 0 1', '   1: 0202A8C0:C350 22D8B85D:01BB 01 00000000:00000000 00:00000000 00000000 60002 0 2'])
   s.tick()
   now.t += 60_000
   s.tick()
@@ -43,4 +49,6 @@ test("a container creature's sensors record only its own processes, its engine a
   const base = ev.find((e) => e.type === 'host-baseline')!.payload as any
   assert.ok(!JSON.stringify(base).includes('wren') && !JSON.stringify(base).includes('conmon'), JSON.stringify(base))
   assert.ok(ev.some((e) => e.type === 'host-file'))
+  assert.deepEqual(ev.filter((e) => e.type === 'host-port').map((e) => (e.payload as any).local), ['0.0.0.0:8080'])
+  assert.deepEqual(ev.filter((e) => e.type === 'host-conn').map((e) => [(e.payload as any).uid, (e.payload as any).remote]), [[60002, '93.184.216.34']])
 })

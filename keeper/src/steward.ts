@@ -1,9 +1,10 @@
 import { join } from 'node:path'
 import { handle, handleClaude, type HelperEnv, type Result } from './helper.ts'
-import { addCreature, pathsOf, readRegistry, type Roots } from './creatures.ts'
+import { addCreature, pathsOf, readRegistry, removeCreature, type Roots } from './creatures.ts'
 import type { ContainerHost } from './container.ts'
 import type { ClaudeConnect } from './claude-auth.ts'
 import type { Owner } from './creature-fs.ts'
+import { abandonBirth } from './lifecycle.ts'
 
 /** The steward: the helper for every creature on this host. Creature 1 lives bare and keeps its own environment;
  *  each creature in a container gets one built from its paths and the container host. */
@@ -59,6 +60,8 @@ export function makeSteward(o: StewardOptions) {
           o.host.prepare(created)
         } catch (err) { return { ok: false, error: (err as Error).message } }
         const r = handle(n, envFor(created)!)
+        // refused before anything began: it was never born
+        if (!r.ok) removeCreature(o.roots.keeperData, created)
         return r.ok ? { ...r, creatureId: created } : r
       }
       if (id === 1) return runtime === 'container' ? { ok: false, error: 'creature 1 lives bare' } : handle(n, o.one)
@@ -79,6 +82,13 @@ export function makeSteward(o: StewardOptions) {
     envFor,
     handle: handleAny,
     ids: () => [1, ...readRegistry(o.roots.keeperData).map((c) => c.id)],
+    /** At the helper's start: a container creature's birth that was running is over, as creature 1's is. */
+    abandonBirths(): void {
+      for (const c of readRegistry(o.roots.keeperData)) {
+        const h = envFor(c.id)!
+        try { abandonBirth({ dataDir: h.dataDir, backupDir: h.backupDir, creatureHome: h.creatureHome, clock: h.clock, owner: h.owner!, ...h.life! }) } catch (err) { console.error(`birth state of creature ${c.id}:`, err) }
+      }
+    },
     /** each creature's end, checked: what came of it, for every creature */
     lifeCheckAll(): { creature: number; ok: boolean; note?: string; error?: string }[] {
       return [1, ...readRegistry(o.roots.keeperData).map((c) => c.id)].map((id) => {

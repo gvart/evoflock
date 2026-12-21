@@ -123,7 +123,7 @@ fi
 if ! g diff --quiet "$before" HEAD -- package.json package-lock.json; then
   if [[ $creature == 1 ]]; then (cd "$engine" && as_creature npm ci --omit=dev --no-audit --no-fund)
   # with the node its container has, in a container of its own
-  else podman run --rm --user "$uid:$uid" -e HOME=/home/creature -v "/var/lib/creatures/$creature/home:/home/creature" localhost/creature \
+  else podman run --rm --user "$uid:$uid" --pids-limit 512 --cap-drop=ALL --security-opt no-new-privileges --network "creature-$creature" -e HOME=/home/creature -v "/var/lib/creatures/$creature/home:/home/creature" localhost/creature \
     sh -c 'cd /home/creature/engine && npm ci --omit=dev --no-audit --no-fund'
   fi
 fi
