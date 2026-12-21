@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { utcStamp } from './clock.ts'
 import { readAs, removeAs, resolveOwner, writeAs, type Owner } from './creature-fs.ts'
 import { checkPatch, effectiveWith, Invalid, type Settings } from './settings.ts'
+import { birth, checkDeath, checkNewLife, setMode, startBirth, talkRefusal, type LifeEnv, type LifeOps, type NewLife } from './lifecycle.ts'
 import { addAccount, checkAccount, checkName, parseAccounts, removeAccount, views, type Account, type AccountView } from './accounts.ts'
 
 export type Command =
@@ -15,8 +16,11 @@ export type Command =
   | { do: 'backup' } | { do: 'restore'; name: string }
   | { do: 'settings'; set: Partial<Settings> } | { do: 'settings-get' }
   | { do: 'accounts-add'; account: Account } | { do: 'accounts-remove'; service: string; username: string } | { do: 'accounts-get' }
-export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: string; service(action: 'stop' | 'start'): void; isEnabled(): boolean; clock: () => number; owner?: Owner }
-export type Result = { ok: boolean; error?: string; id?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[] }
+  | ({ do: 'creature-new' } & NewLife) | { do: 'creature-mode'; mode: 'alone' | 'with' } | { do: 'life-check' } | { do: 'claude-status' }
+export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: string; service(action: 'stop' | 'start'): void; isEnabled(): boolean; clock: () => number; owner?: Owner
+  /** The life cycle: where lives are kept and what only root can do. Without it, no creature can be woken here. */
+  life?: { keeperData: string; livesDir: string; ops: LifeOps } }
+export type Result = { ok: boolean; error?: string; id?: string; lifeId?: number; claude?: 'ok' | 'missing' | 'failed'; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[] }
 
 const KEEP = 14
 const KEEP_BEFORE_RESTORE = 5
@@ -35,6 +39,12 @@ function parse(cmd: unknown): Command {
     if (extra.length) throw new Invalid(`unexpected fields: ${extra.join(', ')}`)
   }
   switch (o.do) {
+    case 'creature-new': return { do: 'creature-new', ...checkNewLife(o) }
+    case 'creature-mode':
+      only(['mode'])
+      if (o.mode !== 'alone' && o.mode !== 'with') throw new Invalid('mode must be alone or with')
+      return { do: 'creature-mode', mode: o.mode }
+    case 'life-check': case 'claude-status': only([]); return { do: o.do }
     case 'pause': case 'resume': case 'wake-now': case 'backup': case 'settings-get': case 'accounts-get':
       only([]); return { do: o.do }
     case 'message':
@@ -206,6 +216,14 @@ function writeAccounts(env: HelperEnv, owner: Owner, list: Account[]): void {
   writeAs(owner, env.creatureHome, join(env.creatureHome, ACCOUNTS), JSON.stringify(list, null, 2) + '\n', 0o600)
 }
 
+/** The birth started last, for whoever needs to wait for it. */
+export let lastBirth: Promise<void> | null = null
+
+function lifeEnv(env: HelperEnv, owner: Owner): LifeEnv {
+  if (!env.life) throw new Error('the life cycle is not set up on this helper')
+  return { dataDir: env.dataDir, backupDir: env.backupDir, creatureHome: env.creatureHome, clock: env.clock, owner, ...env.life }
+}
+
 export function handle(cmd: unknown, env: HelperEnv): Result {
   let c: Command
   try { c = parse(cmd) } catch (err) { return { ok: false, error: (err as Error).message } }
@@ -219,7 +237,12 @@ export function handle(cmd: unknown, env: HelperEnv): Result {
       case 'pause': put(owner, join(control, 'pause'), ''); break
       case 'resume': removeAs(owner, env.dataDir, join(control, 'pause')); break
       case 'wake-now': put(owner, join(control, 'wake-now'), ''); break
-      case 'message': id = `${env.clock()}-${randomBytes(4).toString('hex')}`; put(owner, join(control, 'inbox', `${id}.json`), JSON.stringify({ text: c.text })); break
+      case 'message': {
+        // Talk is closed while it lives on its own, and when nobody lives here
+        const closed = env.life ? talkRefusal(lifeEnv(env, owner)) : null
+        if (closed) throw new Invalid(closed)
+        id = `${env.clock()}-${randomBytes(4).toString('hex')}`; put(owner, join(control, 'inbox', `${id}.json`), JSON.stringify({ text: c.text })); break
+      }
       case 'limits': { const { do: _do, ...patch } = c; limits(env, owner, patch as Record<string, number>); break }
       case 'backup': backup(env); break
       case 'restore': note = restore(env, owner, c.name); break
@@ -228,6 +251,17 @@ export function handle(cmd: unknown, env: HelperEnv): Result {
       case 'accounts-add': writeAccounts(env, owner, addAccount(readAccounts(env, owner), { ...c.account, by: 'maker' })); break
       case 'accounts-remove': writeAccounts(env, owner, removeAccount(readAccounts(env, owner), c.service, c.username)); break
       case 'accounts-get': return { ok: true, accounts: views(readAccounts(env, owner)) }
+      case 'creature-new': {
+        const le = lifeEnv(env, owner)
+        const { do: _do, ...n } = c
+        const lifeId = startBirth(le, n)
+        // a birth clones and installs the engine: longer than a command may wait, so it runs on its own
+        lastBirth = new Promise((resolve) => setImmediate(() => { birth(le, n, lifeId); resolve() }))
+        return { ok: true, lifeId }
+      }
+      case 'creature-mode': setMode(lifeEnv(env, owner), c.mode); break
+      case 'life-check': note = checkDeath(lifeEnv(env, owner)); break
+      case 'claude-status': return { ok: true, claude: lifeEnv(env, owner).ops.claude() }
     }
     return { ok: true, ...(note ? { note } : {}), ...(id ? { id } : {}) }
   } catch (err) {

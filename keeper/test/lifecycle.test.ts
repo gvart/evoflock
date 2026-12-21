@@ -1,0 +1,209 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { adoptExisting, birth, checkDeath, checkNewLife, currentLife, readBirth, setMode, startBirth, talkRefusal, DEATH_GRACE, type LifeEnv } from '../src/lifecycle.ts'
+import { readLives } from '../src/lives.ts'
+import { readSetup, writeSetup } from '../src/setup.ts'
+
+const DAY = 86_400_000
+const T = Date.UTC(2026, 11, 22, 9)
+
+export function lifeWorld(opts: { setupDone?: boolean } = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'lifecycle-'))
+  const dataDir = join(root, 'data'), keeperData = join(root, 'keeper'), creatureHome = join(root, 'creature'), livesDir = join(root, 'lives')
+  const backupDir = join(keeperData, 'backups')
+  for (const d of [dataDir, join(dataDir, 'control', 'inbox'), keeperData, backupDir, join(creatureHome, 'home'), join(creatureHome, '.claude', 'projects')]) mkdirSync(d, { recursive: true })
+  writeFileSync(join(dataDir, 'config.json'), '{"homeDir":"x"}')
+  writeFileSync(join(dataDir, 'control', 'limits.json'), '{"weeklyShare":0.4}')
+  writeFileSync(join(creatureHome, '.claude', '.credentials.json'), 'login')
+  writeFileSync(join(creatureHome, '.claude', 'projects', 'p.jsonl'), 'old session')
+  if (opts.setupDone !== false) writeSetup(keeperData, { setupDone: true, passwordChanged: false, choices: {} })
+  const now = { t: T }
+  const calls: string[] = []
+  let running = false
+  const e: LifeEnv = {
+    dataDir, backupDir, creatureHome, keeperData, livesDir, clock: () => now.t,
+    owner: { uid: process.getuid!(), gid: process.getgid!() },
+    ops: {
+      active: () => running,
+      stop: () => { calls.push('stop'); running = false },
+      disable: () => { calls.push('disable') },
+      enableStart: () => { calls.push('enable-start'); running = true },
+      freshEngine: (dir) => { calls.push('fresh-engine'); mkdirSync(join(dir, 'src'), { recursive: true }); writeFileSync(join(dir, 'src', 'main.ts'), '// engine') },
+      creatureDir: (dir) => { mkdirSync(dir, { recursive: true }) },
+      lockDown: (dir) => { calls.push(`lock ${dir}`) },
+      claude: () => 'ok',
+    },
+  }
+  return { root, e, now, calls, setRunning: (v: boolean) => { running = v } }
+}
+
+// what the engine leaves behind while it lives
+function livedIn(e: LifeEnv, name = 'Moss') {
+  const db = new DatabaseSync(join(e.dataDir, 'brain.db'))
+  db.exec("CREATE TABLE state (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+  db.prepare("INSERT INTO state VALUES ('name', ?)").run(name)
+  db.close()
+  mkdirSync(join(e.dataDir, 'journal'), { recursive: true })
+  writeFileSync(join(e.dataDir, 'journal', 'day.jsonl'), '{}\n')
+  writeFileSync(join(e.creatureHome, 'home', 'poem.txt'), 'a poem')
+  mkdirSync(join(e.creatureHome, 'face'), { recursive: true })
+  writeFileSync(join(e.creatureHome, 'face', 'index.html'), '<p>me</p>')
+  writeFileSync(join(e.backupDir, 'brain-2026-12-22T03-00-00.db'), 'backup')
+}
+
+test('a new life is checked: lifespan, mode, message and the note to pass on', () => {
+  assert.deepEqual(checkNewLife({ lifespanDays: 30, mode: 'with' }), { lifespanDays: 30, mode: 'with' })
+  assert.deepEqual(checkNewLife({ lifespanDays: null, mode: 'alone', firstMessage: 'hi', lastNoteFrom: 1 }), { lifespanDays: null, mode: 'alone', firstMessage: 'hi', lastNoteFrom: 1 })
+  for (const bad of [{ lifespanDays: 0, mode: 'with' }, { lifespanDays: 1.5, mode: 'with' }, { lifespanDays: 30, mode: 'x' }, { lifespanDays: 30, mode: 'with', firstMessage: 'x'.repeat(4001) }, { lifespanDays: 30, mode: 'with', extra: 1 }]) {
+    assert.throws(() => checkNewLife(bad), /lifespanDays|mode|firstMessage|unexpected/)
+  }
+})
+
+test('a birth is refused before setup, while one lives, while one is woken, and over an unregistered brain', () => {
+  const a = lifeWorld({ setupDone: false })
+  assert.throws(() => startBirth(a.e, { lifespanDays: 1, mode: 'with' }), /setting up/)
+  const b = lifeWorld()
+  writeFileSync(join(b.e.dataDir, 'brain.db'), 'a living brain')
+  assert.throws(() => startBirth(b.e, { lifespanDays: 1, mode: 'with' }), /not registered/)
+  assert.equal(readFileSync(join(b.e.dataDir, 'brain.db'), 'utf8'), 'a living brain')
+  const c = lifeWorld()
+  const id = startBirth(c.e, { lifespanDays: 1, mode: 'with' })
+  assert.equal(id, 1)
+  assert.deepEqual(readBirth(c.e.keeperData), { state: 'preparing', lifeId: 1 })
+  assert.throws(() => startBirth(c.e, { lifespanDays: 1, mode: 'with' }), /already being woken/)
+  birth(c.e, { lifespanDays: 1, mode: 'with' }, id)
+  assert.throws(() => startBirth(c.e, { lifespanDays: 1, mode: 'with' }), /alive/)
+})
+
+test('a clean birth: fresh brain, home, face and engine; login, given accounts and limits kept; life and first message written; started', () => {
+  const { e, calls } = lifeWorld()
+  writeFileSync(join(e.dataDir, 'stray.json'), 'x')
+  writeFileSync(join(e.creatureHome, 'home', 'old.txt'), 'old')
+  mkdirSync(join(e.creatureHome, 'face'))
+  writeFileSync(join(e.creatureHome, 'accounts.json'), JSON.stringify([{ service: 'mail', username: 'w', secret: 'given', by: 'maker' }, { service: 'forum', username: 'w', secret: 'its own', by: 'self' }]))
+  const id = startBirth(e, { lifespanDays: 30, mode: 'alone', firstMessage: 'Hello.' })
+  birth(e, { lifespanDays: 30, mode: 'alone', firstMessage: 'Hello.' }, id)
+  assert.equal(readBirth(e.keeperData), null)
+  assert.deepEqual(readdirSync(e.dataDir).sort(), ['config.json', 'control', 'life.json'])
+  assert.equal(readFileSync(join(e.dataDir, 'control', 'limits.json'), 'utf8'), '{"weeklyShare":0.4}')
+  assert.deepEqual(JSON.parse(readFileSync(join(e.dataDir, 'life.json'), 'utf8')), { lifeId: 1, bornAt: T, lifespanDays: 30, diesAt: T + 30 * DAY, mode: 'alone', inheritedNote: null })
+  const inbox = readdirSync(join(e.dataDir, 'control', 'inbox'))
+  assert.equal(inbox.length, 1)
+  assert.equal(JSON.parse(readFileSync(join(e.dataDir, 'control', 'inbox', inbox[0]!), 'utf8')).text, 'Hello.')
+  assert.deepEqual(readdirSync(join(e.creatureHome, 'home')), [])
+  assert.equal(existsSync(join(e.creatureHome, 'face')), false)
+  assert.equal(readFileSync(join(e.creatureHome, '.claude', '.credentials.json'), 'utf8'), 'login')
+  assert.equal(existsSync(join(e.creatureHome, '.claude', 'projects')), false)
+  assert.deepEqual(JSON.parse(readFileSync(join(e.creatureHome, 'accounts.json'), 'utf8')).map((a: any) => a.service), ['mail'])
+  assert.ok(existsSync(join(e.creatureHome, 'engine', 'src', 'main.ts')))
+  assert.deepEqual(calls, ['stop', 'fresh-engine', 'enable-start'])
+  assert.deepEqual(readLives(e.keeperData).map((l) => [l.lifeId, l.diedAt, l.mode]), [[1, null, 'alone']])
+})
+
+test('a birth that fails says why and starts nothing', () => {
+  const { e, calls } = lifeWorld()
+  e.ops.freshEngine = () => { throw new Error('the engine bundle is missing') }
+  const id = startBirth(e, { lifespanDays: 1, mode: 'with' })
+  birth(e, { lifespanDays: 1, mode: 'with' }, id)
+  assert.deepEqual(readBirth(e.keeperData), { state: 'failed', lifeId: 1, error: 'the engine bundle is missing' })
+  assert.ok(!calls.includes('enable-start'))
+  assert.equal(currentLife(e), null)
+})
+
+test('death waits for the last wake, then archives everything read-only and stops it for good; nothing is deleted', () => {
+  const { e, now, calls } = lifeWorld()
+  birth(e, { lifespanDays: 1, mode: 'with' }, startBirth(e, { lifespanDays: 1, mode: 'with' }))
+  livedIn(e)
+  now.t = T + DAY - 1
+  assert.equal(checkDeath(e), 'alive')
+  now.t = T + DAY + 10 * 60_000
+  assert.equal(checkDeath(e), 'alive', 'its last wake is still going')
+  writeFileSync(join(e.dataDir, 'ended.json'), JSON.stringify({ at: T + DAY + 9 * 60_000, wakeId: 7, lastWords: 'Thank you for the light.' }))
+  calls.length = 0
+  assert.equal(checkDeath(e), 'died')
+  assert.deepEqual(calls.slice(0, 2), ['stop', 'disable'])
+  const dest = join(e.livesDir, '1-moss')
+  assert.ok(calls.includes(`lock ${dest}`))
+  for (const f of ['brain.db', 'journal/day.jsonl', 'ended.json', 'life.json', 'home/poem.txt', 'face/index.html', 'engine/src/main.ts', 'backups/brain-2026-12-22T03-00-00.db', 'life-entry.json']) assert.ok(existsSync(join(dest, f)), f)
+  assert.equal(statSync(join(dest, 'home', 'poem.txt')).mode & 0o777, 0o440)
+  assert.equal(statSync(join(dest, 'home')).mode & 0o777, 0o550)
+  assert.deepEqual(readdirSync(e.backupDir), [])
+  assert.deepEqual(readdirSync(join(e.creatureHome, 'home')), [])
+  assert.equal(existsSync(join(e.dataDir, 'brain.db')), false)
+  const [l] = readLives(e.keeperData)
+  assert.deepEqual(l, { lifeId: 1, name: 'Moss', bornAt: T, lifespanDays: 1, diesAt: T + DAY, mode: 'with', diedAt: T + DAY + 9 * 60_000, lastWords: 'Thank you for the light.', archivePath: dest })
+  assert.equal(checkDeath(e), 'none')
+})
+
+test('a last wake that never comes is not waited for past the grace; it dies without last words', () => {
+  const { e, now } = lifeWorld()
+  birth(e, { lifespanDays: 1, mode: 'with' }, startBirth(e, { lifespanDays: 1, mode: 'with' }))
+  livedIn(e)
+  now.t = T + DAY + DEATH_GRACE - 1
+  assert.equal(checkDeath(e), 'alive')
+  now.t = T + DAY + DEATH_GRACE
+  assert.equal(checkDeath(e), 'died')
+  assert.equal(readLives(e.keeperData)[0]!.lastWords, null)
+})
+
+test('a life with no set end never dies; the mode can change; Talk is closed on its own', () => {
+  const { e, now } = lifeWorld()
+  birth(e, { lifespanDays: null, mode: 'with' }, startBirth(e, { lifespanDays: null, mode: 'with' }))
+  now.t = T + 1000 * DAY
+  assert.equal(checkDeath(e), 'alive')
+  assert.equal(talkRefusal(e), null)
+  setMode(e, 'alone')
+  assert.equal(currentLife(e)!.mode, 'alone')
+  assert.equal(readLives(e.keeperData)[0]!.mode, 'alone')
+  assert.equal(talkRefusal(e), 'it is living on its own; Talk is closed')
+})
+
+test('a new life after a death can be given the last words of the one before', () => {
+  const { e, now, setRunning } = lifeWorld()
+  birth(e, { lifespanDays: 1, mode: 'with' }, startBirth(e, { lifespanDays: 1, mode: 'with' }))
+  livedIn(e)
+  writeFileSync(join(e.dataDir, 'ended.json'), JSON.stringify({ at: T + DAY, wakeId: 3, lastWords: 'Be brave.' }))
+  now.t = T + 2 * DAY
+  setRunning(true) // Restart=always kept it running until death stops it
+  const id = startBirth(e, { lifespanDays: 7, mode: 'with', lastNoteFrom: 1 }) // archives the ended life first
+  assert.equal(id, 2)
+  birth(e, { lifespanDays: 7, mode: 'with', lastNoteFrom: 1 }, id)
+  assert.equal(currentLife(e)!.lifeId, 2)
+  assert.equal(JSON.parse(readFileSync(join(e.dataDir, 'life.json'), 'utf8')).inheritedNote, 'Be brave.')
+  assert.deepEqual(readLives(e.keeperData).map((l) => [l.lifeId, l.diedAt !== null]), [[1, true], [2, false]])
+})
+
+test('the creature already living is adopted once as life 1, with setup done', () => {
+  const { e } = lifeWorld({ setupDone: false })
+  assert.equal(adoptExisting(e, { bornAt: Date.UTC(2026, 11, 21, 15, 37), name: 'Wren', mode: 'with' }), false, 'no brain: nothing to adopt')
+  writeFileSync(join(e.dataDir, 'brain.db'), 'Wren')
+  assert.equal(adoptExisting(e, { bornAt: Date.UTC(2026, 11, 21, 15, 37), name: 'Wren', mode: 'with' }), true)
+  assert.deepEqual(currentLife(e), { lifeId: 1, bornAt: Date.UTC(2026, 11, 21, 15, 37), lifespanDays: null, diesAt: null, mode: 'with', inheritedNote: null })
+  assert.equal(readLives(e.keeperData)[0]!.name, 'Wren')
+  assert.equal(readSetup(e.keeperData).setupDone, true)
+  assert.equal(adoptExisting(e, { bornAt: 0, name: 'X', mode: 'alone' }), false, 'once only')
+  assert.equal(readFileSync(join(e.dataDir, 'brain.db'), 'utf8'), 'Wren')
+})
+
+test('through the helper: wake a creature, refuse Talk on its own, switch to with, check its death', async () => {
+  const { handle } = await import('../src/helper.ts')
+  const helper = await import('../src/helper.ts')
+  const { e, now } = lifeWorld()
+  const env = { dataDir: e.dataDir, backupDir: e.backupDir, creatureHome: e.creatureHome, service: () => {}, isEnabled: () => true, clock: e.clock, owner: e.owner, life: { keeperData: e.keeperData, livesDir: e.livesDir, ops: e.ops } }
+  assert.deepEqual(handle({ do: 'claude-status' }, env), { ok: true, claude: 'ok' })
+  assert.equal(handle({ do: 'creature-new', lifespanDays: 0, mode: 'alone' }, env).ok, false)
+  assert.deepEqual(handle({ do: 'creature-new', lifespanDays: 1, mode: 'alone' }, env), { ok: true, lifeId: 1 })
+  await helper.lastBirth
+  assert.equal(currentLife(e)!.mode, 'alone')
+  assert.deepEqual(handle({ do: 'message', text: 'hi' }, env), { ok: false, error: 'it is living on its own; Talk is closed' })
+  assert.deepEqual(handle({ do: 'creature-mode', mode: 'with' }, env), { ok: true })
+  assert.equal(handle({ do: 'message', text: 'hi' }, env).ok, true)
+  assert.deepEqual(handle({ do: 'life-check' }, env), { ok: true, note: 'alive' })
+  now.t += 2 * DAY + DEATH_GRACE
+  assert.deepEqual(handle({ do: 'life-check' }, env), { ok: true, note: 'died' })
+  assert.equal(handle({ do: 'message', text: 'hi' }, env).error, 'nobody lives here')
+})
