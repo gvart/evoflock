@@ -53,7 +53,7 @@ export async function society(page: Page, m: Partial<SocietyMock> = {}): Promise
     st.pairs++
     if (st.pairs > 10) return r.fulfill({ status: 429, json: { ok: false, error: 'too many codes this hour' } })
     const code = `ABCD-EFGH-K${st.pairs}`
-    return r.fulfill({ json: { code, expiresAt: Date.now() + 10 * 60_000, command: `sudo bash install.sh --host-agent --observatory http://wren.local:8080 --code ${code}` } })
+    return r.fulfill({ json: { code, expiresAt: Date.now() + 10 * 60_000, command: 'sudo bash install.sh --host-agent --observatory http://wren.local:8080' } })
   })
   await page.route(/\/api\/hosts\/[^/]+$/, (r) => {
     if (r.request().method() !== 'DELETE') return r.fallback()

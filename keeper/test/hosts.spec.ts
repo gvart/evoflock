@@ -63,11 +63,11 @@ test('pairing: a one-time code with a countdown and the exact command; removing 
     await page.click('#ho-add')
     await expect(page.locator('#ho-pair')).toBeVisible()
     await expect(page.locator('#ho-code')).toHaveText('ABCD-EFGH-K1')
-    await expect(page.locator('#ho-cmd')).toHaveText('sudo bash install.sh --host-agent --observatory http://wren.local:8080 --code ABCD-EFGH-K1')
+    await expect(page.locator('#ho-cmd')).toHaveText('sudo bash install.sh --host-agent --observatory http://wren.local:8080')
     await expect(page.locator('#ho-left')).toContainText(/expires in (9:5\d|10:00)/)
     await page.click('#ho-copy')
     await expect(page.locator('#ho-copy')).toHaveText('Copied')
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('--code ABCD-EFGH-K1')
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('--host-agent')
 
     await page.locator('.ho-item[data-host="h1"] .link-btn').click()
     await expect(page.locator('#ho-remove')).toBeVisible()

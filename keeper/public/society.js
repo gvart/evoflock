@@ -13,7 +13,7 @@ export async function loadSociety() {
   let d
   try { const res = await fetch('/api/creatures'); if (!res.ok) return last; d = await res.json() } catch { return last }
   if (!Array.isArray(d?.creatures)) return last
-  const creatures = d.creatures.map((c) => ({ ...c, mood: typeof c.mood === 'string' ? { label: c.mood } : c.mood, state: c.birth?.state === 'preparing' ? 'waking' : c.alive ? 'alive' : c.lifeId === null ? 'empty' : 'dead' }))
+  const creatures = d.creatures.map((c) => ({ ...c, mood: typeof c.mood === 'string' ? { label: c.mood } : c.mood, state: c.birth?.state === 'preparing' ? 'waking' : c.state ? c.state : c.alive ? 'alive' : c.lifeId === null ? 'empty' : 'dead' }))
   const bare = creatures.find((c) => c.runtime === 'bare' && !c.host)
   const hosts = Array.isArray(d.hosts) ? d.hosts : []
   last = { creatures, hosts, bare: { free: !bare || (!bare.alive && !bare.birth) } }
