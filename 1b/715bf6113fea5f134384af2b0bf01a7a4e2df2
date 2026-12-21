@@ -1,0 +1,39 @@
+engine/src/energy.ts
+  s_4b96431d52a7fa::t_036d48d48124c3 5-7,35,40-41,43,45,47-49,53,66-67,75,77,90-93
+engine/test/foundations.test.ts
+  s_4b96431d52a7fa::t_b871f27ae4acf8 105
+engine/src/life.ts
+  s_4b96431d52a7fa::t_9973386f0b61ac 12-13,145-146,163,237,258,447,450,452,454,456,585,587-597,614
+engine/src/schedule.ts
+  s_4b96431d52a7fa::t_48add0f69b837c 1-2,5-64
+  s_4b96431d52a7fa::t_a0bc7b980869ad 3-4
+engine/src/config.ts
+  s_4b96431d52a7fa::t_1899c57491d3b8 4-5,35,93,122-123
+engine/test/energy.test.ts
+  s_4b96431d52a7fa::t_ba240510f2c606 4,20-22,132-196
+engine/src/selftools.ts
+  s_4b96431d52a7fa::t_1f521b730f7923 13,120-130
+engine/test/schedule.test.ts
+  s_4b96431d52a7fa::t_2c00beb8530fb6 62-78
+  s_4b96431d52a7fa::t_a0bc7b980869ad 1-61
+engine/test/life.test.ts
+  s_4b96431d52a7fa::t_980d7f642171b1 876,900
+  s_4b96431d52a7fa::t_3b9ebc79cd4f0c 861,865
+  s_4b96431d52a7fa::t_f97c56bfcccade 849-860,862-864,866-875,877-899,901-908
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "1b715bf6113fea5f134384af2b0bf01a7a4e2df2",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}
