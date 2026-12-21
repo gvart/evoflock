@@ -77,7 +77,7 @@ export function loadConfig(dataDir: string, _env: NodeJS.ProcessEnv): Config {
     fiveHourReserve: 0.7,
     weeklyReserve: 0.85,
     utilizationScale: null,
-    models: { routine: "sonnet", deep: "opus" },
+    models: { routine: "opus", deep: "opus" },
     nodeHalfLifeMs: 10 * DAY,
     linkHalfLifeMs: 10 * DAY,
     archiveStrength: 0.1,

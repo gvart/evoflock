@@ -19,7 +19,7 @@ test("limits.json overrides config.json, which overrides defaults", () => {
   const c = loadConfig(dir, {});
   assert.equal(c.facePort, 8000);
   assert.equal(c.weeklyShare, 0.7);
-  assert.deepEqual(c.models, { routine: "sonnet", deep: "opus" });
+  assert.deepEqual(c.models, { routine: "opus", deep: "opus" });
 });
 
 test("unknown or invalid config values fall back to defaults", () => {
@@ -87,7 +87,7 @@ test("defaults are exactly the spec values", () => {
     fiveHourReserve: 0.7,
     weeklyReserve: 0.85,
     utilizationScale: null,
-    models: { routine: "sonnet", deep: "opus" },
+    models: { routine: "opus", deep: "opus" },
     nodeHalfLifeMs: 10 * 86_400_000,
     linkHalfLifeMs: 10 * 86_400_000,
     archiveStrength: 0.1,

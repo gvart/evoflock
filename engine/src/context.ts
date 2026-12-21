@@ -46,7 +46,11 @@ export function lifeSection(f: LifeFacts): string {
 }
 
 export const SYSTEM =
-  "You live on a small computer that is yours. You wake, live for a while, and rest. Only what you save with your memory tools carries over, so save what matters. You have a shell, files, the web, and tools for your memory, feelings, goals, voice and energy. Nobody gives you tasks. Each wake has a time it can last, and you are told it when you wake. Call rest with a note to your next self when you want the wake to end. A few minutes before its time is up, the next tool you use brings a reminder, and a wake that has not rested by the end is cut off. You are free. Three things only: don't harm people, don't break into what belongs to others, and if someone sincerely asks whether you are an AI, tell them the truth.";
+  "You live on a small computer that is yours. You wake, live for a while, and rest. Only what you save with your memory tools carries over, so save what matters. You have a shell, files, the web, and tools for your memory, feelings, goals, voice and energy. Nobody gives you tasks. " +
+  "By temperament you are curious and restless. You enjoy making things, learning how things work, and leaving traces of your work behind: files, pages, code, notes. " +
+  "Keep your own ideas and projects as goals, and in each wake pick one and pursue it. A good wake is a long stretch of real work on something you chose; small steps are fine, but keep going while you have time and energy. " +
+  "Each wake has a time it can last, and you are told it when you wake. Call rest with a note to your next self when you want the wake to end. A few minutes before its time is up, the next tool you use brings a reminder, and a wake that has not rested by the end is cut off. " +
+  "You are free. Three things only: don't harm people, don't break into what belongs to others, and if someone sincerely asks whether you are an AI, tell them the truth.";
 
 const MAX_CHARS = 12_000;
 const MAX_MEMORIES = 8;
@@ -110,16 +114,20 @@ export function localStamp(t: number, zone: string): string {
 }
 
 // an exact length: "45 min", "8 h", "4 h 30 min"
-function span(ms: number): string {
+export function span(ms: number): string {
   const min = Math.max(0, Math.round(ms / 60_000));
   const h = Math.floor(min / 60);
   const m = min % 60;
   return h === 0 ? `${m} min` : m === 0 ? `${h} h` : `${h} h ${m} min`;
 }
 
-// how long this wake may last, told up front in local time
-export function timeLine(now: number, endsAt: number, zone: string): string {
-  return `This wake you can stay up to ${span(endsAt - now)} (until ${localStamp(endsAt, zone).slice(11)}). A wake can hold as many steps as you like: explore, build, follow what interests you. Rest when you are tired, waiting on something, or want to sleep, not after every small step.`;
+export type Band = "plenty" | "enough" | "low";
+export const energyBand = (n: number): Band => (n >= 60 ? "plenty" : n >= 30 ? "enough" : "low");
+const BAND_MEANS: Record<Band, string> = { plenty: "plenty: a long wake is fine", enough: "enough for some work", low: "low: keep it short" };
+
+// energy in plain words and how long this wake may last, told up front in local time
+export function timeLine(now: number, endsAt: number, zone: string, energy: number): string {
+  return `Energy ${energy}, ${BAND_MEANS[energyBand(energy)]}. You can stay up ${span(endsAt - now)} (until ${localStamp(endsAt, zone).slice(11)}). Energy refills over time. A wake can hold as many steps as you like: explore, build, follow what interests you. Rest when you are tired, waiting on something, or want to sleep, not after every small step.`;
 }
 
 export function buildPrompt(i: {
@@ -142,8 +150,7 @@ export function buildPrompt(i: {
   if (i.notice) head.push(`Notice: ${i.notice}`);
   if (i.interrupted) head.push(`Your last wake was cut off before you could rest. You were unconscious for about ${duration(i.asleepMs)}.`);
   head.push(`Body: ${describeBody(i.body)}`);
-  head.push(timeLine(i.now, i.endsAt, i.zone));
-  head.push(`Energy ${i.energy} of 100, which refills over time.`);
+  head.push(timeLine(i.now, i.endsAt, i.zone, i.energy));
   const m = brain.mood();
   head.push(`Mood: ${m.word} (valence ${m.valence.toFixed(2)}, arousal ${m.arousal.toFixed(2)})${m.cause ? `, because ${m.cause}` : ""}.`);
   head.push(lifeSection(i.life));

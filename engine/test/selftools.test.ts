@@ -126,3 +126,52 @@ test("revise_belief keeps the old wording and refuses an episode", async () => {
   const missing = await c.callTool({ name: "revise_belief", arguments: { id: 999, text: "x", why: "y" } });
   assert.equal(missing.isError, true);
 });
+
+// a wake that may last `allowedMin` minutes from START, started for `reason`
+function lasting(allowedMin: number, reason = "alarm") {
+  const dir = tmp();
+  const o = open(dir);
+  const w = o.brain.startWake(reason, "m");
+  fs.writeFileSync(path.join(dir, "wake-end.json"), JSON.stringify({ wakeId: w.id, endsAt: START + allowedMin * 60_000, why: null, zone: "UTC" }));
+  return { ...o, w, dir };
+}
+
+test("rest friction: an early first rest with plenty of energy is turned back once with one gentle line", async () => {
+  const { brain, config, clock, w } = lasting(270);
+  const c = await connect(brain, config, clock, w.id);
+  clock.advance(2 * 60_000);
+  const first = await c.callTool({ name: "rest", arguments: { note: "nothing I want to build" } });
+  assert.equal(text(first), "You still have 4 h 28 min and plenty of energy. If you really want to stop now, call rest again.");
+  assert.equal(brain.wakeById(w.id)!.note, null, "not rested");
+  const second = await c.callTool({ name: "rest", arguments: { note: "really stopping" } });
+  assert.ok(JSON.parse(text(second)).nextWakeAt);
+  assert.equal(brain.wakeById(w.id)!.note, "really stopping");
+});
+
+test("rest friction: never more than once per wake", async () => {
+  const { brain, config, clock, w } = lasting(270);
+  const c = await connect(brain, config, clock, w.id);
+  await c.callTool({ name: "rest", arguments: { note: "a" } });
+  await c.callTool({ name: "rest", arguments: { note: "b" } });
+  // a later rest in the same wake, with the conditions still true, rests too
+  await c.callTool({ name: "rest", arguments: { note: "c" } });
+  assert.equal(brain.wakeById(w.id)!.note, "c");
+});
+
+test("rest friction: no friction after 10 minutes, after 20% of the time, at lower energy, or in a message wake", async () => {
+  const cases: [string, (x: ReturnType<typeof lasting>) => void, number, string?][] = [
+    ["10 minutes passed", (x) => x.clock.advance(10 * 60_000), 270],
+    ["20% of a 30 minute wake used", (x) => x.clock.advance(6 * 60_000), 30],
+    ["energy below plenty", (x) => {
+      x.brain.setState("usage", JSON.stringify({ fiveHour: { used: 0.4, resetsAt: START + 3_600_000 }, week: { used: 0.1, resetsAt: START + 86_400_000 }, at: START }));
+    }, 270],
+    ["a message wake: replying then resting is fine", () => {}, 270, "message"],
+  ];
+  for (const [name, prep, allowed, reason] of cases) {
+    const x = lasting(allowed, reason);
+    prep(x);
+    const c = await connect(x.brain, x.config, x.clock, x.w.id);
+    await c.callTool({ name: "rest", arguments: { note: "done" } });
+    assert.equal(x.brain.wakeById(x.w.id)!.note, "done", name);
+  }
+});

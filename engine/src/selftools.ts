@@ -11,6 +11,8 @@ import { loadConfig } from "./config.ts";
 import { openBrainDb } from "./db.ts";
 import { energyLevel } from "./energy.ts";
 import { activeWindow } from "./schedule.ts";
+import { energyBand, span } from "./context.ts";
+import fs from "node:fs";
 import type { Usage } from "./energy.ts";
 import { openJournal } from "./journal.ts";
 import { accountSecrets } from "./accounts.ts";
@@ -112,6 +114,35 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       return "said";
     });
 
+  const energyNow = () => {
+    const now = clock.now();
+    const window = activeWindow(config.schedule, now, config.timeZone);
+    return energyLevel(
+      { usage: readUsage(brain.state("usage")), ownWeek: num(brain.state("ownWeek")), ownFive: num(brain.state("ownFive")), window, ownRunMs: brain.runMsSince(window.startsAt), now },
+      config,
+    );
+  };
+
+  // The first rest of a wake is turned back once when it comes very early: under 10 minutes in, under
+  // 20% of the wake's time used, with plenty of energy. A wake started by a message is exempt, so
+  // replying and resting is fine. A second rest always rests.
+  const tooEarly = (): string | null => {
+    if (brain.state("restTurnedBack") === String(wakeId)) return null;
+    const w = brain.wakeById(wakeId);
+    if (!w || w.kind !== "wake" || w.reason === "message") return null;
+    let endsAt: unknown;
+    try {
+      const f = JSON.parse(fs.readFileSync(path.join(config.dataDir, "wake-end.json"), "utf8"));
+      if (f?.wakeId === wakeId) endsAt = f.endsAt;
+    } catch {}
+    if (typeof endsAt !== "number") return null;
+    const now = clock.now();
+    const used = now - w.startedAt;
+    if (used >= 10 * MIN || used >= 0.2 * (endsAt - w.startedAt) || energyBand(energyNow()) !== "plenty") return null;
+    brain.setState("restTurnedBack", String(wakeId));
+    return `You still have ${span(endsAt - now)} and plenty of energy. If you really want to stop now, call rest again.`;
+  };
+
   tool("check_energy", "See how much energy you have left, when it comes back, and what your recent wakes cost.",
     {},
     () => {
@@ -139,6 +170,8 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
   tool("rest", "End this wake. Leave a note for your next self and say how long you want to sleep (5 minutes to 24 hours; if you don't say, about an hour and a half). Set deep_next to wake with your stronger mind next time. Set restart to start your engine again after this wake, so code you changed in it runs.",
     { note: z.string().min(1), minutes: z.number().optional(), deep_next: z.boolean().optional(), restart: z.boolean().optional() },
     (a) => {
+      const early = tooEarly();
+      if (early) return early;
       const minutes = Math.min(1440, Math.max(5, a.minutes ?? config.defaultIntervalMs / MIN));
       const nextWakeAt = clock.now() + Math.round(minutes * MIN);
       brain.rest(wakeId, { note: a.note, nextWakeAt, deepNext: a.deep_next === true });

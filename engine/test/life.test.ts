@@ -274,7 +274,8 @@ test("wake-now ignores the reserve", async () => {
 
 test("deep_next uses the deep model only at energy 50 or more", async () => {
   const h: { s?: ReturnType<typeof setup> } = {};
-  const a = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 10, { deepNext: true })(r), () => []]));
+  // the routine model set apart from the deep one, so the switch shows
+  const a = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 10, { deepNext: true })(r), () => []], { models: { routine: "sonnet" } }));
   await a.step();
   assert.equal(a.requests[0]!.model, "sonnet");
   await a.run(10 * MIN);
@@ -282,7 +283,7 @@ test("deep_next uses the deep model only at energy 50 or more", async () => {
 
   // five-hour use at 0.5 of the 0.7 reserve leaves energy 29
   const h2: { s?: ReturnType<typeof setup> } = {};
-  const b = (h2.s = setup([(r) => rests(h2.s!.brain, h2.s!.clock, 10, { deepNext: true })(r), () => []], { utilizationScale: 1 }));
+  const b = (h2.s = setup([(r) => rests(h2.s!.brain, h2.s!.clock, 10, { deepNext: true })(r), () => []], { utilizationScale: 1, models: { routine: "sonnet" } }));
   known(b, 0.5, 0.1);
   await b.step();
   await b.run(10 * MIN);
@@ -637,7 +638,7 @@ test("a sleep runs with tools off and the sleep prompt, and counts its cost like
   assert.ok(s.requests.filter((r) => r.kind !== "sleep").every((r) => r.kind === "wake"));
   const w = sleeps(s)[0]!;
   assert.equal(w.costUsd, 0.12);
-  assert.equal(w.model, "sonnet");
+  assert.equal(w.model, "opus");
   assert.equal(w.reason, "sleep");
 });
 
@@ -1129,7 +1130,7 @@ const runFor = async (s: ReturnType<typeof setup>, ms: number) => {
 test("a window's run time per wake lets one wake run for hours, and stops it there", async () => {
   const s = setup(blocking, { schedule: [{ start: "00:00", end: "00:00", share: 1, maxWakeMinutes: 480 }] });
   await s.life.tick();
-  assert.match(s.requests[0]!.prompt, /stay up to 8 h \(until 16:00\)/);
+  assert.match(s.requests[0]!.prompt, /stay up 8 h \(until 16:00\)/);
   await runFor(s, 8 * HOUR - MIN);
   assert.ok(!s.entries().some((e) => e.type === "wake-abort"), "still awake after 7 h 59 min");
   await runFor(s, MIN);
@@ -1151,11 +1152,11 @@ test("the prompt tells the wake how long it may stay, that energy refills, and t
   const h: { s?: ReturnType<typeof setup> } = {};
   const s = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 10)(r), () => []], { schedule: [{ start: "00:00", end: "00:00", share: 1, maxWakeMinutes: 45 }] }));
   await s.step();
-  assert.match(s.requests[0]!.prompt, /This wake you can stay up to 45 min \(until 08:45\)/, "the birth wake too");
+  assert.match(s.requests[0]!.prompt, /You can stay up 45 min \(until 08:45\)/, "the birth wake too");
   await s.run(10 * MIN);
   const p = s.requests[1]!.prompt;
-  assert.match(p, /This wake you can stay up to 45 min \(until 08:55\)/);
-  assert.match(p, /Energy \d+ of 100, which refills over time\./);
+  assert.match(p, /You can stay up 45 min \(until 08:55\)/);
+  assert.match(p, /Energy \d+, plenty: a long wake is fine\. You can stay up/);
   assert.match(p, /not after every small step/);
   assert.doesNotMatch(SYSTEM, /When you are done for now/);
 });
@@ -1319,7 +1320,7 @@ test("the Pi's all-day 00:15 window without a run time: the wake gets the 60 min
   await s.step();
   await s.run(20 * MIN);
   const p = s.requests[1]!.prompt;
-  assert.match(p, /stay up to 1 h \(until 09:20\)/);
+  assert.match(p, /stay up 1 h \(until 09:20\)/);
   assert.match(p, /It is 2026-01-01 08:20 \(UTC\)\./);
   assert.equal(enforced, START + 80 * MIN, "the end enforced is the end told");
 });

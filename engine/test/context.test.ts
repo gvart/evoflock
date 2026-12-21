@@ -79,8 +79,8 @@ test("the accounts line names the configured file", () => {
 test("the wake's end is told in local wall-clock time", async () => {
   const { timeLine } = await import("../src/context.ts");
   // winter: Berlin is UTC+1
-  assert.match(timeLine(START, START + HOUR, "Europe/Berlin"), /^This wake you can stay up to 1 h \(until 10:00\)\./);
-  assert.match(timeLine(START, START + HOUR, "UTC"), /\(until 09:00\)/);
+  assert.match(timeLine(START, START + HOUR, "Europe/Berlin", 80), /You can stay up 1 h \(until 10:00\)\./);
+  assert.match(timeLine(START, START + HOUR, "UTC", 80), /\(until 09:00\)/);
 });
 
 test("with no zone set, the machine's zone is used; a UTC that only means TZ is unset falls back to /etc/timezone", async () => {
@@ -97,8 +97,22 @@ test("the wake's length is told exactly in hours and minutes", async () => {
   const MIN = 60_000;
   // the Pi's case: 14:08 Berlin plus 270 minutes
   const now = Date.UTC(2026, 11, 21, 13, 8);
-  assert.match(timeLine(now, now + 270 * MIN, "Europe/Berlin"), /^This wake you can stay up to 4 h 30 min \(until 18:38\)\./);
-  assert.match(timeLine(now, now + 45 * MIN, "UTC"), /up to 45 min \(/);
-  assert.match(timeLine(now, now + 8 * HOUR, "UTC"), /up to 8 h \(/);
-  assert.match(timeLine(now, now + 61 * MIN + 20_000, "UTC"), /up to 1 h 1 min \(/);
+  assert.match(timeLine(now, now + 270 * MIN, "Europe/Berlin", 80), /You can stay up 4 h 30 min \(until 18:38\)\./);
+  assert.match(timeLine(now, now + 45 * MIN, "UTC", 80), /up 45 min \(/);
+  assert.match(timeLine(now, now + 8 * HOUR, "UTC", 80), /up 8 h \(/);
+  assert.match(timeLine(now, now + 61 * MIN + 20_000, "UTC", 80), /up 1 h 1 min \(/);
+});
+
+test("energy is told as a band with what it means, together with the time left", async () => {
+  const { timeLine, energyBand } = await import("../src/context.ts");
+  assert.deepEqual([100, 60, 59, 30, 29, 0].map(energyBand), ["plenty", "plenty", "enough", "enough", "low", "low"]);
+  const now = Date.UTC(2026, 11, 21, 13, 8);
+  assert.match(timeLine(now, now + 270 * 60_000, "Europe/Berlin", 66), /^Energy 66, plenty: a long wake is fine\. You can stay up 4 h 30 min \(until 18:38\)\./);
+  assert.match(timeLine(now, now + 60 * 60_000, "UTC", 45), /^Energy 45, enough for some work\./);
+  assert.match(timeLine(now, now + 60 * 60_000, "UTC", 12), /^Energy 12, low: keep it short\./);
+});
+
+test("the founding text gives a temperament and no tasks, and keeps the three rules", async () => {
+  const { SYSTEM } = await import("../src/context.ts");
+  for (const w of ["curious", "restless", "making things", "ideas and projects", "Nobody gives you tasks", "don't harm people", "tell them the truth"]) assert.ok(SYSTEM.includes(w), w);
 });

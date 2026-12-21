@@ -273,7 +273,7 @@ export class Life {
     let unreadIds: number[] = [];
     if (!last || brain.state("born") !== "1") {
       // the birth text stays until a wake has really happened
-      prompt = `${BIRTH}\n\n${describeBody(body)}\n\n${timeLine(now, endsAt, localZone(c.timeZone))}`;
+      prompt = `${BIRTH}\n\n${describeBody(body)}\n\n${timeLine(now, endsAt, localZone(c.timeZone), energy)}`;
     } else {
       const noticeFile = path.join(ctl, "notice.json");
       let notice: string | null = null;
