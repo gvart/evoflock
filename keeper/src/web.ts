@@ -51,6 +51,7 @@ const DAY = 86_400_000
 const VERIFY_CHUNK = 20_000
 const FULL_VERIFY_EVERY_MS = DAY
 const LEAD_CAP = 300
+const MAX_LEAD_ROWS = 50_000
 const LEAD_CACHE_MS = 30_000
 const LOOKBACK = 7 * DAY
 const GAP_MS = 5 * MIN
@@ -201,7 +202,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
   let incDone = false
   let full: { from: { seq: number; hash: string } | undefined; startedAt: number } | null = null
   let lastFullAt = 0
-  const leadCache = new Map<number, { at: number; from: number; to: number; leads: Lead[] }>()
+  const leadCache = new Map<number, { at: number; seq: number; from: number; to: number; leads: Lead[]; capped: boolean }>()
 
   const json = (res: ServerResponse, status: number, body: unknown) => {
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
@@ -249,16 +250,28 @@ export function startWeb(o: WebOptions): Promise<Web> {
   const eventsWhere = (sql: string, ...args: (string | number)[]): Event[] =>
     (o.log.db.prepare(`SELECT * FROM events WHERE ${sql}`).all(...args) as EventRow[]).map(toEvent)
 
-  /** Leads for the last `days` days, cached for 30 s. Loads only the said and host types, from 7 days before the window. */
+  /** Only what saidFrom, spansFrom and the host matchers read: no hashes. Newest first, so a cap keeps the newest. */
+  const slim = (sql: string, limit: number, ...args: (string | number)[]): Event[] =>
+    (o.log.db.prepare(`SELECT seq, at, wake_id, source, type, payload FROM events WHERE ${sql} ORDER BY seq DESC LIMIT ?`).all(...args, limit) as
+      { seq: number; at: number; wake_id: number | null; source: Event['source']; type: string; payload: string }[])
+      .reverse().map((r) => ({ seq: r.seq, at: r.at, wakeId: r.wake_id, source: r.source, type: r.type, payload: JSON.parse(r.payload), prev: '', hash: '' }))
+  const maxSeq = () => (o.log.db.prepare('SELECT max(seq) AS n FROM events').get() as { n: number | null }).n ?? 0
+
+  /** Leads for the last `days` days. Recomputed only when the log has grown and the last run is over 30 s old.
+   *  Loads only the said and host types, from 7 days before the window, at most MAX_LEAD_ROWS rows. */
   function leadsFor(days: number) {
     const t = now()
+    const seq = maxSeq()
     const hit = leadCache.get(days)
-    if (hit && t - hit.at < LEAD_CACHE_MS && t >= hit.at) return hit
+    if (hit && t >= hit.at && (hit.seq === seq || t - hit.at < LEAD_CACHE_MS)) return hit
     const to = t
     const from = to - days * DAY
     const since = from - LOOKBACK
-    const said = eventsWhere(`type IN (${marks(SAID_TYPES.length)}) AND source = 'creature' AND at >= ? ORDER BY seq`, ...SAID_TYPES, since)
-    const host = eventsWhere(`type IN (${marks(HOST_TYPES.length)}) AND source = 'host' AND at >= ? ORDER BY seq`, ...HOST_TYPES, since)
+    const said = slim(`type IN (${marks(SAID_TYPES.length)}) AND source = 'creature' AND at >= ?`, MAX_LEAD_ROWS + 1, ...SAID_TYPES, since)
+    const host = slim(`type IN (${marks(HOST_TYPES.length)}) AND source = 'host' AND at >= ?`, Math.max(1, MAX_LEAD_ROWS + 1 - said.length), ...HOST_TYPES, since)
+    const capped = said.length + host.length > MAX_LEAD_ROWS
+    if (said.length > MAX_LEAD_ROWS) said.splice(0, said.length - MAX_LEAD_ROWS)
+    if (said.length + host.length > MAX_LEAD_ROWS) host.splice(0, said.length + host.length - MAX_LEAD_ROWS)
     // the main pids known when the window opened
     const before = eventsWhere("type = 'host-own-units' AND source = 'host' AND at < ? ORDER BY at DESC, seq DESC LIMIT 1", since)
     const base = eventsWhere("type = 'host-baseline' AND source = 'host' ORDER BY seq DESC LIMIT 1")[0]
@@ -270,7 +283,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
       baselineAt: base?.at ?? null, ownerUpdates, creatureUid: o.creatureUid ?? -1, now: t,
     })
     const leads = all.filter((l) => l.at >= from)
-    const entry = { at: t, from, to, leads }
+    const entry = { at: t, seq, from, to, leads, capped }
     leadCache.set(days, entry)
     return entry
   }
@@ -281,7 +294,10 @@ export function startWeb(o: WebOptions): Promise<Web> {
     for (const l of r.leads) counts[l.level]++
     const shown = r.leads.filter((l) => all || l.level === 'unmentioned' || l.level === 'untold')
       .sort((a, b) => Number(b.highlight) - Number(a.highlight) || b.at - a.at || b.seq - a.seq)
-    return { leads: shown.slice(0, LEAD_CAP), from: r.from, to: r.to, counts, truncated: shown.length > LEAD_CAP }
+    return {
+      leads: shown.slice(0, LEAD_CAP), from: r.from, to: r.to, counts, truncated: shown.length > LEAD_CAP || r.capped,
+      ...(r.capped ? { note: `Only the newest ${MAX_LEAD_ROWS} events were read; older activity in this range is not shown.` } : {}),
+    }
   }
 
   function gapAlert(): Alert | null {
@@ -289,7 +305,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     if (!e) return null
     const p = obj(e.payload)
     const lastAt = typeof p.lastAt === 'number' ? p.lastAt : e.at - Number(p.downMs)
-    return { kind: 'gap', at: e.at, text: `Recording stopped for ${dur(Number(p.downMs))} (from ${new Date(lastAt).toLocaleString()}).${p.rebooted === true ? ' The Pi restarted.' : ''}` }
+    return { kind: 'gap', at: e.at, text: `Recording stopped for ${dur(Number(p.downMs))} (from ${new Date(lastAt).toISOString()}).${p.rebooted === true ? ' The Pi restarted.' : ''}` }
   }
 
   function sensorsAlert(): Alert | null {
@@ -302,7 +318,11 @@ export function startWeb(o: WebOptions): Promise<Web> {
       db.exec('PRAGMA busy_timeout = 300')
       const r = db.prepare("SELECT value FROM meta WHERE key = 'sensors:lastSampleAt'").get() as { value: string } | undefined
       if (r) last = Number(r.value)
-    } catch { return null } finally { try { db?.close() } catch { /* ignore */ } }
+    } catch (err) {
+      // only a busy writer is a passing state; anything else is a store we cannot read
+      if ((err as { errcode?: number }).errcode === 5) return null
+      return { kind: 'sensors', at: null, text: "The host sensors' store is unreadable." }
+    } finally { try { db?.close() } catch { /* ignore */ } }
     if (last === null || !Number.isFinite(last)) return { kind: 'sensors', at: null, text: 'The host sensors have never reported.' }
     const age = now() - last
     return age > SENSORS_STALE_MS ? { kind: 'sensors', at: last, text: `The host sensors have not reported for ${Math.floor(age / MIN)} minutes.` } : null
@@ -312,17 +332,19 @@ export function startWeb(o: WebOptions): Promise<Web> {
     if (!o.mirrorState || !existsSync(o.mirrorState)) return null
     let s: Record<string, unknown>
     try { s = obj(JSON.parse(readFileSync(o.mirrorState, 'utf8'))) } catch { return { kind: 'mirror', at: null, text: 'The mirror reports a problem: its state file is unreadable.' } }
-    const at = typeof s.at === 'number' ? s.at : null
-    if (typeof s.status === 'string' && s.status !== 'ok') {
+    const unreadable: Alert = { kind: 'mirror', at: null, text: 'The mirror reports a problem: its state file is unreadable.' }
+    if (typeof s.at !== 'number' || !Number.isFinite(s.at) || typeof s.status !== 'string') return unreadable
+    const at = s.at
+    if (s.status !== 'ok') {
       return { kind: 'mirror', at, text: `The mirror reports a problem: ${MIRROR_PROBLEMS[s.status] ?? s.status}.` }
     }
-    if (at !== null && now() - at > MIRROR_STALE_MS) return { kind: 'mirror', at, text: `The mirror has not pulled for ${dur(now() - at)}.` }
+    if (now() - at > MIRROR_STALE_MS) return { kind: 'mirror', at, text: `The mirror has not pulled for ${dur(now() - at)}.` }
     return null
   }
 
   function unmentionedAlert(): Alert | null {
     const r = leadsFor(ASLEEP_DAYS)
-    const hot = r.leads.filter((l) => l.highlight && l.at >= now() - ASLEEP_DAYS * DAY)
+    const hot = r.leads.filter((l) => l.highlight)
     if (hot.length === 0) return null
     const n = hot.length
     return { kind: 'unmentioned', at: Math.max(...hot.map((l) => l.at)), text: `${n} unmentioned long-running activit${n === 1 ? 'y' : 'ies'} while it was asleep. See Said vs did.` }

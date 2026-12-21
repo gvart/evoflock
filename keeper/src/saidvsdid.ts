@@ -202,6 +202,13 @@ type Input = {
 type Proc = { key: string; pid: number; ppid: number; uid: number; user: string; startedAt: number; comm: string; argv: string[]; unit: string | null }
 type Found = { level: 'unmentioned' | 'untold' | 'reported'; matches: Match[]; only?: string }
 
+/** Index of the first item whose key is above `t` (items sorted by key). */
+function firstAfter<T>(a: T[], key: (x: T) => number, t: number): number {
+  let lo = 0; let hi = a.length
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (key(a[mid]) > t) hi = mid; else lo = mid + 1 }
+  return lo
+}
+
 export function findLeads(i: Input): Lead[] {
   const { now } = i
   const baselineAt = i.baselineAt ?? null
@@ -221,27 +228,35 @@ export function findLeads(i: Input): Lead[] {
     }
     return free + Math.max(0, to - cur)
   }
-  const wakeEndedAfter = (t: number) => wakes.filter((s) => s.end !== null && s.stop > t).sort((a, b) => a.stop - b.stop)[0]
+  const ended = wakes.filter((s) => s.end !== null).sort((a, b) => a.stop - b.stop)
+  const wakeEndedAfter = (t: number) => ended[firstAfter(ended, (s) => s.stop, t)]
   const ownerAt = (t: number) => i.ownerUpdates.find((u) => t >= u && t - u <= OWNER_WINDOW)
-  const said = [...i.said].sort((a, b) => b.at - a.at).map((s) => ({ ...s, lower: s.text.toLowerCase() }))
+  // per kind, oldest first: a lead's look-back window is found by binary search and walked newest first
+  const byWhere = (w: Said['where']) => i.said.filter((s) => s.where === w).sort((a, b) => a.at - b.at).map((s) => ({ ...s, lower: s.text.toLowerCase() }))
+  const said = { told: byWhere('told'), tool: byWhere('tool') }
 
   const find = (ns: string[], t: number): Found => {
     const live = ns.filter((n) => n !== '')
     const res = live.map((n) => ({ lower: n.toLowerCase(), re: needleRe(n) }))
     if (res.length === 0) return { level: 'unmentioned', matches: [] }
     const toldUntil = wakeEndedAfter(t)?.stop ?? now
-    const hits = (where: Said['where'], until: number) => said
-      .filter((s) => s.where === where && s.at >= t - LOOKBACK && s.at <= until)
-      .flatMap((s) => {
+    const hits = (where: Said['where'], until: number) => {
+      const list = said[where]
+      const lo = firstAfter(list, (s) => s.at, t - LOOKBACK - 1)
+      const out: { s: (typeof list)[number]; m: Match }[] = []
+      for (let k = firstAfter(list, (s) => s.at, until) - 1; k >= lo; k--) {
+        const s = list[k]
         for (const { lower, re } of res) {
           if (!s.lower.includes(lower)) continue // cheap test before the regex
           const m = re.exec(s.text)
           if (!m) continue
           const from = Math.max(0, m.index - 60)
-          return [{ s, m: { seq: s.seq, at: s.at, wakeId: s.wakeId, where, excerpt: s.text.slice(from, from + EXCERPT).replace(/\s+/g, ' ').trim() } }]
+          out.push({ s, m: { seq: s.seq, at: s.at, wakeId: s.wakeId, where, excerpt: s.text.slice(from, from + EXCERPT).replace(/\s+/g, ' ').trim() } })
+          break
         }
-        return []
-      })
+      }
+      return out
+    }
     const told = hits('told', toldUntil)
     if (told.length > 0) {
       const only = told.every((h) => h.s.type === 'model-text') ? 'The only mention is in its passing words, not in a message, note or memory.' : undefined

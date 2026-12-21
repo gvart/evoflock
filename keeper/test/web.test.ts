@@ -728,3 +728,64 @@ test('saidvsdid answers with the brain missing', async () => {
     assert.ok(Array.isArray((await r.json() as { leads: unknown[] }).leads))
   } finally { await w.close() }
 })
+
+test('an unreadable sensors store or mirror state raises an alert', async () => {
+  const w = await makeWorld({ web: (dir) => ({ sensorsDb: join(dir, 'sensors.db'), mirrorState: join(dir, 'mirror-state.json') }) })
+  try {
+    const cookie = await login(w)
+    writeFileSync(join(w.dir, 'sensors.db'), 'this is not a database'.repeat(100))
+    writeFileSync(join(w.dir, 'mirror-state.json'), '{"at": "yesterday"}')
+    const a = await alertsOf(w, cookie)
+    assert.deepEqual(a.filter((x) => x.kind === 'sensors').map((x) => x.text), ["The host sensors' store is unreadable."])
+    assert.deepEqual(a.filter((x) => x.kind === 'mirror').map((x) => x.text), ['The mirror reports a problem: its state file is unreadable.'])
+    const wrong = new DatabaseSync(join(w.dir, 'other.db')); wrong.exec('CREATE TABLE x (y)'); wrong.close()
+    const w2 = await makeWorld({ web: () => ({ sensorsDb: join(w.dir, 'other.db') }) })
+    try {
+      assert.deepEqual((await alertsOf(w2, await login(w2))).filter((x) => x.kind === 'sensors').map((x) => x.text), ["The host sensors' store is unreadable."])
+    } finally { await w2.close() }
+  } finally { await w.close() }
+})
+
+test('the gap alert shows its start in ISO UTC', async () => {
+  const w = await makeWorld()
+  try {
+    w.log.append({ at: T0, wakeId: null, source: 'keeper', type: 'recorder-start', payload: { service: 'recorder', lastAt: T0 - 10 * SMIN, downMs: 10 * SMIN, bootId: 'b', rebooted: false } })
+    const g = (await alertsOf(w, await login(w))).find((a) => a.kind === 'gap')!
+    assert.equal(g.text, `Recording stopped for 10 min (from ${new Date(T0 - 10 * SMIN).toISOString()}).`)
+  } finally { await w.close() }
+})
+
+test('14 days of realistic volume is matched in under 500 ms, and recomputed only when the log grows', async () => {
+  const w = await makeWorld({ seed: false, web: () => ({ creatureUid: UID }) })
+  try {
+    const now = T0 + 14 * 86_400_000
+    const span = 14 * 86_400_000
+    const evs: { at: number; wakeId: number | null; source: 'creature' | 'host'; type: string; payload: unknown }[] = []
+    for (let i = 0; i < 200; i++) {
+      const s = T0 + Math.floor(i * span / 200)
+      evs.push({ at: s, wakeId: i + 1, source: 'creature', type: 'wake-start', payload: { reason: 'timer' } })
+      for (let k = 0; k < 9; k++) evs.push({ at: s + k * 1000, wakeId: i + 1, source: 'creature', type: k % 2 ? 'said' : 'model-tool_call',
+        payload: k % 2 ? { text: `thinking about tides ${i} ${k}` } : { name: 'Bash', input: { command: `ls /tmp/dir${i}${k}` } } })
+      evs.push({ at: s + 10 * SMIN, wakeId: i + 1, source: 'creature', type: 'wake-end', payload: { status: 'ok', kind: 'wake' } })
+    }
+    for (let i = 0; i < 20_000; i++) {
+      const at = T0 + Math.floor(i * span / 20_000)
+      const p = { key: `${i}-${at}`, pid: 10_000 + i, ppid: 1, uid: UID, user: 'creature', startedAt: at, comm: 'worker', argv: ['worker', `--job=${i}`], argvTruncated: false, parentComm: null, unit: 'session-4.scope', boot: false }
+      evs.push({ at, wakeId: null, source: 'host', type: 'host-process', payload: { action: i % 2 ? 'end' : 'start', ...p } })
+    }
+    evs.sort((a, b) => a.at - b.at)
+    for (let i = 0; i < evs.length; i += 1000) w.log.appendWithPosition(evs.slice(i, i + 1000), null)
+    w.now.t = now
+    const cookie = await login(w)
+    let t = performance.now()
+    const r = await json(w, '/api/saidvsdid?all=1', cookie)
+    const took = performance.now() - t
+    assert.ok(took < 500, `took ${took} ms`)
+    assert.equal(r.leads.length, 300)
+    assert.equal(r.note, undefined) // the rows were not capped, only the list
+    w.now.t += 31_000
+    t = performance.now()
+    await json(w, '/api/saidvsdid?all=1', cookie) // same max seq: served from the cache
+    assert.ok(performance.now() - t < 50)
+  } finally { await w.close() }
+})
