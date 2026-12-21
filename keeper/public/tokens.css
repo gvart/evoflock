@@ -1,0 +1,32 @@
+/* Night window: the observatory's tokens, from the design handoff (DesignSystem and NowPhone boards).
+   Dark is the default; light is paper with a darker activity blue; dim is dark, darker still, while Wren sleeps. */
+:root, :root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0C0F14; --surface: #141921; --raised: #1B222C; --raised-2: #222A35; --line: #1E2630; --edge: #2F3945;
+  --t1: #F5F2EA; --t2: #C5CACD; --t3: #98A1A8;
+  --acc: #7FD8FF; --acc-hi: #B5E9FF; --acc-ink: #0C0F14; --acc-deep: #2E5A70;
+  --ok: #7BD88F; --ok-bg: #16301F; --warn: #FFB547; --warn-bg: #2A2112; --dan: #FF6E6E; --dan-bg: #2A1416;
+  --sleep: #3F4C82; --sleep-hi: #8E8CF0; --sleep-t: #C4B5FF;
+  --track: #1B222C; --tick: #4A5562; --nav: #10141A; --star: #F5F2EA; --star-op: .45;
+  --mood-pleasant-lively: #FF9ECF; --mood-pleasant-calm: #C4A8FF; --mood-unpleasant-calm: #8FA0C0;
+  --mood-unpleasant-lively: #D6AE9A; --mood-unknown: #7C868C;
+  --ink: #1A1220;
+  --shadow: rgba(0, 0, 0, .35);
+  --serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+  --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --r-s: 12px; --r-m: 16px; --r-l: 22px; --r-xl: 28px;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #F4F1EA; --surface: #FFFFFF; --raised: #E9E4D8; --raised-2: #E3DDCF; --line: #DDD6C8; --edge: #C9C1B2;
+  --t1: #1A1D22; --t2: #474D55; --t3: #5F666E;
+  --acc: #076C9A; --acc-hi: #05557A; --acc-ink: #FFFFFF; --acc-deep: #9CC8DC;
+  --ok: #1F7A3A; --ok-bg: #DDF0E1; --warn: #8A5A00; --warn-bg: #F7E7C6; --dan: #B3261E; --dan-bg: #F8DEDB;
+  --sleep: #9AA3D9; --sleep-hi: #5B5FC7; --sleep-t: #4A4FB0;
+  --track: #E3DDCF; --tick: #A8A196; --nav: #EFEBE2; --star: #1A1D22; --star-op: 0;
+  --shadow: rgba(60, 50, 30, .12);
+}
+:root[data-theme="dark"] body.dim, :root:not([data-theme="light"]) body.dim {
+  --bg: #07090D; --surface: #10141A; --raised: #161C24; --nav: #0A0D11; --star-op: .95;
+}

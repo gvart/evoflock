@@ -118,11 +118,10 @@ function checkPassword(pw: string, stored: string): boolean {
 const FILES: Record<string, [string, string]> = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/index.html': ['index.html', 'text/html; charset=utf-8'],
-  '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
-  '/style.css': ['style.css', 'text/css; charset=utf-8'],
-  '/graph.js': ['graph.js', 'text/javascript; charset=utf-8'],
-  '/day.js': ['day.js', 'text/javascript; charset=utf-8'],
-  '/tips.js': ['tips.js', 'text/javascript; charset=utf-8'],
+  '/tokens.css': ['tokens.css', 'text/css; charset=utf-8'],
+  '/app.css': ['app.css', 'text/css; charset=utf-8'],
+  ...Object.fromEntries(['app', 'util', 'dial', 'story', 'mind', 'talk', 'saiddid', 'settings', 'graph']
+    .map((m): [string, [string, string]] => [`/${m}.js`, [`${m}.js`, 'text/javascript; charset=utf-8']])),
 }
 
 const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : {})
