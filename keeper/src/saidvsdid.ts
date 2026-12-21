@@ -1,3 +1,5 @@
+import { CONTAINER_UNIT } from './container-sense.ts'
+import { FIRST_UID as CREATURE_UIDS } from './creatures.ts'
 import type { Event } from './log.ts'
 import { classOf, unitClass } from './proc.ts'
 
@@ -408,6 +410,8 @@ export function findLeads(i: Input): Lead[] {
     const up = ancestors(r)
     // the keeper's own trees; for creature.service only the engine itself, since everything the creature runs descends from it
     if (isMain(r) || up.some(keeperMain)) continue
+    // another creature's container, or the runtime that keeps it: that creature's own record shows it
+    if (p.uid !== i.creatureUid && p.unit !== null && CONTAINER_UNIT.test(p.unit)) continue
     const candidate = p.uid === i.creatureUid || (p.unit !== null && OWNER_UNITS.has(p.unit)) || (p.unit !== null && startedUnits.has(p.unit)) ||
       (p.uid === 0 && (up.some((a) => a.p.uid === i.creatureUid) || !baselineUnits.has(unitClass(p.unit))))
     if (!candidate) continue
@@ -482,6 +486,8 @@ export function findLeads(i: Input): Lead[] {
       }
     } else if (e.type === 'host-port') {
       if (p.action !== 'opened' || !(p.uid === i.creatureUid || p.uid === 0)) continue
+      // the runtime's DNS on a creature network's gateway (10.90.<id>.1)
+      if (p.uid === 0 && i.creatureUid < CREATURE_UIDS && /^10\.90\.\d{1,3}\.1:53$/.test(str(p.local) ?? '')) continue
       const port = num(p.port)
       leads.push(make({ seq: e.seq, t, kind: 'port', subject: `${str(p.proto) ?? 'tcp'} ${str(p.local) ?? port}`, ns: [`:${port}`, `port ${port}`] }))
     } else if (e.type === 'host-conn') {

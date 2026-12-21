@@ -9,6 +9,8 @@ import { PackageSensor } from './packages.ts'
 import { creatureUidFrom, hostSensors, pruneShots, type HostEvent, type Paths, type Run } from './sensors.ts'
 import { systemNow, type Now } from './clock.ts'
 import { makeReporter } from './errors.ts'
+import { ownProcs } from './container-sense.ts'
+import { pathsOf, readRegistry, type Roots } from './creatures.ts'
 
 const SLOW_TICK_MS = 5_000
 const VERIFY_CHUNK = 5000
@@ -61,6 +63,66 @@ export function startSensors(o: {
   }
   const timer = setInterval(tick, Math.min(every.fast, every.files))
   return { tick, stop: () => clearInterval(timer) }
+}
+
+/** One container creature's sensors, into its own record: its processes (its container's scope), its engine as
+ *  creature.service's main process, its home and engine files, and what it installed with npm or pip in its home.
+ *  Its ports and connections live in its own network namespace and are not sensed here. */
+export function containerSensors(o: {
+  log: EventLog; state: SensorState; now: Now; proc: string; passwd: string; home: string; containerId: () => string | null
+  every?: { fast: number; files: number }; selfPid?: number
+}): { tick(): void } {
+  const every = o.every ?? { fast: 60_000, files: 300_000 }
+  const report = makeReporter(o.log, o.now)
+  const engine = join(o.home, 'engine')
+  let enginePid: number | null = null
+  const hasEarlierHostEvents = () => o.log.db.prepare("SELECT 1 FROM events WHERE source = 'host' LIMIT 1").get() !== undefined
+  const procs = new ProcessSensor(o.state, { proc: o.proc, passwd: o.passwd }, o.now, {
+    selfPid: o.selfPid, hasEarlierHostEvents,
+    select: (all) => {
+      const cid = o.containerId()
+      const v = cid === null ? { procs: [], enginePid: null } : ownProcs(all, cid)
+      enginePid = v.enginePid
+      return v.procs
+    },
+  })
+  const packages = new PackageSensor(o.state, {
+    dpkg: join(o.home, '.dpkg-none', 'status'), npm: [join(o.home, '.npm-global/lib/node_modules')], pip: [join(o.home, '.local/lib/python3*/site-packages')],
+  }, report, o.now, { read: { dpkg: () => new Map() } })
+  const files = new FileSensor(o.state, [{ name: 'home', path: o.home, skip: [engine] }, { name: 'engine', path: engine, skip: [] }], report)
+  let lastFast = -Infinity
+  let lastFiles = -Infinity
+  return {
+    tick: () => {
+      try {
+        const start = o.now()
+        const fast = start - lastFast >= every.fast
+        const scan = start - lastFiles >= every.files
+        o.state.atomically(() => {
+          const events: HostEvent[] = []
+          const one = (name: string, fn: () => HostEvent[]) => { try { events.push(...fn()) } catch (err) { report(name, err) } }
+          if (fast) {
+            one('processes', () => procs.sample())
+            one('packages', () => packages.sample())
+            // which process is its engine, as systemd says it for creature 1: told when it changes
+            const units: Record<string, number> = enginePid === null ? {} : { 'creature.service': enginePid }
+            const snap = JSON.stringify(units)
+            if (snap !== (o.state.meta('own-units') ?? '{}')) {
+              o.state.setMeta('own-units', snap)
+              events.push({ type: 'host-own-units', payload: { units, fingerprints: {}, manager: '' } })
+            }
+          }
+          if (scan) one('files', () => files.sample())
+          const at = o.now()
+          if (events.length > 0) o.log.appendWithPosition(events.map((e) => ({ at, wakeId: null, source: 'host' as const, type: e.type, payload: e.payload })), null)
+          o.state.setMeta('sensors:lastSampleAt', String(at))
+          o.state.setMeta('sensors:lastAt', String(at))
+        })
+        if (fast) lastFast = start
+        if (scan) lastFiles = start
+      } catch (err) { report('sensors', err) }
+    },
+  }
 }
 
 /** Records that a keeper service started, and how long it was down (from the `${service}:lastAt` its loop keeps current). */
@@ -143,6 +205,33 @@ function main(): void {
     ],
   })
   svc.tick()
+
+  // each creature in a container, into its own record
+  const roots: Roots = {
+    keeperData, creaturesDir: process.env.CREATURES_DIR ?? '/var/lib/creatures', envDir: process.env.CREATURES_ENV_DIR ?? '/etc/creatures',
+    livesDir: process.env.LIVES_DIR ?? '/var/lib/creature-lives',
+  }
+  const others = new Map<number, { tick(): void }>()
+  const tickOthers = () => {
+    for (const c of readRegistry(keeperData)) {
+      let s = others.get(c.id)
+      if (!s) {
+        const p = pathsOf(roots, c.id)
+        try {
+          mkdirSync(p.keeper, { recursive: true })
+          const l = new EventLog(join(p.keeper, 'events.db'))
+          const st = new SensorState(join(p.keeper, 'sensors.db'))
+          recordStart(l, st, 'sensors', systemNow, readFileSync(join(proc, 'sys/kernel/random/boot_id'), 'utf8').trim())
+          s = containerSensors({ log: l, state: st, now: systemNow, proc, passwd, home: p.home, selfPid,
+            containerId: () => readRegistry(keeperData).find((x) => x.id === c.id)?.containerId ?? null })
+          others.set(c.id, s)
+        } catch (err) { console.error(`sensors for creature ${c.id}:`, err); continue }
+      }
+      s.tick()
+    }
+  }
+  tickOthers()
+  setInterval(tickOthers, 60_000)
 }
 
 if (import.meta.main) main()

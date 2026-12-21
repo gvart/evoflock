@@ -111,14 +111,20 @@ export class ProcessSensor {
   private readonly now: Now
   private readonly selfPid: number
   private readonly hasEarlierHostEvents: () => boolean
-  constructor(state: SensorState, root: Root, now: Now, opts: { selfPid?: number; hasEarlierHostEvents?: () => boolean } = {}) {
+  private readonly select: (procs: Proc[]) => Proc[]
+  constructor(state: SensorState, root: Root, now: Now, opts: { selfPid?: number; hasEarlierHostEvents?: () => boolean
+    /** only these processes are this sensor's: one container creature's, of all the host's */
+    select?: (procs: Proc[]) => Proc[] } = {}) {
     this.state = state; this.root = root; this.now = now
+    this.select = opts.select ?? ((p) => p)
     this.selfPid = opts.selfPid ?? process.pid
     this.hasEarlierHostEvents = opts.hasEarlierHostEvents ?? (() => false)
   }
 
   sample(): HostEvent[] {
-    const { bootId, procs } = readProcs(this.root, this.selfPid)
+    const read = readProcs(this.root, this.selfPid)
+    const { bootId } = read
+    const procs = this.select(read.procs)
     const now = this.now()
     const previousBoot = this.state.meta('bootId')
     const events: HostEvent[] = []
