@@ -51,6 +51,7 @@ const ORIGIN_NODES = 50
 const ORIGIN_FANOUT = 20
 const LIST_CAP = 100
 const MOOD_ROWS = 500
+const DAY_WAKES = 200
 const TEXT_CAP = 1000
 const MIN = 60_000
 const DAY = 86_400_000
@@ -423,7 +424,12 @@ export function startWeb(o: WebOptions): Promise<Web> {
       let usage: unknown = null
       try { usage = state.usage ? JSON.parse(state.usage) : null } catch { /* unreadable: unknown */ }
       const next = row('SELECT next_wake_at AS nextWakeAt FROM wakes WHERE next_wake_at IS NOT NULL ORDER BY id DESC LIMIT 1')
+      // the last day's wakes, for the day strip on Now: when it was awake, and what each wake cost
+      const day = (db.prepare('SELECT * FROM wakes WHERE started_at >= ? OR ended_at IS NULL OR ended_at >= ? ORDER BY id DESC LIMIT ?')
+        .all(now() - DAY, now() - DAY, DAY_WAKES) as { id: number; started_at: number; ended_at: number | null; status: string; cost_usd: number; kind?: string }[])
+        .reverse().map((r) => ({ id: r.id, startedAt: r.started_at, endedAt: r.ended_at, status: r.status, costUsd: r.cost_usd, kind: r.kind ?? 'wake' }))
       return {
+        day,
         mood: row('SELECT at, label, intensity, note, valence, arousal FROM mood ORDER BY at DESC, id DESC LIMIT 1') ?? null,
         wake: row('SELECT id, reason, started_at AS startedAt, ended_at AS endedAt, status, cost_usd AS costUsd, note FROM wakes ORDER BY id DESC LIMIT 1') ?? null,
         nextWakeAt: (next?.nextWakeAt as number | undefined) ?? null,
@@ -444,6 +450,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
       brain: b ? 'ok' : 'unavailable',
       mood: b?.mood ?? null, wake: b?.wake ?? null, nextWakeAt: b?.nextWakeAt ?? null,
       energy: b?.energy ?? null,
+      day: b?.day ?? [],
       activity: {
         lifecycle: lifecycle ? { type: lifecycle.type, at: lifecycle.at, wakeId: lifecycle.wakeId } : null,
         decision: decision ? { at: decision.at, ...obj(decision.payload) } : null,
