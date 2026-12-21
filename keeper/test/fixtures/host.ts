@@ -6,7 +6,7 @@ import type { Proc } from '../../src/proc.ts'
 export const T0 = 2_000_000_000_000
 const DEFAULT_BTIME = T0 / 1000 - 1_000_000
 
-type Spec = Partial<Proc & { ageS: number }>
+type Spec = Partial<Proc & { ageS: number; flags: number; state: string; startTicks: number }>
 
 /** Writes a fake /proc and passwd under `dir` (rebuilt each call): returns the root to hand to readProcs. */
 export function fakeProc(dir: string, procs: Spec[], opts: { bootId?: string; btime?: number } = {}): { proc: string; passwd: string } {
@@ -25,11 +25,11 @@ export function fakeProc(dir: string, procs: Spec[], opts: { bootId?: string; bt
     users.set(uid, user)
     const comm = p.comm ?? 'sleep'
     const startedAt = p.startedAt ?? T0 - (p.ageS ?? 3600) * 1000
-    const ticks = Math.round((startedAt - btime * 1000) / 10)
+    const ticks = p.startTicks ?? Math.round((startedAt - btime * 1000) / 10)
     const d = join(proc, String(pid))
     mkdirSync(d)
     const rest = Array.from({ length: 50 }, () => '0')
-    rest[0] = 'S'; rest[1] = String(p.ppid ?? 1); rest[19] = String(ticks)
+    rest[0] = p.state ?? 'S'; rest[1] = String(p.ppid ?? 1); rest[6] = String(p.flags ?? 0); rest[19] = String(ticks)
     writeFileSync(join(d, 'stat'), `${pid} (${comm}) ${rest.join(' ')}\n`)
     writeFileSync(join(d, 'status'), `Name:\t${comm}\nUid:\t${uid}\t${uid}\t${uid}\t${uid}\n`)
     const argv = p.argv ?? [comm]

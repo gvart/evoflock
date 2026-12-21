@@ -39,6 +39,7 @@ export class SensorState {
   }
 
   setMeta(key: string, value: string): void {
+    if (this.meta(key) === value) return
     this.db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run(key, value)
   }
 

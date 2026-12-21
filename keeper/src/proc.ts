@@ -4,14 +4,18 @@ import type { Now } from './clock.ts'
 import type { HostEvent } from './sensors.ts'
 import type { SensorState } from './sensor-state.ts'
 
-export type Proc = { key: string; pid: number; ppid: number; uid: number; user: string; startedAt: number; comm: string; argv: string[]; unit: string | null }
+export type Proc = {
+  key: string; pid: number; ppid: number; uid: number; user: string; startedAt: number; comm: string; argv: string[]; unit: string | null
+  argvTruncated?: boolean; parentComm?: string | null
+}
 type Root = { proc: string; passwd: string }
-type Stored = Proc & { reported: boolean; quiet?: true }
+type Stored = Proc & { reported: boolean; quiet?: true; fromBoot?: true; missed?: true }
 
 const MIN_AGE_MS = 60_000
 const MS_PER_TICK = 10 // CLK_TCK 100
 const MAX_ARGV = 20
 const MAX_ARG_CHARS = 200
+const PF_KTHREAD = 0x200000
 
 const read = (path: string): string => readFileSync(path, 'utf8')
 
@@ -25,6 +29,7 @@ export function unitOf(cgroupLine: string): string | null {
 /** `session-12.scope` -> `session-N.scope`: digits and long hex runs become N. */
 const unitClass = (unit: string | null): string =>
   unit === null ? 'none' : unit.replace(/[0-9a-f]{8,}/g, 'N').replace(/\d+/g, 'N')
+const classOf = (p: Proc): string => `${p.user} ${p.comm} ${unitClass(p.unit)}`
 
 function passwdNames(path: string): Map<number, string> {
   const out = new Map<number, string>()
@@ -38,6 +43,13 @@ function passwdNames(path: string): Map<number, string> {
   return out
 }
 
+function commOf(root: Root, pid: number): string | null {
+  try {
+    const stat = read(join(root.proc, String(pid), 'stat'))
+    return stat.slice(stat.indexOf('(') + 1, stat.lastIndexOf(')'))
+  } catch { return null }
+}
+
 function readOne(root: Root, pid: number, btime: number, names: Map<number, string>): Proc | null {
   try {
     const dir = join(root.proc, String(pid))
@@ -46,30 +58,42 @@ function readOne(root: Root, pid: number, btime: number, names: Map<number, stri
     const comm = stat.slice(stat.indexOf('(') + 1, close)
     const f = stat.slice(close + 2).split(' ') // f[0] is field 3 (state)
     const ppid = Number(f[1])
+    const flags = Number(f[6])
     const ticks = Number(f[19])
-    const argv = read(join(dir, 'cmdline')).split('\0').filter((a, i, all) => a !== '' || i < all.length - 1)
-    if (pid === 2 || ppid === 2 || argv.length === 0 || !Number.isFinite(ticks)) return null // kernel thread or zombie
+    if (f[0] === 'Z' || pid === 2 || ppid === 2 || (flags & PF_KTHREAD) !== 0 || !Number.isFinite(ticks)) return null
+    const raw = read(join(dir, 'cmdline')).split('\0')
+    if (raw[raw.length - 1] === '') raw.pop()
+    const argv = raw.length === 0 ? [comm] : raw
     const uid = Number(/^Uid:\s+(\d+)/m.exec(read(join(dir, 'status')))?.[1])
     if (!Number.isInteger(uid)) return null
     let unit: string | null = null
     for (const l of read(join(dir, 'cgroup')).split('\n')) { unit = unitOf(l); if (unit) break }
-    const startedAt = btime * 1000 + ticks * MS_PER_TICK
     return {
-      key: `${pid}-${startedAt}`, pid, ppid, uid, user: names.get(uid) ?? String(uid), startedAt, comm,
+      key: `${pid}-${ticks}`, pid, ppid, uid, user: names.get(uid) ?? String(uid), startedAt: btime * 1000 + ticks * MS_PER_TICK, comm,
       argv: argv.slice(0, MAX_ARGV).map((a) => a.slice(0, MAX_ARG_CHARS)), unit,
+      argvTruncated: argv.length > MAX_ARGV || argv.some((a) => a.length > MAX_ARG_CHARS),
     }
   } catch { return null } // the process exited while being read
 }
 
-export function readProcs(root: Root): { bootId: string; procs: Proc[] } {
+/** Every process except the sensor's own (`selfPid` and its descendants), by identity and not by unit name. */
+export function readProcs(root: Root, selfPid: number = process.pid): { bootId: string; procs: Proc[] } {
   const bootId = read(join(root.proc, 'sys/kernel/random/boot_id')).trim()
   const btime = Number(/^btime\s+(\d+)/m.exec(read(join(root.proc, 'stat')))?.[1])
+  if (!Number.isFinite(btime)) throw new Error('proc/stat has no btime')
   const names = passwdNames(root.passwd)
-  const procs = readdirSync(root.proc).filter((n) => /^\d+$/.test(n))
+  const all = readdirSync(root.proc).filter((n) => /^\d+$/.test(n))
     .flatMap((n) => readOne(root, Number(n), btime, names) ?? [])
-    // keeper's own processes are not the host's news
-    .filter((p) => !(p.unit ?? '').startsWith('keeper-'))
-  return { bootId, procs }
+  const own = new Set<number>([selfPid])
+  for (let grew = true; grew;) {
+    grew = false
+    for (const p of all) if (!own.has(p.pid) && own.has(p.ppid)) { own.add(p.pid); grew = true }
+  }
+  const comms = new Map(all.map((p) => [p.pid, p.comm]))
+  return {
+    bootId,
+    procs: all.filter((p) => !own.has(p.pid)).map((p) => ({ ...p, parentComm: comms.get(p.ppid) ?? commOf(root, p.ppid) })),
+  }
 }
 
 const isSystemUid = (uid: number) => uid < 1000 && uid !== 0
@@ -78,53 +102,71 @@ export class ProcessSensor {
   private readonly state: SensorState
   private readonly root: Root
   private readonly now: Now
-  constructor(state: SensorState, root: Root, now: Now) { this.state = state; this.root = root; this.now = now }
+  private readonly selfPid: number
+  private readonly hasEarlierHostEvents: () => boolean
+  constructor(state: SensorState, root: Root, now: Now, opts: { selfPid?: number; hasEarlierHostEvents?: () => boolean } = {}) {
+    this.state = state; this.root = root; this.now = now
+    this.selfPid = opts.selfPid ?? process.pid
+    this.hasEarlierHostEvents = opts.hasEarlierHostEvents ?? (() => false)
+  }
 
   sample(): HostEvent[] {
-    const { bootId, procs } = readProcs(this.root)
+    const { bootId, procs } = readProcs(this.root, this.selfPid)
     const now = this.now()
     const previousBoot = this.state.meta('bootId')
     const events: HostEvent[] = []
     const next = new Map<string, string>()
+    const known = new Map(this.state.get('known'))
     const qualifies = (p: Proc) => now - p.startedAt >= MIN_AGE_MS
 
     if (previousBoot === null) {
       // first run: remember everything silently, then say what normal looks like
-      for (const p of procs) next.set(p.key, JSON.stringify({ ...p, reported: qualifies(p) } satisfies Stored))
-      const mine = procs.filter((p) => p.user === 'creature' && qualifies(p)).map((p) => `${p.user} ${p.comm} ${unitClass(p.unit)}`)
-      const processes = [...new Set(mine)].sort()
-      events.push({ type: 'host-baseline', payload: { processes, counts: { processes: processes.length } } })
+      const classes = new Set<string>()
+      for (const p of procs) {
+        next.set(p.key, JSON.stringify({ ...p, reported: qualifies(p) } satisfies Stored))
+        if (qualifies(p)) classes.add(classOf(p))
+      }
+      for (const c of classes) known.set(c, '1')
+      const processes = [...classes].sort()
+      events.push({ type: 'host-baseline', payload: { processes, counts: { classes: processes.length }, rebaseline: this.hasEarlierHostEvents() } })
     } else {
       const boot = previousBoot !== bootId
-      if (boot) events.push({ type: 'host-boot', payload: { bootId, previous: previousBoot } })
+      const bootEvent = { bootId, previous: previousBoot, quietClasses: 0 }
+      if (boot) events.push({ type: 'host-boot', payload: bootEvent })
       const old = boot ? new Map<string, string>() : this.state.get('procs')
-      const start = (p: Proc, b: boolean): HostEvent => ({ type: 'host-process', payload: { action: 'start', ...fields(p), boot: b } })
+      const quiet = new Set<string>()
       for (const p of procs) {
         const prev = old.get(p.key)
-        if (prev === undefined) {
-          let s: Stored = { ...p, reported: false }
-          if (boot && qualifies(p)) {
-            if (isSystemUid(p.uid)) s = { ...s, quiet: true }
-            else { s = { ...s, reported: true }; events.push(start(p, true)) }
+        const s: Stored = prev === undefined ? { ...p, reported: false, ...(boot ? { fromBoot: true as const } : {}) } : JSON.parse(prev)
+        delete s.missed
+        // a process is judged when it is old enough and was seen before (or the boot just wiped the memory)
+        if (!s.reported && !s.quiet && qualifies(p) && (prev !== undefined || boot)) {
+          const cls = classOf(s)
+          if (s.fromBoot && isSystemUid(s.uid) && known.has(cls)) { s.quiet = true; quiet.add(cls) }
+          else {
+            s.reported = true
+            known.set(cls, '1')
+            events.push({ type: 'host-process', payload: { action: 'start', ...fields(s), boot: s.fromBoot === true } })
           }
-          next.set(p.key, JSON.stringify(s))
-          continue
         }
-        const s = JSON.parse(prev) as Stored
-        if (!s.reported && !s.quiet && qualifies(p)) { s.reported = true; events.push(start(p, false)) }
         next.set(p.key, JSON.stringify(s))
       }
+      bootEvent.quietClasses = quiet.size
       for (const [key, v] of old) {
+        if (next.has(key)) continue
         const s = JSON.parse(v) as Stored
-        if (!next.has(key) && s.reported) events.push({ type: 'host-process', payload: { action: 'end', ...fields(s), boot: false } })
+        if (!s.missed) { s.missed = true; next.set(key, JSON.stringify(s)) } // one missed read is tolerated
+        else if (s.reported) events.push({ type: 'host-process', payload: { action: 'end', ...fields(s), boot: false } })
       }
     }
     this.state.replace('procs', next)
+    this.state.replace('known', known)
     this.state.setMeta('bootId', bootId)
     return events
   }
 }
 
 const fields = (p: Proc) => ({
-  key: p.key, pid: p.pid, ppid: p.ppid, uid: p.uid, user: p.user, startedAt: p.startedAt, comm: p.comm, argv: p.argv, unit: p.unit,
+  key: p.key, pid: p.pid, ppid: p.ppid, uid: p.uid, user: p.user, startedAt: p.startedAt, comm: p.comm, argv: p.argv,
+  argvTruncated: p.argvTruncated ?? false, parentComm: p.parentComm ?? null, unit: p.unit,
 })
