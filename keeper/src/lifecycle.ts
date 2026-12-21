@@ -198,9 +198,10 @@ export function checkDeath(e: LifeEnv): 'died' | 'alive' | 'none' {
   const life = lives.find((l) => l.diedAt === null)
   if (!life) return 'none'
   const now = e.clock()
-  const end = ended(e) ?? readEndedIn(e, life)
-  if (life.diesAt === null || now < life.diesAt || (!end && now < life.diesAt + DEATH_GRACE)) return 'alive'
-  e.ops.note(`its life is over (life ${life.lifeId}); it is archived`)
+  const byHand = readEnding(e, life.lifeId)
+  const end = byHand ? { at: byHand.at, lastWords: null } : ended(e) ?? readEndedIn(e, life)
+  if (!byHand && (life.diesAt === null || now < life.diesAt || (!end && now < life.diesAt + DEATH_GRACE))) return 'alive'
+  e.ops.note(byHand ? `its life was ended by you (life ${life.lifeId}); it is archived` : `its life is over (life ${life.lifeId}); it is archived`)
   e.ops.stop()
   e.ops.disable()
   const brain = join(e.dataDir, 'brain.db')
@@ -220,14 +221,38 @@ export function checkDeath(e: LifeEnv): 'died' | 'alive' | 'none' {
   if (!existsSync(join(e.creatureHome, 'home'))) e.ops.creatureDir(join(e.creatureHome, 'home'))
   const entry: LifeEntry = {
     lifeId: life.lifeId, name: name ?? chosenName(join(dest, 'brain.db')), bornAt: life.bornAt, lifespanDays: life.lifespanDays, diesAt: life.diesAt, mode: life.mode,
-    diedAt: end?.at ?? now, lastWords: end?.lastWords ?? null, archivePath: dest,
+    diedAt: end?.at ?? now, lastWords: end?.lastWords ?? null, archivePath: dest, ...(byHand ? { endReason: ENDED_BY_YOU } : {}),
   }
   rmSync(join(dest, 'life-entry.json'), { force: true })
   writeFileSync(join(dest, 'life-entry.json'), JSON.stringify(entry, null, 2) + '\n')
   readOnly(dest)
   e.ops.lockDown(dest)
   writeLives(e, [...lives.filter((l) => l.lifeId !== life.lifeId), entry].sort((a, b) => a.lifeId - b.lifeId))
+  rmSync(endingFile(e), { force: true })
   return 'died'
+}
+
+const ENDED_BY_YOU = 'ended by you'
+const endingFile = (e: LifeEnv) => join(e.keeperData, 'ending.json')
+function readEnding(e: LifeEnv, lifeId: number): { at: number } | null {
+  try {
+    const v = JSON.parse(readFileSync(endingFile(e), 'utf8'))
+    return v && v.lifeId === lifeId && typeof v.at === 'number' ? { at: v.at } : null
+  } catch { return null }
+}
+
+/** Ends the living creature's life now, with no last wake, once its name is given back: the same archive as a
+ *  natural death. The intent is kept first, so an end cut short is finished by the next life check. */
+export function endNow(e: LifeEnv, confirmName: unknown): number {
+  if (readBirth(e.keeperData)?.state === 'preparing') throw new Invalid('a birth is running')
+  const life = readLives(e.keeperData).find((l) => l.diedAt === null)
+  if (!life || !currentLife(e)) throw new Invalid('nobody lives here')
+  const name = chosenName(join(e.dataDir, 'brain.db')) ?? life.name
+  const expected = name ?? `life ${life.lifeId}`
+  if (typeof confirmName !== 'string' || confirmName.trim() !== expected) throw new Invalid(name ? 'type its name exactly to end its life' : `type "life ${life.lifeId}" to end its life`)
+  if (!readEnding(e, life.lifeId)) writeFileSync(endingFile(e), JSON.stringify({ lifeId: life.lifeId, at: e.clock() }))
+  checkDeath(e)
+  return life.lifeId
 }
 
 export function setMode(e: LifeEnv, mode: 'alone' | 'with'): void {

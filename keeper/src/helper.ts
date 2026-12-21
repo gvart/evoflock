@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { utcStamp } from './clock.ts'
 import { readAs, removeAs, resolveOwner, writeAs, type Owner } from './creature-fs.ts'
 import { checkPatch, effectiveWith, Invalid, type Settings } from './settings.ts'
-import { birth, checkDeath, checkNewLife, setMode, startBirth, talkRefusal, type LifeEnv, type LifeOps, type NewLife } from './lifecycle.ts'
+import { birth, checkDeath, checkNewLife, endNow, setMode, startBirth, talkRefusal, type LifeEnv, type LifeOps, type NewLife } from './lifecycle.ts'
 import { addAccount, checkAccount, checkName, parseAccounts, removeAccount, views, type Account, type AccountView } from './accounts.ts'
 
 export type Command =
@@ -17,7 +17,7 @@ export type Command =
   | { do: 'backup' } | { do: 'restore'; name: string }
   | { do: 'settings'; set: Partial<Settings> } | { do: 'settings-get' }
   | { do: 'accounts-add'; account: Account } | { do: 'accounts-remove'; service: string; username: string } | { do: 'accounts-get' }
-  | ({ do: 'creature-new' } & NewLife) | { do: 'creature-mode'; mode: 'alone' | 'with' } | { do: 'life-check' }
+  | ({ do: 'creature-new' } & NewLife) | { do: 'creature-mode'; mode: 'alone' | 'with' } | { do: 'creature-end'; confirmName: string } | { do: 'life-check' }
 export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: string; service(action: 'stop' | 'start'): void; isEnabled(): boolean; clock: () => number; owner?: Owner
   /** The life cycle: where lives are kept and what only root can do. Without it, no creature can be woken here. */
   life?: { keeperData: string; livesDir: string; ops: LifeOps }
@@ -46,6 +46,10 @@ function parse(cmd: unknown): Command {
   }
   switch (o.do) {
     case 'creature-new': return { do: 'creature-new', ...checkNewLife(o) }
+    case 'creature-end':
+      only(['confirmName'])
+      if (typeof o.confirmName !== 'string' || o.confirmName.length > 200) throw new Invalid('confirmName must be its name')
+      return { do: 'creature-end', confirmName: o.confirmName }
     case 'creature-mode':
       only(['mode'])
       if (o.mode !== 'alone' && o.mode !== 'with') throw new Invalid('mode must be alone or with')
@@ -266,6 +270,7 @@ export function handle(cmd: unknown, env: HelperEnv): Result {
         return { ok: true, lifeId }
       }
       case 'creature-mode': setMode(lifeEnv(env, owner), c.mode); break
+      case 'creature-end': return { ok: true, lifeId: endNow(lifeEnv(env, owner), c.confirmName) }
       case 'life-check': note = checkDeath(lifeEnv(env, owner)); break
     }
     return { ok: true, ...(note ? { note } : {}), ...(id ? { id } : {}) }

@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { abandonBirth, adoptExisting, birth, checkDeath, checkNewLife, currentLife, readBirth, setMode, startBirth, talkRefusal, DEATH_GRACE, type LifeEnv } from '../src/lifecycle.ts'
+import { abandonBirth, adoptExisting, birth, checkDeath, endNow, checkNewLife, currentLife, readBirth, setMode, startBirth, talkRefusal, DEATH_GRACE, type LifeEnv } from '../src/lifecycle.ts'
 import { readLives } from '../src/lives.ts'
 import { readSetup } from '../src/setup.ts'
 import { lifeWorld, T } from './fixtures/life.ts'
@@ -249,4 +249,50 @@ test('the helper answers Pause and status while a birth installs its engine', as
   await helper.lastBirth
   assert.equal(readBirth(e.keeperData), null)
   assert.equal(currentLife(e)!.lifeId, 1)
+})
+
+test('ending a life by hand: the name must match; it is archived at once, with no last wake, and nothing is deleted', async () => {
+  const { e, now, calls } = lifeWorld()
+  await birth(e, { lifespanDays: null, mode: 'with' }, startBirth(e, { lifespanDays: null, mode: 'with' }))
+  livedIn(e)
+  now.t = T + 3 * DAY
+  assert.throws(() => endNow(e, 'moss'), /name/)
+  assert.throws(() => endNow(e, ''), /name/)
+  assert.equal(currentLife(e)!.lifeId, 1)
+  calls.length = 0
+  assert.equal(endNow(e, '  Moss '), 1)
+  assert.deepEqual(calls.slice(0, 2), ['stop', 'disable'])
+  const dest = join(e.livesDir, '1-moss')
+  for (const f of ['brain.db', 'journal/day.jsonl', 'life.json', 'home/poem.txt', 'face/index.html', 'backups/brain-2026-12-22T03-00-00.db']) assert.ok(existsSync(join(dest, f)), f)
+  const [l] = readLives(e.keeperData)
+  assert.deepEqual(l, { lifeId: 1, name: 'Moss', bornAt: T, lifespanDays: null, diesAt: null, mode: 'with', diedAt: T + 3 * DAY, lastWords: null, archivePath: dest, endReason: 'ended by you' })
+  assert.equal(currentLife(e), null)
+  assert.equal(checkDeath(e), 'none')
+  assert.throws(() => endNow(e, 'Moss'), /nobody lives here/)
+})
+
+test('a life with no name yet is ended by naming it "life <id>"; an end cut short is finished by the next check', async () => {
+  const { e, now } = lifeWorld()
+  await birth(e, { lifespanDays: 30, mode: 'alone' }, startBirth(e, { lifespanDays: 30, mode: 'alone' }))
+  livedIn(e)
+  const db = new DatabaseSync(join(e.dataDir, 'brain.db'))
+  db.exec("DELETE FROM state WHERE key = 'name'")
+  db.close()
+  assert.throws(() => endNow(e, 'Moss'), /type "life 1"/)
+  now.t = T + DAY
+  const lock = e.ops.lockDown
+  e.ops.lockDown = () => { throw new Error('chown failed') }
+  assert.throws(() => endNow(e, 'life 1'), /chown failed/)
+  e.ops.lockDown = lock
+  now.t = T + DAY + 60_000
+  assert.equal(checkDeath(e), 'died', 'finished although its lifespan is not over')
+  const [l] = readLives(e.keeperData)
+  assert.equal(l!.diedAt, T + DAY)
+  assert.equal(l!.endReason, 'ended by you')
+})
+
+test('a life cannot be ended while a birth is running', async () => {
+  const { e } = lifeWorld()
+  startBirth(e, { lifespanDays: 1, mode: 'with' })
+  assert.throws(() => endNow(e, 'life 1'), /birth/)
 })

@@ -704,6 +704,27 @@ export function startWeb(o: WebOptions): Promise<Web> {
     if (r.claude) claudeSeen = r.claude
     return json(res, 200, { ...claudeView(r.claude ?? null) })
   }
+  // ending a life: its name typed back, a same-origin request, and at most END_MAX tries in END_WINDOW
+  const END_MAX = 5
+  const END_WINDOW = 15 * 60_000
+  let endTries: number[] = []
+  async function endLife(req: IncomingMessage, res: ServerResponse) {
+    const origin = req.headers.origin
+    let same = false
+    try { same = origin !== undefined && new URL(origin).host === req.headers.host } catch { /* malformed */ }
+    if (!same) return json(res, 403, { ok: false, error: 'cross-origin request refused' })
+    endTries = endTries.filter((t) => now() - t < END_WINDOW)
+    if (endTries.length >= END_MAX) return json(res, 429, { ok: false, error: 'too many tries; wait a few minutes' })
+    endTries.push(now())
+    let body: unknown
+    try { body = await readBody(req) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+    const c: Command = { do: 'creature-end', confirmName: obj(body).confirmName as string }
+    let r: Result
+    try { r = await o.send(c) } catch (err) { r = { ok: false, error: (err as Error).message } }
+    try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: c.do, ok: r.ok, ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
+    if (r.ok) return json(res, 200, { ok: true, lifeId: r.lifeId })
+    return json(res, /nobody lives here|birth is running/.test(r.error ?? '') ? 409 : 400, { ok: false, error: r.error ?? 'the helper failed' })
+  }
   const claudeView = (st: ClaudeStatus | null) => {
     const v = st ?? { state: 'not-connected', kind: null, checkedAt: null }
     return { state: v.state, kind: v.kind, checkedAt: v.checkedAt, providers: PROVIDERS }
@@ -1051,6 +1072,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     const c = obj(body)
     if (typeof c.do !== 'string') return json(res, 400, { ok: false, error: 'command must have a "do"' })
     if (c.do.startsWith('claude-')) return json(res, 400, { ok: false, error: 'Claude is connected through /api/claude' })
+    if (c.do === 'creature-end') return json(res, 400, { ok: false, error: 'a life is ended through /api/creature/end' })
     const token = cookieOf(req) ?? ''
     const prev = lastSent.get(token)
     if (c.do === 'message' && prev && prev.text === c.text && now() - prev.at < DUPE_MS) {
@@ -1203,6 +1225,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     }
     if (method === 'POST' && path === '/api/command') return command(req, res)
     if (method === 'POST' && path === '/api/setup') return setupStep(req, res)
+    if (method === 'POST' && path === '/api/creature/end') return endLife(req, res)
     const cm = /^\/api\/claude\/(token|check|login|login\/code|disconnect)$/.exec(path)
     if (method === 'POST' && cm) return claudeChange(req, res, cm[1]!)
     if (method === 'POST' && path === '/api/creatures') {
