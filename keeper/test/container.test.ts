@@ -104,3 +104,12 @@ test('its folders are made for it, its env file is root-only, and its config and
   assert.equal(readFileSync(join(p.data, 'config.json'), 'utf8'), '{"homeDir":"/x"}')
   updateEntry(roots.keeperData, e.id, { enabled: true })
 })
+
+test('a note made by the helper leaves its events writable by the keeper group', () => {
+  const { roots, host } = world()
+  const e = addCreature(roots.keeperData, 1)
+  const p = pathsOf(roots, e.id)
+  mkdirSync(p.keeper, { recursive: true })
+  host.ops(e.id).note('born')
+  assert.equal(statSync(join(p.keeper, 'events.db')).mode & 0o777, 0o660)
+})

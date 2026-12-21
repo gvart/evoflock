@@ -155,7 +155,12 @@ export function containerHost(o: ContainerHostOptions) {
       engineReady: () => existsSync(o.bundle),
       // a container creature lives once: its journal positions start empty
       forgetJournal: () => {},
-      note: (text) => { try { note(join(p.keeper, 'events.db'), 'owner-update', text) } catch (err) { console.error('note failed:', err) } },
+      note: (text) => {
+        const db = join(p.keeper, 'events.db')
+        try { note(db, 'owner-update', text) } catch (err) { console.error('note failed:', err) }
+        // made here as root, it must stay writable by the keeper's recorder through the group
+        for (const f of [db, `${db}-wal`, `${db}-shm`]) { try { chmodSync(f, 0o660) } catch { /* not there */ } }
+      },
     }
   }
 
