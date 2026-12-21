@@ -7,7 +7,7 @@ import { connect } from 'node:net'
 import { rmSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { handle, listBackups, startHelper, type HelperEnv } from '../src/helper.ts'
-import { writeAs } from '../src/creature-fs.ts'
+import { readAs, writeAs } from '../src/creature-fs.ts'
 
 function setup() {
   const root = mkdtempSync(join(tmpdir(), 'helper-'))
@@ -366,4 +366,24 @@ test('writeAs keeps its 0644 default for other files', () => {
   const owner = { uid: process.getuid!(), gid: process.getgid!() }
   writeAs(owner, dataDir, join(dataDir, 'x.json'), '{}')
   assert.equal(statSync(join(dataDir, 'x.json')).mode & 0o777, 0o644)
+})
+
+test('an oversized or unreadable accounts.json is replaced whole on add', () => {
+  const { creatureHome, env } = setup()
+  const file = join(creatureHome, 'accounts.json')
+  writeFileSync(file, 'x'.repeat(1024 * 1024 + 10))
+  assert.deepEqual(handle({ do: 'accounts-get' }, env), { ok: true, accounts: [] })
+  assert.equal(handle(acct('a', 'b'), env).ok, true)
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).map((a: { service: string }) => a.service), ['a'])
+  rmSync(file); mkdirSync(file) // unreadable: a folder
+  assert.deepEqual(handle({ do: 'accounts-get' }, env), { ok: true, accounts: [] })
+})
+
+test('readAs refuses a symlinked target', () => {
+  const { dataDir } = setup()
+  const owner = { uid: process.getuid!(), gid: process.getgid!() }
+  writeFileSync(join(dataDir, 'real'), 'secret')
+  symlinkSync(join(dataDir, 'real'), join(dataDir, 'link'))
+  assert.throws(() => readAs(owner, dataDir, join(dataDir, 'link')), /not a regular file/)
+  assert.equal(readAs(owner, dataDir, join(dataDir, 'real')), 'secret')
 })

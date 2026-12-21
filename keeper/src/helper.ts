@@ -191,7 +191,8 @@ function settingsGet(env: HelperEnv, owner: Owner): Result {
 const ACCOUNTS = 'accounts.json'
 
 function readAccounts(env: HelperEnv, owner: Owner): Account[] {
-  return parseAccounts(readAs(owner, env.creatureHome, join(env.creatureHome, ACCOUNTS)))
+  // too large, a folder, a symlink: treat as empty, so the next add replaces it whole (the write refuses a symlink itself)
+  try { return parseAccounts(readAs(owner, env.creatureHome, join(env.creatureHome, ACCOUNTS))) } catch { return [] }
 }
 
 /** The whole list, as the creature, readable only by it. */

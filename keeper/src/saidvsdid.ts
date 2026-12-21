@@ -18,7 +18,8 @@ const DAY = 86_400_000
 const LOOKBACK = 7 * DAY
 const TOOL_AFTER = 5 * MIN
 const OWNER_WINDOW = 30 * MIN
-const ACCOUNTS_WINDOW = 5 * MIN
+// files are scanned every 5 min, so the scan that sees the write may come that much later
+const ACCOUNTS_WINDOW = 10 * MIN
 const ACCOUNTS_FILE = 'home/accounts.json'
 // the helper writes the file before the command is logged
 const WRITE_SLACK = 10_000
