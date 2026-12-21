@@ -5,11 +5,19 @@ import path from "node:path";
 
 export const NUDGE_BEFORE_MS = 5 * 60_000;
 
-const clockTime = (t: number) => new Date(t).toISOString().slice(11, 16) + " UTC";
+// wall-clock time in the zone the engine wrote, as the wake's prompt told it
+const clockTime = (t: number, zone: unknown) => {
+  if (typeof zone !== "string") return new Date(t).toISOString().slice(11, 16) + " UTC";
+  try {
+    return new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(t));
+  } catch {
+    return new Date(t).toISOString().slice(11, 16) + " UTC";
+  }
+};
 
 // the reminder due at `now`, or null; each end is told once
 export function nudge(file: string, now: number): string | null {
-  let end: { wakeId?: unknown; endsAt?: unknown; why?: unknown };
+  let end: { wakeId?: unknown; endsAt?: unknown; why?: unknown; zone?: unknown };
   try {
     end = JSON.parse(fs.readFileSync(file, "utf8"));
   } catch {
@@ -23,7 +31,7 @@ export function nudge(file: string, now: number): string | null {
   } catch {}
   fs.writeFileSync(told, key);
   const min = Math.max(0, Math.round((end.endsAt - now) / 60_000));
-  const left = min > 0 ? `About ${min} minute${min === 1 ? "" : "s"} of this wake ${min === 1 ? "is" : "are"} left (it ends at ${clockTime(end.endsAt)})` : "This wake's time is up";
+  const left = min > 0 ? `About ${min} minute${min === 1 ? "" : "s"} of this wake ${min === 1 ? "is" : "are"} left (it ends at ${clockTime(end.endsAt, end.zone)})` : "This wake's time is up";
   const why = end.why ? " because your energy for now is used up; it refills over time" : "";
   return `${left}${why}. Finish what you are doing, save what matters, and call rest with a note to your next self, or the wake is cut off.`;
 }

@@ -10,7 +10,7 @@ const MIN = 60_000;
 const END = Date.UTC(2026, 0, 1, 16);
 const file = (why: string | null = null) => {
   const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "nudge-")), "wake-end.json");
-  fs.writeFileSync(f, JSON.stringify({ wakeId: 4, endsAt: END, why }));
+  fs.writeFileSync(f, JSON.stringify({ wakeId: 4, endsAt: END, why, zone: "Europe/Berlin" }));
   return f;
 };
 
@@ -19,7 +19,7 @@ test("nothing until 5 minutes before the end, then one reminder with the time le
   assert.equal(nudge(f, END - 6 * MIN), null);
   assert.equal(
     nudge(f, END - 4 * MIN),
-    "About 4 minutes of this wake are left (it ends at 16:00 UTC). Finish what you are doing, save what matters, and call rest with a note to your next self, or the wake is cut off.",
+    "About 4 minutes of this wake are left (it ends at 17:00). Finish what you are doing, save what matters, and call rest with a note to your next self, or the wake is cut off.",
   );
   assert.equal(nudge(f, END - 3 * MIN), null, "told once");
 });

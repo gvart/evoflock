@@ -15,7 +15,7 @@ import { energyLevel, fiveDelta, mayWake, parseUsage, weekDelta } from "./energy
 import { activeWindow } from "./schedule.ts";
 import type { EnergyState, Usage } from "./energy.ts";
 import { BIRTH } from "./birth.ts";
-import { SYSTEM, buildPrompt, timeLine } from "./context.ts";
+import { SYSTEM, buildPrompt, localZone, timeLine } from "./context.ts";
 import type { LifeFacts } from "./context.ts";
 import { accountNames } from "./accounts.ts";
 import { decay } from "./forget.ts";
@@ -273,7 +273,7 @@ export class Life {
     let unreadIds: number[] = [];
     if (!last || brain.state("born") !== "1") {
       // the birth text stays until a wake has really happened
-      prompt = `${BIRTH}\n\n${describeBody(body)}\n\n${timeLine(now, endsAt)}`;
+      prompt = `${BIRTH}\n\n${describeBody(body)}\n\n${timeLine(now, endsAt, localZone(c.timeZone))}`;
     } else {
       const noticeFile = path.join(ctl, "notice.json");
       let notice: string | null = null;
@@ -283,7 +283,7 @@ export class Life {
       const interrupted = last.status === "interrupted" && last.kind === "wake";
       const asleepMs = interrupted && this.outMs !== null ? this.outMs : now - (last.endedAt ?? last.startedAt);
       unreadIds = brain.unread().map((m) => m.id);
-      prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, asleepMs, interrupted, notice, wakeId: w.id, life: this.lifeFacts(c, ctl, w.id) });
+      prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, zone: localZone(c.timeZone), asleepMs, interrupted, notice, wakeId: w.id, life: this.lifeFacts(c, ctl, w.id) });
       fs.rmSync(noticeFile, { force: true });
       this.outMs = null;
     }
@@ -324,7 +324,7 @@ export class Life {
   // read by the tool hook, so the wake is told before its time is up
   private writeEnd(r: Running, c: Config): void {
     try {
-      fs.writeFileSync(this.endFile(c), JSON.stringify({ wakeId: r.id, endsAt: r.endsAt, why: r.ending }));
+      fs.writeFileSync(this.endFile(c), JSON.stringify({ wakeId: r.id, endsAt: r.endsAt, why: r.ending, zone: localZone(c.timeZone) }));
     } catch (e) {
       this.d.journal.write("wake-end-error", r.id, { error: e instanceof Error ? e.message : String(e) });
     }

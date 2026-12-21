@@ -75,3 +75,19 @@ test("the accounts line names the configured file", () => {
   const out = lifeSection(facts({ accounts: [{ service: "a", username: "b" }], accountsFile: "~/secrets/acc.json" }));
   assert.ok(out.includes("The passwords and keys are in ~/secrets/acc.json."));
 });
+
+test("the wake's end is told in local wall-clock time", async () => {
+  const { timeLine } = await import("../src/context.ts");
+  // winter: Berlin is UTC+1
+  assert.match(timeLine(START, START + HOUR, "Europe/Berlin"), /^This wake you can stay up to about 60 minutes \(until 10:00\)\./);
+  assert.match(timeLine(START, START + HOUR, "UTC"), /\(until 09:00\)/);
+});
+
+test("with no zone set, the machine's zone is used; a UTC that only means TZ is unset falls back to /etc/timezone", async () => {
+  const { localZone } = await import("../src/context.ts");
+  assert.equal(localZone("Asia/Tokyo"), "Asia/Tokyo");
+  assert.equal(localZone(null, () => "Europe/Berlin", () => "Asia/Tokyo\n"), "Europe/Berlin");
+  assert.equal(localZone(null, () => "UTC", () => "Europe/Berlin\n"), "Europe/Berlin");
+  assert.equal(localZone(null, () => "Etc/UTC", () => { throw new Error("no file"); }), "Etc/UTC");
+  assert.equal(localZone(null, () => "UTC", () => "Not/AZone"), "UTC");
+});

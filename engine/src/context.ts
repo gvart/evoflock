@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { MINIMAL_NOTE } from "./brain.ts";
 import type { Brain } from "./brain.ts";
 import type { Body } from "./hardware.ts";
@@ -75,11 +76,42 @@ function afterSleep(brain: Brain, sleepId: number): string | null {
   return lines.join("\n");
 }
 
-const clockTime = (t: number) => new Date(t).toISOString().slice(11, 16) + " UTC";
+const validZone = (z: string) => {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: z });
+    return true;
+  } catch {
+    return false;
+  }
+};
 
-// how long this wake may last, told up front
-export function timeLine(now: number, endsAt: number): string {
-  return `This wake you can stay up to about ${duration(endsAt - now)} (until ${clockTime(endsAt)}). A wake can hold as many steps as you like: explore, build, follow what interests you. Rest when you are tired, waiting on something, or want to sleep, not after every small step.`;
+// the zone for wall-clock times: the configured one, else the machine's. A service started without TZ
+// may resolve to UTC although the machine has a zone, so then /etc/timezone is asked too.
+export function localZone(
+  configured: string | null,
+  resolved: () => string = () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+  etc: () => string = () => fs.readFileSync("/etc/timezone", "utf8"),
+): string {
+  if (configured) return configured;
+  const z = resolved() || "UTC";
+  if (z !== "UTC" && z !== "Etc/UTC") return z;
+  try {
+    const e = etc().trim();
+    if (e && validZone(e)) return e;
+  } catch {}
+  return z;
+}
+
+// "YYYY-MM-DD HH:MM" on the wall clock of `zone`
+export function localStamp(t: number, zone: string): string {
+  const p = new Intl.DateTimeFormat("en-GB", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(t));
+  const g = (k: string) => p.find((x) => x.type === k)!.value;
+  return `${g("year")}-${g("month")}-${g("day")} ${g("hour")}:${g("minute")}`;
+}
+
+// how long this wake may last, told up front in local time
+export function timeLine(now: number, endsAt: number, zone: string): string {
+  return `This wake you can stay up to about ${duration(endsAt - now)} (until ${localStamp(endsAt, zone).slice(11)}). A wake can hold as many steps as you like: explore, build, follow what interests you. Rest when you are tired, waiting on something, or want to sleep, not after every small step.`;
 }
 
 export function buildPrompt(i: {
@@ -89,6 +121,7 @@ export function buildPrompt(i: {
   reason: string;
   now: number;
   endsAt: number;
+  zone: string;
   asleepMs: number;
   interrupted: boolean;
   notice: string | null;
@@ -97,12 +130,11 @@ export function buildPrompt(i: {
 }): string {
   const { brain } = i;
   const head: string[] = [];
-  const time = stamp(i.now);
-  head.push(`It is ${time}. You slept for ${duration(i.asleepMs)}. You woke because of: ${i.reason}.`);
+  head.push(`It is ${localStamp(i.now, i.zone)} (${i.zone}). You slept for ${duration(i.asleepMs)}. You woke because of: ${i.reason}.`);
   if (i.notice) head.push(`Notice: ${i.notice}`);
   if (i.interrupted) head.push(`Your last wake was cut off before you could rest. You were unconscious for about ${duration(i.asleepMs)}.`);
   head.push(`Body: ${describeBody(i.body)}`);
-  head.push(timeLine(i.now, i.endsAt));
+  head.push(timeLine(i.now, i.endsAt, i.zone));
   head.push(`Energy ${i.energy} of 100, which refills over time.`);
   const m = brain.mood();
   head.push(`Mood: ${m.word} (valence ${m.valence.toFixed(2)}, arousal ${m.arousal.toFixed(2)})${m.cause ? `, because ${m.cause}` : ""}.`);
