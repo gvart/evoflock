@@ -272,12 +272,19 @@ test('a stage-2 events.db gains the v2 columns and keeps verifying', () => {
   assert.equal((row.get(4) as { trimmed: number }).trimmed, 0)
 })
 
+function clocked() {
+  const c = { t: 0 }
+  const log = new EventLog(join(tmp(), 'events.db'), () => c.t)
+  return { c, log }
+}
+const add = (log: EventLog, at: number, payload: unknown) => log.append({ at, wakeId: null, source: 'keeper', type: 't', payload })
+
 function bigLog() {
-  const p = join(tmp(), 'events.db')
-  const log = new EventLog(p)
-  for (let i = 0; i < 3; i++) log.append({ at: i * DAY, wakeId: null, source: 'keeper', type: 't', payload: big(10_000) })
-  log.append({ at: 100 * DAY, wakeId: null, source: 'keeper', type: 't', payload: { n: 1 } })
-  return { p, log }
+  const { c, log } = clocked()
+  for (let i = 0; i < 3; i++) { c.t = i * DAY; add(log, i * DAY, big(10_000)) }
+  c.t = 100 * DAY
+  add(log, 100 * DAY, { n: 1 })
+  return { c, log }
 }
 
 test('trimming large old payloads keeps the chain valid', () => {
@@ -298,10 +305,39 @@ test("editing a trimmed row's payload_sha breaks the chain at that row", () => {
 })
 
 test('a payload trimmed too early is a break', () => {
-  const { log } = bigLog()
+  const { c, log } = bigLog()
+  c.t = 99 * DAY; add(log, 99 * DAY, big(10_000)); c.t = 100 * DAY
+  assert.equal(log.trim(100 * DAY), 4)
+  assert.deepEqual(log.verify(), { ok: false, seq: 5 })
+})
+
+test('a trimmed row with forged content, or a small row marked trimmed, is a break', () => {
+  const { c, log } = bigLog()
+  log.trim(10 * DAY)
+  log.db.prepare("UPDATE events SET payload = '{\"forged\":1}' WHERE seq = 1").run()
+  assert.deepEqual(log.verify(), { ok: false, seq: 1 })
+  const { c: c2, log: log2 } = clocked()
+  add(log2, 0, { n: 1 }); c2.t = 200 * DAY; add(log2, 200 * DAY, { n: 2 })
+  const n = (log2.db.prepare('SELECT length(payload) AS n FROM events WHERE seq = 1').get() as { n: number }).n
+  log2.db.prepare('UPDATE events SET trimmed = 1, payload = ? WHERE seq = 1').run(`{"trimmed":true,"bytes":${n}}`)
+  assert.deepEqual(log2.verify(), { ok: false, seq: 1 })
+  void c
+})
+
+test('the creature-controlled at cannot move a row in or out of trimming', () => {
+  const { c, log } = clocked()
+  add(log, 10_000 * DAY, big(10_000))      // far-future at, recorded long ago
+  c.t = 100 * DAY
+  add(log, 0, big(10_000))                 // backdated at, recorded now
+  assert.equal(log.trim(50 * DAY), 1)
   assert.equal(log.verify().ok, true)
-  log.db.prepare('UPDATE events SET trimmed = 1 WHERE seq = 4').run()
-  assert.deepEqual(log.verify(), { ok: false, seq: 4 })
+  log.db.prepare('UPDATE events SET trimmed = 1 WHERE seq = 2').run()
+  assert.deepEqual(log.verify(), { ok: false, seq: 2 })
+})
+
+test('verify rejects a limit below 1', () => {
+  const { log } = clocked()
+  assert.throws(() => log.verify({ limit: 0 }), RangeError)
 })
 
 test('verify from a checkpoint checks only newer rows', () => {
@@ -340,6 +376,34 @@ test('an edit early in a long journal file is reported as rewritten within a min
   assert.equal(log.since(0, 5000).filter((e) => e.type === 'journal-tampered').length, 0)
   t += 61_000
   tail.poll(); tail.poll()
+  const tamper = log.since(0, 5000).filter((e) => e.type === 'journal-tampered')
+  assert.equal(tamper.length, 1)
+  assert.equal((tamper[0].payload as { reason: string }).reason, 'rewritten')
+})
+
+test('an edit inside bytes appended between checks is still reported as rewritten', () => {
+  const dir = tmp(); const j = join(dir, 'journal'); mkdirSync(j)
+  const f = join(j, '2026-01-01.jsonl')
+  let first = ''
+  for (let i = 0; i < 1000; i++) first += line('prompt', i)
+  writeFileSync(f, first)
+  const log = new EventLog(join(dir, 'events.db'))
+  let t = 1_000_000
+  const tail = tailJournal(j, log, () => t)
+  tail.poll()
+  let second = ''
+  for (let i = 1000; i < 2000; i++) second += line('prompt', i)
+  t += 1000
+  appendFileSync(f, second)
+  tail.poll()
+  const b = Buffer.from(first + second)
+  const at = first.length + 20
+  b[at] = b[at] === 0x41 ? 0x42 : 0x41
+  writeFileSync(f, b)
+  t += 60_000
+  tail.poll()
+  t += 61_000
+  tail.poll()
   const tamper = log.since(0, 5000).filter((e) => e.type === 'journal-tampered')
   assert.equal(tamper.length, 1)
   assert.equal((tamper[0].payload as { reason: string }).reason, 'rewritten')
