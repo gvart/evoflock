@@ -1,0 +1,106 @@
+import fs from "node:fs";
+import path from "node:path";
+import type { Clock } from "../clock.ts";
+
+// A face of its own lives in `dir`. If nothing holds the /state stream for this long,
+// the default face comes back, so a broken page can never leave it faceless.
+export const FALLBACK_MS = 300_000;
+
+export type FaceChoice = { kind: "custom"; file: string } | { kind: "default" };
+
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+};
+
+export function contentType(file: string): string {
+  return TYPES[path.extname(file).toLowerCase()] ?? "application/octet-stream";
+}
+
+function mtime(file: string): number | null {
+  try {
+    const s = fs.statSync(file);
+    return s.isFile() ? s.mtimeMs : null;
+  } catch {
+    return null;
+  }
+}
+
+export function faceChooser(o: { dir: string; clock: Clock; onFallback(at: number): void }) {
+  const index = path.join(o.dir, "index.html");
+  let seen = mtime(index); // mtime of index.html last time we looked
+  let since = o.clock.now(); // start of the current stretch with no /state client
+  let count = 0;
+  let fallen = false;
+
+  // A new or changed index.html gets a fresh chance.
+  const refresh = (): boolean => {
+    const m = mtime(index);
+    if (m !== seen) {
+      seen = m;
+      fallen = false;
+      since = o.clock.now();
+    }
+    return m !== null && !fallen && inside(index) !== null;
+  };
+
+  // Resolves a file under dir, following links only if they stay under dir.
+  const inside = (file: string): string | null => {
+    try {
+      const root = fs.realpathSync(o.dir);
+      const real = fs.realpathSync(file);
+      if (real !== root && !real.startsWith(root + path.sep)) return null;
+      return fs.statSync(real).isFile() ? real : null;
+    } catch {
+      return null;
+    }
+  };
+
+  return {
+    page(): FaceChoice {
+      return refresh() ? { kind: "custom", file: index } : { kind: "default" };
+    },
+    asset(urlPath: string): string | null {
+      if (!refresh()) return null;
+      let rel: string;
+      try {
+        rel = decodeURIComponent(urlPath.split("?")[0]);
+      } catch {
+        return null;
+      }
+      if (rel.includes("\0")) return null;
+      const base = path.resolve(o.dir);
+      const file = path.resolve(base, "." + path.posix.normalize("/" + rel));
+      if (!file.startsWith(base + path.sep)) return null;
+      if (rel.split(/[\\/]/).includes("..")) return null;
+      return inside(file);
+    },
+    clients(n: number): void {
+      if (count > 0 && n === 0) since = o.clock.now();
+      count = n;
+    },
+    check(): void {
+      if (!refresh() || count > 0) return;
+      const now = o.clock.now();
+      if (now - since >= FALLBACK_MS) {
+        fallen = true;
+        o.onFallback(now);
+      }
+    },
+  };
+}

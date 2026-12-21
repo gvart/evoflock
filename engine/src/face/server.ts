@@ -1,6 +1,9 @@
 import http from "node:http";
 import fs from "node:fs";
 import type { Mood } from "../brain.ts";
+import type { Clock } from "../clock.ts";
+import { systemClock } from "../clock.ts";
+import { faceChooser, contentType } from "./custom.ts";
 
 export type FaceState = {
   activity: "awake" | "asleep" | "cant-think";
@@ -24,7 +27,11 @@ const INITIAL: FaceState = {
   dreams: [],
 };
 
-export function startFace(port: number): { update(s: FaceState): void; close(): Promise<void> } {
+export function startFace(
+  port: number,
+  opts: { dir?: string; clock?: Clock; onFallback?(at: number): void } = {},
+): { update(s: FaceState): void; close(): Promise<void>; check(): void } {
+  const own = opts.dir ? faceChooser({ dir: opts.dir, clock: opts.clock ?? systemClock, onFallback: opts.onFallback ?? (() => {}) }) : null;
   let state: FaceState = INITIAL;
   const clients = new Set<http.ServerResponse>();
   const live = (res: http.ServerResponse) => !res.destroyed && !res.writableEnded;
@@ -36,13 +43,20 @@ export function startFace(port: number): { update(s: FaceState): void; close(): 
     const path = (req.url ?? "/").split("?")[0];
     if (req.method === "GET" && path === "/") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      res.end(fs.readFileSync(PAGE));
+      const choice = own?.page();
+      res.end(fs.readFileSync(choice?.kind === "custom" ? choice.file : PAGE));
     } else if (req.method === "GET" && path === "/state") {
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
       clients.add(res);
-      res.on("close", () => clients.delete(res));
-      res.on("error", () => clients.delete(res));
+      own?.clients(clients.size);
+      const gone = () => (clients.delete(res), own?.clients(clients.size));
+      res.on("close", gone);
+      res.on("error", gone);
       send(res);
+    } else if (req.method === "GET" && own?.asset(path)) {
+      const file = own.asset(path) as string;
+      res.writeHead(200, { "content-type": contentType(file), "cache-control": "no-store" });
+      res.end(fs.readFileSync(file));
     } else {
       res.writeHead(404).end();
     }
@@ -53,6 +67,7 @@ export function startFace(port: number): { update(s: FaceState): void; close(): 
 
   const ping = setInterval(() => {
     for (const c of clients) if (live(c)) c.write(": ping\n\n");
+    own?.check();
   }, 15_000);
   ping.unref();
 
@@ -61,6 +76,7 @@ export function startFace(port: number): { update(s: FaceState): void; close(): 
       state = s;
       for (const c of clients) send(c);
     },
+    check: () => own?.check(),
     close() {
       clearInterval(ping);
       for (const c of clients) c.end();

@@ -78,6 +78,8 @@ test("defaults are exactly the spec values", () => {
     dataDir: dir,
     homeDir: path.join(os.homedir(), "home"),
     facePort: 7070,
+    faceDir: path.join(os.homedir(), "face"),
+    accountsFile: path.join(os.homedir(), "accounts.json"),
     wakeLimitMs: 15 * 60_000,
     defaultIntervalMs: 90 * 60_000,
     minIntervalMs: 5 * 60_000,

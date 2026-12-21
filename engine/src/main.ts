@@ -72,7 +72,14 @@ const startHead = engineHead(engineDir);
 const keep = (w: Wake) =>
   keepGood(engineDir, startHead, w, (e) => journal.write("keep-failed", w.id, { error: e instanceof Error ? e.message : String(e) }));
 
-const face = startFace(config().facePort);
+const face = startFace(config().facePort, {
+  dir: config().faceDir,
+  clock,
+  onFallback: (at) => {
+    journal.write("face-fallback", null, { at });
+    brain.setState("faceFallbackAt", String(at));
+  },
+});
 const life = new Life({ brain, adapter, config, clock, journal, body: { ...detectBody(), faceUrl: `http://127.0.0.1:${config().facePort}` }, onState: (s) => face.update(s), onWakeEnd: keep });
 life.recover();
 
