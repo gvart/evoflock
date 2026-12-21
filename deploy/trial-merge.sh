@@ -13,6 +13,9 @@ set -euo pipefail
 bundle=$(realpath "$1")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+# The clone's upload-pack child only honours safe.directory from protected (global) config.
+printf '[safe]\n\tdirectory = *\n' > "$work/gitconfig"
+export GIT_CONFIG_GLOBAL="$work/gitconfig"
 
 g() { git -C "$work/engine" -c user.name=maker -c user.email=maker@localhost -c safe.directory='*' -c gc.auto=0 -c maintenance.auto=false "$@"; }
 git -c safe.directory='*' clone -q --no-hardlinks /home/creature/engine "$work/engine"
