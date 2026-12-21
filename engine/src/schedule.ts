@@ -121,7 +121,7 @@ export function partsFrom(l: Record<string, unknown>, wakeLimitMin: number): { s
   const ws = v as WindowSpec[];
   const schedule = ws.map((w) => w.share === 0 || w.maxWakeMinutes === 0 ? { start: w.start, end: w.end, ...BUILTIN_PROFILES.asleep! } : {
     start: w.start, end: w.end,
-    maxWakeMinutes: w.maxWakeMinutes ?? wakeLimitMin,
+    maxWakeMinutes: w.maxWakeMinutes === undefined ? wakeLimitMin : w.maxWakeMinutes >= len(w) ? null : w.maxWakeMinutes,
     maxRestMinutes: w.maxRestMinutes === undefined ? DEFAULT_MAX_REST_MIN : w.maxRestMinutes >= len(w) ? null : w.maxRestMinutes,
   });
   const most = Math.max(0, ...ws.map((w) => w.share));
