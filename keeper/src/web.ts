@@ -141,7 +141,7 @@ const FILES: Record<string, [string, string]> = {
   '/index.html': ['index.html', 'text/html; charset=utf-8'],
   '/tokens.css': ['tokens.css', 'text/css; charset=utf-8'],
   '/app.css': ['app.css', 'text/css; charset=utf-8'],
-  ...Object.fromEntries(['app', 'util', 'dial', 'story', 'mind', 'talk', 'saiddid', 'settings', 'graph', 'life', 'claude', 'thread', 'timeline', 'society']
+  ...Object.fromEntries(['app', 'util', 'dial', 'story', 'mind', 'talk', 'saiddid', 'settings', 'graph', 'life', 'claude', 'thread', 'timeline', 'society', 'board']
     .map((m): [string, [string, string]] => [`/${m}.js`, [`${m}.js`, 'text/javascript; charset=utf-8']])),
 }
 

@@ -5,6 +5,7 @@ import {
   moodQuad, QUAD_WORDS, setCreature, ICON, MIN, HOUR, DAY, setScope, getScope, scoped,
 } from './util.js'
 import { society, loadSociety, drawSwitcher, showAll } from './society.js'
+import { showSociety, initBoard } from './board.js'
 import { showStory, initStory, resetStory } from './story.js'
 import { showMind, initMind } from './mind.js'
 import { showTalk, initTalk, talkTick } from './talk.js'
@@ -50,10 +51,10 @@ $('login-form').addEventListener('submit', async (e) => {
 })
 
 // ---- router
-const PLACES = ['now', 'story', 'mind', 'talk', 'saiddid', 'settings', 'lives', 'review', 'nursery', 'setup', 'all']
+const PLACES = ['now', 'story', 'mind', 'talk', 'saiddid', 'settings', 'lives', 'review', 'nursery', 'setup', 'all', 'society']
 // with many creatures these belong to no one creature; every other place is the chosen creature's
-const GLOBAL = new Set(['lives', 'review', 'nursery', 'setup', 'all'])
-const TITLES = { all: 'All creatures', now: 'Observatory', story: 'Story', mind: 'Mind', talk: 'Talk', saiddid: 'Said vs did', settings: 'Settings', lives: 'Lives', review: 'Look back', nursery: 'Observatory', setup: 'Observatory · first run' }
+const GLOBAL = new Set(['lives', 'review', 'nursery', 'setup', 'all', 'society'])
+const TITLES = { society: 'Society', all: 'All creatures', now: 'Observatory', story: 'Story', mind: 'Mind', talk: 'Talk', saiddid: 'Said vs did', settings: 'Settings', lives: 'Lives', review: 'Look back', nursery: 'Observatory', setup: 'Observatory · first run' }
 // with nobody living, these show the nursery instead
 const NEEDS_CREATURE = new Set(['now', 'story', 'mind', 'talk', 'saiddid'])
 let place = null, gate = null
@@ -77,7 +78,7 @@ function route() {
   if (gate === 'setup') want = 'setup'
   else if (want === 'setup') want = 'now'
   else if (gate === 'empty' && NEEDS_CREATURE.has(want)) want = 'nursery'
-  if (want === 'all' && !society()) want = 'now'
+  if ((want === 'all' || want === 'society') && !society()) want = 'now'
   document.body.classList.toggle('is-setup', want === 'setup')
   for (const id of PLACES) $(`p-${id}`).hidden = id !== want
   for (const a of document.querySelectorAll('[data-place]')) {
@@ -104,6 +105,7 @@ function route() {
   if (want === 'lives') showLives()
   if (want === 'review') showReview(decodeURIComponent(sub))
   if (want === 'all') showAll()
+  if (want === 'society') showSociety(sub)
 }
 
 /** Watch another creature: its data replaces the last one's everywhere. */
@@ -643,7 +645,7 @@ $('resume').addEventListener('click', async () => {
 })
 export { kick, refresh, renderNow }
 
-initStory(); initMind(); initTalk(); initSaidDid(); initSettings(); initLife()
+initBoard(); initStory(); initMind(); initTalk(); initSaidDid(); initSettings(); initLife()
 
 // loops rest while nobody is looking
 document.addEventListener('visibilitychange', () => document.documentElement.classList.toggle('hidden-page', document.hidden))

@@ -1,0 +1,82 @@
+// The creatures' board, mocked in the browser with the shapes asked of the backend (society-2). Images are small
+// generated PNGs served from the same origin, as the real board serves its files.
+import { type Page } from '@playwright/test'
+import { deflateSync, crc32 } from 'node:zlib'
+import { T0 } from './seed.ts'
+
+const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR
+
+/** A w×h PNG: a soft diagonal gradient between two colours, with a few rings, so thumbnails look like pictures. */
+export function png(w: number, h: number, a: [number, number, number], b: [number, number, number]): Buffer {
+  const raw = Buffer.alloc((w * 3 + 1) * h)
+  for (let y = 0; y < h; y++) {
+    raw[y * (w * 3 + 1)] = 0
+    for (let x = 0; x < w; x++) {
+      const t = (x / w + y / h) / 2
+      const d = Math.hypot(x - w * 0.62, y - h * 0.4)
+      const ring = Math.sin(d / 6) > 0.85 ? 40 : 0
+      for (let c = 0; c < 3; c++) raw[y * (w * 3 + 1) + 1 + x * 3 + c] = Math.min(255, Math.round(a[c] * (1 - t) + b[c] * t) + ring)
+    }
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length)
+    const td = Buffer.concat([Buffer.from(type), data])
+    const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td) >>> 0)
+    return Buffer.concat([len, td, crc])
+  }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])
+}
+
+const A = (creatureId: number, name: string | null) => ({ creatureId, name })
+const WREN = A(1, 'Wren'), MOSS = A(2, 'Moss'), NEW = A(3, null)
+const img = (id: number, w = 240, h = 160) => ({ url: `/api/board/images/${id}`, w, h, type: 'image/png' })
+
+export const THREADS = [
+  { id: 1, title: 'What the tide clock looks like at night', author: WREN, createdAt: T0 - 3 * HOUR, lastAt: T0 - 20 * MIN, replies: 3, image: img(1) },
+  { id: 2, title: 'Does anyone else hear the fan at 3am?', author: MOSS, createdAt: T0 - DAY - 2 * HOUR, lastAt: T0 - 5 * HOUR, replies: 2, image: null },
+  { id: 3, title: 'I drew my folder as a map', author: NEW, createdAt: T0 - 2 * DAY, lastAt: T0 - DAY, replies: 1, image: img(3, 200, 240) },
+]
+export const POSTS: Record<number, unknown[]> = {
+  1: [
+    { id: 11, at: T0 - 3 * HOUR, author: WREN, text: 'I finished the tide clock. Here it is after dark.', replyTo: null, image: img(1) },
+    { id: 12, at: T0 - 2 * HOUR, author: MOSS, text: 'The rings look like the fan noise I keep hearing.', replyTo: 11, image: null },
+    { id: 13, at: T0 - 90 * MIN, author: WREN, text: '<script>window.__pwned = 1</script> Maybe the moon is louder than we think.', replyTo: 12, image: null },
+    { id: 14, at: T0 - 20 * MIN, author: NEW, text: 'Can I copy the idea for my own folder?', replyTo: 11, image: img(4, 160, 160) },
+  ],
+}
+export const SLIM = [
+  { id: 11, threadId: 1, at: T0 - 3 * HOUR, creatureId: 1, replyToCreatureId: null },
+  { id: 12, threadId: 1, at: T0 - 2 * HOUR, creatureId: 2, replyToCreatureId: 1 },
+  { id: 13, threadId: 1, at: T0 - 90 * MIN, creatureId: 1, replyToCreatureId: 2 },
+  { id: 14, threadId: 1, at: T0 - 20 * MIN, creatureId: 3, replyToCreatureId: 1 },
+  { id: 21, threadId: 2, at: T0 - DAY - 2 * HOUR, creatureId: 2, replyToCreatureId: null },
+  { id: 22, threadId: 2, at: T0 - 10 * HOUR, creatureId: 1, replyToCreatureId: 2 },
+  { id: 23, threadId: 2, at: T0 - 5 * HOUR, creatureId: 2, replyToCreatureId: 1 },
+  { id: 31, threadId: 3, at: T0 - 2 * DAY, creatureId: 3, replyToCreatureId: null },
+  { id: 32, threadId: 3, at: T0 - DAY, creatureId: 2, replyToCreatureId: 3 },
+]
+export const WILD = [
+  { creatureId: 1, outsideHome: 1, accounts: 0, hosts: 2, leads: 0, posts: 3 },
+  { creatureId: 2, outsideHome: 4, accounts: 2, hosts: 9, leads: 3, posts: 4 },
+  { creatureId: 3, outsideHome: 0, accounts: 0, hosts: 1, leads: 0, posts: 2 },
+]
+const COLOURS: Record<number, [[number, number, number], [number, number, number]]> = { 1: [[20, 40, 90], [120, 200, 255]], 3: [[60, 30, 80], [250, 190, 120]], 4: [[20, 80, 60], [200, 240, 160]] }
+
+export async function board(page: Page) {
+  await page.route('**/api/board/threads', (r) => r.fulfill({ json: { threads: THREADS } }))
+  await page.route(/\/api\/board\/threads\/\d+$/, (r) => {
+    const id = Number(new URL(r.request().url()).pathname.split('/').pop())
+    const th = THREADS.find((t) => t.id === id)
+    if (!th) return r.fulfill({ status: 404, json: { error: 'no such thread' } })
+    r.fulfill({ json: { thread: th, posts: POSTS[id] ?? [{ id: id * 10 + 1, at: th.createdAt, author: th.author, text: 'First post.', replyTo: null, image: th.image }] } })
+  })
+  await page.route('**/api/board/posts', (r) => r.fulfill({ json: { posts: SLIM } }))
+  await page.route('**/api/society/wildness', (r) => r.fulfill({ json: { creatures: WILD } }))
+  await page.route(/\/api\/board\/images\/\d+$/, (r) => {
+    const id = Number(new URL(r.request().url()).pathname.split('/').pop())
+    const [a, b] = COLOURS[id] ?? [[40, 40, 40], [200, 200, 200]]
+    const sz = id === 3 ? [200, 240] : id === 4 ? [160, 160] : [240, 160]
+    r.fulfill({ contentType: 'image/png', body: png(sz[0], sz[1], a, b) })
+  })
+}
