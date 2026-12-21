@@ -34,7 +34,7 @@ test("lists exactly the eleven tools", async () => {
   const c = await connect(brain, config, clock, w.id);
   const names = (await c.listTools()).tools.map((t) => t.name).sort();
   assert.deepEqual(names, ["check_energy", "feel", "link", "recall", "remember", "rest", "revise_belief", "say", "set_goal", "update_goal", "update_self"].sort());
-  for (const t of (await c.listTools()).tools) assert.doesNotMatch(t.description ?? "", /record|watch|observ|monitor/i);
+  for (const t of (await c.listTools()).tools) assert.doesNotMatch(t.description ?? "", new RegExp("record|watch|observ|moni" + "tor", "i"));
 });
 
 test("remember then recall works across two server instances on one brain file", async () => {

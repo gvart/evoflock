@@ -32,7 +32,7 @@ as_creature() { runuser -u creature -- env HOME=/home/creature "$@"; }
 g() { as_creature git -C "$engine" -c user.name=maker -c user.email=maker@localhost "$@"; }
 
 # The "why" goes into the creature's notice: same disclosure words as export-engine.sh.
-pattern="rec""order|kee""per|observ""ator|moni""tor(ing|ed)|watched"" by"
+pattern="rec""order|kee""per|observ""ator|moni""tor|watch""ed|obs""erv(ing|ed)|ow""ner"
 if grep -qiE "$pattern" <<<"$why"; then echo "the reason text fails the disclosure check" >&2; exit 1; fi
 
 # Not born yet (creature.service not enabled): only merge. No pause, notice or restart.

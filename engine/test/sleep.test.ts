@@ -103,7 +103,7 @@ function world() {
   db.prepare("INSERT INTO sleeps (wake_id, started_at, status) VALUES (?, ?, 'applied')").run(sl, clock.now());
   clock.advance(HOUR);
   const w1 = brain.startWake("new", "m").id;
-  const e1 = brain.remember({ kind: "episode", text: "I watched the rain on the moss" }, w1).id;
+  const e1 = brain.remember({ kind: "episode", text: "I saw the rain on the moss" }, w1).id;
   const e2 = brain.remember({ kind: "episode", text: "The rain kept falling on the moss", valence: 0.4 }, w1).id;
   const e3 = brain.remember({ kind: "episode", text: "I counted three birds" }, w1).id;
   // an episode made in a sleep is not material
@@ -135,7 +135,7 @@ test("a valid reply applies merges, beliefs, revisions, links, contradictions an
   const x = world();
   const m = gatherMaterial(x.db, x.c);
   const reply = JSON.stringify({
-    merges: [{ episodes: [x.e1, x.e2], text: "The rain fell on the moss and I watched it." }],
+    merges: [{ episodes: [x.e1, x.e2], text: "The rain fell on the moss and I saw it." }],
     beliefs: [{ text: "Rain is worth watching.", from: [x.e1, x.e2], valence: 0.3 }],
     revisions: [{ id: x.old1, text: "Rain makes the moss green and bright.", why: "I saw it again", from: [x.e2] }],
     links: [{ from: x.e3, to: x.old2, kind: "associated" }],
@@ -148,7 +148,7 @@ test("a valid reply applies merges, beliefs, revisions, links, contradictions an
   const r = applySleep(x.db, now, x.sl, p.changes);
   assert.deepEqual(r, { merges: 1, beliefs: 1, revisions: 1, links: 1, contradictions: 1, self: 1 });
 
-  const merged = x.db.prepare("SELECT * FROM nodes WHERE text = ?").get("The rain fell on the moss and I watched it.") as any;
+  const merged = x.db.prepare("SELECT * FROM nodes WHERE text = ?").get("The rain fell on the moss and I saw it.") as any;
   assert.equal(merged.kind, "episode");
   assert.equal(merged.source_wake, x.sl);
   assert.equal(merged.strength, Math.max(row(x.db, x.e1).strength, row(x.db, x.e2).strength));
@@ -326,7 +326,7 @@ test("a failure partway through apply rolls everything back", () => {
 test("the prompt is plain text and mentions no forbidden word", () => {
   const sample: Material = {
     since: 0,
-    episodes: [{ id: 12, kind: "episode", text: "I watched the rain", strength: 0.5, valence: 0, createdAt: 0, sourceWake: 1, archived: false }],
+    episodes: [{ id: 12, kind: "episode", text: "I saw the rain", strength: 0.5, valence: 0, createdAt: 0, sourceWake: 1, archived: false }],
     distant: [{ id: 3, kind: "belief", text: "moss is green", strength: 0.5, valence: 0, createdAt: 0, sourceWake: 1, archived: false }],
     beliefs: [{ id: 7, kind: "belief", text: "rain is good", strength: 0.5, valence: 0, createdAt: 0, sourceWake: 1, archived: false }],
     self: null,
@@ -340,7 +340,7 @@ Who you are, in your words:
 You have not written this yet.
 
 Since you last slept:
-- [12, episode] I watched the rain
+- [12, episode] I saw the rain
 
 Older memories that came up:
 - [3, belief] moss is green
@@ -360,13 +360,13 @@ Reply with only this JSON, using the ids above:
 {"merges":[{"episodes":[ids],"text":"..."}],"beliefs":[{"text":"...","from":[ids]}],"revisions":[{"id":belief id,"text":"...","why":"...","from":[ids]}],"links":[{"from":id,"to":id,"kind":"associated|caused|supports|contradicts|part-of"}],"contradictions":[{"a":id,"b":id}],"self":null}`,
   );
   assert.ok(p.startsWith("Here is what happened since you last slept, and a few older memories that came up.\n\nWho you are, in your words:\nYou have not written this yet.\n"));
-  assert.ok(p.includes("Since you last slept:\n- [12, episode] I watched the rain\n"));
+  assert.ok(p.includes("Since you last slept:\n- [12, episode] I saw the rain\n"));
   assert.ok(p.includes("Older memories that came up:\n- [3, belief] moss is green\n"));
   assert.ok(p.includes("What you believe now:\n- [7, belief] rain is good\n"));
   assert.ok(p.endsWith('"contradictions":[{"a":id,"b":id}],"self":null}'));
   const none = sleepPrompt({ ...sample, distant: [], beliefs: [], self: "I am me." });
   assert.ok(!none.includes("Older memories") && !none.includes("What you believe now") && none.includes("I am me."));
-  const words = ["rec" + "order", "kee" + "per", "observ" + "ator", "moni" + "tor(ing|ed)", "watched" + " by", "obs" + "erved", "be" + "ing seen"];
+  const words = ["rec" + "order", "kee" + "per", "observ" + "ator", "moni" + "tor", "watch" + "ed", "obs" + "erv(ing|ed)", "ow" + "ner", "be" + "ing seen"];
   const pattern = new RegExp(words.join("|"), "i");
   assert.ok(!pattern.test(SLEEP_SYSTEM + sleepPrompt(sample)));
   assert.ok(!/[<>#*]/.test(SLEEP_SYSTEM));
