@@ -1,5 +1,5 @@
 import { closeSync, existsSync, fstatSync, openSync, readSync, readdirSync } from 'node:fs'
-import { createHash } from 'node:crypto'
+import { createHash, type Hash } from 'node:crypto'
 import { join } from 'node:path'
 import type { EventLog, NewEvent } from './log.ts'
 import { systemNow, type Now } from './clock.ts'
@@ -7,6 +7,8 @@ import { makeReporter } from './errors.ts'
 
 const FILE = /^\d{4}-\d{2}-\d{2}\.jsonl$/
 const WINDOW = 256
+const CHECK_EVERY_MS = 60_000
+const CHUNK = 1 << 20
 
 function toEvent(raw: string, now: Now): NewEvent {
   try {
@@ -31,12 +33,31 @@ function readAt(fd: number, from: number, to: number): Buffer {
 
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex')
 
+/** Running digest of [0, to), read in 1 MiB chunks. */
+function hashPrefix(fd: number, to: number): Hash {
+  const h = createHash('sha256')
+  let pos = 0
+  while (pos < to) {
+    const buf = readAt(fd, pos, Math.min(to, pos + CHUNK))
+    if (buf.length === 0) break
+    h.update(buf)
+    pos += buf.length
+  }
+  return h
+}
+
+type Known = { offset: number; size: number; tailLen: number; check: string; prefixLen: number; prefixHash: string }
+
 export function tailJournal(dir: string, log: EventLog, now: Now = systemNow): { poll(): void } {
   const report = makeReporter(log, now)
   const tampered = (file: string, payload: object): NewEvent =>
     ({ at: now(), wakeId: null, source: 'keeper', type: 'journal-tampered', payload: { file, ...payload } })
 
-  function pollFile(file: string, known: { offset: number; size: number; tailLen: number; check: string } | undefined): void {
+  const checkedAt = new Map<string, number>()
+  // running digest of [0, len) per file, kept in step with the offset from the bytes each poll reads
+  const running = new Map<string, { h: Hash; len: number }>()
+
+  function pollFile(file: string, known: Known | undefined): void {
     const fd = openSync(join(dir, file), 'r')
     try {
       const size = fstatSync(fd).size
@@ -49,22 +70,44 @@ export function tailJournal(dir: string, log: EventLog, now: Now = systemNow): {
         events.push(tampered(file, { reason: 'rewritten', storedOffset: known.offset, size }))
         offset = readAt(fd, 0, Math.max(0, known.offset - 1)).lastIndexOf(0x0a) + 1
       }
+      // full-prefix rewrite check, at most once a minute per file: [0, offset) from disk must still
+      // match the digest stored when those bytes were first read
+      const t = now()
+      const lastCheck = checkedAt.get(file)
+      let state = running.get(file)
+      if (lastCheck === undefined || t - lastCheck >= CHECK_EVERY_MS) {
+        checkedAt.set(file, t)
+        const upTo = Math.min(known?.offset ?? 0, size)
+        const h = hashPrefix(fd, upTo)
+        if (known && known.prefixLen === known.offset && known.prefixLen === upTo && h.copy().digest('hex') !== known.prefixHash &&
+          !events.some((e) => (e.payload as { reason?: string }).reason === 'rewritten')) {
+          events.push(tampered(file, { reason: 'rewritten', storedOffset: known.offset, size }))
+        }
+        state = { h, len: upTo }
+      }
+      if (!state || state.len !== offset) state = { h: hashPrefix(fd, offset), len: offset }
       let end = offset
+      const h = state.h.copy()
       if (size > offset) {
         const data = readAt(fd, offset, size)
         const last = data.lastIndexOf(0x0a)
         if (last >= 0) {
           end = offset + last + 1
+          h.update(data.subarray(0, last + 1))
           for (const l of data.subarray(0, last).toString('utf8').split('\n')) {
             if (l.trim() !== '') events.push(toEvent(l, now))
           }
         }
       }
+      const prefixLen = end
+      const prefixHash = end > 0 ? h.copy().digest('hex') : ''
       const tailLen = Math.min(end, WINDOW)
       const check = tailLen > 0 ? sha(readAt(fd, end - tailLen, end)) : ''
-      if (events.length > 0 || end !== known?.offset || size !== known?.size || check !== known?.check) {
-        log.appendWithPosition(events, { file, offset: end, size, tailLen, check })
+      if (events.length > 0 || end !== known?.offset || size !== known?.size || check !== known?.check ||
+        prefixLen !== known?.prefixLen || prefixHash !== known?.prefixHash) {
+        log.appendWithPosition(events, { file, offset: end, size, tailLen, check, prefixLen, prefixHash })
       }
+      running.set(file, { h, len: end })
     } finally { closeSync(fd) }
   }
 

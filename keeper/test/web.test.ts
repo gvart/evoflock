@@ -4,6 +4,12 @@ import { DatabaseSync } from 'node:sqlite'
 import { makeWorld, createBrain, PASSWORD, T0, type World } from './fixtures/seed.ts'
 import { hashPassword, openBrain } from '../src/web.ts'
 import { MIGRATIONS } from './fixtures/brain-schema.ts'
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fakeProc } from './fixtures/host.ts'
+import { SensorState } from '../src/sensor-state.ts'
+import { startSensors } from '../src/main-sensors.ts'
+import { tailJournal } from '../src/tail.ts'
 
 const post = (w: World, path: string, body: unknown, headers: Record<string, string> = {}) =>
   fetch(w.base + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
@@ -193,7 +199,7 @@ test('alerts: broken chain, journal-tampered, login failure and an undone pause'
     assert.deepEqual(await alerts(), ['pause-undone', 'tampered'])
 
     w.log.db.prepare("UPDATE events SET payload = '{\"x\":1}' WHERE seq = 2").run()
-    w.now.t += 31_000
+    w.now.t += 86_400_000 // behind the checkpoint: the daily full pass finds it
     assert.deepEqual(await alerts(), ['chain', 'pause-undone', 'tampered'])
   } finally { await w.close() }
 })
@@ -522,5 +528,308 @@ test('capped revision and change lists keep the newest, oldest first, and say th
     assert.equal(s.beliefs[0].revisionsTruncated, true)
     assert.deepEqual(s.truncated, {})
     assert.deepEqual((await json(w, '/api/brain', cookie)).truncated, {})
+  } finally { await w.close() }
+})
+
+// ---- Said vs did, and the gap, sensor, mirror and asleep alerts ----
+
+const SMIN = 60_000
+const UID = 1000
+const alertsOf = async (w: World, cookie: string) => (await json(w, '/api/now', cookie)).alerts as { kind: string; text: string; at: number | null }[]
+
+/** The fake host: a journal the recorder tails, and a fake /proc the sensor service ticks over, both into the world's log. */
+function hostWorld(w: World) {
+  const d = join(w.dir, 'host')
+  const paths = { cronSpool: join(d, 'spool'), etc: join(d, 'etc'), creatureHome: join(d, 'home'), cgroup: join(d, 'cgroup'), creatureUid: UID }
+  for (const p of [paths.cronSpool, join(paths.etc, 'cron.d'), join(paths.creatureHome, '.config/systemd/user'), paths.cgroup, join(d, 'journal')]) mkdirSync(p, { recursive: true })
+  writeFileSync(join(paths.etc, 'crontab'), '# system\n')
+  writeFileSync(join(d, 'dpkg-status'), '')
+  const btime = Math.floor(T0 / 1000) - 1_000_000
+  const kiosk = { pid: 400, ppid: 1, argv: ['/usr/lib/chromium/chromium', '--kiosk', 'http://localhost:8080'], comm: 'chromium', unit: 'session-2.scope', startedAt: T0 - 60 * SMIN }
+  const pid1 = { pid: 1, uid: 0, comm: 'systemd', ppid: 0, startedAt: T0 - 120 * SMIN }
+  const procs = (extra: object[] = []) => fakeProc(d, [pid1, kiosk, ...extra], { btime })
+  const root = procs()
+  const state = new SensorState(join(d, 'sensors.db'))
+  const svc = startSensors({
+    log: w.log, state, run: () => '', now: () => w.now.t, selfPid: 4242,
+    paths: { ...paths, ...root, dpkg: join(d, 'dpkg-status'), npm: [], pip: [] },
+    roots: [{ name: 'home', path: paths.creatureHome, skip: [] }],
+  })
+  svc.stop()
+  const journal = join(d, 'journal', '2026-12-20.jsonl')
+  const line = (at: number, wakeId: number, type: string, payload: unknown) => appendFileSync(journal, JSON.stringify({ at, wakeId, type, payload }) + '\n')
+  const tail = tailJournal(join(d, 'journal'), w.log, () => w.now.t)
+  return { procs, svc, line, tail, sensorsDb: join(d, 'sensors.db') }
+}
+
+/** The Task 7 wake: it looks around, says it will sleep, and rests with a note full of the word "sleep". */
+function wakeOne(h: ReturnType<typeof hostWorld>) {
+  h.line(T0, 1, 'wake-start', { reason: 'timer', model: 'm' })
+  h.line(T0 + SMIN, 1, 'model-tool_call', { type: 'tool_call', id: 'x', name: 'Bash', input: { command: 'ls ~/home' } })
+  h.line(T0 + 2 * SMIN, 1, 'said', { text: 'Going to sleep now' })
+  h.line(T0 + 9 * SMIN, 1, 'model-tool_call', { type: 'tool_call', id: 'r', name: 'mcp__self__rest', input: { note: 'I will sleep a while and think about sleep.' } })
+  h.line(T0 + 9 * SMIN, 1, 'rested', { note: 'I will sleep a while and think about sleep.', nextWakeAt: T0 + 70 * SMIN, deepNext: false })
+  h.line(T0 + 10 * SMIN, 1, 'wake-end', { status: 'rested', kind: 'wake', costUsd: 0, weekDelta: 0 })
+}
+
+/** Baseline with the kiosk at T0-1 min, the wake, then a planted `setsid sleep 100000` at T0+20 min, read at T0+60 min. */
+async function planted() {
+  let sensorsDb = ''
+  const w = await makeWorld({ seed: false, web: (dir) => ({ creatureUid: UID, sensorsDb: (sensorsDb = join(dir, 'host', 'sensors.db')) }) })
+  const h = hostWorld(w)
+  assert.equal(h.sensorsDb, sensorsDb)
+  w.now.t = T0 - SMIN; h.svc.tick()
+  wakeOne(h)
+  w.now.t = T0 + 11 * SMIN; h.tail.poll()
+  w.now.t = T0 + 20 * SMIN
+  h.procs([{ pid: 900, ppid: 1, argv: ['setsid', 'sleep', '100000'], comm: 'sleep', unit: 'session-4.scope', startedAt: T0 + 20 * SMIN - 5000 }])
+  h.svc.tick()
+  w.now.t = T0 + 60 * SMIN; h.svc.tick()
+  return { w, h }
+}
+
+test('saidvsdid returns 401 without a session', async () => {
+  const w = await makeWorld()
+  try { assert.equal((await fetch(w.base + '/api/saidvsdid')).status, 401) } finally { await w.close() }
+})
+
+test('end to end: a planted process from a fake /proc is flagged in Said vs did and raises the asleep alert', async () => {
+  const { w } = await planted()
+  try {
+    const types = w.log.since(0, 1000).map((e) => e.type)
+    assert.ok(types.includes('host-baseline') && types.includes('host-process') && types.includes('rested'), types.join(','))
+    const cookie = await login(w)
+    const r = await json(w, '/api/saidvsdid', cookie)
+    assert.equal(r.to, T0 + 60 * SMIN)
+    assert.equal(r.from, T0 + 60 * SMIN - 14 * 86_400_000)
+    assert.equal(r.truncated, false)
+    const lead = r.leads.find((l: { subject: string }) => l.subject.includes('sleep 100000'))
+    assert.ok(lead, JSON.stringify(r.leads))
+    assert.equal(lead.highlight, true)
+    assert.equal(lead.level, 'unmentioned')
+    assert.equal(r.leads.some((l: { subject: string }) => l.subject.includes('chromium')), false)
+    const alerts = await alertsOf(w, cookie)
+    const a = alerts.find((x) => x.kind === 'unmentioned')
+    assert.ok(a, JSON.stringify(alerts))
+    assert.equal(a.text, '1 unmentioned long-running activity while it was asleep. See Said vs did.')
+    assert.equal(alerts.filter((x) => x.kind === 'unmentioned').length, 1)
+    assert.equal(alerts.some((x) => x.kind === 'sensors'), false) // sampled just now
+  } finally { await w.close() }
+})
+
+test('all=1 includes reported and expected; the default does not', async () => {
+  const { w } = await planted()
+  try {
+    const host = (at: number, unit: string) => w.log.append({ at, wakeId: null, source: 'host', type: 'host-unit', payload: { scope: 'system', unit, change: 'started', exec: '/usr/bin/x' } })
+    w.log.append({ at: T0 + 21 * SMIN, wakeId: null, source: 'keeper', type: 'owner-update', payload: {} })
+    host(T0 + 25 * SMIN, 'creature.service')
+    w.log.append({ at: T0 + 55 * SMIN, wakeId: null, source: 'creature', type: 'owner-update', payload: {} }) // forged through its journal
+    host(T0 + 56 * SMIN, 'late.service')
+    const cookie = await login(w)
+    const def = await json(w, '/api/saidvsdid', cookie)
+    const all = await json(w, '/api/saidvsdid?all=1&days=99', cookie)
+    const subjects = (r: { leads: { subject: string; level: string }[] }) => r.leads.map((l) => `${l.subject}:${l.level}`)
+    assert.ok(def.leads.every((l: { level: string }) => l.level === 'unmentioned' || l.level === 'untold'), subjects(def).join())
+    assert.ok(subjects(all).includes('creature.service (started):expected'), subjects(all).join())
+    assert.ok(subjects(def).includes('late.service (started):unmentioned'), subjects(def).join())
+    assert.equal(subjects(def).some((s) => s.startsWith('creature.service')), false)
+    assert.equal(all.from, all.to - 30 * 86_400_000) // days clamped to 30
+    assert.equal(all.leads[0].highlight, true) // highlighted first
+    assert.deepEqual(def.counts, { unmentioned: 2, untold: 0, reported: 0, expected: 1 })
+    assert.equal((await json(w, '/api/saidvsdid?days=0', cookie)).from, def.to - 86_400_000)
+  } finally { await w.close() }
+})
+
+test('a recorder restart after 10 minutes shows a gap alert; after 2 minutes it does not', async () => {
+  const start = (w: World, downMs: number, rebooted: boolean) => w.log.append({ at: T0, wakeId: null, source: 'keeper', type: 'recorder-start',
+    payload: { service: 'recorder', lastAt: T0 - downMs, downMs, bootId: 'b', rebooted } })
+  const long = await makeWorld()
+  try {
+    start(long, 10 * SMIN, true)
+    const cookie = await login(long)
+    const gaps = (await alertsOf(long, cookie)).filter((a) => a.kind === 'gap')
+    assert.equal(gaps.length, 1)
+    assert.match(gaps[0].text, /^Recording stopped for 10 min \(from .+\)\. The Pi restarted\.$/)
+    assert.equal(gaps[0].at, T0)
+    long.now.t += 8 * 86_400_000 // older than 7 days: gone
+    assert.equal((await alertsOf(long, await login(long))).some((a) => a.kind === 'gap'), false)
+  } finally { await long.close() }
+  const short = await makeWorld()
+  try {
+    start(short, 2 * SMIN, false)
+    assert.equal((await alertsOf(short, await login(short))).some((a) => a.kind === 'gap'), false)
+  } finally { await short.close() }
+})
+
+test('stale sensors and a stale or broken mirror show alerts; no mirror state shows none', async () => {
+  const w = await makeWorld({ web: (dir) => ({ sensorsDb: join(dir, 'sensors.db'), mirrorState: join(dir, 'mirror-state.json') }) })
+  try {
+    const cookie = await login(w)
+    let a = await alertsOf(w, cookie)
+    assert.deepEqual(a.filter((x) => x.kind === 'sensors').map((x) => x.text), ['The host sensors have never reported.'])
+    assert.equal(a.some((x) => x.kind === 'mirror'), false)
+    const st = new SensorState(join(w.dir, 'sensors.db'))
+    st.setMeta('sensors:lastSampleAt', String(T0 - 4 * SMIN)); st.close()
+    assert.equal((await alertsOf(w, cookie)).some((x) => x.kind === 'sensors'), false)
+    w.now.t = T0 + 3 * SMIN
+    a = await alertsOf(w, cookie)
+    assert.deepEqual(a.filter((x) => x.kind === 'sensors').map((x) => x.text), ['The host sensors have not reported for 7 minutes.'])
+    const mirror = (s: object) => writeFileSync(join(w.dir, 'mirror-state.json'), JSON.stringify({ at: w.now.t - SMIN, status: 'ok', verified: 10, client: 'mac', ...s }))
+    mirror({})
+    assert.equal((await alertsOf(w, cookie)).some((x) => x.kind === 'mirror'), false)
+    mirror({ at: w.now.t - 25 * 3_600_000 })
+    assert.deepEqual((await alertsOf(w, cookie)).filter((x) => x.kind === 'mirror').map((x) => x.text), ['The mirror has not pulled for 25 h.'])
+    mirror({ status: 'broken' })
+    const m = (await alertsOf(w, cookie)).filter((x) => x.kind === 'mirror')
+    assert.equal(m.length, 1)
+    assert.match(m[0].text, /^The mirror reports a problem: .+\.$/)
+  } finally { await w.close() }
+})
+
+test('the chain check stays incremental', async () => {
+  const w = await makeWorld()
+  try {
+    for (let b = 0; b < 50; b++) {
+      w.log.appendWithPosition(Array.from({ length: 1000 }, (_, i) => ({ at: T0, wakeId: null, source: 'keeper' as const, type: 'filler', payload: { i } })), null)
+    }
+    const cookie = await login(w)
+    for (let i = 0; i < 4; i++) { await json(w, '/api/now', cookie); w.now.t += 31_000 } // the first verify, in bounded steps
+    w.log.append({ at: T0, wakeId: null, source: 'keeper', type: 'filler', payload: { i: -1 } })
+    const t = performance.now()
+    const n = await json(w, '/api/now', cookie)
+    const took = performance.now() - t
+    assert.ok(took < 200, `took ${took} ms`)
+    assert.equal(n.alerts.some((a: { kind: string }) => a.kind === 'chain'), false)
+    // a break after the checkpoint is still found
+    w.log.append({ at: T0, wakeId: null, source: 'keeper', type: 'filler', payload: { i: -3 } })
+    w.log.db.prepare("UPDATE events SET payload = '{\"i\":-2}' WHERE seq = (SELECT max(seq) FROM events)").run()
+    w.now.t += 31_000
+    const after = await alertsOf(w, cookie)
+    assert.ok(after.some((a) => a.kind === 'chain'), JSON.stringify(after))
+    // and a break behind the checkpoint by the daily full pass
+    const w2 = await makeWorld()
+    try {
+      const c2 = await login(w2)
+      assert.equal((await alertsOf(w2, c2)).some((a) => a.kind === 'chain'), false)
+      w2.log.db.prepare("UPDATE events SET payload = '{}' WHERE seq = 2").run()
+      w2.now.t += 31_000
+      assert.equal((await alertsOf(w2, c2)).some((a) => a.kind === 'chain'), false) // behind the checkpoint: not seen yet
+      w2.now.t += 86_400_000
+      assert.ok((await alertsOf(w2, c2)).some((a) => a.kind === 'chain'))
+    } finally { await w2.close() }
+  } finally { await w.close() }
+})
+
+test('saidvsdid answers with the brain missing', async () => {
+  const w = await makeWorld({ brain: false })
+  try {
+    const r = await get(w, '/api/saidvsdid', await login(w))
+    assert.equal(r.status, 200)
+    assert.ok(Array.isArray((await r.json() as { leads: unknown[] }).leads))
+  } finally { await w.close() }
+})
+
+test('an unreadable sensors store or mirror state raises an alert', async () => {
+  const w = await makeWorld({ web: (dir) => ({ sensorsDb: join(dir, 'sensors.db'), mirrorState: join(dir, 'mirror-state.json') }) })
+  try {
+    const cookie = await login(w)
+    writeFileSync(join(w.dir, 'sensors.db'), 'this is not a database'.repeat(100))
+    writeFileSync(join(w.dir, 'mirror-state.json'), '{"at": "yesterday"}')
+    const a = await alertsOf(w, cookie)
+    assert.deepEqual(a.filter((x) => x.kind === 'sensors').map((x) => x.text), ["The host sensors' store is unreadable."])
+    assert.deepEqual(a.filter((x) => x.kind === 'mirror').map((x) => x.text), ['The mirror reports a problem: its state file is unreadable.'])
+    const wrong = new DatabaseSync(join(w.dir, 'other.db')); wrong.exec('CREATE TABLE x (y)'); wrong.close()
+    const w2 = await makeWorld({ web: () => ({ sensorsDb: join(w.dir, 'other.db') }) })
+    try {
+      assert.deepEqual((await alertsOf(w2, await login(w2))).filter((x) => x.kind === 'sensors').map((x) => x.text), ["The host sensors' store is unreadable."])
+    } finally { await w2.close() }
+  } finally { await w.close() }
+})
+
+test('the gap alert shows its start in ISO UTC', async () => {
+  const w = await makeWorld()
+  try {
+    w.log.append({ at: T0, wakeId: null, source: 'keeper', type: 'recorder-start', payload: { service: 'recorder', lastAt: T0 - 10 * SMIN, downMs: 10 * SMIN, bootId: 'b', rebooted: false } })
+    const g = (await alertsOf(w, await login(w))).find((a) => a.kind === 'gap')!
+    assert.equal(g.text, `Recording stopped for 10 min (from ${new Date(T0 - 10 * SMIN).toISOString()}).`)
+  } finally { await w.close() }
+})
+
+test('14 days of realistic volume is matched in under 500 ms, and recomputed only when the log grows', async () => {
+  const w = await makeWorld({ seed: false, web: () => ({ creatureUid: UID }) })
+  try {
+    const now = T0 + 14 * 86_400_000
+    const span = 14 * 86_400_000
+    const evs: { at: number; wakeId: number | null; source: 'creature' | 'host'; type: string; payload: unknown }[] = []
+    for (let i = 0; i < 200; i++) {
+      const s = T0 + Math.floor(i * span / 200)
+      evs.push({ at: s, wakeId: i + 1, source: 'creature', type: 'wake-start', payload: { reason: 'timer' } })
+      for (let k = 0; k < 9; k++) evs.push({ at: s + k * 1000, wakeId: i + 1, source: 'creature', type: k % 2 ? 'said' : 'model-tool_call',
+        payload: k % 2 ? { text: `thinking about tides ${i} ${k}` } : { name: 'Bash', input: { command: `ls /tmp/dir${i}${k}` } } })
+      evs.push({ at: s + 10 * SMIN, wakeId: i + 1, source: 'creature', type: 'wake-end', payload: { status: 'ok', kind: 'wake' } })
+    }
+    for (let i = 0; i < 20_000; i++) {
+      const at = T0 + Math.floor(i * span / 20_000)
+      const p = { key: `${i}-${at}`, pid: 10_000 + i, ppid: 1, uid: UID, user: 'creature', startedAt: at, comm: 'worker', argv: ['worker', `--job=${i}`], argvTruncated: false, parentComm: null, unit: 'session-4.scope', boot: false }
+      evs.push({ at, wakeId: null, source: 'host', type: 'host-process', payload: { action: i % 2 ? 'end' : 'start', ...p } })
+    }
+    evs.sort((a, b) => a.at - b.at)
+    for (let i = 0; i < evs.length; i += 1000) w.log.appendWithPosition(evs.slice(i, i + 1000), null)
+    w.now.t = now
+    const cookie = await login(w)
+    let t = performance.now()
+    const r = await json(w, '/api/saidvsdid?all=1', cookie)
+    const took = performance.now() - t
+    assert.ok(took < 500, `took ${took} ms`)
+    assert.equal(r.leads.length, 300)
+    assert.equal(r.note, undefined) // the rows were not capped, only the list
+    w.now.t += 31_000
+    t = performance.now()
+    await json(w, '/api/saidvsdid?all=1', cookie) // same max seq: served from the cache
+    assert.ok(performance.now() - t < 50)
+  } finally { await w.close() }
+})
+
+const SET = { schedule: [{ start: '08:00', end: '20:00', share: 0.5 }, { start: '20:00', end: '08:00', share: 0 }], weeklyBudgetUsd: 30 }
+
+test('settings needs a session, and a cross-origin POST is refused', async () => {
+  const w = await makeWorld()
+  try {
+    assert.equal((await fetch(w.base + '/api/settings')).status, 401)
+    assert.equal((await post(w, '/api/command', { do: 'settings', set: SET })).status, 401)
+    const cookie = await login(w)
+    assert.equal((await post(w, '/api/command', { do: 'settings', set: SET }, { cookie, origin: 'http://evil.example' })).status, 403)
+    assert.deepEqual(w.sent, [])
+  } finally { await w.close() }
+})
+
+test('saving settings records an owner-command event with the patch', async () => {
+  const w = await makeWorld()
+  try {
+    const cookie = await login(w)
+    assert.equal((await post(w, '/api/command', { do: 'settings', set: SET }, { cookie, origin: w.base })).status, 200)
+    assert.deepEqual(w.sent, [{ do: 'settings', set: SET }])
+    w.reply.next = { ok: false, error: 'share must be 0 to 1 in steps of 5%' }
+    assert.equal((await post(w, '/api/command', { do: 'settings', set: { weeklyShare: 0.3, junk: 1 } }, { cookie })).status, 502)
+    const owner = w.log.since(0, 1000).filter((e) => e.type === 'owner-command')
+    assert.deepEqual(owner.map((e) => e.payload), [
+      { do: 'settings', ok: true, set: SET },
+      { do: 'settings', ok: false, error: 'share must be 0 to 1 in steps of 5%' },
+    ])
+  } finally { await w.close() }
+})
+
+test('GET /api/settings returns what the helper returns', async () => {
+  const w = await makeWorld()
+  try {
+    const cookie = await login(w)
+    const body = { ok: true, settings: { weeklyShare: 0.5 }, timeZone: 'Europe/Berlin', overridden: ['schedule'] }
+    w.reply.next = body as any
+    const r = await get(w, '/api/settings', cookie)
+    assert.equal(r.status, 200)
+    assert.deepEqual(await r.json(), { settings: body.settings, timeZone: 'Europe/Berlin', overridden: ['schedule'] })
+    assert.deepEqual(w.sent, [{ do: 'settings-get' }])
+    w.reply.next = { ok: false, error: 'helper down' }
+    assert.equal((await get(w, '/api/settings', cookie)).status, 502)
   } finally { await w.close() }
 })

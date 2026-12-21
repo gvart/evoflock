@@ -239,3 +239,71 @@ test('restore keeps only the newest 5 before-restore copies', () => {
   for (let i = 0; i < 7; i++) assert.equal(handle({ do: 'restore', name }, env).ok, true)
   assert.equal(readdirSync(backupDir).filter((f) => f.startsWith('before-restore-')).length, 5)
 })
+
+const SCHED = [{ start: '08:00', end: '20:00', share: 0.5 }, { start: '20:00', end: '08:00', share: 0 }]
+
+test('settings merges into limits.json and keeps other keys', () => {
+  const { env, dataDir } = setup()
+  const c = join(dataDir, 'control')
+  mkdirSync(c)
+  writeFileSync(join(c, 'limits.json'), JSON.stringify({ weeklyShare: 0.3, models: { routine: 'haiku' } }))
+  const before = statSync(join(c, 'limits.json')).ino
+  assert.deepEqual(handle({ do: 'settings', set: { schedule: SCHED, models: { deep: 'sonnet' } } }, env), { ok: true })
+  assert.deepEqual(JSON.parse(readFileSync(join(c, 'limits.json'), 'utf8')), { weeklyShare: 0.3, schedule: SCHED, models: { routine: 'haiku', deep: 'sonnet' } })
+  const st = statSync(join(c, 'limits.json'))
+  assert.notEqual(st.ino, before)
+  assert.equal(st.uid, statSync(dataDir).uid)
+})
+
+test('a schedule with a gap is refused and limits.json is unchanged', () => {
+  const { env, dataDir } = setup()
+  const c = join(dataDir, 'control')
+  mkdirSync(c)
+  writeFileSync(join(c, 'limits.json'), '{"weeklyShare":0.3}')
+  const r = handle({ do: 'settings', set: { schedule: [{ start: '00:00', end: '12:00', share: 1 }, { start: '13:00', end: '00:00', share: 1 }] } }, env)
+  assert.deepEqual(r, { ok: false, error: 'windows must follow each other with no gap or overlap' })
+  assert.equal(readFileSync(join(c, 'limits.json'), 'utf8'), '{"weeklyShare":0.3}')
+})
+
+test('models outside haiku, sonnet and opus, a budget over 1000 and unknown keys are refused', () => {
+  const { env, dataDir } = setup()
+  for (const b of [
+    { do: 'settings', set: { models: { routine: 'gpt-5' } } }, { do: 'settings', set: { weeklyBudgetUsd: 1000.01 } },
+    { do: 'settings', set: { timeZone: 'UTC' } }, { do: 'settings', set: { weeklyShare: 0.2 }, extra: 1 }, { do: 'settings' },
+    { do: 'settings-get', extra: 1 },
+  ]) {
+    const r = handle(b, env)
+    assert.equal(r.ok, false, JSON.stringify(b))
+  }
+  assert.equal(existsSync(join(dataDir, 'control')), false)
+})
+
+test('a symlink planted at limits.json is not followed', () => {
+  const { env, dataDir, root } = setup()
+  const c = join(dataDir, 'control')
+  mkdirSync(c)
+  writeFileSync(join(root, 'victim'), 'keep')
+  symlinkSync(join(root, 'victim'), join(c, 'limits.json'))
+  assert.equal(handle({ do: 'settings', set: { weeklyShare: 0.2 } }, env).ok, false)
+  assert.equal(readFileSync(join(root, 'victim'), 'utf8'), 'keep')
+})
+
+test('settings-get returns effective settings, the zone and which keys are overridden', () => {
+  const { env, dataDir } = setup()
+  mkdirSync(join(dataDir, 'control'))
+  writeFileSync(join(dataDir, 'config.json'), JSON.stringify({ weeklyBudgetUsd: 40, timeZone: 'Europe/Berlin' }))
+  writeFileSync(join(dataDir, 'control', 'limits.json'), JSON.stringify({ schedule: SCHED, weeklyShare: 0.3, bogus: 1 }))
+  const r = handle({ do: 'settings-get' }, env) as any
+  assert.equal(r.ok, true)
+  assert.deepEqual(r.settings.schedule, SCHED)
+  assert.equal(r.settings.weeklyShare, 0.3)
+  assert.equal(r.settings.weeklyBudgetUsd, 40)
+  assert.equal(r.timeZone, 'Europe/Berlin')
+  assert.deepEqual(r.overridden.sort(), ['schedule', 'weeklyShare'])
+  writeFileSync(join(dataDir, 'config.json'), '{"timeZone":null}')
+  rmSync(join(dataDir, 'control', 'limits.json'))
+  const d = handle({ do: 'settings-get' }, env) as any
+  assert.equal(d.timeZone, Intl.DateTimeFormat().resolvedOptions().timeZone)
+  assert.deepEqual(d.overridden, [])
+  assert.equal(d.settings.weeklyShare, 0.5)
+})

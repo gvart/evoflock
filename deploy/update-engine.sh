@@ -52,6 +52,16 @@ else
   echo "creature.service is not enabled (not born yet): merging only"
 fi
 
+# Recorded in the keeper's log before merging. The stage copy is used when /opt/keeper does not
+# have note.ts yet (the first push that brings it).
+note_ts=/opt/keeper/src/note.ts
+[[ -f $note_ts ]] || note_ts=$(dirname "$(realpath "$0")")/../keeper/src/note.ts
+if [[ -f $note_ts ]]; then
+  runuser -u keeper -- env KEEPER_DATA=/var/lib/keeper node "$note_ts" owner-update "${why:-engine update}"
+else
+  echo "note.ts not found; no owner-update recorded" >&2
+fi
+
 cp "$bundle" /tmp/engine-update.bundle && chmod 0644 /tmp/engine-update.bundle
 before=$(g rev-parse HEAD)
 g fetch -q /tmp/engine-update.bundle main:refs/maker/main

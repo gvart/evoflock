@@ -9,7 +9,8 @@ import type { ModelAdapter, ModelEvent, WakeRequest } from "./adapter/types.ts";
 import type { Body } from "./hardware.ts";
 import { describeBody } from "./hardware.ts";
 import type { FaceState } from "./face/server.ts";
-import { energyLevel, mayWake, parseUsage, weekDelta } from "./energy.ts";
+import { energyLevel, fiveDelta, mayWake, parseUsage, weekDelta } from "./energy.ts";
+import { activeWindow } from "./schedule.ts";
 import type { EnergyState, Usage } from "./energy.ts";
 import { BIRTH } from "./birth.ts";
 import { SYSTEM, buildPrompt } from "./context.ts";
@@ -141,6 +142,8 @@ export class Life {
       return this.decide("cant-think");
     }
     if (now < this.limitUntil) return this.decide("limit", "out of usage", this.limitUntil);
+    const win = activeWindow(c.schedule, now, c.timeZone);
+    if (win.share === 0 && !wakeNow) return this.decide("waiting", "window", win.endsAt);
 
     const last = brain.lastWakes(1)[0];
     let reason: string | null = null;
@@ -153,11 +156,16 @@ export class Life {
     if (!reason) return this.decide("asleep", "", last?.nextWakeAt ?? null);
     if (reason === "alarm" || reason === "recovery") {
       // a waiting notice is read in a wake first
-      if (!fs.existsSync(path.join(ctl, "notice.json")) && this.sleepDue(now, c)) return this.sleep(c);
+      if (!fs.existsSync(path.join(ctl, "notice.json")) && this.sleepDue(now, c)) {
+        // while the window refuses, a due sleep waits for it, unless it is already overdue
+        const may = mayWake(this.energyState(now, c), c);
+        if (!may.ok && may.why === "window" && !this.sleepOverdue(now, c)) return this.decide("waiting", "sleep: window", may.retryAt);
+        return this.sleep(c);
+      }
       if (last?.kind === "sleep" && last.status !== "interrupted") reason = "after sleep";
     }
 
-    const es = this.energyState(now);
+    const es = this.energyState(now, c);
     const may = mayWake(es, c, { force: reason === "wake-now" });
     if (!may.ok) return this.decide("waiting", `${reason}: ${may.why}`, may.retryAt);
 
@@ -226,12 +234,17 @@ export class Life {
     }
   }
 
+  private sleepOverdue(now: number, c: Config): boolean {
+    const start = this.d.brain.lastSleep()?.startedAt ?? this.d.brain.firstWakeAt();
+    return start !== null && now - start >= c.sleepLatestMs;
+  }
+
   private sleepDueNow(now: number, c: Config): boolean {
     const { brain } = this.d;
     const ls = brain.lastSleep();
     const first = brain.firstWakeAt();
     return sleepDue(
-      { now, lastSleepAt: ls?.startedAt ?? null, firstWakeAt: first, wakesSinceSleep: brain.wakesSince(ls?.startedAt ?? 0, "wake"), energy: energyLevel(this.energyState(now), c) },
+      { now, lastSleepAt: ls?.startedAt ?? null, firstWakeAt: first, wakesSinceSleep: brain.wakesSince(ls?.startedAt ?? 0, "wake"), energy: energyLevel(this.energyState(now, c), c) },
       c,
     );
   }
@@ -252,7 +265,7 @@ export class Life {
       } catch (e) {
         journal.write("sleep-error", w.id, { error: e instanceof Error ? e.message : String(e) });
       }
-      const es = this.energyState(now);
+      const es = this.energyState(now, c);
       const energy = energyLevel(es, c);
       if (!mayWake(es, c).ok) {
         this.closeSleep(w.id, energy, null, { status: "skipped" }, "rested", 0, 0);
@@ -441,12 +454,16 @@ export class Life {
     const delta = weekDelta(readings, lastKnown);
     const latest = readings.filter((u): u is NonNullable<Usage> => u !== null).at(-1) ?? null;
     let ownWeek = num(brain.state("ownWeek"));
+    let ownFive = num(brain.state("ownFive"));
     if (latest) {
       if (lastKnown && lastKnown.week.resetsAt !== latest.week.resetsAt) ownWeek = 0;
+      if (lastKnown && lastKnown.fiveHour.resetsAt !== latest.fiveHour.resetsAt) ownFive = 0;
       brain.setState("usage", JSON.stringify(latest));
-    }
+    } else if (lastKnown && lastKnown.fiveHour.resetsAt <= this.d.clock.now()) ownFive = 0;
     ownWeek += delta;
+    ownFive += fiveDelta(readings, lastKnown);
     brain.setState("ownWeek", String(ownWeek));
+    brain.setState("ownFive", String(ownFive));
     return { delta, latest };
   }
 
@@ -575,9 +592,17 @@ export class Life {
     }
   }
 
-  private energyState(now: number): EnergyState {
+  private energyState(now: number, c: Config): EnergyState {
     const { brain } = this.d;
-    return { usage: readUsage(brain.state("usage")), ownWeek: num(brain.state("ownWeek")), ownCostUsd: num(brain.state("ownCostUsd")), now };
+    const usage = readUsage(brain.state("usage"));
+    return {
+      usage,
+      ownWeek: num(brain.state("ownWeek")),
+      ownFive: num(brain.state("ownFive")),
+      window: activeWindow(c.schedule, now, c.timeZone),
+      ownCostUsd: num(brain.state("ownCostUsd")),
+      now,
+    };
   }
 
   private decide(decision: string, reason = "", until: number | null = null): void {
@@ -594,7 +619,7 @@ export class Life {
     this.d.onState({
       activity,
       mood: brain.mood(),
-      energy: energyLevel(this.energyState(now), c) / 100,
+      energy: energyLevel(this.energyState(now, c), c) / 100,
       doing,
       saying,
       nextWakeAt: activity === "awake" ? null : (brain.lastWakes(1)[0]?.nextWakeAt ?? null),

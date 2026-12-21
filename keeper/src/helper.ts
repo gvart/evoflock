@@ -6,13 +6,15 @@ import { pathToFileURL } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { utcStamp } from './clock.ts'
 import { readAs, removeAs, resolveOwner, writeAs, type Owner } from './creature-fs.ts'
+import { checkPatch, effectiveWith, Invalid, type Settings } from './settings.ts'
 
 export type Command =
   | { do: 'pause' } | { do: 'resume' } | { do: 'wake-now' } | { do: 'message'; text: string }
   | { do: 'limits'; weeklyShare?: number; fiveHourReserve?: number; weeklyReserve?: number }
   | { do: 'backup' } | { do: 'restore'; name: string }
+  | { do: 'settings'; set: Partial<Settings> } | { do: 'settings-get' }
 export type HelperEnv = { dataDir: string; backupDir: string; service(action: 'stop' | 'start'): void; isEnabled(): boolean; clock: () => number; owner?: Owner }
-export type Result = { ok: boolean; error?: string; note?: string }
+export type Result = { ok: boolean; error?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[] }
 
 const KEEP = 14
 const KEEP_BEFORE_RESTORE = 5
@@ -21,7 +23,6 @@ const MAX_REQUEST = 16 * 1024
 const BACKUP_NAME = /^brain-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.db$/
 const LIMIT_KEYS = ['weeklyShare', 'fiveHourReserve', 'weeklyReserve'] as const
 
-class Invalid extends Error {}
 
 function parse(cmd: unknown): Command {
   if (typeof cmd !== 'object' || cmd === null || Array.isArray(cmd)) throw new Invalid('command must be an object')
@@ -32,7 +33,7 @@ function parse(cmd: unknown): Command {
     if (extra.length) throw new Invalid(`unexpected fields: ${extra.join(', ')}`)
   }
   switch (o.do) {
-    case 'pause': case 'resume': case 'wake-now': case 'backup':
+    case 'pause': case 'resume': case 'wake-now': case 'backup': case 'settings-get':
       only([]); return { do: o.do }
     case 'message':
       only(['text'])
@@ -53,6 +54,9 @@ function parse(cmd: unknown): Command {
       }
       return { do: 'limits', ...out }
     }
+    case 'settings':
+      only(['set'])
+      return { do: 'settings', set: checkPatch(o.set) }
     default: throw new Invalid('unknown command')
   }
 }
@@ -145,12 +149,35 @@ function restore(env: HelperEnv, owner: Owner, name: string): string | undefined
 
 function limits(env: HelperEnv, owner: Owner, patch: Record<string, number>): void {
   const path = join(env.dataDir, 'control', 'limits.json')
-  let current: Record<string, unknown> = {}
+  writeAs(owner, env.dataDir, path, JSON.stringify({ ...readObject(owner, env, path), ...patch }))
+}
+
+function readObject(owner: Owner, env: HelperEnv, path: string): Record<string, unknown> {
   try {
     const parsed: unknown = JSON.parse(readAs(owner, env.dataDir, path))
-    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) current = parsed as Record<string, unknown>
-  } catch { /* missing or unreadable: start fresh */ }
-  writeAs(owner, env.dataDir, path, JSON.stringify({ ...current, ...patch }))
+    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) return parsed as Record<string, unknown>
+  } catch { /* missing or unreadable */ }
+  return {}
+}
+
+function settings(env: HelperEnv, owner: Owner, set: Partial<Settings>): void {
+  const path = join(env.dataDir, 'control', 'limits.json')
+  const current = readObject(owner, env, path)
+  const old = current.models
+  const models = set.models && typeof old === 'object' && old !== null && !Array.isArray(old) ? { ...old, ...set.models } : set.models
+  writeAs(owner, env.dataDir, path, JSON.stringify({ ...current, ...set, ...(models ? { models } : {}) }))
+}
+
+function validZone(z: unknown): z is string {
+  if (typeof z !== 'string' || z.length === 0) return false
+  try { new Intl.DateTimeFormat('en', { timeZone: z }); return true } catch { return false }
+}
+
+function settingsGet(env: HelperEnv, owner: Owner): Result {
+  const config = readObject(owner, env, join(env.dataDir, 'config.json'))
+  const { settings, overridden } = effectiveWith(config, readObject(owner, env, join(env.dataDir, 'control', 'limits.json')))
+  const timeZone = validZone(config.timeZone) ? config.timeZone : Intl.DateTimeFormat().resolvedOptions().timeZone
+  return { ok: true, settings, timeZone, overridden }
 }
 
 export function handle(cmd: unknown, env: HelperEnv): Result {
@@ -169,6 +196,8 @@ export function handle(cmd: unknown, env: HelperEnv): Result {
       case 'limits': { const { do: _do, ...patch } = c; limits(env, owner, patch as Record<string, number>); break }
       case 'backup': backup(env); break
       case 'restore': note = restore(env, owner, c.name); break
+      case 'settings': settings(env, owner, c.set); break
+      case 'settings-get': return settingsGet(env, owner)
     }
     return note ? { ok: true, note } : { ok: true }
   } catch (err) {

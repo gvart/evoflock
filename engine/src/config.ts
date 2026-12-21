@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DEFAULT_SCHEDULE, validSchedule } from "./schedule.ts";
+import type { WindowSpec } from "./schedule.ts";
 
 export type Config = {
   dataDir: string;
@@ -30,6 +32,7 @@ export type Config = {
   nightStartHour: number;
   nightEndHour: number;
   timeZone: string | null;
+  schedule: WindowSpec[];
 };
 
 const MIN = 60_000;
@@ -87,6 +90,7 @@ export function loadConfig(dataDir: string, _env: NodeJS.ProcessEnv): Config {
     nightStartHour: 22,
     nightEndHour: 6,
     timeZone: null,
+    schedule: DEFAULT_SCHEDULE,
   };
   // later layers override earlier ones; each field is validated on its own
   // fiveHourReserve / weeklyReserve are USE thresholds: no wake when total use exceeds them
@@ -115,6 +119,8 @@ export function loadConfig(dataDir: string, _env: NodeJS.ProcessEnv): Config {
       if (isNum(l[k], 0, 23) && Number.isInteger(l[k])) c[k] = l[k];
     }
     if (isStr(l.timeZone) && validZone(l.timeZone)) c.timeZone = l.timeZone;
+    // a schedule is taken whole or not at all
+    if (validSchedule(l.schedule) === null) c.schedule = (l.schedule as WindowSpec[]).map((w) => ({ start: w.start, end: w.end, share: w.share }));
     if (isNum(l.weeklyBudgetUsd, 0, Number.MAX_SAFE_INTEGER)) c.weeklyBudgetUsd = l.weeklyBudgetUsd;
     const m = l.models;
     if (m && typeof m === "object" && !Array.isArray(m)) {

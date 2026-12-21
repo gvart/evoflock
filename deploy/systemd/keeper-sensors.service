@@ -1,0 +1,48 @@
+[Unit]
+Description=Keeper sensors (read-only host sensing: processes, units, cron, ports, files, packages)
+After=local-fs.target
+Before=creature.service
+
+[Service]
+Type=simple
+User=keeper
+Group=keeper
+EnvironmentFile=/etc/keeper.env
+ExecStart=/usr/bin/node /opt/keeper/src/main-sensors.ts
+Restart=always
+RestartSec=5
+
+# Read any file, write none: one ambient capability, nothing else in the bounding set.
+AmbientCapabilities=CAP_DAC_READ_SEARCH
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+# Everything is read-only except the keeper's own data dir; nothing is written in the creature's home or engine.
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/keeper
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+# 0027, not 0077: it also writes events.db, whose -wal and -shm the mirror account reads by group.
+UMask=0027
+# Netlink for ss and unix sockets for systemctl only; no IP sockets.
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+IPAddressDeny=any
+
+Nice=10
+IOSchedulingClass=idle
+CPUQuota=20%
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

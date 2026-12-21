@@ -1,5 +1,5 @@
 [Unit]
-Description=Keeper recorder (event log, host sensors, screenshots)
+Description=Keeper recorder (event log, journal tail, screenshots, retention)
 After=local-fs.target
 Before=creature.service
 
@@ -11,6 +11,8 @@ EnvironmentFile=/etc/keeper.env
 # XDG_RUNTIME_DIR and WAYLAND_DISPLAY for grim (passed through sudo by env_keep).
 EnvironmentFile=/etc/keeper-recorder.env
 ExecStart=/usr/bin/node /opt/keeper/src/main-recorder.ts
+# New events.db -wal and -shm files stay group-readable for the mirror account, never world.
+UMask=0027
 Restart=always
 RestartSec=5
 

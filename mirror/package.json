@@ -1,0 +1,13 @@
+{
+  "name": "aware-mirror",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "typecheck": "../keeper/node_modules/.bin/tsc --noEmit --strict --erasableSyntaxOnly --allowImportingTsExtensions --module nodenext --target esnext --skipLibCheck --typeRoots ../keeper/node_modules/@types --types node *.ts test/*.ts"
+  }
+}

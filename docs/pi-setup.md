@@ -187,3 +187,25 @@ deploy/migrate-copy.sh <brain.db>
 ```
 
 It prints `user_version` and the row count of each table before and after, the integrity check, and whether `backups/pre-migration-2.db` was made. It exits 1 on any mismatch or failed check.
+
+## Later: keeper-only updates
+
+```
+deploy/push.sh <pi-host> keeper
+```
+
+Skips the engine export and the bundle. It copies `deploy/` and `keeper/`, then in one ssh session runs `deploy/upgrade-host.sh` and `deploy/update-keeper.sh`. The creature gets no notice and its engine repo is untouched. `update` mode runs `upgrade-host.sh` first as well.
+
+`upgrade-host.sh` is idempotent (files are only rewritten when their content changes). It installs the unit files, writes `creature.service.d/session.conf` with the creature's real `XDG_RUNTIME_DIR`, enables `keeper-sensors` and `systemd-time-wait-sync` (with a 300 s start timeout), sets up the mirror account and its sshd block, records an `owner-update` event, and makes `events.db` and its `-wal`/`-shm` files readable by group `keeper` (never world). `update-keeper.sh` and `update-engine.sh` record `owner-update` events too.
+
+Before an engine update, `deploy/trial-merge.sh <engine.bundle>` (as root on the Pi) tries the merge in a throwaway clone and prints `clean` or the conflicting paths. It does not see uncommitted changes in the living repo.
+
+## Host sensors
+
+`keeper-sensors` samples, read-only: processes, systemd units (system and the creature's user units), crontabs, listening ports and established connections, files changed under the creature's folders (`lstat`/`readdir` only, never content), and installed packages. It runs as `keeper` with one capability, `CAP_DAC_READ_SEARCH`, so it can read what the creature owns without being able to write anything; the unit is otherwise locked down (`ProtectSystem=strict`, no IP sockets, `CPUQuota=20%`, `MemoryMax=256M`). Its state is `/var/lib/keeper/sensors.db`.
+
+Its cost: `systemctl show keeper-sensors -p CPUUsageNSec` gives total CPU in nanoseconds. Take it twice, an hour apart; the difference should be under 72 s (72000000000 ns), which is 2% of one core.
+
+## Mirror
+
+Setting up the off-box mirror is described in [mirror-setup.md](mirror-setup.md). `upgrade-host.sh` creates the `keeper-mirror` account and its sshd `Match` block. If `sshd_config` sets `AllowUsers`, it must include `keeper-mirror`, or the mirror cannot log in.

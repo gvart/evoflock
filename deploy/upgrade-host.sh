@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Brings the Pi's host setup up to this stage. Run as root on the Pi, from the folder push.sh
+# copied over (install.sh and push.sh call it):
+#
+#   sudo bash <stage>/deploy/upgrade-host.sh <stage>
+#
+# Idempotent: files are only rewritten when their content changes, users and folders are only
+# created when missing, and the mirror's authorized_keys is never overwritten.
+set -euo pipefail
+
+[[ $EUID -eq 0 ]] || { echo "run as root (sudo)" >&2; exit 1; }
+[[ $# -eq 1 ]] || { echo "usage: $0 <stage>" >&2; exit 2; }
+stage=$(realpath "$1")
+[[ -d "$stage/deploy/systemd" && -f "$stage/keeper/src/note.ts" ]] || { echo "missing $stage/deploy/systemd or $stage/keeper/src/note.ts" >&2; exit 1; }
+id keeper >/dev/null 2>&1 || { echo "user keeper is missing; run install.sh" >&2; exit 1; }
+id creature >/dev/null 2>&1 || { echo "user creature is missing; run install.sh" >&2; exit 1; }
+
+say() { printf '\n== %s\n' "$*"; }
+changed=0
+put() { # mode owner:group path, content on stdin; writes only when the content or mode differs
+  local tmp; tmp=$(mktemp); cat > "$tmp"
+  if [[ -f $3 ]] && cmp -s "$tmp" "$3" && [[ $(stat -c '%a %U:%G' "$3") == "${1#0} $2" ]]; then
+    rm -f "$tmp"; return 1
+  fi
+  install -m "$1" -o "${2%:*}" -g "${2#*:}" "$tmp" "$3"; rm -f "$tmp"
+  echo "wrote $3"; changed=1
+}
+
+# The creature must never read the keeper's data through the group.
+if [[ " $(id -nG creature) " == *' keeper '* ]]; then
+  echo "creature is in group keeper; remove it (gpasswd -d creature keeper) and run again" >&2; exit 1
+fi
+
+say "units"
+for u in creature keeper-recorder keeper-helper keeper-web keeper-sensors; do
+  put 0644 root:root "/etc/systemd/system/$u.service" < "$stage/deploy/systemd/$u.service" || true
+done
+# The session folder of the desktop user, by its real uid (%U in a system unit would be root's).
+install -d -m 0755 /etc/systemd/system/creature.service.d
+put 0644 root:root /etc/systemd/system/creature.service.d/session.conf <<EOF || true
+[Service]
+Environment=XDG_RUNTIME_DIR=/run/user/$(id -u creature)
+EOF
+
+say "time sync wait"
+install -d -m 0755 /etc/systemd/system/systemd-time-wait-sync.service.d
+put 0644 root:root /etc/systemd/system/systemd-time-wait-sync.service.d/timeout.conf <<EOF || true
+[Service]
+TimeoutStartSec=300
+EOF
+if (( changed )); then systemctl daemon-reload; fi
+systemctl enable keeper-sensors systemd-time-wait-sync
+
+say "mirror account"
+id keeper-mirror >/dev/null 2>&1 \
+  || useradd --system --no-create-home --home-dir /nonexistent --shell /bin/sh --gid keeper keeper-mirror
+install -d -m 0755 -o root -g root /etc/keeper-mirror
+[[ -e /etc/keeper-mirror/authorized_keys ]] || install -m 0644 -o root -g root /dev/null /etc/keeper-mirror/authorized_keys
+install -d -m 2770 -o keeper -g keeper /var/lib/keeper/mirror
+put 0755 root:root /usr/local/sbin/keeper-mirror-send <<'EOF' || true
+#!/bin/sh
+KEEPER_DATA=/var/lib/keeper exec /usr/bin/node /opt/keeper/src/mirror-send.ts
+EOF
+
+say "sshd"
+# PermitUserEnvironment is not allowed inside Match; its global default (no) applies.
+conf=/etc/ssh/sshd_config.d/50-keeper-mirror.conf
+install -d -m 0755 /etc/ssh/sshd_config.d
+if put 0644 root:root "$conf" <<'EOF'
+Match User keeper-mirror
+  AuthorizedKeysFile /etc/keeper-mirror/authorized_keys
+  ForceCommand /usr/local/sbin/keeper-mirror-send
+  AuthenticationMethods publickey
+  PermitTTY no
+  AllowTcpForwarding no
+  AllowAgentForwarding no
+  X11Forwarding no
+  PermitTunnel no
+EOF
+then
+  if ! sshd -t; then rm -f "$conf"; echo "sshd -t failed; removed $conf" >&2; exit 1; fi
+  systemctl reload ssh
+fi
+
+say "note"
+runuser -u keeper -- env KEEPER_DATA=/var/lib/keeper node "$stage/keeper/src/note.ts" owner-update "host upgrade"
+
+say "event log access"
+# After the note, so a fresh events.db exists. The mirror account (group keeper) reads it, and
+# a read-only WAL reader needs to read the -wal and -shm files too. The group never gets write access, and nothing here is world-readable.
+db=/var/lib/keeper/events.db
+chgrp keeper "$db"; chmod 0640 "$db"
+for f in "$db-wal" "$db-shm"; do
+  if [[ -e $f ]]; then chgrp keeper "$f"; chmod g+r,g-w,o-rwx "$f"; fi
+done
+echo "host upgraded"

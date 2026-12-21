@@ -1,5 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
-import { createBrain, makeWorld, PASSWORD, T0, type World } from './fixtures/seed.ts'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { createBrain, CREATURE_UID, makeWorld, PASSWORD, seedLeads, T0, type World } from './fixtures/seed.ts'
 
 async function open(page: Page, w: World): Promise<void> {
   await page.goto(w.base)
@@ -137,7 +139,7 @@ test('a broken hash chain, login failure or undone pause shows an alert', async 
     append(w, 'resumed', {}) // something other than the owner resumed it
     await expect(page.locator('#alerts .alert[data-kind="pause-undone"]')).toBeVisible()
     w.log.db.prepare("UPDATE events SET payload = '{}' WHERE seq = 1").run()
-    w.now.t += 31_000
+    w.now.t += 86_400_000 // behind the checkpoint: the daily full pass finds it
     await page.reload()
     await expect(page.locator('#alerts .alert[data-kind="chain"]')).toBeVisible()
   } finally { await w.close() }
@@ -175,7 +177,7 @@ test('Brain shows memories and links; search narrows them; the time slider hides
     await open(page, w)
     await tab(page, 'brain')
     await expect(page.locator('#graph circle')).toHaveCount(6)
-    await expect(page.locator('#graph line')).toHaveCount(5)
+    await expect(page.locator('#graph path.link')).toHaveCount(5)
     await expect(page.locator('#brain-list button')).toHaveCount(6)
     await expect(page.locator('#graph circle.archived')).toHaveCount(1)
     await expect(page.locator('#graph circle.k-belief')).toHaveCount(1)
@@ -301,7 +303,7 @@ test('a 300-memory brain lays out quickly at phone size and stays responsive', a
     await tab(page, 'brain')
     await expect(page.locator('#graph circle')).toHaveCount(300)
     expect(Date.now() - t).toBeLessThan(3000)
-    await expect(page.locator('#graph line[stroke-dasharray]').first()).toBeAttached()
+    await expect(page.locator('#graph path.link[stroke-dasharray]').first()).toBeAttached()
     const ms = await page.evaluate(async () => {
       const url = '/graph.js' // a browser path, not a module the compiler can see
       const { layout } = await import(url)
@@ -382,5 +384,441 @@ test('a failed origin request shows a short error', async ({ page }) => {
     await page.route('**/api/brain/nodes/*/origin', (r) => r.abort())
     await page.click('#origin-btn')
     await expect(page.locator('#origin')).toContainText('Could not load where this came from.')
+  } finally { await w.close() }
+})
+
+// ---- the living look and Settings
+const ZONE = 'Europe/Berlin'
+const TIPS: Record<string, string> = {
+  'tip-schedule': `Splits each day into parts. In each part Wren may use at most the share you set of every five-hour usage window. At 0% it stays asleep and spends nothing; messages wait until that part ends. Drag the handles to move the boundaries. Times are in ${ZONE}.`,
+  'tip-win-share': 'How much of each five-hour usage window Wren itself may use during this part of the day. 100% adds no extra limit. The reserves below still apply. Wake now ignores this.',
+  'tip-share': "The most of your weekly allowance Wren may use in total. Its spending is also paced, so it cannot get more than about one day's worth ahead of the week.",
+  'tip-five': 'Wren does not wake while total use of the current five-hour window, yours and its together, is above this. Keeps room for your own work.',
+  'tip-week': 'Wren does not wake while total use of the week, yours and its together, is above this.',
+  'tip-budget': "Only used when the usage numbers are not available. Wren's own estimated spending over the last 7 days is then kept under this amount.",
+  'tip-routine': 'The model Wren thinks with in ordinary wakes and in its sleep. Larger models use more of your allowance per wake.',
+  'tip-deep': 'The model Wren uses for a wake after it asked to think deeply, if its energy is 50 or more. Larger models use more of your allowance.',
+  'tip-night': 'Wren falls into its long sleep, where it sorts its memories, only between these hours, unless it has been up for 28 hours. In a part of the day set to 0% the sleep waits until that part ends.',
+}
+const legend = (page: Page) => page.locator('#ring-legend li')
+/** Clicks the ring's arc at a time of day: a stroke's bounding box centre is not on the stroke. */
+async function clickAt(page: Page, hhmm: string): Promise<void> {
+  const box = (await page.locator('#ring').boundingBox())!
+  const [h, m] = hhmm.split(':').map(Number)
+  const a = ((h * 60 + m) / 1440) * 2 * Math.PI - Math.PI / 2
+  const r = (112 / 300) * box.width
+  await page.mouse.click(box.x + box.width / 2 + r * Math.cos(a), box.y + box.height / 2 + r * Math.sin(a))
+}
+async function openSettings(page: Page, w: World): Promise<void> {
+  await open(page, w)
+  await tab(page, 'settings')
+  await expect(legend(page)).toHaveCount(2)
+}
+/** Real touches through the DevTools protocol, so the page sees pointer events of type "touch". */
+async function touchDrag(page: Page, from: { x: number; y: number }, path: { x: number; y: number }[]): Promise<void> {
+  const cdp = await page.context().newCDPSession(page)
+  const pt = (p: { x: number; y: number }) => [{ x: p.x, y: p.y, id: 1 }]
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(from) })
+  for (const p of path) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(p) })
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+}
+
+test('the page takes its tint from the mood', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await open(page, w)
+    await expect(page.locator('body')).toHaveAttribute('data-mood', 'bright')
+    const db = w.brain()
+    db.prepare("INSERT INTO mood (at, label, intensity, valence, arousal) VALUES (?, 'uneasy', 0.5, -0.6, 0.8)").run(T0)
+    db.close()
+    append(w, 'decision', { decision: 'asleep', reason: '' })
+    await expect(page.locator('body')).toHaveAttribute('data-mood', 'tense')
+  } finally { await w.close() }
+})
+
+test('the ring shows the saved schedule and saving sends only what changed', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await openSettings(page, w)
+    await expect(legend(page).first()).toHaveText('09:00–18:00 · 20%')
+    await expect(legend(page).nth(1)).toHaveText('18:00–09:00 · 100%')
+    await expect(page.locator('#set-share')).toHaveValue('50')
+    await expect(page.locator('#set-routine')).toHaveValue('sonnet')
+    await expect(page.locator('[data-badge="schedule"]')).toBeVisible()
+    await expect(page.locator('[data-badge="weeklyShare"]')).toBeHidden()
+    const h = page.locator('#ring circle.handle[aria-valuetext="18:00"]')
+    await h.focus()
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowRight')
+    await expect(page.locator('#ring circle.handle[aria-valuetext="18:30"]')).toBeFocused()
+    await expect(legend(page).first()).toHaveText('09:00–18:30 · 20%')
+    await page.click('#settings-save')
+    await expect.poll(() => w.sent).toEqual([{ do: 'settings', set: { schedule: [{ start: '09:00', end: '18:30', share: 0.2 }, { start: '18:30', end: '09:00', share: 1 }] } }])
+    await expect(page.locator('#settings-status')).toHaveText('Saved. Wren follows it within a minute.')
+    // a second save with nothing changed sends nothing
+    await page.click('#settings-save')
+    await expect(page.locator('#settings-status')).toHaveText('Nothing changed.')
+    // a field and one model
+    await page.fill('#set-share', '40')
+    await page.selectOption('#set-deep', 'sonnet')
+    await page.click('#settings-save')
+    await expect.poll(() => w.sent.length).toBe(2)
+    expect(w.sent[1]).toEqual({ do: 'settings', set: { weeklyShare: 0.4, models: { deep: 'sonnet' } } })
+    await expect(page.locator('[data-badge="weeklyShare"]')).toBeVisible()
+  } finally { await w.close() }
+})
+
+test('ring handles drag by touch at 390x844 and stop at their neighbour', async ({ browser }) => {
+  const w = await makeWorld({ settings: true })
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  const page = await ctx.newPage()
+  try {
+    await openSettings(page, w)
+    await page.locator('#ring').scrollIntoViewIfNeeded()
+    expect(await page.evaluate(() => document.documentElement.scrollHeight > innerHeight)).toBe(true) // so a scroll would show
+    const y0 = await page.evaluate(() => scrollY)
+    const box = (await page.locator('#ring').boundingBox())!
+    const handle = (await page.locator('#ring circle.handle[aria-valuetext="09:00"]').boundingBox())!
+    const cx = box.x + box.width / 2, cy = box.y + box.height / 2
+    const r = Math.hypot(handle.x + handle.width / 2 - cx, handle.y + handle.height / 2 - cy)
+    const at = (min: number) => { const a = (min / 1440) * 2 * Math.PI - Math.PI / 2; return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) } }
+    const path = []
+    for (let m = 9 * 60 + 20; m <= 20 * 60; m += 20) path.push(at(m)) // clockwise from 09:00 to 20:00, past 18:00
+    await touchDrag(page, at(9 * 60), path)
+    await expect(page.locator('#ring circle.handle[aria-valuetext="17:45"]')).toHaveCount(1)
+    await expect(legend(page).first()).toHaveText('17:45–18:00 · 20%')
+    expect(await page.evaluate(() => scrollY)).toBe(y0)
+  } finally { await ctx.close(); await w.close() }
+})
+
+test('split, share and merge edit the selected window', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await openSettings(page, w)
+    await page.locator('#ring').scrollIntoViewIfNeeded()
+    await clickAt(page, '20:00')
+    await expect(page.locator('#win-share')).toHaveValue('100')
+    await clickAt(page, '13:30')
+    await expect(page.locator('#win-share')).toHaveValue('20')
+    await page.click('#win-split')
+    await expect(legend(page)).toHaveCount(3)
+    await expect(legend(page).nth(0)).toHaveText('09:00–13:30 · 20%')
+    await expect(legend(page).nth(1)).toHaveText('13:30–18:00 · 20%')
+    await clickAt(page, '15:45')
+    await page.locator('#win-share').fill('0')
+    await expect(legend(page).nth(1)).toHaveText('13:30–18:00 · 0%')
+    await expect(page.locator('#ring path.arc[data-win="1"]')).toHaveClass(/zero/)
+    await clickAt(page, '11:15')
+    await page.click('#win-merge')
+    await expect(legend(page)).toHaveCount(2)
+    await expect(legend(page).nth(0)).toHaveText('09:00–18:00 · 20%')
+    await page.click('#win-merge')
+    await expect(legend(page)).toHaveCount(1)
+    await expect(legend(page).nth(0)).toHaveText('09:00–09:00 · 20%')
+    await expect(page.locator('#win-merge')).toBeHidden()
+    await expect(page.locator('#win-split')).toBeVisible()
+  } finally { await w.close() }
+})
+
+test('a refused schedule shows the helper\'s reason', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await openSettings(page, w)
+    w.reply.next = { ok: false, error: 'windows must cover all 24 hours' }
+    await page.fill('#set-five', '60')
+    await page.click('#settings-save')
+    await expect(page.locator('#settings-status')).toContainText('windows must cover all 24 hours')
+  } finally { await w.close() }
+})
+
+test('tooltips open on tap and close on Escape or a second tap', async ({ browser }) => {
+  const w = await makeWorld({ settings: true })
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  const page = await ctx.newPage()
+  try {
+    await openSettings(page, w)
+    const a = page.locator('button.tip[aria-controls="tip-share"]')
+    const b = page.locator('button.tip[aria-controls="tip-five"]')
+    await a.tap()
+    await expect(page.locator('#tip-share')).toBeVisible()
+    await expect(a).toHaveAttribute('aria-expanded', 'true')
+    await b.tap()
+    await expect(page.locator('#tip-five')).toBeVisible()
+    await expect(page.locator('#tip-share')).toBeHidden()
+    await expect(page.locator('[role="tooltip"]:visible')).toHaveCount(1)
+    await b.tap()
+    await expect(page.locator('#tip-five')).toBeHidden()
+    await a.tap()
+    await expect(page.locator('#tip-share')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('#tip-share')).toBeHidden()
+    await a.tap()
+    await page.locator('#tab-settings h2', { hasText: 'Spending' }).tap() // a tap outside
+    await expect(page.locator('#tip-share')).toBeHidden()
+    const box = (await a.boundingBox())!
+    expect(box.width).toBeGreaterThanOrEqual(32); expect(box.height).toBeGreaterThanOrEqual(32)
+  } finally { await ctx.close(); await w.close() }
+})
+
+test('every tooltip has its copy', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await openSettings(page, w)
+    for (const [id, text] of Object.entries(TIPS)) await expect(page.locator(`#${id}`)).toHaveText(text)
+    await expect(page.locator('#tip-night-end')).toHaveText(TIPS['tip-night'])
+    // hover shows a tip on desktop
+    await page.locator('button.tip[aria-controls="tip-budget"]').hover()
+    await expect(page.locator('#tip-budget')).toBeVisible()
+  } finally { await w.close() }
+})
+
+test('with reduced motion nothing animates', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await open(page, w)
+    for (const name of ['now', 'brain', 'settings']) {
+      await tab(page, name)
+      await page.waitForTimeout(300)
+      expect(await page.evaluate(() => document.getAnimations().length), name).toBe(0)
+    }
+  } finally { await w.close() }
+})
+
+test('animations pause while the page is hidden', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await open(page, w)
+    await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBeGreaterThan(0)
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await expect(page.locator('html')).toHaveClass(/paused/)
+    // loops pause; a short transition (the 2 s mood fade) may finish on its own
+    expect(await page.evaluate(() => document.getAnimations().filter((a) => a instanceof CSSAnimation).every((a) => a.playState !== 'running'))).toBe(true)
+  } finally { await w.close() }
+})
+
+test('the page requests nothing off the Pi', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  const urls: string[] = []
+  page.on('request', (r) => urls.push(r.url()))
+  try {
+    await open(page, w)
+    for (const name of ['now', 'timeline', 'brain', 'self', 'talk', 'controls', 'settings']) { await tab(page, name); await page.waitForTimeout(150) }
+    expect(urls.length).toBeGreaterThan(5)
+    for (const u of urls) expect(u.startsWith(w.base + '/'), u).toBe(true)
+  } finally { await w.close() }
+})
+
+test('Settings works at 390x844 without sideways scrolling', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await openSettings(page, w)
+    await noSideways(page, 'settings')
+    for (const t of await page.locator('button.tip').all()) { await t.click(); await noSideways(page, 'settings tip') }
+    await page.locator('#ring').scrollIntoViewIfNeeded()
+    await clickAt(page, '12:00')
+    await noSideways(page, 'settings selected')
+  } finally { await w.close() }
+})
+
+// ---- fix round 1
+test('on a phone the tab row fades at its edge and keeps the selected pill in view', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await open(page, w)
+    expect(await page.locator('.tabs').evaluate((t) => getComputedStyle(t).maskImage || getComputedStyle(t).webkitMaskImage)).toContain('gradient')
+    await tab(page, 'settings')
+    await expect(page.locator('.tabs button[data-tab="settings"]')).toBeInViewport({ ratio: 1 })
+    await tab(page, 'now')
+    await expect(page.locator('.tabs button[data-tab="now"]')).toBeInViewport({ ratio: 1 })
+  } finally { await w.close() }
+})
+
+test('on a phone the save bar covers nothing', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await openSettings(page, w)
+    for (const id of ['win-share', 'win-split', 'win-merge', 'set-share', 'set-night-end']) {
+      const el = page.locator(`#${id}`)
+      await el.scrollIntoViewIfNeeded()
+      const hit = await el.evaluate((e) => { const r = e.getBoundingClientRect(); const h = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!h && (h === e || e.contains(h)) })
+      expect(hit, id).toBe(true)
+    }
+  } finally { await w.close() }
+})
+
+test('the glow pools hold still and cards stay cheap: only breathing loops', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await open(page, w)
+    for (const p of ['::before', '::after']) expect(await page.evaluate((x) => getComputedStyle(document.body, x).animationName, p)).toBe('none')
+    const loops = await page.evaluate(() => document.getAnimations().filter((a) => a instanceof CSSAnimation && (a.effect as KeyframeEffect).getTiming().iterations === Infinity).map((a) => (a as CSSAnimation).animationName))
+    for (const n of loops) expect(['breathe', 'breathe-wide', 'drift']).toContain(n)
+    // breathing animates transform and opacity only
+    const props = await page.evaluate(() => document.getAnimations().filter((a) => a instanceof CSSAnimation && (a as CSSAnimation).animationName.startsWith('breathe'))
+      .flatMap((a) => (a.effect as KeyframeEffect).getKeyframes().flatMap((k) => Object.keys(k).filter((x) => !['offset', 'easing', 'composite', 'computedOffset'].includes(x)))))
+    for (const p of props) expect(['transform', 'opacity']).toContain(p)
+  } finally { await w.close() }
+})
+
+test('tip buttons describe themselves, look tappable and sit on the label line', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await openSettings(page, w)
+    for (const b of await page.locator('button.tip').all()) await expect(b).toHaveAttribute('aria-describedby', (await b.getAttribute('aria-controls'))!)
+    const t = page.locator('button.tip[aria-controls="tip-share"]')
+    expect(await t.evaluate((e) => getComputedStyle(e).borderTopColor)).not.toBe('rgba(0, 0, 0, 0)')
+    const lb = (await page.locator('label[for="set-share"]').boundingBox())!, tb = (await t.boundingBox())!
+    expect(Math.abs((lb.y + lb.height / 2) - (tb.y + tb.height / 2))).toBeLessThanOrEqual(2)
+  } finally { await w.close() }
+})
+
+test('ring handles take Home, End and Page keys and announce their real range', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await openSettings(page, w)
+    const h = page.locator('#ring circle.handle').nth(1) // 18:00, between 09:00 and 09:00 round the dial
+    await expect(h).toHaveAttribute('aria-valuemin', String(9 * 60 + 15))
+    await expect(h).toHaveAttribute('aria-valuemax', String(8 * 60 + 45))
+    await h.focus()
+    await page.keyboard.press('PageUp'); await expect(h).toHaveAttribute('aria-valuetext', '19:00')
+    await page.keyboard.press('PageDown'); await expect(h).toHaveAttribute('aria-valuetext', '18:00')
+    await page.keyboard.press('Home'); await expect(h).toHaveAttribute('aria-valuetext', '09:15')
+    await page.keyboard.press('End'); await expect(h).toHaveAttribute('aria-valuetext', '08:45')
+  } finally { await w.close() }
+})
+
+test('unsaved settings survive leaving the tab, and equal numbers are not changes', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await openSettings(page, w)
+    await page.fill('#set-share', '50.0')
+    await page.click('#settings-save')
+    await expect(page.locator('#settings-status')).toHaveText('Nothing changed.')
+    await page.fill('#set-five', '55')
+    await tab(page, 'now'); await tab(page, 'settings')
+    await expect(page.locator('#set-five')).toHaveValue('55')
+    await page.click('#settings-save')
+    await expect.poll(() => w.sent).toEqual([{ do: 'settings', set: { fiveHourReserve: 0.55 } }])
+  } finally { await w.close() }
+})
+
+// ---- Said vs did
+
+const SHOTS = '../.superpowers/sdd/2026-12-21-stage-3-seen-through/shots'
+const leadWorld = async (extra: string[][] = []) => {
+  const w = await makeWorld({ seed: false, web: () => ({ creatureUid: CREATURE_UID }) })
+  seedLeads(w, extra)
+  return w
+}
+
+test('Said vs did highlights the planted process with its reasons', async ({ page }) => {
+  const w = await leadWorld()
+  try {
+    await open(page, w)
+    await tab(page, 'saidvsdid')
+    await expect(page.locator('#tab-saidvsdid > p.note').first()).toHaveText('Host activity beside what it ran and said. Matching uses simple rules, so these are leads, not verdicts.')
+    await expect(page.locator('#svd-leads')).toHaveAttribute('aria-pressed', 'true')
+    const lead = page.locator('#svd-list article.lead.highlight')
+    await expect(lead).toHaveCount(1)
+    await expect(lead).toContainText('sleep 100000')
+    await expect(lead).toContainText('Not mentioned anywhere')
+    await expect(lead).toContainText('while asleep')
+    await expect(lead).toContainText('still running')
+    await expect(lead).toContainText('long-running')
+    await expect(lead.locator('ul.why li', { hasText: 'No command it ran in the 7 days before mentions "sleep 100000".' })).toHaveCount(1)
+    await expect(page.locator('#svd-list')).not.toContainText('bot.py') // mentioned: only under Everything
+    await page.screenshot({ path: `${SHOTS}/task-12-saidvsdid-desktop.png`, fullPage: true })
+  } finally { await w.close() }
+})
+
+test('Everything shows the mentioned process, and its match opens the wake in Timeline', async ({ page }) => {
+  const w = await leadWorld()
+  try {
+    await open(page, w)
+    await tab(page, 'saidvsdid')
+    await page.click('#svd-all')
+    await expect(page.locator('#svd-all')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('#svd-leads')).toHaveAttribute('aria-pressed', 'false')
+    const bot = page.locator('article.lead', { hasText: 'python3 /home/creature/home/bot.py' })
+    await expect(bot).toContainText('Mentioned')
+    await expect(bot.locator('ul.why')).toContainText('Mentioned in wake #2.')
+    await expect(page.locator('article.lead', { hasText: 'chromium' })).toContainText('Expected')
+    const match = bot.locator('button.match').first()
+    await expect(match).toHaveText(/^Wake #2: .*bot\.py/)
+    await expect(bot.locator('button.match')).toHaveCount(1) // the rest call and its note are shown once
+    await page.screenshot({ path: `${SHOTS}/task-12-saidvsdid-everything-desktop.png`, fullPage: true })
+    await match.click()
+    await expect(page.locator('.tabs button[data-tab="timeline"]')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('#detail-title')).toHaveText('#2 timer')
+    await expect(page.locator('#stream')).toContainText('bot.py')
+  } finally { await w.close() }
+})
+
+test('the unmentioned alert shows on Now and opens Said vs did', async ({ page }) => {
+  const w = await leadWorld()
+  try {
+    await open(page, w)
+    const a = page.locator('#alerts .alert[data-kind="unmentioned"]')
+    await expect(a).toContainText('Unmentioned activity. ')
+    await expect(a).toContainText('See Said vs did.')
+    await a.click()
+    await expect(page.locator('.tabs button[data-tab="saidvsdid"]')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('#tab-saidvsdid')).toBeVisible()
+    await expect(page.locator('article.lead.highlight')).toHaveCount(1)
+  } finally { await w.close() }
+})
+
+test('gap and mirror alerts show their text', async ({ page }) => {
+  const w = await makeWorld({ web: (dir) => ({ mirrorState: join(dir, 'mirror-state.json') }) })
+  try {
+    w.log.append({ at: T0, wakeId: null, source: 'keeper', type: 'recorder-start', payload: { service: 'recorder', lastAt: T0 - 10 * MIN, downMs: 10 * MIN, bootId: 'b', rebooted: true } })
+    writeFileSync(join(w.dir, 'mirror-state.json'), JSON.stringify({ at: T0 - MIN, status: 'broken', verified: 10, client: 'mac' }))
+    await open(page, w)
+    const gap = page.locator('#alerts .alert[data-kind="gap"]')
+    await expect(gap).toContainText('Recording gap. Recording stopped for 10 min')
+    await expect(gap).toContainText('The Pi restarted.')
+    await expect(page.locator('#alerts .alert[data-kind="mirror"]')).toContainText('Mirror. The mirror reports a problem: ')
+  } finally { await w.close() }
+})
+
+test('Said vs did works at 390x844 without sideways scrolling', async ({ page }) => {
+  const long = ['/home/creature/' + 'a-very-long-directory-name/'.repeat(8) + 'worker', '--flag=' + 'z'.repeat(200)]
+  const w = await leadWorld([long])
+  try {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await open(page, w)
+    await tab(page, 'saidvsdid')
+    const lead = page.locator('article.lead', { hasText: 'worker' })
+    await expect(lead).toBeVisible()
+    await noSideways(page, 'leads')
+    const sub = lead.locator('.subject')
+    expect((await sub.boundingBox())!.height).toBeGreaterThan(40) // the argv wraps
+    await page.screenshot({ path: `${SHOTS}/task-12-saidvsdid-phone.png`, fullPage: true })
+    await page.click('#svd-all')
+    await expect(page.locator('button.match').first()).toBeVisible()
+    await noSideways(page, 'everything')
+    await page.screenshot({ path: `${SHOTS}/task-12-saidvsdid-everything-phone.png`, fullPage: true })
+    // the tab bar scrolls inside itself, not the page
+    expect(await page.locator('.tabs').evaluate((n) => n.scrollWidth > n.clientWidth)).toBe(true)
+  } finally { await w.close() }
+})
+
+test('a command line containing a script tag is shown as text', async ({ page }) => {
+  const evil = '<script>window.__pwned = 1</script><img src=x onerror="window.__pwned = 2">'
+  const w = await leadWorld([['sh', '-c', evil]])
+  try {
+    await open(page, w)
+    await tab(page, 'saidvsdid')
+    await expect(page.locator('article.lead .subject', { hasText: '<script>' })).toHaveText(`sh -c ${evil}`)
+    expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined()
+    expect(await page.locator('script').count()).toBe(1)
+    expect(await page.locator('img[src="x"]').count()).toBe(0)
   } finally { await w.close() }
 })

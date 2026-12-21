@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { loadConfig } from "../src/config.ts";
-import { energyLevel, mayWake, parseUsage, weekDelta } from "../src/energy.ts";
+import { energyLevel, fiveDelta, mayWake, parseUsage, weekDelta } from "../src/energy.ts";
 import type { EnergyState, Usage } from "../src/energy.ts";
 
 const DAY = 86_400_000;
@@ -17,7 +17,9 @@ const usage = (five: number, week: number, at = NOW): Usage => ({
   week: { used: week, resetsAt: WEEK_END },
   at,
 });
-const state = (u: Usage, ownWeek = 0, ownCostUsd = 0, now = NOW): EnergyState => ({ usage: u, ownWeek, ownCostUsd, now });
+const FAR = NOW + 365 * DAY;
+const ALL_DAY = { share: 1, endsAt: FAR };
+const state = (u: Usage, ownWeek = 0, ownCostUsd = 0, now = NOW): EnergyState => ({ usage: u, ownWeek, ownFive: 0, window: ALL_DAY, ownCostUsd, now });
 
 const info = (five: number, week: number) => ({
   status: "allowed",
@@ -126,4 +128,69 @@ test("weekDelta only trusts a fresh same-week baseline", () => {
   assert.equal(weekDelta([usage(0, 0.1, NOW)], usage(0, 0.05, NOW - 31 * min)), 0);
   assert.ok(Math.abs(weekDelta([usage(0, 0.1, NOW)], usage(0, 0.07, NOW - 10 * min)) - 0.03) < 1e-9);
   assert.ok(Math.abs(weekDelta([usage(0, 0.1), usage(0, 0.14)], usage(0, 0, NOW - 5 * min)) - 0.04) < 1e-9);
+});
+
+test("the default schedule changes no decision", () => {
+  const day = c.weeklyShare / 7;
+  const cases: [EnergyState, boolean][] = [
+    [state(null, 0, 20), false],
+    [state(null, 0, 0), false],
+    [state(usage(0.71, 0.1)), false],
+    [state(usage(0.69, 0.1)), false],
+    [state(usage(0.1, 0.86), 0), false],
+    [state(usage(0.1, 0.1, NOW - 2 * DAY), day * 0.99, 0, WEEK_START + 1), false],
+    [state(usage(0.1, 0.1, NOW - 2 * DAY), day * 1.5, 0, WEEK_START + 1), false],
+    [state(usage(0.71, 0.9), 0.4), true],
+    [state(usage(1, 0.1)), true],
+  ];
+  for (const [s, force] of cases) {
+    const scheduled = { ...s, ownFive: 0.3, window: { share: 1, endsAt: FAR } };
+    assert.deepEqual(mayWake(scheduled, c, { force }), mayWake(s, c, { force }));
+    assert.equal(energyLevel(scheduled, c), energyLevel(s, c));
+  }
+});
+
+test("a share-0 window refuses until it ends, even with unknown usage", () => {
+  const end = NOW + 2 * HOUR;
+  const closed = { share: 0, endsAt: end };
+  assert.deepEqual(mayWake({ ...state(null), window: closed }, c), { ok: false, why: "window", retryAt: end });
+  assert.deepEqual(mayWake({ ...state(usage(0.1, 0.1)), window: closed }, c), { ok: false, why: "window", retryAt: end });
+  assert.equal(energyLevel({ ...state(usage(0.1, 0.1)), window: closed }, c), energyLevel(state(usage(0.1, 0.1)), c));
+});
+
+test("own five-hour use at the share refuses until the earlier of window end and five-hour reset", () => {
+  const later = { share: 0.2, endsAt: FIVE_END + HOUR };
+  assert.deepEqual(mayWake({ ...state(usage(0.3, 0.1)), ownFive: 0.2, window: later }, c), { ok: false, why: "window", retryAt: FIVE_END });
+  const sooner = { share: 0.2, endsAt: NOW + HOUR };
+  assert.deepEqual(mayWake({ ...state(usage(0.3, 0.1)), ownFive: 0.2, window: sooner }, c), { ok: false, why: "window", retryAt: NOW + HOUR });
+  assert.deepEqual(mayWake({ ...state(usage(0.3, 0.1)), ownFive: 0.19, window: sooner }, c), { ok: true });
+  // unknown usage: only a share of 0 applies
+  assert.deepEqual(mayWake({ ...state(null), ownFive: 0.2, window: sooner }, c), { ok: true });
+});
+
+test("wake now overrides a share-0 window but not an exhausted one", () => {
+  const closed = { share: 0, endsAt: NOW + 2 * HOUR };
+  assert.deepEqual(mayWake({ ...state(usage(0.1, 0.1)), window: closed }, c, { force: true }), { ok: true });
+  assert.deepEqual(mayWake({ ...state(null), window: closed }, c, { force: true }), { ok: true });
+  assert.deepEqual(mayWake({ ...state(usage(1, 0.1)), window: closed }, c, { force: true }), { ok: false, why: "exhausted", retryAt: FIVE_END });
+});
+
+test("energy falls with own five-hour use against the share", () => {
+  const s = { ...state(usage(0.1, 0.01)), ownFive: 0.1, window: { share: 0.2, endsAt: FAR } };
+  assert.equal(energyLevel(s, c), 50);
+  assert.equal(energyLevel({ ...s, ownFive: 0.2 }, c), 0);
+});
+
+test("fiveDelta follows weekDelta's trust rules on the five-hour window", () => {
+  const min = 60_000;
+  const five = (used: number, at = NOW, resetsAt = FIVE_END): Usage => ({ fiveHour: { used, resetsAt }, week: { used: 0.1, resetsAt: WEEK_END }, at });
+  assert.equal(fiveDelta([five(0.1)], null), 0);
+  assert.equal(fiveDelta([], five(0.1)), 0);
+  assert.equal(fiveDelta([five(0.1)], five(0.05, NOW - 31 * min)), 0);
+  assert.ok(Math.abs(fiveDelta([five(0.1)], five(0.07, NOW - 10 * min)) - 0.03) < 1e-9);
+  assert.ok(Math.abs(fiveDelta([five(0.1), five(0.14)], null) - 0.04) < 1e-9);
+  assert.equal(fiveDelta([five(0.14), five(0.1)], null), 0);
+  // across a five-hour reset only readings in the current window count
+  assert.equal(fiveDelta([five(0.5, NOW - HOUR), five(0.02, NOW, FIVE_END + 5 * HOUR)], null), 0);
+  assert.equal(fiveDelta([five(0.02)], five(0.5, NOW - 5 * min, FIVE_END - 5 * HOUR)), 0);
 });

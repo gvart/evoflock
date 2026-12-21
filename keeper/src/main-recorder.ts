@@ -1,11 +1,13 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { EventLog } from './log.ts'
 import { tailJournal } from './tail.ts'
-import { HostSensor, captureScreen, freeBytes, shotInterval, type Run } from './sensors.ts'
+import { captureScreen, freeBytes, shotInterval, type Run } from './sensors.ts'
+import { SensorState } from './sensor-state.ts'
 import { systemNow } from './clock.ts'
 import { makeReporter } from './errors.ts'
+import { recordStart, sweep } from './main-sensors.ts'
 
 const creatureData = process.env.CREATURE_DATA
 const keeperData = process.env.KEEPER_DATA
@@ -21,7 +23,6 @@ const run: Run = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', time
 
 const log = new EventLog(join(keeperData, 'events.db'))
 const tail = tailJournal(join(creatureData, 'journal'), log, systemNow)
-const sensor = new HostSensor(run)
 
 const lastWake = log.db.prepare("SELECT type FROM events WHERE source = 'creature' AND type IN ('wake-start','wake-end') ORDER BY seq DESC LIMIT 1").get() as { type: string } | undefined
 let awake = lastWake?.type === 'wake-start'
@@ -33,6 +34,9 @@ log.subscribe((e) => {
 })
 
 const report = makeReporter(log, systemNow)
+// host sensing runs in keeper-sensors; the recorder keeps its own liveness in recorder.db, so it never waits on a sensors tick
+const state = new SensorState(join(keeperData, 'recorder.db'))
+recordStart(log, state, 'recorder', systemNow, readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim())
 
 function guarded(name: string, fn: () => void): () => void {
   return () => {
@@ -41,9 +45,8 @@ function guarded(name: string, fn: () => void): () => void {
 }
 
 const pollJournal = guarded('journal', () => tail.poll())
-const pollHost = guarded('host', () => {
-  for (const d of sensor.sample()) log.append({ at: systemNow(), wakeId: null, source: 'host', type: d.type, payload: d.payload })
-})
+const alive = guarded('alive', () => state.setMeta('recorder:lastAt', String(systemNow())))
+const retain = () => { sweep(log, shotsDir, systemNow).catch((err) => report('retention', err)) }
 const shoot = guarded('screenshot', () => {
   const now = systemNow()
   if (!awake || now - lastShot < shotInterval(freeBytes(keeperData))) return
@@ -52,7 +55,8 @@ const shoot = guarded('screenshot', () => {
 })
 
 pollJournal()
-pollHost()
+retain()
 setInterval(pollJournal, 500)
-setInterval(pollHost, 60_000)
+setInterval(alive, 60_000)
+setInterval(retain, 24 * 3_600_000)
 setInterval(shoot, 5_000)

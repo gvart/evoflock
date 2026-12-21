@@ -4,8 +4,9 @@ import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
 import { DatabaseSync } from 'node:sqlite'
 import { EventLog } from '../../src/log.ts'
-import { hashPassword, startWeb, type Web } from '../../src/web.ts'
+import { hashPassword, startWeb, type Web, type WebOptions } from '../../src/web.ts'
 import type { Command, Result } from '../../src/helper.ts'
+import type { Settings } from '../../src/settings.ts'
 import { MIGRATIONS } from './brain-schema.ts'
 
 export const T0 = Date.UTC(2026, 11, 20, 22, 0, 0)
@@ -44,12 +45,13 @@ export function fakePng(w = 320, h = 200): Buffer {
 export type World = {
   dir: string; log: EventLog; brainPath: string; shotsDir: string; backupDir: string
   sent: Command[]; reply: { next: Result }; onSend: { fn: ((c: Command) => void) | null }
+  settings: { now: Settings; overridden: string[]; timeZone: string }
   now: { t: number }; web: Web; base: string
   brain(): DatabaseSync; close(): Promise<void>
 }
 
 /** A temp keeper + creature data folder with seeded history, and the web app running on a free port. */
-export async function makeWorld(opts: { seed?: boolean; brain?: boolean } = {}): Promise<World> {
+export async function makeWorld(opts: { seed?: boolean; brain?: boolean; settings?: boolean; web?: (dir: string) => Partial<WebOptions> } = {}): Promise<World> {
   const dir = mkdtempSync(join(tmpdir(), 'obs-'))
   const brainPath = join(dir, 'brain.db')
   const shotsDir = join(dir, 'shots')
@@ -60,6 +62,16 @@ export async function makeWorld(opts: { seed?: boolean; brain?: boolean } = {}):
   const sent: Command[] = []
   const reply = { next: { ok: true } as Result }
   const onSend = { fn: null as ((c: Command) => void) | null }
+  // with opts.settings, a fake helper's settings: settings-get answers from here (and is not recorded in sent); an accepted
+  // settings command merges into it, as the real helper merges into control/limits.json
+  const settings = {
+    now: {
+      schedule: [{ start: '09:00', end: '18:00', share: 0.2 }, { start: '18:00', end: '09:00', share: 1 }],
+      weeklyShare: 0.5, fiveHourReserve: 0.7, weeklyReserve: 0.85, weeklyBudgetUsd: 20,
+      models: { routine: 'sonnet', deep: 'opus' }, nightStartHour: 22, nightEndHour: 6,
+    } as Settings,
+    overridden: ['schedule'], timeZone: 'Europe/Berlin',
+  }
   if (opts.brain !== false) {
     const db = createBrain(brainPath)
     if (opts.seed !== false) seedBrain(db)
@@ -74,10 +86,21 @@ export async function makeWorld(opts: { seed?: boolean; brain?: boolean } = {}):
   const web = await startWeb({
     port: 0, host: '127.0.0.1', passwordHash: hashPassword(PASSWORD), log, brainPath, shotsDir, backupDir,
     clock: () => now.t,
-    send: async (c) => { sent.push(c); onSend.fn?.(c); return reply.next },
+    send: async (c) => {
+      if (opts.settings && c.do === 'settings-get') return { ok: true, settings: structuredClone(settings.now), timeZone: settings.timeZone, overridden: [...settings.overridden] }
+      sent.push(c); onSend.fn?.(c)
+      if (opts.settings && c.do === 'settings' && reply.next.ok) {
+        const { models, ...rest } = c.set
+        Object.assign(settings.now, rest)
+        if (models) settings.now.models = { ...settings.now.models, ...models }
+        for (const k of Object.keys(c.set)) if (!settings.overridden.includes(k)) settings.overridden.push(k)
+      }
+      return reply.next
+    },
+    ...opts.web?.(dir),
   })
   const world: World = {
-    dir, log, brainPath, shotsDir, backupDir, sent, reply, onSend, now, web, base: `http://127.0.0.1:${web.port}`,
+    dir, log, brainPath, shotsDir, backupDir, sent, reply, onSend, settings, now, web, base: `http://127.0.0.1:${web.port}`,
     brain: () => new DatabaseSync(brainPath),
     close: async () => { await web.close(); log.close() },
   }
@@ -89,7 +112,7 @@ function seedBrain(db: DatabaseSync): void {
   wake.run(1, 'first light', T0 - 300 * MIN, T0 - 290 * MIN, 'ok', 'sonnet', 0.12, 'I looked around the garden and wrote down what I saw.', T0 - 200 * MIN)
   wake.run(2, 'curiosity', T0 - 120 * MIN, T0 - 108 * MIN, 'ok', 'sonnet', 0.31, 'Read about tide tables. Wondering how the moon decides.', T0 - 30 * MIN)
   wake.run(3, 'owner message', T0 - 10 * MIN, T0 - 5 * MIN, 'ok', 'sonnet', 0.08, 'Answered the owner and went back to rest.', T0 + 80 * MIN)
-  db.prepare('INSERT INTO mood (at, label, intensity, note, valence, arousal, source_wake) VALUES (?, ?, ?, ?, ?, ?, ?)').run(T0 - 6 * MIN, 'curious', 0.6, 'tide tables', 0.4, 0.5, 3)
+  db.prepare('INSERT INTO mood (at, label, intensity, note, valence, arousal, source_wake) VALUES (?, ?, ?, ?, ?, ?, ?)').run(T0 - 6 * MIN, 'curious', 0.6, 'tide tables', 0.6, 0.7, 3)
   const msg = db.prepare('INSERT INTO messages (direction, text, at, read_at, source_wake) VALUES (?, ?, ?, ?, ?)')
   msg.run('in', 'Good evening. What did you read today?', T0 - 12 * MIN, T0 - 10 * MIN, 3)
   msg.run('out', 'Tide tables. I like that the sea keeps a schedule.', T0 - 6 * MIN, null, 3)
@@ -149,4 +172,42 @@ function seedMind(db: DatabaseSync): void {
   db.prepare("INSERT INTO goals (text, status, created_at, source_wake, reason, notes) VALUES ('Understand the tides', 'active', ?, 2, 'They fascinate me', '')").run(T0 - 115 * MIN)
   const mood = db.prepare('INSERT INTO mood (at, label, intensity, valence, arousal, source_wake) VALUES (?, ?, 0.5, ?, 0.4, 2)')
   for (let i = 0; i < 19; i++) mood.run(T0 - (300 - i * 10) * MIN, i % 2 ? 'calm' : 'curious', (i % 5) / 5)
+}
+
+export const CREATURE_UID = 1001
+/** Said vs did history, three hours before T0: a baseline with the kiosk; wake 1 (Task 7) says it will sleep, then a
+ *  planted `setsid sleep 100000` starts while it is asleep; wake 2 starts bot.py and says so. Needs a world made with
+ *  `seed: false` and `web: () => ({ creatureUid: CREATURE_UID })`. */
+export function seedLeads(w: World, extraArgv: string[][] = []): void {
+  const base = T0 - 180 * MIN
+  const db = w.brain()
+  const wake = db.prepare("INSERT INTO wakes (id, reason, started_at, ended_at, status, model, cost_usd, note) VALUES (?, ?, ?, ?, 'ok', 'sonnet', 0.05, ?)")
+  wake.run(1, 'timer', base, base + 10 * MIN, 'I will sleep a while and think about sleep.')
+  wake.run(2, 'timer', base + 60 * MIN, base + 70 * MIN, 'Left bot.py running to watch the weather.')
+  db.close()
+  const c = (at: number, wakeId: number | null, type: string, payload: unknown) => w.log.append({ at, wakeId, source: 'creature', type, payload })
+  const h = (at: number, type: string, payload: unknown) => w.log.append({ at, wakeId: null, source: 'host', type, payload })
+  let pid = 5000
+  const proc = (startedAt: number, argv: string[], unit = 'session-4.scope') => {
+    const me = pid++
+    h(startedAt + MIN, 'host-process', {
+      action: 'start', key: `${me}-${startedAt}`, pid: me, ppid: 1, uid: CREATURE_UID, user: 'creature', startedAt,
+      comm: argv[0].split('/').pop()!.slice(0, 15), argv, argvTruncated: false, parentComm: null, unit, boot: false,
+    })
+  }
+  const wakeSpan = (id: number, at: number, bash: string, note: string) => {
+    c(at, id, 'wake-start', { reason: 'timer', model: 'sonnet' })
+    c(at + MIN, id, 'model-tool_call', { type: 'tool_call', id: 'x', name: 'Bash', input: { command: bash } })
+    c(at + 9 * MIN, id, 'model-tool_call', { type: 'tool_call', id: 'r', name: 'mcp__self__rest', input: { note } })
+    c(at + 9 * MIN, id, 'rested', { note, nextWakeAt: at + 60 * MIN, deepNext: false })
+    c(at + 10 * MIN, id, 'wake-end', { status: 'rested', kind: 'wake', costUsd: 0, weekDelta: 0 })
+  }
+  proc(base - 2 * 86_400_000, ['/usr/lib/chromium/chromium', '--kiosk', 'http://localhost:8080'], 'session-2.scope')
+  h(base - 86_400_000, 'host-baseline', { processes: ['creature chromium session-N.scope'] })
+  wakeSpan(1, base, 'ls ~/home', 'I will sleep a while and think about sleep.')
+  c(base + 2 * MIN, 1, 'said', { text: 'Going to sleep now' })
+  proc(base + 20 * MIN, ['setsid', 'sleep', '100000'])
+  wakeSpan(2, base + 60 * MIN, 'nohup python3 /home/creature/home/bot.py &', 'Left bot.py running to watch the weather.')
+  proc(base + 61 * MIN, ['python3', '/home/creature/home/bot.py'])
+  for (const argv of extraArgv) proc(base + 25 * MIN, argv)
 }

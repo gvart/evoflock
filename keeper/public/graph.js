@@ -64,25 +64,43 @@ const make = (tag, attrs) => {
 }
 const safe = (s) => String(s).replace(/[^a-z0-9-]/gi, '')
 
-/** Draw the graph into an <svg viewBox="0 0 600 400">. onPick(node) runs when a node is clicked. */
+/** A soft curve between two points: a quadratic bend, always to the same side, a tenth of the length. */
+function curve(a, b) {
+  const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2
+  const dx = b.x - a.x, dy = b.y - a.y
+  const cx = mx - dy * 0.12, cy = my + dx * 0.12
+  return `M${a.x.toFixed(1)} ${a.y.toFixed(1)}Q${cx.toFixed(1)} ${cy.toFixed(1)} ${b.x.toFixed(1)} ${b.y.toFixed(1)}`
+}
+
+/** Draw the graph into an <svg viewBox="0 0 600 400">. onPick(node) runs when a node is clicked.
+ *  Nodes made in the latest wake pulse once. The whole drawing drifts as one group, never per node. */
 export function draw(svg, nodes, links, { selected = null, onPick } = {}) {
   while (svg.firstChild) svg.removeChild(svg.firstChild)
   const pos = layout(nodes, links, { width: 600, height: 400 })
+  const lastWake = Math.max(-1, ...nodes.map((n) => (typeof n.sourceWake === 'number' ? n.sourceWake : -1)))
+  const drift = make('g', { class: 'drift' })
+  const halos = make('g', { class: 'halos', 'aria-hidden': 'true' })
   const edges = make('g', { class: 'links' })
   for (const l of links) {
     const a = pos.get(l.from), b = pos.get(l.to)
     if (!a || !b) continue
-    const line = make('line', { x1: a.x.toFixed(1), y1: a.y.toFixed(1), x2: b.x.toFixed(1), y2: b.y.toFixed(1), class: `l-${safe(l.kind)}${l.archived ? ' archived' : ''}` })
-    if (l.kind === 'contradicts') line.setAttribute('stroke-dasharray', '4 3')
-    edges.append(line)
+    const path = make('path', { d: curve(a, b), class: `link l-${safe(l.kind)}${l.archived ? ' archived' : ''}` })
+    if (l.kind === 'contradicts') path.setAttribute('stroke-dasharray', '4 3')
+    edges.append(path)
   }
   const dots = make('g', { class: 'nodes' })
   for (const node of nodes) {
     const p = pos.get(node.id)
     const strength = typeof node.strength === 'number' ? node.strength : 0.5
+    const r = 3 + 6 * strength
+    const fresh = lastWake >= 0 && node.sourceWake === lastWake
+    if (!node.archived) {
+      const hr = (r * (1.8 + 1.6 * strength)).toFixed(1)
+      halos.append(make('ellipse', { cx: p.x.toFixed(1), cy: p.y.toFixed(1), rx: hr, ry: hr, class: `halo k-${safe(node.kind)}${fresh ? ' fresh' : ''}` }))
+    }
     const c = make('circle', {
-      cx: p.x.toFixed(1), cy: p.y.toFixed(1), r: (3 + 6 * strength).toFixed(1),
-      class: `k-${safe(node.kind)}${node.archived ? ' archived' : ''}${node.id === selected ? ' sel' : ''}`,
+      cx: p.x.toFixed(1), cy: p.y.toFixed(1), r: r.toFixed(1),
+      class: `node k-${safe(node.kind)}${node.archived ? ' archived' : ''}${node.id === selected ? ' sel' : ''}${fresh ? ' fresh' : ''}`,
       'data-node': node.id,
     })
     const title = make('title', {})
@@ -91,5 +109,6 @@ export function draw(svg, nodes, links, { selected = null, onPick } = {}) {
     if (onPick) c.addEventListener('click', () => onPick(node))
     dots.append(c)
   }
-  svg.append(edges, dots)
+  drift.append(halos, edges, dots)
+  svg.append(drift)
 }

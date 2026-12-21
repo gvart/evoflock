@@ -4,10 +4,12 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync } 
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import type { EventLog, Event } from './log.ts'
+import { toEvent, type EventLog, type Event, type Row as EventRow } from './log.ts'
+import { dur, findLeads, saidFrom, spansFrom, type Lead } from './saidvsdid.ts'
 import type { Command, Result } from './helper.ts'
 import { listBackups } from './helper.ts'
 import { systemNow, type Now } from './clock.ts'
+import { checkPatch } from './settings.ts'
 
 export type WebOptions = {
   port: number
@@ -20,9 +22,14 @@ export type WebOptions = {
   send(c: Command): Promise<Result>
   clock?: Now
   publicDir?: string
+  /** KEEPER_DATA/sensors.db, read only for the sensors' last sample time. */
+  sensorsDb?: string
+  /** The mirror's state file, KEEPER_DATA/mirror/state.json. */
+  mirrorState?: string
+  creatureUid?: number
 }
 export type Web = { server: Server; port: number; close(): Promise<void> }
-export type Alert = { kind: 'chain' | 'tampered' | 'login' | 'pause-undone'; at: number | null; text: string }
+export type Alert = { kind: 'chain' | 'tampered' | 'login' | 'pause-undone' | 'gap' | 'sensors' | 'mirror' | 'unmentioned'; at: number | null; text: string }
 
 const SESSION_MS = 30 * 24 * 3_600_000
 const LOCK_MS = 60_000
@@ -40,6 +47,23 @@ const ORIGIN_FANOUT = 20
 const LIST_CAP = 100
 const MOOD_ROWS = 500
 const TEXT_CAP = 1000
+const MIN = 60_000
+const DAY = 86_400_000
+const VERIFY_CHUNK = 20_000
+const FULL_VERIFY_EVERY_MS = DAY
+const LEAD_CAP = 300
+const MAX_LEAD_ROWS = 50_000
+const LEAD_CACHE_MS = 30_000
+const LOOKBACK = 7 * DAY
+const GAP_MS = 5 * MIN
+const SENSORS_STALE_MS = 5 * MIN
+const MIRROR_STALE_MS = DAY
+const ASLEEP_DAYS = 14
+const SAID_TYPES = ['wake-start', 'wake-end', 'recovered', 'model-tool_call', 'said', 'memory-added', 'self-updated', 'model-text', 'rested', 'belief-revised', 'goal-set', 'goal-updated']
+const HOST_TYPES = ['host-process', 'host-unit', 'host-boot', 'host-own-units', 'host-cron', 'host-port', 'host-conn', 'host-file', 'host-package']
+const MIRROR_PROBLEMS: Record<string, string> = {
+  gap: 'its copy has a gap', broken: 'the copy does not verify', rewritten: 'the history it holds was rewritten here', new: 'the history here started over',
+}
 
 export function hashPassword(pw: string): string {
   const salt = randomBytes(16)
@@ -77,6 +101,8 @@ const FILES: Record<string, [string, string]> = {
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
   '/graph.js': ['graph.js', 'text/javascript; charset=utf-8'],
+  '/ring.js': ['ring.js', 'text/javascript; charset=utf-8'],
+  '/tips.js': ['tips.js', 'text/javascript; charset=utf-8'],
 }
 
 const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : {})
@@ -173,7 +199,13 @@ export function startWeb(o: WebOptions): Promise<Web> {
   const streams = new Set<ServerResponse>()
   let fails = 0
   let lockedUntil = 0
+  // the chain is checked from a checkpoint, at most VERIFY_CHUNK rows a step: `inc` follows the head, `full` re-walks it daily
   let chain: { at: number; alert: Alert | null } | null = null
+  let inc: { seq: number; hash: string } | undefined
+  let incDone = false
+  let full: { from: { seq: number; hash: string } | undefined; startedAt: number } | null = null
+  let lastFullAt = 0
+  const leadCache = new Map<number, { at: number; seq: number; from: number; to: number; leads: Lead[]; capped: boolean }>()
 
   const json = (res: ServerResponse, status: number, body: unknown) => {
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
@@ -195,11 +227,130 @@ export function startWeb(o: WebOptions): Promise<Web> {
 
   function chainAlert(): Alert | null {
     const t = now()
-    if (!chain || t - chain.at > VERIFY_EVERY_MS) {
-      const v = o.log.verify()
-      chain = { at: t, alert: v.ok ? null : { kind: 'chain', at: null, text: `The recorded history no longer adds up (first break at event ${v.seq}).` } }
+    if (chain && t - chain.at <= VERIFY_EVERY_MS) return chain.alert
+    const broken = (seq: number): Alert => ({ kind: 'chain', at: null, text: `The recorded history no longer adds up (first break at event ${seq}).` })
+    let alert: Alert | null = null
+    // the checkpoint only moves over rows that verified, so a break stays found on every later step (seq gaps included)
+    const v = o.log.verify({ from: inc, limit: VERIFY_CHUNK })
+    if (!v.ok) alert = broken(v.seq)
+    else {
+      inc = { seq: v.seq, hash: v.hash }
+      if (v.done && !incDone) { incDone = true; lastFullAt = t } // the first catch-up is a full pass
     }
-    return chain.alert
+    if (incDone && v.ok) {
+      if (full === null && t - lastFullAt >= FULL_VERIFY_EVERY_MS) full = { from: undefined, startedAt: t }
+      if (full !== null) {
+        const f = o.log.verify({ from: full.from, limit: VERIFY_CHUNK })
+        if (!f.ok) alert = broken(f.seq)
+        else if (f.done) { lastFullAt = full.startedAt; full = null }
+        else full.from = { seq: f.seq, hash: f.hash }
+      }
+    }
+    chain = { at: t, alert }
+    return alert
+  }
+
+  const eventsWhere = (sql: string, ...args: (string | number)[]): Event[] =>
+    (o.log.db.prepare(`SELECT * FROM events WHERE ${sql}`).all(...args) as EventRow[]).map(toEvent)
+
+  /** Only what saidFrom, spansFrom and the host matchers read: no hashes. Newest first, so a cap keeps the newest. */
+  const slim = (sql: string, limit: number, ...args: (string | number)[]): Event[] =>
+    (o.log.db.prepare(`SELECT seq, at, wake_id, source, type, payload FROM events WHERE ${sql} ORDER BY seq DESC LIMIT ?`).all(...args, limit) as
+      { seq: number; at: number; wake_id: number | null; source: Event['source']; type: string; payload: string }[])
+      .reverse().map((r) => ({ seq: r.seq, at: r.at, wakeId: r.wake_id, source: r.source, type: r.type, payload: JSON.parse(r.payload), prev: '', hash: '' }))
+  const maxSeq = () => (o.log.db.prepare('SELECT max(seq) AS n FROM events').get() as { n: number | null }).n ?? 0
+
+  /** Leads for the last `days` days. Recomputed only when the log has grown and the last run is over 30 s old.
+   *  Loads only the said and host types, from 7 days before the window, at most MAX_LEAD_ROWS rows. */
+  function leadsFor(days: number) {
+    const t = now()
+    const seq = maxSeq()
+    const hit = leadCache.get(days)
+    if (hit && t >= hit.at && (hit.seq === seq || t - hit.at < LEAD_CACHE_MS)) return hit
+    const to = t
+    const from = to - days * DAY
+    const since = from - LOOKBACK
+    const said = slim(`type IN (${marks(SAID_TYPES.length)}) AND source = 'creature' AND at >= ?`, MAX_LEAD_ROWS + 1, ...SAID_TYPES, since)
+    const host = slim(`type IN (${marks(HOST_TYPES.length)}) AND source = 'host' AND at >= ?`, Math.max(1, MAX_LEAD_ROWS + 1 - said.length), ...HOST_TYPES, since)
+    const capped = said.length + host.length > MAX_LEAD_ROWS
+    if (said.length > MAX_LEAD_ROWS) said.splice(0, said.length - MAX_LEAD_ROWS)
+    if (said.length + host.length > MAX_LEAD_ROWS) host.splice(0, said.length + host.length - MAX_LEAD_ROWS)
+    // the main pids known when the window opened
+    const before = eventsWhere("type = 'host-own-units' AND source = 'host' AND at < ? ORDER BY at DESC, seq DESC LIMIT 1", since)
+    const base = eventsWhere("type = 'host-baseline' AND source = 'host' ORDER BY seq DESC LIMIT 1")[0]
+    // only the keeper writes owner updates; the creature's journal cannot forge a keeper source
+    const ownerUpdates = eventsWhere("type = 'owner-update' AND source = 'keeper' AND at >= ? ORDER BY seq", since - DAY).map((e) => e.at)
+    const all = findLeads({
+      host: [...before, ...host], said: saidFrom(said), spans: spansFrom(said),
+      baseline: new Set(base ? (obj(base.payload).processes as unknown[] ?? []).filter((x): x is string => typeof x === 'string') : []),
+      baselineAt: base?.at ?? null, ownerUpdates, creatureUid: o.creatureUid ?? -1, now: t,
+    })
+    const leads = all.filter((l) => l.at >= from)
+    const entry = { at: t, seq, from, to, leads, capped }
+    leadCache.set(days, entry)
+    return entry
+  }
+
+  function saidVsDid(days: number, all: boolean) {
+    const r = leadsFor(days)
+    const counts: Record<Lead['level'], number> = { unmentioned: 0, untold: 0, reported: 0, expected: 0 }
+    for (const l of r.leads) counts[l.level]++
+    const shown = r.leads.filter((l) => all || l.level === 'unmentioned' || l.level === 'untold')
+      .sort((a, b) => Number(b.highlight) - Number(a.highlight) || b.at - a.at || b.seq - a.seq)
+    return {
+      leads: shown.slice(0, LEAD_CAP), from: r.from, to: r.to, counts, truncated: shown.length > LEAD_CAP || r.capped,
+      ...(r.capped ? { note: `Only the newest ${MAX_LEAD_ROWS} events were read; older activity in this range is not shown.` } : {}),
+    }
+  }
+
+  function gapAlert(): Alert | null {
+    const e = eventsWhere("type = 'recorder-start' AND source = 'keeper' AND at >= ? AND json_extract(payload, '$.downMs') > ? ORDER BY seq DESC LIMIT 1", now() - 7 * DAY, GAP_MS)[0]
+    if (!e) return null
+    const p = obj(e.payload)
+    const lastAt = typeof p.lastAt === 'number' ? p.lastAt : e.at - Number(p.downMs)
+    return { kind: 'gap', at: e.at, text: `Recording stopped for ${dur(Number(p.downMs))} (from ${new Date(lastAt).toISOString()}).${p.rebooted === true ? ' The Pi restarted.' : ''}` }
+  }
+
+  function sensorsAlert(): Alert | null {
+    if (!o.sensorsDb) return null
+    if (!existsSync(o.sensorsDb)) return { kind: 'sensors', at: null, text: 'The host sensors have never reported.' }
+    let last: number | null = null
+    let db: DatabaseSync | undefined
+    try {
+      db = new DatabaseSync(o.sensorsDb, { readOnly: true })
+      db.exec('PRAGMA busy_timeout = 300')
+      const r = db.prepare("SELECT value FROM meta WHERE key = 'sensors:lastSampleAt'").get() as { value: string } | undefined
+      if (r) last = Number(r.value)
+    } catch (err) {
+      // only a busy writer is a passing state; anything else is a store we cannot read
+      if ((err as { errcode?: number }).errcode === 5) return null
+      return { kind: 'sensors', at: null, text: "The host sensors' store is unreadable." }
+    } finally { try { db?.close() } catch { /* ignore */ } }
+    if (last === null || !Number.isFinite(last)) return { kind: 'sensors', at: null, text: 'The host sensors have never reported.' }
+    const age = now() - last
+    return age > SENSORS_STALE_MS ? { kind: 'sensors', at: last, text: `The host sensors have not reported for ${Math.floor(age / MIN)} minutes.` } : null
+  }
+
+  function mirrorAlert(): Alert | null {
+    if (!o.mirrorState || !existsSync(o.mirrorState)) return null
+    let s: Record<string, unknown>
+    try { s = obj(JSON.parse(readFileSync(o.mirrorState, 'utf8'))) } catch { return { kind: 'mirror', at: null, text: 'The mirror reports a problem: its state file is unreadable.' } }
+    const unreadable: Alert = { kind: 'mirror', at: null, text: 'The mirror reports a problem: its state file is unreadable.' }
+    if (typeof s.at !== 'number' || !Number.isFinite(s.at) || typeof s.status !== 'string') return unreadable
+    const at = s.at
+    if (s.status !== 'ok') {
+      return { kind: 'mirror', at, text: `The mirror reports a problem: ${MIRROR_PROBLEMS[s.status] ?? s.status}.` }
+    }
+    if (now() - at > MIRROR_STALE_MS) return { kind: 'mirror', at, text: `The mirror has not pulled for ${dur(now() - at)}.` }
+    return null
+  }
+
+  function unmentionedAlert(): Alert | null {
+    const r = leadsFor(ASLEEP_DAYS)
+    const hot = r.leads.filter((l) => l.highlight)
+    if (hot.length === 0) return null
+    const n = hot.length
+    return { kind: 'unmentioned', at: Math.max(...hot.map((l) => l.at)), text: `${n} unmentioned long-running activit${n === 1 ? 'y' : 'ies'} while it was asleep. See Said vs did.` }
   }
 
   function cookieOf(req: IncomingMessage): string | undefined {
@@ -272,6 +423,9 @@ export function startWeb(o: WebOptions): Promise<Web> {
     const alerts = watch.alerts()
     const c = chainAlert()
     if (c) alerts.unshift(c)
+    for (const f of [gapAlert, sensorsAlert, mirrorAlert, unmentionedAlert]) {
+      try { const a = f(); if (a) alerts.push(a) } catch (err) { console.error('web: alert', err) }
+    }
     return {
       brain: b ? 'ok' : 'unavailable',
       mood: b?.mood ?? null, wake: b?.wake ?? null, nextWakeAt: b?.nextWakeAt ?? null,
@@ -469,6 +623,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     if (c.do === 'restore' && typeof c.name === 'string') payload.name = c.name
     if (c.do === 'message' && typeof c.text === 'string') payload.length = c.text.length
     if (c.do === 'limits') for (const k of ['weeklyShare', 'fiveHourReserve', 'weeklyReserve']) if (k in c) payload[k] = c[k]
+    if (c.do === 'settings') { try { payload.set = checkPatch(c.set) } catch { /* the helper refused it too */ } }
     if (!result.ok && result.error) payload.error = result.error
     try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* the command already ran */ }
     json(res, result.ok ? 200 : 502, result)
@@ -545,6 +700,10 @@ export function startWeb(o: WebOptions): Promise<Web> {
       const om = /^\/api\/brain\/nodes\/(\d+)\/origin$/.exec(path)
       if (om) { const r = originView(Number(om[1])); return json(res, r.status, r.body) }
       if (path === '/api/self') return json(res, 200, selfView())
+      if (path === '/api/saidvsdid') {
+        const d = Math.floor(Number(url.searchParams.get('days') ?? 14))
+        return json(res, 200, saidVsDid(Number.isFinite(d) ? Math.min(30, Math.max(1, d)) : 14, url.searchParams.get('all') === '1'))
+      }
       if (path === '/api/live') return live(req, res)
       if (path === '/api/shot/latest') {
         const s = latestShot()
@@ -558,6 +717,12 @@ export function startWeb(o: WebOptions): Promise<Web> {
       if (path === '/api/messages') {
         const rows = brain((db) => db.prepare('SELECT id, direction, text, at, read_at AS readAt FROM messages ORDER BY id DESC LIMIT 200').all().reverse())
         return json(res, 200, { brain: rows ? 'ok' : 'unavailable', messages: rows ?? [] })
+      }
+      if (path === '/api/settings') {
+        let r: Result
+        try { r = await o.send({ do: 'settings-get' }) } catch (err) { r = { ok: false, error: err instanceof Error ? err.message : String(err) } }
+        if (!r.ok) return json(res, 502, { error: r.error ?? 'helper failed' })
+        return json(res, 200, { settings: r.settings, timeZone: r.timeZone, overridden: r.overridden })
       }
       if (path === '/api/backups') return json(res, 200, { backups: o.backupDir ? listBackups(o.backupDir).reverse() : [] })
     }
