@@ -267,7 +267,7 @@ function renderNow(n) {
   paused = n.paused
   nowAt = n.at
   markNow()
-  nextWakeAt = n.nextWakeAt; serverNow = n.at
+  nextWakeAt = n.nextWakeAt; serverNow = n.at; wrenAwake = Boolean(awake) && !n.paused
   const isPaused = n.paused === true
   $('paused-state').textContent = isPaused ? 'Paused' : awake ? 'Awake' : 'Asleep'
   $('paused-state').dataset.on = String(isPaused)
@@ -1185,6 +1185,8 @@ async function loadOrigins() {
 // ---- talk
 let pending = []
 let nextWakeAt = null
+let wrenAwake = false
+let sending = false
 let serverNow = Date.now()
 async function loadMessages() {
   const data = await getJson('/api/messages')
@@ -1202,7 +1204,10 @@ async function loadMessages() {
     li.append(meta)
     ol.append(li)
   }
-  const waiting = { cls: 'waiting', text: nextWakeAt ? `Waiting. Wren sees it by ${clock(nextWakeAt)}` : 'Waiting for its next wake' }
+  // a sent message shows once: as pending until the brain has it
+  const seen = data.messages.filter((m) => m.direction === 'in').map((m) => m.text)
+  pending = pending.filter((t) => { const i = seen.indexOf(t); if (i < 0) return true; seen.splice(i, 1); return false })
+  const waiting = wrenAwake ? { cls: 'waiting', text: 'Wren is awake; it will see this with its next step' } : { cls: 'waiting', text: nextWakeAt ? `Waiting. Wren sees it by ${clock(nextWakeAt)}` : 'Waiting for its next wake' }
   for (const m of data.messages) bubble(m.direction, m.text, m.at, m.direction === 'in' ? (m.readAt ? { cls: 'read', text: 'Read' } : waiting) : null)
   for (const text of pending) bubble('in', text, null, waiting)
   $('talk-note').textContent = data.brain === 'ok' ? (data.messages.length || pending.length ? '' : 'Nothing said yet. Say hello below.') : 'The brain is not readable, so replies cannot be shown right now.'
@@ -1218,14 +1223,18 @@ $('pw-show').addEventListener('click', () => {
   $('pw-show').setAttribute('aria-pressed', String(show))
 })
 $('talk-text').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('talk-form').requestSubmit() }
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!e.repeat && !sending) $('talk-form').requestSubmit() }
 })
 $('talk-form').addEventListener('submit', async (e) => {
   e.preventDefault()
   const text = $('talk-text').value.trim()
-  if (!text) return
-  const r = await postJson('/api/command', { do: 'message', text })
-  if (r.ok) { pending.push(text); $('talk-text').value = ''; grow(); $('talk-note').textContent = 'Sent. Wren reads it when it next wakes.' } else $('talk-note').textContent = `Not sent: ${r.error ?? 'unknown error'}`
+  if (!text || sending) return
+  // one send at a time: the composer and Send are off until the first answers
+  sending = true
+  const send = $('talk-form').querySelector('button')
+  $('talk-text').disabled = true; send.disabled = true
+  const r = await postJson('/api/command', { do: 'message', text }).finally(() => { sending = false; $('talk-text').disabled = false; send.disabled = false; $('talk-text').focus() })
+  if (r.ok) { pending.push(text); $('talk-text').value = ''; grow(); $('talk-note').textContent = wrenAwake ? 'Sent. Wren is awake and sees it with its next step.' : 'Sent. Wren reads it when it next wakes.' } else $('talk-note').textContent = `Not sent: ${r.error ?? 'unknown error'}`
   loadMessages().then(() => { if (!r.ok) $('talk-note').textContent = `Not sent: ${r.error ?? 'unknown error'}` })
 })
 

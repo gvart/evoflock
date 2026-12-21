@@ -1091,3 +1091,25 @@ test('a brain from before steps gives goals no steps', async () => {
     assert.deepEqual(t.projects[0].progress, { done: 0, total: 0 })
   } finally { await w.close() }
 })
+
+test('the same text from the same session within 10 s is sent once and returns the first id', async () => {
+  const w = await makeWorld()
+  try {
+    const cookie = await login(w)
+    const other = await login(w)
+    let n = 0
+    w.onSend.fn = (c: any) => { if (c.do === 'message') w.reply.next = { ok: true, id: `m${++n}` } }
+    const send = async (text: string, ck = cookie) => (await (await post(w, '/api/command', { do: 'message', text }, { cookie: ck })).json()) as any
+    assert.equal((await send('there is no speaker')).id, 'm1')
+    w.now.t += 9_000
+    assert.deepEqual(await send('there is no speaker'), { ok: true, id: 'm1' })
+    assert.equal((await send('there is no speaker', other)).id, 'm2', 'another session is another sender')
+    assert.equal((await send('something else')).id, 'm3')
+    w.now.t += 11_000
+    assert.equal((await send('something else')).id, 'm4', 'after 10 s the same text is a new message')
+    w.now.t += 11_000
+    const both = await Promise.all([send('twice at once'), send('twice at once')])
+    assert.deepEqual(both.map((b) => b.id), ['m5', 'm5'], 'a double click in flight is one message')
+    assert.equal(w.sent.filter((c: any) => c.do === 'message').length, 5)
+  } finally { await w.close() }
+})

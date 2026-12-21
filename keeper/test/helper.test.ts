@@ -424,3 +424,11 @@ test('a schedule with max rest between wakes is saved; out of range is refused',
   const r = handle({ do: 'settings', set: { schedule: [{ ...SCHED[0]!, maxRestMinutes: 1441 }, SCHED[1]] } }, env)
   assert.deepEqual(r, { ok: false, error: 'rest between wakes must be whole minutes from 0 to 1440' })
 })
+
+test('a message returns its inbox id', () => {
+  const { env, dataDir } = setup()
+  const r = handle({ do: 'message', text: 'hello' }, env)
+  assert.equal(r.ok, true)
+  assert.match(r.id!, /^\d+-[0-9a-f]{8}$/)
+  assert.deepEqual(readdirSync(join(dataDir, 'control', 'inbox')), [`${r.id}.json`])
+})

@@ -1237,3 +1237,41 @@ test('max rest between wakes sits beside max run per wake, is sent only once set
     ] } })
   } finally { await w.close() }
 })
+
+test('Talk sends once however fast Enter and Send are pressed, and shows each message once', async ({ page }) => {
+  const w = await makeWorld()
+  try {
+    await open(page, w)
+    await tab(page, 'talk')
+    let release = () => {}
+    const held = new Promise<void>((r) => { release = r })
+    await page.route('**/api/command', async (route) => { await held; await route.continue() })
+    await page.fill('#talk-text', 'there is no speaker')
+    await page.press('#talk-text', 'Enter')
+    await expect(page.locator('#talk-text')).toBeDisabled()
+    await expect(page.locator('#talk-form button')).toBeDisabled()
+    await page.locator('#talk-form').evaluate((f: HTMLFormElement) => { f.requestSubmit(); f.requestSubmit() })
+    await page.locator('#talk-text').dispatchEvent('keydown', { key: 'Enter', repeat: true })
+    release()
+    await expect(page.locator('#talk-text')).toBeEnabled()
+    expect(w.sent.filter((c: any) => c.do === 'message')).toEqual([{ do: 'message', text: 'there is no speaker' }])
+    // once the brain has it, it shows once, not also as pending
+    const db = w.brain()
+    db.prepare("INSERT INTO messages (direction, text, at) VALUES ('in', 'there is no speaker', ?)").run(w.now.t)
+    db.close()
+    append(w, 'wake-end', { status: 'ok' }, 4)
+    await expect(page.locator('.msg.in', { hasText: 'there is no speaker' })).toHaveCount(1)
+  } finally { await w.close() }
+})
+
+test('Talk says Wren sees a message with its next step while it is awake', async ({ page }) => {
+  const w = await makeWorld()
+  try {
+    append(w, 'wake-start', { reason: 'curiosity' }, 4)
+    await open(page, w)
+    await tab(page, 'talk')
+    await page.fill('#talk-text', 'are you there?')
+    await page.click('#talk-form button')
+    await expect(page.locator('.msg.in').last()).toContainText('Wren is awake; it will see this with its next step')
+  } finally { await w.close() }
+})

@@ -37,6 +37,7 @@ const LONG_KINDS = new Set<Lead['kind']>(['process', 'unit', 'timer', 'cron', 'p
 export type Alert = { kind: 'chain' | 'tampered' | 'login' | 'pause-undone' | 'gap' | 'sensors' | 'mirror' | 'unmentioned'; at: number | null; text: string }
 
 const SESSION_MS = 30 * 24 * 3_600_000
+const DUPE_MS = 10_000 // the same text from one session this soon is a double send
 const LOCK_MS = 60_000
 const MAX_FAILS = 5
 const MAX_BODY = 64 * 1024
@@ -235,6 +236,8 @@ export function startWeb(o: WebOptions): Promise<Web> {
   const timeZone = o.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
   const publicDir = o.publicDir ?? fileURLToPath(new URL('../public/', import.meta.url))
   const sessions = new Map<string, number>()
+  // the last message each session sent: the same text again within DUPE_MS is the same message
+  const lastSent = new Map<string, { text: string; at: number; result: Promise<Result> }>()
   const watch = new Watch(o.log)
   const streams = new Set<ServerResponse>()
   let fails = 0
@@ -786,8 +789,19 @@ export function startWeb(o: WebOptions): Promise<Web> {
     try { body = await readBody(req) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
     const c = obj(body)
     if (typeof c.do !== 'string') return json(res, 400, { ok: false, error: 'command must have a "do"' })
-    let result: Result
-    try { result = await o.send(body as Command) } catch (err) { result = { ok: false, error: err instanceof Error ? err.message : String(err) } }
+    const token = cookieOf(req) ?? ''
+    const prev = lastSent.get(token)
+    if (c.do === 'message' && prev && prev.text === c.text && now() - prev.at < DUPE_MS) {
+      const first = await prev.result
+      if (first.ok) return json(res, 200, first)
+    }
+    const sending = o.send(body as Command).catch((err): Result => ({ ok: false, error: err instanceof Error ? err.message : String(err) }))
+    // remembered before the send finishes, so a second click in flight waits for the first
+    if (c.do === 'message' && typeof c.text === 'string') {
+      for (const [t] of lastSent) if (!sessions.has(t)) lastSent.delete(t)
+      lastSent.set(token, { text: c.text, at: now(), result: sending })
+    }
+    const result = await sending
     // audit trail, and how an undone pause is told from the owner's own resume
     const payload: Record<string, unknown> = { do: c.do, ok: result.ok }
     if (c.do === 'restore' && typeof c.name === 'string') payload.name = c.name

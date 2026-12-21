@@ -16,7 +16,7 @@ export type Command =
   | { do: 'settings'; set: Partial<Settings> } | { do: 'settings-get' }
   | { do: 'accounts-add'; account: Account } | { do: 'accounts-remove'; service: string; username: string } | { do: 'accounts-get' }
 export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: string; service(action: 'stop' | 'start'): void; isEnabled(): boolean; clock: () => number; owner?: Owner }
-export type Result = { ok: boolean; error?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[] }
+export type Result = { ok: boolean; error?: string; id?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[] }
 
 const KEEP = 14
 const KEEP_BEFORE_RESTORE = 5
@@ -212,13 +212,14 @@ export function handle(cmd: unknown, env: HelperEnv): Result {
   const control = join(env.dataDir, 'control')
   const put = (owner: Owner, path: string, data: string) => writeAs(owner, env.dataDir, path, data)
   let note: string | undefined
+  let id: string | undefined
   try {
     const owner = env.owner ?? resolveOwner(env.dataDir)
     switch (c.do) {
       case 'pause': put(owner, join(control, 'pause'), ''); break
       case 'resume': removeAs(owner, env.dataDir, join(control, 'pause')); break
       case 'wake-now': put(owner, join(control, 'wake-now'), ''); break
-      case 'message': put(owner, join(control, 'inbox', `${env.clock()}-${randomBytes(4).toString('hex')}.json`), JSON.stringify({ text: c.text })); break
+      case 'message': id = `${env.clock()}-${randomBytes(4).toString('hex')}`; put(owner, join(control, 'inbox', `${id}.json`), JSON.stringify({ text: c.text })); break
       case 'limits': { const { do: _do, ...patch } = c; limits(env, owner, patch as Record<string, number>); break }
       case 'backup': backup(env); break
       case 'restore': note = restore(env, owner, c.name); break
@@ -228,7 +229,7 @@ export function handle(cmd: unknown, env: HelperEnv): Result {
       case 'accounts-remove': writeAccounts(env, owner, removeAccount(readAccounts(env, owner), c.service, c.username)); break
       case 'accounts-get': return { ok: true, accounts: views(readAccounts(env, owner)) }
     }
-    return note ? { ok: true, note } : { ok: true }
+    return { ok: true, ...(note ? { note } : {}), ...(id ? { id } : {}) }
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }
   }
