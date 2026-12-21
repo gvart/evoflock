@@ -156,6 +156,16 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
     return `You still have ${span(endsAt - now)} and plenty of energy. If you really want to stop now, call rest again.`;
   };
 
+  tool("choose_name", "Keep the name you chose for yourself. Choosing again replaces it.",
+    { name: z.string() },
+    (a) => {
+      const name = a.name.trim();
+      if (name.length < 1 || name.length > 40 || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(name)) throw new Error("a name is 1 to 40 printable characters");
+      brain.setState("name", name);
+      brain.journalWrite("name-chosen", wakeId, { name });
+      return `Your name is ${name}.`;
+    });
+
   tool("save_account", "Keep an account you made on some service: its name, your username and its password or key, and a note if you like. Saving the same service and username again replaces it. The password is kept out of your journal from now on.",
     { service: z.string(), username: z.string(), secret: z.string(), note: z.string().optional() },
     (a) => {
