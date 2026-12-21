@@ -1,0 +1,25 @@
+mirror/receive.ts
+  s_4b96431d52a7fa::t_ca86766234eb69 26-36,47,70,83-86,116,134-135,137,182-198
+mirror/test/receive.test.ts
+  s_4b96431d52a7fa::t_f4a0ebdebe3d12 9-10,189-205,209-213,215-216,219-250,252-274
+  s_4b96431d52a7fa::t_0178cd4813b116 214,217-218
+  s_4b96431d52a7fa::t_e352230d5749ae 206-208,251
+docs/mirror-setup.md
+  s_4b96431d52a7fa::t_20a2f89d5505f1 14-15,136-140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "932ce6aa79328f55f313814e64919bae466fabef",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}
