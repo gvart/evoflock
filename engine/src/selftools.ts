@@ -121,7 +121,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
           {
             usage,
             ownWeek: num(brain.state("ownWeek")),
-            ownFive: usage && usage.fiveHour.resetsAt > now ? num(brain.state("ownFive")) : 0,
+            ownFive: num(brain.state("ownFive")),
             window: activeWindow(config.schedule, now, config.timeZone),
             ownCostUsd: num(brain.state("ownCostUsd")),
             now,

@@ -50,7 +50,8 @@ export const fiveDelta = (readings: Usage[], lastKnown: Usage): number => delta(
 
 // a window whose reset has passed counts as unused
 const usedNow = (w: Window, now: number) => (w.resetsAt <= now ? 0 : w.used);
-const ownFiveNow = (s: EnergyState) => (s.usage === null || s.usage.fiveHour.resetsAt <= s.now ? 0 : s.ownFive);
+// own five-hour use, counted as 0 once the five-hour reset has passed
+export const ownFiveNow = (s: EnergyState) => (s.usage === null || s.usage.fiveHour.resetsAt <= s.now ? 0 : s.ownFive);
 
 export function energyLevel(s: EnergyState, c: Config): number {
   const ownTerm = (own: number, cap: number) => (cap > 0 ? 1 - own / cap : 0);

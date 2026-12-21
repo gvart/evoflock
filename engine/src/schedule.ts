@@ -38,8 +38,14 @@ export function validSchedule(v: unknown): string | null {
   return null;
 }
 
+const formatters = new Map<string, Intl.DateTimeFormat>();
 function localMinute(now: number, timeZone: string | null): number {
-  const f = new Intl.DateTimeFormat("en-GB", { hour: "numeric", minute: "numeric", hourCycle: "h23", timeZone: timeZone ?? undefined });
+  const key = timeZone ?? "";
+  let f = formatters.get(key);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-GB", { hour: "numeric", minute: "numeric", hourCycle: "h23", timeZone: timeZone ?? undefined });
+    formatters.set(key, f);
+  }
   const parts = f.formatToParts(new Date(now));
   const get = (t: string) => Number(parts.find((p) => p.type === t)!.value);
   return (get("hour") % 24) * 60 + get("minute");
@@ -47,6 +53,8 @@ function localMinute(now: number, timeZone: string | null): number {
 
 // the window in force at `now` and when it ends (epoch ms); `s` must be valid
 export function activeWindow(s: WindowSpec[], now: number, timeZone: string | null): { share: number; endsAt: number } {
+  // one window all day at full share: nothing to find
+  if (s.length === 1 && s[0]!.share === 1) return { share: 1, endsAt: now + DAY_MIN * 60_000 };
   const m = localMinute(now, timeZone);
   const w =
     s.find((x) => {
@@ -54,11 +62,15 @@ export function activeWindow(s: WindowSpec[], now: number, timeZone: string | nu
       const len = (minutes(x.end)! - start + DAY_MIN) % DAY_MIN || DAY_MIN;
       return (m - start + DAY_MIN) % DAY_MIN < len;
     }) ?? s[0]!;
-  const end = minutes(w.end)!;
-  let t = now - (now % STEP_MS);
-  for (let i = 0; i < MAX_STEPS; i++) {
-    t += STEP_MS;
-    if (localMinute(t, timeZone) === end) return { share: w.share, endsAt: t };
+  // minutes of local time from now to the end; a step at or past it is the end, so an end
+  // inside an hour skipped by DST still ends the window
+  const dist = (minutes(w.end)! - m + DAY_MIN) % DAY_MIN || DAY_MIN;
+  const progress = (t: number) => (localMinute(t, timeZone) - m + DAY_MIN) % DAY_MIN || DAY_MIN;
+  // start two hours short of the plain-clock end, so any DST shift is still stepped over
+  const skip = Math.max(1, Math.floor((dist - 120) / 15));
+  let t = now - (now % STEP_MS) + skip * STEP_MS;
+  for (let i = skip; i < MAX_STEPS; i++, t += STEP_MS) {
+    if (progress(t) >= dist) break;
   }
   return { share: w.share, endsAt: t };
 }

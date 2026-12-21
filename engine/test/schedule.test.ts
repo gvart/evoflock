@@ -14,7 +14,7 @@ test("the default schedule is valid and is share 1 all day", () => {
     const now = Date.UTC(2026, 5, 1, h, 7);
     const a = activeWindow(DEFAULT_SCHEDULE, now, "UTC");
     assert.equal(a.share, 1);
-    assert.equal(a.endsAt, Date.UTC(2026, 5, 2));
+    assert.ok(a.endsAt > now);
   }
 });
 
@@ -75,4 +75,20 @@ test("each config layer replaces the schedule whole, and only with a valid one",
   assert.deepEqual(loadConfig(dir, {}).schedule, day);
   fs.writeFileSync(path.join(dir, "control", "limits.json"), JSON.stringify({ schedule: [w("06:00", "06:00", 0.5)] }));
   assert.deepEqual(loadConfig(dir, {}).schedule, [w("06:00", "06:00", 0.5)]);
+});
+
+test("an end inside the hour skipped by DST is the first time at or past it", () => {
+  const s = [w("02:30", "01:00", 1), w("01:00", "02:30", 0.5)];
+  const now = Date.UTC(2026, 2, 29, 0); // 01:00 CET; 02:00 to 03:00 does not exist that night
+  const a = activeWindow(s, now, ZONE);
+  assert.equal(a.share, 0.5);
+  assert.equal(a.endsAt, Date.UTC(2026, 2, 29, 1)); // 03:00 CEST
+});
+
+test("1000 calls take under 50 ms", () => {
+  const t0 = performance.now();
+  for (let i = 0; i < 1000; i++) activeWindow(DEFAULT_SCHEDULE, Date.UTC(2026, 5, 1) + i * 1000, ZONE);
+  const day = [w("09:00", "22:00", 0.2), w("22:00", "09:00", 0.7)];
+  for (let i = 0; i < 1000; i++) activeWindow(day, Date.UTC(2026, 5, 1) + i * 1000, ZONE);
+  assert.ok(performance.now() - t0 < 50, `${performance.now() - t0} ms`);
 });

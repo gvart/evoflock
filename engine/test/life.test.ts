@@ -906,3 +906,33 @@ test("wake-now overrides a share-0 window", async () => {
   assert.equal(s.requests.length, 2);
   assert.equal(s.brain.lastWakes(1)[0]!.reason, "wake-now");
 });
+
+const capFive = (s: ReturnType<typeof setup>) => {
+  s.brain.setState("usage", JSON.stringify({ fiveHour: { used: 0.3, resetsAt: START + 30 * 24 * HOUR }, week: { used: 0.1, resetsAt: START + 30 * 24 * HOUR }, at: s.clock.now() }));
+  s.brain.setState("ownFive", "0.2");
+};
+
+test("a due sleep waits while the window refuses, and runs once it allows", async () => {
+  const s = day({ ...UTC, nightEndHour: 8, schedule: [{ start: "06:00", end: "00:00", share: 1 }, { start: "00:00", end: "06:00", share: 0.2 }] });
+  await s.step();
+  await s.run(19 * HOUR, 5 * MIN); // 03:00, inside the 0.2 window
+  capFive(s);
+  await s.run(3 * HOUR - 5 * MIN, 5 * MIN);
+  assert.equal(sleeps(s).length, 0, "no sleep while the window refuses");
+  await s.run(HOUR, 5 * MIN);
+  const sl = sleeps(s);
+  assert.equal(sl.length, 1);
+  assert.equal(sl[0]!.startedAt, START + 22 * HOUR);
+  assert.equal(sleepsRow(s, sl[0]!.id).status, "applied");
+});
+
+test("sleepLatest still applies while the window refuses", async () => {
+  const s = day({ ...UTC, schedule: [{ start: "00:00", end: "00:00", share: 0.2 }] });
+  await s.step();
+  capFive(s);
+  await s.run(29 * HOUR, 5 * MIN);
+  const sl = sleeps(s);
+  assert.equal(sl.length, 1);
+  assert.equal(sl[0]!.startedAt, START + 28 * HOUR);
+  assert.equal(sleepsRow(s, sl[0]!.id).status, "skipped");
+});

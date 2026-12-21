@@ -156,7 +156,12 @@ export class Life {
     if (!reason) return this.decide("asleep", "", last?.nextWakeAt ?? null);
     if (reason === "alarm" || reason === "recovery") {
       // a waiting notice is read in a wake first
-      if (!fs.existsSync(path.join(ctl, "notice.json")) && this.sleepDue(now, c)) return this.sleep(c);
+      if (!fs.existsSync(path.join(ctl, "notice.json")) && this.sleepDue(now, c)) {
+        // while the window refuses, a due sleep waits for it, unless it is already overdue
+        const may = mayWake(this.energyState(now, c), c);
+        if (!may.ok && may.why === "window" && !this.sleepOverdue(now, c)) return this.decide("waiting", "sleep: window", may.retryAt);
+        return this.sleep(c);
+      }
       if (last?.kind === "sleep" && last.status !== "interrupted") reason = "after sleep";
     }
 
@@ -227,6 +232,11 @@ export class Life {
       this.d.journal.write("sleep-error", null, { error: e instanceof Error ? e.message : String(e) });
       return false;
     }
+  }
+
+  private sleepOverdue(now: number, c: Config): boolean {
+    const start = this.d.brain.lastSleep()?.startedAt ?? this.d.brain.firstWakeAt();
+    return start !== null && now - start >= c.sleepLatestMs;
   }
 
   private sleepDueNow(now: number, c: Config): boolean {
@@ -585,12 +595,10 @@ export class Life {
   private energyState(now: number, c: Config): EnergyState {
     const { brain } = this.d;
     const usage = readUsage(brain.state("usage"));
-    // a five-hour window whose reset has passed counts as unused
-    const ownFive = usage && usage.fiveHour.resetsAt > now ? num(brain.state("ownFive")) : 0;
     return {
       usage,
       ownWeek: num(brain.state("ownWeek")),
-      ownFive,
+      ownFive: num(brain.state("ownFive")),
       window: activeWindow(c.schedule, now, c.timeZone),
       ownCostUsd: num(brain.state("ownCostUsd")),
       now,
