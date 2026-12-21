@@ -18,7 +18,7 @@ export async function society(page: Page, m: Partial<SocietyMock> = {}): Promise
   const registry = () => ({
     creatures: st.creatures.map((c) => {
       const free = c.runtime === 'bare' && st.bareFree
-      return { id: c.id, runtime: c.runtime, name: c.creature.name, lifeId: c.creature.lifeId, alive: !free && c.creature.state !== 'dead', birth: null, mode: c.creature.mode, awake: false, lastWakeAt: null, lastTitle: null, mood: (c.mood as any) ?? null }
+      return { id: c.id, runtime: c.runtime, name: c.creature.name, lifeId: c.creature.lifeId, alive: !free && c.creature.state !== 'dead', birth: null, mode: c.creature.mode, awake: false, lastWakeAt: null, lastTitle: null, mood: (c.mood as any)?.label ?? null }
     }),
   })
   const overlay = async (route: any, id: number, path: string) => {
