@@ -1,0 +1,21 @@
+deploy/systemd/keeper-agent.service
+  s_4b96431d52a7fa::t_51a32e968c6c53 1-19
+keeper/test/deploy-units.test.ts
+  s_4b96431d52a7fa::t_2c0267114b4e1c 1-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "d5249a35d3b55d1dc762a96c2794ff192cce354d",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
