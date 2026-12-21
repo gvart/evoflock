@@ -2,6 +2,7 @@
 // Creature text (names, last words, quotes, beliefs) only ever goes in through textContent.
 import { $, el, api, getJson, postJson, dateShort, getZone, DAY } from './util.js'
 import { S, kick, refresh } from './app.js'
+import { society } from './society.js'
 import { claudeBox } from './claude.js'
 
 let suClaude = null
@@ -207,7 +208,7 @@ async function suNext() {
 
 // ---------------------------------------------------------------- the nursery
 const SPANS = [['A day', 1], ['A week', 7], ['30 days', 30], ['A year', 365], ['Choose the days', 'custom'], ['No end', null]]
-const nu = { step: 0, span: 2, days: 14, mode: 'with', note: false, noteFrom: null, lives: [], busy: false, waiting: false }
+const nu = { step: 0, span: 2, days: 14, mode: 'with', runtime: 'container', newId: null, note: false, noteFrom: null, lives: [], busy: false, waiting: false }
 const untilDate = (d) => {
   const t = (S.now?.at ?? Date.now()) + d * DAY
   const sameYear = new Date(t).getFullYear() === new Date(S.now?.at ?? Date.now()).getFullYear()
@@ -226,6 +227,12 @@ export async function showNursery() {
 export function nurseryTick() {
   if ($('p-nursery').hidden) return
   const n = S.now
+  const soc = society()
+  if (soc && nu.waiting && nu.newId !== null) {
+    const c = soc.creatures.find((x) => x.id === nu.newId)
+    if (c && c.state !== 'waking') { nu.waiting = false; nu.step = 0; location.hash = `#/c/${nu.newId}/now` }
+    return
+  }
   if (nu.waiting && n?.creature && n.creature.state !== 'dead') { nu.waiting = false; nu.step = 0; location.hash = '#/now'; return }
   if (nu.waiting && n?.birth?.state === 'failed') { nu.waiting = false; nu.step = 3; drawNursery(); showNuErr(`It didn’t wake: ${n.birth.error ?? 'the birth failed'}. Nothing was started.`) }
 }
@@ -250,11 +257,12 @@ function drawNursery() {
   const n = S.now
   if (st === 0) {
     const dead = n?.creature?.state === 'dead'
-    const busy = n?.creature && !dead ? `${nameOf(n)} is alive. Only one creature lives here at a time.` : n?.birth?.state === 'preparing' ? 'A creature is waking now.' : null
+    const many = !!society()
+    const busy = !many && n?.creature && !dead ? `${nameOf(n)} is alive. Only one creature lives here at a time.` : n?.birth?.state === 'preparing' ? 'A creature is waking now.' : null
     $('nu-busy').hidden = !busy
     $('nu-busy').textContent = busy ?? ''
     $('nu-start').disabled = !!busy
-    $('nu-h').textContent = dead ? 'Its life is over' : 'No one lives here yet'
+    $('nu-h').textContent = many ? 'Wake a new creature' : dead ? 'Its life is over' : 'No one lives here yet'
     const past = nu.lives.filter((l) => !l.alive)
     $('nu-lives').hidden = !past.length
     $('nu-lives-h').textContent = `Earlier lives · ${past.length}`
@@ -280,11 +288,25 @@ function drawNursery() {
       opt('Let it be on its own', 'It lives by its schedule and limits. You watch; you only step in through Settings.', nu.mode === 'alone', () => { nu.mode = 'alone'; drawNursery() }),
       opt('Stay with it', 'You can talk from its first wake. Your messages wake it early, within its limits.', nu.mode === 'with', () => { nu.mode = 'with'; drawNursery() }),
     )
+    const soc = society()
+    $('nu-where-h').hidden = !soc
+    $('nu-where').hidden = !soc
+    if (soc) {
+      const free = !!soc.bare?.free
+      if (!free && nu.runtime === 'bare') nu.runtime = 'container'
+      const holder = soc.creatures.find((c) => c.runtime === 'bare' && c.state !== 'dead')
+      const bare = opt('The bare slot on this computer', free ? 'It runs directly on this machine, as the first creature did. Only one creature can live here.' : `Taken${holder ? ` by ${holder.name ?? 'another creature'}` : ''}. Only one creature can live here at a time.`, nu.runtime === 'bare', () => { nu.runtime = 'bare'; drawNursery() })
+      bare.disabled = !free
+      bare.dataset.runtime = 'bare'
+      const box = opt('Its own container on this computer', 'Recommended. Walled off from every other creature: its own home, accounts and Claude sign-in.', nu.runtime === 'container', () => { nu.runtime = 'container'; drawNursery() })
+      box.dataset.runtime = 'container'
+      $('nu-where').replaceChildren(box, bare)
+    }
   }
   if (st === 3) {
     const d = spanDays()
     const life = d === null ? 'Its life has no set end.' : `It has ${d === 1 ? 'one day' : `${d} days`} to live, until ${untilDate(d)}.`
-    $('nu-summary').textContent = `${life} ${nu.mode === 'with' ? 'Someone may talk to it.' : 'It is on its own.'}`
+    $('nu-summary').textContent = `${life} ${nu.mode === 'with' ? 'Someone may talk to it.' : 'It is on its own.'}${society() ? ` It will live in ${nu.runtime === 'bare' ? 'the bare slot' : 'its own container'}.` : ''}`
     const from = nu.noteFrom ?? nu.lives.find((l) => !l.alive && l.lastWords)?.lifeId ?? null
     const fromLife = nu.lives.find((l) => String(l.lifeId) === String(from))
     $('nu-note-row').hidden = !fromLife
@@ -296,6 +318,7 @@ async function nuNext() {
   if (nu.busy) return
   $('nu-err').hidden = true
   const body = { lifespanDays: spanDays(), mode: nu.mode }
+  if (society()) body.runtime = nu.runtime
   const first = $('nu-first').value.trim()
   if (first) body.firstMessage = first
   if (nu.note && nu.noteFrom !== null) body.lastNoteFrom = nu.noteFrom
@@ -306,6 +329,8 @@ async function nuNext() {
   $('nu-next').disabled = false
   if (!r.ok) { showNuErr(`It didn’t wake: ${r.error ?? 'the Pi did not answer'}`); return }
   $('nu-first').value = ''
+  nu.newId = typeof r.creatureId === 'number' ? r.creatureId : null
+  if (nu.newId !== null) $('nu-watch').href = `#/c/${nu.newId}/now`
   nu.waiting = true
   nu.step = 4
   drawNursery()
