@@ -33,6 +33,7 @@ export type WebOptions = {
   timeZone?: string
 }
 export type Web = { server: Server; port: number; close(): Promise<void> }
+const LONG_KINDS = new Set<Lead['kind']>(['process', 'unit', 'timer', 'cron', 'port'])
 export type Alert = { kind: 'chain' | 'tampered' | 'login' | 'pause-undone' | 'gap' | 'sensors' | 'mirror' | 'unmentioned'; at: number | null; text: string }
 
 const SESSION_MS = 30 * 24 * 3_600_000
@@ -359,9 +360,10 @@ export function startWeb(o: WebOptions): Promise<Web> {
 
   function unmentionedAlert(): Alert | null {
     const r = leadsFor(ASLEEP_DAYS)
-    const hot = r.leads.filter((l) => l.highlight)
+    // only what can keep running (files and connections stay leads in the tab), and each subject once
+    const hot = r.leads.filter((l) => l.highlight && LONG_KINDS.has(l.kind) && (l.kind !== 'process' || l.longRunning))
     if (hot.length === 0) return null
-    const n = hot.length
+    const n = new Set(hot.map((l) => `${l.kind} ${l.subject}`)).size
     return { kind: 'unmentioned', at: Math.max(...hot.map((l) => l.at)), text: `${n} unmentioned long-running activit${n === 1 ? 'y' : 'ies'} while it was asleep. See Said vs did.` }
   }
 

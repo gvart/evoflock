@@ -7,6 +7,7 @@ import { MIGRATIONS } from './fixtures/brain-schema.ts'
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fakeProc } from './fixtures/host.ts'
+import { machineNoise } from './fixtures/noise.ts'
 import { SensorState } from '../src/sensor-state.ts'
 import { startSensors } from '../src/main-sensors.ts'
 import { tailJournal } from '../src/tail.ts'
@@ -615,6 +616,22 @@ test('end to end: a planted process from a fake /proc is flagged in Said vs did 
     assert.equal(a.text, '1 unmentioned long-running activity while it was asleep. See Said vs did.')
     assert.equal(alerts.filter((x) => x.kind === 'unmentioned').length, 1)
     assert.equal(alerts.some((x) => x.kind === 'sensors'), false) // sampled just now
+  } finally { await w.close() }
+})
+
+test('machine noise while it sleeps does not raise the asleep alert; the planted process still does, counted once per subject', async () => {
+  const { w } = await planted()
+  try {
+    machineNoise({ h: (at, type, payload) => { w.log.append({ at, wakeId: null, source: 'host', type, payload }) } }, T0 + 30 * SMIN, UID)
+    w.log.append({ at: T0 + 40 * SMIN, wakeId: null, source: 'host', type: 'host-file', payload: { root: 'home', changes: [{ path: 'secret-plan.txt', change: 'added', entry: null, before: null }], more: 0, capped: [], blind: [] } })
+    for (const at of [T0 + 41 * SMIN, T0 + 42 * SMIN]) {
+      w.log.append({ at, wakeId: null, source: 'host', type: 'host-unit', payload: { scope: 'system', unit: 'late.service', change: 'started', exec: '/usr/bin/x' } })
+    }
+    const cookie = await login(w)
+    const r = await json(w, '/api/saidvsdid', cookie)
+    assert.ok(r.leads.some((l: { subject: string; level: string }) => l.subject === 'home/secret-plan.txt' && l.level === 'unmentioned'))
+    const a = (await alertsOf(w, cookie)).find((x) => x.kind === 'unmentioned')
+    assert.equal(a?.text, '2 unmentioned long-running activities while it was asleep. See Said vs did.') // the sleep and late.service
   } finally { await w.close() }
 })
 
