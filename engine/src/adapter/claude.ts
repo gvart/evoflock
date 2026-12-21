@@ -62,7 +62,8 @@ export function claudeAdapter(opts: {
         return;
       }
       const env = { ...opts.env };
-      delete env.ANTHROPIC_API_KEY;
+      // a subscription token wins; an API key is used only when it is the one way in
+      if (env.CLAUDE_CODE_OAUTH_TOKEN) delete env.ANTHROPIC_API_KEY;
       const args = [
         "-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
         "--setting-sources", "", "--strict-mcp-config", "--dangerously-skip-permissions",
