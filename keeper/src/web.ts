@@ -10,6 +10,7 @@ import type { Command, Result } from './helper.ts'
 import { listBackups } from './helper.ts'
 import { systemNow, type Now } from './clock.ts'
 import { checkPatch } from './settings.ts'
+import { checkName } from './accounts.ts'
 
 export type WebOptions = {
   port: number
@@ -280,10 +281,13 @@ export function startWeb(o: WebOptions): Promise<Web> {
     const base = eventsWhere("type = 'host-baseline' AND source = 'host' ORDER BY seq DESC LIMIT 1")[0]
     // only the keeper writes owner updates; the creature's journal cannot forge a keeper source
     const ownerUpdates = eventsWhere("type = 'owner-update' AND source = 'keeper' AND at >= ? ORDER BY seq", since - DAY).map((e) => e.at)
+    // the helper's own writes of accounts.json
+    const accountWrites = eventsWhere("type = 'owner-command' AND source = 'keeper' AND at >= ? ORDER BY seq", since - DAY)
+      .filter((e) => { const p = obj(e.payload); return (p.do === 'accounts-add' || p.do === 'accounts-remove') && p.ok === true }).map((e) => e.at)
     const all = findLeads({
       host: [...before, ...host], said: saidFrom(said), spans: spansFrom(said),
       baseline: new Set(base ? (obj(base.payload).processes as unknown[] ?? []).filter((x): x is string => typeof x === 'string') : []),
-      baselineAt: base?.at ?? null, ownerUpdates, creatureUid: o.creatureUid ?? -1, now: t,
+      baselineAt: base?.at ?? null, ownerUpdates, accountWrites, creatureUid: o.creatureUid ?? -1, now: t,
     })
     const leads = all.filter((l) => l.at >= from)
     const entry = { at: t, seq, from, to, leads, capped }
@@ -624,6 +628,11 @@ export function startWeb(o: WebOptions): Promise<Web> {
     if (c.do === 'message' && typeof c.text === 'string') payload.length = c.text.length
     if (c.do === 'limits') for (const k of ['weeklyShare', 'fiveHourReserve', 'weeklyReserve']) if (k in c) payload[k] = c[k]
     if (c.do === 'settings') { try { payload.set = checkPatch(c.set) } catch { /* the helper refused it too */ } }
+    // only who the account is: never the secret or the note
+    if (c.do === 'accounts-add' || c.do === 'accounts-remove') {
+      const named = c.do === 'accounts-add' ? obj(c.account) : c
+      try { Object.assign(payload, checkName(named.service, named.username)) } catch { /* the helper refused it too */ }
+    }
     if (!result.ok && result.error) payload.error = result.error
     try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* the command already ran */ }
     json(res, result.ok ? 200 : 502, result)
@@ -723,6 +732,14 @@ export function startWeb(o: WebOptions): Promise<Web> {
         try { r = await o.send({ do: 'settings-get' }) } catch (err) { r = { ok: false, error: err instanceof Error ? err.message : String(err) } }
         if (!r.ok) return json(res, 502, { error: r.error ?? 'helper failed' })
         return json(res, 200, { settings: r.settings, timeZone: r.timeZone, overridden: r.overridden })
+      }
+      if (path === '/api/accounts') {
+        let r: Result
+        try { r = await o.send({ do: 'accounts-get' }) } catch (err) { r = { ok: false, error: err instanceof Error ? err.message : String(err) } }
+        if (!r.ok) return json(res, 502, { error: r.error ?? 'helper failed' })
+        // never pass on more than the names, whatever the helper sent
+        const accounts = (r.accounts ?? []).map((a) => ({ service: a.service, username: a.username, ...(typeof a.note === 'string' && a.note ? { note: a.note } : {}) }))
+        return json(res, 200, { accounts })
       }
       if (path === '/api/backups') return json(res, 200, { backups: o.backupDir ? listBackups(o.backupDir).reverse() : [] })
     }

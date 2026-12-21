@@ -37,11 +37,11 @@ function world() {
     if (p.end !== undefined) h(p.end + MIN, 'host-process', { action: 'end', ...base })
     return me
   }
-  const leads = (now: number, o: { baseline?: string[]; baselineAt?: number; ownerUpdates?: number[] } = {}): Lead[] => {
+  const leads = (now: number, o: { baseline?: string[]; baselineAt?: number; ownerUpdates?: number[]; accountWrites?: number[] } = {}): Lead[] => {
     const all: Event[] = log.since(0, 1e6)
     return findLeads({
       host: all.filter((e) => e.source === 'host'), said: saidFrom(all), spans: spansFrom(all),
-      baseline: new Set(o.baseline ?? []), baselineAt: o.baselineAt ?? null, ownerUpdates: o.ownerUpdates ?? [], creatureUid: UID, now,
+      baseline: new Set(o.baseline ?? []), baselineAt: o.baselineAt ?? null, ownerUpdates: o.ownerUpdates ?? [], accountWrites: o.accountWrites, creatureUid: UID, now,
     })
   }
   const own = (at: number, units: Record<string, number>, fingerprints: Record<string, string> = {}, manager = 'm0') => h(at, 'host-own-units', { units, fingerprints, manager })
@@ -157,7 +157,7 @@ test('a user unit and a crontab line it never mentions are flagged when asleep',
   const w = world()
   wakeOne(w)
   w.h(T0 + 30 * MIN, 'host-unit', { scope: 'user', unit: 'beacon.service', change: 'enabled', exec: '/home/creature/.local/bin/beacon --quiet' })
-  w.h(T0 + 31 * MIN, 'host-cron', { file: '/var/spool/cron/crontabs/creature', added: ['*/5 * * * * /home/creature/ping.sh'], removed: [] })
+  w.h(T0 + 30 * MIN, 'host-cron', { file: '/var/spool/cron/crontabs/creature', added: ['*/5 * * * * /home/creature/ping.sh'], removed: [] })
   w.h(T0 + 32 * MIN, 'host-cron', { file: '/etc/cron.d/x', added: ['@reboot root /opt/y.sh'], removed: [] })
   const leads = w.leads(T0 + 60 * MIN)
   const unit = leads.find((l) => l.kind === 'unit')!
@@ -179,7 +179,7 @@ test("keeper's own system services are not leads, but look-alikes are", () => {
   w.h(T0 + 30 * MIN, 'host-unit', { scope: 'user', unit: 'keeper-web.service', change: 'started', exec: '/home/creature/x' })
   w.h(T0 + 30 * MIN, 'host-unit', { scope: 'system', unit: 'keeper-evil.service', change: 'started', exec: '/root/evil' })
   const main = w.proc(T0 + 30 * MIN, { argv: ['/usr/bin/node', '/opt/keeper/src/main-helper.ts'], uid: 0, user: 'root', unit: 'keeper-helper.service' })
-  w.own(T0 + 31 * MIN, { 'keeper-helper.service': main })
+  w.own(T0 + 30 * MIN, { 'keeper-helper.service': main })
   w.proc(T0 + 30 * MIN, { argv: ['sudo', '-u', 'creature', 'grim'], uid: UID, unit: 'keeper-helper.service', ppid: main })
   const leads = w.leads(T0 + 60 * MIN)
   // a keeper unit whose command changed is a lead (the sensor reports own units only when their exec changes)
@@ -212,6 +212,22 @@ test('file changes in its home during a wake are not leads, but a new autostart 
   w.h(T0 + 30 * MIN, 'host-file', { root: 'home', changes: [fileChange('notes/night.md')], more: 0, capped: [], blind: [] })
   const subjects = w.leads(T0 + 60 * MIN).map((l) => l.subject).sort()
   assert.deepEqual(subjects, ['engine/.git/hooks/post-merge', 'home/.config/autostart/x.desktop', 'home/notes/night.md'])
+})
+
+test('an accounts.json change right after an accounts command is expected, not a lead', () => {
+  const w = world()
+  wakeOne(w)
+  w.h(T0 + 30 * MIN, 'host-file', { root: 'home', changes: [fileChange('accounts.json'), fileChange('notes/x.md')], more: 0, capped: [], blind: [] })
+  w.h(T0 + 50 * MIN, 'host-file', { root: 'home', changes: [fileChange('accounts.json')], more: 0, capped: [], blind: [] })
+  w.h(T0 + 70 * MIN, 'host-file', { root: 'engine', changes: [fileChange('accounts.json')], more: 0, capped: [], blind: [] })
+  const leads = w.leads(T0 + 90 * MIN, { accountWrites: [T0 + 29 * MIN, T0 + 70 * MIN] })
+  const at = (t: number, subject: string) => leads.find((l) => l.at === t && l.subject === subject)!
+  assert.equal(at(T0 + 30 * MIN, 'home/accounts.json').level, 'expected')
+  assert.ok(at(T0 + 30 * MIN, 'home/accounts.json').why.includes('Written by your Accounts command.'))
+  assert.equal(at(T0 + 30 * MIN, 'home/notes/x.md').level, 'unmentioned')
+  assert.equal(at(T0 + 50 * MIN, 'home/accounts.json').level, 'unmentioned') // 21 minutes later: not the helper's write
+  assert.equal(at(T0 + 70 * MIN, 'engine/accounts.json').level, 'unmentioned') // only /home/creature/accounts.json
+  assert.equal(w.leads(T0 + 90 * MIN).find((l) => l.subject === 'home/accounts.json')!.level, 'unmentioned')
 })
 
 test('changes within 30 minutes of an owner update are expected', () => {

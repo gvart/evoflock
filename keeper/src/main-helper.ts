@@ -17,7 +17,7 @@ mkdirSync(backupDir, { recursive: true })
 mkdirSync(dirname(socketPath), { recursive: true })
 
 const env: HelperEnv = {
-  dataDir, backupDir, clock: systemNow, owner: resolveOwner(dataDir),
+  dataDir, backupDir, creatureHome: process.env.CREATURE_HOME ?? '/home/creature', clock: systemNow, owner: resolveOwner(dataDir),
   service: (action) => { execFileSync('systemctl', [action, 'creature.service'], { stdio: 'ignore', timeout: 60_000 }) },
   isEnabled: () => {
     try { execFileSync('systemctl', ['is-enabled', '--quiet', 'creature.service'], { stdio: 'ignore', timeout: 10_000 }); return true } catch { return false }

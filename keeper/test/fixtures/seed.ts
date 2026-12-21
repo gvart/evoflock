@@ -7,6 +7,7 @@ import { EventLog } from '../../src/log.ts'
 import { hashPassword, startWeb, type Web, type WebOptions } from '../../src/web.ts'
 import type { Command, Result } from '../../src/helper.ts'
 import type { Settings } from '../../src/settings.ts'
+import { addAccount, removeAccount, views, type Account } from '../../src/accounts.ts'
 import { MIGRATIONS } from './brain-schema.ts'
 
 export const T0 = Date.UTC(2026, 11, 20, 22, 0, 0)
@@ -46,6 +47,7 @@ export type World = {
   dir: string; log: EventLog; brainPath: string; shotsDir: string; backupDir: string
   sent: Command[]; reply: { next: Result }; onSend: { fn: ((c: Command) => void) | null }
   settings: { now: Settings; overridden: string[]; timeZone: string }
+  accounts: Account[]
   now: { t: number }; web: Web; base: string
   brain(): DatabaseSync; close(): Promise<void>
 }
@@ -72,6 +74,8 @@ export async function makeWorld(opts: { seed?: boolean; brain?: boolean; setting
     } as Settings,
     overridden: ['schedule'], timeZone: 'Europe/Berlin',
   }
+  // with opts.settings, a fake helper's accounts.json: accounts-get answers from here, without secrets
+  const accounts: Account[] = []
   if (opts.brain !== false) {
     const db = createBrain(brainPath)
     if (opts.seed !== false) seedBrain(db)
@@ -88,7 +92,10 @@ export async function makeWorld(opts: { seed?: boolean; brain?: boolean; setting
     clock: () => now.t,
     send: async (c) => {
       if (opts.settings && c.do === 'settings-get') return { ok: true, settings: structuredClone(settings.now), timeZone: settings.timeZone, overridden: [...settings.overridden] }
+      if (opts.settings && c.do === 'accounts-get') return { ok: true, accounts: views(accounts) }
       sent.push(c); onSend.fn?.(c)
+      if (opts.settings && c.do === 'accounts-add' && reply.next.ok) accounts.splice(0, accounts.length, ...addAccount(accounts, c.account))
+      if (opts.settings && c.do === 'accounts-remove' && reply.next.ok) accounts.splice(0, accounts.length, ...removeAccount(accounts, c.service, c.username))
       if (opts.settings && c.do === 'settings' && reply.next.ok) {
         const { models, ...rest } = c.set
         Object.assign(settings.now, rest)
@@ -100,7 +107,7 @@ export async function makeWorld(opts: { seed?: boolean; brain?: boolean; setting
     ...opts.web?.(dir),
   })
   const world: World = {
-    dir, log, brainPath, shotsDir, backupDir, sent, reply, onSend, settings, now, web, base: `http://127.0.0.1:${web.port}`,
+    dir, log, brainPath, shotsDir, backupDir, sent, reply, onSend, settings, accounts, now, web, base: `http://127.0.0.1:${web.port}`,
     brain: () => new DatabaseSync(brainPath),
     close: async () => { await web.close(); log.close() },
   }

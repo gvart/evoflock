@@ -618,6 +618,59 @@ $('settings-form').addEventListener('submit', async (e) => {
   st.textContent = 'Saved. Wren follows it within a minute.'
 })
 
+// ---- accounts: the secret only ever goes out, in the add command; it is never read back or shown
+let removing = null
+async function loadAccounts() {
+  const res = await api('/api/accounts')
+  const data = await res.json().catch(() => ({}))
+  const list = $('accounts-list')
+  clear(list)
+  if (!res.ok || !Array.isArray(data.accounts)) { $('accounts-note').textContent = `Accounts cannot be read right now${data.error ? `: ${data.error}` : '.'}`; return }
+  $('accounts-note').textContent = ''
+  for (const a of data.accounts) {
+    const li = el('li')
+    const name = `${a.service} \u2014 ${a.username}`
+    const text = el('div', 'acct-text')
+    text.append(el('span', 'acct-name', name))
+    if (a.note) text.append(el('span', 'acct-note', a.note))
+    const rm = el('button', 'acct-remove ghost', 'Remove')
+    rm.type = 'button'
+    rm.setAttribute('aria-label', `Remove ${name}`)
+    rm.addEventListener('click', () => {
+      removing = { service: a.service, username: a.username }
+      $('acct-confirm-text').textContent = `Remove ${name}? Wren no longer sees it, and its secret is deleted from the Pi.`
+      $('acct-confirm').hidden = false
+    })
+    li.append(text, rm)
+    list.append(li)
+  }
+  $('accounts-empty').hidden = data.accounts.length > 0
+}
+$('acct-confirm-no').addEventListener('click', () => { removing = null; $('acct-confirm').hidden = true })
+$('acct-confirm-yes').addEventListener('click', async () => {
+  $('acct-confirm').hidden = true
+  if (!removing) return
+  const r = await postJson('/api/command', { do: 'accounts-remove', ...removing })
+  removing = null
+  $('acct-status').textContent = r.ok ? 'Removed.' : `Not removed: ${r.error ?? 'unknown error'}`
+  loadAccounts().catch(() => {})
+})
+$('accounts-form').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  const account = { service: $('acct-service').value.trim(), username: $('acct-username').value.trim(), secret: $('acct-secret').value }
+  const note = $('acct-note').value.trim()
+  if (note) account.note = note
+  const st = $('acct-status')
+  if (!account.service || !account.username || !account.secret) { st.textContent = 'Service, username and secret are all needed.'; return }
+  st.textContent = 'Saving...'
+  const r = await postJson('/api/command', { do: 'accounts-add', account })
+  $('acct-secret').value = ''
+  if (!r.ok) { st.textContent = `Not saved: ${r.error ?? 'unknown error'}`; return }
+  for (const id of ['acct-service', 'acct-username', 'acct-note']) $(id).value = ''
+  await loadAccounts().catch(() => {})
+  st.textContent = 'Saved. Wren sees it from its next wake.'
+})
+
 // ---- refresh and live
 let timer = null
 function refresh() {
@@ -632,6 +685,7 @@ function refresh() {
 }
 // Settings load when their tab is opened, never on a live tick, so an edit in progress is kept.
 document.querySelector('.tabs button[data-tab="settings"]').addEventListener('click', () => { if (!unsaved()) loadSettings().catch(() => {}) })
+document.querySelector('.tabs button[data-tab="settings"]').addEventListener('click', () => { loadAccounts().catch(() => {}) })
 function unsaved() { if (!loaded || !dial) return false; const v = formValues(); return Object.keys(v).some((k) => v[k] !== loaded[k]) }
 // Every animation rests while nobody is looking.
 const rest = () => document.documentElement.classList.toggle('paused', document.hidden)

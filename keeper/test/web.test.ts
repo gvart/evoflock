@@ -833,3 +833,47 @@ test('GET /api/settings returns what the helper returns', async () => {
     assert.equal((await get(w, '/api/settings', cookie)).status, 502)
   } finally { await w.close() }
 })
+
+test('accounts need a session, and a cross-origin POST is refused', async () => {
+  const w = await makeWorld()
+  try {
+    assert.equal((await fetch(w.base + '/api/accounts')).status, 401)
+    assert.equal((await post(w, '/api/command', { do: 'accounts-add', account: { service: 'a', username: 'b', secret: 'hunter2-xyz' } })).status, 401)
+    const cookie = await login(w)
+    const evil = await post(w, '/api/command', { do: 'accounts-remove', service: 'a', username: 'b' }, { cookie, origin: 'http://evil.example' })
+    assert.equal(evil.status, 403)
+    assert.deepEqual(w.sent, [])
+    // the list comes from the helper, and nothing but service, username and note gets through
+    w.reply.next = { ok: true, accounts: [{ service: 'a', username: 'b', note: 'n', secret: 'hunter2-xyz' } as any] }
+    const r = await get(w, '/api/accounts', cookie)
+    assert.equal(r.status, 200)
+    const text = await r.text()
+    assert.deepEqual(JSON.parse(text), { accounts: [{ service: 'a', username: 'b', note: 'n' }] })
+    assert.equal(text.includes('hunter2-xyz'), false)
+    assert.deepEqual(w.sent, [{ do: 'accounts-get' }])
+    w.reply.next = { ok: false, error: 'accounts.json is not a regular file' }
+    assert.equal((await get(w, '/api/accounts', cookie)).status, 502)
+  } finally { await w.close() }
+})
+
+test('adding an account logs only service and username', async () => {
+  const w = await makeWorld()
+  try {
+    const cookie = await login(w)
+    const secret = 'S4-hunter2-very-secret'
+    const add = await post(w, '/api/command', { do: 'accounts-add', account: { service: 'github.com', username: 'wren', secret, note: 'private note' } }, { cookie })
+    assert.equal(add.status, 200)
+    assert.equal((await add.text()).includes(secret), false)
+    await post(w, '/api/command', { do: 'accounts-remove', service: 'github.com', username: 'wren' }, { cookie })
+    w.reply.next = { ok: false, error: 'secret must be 1 to 8000 characters' }
+    await post(w, '/api/command', { do: 'accounts-add', account: { service: 'x', username: 'y', secret: secret + 'x'.repeat(9000) } }, { cookie })
+    const owner = w.log.since(0, 1000).filter((e) => e.type === 'owner-command')
+    assert.deepEqual(owner.map((e) => e.payload), [
+      { do: 'accounts-add', ok: true, service: 'github.com', username: 'wren' },
+      { do: 'accounts-remove', ok: true, service: 'github.com', username: 'wren' },
+      { do: 'accounts-add', ok: false, service: 'x', username: 'y', error: 'secret must be 1 to 8000 characters' },
+    ])
+    const rows = w.log.db.prepare('SELECT payload FROM events').all() as { payload: string }[]
+    assert.equal(rows.filter((r) => r.payload.includes(secret) || r.payload.includes('private note')).length, 0)
+  } finally { await w.close() }
+})

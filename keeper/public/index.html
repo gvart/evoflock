@@ -214,6 +214,27 @@
         <p id="settings-status" class="note" role="status"></p>
       </div>
     </form>
+    <article class="card accounts-card">
+      <h2>Accounts</h2>
+      <p id="accounts-copy" class="note">Accounts here are Wren's own. It sees each service and username every wake, and reads the secret from a file only it can open. Never add your own logins, cards or keys: what isn't on the Pi can't be misused.</p>
+      <p id="accounts-note" class="note"></p>
+      <ul id="accounts-list" class="accounts-list"></ul>
+      <p id="accounts-empty" class="note" hidden>No accounts yet.</p>
+      <div id="acct-confirm" class="confirm" hidden role="alertdialog" aria-labelledby="acct-confirm-text">
+        <p id="acct-confirm-text"></p>
+        <div class="row"><button type="button" id="acct-confirm-yes" class="danger">Yes, remove</button><button type="button" id="acct-confirm-no">Cancel</button></div>
+      </div>
+      <form id="accounts-form" autocomplete="off">
+        <div class="pair">
+          <div class="field"><label for="acct-service">Service</label><input id="acct-service" maxlength="60" required autocomplete="off" spellcheck="false" placeholder="github.com"></div>
+          <div class="field"><label for="acct-username">Username</label><input id="acct-username" maxlength="120" required autocomplete="off" spellcheck="false"></div>
+        </div>
+        <div class="field"><label for="acct-secret">Password or key</label><input id="acct-secret" type="password" maxlength="8000" required autocomplete="off" spellcheck="false"></div>
+        <div class="field"><label for="acct-note">Note (optional)</label><input id="acct-note" maxlength="500" autocomplete="off"></div>
+        <div class="row"><button type="submit" id="acct-save" class="primary">Add account</button></div>
+        <p id="acct-status" class="note" role="status"></p>
+      </form>
+    </article>
   </section>
 </div>
 <script src="/app.js" type="module"></script>

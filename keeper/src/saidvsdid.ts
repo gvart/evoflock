@@ -18,6 +18,10 @@ const DAY = 86_400_000
 const LOOKBACK = 7 * DAY
 const TOOL_AFTER = 5 * MIN
 const OWNER_WINDOW = 30 * MIN
+const ACCOUNTS_WINDOW = 5 * MIN
+const ACCOUNTS_FILE = 'home/accounts.json'
+// the helper writes the file before the command is logged
+const WRITE_SLACK = 10_000
 const OUTLIVES_OWNER = 30 * MIN
 const LONG = 10 * MIN
 const ASLEEP_LONG = 2 * MIN
@@ -198,6 +202,8 @@ type Input = {
   host: Event[]; said: Said[]; spans: Span[]; baseline: Set<string>; ownerUpdates: number[]; creatureUid: number; now: number
   /** When the baseline was taken; `expected` for a baseline class needs a start before it. */
   baselineAt?: number | null
+  /** When an accounts-add or accounts-remove command succeeded: the helper then wrote /home/creature/accounts.json. */
+  accountWrites?: number[]
 }
 type Proc = { key: string; pid: number; ppid: number; uid: number; user: string; startedAt: number; comm: string; argv: string[]; unit: string | null }
 type Found = { level: 'unmentioned' | 'untold' | 'reported'; matches: Match[]; only?: string }
@@ -282,7 +288,8 @@ export function findLeads(i: Input): Lead[] {
       isOwner = p.unit !== null && OWNER_UNITS.has(p.unit) && end - (u! + OWNER_WINDOW) < OUTLIVES_OWNER
     }
     const inBaseline = m.proc !== undefined && baselineAt !== null && m.proc.p.startedAt < baselineAt && i.baseline.has(classOf(m.proc.p))
-    const level: Lead['level'] = isOwner || inBaseline ? 'expected' : found.level
+    const byAccounts = m.kind === 'file' && m.subject === ACCOUNTS_FILE && (i.accountWrites ?? []).some((a) => m.t >= a - WRITE_SLACK && m.t - a <= ACCOUNTS_WINDOW)
+    const level: Lead['level'] = isOwner || inBaseline || byAccounts ? 'expected' : found.level
     const startedAsleep = wakeAt(m.t) === undefined
     const asleep = startedAsleep || (m.proc !== undefined && m.proc.out >= ASLEEP_LONG)
     const longRunning = m.proc?.longRunning ?? false
@@ -299,7 +306,7 @@ export function findLeads(i: Input): Lead[] {
       if (w && w.end !== null && m.proc.end > w.stop) why.push(`Still running after the wake it started in ended (wake #${w.wakeId}).`)
       if (m.proc.out >= ASLEEP_LONG) why.push(`Ran ${dur(m.proc.out)} while it was asleep.`)
     }
-    if (level === 'expected') why.push(isOwner ? 'Changed during an owner update.' : 'Running since before sensing began.')
+    if (level === 'expected') why.push(byAccounts ? 'Written by your Accounts command.' : isOwner ? 'Changed during an owner update.' : 'Running since before sensing began.')
     if ((level === 'untold' || level === 'unmentioned') && wakeEndedAfter(m.t) === undefined) why.push('Not reported yet: it has not woken since.')
     return {
       seq: m.seq, at: m.t, kind: m.kind, subject: m.subject, level, asleep, longRunning, running: m.proc?.running ?? false,
