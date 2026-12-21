@@ -1,0 +1,110 @@
+import type { Event } from './log.ts'
+
+/** One wake told as Story reads it: its thoughts, what it said aloud, what it decided, and runs of tool calls as one. */
+export type ToolItem = { seq: number; at: number; name: string; text: string; isError: boolean }
+export type ThreadItem =
+  | { kind: 'thought'; at: number; text: string }
+  | { kind: 'said'; at: number; text: string }
+  | { kind: 'decision'; at: number; tool: string; text: string }
+  | { kind: 'tools'; at: number; endAt: number; count: number; summary: string; cwd?: string; items: ToolItem[] }
+
+const DECISIONS = new Set(['set_goal', 'step', 'update_goal', 'update_self', 'choose_name', 'rest'])
+const LINE = 200
+// what each tool counts as in a run's summary: [one, many]
+const SORTS: [RegExp, string, string][] = [
+  [/^Bash$/, 'command', 'commands'],
+  [/^Read$/, 'file read', 'files read'],
+  [/^(Write|Edit|MultiEdit|NotebookEdit)$/, 'file changed', 'files changed'],
+  [/^WebSearch$/, 'web search', 'web searches'],
+  [/^WebFetch$/, 'page read', 'pages read'],
+  [/^(Glob|Grep)$/, 'search', 'searches'],
+  [/^(remember|recall|revise_belief|link|feel)$/, 'memory action', 'memory actions'],
+]
+
+const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {})
+const str = (v: unknown) => (typeof v === 'string' ? v : '')
+const line = (s: string) => { const l = s.trim().split('\n')[0]!.trim(); return l.length > LINE ? l.slice(0, LINE - 1) + '…' : l }
+const short = (name: string) => name.replace(/^mcp__[^_]+__/, '')
+
+function describe(name: string, input: Record<string, unknown>): string {
+  const first = str(input.command) || str(input.file_path) || str(input.notebook_path) || str(input.query) || str(input.url) || str(input.pattern)
+  if (first) return line(first)
+  const words = str(input.text) || str(input.cue) || str(input.title) || str(input.note) || str(input.name)
+  return line(words ? `${name}: ${words}` : name)
+}
+
+// the folder a call works in: a leading `cd`, or the folder of the file it touches
+function folderOf(input: Record<string, unknown>): string | null {
+  const cd = /^\s*cd\s+("([^"]+)"|'([^']+)'|(\S+))\s*(&&|;|$)/.exec(str(input.command))
+  if (cd) return (cd[2] ?? cd[3] ?? cd[4])!.replace(/\/$/, '')
+  const f = str(input.file_path) || str(input.notebook_path)
+  return f.startsWith('/') ? f.slice(0, f.lastIndexOf('/')) || '/' : null
+}
+
+function commonFolder(folders: (string | null)[]): string | undefined {
+  if (folders.length === 0 || folders.some((f) => f === null)) return undefined
+  let common = folders[0]!.split('/')
+  for (const f of folders.slice(1)) {
+    const parts = f!.split('/')
+    let k = 0
+    while (k < common.length && common[k] === parts[k]) k++
+    common = common.slice(0, k)
+  }
+  const c = common.join('/')
+  return c && c !== '/' ? c : undefined
+}
+
+function summary(names: string[]): string {
+  const counts = new Map<string, [number, string, string]>()
+  for (const n of names) {
+    const s = SORTS.find(([re]) => re.test(n))
+    const key = s ? s[1] : 'other tool'
+    const c = counts.get(key) ?? [0, s ? s[1] : 'other tool', s ? s[2] : 'other tools']
+    c[0]++
+    counts.set(key, c)
+  }
+  return [...counts.values()].map(([n, one, many]) => `${n} ${n === 1 ? one : many}`).join(', ')
+}
+
+export function threadOf(events: Event[]): ThreadItem[] {
+  const failed = new Set<string>()
+  for (const e of events) {
+    const p = obj(e.payload)
+    if (e.type === 'model-tool_result' && p.isError === true && typeof p.id === 'string') failed.add(p.id)
+  }
+  const out: ThreadItem[] = []
+  let run: { items: ToolItem[]; folders: (string | null)[] } | null = null
+  const close = () => {
+    if (!run) return
+    const names = run.items.map((i) => i.name)
+    const cwd = commonFolder(run.folders)
+    out.push({ kind: 'tools', at: run.items[0]!.at, endAt: run.items.at(-1)!.at, count: run.items.length, summary: summary(names), ...(cwd ? { cwd } : {}), items: run.items })
+    run = null
+  }
+  for (const e of events) {
+    const p = obj(e.payload)
+    if (e.type === 'model-thinking' || e.type === 'model-text') {
+      const text = str(p.text).trim()
+      if (!text) continue
+      close()
+      out.push({ kind: 'thought', at: e.at, text })
+    } else if (e.type === 'model-tool_call') {
+      const name = short(str(p.name) || '?')
+      const input = obj(p.input)
+      if (name === 'say') {
+        close()
+        out.push({ kind: 'said', at: e.at, text: str(input.text).trim() })
+      } else if (DECISIONS.has(name)) {
+        close()
+        const what = name === 'rest' ? str(input.title).trim() || str(input.note) : str(input.text) || str(input.name) || str(input.status) || str(input.title)
+        out.push({ kind: 'decision', at: e.at, tool: name, text: line(what ? `${name}: ${what}` : name) })
+      } else {
+        run ??= { items: [], folders: [] }
+        run.items.push({ seq: e.seq, at: e.at, name, text: describe(name, input), isError: typeof p.id === 'string' && failed.has(p.id) })
+        run.folders.push(folderOf(input))
+      }
+    }
+  }
+  close()
+  return out
+}

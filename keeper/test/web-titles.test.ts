@@ -39,3 +39,14 @@ test('wakes carry a title in today, week, the list and one wake; older brains wi
     assert.equal((await get('/api/wakes/2')).wake.title, 'Read about tide tables. Wondering how the moon decides.')
   } finally { await w.close() }
 })
+
+test('one wake carries its thread', async () => {
+  const w = await makeWorld()
+  try {
+    const cookie = await login(w.base)
+    const r = (await (await fetch(w.base + '/api/wakes/2', { headers: { cookie } })).json()) as any
+    assert.deepEqual(r.thread.map((i: any) => i.kind), ['thought', 'tools', 'thought'])
+    assert.equal(r.thread[1].summary, '1 memory action')
+    assert.ok(Array.isArray(r.events))
+  } finally { await w.close() }
+})

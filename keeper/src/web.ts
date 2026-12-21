@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { toEvent, type EventLog, type Event, type Row as EventRow } from './log.ts'
 import { dur, findLeads, saidFrom, spansFrom, type Lead } from './saidvsdid.ts'
 import type { ClaudeCommand, Command, Result } from './helper.ts'
+import { threadOf } from './thread.ts'
 import { PROVIDERS, type ClaudeStatus } from './claude-auth.ts'
 import { listBackups } from './helper.ts'
 import { systemNow, type Now } from './clock.ts'
@@ -238,6 +239,7 @@ export function goalsWithSteps(db: DatabaseSync, limit: number): GoalView[] {
 /** A v2 brain's wakes have no kind: every row is a wake. */
 const hasTitle = (db: DatabaseSync) => (db.prepare("SELECT count(*) AS n FROM pragma_table_info('wakes') WHERE name = 'title'").get() as { n: number }).n === 1
 const TITLE_CHARS = 60
+const MAX_THREAD = 600
 /** A wake's title: the one it gave when it rested, or the first line of its note. */
 export function titleOf(title: unknown, note: unknown): string | null {
   if (typeof title === 'string' && title.trim()) return title.trim()
@@ -793,7 +795,8 @@ export function startWeb(o: WebOptions): Promise<Web> {
     // wake ids start again with each life: events from before this wake began belong to an earlier life
     const w = wake as { startedAt?: number } | null
     const all = o.log.byWake(id).filter((e) => !w?.startedAt || e.at >= w.startedAt - 60_000)
-    return { wake, events: all.slice(-MAX_WAKE_EVENTS), truncated: all.length > MAX_WAKE_EVENTS }
+    const thread = threadOf(all)
+    return { wake, events: all.slice(-MAX_WAKE_EVENTS), truncated: all.length > MAX_WAKE_EVENTS, thread: thread.slice(-MAX_THREAD), ...(thread.length > MAX_THREAD ? { threadTruncated: true } : {}) }
   }
 
   function brainView(q: string, at: number | null, limit: number) {
