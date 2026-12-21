@@ -569,3 +569,5 @@ html.paused *, html.paused *::before, html.paused *::after { animation-play-stat
   .talk { position: static; }
   .msg { max-width: 92%; }
 }
+.pair.times { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 640px) { .range-row output { min-width: 4.5em; } .win-actions button { flex: 1 1 auto; } }
