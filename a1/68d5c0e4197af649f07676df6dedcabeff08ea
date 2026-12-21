@@ -1,0 +1,50 @@
+keeper/public/ring.js
+  s_4b96431d52a7fa::t_044dcf56bc58b4 1-174,176-200
+  s_4b96431d52a7fa::t_e232cb5fcb9cf3 175
+keeper/public/graph.js
+  s_4b96431d52a7fa::t_c37c90d0edecb9 67-76,80-82,87-89,95-100,102-103,112-113
+keeper/public/style.css
+  s_4b96431d52a7fa::t_2808bdb151b0d0 110
+  s_4b96431d52a7fa::t_7da43b56cf6880 196
+  s_4b96431d52a7fa::t_2d7e3d1c9c3057 1-3,5-9,12,15-23,26,28-29,31-50,52-75,77,79-87,90,93-109,111-126,128-134,136-143,151,154-156,161,164,170,172-174,178,181,183,187,190-195,197-211,213-214,217-218,226-227,237-238,246,251-322
+keeper/test/observatory.spec.ts
+  s_4b96431d52a7fa::t_efa260116b420d 178,304,387-401,410-424,426-437,439-469,471-492,494-495,500-504,506-508,510-521,523-532,534-553,555-561,563-573,575-586,588-595,598-601,603-613,615-619,622-624
+  s_4b96431d52a7fa::t_7da43b56cf6880 402-409,496-499,505,509,596-597,620-621
+  s_4b96431d52a7fa::t_906ab217caefc0 554
+  s_4b96431d52a7fa::t_ee147e7eb1dfcf 425,438,470,493,522,533,562,574,587,602,614
+keeper/public/index.html
+  s_4b96431d52a7fa::t_95b00ccf9236e2 23,28-34,38-47,54,115,130-205
+  s_4b96431d52a7fa::t_352cfec4a9adaf 206
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_c37c90d0edecb9 104-105
+keeper/test/fixtures/seed.ts
+  s_4b96431d52a7fa::t_30e5c42dfec014 9,48,66-74,89,91,93-99,103,115
+  s_4b96431d52a7fa::t_ee147e7eb1dfcf 54,65,90,92
+keeper/public/tips.js
+  s_4b96431d52a7fa::t_7da43b56cf6880 23,26-27,30
+  s_4b96431d52a7fa::t_dc9200322491e2 1-22,24-25,28-29,31
+keeper/public/app.js
+  s_4b96431d52a7fa::t_1f54a06aadfb6e 113-114
+  s_4b96431d52a7fa::t_801944177ecc93 471-552
+  s_4b96431d52a7fa::t_f2d8b18274b1b2 564-569
+  s_4b96431d52a7fa::t_a86d917f61b815 80
+  s_4b96431d52a7fa::t_e04355b7390170 89-91,93-95,97-98
+  s_4b96431d52a7fa::t_0c05e334bb27ab 118-143
+  s_4b96431d52a7fa::t_5ee37582d1909c 3-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "a168d5c0e4197af649f07676df6dedcabeff08ea",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}
