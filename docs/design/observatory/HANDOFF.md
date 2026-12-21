@@ -1,3 +1,81 @@
+# Section 0: life cycle (the newest change; it overrides anything below that conflicts with it)
+
+Nothing runs when the app first starts. The flow is:
+
+1. **Set up** (OnboardingDesktop; 7 steps; works at phone width too):
+   1. welcome
+   2. password
+   3. its mind: Claude connected, plus the everyday and deep models
+   4. energy and limits
+   5. its day: rhythm presets plus night hours
+   6. keeping it safe: backups, alerts, Said vs did
+   7. "Its world is ready"
+
+   It ends on **Go to the nursery**. No agent runs until setup is done.
+2. **Wake** (WakePhone, the nursery). With no creature, the screen says "No one lives here yet", shows one button, **Wake a new creature**, and lists earlier lives. Then three steps:
+   1. **How long will it live?** A day, a week, 30 days, a year, a chosen number of days, or no end. The creature is told. The lifespan is fixed once it wakes, because it already knows.
+   2. **Will you be with it?**
+      - "Let it be on its own": you only watch and use Settings.
+      - "Stay with it": Talk is open, and messages wake it early within its limits.
+      - This can be switched later in Settings → Limits & controls → "Your part in it".
+   3. **Anything to tell it first?** An optional first message, plus a summary of what it will wake knowing.
+
+   Then **Wake it**, followed by a "Waking for the first time…" screen. It chooses its own name.
+3. **It lives.** Now / Story / Mind / Talk / Settings work as before. Now shows a life line, "Day 12 of 30 · 18 days left" (or "Day 12 · no set end"), with a small bar, on phone, desktop and Controls.
+4. **It dies when its days run out.** The Now state `dead` shows:
+   - "Its life is over."
+   - a grey, still creature and a faded dial
+   - its last words
+   - two buttons: Look back at its life, and Wake a new creature
+
+   Energy is hidden.
+5. **Look back** (LifeReviewDesktop) shows:
+   - dates and its last words
+   - 5 numbers: wakes, hours awake, files, projects finished, memories
+   - 30 mini dials, one per day, each with a mood dot in the centre
+   - **What knowing its end did:** every quote where it mentioned its lifespan, plus one sentence observed from its activity
+   - how its beliefs changed (day 1 vs the last day), what it leaves behind, mood across its life, and the integrity summary
+   - **What happens now:**
+     - keep a read-only archive
+     - give its last note to the next creature (off by default)
+     - download its life
+     - wake a new one
+6. **Wake again:** back to the nursery. Earlier lives stay listed there.
+7. **All lives** (LivesDesktop; "Lives" in every desktop rail, "See all ›" in the nursery, "All lives" in Look back):
+   - one line summing up all lives
+   - a shared timeline with one bar per life, coloured by its last mood (gaps are times nobody lived there)
+   - filters: All · Short lives (≤ 7 days) · Longer · With you · On its own
+   - cards: still creature, dates, "told N days, lived N", your part, last words, projects finished, wakes a day, last mood, plus Look back › and Compare
+   - side by side: compare any two lives on how long it was told, your part, wakes a day, projects finished, how often it talked about its end, beliefs revised, Said vs did leads, and last mood
+   - one pattern sentence across all lives, marked "a pattern, not a conclusion"
+
+## Decisions (accepted as the defaults)
+
+- **Lifespan is fixed.** It can't be changed after waking, and there is no early end; Pause is the safe brake. If an early end is ever added, treat it like Restore: type the name to confirm, with no undo.
+- **What death means:**
+  - stop its services
+  - make the memory store read-only
+  - move its files to `~/lives/<name>/`
+
+  Nothing is deleted.
+- **Unlimited means "no set end".** The creature is told "no set end". It can still be paused, and restored from backup.
+- **One creature at a time.** Only one creature lives at a time; earlier lives are read-only archives.
+
+## Additions to the state machine (checked first)
+
+- `0a setup`: onboarding not finished → OnboardingDesktop
+- `0b empty`: no living creature → nursery (WakePhone), dashed-outline creature
+- `dead`: now ≥ diesAt, checked before states 3–10 → grey "Its life is over." + Look back / Wake new. The creature is grey (#8E8A9E), still, eyes shut; arcs at 0.3 opacity; no next dot.
+
+## Additions to the API
+
+- `setupDone`, and `creature` (null when there is none)
+- `creature.name` (null until chosen), `bornAt`, `lifespanDays` (null = no end), `diesAt`, `mode` (`alone` | `with`)
+- `lives[]`: name, bornAt, diedAt, toldDays, mode, lastMood, lastWords, wakesPerDay, projectsStarted/Finished, lifespanMentions, beliefsRevised, leads, archivePath
+- `life.lifespanMentions[]` (day, text), `life.days[]` (wakes, longSleep, mood), `life.beliefsFirst/Last`, `life.lastWords`
+
+The screen map adds: First run → OnboardingDesktop; Nursery → WakePhone; Look back → LifeReviewDesktop; Lives → LivesDesktop.
+
 # Observatory: design handoff
 
 The design canvas is in the boards (`*.dc.html`) in this folder. `observatory-tokens.css` was not part of the export, so take the tokens and the shared CSS from `DesignSystem.dc.html`.

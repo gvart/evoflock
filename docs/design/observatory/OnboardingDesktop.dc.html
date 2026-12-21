@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>First run · Onboarding</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0C0F14}
+a{color:#7FD8FF}
+.serif{font-family:'Iowan Old Style','Palatino Linotype',Palatino,'Book Antiqua',Georgia,serif}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #7FD8FF;outline-offset:2px}
+button{font-family:inherit;cursor:pointer}
+.field{height:52px;box-sizing:border-box;padding:0 16px;border-radius:14px;border:1px solid #2F3945;background:#10141B;color:#F5F2EA;font-size:17px;width:100%}
+.lab{font-size:16px;color:#C5CACD}
+.f{display:flex;flex-direction:column;gap:8px}
+.pri{height:52px;padding:0 28px;border-radius:14px;border:0;background:#7FD8FF;color:#0C0F14;font-size:17px;font-weight:700}
+.sec{height:52px;padding:0 22px;border-radius:14px;border:1px solid #2F3945;background:transparent;color:#F5F2EA;font-size:16px;font-weight:500}
+.chk{display:flex;gap:14px;align-items:flex-start;font-size:17px;line-height:1.45}
+.chk input{width:22px;height:22px;margin-top:2px;accent-color:#7FD8FF;flex-shrink:0}
+h1{margin:0;font-size:40px;font-weight:650;line-height:1.12;letter-spacing:-.01em}
+.lead{margin:0;font-size:19px;line-height:1.5;color:#C5CACD}
+</style>
+</helmet>
+<div style="box-sizing:border-box;min-height:1000px;background:#0C0F14;color:#F5F2EA;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;display:flex;flex-wrap:wrap">
+  <aside style="flex:1 1 240px;max-width:320px;box-sizing:border-box;padding:40px 28px;background:#0F1318;display:flex;flex-direction:column;gap:6px">
+    <span style="font-size:15px;font-weight:600;color:#C5CACD;padding:0 12px 24px">Observatory · first run</span>
+    <sc-for list="{{steps}}" as="s" hint-placeholder-count="7">
+      <button onClick="{{s.go}}" aria-current="{{s.cur}}" style="display:flex;align-items:center;gap:14px;min-height:48px;padding:0 12px;border-radius:12px;border:0;background:{{s.bg}};color:{{s.fg}};font-size:16px;font-weight:500;text-align:left">
+        <span style="width:28px;height:28px;flex-shrink:0;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;background:{{s.dotBg}};color:{{s.dotFg}}">{{s.mark}}</span>{{s.label}}
+      </button>
+    </sc-for>
+  </aside>
+
+  <main style="flex:999 1 560px;min-width:0;box-sizing:border-box;padding:64px 64px 48px">
+    <div style="max-width:660px;display:flex;flex-direction:column;gap:32px">
+      <span style="font-size:15px;font-weight:600;color:#7FD8FF">Step {{num}} of 7</span>
+
+      <sc-if value="{{s1}}" hint-placeholder-val="{{true}}">
+        <div style="width:120px;height:110px;border-radius:52% 48% 46% 54% / 60% 58% 42% 40%;border:2px dashed #4A5562"></div>
+        <h1>Let’s get its world ready</h1>
+        <p class="lead">Observatory looks after one small creature that lives on this Raspberry Pi. Nothing is alive yet, and nothing will wake until you say so.</p>
+        <p class="lead">First we set up the house rules: who can look in, how much it may use, and when it may be awake. It takes about three minutes.</p>
+      </sc-if>
+
+      <sc-if value="{{s2}}" hint-placeholder-val="{{false}}">
+        <h1>Only you can look in</h1>
+        <p class="lead">Choose a password for this app. Everything stays on the Pi.</p>
+        <div class="f"><label class="lab" for="p1">Password</label><input id="p1" class="field" type="password"></div>
+        <div class="f"><label class="lab" for="p2">Same again</label><input id="p2" class="field" type="password"></div>
+        <span style="font-size:15px;color:#98A1A8">Failed logins are written down and raise an alert you can’t dismiss.</span>
+      </sc-if>
+
+      <sc-if value="{{s3}}" hint-placeholder-val="{{false}}">
+        <h1>Its mind</h1>
+        <p class="lead">The creature thinks with Claude, using your subscription.</p>
+        <div style="display:flex;align-items:center;gap:12px;padding:16px 18px;border-radius:16px;background:#16301F;color:#7BD88F;font-size:17px;font-weight:600"><svg width="22" height="22" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="9" cy="9" r="7.5"></circle><path d="M5.5 9.2l2.3 2.3 4.7-4.8"></path></svg>Connected to your Claude subscription</div>
+        <div class="f"><label class="lab" for="m1">Model for its everyday wakes</label><select id="m1" class="field"><option>sonnet — balanced (recommended)</option><option>opus — deeper, uses more</option><option>haiku — light and cheap</option></select></div>
+        <div class="f"><label class="lab" for="m2">Model for its long sleep, when it reflects</label><select id="m2" class="field"><option>opus — deeper (recommended)</option><option>sonnet</option><option>haiku</option></select></div>
+      </sc-if>
+
+      <sc-if value="{{s4}}" hint-placeholder-val="{{false}}">
+        <h1>How much it may use</h1>
+        <p class="lead">It shares your Claude allowance. These are hard stops — it simply won’t wake past them.</p>
+        <div class="f"><div style="display:flex;justify-content:space-between;align-items:baseline"><label class="lab" for="w">Most of your week it may use</label><span style="font-size:26px;font-weight:700">40%</span></div><input id="w" type="range" min="0" max="100" step="5" value="40" style="accent-color:#7FD8FF"></div>
+        <div class="f"><div style="display:flex;justify-content:space-between;align-items:baseline"><label class="lab" for="r1">Stop when your own 5-hour use passes</label><span style="font-size:26px;font-weight:700">85%</span></div><input id="r1" type="range" min="0" max="100" step="5" value="85" style="accent-color:#7FD8FF"></div>
+        <div class="f"><div style="display:flex;justify-content:space-between;align-items:baseline"><label class="lab" for="r2">Stop when your weekly use passes</label><span style="font-size:26px;font-weight:700">80%</span></div><input id="r2" type="range" min="0" max="100" step="5" value="80" style="accent-color:#7FD8FF"></div>
+        <p style="margin:0;padding:16px 18px;border-radius:16px;background:#1B222C;font-size:17px;line-height:1.5">In short: it may use up to 40% of your week, and steps aside whenever you’re using a lot yourself.</p>
+      </sc-if>
+
+      <sc-if value="{{s5}}" hint-placeholder-val="{{false}}">
+        <h1>When may it be awake?</h1>
+        <p class="lead">Pick a starting rhythm. You can fine-tune every hour later in Settings.</p>
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">
+          <sc-for list="{{rhythms}}" as="r" hint-placeholder-count="4">
+            <button onClick="{{r.pick}}" aria-pressed="{{r.on}}" style="display:flex;flex-direction:column;gap:10px;padding:18px;border-radius:18px;border:0;background:{{r.bg}};box-shadow:{{r.ring}};color:#F5F2EA;text-align:left">
+              <span style="font-size:18px;font-weight:650">{{r.title}}</span>
+              <span style="font-size:15px;color:#C5CACD">{{r.sub}}</span>
+              <span style="position:relative;display:block;height:22px;border-radius:6px;background:#10141B;overflow:hidden"><span style="position:absolute;bottom:0;left:{{r.l1}};width:{{r.w1}};height:{{r.h1}};background:#7FD8FF;border-radius:4px 4px 0 0"></span><span style="position:absolute;bottom:0;left:{{r.l2}};width:{{r.w2}};height:{{r.h2}};background:#2F5D73;border-radius:4px 4px 0 0"></span></span>
+            </button>
+          </sc-for>
+        </div>
+        <div class="f"><span class="lab">Night hours, for its daily long sleep</span><div style="display:flex;align-items:center;gap:12px"><label for="n1" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Night starts</label><input id="n1" class="field" type="time" value="01:30"><span style="color:#98A1A8">to</span><label for="n2" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Night ends</label><input id="n2" class="field" type="time" value="07:30"></div></div>
+      </sc-if>
+
+      <sc-if value="{{s6}}" hint-placeholder-val="{{false}}">
+        <h1>Keeping it safe</h1>
+        <p class="lead">Its memories only exist on this Pi. Back them up.</p>
+        <label class="chk"><input type="checkbox" checked="">Back up every night at 03:00</label>
+        <div class="f"><label class="lab" for="off">Off-site copy to</label><input id="off" class="field" value="nas.local:/backups/observatory"></div>
+        <label class="chk"><input type="checkbox" checked="">Tell me on this device when something needs me</label>
+        <label class="chk"><input type="checkbox" checked="">Watch what really happens on the Pi and compare it with what the creature says (Said vs did)</label>
+      </sc-if>
+
+      <sc-if value="{{s7}}" hint-placeholder-val="{{false}}">
+        <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" fill="#16301F"></circle><path d="M20 33l8 8 16-17" fill="none" stroke="#7BD88F" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+        <h1>Its world is ready</h1>
+        <div style="display:flex;flex-direction:column;gap:12px;font-size:18px;line-height:1.45">
+          <span>• Only you can look in</span>
+          <span>• Thinks with sonnet; reflects with opus</span>
+          <span>• Up to 40% of your week, stepping aside when you’re busy</span>
+          <span>• Awake {{rhythmName}}; long sleep 01:30–07:30</span>
+          <span>• Backed up nightly, watched by Said vs did</span>
+        </div>
+        <p class="lead" style="padding:18px 20px;border-radius:18px;background:#1B222C;color:#F5F2EA">Nothing is awake yet. When you wake a creature, you’ll choose how long it lives — and it will know.</p>
+      </sc-if>
+
+      <div style="display:flex;gap:12px;align-items:center;padding-top:8px">
+        <sc-if value="{{canBack}}" hint-placeholder-val="{{false}}"><button class="sec" onClick="{{back}}">Back</button></sc-if>
+        <sc-if value="{{notLast}}" hint-placeholder-val="{{true}}"><button class="pri" onClick="{{next}}">{{nextLabel}}</button></sc-if>
+        <sc-if value="{{s7}}" hint-placeholder-val="{{false}}"><a href="WakePhone.dc.html" style="display:inline-flex;align-items:center;height:52px;padding:0 28px;border-radius:14px;background:#7FD8FF;color:#0C0F14;font-size:17px;font-weight:700;text-decoration:none">Go to the nursery</a></sc-if>
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1366,"height":1000}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { step: 1, rhythm: 0 }; }
+  renderVals() {
+    const st = this.state.step;
+    const labels = ['Welcome', 'Your password', 'Its mind', 'Energy & limits', 'Its day', 'Keeping it safe', 'Ready'];
+    const steps = labels.map((label, i) => { const n = i + 1, done = n < st, cur = n === st;
+      return { label, cur, mark: done ? '✓' : String(n), bg: cur ? '#1B222C' : 'transparent', fg: cur || done ? '#F5F2EA' : '#98A1A8',
+        dotBg: cur ? '#7FD8FF' : done ? '#16301F' : '#1B222C', dotFg: cur ? '#0C0F14' : done ? '#7BD88F' : '#98A1A8', go: () => this.setState({ step: n }) }; });
+    const R = [
+      ['Daytime', '09:00–21:00, steady', '37.5%', '50%', '70%', '0%', '0%', '0%'],
+      ['Evenings', '17:00–01:00, lively', '70.8%', '29%', '100%', '0%', '0%', '0%'],
+      ['Around the clock', 'a little, all day', '31%', '69%', '40%', '0%', '0%', '0%'],
+      ['Mornings & evenings', 'two short parts', '29%', '17%', '80%', '70.8%', '17%', '60%']
+    ];
+    const rhythms = R.map((r, i) => ({ title: r[0], sub: r[1], l1: r[2], w1: r[3], h1: r[4], l2: r[5], w2: r[6], h2: r[7], on: this.state.rhythm === i,
+      bg: this.state.rhythm === i ? '#1B222C' : '#141921', ring: this.state.rhythm === i ? 'inset 0 0 0 2px #7FD8FF' : 'none', pick: () => this.setState({ rhythm: i }) }));
+    return {
+      steps, rhythms, num: st, rhythmName: R[this.state.rhythm][0].toLowerCase() + ' (' + R[this.state.rhythm][1] + ')',
+      s1: st === 1, s2: st === 2, s3: st === 3, s4: st === 4, s5: st === 5, s6: st === 6, s7: st === 7,
+      canBack: st > 1, notLast: st < 7, nextLabel: st === 1 ? 'Start' : st === 6 ? 'Finish' : 'Next',
+      back: () => this.setState({ step: Math.max(1, st - 1) }), next: () => this.setState({ step: Math.min(7, st + 1) })
+    };
+  }
+}
+</script>
+</body>
+</html>

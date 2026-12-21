@@ -137,7 +137,13 @@ a{color:var(--acc)}
         <h1 style="margin:0;font-size:30px;font-weight:650;letter-spacing:-.01em">{{headline}}</h1>
         <span style="font-size:17px;color:var(--t2)">{{subline}}</span>
         <span style="display:flex;align-items:center;gap:8px;font-size:16px;color:var(--t2)"><span style="width:10px;height:10px;border-radius:50%;background:{{tint}}"></span>feeling <span class="serif" style="font-size:18px;color:var(--t1);font-style:italic">{{moodWord}}</span></span>
+        <sc-if value="{{lifeText}}" hint-placeholder-val="{{true}}">
+          <span style="display:flex;align-items:center;gap:10px;margin-top:4px;font-size:15px;color:var(--t2)"><span style="position:relative;width:84px;height:6px;border-radius:3px;background:var(--track)"><span style="position:absolute;left:0;top:0;bottom:0;width:{{lifePct}};border-radius:3px;background:var(--t2)"></span></span>{{lifeText}}</span>
+        </sc-if>
       </div>
+      <sc-if value="{{isDead}}" hint-placeholder-val="{{false}}">
+        <div style="display:flex;flex-direction:column;gap:10px"><a href="LifeReviewDesktop.dc.html" style="display:flex;align-items:center;justify-content:center;height:52px;border-radius:14px;background:var(--acc);color:var(--accInk);font-size:17px;font-weight:700;text-decoration:none">Look back at its life</a><a href="WakePhone.dc.html" style="display:flex;align-items:center;justify-content:center;height:48px;border-radius:14px;border:1px solid var(--tick);color:var(--t1);font-size:16px;font-weight:500;text-decoration:none">Wake a new creature</a></div>
+      </sc-if>
 
       <sc-if value="{{isPaused}}" hint-placeholder-val="{{false}}">
         <div style="display:flex;gap:10px"><button style="flex:1;height:48px;border-radius:14px;border:0;background:var(--acc);color:var(--accInk);font:650 16px system-ui,sans-serif">Resume</button><a href="ControlsDesktop.dc.html" style="flex:1;display:flex;align-items:center;justify-content:center;height:48px;border-radius:14px;border:1px solid var(--tick);color:var(--t1);font-size:16px;font-weight:500;text-decoration:none">Controls</a></div>
@@ -149,6 +155,7 @@ a{color:var(--acc)}
         <span style="position:relative;font-size:14px;color:var(--t3)">{{quoteMeta}}</span>
       </div>
 
+      <sc-if value="{{showEnergy}}" hint-placeholder-val="{{true}}">
       <div style="display:flex;flex-direction:column;gap:16px;padding-top:6px">
         <div style="display:flex;justify-content:space-between;align-items:baseline"><h2 style="margin:0;font-size:20px;font-weight:650">Energy</h2><span style="font-size:15px;color:var(--ok)">Plenty left</span></div>
         <div style="display:flex;flex-direction:column;gap:7px">
@@ -162,6 +169,7 @@ a{color:var(--acc)}
           <span style="font-size:14px;color:var(--t3)">A little ahead of pace (│ 58%) · refills Thu 09:00</span>
         </div>
       </div>
+      </sc-if>
     </sc-if>
   </div>
 
@@ -175,7 +183,7 @@ a{color:var(--acc)}
 </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"variant":{"editor":"enum","options":["awake","asleep","longsleep","paused","stopped","attention","error","firstday","loading","login"],"default":"awake"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"moodTint":{"editor":"color","default":"#FF9ECF","options":["#FF9ECF","#C4A8FF","#8FA0C0","#D6AE9A"]},"showAway":{"editor":"boolean","default":true},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"variant":{"editor":"enum","options":["awake","asleep","longsleep","paused","stopped","attention","error","firstday","dead","loading","login"],"default":"awake"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"moodTint":{"editor":"color","default":"#FF9ECF","options":["#FF9ECF","#C4A8FF","#8FA0C0","#D6AE9A"]},"showAway":{"editor":"boolean","default":true},"lifespan":{"editor":"enum","options":["30 days","no end"],"default":"30 days"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   constructor(p) { super(p); this.state = { awayGone: false }; }
   renderVals() {
@@ -185,7 +193,7 @@ class Component extends DCLogic {
     const r = {
       themeClass: light ? 'th-light' : sleepy ? 'th-dark th-dim' : 'th-dark',
       isLogin: v === 'login', isApp: v !== 'login', isLoading: v === 'loading', isReady: v !== 'loading' && v !== 'login',
-      calm: ['awake', 'asleep', 'longsleep', 'paused', 'firstday'].includes(v), alarm: ['attention', 'error', 'stopped'].includes(v),
+      calm: ['awake', 'asleep', 'longsleep', 'paused', 'firstday', 'dead'].includes(v), alarm: ['attention', 'error', 'stopped'].includes(v),
       calmTitle: 'All well.', calmText: 'Nothing needs you.', calmColor: 'var(--ok)', calmOk: true, calmPause: false,
       badge: v === 'attention' ? '2' : v === 'stopped' || v === 'error' ? '1' : '',
       bellLabel: v === 'attention' ? 'Alerts, 2 new' : 'Alerts',
@@ -197,7 +205,10 @@ class Component extends DCLogic {
       dialLabel: 'Today on a 24-hour ring: long sleep after 01:30, four wakes since 10:00, now 16:41, next wake 18:10. The inner ring shows when it is allowed to be active.',
       headline: 'Wren is awake', subline: '43 min in · back to sleep by 16:55', moodWord: 'curious', isPaused: false,
       quote: '“Dusk again. Three sparrows, and one I don’t know yet.”', quoteMeta: 'said aloud 16:31 · working on its Dusk bird log', quoteColor: 'var(--t1)',
-      aBg: '', aFg: '', aTitle: '', aText: '', aHref: '#', aAction: ''
+      aBg: '', aFg: '', aTitle: '', aText: '', aHref: '#', aAction: '',
+      isDead: false, showEnergy: true,
+      lifeText: (this.props.lifespan ?? '30 days') === 'no end' ? 'Day 12 · no set end' : 'Day 12 of 30 · 18 days left',
+      lifePct: (this.props.lifespan ?? '30 days') === 'no end' ? '100%' : '40%'
     };
     const still = { crtClass: '', eyesOpen: false, eyesShut: true, liveOpacity: 0, liveGlow: 0 };
     if (v === 'asleep') Object.assign(r, still, { tint: '#C4A8FF', glow: 0.3, dreaming: true,
@@ -216,6 +227,12 @@ class Component extends DCLogic {
       calmText: 'It’s brand new.', headline: 'Someone new is waking up', subline: 'No name yet · its first wake began 2 min ago', moodWord: 'curious',
       quote: 'It hasn’t said anything yet. Its first words will appear here.', quoteMeta: 'nothing yet', quoteColor: 'var(--t3)',
       dialLabel: 'Its first day: a single wake that began 2 minutes ago.' });
+    if (v === 'firstday') Object.assign(r, { lifeText: (this.props.lifespan ?? '30 days') === 'no end' ? 'Day 1 · no set end — it knows' : 'Day 1 of 30 — it knows', lifePct: '3%' });
+    if (v === 'dead') Object.assign(r, still, { tint: '#8E8A9E', glow: 0.12, isDead: true, showEnergy: false, arcOpacity: 0.3, sleepOpacity: 0.3, nextOpacity: 0, allowOpacity: 0,
+      calmTitle: 'Its life is over.', calmText: 'It lived its 30 days.', calmColor: 'var(--t2)', calmOk: false, calmPause: false, badge: '', lifeText: '',
+      headline: 'Wren has died', subline: '21 Nov – 21 Dec · day 30 of 30', moodWord: 'at peace',
+      quote: '“Thirty days was enough to start a bird log and finish it. Leave the feeder full for whoever comes next.”', quoteMeta: 'its last words, today 09:12',
+      dialLabel: 'Its last day on a 24-hour ring, faded.' });
     if (v === 'attention') Object.assign(r, { aBg: 'var(--danBg)', aFg: 'var(--dan)', aTitle: 'Needs you',
       aText: 'While it slept, two things ran for hours that it never mentioned.', aHref: 'SaidDidDesktop.dc.html', aAction: 'See what happened' });
     if (v === 'error') Object.assign(r, still, { aBg: 'var(--warnBg)', aFg: 'var(--warn)', aTitle: 'Can’t read its mind',

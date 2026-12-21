@@ -30,7 +30,7 @@ button{font-family:inherit;cursor:pointer}
 h2{margin:0;font-size:24px;font-weight:650}
 </style>
 </helmet>
-<div style="box-sizing:border-box;min-height:1700px;background:#0C0F14;color:#F5F2EA;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;display:flex;flex-wrap:wrap">
+<div style="box-sizing:border-box;min-height:1900px;background:#0C0F14;color:#F5F2EA;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;display:flex;flex-wrap:wrap">
   <nav aria-label="Main" style="flex:1 1 200px;max-width:244px;box-sizing:border-box;padding:28px 16px;display:flex;flex-direction:column;gap:4px;background:#0F1318">
     <div style="display:flex;align-items:center;gap:12px;padding:0 10px 28px">
       <div style="position:relative;width:40px;height:37px"><div class="body" style="background:#C4A8FF"><span class="shut" style="left:22%;width:8px;height:2px"></span><span class="shut" style="right:22%;width:8px;height:2px"></span></div></div>
@@ -42,6 +42,7 @@ h2{margin:0;font-size:24px;font-weight:650}
     <a class="nav" href="SaidDidDesktop.dc.html">Said vs did</a>
     <a class="nav" href="TalkDesktop.dc.html">Talk</a>
     <a class="nav" href="ScheduleDesktop.dc.html" aria-current="page" style="background:#1B222C;color:#F5F2EA">Settings</a>
+    <a class="nav" href="LivesDesktop.dc.html">Lives</a>
     <span style="margin-top:auto;padding:12px 14px;font-size:13px;color:#98A1A8">Observatory</span>
   </nav>
 
@@ -57,6 +58,22 @@ h2{margin:0;font-size:24px;font-weight:650}
         <div style="display:flex;gap:12px">
           <button class="ghost" onClick="{{togglePause}}">{{pauseLabel}}</button>
           <button onClick="{{wakeNow}}" disabled="{{paused}}" style="height:48px;padding:0 24px;border-radius:14px;border:0;background:#7FD8FF;color:#0C0F14;font-size:16px;font-weight:700;opacity:{{wakeOpacity}}">Wake it now</button>
+        </div>
+      </section>
+
+      <section style="display:flex;flex-wrap:wrap;gap:48px">
+        <div style="flex:1 1 320px;display:flex;flex-direction:column;gap:10px">
+          <h2>Its life</h2>
+          <span style="font-size:20px;font-weight:600">Day 12 of 30 · ends 20 Jan, around 10:00</span>
+          <div style="position:relative;height:10px;border-radius:5px;background:#1B222C"><div style="width:40%;height:10px;border-radius:5px;background:#C5CACD"></div></div>
+          <span style="font-size:15px;line-height:1.5;color:#98A1A8">Set when you woke it. It knows, so this can’t change now.</span>
+        </div>
+        <div style="flex:1 1 320px;display:flex;flex-direction:column;gap:12px">
+          <h2>Your part in it</h2>
+          <div role="radiogroup" aria-label="Your part in its life" style="display:flex;gap:4px;padding:4px;border-radius:16px;background:#141921">
+            <sc-for list="{{modes}}" as="m" hint-placeholder-count="2"><button role="radio" aria-checked="{{m.on}}" onClick="{{m.pick}}" style="flex:1;min-height:48px;border-radius:12px;border:0;background:{{m.bg}};color:{{m.fg}};font-size:16px;font-weight:600">{{m.label}}</button></sc-for>
+          </div>
+          <span style="font-size:15px;line-height:1.5;color:#98A1A8">{{modeText}}</span>
         </div>
       </section>
 
@@ -134,16 +151,20 @@ h2{margin:0;font-size:24px;font-weight:650}
   </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1366,"height":1700}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1366,"height":1900}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = { paused: false, woke: false, restore: 2, typed: '' }; }
+  constructor(p) { super(p); this.state = { paused: false, woke: false, restore: 2, typed: '', mode: 1 }; }
   renderVals() {
     const s = this.state;
     const whens = ['this morning, 03:00', 'yesterday, 03:00', 'Saturday, 03:00'];
     const loss = ['about 14 hours', 'a day and a half', 'two and a half days'];
     const ask = (i) => () => this.setState({ restore: i, typed: '' });
     const ok = s.typed.trim().toUpperCase() === 'WREN';
+    const M = [['On its own', 'It lives by its schedule and limits. Talk is read-only; you can still pause it.'], ['With it', 'You can talk to it. Your messages wake it early, within its limits.']];
+    const mode = s.mode ?? 1;
+    const modes = M.map(([label], i) => ({ label, on: mode === i, bg: mode === i ? '#2A3340' : 'transparent', fg: mode === i ? '#F5F2EA' : '#C5CACD', pick: () => this.setState({ mode: i }) }));
     return {
+      modes, modeText: M[mode][1],
       tint: s.paused ? '#7C868C' : '#C4A8FF', paused: s.paused,
       stateTitle: s.paused ? 'Wren is paused' : s.woke ? 'Waking Wren…' : 'Wren is asleep',
       stateSub: s.paused ? 'It won’t wake until you resume. Your messages will wait.' : s.woke ? 'It’ll be up within a minute.' : 'Since 16:29 · next wake 18:10',

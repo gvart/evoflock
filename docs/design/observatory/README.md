@@ -7,11 +7,14 @@ Anything left out is listed below.
 
 - `ControlsDesktop.dc.html`
 - `DesignSystem.dc.html`
+- `LifeReviewDesktop.dc.html`
+- `LivesDesktop.dc.html`
 - `Main.dc.html`
 - `MindDesktop.dc.html`
 - `MindPhone.dc.html`
 - `NowDesktop.dc.html`
 - `NowPhone.dc.html`
+- `OnboardingDesktop.dc.html`
 - `PhoneStates.dc.html`
 - `SaidDidDesktop.dc.html`
 - `SaidDidPhone.dc.html`
@@ -21,6 +24,7 @@ Anything left out is listed below.
 - `StoryPhone.dc.html`
 - `TalkDesktop.dc.html`
 - `TalkPhone.dc.html`
+- `WakePhone.dc.html`
 - `canvas.json` — the canvas: its pages, where each artboard sits, its notes and shapes
 - `_runtime/` — what runs the pages in a browser; not part of the design
 
