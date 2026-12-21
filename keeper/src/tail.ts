@@ -7,6 +7,8 @@ import { makeReporter } from './errors.ts'
 
 const FILE = /^\d{4}-\d{2}-\d{2}\.jsonl$/
 const WINDOW = 256
+const CHECK_EVERY_MS = 60_000
+const CHUNK = 1 << 20
 
 function toEvent(raw: string, now: Now): NewEvent {
   try {
@@ -31,12 +33,33 @@ function readAt(fd: number, from: number, to: number): Buffer {
 
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex')
 
+/** Hashes [0, to) in 1 MiB chunks; also returns the digest of [0, mid) on the way. */
+function prefixHashes(fd: number, mid: number, to: number): { mid: string; full: string } {
+  const h = createHash('sha256')
+  let midHash = ''
+  let pos = 0
+  if (mid === 0) midHash = h.copy().digest('hex')
+  while (pos < to) {
+    const stop = mid > pos && mid < to ? mid : to
+    const buf = readAt(fd, pos, Math.min(stop, pos + CHUNK))
+    if (buf.length === 0) break
+    h.update(buf)
+    pos += buf.length
+    if (pos === mid) midHash = h.copy().digest('hex')
+  }
+  return { mid: midHash, full: h.digest('hex') }
+}
+
+type Known = { offset: number; size: number; tailLen: number; check: string; prefixLen: number; prefixHash: string }
+
 export function tailJournal(dir: string, log: EventLog, now: Now = systemNow): { poll(): void } {
   const report = makeReporter(log, now)
   const tampered = (file: string, payload: object): NewEvent =>
     ({ at: now(), wakeId: null, source: 'keeper', type: 'journal-tampered', payload: { file, ...payload } })
 
-  function pollFile(file: string, known: { offset: number; size: number; tailLen: number; check: string } | undefined): void {
+  const checkedAt = new Map<string, number>()
+
+  function pollFile(file: string, known: Known | undefined): void {
     const fd = openSync(join(dir, file), 'r')
     try {
       const size = fstatSync(fd).size
@@ -49,6 +72,22 @@ export function tailJournal(dir: string, log: EventLog, now: Now = systemNow): {
         events.push(tampered(file, { reason: 'rewritten', storedOffset: known.offset, size }))
         offset = readAt(fd, 0, Math.max(0, known.offset - 1)).lastIndexOf(0x0a) + 1
       }
+      // full-prefix rewrite check, at most once a minute per file
+      let prefixLen = known?.prefixLen ?? 0
+      let prefixHash = known?.prefixHash ?? ''
+      const t = now()
+      const lastCheck = checkedAt.get(file)
+      if (lastCheck === undefined || t - lastCheck >= CHECK_EVERY_MS) {
+        checkedAt.set(file, t)
+        const upTo = Math.min(known?.offset ?? 0, size)
+        const compare = known !== undefined && known.prefixLen > 0 && known.prefixLen <= upTo
+        const h = prefixHashes(fd, compare ? known.prefixLen : 0, upTo)
+        if (compare && h.mid !== known.prefixHash && !events.some((e) => (e.payload as { reason?: string }).reason === 'rewritten')) {
+          events.push(tampered(file, { reason: 'rewritten', storedOffset: known.offset, size }))
+        }
+        prefixLen = upTo
+        prefixHash = h.full
+      }
       let end = offset
       if (size > offset) {
         const data = readAt(fd, offset, size)
@@ -60,10 +99,12 @@ export function tailJournal(dir: string, log: EventLog, now: Now = systemNow): {
           }
         }
       }
+      if (prefixLen === 0 && end > 0) { prefixLen = end; prefixHash = prefixHashes(fd, 0, end).full }
       const tailLen = Math.min(end, WINDOW)
       const check = tailLen > 0 ? sha(readAt(fd, end - tailLen, end)) : ''
-      if (events.length > 0 || end !== known?.offset || size !== known?.size || check !== known?.check) {
-        log.appendWithPosition(events, { file, offset: end, size, tailLen, check })
+      if (events.length > 0 || end !== known?.offset || size !== known?.size || check !== known?.check ||
+        prefixLen !== known?.prefixLen || prefixHash !== known?.prefixHash) {
+        log.appendWithPosition(events, { file, offset: end, size, tailLen, check, prefixLen, prefixHash })
       }
     } finally { closeSync(fd) }
   }

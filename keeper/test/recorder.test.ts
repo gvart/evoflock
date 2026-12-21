@@ -4,7 +4,8 @@ import { chmodSync, mkdtempSync, mkdirSync, appendFileSync, writeFileSync, rmSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { EventLog } from '../src/log.ts'
+import { createHash } from 'node:crypto'
+import { EventLog, canonical } from '../src/log.ts'
 import { tailJournal } from '../src/tail.ts'
 import { diffSnapshots, takeSnapshot, HostSensor, shotInterval, captureScreen, type HostSnapshot } from '../src/sensors.ts'
 
@@ -17,7 +18,7 @@ test('editing or deleting a stored event makes verify report its position', () =
   const p = join(dir, 'events.db')
   const log = new EventLog(p)
   for (let i = 0; i < 4; i++) log.append(ev('t', i))
-  assert.deepEqual(log.verify(), { ok: true })
+  assert.equal(log.verify().ok, true)
   log.close()
   const raw = new DatabaseSync(p)
   raw.prepare("UPDATE events SET payload = '{\"n\":99}' WHERE seq = 2").run()
@@ -58,7 +59,7 @@ test('restart neither repeats nor loses journal lines', () => {
   assert.deepEqual(all.map((e) => e.at), [1, 2, 3])
   assert.equal(all[0].source, 'creature')
   assert.equal(all[0].wakeId, 1)
-  assert.deepEqual(log.verify(), { ok: true })
+  assert.equal(log.verify().ok, true)
 })
 
 test('a half-written line is recorded once, after it completes', () => {
@@ -231,4 +232,115 @@ test('deleting the newest event is detected through the stored head', () => {
   log.close()
   new DatabaseSync(p).prepare('DELETE FROM events WHERE seq = 3').run()
   assert.deepEqual(new EventLog(p).verify(), { ok: false, seq: 3 })
+})
+
+const DAY = 86_400_000
+const big = (n: number) => ({ blob: 'x'.repeat(n) })
+
+test('a stage-2 events.db gains the v2 columns and keeps verifying', () => {
+  const dir = tmp(); const p = join(dir, 'events.db')
+  const raw = new DatabaseSync(p)
+  raw.exec(`
+    CREATE TABLE events (
+      seq INTEGER PRIMARY KEY, at INTEGER NOT NULL, wake_id INTEGER, source TEXT NOT NULL,
+      type TEXT NOT NULL, payload TEXT NOT NULL, prev TEXT NOT NULL, hash TEXT NOT NULL);
+    CREATE INDEX events_wake ON events (wake_id);
+    CREATE TABLE positions (
+      file TEXT PRIMARY KEY, offset INTEGER NOT NULL, size INTEGER NOT NULL,
+      tail_len INTEGER NOT NULL DEFAULT 0, check_hash TEXT NOT NULL DEFAULT '');
+    CREATE TABLE meta (id INTEGER PRIMARY KEY CHECK (id = 1), seq INTEGER NOT NULL, hash TEXT NOT NULL);`)
+  // v1 rows written the way Stage 2 did: sha256(prev + canonical({at, wakeId, source, type, payload}))
+  let prev = '0'.repeat(64)
+  for (let i = 1; i <= 3; i++) {
+    const payload = { n: i }
+    const body = canonical({ at: i, wakeId: null, source: 'keeper', type: 't', payload })
+    const hash = createHash('sha256').update(prev + body).digest('hex')
+    raw.prepare('INSERT INTO events (at, wake_id, source, type, payload, prev, hash) VALUES (?, NULL, ?, ?, ?, ?, ?)').run(i, 'keeper', 't', JSON.stringify(payload), prev, hash)
+    raw.prepare('INSERT OR REPLACE INTO meta (id, seq, hash) VALUES (1, ?, ?)').run(i, hash)
+    prev = hash
+  }
+  raw.close()
+  const log = new EventLog(p)
+  log.append(ev('t', 4)); log.append(ev('t', 5))
+  const v = log.verify()
+  assert.equal(v.ok, true)
+  assert.equal(v.ok && v.seq, 5)
+  assert.equal(v.ok && v.done, true)
+  const row = log.db.prepare('SELECT payload_sha, trimmed FROM events WHERE seq = ?')
+  assert.equal(typeof (row.get(4) as { payload_sha: string }).payload_sha, 'string')
+  assert.equal((row.get(1) as { payload_sha: string | null }).payload_sha, null)
+  assert.equal((row.get(4) as { trimmed: number }).trimmed, 0)
+})
+
+function bigLog() {
+  const p = join(tmp(), 'events.db')
+  const log = new EventLog(p)
+  for (let i = 0; i < 3; i++) log.append({ at: i * DAY, wakeId: null, source: 'keeper', type: 't', payload: big(10_000) })
+  log.append({ at: 100 * DAY, wakeId: null, source: 'keeper', type: 't', payload: { n: 1 } })
+  return { p, log }
+}
+
+test('trimming large old payloads keeps the chain valid', () => {
+  const { log } = bigLog()
+  assert.equal(log.trim(10 * DAY), 3)
+  assert.equal(log.verify().ok, true)
+  const e = log.since(0, 1)[0]
+  const bytes = JSON.stringify(big(10_000)).length
+  assert.deepEqual(e.payload, { trimmed: true, bytes })
+  assert.equal(log.trim(10 * DAY), 0)
+})
+
+test("editing a trimmed row's payload_sha breaks the chain at that row", () => {
+  const { log } = bigLog()
+  log.trim(10 * DAY)
+  log.db.prepare("UPDATE events SET payload_sha = 'ab' WHERE seq = 2").run()
+  assert.deepEqual(log.verify(), { ok: false, seq: 2 })
+})
+
+test('a payload trimmed too early is a break', () => {
+  const { log } = bigLog()
+  assert.equal(log.verify().ok, true)
+  log.db.prepare('UPDATE events SET trimmed = 1 WHERE seq = 4').run()
+  assert.deepEqual(log.verify(), { ok: false, seq: 4 })
+})
+
+test('verify from a checkpoint checks only newer rows', () => {
+  const log = new EventLog(join(tmp(), 'events.db'))
+  for (let i = 0; i < 5; i++) log.append(ev('t', i))
+  const h3 = log.since(2, 1)[0].hash
+  log.db.prepare("UPDATE events SET payload = '{\"n\":99}' WHERE seq = 2").run()
+  const v = log.verify({ from: { seq: 3, hash: h3 } })
+  assert.equal(v.ok, true)
+  assert.equal(v.ok && v.seq, 5)
+  assert.deepEqual(log.verify(), { ok: false, seq: 2 })
+  log.db.prepare("UPDATE events SET payload = '{\"n\":1}' WHERE seq = 2").run()
+  const part = log.verify({ limit: 2 })
+  assert.equal(part.ok && part.seq, 2)
+  assert.equal(part.ok && part.done, false)
+  const rest = log.verify({ from: { seq: part.ok ? part.seq : 0, hash: part.ok ? part.hash : '' }, limit: 10 })
+  assert.equal(rest.ok && rest.done, true)
+  assert.equal(rest.ok && rest.seq, 5)
+})
+
+test('an edit early in a long journal file is reported as rewritten within a minute', () => {
+  const dir = tmp(); const j = join(dir, 'journal'); mkdirSync(j)
+  const f = join(j, '2026-01-01.jsonl')
+  let text = ''
+  for (let i = 0; i < 2000; i++) text += line('prompt', i)
+  assert.ok(text.length > 100_000)
+  writeFileSync(f, text)
+  const log = new EventLog(join(dir, 'events.db'))
+  let t = 1_000_000
+  const tail = tailJournal(j, log, () => t)
+  tail.poll()
+  const b = Buffer.from(text)
+  b[10] = b[10] === 0x41 ? 0x42 : 0x41
+  writeFileSync(f, b)
+  tail.poll()
+  assert.equal(log.since(0, 5000).filter((e) => e.type === 'journal-tampered').length, 0)
+  t += 61_000
+  tail.poll(); tail.poll()
+  const tamper = log.since(0, 5000).filter((e) => e.type === 'journal-tampered')
+  assert.equal(tamper.length, 1)
+  assert.equal((tamper[0].payload as { reason: string }).reason, 'rewritten')
 })
