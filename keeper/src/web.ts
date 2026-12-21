@@ -35,6 +35,13 @@ export type WebOptions = {
 export type Web = { server: Server; port: number; close(): Promise<void> }
 const LONG_KINDS = new Set<Lead['kind']>(['process', 'unit', 'timer', 'cron', 'port'])
 export type Alert = { kind: 'chain' | 'tampered' | 'login' | 'pause-undone' | 'gap' | 'sensors' | 'mirror' | 'unmentioned'; at: number | null; text: string }
+/** How loud an alert is on Now: danger needs the owner, warn is worth a look. Security alerts cannot be put away. */
+const ALERT_LEVEL: Record<Alert['kind'], 'danger' | 'warn'> = {
+  chain: 'danger', tampered: 'danger', 'pause-undone': 'danger', unmentioned: 'danger', login: 'warn', gap: 'warn', sensors: 'warn', mirror: 'warn',
+}
+const SECURITY_ALERTS = new Set<Alert['kind']>(['chain', 'tampered', 'pause-undone'])
+export const withLevel = (a: Alert) => ({ ...a, level: ALERT_LEVEL[a.kind], security: SECURITY_ALERTS.has(a.kind) })
+const WEEK_WAKES = 500
 
 const SESSION_MS = 30 * 24 * 3_600_000
 const LOCK_MS = 60_000
@@ -124,6 +131,8 @@ const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v
 class Watch {
   private seq = 0
   paused: boolean | null = null
+  /** when the current pause began, and whether the owner asked for it */
+  pausedAt: number | null = null
   private ownerPaused = false
   private pendingResume = 0
   private undone: Alert | null = null
@@ -141,6 +150,10 @@ class Watch {
     }
   }
 
+  pause(): { at: number | null; byOwner: boolean } | null {
+    return this.paused ? { at: this.pausedAt, byOwner: this.ownerPaused } : null
+  }
+
   alerts(): Alert[] {
     return [this.undone, this.tampered, this.login].filter((a): a is Alert => a !== null)
   }
@@ -153,9 +166,10 @@ class Watch {
         if (p.do === 'pause') { this.ownerPaused = true; this.undone = null }
         if (p.do === 'resume') { this.pendingResume++; this.undone = null }
         break
-      case 'paused': this.paused = true; break
+      case 'paused': if (this.paused !== true) this.pausedAt = e.at; this.paused = true; break
       case 'resumed':
         this.paused = false
+        this.pausedAt = null
         if (this.pendingResume > 0) { this.pendingResume--; this.ownerPaused = false }
         else if (this.ownerPaused) {
           this.ownerPaused = false
@@ -212,6 +226,9 @@ export function goalsWithSteps(db: DatabaseSync, limit: number): GoalView[] {
     return { ...g, steps: st, progress: { done: live.filter((x) => x.status === 'done').length, total: live.length }, lastStepDoneAt: doneAts.length ? Math.max(...doneAts) : null }
   })
 }
+
+/** A v2 brain's wakes have no kind: every row is a wake. */
+const hasKind = (db: DatabaseSync) => (db.prepare("SELECT count(*) AS n FROM pragma_table_info('wakes') WHERE name = 'kind'").get() as { n: number }).n === 1
 
 function isV3(db: DatabaseSync): boolean {
   const n = db.prepare("SELECT count(*) AS n FROM pragma_table_info('nodes') WHERE name = 'archived_at'").get() as { n: number }
@@ -467,9 +484,10 @@ export function startWeb(o: WebOptions): Promise<Web> {
         .all(now() - DAY, now() - DAY, DAY_WAKES) as { id: number; started_at: number; ended_at: number | null; status: string; cost_usd: number; kind?: string }[])
         .reverse().map((r) => ({ id: r.id, startedAt: r.started_at, endedAt: r.ended_at, status: r.status, costUsd: r.cost_usd, kind: r.kind ?? 'wake' }))
       const goal = row(`SELECT substr(text, 1, ${VOICE_CAP}) AS text, created_at AS createdAt FROM goals WHERE status = 'active' ORDER BY created_at DESC, id DESC LIMIT 1`) ?? null
+      const first = row(hasKind(db) ? "SELECT min(started_at) AS at FROM wakes WHERE COALESCE(kind, 'wake') = 'wake'" : 'SELECT min(started_at) AS at FROM wakes')
       const message = row(`SELECT direction, substr(text, 1, ${VOICE_CAP}) AS text, at, read_at AS readAt FROM messages ORDER BY id DESC LIMIT 1`) ?? null
       return {
-        day, goal, message, goals: goalsWithSteps(db, TODAY_PROJECTS),
+        day, goal, message, firstWakeAt: (first?.at as number | null | undefined) ?? null, goals: goalsWithSteps(db, TODAY_PROJECTS),
         mood: row('SELECT at, label, intensity, note, valence, arousal FROM mood ORDER BY at DESC, id DESC LIMIT 1') ?? null,
         wake: row('SELECT id, reason, started_at AS startedAt, ended_at AS endedAt, status, cost_usd AS costUsd, note FROM wakes ORDER BY id DESC LIMIT 1') ?? null,
         nextWakeAt: (next?.nextWakeAt as number | undefined) ?? null,
@@ -498,10 +516,23 @@ export function startWeb(o: WebOptions): Promise<Web> {
         tool: tool ? { at: tool.at, name: obj(tool.payload).name ?? null } : null,
       },
       paused: watch.paused,
+      pause: watch.pause(),
+      timeZone,
+      firstWakeAt: b?.firstWakeAt ?? null,
       shot: shot ? { at: shot.at } : null,
-      alerts,
+      alerts: alerts.map(withLevel),
       at: now(),
     }
+  }
+
+  /** The last seven days of wakes and long sleeps, oldest first, for the week of dials and a chosen day in Story. */
+  function weekView() {
+    const rows = brain((db) => db.prepare(
+      `SELECT id, ${hasKind(db) ? "COALESCE(kind, 'wake')" : "'wake'"} AS kind, reason, status, started_at AS startedAt, ended_at AS endedAt, note, cost_usd AS costUsd FROM wakes WHERE started_at >= ? OR ended_at IS NULL ORDER BY started_at DESC, id DESC LIMIT ?`,
+    ).all(now() - 7 * DAY, WEEK_WAKES + 1) as Row[])
+    if (!rows) return { brain: 'unavailable', wakes: [], timeZone, at: now() }
+    const c = capped(rows, WEEK_WAKES)
+    return { brain: 'ok', wakes: c.rows.reverse(), ...(c.cut ? { truncated: true } : {}), timeZone, at: now() }
   }
 
   /** Today: its projects (goals) and, for each wake of the last day, what it did, counted from its tool calls. */
@@ -876,6 +907,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
       if (om) { const r = originView(Number(om[1])); return json(res, r.status, r.body) }
       if (path === '/api/self') return json(res, 200, selfView())
       if (path === '/api/today') return json(res, 200, todayView())
+      if (path === '/api/week') return json(res, 200, weekView())
       if (path === '/api/origins') return json(res, 200, originsView())
       if (path === '/api/saidvsdid') {
         const d = Math.floor(Number(url.searchParams.get('days') ?? 14))

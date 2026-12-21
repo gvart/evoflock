@@ -27,7 +27,7 @@ const get = (w: World, path: string, cookie: string) => fetch(w.base + path, { h
 test('every route except login returns 401 without a session', async () => {
   const w = await makeWorld()
   try {
-    for (const p of ['/api/now', '/api/wakes', '/api/wakes/1', '/api/live', '/api/shot/latest', '/api/messages', '/api/backups', '/api/brain', '/api/brain/nodes/5/origin', '/api/self', '/api/today']) {
+    for (const p of ['/api/now', '/api/wakes', '/api/wakes/1', '/api/live', '/api/shot/latest', '/api/messages', '/api/backups', '/api/brain', '/api/brain/nodes/5/origin', '/api/self', '/api/today', '/api/week']) {
       assert.equal((await fetch(w.base + p)).status, 401, p)
     }
     assert.equal((await post(w, '/api/command', { do: 'pause' })).status, 401)
@@ -1089,5 +1089,66 @@ test('a brain from before steps gives goals no steps', async () => {
     const t = await (await get(w, '/api/today', cookie)).json() as any
     assert.deepEqual(t.projects[0].steps, [])
     assert.deepEqual(t.projects[0].progress, { done: 0, total: 0 })
+  } finally { await w.close() }
+})
+
+// ---- fields for the observatory's Now state and Story week ----
+
+test('alerts carry a level and say which are security alerts', async () => {
+  const w = await makeWorld()
+  try {
+    const cookie = await login(w)
+    const ev = (type: string, payload: unknown, source: 'creature' | 'keeper' = 'creature') => w.log.append({ at: w.now.t, wakeId: null, source, type, payload })
+    ev('journal-tampered', { file: 'a.jsonl' }, 'keeper')
+    ev('decision', { decision: 'cant-think', reason: '' })
+    const n = await (await get(w, '/api/now', cookie)).json() as any
+    const by = Object.fromEntries(n.alerts.map((a: any) => [a.kind, a]))
+    assert.equal(by.tampered.level, 'danger'); assert.equal(by.tampered.security, true)
+    assert.equal(by.login.level, 'warn'); assert.equal(by.login.security, false)
+  } finally { await w.close() }
+})
+
+test('pause says when it began and whether the owner asked for it; none while running', async () => {
+  const w = await makeWorld()
+  try {
+    const cookie = await login(w)
+    const now = async () => await (await get(w, '/api/now', cookie)).json() as any
+    const ev = (type: string) => w.log.append({ at: w.now.t, wakeId: null, source: 'creature', type, payload: {} })
+    assert.equal((await now()).pause, null)
+    await post(w, '/api/command', { do: 'pause' }, { cookie }); ev('paused')
+    const at = w.now.t
+    w.now.t += 5 * MIN_; ev('paused') // a repeat does not move the start
+    assert.deepEqual((await now()).pause, { at, byOwner: true })
+    await post(w, '/api/command', { do: 'resume' }, { cookie }); ev('resumed')
+    assert.equal((await now()).pause, null)
+    ev('paused') // paused by something else, such as the guard
+    assert.deepEqual((await now()).pause, { at: w.now.t, byOwner: false })
+  } finally { await w.close() }
+})
+
+test('Now gives the first wake and the time zone; a new brain has no first wake', async () => {
+  const w = await makeWorld()
+  const e = await makeWorld({ seed: false })
+  try {
+    const n = await (await get(w, '/api/now', await login(w))).json() as any
+    assert.equal(n.firstWakeAt, T0 - 300 * MIN_)
+    assert.equal(typeof n.timeZone, 'string')
+    assert.equal((await (await get(e, '/api/now', await login(e))).json() as any).firstWakeAt, null)
+  } finally { await w.close(); await e.close() }
+})
+
+test('week lists the last seven days of wakes and sleeps, oldest first, and needs a session', async () => {
+  const w = await makeWorld()
+  try {
+    assert.equal((await fetch(w.base + '/api/week')).status, 401)
+    const cookie = await login(w)
+    const db = w.brain()
+    db.prepare("INSERT INTO wakes (id, reason, started_at, ended_at, status, model, cost_usd, note) VALUES (9, 'old', ?, ?, 'ok', 'sonnet', 0, 'too old')").run(T0 - 8 * DAY_MS, T0 - 8 * DAY_MS + MIN_)
+    db.close()
+    const r = await (await get(w, '/api/week', cookie)).json() as any
+    assert.equal(r.brain, 'ok')
+    assert.deepEqual(r.wakes.map((x: any) => x.id), [1, 2, 4, 3])
+    assert.equal(r.wakes.find((x: any) => x.id === 4).kind, 'sleep')
+    assert.deepEqual(Object.keys(r.wakes[0]).sort(), ['costUsd', 'endedAt', 'id', 'kind', 'note', 'reason', 'startedAt', 'status'])
   } finally { await w.close() }
 })
