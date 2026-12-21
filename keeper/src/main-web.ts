@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { EventLog } from './log.ts'
 import { startWeb } from './web.ts'
 import { userEntry } from './main-sensors.ts'
-import type { Command, Result } from './helper.ts'
+import type { Command, ClaudeCommand, Result } from './helper.ts'
 
 const keeperData = process.env.KEEPER_DATA
 const creatureData = process.env.CREATURE_DATA
@@ -15,13 +15,14 @@ if (!keeperData || !creatureData || !passwordHash) {
 }
 
 /** One JSON line to the helper socket, one JSON line back. */
-function send(c: Command): Promise<Result> {
+function send(c: Command | ClaudeCommand): Promise<Result> {
   return new Promise((resolve) => {
     let buf = ''
     const socket = connect(socketPath)
     const fail = (error: string) => { socket.destroy(); resolve({ ok: false, error }) }
     socket.setEncoding('utf8')
-    socket.setTimeout(70_000, () => fail('the helper did not answer'))
+    // connecting Claude waits on setup-token and a call to Claude: longer than the helper waits for it
+    socket.setTimeout(c.do.startsWith('claude-') ? 130_000 : 70_000, () => fail('the helper did not answer'))
     socket.on('error', (err) => fail(`cannot reach the helper: ${err.message}`))
     socket.on('connect', () => socket.write(JSON.stringify(c) + '\n'))
     socket.on('data', (chunk: string) => { buf += chunk })
@@ -49,6 +50,8 @@ const web = await startWeb({
   sensorsDb: join(keeperData, 'sensors.db'),
   mirrorState: join(keeperData, 'mirror', 'state.json'),
   creatureUid,
+  keeperData,
+  creatureData,
   send,
 })
 console.log(`observatory listening on ${process.env.WEB_HOST ?? '0.0.0.0'}:${web.port}`)

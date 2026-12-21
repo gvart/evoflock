@@ -1186,3 +1186,12 @@ test('the same text from the same session within 10 s is sent once and returns t
     assert.equal(w.sent.filter((c: any) => c.do === 'message').length, 5)
   } finally { await w.close() }
 })
+
+test('without keeper data /api/now has no life-cycle fields, so the page keeps showing its one creature', async () => {
+  const w = await makeWorld()
+  try {
+    const cookie = await login(w)
+    const n = await (await fetch(w.base + '/api/now', { headers: { cookie } })).json() as Record<string, unknown>
+    for (const k of ['setupDone', 'creature', 'birth']) assert.equal(k in n, false, k)
+  } finally { await w.close() }
+})

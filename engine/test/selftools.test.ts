@@ -28,12 +28,12 @@ async function connect(brain: Brain, config: ReturnType<typeof loadConfig>, cloc
 const text = (r: any) => r.content[0].text as string;
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "st-"));
 
-test("lists exactly the fourteen tools", async () => {
+test("lists exactly the fifteen tools", async () => {
   const { brain, config, clock } = open(tmp());
   const w = brain.startWake("t", "m");
   const c = await connect(brain, config, clock, w.id);
   const names = (await c.listTools()).tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ["check_energy", "feel", "link", "recall", "remember", "remove_account", "rest", "revise_belief", "save_account", "say", "set_goal", "step", "update_goal", "update_self"].sort());
+  assert.deepEqual(names, ["check_energy", "choose_name", "feel", "link", "recall", "remember", "remove_account", "rest", "revise_belief", "save_account", "say", "set_goal", "step", "update_goal", "update_self"].sort());
   for (const t of (await c.listTools()).tools) assert.doesNotMatch(t.description ?? "", new RegExp("record|watch|observ|moni" + "tor", "i"));
 });
 
@@ -220,4 +220,16 @@ test("save_account keeps an account of its own and announces only its name", asy
   const gone = await c.callTool({ name: "remove_account", arguments: { service: "forum", username: "wren_" } });
   assert.ok(!gone.isError, text(gone));
   assert.deepEqual(JSON.parse(fs.readFileSync(config.accountsFile, "utf8")), []);
+});
+
+test("choose_name keeps the name it chose, and a later choice replaces it", async () => {
+  const { brain, config, clock } = open(tmp());
+  const w = brain.startWake("t", "m");
+  const c = await connect(brain, config, clock, w.id);
+  assert.ok(!(await c.callTool({ name: "choose_name", arguments: { name: "Pip" } })).isError);
+  assert.equal(brain.state("name"), "Pip");
+  assert.ok((await c.callTool({ name: "choose_name", arguments: { name: "" } })).isError);
+  assert.ok((await c.callTool({ name: "choose_name", arguments: { name: "a\nb" } })).isError);
+  await c.callTool({ name: "choose_name", arguments: { name: "  Moss  " } });
+  assert.equal(brain.state("name"), "Moss");
 });

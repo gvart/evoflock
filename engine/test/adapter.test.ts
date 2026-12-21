@@ -122,11 +122,19 @@ test("abort stops the child and ends with aborted", async () => {
   assert.ok(Date.now() - t0 < 5000);
 });
 
-test("the child never receives ANTHROPIC_API_KEY", async () => {
+test("with a subscription token the child never receives ANTHROPIC_API_KEY", async () => {
+  const dump = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ad-")), "dump.json");
+  await collect(adapter({ CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-x", ANTHROPIC_API_KEY: "sk-secret", FAKE_CLAUDE_DUMP: dump, FAKE_CLAUDE_JSONL: jsonl(result()) }));
+  const d = JSON.parse(fs.readFileSync(dump, "utf8"));
+  assert.equal("ANTHROPIC_API_KEY" in d.env, false);
+  assert.equal(d.env.CLAUDE_CODE_OAUTH_TOKEN, "sk-ant-oat01-x");
+});
+
+test("with only an API key the child thinks with that key", async () => {
   const dump = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ad-")), "dump.json");
   await collect(adapter({ ANTHROPIC_API_KEY: "sk-secret", FAKE_CLAUDE_DUMP: dump, FAKE_CLAUDE_JSONL: jsonl(result()) }));
   const d = JSON.parse(fs.readFileSync(dump, "utf8"));
-  assert.equal("ANTHROPIC_API_KEY" in d.env, false);
+  assert.equal(d.env.ANTHROPIC_API_KEY, "sk-secret");
 });
 
 test("an unknown event type becomes other, and a non-JSON line does not throw", async () => {

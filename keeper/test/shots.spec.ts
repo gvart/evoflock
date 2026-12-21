@@ -5,7 +5,7 @@
 import { test, expect, type Browser } from '@playwright/test'
 import { PASSWORD, T0, type World } from './fixtures/seed.ts'
 import { stateWorld, type NowState } from './fixtures/states.ts'
-import { mock, alive, DAY } from './fixtures/life.ts'
+import { mock, alive, DAY } from './fixtures/life-mock.ts'
 
 const DIR = 'test-results/ui-shots'
 const SIZES = { desktop: { width: 1366, height: 900 }, phone: { width: 390, height: 844 } }

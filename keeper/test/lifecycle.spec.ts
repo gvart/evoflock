@@ -2,7 +2,7 @@
 // The life-cycle API is mocked in the browser with the shapes agreed with the backend; the rest is the real server.
 import { test, expect, type Page } from '@playwright/test'
 import { makeWorld, PASSWORD, T0, type World } from './fixtures/seed.ts'
-import { mock, alive, LIVES, DAY } from './fixtures/life.ts'
+import { mock, alive, LIVES, DAY } from './fixtures/life-mock.ts'
 
 const errorsOf = (page: Page) => {
   const list: string[] = []

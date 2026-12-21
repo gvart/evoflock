@@ -1461,3 +1461,102 @@ test("a wake that fails with an error keeps its own interval, not the max rest",
   assert.equal(w.status, "error");
   assert.ok(w.nextWakeAt! - s.clock.now() > 5 * MIN, `next in ${(w.nextWakeAt! - s.clock.now()) / MIN} min`);
 });
+
+test("a rest stored before the max rest came is held to it, counted from when that wake ended", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 120)(r), () => []], { schedule: [{ start: "00:00", end: "00:00", share: 1, maxRestMinutes: 1440 }] }));
+  s.brain.setState("born", "1");
+  await s.step(); // rests 2 hours, stored as is
+  assert.equal(s.brain.lastWakes(1)[0]!.nextWakeAt, START + 120 * MIN);
+  const ended = s.brain.lastWakes(1)[0]!.endedAt!;
+  // now the cap is 5 minutes
+  fs.writeFileSync(s.ctl("limits.json"), JSON.stringify({ timeZone: "UTC", schedule: [{ start: "00:00", end: "00:00", share: 1, maxRestMinutes: 5 }] }));
+  s.clock.advance(4 * MIN);
+  await s.step();
+  assert.equal(s.requests.length, 1, "not before the cap");
+  s.clock.advance(ended + 5 * MIN - s.clock.now());
+  await s.step();
+  assert.equal(s.requests.length, 2, "woken at the cap");
+});
+
+test("a failed wake's wait is not held to the max rest while asleep", async () => {
+  const s = setup([() => [{ type: "end", reason: "error", costUsd: 0, detail: "broken" }], () => []], { schedule: [{ start: "00:00", end: "00:00", share: 1, maxRestMinutes: 5 }] });
+  s.brain.setState("born", "1");
+  await s.step();
+  const next = s.brain.lastWakes(1)[0]!.nextWakeAt!;
+  assert.ok(next - s.clock.now() > 5 * MIN);
+  s.clock.advance(6 * MIN);
+  await s.step();
+  assert.equal(s.requests.length, 1);
+});
+
+test("unread messages already in the brain wake it early while asleep", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 600)(r), () => []]));
+  s.brain.setState("born", "1");
+  await s.step();
+  s.brain.receive("are you there?"); // taken in during an earlier wake and never handed over
+  s.clock.advance(MIN);
+  await s.step();
+  assert.equal(s.requests.length, 2);
+  assert.equal(s.brain.lastWakes(1)[0]!.reason, "message");
+});
+
+test("on its own, unread messages do not wake it early", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 600)(r), () => []]));
+  fs.writeFileSync(path.join(s.dir, "life.json"), JSON.stringify({ lifeId: 1, bornAt: START, lifespanDays: null, diesAt: null, mode: "alone" }));
+  s.brain.setState("born", "1");
+  await s.step();
+  s.brain.receive("are you there?");
+  s.clock.advance(MIN);
+  await s.step();
+  assert.equal(s.requests.length, 1);
+});
+
+test("a message wake still waits for energy", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 600)(r), () => []], { schedule: [{ start: "00:00", end: "00:00", share: 1, maxRestMinutes: 1440 }] }));
+  s.brain.setState("born", "1");
+  await s.step();
+  fs.writeFileSync(s.ctl("limits.json"), JSON.stringify({ timeZone: "UTC", schedule: [{ start: "00:00", end: "00:00", share: 0, maxRestMinutes: 1440 }] }));
+  s.brain.receive("are you there?");
+  s.clock.advance(MIN);
+  await s.step();
+  assert.equal(s.requests.length, 1);
+});
+
+test("a message taken in during a wake and never handed over wakes it right after that wake rests", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([
+    (r) => {
+      h.s!.brain.receive("are you there?"); // taken in while it ran; the hook never gave it
+      return rests(h.s!.brain, h.s!.clock, 600)(r);
+    },
+    () => [],
+  ]));
+  s.brain.setState("born", "1");
+  await s.step();
+  assert.equal(s.brain.unread().length, 1);
+  s.clock.advance(MIN);
+  await s.step();
+  assert.equal(s.requests.length, 2);
+  assert.equal(s.brain.lastWakes(1)[0]!.reason, "message");
+});
+
+test("after a restart, unread messages wake it even with a hand-over file left from the last wake", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 120)(r), () => [], () => []], { schedule: [{ start: "00:00", end: "00:00", share: 1, maxRestMinutes: 1440 }] }));
+  s.brain.setState("born", "1");
+  await s.step();
+  const ids = ["one", "two", "three", "four"].map((t) => s.brain.receive(t));
+  fs.writeFileSync(path.join(s.dir, WAKE_INBOX_FILE), JSON.stringify(s.brain.unread().map((m) => ({ id: m.id, text: m.text }))));
+  fs.writeFileSync(path.join(s.dir, `${WAKE_INBOX_FILE}.given`), "[]");
+  assert.equal(ids.length, 4);
+  const life2 = s.newLife();
+  s.clock.advance(14 * MIN);
+  await life2.tick();
+  await life2.settled();
+  assert.equal(s.requests.length, 2, "woken by the four unread messages");
+  assert.equal(s.brain.lastWakes(1)[0]!.reason, "message");
+});

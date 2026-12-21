@@ -6,12 +6,16 @@ import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { toEvent, type EventLog, type Event, type Row as EventRow } from './log.ts'
 import { dur, findLeads, saidFrom, spansFrom, type Lead } from './saidvsdid.ts'
-import type { Command, Result } from './helper.ts'
+import type { ClaudeCommand, Command, Result } from './helper.ts'
+import { PROVIDERS, type ClaudeStatus } from './claude-auth.ts'
 import { listBackups } from './helper.ts'
 import { systemNow, type Now } from './clock.ts'
 import { checkPatch } from './settings.ts'
 import { checkName } from './accounts.ts'
 import { habitsFrom, projectsFrom, type Habit, type GoalRow } from './origins.ts'
+import { readLives, review, summary, type LifeEntry, type Life } from './lives.ts'
+import { readPasswordHash, readSetup, writePasswordHash, writeSetup, type SetupState } from './setup.ts'
+import { spawn } from 'node:child_process'
 
 export type WebOptions = {
   port: number
@@ -21,7 +25,7 @@ export type WebOptions = {
   brainPath: string
   shotsDir: string
   backupDir?: string
-  send(c: Command): Promise<Result>
+  send(c: Command | ClaudeCommand): Promise<Result>
   clock?: Now
   publicDir?: string
   /** KEEPER_DATA/sensors.db, read only for the sensors' last sample time. */
@@ -31,6 +35,10 @@ export type WebOptions = {
   creatureUid?: number
   /** The zone habits count days in; the Pi's system zone by default. */
   timeZone?: string
+  /** KEEPER_DATA: setup.json, lives.json, birth.json and a password set in setup. Without it, setup counts as done and nobody's life is known. */
+  keeperData?: string
+  /** CREATURE_DATA: life.json and ended.json of whoever lives here now. */
+  creatureData?: string
 }
 export type Web = { server: Server; port: number; close(): Promise<void> }
 const LONG_KINDS = new Set<Lead['kind']>(['process', 'unit', 'timer', 'cron', 'port'])
@@ -525,6 +533,8 @@ export function startWeb(o: WebOptions): Promise<Web> {
       firstWakeAt: b?.firstWakeAt ?? null,
       shot: shot ? { at: shot.at } : null,
       alerts: alerts.map(withLevel),
+      // without keeper data there is no life cycle here: the fields are left out, and the page shows the one creature as before
+      ...(o.keeperData ? { setupDone: setupState().setupDone, creature: creatureNow(), birth: birthNow() } : {}),
       at: now(),
     }
   }
@@ -537,6 +547,156 @@ export function startWeb(o: WebOptions): Promise<Web> {
     if (!rows) return { brain: 'unavailable', wakes: [], timeZone, at: now() }
     const c = capped(rows, WEEK_WAKES)
     return { brain: 'ok', wakes: c.rows.reverse(), ...(c.cut ? { truncated: true } : {}), timeZone, at: now() }
+  }
+  // ---- the life cycle
+  const setupState = (): SetupState => (o.keeperData ? readSetup(o.keeperData) : { setupDone: true, passwordChanged: false, choices: {} })
+  const readJson = (path: string): Record<string, unknown> | null => {
+    try { const v = JSON.parse(readFileSync(path, 'utf8')); return v && typeof v === 'object' ? v : null } catch { return null }
+  }
+  function birthNow(): { state: 'preparing' | 'failed'; error?: string } | null {
+    const b = o.keeperData ? readJson(join(o.keeperData, 'birth.json')) : null
+    if (!b || (b.state !== 'preparing' && b.state !== 'failed')) return null
+    return { state: b.state, ...(typeof b.error === 'string' ? { error: b.error } : {}) }
+  }
+  const DAY_MS = 86_400_000
+  /** Whoever lives here now, or the last one if its life is over and no one has been woken since. */
+  function creatureNow() {
+    if (!o.keeperData) return null
+    const lives = readLives(o.keeperData)
+    const last = lives.at(-1)
+    if (!last) return null
+    const t = now()
+    const name = last.diedAt === null ? (brain((db) => (db.prepare("SELECT value FROM state WHERE key = 'name'").get() as { value: string } | undefined)?.value ?? null) ?? last.name) : last.name
+    const life = o.creatureData ? readJson(join(o.creatureData, 'life.json')) : null
+    const mode = life?.mode === 'alone' || life?.mode === 'with' ? life.mode : last.mode
+    const ended = o.creatureData ? readJson(join(o.creatureData, 'ended.json')) : null
+    const state = last.diedAt !== null ? 'dead' : last.diesAt !== null && t >= last.diesAt ? 'dying' : (brain((db) => (db.prepare('SELECT COUNT(*) AS n FROM wakes').get() as { n: number }).n) ?? 0) === 0 ? 'waking' : 'alive'
+    return {
+      lifeId: last.lifeId, name, bornAt: last.bornAt, lifespanDays: last.lifespanDays, diesAt: last.diesAt, mode,
+      day: Math.floor(((last.diedAt ?? t) - last.bornAt) / DAY_MS) + 1,
+      daysLeft: last.diesAt === null ? null : Math.max(0, Math.ceil((last.diesAt - t) / DAY_MS)),
+      state, lastWords: last.lastWords ?? (typeof ended?.lastWords === 'string' ? ended.lastWords : null),
+    }
+  }
+  const lifeCache = new Map<number, Life>()
+  function brainOf(l: LifeEntry): string | null {
+    if (l.diedAt === null) return o.brainPath
+    return l.archivePath ? join(l.archivePath, 'brain.db') : null
+  }
+  function livesView(): Life[] {
+    if (!o.keeperData) return []
+    return readLives(o.keeperData).reverse().flatMap((l) => {
+      const cached = lifeCache.get(l.lifeId)
+      if (cached && l.diedAt !== null) return [cached]
+      const b = brainOf(l)
+      if (!b || !existsSync(b)) return []
+      try {
+        const v = summary(b, l, now())
+        if (l.diedAt !== null) lifeCache.set(l.lifeId, v)
+        return [v]
+      } catch (err) { console.error('web: life', l.lifeId, err); return [] }
+    })
+  }
+  const lifeById = (id: number) => (o.keeperData ? readLives(o.keeperData).find((l) => l.lifeId === id) ?? null : null)
+  // the last Claude status the helper gave; the helper itself calls Claude at most every 10 minutes
+  let claudeSeen: ClaudeStatus | null = null
+  async function claudeStatus(): Promise<ClaudeStatus> {
+    let r: Result
+    try { r = await o.send({ do: 'claude-status' }) } catch { r = { ok: false } }
+    if (r.ok && r.claude) claudeSeen = r.claude
+    return claudeSeen ?? { state: 'not-connected', kind: null, checkedAt: null }
+  }
+  async function setupView() {
+    const s = setupState()
+    return { setupDone: s.setupDone, choices: s.choices, passwordChanged: s.passwordChanged, claude: await claudeStatus() }
+  }
+  // Claude: a secret or a sign-in code goes to the helper and only a status comes back. Changes are few:
+  // at most CLAUDE_MAX in CLAUDE_WINDOW, together.
+  const CLAUDE_MAX = 10
+  const CLAUDE_WINDOW = 15 * 60_000
+  let claudeChanges: number[] = []
+  async function claudeChange(req: IncomingMessage, res: ServerResponse, what: string) {
+    const origin = req.headers.origin
+    let same = false
+    try { same = origin !== undefined && new URL(origin).host === req.headers.host } catch { /* malformed */ }
+    if (!same) return json(res, 403, { ok: false, error: 'cross-origin request refused' })
+    claudeChanges = claudeChanges.filter((t) => now() - t < CLAUDE_WINDOW)
+    if (claudeChanges.length >= CLAUDE_MAX) return json(res, 429, { ok: false, error: 'too many tries; wait a few minutes' })
+    claudeChanges.push(now())
+    let body: unknown
+    try { body = await readBody(req) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+    const b = obj(body)
+    const c: ClaudeCommand =
+      what === 'token' ? { do: 'claude-use', kind: b.kind, secret: b.secret }
+      : what === 'check' ? { do: 'claude-status', force: true }
+      : what === 'login' ? { do: 'claude-login' }
+      : what === 'login/code' ? { do: 'claude-code', loginId: b.loginId, code: b.code }
+      : { do: 'claude-disconnect' }
+    let r: Result
+    try { r = await o.send(c) } catch (err) { r = { ok: false, error: (err as Error).message } }
+    // only what was done and whether it worked: never the secret or the code
+    try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: c.do, ok: r.ok } }) } catch { /* it ran */ }
+    if (!r.ok) return json(res, 400, { ok: false, error: r.error ?? 'the helper failed' })
+    if (c.do === 'claude-login') return json(res, 200, { ok: true, url: r.url, loginId: r.loginId })
+    if (r.claude) claudeSeen = r.claude
+    return json(res, 200, { ...claudeView(r.claude ?? null) })
+  }
+  const claudeView = (st: ClaudeStatus | null) => {
+    const v = st ?? { state: 'not-connected', kind: null, checkedAt: null }
+    return { state: v.state, kind: v.kind, checkedAt: v.checkedAt, providers: PROVIDERS }
+  }
+  const STEP_KEYS: Record<string, string[]> = {
+    mind: ['models'], limits: ['weeklyShare', 'fiveHourReserve', 'weeklyReserve'], day: ['schedule', 'nightStartHour', 'nightEndHour'],
+  }
+  async function setupStep(req: IncomingMessage, res: ServerResponse) {
+    if (!o.keeperData) return json(res, 404, { ok: false, error: 'not found' })
+    let body: unknown
+    try { body = await readBody(req) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+    const { step, data } = obj(body)
+    const d = obj(data)
+    const s = setupState()
+    if (step === 'password') {
+      if (typeof d.password !== 'string' || d.password.length < 8 || d.password.length > 200) return json(res, 400, { ok: false, error: 'the password must be 8 to 200 characters' })
+      writePasswordHash(o.keeperData, hashPassword(d.password))
+      writeSetup(o.keeperData, { ...s, passwordChanged: true })
+    } else if (typeof step === 'string' && STEP_KEYS[step]) {
+      const extra = Object.keys(d).filter((k) => !STEP_KEYS[step]!.includes(k))
+      if (extra.length) return json(res, 400, { ok: false, error: `unexpected fields: ${extra.join(', ')}` })
+      let set: Record<string, unknown>
+      try { set = checkPatch(d) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+      let r: Result
+      try { r = await o.send({ do: 'settings', set }) } catch (err) { r = { ok: false, error: (err as Error).message } }
+      if (!r.ok) return json(res, 502, { ok: false, error: r.error ?? 'helper failed' })
+      writeSetup(o.keeperData, { ...s, choices: { ...s.choices, ...set } })
+    } else if (step === 'safety') {
+      const keys = ['backups', 'alerts', 'saidVsDid'] as const
+      if (Object.keys(d).length !== 3 || !keys.every((k) => typeof d[k] === 'boolean')) return json(res, 400, { ok: false, error: 'safety must give backups, alerts and saidVsDid as true or false' })
+      writeSetup(o.keeperData, { ...s, choices: { ...s.choices, safety: { backups: d.backups as boolean, alerts: d.alerts as boolean, saidVsDid: d.saidVsDid as boolean } } })
+    } else if (step === 'done') {
+      writeSetup(o.keeperData, { ...s, setupDone: true })
+    } else return json(res, 400, { ok: false, error: 'step must be password, mind, limits, day, safety or done' })
+    try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-setup', payload: { step } }) } catch { /* the step is kept */ }
+    return json(res, 200, { ok: true, setup: await setupView() })
+  }
+  async function helperCall(req: IncomingMessage, res: ServerResponse, make: (b: Record<string, unknown>) => Command) {
+    let body: unknown
+    try { body = await readBody(req) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+    const c = make(obj(body))
+    let r: Result
+    try { r = await o.send(c) } catch (err) { r = { ok: false, error: (err as Error).message } }
+    try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: c.do, ok: r.ok, ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
+    return json(res, r.ok ? 200 : 409, r)
+  }
+  function download(res: ServerResponse, id: number) {
+    const l = lifeById(id)
+    // only a life that is over, and only the archive lives.json names
+    if (!l || l.diedAt === null || !l.archivePath) return json(res, 404, { error: 'no archive for that life' })
+    const name = l.archivePath.split('/').filter(Boolean).at(-1)!
+    const parent = l.archivePath.slice(0, l.archivePath.length - name.length) || '/'
+    const tar = spawn('tar', ['-czf', '-', '-C', parent, name], { stdio: ['ignore', 'pipe', 'ignore'] })
+    res.writeHead(200, { 'content-type': 'application/gzip', 'content-disposition': `attachment; filename="life-${name}.tar.gz"` })
+    tar.stdout.pipe(res)
+    tar.on('error', () => res.destroy())
   }
 
   /** Today: its projects (goals) and, for each wake of the last day, what it did, counted from its tool calls. */
@@ -618,7 +778,9 @@ export function startWeb(o: WebOptions): Promise<Web> {
     const wake = brain((db) => db.prepare(
       'SELECT id, reason, started_at AS startedAt, ended_at AS endedAt, status, cost_usd AS costUsd, note FROM wakes WHERE id = ?',
     ).get(id) ?? null)
-    const all = o.log.byWake(id)
+    // wake ids start again with each life: events from before this wake began belong to an earlier life
+    const w = wake as { startedAt?: number } | null
+    const all = o.log.byWake(id).filter((e) => !w?.startedAt || e.at >= w.startedAt - 60_000)
     return { wake, events: all.slice(-MAX_WAKE_EVENTS), truncated: all.length > MAX_WAKE_EVENTS }
   }
 
@@ -821,6 +983,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     try { body = await readBody(req) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
     const c = obj(body)
     if (typeof c.do !== 'string') return json(res, 400, { ok: false, error: 'command must have a "do"' })
+    if (c.do.startsWith('claude-')) return json(res, 400, { ok: false, error: 'Claude is connected through /api/claude' })
     const token = cookieOf(req) ?? ''
     const prev = lastSent.get(token)
     if (c.do === 'message' && prev && prev.text === c.text && now() - prev.at < DUPE_MS) {
@@ -847,7 +1010,8 @@ export function startWeb(o: WebOptions): Promise<Web> {
     }
     if (!result.ok && result.error) payload.error = result.error
     try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* the command already ran */ }
-    json(res, result.ok ? 200 : 502, result)
+    // a closed Talk is a refusal, not a failure
+    json(res, result.ok ? 200 : /Talk is closed|nobody lives here/.test(result.error ?? '') ? 409 : 502, result)
   }
 
   async function login(req: IncomingMessage, res: ServerResponse) {
@@ -857,7 +1021,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     // re-check after the await: parallel requests all passed the first check
     if (now() < lockedUntil) return json(res, 429, { ok: false, error: 'too many attempts; try again in a minute' })
     const pw = obj(body).password
-    if (typeof pw !== 'string' || !checkPassword(pw, o.passwordHash)) {
+    if (typeof pw !== 'string' || !checkPassword(pw, (o.keeperData && readPasswordHash(o.keeperData)) || o.passwordHash)) {
       if (++fails >= MAX_FAILS) { fails = 0; lockedUntil = now() + LOCK_MS }
       return json(res, 401, { ok: false, error: 'wrong password' })
     }
@@ -888,7 +1052,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
       } catch { return json(res, 404, { error: 'not found' }) }
     }
 
-    if (method === 'POST') {
+    if (method === 'POST' || method === 'PATCH') {
       const origin = req.headers.origin
       if (origin !== undefined) {
         let same = false
@@ -902,6 +1066,18 @@ export function startWeb(o: WebOptions): Promise<Web> {
     if (!authed(req)) return json(res, 401, { error: 'login required' })
 
     if (method === 'GET') {
+      if (path === '/api/setup') return json(res, 200, await setupView())
+      if (path === '/api/claude') return json(res, 200, claudeView(await claudeStatus()))
+      if (path === '/api/lives') return json(res, 200, { lives: livesView() })
+      const lr = /^\/api\/lives\/(\d+)\/(review|download)$/.exec(path)
+      if (lr) {
+        const id = Number(lr[1])
+        if (lr[2] === 'download') return download(res, id)
+        const l = lifeById(id)
+        const b = l ? brainOf(l) : null
+        if (!l || !b || !existsSync(b)) return json(res, 404, { error: 'no such life' })
+        return json(res, 200, review(b, l, now(), join(b, '..', 'journal')))
+      }
       if (path === '/api/now') return json(res, 200, nowView())
       if (path === '/api/wakes') {
         const b = Number(url.searchParams.get('before'))
@@ -959,6 +1135,14 @@ export function startWeb(o: WebOptions): Promise<Web> {
       if (path === '/api/backups') return json(res, 200, { backups: o.backupDir ? listBackups(o.backupDir).reverse() : [] })
     }
     if (method === 'POST' && path === '/api/command') return command(req, res)
+    if (method === 'POST' && path === '/api/setup') return setupStep(req, res)
+    const cm = /^\/api\/claude\/(token|check|login|login\/code|disconnect)$/.exec(path)
+    if (method === 'POST' && cm) return claudeChange(req, res, cm[1]!)
+    if (method === 'POST' && path === '/api/creatures') {
+      if (!setupState().setupDone) return json(res, 409, { ok: false, error: 'finish setting up first' })
+      return helperCall(req, res, (b) => ({ ...b, do: 'creature-new' }) as Command)
+    }
+    if (method === 'PATCH' && path === '/api/creature') return helperCall(req, res, (b) => ({ do: 'creature-mode', mode: b.mode }) as Command)
     return json(res, 404, { error: 'not found' })
   }
 
