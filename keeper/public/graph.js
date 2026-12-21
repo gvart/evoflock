@@ -10,12 +10,14 @@ export function layout(nodes, links, { width, height, iterations = 200 }) {
   const cx = width / 2, cy = height / 2
   const k = Math.sqrt((width * height) / n)
   const sorted = [...nodes].sort((a, b) => a.id - b.id)
-  const r = Math.min(width, height) * 0.4
+  const r = Math.min(width, height) * 0.35
   const xs = new Float64Array(n), ys = new Float64Array(n)
   const index = new Map()
+  // Seeded scatter in a disc, not a ring: the same memories always start, and so settle, in the same places.
+  const rand = seeded(sorted.reduce((h, node) => (h * 31 + node.id) >>> 0, 2166136261))
   sorted.forEach((node, i) => {
-    const a = (2 * Math.PI * i) / n
-    xs[i] = cx + r * Math.cos(a); ys[i] = cy + r * Math.sin(a)
+    const a = rand() * 2 * Math.PI, d = Math.sqrt(rand()) * r
+    xs[i] = cx + d * Math.cos(a); ys[i] = cy + d * Math.sin(a)
     index.set(node.id, i)
   })
   const edges = []
@@ -57,6 +59,31 @@ export function layout(nodes, links, { width, height, iterations = 200 }) {
   return pos
 }
 
+/** A small seeded random source (mulberry32), so a layout is stable from one draw to the next. */
+function seeded(seed) {
+  let t = seed >>> 0
+  return () => { t = (t + 0x6d2b79f5) >>> 0; let x = Math.imul(t ^ (t >>> 15), 1 | t); x ^= x + Math.imul(x ^ (x >>> 7), 61 | x); return ((x ^ (x >>> 14)) >>> 0) / 4294967296 }
+}
+/** Pushes apart nodes that overlap, after the layout is stretched to the canvas. */
+function separate(pos, nodes, radius, width, height) {
+  const ps = nodes.map((n) => ({ p: pos.get(n.id), r: radius(n) })).filter((x) => x.p)
+  for (let it = 0; it < 40; it++) {
+    let moved = false
+    for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
+      const a = ps[i], b = ps[j]
+      const need = a.r + b.r + 22
+      let dx = b.p.x - a.p.x, dy = b.p.y - a.p.y
+      let d = Math.hypot(dx, dy)
+      if (d >= need) continue
+      if (d < 0.01) { dx = 1; dy = 0; d = 1 }
+      const push = (need - d) / 2
+      a.p.x -= (dx / d) * push; a.p.y -= (dy / d) * push; b.p.x += (dx / d) * push; b.p.y += (dy / d) * push
+      moved = true
+    }
+    for (const x of ps) { x.p.x = Math.min(width - 20, Math.max(20, x.p.x)); x.p.y = Math.min(height - 20, Math.max(20, x.p.y)) }
+    if (!moved) break
+  }
+}
 const make = (tag, attrs) => {
   const e = document.createElementNS(SVG, tag)
   for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v))
@@ -64,13 +91,18 @@ const make = (tag, attrs) => {
 }
 const safe = (s) => String(s).replace(/[^a-z0-9-]/gi, '')
 
-/** A soft curve between two points: a quadratic bend, always to the same side, a tenth of the length. */
-function curve(a, b) {
+/** A soft curve between two points: a quadratic bend, always to the same side. It stops short of the
+ *  target's edge, so an arrowhead sits on the rim and not inside the dot. */
+function curve(a, b, endGap = 0) {
   const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2
   const dx = b.x - a.x, dy = b.y - a.y
   const cx = mx - dy * 0.12, cy = my + dx * 0.12
-  return `M${a.x.toFixed(1)} ${a.y.toFixed(1)}Q${cx.toFixed(1)} ${cy.toFixed(1)} ${b.x.toFixed(1)} ${b.y.toFixed(1)}`
+  const ex = b.x - cx, ey = b.y - cy, el = Math.hypot(ex, ey) || 1
+  const bx = b.x - (ex / el) * endGap, by = b.y - (ey / el) * endGap
+  return `M${a.x.toFixed(1)} ${a.y.toFixed(1)}Q${cx.toFixed(1)} ${cy.toFixed(1)} ${bx.toFixed(1)} ${by.toFixed(1)}`
 }
+const radius = (node) => 4 + 7 * (typeof node.strength === 'number' ? node.strength : 0.5)
+const KINDS = ['supports', 'contradicts', 'part-of', 'associated']
 
 /** Stretches a layout to fill the canvas, so a small brain is not a ring in a corner. */
 function fit(pos, width, height, pad) {
@@ -104,8 +136,20 @@ function wrap(t, n) {
 export function draw(svg, nodes, links, { selected = null, onPick } = {}) {
   while (svg.firstChild) svg.removeChild(svg.firstChild)
   const key = nodes.map((n) => n.id).join(',') + '|' + links.map((l) => `${l.from}-${l.to}`).join(',')
-  if (cache.key !== key) cache = { key, pos: fit(layout(nodes, links, { width: 600, height: 400 }), 600, 400, 44) }
+  if (cache.key !== key) {
+    const p = fit(layout(nodes, links, { width: 600, height: 400 }), 600, 400, 48)
+    separate(p, nodes, radius, 600, 400)
+    cache = { key, pos: p }
+  }
   const pos = cache.pos
+  // one arrowhead per link kind, coloured by the same class as its line
+  const defs = make('defs', {})
+  for (const k of KINDS) {
+    const m = make('marker', { id: `arrow-${k}`, viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' })
+    m.append(make('path', { d: 'M0 0.5 8 4 0 7.5z', class: `arrow l-${k}` }))
+    defs.append(m)
+  }
+  svg.append(defs)
   const near = new Set(selected === null ? [] : [selected])
   for (const l of links) { if (l.from === selected) near.add(l.to); if (l.to === selected) near.add(l.from) }
   const lastWake = Math.max(-1, ...nodes.map((n) => (typeof n.sourceWake === 'number' ? n.sourceWake : -1)))
@@ -116,8 +160,12 @@ export function draw(svg, nodes, links, { selected = null, onPick } = {}) {
     const a = pos.get(l.from), b = pos.get(l.to)
     if (!a || !b) continue
     const hot = selected !== null && (l.from === selected || l.to === selected)
-    const path = make('path', { d: curve(a, b), class: `link l-${safe(l.kind)}${l.archived ? ' archived' : ''}${hot ? ' hot' : ''}` })
-    if (l.kind === 'contradicts') path.setAttribute('stroke-dasharray', '4 3')
+    const target = nodes.find((x) => x.id === l.to)
+    const kind = KINDS.includes(l.kind) ? l.kind : 'associated'
+    const path = make('path', { d: curve(a, b, kind === 'associated' ? 0 : (target ? radius(target) : 6) + 3), class: `link l-${kind}${l.archived ? ' archived' : ''}${hot ? ' hot' : ''}` })
+    if (kind !== 'associated') path.setAttribute('marker-end', `url(#arrow-${kind})`)
+    if (kind === 'contradicts') path.setAttribute('stroke-dasharray', '6 4')
+    if (kind === 'associated') path.setAttribute('stroke-dasharray', '2 4')
     edges.append(path)
   }
   const dots = make('g', { class: 'nodes' })
@@ -126,7 +174,7 @@ export function draw(svg, nodes, links, { selected = null, onPick } = {}) {
   for (const node of nodes) {
     const p = pos.get(node.id)
     const strength = typeof node.strength === 'number' ? node.strength : 0.5
-    const r = 3.5 + 7 * strength
+    const r = radius(node)
     const fresh = lastWake >= 0 && node.sourceWake === lastWake
     const dim = selected !== null && !near.has(node.id)
     if (!node.archived) {
@@ -143,8 +191,10 @@ export function draw(svg, nodes, links, { selected = null, onPick } = {}) {
     c.append(title)
     if (onPick) c.addEventListener('click', () => onPick(node))
     dots.append(c)
-    if (near.has(node.id) || (selected === null && nodes.length <= 12)) wanted.push({ node, p, r, dim })
+    if (near.has(node.id) || selected === null) wanted.push({ node, p, r, dim })
   }
+  // with nothing picked, name the strongest few; the rest keep their tooltip
+  if (selected === null) wanted.splice(0, wanted.length, ...[...wanted].sort((a, b) => (b.node.strength ?? 0) - (a.node.strength ?? 0)).slice(0, 10))
   // Labels: the selected memory first, then its neighbours, each placed where it clears the
   // others and the canvas edge, in up to two lines. One that fits nowhere is left to its tooltip.
   wanted.sort((a, b) => (b.node.id === selected) - (a.node.id === selected) || (b.node.strength ?? 0) - (a.node.strength ?? 0))
