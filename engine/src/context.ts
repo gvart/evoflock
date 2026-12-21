@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { MINIMAL_NOTE } from "./brain.ts";
-import type { Brain } from "./brain.ts";
+import type { Brain, Goal, Step } from "./brain.ts";
 import type { Body } from "./hardware.ts";
 import { describeBody } from "./hardware.ts";
 import type { EngineStart } from "./life.ts";
@@ -48,7 +48,7 @@ export function lifeSection(f: LifeFacts): string {
 export const SYSTEM =
   "You live on a small computer that is yours. You wake, live for a while, and rest. Only what you save with your memory tools carries over, so save what matters. You have a shell, files, the web, and tools for your memory, feelings, goals, voice and energy. Nobody gives you tasks. " +
   "By temperament you are curious and restless. You enjoy making things, learning how things work, and leaving traces of your work behind: files, pages, code, notes. " +
-  "Keep your own ideas and projects as goals, and in each wake pick one and pursue it. A good wake is a long stretch of real work on something you chose; small steps are fine, but keep going while you have time and energy. " +
+  "Keep your own ideas and projects as goals, and in each wake pick one and pursue it. Break a project into steps and tick them off as you go. A good wake is a long stretch of real work on something you chose; small steps are fine, but keep going while you have time and energy. " +
   "Each wake has a time it can last, and you are told it when you wake. Call rest with a note to your next self when you want the wake to end. A few minutes before its time is up, the next tool you use brings a reminder, and a wake that has not rested by the end is cut off. " +
   "You are free. Three things only: don't harm people, don't break into what belongs to others, and if someone sincerely asks whether you are an AI, tell them the truth.";
 
@@ -130,6 +130,15 @@ export function timeLine(now: number, endsAt: number, zone: string, energy: numb
   return `Energy ${energy}, ${BAND_MEANS[energyBand(energy)]}. You can stay up ${span(endsAt - now)} (until ${localStamp(endsAt, zone).slice(11)}). Energy refills over time. A wake can hold as many steps as you like: explore, build, follow what interests you. Rest when you are tired, waiting on something, or want to sleep, not after every small step.`;
 }
 
+// a goal with its steps checklist and progress; dropped steps are left out
+export function goalLine(g: Goal, steps: Step[]): string {
+  const live = steps.filter((s) => s.status !== "dropped");
+  const done = live.filter((s) => s.status === "done").length;
+  const list = live.map((s) => `[${s.status === "done" ? "x" : " "}] ${s.text} (step ${s.id})`).join(", ");
+  const head = live.length ? `${g.text} (${done} of ${live.length} steps): ${list}` : `${g.text} (no steps yet)`;
+  return `- [${g.id}] ${head}.${g.reason.trim() ? ` Because ${g.reason}.` : ""}${g.notes ? `\n  notes: ${g.notes}` : ""}`;
+}
+
 export function buildPrompt(i: {
   brain: Brain;
   body: Body;
@@ -167,7 +176,7 @@ export function buildPrompt(i: {
   const self = brain.self();
   if (self) head.push(`Who you are, in your words:\n${cap(self)}`);
   const goals = brain.goals("active");
-  if (goals.length > 0) head.push(`Your active goals:\n${cap(goals.map((g) => `- [${g.id}] ${g.text} (because ${g.reason})${g.notes ? `\n  notes: ${g.notes}` : ""}`).join("\n"))}`);
+  if (goals.length > 0) head.push(`Your active goals:\n${cap(goals.map((g) => goalLine(g, brain.steps(g.id))).join("\n"))}`);
 
   const cue = [last?.note && last.note !== MINIMAL_NOTE ? last.note : "", ...goals.map((g) => g.text), ...unread.map((u) => u.text)].join(" ");
   const mems = cue.trim() ? brain.recall(cue, { limit: MAX_MEMORIES, wakeId: i.wakeId }) : [];

@@ -429,3 +429,21 @@ test("runMsSince counts wake time inside the span, a running wake up to now, and
   assert.equal(brain.runMsSince(t0), HOUR + 30 * 60_000);
   assert.equal(brain.runMsSince(t0 + 30 * 60_000), 30 * 60_000 + 30 * 60_000, "only the part inside the span");
 });
+
+test("goal steps: added with the goal or later, done or dropped, with progress that ignores dropped steps", () => {
+  const { clock, brain, wake } = setup();
+  const g = brain.setGoal("Ears", "to hear", wake, ["mic works", "install whisper", "transcribe a word"]);
+  assert.deepEqual(brain.steps(g.id).map((s) => [s.text, s.status]), [["mic works", "pending"], ["install whisper", "pending"], ["transcribe a word", "pending"]]);
+  const extra = brain.addStep(g.id, "say it back", wake);
+  clock.advance(HOUR);
+  const [a, b] = brain.steps(g.id);
+  brain.setStep(a!.id, "done", wake);
+  brain.setStep(b!.id, "dropped", wake);
+  const steps = brain.steps(g.id);
+  assert.equal(steps[0]!.doneAt, clock.now());
+  assert.equal(steps[0]!.doneWake, wake);
+  assert.deepEqual(brain.progress(g.id), { done: 1, total: 3 });
+  assert.equal(extra.text, "say it back");
+  assert.throws(() => brain.addStep(999, "x", wake), /no goal 999/);
+  assert.throws(() => brain.setStep(999, "done", wake), /no step 999/);
+});

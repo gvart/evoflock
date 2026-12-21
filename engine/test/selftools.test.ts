@@ -28,12 +28,12 @@ async function connect(brain: Brain, config: ReturnType<typeof loadConfig>, cloc
 const text = (r: any) => r.content[0].text as string;
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "st-"));
 
-test("lists exactly the eleven tools", async () => {
+test("lists exactly the twelve tools", async () => {
   const { brain, config, clock } = open(tmp());
   const w = brain.startWake("t", "m");
   const c = await connect(brain, config, clock, w.id);
   const names = (await c.listTools()).tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ["check_energy", "feel", "link", "recall", "remember", "rest", "revise_belief", "say", "set_goal", "update_goal", "update_self"].sort());
+  assert.deepEqual(names, ["check_energy", "feel", "link", "recall", "remember", "rest", "revise_belief", "say", "set_goal", "step", "update_goal", "update_self"].sort());
   for (const t of (await c.listTools()).tools) assert.doesNotMatch(t.description ?? "", new RegExp("record|watch|observ|moni" + "tor", "i"));
 });
 
@@ -174,4 +174,21 @@ test("rest friction: no friction after 10 minutes, after 20% of the time, at low
     await c.callTool({ name: "rest", arguments: { note: "done" } });
     assert.equal(x.brain.wakeById(x.w.id)!.note, "done", name);
   }
+});
+
+test("set_goal takes steps; step adds one, or marks one done or dropped", async () => {
+  const { brain, config, clock } = open(tmp());
+  const w = brain.startWake("t", "m");
+  const c = await connect(brain, config, clock, w.id);
+  const g = JSON.parse(text(await c.callTool({ name: "set_goal", arguments: { text: "Ears", reason: "to hear", steps: ["mic works", "install whisper"] } })));
+  assert.deepEqual(g.steps.map((s: any) => s.text), ["mic works", "install whisper"]);
+  const added = JSON.parse(text(await c.callTool({ name: "step", arguments: { goal: g.id, add: "transcribe a word" } })));
+  assert.deepEqual(added.progress, { done: 0, total: 3 });
+  const done = JSON.parse(text(await c.callTool({ name: "step", arguments: { id: g.steps[0].id, status: "done" } })));
+  assert.deepEqual(done.progress, { done: 1, total: 3 });
+  const dropped = JSON.parse(text(await c.callTool({ name: "step", arguments: { id: g.steps[1].id, status: "dropped" } })));
+  assert.deepEqual(dropped.progress, { done: 1, total: 2 });
+  assert.equal(brain.steps(g.id)[0]!.doneWake, w.id);
+  const bad = await c.callTool({ name: "step", arguments: { goal: g.id } });
+  assert.equal((bad as any).isError, true);
 });

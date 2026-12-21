@@ -116,3 +116,15 @@ test("the founding text gives a temperament and no tasks, and keeps the three ru
   const { SYSTEM } = await import("../src/context.ts");
   for (const w of ["curious", "restless", "making things", "ideas and projects", "Nobody gives you tasks", "don't harm people", "tell them the truth"]) assert.ok(SYSTEM.includes(w), w);
 });
+
+test("an active goal is shown with its steps checklist and progress; dropped steps are left out", async () => {
+  const { goalLine, SYSTEM } = await import("../src/context.ts");
+  const st = (id: number, text: string, status: "pending" | "done" | "dropped") => ({ id, goalId: 3, text, status, createdAt: 0, doneAt: null, doneWake: null });
+  const g = { id: 3, text: "Ears", reason: "to hear", status: "active" as const, notes: "" };
+  assert.equal(
+    goalLine(g, [st(7, "mic works", "done"), st(8, "old idea", "dropped"), st(9, "install whisper", "pending")]),
+    "- [3] Ears (1 of 2 steps): [x] mic works (step 7), [ ] install whisper (step 9). Because to hear.",
+  );
+  assert.equal(goalLine({ ...g, notes: "started" }, []), "- [3] Ears (no steps yet). Because to hear.\n  notes: started");
+  assert.ok(SYSTEM.includes("Break a project into steps and tick them off as you go."));
+});

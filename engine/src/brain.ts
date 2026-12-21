@@ -16,6 +16,7 @@ export type Memory = {
 };
 export type Mood = { valence: number; arousal: number; word: string; cause: string; at: number };
 export type Goal = { id: number; text: string; reason: string; status: "active" | "done" | "dropped"; notes: string };
+export type Step = { id: number; goalId: number; text: string; status: "pending" | "done" | "dropped"; createdAt: number; doneAt: number | null; doneWake: number | null };
 export type WakeKind = "wake" | "sleep";
 export type Wake = {
   id: number;
@@ -140,6 +141,10 @@ function wake(r: Row): Wake {
     nextWakeAt: r.next_wake_at,
     deepNext: r.deep_next === 1,
   };
+}
+
+function step(r: Row): Step {
+  return { id: r.id, goalId: r.goal_id, text: r.text, status: r.status, createdAt: r.created_at, doneAt: r.done_at ?? null, doneWake: r.done_wake ?? null };
 }
 
 function goal(r: Row): Goal {
@@ -293,7 +298,7 @@ export class Brain {
     };
   }
 
-  setGoal(text: string, reason: string, wakeId: number): Goal {
+  setGoal(text: string, reason: string, wakeId: number, steps: string[] = []): Goal {
     const now = this.clock.now();
     const g = goal(
       this.db
@@ -303,7 +308,39 @@ export class Brain {
         .get(text, reason, now, now, wakeId) as Row,
     );
     this.journal.write("goal-set", wakeId, g);
+    for (const t of steps) this.addStep(g.id, t, wakeId);
     return g;
+  }
+
+  addStep(goalId: number, text: string, wakeId: number): Step {
+    if (!this.db.prepare("SELECT 1 FROM goals WHERE id = ?").get(goalId)) throw new Error(`no goal ${goalId}`);
+    const now = this.clock.now();
+    const s = step(this.db.prepare("INSERT INTO goal_steps (goal_id, text, created_at, source_wake) VALUES (?, ?, ?, ?) RETURNING *").get(goalId, text, now, wakeId) as Row);
+    this.db.prepare("UPDATE goals SET updated_at = ? WHERE id = ?").run(now, goalId);
+    this.journal.write("step-added", wakeId, s);
+    return s;
+  }
+
+  // a done step keeps when and in which wake it was done
+  setStep(id: number, status: Step["status"], wakeId: number): Step {
+    const cur = this.db.prepare("SELECT * FROM goal_steps WHERE id = ?").get(id) as Row | undefined;
+    if (!cur) throw new Error(`no step ${id}`);
+    const now = this.clock.now();
+    const done = status === "done";
+    const s = step(this.db.prepare("UPDATE goal_steps SET status = ?, done_at = ?, done_wake = ? WHERE id = ? RETURNING *").get(status, done ? now : null, done ? wakeId : null, id) as Row);
+    this.db.prepare("UPDATE goals SET updated_at = ? WHERE id = ?").run(now, cur.goal_id);
+    this.journal.write("step-updated", wakeId, { id, status });
+    return s;
+  }
+
+  steps(goalId: number): Step[] {
+    return (this.db.prepare("SELECT * FROM goal_steps WHERE goal_id = ? ORDER BY id").all(goalId) as Row[]).map(step);
+  }
+
+  // dropped steps do not count
+  progress(goalId: number): { done: number; total: number } {
+    const r = this.db.prepare("SELECT COALESCE(SUM(status = 'done'), 0) AS done, COALESCE(SUM(status != 'dropped'), 0) AS total FROM goal_steps WHERE goal_id = ?").get(goalId) as Row;
+    return { done: r.done, total: r.total };
   }
 
   updateGoal(id: number, change: { status?: Goal["status"]; note?: string }, wakeId: number): Goal {

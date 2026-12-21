@@ -39,7 +39,7 @@ test("migrating an existing brain copies it first", () => {
   old.exec("CREATE TABLE t (x TEXT); INSERT INTO t VALUES ('kept')");
   old.close();
   const db = openBrainDb(dir, fakeClock(0));
-  assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 3);
+  assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 4);
   db.close();
   const copy = new DatabaseSync(path.join(dir, "backups", "pre-migration-0.db"));
   assert.equal((copy.prepare("SELECT x FROM t").get() as { x: string }).x, "kept");
@@ -151,7 +151,7 @@ test("a stage-1 brain with data migrates to v3 and keeps every row", () => {
   const before = TABLES.map((t) => count(old, t));
   old.close();
   const db = openBrainDb(dir, fakeClock(0));
-  assert.equal(uv(db), 3);
+  assert.equal(uv(db), migrations.length);
   assert.deepEqual(TABLES.map((t) => count(db, t)), before);
   assert.ok(before.every((n) => n > 0));
   assert.equal((db.prepare("SELECT kind FROM wakes").get() as { kind: string }).kind, "wake");
@@ -201,4 +201,28 @@ test("faceDir comes from config.json and never from limits.json", () => {
   const c = loadConfig(dir, {});
   assert.equal(c.faceDir, "/a/face");
   assert.equal(c.accountsFile, "/a/acc.json");
+});
+
+test("a v3 brain with goals migrates in place to v4 with goal steps, keeping every row", () => {
+  const dir = tmp();
+  const old = new DatabaseSync(path.join(dir, "brain.db"));
+  old.exec("PRAGMA foreign_keys = ON");
+  for (const [i, m] of migrations.slice(0, 3).entries()) {
+    old.exec(m);
+    old.exec(`PRAGMA user_version = ${i + 1}`);
+  }
+  stage1Rows(old);
+  old.prepare("INSERT INTO goals (text, status, created_at, updated_at, reason, notes) VALUES ('Ears', 'active', 5, 6, 'to hear', 'n')").run();
+  const before = TABLES.map((t) => count(old, t));
+  const goalRows = old.prepare("SELECT * FROM goals ORDER BY id").all();
+  old.close();
+  const db = openBrainDb(dir, fakeClock(0));
+  assert.equal(uv(db), 4);
+  assert.deepEqual(TABLES.map((t) => count(db, t)), before);
+  assert.deepEqual(db.prepare("SELECT * FROM goals ORDER BY id").all(), goalRows);
+  assert.equal(count(db, "goal_steps"), 0);
+  db.close();
+  const copy = new DatabaseSync(path.join(dir, "backups", "pre-migration-3.db"));
+  assert.deepEqual(TABLES.map((t) => count(copy, t)), before);
+  copy.close();
 });

@@ -89,9 +89,22 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       return "noted";
     });
 
-  tool("set_goal", "Give yourself something to work toward, with the reason you want it.",
-    { text: z.string().min(1), reason: z.string() },
-    (a) => ({ id: brain.setGoal(a.text, a.reason, wakeId).id }));
+  tool("set_goal", "Give yourself something to work toward, with the reason you want it, and if you like the steps that get you there.",
+    { text: z.string().min(1), reason: z.string(), steps: z.array(z.string().min(1)).optional() },
+    (a) => {
+      const g = brain.setGoal(a.text, a.reason, wakeId, a.steps ?? []);
+      return { id: g.id, steps: brain.steps(g.id).map((s) => ({ id: s.id, text: s.text })) };
+    });
+
+  tool("step", "Work with a goal's steps: give goal and add to add a step, or give a step's id and a status to mark it done or dropped.",
+    { goal: z.number().int().optional(), add: z.string().min(1).optional(), id: z.number().int().optional(), status: z.enum(["done", "dropped", "pending"]).optional() },
+    (a) => {
+      let s;
+      if (a.goal !== undefined && a.add !== undefined) s = brain.addStep(a.goal, a.add, wakeId);
+      else if (a.id !== undefined && a.status !== undefined) s = brain.setStep(a.id, a.status, wakeId);
+      else throw new Error("give goal and add, or id and status");
+      return { id: s.id, status: s.status, progress: brain.progress(s.goalId) };
+    });
 
   tool("update_goal", "Change a goal's status or add a note to it.",
     { id: z.number().int(), status: z.enum(["active", "done", "dropped"]).optional(), note: z.string().optional() },
