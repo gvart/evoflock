@@ -52,3 +52,15 @@ export function signCsr(dir: string, csr: string): string {
 
 /** A certificate's SHA-256 fingerprint, from PEM or DER. */
 export const fingerprint = (cert: string | Buffer) => new X509Certificate(cert).fingerprint256
+
+/** The certificate the board shows paired hosts, signed by the CA under dir; made the first time. */
+export function boardServerCert(dir: string): { key: string; cert: string; ca: string } {
+  const ca = ensureCa(dir).cert
+  const key = join(dir, 'board.key'), crt = join(dir, 'board.crt')
+  if (!existsSync(crt)) {
+    const c = newCsr('board')
+    writeFileSync(key, c.key, { mode: 0o600 })
+    writeFileSync(crt, signCsr(dir, c.csr))
+  }
+  return { key: readFileSync(key, 'utf8'), cert: readFileSync(crt, 'utf8'), ca }
+}

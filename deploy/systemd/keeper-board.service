@@ -15,7 +15,7 @@ RestartSec=5
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadWritePaths=/var/lib/keeper/board
+ReadWritePaths=/var/lib/keeper/board /var/lib/keeper/tls
 PrivateTmp=yes
 
 [Install]

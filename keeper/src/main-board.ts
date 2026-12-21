@@ -1,7 +1,9 @@
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { Board } from './board.ts'
-import { startBoardServer } from './board-server.ts'
+import { remoteAuthor, startBoardServer } from './board-server.ts'
+import { Hosts } from './pairing.ts'
+import { boardServerCert } from './tls.ts'
 import { creatureOfToken } from './board-tokens.ts'
 import { pathsOf, type Roots } from './creatures.ts'
 import { systemNow } from './clock.ts'
@@ -28,7 +30,13 @@ function nameOf(id: number): string | null {
     return v && v.trim() ? v.trim() : null
   } catch { return null } finally { db?.close() }
 }
+const FED_PORT = Number(process.env.BOARD_FED_PORT ?? 8443)
 const board = new Board(join(keeperData, 'board', 'board.db'), systemNow)
 const s = await startBoardServer({ board, port: Number(process.env.BOARD_PORT ?? 8090), host: process.env.BOARD_HOST ?? '0.0.0.0', creatureOf: creatureOfToken(keeperData), nameOf })
 console.log(`board listening on ${s.port}`)
-process.on('SIGTERM', () => { void s.close().then(() => process.exit(0)) })
+// creatures of paired hosts, through their host over mutual TLS
+const hosts = new Hosts(keeperData, systemNow, { boardPort: FED_PORT })
+const fed = await startBoardServer({ board, port: FED_PORT, host: '0.0.0.0', creatureOf: () => null, nameOf: () => null,
+  tls: boardServerCert(join(keeperData, 'tls')), who: (req) => remoteAuthor(keeperData, hosts, req) })
+console.log(`board for paired hosts listening on ${fed.port}`)
+process.on('SIGTERM', () => { void Promise.all([s.close(), fed.close()]).then(() => process.exit(0)) })
