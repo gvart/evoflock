@@ -51,6 +51,8 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures'> & {
   scoped?: boolean
   /** every creature's summary, for /api/creatures */
   all?: () => unknown[]
+  /** every creature in short, for Now's switcher: only on a host that can hold many */
+  society?: () => unknown
 }
 export type Web = { server: Server; port: number; close(): Promise<void> }
 const LONG_KINDS = new Set<Lead['kind']>(['process', 'unit', 'timer', 'cron', 'port'])
@@ -610,6 +612,7 @@ function makeSite(o: SiteOptions) {
       alerts: alerts.map(withLevel),
       // without keeper data there is no life cycle here: the fields are left out, and the page shows the one creature as before
       ...(o.keeperData ? { setupDone: setupState().setupDone, creature: creatureNow(), birth: birthNow() } : {}),
+      ...(o.society ? { society: o.society() } : {}),
       at: now(),
     }
   }
@@ -1265,7 +1268,13 @@ function makeSite(o: SiteOptions) {
     }
   }
 
-  return { route, listing, streams }
+  /** This creature in short, for the society on Now. */
+  function short() {
+    const c = creatureNow()
+    return { name: c?.name ?? null, state: c?.state ?? 'empty', lifeId: c?.lifeId ?? null, day: c?.day ?? null, preparing: birthNow()?.state === 'preparing' }
+  }
+
+  return { route, listing, short, streams }
 }
 type Site = ReturnType<typeof makeSite>
 
@@ -1283,7 +1292,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     if (cached) return cached
     const so = o.creatures?.options(id)
     if (!so) return null
-    const s = makeSite({ ...so, passwordHash: o.passwordHash, sessions, scoped: true, globalData: o.globalData ?? o.keeperData })
+    const s = makeSite({ ...so, passwordHash: o.passwordHash, sessions, scoped: true, globalData: o.globalData ?? o.keeperData, society: o.creatures ? society : undefined })
     sites.set(id, s)
     return s
   }
@@ -1292,7 +1301,20 @@ export function startWeb(o: WebOptions): Promise<Web> {
     if (!s) return []
     try { return [{ id: c.id, runtime: c.runtime, ...s.listing() }] } catch (err) { console.error('web: creature', c.id, err); return [] }
   })
-  const root = makeSite({ ...o, sessions, all })
+  const society = () => {
+    const creatures = list().flatMap((c) => {
+      const s = siteOf(c.id)
+      if (!s) return []
+      try { const { preparing, ...v } = s.short(); return [{ id: c.id, runtime: c.runtime, ...v, preparing }] } catch (err) { console.error('web: creature', c.id, err); return [] }
+    })
+    const one = creatures.find((c) => c.id === 1)
+    // creature 1's place is free when nobody lives there and nobody is being born there
+    return {
+      creatures: creatures.map(({ preparing: _, ...c }) => c),
+      bare: { free: !one || ((one.state === 'empty' || one.state === 'dead') && !one.preparing) },
+    }
+  }
+  const root = makeSite({ ...o, sessions, all, society: o.creatures ? society : undefined })
 
   const server = createServer((req, res) => {
     const m = SCOPED.exec(req.url ?? '')

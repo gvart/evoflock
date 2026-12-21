@@ -109,8 +109,16 @@ if [[ $(podman image inspect --format '{{index .Labels "creature.sum"}}' localho
   echo "building the creature image (this takes a while)"
   podman build -q --label "creature.sum=$sum" -t localhost/creature -f "$stage/deploy/container/Containerfile" "$stage/deploy/container"
 fi
-if ! grep -q 'memory' /sys/fs/cgroup/cgroup.controllers 2>/dev/null; then
-  echo "NOTE: no memory controller (add cgroup_enable=memory to cmdline.txt and reboot); creatures in containers run without a 2 GB limit"
+# The 2 GB limit needs the memory controller, which Pi OS turns off. Turned on at the next boot; until then the
+# helper runs creatures without a memory limit and says so in its log.
+cmdline=/boot/firmware/cmdline.txt
+if [[ -f $cmdline ]] && ! grep -qw 'cgroup_enable=memory' "$cmdline"; then
+  cp "$cmdline" "$cmdline.bak-creatures"
+  sed -i '1 s/$/ cgroup_enable=memory cgroup_memory=1/' "$cmdline"
+  echo "added cgroup_enable=memory to $cmdline (backup: $cmdline.bak-creatures)"
+fi
+if ! grep -qw memory /sys/fs/cgroup/cgroup.controllers 2>/dev/null; then
+  echo "NOTE: the memory controller is off until a reboot; creatures in containers run without a 2 GB limit until then"
 fi
 
 say "note"
