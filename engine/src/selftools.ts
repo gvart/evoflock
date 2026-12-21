@@ -206,15 +206,15 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       };
     });
 
-  tool("rest", "End this wake. Leave a note for your next self and say how long you want to sleep (5 minutes to 24 hours; if you don't say, about an hour and a half). Set deep_next to wake with your stronger mind next time. Set restart to start your engine again after this wake, so code you changed in it runs.",
-    { note: z.string().min(1), minutes: z.number().optional(), deep_next: z.boolean().optional(), restart: z.boolean().optional() },
+  tool("rest", "End this wake. Leave a note for your next self, with a short title of a few words for what this wake was about, and say how long you want to sleep (5 minutes to 24 hours; if you don't say, about an hour and a half). Set deep_next to wake with your stronger mind next time. Set restart to start your engine again after this wake, so code you changed in it runs.",
+    { note: z.string().min(1), title: z.string().optional(), minutes: z.number().optional(), deep_next: z.boolean().optional(), restart: z.boolean().optional() },
     (a) => {
       const early = tooEarly();
       if (early) return early;
       const minutes = Math.min(1440, Math.max(5, a.minutes ?? config.defaultIntervalMs / MIN));
       // never longer than the window allows, so the time told back is the true one
       const nextWakeAt = Math.min(clock.now() + Math.round(minutes * MIN), restCap(config.schedule, clock.now(), config.timeZone));
-      brain.rest(wakeId, { note: a.note, nextWakeAt, deepNext: a.deep_next === true });
+      brain.rest(wakeId, { note: a.note, nextWakeAt, deepNext: a.deep_next === true, title: a.title });
       // the engine rescales the interval by arousal when no minutes were chosen
       brain.setState("restChoseMinutes", `${wakeId}:${a.minutes === undefined ? 0 : 1}`);
       if (a.restart === true) {

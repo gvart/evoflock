@@ -163,6 +163,9 @@ export const migrations: string[] = [
   );
   CREATE INDEX goal_steps_goal ON goal_steps(goal_id);
   `,
+  `
+  ALTER TABLE wakes ADD COLUMN title TEXT;
+  `,
 ];
 
 function userVersion(db: DatabaseSync): number {

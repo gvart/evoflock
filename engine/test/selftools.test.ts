@@ -233,3 +233,17 @@ test("choose_name keeps the name it chose, and a later choice replaces it", asyn
   await c.callTool({ name: "choose_name", arguments: { name: "  Moss  " } });
   assert.equal(brain.state("name"), "Moss");
 });
+
+test("rest keeps a short title for the wake, and asks for one", async () => {
+  const { brain, clock, config: c0 } = open(tmp());
+  const config = { ...c0, schedule: [{ start: "00:00", end: "00:00", share: 1, maxRestMinutes: 1440 }] };
+  const wakeId = brain.startWake("t", "m").id;
+  const c = await connect(brain, config, clock, wakeId);
+  const tools = await c.listTools();
+  assert.match(tools.tools.find((t) => t.name === "rest")!.description!, /title/);
+  await c.callTool({ name: "rest", arguments: { note: "fixed the face", title: "  mended my face  " } });
+  assert.equal((brain.db.prepare("SELECT title FROM wakes WHERE id = ?").get(wakeId) as { title: string }).title, "mended my face");
+  const long = await c.callTool({ name: "rest", arguments: { note: "x", title: "y".repeat(200) } });
+  assert.ok(!long.isError);
+  assert.equal((brain.db.prepare("SELECT title FROM wakes WHERE id = ?").get(wakeId) as { title: string }).title.length, 80);
+});

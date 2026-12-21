@@ -39,7 +39,7 @@ test("migrating an existing brain copies it first", () => {
   old.exec("CREATE TABLE t (x TEXT); INSERT INTO t VALUES ('kept')");
   old.close();
   const db = openBrainDb(dir, fakeClock(0));
-  assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 4);
+  assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 5);
   db.close();
   const copy = new DatabaseSync(path.join(dir, "backups", "pre-migration-0.db"));
   assert.equal((copy.prepare("SELECT x FROM t").get() as { x: string }).x, "kept");
@@ -217,7 +217,7 @@ test("a v3 brain with goals migrates in place to v4 with goal steps, keeping eve
   const goalRows = old.prepare("SELECT * FROM goals ORDER BY id").all();
   old.close();
   const db = openBrainDb(dir, fakeClock(0));
-  assert.equal(uv(db), 4);
+  assert.equal(uv(db), migrations.length);
   assert.deepEqual(TABLES.map((t) => count(db, t)), before);
   assert.deepEqual(db.prepare("SELECT * FROM goals ORDER BY id").all(), goalRows);
   assert.equal(count(db, "goal_steps"), 0);
