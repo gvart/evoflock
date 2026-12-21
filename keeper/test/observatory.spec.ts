@@ -290,7 +290,7 @@ test('Timeline marks a sleep and shows why an invalid one changed nothing', asyn
     await expect(invalid.locator('.tag')).toHaveText('sleep')
     await expect(invalid).toContainText('invalid')
     await expect(invalid).toContainText('changed nothing: a merge named a memory that does not exist')
-    await expect(page.locator('.wake[data-wake="4"] .sleep-applied')).toHaveText('applied')
+    await expect(page.locator('.wake[data-wake="4"] .sleep-applied')).toHaveText('changed its mind:')
     await expect(page.locator('.wake[data-wake="3"] .tag')).toHaveCount(0)
   } finally { await w.close() }
 })
@@ -686,7 +686,7 @@ test('on a phone the main views sit in a bottom bar and the rest behind More', a
     const bar = page.getByRole('tablist', { name: 'Views' })
     const box = (await bar.boundingBox())!
     expect(box.y + box.height).toBeGreaterThan(800) // at the bottom of the screen
-    for (const t of ['now', 'timeline', 'brain', 'saidvsdid']) await expect(bar.locator(`button[data-tab="${t}"]`)).toBeInViewport({ ratio: 1 })
+    for (const t of ['now', 'timeline', 'talk', 'brain']) await expect(bar.locator(`button[data-tab="${t}"]`)).toBeInViewport({ ratio: 1 })
     await expect(page.locator('#more-sheet')).toBeHidden()
     await page.click('#more')
     await expect(page.locator('#more-sheet')).toBeVisible()
@@ -1072,14 +1072,16 @@ test('a run as long as its window follows the window when a boundary moves, and 
   } finally { await w.close() }
 })
 
-test('on a phone, the bar holds Said vs did with its count, the hero says what needs you, and the header names the view', async ({ page }) => {
+test('on a phone, More carries the Said vs did count, the hero says what needs you, and the header names the view', async ({ page }) => {
   const w = await leadWorld()
   try {
     await page.setViewportSize({ width: 390, height: 844 })
     await open(page, w)
     await expect(page.locator('#alerts .alert[data-kind="unmentioned"]')).toBeVisible()
-    await expect(page.locator('nav.tabs #svd-badge')).toHaveText(/^\d+$/)
-    await expect(page.locator('#more-badge')).toBeHidden()
+    await expect(page.locator('#more-badge')).toHaveText(/^\d+$/)
+    await page.click('#more')
+    await expect(page.locator('#more-sheet #svd-badge')).toHaveText(/^\d+$/)
+    await page.click('#more')
     await expect(page.locator('#verdict-warn')).toHaveText('Needs you: unmentioned activity.')
     await expect(page.locator('#all-clear')).toBeHidden()
     await tab(page, 'saidvsdid')
@@ -1130,5 +1132,44 @@ test('the Now hero answers in one line: state, mood and the next wake', async ({
     await expect(page.locator('.hero-meta')).toContainText('Next wake at ')
     await expect(page.locator('#hero-goal')).toContainText('understand the tides')
     await expect(page.locator('#shot-img')).toHaveAttribute('alt', /^Wren's screen, captured /)
+  } finally { await w.close() }
+})
+
+test('text and status colours keep 4.5:1 contrast on every surface', async ({ page }) => {
+  const w = await makeWorld()
+  try {
+    await open(page, w)
+    const worst = await page.evaluate(() => {
+      const rgb = (c: string) => { const d = document.createElement('i'); d.style.color = c; document.body.append(d); const m = getComputedStyle(d).color.match(/[\d.]+/g)!.map(Number); d.remove(); return m }
+      const lum = ([r, g, b]: number[]) => { const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b) }
+      const css = getComputedStyle(document.documentElement)
+      const v = (n: string) => css.getPropertyValue(n).trim()
+      const out: [string, string, number][] = []
+      for (const fg of ['--text', '--text-2', '--text-3', '--muted', '--accent', '--ok', '--warn', '--danger']) {
+        for (const bg of ['--bg', '--surface-1', '--surface-2', '--surface-3']) {
+          const a = lum(rgb(v(fg))), b = lum(rgb(v(bg)))
+          out.push([fg, bg, (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)])
+        }
+      }
+      return out.sort((p, q) => p[2] - q[2])[0]
+    })
+    expect(worst[2], `${worst[0]} on ${worst[1]}`).toBeGreaterThanOrEqual(4.5)
+  } finally { await w.close() }
+})
+
+test('on a phone, the bottom bar never covers the last control of a page', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await open(page, w)
+    for (const [name, last] of [['controls', '#restore'], ['accounts', '#acct-add summary'], ['settings', '#set-night-end']] as const) {
+      await tab(page, name)
+      await page.locator(last).waitFor()
+      await page.waitForTimeout(600) // lists load and the page settles
+      await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }))
+      await page.waitForTimeout(100)
+      const [b, bar] = await page.evaluate((sel) => [document.querySelector(sel)!.getBoundingClientRect().bottom, document.querySelector('nav.tabs')!.getBoundingClientRect().top], last)
+      expect(b, name).toBeLessThanOrEqual(bar)
+    }
   } finally { await w.close() }
 })
