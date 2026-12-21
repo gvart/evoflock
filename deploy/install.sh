@@ -106,9 +106,8 @@ XDG_RUNTIME_DIR=/run/user/$creature_uid
 WAYLAND_DISPLAY=wayland-0
 EOF
 
-# The Claude login is checked in setup; it can be given now or later with: sudo set-claude-token
+# Claude is connected from the observatory's setup (or Settings); the helper keeps the login here
 [[ -f /etc/creature.env ]] || install -m 0600 -o root -g root /dev/null /etc/creature.env
-sed -i '/^ANTHROPIC_API_KEY=/d' /etc/creature.env
 chmod 0600 /etc/creature.env; chown root:root /etc/creature.env
 
 if ! grep -qs '^WEB_PASSWORD_HASH=scrypt\$' /etc/keeper-web.env; then
@@ -152,7 +151,7 @@ for u in creature keeper-recorder keeper-helper keeper-web keeper-sensors; do
 done
 install -m 0750 -o root -g root "$stage/deploy/update-engine.sh" /usr/local/sbin/update-engine
 install -m 0750 -o root -g root "$stage/deploy/birth-check.sh" /usr/local/sbin/birth-check
-install -m 0750 -o root -g root "$stage/deploy/set-claude-token.sh" /usr/local/sbin/set-claude-token
+rm -f /usr/local/sbin/set-claude-token
 systemctl daemon-reload
 systemctl enable --now keeper-helper keeper-recorder keeper-web keeper-sensors
 systemctl restart keeper-helper keeper-recorder keeper-web keeper-sensors
@@ -164,10 +163,7 @@ if [[ $scale != 1 && $scale != 100 ]]; then
 fi
 cat <<EOF
 Everything is installed. creature.service is left as it was (disabled on a first install).
-Open the observatory to finish setting up; a creature is woken from its nursery, never from here.
-If setup says Claude is not connected, run:
+Claude is connected and a creature is woken from the observatory, never from here.
 
-  sudo set-claude-token
-
-Observatory: http://$(hostname -I | awk '{print $1}'):8080
+Open http://$(hostname -I | awk '{print $1}'):8080 to finish setup.
 EOF
