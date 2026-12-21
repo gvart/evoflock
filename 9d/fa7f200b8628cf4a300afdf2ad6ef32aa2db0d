@@ -1,0 +1,39 @@
+engine/src/main.ts
+  s_4b96431d52a7fa::t_fa34476025717f 88
+engine/src/context.ts
+  s_4b96431d52a7fa::t_f6addc44bd8ab8 8,13,21-22,24-29,31-32,42
+engine/test/facecustom.test.ts
+  s_4b96431d52a7fa::t_35634afa2691ad 157-172
+docs/superpowers/plans/2026-12-21-stage-4-free.md
+  s_4b96431d52a7fa::t_c6466cb87090af 285
+engine/src/face/custom.ts
+  s_4b96431d52a7fa::t_f6addc44bd8ab8 84-87
+engine/src/life.ts
+  s_4b96431d52a7fa::t_429262fa34f986 41,53,127-129,272,277,446-447,510
+  s_4b96431d52a7fa::t_fa34476025717f 2,84-87
+engine/test/context.test.ts
+  s_4b96431d52a7fa::t_35634afa2691ad 10,12,23,33-34,46,58-77
+engine/test/life.test.ts
+  s_4b96431d52a7fa::t_35634afa2691ad 956-977
+engine/src/face/server.ts
+  s_4b96431d52a7fa::t_f6addc44bd8ab8 33
+  s_4b96431d52a7fa::t_429262fa34f986 82
+engine/test/accounts.test.ts
+  s_4b96431d52a7fa::t_35634afa2691ad 10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "9dfa7f200b8628cf4a300afdf2ad6ef32aa2db0d",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <vladlen.gladis@deliveryhero.com>"
+    }
+  }
+}
