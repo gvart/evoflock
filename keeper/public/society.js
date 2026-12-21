@@ -4,9 +4,18 @@ import { $, el, getScope, clock, minOfDay, midnight, dur, pct, moodQuad, QUAD_WO
 import { S, computeState, arcsFor } from './app.js'
 
 let last = null
-/** The registry, from the latest /api/now: {creatures: [{id, name, state, runtime, lifeId, ...}], bare: {free}}. */
-export function society() {
-  if (S.now?.society) last = S.now.society
+/** The registry: {creatures: [{id, name, state, runtime, lifeId, awake, mood, ...}], bare: {free}}, or null with one creature. */
+export const society = () => last
+
+/** Reads GET /api/creatures (a server with the life cycle only) and keeps it in plain terms. */
+export async function loadSociety() {
+  if (!S.now || !('setupDone' in S.now)) return last
+  let d
+  try { const res = await fetch('/api/creatures'); if (!res.ok) return last; d = await res.json() } catch { return last }
+  if (!Array.isArray(d?.creatures)) return last
+  const creatures = d.creatures.map((c) => ({ ...c, state: c.birth?.state === 'preparing' ? 'waking' : c.alive ? 'alive' : c.lifeId === null ? 'empty' : 'dead' }))
+  const bare = creatures.find((c) => c.runtime === 'bare')
+  last = { creatures, bare: { free: !bare || (!bare.alive && !bare.birth) } }
   return last
 }
 

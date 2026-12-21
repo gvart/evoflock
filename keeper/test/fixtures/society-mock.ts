@@ -14,9 +14,12 @@ export async function society(page: Page, m: Partial<SocietyMock> = {}): Promise
     ],
     bareFree: false, posts: [], hits: [], ...m,
   }
+  // GET /api/creatures, in the backend's shape: the bare slot is free when its creature is neither alive nor being born
   const registry = () => ({
-    creatures: st.creatures.map((c) => ({ id: c.id, name: c.creature.name, state: c.creature.state, runtime: c.runtime, lifeId: c.creature.lifeId, day: c.creature.day })),
-    bare: { free: st.bareFree },
+    creatures: st.creatures.map((c) => {
+      const free = c.runtime === 'bare' && st.bareFree
+      return { id: c.id, runtime: c.runtime, name: c.creature.name, lifeId: c.creature.lifeId, alive: !free && c.creature.state !== 'dead', birth: null, mode: c.creature.mode, awake: false, lastWakeAt: null, lastTitle: null, mood: (c.mood as any) ?? null }
+    }),
   })
   const overlay = async (route: any, id: number, path: string) => {
     if (path === '/api/live') return route.fulfill({ status: 200, contentType: 'text/event-stream', body: 'retry: 600000\n\n' }).catch(() => {})
@@ -26,10 +29,11 @@ export async function society(page: Page, m: Partial<SocietyMock> = {}): Promise
     const url = new URL(route.request().url())
     url.pathname = path
     const res = await route.fetch({ url: url.toString() })
+    if (path === '/api/lives') return route.fulfill({ json: { lives: [] } })
     if (!path.startsWith('/api/now')) return route.fulfill({ response: res })
     const c = st.creatures.find((x) => x.id === id)
     const d = await res.json()
-    await route.fulfill({ response: res, json: { ...d, setupDone: true, creature: c?.creature ?? null, birth: null, society: registry(), ...(c?.mood ? { mood: c.mood } : {}) } })
+    await route.fulfill({ response: res, json: { ...d, setupDone: true, creature: c?.creature ?? null, birth: null, ...(c?.mood ? { mood: c.mood } : {}) } })
   }
   await page.route('**/api/now', (r) => overlay(r, 1, '/api/now'))
   await page.route(/\/api\/c\/\d+\//, async (r) => {
@@ -40,6 +44,7 @@ export async function society(page: Page, m: Partial<SocietyMock> = {}): Promise
   })
   await page.route('**/api/lives', (r) => r.fulfill({ json: { lives: [] } }))
   await page.route('**/api/creatures', async (r) => {
+    if (r.request().method() === 'GET') return r.fulfill({ json: registry() })
     const body = r.request().postDataJSON()
     st.posts.push({ path: '/api/creatures', body })
     if (body?.runtime === 'bare' && !st.bareFree) return r.fulfill({ status: 409, json: { ok: false, error: 'the bare slot is taken' } })

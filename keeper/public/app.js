@@ -4,7 +4,7 @@ import {
   $, el, api, getJson, postJson, setAuthLost, setZone, clock, minOfDay, midnight, dur, pct, clamp, home, base, sig,
   moodQuad, QUAD_WORDS, setCreature, ICON, MIN, HOUR, DAY, setScope, getScope, scoped,
 } from './util.js'
-import { society, drawSwitcher, showAll } from './society.js'
+import { society, loadSociety, drawSwitcher, showAll } from './society.js'
 import { showStory, initStory, resetStory } from './story.js'
 import { showMind, initMind } from './mind.js'
 import { showTalk, initTalk, talkTick } from './talk.js'
@@ -139,6 +139,7 @@ async function refresh() {
     document.body.classList.remove('stale')
     if (lifeGate(n) !== gate && place) route()
     renderNow()
+    await loadSociety()
     if (society() && place) drawSwitcher(GLOBAL.has(place) ? null : getScope(), place)
     talkTick()
     settingsTick()
@@ -340,7 +341,7 @@ function renderNow(force = false) {
   document.body.classList.toggle('is-dead', gateNow === 'dead')
   drawLifeLine('life-line', 'life-text', 'life-fill', st.body === 'dead' ? null : n.creature)
   $('dead-actions').hidden = st.body !== 'dead'
-  if (st.body === 'dead') $('dead-look').href = `#/review/${encodeURIComponent(n.creature.lifeId)}`
+  if (st.body === 'dead') $('dead-look').href = `#/review/${encodeURIComponent(society() ? `${getScope()}.${n.creature.lifeId}` : n.creature.lifeId)}`
   $('energy').hidden = st.body === 'dead'
   $('mood-line').hidden = st.body === 'dead'
   const rail = { awake: 'awake', asleep: n.nextWakeAt > t ? `asleep · wakes ${clock(n.nextWakeAt)}` : 'asleep', longsleep: 'in its long sleep', paused: 'paused', firstday: 'brand new', dead: 'its life is over' }[st.body]
