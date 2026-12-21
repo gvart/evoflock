@@ -1298,3 +1298,16 @@ test("a wake that ended by itself having done nothing waits the usual interval",
   assert.equal(w.status, "unfinished");
   assert.ok(w.nextWakeAt! - START >= 5 * MIN);
 });
+
+test("known usage that never updates: a wake at share 0.5 in an 8 h window stops after 4 h of wake time", async () => {
+  const s = setup(blocking, { utilizationScale: 1, schedule: [{ start: "08:00", end: "16:00", share: 0.5, maxWakeMinutes: 480 }, { start: "16:00", end: "08:00", share: 0 }] });
+  known(s, 0.1, 0.1);
+  await s.life.tick(); // 08:00
+  await runFor(s, 4 * HOUR - 2 * MIN);
+  assert.ok(!s.entries().some((e) => e.type === "wake-ending"));
+  await runFor(s, 2 * MIN);
+  assert.deepEqual(s.entries().find((e) => e.type === "wake-ending")?.payload, { why: "share", endsAt: START + 4 * HOUR + 3 * MIN });
+  await runFor(s, 3 * MIN);
+  await s.life.settled();
+  assert.equal(s.entries().filter((e) => e.type === "wake-abort").length, 1);
+});

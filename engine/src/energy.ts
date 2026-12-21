@@ -15,7 +15,7 @@ const DAY = 24 * HOUR;
 
 // a window with no share or no run time per wake allows no wakes
 const closed = (w: EnergyWindow) => w.share === 0 || w.maxWakeMs === 0;
-// with usage unknown: how long its wakes may run in the window, its share of the window's length
+// how long its wakes may run in the window, its share of the window's length
 // (at most a day: the all-day window counts the last 24 hours)
 const runCap = (w: EnergyWindow) => w.share * Math.min(DAY, w.endsAt - (w.startsAt ?? w.endsAt - DAY));
 
@@ -75,6 +75,8 @@ export function energyLevel(s: EnergyState, c: Config): number {
     );
     const share = s.window.share;
     if (share > 0 && share < 1) m = Math.min(m, 1 - ownFiveNow(s) / share);
+    // usage numbers rarely arrive mid-wake, so own wake time always counts too
+    if (share > 0) m = Math.min(m, ownTerm(s.ownRunMs, runCap(s.window)));
   }
   return Math.min(100, Math.max(0, Math.round(100 * m)));
 }
@@ -101,6 +103,9 @@ export function mayWake(s: EnergyState, c: Config, opts?: { force?: boolean }): 
   if (win.share < 1 && ownFiveNow(s) >= win.share) {
     return { ok: false, why: "window", retryAt: Math.min(win.endsAt, u.fiveHour.resetsAt) };
   }
+
+  // own wake time against the window's share of its length, whatever the usage numbers say
+  if (s.ownRunMs >= runCap(win)) return { ok: false, why: "share", retryAt: win.endsAt };
 
   const blocking: Window[] = [];
   if (five > c.fiveHourReserve) blocking.push(u.fiveHour);

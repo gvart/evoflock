@@ -221,3 +221,12 @@ test("unknown usage on the all-day default: a day's allowance is 24 hours of wak
   const all = { share: 0.5, startsAt: NOW - DAY, endsAt: NOW + DAY, maxWakeMs: null };
   assert.equal(energyLevel({ ...state(null, 0, 6 * HOUR), window: all }, c), 50);
 });
+
+test("known usage: own wake time still counts against the window's share of its length", () => {
+  const win = { share: 0.5, startsAt: NOW - 2 * HOUR, endsAt: NOW + 6 * HOUR, maxWakeMs: null };
+  const run = (ms: number): EnergyState => ({ ...state(usage(0.1, 0.1), 0, ms), window: win });
+  assert.deepEqual(mayWake(run(HOUR), c), { ok: true });
+  assert.equal(energyLevel(run(3 * HOUR), c), 25);
+  assert.deepEqual(mayWake(run(4 * HOUR), c), { ok: false, why: "share", retryAt: win.endsAt });
+  assert.equal(energyLevel(run(4 * HOUR), c), 0);
+});
