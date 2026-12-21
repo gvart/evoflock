@@ -91,3 +91,11 @@ test("a clean shutdown after a good tick writes healthy; with no good tick it do
   b.h.shutdown();
   assert.equal(fs.existsSync(b.file), false);
 });
+
+test("a clean shutdown right after a failed tick does not write healthy, even if an earlier tick was good", () => {
+  const { file, h } = health();
+  h.tick(true);
+  h.tick(false);
+  h.shutdown();
+  assert.equal(fs.existsSync(file), false);
+});

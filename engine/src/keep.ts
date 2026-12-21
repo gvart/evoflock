@@ -32,13 +32,12 @@ export function keepGood(dir: string, startHead: string | null, w: Wake, onError
 }
 
 // Writes `file` once: after minUpMs up with okTicks good ticks in a row, or on a clean
-// shutdown once any tick has succeeded (a deliberate restart is not a failed start).
+// shutdown if the latest tick succeeded (a deliberate restart is not a failed start).
 export function healthWatch(o: { file: string; clock: Clock; minUpMs?: number; okTicks?: number }): { tick(ok: boolean): void; shutdown(): void } {
   const minUpMs = o.minUpMs ?? 60_000;
   const okTicks = o.okTicks ?? 30;
   const start = o.clock.now();
   let run = 0;
-  let anyOk = false;
   let written = false;
   const write = () => {
     if (written) return;
@@ -48,11 +47,10 @@ export function healthWatch(o: { file: string; clock: Clock; minUpMs?: number; o
   return {
     tick(ok) {
       run = ok ? run + 1 : 0;
-      if (ok) anyOk = true;
       if (run >= okTicks && o.clock.now() - start >= minUpMs) write();
     },
     shutdown() {
-      if (anyOk) write();
+      if (run > 0) write();
     },
   };
 }
