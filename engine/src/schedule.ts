@@ -13,7 +13,8 @@ export type WindowSpec = { start: string; end: string; share: number; maxWakeMin
 export type PartSpec = { start: string; end: string; profile: string };
 export const DEFAULT_MAX_REST_MIN = 5;
 export const BUILTIN_PROFILES: Readonly<Record<string, Profile>> = {
-  asleep: { maxWakeMinutes: 0, maxRestMinutes: null },
+  // a rest before a part it sleeps through ends at that part's start; it then waits for the part to end
+  asleep: { maxWakeMinutes: 0, maxRestMinutes: 0 },
   dozing: { maxWakeMinutes: 20, maxRestMinutes: 180 },
   steady: { maxWakeMinutes: 60, maxRestMinutes: 45 },
   restless: { maxWakeMinutes: null, maxRestMinutes: 5 },
@@ -103,7 +104,7 @@ export function validParts(v: unknown, profiles: unknown): string | null {
 const len = (w: { start: string; end: string }) => (minutes(w.end)! - minutes(w.start)! + DAY_MIN) % DAY_MIN || DAY_MIN;
 
 /** The schedule and five-hour quota a limits layer sets, from either form; null when it sets no valid schedule.
- *  An old window: share 0 or no run time sleeps through it; a missing run time is the engine's wake limit,
+ *  An old window: share 0 or no run time is the built-in asleep; a missing run time is the engine's wake limit,
  *  a missing rest is 5 minutes, a rest as long as the window or longer is no limit. Its largest share becomes the quota. */
 export function partsFrom(l: Record<string, unknown>, wakeLimitMin: number): { schedule: Part[]; fiveHourShare: number | null } | null {
   const v = l.schedule;
@@ -118,11 +119,11 @@ export function partsFrom(l: Record<string, unknown>, wakeLimitMin: number): { s
   }
   if (validSchedule(v) !== null) return null;
   const ws = v as WindowSpec[];
-  const schedule = ws.map((w) => ({
+  const schedule = ws.map((w) => w.share === 0 || w.maxWakeMinutes === 0 ? { start: w.start, end: w.end, ...BUILTIN_PROFILES.asleep! } : {
     start: w.start, end: w.end,
-    maxWakeMinutes: w.share === 0 || w.maxWakeMinutes === 0 ? 0 : (w.maxWakeMinutes ?? wakeLimitMin),
+    maxWakeMinutes: w.maxWakeMinutes ?? wakeLimitMin,
     maxRestMinutes: w.maxRestMinutes === undefined ? DEFAULT_MAX_REST_MIN : w.maxRestMinutes >= len(w) ? null : w.maxRestMinutes,
-  }));
+  });
   const most = Math.max(0, ...ws.map((w) => w.share));
   return { schedule, fiveHourShare: most > 0 ? most : 1 };
 }

@@ -639,7 +639,7 @@ test('schedule: parts, the sentence, presets, and nothing applies until Save', a
 test('schedule: edges move in 30-minute steps, move the neighbour, and keep a part at least 30 minutes', async ({ page }) => {
   const w = await makeWorld({ settings: true })
   try {
-    w.settings.now.schedule = [{ start: '09:00', end: '10:00', share: 0.2 }, { start: '10:00', end: '09:00', share: 1 }]
+    (w.settings.now as any).schedule = [{ start: '09:00', end: '10:00', share: 0.2 }, { start: '10:00', end: '09:00', share: 1 }]
     await open(page, w, 'settings')
     await page.click('#end-minus')
     await expect(part(page, 0)).toContainText('09:00 – 09:30')
@@ -673,7 +673,7 @@ test('schedule: an edge handle moves by keyboard, with Home and End and Page key
 test('schedule: split at the middle copies its settings; merge joins with the next part', async ({ page }) => {
   const w = await makeWorld({ settings: true })
   try {
-    w.settings.now.schedule = [{ start: '09:00', end: '18:00', share: 0.2, maxWakeMinutes: 45, maxRestMinutes: 20 }, { start: '18:00', end: '09:00', share: 1 }]
+    (w.settings.now as any).schedule = [{ start: '09:00', end: '18:00', share: 0.2, maxWakeMinutes: 45, maxRestMinutes: 20 }, { start: '18:00', end: '09:00', share: 1 }]
     await open(page, w, 'settings')
     await page.click('#split')
     await expect(page.locator('#parts button')).toHaveCount(3)
@@ -693,7 +693,7 @@ test('schedule: split at the middle copies its settings; merge joins with the ne
 test('schedule: max run per part in 15-minute steps, defaulting to 1 h, follows a part it fills', async ({ page }) => {
   const w = await makeWorld({ settings: true })
   try {
-    w.settings.now.schedule = [{ start: '09:00', end: '10:30', share: 0.2 }, { start: '10:30', end: '09:00', share: 1 }]
+    (w.settings.now as any).schedule = [{ start: '09:00', end: '10:30', share: 0.2 }, { start: '10:30', end: '09:00', share: 1 }]
     await open(page, w, 'settings')
     await expect(page.locator('#run-val')).toHaveText('1 h')
     await page.click('#run-minus')

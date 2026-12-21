@@ -21,7 +21,7 @@ test("the default schedule is one part all day: sessions of 60 minutes, rests of
 
 test("the built-in profiles", () => {
   assert.deepEqual(BUILTIN_PROFILES, {
-    asleep: { maxWakeMinutes: 0, maxRestMinutes: null },
+    asleep: { maxWakeMinutes: 0, maxRestMinutes: 0 },
     dozing: { maxWakeMinutes: 20, maxRestMinutes: 180 },
     steady: { maxWakeMinutes: 60, maxRestMinutes: 45 },
     restless: { maxWakeMinutes: null, maxRestMinutes: 5 },
@@ -43,7 +43,7 @@ test("parts name a profile, built in or their own; their own are checked", () =>
 
 test("a schedule of parts resolves to their profiles' numbers", () => {
   const l = { schedule: [{ start: "08:00", end: "22:00", profile: "p1" }, { start: "22:00", end: "08:00", profile: "asleep" }], profiles: { p1: { maxWakeMinutes: null, maxRestMinutes: null } } };
-  assert.deepEqual(partsFrom(l, 60), { schedule: [p("08:00", "22:00", null, null), p("22:00", "08:00", 0, null)], fiveHourShare: null });
+  assert.deepEqual(partsFrom(l, 60), { schedule: [p("08:00", "22:00", null, null), p("22:00", "08:00", 0, 0)], fiveHourShare: null });
   assert.equal(partsFrom({ ...l, profiles: {} }, 60), null);
 });
 
@@ -55,7 +55,7 @@ test("an older schedule of windows migrates: share 0 sleeps, unset numbers keep 
     { start: "20:00", end: "00:00", share: 1, maxWakeMinutes: 0, maxRestMinutes: 30 },
   ];
   assert.deepEqual(partsFrom({ schedule: old }, 45), {
-    schedule: [p("00:00", "08:00", 0, 5), p("08:00", "12:00", 90, null), p("12:00", "20:00", 45, 5), p("20:00", "00:00", 0, 30)],
+    schedule: [p("00:00", "08:00", 0, 0), p("08:00", "12:00", 90, null), p("12:00", "20:00", 45, 5), p("20:00", "00:00", 0, 0)],
     fiveHourShare: 1,
   });
   assert.equal(partsFrom({ schedule: [w("00:00", "00:00", 0.35)] }, 60)!.fiveHourShare, 0.35);
@@ -116,7 +116,7 @@ test("each config layer replaces the schedule whole, and only with a valid one",
   assert.deepEqual(loadConfig(dir, {}).schedule, DEFAULT_SCHEDULE);
   const day = [w("09:00", "22:00", 0.2), w("22:00", "09:00", 0)];
   fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ schedule: day }));
-  const resolved = [p("09:00", "22:00"), p("22:00", "09:00", 0)];
+  const resolved = [p("09:00", "22:00"), p("22:00", "09:00", 0, 0)];
   assert.deepEqual(loadConfig(dir, {}).schedule, resolved);
   assert.equal(loadConfig(dir, {}).fiveHourShare, 0.2);
   fs.writeFileSync(path.join(dir, "control", "limits.json"), JSON.stringify({ schedule: [w("00:00", "09:00")] }));
@@ -180,7 +180,7 @@ test("a config layer of old windows keeps maxWakeMinutes", async () => {
   fs.mkdirSync(path.join(dir, "control"));
   const s = [{ ...w("09:00", "17:00"), maxWakeMinutes: 480 }, w("17:00", "09:00", 0)];
   fs.writeFileSync(path.join(dir, "control", "limits.json"), JSON.stringify({ schedule: s }));
-  assert.deepEqual(loadConfig(dir, {}).schedule, [p("09:00", "17:00", 480), p("17:00", "09:00", 0)]);
+  assert.deepEqual(loadConfig(dir, {}).schedule, [p("09:00", "17:00", 480), p("17:00", "09:00", 0, 0)]);
 });
 
 test("maxRestMinutes is optional, whole minutes from 0 to 1440", () => {

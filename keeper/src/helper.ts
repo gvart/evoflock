@@ -1,5 +1,5 @@
 import { ClaudeError, type ClaudeConnect, type ClaudeStatus } from './claude-auth.ts'
-import { chmodSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, rmSync } from 'node:fs'
+import { chmodSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:net'
 import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { utcStamp } from './clock.ts'
 import { readAs, removeAs, resolveOwner, writeAs, type Owner } from './creature-fs.ts'
-import { checkPatch, effectiveWith, Invalid, type Settings } from './settings.ts'
+import { applyPatch, checkPatch, effectiveWith, Invalid, type Patch, type Settings } from './settings.ts'
 import { birth, checkDeath, checkNewLife, endNow, setMode, startBirth, talkRefusal, type LifeEnv, type LifeOps, type NewLife } from './lifecycle.ts'
 import { addAccount, checkAccount, checkName, parseAccounts, removeAccount, views, type Account, type AccountView } from './accounts.ts'
 
@@ -15,7 +15,7 @@ export type Command =
   | { do: 'pause' } | { do: 'resume' } | { do: 'wake-now' } | { do: 'message'; text: string }
   | { do: 'limits'; weeklyShare?: number; fiveHourReserve?: number; weeklyReserve?: number }
   | { do: 'backup' } | { do: 'restore'; name: string }
-  | { do: 'settings'; set: Partial<Settings> } | { do: 'settings-get' }
+  | { do: 'settings'; set: Patch } | { do: 'settings-get' }
   | { do: 'accounts-add'; account: Account } | { do: 'accounts-remove'; service: string; username: string } | { do: 'accounts-get' }
   | ({ do: 'creature-new' } & NewLife) | { do: 'creature-mode'; mode: 'alone' | 'with' } | { do: 'creature-end'; confirmName: string } | { do: 'life-check' }
 export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: string; service(action: 'stop' | 'start'): void; isEnabled(): boolean; clock: () => number; owner?: Owner
@@ -188,12 +188,28 @@ function readObject(owner: Owner, env: HelperEnv, path: string): Record<string, 
   return {}
 }
 
-function settings(env: HelperEnv, owner: Owner, set: Partial<Settings>): void {
+// The names the owner gave its own profiles: on the keeper's side, never in limits.json, which the creature reads.
+const namesFile = (env: HelperEnv) => (env.life ? join(env.life.keeperData, 'profile-names.json') : null)
+function readNames(env: HelperEnv): Record<string, string> {
+  const f = namesFile(env)
+  if (!f) return {}
+  try {
+    const v: unknown = JSON.parse(readFileSync(f, 'utf8'))
+    return typeof v === 'object' && v !== null && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter(([, n]) => typeof n === 'string')) as Record<string, string> : {}
+  } catch { return {} }
+}
+
+function settings(env: HelperEnv, owner: Owner, set: Patch): void {
   const path = join(env.dataDir, 'control', 'limits.json')
-  const current = readObject(owner, env, path)
-  const old = current.models
-  const models = set.models && typeof old === 'object' && old !== null && !Array.isArray(old) ? { ...old, ...set.models } : set.models
-  writeAs(owner, env.dataDir, path, JSON.stringify({ ...current, ...set, ...(models ? { models } : {}) }))
+  const config = readObject(owner, env, join(env.dataDir, 'config.json'))
+  const r = applyPatch(config, readObject(owner, env, path), readNames(env), set)
+  const f = namesFile(env)
+  if (r.names && f) {
+    const tmp = `${f}.tmp`
+    writeFileSync(tmp, JSON.stringify(r.names), { mode: 0o640 })
+    renameSync(tmp, f)
+  }
+  writeAs(owner, env.dataDir, path, JSON.stringify(r.limits))
 }
 
 function validZone(z: unknown): z is string {
@@ -203,7 +219,7 @@ function validZone(z: unknown): z is string {
 
 function settingsGet(env: HelperEnv, owner: Owner): Result {
   const config = readObject(owner, env, join(env.dataDir, 'config.json'))
-  const { settings, overridden } = effectiveWith(config, readObject(owner, env, join(env.dataDir, 'control', 'limits.json')))
+  const { settings, overridden } = effectiveWith(config, readObject(owner, env, join(env.dataDir, 'control', 'limits.json')), readNames(env))
   const timeZone = validZone(config.timeZone) ? config.timeZone : Intl.DateTimeFormat().resolvedOptions().timeZone
   return { ok: true, settings, timeZone, overridden }
 }

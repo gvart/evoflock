@@ -79,7 +79,7 @@ export async function makeWorld(opts: { seed?: boolean; brain?: boolean; setting
       schedule: [{ start: '09:00', end: '18:00', share: 0.2 }, { start: '18:00', end: '09:00', share: 1 }],
       weeklyShare: 0.5, fiveHourReserve: 0.7, weeklyReserve: 0.85,
       models: { routine: 'sonnet', deep: 'opus' }, nightStartHour: 22, nightEndHour: 6,
-    } as Settings,
+    } as unknown as Settings, // the older shape the current pages read; ui moves it with the new Settings page
     overridden: ['schedule'], timeZone: 'Europe/Berlin',
   }
   // with opts.settings, a fake helper's accounts.json: accounts-get answers from here, without secrets
@@ -135,7 +135,7 @@ function seedBrain(db: DatabaseSync): void {
   seedMind(db)
   const st = db.prepare('INSERT INTO state (key, value) VALUES (?, ?)')
   st.run('usage', JSON.stringify({ fiveHour: { used: 0.32, resetsAt: T0 + 140 * MIN }, week: { used: 0.41, resetsAt: T0 + 3 * 86_400_000 }, at: T0 - 5 * MIN }))
-  st.run('ownWeek', '0.12'); st.run('ownCostUsd', '1.84')
+  st.run('ownWeek', '0.12'); st.run('ownFive', '0.07'); st.run('ownCostUsd', '1.84')
 }
 
 function seedEvents(log: EventLog): void {

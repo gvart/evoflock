@@ -107,6 +107,7 @@ const TEXT_CAP = 1000
 const MIN = 60_000
 const DAY = 86_400_000
 const HOUR = 3_600_000
+const fiveResetAt = (u: unknown): number => { const r = (u as { fiveHour?: { resetsAt?: unknown } } | null)?.fiveHour?.resetsAt; return typeof r === 'number' ? r : 0 }
 const VERIFY_CHUNK = 20_000
 const FULL_VERIFY_EVERY_MS = DAY
 const LEAD_CAP = 300
@@ -584,7 +585,7 @@ function makeSite(o: SiteOptions) {
     const b = brain((db) => {
       const row = (sql: string, ...a: (string | number)[]) => db.prepare(sql).get(...a) as Record<string, unknown> | undefined
       const state: Record<string, string> = {}
-      for (const r of db.prepare("SELECT key, value FROM state WHERE key IN ('usage','ownWeek','ownCostUsd')").all() as { key: string; value: string }[]) state[r.key] = r.value
+      for (const r of db.prepare("SELECT key, value FROM state WHERE key IN ('usage','ownWeek','ownFive','ownCostUsd')").all() as { key: string; value: string }[]) state[r.key] = r.value
       let usage: unknown = null
       try { usage = state.usage ? JSON.parse(state.usage) : null } catch { /* unreadable: unknown */ }
       const next = row('SELECT next_wake_at AS nextWakeAt FROM wakes WHERE next_wake_at IS NOT NULL ORDER BY id DESC LIMIT 1')
@@ -600,7 +601,8 @@ function makeSite(o: SiteOptions) {
         mood: row('SELECT at, label, intensity, note, valence, arousal FROM mood ORDER BY at DESC, id DESC LIMIT 1') ?? null,
         wake: row('SELECT id, reason, started_at AS startedAt, ended_at AS endedAt, status, cost_usd AS costUsd, note FROM wakes ORDER BY id DESC LIMIT 1') ?? null,
         nextWakeAt: (next?.nextWakeAt as number | undefined) ?? null,
-        energy: { usage, ownWeek: Number(state.ownWeek ?? 0), ownCostUsd: Number(state.ownCostUsd ?? 0) },
+        // its own use of this five-hour allowance; none once the allowance has reset (the stored number is from before)
+        energy: { usage, ownWeek: Number(state.ownWeek ?? 0), ownFiveHour: fiveResetAt(usage) > now() ? Number(state.ownFive ?? 0) : 0, ownCostUsd: Number(state.ownCostUsd ?? 0) },
       }
     })
     const lifecycle = latest(['wake-start', 'wake-end'])
@@ -766,7 +768,7 @@ function makeSite(o: SiteOptions) {
     return { state: v.state, kind: v.kind, checkedAt: v.checkedAt, providers: PROVIDERS }
   }
   const STEP_KEYS: Record<string, string[]> = {
-    mind: ['models'], limits: ['weeklyShare', 'fiveHourReserve', 'weeklyReserve'], day: ['schedule', 'nightStartHour', 'nightEndHour'],
+    mind: ['models'], limits: ['quota', 'weeklyShare', 'fiveHourReserve', 'weeklyReserve'], day: ['schedule', 'profiles', 'nightStartHour', 'nightEndHour'],
   }
   async function setupStep(req: IncomingMessage, res: ServerResponse) {
     if (!setupData || o.scoped) return json(res, 404, { ok: false, error: 'not found' })
