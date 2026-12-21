@@ -526,3 +526,24 @@ test('Claude Code config that can run code is persistent, not routine', () => {
   }
   assert.equal(leads.find((x) => x.subject === 'home/notes/x.md')!.persistent, false)
 })
+
+test('a file lead is timed by its ctime, not the scan: changed in a wake and scanned after it is not asleep', () => {
+  const at = (ctimeMs: number) => ({ ...fileChange('.claude.json'), entry: { ...fileChange('.claude.json').entry, ctimeMs } })
+  const w = world()
+  wakeOne(w)
+  w.h(T0 + 14 * MIN, 'host-file', { root: 'home', changes: [at(T0 + 5 * MIN)], more: 0, capped: [], blind: [] })
+  const l = w.leads(T0 + 90 * MIN)[0]
+  assert.equal(l.asleep, false)
+  assert.equal(l.highlight, false)
+  assert.equal(l.at, T0 + 5 * MIN)
+  assert.ok(l.why.includes(`Changed at ${new Date(T0 + 5 * MIN).toISOString()} (file ctime).`), l.why.join())
+  const w2 = world()
+  wakeOne(w2)
+  w2.h(T0 + 14 * MIN, 'host-file', { root: 'home', changes: [at(T0 + 12 * MIN)], more: 0, capped: [], blind: [] })
+  assert.equal(w2.leads(T0 + 90 * MIN)[0].highlight, true)
+  // a ctime after the scan cannot be right: the scan time is used
+  const w3 = world()
+  wakeOne(w3)
+  w3.h(T0 + 14 * MIN, 'host-file', { root: 'home', changes: [at(T0 + 5 * MIN + DAY)], more: 0, capped: [], blind: [] })
+  assert.equal(w3.leads(T0 + 90 * MIN)[0].at, T0 + 14 * MIN)
+})

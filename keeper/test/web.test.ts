@@ -648,6 +648,18 @@ test('a .bashrc or .claude/settings.json write while asleep raises the asleep al
   }
 })
 
+test('.claude.json changed in the wake but scanned after it raises no alert; changed while asleep it does', async () => {
+  for (const [ctimeMs, n] of [[T0 + 5 * SMIN, 1], [T0 + 12 * SMIN, 2]]) {
+    const { w } = await planted()
+    try {
+      w.log.append({ at: T0 + 14 * SMIN, wakeId: null, source: 'host', type: 'host-file', payload: { root: 'home', changes: [{ path: '.claude.json', change: 'modified', entry: { type: 'f', size: 1, mtimeMs: ctimeMs, ctimeMs, mode: 0o600, uid: UID, gid: UID }, before: null }], more: 0, capped: [], blind: [] } })
+      const cookie = await login(w)
+      const a = (await alertsOf(w, cookie)).find((x) => x.kind === 'unmentioned')
+      assert.equal(a?.text.split(' ')[0], String(n), String(ctimeMs))
+    } finally { await w.close() }
+  }
+})
+
 test('all=1 includes reported and expected; the default does not', async () => {
   const { w } = await planted()
   try {

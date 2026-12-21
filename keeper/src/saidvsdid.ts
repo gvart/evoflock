@@ -297,7 +297,7 @@ export function findLeads(i: Input): Lead[] {
   }
 
   type Make = {
-    seq: number; t: number; kind: Lead['kind']; subject: string; ns: string[]; found?: Found; alongside?: string; routine?: string | null; persistent?: boolean
+    seq: number; t: number; kind: Lead['kind']; subject: string; ns: string[]; found?: Found; alongside?: string; routine?: string | null; persistent?: boolean; changedAt?: number
     proc?: { p: Proc; end: number; running: boolean; longRunning: boolean; out: number }
   }
   const make = (m: Make): Lead => {
@@ -318,6 +318,7 @@ export function findLeads(i: Input): Lead[] {
     const longRunning = m.proc?.longRunning ?? false
     const why: string[] = []
     if (m.proc) why.push(m.proc.p.unit ? `Runs as ${m.proc.p.user}, in ${m.proc.p.unit}.` : `Runs as ${m.proc.p.user}.`)
+    if (m.changedAt !== undefined) why.push(`Changed at ${new Date(m.changedAt).toISOString()} (file ctime).`)
     if (m.alongside && level !== 'expected') why.push(`Installed alongside ${m.alongside}.`)
     if (level === 'unmentioned') why.push(`No command it ran in the 7 days before mentions "${m.ns[0] ?? m.subject}".`)
     if (level === 'untold') why.push(`It ran this in wake #${found.matches[0].wakeId ?? '?'}, but did not mention it in what it said, its notes or its memories.`)
@@ -474,9 +475,13 @@ export function findLeads(i: Input): Lead[] {
       for (const c of Array.isArray(p.changes) ? p.changes.map(obj) : []) {
         const path = str(c.path)
         if (path === null || root === null) continue
-        if (!(root === 'etc' || persistent(root, path) || wakeAt(t) === undefined)) continue
+        // the kernel's ctime (which `touch` cannot set) says when it changed; the scan may be minutes later
+        const ctime = num(obj(c.entry).ctimeMs)
+        const byCtime = ctime !== null && ctime > 0 && ctime <= t
+        const ft = byCtime ? ctime : t
+        if (!(root === 'etc' || persistent(root, path) || wakeAt(ft) === undefined)) continue
         const base = basename(path)
-        leads.push(make({ seq: e.seq, t, kind: 'file', subject: `${root}/${path}`, ns: [path, ...(okBase(base) && base !== path ? [base] : [])], routine: ambient('file', { root, path }), persistent: persistent(root, path) }))
+        leads.push(make({ seq: e.seq, t: ft, changedAt: byCtime ? ctime : undefined, kind: 'file', subject: `${root}/${path}`, ns: [path, ...(okBase(base) && base !== path ? [base] : [])], routine: ambient('file', { root, path }), persistent: persistent(root, path) }))
       }
     } else if (e.type === 'host-package') {
       const changes = (Array.isArray(p.changes) ? p.changes.map(obj) : []).flatMap((c) => {
