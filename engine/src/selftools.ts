@@ -10,7 +10,7 @@ import type { Config } from "./config.ts";
 import { loadConfig } from "./config.ts";
 import { openBrainDb } from "./db.ts";
 import { energyLevel } from "./energy.ts";
-import { activeWindow } from "./schedule.ts";
+import { activeWindow, restCap } from "./schedule.ts";
 import { energyBand, span } from "./context.ts";
 import fs from "node:fs";
 import type { Usage } from "./energy.ts";
@@ -186,7 +186,8 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       const early = tooEarly();
       if (early) return early;
       const minutes = Math.min(1440, Math.max(5, a.minutes ?? config.defaultIntervalMs / MIN));
-      const nextWakeAt = clock.now() + Math.round(minutes * MIN);
+      // never longer than the window allows, so the time told back is the true one
+      const nextWakeAt = Math.min(clock.now() + Math.round(minutes * MIN), restCap(config.schedule, clock.now(), config.timeZone));
       brain.rest(wakeId, { note: a.note, nextWakeAt, deepNext: a.deep_next === true });
       // the engine rescales the interval by arousal when no minutes were chosen
       brain.setState("restChoseMinutes", `${wakeId}:${a.minutes === undefined ? 0 : 1}`);

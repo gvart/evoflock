@@ -41,10 +41,15 @@ const CASES: unknown[] = [
   [{ ...w('06:00', '18:00'), maxWakeMinutes: 1.5 }, w('18:00', '06:00')],
   [{ ...w('06:00', '18:00'), maxWakeMinutes: -5 }, w('18:00', '06:00')],
   [{ ...w('00:00', '00:00'), maxWakeMinutes: '60' }],
+  [{ ...w('00:00', '00:00'), maxRestMinutes: 0 }],
+  [{ ...w('00:00', '00:00'), maxRestMinutes: 1440 }],
+  [{ ...w('00:00', '00:00'), maxRestMinutes: 1441 }],
+  [{ ...w('00:00', '00:00'), maxRestMinutes: 7.5 }],
+  [{ ...w('00:00', '00:00'), maxRestMinutes: -1 }],
 ]
 
-test('validSchedule agrees with the engine\'s on 25 cases', () => {
-  assert.equal(CASES.length, 25)
+test('validSchedule agrees with the engine\'s on 30 cases', () => {
+  assert.equal(CASES.length, 30)
   for (const c of CASES) assert.equal(validSchedule(c), engineValid(c), JSON.stringify(c))
 })
 
@@ -83,4 +88,11 @@ test('a schedule keeps maxWakeMinutes through checkPatch and effective', () => {
   assert.deepEqual(checkPatch({ schedule: sched }), { schedule: sched })
   assert.deepEqual(effective(null, { schedule: sched }).schedule, sched)
   assert.throws(() => checkPatch({ schedule: [{ ...w('08:00', '20:00'), maxWakeMinutes: 721 }, w('20:00', '08:00')] }), /run time per wake/)
+})
+
+test('a schedule keeps maxRestMinutes through checkPatch and effective', () => {
+  const sched = [{ ...w('08:00', '20:00', 0.5), maxRestMinutes: 0 }, { ...w('20:00', '08:00', 0), maxRestMinutes: 1440 }]
+  assert.deepEqual(checkPatch({ schedule: sched }), { schedule: sched })
+  assert.deepEqual(effective(null, { schedule: sched }).schedule, sched)
+  assert.throws(() => checkPatch({ schedule: [{ ...w('08:00', '20:00'), maxRestMinutes: 1441 }, w('20:00', '08:00')] }), /rest between wakes/)
 })

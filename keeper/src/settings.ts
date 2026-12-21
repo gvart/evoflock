@@ -2,7 +2,8 @@
 // engine, so the validation and defaults are copied here; test/settings.test.ts checks they agree.
 
 // maxWakeMinutes: run time per wake in that window; missing means the engine's 60 minute fallback
-export type WindowSpec = { start: string; end: string; share: number; maxWakeMinutes?: number } // "HH:MM" local time
+// maxRestMinutes: the longest rest between wakes in that window; missing means the engine's 5 minutes
+export type WindowSpec = { start: string; end: string; share: number; maxWakeMinutes?: number; maxRestMinutes?: number } // "HH:MM" local time
 export type Model = 'haiku' | 'sonnet' | 'opus'
 export type Settings = {
   schedule: WindowSpec[]; weeklyShare: number; fiveHourReserve: number; weeklyReserve: number
@@ -44,6 +45,9 @@ export function validSchedule(v: unknown): string | null {
   const validMax = (w: (typeof ws)[number]) =>
     w.maxWakeMinutes === undefined || (typeof w.maxWakeMinutes === 'number' && Number.isInteger(w.maxWakeMinutes) && w.maxWakeMinutes >= 0 && w.maxWakeMinutes <= len(w))
   if (!ws.every(validMax)) return "run time per wake must be whole minutes from 0 to the window's length"
+  const validRest = (w: (typeof ws)[number]) =>
+    w.maxRestMinutes === undefined || (typeof w.maxRestMinutes === 'number' && Number.isInteger(w.maxRestMinutes) && w.maxRestMinutes >= 0 && w.maxRestMinutes <= DAY_MIN)
+  if (!ws.every(validRest)) return 'rest between wakes must be whole minutes from 0 to 1440'
   let total = 0
   for (let i = 0; i < ws.length; i++) {
     const s = minutes(ws[i]!.start)!
@@ -62,7 +66,11 @@ const isNum = (v: unknown, lo: number, hi: number): v is number => typeof v === 
 const isStr = (v: unknown): v is string => typeof v === 'string' && v.length > 0
 const isHour = (v: unknown): v is number => isNum(v, 0, 23) && Number.isInteger(v)
 const copySchedule = (s: WindowSpec[]): WindowSpec[] =>
-  s.map((w) => ({ start: w.start, end: w.end, share: w.share, ...(w.maxWakeMinutes === undefined ? {} : { maxWakeMinutes: w.maxWakeMinutes }) }))
+  s.map((w) => ({
+    start: w.start, end: w.end, share: w.share,
+    ...(w.maxWakeMinutes === undefined ? {} : { maxWakeMinutes: w.maxWakeMinutes }),
+    ...(w.maxRestMinutes === undefined ? {} : { maxRestMinutes: w.maxRestMinutes }),
+  }))
 
 /** A validated copy of the patch, holding only known keys. Throws Invalid with the first reason. */
 export function checkPatch(p: unknown): Partial<Settings> {

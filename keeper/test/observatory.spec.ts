@@ -424,6 +424,7 @@ const TIPS: Record<string, string> = {
   'tip-share': "The most of your weekly allowance Wren may use in total. Its spending is also paced, so it cannot get more than about one day's worth ahead of the week.",
   'tip-five': 'Wren does not wake while total use of the current five-hour window, yours and its together, is above this. Keeps room for your own work.',
   'tip-week': 'Wren does not wake while total use of the week, yours and its together, is above this.',
+  'tip-win-rest': "How long Wren may rest between two wakes in this part of the day. When it rests longer than this, it is woken earlier; it is told this limit in every wake. Empty means 5 minutes. 0 means the next wake comes about a minute after the last one ends. Energy and the reserves still decide whether a wake may start, and the daily sleep and the night are not cut short.",
   'tip-win-max': "How long one wake may last in this part of the day. Wren can stay awake that long, doing many things, and chooses when to rest. Empty means 60 minutes. The whole part lets one wake run until the part ends. A wake still stops early when this part's share or a reserve is used up; Wren is told a few minutes before. 0 means no wakes in this part.",
   'tip-routine': 'The model Wren thinks with in ordinary wakes and in its sleep. Larger models use more of your allowance per wake.',
   'tip-deep': 'The model Wren uses for a wake after it asked to think deeply, if its energy is 50 or more. Larger models use more of your allowance.',
@@ -1212,5 +1213,27 @@ test('Now shows Today: the main goal with its steps and progress, other projects
     await expect(two).toContainText('Its note: \u201CRead about tide tables. Wondering how the moon decides.\u201D')
     await expect(page.locator('#today-wakes > li[data-wake="3"]')).toContainText('It said: \u201CTide tables.\u201D')
     await expect(page.locator('#today-sum')).toHaveText('3 wakes in the last day')
+  } finally { await w.close() }
+})
+
+test('max rest between wakes sits beside max run per wake, is sent only once set, and is kept through a split', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await openSettings(page, w)
+    await expect(page.locator('label[for="win-rest"]')).toHaveText('Max rest between wakes')
+    await expect(page.locator('#win-rest-out')).toHaveText('5 min (default)')
+    await expect(page.locator('#win-rest')).toHaveValue('5')
+    await page.locator('#win-rest').fill('0')
+    await expect(page.locator('#win-rest-out')).toHaveText('about a minute')
+    await page.locator('#win-rest').fill('90')
+    await expect(page.locator('#win-rest-out')).toHaveText('1 h 30 min')
+    await page.click('#win-split')
+    await page.click('#settings-save')
+    await expect.poll(() => w.sent.length).toBe(1)
+    expect(w.sent[0]).toEqual({ do: 'settings', set: { schedule: [
+      { start: '09:00', end: '13:30', share: 0.2, maxRestMinutes: 90 },
+      { start: '13:30', end: '18:00', share: 0.2, maxRestMinutes: 90 },
+      { start: '18:00', end: '09:00', share: 1 },
+    ] } })
   } finally { await w.close() }
 })

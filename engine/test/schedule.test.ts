@@ -134,3 +134,27 @@ test("a config layer keeps maxWakeMinutes", async () => {
   fs.writeFileSync(path.join(dir, "control", "limits.json"), JSON.stringify({ schedule: s }));
   assert.deepEqual(loadConfig(dir, {}).schedule, s);
 });
+
+test("maxRestMinutes is optional, whole minutes from 0 to 1440", () => {
+  const why = "rest between wakes must be whole minutes from 0 to 1440";
+  assert.equal(validSchedule([{ ...w("00:00", "00:00"), maxRestMinutes: 0 }]), null);
+  assert.equal(validSchedule([{ ...w("00:00", "00:00"), maxRestMinutes: 1440 }]), null);
+  assert.equal(validSchedule([{ ...w("00:00", "00:00"), maxRestMinutes: 1441 }]), why);
+  assert.equal(validSchedule([{ ...w("00:00", "00:00"), maxRestMinutes: 2.5 }]), why);
+  assert.equal(validSchedule([{ ...w("00:00", "00:00"), maxRestMinutes: -1 }]), why);
+});
+
+test("restCap: the earliest of now plus this window's rest and the next window's start plus its rest; 5 when unset, 1 for 0", async () => {
+  const { restCap } = await import("../src/schedule.ts");
+  const MIN = 60_000;
+  const now = Date.UTC(2026, 5, 1, 9, 30);
+  assert.equal(restCap([w("00:00", "00:00")], now, "UTC"), now + 5 * MIN);
+  assert.equal(restCap([{ ...w("00:00", "00:00"), maxRestMinutes: 30 }], now, "UTC"), now + 30 * MIN);
+  assert.equal(restCap([{ ...w("00:00", "00:00"), maxRestMinutes: 0 }], now, "UTC"), now + MIN);
+  // 09:00-10:00 rests up to 2 h, but the window after it starts at 10:00 and rests at most 5 min
+  const s = [{ ...w("09:00", "10:00"), maxRestMinutes: 120 }, { ...w("10:00", "09:00"), maxRestMinutes: 5 }];
+  assert.equal(restCap(s, now, "UTC"), Date.UTC(2026, 5, 1, 10, 5));
+  // and a long rest in the next window does not stretch this one's
+  const t = [{ ...w("09:00", "10:00"), maxRestMinutes: 10 }, { ...w("10:00", "09:00"), maxRestMinutes: 600 }];
+  assert.equal(restCap(t, now, "UTC"), now + 10 * MIN);
+});

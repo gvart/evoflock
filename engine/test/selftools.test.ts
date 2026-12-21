@@ -52,7 +52,8 @@ test("remember then recall works across two server instances on one brain file",
 });
 
 test("rest with 1 minute is stored as 5 minutes", async () => {
-  const { brain, config, clock } = open(tmp());
+  const { brain, clock, config: c0 } = open(tmp());
+  const config = { ...c0, schedule: [{ start: "00:00", end: "00:00", share: 1, maxRestMinutes: 1440 }] };
   const w = brain.startWake("t", "m");
   const c = await connect(brain, config, clock, w.id);
   const r = await c.callTool({ name: "rest", arguments: { note: "tired", minutes: 1, deep_next: true } });
@@ -191,4 +192,13 @@ test("set_goal takes steps; step adds one, or marks one done or dropped", async 
   assert.equal(brain.steps(g.id)[0]!.doneWake, w.id);
   const bad = await c.callTool({ name: "step", arguments: { goal: g.id } });
   assert.equal((bad as any).isError, true);
+});
+
+test("rest never goes past the window's max rest, so the time told back is the true one", async () => {
+  const { brain, clock, config: c0 } = open(tmp());
+  const config = { ...c0, schedule: [{ start: "00:00", end: "00:00", share: 1, maxRestMinutes: 20 }] };
+  const w = brain.startWake("t", "m");
+  const c = await connect(brain, config, clock, w.id);
+  await c.callTool({ name: "rest", arguments: { note: "x", minutes: 600 } });
+  assert.equal(brain.lastWakes(1)[0]!.nextWakeAt, START + 20 * 60_000);
 });

@@ -232,6 +232,11 @@
               <div id="tip-win-max" class="tipbox" role="tooltip" hidden>How long one wake may last in this part of the day. Wren can stay awake that long, doing many things, and chooses when to rest. Empty means 60 minutes. The whole part lets one wake run until the part ends. A wake still stops early when this part's share or a reserve is used up; Wren is told a few minutes before. 0 means no wakes in this part.</div>
               <div class="range-row"><input id="win-max" type="range" min="0" step="5"><output id="win-max-out" for="win-max"></output></div>
             </div>
+            <div class="field">
+              <div class="lab"><label for="win-rest">Max rest between wakes</label><button class="tip" aria-controls="tip-win-rest" aria-label="About max rest between wakes">?</button></div>
+              <div id="tip-win-rest" class="tipbox" role="tooltip" hidden>How long Wren may rest between two wakes in this part of the day. When it rests longer than this, it is woken earlier; it is told this limit in every wake. Empty means 5 minutes. 0 means the next wake comes about a minute after the last one ends. Energy and the reserves still decide whether a wake may start, and the daily sleep and the night are not cut short.</div>
+              <div class="range-row"><input id="win-rest" type="range" min="0" max="1440" step="5"><output id="win-rest-out" for="win-rest"></output></div>
+            </div>
             <div class="row win-actions"><button type="button" id="win-split" class="ghost">Split this part</button><button type="button" id="win-merge" class="ghost">Merge with the next</button></div>
           </div>
         </article>

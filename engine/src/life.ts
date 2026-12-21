@@ -12,7 +12,7 @@ import type { Body } from "./hardware.ts";
 import { describeBody } from "./hardware.ts";
 import type { FaceState } from "./face/server.ts";
 import { energyLevel, fiveDelta, mayWake, parseUsage, weekDelta } from "./energy.ts";
-import { activeWindow } from "./schedule.ts";
+import { activeWindow, restCap, restMinutes } from "./schedule.ts";
 import type { EnergyState, Usage } from "./energy.ts";
 import { BIRTH } from "./birth.ts";
 import { SYSTEM, buildPrompt, localZone, timeLine } from "./context.ts";
@@ -283,7 +283,7 @@ export class Life {
       const interrupted = last.status === "interrupted" && last.kind === "wake";
       const asleepMs = interrupted && this.outMs !== null ? this.outMs : now - (last.endedAt ?? last.startedAt);
       unreadIds = brain.unread().map((m) => m.id);
-      prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, zone: localZone(c.timeZone), asleepMs, interrupted, notice, wakeId: w.id, life: this.lifeFacts(c, ctl, w.id) });
+      prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, zone: localZone(c.timeZone), restMin: restMinutes(c.schedule, now, c.timeZone), asleepMs, interrupted, notice, wakeId: w.id, life: this.lifeFacts(c, ctl, w.id) });
       fs.rmSync(noticeFile, { force: true });
       this.outMs = null;
     }
@@ -580,6 +580,12 @@ export class Life {
       brain.rest(r.id, { note: cur.note!, nextWakeAt: next, deepNext: cur.deepNext });
     }
     if (!rested) brain.rest(r.id, { note: MINIMAL_NOTE, nextWakeAt: next, deepNext: false });
+    // no rest between wakes is longer than the window allows; a usage limit is waited out as before
+    if (status !== "limit") {
+      const w0 = brain.wakeById(r.id)!;
+      const cap = restCap(c.schedule, now, c.timeZone);
+      if (w0.nextWakeAt !== null && w0.nextWakeAt > cap) brain.rest(r.id, { note: w0.note ?? MINIMAL_NOTE, nextWakeAt: cap, deepNext: w0.deepNext });
+    }
     const w = brain.endWake(r.id, { status, costUsd: this.charge(r, end), weekDelta: delta });
     const asked = brain.state("restartAsked");
     if (asked) brain.setState("restartAsked", "");

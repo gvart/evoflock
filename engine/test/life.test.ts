@@ -32,7 +32,11 @@ function setup(adapterOrScripts: ModelAdapter | Script[], limits?: object, onWak
   fs.mkdirSync(path.join(dir, "control", "inbox"), { recursive: true });
   // the working folder is kept out of the real home during tests
   fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ homeDir: fs.mkdtempSync(path.join(os.tmpdir(), "life-home-")), timeZone: "UTC" }));
-  if (limits) fs.writeFileSync(path.join(dir, "control", "limits.json"), JSON.stringify(limits));
+  // tests written before rests between wakes were capped keep long rests: a window without its own
+  // maxRestMinutes gets 1440 here (the engine's own default is 5)
+  const l = { ...(limits ?? {}) } as { schedule?: { maxRestMinutes?: number }[] };
+  l.schedule = (l.schedule ?? [{ start: "00:00", end: "00:00", share: 1, maxWakeMinutes: 60 }] as never).map((w) => ({ maxRestMinutes: 1440, ...w }));
+  fs.writeFileSync(path.join(dir, "control", "limits.json"), JSON.stringify(l));
   const clock = fakeClock(START);
   const journal = openJournal(dir, clock, secrets);
   const brain = new Brain(openBrainDb(dir, clock), clock, journal);
@@ -1323,4 +1327,55 @@ test("the Pi's all-day 00:15 window without a run time: the wake gets the 60 min
   assert.match(p, /stay up 1 h \(until 09:20\)/);
   assert.match(p, /It is 2026-01-01 08:20 \(UTC\)\./);
   assert.equal(enforced, START + 80 * MIN, "the end enforced is the end told");
+});
+
+const restsFor = (s: { brain: Brain; clock: { now(): number } }, minutes: number): Script => (req) => {
+  s.brain.rest(req.wakeId, { note: "resting", nextWakeAt: s.clock.now() + minutes * MIN, deepNext: false });
+  s.brain.setState("restChoseMinutes", `${req.wakeId}:1`);
+  return [{ type: "text", text: "done for now" }];
+};
+
+test("max rest: a rest Wren chose longer than its window allows ends at the window's cap, and the prompt says so", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => restsFor(h.s!, 600)(r), (r) => restsFor(h.s!, 600)(r)], { schedule: [{ start: "00:00", end: "00:00", share: 1, maxRestMinutes: 30 }] }));
+  s.brain.setState("born", "1");
+  await s.step();
+  assert.equal(s.brain.lastWakes(1)[0]!.nextWakeAt, START + 30 * MIN);
+  await s.run(30 * MIN);
+  assert.equal(s.requests.length, 2);
+  assert.match(s.requests[1]!.prompt, /In this part of the day you rest at most 30 min between wakes\./);
+});
+
+test("max rest 0: the next wake comes about a minute later", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => restsFor(h.s!, 90)(r)], { schedule: [{ start: "00:00", end: "00:00", share: 1, maxRestMinutes: 0 }] }));
+  await s.step();
+  assert.equal(s.brain.lastWakes(1)[0]!.nextWakeAt, START + MIN);
+});
+
+test("max rest across a window boundary: the next window's start plus its rest", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => restsFor(h.s!, 600)(r)], { schedule: [{ start: "08:00", end: "08:30", share: 1, maxRestMinutes: 120 }, { start: "08:30", end: "08:00", share: 1, maxRestMinutes: 10 }] }));
+  await s.step(); // 08:00
+  assert.equal(s.brain.lastWakes(1)[0]!.nextWakeAt, START + 40 * MIN);
+});
+
+test("max rest does not override energy: a capped rest still waits while a reserve refuses", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => restsFor(h.s!, 600)(r), (r) => restsFor(h.s!, 600)(r)], { utilizationScale: 1, schedule: [{ start: "00:00", end: "00:00", share: 1, maxRestMinutes: 5 }] }));
+  await s.step();
+  known(s, 0.75, 0.1);
+  await s.run(60 * MIN);
+  assert.equal(s.requests.length, 1, "no wake while the five-hour reserve refuses");
+  assert.ok(s.entries().some((e) => e.type === "decision" && /reserve/.test(e.payload.reason)));
+});
+
+test("the long sleep is not capped by max rest", async () => {
+  // with a 5 minute cap in force everywhere, the sleep still keeps its 6 hours
+  const t = day({ ...UTC, schedule: [{ start: "00:00", end: "00:00", share: 1, maxRestMinutes: 5 }] });
+  await t.step();
+  await t.run(30 * HOUR, 5 * MIN);
+  const ts = sleeps(t);
+  assert.ok(ts.length >= 1);
+  assert.equal(ts[0]!.nextWakeAt! - ts[0]!.endedAt!, 6 * HOUR);
 });

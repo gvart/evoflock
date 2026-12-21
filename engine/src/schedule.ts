@@ -1,7 +1,9 @@
 // The day split into windows. Each window's share caps how much of the five-hour allowance
 // its own wakes may use while that window lasts. A share of 0 means no wakes in that window.
 // maxWakeMinutes: how long one wake may run in that window (0: no wakes; missing: the config's wakeLimitMs).
-export type WindowSpec = { start: string; end: string; share: number; maxWakeMinutes?: number }; // "HH:MM" local time
+// maxRestMinutes: the longest rest between wakes in that window (missing: 5; 0: about a minute).
+export type WindowSpec = { start: string; end: string; share: number; maxWakeMinutes?: number; maxRestMinutes?: number }; // "HH:MM" local time
+export const DEFAULT_MAX_REST_MIN = 5;
 export const DEFAULT_SCHEDULE: WindowSpec[] = [{ start: "00:00", end: "00:00", share: 1, maxWakeMinutes: 60 }];
 
 const DAY_MIN = 24 * 60;
@@ -31,6 +33,9 @@ export function validSchedule(v: unknown): string | null {
   const validMax = (w: (typeof ws)[number]) =>
     w.maxWakeMinutes === undefined || (typeof w.maxWakeMinutes === "number" && Number.isInteger(w.maxWakeMinutes) && w.maxWakeMinutes >= 0 && w.maxWakeMinutes <= len(w));
   if (!ws.every(validMax)) return "run time per wake must be whole minutes from 0 to the window's length";
+  const validRest = (w: (typeof ws)[number]) =>
+    w.maxRestMinutes === undefined || (typeof w.maxRestMinutes === "number" && Number.isInteger(w.maxRestMinutes) && w.maxRestMinutes >= 0 && w.maxRestMinutes <= DAY_MIN);
+  if (!ws.every(validRest)) return "rest between wakes must be whole minutes from 0 to 1440";
   let total = 0;
   for (let i = 0; i < ws.length; i++) {
     const s = minutes(ws[i]!.start)!;
@@ -58,7 +63,11 @@ function localMinute(now: number, timeZone: string | null): number {
 
 // a copy holding only the known fields
 export const copySchedule = (s: WindowSpec[]): WindowSpec[] =>
-  s.map((w) => ({ start: w.start, end: w.end, share: w.share, ...(w.maxWakeMinutes === undefined ? {} : { maxWakeMinutes: w.maxWakeMinutes }) }));
+  s.map((w) => ({
+    start: w.start, end: w.end, share: w.share,
+    ...(w.maxWakeMinutes === undefined ? {} : { maxWakeMinutes: w.maxWakeMinutes }),
+    ...(w.maxRestMinutes === undefined ? {} : { maxRestMinutes: w.maxRestMinutes }),
+  }));
 
 // maxWakeMs: null when the window does not set it
 export type ActiveWindow = { share: number; startsAt: number; endsAt: number; maxWakeMs: number | null };
@@ -69,12 +78,7 @@ export function activeWindow(s: WindowSpec[], now: number, timeZone: string | nu
   // one window all day at full share: nothing to find; it counts as the last 24 hours
   if (s.length === 1 && s[0]!.share === 1) return { share: 1, startsAt: now - DAY_MIN * 60_000, endsAt: now + DAY_MIN * 60_000, maxWakeMs: maxMs(s[0]!) };
   const m = localMinute(now, timeZone);
-  const w =
-    s.find((x) => {
-      const start = minutes(x.start)!;
-      const len = (minutes(x.end)! - start + DAY_MIN) % DAY_MIN || DAY_MIN;
-      return (m - start + DAY_MIN) % DAY_MIN < len;
-    }) ?? s[0]!;
+  const w = s[indexAt(s, m)]!;
   // minutes of local time from now to the end; a step at or past it is the end, so an end
   // inside an hour skipped by DST still ends the window
   const dist = (minutes(w.end)! - m + DAY_MIN) % DAY_MIN || DAY_MIN;
@@ -88,3 +92,27 @@ export function activeWindow(s: WindowSpec[], now: number, timeZone: string | nu
   const len = (minutes(w.end)! - minutes(w.start)! + DAY_MIN) % DAY_MIN || DAY_MIN;
   return { share: w.share, startsAt: t - len * 60_000, endsAt: t, maxWakeMs: maxMs(w) };
 }
+
+function indexAt(s: WindowSpec[], m: number): number {
+  const i = s.findIndex((x) => {
+    const start = minutes(x.start)!;
+    const len = (minutes(x.end)! - start + DAY_MIN) % DAY_MIN || DAY_MIN;
+    return (m - start + DAY_MIN) % DAY_MIN < len;
+  });
+  return i < 0 ? 0 : i;
+}
+
+// the longest rest a window allows; 0 still waits a minute, so nothing loops hot
+export const restMs = (w: WindowSpec) => Math.max(1, w.maxRestMinutes ?? DEFAULT_MAX_REST_MIN) * 60_000;
+
+// the latest a wake resting now may sleep until: this window's rest, or the next window's start plus its rest
+export function restCap(s: WindowSpec[], now: number, timeZone: string | null): number {
+  const cur = s[indexAt(s, localMinute(now, timeZone))]!;
+  const a = activeWindow(s, now, timeZone);
+  const next = s.length === 1 ? cur : s[(s.indexOf(cur) + 1) % s.length]!;
+  return Math.min(now + restMs(cur), a.endsAt + restMs(next));
+}
+
+// the current window's rest, in whole minutes, as told to the wake
+export const restMinutes = (s: WindowSpec[], now: number, timeZone: string | null): number =>
+  restMs(s[indexAt(s, localMinute(now, timeZone))]!) / 60_000;

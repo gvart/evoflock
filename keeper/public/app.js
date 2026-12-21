@@ -1312,6 +1312,8 @@ function markNow() {
   dial.mark(get('hour') * 60 + get('minute'))
 }
 const DEFAULT_MAX = 60 // the engine's run time per wake when a window sets none
+const DEFAULT_REST = 5 // the engine's max rest between wakes when a window sets none
+const restText = (r) => (typeof r !== 'number' ? `${span(DEFAULT_REST)} (default)` : r === 0 ? 'about a minute' : span(r))
 const winLen = (w) => { const d = (toMin(w.end) - toMin(w.start) + 1440) % 1440; return d || 1440 }
 const toMin = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m }
 const maxText = (w) => (typeof w.maxWakeMinutes !== 'number' ? `up to ${span(Math.min(DEFAULT_MAX, winLen(w)))} a wake (default)`
@@ -1355,6 +1357,9 @@ function showSelected() {
   const x = w.maxWakeMinutes
   m.value = String(typeof x !== 'number' ? Math.min(DEFAULT_MAX, w.length) : Math.min(x, w.length))
   $('win-max-out').textContent = typeof x !== 'number' ? `${span(Math.min(DEFAULT_MAX, w.length))} (default)` : x === 0 ? 'no wakes' : x >= w.length ? 'whole part' : span(x)
+  const r = w.maxRestMinutes
+  $('win-rest').value = String(typeof r !== 'number' ? DEFAULT_REST : r)
+  $('win-rest-out').textContent = restText(r)
   for (const li of $('win-list').children) {
     const on = li === $('win-list').children[dial.selectedListIndex()]
     li.firstChild.classList.toggle('sel', on); li.firstChild.setAttribute('aria-pressed', String(on))
@@ -1419,6 +1424,7 @@ async function loadSettings() {
 }
 $('win-share').addEventListener('input', () => { if (dial) dial.share(Number($('win-share').value) / 100) })
 $('win-max').addEventListener('input', () => { if (dial) dial.max(Number($('win-max').value)) })
+$('win-rest').addEventListener('input', () => { if (dial) dial.rest(Number($('win-rest').value)) })
 for (const which of ['start', 'end']) {
   $(`win-${which}`).addEventListener('change', (e) => {
     const [h, m] = String(e.target.value).split(':').map(Number)

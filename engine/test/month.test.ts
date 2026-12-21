@@ -51,7 +51,8 @@ test("a simulated month shows strengthening, forgetting, daily sleep and traceab
   };
   const inner = fakeAdapter([script]);
   const adapter: ModelAdapter = { run: (req, signal) => inner.run(req, signal) };
-  const life = new Life({ brain, adapter, config: () => loadConfig(dir, {}), clock, journal, body: BODY, onState: () => {} });
+  const life = new Life({ brain, adapter, // rests as chosen: this month is about memory, not about how often it wakes
+    config: () => ({ ...loadConfig(dir, {}), schedule: [{ start: "00:00", end: "00:00", share: 1, maxRestMinutes: 1440 }] }), clock, journal, body: BODY, onState: () => {} });
 
   const kettleLive = () => (brain as any).db.prepare("SELECT * FROM nodes WHERE text LIKE 'Blue kettle%'").get() as Row;
   await life.tick();

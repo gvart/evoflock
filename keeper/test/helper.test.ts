@@ -413,3 +413,14 @@ test('readAs refuses a symlinked target', () => {
   assert.throws(() => readAs(owner, dataDir, join(dataDir, 'link')), /not a regular file/)
   assert.equal(readAs(owner, dataDir, join(dataDir, 'real')), 'secret')
 })
+
+test('a schedule with max rest between wakes is saved; out of range is refused', () => {
+  const { env, dataDir } = setup()
+  const c = join(dataDir, 'control')
+  mkdirSync(c)
+  const sched = [{ ...SCHED[0]!, maxRestMinutes: 30 }, { ...SCHED[1]!, maxRestMinutes: 0 }]
+  assert.deepEqual(handle({ do: 'settings', set: { schedule: sched } }, env), { ok: true })
+  assert.deepEqual(JSON.parse(readFileSync(join(c, 'limits.json'), 'utf8')).schedule, sched)
+  const r = handle({ do: 'settings', set: { schedule: [{ ...SCHED[0]!, maxRestMinutes: 1441 }, SCHED[1]] } }, env)
+  assert.deepEqual(r, { ok: false, error: 'rest between wakes must be whole minutes from 0 to 1440' })
+})

@@ -21,7 +21,7 @@ const at = (e, name, min) => e.style.setProperty(name, `${((min / DAY) * 100).to
 /** windows: { start, end, share, maxWakeMinutes? }[] covering the day. Absent maxWakeMinutes is the engine's 60 min default;
  *  one equal to its window's length is the whole window, kept as Infinity so it grows and shrinks with the window. onChange(windows) after an edit, onSelect(index) on a pick. */
 export function dayline(root, windows, { onChange = () => {}, onSelect = () => {}, step = 15 } = {}) {
-  let bounds = [], shares = [], maxes = [], sel = 0, nowMin = null
+  let bounds = [], shares = [], maxes = [], rests = [], sel = 0, nowMin = null
   let built = -1
   let parts = { track: null, segs: [], handles: [], now: null }
 
@@ -30,6 +30,7 @@ export function dayline(root, windows, { onChange = () => {}, onSelect = () => {
     const ws = bounds.map((b, i) => {
       const w = { start: toHHMM(b), end: toHHMM(bounds[(i + 1) % n]), share: shares[i] }
       if (typeof maxes[i] === 'number') w.maxWakeMinutes = Math.min(maxes[i], lengthOf(i)) // only when the API gave it or the owner set it; Infinity, the whole window, goes out as its length
+      if (typeof rests[i] === 'number') w.maxRestMinutes = rests[i] // max rest between wakes, only once given or set
       return w
     })
     const first = bounds.indexOf(Math.min(...bounds)) // the order the engine keeps: sorted by start
@@ -153,6 +154,7 @@ export function dayline(root, windows, { onChange = () => {}, onSelect = () => {
     set(ws) {
       bounds = ws.map((w) => toMinutes(w.start)); shares = ws.map((w) => w.share)
       maxes = ws.map((w) => (typeof w.maxWakeMinutes === 'number' ? (w.maxWakeMinutes >= len(toMinutes(w.start), toMinutes(w.end)) ? Infinity : w.maxWakeMinutes) : undefined))
+      rests = ws.map((w) => (typeof w.maxRestMinutes === 'number' ? w.maxRestMinutes : undefined))
       sel = Math.min(sel, bounds.length - 1)
       built = -1; clampMaxes(); update()
     },
@@ -160,11 +162,12 @@ export function dayline(root, windows, { onChange = () => {}, onSelect = () => {
     selected: () => sel,
     selectedListIndex: () => listIndex(sel),
     selectByList(j) { const first = bounds.indexOf(Math.min(...bounds)); select((first + j) % bounds.length) },
-    selectedWindow: () => ({ start: bounds[sel], end: bounds[(sel + 1) % bounds.length], length: lengthOf(sel), share: shares[sel], maxWakeMinutes: maxes[sel] }),
+    selectedWindow: () => ({ start: bounds[sel], end: bounds[(sel + 1) % bounds.length], length: lengthOf(sel), share: shares[sel], maxWakeMinutes: maxes[sel], maxRestMinutes: rests[sel] }),
     selectedShare: () => shares[sel],
     select,
     mark(min) { nowMin = min; if (bounds.length) update() },
     share(v) { shares[sel] = v; changed() },
+    rest(v) { rests[sel] = Math.min(1440, Math.max(0, Math.round(v))); changed() },
     max(v) { const m = Math.max(0, Math.round(v)); maxes[sel] = m >= lengthOf(sel) ? Infinity : m; changed() },
     /** Sets the selected window's start (which: 'start') or end ('end') boundary. */
     time(which, min) { const n = bounds.length; move(which === 'start' ? sel : (sel + 1) % n, min) },
@@ -175,16 +178,17 @@ export function dayline(root, windows, { onChange = () => {}, onSelect = () => {
       bounds.splice(sel + 1, 0, (a + Math.round(L / 2 / step) * step) % DAY)
       shares.splice(sel + 1, 0, shares[sel])
       maxes.splice(sel + 1, 0, maxes[sel])
+      rests.splice(sel + 1, 0, rests[sel])
       changed(); onSelect(sel)
     },
     merge() {
       const n = bounds.length
       if (n <= 1) return
       const j = (sel + 1) % n
-      const keep = shares[sel], keepMax = maxes[sel]
-      bounds.splice(j, 1); shares.splice(j, 1); maxes.splice(j, 1)
+      const keep = shares[sel], keepMax = maxes[sel], keepRest = rests[sel]
+      bounds.splice(j, 1); shares.splice(j, 1); maxes.splice(j, 1); rests.splice(j, 1)
       if (j === 0) sel = n - 2
-      shares[sel] = keep; maxes[sel] = keepMax
+      shares[sel] = keep; maxes[sel] = keepMax; rests[sel] = keepRest
       changed(); onSelect(sel)
     },
   }
