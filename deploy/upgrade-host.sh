@@ -87,10 +87,10 @@ runuser -u keeper -- env KEEPER_DATA=/var/lib/keeper node "$stage/keeper/src/not
 
 say "event log access"
 # After the note, so a fresh events.db exists. The mirror account (group keeper) reads it, and
-# a read-only WAL reader needs the -wal and -shm files too. Nothing here is world-readable.
+# a read-only WAL reader needs to read the -wal and -shm files too. The group never gets write access, and nothing here is world-readable.
 db=/var/lib/keeper/events.db
 chgrp keeper "$db"; chmod 0640 "$db"
 for f in "$db-wal" "$db-shm"; do
-  if [[ -e $f ]]; then chgrp keeper "$f"; chmod g+rw,o-rwx "$f"; fi
+  if [[ -e $f ]]; then chgrp keeper "$f"; chmod g+r,g-w,o-rwx "$f"; fi
 done
 echo "host upgraded"

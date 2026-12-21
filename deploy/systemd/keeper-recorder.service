@@ -12,7 +12,7 @@ EnvironmentFile=/etc/keeper.env
 EnvironmentFile=/etc/keeper-recorder.env
 ExecStart=/usr/bin/node /opt/keeper/src/main-recorder.ts
 # New events.db -wal and -shm files stay group-readable for the mirror account, never world.
-UMask=0007
+UMask=0027
 Restart=always
 RestartSec=5
 
