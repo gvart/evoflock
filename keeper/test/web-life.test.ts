@@ -132,3 +132,15 @@ test('lives: listed newest first, looked back on, and an ended one downloaded; n
     assert.equal((await fetch(w.base + '/api/lives/1/download')).status, 401)
   } finally { await w.close() }
 })
+
+test('a wake shows only the events of its own time, not those of an earlier life with the same wake id', async () => {
+  const { w } = await lifeWorld()
+  try {
+    const cookie = await login(w)
+    const before = (await json(w, '/api/wakes/1', cookie)).events.length
+    w.log.append({ at: T0 - 400 * DAY, wakeId: 1, source: 'creature', type: 'model-text', payload: { text: 'from a life long ago' } })
+    const after = await json(w, '/api/wakes/1', cookie)
+    assert.equal(after.events.length, before)
+    assert.equal(JSON.stringify(after).includes('long ago'), false)
+  } finally { await w.close() }
+})

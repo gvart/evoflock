@@ -630,12 +630,13 @@ export class Life {
     }
     // no wake is set for after the end of its life: the wake at its end is its last
     const life = readLife(c.dataDir);
-    if (!r.last && life?.diesAt != null) {
+    if (life?.diesAt != null && brain.state("lifeEnded") !== "1") {
       const w0 = brain.wakeById(r.id)!;
       if (w0.nextWakeAt !== null && w0.nextWakeAt > life.diesAt) brain.rest(r.id, { note: w0.note ?? MINIMAL_NOTE, nextWakeAt: life.diesAt, deepNext: w0.deepNext });
     }
     const w = brain.endWake(r.id, { status, costUsd: this.charge(r, end), weekDelta: delta });
-    if (r.last) this.endLife(w, now, c);
+    // a last wake ends its life once it rests or its end has come; one cut short before that is given again
+    if (r.last && (status === "rested" || (life?.diesAt != null && now >= life.diesAt))) this.endLife(w, now, c);
     const asked = brain.state("restartAsked");
     if (asked) brain.setState("restartAsked", "");
     if (status === "rested" || end.costUsd > 0 || r.spoke) brain.setState("born", "1");

@@ -21,6 +21,12 @@ export type LifeOps = {
   lockDown(dir: string): void
   /** Whether the creature's Claude login is there and works. Never returns the token. */
   claude(): 'ok' | 'missing' | 'failed'
+  /** Whether the engine bundle a new creature is born from is on the Pi. */
+  engineReady(): boolean
+  /** The keeper forgets where it was in the old journal, whose file names a new life reuses. */
+  forgetJournal(): void
+  /** An owner-update note in the keeper's log, so what a birth or death changes is expected. */
+  note(text: string): void
 }
 export type LifeEnv = {
   dataDir: string; backupDir: string; creatureHome: string; keeperData: string; livesDir: string
@@ -46,6 +52,12 @@ export function readBirth(keeperData: string): Birth | null {
   try { return JSON.parse(readFileSync(join(keeperData, 'birth.json'), 'utf8')) as Birth } catch { return null }
 }
 
+/** A birth still marked preparing when the helper starts was cut off: it failed, and may be tried again. */
+export function abandonBirth(e: LifeEnv): void {
+  const b = readBirth(e.keeperData)
+  if (b?.state === 'preparing') writeFileSync(birthFile(e), JSON.stringify({ state: 'failed', lifeId: b.lifeId, error: 'the helper restarted during the birth; wake it again' } satisfies Birth))
+}
+
 /** The life record of whoever lives here now, or null. */
 export function currentLife(e: LifeEnv): { lifeId: number; bornAt: number; lifespanDays: number | null; diesAt: number | null; mode: 'alone' | 'with' } | null {
   try {
@@ -56,6 +68,14 @@ export function currentLife(e: LifeEnv): { lifeId: number; bornAt: number; lifes
 
 function ended(e: LifeEnv): { at: number; lastWords: string | null } | null {
   try { return JSON.parse(readFileSync(join(e.dataDir, 'ended.json'), 'utf8')) } catch { return null }
+}
+// after a death cut short, ended.json may already be in the archive
+function readEndedIn(e: LifeEnv, l: LifeEntry): { at: number; lastWords: string | null } | null {
+  if (!existsSync(e.livesDir)) return null
+  for (const d of readdirSync(e.livesDir).filter((d) => d.startsWith(`${l.lifeId}-`))) {
+    try { return JSON.parse(readFileSync(join(e.livesDir, d, 'ended.json'), 'utf8')) } catch { /* not there */ }
+  }
+  return null
 }
 
 /** The name it chose, from its brain. */
@@ -93,6 +113,7 @@ export function startBirth(e: LifeEnv, n: NewLife): number {
     throw new Invalid('a creature lives here that is not registered as a life; nothing was changed')
   }
   if (e.ops.active()) throw new Invalid('creature.service is running; nothing was changed')
+  if (!e.ops.engineReady()) throw new Invalid('there is no engine bundle on the Pi to wake it from; push the engine first')
   const lives = readLives(e.keeperData)
   const lifeId = Math.max(0, ...lives.map((l) => l.lifeId)) + 1
   if (n.lastNoteFrom !== undefined && !lives.some((l) => l.lifeId === n.lastNoteFrom && l.diedAt !== null)) throw new Invalid('no ended life with that id')
@@ -110,6 +131,7 @@ function clearDir(dir: string): void {
 export function birth(e: LifeEnv, n: NewLife, lifeId: number): void {
   try {
     const { ops } = e
+    ops.note(`a new creature is woken (life ${lifeId})`)
     ops.stop()
     // the data folder: everything but its config and limits
     for (const f of readdirSync(e.dataDir)) {
@@ -127,6 +149,7 @@ export function birth(e: LifeEnv, n: NewLife, lifeId: number): void {
     ops.creatureDir(join(e.creatureHome, 'home'))
     rmSync(join(e.creatureHome, 'engine'), { recursive: true, force: true })
     ops.freshEngine(join(e.creatureHome, 'engine'))
+    ops.forgetJournal()
 
     const lives = readLives(e.keeperData)
     const note = n.lastNoteFrom !== undefined ? lives.find((l) => l.lifeId === n.lastNoteFrom)?.lastWords ?? null : null
@@ -144,6 +167,7 @@ export function birth(e: LifeEnv, n: NewLife, lifeId: number): void {
 
 function move(from: string, to: string): void {
   try { lstatSync(from) } catch { return }
+  if (existsSync(to)) rmSync(to, { recursive: true, force: true }) // only an earlier copy of the same thing
   try { renameSync(from, to) } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err
     cpSync(from, to, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true })
@@ -157,34 +181,48 @@ function readOnly(p: string): void {
   if (st.isDirectory()) { for (const f of readdirSync(p)) readOnly(join(p, f)); chmodSync(p, 0o550) } else chmodSync(p, 0o440)
 }
 
+function writable(p: string): void {
+  const st = lstatSync(p)
+  if (!st.isDirectory()) return
+  chmodSync(p, 0o750)
+  for (const f of readdirSync(p)) writable(join(p, f))
+}
+
 const slug = (s: string | null) => (s ?? 'unnamed').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'unnamed'
 
 /** When its end has come and its last wake is over (or was not had in time): stop it for good and
  *  move everything it was into a read-only archive. Nothing is deleted. */
 export function checkDeath(e: LifeEnv): 'died' | 'alive' | 'none' {
-  const life = currentLife(e)
+  // its end is the one kept in lives.json, which the creature cannot change; life.json is its copy
+  const lives = readLives(e.keeperData)
+  const life = lives.find((l) => l.diedAt === null)
   if (!life) return 'none'
   const now = e.clock()
-  const end = ended(e)
+  const end = ended(e) ?? readEndedIn(e, life)
   if (life.diesAt === null || now < life.diesAt || (!end && now < life.diesAt + DEATH_GRACE)) return 'alive'
+  e.ops.note(`its life is over (life ${life.lifeId}); it is archived`)
   e.ops.stop()
   e.ops.disable()
-  const lives = readLives(e.keeperData)
-  const name = chosenName(join(e.dataDir, 'brain.db')) ?? lives.find((l) => l.lifeId === life.lifeId)?.name ?? null
-  mkdirSync(e.livesDir, { recursive: true })
-  const dest = join(e.livesDir, `${life.lifeId}-${slug(name)}`)
-  mkdirSync(dest)
+  const brain = join(e.dataDir, 'brain.db')
+  const name = chosenName(brain) ?? life.name
+  // one file, so the archive reads without a write-ahead log beside it
+  if (existsSync(brain)) { const db = new DatabaseSync(brain); try { db.exec('PRAGMA journal_mode = DELETE') } finally { db.close() } }
+  // a death cut short is finished by the next check: every step can run again
+  const earlier = existsSync(e.livesDir) ? readdirSync(e.livesDir).find((d) => d.startsWith(`${life.lifeId}-`)) : undefined
+  const dest = join(e.livesDir, earlier ?? `${life.lifeId}-${slug(name)}`)
+  if (earlier) writable(dest)
+  mkdirSync(join(dest, 'backups'), { recursive: true })
   for (const f of ['brain.db', 'brain.db-wal', 'brain.db-shm', 'journal', 'ended.json', 'life.json']) move(join(e.dataDir, f), join(dest, f))
-  mkdirSync(join(dest, 'backups'))
   for (const f of existsSync(e.backupDir) ? readdirSync(e.backupDir) : []) if (/^(brain|before-restore)-.*\.db$/.test(f)) move(join(e.backupDir, f), join(dest, 'backups', f))
   move(join(e.creatureHome, 'home'), join(dest, 'home'))
   move(join(e.creatureHome, 'face'), join(dest, 'face'))
   move(join(e.creatureHome, 'engine'), join(dest, 'engine'))
-  e.ops.creatureDir(join(e.creatureHome, 'home'))
+  if (!existsSync(join(e.creatureHome, 'home'))) e.ops.creatureDir(join(e.creatureHome, 'home'))
   const entry: LifeEntry = {
-    lifeId: life.lifeId, name, bornAt: life.bornAt, lifespanDays: life.lifespanDays, diesAt: life.diesAt, mode: life.mode,
+    lifeId: life.lifeId, name: name ?? chosenName(join(dest, 'brain.db')), bornAt: life.bornAt, lifespanDays: life.lifespanDays, diesAt: life.diesAt, mode: life.mode,
     diedAt: end?.at ?? now, lastWords: end?.lastWords ?? null, archivePath: dest,
   }
+  rmSync(join(dest, 'life-entry.json'), { force: true })
   writeFileSync(join(dest, 'life-entry.json'), JSON.stringify(entry, null, 2) + '\n')
   readOnly(dest)
   e.ops.lockDown(dest)

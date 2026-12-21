@@ -1,10 +1,12 @@
 import { execFileSync } from 'node:child_process'
-import { chownSync, copyFileSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { chownSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
+import { note } from './note.ts'
 import { dirname, join } from 'node:path'
 import { startHelper, handle, listBackups, type HelperEnv } from './helper.ts'
 import { systemNow } from './clock.ts'
 import { resolveOwner } from './creature-fs.ts'
-import { adoptExisting, type LifeOps } from './lifecycle.ts'
+import { abandonBirth, adoptExisting, type LifeOps } from './lifecycle.ts'
 
 const dataDir = process.env.CREATURE_DATA
 const keeperData = process.env.KEEPER_DATA
@@ -42,7 +44,8 @@ const ops: LifeOps = {
   },
   creatureDir: (dir) => { mkdirSync(dir, { recursive: true }); chownSync(dir, owner.uid, owner.gid) },
   lockDown: (dir) => sh('chown', ['-R', `0:${process.getgid!()}`, dir], 300_000),
-  // a token in /etc/creature.env, and one short call that works with it; checked at most every 10 minutes
+  // a token in /etc/creature.env, and one short call that works with it; checked at most every 10 minutes.
+  // The token goes in the environment of a process run as the creature, never on a command line.
   claude: () => {
     if (Date.now() - claudeAt < 600_000) return claudeWas
     claudeAt = Date.now()
@@ -50,10 +53,23 @@ const ops: LifeOps = {
     try { token = /^CLAUDE_CODE_OAUTH_TOKEN=(.+)$/m.exec(readFileSync('/etc/creature.env', 'utf8'))?.[1]?.trim() ?? '' } catch { /* missing */ }
     if (!token) return (claudeWas = 'missing')
     try {
-      execFileSync('runuser', ['-u', 'creature', '--', 'env', `HOME=${creatureHome}`, `CLAUDE_CODE_OAUTH_TOKEN=${token}`, `${creatureHome}/.local/bin/claude`, '-p', 'Reply with the word ok.', '--model', 'haiku', '--max-turns', '1'], { stdio: 'ignore', timeout: 90_000 })
+      execFileSync(`${creatureHome}/.local/bin/claude`, ['-p', 'Reply with the word ok.', '--model', 'haiku', '--max-turns', '1'], {
+        uid: owner.uid, gid: owner.gid, cwd: creatureHome, stdio: 'ignore', timeout: 50_000,
+        env: { HOME: creatureHome, PATH: '/usr/local/bin:/usr/bin:/bin', CLAUDE_CODE_OAUTH_TOKEN: token },
+      })
       return (claudeWas = 'ok')
     } catch { return (claudeWas = 'failed') }
   },
+  engineReady: () => existsSync(ENGINE_BUNDLE),
+  // its positions in the old journal: a new life writes files with the same day names
+  forgetJournal: () => {
+    sh('systemctl', ['stop', 'keeper-recorder.service'])
+    try {
+      const db = new DatabaseSync(join(keeperData, 'events.db'))
+      try { db.exec('PRAGMA busy_timeout = 5000; DELETE FROM positions') } finally { db.close() }
+    } finally { sh('systemctl', ['start', 'keeper-recorder.service']) }
+  },
+  note: (text) => { try { note(join(keeperData, 'events.db'), 'owner-update', text) } catch (err) { console.error('note failed:', err) } },
 }
 
 const env: HelperEnv = {
@@ -79,9 +95,13 @@ if (age > DAY) backupNow()
 setInterval(backupNow, DAY)
 
 // The creature living before the life cycle came is life 1 (Wren, born 21 December 2026 16:37 Berlin), with setup done.
-if (adoptExisting({ dataDir, backupDir, creatureHome, keeperData, livesDir: env.life!.livesDir, clock: systemNow, owner, ops }, { bornAt: Date.UTC(2026, 11, 21, 15, 37), name: 'Wren', mode: 'with' })) {
-  console.log('adopted the living creature as life 1')
-}
+// A failure here is reported, never fatal: Pause and backups must keep working.
+const lifeEnv = { dataDir, backupDir, creatureHome, keeperData, livesDir: env.life!.livesDir, clock: systemNow, owner, ops }
+try {
+  if (adoptExisting(lifeEnv, { bornAt: Date.UTC(2026, 11, 21, 15, 37), name: 'Wren', mode: 'with' })) console.log('adopted the living creature as life 1')
+} catch (err) { console.error('could not adopt the living creature:', err) }
+// a birth cut off by a restart of this helper did not finish
+try { abandonBirth(lifeEnv) } catch (err) { console.error('birth state:', err) }
 // its end, when it has one: checked every minute
 setInterval(() => {
   const r = handle({ do: 'life-check' }, env)

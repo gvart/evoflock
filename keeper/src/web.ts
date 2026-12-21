@@ -712,7 +712,9 @@ export function startWeb(o: WebOptions): Promise<Web> {
     const wake = brain((db) => db.prepare(
       'SELECT id, reason, started_at AS startedAt, ended_at AS endedAt, status, cost_usd AS costUsd, note FROM wakes WHERE id = ?',
     ).get(id) ?? null)
-    const all = o.log.byWake(id)
+    // wake ids start again with each life: only the events of this wake's own time are its
+    const w = wake as { startedAt?: number; endedAt?: number | null } | null
+    const all = o.log.byWake(id).filter((e) => !w?.startedAt || (e.at >= w.startedAt - 60_000 && e.at <= (w.endedAt ?? now()) + 60_000))
     return { wake, events: all.slice(-MAX_WAKE_EVENTS), truncated: all.length > MAX_WAKE_EVENTS }
   }
 

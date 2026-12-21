@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { adoptExisting, birth, checkDeath, checkNewLife, currentLife, readBirth, setMode, startBirth, talkRefusal, DEATH_GRACE, type LifeEnv } from '../src/lifecycle.ts'
+import { abandonBirth, adoptExisting, birth, checkDeath, checkNewLife, currentLife, readBirth, setMode, startBirth, talkRefusal, DEATH_GRACE, type LifeEnv } from '../src/lifecycle.ts'
 import { readLives } from '../src/lives.ts'
 import { readSetup } from '../src/setup.ts'
 import { lifeWorld, T } from './fixtures/life.ts'
@@ -70,7 +70,7 @@ test('a clean birth: fresh brain, home, face and engine; login, given accounts a
   assert.equal(existsSync(join(e.creatureHome, '.claude', 'projects')), false)
   assert.deepEqual(JSON.parse(readFileSync(join(e.creatureHome, 'accounts.json'), 'utf8')).map((a: any) => a.service), ['mail'])
   assert.ok(existsSync(join(e.creatureHome, 'engine', 'src', 'main.ts')))
-  assert.deepEqual(calls, ['stop', 'fresh-engine', 'enable-start'])
+  assert.deepEqual(calls, ['stop', 'fresh-engine', 'forget-journal', 'enable-start'])
   assert.deepEqual(readLives(e.keeperData).map((l) => [l.lifeId, l.diedAt, l.mode]), [[1, null, 'alone']])
 })
 
@@ -176,4 +176,60 @@ test('through the helper: wake a creature, refuse Talk on its own, switch to wit
   now.t += 2 * DAY + DEATH_GRACE
   assert.deepEqual(handle({ do: 'life-check' }, env), { ok: true, note: 'died' })
   assert.equal(handle({ do: 'message', text: 'hi' }, env).error, 'nobody lives here')
+})
+
+test('its end is the one kept in lives.json: a changed life.json does not move it', () => {
+  const { e, now } = lifeWorld()
+  birth(e, { lifespanDays: 1, mode: 'with' }, startBirth(e, { lifespanDays: 1, mode: 'with' }))
+  livedIn(e)
+  writeFileSync(join(e.dataDir, 'life.json'), JSON.stringify({ ...currentLife(e), lifespanDays: 9999, diesAt: T + 9999 * DAY }))
+  now.t = T + DAY + DEATH_GRACE
+  assert.equal(checkDeath(e), 'died')
+})
+
+test('an archived brain in WAL mode is turned into one file, and reads from a folder it cannot write', () => {
+  const { e, now } = lifeWorld()
+  birth(e, { lifespanDays: 1, mode: 'with' }, startBirth(e, { lifespanDays: 1, mode: 'with' }))
+  livedIn(e)
+  const live = new DatabaseSync(join(e.dataDir, 'brain.db'))
+  live.exec("PRAGMA journal_mode = WAL; INSERT INTO state VALUES ('mood', 'calm')")
+  live.close()
+  now.t = T + DAY + DEATH_GRACE
+  assert.equal(checkDeath(e), 'died')
+  const dest = join(e.livesDir, '1-moss')
+  assert.equal(existsSync(join(dest, 'brain.db-wal')), false)
+  const db = new DatabaseSync(join(dest, 'brain.db'), { readOnly: true })
+  assert.equal((db.prepare("SELECT value FROM state WHERE key = 'mood'").get() as { value: string }).value, 'calm')
+  db.close()
+})
+
+test('a death cut short is finished by the next check', () => {
+  const { e, now } = lifeWorld()
+  birth(e, { lifespanDays: 1, mode: 'with' }, startBirth(e, { lifespanDays: 1, mode: 'with' }))
+  livedIn(e)
+  writeFileSync(join(e.dataDir, 'ended.json'), JSON.stringify({ at: T + DAY, wakeId: 3, lastWords: 'Still here.' }))
+  now.t = T + DAY + 60_000
+  const lock = e.ops.lockDown
+  e.ops.lockDown = () => { throw new Error('chown failed') }
+  assert.throws(() => checkDeath(e), /chown failed/)
+  assert.equal(readLives(e.keeperData)[0]!.diedAt, null, 'not yet recorded')
+  e.ops.lockDown = lock
+  assert.equal(checkDeath(e), 'died')
+  const [l] = readLives(e.keeperData)
+  assert.equal(l!.lastWords, 'Still here.')
+  assert.ok(existsSync(join(l!.archivePath!, 'brain.db')))
+})
+
+test('no birth without an engine bundle; a birth cut off by a restart is marked failed; births and deaths leave notes', () => {
+  const { e, now, notes } = lifeWorld()
+  e.ops.engineReady = () => false
+  assert.throws(() => startBirth(e, { lifespanDays: 1, mode: 'with' }), /no engine bundle/)
+  e.ops.engineReady = () => true
+  startBirth(e, { lifespanDays: 1, mode: 'with' })
+  abandonBirth(e)
+  assert.equal(readBirth(e.keeperData)!.state, 'failed')
+  birth(e, { lifespanDays: 1, mode: 'with' }, startBirth(e, { lifespanDays: 1, mode: 'with' }))
+  now.t = T + DAY + DEATH_GRACE
+  checkDeath(e)
+  assert.deepEqual(notes, ['a new creature is woken (life 1)', 'its life is over (life 1); it is archived'])
 })

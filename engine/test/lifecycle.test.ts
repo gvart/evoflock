@@ -38,7 +38,9 @@ function world(life: object | null, opts: { rest?: number; limits?: object; inbo
   const brain = new Brain(openBrainDb(dir, clock), clock, journal);
   const requests: WakeRequest[] = [];
   let n = 0;
+  let fail = false;
   const rests: Script = (req) => {
+    if (fail) { fail = false; return [{ type: "end", reason: "error", costUsd: 0, detail: "broken" }]; }
     if (req.kind === "sleep") return [{ type: "text", text: "{}" }];
     brain.rest(req.wakeId, { note: `note ${++n}`, nextWakeAt: clock.now() + (opts.rest ?? 600) * MIN, deepNext: false });
     brain.setState("restChoseMinutes", `${req.wakeId}:1`);
@@ -49,7 +51,7 @@ function world(life: object | null, opts: { rest?: number; limits?: object; inbo
   const step = async () => { await life_.tick(); await life_.settled(); };
   const run = async (ms: number, every = 5 * MIN) => { for (let t = 0; t < ms; t += every) { clock.advance(every); await step(); } };
   const entries = () => fs.readdirSync(path.join(dir, "journal")).sort().flatMap((f) => fs.readFileSync(path.join(dir, "journal", f), "utf8").trim().split("\n").map((l) => JSON.parse(l)));
-  return { dir, clock, brain, requests, step, run, entries };
+  return { dir, clock, brain, requests, step, run, entries, failNext: () => { fail = true; } };
 }
 
 test("without a life record nothing about a lifespan is said", async () => {
@@ -101,4 +103,16 @@ test("when its end comes while it cannot wake for energy, it still gets its last
   assert.equal(w.requests.length, 1);
   assert.match(w.requests[0]!.prompt, /This is your last wake/);
   assert.ok(fs.existsSync(path.join(w.dir, "ended.json")));
+});
+
+test("a last wake that fails before its end does not end its life; the next wake is its last again", async () => {
+  const w = world({ lifeId: 5, bornAt: START - DAY + 30 * MIN, lifespanDays: 1, diesAt: START + 30 * MIN, mode: "with" }, { rest: 600 });
+  // the first wake reaches the end, so it is the last; it fails at once
+  w.failNext();
+  await w.step();
+  assert.match(w.requests[0]!.prompt, /This is your last wake/);
+  assert.equal(fs.existsSync(path.join(w.dir, "ended.json")), false);
+  await w.run(40 * MIN);
+  assert.ok(fs.existsSync(path.join(w.dir, "ended.json")));
+  assert.equal(w.requests.filter((r) => /This is your last wake/.test(r.prompt)).length, 2);
 });

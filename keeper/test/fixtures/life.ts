@@ -19,6 +19,7 @@ export function lifeWorld(opts: { setupDone?: boolean } = {}) {
   if (opts.setupDone !== false) writeSetup(keeperData, { setupDone: true, passwordChanged: false, choices: {} })
   const now = { t: T }
   const calls: string[] = []
+  const notes: string[] = []
   let running = false
   const e: LifeEnv = {
     dataDir, backupDir, creatureHome, keeperData, livesDir, clock: () => now.t,
@@ -32,8 +33,11 @@ export function lifeWorld(opts: { setupDone?: boolean } = {}) {
       creatureDir: (dir) => { mkdirSync(dir, { recursive: true }) },
       lockDown: (dir) => { calls.push(`lock ${dir}`) },
       claude: () => 'ok',
+      engineReady: () => true,
+      forgetJournal: () => { calls.push('forget-journal') },
+      note: (text) => { notes.push(text) },
     },
   }
-  return { root, e, now, calls, setRunning: (v: boolean) => { running = v } }
+  return { root, e, now, calls, notes, setRunning: (v: boolean) => { running = v } }
 }
 
