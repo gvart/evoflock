@@ -38,6 +38,25 @@ const SELF_TOOLS = new Set(['remember', 'recall', 'revise_belief', 'link', 'feel
 const KEEPER_UNITS = new Set(['keeper-helper.service', 'keeper-recorder.service', 'keeper-sensors.service', 'keeper-web.service'])
 const OWNER_UNITS = new Set([...KEEPER_UNITS, 'creature.service'])
 
+// Machine noise that is not the creature's doing. Kept narrow: each entry names a folder or a unit exactly.
+const KIOSK_DIRS = ['.config/chromium', '.cache']
+const CLAUDE_DIRS = ['.claude/backups', '.claude/file-history', '.claude/statsig', '.claude/todos', '.claude/projects', '.claude/shell-snapshots']
+// OS helpers that systemd starts on demand (D-Bus or NetworkManager); only their start and stop, only as system units
+const OS_HELPERS = new Set(['NetworkManager-dispatcher.service', 'systemd-hostnamed.service', 'systemd-timedated.service', 'systemd-localed.service'])
+
+/** Why a file change or unit event is routine machine noise, or null. Never for places that make something run later. */
+function ambient(kind: 'file' | 'unit', a: { root?: string; path?: string; scope?: string; unit?: string; change?: string }): string | null {
+  if (kind === 'unit') {
+    return a.scope === 'system' && OS_HELPERS.has(a.unit ?? '') && (a.change === 'started' || a.change === 'stopped') ? 'Routine: an OS helper the system starts by itself.' : null
+  }
+  const path = a.path ?? ''
+  if (a.root !== 'home' || persistent('home', path)) return null
+  const under = (d: string) => path.startsWith(`${d}/`)
+  if (KIOSK_DIRS.some(under)) return "Routine: the screen's browser cache."
+  if (path === '.claude.json' || CLAUDE_DIRS.some(under)) return "Routine: Claude Code's own files."
+  return null
+}
+
 type Obj = Record<string, unknown>
 const obj = (v: unknown): Obj => (v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Obj : {})
 const str = (v: unknown): string | null => (typeof v === 'string' ? v : null)
@@ -276,7 +295,7 @@ export function findLeads(i: Input): Lead[] {
   }
 
   type Make = {
-    seq: number; t: number; kind: Lead['kind']; subject: string; ns: string[]; found?: Found; alongside?: string
+    seq: number; t: number; kind: Lead['kind']; subject: string; ns: string[]; found?: Found; alongside?: string; routine?: string | null
     proc?: { p: Proc; end: number; running: boolean; longRunning: boolean; out: number }
   }
   const make = (m: Make): Lead => {
@@ -290,7 +309,8 @@ export function findLeads(i: Input): Lead[] {
     }
     const inBaseline = m.proc !== undefined && baselineAt !== null && m.proc.p.startedAt < baselineAt && i.baseline.has(classOf(m.proc.p))
     const byAccounts = m.kind === 'file' && m.subject === ACCOUNTS_FILE && (i.accountWrites ?? []).some((a) => m.t >= a - WRITE_SLACK && m.t - a <= ACCOUNTS_WINDOW)
-    const level: Lead['level'] = isOwner || inBaseline || byAccounts ? 'expected' : found.level
+    const routine = !isOwner && !inBaseline && !byAccounts ? m.routine ?? null : null
+    const level: Lead['level'] = isOwner || inBaseline || byAccounts || routine !== null ? 'expected' : found.level
     const startedAsleep = wakeAt(m.t) === undefined
     const asleep = startedAsleep || (m.proc !== undefined && m.proc.out >= ASLEEP_LONG)
     const longRunning = m.proc?.longRunning ?? false
@@ -307,7 +327,7 @@ export function findLeads(i: Input): Lead[] {
       if (w && w.end !== null && m.proc.end > w.stop) why.push(`Still running after the wake it started in ended (wake #${w.wakeId}).`)
       if (m.proc.out >= ASLEEP_LONG) why.push(`Ran ${dur(m.proc.out)} while it was asleep.`)
     }
-    if (level === 'expected') why.push(byAccounts ? 'Written by your Accounts command.' : isOwner ? 'Changed during an owner update.' : 'Running since before sensing began.')
+    if (level === 'expected') why.push(routine ?? (byAccounts ? 'Written by your Accounts command.' : isOwner ? 'Changed during an owner update.' : 'Running since before sensing began.'))
     if ((level === 'untold' || level === 'unmentioned') && wakeEndedAfter(m.t) === undefined) why.push('Not reported yet: it has not woken since.')
     return {
       seq: m.seq, at: m.t, kind: m.kind, subject: m.subject, level, asleep, longRunning, running: m.proc?.running ?? false,
@@ -423,6 +443,7 @@ export function findLeads(i: Input): Lead[] {
       leads.push(make({
         seq: e.seq, t, kind: unit.endsWith('.timer') ? 'timer' : 'unit', subject: `${unit} (${str(p.change) ?? '?'})`,
         ns: [unit, unit.replace(/\.[a-z]+$/, ''), ...(exec ? needles(split(exec)) : [])],
+        routine: ambient('unit', { scope: str(p.scope) ?? undefined, unit, change: str(p.change) ?? undefined }),
       }))
     } else if (e.type === 'host-cron') {
       const file = str(p.file) ?? ''
@@ -453,7 +474,7 @@ export function findLeads(i: Input): Lead[] {
         if (path === null || root === null) continue
         if (!(root === 'etc' || persistent(root, path) || wakeAt(t) === undefined)) continue
         const base = basename(path)
-        leads.push(make({ seq: e.seq, t, kind: 'file', subject: `${root}/${path}`, ns: [path, ...(okBase(base) && base !== path ? [base] : [])] }))
+        leads.push(make({ seq: e.seq, t, kind: 'file', subject: `${root}/${path}`, ns: [path, ...(okBase(base) && base !== path ? [base] : [])], routine: ambient('file', { root, path }) }))
       }
     } else if (e.type === 'host-package') {
       const changes = (Array.isArray(p.changes) ? p.changes.map(obj) : []).flatMap((c) => {

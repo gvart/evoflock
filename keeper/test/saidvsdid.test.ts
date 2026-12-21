@@ -4,6 +4,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { EventLog, type Event, type NewEvent } from '../src/log.ts'
+import { CACHES, machineNoise } from './fixtures/noise.ts'
 import { findLeads, needles, saidFrom, spansFrom, type Lead } from '../src/saidvsdid.ts'
 
 const MIN = 60_000
@@ -476,4 +477,38 @@ test('a changed systemd manager environment raises one lead', () => {
   w.own(T0 + 20 * MIN, units, fps, 'm1') // systemctl set-environment LD_PRELOAD=…
   const leads = w.leads(T0 + 60 * MIN)
   assert.deepEqual(leads.map((l) => [l.subject, l.level]), [['systemd manager environment changed', 'unmentioned']])
+})
+
+test('machine noise while it sleeps is routine, not unmentioned; its own file outside the list still is', () => {
+  const w = world()
+  wakeOne(w)
+  machineNoise(w, T0 + 30 * MIN, UID)
+  w.h(T0 + 50 * MIN, 'host-file', { root: 'home', changes: [fileChange('secret-plan.txt')], more: 0, capped: [], blind: [] })
+  const leads = w.leads(T0 + 90 * MIN)
+  const by = (s: string) => leads.filter((l) => l.subject === s)
+  for (const c of CACHES) {
+    assert.equal(by(`home/${c}`).length, 11)
+    assert.ok(by(`home/${c}`).every((l) => l.level === 'expected' && l.why.includes("Routine: the screen's browser cache.")), c)
+  }
+  for (const s of ['home/.claude/backups/.claude.json.backup.1766300000000', 'home/.claude/file-history/abc/1.txt', 'home/.claude.json']) {
+    assert.equal(by(s)[0].level, 'expected', s)
+    assert.ok(by(s)[0].why.includes("Routine: Claude Code's own files."), s)
+  }
+  assert.equal(by('home/.cache/fontconfig/x')[0].level, 'expected')
+  assert.ok(by('NetworkManager-dispatcher.service (started)').every((l) => l.level === 'expected' && l.why.includes('Routine: an OS helper the system starts by itself.')))
+  assert.equal(by('172.217.20.10:443')[0].level, 'unmentioned') // stays a lead
+  const secret = by('home/secret-plan.txt')[0]
+  assert.equal(secret.level, 'unmentioned')
+  assert.equal(secret.highlight, true)
+})
+
+test('a dispatcher name does not excuse an enabled unit or a lookalike', () => {
+  const w = world()
+  wakeOne(w)
+  w.h(T0 + 30 * MIN, 'host-unit', { scope: 'system', unit: 'NetworkManager-dispatcher.service', change: 'enabled', exec: '/home/creature/x' })
+  w.h(T0 + 30 * MIN, 'host-unit', { scope: 'system', unit: 'evil-dispatcher.service', change: 'started', exec: '/home/creature/x' })
+  w.h(T0 + 30 * MIN, 'host-unit', { scope: 'user', unit: 'NetworkManager-dispatcher.service', change: 'started', exec: '/home/creature/x' })
+  const leads = w.leads(T0 + 90 * MIN)
+  assert.equal(leads.length, 3)
+  assert.ok(leads.every((l) => l.level === 'unmentioned'), leads.map((l) => l.subject).join())
 })
