@@ -88,8 +88,10 @@ export function drawSwitcher(id = getScope(), place = 'now') {
     const tx = el('span', 'sw-t')
     const badge = hostBadge(c)
     const sub = el('span', 'sw-s')
-    if (badge) sub.append(badge, isOff(c) ? el('br') : ' · ')
-    sub.append(isOff(c) ? el('span', 'warn-t', '⚠\u00a0can’t be reached') : stateWord(c, n).replace(/ (\d\d:\d\d)$/, '\u00a0$1').replace('wakes ', 'wakes\u00a0'))
+    // the rail has room for one short line: the state, then where it lives; the time is in the label and on Now
+    const word = wide ? stateWord(c, n).replace(/ · wakes .*$/, '') : stateWord(c, n)
+    if (isOff(c)) sub.append(el('span', 'warn-t', '⚠\u00a0can’t be reached'))
+    else { sub.append(word); if (badge) sub.append(' · ', badge) }
     tx.append(el('b', '', nameOf(c)), sub)
     a.append(crt('crt-mini', lookOf(c, n)), tx)
     a.setAttribute('aria-label', `${nameOf(c)}${badge ? ` on ${hostOf(c).name}` : ''}, ${isOff(c) ? 'can’t be reached, ' : ''}${stateWord(c, n)}`)

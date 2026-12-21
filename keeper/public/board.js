@@ -172,12 +172,14 @@ function drawGraph() {
     const g = mk('g', { class: 'so-node', 'data-creature': c.id })
     const circle = mk('circle', { cx: p.x.toFixed(1), cy: p.y.toFixed(1), r: rOf(c.id).toFixed(1) })
     const k = count.get(c.id) ?? 0
-    const label = mk('text', { x: p.x.toFixed(1), y: (p.y < 300 ? p.y - rOf(c.id) - 10 : p.y + rOf(c.id) + 8 + 15 * fs).toFixed(1), class: 'so-node-t' })
+    const label = mk('text', { x: p.x.toFixed(1), y: (p.y + rOf(c.id) + 8 + 15 * fs).toFixed(1), class: 'so-node-t' })
     label.style.setProperty('font-size', `${(15 * fs).toFixed(1)}px`)
     // side nodes read inward, so their names never run off the card
-    if (p.x < 200) { label.setAttribute('x', (p.x - rOf(c.id)).toFixed(1)); label.style.setProperty('text-anchor', 'start') }
-    if (p.x > 400) { label.setAttribute('x', (p.x + rOf(c.id)).toFixed(1)); label.style.setProperty('text-anchor', 'end') }
-    label.textContent = `${c.name ?? 'a newcomer'} · ${k} post${k === 1 ? '' : 's'}`
+    label.setAttribute('x', Math.min(Math.max(p.x, 110), 490).toFixed(1))
+    // name, then the count on its own line: short enough not to run into a neighbour at phone width
+    const nm = mk('tspan'); nm.textContent = c.name ?? 'a newcomer'
+    const ct = mk('tspan', { x: label.getAttribute('x'), dy: (17 * fs).toFixed(1), class: 'so-node-c' }); ct.textContent = `${k} post${k === 1 ? '' : 's'}`
+    label.append(nm, ct)
     g.append(circle, label)
     svg.append(g)
     const face = crt('crt-mini', lookOf(c, lastNowOf(c.id)))

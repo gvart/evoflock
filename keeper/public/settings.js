@@ -274,6 +274,7 @@ function nowLine() {
   const line = $('chart-now')
   line.hidden = !t
   if (t) line.style.setProperty('left', `${(minOfDay(t) / DAY_MIN) * 100}%`)
+  line.classList.toggle('is-late', !!t && minOfDay(t) / DAY_MIN > 0.85) // its label reads leftwards, inside the chart
 }
 
 function draw() {

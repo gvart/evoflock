@@ -1408,3 +1408,10 @@ select { -webkit-appearance: none; appearance: none; min-height: 48px; padding: 
   .pf-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .pf-grid .pf-form { grid-column: span 2; }
 }
+/* design pass 2, round 2 */
+.so-node-t { paint-order: stroke; stroke: var(--surface); stroke-width: 6px; stroke-linejoin: round; }
+.pf-1, .pf-2 { --pf: var(--acc-muted); }
+.pf-3 { --pf: color-mix(in srgb, var(--acc) 55%, var(--acc-muted)); }
+.pf-4 { --pf: var(--acc); --pf-h: 60%; } .pf-3 { --pf-h: 54%; } .pf-2 { --pf-h: 46%; } .pf-1 { --pf-h: 40%; } .pf-asleep { --pf-h: 30%; }
+.so-node-c { font-weight: 400; fill: var(--t2); }
+.chart-now b { font-size: 14px; } .chart-now.is-late b { left: auto; right: 8px; }
