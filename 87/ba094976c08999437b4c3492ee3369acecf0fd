@@ -1,0 +1,38 @@
+keeper/src/sensors.ts
+  s_4b96431d52a7fa::t_4576035d54a7b7 274-275,277-285,374
+  s_4b96431d52a7fa::t_7c34c5459ed6ad 214
+deploy/update-engine.sh
+  s_4b96431d52a7fa::t_5d64dea69c5f31 54-63
+keeper/src/saidvsdid.ts
+  s_4b96431d52a7fa::t_476b5593992521 71-72,506-509
+  s_4b96431d52a7fa::t_b13baad68d0177 61-70,77,502-503,505,510-512,541
+keeper/test/sensors.test.ts
+  s_4b96431d52a7fa::t_4576035d54a7b7 319,519,529
+keeper/test/deploy-notes.test.ts
+  s_4b96431d52a7fa::t_93c1640ff9d64c 12
+  s_4b96431d52a7fa::t_0916e576f6ee76 1-11,13-16
+deploy/upgrade-host.sh
+  s_4b96431d52a7fa::t_5d64dea69c5f31 19-23
+keeper/test/saidvsdid.test.ts
+  s_4b96431d52a7fa::t_7ed71b9941aa67 593,595
+  s_4b96431d52a7fa::t_476b5593992521 604-605,620,624
+  s_4b96431d52a7fa::t_32aa6e44f94e2a 588-592,594,596-603,606-619,621-623,625
+deploy/update-keeper.sh
+  s_4b96431d52a7fa::t_5d64dea69c5f31 16-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "87ba094976c08999437b4c3492ee3369acecf0fd",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Vladlen Gladis <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
