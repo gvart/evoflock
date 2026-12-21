@@ -7,7 +7,7 @@ import { accountNames, accountSecrets } from "../src/accounts.ts";
 import { lifeSection } from "../src/context.ts";
 
 const noAccountsLine = (f: string) =>
-  !lifeSection({ faceCustom: false, faceFallbackAt: null, engine: { version: null, startedAt: 0, cause: "other" }, rolledBackAt: null, accounts: accountNames(f), previousWakeAt: null }).includes("Accounts");
+  !lifeSection({ faceOwn: false, faceFallbackAt: null, accountsFile: "~/accounts.json", engine: { version: null, startedAt: 0, cause: "other" }, rolledBackAt: null, accounts: accountNames(f), previousWakeAt: null }).includes("Accounts");
 
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "accounts-")), "accounts.json");
 

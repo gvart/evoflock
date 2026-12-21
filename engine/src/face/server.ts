@@ -30,7 +30,7 @@ const INITIAL: FaceState = {
 export function startFace(
   port: number,
   opts: { dir?: string; clock?: Clock; onFallback?(at: number): void } = {},
-): { update(s: FaceState): void; close(): Promise<void>; check(): void; ready: Promise<void> } {
+): { update(s: FaceState): void; close(): Promise<void>; check(): void; servingOwn(): boolean; ready: Promise<void> } {
   const own = opts.dir ? faceChooser({ dir: opts.dir, clock: opts.clock ?? systemClock, onFallback: opts.onFallback ?? (() => {}) }) : null;
   let state: FaceState = INITIAL;
   const clients = new Set<http.ServerResponse>();
@@ -79,6 +79,7 @@ export function startFace(
       for (const c of clients) send(c);
     },
     check: () => own?.check(),
+    servingOwn: () => own?.servingOwn() ?? false,
     ready,
     close() {
       clearInterval(ping);

@@ -154,6 +154,22 @@ test("changing index.html after a fallback serves it again with a fresh five min
   assert.equal(calls.length, 2);
 });
 
+test("servingOwn is true only while its own face is what / serves", () => {
+  const { dir } = tmp();
+  const file = path.join(dir, "index.html");
+  const clock = fakeClock(0);
+  const c = faceChooser({ dir, clock, onFallback() {} });
+  assert.equal(c.servingOwn(), false, "no file");
+  fs.writeFileSync(file, "<p>mine</p>");
+  fs.utimesSync(file, 1000, 1000);
+  assert.equal(c.servingOwn(), true);
+  clock.advance(FALLBACK_MS);
+  c.check();
+  assert.equal(c.servingOwn(), false, "after a fallback");
+  fs.utimesSync(file, 2000, 2000);
+  assert.equal(c.servingOwn(), true, "changed again");
+});
+
 test("the default face never falls back", () => {
   const { dir } = tmp();
   const clock = fakeClock(0);

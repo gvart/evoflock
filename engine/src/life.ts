@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { MINIMAL_NOTE } from "./brain.ts";
 import type { Brain, Wake } from "./brain.ts";
@@ -37,7 +38,7 @@ type End = Extract<ModelEvent, { type: "end" }>;
 type AbortWhy = "limit" | "pause" | "stop";
 type Dreaming = { material: Material; energy: number; text: string[] };
 type SleepStatus = "applied" | "invalid" | "failed" | "skipped";
-type Running = { sleep: Dreaming | null; id: number; startedAt: number; ctrl: AbortController; why: AbortWhy | null; abortedAt: number; abandoned: boolean; events: number; spoke: boolean; done: Promise<void> };
+type Running = { sleep: Dreaming | null; id: number; startedAt: number; ctrl: AbortController; why: AbortWhy | null; abortedAt: number; abandoned: boolean; events: number; spoke: boolean; done: Promise<void>; restart?: boolean };
 
 export type LifeDeps = {
   brain: Brain;
@@ -49,6 +50,7 @@ export type LifeDeps = {
   onState(s: FaceState): void;
   onWakeEnd?(w: Wake): void;
   onRestart?(): void;
+  faceOwn?(): boolean; // its own face is what the face server serves right now
   engine?: { version: string | null; startedAt: number };
   secrets?: () => string[];
 };
@@ -79,12 +81,10 @@ function readAt(file: string): number | null {
   }
 }
 
-function isFile(file: string): boolean {
-  try {
-    return fs.statSync(file).isFile();
-  } catch {
-    return false;
-  }
+// a path in the home folder, written with ~ as the prompt says it
+function tilde(file: string): string {
+  const home = os.homedir();
+  return file === home || file.startsWith(home + path.sep) ? "~" + file.slice(home.length) : file;
 }
 
 function readText(file: string): string | null {
@@ -124,7 +124,9 @@ export class Life {
     // a start the last wake asked for; the request is used up here so it can never fire twice
     // only a restart this engine itself made, moments ago, counts as asked
     const mark = brain.state("restarting");
-    if (mark && Math.abs(now - Number(mark)) <= RESTART_FRESH_MS) this.started.cause = "asked";
+    // a rollback since the mark means this start ran other code than the one asked for
+    const rolledBack = readAt(path.join(this.d.config().dataDir, "control", "rollback.json"));
+    if (mark && Math.abs(now - Number(mark)) <= RESTART_FRESH_MS && !(rolledBack !== null && rolledBack > Number(mark))) this.started.cause = "asked";
     if (mark) brain.setState("restarting", "");
     if (brain.state("restartAsked")) brain.setState("restartAsked", "");
     journal.write("engine-start", null, { version: this.started.version, cause: this.started.cause });
@@ -267,11 +269,12 @@ export class Life {
     const { brain } = this.d;
     const fallback = brain.state("faceFallbackAt");
     return {
-      faceCustom: isFile(path.join(c.faceDir, "index.html")),
+      faceOwn: this.d.faceOwn?.() ?? false,
       faceFallbackAt: fallback ? num(fallback) : null,
       engine: this.started,
       rolledBackAt: readAt(path.join(ctl, "rollback.json")),
       accounts: accountNames(c.accountsFile),
+      accountsFile: tilde(c.accountsFile),
       previousWakeAt: brain.lastWakes(2, "wake").find((x) => x.id !== wakeId)?.startedAt ?? null,
     };
   }
@@ -440,6 +443,8 @@ export class Life {
     } finally {
       if (this.running === r) this.running = null;
     }
+    // only once nothing is running, so the stop it leads to aborts no wake
+    if (r.restart) this.d.onRestart?.();
   }
 
   // never throws: a failure while closing a wake is journaled and the wake closed as 'error'
@@ -502,7 +507,7 @@ export class Life {
     // only a wake that ended well restarts, and only once its results are kept
     if (asked === String(r.id) && status === "rested" && this.d.onRestart) {
       brain.setState("restarting", String(now)); // read by the next start, so it knows why it started
-      this.d.onRestart();
+      r.restart = true;
     }
   }
 

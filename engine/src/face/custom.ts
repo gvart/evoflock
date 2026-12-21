@@ -81,6 +81,10 @@ export function faceChooser(o: { dir: string; clock: Clock; onFallback(at: numbe
   };
 
   return {
+    // its own face is what / serves right now: index.html exists and has not fallen back
+    servingOwn(): boolean {
+      return refresh();
+    },
     page(): FaceChoice {
       return refresh() ? { kind: "custom", file: index } : { kind: "default" };
     },

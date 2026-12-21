@@ -953,6 +953,28 @@ test("a rested wake that asked for restart calls onRestart after onWakeEnd", asy
   assert.equal(s.brain.state("restartAsked"), "");
 });
 
+test("a restart that stops the engine writes no wake-abort line for the wake that ended", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const stopped: Promise<void>[] = [];
+  const s = (h.s = setup([(r) => asksRestart(h.s!.brain, h.s!.clock)(r)], undefined, undefined, () => void stopped.push(h.s!.life.stop())));
+  await s.step();
+  await Promise.all(stopped);
+  assert.equal(stopped.length, 1);
+  assert.equal(s.brain.lastWakes(1)[0]!.status, "rested");
+  assert.deepEqual(s.entries().filter((e) => e.type === "wake-abort"), []);
+});
+
+test("a rollback after the restart mark means the start was not the one asked for", async () => {
+  const s = setup([]);
+  s.brain.setState("restarting", String(START - 2 * MIN));
+  fs.mkdirSync(s.ctl(), { recursive: true });
+  fs.writeFileSync(s.ctl("rollback.json"), JSON.stringify({ at: START - MIN, branch: "broken-x" }));
+  const a = s.newLife({ version: "abc1234", startedAt: START });
+  a.recover();
+  assert.equal(a.engineStart().cause, "other");
+  assert.equal(s.brain.state("restarting"), "");
+});
+
 test("restart is ignored unless the wake that asked ends rested", async () => {
   let restarts = 0;
   const h: { s?: ReturnType<typeof setup> } = {};

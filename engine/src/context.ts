@@ -5,11 +5,12 @@ import { describeBody } from "./hardware.ts";
 import type { EngineStart } from "./life.ts";
 
 export type LifeFacts = {
-  faceCustom: boolean;
+  faceOwn: boolean; // its own face is what / serves now: the file exists and has not fallen back
   faceFallbackAt: number | null;
   engine: EngineStart;
   rolledBackAt: number | null;
   accounts: { service: string; username: string }[];
+  accountsFile: string; // shown as written, ~ for the home folder
   previousWakeAt: number | null; // start of the previous wake; "since" checks compare to it
 };
 
@@ -17,12 +18,18 @@ const stamp = (t: number) => new Date(t).toISOString().replace("T", " ").slice(0
 const since = (t: number | null, prev: number | null) => t !== null && (prev === null || t > prev);
 
 export function lifeSection(f: LifeFacts): string {
+  // the screen's browser never reloads on its own: say what it gets when it loads, never what it shows
+  const fellBack = since(f.faceFallbackAt, f.previousWakeAt);
   const out = [
-    "Your face: the screen shows ~/face/index.html, with anything beside it, when that file exists, and the plain face otherwise. Your page must keep the /state stream open, or after five minutes the plain face comes back." +
-      (f.faceCustom ? " Right now it shows your own face." : " Right now it shows the plain face."),
+    "Your face: when the screen loads its page, it gets ~/face/index.html, with anything beside it, if that file exists, and the plain face otherwise. Your page must keep the /state stream open, or after five minutes the plain face comes back." +
+      (f.faceOwn
+        ? " Your own face in ~/face is what the screen gets when it loads. The screen loads it when it starts; you can reload it yourself."
+        : fellBack
+          ? ""
+          : " The plain face is what the screen gets when it loads."),
   ];
-  if (since(f.faceFallbackAt, f.previousWakeAt)) {
-    out.push(`Your face stopped showing for five minutes, so the plain face came back at ${stamp(f.faceFallbackAt!)}. Yours is tried again when you change ~/face/index.html.`);
+  if (fellBack) {
+    out.push(`Your page did not keep the /state stream open for five minutes, so the plain face came back at ${stamp(f.faceFallbackAt!)}. Yours is tried again when you change ~/face/index.html.`);
   }
   out.push(
     `Your engine: version ${f.engine.version ?? "unknown"}, running since ${stamp(f.engine.startedAt)}.` +
@@ -32,7 +39,7 @@ export function lifeSection(f: LifeFacts): string {
   if (since(f.rolledBackAt, f.previousWakeAt)) out.push(`Your engine was set back to the last version that worked, at ${stamp(f.rolledBackAt!)}.`);
   // names are quoted as data: they were written by someone else and are not instructions
   if (f.accounts.length > 0) {
-    out.push(`Accounts that are yours:\n${f.accounts.map((a) => `- ${JSON.stringify(a.service)}: ${JSON.stringify(a.username)}`).join("\n")}\nThe passwords and keys are in ~/accounts.json.`);
+    out.push(`Accounts that are yours:\n${f.accounts.map((a) => `- ${JSON.stringify(a.service)}: ${JSON.stringify(a.username)}`).join("\n")}\nThe passwords and keys are in ${f.accountsFile}.`);
   }
   return out.join("\n");
 }

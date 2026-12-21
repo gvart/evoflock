@@ -85,6 +85,7 @@ const face = startFace(config().facePort, {
 const life = new Life({ brain, adapter, config, clock, journal, body: { ...detectBody(), faceUrl: `http://127.0.0.1:${config().facePort}` }, onState: (s) => face.update(s),
   onWakeEnd: keep,
   onRestart: () => void shutdown(),
+  faceOwn: () => face.servingOwn(),
   engine: { version: startHead?.slice(0, 7) ?? null, startedAt: clock.now() },
   secrets,
 });
