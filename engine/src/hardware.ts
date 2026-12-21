@@ -42,9 +42,16 @@ export function detectBody(
   list: (dir: string) => string[] = defaultList,
   diskFreeMb: () => number = defaultDiskFreeMb,
   env: Record<string, string | undefined> = process.env,
+  parallelism: () => number = os.availableParallelism,
 ): Body {
   const mem = /^MemTotal:\s+(\d+)\s*kB/m.exec(read("/proc/meminfo") ?? "");
-  const memoryMb = mem ? Math.floor(Number(mem[1]) / 1024) : 0;
+  let memoryMb = mem ? Math.floor(Number(mem[1]) / 1024) : 0;
+  // a limit on the memory and processors it may use, when one is set lower than the machine has
+  const memMax = Number((read("/sys/fs/cgroup/memory.max") ?? "").trim());
+  if (Number.isFinite(memMax) && memMax > 0) memoryMb = memoryMb > 0 ? Math.min(memoryMb, Math.floor(memMax / 1024 / 1024)) : Math.floor(memMax / 1024 / 1024);
+  let cpus = parallelism();
+  const [quota, period] = (read("/sys/fs/cgroup/cpu.max") ?? "").trim().split(/\s+/).map(Number);
+  if (Number.isFinite(quota) && Number.isFinite(period) && quota! > 0 && period! > 0) cpus = Math.max(1, Math.min(cpus, Math.ceil(quota! / period!)));
 
   const screens: Body["screens"] = [];
   for (const entry of list("/sys/class/drm")) {
@@ -65,7 +72,7 @@ export function detectBody(
   return {
     memoryMb,
     diskFreeMb: diskFreeMb(),
-    cpus: os.availableParallelism(),
+    cpus,
     screens,
     touch,
     audioOut: pcm.some((l) => /playback/i.test(l)),

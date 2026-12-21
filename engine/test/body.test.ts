@@ -63,3 +63,14 @@ test("reports a desktop session from the environment, and the face page when giv
   assert.match(text, /http:\/\/127\.0\.0\.1:7070/);
   assert.doesNotMatch(describeBody(none), /desktop|face/i);
 });
+
+test("memory and processors are the ones it may use, when a limit is set lower than the machine's", () => {
+  const limited: Record<string, string> = { "/proc/meminfo": "MemTotal:       8000000 kB\n", "/sys/fs/cgroup/memory.max": "2147483648\n", "/sys/fs/cgroup/cpu.max": "200000 100000\n" };
+  const b = detectBody((p) => limited[p] ?? null, () => [], () => 0, {}, () => 4);
+  assert.equal(b.memoryMb, 2048);
+  assert.equal(b.cpus, 2);
+  const open: Record<string, string> = { "/proc/meminfo": "MemTotal:       8000000 kB\n", "/sys/fs/cgroup/memory.max": "max\n", "/sys/fs/cgroup/cpu.max": "max 100000\n" };
+  const c = detectBody((p) => open[p] ?? null, () => [], () => 0, {}, () => 4);
+  assert.equal(c.memoryMb, 7812);
+  assert.equal(c.cpus, 4);
+});

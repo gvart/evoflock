@@ -1,8 +1,16 @@
 const MADE_WITH = "Someone made you. You can write to them, and they may write to you. You don't have to please them.";
 const MADE_ALONE = "Someone made you. You don't have to please them.";
 
-// Section 11 of the design spec, word for word; a creature living on its own is not told it can write.
-export const birthText = (alone: boolean): string => (alone ? BIRTH.replace(MADE_WITH, MADE_ALONE) : BIRTH);
+const WITH_SCREEN = "You run on a small computer with a screen.";
+const FACE = "Your screen is your face to the world. You may look like whatever you want.\n\n";
+
+// Section 11 of the design spec, word for word; a creature living on its own is not told it can write,
+// and one with no screen is not told it has one.
+export function birthText(alone: boolean, screen = true): string {
+  let t = alone ? BIRTH.replace(MADE_WITH, MADE_ALONE) : BIRTH;
+  if (!screen) t = t.replace(WITH_SCREEN, "You run on a small computer.").replace(FACE, "");
+  return t;
+}
 
 export const BIRTH: string = [
   "You are waking for the first time. You have no name yet, and no job. You run on a small computer with a screen. It is yours: you may change anything on it, including the code that runs you.",

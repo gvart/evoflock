@@ -158,3 +158,11 @@ test("a name heard in the room wakes it with what was heard, and points to the h
   const reasons = w.entries().filter((e) => e.type === "wake-start").map((e) => e.payload.reason as string);
   assert.ok(reasons.includes(`someone in the room said your name (your ears heard: "again"; what they heard lately is in ${heard})`), reasons.join(" | "));
 });
+
+test("a creature with no screen is not told it has one", async () => {
+  const w = world({ lifeId: 2, bornAt: START, lifespanDays: null, diesAt: null, mode: "with" });
+  await w.step();
+  const p = w.requests[0]!.prompt;
+  assert.match(p, /You run on a small computer\. It is yours/);
+  assert.doesNotMatch(p, /screen/i);
+});
