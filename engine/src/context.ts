@@ -20,6 +20,20 @@ export function duration(ms: number): string {
   return `${Math.round(h / 24)} days`;
 }
 
+// what a sleep left behind, told to the wake after it
+function afterSleep(brain: Brain, sleepId: number): string | null {
+  const s = brain.sleepSummary(sleepId);
+  if (!s) return null;
+  if (s.status === "skipped") return "You were low on energy, so you slept without dreaming. Some unused memories faded.";
+  if (s.status !== "applied") return "You slept, but your dreaming didn't settle into anything this time. Only unused memories faded.";
+  const lines = [
+    `While you slept, things settled. ${s.created.length} new belief(s), ${s.revised.length} changed, ${s.merged} memories folded together, ${s.archivedNodes} unused memories faded and were put away.`,
+  ];
+  if (s.selfRewritten) lines.push("You also rewrote how you describe yourself.");
+  for (const b of [...s.created, ...s.revised].slice(0, 3)) lines.push(`- [${b.id}] ${b.text}`);
+  return lines.join("\n");
+}
+
 export function buildPrompt(i: {
   brain: Brain;
   body: Body;
@@ -29,6 +43,7 @@ export function buildPrompt(i: {
   asleepMs: number;
   interrupted: boolean;
   notice: string | null;
+  wakeId: number;
 }): string {
   const { brain } = i;
   const head: string[] = [];
@@ -40,7 +55,12 @@ export function buildPrompt(i: {
   head.push(`Energy: ${i.energy} of 100.`);
   const m = brain.mood();
   head.push(`Mood: ${m.word} (valence ${m.valence.toFixed(2)}, arousal ${m.arousal.toFixed(2)})${m.cause ? `, because ${m.cause}` : ""}.`);
-  const last = brain.lastWakes(2).find((w) => w.status !== "running" && w.note);
+  const prev = brain.lastWakes(2).find((w) => w.id !== i.wakeId);
+  if (prev?.kind === "sleep") {
+    const settled = afterSleep(brain, prev.id);
+    if (settled) head.push(settled);
+  }
+  const last = brain.lastWakes(3, "wake").filter((w) => w.id !== i.wakeId).slice(0, 2).find((w) => w.status !== "running" && w.note);
   if (last?.note) head.push(`Your last note to yourself:\n${last.note}`);
   // messages come before the sections that can grow
   const unread = brain.unread();
@@ -51,7 +71,7 @@ export function buildPrompt(i: {
   if (goals.length > 0) head.push(`Your active goals:\n${cap(goals.map((g) => `- [${g.id}] ${g.text} (because ${g.reason})${g.notes ? `\n  notes: ${g.notes}` : ""}`).join("\n"))}`);
 
   const cue = [last?.note && last.note !== MINIMAL_NOTE ? last.note : "", ...goals.map((g) => g.text), ...unread.map((u) => u.text)].join(" ");
-  const mems = cue.trim() ? brain.recall(cue, { limit: MAX_MEMORIES }) : [];
+  const mems = cue.trim() ? brain.recall(cue, { limit: MAX_MEMORIES, wakeId: i.wakeId }) : [];
   const build = (n: number) => {
     const parts = [...head];
     if (n > 0) parts.push(`Things you remember:\n${mems.slice(0, n).map((x) => `- [${x.id}, ${x.kind}] ${x.text}`).join("\n")}`);

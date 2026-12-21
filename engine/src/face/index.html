@@ -8,13 +8,15 @@
   html, body { margin: 0; height: 100%; overflow: hidden; background: #05060a; color: #cfd6e6; }
   body { font-family: "Iowan Old Style", Georgia, "Times New Roman", serif; }
   canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
-  #status, #doing, #saying { position: fixed; left: 0; right: 0; text-align: center; margin: 0; padding: 0 6vw; box-sizing: border-box; pointer-events: none; }
+  #status, #doing, #saying, #dream { position: fixed; left: 0; right: 0; text-align: center; margin: 0; padding: 0 6vw; box-sizing: border-box; pointer-events: none; }
   #status { top: 6vh; font-size: clamp(14px, 2.4vmin, 28px); letter-spacing: .3em; text-transform: lowercase; opacity: .7; }
   #doing { top: 6vh; font-size: clamp(11px, 1.6vmin, 18px); letter-spacing: .2em; opacity: .28; }
   #status:not(:empty) ~ #doing { display: none; }
   #saying { bottom: 7vh; font-size: clamp(16px, 3.4vmin, 40px); line-height: 1.35; font-style: italic; opacity: 0; transition: opacity 1.6s ease; max-height: 30vh; overflow: hidden; }
   #saying.on { opacity: .92; }
-  @media (prefers-reduced-motion: reduce) { #saying { transition: none; } }
+  #dream { top: 72vh; font-size: clamp(11px, 1.7vmin, 20px); font-style: italic; letter-spacing: .05em; opacity: 0; transition: opacity 1.8s ease; }
+  #dream.on { opacity: .3; }
+  @media (prefers-reduced-motion: reduce) { #saying, #dream { transition: none; } }
 </style>
 </head>
 <body data-activity="asleep">
@@ -22,11 +24,12 @@
 <p id="status"></p>
 <p id="doing"></p>
 <p id="saying"></p>
+<p id="dream"></p>
 <script>
 (() => {
   "use strict";
   const body = document.body, cv = document.getElementById("c"), ctx = cv.getContext("2d");
-  const statusEl = document.getElementById("status"), doingEl = document.getElementById("doing"), sayingEl = document.getElementById("saying");
+  const statusEl = document.getElementById("status"), doingEl = document.getElementById("doing"), sayingEl = document.getElementById("saying"), dreamEl = document.getElementById("dream");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
   const lerp = (a, b, t) => a + (b - a) * t;
@@ -35,6 +38,26 @@
   const target = { hue: 215, sat: 0.0, light: 0.3, speed: 0.15, size: 0.8, flicker: 0, breath: 1 };
   const cur = { ...target };
   let activity = "asleep", sayTimer = 0, sayText = "";
+
+  // dreaming: one memory fragment at a time, fading in and out every 6 s
+  const DREAM_MS = 6000;
+  let dreams = [], dreamKey = "", dreamAt = 0, dreamTimer = 0, dreamHide = 0;
+  function showDream() {
+    clearTimeout(dreamHide);
+    if (!dreams.length) { dreamEl.classList.remove("on"); dreamHide = setTimeout(() => { dreamEl.textContent = ""; }, 1900); return; }
+    dreamEl.textContent = dreams[dreamAt % dreams.length];
+    requestAnimationFrame(() => dreamEl.classList.add("on"));
+    dreamHide = setTimeout(() => dreamEl.classList.remove("on"), DREAM_MS - 2000);
+    dreamAt++;
+  }
+  function setDreams(list) {
+    const key = JSON.stringify(list);
+    if (key === dreamKey) return;
+    dreamKey = key; dreams = list; dreamAt = 0;
+    clearInterval(dreamTimer);
+    showDream();
+    if (dreams.length) dreamTimer = setInterval(showDream, DREAM_MS);
+  }
 
   function apply(s) {
     activity = s.activity;
@@ -52,6 +75,7 @@
     if (s.activity === "cant-think") { target.sat = 0.04; target.light = 0.3; target.speed = 0.05; target.flicker = 1; target.size = 0.75; }
     statusEl.textContent = s.activity === "cant-think" ? "can't think" : "";
     doingEl.textContent = s.activity === "awake" ? s.doing || "" : "";
+    setDreams(s.activity === "asleep" && Array.isArray(s.dreams) ? s.dreams.filter((d) => typeof d === "string") : []);
     const text = s.saying || "";
     if (text !== sayText) {
       sayText = text;

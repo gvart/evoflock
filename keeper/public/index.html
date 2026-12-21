@@ -27,6 +27,8 @@
   <nav class="tabs" role="tablist">
     <button role="tab" data-tab="now" aria-selected="true">Now</button>
     <button role="tab" data-tab="timeline" aria-selected="false">Timeline</button>
+    <button role="tab" data-tab="brain" aria-selected="false">Brain</button>
+    <button role="tab" data-tab="self" aria-selected="false">Self</button>
     <button role="tab" data-tab="talk" aria-selected="false">Talk</button>
     <button role="tab" data-tab="controls" aria-selected="false">Controls</button>
   </nav>
@@ -57,6 +59,30 @@
       <p id="detail-note" class="quote"></p>
       <ol id="stream" class="stream"></ol>
     </div>
+  </section>
+
+  <section id="tab-brain" class="view" role="tabpanel" hidden>
+    <div class="brain-controls">
+      <label for="brain-q" class="sr">Search memories</label>
+      <input id="brain-q" type="search" placeholder="Search memories" autocomplete="off">
+      <label for="brain-at">As it was: <span id="brain-at-label"></span></label>
+      <input id="brain-at" type="range" min="0" max="0" step="1">
+    </div>
+    <p id="graph-note" class="note"></p>
+    <svg id="graph" class="graph" viewBox="0 0 600 400" width="100%" role="img" aria-label="Memory graph"></svg>
+    <p class="note legend"><i class="dot k-episode"></i>episode <i class="dot k-belief"></i>belief <i class="dot hollow"></i>archived</p>
+    <article id="node-detail" class="card" hidden></article>
+    <ol id="origin" class="origin" hidden></ol>
+    <h2>Shown memories</h2>
+    <div id="brain-list" class="brain-list"></div>
+  </section>
+
+  <section id="tab-self" class="view" role="tabpanel" hidden>
+    <p id="self-note" class="note"></p>
+    <article class="card"><h2>Identity</h2><ol id="identity" class="plain-list"></ol></article>
+    <article class="card"><h2>Beliefs</h2><ol id="beliefs" class="plain-list"></ol></article>
+    <article class="card"><h2>Goals</h2><ol id="goals" class="plain-list"></ol></article>
+    <article class="card"><h2>Mood</h2><div id="mood-history"></div></article>
   </section>
 
   <section id="tab-talk" class="view" role="tabpanel" hidden>

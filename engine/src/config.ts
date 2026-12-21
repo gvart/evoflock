@@ -16,14 +16,38 @@ export type Config = {
   utilizationScale: 1 | 100 | null;
   weeklyBudgetUsd: number;
   models: { routine: string; deep: string };
+  nodeHalfLifeMs: number;
+  linkHalfLifeMs: number;
+  archiveStrength: number;
+  archiveWeight: number;
+  restoreMatch: number;
+  sleepAfterMs: number;
+  sleepLowEnergyAfterMs: number;
+  sleepLatestMs: number;
+  sleepMs: number;
+  sleepLowEnergyMs: number;
+  lowEnergy: number;
+  nightStartHour: number;
+  nightEndHour: number;
+  timeZone: string | null;
 };
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
 
 const isNum = (v: unknown, lo: number, hi: number): v is number =>
   typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi;
 const isStr = (v: unknown): v is string => typeof v === "string" && v.length > 0;
+
+function validZone(z: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: z });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function readJson(file: string): Record<string, unknown> {
   try {
@@ -49,6 +73,20 @@ export function loadConfig(dataDir: string, _env: NodeJS.ProcessEnv): Config {
     utilizationScale: null,
     weeklyBudgetUsd: 20,
     models: { routine: "sonnet", deep: "opus" },
+    nodeHalfLifeMs: 10 * DAY,
+    linkHalfLifeMs: 10 * DAY,
+    archiveStrength: 0.1,
+    archiveWeight: 0.05,
+    restoreMatch: 0.75,
+    sleepAfterMs: 20 * HOUR,
+    sleepLowEnergyAfterMs: 14 * HOUR,
+    sleepLatestMs: 28 * HOUR,
+    sleepMs: 6 * HOUR,
+    sleepLowEnergyMs: 9 * HOUR,
+    lowEnergy: 20,
+    nightStartHour: 22,
+    nightEndHour: 6,
+    timeZone: null,
   };
   // later layers override earlier ones; each field is validated on its own
   // fiveHourReserve / weeklyReserve are USE thresholds: no wake when total use exceeds them
@@ -66,6 +104,17 @@ export function loadConfig(dataDir: string, _env: NodeJS.ProcessEnv): Config {
     if (l.utilizationScale === 1 || l.utilizationScale === 100 || l.utilizationScale === null) {
       if ("utilizationScale" in l) c.utilizationScale = l.utilizationScale;
     }
+    for (const k of ["nodeHalfLifeMs", "linkHalfLifeMs", "sleepAfterMs", "sleepLowEnergyAfterMs", "sleepLatestMs", "sleepMs", "sleepLowEnergyMs"] as const) {
+      if (isNum(l[k], 1, Number.MAX_SAFE_INTEGER)) c[k] = l[k];
+    }
+    for (const k of ["archiveStrength", "archiveWeight", "restoreMatch"] as const) {
+      if (isNum(l[k], 0, 1)) c[k] = l[k];
+    }
+    if (isNum(l.lowEnergy, 0, 100)) c.lowEnergy = l.lowEnergy;
+    for (const k of ["nightStartHour", "nightEndHour"] as const) {
+      if (isNum(l[k], 0, 23) && Number.isInteger(l[k])) c[k] = l[k];
+    }
+    if (isStr(l.timeZone) && validZone(l.timeZone)) c.timeZone = l.timeZone;
     if (isNum(l.weeklyBudgetUsd, 0, Number.MAX_SAFE_INTEGER)) c.weeklyBudgetUsd = l.weeklyBudgetUsd;
     const m = l.models;
     if (m && typeof m === "object" && !Array.isArray(m)) {

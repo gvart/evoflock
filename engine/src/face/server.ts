@@ -9,6 +9,7 @@ export type FaceState = {
   doing: string;
   saying: string | null;
   nextWakeAt: number | null;
+  dreams: string[]; // memory fragments while asleep and dreaming
 };
 
 const PAGE = new URL("./index.html", import.meta.url);
@@ -20,6 +21,7 @@ const INITIAL: FaceState = {
   doing: "",
   saying: null,
   nextWakeAt: null,
+  dreams: [],
 };
 
 export function startFace(port: number): { update(s: FaceState): void; close(): Promise<void> } {

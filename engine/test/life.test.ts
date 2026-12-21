@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import os from "node:os";
 import path from "node:path";
 import { fakeClock } from "../src/clock.ts";
@@ -16,6 +17,7 @@ import type { FaceState } from "../src/face/server.ts";
 import { BIRTH } from "../src/birth.ts";
 import { SYSTEM } from "../src/context.ts";
 import { Life } from "../src/life.ts";
+import { SLEEP_SYSTEM } from "../src/sleep.ts";
 
 const START = Date.UTC(2026, 0, 1, 8);
 const MIN = 60_000;
@@ -24,11 +26,12 @@ const BODY: Body = { memoryMb: 4096, diskFreeMb: 20_000, cpus: 4, screens: [], t
 
 type Script = (req: WakeRequest) => ModelEvent[] | Promise<ModelEvent[]>;
 
-function setup(adapterOrScripts: ModelAdapter | Script[], limits?: object) {
+// every life test runs on UTC, whatever the machine's zone
+function setup(adapterOrScripts: ModelAdapter | Script[], limits?: object, onWakeEnd?: (w: import("../src/brain.ts").Wake) => void) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "life-"));
   fs.mkdirSync(path.join(dir, "control", "inbox"), { recursive: true });
   // the working folder is kept out of the real home during tests
-  fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ homeDir: fs.mkdtempSync(path.join(os.tmpdir(), "life-home-")) }));
+  fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ homeDir: fs.mkdtempSync(path.join(os.tmpdir(), "life-home-")), timeZone: "UTC" }));
   if (limits) fs.writeFileSync(path.join(dir, "control", "limits.json"), JSON.stringify(limits));
   const clock = fakeClock(START);
   const journal = openJournal(dir, clock);
@@ -37,7 +40,7 @@ function setup(adapterOrScripts: ModelAdapter | Script[], limits?: object) {
   const requests: WakeRequest[] = [];
   const adapter: ModelAdapter = { run: (req, signal) => (requests.push(req), inner.run(req, signal)) };
   const states: FaceState[] = [];
-  const life = new Life({ brain, adapter, config: () => loadConfig(dir, {}), clock, journal, body: BODY, onState: (s) => states.push(s) });
+  const life = new Life({ brain, adapter, config: () => loadConfig(dir, {}), clock, journal, body: BODY, onState: (s) => states.push(s), onWakeEnd });
   const ctl = (...p: string[]) => path.join(dir, "control", ...p);
   const step = async () => {
     await life.tick();
@@ -546,4 +549,300 @@ test("a huge self-description does not cut off a message", async () => {
   assert.match(p, /the message at the end/);
   assert.ok(p.length <= 12_000);
   assert.ok(p.indexOf("the message at the end") < p.indexOf("Who you are"));
+});
+
+test("the prompt's recall counts as use in the new wake", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 30, { note: "polishing the lantern" })(r)]));
+  await s.step();
+  const noteNode = (new DatabaseSync(path.join(s.dir, "brain.db")).prepare("SELECT id FROM nodes WHERE text = ?").get("polishing the lantern") as { id: number }).id;
+  await s.run(31 * MIN);
+  const second = s.brain.lastWakes(5).find((w) => w.id !== 1)!;
+  const db = new DatabaseSync(path.join(s.dir, "brain.db"));
+  const rows = db.prepare("SELECT node_id FROM wake_uses WHERE wake_id = ?").all(second.id) as { node_id: number }[];
+  assert.ok(rows.some((r) => r.node_id === noteNode));
+  db.close();
+});
+
+test("an earlier note still reaches the prompt when the wake before had none", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 30, { note: "polishing the lantern" })(r)]));
+  await s.step();
+  const cut = s.brain.startWake("test", "m");
+  s.brain.endWake(cut.id, { status: "interrupted", costUsd: 0, weekDelta: 0 });
+  await s.run(100 * MIN);
+  const prompt = s.requests[s.requests.length - 1]!.prompt;
+  assert.ok(prompt.includes("Your last note to yourself:\npolishing the lantern"));
+});
+
+// ---- sleep ----
+
+const UTC = { timeZone: "UTC" };
+type Sleeper = (req: WakeRequest) => ModelEvent[] | Promise<ModelEvent[]>;
+const reply = (o: object, costUsd = 0.1): ModelEvent[] => [{ type: "text", text: JSON.stringify(o) }, { type: "end", reason: "done", costUsd }];
+
+// rests 90 minutes with a note each wake; a sleep is answered by `sleeper`
+function day(limits: object = UTC, sleeper: Sleeper = () => reply({})) {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  let n = 0;
+  const s = (h.s = setup(
+    [(req) => (req.kind === "sleep" ? sleeper(req) : rests(h.s!.brain, h.s!.clock, 90, { note: `wake ${++n} went fine` })(req))],
+    limits,
+  ));
+  return s;
+}
+const sleepsRow = (s: ReturnType<typeof setup>, wakeId: number) =>
+  new DatabaseSync(path.join(s.dir, "brain.db")).prepare("SELECT * FROM sleeps WHERE wake_id = ?").get(wakeId) as Record<string, any>;
+const sleeps = (s: ReturnType<typeof setup>) => s.brain.lastWakes(1000).filter((w) => w.kind === "sleep").reverse();
+const setUsage = (s: ReturnType<typeof setup>, week: number) =>
+  s.brain.setState("usage", JSON.stringify({ fiveHour: { used: 0, resetsAt: START + 30 * 24 * HOUR }, week: { used: week, resetsAt: START + 30 * 24 * HOUR }, at: s.clock.now() }));
+
+test("after a rested day it sleeps at night instead of the next alarm, then stays asleep 6 hours", async () => {
+  const s = day();
+  await s.step();
+  await s.run(28 * HOUR, 5 * MIN);
+  const sl = sleeps(s);
+  assert.equal(sl.length, 1);
+  // 20 h after 08:00 is 04:00; the next alarm is 05:00, inside the night
+  assert.equal(sl[0]!.startedAt, START + 21 * HOUR);
+  assert.equal(sl[0]!.status, "rested");
+  assert.equal(sl[0]!.note, "I slept.");
+  assert.equal(sl[0]!.nextWakeAt, START + 27 * HOUR);
+  const after = s.brain.lastWakes(1000).reverse().filter((w) => w.startedAt > sl[0]!.startedAt);
+  assert.equal(after[0]!.startedAt, START + 27 * HOUR);
+  assert.equal(after[0]!.reason, "after sleep");
+  assert.equal(sleepsRow(s, sl[0]!.id).status, "applied");
+});
+
+test("low energy: it sleeps after 14 hours and for 9", async () => {
+  const s = day();
+  setUsage(s, 0.7); // energy 18 of 100
+  await s.step();
+  await s.run(26 * HOUR, 5 * MIN);
+  const sl = sleeps(s);
+  assert.equal(sl.length, 1);
+  assert.equal(sl[0]!.startedAt, START + 15 * HOUR); // first alarm at or after 22:00
+  assert.equal(sl[0]!.nextWakeAt, START + 24 * HOUR);
+});
+
+test("a sleep runs with tools off and the sleep prompt, and counts its cost like a wake", async () => {
+  const s = day(UTC, () => reply({}, 0.12));
+  await s.step();
+  await s.run(22 * HOUR, 5 * MIN);
+  const i = s.requests.findIndex((r) => r.kind === "sleep");
+  assert.ok(i > 0);
+  assert.equal(s.requests[i]!.system, SLEEP_SYSTEM);
+  assert.match(s.requests[i]!.prompt, /^Here is what happened since you last slept/);
+  assert.match(s.requests[i]!.prompt, /wake 3 went fine/);
+  assert.ok(s.requests.filter((r) => r.kind !== "sleep").every((r) => r.kind === "wake"));
+  const w = sleeps(s)[0]!;
+  assert.equal(w.costUsd, 0.12);
+  assert.equal(w.model, "sonnet");
+  assert.equal(w.reason, "sleep");
+});
+
+test("an invalid sleep reply changes nothing, is recorded, and is not retried that night", async () => {
+  const s = day(UTC, () => [{ type: "text", text: "I dreamt of " }, { type: "text", text: "nothing in particular" }, { type: "end", reason: "done", costUsd: 0.05 }]);
+  await s.step();
+  await s.run(21 * HOUR, 5 * MIN);
+  await s.run(19 * HOUR, 5 * MIN); // to 23:00 the next night
+  const sl = sleeps(s);
+  assert.equal(sl.length, 1);
+  const row = sleepsRow(s, sl[0]!.id);
+  assert.equal(row.status, "invalid");
+  assert.match(row.error, /JSON/);
+  assert.equal(row.output, "I dreamt of nothing in particular");
+  assert.equal(row.applied, null);
+  const db = new DatabaseSync(path.join(s.dir, "brain.db"));
+  const nodes = db.prepare("SELECT COUNT(*) AS n FROM changes WHERE wake_id = ? AND action != 'archived'").get(sl[0]!.id) as { n: number };
+  assert.equal(nodes.n, 0);
+  assert.equal(sl[0]!.status, "rested");
+  assert.ok(s.entries().some((e) => e.type === "sleep-end" && e.wakeId === sl[0]!.id && e.payload.status === "invalid"));
+});
+
+test("energy refused: decay only, sleeps status skipped, no model call", async () => {
+  const s = day();
+  await s.step();
+  await s.run(19 * HOUR, 5 * MIN);
+  setUsage(s, 0.9); // above the weekly reserve
+  const asked = s.requests.length;
+  await s.run(3 * HOUR, 5 * MIN);
+  assert.equal(s.requests.length, asked);
+  const sl = sleeps(s);
+  assert.equal(sl.length, 1);
+  assert.equal(sleepsRow(s, sl[0]!.id).status, "skipped");
+  assert.ok(s.entries().some((e) => e.type === "memory-faded" && e.wakeId === sl[0]!.id));
+  assert.equal(sl[0]!.costUsd, 0);
+  assert.equal(sl[0]!.nextWakeAt, sl[0]!.startedAt + 9 * HOUR); // energy 0 is low
+});
+
+test("a message during the rest after sleep wakes it; the sleep itself is not cut short", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = day(UTC, async () => {
+    h.s!.inbox("1.json", JSON.stringify({ text: "goodnight" }));
+    return reply({});
+  }));
+  await s.step();
+  await s.run(21 * HOUR, 5 * MIN);
+  const sl = sleeps(s)[0]!;
+  assert.equal(sleepsRow(s, sl.id).status, "applied");
+  await s.run(5 * MIN, 5 * MIN);
+  const w = s.brain.lastWakes(1)[0]!;
+  assert.equal(w.kind, "wake");
+  assert.equal(w.reason, "message");
+  assert.equal(w.startedAt, sl.startedAt + 5 * MIN);
+  assert.match(s.requests.at(-1)!.prompt, /goodnight/);
+});
+
+test("the next wake after a sleep says what settled and shows the last real note, never \"I slept.\"", async () => {
+  const s = day(UTC, (req) => {
+    const ep = Number(/\[(\d+), episode\]/.exec(req.prompt)![1]);
+    return reply({ beliefs: [{ text: "Quiet days are good days.", from: [ep] }] });
+  });
+  await s.step();
+  await s.run(27 * HOUR, 5 * MIN);
+  const sl = sleeps(s)[0]!;
+  const i = s.brain.lastWakes(1000).reverse().findIndex((w) => w.startedAt > sl.startedAt);
+  const p = s.requests[i]!.prompt;
+  assert.match(p, /While you slept, things settled\. 1 new belief\(s\), 0 changed, 0 memories folded together, 0 unused memories faded and were put away\./);
+  assert.match(p, /- \[\d+\] Quiet days are good days\./);
+  assert.match(p, /Your last note to yourself:\nwake 14 went fine/);
+  assert.ok(!p.includes("I slept."));
+  assert.ok(p.indexOf("While you slept") > p.indexOf("Mood:"));
+});
+
+test("a notice waiting during a sleep is given to the next wake", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = day(UTC, () => {
+    fs.writeFileSync(h.s!.ctl("notice.json"), JSON.stringify({ text: "You were updated." }));
+    return reply({});
+  }));
+  await s.step();
+  await s.run(21 * HOUR, 5 * MIN);
+  assert.ok(fs.existsSync(s.ctl("notice.json")), "the sleep leaves it");
+  await s.run(6 * HOUR, 5 * MIN);
+  assert.match(s.requests.at(-1)!.prompt, /Notice: You were updated\./);
+  assert.ok(!fs.existsSync(s.ctl("notice.json")));
+});
+
+test("no sleep starts while a notice is waiting, even when sleep is overdue", async () => {
+  const s = day();
+  await s.step();
+  await s.run(20 * HOUR + 30 * MIN, 5 * MIN); // 04:30, sleep due from 04:00
+  fs.writeFileSync(s.ctl("notice.json"), JSON.stringify({ text: "You were updated." }));
+  await s.run(30 * MIN, 5 * MIN);
+  const w = s.brain.lastWakes(1)[0]!;
+  assert.equal(w.kind, "wake");
+  assert.equal(w.startedAt, START + 21 * HOUR);
+  assert.match(s.requests.at(-1)!.prompt, /Notice: You were updated\./);
+  assert.equal(sleeps(s).length, 0);
+  await s.run(8 * HOUR, 5 * MIN);
+  assert.equal(sleeps(s).length, 1);
+});
+
+for (const [name, sleeper, wakeStatus] of [
+  ["ends in error", (): ModelEvent[] => [{ type: "end", reason: "error", costUsd: 0, detail: "boom" }], "error"],
+  ["throws", (): ModelEvent[] => { throw new Error("adapter broke"); }, "error"],
+] as const) {
+  test(`a sleep that ${name} is recorded as failed, not retried that night, and wakes go on`, async () => {
+    const s = day(UTC, sleeper);
+    await s.step();
+    await s.run(40 * HOUR, 5 * MIN); // to 00:00 two nights on; the next sleep is due at 01:00
+    const sl = sleeps(s);
+    assert.equal(sl.length, 1);
+    assert.equal(sl[0]!.status, wakeStatus);
+    const row = sleepsRow(s, sl[0]!.id);
+    assert.equal(row.status, "failed");
+    assert.ok(row.error);
+    assert.equal(sl[0]!.nextWakeAt, sl[0]!.startedAt + 6 * HOUR);
+    assert.ok(s.brain.lastWakes(1000).some((w) => w.kind === "wake" && w.startedAt > sl[0]!.startedAt));
+  });
+}
+
+test("a sleep that hits the limit rests until the limit lifts when that is later", async () => {
+  const lifts = START + 30 * HOUR; // 9 h after the sleep starts, later than 6 h of sleep
+  const s = day({ ...UTC, utilizationScale: 1 }, () => [usageInfo(1, 0.4, lifts, START + 5 * 24 * HOUR), { type: "end", reason: "limit", costUsd: 0 }]);
+  await s.step();
+  await s.run(21 * HOUR, 5 * MIN);
+  const sl = sleeps(s);
+  assert.equal(sl.length, 1);
+  assert.equal(sl[0]!.startedAt, START + 21 * HOUR);
+  assert.equal(sl[0]!.status, "limit");
+  assert.equal(sleepsRow(s, sl[0]!.id).status, "failed");
+  assert.equal(sl[0]!.nextWakeAt, lifts);
+});
+
+test("a restart during a sleep closes it as failed; the next wake has reason recovery and is not told it was cut off", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  let n = 0;
+  const s = (h.s = setup(
+    {
+      run: (req, signal) =>
+        req.kind === "sleep" ? blocking.run(req, signal) : fakeAdapter([rests(h.s!.brain, h.s!.clock, 90, { note: `wake ${++n} went fine` })]).run(req, signal),
+    },
+    UTC,
+  ));
+  await s.step();
+  await s.run(21 * HOUR - 5 * MIN, 5 * MIN);
+  s.clock.advance(5 * MIN);
+  await s.life.tick(); // the sleep starts and never ends: the engine stops here
+  const sl = s.brain.lastSleep()!;
+  assert.equal(sl.status, "running");
+  const life2 = s.newLife();
+  life2.recover();
+  assert.equal(sleepsRow(s, sl.id).status, "failed");
+  assert.equal(s.brain.wakeById(sl.id)!.status, "interrupted");
+  s.clock.advance(5 * MIN);
+  await life2.tick();
+  await life2.settled();
+  const w = s.brain.lastWakes(1)[0]!;
+  assert.equal(w.kind, "wake");
+  assert.equal(w.reason, "recovery");
+  assert.ok(!s.requests.at(-1)!.prompt.includes("cut off"));
+  assert.equal(sleeps(s).length, 1);
+});
+
+test("recover fails every sleep still running, not only the one of the open wake", () => {
+  const s = setup([() => []]);
+  s.brain.setState("born", "1");
+  const old = s.brain.startWake("sleep", "sonnet", "sleep");
+  s.brain.insertSleep(old.id, s.clock.now());
+  s.brain.endWake(old.id, { status: "rested", costUsd: 0, weekDelta: 0 });
+  s.brain.startWake("alarm", "sonnet");
+  s.clock.advance(HOUR);
+  s.life.recover();
+  assert.equal(sleepsRow(s, old.id).status, "failed");
+  assert.equal(sleepsRow(s, old.id).error, "interrupted");
+});
+
+test("a deep next wake asked for before a sleep is kept after it", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  let n = 0;
+  const s = (h.s = setup(
+    [(req) => (req.kind === "sleep" ? reply({}) : rests(h.s!.brain, h.s!.clock, 90, { note: `wake ${++n}`, deepNext: n === 14 })(req))],
+    UTC,
+  ));
+  await s.step();
+  await s.run(27 * HOUR, 5 * MIN);
+  const sl = sleeps(s)[0]!;
+  assert.equal(sl.startedAt, START + 21 * HOUR);
+  const after = s.brain.lastWakes(1)[0]!;
+  assert.equal(after.kind, "wake");
+  assert.ok(after.startedAt > sl.startedAt);
+  assert.equal(after.model, "opus");
+});
+
+test("onWakeEnd is called for wakes only, never for a sleep", async () => {
+  const ended: string[] = [];
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup(
+    [(req) => (req.kind === "sleep" ? reply({}) : rests(h.s!.brain, h.s!.clock, 90)(req))],
+    UTC,
+    (w) => ended.push(w.kind),
+  ));
+  await s.step();
+  await s.run(28 * HOUR, 5 * MIN);
+  assert.equal(sleeps(s).length, 1);
+  assert.ok(ended.length > 10);
+  assert.ok(ended.every((k) => k === "wake"));
 });

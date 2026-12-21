@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import type { Wake } from "./brain.ts";
+import type { Clock } from "./clock.ts";
 
 const git = (dir: string, ...args: string[]) =>
   execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -28,4 +29,28 @@ export function keepGood(dir: string, startHead: string | null, w: Wake, onError
   } catch (e) {
     onError(e);
   }
+}
+
+// Writes `file` once: after minUpMs up with okTicks good ticks in a row, or on a clean
+// shutdown if the latest tick succeeded (a deliberate restart is not a failed start).
+export function healthWatch(o: { file: string; clock: Clock; minUpMs?: number; okTicks?: number }): { tick(ok: boolean): void; shutdown(): void } {
+  const minUpMs = o.minUpMs ?? 60_000;
+  const okTicks = o.okTicks ?? 30;
+  const start = o.clock.now();
+  let run = 0;
+  let written = false;
+  const write = () => {
+    if (written) return;
+    written = true;
+    fs.writeFileSync(o.file, String(o.clock.now()));
+  };
+  return {
+    tick(ok) {
+      run = ok ? run + 1 : 0;
+      if (run >= okTicks && o.clock.now() - start >= minUpMs) write();
+    },
+    shutdown() {
+      if (run > 0) write();
+    },
+  };
 }

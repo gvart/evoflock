@@ -66,7 +66,8 @@ export function claudeAdapter(opts: {
         "-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
         "--setting-sources", "", "--strict-mcp-config", "--dangerously-skip-permissions",
         "--model", req.model, "--system-prompt", req.system,
-        "--mcp-config", JSON.stringify(opts.mcpConfig(req.wakeId)),
+        // a sleep has no tools at all
+        ...(req.kind === "sleep" ? ["--tools", ""] : ["--mcp-config", JSON.stringify(opts.mcpConfig(req.wakeId))]),
       ];
       const child = spawn(opts.bin, args, { cwd: req.cwd, env, stdio: ["pipe", "pipe", "pipe"] });
 
@@ -136,8 +137,7 @@ export function claudeAdapter(opts: {
         }
       } finally {
         signal.removeEventListener("abort", onAbort);
-        stop();
-        clearTimeout(killTimer);
+        stop(); // the SIGKILL timer is unref'd and stays armed until the child exits
       }
       yield end;
     },

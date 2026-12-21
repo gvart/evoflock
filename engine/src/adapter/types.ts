@@ -1,4 +1,4 @@
-export type WakeRequest = { wakeId: number; model: string; system: string; prompt: string; cwd: string };
+export type WakeRequest = { kind: "wake" | "sleep"; wakeId: number; model: string; system: string; prompt: string; cwd: string };
 export type EndReason = "done" | "limit" | "auth" | "aborted" | "error";
 export type ModelEvent =
   | { type: "text" | "thinking"; text: string }

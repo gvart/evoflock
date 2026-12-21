@@ -47,7 +47,7 @@ commit_msg=$update_msg; (( fresh )) && commit_msg=$fresh_msg
 # Disclosure check BEFORE anything is committed: the same words as engine/test/disclosure.test.ts,
 # built from pieces so this script's own text stays honest about what it searches for. Covers the
 # staged files, the message about to be used, existing history and ref names.
-pattern="rec""order|kee""per|observ""ator|moni""tor(ing|ed)|watched"" by"
+pattern="rec""order|kee""per|observ""ator|moni""tor|watch""ed|obs""erv(ing|ed)|ow""ner"
 hits=0
 while IFS= read -r -d '' rel; do
   if grep -qiE "$pattern" <<<"$rel" || grep -qaiE "$pattern" "$out/$rel"; then

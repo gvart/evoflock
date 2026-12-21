@@ -6,7 +6,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fakeClock } from "../src/clock.ts";
 import { loadConfig } from "../src/config.ts";
-import { openBrainDb } from "../src/db.ts";
+import { migrations, openBrainDb } from "../src/db.ts";
 import { openJournal } from "../src/journal.ts";
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "aware-"));
@@ -40,7 +40,7 @@ test("migrating an existing brain copies it first", () => {
   old.exec("CREATE TABLE t (x TEXT); INSERT INTO t VALUES ('kept')");
   old.close();
   const db = openBrainDb(dir, fakeClock(0));
-  assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 2);
+  assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 3);
   db.close();
   const copy = new DatabaseSync(path.join(dir, "backups", "pre-migration-0.db"));
   assert.equal((copy.prepare("SELECT x FROM t").get() as { x: string }).x, "kept");
@@ -88,6 +88,20 @@ test("defaults are exactly the spec values", () => {
     utilizationScale: null,
     weeklyBudgetUsd: 20,
     models: { routine: "sonnet", deep: "opus" },
+    nodeHalfLifeMs: 10 * 86_400_000,
+    linkHalfLifeMs: 10 * 86_400_000,
+    archiveStrength: 0.1,
+    archiveWeight: 0.05,
+    restoreMatch: 0.75,
+    sleepAfterMs: 20 * 3_600_000,
+    sleepLowEnergyAfterMs: 14 * 3_600_000,
+    sleepLatestMs: 28 * 3_600_000,
+    sleepMs: 6 * 3_600_000,
+    sleepLowEnergyMs: 9 * 3_600_000,
+    lowEnergy: 20,
+    nightStartHour: 22,
+    nightEndHour: 6,
+    timeZone: null,
   });
 });
 
@@ -107,4 +121,73 @@ test("schema enforces node kinds and ranges, links use from_node/to_node", () =>
   assert.throws(() => db.exec("INSERT INTO links (from_node,to_node,kind) VALUES (1,2,'bogus')"));
   assert.throws(() => db.exec("INSERT INTO links (from_node,to_node,kind) VALUES (1,2,'part-of')"));
   db.close();
+});
+
+const uv = (db: DatabaseSync) => (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
+const count = (db: DatabaseSync, t: string) => (db.prepare(`SELECT count(*) c FROM ${t}`).get() as { c: number }).c;
+const TABLES = ["wakes", "nodes", "links", "mood", "goals", "identity", "messages", "state"];
+
+function stage1Rows(db: DatabaseSync) {
+  db.exec("INSERT INTO wakes (reason, started_at, status, model) VALUES ('first', 1, 'running', 'sonnet')");
+  db.exec("INSERT INTO nodes (kind, text, created_at, strength, valence, source_wake) VALUES ('episode','a',1,0.5,0,1),('belief','b',2,0.5,0,1)");
+  db.exec("INSERT OR IGNORE INTO links (from_node, to_node, kind, weight, source_wake) VALUES (1,2,'associated',0.3,1)");
+  db.exec("INSERT INTO mood (at, label, note, valence, arousal, source_wake) VALUES (1,'calm','n',0,0.3,1)");
+  db.exec("INSERT INTO goals (text, created_at) VALUES ('g',1)");
+  db.exec("INSERT INTO identity (version, text, created_at, source_wake) VALUES ((SELECT COALESCE(MAX(version), 0) + 1 FROM identity), 'me', 1, 1)");
+  db.exec("INSERT INTO messages (direction, text, at) VALUES ('in','hi',1)");
+  db.exec("INSERT INTO state (key, value) VALUES ('k','v')");
+}
+
+test("a stage-1 brain with data migrates to v3 and keeps every row", () => {
+  const dir = tmp();
+  const old = new DatabaseSync(path.join(dir, "brain.db"));
+  old.exec("PRAGMA foreign_keys = ON");
+  for (const [i, m] of migrations.slice(0, 2).entries()) {
+    old.exec(m);
+    old.exec(`PRAGMA user_version = ${i + 1}`);
+  }
+  stage1Rows(old);
+  const before = TABLES.map((t) => count(old, t));
+  old.close();
+  const db = openBrainDb(dir, fakeClock(0));
+  assert.equal(uv(db), 3);
+  assert.deepEqual(TABLES.map((t) => count(db, t)), before);
+  assert.ok(before.every((n) => n > 0));
+  assert.equal((db.prepare("SELECT kind FROM wakes").get() as { kind: string }).kind, "wake");
+  db.close();
+  const copy = new DatabaseSync(path.join(dir, "backups", "pre-migration-2.db"));
+  assert.deepEqual(TABLES.map((t) => count(copy, t)), before);
+  copy.close();
+});
+
+test("stage 1 writes still work on a v3 brain", () => {
+  const db = openBrainDb(tmp(), fakeClock(0));
+  assert.doesNotThrow(() => stage1Rows(db));
+  const l = db.prepare("SELECT created_at, archived FROM links").get() as { created_at: number | null; archived: number };
+  assert.equal(l.created_at, null);
+  assert.equal(l.archived, 0);
+  db.close();
+});
+
+test("memory and sleep config fall back to defaults when invalid", () => {
+  const dir = tmp();
+  fs.writeFileSync(
+    path.join(dir, "config.json"),
+    JSON.stringify({ nodeHalfLifeMs: -1, timeZone: 5, nightStartHour: 24, sleepMs: "long", archiveStrength: 2, lowEnergy: 30 }),
+  );
+  const c = loadConfig(dir, {});
+  assert.equal(c.nodeHalfLifeMs, 10 * 86_400_000);
+  assert.equal(c.timeZone, null);
+  assert.equal(c.nightStartHour, 22);
+  assert.equal(c.sleepMs, 6 * 3_600_000);
+  assert.equal(c.archiveStrength, 0.1);
+  assert.equal(c.lowEnergy, 30);
+  fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ timeZone: "UTC", nightEndHour: 7 }));
+  const d = loadConfig(dir, {});
+  assert.equal(d.timeZone, "UTC");
+  assert.equal(d.nightEndHour, 7);
+});
+
+test("migrations only add", () => {
+  for (const m of migrations.slice(2)) assert.doesNotMatch(m, /\bDROP\b|\bRENAME\b|\bUPDATE\b|\bDELETE\b/i);
 });

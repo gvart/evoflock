@@ -32,6 +32,14 @@ const VERIFY_EVERY_MS = 30_000
 const PAGE_SIZE = 30
 const MAX_WAKE_EVENTS = 2000
 const KEY_LEN = 64
+const MAX_GRAPH_NODES = 300
+const MAX_GRAPH_LINKS = 2000
+const ORIGIN_DEPTH = 5
+const ORIGIN_NODES = 50
+const ORIGIN_FANOUT = 20
+const LIST_CAP = 100
+const MOOD_ROWS = 500
+const TEXT_CAP = 1000
 
 export function hashPassword(pw: string): string {
   const salt = randomBytes(16)
@@ -68,6 +76,7 @@ const FILES: Record<string, [string, string]> = {
   '/index.html': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
+  '/graph.js': ['graph.js', 'text/javascript; charset=utf-8'],
 }
 
 const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : {})
@@ -118,6 +127,7 @@ class Watch {
         this.tampered = { kind: 'tampered', at: e.at, text: 'A journal file was changed or truncated after it was recorded.' }
         break
       case 'wake-end':
+        if (p.kind === 'sleep') break // a sleep has no login of its own
         if (p.status === 'error') this.login = { kind: 'login', at: e.at, text: 'A wake ended in error. It may not be able to log in.' }
         else this.login = null
         break
@@ -131,6 +141,29 @@ class Watch {
     }
   }
 }
+
+function parseJson(t: string | null): unknown {
+  if (t === null) return null
+  try { return JSON.parse(t) } catch { return t }
+}
+
+/** A v3 brain has the memory-history columns and tables. A v2 brain answers "unavailable" for them. */
+function isV3(db: DatabaseSync): boolean {
+  const n = db.prepare("SELECT count(*) AS n FROM pragma_table_info('nodes') WHERE name = 'archived_at'").get() as { n: number }
+  const t = db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('derived_from','revisions','changes','identity')").get() as { n: number }
+  return n.n === 1 && t.n === 4
+}
+
+const likeEscape = (q: string) => q.replace(/[\\%_]/g, (c) => '\\' + c)
+const marks = (n: number) => Array(n).fill('?').join(',')
+type Row = Record<string, unknown>
+/** Fetch one row past a cap, so a capped list can say it was cut. */
+function capped<T>(rows: T[], cap: number): { rows: T[]; cut: boolean } {
+  return rows.length > cap ? { rows: rows.slice(0, cap), cut: true } : { rows, cut: false }
+}
+const NODE_COLS = `id, kind, substr(text, 1, ${TEXT_CAP}) AS text, strength, valence, archived, created_at AS createdAt, archived_at AS archivedAt, source_wake AS sourceWake`
+
+export type Origin = { node: Row; wake: Row | null; sources: Origin[] }
 
 export function startWeb(o: WebOptions): Promise<Web> {
   const now = o.clock ?? systemNow
@@ -256,9 +289,21 @@ export function startWeb(o: WebOptions): Promise<Web> {
   }
 
   function wakesView(before: number) {
-    const rows = brain((db) => db.prepare(
-      'SELECT id, reason, started_at AS startedAt, ended_at AS endedAt, status, cost_usd AS costUsd, note FROM wakes WHERE id < ? ORDER BY id DESC LIMIT ?',
-    ).all(before, PAGE_SIZE) as { id: number }[])
+    type WakeRow = { id: number; reason: string; started_at: number; ended_at: number | null; status: string; cost_usd: number; note: string | null; kind?: string }
+    const rows = brain((db) => {
+      const wakes = db.prepare('SELECT * FROM wakes WHERE id < ? ORDER BY id DESC LIMIT ?').all(before, PAGE_SIZE) as WakeRow[]
+      const sleeps = new Map<number, unknown>()
+      try { // a v2 brain has no sleeps table
+        const q = db.prepare(`SELECT wake_id, status, error, applied FROM sleeps WHERE wake_id IN (${wakes.map(() => '?').join(',')})`)
+        for (const r of q.all(...wakes.map((w) => w.id)) as { wake_id: number; status: string; error: string | null; applied: string | null }[]) {
+          sleeps.set(r.wake_id, { status: r.status, error: r.error, applied: parseJson(r.applied) })
+        }
+      } catch { /* no sleeps: every wake gets null */ }
+      return wakes.map((r) => ({
+        id: r.id, reason: r.reason, startedAt: r.started_at, endedAt: r.ended_at, status: r.status, costUsd: r.cost_usd, note: r.note,
+        kind: r.kind ?? 'wake', sleep: sleeps.get(r.id) ?? null,
+      }))
+    })
     if (!rows) return { brain: 'unavailable', wakes: [] }
     const actions = new Map<number, string[]>()
     if (rows.length) {
@@ -276,6 +321,120 @@ export function startWeb(o: WebOptions): Promise<Web> {
     ).get(id) ?? null)
     const all = o.log.byWake(id)
     return { wake, events: all.slice(-MAX_WAKE_EVENTS), truncated: all.length > MAX_WAKE_EVENTS }
+  }
+
+  function brainView(q: string, at: number | null, limit: number) {
+    const r = brain((db) => {
+      if (!isV3(db)) return null
+      const where: string[] = []
+      const args: (string | number)[] = []
+      if (at !== null) { where.push('created_at <= ?'); args.push(at) }
+      if (q) {
+        const like = '%' + likeEscape(q) + '%'
+        const hit = "SELECT id FROM nodes WHERE text LIKE ? ESCAPE '\\'"
+        where.push(`(text LIKE ? ESCAPE '\\' OR id IN (SELECT to_node FROM links WHERE from_node IN (${hit})) OR id IN (SELECT from_node FROM links WHERE to_node IN (${hit})))`)
+        args.push(like, like, like)
+      }
+      const rows = db.prepare(
+        `SELECT ${NODE_COLS} FROM nodes ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY strength DESC, id LIMIT ?`,
+      ).all(...args, limit + 1) as Row[]
+      const truncated: Record<string, true> = {}
+      const nc = capped(rows, limit)
+      if (nc.cut) truncated.nodes = true
+      const nodes: Row[] = nc.rows.map((n) => ({ ...n, archived: n.archived === 1 && (at === null || n.archivedAt === null || (n.archivedAt as number) <= at) }))
+      const ids = nodes.map((n) => n.id as number)
+      let links: Row[] = []
+      if (ids.length) {
+        const lw = ['l.from_node IN (' + marks(ids.length) + ')', 'l.to_node IN (' + marks(ids.length) + ')']
+        const la: number[] = [...ids, ...ids]
+        if (at !== null) { lw.push('(l.created_at IS NULL OR l.created_at <= ?)'); la.push(at) }
+        const lc = capped(db.prepare(
+          `SELECT l.from_node AS "from", l.to_node AS "to", l.kind, l.weight, l.archived, l.archived_at AS archivedAt FROM links l WHERE ${lw.join(' AND ')} ORDER BY l.weight DESC LIMIT ?`,
+        ).all(...la, MAX_GRAPH_LINKS + 1) as Row[], MAX_GRAPH_LINKS)
+        if (lc.cut) truncated.links = true
+        links = lc.rows.map((l) => ({
+          from: l.from, to: l.to, kind: l.kind, weight: l.weight,
+          archived: l.archived === 1 && (at === null || l.archivedAt === null || (l.archivedAt as number) <= at),
+        }))
+      }
+      const range = db.prepare('SELECT min(created_at) AS first, max(created_at) AS last FROM nodes').get() as Row
+      return { range: { first: range.first ?? null, last: range.last ?? null }, nodes, links, truncated }
+    })
+    return r ? { brain: 'ok', ...r } : { brain: 'unavailable' }
+  }
+
+  function originView(id: number) {
+    const r = brain((db) => {
+      if (!isV3(db)) return null
+      const node = db.prepare(`SELECT ${NODE_COLS} FROM nodes WHERE id = ?`).get(id) as Row | undefined
+      if (!node) return { missing: true as const }
+      const wakeOf = (wid: unknown): Row | null => typeof wid !== 'number' ? null : (db.prepare('SELECT id, kind, reason, started_at AS startedAt, note FROM wakes WHERE id = ?').get(wid) as Row | undefined) ?? null
+      const sourcesOf = db.prepare('SELECT d.from_node AS id FROM derived_from d WHERE d.node_id = ? ORDER BY d.from_node LIMIT ?')
+      const nodeOf = db.prepare(`SELECT ${NODE_COLS} FROM nodes WHERE id = ?`)
+      // derived_from can loop across sleeps, so every node is expanded once, and depth and size are capped
+      const seen = new Set<number>([id])
+      let budget = ORIGIN_NODES
+      const walk = (n: Row, depth: number): Origin => {
+        const out: Origin = { node: n, wake: wakeOf(n.sourceWake), sources: [] }
+        if (depth >= ORIGIN_DEPTH) return out
+        for (const s of sourcesOf.all(n.id as number, ORIGIN_FANOUT) as { id: number }[]) {
+          if (seen.has(s.id) || budget <= 0) continue
+          const sn = nodeOf.get(s.id) as Row | undefined
+          if (!sn) continue
+          seen.add(s.id); budget--
+          out.sources.push(walk(sn, depth + 1))
+        }
+        return out
+      }
+      const root = walk(node, 0)
+      // keep the newest, shown oldest first
+      const revisions = db.prepare('SELECT before, after, why, at, source_wake AS sourceWake FROM revisions WHERE node_id = ? ORDER BY at DESC, id DESC LIMIT ?').all(id, LIST_CAP + 1) as Row[]
+      const changes = (db.prepare("SELECT at, wake_id AS wakeId, action, detail FROM changes WHERE subject = 'node' AND subject_id = ? ORDER BY at DESC, id DESC LIMIT ?").all(String(id), LIST_CAP + 1) as Row[])
+        .map((c) => ({ ...c, detail: parseJson(c.detail as string | null) }))
+      const truncated: Record<string, true> = {}
+      const rv = capped(revisions, LIST_CAP), cv = capped(changes, LIST_CAP)
+      if (rv.cut) truncated.revisions = true
+      if (cv.cut) truncated.changes = true
+      const wakeEpisodes = root.sources.length === 0 && node.kind !== 'episode' && typeof node.sourceWake === 'number'
+        ? db.prepare(`SELECT ${NODE_COLS} FROM nodes WHERE kind = 'episode' AND source_wake = ? ORDER BY id LIMIT ?`).all(node.sourceWake, ORIGIN_FANOUT)
+        : []
+      return { node: root.node, wake: root.wake, revisions: rv.rows.reverse(), changes: cv.rows.reverse(), sources: root.sources, wakeEpisodes, truncated }
+    })
+    if (r === null) return { status: 200, body: { brain: 'unavailable' } }
+    if ('missing' in r) return { status: 404, body: { brain: 'ok', error: 'no such memory' } }
+    return { status: 200, body: { brain: 'ok', ...r } }
+  }
+
+  function selfView() {
+    const r = brain((db) => {
+      if (!isV3(db)) return null
+      const truncated: Record<string, true> = {}
+      const cap = <T>(name: string, rows: T[], n: number): T[] => { const c = capped(rows, n); if (c.cut) truncated[name] = true; return c.rows }
+      const identity = cap('identity', db.prepare('SELECT version, text, created_at AS createdAt, source_wake AS sourceWake FROM identity ORDER BY version DESC LIMIT ?').all(LIST_CAP + 1), LIST_CAP)
+      const beliefs = cap('beliefs', db.prepare(`SELECT ${NODE_COLS} FROM nodes WHERE kind = 'belief' ORDER BY strength DESC, id LIMIT ?`).all(LIST_CAP + 1) as Row[], LIST_CAP)
+      const revs = new Map<number, Row[]>()
+      const cutRevs = new Set<number>()
+      if (beliefs.length) { // newest first, so each belief keeps its latest LIST_CAP, then shown oldest first
+        const q = db.prepare(`SELECT node_id AS nodeId, before, after, why, at, source_wake AS sourceWake FROM revisions WHERE node_id IN (${marks(beliefs.length)}) ORDER BY at DESC, id DESC`)
+        for (const v of q.all(...beliefs.map((b) => b.id as number)) as Row[]) {
+          const list = revs.get(v.nodeId as number) ?? []
+          if (list.length < LIST_CAP) { list.push(v); revs.set(v.nodeId as number, list) } else cutRevs.add(v.nodeId as number)
+        }
+      }
+      const goals = cap('goals', db.prepare(
+        'SELECT id, text, status, reason, notes, created_at AS createdAt, updated_at AS updatedAt, source_wake AS sourceWake FROM goals ORDER BY id DESC LIMIT ?',
+      ).all(LIST_CAP * 2 + 1), LIST_CAP * 2)
+      const mood = cap('mood', db.prepare('SELECT at, label, valence, arousal, note FROM mood ORDER BY at DESC, id DESC LIMIT ?').all(MOOD_ROWS + 1) as Row[], MOOD_ROWS).reverse()
+      return {
+        identity,
+        beliefs: beliefs.map((b) => {
+          const id = b.id as number
+          return { ...b, revisions: (revs.get(id) ?? []).reverse(), ...(cutRevs.has(id) ? { revisionsTruncated: true } : {}) }
+        }),
+        goals, mood, truncated,
+      }
+    })
+    return r ? { brain: 'ok', ...r } : { brain: 'unavailable' }
   }
 
   function live(req: IncomingMessage, res: ServerResponse) {
@@ -374,6 +533,18 @@ export function startWeb(o: WebOptions): Promise<Web> {
       }
       const m = /^\/api\/wakes\/(\d+)$/.exec(path)
       if (m) return json(res, 200, wakeView(Number(m[1])))
+      if (path === '/api/brain') {
+        const at = url.searchParams.get('at')
+        const lim = Math.floor(Number(url.searchParams.get('limit')))
+        return json(res, 200, brainView(
+          url.searchParams.get('q') ?? '',
+          at !== null && at !== '' && Number.isFinite(Number(at)) ? Number(at) : null,
+          Number.isFinite(lim) && lim > 0 ? Math.min(lim, MAX_GRAPH_NODES) : MAX_GRAPH_NODES,
+        ))
+      }
+      const om = /^\/api\/brain\/nodes\/(\d+)\/origin$/.exec(path)
+      if (om) { const r = originView(Number(om[1])); return json(res, r.status, r.body) }
+      if (path === '/api/self') return json(res, 200, selfView())
       if (path === '/api/live') return live(req, res)
       if (path === '/api/shot/latest') {
         const s = latestShot()

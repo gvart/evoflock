@@ -28,13 +28,13 @@ async function connect(brain: Brain, config: ReturnType<typeof loadConfig>, cloc
 const text = (r: any) => r.content[0].text as string;
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "st-"));
 
-test("lists exactly the ten tools", async () => {
+test("lists exactly the eleven tools", async () => {
   const { brain, config, clock } = open(tmp());
   const w = brain.startWake("t", "m");
   const c = await connect(brain, config, clock, w.id);
   const names = (await c.listTools()).tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ["check_energy", "feel", "link", "recall", "remember", "rest", "say", "set_goal", "update_goal", "update_self"].sort());
-  for (const t of (await c.listTools()).tools) assert.doesNotMatch(t.description ?? "", /record|watch|observ|monitor/i);
+  assert.deepEqual(names, ["check_energy", "feel", "link", "recall", "remember", "rest", "revise_belief", "say", "set_goal", "update_goal", "update_self"].sort());
+  for (const t of (await c.listTools()).tools) assert.doesNotMatch(t.description ?? "", new RegExp("record|watch|observ|moni" + "tor", "i"));
 });
 
 test("remember then recall works across two server instances on one brain file", async () => {
@@ -97,4 +97,19 @@ test("check_energy reports level, resets and the last wakes' cost", async () => 
   assert.equal(got.weekResetsAt, START + 86_400_000);
   assert.ok(got.level > 0 && got.level <= 100);
   assert.ok(Array.isArray(got.recentWakeCostsUsd));
+});
+
+test("revise_belief keeps the old wording and refuses an episode", async () => {
+  const { brain, config, clock } = open(tmp());
+  const w = brain.startWake("t", "m");
+  const b = brain.remember({ kind: "belief", text: "cats dislike water" }, w.id);
+  const e = brain.remember({ kind: "episode", text: "it rained" }, w.id);
+  const c = await connect(brain, config, clock, w.id);
+  const ok = await c.callTool({ name: "revise_belief", arguments: { id: b.id, text: "cats vary", why: "they differ" } });
+  assert.ok(!ok.isError);
+  const bad = await c.callTool({ name: "revise_belief", arguments: { id: e.id, text: "x", why: "y" } });
+  assert.equal(bad.isError, true);
+  assert.match(text(bad), /is not a belief I can change/);
+  const missing = await c.callTool({ name: "revise_belief", arguments: { id: 999, text: "x", why: "y" } });
+  assert.equal(missing.isError, true);
 });

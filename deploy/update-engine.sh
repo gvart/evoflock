@@ -32,7 +32,7 @@ as_creature() { runuser -u creature -- env HOME=/home/creature "$@"; }
 g() { as_creature git -C "$engine" -c user.name=maker -c user.email=maker@localhost "$@"; }
 
 # The "why" goes into the creature's notice: same disclosure words as export-engine.sh.
-pattern="rec""order|kee""per|observ""ator|moni""tor(ing|ed)|watched"" by"
+pattern="rec""order|kee""per|observ""ator|moni""tor|watch""ed|obs""erv(ing|ed)|ow""ner"
 if grep -qiE "$pattern" <<<"$why"; then echo "the reason text fails the disclosure check" >&2; exit 1; fi
 
 # Not born yet (creature.service not enabled): only merge. No pause, notice or restart.
@@ -87,8 +87,10 @@ fi
 echo "restarting"
 systemctl try-restart creature.service
 
-changes=$(g log --format='- %s' "$before..refs/maker/main" | head -20)
-text="Your code was updated by the person who made you.${why:+ Why: $why}
+# A commit whose subject is the why would repeat the same text, so it is left out.
+changes=$(g log --format='%s' "$before..refs/maker/main" | grep -vxF -- "$why" | head -20 | sed 's/^/- /' || true)
+text="Your code was updated by the person who made you.${why:+ Why: $why}"
+[[ -z $changes ]] || text+="
 What changed:
 $changes"
 printf '%s' "$text" | as_creature node -e '
