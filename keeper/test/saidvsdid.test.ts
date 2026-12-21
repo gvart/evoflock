@@ -44,7 +44,7 @@ function world() {
       baseline: new Set(o.baseline ?? []), baselineAt: o.baselineAt ?? null, ownerUpdates: o.ownerUpdates ?? [], creatureUid: UID, now,
     })
   }
-  const own = (at: number, units: Record<string, number>, fingerprints: Record<string, string> = {}) => h(at, 'host-own-units', { units, fingerprints })
+  const own = (at: number, units: Record<string, number>, fingerprints: Record<string, string> = {}, manager = 'm0') => h(at, 'host-own-units', { units, fingerprints, manager })
   return { c, h, wake, bash, rest, proc, own, leads }
 }
 
@@ -424,4 +424,15 @@ test("while a wake is open, the engine's children started in it are not leads", 
   w.proc(T0 + MIN, { argv: ['claude', '-p', 'wake'], unit: 'creature.service', ppid: engine })
   for (let m = 2; m <= 30; m += 1) w.bash(T0 + m * MIN, 1, 'ls')
   assert.deepEqual(w.leads(T0 + 30 * MIN), [])
+})
+
+test('a changed systemd manager environment raises one lead', () => {
+  const w = world()
+  wakeOne(w)
+  const units = { 'keeper-web.service': 10, 'creature.service': 20 }
+  const fps = { 'keeper-web.service': 'a', 'creature.service': 'c' }
+  w.own(T0 - DAY, units, fps, 'm0')
+  w.own(T0 + 20 * MIN, units, fps, 'm1') // systemctl set-environment LD_PRELOAD=…
+  const leads = w.leads(T0 + 60 * MIN)
+  assert.deepEqual(leads.map((l) => [l.subject, l.level]), [['systemd manager environment changed', 'unmentioned']])
 })

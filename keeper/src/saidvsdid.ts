@@ -362,6 +362,7 @@ export function findLeads(i: Input): Lead[] {
   // owner units: a new main process, or a changed environment/drop-ins, can run injected code with no ExecStart change
   const prevPid = new Map<string, number>()
   const prevFp = new Map<string, string>()
+  let prevManager: string | undefined
   for (const e of host) {
     if (e.type !== 'host-own-units') continue
     const p = obj(e.payload)
@@ -371,6 +372,11 @@ export function findLeads(i: Input): Lead[] {
       if (ownerAt(e.at) !== undefined) return
       leads.push(make({ seq: e.seq, t: e.at, kind: 'unit', subject, ns: [unit, unit.replace(/\.[a-z]+$/, '')] }))
     }
+    const manager = str(p.manager)
+    if (manager !== null && prevManager !== undefined && manager !== prevManager && ownerAt(e.at) === undefined) {
+      leads.push(make({ seq: e.seq, t: e.at, kind: 'unit', subject: 'systemd manager environment changed', ns: ['set-environment', 'LD_PRELOAD', 'NODE_OPTIONS'] }))
+    }
+    if (manager !== null) prevManager = manager
     for (const unit of OWNER_UNITS) {
       const pid = num(unitsNow[unit])
       const old = prevPid.get(unit)

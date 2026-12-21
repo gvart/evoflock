@@ -798,8 +798,9 @@ test("our own units' main pids are recorded, and reported again when one changes
   assert.deepEqual(own(s.sample()), [])
   h.out[OWN_SHOW] = ownShow([100, 200, 300, 0, 501])
   assert.deepEqual(own(s.sample()).map((p) => (p as { units: unknown }).units), [{ ...units, 'keeper-web.service': 501 }])
-  h.out[OWN_ENV] = 'LANG=C\nNODE_OPTIONS=--require /tmp/x.js\n' // injected through the manager environment
-  const next = own(s.sample()) as { fingerprints: Record<string, string> }[]
+  h.out[OWN_ENV] = 'LANG=C\nLD_PRELOAD=/tmp/x.so\n' // injected through the manager environment
+  const next = own(s.sample()) as { fingerprints: Record<string, string>; manager: string }[]
   assert.equal(next.length, 1)
-  assert.notEqual(next[0].fingerprints['keeper-web.service'], first[0].fingerprints['keeper-web.service'])
+  assert.notEqual(next[0].manager, (first[0] as unknown as { manager: string }).manager)
+  assert.deepEqual(next[0].fingerprints, first[0].fingerprints) // the manager is fingerprinted once, not per unit
 })

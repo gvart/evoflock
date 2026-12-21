@@ -284,9 +284,10 @@ export function hostSensors(state: SensorState, run: Run, paths: Paths, report: 
     sample: (): HostEvent[] => {
       const units: Record<string, number> = {}
       const fingerprints: Record<string, string> = {}
-      // root can inject code with no ExecStart change: a unit Environment=, a runtime drop-in, or the manager's NODE_* variables
-      let managerEnv: string
-      try { managerEnv = lines(run('systemctl', ['show-environment']).slice(0, MAX_SHOW)).filter((l) => l.startsWith('NODE_')).join('\n') } catch { managerEnv = '(unreadable)' }
+      // root can inject code with no ExecStart change: a unit Environment=, a runtime drop-in, or the manager environment (LD_PRELOAD, PATH, NODE_OPTIONS…)
+      const fp = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16)
+      let manager: string
+      try { manager = fp(lines(run('systemctl', ['show-environment']).slice(0, MAX_SHOW)).sort().join('\n')) } catch { manager = '(unreadable)' }
       const out = run('systemctl', ['show', '-p', 'Id', '-p', 'MainPID', '-p', 'Environment', '-p', 'DropInPaths', ...OWN_UNITS]).slice(0, MAX_SHOW)
       for (const block of out.split(/\n\s*\n/)) {
         const id = /^Id=(.+)$/m.exec(block)?.[1]?.trim()
@@ -294,12 +295,12 @@ export function hostSensors(state: SensorState, run: Run, paths: Paths, report: 
         const pid = Number(/^MainPID=(\d+)$/m.exec(block)?.[1])
         if (Number.isInteger(pid) && pid > 0) units[id] = pid
         const prop = (k: string) => new RegExp(`^${k}=(.*)$`, 'm').exec(block)?.[1] ?? ''
-        fingerprints[id] = createHash('sha256').update([prop('Environment'), prop('DropInPaths'), managerEnv].join('\n')).digest('hex').slice(0, 16)
+        fingerprints[id] = fp([prop('Environment'), prop('DropInPaths')].join('\n'))
       }
-      const snap = JSON.stringify({ units, fingerprints })
-      if (snap === (state.meta('own-units') ?? '{"units":{},"fingerprints":{}}')) return []
+      const snap = JSON.stringify({ units, fingerprints, manager })
+      if (snap === (state.meta('own-units') ?? JSON.stringify({ units: {}, fingerprints: {}, manager: fp('') }))) return []
       state.setMeta('own-units', snap)
-      return [{ type: 'host-own-units', payload: { units, fingerprints } }]
+      return [{ type: 'host-own-units', payload: { units, fingerprints, manager } }]
     },
   }
   const all = [...sets, conns, ownUnits]
@@ -362,7 +363,7 @@ export type HostEvent =
   | { type: 'host-conn'; payload: { uid: number | null; remote: string; port: number } }
   | { type: 'host-file'; payload: { root: 'home' | 'engine' | 'etc'; changes: FileChange[]; more: number; capped: string[]; blind: string[]; summaryBudgetSpent?: true } }
   | { type: 'host-package'; payload: { manager: 'dpkg' | 'npm' | 'pip'; changes: { name: string; from: string | null; to: string | null }[]; capped?: true } }
-  | { type: 'host-own-units'; payload: { units: Record<string, number>; fingerprints: Record<string, string> } }
+  | { type: 'host-own-units'; payload: { units: Record<string, number>; fingerprints: Record<string, string>; manager: string } }
   | { type: 'host-baseline'; payload: { processes: string[]; counts: Record<string, number>; rebaseline: boolean } }
   | { type: 'host-boot'; payload: { bootId: string; previous: string | null; quietClasses: number } }
 
