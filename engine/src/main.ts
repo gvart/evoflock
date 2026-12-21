@@ -1,3 +1,4 @@
+import { boardFrom } from "./board.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -56,6 +57,8 @@ function demoAdapter(): ModelAdapter {
 }
 
 const selfToolsPath = path.join(engineDir, "src", "selftools.ts");
+// the board, when this host has one: its tools run beside the others
+const boardEnv = process.env.BOARD_URL && process.env.BOARD_TOKEN ? { BOARD_URL: process.env.BOARD_URL, BOARD_TOKEN: process.env.BOARD_TOKEN } : {};
 const nudgePath = path.join(engineDir, "src", "nudge.ts");
 const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 const adapter: ModelAdapter =
@@ -66,7 +69,7 @@ const adapter: ModelAdapter =
         env: process.env,
         mcpConfig: (wakeId) => ({
           mcpServers: {
-            self: { command: process.execPath, args: [selfToolsPath], env: { CREATURE_DATA: dataDir, CREATURE_WAKE_ID: String(wakeId) } },
+            self: { command: process.execPath, args: [selfToolsPath], env: { CREATURE_DATA: dataDir, CREATURE_WAKE_ID: String(wakeId), ...boardEnv } },
           },
         }),
         // after each tool call: a reminder when the wake is near its end
@@ -96,6 +99,7 @@ const life = new Life({ brain, adapter, config, clock, journal, body: { ...detec
   faceOwn: () => face.servingOwn(),
   engine: { version: startHead?.slice(0, 7) ?? null, startedAt: clock.now() },
   secrets,
+  board: boardFrom(process.env),
 });
 life.recover();
 

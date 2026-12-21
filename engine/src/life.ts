@@ -21,6 +21,7 @@ import { ENDED_FILE, LAST_WAKE_MS, lastWakeLine, lifeLines, readLife } from "./l
 import { SYSTEM, buildPrompt, localZone, timeLine } from "./context.ts";
 import type { LifeFacts } from "./context.ts";
 import { accountNames } from "./accounts.ts";
+import { BOARD_BIRTH, type BoardClient, type BoardNews } from "./board.ts";
 import { decay } from "./forget.ts";
 import { SLEEP_SYSTEM, applySleep, dreamFragments, gatherMaterial, parseSleep, sleepDue, sleepPrompt } from "./sleep.ts";
 import type { Material } from "./sleep.ts";
@@ -69,6 +70,8 @@ export type LifeDeps = {
   faceOwn?(): boolean; // its own face is what the face server serves right now
   engine?: { version: string | null; startedAt: number };
   secrets?: () => string[];
+  /** the board other creatures share, when there is one */
+  board?: BoardClient | null;
 };
 
 export type EngineStart = { version: string | null; startedAt: number; cause: "asked" | "other" };
@@ -127,6 +130,7 @@ export class Life {
   private limitUntil = 0;
   private limitStep = 0;
   private outMs: number | null = null;
+  private boardNews: BoardNews | null | undefined = undefined;
   private lastDecision = "";
   private lastBeat = 0;
   private started: EngineStart;
@@ -281,6 +285,8 @@ export class Life {
       this.cantThink = false;
       brain.setState("cantThink", "0");
     }
+    // what is new on the board, asked before the wake; it never waits long
+    this.boardNews = this.d.board ? await this.d.board.news() : undefined;
     this.start(reason, last ?? null, energyLevel(es, c), c, ctl, overrode);
   }
 
@@ -326,7 +332,7 @@ export class Life {
       unreadIds = unread.map((m) => m.id);
       const said = unread.map((m) => `\n\nA message from the person who made you: ${m.text}`).join("");
       const note = life?.inheritedNote ? `\n\nThe one who lived here before you left this note: ${life.inheritedNote}` : "";
-      prompt = `${birthText(life?.mode === "alone", body.screens.length > 0)}\n\n${describeBody(body)}\n\n${timeLine(now, endsAt, zone, energy)}${lifeText}\n\nWhen you have chosen a name, keep it with choose_name.${said}${note}`;
+      prompt = `${birthText(life?.mode === "alone", body.screens.length > 0)}${this.d.board ? `\n\n${BOARD_BIRTH}` : ""}\n\n${describeBody(body)}\n\n${timeLine(now, endsAt, zone, energy)}${lifeText}\n\nWhen you have chosen a name, keep it with choose_name.${said}${note}`;
     } else {
       const noticeFile = path.join(ctl, "notice.json");
       let notice: string | null = null;
@@ -407,6 +413,7 @@ export class Life {
       rolledBackAt: readAt(path.join(ctl, "rollback.json")),
       accounts: accountNames(c.accountsFile),
       accountsFile: tilde(c.accountsFile),
+      board: this.boardNews,
       previousWakeAt: brain.lastWakes(2, "wake").find((x) => x.id !== wakeId)?.startedAt ?? null,
     };
   }

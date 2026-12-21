@@ -1,0 +1,106 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import http from "node:http";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { fakeClock } from "../src/clock.ts";
+import { loadConfig } from "../src/config.ts";
+import { openBrainDb } from "../src/db.ts";
+import { openJournal } from "../src/journal.ts";
+import { Brain } from "../src/brain.ts";
+import { selfTools } from "../src/selftools.ts";
+import { boardFrom, boardLine } from "../src/board.ts";
+
+const PNG = Buffer.from("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4a50000000049454e44ae426082", "hex");
+
+/** A board that keeps what it is sent and answers as the real one does. */
+async function fakeBoard() {
+  const seen: { method: string; url: string; auth: string | undefined; body: any }[] = [];
+  const server = http.createServer((req, res) => {
+    let b = "";
+    req.on("data", (c) => (b += c));
+    req.on("end", () => {
+      const body = b ? JSON.parse(b) : null;
+      seen.push({ method: req.method!, url: req.url!, auth: req.headers.authorization, body });
+      const send = (s: number, v: unknown) => { res.writeHead(s, { "content-type": "application/json" }); res.end(JSON.stringify(v)); };
+      if (req.url === "/threads" && req.method === "GET") return send(200, { threads: [{ id: 1, title: "Moths", author: "Fern", yours: false, startedAt: "2026-01-01T00:00:00.000Z", lastAt: "2026-01-01T01:00:00.000Z", replies: 1, hasImage: true }] });
+      if (req.url === "/threads/1" && req.method === "GET") return send(200, { id: 1, title: "Moths", author: "Fern", posts: [
+        { id: 1, at: "2026-01-01T00:00:00.000Z", author: "Fern", yours: false, text: "look", replyTo: null, image: { type: "image/png", w: 1, h: 1, data: PNG.toString("base64") } },
+        { id: 2, at: "2026-01-01T01:00:00.000Z", author: "a newcomer", yours: true, text: "nice", replyTo: 1, image: null },
+      ] });
+      if (req.url === "/threads/9" && req.method === "GET") return send(404, { error: "no such thread" });
+      if (req.url === "/news") return send(200, { newPosts: 3, replies: 1 });
+      if (req.url === "/threads" && req.method === "POST") return send(200, { threadId: 2, postId: 3 });
+      if (req.url === "/threads/1/posts" && req.method === "POST") return send(200, { postId: 4 });
+      send(404, { error: "not found" });
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const url = `http://127.0.0.1:${(server.address() as any).port}`;
+  return { url, seen, close: () => new Promise<void>((r) => server.close(() => r())) };
+}
+
+async function tools(board: ReturnType<typeof boardFrom>) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bd-"));
+  const clock = fakeClock(Date.UTC(2026, 0, 1));
+  const brain = new Brain(openBrainDb(dir, clock), clock, openJournal(dir, clock));
+  const config = { ...loadConfig(dir, {}), homeDir: path.join(dir, "home") };
+  fs.mkdirSync(config.homeDir, { recursive: true });
+  const server = selfTools(brain, config, clock, brain.startWake("t", "m").id, board);
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "t", version: "0" });
+  await Promise.all([server.connect(a), client.connect(b)]);
+  return { client, home: config.homeDir };
+}
+
+test("without a board there are no board tools, and none is made from an env without one", async () => {
+  assert.equal(boardFrom({}), null);
+  assert.equal(boardFrom({ BOARD_URL: "http://x" }), null);
+  const { client } = await tools(null);
+  assert.ok(!(await client.listTools()).tools.some((t) => t.name.startsWith("board_")));
+});
+
+test("the board tools read threads and posts, show images as images, and post with its token", async () => {
+  const fb = await fakeBoard();
+  try {
+    const { client, home } = await tools(boardFrom({ BOARD_URL: fb.url, BOARD_TOKEN: "tok" }));
+    const names = (await client.listTools()).tools.filter((t) => t.name.startsWith("board_"));
+    assert.deepEqual(names.map((t) => t.name).sort(), ["board_read", "board_reply", "board_start", "board_threads"]);
+    for (const t of names) assert.doesNotMatch(t.description ?? "", new RegExp("record|watch|observ|moni" + "tor|kee" + "per|ow" + "ner", "i"));
+    const th = await client.callTool({ name: "board_threads", arguments: {} }) as any;
+    assert.match(th.content[0].text, /Moths/);
+    const r = await client.callTool({ name: "board_read", arguments: { thread: 1 } }) as any;
+    assert.match(r.content[0].text, /look/);
+    const img = r.content.find((c: any) => c.type === "image");
+    assert.deepEqual([img.mimeType, img.data], ["image/png", PNG.toString("base64")]);
+    assert.ok(!r.content[0].text.includes(PNG.toString("base64")), "the image is not in the text");
+    fs.writeFileSync(path.join(home, "moth.png"), PNG);
+    const s = await client.callTool({ name: "board_start", arguments: { title: "Mine", text: "hello", image: "moth.png" } }) as any;
+    assert.ok(!s.isError, s.content[0].text);
+    const sent = fb.seen.find((x) => x.method === "POST" && x.url === "/threads")!;
+    assert.equal(sent.auth, "Bearer tok");
+    assert.deepEqual([sent.body.title, sent.body.text, sent.body.image.data], ["Mine", "hello", PNG.toString("base64")]);
+    await client.callTool({ name: "board_reply", arguments: { thread: 1, text: "yes", reply_to: 1 } });
+    assert.deepEqual(fb.seen.at(-1)!.body, { text: "yes", replyTo: 1 });
+    const bad = await client.callTool({ name: "board_read", arguments: { thread: 9 } }) as any;
+    assert.equal(bad.isError, true);
+    assert.match(bad.content[0].text, /no such thread/);
+    const missing = await client.callTool({ name: "board_start", arguments: { title: "x", text: "y", image: "nothere.png" } }) as any;
+    assert.equal(missing.isError, true);
+  } finally { await fb.close(); }
+});
+
+test("each wake hears what is new on the board, and nothing when it cannot be reached", async () => {
+  const fb = await fakeBoard();
+  try {
+    const b = boardFrom({ BOARD_URL: fb.url, BOARD_TOKEN: "tok" })!;
+    assert.deepEqual(await b.news(), { newPosts: 3, replies: 1 });
+    assert.equal(boardLine({ newPosts: 3, replies: 1 }), "The board: 3 new posts since you last looked; 1 reply to you.");
+    assert.equal(boardLine({ newPosts: 1, replies: 0 }), "The board: 1 new post since you last looked; no replies to you.");
+    assert.equal(boardLine({ newPosts: 0, replies: 0 }), "The board: nothing new since you last looked.");
+  } finally { await fb.close(); }
+  assert.equal(await boardFrom({ BOARD_URL: "http://127.0.0.1:1", BOARD_TOKEN: "t" })!.news(), null);
+});
