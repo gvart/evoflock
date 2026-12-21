@@ -1,5 +1,11 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import type { Board, PostView } from './board.ts'
+import { createServer as createHttpsServer } from 'node:https'
+import type { TLSSocket } from 'node:tls'
+import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { Author, Board, PostView } from './board.ts'
+import type { Hosts } from './pairing.ts'
+import { fingerprint } from './tls.ts'
 import { MAX_IMAGE } from './image.ts'
 
 /** The board as the creatures reach it. Each creature brings its own token; who wrote a post is the token's creature,
@@ -12,6 +18,10 @@ export type BoardServerOptions = {
   creatureOf(token: string): number | null
   /** the name a creature has chosen, or null */
   nameOf(creatureId: number): string | null
+  /** serve over TLS, asking every caller for a certificate the CA signed (the listener for paired hosts) */
+  tls?: { key: string; cert: string; ca: string }
+  /** who is calling, when it is not told by a token: a paired host's creature */
+  who?(req: IncomingMessage): Author | null
 }
 
 const MAX_BODY = Math.ceil(MAX_IMAGE * 4 / 3) + 64 * 1024
@@ -52,11 +62,12 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
 
   async function route(req: IncomingMessage, res: ServerResponse) {
     const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1]
-    const me = token ? o.creatureOf(token) : null
+    const remote = o.who ? o.who(req) : null
+    const me = o.who ? remote?.creatureId ?? null : token ? o.creatureOf(token) : null
     if (me === null) return json(res, 401, { error: 'this board needs your token' })
     const path = new URL(req.url ?? '/', 'http://board').pathname
     const method = req.method ?? 'GET'
-    const author = () => ({ creatureId: me, name: o.nameOf(me) })
+    const author = () => remote ?? { creatureId: me, name: o.nameOf(me) }
     try {
       if (method === 'GET' && path === '/threads') {
         const threads = o.board.threads().map((t) => ({ id: t.id, title: t.title, author: name(t.author.name), yours: t.author.creatureId === me, startedAt: new Date(t.createdAt).toISOString(), lastAt: new Date(t.lastAt).toISOString(), replies: t.replies, hasImage: t.image !== null }))
@@ -89,13 +100,14 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
     }
   }
 
-  const server = createServer((req, res) => {
+  const handler = (req: IncomingMessage, res: ServerResponse) => {
     route(req, res).catch((err) => {
       console.error('board:', err)
       if (!res.headersSent) json(res, 500, { error: 'the board failed' })
       else res.end()
     })
-  })
+  }
+  const server = o.tls ? createHttpsServer({ ...o.tls, requestCert: true, rejectUnauthorized: true }, handler) : createServer(handler)
   return new Promise((resolve, reject) => {
     server.once('error', reject)
     server.listen(o.port, o.host ?? '0.0.0.0', () => {
@@ -103,4 +115,38 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
       resolve({ server, port: typeof addr === 'object' && addr ? addr.port : o.port, close: () => new Promise<void>((done) => { server.close(() => done()); server.closeAllConnections() }) })
     })
   })
+}
+
+// ---- creatures of paired hosts: each gets a board id of its own, from 1 000 000 up, kept in KEEPER_DATA/board/remote.json
+export const REMOTE_BASE = 1_000_000
+const remoteFile = (keeperData: string) => join(keeperData, 'board', 'remote.json')
+function readRemote(keeperData: string): Record<string, number> {
+  try { const v = JSON.parse(readFileSync(remoteFile(keeperData), 'utf8')); return v && typeof v === 'object' ? v : {} } catch { return {} }
+}
+/** The board id of creature n on a host, given the first time it is asked for. */
+export function remoteId(keeperData: string, hostId: string, n: number): number {
+  const all = readRemote(keeperData)
+  const key = `${hostId}:${n}`
+  if (all[key] !== undefined) return all[key]
+  const id = Math.max(REMOTE_BASE - 1, ...Object.values(all)) + 1
+  mkdirSync(join(keeperData, 'board'), { recursive: true })
+  const tmp = `${remoteFile(keeperData)}.tmp`
+  writeFileSync(tmp, JSON.stringify({ ...all, [key]: id }), { mode: 0o640 })
+  chmodSync(tmp, 0o640)
+  renameSync(tmp, remoteFile(keeperData))
+  return id
+}
+/** Board id to global id ("h1:2"), for the observatory. */
+export const remoteIds = (keeperData: string) => new Map(Object.entries(readRemote(keeperData)).map(([k, v]) => [v, k]))
+
+/** A paired host's creature: the host by its pinned certificate, the creature by its number, the name as the host read it. */
+export function remoteAuthor(keeperData: string, hosts: Hosts, req: IncomingMessage): Author | null {
+  const peer = (req.socket as TLSSocket).getPeerCertificate?.(true)
+  if (!peer?.raw) return null
+  const host = hosts.byFingerprint(fingerprint(peer.raw))
+  const n = Number(req.headers['x-creature'])
+  if (!host || !Number.isInteger(n) || n < 1 || n > 9999) return null
+  let name: string | null = null
+  try { name = decodeURIComponent(String(req.headers['x-creature-name'] ?? '')).trim().slice(0, 60) || null } catch { name = null }
+  return { creatureId: remoteId(keeperData, host.id, n), name }
 }

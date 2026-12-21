@@ -1,0 +1,63 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { X509Certificate } from 'node:crypto'
+import { mkdtempSync, readFileSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Hosts, pairRequest, checkReply } from '../src/pairing.ts'
+import { boardServerCert, fingerprint, newCsr } from '../src/tls.ts'
+
+function world() {
+  const k = mkdtempSync(join(tmpdir(), 'pair-'))
+  const now = { t: 1_000_000 }
+  return { k, now, hosts: new Hosts(k, () => now.t, { boardPort: 8443 }) }
+}
+
+test('a code pairs one host once: each side proves it holds the code without sending it, and pins the other', () => {
+  const { k, hosts } = world()
+  const { code, expiresAt } = hosts.newCode()
+  assert.match(code, /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{2}$/)
+  assert.equal(expiresAt, 1_000_000 + 10 * 60_000)
+  const agent = newCsr('agent')
+  const body = pairRequest(code, agent.csr, 'https://10.0.0.5:8444', 'attic pi')
+  assert.ok(!JSON.stringify(body).includes(code) && !JSON.stringify(body).includes(code.replace(/-/g, '')))
+  const reply = hosts.accept(body)
+  const got = checkReply(code.toLowerCase(), reply)
+  assert.equal(got.hostId, 'h1')
+  assert.ok(new X509Certificate(got.cert).checkIssued(new X509Certificate(got.ca)))
+  assert.equal(got.boardPort, 8443)
+  assert.equal(got.boardFingerprint, fingerprint(boardServerCert(join(k, 'tls')).cert))
+  assert.equal(got.clientFingerprint, fingerprint(hosts.client().cert))
+  const list = hosts.list()
+  assert.deepEqual(list.map((h) => [h.id, h.name, h.url, h.fingerprint]), [['h1', 'attic pi', 'https://10.0.0.5:8444', fingerprint(got.cert)]])
+  assert.equal(hosts.byFingerprint(fingerprint(got.cert))?.id, 'h1')
+  assert.throws(() => hosts.accept(body), /code/, 'once only')
+  assert.equal(statSync(join(k, 'hosts.json')).mode & 0o777, 0o640)
+  assert.ok(!readFileSync(join(k, 'hosts.json'), 'utf8').includes('PRIVATE'))
+})
+
+test('a wrong code, a changed request, an old code, or a reply not from the code holder are all refused', () => {
+  const { hosts, now } = world()
+  const { code } = hosts.newCode()
+  const agent = newCsr('agent')
+  assert.throws(() => hosts.accept(pairRequest('AAAA-AAAA-AA', agent.csr, 'https://x:1', 'n')), /code/)
+  const body = pairRequest(code, agent.csr, 'https://x:1', 'n')
+  assert.throws(() => hosts.accept({ ...body, url: 'https://evil:1' }), /code/)
+  assert.throws(() => hosts.accept({ ...body, url: 'http://x:1', mac: pairRequest(code, agent.csr, 'http://x:1', 'n').mac }), /https/)
+  const reply = hosts.accept(body)
+  assert.throws(() => checkReply('BBBB-BBBB-BB', reply), /not from/)
+  assert.throws(() => checkReply(code, { ...reply, ca: reply.cert }), /not from/)
+  const late = hosts.newCode()
+  now.t += 10 * 60_000 + 1
+  assert.throws(() => hosts.accept(pairRequest(late.code, newCsr('a').csr, 'https://y:1', 'n')), /code/)
+})
+
+test('a host removed is forgotten: its pin, and its id is never given again', () => {
+  const { hosts } = world()
+  const pair = () => { const { code } = hosts.newCode(); return checkReply(code, hosts.accept(pairRequest(code, newCsr('a').csr, 'https://x:1', 'n'))) }
+  const a = pair()
+  assert.equal(hosts.remove('h1'), true)
+  assert.equal(hosts.remove('h1'), false)
+  assert.equal(hosts.byFingerprint(fingerprint(a.cert)), null)
+  assert.equal(pair().hostId, 'h2')
+})
