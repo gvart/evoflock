@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
 
 const deploy = join(import.meta.dirname, '..', '..', 'deploy')
 const plan = (...a: string[]) => {
@@ -46,4 +47,27 @@ test('push.sh shows the install plan before copying anything, and refuses a code
   const p = push('install', '--pair', 'SECRET', '--observatory', 'http://o:8080')
   assert.notEqual(p.status, 0)
   assert.doesNotMatch(p.stdout, /mode:/)
+})
+
+const docker = spawnSync('docker', ['compose', 'version']).status === 0
+test('compose.yaml: the observatory drives creature containers through the socket, on the host network, with its firewall', { skip: !docker && 'no docker compose here' }, () => {
+  const root = join(import.meta.dirname, '..', '..')
+  const dir = execFileSync('mktemp', ['-d'], { encoding: 'utf8' }).trim()
+  execFileSync('cp', ['-R', join(root, 'compose.yaml'), join(root, 'deploy'), dir])
+  execFileSync('cp', [join(dir, 'deploy', 'container', 'observatory.env.example'), join(dir, 'observatory.env')])
+  const c = JSON.parse(execFileSync('docker', ['compose', 'config', '--format', 'json'], { cwd: dir, encoding: 'utf8', env: { ...process.env, CONTAINER_SOCKET: '' } }))
+  const o = c.services.observatory
+  assert.equal(o.network_mode, 'host')
+  assert.deepEqual(o.cap_add, ['NET_ADMIN'])
+  // read raw: config prints a kept $ as $$ (without format: raw it would read 'scrypt', the rest taken as a variable)
+  assert.equal(o.environment.WEB_PASSWORD_HASH, 'scrypt$$placeholder')
+  const mounts = o.volumes.map((v: { source: string; target: string }) => `${v.source}:${v.target}`)
+  assert.ok(mounts.includes('/var/run/docker.sock:/var/run/docker.sock'))
+  for (const p of ['/var/lib/keeper', '/var/lib/creatures', '/etc/creatures', '/var/lib/creature-lives']) assert.ok(mounts.includes(`${p}:${p}`), `${p} at the host's own path`)
+  // the creature image is built, never run, by compose: creatures are started by the observatory, each on its own network
+  assert.deepEqual(Object.keys(c.services), ['observatory'])
+  const built = JSON.parse(execFileSync('docker', ['compose', '--profile', 'build', 'config', '--format', 'json'], { cwd: dir, encoding: 'utf8' }))
+  assert.equal(built.services['creature-image'].image, 'localhost/creature')
+  // nothing a creature sees names the observatory
+  assert.doesNotMatch(readFileSync(join(root, 'deploy', 'container', 'Containerfile'), 'utf8').split('\n').filter((l) => !l.startsWith('#')).join('\n'), /owner|keeper|observ|monitor|watch|recorder|sensor|mirror|wren/i)
 })

@@ -1,0 +1,30 @@
+# Container mode: the observatory in a container; every creature in a container of its own, which the
+# observatory starts, stops and connects to Claude (each with its own login), as on a bare host.
+#
+#   docker compose build                      # or: podman compose build
+#   cp deploy/container/observatory.env.example observatory.env   # then set WEB_PASSWORD_HASH (see the file)
+#   docker compose up -d
+#
+# Linux hosts only: the observatory uses the host's network and loads the creatures' firewall into it.
+# The paths below are the host's own, mounted at the same place, because the observatory names them
+# when it asks the runtime for a creature's container.
+services:
+  observatory:
+    build: { context: ., dockerfile: deploy/container/Observatory.Containerfile }
+    image: localhost/observatory
+    network_mode: host
+    cap_add: [NET_ADMIN]
+    restart: unless-stopped
+    env_file: [{ path: observatory.env, format: raw }]   # raw: the hash holds $ signs, kept as written
+    volumes:
+      - ${CONTAINER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+      - /var/lib/keeper:/var/lib/keeper
+      - /var/lib/creature:/var/lib/creature
+      - /var/lib/creatures:/var/lib/creatures
+      - /var/lib/creature-lives:/var/lib/creature-lives
+      - /etc/creatures:/etc/creatures
+  # built, never run by compose: the image each creature's container is made from
+  creature-image:
+    build: { context: deploy/container, dockerfile: Containerfile }
+    image: localhost/creature
+    profiles: [build]
