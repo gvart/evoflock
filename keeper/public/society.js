@@ -90,7 +90,7 @@ export function drawSwitcher(id = getScope(), place = 'now') {
     const sub = el('span', 'sw-s')
     // the rail has room for one short line: the state, then where it lives; the time is in the label and on Now
     const word = wide ? stateWord(c, n).replace(/ · wakes .*$/, '') : stateWord(c, n)
-    if (isOff(c)) sub.append(el('span', 'warn-t', '⚠\u00a0can’t be reached'))
+    if (isOff(c)) sub.append(el('span', 'warn-t', '⚠\u00a0unreachable'))
     else { sub.append(word); if (badge) sub.append(' · ', badge) }
     tx.append(el('b', '', nameOf(c)), sub)
     a.append(crt('crt-mini', lookOf(c, n)), tx)

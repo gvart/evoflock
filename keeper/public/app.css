@@ -1415,3 +1415,11 @@ select { -webkit-appearance: none; appearance: none; min-height: 48px; padding: 
 .pf-4 { --pf: var(--acc); --pf-h: 60%; } .pf-3 { --pf-h: 54%; } .pf-2 { --pf-h: 46%; } .pf-1 { --pf-h: 40%; } .pf-asleep { --pf-h: 30%; }
 .so-node-c { font-weight: 400; fill: var(--t2); }
 .chart-now b { font-size: 14px; } .chart-now.is-late b { left: auto; right: 8px; }
+/* design pass 3 */
+.pf-4 { --pf-h: 50%; } .pf-3 { --pf-h: 44%; } .pf-2 { --pf-h: 38%; } .pf-1 { --pf-h: 32%; } .pf-asleep { --pf-h: 24%; }
+@media (max-width: 799px) {
+  .chart-part.is-narrow { font-size: 0; }
+  .ctl-text .life-line { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .ctl-text .life-line .life-bar { width: 100%; max-width: 240px; height: 6px; flex: none; }
+}
+.dial-svg .d-next-t { font-size: 14px; }

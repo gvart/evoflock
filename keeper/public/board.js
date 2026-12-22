@@ -142,7 +142,7 @@ function drawGraph() {
   svg.replaceChildren()
   const faces = []
   const fs = 600 / Math.max(300, svg.getBoundingClientRect().width || 600) // keeps labels at 15 px whatever the width
-  const R = 185, C = 300
+  const R = 170, C = 300
   for (const id of new Set([...count.keys(), ...[...pair.keys()].map((k) => idOf(k.split('>')[1]))])) if (!cs.some((c) => c.id === id)) cs.push({ id, name: null, newcomer: true })
   const pos = new Map(cs.map((c, i) => { const a = (i / Math.max(cs.length, 1)) * 2 * Math.PI - Math.PI / 2; return [c.id, { x: C + R * Math.cos(a), y: C + R * Math.sin(a) }] }))
   const top = Math.max(1, ...pair.values())
@@ -172,7 +172,7 @@ function drawGraph() {
     const g = mk('g', { class: 'so-node', 'data-creature': c.id })
     const circle = mk('circle', { cx: p.x.toFixed(1), cy: p.y.toFixed(1), r: rOf(c.id).toFixed(1) })
     const k = count.get(c.id) ?? 0
-    const label = mk('text', { x: p.x.toFixed(1), y: (p.y + rOf(c.id) + 8 + 15 * fs).toFixed(1), class: 'so-node-t' })
+    const label = mk('text', { x: p.x.toFixed(1), y: (p.y < C - 60 ? p.y - rOf(c.id) - 10 - 17 * fs : p.y + rOf(c.id) + 8 + 15 * fs).toFixed(1), class: 'so-node-t' })
     label.style.setProperty('font-size', `${(15 * fs).toFixed(1)}px`)
     // side nodes read inward, so their names never run off the card
     label.setAttribute('x', Math.min(Math.max(p.x, 110), 490).toFixed(1))

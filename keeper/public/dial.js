@@ -49,7 +49,7 @@ export function daySvg({ wakes = [], sleeps = [], parts = [], now = null, next =
     const [x, y] = pt(next, 136)
     out.push(`<circle class="d-next" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="7"/>`)
     if (nextLabel) {
-      const [tx, ty] = pt(next, 104)
+      const [tx, ty] = pt(next, 96)
       out.push(`<text class="d-next-t" x="${tx.toFixed(1)}" y="${(ty + 5).toFixed(1)}">next ${hhmm(next)}</text>`)
     }
   }

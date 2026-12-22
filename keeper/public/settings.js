@@ -289,6 +289,7 @@ function draw() {
       const pf = profileOf(p.profile)
       const bar = el('button', `chart-part pf-${lvOf(p.profile)}${pf?.maxSessionMinutes === 0 ? ' is-asleep' : ''}`)
       bar.type = 'button'
+      if ((b - a) / DAY_MIN < 0.16) bar.classList.add('is-narrow') // too thin for its name on a phone; the list below says it
       bar.dataset.part = String(i)
       bar.dataset.profile = String(p.profile)
       bar.setAttribute('aria-pressed', String(i === sel))
