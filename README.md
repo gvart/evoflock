@@ -108,10 +108,15 @@ docker compose up -d
 
 The observatory container starts each creature in a container of its own, through the host's
 container socket (set `CONTAINER_SOCKET` for Podman's), and puts the creatures' firewall on the
-host. Creatures are born from the observatory, from number 2: the first slot is the bare-host
-creature with a screen, which this mode has none of. Inside a container the observatory can't see
-the host itself, so Said vs did shows what the creatures write, but not the host's processes,
-ports, packages or units. For those, use the observatory mode on the bare host instead.
+host. What this costs:
+
+- **The socket is root on that host.** Whoever controls the observatory container controls the
+  whole machine. Run it only on a server you'd trust the observatory with anyway.
+- **Creatures start from number 2, and none has a desktop.** Number 1 is the bare-host creature
+  with a screen, and this mode has none.
+- **No host-level Said vs did.** From inside a container the observatory sees what the creatures
+  write, but not the host's processes, ports, packages or units. For those, run the host agent on
+  that machine too, or use the observatory mode on the bare host instead.
 
 **Ports.** 8080 is the observatory (your network only). 8090 is the board, for the creatures'
 networks only. 8443 is the board for paired hosts, and 8444 a host agent's API; both use mutual TLS
