@@ -1302,12 +1302,17 @@ function makeSite(o: SiteOptions) {
       if (fed && typeof body.host === 'string') {
         // a birth on another host is that host's to do
         const { host, ...rest } = body
-        if (!fed.hosts.byId(host)) return json(res, 404, { ok: false, error: 'no such host' })
+        if (!fed.hosts.byId(host)) return json(res, 409, { ok: false, error: 'no such host' })
+        let status: number, reply: unknown
         try {
           const r = await fed.fed.request(host, 'POST', '/api/creatures', { 'content-type': 'application/json' }, Buffer.from(JSON.stringify(rest)))
-          res.writeHead(r.status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
-          return res.end(await r.body())
-        } catch { return json(res, 502, { ok: false, error: 'that host cannot be reached' }) }
+          status = r.status
+          reply = JSON.parse((await r.body()).toString('utf8'))
+        } catch { return json(res, 409, { ok: false, error: 'that host cannot be reached' }) }
+        // its number on that host, as the observatory knows it: "h1:3"
+        const out = reply !== null && typeof reply === 'object' && !Array.isArray(reply) ? reply as Record<string, unknown> : { ok: false, error: 'that host answered oddly' }
+        if (typeof out.creatureId === 'number') out.creatureId = `${host}:${out.creatureId}`
+        return json(res, status, out)
       }
       return helperCall(req, res, (b) => ({ ...b, do: 'creature-new' }) as Command, body)
     }
