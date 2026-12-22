@@ -23,12 +23,13 @@ test('install.sh --dry-run lists what each mode installs and enables, and change
   assert.equal(host.mode, 'host-agent')
   assert.equal(host.enable, 'keeper-helper keeper-recorder keeper-sensors keeper-agent')
   assert.equal(host.disable, 'keeper-web keeper-board')
+  assert.equal(host.desktop, 'yes', 'its creature keeps a desktop')
   assert.deepEqual(plan('--pair', 'CODE', '--observatory', 'http://obs:8080'), host)
   for (const p of Object.values({ all, obs, host })) assert.equal(p.install, 'creature keeper-recorder keeper-helper keeper-web keeper-sensors keeper-board keeper-agent')
 })
 
 test('install.sh refuses two modes, and a host agent without its observatory', () => {
-  for (const a of [['--observatory-mode'], ['--all-in-one', '--host-agent'], ['--host-agent']]) {
+  for (const a of [['--observatory-mode'], ['--all-in-one', '--host-agent'], ['--host-agent'], ['--observatory', 'http://o:8080'], ['--all-in-one', '--observatory', 'http://o:8080']]) {
     assert.notEqual(spawnSync('bash', [join(deploy, 'install.sh'), '--dry-run', ...a]).status, 0, a.join(' '))
   }
 })

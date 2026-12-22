@@ -35,8 +35,11 @@ mode=${mode:-all-in-one}
 [[ $mode == host-agent ]] && agent=1
 if (( agent )); then
   [[ $observatory == http://* || $observatory == https://* ]] || { echo "--host-agent needs --observatory http://<observatory>:8080" >&2; exit 2; }
+elif [[ -n $observatory ]]; then
+  echo "--observatory <url> is for --host-agent; --observatory alone is the headless observatory" >&2; exit 2
 fi
-desktop=no; [[ $mode == all-in-one ]] && desktop=yes
+# a creature on this machine has a desktop; only the headless observatory has none
+desktop=yes; [[ $mode == observatory ]] && desktop=no
 units=(creature keeper-recorder keeper-helper keeper-web keeper-sensors keeper-board keeper-agent)
 if (( agent )); then enable=(keeper-helper keeper-recorder keeper-sensors keeper-agent); disable=(keeper-web keeper-board)
 else enable=(keeper-helper keeper-recorder keeper-sensors keeper-web keeper-board); disable=(keeper-agent); fi
