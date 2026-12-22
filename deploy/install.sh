@@ -220,7 +220,7 @@ systemctl restart "${enable[@]}"
 say "done"
 scale=$(node -e 'try { console.log(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).utilizationScale ?? "") } catch { console.log("") }' /var/lib/creature/config.json)
 if [[ $scale != 1 && $scale != 100 ]]; then
-  echo "WARNING: utilizationScale is not set in /var/lib/creature/config.json. Birth is blocked until it is (step 7)."
+  echo "WARNING: utilizationScale is not set in /var/lib/creature/config.json. Birth is blocked until it is (docs/pi-setup.md step 6)."
 fi
 cat <<EOF
 Everything is installed. creature.service is left as it was (disabled on a first install).

@@ -16,7 +16,7 @@ no() { echo "NOT READY: $*" >&2; fail=1; }
 scale=$(node -e '
   try { const c = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); console.log(c.utilizationScale ?? "") }
   catch { console.log("") }' "$data/config.json")
-[[ $scale == 1 || $scale == 100 ]] || no "utilizationScale in $data/config.json is '${scale:-unset}', not 1 or 100 (docs/pi-setup.md step 7)"
+[[ $scale == 1 || $scale == 100 ]] || no "utilizationScale in $data/config.json is '${scale:-unset}', not 1 or 100 (docs/pi-setup.md step 6)"
 
 extra=$(find "$data" -mindepth 1 -maxdepth 1 ! -name config.json -printf '%f ' 2>/dev/null || true)
 [[ -z $extra ]] || no "$data must hold only config.json before birth, found: $extra"
@@ -27,7 +27,7 @@ for f in /etc/systemd/system/creature.service.d/throwaway.conf \
          /etc/systemd/system/keeper-web.service.d/throwaway.conf \
          /etc/keeper-throwaway.env /var/lib/creature-throwaway /var/lib/keeper-throwaway \
          /home/creature/engine-throwaway /home/creature/home-throwaway; do
-  [[ ! -e $f ]] || no "throwaway leftover: $f (docs/pi-setup.md step 6.3)"
+  [[ ! -e $f ]] || no "throwaway leftover: $f (docs/pi-setup.md step 5.3)"
 done
 
 [[ $(systemctl is-enabled creature.service 2>/dev/null || true) != enabled ]] || no "creature.service is already enabled"
