@@ -19,6 +19,8 @@ if (!creatureData || !keeperData) {
 mkdirSync(keeperData, { recursive: true })
 const shotsDir = join(keeperData, 'screenshots')
 const shotDrop = process.env.SHOT_DROP || undefined
+// a headless machine (install.sh --observatory) has no screen to take
+const screenshots = process.env.SCREENSHOTS !== 'off'
 
 const run: Run = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', timeout: 20_000, stdio: ['ignore', 'pipe', 'ignore'] })
 
@@ -50,7 +52,7 @@ const alive = guarded('alive', () => state.setMeta('recorder:lastAt', String(sys
 const retain = () => { sweep(log, shotsDir, systemNow).catch((err) => report('retention', err)) }
 const shoot = guarded('screenshot', () => {
   const now = systemNow()
-  if (!awake || now - lastShot < shotInterval(freeBytes(keeperData))) return
+  if (!screenshots || !awake || now - lastShot < shotInterval(freeBytes(keeperData))) return
   lastShot = now
   captureScreen(run, shotsDir, now, shotDrop)
 })

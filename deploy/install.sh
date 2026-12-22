@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Sets up the Pi. Run as root on the Pi, from the folder push.sh copied over:
+# Sets up a machine. Run as root on it, from the folder push.sh copied over. One of three modes:
 #
-#   sudo bash <stage>/deploy/install.sh
-#   sudo bash <stage>/deploy/install.sh --pair <code> --observatory http://<observatory>:8080 [--url https://<this host>:8444]
+#   sudo bash <stage>/deploy/install.sh [--all-in-one]   # the default: observatory, board and a creature with a desktop
+#   sudo bash <stage>/deploy/install.sh --observatory    # headless: observatory, board and a local creature slot, no desktop
+#   sudo bash <stage>/deploy/install.sh --host-agent --pair <code> --observatory http://<observatory>:8080 [--url https://<this host>:8444]
+#
+# --dry-run prints the plan (mode, units installed, enabled, disabled, desktop) and changes nothing.
 #
 # --pair: this machine holds creatures for another machine's observatory. No observatory or board here;
 # keeper-agent shows its creatures to that observatory over mutual TLS once paired with the code from
@@ -13,20 +16,36 @@
 # update-engine.sh), and leaves creature.service disabled.
 set -euo pipefail
 
-[[ $EUID -eq 0 ]] || { echo "run as root (sudo)" >&2; exit 1; }
-agent=0 observatory='' code='' agent_url=''
+mode='' agent=0 observatory='' code='' agent_url='' dry=0
+set_mode() { [[ -z $mode || $mode == "$1" ]] || { echo "choose one of --all-in-one, --observatory, --host-agent" >&2; exit 2; }; mode=$1; }
 while (( $# )); do
   case $1 in
-    --pair) agent=1; if [[ ${2:-} != --* && -n ${2:-} ]]; then code=$2; shift; fi ;;
-    --host-agent) agent=1 ;;
-    --observatory) observatory=${2:?}; shift ;;
+    --all-in-one) set_mode all-in-one ;;
+    --pair) set_mode host-agent; if [[ ${2:-} != --* && -n ${2:-} ]]; then code=$2; shift; fi ;;
+    --host-agent) set_mode host-agent ;;
+    # with a URL after it, the observatory a host agent pairs with; alone, the observatory mode
+    --observatory) if [[ ${2:-} == http://* || ${2:-} == https://* ]]; then observatory=$2; shift; else set_mode observatory; fi ;;
+    --dry-run) dry=1 ;;
     --url) agent_url=${2:?}; shift ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
   shift
 done
+mode=${mode:-all-in-one}
+[[ $mode == host-agent ]] && agent=1
 if (( agent )); then
-  [[ $observatory == http://* || $observatory == https://* ]] || { echo "--pair needs --observatory http://<observatory>:8080" >&2; exit 2; }
+  [[ $observatory == http://* || $observatory == https://* ]] || { echo "--host-agent needs --observatory http://<observatory>:8080" >&2; exit 2; }
+fi
+desktop=no; [[ $mode == all-in-one ]] && desktop=yes
+units=(creature keeper-recorder keeper-helper keeper-web keeper-sensors keeper-board keeper-agent)
+if (( agent )); then enable=(keeper-helper keeper-recorder keeper-sensors keeper-agent); disable=(keeper-web keeper-board)
+else enable=(keeper-helper keeper-recorder keeper-sensors keeper-web keeper-board); disable=(keeper-agent); fi
+if (( dry )); then
+  printf 'mode: %s\ninstall: %s\nenable: %s\ndisable: %s\ndesktop: %s\n' "$mode" "${units[*]}" "${enable[*]}" "${disable[*]}" "$desktop"
+  exit 0
+fi
+[[ $EUID -eq 0 ]] || { echo "run as root (sudo)" >&2; exit 1; }
+if (( agent )); then
   [[ -n $code ]] || { read -rsp "Pairing code (Settings > Hosts): " code; echo; }
   [[ -n $agent_url ]] || agent_url="https://$(hostname -I | awk '{print $1}'):8444"
 fi
@@ -43,8 +62,9 @@ put() { # mode owner:group path, content on stdin
 say "packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -y -q ca-certificates curl git rsync sqlite3 grim
-if ! dpkg -s chromium >/dev/null 2>&1 && ! dpkg -s chromium-browser >/dev/null 2>&1; then
+apt-get install -y -q ca-certificates curl git rsync sqlite3
+[[ $desktop == yes ]] && apt-get install -y -q grim
+if [[ $desktop == yes ]] && ! dpkg -s chromium >/dev/null 2>&1 && ! dpkg -s chromium-browser >/dev/null 2>&1; then
   apt-get install -y -q chromium || apt-get install -y -q chromium-browser
 fi
 node_major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
@@ -68,10 +88,12 @@ write_sudoers() { # name content
   install -m 0440 -o root -g root "$tmp" "/etc/sudoers.d/$1"; rm -f "$tmp"
 }
 write_sudoers 010-creature 'creature ALL=(ALL) NOPASSWD: ALL'
+if [[ $desktop == yes ]]; then
 # Exactly one command: grim, as the creature, into the drop folder, keeping only the two
 # variables grim needs to find the creature's Wayland session.
 write_sudoers 020-keeper-shot 'Defaults:keeper env_keep += "XDG_RUNTIME_DIR WAYLAND_DISPLAY"
 keeper ALL=(creature) NOPASSWD: /usr/bin/grim ^/var/lib/keeper-shot-drop/[0-9]+\.png$'
+fi
 
 say "folders"
 install -d -m 0750 -o creature -g creature /var/lib/creature /home/creature/home
@@ -125,6 +147,7 @@ put 0640 root:keeper /etc/keeper-recorder.env <<EOF
 SHOT_DROP=/var/lib/keeper-shot-drop
 XDG_RUNTIME_DIR=/run/user/$creature_uid
 WAYLAND_DISPLAY=wayland-0
+SCREENSHOTS=$([[ $desktop == yes ]] && echo on || echo off)
 EOF
 
 # Claude is connected from the observatory's setup (or Settings); the helper keeps the login here
@@ -152,6 +175,7 @@ WEB_PORT=8080
 EOF
 fi
 
+if [[ $desktop == yes ]]; then
 say "desktop autologin and kiosk"
 install -d -m 0755 /etc/lightdm/lightdm.conf.d
 put 0644 root:root /etc/lightdm/lightdm.conf.d/50-creature-autologin.conf <<EOF
@@ -167,12 +191,13 @@ chromium_bin=$(command -v chromium || command -v chromium-browser)
 as_creature install -d -m 0755 /home/creature/.config/autostart
 sed "s|@CHROMIUM@|$chromium_bin|" "$stage/deploy/kiosk/creature-face.desktop.in" \
   | as_creature tee /home/creature/.config/autostart/creature-face.desktop >/dev/null
+fi
 
 say "host"
 bash "$stage/deploy/upgrade-host.sh" "$stage"
 
 say "services"
-for u in creature keeper-recorder keeper-helper keeper-web keeper-sensors keeper-agent; do
+for u in creature keeper-recorder keeper-helper keeper-web keeper-sensors keeper-board keeper-agent; do
   install -m 0644 "$stage/deploy/systemd/$u.service" "/etc/systemd/system/$u.service"
 done
 install -m 0750 -o root -g root "$stage/deploy/update-engine.sh" /usr/local/sbin/update-engine
@@ -184,13 +209,10 @@ if (( agent )); then
   printf '%s\n' "$code" | runuser -u keeper -- env KEEPER_DATA=/var/lib/keeper CREATURE_DATA=/var/lib/creature \
     node /opt/keeper/src/main-agent.ts pair --observatory "$observatory" --url "$agent_url" --name "$(hostname)"
   unset code
-  systemctl disable --now keeper-web keeper-board 2>/dev/null || true
-  systemctl enable --now keeper-helper keeper-recorder keeper-sensors keeper-agent
-  systemctl restart keeper-helper keeper-recorder keeper-sensors keeper-agent
-else
-  systemctl enable --now keeper-helper keeper-recorder keeper-web keeper-sensors
-  systemctl restart keeper-helper keeper-recorder keeper-web keeper-sensors
 fi
+systemctl disable --now "${disable[@]}" 2>/dev/null || true
+systemctl enable --now "${enable[@]}"
+systemctl restart "${enable[@]}"
 
 say "done"
 scale=$(node -e 'try { console.log(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).utilizationScale ?? "") } catch { console.log("") }' /var/lib/creature/config.json)

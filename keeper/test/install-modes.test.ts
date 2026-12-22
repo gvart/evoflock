@@ -1,0 +1,48 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { join } from 'node:path'
+
+const deploy = join(import.meta.dirname, '..', '..', 'deploy')
+const plan = (...a: string[]) => {
+  const out = execFileSync('bash', [join(deploy, 'install.sh'), '--dry-run', ...a], { encoding: 'utf8' })
+  return Object.fromEntries(out.trim().split('\n').map((l) => { const [k, ...v] = l.split(': '); return [k!, v.join(': ')] }))
+}
+
+test('install.sh --dry-run lists what each mode installs and enables, and changes nothing', () => {
+  const all = plan()
+  assert.equal(all.mode, 'all-in-one')
+  assert.equal(all.enable, 'keeper-helper keeper-recorder keeper-sensors keeper-web keeper-board')
+  assert.equal(all.desktop, 'yes')
+  assert.deepEqual(plan('--all-in-one'), all)
+  const obs = plan('--observatory')
+  assert.equal(obs.mode, 'observatory')
+  assert.equal(obs.enable, 'keeper-helper keeper-recorder keeper-sensors keeper-web keeper-board')
+  assert.equal(obs.desktop, 'no')
+  const host = plan('--host-agent', '--observatory', 'http://obs:8080')
+  assert.equal(host.mode, 'host-agent')
+  assert.equal(host.enable, 'keeper-helper keeper-recorder keeper-sensors keeper-agent')
+  assert.equal(host.disable, 'keeper-web keeper-board')
+  assert.deepEqual(plan('--pair', 'CODE', '--observatory', 'http://obs:8080'), host)
+  for (const p of Object.values({ all, obs, host })) assert.equal(p.install, 'creature keeper-recorder keeper-helper keeper-web keeper-sensors keeper-board keeper-agent')
+})
+
+test('install.sh refuses two modes, and a host agent without its observatory', () => {
+  for (const a of [['--observatory-mode'], ['--all-in-one', '--host-agent'], ['--host-agent']]) {
+    assert.notEqual(spawnSync('bash', [join(deploy, 'install.sh'), '--dry-run', ...a]).status, 0, a.join(' '))
+  }
+})
+
+test('push.sh shows the install plan before copying anything, and refuses a code on its command line', () => {
+  // ssh is a stub that fails: what ran before it is what push.sh does locally
+  const bin = execFileSync('mktemp', ['-d'], { encoding: 'utf8' }).trim()
+  execFileSync('bash', ['-c', `printf '#!/bin/sh\\nexit 9\\n' > ${bin}/ssh; chmod +x ${bin}/ssh; cp ${bin}/ssh ${bin}/rsync`])
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, EXPORT_DIR: join(bin, 'export') }
+  const push = (...a: string[]) => spawnSync('/bin/bash', [join(deploy, 'push.sh'), 'host', ...a], { encoding: 'utf8', env })
+  const r = push('install', '--observatory')
+  assert.match(r.stdout, /^mode: observatory$/m)
+  assert.match(push('install').stdout, /^mode: all-in-one$/m, 'no mode is all-in-one, also on the Mac\'s bash 3.2')
+  const p = push('install', '--pair', 'SECRET', '--observatory', 'http://o:8080')
+  assert.notEqual(p.status, 0)
+  assert.doesNotMatch(p.stdout, /mode:/)
+})

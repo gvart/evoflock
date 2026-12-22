@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # From the Mac: export the engine, copy everything to the Pi and run install.sh there.
 #
-#   deploy/push.sh <pi-host>            # first install (or re-run install)
+#   deploy/push.sh <pi-host>            # first install (or re-run install), all-in-one
+#   deploy/push.sh <host> install --observatory                      # headless observatory
+#   deploy/push.sh <host> install --host-agent --observatory <url>   # asks for the pairing code there
 #   deploy/push.sh <pi-host> update "why"  # later: upgrade the host, merge a new engine, update the keeper
 #   deploy/push.sh <pi-host> keeper        # later: upgrade the host and update the keeper only
 #
@@ -9,10 +11,19 @@
 # exports share history with what is on the Pi.
 set -euo pipefail
 
-[[ $# -ge 1 ]] || { echo "usage: $0 <pi-host> [update \"why\" | keeper]" >&2; exit 2; }
+[[ $# -ge 1 ]] || { echo "usage: $0 <host> [install [--all-in-one | --observatory | --host-agent --observatory <url>] | update \"why\" | keeper]" >&2; exit 2; }
 host=$1
 mode=${2:-install}
-why=${3:-}
+why=''
+install_args=()
+if [[ $mode == install ]]; then install_args=("${@:3}"); else why=${3:-}; fi
+# the plan is checked here, before anything is copied; a pairing code is never passed on a command line
+if [[ $mode == install ]]; then
+  for a in ${install_args[@]+"${install_args[@]}"}; do [[ $a != --pair ]] || { echo "use --host-agent; install.sh asks for the code on the host" >&2; exit 2; }; done
+  bash "$(dirname "${BASH_SOURCE[0]}")/install.sh" --dry-run ${install_args[@]+"${install_args[@]}"}
+fi
+args=''
+(( ${#install_args[@]} == 0 )) || args=$(printf ' %q' "${install_args[@]}")
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 export_dir=${EXPORT_DIR:-$HOME/.cache/creature-export/engine}
 
@@ -38,7 +49,7 @@ if [[ $mode == update ]]; then
 fi
 
 case $mode in
-  install) ssh -t "$host" "sudo bash $stage/deploy/install.sh" ;;
+  install) ssh -t "$host" "sudo bash $stage/deploy/install.sh$args" ;;
   update)
     # One ssh session, so a password-sudo user is asked once; the keeper is only updated after the
     # host upgrade and the engine update succeeded.
