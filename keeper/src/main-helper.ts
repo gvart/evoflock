@@ -3,7 +3,7 @@ import { accessSync, chownSync, constants, copyFileSync, existsSync, mkdirSync, 
 import { DatabaseSync } from 'node:sqlite'
 import { note } from './note.ts'
 import { dirname, join } from 'node:path'
-import { startHelper, handle, listBackups, type HelperEnv } from './helper.ts'
+import { startHelper, listBackups, type HelperEnv } from './helper.ts'
 import { systemNow } from './clock.ts'
 import { resolveOwner } from './creature-fs.ts'
 import { ClaudeConnect, envVar, type LoginProc } from './claude-auth.ts'
@@ -139,12 +139,6 @@ const env: HelperEnv = {
 // Daily backup runs inside this process (no separate systemd timer): once at startup if the
 // newest backup is over a day old or missing, then every 24 hours.
 const DAY = 24 * 3600_000
-function backupNow(): void {
-  for (const id of steward.ids()) {
-    const r = handle({ do: 'backup' }, steward.envFor(id)!)
-    if (!r.ok) console.error(`backup of creature ${id} failed:`, r.error)
-  }
-}
 // ---- creatures in containers
 const roots: Roots = {
   keeperData, creaturesDir: process.env.CREATURES_DIR ?? '/var/lib/creatures', envDir: process.env.CREATURES_ENV_DIR ?? '/etc/creatures',
@@ -209,8 +203,8 @@ const steward = makeSteward({ roots, host: containers, one: env, clock: systemNo
 const newest = listBackups(backupDir).at(-1)
 let age = Infinity
 try { if (newest) age = systemNow() - statSync(join(backupDir, newest)).mtimeMs } catch { /* treat as missing */ }
-if (age > DAY) backupNow()
-setInterval(backupNow, DAY)
+if (age > DAY) steward.backupAll()
+setInterval(steward.backupAll, DAY)
 
 // The creature living before the life cycle came is life 1 (Wren, born 21 December 2026 16:37 Berlin), with setup done.
 // A failure here is reported, never fatal: Pause and backups must keep working.

@@ -2,6 +2,7 @@ import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { containerWorld } from './fixtures/container.ts'
 import { lifeWorld, T } from './fixtures/life.ts'
 import { MAX_CREATURES, pathsOf, readRegistry, writeRegistry } from '../src/creatures.ts'
@@ -118,3 +119,28 @@ test('a birth whose place cannot be made says so without a path; the log has it'
   writeRegistry(w.roots.keeperData, [{ id: MAX_CREATURES, runtime: 'container', uid: 5, createdAt: 1, enabled: false, containerId: null }])
   assert.equal((await w.s.handle(born)).error, 'no room for another creature', 'our own reason comes through')
 }))
+
+test('the daily backup: every creature with a brain; one nobody was born as is passed over in silence, a living one without a brain is named', async () => {
+  const w = world()
+  const said: string[] = []
+  const log = mock.method(console, 'error', (...a: unknown[]) => { said.push(a.join(' ')) })
+  try {
+    w.s.backupAll()
+    assert.deepEqual(said, [])
+    await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with' })
+    await helper.lastBirth
+    w.s.backupAll()
+    assert.deepEqual(said, ['creature 2 has no brain yet: nothing to back up'])
+    const db = new DatabaseSync(join(pathsOf(w.roots, 2).data, 'brain.db'))
+    db.exec('CREATE TABLE state (key TEXT)'); db.close()
+    w.s.backupAll()
+    assert.equal(said.length, 1)
+    assert.equal(readdirSync(join(pathsOf(w.roots, 2).keeper, 'backups')).filter((f) => f.startsWith('brain-')).length, 1)
+    // a brain that is there and cannot be saved is still a failure
+    rmSync(join(pathsOf(w.roots, 2).data, 'brain.db')); writeFileSync(join(pathsOf(w.roots, 2).data, 'brain.db'), 'not a brain')
+    w.s.backupAll()
+    assert.match(said.at(-1)!, /^backup of creature 2 failed: /)
+  } finally { log.mock.restore() }
+  // asked for by hand, it still says why there is none
+  assert.equal((await w.s.handle({ do: 'backup' })).ok, false)
+})

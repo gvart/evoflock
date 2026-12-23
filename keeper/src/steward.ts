@@ -1,10 +1,11 @@
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { failed, handle, handleClaude, inhabited, mindHost, type HelperEnv, type Result } from './helper.ts'
 import { addCreature, pathsOf, readRegistry, removeCreature, type Roots } from './creatures.ts'
 import type { ContainerHost } from './container.ts'
 import type { ClaudeConnect } from './claude-auth.ts'
 import type { Owner } from './creature-fs.ts'
-import { abandonBirth } from './lifecycle.ts'
+import { abandonBirth, currentLife } from './lifecycle.ts'
 import { addModel, changeModel, checkGive, deleteModel, deliver, finish, forget, known, NO_PROGRAM, readSecret, Refused, sleeps, waits, writeSecret } from './minds.ts'
 import { CLAUDE, givenTo, keyOf, keyReader, readModels, saveModel, tempToken, type ModelEntry } from './models.ts'
 import { servedWindow } from './look.ts'
@@ -229,6 +230,18 @@ export function makeSteward(o: StewardOptions) {
       for (const c of readRegistry(o.roots.keeperData)) {
         const h = envFor(c.id)!
         try { abandonBirth({ dataDir: h.dataDir, backupDir: h.backupDir, creatureHome: h.creatureHome, clock: h.clock, owner: h.owner!, ...h.life! }) } catch (err) { console.error(`birth state of creature ${c.id}:`, err) }
+      }
+    },
+    /** The daily backup of every creature. Without a brain there is nothing to save: worth a word only if somebody lives there. */
+    backupAll(): void {
+      for (const id of ids()) {
+        const h = envFor(id)!
+        if (!existsSync(join(h.dataDir, 'brain.db'))) {
+          if (currentLife({ dataDir: h.dataDir, backupDir: h.backupDir, creatureHome: h.creatureHome, clock: h.clock, owner: h.owner!, ...h.life! })) console.error(`creature ${id} has no brain yet: nothing to back up`)
+          continue
+        }
+        const r = handle({ do: 'backup' }, h)
+        if (!r.ok) console.error(`backup of creature ${id} failed:`, r.error)
       }
     },
     /** each creature's end, checked: what came of it, for every creature */
