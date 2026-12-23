@@ -8,14 +8,14 @@ import { remoteId } from '../src/board-server.ts'
 import { Federation } from '../src/federation.ts'
 import { Hosts } from '../src/pairing.ts'
 
-async function world() {
+async function world(o: { boards?: boolean } = {}) {
   let hosts!: Hosts, fed!: Federation, board!: Board, k = ''
   const w = await makeWorld({ seed: false, web: (dir) => {
     k = dir
     hosts = new Hosts(dir, () => T0, { boardPort: 8443 })
     fed = new Federation(hosts, () => T0)
     board = new Board(join(dir, 'board', 'board.db'), () => T0 - 3_600_000)
-    return { boardDb: join(dir, 'board', 'board.db'), federation: { hosts, fed } }
+    return { boardDb: join(dir, 'board', 'board.db'), federation: { hosts, fed }, ...(o.boards ? { keeperData: dir } : {}) }
   } })
   const cookie = (await fetch(w.base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
   const call = async (method: string, p: string, body?: unknown) => {
@@ -84,6 +84,10 @@ test("other hosts' creatures are listed and reached by global id, through their 
     assert.deepEqual([unknown.status, unknown.body.ok], [409, false])
     const cmd = await call('POST', '/api/c/h1:2/command?x=1', { do: 'pause' })
     assert.deepEqual([cmd.status, cmd.body.url, cmd.body.body, cmd.body.cookie], [201, '/api/c/2/command?x=1', '{"do":"pause"}', null])
+    const pf = await fetch(w.base + '/api/c/h1:2/projects/file?project=face&path=a.html', { headers: { cookie } })
+    assert.equal(pf.headers.get('x-content-type-options'), 'nosniff')
+    assert.match(pf.headers.get('content-security-policy') ?? '', /sandbox/)
+    await pf.arrayBuffer()
     assert.equal((await call('GET', '/api/c/h9:2/now')).status, 404)
     assert.equal((await fetch(w.base + '/api/c/h1:2/now')).status, 401, 'login first')
     assert.equal((await fetch(w.base + '/api/c/h1:2/command', { method: 'POST', headers: { cookie: 'x', origin: 'https://evil.example', 'content-type': 'application/json' }, body: '{}' })).status, 403)
@@ -110,4 +114,32 @@ test('the board names creatures of other hosts by their global ids', async () =>
     assert.deepEqual((await call('GET', '/api/board/activity')).body.days.at(-1).byCreature, { 1: 1, 'h1:2': 1 })
     await a.close()
   } finally { await w.close() }
+})
+
+test('a birth on another host starts on the boards chosen for it, the bare creature too; a placement that fails is said', async () => {
+  const { w, k, hosts, fed, board, call } = await world({ boards: true })
+  const { writeFileSync } = await import('node:fs')
+  writeFileSync(join(k, 'setup.json'), JSON.stringify({ setupDone: true, passwordChanged: true, choices: {} }))
+  const a = await agent(hosts, 'attic')
+  try {
+    await fed.poll()
+    const bare = await call('POST', '/api/creatures', { host: 'h1', lifespanDays: null, mode: 'with', boards: 'none' })
+    assert.equal(bare.status, 200)
+    assert.equal(bare.body.got.boards, undefined, 'the host is not told')
+    assert.deepEqual(board.boardsOf(remoteId(k, 'h1', 1)), [])
+    const box = await call('POST', '/api/creatures', { host: 'h1', runtime: 'container', lifespanDays: null, mode: 'with', boards: 'none' })
+    assert.equal(box.body.creatureId, 'h1:3')
+    assert.deepEqual(board.boardsOf(remoteId(k, 'h1', 3)), [])
+    // a board closed between the check and the birth: born, but said
+    const g = board.createBoard('garden')
+    const orig = board.setBoards.bind(board)
+    const { Board: B } = await import('../src/board.ts')
+    const keep = B.prototype.setBoards
+    B.prototype.setBoards = function () { throw new Error('no such board: 9') }
+    try {
+      const odd = await call('POST', '/api/creatures', { host: 'h1', lifespanDays: null, mode: 'with', boards: g.id })
+      assert.equal(odd.status, 200)
+      assert.match(odd.body.boardsError, /no such board/)
+    } finally { B.prototype.setBoards = keep; void orig }
+  } finally { await a.close(); await w.close() }
 })

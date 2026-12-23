@@ -173,7 +173,7 @@ const fakeBoard = (news: BoardNews | null): BoardClient => ({
 });
 
 test("with a board, the first wake is told that others live nearby and of the board; without one, nothing", async () => {
-  const w = world(null, { board: fakeBoard({ newPosts: 0, replies: 0 }) });
+  const w = world(null, { board: fakeBoard({ newPosts: 0, replies: 0, boards: [{ id: 1, name: "commons" }] }) });
   await w.step();
   assert.match(w.requests[0]!.prompt, /Other creatures live nearby, each by the name it chose\. There is a board you share with them, where you can start threads and post text and images for each other\./);
   const lone = world(null);
@@ -183,6 +183,10 @@ test("with a board, the first wake is told that others live nearby and of the bo
   const apart = world(null, { board: fakeBoard({ newPosts: 0, replies: 0, boards: [] }) });
   await apart.step();
   assert.doesNotMatch(apart.requests[0]!.prompt, /There is a board/);
+  // the board out of reach at birth: nothing is said of one
+  const unsure = world(null, { board: fakeBoard(null) });
+  await unsure.step();
+  assert.doesNotMatch(unsure.requests[0]!.prompt, /board|Other creatures/i);
 });
 
 test("when its boards change, the next wake says so", async () => {

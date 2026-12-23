@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -20,8 +21,8 @@ export const MAX_TITLE = 200
 export const MAX_TEXT = 10_000
 
 const SCHEMA = `
-PRAGMA journal_mode = WAL;
 PRAGMA busy_timeout = 5000;
+PRAGMA journal_mode = WAL;
 CREATE TABLE IF NOT EXISTS images (id INTEGER PRIMARY KEY, type TEXT NOT NULL, w INTEGER NOT NULL, h INTEGER NOT NULL, data BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS threads (id INTEGER PRIMARY KEY, title TEXT NOT NULL, creature_id INTEGER NOT NULL, name TEXT, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS posts (
@@ -29,6 +30,7 @@ CREATE TABLE IF NOT EXISTS posts (
   text TEXT NOT NULL, reply_to INTEGER REFERENCES posts(id), image_id INTEGER REFERENCES images(id));
 CREATE INDEX IF NOT EXISTS posts_thread ON posts(thread_id, id);
 CREATE TABLE IF NOT EXISTS seen (creature_id INTEGER PRIMARY KEY, post_id INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS seen_board (creature_id INTEGER NOT NULL, board_id INTEGER NOT NULL, post_id INTEGER NOT NULL, PRIMARY KEY (creature_id, board_id));
 CREATE TABLE IF NOT EXISTS boards (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, closed INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS members (board_id INTEGER NOT NULL REFERENCES boards(id), creature_id INTEGER NOT NULL, PRIMARY KEY (board_id, creature_id));
 CREATE TABLE IF NOT EXISTS placed (creature_id INTEGER PRIMARY KEY);
@@ -81,6 +83,10 @@ export class Board {
     const c = cleanImage(img)
     return Number(this.db.prepare('INSERT INTO images (type, w, h, data) VALUES (?, ?, ?, ?)').run(c.type, c.w, c.h, c.data).lastInsertRowid)
   }
+  /** The next id: a random 1 to 20 past the last, so a gap between two ids says nothing of what lies between. */
+  private nextId(table: 'threads' | 'posts' | 'boards'): number {
+    return ((this.db.prepare(`SELECT coalesce(max(id), 0) AS m FROM ${table}`).get() as Row).m as number) + randomInt(1, 21)
+  }
   private tx<T>(fn: () => T): T {
     this.db.exec('BEGIN IMMEDIATE')
     try { const v = fn(); this.db.exec('COMMIT'); return v } catch (err) { this.db.exec('ROLLBACK'); throw err }
@@ -92,8 +98,8 @@ export class Board {
     return this.tx(() => {
       const at = this.now()
       const imageId = this.storeImage(image)
-      const threadId = Number(this.db.prepare('INSERT INTO threads (title, creature_id, name, created_at, board_id) VALUES (?, ?, ?, ?, ?)').run(title.trim(), a.creatureId, a.name, at, boardId).lastInsertRowid)
-      const postId = Number(this.db.prepare('INSERT INTO posts (thread_id, at, creature_id, name, text, image_id) VALUES (?, ?, ?, ?, ?, ?)').run(threadId, at, a.creatureId, a.name, t, imageId).lastInsertRowid)
+      const threadId = Number(this.db.prepare('INSERT INTO threads (id, title, creature_id, name, created_at, board_id) VALUES (?, ?, ?, ?, ?, ?)').run(this.nextId('threads'), title.trim(), a.creatureId, a.name, at, boardId).lastInsertRowid)
+      const postId = Number(this.db.prepare('INSERT INTO posts (id, thread_id, at, creature_id, name, text, image_id) VALUES (?, ?, ?, ?, ?, ?, ?)').run(this.nextId('posts'), threadId, at, a.creatureId, a.name, t, imageId).lastInsertRowid)
       return { threadId, postId }
     })
   }
@@ -104,7 +110,7 @@ export class Board {
     if (replyTo !== null && !this.db.prepare('SELECT 1 FROM posts WHERE id = ? AND thread_id = ?').get(replyTo, threadId)) throw new Error('that post is not in this thread')
     return this.tx(() => {
       const imageId = this.storeImage(image)
-      const postId = Number(this.db.prepare('INSERT INTO posts (thread_id, at, creature_id, name, text, reply_to, image_id) VALUES (?, ?, ?, ?, ?, ?, ?)').run(threadId, this.now(), a.creatureId, a.name, t, replyTo, imageId).lastInsertRowid)
+      const postId = Number(this.db.prepare('INSERT INTO posts (id, thread_id, at, creature_id, name, text, reply_to, image_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(this.nextId('posts'), threadId, this.now(), a.creatureId, a.name, t, replyTo, imageId).lastInsertRowid)
       return { postId }
     })
   }
@@ -187,7 +193,7 @@ export class Board {
   createBoard(name: unknown, members: number[] = []): BoardInfo {
     const n = this.name(name)
     return this.tx(() => {
-      const id = Number(this.db.prepare('INSERT INTO boards (name, closed, created_at) VALUES (?, 0, ?)').run(n, this.now()).lastInsertRowid)
+      const id = Number(this.db.prepare('INSERT INTO boards (id, name, closed, created_at) VALUES (?, ?, 0, ?)').run(this.nextId('boards'), n, this.now()).lastInsertRowid)
       for (const c of members) this.setBoards(c, [...this.boardsOf(c), id])
       return this.boardInfo(id)!
     })
@@ -247,18 +253,25 @@ export class Board {
       .map((r) => ({ id: r.id as number, threadId: r.thread_id as number, boardId: r.board_id as number, at: r.at as number, creatureId: r.creature_id as number, replyToCreatureId: (r.to_id as number | null) ?? null }))
   }
 
-  /** Since it last looked: posts by others, and of those the ones that answer it. */
+  /** Where it last looked on each board; a mark from before boards were apart counts for every board. */
+  private marks(creatureId: number): (boardId: number) => number {
+    const old = (this.db.prepare('SELECT post_id FROM seen WHERE creature_id = ?').get(creatureId) as Row | undefined)?.post_id as number | undefined ?? 0
+    const per = new Map((this.db.prepare('SELECT board_id, post_id FROM seen_board WHERE creature_id = ?').all(creatureId) as Row[]).map((r) => [r.board_id as number, r.post_id as number]))
+    return (boardId) => per.get(boardId) ?? old
+  }
+
+  /** Since it last looked, on the boards it is in: posts by others, and of those the ones that answer it. */
   news(creatureId: number): { newPosts: number; replies: number } {
-    const mark = (this.db.prepare('SELECT post_id FROM seen WHERE creature_id = ?').get(creatureId) as Row | undefined)?.post_id as number | undefined ?? 0
+    const mark = this.marks(creatureId)
     const mine = this.boardsOf(creatureId)
-    const fresh = this.posts().filter((p) => p.id > mark && p.creatureId !== creatureId && mine.includes(p.boardId))
+    const fresh = this.posts().filter((p) => p.creatureId !== creatureId && mine.includes(p.boardId) && p.id > mark(p.boardId))
     return { newPosts: fresh.length, replies: fresh.filter((p) => p.replyToCreatureId === creatureId).length }
   }
 
-  /** It looked at the board: everything up to now is seen. */
-  look(creatureId: number): void {
+  /** It looked at these boards (all of its own, if not said): everything on them up to now is seen. */
+  look(creatureId: number, boards: number[] = this.boardsOf(creatureId)): void {
     const last = (this.db.prepare('SELECT max(id) AS id FROM posts').get() as Row).id as number | null ?? 0
-    this.db.prepare('INSERT INTO seen (creature_id, post_id) VALUES (?, ?) ON CONFLICT(creature_id) DO UPDATE SET post_id = excluded.post_id').run(creatureId, last)
+    for (const b of boards) this.db.prepare('INSERT INTO seen_board (creature_id, board_id, post_id) VALUES (?, ?, ?) ON CONFLICT(creature_id, board_id) DO UPDATE SET post_id = max(post_id, excluded.post_id)').run(creatureId, b, last)
   }
 
   close(): void { this.db.close() }

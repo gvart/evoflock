@@ -169,7 +169,7 @@ const FILES: Record<string, [string, string]> = {
   '/index.html': ['index.html', 'text/html; charset=utf-8'],
   '/tokens.css': ['tokens.css', 'text/css; charset=utf-8'],
   '/app.css': ['app.css', 'text/css; charset=utf-8'],
-  ...Object.fromEntries(['app', 'util', 'dial', 'story', 'mind', 'talk', 'saiddid', 'settings', 'graph', 'life', 'claude', 'thread', 'timeline', 'society', 'board', 'hosts']
+  ...Object.fromEntries(['app', 'util', 'dial', 'story', 'mind', 'talk', 'saiddid', 'settings', 'graph', 'life', 'claude', 'thread', 'timeline', 'society', 'board', 'hosts', 'unread', 'projects']
     .map((m): [string, [string, string]] => [`/${m}.js`, [`${m}.js`, 'text/javascript; charset=utf-8']])),
 }
 
@@ -1322,9 +1322,11 @@ function makeSite(o: SiteOptions) {
       }
       const { boards: _b, ...born } = body
       body = born
-      const place = (id: unknown) => {
-        if (!o.boards || boards === null || (typeof id !== 'number' && typeof id !== 'string')) return
-        try { o.boards.placeBorn(id, boards) } catch (err) { console.error('web: boards at birth', err) }
+      /** The error when it could not be put on its boards, else null. */
+      const place = (id: unknown): string | null => {
+        if (!o.boards || boards === null) return null
+        if (typeof id !== 'number' && typeof id !== 'string') return 'it was born, but which creature it is was not answered, so its boards were not set'
+        try { o.boards.placeBorn(id, boards); return null } catch (err) { console.error('web: boards at birth', err); return `it was born, but its boards could not be set: ${(err as Error).message}` }
       }
       if (fed && typeof body.host === 'string') {
         // a birth on another host is that host's to do
@@ -1339,10 +1341,12 @@ function makeSite(o: SiteOptions) {
         // its number on that host, as the observatory knows it: "h1:3"
         const out = reply !== null && typeof reply === 'object' && !Array.isArray(reply) ? reply as Record<string, unknown> : { ok: false, error: 'that host answered oddly' }
         if (typeof out.creatureId === 'number') out.creatureId = `${host}:${out.creatureId}`
-        if (out.ok === true) place(out.creatureId)
+        // a bare birth there is its creature 1, and the host does not say so
+        else if (out.ok === true && rest.runtime !== 'container') out.creatureId = `${host}:${typeof rest.creature === 'number' ? rest.creature : 1}`
+        if (out.ok === true) { const e = place(out.creatureId); if (e) out.boardsError = e }
         return json(res, status, out)
       }
-      return helperCall(req, res, (b) => ({ ...b, do: 'creature-new' }) as Command, body, (r) => place(r.creatureId ?? (typeof body.creature === 'number' ? body.creature : o.siteId ?? 1)))
+      return helperCall(req, res, (b) => ({ ...b, do: 'creature-new' }) as Command, body, (r) => { const e = place(r.creatureId ?? (typeof body.creature === 'number' ? body.creature : o.siteId ?? 1)); if (e) (r as Result & { boardsError?: string }).boardsError = e })
     }
     if (method === 'PATCH' && path === '/api/creature') return helperCall(req, res, (b) => ({ do: 'creature-mode', mode: b.mode }) as Command)
     return json(res, 404, { error: 'not found' })
@@ -1484,11 +1488,19 @@ function makeSite(o: SiteOptions) {
       }
     }
     const ids = [...found.keys()]
-    let info = new Map<string, { exists: boolean; title: string | null; files: number }>()
-    if (ids.length) {
+    const info = new Map<string, { exists: boolean; title: string | null; files: number }>()
+    // asked in parts: the helper takes a request of at most 16 KB
+    const parts: string[][] = []
+    let size = 0
+    for (const id of ids) {
+      if (!parts.length || size + id.length > 12_000) { parts.push([]); size = 0 }
+      parts.at(-1)!.push(id)
+      size += id.length + 3
+    }
+    for (const part of parts) {
       try {
-        const r = await o.send({ do: 'home-projects', projects: ids.slice(0, 500) })
-        if (r.ok && r.projects) info = new Map(r.projects.map((x) => [x.id, x]))
+        const r = await o.send({ do: 'home-projects', projects: part })
+        if (r.ok && r.projects) for (const x of r.projects) info.set(x.id, x)
       } catch (err) { console.error('web: projects', err) }
     }
     const byId = new Map(wakes.map((w) => [w.id, w]))
@@ -1647,6 +1659,9 @@ export function startWeb(o: WebOptions): Promise<Web> {
     try { up = await fed!.fed.request(r[1]!, method, `/api/c/${r[2]}${r[3] ?? ''}${r[4] ?? ''}`, headers, chunks.length ? Buffer.concat(chunks) : undefined) } catch { return fail(502, 'that host cannot be reached') }
     const out: Record<string, string> = {}
     for (const h of ['content-type', 'cache-control', 'content-disposition', 'content-length']) if (typeof up.headers[h] === 'string') out[h] = up.headers[h] as string
+    out['x-content-type-options'] = 'nosniff'
+    // a creature's file from there is held to the same rules as one from here: it never runs on this page
+    if (r[3] === '/projects/file') out['content-security-policy'] = "default-src 'none'; sandbox"
     res.writeHead(up.status, out)
     // a host that drops the stream ends it here too
     up.stream.on('error', () => res.end())

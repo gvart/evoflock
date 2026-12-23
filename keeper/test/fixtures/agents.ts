@@ -26,7 +26,7 @@ export async function agent(hosts: Hosts, name: string) {
     let b = ''
     req.on('data', (c) => (b += c))
     // a birth, as the host's steward answers it: its own number for the new creature
-    if (req.url === '/api/creatures' && req.method === 'POST') { req.on('end', () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, lifeId: 4, creatureId: 3, got: JSON.parse(b) })) }); return }
+    if (req.url === '/api/creatures' && req.method === 'POST') { req.on('end', () => { res.writeHead(200, { 'content-type': 'application/json' }); const got = JSON.parse(b); res.end(JSON.stringify({ ok: true, lifeId: 4, ...(got.runtime === 'container' ? { creatureId: 3 } : {}), got })) }); return }
     req.on('end', () => { res.writeHead(201, { 'content-type': 'application/json', 'set-cookie': 'x=1' }); res.end(JSON.stringify({ url: req.url, method: req.method, body: b, cookie: req.headers.cookie ?? null })) })
   })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))

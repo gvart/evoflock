@@ -224,7 +224,7 @@ async function suNext() {
 
 // ---------------------------------------------------------------- the nursery
 const SPANS = [['A day', 1], ['A week', 7], ['30 days', 30], ['A year', 365], ['Choose the days', 'custom'], ['No end', null]]
-const nu = { step: 0, span: 2, days: 14, mode: 'with', runtime: 'container', host: null, newId: null, note: false, noteFrom: null, lives: [], busy: false, waiting: false }
+const nu = { step: 0, span: 2, days: 14, mode: 'with', runtime: 'container', host: null, board: 'commons', boards: [], newId: null, note: false, noteFrom: null, lives: [], busy: false, waiting: false }
 const untilDate = (d) => {
   const t = (S.now?.at ?? Date.now()) + d * DAY
   const sameYear = new Date(t).getFullYear() === new Date(S.now?.at ?? Date.now()).getFullYear()
@@ -237,6 +237,7 @@ export async function showNursery() {
   else if (nu.step === 4) nu.step = 0
   drawNursery()
   nu.lives = await allLives()
+  if (society()) { try { nu.boards = ((await getJson('/api/boards')).boards ?? []).filter((b) => !b.closed) } catch { nu.boards = [] } }
   drawNursery()
 }
 /** Called on each poll while the nursery shows: a birth that finished goes to Now. */
@@ -335,16 +336,35 @@ function drawNursery() {
       const here = el('p', 'nu-host-h', 'On this computer'); here.setAttribute('aria-hidden', 'true')
       $('nu-where').replaceChildren(...(away.length ? [here] : []), box, bare, ...away)
     }
+    // which boards it will see: the commons, one chosen board, or none
+    $('nu-boards-h').hidden = !soc
+    $('nu-boards').hidden = !soc
+    if (soc) {
+      const commons = nu.boards.find((b) => b.id === 1) ?? { id: 1, name: 'commons' }
+      if (nu.board !== 'commons' && nu.board !== 'none' && !nu.boards.some((b) => b.id === nu.board)) nu.board = 'commons'
+      const pick = (v) => () => { nu.board = v; drawNursery() }
+      const mk = (v, title, sub) => { const b = opt(title, sub, nu.board === v, pick(v)); b.dataset.board = String(v); return b }
+      $('nu-boards').replaceChildren(
+        mk('commons', `The ${commons.name} board`, 'Recommended. Where every creature can meet, post and reply.'),
+        ...nu.boards.filter((b) => b.id !== 1).map((b) => mk(b.id, `Only ${b.name}`, `Shared with ${b.members.length ? b.members.map((m) => m?.name ?? soc.creatures.find((c) => String(c.id) === String(m?.creatureId ?? m))?.name ?? 'a newcomer').join(', ') : 'no one yet'}.`)),
+        mk('none', 'No board', 'It lives apart: it never sees a board or another creature’s words.'),
+      )
+    }
   }
   if (st === 3) {
     const d = spanDays()
     const life = d === null ? 'Its life has no set end.' : `It has ${d === 1 ? 'one day' : `${d} days`} to live, until ${untilDate(d)}.`
-    $('nu-summary').textContent = `${life} ${nu.mode === 'with' ? 'Someone may talk to it.' : 'It is on its own.'}${society() ? ` It will live in ${nu.runtime === 'bare' ? 'the bare slot' : 'its own container'}${nu.host !== null ? ` on ${society().hosts?.find((h) => h.id === nu.host)?.name ?? nu.host}` : ''}.` : ''}`
+    $('nu-summary').textContent = `${life} ${nu.mode === 'with' ? 'Someone may talk to it.' : 'It is on its own.'}${society() ? ` It will live in ${nu.runtime === 'bare' ? 'the bare slot' : 'its own container'}${nu.host !== null ? ` on ${society().hosts?.find((h) => h.id === nu.host)?.name ?? nu.host}` : ''}. ${boardWords()}` : ''}`
     const from = nu.noteFrom ?? nu.lives.find((l) => !l.alive && l.lastWords)?.lifeId ?? null
     const fromLife = nu.lives.find((l) => String(l.lifeId) === String(from))
     $('nu-note-row').hidden = !fromLife
     if (fromLife) { $('nu-note-text').textContent = `Give it ${fromLife.name ?? 'the last creature'}’s last note`; $('nu-note').checked = nu.note; nu.noteFrom = fromLife.lifeId }
   }
+}
+function boardWords() {
+  if (nu.board === 'none') return 'It will have no board.'
+  if (nu.board === 'commons') return `It will join the ${nu.boards.find((b) => b.id === 1)?.name ?? 'commons'} board.`
+  return `It will join ${nu.boards.find((b) => b.id === nu.board)?.name ?? 'its board'} only.`
 }
 async function nuNext() {
   if (nu.step < 3) { nu.step++; drawNursery(); return }
@@ -353,6 +373,7 @@ async function nuNext() {
   const body = { lifespanDays: spanDays(), mode: nu.mode }
   if (society()) body.runtime = nu.runtime
   if (society() && nu.host !== null) body.host = nu.host
+  if (society()) body.boards = nu.board
   const first = $('nu-first').value.trim()
   if (first) body.firstMessage = first
   if (nu.note && nu.noteFrom !== null) body.lastNoteFrom = nu.noteFrom

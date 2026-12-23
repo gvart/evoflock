@@ -42,7 +42,7 @@ test('quota: two sliders, its own use against them, and only the quota is sent',
     await page.click('#sched-save')
     await expect.poll(() => m.sent).toEqual([{ do: 'settings', set: { quota: { fiveHour: 0.25, week: 0 } } }])
     await expect(page.locator('#save-say')).toHaveText('Saved. It applies from Wren’s next wake.')
-    if (SHOTS) await page.screenshot({ path: `${SHOTS}/limits-desk.png`, fullPage: true })
+    if (SHOTS) { await page.evaluate(() => window.scrollTo(0, 0)); await page.screenshot({ path: `${SHOTS}/limits-desk.png`, fullPage: true }) }
     expect(errors).toEqual([])
   } finally { await w.close() }
 })

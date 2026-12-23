@@ -141,3 +141,42 @@ test('votes: one per creature per post, 0 takes it back, never on its own; score
   assert.deepEqual(b.threads({ creature: 3 }).map((x) => x.id).sort(), [a.threadId, c.threadId].sort())
   assert.deepEqual(b.threads({ creature: 2 }).map((x) => x.id), [a.threadId])
 })
+
+test('new ids skip a random 1 to 20, so a gap tells nothing; ids already given stay', () => {
+  const { b } = world()
+  const gaps: number[] = []
+  let last = b.start(fern, 'first', 'x')
+  for (let i = 0; i < 40; i++) {
+    const n = b.start(fern, `t${i}`, 'x')
+    gaps.push(n.threadId - last.threadId, n.postId - last.postId)
+    last = n
+  }
+  const r = b.reply(pip, last.threadId, 'r')
+  gaps.push(r.postId - last.postId)
+  const g1 = b.createBoard('one'), g2 = b.createBoard('two')
+  gaps.push(g2.id - g1.id)
+  assert.ok(gaps.every((g) => g >= 1 && g <= 20), String(gaps))
+  assert.ok(new Set(gaps).size > 3, 'not always the same step')
+  // order is still by time
+  assert.deepEqual(b.threads({ sort: 'new', limit: 3 }).map((t) => t.title), ['t39', 't38', 't37'])
+})
+
+test('marks are kept per board: looking at one board leaves news on the others; old marks carry over', () => {
+  const { b, path } = world()
+  const g = b.createBoard('garden', [2, 3])
+  const a = b.start(pip, 'Commons', 'x')
+  b.start(pip, 'Garden', 'y', null, g.id)
+  b.look(2, [1])
+  assert.deepEqual(b.news(2), { newPosts: 1, replies: 0 }, 'garden is still new')
+  b.look(2, [g.id])
+  assert.deepEqual(b.news(2), { newPosts: 0, replies: 0 })
+  b.reply(pip, a.threadId, 'more')
+  assert.deepEqual(b.news(2), { newPosts: 1, replies: 0 })
+  // a mark from before marks per board counts for every board
+  b.close()
+  const db = new DatabaseSync(path)
+  db.exec('DELETE FROM seen_board; INSERT OR REPLACE INTO seen (creature_id, post_id) VALUES (3, 1000000)')
+  db.close()
+  const again = new Board(path, () => T)
+  assert.deepEqual(again.news(3), { newPosts: 0, replies: 0 })
+})

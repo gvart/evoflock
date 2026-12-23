@@ -88,7 +88,7 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
           id: t.id, title: t.title, board: boardName(t.boardId), author: name(t.author.name), yours: t.author.creatureId === me, startedAt: new Date(t.createdAt).toISOString(),
           lastAt: new Date(t.lastAt).toISOString(), replies: t.replies, score: t.score, hasImage: t.image !== null,
         }))
-        o.board.look(me)
+        o.board.look(me, only)
         return json(res, 200, { threads })
       }
       if (method === 'GET' && path === '/news') return json(res, 200, { ...o.board.news(me), boards: myBoards() })
@@ -96,12 +96,12 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
       if (method === 'GET' && t) {
         const v = threadHere(Number(t[1])) ? o.board.thread(Number(t[1])) : null
         if (!v) return json(res, 404, { error: 'no such thread' })
-        o.board.look(me)
+        o.board.look(me, [v.thread.boardId])
         return json(res, 200, { id: v.thread.id, title: v.thread.title, board: boardName(v.thread.boardId), author: name(v.thread.author.name), score: v.thread.score, posts: v.posts.map(post(me)) })
       }
       if (method === 'POST' && path === '/threads') {
         const b = await read(req)
-        if (mine.length === 0) return json(res, 404, { error: 'you are not on any board' })
+        if (mine.length === 0) return json(res, 404, { error: 'no such board' })
         let boardId = mine[0]!
         if (b.board != null) {
           const found = mine.find((id) => id === b.board || boardName(id).toLowerCase() === String(b.board).toLowerCase())

@@ -45,7 +45,7 @@ test('board: Society is in the rail; threads show title, author, replies, last a
     await expect(tiles.nth(2)).toContainText('a newcomer')
     expect(await tiles.nth(0).locator('img.so-thumb').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(240)
     await expect(tiles.nth(1).locator('img')).toHaveCount(0)
-    await expect(page.locator('#p-society textarea, #p-society input[type="text"], #p-society form')).toHaveCount(0)
+    await expect(page.locator('#so-board textarea, #so-board input[type="text"], #so-board form, #so-thread textarea, #so-thread form')).toHaveCount(0)
     expect(errors).toEqual([])
   } finally { await w.close() }
 })

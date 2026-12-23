@@ -2,7 +2,7 @@
 // engine with a fake model. setup → wake (1 day) → last wake → death → archive → lives → look back → wake new.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, utimesSync } from 'node:fs'
 import { join } from 'node:path'
 import { EventLog } from '../src/log.ts'
 import { handle, type HelperEnv } from '../src/helper.ts'
@@ -36,6 +36,9 @@ test('a full life: set up, woken for one day, told its last wake, dies, is archi
     assert.deepEqual(await api('POST', '/api/creatures', { lifespanDays: 1, mode: 'with', firstMessage: 'Welcome. You have one day.' }), { ok: true, lifeId: 1 })
     await helper.lastBirth
     const bornAt = now.t
+    // the engine takes a message once its file has settled, by the clock of this test
+    const inbox = join(e.dataDir, 'control', 'inbox')
+    for (const f of readdirSync(inbox)) utimesSync(join(inbox, f), new Date(now.t - 5000), new Date(now.t - 5000))
     assert.ok(calls.includes('enable-start'))
 
     // 3. it lives: the real engine, with a fake model that names itself, rests and leaves notes
