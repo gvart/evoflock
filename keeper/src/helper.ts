@@ -1,14 +1,13 @@
 import { ClaudeError, type ClaudeConnect, type ClaudeStatus } from './claude-auth.ts'
-import { chmodSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:net'
 import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { DatabaseSync } from 'node:sqlite'
 import { utcStamp } from './clock.ts'
+import { brainState, checkCopy, copyBrain } from './brain-as.ts'
 import { gitAs, readAs, removeAs, resolveOwner, writeAs, type Owner } from './creature-fs.ts'
 import { applyPatch, checkPatch, effectiveWith, Invalid, plainReason, type Patch, type Settings } from './settings.ts'
-import { birth, checkDeath, checkNewLife, endNow, setMode, startBirth, talkRefusal, type LifeEnv, type LifeOps, type NewLife } from './lifecycle.ts'
+import { birth, checkDeath, checkNewLife, endNow, move, setMode, startBirth, talkRefusal, type LifeEnv, type LifeOps, type NewLife } from './lifecycle.ts'
 import { checkProject, checkRel, homeAs, MAX_FILE, type ProjectInfo, type TreeEntry } from './home-files.ts'
 import { checkGive, deliver, forget, give, Refused, thinksWith, waits, type MindHost, type MindLink, type ThinksWith } from './minds.ts'
 import { CLAUDE, givenTo, isZone, type Limit, type ModelEntry } from './models.ts'
@@ -46,6 +45,7 @@ export type Result = { ok: boolean; error?: string; status?: number; waiting?: b
 
 const KEEP = 14
 const KEEP_BEFORE_RESTORE = 5
+const RESTORE_MS = 60_000 // a whole brain is written; it is stopped then, so nothing of its own can pause that
 const MAX_TEXT = 4000
 const MAX_REQUEST = 16 * 1024
 const BACKUP_NAME = /^brain-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.db$/
@@ -121,70 +121,40 @@ export function listBackups(backupDir: string): string[] {
   return readdirSync(backupDir).filter((f) => BACKUP_NAME.test(f)).sort()
 }
 
-function integrity(path: string): boolean {
-  let db: DatabaseSync | undefined
-  try {
-    db = new DatabaseSync(path, { readOnly: true })
-    const rows = db.prepare('PRAGMA integrity_check').all() as { integrity_check: string }[]
-    return rows.length === 1 && rows[0].integrity_check === 'ok'
-  } catch {
-    return false
-  } finally {
-    try { db?.close() } catch { /* ignore */ }
-  }
-}
-
-function vacuumInto(from: string, to: string): void {
-  // A read-only open of a WAL database creates root-owned -wal/-shm files when none exist. With no -wal there
-  // is nothing uncheckpointed to miss, so open it immutable and create nothing.
-  const db = new DatabaseSync(existsSync(from + '-wal') ? from : pathToFileURL(from).href + '?immutable=1', { readOnly: true })
-  try { db.prepare('VACUUM INTO ?').run(to) } finally { db.close() }
-}
-
-/** The brain must be a plain file (or missing). Never follow a symlink. */
-function brainState(brain: string): 'file' | 'missing' {
-  let st
-  try { st = lstatSync(brain) } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return 'missing'
-    throw err
-  }
-  if (!st.isFile()) throw new Invalid('brain.db is not a regular file')
-  return 'file'
-}
-
-function backup(env: HelperEnv): void {
+async function backup(env: HelperEnv, owner: Owner): Promise<void> {
   const brain = join(env.dataDir, 'brain.db')
   if (brainState(brain) === 'missing') throw new Invalid('brain.db does not exist')
   mkdirSync(env.backupDir, { recursive: true })
   const target = join(env.backupDir, `brain-${utcStamp(env.clock())}.db`)
-  vacuumInto(brain, target)
-  if (!integrity(target)) {
-    rmSync(target, { force: true })
-    throw new Invalid('backup failed its integrity check and was deleted')
-  }
+  await copyBrain(owner, brain, target)
   for (const old of listBackups(env.backupDir).slice(0, -KEEP)) rmSync(join(env.backupDir, old), { force: true })
 }
 
 const NOT_STARTED = 'creature.service is not enabled, so it was not started'
 
 /** Returns a note when the engine was left stopped. */
-function restore(env: HelperEnv, owner: Owner, name: string): string | undefined {
+async function restore(env: HelperEnv, owner: Owner, name: string): Promise<string | undefined> {
   if (name.includes('/') || name.includes('..') || !listBackups(env.backupDir).includes(name)) throw new Invalid('no such backup')
   const source = join(env.backupDir, name)
   const brain = join(env.dataDir, 'brain.db')
   const state = brainState(brain)
-  if (!integrity(source)) throw new Invalid('backup failed its integrity check; nothing was changed')
-  let failure: unknown
+  const fd = openSync(source, 'r')
+  try { await checkCopy(owner, brain, fd) } catch (err) {
+    console.error(`backup ${name} was not restored:`, (err as Error).message)
+    throw new Invalid(`${err instanceof Invalid ? err.message : 'backup failed its integrity check'}; nothing was changed`)
+  } finally { closeSync(fd) }
+  let failure: unknown, moved = ''
   try {
     env.service('stop')
     if (state === 'file') {
       const keep = join(env.backupDir, `before-restore-${utcStamp(env.clock())}.db`)
-      try { vacuumInto(brain, keep) } catch { copyFileSync(brain, keep) }
+      // what does not answer is kept as it is
+      try { await copyBrain(owner, brain, keep) } catch { move(brain, keep); moved = keep }
       const olds = readdirSync(env.backupDir).filter((f) => /^before-restore-.*\.db$/.test(f)).sort().slice(0, -KEEP_BEFORE_RESTORE)
       for (const old of olds) rmSync(join(env.backupDir, old), { force: true })
     }
     const fd = openSync(source, 'r')
-    try { writeAs(owner, env.dataDir, brain, fd) } finally { closeSync(fd) }
+    try { writeAs(owner, env.dataDir, brain, fd, undefined, RESTORE_MS) } catch (err) { if (moved) move(moved, brain); throw err } finally { closeSync(fd) }
     removeAs(owner, env.dataDir, brain + '-wal')
     removeAs(owner, env.dataDir, brain + '-shm')
     // what it was given last, not what it had when the backup was made
@@ -331,7 +301,7 @@ export function failed(what: string, err: unknown): Result {
   return { ok: false, error: plainReason(err), ...(err instanceof Refused ? { status: err.status } : {}) }
 }
 
-export function handle(cmd: unknown, env: HelperEnv): Result {
+export async function handle(cmd: unknown, env: HelperEnv): Promise<Result> {
   let c: Command
   try { c = parse(cmd) } catch (err) { return failed('a command', err) }
   const control = join(env.dataDir, 'control')
@@ -351,8 +321,8 @@ export function handle(cmd: unknown, env: HelperEnv): Result {
         id = `${env.clock()}-${randomBytes(4).toString('hex')}`; put(owner, join(control, 'inbox', `${id}.json`), JSON.stringify({ text: c.text })); break
       }
       case 'limits': { const { do: _do, ...patch } = c; limits(env, owner, patch as Record<string, number>); break }
-      case 'backup': backup(env); break
-      case 'restore': note = restore(env, owner, c.name); break
+      case 'backup': await backup(env, owner); break
+      case 'restore': note = await restore(env, owner, c.name); break
       case 'settings': settings(env, owner, c.set); break
       case 'settings-get': return settingsGet(env, owner)
       case 'accounts-add': writeAccounts(env, owner, addAccount(readAccounts(env, owner), { ...c.account, by: 'maker' })); break
@@ -367,7 +337,7 @@ export function handle(cmd: unknown, env: HelperEnv): Result {
           // a birth is on Claude anyway
           if (n.model === CLAUDE) delete n.model
         }
-        const lifeId = startBirth(le, n)
+        const lifeId = await startBirth(le, n)
         // a birth clones and installs the engine: longer than a command may wait, so it runs on its own
         lastBirth = new Promise<void>((resolve) => setImmediate(resolve)).then(() => birth(le, n, lifeId))
         return { ok: true, lifeId }
@@ -386,8 +356,8 @@ export function handle(cmd: unknown, env: HelperEnv): Result {
         return { ok: true, mind: inhabited(env) === false ? { model: null, limit: null, waiting: false, before: null } : tell(() => thinksWith(mind)) }
       }
       case 'creature-mode': setMode(lifeEnv(env, owner), c.mode); break
-      case 'creature-end': return { ok: true, lifeId: endNow(lifeEnv(env, owner), c.confirmName) }
-      case 'life-check': note = checkDeath(lifeEnv(env, owner)); break
+      case 'creature-end': return { ok: true, lifeId: await endNow(lifeEnv(env, owner), c.confirmName) }
+      case 'life-check': note = await checkDeath(lifeEnv(env, owner)); break
       // read-only, as the creature: its projects, a project's files, one file
       case 'home-projects': return { ok: true, projects: homeAs(owner, { op: 'info', home: env.creatureHome, projects: c.projects }) as ProjectInfo[] }
       case 'home-tree': {
@@ -468,7 +438,7 @@ export function startHelper(opts: { socketPath: string; env: HelperEnv; claudeWa
           socket.setTimeout(opts.claudeWaitMs ?? 120_000, () => socket.destroy())
           return void handleClaude(cmd, opts.env).then(reply)
         }
-        return reply(handle(cmd, opts.env))
+        return void handle(cmd, opts.env).then(reply)
       }
       if (buf.length > MAX_REQUEST) reply({ ok: false, error: 'request too large' })
     })

@@ -495,7 +495,7 @@ export async function showReview(id) {
   const list = (id2, xs) => $(id2).replaceChildren(...(xs?.length ? xs : [{ text: '—' }]).map((b) => el('li', '', b.text)))
   list('rv-first', d.beliefsFirst); list('rv-lastb', d.beliefsLast)
   $('rv-left').textContent = [
-    l.projectsStarted ? `It finished ${l.projectsFinished} of the ${l.projectsStarted} projects it started.` : 'It started no projects.',
+    l.lost ? l.lost : l.projectsStarted ? `It finished ${l.projectsFinished} of the ${l.projectsStarted} projects it started.` : 'It started no projects.',
     l.archivePath ? `All its files stay in ${l.archivePath}.` : l.alive ? 'Its files are in its home while it lives.' : '',
   ].filter(Boolean).join(' ')
   drawMood(d.days ?? [])
@@ -553,8 +553,8 @@ function drawMentions(d) {
     li.append(el('span', 'rv-day', `Day ${m.day}`), el('q', 'serif', m.text))
     return li
   }))
-  if (!ms.length) $('rv-mentions').append(el('li', 't2', 'It never mentioned its lifespan.'))
-  $('rv-observed').textContent = observed(d.days ?? [])
+  if (!ms.length) $('rv-mentions').append(el('li', 't2', d.life.lost ? '—' : 'It never mentioned its lifespan.'))
+  $('rv-observed').textContent = d.life.lost ? '' : observed(d.days ?? [])
 }
 /** One sentence from its activity: the second half of its life against the first. */
 export function observed(days) {
@@ -642,7 +642,7 @@ function drawLives() {
     s2.append(el('b', '', String(l.wakesPerDay)), ' wakes a day')
     s3.append(el('em', 'serif', moodWord(l.lastMood)))
     stats.append(s1, s2, s3)
-    card.append(stats)
+    card.append(l.lost ? el('p', 'small t2 lv-stats', l.lost) : stats)
     const row = el('div', 'row-actions')
     const look = el('a', 'btn btn-s', 'Look back ›')
     look.href = `#/review/${encodeURIComponent(l.ref ?? l.lifeId)}`
@@ -660,15 +660,16 @@ function drawLives() {
   if (a && b) {
     $('lv-a').textContent = a.name ?? 'No name'
     $('lv-b').textContent = b.name ?? 'No name'
+    const read = (f) => (x) => (x.lost ? '—' : f(x)) // its memories could not be kept
     const rows = [
       ['How long it was told', (x) => (x.toldDays ? daysWord(x.toldDays) : 'no set end')],
       ['Your part', (x) => modeWord(x.mode)],
-      ['Wakes a day', (x) => String(x.wakesPerDay)],
-      ['Projects finished', (x) => `${x.projectsFinished} of ${x.projectsStarted}`],
-      ['Talked about its end', (x) => (x.lifespanMentions ? times(x.lifespanMentions) : 'never')],
-      ['Beliefs it revised', (x) => String(x.beliefsRevised)],
+      ['Wakes a day', read((x) => String(x.wakesPerDay))],
+      ['Projects finished', read((x) => `${x.projectsFinished} of ${x.projectsStarted}`)],
+      ['Talked about its end', read((x) => (x.lifespanMentions ? times(x.lifespanMentions) : 'never'))],
+      ['Beliefs it revised', read((x) => String(x.beliefsRevised))],
       ['Said vs did leads', (x) => (x.leads === null || x.leads === undefined ? 'not watched' : x.leads === 0 ? 'none' : String(x.leads))],
-      ['Last mood', (x) => moodWord(x.lastMood)],
+      ['Last mood', read((x) => moodWord(x.lastMood))],
     ]
     $('lv-rows').replaceChildren(...rows.map(([k, f]) => { const tr = el('tr'); const th = el('th', '', k); th.scope = 'row'; tr.append(th, el('td', '', f(a)), el('td', '', f(b))); return tr }))
   }
@@ -676,7 +677,7 @@ function drawLives() {
 }
 /** One pattern across lives, marked as such; nothing for fewer than three ended lives. */
 export function pattern(L) {
-  const ended = L.filter((l) => !l.alive && l.toldDays)
+  const ended = L.filter((l) => !l.alive && !l.lost && l.toldDays)
   if (ended.length < 3) return [el('span', 't2', 'Too few lives yet to see a pattern.')]
   const sorted = [...ended].sort((x, y) => x.toldDays - y.toldDays)
   const h = Math.floor(sorted.length / 2)

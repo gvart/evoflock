@@ -2,8 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Clock } from "../clock.ts";
 
-// A face of its own lives in `dir`. If nothing holds the /state stream for this long,
-// the default face comes back, so a broken page can never leave it faceless.
+// A face of its own lives in `dir`. If a page was asked for and nothing
+// holds the /state stream for this long, the default face comes back, so a broken page can never leave it faceless.
 export const FALLBACK_MS = 300_000;
 
 export type FaceChoice = { kind: "custom"; file: string } | { kind: "default" };
@@ -56,6 +56,14 @@ export function faceChooser(o: { dir: string; clock: Clock; onFallback(at: numbe
   let since = o.clock.now(); // start of the current stretch with no /state client
   let count = 0;
   let fallen = false;
+  // Something has asked for the page (or a file of it) since the last /state client left.
+  // With no screen at all, nothing is broken, so the countdown only runs once this is true.
+  let asked = false;
+  const ask = () => {
+    if (asked || count > 0) return;
+    asked = true;
+    since = o.clock.now();
+  };
 
   // A new or changed index.html gets a fresh chance.
   const refresh = (): boolean => {
@@ -63,6 +71,7 @@ export function faceChooser(o: { dir: string; clock: Clock; onFallback(at: numbe
     if (m !== lastMtime) {
       lastMtime = m;
       fallen = false;
+      asked = false;
       since = o.clock.now();
     }
     return m !== null && !fallen && inside(index) !== null;
@@ -86,7 +95,9 @@ export function faceChooser(o: { dir: string; clock: Clock; onFallback(at: numbe
       return refresh();
     },
     page(): FaceChoice {
-      return refresh() ? { kind: "custom", file: index } : { kind: "default" };
+      if (!refresh()) return { kind: "default" };
+      ask();
+      return { kind: "custom", file: index };
     },
     asset(urlPath: string): string | null {
       if (!refresh()) return null;
@@ -101,14 +112,19 @@ export function faceChooser(o: { dir: string; clock: Clock; onFallback(at: numbe
       const file = path.resolve(base, "." + path.posix.normalize("/" + rel));
       if (!file.startsWith(base + path.sep)) return null;
       if (rel.split(/[\\/]/).includes("..")) return null;
-      return inside(file);
+      const found = inside(file);
+      if (found) ask();
+      return found;
     },
     clients(n: number): void {
-      if (count > 0 && n === 0) since = o.clock.now();
+      if (count > 0 && n === 0) {
+        since = o.clock.now();
+        asked = false;
+      }
       count = n;
     },
     check(): void {
-      if (!refresh() || count > 0) return;
+      if (!refresh() || count > 0 || !asked) return;
       const now = o.clock.now();
       if (now - since >= FALLBACK_MS) {
         fallen = true;

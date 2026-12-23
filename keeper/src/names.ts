@@ -1,13 +1,12 @@
-import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
+import { openBrain, type BrainDb } from './brain-read.ts'
 import { pathsOf, type Roots } from './creatures.ts'
 
 /** The name a creature chose, read from its own brain as it is now (read-only); null when it has none. */
 export const nameReader = (roots: Roots, creatureData: string) => (id: number): string | null => {
-  let db: DatabaseSync | undefined
+  let db: BrainDb | undefined
   try {
-    db = new DatabaseSync(id === 1 ? join(creatureData, 'brain.db') : join(pathsOf(roots, id).data, 'brain.db'), { readOnly: true })
-    db.exec('PRAGMA busy_timeout = 1000')
+    db = openBrain(id === 1 ? join(creatureData, 'brain.db') : join(pathsOf(roots, id).data, 'brain.db'))
     const v = (db.prepare("SELECT value FROM state WHERE key = 'name'").get() as { value: string } | undefined)?.value
     return v && v.trim() ? v.trim() : null
   } catch { return null } finally { db?.close() }

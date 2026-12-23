@@ -82,19 +82,19 @@ test('a file is read only from inside, never through a link, never hidden, and n
   assert.deepEqual(read('home/poems', ['big.bin']), { tooBig: true, size: MAX_FILE + 1 })
 })
 
-test('the helper reads as the creature and refuses anything out of bounds before it starts', () => {
+test('the helper reads as the creature and refuses anything out of bounds before it starts', async () => {
   const { h } = home()
   const env = { dataDir: h, backupDir: h, creatureHome: h, clock: () => 0, service() {}, isEnabled: () => false, owner: { uid: process.getuid!(), gid: process.getgid!() } } as HelperEnv
-  const r = handle({ do: 'home-file', project: 'home/poems', path: 'one.txt' }, env)
+  const r = await handle({ do: 'home-file', project: 'home/poems', path: 'one.txt' }, env)
   assert.deepEqual([r.ok, Buffer.from(r.data!, 'base64').toString(), r.size], [true, 'one', 3])
-  assert.deepEqual(handle({ do: 'home-file', project: 'home/poems', path: 'link.txt' }, env), { ok: true, missing: true })
+  assert.deepEqual(await handle({ do: 'home-file', project: 'home/poems', path: 'link.txt' }, env), { ok: true, missing: true })
   for (const bad of [{ project: 'home/poems', path: '../plain/a.txt' }, { project: 'home/poems', path: '/etc/passwd' }, { project: '../x', path: 'a' }, { project: 'home/poems', path: '.env' }, { project: 'home/poems', path: 'x', extra: 1 }]) {
-    const x = handle({ do: 'home-file', ...bad }, env)
+    const x = await handle({ do: 'home-file', ...bad }, env)
     assert.equal(x.ok, false, JSON.stringify(bad))
   }
-  assert.deepEqual(handle({ do: 'home-tree', project: 'home/poems' }, env).entries!.length, 4)
-  assert.equal(handle({ do: 'home-projects', projects: ['home/poems', '/etc'] }, env).ok, false)
-  assert.equal(handle({ do: 'home-projects', projects: ['home/poems'] }, env).projects![0]!.title, 'Night Poems')
+  assert.deepEqual((await handle({ do: 'home-tree', project: 'home/poems' }, env)).entries!.length, 4)
+  assert.equal((await handle({ do: 'home-projects', projects: ['home/poems', '/etc'] }, env)).ok, false)
+  assert.equal((await handle({ do: 'home-projects', projects: ['home/poems'] }, env)).projects![0]!.title, 'Night Poems')
 })
 
 test('files are served as something that cannot run on the page', () => {

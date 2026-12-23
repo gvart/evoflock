@@ -205,8 +205,8 @@ try { steward.openDesk() } catch (err) { console.error('the time zone for paid m
 
 void steward.keepPrices()
 
-steward.backupAll(DAY)
-setInterval(() => steward.backupAll(), DAY)
+void steward.backupAll(DAY)
+setInterval(() => void steward.backupAll(), DAY)
 
 // The creature living before the life cycle came is life 1 (Wren, born 21 December 2026 16:37 Berlin), with setup done.
 // A failure here is reported, never fatal: Pause and backups must keep working.
@@ -228,8 +228,8 @@ for (const c of readRegistry(keeperData)) { try { containers.prepare(c.id) } cat
 void steward.settleMinds(true)
 setInterval(() => void steward.settleMinds(), 10_000)
 // its end, when it has one: checked every minute
-setInterval(() => {
-  for (const r of steward.lifeCheckAll()) {
+setInterval(async () => {
+  for (const r of await steward.lifeCheckAll()) {
     if (!r.ok) console.error(`life check of creature ${r.creature} failed:`, r.error)
     else if (r.note === 'died') console.log(`creature ${r.creature}: its life is over; archived`)
   }

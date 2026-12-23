@@ -9,6 +9,7 @@ import { mindWorld, LOGIN } from './fixtures/minds.ts'
 import { assignmentOf, givenTo, keyReader, putGiven, readModels, removeModel, saveModel } from '../src/models.ts'
 import { mindEnv, readSecret, writeSecret } from '../src/minds.ts'
 import { boardEnv } from '../src/board-tokens.ts'
+import { NoAnswer } from '../src/creature-fs.ts'
 import * as helper from '../src/helper.ts'
 
 const time = (minutesPerDay = 60) => ({ kind: 'time', minutesPerDay })
@@ -464,6 +465,21 @@ for (const how of ['stop', 'start'] as const) test(`a restart whose ${how} fails
   const n = w.services.length
   await w.s.settleMinds()
   assert.equal(w.services.length, n)
+}))
+
+test('a creature whose files do not answer is tried again after pauses that grow to 5 minutes', () => quietly(async () => {
+  const w = mindWorld()
+  const m = await w.add()
+  await w.s.handle({ do: 'creature-model', model: m.id, limit: time() })
+  putGiven(w.models, 1, { ...givenTo(w.models, 1)!, restart: true })
+  const tries: number[] = [], from = w.l.now.t, service = w.one.service
+  w.one.service = (a) => { if (a === 'stop') return; tries.push((w.l.now.t - from) / 1000); throw new NoAnswer('its files did not answer') }
+  for (; w.l.now.t < from + 1_200_000; w.l.now.t += 10_000) await w.s.settleMinds()
+  assert.deepEqual(tries, [0, 30, 90, 210, 450, 750, 1050])
+  w.one.service = service
+  w.l.now.t += 300_000
+  await w.s.settleMinds()
+  assert.equal(givenTo(w.models, 1)!.restart, undefined)
 }))
 
 test('a helper that stopped between the env file and the restart does it at its next start, once the creature is asleep', async () => {
