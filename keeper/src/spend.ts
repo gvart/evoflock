@@ -22,6 +22,8 @@ export interface Spend {
   when(a: Ask): number | null
   /** broken: today's reserves kept without a known cost */
   totals(model: string, creature?: number): { day: number; week: number; broken: number }
+  /** everyone with a call for this model that counts today or this week: their totals add up to the model's */
+  creatures(model: string): number[]
   spentSince(creature: number, since: number): number
   close(): void
 }
@@ -119,6 +121,7 @@ export function openSpend(file: string, o: { zone(): string; now?(): number }): 
       coalesce(sum(reserved) FILTER (WHERE cost IS NULL AND at >= $week), 0) AS openWeek,
       coalesce(sum(cost) FILTER (WHERE broken = 1 AND at >= $day), 0) AS broken
     FROM calls WHERE model = $model AND at >= min($day, $week) AND ($creature IS NULL OR creature = $creature)`)
+  const who = db.prepare('SELECT DISTINCT creature FROM calls WHERE model = ? AND at >= ? ORDER BY creature')
   const openNow = db.prepare('SELECT coalesce(sum(reserved), 0) AS n FROM calls WHERE model = ? AND cost IS NULL')
   const insert = db.prepare('INSERT INTO calls (at, model, creature, reserved) VALUES (?, ?, ?, ?)')
   const one = db.prepare('SELECT model, reserved, cost, broken FROM calls WHERE id = ?')
@@ -229,6 +232,11 @@ export function openSpend(file: string, o: { zone(): string; now?(): number }): 
     totals: (model, creature) => alone(() => {
       const { day, week, broken } = sum(counting(), model, creature ?? null)
       return { day, week, broken }
+    }),
+
+    creatures: (model) => alone(() => {
+      const { day, week } = counting()
+      return (who.all(model, Math.min(day.start, week.start)) as { creature: number }[]).map((r) => r.creature)
     }),
 
     spentSince: (creature, from) => (since.get(whole(creature, 'the creature'), whole(from, 'the time')) as { n: number }).n,

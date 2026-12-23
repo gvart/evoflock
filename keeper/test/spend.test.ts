@@ -145,6 +145,41 @@ test('room is the smaller of the total and the share, after everything set aside
   assert.deepEqual(s.totals('nobody'), { day: 0, week: 0, broken: 0 })
 })
 
+test('creatures: everyone with a call that counts today or this week, and together they are the total', (t) => {
+  const w = count(t, at('2026-12-20T12:00:00+01:00'))
+  const total = { day: BIG, week: BIG }
+  const all = (want: number[], name: string) => {
+    const who = w.s.creatures('a')
+    assert.deepEqual(who, want, name)
+    const sum = { day: 0, week: 0, broken: 0 }
+    for (const n of who) { const one = w.s.totals('a', n); sum.day += one.day; sum.week += one.week; sum.broken += one.broken }
+    assert.deepEqual(sum, w.s.totals('a'), name)
+  }
+  all([], 'nobody yet')
+  paid(w.s, 1, { creature: 9, total }) // the week before
+  w.now = at('2026-12-22T12:00:00+01:00')
+  paid(w.s, 2, { creature: 10, total })
+  w.now = at('2026-12-23T00:30:00+01:00')
+  paid(w.s, 4, { creature: 2, total })
+  w.s.settle(take(w.s, 8, { creature: 0, total }), null)
+  paid(w.s, 16, { creature: 5, model: 'b', total })
+  w.now = NOON + DAY
+  paid(w.s, 32, { creature: 7, total })
+  w.now = NOON
+  take(w.s, 64, { creature: 3, total })
+  all([0, 2, 3, 7, 10], 'one of them from ahead of the clock')
+  assert.deepEqual(w.s.totals('a'), { day: 108, week: 110, broken: 8 })
+  w.zone = LA
+  all([0, 2, 3, 7, 10], 'another zone')
+  assert.deepEqual(w.s.totals('a'), { day: 108, week: 110, broken: 8 })
+  assert.deepEqual(w.s.creatures('b'), [5])
+  // Monday 00:30 in Berlin is still Sunday there: the week that ended in Berlin counts on
+  w.now = at('2026-12-28T00:30:00+01:00')
+  all([0, 2, 3, 7, 10], 'the week of the new zone goes on')
+  w.now = at('2026-12-28T09:00:00+01:00')
+  all([], 'a new week')
+})
+
 test('killed between reserve and settle: opened again, the whole reserve counts', async (t) => {
   const file = newFile()
   const p = child(t, file, `process.send(s.reserve({ ...ask, need: 70 })); setInterval(() => {}, 1000)`)
