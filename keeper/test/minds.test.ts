@@ -471,8 +471,11 @@ test('while the runtime does not answer, a creature counts as running: its resta
   await helper.lastBirth
   const run = w.runner.run
   w.runner.run = () => { throw new Error('podman failed') }
+  const later = w.runner.runAsync
+  w.runner.runAsync = async () => { throw Object.assign(new Error('podman failed'), { status: 125 }) }
   assert.deepEqual(await w.s.handle({ do: 'creature-model', creature: 2, model: m.id, limit: time() }), { ok: true, waiting: true })
   w.runner.run = run
+  w.runner.runAsync = later
   const made = () => w.calls.filter((c) => c.args[0] === 'run' && c.args.includes('-d')).length
   const n = made()
   await w.s.settleMinds()
