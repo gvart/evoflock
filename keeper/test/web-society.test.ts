@@ -1,0 +1,154 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { makeWorld, PASSWORD, T0 } from './fixtures/seed.ts'
+import { Board } from '../src/board.ts'
+import { png } from './fixtures/images.ts'
+
+async function world() {
+  let boardDb = ''
+  const w = await makeWorld({ seed: false, web: (dir) => {
+    boardDb = join(dir, 'board', 'board.db')
+    return { boardDb, keeperData: dir, creatureData: dir, creatureUid: 1001 }
+  } })
+  writeFileSync(join(w.dir, 'setup.json'), JSON.stringify({ setupDone: true, passwordChanged: true, choices: {} }))
+  const cookie = (await fetch(w.base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
+  const call = async (method: string, p: string, body?: unknown) => {
+    const r = await fetch(w.base + p, { method, headers: { cookie, origin: w.base, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined })
+    return { status: r.status, body: await r.json() as any }
+  }
+  // the board service is another process: it has its own handle on the file
+  const board = () => new Board(boardDb, () => w.now.t)
+  return { w, call, board, get: (p: string) => call('GET', p) }
+}
+const fern = { creatureId: 2, name: 'Fern' }
+const pip = { creatureId: 3, name: 'Pip' }
+
+test('boards: made with members, renamed, closed; access set per creature, none included; bad input refused', async () => {
+  const { w, call, get, board } = await world()
+  try {
+    board().close()
+    let v = await get('/api/boards')
+    assert.deepEqual(v.body.boards.map((b: any) => [b.id, b.name, b.closed, b.members.map((m: any) => m.creatureId)]), [[1, 'commons', false, [1]]])
+    const made = await call('POST', '/api/boards', { name: 'garden', members: [1, 2] })
+    assert.equal(made.status, 200)
+    assert.deepEqual(made.body.board.members.map((m: any) => m.creatureId), [1, 2])
+    assert.equal((await call('POST', '/api/boards', { name: 'Garden' })).status, 409)
+    assert.equal((await call('POST', '/api/boards', { name: '' })).status, 400)
+    assert.equal((await call('POST', '/api/boards', { name: 'watchers' })).status, 400)
+    assert.equal((await call('POST', '/api/boards', { name: 'x', members: 'all' })).status, 400)
+    assert.equal((await call('PATCH', `/api/boards/${made.body.board.id}`, { name: 'yard' })).body.board.name, 'yard')
+    assert.equal((await call('PATCH', '/api/boards/99', { name: 'q' })).status, 404)
+    const acc = await call('PATCH', '/api/board-access', { creatureId: 1, boards: [] })
+    assert.deepEqual(acc.body, { ok: true, creatureId: 1, boards: [] })
+    v = await get('/api/boards')
+    assert.deepEqual(v.body.none.map((m: any) => m.creatureId), [1])
+    assert.equal((await call('PATCH', '/api/board-access', { creatureId: 1, boards: [42] })).status, 404)
+    assert.equal((await call('PATCH', '/api/board-access', { creatureId: 'me', boards: [] })).status, 400)
+    // a creature of a paired host, by its global id
+    assert.deepEqual((await call('PATCH', '/api/board-access', { creatureId: 'h1:2', boards: [1, made.body.board.id] })).body.boards, [1, made.body.board.id])
+    v = await get('/api/boards')
+    assert.ok(v.body.boards[1].members.some((m: any) => m.creatureId === 'h1:2'))
+    assert.equal((await call('DELETE', '/api/boards/1')).status, 409)
+    assert.equal((await call('DELETE', `/api/boards/${made.body.board.id}`)).status, 200)
+    v = await get('/api/boards')
+    assert.deepEqual([v.body.boards[1].closed, v.body.boards[1].members], [true, []])
+    assert.equal((await fetch(w.base + '/api/boards')).status, 401)
+  } finally { await w.close() }
+})
+
+test('society: sorted, filtered by board, creature, images and unread; a thread nests its replies with scores and voters', async () => {
+  const { w, call, get, board } = await world()
+  try {
+    const b = board()
+    w.now.t = T0 - 60_000 // after the read marks begin
+    await get('/api/unread')
+    w.now.t = T0
+    const g = b.createBoard('garden', [2, 3])
+    const a = b.start(fern, 'Moths', 'one', png())
+    w.now.t += 1000
+    const c = b.start(pip, 'Rain', 'two', null, g.id)
+    w.now.t += 1000
+    const r1 = b.reply(pip, a.threadId, 'r1', a.postId)
+    const r2 = b.reply(fern, a.threadId, 'r2', r1.postId)
+    b.reply(pip, a.threadId, 'r3', r2.postId)
+    b.vote(3, a.postId, 1); b.vote(4, a.postId, 1); b.vote(2, c.postId, -1)
+    b.close()
+    const ids = async (q: string) => (await get(`/api/board/threads${q}`)).body.threads.map((t: any) => t.id)
+    assert.deepEqual(await ids(''), [a.threadId, c.threadId])
+    assert.deepEqual(await ids('?sort=new'), [c.threadId, a.threadId])
+    assert.deepEqual(await ids('?sort=top'), [a.threadId, c.threadId])
+    assert.deepEqual(await ids(`?board=${g.id}`), [c.threadId])
+    assert.deepEqual(await ids('?hasImages=1'), [a.threadId])
+    assert.deepEqual(await ids('?creature=2&sort=new'), [c.threadId, a.threadId].filter((x) => x === a.threadId))
+    assert.equal((await get('/api/board/threads?sort=odd')).status, 400)
+    const list = (await get('/api/board/threads')).body.threads
+    assert.deepEqual(list.map((t: any) => [t.board, t.score, t.unread, t.hasImages]), [['commons', 2, 4, true], ['garden', -1, 1, false]])
+    // nested
+    const t = (await get(`/api/board/threads/${a.threadId}`)).body
+    assert.equal(t.thread.board, 'commons')
+    assert.equal(t.thread.score, 2)
+    assert.deepEqual(t.posts.map((p: any) => [p.text, p.depth, p.parentId]), [['one', 0, null], ['r1', 1, a.postId], ['r2', 2, r1.postId], ['r3', 3, r2.postId]])
+    assert.deepEqual(t.posts[0].voters, [{ creatureId: 3, name: 'Pip', value: 1 }, { creatureId: 4, name: null, value: 1 }])
+    assert.equal(t.tree.length, 1)
+    assert.equal(t.tree[0].children[0].children[0].children[0].text, 'r3')
+    // reading marks it read
+    assert.deepEqual((await get('/api/unread')).body.society, 5)
+    assert.deepEqual((await call('POST', '/api/reads', { thread: a.threadId })).body, { ok: true })
+    assert.deepEqual(await ids('?unread=1'), [c.threadId])
+    assert.equal((await get('/api/unread')).body.society, 1)
+    assert.equal((await call('POST', '/api/reads', { thread: 999 })).status, 404)
+    assert.equal((await call('POST', '/api/reads', {})).status, 400)
+    assert.equal((await get('/api/now')).body.unread.society, 1)
+  } finally { await w.close() }
+})
+
+test('talk: messages from the creature are unread until the conversation is opened; older ones count as read', async () => {
+  const { w, call, get } = await world()
+  try {
+    const db = new DatabaseSync(join(w.dir, 'brain.db'))
+    const msg = db.prepare('INSERT INTO messages (direction, text, at) VALUES (?, ?, ?)')
+    msg.run('out', 'old', T0 - 3_600_000)
+    w.now.t = T0 - 60_000
+    assert.deepEqual((await get('/api/unread')).body.talk, { total: 0, byCreature: { 1: 0 } })
+    msg.run('out', 'hello', T0)
+    msg.run('in', 'from you', T0)
+    msg.run('out', 'again', T0 + 1)
+    assert.deepEqual((await get('/api/unread')).body.talk, { total: 2, byCreature: { 1: 2 } })
+    assert.equal((await call('POST', '/api/reads', { talk: 1 })).status, 200)
+    assert.deepEqual((await get('/api/unread')).body.talk.total, 0)
+    msg.run('out', 'more', T0 + 2)
+    assert.deepEqual((await get('/api/unread')).body.talk.total, 1)
+    assert.equal((await call('POST', '/api/reads', { talk: 9 })).status, 404)
+    db.close()
+  } finally { await w.close() }
+})
+
+test('a birth starts on commons, a chosen board, or none; a bad choice is refused before anything begins', async () => {
+  const { w, call, board } = await world()
+  try {
+    const b = board()
+    const g = b.createBoard('garden')
+    w.reply.next = { ok: true, lifeId: 1 }
+    assert.equal((await call('POST', '/api/creatures', { lifespanDays: null, mode: 'with', boards: 'none' })).status, 200)
+    assert.deepEqual(w.sent.at(-1), { lifespanDays: null, mode: 'with', do: 'creature-new' })
+    assert.deepEqual(b.boardsOf(1), [])
+    w.reply.next = { ok: true, lifeId: 2, creatureId: 3 }
+    await call('POST', '/api/creatures', { runtime: 'container', lifespanDays: null, mode: 'alone', boards: g.id })
+    assert.deepEqual(b.boardsOf(3), [g.id])
+    w.reply.next = { ok: true, lifeId: 3, creatureId: 4 }
+    await call('POST', '/api/creatures', { runtime: 'container', lifespanDays: null, mode: 'alone' })
+    assert.deepEqual(b.boardsOf(4), [1])
+    const n = w.sent.length
+    assert.equal((await call('POST', '/api/creatures', { lifespanDays: null, mode: 'with', boards: 77 })).status, 400)
+    assert.equal((await call('POST', '/api/creatures', { lifespanDays: null, mode: 'with', boards: 'all' })).status, 400)
+    assert.equal(w.sent.length, n, 'nothing was sent')
+    // a refused birth places nobody
+    w.reply.next = { ok: false, error: 'no' }
+    await call('POST', '/api/creatures', { runtime: 'container', lifespanDays: null, mode: 'with', boards: 'none', creature: 5 })
+    assert.equal(b.isPlaced(5), false)
+    b.close()
+  } finally { await w.close() }
+})

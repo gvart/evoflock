@@ -24,6 +24,9 @@ import { habitsFrom, projectsFrom, type Habit, type GoalRow } from './origins.ts
 import { readLives, review, summary, type LifeEntry, type Life } from './lives.ts'
 import { readPasswordHash, readSetup, writePasswordHash, writeSetup, type SetupState } from './setup.ts'
 import { spawn } from 'node:child_process'
+import { societyRoutes, type CreatureKey } from './web-society.ts'
+import type { Reads } from './reads.ts'
+import { checkProject, checkRel, contentType, isText, projectOf } from './home-files.ts'
 
 export type WebOptions = {
   /** the observatory's paired hosts: their creatures are listed and reached through them */
@@ -70,6 +73,8 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
   society?: () => unknown
   /** every creature's wildness, for /api/society/wildness */
   wildAll?: () => unknown[]
+  /** boards, membership, threads with votes, and the owner's read marks: the root site's */
+  boards?: ReturnType<typeof societyRoutes>
 }
 export type Web = { server: Server; port: number; close(): Promise<void> }
 const LONG_KINDS = new Set<Lead['kind']>(['process', 'unit', 'timer', 'cron', 'port'])
@@ -800,13 +805,14 @@ function makeSite(o: SiteOptions) {
     try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-setup', payload: { step } }) } catch { /* the step is kept */ }
     return json(res, 200, { ok: true, setup: await setupView() })
   }
-  async function helperCall(req: IncomingMessage, res: ServerResponse, make: (b: Record<string, unknown>) => Command, read?: Record<string, unknown>) {
+  async function helperCall(req: IncomingMessage, res: ServerResponse, make: (b: Record<string, unknown>) => Command, read?: Record<string, unknown>, after?: (r: Result) => void) {
     let body: unknown = read
     try { if (read === undefined) body = await readBody(req) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
     const c = make(obj(body))
     let r: Result
     try { r = await o.send(c) } catch (err) { r = { ok: false, error: (err as Error).message } }
     try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: c.do, ok: r.ok, ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
+    if (r.ok) after?.(r)
     return json(res, r.ok ? 200 : 409, r)
   }
   function download(res: ServerResponse, id: number) {
@@ -1201,6 +1207,7 @@ function makeSite(o: SiteOptions) {
     // a new host pairing: it proves it holds a code; no login, few tries
     if (method === 'POST' && path === '/api/hosts/accept' && fed) return accept(req, res)
     if (!authed(req)) return json(res, 401, { error: 'login required' })
+    if (o.boards && await o.boards.route(req, res, path, url.searchParams)) return
 
     if (method === 'GET') {
       if (path === '/api/setup') return json(res, 200, await setupView())
@@ -1217,7 +1224,10 @@ function makeSite(o: SiteOptions) {
         if (!l || !b || !existsSync(b)) return json(res, 404, { error: 'no such life' })
         return json(res, 200, review(b, l, now(), join(b, '..', 'journal')))
       }
-      if (path === '/api/now') return json(res, 200, nowView())
+      if (path === '/api/projects') return json(res, 200, { projects: await projectsView() })
+      if (path === '/api/projects/tree') return projectTree(res, url.searchParams)
+      if (path === '/api/projects/file') return projectFile(res, url.searchParams)
+      if (path === '/api/now') return json(res, 200, o.boards ? { ...nowView(), unread: o.boards.unread() } : nowView())
       if (path === '/api/wakes') {
         const b = Number(url.searchParams.get('before'))
         return json(res, 200, wakesView(Number.isFinite(b) && b > 0 ? b : Number.MAX_SAFE_INTEGER))
@@ -1299,6 +1309,17 @@ function makeSite(o: SiteOptions) {
       if (!o.trusted && !setupState().setupDone) return json(res, 409, { ok: false, error: 'finish setting up first' })
       let body: Record<string, unknown>
       try { body = obj(await readBody(req)) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+      // which boards it starts on is the observatory's to keep, not the birth's
+      let boards: number[] | null = null
+      if (o.boards) {
+        try { boards = o.boards.birthBoards(body.boards) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+      }
+      const { boards: _b, ...born } = body
+      body = born
+      const place = (id: unknown) => {
+        if (!o.boards || boards === null || (typeof id !== 'number' && typeof id !== 'string')) return
+        try { o.boards.placeBorn(id, boards) } catch (err) { console.error('web: boards at birth', err) }
+      }
       if (fed && typeof body.host === 'string') {
         // a birth on another host is that host's to do
         const { host, ...rest } = body
@@ -1312,9 +1333,10 @@ function makeSite(o: SiteOptions) {
         // its number on that host, as the observatory knows it: "h1:3"
         const out = reply !== null && typeof reply === 'object' && !Array.isArray(reply) ? reply as Record<string, unknown> : { ok: false, error: 'that host answered oddly' }
         if (typeof out.creatureId === 'number') out.creatureId = `${host}:${out.creatureId}`
+        if (out.ok === true) place(out.creatureId)
         return json(res, status, out)
       }
-      return helperCall(req, res, (b) => ({ ...b, do: 'creature-new' }) as Command, body)
+      return helperCall(req, res, (b) => ({ ...b, do: 'creature-new' }) as Command, body, (r) => place(r.creatureId ?? (typeof body.creature === 'number' ? body.creature : 1)))
     }
     if (method === 'PATCH' && path === '/api/creature') return helperCall(req, res, (b) => ({ do: 'creature-mode', mode: b.mode }) as Command)
     return json(res, 404, { error: 'not found' })
@@ -1427,7 +1449,96 @@ function makeSite(o: SiteOptions) {
     return { name: c?.name ?? null, state: c?.state ?? 'empty', lifeId: c?.lifeId ?? null, day: c?.day ?? null, preparing: birthNow()?.state === 'preparing' }
   }
 
-  return { route, listing, short, wildness, streams, authed }
+  // ---- Story's projects: folders in its home it made or wrote to, found from its tool calls and the file sensor
+  const HOME = '/home/creature'
+  async function projectsView() {
+    const wakes = brain((db) => (db.prepare(`SELECT id, started_at, ended_at, note, ${hasTitle(db) ? 'title' : 'NULL'} AS title FROM wakes ORDER BY id`).all() as Row[])
+      .map((r) => ({ id: r.id as number, startedAt: r.started_at as number, endedAt: (r.ended_at as number | null) ?? null, title: titleOf(r.title, r.note) }))) ?? []
+    const wakeAt = (at: number) => {
+      for (let i = wakes.length - 1; i >= 0; i--) if (wakes[i]!.startedAt <= at) return wakes[i]!.endedAt === null || at <= wakes[i]!.endedAt! ? wakes[i]!.id : null
+      return null
+    }
+    const found = new Map<string, { wakes: Set<number>; firstAt: number; lastAt: number }>()
+    const touch = (id: string | null, at: number, wake: number | null) => {
+      if (!id) return
+      const f = found.get(id) ?? { wakes: new Set<number>(), firstAt: at, lastAt: at }
+      if (wake !== null) f.wakes.add(wake)
+      f.firstAt = Math.min(f.firstAt, at); f.lastAt = Math.max(f.lastAt, at)
+      found.set(id, f)
+    }
+    for (const e of eventsWhere("type IN ('model-tool_call', 'host-file') ORDER BY seq")) {
+      const p = obj(e.payload)
+      if (e.type === 'model-tool_call' && e.source === 'creature') {
+        const file = obj(p.input).file_path ?? obj(p.input).notebook_path
+        if (FILE_TOOLS.has(String(p.name)) && typeof file === 'string') touch(projectOf(file, HOME), e.at, e.wakeId)
+      } else if (e.type === 'host-file' && p.root === 'home' && Array.isArray(p.changes)) {
+        for (const c of p.changes as { path?: unknown; change?: unknown }[]) {
+          if (typeof c.path === 'string' && (c.change === 'added' || c.change === 'changed')) touch(projectOf(`${HOME}/${c.path}`, HOME), e.at, e.wakeId ?? wakeAt(e.at))
+        }
+      }
+    }
+    const ids = [...found.keys()]
+    let info = new Map<string, { exists: boolean; title: string | null; files: number }>()
+    if (ids.length) {
+      try {
+        const r = await o.send({ do: 'home-projects', projects: ids.slice(0, 500) })
+        if (r.ok && r.projects) info = new Map(r.projects.map((x) => [x.id, x]))
+      } catch (err) { console.error('web: projects', err) }
+    }
+    const byId = new Map(wakes.map((w) => [w.id, w]))
+    return ids.flatMap((id) => {
+      const f = found.get(id)!
+      const i = info.get(id)
+      if (i && !i.exists) return []
+      const ws = [...f.wakes].sort((a, b) => a - b).map((w) => ({ id: w, title: byId.get(w)?.title ?? null, startedAt: byId.get(w)?.startedAt ?? null }))
+      return [{ id, name: id.split('/').pop()!, title: i?.title ?? id.split('/').pop()!, wakes: ws, firstAt: f.firstAt, lastAt: f.lastAt, files: i?.files ?? null }]
+    }).sort((a, b) => b.lastAt - a.lastAt)
+  }
+  async function projectTree(res: ServerResponse, q: URLSearchParams) {
+    let project: string
+    try { project = checkProject(q.get('project')) } catch { return json(res, 404, { error: 'no such project' }) }
+    const r = await o.send({ do: 'home-tree', project })
+    if (!r.ok) return json(res, 502, { error: r.error ?? 'the files could not be read' })
+    if (r.missing || !r.entries) return json(res, 404, { error: 'no such project' })
+    return json(res, 200, { project, entries: r.entries })
+  }
+  async function projectFile(res: ServerResponse, q: URLSearchParams) {
+    let project: string
+    try { project = checkProject(q.get('project')) } catch { return json(res, 404, { error: 'no such project' }) }
+    const rel = q.get('path')
+    try { checkRel(rel) } catch (err) { return json(res, /no such/.test((err as Error).message) ? 404 : 400, { error: (err as Error).message }) }
+    const r = await o.send({ do: 'home-file', project, path: rel! })
+    if (!r.ok) return json(res, 502, { error: r.error ?? 'the file could not be read' })
+    if (r.tooBig) return json(res, 413, { error: 'the file is over 20 MB', size: r.size })
+    if (r.missing || r.data === undefined) return json(res, 404, { error: 'no such file' })
+    const data = Buffer.from(r.data, 'base64')
+    const name = rel!.split('/').pop()!
+    const t = contentType(name)
+    // a creature's file never runs here: text is plain text, pictures and sound are shown, the rest is a download
+    const type = t.inline ? t.type : isText(data) ? 'text/plain; charset=utf-8' : t.type
+    const inline = t.inline || type.startsWith('text/plain')
+    res.writeHead(200, {
+      'content-type': type, 'content-length': String(data.length), 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
+      'content-security-policy': "default-src 'none'; sandbox",
+      'content-disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`,
+    })
+    return res.end(data)
+  }
+
+  /** Talk: messages from it the owner has not read, counted per life so a new life starts fresh. */
+  const talkKey = (id: number) => `${id}@${creatureNow()?.lifeId ?? 0}`
+  function talkUnread(r: Reads, id: number): number {
+    const mark = r.talkMark(talkKey(id))
+    return brain((db) => (mark === null
+      ? db.prepare("SELECT count(*) AS n FROM messages WHERE direction = 'out' AND at > ?").get(r.floorAt)
+      : db.prepare("SELECT count(*) AS n FROM messages WHERE direction = 'out' AND id > ?").get(mark)) as { n: number })?.n ?? 0
+  }
+  function markTalk(r: Reads, id: number): void {
+    const last = brain((db) => (db.prepare('SELECT max(id) AS id FROM messages').get() as { id: number | null }).id) ?? null
+    r.markTalk(talkKey(id), last ?? 0)
+  }
+
+  return { route, listing, short, wildness, streams, authed, talkUnread, markTalk }
 }
 type Site = ReturnType<typeof makeSite>
 
@@ -1484,7 +1595,31 @@ export function startWeb(o: WebOptions): Promise<Web> {
     })
   }
   const { mtls, ...rest } = o
-  const root = makeSite({ ...rest, trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll })
+  const boards = o.boardDb && o.keeperData ? societyRoutes({
+    boardDb: o.boardDb, readsDb: join(o.keeperData, 'reads.db'), now: o.clock ?? systemNow,
+    known: () => [
+      ...list().flatMap((c) => { const s = siteOf(c.id); if (!s) return []; try { return [{ creatureId: c.id as CreatureKey, name: s.short().name }] } catch { return [] } }),
+      ...(fed?.fed.creatures() ?? []).map((c) => ({ creatureId: c.id as CreatureKey, name: (c.name as string | null | undefined) ?? null })),
+    ],
+    talkUnread: (r) => Object.fromEntries(list().flatMap((c) => { const s = siteOf(c.id); if (!s) return []; try { return [[String(c.id), s.talkUnread(r, c.id)]] } catch { return [] } })),
+    markTalk: (r, id) => {
+      if (typeof id === 'string' && /^h\d{1,6}:\d{1,4}$/.test(id)) return true // on its own host: nothing kept here
+      const n = Number(id)
+      const s = Number.isInteger(n) ? siteOf(n) : null
+      if (!s) return false
+      s.markTalk(r, n)
+      return true
+    },
+    json: (res, status, body) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) },
+    readBody: (req) => new Promise((resolve, reject) => {
+      let size = 0
+      const chunks: Buffer[] = []
+      req.on('data', (c: Buffer) => { size += c.length; if (size > MAX_BODY) { reject(new Error('body too large')); req.destroy(); return } chunks.push(c) })
+      req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))) } catch { reject(new Error('invalid JSON')) } })
+      req.on('error', reject)
+    }),
+  }) : undefined
+  const root = makeSite({ ...rest, trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, boards })
 
   /** A creature of another host: the request goes on to that host as the observatory's own, with no cookie or address. */
   async function proxy(req: IncomingMessage, res: ServerResponse, r: RegExpExecArray) {
