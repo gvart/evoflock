@@ -105,7 +105,7 @@ test('an earlier image\'s numbers are handed over once: by number, links themsel
     return existsSync(at('log')) ? readFileSync(at('log'), 'utf8').trim().split('\n').map((l) => l.replaceAll(`${root}/`, '')) : []
   }
   assert.deepEqual(run('999'), [
-    '-h --from=:999 :keeper creatures/2', '-h --from=:999 :keeper -R creatures/2/data', '-h --from=:999 :keeper creatures/3', '-h --from=:999 :keeper -R lives',
+    '-h --from=:999 :keeper creatures/2', '-h --from=:999 :keeper -R creatures/2/data', '-h --from=:999 :keeper -R creatures/2/data', '-h --from=:999 :keeper creatures/3', '-h --from=:999 :keeper -R lives',
     '-h --from=:999 :creature -R creature', '-h --from=999 creature -R creature',
     '-h --from=999 keeper -R keeper', '-h --from=:999 :keeper -R keeper',
   ])

@@ -19,8 +19,10 @@ gid=$(earlier %g "$KEEPER_DATA")
 if [[ $gid ]]; then
   for c in "$CREATURES_DIR"/*; do
     hand ":$gid" :keeper "$c"
-    # it may be awake, and a file may go meanwhile
-    [[ ! -d $c/data ]] || hand ":$gid" :keeper -R "$c/data" || echo "not all of $c/data could be handed over" >&2
+    [[ -d $c/data ]] || continue
+    # it may be awake: a file may go meanwhile, and one made before its folder was changed has the earlier group, so again
+    hand ":$gid" :keeper -R "$c/data" || true
+    hand ":$gid" :keeper -R "$c/data" || echo "not all of $c/data could be handed over" >&2
   done
   [[ ! -d $LIVES_DIR ]] || hand ":$gid" :keeper -R "$LIVES_DIR"
 fi
