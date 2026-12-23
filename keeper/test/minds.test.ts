@@ -263,6 +263,22 @@ test('without the program for it no model is given, at birth or later; Claude st
   assert.deepEqual(asked.slice(asked.indexOf('--network')), ['--network', 'none', 'localhost/creature', 'test', '-x', '/opt/pi/node_modules/.bin/pi'])
 })
 
+test('asking the image for the program holds up nobody', async () => {
+  const w = mindWorld()
+  const m = await w.add()
+  await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with' })
+  await helper.lastBirth
+  let answer = () => {}, asked = false
+  const run = w.runner.runAsync
+  w.runner.runAsync = async (args, o) => { if (args.includes('test')) asked = true, await new Promise<void>((r) => { answer = r }); return run(args, o) }
+  const slow = w.s.handle({ do: 'creature-model', creature: 2, model: m.id, limit: time() })
+  assert.equal((await w.s.handle({ do: 'model-list' })).ok, true)
+  assert.equal(givenTo(w.models, 2), null)
+  assert.ok(asked)
+  answer()
+  assert.equal((await slow).ok, true)
+})
+
 test('a models folder that cannot be read does not stop a birth without a model', async () => {
   const w = mindWorld()
   mkdirSync(w.models)

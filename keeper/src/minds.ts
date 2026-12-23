@@ -29,7 +29,9 @@ export const NO_PROGRAM = 'this machine lacks the program that a creature needs 
 /** Where a creature's model is kept, and how it reaches it. */
 export type MindLink = { dir: string; creature: number; url: string; readEnv(): string; writeEnv(content: string): void
   /** whether PI_BIN is there, where it lives */
-  ready(): boolean
+  ready(): boolean | Promise<boolean>
+  /** what ready() last said, for this one command */
+  has?: boolean
   /** what sleeps() last found, for this one command */
   asleep?: boolean }
 export type MindHost = MindLink & {
@@ -76,9 +78,9 @@ const hasToken = (h: MindLink) => { const g = givenTo(h.dir, h.creature); return
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isWhole = (v: unknown, hi: number): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 1 && v <= hi
 
-/** The model and limit a creature may be given, or the reason why not. Nothing is written. `ready`: whether the program for
- *  it is there; left out where that is asked right after. */
-export function checkGive(dir: string, model: unknown, limit: unknown, ready = () => true): { model: string; limit: Limit } {
+/** The model and limit a creature may be given, or the reason why not. Nothing is written. `has`: whether the program for it
+ *  is there. */
+export function checkGive(dir: string, model: unknown, limit: unknown, has = true): { model: string; limit: Limit } {
   if (typeof model !== 'string') throw new Refused(400, 'model must be the id of a model')
   const l = isObj(limit) ? limit : {}
   if (model === CLAUDE) {
@@ -92,7 +94,7 @@ export function checkGive(dir: string, model: unknown, limit: unknown, ready = (
   if (m.test && !m.test.answered) throw new Refused(409, `this model failed its test: it did not answer${m.test.error ? `: ${m.test.error}` : ''}`)
   if (m.test && !m.test.tools) throw new Refused(409, 'this model failed its test: it cannot use tools, so a creature could not remember or act with it')
   if (m.contextWindow !== null && m.contextWindow < MIN_WINDOW) throw new Refused(409, 'this model holds too little text at once: a creature needs at least 16,000 tokens')
-  if (!ready()) throw new Refused(409, NO_PROGRAM)
+  if (!has) throw new Refused(409, NO_PROGRAM)
   return { model, limit: { kind: 'time', minutesPerDay: l.minutesPerDay } }
 }
 
@@ -186,7 +188,7 @@ export function forget(h: MindLink): void {
 }
 
 export function give(h: MindHost, model: unknown, limit: unknown): void {
-  const want = checkGive(h.dir, model, limit, h.ready)
+  const want = checkGive(h.dir, model, limit, h.has)
   const had = givenTo(h.dir, h.creature)
   if (want.model === CLAUDE) {
     if (!envSecret(h.readEnv())) throw new Refused(409, 'Claude is not connected for this creature; connect it first')

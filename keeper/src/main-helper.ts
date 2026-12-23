@@ -1,5 +1,5 @@
 import { execFile, execFileSync, spawn } from 'node:child_process'
-import { accessSync, chmodSync, chownSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { accessSync, chownSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { note } from './note.ts'
 import { dirname, join } from 'node:path'
@@ -13,6 +13,7 @@ import { makeSteward } from './steward.ts'
 import { boardEnv, ensureToken } from './board-tokens.ts'
 import { PI_BIN, readSecret, writeSecret } from './minds.ts'
 import { groupId, MODELS_DIR } from './models.ts'
+import { freshDir } from './model-probe.ts'
 import { runGuard } from './guard.ts'
 import { gitAs } from './creature-fs.ts'
 import { abandonBirth, adoptExisting, type LifeOps } from './lifecycle.ts'
@@ -116,13 +117,12 @@ const hasProgram = () => { try { accessSync(PI_BIN, constants.X_OK); return true
 // A test of a model runs as an account that can read nothing of ours, in a folder of its own. Made anew at each start:
 // a test cut off by a stop of this helper leaves nothing behind.
 const PROBE_DIR = '/run/keeper-probe'
-rmSync(PROBE_DIR, { recursive: true, force: true })
-mkdirSync(PROBE_DIR, { recursive: true })
-chmodSync(PROBE_DIR, 0o711)
+let probeDir = freshDir(PROBE_DIR)
 /** Never as root: without that account there is no test. */
 function probeHow() {
   // both files have the number in the same place
   const [uid, gid] = ['/etc/passwd', '/etc/group'].map((f) => groupId(readFileSync(f, 'utf8'), 'keeper-probe'))
+  if (!(probeDir ||= freshDir(PROBE_DIR))) return 'there is no folder for tests on this machine; the log there has the details'
   return hasProgram() && uid && gid ? { bin: PI_BIN, user: { uid, gid }, under: PROBE_DIR } : null
 }
 const env: HelperEnv = {
@@ -158,7 +158,7 @@ const runner: Runner = {
   kind: RUNTIME,
   run: (args, o) => execFileSync(RUNTIME, args, { encoding: 'utf8', timeout: o?.timeout ?? 120_000, stdio: ['ignore', 'pipe', 'ignore'], env: runtimeEnv(o?.env) }),
   runAsync: (args, o) => new Promise((resolve, reject) => {
-    execFile(RUNTIME, args, { encoding: 'utf8', timeout: o?.timeout ?? 120_000, env: runtimeEnv(o?.env), maxBuffer: 16 * 1024 * 1024 }, (err, out) => (err ? reject(new Error(`${RUNTIME} ${args[0]} failed`)) : resolve(out)))
+    execFile(RUNTIME, args, { encoding: 'utf8', timeout: o?.timeout ?? 120_000, env: runtimeEnv(o?.env), maxBuffer: 16 * 1024 * 1024 }, (err, out) => (err ? reject(Object.assign(new Error(`${RUNTIME} ${args[0]} failed`), { status: err.code })) : resolve(out)))
   }),
 }
 // what creature 1 was set up with, for each new creature to start from

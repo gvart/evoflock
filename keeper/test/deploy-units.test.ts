@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PI_BIN } from '../src/minds.ts'
@@ -104,6 +104,28 @@ test('a failed download of the program is said and does not stop the upgrade; it
   assert.equal(readFileSync(join(bad.root, 'npm.log'), 'utf8').trim().split('\n').length, 1)
   assert.deepEqual(readdirSync(join(bad.root, 'opt')), ['pi'])
   for (const p of ['', 'node_modules/.bin/pi']) assert.equal(statSync(join(bad.root, 'opt', 'pi', p)).mode & 0o055, 0o055, 'everyone can read and run it')
+})
+
+test('the program is replaced without a moment to lose it: an old one stays until the new one is in place, and left-overs go', () => {
+  const root = mkdtempSync(join(tmpdir(), 'host-'))
+  const opt = join(root, 'opt')
+  const old = (dir: string) => { mkdirSync(join(opt, dir, 'node_modules', '.bin'), { recursive: true }); writeFileSync(join(opt, dir, 'old'), '') }
+  const name = 'program for other models'
+  const npm = 'p="$3/node_modules/@earendil-works/pi-coding-agent"; mkdir -p "$p" "$3/node_modules/.bin"; echo \'{"version":"1.11.0"}\' > "$p/package.json"; echo > "$3/node_modules/.bin/pi"; chmod 755 "$3/node_modules/.bin/pi"'
+  // stopped in the middle of a download, and in the middle of the swap
+  old('pi.abc123'); old('pi.old')
+  const failed = section(name, { npm: 'exit 1' }, root)
+  assert.equal(failed.status, 0, failed.stderr)
+  assert.deepEqual([readdirSync(opt), existsSync(join(opt, 'pi', 'old'))], [['pi'], true], 'the old one is back')
+  // the new one cannot be put in place
+  const mv = 'if [[ $1 == *pi.?????? ]]; then exit 1; fi; exec /bin/mv "$@"'
+  const stuck = section(name, { npm, mv }, root)
+  assert.equal(stuck.status, 0, stuck.stderr)
+  assert.deepEqual([readdirSync(opt), existsSync(join(opt, 'pi', 'old')), /missing: .+/.test(stuck.stdout)], [['pi'], true, true])
+  rmSync(join(root, 'bin', 'mv'))
+  const ok = section(name, { npm }, root)
+  assert.equal(ok.status, 0, ok.stderr)
+  assert.deepEqual([readdirSync(opt), existsSync(join(opt, 'pi', 'old'))], [['pi'], false])
 })
 
 test('an image that cannot be built whole: the one that is there stays; without one it is built without the program, and tried again next time', () => {

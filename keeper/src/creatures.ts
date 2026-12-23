@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { Invalid } from './settings.ts'
 
 /** Creatures that live in containers. Creature 1 is the one living bare on the host; it is never listed here. */
 export type CreatureEntry = {
@@ -63,7 +64,7 @@ export function updateEntry(keeperData: string, id: number, patch: Partial<Omit<
 export function addCreature(keeperData: string, now: number): CreatureEntry {
   const list = readRegistry(keeperData)
   const id = Math.max(1, ...list.map((c) => c.id)) + 1
-  if (id > MAX_CREATURES) throw new Error('no room for another creature')
+  if (id > MAX_CREATURES) throw new Invalid('no room for another creature')
   const entry: CreatureEntry = { id, runtime: 'container', uid: FIRST_UID + id, createdAt: now, enabled: false, containerId: null }
   writeRegistry(keeperData, [...list, entry])
   return entry

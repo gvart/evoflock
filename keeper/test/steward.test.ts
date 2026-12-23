@@ -1,10 +1,10 @@
-import { test } from 'node:test'
+import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { containerWorld } from './fixtures/container.ts'
 import { lifeWorld, T } from './fixtures/life.ts'
-import { pathsOf, readRegistry } from '../src/creatures.ts'
+import { MAX_CREATURES, pathsOf, readRegistry, writeRegistry } from '../src/creatures.ts'
 import { makeSteward } from '../src/steward.ts'
 import { writeSetup } from '../src/setup.ts'
 import { readLives } from '../src/lives.ts'
@@ -100,3 +100,21 @@ test("a container creature's birth cut off by a restart of the helper is marked 
   w.s.abandonBirths()
   assert.equal(JSON.parse(readFileSync(join(p.keeper, 'birth.json'), 'utf8')).state, 'failed')
 })
+
+const GENERAL = 'something failed on its machine; the log there has the details'
+const quietly = async (fn: (said: string[]) => unknown) => {
+  const said: string[] = []
+  const log = mock.method(console, 'error', (...a: unknown[]) => { said.push(a.join(' ')) })
+  try { await fn(said) } finally { log.mock.restore() }
+}
+
+test('a birth whose place cannot be made says so without a path; the log has it', () => quietly(async (said) => {
+  const w = world()
+  const born = { do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with' }
+  writeFileSync(w.roots.creaturesDir, 'a file in its place')
+  assert.deepEqual(await w.s.handle(born), { ok: false, error: GENERAL })
+  assert.match(said.join(), /ENOTDIR|EEXIST/)
+  rmSync(w.roots.creaturesDir)
+  writeRegistry(w.roots.keeperData, [{ id: MAX_CREATURES, runtime: 'container', uid: 5, createdAt: 1, enabled: false, containerId: null }])
+  assert.equal((await w.s.handle(born)).error, 'no room for another creature', 'our own reason comes through')
+}))

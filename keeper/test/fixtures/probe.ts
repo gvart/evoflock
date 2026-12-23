@@ -6,8 +6,8 @@ import { startFakeOpenai } from '../../../engine/test/fixtures/fake-openai.mjs'
 import { startRelay } from '../../src/relay.ts'
 import { keyReader, normalUrl, saveKey, saveModel, type ModelEntry } from '../../src/models.ts'
 
-/** A copy of the stand-in program that does these things too: dump what it was given, leave a child, crash. */
-export function fakePi(how: { dump?: string; child?: string; crash?: true } = {}): string {
+/** A copy of the stand-in program that does these things too: dump what it was given, leave a child in its group or out of it, crash. */
+export function fakePi(how: { dump?: string; child?: string; escape?: string; crash?: true } = {}): string {
   const dir = mkdtempSync(join(tmpdir(), 'fake-pi-'))
   const bin = join(dir, 'pi.mjs')
   copyFileSync(join(import.meta.dirname, 'fake-pi.mjs'), bin)

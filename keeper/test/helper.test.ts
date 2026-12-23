@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, statSync, symlinkSync, renameSync, chmodSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -479,4 +479,33 @@ test("its own profiles' names are kept in its keeper data, not in limits.json wh
   const bad = handle({ do: 'settings', set: { schedule: [{ start: '00:00', end: '00:00', profile: 'p7' }] } }, e)
   assert.deepEqual(bad, { ok: false, error: 'every part must name a known profile' })
   assert.equal(readFileSync(join(dataDir, 'control', 'limits.json'), 'utf8'), limits)
+})
+
+test('what the system said stays in the log; our own reasons come through', () => {
+  const said: string[] = []
+  const log = mock.method(console, 'error', (...a: unknown[]) => { said.push(a.join(' ')) })
+  try {
+    const root = mkdtempSync(join(tmpdir(), 'plain-'))
+    const env: HelperEnv = { dataDir: join(root, 'data'), backupDir: join(root, 'b'), creatureHome: root, service: () => {}, isEnabled: () => true, clock: () => 1, owner: { uid: process.getuid!(), gid: process.getgid!() } }
+    mkdirSync(env.dataDir)
+    assert.equal(handle({ do: 'backup' }, env).error, 'brain.db does not exist')
+    assert.equal(handle({ do: 'restore', name: 'x' }, env).error, 'no such backup')
+    assert.equal(said.length, 0)
+    writeFileSync(join(env.dataDir, 'control'), 'a file in its place')
+    const general = 'something failed on its machine; the log there has the details'
+    assert.deepEqual(handle({ do: 'pause' }, env), { ok: false, error: general })
+    writeFileSync(join(env.dataDir, 'brain.db'), 'not a database')
+    assert.deepEqual(handle({ do: 'backup' }, env), { ok: false, error: general })
+    assert.match(said.join('\n'), /pause.*not a plain folder[^]*backup.*not a database/)
+  } finally { log.mock.restore() }
+})
+
+test('a command that breaks in an unexpected way is answered in our own words', async () => {
+  const log = mock.method(console, 'error', () => {})
+  const socketPath = join(mkdtempSync(join(tmpdir(), 'sock-')), 'h.sock')
+  const server = await startHelper({ socketPath, env: {} as HelperEnv, dispatch: async () => { throw new Error('EACCES /etc/x') } })
+  try {
+    const out = await new Promise<string>((resolve) => { const s = connect(socketPath); let o = ''; s.on('data', (x) => { o += x }).on('close', () => resolve(o)); s.write('{"do":"x"}\n') })
+    assert.deepEqual(JSON.parse(out), { ok: false, error: 'something failed on its machine; the log there has the details' })
+  } finally { server.close(); log.mock.restore() }
 })

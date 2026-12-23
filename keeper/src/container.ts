@@ -12,6 +12,7 @@ export type Runner = {
   kind: 'podman' | 'docker'
   /** runs the runtime with these arguments and returns its output; throws when it fails */
   run(args: string[], o?: { env?: Record<string, string>; timeout?: number }): string
+  /** the same beside the caller; what it throws has the exit code as `status` */
   runAsync(args: string[], o?: { env?: Record<string, string>; timeout?: number }): Promise<string>
 }
 
@@ -191,8 +192,8 @@ export function containerHost(o: ContainerHostOptions) {
     isEnabled: (id: number) => entry(id).enabled,
     /** Whether the image has the program for a model that is not Claude. Each start makes the container anew from it, so
      *  one made from an older image gets it at the restart it needs anyway. */
-    ready: (): boolean => {
-      try { o.runner.run(['run', '--rm', ...BARE, '--network', 'none', o.image, 'test', '-x', PI_BIN], { timeout: 30_000 }); return true } catch (err) {
+    ready: async (): Promise<boolean> => {
+      try { await o.runner.runAsync(['run', '--rm', ...BARE, '--network', 'none', o.image, 'test', '-x', PI_BIN], { timeout: 30_000 }); return true } catch (err) {
         // 1 is the answer of test; anything else is no answer, and nothing against it
         return (err as { status?: number }).status !== 1
       }

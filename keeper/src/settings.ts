@@ -50,6 +50,8 @@ export const KEYS = ['quota', 'profiles', 'schedule', 'fiveHourReserve', 'weekly
 const MODELS: readonly string[] = ['haiku', 'sonnet', 'opus']
 
 export class Invalid extends Error {}
+/** What the page may show of an error: our own words only. What the system or a program said holds paths and commands. */
+export const plainReason = (err: unknown): string => (err instanceof Invalid ? err.message : 'something failed on its machine; the log there has the details')
 
 // --- a copy of engine/src/schedule.ts validSchedule ---
 const DAY_MIN = 24 * 60

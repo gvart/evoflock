@@ -90,18 +90,24 @@ id keeper-probe >/dev/null 2>&1 \
 say "program for other models"
 # What a creature thinks with when it is not Claude, for creature 1 and for the test of a model. Creatures in containers
 # have it in their image. Without it everything else works, so a failed download is no reason to stop.
+# A run that was stopped may have left a half download, or the old one set aside.
+[[ -e /opt/pi || ! -e /opt/pi.old ]] || mv /opt/pi.old /opt/pi
+rm -rf /opt/pi.?????? /opt/pi.old
 pi_version=$(node -p 'JSON.parse(require("node:fs").readFileSync("/opt/pi/node_modules/@earendil-works/pi-coding-agent/package.json", "utf8")).version' 2>/dev/null || true)
 if [[ $pi_version != 1.11.0 || ! -x /opt/pi/node_modules/.bin/pi ]]; then
   new=$(mktemp -d /opt/pi.XXXXXX)
   if timeout 900 npm install --prefix "$new" --ignore-scripts --no-audit --no-fund --save-exact "@earendil-works/pi-coding-agent@1.11.0" && [[ -x $new/node_modules/.bin/pi ]]; then
     chmod -R a+rX "$new"
-    rm -rf /opt/pi
-    mv "$new" /opt/pi
-  else
+    [[ ! -e /opt/pi ]] || mv /opt/pi /opt/pi.old
+    mv "$new" /opt/pi || true
+  fi
+  if [[ -e $new ]]; then
     rm -rf "$new"
-    echo "the program for models other than Claude could not be downloaded; going on without it" >&2
+    [[ -e /opt/pi || ! -e /opt/pi.old ]] || mv /opt/pi.old /opt/pi
+    echo "the program for models other than Claude could not be downloaded or put in place; going on as it was" >&2
     missing+=("on this host")
   fi
+  rm -rf /opt/pi.old
 fi
 
 say "sshd"

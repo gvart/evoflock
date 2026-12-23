@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { handle, handleClaude, inhabited, mindHost, type HelperEnv, type Result } from './helper.ts'
+import { failed, handle, handleClaude, inhabited, mindHost, type HelperEnv, type Result } from './helper.ts'
 import { addCreature, pathsOf, readRegistry, removeCreature, type Roots } from './creatures.ts'
 import type { ContainerHost } from './container.ts'
 import type { ClaudeConnect } from './claude-auth.ts'
@@ -30,8 +30,8 @@ export type StewardOptions = {
   claude?: (id: number) => ClaudeConnect
   /** the folder of the saved models, and the port on each creature network's gateway where they are reached */
   models?: { dir: string; relayPort: number
-    /** what a test of a model runs, and as whom; null when that is not there */
-    test?(): { bin: string; user?: Owner; under?: string; timeoutMs?: number } | null }
+    /** what a test of a model runs, and as whom; null when that is not there, or why there can be none now */
+    test?(): { bin: string; user?: Owner; under?: string; timeoutMs?: number } | string | null }
 }
 
 export function makeSteward(o: StewardOptions) {
@@ -120,6 +120,7 @@ export function makeSteward(o: StewardOptions) {
     if (testing) throw new Refused(409, 'another test is running; one model is tested at a time')
     const how = o.models!.test?.()
     if (!how) throw new Refused(409, NO_PROGRAM)
+    if (typeof how === 'string') throw new Refused(500, how)
     testing = true
     try {
       const what = (e: ModelEntry) => JSON.stringify([e.modelId, e.baseUrl, keyOf(dir, e.id)])
@@ -164,6 +165,10 @@ export function makeSteward(o: StewardOptions) {
     }
   }
 
+  /** A model that is not Claude, which needs the program for it. */
+  const other = (model: unknown) => typeof model === 'string' && model !== CLAUDE
+  const asked = async (model: unknown, env: HelperEnv): Promise<HelperEnv> => (env.mind && other(model) ? { ...env, mind: { ...env.mind, has: await env.mind.ready() } } : env)
+
   async function handleAny(cmd: unknown): Promise<Result> {
     const s = split(cmd)
     if ('error' in s) return { ok: false, error: s.error }
@@ -174,27 +179,29 @@ export function makeSteward(o: StewardOptions) {
       if (runtime !== undefined && runtime !== 'bare' && runtime !== 'container') return { ok: false, error: 'runtime must be bare or container' }
       if (runtime === 'container' && (cmd as Record<string, unknown>).creature === undefined) {
         // before a place is made for it
-        try { if (n.model !== undefined && o.models) checkGive(o.models.dir, n.model, n.limit) } catch (err) { return { ok: false, error: (err as Error).message, ...(err instanceof Refused ? { status: err.status } : {}) } }
+        const has = other(n.model) ? await o.host.ready() : true
+        try { if (n.model !== undefined && o.models) checkGive(o.models.dir, n.model, n.limit, has) } catch (err) { return failed('a birth', err) }
         let created: number
         try {
           created = addCreature(o.roots.keeperData, o.clock()).id
           o.host.prepare(created)
-        } catch (err) { return { ok: false, error: (err as Error).message } }
+        } catch (err) { return failed('a birth', err) }
         const r = handle(n, envFor(created)!)
         // refused before anything began: it was never born
         if (!r.ok) removeCreature(o.roots.keeperData, created)
         return r.ok ? { ...r, creatureId: created } : r
       }
-      if (id === 1) return runtime === 'container' ? { ok: false, error: 'creature 1 lives bare' } : handle(n, o.one)
+      if (id === 1) return runtime === 'container' ? { ok: false, error: 'creature 1 lives bare' } : handle(n, await asked(n.model, o.one))
       // a new life where a container creature lived before
       if (runtime === 'bare') return { ok: false, error: `creature ${id} lives in a container` }
       const env = envFor(id)
       if (!env) return { ok: false, error: 'no such creature' }
-      const r = handle(n, env)
+      const r = handle(n, await asked(n.model, env))
       return r.ok ? { ...r, creatureId: id } : r
     }
     let env = envFor(id)
     if (!env) return { ok: false, error: 'no such creature' }
+    if (rest?.do === 'creature-model') env = await asked(rest.model, env)
     if (rest?.do === 'creature-model' && env.mind) env = { ...env, mind: { ...env.mind, asleep: await asleep(id, env) } }
     const what = typeof rest?.do === 'string' ? rest.do : ''
     return what.startsWith('claude-') ? handleClaude(rest, env) : handle(rest, env)

@@ -464,3 +464,30 @@ test('the earlier models answer until they are cleared, also when the creature i
   putGiven(w.k, 2, { ...givenTo(w.k, 2)!, before: undefined })
   assert.equal(await status('a'), 401)
 })
+
+for (const [who, mb] of [['a test', 4], ['a creature', 64]] as const) test(`an answer to ${who} ends at ${mb} MB, on both sides, and the log says so`, async (t) => {
+  let sent = 0
+  let left = false
+  const piece = Buffer.alloc(1024 * 1024, 'x')
+  const w = await world(t, (_q, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.on('close', () => { left = true })
+    const more = () => { while (!res.destroyed) { sent += piece.length; if (!res.write(piece)) return void res.once('drain', more) } }
+    more()
+  })
+  const test = tempToken(w.k, 'a').token
+  const token = who === 'a test' ? test : w.token
+  const req = w.open({ token })
+  req.end(JSON.stringify({ model: 'a:8b', messages: [] }))
+  const [res] = await once(req, 'response') as [IncomingMessage]
+  let got = 0
+  await assert.rejects(async () => { for await (const c of res) got += (c as Buffer).length }, /aborted|terminated|ECONNRESET/)
+  await until(() => left)
+  assert.ok(got <= mb * 1024 * 1024 && got > (mb - 2) * 1024 * 1024, String(got))
+  assert.ok(sent < (mb + 24) * 1024 * 1024, String(sent))
+  assert.match(w.lines.join('\n'), new RegExp(`^${who === 'a test' ? 'test' : 'creature 2'}: its answer was longer than ${mb} MB and was ended$`, 'm'))
+  // a test that asks again hears why; a creature may just go on
+  w.server.removeAllListeners('request')
+  w.server.on('request', (q: IncomingMessage, r: ServerResponse) => { q.resume(); r.end('{}') })
+  assert.equal((await w.call({ token })).status, who === 'a test' ? 413 : 200)
+})

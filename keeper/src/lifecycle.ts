@@ -5,7 +5,7 @@ import { readAs, readPlain, writeAs, type Owner } from './creature-fs.ts'
 import { parseAccounts } from './accounts.ts'
 import { readLives, someoneLives, type LifeEntry } from './lives.ts'
 import { readSetup, writeSetup } from './setup.ts'
-import { Invalid } from './settings.ts'
+import { Invalid, plainReason } from './settings.ts'
 
 /** What only root can do, kept apart so tests can fake it. */
 export type LifeOps = {
@@ -177,9 +177,6 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     writeFileSync(birthFile(e), JSON.stringify({ state: 'failed', lifeId, error: plainReason(err) } satisfies Birth))
   }
 }
-
-/** What the page may show: our own words only. What the system or a program said holds paths and commands. */
-const plainReason = (err: unknown): string => (err instanceof Invalid ? err.message : 'something failed on its machine; the log there has the details')
 
 // a birth or a death goes on without it; the helper's next start clears what is left
 function loseMind(e: LifeEnv): void {

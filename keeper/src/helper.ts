@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { utcStamp } from './clock.ts'
 import { readAs, removeAs, resolveOwner, writeAs, type Owner } from './creature-fs.ts'
-import { applyPatch, checkPatch, effectiveWith, Invalid, type Patch, type Settings } from './settings.ts'
+import { applyPatch, checkPatch, effectiveWith, Invalid, plainReason, type Patch, type Settings } from './settings.ts'
 import { birth, checkDeath, checkNewLife, endNow, setMode, startBirth, talkRefusal, type LifeEnv, type LifeOps, type NewLife } from './lifecycle.ts'
 import { checkProject, checkRel, homeAs, MAX_FILE, type ProjectInfo, type TreeEntry } from './home-files.ts'
 import { checkGive, deliver, forget, give, Refused, thinksWith, waits, type MindHost, type MindLink, type ThinksWith } from './minds.ts'
@@ -143,19 +143,19 @@ function brainState(brain: string): 'file' | 'missing' {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return 'missing'
     throw err
   }
-  if (!st.isFile()) throw new Error('brain.db is not a regular file')
+  if (!st.isFile()) throw new Invalid('brain.db is not a regular file')
   return 'file'
 }
 
 function backup(env: HelperEnv): void {
   const brain = join(env.dataDir, 'brain.db')
-  if (brainState(brain) === 'missing') throw new Error('brain.db does not exist')
+  if (brainState(brain) === 'missing') throw new Invalid('brain.db does not exist')
   mkdirSync(env.backupDir, { recursive: true })
   const target = join(env.backupDir, `brain-${utcStamp(env.clock())}.db`)
   vacuumInto(brain, target)
   if (!integrity(target)) {
     rmSync(target, { force: true })
-    throw new Error('backup failed its integrity check and was deleted')
+    throw new Invalid('backup failed its integrity check and was deleted')
   }
   for (const old of listBackups(env.backupDir).slice(0, -KEEP)) rmSync(join(env.backupDir, old), { force: true })
 }
@@ -168,7 +168,7 @@ function restore(env: HelperEnv, owner: Owner, name: string): string | undefined
   const source = join(env.backupDir, name)
   const brain = join(env.dataDir, 'brain.db')
   const state = brainState(brain)
-  if (!integrity(source)) throw new Error('backup failed its integrity check; nothing was changed')
+  if (!integrity(source)) throw new Invalid('backup failed its integrity check; nothing was changed')
   let failure: unknown
   try {
     env.service('stop')
@@ -302,7 +302,7 @@ function writeAccounts(env: HelperEnv, owner: Owner, list: Account[]): void {
 export let lastBirth: Promise<void> | null = null
 
 function lifeEnv(env: HelperEnv, owner: Owner): LifeEnv {
-  if (!env.life) throw new Error('the life cycle is not set up on this helper')
+  if (!env.life) throw new Invalid('the life cycle is not set up on this helper')
   const mind = mindHost(env, owner)
   return {
     dataDir: env.dataDir, backupDir: env.backupDir, creatureHome: env.creatureHome, clock: env.clock, owner, ...env.life,
@@ -310,9 +310,16 @@ function lifeEnv(env: HelperEnv, owner: Owner): LifeEnv {
   }
 }
 
+/** The answer for a command that failed. What is not in our own words goes to the log, its end first of all: a program's
+ *  error starts with the whole command. */
+export function failed(what: string, err: unknown): Result {
+  if (!(err instanceof Invalid)) console.error(`${what} failed:`, (err instanceof Error ? err.message : String(err)).slice(-2000))
+  return { ok: false, error: plainReason(err), ...(err instanceof Refused ? { status: err.status } : {}) }
+}
+
 export function handle(cmd: unknown, env: HelperEnv): Result {
   let c: Command
-  try { c = parse(cmd) } catch (err) { return { ok: false, error: (err as Error).message } }
+  try { c = parse(cmd) } catch (err) { return failed('a command', err) }
   const control = join(env.dataDir, 'control')
   const put = (owner: Owner, path: string, data: string) => writeAs(owner, env.dataDir, path, data)
   let note: string | undefined
@@ -342,7 +349,7 @@ export function handle(cmd: unknown, env: HelperEnv): Result {
         const { do: _do, ...n } = c
         if (n.model !== undefined) {
           if (!env.mind) throw new Invalid('no model can be given here')
-          checkGive(env.mind.dir, n.model, n.limit, env.mind.ready)
+          checkGive(env.mind.dir, n.model, n.limit, env.mind.has)
           // a birth is on Claude anyway
           if (n.model === CLAUDE) delete n.model
         }
@@ -382,7 +389,7 @@ export function handle(cmd: unknown, env: HelperEnv): Result {
     }
     return { ok: true, ...(note ? { note } : {}), ...(id ? { id } : {}) }
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err), ...(err instanceof Refused ? { status: err.status } : {}) }
+    return failed(c.do, err)
   }
 }
 
@@ -440,7 +447,7 @@ export function startHelper(opts: { socketPath: string; env: HelperEnv; claudeWa
         if (opts.dispatch) {
           // stopping a container, or calling Claude, takes longer than a command usually may; the test of a model has 3 minutes
           socket.setTimeout(what === 'model-test' ? 230_000 : opts.claudeWaitMs ?? 120_000, () => socket.destroy())
-          return void opts.dispatch(cmd).then(reply, (err) => reply({ ok: false, error: (err as Error).message }))
+          return void opts.dispatch(cmd).then(reply, (err) => reply(failed('a command', err)))
         }
         if (typeof what === 'string' && what.startsWith('claude-')) {
           // a call to Claude, or a sign-in, takes longer than a command may usually wait

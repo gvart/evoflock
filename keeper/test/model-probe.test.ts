@@ -2,11 +2,11 @@ import { mock, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { mkdtempSync, readdirSync, readFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { probe } from '../src/model-probe.ts'
+import { endUser, freshDir, probe } from '../src/model-probe.ts'
 import { tempToken } from '../src/models.ts'
 import { call, fakePi, good, probeWorld, wordIn } from './fixtures/probe.ts'
 
@@ -134,6 +134,86 @@ for (const [when, script, ms] of [['at the time limit', [{ text: 'hm', hangMs: 2
     assert.deepEqual(readdirSync(under), [])
   })
 }
+
+for (const [when, script, ms] of [['at the time limit', [{ text: 'hm', hangMs: 20_000 }], 1500], ['after its answer', good, 20_000]] as const) {
+  test(`one that left the group and holds the output open does not hold up the end ${when}`, async (t) => {
+    quiet(t)
+    const under = mkdtempSync(join(tmpdir(), 'under-'))
+    const file = join(mkdtempSync(join(tmpdir(), 'dump-')), 'pid')
+    t.after(() => { process.kill(Number(readFileSync(file, 'utf8')), 'SIGKILL') })
+    const w = await probeWorld(t, [...script])
+    const { token } = tempToken(w.dir, w.m.id)
+    const from = Date.now()
+    const r = await probe(w.m, { bin: fakePi({ escape: file }), relayUrl: w.relayUrl, token, timeoutMs: ms, under })
+    assert.ok(Date.now() - from < 4000, `${Date.now() - from} ms`)
+    assert.equal(r.tools, script === good)
+    assert.deepEqual(readdirSync(under), [])
+  })
+}
+
+test('every process of the test account is ended, as root and for that account only', async () => {
+  const proc = mkdtempSync(join(tmpdir(), 'proc-'))
+  const add = (pid: number, uid: string, state = 'S') => { mkdirSync(join(proc, String(pid))); writeFileSync(join(proc, String(pid), 'status'), `Name:\tx\nState:\t${state} (x)\nUid:\t${uid}\nGid:\t1\t1\t1\t1\n`) }
+  add(10, '991\t991\t991\t991'); add(11, '0\t0\t0\t0'); add(12, '1000\t1000\t1000\t1000'); add(13, '991\t991\t991\t991', 'Z'); add(14, '9910\t9910\t9910\t9910')
+  mkdirSync(join(proc, 'sys'))
+  const killed: number[] = []
+  // what it kills may have started another one just before
+  const kill = (pid: number) => { killed.push(pid); rmSync(join(proc, String(pid)), { recursive: true }); if (pid === 10) add(15, '991\t991\t991\t991') }
+  await endUser(991, { me: 0, proc, kill })
+  assert.deepEqual(killed, [10, 15])
+  add(16, '991\t991\t991\t991')
+  for (const [uid, me] of [[991, 991], [991, 1000], [0, 0], [1000, 1000]] as const) await endUser(uid, { me, proc, kill })
+  assert.deepEqual(killed, [10, 15], 'never for the user it runs as, for root, or without being root')
+  const said: string[] = []
+  const log = mock.method(console, 'error', (...a: unknown[]) => { said.push(a.join(' ')) })
+  try { await endUser(991, { me: 0, proc, kill: () => {} }) } finally { log.mock.restore() }
+  assert.match(said.join(), /still run/, 'one that cannot be ended is not waited for without end')
+})
+
+test('an answer without end is stopped, with a sentence of its own', async (t) => {
+  const said = quiet(t)
+  const s = createServer((q, res) => {
+    q.resume()
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.write('data: {"choices":[{"index":0,"delta":{"content":"')
+    const more = () => { while (!res.destroyed && res.write('x'.repeat(65_536))); if (!res.destroyed) res.once('drain', more) }
+    more()
+  })
+  await new Promise<void>((r) => s.listen(0, '127.0.0.1', r))
+  t.after(() => { s.closeAllConnections(); s.close() })
+  const w = await probeWorld(t, [], { baseUrl: `http://127.0.0.1:${(s.address() as AddressInfo).port}/v1` })
+  for (const bin of [fake(), ...(process.env.PI_BIN ? [process.env.PI_BIN] : [])]) {
+    const { token } = tempToken(w.dir, w.m.id)
+    const from = Date.now()
+    const r = await probe(w.m, { bin, relayUrl: w.relayUrl, token, timeoutMs: 40_000 })
+    assert.deepEqual([r.answered, r.tools], [false, false])
+    assert.match(r.error!, /did not end.*choose another model/)
+    assert.ok(Date.now() - from < 20_000)
+  }
+  assert.match(said.join('\n'), /longer than 4 MB/)
+})
+
+test('its folder cannot be removed: that is logged, and the result stays', async (t) => {
+  const said = quiet(t)
+  const under = mkdtempSync(join(tmpdir(), 'under-'))
+  const w = await probeWorld(t, [(b) => { chmodSync(under, 0o500); return good[0] as any }, good[1]!])
+  t.after(() => chmodSync(under, 0o700))
+  const { token } = tempToken(w.dir, w.m.id)
+  const r = await probe(w.m, { bin: fake(), relayUrl: w.relayUrl, token, timeoutMs: 20_000, under })
+  assert.equal(r.tools, true)
+  assert.match(said.join('\n'), /could not be removed/)
+})
+
+test('the folder for tests is made anew at each start; when it cannot be, that is said and nothing stops', (t) => {
+  const said = quiet(t)
+  const at = mkdtempSync(join(tmpdir(), 'run-'))
+  mkdirSync(join(at, 'p', 'test-old'), { recursive: true })
+  assert.equal(freshDir(join(at, 'p')), true)
+  assert.deepEqual([readdirSync(join(at, 'p')), statSync(join(at, 'p')).mode & 0o777], [[], 0o711])
+  writeFileSync(join(at, 'file'), '')
+  assert.equal(freshDir(join(at, 'file', 'p')), false)
+  assert.match(said.join(), /ENOTDIR/)
+})
 
 test('trouble on this machine is no result of the model', async (t) => {
   const said = quiet(t)

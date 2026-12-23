@@ -1,8 +1,9 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomInt } from 'node:crypto'
-import { chownSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, lchownSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { Owner } from './creature-fs.ts'
 import { Refused } from './minds.ts'
 import type { ModelEntry } from './models.ts'
@@ -85,10 +86,41 @@ class Seen {
   }
 }
 
+/** The folder the tests get theirs in, made anew. False when it cannot be; that is no reason for the helper to stop. */
+export function freshDir(dir: string): boolean {
+  try {
+    rmSync(dir, { recursive: true, force: true })
+    mkdirSync(dir, { recursive: true })
+    chmodSync(dir, 0o711)
+    return true
+  } catch (err) { console.error('the folder for tests of models cannot be made:', (err as Error).message); return false }
+}
+
+/** Ends every process of that user, also one that left the group of the test. Only as root, and never root's own. */
+export async function endUser(uid: number, o: { me?: number; proc?: string; kill?(pid: number): void } = {}): Promise<void> {
+  const { me = process.getuid?.(), proc = '/proc', kill = (pid: number) => { process.kill(pid, 'SIGKILL') } } = o
+  if (me !== 0 || !(uid > 0)) return
+  const theirs = () => readdirSync(proc).filter((d) => /^\d+$/.test(d)).map(Number).filter((pid) => {
+    try {
+      const s = readFileSync(join(proc, String(pid), 'status'), 'utf8')
+      return Number(/^Uid:\s+(\d+)/m.exec(s)?.[1] ?? 0) === uid && !/^State:\s+Z/m.test(s)
+    } catch { return false } // it ended meanwhile
+  })
+  // again until none is left: one may have started another while it was ended
+  for (let i = 0; i < 20; i++) {
+    const pids = theirs()
+    if (!pids.length) return
+    for (const pid of pids) try { kill(pid) } catch { /* gone */ }
+    await sleep(25)
+  }
+  if (theirs().length) console.error('processes of a test of a model still run')
+}
+
 /** Throws a Refused when it is this machine that failed, which says nothing about the model. */
 export async function probe(m: ModelEntry, o: ProbeOptions): Promise<Result> {
   const log = (what: string) => console.error('test of a model:', what.replaceAll(o.token, '…').slice(0, 1000))
-  try { await fetch(o.relayUrl, { signal: AbortSignal.timeout(5000), headers: { authorization: `Bearer ${o.token}` } }) } catch (err) {
+  const ask = async () => (await fetch(o.relayUrl, { signal: AbortSignal.timeout(5000), headers: { authorization: `Bearer ${o.token}` } })).status
+  try { await ask() } catch (err) {
     log(`nothing answers on ${o.relayUrl}: ${(err as Error).message}`)
     throw trouble()
   }
@@ -104,7 +136,8 @@ export async function probe(m: ModelEntry, o: ProbeOptions): Promise<Result> {
       put('word.mjs', `export default (pi) => pi.registerTool({ name: '${TOOL}', label: 'Random word', description: 'Gives one random word.', parameters: { type: 'object', properties: {} },\n`
         + `  execute: async () => ({ content: [{ type: 'text', text: 'The word is ${word}.' }], details: {} }) })\n`),
     ]
-    if (o.user) for (const p of [dir, home, tmp, conf, ...files]) chownSync(p, o.user.uid, o.user.gid)
+    // the outer one last: until then nobody else can reach in
+    if (o.user) for (const p of [...files, home, tmp, conf, dir]) lchownSync(p, o.user.uid, o.user.gid)
     const child = spawn(o.bin, [
       '--mode', 'json', '--agent-dir', conf, '--no-session', '--offline', '-nc', '-ns', '-np', '-na', '-ne', '--no-builtin-tools', '--no-mcp', '-e', files[2]!,
       '--model', `mind/${m.modelId}`, '--system-prompt', SYSTEM,
@@ -114,31 +147,41 @@ export async function probe(m: ModelEntry, o: ProbeOptions): Promise<Result> {
     })
     const seen = new Seen(word)
     const { how, late, said } = await follow(child, seen, o.timeoutMs)
+    const r = seen.result()
+    // relay.ts ends an answer that is too long, and says so to whoever asks with this token again
+    if (!r.answered && await ask().catch(() => 0) === 413) return { at: Date.now(), answered: false, tools: false, error: 'its answer did not end: far more came than a short answer needs; choose another model' }
     if (late) return { at: Date.now(), answered: false, tools: false, error: `it was too slow: no whole answer within ${span(o.timeoutMs)}; try again now that it may be loaded, or choose a smaller model` }
     if (!seen.last) { log(`${how} before an answer: ${said}`); throw trouble() }
-    const r = seen.result()
     if (!r.answered) log(String(seen.last.errorMessage ?? 'an empty answer'))
     return { at: Date.now(), ...r }
   } catch (err) {
     if (err instanceof Refused) throw err
     log((err as Error).message)
     throw trouble()
-  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 3 }) }
+  } finally {
+    // neither changes what the test found
+    try { if (o.user) await endUser(o.user.uid) } catch (err) { log(`its processes could not be ended: ${(err as Error).message}`) }
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 3 }) } catch (err) { log(`its folder could not be removed: ${(err as Error).message}`) }
+  }
 }
 
-/** Sends the question and reads what comes, until it is done or the time is over. Then nothing of its process group is left. */
+/** Sends the question and reads what comes, until it is done or the time is over, and ends its process group. A process that
+ *  left the group may hold the output open: that is not waited for. */
 function follow(child: ChildProcess, seen: Seen, ms: number): Promise<{ how: string; late: boolean; said: string }> {
   return new Promise((resolve) => {
-    let late = false, said = '', rest = '', killed = false
+    let late = false, said = '', rest = '', killed = false, how = 'it did not end'
+    let last: NodeJS.Timeout | undefined
+    const soon = (ms: number) => { clearTimeout(last); last = setTimeout(done, ms) }
     const end = () => {
       if (killed) return
       killed = true
       // it leads its group, which is there as long as one of them lives
       try { process.kill(-child.pid!, 'SIGKILL') } catch { /* all gone */ }
+      soon(1000)
     }
     const timer = setTimeout(() => { late = true; end() }, ms)
-    const done = (how: string) => { clearTimeout(timer); child.stdout!.destroy(); child.stderr!.destroy(); resolve({ how, late, said }) }
-    child.once('error', (err) => { killed = true; done(err.message) })
+    const done = () => { clearTimeout(timer); clearTimeout(last); child.stdout!.destroy(); child.stderr!.destroy(); resolve({ how, late, said }) }
+    child.once('error', (err) => { killed = true; how = err.message; done() })
     child.stdin!.on('error', () => {})
     child.stdin!.end(PROMPT)
     child.stderr!.setEncoding('utf8').on('data', (d: string) => { said = (said + d).slice(-2000) })
@@ -152,12 +195,12 @@ function follow(child: ChildProcess, seen: Seen, ms: number): Promise<{ how: str
       else if (!seen.settled) return
       end()
     })
-    let how = ''
     child.once('exit', (code, signal) => {
       how = `it ended with ${signal ?? code}`
-      // what it left behind may hold its output open; what it wrote is still read
       end()
+      // what it wrote is still read
+      soon(300)
     })
-    child.once('close', () => done(how))
+    child.once('close', done)
   })
 }

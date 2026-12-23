@@ -20,6 +20,9 @@ const TOO_BIG = 'that is too big: up to 8 MB'
 const MAX_VALUES = 100_000
 const MAX_OPEN = 8
 const MAX_ERROR = 2000
+// what one answer may hold, in MB. A server that never ends its line would fill the memory of whoever reads it
+const MAX_ANSWER = 64
+const MAX_TEST_ANSWER = 4
 // what a call may say. Anything else is dropped: some servers let a field such as `models` or `provider` choose another model
 const FIELDS = ['model', 'messages', 'tools', 'tool_choice', 'parallel_tool_calls', 'stream', 'stream_options', 'max_tokens', 'max_completion_tokens', 'temperature', 'top_p', 'top_k', 'min_p',
   'presence_penalty', 'frequency_penalty', 'repetition_penalty', 'seed', 'stop', 'n', 'response_format', 'reasoning', 'reasoning_effort', 'chat_template_kwargs', 'store', 'user']
@@ -102,7 +105,10 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     res.on('close', end)
   }
 
-  function forward(req: IncomingMessage, res: ServerResponse, url: URL, headers: OutgoingHttpHeaders, body: Buffer, key: string | null) {
+  // the tokens of tests whose answer was too long: whoever asks with one hears of it
+  const long = new Set<string>()
+
+  function forward(req: IncomingMessage, res: ServerResponse, url: URL, headers: OutgoingHttpHeaders, body: Buffer, key: string | null, mb: number, tooLong: () => void) {
     let answered = false
     const unreachable = () => { if (!answered) { answered = true; refuse(res, 502, 'your model cannot be reached right now') } }
     // no timeout anywhere: a server may be silent for minutes while it loads a model. A connection of its own for each
@@ -123,6 +129,14 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
         res.writeHead(status, pass)
         // broken off in the middle: the client must not take it for a whole answer
         r.on('error', () => res.destroy())
+        let size = 0
+        r.on('data', (c: Buffer) => {
+          size += c.length
+          if (size <= mb * 1024 * 1024 || res.destroyed) return
+          tooLong()
+          res.destroy()
+          up.destroy()
+        })
         return void r.pipe(res)
       }
       // it would speak of the key or its account
@@ -159,6 +173,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     const who = token ? byToken(o.dir, token) : null
     if (!who) throw new Refused(401, 'this needs your token')
     atEnd(req, res, () => console.log(`${who.creature ? `creature ${who.creature}` : 'test'}: ${res.writableFinished ? res.statusCode : 'broken off'} in ${Date.now() - at} ms`))
+    if (long.has(token!)) throw new Refused(413, 'that answer was too long')
     if (req.method !== 'POST' || req.url !== '/v1/chat/completions') throw new Refused(404, 'not found')
     const calls = open.get(who.creature) ?? 0
     if (calls >= MAX_OPEN) throw new Refused(429, `you have too many calls open at once: up to ${MAX_OPEN}`)
@@ -178,7 +193,13 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
       // its encoding is not passed on, so there must be none
       'accept-encoding': 'identity',
       ...(key ? { authorization: `Bearer ${key}` } : {}),
-    }, body, key)
+    }, body, key, who.creature ? MAX_ANSWER : MAX_TEST_ANSWER, () => {
+      console.log(`${who.creature ? `creature ${who.creature}` : 'test'}: its answer was longer than ${who.creature ? MAX_ANSWER : MAX_TEST_ANSWER} MB and was ended`)
+      if (who.creature) return
+      // each test has a token of its own; the old ones are of no use
+      if (long.size >= 100) long.clear()
+      long.add(token!)
+    })
   }
 
   // probes, so a client that vanished without a word gives its place back

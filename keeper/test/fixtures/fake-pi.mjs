@@ -18,6 +18,11 @@ if (how.child) {
   const c = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"], { stdio: 'inherit' })
   fs.writeFileSync(how.child, String(c.pid))
 }
+if (how.escape) {
+  // one that left the group, and holds our output open for as long as it lives
+  const c = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit', detached: true })
+  fs.writeFileSync(how.escape, String(c.pid))
+}
 if (how.crash) { console.error('Error: it broke at /opt/secret/path'); process.exit(3) }
 
 let prompt = ''
