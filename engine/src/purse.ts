@@ -61,7 +61,7 @@ export class Asking {
   private keep: (left: Left) => void;
   private last: Left | null = null; // what the last question brought
   private at = -Infinity;
-  private about: number | undefined; // since when that one asked
+  private about: number | undefined; // since when the last one that got an answer asked
   private out: Promise<unknown> | null = null; // the question that has no answer yet
 
   constructor(purse: Purse | null, clock: Clock, keep: (left: Left) => void) {
@@ -84,8 +84,10 @@ export class Asking {
     this.at = this.clock.now();
     const asked = this.purse.ask(since).then((left) => {
       this.last = left;
-      this.about = since;
-      if (left) this.keep(left);
+      if (left) {
+        this.about = since;
+        this.keep(left);
+      }
       return left;
     }).catch(() => (this.last = null));
     this.out = asked;

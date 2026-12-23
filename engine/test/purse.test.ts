@@ -116,6 +116,16 @@ test("that the money is about to end is believed only from an answer about this 
   assert.deepEqual([asked, a.ending(START), a.ending(START + 1)], [[undefined, START], true, false]);
   last = null;
   assert.equal(a.ending(START), false, "an answer that is too old says nothing");
+  // a question without an answer leaves the last one as it was: still about the wake before
+  const old = { ...LEFT, ending: true };
+  let answer: Left | null = old;
+  const b = new Asking({ now: () => old, ask: async () => answer }, clock, () => {});
+  await b.ask();
+  answer = null;
+  clock.advance(5000);
+  b.poll(5000, START);
+  await b.ready();
+  assert.equal(b.ending(START), false);
 });
 
 test("a clock that was set back: an old answer is old, and it is asked again", async (t) => {
