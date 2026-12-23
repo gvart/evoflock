@@ -93,10 +93,11 @@ say "program for other models"
 # A run that was stopped may have left a half download, or the old one set aside.
 [[ -e /opt/pi || ! -e /opt/pi.old ]] || mv /opt/pi.old /opt/pi
 rm -rf /opt/pi.?????? /opt/pi.old
-pi_version=$(node -p 'JSON.parse(require("node:fs").readFileSync("/opt/pi/node_modules/@earendil-works/pi-coding-agent/package.json", "utf8")).version' 2>/dev/null || true)
-if [[ $pi_version != 1.11.0 || ! -x /opt/pi/node_modules/.bin/pi ]]; then
+# Installed from a lockfile, which stays beside it: another one there means that something in it changed.
+if ! cmp -s "$stage/deploy/container/pi/package-lock.json" /opt/pi/package-lock.json || [[ ! -x /opt/pi/node_modules/.bin/pi ]]; then
   new=$(mktemp -d /opt/pi.XXXXXX)
-  if timeout 900 npm install --prefix "$new" --ignore-scripts --no-audit --no-fund --save-exact "@earendil-works/pi-coding-agent@1.11.0" && [[ -x $new/node_modules/.bin/pi ]]; then
+  cp "$stage/deploy/container/pi/"{package,package-lock}.json "$new"
+  if timeout 900 npm ci --prefix "$new" --ignore-scripts --omit=dev --no-audit --no-fund && [[ -x $new/node_modules/.bin/pi ]]; then
     chmod -R a+rX "$new"
     [[ ! -e /opt/pi ]] || mv /opt/pi /opt/pi.old
     mv "$new" /opt/pi || true
@@ -151,8 +152,8 @@ systemctl enable creatures-firewall.service
 if (( fw )) || ! systemctl is-active --quiet creatures-firewall.service; then systemctl reload-or-restart creatures-firewall.service; fi
 
 say "creature image"
-# built here from the Containerfile; rebuilt only when it changes, or when the last build was not whole
-sum=$(sha256sum "$stage/deploy/container/Containerfile" | cut -c1-16)
+# built here from the Containerfile and the lockfile; rebuilt only when one changes, or when the last build was not whole
+sum=$(cat "$stage/deploy/container/Containerfile" "$stage/deploy/container/pi/"* | sha256sum | cut -c1-16)
 if [[ $(podman image inspect --format '{{index .Labels "creature.sum"}}' localhost/creature 2>/dev/null || true) != "$sum" ]]; then
   echo "building the creature image (this takes a while)"
   build_image() { # label value, further options

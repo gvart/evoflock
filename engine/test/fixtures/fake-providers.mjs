@@ -219,9 +219,11 @@ export async function startFakeProvider(kind, script, price) {
   let bill = 0;
 
   let dated = true;
+  let clock = null;
 
   const server = http.createServer(async (req, res) => {
     res.sendDate = dated;
+    if (clock) res.setHeader("date", new Date(clock()).toUTCString());
     const chunks = [];
     try {
       for await (const c of req) chunks.push(c);
@@ -287,6 +289,9 @@ export async function startFakeProvider(kind, script, price) {
     },
     noDate() {
       dated = false;
+    },
+    dates(now) {
+      clock = now;
     },
     close: () => new Promise((resolve) => {
       for (const t of timers) clearTimeout(t);
