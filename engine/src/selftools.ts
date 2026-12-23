@@ -13,7 +13,7 @@ import { openBrainDb } from "./db.ts";
 import { FIVE_HOURS, energyLevel, opensAt, restInterval } from "./energy.ts";
 import { activeWindow, restCap } from "./schedule.ts";
 import { energyBand, localZone, span } from "./context.ts";
-import { clockAt, lastWakeAt, readLife } from "./lifespan.ts";
+import { clockAt, lastWakeAt, quietFrom, readLife } from "./lifespan.ts";
 import { dayLimit, keptMind } from "./mind.ts";
 import { leftAt, readLeft } from "./purse.ts";
 import type { Left } from "./purse.ts";
@@ -214,7 +214,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       const day = today(now);
       const left = money();
       return {
-        level: energyLevel(
+        level: left === null ? null : energyLevel(
           {
             usage,
             ownWeek: num(brain.state("ownWeek")),
@@ -228,7 +228,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
           config,
         ),
         ...(left !== undefined
-          ? { fiveHourResetsAt: null, weekResetsAt: null, refillsAt: left?.more ?? null, ...(left?.say ? { note: left.say } : {}) }
+          ? { fiveHourResetsAt: null, weekResetsAt: null, refillsAt: left?.more ?? null, ...(left === null ? { note: "How much is left is not known right now." } : left.say ? { note: left.say } : {}) }
           : day
           ? { fiveHourResetsAt: null, weekResetsAt: null, refillsAt: day.resetsAt }
           : { fiveHourResetsAt: usage?.fiveHour.resetsAt ?? null, weekResetsAt: usage?.week.resetsAt ?? null }),
@@ -254,7 +254,8 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       const life = readLife(config.dataDir);
       // a part it sleeps through, today's minutes and the money come first; no wake is set for after its last one, and nothing holds that one up
       const last = lastWakeAt(life, paid());
-      const at = Math.min(opensAt(nextWakeAt, config, today, moneyAt), last);
+      const open = opensAt(nextWakeAt, config, today, moneyAt);
+      const at = open > quietFrom(last, paid()) ? last : open;
       const later = at !== last;
       const sooner = life?.mode !== "alone" && opensAt(now, config, today, moneyAt) < at;
       const but = later ? ` A long sleep or little energy can make it later${sooner ? ", a message sooner" : ""}.` : sooner ? " A message can make it sooner." : "";

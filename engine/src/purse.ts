@@ -36,7 +36,8 @@ export const leftAt = (l: Left | null, t: number): Left | null => (l && !l.opens
 export function purse(url: string, token: string, clock: Clock): Purse {
   let last: { left: Left; at: number } | null = null;
   return {
-    now: () => (last && clock.now() - last.at <= HOLDS_MS ? last.left : null),
+    // in both directions: the clock can be set back
+    now: () => (last && Math.abs(clock.now() - last.at) <= HOLDS_MS ? last.left : null),
     async ask(since) {
       try {
         const r = await fetch(`${url}/left${since === undefined ? "" : `?since=${since}`}`, {
@@ -84,14 +85,18 @@ export class Asking {
     return asked;
   }
 
+  private since(): number {
+    return Math.abs(this.clock.now() - this.at);
+  }
+
   poll(every: number): void {
-    if (this.clock.now() - this.at >= every) void this.ask();
+    if (this.since() >= every) void this.ask();
   }
 
   /** Before anything starts. A no, or no answer, holds until the next poll. */
   async ready(): Promise<Left | null> {
     await this.out;
-    return this.last?.opens && this.clock.now() - this.at >= OFTEN_MS ? this.ask() : this.last;
+    return this.last?.opens && this.since() >= OFTEN_MS ? this.ask() : this.last;
   }
 
   /** The next question is about another model. */

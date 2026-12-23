@@ -297,7 +297,7 @@ test("check_energy with a limit in money: what the engine last heard, when more 
     return rest;
   };
   const none = { fiveHourResetsAt: null, weekResetsAt: null };
-  assert.deepEqual(await check(null), { level: 0, ...none, refillsAt: null });
+  assert.deepEqual(await check(null), { level: null, ...none, refillsAt: null, note: "How much is left is not known right now." });
   assert.deepEqual(await check({}), { level: 42, ...none, refillsAt: null });
   const say = "The money for today is used up. More comes at midnight.";
   assert.deepEqual(await check({ share: 0, opens: false, more: START + 5, say }), { level: 0, ...none, refillsAt: START + 5, note: say });

@@ -102,3 +102,25 @@ test("it is asked no more often than it should: 5 seconds or a minute, and a no 
   a.poll(MIN);
   assert.deepEqual(await a.ready(), LEFT, "another model is asked about at once");
 });
+
+test("a clock that was set back: an old answer is old, and it is asked again", async (t) => {
+  const s = await server(t, [{ body: LEFT }]);
+  const clock = fakeClock(START);
+  const p = purse(s.url, "w", clock);
+  await p.ask();
+  clock.advance(-2 * MIN);
+  assert.deepEqual(p.now(), LEFT);
+  clock.advance(-1);
+  assert.equal(p.now(), null);
+  let n = 0;
+  const a = new Asking({ now: () => LEFT, ask: async () => (n++, LEFT) }, clock, () => {});
+  a.poll(MIN);
+  await a.ready();
+  clock.advance(-60 * MIN);
+  a.poll(MIN);
+  await a.ready();
+  assert.equal(n, 2);
+  clock.advance(-60 * MIN);
+  await a.ready();
+  assert.equal(n, 3);
+});

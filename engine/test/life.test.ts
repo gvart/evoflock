@@ -1976,7 +1976,7 @@ test("the mind counts as told only once a wake has really happened", async () =>
   assert.deepEqual(said, said.map((_, i) => i <= first));
 });
 
-test("a mind.json it cannot read: it keeps the last one, without one it does not wake, and never asks Claude", async () => {
+test("a mind.json it cannot read: it keeps the last one, and before its first wake it asks nobody", async () => {
   const s = lasting(0, 10);
   think(s, '{"via":"relay"');
   await s.step();
@@ -2009,7 +2009,21 @@ test("a mind.json it cannot read: it keeps the last one, without one it does not
   const m = s.requests.length;
   think(s, "{");
   await s.run(HOUR);
-  assert.equal(s.requests.length, m);
+  assert.ok(s.requests.length > m, "and Claude is the last one it could read");
+  assert.equal(s.requests.at(-1)!.mind, undefined);
+});
+
+test("one that has lived on Claude and gets a mind.json it cannot read goes on with Claude, and says so once", async () => {
+  const s = lasting(0, 10);
+  await s.step();
+  await s.run(HOUR);
+  const n = s.requests.length;
+  think(s, '{"via":"relay"');
+  await s.run(HOUR);
+  assert.ok(s.requests.length >= n + 5);
+  assert.ok(s.requests.every((r) => r.mind === undefined));
+  assert.deepEqual(ofType(s, "mind-invalid").map((e) => e.payload), [{ problem: "not JSON" }]);
+  assert.equal(ofType(s, "decision").some((e) => e.payload.decision === "no-mind"), false);
 });
 
 test("an end of life that comes while its mind cannot be read asks nobody", async () => {

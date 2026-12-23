@@ -131,9 +131,9 @@ export type Band = "plenty" | "enough" | "low";
 export const energyBand = (n: number): Band => (n >= 60 ? "plenty" : n >= 30 ? "enough" : "low");
 const BAND_MEANS: Record<Band, string> = { plenty: "plenty: a long wake is fine", enough: "enough for some work", low: "low: keep it short" };
 
-// energy in plain words and how long this wake may last, told up front in local time
-export function timeLine(now: number, endsAt: number, zone: string, energy: number): string {
-  return `Energy ${energy}, ${BAND_MEANS[energyBand(energy)]}. You can stay up ${span(endsAt - now)} (until ${localStamp(endsAt, zone).slice(11)}). Energy refills over time. A wake can hold as many steps as you like: explore, build, follow what interests you. Rest when you are tired, waiting on something, or want to sleep, not after every small step.`;
+// energy in plain words and how long this wake may last, told up front in local time; energy is null when nobody can say
+export function timeLine(now: number, endsAt: number, zone: string, energy: number | null): string {
+  return `${energy === null ? "How much energy is left is not known right now" : `Energy ${energy}, ${BAND_MEANS[energyBand(energy)]}`}. You can stay up ${span(endsAt - now)} (until ${localStamp(endsAt, zone).slice(11)}). Energy refills over time. A wake can hold as many steps as you like: explore, build, follow what interests you. Rest when you are tired, waiting on something, or want to sleep, not after every small step.`;
 }
 
 // a goal with its steps checklist and progress; dropped steps are left out
@@ -148,7 +148,7 @@ export function goalLine(g: Goal, steps: Step[]): string {
 export function buildPrompt(i: {
   brain: Brain;
   body: Body;
-  energy: number;
+  energy: number | null;
   reason: string;
   now: number;
   endsAt: number;

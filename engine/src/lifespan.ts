@@ -29,6 +29,10 @@ export function readLife(dataDir: string): LifeRecord | null {
  *  the end, so that it is not a wake of any length that uses up the money first. */
 export const lastWakeAt = (r: LifeRecord | null, money: boolean): number => (r?.diesAt == null ? Infinity : r.diesAt - (money ? LAST_WAKE_MS : 0));
 
+const QUIET_MS = 5 * 60_000;
+/** Before a last wake that has a time of its own no other one begins: it would hardly have begun. */
+export const quietFrom = (lastAt: number, money: boolean): number => lastAt - (money ? QUIET_MS : 0);
+
 // day 1 is the first 24 hours after birth
 export const dayOf = (bornAt: number, now: number) => Math.floor((now - bornAt) / DAY) + 1;
 

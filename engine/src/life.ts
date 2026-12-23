@@ -17,7 +17,7 @@ import { activeWindow, restCap, restMinutes } from "./schedule.ts";
 import type { EnergyState, Usage } from "./energy.ts";
 import { birthText } from "./birth.ts";
 import { WAKE_INBOX_FILE } from "./nudge.ts";
-import { ENDED_FILE, LAST_WAKE_MS, lastWakeAt, lastWakeLine, lifeLines, readLife } from "./lifespan.ts";
+import { ENDED_FILE, LAST_WAKE_MS, lastWakeAt, lastWakeLine, lifeLines, quietFrom, readLife } from "./lifespan.ts";
 import { SYSTEM, buildPrompt, localZone, timeLine } from "./context.ts";
 import type { LifeFacts } from "./context.ts";
 import { checkMind, dayEnd, dayLimit, keptMind, mindId, mindLine } from "./mind.ts";
@@ -43,7 +43,8 @@ const MAX_SLEEP_OUTPUT = 20_000;
 const RESTART_FRESH_MS = 5 * MIN;
 const ENDING_GRACE_MS = 3 * MIN; // time given to rest once energy runs out mid-wake
 const AFTER_REST_MS = MIN; // how long a wake on another model than Claude may go on once its rest is accepted,
-const AFTER_REST_CALLS = 3; // and with how many tool calls
+const AFTER_REST_CALLS = 3; // and with how many tool calls;
+const CALL_ENDS_MS = 30_000; // one that runs then gets this much more
 const AGAIN_MS = MIN; // a last wake that failed before the end of its life is given again after this
 const CONTINUE_MS = MIN; // a wake that ended by itself, did something and did not rest, goes on this soon
 export const WAKE_END_FILE = "wake-end.json"; // in the data folder: when the running wake ends
@@ -64,7 +65,9 @@ type Running = {
   given?: number[]; // messages in its prompt: read only once the wake has really happened
   notice?: { file: string; text: string }; // the same for a notice
   restedAt?: number; // when its rest was accepted, for one on another model than Claude
-  callsAfter?: number; // tool calls since then
+  callsAfter?: number; // tool calls that ended since then
+  open: number; // tool calls that run
+  said?: string; // what it said last
   over?: boolean; // the model has ended: only what it cost is still asked
   left?: Left | null; // with a limit in money: what was left when it ended, and what it spent
 };
@@ -220,19 +223,28 @@ export class Life {
       if (r.why && now - r.abortedAt > ABANDON_MS) {
         // the adapter ignored the abort: close the wake and leave the generator behind
         r.abandoned = true;
-        this.running = null;
         journal.write("wake-abandoned", r.id, { why: r.why });
-        if (this.counted()) r.left = await this.asking.ask(r.startedAt);
-        this.safeFinish(r, { type: "end", reason: "aborted", costUsd: 0 }, []);
-        return;
+        const close = () => {
+          this.running = null;
+          this.safeFinish(r, { type: "end", reason: "aborted", costUsd: 0 }, []);
+        };
+        if (!this.counted()) return close();
+        // what it cost is asked first, and a stop waits for that
+        r.over = true;
+        r.done = this.asking.ask(r.startedAt).then((left) => {
+          r.left = left;
+          close();
+        });
+        return r.done;
       }
       if (this.counted()) this.asking.poll(OFTEN_MS);
       if (pause) this.abort("pause");
       else if (r.sleep) {
         if (now - r.startedAt > c.wakeLimitMs || (this.counted() && now >= r.endsAt)) this.abort("limit");
-      } else if (r.restedAt !== undefined && now - r.restedAt > AFTER_REST_MS) this.abort("rested");
+      } else if (r.restedAt !== undefined && now - r.restedAt > AFTER_REST_MS + (r.open > 0 ? CALL_ENDS_MS : 0)) this.abort("rested");
       else {
-        this.handOver(r, c);
+        // after its rest it would have no time to answer: a message then waits, and wakes it
+        if (r.restedAt === undefined) this.handOver(r, c);
         if (!r.forced) {
           // a shorter run time or end saved while it runs applies at once, with time to rest
           const cut = Math.max(this.currentEnd(r, now, c), Math.min(r.endsAt, now + ENDING_GRACE_MS));
@@ -261,7 +273,8 @@ export class Life {
     if (this.mind) c = { ...c, models: { routine: this.mind.model, deep: this.mind.deep ?? this.mind.model } };
     // a life that has ended stays ended; one whose end has come gets its last wake, whatever its energy
     if (brain.state("lifeEnded") === "1") return this.decide("ended");
-    if (this.mindProblem && !this.mind) return this.decide("no-mind", this.mindProblem);
+    // Claude too is a mind it had, for one that has lived with no other kept
+    if (this.mindProblem && !this.mind && (brain.state("mind") || !brain.lastWakes(1)[0])) return this.decide("no-mind", this.mindProblem);
     const money = this.counted();
     if (money) this.asking.poll(SELDOM_MS);
     const life = readLife(c.dataDir);
@@ -273,8 +286,10 @@ export class Life {
         await this.asking.ready(); // only to tell it: this one starts whatever is left
         if (this.stopping) return;
       }
-      return this.start("your life has come to its end", brain.lastWakes(1)[0] ?? null, energyLevel(this.energyState(now, c), c), c, ctl, true);
+      const es = this.energyState(now, c);
+      return this.start("your life has come to its end", brain.lastWakes(1)[0] ?? null, es.money === null ? null : energyLevel(es, c), c, ctl, true);
     }
+    if (now >= quietFrom(lastAt, money)) return this.decide("waiting", "last wake", lastAt);
 
     const wakeNowFile = path.join(ctl, "wake-now");
     const wakeNow = fs.existsSync(wakeNowFile);
@@ -355,7 +370,7 @@ export class Life {
 
   // Reads what it thinks with. A limit, a failed sign-in or a wake that never happened belongs to
   // the mind that met it, kept in the state `mind`, and ends with a change to another. With a file that cannot
-  // be read it keeps the mind it has: only without a file is it Claude.
+  // be read it keeps the mind it has, Claude too: only without a file does it come to be Claude.
   private chooseMind(dataDir: string): void {
     const { brain, journal } = this.d;
     const { mind, problem } = checkMind(dataDir);
@@ -401,12 +416,12 @@ export class Life {
     await this.settled();
   }
 
-  private start(reason: string, last: Wake | null, energy: number, c: Config, ctl: string, overrode: boolean): void {
+  private start(reason: string, last: Wake | null, energy: number | null, c: Config, ctl: string, overrode: boolean): void {
     const { brain, clock, journal, body } = this.d;
     const now = clock.now();
     // deep_next is asked for by a wake; a sleep in between does not drop it
     const lastWake = last?.kind === "wake" ? last : (this.d.brain.lastWakes(1, "wake")[0] ?? null);
-    const model = lastWake?.deepNext && energy >= 50 ? c.models.deep : c.models.routine;
+    const model = lastWake?.deepNext && energy !== null && energy >= 50 ? c.models.deep : c.models.routine;
     const w = brain.startWake(reason, model);
     if (this.mind?.via === "relay") brain.noteOther(w.id);
     // today's minutes end it too, unless it was woken by hand or is its last
@@ -455,7 +470,7 @@ export class Life {
     this.onWakeHook();
     fs.mkdirSync(c.homeDir, { recursive: true });
     const ctrl = new AbortController();
-    const r: Running = { sleep: null, id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve(), endsAt, forced: overrode, readings: [], ending: endsAt === minutesEnd ? "quota" : null, last: isLast, ...(unreadIds.length > 0 ? { given: unreadIds, offered: new Set(unreadIds) } : {}), ...(given ? { notice: given } : {}) };
+    const r: Running = { sleep: null, id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve(), endsAt, forced: overrode, open: 0, readings: [], ending: endsAt === minutesEnd ? "quota" : null, last: isLast, ...(unreadIds.length > 0 ? { given: unreadIds, offered: new Set(unreadIds) } : {}), ...(given ? { notice: given } : {}) };
     this.running = r;
     this.writeEnd(r, c);
     r.done = this.live(r, { kind: "wake", wakeId: w.id, model, system: SYSTEM, prompt, cwd: c.homeDir });
@@ -488,7 +503,7 @@ export class Life {
   private writeEnd(r: Running, c: Config): void {
     try {
       // nothing refills after its last wake
-      const why = r.last && this.counted() ? null : r.ending;
+      const why = this.counted() && r.ending ? (r.last ? null : "money") : r.ending;
       fs.writeFileSync(this.endFile(c), JSON.stringify({ wakeId: r.id, endsAt: r.endsAt, why, zone: localZone(c.timeZone), ...(r.last ? { last: true } : {}) }));
     } catch (e) {
       this.d.journal.write("wake-end-error", r.id, { error: e instanceof Error ? e.message : String(e) });
@@ -573,7 +588,7 @@ export class Life {
       this.face("asleep", "", null, dreamFragments(material));
       fs.mkdirSync(c.homeDir, { recursive: true });
       const ctrl = new AbortController();
-      const r: Running = { sleep: { material, energy, text: [] }, id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve(), endsAt: Math.min(now + c.wakeLimitMs, lastWakeAt(readLife(c.dataDir), this.counted())), forced: false, readings: [], ending: null };
+      const r: Running = { sleep: { material, energy, text: [] }, id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve(), endsAt: Math.min(now + c.wakeLimitMs, lastWakeAt(readLife(c.dataDir), this.counted())), forced: false, open: 0, readings: [], ending: null };
       this.running = r;
       r.done = this.live(r, { kind: "sleep", wakeId: w.id, model: w.model, system: SLEEP_SYSTEM, prompt: sleepPrompt(material), cwd: c.homeDir });
     } catch (e) {
@@ -616,7 +631,8 @@ export class Life {
     brain.closeSleep(id, { status: s.status, at: now, error: s.error, output: s.output, applied: s.applied });
     journal.write("sleep-end", id, { status: s.status, error: s.error ?? null, applied: s.applied ?? null });
     const lastAt = lastWakeAt(readLife(c.dataDir), this.counted());
-    const next = Math.min(Math.max(now + (energy < c.lowEnergy ? c.sleepLowEnergyMs : c.sleepMs), limitAt ?? 0), lastAt);
+    const up = Math.max(now + (energy < c.lowEnergy ? c.sleepLowEnergyMs : c.sleepMs), limitAt ?? 0);
+    const next = up > quietFrom(lastAt, this.counted()) ? lastAt : up;
     brain.rest(id, { note: SLEPT, nextWakeAt: next, deepNext: false });
     const w = brain.endWake(id, { status, costUsd, weekDelta: delta });
     brain.setState("ownCostUsd", String(brain.costSince(now - WEEK)));
@@ -671,6 +687,9 @@ export class Life {
           r.spoke = true;
           if (!r.sleep) this.happened(r); // now and not at its end: a power cut in between loses nothing
         }
+        if (ev.type === "tool_call") r.open++;
+        else if (ev.type === "tool_result") r.open--;
+        else if (ev.type === "text" && ev.text.trim()) r.said = ev.text;
         this.afterRest(r, ev);
         if (r.sleep) {
           if (ev.type === "usage") readings.push(parseUsage(ev.info, this.d.config().utilizationScale, clock.now()));
@@ -714,8 +733,15 @@ export class Life {
   private afterRest(r: Running, ev: ModelEvent): void {
     if (r.sleep || this.mind?.via !== "relay") return;
     if (r.restedAt === undefined) {
-      if (ev.type === "tool_result" && this.d.brain.wakeById(r.id)?.note) r.restedAt = this.d.clock.now();
-    } else if (ev.type === "tool_call" && (r.callsAfter = (r.callsAfter ?? 0) + 1) > AFTER_REST_CALLS) this.abort("rested");
+      if (ev.type !== "tool_result" || !this.d.brain.wakeById(r.id)?.note) return;
+      r.restedAt = this.d.clock.now();
+      // what was handed over and not taken by now is not taken any more: it stays unread
+      fs.rmSync(path.join(this.d.config().dataDir, WAKE_INBOX_FILE), { force: true });
+    } else if (ev.type === "tool_result") {
+      // never between the calls of one answer: those it asked for are done
+      r.callsAfter = (r.callsAfter ?? 0) + 1;
+      if (r.callsAfter >= AFTER_REST_CALLS && r.open <= 0) this.abort("rested");
+    }
   }
 
   // never throws: a failure while closing a wake is journaled and the wake closed as 'error'
@@ -731,7 +757,9 @@ export class Life {
     try {
       const { brain } = this.d;
       // kept first, so it also holds when closing the wake fails
-      if (!r.spoke && end.costUsd <= 0 && !brain.wakeById(r.id)?.note) brain.setState("silentWake", String(r.id));
+      // where there was no money each start is asked about first, so a message need not wait for its turn
+      const noMoney = this.counted() && end.reason === "limit" && r.left?.opens === false;
+      if (!r.spoke && end.costUsd <= 0 && !noMoney && !brain.wakeById(r.id)?.note) brain.setState("silentWake", String(r.id));
       this.finish(r, end, readings);
     } catch (e) {
       this.d.journal.write("wake-error", r.id, { error: e instanceof Error ? e.message : String(e) });
@@ -789,11 +817,14 @@ export class Life {
     if (life?.diesAt != null && brain.state("lifeEnded") !== "1") {
       const w0 = brain.wakeById(r.id)!;
       const lastAt = lastWakeAt(life, this.counted());
-      if (w0.nextWakeAt !== null && w0.nextWakeAt > lastAt) brain.rest(r.id, { note: w0.note ?? MINIMAL_NOTE, nextWakeAt: lastAt, deepNext: w0.deepNext });
+      if (w0.nextWakeAt !== null && w0.nextWakeAt > quietFrom(lastAt, this.counted())) brain.rest(r.id, { note: w0.note ?? MINIMAL_NOTE, nextWakeAt: lastAt, deepNext: w0.deepNext });
     }
     const w = brain.endWake(r.id, { status, costUsd: this.charge(r, end), weekDelta: delta });
     // a last wake ends its life once it rests or its end has come; one cut short before that is given again
-    if (r.last && (status === "rested" || (life?.diesAt != null && now >= life.diesAt))) this.endLife(w, now, c);
+    // With a limit in money another one would cost what is held for this one: once it spoke and came to an end of its own, or of
+    // its time or money, that was the last, unless its end was moved meanwhile
+    const spokeLast = this.counted() && r.spoke && (status === "unfinished" || status === "limit" || r.why === "limit") && now >= lastWakeAt(life, true);
+    if (r.last && (status === "rested" || spokeLast || (life?.diesAt != null && now >= life.diesAt))) this.endLife(w, now, c, this.counted() ? r.said : undefined);
     const asked = brain.state("restartAsked");
     if (asked) brain.setState("restartAsked", "");
     if (status === "rested" || end.costUsd > 0 || r.spoke) this.happened(r);
@@ -823,9 +854,9 @@ export class Life {
     if (told !== (brain.state("mindTold") ?? "")) brain.setState("mindTold", told);
   }
 
-  // after the last wake: its note is its last words, and it never wakes again
-  private endLife(w: Wake, now: number, c: Config): void {
-    const lastWords = w.note && w.note !== MINIMAL_NOTE ? w.note : null;
+  // after the last wake: its note is its last words, or else what it said last where that is given; it never wakes again
+  private endLife(w: Wake, now: number, c: Config, said?: string): void {
+    const lastWords = w.note && w.note !== MINIMAL_NOTE ? w.note : said ? scrub(said, this.d.secrets?.() ?? []) : null;
     this.d.brain.setState("lifeEnded", "1");
     fs.writeFileSync(path.join(c.dataDir, ENDED_FILE), JSON.stringify({ at: now, wakeId: w.id, lastWords }));
     this.d.journal.write("life-ended", w.id, { lastWords });
