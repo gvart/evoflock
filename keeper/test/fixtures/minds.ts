@@ -1,0 +1,50 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { containerWorld } from './container.ts'
+import { lifeWorld, T } from './life.ts'
+import { createBrain } from './seed.ts'
+import { pathsOf } from '../../src/creatures.ts'
+import { makeSteward } from '../../src/steward.ts'
+import { writeSetup } from '../../src/setup.ts'
+import { writeSecret } from '../../src/minds.ts'
+import type { HelperEnv } from '../../src/helper.ts'
+
+export const LOGIN = 'CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-SENTINELtokenAAAAAAAAAAAAAAAAAAAA\n'
+const read = (f: string) => { try { return readFileSync(f, 'utf8') } catch { return '' } }
+
+/** The real steward over a creature 1 that lives, has Claude and is running, with a folder for the models. */
+export function mindWorld(o: { alive?: boolean; login?: boolean } = {}) {
+  const c = containerWorld()
+  const l = lifeWorld()
+  const { e } = l
+  writeSetup(c.roots.keeperData, { setupDone: true, passwordChanged: true, choices: {} })
+  const models = join(c.root, 'models')
+  const envFile = join(l.root, 'creature.env')
+  if (o.login !== false) writeFileSync(envFile, LOGIN)
+  const brain = join(e.dataDir, 'brain.db')
+  if (o.alive !== false) {
+    createBrain(brain, { wal: true }).close()
+    writeFileSync(join(e.dataDir, 'life.json'), JSON.stringify({ lifeId: 1, bornAt: T, lifespanDays: null, diesAt: null, mode: 'with' }))
+    writeFileSync(join(e.keeperData, 'lives.json'), JSON.stringify([{ lifeId: 1, name: 'Wren', bornAt: T, lifespanDays: null, diesAt: null, mode: 'with', diedAt: null, lastWords: null, archivePath: null }]))
+    l.setRunning(true)
+  }
+  const services: string[] = []
+  const one: HelperEnv = {
+    dataDir: e.dataDir, backupDir: e.backupDir, creatureHome: e.creatureHome, isEnabled: () => true, clock: e.clock, owner: e.owner,
+    service: (a) => { services.push(a); l.setRunning(a === 'start') },
+    life: { keeperData: e.keeperData, livesDir: e.livesDir, ops: e.ops },
+    mind: { dir: models, creature: 1, url: 'http://127.0.0.1:8091/v1', readEnv: () => read(envFile), writeEnv: (s) => writeSecret(envFile, s) },
+  }
+  const s = makeSteward({ roots: c.roots, host: c.host, one, clock: e.clock, owner: () => e.owner, models: { dir: models, relayPort: 8091 } })
+  const mindOf = (id: number) => { const t = read(join(id === 1 ? e.dataDir : pathsOf(c.roots, id).data, 'control', 'mind.json')); return t ? JSON.parse(t) : null }
+  const wake = (kind = 'wake') => {
+    const db = new DatabaseSync(brain)
+    db.prepare("INSERT INTO wakes (kind, reason, started_at, ended_at, status) VALUES (?, 'x', ?, NULL, 'running')").run(kind, T)
+    db.close()
+    return () => { const d = new DatabaseSync(brain); d.exec('UPDATE wakes SET ended_at = 1'); d.close() }
+  }
+  const add = async (over: Record<string, unknown> = {}) => (await s.handle({ do: 'model-add', set: { name: 'Home server', provider: 'local', modelId: 'qwen3:8b', baseUrl: 'host:11434', ...over } })).model!
+  mkdirSync(join(e.dataDir, 'control'), { recursive: true })
+  return { ...c, l, e, s, one, models, envFile, services, brain, mindOf, wake, add, env: () => read(envFile), envOf: (id: number) => read(pathsOf(c.roots, id).envFile), dataOf: (id: number) => pathsOf(c.roots, id).data }
+}

@@ -1,0 +1,294 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { checkMind } from '../../engine/src/mind.ts'
+import { mindWorld, LOGIN } from './fixtures/minds.ts'
+import { assignmentOf, givenTo, keyReader, readModels, saveModel } from '../src/models.ts'
+import { mindEnv, writeSecret } from '../src/minds.ts'
+import { boardEnv } from '../src/board-tokens.ts'
+import * as helper from '../src/helper.ts'
+
+const time = (minutesPerDay = 60) => ({ kind: 'time', minutesPerDay })
+const KEY = 'sk-local-SENTINEL-key-9876'
+const files = (dir: string): string[] => readdirSync(dir, { recursive: true, withFileTypes: true }).filter((d) => d.isFile()).map((d) => join(d.parentPath, d.name))
+
+test('a model is given: the engine reads the mind.json that was written, and the token is in the env file', async () => {
+  const w = mindWorld()
+  const m = await w.add({ deepId: 'qwen3:70b', contextWindow: 32768 })
+  assert.deepEqual(await w.s.handle({ do: 'creature-model', creature: 1, model: m.id, limit: time(90) }), { ok: true })
+  assert.deepEqual(checkMind(w.e.dataDir), { problem: null, mind: { via: 'relay', name: 'qwen3:8b', model: 'qwen3:8b', deep: 'qwen3:70b', contextWindow: 32768, limit: time(90) } })
+  assert.equal(w.env(), `MIND_URL=http://127.0.0.1:8091/v1\nMIND_TOKEN=${givenTo(w.models, 1)!.token}\n${LOGIN}`)
+  assert.equal(statSync(w.envFile).mode & 0o777, 0o600)
+})
+
+test('a running creature without a token is started again with it; one that has it is not', async () => {
+  const w = mindWorld()
+  const a = await w.add(), b = await w.add({ modelId: 'gemma:12b' })
+  await w.s.handle({ do: 'creature-model', model: a.id, limit: time() })
+  assert.deepEqual(w.services, ['stop', 'start'])
+  await w.s.handle({ do: 'creature-model', model: b.id, limit: time() })
+  assert.deepEqual(w.services, ['stop', 'start'])
+  assert.equal(w.mindOf(1).model, 'gemma:12b')
+})
+
+for (const kind of ['wake', 'sleep']) test(`a creature without a token is not disturbed during a ${kind}: it gets the token and the model after it`, async () => {
+  const w = mindWorld()
+  const m = await w.add()
+  const end = w.wake(kind)
+  assert.deepEqual(await w.s.handle({ do: 'creature-model', model: m.id, limit: time() }), { ok: true })
+  w.s.settleMinds()
+  assert.deepEqual([w.services, w.env(), w.mindOf(1), assignmentOf(w.models, 1)], [[], LOGIN, null, m.id])
+  end()
+  w.s.settleMinds()
+  assert.deepEqual(w.services, ['stop', 'start'])
+  assert.match(w.env(), /^MIND_TOKEN=/m)
+  assert.equal(w.mindOf(1).model, 'qwen3:8b')
+  w.s.settleMinds()
+  assert.equal(w.services.length, 2)
+})
+
+test('changed back to Claude before it got the model: nothing of it is left', async () => {
+  const w = mindWorld()
+  const m = await w.add()
+  w.wake()
+  await w.s.handle({ do: 'creature-model', model: m.id, limit: time() })
+  assert.equal((await w.s.handle({ do: 'creature-model', model: 'claude', limit: { kind: 'usage' } })).ok, true)
+  assert.deepEqual([w.env(), w.mindOf(1), givenTo(w.models, 1)], [LOGIN, null, null])
+})
+
+test('what cannot be given is refused with a plain reason, and nothing is written', async () => {
+  const w = mindWorld({ login: false })
+  const m = await w.add()
+  const failed = (o: object) => { const id = `m${readModels(w.models).length}`; saveModel(w.models, { ...m, id, ...o }); return id }
+  const t = { at: 1, answered: true, tools: true, error: null }
+  const cases: [unknown, unknown, number, RegExp][] = [
+    [failed({ test: { ...t, tools: false } }), time(), 409, /cannot use tools/],
+    [failed({ test: { ...t, answered: false, error: 'wrong key' } }), time(), 409, /did not answer: wrong key/],
+    [failed({ contextWindow: 15_999 }), time(), 409, /16,000/],
+    ['gone', time(), 404, /no such model/],
+    [m.id, { kind: 'usage' }, 400, /minutes/], [m.id, undefined, 400, /minutes/], [m.id, time(0), 400, /1 to 1440/], [m.id, time(1441), 400, /1 to 1440/], [m.id, time(1.5), 400, /1 to 1440/],
+    ['claude', time(), 400, /usage/],
+    ['claude', { kind: 'usage' }, 409, /not connected/],
+    [5, time(), 400, /model/],
+  ]
+  for (const [model, limit, status, why] of cases) {
+    const r = await w.s.handle({ do: 'creature-model', model, limit })
+    assert.deepEqual([r.ok, r.status], [false, status], JSON.stringify([model, limit]))
+    assert.match(r.error!, why)
+  }
+  assert.deepEqual([w.env(), w.mindOf(1), givenTo(w.models, 1), w.services], ['', null, null, []])
+  assert.equal((await w.s.handle({ do: 'creature-model', model: failed({ contextWindow: 16_000, test: t }), limit: time() })).ok, true)
+})
+
+test('when mind.json cannot be written, the model it had stays, also in its env file', async () => {
+  const w = mindWorld()
+  const a = await w.add(), b = await w.add({ modelId: 'gemma:12b' })
+  const control = join(w.e.dataDir, 'control')
+  const block = () => { renameSync(control, `${control}-real`); symlinkSync(`${control}-real`, control) }
+  const free = () => { rmSync(control); renameSync(`${control}-real`, control) }
+  block()
+  assert.equal((await w.s.handle({ do: 'creature-model', model: a.id, limit: time() })).ok, false)
+  assert.deepEqual([givenTo(w.models, 1), w.env(), w.services], [null, LOGIN, []])
+  free()
+  await w.s.handle({ do: 'creature-model', model: a.id, limit: time(30) })
+  block()
+  assert.equal((await w.s.handle({ do: 'creature-model', model: b.id, limit: time() })).ok, false)
+  free()
+  assert.deepEqual([assignmentOf(w.models, 1), givenTo(w.models, 1)!.limit, w.mindOf(1).model], [a.id, time(30), 'qwen3:8b'])
+})
+
+test('back to Claude: it is told so with its own model settings, keeps its token, and follows a later change of them', async () => {
+  const w = mindWorld()
+  const m = await w.add()
+  const claude = { do: 'creature-model', model: 'claude', limit: { kind: 'usage' } }
+  assert.equal((await w.s.handle(claude)).ok, true)
+  assert.deepEqual([w.mindOf(1), givenTo(w.models, 1), w.env()], [null, null, LOGIN], 'one that never had another keeps having no mind.json')
+  await w.s.handle({ do: 'settings', set: { models: { routine: 'sonnet' } } })
+  assert.equal(w.mindOf(1), null)
+  await w.s.handle({ do: 'creature-model', model: m.id, limit: time() })
+  const { token } = givenTo(w.models, 1)!
+  assert.equal((await w.s.handle(claude)).ok, true)
+  assert.deepEqual(checkMind(w.e.dataDir).mind, { via: 'claude', name: 'Claude Sonnet', model: 'sonnet', deep: 'opus', contextWindow: null, limit: { kind: 'usage' } })
+  await w.s.handle({ do: 'settings', set: { models: { routine: 'opus' } } })
+  assert.equal(w.mindOf(1).name, 'Claude Opus')
+  await w.s.handle({ do: 'creature-model', model: m.id, limit: time() })
+  assert.deepEqual([givenTo(w.models, 1)!.token, w.services.length], [token, 2])
+  writeFileSync(join(w.e.dataDir, 'config.json'), '{"models":{"routine":"some-model"}}')
+  rmSync(join(w.e.dataDir, 'control', 'limits.json'))
+  await w.s.handle(claude)
+  assert.equal(w.mindOf(1).name, 'Claude')
+})
+
+test('a changed entry reaches the creatures that use it; a new name alone does not touch their file', async () => {
+  const w = mindWorld()
+  const a = await w.add(), b = await w.add()
+  await w.s.handle({ do: 'creature-model', model: a.id, limit: time(45) })
+  const file = join(w.e.dataDir, 'control', 'mind.json')
+  const ino = statSync(file).ino
+  await w.s.handle({ do: 'model-change', id: a.id, set: { name: 'Another name' } })
+  await w.s.handle({ do: 'model-change', id: b.id, set: { modelId: 'other' } })
+  assert.equal(statSync(file).ino, ino)
+  await w.s.handle({ do: 'model-change', id: a.id, set: { modelId: 'gemma:12b', contextWindow: 65536 } })
+  assert.deepEqual([w.mindOf(1).name, w.mindOf(1).model, w.mindOf(1).contextWindow, w.mindOf(1).limit], ['gemma:12b', 'gemma:12b', 65536, time(45)])
+})
+
+test('a key goes only to the address it was saved for', async () => {
+  const w = mindWorld()
+  const m = await w.add({ key: KEY })
+  const keyOf = keyReader(w.models)
+  assert.deepEqual([m.keyEnd, keyOf(m.id)], ['9876', KEY])
+  const change = (set: object) => w.s.handle({ do: 'model-change', id: m.id, set })
+  let r = await change({ baseUrl: 'other:11434' })
+  assert.deepEqual([r.status, /key/.test(r.error!)], [400, true])
+  assert.equal(readModels(w.models)[0]!.baseUrl, 'http://host:11434/v1')
+  assert.equal((await change({ baseUrl: 'http://host:11434/' })).ok, true, 'the same address, written another way')
+  assert.equal((await change({ baseUrl: 'other:11434', key: 'short' })).model!.keyEnd, null, 'a short key shows nothing')
+  assert.equal(keyOf(m.id), 'short')
+  r = await change({ baseUrl: 'third:1' })
+  assert.equal(r.status, 400, 'a short key is a key, though it is not shown')
+  assert.equal((await change({ baseUrl: 'third:1', key: '' })).ok, true)
+  assert.equal(keyOf(m.id), null)
+  for (const key of ['with space', 'line\nbreak', 'é'.repeat(12), 5]) assert.equal((await change({ key })).status, 400)
+})
+
+test('a change of the model id, address or key clears the test; another does not', async () => {
+  const w = mindWorld()
+  const m = await w.add({ contextWindow: 32768 })
+  const t = { at: 1, answered: true, tools: true, error: null }
+  for (const [set, cleared] of [[{ name: 'N' }, false], [{ contextWindow: 20_000 }, false], [{ baseUrl: 'host:11434/v1' }, false], [{ modelId: 'x' }, true], [{ baseUrl: 'h2' }, true], [{ key: KEY }, true]] as const) {
+    saveModel(w.models, { ...readModels(w.models)[0]!, test: t })
+    const r = await w.s.handle({ do: 'model-change', id: m.id, set })
+    assert.deepEqual(r.model!.test, cleared ? null : t, JSON.stringify(set))
+  }
+})
+
+test('an entry is held to what an engine would take', async () => {
+  const w = mindWorld()
+  const ok = { name: 'N', provider: 'local', modelId: 'm', baseUrl: 'h' }
+  for (const over of [{ name: '' }, { name: '“”' }, { name: 'a\nb' }, { name: 'x'.repeat(81) }, { modelId: '-rf' }, { modelId: '' }, { modelId: 'a\u2028b' }, { deepId: '--x' }, { contextWindow: 0 }, { contextWindow: 1.5 }, { baseUrl: undefined },
+    { baseUrl: 'ftp://h' }, { baseUrl: 'http://me:pw@h' }, { baseUrl: 'http://h/?a=1' }, { baseUrl: 'http://h/#a' }, { provider: 'claude' }, { provider: 'x' }, { id: 'mine' }, { test: {} }]) {
+    const r = await w.s.handle({ do: 'model-add', set: { ...ok, ...over } })
+    assert.deepEqual([r.ok, r.status], [false, 400], JSON.stringify(over))
+  }
+  assert.deepEqual(readModels(w.models), [])
+  assert.equal((await w.s.handle({ do: 'model-change', id: 'claude', set: { name: 'x' } })).status, 400)
+  assert.equal((await w.s.handle({ do: 'model-change', id: 'gone', set: { name: 'x' } })).status, 404)
+})
+
+test('the list says who uses what; Claude is used by who is connected and has no other', async () => {
+  const w = mindWorld()
+  const m = await w.add({ key: KEY })
+  const list = async () => (await w.s.handle({ do: 'model-list' })).models!.map((x) => [x.id, x.usedBy])
+  assert.deepEqual(await list(), [['claude', [1]], [m.id, []]])
+  assert.equal(w.mindOf(1), null)
+  await w.s.handle({ do: 'creature-model', model: m.id, limit: time() })
+  assert.deepEqual(await list(), [['claude', []], [m.id, [1]]])
+  assert.equal((await w.s.handle({ do: 'model-remove', id: m.id })).status, 409)
+  await w.s.handle({ do: 'creature-model', model: 'claude', limit: { kind: 'usage' } })
+  assert.equal((await w.s.handle({ do: 'model-remove', id: m.id })).ok, true)
+  assert.equal(keyReader(w.models)(m.id), null)
+  assert.equal((await w.s.handle({ do: 'model-remove', id: m.id })).status, 404)
+})
+
+test('a birth with a model needs no Claude: its first start has the token and mind.json; its death takes them away', async () => {
+  const w = mindWorld()
+  const m = await w.add()
+  const r = await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with', model: m.id, limit: time(120) })
+  assert.deepEqual(r, { ok: true, lifeId: 1, creatureId: 2 })
+  await helper.lastBirth
+  assert.match(w.envOf(2), /^MIND_URL=http:\/\/10\.90\.2\.1:8091\/v1$/m)
+  assert.match(w.envOf(2), new RegExp(`^MIND_TOKEN=${givenTo(w.models, 2)!.token}$`, 'm'))
+  assert.deepEqual([w.mindOf(2).via, w.mindOf(2).limit], ['relay', time(120)])
+  assert.equal(w.calls.filter((c) => c.args[0] === 'run' && c.args.includes('-d')).length, 1, 'started once, with it')
+  assert.deepEqual((await w.s.handle({ do: 'model-list' })).models!.map((x) => x.usedBy), [[1], [2]])
+  assert.equal((await w.s.handle({ do: 'creature-end', confirmName: 'life 1', creature: 2 })).ok, true)
+  assert.equal(givenTo(w.models, 2), null)
+  assert.doesNotMatch(w.envOf(2), /MIND_/)
+  assert.equal((await w.s.handle({ do: 'model-remove', id: m.id })).ok, true)
+  assert.equal((await w.s.handle({ do: 'creature-model', creature: 2, model: 'claude', limit: { kind: 'usage' } })).status, 409, 'nobody lives there')
+})
+
+test('a birth with a model that cannot be given leaves no creature; one without a model is as before', async () => {
+  const w = mindWorld()
+  const m = await w.add({ contextWindow: 8000 })
+  const born = { do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with' }
+  assert.equal((await w.s.handle({ ...born, model: m.id, limit: time() })).status, 409)
+  assert.equal((await w.s.handle({ ...born, limit: time() })).ok, false, 'a limit without a model')
+  assert.deepEqual(w.s.ids(), [1])
+  await w.s.handle(born)
+  await helper.lastBirth
+  assert.match(w.envOf(2), /^BOARD_URL=.*\nBOARD_TOKEN=[0-9a-f]{64}\n$/)
+  assert.deepEqual([w.mindOf(2), givenTo(w.models, 2)], [null, null])
+})
+
+test('a birth whose model was removed meanwhile fails, and holds on to nothing', async () => {
+  const w = mindWorld()
+  const m = await w.add()
+  await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with', model: m.id, limit: time() })
+  assert.equal((await w.s.handle({ do: 'model-remove', id: m.id })).ok, true)
+  await helper.lastBirth
+  assert.match(readFileSync(join(w.roots.keeperData, 'creatures', '2', 'birth.json'), 'utf8'), /failed.*no such model/)
+  assert.equal(givenTo(w.models, 2), null)
+})
+
+test('a restored backup comes back with the mind it has now', async () => {
+  const w = mindWorld()
+  const m = await w.add()
+  await w.s.handle({ do: 'creature-model', model: m.id, limit: time() })
+  assert.equal((await w.s.handle({ do: 'backup' })).ok, true)
+  writeFileSync(join(w.e.dataDir, 'control', 'mind.json'), '{"via":"old"}')
+  const name = helper.listBackups(w.e.backupDir)[0]!
+  assert.equal((await w.s.handle({ do: 'restore', name })).ok, true)
+  assert.equal(w.mindOf(1).model, 'qwen3:8b')
+})
+
+test("at the helper's start: who lives gets its mind again, who died while it was away loses it", async () => {
+  const w = mindWorld()
+  const m = await w.add()
+  await w.s.handle({ do: 'creature-model', model: m.id, limit: time() })
+  const before = w.env()
+  rmSync(join(w.e.dataDir, 'control', 'mind.json'))
+  w.s.settleMinds(true)
+  assert.equal(w.mindOf(1).model, 'qwen3:8b')
+  assert.deepEqual([w.env(), w.services.length], [before, 2], 'its env file and its process are left alone')
+  const lives = join(w.e.keeperData, 'lives.json')
+  writeFileSync(lives, readFileSync(lives, 'utf8').replace('"diedAt":null', '"diedAt":5'))
+  w.s.settleMinds(true)
+  assert.deepEqual([givenTo(w.models, 1), w.env()], [null, LOGIN])
+})
+
+test('neither the key nor the name the owner typed is in a file the creature can read, and no answer holds the key', async () => {
+  const w = mindWorld()
+  const said: string[] = []
+  const orig = { log: console.log, error: console.error }
+  console.log = console.error = (...a: unknown[]) => { said.push(a.map(String).join(' ')) }
+  try {
+    const all: unknown[] = []
+    const m = await w.add({ name: "Owner's PC", key: KEY })
+    all.push(m)
+    all.push(await w.s.handle({ do: 'creature-model', model: m.id, limit: time() }))
+    all.push(await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with', model: m.id, limit: time() }))
+    await helper.lastBirth
+    all.push(await w.s.handle({ do: 'model-list' }))
+    all.push(await w.s.handle({ do: 'model-change', id: m.id, set: { key: `${KEY} bad` } }))
+    writeFileSync(join(w.models, 'keys.json'), '[')
+    all.push(await w.s.handle({ do: 'model-change', id: m.id, set: { key: `${KEY}2` } }))
+    assert.doesNotMatch(JSON.stringify(all) + said.join('\n'), /SENTINEL/)
+    const readable = [...files(w.e.dataDir), ...files(w.e.creatureHome), ...files(w.roots.creaturesDir), ...files(w.roots.envDir), w.envFile]
+    assert.ok(readable.some((f) => f.endsWith('mind.json')))
+    for (const f of readable) assert.doesNotMatch(readFileSync(f, 'latin1'), /Owner's PC|SENTINEL-key/, f)
+  } finally { Object.assign(console, orig) }
+})
+
+test('a secret file is never readable by others, whatever an earlier write left', () => {
+  const w = mindWorld()
+  writeFileSync(`${w.envFile}.tmp`, 'old', { mode: 0o644 })
+  const old = process.umask(0)
+  try { writeSecret(w.envFile, 'A=1\n') } finally { process.umask(old) }
+  assert.equal(statSync(w.envFile).mode & 0o777, 0o600)
+  assert.equal(existsSync(`${w.envFile}.tmp`), false)
+  const env = mindEnv('A=1\n', 'http://x/v1', 't')
+  assert.equal(mindEnv(boardEnv(env, 'u', 'b'), 'http://x/v1', 't'), boardEnv(env, 'u', 'b'), 'neither moves the lines of the other')
+  assert.equal(boardEnv(mindEnv('BOARD_URL=u\nBOARD_TOKEN=b\n', 'x', 't'), 'u', 'b'), mindEnv('BOARD_URL=u\nBOARD_TOKEN=b\n', 'x', 't'))
+})

@@ -10,6 +10,9 @@ import { readAs, removeAs, resolveOwner, writeAs, type Owner } from './creature-
 import { applyPatch, checkPatch, effectiveWith, Invalid, type Patch, type Settings } from './settings.ts'
 import { birth, checkDeath, checkNewLife, endNow, setMode, startBirth, talkRefusal, type LifeEnv, type LifeOps, type NewLife } from './lifecycle.ts'
 import { checkProject, checkRel, homeAs, MAX_FILE, type ProjectInfo, type TreeEntry } from './home-files.ts'
+import { checkGive, deliver, forget, give, Refused, type MindHost, type MindLink } from './minds.ts'
+import { CLAUDE, givenTo, type ModelEntry } from './models.ts'
+import { readLives } from './lives.ts'
 import { addAccount, checkAccount, checkName, parseAccounts, removeAccount, views, type Account, type AccountView } from './accounts.ts'
 
 export type Command =
@@ -19,16 +22,21 @@ export type Command =
   | { do: 'settings'; set: Patch } | { do: 'settings-get' }
   | { do: 'accounts-add'; account: Account } | { do: 'accounts-remove'; service: string; username: string } | { do: 'accounts-get' }
   | ({ do: 'creature-new' } & NewLife) | { do: 'creature-mode'; mode: 'alone' | 'with' } | { do: 'creature-end'; confirmName: string } | { do: 'life-check' }
+  | { do: 'creature-model'; model: unknown; limit?: unknown }
   | { do: 'home-projects'; projects: string[] } | { do: 'home-tree'; project: string } | { do: 'home-file'; project: string; path: string }
 export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: string; service(action: 'stop' | 'start'): void; isEnabled(): boolean; clock: () => number; owner?: Owner
   /** The life cycle: where lives are kept and what only root can do. Without it, no creature can be woken here. */
   life?: { keeperData: string; livesDir: string; ops: LifeOps; setupData?: string }
   /** How the creature reaches Claude. Without it, Claude cannot be connected from here. */
-  claude?: ClaudeConnect }
+  claude?: ClaudeConnect
+  /** Which model it thinks with. Without it, none can be given here. */
+  mind?: MindLink }
+/** The saved models of this host, answered by the steward. */
+export type ModelCommand = { do: 'model-list' } | { do: 'model-add'; set: unknown } | { do: 'model-change'; id: string; set: unknown } | { do: 'model-remove'; id: string }
 /** Connecting Claude, answered by handleClaude. */
 export type ClaudeCommand = { do: 'claude-status'; force?: boolean } | { do: 'claude-use'; kind: unknown; secret: unknown }
   | { do: 'claude-login' } | { do: 'claude-code'; loginId: unknown; code: unknown } | { do: 'claude-disconnect' }
-export type Result = { ok: boolean; error?: string; id?: string; lifeId?: number; creatureId?: number; claude?: ClaudeStatus; url?: string; loginId?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[]
+export type Result = { ok: boolean; error?: string; status?: number; model?: ModelEntry; models?: (ModelEntry & { usedBy: number[] })[]; id?: string; lifeId?: number; creatureId?: number; claude?: ClaudeStatus; url?: string; loginId?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[]
   projects?: ProjectInfo[]; entries?: TreeEntry[]; data?: string; size?: number; missing?: boolean; tooBig?: boolean }
 
 const KEEP = 14
@@ -57,6 +65,7 @@ function parse(cmd: unknown): Command {
       only(['mode'])
       if (o.mode !== 'alone' && o.mode !== 'with') throw new Invalid('mode must be alone or with')
       return { do: 'creature-mode', mode: o.mode }
+    case 'creature-model': only(['model', 'limit']); return { do: 'creature-model', model: o.model, limit: o.limit }
     case 'life-check': only([]); return { do: o.do }
     case 'home-projects':
       only(['projects'])
@@ -173,6 +182,9 @@ function restore(env: HelperEnv, owner: Owner, name: string): string | undefined
     try { writeAs(owner, env.dataDir, brain, fd) } finally { closeSync(fd) }
     removeAs(owner, env.dataDir, brain + '-wal')
     removeAs(owner, env.dataDir, brain + '-shm')
+    // what it was given last, not what it had when the backup was made
+    const mind = mindHost(env, owner)
+    if (mind) deliver(mind)
   } catch (err) {
     failure = err
   }
@@ -223,7 +235,20 @@ function settings(env: HelperEnv, owner: Owner, set: Patch): void {
     renameSync(tmp, f)
   }
   writeAs(owner, env.dataDir, path, JSON.stringify(r.limits))
+  const mind = set.models ? mindHost(env, owner) : null
+  if (mind && givenTo(mind.dir, mind.creature)?.model === CLAUDE) deliver(mind)
 }
+
+export function mindHost(env: HelperEnv, owner: Owner): MindHost | null {
+  return env.mind ? {
+    ...env.mind, owner, dataDir: env.dataDir,
+    claude: () => effectiveWith(readObject(owner, env, join(env.dataDir, 'config.json')), readObject(owner, env, join(env.dataDir, 'control', 'limits.json'))).settings.models,
+    running: () => env.life?.ops.active() ?? false,
+    restart: () => { env.service('stop'); env.service('start') },
+  } : null
+}
+/** Whether somebody lives there, by the record a creature cannot change. */
+export const inhabited = (env: HelperEnv): boolean => !env.life || readLives(env.life.keeperData).some((l) => l.diedAt === null)
 
 function validZone(z: unknown): z is string {
   if (typeof z !== 'string' || z.length === 0) return false
@@ -260,7 +285,11 @@ export let lastBirth: Promise<void> | null = null
 
 function lifeEnv(env: HelperEnv, owner: Owner): LifeEnv {
   if (!env.life) throw new Error('the life cycle is not set up on this helper')
-  return { dataDir: env.dataDir, backupDir: env.backupDir, creatureHome: env.creatureHome, clock: env.clock, owner, ...env.life }
+  const mind = mindHost(env, owner)
+  return {
+    dataDir: env.dataDir, backupDir: env.backupDir, creatureHome: env.creatureHome, clock: env.clock, owner, ...env.life,
+    ...(mind ? { mind: { born: (n) => { forget(mind); if (n.model !== undefined && n.model !== CLAUDE) give(mind, n.model, n.limit) }, died: () => forget(mind) } } : {}),
+  }
 }
 
 export function handle(cmd: unknown, env: HelperEnv): Result {
@@ -293,10 +322,21 @@ export function handle(cmd: unknown, env: HelperEnv): Result {
       case 'creature-new': {
         const le = lifeEnv(env, owner)
         const { do: _do, ...n } = c
+        if (n.model !== undefined) {
+          if (!env.mind) throw new Invalid('no model can be given here')
+          checkGive(env.mind.dir, n.model, n.limit)
+        }
         const lifeId = startBirth(le, n)
         // a birth clones and installs the engine: longer than a command may wait, so it runs on its own
         lastBirth = new Promise<void>((resolve) => setImmediate(resolve)).then(() => birth(le, n, lifeId))
         return { ok: true, lifeId }
+      }
+      case 'creature-model': {
+        const mind = mindHost(env, owner)
+        if (!mind) throw new Invalid('no model can be given here')
+        if (!inhabited(env)) throw new Refused(409, 'nobody lives here')
+        give(mind, c.model, c.limit)
+        break
       }
       case 'creature-mode': setMode(lifeEnv(env, owner), c.mode); break
       case 'creature-end': return { ok: true, lifeId: endNow(lifeEnv(env, owner), c.confirmName) }
@@ -316,7 +356,7 @@ export function handle(cmd: unknown, env: HelperEnv): Result {
     }
     return { ok: true, ...(note ? { note } : {}), ...(id ? { id } : {}) }
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    return { ok: false, error: err instanceof Error ? err.message : String(err), ...(err instanceof Refused ? { status: err.status } : {}) }
   }
 }
 

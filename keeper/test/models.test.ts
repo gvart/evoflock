@@ -140,10 +140,10 @@ test('a broken file that was never read whole is not written over', () => {
 })
 
 test('normalUrl: every way to write one address is the same address', () => {
-  for (const u of ['http://host:11434', 'http://host:11434/', 'http://host:11434/v1', 'http://host:11434/v1/', ' host:11434 ', 'HTTP://Host:11434/v1//', 'http://host:11434/v1?x=1#y'])
+  for (const u of ['http://host:11434', 'http://host:11434/', 'http://host:11434/v1', 'http://host:11434/v1/', ' host:11434 ', 'HTTP://Host:11434/v1//'])
     assert.equal(normalUrl(u), 'http://host:11434/v1', u)
   assert.equal(normalUrl('https://example.org/api'), 'https://example.org/api/v1')
   assert.equal(normalUrl('https://example.org/api/v1'), 'https://example.org/api/v1')
   assert.equal(normalUrl('[::1]:8000'), 'http://[::1]:8000/v1')
-  for (const u of ['', '   ', 'ftp://host', 'file:///etc/passwd', 'http://', 'http://me:pw@host']) assert.throws(() => normalUrl(u), (e: Error) => !e.message.includes('pw'), u)
+  for (const u of ['', '   ', 'ftp://host', 'file:///etc/passwd', 'http://', 'http://me:pw@host', 'http://host/v1?x=1', 'http://host/#y']) assert.throws(() => normalUrl(u), (e: Error) => !e.message.includes('pw'), u)
 })

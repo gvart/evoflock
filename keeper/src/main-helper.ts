@@ -1,5 +1,5 @@
 import { execFile, execFileSync, spawn } from 'node:child_process'
-import { chmodSync, chownSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chownSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { note } from './note.ts'
 import { dirname, join } from 'node:path'
@@ -11,6 +11,8 @@ import { BARE, containerHost, type Runner } from './container.ts'
 import { pathsOf, readRegistry, type Roots } from './creatures.ts'
 import { makeSteward } from './steward.ts'
 import { boardEnv, ensureToken } from './board-tokens.ts'
+import { writeSecret } from './minds.ts'
+import { MODELS_DIR } from './models.ts'
 import { runGuard } from './guard.ts'
 import { gitAs } from './creature-fs.ts'
 import { abandonBirth, adoptExisting, type LifeOps } from './lifecycle.ts'
@@ -79,15 +81,6 @@ function terminal(cmd: string, args: string[]): LoginProc {
   return { output: () => out, write: (x) => { if (!exited) p.stdin.write(x) }, kill: () => { if (!exited) try { process.kill(-p.pid!, 'SIGKILL') } catch { /* gone */ } }, exited: () => exited }
 }
 
-/** Writes a root-only env file whole. */
-function writeSecretFile(path: string, content: string): void {
-  const tmp = `${path}.tmp`
-  writeFileSync(tmp, content, { mode: 0o600 })
-  chownSync(tmp, 0, 0)
-  chmodSync(tmp, 0o600)
-  renameSync(tmp, path)
-}
-
 // Claude's login lives in /etc/creature.env (root, 0600), which creature.service reads at start.
 // A secret only ever travels in the environment of a process run as the creature: never on a command line, never logged.
 const CREATURE_ENV = '/etc/creature.env'
@@ -96,7 +89,7 @@ const claude = new ClaudeConnect({
   clock: systemNow,
   readEnv: () => { try { return readFileSync(CREATURE_ENV, 'utf8') } catch { return '' } },
   writeEnv: (content) => {
-    writeSecretFile(CREATURE_ENV, content)
+    writeSecret(CREATURE_ENV, content)
     // a running creature takes it at its next start; a wake running now is cut short and recovers
     try { sh('systemctl', ['try-restart', 'creature.service']) } catch (err) { console.error('could not restart the creature:', (err as Error).message) }
   },
@@ -114,8 +107,10 @@ const claude = new ClaudeConnect({
     'script', '-qfec', `stty cols 1000 rows 50; exec ${claudeBin} setup-token`, '/dev/null']),
 })
 
+const RELAY_PORT = Number(process.env.RELAY_PORT ?? 8091)
 const env: HelperEnv = {
   claude,
+  mind: { dir: MODELS_DIR, creature: 1, url: `http://127.0.0.1:${RELAY_PORT}/v1`, readEnv: () => { try { return readFileSync(CREATURE_ENV, 'utf8') } catch { return '' } }, writeEnv: (content) => writeSecret(CREATURE_ENV, content) },
   dataDir, backupDir, creatureHome, clock: systemNow, owner,
   life: { keeperData, livesDir: process.env.LIVES_DIR ?? '/var/lib/creature-lives', ops },
   service: (action) => { execFileSync('systemctl', [action, 'creature.service'], { stdio: 'ignore', timeout: 60_000 }) },
@@ -178,7 +173,7 @@ const containerClaude = (id: number) => {
     clock: systemNow,
     readEnv: () => { try { return readFileSync(p.envFile, 'utf8') } catch { return '' } },
     writeEnv: (content) => {
-      writeSecretFile(p.envFile, content)
+      writeSecret(p.envFile, content)
       // a running creature takes it at its next start
       if (containers.pidOf(id) !== null) { containers.service(id, 'stop'); containers.service(id, 'start') }
     },
@@ -189,7 +184,7 @@ const containerClaude = (id: number) => {
     spawnLogin: () => terminal('script', ['-qfec', `stty cols 1000 rows 50; exec ${RUNTIME} ${oneOff(['-it', IMAGE, 'claude', 'setup-token']).join(' ')}`, '/dev/null']),
   })
 }
-const steward = makeSteward({ roots, host: containers, one: env, clock: systemNow, claude: containerClaude })
+const steward = makeSteward({ roots, host: containers, one: env, clock: systemNow, claude: containerClaude, models: { dir: MODELS_DIR, relayPort: RELAY_PORT } })
 
 const newest = listBackups(backupDir).at(-1)
 let age = Infinity
@@ -210,9 +205,12 @@ steward.abandonBirths()
 try {
   const env = (() => { try { return readFileSync(CREATURE_ENV, 'utf8') } catch { return '' } })()
   const next = boardEnv(env, `http://127.0.0.1:${BOARD_PORT}`, ensureToken(keeperData, 1))
-  if (next !== env) { writeSecretFile(CREATURE_ENV, next); console.log('creature 1 was given the board') }
+  if (next !== env) { writeSecret(CREATURE_ENV, next); console.log('creature 1 was given the board') }
 } catch (err) { console.error('could not give creature 1 the board:', err) }
 for (const c of readRegistry(keeperData)) { try { containers.prepare(c.id) } catch (err) { console.error(`board for creature ${c.id}:`, err) } }
+// each creature with a model of its own has it as it is now; one that was awake when it was given gets it after
+steward.settleMinds(true)
+setInterval(() => steward.settleMinds(), 10_000)
 // its end, when it has one: checked every minute
 setInterval(() => {
   for (const r of steward.lifeCheckAll()) {

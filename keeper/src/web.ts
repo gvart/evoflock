@@ -13,7 +13,10 @@ import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { toEvent, type EventLog, type Event, type Row as EventRow } from './log.ts'
 import { dur, findLeads, relate, saidFrom, spansFrom, type Lead } from './saidvsdid.ts'
-import type { ClaudeCommand, Command, Result } from './helper.ts'
+import type { ClaudeCommand, Command, ModelCommand, Result } from './helper.ts'
+import { checkKey, checkUrl } from './minds.ts'
+import { CLAUDE, type ModelEntry } from './models.ts'
+import { look } from './look.ts'
 import { threadOf } from './thread.ts'
 import { PROVIDERS, type ClaudeStatus } from './claude-auth.ts'
 import { listBackups } from './helper.ts'
@@ -40,7 +43,7 @@ export type WebOptions = {
   brainPath: string
   shotsDir: string
   backupDir?: string
-  send(c: Command | ClaudeCommand): Promise<Result>
+  send(c: Command | ClaudeCommand | ModelCommand): Promise<Result>
   clock?: Now
   publicDir?: string
   /** KEEPER_DATA/sensors.db, read only for the sensors' last sample time. */
@@ -73,6 +76,8 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
   society?: () => unknown
   /** every creature's wildness, for /api/society/wildness */
   wildAll?: () => unknown[]
+  /** a creature's name, for who uses a model */
+  nameOf?: (id: number) => string | null
   /** boards, membership, threads with votes, and the owner's read marks */
   boards?: ReturnType<typeof societyRoutes>
   /** which creature this site is, when it is one of many */
@@ -749,6 +754,36 @@ function makeSite(o: SiteOptions) {
     if (r.claude) claudeSeen = r.claude
     return json(res, 200, { ...claudeView(r.claude ?? null) })
   }
+  // ---- models: a key goes to the helper and never comes back; only the fields named here are passed on
+  const modelView = (m: ModelEntry) => ({ id: m.id, name: m.name, provider: m.provider, modelId: m.modelId, deepId: m.deepId, baseUrl: m.baseUrl, keyEnd: m.keyEnd, contextWindow: m.contextWindow, test: m.test })
+  const ask = (c: Command | ModelCommand): Promise<Result> => o.send(c).catch((err): Result => ({ ok: false, error: (err as Error).message }))
+  const refusal = (res: ServerResponse, r: Result) => json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed' })
+  async function modelsList(res: ServerResponse) {
+    const r = await ask({ do: 'model-list' })
+    if (!r.ok) return refusal(res, r)
+    return json(res, 200, { models: (r.models ?? []).map((m) => ({ ...modelView(m), usedBy: m.usedBy.map((id) => ({ id, name: o.nameOf?.(id) ?? null })) })) })
+  }
+  /** Adds, changes, removes or looks up a model, or gives one to this creature. */
+  async function modelChange(req: IncomingMessage, res: ServerResponse, what: 'add' | 'change' | 'remove' | 'look' | 'give', id = '') {
+    if (req.headers.origin === undefined) return json(res, 403, { ok: false, error: 'cross-origin request refused' })
+    let b: Record<string, unknown> = {}
+    try { if (what !== 'remove') b = obj(await readBody(req)) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+    if (what === 'look') {
+      let url: string, key: string | null
+      try { url = checkUrl(b.baseUrl); key = checkKey(b.key) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+      try { return json(res, 200, { models: await look(url, key) }) } catch (err) { return json(res, 502, { ok: false, error: (err as Error).message }) }
+    }
+    const c: Command | ModelCommand =
+      what === 'add' ? { do: 'model-add', set: b }
+      : what === 'change' ? { do: 'model-change', id, set: b }
+      : what === 'remove' ? { do: 'model-remove', id }
+      : { do: 'creature-model', model: b.model, limit: b.limit }
+    const r = await ask(c)
+    const model = r.model?.id ?? (what === 'give' ? (typeof b.model === 'string' ? b.model.slice(0, 100) : undefined) : id || undefined)
+    try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: c.do, ok: r.ok, ...(model ? { model } : {}), ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
+    if (!r.ok) return refusal(res, r)
+    return json(res, 200, r.model ? modelView(r.model) : { ok: true })
+  }
   // ending a life: its name typed back, a same-origin request, and at most END_MAX tries in END_WINDOW
   const END_MAX = 5
   const END_WINDOW = 15 * 60_000
@@ -815,7 +850,8 @@ function makeSite(o: SiteOptions) {
     try { r = await o.send(c) } catch (err) { r = { ok: false, error: (err as Error).message } }
     try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: c.do, ok: r.ok, ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
     if (r.ok) after?.(r)
-    return json(res, r.ok ? 200 : 409, r)
+    const { status: _s, ...out } = r
+    return json(res, r.ok ? 200 : 409, out)
   }
   function download(res: ServerResponse, id: number) {
     const l = lifeById(id)
@@ -1118,6 +1154,7 @@ function makeSite(o: SiteOptions) {
     const c = obj(body)
     if (typeof c.do !== 'string') return json(res, 400, { ok: false, error: 'command must have a "do"' })
     if (c.do.startsWith('claude-')) return json(res, 400, { ok: false, error: 'Claude is connected through /api/claude' })
+    if (c.do.startsWith('model-') || c.do === 'creature-model') return json(res, 400, { ok: false, error: 'models have routes of their own' })
     if (c.do === 'creature-end') return json(res, 400, { ok: false, error: 'a life is ended through /api/creature/end' })
     const token = cookieOf(req) ?? ''
     const prev = lastSent.get(token)
@@ -1150,6 +1187,8 @@ function makeSite(o: SiteOptions) {
   }
 
   const fed = o.scoped ? undefined : o.federation
+  // one list for the observatory; a host agent keeps none that can be changed from here yet
+  const ownModels = !o.scoped && !o.trusted
   const tries = { pair: [] as number[], accept: [] as number[] }
   async function accept(req: IncomingMessage, res: ServerResponse) {
     tries.accept = tries.accept.filter((t) => t > now() - 10 * 60_000)
@@ -1195,7 +1234,7 @@ function makeSite(o: SiteOptions) {
       } catch { return json(res, 404, { error: 'not found' }) }
     }
 
-    if (method === 'POST' || method === 'PATCH' || method === 'DELETE') {
+    if (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE') {
       const origin = req.headers.origin
       if (origin !== undefined) {
         let same = false
@@ -1216,6 +1255,7 @@ function makeSite(o: SiteOptions) {
       if (path === '/api/creatures' && o.all) return json(res, 200, { creatures: o.all(), ...(fed ? { hosts: fed.fed.hosts() } : {}) })
       if (path === '/api/hosts' && fed) return json(res, 200, { hosts: fed.fed.hosts() })
       if (path === '/api/claude') return json(res, 200, claudeView(await claudeStatus()))
+      if (path === '/api/models' && ownModels) return modelsList(res)
       if (path === '/api/lives') return json(res, 200, { lives: livesView() })
       const lr = /^\/api\/lives\/(\d+)\/(review|download)$/.exec(path)
       if (lr) {
@@ -1308,6 +1348,11 @@ function makeSite(o: SiteOptions) {
     if (method === 'POST' && path === '/api/command') return command(req, res)
     if (method === 'POST' && path === '/api/setup') return setupStep(req, res)
     if (method === 'POST' && path === '/api/creature/end') return endLife(req, res)
+    if (method === 'PUT' && path === '/api/creature/model') return o.trusted ? json(res, 409, { ok: false, error: ELSEWHERE }) : modelChange(req, res, 'give')
+    if (method === 'POST' && path === '/api/models' && ownModels) return modelChange(req, res, 'add')
+    if (method === 'POST' && path === '/api/models/look' && ownModels) return modelChange(req, res, 'look')
+    const mm = /^\/api\/models\/([a-z0-9]{1,40})$/.exec(path)
+    if ((method === 'PATCH' || method === 'DELETE') && mm && ownModels) return modelChange(req, res, method === 'PATCH' ? 'change' : 'remove', mm[1]!)
     const cm = /^\/api\/claude\/(token|check|login|login\/code|disconnect)$/.exec(path)
     if (method === 'POST' && cm) return claudeChange(req, res, cm[1]!)
     if (method === 'POST' && path === '/api/creatures') {
@@ -1315,6 +1360,12 @@ function makeSite(o: SiteOptions) {
       if (!o.trusted && !setupState().setupDone) return json(res, 409, { ok: false, error: 'finish setting up first' })
       let body: Record<string, unknown>
       try { body = obj(await readBody(req)) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+      if (o.trusted || typeof body.host === 'string') {
+        if (body.model !== undefined && body.model !== CLAUDE) return json(res, 409, { ok: false, error: ELSEWHERE })
+        // Claude is what it gets there anyway, and that host may not know the word
+        const { model: _m, limit: _l, ...plain } = body
+        body = plain
+      }
       // which boards it starts on is the observatory's to keep, not the birth's
       let boards: number[] | null = null
       if (o.boards) {
@@ -1563,6 +1614,7 @@ type Site = ReturnType<typeof makeSite>
 const SCOPED = /^\/api\/c\/(\d{1,4})(\/[^?]*)?(\?.*)?$/
 const REMOTE = /^\/api\/c\/(h\d{1,6})(?::|%3[aA])(\d{1,4})(\/[^?]*)?(\?.*)?$/
 const PROXY_MAX = 1_000_000
+const ELSEWHERE = 'that is not possible yet for a creature on another machine'
 
 /** The observatory: creature 1 at /api/..., every creature also at /api/c/:id/..., one login for all. */
 export function startWeb(o: WebOptions): Promise<Web> {
@@ -1637,7 +1689,8 @@ export function startWeb(o: WebOptions): Promise<Web> {
       req.on('error', reject)
     }),
   }) : undefined
-  const root = makeSite({ ...rest, trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, boards })
+  const nameOf = (id: number) => { try { return siteOf(id)?.short().name ?? null } catch { return null } }
+  const root = makeSite({ ...rest, nameOf, trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, boards })
 
   /** A creature of another host: the request goes on to that host as the observatory's own, with no cookie or address. */
   async function proxy(req: IncomingMessage, res: ServerResponse, r: RegExpExecArray) {
@@ -1650,6 +1703,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     }
     if (!root.authed(req)) return fail(401, 'login required')
     if (!fed!.hosts.byId(r[1]!)) return fail(404, 'no such creature')
+    if (method === 'PUT' && r[3] === '/creature/model') return fail(409, ELSEWHERE)
     const chunks: Buffer[] = []
     let size = 0
     for await (const c of req) { size += (c as Buffer).length; if (size > PROXY_MAX) return fail(413, 'too large'); chunks.push(c as Buffer) }

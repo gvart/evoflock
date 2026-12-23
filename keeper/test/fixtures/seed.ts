@@ -105,7 +105,8 @@ export async function makeWorld(opts: { seed?: boolean; brain?: boolean; setting
   const web = await startWeb({
     port: 0, host: '127.0.0.1', passwordHash: hashPassword(PASSWORD), log, brainPath, shotsDir, backupDir,
     clock: () => now.t,
-    send: async (c) => {
+    send: async (cmd) => {
+      const c = cmd as Command | ClaudeCommand
       if (opts.settings && c.do === 'settings-get') return { ok: true, settings: structuredClone(settings.now), timeZone: settings.timeZone, overridden: [...settings.overridden] }
       if (opts.settings && c.do === 'accounts-get') return { ok: true, accounts: views(accounts) }
       sent.push(c); onSend.fn?.(c)

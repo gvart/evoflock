@@ -12,13 +12,17 @@ export type ModelEntry = {
   contextWindow: number | null
   test: { at: number; answered: boolean; tools: boolean; error: string | null } | null
 }
+/** What a creature may use of its model: the shares of Claude's own numbers, or minutes awake a day. */
+export type Limit = { kind: 'usage' } | { kind: 'time'; minutesPerDay: number }
 type Minds = {
-  creatures: Record<string, { model: string; token: string }>
+  creatures: Record<string, { model: string; token: string; limit?: Limit }>
   /** tokens of test runs; they end by themselves in case the helper dies */
   tests: { model: string; token: string; until: number }[]
 }
 
 export const MODELS_DIR = '/etc/creature-models'
+/** Claude as a creature's own login gives it: always there, never saved, and not reached through here. */
+export const CLAUDE = 'claude'
 const TEST_MS = 10 * 60_000
 const modelsFile = (dir: string) => join(dir, 'models.json')
 const mindsFile = (dir: string) => join(dir, 'minds.json')
@@ -39,7 +43,7 @@ function load<T>(file: string, valid: (v: unknown) => v is T, empty: T, writing 
   return (good.get(file) as T | undefined) ?? empty
 }
 function save(dir: string, file: string, v: unknown): void {
-  mkdirSync(dir, { recursive: true })
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
   const tmp = `${file}.${randomBytes(6).toString('hex')}.tmp`
   try {
     writeFileSync(tmp, JSON.stringify(v, null, 2) + '\n', { mode: 0o640, flag: 'wx' })
@@ -64,7 +68,7 @@ function clean(v: unknown): ModelEntry[] {
 }
 const models = (dir: string, writing = false) => load(modelsFile(dir), Array.isArray as (v: unknown) => v is unknown[], [], writing).flatMap(clean)
 const minds = (dir: string, writing = false) => load(mindsFile(dir), isMinds, { creatures: {}, tests: [] }, writing)
-const mustExist = (dir: string, id: string) => { if (!models(dir).some((m) => m.id === id)) throw new Error('no such model') }
+const mustExist = (dir: string, id: string) => { if (id !== CLAUDE && !models(dir).some((m) => m.id === id)) throw new Error('no such model') }
 const newToken = () => randomBytes(32).toString('hex')
 
 export const readModels = (dir: string): ModelEntry[] => models(dir)
@@ -84,12 +88,12 @@ export function removeModel(dir: string, id: string): void {
 }
 
 /** Gives a creature a model. Its token is made the first time and stays, so a change needs no restart. */
-export function assign(dir: string, creature: number, modelId: string): { token: string } {
+export function assign(dir: string, creature: number, modelId: string, limit?: Limit): { token: string } {
   if (!Number.isInteger(creature) || creature < 1) throw new Error('no such creature')
   mustExist(dir, modelId)
   const all = minds(dir, true)
   const token = all.creatures[creature]?.token ?? newToken()
-  save(dir, mindsFile(dir), { ...all, creatures: { ...all.creatures, [creature]: { model: modelId, token } } })
+  save(dir, mindsFile(dir), { ...all, creatures: { ...all.creatures, [creature]: { model: modelId, token, limit } } })
   return { token }
 }
 
@@ -101,6 +105,8 @@ export function unassign(dir: string, creature: number): void {
 }
 
 export const assignmentOf = (dir: string, creature: number): string | null => minds(dir).creatures[creature]?.model ?? null
+/** The same with its token and limit. */
+export const givenTo = (dir: string, creature: number): { model: string; token: string; limit?: Limit } | null => minds(dir).creatures[creature] ?? null
 
 const digest = (s: string) => createHash('sha256').update(s).digest()
 /** Who a token belongs to and the model it may use; creature 0 is a test run. */
@@ -132,6 +138,14 @@ export const keyReader = (dir: string) => (id: string): string | null => {
   return Object.hasOwn(all, id) ? str(all[id]) : null
 }
 
+/** Keeps a model's key, or removes it. */
+export function saveKey(dir: string, id: string, key: string | null): void {
+  const file = join(dir, 'keys.json')
+  const { [id]: old, ...rest } = load(file, isObject, {}, true)
+  if (key !== null) save(dir, file, { ...rest, [id]: key })
+  else if (old !== undefined) save(dir, file, rest)
+}
+
 /** One way to write a server's address: ends in /v1, no trailing slash. */
 export function normalUrl(raw: string): string {
   const s = raw.trim()
@@ -140,6 +154,7 @@ export function normalUrl(raw: string): string {
   if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('the address must start with http:// or https://')
   // the address is shown on the page; a password in it would be too
   if (u.username || u.password) throw new Error('the address cannot hold a user name or password')
+  if (/[?#]/.test(s)) throw new Error('the address cannot have a ? or # part')
   const path = u.pathname.replace(/\/+$/, '')
   return u.origin + (path.endsWith('/v1') ? path : `${path}/v1`)
 }

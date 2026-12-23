@@ -32,8 +32,10 @@ export type LifeEnv = {
   clock: () => number; owner: Owner; ops: LifeOps
   /** where setup.json is, when it is not keeperData: a creature in a container has keeper data of its own */
   setupData?: string
+  /** its model: given just before its first start, taken away when it died */
+  mind?: { born(n: NewLife): void; died(): void }
 }
-export type NewLife = { lifespanDays: number | null; mode: 'alone' | 'with'; firstMessage?: string; lastNoteFrom?: number }
+export type NewLife = { model?: string; limit?: unknown; lifespanDays: number | null; mode: 'alone' | 'with'; firstMessage?: string; lastNoteFrom?: number }
 export type Birth = { state: 'preparing' | 'failed'; lifeId: number; error?: string }
 
 const DAY = 86_400_000
@@ -89,17 +91,20 @@ export function chosenName(brain: string): string | null {
 }
 
 export function checkNewLife(v: Record<string, unknown>): NewLife {
-  const extra = Object.keys(v).filter((k) => !['do', 'lifespanDays', 'mode', 'firstMessage', 'lastNoteFrom'].includes(k))
+  const extra = Object.keys(v).filter((k) => !['do', 'lifespanDays', 'mode', 'firstMessage', 'lastNoteFrom', 'model', 'limit'].includes(k))
   if (extra.length) throw new Invalid(`unexpected fields: ${extra.join(', ')}`)
   const d = v.lifespanDays
   if (d !== null && !(typeof d === 'number' && Number.isInteger(d) && d >= 1 && d <= 36500)) throw new Invalid('lifespanDays must be a whole number of days from 1 to 36500, or null for no end')
   if (v.mode !== 'alone' && v.mode !== 'with') throw new Invalid('mode must be alone or with')
   if (v.firstMessage !== undefined && (typeof v.firstMessage !== 'string' || v.firstMessage.length > 4000)) throw new Invalid('firstMessage must be up to 4000 characters')
   if (v.lastNoteFrom !== undefined && !(typeof v.lastNoteFrom === 'number' && Number.isInteger(v.lastNoteFrom))) throw new Invalid('lastNoteFrom must be a life id')
+  if (v.model !== undefined && typeof v.model !== 'string') throw new Invalid('model must be the id of a model')
+  if (v.limit !== undefined && v.model === undefined) throw new Invalid('a limit needs a model')
   return {
     lifespanDays: d as number | null, mode: v.mode,
     ...(typeof v.firstMessage === 'string' && v.firstMessage.trim() ? { firstMessage: v.firstMessage } : {}),
     ...(typeof v.lastNoteFrom === 'number' ? { lastNoteFrom: v.lastNoteFrom } : {}),
+    ...(v.model !== undefined ? { model: v.model, limit: v.limit } : {}),
   }
 }
 
@@ -153,6 +158,7 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     await ops.freshEngine(join(e.creatureHome, 'engine'))
     ops.forgetJournal()
 
+    e.mind?.born(n)
     const lives = readLives(e.keeperData)
     const note = n.lastNoteFrom !== undefined ? lives.find((l) => l.lifeId === n.lastNoteFrom)?.lastWords ?? null : null
     const bornAt = e.clock()
@@ -163,8 +169,14 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     rmSync(birthFile(e), { force: true })
     ops.enableStart()
   } catch (err) {
+    if (!readLives(e.keeperData).some((l) => l.diedAt === null)) loseMind(e)
     writeFileSync(birthFile(e), JSON.stringify({ state: 'failed', lifeId, error: err instanceof Error ? err.message : String(err) } satisfies Birth))
   }
+}
+
+// a birth or a death goes on without it; the helper's next start clears what is left
+function loseMind(e: LifeEnv): void {
+  try { e.mind?.died() } catch (err) { console.error('its model could not be taken away:', (err as Error).message) }
 }
 
 function move(from: string, to: string): void {
@@ -229,6 +241,7 @@ export function checkDeath(e: LifeEnv): 'died' | 'alive' | 'none' {
   writeFileSync(join(dest, 'life-entry.json'), JSON.stringify(entry, null, 2) + '\n')
   readOnly(dest)
   e.ops.lockDown(dest)
+  loseMind(e)
   writeLives(e, [...lives.filter((l) => l.lifeId !== life.lifeId), entry].sort((a, b) => a.lifeId - b.lifeId))
   rmSync(endingFile(e), { force: true })
   return 'died'
