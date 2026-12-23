@@ -1,0 +1,31 @@
+engine/src/adapter/pi-extension.ts
+  s_4b96431d52a7fa::t_dd5162acdc7fdb 1-15
+engine/src/adapter/pi.ts
+  s_4b96431d52a7fa::t_757c43a0ae237f 1-239
+engine/src/webtools.ts
+  s_4b96431d52a7fa::t_cd3aae683fa505 1-167
+engine/test/fixtures/fake-openai.mjs
+  s_4b96431d52a7fa::t_a16af1b1c7befb 33-37
+engine/test/fixtures/fake-pi.mjs
+  s_4b96431d52a7fa::t_4ac4475b37daa2 1-40
+engine/test/pi-adapter.test.ts
+  s_4b96431d52a7fa::t_571ee676ae7269 1-356
+engine/test/webtools.test.ts
+  s_4b96431d52a7fa::t_a98a4aee2a6bce 1-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "6495b43430091f4424513fabf46206d6f5d156cd",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
