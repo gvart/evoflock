@@ -1,0 +1,19 @@
+docs/superpowers/specs/2026-12-23-models-design.md
+  s_4b96431d52a7fa::t_439b9dadbb2780 3,52,54-57,59-62,65,107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "b0e1bab3c1a71662dc31f3c3fbf64238d8a2653b",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
