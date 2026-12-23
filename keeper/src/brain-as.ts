@@ -9,9 +9,23 @@ import { Invalid } from './settings.ts'
  *  process of its own beside the helper, for a time that fits its size. */
 /** Somebody has it open, so it could not be made one file. */
 export class StillOpen extends Invalid {}
+/** An end came, and what else was done with the brain gave way to it. */
+export class GaveWay extends Invalid {}
+const ends = new Map<string, { waiting: number; stop: AbortController }>()
+const endsOf = (brain: string) => { let e = ends.get(brain); if (!e) ends.set(brain, e = { waiting: 0, stop: new AbortController() }); return e }
+/** Aborted while an end of this brain's life waits or runs. */
+export const endSignal = (brain: string): AbortSignal => endsOf(brain).stop.signal
+/** Runs an end. The copy or check of this brain that runs is stopped, and until the end is over no other one begins. */
+export async function ending<T>(brain: string, end: () => Promise<T>): Promise<T> {
+  const e = endsOf(brain)
+  e.waiting++
+  e.stop.abort(new GaveWay('its life is being ended'))
+  try { return await end() } finally { if (--e.waiting === 0) ends.delete(brain) }
+}
 const NOT_WHOLE = 'the copy failed its integrity check', TOO_LARGE = 'what came of brain.db is too large'
-/** `ms`, and as long as a slow disk needs for a file of this size (4 MB a second), at most 2 hours. */
-export const timeFor = (size: number, ms: number): number => Math.min(ms + Math.ceil(size / 4000), 2 * 3_600_000)
+/** `ms`, and as long as a slow disk needs for a file of this size (4 MB a second), at most 2 hours or `most`. */
+export const timeFor = (size: number, ms: number, most = 2 * 3_600_000): number => Math.min(ms + Math.ceil(size / 4000), most)
+const CLOSE_MS = 5 * 60_000 // an end waits for this one
 
 // The copy lies beside the brain, where the creature may write; it is unlinked before it is sent.
 const SCRIPT = `
@@ -70,7 +84,10 @@ async function ask(owner: Owner, brain: string, op: 'name' | 'copy' | 'check' | 
   if (op !== 'check' && brainState(brain) === 'missing') throw new Invalid('brain.db does not exist')
   // what it takes on the disk: the size of a file can be any number
   const size = o.from === undefined ? [brain, `${brain}-wal`].reduce((n, f) => n + (lstatSync(f, { throwIfNoEntry: false })?.blocks ?? 0) * 512, 0) : fstatSync(o.from).size
-  const signal = AbortSignal.timeout(op === 'name' ? ms : timeFor(size, ms))
+  const end = op === 'copy' || op === 'check' ? endSignal(brain) : null
+  end?.throwIfAborted()
+  const late = AbortSignal.timeout(op === 'name' ? ms : timeFor(size, ms, op === 'close' ? CLOSE_MS : undefined))
+  const signal = end ? AbortSignal.any([late, end]) : late
   // only SIGKILL ends a process that the creature has paused
   const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '-e', SCRIPT, op, brain], {
     uid: owner.uid, gid: owner.gid, cwd: '/', env: { PATH: '/usr/local/bin:/usr/bin:/bin' }, stdio: [o.from ?? 'ignore', 'pipe', 'pipe'], signal, killSignal: 'SIGKILL',
@@ -97,6 +114,7 @@ async function ask(owner: Owner, brain: string, op: 'name' | 'copy' | 'check' | 
     p.kill('SIGKILL')
     if (op !== 'name') for (const f of ['-copy', '-copy-journal']) try { rmSync(brain + f, { force: true }) } catch { /* not a file: not ours */ }
     if (o.to !== undefined) rmSync(o.to, { force: true })
+    end?.throwIfAborted()
     if (large) throw new Invalid(TOO_LARGE)
     if (signal.aborted) throw new Invalid('its brain did not answer in time')
     if (/database is locked/.test((err as Error).message)) throw new StillOpen('its brain is still open somewhere')

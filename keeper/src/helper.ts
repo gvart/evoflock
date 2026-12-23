@@ -4,10 +4,10 @@ import { createServer, type Server } from 'node:net'
 import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { utcStamp } from './clock.ts'
-import { brainState, checkCopy, copyBrain, timeFor } from './brain-as.ts'
-import { gitAs, readAs, removeAs, resolveOwner, writeAs, type Owner } from './creature-fs.ts'
+import { brainState, checkCopy, copyBrain, endSignal, GaveWay, timeFor } from './brain-as.ts'
+import { gitAs, readAs, removeAs, resolveOwner, writeAs, writeLongAs, type Owner } from './creature-fs.ts'
 import { applyPatch, checkPatch, effectiveWith, Invalid, plainReason, type Patch, type Settings } from './settings.ts'
-import { birth, checkDeath, checkNewLife, endNow, move, setMode, startBirth, talkRefusal, type LifeEnv, type LifeOps, type NewLife } from './lifecycle.ts'
+import { birth, checkDeath, checkNewLife, endNow, isOver, move, OVER, setMode, startBirth, talkRefusal, type LifeEnv, type LifeOps, type NewLife } from './lifecycle.ts'
 import { checkProject, checkRel, homeAs, MAX_FILE, type ProjectInfo, type TreeEntry } from './home-files.ts'
 import { checkGive, deliver, forget, give, Refused, thinksWith, waits, type MindHost, type MindLink, type ThinksWith } from './minds.ts'
 import { CLAUDE, givenTo, isZone, type Limit, type ModelEntry } from './models.ts'
@@ -149,12 +149,12 @@ async function restore(env: HelperEnv, owner: Owner, name: string): Promise<stri
     if (state === 'file') {
       const keep = join(env.backupDir, `before-restore-${utcStamp(env.clock())}.db`)
       // what does not answer is kept as it is
-      try { await copyBrain(owner, brain, keep) } catch { move(brain, keep); moved = keep }
+      try { await copyBrain(owner, brain, keep) } catch (err) { if (err instanceof GaveWay) throw err; move(brain, keep); moved = keep }
       const olds = readdirSync(env.backupDir).filter((f) => /^before-restore-.*\.db$/.test(f)).sort().slice(0, -KEEP_BEFORE_RESTORE)
       for (const old of olds) rmSync(join(env.backupDir, old), { force: true })
     }
     const fd = openSync(source, 'r')
-    try { writeAs(owner, env.dataDir, brain, fd, undefined, timeFor(fstatSync(fd).size, RESTORE_MS)) } catch (err) { if (moved) move(moved, brain); throw err } finally { closeSync(fd) }
+    try { await writeLongAs(owner, env.dataDir, brain, fd, timeFor(fstatSync(fd).size, RESTORE_MS), endSignal(brain)) } catch (err) { if (moved) move(moved, brain); throw err } finally { closeSync(fd) }
     removeAs(owner, env.dataDir, brain + '-wal')
     removeAs(owner, env.dataDir, brain + '-shm')
     // what it was given last, not what it had when the backup was made
@@ -310,6 +310,7 @@ export async function handle(cmd: unknown, env: HelperEnv): Promise<Result> {
   let id: string | undefined
   try {
     const owner = env.owner ?? resolveOwner(env.dataDir)
+    if ((c.do === 'backup' || c.do === 'restore') && env.life && isOver({ ...env, ...env.life })) throw new Invalid(OVER)
     switch (c.do) {
       case 'pause': put(owner, join(control, 'pause'), ''); break
       case 'resume': removeAs(owner, env.dataDir, join(control, 'pause')); break

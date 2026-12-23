@@ -229,3 +229,58 @@ test('the name a creature chose last stays with its life, in a container or not:
     }
   }
 }))
+
+for (const how of ['by hand', 'by itself'] as const) test(`an end ${how} does not wait for a backup that never ends, nor for those behind it`, () => quietly(async () => {
+  const w = world()
+  await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: how === 'by hand' ? null : 1, mode: 'with' })
+  await helper.lastBirth
+  const p = pathsOf(w.roots, 2)
+  badBrain(p.data, 'a brain')
+  const done = pauser('copy', join(p.data, 'brain.db'))
+  try {
+    const slow = [w.s.handle({ do: 'backup', creature: 2 }), w.s.handle({ do: 'backup', creature: 2 })]
+    // the one that runs is paused by now
+    await new Promise((r) => setTimeout(r, 1500))
+    if (how === 'by itself') w.now.t += 2 * 86_400_000
+    const from = Date.now()
+    const end = how === 'by hand' ? w.s.handle({ do: 'creature-end', creature: 2, confirmName: 'Moss' }) : w.s.lifeCheckAll().then((all) => all.find((r) => r.creature === 2)!)
+    slow.push(w.s.handle({ do: 'backup', creature: 2 }))
+    assert.equal((await end).ok, true)
+    assert.ok(Date.now() - from < 15_000, `${Date.now() - from} ms`)
+    assert.notEqual(readLives(p.keeper)[0]!.diedAt, null)
+    assert.equal(readLives(p.keeper)[0]!.lost, undefined)
+    for (const r of await Promise.all(slow)) { assert.equal(r.ok, false); assert.match(r.error!, /its life is/) }
+  } finally { done() }
+}))
+
+test('a brain that is written back for a long time holds up nobody else, and an end stops it', () => quietly(async () => {
+  const w = world()
+  for (const runtime of ['bare', 'container']) { await w.s.handle({ do: 'creature-new', runtime, lifespanDays: null, mode: 'with' }); await helper.lastBirth }
+  badBrain(w.one.dataDir, 'a brain')
+  const brain = join(w.one.dataDir, 'brain.db')
+  assert.equal((await w.s.handle({ do: 'backup' })).ok, true)
+  const done = pauser('write', brain)
+  try {
+    const slow = w.s.handle({ do: 'restore', name: helper.listBackups(w.one.backupDir)[0]! })
+    let longest = 0
+    for (const from = Date.now(); Date.now() - from < 5000;) { const b = Date.now(); await new Promise((r) => setTimeout(r, 50)); longest = Math.max(longest, Date.now() - b) }
+    assert.ok(longest < 2000, `${longest} ms`)
+    assert.equal((await w.s.handle({ do: 'creature-end', confirmName: 'Moss' })).ok, true)
+    assert.equal((await slow).ok, false)
+    assert.equal(readLives(w.one.life!.keeperData)[0]!.lost, undefined, 'its brain is where it was')
+  } finally { done() }
+}))
+
+test('while an end waits, nothing is told to it, saved of it or given back to it', () => quietly(async () => {
+  const w = world()
+  await w.s.handle({ do: 'creature-new', lifespanDays: null, mode: 'with' })
+  await helper.lastBirth
+  badBrain(w.one.dataDir, 'a brain')
+  assert.equal((await w.s.handle({ do: 'backup' })).ok, true)
+  writeFileSync(join(w.one.life!.keeperData, 'ending.json'), JSON.stringify({ lifeId: 1, at: T }))
+  for (const cmd of [{ do: 'message', text: 'hi' }, { do: 'restore', name: helper.listBackups(w.one.backupDir)[0]! }, { do: 'backup' }]) {
+    const r = await w.s.handle(cmd)
+    assert.equal(r.ok, false, cmd.do); assert.match(r.error!, /its life is over/)
+  }
+  assert.equal(existsSync(join(w.one.dataDir, 'control', 'inbox')), false)
+}))

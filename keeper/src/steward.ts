@@ -7,7 +7,8 @@ import { addCreature, pathsOf, readRegistry, removeCreature, type Roots } from '
 import type { ContainerHost } from './container.ts'
 import type { ClaudeConnect } from './claude-auth.ts'
 import type { Owner } from './creature-fs.ts'
-import { abandonBirth, readBirth } from './lifecycle.ts'
+import { abandonBirth, isOver, readBirth } from './lifecycle.ts'
+import { ending, endSignal } from './brain-as.ts'
 import { addModel, changeModel, checkGive, checkKey, checkModelId, deleteModel, deliver, finish, forget, KEY_NO, known, LIST_AWAY, NO_PROGRAM, OLD_ENGINE, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
 import { BASE, brokenModels, CLAUDE, givens, givenTo, isPaid, isZone, keyOf, keyReader, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, sizesOf, tempToken, type ModelEntry } from './models.ts'
 import { KeyRefused, servedWindow } from './look.ts'
@@ -96,8 +97,14 @@ export function makeSteward(o: StewardOptions) {
     turns.set(id, r.catch(() => {}))
     return r
   }
-  const run = (id: number, cmd: Record<string, unknown>, env: HelperEnv): Promise<Result> =>
-    (IN_TURN.has(cmd?.do) ? inTurn(id, () => handle(cmd, env)) : handle(cmd, env))
+  function run(id: number, cmd: Record<string, unknown>, env: HelperEnv): Promise<Result> {
+    if (!IN_TURN.has(cmd?.do)) return handle(cmd, env)
+    const brain = join(env.dataDir, 'brain.db'), turn = () => inTurn(id, () => handle(cmd, env))
+    if ((cmd.do === 'backup' || cmd.do === 'restore') && endSignal(brain).aborted) return Promise.resolve(failed(cmd.do, endSignal(brain).reason))
+    // a creature can make its brain so that a copy of it takes hours: its end does not wait for that
+    const ends = cmd.do === 'creature-end' || (cmd.do === 'life-check' && env.life !== undefined && isOver({ ...env, ...env.life }))
+    return ends ? ending(brain, turn) : turn()
+  }
 
   const ids = () => [1, ...readRegistry(o.roots.keeperData).map((c) => c.id)]
   const mindFor = (id: number) => { const env = envFor(id); return env?.mind ? { env, mind: mindHost(env, env.owner ?? resolveOwner(env.dataDir))! } : null }

@@ -71,17 +71,32 @@ export function currentLife(e: LifeEnv): { lifeId: number; bornAt: number; lifes
   } catch { return null }
 }
 
-function ended(e: LifeEnv): { at: number; lastWords: string | null } | null {
+function ended(e: Ending): { at: number; lastWords: string | null } | null {
   try { return JSON.parse(readPlain(join(e.dataDir, 'ended.json'))) } catch { return null }
 }
 // after a death cut short, ended.json may already be in the archive
-function readEndedIn(e: LifeEnv, l: LifeEntry): { at: number; lastWords: string | null } | null {
+function readEndedIn(e: Ending, l: LifeEntry): { at: number; lastWords: string | null } | null {
   if (!existsSync(e.livesDir)) return null
   for (const d of readdirSync(e.livesDir).filter((d) => d.startsWith(`${l.lifeId}-`))) {
     try { return JSON.parse(readPlain(join(e.livesDir, d, 'ended.json'))) } catch { /* not there */ }
   }
   return null
 }
+
+type Ending = Pick<LifeEnv, 'dataDir' | 'keeperData' | 'livesDir' | 'clock'>
+/** How this life ended, once it is over: from then on its end is being finished, which can take several checks. Null before. */
+export function overNow(e: Ending, life: LifeEntry): { byHand: boolean; end: { at: number; lastWords: string | null } | null } | null {
+  const now = e.clock(), byHand = readEnding(e, life.lifeId)
+  const end = byHand ? { at: byHand.at, lastWords: null } : ended(e) ?? readEndedIn(e, life)
+  if (!byHand && (life.diesAt === null || now < life.diesAt || (!end && now < life.diesAt + DEATH_GRACE))) return null
+  return { byHand: !!byHand, end }
+}
+/** Whether the life of whoever is here is over, and only its end is not finished. */
+export function isOver(e: Ending): boolean {
+  const life = readLives(e.keeperData).find((l) => l.diedAt === null)
+  return life !== undefined && overNow(e, life) !== null
+}
+export const OVER = 'its life is over; its end is being finished'
 
 export function checkNewLife(v: Record<string, unknown>): NewLife {
   const extra = Object.keys(v).filter((k) => !['do', 'lifespanDays', 'mode', 'firstMessage', 'lastNoteFrom', 'model', 'limit'].includes(k))
@@ -226,9 +241,9 @@ export async function checkDeath(e: LifeEnv): Promise<'died' | 'alive' | 'none'>
   const life = lives.find((l) => l.diedAt === null)
   if (!life) return 'none'
   const now = e.clock()
-  const byHand = readEnding(e, life.lifeId)
-  const end = byHand ? { at: byHand.at, lastWords: null } : ended(e) ?? readEndedIn(e, life)
-  if (!byHand && (life.diesAt === null || now < life.diesAt || (!end && now < life.diesAt + DEATH_GRACE))) { await lastName(e, life); return 'alive' }
+  const over = overNow(e, life)
+  if (!over) { await lastName(e, life); return 'alive' }
+  const { byHand, end } = over
   if (!waiting.has(waitingFor(e, life.lifeId))) e.ops.note(byHand ? `its life was ended by you (life ${life.lifeId}); it is archived` : `its life is over (life ${life.lifeId}); it is archived`)
   e.ops.stop()
   e.ops.disable()
@@ -287,8 +302,8 @@ const waitingFor = (e: LifeEnv, lifeId: number) => `${lifeId} ${e.keeperData}`
 const isThere = (p: string) => lstatSync(p, { throwIfNoEntry: false }) !== undefined
 
 const ENDED_BY_YOU = 'ended by you'
-const endingFile = (e: LifeEnv) => join(e.keeperData, 'ending.json')
-function readEnding(e: LifeEnv, lifeId: number): { at: number } | null {
+const endingFile = (e: Ending) => join(e.keeperData, 'ending.json')
+function readEnding(e: Ending, lifeId: number): { at: number } | null {
   try {
     const v = JSON.parse(readFileSync(endingFile(e), 'utf8'))
     return v && v.lifeId === lifeId && typeof v.at === 'number' ? { at: v.at } : null
@@ -317,8 +332,9 @@ export function setMode(e: LifeEnv, mode: 'alone' | 'with'): void {
   writeLives(e, readLives(e.keeperData).map((l) => (l.lifeId === life.lifeId ? { ...l, mode } : l)))
 }
 
-/** Talk is closed when it lives on its own, and when nobody lives here. */
+/** Talk is closed when it lives on its own, when its life is over, and when nobody lives here. */
 export function talkRefusal(e: LifeEnv): string | null {
+  if (isOver(e)) return OVER
   if (!existsSync(lifeFile(e))) return existsSync(join(e.dataDir, 'brain.db')) ? null : 'nobody lives here'
   const life = currentLife(e)
   return life?.mode === 'alone' ? 'it is living on its own; Talk is closed' : null
