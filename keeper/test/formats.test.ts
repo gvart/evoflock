@@ -51,7 +51,7 @@ test('chat: what a wake sends back of its last answer goes on as it was', () => 
 })
 
 test('chat: openrouter gets the saved price as a maximum, another server gets nothing of it', () => {
-  assert.deepEqual(sent({ model: 'a', messages: text() }).provider, { max_price: { prompt: 2, completion: 10, request: 0, image: 0 }, require_parameters: true })
+  assert.deepEqual(sent({ model: 'a', messages: text() }).provider, { max_price: { prompt: 2, completion: 10, request: 0 }, require_parameters: true })
   assert.equal(sent({ model: 'a', messages: text() }, 1, { provider: 'local' }).provider, undefined)
   const each = chat.check(Buffer.from('{"model":"a","messages":[]}'), () => ({ money: true, provider: 'openrouter', price: { ...PRICE, call: 0.03 } }))
   assert.equal(JSON.parse(each.send(1).toString()).provider.max_price.request, 0.03, 'a price for each call too')

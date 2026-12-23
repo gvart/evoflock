@@ -155,7 +155,7 @@ test('the model for deep thinking is counted at its own price', async (t) => {
   const w = await tillWorld(t, [hi()], { money: { deepPrice: deep }, entry: { deepId: 'z/deep' } })
   assert.equal((await w.call({ model: 'z/deep' })).status, 200)
   assert.equal(w.day(), cost(deep, { prompt: 1000, cached: 0, write: 0, output: 100 }))
-  assert.deepEqual(w.calls()[0]!.body.provider.max_price, { prompt: 4, completion: 20, request: 0, image: 0 })
+  assert.deepEqual(w.calls()[0]!.body.provider.max_price, { prompt: 4, completion: 20, request: 0 })
 })
 
 test('the creature leaves early: the answer is read to its end, and its real cost counts', async (t) => {
@@ -526,7 +526,7 @@ test('an image, a hosted search tool, :online, service_tier, a second model or p
 test('openrouter gets the saved price as a hard maximum', async (t) => {
   const w = await tillWorld(t, [hi()])
   await w.call({ provider: { max_price: { prompt: 99 } } })
-  assert.deepEqual(w.calls()[0]!.body.provider, { max_price: { prompt: 2, completion: 10, request: 0, image: 0 }, require_parameters: true })
+  assert.deepEqual(w.calls()[0]!.body.provider, { max_price: { prompt: 2, completion: 10, request: 0 }, require_parameters: true })
 })
 
 test('two broken answers in a row: ten minutes of 402 with a true sentence, and then it is tried again', async (t) => {

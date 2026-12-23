@@ -231,8 +231,9 @@ function chatPaid(v: Record<string, unknown>, provider: Provider, price: Price):
   if (typeof body.reasoning_effort !== 'string') delete body.reasoning_effort
   body.stream = body.stream === true
   if (body.stream) body.stream_options = { include_usage: true }
-  // no image is ever sent. It has no maximum for writing into the cache
-  if (provider === 'openrouter') body.provider = { max_price: { prompt: price.input, completion: price.output, request: price.call ?? 0, image: 0 }, require_parameters: true }
+  // it has no maximum for writing into the cache. None is set for images: no image is ever sent, and a maximum of 0 rules out
+  // every model that has a price for them
+  if (provider === 'openrouter') body.provider = { max_price: { prompt: price.input, completion: price.output, request: price.call ?? 0 }, require_parameters: true }
   const { messages, ...rest } = body
   const text = (x: unknown) => written(x, noHour)
   const items = (messages as Record<string, unknown>[]).map((m) => ({ hash: hash(text(plain(m))), bytes: size(text(m)) }))
