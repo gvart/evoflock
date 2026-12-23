@@ -21,7 +21,7 @@ export function localWeb(o: { keeperData: string; creatureData: string; socketPa
       const fail = (error: string) => { socket.destroy(); resolve({ ok: false, error }) }
       socket.setEncoding('utf8')
       // connecting Claude waits on setup-token and a call to Claude: longer than the helper waits for it
-      socket.setTimeout(c.do === 'model-test' ? 240_000 : c.do.startsWith('claude-') ? 130_000 : 70_000, () => fail('the helper did not answer'))
+      socket.setTimeout(c.do === 'backup' || c.do === 'restore' ? 0 : c.do === 'model-test' ? 240_000 : c.do.startsWith('claude-') ? 130_000 : 70_000, () => fail('the helper did not answer'))
       socket.on('error', (err) => fail(`cannot reach the helper: ${err.message}`))
       socket.on('connect', () => socket.write(JSON.stringify(creature === undefined ? c : { ...c, creature }) + '\n'))
       socket.on('data', (chunk: string) => { buf += chunk })

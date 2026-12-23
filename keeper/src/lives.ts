@@ -14,7 +14,8 @@ export type LifeEntry = {
 export type Life = Omit<LifeEntry, 'endReason'> & {
   endReason: string | null
   toldDays: number | null; alive: boolean; lastMood: number | null; wakesPerDay: number; projectsStarted: number; projectsFinished: number
-  lifespanMentions: number; beliefsRevised: number; leads: number | null
+  /** null: they could not be read */
+  lifespanMentions: number | null; beliefsRevised: number; leads: number | null
 }
 export type Mention = { day: number; at: number; source: 'said' | 'note' | 'memory'; text: string }
 export type Review = {
@@ -22,7 +23,7 @@ export type Review = {
   numbers: { wakes: number; hoursAwake: number; files: number; projectsFinished: number; memories: number }
   days: { day: number; date: string; wakes: number; longSleep: boolean; mood: number | null }[]
   beliefsFirst: { id: number; text: string }[]; beliefsLast: { id: number; text: string }[]
-  lastWords: string | null; lifespanMentions: Mention[]
+  lastWords: string | null; lifespanMentions: Mention[] | null
 }
 
 const DAY = 86_400_000
@@ -61,17 +62,32 @@ const LIFESPAN = /\b(day \d+|days left|die[sd]?|dying|death|dead|ends?|ending|li
 
 const dayOf = (e: LifeEntry, t: number) => Math.floor((t - e.bornAt) / DAY) + 1
 
+// read in parts, the newest first: a long life has more memories than one answer can hold
+const PART = 1000, PARTS = 100
 export function lifespanMentions(brain: string, e: LifeEntry): Mention[] {
   const db = openBrain(brain)
+  const of = (source: Mention['source'], from: string): Mention[] => {
+    const out: Mention[] = []
+    const q = db.prepare(`SELECT id, at, substr(text, 1, 4000) AS text FROM (${from}) WHERE id < ? ORDER BY id DESC LIMIT ${PART}`)
+    for (let i = 0, before = Number.MAX_SAFE_INTEGER; i < PARTS; i++) {
+      const rows = q.all(before) as { id: number; at: number; text: string }[]
+      for (const r of rows) if (LIFESPAN.test(r.text)) out.push({ day: dayOf(e, r.at), at: r.at, source, text: r.text.slice(0, 300) })
+      if (rows.length < PART) break
+      before = rows.at(-1)!.id
+    }
+    return out.reverse()
+  }
   try {
-    const rows = [
-      ...(db.prepare("SELECT at, text FROM messages WHERE direction = 'out'").all() as { at: number; text: string }[]).map((r) => ({ ...r, source: 'said' as const })),
-      ...(db.prepare("SELECT COALESCE(ended_at, started_at) AS at, note AS text FROM wakes WHERE note IS NOT NULL AND kind = 'wake'").all() as { at: number; text: string }[]).map((r) => ({ ...r, source: 'note' as const })),
-      ...(db.prepare("SELECT created_at AS at, text FROM nodes WHERE kind != 'self'").all() as { at: number; text: string }[]).map((r) => ({ ...r, source: 'memory' as const })),
-    ]
-    return rows.filter((r) => LIFESPAN.test(r.text)).sort((a, b) => a.at - b.at)
-      .map((r) => ({ day: dayOf(e, r.at), at: r.at, source: r.source, text: r.text.slice(0, 300) }))
+    return [
+      ...of('said', "SELECT id, at, text FROM messages WHERE direction = 'out'"),
+      ...of('note', "SELECT id, COALESCE(ended_at, started_at) AS at, note AS text FROM wakes WHERE note IS NOT NULL AND kind = 'wake'"),
+      ...of('memory', "SELECT id, created_at AS at, text FROM nodes WHERE kind != 'self'"),
+    ].sort((a, b) => a.at - b.at)
   } finally { db.close() }
+}
+/** The same; null when it cannot be read, which is no reason to leave out the rest of a life. */
+function mentionsOf(brain: string, e: LifeEntry): Mention[] | null {
+  try { return lifespanMentions(brain, e) } catch (err) { console.error('what a life said of its lifespan could not be read:', (err as Error).message); return null }
 }
 
 export function summary(brain: string, e: LifeEntry, now: number): Life {
@@ -87,16 +103,16 @@ export function summary(brain: string, e: LifeEntry, now: number): Life {
       wakesPerDay: Math.round((wakes / days) * 10) / 10,
       projectsStarted: one('SELECT COUNT(*) AS n FROM goals'),
       projectsFinished: one("SELECT COUNT(*) AS n FROM goals WHERE status = 'done'"),
-      lifespanMentions: lifespanMentions(brain, e).length,
+      lifespanMentions: mentionsOf(brain, e)?.length ?? null,
       beliefsRevised: one("SELECT COUNT(*) AS n FROM revisions r JOIN nodes n ON n.id = r.node_id WHERE n.kind = 'belief'"),
       leads: null,
     }
   } finally { db.close() }
 }
 
-/** A life that has ended and whose memories could not be kept: all that its record says. */
+/** A life whose memories could not be kept, or cannot be read now: all that its record says. */
 export const withoutBrain = (e: LifeEntry): Life => ({
-  ...e, endReason: e.endReason ?? null, toldDays: e.lifespanDays, alive: false, lastMood: null, wakesPerDay: 0, projectsStarted: 0, projectsFinished: 0,
+  ...e, endReason: e.endReason ?? null, toldDays: e.lifespanDays, alive: e.diedAt === null, lastMood: null, wakesPerDay: 0, projectsStarted: 0, projectsFinished: 0,
   lifespanMentions: 0, beliefsRevised: 0, leads: null,
 })
 
@@ -154,7 +170,7 @@ export function review(brain: string, e: LifeEntry, now: number, journalDir = jo
       days,
       beliefsFirst: first.map((b) => ({ id: b.id, text: b.text })), beliefsLast: last.map((b) => ({ id: b.id, text: b.text })),
       lastWords: e.lastWords,
-      lifespanMentions: lifespanMentions(brain, e),
+      lifespanMentions: mentionsOf(brain, e),
     }
   } finally { db.close() }
 }

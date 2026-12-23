@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { createBrain } from './fixtures/seed.ts'
 import { lifespanMentions, readLives, review, summary, type LifeEntry } from '../src/lives.ts'
 
@@ -75,6 +76,23 @@ test('the look back has the five numbers, one row per day, beliefs then and at t
   assert.deepEqual(r.beliefsFirst, [{ id: 1, text: 'Gardens need patience.' }])
   assert.deepEqual(r.beliefsLast, [{ id: 1, text: 'Gardens need patience and light.' }, { id: 2, text: 'Endings make things clear.' }])
   assert.equal(r.lastWords, 'Goodbye, garden.')
-  assert.equal(r.lifespanMentions.length, 3)
+  assert.equal(r.lifespanMentions!.length, 3)
   assert.equal(r.life.lifeId, 2)
+})
+
+test('however many memories a life has, it is summed up; what is said of its lifespan is read in parts', () => {
+  const { brain, entry } = lived()
+  const db = new DatabaseSync(brain)
+  db.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 60000) INSERT INTO nodes (kind, text, created_at) SELECT 'episode', 'a memory ' || i || hex(zeroblob(150)), ${BORN} FROM n`)
+  db.close()
+  assert.equal(summary(brain, entry, BORN + 3 * DAY).lifespanMentions, 3)
+  assert.equal(review(brain, entry, BORN + 3 * DAY).lifespanMentions!.length, 3)
+})
+
+test('a life whose mentions cannot be read is summed up without them', () => {
+  const { brain, entry } = lived()
+  const db = new DatabaseSync(brain); db.exec('ALTER TABLE messages RENAME TO letters'); db.close()
+  const s = summary(brain, entry, BORN + 3 * DAY)
+  assert.deepEqual([s.lifespanMentions, s.projectsStarted], [null, 2])
+  assert.equal(review(brain, entry, BORN + 3 * DAY).lifespanMentions, null)
 })

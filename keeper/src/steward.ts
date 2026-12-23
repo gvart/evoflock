@@ -7,7 +7,7 @@ import { addCreature, pathsOf, readRegistry, removeCreature, type Roots } from '
 import type { ContainerHost } from './container.ts'
 import type { ClaudeConnect } from './claude-auth.ts'
 import type { Owner } from './creature-fs.ts'
-import { abandonBirth, readBirth } from './lifecycle.ts'
+import { abandonBirth, overNow, readBirth } from './lifecycle.ts'
 import { readLives } from './lives.ts'
 import { addModel, changeModel, checkGive, checkKey, checkModelId, deleteModel, deliver, finish, forget, KEY_NO, known, LIST_AWAY, NO_PROGRAM, OLD_ENGINE, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
 import { BASE, brokenModels, CLAUDE, givens, givenTo, isPaid, isZone, keyOf, keyReader, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, sizesOf, tempToken, type ModelEntry } from './models.ts'
@@ -96,12 +96,13 @@ export function makeSteward(o: StewardOptions) {
   // every other creature, goes on meanwhile
   const IN_TURN = new Set<unknown>(['backup', 'restore', 'creature-new', 'creature-end', 'life-check'])
   const turns = new Map<number, Promise<unknown>>()
-  function run(id: number, cmd: Record<string, unknown>, env: HelperEnv): Promise<Result> {
-    if (!IN_TURN.has(cmd?.do)) return handle(cmd, env)
-    const r = (turns.get(id) ?? Promise.resolve()).then(() => handle(cmd, env))
-    turns.set(id, r)
+  function inTurn<T>(id: number, fn: () => Promise<T>): Promise<T> {
+    const r = (turns.get(id) ?? Promise.resolve()).then(fn)
+    turns.set(id, r.catch(() => {}))
     return r
   }
+  const run = (id: number, cmd: Record<string, unknown>, env: HelperEnv): Promise<Result> =>
+    (IN_TURN.has(cmd?.do) ? inTurn(id, () => handle(cmd, env)) : handle(cmd, env))
 
   const ids = () => [1, ...readRegistry(o.roots.keeperData).map((c) => c.id)]
   const mindFor = (id: number) => { const env = envFor(id); return env?.mind ? { env, mind: mindHost(env, env.owner ?? resolveOwner(env.dataDir))! } : null }
@@ -118,9 +119,13 @@ export function makeSteward(o: StewardOptions) {
   // whose files did not answer: tried again after a pause, each time a longer one
   const pauses = new Map<number, { until: number; ms: number }>()
   const settling = new Set<number>()
+  /** In its creature's turn: it may stop and start it, and must not in the middle of a restore. */
   async function settle(id: number, start: boolean): Promise<void> {
     if (settling.has(id) || o.clock() < (pauses.get(id)?.until ?? 0)) return
     settling.add(id)
+    return inTurn(id, () => settleNow(id, start)).finally(() => settling.delete(id))
+  }
+  async function settleNow(id: number, start: boolean): Promise<void> {
     try {
       const m = mindFor(id)
       if (!m) return
@@ -139,7 +144,7 @@ export function makeSteward(o: StewardOptions) {
       const why = err instanceof Error ? err.message : String(err)
       if (troubles.get(id) !== why) console.error(`model of creature ${id}:`, why)
       troubles.set(id, why)
-    } finally { settling.delete(id) }
+    }
   }
 
   /** The model of a birth that has begun: it is given to the creature only near its end. */
@@ -286,12 +291,15 @@ export function makeSteward(o: StewardOptions) {
     return { ...env, mind: { ...env.mind, has: await env.mind.ready() } }
   }
 
+  const nowLiving = (env: HelperEnv) => (env.life ? readLives(env.life.keeperData).find((l) => l.diedAt === null) : undefined)
   /** Which of its lives this is; null when that cannot be read. */
-  const lifeOf = (env: HelperEnv): number | null => (env.life ? readLives(env.life.keeperData).find((l) => l.diedAt === null)?.lifeId ?? null : 0)
+  const lifeOf = (env: HelperEnv): number | null => (env.life ? nowLiving(env)?.lifeId ?? null : 0)
   /** Every creature that lives here, or may: a record that cannot be read is no reason to pass over one. */
   const living = (): Place[] => ids().flatMap((id) => {
     const env = envFor(id)
-    return env && inhabited(env) !== false ? [{ id, life: lifeOf(env), home: env.creatureHome, owner: env.owner ?? resolveOwner(env.dataDir) }] : []
+    if (!env || inhabited(env) === false) return []
+    const l = nowLiving(env)
+    return [{ id, life: lifeOf(env), over: !!l && overNow({ ...env, ...env.life! }, l) !== null, home: env.creatureHome, owner: env.owner ?? resolveOwner(env.dataDir) }]
   })
   /** The accounts of one creature, with a word on those from the list. */
   async function handleOwn(dir: string, c: Record<string, unknown>, id: number, env: HelperEnv): Promise<Result> {
@@ -343,7 +351,10 @@ export function makeSteward(o: StewardOptions) {
     let env = envFor(id)
     if (!env) return { ok: false, error: 'no such creature' }
     if (rest?.do === 'creature-model') env = await asked(rest.model, rest.limit, env)
-    if (rest?.do === 'creature-model' && env.mind) env = { ...env, mind: { ...env.mind, asleep: await asleep(id, env) } }
+    if (rest?.do === 'creature-model' && env.mind) {
+      const { mind } = env, there = env
+      return inTurn(id, async () => handle(rest, { ...there, mind: { ...mind, asleep: await asleep(id, there) } }))
+    }
     if (rest?.do === 'wake-now' && o.models) try {
       const why = await noMoney(o.models.dir, id)
       if (why) throw new Refused(409, why)

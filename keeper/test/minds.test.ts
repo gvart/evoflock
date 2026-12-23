@@ -467,6 +467,22 @@ for (const how of ['stop', 'start'] as const) test(`a restart whose ${how} fails
   assert.equal(w.services.length, n)
 }))
 
+test('what a creature waits for is not done in the middle of its restore, and holds up no other', async () => {
+  const w = mindWorld()
+  const m = await w.add()
+  await w.s.handle({ do: 'backup' })
+  await w.s.handle({ do: 'creature-model', model: m.id, limit: time() })
+  putGiven(w.models, 1, { ...givenTo(w.models, 1)!, restart: true })
+  { const db = new DatabaseSync(w.brain); db.exec("INSERT INTO state VALUES ('later', 'yes')"); db.close() }
+  const restored = () => { const db = new DatabaseSync(w.brain); try { return db.prepare("SELECT value FROM state WHERE key = 'later'").get() === undefined } finally { db.close() } }
+  const settled: Promise<void>[] = [], starts: boolean[] = [], service = w.one.service
+  w.one.service = (a) => { if (a === 'start') starts.push(restored()); service(a); if (a === 'stop' && !settled.length) { settled.push(w.s.settleMinds()); settled.push(w.s.handle({ do: 'creature-model', model: m.id, limit: time(30) }).then((r) => assert.equal(r.ok, true))) } }
+  assert.equal((await w.s.handle({ do: 'restore', name: helper.listBackups(w.e.backupDir)[0]! })).ok, true)
+  await Promise.all(settled)
+  assert.ok(starts.length > 0 && starts.every(Boolean), 'started only with the brain that was restored')
+  assert.equal(givenTo(w.models, 1)!.restart, undefined)
+})
+
 test('a creature whose files do not answer is tried again after pauses that grow to 5 minutes', () => quietly(async () => {
   const w = mindWorld()
   const m = await w.add()

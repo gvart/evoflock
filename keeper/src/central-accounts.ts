@@ -14,8 +14,9 @@ type Name = { service: string; username: string }
 /** `given`: to which creature, and in which of its lives. `was`: the names it had before, while one of them may still have
  *  it under one of these. */
 type Central = Account & { id: string; given?: { creature: number; life: number }[]; was?: Name[] }
-/** A creature that lives here, and the folder its accounts.json is in. `life`: null when its record cannot be read. */
-export type Place = { id: number; life: number | null; home: string; owner: Owner }
+/** A creature that lives here, and the folder its accounts.json is in. `life`: null when its record cannot be read.
+ *  `over`: its end has begun but is not finished: it gets nothing more, and what it has can only be taken out. */
+export type Place = { id: number; life: number | null; over: boolean; home: string; owner: Owner }
 
 /** A name save gives the list before it is whole. */
 const HALF = /^accounts\.json\.[0-9a-f]{12}\.tmp$/
@@ -117,8 +118,9 @@ function withoutIt(list: unknown[], c: Central): unknown[] | null {
 export function handleCentral(dir: string, living: () => Place[], c: Record<string, unknown>, creature: number): Result {
   const wrote: NonNullable<Result['wrote']> = []
   /** Those it was given to for whom it did not work. */
-  const each = (a: Central, what: 'accounts-add' | 'accounts-remove', fn: (list: unknown[]) => unknown[] | null) => living().filter((p) => isGiven(a, p)).filter((p) => {
-    try { if (edit(p, fn)) wrote.push({ creature: p.id, do: what }); return false } catch (err) { if (!(err instanceof Refused)) throw err; return true }
+  const each = (a: Central, what: 'accounts-add' | 'accounts-remove') => living().filter((p) => isGiven(a, p)).filter((p) => {
+    const take = p.over || what === 'accounts-remove'
+    try { if (edit(p, (l) => (take ? withoutIt(l, a) : withIt(l, a)))) wrote.push({ creature: p.id, do: take ? 'accounts-remove' : what }); return false } catch (err) { if (!(err instanceof Refused)) throw err; return true }
   })
   const ids = (l: Place[]) => l.map((p) => p.id)
   const about = (a: Central) => ({ id: a.id, service: a.service, username: a.username })
@@ -130,7 +132,7 @@ export function handleCentral(dir: string, living: () => Place[], c: Record<stri
     const alone = (a: Name, id?: string) => { if (all.some((x) => x.id !== id && names(x).some((n) => same(a, n)))) throw new Refused(409, 'an account with this service and username is in the list already') }
     switch (c.do) {
       case 'account-list': {
-        const lists = living().map((p) => { try { return { p, id: p.id, list: listOf(p) } } catch (err) { if (!(err instanceof Refused)) throw err; return { p, id: p.id, list: null } } })
+        const lists = living().filter((p) => !p.over).map((p) => { try { return { p, id: p.id, list: listOf(p) } } catch (err) { if (!(err instanceof Refused)) throw err; return { p, id: p.id, list: null } } })
         const held = (list: unknown[] | null, a: Central) => (list ?? []).filter((e) => has(e, a))
         return { ok: true, shared: {
           accounts: all.map((a) => ({ ...about(a), ...(a.note ? { note: a.note } : {}), who: lists.filter(({ p }) => isGiven(a, p)).map(({ id, list }) => {
@@ -158,19 +160,19 @@ export function handleCentral(dir: string, living: () => Place[], c: Record<stri
         const next = was.length ? { ...done, was } : done
         // before anything is changed: one it was given to may use the new name for one of its own
         if (was.length) {
-          const taken = living().filter((p) => { if (isGiven(old, p)) try { const l = listOf(p); return l.some((e) => isOwn(e) && same(e, a)) && !l.some((e) => !isOwn(e) && same(e, a)) } catch { /* said below */ } return false }).map((p) => p.id)
+          const taken = living().filter((p) => { if (isGiven(old, p) && !p.over) try { const l = listOf(p); return l.some((e) => isOwn(e) && same(e, a)) && !l.some((e) => !isOwn(e) && same(e, a)) } catch { /* said below */ } return false }).map((p) => p.id)
           if (taken.length) return no(409, 'a creature it was given to made an account of the new name itself, so nothing was changed', taken, old)
         }
         // kept with its old names until everyone has the new one, so nobody is left with an account the list does not know
         put(next)
-        const missed = each(next, 'accounts-add', (l) => withIt(l, next))
+        const missed = each(next, 'accounts-add')
         if (missed.length) return no(500, 'it was changed, but not for every creature it was given to; save it again', ids(missed), next)
         if (was.length) put(done)
         return { ok: true, account: about(next), wrote }
       }
       case 'account-remove': {
         const a = known()
-        const missed = each(a, 'accounts-remove', (l) => withoutIt(l, a))
+        const missed = each(a, 'accounts-remove')
         // a creature could keep it in the list for good by spoiling its file
         save(dir, all.filter((x) => x !== a))
         return { ok: true, account: about(a), wrote, ...(missed.length ? { who: ids(missed), note: `It is removed, but not every file could be cleaned: ${CHANGE_IT}` } : {}) }
@@ -182,6 +184,7 @@ export function handleCentral(dir: string, living: () => Place[], c: Record<stri
         if (!p) throw new Refused(409, 'nobody lives here')
         const rest = (a.given ?? []).filter((g) => g.creature !== creature)
         if (c.give) {
+          if (p.over) throw new Refused(409, 'its life is over, so nothing is given to it any more')
           const l = listOf(p)
           if (!isGiven(a, p) && l.some((e) => isOwn(e) && same(e, a))) throw new Refused(409, 'it has an account of that name that it made itself, so nothing was changed')
           // before its file: a stop in between must not leave it with an account that nobody gave
@@ -194,7 +197,7 @@ export function handleCentral(dir: string, living: () => Place[], c: Record<stri
             throw err
           }
         } else if (isGiven(a, p)) {
-          const missed = each(to(a, [{ creature, life: p.life ?? 0 }]), 'accounts-remove', (now) => withoutIt(now, a))
+          const missed = each(to(a, [{ creature, life: p.life ?? 0 }]), 'accounts-remove')
           // whatever became of its file: it must not be able to prevent this
           put(to(a, rest))
           if (missed.length) return { ok: true, account: about(a), wrote, who: ids(missed), note: `It is no longer given, but its file could not be cleaned: ${CHANGE_IT}` }
