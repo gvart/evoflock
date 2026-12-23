@@ -552,3 +552,19 @@ test('a command that breaks in an unexpected way is answered in our own words', 
     assert.deepEqual(JSON.parse(out), { ok: false, error: 'something failed on its machine; the log there has the details' })
   } finally { server.close(); log.mock.restore() }
 })
+
+test('what a write that was ended left behind is gone after the next write of that file; a link is only unlinked', () => {
+  const { dataDir } = setup()
+  const left = (name: string, x = 'a1b2c3d4e5f6') => join(dataDir, `${name}.${x}.tmp`)
+  for (const f of [left('x.json'), left('y.json'), join(dataDir, 'x.json.mine.tmp'), join(dataDir, 'other')]) writeFileSync(f, 'half')
+  symlinkSync(join(dataDir, 'other'), left('x.json', '000000000000'))
+  writeAs(resolveOwner(dataDir), dataDir, join(dataDir, 'x.json'), '{}')
+  assert.deepEqual(readdirSync(dataDir).filter((f) => /tmp|other|x.json/.test(f)).sort(), ['other', 'x.json', 'x.json.mine.tmp', 'y.json.a1b2c3d4e5f6.tmp'])
+})
+
+test('a backup is waited for however long it takes; another command is not', async () => {
+  const { env, dataDir } = setup()
+  const server = await startHelper({ socketPath: join(dataDir, 's'), env, claudeWaitMs: 100, dispatch: async () => { await new Promise((r) => setTimeout(r, 600)); return { ok: true } } })
+  const ask = (what: string) => new Promise<string>((resolve) => { let got = ''; const s = connect(join(dataDir, 's')); s.on('connect', () => s.write(JSON.stringify({ do: what }) + '\n')); s.on('data', (b) => { got += b }); s.on('error', () => {}); s.on('close', () => resolve(got.trim())) })
+  try { assert.deepEqual([await ask('backup'), await ask('pause')], ['{"ok":true}', '']) } finally { server.close() }
+})

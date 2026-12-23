@@ -42,7 +42,7 @@ helper() { # one JSON command to the helper; fails unless it answers ok
   node --input-type=module -e '
     import { connect } from "node:net"
     const s = connect(process.argv[1]); let buf = ""
-    s.setEncoding("utf8"); s.setTimeout(70000, () => { console.error("helper timeout"); process.exit(1) })
+    s.setEncoding("utf8"); s.setTimeout(process.argv[2].includes("backup") ? 0 : 70000, () => { console.error("helper timeout"); process.exit(1) })
     s.on("error", (e) => { console.error(e.message); process.exit(1) })
     s.on("connect", () => s.write(process.argv[2] + "\n"))
     s.on("data", (c) => { buf += c })
