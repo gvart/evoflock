@@ -1,0 +1,53 @@
+deploy/container/Observatory.Containerfile
+  s_4b96431d52a7fa::t_5e102571f14593 29
+keeper/public/app.css
+  s_4b96431d52a7fa::t_d2c3fc56791cf0 524-525
+keeper/public/app.js
+  s_4b96431d52a7fa::t_51db3bd1768add 175,313-314,324
+keeper/public/index.html
+  s_4b96431d52a7fa::t_5334889538433d 370,623,681,686,719,722
+keeper/public/life.js
+  s_4b96431d52a7fa::t_23c097eab5f49a 140-141,365,448
+keeper/public/saiddid.js
+  s_4b96431d52a7fa::t_2423bbdc1ab3ee 55,63-68,73,145
+keeper/public/settings.js
+  s_4b96431d52a7fa::t_1f027da800418b 277,283,292,302,316,327,329,346,607,652,688,718,740
+keeper/public/society.js
+  s_4b96431d52a7fa::t_2df5c0f66ab913 9-10,22
+keeper/public/talk.js
+  s_4b96431d52a7fa::t_0a2115eeaa4733 130
+keeper/src/lifecycle.ts
+  s_4b96431d52a7fa::t_5e3695c4f93f09 25,124
+keeper/src/local-web.ts
+  s_4b96431d52a7fa::t_f047414697418b 11-12,41,47,55
+keeper/src/main-web.ts
+  s_4b96431d52a7fa::t_7414ba5a846047 34
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_652212193c4cbb 52-53,332,495,505,509,775,1311,1710
+keeper/test/observatory.spec.ts
+  s_4b96431d52a7fa::t_c00fbf5a0f0caa 189,197,592-604
+keeper/test/page-words.test.ts
+  s_4b96431d52a7fa::t_3a4417b25e5506 1-13
+keeper/test/society.spec.ts
+  s_4b96431d52a7fa::t_2900cab9e06823 2-3,147-168
+keeper/test/web-creatures.test.ts
+  s_4b96431d52a7fa::t_e0ff7437a0e850 3-4,8-9,13,30,32,34,112-140
+keeper/test/web.test.ts
+  s_4b96431d52a7fa::t_ca16e1d2dae1bc 712
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "7f66d3ccabc94d0c6726a2ef8de7d0f8f8861660",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
