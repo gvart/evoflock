@@ -18,17 +18,18 @@ export function initTalk() {
   ta.addEventListener('input', () => { ta.rows = Math.min(6, Math.max(1, ta.value.split('\n').length)) })
 }
 
-export async function showTalk() { await load(true); markRead() }
-/** Opening the conversation marks its messages read. */
-async function markRead() {
+export async function showTalk() { const id = getScope(); await load(true); markRead(id) }
+/** Opening the conversation marks its messages read: `id`'s, whoever is watched by the time they are here. */
+async function markRead(id) {
   if (!hasMarks()) return
-  await postJson('/api/reads', { talk: getScope() }).catch(() => {})
+  await postJson('/api/reads', { talk: id }).catch(() => {})
   refreshUnread()
 }
 export function talkTick() {
   if ($('p-talk').hidden) return
   const k = sig(S.now?.message)
-  if (k !== seen) load(false).then(markRead)
+  const id = getScope()
+  if (k !== seen) load(false).then(() => markRead(id))
   else renderState()
 }
 

@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, expect, type Page } from '@playwright/test'
 import { makeWorld, PASSWORD, seedToday, type World } from './fixtures/seed.ts'
+import { alive } from './fixtures/life-mock.ts'
 import { society } from './fixtures/society-mock.ts'
 
 const WIDE = { width: 1440, height: 1000 }
@@ -166,3 +167,46 @@ test('an observatory in a container: no place for a creature 1, in the switcher 
     expect(errors).toEqual([])
   } finally { await w.close() }
 })
+
+const LONG_NOTE = 'The rain kept on through the night and I listened to it before I looked at anything else. '.repeat(11).trim()
+for (const [width, height] of [[1440, 900], [1024, 768], [375, 800]] as const) {
+  test(`Now at ${width} px: a long note is cut at four lines and opens on request, and the life line keeps to one line`, async ({ page }) => {
+    const w = await makeWorld({ settings: true })
+    seedToday(w)
+    const note = (text: string) => { const db = w.brain(); db.prepare('UPDATE wakes SET note = ? WHERE id = (SELECT max(id) FROM wakes)').run(text); db.close() }
+    note(LONG_NOTE)
+    try {
+      await society(page, { creatures: [{ id: 1, creature: alive({ lifeId: 5, name: 'Soredia', day: 1, lifespanDays: 30, daysLeft: 30 }), runtime: 'bare' }] })
+      await page.setViewportSize({ width, height })
+      await open(page, w)
+      const quote = page.locator('#quote'), all = page.locator('#quote-all')
+      const lines = (sel: string) => page.locator(sel).evaluate((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)))
+      const shots = async (name: string) => {
+        for (const colorScheme of ['dark', 'light'] as const) { await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' }); await page.screenshot({ path: `test-results/ui-shots/now-${name}-${width}-${colorScheme}.png`, fullPage: width < 800 }) }
+      }
+      await expect(all).toHaveText('Read all')
+      expect(await lines('#quote')).toBe(4)
+      const life = await page.locator('#life-line').evaluate((e) => ({ h: e.getBoundingClientRect().height, bar: e.querySelector('.life-bar')!.getBoundingClientRect().width, over: e.scrollWidth - e.clientWidth }))
+      expect(life.h).toBeLessThan(30)
+      expect(life.bar).toBeGreaterThan(60)
+      expect(life.over).toBeLessThanOrEqual(0)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+      await shots('long')
+      await all.click()
+      await expect(all).toHaveAttribute('aria-expanded', 'true')
+      await expect(all).toHaveText('Show less')
+      expect(await quote.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1)
+      expect(await lines('#quote')).toBeGreaterThan(4)
+      await page.evaluate(() => dispatchEvent(new Event('hashchange'))) // drawn again: what is being read stays open
+      await expect(all).toHaveText('Show less')
+      await shots('open')
+      await all.click()
+      expect(await lines('#quote')).toBe(4)
+      note('Slept on it.')
+      await page.reload()
+      await expect(quote).toHaveText('“Slept on it.”')
+      await expect(all).toBeHidden()
+      await shots('short')
+    } finally { await w.close() }
+  })
+}

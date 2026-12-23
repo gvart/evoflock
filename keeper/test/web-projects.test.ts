@@ -48,6 +48,18 @@ test('projects come from what it wrote, newest first, titled from a README, with
   } finally { await w.close() }
 })
 
+test('the log is read once: what is written after the first look still counts at the next', async () => {
+  const { w, get } = await world()
+  try {
+    await get('/api/projects')
+    w.log.append({ at: T0 - 90 * MIN, wakeId: 2, source: 'creature', type: 'model-tool_call', payload: { name: 'Edit', input: { file_path: '/home/creature/home/poems/one.txt' } } })
+    const { projects } = await (await get('/api/projects')).json() as any
+    const poems = projects.find((p: any) => p.id === 'home/poems')
+    assert.deepEqual([poems.firstAt, poems.lastAt, poems.wakes.map((x: any) => x.id)], [T0 - 170 * MIN, T0 - 90 * MIN, [1, 2]])
+    assert.deepEqual((await (await get('/api/projects')).json() as any).projects, projects)
+  } finally { await w.close() }
+})
+
 test('a project tree and its files: text as plain text, images inline, anything else a download; nothing out of bounds', async () => {
   const { w, get } = await world()
   try {

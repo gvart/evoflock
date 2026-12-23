@@ -1124,3 +1124,13 @@ test('many commands and many programs are searched once each, and long runs of o
     ['calls', timed([`python3 - <<E\nsubprocess\nx = ["pi", ${'"a", '.repeat(500)}]\n${'run(x, x, x, x, '.repeat(20_000)}\n${'a'.repeat(50_000)} = ${'b.'.repeat(50_000)}\nE`], [], 1)],
   ] as const) assert.ok(ms < bound, `${what}: ${Math.round(ms)} ms, bound ${Math.round(bound)} ms`)
 })
+
+test('thousands of changes to the same few files are judged without reading all it ran for each of them', () => {
+  const w = world()
+  w.wake(1, T0, T0 + 10 * MIN)
+  for (let i = 0; i < 400; i++) w.bash(T0 + i * 1000, 1, `echo ${'tide '.repeat(8000)}`)
+  for (let i = 0; i < 40; i++) w.h(T0 + 20 * MIN + i, 'host-file', { root: 'home', changes: Array.from({ length: 100 }, (_, k) => ({ path: `home/notes-${k % 10}.txt`, change: 'changed' })) })
+  const began = performance.now()
+  assert.equal(w.leads(T0 + 60 * MIN).length, 4000)
+  assert.ok(performance.now() - began < 4000, `${performance.now() - began} ms`)
+})

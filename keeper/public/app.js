@@ -105,8 +105,9 @@ function route() {
   if (want === 'project') showProject(decodeURIComponent(sub))
   if (want === 'mind') showMind(sub)
   if (want === 'talk') showTalk()
-  if (want === 'saiddid') showSaidDid()
-  if (want === 'settings') showSettings(sub)
+  // these two read what refreshSlow brings
+  if (want === 'saiddid') slowly.then(() => { if (place === want) showSaidDid() })
+  if (want === 'settings') slowly.then(() => { if (place === want) showSettings(sub) })
   if (want === 'now') renderNow(true)
   if (want === 'now' && changed && S.mind?.limit?.kind === 'money') loadMind().then(() => renderNow()) // what was spent since
   if (want === 'setup') showSetup()
@@ -128,7 +129,7 @@ async function switchTo(id) {
   for (const pl of PLACES) $(`p-${pl}`).hidden = true
   await refresh()
   $('loading').hidden = true
-  await refreshSlow()
+  refreshSlow()
   listen()
   route()
 }
@@ -180,13 +181,13 @@ async function refresh() {
     }
   }
 }
-async function refreshSlow() {
-  const mind = loadMind() // beside the others: the first look at the page does not wait longer for it
-  try { S.today = await getJson('/api/today') } catch { /* keep the last */ }
-  try { S.week = await getJson('/api/week') } catch { /* keep the last */ }
-  try { S.settings = await loadSettings() } catch { /* the ring shows no allowed parts */ }
-  await mind
-  renderNow()
+/** What a place shows later than the rest: asked for together, and no place waits for it to be on screen. */
+let slowly = Promise.resolve()
+function refreshSlow() {
+  const id = getScope()
+  const keep = (k, p) => p.then((v) => { if (id === getScope()) S[k] = v }, () => { /* keep the last; without settings the ring shows no allowed parts */ })
+  slowly = Promise.all([keep('today', getJson('/api/today')), keep('week', getJson('/api/week')), keep('settings', loadSettings()), loadMind()]).then(() => renderNow())
+  return slowly
 }
 function kick() { clearTimeout(soon); soon = setTimeout(() => { refresh(); refreshSlow() }, 600) }
 
@@ -203,7 +204,7 @@ async function start() {
     await refresh()
   }
   $('loading').hidden = true
-  await refreshSlow()
+  refreshSlow()
   route()
   timer = setInterval(refresh, 15_000)
   slow = setInterval(() => { refreshSlow(); settingsSlowTick() }, 120_000)
@@ -503,13 +504,24 @@ function renderBubble(n, st) {
     else { text = 'It hasn’t said anything yet.'; quiet = true }
   }
   if (changed('bubble', [text, metaParts, goal?.text, quiet])) {
-    q.textContent = text
+    if (q.textContent !== text) { q.textContent = text; openQuote(false) } // one being read stays open
     meta.textContent = metaParts.join(' · ')
     if (goal?.text && !quiet) { meta.append(' · working on ', el('b', '', goal.text)) }
     b.classList.toggle('is-quiet', quiet)
   }
   void t
 }
+
+/** A long note shows its first lines; the button is there only when some of it is cut. */
+function openQuote(open) {
+  const b = $('quote-all')
+  $('quote').classList.toggle('is-open', open)
+  b.setAttribute('aria-expanded', String(open))
+  b.textContent = open ? 'Show less' : 'Read all'
+  if (!open) b.hidden = $('quote').scrollHeight <= $('quote').clientHeight + 1
+}
+$('quote-all').addEventListener('click', () => openQuote(!$('quote').classList.contains('is-open')))
+new ResizeObserver(() => { if (!$('quote').classList.contains('is-open')) openQuote(false) }).observe($('quote'))
 
 let scrubUsed = false
 function renderDial(n, st) {
@@ -650,7 +662,7 @@ function renderMade(t) {
     li.append(ic, tx)
     return li
   }))
-  $('made-empty').hidden = items.length > 0
+  $('made-empty').hidden = items.length > 0 || !S.today
 }
 function renderShot(n) {
   const img = $('shot-img')
