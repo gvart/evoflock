@@ -9,15 +9,17 @@ install -d -m 0750 -o creature -g creature "$CREATURE_DATA"
 install -d -m 0750 -o root -g keeper "$LIVES_DIR" "$KEEPER_DATA/engine"
 install -d -m 0755 "$CREATURES_DIR" /run/keeper
 install -d -m 0700 "$CREATURES_ENV_DIR"
-# the models' keys, in the keeper's volume so they outlive this container; only root and the relay read them
-install -d -m 0750 -o root -g keeper-relay "$(dirname "$MODEL_KEYS")"
-[[ -e $MODEL_KEYS ]] || echo '{}' > "$MODEL_KEYS"
-chown root:keeper-relay "$MODEL_KEYS"; chmod 0640 "$MODEL_KEYS"
+# the models and their keys, written by the helper: only root and the relay read them
+install -d -m 0750 -o root -g keeper-relay /etc/creature-models
+chgrp -R keeper-relay /etc/creature-models
+# the helper once ran in root's group here, and left files (the board's tokens) the keeper could not read
+find "$KEEPER_DATA" "$LIVES_DIR" -xdev -user root -group root -exec chgrp -h keeper {} +
 keeper() { runuser -u keeper -- "$@"; }
-# in the keeper's group, as its unit has it: what the helper writes for the others is read through the group
+# in the keeper's group, as its unit has it: the others use its socket and read what it writes through that group
 setpriv --regid=keeper --keep-groups node /opt/keeper/src/main-helper.ts &
 keeper node /opt/keeper/src/main-recorder.ts &
 keeper node /opt/keeper/src/main-board.ts &
-setpriv --reuid=keeper-relay --regid=keeper --groups=keeper,keeper-relay --no-new-privs node /opt/keeper/src/main-relay.ts &
+# alone in its group, and without this container's environment, which holds the password's hash
+setpriv --reuid=keeper-relay --regid=keeper-relay --clear-groups --no-new-privs env -i PATH="$PATH" RELAY_HOST="$RELAY_HOST" RELAY_PORT="$RELAY_PORT" node /opt/keeper/src/main-relay.ts &
 keeper node /opt/keeper/src/main-web.ts &
 wait -n

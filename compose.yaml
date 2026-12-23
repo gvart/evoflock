@@ -23,6 +23,7 @@ services:
       - /var/lib/creatures:/var/lib/creatures
       - /var/lib/creature-lives:/var/lib/creature-lives
       - /etc/creatures:/etc/creatures
+      - /etc/creature-models:/etc/creature-models
   # built, never run by compose: the image each creature's container is made from
   creature-image:
     build: { context: deploy/container, dockerfile: Containerfile }

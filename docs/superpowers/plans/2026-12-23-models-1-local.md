@@ -105,7 +105,7 @@ test("read_page returns readable text, at most 20 000 characters, and an error f
 
 **Files:**
 - Create: `keeper/src/models.ts`, `keeper/src/relay.ts`, `keeper/src/main-relay.ts`, `deploy/systemd/keeper-relay.service`
-- Modify: `deploy/container/firewall.nft`, `deploy/install.sh`, `deploy/upgrade-host.sh`, `deploy/update-keeper.sh`, `deploy/container/observatory-entry.sh`
+- Modify: `deploy/container/firewall.nft`, `deploy/install.sh`, `deploy/upgrade-host.sh`, `deploy/update-keeper.sh`, `deploy/container/observatory-entry.sh`, `compose.yaml`
 - Test: `keeper/test/models.test.ts`, `keeper/test/relay.test.ts`, `keeper/test/deploy-units.test.ts`
 
 **Interfaces:**
@@ -119,18 +119,21 @@ export type ModelEntry = {
   contextWindow: number | null
   test: { at: number; answered: boolean; tools: boolean; error: string | null } | null
 }
-export function readModels(keeperData: string): ModelEntry[]
-export function saveModel(keeperData: string, m: ModelEntry): void
-export function removeModel(keeperData: string, id: string): void // throws while a creature uses it
-export function assign(keeperData: string, creature: number, modelId: string): { token: string }
-export function assignmentOf(keeperData: string, creature: number): string | null
-export function byToken(keeperData: string, token: string): { creature: number; model: ModelEntry } | null
-export function tempToken(keeperData: string, modelId: string): { token: string; end(): void } // for a test run
+export function readModels(dir: string): ModelEntry[]
+export function saveModel(dir: string, m: ModelEntry): void
+export function removeModel(dir: string, id: string): void // throws while a creature uses it
+export function assign(dir: string, creature: number, modelId: string): { token: string }
+export function unassign(dir: string, creature: number): void // when a creature dies
+export function assignmentOf(dir: string, creature: number): string | null
+export function byToken(dir: string, token: string): { creature: number; model: ModelEntry } | null
+export function tempToken(dir: string, modelId: string): { token: string; end(): void } // for a test run
 export function normalUrl(raw: string): string // ends in /v1, no trailing slash
+export function keyReader(dir: string): (id: string) => string | null
+export const MODELS_DIR = '/etc/creature-models'
 ```
-- Produces: `startRelay(o: { keeperData: string; port: number; host?: string; keyOf(id: string): string | null }): Promise<{ port: number; close(): Promise<void> }>`
+- Produces: `startRelay(o: { dir: string; port: number; host?: string; keyOf(id: string): string | null }): Promise<{ port: number; close(): Promise<void> }>`
 
-Files: `models.json` and `minds.json` in the keeper's data folder; keys in `/etc/creature-models.json`, mode 0640, `root:keeper-relay`. The relay runs as its own user `keeper-relay`, in the keeper's group.
+Files: `models.json`, `minds.json` and `keys.json` (`{model id: key}`) in `/etc/creature-models/`, folder 0750, files 0640, all `root:keeper-relay`; in container mode a volume of its own at the same path. Only the helper writes them. The relay runs as its own user `keeper-relay`, in no other group, from its own copy of its code in `/opt/keeper-relay/`. The web process cannot read the folder: it gets the list from the helper (Task 5).
 
 - [ ] **Step 1: Write the failing tests**
 

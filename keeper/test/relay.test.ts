@@ -40,7 +40,7 @@ async function world(t: TestContext, answer: Answer = (_q, res) => { res.writeHe
   const lines: string[] = []
   const log = mock.method(console, 'log', (...a: unknown[]) => { lines.push(a.join(' ')) })
   const err = mock.method(console, 'error', (...a: unknown[]) => { lines.push(a.join(' ')) })
-  const relay = await startRelay({ keeperData: k, port: 0, host: '127.0.0.1', keyOf: (id) => keys[id] ?? null })
+  const relay = await startRelay({ dir: k, port: 0, host: '127.0.0.1', keyOf: (id) => keys[id] ?? null })
   t.after(async () => { await relay.close(); server.closeAllConnections(); server.close(); log.mock.restore(); err.mock.restore() })
   const open = (o: { method?: string; path?: string; token?: string | null; headers?: OutgoingHttpHeaders } = {}) => request({
     port: relay.port, host: '127.0.0.1', agent: false, method: o.method ?? 'POST', path: o.path ?? '/v1/chat/completions',
@@ -65,7 +65,7 @@ test('forwards a stream unchanged, with the key added and the creature token rem
     res.write('data: {"n":1}\n\n')
     go = () => res.end('data: naïve 🐦\n\ndata: [DONE]\n\n')
   })
-  const req = w.open({ headers: { accept: 'text/event-stream', cookie: 'c=d', 'x-forwarded-for': '10.90.2.7', forwarded: 'for=x', 'user-agent': 'pi', 'x-api-key': 'mine' } })
+  const req = w.open({ headers: { accept: 'text/event-stream', cookie: 'c=d', 'x-forwarded-for': '10.90.2.7', forwarded: 'for=x', 'content-type': 'application/json; charset=utf-7', 'user-agent': 'pi', 'x-api-key': 'mine' } })
   req.end(JSON.stringify({ model: 'a:8b', stream: true, messages: [{ role: 'user', content: 'naïve 🐦' }] }))
   const [res] = await once(req, 'response') as [IncomingMessage]
   const [first] = await once(res, 'data') as [Buffer]
@@ -132,11 +132,77 @@ test('only POST /v1/chat/completions exists; anything else is 404', async (t) =>
   assert.equal(w.got.length, 0)
 })
 
-test('more than 32 MB is refused, and just under it goes through', async (t) => {
+test('only fields that cannot choose another model or keep the call go on', async (t) => {
   const w = await world(t)
-  const body = (n: number) => { const head = '{"model":"a:8b","x":"'; return Buffer.concat([Buffer.from(head), Buffer.alloc(n - head.length - 2, 120), Buffer.from('"}')]) }
-  assert.equal((await w.call({ body: body(32 * 1024 * 1024) })).status, 200)
-  assert.equal((await w.call({ body: body(32 * 1024 * 1024 + 1) })).status, 413)
+  const kept = { model: 'a:8b', messages: [{ role: 'user', content: 'é' }], tools: [], tool_choice: 'auto', parallel_tool_calls: true, stream: true, stream_options: { include_usage: true }, max_tokens: 1, max_completion_tokens: 2,
+    temperature: 0, top_p: 1, top_k: 1, min_p: 0, presence_penalty: 0, frequency_penalty: 0, repetition_penalty: 1, seed: 1, stop: ['x'], response_format: { type: 'text' }, reasoning: {}, reasoning_effort: 'low', chat_template_kwargs: {}, user: 'u' }
+  const dropped = { models: ['b'], fallbacks: ['b'], route: 'fallback', provider: {}, preset: 'p', plugins: [], Model: 'b', extra_body: { model: 'b' }, 'constructor': 1 }
+  assert.equal((await w.call({ body: JSON.stringify({ ...dropped, ...kept, n: 5, store: true }) })).status, 200)
+  assert.deepEqual(JSON.parse(w.got[0]!.body), { ...kept, n: 1, store: false })
+  await w.call({ body: '{"model":"a:8b"}' })
+  assert.equal(w.got[1]!.body, '{"model":"a:8b"}', 'neither is added when it was not there')
+})
+
+test('the server reads JSON, whatever the creature called it', async (t) => {
+  const w = await world(t)
+  await w.call({ headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: '{"model":"a:8b","user":"&model=b&"}' })
+  assert.equal(w.got[0]!.headers['content-type'], 'application/json')
+})
+
+test('a creature has at most 8 calls open; others are not held up', async (t) => {
+  const waiting: ServerResponse[] = []
+  const w = await world(t, (_q, res) => { waiting.push(res) })
+  const open = Array.from({ length: 8 }, () => { const r = w.open(); r.on('error', () => {}); r.end('{"model":"a:8b"}'); return r })
+  await until(() => waiting.length === 8)
+  const ninth = await w.call()
+  assert.equal(ninth.status, 429)
+  assert.match(ninth.text, /up to 8/)
+  assert.doesNotMatch(ninth.text, FORBIDDEN)
+  const other = w.call({ token: assign(w.k, 3, 'a').token })
+  await until(() => waiting.length === 9)
+  waiting[8]!.end('{}')
+  assert.equal((await other).status, 200)
+  open[0]!.destroy()
+  await until(() => waiting[0]!.destroyed)
+  const next = w.call()
+  await until(() => waiting.length === 10)
+  waiting[9]!.end('{}')
+  assert.equal((await next).status, 200, 'one that ended makes room')
+})
+
+test('a creature that sends slowly holds up only itself, and leaving frees its turn', async (t) => {
+  const w = await world(t)
+  const slow = w.open({ headers: { 'content-length': 1000 } })
+  slow.on('error', () => {})
+  slow.write('{"model":')
+  await sleep(30)
+  let mine = false
+  const second = w.call().then((r) => { mine = true; return r })
+  assert.equal((await w.call({ token: assign(w.k, 3, 'a').token })).status, 200)
+  await sleep(50)
+  assert.equal(mine, false, 'its own next one waits its turn')
+  slow.destroy()
+  assert.equal((await second).status, 200)
+})
+
+test('a body that would grow or fall apart into too much is refused', async (t) => {
+  const w = await world(t)
+  const list = (item: string, n: number) => `{"model":"a:8b","messages":[${Array(n).fill(item).join(',')}]}`
+  assert.equal((await w.call({ body: list('1e20', 1_600_000) })).status, 413)
+  assert.equal((await w.call({ body: `{"model":"a:8b",${Array.from({ length: 700_000 }, (_, i) => `"${i}":1`).join(',')}}` })).status, 413)
+  assert.equal((await w.call({ body: `{"model":"a:8b","messages":${'['.repeat(8_000_000)}` })).status, 413)
+  // few values, but each bad byte becomes three
+  assert.equal((await w.call({ body: Buffer.concat([Buffer.from('{"model":"a:8b","user":"'), Buffer.alloc(4_000_000, 0xff), Buffer.from('"}')]) })).status, 413)
+  assert.equal(w.got.length, 0)
+  // what looks like many values inside a text is one
+  assert.equal((await w.call({ body: JSON.stringify({ model: 'a:8b', messages: [{ role: 'user', content: '[{,"\\'.repeat(300_000) }] }) })).status, 200)
+})
+
+test('more than 8 MB is refused, and just under it goes through', async (t) => {
+  const w = await world(t)
+  const body = (n: number) => { const head = '{"model":"a:8b","user":"'; return Buffer.concat([Buffer.from(head), Buffer.alloc(n - head.length - 2, 120), Buffer.from('"}')]) }
+  assert.equal((await w.call({ body: body(8 * 1024 * 1024) })).status, 200)
+  assert.equal((await w.call({ body: body(8 * 1024 * 1024 + 1) })).status, 413)
   assert.equal(w.got.length, 1)
 })
 
@@ -235,6 +301,24 @@ test('the server\'s own error is passed on, cut, without the key or its address'
   assert.ok(!long.text.includes('sk-'))
 })
 
+test('a server that refuses the key is not quoted', async (t) => {
+  let status = 401
+  const w = await world(t, (_q, res) => { res.writeHead(status, { 'content-type': 'text/html' }); res.end('Incorrect key: sk-very***9876, account Smith') })
+  for (status of [401, 403]) {
+    const r = await w.call()
+    assert.equal(r.status, status)
+    assert.equal(JSON.parse(r.text).error.message, 'your model did not accept this call')
+  }
+})
+
+test('a key with marks in it is found however the server writes it', async (t) => {
+  let body = ''
+  const w = await world(t, (_q, res) => { res.writeHead(500); res.end(body) })
+  w.keys.a = 'k&"/\\<9'
+  body = ['k&"/\\<9', JSON.stringify('k&"/\\<9'), 'k\\u0026\\"\\/\\\\\\u003C9', 'k\\u0026\\"/\\\\\\u003c9'].join(' | ')
+  assert.equal((await w.call()).text, '… | "…" | … | …')
+})
+
 test('an address given by name is replaced by name and by number', async (t) => {
   const w = await world(t, (_q, res) => { res.writeHead(500); res.end(`LocalHost:${w.at.split(':')[1]} refused, 127.0.0.1 too; localhostage is a word`) })
   w.model('a', { baseUrl: normalUrl(w.at.replace('127.0.0.1', 'localhost')) })
@@ -249,7 +333,7 @@ test('no reply of ours holds a forbidden word, an address or a key', async (t) =
   })
   const all = [
     await w.call({ token: null }), await w.call({ path: '/x' }), await w.call({ body: '{"model":"b"}' }), await w.call({ body: '{' }),
-    await w.call({ body: Buffer.alloc(33 * 1024 * 1024, 32) }), await w.call({ body: '{"model":"a:8b","x":"redirect"}' }), await w.call(),
+    await w.call({ body: Buffer.alloc(9 * 1024 * 1024, 32) }), await w.call({ body: '{"model":"a:8b","user":"redirect"}' }), await w.call(),
   ]
   w.keys.a = `${KEY}\nx-bad: 1` // node refuses such a header
   all.push(await w.call())

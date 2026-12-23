@@ -76,11 +76,10 @@ KEEPER_DATA=/var/lib/keeper exec /usr/bin/node /opt/keeper/src/mirror-send.ts
 EOF
 
 say "relay account"
-# Holds the keys of the creatures' models: no one else but root reads them, not even keeper.
+# Alone in its group. The models, who was given which, and their keys: written by the helper, read by the relay only.
 id keeper-relay >/dev/null 2>&1 \
   || useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin keeper-relay
-[[ -e /etc/creature-models.json ]] || put 0640 root:keeper-relay /etc/creature-models.json <<< '{}'
-chown root:keeper-relay /etc/creature-models.json; chmod 0640 /etc/creature-models.json
+install -d -m 0750 -o root -g keeper-relay /etc/creature-models
 
 say "sshd"
 # PermitUserEnvironment is not allowed inside Match; its global default (no) applies.

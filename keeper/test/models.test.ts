@@ -1,10 +1,10 @@
 import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { assign, assignmentOf, byToken, keyReader, normalUrl, readModels, removeModel, saveModel, tempToken, type ModelEntry } from '../src/models.ts'
+import { assign, assignmentOf, byToken, keyReader, normalUrl, readModels, removeModel, saveModel, tempToken, unassign, type ModelEntry } from '../src/models.ts'
 
 const dir = () => mkdtempSync(join(tmpdir(), 'models-'))
 const entry = (id: string, over: Partial<ModelEntry> = {}): ModelEntry => ({
@@ -55,6 +55,29 @@ test('removeModel refuses while a creature uses it', () => {
   assert.deepEqual(readModels(k).map((m) => m.id), ['b'])
 })
 
+test('unassign takes the model and the token away, and the model can then be removed', () => {
+  const k = dir()
+  saveModel(k, entry('a'))
+  const { token } = assign(k, 2, 'a')
+  const other = assign(k, 3, 'a').token
+  unassign(k, 2); unassign(k, 2)
+  assert.equal(assignmentOf(k, 2), null)
+  assert.equal(byToken(k, token), null)
+  assert.equal(byToken(k, other)?.creature, 3)
+  assert.throws(() => removeModel(k, 'a'), /in use/)
+  unassign(k, 3)
+  removeModel(k, 'a')
+  assert.deepEqual(readModels(k), [])
+  assert.notEqual((saveModel(k, entry('a')), assign(k, 2, 'a').token), token, 'a new life gets a new token')
+})
+
+test('what an earlier write left behind does not stop the next', () => {
+  const k = dir()
+  mkdirSync(join(k, 'models.json.tmp'))
+  saveModel(k, entry('a'))
+  assert.equal(readModels(k).length, 1)
+})
+
 test('a test token works for its model in another process, until it is ended', () => {
   const k = dir()
   saveModel(k, entry('a'))
@@ -89,7 +112,7 @@ test('a broken file keeps the last good content; a missing one is empty', () => 
   const k = dir()
   saveModel(k, entry('a'))
   const { token } = assign(k, 2, 'a')
-  const keys = join(k, 'keys.json'), keyOf = keyReader(keys)
+  const keys = join(k, 'keys.json'), keyOf = keyReader(k)
   writeFileSync(keys, '{"a":"sk-1"}')
   assert.equal(keyOf('a'), 'sk-1')
   assert.equal(readModels(k).length, 1)

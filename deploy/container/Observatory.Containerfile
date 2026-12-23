@@ -18,5 +18,5 @@ ENV KEEPER_DATA=/var/lib/keeper CREATURE_DATA=/var/lib/creature CREATURES_DIR=/v
     LIVES_DIR=/var/lib/creature-lives HELPER_SOCKET=/run/keeper/helper.sock CREATURE_HOME=/home/creature \
     CONTAINER_RUNTIME=docker CREATURE_IMAGE=localhost/creature SCREENSHOTS=off \
     WEB_HOST=0.0.0.0 WEB_PORT=8080 BOARD_HOST=0.0.0.0 BOARD_PORT=8090 BOARD_FED_PORT=8443 \
-    RELAY_HOST=0.0.0.0 RELAY_PORT=8091 MODEL_KEYS=/var/lib/keeper/keys/creature-models.json
+    RELAY_HOST=0.0.0.0 RELAY_PORT=8091
 CMD ["/usr/local/sbin/observatory-entry"]
