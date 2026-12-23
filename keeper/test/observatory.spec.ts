@@ -78,7 +78,7 @@ test('login: a wrong password says so; the right one opens Now; every request st
   } finally { await w.close() }
 })
 
-test('desktop has a rail of six places and Lives; a phone has five tabs and Said vs did under Settings', async ({ browser }) => {
+test('desktop has a rail of seven places and Lives; a phone has five tabs and Said vs did under Settings', async ({ browser }) => {
   const w = await makeWorld({ settings: true })
   const { ctx, page } = await phone(browser)
   try {
@@ -89,7 +89,7 @@ test('desktop has a rail of six places and Lives; a phone has five tabs and Said
     await expect(page.locator('#tabbar a[data-place="settings"]')).toHaveAttribute('aria-current', 'page')
     await page.setViewportSize({ width: 1100, height: 800 })
     await expect(page.locator('#tabbar')).toBeHidden()
-    await expect(page.locator('#rail a.nav:not([hidden])')).toHaveText(['Now', 'Story', 'Mind', /Said vs did/, 'Talk', 'Settings', 'Lives'])
+    await expect(page.locator('#rail a.nav:not([hidden])')).toHaveText(['Now', 'Story', 'Mind', 'Canvas', /Said vs did/, 'Talk', 'Settings', 'Lives'])
     await expect(page.locator('#rail a[data-place="saiddid"]')).toHaveAttribute('aria-current', 'page')
     await noErrors(page)
   } finally { await ctx.close(); await w.close() }
