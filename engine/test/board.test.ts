@@ -132,3 +132,28 @@ test("a change of boards is said plainly; no board at all is said too", () => {
   assert.equal(boardLine({ newPosts: 0, replies: 0, boards: [] }), "", "on no board and nothing changed: nothing to say");
   for (const l of [boardLine({ newPosts: 0, replies: 0, boards: [], joined: ["a"], left: ["b"] })]) assert.doesNotMatch(l, new RegExp("watch|observ|ow" + "ner|seen", "i"));
 });
+
+test("board changes are kept by id: a rename is told as a rename; an older creature counts as on commons until it hears", async () => {
+  const { boardChange, hasBoard, modelEnv } = await import("../src/board.ts");
+  const mem = () => { const m = new Map<string, string>(); return { state: (k: string) => m.get(k) ?? null, setState: (k: string, v: string) => void m.set(k, v) }; };
+  // an older creature (born before), still on commons: nothing to say
+  let s = mem();
+  assert.equal(hasBoard(s, true), true, "before it hears, an older creature is on commons");
+  assert.equal(hasBoard(s, false), false, "a newborn is on nothing until it hears");
+  const same = boardChange(s, { newPosts: 0, replies: 0, boards: [{ id: 1, name: "commons" }] }, true)!;
+  assert.equal(boardLine(same), "The board: nothing new since you last looked.");
+  // renamed: same id
+  const ren = boardChange(s, { newPosts: 0, replies: 0, boards: [{ id: 1, name: "square" }] }, true)!;
+  assert.equal(boardLine(ren), 'Your boards have changed: the board "commons" is now called "square". The board: nothing new since you last looked.');
+  // an older creature taken off before it first heard: told once
+  s = mem();
+  const off = boardChange(s, { newPosts: 0, replies: 0, boards: [] }, true)!;
+  assert.equal(boardLine(off), 'Your boards have changed: you are no longer on the board "commons". You are not on any board now.');
+  assert.equal(boardLine(boardChange(s, { newPosts: 0, replies: 0, boards: [] }, true)!), "");
+  assert.equal(hasBoard(s, true), false);
+  // a newborn: nothing to compare with
+  s = mem();
+  assert.equal(boardLine(boardChange(s, { newPosts: 0, replies: 0, boards: [] }, false)!), "");
+  // the model's own shell never gets the board's address or token
+  assert.deepEqual(modelEnv({ PATH: "/bin", BOARD_URL: "u", BOARD_TOKEN: "t", BOARD_X: "x" }), { PATH: "/bin" });
+});

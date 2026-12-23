@@ -1,4 +1,4 @@
-import { boardFrom, onNoBoard } from "./board.ts";
+import { boardFrom, hasBoard, modelEnv } from "./board.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -66,10 +66,11 @@ const adapter: ModelAdapter =
     ? demoAdapter()
     : claudeAdapter({
         bin: process.env.CLAUDE_BIN || "claude",
-        env: process.env,
+        // its shell never holds the board's address or token: only the tool server needs them
+        env: modelEnv(process.env),
         mcpConfig: (wakeId) => ({
           mcpServers: {
-            self: { command: process.execPath, args: [selfToolsPath], env: { CREATURE_DATA: dataDir, CREATURE_WAKE_ID: String(wakeId), ...(onNoBoard(brain) ? {} : boardEnv) } },
+            self: { command: process.execPath, args: [selfToolsPath], env: { CREATURE_DATA: dataDir, CREATURE_WAKE_ID: String(wakeId), ...(hasBoard(brain, brain.state("born") === "1") ? boardEnv : {}) } },
           },
         }),
         // after each tool call: a reminder when the wake is near its end

@@ -10,6 +10,7 @@ export type BoardNews = {
   /** boards it joined or left since it was last told */
   joined?: string[];
   left?: string[];
+  renamed?: { from: string; to: string }[];
 };
 export type ThreadSort = "active" | "new" | "top";
 export type BoardImage = { data: string };
@@ -65,23 +66,40 @@ export function boardFrom(env: Record<string, string | undefined>): BoardClient 
   };
 }
 
-/** The boards it was on when it last heard, kept so a change can be told once; null before it has heard. */
+/** The boards it was on when it last heard ([{id, name}]), kept so a change can be told once; absent before it has heard. */
 export const BOARDS_KEY = "boards";
 type State = { state(key: string): string | null; setState(key: string, value: string): void };
-/** On no board the last time it heard: it is not given the board tools. */
-export const onNoBoard = (s: State) => s.state(BOARDS_KEY) === "[]";
-/** Its boards now, against what it last heard: which it joined and which it left. The first time, nothing changed. */
-export function boardChange(s: State, n: BoardNews | null | undefined): BoardNews | null | undefined {
+type Known = { id: number; name: string }[];
+const COMMONS: Known = [{ id: 1, name: "commons" }];
+/** What it last heard of its boards. A creature born before boards were told apart was on commons; a newborn, on none yet. */
+function known(s: State, older: boolean): Known | null {
+  const v = s.state(BOARDS_KEY);
+  if (v !== null) {
+    try {
+      const k = JSON.parse(v);
+      if (Array.isArray(k) && k.every((b) => typeof b?.id === "number" && typeof b?.name === "string")) return k;
+    } catch { /* unreadable: as if never heard */ }
+  }
+  return older ? COMMONS : null;
+}
+/** Whether it is on a board, as far as it knows: only then is it told of one or given its tools. */
+export const hasBoard = (s: State, older: boolean) => (known(s, older)?.length ?? 0) > 0;
+/** Its boards now, against what it last heard: joined, left, renamed. With nothing heard before, nothing changed. */
+export function boardChange(s: State, n: BoardNews | null | undefined, older: boolean): BoardNews | null | undefined {
   if (!n?.boards) return n;
-  const now = n.boards.map((b) => b.name);
-  const was = s.state(BOARDS_KEY);
-  s.setState(BOARDS_KEY, JSON.stringify(now));
-  if (was === null) return n;
-  let before: string[] = [];
-  try { before = JSON.parse(was); } catch { return n; }
-  const joined = now.filter((x) => !before.includes(x));
-  const left = before.filter((x) => !now.includes(x));
-  return { ...n, ...(joined.length ? { joined } : {}), ...(left.length ? { left } : {}) };
+  const before = known(s, older);
+  s.setState(BOARDS_KEY, JSON.stringify(n.boards.map((b) => ({ id: b.id, name: b.name }))));
+  if (before === null) return n;
+  const was = new Map(before.map((b) => [b.id, b.name]));
+  const now = new Set(n.boards.map((b) => b.id));
+  const joined = n.boards.filter((b) => !was.has(b.id)).map((b) => b.name);
+  const left = before.filter((b) => !now.has(b.id)).map((b) => b.name);
+  const renamed = n.boards.filter((b) => was.has(b.id) && was.get(b.id) !== b.name).map((b) => ({ from: was.get(b.id)!, to: b.name }));
+  return { ...n, ...(joined.length ? { joined } : {}), ...(left.length ? { left } : {}), ...(renamed.length ? { renamed } : {}) };
+}
+/** The environment the model's own shell gets: everything but the board's address and token, which only its tools need. */
+export function modelEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([k]) => !k.startsWith("BOARD_")));
 }
 
 const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
@@ -89,8 +107,9 @@ const quoted = (names: string[]) => names.map((n) => JSON.stringify(n)).join(", 
 export function boardLine(n: BoardNews): string {
   const out: string[] = [];
   // names are quoted as data
-  if (n.joined?.length || n.left?.length) {
+  if (n.joined?.length || n.left?.length || n.renamed?.length) {
     const parts = [
+      ...(n.renamed ?? []).map((r) => `the board ${JSON.stringify(r.from)} is now called ${JSON.stringify(r.to)}`),
       ...(n.joined?.length ? [`you are now on ${n.joined.length === 1 ? "the board" : "the boards"} ${quoted(n.joined)}, shared with the creatures on it`] : []),
       ...(n.left?.length ? [`you are no longer on ${n.left.length === 1 ? "the board" : "the boards"} ${quoted(n.left)}`] : []),
     ];

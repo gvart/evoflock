@@ -21,7 +21,7 @@ import { ENDED_FILE, LAST_WAKE_MS, lastWakeLine, lifeLines, readLife } from "./l
 import { SYSTEM, buildPrompt, localZone, timeLine } from "./context.ts";
 import type { LifeFacts } from "./context.ts";
 import { accountNames } from "./accounts.ts";
-import { BOARD_BIRTH, boardChange, onNoBoard, type BoardClient, type BoardNews } from "./board.ts";
+import { BOARD_BIRTH, boardChange, hasBoard, type BoardClient, type BoardNews } from "./board.ts";
 import { decay } from "./forget.ts";
 import { SLEEP_SYSTEM, applySleep, dreamFragments, gatherMaterial, parseSleep, sleepDue, sleepPrompt } from "./sleep.ts";
 import type { Material } from "./sleep.ts";
@@ -286,9 +286,10 @@ export class Life {
       brain.setState("cantThink", "0");
     }
     // what is new on the board, asked before the wake; it never waits long
-    this.boardNews = this.d.board ? boardChange(brain, await this.d.board.news()) : undefined;
-    // on no board when it last heard, and the board out of reach: there is nothing to say
-    if (this.boardNews === null && onNoBoard(brain)) this.boardNews = undefined;
+    const older = brain.state("born") === "1";
+    this.boardNews = this.d.board ? boardChange(brain, await this.d.board.news(), older) : undefined;
+    // not on a board as far as it knows, and the board out of reach: there is nothing to say
+    if (this.boardNews === null && !hasBoard(brain, older)) this.boardNews = undefined;
     this.start(reason, last ?? null, energyLevel(es, c), c, ctl, overrode);
   }
 
@@ -334,7 +335,7 @@ export class Life {
       unreadIds = unread.map((m) => m.id);
       const said = unread.map((m) => `\n\nA message from the person who made you: ${m.text}`).join("");
       const note = life?.inheritedNote ? `\n\nThe one who lived here before you left this note: ${life.inheritedNote}` : "";
-      prompt = `${birthText(life?.mode === "alone", body.screens.length > 0)}${this.d.board && this.boardNews?.boards?.length !== 0 ? `\n\n${BOARD_BIRTH}` : ""}\n\n${describeBody(body)}\n\n${timeLine(now, endsAt, zone, energy)}${lifeText}\n\nWhen you have chosen a name, keep it with choose_name.${said}${note}`;
+      prompt = `${birthText(life?.mode === "alone", body.screens.length > 0)}${this.d.board && this.boardNews?.boards?.length ? `\n\n${BOARD_BIRTH}` : ""}\n\n${describeBody(body)}\n\n${timeLine(now, endsAt, zone, energy)}${lifeText}\n\nWhen you have chosen a name, keep it with choose_name.${said}${note}`;
     } else {
       const noticeFile = path.join(ctl, "notice.json");
       let notice: string | null = null;

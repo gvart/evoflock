@@ -1322,9 +1322,11 @@ function makeSite(o: SiteOptions) {
       }
       const { boards: _b, ...born } = body
       body = born
-      const place = (id: unknown) => {
-        if (!o.boards || boards === null || (typeof id !== 'number' && typeof id !== 'string')) return
-        try { o.boards.placeBorn(id, boards) } catch (err) { console.error('web: boards at birth', err) }
+      /** The error when it could not be put on its boards, else null. */
+      const place = (id: unknown): string | null => {
+        if (!o.boards || boards === null) return null
+        if (typeof id !== 'number' && typeof id !== 'string') return 'it was born, but which creature it is was not answered, so its boards were not set'
+        try { o.boards.placeBorn(id, boards); return null } catch (err) { console.error('web: boards at birth', err); return `it was born, but its boards could not be set: ${(err as Error).message}` }
       }
       if (fed && typeof body.host === 'string') {
         // a birth on another host is that host's to do
@@ -1339,10 +1341,12 @@ function makeSite(o: SiteOptions) {
         // its number on that host, as the observatory knows it: "h1:3"
         const out = reply !== null && typeof reply === 'object' && !Array.isArray(reply) ? reply as Record<string, unknown> : { ok: false, error: 'that host answered oddly' }
         if (typeof out.creatureId === 'number') out.creatureId = `${host}:${out.creatureId}`
-        if (out.ok === true) place(out.creatureId)
+        // a bare birth there is its creature 1, and the host does not say so
+        else if (out.ok === true && rest.runtime !== 'container') out.creatureId = `${host}:${typeof rest.creature === 'number' ? rest.creature : 1}`
+        if (out.ok === true) { const e = place(out.creatureId); if (e) out.boardsError = e }
         return json(res, status, out)
       }
-      return helperCall(req, res, (b) => ({ ...b, do: 'creature-new' }) as Command, body, (r) => place(r.creatureId ?? (typeof body.creature === 'number' ? body.creature : o.siteId ?? 1)))
+      return helperCall(req, res, (b) => ({ ...b, do: 'creature-new' }) as Command, body, (r) => { const e = place(r.creatureId ?? (typeof body.creature === 'number' ? body.creature : o.siteId ?? 1)); if (e) (r as Result & { boardsError?: string }).boardsError = e })
     }
     if (method === 'PATCH' && path === '/api/creature') return helperCall(req, res, (b) => ({ do: 'creature-mode', mode: b.mode }) as Command)
     return json(res, 404, { error: 'not found' })
