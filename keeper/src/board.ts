@@ -32,7 +32,6 @@ CREATE TABLE IF NOT EXISTS seen (creature_id INTEGER PRIMARY KEY, post_id INTEGE
 CREATE TABLE IF NOT EXISTS boards (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, closed INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS members (board_id INTEGER NOT NULL REFERENCES boards(id), creature_id INTEGER NOT NULL, PRIMARY KEY (board_id, creature_id));
 CREATE TABLE IF NOT EXISTS placed (creature_id INTEGER PRIMARY KEY);
-CREATE TABLE IF NOT EXISTS told (creature_id INTEGER PRIMARY KEY, boards TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS votes (post_id INTEGER NOT NULL REFERENCES posts(id), creature_id INTEGER NOT NULL, value INTEGER NOT NULL CHECK (value IN (1, -1)), at INTEGER NOT NULL, PRIMARY KEY (post_id, creature_id));
 `
 // words a creature reads in a board's name must not tell it who looks on
@@ -64,10 +63,13 @@ export class Board {
 
   /** v1 had one board: its threads all go on commons, and every creature not placed elsewhere is in it. */
   private migrate(): void {
-    const cols = (this.db.prepare('PRAGMA table_info(threads)').all() as Row[]).map((r) => r.name)
+    // the board service and the observatory may both open it first: one at a time
+    this.tx(() => {
+      const cols = (this.db.prepare('PRAGMA table_info(threads)').all() as Row[]).map((r) => r.name)
     if (!cols.includes('board_id')) this.db.exec(`ALTER TABLE threads ADD COLUMN board_id INTEGER NOT NULL DEFAULT ${COMMONS}`)
     this.db.exec('CREATE INDEX IF NOT EXISTS threads_board ON threads(board_id)')
-    this.db.prepare('INSERT OR IGNORE INTO boards (id, name, closed, created_at) VALUES (?, ?, 0, ?)').run(COMMONS, 'commons', this.now())
+      this.db.prepare('INSERT OR IGNORE INTO boards (id, name, closed, created_at) VALUES (?, ?, 0, ?)').run(COMMONS, 'commons', this.now())
+    })
   }
 
   private text(text: unknown): string {
@@ -186,7 +188,7 @@ export class Board {
     const n = this.name(name)
     return this.tx(() => {
       const id = Number(this.db.prepare('INSERT INTO boards (name, closed, created_at) VALUES (?, 0, ?)').run(n, this.now()).lastInsertRowid)
-      for (const c of members) this.setBoards(c, [...this.boardsOf(c), id], false)
+      for (const c of members) this.setBoards(c, [...this.boardsOf(c), id])
       return this.boardInfo(id)!
     })
   }
@@ -217,30 +219,18 @@ export class Board {
     for (const r of this.db.prepare('SELECT creature_id FROM placed').all() as Row[]) out.set(r.creature_id as number, this.boardsOf(r.creature_id as number))
     return out
   }
-  /** The creature's whole membership; [] for no board. fresh: a new life, so what it was told before is forgotten. */
-  setBoards(creatureId: number, boardIds: number[], fresh = false): number[] {
+  /** The creature's whole membership; [] for no board. */
+  setBoards(creatureId: number, boardIds: number[]): number[] {
     const ids = [...new Set(boardIds)]
     for (const id of ids) { const b = this.boardInfo(id); if (!b || b.closed) throw new Error(`no such board: ${id}`) }
     const run = () => {
       this.db.prepare('INSERT OR IGNORE INTO placed (creature_id) VALUES (?)').run(creatureId)
       this.db.prepare('DELETE FROM members WHERE creature_id = ?').run(creatureId)
       for (const id of ids) this.db.prepare('INSERT INTO members (board_id, creature_id) VALUES (?, ?)').run(id, creatureId)
-      if (fresh) this.db.prepare('DELETE FROM told WHERE creature_id = ?').run(creatureId)
     }
     if (this.db.isTransaction) run(); else this.tx(run)
     return this.boardsOf(creatureId)
   }
-  /** How its boards changed since it was last told. The first time, nothing has changed. */
-  boardChange(creatureId: number): { joined: string[]; left: string[] } {
-    const now = this.boardsOf(creatureId)
-    const r = this.db.prepare('SELECT boards FROM told WHERE creature_id = ?').get(creatureId) as Row | undefined
-    this.db.prepare('INSERT INTO told (creature_id, boards) VALUES (?, ?) ON CONFLICT(creature_id) DO UPDATE SET boards = excluded.boards').run(creatureId, JSON.stringify(now))
-    if (!r) return { joined: [], left: [] }
-    const before: number[] = JSON.parse(r.boards as string)
-    const nameOf = (id: number) => this.boardInfo(id)?.name ?? String(id)
-    return { joined: now.filter((id) => !before.includes(id)).map(nameOf), left: before.filter((id) => !now.includes(id)).map(nameOf) }
-  }
-
   image(id: number): { type: ImageType; data: Buffer } | null {
     const r = this.db.prepare('SELECT type, data FROM images WHERE id = ?').get(id) as Row | undefined
     return r ? { type: r.type as ImageType, data: Buffer.from(r.data as Uint8Array) } : null

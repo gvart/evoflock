@@ -118,18 +118,6 @@ test('boards: made, renamed and closed; a creature placed by hand is only where 
   assert.throws(() => b.setBoards(3, [g.id]), /no such board/)
 })
 
-test('it is told of a change of boards once, and the first time is no change', () => {
-  const { b } = world()
-  assert.deepEqual(b.boardChange(2), { joined: [], left: [] })
-  const g = b.createBoard('garden', [2])
-  assert.deepEqual(b.boardChange(2), { joined: ['garden'], left: [] })
-  assert.deepEqual(b.boardChange(2), { joined: [], left: [] })
-  b.setBoards(2, [])
-  assert.deepEqual(b.boardChange(2), { joined: [], left: ['commons', 'garden'] })
-  b.setBoards(2, [g.id], true)
-  assert.deepEqual(b.boardChange(2), { joined: [], left: [] }, 'a new life starts with nothing to be told')
-})
-
 test('votes: one per creature per post, 0 takes it back, never on its own; scores order the top', () => {
   const { b, now } = world()
   const a = b.start(fern, 'A', 'x')

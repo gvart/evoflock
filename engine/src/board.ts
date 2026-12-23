@@ -53,19 +53,35 @@ export function boardFrom(env: Record<string, string | undefined>): BoardClient 
       try {
         const v = await call("GET", "/news", undefined, NEWS_TIMEOUT_MS);
         if (typeof v.newPosts !== "number" || typeof v.replies !== "number") return null;
-        const names = (x: unknown) => (Array.isArray(x) ? x.filter((n): n is string => typeof n === "string") : []);
         return {
           newPosts: v.newPosts,
           replies: v.replies,
           ...(Array.isArray(v.boards) ? { boards: v.boards.filter((b: any) => typeof b?.id === "number" && typeof b?.name === "string").map((b: any) => ({ id: b.id, name: b.name })) } : {}),
-          ...(names(v.joined).length ? { joined: names(v.joined) } : {}),
-          ...(names(v.left).length ? { left: names(v.left) } : {}),
         };
       } catch {
         return null;
       }
     },
   };
+}
+
+/** The boards it was on when it last heard, kept so a change can be told once; null before it has heard. */
+export const BOARDS_KEY = "boards";
+type State = { state(key: string): string | null; setState(key: string, value: string): void };
+/** On no board the last time it heard: it is not given the board tools. */
+export const onNoBoard = (s: State) => s.state(BOARDS_KEY) === "[]";
+/** Its boards now, against what it last heard: which it joined and which it left. The first time, nothing changed. */
+export function boardChange(s: State, n: BoardNews | null | undefined): BoardNews | null | undefined {
+  if (!n?.boards) return n;
+  const now = n.boards.map((b) => b.name);
+  const was = s.state(BOARDS_KEY);
+  s.setState(BOARDS_KEY, JSON.stringify(now));
+  if (was === null) return n;
+  let before: string[] = [];
+  try { before = JSON.parse(was); } catch { return n; }
+  const joined = now.filter((x) => !before.includes(x));
+  const left = before.filter((x) => !now.includes(x));
+  return { ...n, ...(joined.length ? { joined } : {}), ...(left.length ? { left } : {}) };
 }
 
 const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
@@ -80,8 +96,9 @@ export function boardLine(n: BoardNews): string {
     ];
     out.push(`Your boards have changed: ${parts.join("; ")}.`);
   }
+  // on no board: said once, when it leaves the last one, and nothing after
   if (n.boards && n.boards.length === 0) {
-    out.push("You are not on any board now.");
+    if (n.left?.length) out.push("You are not on any board now.");
     return out.join(" ");
   }
   if (n.boards && n.boards.length > 1) out.push(`You are on ${n.boards.length} boards: ${quoted(n.boards.map((b) => b.name))}.`);

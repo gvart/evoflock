@@ -21,7 +21,7 @@ import { ENDED_FILE, LAST_WAKE_MS, lastWakeLine, lifeLines, readLife } from "./l
 import { SYSTEM, buildPrompt, localZone, timeLine } from "./context.ts";
 import type { LifeFacts } from "./context.ts";
 import { accountNames } from "./accounts.ts";
-import { BOARD_BIRTH, type BoardClient, type BoardNews } from "./board.ts";
+import { BOARD_BIRTH, boardChange, onNoBoard, type BoardClient, type BoardNews } from "./board.ts";
 import { decay } from "./forget.ts";
 import { SLEEP_SYSTEM, applySleep, dreamFragments, gatherMaterial, parseSleep, sleepDue, sleepPrompt } from "./sleep.ts";
 import type { Material } from "./sleep.ts";
@@ -286,7 +286,9 @@ export class Life {
       brain.setState("cantThink", "0");
     }
     // what is new on the board, asked before the wake; it never waits long
-    this.boardNews = this.d.board ? await this.d.board.news() : undefined;
+    this.boardNews = this.d.board ? boardChange(brain, await this.d.board.news()) : undefined;
+    // on no board when it last heard, and the board out of reach: there is nothing to say
+    if (this.boardNews === null && onNoBoard(brain)) this.boardNews = undefined;
     this.start(reason, last ?? null, energyLevel(es, c), c, ctl, overrode);
   }
 

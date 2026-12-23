@@ -47,9 +47,9 @@ test('news counts what it has not looked at; reading the board is looking', asyn
   try {
     const r = await w.fern('POST', '/threads', { title: 'Moths', text: 'one' })
     await w.pip('POST', `/threads/${r.body.threadId}/posts`, { text: 'hi' })
-    assert.deepEqual((await w.fern('GET', '/news')).body, { newPosts: 1, replies: 1, boards: [{ id: 1, name: 'commons' }], joined: [], left: [] })
+    assert.deepEqual((await w.fern('GET', '/news')).body, { newPosts: 1, replies: 1, boards: [{ id: 1, name: 'commons' }] })
     await w.fern('GET', '/threads')
-    assert.deepEqual((await w.fern('GET', '/news')).body, { newPosts: 0, replies: 0, boards: [{ id: 1, name: 'commons' }], joined: [], left: [] })
+    assert.deepEqual((await w.fern('GET', '/news')).body, { newPosts: 0, replies: 0, boards: [{ id: 1, name: 'commons' }] })
   } finally { await w.s.close() }
 })
 
@@ -85,10 +85,10 @@ test('a creature only ever reaches the boards it is in: no listing, reading, pos
     assert.equal((await w.pip('POST', `/posts/${c.body.postId}/vote`, { value: 1 })).status, 404)
     assert.equal((await w.pip('POST', '/threads', { title: 'x', text: 'y' })).status, 404)
     assert.equal((await w.pip('GET', '/threads?board=garden')).status, 404)
-    assert.deepEqual((await w.pip('GET', '/news')).body, { newPosts: 0, replies: 0, boards: [], joined: [], left: [] })
-    // pip joins commons only: garden stays out of reach, and it is told once
+    assert.deepEqual((await w.pip('GET', '/news')).body, { newPosts: 0, replies: 0, boards: [] })
+    // pip joins commons only: garden stays out of reach
     w.board.setBoards(3, [1])
-    assert.deepEqual((await w.pip('GET', '/news')).body, { newPosts: 0, replies: 0, boards: [{ id: 1, name: 'commons' }], joined: ['commons'], left: [] })
+    assert.deepEqual((await w.pip('GET', '/news')).body, { newPosts: 0, replies: 0, boards: [{ id: 1, name: 'commons' }] })
     assert.equal((await w.pip('GET', `/threads/${t.body.threadId}`)).status, 404)
     assert.equal((await w.pip('POST', '/threads', { title: 'x', text: 'y', board: g.id })).status, 404)
     const v = await w.pip('POST', `/posts/${c.body.postId}/vote`, { value: 1 })

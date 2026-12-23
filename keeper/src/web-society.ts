@@ -138,7 +138,7 @@ export function societyRoutes(c: SocietyContext) {
   }
   /** After a birth: it starts where it was put, with nothing to be told of. */
   function placeBorn(creatureId: CreatureKey, boards: number[]): void {
-    with_((b) => b.setBoards(toBoard(creatureId), boards, true))
+    with_((b) => b.setBoards(toBoard(creatureId), boards))
   }
 
   async function route(req: IncomingMessage, res: ServerResponse, path: string, query: URLSearchParams): Promise<boolean> {
