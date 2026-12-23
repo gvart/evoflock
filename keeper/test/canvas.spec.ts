@@ -30,8 +30,9 @@ const picture = async (page: Page, html: Record<string, string>) => {
 test('Canvas: empty, then its picture large, earlier ones below, live only after a click, stopped and never begun again by itself', async ({ page, browser }) => {
   test.setTimeout(120_000)
   const s = await canvasWorld()
+  // what a browser says of the policy itself, and of the picture that the second frame may not load, is as it should be
   const errors: string[] = []
-  page.on('console', (m) => { if (m.type() === 'error' && !/401|404|Content Security Policy|allowlist/i.test(m.text())) errors.push(m.text()) })
+  page.on('console', (m) => { if (m.type() === 'error' && !/401|404|directive 'webrtc'|ERR_NETWORK_ACCESS_REVOKED/.test(m.text())) errors.push(m.text()) })
   page.on('pageerror', (e) => errors.push(String(e)))
   try {
     await login(page, s.w.base)
@@ -98,7 +99,7 @@ test('Canvas: empty, then its picture large, earlier ones below, live only after
 
     // the phone: under Settings, and from Now
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 } })
-    await login(phone, s.w.base, '#/settings')
+    await login(phone, s.w.base, '#/settings/limits')
     await phone.click('.st-link[href="#/canvas"]')
     await expect(phone.locator('#cv-run')).toBeVisible()
     expect(await phone.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
