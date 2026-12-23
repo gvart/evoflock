@@ -1,0 +1,31 @@
+keeper/src/brain-read.ts
+  s_4b96431d52a7fa::t_294b55c10c00ec 1-141
+keeper/src/lives.ts
+  s_4b96431d52a7fa::t_82206b82a8cfa7 3,65,78,122
+keeper/src/names.ts
+  s_4b96431d52a7fa::t_eb4a522303a4b6 2,7,9
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_949ea80f157d3e 8,14,24,317,325,337,347,349,395-396,499,769-771,787,789,1175
+keeper/test/brain-read.test.ts
+  s_4b96431d52a7fa::t_1cb98988968bbe 1-90
+keeper/test/fixtures/brain.ts
+  s_4b96431d52a7fa::t_86b72dc04e7a6d 2,6,15,23-38
+keeper/test/web.test.ts
+  s_4b96431d52a7fa::t_5a838aaf4b8f63 5-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "9d18b64254a84c309f04bed5f545a0b3e11362a1",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
