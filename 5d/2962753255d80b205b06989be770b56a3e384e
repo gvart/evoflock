@@ -1,0 +1,29 @@
+keeper/src/brain-as.ts
+  s_4b96431d52a7fa::t_2988a9a20d446d 12-24,26-28,87-90,117
+keeper/src/creature-fs.ts
+  s_4b96431d52a7fa::t_95dbbded980751 1,83-84,87-91,95-107
+keeper/src/helper.ts
+  s_4b96431d52a7fa::t_25695218543e98 7-8,10,152,157,313
+keeper/src/lifecycle.ts
+  s_4b96431d52a7fa::t_3f2959a3112cbc 74,78,86-100,244-246,305-306,335,337
+keeper/src/steward.ts
+  s_4b96431d52a7fa::t_db41bd63ad7fd7 10-11,100-107
+keeper/test/steward.test.ts
+  s_4b96431d52a7fa::t_8a161bba60b4f0 232-286
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "5d2962753255d80b205b06989be770b56a3e384e",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
