@@ -1,0 +1,23 @@
+keeper/src/sensors.ts
+  s_4b96431d52a7fa::t_17d29aa86872b1 96-97
+keeper/test/saidvsdid.test.ts
+  s_4b96431d52a7fa::t_72c018f27ff677 191,196,209-241,1008-1024
+keeper/test/sensors.test.ts
+  s_4b96431d52a7fa::t_0bed7ca3f2ef7e 316
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "74cdc8a2e9d9e7555ef9de1f5521a85307cf6830",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
