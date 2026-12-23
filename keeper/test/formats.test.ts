@@ -145,7 +145,8 @@ test('a text that grows when it is written in its plain form counts as it is the
   assert.ok(short.bytes >= short.send(16_000).length, 'and never less than what goes out')
 })
 
-const meter = (...chunks: (string | Buffer)[]) => { const m = chat.meter(); for (const c of chunks) m.feed(Buffer.from(c)); return m.end() }
+const through = (...chunks: (string | Buffer)[]) => { const m = chat.meter(PRICE); let text = ''; for (const c of chunks) text += m.feed(Buffer.from(c)); const { rest, ...count } = m.end(); return { text: text + rest, count } }
+const meter = (...chunks: (string | Buffer)[]) => through(...chunks).count
 const data = (v: unknown) => `data: ${typeof v === 'string' ? v : JSON.stringify(v)}\n\n`
 const USAGE = { prompt_tokens: 1200, completion_tokens: 40, total_tokens: 1250, prompt_tokens_details: { cached_tokens: 800, cache_write_tokens: 100 } }
 const USED = { prompt: 1200, cached: 800, write: 100, output: 50 }
@@ -177,8 +178,51 @@ test('chat meter: what is no final and whole usage is none', () => {
   assert.deepEqual(meter(), none)
 })
 
-test('chat meter: a line or an answer that is too long is not kept; the usage after such a line is found', () => {
+test('chat meter: a line or an answer over 8 MB is not kept; the usage after such a line is found', () => {
   const big = Buffer.alloc(3 * 1024 * 1024, 'x')
   assert.deepEqual(meter('data: ', big, `\n${data({ choices: [], usage: USAGE })}`).used, USED)
-  assert.equal(meter('{"a":"', big, `","usage":${JSON.stringify(USAGE)}}`).used, null)
+  assert.deepEqual(meter('{"a":"', big, `","usage":${JSON.stringify(USAGE)}}`).used, USED)
+  const over = Buffer.alloc(9 * 1024 * 1024, 'x')
+  assert.equal(meter('{"a":"', over, `","usage":${JSON.stringify(USAGE)}}`).used, null)
+  const { text, count } = through('data: ', over, `\n${data({ choices: [], usage: USAGE })}`)
+  assert.deepEqual([count.used, text.length < 1000, /not an answer/.test(text)], [USED, true, true])
+})
+
+test('chat meter: usage that is told twice counts as the higher one; an error ends what was only counted on the way', () => {
+  const low = { prompt_tokens: 1, completion_tokens: 0, cost: 0 }, end = (usage: object) => data({ choices: [], usage })
+  const high = { ...USAGE, cost: 0.5 }
+  for (const all of [[high, low], [low, high]]) assert.deepEqual(meter(...all.map(end), data('[DONE]')), { used: USED, cost: 0.5 })
+  const cached = { ...USAGE, prompt_tokens_details: { cached_tokens: 1200 } }
+  assert.deepEqual(meter(end(USAGE), end(cached)).used, USED, 'more from the cache is not more')
+  const running = data({ choices: [{ delta: { content: 'x' } }], usage: { ...USAGE, cost: 0.0001 } }), error = data({ error: { message: 'x' } })
+  assert.deepEqual(meter(running, error, data('[DONE]')), { used: null, cost: null })
+  assert.deepEqual(meter(end(high), error), { used: USED, cost: 0.5 }, 'what was final stays')
+  assert.deepEqual(meter(end(high), end({ cost: 0.1 })), { used: null, cost: null }, 'a last word that cannot be read is none')
+})
+
+test('chat meter: an answer goes on as it came; an error in it as our own words, however it is written', () => {
+  const ok = `data: {"choices":[{"delta":{"content":"naïve \\"error\\" 🐦"}}]}\n\n${data({ choices: [], usage: USAGE })}data: [DONE]\n\n`
+  assert.equal(through(...[...Buffer.from(ok)].map((b) => Buffer.from([b]))).text, ok)
+  const whole = JSON.stringify({ id: 'x', choices: [{ message: { content: 'error' } }], usage: USAGE }, null, 1)
+  assert.equal(through(`\n ${whole}\n`).text.trim(), whole)
+  const E = (error: object, more = {}) => ({ error: { message: 'ask Anna of org-SENTINEL', ...error }, user_id: 'SENTINEL', ...more })
+  const cases: [string, string, RegExp][] = [
+    ['in a stream', data(E({ code: 502 })), /^data: .*The model answered with a server error/m],
+    ['in a choice', data({ choices: [{ delta: {}, finish_reason: 'error', error: { message: 'SENTINEL' } }] }), /The model answered with a server error/],
+    ['with a name that is written in another way', 'data: {"\\u0065rror":{"message":"SENTINEL"}}\n\n', /The model answered with a server error/],
+    ['without a name', data({ object: 'error', message: 'SENTINEL' }), /The model answered with a server error/],
+    ['too long', data(E({ code: 400, message: "This endpoint's maximum context length is 9 tokens. SENTINEL" })), /too long/],
+    ['too many calls', data(E({ code: 429 })), /too many calls/],
+    ['whole', JSON.stringify(E({ code: 502 })), /^\{"error":\{"message":"The model answered with a server error/],
+    ['whole and no answer', '{"SENTINEL":1}', /not an answer/], ['whole and broken', '{"SENTINEL', /not an answer/],
+    ['no JSON', 'data: SENTINEL\n\n', /not an answer/], ['a page', '<html>SENTINEL</html>', /not an answer/], ['nothing', '', /not an answer/], ['a list', '[{"SENTINEL":1}]', /not an answer/],
+  ]
+  for (const [what, sent, want] of cases) {
+    const { text } = through(sent)
+    assert.match(text, want, what)
+    assert.doesNotMatch(text, /SENTINEL|Anna/, what)
+  }
+  const after = through(data({ choices: [{ delta: { content: 'a' } }] }), ': comment SENTINEL\n\nevent: SENTINEL\nid: SENTINEL\n', data('[DONE]')).text
+  assert.match(after, /"a"/)
+  assert.doesNotMatch(after, /SENTINEL/)
 })

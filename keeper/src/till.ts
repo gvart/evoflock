@@ -1,6 +1,6 @@
 import { request as httpRequest, type IncomingMessage } from 'node:http'
 import { request as httpsRequest } from 'node:https'
-import { inputBound, Refused, type Checked, type Last } from './formats.ts'
+import { inputBound, Refused, THEIRS, type Checked, type Last } from './formats.ts'
 import { givens, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, sizesOf, type ModelEntry } from './models.ts'
 import { CAP, capFor, FLOOR, most, usd, type Price } from './money.ts'
 import type { RelayOptions } from './relay.ts'
@@ -12,7 +12,7 @@ export const PAID = {
   big: 'One answer from this model costs more than its limit allows.', busy: 'The model is busy. Try again in a few minutes.',
   broken: 'The model does not answer properly at the moment. Try again later.', clock: 'The time on this computer is not right yet. Try again in a few minutes.',
   away: 'The model cannot be used at the moment. Try again in a few minutes.', price: 'The model cannot be used at the moment: its price is not known.',
-  credit: 'The model has no credit left at its provider.', error: 'The model answered with an error.',
+  dateless: 'The model\'s server does not tell the time, so its cost cannot be counted.', credit: THEIRS.credit, error: THEIRS.error,
 }
 
 const MINUTE = 60_000

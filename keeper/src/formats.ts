@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { OutgoingHttpHeaders } from 'node:http'
-import type { Price, Used } from './money.ts'
+import { cost, type Price, type Used } from './money.ts'
 import type { Format, Provider } from './models.ts'
 
 /** What is particular to each way of asking a model: which request may go out, and what its answer says it used. */
@@ -14,15 +14,48 @@ export class Refused extends Error {
 export type Checked = { bytes: number; rest: string; items: { hash: string; bytes: number }[]; asked: number | null; send(cap: number): Buffer }
 /** The model that was asked for, as the relay knows it. Throws for one that is not allowed. */
 export type Of = (model: unknown) => { money: boolean; provider: Provider; price: Price | null }
-/** cost: dollars, if it says */
-export type Meter = { feed(chunk: Buffer): void; end(): { used: Used | null; cost: number | null } }
+/** Reads an answer on its way, and says what of it may go on: all but the provider's own words about an error. cost:
+ *  dollars, if it says. rest: what comes last. */
+export type Meter = { feed(chunk: Buffer): string; end(): { used: Used | null; cost: number | null; rest: string }; kind(): Kind | null }
 export type FormatRules = {
   /** null: not this format. model: where the address names it. to: the same address at the provider, after its base */
   path(url: string): { model: string | null; to: string } | null
   /** Throws a Refused */
   check(raw: Buffer, of: Of): Checked
-  meter(): Meter
+  meter(price: Price): Meter
   auth(key: string): OutgoingHttpHeaders
+}
+
+/** An error of a paid model in our own words. What the provider writes may name the account, its people and its money. */
+export const THEIRS = {
+  long: 'The text is too long for this model: it exceeds the context window.', tools: 'This model does not support tools.', none: 'The model is not offered by its provider at the moment.',
+  refused: 'your model did not accept this call', credit: 'The model has no credit left at its provider.', slow: 'The model took too long to answer.',
+  many: 'The model gets too many calls at the moment. Try again in a few minutes.', bad: 'The model did not accept this call.', error: 'The model answered with a server error.',
+  strange: 'The model answered with something that is not an answer.',
+}
+export type Kind = keyof typeof THEIRS
+// how providers say that a text is too long; the list is from Pi 1.11.0, utils/overflow.js, without what could be about money or a rate
+const LONG = /context[_ ]length[_ ]exceeded|maximum (?:context|prompt) length|exceeds the (?:model'?s )?(?:context window|available context size|maximum allowed input length)|context window exceed|context_window_exceeded|(?:prompt|input)(?: is)? too long|prompt exceeds max length|reduce the length of the messages|longer than the model'?s context length|greater than the context length|exceeded model token limit|input token count.*exceeds|request_too_large|range of input length/i
+const NO_TOOLS = /not support.{0,40}\b(?:tool|function)|\btools?\b.{0,60}not support|no endpoints.{0,40}\btool/i
+const NO_MODEL = /not a valid model|unknown model|\bmodel\b.{0,80}\b(?:not found|not exist|unknown)/i
+const NO_CREDIT = /^(credit_balance_exhausted|insufficient_quota)$|_(spend|usage)_limit_exceeded$/
+
+/** What an error is, by its status and what the provider wrote, and the status it is told with. */
+export function explain(status: number, text: string): { status: number; kind: Kind } {
+  if (status === 402) return { status, kind: 'credit' }
+  if (status === 429) {
+    // OpenAI says that there is no credit with the status for too many calls
+    let e: unknown
+    try { e = JSON.parse(text).error } catch { /* no JSON */ }
+    return isObj(e) && [e.code, e.type].some((c) => typeof c === 'string' && NO_CREDIT.test(c)) ? { status: 402, kind: 'credit' } : { status, kind: 'many' }
+  }
+  if (status === 401 || status === 403) return { status, kind: 'refused' }
+  if (status === 408 || status === 504) return { status, kind: 'slow' }
+  if (status >= 500) return { status, kind: 'error' }
+  if (status === 413 || LONG.test(text)) return { status, kind: 'long' }
+  if (NO_TOOLS.test(text)) return { status: 400, kind: 'tools' }
+  if (status === 404 || NO_MODEL.test(text)) return { status: 404, kind: 'none' }
+  return { status, kind: 'bad' }
 }
 
 /** What a provider may add to a text itself: its words around tools and roles, which no request shows. */
@@ -166,8 +199,8 @@ function chatPaid(v: Record<string, unknown>, provider: Provider, price: Price):
     send: (cap) => Buffer.from(start + end(cap), 'utf8') }
 }
 
-// one line of a stream, or one whole answer. Usage comes at the end, in a short line of its own
-const MAX_KEPT = 1024 * 1024
+// one line of a stream, or one whole answer: none is longer than this
+const MAX_KEPT = 8 * 1024 * 1024
 const count = (v: unknown): number => (typeof v === 'number' && v >= 0 && Number.isFinite(v) ? v : NaN)
 const dollars = (v: unknown): number | null => (Number.isNaN(count(v)) ? null : v as number)
 
@@ -184,43 +217,86 @@ function chatUsage(u: unknown): { used: Used | null; cost: number | null } {
   return { used: prompt > 0 && Object.values(used).every((n) => !Number.isNaN(n)) ? used : null, cost }
 }
 
-function chatMeter(): Meter {
+/** The error in an answer, if it is one. */
+function errorIn(v: Record<string, unknown>): Record<string, unknown> | null {
+  const e = v.error || (Array.isArray(v.choices) ? v.choices.map((c) => isObj(c) && c.error).find(Boolean) : null)
+  if (e) return isObj(e) ? e : {}
+  return v.object === 'error' || v.type === 'error' ? v : null
+}
+
+function chatMeter(price: Price): Meter {
   let whole: boolean | null = null // an answer in one piece, not a stream
   let kept: Buffer[] = [], size = 0
-  let last: unknown = null, final = false
+  let best: Used | null = null, said: number | null = null // the dearest that was told
+  let good = false, final = false // the last word on it can be read; it was said at the end
+  let spoke = false
+  let kind: Kind | null = null
   const keep = (b: Buffer) => { size += b.length; if (size <= MAX_KEPT) kept.push(b); else kept = [] }
-  const take = (): string => { const s = size <= MAX_KEPT ? Buffer.concat(kept).toString('utf8') : ''; kept = []; size = 0; return s }
-  const parse = (s: string): Record<string, unknown> => { try { const v = JSON.parse(s); return isObj(v) ? v : {} } catch { return {} } }
-  const line = (s: string) => {
-    if (!s.startsWith('data:')) return
+  const take = (): string => { const s = size <= MAX_KEPT ? Buffer.concat(kept).toString('utf8') : 'data: too long'; kept = []; size = 0; return s }
+  const parse = (s: string): Record<string, unknown> | null => { try { const v = JSON.parse(s); return isObj(v) && (errorIn(v) || Array.isArray(v.choices) || isObj(v.usage)) ? v : null } catch { return null } }
+  const worth = (u: Used): number => { try { return cost(price, u) } catch { return NaN } }
+  const usage = (u: unknown) => {
+    const { used, cost } = chatUsage(u)
+    good = !!used && !Number.isNaN(worth(used))
+    if (!good) return
+    // told twice: the higher one counts
+    if (!best || worth(used!) > worth(best)) best = used
+    if (cost !== null) said = Math.max(said ?? 0, cost)
+  }
+  /** Our own words in the place of what cannot go on. */
+  const instead = (v: Record<string, unknown> | null): string => {
+    if (!final) { best = null; said = null; good = false }
+    const e = v && errorIn(v), code = Number(e?.code)
+    const x = e ? explain(code >= 400 && code < 600 ? code : 502, JSON.stringify(v)) : { status: 502, kind: 'strange' as const }
+    kind = x.kind
+    const error = { message: THEIRS[x.kind], code: x.status }
+    return JSON.stringify(whole ? { error } : { error, choices: [{ index: 0, delta: { content: '' }, finish_reason: 'error' }] })
+  }
+  const line = (s: string): string => {
+    if (!s.trim()) return `${s}\n`
+    // a comment keeps the connection alive; other fields are of no use here
+    if (!s.startsWith('data:')) return s.startsWith(':') ? ':\n' : ''
     const text = s.slice(5).trim()
-    if (text === '[DONE]') { if (last) final = true; return }
-    if (!text.includes('"usage"')) return
+    if (text === '[DONE]') { if (good) final = true; return `${s}\n` }
+    spoke = true
     const v = parse(text)
+    if (!v || errorIn(v)) return `data: ${instead(v)}\n`
     const choice = Array.isArray(v.choices) ? v.choices[0] : undefined
     const u = v.usage ?? (isObj(choice) ? choice.usage : null)
-    if (!isObj(u)) return
-    last = u
-    // some servers count on the way: only what comes with the end, or after it, is all of it
-    final = !isObj(choice) || typeof choice.finish_reason === 'string'
+    if (isObj(u)) {
+      usage(u)
+      // some servers count on the way: only what comes with the end, or after it, is all of it
+      final = good && (!isObj(choice) || typeof choice.finish_reason === 'string')
+    }
+    return `${s}\n`
   }
   return {
     feed(chunk) {
       if (whole === null) {
         const at = chunk.findIndex((c) => c !== 0x20 && c !== 0x0a && c !== 0x0d && c !== 0x09)
-        if (at < 0) return
+        if (at < 0) return chunk.toString('latin1')
         whole = chunk[at] === 0x7b
       }
-      if (whole) return keep(chunk)
-      let from = 0
-      for (let at = chunk.indexOf(0x0a); at >= 0; at = chunk.indexOf(0x0a, from)) { keep(chunk.subarray(from, at)); line(take()); from = at + 1 }
+      if (whole) { keep(chunk); return '' }
+      let from = 0, out = ''
+      for (let at = chunk.indexOf(0x0a); at >= 0; at = chunk.indexOf(0x0a, from)) { keep(chunk.subarray(from, at)); out += line(take()); from = at + 1 }
       keep(chunk.subarray(from))
+      return out
     },
     end() {
-      if (whole) return chatUsage(parse(take()).usage)
-      line(take())
-      return final ? chatUsage(last) : { used: null, cost: null }
+      let rest: string
+      if (whole) {
+        rest = take()
+        const v = parse(rest)
+        if (v && !errorIn(v)) { usage(v.usage); final = good } else rest = instead(v)
+      } else {
+        const left = take()
+        rest = left ? line(left) : ''
+        if (!spoke) rest += `data: ${instead(null)}\n\n`
+      }
+      return { used: final ? best : null, cost: final ? said : null, rest }
     },
+    kind: () => kind,
   }
 }
 

@@ -2,7 +2,7 @@ import { createServer, request as httpRequest, type IncomingMessage, type Outgoi
 import { request as httpsRequest } from 'node:https'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import type { Socket } from 'node:net'
-import { FORMATS, Refused, TOO_BIG, type Checked, type FormatRules } from './formats.ts'
+import { explain, FORMATS, Refused, THEIRS, TOO_BIG, type Checked, type FormatRules, type Kind } from './formats.ts'
 import { byToken, formatOf, moneyTrouble, readDesk, type Format, type ModelEntry } from './models.ts'
 import { cost, type Price } from './money.ts'
 import type { Spend } from './spend.ts'
@@ -70,25 +70,16 @@ function plain(text: string, key: string | null, hosts: string[]): string {
   return s.slice(0, MAX_ERROR)
 }
 
-/** The providers' words for an account without money. OpenAI says it with the status for too many calls. */
-function noCredit(status: number, text: string): boolean {
-  if (status === 402) return true
-  if (status !== 429) return false
-  try {
-    const { code, type } = JSON.parse(text).error
-    return [code, type].some((c) => typeof c === 'string' && /^(credit_balance_exhausted|insufficient_quota)$|_(spend|usage)_limit_exceeded$/.test(c))
-  } catch { return false }
-}
-// a provider may write anything into an error; what tells of somebody around the creature is not passed on
-const AROUND = /owner|keeper|observ|monitor|watch|recorder|sensor|mirror|seen/i
+// what kind of error a provider sent, for the journal
+const KINDS: Record<Kind, string> = { long: 'too long', tools: 'no tools', none: 'no such model', refused: 'not accepted', credit: 'no credit', slow: 'too slow', many: 'too many calls', bad: 'a bad call', error: 'an error', strange: 'no answer' }
 const sameWord = (a: string, b: string) => timingSafeEqual(...[a, b].map((x) => createHash('sha256').update(x).digest()) as [Buffer, Buffer])
 
 export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Promise<void> }> {
   const till = makeTill(o)
-  const refuse = (res: ServerResponse, status: number, message: string) => {
+  const refuse = (res: ServerResponse, status: number, message: string, more: { headers?: OutgoingHttpHeaders; code?: number } = {}) => {
     if (res.headersSent) return void res.destroy()
-    res.writeHead(status, { 'content-type': 'application/json' })
-    res.end(JSON.stringify({ error: { message } }))
+    res.writeHead(status, { 'content-type': 'application/json', ...more.headers })
+    res.end(JSON.stringify({ error: { message, code: more.code } }))
   }
 
   // what ends with each connection. A response waiting behind another one on it never closes by itself
@@ -106,9 +97,9 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
   // paid calls that run: they end with the relay, and count whole when it starts again
   const running = new Set<{ destroy(): void }>()
 
-  type Call = { url: URL; headers: OutgoingHttpHeaders; body: Buffer; key: string | null; mb: number; tooLong(): void
+  type Call = { url: URL; headers: OutgoingHttpHeaders; body: Buffer; key: string | null; mb: number; tooLong(): void; note(kind: Kind): void
     paid: { m: ModelEntry; rules: FormatRules; ticket: Paid } | null }
-  function forward(req: IncomingMessage, res: ServerResponse, { url, headers, body, key, mb, tooLong, paid }: Call) {
+  function forward(req: IncomingMessage, res: ServerResponse, { url, headers, body, key, mb, tooLong, note, paid }: Call) {
     let answered = false, connected = false
     let coming: IncomingMessage | null = null
     let readOn: NodeJS.Timeout | undefined
@@ -141,21 +132,31 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
       for (const h of ['content-type', 'retry-after'] as const) if (r.headers[h]) pass[h] = r.headers[h]
       if (status < 400) {
         if (paid) {
-          const meter = paid.rules.meter()
+          const meter = paid.rules.meter(paid.ticket.price)
+          let rest = ''
           const settle = () => {
             if (over) return
             try {
-              const { used, cost: said } = meter.end()
+              const { used, cost: said, rest: last } = meter.end()
+              rest = last
               // only this provider's own word is its bill; a finite number, or the meter gives none
               if (!used) return end('kept')
               end(paid.m.provider === 'openrouter' && said !== null ? Math.ceil(said * 1e9) : cost(paid.ticket.price, used), { prompt: used.prompt, output: used.output })
             } catch { end('kept') }
           }
-          // before it is passed on: whoever has the whole answer finds it counted
-          r.on('data', (c: Buffer) => meter.feed(c))
-          for (const e of ['end', 'error', 'close']) r.on(e, settle)
+          if (!res.destroyed) res.writeHead(status, pass)
+          let size = 0
+          r.on('data', (c: Buffer) => {
+            const text = meter.feed(c)
+            size += c.length
+            if (size > mb * 1024 * 1024 && !res.destroyed) { tooLong(); res.destroy(); up.destroy() }
+            if (text && !res.destroyed && !res.write(text)) { r.pause(); res.once('drain', () => r.resume()) }
+          })
+          // before its last piece is passed on: whoever has the whole answer finds it counted
+          r.on('end', () => { settle(); const kind = meter.kind(); if (kind) note(kind); res.end(rest) })
+          for (const e of ['error', 'close']) r.on(e, () => { settle(); if (!r.complete) res.destroy() })
+          return
         }
-        if (res.destroyed) { r.on('error', () => {}); return void r.resume() }
         res.writeHead(status, pass)
         // broken off in the middle: the client must not take it for a whole answer
         r.on('error', () => res.destroy())
@@ -171,17 +172,19 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
       }
       end(status === 408 || status >= 500 ? 'kept' : 'free')
       // it would speak of the key or its account
-      if (status === 401 || status === 403) { r.on('error', () => {}); up.destroy(); return refuse(res, status, 'your model did not accept this call') }
+      if (!paid && (status === 401 || status === 403)) { r.on('error', () => {}); up.destroy(); return refuse(res, status, THEIRS.refused) }
       const address = r.socket.remoteAddress?.replace(/^::ffff:/i, '')
       const hosts = [url.hostname.replace(/^\[|\]$/g, ''), ...(address ? [address] : [])]
       let text = ''
       const done = () => {
         if (res.headersSent) return
-        if (paid && noCredit(status, text)) return refuse(res, 402, PAID.credit)
-        const said = plain(text, key, hosts)
-        if (paid && AROUND.test(said)) return refuse(res, status, PAID.error)
+        if (paid) {
+          const x = explain(status, text), wait = r.headers['retry-after']
+          note(x.kind)
+          return refuse(res, x.status, THEIRS[x.kind], { code: x.status, headers: wait && /^\d{1,6}$/.test(wait) ? { 'retry-after': wait } : {} })
+        }
         res.writeHead(status, pass)
-        res.end(said)
+        res.end(plain(text, key, hosts))
       }
       r.setEncoding('utf8')
       r.on('data', (c: string) => { text += c; if (text.length > 64 * 1024) { done(); up.destroy() } })
@@ -227,7 +230,8 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
       if (since !== null && !/^\d{1,15}$/.test(since)) throw new Refused(400, 'since must be a time in milliseconds')
       return tell(res, () => till.left(who.creature, who.model, since === null ? null : Number(since)))
     }
-    atEnd(req, res, () => console.log(`${who.creature ? `creature ${who.creature}` : 'test'}: ${res.writableFinished ? res.statusCode : 'broken off'} in ${Date.now() - at} ms`))
+    let kind: Kind | null = null
+    atEnd(req, res, () => console.log(`${who.creature ? `creature ${who.creature}` : 'test'}: ${res.writableFinished ? res.statusCode : 'broken off'} in ${Date.now() - at} ms${kind ? ` (${KINDS[kind]})` : ''}`))
     if (long.has(token!)) throw new Refused(413, 'that answer was too long')
     const found = req.method === 'POST' ? Object.entries(FORMATS).flatMap(([format, rules]) => { const p = rules.path(req.url ?? ''); return p ? [{ format: format as Format, rules, ...p }] : [] })[0] : undefined
     if (!found) throw new Refused(404, 'not found')
@@ -295,6 +299,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
             ...(key ? rules.auth(key) : {}),
           },
           paid: ticket && { m, rules, ticket },
+          note: (k) => { kind = k },
           tooLong: () => {
             console.log(`${who.creature ? `creature ${who.creature}` : 'test'}: its answer was longer than ${who.creature ? MAX_ANSWER : MAX_TEST_ANSWER} MB and was ended`)
             if (who.creature) return

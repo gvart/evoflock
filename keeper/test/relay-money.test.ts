@@ -11,6 +11,7 @@ import { promisify } from 'node:util'
 import { startFakeProvider, type Reply } from '../../engine/test/fixtures/fake-providers.mjs'
 import { assign, BASE, saveModel, sizesOf, tempToken, readModels, nanoLimit, putGiven } from '../src/models.ts'
 import { cost, FLOOR, most, sizes, usd } from '../src/money.ts'
+import { THEIRS } from '../src/formats.ts'
 import { LAST_WAKE_MS, PAID } from '../src/relay.ts'
 import { openSpend } from '../src/spend.ts'
 import { FORBIDDEN, KEY, NOON, PRICE, tillWorld, until } from './fixtures/till.ts'
@@ -313,10 +314,34 @@ test('no credit at the provider arrives as 402, a rate limit as 429', async (t) 
   assert.equal(w.day(), 0)
 })
 
-test('what a provider writes into an error does not tell of anybody around the creature', async (t) => {
-  const w = await tillWorld(t, [{ status: 400, body: { error: { message: 'ask the account owner' } } }, { status: 400, body: { error: { message: 'too long' } } }])
-  assert.equal((await w.call()).says, PAID.error)
-  assert.equal((await w.call()).says, 'too long')
+test('an error of a paid model is told in our own words, by its status and a few known kinds; what the provider wrote goes nowhere', async (t) => {
+  const e = (status: number, message: string, more: object = {}): Reply => ({ status, body: { error: { message: `${message} SENTINEL anna@example.com org-1 $41.20 of $50`, ...more }, user_id: 'user_SENTINEL' }, headers: { 'retry-after': '7', 'content-type': 'text/SENTINEL' } })
+  const list: [Reply, number, string][] = [
+    [e(400, 'bad'), 400, THEIRS.bad], [e(422, 'bad'), 422, THEIRS.bad], [e(404, 'No endpoints'), 404, THEIRS.none], [e(429, 'Rate limit in organization'), 429, THEIRS.many], [e(429, 'Too many tokens, please wait'), 429, THEIRS.many],
+    [e(403, 'org Smith'), 403, THEIRS.refused], [e(402, 'pay'), 402, PAID.credit], [e(408, 'late'), 408, THEIRS.slow], [e(500, 'the account owner'), 500, PAID.error],
+    [e(400, "This endpoint's maximum context length is 9 tokens. However, you requested about 10"), 400, THEIRS.long], [e(400, 'x', { code: 'context_length_exceeded' }), 400, THEIRS.long], [e(413, 'x'), 413, THEIRS.long],
+    [e(404, 'No endpoints found that support tool use'), 400, THEIRS.tools], [e(400, 'made-up is not a valid model ID'), 404, THEIRS.none], [e(400, 'budget exceeds the limit of 50'), 400, THEIRS.bad],
+  ]
+  const w = await tillWorld(t, [...list.map(([r]) => r), { ...hi(), body: { error: { code: 502, message: 'SENTINEL' }, user_id: 'SENTINEL' } }, { ...hi(), end: 'error' }], { money: { day: 100, week: 100 } })
+  for (const [, status, says] of list) {
+    const r = await w.call()
+    assert.deepEqual([r.status, r.json], [status, { error: { message: says, code: status } }])
+    if (status === 408 || status === 500) w.time.mono += 11 * MINUTE
+  }
+  assert.deepEqual((await w.call({ stream: false })).json, { error: { message: PAID.error, code: 502 } })
+  const last = await w.call()
+  assert.ok(last.text.includes(PAID.error) && !/broke off|OPENROUTER/.test(last.text), last.text)
+  assert.doesNotMatch(w.lines.join('\n'), /SENTINEL|anna|org-1/)
+  assert.ok(w.lines.some((l) => /creature 2: 400 in \d+ ms \(too long\)$/.test(l)), 'the journal has the kind')
+})
+
+test('what we say of an error is taken by the programs that read it for what it is', () => {
+  // Pi 1.11.0: utils/overflow.js, for a text that is too long; and a word of its list for what is only a limit of calls
+  const long = /exceeds the context window/i, limit = /rate limit|too many requests/i
+  assert.match(THEIRS.long, long)
+  for (const [k, s] of [...Object.entries(THEIRS), ...Object.entries(PAID)]) { if (k !== 'long') assert.doesNotMatch(s, long); assert.doesNotMatch(s, limit) }
+  // model-probe.ts
+  assert.match(THEIRS.tools, /not support.*tool/i)
 })
 
 test('the clock is a day behind, a day ahead, or jumps while it runs: no paid call leaves until it agrees with the provider, and a local model works on', async (t) => {
@@ -563,7 +588,7 @@ test('an entry whose money cannot be read is no model at all: nothing is sent un
 })
 
 test('every sentence the relay can say is free of the forbidden words', async () => {
-  for (const s of Object.values(PAID)) assert.doesNotMatch(s, FORBIDDEN)
+  for (const s of [...Object.values(PAID), ...Object.values(THEIRS)]) assert.doesNotMatch(s, FORBIDDEN)
   const said = ['relay', 'till', 'formats'].flatMap((f) => [...readFileSync(join(import.meta.dirname, '..', 'src', `${f}.ts`), 'utf8').matchAll(/(?:Refused\(\d+, |refuse\(res, \w+, |ONLY_TEXT = |TOO_BIG = )['`]([^'`]+)/g)].map((m) => m[1]!))
   assert.ok(said.length > 10)
   for (const s of said) assert.doesNotMatch(s, FORBIDDEN)
