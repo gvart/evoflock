@@ -29,7 +29,7 @@ const GOOD_WINDOW = 64_000
 
 /** The program a creature thinks with when it is not Claude, at the same place on a host and in both images. */
 export const PI_BIN = '/opt/pi/node_modules/.bin/pi'
-export const OLD_ENGINE = 'This creature cannot keep to a limit in money yet. Update the creature first.'
+export const OLD_ENGINE = 'This creature cannot keep to a limit in money yet. It has to be updated, and to finish one wake with the new version first.'
 export const NO_PROGRAM = 'this machine lacks the program that a creature needs to think with this model; update it again while it is online'
 
 /** Where a creature's model is kept, and how it reaches it. */
@@ -46,7 +46,7 @@ export type MindHost = MindLink & {
   claude(): { routine: string; deep: string }
   /** when its life ends, by the record it cannot change; null: never. undefined: that cannot be read */
   lifeEnds(): number | null | undefined
-  /** whether its engine rests before its money ends. One from before that takes such a limit for no mind at all, and thinks with Claude */
+  /** whether its engine, and the older one the guard can put back, rest before the money ends. One from before that takes such a limit for no mind at all, and thinks with Claude */
   knowsMoney(): boolean
   running(): boolean
   /** whether it should be running */

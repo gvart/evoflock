@@ -161,7 +161,7 @@ export function containerHost(o: ContainerHostOptions) {
         try {
           await o.runner.runAsync([
             'run', '--rm', '--user', `${uid}:${uid}`, ...BARE, '--network', p.network, '-e', `HOME=${HOME}`, '-v', `${p.home}:${HOME}`, '-v', `${copy}:${BUNDLE_AT}:ro`, o.image,
-            'sh', '-c', `git clone -q -b main ${BUNDLE_AT} ${HOME}/engine && git -C ${HOME}/engine remote remove origin && cd ${HOME}/engine && npm ci --omit=dev --no-audit --no-fund`,
+            'sh', '-c', `git clone -q -b main ${BUNDLE_AT} ${HOME}/engine && git -C ${HOME}/engine remote remove origin && git -C ${HOME}/engine tag -f last-good && cd ${HOME}/engine && npm ci --omit=dev --no-audit --no-fund`,
           ], { timeout: 900_000 })
         } finally {
           rmSync(copy, { force: true })

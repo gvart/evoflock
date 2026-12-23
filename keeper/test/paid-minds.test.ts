@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
@@ -172,7 +173,7 @@ test('mind.json has no amount, no price, no share and no end of life', async () 
   assert.deepEqual([checkMind(w.e.dataDir).problem, checkMind(w.e.dataDir).mind!.limit], [null, { kind: 'money' }], 'the engine reads it')
 })
 
-const OLD = 'This creature cannot keep to a limit in money yet. Update the creature first.'
+const OLD = 'This creature cannot keep to a limit in money yet. It has to be updated, and to finish one wake with the new version first.'
 const forgets = (home: string) => rmSync(join(home, 'engine', 'src', 'purse.ts'))
 test('a model with money is refused for a creature whose engine does not know money', async () => {
   const w = mindWorld()
@@ -191,6 +192,42 @@ test('a model with money is refused for a creature whose engine does not know mo
   assert.deepEqual(says(await w.s.handle({ do: 'creature-model', model: m!.id })), [409, OLD], 'nor one whose engine is not there')
   engineAt(w.e.creatureHome)
   assert.equal((await w.s.handle({ do: 'creature-model', model: m!.id })).ok, true)
+})
+
+/** The engine folder as a repo: what the guard puts back is the commit with the tag. */
+const repo = (home: string) => (...a: string[]) => execFileSync('git', ['-C', join(home, 'engine'), '-c', 'user.name=c', '-c', 'user.email=c@localhost', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', '-c', 'gc.auto=0', ...a],
+  { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: '/usr/bin:/bin', HOME: '/nonexistent', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } })
+test('a model with money is refused while the guard could put back an engine that does not know money', async () => {
+  const w = mindWorld()
+  const { model: m } = await w.addPaid()
+  const give = async () => says(await w.s.handle({ do: 'creature-model', model: m!.id }))
+  const g = repo(w.e.creatureHome)
+  forgets(w.e.creatureHome)
+  g('init', '-q', '-b', 'main'); g('add', '-A'); g('commit', '-qm', 'old'); g('tag', 'last-good')
+  engineAt(w.e.creatureHome)
+  g('add', '-A'); g('commit', '-qm', 'updated')
+  assert.deepEqual(await give(), [409, OLD])
+  assert.deepEqual([w.mindOf(1), givenTo(w.models, 1)], [null, null])
+  // a branch of that name says nothing
+  g('branch', 'last-good')
+  assert.deepEqual(await give(), [409, OLD])
+  g('tag', '-f', 'last-good')
+  assert.deepEqual(await give(), [undefined, undefined])
+  // without the tag nothing is ever put back
+  g('tag', '-d', 'last-good')
+  assert.deepEqual(await give(), [undefined, undefined])
+})
+
+test('git that gives no answer about the older engine is a no', async () => {
+  const w = mindWorld()
+  const { model: m } = await w.addPaid()
+  const g = repo(w.e.creatureHome)
+  g('init', '-q', '-b', 'main')
+  // a creature can make its own repo hang whoever reads it
+  execFileSync('mkfifo', [join(w.e.creatureHome, 'engine', '.git', 'refs', 'tags', 'last-good')])
+  const from = Date.now()
+  assert.deepEqual(says(await w.s.handle({ do: 'creature-model', model: m!.id })), [409, OLD])
+  assert.ok(Date.now() - from < 20_000)
 })
 
 test('the same for a creature in a container', async () => {

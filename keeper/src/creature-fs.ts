@@ -106,9 +106,9 @@ export function readPlain(path: string): string {
 
 export type Git = (args: string[]) => string
 /** git as the creature, with a minimal environment and no system config. */
-export function gitAs(o: Owner): Git {
+export function gitAs(o: Owner, ms = 30_000): Git {
   return (args) => execFileSync('git', args, {
-    uid: o.uid, gid: o.gid, encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'],
+    uid: o.uid, gid: o.gid, encoding: 'utf8', timeout: ms, stdio: ['ignore', 'pipe', 'pipe'],
     env: { PATH, HOME: '/nonexistent', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0' },
   })
 }

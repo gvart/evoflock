@@ -56,6 +56,8 @@ const ops: LifeOps = {
       sh('chmod', ['0644', tmp])
       await asCreatureAsync(['git', 'clone', '-q', '-b', 'main', tmp, dir], 300_000)
       await asCreatureAsync(['git', '-C', dir, 'remote', 'remove', 'origin'])
+      // the bundle brings the tag of its very first version along: a new creature falls back to the one it is born with
+      await asCreatureAsync(['git', '-C', dir, 'tag', '-f', 'last-good'])
       await asCreatureAsync(['npm', 'ci', '--omit=dev', '--no-audit', '--no-fund'], 900_000, dir)
     } finally { rmSync(tmp, { force: true }) }
   },

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { utcStamp } from './clock.ts'
-import { readAs, removeAs, resolveOwner, writeAs, type Owner } from './creature-fs.ts'
+import { gitAs, readAs, removeAs, resolveOwner, writeAs, type Owner } from './creature-fs.ts'
 import { applyPatch, checkPatch, effectiveWith, Invalid, plainReason, type Patch, type Settings } from './settings.ts'
 import { birth, checkDeath, checkNewLife, endNow, setMode, startBirth, talkRefusal, type LifeEnv, type LifeOps, type NewLife } from './lifecycle.ts'
 import { checkProject, checkRel, homeAs, MAX_FILE, type ProjectInfo, type TreeEntry } from './home-files.ts'
@@ -264,7 +264,15 @@ export function mindHost(env: HelperEnv, owner: Owner): MindHost | null {
       return data === undefined || someoneLives(data) === null ? undefined : readLives(data).find((l) => l.diedAt === null)?.diesAt ?? null
     },
     // the same folder for creature 1 and for one in a container
-    knowsMoney: () => statSync(join(env.creatureHome, 'engine', 'src', 'purse.ts'), { throwIfNoEntry: false })?.isFile() === true,
+    knowsMoney: () => {
+      const engine = join(env.creatureHome, 'engine')
+      if (!statSync(join(engine, 'src', 'purse.ts'), { throwIfNoEntry: false })?.isFile()) return false
+      // the guard can put back the version with this tag; without one it puts back nothing. The repo is the creature's own: not waited for long
+      const git = (...args: string[]) => gitAs(owner, 5000)(['-C', engine, '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', ...args])
+      // a number: git itself said no, as it would to the guard
+      try { git('rev-parse', '--verify', '--quiet', 'refs/tags/last-good') } catch (err) { return typeof (err as { status?: unknown }).status === 'number' }
+      try { git('cat-file', '-e', 'refs/tags/last-good:src/purse.ts'); return true } catch { return false }
+    },
     running, enabled: () => env.isEnabled(),
     restart: () => {
       let failed: unknown

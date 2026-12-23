@@ -77,6 +77,8 @@ test('its engine is cloned and installed in a throwaway container as its own uid
   assert.equal(existsSync(join(p.home, '.engine.bundle')), false)
   assert.ok(c.includes('git clone -q -b main /tmp/engine.bundle /home/creature/engine'), c)
   assert.ok(c.includes('npm ci --omit=dev'), c)
+  // the bundle brings the tag of its very first version along: a new creature can only fall back to the one it is born with
+  assert.ok(c.includes('git -C /home/creature/engine tag -f last-good'), c)
   // on its own network and as bare as its living container: what its package.json runs reaches only the internet
   for (const part of ['--network creature-2', '--cap-drop=ALL', '--security-opt no-new-privileges', '--pids-limit 512']) assert.ok(c.includes(part), part)
   assert.ok(calls.findIndex((x) => x.args.join(' ').startsWith('network create')) < calls.findIndex((x) => x.args.includes('--rm')), 'its network is made first')
