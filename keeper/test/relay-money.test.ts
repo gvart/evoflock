@@ -275,7 +275,7 @@ test('second call of a wake: the bound is near the first one\'s billed prompt; w
   const reserve = async (over: object) => { const n = w.calls().length; const c = w.call(over); await until(() => w.calls().length > n); const r = w.openNow(); await c; return r }
   const second = await reserve({ messages: [long, ...more] })
   assert.equal(second, most(PRICE, 5250 + 100 + 32, 16_000))
-  assert.equal(await reserve({ messages: [long, ...more], tools: [{ type: 'function', function: { name: 'f' } }] }), whole(w.calls()[2]!.bytes))
+  assert.equal(await reserve({ messages: [long, ...more], tools: [{ type: 'function', function: { name: 'f' } }] }), whole(w.calls()[2]!.bytes + 54), '54: the same tool with an indent')
   assert.ok(before > 0)
 })
 
@@ -295,6 +295,94 @@ test('8 calls at once that are 2 MB longer than the last one, by a name the comp
     await Promise.all(Array.from({ length: 8 }, () => w.call(large)))
     assert.ok(w.fake.billed() <= 2 && w.day() <= nanoLimit(2), `${what}: billed ${w.fake.billed()}`)
   }
+})
+
+test('tools that cost many times their bytes, as the model is shown them with an indent, never pass the limit', async (t) => {
+  // 4 spaces a level; 64 spaces are a token, and so are 4 bytes of anything else
+  const spaced = (v: unknown) => (JSON.stringify(v, null, 4).match(/ +|[^ ]+/g) ?? []).reduce((n, x) => n + Math.ceil(x.length / (x[0] === ' ' ? 64 : 4)), 0)
+  const w = await tillWorld(t, Array(16).fill((r: { body: any }) => ({ ...hi(usage(spaced(r.body.tools) + 100, 10)), hangMs: 100 })), { money: { day: 1.5 } })
+  const tools = (deep: number, many: number) => { let v: unknown = Array(many).fill(1); for (let i = 0; i < deep; i++) v = [v]; return { tools: [{ type: 'function', function: { name: 'f', parameters: { enum: v } } }] } }
+  const deep = await Promise.all(Array.from({ length: 8 }, () => w.call(tools(900, 1100))))
+  assert.deepEqual([...new Set(deep.map((r) => `${r.status} ${r.says}`))], ['400 the tools or the response_format are nested too deep: up to 64 levels'])
+  await Promise.all(Array.from({ length: 8 }, () => w.call(tools(55, 13_500))))
+  assert.ok(w.fake.billed() <= 1.5, `billed ${w.fake.billed()}`)
+  assert.doesNotMatch(w.lines.join('\n'), /more than was set aside/)
+})
+
+/** A model of which one host leaves out what the model thought, and bills for the rest, and every other one reads it. */
+const thinker = (bodies: { body: any }[] = []) => (r: { body: any }): Reply => {
+  bodies.push(r)
+  const seen = bodies.length === 1 ? { ...r.body, messages: r.body.messages.map(({ reasoning_content: _, ...m }: any) => m) } : r.body
+  return { ...hi(usage(Math.ceil(JSON.stringify(seen).length / 4), 10)), hangMs: 300 }
+}
+
+test('one host left out a part of the text and billed too little: of 8 calls at once only one trusts that', async (t) => {
+  const w = await tillWorld(t, Array(9).fill(thinker()))
+  const talk = [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b', reasoning_content: 'word '.repeat(130_000) }]
+  await w.call({ messages: talk })
+  await Promise.all(Array.from({ length: 8 }, () => w.call({ messages: [...talk, { role: 'user', content: 'c' }] })))
+  assert.ok(w.fake.billed() <= 2, `billed ${w.fake.billed()}`)
+  assert.ok(w.lines.filter((l) => l.includes('more than was set aside')).length <= 1, w.lines.join('\n'))
+})
+
+test('one open call of a creature is bound by its last one, others beside it by their bytes', async (t) => {
+  const slow = { ...hi(usage(1000, 100)), hangMs: 1e8 }
+  const w = await tillWorld(t, [hi(usage(1000, 100)), slow, slow, slow, { status: 400 }, slow, hi(usage(1000, 100)), slow])
+  const messages = [{ role: 'user', content: 'x'.repeat(20_000) }]
+  const low = most(PRICE, 1050 + 100, 16_000)
+  /** What this call sets aside. */
+  const reserve = async (go: () => unknown) => { const n = w.calls().length, was = w.openNow(); go(); await until(() => w.calls().length > n); return w.openNow() - was }
+  const held: { leave(): void }[] = []
+  const hold = (word?: string) => reserve(() => held.push(w.start({ messages }, word)))
+  await w.call({ messages })
+  assert.equal(await hold(), low)
+  const bytes = whole(w.calls()[1]!.bytes)
+  assert.equal(await hold(), bytes, 'beside it')
+  assert.equal(await hold(w.give(3)), bytes, 'another creature has no last one')
+  assert.equal((await w.call({ messages })).status, 400)
+  assert.equal(await hold(), bytes, 'one beside it ended, not that one')
+})
+
+test('a refusal, and an answer, let the next call be bound by the last one; after an answer that broke off, whose cost nobody knows, it is the bytes', async (t) => {
+  const again = { ...hi(usage(1000, 100)), hangMs: 100 }
+  const w = await tillWorld(t, [hi(usage(1000, 100)), { ...again, status: 400 }, again, again, { text: 'H', usage: null, hangMs: 100 }, again, again])
+  const messages = [{ role: 'user', content: 'x'.repeat(20_000) }]
+  const reserve = async () => { const n = w.calls().length; const c = w.call({ messages }); await until(() => w.calls().length > n); const r = w.openNow(); await c; await until(() => w.openNow() === 0); return r }
+  await w.call({ messages })
+  const low = most(PRICE, 1050 + 100, 16_000), bytes = whole(w.calls()[0]!.bytes)
+  const got: number[] = []
+  for (let i = 0; i < 6; i++) got.push(await reserve())
+  assert.deepEqual(got, [low, low, low, low, bytes, low])
+})
+
+test('after an answer that was cut off two minutes after the creature left, the next call is bound by its bytes', async (t) => {
+  const w = await tillWorld(t, [hi(usage(1000, 100)), { ...hi(), hangMs: 1e8 }, { ...hi(), hangMs: 1e8 }])
+  const messages = [{ role: 'user', content: 'x'.repeat(20_000) }]
+  await w.call({ messages })
+  mock.timers.enable({ apis: ['setTimeout'] })
+  t.after(() => mock.timers.reset())
+  const turn = async (what: () => boolean) => { for (const end = performance.now() + 5000; !what();) { if (performance.now() > end) throw new Error('waited too long'); await new Promise((r) => setImmediate(r)) } }
+  const c = w.start({ messages })
+  await turn(() => w.calls().length === 2)
+  assert.equal(w.openNow(), most(PRICE, 1050 + 100, 16_000))
+  c.leave()
+  for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r))
+  mock.timers.tick(121_000)
+  await turn(() => w.openNow() === 0)
+  w.start({ messages })
+  await turn(() => w.calls().length === 3)
+  assert.equal(w.openNow(), whole(w.calls()[2]!.bytes))
+})
+
+test('a call that would fit but for the one beside it waits for that one, and is not told that the money is used up', async (t) => {
+  const w = await tillWorld(t, [hi(usage(1000, 100)), { ...hi(usage(1000, 100)), hangMs: 300 }, hi(usage(1000, 100))])
+  const messages = [{ role: 'user', content: 'x'.repeat(100_000) }]
+  await w.call({ messages })
+  w.save({ day: 0.2 }) // by its bytes this call alone is more than that
+  const first = w.call({ messages })
+  await until(() => w.calls().length === 2)
+  const second = await w.call({ messages })
+  assert.deepEqual([(await first).status, second.status, second.says], [200, 200, undefined])
 })
 
 test('a provider that bills 700 tokens more than the text it was sent stays inside the reserve, also for a tiny first call', async (t) => {
@@ -775,18 +863,18 @@ test('large bodies that are open at once are limited, for each creature and for 
   const large = { messages: [{ role: 'user', content: 'x'.repeat(7_800_000) }] }
   const w = await tillWorld(t, Array(24).fill({ ...hi(), hangMs: 1e8 }), cheap)
   const no: number[] = []
-  const words = [w.token, w.give(3), w.give(4)]
-  const all = words.flatMap((word) => Array.from({ length: 8 }, () => w.start(large, word)))
+  const words = [w.token, w.give(3), w.give(4), w.give(5), w.give(6)]
+  const all = words.flatMap((word) => Array.from({ length: 4 }, () => w.start(large, word)))
   for (const c of all) c.req.on('response', (r) => { if (r.statusCode !== 200) no.push(r.statusCode!) })
-  await until(() => no.length === 16)
+  await until(() => no.length === 12)
   assert.deepEqual([w.calls().length, [...new Set(no)]], [8, [503]], '64 MB of them')
   // one creature alone does not fill it, and the room comes back
-  const v = await tillWorld(t, [...Array(4).fill({ ...hi(), hangMs: 1000 }), hi(), hi()], cheap)
+  const v = await tillWorld(t, [...Array(2).fill({ ...hi(), hangMs: 1000 }), hi(), hi()], cheap)
   const mine = Array.from({ length: 8 }, () => v.call(large))
-  await until(() => v.calls().length === 4)
+  await until(() => v.calls().length === 2)
   assert.equal((await v.call({ messages: [{ role: 'user', content: 'x'.repeat(1_000_000) }] }, v.give(3))).status, 200)
   const said = (await Promise.all(mine)).filter((r) => r.status !== 200).map((r) => r.says)
-  assert.deepEqual(said, Array(4).fill('too much is being sent at once; try again in a minute'))
+  assert.deepEqual(said, Array(6).fill('too much is being sent at once; try again in a minute'))
   assert.equal((await v.call(large)).status, 200)
   for (const c of all) c.leave()
 })

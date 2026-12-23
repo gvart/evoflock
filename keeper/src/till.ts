@@ -125,6 +125,9 @@ export function makeTill(o: RelayOptions) {
   let bytesOnly: Set<string> | null = null
   /** Read from the count before it is first needed; until it can be, that is an error, and no paid call is made. */
   const overran = (): Set<string> => (bytesOnly ??= new Set(spend.overran()))
+  // creatures and entries with an open call that is bound by the last one. Openrouter may send each call to another host, and
+  // one that leaves out a part of the text bills too little: only one call at a time trusts that
+  const leaning = new Set<string>()
   // the last no for each creature and entry, never a yes. need: what did not fit. says: null when only open calls were in
   // the way. again: a call that needs less was looked at in this second too
   const noes = new Map<string, { at: number; by: string; model: string; need: number; says: string | null; again: boolean }>()
@@ -150,23 +153,27 @@ export function makeTill(o: RelayOptions) {
     const key = `${creature} ${m.id}`
     if (mono() < (paused.get(key) ?? -Infinity)) throw new Refused(402, PAID.broken)
     const a = limits(m, creature)
-    const input = inputBound(c, overran().has(m.id) ? null : last.get(`${key} ${model}`) ?? null)
+    const bytes = inputBound(c, null), low = overran().has(m.id) ? bytes : inputBound(c, last.get(`${key} ${model}`) ?? null)
+    const beside = low < bytes && leaning.has(key), leans = low < bytes && !beside
+    const input = beside ? bytes : low
+    // beside another one it may fit as soon as that one is over
+    const refuse = (says: string) => { if (beside) return 'busy' as const; throw new Refused(402, says) }
     const want = Math.min(c.asked ?? CAP, creature ? CAP : TEST_CAP)
     let cap = want
     let need = most(price, input, cap)
     const least = most(price, input, Math.min(want, FLOOR))
-    if (least > whole(a)) throw new Refused(402, PAID.big)
+    if (least > whole(a)) return refuse(PAID.big)
     const by = JSON.stringify(a)
     let n = noes.get(key)
     if (n && (mono() - n.at >= HOLDS_MS || n.by !== by)) n = undefined
     if (n) {
-      if (n.says === null ? need >= n.need : least >= n.need) { if (n.says) throw new Refused(402, n.says); return 'busy' }
+      if (n.says === null ? need >= n.need : least >= n.need) return n.says ? refuse(n.says) : 'busy'
       if (n.again) return HOLDS_MS - (mono() - n.at)
     }
     const no = (need: number, says: string | null) => noes.set(key, { at: n?.at ?? mono(), by, model: m.id, need, says, again: !!n })
     // a no from the count is dear, as it looks for the day that brings more; after one, the room is asked first
     const sure = noes.has(key) ? plainNo(spend.room(a), least) : null
-    if (sure) { no(least, PAID[sure]); throw new Refused(402, PAID[sure]) }
+    if (sure) { no(least, PAID[sure]); return refuse(PAID[sure]) }
     let r = spend.reserve({ ...a, need })
     if (!r.ok && r.why !== 'busy' && want > FLOOR) {
       const room = spend.room(a)
@@ -176,10 +183,10 @@ export function makeTill(o: RelayOptions) {
     }
     if (!r.ok) {
       no(need, r.why === 'busy' ? null : PAID[r.why])
-      if (r.why === 'busy') return 'busy'
-      throw new Refused(402, PAID[r.why])
+      return r.why === 'busy' ? 'busy' : refuse(PAID[r.why])
     }
     if (!n) noes.delete(key)
+    if (leans) leaning.add(key)
     const { id } = r
     answers.delete(creature)
     // not the call itself: its text would stay in memory until it is over
@@ -190,6 +197,11 @@ export function makeTill(o: RelayOptions) {
       end(how, used) {
         if (over || closed) return
         over = true
+        if (leans) {
+          leaning.delete(key)
+          // nobody knows whether it cost more than was set aside for it: the next one does not trust what this one did
+          if (how === 'cut' || how === 'kept') last.delete(`${key} ${model}`)
+        }
         answers.delete(creature)
         if (how === 'free') return write(m.id, () => spend.release(id))
         if (how === 'cut') return write(m.id, () => spend.settle(id, null))

@@ -38,7 +38,7 @@ const MAX_OPEN = 8
 const MAX_ERROR = 2000
 // the bodies of all calls that are open, and of one creature's, in bytes: each takes about four times that in memory
 const MAX_BODIES = 64 * 1024 * 1024
-const MAX_OWN_BODIES = MAX_BODIES / 2
+const MAX_OWN_BODIES = MAX_BODIES / 4
 // what one answer may hold, in MB. A server that never ends its line would fill the memory of whoever reads it
 const MAX_ANSWER = 64
 const MAX_TEST_ANSWER = 4
