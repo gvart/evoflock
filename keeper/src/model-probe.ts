@@ -7,6 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import type { Owner } from './creature-fs.ts'
 import { Refused } from './minds.ts'
 import type { ModelEntry } from './models.ts'
+import { SAYS } from './relay.ts'
 
 /** One short real run of a model, through the program a creature would think with: whether it answers, and whether it
  *  can use a tool. The errors are our own sentences; what the program or the server said goes to the log. */
@@ -38,8 +39,8 @@ function whyNot(said: string): string {
   if (status === 400 && /not support.*tool|tool.*not support/is.test(said)) return 'this model cannot use tools; choose one that can'
   if (status === 429) return 'the server is busy, or its limit is reached; try again later'
   // these two are the words of relay.ts
-  if (status === 502 && said.includes('cannot be reached right now')) return 'the server cannot be reached; check that it is running and that the address is right'
-  if (status === 502 && said.includes('not an answer')) return 'what answers at that address is no model server; check the address'
+  if (status === 502 && said.includes(SAYS.away)) return 'the server cannot be reached; check that it is running and that the address is right'
+  if (status === 502 && said.includes(SAYS.strange)) return 'what answers at that address is no model server; check the address'
   if (status) return 'the server answered with an error; its own log may say why'
   return 'the answer broke off; check that the server is still running, and try again'
 }

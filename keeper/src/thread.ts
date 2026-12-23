@@ -1,4 +1,5 @@
 import type { Event } from './log.ts'
+import { SAYS } from './relay.ts'
 
 /** One wake told as Story reads it: its thoughts, what it said aloud, what it decided, and runs of tool calls as one. */
 export type ToolItem = { seq: number; at: number; name: string; text: string; isError: boolean }
@@ -116,16 +117,16 @@ export function whyEnded(payload: unknown): string | null {
   const said = str(p.detail)
   const status = Number(/^\d{3}\b/.exec(said)?.[0] ?? 0)
   // relay.ts itself says these three: they are about our side, not about the key or a limit of the model
-  if (status === 403 && said.includes('this is not the model you think with')) return 'its model was changed while it was awake'
-  if (status === 401 && said.includes('this needs your token')) return 'its access to the model had ended'
-  if (status === 429 && said.includes('too many calls open at once')) return 'it asked its model too many things at once'
+  if (status === 403 && said.includes(SAYS.other)) return 'its model was changed while it was awake'
+  if (status === 401 && said.includes(SAYS.token)) return 'its access to the model had ended'
+  if (status === 429 && said.includes(SAYS.open)) return 'it asked its model too many things at once'
   if (p.reason === 'limit') return 'the limit of its model was reached'
   // a model on Claude's login names its status later in the line
   if (p.reason === 'auth') return status ? 'its model did not accept the key' : 'its login was not accepted'
   if (p.reason !== 'error') return null
   if (status === 404) return 'the server does not have its model'
   // relay.ts says these two
-  if (status === 502 && said.includes('not an answer')) return 'what answers at its model’s address is no model server'
+  if (status === 502 && said.includes(SAYS.strange)) return 'what answers at its model’s address is no model server'
   if (status === 502 || status === 503 || status === 504) return 'its model could not be reached'
   return null
 }

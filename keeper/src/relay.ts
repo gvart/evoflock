@@ -14,6 +14,12 @@ export type RelayOptions = {
   keyOf(id: string, url: string): string | null
 }
 
+/** What it says of itself: whoever reads why a call failed knows it by these words. */
+export const SAYS = {
+  away: 'your model cannot be reached right now', strange: 'your model answered with something that is not an answer',
+  token: 'this needs your token', other: 'this is not the model you think with', open: 'you have too many calls open at once',
+}
+
 const MAX_BODY = 8 * 1024 * 1024
 const TOO_BIG = 'that is too big: up to 8 MB'
 // values in one body: a long context has some ten thousand; millions of tiny ones would hold up every creature
@@ -110,7 +116,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
 
   function forward(req: IncomingMessage, res: ServerResponse, url: URL, headers: OutgoingHttpHeaders, body: Buffer, key: string | null, mb: number, tooLong: () => void) {
     let answered = false
-    const unreachable = () => { if (!answered) { answered = true; refuse(res, 502, 'your model cannot be reached right now') } }
+    const unreachable = () => { if (!answered) { answered = true; refuse(res, 502, SAYS.away) } }
     // no timeout anywhere: a server may be silent for minutes while it loads a model. A connection of its own for each
     // call, and probes on it, so a machine that is switched off is still found out.
     const up = (url.protocol === 'https:' ? httpsRequest : httpRequest)(url, { method: 'POST', agent: false, headers })
@@ -122,7 +128,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     up.on('response', (r) => {
       answered = true
       const status = r.statusCode ?? 0
-      if (status < 200 || (status >= 300 && status < 400)) { r.on('error', () => {}); up.destroy(); return refuse(res, 502, 'your model answered with something that is not an answer') }
+      if (status < 200 || (status >= 300 && status < 400)) { r.on('error', () => {}); up.destroy(); return refuse(res, 502, SAYS.strange) }
       const pass: OutgoingHttpHeaders = {}
       for (const h of ['content-type', 'retry-after'] as const) if (r.headers[h]) pass[h] = r.headers[h]
       if (status < 400) {
@@ -171,21 +177,21 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     const at = Date.now()
     const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1]
     const who = token ? byToken(o.dir, token) : null
-    if (!who) throw new Refused(401, 'this needs your token')
+    if (!who) throw new Refused(401, SAYS.token)
     atEnd(req, res, () => console.log(`${who.creature ? `creature ${who.creature}` : 'test'}: ${res.writableFinished ? res.statusCode : 'broken off'} in ${Date.now() - at} ms`))
     if (long.has(token!)) throw new Refused(413, 'that answer was too long')
     if (req.method !== 'POST' || req.url !== '/v1/chat/completions') throw new Refused(404, 'not found')
     const calls = open.get(who.creature) ?? 0
-    if (calls >= MAX_OPEN) throw new Refused(429, `you have too many calls open at once: up to ${MAX_OPEN}`)
+    if (calls >= MAX_OPEN) throw new Refused(429, `${SAYS.open}: up to ${MAX_OPEN}`)
     open.set(who.creature, calls + 1)
     atEnd(req, res, () => open.set(who.creature, open.get(who.creature)! - 1))
     const { model, body } = rewrite(await inTurn(who.creature, req))
     if (req.socket.destroyed) return
     // read anew: the creature decides how long its body takes, and all this may have changed meanwhile
     const now = byToken(o.dir, token!)
-    if (now?.creature !== who.creature) throw new Refused(401, 'this needs your token')
+    if (now?.creature !== who.creature) throw new Refused(401, SAYS.token)
     const m = [now.model, ...now.before].find((x) => model === x.modelId || model === x.deepId)
-    if (!m || m.provider !== 'local' || !m.baseUrl || typeof model !== 'string') throw new Refused(403, 'this is not the model you think with')
+    if (!m || m.provider !== 'local' || !m.baseUrl || typeof model !== 'string') throw new Refused(403, SAYS.other)
     const key = o.keyOf(m.id, m.baseUrl)
     forward(req, res, new URL(`${m.baseUrl}/chat/completions`), {
       'content-type': 'application/json', 'content-length': body.length,
@@ -210,7 +216,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
       if (res.destroyed) return
       if (err instanceof Refused) refuse(res, err.status, err.message)
       // a key node will not send, for one; its message is not repeated anywhere
-      else refuse(res, 502, 'your model cannot be reached right now')
+      else refuse(res, 502, SAYS.away)
     })
   })
   server.on('connection', (s: Socket) => {

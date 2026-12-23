@@ -9,7 +9,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { assign, givenTo, keyReader, normalUrl, putGiven, saveModel, tempToken, type ModelEntry } from '../src/models.ts'
-import { startRelay } from '../src/relay.ts'
+import { SAYS, startRelay } from '../src/relay.ts'
+import { whyEnded } from '../src/thread.ts'
 import { addModel, changeModel } from '../src/minds.ts'
 
 const KEY = 'sk-very-secret-key-9876'
@@ -490,4 +491,10 @@ for (const [who, mb] of [['a test', 4], ['a creature', 64]] as const) test(`an a
   w.server.removeAllListeners('request')
   w.server.on('request', (q: IncomingMessage, r: ServerResponse) => { q.resume(); r.end('{}') })
   assert.equal((await w.call({ token })).status, who === 'a test' ? 413 : 200)
+})
+
+test('each thing the relay says of itself is known where a wake\'s end is told', () => {
+  const why = ([says, status]: [keyof typeof SAYS, number]) => whyEnded({ reason: 'error', detail: `${status}: {"error":{"message":"${SAYS[says]}"}}` })
+  const all = ([['away', 502], ['strange', 502], ['token', 401], ['other', 403], ['open', 429]] as [keyof typeof SAYS, number][]).map(why)
+  assert.ok(all.every((x) => x !== null) && new Set(all).size === Object.keys(SAYS).length, String(all))
 })
