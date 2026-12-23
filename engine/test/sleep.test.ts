@@ -302,7 +302,7 @@ test("each wrong item is dropped alone with its reason, and the rest is applied"
     {
       merges: [{ episodes: [x.e1, x.e2], text: "rain" }, { episodes: [x.e2, x.e3], text: "overlaps" }],
       beliefs: [{ text: "good", from: [x.e1] }, { text: "from nowhere", from: [] }, { text: "", from: [x.e1] }, "words", { text: 5, from: [x.e1] }],
-      revisions: [{ id: x.e3, text: "not a belief", why: "w", from: [x.e1] }, { id: x.old1, text: "better", why: "w", from: [x.e3] }],
+      revisions: [{ id: x.old1, text: "from nowhere", why: "w", from: [] }, { id: x.old1, text: "better", why: "w", from: [x.e3] }],
       links: [{ from: x.e3, to: 9999, kind: "caused" }, { from: x.e3, to: x.old2, kind: "loves" }, { from: x.e3, to: x.old2, kind: "caused" }],
       contradictions: [{ a: x.e3, b: x.e3 }, { a: x.e3, b: x.old1 }],
       self: "x".repeat(2001),
@@ -322,7 +322,7 @@ test("a dropped merge folds nothing: its episodes stay, free for a later merge, 
   const x = world();
   const p = read(
     {
-      merges: [{ episodes: [x.e1, x.e2, x.old2], text: "wrong" }, { episodes: [x.e2, x.e3], text: "right" }],
+      merges: [{ episodes: [x.e1, x.e2, x.e2], text: "wrong" }, { episodes: [x.e2, x.e3], text: "right" }],
       links: [{ from: x.e1, to: x.e2, kind: "caused" }],
     },
     gatherMaterial(x.db, x.c),
@@ -464,11 +464,11 @@ test("a merge or revision that names a memory not shown refuses the whole answer
     assert.ok(!p.ok, JSON.stringify(r).slice(0, 200));
     assert.match(p.error, new RegExp(`memory ${bad}\\b.*not one of the memories shown.*nothing`));
   }
-  // of the wrong kind but shown, or named by a belief, a link or a contradiction: dropped alone
+  // named by a belief, a link or a contradiction: dropped alone
   const p = read(
     {
-      merges: [pair(x.e1, x.old2), { id: 9991, ...pair(x.e2, x.e3) }], // a number of its own names no memory
-      revisions: [rev(x.e1, x.e2)],
+      merges: [pair(x.e1, x.e1), { id: 9991, ...pair(x.e2, x.e3) }], // a number of its own names no memory
+      revisions: [{ ...rev(x.old1, x.e2), text: "" }],
       beliefs: [good, { text: "b", from: [9991] }],
       links: [{ from: x.e1, to: 9991, kind: "caused" }],
       contradictions: [{ a: 9991, b: x.e1 }],
@@ -477,6 +477,30 @@ test("a merge or revision that names a memory not shown refuses the whole answer
   );
   assert.equal(p.dropped.length, 5);
   assert.deepEqual([p.changes.merges.length, p.changes.beliefs.length], [1, 1]);
+});
+
+test("places in the list used as ids refuse the whole answer, also when the low ones are beliefs that were shown", () => {
+  const { db, brain, clock, c } = setup();
+  const w0 = brain.startWake("old", "m").id;
+  for (const text of ["belief one", "belief two"]) brain.remember({ kind: "belief", text }, w0);
+  brain.remember({ kind: "person", text: "the gardener" }, w0);
+  brain.remember({ kind: "project", text: "the moss map" }, w0);
+  clock.advance(HOUR);
+  const w1 = brain.startWake("new", "m").id;
+  for (let i = 1; i <= 8; i++) brain.remember({ kind: "episode", text: `event ${i}` }, w1);
+  const m = gatherMaterial(db, c);
+  assert.deepEqual(m.beliefs.map((b) => b.id), [1, 2]);
+  assert.deepEqual(m.episodes.map((e) => e.id), [5, 6, 7, 8, 9, 10, 11, 12]);
+  const refused = (r: unknown, why: RegExp) => {
+    const p = parseSleep(JSON.stringify(r), m);
+    assert.ok(!p.ok, JSON.stringify(r));
+    assert.match(p.error, why);
+  };
+  refused({ merges: [[1, 2], [5, 6], [7, 8]].map(([a, b]) => ({ episodes: [a, b], text: `about ${a} and ${b}` })) }, /merge 0: memory 1 is not an episode.*nothing/);
+  const beliefs = [{ text: "good", from: [5] }];
+  refused({ beliefs, revisions: [{ id: "5", text: "r", why: "w", from: [6] }] }, /revision 0: memory 5 is not a belief.*nothing/);
+  // a revision may come from any memory shown
+  assert.equal(read({ revisions: [{ id: 1, text: "r", why: "w", from: [2, 5] }] }, m).changes.revisions.length, 1);
 });
 
 test("a self is taken only from real text: the template's dots, a written null or another type leave it as it was", () => {

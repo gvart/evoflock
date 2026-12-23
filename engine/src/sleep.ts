@@ -184,7 +184,8 @@ const few = (reasons: string[]) =>
 
 // Each item is judged alone: a wrong one is dropped with a reason and the rest is kept. Merges come first, since
 // only a kept merge folds its episodes. The reasons never quote the reply. But a merge or revision that names a
-// memory not shown refuses it all: its ids are confused, and the others may fold or rewrite the wrong memories.
+// memory not shown, or folds what is no episode or revises what is no belief, refuses it all: its ids are confused,
+// and the others may fold or rewrite the wrong memories.
 export function parseSleep(text: string, m: Material): { ok: true; changes: SleepChanges; dropped: string[] } | { ok: false; error: string } {
   if (text.length > MAX_REPLY) return { ok: false, error: `reply is longer than ${MAX_REPLY} characters` };
   const start = text.indexOf("{");
@@ -202,10 +203,14 @@ export function parseSleep(text: string, m: Material): { ok: true; changes: Slee
     const u = xs.find((x) => !known.has(x));
     return u === undefined ? null : `memory ${u} is not one of the memories shown`;
   };
-  for (const [field, name, keys] of [["merges", "merge", ["episodes"]], ["revisions", "revision", ["id", "from"]]] as const) {
+  for (const [field, name, kinds] of [["merges", "merge", { episodes: "episode" }], ["revisions", "revision", { id: "belief", from: null }]] as const) {
     for (const [i, x] of [raw[field]].flat().entries()) {
-      const u = keys.flatMap((k) => x?.[k]).map(plain).find((v) => typeof v === "number" && !known.has(v));
-      if (u !== undefined) return { ok: false, error: `${name} ${i}: memory ${u} is not one of the memories shown, so the ids cannot be trusted and nothing was changed` };
+      for (const [key, kind] of Object.entries(kinds))
+        for (const v of [x?.[key]].flat().map(plain)) {
+          if (typeof v !== "number") continue;
+          const why = stranger([v]) ?? (kind && known.get(v)!.kind !== kind ? `memory ${v} is not ${kind === "episode" ? "an episode" : "a belief"}` : null);
+          if (why) return { ok: false, error: `${name} ${i}: ${why}, so the ids cannot be trusted and nothing was changed` };
+        }
     }
   }
   const dropped: string[] = [];
@@ -245,7 +250,6 @@ export function parseSleep(text: string, m: Material): { ok: true; changes: Slee
     if (new Set(g.episodes).size < 2) return "needs at least two episodes";
     if (new Set(g.episodes).size < g.episodes.length) return "names an episode twice";
     for (const e of g.episodes) {
-      if (known.get(e)!.kind !== "episode") return `memory ${e} is not an episode`;
       if (folded.has(e)) return `episode ${e} is already in another merge`;
     }
     for (const e of g.episodes) folded.set(e, g.episodes[0]!);
