@@ -574,7 +574,7 @@ html.hidden-page *, html.hidden-page *::before, html.hidden-page *::after { anim
 .sd-key { font-size: 13px; color: var(--t2); margin-top: 8px; }
 .sd-said { border-radius: var(--r-lg); padding: 20px 22px; background: var(--raised); font-family: var(--font-voice); font-size: 19px; }
 .sd-said.is-nothing { background: transparent; border: 2px dashed var(--edge); display: flex; align-items: center; justify-content: center; min-height: 90px; font-style: italic; color: var(--t2); font-size: 24px; }
-.table-wrap { overflow-x: auto; }
+.table-wrap { position: relative; overflow-x: auto; } /* what is only read aloud in it stays in it */
 table { width: 100%; border-collapse: collapse; font-size: 16px; }
 th { text-align: left; font-size: 14px; font-weight: 600; color: var(--t2); padding: 10px 12px; border-bottom: 1px solid var(--line); }
 td { padding: 14px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
@@ -1606,3 +1606,15 @@ select { -webkit-appearance: none; appearance: none; min-height: 48px; padding: 
 body.is-setup .sw-top { display: none; }
 @media (max-width: 799px) { .setup { align-content: flex-start; } }
 .mo-panel.restore .row-actions { margin-top: 16px; }
+
+/* ---- accounts for all creatures */
+.sa-user { color: var(--t2); min-width: 0; overflow-wrap: anywhere; }
+.sa-who { min-width: 0; margin: 8px 0 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 10px; }
+.sa-who legend { padding: 0; font-weight: 600; }
+.sa-who .chk { min-height: 44px; align-items: center; overflow-wrap: anywhere; }
+.sa-who .chk:has(input:disabled) { color: var(--t2); cursor: default; }
+.sa-own-h { margin-top: 36px; }
+.sa-own { list-style: none; padding: 0; margin: 12px 0 0; }
+.sa-own li { padding: 10px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.sa-own small { display: block; font-size: 14px; }
+#sa-msg { margin: 0 0 14px; }

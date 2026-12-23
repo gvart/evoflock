@@ -433,6 +433,7 @@
         <button role="tab" id="st-schedule" data-st="schedule" aria-selected="true" aria-controls="sp-schedule">Limits</button>
         <button role="tab" id="st-limits" data-st="limits" aria-selected="false" aria-controls="sp-limits"><span class="wide-only">Controls &amp; more</span><span class="narrow-only">Controls</span></button>
         <button role="tab" id="st-accounts" data-st="accounts" aria-selected="false" aria-controls="sp-accounts" class="wide-only">Its accounts</button>
+        <button role="tab" id="st-shared" data-st="shared" aria-selected="false" aria-controls="sp-shared" class="wide-only">Accounts</button>
         <button role="tab" id="st-hosts" data-st="hosts" aria-selected="false" aria-controls="sp-hosts" data-society-only hidden>Hosts</button>
         <button role="tab" id="st-models" data-st="models" aria-selected="false" aria-controls="sp-models">Models</button>
       </div>
@@ -603,6 +604,7 @@
             </div>
             <section class="narrow-only st-links" aria-label="More">
           <a class="st-link" href="#/settings/accounts">Its accounts<span aria-hidden="true">›</span></a>
+          <a class="st-link" href="#/settings/shared">Accounts for all creatures<span aria-hidden="true">›</span></a>
           <a class="st-link" href="#/saiddid">Said vs did<span id="st-sd-count" class="count" hidden></span><span aria-hidden="true">›</span></a>
         </section>
             <div id="g-look" class="st-group card">
@@ -635,6 +637,21 @@
           <label>Secret · shown only now<input id="acc-secret" type="password" autocomplete="off" required maxlength="4000"></label>
           <button class="btn" type="submit">Add</button>
         </form>
+      </div>
+
+      <div id="sp-shared" class="spanel" role="tabpanel" aria-labelledby="st-shared" hidden>
+        <h1 class="title sched-h">Which accounts may creatures use?</h1>
+        <p id="sa-msg" class="small" role="status"></p>
+        <div id="sa-new" class="mo-new card" hidden></div>
+        <div id="sa-all">
+          <p class="t2 lm-lead">Accounts you made for creatures, set up once and given to whom you like. A secret is stored on this machine and never shown again, but a creature that lives outside a container could read it there. Never add your own logins, cards or keys.</p>
+          <ul id="sa-list" class="mo-list"></ul>
+          <p id="sa-empty" class="small t2" hidden>No accounts yet.</p>
+        </div>
+        <button id="sa-add" class="btn btn-acc" type="button">Add an account</button>
+        <h2 class="title-s sa-own-h">Accounts creatures made themselves</h2>
+        <ul id="sa-own" class="sa-own"></ul>
+        <p id="sa-own-empty" class="small t2" hidden>None yet.</p>
       </div>
 
       <div id="sp-hosts" class="spanel" role="tabpanel" aria-labelledby="st-hosts" hidden>
