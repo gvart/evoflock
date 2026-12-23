@@ -977,3 +977,21 @@ test('Accounts says who added each account, and never shows a secret', async ({ 
     for (const s of ['its-own-secret-1', 'given-secret-2', 'older-secret-3']) expect(html).not.toContain(s)
   } finally { await w.close() }
 })
+
+test('a place is on screen before the slower parts have come, and they fill in', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  seedToday(w)
+  let go = () => {}
+  const held = new Promise<void>((r) => { go = r })
+  try {
+    for (const p of ['today', 'week', 'settings']) await page.route(`**/api/${p}`, async (r) => { await held; await r.continue().catch(() => {}) })
+    await page.goto(w.base)
+    await page.fill('#password', PASSWORD)
+    await page.click('#login-form button[type="submit"]')
+    await expect(page.locator('#p-now')).toBeVisible()
+    await expect(page.locator('#headline')).toContainText('asleep')
+    await expect(page.locator('#made-empty')).toBeHidden() // not known yet is not "nothing"
+    go()
+    await expect(page.locator('#made-list li').first()).toBeVisible()
+  } finally { go(); await w.close() }
+})

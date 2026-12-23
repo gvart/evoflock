@@ -1204,6 +1204,21 @@ test('a pause ends with what the creature does next, also when its program was s
   } finally { await w.close() }
 })
 
+test('the page\'s files are sent packed, and not again while they are the same', async () => {
+  const w = await makeWorld({ seed: false })
+  try {
+    const ask = (h: Record<string, string>) => fetch(w.base + '/app.css', { headers: h })
+    const plain = await ask({ 'accept-encoding': 'identity' })
+    const packed = await ask({ 'accept-encoding': 'gzip' })
+    assert.deepEqual([plain.headers.get('content-encoding'), packed.headers.get('content-encoding')], [null, 'gzip'])
+    assert.equal(await packed.text(), await plain.text())
+    const etag = packed.headers.get('etag')!
+    const again = await ask({ 'if-none-match': etag })
+    assert.deepEqual([again.status, await again.text()], [304, ''])
+    assert.equal((await ask({ 'if-none-match': '"other"' })).status, 200)
+  } finally { await w.close() }
+})
+
 test('Now gives the first wake and the time zone; a new brain has no first wake', async () => {
   const w = await makeWorld()
   const e = await makeWorld({ seed: false })

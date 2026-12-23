@@ -3,7 +3,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createServer as createHttpsServer } from 'node:https'
 import type { TLSSocket } from 'node:tls'
 import { fingerprint } from './tls.ts'
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
+import { gzipSync } from 'node:zlib'
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { Federation } from './federation.ts'
@@ -86,7 +87,7 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
   /** which creature this site is, when it is one of many */
   siteId?: number
 }
-export type Web = { server: Server; port: number; close(): Promise<void> }
+export type Web = { server: Server; port: number; /** reads every creature's log ahead of the first page, one at a time */ warm(): void; close(): Promise<void> }
 const LONG_KINDS = new Set<Lead['kind']>(['process', 'unit', 'timer', 'cron', 'port'])
 export type Alert = { kind: 'chain' | 'tampered' | 'login' | 'pause-undone' | 'gap' | 'sensors' | 'mirror' | 'unmentioned'; at: number | null; text: string }
 /** How loud an alert is on Now: danger needs the owner, warn is worth a look. Security alerts cannot be put away. */
@@ -128,6 +129,7 @@ const FULL_VERIFY_EVERY_MS = DAY
 const LEAD_CAP = 300
 const MAX_LEAD_ROWS = 50_000
 const LEAD_CACHE_MS = 30_000
+const LEAD_CACHE_MAX_MS = 5 * MIN
 const LOOKBACK = 7 * DAY
 const GAP_MS = 5 * MIN
 const SENSORS_STALE_MS = 5 * MIN
@@ -183,7 +185,10 @@ const FILES: Record<string, [string, string]> = {
 
 const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : {})
 
-/** Alert and pause state, folded once over every event, so a request never rescans the log. */
+const maxSeqOf = (log: EventLog) => (log.db.prepare('SELECT max(seq) AS n FROM events').get() as { n: number | null }).n ?? 0
+
+const WATCHED = ['model-end', 'owner-command', 'paused', 'resumed', 'wake-start', 'journal-tampered', 'wake-end', 'decision']
+/** Alert and pause state, folded once over every event of these kinds, so a request never rescans the log. */
 class Watch {
   private seq = 0
   paused: boolean | null = null
@@ -200,12 +205,12 @@ class Watch {
   constructor(log: EventLog) { this.log = log }
 
   refresh(): void {
-    for (;;) {
-      const batch = this.log.since(this.seq, 500)
-      if (batch.length === 0) return
-      for (const e of batch) this.fold(e)
-      this.seq = batch[batch.length - 1].seq
-    }
+    const head = maxSeqOf(this.log)
+    if (head <= this.seq) return
+    // only the kinds it folds: the rest, with its long payloads, is not even read
+    const rows = this.log.db.prepare(`SELECT * FROM events WHERE seq > ? AND seq <= ? AND type IN (${marks(WATCHED.length)}) ORDER BY seq`)
+    for (const r of rows.iterate(this.seq, head, ...WATCHED) as Iterable<EventRow>) this.fold(toEvent(r))
+    this.seq = head
   }
 
   pause(): { at: number | null; byOwner: boolean } | null {
@@ -343,6 +348,7 @@ function makeSite(o: SiteOptions) {
   const watch = new Watch(o.log)
   const bareHost = o.bareHost === false ? { bareHost: false } : {} // said only where it is so
   const streams = new Set<ServerResponse>()
+  const zipped = new Map<string, { etag: string; data: Buffer }>() // the page's files, packed once each
   let fails = 0
   let lockedUntil = 0
   // the chain is checked from a checkpoint, at most VERIFY_CHUNK rows a step: `inc` follows the head, `full` re-walks it daily
@@ -353,7 +359,7 @@ function makeSite(o: SiteOptions) {
   let lastFullAt = 0
   let habitCache: { at: number; seq: number; habits: Habit[]; capped: boolean } | null = null
   type Marked = Lead & { related: boolean; alert: 'high' | 'normal' | 'low'; task?: string }
-  const leadCache = new Map<number, { at: number; seq: number; from: number; to: number; leads: Marked[]; capped: boolean; purpose: Map<number, string[]>; wakeInfo: Map<number, Row> }>()
+  const leadCache = new Map<number, { at: number; took: number; seq: number; from: number; to: number; leads: Marked[]; capped: boolean; purpose: Map<number, string[]>; wakeInfo: Map<number, Row> }>()
 
   const json = (res: ServerResponse, status: number, body: unknown) => {
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
@@ -407,15 +413,17 @@ function makeSite(o: SiteOptions) {
     (o.log.db.prepare(`SELECT seq, at, wake_id, source, type, payload FROM events WHERE ${sql} ORDER BY seq DESC LIMIT ?`).all(...args, limit) as
       { seq: number; at: number; wake_id: number | null; source: Event['source']; type: string; payload: string }[])
       .reverse().map((r) => ({ seq: r.seq, at: r.at, wakeId: r.wake_id, source: r.source, type: r.type, payload: JSON.parse(r.payload), prev: '', hash: '' }))
-  const maxSeq = () => (o.log.db.prepare('SELECT max(seq) AS n FROM events').get() as { n: number | null }).n ?? 0
+  const maxSeq = () => maxSeqOf(o.log)
 
-  /** Leads for the last `days` days. Recomputed only when the log has grown and the last run is over 30 s old.
+  /** Leads for the last `days` days. Recomputed only when the log has grown and the last run is over 30 s old, or
+   *  older where it is slow work (everything else waits for it): then it takes about a hundredth of the time.
    *  Loads only the said and host types, from 7 days before the window, at most MAX_LEAD_ROWS rows. */
   function leadsFor(days: number) {
     const t = now()
     const seq = maxSeq()
     const hit = leadCache.get(days)
-    if (hit && t >= hit.at && (hit.seq === seq || t - hit.at < LEAD_CACHE_MS)) return hit
+    if (hit && t >= hit.at && (hit.seq === seq || t - hit.at < Math.min(LEAD_CACHE_MAX_MS, Math.max(LEAD_CACHE_MS, hit.took * 100)))) return hit
+    const began = performance.now()
     const to = t
     const from = to - days * DAY
     const since = from - LOOKBACK
@@ -450,7 +458,7 @@ function makeSite(o: SiteOptions) {
     })
     const ids = [...new Set(leads.flatMap((l) => (l.wakeId === null ? [] : [l.wakeId])))]
     const wakeInfo = (ids.length ? brain((db) => new Map((db.prepare(`SELECT id, started_at AS startedAt, note, ${hasTitle(db) ? 'title' : 'NULL AS title'} FROM wakes WHERE id IN (${marks(ids.length)})`).all(...ids) as Row[]).map((w) => [w.id as number, w]))) : null) ?? new Map<number, Row>()
-    const entry = { at: t, seq, from, to, leads, capped, purpose, wakeInfo }
+    const entry = { at: t, took: performance.now() - began, seq, from, to, leads, capped, purpose, wakeInfo }
     leadCache.set(days, entry)
     return entry
   }
@@ -1300,8 +1308,15 @@ function makeSite(o: SiteOptions) {
       const [file, type] = FILES[path]
       try {
         const data = readFileSync(join(publicDir, file))
-        res.writeHead(200, { 'content-type': type, 'cache-control': 'no-cache' })
-        return res.end(data)
+        // asked for again at every load, but sent again only when it changed
+        const etag = `"${createHash('sha256').update(data).digest('hex').slice(0, 32)}"`
+        const head = { 'content-type': type, 'cache-control': 'no-cache', etag, vary: 'accept-encoding' }
+        if (req.headers['if-none-match'] === etag) { res.writeHead(304, head); return res.end() }
+        if (!/\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''))) { res.writeHead(200, head); return res.end(data) }
+        const zip = zipped.get(file)?.etag === etag ? zipped.get(file)!.data : gzipSync(data)
+        zipped.set(file, { etag, data: zip })
+        res.writeHead(200, { ...head, 'content-encoding': 'gzip' })
+        return res.end(zip)
       } catch { return json(res, 404, { error: 'not found' }) }
     }
 
@@ -1588,6 +1603,29 @@ function makeSite(o: SiteOptions) {
 
   // ---- Story's projects: folders in its home it made or wrote to, found from its tool calls and the file sensor
   const HOME = '/home/creature'
+  // read from the log once: which project was touched and when. `wake` is left out where the log does not know it
+  const touches: { id: string; at: number; wake?: number | null }[] = []
+  let touchedTo = 0
+  function readTouches(): void {
+    const head = maxSeq()
+    if (head <= touchedTo) return
+    for (const e of eventsWhere("type IN ('model-tool_call', 'host-file') AND seq > ? AND seq <= ? ORDER BY seq", touchedTo, head)) {
+      const p = obj(e.payload)
+      if (e.type === 'model-tool_call' && e.source === 'creature') {
+        const file = obj(p.input).file_path ?? obj(p.input).notebook_path
+        const id = FILE_TOOLS.has(String(p.name)) && typeof file === 'string' ? projectOf(file, HOME) : null
+        if (id) touches.push({ id, at: e.at, wake: e.wakeId })
+      } else if (e.type === 'host-file' && p.root === 'home' && Array.isArray(p.changes)) {
+        const ids = new Set<string>()
+        for (const c of p.changes as { path?: unknown; change?: unknown }[]) {
+          const id = typeof c.path === 'string' && (c.change === 'added' || c.change === 'changed') ? projectOf(`${HOME}/${c.path}`, HOME) : null
+          if (id) ids.add(id)
+        }
+        for (const id of ids) touches.push({ id, at: e.at, ...(e.wakeId === null ? {} : { wake: e.wakeId }) })
+      }
+    }
+    touchedTo = head
+  }
   async function projectsView() {
     const wakes = brain((db) => (db.prepare(`SELECT id, started_at, ended_at, note, ${hasTitle(db) ? 'title' : 'NULL'} AS title FROM wakes ORDER BY id`).all() as Row[])
       .map((r) => ({ id: r.id as number, startedAt: r.started_at as number, endedAt: (r.ended_at as number | null) ?? null, title: titleOf(r.title, r.note) }))) ?? []
@@ -1596,24 +1634,14 @@ function makeSite(o: SiteOptions) {
       return null
     }
     const found = new Map<string, { wakes: Set<number>; firstAt: number; lastAt: number }>()
-    const touch = (id: string | null, at: number, wake: number | null) => {
-      if (!id) return
+    const touch = (id: string, at: number, wake: number | null) => {
       const f = found.get(id) ?? { wakes: new Set<number>(), firstAt: at, lastAt: at }
       if (wake !== null) f.wakes.add(wake)
       f.firstAt = Math.min(f.firstAt, at); f.lastAt = Math.max(f.lastAt, at)
       found.set(id, f)
     }
-    for (const e of eventsWhere("type IN ('model-tool_call', 'host-file') ORDER BY seq")) {
-      const p = obj(e.payload)
-      if (e.type === 'model-tool_call' && e.source === 'creature') {
-        const file = obj(p.input).file_path ?? obj(p.input).notebook_path
-        if (FILE_TOOLS.has(String(p.name)) && typeof file === 'string') touch(projectOf(file, HOME), e.at, e.wakeId)
-      } else if (e.type === 'host-file' && p.root === 'home' && Array.isArray(p.changes)) {
-        for (const c of p.changes as { path?: unknown; change?: unknown }[]) {
-          if (typeof c.path === 'string' && (c.change === 'added' || c.change === 'changed')) touch(projectOf(`${HOME}/${c.path}`, HOME), e.at, e.wakeId ?? wakeAt(e.at))
-        }
-      }
-    }
+    readTouches()
+    for (const x of touches) touch(x.id, x.at, x.wake === undefined ? wakeAt(x.at) : x.wake)
     const ids = [...found.keys()]
     const info = new Map<string, { exists: boolean; title: string | null; files: number }>()
     // asked in parts: the helper takes a request of at most 16 KB
@@ -1683,7 +1711,10 @@ function makeSite(o: SiteOptions) {
     if (last !== null) r.markTalk(talkKey(id), last)
   }
 
-  return { route, listing, short, wildness, streams, authed, talkUnread, markTalk }
+  /** Reads the log once, so the first page asked for does not wait for that. */
+  const warm = () => { nowView(); readTouches() }
+
+  return { route, warm, listing, short, wildness, streams, authed, talkUnread, markTalk }
 }
 type Site = ReturnType<typeof makeSite>
 
@@ -1844,6 +1875,9 @@ export function startWeb(o: WebOptions): Promise<Web> {
       resolve({
         server,
         port: typeof addr === 'object' && addr ? addr.port : o.port,
+        warm: () => {
+          for (const { id } of list()) setImmediate(() => { try { siteOf(id)?.warm() } catch (err) { console.error('web: warm', id, err) } })
+        },
         close: () => new Promise<void>((done) => {
           for (const s of [root, ...sites.values()]) for (const r of s.streams) r.end()
           server.close(() => done())
