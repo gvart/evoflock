@@ -821,9 +821,9 @@ export class Life {
     }
     const w = brain.endWake(r.id, { status, costUsd: this.charge(r, end), weekDelta: delta });
     // a last wake ends its life once it rests or its end has come; one cut short before that is given again
-    // With a limit in money another one would cost what is held for this one: once it spoke and came to an end of its own, or of
-    // its time or money, that was the last, unless its end was moved meanwhile
-    const spokeLast = this.counted() && r.spoke && (status === "unfinished" || status === "limit" || r.why === "limit") && now >= lastWakeAt(life, true);
+    // With a limit in money another one would cost what is held for this one: once it spoke that was the last,
+    // unless it was interrupted by something else than its time, or its end was moved meanwhile
+    const spokeLast = this.counted() && r.spoke && (status !== "interrupted" || r.why === "limit") && now >= lastWakeAt(life, true);
     if (r.last && (status === "rested" || spokeLast || (life?.diesAt != null && now >= life.diesAt))) this.endLife(w, now, c, this.counted() ? r.said : undefined);
     const asked = brain.state("restartAsked");
     if (asked) brain.setState("restartAsked", "");

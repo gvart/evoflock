@@ -556,7 +556,7 @@ const ends = (reason: "done" | "limit" | "error" | "aborted", ...said: ModelEven
   yield { type: "end", reason, costUsd: 0 };
 };
 test("a last wake that spoke and did not rest was the last: what it said last are its last words", async () => {
-  for (const reason of ["done", "limit"] as const) {
+  for (const reason of ["done", "limit", "error"] as const) {
     const w = await lastWake(ends(reason, text("I made a garden."), ...did(), text("Goodbye."), text(" ")));
     assert.deepEqual([w.requests.length, w.ended()?.lastWords], [1, "Goodbye."], reason);
     assert.equal(w.ended().at, LAST);
@@ -576,7 +576,7 @@ test("a last wake that spoke and did not rest was the last: what it said last ar
 });
 
 test("a last wake that never spoke, or was interrupted, is given again; so is one whose end was moved", async () => {
-  for (const run of [ends("done"), ends("limit"), ends("aborted", text()), ends("error", text())]) assert.ok((await lastWake(run, 50 * MIN)).requests.length > 2);
+  for (const run of [ends("done"), ends("limit"), ends("aborted", text()), ends("error")]) assert.ok((await lastWake(run, 50 * MIN)).requests.length > 2);
   const h: { go?: () => void } = {};
   const w = world(async function* () { yield text("bye"); await new Promise<void>((r) => (h.go = r)); yield { type: "end", reason: "done", costUsd: 0 }; }, { diesAt: START + HOUR });
   w.lived(5000);
