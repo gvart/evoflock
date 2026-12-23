@@ -2,7 +2,7 @@ import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { createServer } from 'node:http'
+import { createServer, type IncomingMessage } from 'node:http'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { connect, type AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -172,6 +172,36 @@ test('the creature leaves early: the answer is read to its end, and its real cos
   b.leave()
   await until(() => w.openNow() === 0)
   assert.equal(w.day(), 2 * paid(1000, 100), 'also when it left before a word came')
+})
+
+test('the log says that a call broke off only when it did, not when its client had all and left first', async (t) => {
+  const w = await tillWorld(t, [])
+  const piece = (v: object | string) => `data: ${typeof v === 'string' ? v : JSON.stringify(v)}\n\n`
+  const word = piece({ choices: [{ delta: { content: 'Hi' } }] }), end = piece({ choices: [{ delta: {}, finish_reason: 'stop' }] }) + piece({ choices: [], usage: usage(1000, 100) }) + piece('[DONE]')
+  let parts = [word + end, '']
+  const s = createServer((req, res) => {
+    if (req.method === 'HEAD') return res.end()
+    req.resume().on('end', () => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write(parts[0]); setTimeout(() => (parts[1] === 'break' ? res.destroy() : res.end(parts[1])), 200) })
+  })
+  await once(s.listen(0, '127.0.0.1'), 'listening')
+  t.after(() => { s.closeAllConnections(); s.close() })
+  w.save({}, { provider: 'local', baseUrl: `http://127.0.0.1:${(s.address() as AddressInfo).port}/v1` })
+  const leave = async () => {
+    const before = w.lines.length, c = w.start()
+    const [res] = await once(c.req, 'response') as [IncomingMessage]
+    res.on('error', () => {})
+    await once(res, 'data')
+    c.leave()
+    await until(() => w.openNow() === 0 && w.lines.length > before)
+    return w.lines.slice(before).join()
+  }
+  assert.match(await leave(), /^creature 2: 200 in \d+ ms$/)
+  assert.equal(w.day(), paid(1000, 100))
+  parts = [word, end]
+  assert.match(await leave(), /^creature 2: broken off in \d+ ms$/, 'it left before the end, though the cost is known')
+  assert.equal(w.day(), 2 * paid(1000, 100))
+  parts = [word, 'break']
+  assert.match(await leave(), /^creature 2: broken off in \d+ ms$/)
 })
 
 test('an answer that does not end is cut off two minutes after the creature left, and its reserve stays; until then it keeps its place', async (t) => {
