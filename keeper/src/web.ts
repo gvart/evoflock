@@ -217,6 +217,21 @@ class Watch {
     return [this.undone, this.tampered, l && { kind: l.kind, at: l.at, text: local ? l.local : l.text }].filter((a): a is Alert => a !== null)
   }
 
+  private pauseBegan(at: number): void {
+    if (this.paused !== true) this.pausedAt = at
+    this.paused = true
+  }
+
+  private pauseEnded(at: number): void {
+    this.paused = false
+    this.pausedAt = null
+    if (this.pendingResume > 0) { this.pendingResume--; this.ownerPaused = false }
+    else if (this.ownerPaused) {
+      this.ownerPaused = false
+      this.undone = { kind: 'pause-undone', at, text: 'You paused it, but it was resumed without your command.' }
+    }
+  }
+
   private fold(e: Event): void {
     const p = obj(e.payload)
     switch (e.type) {
@@ -224,18 +239,13 @@ class Watch {
       case 'owner-command':
         if (p.ok === false) break
         if (p.do === 'pause') { this.ownerPaused = true; this.undone = null }
-        if (p.do === 'resume') { this.pendingResume++; this.undone = null }
+        if (p.do === 'resume') { if (this.paused || this.ownerPaused) this.pendingResume++; this.undone = null }
+        if (p.do === 'creature-end') { this.paused = false; this.pausedAt = null; this.ownerPaused = false; this.pendingResume = 0 }
         break
-      case 'paused': if (this.paused !== true) this.pausedAt = e.at; this.paused = true; break
-      case 'resumed':
-        this.paused = false
-        this.pausedAt = null
-        if (this.pendingResume > 0) { this.pendingResume--; this.ownerPaused = false }
-        else if (this.ownerPaused) {
-          this.ownerPaused = false
-          this.undone = { kind: 'pause-undone', at: e.at, text: 'You paused it, but it was resumed without your command.' }
-        }
-        break
+      case 'paused': this.pauseBegan(e.at); break
+      case 'resumed': this.pauseEnded(e.at); break
+      // a program started again after the pause was taken away never says resumed: what it does next tells
+      case 'wake-start': if (this.paused) this.pauseEnded(e.at); break
       case 'journal-tampered':
         this.tampered = { kind: 'tampered', at: e.at, text: 'A journal file was changed or truncated after it was recorded.' }
         break
@@ -248,6 +258,8 @@ class Watch {
         else this.login = null
         break
       case 'decision': {
+        if (p.decision === 'paused') this.pauseBegan(e.at)
+        else if (this.paused) this.pauseEnded(e.at)
         // the one decision that means a refused login; a reason is free text, such as words it heard
         if (p.decision === 'cant-think') {
           const why = this.why?.text // the last end is what stopped it

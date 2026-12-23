@@ -1154,6 +1154,56 @@ test('pause says when it began and whether the owner asked for it; none while ru
   } finally { await w.close() }
 })
 
+test('a pause ends with what the creature does next, also when its program was started again and never said resumed', async () => {
+  const w = await makeWorld()
+  try {
+    const cookie = await login(w)
+    const now = async () => await (await get(w, '/api/now', cookie)).json() as any
+    const undone = async () => (await now()).alerts.some((a: any) => a.kind === 'pause-undone')
+    const ev = (type: string, payload: unknown = {}) => { w.now.t += 1000; w.log.append({ at: w.now.t, wakeId: null, source: 'creature', type, payload }) }
+    const start = () => ev('engine-start', { version: 'x', cause: 'other' })
+    // an update: paused, started again, and the pause was gone before its first look
+    ev('paused'); start()
+    ev('decision', { decision: 'asleep', reason: '' })
+    assert.deepEqual([(await now()).paused, (await now()).pause, await undone()], [false, null, false])
+    ev('paused'); start()
+    ev('wake-start', { reason: 'alarm', model: 'sonnet' }) // a wake and a long sleep both begin with it
+    assert.deepEqual([(await now()).paused, await undone()], [false, false])
+
+    // the owner's own pause stays over a restart, with the time it began
+    await post(w, '/api/command', { do: 'pause' }, { cookie }); ev('paused')
+    const at = w.now.t
+    ev('decision', { decision: 'paused', reason: '' })
+    start(); ev('paused'); ev('decision', { decision: 'paused', reason: '' })
+    assert.deepEqual((await now()).pause, { at, byOwner: true })
+    // resumed by the owner while the program was down: no alert, and the next pause by something else is not the owner's
+    start()
+    await post(w, '/api/command', { do: 'resume' }, { cookie })
+    ev('decision', { decision: 'asleep', reason: '' })
+    assert.deepEqual([(await now()).pause, await undone()], [null, false])
+    ev('paused')
+    assert.equal((await now()).pause.byOwner, false)
+    ev('resumed')
+    assert.equal(await undone(), false)
+
+    // the owner's pause of a life that was then ended says nothing of the next life
+    await post(w, '/api/command', { do: 'pause' }, { cookie }); ev('paused')
+    w.log.append({ at: w.now.t, wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: 'creature-end', ok: true } })
+    start(); ev('wake-start', { reason: 'birth', model: 'sonnet' })
+    assert.deepEqual([(await now()).pause, await undone()], [null, false])
+
+    // the owner's pause taken away while the program was down, by no command of the owner: said, as before
+    await post(w, '/api/command', { do: 'pause' }, { cookie }); ev('paused'); start()
+    ev('decision', { decision: 'asleep', reason: '' })
+    assert.deepEqual([(await now()).pause, await undone()], [null, true])
+
+    // a resume with nothing paused, as the page once offered, does not hide the next pause that is undone
+    await post(w, '/api/command', { do: 'resume' }, { cookie })
+    await post(w, '/api/command', { do: 'pause' }, { cookie }); ev('paused'); ev('resumed')
+    assert.equal(await undone(), true)
+  } finally { await w.close() }
+})
+
 test('Now gives the first wake and the time zone; a new brain has no first wake', async () => {
   const w = await makeWorld()
   const e = await makeWorld({ seed: false })
