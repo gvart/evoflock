@@ -110,6 +110,7 @@ const life = new Life({ brain, adapter, config, clock, journal, body: { ...detec
   faceOwn: () => face.servingOwn(),
   engine: { version: startHead?.slice(0, 7) ?? null, startedAt: clock.now() },
   secrets,
+  canvasDir: path.join(os.homedir(), "canvas"),
   board: boardFrom(process.env),
   purse: process.env.MIND_URL && process.env.MIND_TOKEN ? purse(process.env.MIND_URL, process.env.MIND_TOKEN, clock) : null,
 });

@@ -18,7 +18,7 @@ import type { EnergyState, Usage } from "./energy.ts";
 import { birthText } from "./birth.ts";
 import { WAKE_INBOX_FILE } from "./nudge.ts";
 import { ENDED_FILE, LAST_WAKE_MS, lastWakeAt, lastWakeLine, lifeLines, quietFrom, readLife } from "./lifespan.ts";
-import { SYSTEM, buildPrompt, localZone, timeLine } from "./context.ts";
+import { CANVAS, SYSTEM, buildPrompt, localZone, timeLine } from "./context.ts";
 import type { LifeFacts } from "./context.ts";
 import { checkMind, dayEnd, dayLimit, keptMind, mindId, mindLine } from "./mind.ts";
 import type { Mind } from "./mind.ts";
@@ -64,6 +64,7 @@ type Running = {
   last?: boolean; // the last wake of its life
   given?: number[]; // messages in its prompt: read only once the wake has really happened
   notice?: { file: string; text: string }; // the same for a notice
+  canvas?: string; // its prompt told it of its canvas
   restedAt?: number; // when its rest was accepted, for one on another model than Claude
   callsAfter?: number; // tool calls that ended since then
   open: Set<string>; // tool calls that run, of its newest answer: an earlier one whose result never came is over
@@ -90,6 +91,8 @@ export type LifeDeps = {
   board?: BoardClient | null;
   /** what is left of the money for its model; null without such a model */
   purse?: Purse | null;
+  /** the folder of its canvas; without it none is told of */
+  canvasDir?: string;
 };
 
 export type EngineStart = { version: string | null; startedAt: number; cause: "asked" | "other" };
@@ -441,6 +444,7 @@ export class Life {
     // what it thinks with, when that is new to it; what a creature had before its first mind.json is not known
     const told = brain.state("mindTold") || (brain.state("born") === "1" ? "" : null);
     const mindText = this.mind && this.mind.name !== told ? mindLine(this.mind, told) : undefined;
+    const canvas = brain.state("canvasTold") === "1" ? undefined : this.makeCanvas();
     let prompt: string;
     let unreadIds: number[] = [];
     let given: Running["notice"];
@@ -450,7 +454,7 @@ export class Life {
       unreadIds = unread.map((m) => m.id);
       const said = unread.map((m) => `\n\nA message from the person who made you: ${m.text}`).join("");
       const note = life?.inheritedNote ? `\n\nThe one who lived here before you left this note: ${life.inheritedNote}` : "";
-      prompt = `${birthText(life?.mode === "alone", body.screens.length > 0)}${this.d.board && this.boardNews?.boards?.length ? `\n\n${BOARD_BIRTH}` : ""}\n\n${mindText ? `${mindText}\n\n` : ""}${describeBody(body)}\n\n${timeLine(now, endsAt, zone, energy)}${lifeText}\n\nWhen you have chosen a name, keep it with choose_name.${said}${note}`;
+      prompt = `${birthText(life?.mode === "alone", body.screens.length > 0)}${this.d.board && this.boardNews?.boards?.length ? `\n\n${BOARD_BIRTH}` : ""}\n\n${mindText ? `${mindText}\n\n` : ""}${describeBody(body)}\n\n${canvas ? `${canvas}\n\n` : ""}${timeLine(now, endsAt, zone, energy)}${lifeText}\n\nWhen you have chosen a name, keep it with choose_name.${said}${note}`;
     } else {
       const file = path.join(ctl, "notice.json");
       let notice: string | null = null;
@@ -462,7 +466,7 @@ export class Life {
       const interrupted = last.status === "interrupted" && last.kind === "wake";
       const asleepMs = interrupted && this.outMs !== null ? this.outMs : now - (last.endedAt ?? last.startedAt);
       unreadIds = brain.unread().map((m) => m.id);
-      prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, zone, restMin: restMinutes(c.schedule, now, c.timeZone), asleepMs, interrupted, notice, mind: mindText, wakeId: w.id, life: this.lifeFacts(c, ctl, w.id), lifespan: lifeText.trim() || undefined });
+      prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, zone, restMin: restMinutes(c.schedule, now, c.timeZone), asleepMs, interrupted, notice, mind: mindText, canvas, wakeId: w.id, life: this.lifeFacts(c, ctl, w.id), lifespan: lifeText.trim() || undefined });
       this.outMs = null;
     }
     journal.write("prompt", w.id, { system: SYSTEM, prompt });
@@ -471,7 +475,7 @@ export class Life {
     this.onWakeHook();
     fs.mkdirSync(c.homeDir, { recursive: true });
     const ctrl = new AbortController();
-    const r: Running = { sleep: null, id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve(), endsAt, forced: overrode, open: new Set(), readings: [], ending: endsAt === minutesEnd ? "quota" : null, last: isLast, ...(unreadIds.length > 0 ? { given: unreadIds, offered: new Set(unreadIds) } : {}), ...(given ? { notice: given } : {}) };
+    const r: Running = { sleep: null, id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve(), endsAt, forced: overrode, open: new Set(), readings: [], ending: endsAt === minutesEnd ? "quota" : null, last: isLast, ...(unreadIds.length > 0 ? { given: unreadIds, offered: new Set(unreadIds) } : {}), ...(given ? { notice: given } : {}), canvas };
     this.running = r;
     this.writeEnd(r, c);
     r.done = this.live(r, { kind: "wake", wakeId: w.id, model, system: SYSTEM, prompt, cwd: c.homeDir });
@@ -884,6 +888,18 @@ export class Life {
     }
     const told = this.mind?.name ?? "";
     if (told !== (brain.state("mindTold") ?? "")) brain.setState("mindTold", told);
+    if (r.canvas) brain.setState("canvasTold", "1");
+  }
+
+  // the empty folder of its canvas, and the words that go with it; none where it cannot be made
+  private makeCanvas(): string | undefined {
+    if (!this.d.canvasDir) return undefined;
+    try {
+      fs.mkdirSync(this.d.canvasDir, { recursive: true });
+      return CANVAS;
+    } catch {
+      return undefined;
+    }
   }
 
   // after the last wake: its note is its last words, or else what it said last where that is given; it never wakes again
