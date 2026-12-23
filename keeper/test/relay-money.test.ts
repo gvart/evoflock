@@ -343,16 +343,41 @@ test('one open call of a creature is bound by its last one, others beside it by 
   assert.equal(await hold(), bytes, 'one beside it ended, not that one')
 })
 
-test('a refusal, and an answer, let the next call be bound by the last one; after an answer that broke off, whose cost nobody knows, it is the bytes', async (t) => {
+test('a refusal, and an answer, let the next call be bound by the last one; after an answer that broke off, whose cost nobody knows, it is the bytes for a day', async (t) => {
   const again = { ...hi(usage(1000, 100)), hangMs: 100 }
-  const w = await tillWorld(t, [hi(usage(1000, 100)), { ...again, status: 400 }, again, again, { text: 'H', usage: null, hangMs: 100 }, again, again])
+  const w = await tillWorld(t, [hi(usage(1000, 100)), { ...again, status: 400 }, again, again, { text: 'H', usage: null, hangMs: 100 }, again, again, again, again, again, { text: 'H', usage: null, hangMs: 100 }, again, again])
+  const other = w.give(3), third = w.give(4)
   const messages = [{ role: 'user', content: 'x'.repeat(20_000) }]
-  const reserve = async () => { const n = w.calls().length; const c = w.call({ messages }); await until(() => w.calls().length > n); const r = w.openNow(); await c; await until(() => w.openNow() === 0); return r }
+  const reserve = async (word?: string) => { const n = w.calls().length; const c = w.call({ messages }, word); await until(() => w.calls().length > n); const r = w.openNow(); await c; await until(() => w.openNow() === 0); return r }
   await w.call({ messages })
   const low = most(PRICE, 1050 + 100, 16_000), bytes = whole(w.calls()[0]!.bytes)
   const got: number[] = []
-  for (let i = 0; i < 6; i++) got.push(await reserve())
-  assert.deepEqual(got, [low, low, low, low, bytes, low])
+  for (let i = 0; i < 3; i++) got.push(await reserve())
+  const before = w.day()
+  got.push(await reserve())
+  assert.equal(w.day() - before, bytes, 'the one that broke off counts with its bytes too')
+  got.push(await reserve(), await reserve())
+  assert.deepEqual(got, [low, low, low, low, bytes, bytes])
+  assert.deepEqual([await reserve(other), await reserve(other)], [bytes, low], 'another creature is not touched')
+  w.time.mono += 24 * HOUR
+  assert.equal(await reserve(), low)
+  assert.deepEqual([await reserve(third), await reserve(third), await reserve(third)], [bytes, bytes, low], 'a break of a call that was bound by its bytes changes nothing')
+})
+
+test('a bill that is too low and an answer that breaks off, in turn all day: what the fake billed never passes the limit', async (t) => {
+  let n = 0
+  const w = await tillWorld(t, Array(200).fill((r: { bytes: number; body: any }): Reply => {
+    const all = Math.ceil(r.bytes / 4)
+    return n++ % 2 ? { text: 'x', bill: { prompt: all, cached: 0, write: 0, output: r.body.max_tokens }, usage: usage(all, 10), cutAfter: 1 } : hi(usage(200, 10))
+  }), { money: { day: 5 } })
+  const messages = [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b', reasoning_content: 'word '.repeat(60_000) }]
+  for (let i = 0; i < 120; i++) {
+    const r = await w.call({ messages }).catch(() => null)
+    await until(() => w.openNow() === 0)
+    if (r?.status === 402) break
+  }
+  assert.ok(w.calls().length > 4)
+  assert.ok(w.fake.billed() <= 5 && usd(w.day()) >= w.fake.billed(), `billed ${w.fake.billed()}, counted ${usd(w.day())}`)
 })
 
 test('after an answer that was cut off two minutes after the creature left, the next call is bound by its bytes', async (t) => {

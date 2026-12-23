@@ -22,6 +22,8 @@ const TEST_CAP = 1000
 const PAUSE_MS = 10 * MINUTE
 // how long an answer to /v1/left holds, and a refusal for money: each one goes over every call of the week
 const HOLDS_MS = 1000
+// how long the last bill is not trusted after a call that did so broke off
+const DOUBT_MS = 24 * 60 * MINUTE
 /** The length of a last wake: the money held for it opens this long before the end. */
 export const LAST_WAKE_MS = 15 * MINUTE
 // how far this computer's time may be from the provider's, and how far it may jump before it is compared again
@@ -128,6 +130,10 @@ export function makeTill(o: RelayOptions) {
   // creatures and entries with an open call that is bound by the last one. Openrouter may send each call to another host, and
   // one that leaves out a part of the text bills too little: only one call at a time trusts that
   const leaning = new Set<string>()
+  // creatures and entries of which such a call broke off, and when: nobody knows whether it cost more than was set aside, and
+  // a bill that is too low and a break could follow each other all day
+  const doubted = new Map<string, number>()
+  const byBytes = (creature: number, m: ModelEntry) => overran().has(m.id) || mono() - (doubted.get(`${creature} ${m.id}`) ?? -Infinity) < DOUBT_MS
   // the last no for each creature and entry, never a yes. need: what did not fit. says: null when only open calls were in
   // the way. again: a call that needs less was looked at in this second too
   const noes = new Map<string, { at: number; by: string; model: string; need: number; says: string | null; again: boolean }>()
@@ -153,7 +159,7 @@ export function makeTill(o: RelayOptions) {
     const key = `${creature} ${m.id}`
     if (mono() < (paused.get(key) ?? -Infinity)) throw new Refused(402, PAID.broken)
     const a = limits(m, creature)
-    const bytes = inputBound(c, null), low = overran().has(m.id) ? bytes : inputBound(c, last.get(`${key} ${model}`) ?? null)
+    const bytes = inputBound(c, null), low = byBytes(creature, m) ? bytes : inputBound(c, last.get(`${key} ${model}`) ?? null)
     const beside = low < bytes && leaning.has(key), leans = low < bytes && !beside
     const input = beside ? bytes : low
     // beside another one it may fit as soon as that one is over
@@ -197,19 +203,23 @@ export function makeTill(o: RelayOptions) {
       end(how, used) {
         if (over || closed) return
         over = true
-        if (leans) {
-          leaning.delete(key)
-          // nobody knows whether it cost more than was set aside for it: the next one does not trust what this one did
-          if (how === 'cut' || how === 'kept') last.delete(`${key} ${model}`)
-        }
+        if (leans) leaning.delete(key)
+        const doubt = leans && (how === 'cut' || how === 'kept')
+        if (doubt) doubted.set(key, mono())
         answers.delete(creature)
         if (how === 'free') return write(m.id, () => spend.release(id))
-        if (how === 'cut') return write(m.id, () => spend.settle(id, null))
+        const keep = () => {
+          spend.settle(id, null)
+          // it counts with its bytes, as far as that fits: a second row has what was not set aside
+          const more = doubt ? spend.reserve({ ...a, need: most(price, bytes, cap) - need }) : null
+          if (more?.ok) spend.settle(more.id, null)
+        }
+        if (how === 'cut') return write(m.id, keep)
         if (how === 'kept') {
           const n = (failed.get(key) ?? 0) + 1
           failed.set(key, n % 2)
           if (n === 2) { paused.set(key, mono() + PAUSE_MS); console.log(`${m.id}: two calls of creature ${creature} in a row without a proper end; no more of them for 10 minutes`) }
-          return write(m.id, () => spend.settle(id, null))
+          return write(m.id, keep)
         }
         failed.delete(key)
         if (how > need) overran().add(m.id)
@@ -256,7 +266,7 @@ export function makeTill(o: RelayOptions) {
     if (trouble) { more = null; say = PAID.price }
     const l = latest.get(`${creature} ${m.id}`)
     // the next call has the last answer in it, and what a tool said
-    const input = l ? Math.ceil(overran().has(m.id) ? l.bytes : l.prompt * 1.05) + l.output + 4000 : 0
+    const input = l ? Math.ceil(byBytes(creature, m) ? l.bytes : l.prompt * 1.05) + l.output + 4000 : 0
     const next = l ? Math.max(most(l.price, input, CAP), most(l.price, input, FLOOR) + 3 * l.cost) : opening
     const share = Math.min(ratio(all.day, a.total.day), ratio(all.week, a.total.week), ratio(room.day, a.share?.day), ratio(room.week, a.share?.week))
     // before its first call a wake has no size: the last one of the wake before says nothing about it
