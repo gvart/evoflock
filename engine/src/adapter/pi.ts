@@ -226,7 +226,8 @@ export function piAdapter(opts: {
   };
 }
 
-// readline also splits on the unicode line separators, which are allowed inside a JSON string
+// readline also splits on the unicode line separators, which are allowed inside a JSON string.
+// A last line without its end was cut off, and could show half of a secret: it is dropped.
 async function* lines(stream: NodeJS.ReadableStream): AsyncGenerator<string> {
   let rest = "";
   for await (const chunk of stream.setEncoding("utf8")) {
@@ -235,5 +236,4 @@ async function* lines(stream: NodeJS.ReadableStream): AsyncGenerator<string> {
     rest = parts.pop()!;
     yield* parts;
   }
-  if (rest) yield rest;
 }

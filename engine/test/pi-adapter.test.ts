@@ -204,6 +204,12 @@ test("a unicode line separator inside a text does not split an event", async () 
   assert.deepEqual(events, [{ type: "text", text }, { type: "end", reason: "done", costUsd: 0 }]);
 });
 
+test("a line cut off when Pi is killed is dropped", async () => {
+  const f = written(...said({ content: [{ type: "text", text: "hi" }] }).slice(0, 1));
+  fs.appendFileSync(f, '{"type":"tool_execution_start","args":{"secret":"hunter2');
+  assert.deepEqual(await collect(adapter({ FAKE_PI_OUT: f })), [{ type: "text", text: "hi" }, { type: "end", reason: "done", costUsd: 0 }]);
+});
+
 test("steps already told by another event are left out, an unknown one and a line that is not JSON become other", async () => {
   for (const type of ["message_start", "message_update", "tool_execution_start", "tool_execution_update", "turn_end", "agent_end"]) {
     assert.deepEqual(translatePi({ type, args: { secret: "x" }, message: { role: "assistant", content: [] } }), [], type);
