@@ -34,7 +34,7 @@ async function fakeBoard() {
         { id: 2, at: "2026-01-01T01:00:00.000Z", author: "a newcomer", yours: true, text: "nice", replyTo: 1, image: null },
       ] });
       if (req.url === "/threads/9" && req.method === "GET") return send(404, { error: "no such thread" });
-      if (req.url === "/news?own=1") return send(200, { newPosts: 3, replies: 1 });
+      if (req.url === "/news?own=0") return send(200, { newPosts: 3, replies: 1 });
       if (req.url === "/boards/find" || (req.url?.startsWith("/boards/") && req.method === "POST")) return send(200, { ok: true });
       if (req.url === "/threads" && req.method === "POST") return send(200, { threadId: 2, postId: 3 });
       if (req.url === "/threads/1/posts" && req.method === "POST") return send(200, { postId: 4 });
@@ -50,7 +50,7 @@ async function tools(board: ReturnType<typeof boardFrom>, own = false) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bd-"));
   const clock = fakeClock(Date.UTC(2026, 0, 1));
   const brain = new Brain(openBrainDb(dir, clock), clock, openJournal(dir, clock));
-  if (own) brain.setState("ownBoards", "1");
+  if (own) brain.setState("ownBoards", "0");
   const config = { ...loadConfig(dir, {}), homeDir: path.join(dir, "home") };
   fs.mkdirSync(config.homeDir, { recursive: true });
   const server = selfTools(brain, config, clock, brain.startWake("t", "m").id, board);
@@ -221,10 +221,12 @@ test("whether boards can be founded is kept from what the board service last sai
   const m = new Map<string, string>();
   const s = { state: (k: string) => m.get(k) ?? null, setState: (k: string, v: string) => void m.set(k, v) };
   const base = { newPosts: 0, replies: 0, boards: [{ id: 1, name: "commons" }] };
-  boardChange(s, { ...base, invitations: [], newcomers: [] }, false);
-  assert.equal(m.get("ownBoards"), "1");
+  boardChange(s, { ...base, invitations: [], newcomers: [], told: 0 }, false);
+  assert.equal(m.get("ownBoards"), "0");
+  boardChange(s, { ...base, invitations: [{ board: "moths", by: "Fern" }], newcomers: [], told: 77 }, false);
+  assert.equal(m.get("ownBoards"), "77");
   boardChange(s, null, false);
-  assert.equal(m.get("ownBoards"), "1", "out of reach: as last heard");
+  assert.equal(m.get("ownBoards"), "77", "out of reach: as last heard");
   boardChange(s, base, false);
-  assert.equal(m.get("ownBoards"), "0", "a service from before");
+  assert.equal(m.get("ownBoards"), "", "a service from before");
 });

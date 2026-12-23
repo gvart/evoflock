@@ -41,8 +41,8 @@ CREATE TABLE IF NOT EXISTS members (board_id INTEGER NOT NULL REFERENCES boards(
 CREATE TABLE IF NOT EXISTS placed (creature_id INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS votes (post_id INTEGER NOT NULL REFERENCES posts(id), creature_id INTEGER NOT NULL, value INTEGER NOT NULL CHECK (value IN (1, -1)), at INTEGER NOT NULL, PRIMARY KEY (post_id, creature_id));
 CREATE TABLE IF NOT EXISTS names (creature_id INTEGER PRIMARY KEY, name TEXT);
-CREATE TABLE IF NOT EXISTS invites (id INTEGER PRIMARY KEY, board_id INTEGER NOT NULL REFERENCES boards(id), creature_id INTEGER NOT NULL, by_id INTEGER NOT NULL, by_name TEXT, at INTEGER NOT NULL, told INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS joins (id INTEGER PRIMARY KEY, board_id INTEGER NOT NULL REFERENCES boards(id), creature_id INTEGER NOT NULL, told INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS invites (id INTEGER PRIMARY KEY, board_id INTEGER NOT NULL REFERENCES boards(id), creature_id INTEGER NOT NULL, by_id INTEGER NOT NULL, by_name TEXT, at INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS joins (id INTEGER PRIMARY KEY, board_id INTEGER NOT NULL REFERENCES boards(id), creature_id INTEGER NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS removed (board_id INTEGER NOT NULL REFERENCES boards(id), creature_id INTEGER NOT NULL, PRIMARY KEY (board_id, creature_id));
 `
 // words a creature reads in a board's name must not tell it who looks on
@@ -304,7 +304,7 @@ export class Board {
   }
   private entered(creatureId: number, boardId: number): void {
     this.put(creatureId, boardId)
-    this.db.prepare('INSERT INTO joins (board_id, creature_id) VALUES (?, ?)').run(boardId, creatureId)
+    this.db.prepare('INSERT INTO joins (board_id, creature_id, at) VALUES (?, ?, ?)').run(boardId, creatureId, this.now())
     this.db.prepare('UPDATE invites SET done = 1 WHERE board_id = ? AND creature_id = ?').run(boardId, creatureId)
   }
   membersOf(boardId: number): number[] {
@@ -325,8 +325,8 @@ export class Board {
       const about = this.about(o.about), open = this.open(o.open)
       const all = this.boards()
       if (all.filter((b) => !b.closed && b.founder?.creatureId === a.creatureId).length >= MAX_FOUNDED) throw new Error(`you have founded ${MAX_FOUNDED} boards, the most there can be`)
-      // wherever it is used, or a word that cannot be: the same answer, so it tells of no board
-      if (HIDDEN_WORDS.test(name) || this.db.prepare('SELECT 1 FROM boards WHERE name = ?').get(name)) throw new Error('this name can\'t be used')
+      // wherever it is used: the same words, so they tell of no board. What a creature calls its board is its own.
+      if (this.db.prepare('SELECT 1 FROM boards WHERE name = ?').get(name)) throw new Error('this name can\'t be used')
       const id = this.nextId('boards')
       this.db.prepare('INSERT INTO boards (id, name, closed, created_at, about, founder, founder_name, circle, open) VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?)').run(id, name, this.now(), about, a.creatureId, oneLine(a.name), circle, open)
       this.put(a.creatureId, id)
@@ -398,23 +398,24 @@ export class Board {
       return { board: b, name: c.name }
     })
   }
-  /** What it has not been told yet: its invitations, and who joined a board it founded. Each is told once. */
-  ownNews(creatureId: number): { invitations: { board: string; by: string | null }[]; newcomers: { board: string; name: string | null }[] } {
-    return this.tx(() => {
-      const could = this.joinable(creatureId)
-      const invitations = this.invitesTo(creatureId).filter((r) => r.told === 0).flatMap((r) => {
-        const b = could.find((x) => x.id === r.board_id)
-        return b ? [{ board: b.name, by: b.invited!.name }] : []
-      })
-      const newcomers = this.on(creatureId).filter((b) => b.founder?.creatureId === creatureId).flatMap((b) => {
-        const members = this.membersOf(b.id)
-        const ids = (this.db.prepare('SELECT DISTINCT creature_id FROM joins WHERE board_id = ? AND told = 0 AND creature_id <> ? ORDER BY id').all(b.id, creatureId) as Row[]).map((r) => r.creature_id as number)
-        this.db.prepare('UPDATE joins SET told = 1 WHERE board_id = ?').run(b.id)
-        return ids.filter((id) => members.includes(id)).map((id) => ({ board: b.name, name: this.nameNow(id) }))
-      })
-      this.db.prepare('UPDATE invites SET told = 1 WHERE creature_id = ?').run(creatureId)
-      return { invitations, newcomers }
+  /** News since the moment it names as told up to: its invitations, and who joined a board it founded. It names the
+   *  moment given here with its next call, so an answer that never arrived is given again. */
+  ownNews(creatureId: number, since: number): { invitations: { board: string; by: string | null }[]; newcomers: { board: string; name: string | null }[]; told: number } {
+    let told = since
+    const could = this.joinable(creatureId)
+    const invitations = this.invitesTo(creatureId).filter((r) => (r.at as number) > since).flatMap((r) => {
+      const b = could.find((x) => x.id === r.board_id)
+      if (!b) return []
+      told = Math.max(told, r.at as number)
+      return [{ board: b.name, by: r.by_name as string | null }]
     })
+    const newcomers = this.on(creatureId).filter((b) => b.founder?.creatureId === creatureId).flatMap((b) => {
+      const members = this.membersOf(b.id)
+      return (this.db.prepare('SELECT creature_id, max(at) AS at FROM joins WHERE board_id = ? AND at > ? AND creature_id <> ? GROUP BY creature_id ORDER BY max(id)').all(b.id, since, creatureId) as Row[])
+        .filter((r) => members.includes(r.creature_id as number))
+        .map((r) => { told = Math.max(told, r.at as number); return { board: b.name, name: this.nameNow(r.creature_id as number) } })
+    })
+    return { invitations, newcomers, told }
   }
   /** The person takes a creature off a founded board, or puts it (back) on. Taken off, it cannot come back by itself. */
   setMember(boardId: number, creatureId: number, on: boolean): void {

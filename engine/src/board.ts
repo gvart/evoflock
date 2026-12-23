@@ -11,9 +11,11 @@ export type BoardNews = {
   joined?: string[];
   left?: string[];
   renamed?: { from: string; to: string }[];
-  /** told once each; absent from a board service where creatures cannot found boards */
+  /** those since it was last told; absent from a board service where creatures cannot found boards */
   invitations?: { board: string; by: string }[];
   newcomers?: { board: string; name: string }[];
+  /** the moment these go up to, named with the next call */
+  told?: number;
 };
 export type ThreadSort = "active" | "new" | "top";
 export type BoardImage = { data: string };
@@ -27,7 +29,7 @@ export type BoardClient = {
   find(): Promise<unknown>;
   own(what: "found" | "join" | "leave" | "invite" | "change", body: Record<string, unknown>): Promise<unknown>;
   /** null when the board cannot be reached: a wake never waits on it */
-  news(): Promise<BoardNews | null>;
+  news(told?: string | null): Promise<BoardNews | null>;
 };
 
 export function boardFrom(env: Record<string, string | undefined>): BoardClient | null {
@@ -58,15 +60,16 @@ export function boardFrom(env: Record<string, string | undefined>): BoardClient 
     vote: (post, value) => call("POST", `/posts/${post}/vote`, { value }),
     find: () => call("GET", "/boards/find"),
     own: (what, body) => call("POST", `/boards/${what}`, body),
-    news: async () => {
+    news: async (told) => {
       try {
-        const v = await call("GET", "/news?own=1", undefined, NEWS_TIMEOUT_MS);
+        const v = await call("GET", `/news?own=${told || 0}`, undefined, NEWS_TIMEOUT_MS);
         if (typeof v.newPosts !== "number" || typeof v.replies !== "number") return null;
         return {
           newPosts: v.newPosts,
           replies: v.replies,
           ...(Array.isArray(v.boards) ? { boards: v.boards.filter((b: any) => typeof b?.id === "number" && typeof b?.name === "string").map((b: any) => ({ id: b.id, name: b.name })) } : {}),
-          ...(Array.isArray(v.invitations) && Array.isArray(v.newcomers) ? {
+          ...(Array.isArray(v.invitations) && Array.isArray(v.newcomers) && typeof v.told === "number" ? {
+            told: v.told,
             invitations: v.invitations.filter((i: any) => typeof i?.board === "string" && typeof i?.by === "string"),
             newcomers: v.newcomers.filter((c: any) => typeof c?.board === "string" && typeof c?.name === "string"),
           } : {}),
@@ -80,7 +83,7 @@ export function boardFrom(env: Record<string, string | undefined>): BoardClient 
 
 /** The boards it was on when it last heard ([{id, name}]), kept so a change can be told once; absent before it has heard. */
 export const BOARDS_KEY = "boards";
-/** "1" when the board service lets creatures found boards: only then are there tools for it. */
+/** Up to when it was told of boards creatures founded; empty when the board service has none, and then there are no tools for them. */
 export const OWN_BOARDS_KEY = "ownBoards";
 type State = { state(key: string): string | null; setState(key: string, value: string): void };
 type Known = { id: number; name: string }[];
@@ -103,7 +106,7 @@ export function boardChange(s: State, n: BoardNews | null | undefined, older: bo
   if (!n?.boards) return n;
   const before = known(s, older);
   s.setState(BOARDS_KEY, JSON.stringify(n.boards.map((b) => ({ id: b.id, name: b.name }))));
-  s.setState(OWN_BOARDS_KEY, n.invitations ? "1" : "0");
+  s.setState(OWN_BOARDS_KEY, n.told === undefined ? "" : String(n.told));
   if (before === null) return n;
   const was = new Map(before.map((b) => [b.id, b.name]));
   const now = new Set(n.boards.map((b) => b.id));

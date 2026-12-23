@@ -262,7 +262,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       return `Your note is kept. You will wake again at ${clockAt(at, localZone(config.timeZone))}${later ? " at the earliest" : ""}, in ${span(at - now)}.${but}${a.restart === true ? " Your engine starts again after this wake." : ""} ${done}`;
     });
 
-  if (board) boardTools(server, board, config.homeDir, brain.state(OWN_BOARDS_KEY) === "1");
+  if (board) boardTools(server, board, config.homeDir, !!brain.state(OWN_BOARDS_KEY));
   return server;
 }
 

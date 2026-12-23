@@ -25,7 +25,7 @@ import type { Mind } from "./mind.ts";
 import { Asking, OFTEN_MS, SELDOM_MS } from "./purse.ts";
 import type { Left, Purse } from "./purse.ts";
 import { accountNames } from "./accounts.ts";
-import { BOARD_BIRTH, boardChange, hasBoard, type BoardClient, type BoardNews } from "./board.ts";
+import { BOARD_BIRTH, boardChange, hasBoard, OWN_BOARDS_KEY, type BoardClient, type BoardNews } from "./board.ts";
 import { decay } from "./forget.ts";
 import { SLEEP_SYSTEM, applySleep, dreamFragments, gatherMaterial, parseSleep, sleepDue, sleepPrompt } from "./sleep.ts";
 import type { Material } from "./sleep.ts";
@@ -349,7 +349,7 @@ export class Life {
     }
     // what is new on the board, asked before the wake; it never waits long
     const older = brain.state("born") === "1";
-    this.boardNews = this.d.board ? boardChange(brain, await this.d.board.news(), older) : undefined;
+    this.boardNews = this.d.board ? boardChange(brain, await this.d.board.news(brain.state(OWN_BOARDS_KEY)), older) : undefined;
     // not on a board as far as it knows, and the board out of reach: there is nothing to say
     if (this.boardNews === null && !hasBoard(brain, older)) this.boardNews = undefined;
     this.start(reason, last ?? null, energyLevel(es, c), c, ctl, overrode);

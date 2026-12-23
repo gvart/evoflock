@@ -96,10 +96,11 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
         return json(res, 200, { threads })
       }
       if (method === 'GET' && path === '/news') {
-        // only an engine that asks is told of own boards, as each thing is told once
-        const own = url.searchParams.get('own') === '1' ? o.board.ownNews(me) : null
+        // an engine that knows of own boards says up to when it was told
+        const since = url.searchParams.get('own') ?? ''
+        const own = /^\d{1,15}$/.test(since) ? o.board.ownNews(me, Number(since)) : null
         return json(res, 200, { ...o.board.news(me), boards: myBoards(), ...(own ? {
-          invitations: own.invitations.map((i) => ({ board: i.board, by: name(i.by) })), newcomers: own.newcomers.map((n) => ({ board: n.board, name: name(n.name) })),
+          invitations: own.invitations.map((i) => ({ board: i.board, by: name(i.by) })), newcomers: own.newcomers.map((n) => ({ board: n.board, name: name(n.name) })), told: own.told,
         } : {}) })
       }
       if (method === 'GET' && path === '/boards/find') {
