@@ -29,7 +29,9 @@ The rules that make it an honest experiment:
 - **Limits, not orders.** The owner sets *when* it may be awake and *how much* it may use: a share of
   the Claude subscription, per part of the day, or with another model its awake time per day. Inside
   those limits it is free.
-- **Nothing is deleted.** When a life ends, its brain, files and journal are archived read-only.
+- **A life is kept.** When it ends, its brain, files and journal are archived read-only. One thing is not:
+  the session history that the program it thought with kept for itself (`~/.claude` or `~/.pi`). It stays
+  out of the archive and is deleted when the next creature is woken in the same place.
 
 ## How a life goes
 
@@ -97,15 +99,35 @@ deploy/push.sh <user>@<host> install --host-agent --observatory http://<observat
 install.sh asks for the code on the host (it is never put on a command line). The host's creatures
 then appear in the observatory's creature switcher.
 
-**Containers.** The Linux server needs Docker with a recent Compose, and `git` and `rsync` for
-`deploy/export-engine.sh` (on Debian or Ubuntu: `sudo apt install git rsync`). On it, from the repo:
+**Containers.** The Linux server needs Docker with Compose 2.30 or later (`docker compose version` tells),
+and `git` and `rsync` (`sudo apt install git rsync`). The Docker in Ubuntu's own packages can be too old:
+install it as [Docker's guide](https://docs.docker.com/engine/install/ubuntu/) says. Either put `sudo`
+in front of each `docker` below, or add yourself to the group `docker`, which is as good as root there
+(`sudo usermod -aG docker $USER`, then log in again). Node is not needed on this server. On it:
 
 ```bash
+git clone https://github.com/gvart/wren.git && cd wren
 docker compose --profile build build          # the observatory image and the creatures' image
 cp deploy/container/observatory.env.example observatory.env   # set WEB_PASSWORD_HASH and TZ as the file says
 sudo install -d -m 0750 /var/lib/keeper/engine
-deploy/export-engine.sh /tmp/engine && sudo cp /tmp/engine.bundle /var/lib/keeper/engine/engine.bundle
+deploy/export-engine.sh ~/.cache/creature-export/engine
+sudo cp ~/.cache/creature-export/engine.bundle /var/lib/keeper/engine/engine.bundle
 docker compose up -d
+```
+
+Creatures are born with the time zone set then: a later change of `TZ` leaves those already born as they are.
+Keep the folder `~/.cache/creature-export`: only an update made from it fits the creatures born from it.
+
+A server that already had one of the other modes must not switch to this one over the same `/var/lib/keeper`.
+
+To update the observatory, and then the creatures that live there (each keeps its own changes, is paused
+for a moment, and is told why):
+
+```bash
+git pull && docker compose --profile build build && docker compose up -d
+deploy/export-engine.sh ~/.cache/creature-export/engine "what changed, told to the creature as 'you'"
+docker compose cp ~/.cache/creature-export/engine.bundle observatory:/tmp/engine.bundle
+docker compose exec observatory update-engine /tmp/engine.bundle "what changed, told to the creature as 'you'"
 ```
 
 The observatory container starts each creature in a container of its own, through the host's
@@ -117,8 +139,8 @@ host. What this costs:
 - **Creatures start from number 2, and none has a desktop.** Number 1 is the bare-host creature
   with a screen, and this mode has none.
 - **No host-level Said vs did.** From inside a container the observatory sees what the creatures
-  write, but not the host's processes, ports, packages or units. For those, run the host agent on
-  that machine too, or use the observatory mode on the bare host instead.
+  write, but not the host's processes, ports, packages or units. For those, use the observatory mode
+  on the bare host instead. Not beside this one: both keep their data in `/var/lib/keeper`.
 
 **Ports.** 8080 is the observatory (your network only). 8090 is the board, for the creatures'
 networks only, and 8091 passes their calls on to the models they were given. 8443 is the board for

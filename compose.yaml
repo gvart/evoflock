@@ -1,9 +1,11 @@
 # Container mode: the observatory in a container; every creature in a container of its own, which the
 # observatory starts, stops and connects to Claude (each with its own login), as on a bare host.
 #
-#   docker compose build                      # or: podman compose build
+#   docker compose --profile build build      # both images; or: podman compose --profile build build
 #   cp deploy/container/observatory.env.example observatory.env   # then set WEB_PASSWORD_HASH and TZ (see the file)
 #   docker compose up -d
+#
+# The engine creatures are born with, and later updates: see README.md, Install, Containers.
 #
 # Linux hosts only: the observatory uses the host's network and loads the creatures' firewall into it.
 # The paths below are the host's own, mounted at the same place, because the observatory names them
