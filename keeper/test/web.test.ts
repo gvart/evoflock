@@ -508,12 +508,16 @@ test('wakes include a sleep\'s status and error, and a wake\'s kind', async () =
     const db = w.brain()
     db.exec("INSERT INTO wakes (id, reason, started_at, status, kind) VALUES (5, 'sleep', 5, 'ok', 'sleep')")
     db.exec("INSERT INTO sleeps (wake_id, started_at, status, error) VALUES (5, 5, 'failed', 'bad json')")
+    db.exec("INSERT INTO wakes (id, reason, started_at, status, kind) VALUES (6, 'sleep', 6, 'ok', 'sleep')")
+    db.exec(`INSERT INTO sleeps (wake_id, started_at, status, applied) VALUES (6, 6, 'applied', '{"links":0,"dropped":["link 0: joins memory 3 to itself"]}')`)
     db.close()
     const list = (await json(w, '/api/wakes', cookie)).wakes
     const by = (id: number) => list.find((x: any) => x.id === id)
     assert.deepEqual(by(5).sleep, { status: 'failed', error: 'bad json', applied: null })
     assert.equal(by(5).kind, 'sleep')
     assert.deepEqual(by(4).sleep, { status: 'applied', error: null, applied: { merges: 1, beliefs: 1, revisions: 1 } })
+    // a sleep that dropped some items is still an applied one, and says what it dropped
+    assert.deepEqual(by(6).sleep, { status: 'applied', error: null, applied: { links: 0, dropped: ['link 0: joins memory 3 to itself'] } })
     assert.equal(by(3).kind, 'wake')
     assert.equal(by(3).sleep, null)
   } finally { await w.close() }
