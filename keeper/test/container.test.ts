@@ -85,7 +85,8 @@ test('its engine is cloned and installed in a throwaway container as its own uid
 test('its folders are made for it, its env file is root-only, and its config and limits are seeded once', () => {
   const { roots, host } = world()
   const e = addCreature(roots.keeperData, 1)
-  host.prepare(e.id)
+  const umask = process.umask(0o007) // as keeper-helper.service
+  try { host.prepare(e.id) } finally { process.umask(umask) }
   const p = pathsOf(roots, e.id)
   for (const d of [p.home, p.data, join(p.data, 'control'), p.keeper]) assert.ok(existsSync(d), d)
   assert.equal(statSync(p.envFile).mode & 0o777, 0o600)
@@ -101,6 +102,7 @@ test('its folders are made for it, its env file is root-only, and its config and
   assert.equal(statSync(p.keeper).mode & 0o7777, 0o2770)
   const cfg = JSON.parse(readFileSync(join(p.data, 'config.json'), 'utf8'))
   assert.deepEqual(cfg, { homeDir: '/home/creature/home', timeZone: 'Europe/Berlin', utilizationScale: 100 })
+  assert.equal(statSync(join(p.data, 'config.json')).mode & 0o777, 0o644, 'the web app reads its time zone there')
   writeFileSync(join(p.data, 'config.json'), '{"homeDir":"/x"}')
   host.prepare(e.id)
   assert.equal(readFileSync(join(p.data, 'config.json'), 'utf8'), '{"homeDir":"/x"}')

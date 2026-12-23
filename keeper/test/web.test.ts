@@ -1287,6 +1287,11 @@ test('a wake that failed tells why in our own words, never what the machine said
     assert.equal(await alert(), 'Its last wake ended early: its model could not be reached.')
     end({ reason: 'error', detail: secret }, 41)
     assert.equal(await alert(), 'A wake ended in error. It may not be able to log in.')
+    // after a refused key the next look says only that it cannot think: the reason stays
+    end({ reason: 'auth', detail: '401: your model did not accept this call' }, 42)
+    w.log.append({ at: w.now.t, wakeId: null, source: 'creature', type: 'decision', payload: { decision: 'cant-think' } })
+    assert.equal(await alert(), 'It cannot think: its model did not accept the key.')
+    end({ reason: 'error', detail: secret }, 43)
     // a model that is not Claude has no login
     const mind = (via: string) => { const d = w.brain(); d.prepare("INSERT INTO state (key, value) VALUES ('mind', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify({ via })); d.close() }
     mind('relay')

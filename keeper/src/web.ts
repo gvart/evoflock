@@ -248,7 +248,8 @@ class Watch {
       case 'decision': {
         const d = String(p.decision ?? '')
         if (d === 'cant-think' || /auth/i.test(`${d} ${String(p.reason ?? '')}`)) {
-          this.login = { kind: 'login', at: e.at, text: 'It cannot think: a login or authentication failure.', local: 'It cannot think: its model turned it away.' }
+          const why = this.why?.text // the last end is what stopped it
+          this.login = { kind: 'login', at: e.at, ...(why ? { text: `It cannot think: ${why}.`, local: `It cannot think: ${why}.` } : { text: 'It cannot think: a login or authentication failure.', local: 'It cannot think: its model turned it away.' }) }
         } else if (d === 'awake') this.login = null
         break
       }

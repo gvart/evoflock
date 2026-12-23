@@ -129,6 +129,7 @@ export function containerHost(o: ContainerHostOptions) {
     const cfg = join(p.data, 'config.json')
     if (!existsSync(cfg)) {
       writeFileSync(cfg, JSON.stringify({ homeDir: `${HOME}/home`, timeZone: o.timeZone, ...o.config }))
+      chmodSync(cfg, 0o644) // the web app reads its time zone; only the keeper's group gets into the folder
       try { chownSync(cfg, e.uid, e.uid) } catch { /* as above */ }
     }
   }
