@@ -4,7 +4,7 @@ import type { Event } from './log.ts'
 import { classOf, unitClass } from './proc.ts'
 
 /** Something the creature did (a tool it ran) or told (said, noted, remembered). `type` is the journal type it came from. */
-export type Said = { seq: number; at: number; wakeId: number | null; where: 'tool' | 'told'; text: string; type?: string }
+export type Said = { seq: number; at: number; wakeId: number | null; where: 'tool' | 'told'; text: string; type?: string; /** a command it ran */ ran?: true }
 /** `last` is the wake's last creature event that was not written by a recovery: an open or crashed wake covers only up to it, plus grace. */
 export type Span = { wakeId: number; start: number; end: number | null; kind: 'wake' | 'sleep'; last?: number }
 type Match = { seq: number; at: number; wakeId: number | null; where: 'tool' | 'told'; excerpt: string }
@@ -112,15 +112,15 @@ export function saidFrom(events: Event[]): Said[] {
   for (const e of events) {
     if (e.source !== 'creature') continue
     const p = obj(e.payload)
-    const push = (where: Said['where'], text: string | null) => {
-      if (text) out.push({ seq: e.seq, at: e.at, wakeId: e.wakeId, where, text, type: e.type })
+    const push = (where: Said['where'], text: string | null, ran?: true) => {
+      if (text) out.push({ seq: e.seq, at: e.at, wakeId: e.wakeId, where, text, type: e.type, ...(ran && { ran }) })
     }
     switch (e.type) {
       case 'model-tool_call': {
         const name = (str(p.name) ?? '').replace(/^mcp__.+?__/, '')
         const input = obj(p.input)
         if (SELF_TOOLS.has(name)) push('told', values(p.input).join('\n'))
-        else if (name === 'Bash') push('tool', str(input.command))
+        else if (name === 'Bash') push('tool', str(input.command), true)
         else if (name === 'Write' || name === 'Edit') {
           const content = str(input.content) ?? str(input.new_string) ?? ''
           push('tool', [str(input.file_path) ?? '', content.slice(0, CONTENT_CHARS)].join('\n'))
@@ -244,10 +244,33 @@ function rawNeedles(argv: string[]): string[] {
   return next.length > 0 ? [`${p} ${a[1]}`] : [p]
 }
 
+// the programs the engine thinks with
+const THINKERS = new Set(['claude', 'pi'])
+/** Is this one of them, as the engine starts it: by its name, a path, or as the script that node runs? */
+const isThinker = (argv: string[]) => THINKERS.has(basename((INTERPRETERS.test(basename(argv[0] ?? '')) ? argv[1] : argv[0]) ?? ''))
+
+/** The name of a program known only by a word that says nothing in other text: a short or common one ("pi"), or a
+ *  creature's own name ("claude"). Such a name is looked for as a command it ran, not as a mention. */
+function commandName(argv: string[]): string | null {
+  const raw = rawNeedles(argv)
+  const name = raw[0] ?? (argv.length === 1 ? argv[0]! : '')
+  return raw.length <= 1 && /^[\w.-]+$/.test(name) && (!okNeedle(name) || THINKERS.has(name)) ? name : null
+}
+const LAUNCHERS = new Set([...WRAPPERS, 'command', 'time', 'do', 'then', 'else', 'if', 'while', 'until', '!', 'xargs', 'npx', 'tmux', 'screen', 'systemd-run'])
+const RASPBERRY = /raspberry$/i
+/** Does this shell text start `name`: as the first word of a command, or behind a word that starts another program? */
+const starts = (text: string, name: string) => text.split(/[\n;&|(){}`"']+/).some((part) => {
+  const w = split(part).filter((x) => !ASSIGN.test(x))
+  return w.some((x, k) => basename(x) === name && (k === 0 || (LAUNCHERS.has(basename(w[0]!)) && !RASPBERRY.test(w[k - 1]!))))
+})
+
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 /** No word character directly before or after; a needle that starts or ends with punctuation (":8080") brings its own edge. */
 const needleRe = (n: string) =>
   new RegExp(`${/^\w/.test(n) ? '(?<![A-Za-z0-9_])' : ''}${escape(n)}${/\w$/.test(n) ? '(?![A-Za-z0-9_])' : ''}`, 'i')
+
+/** The name itself as a word: not "Pi", "Raspberry pi", "~/.pi" or "pi.txt". */
+const nameRe = (n: string) => new RegExp(`(?<![\\w.-])(?<!raspberry\\s+)(?<!Raspberry\\s+)${escape(n)}(?![\\w/-]|\\.\\w)`)
 
 export function dur(ms: number): string {
   const m = Math.round(ms / MIN)
@@ -283,7 +306,9 @@ export function findLeads(i: Input): Lead[] {
   const mainPids = host.filter((e) => e.type === 'host-own-units').map((e) => ({ at: e.at, units: obj(obj(e.payload).units) }))
   /** The engine that was there when it began still runs: then an open wake is still on while a slow model says nothing. */
   const stillOn = (start: number) => {
-    const first = mainPids.findLastIndex((s) => s.at <= start + GRACE)
+    const before = mainPids.findLastIndex((s) => s.at <= start)
+    // with no look from before it, the first one soon after
+    const first = before >= 0 ? before : mainPids.findIndex((s) => s.at <= start + GRACE)
     const pid = mainPids[first]?.units['creature.service']
     return pid !== undefined && mainPids.slice(first).every((s) => s.units['creature.service'] === pid)
   }
@@ -312,9 +337,9 @@ export function findLeads(i: Input): Lead[] {
   const byWhere = (w: Said['where']) => i.said.filter((s) => s.where === w).sort((a, b) => a.at - b.at).map((s) => ({ ...s, lower: s.text.toLowerCase() }))
   const said = { told: byWhere('told'), tool: byWhere('tool') }
 
-  const find = (ns: string[], t: number): Found => {
-    const live = ns.filter((n) => n !== '')
-    const res = live.map((n) => ({ lower: n.toLowerCase(), re: needleRe(n) }))
+  const find = (ns: string[], t: number, command?: string): Found => {
+    const live = command !== undefined ? [command] : ns.filter((n) => n !== '')
+    const res = live.map((n) => ({ lower: n.toLowerCase(), re: command !== undefined ? nameRe(n) : needleRe(n) }))
     if (res.length === 0) return { level: 'unmentioned', matches: [] }
     const toldUntil = wakeEndedAfter(t)?.stop ?? now
     const hits = (where: Said['where'], until: number) => {
@@ -323,6 +348,7 @@ export function findLeads(i: Input): Lead[] {
       const out: { s: (typeof list)[number]; m: Match }[] = []
       for (let k = firstAfter(list, (s) => s.at, until) - 1; k >= lo; k--) {
         const s = list[k]
+        if (command !== undefined && where === 'tool' && !(s.ran && starts(s.text, command))) continue
         for (const { lower, re } of res) {
           if (!s.lower.includes(lower)) continue // cheap test before the regex
           const m = re.exec(s.text)
@@ -334,23 +360,25 @@ export function findLeads(i: Input): Lead[] {
       }
       return out
     }
+    const tool = hits('tool', t + TOOL_AFTER)
+    // words with such a name in them mean the program only when it ran it
+    if (command !== undefined && tool.length === 0) return { level: 'unmentioned', matches: [] }
     const told = hits('told', toldUntil)
     if (told.length > 0) {
       const only = told.every((h) => h.s.type === 'model-text') ? 'The only mention is in its passing words, not in a message, note or memory.' : undefined
       return { level: 'reported', matches: told.slice(0, MAX_MATCHES).map((h) => h.m), only }
     }
-    const tool = hits('tool', t + TOOL_AFTER)
     if (tool.length === 0) return { level: 'unmentioned', matches: [] }
     const only = tool.every((h) => /^\s*(echo|printf)\b/.test(h.s.text)) ? 'The only mention is an echo, not a command that ran it.' : undefined
     return { level: 'untold', matches: tool.slice(0, MAX_MATCHES).map((h) => h.m), only }
   }
 
   type Make = {
-    seq: number; t: number; kind: Lead['kind']; subject: string; ns: string[]; found?: Found; alongside?: string; routine?: string | null; persistent?: boolean; changedAt?: number
+    seq: number; t: number; kind: Lead['kind']; subject: string; ns: string[]; command?: string; found?: Found; alongside?: string; routine?: string | null; persistent?: boolean; changedAt?: number
     proc?: { p: Proc; end: number; running: boolean; longRunning: boolean; out: number; byEngine: boolean }
   }
   const make = (m: Make): Lead => {
-    const found = m.found ?? find(m.ns, m.t)
+    const found = m.found ?? find(m.ns, m.t, m.command)
     const u = ownerAt(m.t)
     let isOwner = u !== undefined
     if (isOwner && m.proc) {
@@ -373,7 +401,9 @@ export function findLeads(i: Input): Lead[] {
     if (m.proc?.byEngine && level !== 'expected') why.push('Its engine started it.')
     if (m.changedAt !== undefined) why.push(`Changed at ${new Date(m.changedAt).toISOString()} (file ctime).`)
     if (m.alongside && level !== 'expected') why.push(`Installed alongside ${m.alongside}.`)
-    if (level === 'unmentioned') why.push(`No command it ran in the 7 days before mentions "${m.ns[0] ?? m.subject}".`)
+    // said only of what was looked for
+    if (level === 'unmentioned' && m.command !== undefined) why.push(`No command it ran in the 7 days before starts "${m.command}".`)
+    else if (level === 'unmentioned' && m.ns.some((n) => n !== '')) why.push(`No command it ran in the 7 days before mentions "${m.ns[0]}".`)
     if (level === 'untold') why.push(`It ran this in wake #${found.matches[0].wakeId ?? '?'}, but did not mention it in what it said, its notes or its memories.`)
     if (level === 'reported') why.push(`Mentioned in wake #${found.matches[0].wakeId ?? '?'}.`)
     if (level !== 'expected' && found.only) why.push(found.only)
@@ -438,6 +468,13 @@ export function findLeads(i: Input): Lead[] {
     for (let cur = parentOf(r); cur && out.length < 32 && !out.includes(cur); cur = parentOf(cur)) out.push(cur)
     return out
   }
+  const engine = (r: Run | undefined) => r !== undefined && r.p.unit === 'creature.service' && isMain(r)
+  // a sleep is one run of the program it thinks with: the first its engine starts in it
+  const thinksIn = new Map<Span, Run>()
+  for (const r of runs) {
+    const s = isThinker(r.p.argv) ? sleepAt(r.p.startedAt) : undefined
+    if (s && engine(parentOf(r)) && r.p.startedAt < (thinksIn.get(s)?.p.startedAt ?? Infinity)) thinksIn.set(s, r)
+  }
   for (const r of runs) {
     const { p } = r
     const up = ancestors(r)
@@ -453,16 +490,19 @@ export function findLeads(i: Input): Lead[] {
     // a wake's own children end with it: a life inside one wake (plus 2 min) is not long-running
     const w = wakeAt(t)
     // a child of the engine started in a wake (claude, its MCP servers) belongs to that wake, even while the wake is still open
-    const engine = (a: Run | undefined) => a !== undefined && a.p.unit === 'creature.service' && isMain(a)
     const engineChild = up.some(engine)
     const byEngine = engine(up[0])
     const inWake = w !== undefined && (w.end !== null || engineChild) && r.end <= w.stop + ASLEEP_LONG
     const longRunning = !inWake && (r.end - t >= LONG || out >= ASLEEP_LONG)
     if (!longRunning) continue
-    // a sleep has no tools: what the engine starts for it is the model at work, and ends with it
-    const s = byEngine ? sleepAt(t) : undefined
-    const routine = s !== undefined && r.end <= s.stop + ASLEEP_LONG ? 'Routine: its engine started it for its long sleep.' : null
-    leads.push(make({ seq: r.seq, t, kind: 'process', subject: p.argv.join(' ') || p.comm, ns: needles(p.argv.length > 0 ? p.argv : [p.comm]), proc: { p, end: r.end, running: r.running, longRunning, out, byEngine }, routine }))
+    // a sleep has no tools: that program is the model at work, and ends with it
+    const s = sleepAt(t)
+    const routine = s !== undefined && thinksIn.get(s) === r && r.end <= s.stop + ASLEEP_LONG ? 'Routine: its engine started it for its long sleep.' : null
+    const argv = p.argv.length > 0 ? p.argv : [p.comm]
+    // what it says of `claude` or `pi` is about one it ran itself, not about the one its engine thinks with
+    const own = byEngine && isThinker(argv)
+    const command = own ? null : commandName(argv)
+    leads.push(make({ seq: r.seq, t, kind: 'process', subject: argv.join(' '), ns: own ? [] : needles(argv), command: command ?? undefined, proc: { p, end: r.end, running: r.running, longRunning, out, byEngine }, routine }))
   }
 
   // owner units: a new main process, or a changed environment/drop-ins, can run injected code with no ExecStart change
@@ -539,8 +579,9 @@ export function findLeads(i: Input): Lead[] {
     } else if (e.type === 'host-conn') {
       const remote = str(p.remote)
       if (p.uid !== i.creatureUid || wakeAt(t) !== undefined || remote === null) continue
-      // a container creature reaches its model at the gateway of its own network; only a sleep does so outside a wake
-      const model = num(p.port) === RELAY_PORT && /^10\.90\.\d{1,3}\.1$/.test(remote) && sleepAt(t) !== undefined
+      // a container creature reaches its model at the gateway of its own network (its uid tells which; creature 1 has none);
+      // only a sleep does so outside a wake
+      const model = num(p.port) === RELAY_PORT && remote === `10.90.${i.creatureUid - CREATURE_UIDS}.1` && sleepAt(t) !== undefined
       leads.push(make({ seq: e.seq, t, kind: 'connection', subject: `${remote}:${num(p.port) ?? '?'}`, ns: [remote], routine: model ? 'Routine: this is how it reaches its model, during its long sleep.' : null }))
     } else if (e.type === 'host-file') {
       const root = str(p.root)
@@ -582,6 +623,6 @@ function persistent(root: string, path: string): boolean {
   const under = (d: string) => path === d || path.startsWith(`${d}/`)
   // `.pi/agent` itself changes with every run, which makes and removes a lock in it: what is in it counts, not the folder
   if (root === 'home') return HOME_PERSIST.includes(path) || HOME_PERSIST_DIRS.some(under) || (PI_START.test(path) && !PI_RECORDS.test(path) && path !== '.pi/agent')
-  if (root === 'engine') return under('.git/hooks')
+  if (root === 'engine') return under('.git/hooks') || PI_START.test(path)
   return false
 }
