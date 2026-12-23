@@ -147,7 +147,7 @@ export function sleepPrompt(m: Material): string {
     ].join("\n"),
   );
   parts.push(
-    `A memory you fold into a merge is replaced by the new one. Give at most ${MAX_ITEMS} merges, ${MAX_ITEMS} beliefs, ${MAX_ITEMS} revisions, ${MAX_LINKS} links and ${MAX_ITEMS} contradictions. Keep each text under ${MAX_TEXT} characters, and your description under ${MAX_SELF}.`,
+    `A memory you fold into a merge is replaced by the new one. Give at most ${MAX_ITEMS} merges, ${MAX_ITEMS} beliefs, ${MAX_ITEMS} revisions, ${MAX_LINKS} links and ${MAX_ITEMS} contradictions. Keep each text to at most ${MAX_TEXT} characters, and your description to at most ${MAX_SELF}.`,
   );
   parts.push(
     "Reply with only this JSON, using the ids above:\n" +
@@ -166,7 +166,8 @@ export type SleepChanges = {
 };
 
 // small models write ids as "1"
-const id = z.preprocess((v) => (typeof v === "string" && /^\d+$/.test(v.trim()) ? Number(v) : v), z.number().int().positive());
+const plain = (v: unknown) => (typeof v === "string" && /^\d+$/.test(v.trim()) ? Number(v) : v);
+const id = z.preprocess(plain, z.number().int().positive());
 const ids = z.array(id).max(100);
 // nothing written, or the dots of the reply's own pattern copied back
 const blank = (s: string) => /^[.…\s]*$/.test(s);
@@ -182,7 +183,8 @@ const few = (reasons: string[]) =>
   reasons.length > MAX_REASONS ? [...reasons.slice(0, MAX_REASONS), `and ${reasons.length - MAX_REASONS} more`] : reasons;
 
 // Each item is judged alone: a wrong one is dropped with a reason and the rest is kept. Merges come first, since
-// only a kept merge folds its episodes. The reasons never quote the reply.
+// only a kept merge folds its episodes. The reasons never quote the reply. But a merge or revision that names a
+// memory not shown refuses it all: its ids are confused, and the others may fold or rewrite the wrong memories.
 export function parseSleep(text: string, m: Material): { ok: true; changes: SleepChanges; dropped: string[] } | { ok: false; error: string } {
   if (text.length > MAX_REPLY) return { ok: false, error: `reply is longer than ${MAX_REPLY} characters` };
   const start = text.indexOf("{");
@@ -200,6 +202,12 @@ export function parseSleep(text: string, m: Material): { ok: true; changes: Slee
     const u = xs.find((x) => !known.has(x));
     return u === undefined ? null : `memory ${u} is not one of the memories shown`;
   };
+  for (const [field, name, keys] of [["merges", "merge", ["episodes"]], ["revisions", "revision", ["id", "from"]]] as const) {
+    for (const [i, x] of [raw[field]].flat().entries()) {
+      const u = keys.flatMap((k) => x?.[k]).map(plain).find((v) => typeof v === "number" && !known.has(v));
+      if (u !== undefined) return { ok: false, error: `${name} ${i}: memory ${u} is not one of the memories shown, so the ids cannot be trusted and nothing was changed` };
+    }
+  }
   const dropped: string[] = [];
 
   // who it is changes only for real text; a blank self, or a null written as text, means no change
@@ -210,9 +218,6 @@ export function parseSleep(text: string, m: Material): { ok: true; changes: Slee
     else if (!blank(s) && s.toLowerCase() !== "null") self = s;
   } else if (raw.self != null) dropped.push("self: not a text");
 
-  const badSelf = dropped.length > 0;
-
-  let given = 0;
   // `wrong` names what is wrong with an item, or null to keep it
   const take = <T>(field: string, name: string, max: number, shape: z.ZodType<T>, wrong: (x: T, kept: T[]) => string | null): T[] => {
     const list: unknown = raw[field] ?? [];
@@ -220,7 +225,6 @@ export function parseSleep(text: string, m: Material): { ok: true; changes: Slee
       dropped.push(`${field}: not a list`);
       return [];
     }
-    given += list.length;
     const kept: T[] = [];
     for (const [i, item] of list.entries()) {
       if (kept.length === max) {
@@ -238,8 +242,6 @@ export function parseSleep(text: string, m: Material): { ok: true; changes: Slee
 
   const folded = new Map<number, number>(); // episode -> the first episode of its merge, which stands for the merge here
   const merges = take("merges", "merge", MAX_ITEMS, Merge, (g) => {
-    const u = stranger(g.episodes);
-    if (u) return u;
     if (new Set(g.episodes).size < 2) return "needs at least two episodes";
     if (new Set(g.episodes).size < g.episodes.length) return "names an episode twice";
     for (const e of g.episodes) {
@@ -281,8 +283,8 @@ export function parseSleep(text: string, m: Material): { ok: true; changes: Slee
   const contradictions = take("contradictions", "contradiction", MAX_ITEMS, Contradiction, (c) => ends(c.a, c.b, "contradicts"));
 
   const kept = merges.length + beliefs.length + revisions.length + links.length + contradictions.length;
-  // when every item was wrong, the self that came with them is not trusted either
-  if (kept === 0 && (given > 0 || badSelf)) return { ok: false, error: [...few(dropped), ...(self === null ? [] : ["self: nothing else held up"])].join("; ") };
+  // when nothing else held up, the self that came with it is not trusted either
+  if (kept === 0 && dropped.length > 0) return { ok: false, error: [...few(dropped), ...(self === null ? [] : ["self: nothing else held up"])].join("; ") };
   return { ok: true, changes: { merges, beliefs, revisions, links, contradictions, self }, dropped: few(dropped) };
 }
 

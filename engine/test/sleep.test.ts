@@ -322,7 +322,7 @@ test("a dropped merge folds nothing: its episodes stay, free for a later merge, 
   const x = world();
   const p = read(
     {
-      merges: [{ episodes: [x.e1, x.e2, 9999], text: "wrong" }, { episodes: [x.e2, x.e3], text: "right" }],
+      merges: [{ episodes: [x.e1, x.e2, x.old2], text: "wrong" }, { episodes: [x.e2, x.e3], text: "right" }],
       links: [{ from: x.e1, to: x.e2, kind: "caused" }],
     },
     gatherMaterial(x.db, x.c),
@@ -382,7 +382,7 @@ test("a revision may come from a belief whose own revision was dropped", () => {
   const x = world();
   const b2 = x.brain.remember({ kind: "belief", text: "birds sing at dawn" }, x.w0).id;
   const p = read(
-    { revisions: [{ id: x.old1, text: "a", why: "w", from: [b2] }, { id: b2, text: "b", why: "w", from: [9999] }] },
+    { revisions: [{ id: x.old1, text: "a", why: "w", from: [b2] }, { id: b2, text: "b", why: "w", from: [] }] },
     gatherMaterial(x.db, x.c),
   );
   assert.deepEqual(p.changes.revisions.map((r) => r.id), [x.old1]);
@@ -428,6 +428,55 @@ test("a missing, null or non-list field counts as empty, and an answer that chan
   assert.deepEqual([p.changes.merges, p.changes.revisions, p.changes.links, p.changes.contradictions], [[], [], [], []]);
   assert.equal(p.dropped.length, 3); // the three that held something else than a list
   for (const t of ["{}", '{"merges":null,"self":null}', '{"merges":[],"beliefs":[],"self":""}']) assert.deepEqual(read(t, m).dropped, []);
+});
+
+test("an answer of the wrong shape, with nothing in it that can be kept, is refused and leaves the self alone", () => {
+  const x = world();
+  const m = gatherMaterial(x.db, x.c);
+  const self = "I am someone else.";
+  for (const r of [
+    { merges: "none" },
+    { merges: "none", self },
+    { merges: { episodes: [x.e1, x.e2], text: "t" }, beliefs: { text: "b", from: [x.e1] }, self },
+    { links: {}, beliefs: [], self },
+  ])
+    assert.equal(parseSleep(JSON.stringify(r), m).ok, false, JSON.stringify(r));
+});
+
+test("a merge or revision that names a memory not shown refuses the whole answer: its ids cannot be trusted", () => {
+  const x = longDay(8);
+  const good = { text: "good", from: [x.e1] };
+  const pair = (a: unknown, b: unknown) => ({ episodes: [a, b], text: `about ${a} and ${b}` });
+  const rev = (id: unknown, from: unknown) => ({ id, text: "r", why: "w", from: [from] });
+  const full = Array.from({ length: 20 }, (_, i) => ({ id: x.old1, text: `r${i}`, why: "w", from: [x.e1] }));
+  for (const [r, bad] of [
+    // places in the list used as ids: the later pairs exist, but are other events
+    [{ merges: [pair(9991, 9992), pair(x.es[0], x.es[1]), pair(x.es[2], x.es[3])] }, 9991],
+    [{ merges: [pair(x.e1, x.e2), pair("9991", x.e3)], beliefs: [good] }, 9991],
+    [{ merges: [pair(0, x.e1)], beliefs: [good] }, 0],
+    [{ merges: [{ episodes: [x.e1, 9991] }], beliefs: [good] }, 9991], // wrong in another way too
+    [{ merges: pair(x.e1, 9991), beliefs: [good] }, 9991], // not in a list
+    [{ revisions: [rev(9991, x.e1)], beliefs: [good] }, 9991],
+    [{ revisions: [rev(x.old1, 9991)], beliefs: [good] }, 9991],
+    [{ revisions: [...full, rev(x.old1, 9991)] }, 9991], // past the limit
+  ] as const) {
+    const p = parseSleep(JSON.stringify(r), x.m);
+    assert.ok(!p.ok, JSON.stringify(r).slice(0, 200));
+    assert.match(p.error, new RegExp(`memory ${bad}\\b.*not one of the memories shown.*nothing`));
+  }
+  // of the wrong kind but shown, or named by a belief, a link or a contradiction: dropped alone
+  const p = read(
+    {
+      merges: [pair(x.e1, x.old2), { id: 9991, ...pair(x.e2, x.e3) }], // a number of its own names no memory
+      revisions: [rev(x.e1, x.e2)],
+      beliefs: [good, { text: "b", from: [9991] }],
+      links: [{ from: x.e1, to: 9991, kind: "caused" }],
+      contradictions: [{ a: 9991, b: x.e1 }],
+    },
+    x.m,
+  );
+  assert.equal(p.dropped.length, 5);
+  assert.deepEqual([p.changes.merges.length, p.changes.beliefs.length], [1, 1]);
 });
 
 test("a self is taken only from real text: the template's dots, a written null or another type leave it as it was", () => {
@@ -624,7 +673,7 @@ Look them over the way a mind does in sleep:
 - If who you are has shifted, rewrite your description. If not, leave it.
 Change only what the memories support. Changing nothing is a fine answer.
 
-A memory you fold into a merge is replaced by the new one. Give at most 20 merges, 20 beliefs, 20 revisions, 40 links and 20 contradictions. Keep each text under 1000 characters, and your description under 2000.
+A memory you fold into a merge is replaced by the new one. Give at most 20 merges, 20 beliefs, 20 revisions, 40 links and 20 contradictions. Keep each text to at most 1000 characters, and your description to at most 2000.
 
 Reply with only this JSON, using the ids above:
 {"merges":[{"episodes":[ids],"text":"..."}],"beliefs":[{"text":"...","from":[ids]}],"revisions":[{"id":belief id,"text":"...","why":"...","from":[ids]}],"links":[{"from":id,"to":id,"kind":"associated|caused|supports|contradicts|part-of"}],"contradictions":[{"a":id,"b":id}],"self":null}`,
