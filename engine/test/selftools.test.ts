@@ -10,6 +10,7 @@ import { loadConfig } from "../src/config.ts";
 import { openBrainDb } from "../src/db.ts";
 import { openJournal } from "../src/journal.ts";
 import { Brain } from "../src/brain.ts";
+import { restInterval } from "../src/energy.ts";
 import { selfTools } from "../src/selftools.ts";
 
 const START = Date.UTC(2026, 0, 1);
@@ -66,7 +67,7 @@ test("rest with 1 minute is stored as 5 minutes", async () => {
   assert.equal(brain.lastWakes(1)[0]!.nextWakeAt, START + 1440 * 60_000);
   assert.equal(brain.state("restChoseMinutes"), `${w.id}:1`);
   await c.callTool({ name: "rest", arguments: { note: "y" } });
-  assert.equal(brain.lastWakes(1)[0]!.nextWakeAt, START + config.defaultIntervalMs);
+  assert.equal(brain.lastWakes(1)[0]!.nextWakeAt, START + restInterval(config, brain.mood().arousal));
   assert.equal(brain.state("restChoseMinutes"), `${w.id}:0`, "rest records that no minutes were chosen");
 });
 
@@ -75,7 +76,7 @@ test("rest answers in words: the time on its own clock, and that the wake can en
   const config = { ...c0, timeZone: "Europe/Berlin", schedule: [{ start: "00:00", end: "00:00", maxWakeMinutes: 60, maxRestMinutes: 1440 }] };
   const c = await connect(brain, config, clock, brain.startWake("t", "m").id);
   const r = await c.callTool({ name: "rest", arguments: { note: "tired", minutes: 90 } });
-  assert.equal(text(r), "Your note is kept. You will wake again at about 02:30, in 1 h 30 min. Nothing more is needed: this wake can end now.");
+  assert.equal(text(r), "Your note is kept. You will wake again at 02:30 at the earliest, in 1 h 30 min. A long sleep or little energy can make it later, a message sooner. Nothing more is needed: this wake can end now.");
 });
 
 test("rest promises no wake after the end of its life", async () => {
@@ -87,7 +88,7 @@ test("rest promises no wake after the end of its life", async () => {
   const c = await connect(brain, { ...config, timeZone: "UTC", schedule: [{ start: "00:00", end: "00:00", maxWakeMinutes: 60, maxRestMinutes: 1440 }] }, clock, w.id);
   // its end comes first: that is when its last wake is
   const before = await c.callTool({ name: "rest", arguments: { note: "a", minutes: 90 } });
-  assert.match(text(before), /You will wake again at about 00:30, in 30 min\./);
+  assert.match(text(before), /You will wake again at 00:30, in 30 min\./);
   fs.writeFileSync(path.join(dir, "wake-end.json"), JSON.stringify({ wakeId: w.id, endsAt: START + 30 * 60_000, why: null, zone: "UTC", last: true }));
   brain.setState("restTurnedBack", String(w.id));
   const last = await c.callTool({ name: "rest", arguments: { note: "goodbye", minutes: 90 } });
@@ -169,7 +170,7 @@ test("rest friction: an early first rest with plenty of energy is turned back on
   assert.equal(text(first), "You still have 4 h 28 min and plenty of energy. If you really want to stop now, call rest again.");
   assert.equal(brain.wakeById(w.id)!.note, null, "not rested");
   const second = await c.callTool({ name: "rest", arguments: { note: "really stopping" } });
-  assert.match(text(second), /^Your note is kept\. You will wake again at about /);
+  assert.match(text(second), /^Your note is kept\. You will wake again at /);
   assert.equal(brain.wakeById(w.id)!.note, "really stopping");
 });
 

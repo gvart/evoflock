@@ -36,7 +36,7 @@ function setup(adapterOrScripts: ModelAdapter | Script[], limits?: object, onWak
   // the working folder is kept out of the real home during tests
   fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ homeDir: fs.mkdtempSync(path.join(os.tmpdir(), "life-home-")), timeZone: "UTC" }));
   // tests written before rests between wakes were capped keep long rests: a window without its own
-  // maxRestMinutes gets 1440 here (the engine's own default is 5)
+  // maxRestMinutes gets 1440 here (5 is what such a window means without it)
   const l = { ...(limits ?? {}) } as { schedule?: { maxRestMinutes?: number }[] };
   l.schedule = (l.schedule ?? [{ start: "00:00", end: "00:00", share: 1, maxWakeMinutes: 60 }] as never).map((w) => ({ maxRestMinutes: 1440, ...w }));
   fs.writeFileSync(path.join(dir, "control", "limits.json"), JSON.stringify(l));
@@ -411,13 +411,14 @@ test("a restart during a limit sleep keeps sleeping and keeps the backoff step",
   assert.equal(second.nextWakeAt! - second.startedAt, 30 * MIN, "backoff step carried over");
 });
 
-test("rest without chosen minutes is rescaled by arousal", async () => {
+test("rest without chosen minutes counts from the end of the wake, scaled by arousal", async () => {
   const h: { s?: ReturnType<typeof setup> } = {};
   const s = (h.s = setup([
     (req) => {
       const b = h.s!.brain;
       b.feel({ valence: 0, arousal: 1, word: "up", cause: "x" }, req.wakeId);
-      b.rest(req.wakeId, { note: "bye", nextWakeAt: h.s!.clock.now() + 90 * MIN, deepNext: false });
+      b.rest(req.wakeId, { note: "bye", nextWakeAt: h.s!.clock.now() + 0.7 * 90 * MIN, deepNext: false });
+      h.s!.clock.advance(2 * MIN);
       b.setState("restChoseMinutes", `${req.wakeId}:0`);
       return [];
     },
@@ -426,7 +427,8 @@ test("rest without chosen minutes is rescaled by arousal", async () => {
   const w = s.brain.lastWakes(1)[0]!;
   assert.equal(w.status, "rested");
   assert.equal(w.note, "bye");
-  assert.equal(w.nextWakeAt! - w.endedAt!, Math.round(0.7 * 90 * MIN));
+  const rest = (w.nextWakeAt! - w.endedAt!) / MIN;
+  assert.ok(rest >= 63 && rest < 63.2, String(rest)); // it has calmed down a little since
 });
 
 test("late events from an abandoned wake are not journaled and do not touch the face", async () => {

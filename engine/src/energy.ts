@@ -1,4 +1,5 @@
 import type { Config } from "./config.ts";
+import { activeWindow } from "./schedule.ts";
 
 export type Window = { used: number; resetsAt: number }; // used 0..1, resetsAt epoch ms
 export type Usage = { fiveHour: Window; week: Window; at: number } | null; // null = unknown
@@ -134,4 +135,22 @@ export function mayWake(s: EnergyState, c: Config, opts?: { force?: boolean }): 
     return { ok: false, why: "pace", retryAt: paceRetry() };
   }
   return { ok: true };
+}
+
+/** The first time from `t` on at which the parts of the day, and a day's minutes under a time limit, let it wake.
+ *  `day`: those minutes as they are for a given time. */
+export function opensAt(t: number, c: Config, day: (t: number) => DayLimit | undefined): number {
+  // it may take several: midnight can be in a part it sleeps through, and another such part can follow
+  for (let i = 0; i < 20; i++) {
+    const may = mayWake({ usage: null, ownWeek: 0, ownFive: 0, window: activeWindow(c.schedule, t, c.timeZone), ownRunMs: 0, now: t, day: day(t) }, c);
+    if (may.ok) return t;
+    t = may.retryAt;
+  }
+  return t;
+}
+
+/** How long it rests when it did not say: the default, ±30% by arousal. High arousal wakes sooner. */
+export function restInterval(c: Config, arousal: number): number {
+  const a = Math.min(1, Math.max(0, arousal));
+  return Math.min(c.maxIntervalMs, Math.max(c.minIntervalMs, Math.round(c.defaultIntervalMs * (1.3 - 0.6 * a))));
 }

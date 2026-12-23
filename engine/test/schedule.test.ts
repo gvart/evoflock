@@ -9,8 +9,8 @@ const w = (start: string, end: string, share = 1): WindowSpec => ({ start, end, 
 // a part: a session of maxWake minutes (null: the whole part, 0: asleep), a rest of maxRest minutes (null: no limit)
 const p = (start: string, end: string, maxWake: number | null = 60, maxRest: number | null = 5): Part => ({ start, end, maxWakeMinutes: maxWake, maxRestMinutes: maxRest });
 
-test("the default schedule is one part all day: sessions of 60 minutes, rests of 5", () => {
-  assert.deepEqual(DEFAULT_SCHEDULE, [p("00:00", "00:00")]);
+test("the default schedule is one part all day: sessions of 60 minutes, and no limit on rest", () => {
+  assert.deepEqual(DEFAULT_SCHEDULE, [p("00:00", "00:00", 60, null)]);
   for (let h = 0; h < 24; h++) {
     const now = Date.UTC(2026, 5, 1, h, 7);
     const a = activeWindow(DEFAULT_SCHEDULE, now, "UTC");

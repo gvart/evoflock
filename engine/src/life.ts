@@ -12,7 +12,7 @@ import type { ModelAdapter, ModelEvent, WakeRequest } from "./adapter/types.ts";
 import type { Body } from "./hardware.ts";
 import { describeBody } from "./hardware.ts";
 import type { FaceState } from "./face/server.ts";
-import { FIVE_HOURS, energyLevel, fiveDelta, mayWake, parseUsage, weekDelta } from "./energy.ts";
+import { FIVE_HOURS, energyLevel, fiveDelta, mayWake, parseUsage, restInterval, weekDelta } from "./energy.ts";
 import { activeWindow, restCap, restMinutes } from "./schedule.ts";
 import type { EnergyState, Usage } from "./energy.ts";
 import { birthText } from "./birth.ts";
@@ -707,9 +707,9 @@ export class Life {
     const goesOn = !r.last && status === "unfinished" && r.spoke && r.endsAt > now + CONTINUE_MS;
     if (goesOn) brain.setState("continueUntil", `${r.id}:${r.endsAt}`);
     const next = this.afterEnd(status, end, latest, now) ?? (goesOn ? now + CONTINUE_MS : now + this.interval(c));
-    // rest without chosen minutes: the engine picks the interval, scaled by arousal
+    // rest without chosen minutes: the interval counts from the wake's end, and never ends before the time it was told
     if (rested && status === "rested" && cur && brain.state("restChoseMinutes") === `${r.id}:0`) {
-      brain.rest(r.id, { note: cur.note!, nextWakeAt: next, deepNext: cur.deepNext });
+      brain.rest(r.id, { note: cur.note!, nextWakeAt: Math.max(next, cur.nextWakeAt ?? 0), deepNext: cur.deepNext });
     }
     if (!rested) brain.rest(r.id, { note: MINIMAL_NOTE, nextWakeAt: next, deepNext: false });
     // no rest between wakes is longer than the window allows; a usage limit or a failure keeps its own wait
@@ -818,10 +818,8 @@ export class Life {
     return Math.max(MIN_GUESS_USD, this.d.brain.avgCost(COST_SAMPLE));
   }
 
-  // default interval, ±30% by arousal: high arousal wakes sooner
   private interval(c: Config): number {
-    const a = Math.min(1, Math.max(0, this.d.brain.mood().arousal));
-    return Math.min(c.maxIntervalMs, Math.max(c.minIntervalMs, Math.round(c.defaultIntervalMs * (1.3 - 0.6 * a))));
+    return restInterval(c, this.d.brain.mood().arousal);
   }
 
   private abort(why: AbortWhy): void {

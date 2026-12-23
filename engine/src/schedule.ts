@@ -11,7 +11,7 @@ export type Part = { start: string; end: string } & Profile; // "HH:MM" local ti
 /** the older window form */
 export type WindowSpec = { start: string; end: string; share: number; maxWakeMinutes?: number; maxRestMinutes?: number };
 export type PartSpec = { start: string; end: string; profile: string };
-export const DEFAULT_MAX_REST_MIN = 5;
+const OLD_MAX_REST_MIN = 5; // what an older window without a rest means
 export const BUILTIN_PROFILES: Readonly<Record<string, Profile>> = {
   // a rest before a part it sleeps through ends at that part's start; it then waits for the part to end
   asleep: { maxWakeMinutes: 0, maxRestMinutes: 0 },
@@ -19,7 +19,7 @@ export const BUILTIN_PROFILES: Readonly<Record<string, Profile>> = {
   steady: { maxWakeMinutes: 60, maxRestMinutes: 45 },
   restless: { maxWakeMinutes: null, maxRestMinutes: 5 },
 };
-export const DEFAULT_SCHEDULE: Part[] = [{ start: "00:00", end: "00:00", maxWakeMinutes: 60, maxRestMinutes: DEFAULT_MAX_REST_MIN }];
+export const DEFAULT_SCHEDULE: Part[] = [{ start: "00:00", end: "00:00", maxWakeMinutes: 60, maxRestMinutes: null }];
 
 const DAY_MIN = 24 * 60;
 const STEP_MS = 15 * 60_000;
@@ -122,7 +122,7 @@ export function partsFrom(l: Record<string, unknown>, wakeLimitMin: number): { s
   const schedule = ws.map((w) => w.share === 0 || w.maxWakeMinutes === 0 ? { start: w.start, end: w.end, ...BUILTIN_PROFILES.asleep! } : {
     start: w.start, end: w.end,
     maxWakeMinutes: w.maxWakeMinutes === undefined ? wakeLimitMin : w.maxWakeMinutes >= len(w) ? null : w.maxWakeMinutes,
-    maxRestMinutes: w.maxRestMinutes === undefined ? DEFAULT_MAX_REST_MIN : w.maxRestMinutes >= len(w) ? null : w.maxRestMinutes,
+    maxRestMinutes: w.maxRestMinutes === undefined ? OLD_MAX_REST_MIN : w.maxRestMinutes >= len(w) ? null : w.maxRestMinutes,
   });
   const most = Math.max(0, ...ws.map((w) => w.share));
   return { schedule, fiveHourShare: most > 0 ? most : 1 };

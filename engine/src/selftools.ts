@@ -10,7 +10,7 @@ import { systemClock } from "./clock.ts";
 import type { Config } from "./config.ts";
 import { loadConfig } from "./config.ts";
 import { openBrainDb } from "./db.ts";
-import { FIVE_HOURS, energyLevel } from "./energy.ts";
+import { FIVE_HOURS, energyLevel, opensAt, restInterval } from "./energy.ts";
 import { activeWindow, restCap } from "./schedule.ts";
 import { energyBand, localZone, span } from "./context.ts";
 import { clockAt, readLife } from "./lifespan.ts";
@@ -223,18 +223,23 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
     (a) => {
       const early = tooEarly();
       if (early) return early;
-      const minutes = Math.min(1440, Math.max(5, a.minutes ?? config.defaultIntervalMs / MIN));
+      const now = clock.now();
+      const restMs = a.minutes === undefined ? restInterval(config, brain.mood().arousal) : Math.round(Math.min(1440, Math.max(5, a.minutes)) * MIN);
       // never longer than the window allows, so the time told back is the true one
-      const nextWakeAt = Math.min(clock.now() + Math.round(minutes * MIN), restCap(config.schedule, clock.now(), config.timeZone));
+      const nextWakeAt = Math.min(now + restMs, restCap(config.schedule, now, config.timeZone));
       brain.rest(wakeId, { note: a.note, nextWakeAt, deepNext: a.deep_next === true, title: a.title });
-      // the engine rescales the interval by arousal when no minutes were chosen
+      // when no minutes were chosen, the engine counts the interval from the end of the wake
       brain.setState("restChoseMinutes", `${wakeId}:${a.minutes === undefined ? 0 : 1}`);
       if (a.restart === true) brain.setState("restartAsked", String(wakeId));
       const done = "Nothing more is needed: this wake can end now.";
       if (wakeEndNow().last === true) return `Your note is kept, as your last words. ${done}`;
-      // no wake is set for after the end of its life
-      const at = Math.min(nextWakeAt, readLife(config.dataDir)?.diesAt ?? Infinity);
-      return `Your note is kept. You will wake again at about ${clockAt(at, localZone(config.timeZone))}, in ${span(at - clock.now())}.${a.restart === true ? " Your engine starts again after this wake." : ""} ${done}`;
+      const life = readLife(config.dataDir);
+      // a part it sleeps through and today's minutes come first; no wake is set for after the end of its life, and nothing holds that one up
+      const at = Math.min(opensAt(nextWakeAt, config, today), life?.diesAt ?? Infinity);
+      const later = at !== life?.diesAt;
+      const sooner = life?.mode !== "alone" && opensAt(now, config, today) < at;
+      const but = later ? ` A long sleep or little energy can make it later${sooner ? ", a message sooner" : ""}.` : sooner ? " A message can make it sooner." : "";
+      return `Your note is kept. You will wake again at ${clockAt(at, localZone(config.timeZone))}${later ? " at the earliest" : ""}, in ${span(at - now)}.${but}${a.restart === true ? " Your engine starts again after this wake." : ""} ${done}`;
     });
 
   if (board) boardTools(server, board, config.homeDir);
