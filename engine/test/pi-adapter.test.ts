@@ -1,0 +1,356 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { piAdapter, translatePi } from "../src/adapter/pi.ts";
+import type { ModelEvent, WakeRequest } from "../src/adapter/types.ts";
+import { Brain } from "../src/brain.ts";
+import { systemClock } from "../src/clock.ts";
+import { openBrainDb } from "../src/db.ts";
+import { openJournal } from "../src/journal.ts";
+import { WAKE_INBOX_FILE } from "../src/nudge.ts";
+import { startFakeOpenai, type Reply } from "./fixtures/fake-openai.mjs";
+
+const FAKE = path.join(import.meta.dirname, "fixtures", "fake-pi.mjs");
+const FIXTURES = path.join(import.meta.dirname, "fixtures", "pi");
+const SELFTOOLS = path.join(import.meta.dirname, "..", "src", "selftools.ts");
+const TOKEN = "tok-5f0c9a7e21";
+const real = { skip: process.env.PI_BIN ? false : "needs the real program: set PI_BIN to pi 1.11.0" };
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "pi-test-"));
+const req: WakeRequest = { kind: "wake", wakeId: 3, model: "fake-model", system: "you are", prompt: "hello", cwd: os.tmpdir() };
+type Opts = Parameters<typeof piAdapter>[0];
+
+function adapter(env: Record<string, string>, more: Partial<Opts> = {}) {
+  return piAdapter({
+    bin: FAKE, url: "http://127.0.0.1:9/v1", token: TOKEN, contextWindow: () => 32_000,
+    mcpServers: (id) => ({ self: { command: "x", args: [String(id)], env: { A: "1" } } }),
+    wakeEndFile: path.join(os.tmpdir(), "no-such-folder", "wake-end.json"),
+    env: { ...process.env, ...env }, ...more,
+  });
+}
+async function collect(a: ReturnType<typeof piAdapter>, r: WakeRequest = req, signal = new AbortController().signal) {
+  const out: ModelEvent[] = [];
+  for await (const e of a.run(r, signal)) out.push(e);
+  return out;
+}
+const fixture = (name: string) => path.join(FIXTURES, `${name}.jsonl`);
+const replay = (name: string) => collect(adapter({ FAKE_PI_OUT: fixture(name) }));
+function written(...evs: unknown[]): string {
+  const f = path.join(tmp(), "out.jsonl");
+  fs.writeFileSync(f, evs.map((e) => (typeof e === "string" ? e : JSON.stringify(e)) + "\n").join(""));
+  return f;
+}
+const said = (message: object) => [{ type: "message_end", message: { role: "assistant", content: [], stopReason: "stop", ...message } }, { type: "agent_settled", aborted: false }];
+const of = <T extends ModelEvent["type"]>(events: ModelEvent[], type: T) => events.filter((e) => e.type === type) as Extract<ModelEvent, { type: T }>[];
+const end = (events: ModelEvent[]) => {
+  assert.equal(of(events, "end").length, 1, "exactly one end");
+  assert.equal(events.at(-1)!.type, "end");
+  return of(events, "end")[0];
+};
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const dumpFile = () => path.join(tmp(), "dump.json");
+const readDump = (f: string) => JSON.parse(fs.readFileSync(f, "utf8"));
+async function until(ok: () => boolean) {
+  for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.ok(ok(), "took too long");
+}
+
+test("text and thinking come once, from the finished message", async () => {
+  assert.deepEqual(of(await replay("text"), "text"), [{ type: "text", text: "The morning is quiet. I have nothing to do." }]);
+  const t = await replay("thinking");
+  assert.deepEqual(t.filter((e) => e.type === "text" || e.type === "thinking"), [
+    { type: "thinking", text: "A short thought about where I am." },
+    { type: "text", text: "I am on a small computer." },
+  ]);
+  assert.deepEqual(end(t), { type: "end", reason: "done", costUsd: 0 });
+});
+
+test("built-in tools take Claude Code's names and inputs", async () => {
+  const events = await replay("builtin-tools");
+  const calls = of(events, "tool_call") as { name: string; id: string; input: any }[];
+  assert.deepEqual(calls.map((c) => c.name), ["Bash", "Write", "Edit", "Read"]);
+  assert.equal(calls[0].input.command, "echo hello && pwd");
+  assert.equal(calls[1].input.file_path, "note.txt");
+  assert.deepEqual(calls[2].input, { file_path: "note.txt", old_string: "first line\n\nsecond line", new_string: "1st line\n\n2nd line" });
+  assert.equal(calls[3].input.file_path, "note.txt");
+  assert.ok(!("path" in calls[3].input));
+  const results = of(events, "tool_result");
+  assert.deepEqual(results.map((r) => r.id), calls.map((c) => c.id));
+  assert.deepEqual(results[0], { type: "tool_result", id: "call_1", output: "hello\n/home/creature\n", isError: false });
+});
+
+test("other tool names pass through unchanged", async () => {
+  const events = await replay("mcp-tool");
+  assert.deepEqual(of(events, "tool_call"), [{ type: "tool_call", id: "call_1", name: "mcp__self__remember", input: { kind: "belief", text: "The kettle is on the left." } }]);
+  assert.deepEqual(of(events, "tool_result"), [{ type: "tool_result", id: "call_1", output: '{"id":1}', isError: false }]);
+});
+
+test("a run always ends with exactly one end event", async () => {
+  const want: Record<string, string> = {
+    text: "done", thinking: "done", "builtin-tools": "done", "mcp-tool": "done",
+    "error-401": "auth", "error-429": "limit", "error-refused": "error", aborted: "error",
+  };
+  assert.deepEqual(fs.readdirSync(FIXTURES).sort(), Object.keys(want).map((n) => `${n}.jsonl`).sort());
+  for (const [name, reason] of Object.entries(want)) assert.equal(end(await replay(name)).reason, reason, name);
+});
+
+test("401 is auth, 402 and 429 are limit, a refused connection is error, though Pi exits with 0", async () => {
+  const failed = async (errorMessage: string) => end(await collect(adapter({ FAKE_PI_OUT: written(...said({ stopReason: "error", errorMessage })) })));
+  assert.equal((await failed("401: {}")).reason, "auth");
+  assert.equal((await failed("403: {}")).reason, "auth");
+  assert.deepEqual(await failed('402: {"message":"used up"}'), { type: "end", reason: "limit", costUsd: 0, detail: '402: {"message":"used up"}' });
+  assert.equal((await failed("429: {}")).reason, "limit");
+  assert.equal((await failed("500: 401 things went wrong")).reason, "error");
+  const refused = await failed("Connection error.: connect ECONNREFUSED 127.0.0.1:52611");
+  assert.equal(refused.reason, "error");
+  assert.match(refused.detail!, /ECONNREFUSED/);
+});
+
+test("only the last assistant message counts", async () => {
+  const [bad, settled] = said({ stopReason: "error", errorMessage: "429: {}" });
+  assert.equal(end(await collect(adapter({ FAKE_PI_OUT: written(bad, ...said({})) }))).reason, "done");
+  // ended while a tool ran, or in the middle of the next answer
+  const [calling] = said({ stopReason: "toolUse" });
+  assert.equal(end(await collect(adapter({ FAKE_PI_OUT: written(calling) }))).reason, "error");
+  const [done] = said({});
+  const starting = { type: "message_start", message: { role: "assistant", content: [], stopReason: "pending" } };
+  assert.equal(end(await collect(adapter({ FAKE_PI_OUT: written(done, starting) }))).reason, "error");
+  assert.equal(end(await collect(adapter({ FAKE_PI_OUT: written(settled) }))).reason, "error");
+});
+
+test("a crash says why, and a missing program ends as error; the folder is gone both times", async () => {
+  const before = fs.readdirSync(os.tmpdir()).filter((f) => f.startsWith("mind-"));
+  const crash = end(await collect(adapter({ FAKE_PI_STDERR: `no such thing, ${TOKEN}`, FAKE_PI_EXIT: "1" })));
+  assert.equal(crash.reason, "error");
+  assert.match(crash.detail!, /code 1.*no such thing/s);
+  assert.ok(!crash.detail!.includes(TOKEN));
+  const missing = await collect(adapter({}, { bin: "/nonexistent/pi" }));
+  assert.deepEqual(missing.map((e) => e.type), ["end"]);
+  assert.equal(end(missing).reason, "error");
+  const unready = await collect(adapter({}, { mcpServers: () => { throw new Error("not ready"); } }));
+  assert.deepEqual(unready, [{ type: "end", reason: "error", costUsd: 0, detail: "not ready" }]);
+  assert.deepEqual(fs.readdirSync(os.tmpdir()).filter((f) => f.startsWith("mind-")), before);
+});
+
+test("a wake: arguments, prompt, folder and the two config files", async () => {
+  const dump = dumpFile();
+  await collect(adapter({ FAKE_PI_DUMP: dump, FAKE_PI_OUT: fixture("text") }));
+  const d = readDump(dump);
+  assert.deepEqual(d.args, [
+    "--mode", "json", "--agent-dir", d.dir, "--no-session", "--offline", "-nc", "-ns", "-np", "-na", "-ne",
+    "--model", "mind/fake-model", "--system-prompt", "you are",
+    "-e", "builtin:mcp", "-e", path.join(import.meta.dirname, "..", "src", "adapter", "pi-extension.ts"),
+  ]);
+  assert.equal(d.stdin, "hello");
+  assert.equal(fs.realpathSync(d.cwd), fs.realpathSync(os.tmpdir()));
+  assert.equal(d.mode, 0o700);
+  assert.deepEqual(JSON.parse(d.files["models.json"]), {
+    providers: { mind: { baseUrl: "http://127.0.0.1:9/v1", api: "openai-completions", apiKey: "$MIND_TOKEN", models: [{ id: "fake-model", contextWindow: 32_000 }] } },
+  });
+  assert.deepEqual(JSON.parse(d.files["mcp.json"]), {
+    autoEnableCodemode: false,
+    mcpServers: {
+      self: { command: "x", args: ["3"], env: { A: "1" }, exposure: "direct" },
+      web: { command: process.execPath, args: [path.join(import.meta.dirname, "..", "src", "webtools.ts")], exposure: "direct" },
+    },
+  });
+  assert.equal(fs.existsSync(d.dir), false, "the folder is gone");
+});
+
+test("a value with a $ or a leading ! reaches a tool server as it is", async () => {
+  const dump = dumpFile();
+  await collect(adapter({ FAKE_PI_DUMP: dump, FAKE_PI_OUT: fixture("text") }, { mcpServers: () => ({ self: { command: "x", args: ["$HOME"], env: { A: "a$HOME", B: "!date" } } }) }));
+  const self = JSON.parse(readDump(dump).files["mcp.json"]).mcpServers.self;
+  assert.deepEqual(self.env, { A: "a$$HOME", B: "$!date" });
+  assert.deepEqual(self.args, ["$HOME"]);
+});
+
+test("a sleep has no tools, no tool servers and no extension", async () => {
+  const dump = dumpFile();
+  await collect(adapter({ FAKE_PI_DUMP: dump, FAKE_PI_OUT: fixture("text") }), { ...req, kind: "sleep" });
+  const d = readDump(dump);
+  assert.deepEqual(d.args.slice(-2), ["--no-tools", "--no-mcp"]);
+  assert.ok(!d.args.includes("-e"));
+  assert.deepEqual(Object.keys(d.files), ["models.json"]);
+});
+
+test("the token is not in the child's arguments", async () => {
+  const dump = dumpFile();
+  // a tool can print its environment
+  const shown = { type: "tool_execution_end", toolCallId: "1", toolName: "bash", result: { content: [{ type: "text", text: `MIND_TOKEN=${TOKEN}` }] }, isError: false };
+  const events = await collect(adapter({ FAKE_PI_DUMP: dump, FAKE_PI_OUT: written(shown, ...said({ stopReason: "error", errorMessage: `401: bad key ${TOKEN}` })) }));
+  const d = readDump(dump);
+  assert.equal(d.env.MIND_TOKEN, TOKEN);
+  assert.ok(!JSON.stringify(d.args).includes(TOKEN));
+  assert.ok(!JSON.stringify(d.files).includes(TOKEN));
+  assert.ok(!JSON.stringify(events).includes(TOKEN));
+  assert.equal(end(events).reason, "auth");
+});
+
+test("a unicode line separator inside a text does not split an event", async () => {
+  const text = "one\u2028two\u2029three, caf\u00e9";
+  const events = await collect(adapter({ FAKE_PI_OUT: written(...said({ content: [{ type: "text", text }] })) }));
+  assert.deepEqual(events, [{ type: "text", text }, { type: "end", reason: "done", costUsd: 0 }]);
+});
+
+test("steps already told by another event are left out, an unknown one and a line that is not JSON become other", async () => {
+  for (const type of ["message_start", "message_update", "tool_execution_start", "tool_execution_update", "turn_end", "agent_end"]) {
+    assert.deepEqual(translatePi({ type, args: { secret: "x" }, message: { role: "assistant", content: [] } }), [], type);
+  }
+  const events = await collect(adapter({ FAKE_PI_OUT: written({ type: "weird", x: 1 }, "not json {", ...said({})) }));
+  assert.deepEqual(events.map((e) => e.type), ["other", "other", "end"]);
+  assert.deepEqual((events[0] as any).raw, { type: "weird", x: 1 });
+  assert.equal((events[1] as any).raw, "not json {");
+});
+
+test("abort ends as aborted, and no child process is left", async () => {
+  const dump = dumpFile();
+  const ac = new AbortController();
+  const run = collect(adapter({ FAKE_PI_HANG: "1", FAKE_PI_DUMP: dump, FAKE_PI_OUT: fixture("aborted") }), req, ac.signal);
+  await until(() => fs.existsSync(dump) && fs.statSync(dump).size > 0);
+  ac.abort();
+  assert.deepEqual(end(await run), { type: "end", reason: "aborted", costUsd: 0 });
+  const d = readDump(dump);
+  assert.equal(alive(d.pid), false);
+  assert.equal(fs.existsSync(d.dir), false, "the folder is gone");
+  const early = new AbortController();
+  early.abort();
+  assert.deepEqual(await collect(adapter({}), req, early.signal), [{ type: "end", reason: "aborted", costUsd: 0 }]);
+});
+
+test("when SIGTERM is not enough, what it runs is stopped with it", async () => {
+  const dump = dumpFile();
+  const ac = new AbortController();
+  const run = collect(adapter({ FAKE_PI_HANG: "deaf", FAKE_PI_DUMP: dump }), req, ac.signal);
+  await until(() => fs.existsSync(dump) && fs.statSync(dump).size > 0);
+  const d = readDump(dump);
+  assert.ok(alive(d.started[0]));
+  ac.abort();
+  assert.equal(end(await run).reason, "aborted");
+  assert.equal(alive(d.pid), false);
+  await until(() => !alive(d.started[0]));
+  assert.equal(fs.existsSync(d.dir), false, "the folder is gone");
+});
+
+test("a reader that leaves early leaves no process and no folder", async () => {
+  const dump = dumpFile();
+  for await (const _ of adapter({ FAKE_PI_HANG: "1", FAKE_PI_DUMP: dump, FAKE_PI_OUT: fixture("text") }).run(req, new AbortController().signal)) break;
+  const d = readDump(dump);
+  assert.equal(alive(d.pid), false);
+  assert.equal(fs.existsSync(d.dir), false);
+});
+
+test("what a finished call left running stays after a normal end", async () => {
+  const dump = dumpFile();
+  await collect(adapter({ FAKE_PI_LEAVE: "1", FAKE_PI_DUMP: dump, FAKE_PI_OUT: fixture("text") }));
+  const [pid] = readDump(dump).started;
+  assert.ok(alive(pid));
+  process.kill(pid, "SIGKILL");
+});
+
+test("the fake model server outlives a client that leaves in the middle of a request", async (t) => {
+  const s = await startFakeOpenai([{ text: "hi" }]);
+  t.after(() => s.close());
+  const socket = net.connect(Number(new URL(s.url).port), "127.0.0.1");
+  socket.on("error", () => {});
+  await new Promise<void>((r) => socket.write("POST /v1/chat/completions HTTP/1.1\r\nhost: x\r\ncontent-length: 100\r\n\r\n{", () => r()));
+  await new Promise((r) => setTimeout(r, 50));
+  socket.destroy();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal((await fetch(`${s.url}/v1/models`)).status, 200);
+});
+
+// ---- with the real program
+
+async function live(t: { after(fn: () => unknown): void }, script: Reply[], more: Partial<Opts> = {}) {
+  const s = await startFakeOpenai(script);
+  t.after(() => s.close());
+  const cwd = tmp();
+  const pi = adapter({}, { bin: process.env.PI_BIN!, url: `${s.url}/v1`, mcpServers: () => ({}), ...more });
+  const posts = () => s.requests.filter((r) => r.method === "POST");
+  const run = (r: Partial<WakeRequest> = {}, signal?: AbortSignal) => collect(pi, { ...req, cwd, ...r }, signal);
+  return { run, posts, cwd };
+}
+const toolNames = (body: any) => (body.tools ?? []).map((x: any) => x.function.name).sort();
+
+test("real: a wake has its own tools, the web reader and the four built-in ones, and uses them", real, async (t) => {
+  const data = tmp();
+  const brain = new Brain(openBrainDb(data, systemClock), systemClock, openJournal(data, systemClock));
+  const w = brain.startWake("t", "m");
+  const { run, posts, cwd } = await live(
+    t,
+    [
+      { tool: { name: "mcp__self__remember", args: { kind: "belief", text: "The kettle is on the left." } } },
+      { tool: { name: "write", args: { path: "note.txt", content: "a" } } },
+      { tool: { name: "mcp__web__read_page", args: { url: "ftp://x" } } },
+      { tool: { name: "bash", args: { command: "echo $MIND_TOKEN" } } },
+      { thinking: "hm", text: "Kept." },
+    ],
+    { mcpServers: (id) => ({ self: { command: process.execPath, args: [SELFTOOLS], env: { CREATURE_DATA: data, CREATURE_WAKE_ID: String(id), ODD: "a$b" } } }) },
+  );
+  const events = await run({ wakeId: w.id });
+  assert.equal(end(events).reason, "done", JSON.stringify(end(events)));
+  assert.deepEqual(of(events, "tool_call").map((c) => c.name), ["mcp__self__remember", "Write", "mcp__web__read_page", "Bash"]);
+  assert.deepEqual(of(events, "tool_result").map((r) => r.isError), [false, false, true, false]);
+  assert.match(of(events, "tool_result")[0].output, /"id":/);
+  assert.equal(fs.readFileSync(path.join(cwd, "note.txt"), "utf8"), "a");
+  const names = toolNames(posts()[0].body);
+  for (const n of ["bash", "edit", "mcp__self__remember", "mcp__self__rest", "mcp__web__read_page", "read", "write"]) assert.ok(names.includes(n), n);
+  assert.equal(posts()[0].headers.authorization, `Bearer ${TOKEN}`);
+  assert.ok(!JSON.stringify(events).includes(TOKEN));
+});
+
+test("a sleep declares no tools", real, async (t) => {
+  const { run, posts } = await live(t, [{ text: "A dream." }]);
+  assert.deepEqual(await run({ kind: "sleep" }).then((e) => e.filter((x) => x.type !== "other")), [{ type: "text", text: "A dream." }, { type: "end", reason: "done", costUsd: 0 }]);
+  assert.deepEqual(toolNames(posts()[0].body), []);
+});
+
+test("real: 401 is auth, 402 and 429 are limit, a refused connection is error", real, async (t) => {
+  const ending = async (status: number) => {
+    const { run } = await live(t, Array.from({ length: 4 }, () => ({ status })));
+    return end(await run()).reason;
+  };
+  const refused = adapter({}, { bin: process.env.PI_BIN!, mcpServers: () => ({}) });
+  assert.deepEqual(
+    await Promise.all([ending(401), ending(402), ending(429), collect(refused).then((e) => end(e).reason)]),
+    ["auth", "limit", "limit", "error"],
+  );
+});
+
+test("a waiting message and the near-the-end notice reach the model after a tool call", real, async (t) => {
+  const dir = tmp();
+  const wakeEndFile = path.join(dir, "wake-end.json");
+  fs.writeFileSync(wakeEndFile, JSON.stringify({ wakeId: 3, endsAt: Date.now() + 3 * 60_000, why: null, zone: "UTC" }));
+  fs.writeFileSync(path.join(dir, WAKE_INBOX_FILE), JSON.stringify([{ id: 1, text: "Good morning!" }]));
+  const { run, posts } = await live(t, [{ tool: { name: "bash", args: { command: "echo hi" } } }, { tool: { name: "bash", args: { command: "echo hi" } } }, { text: "ok" }], { wakeEndFile });
+  assert.equal(end(await run()).reason, "done");
+  assert.doesNotMatch(JSON.stringify(posts()[0].body), /Good morning|of this wake/);
+  const after = JSON.stringify(posts()[1].body.messages.at(-1));
+  assert.match(after, /A message from the person who made you: Good morning!/);
+  assert.match(after, /About 3 minutes of this wake are left/);
+  assert.doesNotMatch(JSON.stringify(posts()[2].body.messages.at(-1)), /Good morning|of this wake/, "told once");
+  assert.ok(fs.existsSync(path.join(dir, `${WAKE_INBOX_FILE}.given`)));
+});
+
+test("real: abort in the middle of a command leaves nothing running", real, async (t) => {
+  const mark = `${40 + Math.random()}`;
+  const { run, cwd } = await live(t, [{ tool: { name: "bash", args: { command: `touch started; sleep ${mark}` } } }]);
+  const ac = new AbortController();
+  const going = run({}, ac.signal);
+  await until(() => fs.existsSync(path.join(cwd, "started")));
+  ac.abort();
+  assert.equal(end(await going).reason, "aborted");
+  assert.ok(!execFileSync("ps", ["-A", "-o", "command="], { encoding: "utf8" }).includes(`sleep ${mark}`));
+});

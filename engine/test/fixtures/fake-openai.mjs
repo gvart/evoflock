@@ -30,7 +30,11 @@ export async function startFakeOpenai(script) {
 
   const server = http.createServer(async (req, res) => {
     const chunks = [];
-    for await (const c of req) chunks.push(c);
+    try {
+      for await (const c of req) chunks.push(c);
+    } catch {
+      return; // the client left in the middle
+    }
     const raw = Buffer.concat(chunks).toString();
     let body = null;
     try {
