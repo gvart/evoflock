@@ -1,3 +1,5 @@
+import { createRequire } from 'node:module'
+const require = createRequire(import.meta.url)
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync, truncateSync } from 'node:fs'
@@ -102,4 +104,18 @@ test('files are served as something that cannot run on the page', () => {
   assert.equal(isText(Buffer.from('héllo')), true)
   assert.equal(isText(Buffer.from([0, 1, 2])), false)
   assert.equal(isText(Buffer.from([0xff, 0xfe])), false)
+})
+
+test('one unreadable entry does not hide the rest', () => {
+  const { h } = home()
+  const { chmodSync } = require('node:fs') as typeof import('node:fs')
+  mkdirSync(join(h, 'home/poems/locked'))
+  writeFileSync(join(h, 'home/poems/locked/in.txt'), 'x')
+  chmodSync(join(h, 'home/poems/locked'), 0o600) // names can be read, but nothing in it looked at
+  try {
+    const tree = homeAs(null, { op: 'tree', home: h, project: 'home/poems' }) as any[]
+    assert.ok(tree.some((e) => e.path === 'one.txt'), 'the rest is shown')
+    const info = homeAs(null, { op: 'info', home: h, projects: ['home/poems'] }) as any[]
+    assert.equal(info[0].exists, true)
+  } finally { chmodSync(join(h, 'home/poems/locked'), 0o755) }
 })

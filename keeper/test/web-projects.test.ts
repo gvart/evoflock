@@ -7,7 +7,8 @@ import { makeWorld, PASSWORD, T0 } from './fixtures/seed.ts'
 import { handle, type Command, type HelperEnv } from '../src/helper.ts'
 
 const MIN = 60_000
-async function world() {
+async function world(o: { many?: number } = {}) {
+  const sizes: number[] = []
   const h = join(mkdtempSync(join(tmpdir(), 'wp-')), 'creature')
   const f = (p: string, data: string | Buffer = 'x') => { mkdirSync(join(h, p, '..'), { recursive: true }); writeFileSync(join(h, p), data) }
   f('home/poems/README.md', '# Night Poems\n')
@@ -19,8 +20,9 @@ async function world() {
   f('face/index.html', '<p>me</p>')
   f('home/gone-soon/a.txt')
   symlinkSync('/etc', join(h, 'home/poems/etc'))
+  for (let i = 0; i < (o.many ?? 0); i++) f(`home/${'p'.repeat(200)}${i}/a.txt`)
   const env = { dataDir: h, backupDir: h, creatureHome: h, clock: () => 0, service() {}, isEnabled: () => false, owner: { uid: process.getuid!(), gid: process.getgid!() } } as HelperEnv
-  const w = await makeWorld({ web: () => ({ send: async (c) => handle(c as Command, env) }) })
+  const w = await makeWorld({ web: () => ({ send: async (c) => { sizes.push(JSON.stringify(c).length); return handle(c as Command, env) } }) })
   // wake 1 (seeded) writes poems; the file sensor sees face change in wake 2's time
   const tool = (at: number, wake: number, name: string, input: unknown) => w.log.append({ at, wakeId: wake, source: 'creature', type: 'model-tool_call', payload: { name, input } })
   tool(T0 - 170 * MIN, 1, 'Write', { file_path: '/home/creature/home/poems/README.md', content: 'x' })
@@ -31,7 +33,8 @@ async function world() {
   w.log.append({ at: T0 - 100 * MIN, wakeId: null, source: 'host', type: 'host-file', payload: { root: 'home', changes: [{ path: 'face/index.html', change: 'changed' }, { path: 'home/poems/one.txt', change: 'removed' }, { path: '.ssh/id', change: 'added' }], more: 0, capped: [], blind: [] } })
   const cookie = (await fetch(w.base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
   const get = (p: string) => fetch(w.base + p, { headers: { cookie } })
-  return { w, get }
+  for (let i = 0; i < (o.many ?? 0); i++) tool(T0 - 120 * MIN, 1, 'Write', { file_path: `/home/creature/home/${'p'.repeat(200)}${i}/a.txt` })
+  return { w, get, sizes }
 }
 
 test('projects come from what it wrote, newest first, titled from a README, with their wakes and file counts', async () => {
@@ -71,5 +74,15 @@ test('a project tree and its files: text as plain text, images inline, anything 
     assert.equal((await get('/api/projects/tree?project=home/..')).status, 404)
     assert.equal((await get('/api/projects/tree?project=home/nothere')).status, 404)
     assert.equal((await fetch(w.base + '/api/projects')).status, 401)
+  } finally { await w.close() }
+})
+
+test('many projects are asked of the helper in parts it accepts', async () => {
+  const { w, get, sizes } = await world({ many: 300 })
+  try {
+    const { projects } = await (await get('/api/projects')).json() as any
+    assert.equal(projects.length, 302)
+    assert.ok(projects.every((p: any) => p.files !== null))
+    assert.ok(sizes.length > 1 && sizes.every((n) => n < 16 * 1024), String(sizes))
   } finally { await w.close() }
 })

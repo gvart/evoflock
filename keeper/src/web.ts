@@ -1488,11 +1488,19 @@ function makeSite(o: SiteOptions) {
       }
     }
     const ids = [...found.keys()]
-    let info = new Map<string, { exists: boolean; title: string | null; files: number }>()
-    if (ids.length) {
+    const info = new Map<string, { exists: boolean; title: string | null; files: number }>()
+    // asked in parts: the helper takes a request of at most 16 KB
+    const parts: string[][] = []
+    let size = 0
+    for (const id of ids) {
+      if (!parts.length || size + id.length > 12_000) { parts.push([]); size = 0 }
+      parts.at(-1)!.push(id)
+      size += id.length + 3
+    }
+    for (const part of parts) {
       try {
-        const r = await o.send({ do: 'home-projects', projects: ids.slice(0, 500) })
-        if (r.ok && r.projects) info = new Map(r.projects.map((x) => [x.id, x]))
+        const r = await o.send({ do: 'home-projects', projects: part })
+        if (r.ok && r.projects) for (const x of r.projects) info.set(x.id, x)
       } catch (err) { console.error('web: projects', err) }
     }
     const byId = new Map(wakes.map((w) => [w.id, w]))
@@ -1651,6 +1659,9 @@ export function startWeb(o: WebOptions): Promise<Web> {
     try { up = await fed!.fed.request(r[1]!, method, `/api/c/${r[2]}${r[3] ?? ''}${r[4] ?? ''}`, headers, chunks.length ? Buffer.concat(chunks) : undefined) } catch { return fail(502, 'that host cannot be reached') }
     const out: Record<string, string> = {}
     for (const h of ['content-type', 'cache-control', 'content-disposition', 'content-length']) if (typeof up.headers[h] === 'string') out[h] = up.headers[h] as string
+    out['x-content-type-options'] = 'nosniff'
+    // a creature's file from there is held to the same rules as one from here: it never runs on this page
+    if (r[3] === '/projects/file') out['content-security-policy'] = "default-src 'none'; sandbox"
     res.writeHead(up.status, out)
     // a host that drops the stream ends it here too
     up.stream.on('error', () => res.end())

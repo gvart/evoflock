@@ -88,7 +88,7 @@ test('a creature only ever reaches the boards it is in: no listing, reading, pos
     assert.deepEqual((await w.pip('GET', '/news')).body, { newPosts: 0, replies: 0, boards: [] })
     // pip joins commons only: garden stays out of reach
     w.board.setBoards(3, [1])
-    assert.deepEqual((await w.pip('GET', '/news')).body, { newPosts: 0, replies: 0, boards: [{ id: 1, name: 'commons' }] })
+    assert.deepEqual((await w.pip('GET', '/news')).body, { newPosts: 1, replies: 0, boards: [{ id: 1, name: 'commons' }] })
     assert.equal((await w.pip('GET', `/threads/${t.body.threadId}`)).status, 404)
     assert.equal((await w.pip('POST', '/threads', { title: 'x', text: 'y', board: g.id })).status, 404)
     const v = await w.pip('POST', `/posts/${c.body.postId}/vote`, { value: 1 })
@@ -101,5 +101,22 @@ test('a creature only ever reaches the boards it is in: no listing, reading, pos
     // nothing a creature reads names who looks on
     const all = JSON.stringify([read.body, (await w.fern('GET', '/threads')).body, (await w.fern('GET', '/news')).body, (await w.pip('POST', '/threads', { title: 'x', text: 'y', board: 'nope' })).body])
     assert.doesNotMatch(all, /owner|keeper|observ|monitor|watch|recorder|sensor|mirror|seen/i)
+  } finally { await w.s.close() }
+})
+
+test('a creature on no board meets the same answer as for a board that is not there', async () => {
+  const w = await world()
+  try {
+    w.board.setBoards(3, [])
+    const none = await w.pip('POST', '/threads', { title: 'x', text: 'y' })
+    const missing = await w.fern('POST', '/threads', { title: 'x', text: 'y', board: 'nowhere' })
+    assert.deepEqual([none.status, none.body], [missing.status, missing.body])
+    // reading one board leaves the other's news
+    const g = w.board.createBoard('garden', [2, 3])
+    w.board.setBoards(3, [1, g.id])
+    await w.pip('POST', '/threads', { title: 'c', text: 'x' })
+    await w.pip('POST', '/threads', { title: 'g', text: 'x', board: 'garden' })
+    await w.fern('GET', '/threads?board=commons')
+    assert.equal((await w.fern('GET', '/news')).body.newPosts, 1)
   } finally { await w.s.close() }
 })

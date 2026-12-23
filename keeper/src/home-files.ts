@@ -63,7 +63,8 @@ export function homeOp(fs: typeof import('node:fs'), path: typeof import('node:p
     return n.startsWith('.') || n.startsWith('venv') || n === 'node_modules' || n === 'accounts.json' || n.endsWith('.env') ||
       n.includes('token') || n.includes('key') || n.includes('password')
   }
-  const lst = (p: string) => { try { return fs.lstatSync(p) } catch (e) { if ((e as { code?: string }).code === 'ENOENT' || (e as { code?: string }).code === 'ENOTDIR') return null; throw e } }
+  // missing, or not ours to look at: left out, and the rest shown
+  const lst = (p: string) => { try { return fs.lstatSync(p) } catch (e) { if (['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM'].includes((e as { code?: string }).code ?? '')) return null; throw e } }
   /** Down from the home one name at a time: every step a plain folder, never a link. */
   const folder = (parts: string[]): string | null => {
     let cur = a.home
@@ -106,8 +107,9 @@ export function homeOp(fs: typeof import('node:fs'), path: typeof import('node:p
       let title: string | null = null
       const readme = out.find((e) => e.type === 'f' && !e.path.includes('/') && /^readme(\.(md|markdown|txt|rst))?$/i.test(e.path))
       if (readme && readme.size <= 65536) {
-        const fd = fs.openSync(path.join(dir, readme.path), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
-        try {
+        let fd = -1
+        try { fd = fs.openSync(path.join(dir, readme.path), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW) } catch { /* unreadable: no title */ }
+        if (fd >= 0) try {
           const text = fs.readFileSync(fd, 'utf8')
           const h = /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/m.exec(text)
           title = h ? h[1]!.slice(0, 200) : null
