@@ -544,7 +544,8 @@ export class Life {
       if (!p.ok) s = { status: "invalid", error: p.error, output: text.slice(0, MAX_SLEEP_OUTPUT) };
       else {
         try {
-          s = { status: "applied", applied: applySleep(brain.db, now, r.id, p.changes) };
+          const applied = applySleep(brain.db, now, r.id, p.changes);
+          s = { status: "applied", applied: p.dropped.length ? { ...applied, dropped: p.dropped } : applied };
         } catch (e) {
           s = { status: "invalid", error: e instanceof Error ? e.message : String(e), output: text.slice(0, MAX_SLEEP_OUTPUT) };
         }

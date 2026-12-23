@@ -665,6 +665,27 @@ test("an invalid sleep reply changes nothing, is recorded, and is not retried th
   assert.ok(s.entries().some((e) => e.type === "sleep-end" && e.wakeId === sl[0]!.id && e.payload.status === "invalid"));
 });
 
+test("a sleep with some wrong items is applied, and what was dropped is kept with what was applied", async () => {
+  const s = day(UTC, (req) => {
+    const ids = [...req.prompt.matchAll(/\[(\d+), episode\]/g)].map((m) => Number(m[1]));
+    return [{ type: "text", text: JSON.stringify({ beliefs: [{ text: "Days pass.", from: [`${ids[0]}`] }], links: [{ from: ids[0], to: 9999, kind: "caused" }] }) }, { type: "end", reason: "done", costUsd: 0.05 }];
+  });
+  await s.step();
+  await s.run(21 * HOUR, 5 * MIN);
+  const id = sleeps(s)[0]!.id;
+  const row = sleepsRow(s, id);
+  assert.equal(row.status, "applied");
+  assert.equal(row.error, null);
+  const applied = JSON.parse(row.applied);
+  assert.equal(applied.beliefs, 1);
+  assert.equal(applied.links, 0);
+  assert.deepEqual(applied.dropped, ["link 0: memory 9999 is not one of the memories shown"]);
+  const end = s.entries().find((e) => e.type === "sleep-end" && e.wakeId === id)!;
+  assert.equal(end.payload.status, "applied");
+  assert.equal(end.payload.error, null);
+  assert.deepEqual(end.payload.applied, applied);
+});
+
 test("energy refused: decay only, sleeps status skipped, no model call", async () => {
   const s = day();
   await s.step();

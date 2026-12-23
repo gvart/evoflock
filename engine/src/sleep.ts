@@ -14,6 +14,9 @@ const SLEEP_LINK = 0.5;
 const MAX_REPLY = 100_000;
 const MAX_TEXT = 1000;
 const MAX_SELF = 2000;
+const MAX_ITEMS = 20; // of each sort but links: 40 episodes fold into 20 merges at most
+const MAX_LINKS = 40;
+const MAX_REASONS = 20;
 const FRAGMENTS = 5;
 const FRAGMENT_CHARS = 60;
 
@@ -144,6 +147,9 @@ export function sleepPrompt(m: Material): string {
     ].join("\n"),
   );
   parts.push(
+    `A memory you fold into a merge is replaced by the new one. Give at most ${MAX_ITEMS} merges, ${MAX_ITEMS} beliefs, ${MAX_ITEMS} revisions, ${MAX_LINKS} links and ${MAX_ITEMS} contradictions. Keep each text under ${MAX_TEXT} characters, and your description under ${MAX_SELF}.`,
+  );
+  parts.push(
     "Reply with only this JSON, using the ids above:\n" +
       '{"merges":[{"episodes":[ids],"text":"..."}],"beliefs":[{"text":"...","from":[ids]}],"revisions":[{"id":belief id,"text":"...","why":"...","from":[ids]}],"links":[{"from":id,"to":id,"kind":"associated|caused|supports|contradicts|part-of"}],"contradictions":[{"a":id,"b":id}],"self":null}',
   );
@@ -159,92 +165,122 @@ export type SleepChanges = {
   self: string | null;
 };
 
-const id = z.number().int().positive();
+// small models write ids as "1"
+const id = z.preprocess((v) => (typeof v === "string" && /^\d+$/.test(v.trim()) ? Number(v) : v), z.number().int().positive());
 const ids = z.array(id).max(100);
-const text = z.string().trim().min(1).max(MAX_TEXT);
-const Reply = z.object({
-  merges: z.array(z.object({ episodes: ids, text })).max(10).default([]),
-  beliefs: z.array(z.object({ text, from: ids, valence: z.number().min(-1).max(1).optional() })).max(10).default([]),
-  revisions: z.array(z.object({ id, text, why: text, from: ids })).max(10).default([]),
-  links: z
-    .array(z.object({ from: id, to: id, kind: z.enum(["associated", "caused", "supports", "contradicts", "part-of"]) }))
-    .max(20)
-    .default([]),
-  contradictions: z.array(z.object({ a: id, b: id })).max(10).default([]),
-  // a blank self means no change
-  self: z
-    .string()
-    .max(MAX_SELF)
-    .nullable()
-    .default(null)
-    .transform((s) => (s?.trim() ? s.trim() : null)),
-});
+// nothing written, or the dots of the reply's own pattern copied back
+const blank = (s: string) => /^[.…\s]*$/.test(s);
+// a text too long is refused, not cut: a cut one would say something its author did not
+const text = z.string().trim().max(MAX_TEXT).refine((s) => !blank(s), "is empty");
+const Merge = z.object({ episodes: ids, text });
+const Belief = z.object({ text, from: ids, valence: z.number().min(-1).max(1).nullish().transform((v) => v ?? undefined) });
+const Revision = z.object({ id, text, why: text, from: ids });
+const Link = z.object({ from: id, to: id, kind: z.enum(["associated", "caused", "supports", "contradicts", "part-of"]) });
+const Contradiction = z.object({ a: id, b: id });
 
-function problem(ch: SleepChanges, m: Material): string | null {
-  const known = new Map<number, Memory>();
-  for (const x of [...m.episodes, ...m.distant, ...m.beliefs]) known.set(x.id, x);
-  const unknown = (xs: number[]) => xs.find((x) => !known.has(x));
-  const used = new Set<number>();
-  for (const [i, g] of ch.merges.entries()) {
-    const u = unknown(g.episodes);
-    if (u !== undefined) return `merge ${i}: memory ${u} is not one of the memories shown`;
-    if (new Set(g.episodes).size < 2) return `merge ${i}: needs at least two episodes`;
-    for (const e of g.episodes) {
-      if (known.get(e)!.kind !== "episode") return `merge ${i}: memory ${e} is not an episode`;
-      if (used.has(e)) return `merge ${i}: episode ${e} is already in another merge`;
-      used.add(e);
-    }
-  }
-  for (const [i, b] of ch.beliefs.entries()) {
-    if (b.from.length === 0) return `belief ${i}: says no memory it comes from`;
-    const u = unknown(b.from);
-    if (u !== undefined) return `belief ${i}: memory ${u} is not one of the memories shown`;
-  }
-  const revised = new Set(ch.revisions.map((r) => r.id));
-  for (const [i, r] of ch.revisions.entries()) {
-    const own = r.from.find((f) => revised.has(f));
-    if (own !== undefined) return `revision ${i}: comes from memory ${own}, which is itself being revised`;
-    if (!m.beliefs.some((b) => b.id === r.id)) return `revision ${i}: memory ${r.id} is not one of the beliefs shown`;
-    if (r.from.length === 0) return `revision ${i}: says no memory it comes from`;
-    const u = unknown(r.from);
-    if (u !== undefined) return `revision ${i}: memory ${u} is not one of the memories shown`;
-  }
-  for (const [i, l] of ch.links.entries()) {
-    const u = unknown([l.from, l.to]);
-    if (u !== undefined) return `link ${i}: memory ${u} is not one of the memories shown`;
-    if (l.from === l.to) return `link ${i}: joins memory ${l.from} to itself`;
-    const gone = [l.from, l.to].find((x) => used.has(x));
-    if (gone !== undefined) return `link ${i}: memory ${gone} is folded into a merge`;
-  }
-  for (const [i, c] of ch.contradictions.entries()) {
-    const u = unknown([c.a, c.b]);
-    if (u !== undefined) return `contradiction ${i}: memory ${u} is not one of the memories shown`;
-    if (c.a === c.b) return `contradiction ${i}: joins memory ${c.a} to itself`;
-    const gone = [c.a, c.b].find((x) => used.has(x));
-    if (gone !== undefined) return `contradiction ${i}: memory ${gone} is folded into a merge`;
-  }
-  return null;
-}
+const few = (reasons: string[]) =>
+  reasons.length > MAX_REASONS ? [...reasons.slice(0, MAX_REASONS), `and ${reasons.length - MAX_REASONS} more`] : reasons;
 
-export function parseSleep(text: string, m: Material): { ok: true; changes: SleepChanges } | { ok: false; error: string } {
+// Each item is judged alone: a wrong one is dropped with a reason and the rest is kept. Merges come first, since
+// only a kept merge folds its episodes. The reasons never quote the reply.
+export function parseSleep(text: string, m: Material): { ok: true; changes: SleepChanges; dropped: string[] } | { ok: false; error: string } {
   if (text.length > MAX_REPLY) return { ok: false, error: `reply is longer than ${MAX_REPLY} characters` };
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
   if (start < 0 || end <= start) return { ok: false, error: "reply holds no JSON object" };
-  let raw: unknown;
+  let raw: Row;
   try {
     raw = JSON.parse(text.slice(start, end + 1));
   } catch (e) {
     return { ok: false, error: `reply is not valid JSON: ${(e as Error).message}` };
   }
-  const r = Reply.safeParse(raw);
-  if (!r.success) {
-    const i = r.error.issues[0]!;
-    return { ok: false, error: `${i.path.join(".") || "reply"}: ${i.message}` };
-  }
-  const changes: SleepChanges = r.data;
-  const p = problem(changes, m);
-  return p ? { ok: false, error: p } : { ok: true, changes };
+
+  const known = new Map([...m.episodes, ...m.distant, ...m.beliefs].map((x) => [x.id, x]));
+  const stranger = (xs: number[]) => {
+    const u = xs.find((x) => !known.has(x));
+    return u === undefined ? null : `memory ${u} is not one of the memories shown`;
+  };
+  const dropped: string[] = [];
+
+  // who it is changes only for real text; a blank self, or a null written as text, means no change
+  let self: string | null = null;
+  if (typeof raw.self === "string") {
+    const s = raw.self.trim();
+    if (s.length > MAX_SELF) dropped.push(`self: longer than ${MAX_SELF} characters`);
+    else if (!blank(s) && s.toLowerCase() !== "null") self = s;
+  } else if (raw.self != null) dropped.push("self: not a text");
+
+  let given = self !== null || dropped.length ? 1 : 0;
+  // `wrong` names what is wrong with an item, or null to keep it
+  const take = <T>(field: string, name: string, max: number, shape: z.ZodType<T>, wrong: (x: T, kept: T[]) => string | null): T[] => {
+    const list: unknown = raw[field] ?? [];
+    if (!Array.isArray(list)) {
+      dropped.push(`${field}: not a list`);
+      return [];
+    }
+    given += list.length;
+    const kept: T[] = [];
+    for (const [i, item] of list.entries()) {
+      if (kept.length === max) {
+        dropped.push(`${field}: ${list.length - i} more than the ${max} that fit`);
+        break;
+      }
+      const r = shape.safeParse(item);
+      const issue = r.error?.issues[0];
+      const why = r.success ? wrong(r.data, kept) : [issue!.path.join("."), issue!.message].filter(Boolean).join(" ");
+      if (r.success && why === null) kept.push(r.data);
+      else dropped.push(`${name} ${i}: ${why}`);
+    }
+    return kept;
+  };
+
+  const folded = new Map<number, number>(); // episode -> the first episode of its merge, which stands for the merge here
+  const merges = take("merges", "merge", MAX_ITEMS, Merge, (g) => {
+    const u = stranger(g.episodes);
+    if (u) return u;
+    if (new Set(g.episodes).size < 2) return "needs at least two episodes";
+    if (new Set(g.episodes).size < g.episodes.length) return "names an episode twice";
+    for (const e of g.episodes) {
+      if (known.get(e)!.kind !== "episode") return `memory ${e} is not an episode`;
+      if (folded.has(e)) return `episode ${e} is already in another merge`;
+    }
+    for (const e of g.episodes) folded.set(e, g.episodes[0]!);
+    return null;
+  });
+  const sources = (from: number[]) => (from.length === 0 ? "says no memory it comes from" : stranger(from));
+  const beliefs = take("beliefs", "belief", MAX_ITEMS, Belief, (b, kept) =>
+    kept.some((k) => k.text === b.text) ? "repeats another" : sources(b.from),
+  );
+  const sound = take("revisions", "revision", MAX_ITEMS, Revision, (r, kept) => {
+    if (!m.beliefs.some((b) => b.id === r.id)) return `memory ${r.id} is not one of the beliefs shown`;
+    if (kept.some((k) => k.id === r.id && k.text === r.text)) return "repeats another";
+    return sources(r.from);
+  });
+  const revised = new Set(sound.map((r) => r.id));
+  const revisions = sound.filter((r) => {
+    const own = r.from.find((f) => revised.has(f));
+    if (own !== undefined) dropped.push(`revision of memory ${r.id}: comes from memory ${own}, which is itself being revised`);
+    return own === undefined;
+  });
+  const tied = new Set<string>();
+  const ends = (a: number, b: number, kind: LinkKind) => {
+    const u = stranger([a, b]);
+    if (u) return u;
+    if (a === b) return `joins memory ${a} to itself`;
+    const pair = [folded.get(a) ?? a, folded.get(b) ?? b];
+    if (pair[0] === pair[1]) return "both memories are folded into the same merge";
+    if (kind === "contradicts") pair.sort((x, y) => x! - y!); // it reads the same both ways
+    const key = `${kind} ${pair.join(" ")}`;
+    if (tied.has(key)) return "repeats another";
+    tied.add(key);
+    return null;
+  };
+  const links = take("links", "link", MAX_LINKS, Link, (l) => ends(l.from, l.to, l.kind));
+  const contradictions = take("contradictions", "contradiction", MAX_ITEMS, Contradiction, (c) => ends(c.a, c.b, "contradicts"));
+
+  const kept = merges.length + beliefs.length + revisions.length + links.length + contradictions.length + (self === null ? 0 : 1);
+  if (given > 0 && kept === 0) return { ok: false, error: few(dropped).join("; ") };
+  return { ok: true, changes: { merges, beliefs, revisions, links, contradictions, self }, dropped: few(dropped) };
 }
 
 // one transaction: any throw rolls everything back; writes nothing to the journal
@@ -269,6 +305,7 @@ export function applySleep(db: DatabaseSync, now: number, wakeId: number, ch: Sl
       ...ch.contradictions.flatMap((c) => [c.a, c.b]),
     ])
       live(nid);
+    const into = new Map<number, number>(); // a folded episode -> the memory that replaces it
     for (const g of ch.merges) {
       const rows = g.episodes.map((e) => node.get(e) as Row);
       if (rows.some((r) => r.kind !== "episode")) throw new Error("a merge holds a memory that is not an episode");
@@ -281,6 +318,7 @@ export function applySleep(db: DatabaseSync, now: number, wakeId: number, ch: Sl
         wakeId,
       });
       for (const r of rows) {
+        into.set(r.id, merged);
         derive.run(merged, r.id, wakeId);
         upsertLink(db, { from: r.id, to: merged, kind: "part-of", at: now, wakeId, weight: SLEEP_LINK });
         archive.run(now, r.id);
@@ -297,11 +335,14 @@ export function applySleep(db: DatabaseSync, now: number, wakeId: number, ch: Sl
       if (cur.kind !== "belief") throw new Error(`memory ${r.id} is not a belief`);
       insertRevision(db, { nodeId: r.id, after: r.text, why: r.why, at: now, wakeId, from: r.from });
     }
-    for (const l of ch.links) upsertLink(db, { from: l.from, to: l.to, kind: l.kind, at: now, wakeId });
+    // a tie to a folded episode goes to the memory that replaced it
+    const at = (nid: number) => into.get(nid) ?? nid;
+    for (const l of ch.links) upsertLink(db, { from: at(l.from), to: at(l.to), kind: l.kind, at: now, wakeId });
     for (const c of ch.contradictions) {
-      const known = linked.get(c.a, c.b);
-      upsertLink(db, { from: c.a, to: c.b, kind: "contradicts", at: now, wakeId, weight: SLEEP_LINK });
-      if (!known) addChange(db, { at: now, wakeId, subject: "link", subjectId: `${c.a}-${c.b}`, action: "contradicts" });
+      const [a, b] = [at(c.a), at(c.b)];
+      const known = linked.get(a, b);
+      upsertLink(db, { from: a, to: b, kind: "contradicts", at: now, wakeId, weight: SLEEP_LINK });
+      if (!known) addChange(db, { at: now, wakeId, subject: "link", subjectId: `${a}-${b}`, action: "contradicts" });
     }
     if (ch.self !== null) {
       db.prepare(
