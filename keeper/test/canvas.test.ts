@@ -245,7 +245,7 @@ test('without a browser there is a copy, no picture, and that is said', async ()
 
 test('it goes with the life: into the archive at its death, and a new life starts without', async () => {
   const { e, now } = lifeWorld()
-  await birth(e, { lifespanDays: 1, mode: 'with' }, startBirth(e, { lifespanDays: 1, mode: 'with' }))
+  await birth(e, { lifespanDays: 1, mode: 'with' }, await startBirth(e, { lifespanDays: 1, mode: 'with' }))
   mkdirSync(join(e.creatureHome, 'canvas'), { recursive: true })
   writeFileSync(join(e.creatureHome, 'canvas', 'index.html'), 'mine')
   const c = { id: 1, home: e.creatureHome, owner: me, keeperData: e.keeperData }
@@ -253,7 +253,7 @@ test('it goes with the life: into the archive at its death, and a new life start
   writeFileSync(join(e.creatureHome, 'canvas', 'index.html'), 'the last one')
   now.t = T + 86_400_000 + 1
   writeFileSync(join(e.dataDir, 'ended.json'), JSON.stringify({ at: now.t, wakeId: 7, lastWords: 'bye' }))
-  assert.equal(checkDeath(e), 'died')
+  assert.equal(await checkDeath(e), 'died')
   const dest = readLives(e.keeperData)[0]!.archivePath!
   assert.equal(readFileSync(join(dest, 'canvas', 'index.html'), 'utf8'), 'the last one')
   // what its last wake changed is copied at once, from the archive; root may write there
@@ -267,8 +267,32 @@ test('it goes with the life: into the archive at its death, and a new life start
   assert.equal(existsSync(join(e.creatureHome, 'canvas')) || existsSync(join(e.keeperData, 'canvas')), false)
   // whatever is left of a canvas is not the next one's
   for (const d of [e.creatureHome, e.keeperData]) { mkdirSync(join(d, 'canvas')); writeFileSync(join(d, 'canvas', 'index.html'), 'old') }
-  await birth(e, { lifespanDays: 1, mode: 'with' }, startBirth(e, { lifespanDays: 1, mode: 'with' }))
+  await birth(e, { lifespanDays: 1, mode: 'with' }, await startBirth(e, { lifespanDays: 1, mode: 'with' }))
   assert.equal(existsSync(join(e.creatureHome, 'canvas')) || existsSync(join(e.keeperData, 'canvas')), false)
+})
+
+test('a copy that runs when the life ends leaves nothing behind for the next one, and the archive still gets the last page', async () => {
+  const { e, now } = lifeWorld()
+  await birth(e, { lifespanDays: 1, mode: 'with' }, await startBirth(e, { lifespanDays: 1, mode: 'with' }))
+  const c = { id: 1, home: e.creatureHome, owner: me, keeperData: e.keeperData }
+  mkdirSync(join(e.creatureHome, 'canvas'), { recursive: true })
+  writeFileSync(join(e.creatureHome, 'canvas', 'index.html'), 'first')
+  await copyCanvas(c, () => T)
+  writeFileSync(join(e.creatureHome, 'canvas', 'index.html'), 'the last one')
+  now.t = T + 86_400_000 + 1
+  writeFileSync(join(e.dataDir, 'ended.json'), JSON.stringify({ at: now.t, wakeId: 7, lastWords: 'bye' }))
+  // the copy has begun to read, and the whole end comes before it has its answer
+  const running = copyCanvas(c, () => now.t).catch(() => null)
+  assert.equal(await checkDeath(e), 'died')
+  const dest = readLives(e.keeperData)[0]!.archivePath!, copies = join(dest, 'canvas-copies')
+  for (const d of [dest, copies]) chmodSync(d, 0o750)
+  chmodSync(join(copies, 'index.json'), 0o640)
+  await running
+  assert.equal(existsSync(join(e.keeperData, 'canvas')), false)
+  await canvases({ all: () => [c], now: () => now.t, draw: null })()
+  const last = readCanvas(copies)!.versions.at(-1)!
+  assert.equal(readFileSync(join(copies, last.id, 'index.html'), 'utf8'), 'the last one')
+  assert.equal(readCanvas(copies)!.versions.length, 2)
 })
 
 // ---- the server
