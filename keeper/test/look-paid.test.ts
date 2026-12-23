@@ -80,7 +80,7 @@ test('the public list is used only when what the key gets is no list, and the lo
   t.mock.method(console, 'error', (...a: unknown[]) => { said.push(a.join(' ')) })
   for (const bad of ['{"data":[]}', '{"oops":1}', 'hm']) {
     const s = await server((q, r) => r.end(q.headers.authorization ? bad : priced('0.000000084')))
-    try { assert.equal((await listed('openrouter', ['z/plain'], KEY, { base: s.at }))[0]!.price!.input, 0.084, bad) } finally { await s.close() }
+    try { const l = await listed('openrouter', ['z/plain'], KEY, { base: s.at }); assert.deepEqual([l[0]!.price!.input, l.open], [0.084, true], bad); assert.equal((await listed('openrouter', ['z/plain'], null, { base: s.at })).open, undefined) } finally { await s.close() }
   }
   assert.equal(said.length, 3)
   for (const l of said) assert.match(l, /^the price list of openrouter could not be read with a key/)

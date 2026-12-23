@@ -14,10 +14,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { toEvent, type EventLog, type Event, type Row as EventRow } from './log.ts'
 import { dur, findLeads, relate, saidFrom, spansFrom, type Lead } from './saidvsdid.ts'
 import type { ClaudeCommand, Command, ModelCommand, Result, Spent } from './helper.ts'
-import { checkKey, checkUrl, limitWarning, windowWarning } from './minds.ts'
+import { checkKey, checkUrl, KEY_NO, limitWarning, windowWarning } from './minds.ts'
 import { CLAUDE, isPaid, BASE, largestOf, limitOf, nanoLimit, priceMark, sizesOf, cleanPrice, type Limit, type ModelEntry } from './models.ts'
 import { usd } from './money.ts'
-import { look } from './look.ts'
+import { KeyRefused, look } from './look.ts'
 import { readPlain } from './creature-fs.ts'
 import { threadOf, whyEnded } from './thread.ts'
 import { PROVIDERS, type ClaudeStatus } from './claude-auth.ts'
@@ -866,26 +866,27 @@ function makeSite(o: SiteOptions) {
     const spent = r.models?.some((m) => m.money) ? (await ask({ do: 'model-spend' })).spend ?? null : null
     return json(res, 200, { models: (r.models ?? []).map((m) => ({ ...modelView(m, spent), usedBy: m.usedBy.map((id) => ({ id, name: o.nameOf?.(id) ?? null, ...(m.money ? userView(m, m.given?.find((g) => g.creature === id), spent, id) : {}) })) })) })
   }
-  /** What a list says of a model's price, for the form. */
-  async function modelPrices(res: ServerResponse, q: URLSearchParams) {
-    const provider = q.get('provider') ?? '', modelId = q.get('modelId') ?? ''
+  /** What a list says of a model's price, for the form: read with the key that was typed, else with the saved one of the entry `id`. */
+  async function modelPrices(res: ServerResponse, { provider, modelId, key, id, ...rest }: Record<string, unknown>) {
+    if (Object.keys(rest).length || typeof provider !== 'string' || typeof modelId !== 'string' || (key !== undefined && typeof key !== 'string') || (id !== undefined && !(typeof id === 'string' && /^[a-z0-9]{1,40}$/.test(id)))) return json(res, 400, { ok: false, error: 'a price is asked for with a provider and a model, and with a key or a saved entry' })
     const page = pricePage(provider, modelId)
     if (page === null) return json(res, 400, { ok: false, error: 'there is no price list for this provider' })
-    const r = await ask({ do: 'model-prices', provider, modelId })
+    const r = await ask({ do: 'model-prices', provider, modelId, ...(key ? { key } : {}), ...(id ? { id } : {}) })
     if (!r.ok || !r.listed) return refusal(res, r)
-    const { price, contextWindow, varies } = r.listed
-    return json(res, 200, { price, contextWindow, page, ...(varies ? { varies } : {}) })
+    const { price, contextWindow, varies, missing, open } = r.listed
+    return json(res, 200, { price, contextWindow, page, ...(varies ? { varies } : {}), ...(missing ? { missing } : {}), ...(open ? { open } : {}) })
   }
   /** Adds, changes, removes, tests or looks up a model, or gives one to this creature. */
-  async function modelChange(req: IncomingMessage, res: ServerResponse, what: 'add' | 'change' | 'remove' | 'test' | 'look' | 'largest' | 'give', id = '') {
+  async function modelChange(req: IncomingMessage, res: ServerResponse, what: 'add' | 'change' | 'remove' | 'test' | 'look' | 'prices' | 'largest' | 'give', id = '') {
     if (req.headers.origin === undefined) return json(res, 403, { ok: false, error: 'cross-origin request refused' })
     let b: Record<string, unknown> = {}
     try { if (what !== 'remove' && what !== 'test') b = obj(await readBody(req)) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+    if (what === 'prices') return modelPrices(res, b)
     if (what === 'look') {
       let url: string, key: string | null
       const provider = isPaid(b.provider) ? b.provider : 'local'
       try { url = isPaid(provider) ? BASE[provider] : checkUrl(b.baseUrl); key = checkKey(b.key) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
-      try { return json(res, 200, { models: await look(o.reach?.(url) ?? url, key, undefined, provider) }) } catch (err) { return json(res, 502, { ok: false, error: (err as Error).message }) }
+      try { return json(res, 200, { models: await look(o.reach?.(url) ?? url, key, undefined, provider) }) } catch (err) { return err instanceof KeyRefused && provider === 'openrouter' ? json(res, 400, { ok: false, error: KEY_NO }) : json(res, 502, { ok: false, error: (err as Error).message }) }
     }
     // the most one answer can cost at a price that is not saved yet
     if (what === 'largest') {
@@ -1384,7 +1385,6 @@ function makeSite(o: SiteOptions) {
       if (path === '/api/hosts' && fed) return json(res, 200, { hosts: fed.fed.hosts() })
       if (path === '/api/claude') return json(res, 200, claudeView(await claudeStatus()))
       if (path === '/api/models' && ownModels) return modelsList(res)
-      if (path === '/api/models/prices' && ownModels) return modelPrices(res, url.searchParams)
       if (path === '/api/creature/model') return modelNow(res)
       if (path === '/api/lives') return json(res, 200, { lives: livesView() })
       const lr = /^\/api\/lives\/(\d+)\/(review|download)$/.exec(path)
@@ -1481,6 +1481,7 @@ function makeSite(o: SiteOptions) {
     if (method === 'PUT' && path === '/api/creature/model') return o.trusted ? json(res, 409, { ok: false, error: ELSEWHERE }) : modelChange(req, res, 'give')
     if (method === 'POST' && path === '/api/models' && ownModels) return modelChange(req, res, 'add')
     if (method === 'POST' && path === '/api/models/look' && ownModels) return modelChange(req, res, 'look')
+    if (method === 'POST' && path === '/api/models/prices' && ownModels) return modelChange(req, res, 'prices')
     if (method === 'POST' && path === '/api/models/largest' && ownModels) return modelChange(req, res, 'largest')
     const mm = /^\/api\/models\/([a-z0-9]{1,40})$/.exec(path)
     if ((method === 'PATCH' || method === 'DELETE') && mm && ownModels) return modelChange(req, res, method === 'PATCH' ? 'change' : 'remove', mm[1]!)

@@ -164,12 +164,13 @@ function priceFields(price, page) {
     },
   }
 }
-/** Prices to look at, each with the page to compare it with. `known`: what is filled in, where something is. */
+/** Prices to look at, each with the page to compare it with. `missing`: the list of the account does not have it; `open`: the list is the one for everyone. */
 export function priceForm(items) {
-  const parts = items.map(({ id, price, page, saved }) => {
+  const parts = items.map(({ id, price, page, saved, seller, missing, open }) => {
     const f = priceFields(price, page)
     const link = page ? away('the provider’s page', page) : null
-    const lead = !link ? ['Enter the price from the page of the service.'] : price ? [saved ? 'This price counts now. Please compare it with ' : 'We filled this in from a list. Please compare it with ', link] : ['We don’t know the price of this model. Please copy it from ', link]
+    const lead = !link ? ['Enter the price from the page of the service.'] : price && open ? ['The list for your key could not be read, so this price is from the list for everyone. Yours may be higher. Please compare it with ', link]
+      : price ? [saved ? 'This price counts now. Please compare it with ' : 'We filled this in from a list. Please compare it with ', link] : [missing && !open ? `Your ${seller} account can’t use this model, or its price is not known. Please copy it from ` : 'We don’t know the price of this model. Please copy it from ', link]
     return { f, kids: [...(items.length > 1 ? [el('h3', 'mo-of', id)] : []), para('', ...lead), ...f.kids] }
   })
   return { kids: parts.flatMap((p) => p.kids), read: () => { const all = parts.map((p) => p.f.read()); return all.includes(null) ? null : all } }

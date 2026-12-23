@@ -4,6 +4,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { makeWorld, PASSWORD, T0 } from './fixtures/seed.ts'
 import { good, hanging, minds, modelServer, modelsWorld, noTools, OFFER, paidWorld } from './fixtures/models-world.ts'
 import { PRICE } from './fixtures/minds.ts'
+import { KeyRefused } from '../src/look.ts'
 import { society } from './fixtures/society-mock.ts'
 import { alive } from './fixtures/life-mock.ts'
 
@@ -1660,7 +1661,7 @@ test('a paid model is saved once, also when Enter is pressed again while its pri
     await expect(label(page, 'A day')).toBeVisible()
     let posts = 0
     page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/api/models')) posts++ })
-    await page.route('**/api/models/prices?*', async (r) => { await wait(1500); await r.fallback() })
+    await page.route('**/api/models/prices', async (r) => { await wait(1500); await r.fallback() })
     await label(page, 'A day').press('Enter')
     await wait(700)
     await page.locator('#mo-new form').evaluate((f: HTMLFormElement) => f.requestSubmit())
@@ -1759,5 +1760,56 @@ test('the switcher and the page of all creatures say stopped when Now does', asy
     for (const at of ['#sw-top', '#sw-list']) await expect(page.locator(`${at} [data-creature="1"] .sw-s`)).toHaveText('stopped')
     await go(page, '#/all')
     await expect(page.locator('.ac-state')).toHaveText('stopped')
+  } finally { await x.close() }
+})
+
+test('prices are the ones of the account: asked for with its key, which never comes into an address; a refused key goes back to its field', async ({ page }) => {
+  const x = await paidWorld()
+  const KEY = 'sk-or-SENTINEL-key-4321', NO = 'OpenRouter does not accept this key. Check it, or enter another one.'
+  const plain = (output: number) => ({ id: 'z/plain', contextWindow: 128_000, price: { ...PRICE, output } })
+  try {
+    const urls: string[] = [], sent: any[] = []
+    page.on('request', (r) => { urls.push(r.url()); if (r.url().endsWith('/api/models/prices')) sent.push(r.postDataJSON()) })
+    let refuse = true
+    x.m.listed.now = (key) => (key === KEY ? (refuse ? new KeyRefused('the server did not accept this key') : [plain(12)]) : [plain(10), { id: 'z/dear', contextWindow: 128_000, price: PRICE }])
+    await open(page, x.w, 'settings/models')
+    await button(page, 'Add a model').click()
+    await toPrice(page)
+    const h = page.locator('#mo-new h2'), box = page.locator('#mo-new')
+    await expect(h).toHaveText('What is your key?')
+    await expect(box.getByRole('alert')).toHaveText(NO)
+    await expect(label(page, 'API key')).toBeFocused()
+    refuse = false
+    await label(page, 'API key').fill(KEY); await button(page, 'See its models').click()
+    await button(page, 'z/plain').click()
+    await expect(label(page, 'Writing')).toHaveValue('12.00')
+    expect(sent.at(-1)).toEqual({ provider: 'openrouter', modelId: 'z/plain', key: KEY })
+    // one its account does not have
+    await button(page, 'Back').click(); await button(page, 'z/dear').click()
+    await expect(box).toContainText('Your OpenRouter account can’t use this model, or its price is not known. Please copy it from the provider’s page')
+    // the list for the key was none, so everyone's was read
+    await button(page, 'Back').click()
+    x.m.listed.now = Object.assign([plain(10)], { open: true as const })
+    await button(page, 'z/plain').click()
+    await expect(box).toContainText('The list for your key could not be read, so this price is from the list for everyone. Yours may be higher. Please compare it with the provider’s page')
+    await button(page, 'This price is right').click(); await button(page, 'Next').click()
+    await expect(h).toHaveText('Test and name it')
+    await button(page, 'Save').click()
+    // a saved one: its own key is used, by its id
+    const e = x.entries()[0]!
+    x.m.listed.now = (key) => (key === KEY ? [{ ...plain(33), id: 'z/dear' }] : [plain(10)])
+    await item(page, 'z/plain').getByRole('button', { name: /^Edit/ }).click()
+    await label(page, 'Model').fill('z/dear'); await label(page, 'Model').press('Enter')
+    await expect(label(page, 'Writing')).toHaveValue('33.00')
+    expect(sent.at(-1)).toEqual({ provider: 'openrouter', modelId: 'z/dear', id: e.id })
+    // with a new one typed beside it that is refused
+    await button(page, 'Cancel').click()
+    await item(page, 'z/plain').getByRole('button', { name: /^Edit/ }).click()
+    x.m.listed.now = () => new KeyRefused('the server did not accept this key')
+    await label(page, 'Model').fill('z/dear'); await label(page, 'API key').fill('sk-or-SENTINEL-wrong-1'); await button(page, 'Save').click()
+    await expect(page.locator('#mo-edit').getByRole('alert').filter({ visible: true })).toHaveText(NO)
+    await expect(label(page, 'API key')).toBeFocused()
+    expect(sent.at(-1)).toMatchObject({ key: 'sk-or-SENTINEL-wrong-1' })
+    expect(urls.join()).not.toContain('SENTINEL')
   } finally { await x.close() }
 })

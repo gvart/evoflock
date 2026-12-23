@@ -635,7 +635,7 @@ test('model-prices gives what the list says, nothing for a model it does not hav
   w.listed.now = [{ id: 'z/plain', contextWindow: 32_000, price: PRICE, thinks: true }]
   const ask = (o: object) => w.s.handle({ do: 'model-prices', provider: 'openrouter', modelId: 'z/plain', ...o })
   assert.deepEqual(await ask({}), { ok: true, listed: w.listed.now[0] })
-  assert.deepEqual(await ask({ modelId: 'z/gone' }), { ok: true, listed: { id: 'z/gone', contextWindow: null, price: null } })
+  assert.deepEqual(await ask({ modelId: 'z/gone' }), { ok: true, listed: { id: 'z/gone', contextWindow: null, price: null, missing: true } })
   for (const o of [{ provider: 'local' }, { provider: 'claude' }, { provider: 'toString' }, { modelId: '-x' }, { modelId: 'z/plain:online' }, { extra: 1 }]) assert.equal((await ask(o)).status, 400, JSON.stringify(o))
   w.listed.now = new Error('no internet')
   assert.deepEqual(await ask({}), { ok: false, error: 'The price list could not be read. Try again in a moment.', status: 503 })

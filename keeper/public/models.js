@@ -174,14 +174,19 @@ const again = (text) => {
   return b
 }
 
-/** The price of a model as a list has it, or { error }. */
-async function listed(provider, modelId) {
+/** What the server says of a key that the provider refused: only another one helps. */
+const badKey = (t) => /does not accept this key/.test(t ?? '')
+/** The price of a model as the list of its account has it, or { error }. `by`: whose account, by the `key` that was typed or
+ *  the `id` of a saved entry. */
+async function listed(provider, modelId, by) {
   if (!(provider in PAID)) return { price: null, page: null }
-  const r = await send('GET', `/api/models/prices?${new URLSearchParams({ provider, modelId })}`)
-  return r.ok ? r : { error: r.error ?? noAnswer }
+  const r = await send('POST', '/api/models/prices', { provider, modelId, ...by })
+  return r.ok ? { ...r, seller: PAID[provider].name } : { error: r.error ?? noAnswer }
 }
+/** What a list says of a model, for priceForm. */
+const forPrice = (id, { price, page, seller, missing, open }) => ({ id, price, page, seller, missing, open })
 /** Whether the list has another price now than the one that was looked at: a first price counts as it was entered. */
-const listMoved = async (provider, ids, seen) => (await Promise.all(ids.map((id) => listed(provider, id)))).some((now, i) => !!now.price && JSON.stringify(now.price) !== JSON.stringify(seen[i].price))
+const listMoved = async ({ id, provider }, ids, seen) => (await Promise.all(ids.map((x) => listed(provider, x, { id })))).some((now, i) => !!now.price && JSON.stringify(now.price) !== JSON.stringify(seen[i].price))
 /** Another model in an entry whose money is counted costs something else. The first time its price is put into `box` to be
  *  looked at, and nothing is sent; the next time it goes along. Gives what to send, or null when it has to be looked at first. */
 function newPrices(m, box, fail) {
@@ -191,14 +196,14 @@ function newPrices(m, box, fail) {
     async read(set) {
       const want = m.money ? [['price', set.modelId], ['deepPrice', set.deepId]].filter(([, id]) => id) : []
       if (!want.length) { this.forget(); return {} }
-      const key = JSON.stringify(want)
+      const key = JSON.stringify([want, set.key]) // another key may have another price
       if (shown?.key !== key) {
         this.forget()
-        const got = await Promise.all(want.map(([, id]) => listed(m.provider, id)))
+        const got = await Promise.all(want.map(([, id]) => listed(m.provider, id, set.key === '' ? {} : set.key ? { key: set.key } : { id: m.id })))
         const no = got.find((g) => g.error)
         if (no) { fail(sentence(no.error)); return null }
         if (got.some((g) => g.varies)) { fail('That model has no fixed price, so its money cannot be counted. Choose another one.'); return null }
-        shown = { key, form: priceForm(want.map(([, id], i) => ({ id, price: got[i].price, page: got[i].page }))) }
+        shown = { key, form: priceForm(want.map(([, id], i) => forPrice(id, got[i]))) }
         box.replaceChildren(...shown.form.kids)
         fail(`Look at the price of ${list(want.map(([, id]) => id))}, then save again.`)
         box.scrollIntoView({ block: 'nearest' })
@@ -273,7 +278,8 @@ export function addModel(root, onDone, { onCancel = () => {}, counted = true } =
     })
   }
 
-  function theKey() {
+  /** `no`: why the one that was entered will not do. */
+  function theKey(no = '') {
     const [box, key] = field('API key', 'password', `${a.key ? 'Enter it again. ' : ''}You get it from ${paid().name}. You will see only its last four characters again.`)
     const s = step(2, 'What is your key?', [box, keyNote(true)], [btn('btn', 'Back', who), go('See its models')], async () => {
       a.key = key.value.trim()
@@ -287,6 +293,7 @@ export function addModel(root, onDone, { onCancel = () => {}, counted = true } =
       a.note = a.models.length ? '' : `${paid().name} lists no models. You can type one.`
       which()
     })
+    if (no) { s.fail(no); key.focus() }
   }
 
   function address() {
@@ -335,7 +342,7 @@ export function addModel(root, onDone, { onCancel = () => {}, counted = true } =
       if (a.models.length) note.textContent = xs.length > 200 ? 'The first 200 are shown; type a part of the name.' : q ? `${xs.length} of ${a.models.length} models` : `${a.models.length} ${a.models.length === 1 ? 'model' : 'models'} ${paid() ? `at ${paid().name}` : 'on this server'}`
     }
     find.addEventListener('input', draw)
-    const s = step(3, 'Which model?', [fBox, note, ul, own], [btn('btn', 'Back', paid() ? theKey : address)], () => {
+    const s = step(3, 'Which model?', [fBox, note, ul, own], [btn('btn', 'Back', () => (paid() ? theKey() : address()))], () => {
       const q = find.value.trim(), xs = hits()
       if (!q) return s.fail('Pick one, or type its name.')
       pick(a.models.some((m) => m.id === q) || xs.length !== 1 ? q : xs[0].id)
@@ -346,9 +353,10 @@ export function addModel(root, onDone, { onCancel = () => {}, counted = true } =
       a.modelId = id
       s.fail(''); s.busy(true)
       if (paid()) {
-        const [r, have] = await Promise.all([listed(a.who, id), readModels()])
+        const [r, have] = await Promise.all([listed(a.who, id, { key: a.key }), readModels()])
         s.busy(false)
         if (s.left) return
+        if (badKey(r.error)) return theKey(r.error)
         if (r.error) return s.fail(sentence(r.error))
         a.listed = r
         a.twin = have?.find((m) => m.provider === a.who && m.modelId === id) ?? null
@@ -364,8 +372,9 @@ export function addModel(root, onDone, { onCancel = () => {}, counted = true } =
     s.busy(true)
     const r = await send('POST', '/api/models', { name: [...a.modelId].slice(0, 80).join(''), provider: paid() ? a.who : 'local', modelId: a.modelId, ...(paid() ? {} : { baseUrl: a.address }), ...(a.key ? { key: a.key } : {}), ...(money ? { money } : {}) })
     // still busy: a second press now would save it twice
-    if (r.ok) a.moved = !!money && await listMoved(a.who, [a.modelId], [a.listed])
+    if (r.ok) a.moved = !!money && await listMoved(r, [a.modelId], [a.listed])
     s.busy(false)
+    if (!s.left && badKey(r.error)) { theKey(r.error); return '' }
     if (!r.ok) return sentence(r.error ?? noAnswer)
     a.model = r
     a.key = ''
@@ -376,7 +385,7 @@ export function addModel(root, onDone, { onCancel = () => {}, counted = true } =
 
   function cost() {
     const key = JSON.stringify([a.modelId, a.listed])
-    if (a.prices?.key !== key) a.prices = { key, form: priceForm([{ id: a.modelId, price: a.listed.price, page: a.listed.page }]) }
+    if (a.prices?.key !== key) a.prices = { key, form: priceForm([forPrice(a.modelId, a.listed)]) }
     const { form } = a.prices
     const s = step(4, 'What does it cost?', form.kids, [btn('btn', 'Back', which), btn('btn', 'I don’t know the price', () => noPrice(cost)), go('This price is right')], async () => {
       const got = form.read()
@@ -737,11 +746,11 @@ async function countMoney(m, no = '') {
   const both = (x) => [x.modelId, x.deepId ?? null]
   const priceFor = both(m), ids = priceFor.filter(Boolean)
   msg('')
-  const got = await Promise.all(ids.map((id) => listed(m.provider, id)))
+  const got = await Promise.all(ids.map((id) => listed(m.provider, id, { id: m.id })))
   const away = got.find((g) => g.error)
   if (away) return msg(sentence(away.error), true)
   if (got.some((g) => g.varies)) return msg(`${m.name} has no fixed price, so its money cannot be counted.`, true)
-  const form = priceForm(ids.map((id, i) => ({ id, price: got[i].price, page: got[i].page })))
+  const form = priceForm(ids.map((id, i) => forPrice(id, got[i])))
   const { say } = panelForm(m, 'Count its money', 'What does it cost?', form.kids, 'This price is right', async (say) => {
     const prices = form.read()
     if (!prices) return
@@ -756,7 +765,7 @@ async function countMoney(m, no = '') {
       if (!l) return
       const r = await send('PATCH', `/api/models/${m.id}`, { money: { ...money, ...l, priceFor } })
       if (r.ok) {
-        const moved = await listMoved(m.provider, ids, got)
+        const moved = await listMoved(m, ids, got)
         await saved(m, 'Limits', r)
         return moved && !r.money?.confirm ? msg(`Saved. ${MOVED}`) : undefined
       }
@@ -793,10 +802,10 @@ function edit(m) {
   gone.hidden = !m.keyEnd
   const [adv, changes] = more(m)
   const err = el('p', 'form-error'); err.setAttribute('role', 'alert'); err.hidden = true
-  const fail = (t) => { err.textContent = t; err.hidden = false }
+  const fail = (t) => { err.textContent = t; err.hidden = !t; if (badKey(t)) key.focus() }
   const fixed = m.provider in PAID // its address is known
   const prices = el('div', 'mo-fld')
-  const its = newPrices(m, prices, (t) => { err.textContent = t; err.hidden = !t })
+  const its = newPrices(m, prices, fail)
   const moved = () => id.value.trim() !== m.modelId || url.value.trim() !== at(m)
   for (const i of [id, url]) i.addEventListener('input', () => { warn.textContent = m.usedBy.length && moved() ? `${list(users(m))} ${m.usedBy.length === 1 ? 'uses' : 'use'} this model. A wake that runs now may end early.` : '' })
   const ok = el('button', 'btn btn-acc', 'Save'); ok.type = 'submit'

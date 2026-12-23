@@ -1,7 +1,7 @@
 import { isModelId } from './minds.ts'
 import { BASE, isPaid, type Provider } from './models.ts'
 import type { Price } from './money.ts'
-import { fromInstalled, fromOpenRouter, type Listed } from './prices.ts'
+import { fromInstalled, fromOpenRouter, type Listed, type Prices } from './prices.ts'
 
 /** What a server offers. Its errors are plain sentences, and none repeats what the server or the key said. */
 export class LookError extends Error {}
@@ -86,7 +86,7 @@ async function paid(provider: keyof typeof BASE, base: string, get: Get, dir?: s
 
 /** What the price lists say of these models: OpenRouter's own, or the one installed here. OpenRouter's is read with the key,
  *  if there is one: what its account may use, and at which price, is not what the public list says. */
-export async function listed(provider: keyof typeof BASE, ids: string[], key: string | null = null, o: { base?: string; dir?: string; ms?: number } = {}): Promise<Listed[]> {
+export async function listed(provider: keyof typeof BASE, ids: string[], key: string | null = null, o: { base?: string; dir?: string; ms?: number } = {}): Promise<Prices> {
   if (provider !== 'openrouter') return fromInstalled(provider, o.dir).filter((m) => ids.includes(m.id))
   const read = async (key: string | null) => {
     const all = await paid(provider, o.base ?? BASE.openrouter, reader(key, AbortSignal.timeout(o.ms ?? 10_000), provider))
@@ -95,10 +95,10 @@ export async function listed(provider: keyof typeof BASE, ids: string[], key: st
     return all.filter((m) => ids.includes(m.id))
   }
   try {
-    return await read(key).catch((err) => {
+    return await read(key).catch(async (err): Promise<Prices> => {
       if (key === null || !(err instanceof LookError) || err.message !== NOT_A_LIST) throw err
       console.error(`the price list of ${provider} could not be read with a key, so its public one is used:`, err.message)
-      return read(null)
+      return Object.assign(await read(null), { open: true as const })
     })
   } catch (err) {
     // an error of the machine may repeat a key that it cannot send

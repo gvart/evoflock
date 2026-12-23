@@ -11,7 +11,7 @@ import { abandonBirth, readBirth } from './lifecycle.ts'
 import { addModel, changeModel, checkGive, checkKey, checkModelId, deleteModel, deliver, finish, forget, KEY_NO, known, LIST_AWAY, NO_PROGRAM, OLD_ENGINE, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
 import { BASE, brokenModels, CLAUDE, givens, givenTo, isPaid, isZone, keyOf, keyReader, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, sizesOf, tempToken, type ModelEntry } from './models.ts'
 import { KeyRefused, servedWindow } from './look.ts'
-import type { Listed } from './prices.ts'
+import type { Listed, Prices } from './prices.ts'
 import { probe } from './model-probe.ts'
 import { envSecret } from './claude-auth.ts'
 import { resolveOwner } from './creature-fs.ts'
@@ -36,7 +36,7 @@ export type StewardOptions = {
   /** the folder of the saved models, and the port on each creature network's gateway where they are reached */
   models?: { dir: string; relayPort: number
     /** what the price lists say of these models of a provider now, to whoever has this key */
-    lists(provider: keyof typeof BASE, ids: string[], key: string | null): Promise<Listed[]>
+    lists(provider: keyof typeof BASE, ids: string[], key: string | null): Promise<Prices>
     /** what a test of a model runs, and as whom; null when that is not there, or why there can be none now */
     test?(): { bin: string; user?: Owner; under?: string; timeoutMs?: number } | string | null }
 }
@@ -146,7 +146,7 @@ export function makeSteward(o: StewardOptions) {
   const listKey = (dir: string, provider: unknown, id: unknown, set: Record<string, unknown> = {}): string | null =>
     provider !== 'openrouter' ? null : set.key !== undefined ? checkKey(set.key) : typeof id === 'string' ? keyReader(dir)(id, BASE.openrouter) : null
   /** What the lists say of these models; null when that cannot be read. Throws a Refused when it is the key. */
-  async function lookUp(provider: unknown, ids: unknown[], key: string | null, quiet = false): Promise<Listed[] | null> {
+  async function lookUp(provider: unknown, ids: unknown[], key: string | null, quiet = false): Promise<Prices | null> {
     if (!isPaid(provider)) return []
     try { return await o.models!.lists(provider, ids.filter((x) => typeof x === 'string'), key) } catch (err) { if (err instanceof KeyRefused) throw new Refused(400, KEY_NO); if (!quiet) console.error(`the price list of ${provider} could not be read:`, (err as Error).message); return null }
   }
@@ -238,7 +238,7 @@ export function makeSteward(o: StewardOptions) {
           const id = checkModelId(c.modelId)
           const found = await lookUp(c.provider, [id], listKey(dir, c.provider, c.id, c))
           if (!found) throw new Refused(503, LIST_AWAY)
-          return { ok: true, listed: found[0] ?? { id, contextWindow: null, price: null } }
+          return { ok: true, listed: { ...(found[0] ?? { id, contextWindow: null, price: null, missing: true as const }), ...(found.open ? { open: true as const } : {}) } }
         }
         case 'model-spend': return { ok: true, spend: await readSpent(dir, o.models!.relayPort) }
         case 'model-remove':

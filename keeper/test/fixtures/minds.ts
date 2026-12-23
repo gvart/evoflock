@@ -9,7 +9,7 @@ import { makeSteward, type StewardOptions } from '../../src/steward.ts'
 import { writeSetup } from '../../src/setup.ts'
 import { readSecret, writeSecret } from '../../src/minds.ts'
 import type { HelperEnv } from '../../src/helper.ts'
-import type { Listed } from '../../src/prices.ts'
+import type { Prices } from '../../src/prices.ts'
 
 export const LOGIN = 'CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-SENTINELtokenAAAAAAAAAAAAAAAAAAAA\n'
 /** One call can cost $1.12 with it, at 64,000 tokens of memory. */
@@ -36,7 +36,7 @@ export function mindWorld(o: { alive?: boolean; login?: boolean; relayPort?: num
   const broken = { stop: false, start: false }
   const program = { there: true }
   /** what the price lists say now, also by the key they are read with */
-  const listed: { now: Listed[] | Error | ((key: string | null) => Listed[] | Error); asked: [string, string[], string | null][] } = { now: [], asked: [] }
+  const listed: { now: Prices | Error | ((key: string | null) => Prices | Error); asked: [string, string[], string | null][] } = { now: [], asked: [] }
   const one: HelperEnv = {
     dataDir: e.dataDir, backupDir: e.backupDir, creatureHome: e.creatureHome, isEnabled: () => true, clock: e.clock, owner: e.owner,
     service: (a) => { services.push(a); if (broken[a]) throw new Error(`systemctl ${a} failed`); l.setRunning(a === 'start') },
@@ -44,7 +44,7 @@ export function mindWorld(o: { alive?: boolean; login?: boolean; relayPort?: num
     mind: { dir: models, creature: 1, url: 'http://127.0.0.1:8091/v1', readEnv: () => readSecret(envFile), writeEnv: (s) => writeSecret(envFile, s), ready: () => program.there },
   }
   const s = makeSteward({ roots: c.roots, host: c.host, one, clock: e.clock, owner: () => e.owner, models: { dir: models, relayPort: o.relayPort ?? 8091,
-    lists: async (provider, ids, key) => { listed.asked.push([provider, ids, key]); const now = typeof listed.now === 'function' ? listed.now(key) : listed.now; if (now instanceof Error) throw now; return now.filter((m) => ids.includes(m.id)) },
+    lists: async (provider, ids, key) => { listed.asked.push([provider, ids, key]); const now = typeof listed.now === 'function' ? listed.now(key) : listed.now; if (now instanceof Error) throw now; return Object.assign(now.filter((m) => ids.includes(m.id)), (now as Prices).open ? { open: true as const } : {}) },
     ...(o.test ? { test: o.test } : {}) } })
   const mindOf = (id: number) => { const t = read(join(id === 1 ? e.dataDir : pathsOf(c.roots, id).data, 'control', 'mind.json')); return t ? JSON.parse(t) : null }
   const wake = (kind = 'wake') => {
