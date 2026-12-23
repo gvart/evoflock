@@ -458,7 +458,7 @@ How much may it spend?                              Step 5 of 6
 - "Wake now" without money: `The money for today is used up.` and **[Raise the limit]**.
 - An entry of part 1 with a key at an outside address: `Its money is not counted. The limit is in hours.` and **[Count its money]**, which opens the price step. `keyNote()`'s "Nothing here counts money yet" goes.
 - A machine that is only a host: no paid models there yet, and the picker says so.
-- From Task 3: `/api/command` turns the 409 and 503 of `wake-now` into 502; pass the real status on. Show `limitWarning` and `confirm`. A creature's share that ended up under one largest call after a price rose: say so beside it.
+- From Task 3: `/api/command` turns the 409 and 503 of `wake-now` into 502; pass the real status on. Show `limitWarning` and `confirm`. A creature's share that ended up under one largest call after a price rose: say so beside it. Send `price` only when the person confirmed it on this page; for a new limit send only `day` and `week`. `modelView` passes on `broken` and `money.varies`. An entry with `broken: true` is shown as one whose settings cannot be read, with nothing but Remove; never as a model with a limit in hours.
 
 - [ ] **Step 1: Write the failing tests**
 
