@@ -82,6 +82,14 @@ test('a clean birth: fresh brain, home, face and engine; login, given accounts a
   assert.deepEqual(readLives(e.keeperData).map((l) => [l.lifeId, l.diedAt, l.mode]), [[1, null, 'alone']])
 })
 
+test('an accounts file too big to be read does not hold up the next birth', async () => {
+  const { e } = lifeWorld()
+  writeFileSync(join(e.creatureHome, 'accounts.json'), 'x'.repeat(1024 * 1024 + 1))
+  await birth(e, { lifespanDays: 1, mode: 'with' }, startBirth(e, { lifespanDays: 1, mode: 'with' }))
+  assert.equal(readBirth(e.keeperData), null)
+  assert.equal(readFileSync(join(e.creatureHome, 'accounts.json'), 'utf8'), '[]\n')
+})
+
 test('the engine of a new creature: the newest version, and that is also the one it falls back to', () => {
   const dir = mkdtempSync(join(tmpdir(), 'born-'))
   const git = (...a: string[]) => execFileSync('git', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: '/usr/bin:/bin', HOME: '/nonexistent', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } })

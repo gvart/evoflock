@@ -1,0 +1,277 @@
+import { test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { accountsWorld as world, forum, mail, SECRET } from './fixtures/accounts-world.ts'
+import { PASSWORD } from './fixtures/seed.ts'
+import type { EventLog } from '../src/log.ts'
+import { lastBirth } from '../src/helper.ts'
+
+/** What went to the log meanwhile. */
+function logged(t: TestContext) {
+  const said = t.mock.method(console, 'error', () => {})
+  return () => said.mock.calls.map((c) => c.arguments.map(String).join(' ')).join('\n')
+}
+const plain = (r: unknown) => assert.doesNotMatch(JSON.stringify(r), /SENTINEL/)
+
+test('an account is kept in a folder only root can open, given to nobody by itself, and listed without its secret', async () => {
+  const w = world()
+  const id = await w.add()
+  assert.equal(statSync(w.m.accounts).mode & 0o777, 0o700)
+  assert.equal(statSync(join(w.m.accounts, 'accounts.json')).mode & 0o777, 0o600)
+  assert.deepEqual(readdirSync(w.m.accounts), ['accounts.json'])
+  assert.deepEqual(w.saved(), [{ id, ...mail }])
+  const l = await w.list()
+  assert.deepEqual(l, { accounts: [{ id, service: 'Mail', username: 'robin@example.org', note: mail.note, who: [] }], creatures: [{ creature: 1 }, { creature: 2 }, { creature: 3 }], own: [] })
+  for (const n of [1, 2, 3]) assert.equal(existsSync(w.file(n)), false)
+})
+
+test('the service and username are there once; a wrong field is refused without its value', async () => {
+  const w = world()
+  const id = await w.add()
+  const other = await w.add(forum)
+  for (const r of [
+    await w.m.s.handle({ do: 'account-add', account: { ...mail, secret: 'SENTINEL-2' } }),
+    await w.m.s.handle({ do: 'account-change', id: other, set: { service: 'Mail', username: 'robin@example.org' } }),
+  ]) { assert.equal(r.status, 409); assert.match(r.error!, /in the list already/); plain(r) }
+  for (const c of [{ do: 'account-add', account: { ...mail, service: 'SENTINEL/' } }, { do: 'account-add', account: { ...mail, SENTINEL: 1 } }, { do: 'account-add', account: 'SENTINEL' }, { do: 'account-change', id, set: { secret: 'SENTINEL'.repeat(2000) } }, { do: 'account-change', id, set: 'SENTINEL' }]) {
+    const r = await w.m.s.handle(c)
+    assert.equal(r.status, 400); plain(r)
+  }
+  assert.equal((await w.m.s.handle({ do: 'account-change', id: 'nope', set: {} })).status, 404)
+  assert.deepEqual(w.saved().map((a: any) => a.secret), [SECRET, forum.secret])
+})
+
+test('given: written into the creature\'s file as the maker\'s, beside what is there untouched; taken back: only that one goes', async () => {
+  const w = world()
+  const id = await w.add()
+  // its own ones, with a field of its own and one that no check would take
+  const its = [{ service: 'forum', username: 'moth', secret: 'its-own', by: 'self', extra: { a: 1 } }, { service: 'a/b', odd: true }, 'a line']
+  w.write(2, its)
+  const r = await w.give(id, 2)
+  assert.deepEqual(r, { ok: true, account: { id, service: 'Mail', username: 'robin@example.org' }, wrote: [{ creature: 2, do: 'accounts-add' }] })
+  assert.deepEqual(w.read(2), [...its, { ...mail, by: 'maker' }])
+  assert.equal(statSync(w.file(2)).mode & 0o777, 0o600)
+  assert.equal(existsSync(w.file(3)), false)
+  assert.deepEqual((await w.list()).accounts[0]!.who, [{ creature: 2 }])
+  const back = await w.give(id, 2, false)
+  assert.deepEqual(back.wrote, [{ creature: 2, do: 'accounts-remove' }])
+  assert.deepEqual(w.read(2), its)
+  assert.deepEqual((await w.list()).own, [{ creature: 2, service: 'forum', username: 'moth' }])
+  // nothing to take: nothing is written
+  assert.deepEqual((await w.give(id, 2, false)).wrote, [])
+  assert.equal((await w.give(id, 9)).status, 404)
+  assert.equal((await w.m.s.handle({ do: 'account-give', id, creature: 2, give: 'yes' })).status, 400)
+})
+
+test('an account of that name that the creature made itself is never overwritten or taken', async () => {
+  const w = world()
+  const id = await w.add()
+  const its = [{ service: 'Mail', username: 'robin@example.org', secret: 'its-own', by: 'self' }]
+  w.write(2, its)
+  const r = await w.give(id, 2)
+  assert.equal(r.status, 409)
+  assert.match(r.error!, /made itself/)
+  assert.deepEqual((await w.list()).accounts[0]!.who, [])
+  assert.equal((await w.give(id, 2, false)).ok, true)
+  assert.equal((await w.m.s.handle({ do: 'account-change', id, set: { secret: 'SENTINEL-new' } })).ok, true)
+  assert.deepEqual(w.read(2), its)
+  // a new name that a creature who has it uses for one of its own: nothing changes anywhere
+  const two = await w.add(forum)
+  w.write(3, [{ service: 'Forum', username: 'moth', secret: 'its-own', by: 'self' }])
+  await w.give(two, 3); await w.give(two, 1)
+  const before = [w.read(1), w.read(3), w.saved()]
+  const no = await w.m.s.handle({ do: 'account-change', id: two, set: { username: 'moth' } })
+  assert.equal(no.status, 409)
+  assert.deepEqual(no.who, [3])
+  assert.deepEqual([w.read(1), w.read(3), w.saved()], before)
+})
+
+test('a change is written to everyone who has it, in its place; an empty secret keeps the old one', async () => {
+  const w = world()
+  const id = await w.add()
+  await w.give(id, 1); await w.give(id, 2)
+  w.write(2, [...w.read(2), { service: 'x', username: 'y', secret: 'z', by: 'self' }])
+  const r = await w.m.s.handle({ do: 'account-change', id, set: { username: 'wren@example.org', secret: '', note: '' } })
+  assert.equal(r.ok, true, r.error)
+  assert.deepEqual(r.wrote, [{ creature: 1, do: 'accounts-add' }, { creature: 2, do: 'accounts-add' }])
+  const now = { service: 'Mail', username: 'wren@example.org', secret: SECRET, by: 'maker' }
+  assert.deepEqual(w.read(1), [now])
+  assert.deepEqual(w.read(2), [now, { service: 'x', username: 'y', secret: 'z', by: 'self' }])
+  assert.equal(existsSync(w.file(3)), false)
+  assert.deepEqual(w.saved(), [{ id, service: 'Mail', username: 'wren@example.org', secret: SECRET }])
+  await w.m.s.handle({ do: 'account-change', id, set: { secret: 'SENTINEL-new' } })
+  assert.deepEqual([w.read(1)[0].secret, w.read(2)[0].secret], ['SENTINEL-new', 'SENTINEL-new'])
+})
+
+const bad: [string, (w: ReturnType<typeof world>, id: number) => void][] = [
+  ['no list', (w, id) => w.write(id, '{"SENTINEL":1}')],
+  ['no JSON', (w, id) => w.write(id, 'SENTINEL, not JSON')],
+  ['too big', (w, id) => w.write(id, 'x'.repeat(1024 * 1024 + 1))],
+  ['a link', (w, id) => { const to = join(w.homes.get(id)!, 'other'); writeFileSync(to, '[]'); rmSync(w.file(id), { force: true }); symlinkSync(to, w.file(id)) }],
+  ['a folder', (w, id) => { rmSync(w.file(id), { force: true }); mkdirSync(w.file(id)) }],
+]
+for (const [what, spoil] of bad) test(`a file that is ${what}: it is said, and nothing is written over it`, async (t) => {
+  const log = logged(t)
+  const w = world()
+  const id = await w.add()
+  await w.give(id, 1)
+  spoil(w, 2)
+  const was = what === 'a folder' ? '' : readFileSync(w.file(2), 'utf8')
+  const l = await w.list()
+  assert.deepEqual(l.creatures, [{ creature: 1 }, { creature: 2, unreadable: true }, { creature: 3 }])
+  assert.deepEqual(l.accounts[0]!.who, [{ creature: 1 }])
+  const given = await w.give(id, 2)
+  assert.equal(given.status, 409)
+  assert.match(given.error!, /cannot be read/)
+  // who knows whether it has it: it stays in the list, and the creature is named
+  const gone = await w.m.s.handle({ do: 'account-remove', id })
+  assert.equal(gone.ok, false)
+  assert.deepEqual([gone.who, gone.wrote], [[2], [{ creature: 1, do: 'accounts-remove' }]])
+  assert.equal(w.saved().length, 1)
+  if (what !== 'a folder') assert.equal(readFileSync(w.file(2), 'utf8'), was)
+  if (what === 'a link') assert.equal(readFileSync(join(w.homes.get(2)!, 'other'), 'utf8'), '[]')
+  for (const x of [l, given, gone, log()]) plain(x)
+})
+
+test('removed: taken from everyone first; while one cannot be written it stays, and doing it again ends it', async (t) => {
+  logged(t)
+  const w = world()
+  const id = await w.add()
+  for (const n of [1, 2, 3]) await w.give(id, n)
+  chmodSync(w.homes.get(2)!, 0o500)
+  try {
+    const r = await w.m.s.handle({ do: 'account-remove', id })
+    assert.equal(r.status, 500)
+    assert.match(r.error!, /stays/)
+    assert.deepEqual(r.who, [2])
+    assert.deepEqual([w.read(1), w.read(2).length, w.read(3)], [[], 1, []])
+    assert.deepEqual((await w.list()).accounts.map((a) => a.who), [[{ creature: 2 }]])
+  } finally { chmodSync(w.homes.get(2)!, 0o700) }
+  assert.deepEqual((await w.m.s.handle({ do: 'account-remove', id })).wrote, [{ creature: 2, do: 'accounts-remove' }])
+  assert.deepEqual([w.read(2), w.saved()], [[], []])
+})
+
+test('a new name that one creature could not be given: it still counts as having it, and saving again or taking it back works', async (t) => {
+  logged(t)
+  for (const then of ['again', 'back', 'remove']) {
+    const w = world()
+    const id = await w.add()
+    await w.give(id, 1); await w.give(id, 2)
+    chmodSync(w.homes.get(2)!, 0o500)
+    const set = { username: 'new@example.org', secret: 'SENTINEL-new' }
+    try {
+      const r = await w.m.s.handle({ do: 'account-change', id, set })
+      assert.equal(r.status, 500)
+      assert.deepEqual([r.who, r.wrote], [[2], [{ creature: 1, do: 'accounts-add' }]])
+      plain(r)
+    } finally { chmodSync(w.homes.get(2)!, 0o700) }
+    const [a] = (await w.list()).accounts
+    assert.deepEqual([a!.username, a!.who], ['new@example.org', [{ creature: 1 }, { creature: 2, differs: true }]])
+    if (then === 'again') {
+      assert.equal((await w.m.s.handle({ do: 'account-change', id, set: { username: set.username } })).ok, true)
+      assert.deepEqual(w.read(2), [{ ...mail, ...set, by: 'maker' }])
+      assert.deepEqual(w.saved(), [{ id, ...mail, ...set }], 'the old name is forgotten')
+    } else {
+      await (then === 'back' ? w.give(id, 2, false) : w.m.s.handle({ do: 'account-remove', id }))
+      assert.deepEqual(w.read(2), [])
+    }
+  }
+})
+
+test('what a creature changed in its file is shown as it is', async () => {
+  const w = world()
+  const id = await w.add()
+  await w.give(id, 2)
+  w.write(2, [{ ...mail, secret: 'another', by: 'maker' }])
+  assert.deepEqual((await w.list()).accounts[0]!.who, [{ creature: 2, differs: true }])
+  w.write(2, [])
+  assert.deepEqual((await w.list()).accounts[0]!.who, [])
+})
+
+test('a list that cannot be read is never taken for an empty one, and what is in it is said nowhere', async (t) => {
+  const log = logged(t)
+  const w = world()
+  const id = await w.add()
+  await w.give(id, 2)
+  const file = join(w.m.accounts, 'accounts.json')
+  for (const text of ['SENTINEL{', '{}', '[{"service":"SENTINEL"}]']) {
+    writeFileSync(file, text)
+    for (const c of [{ do: 'account-list' }, { do: 'account-add', account: forum }, { do: 'account-remove', id }, { do: 'account-give', id, creature: 3, give: true }]) {
+      const r = await w.m.s.handle(c)
+      assert.equal(r.status, 500)
+      assert.match(r.error!, /cannot be read/); plain(r)
+    }
+    assert.equal(readFileSync(file, 'utf8'), text)
+    // the accounts of one creature go on
+    assert.equal((await w.m.s.handle({ do: 'accounts-get', creature: 2 })).accounts!.length, 1)
+  }
+  plain(log())
+})
+
+test('"its accounts" says which ones come from the list, and does not put another secret under one of them', async () => {
+  const w = world()
+  const id = await w.add()
+  await w.give(id, 2)
+  await w.m.s.handle({ do: 'accounts-add', creature: 2, account: forum })
+  assert.deepEqual((await w.m.s.handle({ do: 'accounts-get', creature: 2 })).accounts, [{ service: 'Mail', username: mail.username, note: mail.note, by: 'maker', central: true }, { service: 'Forum', username: 'robin', by: 'maker' }])
+  const r = await w.m.s.handle({ do: 'accounts-add', creature: 3, account: { ...mail, secret: 'SENTINEL-2' } })
+  assert.equal(r.status, 409); plain(r)
+  assert.equal(existsSync(w.file(3)), false)
+})
+
+test('a creature that died no longer has it, and one born in its place is not given it', async () => {
+  const w = world()
+  const id = await w.add()
+  await w.give(id, 1)
+  await w.m.s.handle({ do: 'accounts-add', account: forum })
+  const end = await w.m.s.handle({ do: 'creature-end', confirmName: 'Wren' })
+  assert.equal(end.ok, true, end.error)
+  assert.deepEqual(w.read(1).map((a: any) => a.service), ['Forum'])
+  assert.deepEqual((await w.list()).creatures, [{ creature: 2 }, { creature: 3 }])
+  assert.equal((await w.give(id, 1)).status, 409)
+  // as one that died before there was a list left it
+  w.write(1, [{ ...mail, by: 'maker' }, { ...forum, by: 'maker' }])
+  const born = await w.m.s.handle({ do: 'creature-new', lifespanDays: null, mode: 'with' })
+  assert.equal(born.ok, true, born.error)
+  await lastBirth
+  assert.deepEqual(w.read(1).map((a: any) => a.service), ['Forum'])
+  assert.deepEqual((await w.list()).accounts[0]!.who, [])
+})
+
+test('over the web: each creature\'s own log says that its file was written, and no secret is in an answer, a log or an address', async (t) => {
+  const log = logged(t)
+  const w = world()
+  const { x, two } = await w.web()
+  try {
+    const cookie = (await fetch(x.base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
+    const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {
+      const r = await fetch(x.base + path, { method, headers: { cookie, origin: x.base, 'content-type': 'application/json', ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+      const text = await r.text()
+      plain(text)
+      return { status: r.status, body: JSON.parse(text) }
+    }
+    const at = '/api/shared-accounts'
+    assert.equal((await call('GET', at, undefined, { cookie: '' })).status, 401)
+    assert.equal((await fetch(x.base + at, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(mail) })).status, 403)
+    const { id } = (await call('POST', at, mail)).body
+    assert.deepEqual(await call('PUT', `${at}/${id}/creatures/2`, { give: true }), { status: 200, body: { ok: true, id } })
+    const l = (await call('GET', at)).body
+    assert.deepEqual(l.accounts, [{ id, service: 'Mail', username: mail.username, note: mail.note, who: [{ id: 2, name: 'Moss' }] }])
+    assert.deepEqual(l.creatures.map((c: any) => c.id), [1, 2, 3])
+    assert.equal((await call('GET', '/api/c/2/accounts')).body.accounts[0].central, true)
+    assert.equal((await call('PATCH', `${at}/${id}`, { secret: 'SENTINEL-new' })).status, 200)
+    w.write(2, 'SENTINEL')
+    const no = await call('DELETE', `${at}/${id}`)
+    assert.deepEqual([no.status, no.body.who], [500, [{ id: 2, name: 'Moss' }]])
+    w.write(2, [])
+    assert.equal((await call('DELETE', `${at}/${id}`)).status, 200)
+    // by its own way only, and only here
+    for (const p of ['/api/command', '/api/c/2/command']) assert.equal((await call('POST', p, { do: 'account-add', account: mail })).status, 400)
+    assert.equal((await call('GET', '/api/c/2/shared-accounts')).status, 404)
+    const of = (l: EventLog) => l.since(0, 1000).filter((e) => e.type === 'owner-command').map((e) => e.payload as any)
+    assert.deepEqual(of(two), [1, 2].map(() => ({ do: 'accounts-add', ok: true, service: 'Mail', username: mail.username })))
+    assert.deepEqual(of(x.log).map((p) => [p.do, p.ok]), [['account-add', true], ['account-give', true], ['account-change', true], ['account-remove', false], ['account-remove', true]])
+    plain([of(two), of(x.log), log()])
+  } finally { await x.close(); two.close() }
+})

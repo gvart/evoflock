@@ -3,7 +3,7 @@ import { Invalid } from './settings.ts'
 /** One of Wren's own accounts, as stored in /home/creature/accounts.json. Keyed by (service, username).
  *  by: 'maker' when added here, 'self' when Wren saved it itself; older entries have none. */
 export type Account = { service: string; username: string; secret: string; note?: string; by?: 'self' | 'maker' }
-export type AccountView = Omit<Account, 'secret'>
+export type AccountView = Omit<Account, 'secret'> & { /** from the list for all creatures, where it is changed */ central?: true }
 
 const SERVICE = /^[A-Za-z0-9 ._@+-]{1,60}$/
 // printable: no C0/C1 control characters, no line or paragraph separators
@@ -35,8 +35,10 @@ export function checkAccount(v: unknown): Account {
 export function parseAccounts(raw: string): Account[] {
   let parsed: unknown
   try { parsed = JSON.parse(raw) } catch { return [] }
-  if (!Array.isArray(parsed)) return []
-  return parsed.flatMap((e) => {
+  return Array.isArray(parsed) ? cleanAccounts(parsed) : []
+}
+export function cleanAccounts(list: unknown[]): Account[] {
+  return list.flatMap((e) => {
     if (typeof e !== 'object' || e === null) return []
     const { service, username, secret, note, by } = e as Record<string, unknown>
     try {

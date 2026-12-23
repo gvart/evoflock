@@ -36,6 +36,8 @@ export type LifeEnv = {
   setupData?: string
   /** its model: given just before its first start, taken away when it died */
   mind?: { born(n: NewLife, diesAt: number | null): void; died(): void }
+  /** which accounts are from the list for all creatures: given to one creature, never to the place it lives in */
+  central?: () => (a: { service: string; username: string }) => boolean
 }
 export type NewLife = { model?: string; limit?: unknown; lifespanDays: number | null; mode: 'alone' | 'with'; firstMessage?: string; lastNoteFrom?: number }
 export type Birth = { state: 'preparing' | 'failed'; lifeId: number; error?: string; /** what it will think with, while it is prepared */ model?: string }
@@ -143,6 +145,20 @@ export const engineGit = (bundle: string, dir: string): string[][] => [
   ['-C', dir, 'tag', '-f', 'last-good'],
 ]
 
+/** Takes away the accounts from the list for all creatures, and with `own` those it made itself. */
+function dropAccounts(e: LifeEnv, own: boolean): void {
+  const acc = join(e.creatureHome, 'accounts.json')
+  if (!existsSync(acc)) return
+  const central = e.central?.() ?? (() => false)
+  let raw = ''
+  // too big to be a list that was given; anything else that is wrong with it is an error
+  try { raw = readAs(e.owner, e.creatureHome, acc) } catch (err) { if (!/is over 1 MB/.test((err as Error).message)) throw err }
+  const list = parseAccounts(raw)
+  const kept = list.filter((a) => (a.by === 'self' ? !own : !central(a)))
+  // at a birth it is written in any case: what is no list there must not stay
+  if (own || kept.length < list.length) writeAs(e.owner, e.creatureHome, acc, JSON.stringify(kept, null, 2) + '\n', 0o600)
+}
+
 /** A clean birth: a fresh brain, home, face and engine; the Claude login, the accounts it was given and the limits stay. */
 export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<void> {
   try {
@@ -163,9 +179,8 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     for (const d of CLAUDE_KEEP) rmSync(join(e.creatureHome, '.claude', d), { recursive: true, force: true })
     // what the other agent keeps, all of it: the engine gives it a folder of its own for each wake
     rmSync(join(e.creatureHome, '.pi'), { recursive: true, force: true })
-    // accounts it made itself were its own; the ones it was given stay
-    const acc = join(e.creatureHome, 'accounts.json')
-    if (existsSync(acc)) writeAs(e.owner, e.creatureHome, acc, JSON.stringify(parseAccounts(readFileSync(acc, 'utf8')).filter((a) => a.by !== 'self'), null, 2) + '\n', 0o600)
+    // accounts it made itself were its own; the ones it was given stay, but for those from the list for all creatures
+    dropAccounts(e, true)
     ops.creatureDir(join(e.creatureHome, 'home'))
     rmSync(join(e.creatureHome, 'engine'), { recursive: true, force: true })
     // the clone and install run as their own processes: the helper keeps answering meanwhile
@@ -258,6 +273,8 @@ export function checkDeath(e: LifeEnv): 'died' | 'alive' | 'none' {
   readOnly(dest)
   e.ops.lockDown(dest)
   loseMind(e)
+  // a birth does it again
+  if (e.central) try { dropAccounts(e, false) } catch (err) { console.error('its accounts could not be taken back:', (err as Error).message) }
   writeLives(e, [...lives.filter((l) => l.lifeId !== life.lifeId), entry].sort((a, b) => a.lifeId - b.lifeId))
   rmSync(endingFile(e), { force: true })
   return 'died'
