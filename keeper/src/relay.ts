@@ -1,5 +1,6 @@
 import { createServer, request as httpRequest, type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from 'node:http'
 import { request as httpsRequest } from 'node:https'
+import type { Socket } from 'node:net'
 import { byToken } from './models.ts'
 
 /** How a creature reaches the model it was given: it brings its own token, and the call goes on to the model's server
@@ -91,7 +92,17 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     res.end(JSON.stringify({ error: { message } }))
   }
 
-  function forward(res: ServerResponse, url: URL, headers: OutgoingHttpHeaders, body: Buffer, key: string | null) {
+  // what ends with each connection. A response waiting behind another one on it never closes by itself
+  const ends = new WeakMap<Socket, Set<() => void>>()
+  /** Runs `what` once: when the answer is sent, or when the client left. */
+  const atEnd = (req: IncomingMessage, res: ServerResponse, what: () => void) => {
+    const all = ends.get(req.socket)!
+    const end = () => { if (all.delete(end)) what() }
+    all.add(end)
+    res.on('close', end)
+  }
+
+  function forward(req: IncomingMessage, res: ServerResponse, url: URL, headers: OutgoingHttpHeaders, body: Buffer, key: string | null) {
     let answered = false
     const unreachable = () => { if (!answered) { answered = true; refuse(res, 502, 'your model cannot be reached right now') } }
     // no timeout anywhere: a server may be silent for minutes while it loads a model. A connection of its own for each
@@ -101,7 +112,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     up.on('error', unreachable)
     // also without an error, when the server wants to speak another protocol
     up.on('close', unreachable)
-    res.on('close', () => up.destroy())
+    atEnd(req, res, () => up.destroy())
     up.on('response', (r) => {
       answered = true
       const status = r.statusCode ?? 0
@@ -147,17 +158,18 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1]
     const who = token ? byToken(o.dir, token) : null
     if (!who) throw new Refused(401, 'this needs your token')
-    res.on('close', () => console.log(`${who.creature ? `creature ${who.creature}` : 'test'}: ${res.writableFinished ? res.statusCode : 'broken off'} in ${Date.now() - at} ms`))
+    atEnd(req, res, () => console.log(`${who.creature ? `creature ${who.creature}` : 'test'}: ${res.writableFinished ? res.statusCode : 'broken off'} in ${Date.now() - at} ms`))
     if (req.method !== 'POST' || req.url !== '/v1/chat/completions') throw new Refused(404, 'not found')
     const calls = open.get(who.creature) ?? 0
     if (calls >= MAX_OPEN) throw new Refused(429, `you have too many calls open at once: up to ${MAX_OPEN}`)
     open.set(who.creature, calls + 1)
-    res.on('close', () => open.set(who.creature, open.get(who.creature)! - 1))
+    atEnd(req, res, () => open.set(who.creature, open.get(who.creature)! - 1))
     const { model, body } = rewrite(await inTurn(who.creature, req))
+    if (req.socket.destroyed) return
     const m = who.model
     if (m.provider !== 'local' || !m.baseUrl || typeof model !== 'string' || (model !== m.modelId && model !== m.deepId)) throw new Refused(403, 'this is not the model you think with')
     const key = o.keyOf(m.id)
-    forward(res, new URL(`${m.baseUrl}/chat/completions`), {
+    forward(req, res, new URL(`${m.baseUrl}/chat/completions`), {
       'content-type': 'application/json', 'content-length': body.length,
       ...(req.headers.accept ? { accept: req.headers.accept } : {}),
       // its encoding is not passed on, so there must be none
@@ -166,7 +178,8 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     }, body, key)
   }
 
-  const server = createServer((req, res) => {
+  // probes, so a client that vanished without a word gives its place back
+  const server = createServer({ keepAlive: true, keepAliveInitialDelay: 60_000 }, (req, res) => {
     // a client that left is no fault of ours
     res.on('error', () => {})
     route(req, res).catch((err) => {
@@ -175,6 +188,11 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
       // a key node will not send, for one; its message is not repeated anywhere
       else refuse(res, 502, 'your model cannot be reached right now')
     })
+  })
+  server.on('connection', (s: Socket) => {
+    const all = new Set<() => void>()
+    ends.set(s, all)
+    s.on('close', () => { for (const end of all) end() })
   })
   return new Promise((resolve, reject) => {
     server.once('error', reject)

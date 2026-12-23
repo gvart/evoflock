@@ -2,9 +2,9 @@ import { mock, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { channel } from 'node:diagnostics_channel'
 import { once } from 'node:events'
-import { createServer, request, type ClientRequest, type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from 'node:http'
+import { Agent, createServer, request, type ClientRequest, type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from 'node:http'
 import { mkdtempSync } from 'node:fs'
-import type { AddressInfo } from 'node:net'
+import { connect, type AddressInfo, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -168,6 +168,54 @@ test('a creature has at most 8 calls open; others are not held up', async (t) =>
   await until(() => waiting.length === 10)
   waiting[9]!.end('{}')
   assert.equal((await next).status, 200, 'one that ended makes room')
+})
+
+test('calls sent in one go on one connection all end when the client leaves', async (t) => {
+  const waiting: ServerResponse[] = []
+  let hold = true
+  const w = await world(t, (_q, res) => { if (hold) waiting.push(res); else res.end('{}') })
+  // a creature of its own: calls an earlier test left open may still be logged now
+  const { token } = assign(w.k, 7, 'a')
+  const ended = () => w.lines.filter((l) => l.startsWith('creature 7:')).length
+  const body = '{"model":"a:8b"}'
+  const s = connect(w.relay.port, '127.0.0.1')
+  s.write(`POST /v1/chat/completions HTTP/1.1\r\nhost: x\r\nauthorization: Bearer ${token}\r\ncontent-length: ${body.length}\r\n\r\n${body}`.repeat(8))
+  await until(() => waiting.length === 8)
+  s.destroy()
+  await until(() => waiting.every((r) => r.destroyed))
+  await until(() => ended() === 8)
+  hold = false
+  assert.deepEqual((await Promise.all(Array.from({ length: 8 }, () => w.call({ token })))).map((r) => r.status), Array(8).fill(200))
+  await until(() => ended() === 16)
+  await sleep(20)
+  assert.equal(ended(), 16, 'each call ends once')
+})
+
+test('a kept connection gathers no listeners, and is probed so a client that vanished is found out', async (t) => {
+  const sockets = new Set<Socket>()
+  let probed = 0
+  const w = await world(t)
+  const spy = (m: unknown) => {
+    const { socket, server } = m as { socket: Socket; server: { keepAlive?: boolean; address(): AddressInfo } }
+    if (server.address().port === w.relay.port) { sockets.add(socket); if (server.keepAlive) probed++ }
+  }
+  channel('http.server.request.start').subscribe(spy)
+  t.after(() => channel('http.server.request.start').unsubscribe(spy))
+  const agent = new Agent({ keepAlive: true, maxSockets: 1 })
+  t.after(() => agent.destroy())
+  const counts: number[] = []
+  for (let i = 0; i < 20; i++) {
+    const req = request({ port: w.relay.port, host: '127.0.0.1', agent, method: 'POST', path: '/v1/chat/completions', headers: { authorization: `Bearer ${w.token}` } })
+    req.end('{"model":"a:8b"}')
+    const [res] = await once(req, 'response') as [IncomingMessage]
+    assert.equal(res.statusCode, 200)
+    await once(res.resume(), 'end')
+    await sleep(2)
+    counts.push([...sockets][0]!.listenerCount('close'))
+  }
+  assert.equal(sockets.size, 1)
+  assert.equal(counts.at(-1), counts[0])
+  assert.equal(probed, 20)
 })
 
 test('a creature that sends slowly holds up only itself, and leaving frees its turn', async (t) => {
