@@ -7,7 +7,7 @@ COPY --from=docker.io/library/docker:cli /usr/local/bin/docker /usr/local/bin/do
 # else's. 65536-99999 is given out by nobody: below are the creatures (60000 + number) and systemd, above the
 # containers' ranges.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates git openssl nftables util-linux sqlite3 \
+ && apt-get install -y --no-install-recommends ca-certificates git openssl nftables util-linux sqlite3 tzdata \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --gid 70001 keeper && useradd --no-log-init --system --uid 70001 --gid 70001 --home-dir /nonexistent --shell /usr/sbin/nologin keeper \
  && groupadd --gid 70002 keeper-relay && useradd --no-log-init --system --uid 70002 --gid 70002 --home-dir /nonexistent --shell /usr/sbin/nologin keeper-relay \

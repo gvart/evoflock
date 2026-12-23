@@ -97,11 +97,12 @@ deploy/push.sh <user>@<host> install --host-agent --observatory http://<observat
 install.sh asks for the code on the host (it is never put on a command line). The host's creatures
 then appear in the observatory's creature switcher.
 
-**Containers.** On the Linux server, from the repo:
+**Containers.** The Linux server needs Docker with Compose 2.30 or later, and `git` and `rsync` for
+`deploy/export-engine.sh` (on Debian or Ubuntu: `sudo apt install git rsync`). On it, from the repo:
 
 ```bash
 docker compose --profile build build          # the observatory image and the creatures' image
-cp deploy/container/observatory.env.example observatory.env   # set WEB_PASSWORD_HASH as the file says
+cp deploy/container/observatory.env.example observatory.env   # set WEB_PASSWORD_HASH and TZ as the file says
 sudo install -d -m 0750 /var/lib/keeper/engine
 deploy/export-engine.sh /tmp/engine && sudo cp /tmp/engine.bundle /var/lib/keeper/engine/engine.bundle
 docker compose up -d

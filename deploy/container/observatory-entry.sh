@@ -2,6 +2,10 @@
 # Starts the observatory's five processes; when any one stops, the container stops and compose restarts it.
 set -euo pipefail
 [[ -n ${WEB_PASSWORD_HASH:-} ]] || { echo "WEB_PASSWORD_HASH is not set (see compose.yaml)" >&2; exit 1; }
+if [[ -z ${TZ:-} || ! -f /usr/share/zoneinfo/$TZ ]]; then
+  echo "TZ in observatory.env is \"${TZ:-}\", which is no time zone: every time shown is UTC, and creatures are born with it" >&2
+  unset TZ
+fi
 nft -f /opt/keeper/deploy/firewall.nft
 # before anything below gives a top folder its owner of today
 observatory-ids

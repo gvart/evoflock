@@ -2,7 +2,7 @@
 # observatory starts, stops and connects to Claude (each with its own login), as on a bare host.
 #
 #   docker compose build                      # or: podman compose build
-#   cp deploy/container/observatory.env.example observatory.env   # then set WEB_PASSWORD_HASH (see the file)
+#   cp deploy/container/observatory.env.example observatory.env   # then set WEB_PASSWORD_HASH and TZ (see the file)
 #   docker compose up -d
 #
 # Linux hosts only: the observatory uses the host's network and loads the creatures' firewall into it.

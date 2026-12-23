@@ -118,6 +118,25 @@ test('an earlier image\'s numbers are handed over once: by number, links themsel
   assert.ok(entry.indexOf('\nobservatory-ids\n') > 0 && entry.indexOf('\nobservatory-ids\n') < entry.indexOf('install -d'), 'before the top folders get their owner of today')
 })
 
+test('the observatory container: a time zone from its env file is kept; none, or one it does not know, is said in the log and is UTC', () => {
+  const example = text('container', 'observatory.env.example')
+  assert.match(example, /^#.*Europe\/Berlin.*\n(#.*\n)*TZ=$/m)
+  assert.match(text('container', 'Observatory.Containerfile'), /apt-get install .*\btzdata\b/)
+  const entry = text('container', 'observatory-entry.sh')
+  const block = /^if \[\[ .*TZ[^]*?^fi$/m.exec(entry)?.[0]
+  assert.ok(block && entry.indexOf(block) < entry.indexOf('runuser'), 'before anything is started')
+  const run = (TZ?: string) => {
+    const r = spawnSync('bash', ['--norc', '-euo', 'pipefail', '-c', `${block}\necho "zone:\${TZ-none}"`], { encoding: 'utf8', env: { PATH: process.env.PATH, ...(TZ === undefined ? {} : { TZ }) } })
+    return [r.stdout.trim(), r.stderr.trim()]
+  }
+  assert.deepEqual(run('Europe/Berlin'), ['zone:Europe/Berlin', ''])
+  for (const bad of [undefined, '', 'Europe/Berlim', 'Europe', '"Europe/Berlin"']) {
+    const [out, err] = run(bad)
+    assert.equal(out, 'zone:none', bad)
+    assert.match(err!, /TZ.*observatory\.env.*UTC/, bad)
+  }
+})
+
 /** Runs one section of upgrade-host.sh with its paths under `root` and stand-ins for the commands it calls. */
 function section(name: string, stubs: Record<string, string>, root = mkdtempSync(join(tmpdir(), 'host-'))) {
   const bin = join(root, 'bin')
