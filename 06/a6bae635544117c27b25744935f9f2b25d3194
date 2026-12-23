@@ -1,0 +1,31 @@
+keeper/public/accounts.js
+  s_4b96431d52a7fa::t_50913509754f68 1-163
+keeper/public/app.css
+  s_4b96431d52a7fa::t_1f0ffbcf210b3a 577,1609-1620
+keeper/public/app.js
+  s_4b96431d52a7fa::t_2386503733dc4d 11,98-99,101,753
+keeper/public/index.html
+  s_4b96431d52a7fa::t_b0b757bb15a114 436,607,642-656
+keeper/public/models.js
+  s_4b96431d52a7fa::t_357fc8e3151ef6 594
+keeper/public/settings.js
+  s_4b96431d52a7fa::t_30538c19daa9cd 7,383-385,387,390-391,399,780
+keeper/test/accounts.spec.ts
+  s_4b96431d52a7fa::t_9e606682bda92c 1-135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "06a6bae635544117c27b25744935f9f2b25d3194",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
