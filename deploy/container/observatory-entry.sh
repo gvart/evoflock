@@ -2,7 +2,8 @@
 # Starts the observatory's five processes; when any one stops, the container stops and compose restarts it.
 set -euo pipefail
 [[ -n ${WEB_PASSWORD_HASH:-} ]] || { echo "WEB_PASSWORD_HASH is not set (see compose.yaml)" >&2; exit 1; }
-if [[ -z ${TZ:-} || ! -f /usr/share/zoneinfo/$TZ ]]; then
+# a file of the system's, and a zone to node, which tells every time here
+if [[ -z ${TZ:-} || ! -f /usr/share/zoneinfo/$TZ ]] || ! node -e 'new Intl.DateTimeFormat("en", { timeZone: process.argv[1] })' -- "$TZ" 2>/dev/null; then
   echo "TZ in observatory.env is \"${TZ:-}\", which is no time zone: every time shown is UTC, and creatures are born with it" >&2
   unset TZ
 fi

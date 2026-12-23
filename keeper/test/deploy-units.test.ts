@@ -104,28 +104,38 @@ test('the accounts in the observatory image have ids of our own: no system gives
   for (const id of ids) assert.ok(id > 65535 && id < 100000 && id > FIRST_UID + MAX_CREATURES, String(id))
 })
 
-test('an earlier image\'s numbers are handed over once: by number, links themselves, never a creature\'s own files or its home', () => {
+test('an earlier image\'s numbers are handed over until none is left: by number, links themselves, never a creature\'s own files or its home', () => {
   const root = mkdtempSync(join(tmpdir(), 'ids-'))
   const bin = join(root, 'bin'), at = (p: string) => join(root, p)
   for (const d of ['bin', 'keeper', 'creature', 'creatures/2/data', 'creatures/2/home', 'creatures/3', 'lives']) mkdirSync(at(d), { recursive: true })
-  const run = (owner: string) => {
-    writeFileSync(join(bin, 'stat'), `#!/bin/bash\necho ${owner}\n`, { mode: 0o755 })
-    writeFileSync(join(bin, 'chown'), `#!/bin/bash\necho "$*" >> "${at('log')}"\n`, { mode: 0o755 })
+  // stands in for the disk: under each folder the numbers it still has; `late`: one more appears after the first hand-over there
+  const run = (has: Record<string, string>, late: Record<string, string> = {}) => {
+    rmSync(at('disk'), { recursive: true, force: true }); mkdirSync(at('disk'))
+    const key = (p: string) => p.replaceAll('/', '_')
+    for (const [p, n] of Object.entries(has)) writeFileSync(at(`disk/${key(p)}`), `${n}\n`)
+    for (const [p, n] of Object.entries(late)) writeFileSync(at(`disk/late-${key(p)}`), `${n}\n`)
+    const name = `p=\${p#${root}/}; p=${at('disk')}/`
+    writeFileSync(join(bin, 'find'), `#!/bin/bash\np=$1; ${name}$([[ $* == *%U* ]] && echo u:)\${p//\\//_}$([[ $* == *-maxdepth* ]] && echo .)\ncat "$p" 2>/dev/null || true\n`, { mode: 0o755 })
+    writeFileSync(join(bin, 'chown'), `#!/bin/bash\necho "$*" >> "${at('log')}"\np=\${!#}; ${name}$([[ $* == *--from=:* ]] || echo u:)\${p//\\//_}$([[ $* == *-R* ]] || echo .)\nrm -f "$p"; mv "\${p/disk\\//disk/late-}" "$p" 2>/dev/null || true\n`, { mode: 0o755 })
     rmSync(at('log'), { force: true })
     const r = spawnSync('bash', [join(deploy, 'container', 'observatory-ids.sh')], { encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}`, KEEPER_DATA: at('keeper'), CREATURE_DATA: at('creature'), CREATURES_DIR: at('creatures'), LIVES_DIR: at('lives') } })
     assert.equal(r.status, 0, r.stderr)
     return existsSync(at('log')) ? readFileSync(at('log'), 'utf8').trim().split('\n').map((l) => l.replaceAll(`${root}/`, '')) : []
   }
-  assert.deepEqual(run('999'), [
-    '-h --from=:999 :keeper creatures/2', '-h --from=:999 :keeper -R creatures/2/data', '-h --from=:999 :keeper -R creatures/2/data', '-h --from=:999 :keeper creatures/3', '-h --from=:999 :keeper -R lives',
-    '-h --from=:999 :creature -R creature', '-h --from=999 creature -R creature',
+  const all = { 'creatures/2.': '999', 'creatures/2/data': '999', 'creatures/3.': '999', lives: '999', creature: '998', 'u:creature': '998', 'u:keeper': '999', keeper: '999' }
+  assert.deepEqual(run(all), [
+    '-h --from=:999 :keeper creatures/2', '-h --from=:999 :keeper -R creatures/2/data', '-h --from=:999 :keeper creatures/3', '-h --from=:999 :keeper -R lives',
+    '-h --from=:998 :creature -R creature', '-h --from=998 creature -R creature',
     '-h --from=999 keeper -R keeper', '-h --from=:999 :keeper -R keeper',
   ])
-  // made by root before the first start, handed over already, or (which cannot be) a creature's
-  for (const owner of ['0', '70001', '60002']) assert.deepEqual(run(owner), [], owner)
+  assert.deepEqual(run({}), [], 'nothing has an earlier number')
+  // the observatory's own folder is long today's: a backup put back beside it, and one with two earlier images behind it
+  assert.deepEqual(run({ 'creatures/2/data': '997\n999' }), ['-h --from=:997 :keeper -R creatures/2/data', '-h --from=:999 :keeper -R creatures/2/data'])
+  // awake, it made a file with the earlier group meanwhile
+  assert.deepEqual(run({ 'creatures/2/data': '999' }, { 'creatures/2/data': '999' }), ['-h --from=:999 :keeper -R creatures/2/data', '-h --from=:999 :keeper -R creatures/2/data'])
   // somebody lives in the first creature's folder: it is theirs
   writeFileSync(at('creature/brain.db'), '')
-  assert.ok(!run('999').some((l) => l.endsWith(' creature')))
+  assert.ok(!run(all).some((l) => l.endsWith(' creature')))
   const entry = text('container', 'observatory-entry.sh')
   assert.ok(entry.indexOf('\nobservatory-ids\n') > 0 && entry.indexOf('\nobservatory-ids\n') < entry.indexOf('install -d'), 'before the top folders get their owner of today')
 })
@@ -142,7 +152,7 @@ test('the observatory container: a time zone from its env file is kept; none, or
     return [r.stdout.trim(), r.stderr.trim()]
   }
   assert.deepEqual(run('Europe/Berlin'), ['zone:Europe/Berlin', ''])
-  for (const bad of [undefined, '', 'Europe/Berlim', 'Europe', '"Europe/Berlin"']) {
+  for (const bad of [undefined, '', 'Europe/Berlim', 'Europe', '"Europe/Berlin"', '/Europe/Berlin', 'Factory', 'posixrules', '../../../etc/passwd', '+02:00', ' ']) {
     const [out, err] = run(bad)
     assert.equal(out, 'zone:none', bad)
     assert.match(err!, /TZ.*observatory\.env.*UTC/, bad)
