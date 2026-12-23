@@ -2,7 +2,7 @@ import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readF
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { readAs, readPlain, writeAs, type Owner } from './creature-fs.ts'
-import { parseAccounts } from './accounts.ts'
+import { parseAccounts, type Account } from './accounts.ts'
 import { readLives, someoneLives, type LifeEntry } from './lives.ts'
 import { readSetup, writeSetup } from './setup.ts'
 import { Invalid, plainReason } from './settings.ts'
@@ -37,7 +37,7 @@ export type LifeEnv = {
   /** its model: given just before its first start, taken away when it died */
   mind?: { born(n: NewLife, diesAt: number | null): void; died(): void }
   /** which accounts are from the list for all creatures: given to one creature, never to the place it lives in */
-  central?: () => (a: { service: string; username: string }) => boolean
+  central?: () => (a: Account) => boolean
 }
 export type NewLife = { model?: string; limit?: unknown; lifespanDays: number | null; mode: 'alone' | 'with'; firstMessage?: string; lastNoteFrom?: number }
 export type Birth = { state: 'preparing' | 'failed'; lifeId: number; error?: string; /** what it will think with, while it is prepared */ model?: string }
@@ -145,18 +145,23 @@ export const engineGit = (bundle: string, dir: string): string[][] => [
   ['-C', dir, 'tag', '-f', 'last-good'],
 ]
 
-/** Takes away the accounts from the list for all creatures, and with `own` those it made itself. */
-function dropAccounts(e: LifeEnv, own: boolean): void {
+/** Takes away the accounts from the list for all creatures, and at a birth also what the one before left there: those it
+ *  made itself, half-written ones, and what is no plain file. */
+function dropAccounts(e: LifeEnv, atBirth: boolean): void {
+  if (atBirth) for (const f of readdirSync(e.creatureHome)) if (/^\.?accounts\.json\..*\.tmp$/.test(f)) rmSync(join(e.creatureHome, f), { recursive: true, force: true })
   const acc = join(e.creatureHome, 'accounts.json')
-  if (!existsSync(acc)) return
+  const st = lstatSync(acc, { throwIfNoEntry: false })
+  if (!st) return
   const central = e.central?.() ?? (() => false)
   let raw = ''
-  // as root, whatever it did to the file's mode. Too big is no list that was given; a link is an error
-  try { raw = readPlain(acc) } catch (err) { if (!/over 1 MB/.test((err as Error).message)) throw err }
+  // nobody lives here at a birth; a link is removed, never what it points to
+  if (atBirth && !st.isFile()) rmSync(acc, { recursive: true, force: true })
+  // as root, whatever it did to the file's mode. Too big is no list that was given
+  else try { raw = readPlain(acc) } catch (err) { if (!/over 1 MB/.test((err as Error).message)) throw err }
   const list = parseAccounts(raw)
-  const kept = list.filter((a) => (a.by === 'self' ? !own : !central(a)))
+  const kept = list.filter((a) => !central(a) && !(atBirth && a.by === 'self'))
   // at a birth it is written in any case: what is no list there must not stay
-  if (own || kept.length < list.length) writeAs(e.owner, e.creatureHome, acc, JSON.stringify(kept, null, 2) + '\n', 0o600)
+  if (atBirth || kept.length < list.length) writeAs(e.owner, e.creatureHome, acc, JSON.stringify(kept, null, 2) + '\n', 0o600)
 }
 
 /** A clean birth: a fresh brain, home, face and engine; the Claude login, the accounts it was given and the limits stay. */

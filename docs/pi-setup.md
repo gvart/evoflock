@@ -217,7 +217,8 @@ The start guard still applies. Every start counts as failed until the engine wri
 
 Creatures can have accounts of their own. Set one up once in Settings → Accounts, then tick the creatures that may use it. The list is kept in `/etc/creature-accounts/accounts.json`, which only root can read; it works for the creatures of this observatory's own machine, not yet for those on another one.
 
-- Ticked, the account is written into that creature's `accounts.json`. Unticked, it is taken out. A changed username, secret or note is written to everyone who has it.
+- Ticked, the account is written into that creature's `accounts.json`. Unticked, it is taken out. Whom it was given to is kept in the list; a changed username, secret or note is written to them and to nobody else.
+- What a creature writes into its own file changes none of that: an entry of the same name that you did not give is said beside the box and gets nothing.
 - No box is ticked by itself, not for a new account and not for a new creature. When a creature dies, its place loses these accounts.
 - A creature with the password can post in public with it, without asking you. Taking the account back does not make it forget the password: change that at the service.
 - An account of the same name that a creature made itself is never overwritten. A file that cannot be read as a list is left as it is, and the page says so.

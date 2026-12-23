@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { checkAccount, cleanAccounts, type Account } from './accounts.ts'
 import { readAs, writeAs, type Owner } from './creature-fs.ts'
@@ -7,20 +7,27 @@ import type { Result } from './helper.ts'
 import { Refused } from './minds.ts'
 import { Invalid } from './settings.ts'
 
-/** The accounts made for creatures, set up once for all of them, in a folder only root can open. Who has one is not kept
- *  here: it is read from each creature's own file. */
+/** The accounts made for creatures, set up once for all of them, in a folder only root can open, each with whom it was given
+ *  to. A creature's own file never decides that: it can write there what it likes. */
 export const ACCOUNTS_DIR = '/etc/creature-accounts'
 type Name = { service: string; username: string }
-/** `was`: the names it had before, while a creature may still have it under one of them. */
-type Central = Account & { id: string; was?: Name[] }
-/** A creature that lives here, and the folder its accounts.json is in. */
-export type Place = { id: number; home: string; owner: Owner }
+/** `given`: to which creature, and in which of its lives. `was`: the names it had before, while one of them may still have
+ *  it under one of these. */
+type Central = Account & { id: string; given?: { creature: number; life: number }[]; was?: Name[] }
+/** A creature that lives here, and the folder its accounts.json is in. `life`: null when its record cannot be read. */
+export type Place = { id: number; life: number | null; home: string; owner: Owner }
+
+/** A name writeAs or save gives a file before it is whole. */
+export const HALF = /^accounts\.json\.[0-9a-f]{12}\.tmp$/
+/** Of what a creature made itself no more is listed: it could fill the page. */
+const OWN_MAX = 50
 
 const fileOf = (dir: string) => join(dir, 'accounts.json')
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isName = (v: unknown): v is Name => isObj(v) && typeof v.service === 'string' && typeof v.username === 'string'
 const isCentral = (v: unknown): v is Central => isName(v) && 'id' in v && typeof v.id === 'string' && 'secret' in v && typeof v.secret === 'string'
   && (!('was' in v) || (Array.isArray(v.was) && v.was.every(isName)))
+  && (!('given' in v) || (Array.isArray(v.given) && v.given.every((g) => isObj(g) && typeof g.creature === 'number' && typeof g.life === 'number')))
 
 function readCentral(dir: string): Central[] {
   let v: unknown
@@ -41,10 +48,20 @@ function save(dir: string, list: Central[]): void {
 
 const same = (a: unknown, b: Name) => isName(a) && a.service === b.service && a.username === b.username
 const names = (c: Central): Name[] => [c, ...(c.was ?? [])]
-/** Whether that is the name of an account in the list. */
-export function centralNames(dir: string): (a: Name) => boolean {
-  const all = readCentral(dir).flatMap(names)
+const isGiven = (c: Central, p: Pick<Place, 'id' | 'life'>) => !!c.given?.some((g) => g.creature === p.id && (p.life === null || g.life === p.life))
+/** Whether an account has the name of one in the list; with `to`, only of one that was given to that creature. */
+export function centralNames(dir: string, to?: Pick<Place, 'id' | 'life'>): (a: Name) => boolean {
+  const all = readCentral(dir).filter((c) => !to || isGiven(c, to)).flatMap(names)
   return (a) => all.some((n) => same(a, n))
+}
+/** Whether an account is from the list: by its secret, or by a name that the creature did not call its own. */
+export function fromCentral(dir: string): (a: Account) => boolean {
+  const secrets = new Set(readCentral(dir).map((c) => c.secret)), named = centralNames(dir)
+  return (a) => secrets.has(a.secret) || (a.by !== 'self' && named(a))
+}
+/** Half-written files with secrets in them, which a stop of the helper can leave in the list's folder. */
+export function sweep(dir: string): void {
+  try { for (const f of readdirSync(dir)) if (HALF.test(f)) rmSync(join(dir, f), { force: true }) } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') console.error('accounts:', (err as Error).message) }
 }
 
 /** As it stands in a creature's file. */
@@ -55,6 +72,7 @@ const upToDate = (held: unknown[], c: Central) => held.length === 1 && isObj(hel
 
 /** The whole list in a creature's file, as it is. */
 function listOf(p: Place): unknown[] {
+  if (p.life === null) throw new Refused(500, 'the record of who lives here cannot be read, so no account is written')
   let raw = 'x'
   try { raw = readAs(p.owner, p.home, fileOf(p.home)) } catch (err) { console.error(`the accounts of creature ${p.id}:`, (err as Error).message) }
   let v: unknown = []
@@ -72,9 +90,8 @@ function edit(p: Place, fn: (list: unknown[]) => unknown[] | null): boolean {
   }
   return true
 }
-/** The list with the account as it is now, in the place where it was. Never over one the creature made itself. */
+/** The list with the account as it is now, in the place where it was. One the creature made itself is left alone. */
 function withIt(list: unknown[], c: Central): unknown[] | null {
-  if (list.some((e) => isOwn(e) && same(e, c))) throw new Refused(409, 'it has an account of that name that it made itself, so nothing was changed')
   const held = list.filter((e) => has(e, c))
   if (upToDate(held, c)) return null
   return held.length ? list.flatMap((e) => (e === held[0] ? [entryOf(c)] : held.includes(e) ? [] : [e])) : [...list, entryOf(c)]
@@ -87,26 +104,31 @@ function withoutIt(list: unknown[], c: Central): unknown[] | null {
 /** One command about the list. `creature`: whom an account is given to or taken from. No answer holds a secret. */
 export function handleCentral(dir: string, living: () => Place[], c: Record<string, unknown>, creature: number): Result {
   const wrote: NonNullable<Result['wrote']> = []
-  /** Those of them for whom it did not work. */
-  const each = (what: 'accounts-add' | 'accounts-remove', fn: (list: unknown[]) => unknown[] | null) => living().filter((p) => {
+  /** Those it was given to for whom it did not work. */
+  const each = (a: Central, what: 'accounts-add' | 'accounts-remove', fn: (list: unknown[]) => unknown[] | null) => living().filter((p) => isGiven(a, p)).filter((p) => {
     try { if (edit(p, fn)) wrote.push({ creature: p.id, do: what }); return false } catch (err) { if (!(err instanceof Refused)) throw err; return true }
-  }).map((p) => p.id)
+  })
+  const ids = (l: Place[]) => l.map((p) => p.id)
   const about = (a: Central) => ({ id: a.id, service: a.service, username: a.username })
   const no = (status: number, error: string, who: number[], a: Central): Result => ({ ok: false, status, error, who, wrote, account: about(a) })
   try {
     const all = readCentral(dir)
     const known = (): Central => { const a = all.find((x) => x.id === c.id); if (!a) throw new Refused(404, 'no such account'); return a }
+    const put = (x: Central) => save(dir, all.map((y) => (y.id === x.id ? x : y)))
+    /** The same account, given to these only. */
+    const to = ({ given: _, ...a }: Central, given: Central['given'] = []): Central => ({ ...a, ...(given.length ? { given } : {}) })
     const alone = (a: Name, id?: string) => { if (all.some((x) => x.id !== id && names(x).some((n) => same(a, n)))) throw new Refused(409, 'an account with this service and username is in the list already') }
     switch (c.do) {
       case 'account-list': {
-        const lists = living().map((p) => { try { return { id: p.id, list: listOf(p) } } catch (err) { if (!(err instanceof Refused)) throw err; return { id: p.id, list: null } } })
+        const lists = living().map((p) => { try { return { p, id: p.id, list: listOf(p) } } catch (err) { if (!(err instanceof Refused)) throw err; return { p, id: p.id, list: null } } })
+        const held = (list: unknown[] | null, a: Central) => (list ?? []).filter((e) => has(e, a))
         return { ok: true, shared: {
-          accounts: all.map((a) => ({ ...about(a), ...(a.note ? { note: a.note } : {}), who: lists.flatMap(({ id, list }) => {
-            const held = (list ?? []).filter((e) => has(e, a))
-            return held.length ? [{ creature: id, ...(upToDate(held, a) ? {} : { differs: true as const }) }] : []
-          }) })),
+          accounts: all.map((a) => ({ ...about(a), ...(a.note ? { note: a.note } : {}), who: lists.filter(({ p }) => isGiven(a, p)).map(({ id, list }) => {
+            const h = held(list, a)
+            return { creature: id, ...(!list || upToDate(h, a) ? {} : h.length ? { differs: true as const } : { missing: true as const }) }
+          }), others: lists.filter(({ p, list }) => !isGiven(a, p) && held(list, a).length).map(({ id }) => id) })),
           creatures: lists.map(({ id, list }) => ({ creature: id, ...(list ? {} : { unreadable: true as const }) })),
-          own: lists.flatMap(({ id, list }) => cleanAccounts((list ?? []).filter(isOwn)).map((a) => ({ creature: id, service: a.service, username: a.username, ...(a.note ? { note: a.note } : {}) }))),
+          own: lists.flatMap(({ id, list }) => cleanAccounts((list ?? []).filter(isOwn).slice(0, OWN_MAX)).map((a) => ({ creature: id, service: a.service, username: a.username, ...(a.note ? { note: a.note } : {}) }))),
         } }
       }
       case 'account-add': {
@@ -122,25 +144,27 @@ export function handleCentral(dir: string, living: () => Place[], c: Record<stri
         const { note, ...a } = checkAccount({ service: old.service, username: old.username, note: old.note, ...c.set, secret: c.set.secret || old.secret })
         alone(a, old.id)
         const was = names(old).filter((n) => !same(n, a)).map(({ service, username }) => ({ service, username }))
-        const done: Central = { id: old.id, ...a, ...(note ? { note } : {}) }
+        const done: Central = { id: old.id, ...a, ...(note ? { note } : {}), ...(old.given ? { given: old.given } : {}) }
         const next = was.length ? { ...done, was } : done
-        // before anything is changed: a creature that has it may use the new name for one of its own
+        // before anything is changed: one it was given to may use the new name for one of its own
         if (was.length) {
-          const taken = living().filter((p) => { try { const l = listOf(p); return l.some((e) => has(e, next)) && l.some((e) => isOwn(e) && same(e, a)) } catch { return false } }).map((p) => p.id)
-          if (taken.length) return no(409, 'a creature that has it made an account of the new name itself, so nothing was changed', taken, old)
+          const taken = living().filter((p) => { if (isGiven(old, p)) try { const l = listOf(p); return l.some((e) => isOwn(e) && same(e, a)) && !l.some((e) => !isOwn(e) && same(e, a)) } catch { /* said below */ } return false }).map((p) => p.id)
+          if (taken.length) return no(409, 'a creature it was given to made an account of the new name itself, so nothing was changed', taken, old)
         }
         // kept with its old names until everyone has the new one, so nobody is left with an account the list does not know
-        const put = (x: Central) => save(dir, all.map((y) => (y.id === x.id ? x : y)))
         put(next)
-        const missed = each('accounts-add', (l) => (l.some((e) => has(e, next)) ? withIt(l, next) : null))
-        if (missed.length) return no(500, 'it was changed, but not every creature\'s list could be read and written, so one may still have it as it was; save it again', missed, next)
+        const missed = each(next, 'accounts-add', (l) => withIt(l, next))
+        if (missed.length) return no(500, 'it was changed, but not for every creature it was given to; save it again', ids(missed), next)
         if (was.length) put(done)
         return { ok: true, account: about(next), wrote }
       }
       case 'account-remove': {
         const a = known()
-        const missed = each('accounts-remove', (l) => withoutIt(l, a))
-        if (missed.length) return no(500, 'it stays in the list, because it could not be taken from every creature', missed, a)
+        const missed = each(a, 'accounts-remove', (l) => withoutIt(l, a))
+        if (missed.length) {
+          put(to(a, a.given!.filter((g) => missed.some((p) => isGiven({ ...a, given: [g] }, p)))))
+          return no(500, 'it stays in the list, because it could not be taken from every creature it was given to', ids(missed), a)
+        }
         save(dir, all.filter((x) => x !== a))
         return { ok: true, account: about(a), wrote }
       }
@@ -149,7 +173,21 @@ export function handleCentral(dir: string, living: () => Place[], c: Record<stri
         if (typeof c.give !== 'boolean') throw new Refused(400, 'give must be true or false')
         const p = living().find((x) => x.id === creature)
         if (!p) throw new Refused(409, 'nobody lives here')
-        if (edit(p, (l) => (c.give ? withIt(l, a) : withoutIt(l, a)))) wrote.push({ creature, do: c.give ? 'accounts-add' : 'accounts-remove' })
+        const rest = (a.given ?? []).filter((g) => g.creature !== creature)
+        if (c.give) {
+          const l = listOf(p)
+          if (!isGiven(a, p) && l.some((e) => isOwn(e) && same(e, a))) throw new Refused(409, 'it has an account of that name that it made itself, so nothing was changed')
+          // before its file: a stop in between must not leave it with an account that nobody gave
+          put(to(a, [...rest, { creature, life: p.life! }]))
+          try { if (edit(p, (now) => withIt(now, a))) wrote.push({ creature, do: 'accounts-add' }) } catch (err) {
+            // it had it before, or may have it now: then it stays given
+            if (!isGiven(a, p) && !listOf(p).some((e) => has(e, a))) put(a)
+            throw err
+          }
+        } else if (isGiven(a, p)) {
+          if (edit(p, (now) => withoutIt(now, a))) wrote.push({ creature, do: 'accounts-remove' })
+          put(to(a, rest))
+        }
         return { ok: true, account: about(a), wrote }
       }
       default: throw new Refused(400, 'unknown command')

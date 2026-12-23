@@ -942,7 +942,7 @@ function makeSite(o: SiteOptions) {
     const r = await ask({ do: 'account-list' })
     if (!r.ok || !r.shared) return refusal(res, r)
     return json(res, 200, {
-      accounts: r.shared.accounts.map((a) => ({ id: a.id, service: a.service, username: a.username, note: a.note ?? '', who: a.who.map((w) => ({ ...withName(w.creature), ...(w.differs ? { differs: true } : {}) })) })),
+      accounts: r.shared.accounts.map((a) => ({ id: a.id, service: a.service, username: a.username, note: a.note ?? '', who: a.who.map((w) => ({ ...withName(w.creature), ...(w.differs ? { differs: true } : {}), ...(w.missing ? { missing: true } : {}) })), others: a.others.map(withName) })),
       creatures: r.shared.creatures.map((c) => ({ ...withName(c.creature), ...(c.unreadable ? { unreadable: true } : {}) })),
       own: r.shared.own.map((a) => ({ creature: withName(a.creature), service: a.service, username: a.username, note: a.note ?? '' })),
     })

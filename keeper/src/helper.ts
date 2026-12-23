@@ -33,7 +33,7 @@ export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: stri
   /** Which model it thinks with. Without it, none can be given here. */
   mind?: MindLink
   /** Whether an account is one from the list for all creatures: nobody has one of those from birth, or keeps it when dead. */
-  central?: () => (a: { service: string; username: string }) => boolean }
+  central?: () => (a: Account) => boolean }
 /** The saved models of this host, answered by the steward. */
 export type ModelCommand = { do: 'model-list' } | { do: 'model-add'; set: unknown } | { do: 'model-change'; id: string; set: unknown } | { do: 'model-remove'; id: string } | { do: 'model-test'; id: string }
   | { do: 'model-prices'; provider: string; modelId: string; id?: string; key?: string | null } | { do: 'model-spend' }
@@ -48,7 +48,7 @@ export type ClaudeCommand = { do: 'claude-status'; force?: boolean } | { do: 'cl
   | { do: 'claude-login' } | { do: 'claude-code'; loginId: unknown; code: unknown } | { do: 'claude-disconnect' }
 export type Result = { ok: boolean; error?: string; status?: number; waiting?: boolean; mind?: ThinksWith; model?: ModelEntry; models?: (ModelEntry & { usedBy: number[]; /** with money: the share of each, and when its life ends */ given?: { creature: number; limit?: Limit; lifeEnds?: number }[]; /** its money cannot be read: it can only be removed */ broken?: true })[]; listed?: Listed & { /** the list does not have it */ missing?: true; open?: true }; spend?: Spent; id?: string; lifeId?: number; creatureId?: number; claude?: ClaudeStatus; url?: string; loginId?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[]
   account?: { id: string; service: string; username: string }; /** whom it was not done for */ who?: number[]; /** whose accounts.json was written */ wrote?: { creature: number; do: 'accounts-add' | 'accounts-remove' }[]
-  shared?: { accounts: { id: string; service: string; username: string; note?: string; who: { creature: number; /** its file has another secret, note or name for it */ differs?: true }[] }[]
+  shared?: { accounts: { id: string; service: string; username: string; note?: string; who: { creature: number; /** its file has another secret, note or name for it */ differs?: true; /** its file has it no more */ missing?: true }[]; /** who has an entry of its name that was not given from here */ others: number[] }[]
     creatures: { creature: number; /** its accounts.json is no list */ unreadable?: true }[]; /** the ones they made themselves */ own: { creature: number; service: string; username: string; note?: string }[] }
   projects?: ProjectInfo[]; entries?: TreeEntry[]; data?: string; size?: number; missing?: boolean; tooBig?: boolean }
 
