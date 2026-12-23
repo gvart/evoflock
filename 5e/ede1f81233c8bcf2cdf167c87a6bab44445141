@@ -1,0 +1,71 @@
+README.md
+  s_4b96431d52a7fa::t_cb369606958b15 233-234
+compose.yaml
+  s_4b96431d52a7fa::t_58291dff0daecd 29
+deploy/container/observatory-entry.sh
+  s_4b96431d52a7fa::t_1bc3ef079e66c7 28-29
+deploy/upgrade-host.sh
+  s_4b96431d52a7fa::t_dbe876e4d24237 85-88
+docs/pi-setup.md
+  s_4b96431d52a7fa::t_a3938e06db6437 51,219-230
+docs/superpowers/specs/2026-12-23-central-accounts-design.md
+  s_4b96431d52a7fa::t_9dc81f839e4395 1-52
+keeper/public/accounts.js
+  s_4b96431d52a7fa::t_26f8dfad250480 1-189
+keeper/public/app.css
+  s_4b96431d52a7fa::t_895457bee25841 577,1632-1646
+keeper/public/app.js
+  s_4b96431d52a7fa::t_a856bafe004911 11,100-101,103,760
+keeper/public/index.html
+  s_4b96431d52a7fa::t_a2f19256c0c42c 464,636,665-666,671-686
+keeper/public/models.js
+  s_4b96431d52a7fa::t_1976139667b9d6 594
+keeper/public/settings.js
+  s_4b96431d52a7fa::t_8f5ad2774c6ed8 7,383-385,387,390-391,399,780-783
+keeper/src/accounts.ts
+  s_4b96431d52a7fa::t_0fca3c9c17b5ab 6,38-41
+keeper/src/central-accounts.ts
+  s_4b96431d52a7fa::t_ac4c225abc7a38 1-211
+keeper/src/helper.ts
+  s_4b96431d52a7fa::t_a388ccd4ac27fd 17,34-36,40-42,50-52,301
+keeper/src/lifecycle.ts
+  s_4b96431d52a7fa::t_27266ec0acf364 6,41-42,141-160,182-183,267-269
+keeper/src/local-web.ts
+  s_4b96431d52a7fa::t_13a297fa216703 5,11,17
+keeper/src/main-helper.ts
+  s_4b96431d52a7fa::t_4e517ac0bb62b4 16,133,204,222-223
+keeper/src/steward.ts
+  s_4b96431d52a7fa::t_dad40291b24e6f 11,18,38-39,82,289-306,312,314,352
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_e93b8da0bf915a 17,54,93-94,175,872,928-956,1328,1439,1520,1553-1555,1857-1859,1943
+keeper/test/accounts.spec.ts
+  s_4b96431d52a7fa::t_4a8fdf23144c8e 1-213
+keeper/test/central-accounts.test.ts
+  s_4b96431d52a7fa::t_0c75b5d09029e7 1-437
+keeper/test/deploy-units.test.ts
+  s_4b96431d52a7fa::t_53906e925cedb2 98-102
+keeper/test/fixtures/accounts-world.ts
+  s_4b96431d52a7fa::t_5716d640e4042f 1-50
+keeper/test/fixtures/minds.ts
+  s_4b96431d52a7fa::t_c63b3ee55b5f8f 12,27,47,49,70
+keeper/test/lifecycle.test.ts
+  s_4b96431d52a7fa::t_e8ea376aa4750f 91-113
+keeper/test/observatory.spec.ts
+  s_4b96431d52a7fa::t_a30a3303b2a213 88-91,98-100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "5eede1f81233c8bcf2cdf167c87a6bab44445141",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
