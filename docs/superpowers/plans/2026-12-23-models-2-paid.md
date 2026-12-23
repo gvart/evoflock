@@ -161,7 +161,7 @@ export function weekStart(now: number, zone: string): number    // Monday
 - `most` uses the highest of `input` and `write`, and the `over` rates once `inputTokens` passes `above`.
 - `sizes`: `largest` = `most(bytesPerToken × window, CAP)`, with 6 bytes per token, and 9 for the `responses` format, whose encrypted thoughts are longer (both measured in Task 1); `opening` = `most(80_000, CAP)`; `goodbye` = `most(1.05 × window + 4_000, FLOOR)`; `hold` = `most(80_000, FLOOR) + goodbye`.
 - 6, 9 and 80,000 were measured in Task 1 (the largest first call was 62,265 bytes). They only decide what the page suggests and when a wake may start; the limit itself never rests on them. A call whose bound is over the room is refused, however it came about.
-- One table, one row per call: `id, at, model, creature, reserved, cost`; `cost` is null while open. What a row counts for is `cost ?? reserved`. Journal mode DELETE, `synchronous=FULL`.
+- One table, one row per call: `id, at, model, creature, reserved, cost`; `cost` is null while open. What a row counts for is `cost ?? reserved`. Journal mode DELETE, `synchronous=EXTRA`.
 - `reserve` checks and inserts in one `BEGIN IMMEDIATE` with no `await` between. `busy` means it would fit once open calls settle; the relay then waits (Task 4).
 - A sum takes every row with `at >= start`, **with no upper bound**. A clock that goes back takes the start back with it, so earlier rows still count. Rows written while a clock ran ahead count until their time has passed.
 - After a change of zone, the day and the week count from the earlier of the old and the new start until the old one would have ended. The zone last used is kept in the file.
