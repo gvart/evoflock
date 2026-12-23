@@ -82,6 +82,10 @@ id keeper-relay >/dev/null 2>&1 \
   || useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin keeper-relay
 install -d -m 0750 -o root -g keeper-relay /etc/creature-models
 
+say "accounts for creatures"
+# Those set up once for all of them, with their secrets: written and read by the helper only.
+install -d -m 0700 -o root -g root /etc/creature-accounts
+
 say "test account"
 # Runs the test of a model, and can read none of ours.
 id keeper-probe >/dev/null 2>&1 \

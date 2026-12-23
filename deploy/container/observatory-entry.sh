@@ -25,6 +25,8 @@ install -d -m 0700 "$CREATURES_ENV_DIR"
 # the models and their keys, written by the helper: only root and the relay read them
 install -d -m 0750 -o root -g keeper-relay /etc/creature-models
 chgrp -R keeper-relay /etc/creature-models
+# the accounts set up once for all creatures, with their secrets: only the helper reads them
+install -d -m 0700 -o root -g root /etc/creature-accounts
 # the helper once ran in root's group here, and left files (the board's tokens) the keeper could not read
 find "$KEEPER_DATA" "$LIVES_DIR" -xdev -user root -group root -exec chgrp -h keeper {} +
 keeper() { runuser -u keeper -- "$@"; }
