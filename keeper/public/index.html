@@ -633,8 +633,8 @@
         <p id="acc-msg" class="small" role="status"></p>
         <form id="acc-form" class="acc-form card">
           <label>Service<input id="acc-service" placeholder="e.g. Mastodon" autocomplete="off" required maxlength="60"></label>
-          <label>Username<input id="acc-user" autocomplete="off" required maxlength="200"></label>
-          <label>Secret · shown only now<input id="acc-secret" type="password" autocomplete="off" required maxlength="4000"></label>
+          <label>Username<input id="acc-user" autocomplete="off" required maxlength="120"></label>
+          <label>Secret · shown only now<input id="acc-secret" type="password" autocomplete="off" required maxlength="8000"></label>
           <button class="btn" type="submit">Add</button>
         </form>
       </div>
@@ -652,6 +652,7 @@
         <h2 class="title-s sa-own-h">Accounts creatures made themselves</h2>
         <ul id="sa-own" class="sa-own"></ul>
         <p id="sa-own-empty" class="small t2" hidden>None yet.</p>
+        <p id="sa-own-more" class="small t2" hidden>Of each creature the first 50 are shown.</p>
       </div>
 
       <div id="sp-hosts" class="spanel" role="tabpanel" aria-labelledby="st-hosts" hidden>

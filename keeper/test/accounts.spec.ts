@@ -24,7 +24,7 @@ const button = (page: Page, name: string) => page.locator('#sp-shared').getByRol
 const label = (page: Page, name: string) => page.locator('#sa-new').getByLabel(name, { exact: true })
 const box = (page: Page, who: string, what: string) => page.getByRole('checkbox', { name: `${who} may use ${what}`, exact: true })
 
-for (const [size, viewport] of [['1440', { width: 1440, height: 900 }], ['390', { width: 390, height: 844 }]] as const) {
+for (const [size, viewport] of [['1440', { width: 1440, height: 900 }], ['375', { width: 375, height: 812 }]] as const) {
   test.describe(size, () => {
     test.use({ viewport })
 
@@ -40,9 +40,9 @@ for (const [size, viewport] of [['1440', { width: 1440, height: 900 }], ['390', 
         })
         // by the way a person takes there
         await open(page, x.base, 'settings/limits')
-        await (size === '390' ? page.locator('.st-link', { hasText: 'Accounts for all creatures' }) : page.getByRole('tab', { name: 'Accounts', exact: true })).click()
+        await (size === '375' ? page.locator('.st-link', { hasText: 'Accounts for all creatures' }) : page.getByRole('tab', { name: 'Accounts', exact: true })).click()
         await expect(page.locator('#sa-empty')).toBeVisible()
-        await expect(page.locator('#sa-own li')).toHaveText(['Forum moss · made by Moss'])
+        await expect(page.locator('#sa-own li')).toHaveText(['Moss: Forum moss'])
         await fits(page)
 
         await button(page, 'Add an account').click()
@@ -66,7 +66,7 @@ for (const [size, viewport] of [['1440', { width: 1440, height: 900 }], ['390', 
 
         // nobody has it by itself
         const mail = 'Mail robin@example.org'
-        await expect(page.locator('#sa-msg')).toContainText('Nobody has it yet')
+        await expect(page.locator('#sa-msg')).toContainText('given to nobody yet')
         await expect(page.locator('#sa-list b')).toHaveText(['Mail']) // the note is text
         for (const who of ['Wren', 'Moss']) await expect(box(page, who, mail)).not.toBeChecked()
         await expect(page.locator('#sa-list')).toContainText('can post in public with it, without asking you')
@@ -124,9 +124,71 @@ for (const [size, viewport] of [['1440', { width: 1440, height: 900 }], ['390', 
         await button(page, 'Save').click()
         await expect(box(page, 'Moss', mail)).toBeDisabled()
         await expect(page.locator('#sa-list')).toContainText('Moss: its list of accounts can’t be read')
+        // given to nobody, so its file is no matter here
+        await button(page, `Remove ${mail}`).click()
+        await expect(page.locator('#sa-new')).toContainText('It is given to nobody')
+        await expect(page.locator('#sa-new')).not.toContainText('Moss')
+        await button(page, 'Keep it').click()
         await fits(page)
         expect(errors).toEqual([])
       } finally { chmodSync(w.homes.get(2)!, 0o700); await x.close(); two.close() }
+    })
+
+    test('an entry the creature wrote itself is no tick, a file that cannot be read is named, and long names fit', async ({ page }) => {
+      test.setTimeout(180_000)
+      const w = accountsWorld(), { x, two } = await w.web()
+      try {
+        const long = 'w'.repeat(120), name = `Mail ${long}`
+        const id = await w.add({ service: 'Mail', username: long, secret: SECRET })
+        w.write(2, [{ service: 'Mail', username: long, secret: 'x', by: 'maker' }, { service: 'Forum', username: '\u202eedam', secret: 'x', by: 'self' }])
+        await open(page, x.base, 'settings/shared')
+        await expect(box(page, 'Moss', name)).not.toBeChecked()
+        await expect(page.locator('#sa-list')).toContainText('Moss: has an entry of this name that you did not give')
+        await expect(page.locator('#sa-own li').first().locator('b')).toHaveText('Moss')
+        await expect(page.locator('#sa-own bdi')).toHaveText('\u202eedam')
+        await fits(page)
+        await button(page, `Remove ${name}`).click()
+        await expect(page.locator('#sa-new')).toContainText('Moss has an entry of this name that you did not give. It stays.')
+        await fits(page)
+        await button(page, 'Keep it').click()
+
+        // while one box is saved nothing else can be begun
+        let go = () => {}
+        const held = new Promise<void>((r) => { go = r })
+        await page.route('**/creatures/2', async (r) => { await held; await r.continue() })
+        await box(page, 'Moss', name).click()
+        for (const b of ['Add an account', `Edit ${name}`, `Remove ${name}`]) await expect(button(page, b)).toBeDisabled()
+        go()
+        await expect(box(page, 'Moss', name)).toBeChecked()
+        for (const b of ['Add an account', `Edit ${name}`, `Remove ${name}`]) await expect(button(page, b)).toBeEnabled()
+        expect(w.read(2)[0].secret).toBe(SECRET)
+
+        // only what was changed is sent, and what was typed is gone with the page
+        await button(page, `Edit ${name}`).click()
+        await fits(page)
+        await label(page, 'Secret').fill('SENTINEL-typed')
+        await page.evaluate(() => { location.hash = '#/now' })
+        await expect(page.locator('#sa-new input')).toHaveCount(0)
+        await page.evaluate(() => { location.hash = '#/settings/shared' })
+        await button(page, `Edit ${name}`).click()
+        await label(page, 'Username').fill(long.slice(1))
+        await label(page, 'Username').fill(long)
+        await label(page, 'Secret').fill(SECRET)
+        const sent = page.waitForRequest((r) => r.method() === 'PATCH')
+        await button(page, 'Save').click()
+        expect((await sent).postDataJSON()).toEqual({ secret: SECRET })
+        await expect(page.locator('#sa-msg')).toHaveText('Saved. Moss has it as it is now.')
+
+        w.write(2, 'no list')
+        await page.reload()
+        await expect(box(page, 'Moss', name)).toBeChecked()
+        await button(page, `Remove ${name}`).click()
+        await expect(page.locator('#sa-new')).toContainText('The accounts of Moss can’t be read now')
+        await button(page, 'Remove it').click()
+        await expect(page.locator('#sa-new [role="alert"]')).toContainText('This is about Moss.')
+        expect(w.saved().map((a: { id: string }) => a.id)).toEqual([id])
+        await fits(page)
+      } finally { await x.close(); two.close() }
     })
   })
 }

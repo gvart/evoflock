@@ -16,6 +16,8 @@ const KINDS = [
   ['GitHub', 'As the secret, enter a personal access token, which git and programs need; the password only works on the website.'],
   ['Other', 'Enter the name of the service, and as the secret the password or key it wants.'],
 ]
+/** So many of one creature are sent. */
+const OWN_MAX = 50
 const FOR_IT = 'Use an account made for creatures, never your own.'
 const FORGETS = 'A creature does not forget a password it has seen. Change the password at the service too.'
 
@@ -23,7 +25,11 @@ const msg = (t, bad = false) => { $('sa-msg').textContent = t; $('sa-msg').class
 const failed = (r) => `${sentence(r.error ?? noAnswer)}${r.who?.length ? ` This is about ${list(r.who.map(userName))}.` : ''}`
 const titled = (a) => `${a.service} ${a.username}`
 
-export function initAccounts() { $('sa-add').addEventListener('click', () => form()) }
+export function initAccounts() {
+  $('sa-add').addEventListener('click', () => form())
+  // a secret that was typed does not wait in a page one has left
+  addEventListener('hashchange', () => { if (!/\/settings\/shared$/.test(location.hash)) close() })
+}
 
 /** A form or a question has the page to itself. After it the list is read again: it may have been half done. */
 function open(node) { msg(''); $('sa-new').replaceChildren(node); for (const id of ['sa-all', 'sa-add']) $(id).hidden = true; $('sa-new').hidden = false }
@@ -37,8 +43,11 @@ export async function showAccounts() {
   $('sa-empty').hidden = d.accounts.length > 0
   $('sa-list').replaceChildren(...d.accounts.map((a) => row(a, d.creatures)))
   $('sa-own-empty').hidden = d.own.length > 0
+  $('sa-own-more').hidden = !d.creatures.some((c) => d.own.filter((a) => a.creature.id === c.id).length >= OWN_MAX)
   $('sa-own').replaceChildren(...d.own.map((a) => {
-    const li = el('li', '', `${titled(a)} · made by ${userName(a.creature)}`)
+    // whose it is first, in our words: the rest is what a creature wrote
+    const li = el('li')
+    li.append(el('b', '', userName(a.creature)), el('span', '', `: ${a.service} `), el('bdi', '', a.username))
     if (a.note) li.append(el('small', 't2', a.note))
     return li
   }))
@@ -58,7 +67,7 @@ function row(a, creatures) {
   if (!creatures.length && !away.length) who.append(el('p', 'small', 'No creature lives here now.'))
   li.append(who)
   const acts = el('div', 'mo-acts')
-  for (const [word, fn] of [['Edit', () => form(a)], ['Remove', () => remove(a)]]) {
+  for (const [word, fn] of [['Edit', () => form(a)], ['Remove', () => remove(a, creatures)]]) {
     const b = btn('link-btn', word, fn)
     b.setAttribute('aria-label', `${word} ${titled(a)}`)
     acts.append(b)
@@ -72,17 +81,22 @@ function check(text, on, off) {
   l.append(i, el('span', '', text))
   return [l, i]
 }
-/** Ticked is what its own file says. */
+/** Ticked is whom it was given to. What its own file says is in words. */
 function box(a, c) {
   const name = userName(c), has = a.who.find((w) => w.id === c.id)
-  const [l, i] = check(name + (c.unreadable ? ': its list of accounts can’t be read, so nothing is written to it' : has?.differs ? ': what it has is not the same as here. Untick and tick this to write it again' : ''), !!has, !!c.unreadable)
+  const word = c.unreadable ? 'its list of accounts can’t be read, so nothing is written to it'
+    : has?.missing ? 'its file has it no more. Untick and tick this to write it again'
+    : has?.differs ? 'what is in its file is not the same as here. Untick and tick this to write it again'
+    : a.others.some((o) => o.id === c.id) ? 'has an entry of this name that you did not give. Ticking this replaces it' : ''
+  const [l, i] = check(name + (word && `: ${word}`), !!has, !!c.unreadable)
   i.setAttribute('aria-label', `${name} may use ${titled(a)}`)
   i.addEventListener('change', async () => {
     const give = i.checked
-    for (const x of $('sa-list').querySelectorAll('input')) x.disabled = true
+    for (const x of $('sp-shared').querySelectorAll('input, button')) x.disabled = true
     msg('')
     const r = await send('PUT', `${AT}/${a.id}/creatures/${c.id}`, { give })
     await showAccounts()
+    $('sa-add').disabled = false
     msg(!r.ok ? `Not changed for ${name}: ${failed(r)}` : give ? `${name} has ${titled(a)} from its next wake.` : `${titled(a)} is taken back from ${name}. ${FORGETS}`, !r.ok)
     back(`${name} may use ${titled(a)}`)
   })
@@ -101,7 +115,7 @@ function form(a) {
   const [sBox, service] = field('Service'), [uBox, user] = field('Username')
   const [pBox, secret] = field('Secret', 'password', a ? 'Leave this empty to keep the saved one.' : 'It is not shown again.')
   const [nBox, note] = field('Note', 'text', 'The creature can read it. Leave it empty if there is nothing to say.')
-  service.maxLength = 60; user.maxLength = 120; secret.maxLength = 4000; note.maxLength = 500
+  service.maxLength = 60; user.maxLength = 120; secret.maxLength = 8000; note.maxLength = 500 // as the helper takes them
   secret.autocomplete = 'new-password'
   const said = (k) => { help.textContent = [...KINDS.find(([x]) => x === k).slice(1), FOR_IT].join(' ') }
   const pick = () => { said(kind.value); service.value = kind.value === 'Other' ? '' : kind.value }
@@ -119,24 +133,29 @@ function form(a) {
     fail('')
     const set = { service: service.value.trim(), username: user.value.trim(), note: note.value.trim(), ...(secret.value ? { secret: secret.value } : {}) }
     if (!set.service || !set.username || (!a && !set.secret)) return fail('It needs a service, a username and a secret.')
+    // only what was changed here: another page may have changed the rest. Nothing at all writes it again to whom it was given
+    const changed = a ? Object.fromEntries(Object.entries(set).filter(([k, v]) => v !== (a[k] ?? ''))) : set
     ok.disabled = true
-    const r = await send(a ? 'PATCH' : 'POST', a ? `${AT}/${a.id}` : AT, set)
+    const r = await send(a ? 'PATCH' : 'POST', a ? `${AT}/${a.id}` : AT, changed)
     ok.disabled = false
     if (!r.ok) return fail(failed(r))
     await showAccounts()
-    msg(a ? `Saved. ${a.who.length ? `${list(a.who.map(userName))} ${a.who.length === 1 ? 'has' : 'have'} it as it is now.` : ''}` : `${titled(set)} is saved. Nobody has it yet: tick who may use it.`)
+    msg(a ? `Saved. ${a.who.length ? `${list(a.who.map(userName))} ${a.who.length === 1 ? 'has' : 'have'} it as it is now.` : ''}` : `${titled(set)} is saved. It is given to nobody yet: tick who may use it.`)
     back(`Edit ${titled(set)}`)
   })
   open(f)
   h.focus()
 }
 
-function remove(a) {
+function remove(a, creatures) {
   const q = el('div', 'restore')
   q.setAttribute('role', 'group')
   q.setAttribute('aria-label', `Remove ${titled(a)}?`)
   const who = list(a.who.map(userName))
-  q.append(el('h3', '', `Remove ${titled(a)}?`), el('p', '', a.who.length ? `It is taken from ${who} first. ${FORGETS}` : 'Nobody has it. The account itself stays at the service.'))
+  const closed = a.who.filter((w) => creatures.some((c) => c.id === w.id && c.unreadable)).map(userName)
+  q.append(el('h3', '', `Remove ${titled(a)}?`), el('p', '', a.who.length ? `It is taken from ${who} first. ${FORGETS}` : 'It is given to nobody. The account itself stays at the service.'))
+  if (closed.length) q.append(el('p', '', `The accounts of ${list(closed)} can’t be read now. Until they can, this one stays in the list.`))
+  if (a.others.length) q.append(el('p', '', `${list(a.others.map(userName))} ${a.others.length === 1 ? 'has' : 'have'} an entry of this name that you did not give. It stays.`))
   const bad = el('p', 'form-error'); bad.setAttribute('role', 'alert'); bad.hidden = true
   const acts = el('div', 'row-actions')
   const go = btn('btn btn-dan', 'Remove it', async () => {
