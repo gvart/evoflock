@@ -51,10 +51,11 @@ export function spentLines(m, who, now = Date.now()) {
   return [
     `Spent today ${usd($m.spentDay)} of ${usd($m.day)} · this week ${usd($m.spentWeek)} of ${usd($m.week)}`,
     $m.unsure ? `${usd($m.unsure)} of this is for answers that broke off; the real cost may be lower.` : '',
-    $m.usedUp ? `${usedUpWords($m.usedUp)}${least > 0 ? ` The ${usd(least)} that is left is too little to start with.` : ''}` : leftWords($m.left.day, $m.left.week),
+    $m.never ? '' : $m.usedUp ? `${usedUpWords($m.usedUp)}${tooLittle(least)}` : leftWords($m.left.day, $m.left.week),
     keptLine(m, who, now),
   ].filter(Boolean)
 }
+const tooLittle = (left) => (left > 0 ? ` The ${usd(left)} that is left is too little to start with.` : '')
 /** The money of a creature whose limit is money, else null. Where it has no share of its own, all creatures with this model
  *  spend from the same: then it is their sum that is shown, or more would seem to be left than there is. The lines say whose
  *  each amount is, and why less is left than the two amounts show. `stuck`: why it cannot think at all. */
@@ -78,6 +79,7 @@ export function moneyOf(mind, id = getScope() ?? 1, now = Date.now()) {
   const rest = (of, spent) => Math.max(0, Math.round(of * 100) - Math.round(spent * 100)) / 100
   const room = { day: rest(day.of, day.spent), week: rest(week.of, week.spent) }
   const left = { day: Math.min(room.day, m.money.left.day), week: Math.min(room.week, m.money.left.week) }
+  const least = Math.min(left.day, left.week)
   const usedUp = stuck ? null : own?.usedUp ?? m.money.usedUp
   // the amount that is said to be left, and whether it is what the model has, not what is left of its own share
   const k = usedUp ?? (left.week < left.day ? 'week' : 'day'), common = !own?.usedUp && m.money.left[k] < room[k]
@@ -87,8 +89,8 @@ export function moneyOf(mind, id = getScope() ?? 1, now = Date.now()) {
   return {
     share, model: m, known: true, stuck, usedUp, own: never === 'share' || (!stuck && !!own?.usedUp), frac: Math.min(1, day.spent / day.of), low: !!stuck || !!usedUp || left.day < day.of * 0.15 || left.week < week.of * 0.15,
     today: `${usd(day.spent)} of ${usd(day.of)}`,
-    lines: [`This week ${usd(week.spent)} of ${usd(week.of)}.`, whose, ...(stuck ? [stuck] : [usedUp ? usedUpWords(usedUp) : leftWords(left.day, left.week),
-      together ? `All creatures together have used ${usedUp ? 'it' : 'the rest'}.` : '', common ? keptLine(m, (u) => u.name ?? 'another creature', now) : ''])].filter(Boolean),
+    lines: [`This week ${usd(week.spent)} of ${usd(week.of)}.`, whose, ...(stuck ? [stuck] : [usedUp ? `${usedUpWords(usedUp)}${tooLittle(least)}` : leftWords(left.day, left.week),
+      together ? `All creatures together have used ${usedUp && !least ? 'it' : 'the rest'}.` : '', common ? keptLine(m, (u) => u.name ?? 'another creature', now) : ''])].filter(Boolean),
   }
 }
 /** "up to all of its model’s $2.00 a day and $10.00 a week", or "at most $1.50 a day" */
@@ -184,7 +186,9 @@ export function limitForm({ day, week }, largest, provider) {
   const u = unit('Both are in dollars. A day starts at midnight, a week on Monday.')
   const d = amount('A day', day, u.id), w = amount('A week', week, u.id)
   const p = PAID[provider], about = el('p')
-  const costs = (n) => { about.textContent = `All creatures with this model share this. It stops a little before the limit: one answer can cost up to ${usd(n)}, and we never start one that might not fit.` }
+  let was = null
+  // what was said of the old amount is not true of a new one
+  const costs = (n) => { if (n !== was) { d.fail(''); w.fail('') } was = n; about.textContent = `All creatures with this model share this. It stops a little before the limit: one answer can cost up to ${usd(n)}, and we never start one that might not fit.` }
   costs(largest)
   return {
     costs,

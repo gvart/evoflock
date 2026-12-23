@@ -272,6 +272,9 @@ const pricePage = (provider: string, modelId: string) => PRICE_PAGES[provider]?.
 /** For how long there is no money for a wake, as wake-now sees it. `free`: what is left, in dollars; open calls may still cost less. */
 const usedUp = (m: ModelEntry, free: (k: 'day' | 'week') => number | null) => (['week', 'day'] as const).find((k) => { const f = free(k); return f !== null && Math.round(f * 1e9) < sizesOf(m).opening }) ?? null
 
+/** A limit that holds not even the start of an answer: no new day helps. */
+const tooSmall = (m: ModelEntry, of: { day: number | null; week: number | null }) => SPANS.some((k) => of[k] !== null && nanoLimit(of[k]!) < sizesOf(m).opening)
+
 /** `left`: the limit less what was spent and what is held, so the three add up to it. `unsure`: the part of today's sum that is what broken answers can have cost at most. */
 function moneyView(m: ModelEntry, spent: Spent | null) {
   if (!m.money) return null
@@ -280,7 +283,7 @@ function moneyView(m: ModelEntry, spent: Spent | null) {
   const limit = { day, week }
   const left = (k: 'day' | 'week') => Math.max(0, Math.round(limit[k] * 100) - cents(s!.held[k]) - cents(s![k])) / 100
   return {
-    price, deepPrice, day, week, checkedAt, page: pricePage(m.provider, m.modelId), largest: up(usd(largestOf(m))), low: limitWarning(m), ...(confirm ? { confirm } : {}), ...(varies ? { varies } : {}),
+    price, deepPrice, day, week, checkedAt, page: pricePage(m.provider, m.modelId), largest: up(usd(largestOf(m))), low: limitWarning(m), ...(tooSmall(m, limit) ? { never: true } : {}), ...(confirm ? { confirm } : {}), ...(varies ? { varies } : {}),
     spentDay: s ? up(s.day) : null, spentWeek: s ? up(s.week) : null, held: s ? { day: up(s.held.day), week: up(s.held.week) } : null,
     left: s ? { day: left('day'), week: left('week') } : null, unsure: s ? up(s.broken) : null, usedUp: s ? usedUp(m, (k) => limit[k] - s[k] - s.held[k] + s.open) : null,
   }
@@ -290,10 +293,8 @@ function userView(m: ModelEntry, g: { limit?: Limit; lifeEnds?: number } | undef
   const l = limitOf(m, g ?? {}) as { day: number | null; week: number | null }
   const own = spent?.[m.id] ? spent[m.id]!.creatures[id] ?? { day: 0, week: 0 } : null
   const share = l.day === null && l.week === null ? null : { day: l.day, week: l.week }
-  // a limit that holds not even the start of an answer: no new day helps
-  const small = (of: { day: number | null; week: number | null }) => SPANS.some((k) => of[k] !== null && nanoLimit(of[k]!) < sizesOf(m).opening)
   return {
-    share, never: small(m.money!) ? 'model' : small(l) ? 'share' : null, low: SPANS.some((k) => l[k] !== null && nanoLimit(l[k]!) < largestOf(m)), spentDay: own && up(own.day), spentWeek: own && up(own.week),
+    share, never: tooSmall(m, m.money!) ? 'model' : tooSmall(m, l) ? 'share' : null, low: SPANS.some((k) => l[k] !== null && nanoLimit(l[k]!) < largestOf(m)), spentDay: own && up(own.day), spentWeek: own && up(own.week),
     usedUp: own && usedUp(m, (k) => (l[k] === null ? null : l[k]! - own[k])), ends: g?.lifeEnds ?? null,
   }
 }

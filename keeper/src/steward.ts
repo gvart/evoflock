@@ -160,8 +160,11 @@ export function makeSteward(o: StewardOptions) {
     if (!g || !m?.money) return null
     const trouble = moneyTrouble(m)
     if (trouble) return trouble
-    const all = (await readSpent(dir, o.models!.relayPort))[m.id] ?? { day: 0, week: 0, held: { day: 0, week: 0 }, open: 0, creatures: {} as Record<string, never> }
     const share = limitOf(m, g) as { day: number | null; week: number | null }
+    const small = (of: { day: number | null; week: number | null }) => (['day', 'week'] as const).some((k) => of[k] !== null && nanoLimit(of[k]!) < sizesOf(m).opening)
+    if (small(m.money)) return 'The limit of its model is too low to begin. Raise it.'
+    if (small(share)) return 'Its own limit is too low to begin. Raise it.'
+    const all = (await readSpent(dir, o.models!.relayPort))[m.id] ?? { day: 0, week: 0, held: { day: 0, week: 0 }, open: 0, creatures: {} as Record<string, never> }
     const own = all.creatures[id] ?? { day: 0, week: 0 }
     const { opening } = sizesOf(m)
     for (const [k, word] of [['week', 'for this week'], ['day', 'for today']] as const) {

@@ -86,6 +86,7 @@ function standing(m) {
   if (isClaude(m)) return { cls: '', word: '', why: '', no: null }
   if (m.broken) return { cls: 'is-bad', word: '⚠ Can’t be read', why: 'Its settings can’t be read. Remove it, and add it again.', no: 'Its settings can’t be read.' }
   if (m.money?.varies) return { cls: 'is-bad', word: '⚠ No fixed price', why: 'It has no fixed price any more, so its money cannot be counted and no creature can use it.', no: 'It has no fixed price, so its money cannot be counted.' }
+  if (m.money?.never) return { cls: 'is-bad', word: '⚠ Its limit is too low', why: 'Its limit is too low to begin. Raise it.', no: sentence(m.money.low) }
   if (m.money?.low) return { cls: 'is-bad', word: '⚠ Its limit is too low', why: `One answer from this model can cost up to ${usd(m.money.largest)}. Long answers may not fit, and it can’t be given to a new creature.`, no: sentence(m.money.low) }
   if (running.has(m.id)) return { cls: '', word: 'Testing…', why: 'This can take up to 4 minutes. You can leave this page and come back.', no: null }
   const t = m.test
@@ -193,6 +194,8 @@ function newPrices(m, box, fail) {
   let shown = null
   return {
     forget() { shown = null; box.replaceChildren() },
+    /** Whether one of the prices that were looked at is another one by now. */
+    moved: async () => !!shown && listMoved(m, shown.ids, shown.got),
     async read(set) {
       const want = m.money ? [['price', set.modelId], ['deepPrice', set.deepId]].filter(([, id]) => id) : []
       if (!want.length) { this.forget(); return {} }
@@ -203,7 +206,7 @@ function newPrices(m, box, fail) {
         const no = got.find((g) => g.error)
         if (no) { fail(sentence(no.error)); return null }
         if (got.some((g) => g.varies)) { fail('That model has no fixed price, so its money cannot be counted. Choose another one.'); return null }
-        shown = { key, form: priceForm(want.map(([, id], i) => forPrice(id, got[i]))) }
+        shown = { key, ids: want.map(([, id]) => id), got, form: priceForm(want.map(([, id], i) => forPrice(id, got[i]))) }
         box.replaceChildren(...shown.form.kids)
         fail(`Look at the price of ${list(want.map(([, id]) => id))}, then save again.`)
         box.scrollIntoView({ block: 'nearest' })
@@ -442,11 +445,13 @@ export function addModel(root, onDone, { onCancel = () => {}, counted = true } =
         s.busy(true)
         const more = await its.read(set)
         const r = more && await send('PATCH', `/api/models/${a.model.id}`, { ...set, ...more })
+        const moved = r?.ok && !!more.money && (r.money?.confirm ? ROSE : await its.moved() && MOVED)
         if (r && !r.ok) { const { priceMark } = a.model; if ((await readAgain(a.model)).priceMark !== priceMark) its.forget() }
         s.busy(false)
         if (s.left || !r) return
         if (!r.ok) return s.fail(`${sentence(r.error ?? noAnswer)}${/daily limit/.test(r.error ?? '') ? ' Take back what you changed here and save it, then raise its limit with “Limits” in the list.' : ''}`)
-        a.model = r
+        Object.assign(a.model, r)
+        if (moved) { its.forget(); return s.fail(`Saved. ${moved}`) } // read here: whoever comes next may not show it
       }
       close(); onDone(a.model)
     })
@@ -586,7 +591,7 @@ export { isClaude, shareWords, shareState }
 
 // ---- Settings › Models
 let models = null
-let panel = null // { id, node }: what is open under a model
+let panel = null // { id, node, fresh? }: what is open under a model
 let raising = null // the model whose limit someone came to raise, and for which time
 /** Opens the limits of a model in the list. `k`: 'day' or 'week', the one that is used up. */
 export function raiseLimit(id, k) { raising = { id, k }; const to = hrefFor('#/settings/models'); if (location.hash === to) showModels(); else location.hash = to }
@@ -618,6 +623,8 @@ export async function showModels() {
   models = got ?? models
   let connected = models[0]?.usedBy?.length > 0
   if (!connected) try { connected = (await getJson('/api/claude')).state === 'connected' } catch { /* not known */ }
+  const opened = models.find((m) => m.id === panel?.id)
+  if (opened) panel.fresh?.(opened)
   const n = models.filter((m) => (isClaude(m) ? connected : m.test && !standing(m).no)).length
   $('mo-sum').textContent = [`${count(n)} ${n === 1 ? 'model is' : 'models are'} ready.`, ...models.filter((m) => m.usedBy.length).map((m) => `${list(users(m))} ${m.usedBy.length === 1 ? 'thinks' : 'think'} with ${m.name}.`)].join(' ')
   const focus = $('mo-list').contains(document.activeElement) ? document.activeElement : null
@@ -668,12 +675,13 @@ function moneyLines(m) {
   const $m = m.money
   const [first, ...rest] = spentLines(m, userName)
   const out = [el('p', 'mo-spent', first), ...rest.map((t) => el('p', $m.usedUp && t.startsWith('Used up') ? 'small warn-t' : 'small t2', t))]
-  if ($m.usedUp) {
-    const b = btn('btn btn-s mo-raise', 'Raise the limit', () => limits(m, $m.usedUp))
+  if ($m.usedUp || $m.never) {
+    const b = btn('btn btn-s mo-raise', 'Raise the limit', () => limits(m, $m.usedUp ?? undefined))
     b.setAttribute('aria-label', `Raise the limit of ${m.name}`)
     out.push(b)
   }
-  for (const u of m.usedBy) if (u.low && u.share) out.push(el('p', 'small warn-t', `${userName(u)}’s share of ${limitWords(u.share)} is less than one answer can cost, ${usd($m.largest)}, so it may stop early.`))
+  for (const u of m.usedBy) if (u.never === 'share') out.push(el('p', 'small warn-t', `${userName(u)}’s share of ${limitWords(u.share)} is too low to begin. Raise it.`))
+    else if (u.low && u.share && !u.never) out.push(el('p', 'small warn-t', `${userName(u)}’s share of ${limitWords(u.share)} is less than one answer can cost, ${usd($m.largest)}, so it may stop early.`))
   if ($m.confirm) out.push(el('p', 'small warn-t', 'The price list changed. The higher price counts until you confirm it.'))
   const old = oldPrice(m)
   if (old) out.push(old)
@@ -719,6 +727,7 @@ function limits(m, k = 'day') {
     await showModels()
     if (!form.refused(no)) say(no)
   })
+  panel.fresh = (now) => { if (now.money) form.costs(now.money.largest) } // when the list is read again
   form.focus(k)
 }
 
@@ -774,6 +783,7 @@ async function countMoney(m, no = '') {
       await showModels()
       // changed in another tab: this price is not the one of the model it is now
       if (!m.money && both(m).join() !== priceFor.join()) return countMoney(m, no)
+      if (m.money) { closePanel(); msg('Its money is counted already.'); return backTo(m, 'Limits') }
       if (!lim.refused(no)) say(no)
     })
   })
@@ -824,6 +834,7 @@ function edit(m) {
     ok.disabled = true
     const more = await its.read(set)
     const r = more && await send('PATCH', `/api/models/${m.id}`, { ...set, ...more })
+    const moved = r?.ok && !!more.money && (r.money?.confirm ? ROSE : await its.moved() && MOVED)
     if (r && !r.ok) { const { priceMark } = m; if ((await readAgain(m)).priceMark !== priceMark) its.forget() }
     ok.disabled = false
     if (!r) return
@@ -834,7 +845,7 @@ function edit(m) {
     }
     closePanel()
     await showModels()
-    msg(`Saved.${m.usedBy.length && Object.keys(set).some((k) => k !== 'name') ? ` It counts from the next wake of ${list(users(m))}.` : ''}${more.money && r.money?.confirm ? ` ${ROSE}` : ''}`)
+    msg(`Saved.${m.usedBy.length && Object.keys(set).some((k) => k !== 'name') ? ` It counts from the next wake of ${list(users(m))}.` : ''}${moved ? ` ${moved}` : ''}`)
     backTo(m, 'Edit')
     if (!r.test && m.test && !costs(r)) runTest(r)
   })

@@ -1813,3 +1813,109 @@ test('prices are the ones of the account: asked for with its key, which never co
     expect(urls.join()).not.toContain('SENTINEL')
   } finally { await x.close() }
 })
+
+test('a limit too low even to begin: raising it is what helps, not the next day', async ({ page }) => {
+  const x = await paidWorld()
+  try {
+    await openPolling(page, x.w, 'settings/models')
+    const m = await paidOne(page)
+    await give(page, m.id)
+    x.m.listed.now = [{ id: 'z/plain', contextWindow: 128_000, price: { ...PRICE, input: 100, output: 200 } }]
+    await x.m.s.readPrices()
+    await page.clock.runFor(125_000)
+    const li = item(page, 'Paid')
+    await expect(li).toContainText('Its limit is too low to begin. Raise it.')
+    await expect(li).not.toContainText(/Used up|More at midnight|is left|may not fit/)
+    await expect(li.getByRole('button', { name: /^Raise the limit/ })).toBeVisible()
+    await go(page, '#/now')
+    await expect(page.locator('#alert-card')).toContainText('Its limit is too low to begin. Raise it.')
+    await expect(page.locator('#energy')).not.toContainText(/Used up|More at midnight/)
+    expect((await ask(page, 'POST', '/api/command', { do: 'wake-now' })).error).toBe('The limit of its model is too low to begin. Raise it.')
+  } finally { await x.close() }
+})
+
+test('a list that changes between looking and saving is told in Edit, and for a model for deep thinking', async ({ page }) => {
+  const x = await paidWorld()
+  const MOVED = 'The price list changed in the meantime. The price you entered counts: compare it again with “Price” in the list.'
+  const dear = (output: number) => { x.m.listed.now = OFFER.map((o) => (o.id === 'z/dear' ? { ...o, price: { ...PRICE, output } } : o)) }
+  try {
+    await open(page, x.w, 'settings/models')
+    await paidOne(page, { money: { price: PRICE, day: 20, week: 60 } })
+    await go(page, '#/settings/schedule'); await go(page, '#/settings/models')
+    dear(30)
+    await item(page, 'Paid').getByRole('button', { name: /^Edit/ }).click()
+    await label(page, 'Model').fill('z/dear'); await button(page, 'Save').click()
+    await expect(label(page, 'Writing')).toHaveValue('30.00')
+    dear(40)
+    await button(page, 'Save').click()
+    await expect(page.locator('#mo-msg')).toContainText(`Saved. ${MOVED}`)
+    // the same in the last step of adding one
+    await button(page, 'Add a model').click()
+    await toPrice(page)
+    await button(page, 'This price is right').click()
+    await label(page, 'A day').fill('20'); await label(page, 'A week').fill('60'); await button(page, 'Next').click()
+    const box = page.locator('#mo-new')
+    await box.locator('summary').first().click()
+    await label(page, 'Model for deep thinking').fill('z/dear'); await button(page, 'Save').click()
+    await expect(label(page, 'Writing')).toHaveValue('40.00')
+    dear(50)
+    await button(page, 'Save').click()
+    await expect(box).toContainText(`Saved. ${MOVED}`)
+    await button(page, 'Save').click()
+    await expect(page.locator('#mo-msg')).toHaveText('z/plain is saved.')
+    expect(x.entries().at(-1)!.money!.deepPrice!.output).toBe(40)
+  } finally { await x.close() }
+})
+
+test('a form for limits keeps up: an error of an old price goes, the largest answer is the one of now, and two tabs count once', async ({ page }) => {
+  const x = await paidWorld()
+  try {
+    await openPolling(page, x.w, 'settings/models')
+    await button(page, 'Add a model').click()
+    await toPrice(page)
+    await label(page, 'Writing').fill('30'); await button(page, 'This price is right').click()
+    const box = page.locator('#mo-new')
+    await label(page, 'A day').fill('0.5'); await button(page, 'Next').click()
+    await expect(box).toContainText('The daily limit must be at least that.')
+    await button(page, 'Back').click(); await label(page, 'Writing').fill('10'); await button(page, 'This price is right').click()
+    await expect(label(page, 'A day')).toHaveValue('0.5')
+    await expect(box).not.toContainText('The daily limit must be at least that.')
+    await button(page, 'Back').click()
+    for (let i = 0; i < 3; i++) await button(page, 'Back').click()
+    await button(page, 'Cancel').click()
+    // open while its price rises
+    await paidOne(page)
+    await page.clock.runFor(125_000)
+    const li = item(page, 'Paid')
+    await li.getByRole('button', { name: /^Limits/ }).click()
+    await expect(li).toContainText('one answer can cost up to $1.12')
+    await dearer(x)
+    await page.clock.runFor(125_000)
+    await expect(li).toContainText('one answer can cost up to $1.16')
+    await button(page, 'Cancel').click()
+    // another tab counted it first
+    const u = await saved(page, '', { name: 'Uncounted', provider: 'openrouter', modelId: 'z/plain', baseUrl: undefined, key: 'sk-or-SENTINEL-key-4321' })
+    await page.clock.runFor(125_000)
+    await item(page, 'Uncounted').getByRole('button', { name: /^Count its money/ }).click()
+    await button(page, 'This price is right').click()
+    await expect(label(page, 'A day')).toBeVisible()
+    await ask(page, 'PATCH', `/api/models/${u.id}`, { money: { price: { ...PRICE, output: 12 }, day: 3, week: 9 } })
+    await button(page, 'Save the limits').click()
+    await expect(page.locator('#mo-msg')).toHaveText('Its money is counted already.')
+    await expect(page.locator('.mo-panel')).toHaveCount(0)
+    expect(x.entries().at(-1)!.money!.day).toBe(3)
+  } finally { await x.close() }
+})
+
+test('Now says when what is left is too little to start with', async ({ page }) => {
+  const x = await paidWorld()
+  try {
+    await open(page, x.w, 'settings/models')
+    const m = await paidOne(page)
+    await give(page, m.id)
+    x.spent(m.id, 1.9)
+    await go(page, '#/now')
+    await page.reload()
+    await expect(page.locator('#energy')).toContainText('Used up for today. More at midnight. The $0.10 that is left is too little to start with.')
+  } finally { await x.close() }
+})
