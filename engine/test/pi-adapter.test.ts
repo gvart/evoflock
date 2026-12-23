@@ -119,8 +119,12 @@ test("an edit is told in every form the program takes it", () => {
   assert.deepEqual(called("edit", { path: "f", edits: "not json", ...e }), ab);
   assert.deepEqual(called("edit", { path: "f", edits: [e], oldText: "c", newText: "d" }), { file_path: "/a/f", old_string: "a\n\nc", new_string: "b\n\nd" });
   assert.deepEqual(called("edit", { path: "f", edits: [{ oldText: "a", newText: 5 }] }), { file_path: "/a/f", old_string: "a", new_string: "5" });
+  // one edit is taken with texts beside it only when it holds two texts itself
+  assert.deepEqual(called("edit", { path: "f", edits: { oldText: 1, newText: "x" }, ...e }), ab);
+  assert.deepEqual(called("edit", { path: "f", edits: JSON.stringify({ oldText: 1, newText: "x" }), ...e }), ab);
+  assert.deepEqual(called("edit", { path: "f", edits: { oldText: 1, newText: "x" } }), { file_path: "/a/f", old_string: "1", new_string: "x" });
   // what cannot be read is kept as it came
-  for (const edits of ["not json", [], ["x"], [{ oldText: "a" }], [e, { oldText: "a", newText: ["b"] }], 7]) {
+  for (const edits of ["not json", '{"oldText":1,"newText":"x"}', [], ["x"], [{ oldText: "a" }], [e, { oldText: "a", newText: ["b"] }], 7]) {
     assert.deepEqual(called("edit", { path: "f", edits }), { file_path: "/a/f", edits }, JSON.stringify(edits));
   }
 });

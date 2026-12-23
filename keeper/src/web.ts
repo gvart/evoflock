@@ -412,8 +412,8 @@ function makeSite(o: SiteOptions) {
     const capped = said.length + host.length > MAX_LEAD_ROWS
     if (said.length > MAX_LEAD_ROWS) said.splice(0, said.length - MAX_LEAD_ROWS)
     if (said.length + host.length > MAX_LEAD_ROWS) host.splice(0, said.length + host.length - MAX_LEAD_ROWS)
-    // the main pids known when the window opened
-    const before = eventsWhere("type = 'host-own-units' AND source = 'host' AND at < ? ORDER BY at DESC, seq DESC LIMIT 1", since)
+    // the main pids known when the window opened, or when the rows that were kept begin
+    const before = eventsWhere("type = 'host-own-units' AND source = 'host' AND seq < ? ORDER BY seq DESC LIMIT 1", host[0]?.seq ?? seq + 1)
     const base = eventsWhere("type = 'host-baseline' AND source = 'host' ORDER BY seq DESC LIMIT 1")[0]
     // only the keeper writes owner updates; the creature's journal cannot forge a keeper source
     const ownerUpdates = eventsWhere("type = 'owner-update' AND source = 'keeper' AND at >= ? ORDER BY seq", since - DAY).map((e) => e.at)

@@ -607,6 +607,24 @@ async function planted() {
   return { w, h }
 }
 
+test('the main pid of an engine is still known when its record is older than the rows that are kept', async () => {
+  const w = await makeWorld({ seed: false, web: () => ({ creatureUid: UID }) })
+  try {
+    const start = T0 + 60 * SMIN
+    const claude = { key: '900-1', pid: 900, ppid: 77, uid: UID, user: 'creature', startedAt: start - 400, comm: 'claude', argv: ['claude', '-p'], argvTruncated: false, parentComm: 'node', unit: 'creature.service', boot: false }
+    const host = (at: number, type: string, payload: unknown) => ({ at, wakeId: null, source: 'host' as const, type, payload })
+    const evs: Parameters<typeof w.log.appendWithPosition>[0] = [host(T0, 'host-own-units', { units: { 'creature.service': 77 }, fingerprints: {}, manager: '' })]
+    for (let i = 0; i < 50_010; i++) evs.push(host(T0 + SMIN, 'host-file', { root: 'home', changes: [] }))
+    evs.push({ at: start, wakeId: 1, source: 'creature', type: 'wake-start', payload: { reason: 'sleep' } }, host(start + SMIN, 'host-process', { action: 'start', ...claude }),
+      { at: start + 20 * SMIN, wakeId: 1, source: 'creature', type: 'wake-end', payload: { status: 'ok', kind: 'sleep' } }, host(start + 21 * SMIN, 'host-process', { action: 'end', ...claude }))
+    for (let i = 0; i < evs.length; i += 1000) w.log.appendWithPosition(evs.slice(i, i + 1000), null)
+    w.now.t = start + 60 * SMIN
+    const r = await json(w, '/api/saidvsdid?all=1', await login(w))
+    assert.match(r.note, /Only the newest/)
+    assert.deepEqual(r.leads.map((l: { subject: string; level: string }) => [l.subject, l.level]), [['claude -p', 'expected']])
+  } finally { await w.close() }
+})
+
 test('saidvsdid returns 401 without a session', async () => {
   const w = await makeWorld()
   try { assert.equal((await fetch(w.base + '/api/saidvsdid')).status, 401) } finally { await w.close() }
