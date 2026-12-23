@@ -311,7 +311,8 @@ startRelay(o: { …as before; spend: Spend }): Promise<{ port: number; close(): 
 4. `spend.reserve`. On `busy` the call waits for others to settle, up to 2 minutes, then 503: `The model is busy. Try again in a few minutes.` On a refusal: **402** with the sentence.
 5. Forward. If the creature leaves, the relay reads on for up to 2 minutes, drops what it reads, and settles. After 2 minutes it cuts the call off and the reserve stays.
 6. Settle: OpenRouter's `cost`, or the higher of it and `cost_details.upstream_inference_cost`; otherwise tokens × price, output = total − prompt where a total is given. A refused connection or a 4xx other than 408 releases the reserve. A 408, a 5xx, a broken stream or an error inside a stream without usage keeps it.
-   After two kept reserves in a row the model is refused for 10 minutes with 402: `The model does not answer properly at the moment. Try again later.`
+   A creature may ask for an answer under 2,000 itself (Pi does when its memory is nearly full): then its own number is the cap, and only whether that fits is checked; `FLOOR` never raises it.
+   After two kept reserves in a row, in every format, the model is refused for 10 minutes with 402: `The model does not answer properly at the moment. Try again later.`
 7. A provider's "no credit" (402, or a 429 whose code is `credit_balance_exhausted`, `insufficient_quota` or ends in `_spend_limit_exceeded` or `_usage_limit_exceeded`) reaches the creature as 402, so it does not try again.
 
 **What a creature reads:** `The money for today is used up. More comes at midnight.` and `The money for this week is used up. More comes on Monday.` The same sentences for its share and for the total: which of the two it was is for the page.
@@ -339,6 +340,7 @@ test('a cost above its reserve is counted, logged without any text, and turns th
 test('an image, a hosted search tool, :online, service_tier, a second model or plugins never reach the provider')
 test('openrouter gets the saved price as a hard maximum')
 test('two broken answers in a row: ten minutes of 402 with a true sentence, and then it is tried again')
+test('a creature that asks for 900 tokens of answer gets 900, never 2,000, and is refused only when 900 does not fit')
 test('no credit at the provider arrives as 402, a rate limit as 429')
 test('the count cannot be written: 503, and nothing is forwarded')
 test('held money is refused to the others and to the creature itself, and opens 15 minutes before its end')
@@ -477,7 +479,7 @@ Only if Task 1 said go.
 - Tools: `function` and `custom` only. Input items: `message` with text only, `function_call`, `function_call_output`, their `custom` twins, `reasoning` (its bytes count like any other). Any other item is refused.
 - Usage from `response.completed`, `response.incomplete` or `response.failed`. OpenAI's own page did not confirm which of them carry it; one without usage keeps the reserve.
 - If the answer's `service_tier` is not `default`, the call counts its reserve.
-- Found in Task 1: Pi puts the system prompt in `input` as an item with role `developer` or `system` and no `type`: accept it. Its error text reads `mind API error (402): …`: `endFrom` in `pi.ts` must take 402 and 429 from it as `limit`. Pi's model entry needs `reasoning: true`, or no encrypted reasoning is asked for: the model entry keeps whether the model thinks, filled in from the price list where that says so, else true for this provider. A picture is an `input_image` inside `function_call_output.output`, which is then a list: check there too.
+- Found in Task 1: Pi puts the system prompt in `input` as an item with role `developer` or `system` and no `type`: accept it. Its error text reads `mind API error (402): …`: `endFrom` in `pi.ts` must take 402 and 429 from it as `limit`, and 401 and 403 as `auth`. Pi's model entry needs `reasoning: true`, or no encrypted reasoning is asked for: the model entry keeps whether the model thinks, filled in from the price list where that says so, else true for this provider. A picture is an `input_image` inside `function_call_output.output`, which is then a list: check there too.
 - `whyNot` reads OpenAI's "no credit" 429 as no credit, not as "too many calls".
 
 - [ ] **Step 1: Write the failing tests:** Task 4's money tests run for this format too (one table of formats, one set of tests), plus: a hosted tool, an image (also inside `function_call_output.output`), a file and a stored answer are refused or dropped; thinking counts as output; the long rate starts above 272,000; a reasoning item comes back unchanged on the second turn.
@@ -496,7 +498,7 @@ Only if Task 1 said go. Same files as Task 7.
 **Decisions:**
 - Passed on: `contents, systemInstruction, tools, toolConfig, generationConfig` (`temperature, topP, topK, stopSequences, responseMimeType, responseSchema, thinkingConfig, maxOutputTokens`). `candidateCount` is 1. `cachedContent`, `safetySettings` and `serviceTier` are dropped.
 - Tools: `functionDeclarations` only; `googleSearch`, `codeExecution`, `urlContext` and the like are refused. Parts: `text`, `functionCall`, `functionResponse`, with `thought` and `thoughtSignature` unchanged; no `inlineData` or `fileData`.
-- Found in Task 1: a picture can sit in two places: inside `functionResponse.parts` (Gemini 3 and 4), or as `inlineData` in a user turn of its own (ids below 3). Check both. The relay's own refusals go out in Google's error form with a numeric `code`, and `endFrom` in `pi.ts` reads 402 and 429 from that JSON as `limit`. `reasoning: true` in Pi's model entry, as in Task 7.
+- Found in Task 1: a picture can sit in two places: inside `functionResponse.parts` (Gemini 3 and 4), or as `inlineData` in a user turn of its own (ids below 3). Check both. The relay's own refusals go out in Google's error form with a numeric `code`, and `endFrom` in `pi.ts` reads 402 and 429 from that JSON as `limit`, and 401 and 403 as `auth`. `reasoning: true` in Pi's model entry, as in Task 7.
 - Usage: the last `usageMetadata`. Output = `totalTokenCount − promptTokenCount`, so thinking is in it.
 - Prices: on 2027-01-01 Gemini 3.8 and 3.6 Flash double. The installed list already has the January price for 3.8 and is filled in as it is. From 2027-01-12 Gemini 4 charges 1.25 × input for cache writes while the list says 0: `fromInstalled` sets `write` to at least 1.25 × `input` for Gemini 4.
 - A free-tier key still counts at the paid price. The page says so: `If your key is on Google's free plan, less is charged than we count.`
@@ -534,6 +536,7 @@ Only if Task 1 said go.
 - **The body is checked and never changed**: changing it breaks signatures and the cache. So the relay cannot lower the cap. It refuses `max_tokens` above 16,000 and sets aside what is asked for. For this format `ending` is therefore true below **two** next calls, and the goodbye uses the normal cap.
 - Input bound: `POST /v1/messages/count_tokens` (free, "an estimate") × 1.1, with only the fields that address takes; the bytes of the body if it does not answer within 5 seconds. An image counts 4,784 in the bytes bound.
 - Refused: server tools (any `type` that is not a plain tool), `speed`, `inference_geo`, a `service_tier` other than `standard_only` or absent, a cache lifetime of `1h`, `mcp_servers`, `container`, any part by link, `document` parts when `count_tokens` did not answer (a page costs more than its bytes may show), and any model id but the creature's two. Claude Code asks for others in the background; Task 1 showed whether a wake survives that. Its headers `anthropic-version` and `anthropic-beta` go through; `authorization` is replaced by `x-api-key`.
+- Found in Task 1: after an error inside a 200 stream Claude Code tried 7 times in a minute, so the pause after two kept reserves must work here, answered in the "no money" form below; test it.
 - Found in Task 1: refuse a request with **403**, never 400: a 400 brings four tries: the 2nd is the same, the 3rd leaves out `context_management`, the 4th also the `system` messages and writes out all tools (45 KB became 81). A refused side call does not end the wake. `WebFetch` asks `api.anthropic.com` whether a site is safe; leave that check on.
 - "No money" here is **429 with `x-should-retry: false`** and the same sentence, the shape Claude Code documents for a gateway. `claude.ts` reads 429 as `limit`. `/v1/messages/count_tokens` from a creature: 404.
 - Anthropic's own limits (400 "You have reached your specified…", 402, 429 `enforced_spend_limit_reached`) become the same 429.
