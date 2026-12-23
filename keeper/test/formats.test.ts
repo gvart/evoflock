@@ -105,11 +105,11 @@ test('tools and the shape of the answer count as they are when a model is shown 
   assert.equal(c.bytes, c.send(16_000).length + indented(tools) + indented(response_format))
 })
 
-test('what a template may write as JSON counts with every sign outside of ASCII as \\uXXXX; plain text does not', () => {
-  const python = (v: unknown) => JSON.stringify(v).replace(/[^ -~]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
+test('what a template may write as JSON counts with every sign outside of ASCII, and < > & \' too, as \\uXXXX; plain text does not', () => {
+  const python = (v: unknown) => JSON.stringify(v).replace(/[^ -~]|[<>&']/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
   const more = (v: unknown) => python(v).length - Buffer.byteLength(JSON.stringify(v))
-  const words = 'Привіт, größer 🐦 ﷺ \u007f "x"\n'
-  assert.ok(more('Ж') === 4 && more('ü') === 4 && more('🐦') === 8)
+  const words = 'Привіт, größer 🐦 ﷺ \u007f "x"\n<a href=\'x\'>&</a>'
+  assert.ok(more('Ж') === 4 && more('ü') === 4 && more('🐦') === 8 && more('<') === 5)
   const tools = [{ type: 'function', function: { name: 'f', description: words, parameters: { type: 'object', properties: { [words]: { enum: [words] } } } } }]
   const response_format = { type: 'json_schema', json_schema: { name: 'x', schema: { description: words } } }
   const tool_calls = [{ id: '1', type: 'function', function: { name: 'f', arguments: JSON.stringify({ text: words.repeat(500) }) } }]
@@ -119,7 +119,26 @@ test('what a template may write as JSON counts with every sign outside of ASCII 
   assert.equal(over({}), 0, 'plain text')
   assert.equal(over({ tools }), indented(tools) + more(tools))
   assert.equal(over({ response_format }), indented(response_format) + more(response_format))
-  assert.equal(over({ messages: [...plain, { role: 'assistant', content: words, tool_calls }] }), more(tool_calls))
+  assert.equal(over({ messages: [...plain, { role: 'assistant', content: words, tool_calls }] }), more(tool_calls) + indented([{ ...tool_calls[0], function: { name: 'f', arguments: { text: 'x' } } }]))
+})
+
+test('arguments that are JSON count as they are when they are read and written again; others as they are', () => {
+  /** What a call takes more than the same one with these arguments as plain words. */
+  const more = (args: string) => {
+    const bytes = (s: string) => check({ model: 'a', messages: [...text(), { role: 'assistant', content: null, tool_calls: [{ id: '1', type: 'function', function: { name: 'f', arguments: s } }] }] })
+    const c = bytes(args), none = bytes('x')
+    return (c.bytes - c.send(16_000).length) - (none.bytes - none.send(16_000).length)
+  }
+  // three levels are around them
+  const inside = (v: unknown) => indented([[[v]]]) - indented([[[1]]])
+  for (const v of [{ a: 1, b: [1, 2, { c: 'x, y: [z' }], d: 'a "b", c: \\' }, [1, 1, 1, [], {}], 'a, b: c', 5]) assert.equal(more(JSON.stringify(v)), inside(v), JSON.stringify(v))
+  // up to 25 signs: -1.2345678901234567e-6 may become -0.0000012345678901234567
+  assert.equal(more('[1e15,-2.5E-3,1E+2,12345678901234567890,1.5,"1e15"]'), inside([1, 1, 1, 1, 1, 1]) + 25 - 4 + 25 - 7 + 25 - 4)
+  assert.equal(more('[NaN,-Infinity,1e15]'), inside([1, 1, 1]) + 21, 'Python reads these too')
+  for (const s of ['', 'a, b: 1e15', '{"a":1', '[1,1,1', '{a:1}']) assert.equal(more(s), 0, s)
+  const deep = (n: number) => check({ model: 'a', messages: [{ role: 'assistant', tool_calls: [{ id: '1', type: 'function', function: { name: 'f', arguments: JSON.stringify(nested(n)) } }] }] })
+  assert.ok(deep(61).bytes > 0)
+  assert.throws(() => deep(62), (e) => e instanceof Refused && e.status === 400 && /nested too deep/.test(e.message))
 })
 
 test('tools and the shape of the answer of a paid model are nested up to 64 levels', () => {

@@ -10,7 +10,7 @@ export class Refused extends Error {
 }
 
 /** A request that may go out. rest: all of it but the messages, the cap and the marks for the cache, as a hash; items: its
- *  messages. bytes: of the body with the longest cap, or of its plain form if that is longer, and what an indent and \uXXXX add. asked: the answer length the creature wants. send: the body with the relay's cap */
+ *  messages. bytes: of the body with the longest cap, or of its plain form if that is longer, and what it may grow by where a template writes JSON. asked: the answer length the creature wants. send: the body with the relay's cap */
 export type Checked = { bytes: number; rest: string; items: { hash: string; bytes: number }[]; asked: number | null; send(cap: number): Buffer }
 /** The model that was asked for, as the relay knows it. Throws for one that is not allowed. */
 export type Of = (model: unknown) => { money: boolean; provider: Provider; price: Price | null }
@@ -122,20 +122,40 @@ function size(s: string): number {
 }
 // no honest tool needs more: those of Pi and Claude Code have 9 and 10
 const MAX_DEEP = 64
-/** What a value takes more when it is written with an indent of 4 and a line for each value: some models are shown their
- *  tools and the shape of their answer so, and that is billed. deep: how many lists and objects it is in. */
-function indent(v: unknown, deep = 0): number {
-  if (typeof v !== 'object' || v === null) return 0
-  if (deep === MAX_DEEP) throw new Refused(400, `the tools or the response_format are nested too deep: up to ${MAX_DEEP} levels`)
-  const all = Object.values(v)
-  if (!all.length) return 0
-  // a line and its indent for each value and for the closing bracket, and a space after each name
-  return all.reduce((n: number, x) => n + indent(x, deep + 1), all.length * (4 * deep + (Array.isArray(v) ? 5 : 6)) + 4 * deep + 1)
+// the longest a number with an exponent gets when it is read and written again, as -0.0000012345678901234567
+const LONG_NUMBER = 25
+/** What a JSON text takes more when it is written with an indent of 4 and a line for each value, and its numbers without an
+ *  exponent: some models are shown their tools so, and that is billed. deep: how many lists and objects it is in. */
+function lines(s: string, deep = 0): number {
+  let n = 0
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]!
+    if (c === '"') { while (s[++i] !== '"') if (s[i] === '\\') i++ }
+    else if (c === '[' || c === '{') {
+      if (s[i + 1] === ']' || s[i + 1] === '}') { i++; continue }
+      if (deep === MAX_DEEP) throw new Refused(400, `the tools, the tool calls or the response_format are nested too deep: up to ${MAX_DEEP} levels`)
+      n += 1 + 4 * ++deep
+    } else if (c === ']' || c === '}') n += 1 + 4 * --deep
+    else if (c === ',') n += 1 + 4 * deep
+    else if (c === ':') n++
+    else if (c === '-' || (c >= '0' && c <= '9')) {
+      const from = i
+      while (/[\d.eE+-]/.test(s[i + 1] ?? '')) i++
+      if (/e/i.test(s.slice(from, i + 1))) n += Math.max(0, LONG_NUMBER - (i + 1 - from))
+    }
+  }
+  return n
 }
-/** What a JSON text takes more when every sign outside of ASCII is written as \uXXXX, as Python does by itself. */
+/** Whether a text is JSON, as Python reads it. */
+const isJson = (s: string) => { try { JSON.parse(s.replace(/-?(?:NaN|Infinity)/g, '0')); return true } catch { return false } }
+/** What a JSON text takes more when every sign outside of ASCII is written as \uXXXX, as Python does by itself, and those of HTML
+ *  too, as Jinja does. */
 function escapes(s: string): number {
   let n = 0
-  for (let i = 0; i < s.length; i++) n += s.charCodeAt(i) > 0x7e ? 6 : 1
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    n += c > 0x7e || c === 0x3c || c === 0x3e || c === 0x26 || c === 0x27 ? 6 : 1
+  }
   return n - Buffer.byteLength(s)
 }
 const hash = (s: string) => createHash('sha256').update(s).digest('base64')
@@ -198,8 +218,11 @@ function chatPaid(v: Record<string, unknown>, provider: Provider, price: Price):
     if (!Array.isArray(body.tools) || !body.tools.every((t) => isObj(t) && t.type === 'function' && isObj(t.function))) throw new Refused(400, FUNCTIONS)
     body.tools = body.tools.map((t) => ({ type: 'function', function: pick(t.function, ['name', 'description', 'parameters', 'strict']), ...mark(t) }))
   }
-  // what a template may write as JSON: these, and what the model called
-  const more = indent(body.tools) + indent(body.response_format) + escapes(written([body.tools, body.response_format, (body.messages as Record<string, unknown>[]).map((m) => m.tool_calls)]))
+  // what a template may write as JSON: these, and what the model called, whose arguments it may read first
+  const calls = (body.messages as { tool_calls?: { function: { arguments?: string } }[] }[]).flatMap((m) => m.tool_calls ? [m.tool_calls] : [])
+  let more = 0
+  for (const v of [body.tools, body.response_format, ...calls]) if (v !== undefined) { const s = written(v); more += lines(s) + escapes(s) }
+  for (const c of calls.flat()) if (typeof c.function.arguments === 'string' && isJson(c.function.arguments)) more += lines(c.function.arguments, 3)
   const choice = body.tool_choice
   if (isObj(choice) && choice.type === 'function' && isObj(choice.function)) body.tool_choice = { type: 'function', function: texts(choice.function, ['name']) }
   else if (choice !== undefined && choice !== null && typeof choice !== 'string') throw new Refused(400, 'only a function can be chosen as a tool')

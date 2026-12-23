@@ -303,7 +303,7 @@ test('tools that cost many times their bytes, as the model is shown them with an
   const w = await tillWorld(t, Array(16).fill((r: { body: any }) => ({ ...hi(usage(spaced(r.body.tools) + 100, 10)), hangMs: 100 })), { money: { day: 1.5 } })
   const tools = (deep: number, many: number) => { let v: unknown = Array(many).fill(1); for (let i = 0; i < deep; i++) v = [v]; return { tools: [{ type: 'function', function: { name: 'f', parameters: { enum: v } } }] } }
   const deep = await Promise.all(Array.from({ length: 8 }, () => w.call(tools(900, 1100))))
-  assert.deepEqual([...new Set(deep.map((r) => `${r.status} ${r.says}`))], ['400 the tools or the response_format are nested too deep: up to 64 levels'])
+  assert.deepEqual([...new Set(deep.map((r) => `${r.status} ${r.says}`))], ['400 the tools, the tool calls or the response_format are nested too deep: up to 64 levels'])
   await Promise.all(Array.from({ length: 8 }, () => w.call(tools(55, 13_500))))
   assert.ok(w.fake.billed() <= 1.5, `billed ${w.fake.billed()}`)
   assert.doesNotMatch(w.lines.join('\n'), /more than was set aside/)
