@@ -101,16 +101,24 @@ test('an update starts the relay in every mode; in containers it has one of its 
   assert.match(text('container', 'Observatory.Containerfile'), /useradd .*keeper-relay/)
 })
 
-test('the program for other models: one version, in one place, without running package scripts, on the host and in both images', () => {
+test('the program for other models: from one lockfile, with everything it pulls in, without package scripts, on the host and in both images', () => {
   const files = { host: text('upgrade-host.sh'), creature: text('container', 'Containerfile'), all: text('container', 'Observatory.Containerfile') }
+  const from = { host: '"$stage/deploy/container/pi/"{package,package-lock}.json "$new"', creature: 'COPY pi/ /opt/pi/', all: 'COPY deploy/container/pi/ /opt/pi/' }
   for (const [name, s] of Object.entries(files)) {
-    const line = s.split('\n').find((l) => l.includes('@earendil-works/pi-coding-agent@'))
-    assert.ok(line, name)
-    assert.match(line, /@earendil-works\/pi-coding-agent@1\.11\.0(?=[\s"]|$)/, name)
-    assert.match(line, /npm install .*--ignore-scripts/, name)
-    assert.match(line, name === 'host' ? /--prefix "\$new"/ : /--prefix \/opt\/pi /, name)
+    assert.ok(s.includes(from[name as keyof typeof from]), name)
+    assert.equal(s.split(`npm ci --prefix ${name === 'host' ? '"$new"' : '/opt/pi'} --ignore-scripts --omit=dev `).length, 2, name)
+    assert.doesNotMatch(s, /pi-coding-agent|npm (i|install|add) [^\n]*(\/opt\/pi|\$new)/, `${name}: nothing beside the lockfile says what is installed`)
     assert.match(s, /chmod -R a\+rX/, name)
   }
+  const [pkg, lock] = ['package.json', 'package-lock.json'].map((f) => JSON.parse(text('container', 'pi', f)))
+  assert.deepEqual(pkg.dependencies, { '@earendil-works/pi-coding-agent': '1.11.0' })
+  assert.deepEqual(lock.packages[''].dependencies, pkg.dependencies)
+  assert.equal(lock.packages['node_modules/@earendil-works/pi-coding-agent'].version, '1.11.0')
+  for (const [at, p] of Object.entries<{ integrity?: string; resolved?: string }>(lock.packages)) {
+    if (at) assert.ok(/^sha512-/.test(p.integrity ?? '') && p.resolved?.startsWith('https://registry.npmjs.org/'), at)
+  }
+  // an image with an old lockfile in it is built again
+  assert.match(files.host, /^sum=\$\(cat "\$stage\/deploy\/container\/Containerfile" "\$stage\/deploy\/container\/pi\/"\* \| sha256sum \| cut -c1-16\)$/m)
   assert.equal(PI_BIN, '/opt/pi/node_modules/.bin/pi')
   assert.doesNotMatch(text('systemd', 'creature.service'), /PI_BIN/, 'only a creature with such a model has it, in its env file')
 })
@@ -206,15 +214,22 @@ test('a failed download of the program is said and does not stop the upgrade; it
   assert.match(bad.stderr, /could not be downloaded/)
   assert.match(bad.stdout, /missing: .+/)
   assert.deepEqual(readdirSync(join(bad.root, 'opt')), [], 'no half of it is left')
-  const npm = 'echo "$@" >> "$ROOT/npm.log"; p="$3/node_modules/@earendil-works/pi-coding-agent"; umask 077; mkdir -p "$p" "$3/node_modules/.bin"; echo \'{"version":"1.11.0"}\' > "$p/package.json"; echo > "$3/node_modules/.bin/pi"; chmod 700 "$3/node_modules/.bin/pi"'
+  const npm = 'echo "$@" >> "$ROOT/npm.log"; umask 077; mkdir -p "$3/node_modules/.bin"; echo > "$3/node_modules/.bin/pi"; chmod 700 "$3/node_modules/.bin/pi"'
   for (let i = 0; i < 2; i++) {
     const ok = section(name, { npm }, bad.root)
     assert.equal(ok.status, 0, ok.stderr)
     assert.match(ok.stdout, /missing: $/m)
   }
-  assert.equal(readFileSync(join(bad.root, 'npm.log'), 'utf8').trim().split('\n').length, 1)
+  const runs = () => readFileSync(join(bad.root, 'npm.log'), 'utf8').trim().split('\n').length
+  assert.equal(runs(), 1)
   assert.deepEqual(readdirSync(join(bad.root, 'opt')), ['pi'])
   for (const p of ['', 'node_modules/.bin/pi']) assert.equal(statSync(join(bad.root, 'opt', 'pi', p)).mode & 0o055, 0o055, 'everyone can read and run it')
+  // installed from another lockfile: only what it pulls in changed
+  const lock = join(bad.root, 'opt', 'pi', 'package-lock.json')
+  assert.equal(readFileSync(lock, 'utf8'), text('container', 'pi', 'package-lock.json'))
+  writeFileSync(lock, '{}')
+  assert.equal(section(name, { npm }, bad.root).status, 0)
+  assert.deepEqual([runs(), readFileSync(lock, 'utf8') === text('container', 'pi', 'package-lock.json')], [2, true])
 })
 
 test('the program is replaced without a moment to lose it: an old one stays until the new one is in place, and left-overs go', () => {
@@ -222,7 +237,7 @@ test('the program is replaced without a moment to lose it: an old one stays unti
   const opt = join(root, 'opt')
   const old = (dir: string) => { mkdirSync(join(opt, dir, 'node_modules', '.bin'), { recursive: true }); writeFileSync(join(opt, dir, 'old'), '') }
   const name = 'program for other models'
-  const npm = 'p="$3/node_modules/@earendil-works/pi-coding-agent"; mkdir -p "$p" "$3/node_modules/.bin"; echo \'{"version":"1.11.0"}\' > "$p/package.json"; echo > "$3/node_modules/.bin/pi"; chmod 755 "$3/node_modules/.bin/pi"'
+  const npm = 'mkdir -p "$3/node_modules/.bin"; echo > "$3/node_modules/.bin/pi"; chmod 755 "$3/node_modules/.bin/pi"'
   // stopped in the middle of a download, and in the middle of the swap
   old('pi.abc123'); old('pi.old')
   const failed = section(name, { npm: 'exit 1' }, root)
