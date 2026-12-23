@@ -22,6 +22,7 @@ test('each kind is told by its bytes, measured, and kept without its metadata', 
 
 test('anything else, or anything too big, is refused', () => {
   assert.throws(() => cleanImage(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')), /PNG, JPEG, GIF or WebP/)
+  assert.throws(() => cleanImage(Buffer.from('# Face Page')), { message: 'an image must be PNG, JPEG, GIF or WebP, and this file is not. A post needs no picture: leave image out to post without one' })
   assert.throws(() => cleanImage(Buffer.from('GIF89a')), /PNG, JPEG, GIF or WebP|broken/)
   assert.throws(() => cleanImage(Buffer.concat([png(), Buffer.alloc(MAX_IMAGE)])), /5 MB/)
   assert.throws(() => cleanImage(png().subarray(0, 30)), /broken/)

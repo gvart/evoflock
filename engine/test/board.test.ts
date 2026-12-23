@@ -95,6 +95,21 @@ test("the board tools read threads and posts, show images as images, and post wi
   } finally { await fb.close(); }
 });
 
+test("a folder or a missing file given as a picture is named as that, and a picture may be left out", async () => {
+  const fb = await fakeBoard();
+  try {
+    const { client, home } = await tools(boardFrom({ BOARD_URL: fb.url, BOARD_TOKEN: "tok" }));
+    fs.mkdirSync(path.join(home, "src", "face"), { recursive: true });
+    for (const [name, args] of [["board_start", { title: "t" }], ["board_reply", { thread: 1 }]] as const) {
+      const folder = await client.callTool({ name, arguments: { ...args, text: "x", image: "src/face/" } }) as any;
+      assert.deepEqual([folder.isError, folder.content[0].text], [true, "src/face/ is a folder, not a picture. A post needs no picture: leave image out to post without one."]);
+      const missing = await client.callTool({ name, arguments: { ...args, text: "x", image: "nothere.png" } }) as any;
+      assert.deepEqual([missing.isError, missing.content[0].text], [true, "there is no file nothere.png. A post needs no picture: leave image out to post without one."]);
+    }
+    assert.deepEqual(fb.seen, [], "nothing was posted");
+  } finally { await fb.close(); }
+});
+
 test("each wake hears what is new on the board, and nothing when it cannot be reached", async () => {
   const fb = await fakeBoard();
   try {

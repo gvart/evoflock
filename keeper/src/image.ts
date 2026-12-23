@@ -13,7 +13,7 @@ export function cleanImage(b: Buffer): CleanImage {
   if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return cleanJpeg(b)
   if (b.length >= 13 && /^GIF8[79]a$/.test(b.subarray(0, 6).toString('latin1'))) return cleanGif(b)
   if (b.length >= 12 && b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP') return cleanWebp(b)
-  throw new Error(`an image must be ${KINDS}`)
+  throw new Error(`an image must be ${KINDS}, and this file is not. A post needs no picture: leave image out to post without one`)
 }
 
 const PNG_DROP = new Set(['tEXt', 'zTXt', 'iTXt', 'tIME', 'eXIf'])

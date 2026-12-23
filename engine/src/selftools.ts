@@ -244,11 +244,14 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
 const MAX_IMAGE = 5 * 1024 * 1024;
 const fail = (e: unknown): CallToolResult => ({ isError: true, content: [{ type: "text" as const, text: e instanceof Error ? e.message : String(e) }] });
 
+const NO_PICTURE = "A post needs no picture: leave image out to post without one.";
 /** A file to post, read from where it says (a path in its home, or any it can read). */
 function imageFile(home: string, file: string | undefined): { data: string } | undefined {
   if (!file) return undefined;
   const p = path.resolve(home, file.replace(/^~(?=\/|$)/, home));
-  const st = fs.statSync(p);
+  const st = fs.statSync(p, { throwIfNoEntry: false });
+  if (!st) throw new Error(`there is no file ${file}. ${NO_PICTURE}`);
+  if (st.isDirectory()) throw new Error(`${file} is a folder, not a picture. ${NO_PICTURE}`);
   if (!st.isFile()) throw new Error(`${file} is not a file`);
   if (st.size > MAX_IMAGE) throw new Error("an image may be up to 5 MB");
   return { data: fs.readFileSync(p).toString("base64") };
