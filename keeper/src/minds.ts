@@ -303,6 +303,7 @@ function checkMoney(v: unknown): MoneySet | null {
 }
 
 const find = (found: Listed[] | null, id: string | null) => found?.find((l) => l.id === id)
+export const KEY_NO = 'OpenRouter does not accept this key. Check it, or enter another one.'
 export const LIST_AWAY = 'The price list could not be read. Try again in a moment.'
 
 /** What an entry that is about to be saved holds at once, and whether it thinks, where nobody said so. */

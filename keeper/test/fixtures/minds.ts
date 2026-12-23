@@ -35,8 +35,8 @@ export function mindWorld(o: { alive?: boolean; login?: boolean; relayPort?: num
   const services: string[] = []
   const broken = { stop: false, start: false }
   const program = { there: true }
-  /** what the price lists say now */
-  const listed: { now: Listed[] | Error; asked: [string, string[]][] } = { now: [], asked: [] }
+  /** what the price lists say now, also by the key they are read with */
+  const listed: { now: Listed[] | Error | ((key: string | null) => Listed[] | Error); asked: [string, string[], string | null][] } = { now: [], asked: [] }
   const one: HelperEnv = {
     dataDir: e.dataDir, backupDir: e.backupDir, creatureHome: e.creatureHome, isEnabled: () => true, clock: e.clock, owner: e.owner,
     service: (a) => { services.push(a); if (broken[a]) throw new Error(`systemctl ${a} failed`); l.setRunning(a === 'start') },
@@ -44,7 +44,7 @@ export function mindWorld(o: { alive?: boolean; login?: boolean; relayPort?: num
     mind: { dir: models, creature: 1, url: 'http://127.0.0.1:8091/v1', readEnv: () => readSecret(envFile), writeEnv: (s) => writeSecret(envFile, s), ready: () => program.there },
   }
   const s = makeSteward({ roots: c.roots, host: c.host, one, clock: e.clock, owner: () => e.owner, models: { dir: models, relayPort: o.relayPort ?? 8091,
-    lists: async (provider, ids) => { listed.asked.push([provider, ids]); if (listed.now instanceof Error) throw listed.now; return listed.now.filter((m) => ids.includes(m.id)) },
+    lists: async (provider, ids, key) => { listed.asked.push([provider, ids, key]); const now = typeof listed.now === 'function' ? listed.now(key) : listed.now; if (now instanceof Error) throw now; return now.filter((m) => ids.includes(m.id)) },
     ...(o.test ? { test: o.test } : {}) } })
   const mindOf = (id: number) => { const t = read(join(id === 1 ? e.dataDir : pathsOf(c.roots, id).data, 'control', 'mind.json')); return t ? JSON.parse(t) : null }
   const wake = (kind = 'wake') => {

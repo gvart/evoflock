@@ -14,6 +14,7 @@ import { checkMind } from '../../engine/src/mind.ts'
 import { BASE, byToken, givenTo, keyOf, keyReader, limitOf, moneyTrouble, priceMark, readDesk, readModels, saveModel, type Money } from '../src/models.ts'
 import { limitWarning, relist } from '../src/minds.ts'
 import * as helper from '../src/helper.ts'
+import { KeyRefused } from '../src/look.ts'
 
 const KEY = 'sk-or-SENTINEL-key-4321'
 const FORBIDDEN = /owner|keeper|observ|monitor|watch|recorder|sensor|mirror|seen/i
@@ -491,7 +492,7 @@ test('the prices are read again: OpenRouter\'s each time, the installed ones at 
   w.listed.now = at(twice)
   await w.s.readPrices()
   const now = () => readModels(w.models).map((m) => m.money?.price)
-  assert.deepEqual([w.listed.asked, now()], [[['openrouter', ['z/plain']]], [twice, PRICE, undefined, undefined]])
+  assert.deepEqual([w.listed.asked, now()], [[['openrouter', ['z/plain'], KEY]], [twice, PRICE, undefined, undefined]])
   assert.deepEqual([a, o].map((x) => readModels(w.models).find((m) => m.id === x!.id)!.money!.confirm), [true, undefined])
   await w.s.readPrices(true)
   assert.deepEqual(now(), [twice, twice, undefined, undefined])
@@ -653,4 +654,76 @@ test('no command answers with a key, the word of desk.json or a creature\'s toke
     const secrets = [KEY, readDesk(w.models).ask, givenTo(w.models, 1)!.token]
     for (const s of secrets) assert.equal(JSON.stringify(said).includes(s), false)
   } finally { await f.close() }
+})
+
+const OTHER = 'sk-or-SENTINEL-other-8765'
+test('the list is read with the key that was typed, else with the saved one; only OpenRouter gets it', async () => {
+  const w = mindWorld()
+  w.listed.now = at(PRICE)
+  const keys = async (c: object) => { w.listed.asked.length = 0; const r = await w.s.handle(c); assert.equal(r.ok, true, r.error); return w.listed.asked.map((a) => a[2]) }
+  const money = { price: PRICE, day: 2, week: 10 }
+  const add = (over: object) => ({ do: 'model-add', set: { name: 'Paid', provider: 'openrouter', modelId: 'z/plain', money, ...over } })
+  assert.deepEqual(await keys(add({ key: ` ${KEY} ` })), [KEY])
+  const [m] = readModels(w.models)
+  assert.deepEqual(await keys(add({})), [null])
+  assert.deepEqual(await keys(add({ provider: 'openai', key: KEY })), [null])
+  const openai = readModels(w.models).at(-1)!
+  const change = (set: object) => ({ do: 'model-change', id: m!.id, set })
+  assert.deepEqual(await keys(change({ money: { day: 3 } })), [KEY])
+  assert.deepEqual(await keys(change({ key: OTHER, money: { day: 2.5 } })), [OTHER])
+  assert.deepEqual(await keys(change({ money: { day: 2 } })), [OTHER])
+  const prices = (over: object) => ({ do: 'model-prices', provider: 'openrouter', modelId: 'z/plain', ...over })
+  assert.deepEqual(await keys(prices({})), [null])
+  assert.deepEqual(await keys(prices({ key: KEY })), [KEY])
+  assert.deepEqual(await keys(prices({ id: m!.id })), [OTHER])
+  assert.deepEqual(await keys(prices({ id: m!.id, key: KEY })), [KEY])
+  assert.deepEqual(await keys(prices({ id: openai.id })), [null], 'the key of another provider')
+  assert.deepEqual(await keys(prices({ provider: 'openai', key: KEY })), [null])
+  assert.equal((await w.s.handle(prices({ key: 'a b' }))).status, 400)
+  assert.deepEqual(await keys(change({ key: null, money: { day: 1.5 } })), [null])
+})
+
+test('a refused key is said at the step that needs the list; a lower limit is still taken', async (t) => {
+  const w = mindWorld()
+  const { model: m } = await w.addPaid()
+  const said: string[] = []
+  t.mock.method(console, 'error', (...a: unknown[]) => { said.push(a.join(' ')) })
+  w.listed.now = new KeyRefused('the server did not accept this key')
+  const no = [400, 'OpenRouter does not accept this key. Check it, or enter another one.']
+  const change = (set: object) => w.s.handle(fresh(w.models, m!.id, set))
+  assert.deepEqual(says(await w.addPaid()), no)
+  assert.deepEqual(says(await w.addPaid({ money: null })), no)
+  assert.deepEqual(says(await w.s.handle({ do: 'model-prices', provider: 'openrouter', modelId: 'z/plain', key: KEY })), no)
+  assert.deepEqual(says(await change({ key: OTHER, money: { day: 1.5 } })), no)
+  assert.deepEqual(says(await change({ money: { day: 3 } })), no)
+  assert.deepEqual(readModels(w.models), [m])
+  assert.equal((await change({ money: { day: 1.5 } })).model!.money!.day, 1.5)
+  assert.equal(await w.s.readPrices(), false)
+  assert.doesNotMatch(said.join(), /SENTINEL/)
+})
+
+test('each saved model gets the prices of its own key; one refused key leaves the others their prices', async () => {
+  const w = mindWorld()
+  w.listed.now = at(PRICE)
+  for (const key of [KEY, OTHER, KEY]) assert.equal((await w.addPaid({ key })).ok, true)
+  w.listed.asked.length = 0
+  w.listed.now = (key) => at(key === OTHER ? twice : PRICE)
+  const now = () => readModels(w.models).map((m) => m.money!.price)
+  assert.equal(await w.s.readPrices(), true)
+  assert.deepEqual([w.listed.asked, now()], [[['openrouter', ['z/plain'], KEY], ['openrouter', ['z/plain'], OTHER]], [PRICE, twice, PRICE]])
+  w.listed.now = (key) => (key === KEY ? new KeyRefused('no') : at({ ...twice, output: 30 }))
+  assert.equal(await w.s.readPrices(), false)
+  assert.deepEqual(now(), [PRICE, { ...twice, output: 30 }, PRICE])
+})
+
+test('after a test the list is read with the key of the model', async (t) => {
+  const f = await startFakeOpenai(good)
+  const w = mindWorld({ relayPort: Number(new URL(f.url).port), test: () => ({ bin: fakePi() }) })
+  t.after(() => f.close())
+  const { model: m } = await w.addPaid()
+  w.listed.asked.length = 0
+  w.listed.now = new KeyRefused('no')
+  t.mock.method(console, 'error', () => {})
+  assert.equal((await w.s.handle({ do: 'model-test', id: m!.id })).ok, true)
+  assert.deepEqual(w.listed.asked.map((a) => a[2]), [KEY])
 })
