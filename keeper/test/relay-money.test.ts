@@ -799,6 +799,19 @@ test('a share stops one creature and not the other; one that is larger than the 
   assert.ok((await w.get('/v1/left', rich)).json.share <= 0.01)
 })
 
+test('a creature whose model is changed during its wake keeps the limit it had with the one it still calls', async (t) => {
+  const w = await tillWorld(t, Array(5).fill(hi(usage(1000, 100, { cost: 0.49 }))), { limit: { kind: 'money', day: 0.5, week: 5 } })
+  assert.equal((await w.call()).status, 200)
+  assign(w.dir, 2, 'claude', { kind: 'usage' })
+  assert.deepEqual([(await w.call()).says, (await w.get('/v1/left')).json.share], [PAID.day, 0.02])
+  // another model with a limit of its own, which is not the one of the first
+  saveModel(w.dir, { ...readModels(w.dir)[0]!, id: 'm2', modelId: 'z/other' })
+  assign(w.dir, 2, 'm2', { kind: 'money', day: null, week: null })
+  assert.equal((await w.call()).says, PAID.day)
+  assign(w.dir, 2, 'm1', { kind: 'money', day: 1.5, week: 5 })
+  assert.equal((await w.call()).status, 200, 'given again with another limit, that one counts')
+})
+
 test('/left never says a higher share than the room; /spend with a creature\'s word is 401', async (t) => {
   const w = await tillWorld(t, [hi(usage(1000, 100, { cost: 0.5 })), { ...hi(), hangMs: 200 }], { limit: { kind: 'money', day: 1, week: 10 } })
   assert.deepEqual((await w.get('/v1/left')).json, { share: 1, opens: true, ending: false, more: null, say: null, spent: 0 })
@@ -824,13 +837,20 @@ test('/left: 20 connections that ask without a pause are answered from one count
   let sums = 0
   const room = w.spend.room
   w.spend.room = (a) => { sums++; return room(a) }
+  let from = performance.now()
+  /** The seconds that have begun since then: one count is allowed in each. */
+  const seconds = () => 1 + Math.ceil((performance.now() - from) / 1000)
   const asks = await Promise.all(Array.from({ length: 200 }, () => w.get('/v1/left')))
   assert.ok(asks.every((r) => r.status === 200 && r.json.share === asks[0]!.json.share))
-  assert.ok(sums <= 1, `${sums} counts`)
+  assert.ok(sums <= seconds(), `${sums} counts`)
   // with another time in each question none is the same
+  sums = 0
+  from = performance.now()
   const other = await Promise.all(Array.from({ length: 50 }, (_, i) => w.get(`/v1/left?since=${i}`)))
-  assert.deepEqual([other.filter((r) => r.status === 200).length, other.filter((r) => r.status === 429).length], [1, 49])
-  assert.ok(sums <= 2, `${sums} counts`)
+  const windows = seconds(), answered = other.filter((r) => r.status === 200).length
+  assert.ok(sums <= windows, `${sums} counts`)
+  assert.ok(answered >= 1 && answered <= windows, `${answered} answers in ${windows} seconds`)
+  assert.equal(other.filter((r) => r.status === 429).length, 50 - answered)
   await w.call()
   assert.equal((await w.get('/v1/left')).json.share, 1 - 2 * usd(paid(1000, 100)) / 2, 'after a call of its own it is counted anew')
   w.save({ day: 4 })

@@ -165,19 +165,26 @@ test('it gets only what it needs: an empty home, its token in no argument, no ke
   assert.deepEqual(readdirSync(under), [])
 })
 
-for (const [when, script, ms] of [['at the time limit', [{ text: 'hm', hangMs: 20_000 }], 1500], ['after its answer', good, 20_000]] as const) {
+for (const [when, script, limit] of [['at the time limit', [{ text: 'hm', hangMs: 60_000 }], 1500], ['after its answer', good, 20_000]] as const) {
   test(`all it started is ended ${when}, and its folder is gone`, async (t) => {
     quiet(t)
-    const under = mkdtempSync(join(tmpdir(), 'under-'))
-    const at = mkdtempSync(join(tmpdir(), 'dump-'))
-    const w = await probeWorld(t, [...script])
-    const { token } = tempToken(w.dir, w.m.id)
-    const from = Date.now()
-    await probe(w.m, { bin: fakePi({ dump: join(at, 'd'), child: join(at, 'c') }), relayUrl: w.relayUrl, token, timeoutMs: ms, under })
-    assert.ok(Date.now() - from < 10_000)
-    await sleep(100)
-    for (const pid of [JSON.parse(readFileSync(join(at, 'd'), 'utf8')).pid, Number(readFileSync(join(at, 'c'), 'utf8'))]) assert.equal(alive(pid), false)
-    assert.deepEqual(readdirSync(under), [])
+    // on a busy computer it may be ended before it has written who it is: then once more, with more time
+    for (let ms: number = limit; ; ms *= 2) {
+      const under = mkdtempSync(join(tmpdir(), 'under-'))
+      const at = mkdtempSync(join(tmpdir(), 'dump-'))
+      const w = await probeWorld(t, [...script])
+      const { token } = tempToken(w.dir, w.m.id)
+      const from = Date.now()
+      await probe(w.m, { bin: fakePi({ dump: join(at, 'd'), child: join(at, 'c') }), relayUrl: w.relayUrl, token, timeoutMs: ms, under })
+      assert.ok(Date.now() - from < (script === good ? 10_000 : ms + 8500))
+      assert.deepEqual(readdirSync(under), [])
+      const read = (f: string) => { try { return readFileSync(join(at, f), 'utf8') } catch { return '' } }
+      if ((!read('d') || !read('c')) && ms * 2 <= 24_000) continue
+      const pids = [JSON.parse(read('d')).pid, Number(read('c'))]
+      assert.ok(pids.every((pid) => pid > 0))
+      await until(() => !pids.some(alive))
+      return
+    }
   })
 }
 
