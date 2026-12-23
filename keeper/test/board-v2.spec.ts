@@ -1,6 +1,6 @@
 // Board v2 in the observatory: sort and filters kept in the address, nested threads with scores and voters, boards
 // and who belongs, unread dots, the nursery's Boards choice, Story's projects with a file browser, and the Limits layout.
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, webkit, type Page } from '@playwright/test'
 import { makeWorld, PASSWORD, T0, type World } from './fixtures/seed.ts'
 import { society } from './fixtures/society-mock.ts'
 import { alive } from './fixtures/life-mock.ts'
@@ -235,6 +235,70 @@ test('boards: the page keeps up by itself, and leaves a half made board and a qu
     await page.locator('#sb-name').focus()
     await page.clock.runFor(16_000)
     await expect(quiet).toContainText('3 members')
+  } finally { await w.close() }
+})
+
+test('boards: in WebKit, where a click gives a button no focus, a question left is taken back, and two clicks still close', async () => {
+  const w = await makeWorld({ settings: true })
+  const browser = await webkit.launch()
+  try {
+    const page = await browser.newPage({ viewport: WIDE })
+    await page.clock.install()
+    const { v } = await three(page)
+    await open(page, w, 'society/boards')
+    const quiet = page.locator('[data-board="2"].sb-card'), close = quiet.locator('#sb-close-2')
+    await close.click()
+    await expect(close).toHaveText('Close it for good?')
+    await page.locator('#sb-sum').click()
+    // at once, before the words have changed back: this click only asks again
+    await close.click()
+    expect(v.access).toEqual([])
+    await page.clock.runFor(1000)
+    await expect(close).toHaveText('Close it for good?')
+    await page.locator('#sb-sum').click()
+    await page.clock.runFor(1000)
+    await expect(close).toHaveText('Close board')
+    v.boards[1]!.members = [1]
+    await page.clock.runFor(16_000)
+    await expect(quiet).toContainText('1 member')
+    await close.click(); await close.click()
+    await expect.poll(() => v.access).toEqual([{ closed: 2 }])
+  } finally { await browser.close(); await w.close() }
+})
+
+test('boards: keeping up does not move the page, and an answer asked for before a change is not shown after it', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await page.clock.install()
+    const { v } = await three(page)
+    await page.setViewportSize({ width: 375, height: 700 })
+    await open(page, w, 'society/boards')
+    const quiet = page.locator('[data-board="2"].sb-card'), wren = quiet.locator('input[data-creature="1"]')
+    await page.locator('[data-board="1"].sb-card input').first().focus()
+    await page.evaluate(() => scrollTo(0, 99_999))
+    const at = await page.evaluate(() => scrollY)
+    v.boards[1]!.members = [1, 2, 3]
+    await page.clock.runFor(16_000)
+    await expect(quiet).toContainText('3 members')
+    expect(Math.abs(await page.evaluate(() => scrollY) - at)).toBeLessThan(60)
+    // the page asks; before it hears, the person takes Wren off
+    let hold: (() => void) | null = null
+    await page.route('**/api/boards', async (r) => {
+      if (hold || r.request().method() !== 'GET') return r.fallback()
+      const old = { boards: v.boards.map((b) => ({ ...b, closed: false, members: b.members.map((id) => ({ creatureId: id, name: null })) })) }
+      await new Promise<void>((go) => { hold = go })
+      return r.fulfill({ json: old })
+    })
+    await page.clock.runFor(16_000)
+    await expect.poll(() => !!hold).toBe(true)
+    await wren.uncheck()
+    await expect(quiet).toContainText('2 members')
+    const late = page.waitForResponse('**/api/boards')
+    hold!()
+    await (await late).finished()
+    await page.waitForTimeout(300)
+    await expect(quiet).toContainText('2 members')
+    await expect(wren).not.toBeChecked()
   } finally { await w.close() }
 })
 
