@@ -225,7 +225,7 @@ systemctl restart "${enable[@]}"
 say "done"
 scale=$(node -e 'try { console.log(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).utilizationScale ?? "") } catch { console.log("") }' /var/lib/creature/config.json)
 if [[ $scale != 1 && $scale != 100 ]]; then
-  echo "WARNING: utilizationScale is not set in /var/lib/creature/config.json. Birth is blocked until it is (docs/pi-setup.md step 6)."
+  echo "NOTE: utilizationScale is not set in /var/lib/creature/config.json. Until it is, a creature with a Claude login cannot tell how much of your plan is used (docs/pi-setup.md step 6). Creatures with other models do not need it."
 fi
 [[ -x /opt/pi/node_modules/.bin/pi ]] || echo "WARNING: the program for models other than Claude could not be downloaded. Run this again to get it; everything else works."
 cat <<EOF

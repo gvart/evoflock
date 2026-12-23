@@ -1,6 +1,6 @@
 // A limit in money: what a creature may spend, and the fields for a price, for the limits of a model and for a creature's share.
 // The server is the judge of every amount; here they are only shown and read. An amount that is not known is said to be so, never $0.
-import { el, getScope, getZone, dayKey, dayLong, DAY, MIN } from './util.js'
+import { el, getScope, getZone, dayKey, dayLong, midnight, DAY, MIN } from './util.js'
 
 /** Who sells models whose money is counted here: one row each, and the page with the price of a model in web.ts. */
 export const PAID = {
@@ -17,6 +17,11 @@ export const limitWords = ({ day, week }) => [day === null ? '' : `${usd(day)} a
 export const list = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`)
 const restarts = (k) => (k === 'day' ? 'More at midnight.' : 'More on Monday.')
 export const usedUpWords = (k) => `Used up for ${k === 'day' ? 'today' : 'this week'}. ${restarts(k)}`
+/** When there is more: the next midnight, or that of the next Monday. In the middle of the day it falls into, so a day of 23 or 25 hours does not matter. */
+export function moreAt(k, t) {
+  const days = k === 'day' ? 1 : 7 - (new Date(`${dayKey(t)}T00:00Z`).getUTCDay() + 6) % 7
+  return midnight(midnight(t) + days * DAY + DAY / 2)
+}
 const leftWords = (day, week) => (week < day ? `${usd(week)} is left, all that remains of this week.` : `${usd(day)} is left today.`)
 
 export function away(text, href) {
@@ -46,17 +51,20 @@ export function spentLines(m, who, now = Date.now()) {
   return [
     `Spent today ${usd($m.spentDay)} of ${usd($m.day)} · this week ${usd($m.spentWeek)} of ${usd($m.week)}`,
     $m.unsure ? `${usd($m.unsure)} of this is for answers that broke off; the real cost may be lower.` : '',
-    $m.usedUp ? `${usedUpWords($m.usedUp)}${least > 0 ? ` The ${usd(least)} that is left is too little to start with.` : ''}` : leftWords($m.left.day, $m.left.week),
+    $m.never ? '' : $m.usedUp ? `${usedUpWords($m.usedUp)}${tooLittle(least)}` : leftWords($m.left.day, $m.left.week),
     keptLine(m, who, now),
   ].filter(Boolean)
 }
+const tooLittle = (left) => (left > 0 ? ` The ${usd(left)} that is left is too little to start with.` : '')
 /** The money of a creature whose limit is money, else null. Where it has no share of its own, all creatures with this model
  *  spend from the same: then it is their sum that is shown, or more would seem to be left than there is. The lines say whose
  *  each amount is, and why less is left than the two amounts show. `stuck`: why it cannot think at all. */
 export function moneyOf(mind, id = getScope() ?? 1, now = Date.now()) {
   const m = mind?.entry
-  const stuck = m?.broken ? 'The settings of its model can’t be read, so it can’t think. Give it another model.' : m?.money?.varies ? 'Its model has no fixed price any more, so it can’t think. Give it another model.' : ''
-  const unknown = { known: false, stuck, usedUp: null, low: !!stuck, frac: 0, today: 'not known right now', lines: stuck ? [stuck] : [] }
+  const never = m?.usedBy?.find((u) => u.id === id)?.never
+  const stuck = m?.broken ? 'The settings of its model can’t be read, so it can’t think. Give it another model.' : m?.money?.varies ? 'Its model has no fixed price any more, so it can’t think. Give it another model.'
+    : never === 'model' ? 'Its limit is too low to begin. Raise it.' : never ? 'Its own limit is too low to begin. Raise it.' : ''
+  const unknown = { known: false, stuck, own: never === 'share', usedUp: null, low: !!stuck, frac: 0, today: 'not known right now', lines: stuck ? [stuck] : [] }
   if (!m?.money) {
     if (mind?.limit?.kind !== 'money' || mind.waiting) return null
     const { day, week } = mind.limit
@@ -71,6 +79,7 @@ export function moneyOf(mind, id = getScope() ?? 1, now = Date.now()) {
   const rest = (of, spent) => Math.max(0, Math.round(of * 100) - Math.round(spent * 100)) / 100
   const room = { day: rest(day.of, day.spent), week: rest(week.of, week.spent) }
   const left = { day: Math.min(room.day, m.money.left.day), week: Math.min(room.week, m.money.left.week) }
+  const least = Math.min(left.day, left.week)
   const usedUp = stuck ? null : own?.usedUp ?? m.money.usedUp
   // the amount that is said to be left, and whether it is what the model has, not what is left of its own share
   const k = usedUp ?? (left.week < left.day ? 'week' : 'day'), common = !own?.usedUp && m.money.left[k] < room[k]
@@ -78,10 +87,10 @@ export function moneyOf(mind, id = getScope() ?? 1, now = Date.now()) {
   const whose = has('day') ? (has('week') ? 'This is its own share.' : 'Today is its own share; the week is for all creatures with this model.')
     : has('week') ? 'The week is its own share; today is for all creatures with this model.' : 'All creatures with this model share this.'
   return {
-    share, model: m, known: true, stuck, usedUp, own: !!own?.usedUp, frac: Math.min(1, day.spent / day.of), low: !!stuck || !!usedUp || left.day < day.of * 0.15 || left.week < week.of * 0.15,
+    share, model: m, known: true, stuck, usedUp, own: never === 'share' || (!stuck && !!own?.usedUp), frac: Math.min(1, day.spent / day.of), low: !!stuck || !!usedUp || left.day < day.of * 0.15 || left.week < week.of * 0.15,
     today: `${usd(day.spent)} of ${usd(day.of)}`,
-    lines: [`This week ${usd(week.spent)} of ${usd(week.of)}.`, whose, ...(stuck ? [stuck] : [usedUp ? usedUpWords(usedUp) : leftWords(left.day, left.week),
-      together ? `All creatures together have used ${usedUp ? 'it' : 'the rest'}.` : '', common ? keptLine(m, (u) => u.name ?? 'another creature', now) : ''])].filter(Boolean),
+    lines: [`This week ${usd(week.spent)} of ${usd(week.of)}.`, whose, ...(stuck ? [stuck] : [usedUp ? `${usedUpWords(usedUp)}${tooLittle(least)}` : leftWords(left.day, left.week),
+      together ? `All creatures together have used ${usedUp && !least ? 'it' : 'the rest'}.` : '', common ? keptLine(m, (u) => u.name ?? 'another creature', now) : ''])].filter(Boolean),
   }
 }
 /** "up to all of its model’s $2.00 a day and $10.00 a week", or "at most $1.50 a day" */
@@ -157,12 +166,13 @@ function priceFields(price, page) {
     },
   }
 }
-/** Prices to look at, each with the page to compare it with. `known`: what is filled in, where something is. */
+/** Prices to look at, each with the page to compare it with. `missing`: the list of the account does not have it; `open`: the list is the one for everyone. */
 export function priceForm(items) {
-  const parts = items.map(({ id, price, page, saved }) => {
+  const parts = items.map(({ id, price, page, saved, seller, missing, open }) => {
     const f = priceFields(price, page)
     const link = page ? away('the provider’s page', page) : null
-    const lead = !link ? ['Enter the price from the page of the service.'] : price ? [saved ? 'This price counts now. Please compare it with ' : 'We filled this in from a list. Please compare it with ', link] : ['We don’t know the price of this model. Please copy it from ', link]
+    const lead = !link ? ['Enter the price from the page of the service.'] : price && open ? ['The list for your key could not be read, so this price is from the list for everyone. Yours may be higher. Please compare it with ', link]
+      : price ? [saved ? 'This price counts now. Please compare it with ' : 'We filled this in from a list. Please compare it with ', link] : [missing && !open ? `Your ${seller} account can’t use this model, or its price is not known. Please copy it from ` : 'We don’t know the price of this model. Please copy it from ', link]
     return { f, kids: [...(items.length > 1 ? [el('h3', 'mo-of', id)] : []), para('', ...lead), ...f.kids] }
   })
   return { kids: parts.flatMap((p) => p.kids), read: () => { const all = parts.map((p) => p.f.read()); return all.includes(null) ? null : all } }
@@ -176,7 +186,9 @@ export function limitForm({ day, week }, largest, provider) {
   const u = unit('Both are in dollars. A day starts at midnight, a week on Monday.')
   const d = amount('A day', day, u.id), w = amount('A week', week, u.id)
   const p = PAID[provider], about = el('p')
-  const costs = (n) => { about.textContent = `All creatures with this model share this. It stops a little before the limit: one answer can cost up to ${usd(n)}, and we never start one that might not fit.` }
+  let was = null
+  // what was said of the old amount is not true of a new one
+  const costs = (n) => { if (n !== was) { d.fail(''); w.fail('') } was = n; about.textContent = `All creatures with this model share this. It stops a little before the limit: one answer can cost up to ${usd(n)}, and we never start one that might not fit.` }
   costs(largest)
   return {
     costs,

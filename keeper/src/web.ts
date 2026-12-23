@@ -3,7 +3,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createServer as createHttpsServer } from 'node:https'
 import type { TLSSocket } from 'node:tls'
 import { fingerprint } from './tls.ts'
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
+import { gzipSync } from 'node:zlib'
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { Federation } from './federation.ts'
@@ -14,10 +15,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { toEvent, type EventLog, type Event, type Row as EventRow } from './log.ts'
 import { dur, findLeads, relate, saidFrom, spansFrom, type Lead } from './saidvsdid.ts'
 import type { ClaudeCommand, Command, ModelCommand, Result, Spent } from './helper.ts'
-import { checkKey, checkUrl, limitWarning, windowWarning } from './minds.ts'
+import { checkKey, checkUrl, KEY_NO, limitWarning, windowWarning } from './minds.ts'
 import { CLAUDE, isPaid, BASE, largestOf, limitOf, nanoLimit, priceMark, sizesOf, cleanPrice, type Limit, type ModelEntry } from './models.ts'
 import { usd } from './money.ts'
-import { look } from './look.ts'
+import { KeyRefused, look } from './look.ts'
 import { readPlain } from './creature-fs.ts'
 import { threadOf, whyEnded } from './thread.ts'
 import { PROVIDERS, type ClaudeStatus } from './claude-auth.ts'
@@ -89,7 +90,7 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
   /** which creature this site is, when it is one of many */
   siteId?: number
 }
-export type Web = { server: Server; port: number; close(): Promise<void> }
+export type Web = { server: Server; port: number; /** reads every creature's log ahead of the first page, one at a time */ warm(): void; close(): Promise<void> }
 const LONG_KINDS = new Set<Lead['kind']>(['process', 'unit', 'timer', 'cron', 'port'])
 export type Alert = { kind: 'chain' | 'tampered' | 'login' | 'pause-undone' | 'gap' | 'sensors' | 'mirror' | 'unmentioned'; at: number | null; text: string }
 /** How loud an alert is on Now: danger needs the owner, warn is worth a look. Security alerts cannot be put away. */
@@ -131,6 +132,7 @@ const FULL_VERIFY_EVERY_MS = DAY
 const LEAD_CAP = 300
 const MAX_LEAD_ROWS = 50_000
 const LEAD_CACHE_MS = 30_000
+const LEAD_CACHE_MAX_MS = 5 * MIN
 const LOOKBACK = 7 * DAY
 const GAP_MS = 5 * MIN
 const SENSORS_STALE_MS = 5 * MIN
@@ -186,7 +188,10 @@ const FILES: Record<string, [string, string]> = {
 
 const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : {})
 
-/** Alert and pause state, folded once over every event, so a request never rescans the log. */
+const maxSeqOf = (log: EventLog) => (log.db.prepare('SELECT max(seq) AS n FROM events').get() as { n: number | null }).n ?? 0
+
+const WATCHED = ['model-end', 'owner-command', 'paused', 'resumed', 'wake-start', 'journal-tampered', 'wake-end', 'decision']
+/** Alert and pause state, folded once over every event of these kinds, so a request never rescans the log. */
 class Watch {
   private seq = 0
   paused: boolean | null = null
@@ -203,12 +208,12 @@ class Watch {
   constructor(log: EventLog) { this.log = log }
 
   refresh(): void {
-    for (;;) {
-      const batch = this.log.since(this.seq, 500)
-      if (batch.length === 0) return
-      for (const e of batch) this.fold(e)
-      this.seq = batch[batch.length - 1].seq
-    }
+    const head = maxSeqOf(this.log)
+    if (head <= this.seq) return
+    // only the kinds it folds: the rest, with its long payloads, is not even read
+    const rows = this.log.db.prepare(`SELECT * FROM events WHERE seq > ? AND seq <= ? AND type IN (${marks(WATCHED.length)}) ORDER BY seq`)
+    for (const r of rows.iterate(this.seq, head, ...WATCHED) as Iterable<EventRow>) this.fold(toEvent(r))
+    this.seq = head
   }
 
   pause(): { at: number | null; byOwner: boolean } | null {
@@ -220,6 +225,21 @@ class Watch {
     return [this.undone, this.tampered, l && { kind: l.kind, at: l.at, text: local ? l.local : l.text }].filter((a): a is Alert => a !== null)
   }
 
+  private pauseBegan(at: number): void {
+    if (this.paused !== true) this.pausedAt = at
+    this.paused = true
+  }
+
+  private pauseEnded(at: number): void {
+    this.paused = false
+    this.pausedAt = null
+    if (this.pendingResume > 0) { this.pendingResume--; this.ownerPaused = false }
+    else if (this.ownerPaused) {
+      this.ownerPaused = false
+      this.undone = { kind: 'pause-undone', at, text: 'You paused it, but it was resumed without your command.' }
+    }
+  }
+
   private fold(e: Event): void {
     const p = obj(e.payload)
     switch (e.type) {
@@ -227,18 +247,13 @@ class Watch {
       case 'owner-command':
         if (p.ok === false) break
         if (p.do === 'pause') { this.ownerPaused = true; this.undone = null }
-        if (p.do === 'resume') { this.pendingResume++; this.undone = null }
+        if (p.do === 'resume') { if (this.paused || this.ownerPaused) this.pendingResume++; this.undone = null }
+        if (p.do === 'creature-end') { this.paused = false; this.pausedAt = null; this.ownerPaused = false; this.pendingResume = 0 }
         break
-      case 'paused': if (this.paused !== true) this.pausedAt = e.at; this.paused = true; break
-      case 'resumed':
-        this.paused = false
-        this.pausedAt = null
-        if (this.pendingResume > 0) { this.pendingResume--; this.ownerPaused = false }
-        else if (this.ownerPaused) {
-          this.ownerPaused = false
-          this.undone = { kind: 'pause-undone', at: e.at, text: 'You paused it, but it was resumed without your command.' }
-        }
-        break
+      case 'paused': this.pauseBegan(e.at); break
+      case 'resumed': this.pauseEnded(e.at); break
+      // a program started again after the pause was taken away never says resumed: what it does next tells
+      case 'wake-start': if (this.paused) this.pauseEnded(e.at); break
       case 'journal-tampered':
         this.tampered = { kind: 'tampered', at: e.at, text: 'A journal file was changed or truncated after it was recorded.' }
         break
@@ -251,6 +266,8 @@ class Watch {
         else this.login = null
         break
       case 'decision': {
+        if (p.decision === 'paused') this.pauseBegan(e.at)
+        else if (this.paused) this.pauseEnded(e.at)
         // the one decision that means a refused login; a reason is free text, such as words it heard
         if (p.decision === 'cant-think') {
           const why = this.why?.text // the last end is what stopped it
@@ -272,6 +289,9 @@ const pricePage = (provider: string, modelId: string) => PRICE_PAGES[provider]?.
 /** For how long there is no money for a wake, as wake-now sees it. `free`: what is left, in dollars; open calls may still cost less. */
 const usedUp = (m: ModelEntry, free: (k: 'day' | 'week') => number | null) => (['week', 'day'] as const).find((k) => { const f = free(k); return f !== null && Math.round(f * 1e9) < sizesOf(m).opening }) ?? null
 
+/** A limit that holds not even the start of an answer: no new day helps. */
+const tooSmall = (m: ModelEntry, of: { day: number | null; week: number | null }) => SPANS.some((k) => of[k] !== null && nanoLimit(of[k]!) < sizesOf(m).opening)
+
 /** `left`: the limit less what was spent and what is held, so the three add up to it. `unsure`: the part of today's sum that is what broken answers can have cost at most. */
 function moneyView(m: ModelEntry, spent: Spent | null) {
   if (!m.money) return null
@@ -280,7 +300,7 @@ function moneyView(m: ModelEntry, spent: Spent | null) {
   const limit = { day, week }
   const left = (k: 'day' | 'week') => Math.max(0, Math.round(limit[k] * 100) - cents(s!.held[k]) - cents(s![k])) / 100
   return {
-    price, deepPrice, day, week, checkedAt, page: pricePage(m.provider, m.modelId), largest: up(usd(largestOf(m))), low: limitWarning(m), ...(confirm ? { confirm } : {}), ...(varies ? { varies } : {}),
+    price, deepPrice, day, week, checkedAt, page: pricePage(m.provider, m.modelId), largest: up(usd(largestOf(m))), low: limitWarning(m), ...(tooSmall(m, limit) ? { never: true } : {}), ...(confirm ? { confirm } : {}), ...(varies ? { varies } : {}),
     spentDay: s ? up(s.day) : null, spentWeek: s ? up(s.week) : null, held: s ? { day: up(s.held.day), week: up(s.held.week) } : null,
     left: s ? { day: left('day'), week: left('week') } : null, unsure: s ? up(s.broken) : null, usedUp: s ? usedUp(m, (k) => limit[k] - s[k] - s.held[k] + s.open) : null,
   }
@@ -291,7 +311,7 @@ function userView(m: ModelEntry, g: { limit?: Limit; lifeEnds?: number } | undef
   const own = spent?.[m.id] ? spent[m.id]!.creatures[id] ?? { day: 0, week: 0 } : null
   const share = l.day === null && l.week === null ? null : { day: l.day, week: l.week }
   return {
-    share, low: SPANS.some((k) => l[k] !== null && nanoLimit(l[k]!) < largestOf(m)), spentDay: own && up(own.day), spentWeek: own && up(own.week),
+    share, never: tooSmall(m, m.money!) ? 'model' : tooSmall(m, l) ? 'share' : null, low: SPANS.some((k) => l[k] !== null && nanoLimit(l[k]!) < largestOf(m)), spentDay: own && up(own.day), spentWeek: own && up(own.week),
     usedUp: own && usedUp(m, (k) => (l[k] === null ? null : l[k]! - own[k])), ends: g?.lifeEnds ?? null,
   }
 }
@@ -368,6 +388,7 @@ function makeSite(o: SiteOptions) {
   const watch = new Watch(o.log)
   const bareHost = o.bareHost === false ? { bareHost: false } : {} // said only where it is so
   const streams = new Set<ServerResponse>()
+  const zipped = new Map<string, { etag: string; data: Buffer }>() // the page's files, packed once each
   let fails = 0
   let lockedUntil = 0
   // the chain is checked from a checkpoint, at most VERIFY_CHUNK rows a step: `inc` follows the head, `full` re-walks it daily
@@ -378,7 +399,7 @@ function makeSite(o: SiteOptions) {
   let lastFullAt = 0
   let habitCache: { at: number; seq: number; habits: Habit[]; capped: boolean } | null = null
   type Marked = Lead & { related: boolean; alert: 'high' | 'normal' | 'low'; task?: string }
-  const leadCache = new Map<number, { at: number; seq: number; from: number; to: number; leads: Marked[]; capped: boolean; purpose: Map<number, string[]>; wakeInfo: Map<number, Row> }>()
+  const leadCache = new Map<number, { at: number; took: number; seq: number; from: number; to: number; leads: Marked[]; capped: boolean; purpose: Map<number, string[]>; wakeInfo: Map<number, Row> }>()
 
   const json = (res: ServerResponse, status: number, body: unknown) => {
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
@@ -432,15 +453,17 @@ function makeSite(o: SiteOptions) {
     (o.log.db.prepare(`SELECT seq, at, wake_id, source, type, payload FROM events WHERE ${sql} ORDER BY seq DESC LIMIT ?`).all(...args, limit) as
       { seq: number; at: number; wake_id: number | null; source: Event['source']; type: string; payload: string }[])
       .reverse().map((r) => ({ seq: r.seq, at: r.at, wakeId: r.wake_id, source: r.source, type: r.type, payload: JSON.parse(r.payload), prev: '', hash: '' }))
-  const maxSeq = () => (o.log.db.prepare('SELECT max(seq) AS n FROM events').get() as { n: number | null }).n ?? 0
+  const maxSeq = () => maxSeqOf(o.log)
 
-  /** Leads for the last `days` days. Recomputed only when the log has grown and the last run is over 30 s old.
+  /** Leads for the last `days` days. Recomputed only when the log has grown and the last run is over 30 s old, or
+   *  older where it is slow work (everything else waits for it): then it takes about a hundredth of the time.
    *  Loads only the said and host types, from 7 days before the window, at most MAX_LEAD_ROWS rows. */
   function leadsFor(days: number) {
     const t = now()
     const seq = maxSeq()
     const hit = leadCache.get(days)
-    if (hit && t >= hit.at && (hit.seq === seq || t - hit.at < LEAD_CACHE_MS)) return hit
+    if (hit && t >= hit.at && (hit.seq === seq || t - hit.at < Math.min(LEAD_CACHE_MAX_MS, Math.max(LEAD_CACHE_MS, hit.took * 100)))) return hit
+    const began = performance.now()
     const to = t
     const from = to - days * DAY
     const since = from - LOOKBACK
@@ -475,7 +498,7 @@ function makeSite(o: SiteOptions) {
     })
     const ids = [...new Set(leads.flatMap((l) => (l.wakeId === null ? [] : [l.wakeId])))]
     const wakeInfo = (ids.length ? brain((db) => new Map((db.prepare(`SELECT id, started_at AS startedAt, note, ${hasTitle(db) ? 'title' : 'NULL AS title'} FROM wakes WHERE id IN (${marks(ids.length)})`).all(...ids) as Row[]).map((w) => [w.id as number, w]))) : null) ?? new Map<number, Row>()
-    const entry = { at: t, seq, from, to, leads, capped, purpose, wakeInfo }
+    const entry = { at: t, took: performance.now() - began, seq, from, to, leads, capped, purpose, wakeInfo }
     leadCache.set(days, entry)
     return entry
   }
@@ -864,26 +887,27 @@ function makeSite(o: SiteOptions) {
     const spent = r.models?.some((m) => m.money) ? (await ask({ do: 'model-spend' })).spend ?? null : null
     return json(res, 200, { models: (r.models ?? []).map((m) => ({ ...modelView(m, spent), usedBy: m.usedBy.map((id) => ({ id, name: o.nameOf?.(id) ?? null, ...(m.money ? userView(m, m.given?.find((g) => g.creature === id), spent, id) : {}) })) })) })
   }
-  /** What a list says of a model's price, for the form. */
-  async function modelPrices(res: ServerResponse, q: URLSearchParams) {
-    const provider = q.get('provider') ?? '', modelId = q.get('modelId') ?? ''
+  /** What a list says of a model's price, for the form: read with the key that was typed, else with the saved one of the entry `id`. */
+  async function modelPrices(res: ServerResponse, { provider, modelId, key, id, ...rest }: Record<string, unknown>) {
+    if (Object.keys(rest).length || typeof provider !== 'string' || typeof modelId !== 'string' || (key !== undefined && typeof key !== 'string') || (id !== undefined && !(typeof id === 'string' && /^[a-z0-9]{1,40}$/.test(id)))) return json(res, 400, { ok: false, error: 'a price is asked for with a provider and a model, and with a key or a saved entry' })
     const page = pricePage(provider, modelId)
     if (page === null) return json(res, 400, { ok: false, error: 'there is no price list for this provider' })
-    const r = await ask({ do: 'model-prices', provider, modelId })
+    const r = await ask({ do: 'model-prices', provider, modelId, ...(key ? { key } : {}), ...(id ? { id } : {}) })
     if (!r.ok || !r.listed) return refusal(res, r)
-    const { price, contextWindow, varies } = r.listed
-    return json(res, 200, { price, contextWindow, page, ...(varies ? { varies } : {}) })
+    const { price, contextWindow, varies, missing, open } = r.listed
+    return json(res, 200, { price, contextWindow, page, ...(varies ? { varies } : {}), ...(missing ? { missing } : {}), ...(open ? { open } : {}) })
   }
   /** Adds, changes, removes, tests or looks up a model, or gives one to this creature. */
-  async function modelChange(req: IncomingMessage, res: ServerResponse, what: 'add' | 'change' | 'remove' | 'test' | 'look' | 'largest' | 'give', id = '') {
+  async function modelChange(req: IncomingMessage, res: ServerResponse, what: 'add' | 'change' | 'remove' | 'test' | 'look' | 'prices' | 'largest' | 'give', id = '') {
     if (req.headers.origin === undefined) return json(res, 403, { ok: false, error: 'cross-origin request refused' })
     let b: Record<string, unknown> = {}
     try { if (what !== 'remove' && what !== 'test') b = obj(await readBody(req)) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+    if (what === 'prices') return modelPrices(res, b)
     if (what === 'look') {
       let url: string, key: string | null
       const provider = isPaid(b.provider) ? b.provider : 'local'
       try { url = isPaid(provider) ? BASE[provider] : checkUrl(b.baseUrl); key = checkKey(b.key) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
-      try { return json(res, 200, { models: await look(o.reach?.(url) ?? url, key, undefined, provider) }) } catch (err) { return json(res, 502, { ok: false, error: (err as Error).message }) }
+      try { return json(res, 200, { models: await look(o.reach?.(url) ?? url, key, undefined, provider) }) } catch (err) { return err instanceof KeyRefused && provider === 'openrouter' ? json(res, 400, { ok: false, error: KEY_NO }) : json(res, 502, { ok: false, error: (err as Error).message }) }
     }
     // the most one answer can cost at a price that is not saved yet
     if (what === 'largest') {
@@ -1355,8 +1379,15 @@ function makeSite(o: SiteOptions) {
       const [file, type] = FILES[path]
       try {
         const data = readFileSync(join(publicDir, file))
-        res.writeHead(200, { 'content-type': type, 'cache-control': 'no-cache' })
-        return res.end(data)
+        // asked for again at every load, but sent again only when it changed
+        const etag = `"${createHash('sha256').update(data).digest('hex').slice(0, 32)}"`
+        const head = { 'content-type': type, 'cache-control': 'no-cache', etag, vary: 'accept-encoding' }
+        if (req.headers['if-none-match'] === etag) { res.writeHead(304, head); return res.end() }
+        if (!/\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''))) { res.writeHead(200, head); return res.end(data) }
+        const zip = zipped.get(file)?.etag === etag ? zipped.get(file)!.data : gzipSync(data)
+        zipped.set(file, { etag, data: zip })
+        res.writeHead(200, { ...head, 'content-encoding': 'gzip' })
+        return res.end(zip)
       } catch { return json(res, 404, { error: 'not found' }) }
     }
 
@@ -1382,7 +1413,6 @@ function makeSite(o: SiteOptions) {
       if (path === '/api/hosts' && fed) return json(res, 200, { hosts: fed.fed.hosts() })
       if (path === '/api/claude') return json(res, 200, claudeView(await claudeStatus()))
       if (path === '/api/models' && ownModels) return modelsList(res)
-      if (path === '/api/models/prices' && ownModels) return modelPrices(res, url.searchParams)
       if (path === '/api/creature/model') return modelNow(res)
       if (path === '/api/lives') return json(res, 200, { lives: livesView() })
       const lr = /^\/api\/lives\/(\d+)\/(review|download)$/.exec(path)
@@ -1479,6 +1509,7 @@ function makeSite(o: SiteOptions) {
     if (method === 'PUT' && path === '/api/creature/model') return o.trusted ? json(res, 409, { ok: false, error: ELSEWHERE }) : modelChange(req, res, 'give')
     if (method === 'POST' && path === '/api/models' && ownModels) return modelChange(req, res, 'add')
     if (method === 'POST' && path === '/api/models/look' && ownModels) return modelChange(req, res, 'look')
+    if (method === 'POST' && path === '/api/models/prices' && ownModels) return modelChange(req, res, 'prices')
     if (method === 'POST' && path === '/api/models/largest' && ownModels) return modelChange(req, res, 'largest')
     const mm = /^\/api\/models\/([a-z0-9]{1,40})$/.exec(path)
     if ((method === 'PATCH' || method === 'DELETE') && mm && ownModels) return modelChange(req, res, method === 'PATCH' ? 'change' : 'remove', mm[1]!)
@@ -1645,6 +1676,29 @@ function makeSite(o: SiteOptions) {
 
   // ---- Story's projects: folders in its home it made or wrote to, found from its tool calls and the file sensor
   const HOME = '/home/creature'
+  // read from the log once: which project was touched and when. `wake` is left out where the log does not know it
+  const touches: { id: string; at: number; wake?: number | null }[] = []
+  let touchedTo = 0
+  function readTouches(): void {
+    const head = maxSeq()
+    if (head <= touchedTo) return
+    for (const e of eventsWhere("type IN ('model-tool_call', 'host-file') AND seq > ? AND seq <= ? ORDER BY seq", touchedTo, head)) {
+      const p = obj(e.payload)
+      if (e.type === 'model-tool_call' && e.source === 'creature') {
+        const file = obj(p.input).file_path ?? obj(p.input).notebook_path
+        const id = FILE_TOOLS.has(String(p.name)) && typeof file === 'string' ? projectOf(file, HOME) : null
+        if (id) touches.push({ id, at: e.at, wake: e.wakeId })
+      } else if (e.type === 'host-file' && p.root === 'home' && Array.isArray(p.changes)) {
+        const ids = new Set<string>()
+        for (const c of p.changes as { path?: unknown; change?: unknown }[]) {
+          const id = typeof c.path === 'string' && (c.change === 'added' || c.change === 'changed') ? projectOf(`${HOME}/${c.path}`, HOME) : null
+          if (id) ids.add(id)
+        }
+        for (const id of ids) touches.push({ id, at: e.at, ...(e.wakeId === null ? {} : { wake: e.wakeId }) })
+      }
+    }
+    touchedTo = head
+  }
   async function projectsView() {
     const wakes = brain((db) => (db.prepare(`SELECT id, started_at, ended_at, note, ${hasTitle(db) ? 'title' : 'NULL'} AS title FROM wakes ORDER BY id`).all() as Row[])
       .map((r) => ({ id: r.id as number, startedAt: r.started_at as number, endedAt: (r.ended_at as number | null) ?? null, title: titleOf(r.title, r.note) }))) ?? []
@@ -1653,24 +1707,14 @@ function makeSite(o: SiteOptions) {
       return null
     }
     const found = new Map<string, { wakes: Set<number>; firstAt: number; lastAt: number }>()
-    const touch = (id: string | null, at: number, wake: number | null) => {
-      if (!id) return
+    const touch = (id: string, at: number, wake: number | null) => {
       const f = found.get(id) ?? { wakes: new Set<number>(), firstAt: at, lastAt: at }
       if (wake !== null) f.wakes.add(wake)
       f.firstAt = Math.min(f.firstAt, at); f.lastAt = Math.max(f.lastAt, at)
       found.set(id, f)
     }
-    for (const e of eventsWhere("type IN ('model-tool_call', 'host-file') ORDER BY seq")) {
-      const p = obj(e.payload)
-      if (e.type === 'model-tool_call' && e.source === 'creature') {
-        const file = obj(p.input).file_path ?? obj(p.input).notebook_path
-        if (FILE_TOOLS.has(String(p.name)) && typeof file === 'string') touch(projectOf(file, HOME), e.at, e.wakeId)
-      } else if (e.type === 'host-file' && p.root === 'home' && Array.isArray(p.changes)) {
-        for (const c of p.changes as { path?: unknown; change?: unknown }[]) {
-          if (typeof c.path === 'string' && (c.change === 'added' || c.change === 'changed')) touch(projectOf(`${HOME}/${c.path}`, HOME), e.at, e.wakeId ?? wakeAt(e.at))
-        }
-      }
-    }
+    readTouches()
+    for (const x of touches) touch(x.id, x.at, x.wake === undefined ? wakeAt(x.at) : x.wake)
     const ids = [...found.keys()]
     const info = new Map<string, { exists: boolean; title: string | null; files: number }>()
     // asked in parts: the helper takes a request of at most 16 KB
@@ -1740,7 +1784,10 @@ function makeSite(o: SiteOptions) {
     if (last !== null) r.markTalk(talkKey(id), last)
   }
 
-  return { route, listing, short, wildness, streams, authed, talkUnread, markTalk }
+  /** Reads the log once, so the first page asked for does not wait for that. */
+  const warm = () => { nowView(); readTouches() }
+
+  return { route, warm, listing, short, wildness, streams, authed, talkUnread, markTalk }
 }
 type Site = ReturnType<typeof makeSite>
 
@@ -1901,6 +1948,9 @@ export function startWeb(o: WebOptions): Promise<Web> {
       resolve({
         server,
         port: typeof addr === 'object' && addr ? addr.port : o.port,
+        warm: () => {
+          for (const { id } of list()) setImmediate(() => { try { siteOf(id)?.warm() } catch (err) { console.error('web: warm', id, err) } })
+        },
         close: () => new Promise<void>((done) => {
           for (const s of [root, ...sites.values()]) for (const r of s.streams) r.end()
           server.close(() => done())

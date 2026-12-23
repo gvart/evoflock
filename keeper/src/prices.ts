@@ -5,6 +5,8 @@ import type { Price, Rate } from './money.ts'
 
 /** Price lists that fill in the form. None is trusted alone: a person confirms each price, and in doubt the higher counts.
  *  `varies`: the list says that it has no fixed price. */
+/** `open`: they are from the list for everyone, though a key was there. */
+export type Prices = Listed[] & { open?: true }
 export type Listed = { id: string; contextWindow: number | null; price: Price | null; thinks?: boolean; varies?: true }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)

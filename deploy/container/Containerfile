@@ -11,8 +11,9 @@ RUN apt-get update \
 
 # for a creature that thinks with another model than Claude. PI=no leaves it out, when it cannot be downloaded
 ARG PI=yes
+COPY pi/ /opt/pi/
 RUN if [ "$PI" = yes ]; then \
-      npm install --prefix /opt/pi --ignore-scripts --no-audit --no-fund --save-exact @earendil-works/pi-coding-agent@1.11.0 \
+      npm ci --prefix /opt/pi --ignore-scripts --omit=dev --no-audit --no-fund \
       && chmod -R a+rX /opt/pi \
       && npm cache clean --force \
       && rm -rf /root/.npm; \

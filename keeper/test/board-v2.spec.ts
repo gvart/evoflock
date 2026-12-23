@@ -1,7 +1,11 @@
 // Board v2 in the observatory: sort and filters kept in the address, nested threads with scores and voters, boards
 // and who belongs, unread dots, the nursery's Boards choice, Story's projects with a file browser, and the Limits layout.
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { test, expect, webkit, type Page } from '@playwright/test'
-import { makeWorld, PASSWORD, T0, type World } from './fixtures/seed.ts'
+import { createBrain, makeWorld, PASSWORD, T0, type World } from './fixtures/seed.ts'
+import { EventLog } from '../src/log.ts'
 import { society } from './fixtures/society-mock.ts'
 import { alive } from './fixtures/life-mock.ts'
 import { board } from './fixtures/board-mock.ts'
@@ -9,6 +13,7 @@ import { v2 } from './fixtures/v2-mock.ts'
 import { limits } from './fixtures/limits-mock.ts'
 
 const WIDE = { width: 1440, height: 1000 }
+const DAY = 86_400_000
 function errorsOf(page: Page) {
   const list: string[] = []
   page.on('console', (m) => { if (m.type() === 'error' && !/401 \(Unauthorized\)/.test(m.text())) list.push(m.text()) })
@@ -110,19 +115,60 @@ test('unread: dots with counts on Society and Talk, a dot on a creature with new
     const so = page.locator('#rail [data-unread="society"]')
     const talk = page.locator('#rail [data-unread="talk"]')
     await expect(so).toHaveText('3')
-    await expect(talk).toHaveText('2')
-    await expect(page.locator('#sw-list [data-creature="2"] .sw-dot')).toBeVisible()
+    // Moss wrote them, Wren is watched: the count is on Moss, not on Wren's Talk
+    await expect(page.locator('#sw-list [data-creature="2"] .sw-dot')).toHaveText('2')
+    await expect(page.locator('#sw-list [data-creature="2"]')).toHaveAttribute('title', '2 unread messages')
+    await expect(talk).toBeHidden()
     await expect(page.locator('#sw-list [data-creature="1"] .sw-dot')).toHaveCount(0)
     await page.click('#rail a[data-place="society"]')
     await page.locator('#so-threads [data-thread="1"]').click()
     await expect.poll(() => v.reads).toContainEqual({ thread: 1 })
     await expect(so).toHaveText('1')
     await page.locator('#sw-list [data-creature="2"]').click()
+    await expect(talk).toHaveText('2')
     await page.click('#rail a[data-place="talk"]')
     await expect.poll(() => v.reads).toContainEqual({ talk: 2 })
     await expect(talk).toBeHidden()
     await expect(page.locator('#sw-list [data-creature="2"] .sw-dot')).toBeHidden()
     expect(errors).toEqual([])
+  } finally { await w.close() }
+})
+
+test('unread, with two real creatures: each Talk counts its own messages, and opening it marks them read in the store', async ({ page }) => {
+  let two = ''
+  const w = await makeWorld({ settings: true, web: (dir) => {
+    two = join(dir, 'two.db')
+    const life = (d: string, lifeId: number, name: string) => { mkdirSync(d, { recursive: true }); writeFileSync(join(d, 'lives.json'), JSON.stringify([{ lifeId, name, bornAt: T0 - DAY, lifespanDays: null, diesAt: null, mode: 'with', diedAt: null, lastWords: null, archivePath: null }])) }
+    life(dir, 3, 'Wren'); life(join(dir, 'k2'), 1, 'Moss')
+    writeFileSync(join(dir, 'setup.json'), JSON.stringify({ setupDone: true, passwordChanged: true, choices: {} }))
+    createBrain(two).close()
+    const log = new EventLog(join(dir, 'events2.db'))
+    return { boardDb: join(dir, 'board', 'board.db'), keeperData: dir, creatureData: dir, creatures: {
+      list: () => [{ id: 1, runtime: 'bare' as const }, { id: 2, runtime: 'container' as const }],
+      options: (id: number) => (id !== 2 ? null : { log, brainPath: two, shotsDir: dir, keeperData: join(dir, 'k2'), creatureData: join(dir, 'k2'), send: async () => ({ ok: true }) }),
+    } }
+  } })
+  const says = (path: string, text: string) => { const db = new DatabaseSync(path); db.prepare("INSERT INTO messages (direction, text, at) VALUES ('out', ?, ?)").run(text, w.now.t); db.close() }
+  const marks = () => { const db = new DatabaseSync(join(w.dir, 'reads.db')); try { return db.prepare('SELECT creature, message_id AS id FROM talk ORDER BY creature').all().map((r) => ({ ...r })) } finally { db.close() } }
+  try {
+    await page.setViewportSize(WIDE)
+    await open(page, w, 'c/2/talk') // the marks begin here
+    w.now.t += 60_000
+    says(w.brainPath, 'from Wren'); says(two, 'from Moss')
+    await page.reload()
+    const talk = page.locator('#rail [data-unread="talk"]')
+    const dotOf = (id: number) => page.locator(`#sw-list [data-creature="${id}"] .sw-dot`)
+    await expect(dotOf(1)).toHaveText('1')
+    await expect(page.locator('#msgs')).toContainText('from Moss')
+    await expect(talk).toBeHidden() // all of Moss's is read, and Wren's is not counted here
+    await expect(dotOf(2)).toBeHidden()
+    await page.evaluate(() => { location.hash = '#/c/1/now' })
+    await expect(talk).toHaveText('1')
+    await page.click('#rail a[data-place="talk"]')
+    await expect(page.locator('#msgs')).toContainText('from Wren')
+    await expect(talk).toBeHidden()
+    await expect(dotOf(1)).toBeHidden()
+    expect(marks()).toEqual([{ creature: '1@3', id: 3 }, { creature: '2@1', id: 1 }])
   } finally { await w.close() }
 })
 

@@ -27,8 +27,8 @@ The rules that make it an honest experiment:
 - **Truth.** The creature is never lied to. It is told its lifespan, its limits and whether anyone
   will write to it.
 - **Limits, not orders.** The owner sets *when* it may be awake and *how much* it may use: a share of
-  the Claude subscription, per part of the day, or with another model its awake time per day. Inside
-  those limits it is free.
+  the Claude subscription, per part of the day, or with another model its awake time per day or an
+  amount of money. Inside those limits it is free.
 - **A life is kept.** When it ends, its brain, files and journal are archived read-only. One thing is not:
   the session history that the program it thought with kept for itself (`~/.claude` or `~/.pi`). It stays
   out of the archive and is deleted when the next creature is woken in the same place.
@@ -57,7 +57,7 @@ The rules that make it an honest experiment:
 
 ## Install
 
-Three ways, from one repo. Each creature needs something to think with, chosen later in the
+Four ways, from one repo. Each creature needs something to think with, chosen later in the
 observatory in the browser: a **Claude subscription or Anthropic API key**, or [another model](#models).
 You also need a Mac or Linux machine with Node 24+ to push from:
 
@@ -165,6 +165,8 @@ conflict. More detail, including network separation and throwaway test runs, is 
 A creature thinks with one model at a time. What works now:
 
 - **Claude**, with a subscription or an Anthropic API key. Each creature signs in on its own.
+- **Paid models from [OpenRouter](https://openrouter.ai)**, with one key for hundreds of models from many
+  makers, and a [limit in money](#models-that-cost-money).
 - **A model on your own computer**, with [Ollama](https://ollama.com) or a similar program that offers
   an OpenAI-style address (LM Studio, llama.cpp, vLLM).
 - **Any other server** with an OpenAI-style address, with a key if it wants one.
@@ -177,9 +179,9 @@ its memories.
 - **It must be able to use tools and hold enough text.** Without tools a creature could not remember
   or act. It needs room for at least 16,000 tokens at once, better 64,000. The test tries the tools,
   and with Ollama it also reads how much text the model really gets.
-- **Its limit is awake time per day,** wakes and sleeps together, from midnight to midnight where the
-  creature is. "Wake now", the last wake of a life and a long sleep that has begun may go over it. No
-  money is counted: for a service that costs money, set a limit there too.
+- **Without a price its limit is awake time per day,** wakes and sleeps together, from midnight to midnight
+  where the creature is. "Wake now", the last wake of a life and a long sleep that has begun may go over
+  it. No money is counted then: for a service that costs money, set a limit there too.
 - **The creature is told which model it thinks with,** by the model's own name, not the one you gave
   it: at its first wake with a model that is not Claude, and at every change after that. One that has
   only ever had Claude is told nothing about it.
@@ -188,8 +190,30 @@ its memories.
   outside a container has full control of its machine, so it could still find it there.
 - **A creature on another machine can have only Claude for now.**
 
-Planned, not there yet: limits in money, and ready-made choices for OpenAI, Gemini and OpenRouter.
+Planned, not there yet: OpenAI, Gemini and Claude with a key of your own and a limit in money, signing in
+with other subscriptions, and models other than Claude for creatures on other machines.
 How to let the observatory reach Ollama is in [`docs/pi-setup.md`](docs/pi-setup.md#other-models).
+
+### Models that cost money
+
+You give such a model a limit for a day and one for a week, in dollars. All creatures with it share them,
+and each can get a smaller share of its own. The price is filled in from OpenRouter's list, and you
+confirm it. **Settings > Models** shows what was spent and what is left.
+
+- **It stops a little before the limit.** Before each call the observatory sets aside the most that call
+  could cost, and starts none that might not fit. Afterwards the real cost takes that place. So the last part
+  of a day's money is often not used: of $2 a day, with a model at $2 per million tokens read and $10 per
+  million written, about $1.70. A limit under the cost of one longest answer is refused.
+- **When the money runs low,** the creature is told, finishes its wake and sleeps until there is more: at
+  midnight, or on Monday. If its life has an end, a little is kept for its last wake.
+- **In doubt it counts more.** If an answer breaks off, nobody says what it cost, so all that was set aside
+  counts. The page shows that amount by itself.
+- **Set a limit at OpenRouter too,** for [the key](https://openrouter.ai/settings/keys). It still protects
+  you if a price here is wrong, or if somebody gets hold of the key.
+- **A creature with admin rights can read the key.** That is the one that lives outside a container. Those
+  in containers cannot.
+- **Keep the count in your backup.** What was spent is in `/var/lib/keeper-relay` on the observatory's
+  machine. If it is lost, the day and the week start again at $0.
 
 ## Develop
 
@@ -212,5 +236,5 @@ The engine's tests run against a fake model, so no Claude calls are made.
 
 ## Status
 
-A personal experiment, built in stages (see `docs/stage-*-report.md`). It runs one creature at a
-time.
+A personal experiment, built in stages (see `docs/stage-*-report.md`). Several creatures can
+live on one computer at the same time.

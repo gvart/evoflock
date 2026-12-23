@@ -35,4 +35,5 @@ const web = await startWeb({
   federation: { hosts, fed },
 })
 console.log(`observatory listening on ${process.env.WEB_HOST ?? '0.0.0.0'}:${web.port}`)
+web.warm()
 process.on('SIGTERM', () => { void web.close().then(() => process.exit(0)) })

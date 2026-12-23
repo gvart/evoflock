@@ -103,8 +103,10 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
   const running = new Set<{ destroy(): void }>()
 
   type Call = { url: URL; headers: OutgoingHttpHeaders; body: Buffer; key: string | null; mb: number; tooLong(): void; note(kind: Kind): void
+    /** a part of the answer came after its client had left, or never went out */
+    missed(): void
     paid: { m: ModelEntry; rules: FormatRules; ticket: Paid } | null }
-  function forward(req: IncomingMessage, res: ServerResponse, { url, headers, body, key, mb, tooLong, note, paid }: Call) {
+  function forward(req: IncomingMessage, res: ServerResponse, { url, headers, body, key, mb, tooLong, note, missed, paid }: Call) {
     let answered = false, connected = false, cut = false
     // an answer that waits behind another on its connection is not destroyed with it
     let left = false
@@ -127,6 +129,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     up.on('close', unreachable)
     atEnd(req, res, () => {
       left = true
+      if (coming?.isPaused()) missed()
       clearTimeout(tired)
       if (!paid || over) return void up.destroy()
       // it is paid for anyway, and its end says how much
@@ -151,6 +154,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
             try {
               const { used, cost: said, rest: last } = meter.end()
               rest = last
+              if (rest.trim()) missed()
               // only this provider's own word is its bill; a finite number, or the meter gives none
               if (!used) return end(unknown())
               end(paid.m.provider === 'openrouter' && said !== null ? Math.ceil(said * 1e9) : cost(paid.ticket.price, used), { prompt: used.prompt, output: used.output })
@@ -162,6 +166,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
             const text = meter.feed(c)
             size += c.length
             if (size > mb * 1024 * 1024 && !left) { cut = true; tooLong(); res.destroy(); up.destroy() }
+            if (left && text.trim()) missed()
             if (!text || left || res.write(text) || r.isPaused()) return
             r.pause()
             const from = performance.now()
@@ -258,10 +263,19 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     }
     let kind: Kind | null = null
     const name = who.creature ? `creature ${who.creature}` : 'test'
+    // a client may close as soon as it has the last piece, before our side is done: whether it had all is known when the call is settled
+    let unsettled = false, settled = false, whole = true
+    let later: (() => void) | null = null
     atEnd(req, res, () => {
-      const line = `${name}: ${res.writableFinished ? res.statusCode : 'broken off'} in ${Date.now() - at} ms${kind ? ` (${KINDS[kind]})` : ''}`
-      if (res.writableFinished && res.statusCode < 400) console.log(line)
-      else till.few(name, line)
+      const ms = Date.now() - at
+      const write = () => {
+        const all = res.writableFinished || (settled && whole)
+        const line = `${name}: ${all ? res.statusCode : 'broken off'} in ${ms} ms${kind ? ` (${KINDS[kind]})` : ''}`
+        if (all && res.statusCode < 400) console.log(line)
+        else till.few(name, line)
+      }
+      if (unsettled && !res.writableFinished) later = write
+      else write()
     })
     if (long.has(token!)) throw new Refused(413, 'that answer was too long')
     const found = req.method === 'POST' ? Object.entries(FORMATS).flatMap(([format, rules]) => { const p = rules.path(req.url ?? ''); return p ? [{ format: format as Format, rules, ...p }] : [] })[0] : undefined
@@ -334,7 +348,8 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
         ticket = got
         holds++
         const { end } = got
-        got.end = (how, used) => { end(how, used); drop() }
+        unsettled = true
+        got.end = (how, used) => { end(how, used); drop(); unsettled = false; settled = typeof how === 'number'; later?.() }
       }
       try {
         const key = o.keyOf(m.id, m.baseUrl!)
@@ -350,6 +365,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
           },
           paid: ticket && { m, rules, ticket },
           note: (k) => { kind = k },
+          missed: () => { whole = false },
           tooLong: () => {
             console.log(`${who.creature ? `creature ${who.creature}` : 'test'}: its answer was longer than ${who.creature ? MAX_ANSWER : MAX_TEST_ANSWER} MB and was ended`)
             if (who.creature) return

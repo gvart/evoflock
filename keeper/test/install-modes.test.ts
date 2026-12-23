@@ -2,7 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { join } from 'node:path'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 
 const deploy = join(import.meta.dirname, '..', '..', 'deploy')
 const plan = (...a: string[]) => {
@@ -33,6 +34,15 @@ test('install.sh refuses two modes, and a host agent without its observatory', (
   for (const a of [['--observatory-mode'], ['--all-in-one', '--host-agent'], ['--host-agent'], ['--observatory', 'http://o:8080'], ['--all-in-one', '--observatory', 'http://o:8080']]) {
     assert.notEqual(spawnSync('bash', [join(deploy, 'install.sh'), '--dry-run', ...a]).status, 0, a.join(' '))
   }
+})
+
+test('install.sh says what a missing utilizationScale means: less for a creature with a Claude login, nothing for any other, and no birth waits for it', () => {
+  const block = /^scale=[^]*?^fi$/m.exec(readFileSync(join(deploy, 'install.sh'), 'utf8'))![0]
+  const file = join(mkdtempSync(join(tmpdir(), 'scale-')), 'config.json')
+  const said = (config: object) => { writeFileSync(file, JSON.stringify(config)); return execFileSync('bash', ['-euo', 'pipefail', '-c', block.replaceAll('/var/lib/creature/config.json', file)], { encoding: 'utf8' }) }
+  for (const scale of [1, 100]) assert.equal(said({ utilizationScale: scale }), '')
+  assert.match(said({}), /^NOTE: .*Claude login.*pi-setup\.md step 6.*other models/s)
+  assert.doesNotMatch(said({}), /block/i)
 })
 
 test('push.sh shows the install plan before copying anything, and refuses a code on its command line', () => {

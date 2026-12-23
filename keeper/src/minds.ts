@@ -303,6 +303,7 @@ function checkMoney(v: unknown): MoneySet | null {
 }
 
 const find = (found: Listed[] | null, id: string | null) => found?.find((l) => l.id === id)
+export const KEY_NO = 'OpenRouter does not accept this key. Check it, or enter another one.'
 export const LIST_AWAY = 'The price list could not be read. Try again in a moment.'
 
 /** What an entry that is about to be saved holds at once, and whether it thinks, where nobody said so. */
@@ -401,7 +402,9 @@ function checkEntry(v: unknown): Partial<ModelEntry> {
   }
   if ('provider' in v) {
     if (v.provider === CLAUDE) throw new Refused(400, 'Claude is not added here: it is connected for each creature')
-    if (v.provider !== 'local' && !isPaid(v.provider)) throw new Refused(400, `provider must be local, ${Object.keys(BASE).join(', ')}`)
+    // the relay cannot speak to the others yet
+    if (isPaid(v.provider) && v.provider !== 'openrouter') throw new Refused(400, 'A model of this provider cannot be added yet. Choose OpenRouter, or a server with its address.')
+    if (v.provider !== 'local' && !isPaid(v.provider)) throw new Refused(400, 'provider must be local or openrouter')
     out.provider = v.provider
   }
   if ('modelId' in v) {

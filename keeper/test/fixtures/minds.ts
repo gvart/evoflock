@@ -9,7 +9,8 @@ import { makeSteward, type StewardOptions } from '../../src/steward.ts'
 import { writeSetup } from '../../src/setup.ts'
 import { readSecret, writeSecret } from '../../src/minds.ts'
 import type { HelperEnv } from '../../src/helper.ts'
-import type { Listed } from '../../src/prices.ts'
+import { BASE, saveKey, saveModel, type ModelEntry } from '../../src/models.ts'
+import type { Prices } from '../../src/prices.ts'
 
 export const LOGIN = 'CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-SENTINELtokenAAAAAAAAAAAAAAAAAAAA\n'
 /** One call can cost $1.12 with it, at 64,000 tokens of memory. */
@@ -35,8 +36,8 @@ export function mindWorld(o: { alive?: boolean; login?: boolean; relayPort?: num
   const services: string[] = []
   const broken = { stop: false, start: false }
   const program = { there: true }
-  /** what the price lists say now */
-  const listed: { now: Listed[] | Error; asked: [string, string[]][] } = { now: [], asked: [] }
+  /** what the price lists say now, also by the key they are read with */
+  const listed: { now: Prices | Error | ((key: string | null) => Prices | Error); asked: [string, string[], string | null][] } = { now: [], asked: [] }
   const one: HelperEnv = {
     dataDir: e.dataDir, backupDir: e.backupDir, creatureHome: e.creatureHome, isEnabled: () => true, clock: e.clock, owner: e.owner,
     service: (a) => { services.push(a); if (broken[a]) throw new Error(`systemctl ${a} failed`); l.setRunning(a === 'start') },
@@ -44,7 +45,7 @@ export function mindWorld(o: { alive?: boolean; login?: boolean; relayPort?: num
     mind: { dir: models, creature: 1, url: 'http://127.0.0.1:8091/v1', readEnv: () => readSecret(envFile), writeEnv: (s) => writeSecret(envFile, s), ready: () => program.there },
   }
   const s = makeSteward({ roots: c.roots, host: c.host, one, clock: e.clock, owner: () => e.owner, models: { dir: models, relayPort: o.relayPort ?? 8091,
-    lists: async (provider, ids) => { listed.asked.push([provider, ids]); if (listed.now instanceof Error) throw listed.now; return listed.now.filter((m) => ids.includes(m.id)) },
+    lists: async (provider, ids, key) => { listed.asked.push([provider, ids, key]); const now = typeof listed.now === 'function' ? listed.now(key) : listed.now; if (now instanceof Error) throw now; return Object.assign(now.filter((m) => ids.includes(m.id)), (now as Prices).open ? { open: true as const } : {}) },
     ...(o.test ? { test: o.test } : {}) } })
   const mindOf = (id: number) => { const t = read(join(id === 1 ? e.dataDir : pathsOf(c.roots, id).data, 'control', 'mind.json')); return t ? JSON.parse(t) : null }
   const wake = (kind = 'wake') => {
@@ -55,7 +56,14 @@ export function mindWorld(o: { alive?: boolean; login?: boolean; relayPort?: num
   }
   const add = async (over: Record<string, unknown> = {}) => (await s.handle({ do: 'model-add', set: { name: 'Home server', provider: 'local', modelId: 'qwen3:8b', baseUrl: 'host:11434', ...over } })).model!
   const addPaid = (over: Record<string, unknown> = {}) => s.handle({ do: 'model-add', set: { name: 'Paid', provider: 'openrouter', modelId: 'z/plain', key: 'sk-or-SENTINEL-key-4321', money: { price: PRICE, day: 2, week: 10 }, ...over } })
+  /** An entry of a provider that cannot be added yet, as it will be saved. */
+  const saved = (provider: keyof typeof BASE, over: Partial<ModelEntry> = {}): ModelEntry => {
+    const m: ModelEntry = { id: provider, name: 'Paid', provider, modelId: 'z/plain', deepId: null, baseUrl: BASE[provider], keyEnd: null, contextWindow: 64_000, test: null, money: { price: PRICE, deepPrice: null, day: 2, week: 10, checkedAt: 1 }, ...over }
+    saveModel(models, m)
+    saveKey(models, m.id, 'sk-SENTINEL-key-4321', m.baseUrl)
+    return m
+  }
   mkdirSync(join(e.dataDir, 'control'), { recursive: true })
   engineAt(e.creatureHome)
-  return { ...c, l, e, s, one, models, envFile, services, broken, program, brain, mindOf, wake, add, addPaid, listed, env: () => read(envFile), envOf: (id: number) => read(pathsOf(c.roots, id).envFile), dataOf: (id: number) => pathsOf(c.roots, id).data }
+  return { ...c, l, e, s, one, models, envFile, services, broken, program, brain, mindOf, wake, add, addPaid, saved, listed, env: () => read(envFile), envOf: (id: number) => read(pathsOf(c.roots, id).envFile), dataOf: (id: number) => pathsOf(c.roots, id).data }
 }

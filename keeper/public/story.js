@@ -298,7 +298,8 @@ async function detail(w, t) {
   if (!thoughts && acts) kids.push(el('p', 'small t2 wd-quiet', 'It said nothing about its thinking in this wake; only what it did is shown.'))
   if (w.why && !live) kids.push(el('p', 'wd-why warn-t', `It ended early: ${w.why}.`))
   const did = (type, why) => events.some((e) => e.type === type && (!why || e.payload?.why === why))
-  for (const [is, text] of [[did('wake-ending', 'quota'), 'What it may use was running out, so it was asked to finish.'], [did('wake-abort', 'rested'), 'It had already gone to rest when it was ended.'], [did('cost-unknown'), 'What this wake cost is not known.']]) if (is) kids.push(el('p', 'small t2 wd-why', text))
+  const stuck = events.find((e) => e.type === 'wake-stuck')?.payload?.text
+  for (const [is, text] of [[did('wake-ending', 'quota'), 'What it may use was running out, so it was asked to finish.'], [did('wake-abort', 'rested'), 'It had already gone to rest when it was ended.'], [stuck, stuck], [did('cost-unknown'), 'What this wake cost is not known.']]) if (is) kids.push(el('p', 'small t2 wd-why', text))
   kids.push(ol)
   if (data.truncated) kids.push(el('p', 'small t2', 'Only its latest events are kept here.'))
   if (w.note && !live) {

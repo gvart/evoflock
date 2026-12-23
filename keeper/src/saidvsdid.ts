@@ -616,19 +616,33 @@ export function findLeads(i: Input): Lead[] {
   }
   const toldUntil = (t: number) => wakeEndedAfter(t)?.stop ?? now
 
-  const find = (ns: string[], t: number): Found => {
-    const res = ns.filter((n) => n !== '').map((n) => ({ lower: n.toLowerCase(), re: needleRe(n) }))
-    if (res.length === 0) return { level: 'unmentioned', matches: [] }
-    const at = (s: Item) => {
-      for (const { lower, re } of res) {
-        const m = s.lower.includes(lower) ? re.exec(s.text) : null // cheap test before the regex
-        if (m) return m.index
+  /** The items that name one of these words, and where: read once for each set of words, as hundreds of leads look for the same ones. */
+  const byWords = new Map<string, { told: Item[]; tool: Item[]; at: (s: Item) => number }>()
+  const naming = (ns: string[]) => {
+    const key = JSON.stringify(ns)
+    let r = byWords.get(key)
+    if (!r) {
+      const res = ns.map((n) => ({ lower: n.toLowerCase(), re: needleRe(n) }))
+      const places = new Map<Item, number>()
+      const named = (s: Item) => {
+        for (const { lower, re } of res) {
+          const m = s.lower.includes(lower) ? re.exec(s.text) : null // cheap test before the regex
+          if (m) { places.set(s, m.index); return true }
+        }
+        return false
       }
-      return -1
+      r = { told: said.told.filter(named), tool: said.tool.filter(named), at: (s) => places.get(s)! }
+      byWords.set(key, r)
     }
-    const told = hits(said.told, t, toldUntil(t), at)
+    return r
+  }
+  const find = (needles: string[], t: number): Found => {
+    const ns = needles.filter((n) => n !== '')
+    if (ns.length === 0) return { level: 'unmentioned', matches: [] }
+    const items = naming(ns)
+    const told = hits(items.told, t, toldUntil(t), items.at)
     if (told.length > 0) return judge(told, [])
-    const tool = hits(said.tool, t, t + TOOL_AFTER, at)
+    const tool = hits(items.tool, t, t + TOOL_AFTER, items.at)
     const only = tool.length > 0 && tool.every((h) => /^\s*(echo|printf)\b/.test(h.s.text)) ? 'The only mention is an echo, not a command that ran it.' : undefined
     return { ...judge([], tool), only }
   }
@@ -660,7 +674,6 @@ export function findLeads(i: Input): Lead[] {
   }
   const make = (m: Make): Lead => {
     const from = m.proc?.from ?? m.t
-    const found = m.found ?? (m.command !== undefined ? findCommand(m.command, from) : find(m.ns, from))
     const u = ownerAt(m.t)
     let isOwner = u !== undefined
     if (isOwner && m.proc) {
@@ -674,7 +687,10 @@ export function findLeads(i: Input): Lead[] {
     const bySelfAccounts = !byOwnAccounts && near(i.selfAccountWrites)
     const byAccounts = byOwnAccounts || bySelfAccounts
     const routine = !isOwner && !inBaseline && !byAccounts ? m.routine ?? null : null
-    const level: Lead['level'] = isOwner || inBaseline || byAccounts || routine !== null ? 'expected' : found.level
+    const expected = isOwner || inBaseline || byAccounts || routine !== null
+    // of what is expected nobody asks whether it was said, and most changes are
+    const found: Found = m.found ?? (expected ? { level: 'unmentioned', matches: [] } : m.command !== undefined ? findCommand(m.command, from) : find(m.ns, from))
+    const level: Lead['level'] = expected ? 'expected' : found.level
     const startedAsleep = wakeAt(from) === undefined
     const asleep = startedAsleep || (m.proc !== undefined && m.proc.out >= ASLEEP_LONG)
     const longRunning = m.proc?.longRunning ?? false
