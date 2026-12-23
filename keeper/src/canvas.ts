@@ -9,7 +9,8 @@ import type { Owner } from './creature-fs.ts'
 import type { HelperEnv } from './helper.ts'
 import { checkRel, homeLater, type CopyHead, type Look } from './home-files.ts'
 import { canvasHeaders, canvasPath, canvasType } from './canvas-serve.ts'
-import { readLives } from './lives.ts'
+import { overNow } from './lifecycle.ts'
+import { readLives, type LifeEntry } from './lives.ts'
 
 /** Copies of each creature's ~/canvas, one after each wake that changed it, and a still picture of each. They are kept
  *  beside its other data here, never in its home: <keeper data>/canvas/<version>/..., <version>.png and index.json. */
@@ -64,18 +65,19 @@ export function readCopy(data: Buffer): { head: CopyHead; files: { path: string;
 }
 
 /** A creature as the copies need it. */
-export type Drawn = { home: string; owner: Owner; keeperData: string }
+export type Drawn = { home: string; owner: Owner; keeperData: string; /** its end has come, and may still wait to be finished */ over?: (l: LifeEntry) => boolean }
 
 export const drawnBy = (s: { ids(): number[]; envFor(id: number): HelperEnv | null }): (Drawn & { id: number })[] => s.ids().flatMap((id) => {
-  const e = s.envFor(id)
-  return e?.owner && e.life ? [{ id, home: e.creatureHome, owner: e.owner, keeperData: e.life.keeperData }] : []
+  const e = s.envFor(id), life = e?.life
+  return e?.owner && life ? [{ id, home: e.creatureHome, owner: e.owner, keeperData: life.keeperData, over: (l) => overNow({ ...e, ...life }, l) !== null }] : []
 })
 
-/** Where its canvas is and its copies go: in its home and beside its data, or with an ended life in the archive. */
+/** Where its canvas is and its copies go: in its home and beside its data, or with an ended life in the archive. Nowhere while
+ *  its end is being finished: what it left is copied from the archive then. */
 function place(c: Drawn) {
   const l = readLives(c.keeperData).at(-1)
   if (!l) return null
-  if (l.diedAt === null) return { life: l.lifeId, ended: false, home: c.home, owner: c.owner as Owner | null, dir: join(c.keeperData, CANVAS_DIR) }
+  if (l.diedAt === null) return c.over?.(l) ? null : { life: l.lifeId, ended: false, home: c.home, owner: c.owner as Owner | null, dir: join(c.keeperData, CANVAS_DIR) }
   return l.archivePath ? { life: l.lifeId, ended: true, home: l.archivePath, owner: null, dir: join(l.archivePath, CANVAS_COPIES) } : null
 }
 

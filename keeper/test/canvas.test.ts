@@ -5,6 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { execFileSync } from 'node:child_process'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
+import { DatabaseSync } from 'node:sqlite'
 import { dirname, join } from 'node:path'
 import { CANVAS_DIR, canvases, copyCanvas, drawnBy, drawScript, drawUnit, isPicture, MAX_COPIES, MAX_COPIES_BYTES, MAX_COPY_FILES, prune, readCanvas, readCopy, wakeEnded, type Version } from '../src/canvas.ts'
 import { canvasPath, canvasType, LiveCanvases } from '../src/canvas-serve.ts'
@@ -15,6 +16,7 @@ import { EventLog } from '../src/log.ts'
 import { Federation } from '../src/federation.ts'
 import { Hosts } from '../src/pairing.ts'
 import { agent } from './fixtures/agents.ts'
+import { badBrain, holdOpen } from './fixtures/brain.ts'
 import { lifeWorld, T } from './fixtures/life.ts'
 import { createBrain, makeWorld, PASSWORD, T0 } from './fixtures/seed.ts'
 import { containerWorld } from './fixtures/container.ts'
@@ -312,6 +314,64 @@ test('a copy that runs when the life ends leaves nothing behind for the next one
   assert.equal(readCanvas(copies)!.versions.length, 2)
 })
 
+test('an end that waits for the brain and is tried again: no copy as if it lived, and its canvas is there once', async () => {
+  await Promise.all([true, false].map(async (changed) => {
+    const { e, now } = lifeWorld()
+    await birth(e, { lifespanDays: 1, mode: 'with' }, await startBirth(e, { lifespanDays: 1, mode: 'with' }))
+    badBrain(e.dataDir, 'a brain')
+    const db = new DatabaseSync(join(e.dataDir, 'brain.db'))
+    db.exec('PRAGMA journal_mode = WAL')
+    new EventLog(join(e.keeperData, 'events.db')).append({ at: T, wakeId: 1, source: 'creature', type: 'wake-end', payload: {} })
+    const page = join(e.creatureHome, 'canvas', 'index.html'), live = join(e.keeperData, 'canvas')
+    mkdirSync(dirname(page)); writeFileSync(page, 'first')
+    const env = { ...e, life: { keeperData: e.keeperData, livesDir: e.livesDir, ops: e.ops } } as unknown as HelperEnv
+    const all = () => drawnBy({ ids: () => [1], envFor: () => env })
+    const newTick = () => canvases({ all, now: () => now.t, wait: () => 0, draw: async () => png() })
+    const tick = newTick()
+    await tick()
+    const ids = () => readCanvas(live)!.versions.map((v) => v.id)
+    const first = ids()
+    assert.equal(first.length, 1)
+    if (changed) writeFileSync(page, 'the last one')
+    const done = await holdOpen(join(e.dataDir, 'brain.db'))
+    db.close()
+    try {
+      // one copy has begun to read before the end, and is done while the end waits
+      const running = copyCanvas(all()[0]!, () => now.t)
+      now.t += 86_400_000
+      writeFileSync(join(e.dataDir, 'ended.json'), JSON.stringify({ at: now.t, wakeId: 1, lastWords: 'bye' }))
+      const no = assert.rejects(checkDeath(e), /still has its memories open/)
+      assert.equal(await running, null)
+      await no
+      for (let i = 0; i < 2; i++) {
+        now.t += MIN
+        // also by a helper that was started again meanwhile
+        await tick(); await newTick()()
+        assert.equal(await copyCanvas(all()[0]!, () => now.t), null)
+        assert.deepEqual(ids(), first)
+        assert.ok(existsSync(page), 'it stays where it was')
+        if (i === 0) await assert.rejects(checkDeath(e), /still has its memories open/)
+      }
+    } finally { done() }
+    // and cut short once more, after everything was moved
+    const { creatureDir } = e.ops
+    e.ops.creatureDir = () => { throw new Error('cut short') }
+    await assert.rejects(checkDeath(e), /cut short/)
+    await tick()
+    assert.equal(existsSync(live), false)
+    e.ops.creatureDir = creatureDir
+    assert.equal(await checkDeath(e), 'died')
+    const dest = readLives(e.keeperData)[0]!.archivePath!, copies = join(dest, 'canvas-copies')
+    for (const d of [dest, copies]) chmodSync(d, 0o750)
+    chmodSync(join(copies, 'index.json'), 0o640)
+    for (let i = 0; i < 3; i++) await tick()
+    const pages = readCanvas(copies)!.versions.map((v) => readFileSync(join(copies, v.id, 'index.html'), 'utf8'))
+    assert.deepEqual(pages, changed ? ['first', 'the last one'] : ['first'])
+    assert.equal(readFileSync(join(dest, 'canvas', 'index.html'), 'utf8'), changed ? 'the last one' : 'first')
+    assert.equal(existsSync(live) || existsSync(dirname(page)), false)
+  }))
+})
+
 // ---- the server
 test('an address of a file only goes down', () => {
   assert.equal(canvasPath(''), 'index.html')
@@ -454,9 +514,9 @@ test('a creature in a container here: its own canvas, and only what is complete 
   const p = pathsOf(c.roots, e.id)
   writeFileSync(join(p.keeper, 'lives.json'), JSON.stringify([LIFE]))
   mkdirSync(join(p.home, 'canvas'), { recursive: true }); writeFileSync(join(p.home, 'canvas', 'index.html'), 'the second')
-  const env = { creatureHome: p.home, owner: me, life: { keeperData: p.keeper } } as unknown as HelperEnv
+  const env = { dataDir: p.data, creatureHome: p.home, owner: me, clock: () => T, life: { keeperData: p.keeper, livesDir: c.roots.livesDir } } as unknown as HelperEnv
   const all = drawnBy({ ids: () => [1, e.id, 9], envFor: (id) => (id === e.id ? env : id === 1 ? { ...env, life: undefined } as HelperEnv : null) })
-  assert.deepEqual(all, [{ id: e.id, home: p.home, owner: me, keeperData: p.keeper }])
+  assert.deepEqual(all.map(({ over: _o, ...x }) => x), [{ id: e.id, home: p.home, owner: me, keeperData: p.keeper }])
   const v = (await copyCanvas(all[0]!, () => T))!
   const creatureData = join(c.roots.keeperData, '..', 'one')
   mkdirSync(creatureData, { recursive: true }); createBrain(join(creatureData, 'brain.db')).close()
