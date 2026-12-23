@@ -992,8 +992,8 @@ for (const [size, viewport] of [['1440', { width: 1440, height: 900 }], ['375', 
         await expect(li).toContainText('$0.58 is left today.')
         await expect(li).not.toContainText('Used up') // the call may cost far less
         end()
-        // its life ends in 3 hours: 0.36 less what a shorter answer costs, at most a quarter of the day
-        x.ends(Date.now() + 3 * 3_600_000)
+        // its life ends in 3 hours, or late today: 0.36 less what a shorter answer costs, at most a quarter of the day
+        x.ends(Math.min(Date.now() + 3 * 3_600_000, new Date().setHours(23, 59, 0, 0)))
         await look()
         const text = await li.innerText()
         const [, spent, held, left] = [/x?/, /Spent today \$([\d.]+)/, /\$([\d.]+) is kept for Wren’s last wake/, /\$([\d.]+) is left today/].map((q) => Number(q.exec(text)?.[1]))
