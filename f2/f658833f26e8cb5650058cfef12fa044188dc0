@@ -1,0 +1,45 @@
+engine/src/main.ts
+  s_4b96431d52a7fa::t_ccb8d427228e68 14-15,66-68,72,76,83-91
+engine/src/context.ts
+  s_4b96431d52a7fa::t_1dd6eff696c807 162,171
+engine/test/energy.test.ts
+  s_4b96431d52a7fa::t_b3ef6695dd4d6a 227-249
+engine/test/brain.test.ts
+  s_4b96431d52a7fa::t_33f5aa04b04816 450-459
+engine/test/selftools.test.ts
+  s_4b96431d52a7fa::t_88d1ae739334b3 250-262
+engine/src/life.ts
+  s_4b96431d52a7fa::t_431654845cd9b0 23-24,139-140,147,172-174,185,237-238,310-314,319-346,372-374,383,393,448,608,723-724,748-749,801,943
+engine/src/mind.ts
+  s_4b96431d52a7fa::t_3692c5a8437952 1-145
+engine/src/selftools.ts
+  s_4b96431d52a7fa::t_a4bf6f21528508 16,132,137,194,204,208-210
+engine/test/mind.test.ts
+  s_4b96431d52a7fa::t_75cbc3df4f8117 1-129
+engine/test/life.test.ts
+  s_4b96431d52a7fa::t_1b94c1c25fd0f6 21-22,1598-1957
+engine/src/board.ts
+  s_4b96431d52a7fa::t_e0471c9cacbc31 100-101,103
+engine/src/brain.ts
+  s_4b96431d52a7fa::t_a6930ce714b1ba 448,459,509,512-513
+engine/src/adapter/types.ts
+  s_4b96431d52a7fa::t_6917d824f282bf 1-4
+engine/src/energy.ts
+  s_4b96431d52a7fa::t_c95e08c50da1b5 12-14,76-78,96-100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f2f658833f26e8cb5650058cfef12fa044188dc0",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
