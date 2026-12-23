@@ -271,6 +271,13 @@ function commandName(argv: string[]): string | null {
 
 // ---- does this text start that program? Shell is read as shell: only a word where a command stands counts.
 type Word = { text: string; quoted: boolean }
+/** What stands in `$(...)` or backticks in a text; all from the first one on when no end is found. */
+function substitutions(s: string): string[] {
+  const k = s.search(/`|\$\(/)
+  if (k < 0) return []
+  const all = [...s.matchAll(/\$\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)|`([^`]*)`/g)].map((m) => m[1] ?? m[2]!)
+  return all.length > 0 ? all : [s.slice(k)]
+}
 /** The simple commands in shell text, as words. Redirections and comments are left out; `$(...)` in quotes counts too. */
 function commandsIn(text: string): Word[][] {
   const t = text.replace(/\\\n/g, ' ')
@@ -284,6 +291,7 @@ function commandsIn(text: string): Word[][] {
     word = ''; has = false; quoted = false
   }
   const endCommand = () => { endWord(); target = false; if (cur.length > 0) out.push(cur); cur = [] }
+  let depth = 0; let first = 0 // of the commands since the last one that no `|` joins on
   const open = { "'": false, '"': false } // no closing one is left
   for (let i = 0; i < t.length; i++) {
     const c = t[i]!
@@ -292,15 +300,19 @@ function commandsIn(text: string): Word[][] {
       while (j < t.length && t[j] !== c) j += c === '"' && t[j] === '\\' ? 2 : 1
       if (j >= t.length) { open[c] = true; continue }
       const s = t.slice(i + 1, j)
-      const k = c === '"' ? s.search(/`|\$\(/) : -1
-      if (k >= 0) inner.push(s.slice(k))
+      if (c === '"') inner.push(...substitutions(s))
       word += s; has = true; quoted = true; i = j
     } else if (c === '#' && !has) { const n = t.indexOf('\n', i); i = (n < 0 ? t.length : n) - 1 } else if (c === '<' || c === '>') {
       if (/^\d{1,3}$/.test(word)) { word = ''; has = false } else endWord()
       target = true
     } else if ('\n;&|()`'.includes(c)) {
       if ((c === '&' || c === '|') && target && !has) continue // >&1, >|
-      if (c === '&' && t[i + 1] === '>') endWord(); else endCommand()
+      if (c === '&' && t[i + 1] === '>') { endWord(); continue }
+      endCommand()
+      if (c === '(') depth++
+      // `a|b)`: what a `case` is about, not a command
+      if (c === ')' && --depth < 0) { depth = 0; out.length = first }
+      if (c !== '|') first = out.length
     } else if (/\s/.test(c)) endWord(); else { word += c; has = true }
   }
   endCommand()
@@ -319,7 +331,7 @@ const LAUNCHER_OPTS: Record<string, Set<string>> = {
 /** Those that take a whole command as one text after `-c`. */
 const TAKES_C = new Set([...SHELLS, 'su', 'runuser', 'flock', 'script'])
 /** A question to the program, or its upkeep: over at once. */
-const NO_RUN = /^(--?version|--?help|-[vVh]|help|version|update|doctor|install|config)$/
+const NO_RUN = /^(--?version|--?help|-[vVh]|help|version|update|doctor|install|config|auth)$/
 
 function startsShell(text: string, name: string): boolean {
   return commandsIn(text).some((words) => {
@@ -332,7 +344,7 @@ function startsShell(text: string, name: string): boolean {
       // `ssh host "..."`, `tmux new "..."`: the command is one text
       if (w.quoted && /\s/.test(w.text)) return via !== null && startsShell(w.text, name)
       const b = basename(w.text)
-      if (b === name) return !NO_RUN.test(words[i + 1]?.text ?? '')
+      if (b === name) return !NO_RUN.test(words[i + 1]?.text ?? '') && !(words[i + 1]?.text === 'mcp' && words[i + 2]?.text !== 'serve')
       i++
       if (TAKES_C.has(b)) {
         const c = words.findIndex((x, k) => k >= i && SHELL_C.test(x.text))
@@ -355,20 +367,129 @@ function startsShell(text: string, name: string): boolean {
 }
 
 const PROSE = /\.(md|txt|html?|jsonl?|csv|css|svg|xml|log)$/i
-const CODE = /\b(python[\d.]*|node|perl|ruby|import|require)\b/
-const SPAWNS = /subprocess|spawn|exec|Popen|os\.system/
-/** Does the command or the file start `name`? What it cannot tell (a name put together at run time) is no start. */
-function startsIn({ text, file }: Code, name: string): boolean {
-  if (file !== undefined && PROSE.test(file)) return false
-  const n = escape(name)
-  // python, node and the like: the name as the first word of a text in quotes
-  if (CODE.test(text) && SPAWNS.test(text) && new RegExp(`(['"\`])(?:[\\w.~/-]*/)?${n}(?:\\1(?!\\s*,\\s*['"\`]-(?:-version|-help|[vVh]\\b))|\\s+(?!--version|--help|-[vVh]\\b))`).test(text)) return true
+const CODE_FILE = /\.([cm]?[jt]sx?|py|rb|pl|php|go|rs|c|cc|cpp|h|java|kt|lua|sql)$/i
+const UNIT_FILE = /\.(service|desktop)$|\/systemd\/.*\.conf$/
+const CRON_FILE = /\bcrontabs?\b|\/cron\.d\//
+/** A cron line's command, as words. `system`: the lines of the system's own files name a user first. */
+function cronWords(line: string, system: boolean): string[] {
+  const w = split(line)
+  if (ASSIGN.test(w[0] ?? '')) return [line]
+  const rest = w[0]?.startsWith('@') ? w.slice(1) : w.slice(5)
+  return system ? rest.slice(1) : rest
+}
+const CRON_LINE = /^\s*(@[a-z]+|[\d*][\w*/,-]*(\s+[\w*][\w*/,-]*){4})\s+\S/
+const cronStarts = (text: string, system: boolean, name: string) =>
+  text.split('\n').some((l) => CRON_LINE.test(l) && startsShell(cronWords(l, system).join(' '), name))
+/** The commands of a unit or a start-up entry. */
+const unitStarts = (text: string, name: string) =>
+  [...text.replace(/\\\n/g, ' ').matchAll(/^[ \t]*Exec\w*[ \t]*=[ \t]*[-@:+!|]*(.*)$/gm)].some((m) => startsShell(m[1]!, name))
+
+/** Texts and names given to a call, from `i` on, up to the first thing that is neither. */
+const TEXT = /^[a-zA-Z]{0,2}(?:'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)"|`((?:\\.|[^`\\])*)`)/s
+function givenAt(text: string, i: number, vars: Map<string, string[]>): string[] {
+  const out: string[] = []
+  let rest = text.slice(i, i + 2000)
+  for (;;) {
+    rest = rest.replace(/^(?:[\s,[(]|args\s*=)+/, '')
+    const m = TEXT.exec(rest)
+    const v = m ? null : /^[A-Za-z_$][\w$]*/.exec(rest)
+    if (m) out.push(m[1] ?? m[2] ?? m[3]!)
+    else if (v && vars.has(v[0])) out.push(...vars.get(v[0])!)
+    else return out
+    if (out.length > 40) return out
+    rest = rest.slice((m ?? v)![0].length)
+  }
+}
+const CALLS = /(?<!\/[a-z]*\.)\b(?:(?:\w*subprocess\w*|\w*(?:spawn|exec|Exec|Popen)\w*|system|popen)(?:\.\w+)?|(run|call|check_call|check_output))\s*\(/g
+const HOLDS = /\b([A-Za-z_$][\w$]*)\s*(?::[^=\n]{1,40})?=(?!=)\s*(?:[\w$.]+\s*(?:\?\?|\|\||\bor\b)\s*)?/g
+/** Python, node and the like: only what is given to a call that starts programs, itself or held in a variable. */
+function codeStarts(text: string, name: string): boolean {
+  let vars: Map<string, string[]> | undefined
+  for (const m of text.matchAll(CALLS)) {
+    if (m[1] !== undefined && !text.includes('subprocess')) continue
+    if (!vars) {
+      vars = new Map()
+      for (const h of text.matchAll(HOLDS)) { const held = givenAt(text, h.index + h[0].length, new Map()); if (held.length > 0) vars.set(h[1]!, held) }
+    }
+    const given = givenAt(text, m.index + m[0].length, vars)
+    if (!given.some((g) => g.includes(name))) continue
+    if ((given.length === 1 || /\s/.test(given[0]!)) && startsShell(given[0]!, name)) return true
+    if (given.length > 1 && startsShell(given.map((g) => `'${g.replaceAll("'", "'\\''")}'`).join(' '), name)) return true
+  }
+  return false
+}
+
+type Heredoc = { /** the line it begins on, without `<<END` */ line: string; body: string; quoted: boolean }
+/** Shell text without its heredocs, and those. One without an end is left as it is. */
+function heredocs(text: string): { shell: string; docs: Heredoc[] } {
+  if (!text.includes('<<')) return { shell: text, docs: [] }
+  const ls = text.split('\n')
+  const at = new Map<string, number[]>()
+  ls.forEach((l, k) => { const e = l.trim(); const list = at.get(e); if (list) list.push(k); else at.set(e, [k]) })
+  const shell: string[] = []
+  const docs: Heredoc[] = []
+  for (let k = 0; k < ls.length; k++) {
+    let line = ls[k]!
+    const m = /(?<!<)<<-?[ \t]*(\\?["']?)([\w.-]+)["']?/.exec(line)
+    const ends = m ? at.get(m[2]!) ?? [] : []
+    const end = ends[firstAfter(ends, (x) => x, k)]
+    if (m && end !== undefined) {
+      line = `${line.slice(0, m.index)} ${line.slice(m.index + m[0].length)}`
+      docs.push({ line, body: ls.slice(k + 1, end).join('\n'), quoted: m[1] !== '' })
+      k = end
+    }
+    shell.push(line)
+  }
+  return { shell: shell.join('\n'), docs }
+}
+const programsIn = (shell: string) => commandsIn(shell).map((words) => {
+  let i = 0
+  while (i < words.length && (ASSIGN.test(words[i]!.text) || LAUNCHERS.has(basename(words[i]!.text)) || words[i]!.text.startsWith('-'))) i++
+  return basename(words[i]?.text ?? '')
+})
+/** Whether a heredoc starts it, read as what it is for: a file, a program's input, or a text. */
+function docStarts({ line, body, quoted }: Heredoc, name: string, deep: number): boolean {
+  if (!body.includes(name)) return false
+  // $(...) in it runs, unless its end is quoted
+  if (!quoted && substitutions(body).some((s) => startsShell(s, name))) return true
+  const file = /\btee\s+(?:-a\s+)?["']?([^\s"'|;&)<>]+)/.exec(line)?.[1] ?? /(?<![\d&])>{1,2}\s*["']?([^\s"'|;&)<>]+)/.exec(line)?.[1]
+  if (file !== undefined) return fileStarts(body, file, name, deep + 1)
+  const by = programsIn(line)
+  if (by.some((b) => SHELLS.has(b)) || /\bssh\s/.test(line)) return shellStarts(body, name, deep + 1)
+  if (by.includes('crontab')) return cronStarts(body, false, name)
+  return by.some((b) => INTERPRETERS.test(b)) && codeStarts(body, name)
+}
+function shellStarts(text: string, name: string, deep = 0): boolean {
+  if (deep > 5) return false
+  const { shell, docs } = heredocs(text)
+  if (docs.some((d) => docStarts(d, name, deep))) return true
+  // code given to python, node and the like; a line put into a crontab or a unit
+  const cron = CRON_FILE.test(shell), unit = /\.(service|desktop)\b/.test(shell)
+  for (const words of commandsIn(shell)) {
+    const quoted = words.filter((w) => w.quoted && w.text.includes(name)).map((w) => w.text.replace(/\\(["`$\\])/g, '$1'))
+    if (quoted.length === 0) continue
+    if (words.some((w) => !w.quoted && INTERPRETERS.test(basename(w.text))) && quoted.some((q) => codeStarts(q, name))) return true
+    if (!/^(echo|printf)$/.test(words[0]!.text)) continue
+    const lines = quoted.map((q) => q.replace(/\\n/g, '\n'))
+    if (cron && lines.some((q) => cronStarts(q, /\/etc\/cron/.test(shell), name))) return true
+    if (unit && lines.some((q) => unitStarts(q, name))) return true
+  }
   // $(which name), and a variable that holds the name
-  let t = text.replace(/(?:\$\(|`)\s*(?:which|command -v|type -p|realpath|readlink -f)\s+([^\s)`]+)\s*[)`]/g, '$1')
+  let t = shell.replace(/(?:\$\(|`)\s*(?:which|command -v|type -p|realpath|readlink -f)\s+([^\s)`]+)\s*[)`]/g, '$1')
   const vars = new Set([...t.matchAll(/(?:^|[\s;&|(])([A-Za-z_]\w*)=["']?([^\s"';&|]*)/g)].filter((m) => basename(m[2]!) === name).map((m) => m[1]!))
   if (vars.size > 0) t = t.replace(/\$\{?([A-Za-z_]\w*)\}?/g, (m, v: string) => (vars.has(v) ? name : m))
   return startsShell(t, name)
 }
+function fileStarts(text: string, file: string, name: string, deep = 0): boolean {
+  if (PROSE.test(file)) return false
+  if (UNIT_FILE.test(file)) return unitStarts(text, name)
+  if (CRON_FILE.test(file)) return cronStarts(text, file.startsWith('/etc/'), name)
+  const by = /^#!\s*(\S+)(?:\s+(?:-\S+\s+)*(\S+))?/.exec(text)
+  if (CODE_FILE.test(file) || (by && [by[1], by[2]].some((b) => INTERPRETERS.test(basename(b ?? ''))))) return codeStarts(text, name)
+  return shellStarts(text, name, deep)
+}
+/** Does the command or the file start `name`? What it cannot tell (a name put together at run time) is no start. */
+const startsIn = ({ text, file }: Code, name: string): boolean => (file === undefined ? shellStarts(text, name) : fileStarts(text, file, name))
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 /** No word character directly before or after; a needle that starts or ends with punctuation (":8080") brings its own edge. */
@@ -629,7 +750,8 @@ export function findLeads(i: Input): Lead[] {
     const t = r.p.startedAt
     if (!child) return t
     const c = child.p.startedAt
-    const next = spans.find((s) => s.start > c && s.start - c <= EARLY)
+    // the last of them that began while it ran: one that was over in a moment is not what it lived for
+    const next = spans.findLast((s) => s.start > c && s.start - c <= EARLY && s.start <= child.end)
     const over = spans.find((s) => s.start <= c && c <= s.stop)
     // one that seems to begin in the span before is that one's, unless it is the program it thinks with and lives on
     return next && (!over || (isThinker(child.p.argv) && child.end > over.stop + ASLEEP_LONG)) ? Math.max(t, next.start) : t
@@ -723,13 +845,7 @@ export function findLeads(i: Input): Lead[] {
       const file = str(p.file) ?? ''
       const named = /\/cron\.(hourly|daily|weekly|monthly)$/.test(file)
       const system = !file.includes('/spool/')
-      const command = (line: string): string[] => {
-        if (named) return [line]
-        const w = split(line)
-        if (ASSIGN.test(w[0] ?? '')) return [line]
-        const rest = w[0]?.startsWith('@') ? w.slice(1) : w.slice(5)
-        return system ? rest.slice(1) : rest
-      }
+      const command = (line: string): string[] => (named ? [line] : cronWords(line, system))
       for (const [line, removed] of [...strs(p.added).map((l) => [l, false] as const), ...strs(p.removed).map((l) => [l, true] as const)]) {
         leads.push(make({ seq: e.seq, t, kind: 'cron', subject: removed ? `${line} (removed)` : line, ns: needles(command(line)) }))
       }

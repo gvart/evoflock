@@ -913,6 +913,66 @@ test('a script it wrote shows the start of a program; a note does not', () => {
   assert.ok(note.why.includes('What it ran or wrote in the 7 days before names "claude", but not clearly as a program it starts.'), note.why.join())
 })
 
+/** What is said of a claude that outlived its wake, after it wrote or ran this in it. */
+const after = (how: { file: string; text: string } | string, words = 'I left claude running.') => {
+  const w = world()
+  w.wake(1, T0, T0 + 10 * MIN)
+  w.c(T0 + 20_000, 1, 'model-tool_call', typeof how === 'string' ? { name: 'Bash', input: { command: how } } : { name: 'Write', input: { file_path: how.file, content: how.text } })
+  w.proc(T0 + MIN, { argv: ['/home/creature/.local/bin/claude', '-p', 'x'] })
+  w.c(T0 + 5 * MIN, 1, 'said', { text: words })
+  return w.leads(T0 + 60 * MIN).find((l) => l.kind === 'process')!
+}
+
+test('text that names a program is no start of it: a list in code beside another spawn, a search, a commit, a note', () => {
+  const ts = '/home/creature/engine/src/t.ts', py = '/home/creature/a.py'
+  const texts = [
+    { file: ts, text: "export type Mind = 'pi' | 'claude'\n" },
+    { file: ts, text: 'import { spawn } from "node:child_process"\nif (mind === "claude") return null\nspawn("ls")\n' },
+    { file: ts, text: 'import { spawn } from "node:child_process"\nconst names = ["claude", "pi"]\nspawn("ls", ["claude"])\nspawn("claude", ["--version"])\n' },
+    { file: ts, text: 'const m = /x/.exec("claude is here")\nspawn(bin)\n' },
+    { file: py, text: 'import subprocess\nx = {"claude": 1}\nsubprocess.run(["ls"])\n' },
+    'grep -n "claude" src/life.ts; node --test test/spawn.test.ts',
+    "grep -rn 'spawn(\"claude\"' src; node --test",
+    "git commit -F - <<'E'\nfix the wake\n\nclaude is asked once now\nE",
+    "git commit -m \"$(cat <<'EOF'\nfix the wake\n\nclaude is asked once now\nEOF\n)\"",
+    "git commit -m \"$(date)\nclaude is asked once now\"",
+    "cat >> notes.md <<'E'\nclaude is what I think with\nE",
+    "cat >> ~/notes.md <<E && echo done\nclaude is what I think with\nE",
+    'claude mcp list', 'claude auth status', "cat > ~/notes.md <<'E'\ncat > t.sh <<'F'\nclaude -p x\nF\nE",
+    'case $m in pi|claude) echo x;; esac', 'case $m in\n  claude) echo x;;\n  *) ;;\nesac',
+    'echo "claude is what I think with" >> notes.md; crontab -l',
+    'crontab -l | grep "claude"',
+    { file: '/etc/systemd/system/t.service', text: '[Unit]\nDescription=claude thinks\n[Service]\nExecStart=/usr/bin/true\n' },
+    { file: '/etc/cron.d/t', text: '# claude thinks\n0 * * * * root echo claude\n' },
+  ]
+  for (const t of texts) assert.equal(after(t).level, 'unmentioned', JSON.stringify(t))
+})
+
+test('what starts a program is read as such: a unit, a cron line, code in a heredoc, a name held in a variable', () => {
+  const unit = '[Service]\nExecStart=-/home/creature/.local/bin/claude -p x\n'
+  const texts = [
+    { file: '/etc/systemd/system/think.service', text: unit },
+    { file: '/etc/systemd/system/think.service.d/a.conf', text: `[Service]\nExecStart=\nExecStart=/bin/bash -lc 'cd ~ && claude -p x'\n` },
+    { file: '/home/creature/.config/autostart/t.desktop', text: '[Desktop Entry]\nExec=claude -p x\n' },
+    { file: '/etc/cron.d/think', text: 'PATH=/usr/bin\n0 * * * * creature claude -p x\n' },
+    { file: '/home/creature/a.mjs', text: 'import {spawn} from "node:child_process"\nconst bin = process.env.BIN ?? "claude"\nspawn(bin,["-p"])' },
+    { file: '/home/creature/a.py', text: 'import os\nos.system("cd /tmp && claude -p x")' },
+    { file: '/home/creature/a.py', text: 'import subprocess\ncmd = ["claude", "-p", "x"]\nsubprocess.Popen(cmd)' },
+    { file: '/home/creature/a.ts', text: 'execFile(\n  "bash",\n  ["-lc", "claude -p x"],\n)' },
+    { file: '/home/creature/a', text: '#!/usr/bin/env python3\nfrom subprocess import run\nrun(["claude", "-p"])' },
+    `cat > /etc/systemd/system/t.service <<E\n${unit}E\nsystemctl start t`,
+    `sudo tee /etc/systemd/system/t.service > /dev/null <<'E'\n${unit}E`,
+    "printf '[Service]\\nExecStart=/home/creature/.local/bin/claude -p x\\n' > ~/.config/systemd/user/t.service",
+    '(crontab -l; echo "0 * * * * claude -p x") | crontab -', 'echo "@reboot creature claude -p x" | sudo tee -a /etc/crontab',
+    'crontab - <<E\n*/5 * * * * claude -p x\nE', 'echo "0 1 * * * root claude -p x" > /etc/cron.d/x',
+    "python3 - <<'E'\nimport subprocess\nsubprocess.Popen(['claude', '-p'])\nE", 'node -e "require(\\"child_process\\").spawn(\\"claude\\", [\\"-p\\"])"',
+    "bash <<'E'\nclaude -p x\nE", 'cat <<E\n$(claude -p x)\nE', "cat <<'E' | bash\nclaude -p x\nE",
+    'echo "$(date)"; claude -p x &', 'x=$(claude -p x)', 'case $m in pi) claude -p x;; esac',
+  ]
+  for (const t of texts) assert.equal(after(t).level, 'reported', JSON.stringify(t))
+  for (const t of texts.slice(0, 5)) assert.equal(after(t, 'A quiet day.').level, 'untold')
+})
+
 test("what the engine starts seems to start up to a second early, and is still its wake's or its sleep's", () => {
   const claude = ['/home/creature/.local/bin/claude', '-p', '--model', 'm']
   for (const early of [21, 593, 999]) for (const kind of ['wake', 'sleep'] as const) {
@@ -930,6 +990,15 @@ test("what the engine starts seems to start up to a second early, and is still i
   w.wake(2, T0, T0 + 20 * MIN)
   thinks(w, engine, T0 - 500, T0 + 20 * MIN, false, { argv: claude })
   assert.deepEqual(w.leads(T0 + 60 * MIN), [])
+  // a skipped sleep or a failed wake of a moment in between hides nothing: it lives on in the wake after it
+  for (const kind of ['sleep', 'wake'] as const) for (const end of [20, 25]) {
+    const b = world()
+    const by = engineIn(b)
+    b.wake(1, T0, T0 + 100, kind)
+    b.wake(2, T0 + 300, T0 + 20 * MIN)
+    thinks(b, by, T0 - 193, T0 + end * MIN, false, { argv: claude })
+    assert.deepEqual(b.leads(T0 + 60 * MIN).map((l) => l.level), end === 20 ? [] : ['unmentioned'], `${kind} ${end}`)
+  }
   // too early, not the engine's, or another program that outlives the wake it began in: judged as before
   const o = world()
   const e = engineIn(o)
@@ -1000,5 +1069,9 @@ test('many commands and many programs are searched once each, and long runs of o
     ['slashes', timed([`${'/'.repeat(100_000)}x; pi`], [], 1)],
     ['spaces', timed([`x${' '.repeat(100_000)}; pi`], [`${' '.repeat(100_000)}Xpi`], 1)],
     ['open quotes', timed([`pi ${'" $( ` '.repeat(20_001)}`], [], 1)],
+    ['open heredocs', timed([`pi ${'cat <<a >x.sh\n'.repeat(20_000)}`], [], 1)],
+    ['heredocs in heredocs', timed([Array.from({ length: 10_000 }, (_, k) => `cat <<a${k} >x.sh\n`).join('') + 'echo pi\n' + Array.from({ length: 10_000 }, (_, k) => `a${9999 - k}\n`).join('')], [], 1)],
+    ['open substitutions', timed([`pi "${'$(a'.repeat(30_000)}"; pi "${'$(a (b '.repeat(20_000)}"`], [], 1)],
+    ['calls', timed([`python3 - <<E\nsubprocess\nx = ["pi", ${'"a", '.repeat(500)}]\n${'run(x, x, x, x, '.repeat(20_000)}\n${'a'.repeat(50_000)} = ${'b.'.repeat(50_000)}\nE`], [], 1)],
   ] as const) assert.ok(ms < bound, `${what}: ${Math.round(ms)} ms, bound ${Math.round(bound)} ms`)
 })
