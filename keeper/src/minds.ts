@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { envSecret } from './claude-auth.ts'
 import { writeAs, type Owner } from './creature-fs.ts'
-import { assign, BASE, CLAUDE, cleanPrice, earlier, formatOf, givenTo, inUse, isLimit, isPaid, keyOf, largestOf, limitOf, nanoLimit, normalUrl, PAID_WINDOW, putGiven, readModels, removeModel, saveKey, saveModel, unassign, type Format, type Limit, type ModelEntry, type Money } from './models.ts'
+import { assign, BASE, brokenModels, CLAUDE, cleanPrice, earlier, formatOf, givenTo, inUse, isLimit, isPaid, keyOf, largestOf, limitOf, moneyTrouble, nanoLimit, normalUrl, PAID_WINDOW, putGiven, readModels, removeModel, saveKey, saveModel, unassign, type Format, type Limit, type ModelEntry, type Money } from './models.ts'
 import type { Price } from './money.ts'
 import { higher, type Listed } from './prices.ts'
 import { Invalid } from './settings.ts'
@@ -97,8 +97,8 @@ export function checkGive(dir: string, model: unknown, limit: unknown, has = tru
   const m = readModels(dir).find((x) => x.id === model)
   if (!m) throw new Refused(404, 'no such model')
   if (m.money) {
-    const low = limitWarning(m)
-    if (low) throw new Refused(409, low)
+    const why = moneyTrouble(m) ?? limitWarning(m)
+    if (why) throw new Refused(409, why)
     const share = checkShare(m, l, limit === undefined)
     usable(m, has)
     return { model, limit: share }
@@ -126,6 +126,8 @@ export const limitWarning = (m: ModelEntry): string | null => (m.money && tooLow
 /** What of its model's money a creature may use; null for up to all of it. */
 function checkShare(m: ModelEntry, l: Record<string, unknown>, none: boolean): Limit {
   if (!none && l.kind !== 'money') throw new Refused(400, 'this model has a limit in money, not in minutes')
+  const extra = Object.keys(l).filter((k) => !['kind', 'day', 'week'].includes(k))
+  if (extra.length) throw new Refused(400, `unexpected fields in the limit: ${extra.join(', ')}`)
   const part = (k: 'day' | 'week'): number | null => {
     const v = l[k]
     if (v === undefined || v === null) return null
@@ -220,7 +222,7 @@ export const waits = (h: MindLink): boolean => { const g = givenTo(h.dir, h.crea
 /** What it thinks with, for the page. */
 export type ThinksWith = { model: { id: string; name: string } | null; limit: Limit | null; waiting: boolean; before: { id: string; name: string } | null }
 export function thinksWith(h: MindLink): ThinksWith {
-  const named = (id: string) => ({ id, name: id === CLAUDE ? 'Claude' : readModels(h.dir).find((m) => m.id === id)?.name ?? id })
+  const named = (id: string) => ({ id, name: id === CLAUDE ? 'Claude' : [...readModels(h.dir), ...brokenModels(h.dir)].find((m) => m.id === id)?.name ?? id })
   const g = givenTo(h.dir, h.creature)
   if (!g) return envSecret(h.readEnv()) ? { model: named(CLAUDE), limit: { kind: 'usage' }, waiting: false, before: null } : { model: null, limit: null, waiting: false, before: null }
   const [was] = earlier(g)
@@ -296,53 +298,79 @@ function checkMoney(v: unknown): MoneySet | null {
   return out
 }
 
-/** Settles an entry that is about to be saved: its memory, whether it thinks, and its money, with what was sent put over
- *  what it had (`old`). A price that is sent is one that someone confirmed; `found` is what the price lists say now. */
-function settle(m: ModelEntry, old: ModelEntry | null, set: MoneySet | null | undefined, found: Listed[]): void {
-  const listed = (id: string | null) => found.find((l) => l.id === id)
-  const same = m.modelId === old?.modelId, sameDeep = m.deepId === old?.deepId
-  const thinks = [listed(m.modelId), listed(m.deepId)].flatMap((l) => l?.thinks ?? [])
-  const known = thinks.length ? thinks.includes(true) : same && old?.thinks !== undefined ? old.thinks : m.provider === 'openai' || m.provider === 'gemini' ? true : undefined
+const find = (found: Listed[] | null, id: string | null) => found?.find((l) => l.id === id)
+const LIST_AWAY = 'The price list could not be read. Try again in a moment.'
+
+/** What an entry that is about to be saved holds at once, and whether it thinks, where nobody said so. */
+function settleSize(m: ModelEntry, old: ModelEntry | null, counted: boolean, found: Listed[] | null): void {
+  const thinks = [find(found, m.modelId), find(found, m.deepId)].flatMap((l) => l?.thinks ?? [])
+  const known = thinks.length ? thinks.includes(true) : m.modelId === old?.modelId && old?.thinks !== undefined ? old.thinks : m.provider === 'openai' || m.provider === 'gemini' ? true : undefined
   if (known === undefined) delete m.thinks
   else m.thinks = known
-  const had = old?.money
-  if (set === null) delete m.money
-  const counted = set !== null && (set !== undefined || had !== undefined)
-  if (counted || isPaid(m.provider)) {
-    m.contextWindow ??= Math.min(PAID_WINDOW, listed(m.modelId)?.contextWindow ?? PAID_WINDOW)
-    // no test changes it from now on: the limit was checked with it
-    delete m.measured
+  if (!counted && !isPaid(m.provider)) return
+  m.contextWindow ??= Math.min(PAID_WINDOW, find(found, m.modelId)?.contextWindow ?? PAID_WINDOW)
+  // no test changes it from now on: the limit was checked with it
+  delete m.measured
+}
+
+/** Whether a change asks for nothing but less: a lower limit or a smaller memory. That is never refused for what a price
+ *  list says, or for a price that rose. */
+function onlyLowers(m: ModelEntry, saved: ModelEntry | null, set: MoneySet | undefined): boolean {
+  const had = saved?.money
+  if (!saved || !had || m.modelId !== saved.modelId || m.deepId !== saved.deepId || (m.contextWindow ?? PAID_WINDOW) > (saved.contextWindow ?? PAID_WINDOW)) return false
+  return (['price', 'deepPrice'] as const).every((k) => !set?.[k] || isDeepStrictEqual(set[k], had[k])) && (['day', 'week'] as const).every((k) => !set?.[k] || set[k] <= had[k])
+}
+
+/** The money of an entry `m` that is about to be saved: what was sent, over what it has. `saved`: the entry in the file.
+ *  `now`: the same after the price lists were read again (`found`; null when that failed). */
+function settleMoney(m: ModelEntry, saved: ModelEntry | null, now: ModelEntry | null, set: MoneySet | undefined, found: Listed[] | null): Money {
+  const same = m.modelId === saved?.modelId, sameDeep = m.deepId === saved?.deepId
+  const lowers = onlyLowers(m, saved, set)
+  if (!found && m.provider === 'openrouter' && !lowers && (set || !same || !sameDeep)) throw new Refused(503, LIST_AWAY)
+  const said = [m.modelId, m.deepId].flatMap((id) => find(found, id) ?? [])
+  const varies = said.some((l) => l.varies) || (same && now?.money?.varies === true && (sameDeep || !find(found, m.modelId)?.price))
+  if (varies && !lowers) throw new Refused(400, 'this model has no fixed price, so its money cannot be counted; choose another one, or give it a limit in hours')
+
+  /** One of its two prices. One that is sent was confirmed by someone, unless the list has risen above it since: that is news to them. */
+  const settle = (k: 'price' | 'deepPrice', id: string | null, kept: boolean) => {
+    const sent = set?.[k], had = kept ? now?.money?.[k] : null, before = kept ? saved?.money?.[k] : null
+    const list = find(found, id)?.price ?? (kept ? now?.money?.list?.[k] : null) ?? null
+    if (!sent) return { price: had ?? null, list: kept ? now?.money?.list?.[k] ?? null : list, confirmed: false }
+    const rose = had && !isDeepStrictEqual(had, before) && !isDeepStrictEqual(higher(sent, had), sent)
+    return rose ? { price: higher(sent, had), list, confirmed: false } : { price: sent, list, confirmed: found !== null }
   }
-  if (!counted) return
-  if (listed(m.modelId)?.varies || listed(m.deepId)?.varies) throw new Refused(400, 'this model has no fixed price, so its money cannot be counted; choose another one, or give it a limit in hours')
-  const price = set?.price ?? (same ? had?.price : undefined)
-  if (!price) throw new Refused(400, 'enter the price of this model')
-  const deepPrice = m.deepId === null ? null : set?.deepPrice ?? (sameDeep ? had?.deepPrice : null) ?? null
-  if (m.deepId !== null && !deepPrice) throw new Refused(400, 'the model for deep thinking needs a price too')
+  const main = settle('price', m.modelId, same)
+  if (!main.price) throw new Refused(400, 'enter the price of this model')
+  const deep = m.deepId === null ? { price: null, list: null, confirmed: true } : settle('deepPrice', m.deepId, sameDeep)
+  if (m.deepId !== null && !deep.price) throw new Refused(400, 'the model for deep thinking needs a price too')
+
+  const had = now?.money
   const day = set?.day ?? had?.day, week = set?.week ?? had?.week
   if (day === undefined) throw new Refused(400, 'enter a daily limit')
   if (week === undefined) throw new Refused(400, 'enter a weekly limit')
   if (week < day) throw new Refused(400, 'the limit for a week must be at least the one for a day')
-  const list = {
-    price: (set?.price && listed(m.modelId)?.price) || (same && had?.list?.price) || null,
-    deepPrice: (deepPrice && ((set?.deepPrice && listed(m.deepId)?.price) || (sameDeep && had?.list?.deepPrice))) || null,
+  const money: Money = {
+    price: main.price, deepPrice: deep.price, day, week, checkedAt: main.confirmed || !had ? Date.now() : had.checkedAt,
+    ...(main.list || deep.list ? { list: { price: main.list, deepPrice: deep.list } } : {}),
+    ...(had?.confirm && !(main.confirmed && deep.confirmed) ? { confirm: true as const } : {}), ...(varies ? { varies: true as const } : {}),
   }
-  const confirmed = set?.price && (m.deepId === null || set.deepPrice)
-  m.money = { price, deepPrice, day, week, checkedAt: set?.price || !had ? Date.now() : had.checkedAt,
-    ...(list.price || list.deepPrice ? { list } : {}), ...(had?.confirm && !confirmed ? { confirm: true as const } : {}) }
-  const low = limitWarning(m)
+  // a lower limit is measured by the price it was set under, and by none when that one was too low already
+  const low = !lowers ? limitWarning({ ...m, money }) : limitWarning(saved!) ? null : limitWarning({ ...saved!, contextWindow: m.contextWindow, money: { ...saved!.money!, day } })
   if (low) throw new Refused(400, low)
+  return money
 }
 
 /** An entry after the price lists were read again. A price that rose there counts at once, one that fell changes nothing;
  *  either way someone has to confirm it. What a list said before is no news, also when another price was typed. */
 export function relist(m: ModelEntry, found: Listed[]): ModelEntry {
-  const own = found.find((l) => l.id === m.modelId), deep = m.deepId === null ? undefined : found.find((l) => l.id === m.deepId)
+  const own = find(found, m.modelId), deep = find(found, m.deepId)
   const said = [own, deep].flatMap((l) => l?.thinks ?? [])
   const next = { ...m, ...(said.length ? { thinks: said.includes(true) } : {}) }
   if (!m.money) return next
   const money = { ...m.money, list: { price: m.money.list?.price ?? null, deepPrice: m.money.list?.deepPrice ?? null } }
   let news = false
+  if (own?.varies || deep?.varies) { news = !money.varies; money.varies = true }
+  else if (money.varies && own?.price && (m.deepId === null || deep?.price)) { news = true; delete money.varies }
   for (const [k, now] of [['price', own?.price], ['deepPrice', deep?.price]] as const) {
     if (!now || isDeepStrictEqual(now, money.list[k])) continue
     news = true
@@ -350,7 +378,9 @@ export function relist(m: ModelEntry, found: Listed[]): ModelEntry {
     money.list[k] = now
     money[k] = higher(money[k], now) as Price
   }
-  return news ? { ...next, money } : next
+  if (!news) return next
+  if (!money.list.price && !money.list.deepPrice) return { ...next, money: (({ list: _, ...rest }) => rest)(money) }
+  return { ...next, money }
 }
 
 const FIELDS = ['name', 'provider', 'modelId', 'deepId', 'baseUrl', 'key', 'contextWindow', 'money']
@@ -386,8 +416,8 @@ function checkEntry(v: unknown): Partial<ModelEntry> {
 const endOf = (key: string | null) => (key !== null && key.length >= 12 ? key.slice(-4) : null)
 
 const FIXED = 'the address of this provider is fixed and cannot be entered'
-/** `found`: what the price lists say of its models, if they could be read. */
-export function addModel(dir: string, v: unknown, found: Listed[] = []): ModelEntry {
+/** `found`: what the price lists say of its models; null when they could not be read. */
+export function addModel(dir: string, v: unknown, found: Listed[] | null = []): ModelEntry {
   const e = checkEntry(v)
   const set = v as Record<string, unknown>
   const key = checkKey(set.key)
@@ -398,7 +428,9 @@ export function addModel(dir: string, v: unknown, found: Listed[] = []): ModelEn
   }
   if (!e.baseUrl) throw new Refused(400, 'this model needs an address')
   const m: ModelEntry = { id: `m${randomBytes(6).toString('hex')}`, name: e.name, provider: e.provider, modelId: e.modelId, deepId: e.deepId ?? null, baseUrl: e.baseUrl, keyEnd: endOf(key), contextWindow: e.contextWindow ?? null, test: null }
-  settle(m, null, 'money' in set ? checkMoney(set.money) : undefined, found)
+  const money = 'money' in set ? checkMoney(set.money) : null
+  settleSize(m, null, money !== null, found)
+  if (money) m.money = settleMoney(m, null, null, money, found)
   if (key) saveKey(dir, m.id, key, m.baseUrl)
   try { saveModel(dir, m) } catch (err) { if (key) saveKey(dir, m.id, null); throw err }
   return m
@@ -412,7 +444,7 @@ export function known(dir: string, id: unknown, done = 'changed'): ModelEntry {
 }
 
 /** Changes an entry. `told`: whether its creatures' mind.json changes with it. */
-export function changeModel(dir: string, id: unknown, v: unknown, found: Listed[] = []): { model: ModelEntry; told: boolean } {
+export function changeModel(dir: string, id: unknown, v: unknown, found: Listed[] | null = []): { model: ModelEntry; told: boolean } {
   const old = known(dir, id)
   const e = checkEntry(v)
   const set = v as Record<string, unknown>
@@ -435,7 +467,12 @@ export function changeModel(dir: string, id: unknown, v: unknown, found: Listed[
   if (moved && old.measured && !('contextWindow' in e)) m.contextWindow = null
   if (m.contextWindow !== old.contextWindow) delete m.measured
   // a new name or key alone is never refused for a price that rose meanwhile
-  if (['money', 'modelId', 'deepId', 'contextWindow'].some((k) => k in set)) settle(m, old, money, found)
+  if (['money', 'modelId', 'deepId', 'contextWindow'].some((k) => k in set)) {
+    const counted = money !== null && (money !== undefined || old.money !== undefined)
+    settleSize(m, old, counted, found)
+    if (counted) m.money = settleMoney(m, old, relist(old, found ?? []), money, found)
+    else delete m.money
+  }
   if (moved || m.modelId !== old.modelId || key !== oldKey || rebound) m.test = null
   saveModel(dir, m)
   // Between the two writes the old key is there beside the new address. The relay sends a key only to the address it was
@@ -452,7 +489,7 @@ export const windowWarning = (m: ModelEntry): string | null => (m.contextWindow 
   ? `it holds ${m.contextWindow.toLocaleString('en-US')} tokens at once; with less than 64,000 a creature may lose the thread in a long wake` : null)
 
 export function deleteModel(dir: string, id: unknown): void {
-  const m = known(dir, id)
+  const m = brokenModels(dir).find((x) => x.id === id) ?? known(dir, id)
   if (inUse(dir, m.id)) throw new Refused(409, 'this model is in use; give its creatures another one first, and wait for a wake that still has it to end')
   // the key first: one without its model would stay here unseen
   const saved = keyOf(dir, m.id)

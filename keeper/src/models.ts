@@ -9,9 +9,9 @@ import { sizes, type Price, type Rate } from './money.ts'
 export type Provider = 'claude' | 'local' | 'openrouter' | 'openai' | 'gemini' | 'anthropic'
 export type Format = 'chat' | 'responses' | 'gemini' | 'messages'
 /** What a model costs and may cost, in dollars. `list`: what a price list said last, by which a later rise is known.
- *  `confirm`: the list has changed since someone confirmed the price. */
+ *  `confirm`: the list has changed since someone confirmed the price. `varies`: the list has no fixed price for it now. */
 export type Money = { price: Price; deepPrice: Price | null; day: number; week: number; checkedAt: number
-  list?: { price: Price | null; deepPrice: Price | null }; confirm?: true }
+  list?: { price: Price | null; deepPrice: Price | null }; confirm?: true; varies?: true }
 /** An entry without `money` has a limit in hours. */
 export type ModelEntry = {
   id: string; name: string; provider: Provider
@@ -127,7 +127,7 @@ function cleanMoney(v: unknown, deep: boolean): Money | null {
   if (!price || (deep && !deepPrice) || !isLimit(v.day) || !isLimit(v.week) || typeof v.checkedAt !== 'number') return null
   const l = isObject(v.list) ? v.list : null
   return { price, deepPrice: deep ? deepPrice : null, day: v.day, week: v.week, checkedAt: v.checkedAt,
-    ...(l ? { list: { price: cleanPrice(l.price), deepPrice: cleanPrice(l.deepPrice) } } : {}), ...(v.confirm === true ? { confirm: true as const } : {}) }
+    ...(l ? { list: { price: cleanPrice(l.price), deepPrice: cleanPrice(l.deepPrice) } } : {}), ...(v.confirm === true ? { confirm: true as const } : {}), ...(v.varies === true ? { varies: true as const } : {}) }
 }
 
 /** What calls of a model with money can cost, by the format it speaks: `price` is its own or the one for deep thinking.
@@ -139,10 +139,16 @@ export function sizesOf(m: ModelEntry, price: Price = m.money!.price): ReturnTyp
 /** The most one call of it can cost, deep thinking included, in nano-dollars. */
 export const largestOf = (m: ModelEntry): number => Math.max(...[m.money!.price, m.money!.deepPrice].flatMap((p) => (p ? [sizesOf(m, p).largest] : [])))
 
-/** The limit of a creature as its model has it now: when money came to be counted, minutes are no limit of it any more.
- *  null: it has none that fits. */
+/** Why no call of a model with money may be made, whatever is left of it; null when there is no reason. */
+export const moneyTrouble = (m: ModelEntry): string | null => (m.money?.varies ? 'this model has no fixed price any more, so its money cannot be counted' : null)
+
+/** The limit of a creature as its model has it now: when money came to be counted, minutes are no limit of it any more, and
+ *  a share is never more than the model's own limit. null: it has none that fits. */
 export function limitOf(m: ModelEntry, g: { limit?: Limit }): Limit | null {
-  if (m.money) return g.limit?.kind === 'money' ? g.limit : { kind: 'money', day: null, week: null }
+  if (m.money) {
+    const { day, week } = g.limit?.kind === 'money' ? g.limit : { day: null, week: null }
+    return { kind: 'money', day: day === null ? null : Math.min(day, m.money.day), week: week === null ? null : Math.min(week, m.money.week) }
+  }
   return g.limit?.kind === 'time' ? g.limit : null
 }
 
@@ -164,7 +170,14 @@ function clean(v: unknown): ModelEntry[] {
     test: t && { at: Number(t.at), answered: t.answered === true, tools: t.tools === true, error: str(t.error) },
   }]
 }
-const models = (dir: string, writing = false) => load(modelsFile(dir), Array.isArray as (v: unknown) => v is unknown[], [], writing).flatMap(clean)
+const entries = (dir: string, writing = false) => load(modelsFile(dir), Array.isArray as (v: unknown) => v is unknown[], [], writing)
+const models = (dir: string, writing = false) => entries(dir, writing).flatMap(clean)
+/** An entry of which only the money cannot be read, without it. */
+const broken = (v: unknown): ModelEntry[] => (isObject(v) && v.money !== undefined && !clean(v).length ? clean({ ...v, money: undefined }) : [])
+/** Entries whose money cannot be read: for showing and removing only. Nobody can call them, as they would not be counted. */
+export const brokenModels = (dir: string): ModelEntry[] => entries(dir).flatMap(broken)
+/** The list to be saved again: those are kept as they are in the file. */
+const kept = (dir: string) => entries(dir, true).flatMap((v): { id: string }[] => (broken(v).length ? [v as { id: string }] : clean(v)))
 const minds = (dir: string, writing = false) => load(mindsFile(dir), isMinds, { creatures: {}, tests: [] }, writing)
 const mustExist = (dir: string, id: string) => { if (id !== CLAUDE && !models(dir).some((m) => m.id === id)) throw new Error('no such model') }
 const newToken = () => randomBytes(32).toString('hex')
@@ -174,7 +187,7 @@ export const readModels = (dir: string): ModelEntry[] => models(dir)
 export function saveModel(dir: string, m: ModelEntry): void {
   const [entry] = clean(m)
   if (!entry) throw new Error('a model needs an id, a provider and a model id')
-  const list = models(dir, true)
+  const list = kept(dir)
   const i = list.findIndex((x) => x.id === entry.id)
   save(dir, modelsFile(dir), i < 0 ? [...list, entry] : list.with(i, entry))
 }
@@ -186,7 +199,7 @@ export const earlier = (g: Given): { model: string; until: number }[] => (g.befo
 export const inUse = (dir: string, id: string): boolean => Object.values(minds(dir, true).creatures).some((c) => c.model === id || earlier(c).some((b) => b.model === id))
 
 export function removeModel(dir: string, id: string): void {
-  const list = models(dir, true)
+  const list = kept(dir)
   if (inUse(dir, id)) throw new Error('this model is in use')
   save(dir, modelsFile(dir), list.filter((m) => m.id !== id))
 }

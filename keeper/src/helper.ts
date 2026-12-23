@@ -41,7 +41,7 @@ export type Spent = Record<string, { day: number; week: number; held: number; op
 /** Connecting Claude, answered by handleClaude. */
 export type ClaudeCommand = { do: 'claude-status'; force?: boolean } | { do: 'claude-use'; kind: unknown; secret: unknown }
   | { do: 'claude-login' } | { do: 'claude-code'; loginId: unknown; code: unknown } | { do: 'claude-disconnect' }
-export type Result = { ok: boolean; error?: string; status?: number; waiting?: boolean; mind?: ThinksWith; model?: ModelEntry; models?: (ModelEntry & { usedBy: number[] })[]; listed?: Listed; spend?: Spent; id?: string; lifeId?: number; creatureId?: number; claude?: ClaudeStatus; url?: string; loginId?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[]
+export type Result = { ok: boolean; error?: string; status?: number; waiting?: boolean; mind?: ThinksWith; model?: ModelEntry; models?: (ModelEntry & { usedBy: number[]; /** its money cannot be read: it can only be removed */ broken?: true })[]; listed?: Listed; spend?: Spent; id?: string; lifeId?: number; creatureId?: number; claude?: ClaudeStatus; url?: string; loginId?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[]
   projects?: ProjectInfo[]; entries?: TreeEntry[]; data?: string; size?: number; missing?: boolean; tooBig?: boolean }
 
 const KEEP = 14

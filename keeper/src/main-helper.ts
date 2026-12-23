@@ -203,6 +203,9 @@ const steward = makeSteward({ roots, host: containers, one: env, clock: systemNo
 // without it no paid model is used, and everything else goes on
 try { steward.openDesk() } catch (err) { console.error('the time zone for paid models could not be saved:', (err as Error).message) }
 
+void steward.readPrices(true)
+setInterval(() => void steward.readPrices(), DAY)
+
 steward.backupAll(DAY)
 setInterval(() => steward.backupAll(), DAY)
 

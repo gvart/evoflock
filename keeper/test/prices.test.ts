@@ -27,6 +27,25 @@ test('an OpenRouter model with no fixed price, or one that is not a price, has n
   for (const v of BAD_LISTS) assert.deepEqual(fromOpenRouter(v), [])
 })
 
+test('a price for storing below the one for reading comes on top of it: Google\'s, by its real numbers', () => {
+  const price = (pricing: object) => fromOpenRouter({ data: [{ id: 'g', pricing }] })[0]!
+  const flash = { prompt: '0.000000825', completion: '0.000004125', input_cache_read: '0.0000000825', input_cache_write: '0.000000041667' }
+  assert.deepEqual(price(flash).price, { input: 0.825, cached: 0.0825, write: 0.866667, output: 4.125 })
+  assert.equal(price({ ...flash, overrides: [{ min_prompt_tokens: 200000, prompt: '0.00000165' }] }).price!.write, 1.691667)
+  assert.equal(price({ ...flash, input_cache_write: '0.000001' }).price!.write, 1, 'one above it stands alone')
+  assert.equal(price({ ...flash, input_cache_write: '0.000000825' }).price!.write, 0.825)
+})
+
+test('a part that is -1 means no fixed price, one that cannot be read no usable price', () => {
+  const read = (part: object) => { const { price, varies } = fromOpenRouter({ data: [{ id: 'g', pricing: { prompt: '0.000001', completion: '0.000002', ...part } }] })[0]!; return [price, varies] }
+  for (const k of ['prompt', 'completion', 'internal_reasoning', 'input_cache_read', 'input_cache_write', 'request']) {
+    assert.deepEqual(read({ [k]: '-1' }), [null, true], k)
+    assert.deepEqual(read({ [k]: 'x' }), [null, undefined], k)
+    assert.deepEqual(read({ overrides: [{ [k]: '-1' }] }), [null, true], k)
+    assert.deepEqual(read({ overrides: [{ [k]: 'x' }] }), [null, undefined], k)
+  }
+})
+
 test('the installed list gives gpt-6.1-terra with its long rate; a missing or broken file gives an empty list', () => {
   const dir = folder(INSTALLED)
   assert.deepEqual(fromInstalled('openai', dir), [{ id: 'gpt-6.1-terra', contextWindow: 272_000, thinks: true, price: TERRA }])

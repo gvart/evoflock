@@ -30,13 +30,17 @@ const perMillion = (v: unknown) => (typeof v === 'string' && v.trim() !== '' ? N
 
 /** The highest of its times of day and lengths of text, whichever would apply; what an override leaves out is the base's. */
 function openRouterPrice(v: unknown): Price | null {
-  if (!isObj(v)) return null
+  if (!isObj(v) || varies(v)) return null
   const { overrides = [], ...base } = v
   if (!Array.isArray(overrides) || !overrides.every(isObj)) return null
   const all = [base, ...overrides.map((o) => ({ ...base, ...o }))].map((p: Record<string, unknown>) => {
     const or0 = (x: unknown) => (x === undefined || x === null ? 0 : perMillion(x))
-    const output = Math.max(perMillion(p.completion), or0(p.internal_reasoning))
-    return cleanPrice({ ...rate(perMillion(p.prompt), output, or0(p.input_cache_read), or0(p.input_cache_write)), ...(or0(p.request) === 0 ? {} : { call: or0(p.request) / 1e6 }) })
+    const input = perMillion(p.prompt), cached = or0(p.input_cache_read), store = or0(p.input_cache_write), request = or0(p.request)
+    // one that is no number would vanish behind the other prices
+    if (![cached, store, request].every(Number.isFinite)) return null
+    // less than for reading: for Google's models it is what keeping costs, on top of reading
+    const write = store > 0 && store < input ? Number((input + store).toPrecision(12)) : store
+    return cleanPrice({ ...rate(input, Math.max(perMillion(p.completion), or0(p.internal_reasoning)), cached, write), ...(request === 0 ? {} : { call: request / 1e6 }) })
   })
   return all.includes(null) ? null : all.reduce(higher)
 }
