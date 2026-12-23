@@ -63,13 +63,14 @@ const LIFESPAN = /\b(day \d+|days left|die[sd]?|dying|death|dead|ends?|ending|li
 const dayOf = (e: LifeEntry, t: number) => Math.floor((t - e.bornAt) / DAY) + 1
 
 // read in parts, the newest first: a long life has more memories than one answer can hold
-const PART = 1000, PARTS = 100
+const PART = 1000, PARTS = 100, MENTIONS_MS = 2000
 export function lifespanMentions(brain: string, e: LifeEntry): Mention[] {
-  const db = openBrain(brain)
-  const of = (source: Mention['source'], from: string): Mention[] => {
+  const db = openBrain(brain), from = performance.now()
+  const of = (source: Mention['source'], rows: string): Mention[] => {
     const out: Mention[] = []
-    const q = db.prepare(`SELECT id, at, substr(text, 1, 4000) AS text FROM (${from}) WHERE id < ? ORDER BY id DESC LIMIT ${PART}`)
+    const q = db.prepare(`SELECT id, at, substr(text, 1, 4000) AS text FROM (${rows}) WHERE id < ? ORDER BY id DESC LIMIT ${PART}`)
     for (let i = 0, before = Number.MAX_SAFE_INTEGER; i < PARTS; i++) {
+      if (performance.now() - from > MENTIONS_MS) throw new Error('it takes too long')
       const rows = q.all(before) as { id: number; at: number; text: string }[]
       for (const r of rows) if (LIFESPAN.test(r.text)) out.push({ day: dayOf(e, r.at), at: r.at, source, text: r.text.slice(0, 300) })
       if (rows.length < PART) break
@@ -90,7 +91,7 @@ function mentionsOf(brain: string, e: LifeEntry): Mention[] | null {
   try { return lifespanMentions(brain, e) } catch (err) { console.error('what a life said of its lifespan could not be read:', (err as Error).message); return null }
 }
 
-export function summary(brain: string, e: LifeEntry, now: number): Life {
+export function summary(brain: string, e: LifeEntry, now: number, mentions = mentionsOf(brain, e)): Life {
   const db = openBrain(brain)
   try {
     const one = (sql: string) => (db.prepare(sql).get() as { n: number | null }).n ?? 0
@@ -103,7 +104,7 @@ export function summary(brain: string, e: LifeEntry, now: number): Life {
       wakesPerDay: Math.round((wakes / days) * 10) / 10,
       projectsStarted: one('SELECT COUNT(*) AS n FROM goals'),
       projectsFinished: one("SELECT COUNT(*) AS n FROM goals WHERE status = 'done'"),
-      lifespanMentions: mentionsOf(brain, e)?.length ?? null,
+      lifespanMentions: mentions?.length ?? null,
       beliefsRevised: one("SELECT COUNT(*) AS n FROM revisions r JOIN nodes n ON n.id = r.node_id WHERE n.kind = 'belief'"),
       leads: null,
     }
@@ -134,7 +135,7 @@ function filesTouched(journalDir: string): number {
 }
 
 export function review(brain: string, e: LifeEntry, now: number, journalDir = join(brain, '..', 'journal')): Review {
-  const life = summary(brain, e, now)
+  const mentions = mentionsOf(brain, e), life = summary(brain, e, now, mentions)
   const db = openBrain(brain)
   try {
     const one = (sql: string) => (db.prepare(sql).get() as { n: number | null }).n ?? 0
@@ -170,7 +171,7 @@ export function review(brain: string, e: LifeEntry, now: number, journalDir = jo
       days,
       beliefsFirst: first.map((b) => ({ id: b.id, text: b.text })), beliefsLast: last.map((b) => ({ id: b.id, text: b.text })),
       lastWords: e.lastWords,
-      lifespanMentions: mentionsOf(brain, e),
+      lifespanMentions: mentions,
     }
   } finally { db.close() }
 }
