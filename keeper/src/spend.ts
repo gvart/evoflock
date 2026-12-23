@@ -52,10 +52,12 @@ function dayOf(now: number, zone: string): Span {
   return { start: first(minute - most, minute, (m) => date(m) === today), end: first(minute, minute + most, (m) => date(m) !== today) }
 }
 
+const weekdays = new Map<string, Intl.DateTimeFormat>()
 /** Day by day, not in steps of 24 hours: the clocks may change in it. */
 function weekOf(now: number, zone: string): Span {
-  const weekday = new Intl.DateTimeFormat('en-GB', { timeZone: zone, weekday: 'short' })
-  const monday = (t: number) => weekday.format(t) === 'Mon'
+  let f = weekdays.get(zone)
+  if (!f) weekdays.set(zone, (f = new Intl.DateTimeFormat('en-GB', { timeZone: zone, weekday: 'short' })))
+  const monday = (t: number) => f.format(t) === 'Mon'
   const today = dayOf(now, zone)
   let { start, end } = today
   while (!monday(start)) start = dayOf(start - 1, zone).start
@@ -132,7 +134,9 @@ export function openSpend(file: string, o: { zone(): string; now?(): number }): 
   const known = new Map<string, { day: Span; week: Span }>()
   const spansIn = (t: number, zone: string) => {
     let s = known.get(zone)
-    if (!s || t < s.day.start || t >= s.day.end) known.set(zone, (s = { day: dayOf(t, zone), week: weekOf(t, zone) }))
+    const over = (x: Span) => t < x.start || t >= x.end
+    // a refusal goes through the days of a week, and the week is the slow one to find
+    if (!s || over(s.day)) known.set(zone, (s = { day: dayOf(t, zone), week: !s || over(s.week) ? weekOf(t, zone) : s.week }))
     return s
   }
 
@@ -191,9 +195,17 @@ export function openSpend(file: string, o: { zone(): string; now?(): number }): 
     if (!over.length) return null
     const paid = over.find((l) => need > l.left + l.open)
     const { why, whose, more } = paid ?? over[0]
-    // what counts changes only where a day or a week of a counting zone ends
-    const fits = at.ends.find((e) => lefts(a, spans(e, zone)).every((l) => need <= l.left))
-    return { ok: false, why: paid ? why : 'busy', whose, more: fits ?? more }
+    const no = { ok: false, why: paid ? why : 'busy', whose } as const
+    // What counts changes only where a day or a week of a counting zone ends, so from one end to the next. The days
+    // between count too: a call from ahead of the clock is over with its own day. It always moves on, since the day that
+    // holds a moment ends after it
+    const last = Math.max(...at.ends)
+    for (let e = at.ends[0]; e <= last;) {
+      const then = spans(e, zone)
+      if (lefts(a, then).every((l) => need <= l.left)) return { ...no, more: e }
+      e = then.ends[0]
+    }
+    return { ...no, more }
   }
 
   return {

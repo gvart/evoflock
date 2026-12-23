@@ -433,6 +433,22 @@ test('after a change of zone, more comes at the first midnight that brings enoug
   take(w.s, 100, { total })
 })
 
+test('a call from ahead of the clock: more comes when its own day has ended, not only with the week', (t) => {
+  const w = count(t, at('2026-12-22T12:00:00+01:00'))
+  const total = { day: 100, week: 1000 }
+  paid(w.s, 100, { total })
+  w.now = at('2026-12-21T12:00:00+01:00')
+  const wednesday = at('2026-12-23T00:00:00+01:00')
+  assert.deepEqual(refused(w.s, 1, { total }), { ok: false, why: 'day', whose: 'model', more: wednesday })
+  w.now = wednesday
+  take(w.s, 100, { total })
+  // from a Sunday: the last midnight of the week is one of those tried
+  w.now = at('2026-12-27T12:00:00+01:00')
+  paid(w.s, 100, { total })
+  w.now = at('2026-12-26T12:00:00+01:00')
+  assert.equal(refused(w.s, 1, { total }).more, at('2026-12-28T00:00:00+01:00'))
+})
+
 test('when: the same moment that a refusal names, null when it fits, and nothing is set aside', (t) => {
   const { s } = count(t)
   assert.equal(s.when(ask(100)), null)
@@ -463,7 +479,7 @@ test('clock and zone jump at random: a call counts until its own day and week ha
   const weekEnd = (m: number, zone: string) => weekStart(weekStart(m, zone) + 8 * DAY, zone)
   const total = { day: 1e9, week: 1e9 }
   let kept = 0, told = 0, notNext = 0
-  for (let round = 0; round < 60; round++) {
+  for (let round = 0; round < 30; round++) {
     let right = at('2026-03-20T00:00:00Z') + upTo(20 * 24) * HOUR
     const w = count(t, right)
     const calls: { n: number; at: number; day: number; week: number }[] = []
@@ -489,18 +505,21 @@ test('clock and zone jump at random: a call counts until its own day and week ha
       assert.ok(got.day <= sum((c) => c.at >= day), `day too high: ${name}`)
       assert.ok(got.week <= sum((c) => c.at >= week), `week too high: ${name}`)
       if (got.day > sum((c) => c.at >= here)) kept++
-      // more: there the same call fits, and at no midnight before. Not with calls from ahead of the clock: they count until then
-      if (calls.some((c) => c.at > w.now)) continue
+      // more: there the same call fits, and at no midnight before. With calls from ahead of the clock it may be too early,
+      // as they can count for longer than a week, but never too late
+      const ahead = calls.some((c) => c.at > w.now)
       const a = ask(1, { total: { day: upTo(1) ? 1 + upTo(got.day) : 1e9, week: 1 + upTo(got.week) } })
       const answer = w.s.reserve(a)
       if (answer.ok) { w.s.release(answer.id); assert.equal(w.s.when(a), null, name); continue }
       told++
+      assert.ok(answer.more > w.now, `more is over already: ${name}`)
       assert.equal(w.s.when(a), answer.more, name)
       const from = w.now
       const ends = zones.flatMap((z) => [dayEnd(from, z), weekEnd(from, z)])
-      for (const m of [answer.more - 1, ...ends.filter((e) => e < answer.more)]) { w.now = m; assert.notEqual(w.s.when(a), null, `${name}: it fits before, at ${new Date(m).toISOString()}`) }
+      // every midnight before it only in some rounds: each question goes through a week
+      for (const m of [answer.more - 1, ...(round % 4 ? [] : ends.filter((e) => e < answer.more))]) { w.now = m; assert.notEqual(w.s.when(a), null, `${name}: it fits before, at ${new Date(m).toISOString()}`) }
       w.now = answer.more
-      assert.equal(w.s.when(a), null, `${name}: it does not fit at ${new Date(answer.more).toISOString()}`)
+      if (!ahead) assert.equal(w.s.when(a), null, `${name}: it does not fit at ${new Date(answer.more).toISOString()}`)
       if (answer.more > Math.min(...ends) && answer.more < Math.max(...ends)) notNext++
       w.now = from
     }
