@@ -760,6 +760,7 @@ body.is-dead .crt-glow { display: none; }
 
 /* setup and the nursery fill the screen: no rail, no tabs */
 body.is-setup #rail, body.is-setup #tabbar, body.is-setup #topbar { display: none !important; }
+body.is-setup #app { display: block; background: none; }
 body.is-setup #main { padding: 0 !important; margin: 0 !important; max-width: none !important; }
 .setup { display: flex; flex-wrap: wrap; min-height: 100vh; }
 .su-side { flex: 1 1 100%; background: var(--rail); padding: 20px 16px 12px; min-width: 0; }
@@ -1427,9 +1428,9 @@ select { -webkit-appearance: none; appearance: none; min-height: 48px; padding: 
 }
 .dial-svg .d-next-t { font-size: 14px; }
 /* ======================= board v2: sort and filters, threads with votes, boards, unread dots ======================= */
-.count-new { background: var(--acc); color: var(--acc-ink); }
+.count-new { background: var(--acc); color: var(--acc-ink); font-size: 14px; }
 .tab { position: relative; }
-.tab-dot { position: absolute; top: 6px; left: calc(50% + 6px); min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; }
+.tab-dot { position: absolute; top: 6px; left: calc(50% + 6px); min-width: 22px; height: 22px; padding: 0 5px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; }
 .sw-item { position: relative; }
 .sw-dot { position: absolute; top: 8px; left: 30px; width: 10px; height: 10px; border-radius: 50%; background: var(--acc); box-shadow: 0 0 0 2px var(--rail); }
 .sw-chip .sw-dot { top: 4px; left: 26px; }

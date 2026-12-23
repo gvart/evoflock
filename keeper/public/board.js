@@ -232,13 +232,11 @@ async function openThread(id) {
     }
     return li
   }))
-  // opening a thread marks it read
-  if (th.unread || threads?.find((x) => x.id === id)?.unread) {
-    await postJson('/api/reads', { thread: id })
-    const t = threads?.find((x) => x.id === id)
-    if (t) t.unread = 0
-    refreshUnread()
-  }
+  // opening a thread marks it read, however it was reached
+  await postJson('/api/reads', { thread: id })
+  const t = threads?.find((x) => x.id === id)
+  if (t) t.unread = 0
+  refreshUnread()
 }
 function lightbox(p) {
   $('lb-img').src = p.image.url

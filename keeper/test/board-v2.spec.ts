@@ -126,6 +126,18 @@ test('unread: dots with counts on Society and Talk, a dot on a creature with new
   } finally { await w.close() }
 })
 
+test('thread: reached by its address alone, it is still marked read', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    const { v } = await three(page)
+    await page.setViewportSize(WIDE)
+    await open(page, w, 'society/t1')
+    await expect(page.locator('#so-posts .so-post')).toHaveCount(4)
+    await expect.poll(() => v.reads).toContainEqual({ thread: 1 })
+    await expect(page.locator('#rail [data-unread="society"]')).toHaveText('1')
+  } finally { await w.close() }
+})
+
 test('boards: change who belongs, make a board for chosen creatures, and give a creature no board', async ({ page }) => {
   const w = await makeWorld({ settings: true })
   const errors = errorsOf(page)

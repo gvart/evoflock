@@ -95,7 +95,8 @@ export async function board(page: Page) {
     const id = Number(new URL(r.request().url()).pathname.split('/').pop())
     const th = THREADS.find((t) => t.id === id)
     if (!th) return r.fulfill({ status: 404, json: { error: 'no such thread' } })
-    r.fulfill({ json: { thread: th, posts: POSTS[id] ?? [{ id: id * 10 + 1, at: th.createdAt, author: th.author, text: 'First post.', replyTo: null, image: th.image }] } })
+    const { unread: _u, creatures: _c, ...detail } = th
+    r.fulfill({ json: { thread: detail, posts: POSTS[id] ?? [{ id: id * 10 + 1, at: th.createdAt, author: th.author, text: 'First post.', replyTo: null, image: th.image }] } })
   })
   await page.route('**/api/board/posts', (r) => r.fulfill({ json: { posts: SLIM } }))
   await page.route('**/api/society/wildness', (r) => r.fulfill({ json: { creatures: WILD } }))
