@@ -689,7 +689,7 @@ function makeSite(o: SiteOptions) {
     const b = brain((db) => {
       const row = (sql: string, ...a: (string | number)[]) => db.prepare(sql).get(...a) as Record<string, unknown> | undefined
       const state: Record<string, string> = {}
-      for (const r of db.prepare("SELECT key, value FROM state WHERE key IN ('usage','ownWeek','ownFive','ownCostUsd','mind')").all() as { key: string; value: string }[]) state[r.key] = r.value
+      for (const r of db.prepare("SELECT key, value FROM state WHERE key IN ('usage','ownWeek','ownFive','ownCostUsd','mind','aliveAt')").all() as { key: string; value: string }[]) state[r.key] = r.value
       let usage: unknown = null
       try { usage = state.usage ? JSON.parse(state.usage) : null } catch { /* unreadable: unknown */ }
       const next = row('SELECT next_wake_at AS nextWakeAt FROM wakes WHERE next_wake_at IS NOT NULL ORDER BY id DESC LIMIT 1')
@@ -707,7 +707,7 @@ function makeSite(o: SiteOptions) {
         day, goal, message, firstWakeAt: (first?.at as number | null | undefined) ?? null, goals: goalsWithSteps(db, TODAY_PROJECTS),
         mood: row('SELECT at, label, intensity, note, valence, arousal FROM mood ORDER BY at DESC, id DESC LIMIT 1') ?? null,
         wake: row('SELECT id, reason, started_at AS startedAt, ended_at AS endedAt, status, cost_usd AS costUsd, note FROM wakes ORDER BY id DESC LIMIT 1') ?? null,
-        nextWakeAt: (next?.nextWakeAt as number | undefined) ?? null,
+        nextWakeAt: (next?.nextWakeAt as number | undefined) ?? null, aliveAt: Number(state.aliveAt) || null,
         // its own use of this five-hour allowance; none once the allowance has reset (the stored number is from before)
         energy: { usage, ownWeek: Number(state.ownWeek ?? 0), ownFiveHour: fiveResetAt(usage) > now() ? Number(state.ownFive ?? 0) : 0, ownCostUsd: Number(state.ownCostUsd ?? 0), awakeTodayMs: awakeToday(row) },
       }
@@ -725,6 +725,7 @@ function makeSite(o: SiteOptions) {
     return {
       brain: b ? 'ok' : 'unavailable',
       mood: b?.mood ?? null, wake: b?.wake ? withCost([b.wake])[0] : null, nextWakeAt: b?.nextWakeAt ?? null,
+      aliveAt: b?.aliveAt ?? null, // its program says once a minute that it runs, whatever the creature does
       energy: b?.energy ?? null,
       day: withCost(b?.day ?? []),
       goal: b?.goal ?? null, goals: b?.goals ?? [], message: b?.message ?? null, voice: voiceNow(),
@@ -888,7 +889,8 @@ function makeSite(o: SiteOptions) {
     if (what === 'largest') {
       const price = cleanPrice(b.price), deepPrice = cleanPrice(b.deepPrice)
       if (!price || (b.deepPrice != null && !deepPrice)) return json(res, 400, { ok: false, error: 'that is not a price: each part must be a number of dollars from 0 to 10,000' })
-      const window = Number.isSafeInteger(b.contextWindow) ? b.contextWindow as number : null
+      const window = (b.contextWindow ?? null) as number | null
+      if (window !== null && !(Number.isSafeInteger(window) && window >= 1 && window <= 100_000_000)) return json(res, 400, { ok: false, error: 'the context window must be a whole number of tokens' })
       const provider = isPaid(b.provider) ? b.provider : 'local'
       return json(res, 200, { largest: up(usd(largestOf({ provider, contextWindow: window, money: { price, deepPrice } } as ModelEntry))) })
     }

@@ -123,7 +123,7 @@ function drawMoney(mo) {
   $('aw-label').textContent = 'Spent today'
   $('aw-used').textContent = mo.today
   $('aw-bar').style.setProperty('width', `${Math.round(mo.frac * 100)}%`)
-  $('aw-left').textContent = mo.known ? mo.lines.join(' ') : ''
+  $('aw-left').textContent = mo.lines.join(' ')
   // filled anew only when it changed, or a look at the page would wipe what is being typed
   const key = JSON.stringify([mo.share, mo.model?.id, mo.model?.money.day, mo.model?.money.week])
   if (mo.model && awFor !== key) { awFor = key; share = shareState(mo.share); $('aw-share').replaceChildren(shareForm(mo.model, share, 'aw-share-pick')) }
@@ -396,6 +396,8 @@ export async function showSettings(sub) {
   if (want === 'models') showModels()
   applyTheme()
 }
+/** Less often: the list of the models, with what was spent. An open form in it stays. */
+export function settingsSlowTick() { if (!$('p-settings').hidden && tab === 'models') showModels() }
 export function settingsTick() { if (!$('p-settings').hidden) { if (tab === 'limits') controls(); if (tab === 'schedule') { nowLine(); drawAwake() } } }
 
 // ---- drawing the schedule

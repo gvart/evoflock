@@ -629,7 +629,7 @@ test('model-spend passes the totals on; without an answer in time it is 503', as
   } finally { await f.close() }
 })
 
-test('model-prices gives what the list says, or nothing', async () => {
+test('model-prices gives what the list says, nothing for a model it does not have, and says when it cannot be read', async () => {
   const w = mindWorld()
   w.listed.now = [{ id: 'z/plain', contextWindow: 32_000, price: PRICE, thinks: true }]
   const ask = (o: object) => w.s.handle({ do: 'model-prices', provider: 'openrouter', modelId: 'z/plain', ...o })
@@ -637,7 +637,7 @@ test('model-prices gives what the list says, or nothing', async () => {
   assert.deepEqual(await ask({ modelId: 'z/gone' }), { ok: true, listed: { id: 'z/gone', contextWindow: null, price: null } })
   for (const o of [{ provider: 'local' }, { provider: 'claude' }, { provider: 'toString' }, { modelId: '-x' }, { modelId: 'z/plain:online' }, { extra: 1 }]) assert.equal((await ask(o)).status, 400, JSON.stringify(o))
   w.listed.now = new Error('no internet')
-  assert.deepEqual((await ask({})).listed, { id: 'z/plain', contextWindow: null, price: null })
+  assert.deepEqual(await ask({}), { ok: false, error: 'The price list could not be read. Try again in a moment.', status: 503 })
 })
 
 test('no command answers with a key, the word of desk.json or a creature\'s token', async () => {

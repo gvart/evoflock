@@ -516,3 +516,51 @@ test('a wake whose cost is not known has none, not $0', async () => {
     assert.equal((await call('GET', '/api/now')).body.wake.costUsd, null)
   } finally { await close() }
 })
+
+// ---- fix round 1
+
+test('the most one answer can cost: a size that is none is 400, not 500', async (t) => {
+  const w = await paidWorld(t)
+  for (const contextWindow of [-1, 0, 1.5, 'x', 1e12, 9e15]) assert.equal((await w.call('POST', '/api/models/largest', { provider: 'openrouter', price: PRICE, contextWindow })).status, 400, String(contextWindow))
+  for (const contextWindow of [null, undefined, 1, 64_000, 100_000_000]) assert.equal((await w.call('POST', '/api/models/largest', { provider: 'openrouter', price: { input: 10_000, cached: 10_000, write: 10_000, output: 10_000 }, contextWindow })).status, 200, String(contextWindow))
+})
+
+test('prices: a list that cannot be read is said, not taken for a model without a price', async (t) => {
+  const w = await paidWorld(t)
+  w.m.listed.now = new Error('gone')
+  const r = await w.call('GET', '/api/models/prices?provider=openrouter&modelId=z%2Fplain')
+  assert.deepEqual([r.status, r.body.error], [503, 'The price list could not be read. Try again in a moment.'])
+})
+
+test('a price is saved only for the models it was shown for', async (t) => {
+  const w = await paidWorld(t, { money: undefined })
+  const money = { price: PRICE, day: 2, week: 10 }
+  const patch = (b: object) => w.call('PATCH', `/api/models/${w.id}`, b)
+  assert.equal((await patch({ modelId: 'z/dear' })).status, 200, 'another tab')
+  const no = await patch({ money: { ...money, priceFor: ['z/plain', null] } })
+  assert.deepEqual([no.status, no.body.error], [409, 'This is another model by now. Please look at its price.'])
+  assert.equal(readModels(w.m.models)[0]!.money, undefined)
+  for (const priceFor of ['z/dear', ['z/dear'], [null, null], {}]) assert.equal((await patch({ money: { ...money, priceFor } })).status, 409, JSON.stringify(priceFor))
+  assert.equal((await patch({ money: { ...money, priceFor: ['z/dear', null] } })).status, 200)
+  assert.equal(JSON.stringify(readModels(w.m.models)).includes('priceFor'), false)
+})
+
+test('wake-now with a model that cannot be used says so, and wakes nobody', async (t) => {
+  const w = await paidWorld(t)
+  assert.equal((await w.call('PUT', '/api/creature/model', { model: w.id, limit: { kind: 'money', day: 1.5, week: null } })).status, 200)
+  const file = join(w.m.models, 'models.json'), good = readFileSync(file, 'utf8')
+  writeFileSync(file, good.replace('"day": 2', '"day": "two"'))
+  const broken = await w.call('POST', '/api/command', { do: 'wake-now' })
+  assert.deepEqual([broken.status, broken.body.error], [409, 'The settings of its model cannot be read. Give it another one first.'])
+  const l = JSON.parse(good); l[0].money.varies = true; writeFileSync(file, JSON.stringify(l))
+  assert.equal((await w.call('POST', '/api/command', { do: 'wake-now' })).status, 409)
+})
+
+test('when its program was last heard of is passed on, and null when it never said', async () => {
+  const { w, call, close } = await world()
+  try {
+    assert.equal((await call('GET', '/api/now')).body.aliveAt, null)
+    const db = w.brain(); db.prepare("INSERT OR REPLACE INTO state (key, value) VALUES ('aliveAt', '1234')").run(); db.close()
+    assert.equal((await call('GET', '/api/now')).body.aliveAt, 1234)
+  } finally { await close() }
+})

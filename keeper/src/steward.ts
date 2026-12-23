@@ -8,7 +8,7 @@ import type { ContainerHost } from './container.ts'
 import type { ClaudeConnect } from './claude-auth.ts'
 import type { Owner } from './creature-fs.ts'
 import { abandonBirth, readBirth } from './lifecycle.ts'
-import { addModel, changeModel, checkGive, checkModelId, deleteModel, deliver, finish, forget, known, NO_PROGRAM, OLD_ENGINE, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
+import { addModel, changeModel, checkGive, checkModelId, deleteModel, deliver, finish, forget, known, LIST_AWAY, NO_PROGRAM, OLD_ENGINE, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
 import { BASE, brokenModels, CLAUDE, givens, givenTo, isPaid, isZone, keyOf, keyReader, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, sizesOf, tempToken, type ModelEntry } from './models.ts'
 import { servedWindow } from './look.ts'
 import type { Listed } from './prices.ts'
@@ -153,6 +153,7 @@ export function makeSteward(o: StewardOptions) {
   async function noMoney(dir: string, id: number): Promise<string | null> {
     const g = givenTo(dir, id)
     const m = g && readModels(dir).find((x) => x.id === g.model)
+    if (g && brokenModels(dir).some((x) => x.id === g.model)) return 'The settings of its model cannot be read. Give it another one first.'
     if (!g || !m?.money) return null
     const trouble = moneyTrouble(m)
     if (trouble) return trouble
@@ -225,7 +226,9 @@ export function makeSteward(o: StewardOptions) {
         case 'model-prices': {
           if (!isPaid(c.provider)) throw new Refused(400, 'there is no price list for this provider')
           const id = checkModelId(c.modelId)
-          return { ok: true, listed: (await lookUp(c.provider, [id]))?.[0] ?? { id, contextWindow: null, price: null } }
+          const found = await lookUp(c.provider, [id])
+          if (!found) throw new Refused(503, LIST_AWAY)
+          return { ok: true, listed: found[0] ?? { id, contextWindow: null, price: null } }
         }
         case 'model-spend': return { ok: true, spend: await readSpent(dir, o.models!.relayPort) }
         case 'model-remove':

@@ -1,7 +1,7 @@
 // The observatory: a hash router over six places, a poll of /api/now, and Now itself.
 import { daySvg, pt } from './dial.js'
 import {
-  $, el, api, getJson, postJson, setAuthLost, setZone, clock, minOfDay, midnight, dur, pct, clamp, home, base, sig,
+  $, el, api, getJson, postJson, setAuthLost, setZone, clock, dayKey, dayLong, dateShort, minOfDay, midnight, dur, pct, clamp, home, base, sig,
   moodQuad, QUAD_WORDS, setCreature, ICON, MIN, HOUR, DAY, setScope, getScope, cidOf, scoped,
 } from './util.js'
 import { society, loadSociety, drawSwitcher, showAll, scopeHost, lastNowOf, warmNows } from './society.js'
@@ -15,7 +15,7 @@ import { showProject, showProjectCards } from './projects.js'
 import { showMind, initMind } from './mind.js'
 import { showTalk, initTalk, talkTick } from './talk.js'
 import { showSaidDid, initSaidDid } from './saiddid.js'
-import { showSettings, initSettings, settingsTick, loadSettings, resetSettings } from './settings.js'
+import { showSettings, initSettings, settingsTick, settingsSlowTick, loadSettings, resetSettings } from './settings.js'
 import { initLife, lifeGate, nameOf, drawLifeLine, showSetup, showNursery, nurseryTick, showLives, showReview, drawPart } from './life.js'
 
 // ---- theme: follows the device unless chosen
@@ -33,7 +33,7 @@ for (const b of document.querySelectorAll('[data-theme-set]')) {
 
 // ---- shared state other places read
 export const S = { now: null, mind: null, settings: null, today: null, week: null, state: 'loading', body: 'asleep', fails: 0, lastOkAt: null }
-const STOP_AFTER = 20 * MIN // a planned wake this late, with nothing running and no pause, means its service is down
+const STOP_AFTER = 20 * MIN // its program silent for this long, or a planned wake this late, means its service is down
 const DEFAULT_RUN = 60
 
 // ---- login
@@ -108,6 +108,7 @@ function route() {
   if (want === 'saiddid') showSaidDid()
   if (want === 'settings') showSettings(sub)
   if (want === 'now') renderNow(true)
+  if (want === 'now' && changed && S.mind?.limit?.kind === 'money') loadMind().then(() => renderNow()) // what was spent since
   if (want === 'setup') showSetup()
   if (want === 'nursery') showNursery()
   if (want === 'lives') showLives()
@@ -205,7 +206,7 @@ async function start() {
   await refreshSlow()
   route()
   timer = setInterval(refresh, 15_000)
-  slow = setInterval(refreshSlow, 120_000)
+  slow = setInterval(() => { refreshSlow(); settingsSlowTick() }, 120_000)
   listen()
 }
 function listen() {
@@ -225,6 +226,8 @@ export function liveWake(n) { return (n?.day ?? []).find((w) => w.endedAt === nu
 /** Its last decision, when that was to wait for money. */
 const broke = (n) => { const d = n.activity?.decision; return d?.decision === 'waiting' && /: money$/.test(d.reason ?? '') ? d : null }
 const mindless = (n) => n.activity?.decision?.decision === 'no-mind'
+/** "at 23:00" today, else with its day. */
+const atTime = (ms, t) => `${dayKey(ms) === dayKey(t) ? '' : `on ${dayLong(ms)} ${dateShort(ms)} `}at ${clock(ms)}`
 export function computeState(n) {
   if (!n) return { card: null, body: 'loading' }
   const t = n.at
@@ -242,8 +245,9 @@ export function computeState(n) {
   else if (!live) body = 'asleep'
   else body = 'awake'
   let card = null
-  // one that waits for money is due when it looks again, and one without a model it can use says so itself: neither is stopped
-  if (!n.paused && !live && n.nextWakeAt && !mindless(n) && t - Math.max(n.nextWakeAt, broke(n)?.until ?? 0) > STOP_AFTER) card = 'stopped'
+  // its program writes once a minute that it runs, whatever the creature does. One from before that did not: then the schedule
+  // has to tell, and one that waits for money is due when it looks again, and one without a model it can use never
+  if (!n.paused && (n.aliveAt ? t - n.aliveAt > STOP_AFTER : !live && n.nextWakeAt && !mindless(n) && t - Math.max(n.nextWakeAt, broke(n)?.until ?? 0) > STOP_AFTER)) card = 'stopped'
   else if (danger.length) card = 'attention'
   else if (brainDown || sensorsDown) card = 'error'
   else if (alerts.length) card = 'warn'
@@ -293,7 +297,7 @@ function nowCopy(n, st) {
       const days = Math.max(1, Math.round(((c.diesAt ?? t) - c.bornAt) / DAY))
       return { h: 'Its life is over.', s: `${nameOf(n)} lived ${days === 1 ? '1 day' : `${days} days`}${c.lifespanDays ? ', as it was told' : ''}` }
     }
-    case 'stopped': return { h: `${nameOf(n)} is stopped`, s: `Not by you · it was due at ${clock(n.nextWakeAt)}` }
+    case 'stopped': return { h: `${nameOf(n)} is stopped`, s: `Not by you · ${n.aliveAt ? `last heard from ${atTime(n.aliveAt, t)}` : `it was due ${atTime(n.nextWakeAt, t)}`}` }
     case 'error': {
       const last = (n.day ?? []).filter((w) => w.endedAt).at(-1)
       return { h: nameOf(n), s: last ? `Last seen awake at ${clock(last.endedAt)}` : 'Its brain cannot be read right now' }
@@ -303,7 +307,7 @@ function nowCopy(n, st) {
       ? { h: 'Someone new is waking up', s: `No name yet · its first wake began ${dur(t - live.startedAt)} ago` }
       : { h: 'Someone new is here', s: n.nextWakeAt ? `No name yet · wakes at ${clock(n.nextWakeAt)}` : 'No name yet' }
     case 'longsleep': return { h: 'In its long sleep', s: n.nextWakeAt && n.nextWakeAt > t ? `Going over its memories · back around ${clock(n.nextWakeAt)}` : 'Going over its memories' }
-    case 'asleep': if (broke(n)) return { h: `${nameOf(n)} is asleep`, s: `It waits for more money for its model${broke(n).until > t ? ` · looks again at ${clock(broke(n).until)}` : ''}` }
+    case 'asleep': if (broke(n)) return { h: `${nameOf(n)} is asleep`, s: `It waits for more money for its model${broke(n).until > t ? ` · looks again ${atTime(broke(n).until, t)}` : ''}` }
       if (mindless(n)) return { h: `${nameOf(n)} is asleep`, s: 'It can’t think: the settings of its model can’t be read. Give it a model again.' }
       return { h: `${nameOf(n)} is asleep`, s: n.nextWakeAt && n.nextWakeAt > t ? `Wakes at ${clock(n.nextWakeAt)} · in ${dur(n.nextWakeAt - t)}` : 'No wake planned yet' }
     default: {
@@ -315,7 +319,7 @@ function nowCopy(n, st) {
 }
 
 const CARD_COPY = {
-  stopped: (n) => ({ cls: '', title: `${nameOf(n)} has stopped`, text: `It was due to wake at ${clock(n.nextWakeAt)} and hasn’t, so its service may not be running. Your schedule is unchanged.`, action: 'Open controls', href: '#/settings/limits' }),
+  stopped: (n) => ({ cls: '', title: `${nameOf(n)} has stopped`, text: `${n.aliveAt ? `It was last heard from ${atTime(n.aliveAt, n.at)}` : `It was due to wake ${atTime(n.nextWakeAt, n.at)} and hasn’t`}, so its service may not be running. Your schedule is unchanged.`, action: 'Open controls', href: '#/settings/limits' }),
   error: (n) => n.brain !== 'ok'
     ? { cls: 'is-warn', title: 'Can’t read its mind', text: 'Its brain can’t be read right now. Mood and words may be stale; energy and the ring are live.', action: 'Check its machine', href: '#/settings/limits' }
     : { cls: 'is-warn', title: 'The machine’s sensors are quiet', text: sortAlerts(n.alerts).find((a) => a.kind === 'sensors')?.text ?? '', action: 'See Said vs did', href: '#/saiddid' },
@@ -545,11 +549,11 @@ function renderEnergy(n) {
   $('m-awake').hidden = !aw
   for (const e of [$('m-five'), $('m-week'), $('energy').querySelector('.own')]) e.hidden = !!aw
   $('m-awake').querySelector('.m-label').textContent = mo ? 'Spent today' : 'Awake today'
-  $('m-awake').querySelector('.m-pace').textContent = !mo ? 'It starts again at midnight.' : mo.known ? mo.lines.join(' ') : ''
+  $('m-awake').querySelector('.m-pace').textContent = !mo ? 'It starts again at midnight.' : mo.lines.join(' ')
   if (mo) {
     $('m-awake').querySelector('.m-used').textContent = mo.today
     $('m-awake').querySelector('.bar-fill').style.setProperty('--w', pct(mo.frac))
-    v.textContent = !mo.known ? '' : mo.usedUp ? usedUpWords(mo.usedUp).split('.')[0] : mo.low ? 'Running low' : 'Plenty left'
+    v.textContent = mo.stuck ? 'Can’t think' : !mo.known ? '' : mo.usedUp ? usedUpWords(mo.usedUp).split('.')[0] : mo.low ? 'Running low' : 'Plenty left'
     v.classList.toggle('is-low', mo.low)
     return
   }

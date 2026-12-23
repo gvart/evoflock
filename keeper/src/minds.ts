@@ -285,7 +285,7 @@ type MoneySet = Partial<Pick<Money, 'price' | 'deepPrice' | 'day' | 'week'>>
 function checkMoney(v: unknown): MoneySet | null {
   if (v === null) return null
   if (!isObj(v)) throw new Refused(400, 'money must be an object')
-  const extra = Object.keys(v).filter((k) => !['price', 'deepPrice', 'day', 'week', 'priceMark'].includes(k))
+  const extra = Object.keys(v).filter((k) => !['price', 'deepPrice', 'day', 'week', 'priceMark', 'priceFor'].includes(k))
   if (extra.length) throw new Refused(400, `unexpected fields in money: ${extra.join(', ')}`)
   const out: MoneySet = {}
   for (const k of ['price', 'deepPrice'] as const) {
@@ -303,7 +303,7 @@ function checkMoney(v: unknown): MoneySet | null {
 }
 
 const find = (found: Listed[] | null, id: string | null) => found?.find((l) => l.id === id)
-const LIST_AWAY = 'The price list could not be read. Try again in a moment.'
+export const LIST_AWAY = 'The price list could not be read. Try again in a moment.'
 
 /** What an entry that is about to be saved holds at once, and whether it thinks, where nobody said so. */
 function settleSize(m: ModelEntry, old: ModelEntry | null, counted: boolean, found: Listed[] | null): void {
@@ -453,6 +453,8 @@ export function changeModel(dir: string, id: unknown, v: unknown, found: Listed[
   const old = known(dir, id)
   const sent = isObj(v) && isObj(v.money) ? v.money : {}
   if (old.money && (sent.price || sent.deepPrice) && sent.priceMark !== priceMark(old)) throw new Refused(409, 'The price changed in the meantime. Please look at it again.')
+  // an entry whose money is not counted yet has no mark: its price goes with the models it was shown for
+  if ('priceFor' in sent && !isDeepStrictEqual(sent.priceFor, [old.modelId, old.deepId])) throw new Refused(409, 'This is another model by now. Please look at its price.')
   try { return change(dir, old, v, found) } catch (err) {
     const { money } = relist(old, found ?? [])
     if (err instanceof Refused && !isDeepStrictEqual(money, old.money)) saveModel(dir, { ...old, money })
