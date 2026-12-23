@@ -9,7 +9,7 @@ import type { ClaudeConnect } from './claude-auth.ts'
 import type { Owner } from './creature-fs.ts'
 import { abandonBirth, readBirth } from './lifecycle.ts'
 import { addModel, changeModel, checkGive, checkModelId, deleteModel, deliver, finish, forget, known, NO_PROGRAM, OLD_ENGINE, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
-import { BASE, brokenModels, CLAUDE, givenTo, isPaid, isZone, keyOf, keyReader, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, sizesOf, tempToken, type ModelEntry } from './models.ts'
+import { BASE, brokenModels, CLAUDE, givens, givenTo, isPaid, isZone, keyOf, keyReader, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, sizesOf, tempToken, type ModelEntry } from './models.ts'
 import { servedWindow } from './look.ts'
 import type { Listed } from './prices.ts'
 import { probe } from './model-probe.ts'
@@ -204,7 +204,8 @@ export function makeSteward(o: StewardOptions) {
       const extra = Object.keys(c).filter((k) => !['do', 'id', 'set', ...(c.do === 'model-prices' ? ['provider', 'modelId'] : [])].includes(k))
       if (extra.length) throw new Refused(400, `unexpected fields: ${extra.join(', ')}`)
       switch (c.do) {
-        case 'model-list': return { ok: true, ...zone(dir), models: [CLAUDE_ENTRY, ...readModels(dir), ...brokenModels(dir).map((m) => ({ ...m, broken: true as const }))].map((m) => ({ ...m, usedBy: usedBy(dir, m.id) })) }
+        case 'model-list': return { ok: true, ...zone(dir), models: [CLAUDE_ENTRY, ...readModels(dir), ...brokenModels(dir).map((m) => ({ ...m, broken: true as const }))].map((m) => ({ ...m, usedBy: usedBy(dir, m.id),
+          ...(m.money ? { given: givens(dir).filter(([, g]) => g.model === m.id).map(([creature, { limit, lifeEnds }]) => ({ creature, limit, lifeEnds })) } : {}) })) }
         case 'model-add': {
           const s = isObj(c.set) ? c.set : {}
           return { ok: true, model: addModel(dir, c.set, await lookUp(s.provider, [s.modelId, s.deepId])) }

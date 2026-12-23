@@ -1,5 +1,5 @@
 import type { Event } from './log.ts'
-import { SAYS } from './relay.ts'
+import { PAID, SAYS } from './relay.ts'
 
 /** One wake told as Story reads it: its thoughts, what it said aloud, what it decided, and runs of tool calls as one. */
 export type ToolItem = { seq: number; at: number; name: string; text: string; isError: boolean }
@@ -110,6 +110,14 @@ export function threadOf(events: Event[]): ThreadItem[] {
   return out
 }
 
+/** What relay.ts says about money, as the reason a wake ended. */
+export const MONEY_WHY: Record<string, string> = {
+  day: 'the money for the day was used up', week: 'the money for the week was used up', big: 'one answer can cost more than its limit allows',
+  busy: 'its model was busy', broken: 'its model did not answer properly', clock: 'the time on its computer was not right',
+  away: 'its model could not be used at that moment', price: 'the price of its model is not known', dateless: 'the server of its model does not tell the time, so what it costs could not be counted',
+  credit: 'there was no credit left at the provider', error: 'its model answered with an error',
+}
+
 /** Why a wake ended before its time, from its model-end, in our own words: what the machine said may hold an address. Null
  *  when it ended well, or when nothing plain can be said. */
 export function whyEnded(payload: unknown): string | null {
@@ -120,6 +128,8 @@ export function whyEnded(payload: unknown): string | null {
   if (status === 403 && said.includes(SAYS.other)) return 'its model was changed while it was awake'
   if (status === 401 && said.includes(SAYS.token)) return 'its access to the model had ended'
   if (status === 429 && said.includes(SAYS.open)) return 'it asked its model too many things at once'
+  const money = status ? (Object.keys(PAID) as (keyof typeof PAID)[]).find((k) => said.includes(PAID[k])) : undefined
+  if (money) return MONEY_WHY[money]
   if (p.reason === 'limit') return 'the limit of its model was reached'
   // a model on Claude's login names its status later in the line
   if (p.reason === 'auth') return status ? 'its model did not accept the key' : 'its login was not accepted'

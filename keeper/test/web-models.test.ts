@@ -7,9 +7,10 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { makeWorld, PASSWORD } from './fixtures/seed.ts'
-import { mindWorld } from './fixtures/minds.ts'
-import { byToken, keyReader, normalUrl, readModels, saveKey, saveModel } from '../src/models.ts'
-import { startRelay } from '../src/relay.ts'
+import { mindWorld, PRICE } from './fixtures/minds.ts'
+import { BASE, byToken, givenTo, keyReader, largestOf, normalUrl, priceMark, putGiven, readModels, saveKey, saveModel } from '../src/models.ts'
+import { PAID, startRelay } from '../src/relay.ts'
+import { MONEY_WHY, whyEnded } from '../src/thread.ts'
 import { untouched } from './fixtures/spend.ts'
 import { call as useTool, fakePi, good } from './fixtures/probe.ts'
 import { startFakeOpenai } from '../../engine/test/fixtures/fake-openai.mjs'
@@ -49,7 +50,7 @@ test('a key is stored in the secret file and never returned; the entry shows its
     const r = await call('POST', '/api/models', { ...local, key: KEY })
     assert.equal(r.status, 200)
     const { id, ...rest } = r.body
-    assert.deepEqual(rest, { name: 'Home server', provider: 'local', modelId: 'qwen3:8b', deepId: null, baseUrl: 'http://host:11434/v1', keyEnd: '9876', contextWindow: null, warning: null, test: null })
+    assert.deepEqual(rest, { name: 'Home server', provider: 'local', modelId: 'qwen3:8b', deepId: null, baseUrl: 'http://host:11434/v1', keyEnd: '9876', contextWindow: null, warning: null, test: null, money: null, priceMark: null })
     assert.equal(keyReader(m.models)(id, 'http://host:11434/v1'), KEY)
     const list = await call('GET', '/api/models')
     const change = await call('PATCH', `/api/models/${id}`, { name: 'N', key: KEY + '2' })
@@ -96,7 +97,7 @@ test('a model whose test failed on tools cannot be given: 409 with the reason', 
   const { m, call, close } = await world()
   try {
     const e = (await call('POST', '/api/models', local)).body
-    saveModel(m.models, { ...e, test: { at: 1, answered: true, tools: false, error: null } })
+    saveModel(m.models, { ...readModels(m.models)[0]!, test: { at: 1, answered: true, tools: false, error: null } })
     const r = await call('PUT', '/api/creature/model', { model: e.id, limit: time })
     assert.equal(r.status, 409)
     assert.match(r.body.error, /tools/)
@@ -108,8 +109,8 @@ test('a model whose test failed on tools cannot be given: 409 with the reason', 
 test('every new route needs the login and the same-origin check the others have', async () => {
   const { w, m, call, close } = await world()
   try {
-    const routes: [string, string][] = [['POST', '/api/models'], ['PATCH', '/api/models/x'], ['DELETE', '/api/models/x'], ['POST', '/api/models/look'], ['POST', '/api/models/x/test'], ['PUT', '/api/creature/model'], ['PUT', '/api/c/1/creature/model']]
-    for (const [method, path] of [['GET', '/api/models'], ...routes]) assert.equal((await call(method!, path!, method === 'GET' ? undefined : {}, { cookie: '' })).status, 401, `${method} ${path}`)
+    const routes: [string, string][] = [['POST', '/api/models'], ['PATCH', '/api/models/x'], ['DELETE', '/api/models/x'], ['POST', '/api/models/look'], ['POST', '/api/models/largest'], ['POST', '/api/models/x/test'], ['PUT', '/api/creature/model'], ['PUT', '/api/c/1/creature/model']]
+    for (const [method, path] of [['GET', '/api/models'], ['GET', '/api/models/prices?provider=openrouter&modelId=x'], ...routes]) assert.equal((await call(method!, path!, method === 'GET' ? undefined : {}, { cookie: '' })).status, 401, `${method} ${path}`)
     for (const [method, path] of routes) {
       assert.equal((await call(method, path, {}, { origin: 'http://evil.example' })).status, 403, `${method} ${path}`)
       if (method !== 'DELETE') assert.equal((await call(method, path, {}, { 'content-type': 'text/plain' })).status, 415, `${method} ${path}`)
@@ -352,4 +353,166 @@ test('no test for Claude, for a model that is not there, or without the program;
   const r = await none.run((await none.add(s.at)).id)
   assert.equal(r.status, 409)
   assert.match(r.body.error, /this machine lacks the program/)
+})
+
+// ---- paid models
+
+const none = { day: 0, week: 0, held: { day: 0, week: 0 }, open: 0, broken: 0, creatures: {} as Record<string, { day: number; week: number }> }
+/** The web app with a paid model and a count that says what `now` holds; null: it does not answer. */
+async function paidWorld(t: TestContext, over: Record<string, unknown> = {}) {
+  const count: { now: object | null } = { now: {} }
+  const s = await server((_q, res) => { if (count.now === null) res.statusCode = 500; res.end(JSON.stringify(count.now)) })
+  const list = await server((req, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ data: [{ id: 'z/plain', context_length: 128_000, pricing: { prompt: '0.000002', completion: '0.00001' } }], key: req.headers.authorization })) })
+  const x = await world(() => ({ reach: (base: string) => { if (base !== BASE.openrouter) throw new Error(`asked for ${base}`); return `http://${list.at}` } }), { relayPort: Number(s.at.split(':')[1]) })
+  x.m.s.openDesk()
+  t.after(async () => { await x.close(); await s.close(); await list.close() })
+  const added = await x.call('POST', '/api/models', { name: 'Paid', provider: 'openrouter', modelId: 'z/plain', key: 'sk-or-SENTINEL-key-4321', money: { price: PRICE, day: 2, week: 10 }, ...over })
+  const id: string = added.body.id
+  const entry = async () => { const r = await x.call('GET', '/api/models'); assert.equal(r.status, 200); return r.body.models.find((m: any) => m.id === id) }
+  return { ...x, count, id, added, entry, spend: (o: object) => { count.now = { [id]: { ...none, ...o } } } }
+}
+
+test('a paid model is shown with its price, its limits and what was spent; its key and the list behind the price are not', async (t) => {
+  const w = await paidWorld(t)
+  assert.equal(w.added.status, 200)
+  w.spend({ day: 0.4201, week: 3.1, held: { day: 0.391, week: 0.391 }, broken: 0.7111 })
+  const { money, ...m } = await w.entry()
+  assert.equal(typeof money.checkedAt, 'number')
+  assert.deepEqual({ ...money, checkedAt: 0 }, {
+    price: PRICE, deepPrice: null, day: 2, week: 10, checkedAt: 0, page: 'https://openrouter.ai/z/plain', largest: 1.12, low: null,
+    spentDay: 0.43, spentWeek: 3.1, held: { day: 0.4, week: 0.4 }, left: { day: 1.17, week: 6.5 }, unsure: 0.72, usedUp: null,
+  })
+  assert.deepEqual([m.provider, m.priceMark, m.keyEnd], ['openrouter', priceMark(readModels(w.m.models)[0]!), '4321'])
+  assert.doesNotMatch(JSON.stringify(m), /SENTINEL|"list"/)
+})
+
+test('spent, left and held add up to the limit, and left is never more than there is', async (t) => {
+  const w = await paidWorld(t)
+  for (const [day, held] of [[0, 0], [0.07, 0.29], [0.425, 0.391], [1.001, 0.0000001], [1.999999999, 0], [1.12, 0.5], [2.4, 0.4]] as const) {
+    w.spend({ day, week: day, held: { day: held, week: held } })
+    const { money: m } = await w.entry()
+    if (day + held < 2) assert.equal(Math.round((m.spentDay + m.held.day + m.left.day) * 100), 200, `${day} ${held}`)
+    else assert.equal(m.left.day, 0)
+    assert.ok(m.left.day <= Math.max(0, 2 - day - held) + 1e-9, `${day} ${held}`)
+  }
+})
+
+test('used up means what wake-now means: no room for a wake to begin, for the day, the week or its own share', async (t) => {
+  const w = await paidWorld(t)
+  assert.equal((await w.call('PUT', '/api/creature/model', { model: w.id, limit: { kind: 'money', day: 1.5, week: 5 } })).status, 200)
+  // an opening call costs up to $0.36
+  const cases: [object, string | null, string | null][] = [
+    [{}, null, null], [{ day: 1.65, week: 1.65 }, 'day', null], [{ day: 1.65, week: 1.65, open: 1 }, null, null], [{ day: 0, week: 9.65 }, 'week', null], [{ day: 1.9, week: 9.9 }, 'week', null],
+    [{ day: 1.2, week: 1.2, creatures: { 1: { day: 1.2, week: 1.2 } } }, null, 'day'], [{ week: 4.8, creatures: { 1: { day: 0, week: 4.8 } } }, null, 'week'],
+    [{ day: 1.3, week: 1.3, held: { day: 0.4, week: 0.4 } }, 'day', null],
+  ]
+  for (const [spent, model, own] of cases) {
+    w.spend(spent)
+    const e = await w.entry()
+    assert.deepEqual([e.money.usedUp, e.usedBy[0].usedUp], [model, own], JSON.stringify(spent))
+    const wake = await w.call('POST', '/api/command', { do: 'wake-now' })
+    assert.equal(wake.status, model || own ? 409 : 200, JSON.stringify(spent))
+    if (model || own) assert.match(wake.body.error, (model ?? own) === 'day' ? /^The money for today is used up\.$/ : /^The money for this week is used up\.$/)
+  }
+})
+
+test('without the count the list is there all the same, its amounts are null and never 0; wake-now is 503', async (t) => {
+  const w = await paidWorld(t)
+  await w.call('PUT', '/api/creature/model', { model: w.id })
+  for (const now of [null, {}]) {
+    w.count.now = now
+    const { money: m, usedBy: [u] } = await w.entry()
+    assert.deepEqual([m.spentDay, m.spentWeek, m.held, m.left, m.unsure, m.usedUp, u.spentDay, u.usedUp, m.day], [null, null, null, null, null, null, null, null, 2])
+  }
+  w.count.now = null
+  assert.equal((await w.call('POST', '/api/command', { do: 'wake-now' })).status, 503)
+})
+
+test('who uses it: the share, what was spent, when the life ends, and a share that no answer fits in any more', async (t) => {
+  const w = await paidWorld(t)
+  assert.equal((await w.call('PUT', '/api/creature/model', { model: w.id, limit: { kind: 'money', day: 1.2, week: null } })).status, 200)
+  putGiven(w.m.models, 1, { ...givenTo(w.m.models, 1)!, lifeEnds: 1234 })
+  w.spend({ day: 0.301, week: 0.301, creatures: { 1: { day: 0.301, week: 0.301 } } })
+  assert.deepEqual((await w.entry()).usedBy, [{ id: 1, name: null, share: { day: 1.2, week: null }, low: false, spentDay: 0.31, spentWeek: 0.31, usedUp: null, ends: 1234 }])
+  const m = readModels(w.m.models)[0]!
+  saveModel(w.m.models, { ...m, money: { ...m.money!, price: { ...PRICE, output: 20 }, confirm: true } })
+  const e = await w.entry()
+  assert.deepEqual([e.usedBy[0].low, e.money.confirm, e.money.low], [true, true, null])
+  saveModel(w.m.models, { ...m, money: { ...m.money!, price: { ...PRICE, output: 200 }, varies: true } })
+  const f = await w.entry()
+  assert.equal(f.money.varies, true)
+  assert.match(f.money.low, /^One answer from this model can cost up to \$4\.16\. The daily limit must be at least that\.$/)
+  await w.call('PUT', '/api/creature/model', { model: 'claude', limit: { kind: 'usage' } })
+})
+
+test('an entry whose money cannot be read is passed on as broken, not as one with hours', async (t) => {
+  const w = await paidWorld(t)
+  const file = join(w.m.models, 'models.json')
+  writeFileSync(file, readFileSync(file, 'utf8').replace('"day": 2', '"day": "two"'))
+  const e = await w.entry()
+  assert.deepEqual([e.broken, e.money, e.name], [true, null, 'Paid'])
+  assert.equal((await w.call('DELETE', `/api/models/${w.id}`)).status, 200)
+})
+
+test('prices: what the list says, or nothing, with the provider\'s own page', async (t) => {
+  const w = await paidWorld(t)
+  const get = (q: string) => w.call('GET', `/api/models/prices?${q}`)
+  w.m.listed.now = [{ id: 'z/plain', contextWindow: 128_000, price: PRICE, thinks: true }, { id: 'z/auto', contextWindow: null, price: null, varies: true }]
+  assert.deepEqual(await get('provider=openrouter&modelId=z%2Fplain'), { status: 200, body: { price: PRICE, contextWindow: 128_000, page: 'https://openrouter.ai/z/plain' } })
+  assert.deepEqual((await get('provider=openrouter&modelId=z%2Fauto')).body, { price: null, contextWindow: null, page: 'https://openrouter.ai/z/auto', varies: true })
+  assert.deepEqual((await get('provider=openrouter&modelId=z%2Fnew')).body, { price: null, contextWindow: null, page: 'https://openrouter.ai/z/new' })
+  for (const q of ['provider=local&modelId=x', 'provider=toString&modelId=x', 'modelId=x', 'provider=openrouter&modelId=-x']) assert.equal((await get(q)).status, 400, q)
+})
+
+test('the most one answer can cost at a price that is not saved is what a refusal of it names', async (t) => {
+  const w = await paidWorld(t)
+  const largest = (b: object) => w.call('POST', '/api/models/largest', { provider: 'openrouter', ...b })
+  const over = { ...PRICE, over: { ...PRICE, input: 4, output: 17.5, above: 200_000 } }
+  for (const [price, deepPrice, contextWindow] of [[PRICE, null, 64_000], [over, null, 64_000], [PRICE, { ...PRICE, output: 33.3333 }, 41_000]] as const) {
+    const { largest: n } = (await largest({ price, deepPrice, contextWindow })).body
+    const no = await w.call('POST', '/api/models', { name: 'x', provider: 'openrouter', modelId: 'z/x', ...(deepPrice ? { deepId: 'z/d' } : {}), contextWindow, money: { price, ...(deepPrice ? { deepPrice } : {}), day: 0.01, week: 5 } })
+    assert.match(no.body.error, new RegExp(`up to \\$${n.toFixed(2).replace('.', '\\.')}\\.`))
+  }
+  assert.equal((await largest({ price: PRICE })).body.largest, up(largestOf(readModels(w.m.models)[0]!)))
+  for (const price of [null, { ...PRICE, output: -1 }, { input: 1 }]) assert.deepEqual([(await largest({ price })).status, /not a price/.test((await largest({ price })).body.error)], [400, true])
+})
+const up = (nano: number) => Math.ceil(nano / 1e7) / 100
+
+test('look asks a provider at its fixed address, whatever address is sent, and never repeats the key', async (t) => {
+  const w = await paidWorld(t)
+  const r = await w.call('POST', '/api/models/look', { provider: 'openrouter', baseUrl: 'http://evil.example', key: KEY })
+  assert.equal(r.status, 200)
+  assert.deepEqual(r.body.models.map((m: any) => m.id), ['z/plain'])
+  assert.doesNotMatch(JSON.stringify(r), /SENTINEL/)
+})
+
+test('a price is confirmed only with the mark it was shown with; a limit needs none', async (t) => {
+  const w = await paidWorld(t)
+  const patch = (money: object) => w.call('PATCH', `/api/models/${w.id}`, { money })
+  const { priceMark } = await w.entry()
+  assert.equal((await patch({ price: PRICE })).status, 409)
+  assert.equal((await patch({ price: { ...PRICE, output: 11 }, priceMark })).status, 200)
+  assert.equal((await patch({ price: PRICE, priceMark })).status, 409, 'an old form')
+  assert.equal((await patch({ day: 3 })).status, 200)
+})
+
+test('every sentence about money has words of its own as the reason a wake ended', () => {
+  for (const [k, says] of Object.entries(PAID)) for (const reason of ['limit', 'auth', 'error']) assert.equal(whyEnded({ reason, detail: `402: {"error":{"message":${JSON.stringify(says)}}}` }), MONEY_WHY[k], k)
+  assert.equal(whyEnded({ reason: 'error', detail: PAID.day }), null, 'only with a status, as the machine writes it')
+})
+
+test('a wake whose cost is not known has none, not $0', async () => {
+  const { w, call, close } = await world()
+  try {
+    const db = w.brain()
+    const row = db.prepare("INSERT INTO wakes (id, reason, started_at, ended_at, status, cost_usd) VALUES (?, 'timer', ?, ?, 'done', 0)")
+    row.run(90, Date.now() - 5000, Date.now()); row.run(91, Date.now() - 4000, Date.now())
+    db.close()
+    w.log.append({ at: 1, wakeId: 90, source: 'creature', type: 'cost-unknown', payload: {} })
+    w.log.append({ at: Date.now(), wakeId: 91, source: 'creature', type: 'cost-unknown', payload: {} })
+    const { wakes } = (await call('GET', '/api/wakes')).body
+    assert.deepEqual([90, 91].map((id) => wakes.find((x: any) => x.id === id).costUsd), [0, null], 'the first one belongs to an earlier life')
+    assert.equal((await call('GET', '/api/wakes/91')).body.wake.costUsd, null)
+    assert.equal((await call('GET', '/api/now')).body.wake.costUsd, null)
+  } finally { await close() }
 })

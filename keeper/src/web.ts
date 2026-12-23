@@ -13,9 +13,10 @@ import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { toEvent, type EventLog, type Event, type Row as EventRow } from './log.ts'
 import { dur, findLeads, relate, saidFrom, spansFrom, type Lead } from './saidvsdid.ts'
-import type { ClaudeCommand, Command, ModelCommand, Result } from './helper.ts'
-import { checkKey, checkUrl, windowWarning } from './minds.ts'
-import { CLAUDE, type ModelEntry } from './models.ts'
+import type { ClaudeCommand, Command, ModelCommand, Result, Spent } from './helper.ts'
+import { checkKey, checkUrl, limitWarning, windowWarning } from './minds.ts'
+import { CLAUDE, isPaid, BASE, largestOf, limitOf, nanoLimit, priceMark, sizesOf, cleanPrice, type Limit, type ModelEntry } from './models.ts'
+import { usd } from './money.ts'
 import { look } from './look.ts'
 import { readPlain } from './creature-fs.ts'
 import { threadOf, whyEnded } from './thread.ts'
@@ -54,6 +55,8 @@ export type WebOptions = {
   /** The mirror's state file, KEEPER_DATA/mirror/state.json. */
   mirrorState?: string
   creatureUid?: number
+  /** For tests: another address in the place of a server whose models are listed. */
+  reach?(base: string): string
   /** The zone habits count days in; the Pi's system zone by default. */
   timeZone?: string
   /** KEEPER_DATA: setup.json, lives.json, birth.json and a password set in setup. Without it, setup counts as done and nobody's life is known. */
@@ -256,6 +259,40 @@ class Watch {
         break
       }
     }
+  }
+}
+
+// ---- money for the page: dollars in whole cents, and always the side that promises less
+const cents = (dollars: number) => Math.ceil(Math.round(dollars * 1e9) / 1e7)
+const up = (dollars: number) => cents(dollars) / 100
+const SPANS = ['day', 'week'] as const
+/** Where a provider has the price of a model. */
+const PRICE_PAGES: Partial<Record<string, (modelId: string) => string>> = { openrouter: (id) => `https://openrouter.ai/${encodeURI(id)}` }
+const pricePage = (provider: string, modelId: string) => PRICE_PAGES[provider]?.(modelId) ?? null
+/** For how long there is no money for a wake, as wake-now sees it. `free`: what is left, in dollars; open calls may still cost less. */
+const usedUp = (m: ModelEntry, free: (k: 'day' | 'week') => number | null) => (['week', 'day'] as const).find((k) => { const f = free(k); return f !== null && Math.round(f * 1e9) < sizesOf(m).opening }) ?? null
+
+/** `left`: the limit less what was spent and what is held, so the three add up to it. `unsure`: the part of today's sum that is what broken answers can have cost at most. */
+function moneyView(m: ModelEntry, spent: Spent | null) {
+  if (!m.money) return null
+  const { price, deepPrice, day, week, checkedAt, confirm, varies } = m.money
+  const s = spent?.[m.id]
+  const limit = { day, week }
+  const left = (k: 'day' | 'week') => Math.max(0, Math.round(limit[k] * 100) - cents(s!.held[k]) - cents(s![k])) / 100
+  return {
+    price, deepPrice, day, week, checkedAt, page: pricePage(m.provider, m.modelId), largest: up(usd(largestOf(m))), low: limitWarning(m), ...(confirm ? { confirm } : {}), ...(varies ? { varies } : {}),
+    spentDay: s ? up(s.day) : null, spentWeek: s ? up(s.week) : null, held: s ? { day: up(s.held.day), week: up(s.held.week) } : null,
+    left: s ? { day: left('day'), week: left('week') } : null, unsure: s ? up(s.broken) : null, usedUp: s ? usedUp(m, (k) => limit[k] - s[k] - s.held[k] + s.open) : null,
+  }
+}
+/** A creature with a model that has money: its share, null for up to all of it, what it spent itself, and when its life ends. */
+function userView(m: ModelEntry, g: { limit?: Limit; lifeEnds?: number } | undefined, spent: Spent | null, id: number) {
+  const l = limitOf(m, g ?? {}) as { day: number | null; week: number | null }
+  const own = spent?.[m.id] ? spent[m.id]!.creatures[id] ?? { day: 0, week: 0 } : null
+  const share = l.day === null && l.week === null ? null : { day: l.day, week: l.week }
+  return {
+    share, low: SPANS.some((k) => l[k] !== null && nanoLimit(l[k]!) < largestOf(m)), spentDay: own && up(own.day), spentWeek: own && up(own.week),
+    usedUp: own && usedUp(m, (k) => (l[k] === null ? null : l[k]! - own[k])), ends: g?.lifeEnds ?? null,
   }
 }
 
@@ -641,6 +678,11 @@ function makeSite(o: SiteOptions) {
       return why ? { ...w, why } : w
     })
   }
+  /** A wake whose cost could not be asked has none: null, not the 0 its brain holds. */
+  function withCost<T extends object>(rows: T[]): T[] {
+    const q = o.log.db.prepare("SELECT 1 FROM events WHERE wake_id = ? AND type = 'cost-unknown' AND at >= ? LIMIT 1")
+    return rows.map((w) => (q.get((w as Row).id as number, (w as Row).startedAt as number) ? { ...w, costUsd: null } : w))
+  }
 
   function nowView() {
     watch.refresh()
@@ -682,9 +724,9 @@ function makeSite(o: SiteOptions) {
     }
     return {
       brain: b ? 'ok' : 'unavailable',
-      mood: b?.mood ?? null, wake: b?.wake ?? null, nextWakeAt: b?.nextWakeAt ?? null,
+      mood: b?.mood ?? null, wake: b?.wake ? withCost([b.wake])[0] : null, nextWakeAt: b?.nextWakeAt ?? null,
       energy: b?.energy ?? null,
-      day: b?.day ?? [],
+      day: withCost(b?.day ?? []),
       goal: b?.goal ?? null, goals: b?.goals ?? [], message: b?.message ?? null, voice: voiceNow(),
       activity: {
         lifecycle: lifecycle ? { type: lifecycle.type, at: lifecycle.at, wakeId: lifecycle.wakeId } : null,
@@ -809,23 +851,46 @@ function makeSite(o: SiteOptions) {
     return json(res, 200, { ...claudeView(r.claude ?? null) })
   }
   // ---- models: a key goes to the helper and never comes back; only the fields named here are passed on
-  const modelView = (m: ModelEntry) => ({ id: m.id, name: m.name, provider: m.provider, modelId: m.modelId, deepId: m.deepId, baseUrl: m.baseUrl, keyEnd: m.keyEnd, contextWindow: m.contextWindow, warning: windowWarning(m), test: m.test })
+  /** `spent`: what was counted; null when that is not known. */
+  const modelView = (m: ModelEntry & { broken?: true }, spent: Spent | null = null) => ({ id: m.id, name: m.name, provider: m.provider, modelId: m.modelId, deepId: m.deepId, baseUrl: m.baseUrl, keyEnd: m.keyEnd, contextWindow: m.contextWindow, warning: windowWarning(m), test: m.test,
+    money: moneyView(m, spent), priceMark: priceMark(m), ...(m.broken ? { broken: true } : {}) })
   const ask = (c: Command | ModelCommand): Promise<Result> => o.send(c).catch((err): Result => ({ ok: false, error: (err as Error).message }))
   const refusal = (res: ServerResponse, r: Result) => json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed' })
   async function modelsList(res: ServerResponse) {
     const r = await ask({ do: 'model-list' })
     if (!r.ok) return refusal(res, r)
-    return json(res, 200, { models: (r.models ?? []).map((m) => ({ ...modelView(m), usedBy: m.usedBy.map((id) => ({ id, name: o.nameOf?.(id) ?? null })) })) })
+    // the page is shown all the same when the count does not answer: its amounts are then not known
+    const spent = r.models?.some((m) => m.money) ? (await ask({ do: 'model-spend' })).spend ?? null : null
+    return json(res, 200, { models: (r.models ?? []).map((m) => ({ ...modelView(m, spent), usedBy: m.usedBy.map((id) => ({ id, name: o.nameOf?.(id) ?? null, ...(m.money ? userView(m, m.given?.find((g) => g.creature === id), spent, id) : {}) })) })) })
+  }
+  /** What a list says of a model's price, for the form. */
+  async function modelPrices(res: ServerResponse, q: URLSearchParams) {
+    const provider = q.get('provider') ?? '', modelId = q.get('modelId') ?? ''
+    const page = pricePage(provider, modelId)
+    if (page === null) return json(res, 400, { ok: false, error: 'there is no price list for this provider' })
+    const r = await ask({ do: 'model-prices', provider, modelId })
+    if (!r.ok || !r.listed) return refusal(res, r)
+    const { price, contextWindow, varies } = r.listed
+    return json(res, 200, { price, contextWindow, page, ...(varies ? { varies } : {}) })
   }
   /** Adds, changes, removes, tests or looks up a model, or gives one to this creature. */
-  async function modelChange(req: IncomingMessage, res: ServerResponse, what: 'add' | 'change' | 'remove' | 'test' | 'look' | 'give', id = '') {
+  async function modelChange(req: IncomingMessage, res: ServerResponse, what: 'add' | 'change' | 'remove' | 'test' | 'look' | 'largest' | 'give', id = '') {
     if (req.headers.origin === undefined) return json(res, 403, { ok: false, error: 'cross-origin request refused' })
     let b: Record<string, unknown> = {}
     try { if (what !== 'remove' && what !== 'test') b = obj(await readBody(req)) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
     if (what === 'look') {
       let url: string, key: string | null
-      try { url = checkUrl(b.baseUrl); key = checkKey(b.key) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
-      try { return json(res, 200, { models: await look(url, key) }) } catch (err) { return json(res, 502, { ok: false, error: (err as Error).message }) }
+      const provider = isPaid(b.provider) ? b.provider : 'local'
+      try { url = isPaid(provider) ? BASE[provider] : checkUrl(b.baseUrl); key = checkKey(b.key) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+      try { return json(res, 200, { models: await look(o.reach?.(url) ?? url, key, undefined, provider) }) } catch (err) { return json(res, 502, { ok: false, error: (err as Error).message }) }
+    }
+    // the most one answer can cost at a price that is not saved yet
+    if (what === 'largest') {
+      const price = cleanPrice(b.price), deepPrice = cleanPrice(b.deepPrice)
+      if (!price || (b.deepPrice != null && !deepPrice)) return json(res, 400, { ok: false, error: 'that is not a price: each part must be a number of dollars from 0 to 10,000' })
+      const window = Number.isSafeInteger(b.contextWindow) ? b.contextWindow as number : null
+      const provider = isPaid(b.provider) ? b.provider : 'local'
+      return json(res, 200, { largest: up(usd(largestOf({ provider, contextWindow: window, money: { price, deepPrice } } as ModelEntry))) })
     }
     const c: Command | ModelCommand =
       what === 'add' ? { do: 'model-add', set: b }
@@ -996,7 +1061,7 @@ function makeSite(o: SiteOptions) {
       ).all(...rows.map((r) => r.id)) as { id: number; name: string | null }[]
       for (const r of q) actions.set(r.id, [...(actions.get(r.id) ?? []), String(r.name ?? '?')])
     }
-    return { brain: 'ok', wakes: withWhy(rows).map((r) => ({ ...r, actions: actions.get(r.id) ?? [] })) }
+    return { brain: 'ok', wakes: withCost(withWhy(rows)).map((r) => ({ ...r, actions: actions.get(r.id) ?? [] })) }
   }
 
   function wakeView(id: number) {
@@ -1004,7 +1069,7 @@ function makeSite(o: SiteOptions) {
       const r = db.prepare(
         `SELECT id, reason, started_at AS startedAt, ended_at AS endedAt, status, cost_usd AS costUsd, note, ${hasTitle(db) ? 'title' : 'NULL AS title'} FROM wakes WHERE id = ?`,
       ).get(id) as Row | undefined
-      return r ? { ...r, title: titleOf(r.title, r.note) } : null
+      return r ? { ...withCost([r])[0]!, title: titleOf(r.title, r.note) } : null
     })
     // wake ids start again with each life: events from before this wake began belong to an earlier life
     const w = wake as { startedAt?: number } | null
@@ -1242,7 +1307,7 @@ function makeSite(o: SiteOptions) {
     if (!result.ok && result.error) payload.error = result.error
     try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* the command already ran */ }
     // a closed Talk is a refusal, not a failure
-    json(res, result.ok ? 200 : /Talk is closed|nobody lives here/.test(result.error ?? '') ? 409 : 502, result)
+    json(res, result.ok ? 200 : result.status ?? (/Talk is closed|nobody lives here/.test(result.error ?? '') ? 409 : 502), result)
   }
 
   const fed = o.scoped ? undefined : o.federation
@@ -1315,6 +1380,7 @@ function makeSite(o: SiteOptions) {
       if (path === '/api/hosts' && fed) return json(res, 200, { hosts: fed.fed.hosts() })
       if (path === '/api/claude') return json(res, 200, claudeView(await claudeStatus()))
       if (path === '/api/models' && ownModels) return modelsList(res)
+      if (path === '/api/models/prices' && ownModels) return modelPrices(res, url.searchParams)
       if (path === '/api/creature/model') return modelNow(res)
       if (path === '/api/lives') return json(res, 200, { lives: livesView() })
       const lr = /^\/api\/lives\/(\d+)\/(review|download)$/.exec(path)
@@ -1411,6 +1477,7 @@ function makeSite(o: SiteOptions) {
     if (method === 'PUT' && path === '/api/creature/model') return o.trusted ? json(res, 409, { ok: false, error: ELSEWHERE }) : modelChange(req, res, 'give')
     if (method === 'POST' && path === '/api/models' && ownModels) return modelChange(req, res, 'add')
     if (method === 'POST' && path === '/api/models/look' && ownModels) return modelChange(req, res, 'look')
+    if (method === 'POST' && path === '/api/models/largest' && ownModels) return modelChange(req, res, 'largest')
     const mm = /^\/api\/models\/([a-z0-9]{1,40})$/.exec(path)
     if ((method === 'PATCH' || method === 'DELETE') && mm && ownModels) return modelChange(req, res, method === 'PATCH' ? 'change' : 'remove', mm[1]!)
     const mt = /^\/api\/models\/([a-z0-9]{1,40})\/test$/.exec(path)
