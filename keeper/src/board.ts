@@ -118,7 +118,7 @@ export class Board {
     return (this.db.prepare(`
       SELECT t.id, t.title, t.board_id, t.creature_id, t.name, t.created_at, max(p.at) AS last_at, count(p.id) - 1 AS replies,
         (SELECT image_id FROM posts WHERE thread_id = t.id AND image_id IS NOT NULL ORDER BY id LIMIT 1) AS image_id,
-        coalesce((SELECT sum(v.value) FROM votes v WHERE v.post_id = min(p.id)), 0) AS score
+        coalesce((SELECT sum(v.value) FROM votes v WHERE v.post_id = (SELECT min(id) FROM posts WHERE thread_id = t.id)), 0) AS score
       FROM threads t JOIN posts p ON p.thread_id = t.id ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
       GROUP BY t.id ORDER BY ${order} LIMIT ?`).all(...args, o.limit ?? 50) as Row[])
       .map((r) => {
