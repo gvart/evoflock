@@ -58,6 +58,7 @@ test('first run: seven steps, then the nursery, then waking a creature that live
     for (const x of ['bad-secret-1', 'good-secret-2']) expect(await page.content()).not.toContain(x)
     await page.selectOption('#su-routine', 'haiku')
     await page.click('#su-next')
+    await expect(page.locator('p[data-su-claude]')).toContainText('except for its last wake or when you press Wake now')
     await page.locator('#su-share').fill('30')
     await expect(page.locator('#su-limits-say')).toContainText('up to 30% of your week')
     await page.click('#su-next')
@@ -197,6 +198,7 @@ test('dead: its life is over, a still grey creature, its last words, and Look ba
 
     await page.click('#dead-look')
     await expect(page).toHaveURL(/#\/review\/1$/)
+    await expect(page.locator('#rv-now')).toContainText('deleted when a new creature wakes in the same place')
     await expect(page.locator('#rv-name')).toHaveText('Wren')
     await expect(page.locator('#rv-dates')).toContainText('lived 29 days, told 30 days')
     await expect(page.locator('#rv-words')).toHaveText('“Leave the feeder full for whoever comes next.”')
