@@ -52,6 +52,18 @@ for (const [kind, bin, skip] of [['stand-in', fake, false], ['real program', () 
     assert.equal(w.day(), w.day(0))
   })
 
+  test(`${kind}: a model that OpenRouter does not offer at the saved price: the person hears both reasons, the creature the plain sentence`, { skip }, async (t) => {
+    const none = { status: 404, body: { error: { message: 'No endpoints found matching your data policy, SENTINEL' } } }
+    const w = await tillWorld(t, [none, none, none])
+    const test = async () => (await probe(readModels(w.dir)[0]!, { bin: bin(), relayUrl: `http://127.0.0.1:${w.relay.port}/v1`, token: tempToken(w.dir, 'm1').token, timeoutMs: 30_000 })).error
+    assert.equal(await test(), 'No provider offers it at the saved price and with your settings at OpenRouter. Look at the price again, or at your privacy settings there.')
+    const r = await w.call()
+    assert.deepEqual([r.status, r.says], [404, 'The model is not offered by its provider at the moment.'])
+    assert.doesNotMatch(r.text + w.lines.join(), /SENTINEL|data policy/)
+    w.save({}, { provider: 'local', baseUrl: `${w.fake.url}/v1` })
+    assert.match((await test())!, /check its id and the address/)
+  })
+
   test(`${kind}: writes the tool call as text: tools is false`, { skip }, async (t) => {
     quiet(t)
     const w = await probeWorld(t, [{ text: '{"name": "random_word", "arguments": {}}' }])
