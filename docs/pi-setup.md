@@ -40,6 +40,7 @@ What it sets up:
 | Creature's working folder | `/home/creature/home` |
 | Brain, journal, control | `/var/lib/creature` (owner `creature`) |
 | Events, screenshots, backups | `/var/lib/keeper` (owner `keeper`, mode 0750) |
+| Copies of its canvas (`~/canvas`), with a still picture of each | `/var/lib/keeper/canvas`; for creature N `/var/lib/keeper/creatures/N/canvas` |
 | Screenshot drop folder | `/var/lib/keeper-shot-drop` (`keeper:creature`, mode 2770) |
 | Keeper code | `/opt/keeper` (`root:keeper`, mode 0750) |
 | Services | `creature`, `keeper-recorder`, `keeper-helper`, `keeper-web` |

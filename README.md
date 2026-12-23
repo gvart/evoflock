@@ -50,7 +50,7 @@ The rules that make it an honest experiment:
 | Folder    | What it is |
 |-----------|------------|
 | `engine/` | The creature. A Node service that runs its wakes (Claude on Claude Code, any other model on the `pi` coding agent, a program that only shares its name with the computer), keeps the brain (SQLite: memories, beliefs, goals with steps, messages), decides when to wake and sleep, and holds its founding text. The creature can change this code itself. |
-| `keeper/` | The observatory: web app, privileged helper (births, deaths, Pause, Restore, Claude connection, other models), sensors that record what the Pi actually did, and the "said vs did" check. Plain HTML, CSS and JS, no build step. |
+| `keeper/` | The observatory: web app, privileged helper (births, deaths, Pause, Restore, Claude connection, other models), sensors that record what the Pi actually did, the "said vs did" check, and each creature's canvas: a web page of its own, shown as a picture and run live in a frame it cannot leave. Plain HTML, CSS and JS, no build step. |
 | `mirror/` | An off-device copy of the record, so the creature can't rewrite its own history. |
 | `deploy/` | Install and update scripts for the Pi. |
 | `docs/`   | The design, stage reports, plans and the observatory design handoff. |
@@ -138,6 +138,8 @@ host. What this costs:
   whole machine. Run it only on a server you'd trust the observatory with anyway.
 - **Creatures start from number 2, and none has a desktop.** Number 1 is the bare-host creature
   with a screen, and this mode has none.
+- **No picture of a creature's canvas.** There is no browser in the container to make one with. The
+  canvas still runs live, in a browser that can close it in (Chromium 152 or later).
 - **No host-level Said vs did.** From inside a container the observatory sees what the creatures
   write, but not the host's processes, ports, packages or units. For those, use the observatory mode
   on the bare host instead. Not beside this one: both keep their data in `/var/lib/keeper`.

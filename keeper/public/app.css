@@ -1608,6 +1608,7 @@ body.is-setup .sw-top { display: none; }
 
 /* ===== Canvas ===== */
 .canvas .shot-box { max-width: 1280px; }
+#cv-when { margin: 18px 0 8px; }
 .cv-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 14px 0; }
 .cv-live { max-width: 1280px; background: var(--bg); }
 .cv-frame { aspect-ratio: 16 / 10; border-radius: var(--r-md); overflow: hidden; background: #fff; }

@@ -124,7 +124,11 @@ export function renderCanvasNow(n) {
 
 export function initCanvas() {
   $('cv-run').addEventListener('click', start)
-  $('cv-stop').addEventListener('click', () => { stopCanvas(); $('cv-run').focus() })
+  $('cv-stop').addEventListener('click', async () => {
+    if (document.fullscreenElement) await document.exitFullscreen().catch(() => {}) // leaving it takes the focus away
+    stopCanvas()
+    $('cv-run').focus()
+  })
   $('cv-full').addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else $('cv-live').requestFullscreen().catch(() => {}) })
   document.addEventListener('fullscreenchange', () => { $('cv-full').textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen' })
   addEventListener('pagehide', stopCanvas)
