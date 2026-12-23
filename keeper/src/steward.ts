@@ -96,12 +96,13 @@ export function makeSteward(o: StewardOptions) {
   // every other creature, goes on meanwhile
   const IN_TURN = new Set<unknown>(['backup', 'restore', 'creature-new', 'creature-end', 'life-check'])
   const turns = new Map<number, Promise<unknown>>()
-  function run(id: number, cmd: Record<string, unknown>, env: HelperEnv): Promise<Result> {
-    if (!IN_TURN.has(cmd?.do)) return handle(cmd, env)
-    const r = (turns.get(id) ?? Promise.resolve()).then(() => handle(cmd, env))
-    turns.set(id, r)
+  function inTurn<T>(id: number, fn: () => Promise<T>): Promise<T> {
+    const r = (turns.get(id) ?? Promise.resolve()).then(fn)
+    turns.set(id, r.catch(() => {}))
     return r
   }
+  const run = (id: number, cmd: Record<string, unknown>, env: HelperEnv): Promise<Result> =>
+    (IN_TURN.has(cmd?.do) ? inTurn(id, () => handle(cmd, env)) : handle(cmd, env))
 
   const ids = () => [1, ...readRegistry(o.roots.keeperData).map((c) => c.id)]
   const mindFor = (id: number) => { const env = envFor(id); return env?.mind ? { env, mind: mindHost(env, env.owner ?? resolveOwner(env.dataDir))! } : null }
@@ -118,9 +119,13 @@ export function makeSteward(o: StewardOptions) {
   // whose files did not answer: tried again after a pause, each time a longer one
   const pauses = new Map<number, { until: number; ms: number }>()
   const settling = new Set<number>()
+  /** In its creature's turn: it may stop and start it, and must not in the middle of a restore. */
   async function settle(id: number, start: boolean): Promise<void> {
     if (settling.has(id) || o.clock() < (pauses.get(id)?.until ?? 0)) return
     settling.add(id)
+    return inTurn(id, () => settleNow(id, start)).finally(() => settling.delete(id))
+  }
+  async function settleNow(id: number, start: boolean): Promise<void> {
     try {
       const m = mindFor(id)
       if (!m) return
@@ -139,7 +144,7 @@ export function makeSteward(o: StewardOptions) {
       const why = err instanceof Error ? err.message : String(err)
       if (troubles.get(id) !== why) console.error(`model of creature ${id}:`, why)
       troubles.set(id, why)
-    } finally { settling.delete(id) }
+    }
   }
 
   /** The model of a birth that has begun: it is given to the creature only near its end. */
@@ -343,7 +348,10 @@ export function makeSteward(o: StewardOptions) {
     let env = envFor(id)
     if (!env) return { ok: false, error: 'no such creature' }
     if (rest?.do === 'creature-model') env = await asked(rest.model, rest.limit, env)
-    if (rest?.do === 'creature-model' && env.mind) env = { ...env, mind: { ...env.mind, asleep: await asleep(id, env) } }
+    if (rest?.do === 'creature-model' && env.mind) {
+      const { mind } = env, there = env
+      return inTurn(id, async () => handle(rest, { ...there, mind: { ...mind, asleep: await asleep(id, there) } }))
+    }
     if (rest?.do === 'wake-now' && o.models) try {
       const why = await noMoney(o.models.dir, id)
       if (why) throw new Refused(409, why)

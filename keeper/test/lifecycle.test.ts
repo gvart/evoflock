@@ -9,7 +9,7 @@ import { abandonBirth, adoptExisting, birth, checkDeath, endNow, engineGit, chec
 import { readLives } from '../src/lives.ts'
 import { readSetup } from '../src/setup.ts'
 import { Invalid } from '../src/settings.ts'
-import { badBrain } from './fixtures/brain.ts'
+import { badBrain, holdOpen } from './fixtures/brain.ts'
 import { lifeWorld, T } from './fixtures/life.ts'
 
 const DAY = 86_400_000
@@ -427,4 +427,29 @@ test('an end cut short after its brain was moved still knows whether it was read
     if (lost) assert.match(l!.lost!, lost)
     else assert.equal(l!.lost, undefined)
   }
+}))
+
+test('an end waits while somebody has the brain open, and is finished by a later check; after 10 minutes it waits no more', () => quietly(async () => {
+  await Promise.all([true, false].map(async (lets) => {
+    const { e, now, notes } = lifeWorld()
+    await birth(e, { lifespanDays: null, mode: 'with' }, await startBirth(e, { lifespanDays: null, mode: 'with' }))
+    badBrain(e.dataDir, 'a brain')
+    const db = new DatabaseSync(join(e.dataDir, 'brain.db'))
+    db.exec('PRAGMA journal_mode = WAL')
+    const done = await holdOpen(join(e.dataDir, 'brain.db'))
+    db.close()
+    try {
+      await assert.rejects(endNow(e, 'Moss'), /still has its memories open/)
+      assert.equal(readLives(e.keeperData)[0]!.diedAt, null)
+      assert.ok(existsSync(join(e.dataDir, 'brain.db')), 'it stays where it was')
+      if (lets) done()
+      now.t += lets ? 60_000 : 601_000
+      assert.equal(await checkDeath(e), 'died')
+      const [l] = readLives(e.keeperData)
+      if (lets) assert.equal(l!.lost, undefined)
+      else assert.match(l!.lost!, /could not be read/)
+      assert.equal(l!.diedAt, T)
+      assert.equal(notes.filter((n) => /ended by you/.test(n)).length, 1)
+    } finally { done() }
+  }))
 }))

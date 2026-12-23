@@ -145,6 +145,18 @@ test('a life whose memories could not be kept is still listed and looked back on
   } finally { await w.close() }
 })
 
+test('a life whose brain cannot be read now is still listed and looked back on', async () => {
+  const { w, keeperData } = await lifeWorld()
+  try {
+    const cookie = await login(w)
+    const db = w.brain(); db.exec('DROP TABLE goals'); db.close()
+    writeFileSync(join(keeperData, 'lives.json'), JSON.stringify([{ lifeId: 1, name: 'Moss', bornAt: T0 - 3 * DAY, lifespanDays: null, diesAt: null, mode: 'with', diedAt: null, lastWords: null, archivePath: null }]))
+    const [l] = (await json(w, '/api/lives', cookie)).lives
+    assert.deepEqual([l.name, l.alive, l.lost], ['Moss', true, 'Its memories cannot be read at the moment.'])
+    assert.equal((await json(w, '/api/lives/1/review', cookie)).life.lost, 'Its memories cannot be read at the moment.')
+  } finally { await w.close() }
+})
+
 test('a wake shows only the events of its own time, not those of an earlier life with the same wake id', async () => {
   const { w } = await lifeWorld()
   try {

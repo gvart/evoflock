@@ -9,7 +9,9 @@ import { brainState } from './brain-as.ts'
  *  answers: a view, or an ordinary table whose pages lead to each other. SQLite cannot be stopped inside a process, nor
  *  in a thread of it, so one process beside this one does the reading and is killed when a brain takes too long. The
  *  views stay plain code: this thread waits for each answer, a thread between the two keeps the time. */
-const LIMIT_MS = 3000 // for all that is read of one brain in a minute
+const LIMIT_MS = 3000 // for the slow answers of one brain in a minute
+const SLOW_MS = 500
+const CRASH_MS = 1000 // what a brain is charged that ended its reader
 const MINUTE = 60_000
 const MAX_REST = 10 * MINUTE
 const MAX_CHARS = 16 * 1024 * 1024
@@ -58,11 +60,11 @@ export function openBrain(path: string): BrainDb {
 // ---- the thread between: it keeps the time
 function keepTime({ port, flag }: Relay): void {
   let reader: ChildProcess | undefined
-  const start = () => new Promise<ChildProcess>((resolve) => {
+  const start = () => new Promise<ChildProcess>((resolve, reject) => {
     const p = fork(fileURLToPath(import.meta.url), ['read-brains'], { cwd: '/', env: {}, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], execArgv: ['--disable-warning=ExperimentalWarning', '--max-old-space-size=128'] })
-    p.once('exit', () => { if (reader === p) reader = undefined })
+    p.once('exit', () => { if (reader === p) reader = undefined; reject(new Error('the reader of brains does not start')) })
     p.once('message', () => resolve(p))
-    p.on('error', () => {}) // what could not be sent to one that just ended: its exit is the answer
+    p.on('error', reject) // later: what could not be sent to one that just ended, and its exit is the answer
   })
   // a brain that used up its time rests, each time longer
   const times = new Map<string, { left: number; until: number; rest: number }>()
@@ -71,20 +73,23 @@ function keepTime({ port, flag }: Relay): void {
     let t = times.get(q.path)
     if (!t || performance.now() >= t.until) times.set(q.path, t = { left: LIMIT_MS, until: performance.now() + MINUTE, rest: t && t.left <= 0 ? Math.min(t.rest * 2, MAX_REST) : MINUTE })
     let a: Answer = { error: 'this brain does not answer' }
-    if (t.left > 0) {
+    if (t.left > 0) try {
       const p = reader ??= await start()
       const began = performance.now()
-      const late = setTimeout(() => p.kill('SIGKILL'), t.left)
+      const late = setTimeout(() => p.kill('SIGKILL'), Math.max(t.left, 1000))
+      let crash = 0
       a = await new Promise<Answer>((resolve) => {
-        const gone = () => resolve(a)
+        const gone = () => { crash = CRASH_MS; resolve(a) }
         p.once('exit', gone)
         p.once('message', (m) => { p.off('exit', gone); resolve(m as Answer) })
         p.send(q)
       })
       clearTimeout(late)
-      t.left -= performance.now() - began
+      const took = performance.now() - began + crash
+      // on a slow machine many quick answers of an honest brain come to seconds: they count for little, but not for nothing
+      t.left -= took > SLOW_MS ? took : took / 10
       if (t.left <= 0) t.until = performance.now() + t.rest
-    }
+    } catch (err) { a = { error: (err as Error).message } }
     port.postMessage(a)
     Atomics.store(flag, 0, 1)
     Atomics.notify(flag, 0)

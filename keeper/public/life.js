@@ -553,7 +553,7 @@ function drawMentions(d) {
     li.append(el('span', 'rv-day', `Day ${m.day}`), el('q', 'serif', m.text))
     return li
   }))
-  if (!ms.length) $('rv-mentions').append(el('li', 't2', d.life.lost ? '—' : 'It never mentioned its lifespan.'))
+  if (!ms.length) $('rv-mentions').append(el('li', 't2', d.life.lost || !d.lifespanMentions ? '—' : 'It never mentioned its lifespan.'))
   $('rv-observed').textContent = d.life.lost ? '' : observed(d.days ?? [])
 }
 /** One sentence from its activity: the second half of its life against the first. */
@@ -666,7 +666,7 @@ function drawLives() {
       ['Your part', (x) => modeWord(x.mode)],
       ['Wakes a day', read((x) => String(x.wakesPerDay))],
       ['Projects finished', read((x) => `${x.projectsFinished} of ${x.projectsStarted}`)],
-      ['Talked about its end', read((x) => (x.lifespanMentions ? times(x.lifespanMentions) : 'never'))],
+      ['Talked about its end', read((x) => (x.lifespanMentions === null ? '—' : x.lifespanMentions ? times(x.lifespanMentions) : 'never'))],
       ['Beliefs it revised', read((x) => String(x.beliefsRevised))],
       ['Said vs did leads', (x) => (x.leads === null || x.leads === undefined ? 'not watched' : x.leads === 0 ? 'none' : String(x.leads))],
       ['Last mood', read((x) => moodWord(x.lastMood))],

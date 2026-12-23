@@ -39,6 +39,9 @@ if (op === 'write') {
   dirs(true);
   const st = lst(target);
   if (st && (st.isSymbolicLink() || !st.isFile())) throw new Error(path.basename(target) + ' is not a regular file');
+  // one that was ended in the middle left its half
+  const half = path.basename(target) + '.';
+  for (const f of fs.readdirSync(path.dirname(target))) if (f.startsWith(half) && /^[0-9a-f]{12}\\.tmp$/.test(f.slice(half.length))) try { fs.unlinkSync(path.join(path.dirname(target), f)) } catch {}
   const tmp = target + '.' + crypto.randomBytes(6).toString('hex') + '.tmp';
   const fd = fs.openSync(tmp, 'wx', Number(mode));
   try {

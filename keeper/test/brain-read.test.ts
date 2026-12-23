@@ -2,8 +2,8 @@
 // about this creature must go on.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -74,6 +74,58 @@ test('a brain that did not answer rests, and holds up no other; one that is only
   assert.equal(name(good), 'Moss')
   for (let i = 0; i < 3; i++) assert.throws(() => openBrain(good).prepare('SELECT x FROM nope').get(), /no such table/)
   assert.equal(name(good), 'Moss')
+})
+
+test('an honest brain on a slow machine is read for as long as there are pages to show', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brain-read-'))
+  badBrain(dir, 'a brain')
+  const db = openBrain(join(dir, 'brain.db'))
+  let spent = 0
+  // more in all than a brain that does not answer may take
+  while (spent < 5000) {
+    const from = performance.now()
+    db.prepare('WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000) SELECT count(*) AS n FROM n').get()
+    spent += performance.now() - from
+  }
+  db.close()
+})
+
+test('a brain that ends its reader each time rests too', () => {
+  const [bad, good] = [0, 1].map(() => { const d = mkdtempSync(join(tmpdir(), 'brain-read-')); badBrain(d, 'a brain'); return join(d, 'brain.db') }) as [string, string]
+  const w = new DatabaseSync(bad); w.exec('CREATE VIEW bad AS SELECT zeroblob(30000000) AS b'); w.close()
+  const tries: number[] = []
+  for (let i = 0; i < 12; i++) { const from = performance.now(); assert.throws(() => openBrain(bad).prepare('SELECT b FROM bad').get()); tries.push(performance.now() - from) }
+  assert.ok(Math.max(...tries.slice(4)) < 50, tries.map(Math.round).join())
+  assert.equal(openBrain(good).prepare('SELECT count(*) AS n FROM state').get()!.n, 1)
+})
+
+/** What a program says that reads a good brain, then does `what`, in a process of its own. */
+function said(what: string, limit = ''): string {
+  const dir = mkdtempSync(join(tmpdir(), 'brain-read-'))
+  badBrain(dir, 'a brain')
+  const script = join(dir, 'p.ts')
+  writeFileSync(script, `import { openBrain } from ${JSON.stringify(join(import.meta.dirname, '..', 'src', 'brain-read.ts'))}
+import { execFileSync, spawn } from 'node:child_process'
+import { closeSync, openSync } from 'node:fs'
+const ask = () => { const from = performance.now(); let r; try { r = openBrain(${JSON.stringify(join(dir, 'brain.db'))}).prepare('SELECT value FROM state').get()!.value } catch (err) { r = 'error' } console.log(r, performance.now() - from < 10_000 ? 'soon' : 'late') }
+const readers = () => execFileSync('sh', ['-c', 'pgrep -P ' + process.pid + ' -f read-brains || true'], { encoding: 'utf8' }).trim()
+const nap = (ms: number) => new Promise((r) => setTimeout(r, ms))
+ask()
+process.kill(Number(readers()), 'SIGKILL')
+await nap(500)
+${what}
+process.exit()`)
+  const r = spawnSync('sh', ['-c', `${limit} exec "$0" --disable-warning=ExperimentalWarning "$1"`, process.execPath, script], { encoding: 'utf8', timeout: 60_000 })
+  return r.stdout.trim() + r.stderr
+}
+test('a reader that ends before it has begun is an error at once, and the next one reads', () => {
+  const kill = `const k = spawn('sh', ['-c', 'echo; until p=$(pgrep -P ' + process.pid + ' -f read-brains); do :; done; kill -9 $p'], { stdio: ['ignore', 'pipe', 'inherit'] })
+await new Promise((r) => k.stdout.once('data', r))`
+  assert.equal(said(`${kill}\nask(); ask()`), 'Moss soon\nerror soon\nMoss soon')
+})
+test('a reader that cannot be started at all is an error, and the process that asks lives on', () => {
+  const full = `const fds: number[] = []; try { for (;;) fds.push(openSync('/dev/null', 'r')) } catch { /* no more files */ }`
+  assert.equal(said(`${full}\nask()\nfor (const f of fds) closeSync(f)\nask()`, 'ulimit -n 128;'), 'Moss soon\nerror soon\nMoss soon')
 })
 
 test('more than a page can use is not read', () => {

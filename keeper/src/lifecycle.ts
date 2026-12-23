@@ -1,6 +1,6 @@
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { brainState, chosenName, closeBrain } from './brain-as.ts'
+import { brainState, chosenName, closeBrain, StillOpen } from './brain-as.ts'
 import { readAs, readPlain, writeAs, type Owner } from './creature-fs.ts'
 import { parseAccounts } from './accounts.ts'
 import type { CentralFor } from './central-accounts.ts'
@@ -251,7 +251,7 @@ export async function checkDeath(e: LifeEnv): Promise<'died' | 'alive' | 'none'>
   const byHand = readEnding(e, life.lifeId)
   const end = byHand ? { at: byHand.at, lastWords: null } : ended(e) ?? readEndedIn(e, life)
   if (!byHand && (life.diesAt === null || now < life.diesAt || (!end && now < life.diesAt + DEATH_GRACE))) { await lastName(e, life); return 'alive' }
-  e.ops.note(byHand ? `its life was ended by you (life ${life.lifeId}); it is archived` : `its life is over (life ${life.lifeId}); it is archived`)
+  if (!waiting.has(waitingFor(e, life.lifeId))) e.ops.note(byHand ? `its life was ended by you (life ${life.lifeId}); it is archived` : `its life is over (life ${life.lifeId}); it is archived`)
   e.ops.stop()
   e.ops.disable()
   const brain = join(e.dataDir, 'brain.db')
@@ -261,7 +261,7 @@ export async function checkDeath(e: LifeEnv): Promise<'died' | 'alive' | 'none'>
   const dest = join(e.livesDir, earlier ?? `${life.lifeId}-${slug(name)}`)
   if (earlier) writable(dest)
   mkdirSync(join(dest, 'backups'), { recursive: true })
-  const lost = await keepBrain(e, brain, dest)
+  const lost = await keepBrain(e, life.lifeId, brain, dest)
   for (const f of ['journal', 'ended.json', 'life.json']) move(join(e.dataDir, f), join(dest, f))
   for (const f of existsSync(e.backupDir) ? readdirSync(e.backupDir) : []) if (/^(brain|before-restore)-.*\.db$/.test(f)) move(join(e.backupDir, f), join(dest, 'backups', f))
   move(join(e.creatureHome, 'home'), join(dest, 'home'))
@@ -281,14 +281,20 @@ export async function checkDeath(e: LifeEnv): Promise<'died' | 'alive' | 'none'>
   if (e.central) try { dropAccounts(e, false) } catch (err) { console.error('its accounts could not be taken back:', (err as Error).message) }
   writeLives(e, [...readLives(e.keeperData).filter((l) => l.lifeId !== life.lifeId), entry].sort((a, b) => a.lifeId - b.lifeId))
   rmSync(endingFile(e), { force: true })
+  waiting.delete(waitingFor(e, life.lifeId))
   return 'died'
 }
 
 /** Moves its brain into the archive, as one file that Lives can read. One that does not answer goes there under another
- *  name, so nobody opens it later, and an end waits for neither. Returns what is to be said of that. */
-async function keepBrain(e: LifeEnv, brain: string, dest: string): Promise<string | null> {
+ *  name, so nobody opens it later, and an end waits for neither. Returns what is to be said of that. While somebody has
+ *  it open this throws, and the next check tries again: a page, or a terminal. It may also be a program of the creature
+ *  that its stop did not reach (from cron), so an end is not put off for longer than STILL_OPEN_MS. */
+async function keepBrain(e: LifeEnv, lifeId: number, brain: string, dest: string): Promise<string | null> {
   let as = 'brain.db'
   try { if (brainState(brain) === 'file') await closeBrain(e.owner, brain) } catch (err) {
+    const key = waitingFor(e, lifeId), since = waiting.get(key) ?? e.clock()
+    waiting.set(key, since)
+    if (err instanceof StillOpen && e.clock() - since < STILL_OPEN_MS) throw new Invalid('something still has its memories open. Its life is over, and its end is finished by itself within 10 minutes')
     console.error('a brain could not be read at the end of a life:', (err as Error).message)
     as = UNREAD
   }
@@ -298,6 +304,10 @@ async function keepBrain(e: LifeEnv, brain: string, dest: string): Promise<strin
   return isThere(join(dest, UNREAD)) ? `Its memories could not be read when it ended. They are kept as they were, in ${UNREAD}.` : 'It had no memories to keep when it ended.'
 }
 const UNREAD = 'brain-unread.db'
+const STILL_OPEN_MS = 10 * 60_000
+/** The ends that wait for that, and since when. */
+const waiting = new Map<string, number>()
+const waitingFor = (e: LifeEnv, lifeId: number) => `${lifeId} ${e.keeperData}`
 const isThere = (p: string) => lstatSync(p, { throwIfNoEntry: false }) !== undefined
 
 const ENDED_BY_YOU = 'ended by you'

@@ -798,6 +798,7 @@ function makeSite(o: SiteOptions) {
     }
   }
   const lifeCache = new Map<number, Life>()
+  const unread = (l: LifeEntry): Life => withoutBrain({ ...l, lost: 'Its memories cannot be read at the moment.' })
   function brainOf(l: LifeEntry): string | null {
     if (l.diedAt === null) return o.brainPath
     return l.archivePath ? join(l.archivePath, 'brain.db') : null
@@ -812,9 +813,9 @@ function makeSite(o: SiteOptions) {
       if (!b || !existsSync(b)) return []
       try {
         const v = summary(b, l, now())
-        if (l.diedAt !== null) lifeCache.set(l.lifeId, v)
+        if (l.diedAt !== null && v.lifespanMentions !== null) lifeCache.set(l.lifeId, v)
         return [v]
-      } catch (err) { console.error('web: life', l.lifeId, err); return [] }
+      } catch (err) { console.error('web: life', l.lifeId, (err as Error).message); return [unread(l)] }
     })
   }
   const lifeById = (id: number) => (o.keeperData ? readLives(o.keeperData).find((l) => l.lifeId === id) ?? null : null)
@@ -1441,7 +1442,10 @@ function makeSite(o: SiteOptions) {
         if (l?.lost) return json(res, 200, { life: withoutBrain(l) })
         const b = l ? brainOf(l) : null
         if (!l || !b || !existsSync(b)) return json(res, 404, { error: 'no such life' })
-        return json(res, 200, review(b, l, now(), join(b, '..', 'journal')))
+        try { return json(res, 200, review(b, l, now(), join(b, '..', 'journal'))) } catch (err) {
+          console.error('web: life', id, (err as Error).message)
+          return json(res, 200, { life: unread(l) })
+        }
       }
       if (path === '/api/projects') return json(res, 200, { projects: await projectsView() })
       if (path === '/api/projects/tree') return projectTree(res, url.searchParams)

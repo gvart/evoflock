@@ -1,10 +1,10 @@
 import { ClaudeError, type ClaudeConnect, type ClaudeStatus } from './claude-auth.ts'
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:net'
 import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { utcStamp } from './clock.ts'
-import { brainState, checkCopy, copyBrain } from './brain-as.ts'
+import { brainState, checkCopy, copyBrain, timeFor } from './brain-as.ts'
 import { gitAs, readAs, removeAs, resolveOwner, writeAs, type Owner } from './creature-fs.ts'
 import { applyPatch, checkPatch, effectiveWith, Invalid, plainReason, type Patch, type Settings } from './settings.ts'
 import { birth, checkDeath, checkNewLife, endNow, move, setMode, startBirth, talkRefusal, type LifeEnv, type LifeOps, type NewLife } from './lifecycle.ts'
@@ -163,7 +163,7 @@ async function restore(env: HelperEnv, owner: Owner, name: string): Promise<stri
       for (const old of olds) rmSync(join(env.backupDir, old), { force: true })
     }
     const fd = openSync(source, 'r')
-    try { writeAs(owner, env.dataDir, brain, fd, undefined, RESTORE_MS) } catch (err) { if (moved) move(moved, brain); throw err } finally { closeSync(fd) }
+    try { writeAs(owner, env.dataDir, brain, fd, undefined, timeFor(fstatSync(fd).size, RESTORE_MS)) } catch (err) { if (moved) move(moved, brain); throw err } finally { closeSync(fd) }
     removeAs(owner, env.dataDir, brain + '-wal')
     removeAs(owner, env.dataDir, brain + '-shm')
     // what it was given last, not what it had when the backup was made
@@ -438,8 +438,9 @@ export function startHelper(opts: { socketPath: string; env: HelperEnv; claudeWa
         try { cmd = JSON.parse(buf.slice(0, nl)) } catch { return reply({ ok: false, error: 'invalid JSON' }) }
         const what = (cmd as { do?: unknown } | null)?.do
         if (opts.dispatch) {
-          // stopping a container, or calling Claude, takes longer than a command usually may; the test of a model has 3 minutes
-          socket.setTimeout(what === 'model-test' ? 230_000 : opts.claudeWaitMs ?? 120_000, () => socket.destroy())
+          // stopping a container, or calling Claude, takes longer than a command usually may; the test of a model has 3 minutes;
+          // a backup ends by itself, after a time that fits the size of the brain
+          socket.setTimeout(what === 'backup' || what === 'restore' ? 0 : what === 'model-test' ? 230_000 : opts.claudeWaitMs ?? 120_000, () => socket.destroy())
           return void opts.dispatch(cmd).then(reply, (err) => reply(failed('a command', err)))
         }
         if (typeof what === 'string' && what.startsWith('claude-')) {
