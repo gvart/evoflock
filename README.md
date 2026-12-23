@@ -97,7 +97,7 @@ deploy/push.sh <user>@<host> install --host-agent --observatory http://<observat
 install.sh asks for the code on the host (it is never put on a command line). The host's creatures
 then appear in the observatory's creature switcher.
 
-**Containers.** The Linux server needs Docker with Compose 2.30 or later, and `git` and `rsync` for
+**Containers.** The Linux server needs Docker with a recent Compose, and `git` and `rsync` for
 `deploy/export-engine.sh` (on Debian or Ubuntu: `sudo apt install git rsync`). On it, from the repo:
 
 ```bash
