@@ -1732,7 +1732,7 @@ test('one that cannot think because of its model needs the person, and no next w
     await edit((e) => { e.money.day = 'two' }); await needs('The settings of its model can’t be read, so it can’t think. Give it another model.')
     await edit((e) => { e.money.day = 0.01 }); await needs('Its limit is too low to begin. Raise it.')
     writeFileSync(file, good)
-    decide('cant-think'); await again(); await needs('The service of its model did not accept the key, so it can’t think. Enter the right key, then wake it.')
+    decide('cant-think'); await again(); await needs('Its model turned it away, most likely because of the key, so it can’t think. Check the key, then wake it.')
     decide('no-mind', 'contextWindow'); await again(); await needs('The settings of its model can’t be read, so it can’t think. Give it another model.')
     // all is well again; then its money is used up, which passes by itself: the next wake is when there is more
     decide('asleep')
@@ -1865,7 +1865,8 @@ test('a list that changes between looking and saving is told in Edit, and for a 
     await expect(label(page, 'Writing')).toHaveValue('40.00')
     dear(50)
     await button(page, 'Save').click()
-    await expect(box).toContainText(`Saved. ${MOVED}`)
+    await expect(box.getByRole('status').filter({ hasText: `Saved. ${MOVED}` })).toBeVisible() // a note, not an error
+    await expect(box.getByRole('alert').filter({ visible: true })).toHaveCount(0)
     await button(page, 'Save').click()
     await expect(page.locator('#mo-msg')).toHaveText('z/plain is saved.')
     expect(x.entries().at(-1)!.money!.deepPrice!.output).toBe(40)

@@ -237,7 +237,8 @@ export function needsModel(n, id) {
   if (mo?.stuck) return mo.own ? { text: mo.stuck, action: 'Open its limits', href: '#/settings/schedule' } : { text: mo.stuck, ...to }
   if (mindless(n)) return { text: 'The settings of its model can’t be read, so it can’t think. Give it another model.', ...to }
   const f = inForce(mindOf(n))
-  if (n.activity?.decision?.decision === 'cant-think' && f && !isClaude(f.model)) return { text: 'The service of its model did not accept the key, so it can’t think. Enter the right key, then wake it.', ...to }
+  // nearly always its key; a few other refusals look the same from there
+  if (n.activity?.decision?.decision === 'cant-think' && f && !isClaude(f.model)) return { text: 'Its model turned it away, most likely because of the key, so it can’t think. Check the key, then wake it.', ...to }
   return null
 }
 /** When it can really wake again; null when that is not known, or nothing it does by itself. */

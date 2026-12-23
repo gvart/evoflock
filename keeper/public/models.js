@@ -422,6 +422,10 @@ export function addModel(root, onDone, { onCancel = () => {}, counted = true } =
   }
 
   function name() {
+    const news = el('p', 'small warn-t')
+    news.setAttribute('role', 'status')
+    const inform = (t) => { news.textContent = t; news.hidden = !t }
+    inform(a.moved ? MOVED : '')
     const box = el('div', 'am-test say-box')
     box.setAttribute('role', 'status')
     const again = btn('btn btn-s', 'Test again', () => runTest(a.model))
@@ -437,7 +441,7 @@ export function addModel(root, onDone, { onCancel = () => {}, counted = true } =
       if (!r.ok) return s.fail(sentence(r.error ?? noAnswer))
       close(); onCancel()
     })
-    const s = step(paid() ? 6 : 4, 'Test and name it', [...(a.moved ? [el('p', 'small warn-t', MOVED)] : []), box, again, nBox, adv, prices], [drop, go('Save')], async () => {
+    const s = step(paid() ? 6 : 4, 'Test and name it', [news, box, again, nBox, adv, prices], [drop, go('Save')], async () => {
       const n = nm.value.trim()
       if (!n) return s.fail('Give it a name.')
       const set = { ...(n !== a.model.name ? { name: n } : {}), ...changes() }
@@ -451,7 +455,7 @@ export function addModel(root, onDone, { onCancel = () => {}, counted = true } =
         if (s.left || !r) return
         if (!r.ok) return s.fail(`${sentence(r.error ?? noAnswer)}${/daily limit/.test(r.error ?? '') ? ' Take back what you changed here and save it, then raise its limit with “Limits” in the list.' : ''}`)
         Object.assign(a.model, r)
-        if (moved) { its.forget(); return s.fail(`Saved. ${moved}`) } // read here: whoever comes next may not show it
+        if (moved) { its.forget(); s.fail(''); inform(`Saved. ${moved}`); return news.scrollIntoView({ block: 'nearest' }) } // read here: whoever comes next may not show it
       }
       close(); onDone(a.model)
     })
