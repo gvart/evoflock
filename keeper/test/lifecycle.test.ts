@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { abandonBirth, adoptExisting, birth, checkDeath, endNow, checkNewLife, currentLife, readBirth, setMode, startBirth, talkRefusal, DEATH_GRACE, type LifeEnv } from '../src/lifecycle.ts'
+import { abandonBirth, adoptExisting, birth, checkDeath, endNow, engineGit, checkNewLife, currentLife, readBirth, setMode, startBirth, talkRefusal, DEATH_GRACE, type LifeEnv } from '../src/lifecycle.ts'
 import { readLives } from '../src/lives.ts'
 import { readSetup } from '../src/setup.ts'
 import { Invalid } from '../src/settings.ts'
@@ -59,6 +59,8 @@ test('a clean birth: fresh brain, home, face and engine; login, given accounts a
   writeFileSync(join(e.creatureHome, 'accounts.json'), JSON.stringify([{ service: 'mail', username: 'w', secret: 'given', by: 'maker' }, { service: 'forum', username: 'w', secret: 'its own', by: 'self' }]))
   mkdirSync(join(e.creatureHome, '.pi', 'agent', 'sessions', '--home--'), { recursive: true })
   for (const f of ['sessions/--home--/1.jsonl', 'auth.json', 'pi-debug.log']) writeFileSync(join(e.creatureHome, '.pi', 'agent', f), 'another\'s talk')
+  // how often the engine before it did not start
+  writeFileSync(join(e.keeperData, 'guard-state.json'), '{"failedStarts":2}')
   const id = startBirth(e, { lifespanDays: 30, mode: 'alone', firstMessage: 'Hello.' })
   await birth(e, { lifespanDays: 30, mode: 'alone', firstMessage: 'Hello.' }, id)
   assert.equal(readBirth(e.keeperData), null)
@@ -75,8 +77,25 @@ test('a clean birth: fresh brain, home, face and engine; login, given accounts a
   assert.equal(existsSync(join(e.creatureHome, '.pi')), false)
   assert.deepEqual(JSON.parse(readFileSync(join(e.creatureHome, 'accounts.json'), 'utf8')).map((a: any) => a.service), ['mail'])
   assert.ok(existsSync(join(e.creatureHome, 'engine', 'src', 'main.ts')))
+  assert.equal(existsSync(join(e.keeperData, 'guard-state.json')), false)
   assert.deepEqual(calls, ['stop', 'fresh-engine', 'forget-journal', 'enable-start'])
   assert.deepEqual(readLives(e.keeperData).map((l) => [l.lifeId, l.diedAt, l.mode]), [[1, null, 'alone']])
+})
+
+test('the engine of a new creature: the newest version, and that is also the one it falls back to', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'born-'))
+  const git = (...a: string[]) => execFileSync('git', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: '/usr/bin:/bin', HOME: '/nonexistent', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } })
+  const maker = (...a: string[]) => git('-C', join(dir, 'export'), '-c', 'user.name=m', '-c', 'user.email=m@localhost', ...a)
+  git('init', '-q', '-b', 'main', join(dir, 'export'))
+  maker('commit', '-q', '--allow-empty', '-m', 'one')
+  maker('tag', 'last-good') // as export-engine does with its very first version
+  maker('commit', '-q', '--allow-empty', '-m', 'two')
+  maker('bundle', 'create', '-q', join(dir, 'b.bundle'), '--all')
+  const engine = join(dir, 'engine')
+  for (const a of engineGit(join(dir, 'b.bundle'), engine)) git(...a)
+  assert.equal(git('-C', engine, 'log', '-1', '--format=%s', 'refs/tags/last-good').trim(), 'two')
+  assert.equal(git('-C', engine, 'rev-parse', 'HEAD', 'refs/tags/last-good').trim().split('\n').every((x, _, all) => x === all[0]), true)
+  assert.equal(git('-C', engine, 'remote').trim(), '')
 })
 
 test('a birth clears what an earlier life left of its other agent without following its links', async () => {

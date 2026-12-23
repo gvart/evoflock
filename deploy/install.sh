@@ -127,6 +127,8 @@ else
   install -m 0644 "$stage/engine.bundle" /tmp/engine.bundle
   as_creature git clone -q -b main /tmp/engine.bundle /home/creature/engine
   as_creature git -C /home/creature/engine fetch -q --tags /tmp/engine.bundle
+  # the bundle brings the tag of its very first version along: it falls back to the one it is installed with
+  as_creature git -C /home/creature/engine tag -f last-good
   as_creature git -C /home/creature/engine remote remove origin
   rm -f /tmp/engine.bundle
 fi

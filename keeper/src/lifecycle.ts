@@ -135,12 +135,22 @@ function clearDir(dir: string): void {
   for (const f of names) rmSync(join(dir, f), { recursive: true, force: true })
 }
 
+/** What git does, in turn, for the engine of a new creature at `dir`. The bundle brings the tag of its very first version
+ *  along: a new creature falls back to the one it is born with. */
+export const engineGit = (bundle: string, dir: string): string[][] => [
+  ['clone', '-q', '-b', 'main', bundle, dir],
+  ['-C', dir, 'remote', 'remove', 'origin'],
+  ['-C', dir, 'tag', '-f', 'last-good'],
+]
+
 /** A clean birth: a fresh brain, home, face and engine; the Claude login, the accounts it was given and the limits stay. */
 export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<void> {
   try {
     const { ops } = e
     ops.note(`a new creature is woken (life ${lifeId})`)
     ops.stop()
+    // how often the engine before this one did not start says nothing about the new one
+    rmSync(join(e.keeperData, 'guard-state.json'), { force: true })
     // the data folder: everything but its config and limits
     for (const f of readdirSync(e.dataDir)) {
       if (f === 'config.json') continue

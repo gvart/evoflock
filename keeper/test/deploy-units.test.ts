@@ -18,6 +18,12 @@ test('every unit a deploy script installs is in the repo', () => {
 })
 
 const text = (...p: string[]) => readFileSync(join(deploy, ...p), 'utf8')
+test('a creature that is started by hand falls back to the engine it was installed with, too', () => {
+  const s = text('install.sh')
+  const tag = s.indexOf('as_creature git -C /home/creature/engine tag -f last-good\n')
+  assert.ok(tag > s.indexOf('fetch -q --tags /tmp/engine.bundle'), 'after the tags of the bundle came')
+})
+
 test('creatures in containers reach the board and the relay on this host, and nothing else', () => {
   const input = text('container', 'firewall.nft').split('chain input {')[1]!.split('chain forward')[0]!
   assert.deepEqual([...input.matchAll(/^\s*ip saddr 10\.90\.0\.0\/16 (.*)$/gm)].map((m) => m[1]), ['udp dport 53 accept', 'tcp dport 53 accept', 'tcp dport { 8090, 8091 } accept', 'drop'])

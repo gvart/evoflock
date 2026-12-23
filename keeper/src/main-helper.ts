@@ -17,7 +17,7 @@ import { listed } from './look.ts'
 import { freshDir } from './model-probe.ts'
 import { runGuard } from './guard.ts'
 import { gitAs } from './creature-fs.ts'
-import { abandonBirth, adoptExisting, type LifeOps } from './lifecycle.ts'
+import { abandonBirth, adoptExisting, engineGit, type LifeOps } from './lifecycle.ts'
 
 const dataDir = process.env.CREATURE_DATA
 const keeperData = process.env.KEEPER_DATA
@@ -54,10 +54,7 @@ const ops: LifeOps = {
     copyFileSync(ENGINE_BUNDLE, tmp)
     try {
       sh('chmod', ['0644', tmp])
-      await asCreatureAsync(['git', 'clone', '-q', '-b', 'main', tmp, dir], 300_000)
-      await asCreatureAsync(['git', '-C', dir, 'remote', 'remove', 'origin'])
-      // the bundle brings the tag of its very first version along: a new creature falls back to the one it is born with
-      await asCreatureAsync(['git', '-C', dir, 'tag', '-f', 'last-good'])
+      for (const a of engineGit(tmp, dir)) await asCreatureAsync(['git', ...a], 300_000)
       await asCreatureAsync(['npm', 'ci', '--omit=dev', '--no-audit', '--no-fund'], 900_000, dir)
     } finally { rmSync(tmp, { force: true }) }
   },

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, chownSync, copyFileSync, existsSync, readFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathsOf, readRegistry, updateEntry, type CreatureEntry, type CreaturePaths, type Roots } from './creatures.ts'
-import type { LifeOps } from './lifecycle.ts'
+import { engineGit, type LifeOps } from './lifecycle.ts'
 import { boardEnv, ensureToken } from './board-tokens.ts'
 import { note } from './note.ts'
 import { PI_BIN } from './minds.ts'
@@ -161,7 +161,7 @@ export function containerHost(o: ContainerHostOptions) {
         try {
           await o.runner.runAsync([
             'run', '--rm', '--user', `${uid}:${uid}`, ...BARE, '--network', p.network, '-e', `HOME=${HOME}`, '-v', `${p.home}:${HOME}`, '-v', `${copy}:${BUNDLE_AT}:ro`, o.image,
-            'sh', '-c', `git clone -q -b main ${BUNDLE_AT} ${HOME}/engine && git -C ${HOME}/engine remote remove origin && git -C ${HOME}/engine tag -f last-good && cd ${HOME}/engine && npm ci --omit=dev --no-audit --no-fund`,
+            'sh', '-c', `${engineGit(BUNDLE_AT, `${HOME}/engine`).map((a) => `git ${a.join(' ')}`).join(' && ')} && cd ${HOME}/engine && npm ci --omit=dev --no-audit --no-fund`,
           ], { timeout: 900_000 })
         } finally {
           rmSync(copy, { force: true })
