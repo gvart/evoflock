@@ -32,7 +32,7 @@ const did = (name = "Bash"): ModelEvent[] => [{ type: "tool_call", id: "1", name
 
 type World = ReturnType<typeof world>;
 type Run = (req: WakeRequest, w: World, signal: AbortSignal) => AsyncIterable<ModelEvent>;
-function world(run: Run, o: { mind?: Mind | null; limits?: object; diesAt?: number; purse?: false } = {}) {
+function world(run: Run, o: { mind?: Mind | null; limits?: object; diesAt?: number; purse?: false; secrets?: string[] } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "life-money-"));
   const ctl = (f: string) => path.join(dir, "control", f);
   fs.mkdirSync(ctl("inbox"), { recursive: true });
@@ -55,7 +55,7 @@ function world(run: Run, o: { mind?: Mind | null; limits?: object; diesAt?: numb
   const requests: (WakeRequest & { at: number })[] = [];
   const adapter: ModelAdapter = { run: (req, signal) => (requests.push({ ...req, at: clock.now() }), run(req, w, signal)) };
   const states: FaceState[] = [];
-  const life = new Life({ brain, adapter, config: () => loadConfig(dir, {}), clock, journal, body: BODY, onState: (s) => states.push(s), ...(o.purse === false ? {} : { purse }) });
+  const life = new Life({ brain, adapter, config: () => loadConfig(dir, {}), clock, journal, body: BODY, onState: (s) => states.push(s), secrets: () => o.secrets ?? [], ...(o.purse === false ? {} : { purse }) });
   // whoever waits for something gets its turn
   const turn = () => new Promise<void>((r) => setImmediate(r));
   const step = async () => {
@@ -388,6 +388,86 @@ test("one answer with four calls after rest: all four are done, then it is stopp
   assert.deepEqual([ran, calls(w), w.wake().status], [[0, 1, 2, 3], 5, "rested"]);
 });
 
+test("calls that share one id count each", async () => {
+  const ran: number[] = [];
+  const w = world(async function* (req, w, signal) {
+    w.rest(req.wakeId, 30, "good night");
+    yield* did("mcp__self__rest");
+    for (let i = 0; i < 5; i++) yield { type: "tool_call", id: "same", name: "Write", input: { i } };
+    for (let i = 0; i < 5; i++) {
+      await w.turn();
+      if (signal.aborted) break;
+      ran.push(i);
+      yield { type: "tool_result", id: "same", output: "ok", isError: false };
+    }
+    yield { type: "end", reason: signal.aborted ? "aborted" : "done", costUsd: 0 };
+  });
+  await w.step();
+  for (let i = 0; i < 20; i++) await w.turn();
+  assert.deepEqual([ran, w.wake().status], [[0, 1, 2, 3, 4], "rested"]);
+});
+
+const fails = (name: string, input: unknown, isError = true): ModelEvent[] => [{ type: "tool_call", id: "1", name, input }, { type: "tool_result", id: "1", output: `Tool ${name} not found`, isError }];
+test("the same call failing ten times in a row ends the wake, whatever it thinks with, and the journal says so", async () => {
+  for (const mind of [null, OPUS, MONEY, HOURS]) {
+    const w = world(async function* (_req, _w, signal) {
+      for (let i = 0; i < 88 && !signal.aborted; i++) yield* fails("juggle", { note: "secret-n" });
+      yield { type: "end", reason: signal.aborted ? "aborted" : "done", costUsd: 0 };
+    }, { mind });
+    await w.step();
+    for (let i = 0; i < 20; i++) await w.turn();
+    assert.equal(calls(w), 10);
+    assert.equal(w.wake().status, "unfinished", "an end like any other without a rest");
+    assert.deepEqual(w.entries("wake-stuck").map((e) => e.payload), [{ tool: "juggle", text: "The same call of juggle failed 10 times in a row, so the wake ended." }]);
+    // it would only do the same again: no going on a minute later
+    await w.pass(10 * MIN);
+    assert.equal(w.requests.length, 1);
+    assert.ok(w.wake().nextWakeAt! >= START + 30 * MIN);
+  }
+});
+
+test("other calls, other inputs or one that works in between: it goes on", async () => {
+  const between: ((i: number) => ModelEvent[])[] = [
+    (i) => fails("juggle", { i }),
+    (i) => fails(i % 2 ? "juggle" : "dance", {}),
+    (i) => fails("juggle", {}, i % 10 !== 9),
+  ];
+  for (const each of between) {
+    const w = world(async function* (req, w) {
+      for (let i = 0; i < 40; i++) yield* each(i);
+      w.rest(req.wakeId, 30);
+      yield { type: "end", reason: "done", costUsd: 0 };
+    });
+    await w.step();
+    for (let i = 0; i < 20; i++) await w.turn();
+    assert.deepEqual([calls(w), w.wake().status, w.entries("wake-stuck").length], [40, "rested", 0]);
+  }
+});
+
+test("one that rested before it got stuck has rested", async () => {
+  const w = world(async function* (req, w, signal) {
+    w.rest(req.wakeId, 30, "good night");
+    for (let i = 0; i < 20 && !signal.aborted; i++) yield* fails("juggle", {});
+    yield { type: "end", reason: "aborted", costUsd: 0 };
+  }, { mind: null });
+  await w.step();
+  for (let i = 0; i < 20; i++) await w.turn();
+  assert.deepEqual([w.wake().status, w.wake().note], ["rested", "good night"]);
+});
+
+test("a clock set back during a wake: it is asked without the time the wake began, and hears its end all the same", async () => {
+  const w = world(blocks);
+  w.lived(1);
+  await w.pass(3 * MIN, 5000);
+  const from = w.money.asked.length;
+  w.clock.advance(-3 * HOUR);
+  w.money.left = { ...LEFT, ending: true };
+  await w.pass(10_000, 5000);
+  assert.deepEqual(w.money.asked.slice(from).map((a) => a.since), [undefined, undefined, undefined].slice(0, w.money.asked.length - from));
+  assert.equal(w.entries("wake-ending").length, 1);
+  await w.life.stop();
+});
+
 test("a call that never got a result does not keep the wake going after its rest", async () => {
   const w = world(async function* (req, w, signal) {
     yield text();
@@ -624,6 +704,14 @@ test("an error in a last wake that had spoken: exactly one more, and then it is 
   // it only thought: there is nothing to keep
   const thought = await lastWake(ends("error", { type: "thinking", text: "what to say" }));
   assert.deepEqual([thought.requests.length, thought.ended()?.lastWords], [2, null]);
+});
+
+test("what the first one said is kept without its secrets", async () => {
+  const w = world(ends("error", text("My word is hunter2.")), { diesAt: START + HOUR, secrets: ["hunter2"] });
+  w.lived(5000);
+  await w.pass(45 * MIN + 5000, 5000);
+  assert.match(w.brain.state("lastWake")!, /My word is /);
+  assert.doesNotMatch(w.brain.state("lastWake")!, /hunter2/);
 });
 
 test("the second last wake ends the life, except when it is paused or its engine stops; a restart does not forget that it was given", async () => {

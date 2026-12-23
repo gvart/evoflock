@@ -75,7 +75,7 @@ export class Asking {
   }
 
   /** The money is about to end, by an answer about the wake that began at `since`. One from before it is about the wake before. */
-  ending(since: number): boolean {
+  ending(since: number | undefined): boolean {
     return this.about === since && this.now()?.ending === true;
   }
 
