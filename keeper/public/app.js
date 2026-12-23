@@ -458,13 +458,24 @@ function renderBubble(n, st) {
     else { text = 'It hasn’t said anything yet.'; quiet = true }
   }
   if (changed('bubble', [text, metaParts, goal?.text, quiet])) {
-    q.textContent = text
+    if (q.textContent !== text) { q.textContent = text; openQuote(false) } // one being read stays open
     meta.textContent = metaParts.join(' · ')
     if (goal?.text && !quiet) { meta.append(' · working on ', el('b', '', goal.text)) }
     b.classList.toggle('is-quiet', quiet)
   }
   void t
 }
+
+/** A long note shows its first lines; the button is there only when some of it is cut. */
+function openQuote(open) {
+  const b = $('quote-all')
+  $('quote').classList.toggle('is-open', open)
+  b.setAttribute('aria-expanded', String(open))
+  b.textContent = open ? 'Show less' : 'Read all'
+  if (!open) b.hidden = $('quote').scrollHeight <= $('quote').clientHeight + 1
+}
+$('quote-all').addEventListener('click', () => openQuote(!$('quote').classList.contains('is-open')))
+new ResizeObserver(() => { if (!$('quote').classList.contains('is-open')) openQuote(false) }).observe($('quote'))
 
 let scrubUsed = false
 function renderDial(n, st) {
