@@ -1,0 +1,27 @@
+keeper/public/models.js
+  s_4b96431d52a7fa::t_2159bf0f9d70bf 89,197-198,209,448,453-454,594,626-627,678-679,683-684,730,786,837,848
+keeper/public/money.js
+  s_4b96431d52a7fa::t_ffe959236a2231 54,58,82,92-93,189-191
+keeper/src/steward.ts
+  s_4b96431d52a7fa::t_73380dbb5abdb0 164-167
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_d3c616a65fa39e 275-277,286,297
+keeper/test/models.spec.ts
+  s_4b96431d52a7fa::t_559d8c77d6443d 1816-1921
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "52cb258222848bf43b8576b3b7ff0bffb391ca12",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
