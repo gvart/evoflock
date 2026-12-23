@@ -58,7 +58,7 @@ test('first run: seven steps, then the nursery, then waking a creature that live
     for (const x of ['bad-secret-1', 'good-secret-2']) expect(await page.content()).not.toContain(x)
     await page.selectOption('#su-routine', 'haiku')
     await page.click('#su-next')
-    await expect(page.locator('p[data-su-claude]')).toContainText('except for its last wake or when you press Wake now')
+    await expect(page.locator('p.lead[data-su-claude]')).toContainText('except for its last wake or when you press Wake now')
     await page.locator('#su-share').fill('30')
     await expect(page.locator('#su-limits-say')).toContainText('up to 30% of your week')
     await page.click('#su-next')
