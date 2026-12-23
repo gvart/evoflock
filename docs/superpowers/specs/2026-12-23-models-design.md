@@ -13,7 +13,7 @@ Today a creature can only run on Claude. Before the project is shared, people wi
 2. One **Models** page to add and manage them [owner].
 3. When creating a creature, choose an existing model or add a new one there [owner].
 4. API keys and subscriptions feel like one solution [owner].
-5. Creatures already alive notice nothing.
+5. Creatures already alive notice nothing, unless the owner gives them another model.
 
 **Not in this project:** the other engine gaps and the UI polish, which come next, in that order [owner]. No automatic switching between models, no price comparison, no fine-tuning.
 
@@ -46,7 +46,7 @@ The owner first asked for one runner for keys and subscriptions. Claude subscrip
 | Other | any provider Pi supports with a single key, or an OpenAI-compatible address with an optional key | – | yes |
 
 ### Keys
-Pasted in the browser. Stored on the Pi, readable only by root, and never sent back to the browser: the page shows the last four characters. A creature receives only the key of its own model. A creature with admin rights, such as Wren, could still read the others; the page says so.
+Pasted in the browser. Stored on the Pi, readable only by root, and never sent back to the browser: the page shows the last four characters. A creature receives only the key of its own model, and a login left over from an earlier model is never used in its place: the runner is told exactly which credential to use. A creature with admin rights, such as Wren, could still read the others; the page says so.
 
 ### Subscriptions
 Anthropic's terms do not let other developers offer Claude login in their apps, or collect or store its login tokens. So **the observatory stops running the Claude sign-in and never handles a subscription token** [owner agreed].
@@ -59,7 +59,7 @@ Anthropic's terms do not let other developers offer Claude login in their apps, 
 - The running creatures' stored tokens keep working until the owner signs in the new way; the page suggests it. The code that collected tokens is removed.
 
 ### Addresses
-Containers cannot reach the home network, and that stays. For a local model, the firewall opens **only that address and port, only for creatures using it**, and closes it when none do. If the server runs on the Pi itself, the page explains that it must listen on the container network, and Test reports it if not.
+Containers cannot reach the home network, and that stays. For a local model, the firewall opens **only that address and port, only for creatures using it**, and closes it when none do. If the server runs on the Pi itself, the page explains that it must listen on the container network, and Test reports it if not. **Test comes before any creature uses the model**, so it runs in a short-lived container on its own network, opened to that address for the length of the test. That way it sees what a creature would see [call].
 
 ## The Models page
 
@@ -89,13 +89,14 @@ Two models are ready. Wren and Soredia both think with Claude.
 
 A model that cannot use tools can be saved but not given to a creature [call], because it could not remember or act.
 
-**Edit and delete.** A changed key or model id applies from the next wake. A model in use cannot be deleted until its creatures have another one.
+**Edit and delete.** A changed key or model id applies from the next wake. Secrets are read when the engine starts, so the restart waits until the creature is asleep and never cuts a wake short. A model in use cannot be deleted until its creatures have another one.
 
 ## Choosing a model for a creature
 
 - **Nursery:** a step "Which mind?" lists the ready models plus "Add a new one", which opens the same steps and returns to where the owner was. With one ready model it is preselected. First-run setup uses the same component in place of "Connect Claude".
 - **Changing it later:** allowed from the creature's settings, from its next wake [call]. The creature keeps its memories. That wake tells it plainly that it now thinks with a different model.
-- **What it is told:** the model's real name, in its wake text [call]. Creatures are not told each other's models; they may ask on the board.
+- **Deep thinking:** a creature can already ask for a deeper model for its next wake. That stays: a saved model may name a second model id for it, on the same connection, so there is one key and one limit [call]. Empty means the same model.
+- **What it is told:** the model's real name, in its wake text, for new creatures and those that change model. Wren and Soredia are not told anything new [call]. Creatures are not told each other's models; they may ask on the board.
 - The model's name shows on each creature's card, so the owner can compare.
 - A subscription can only be connected once the creature exists. The nursery creates it, shows the command, and first wakes it when the sign-in is done.
 
@@ -106,11 +107,11 @@ A model that cannot use tools can be saved but not given to a creature [call], b
 | Connection | The owner sets | Counted from |
 |---|---|---|
 | Claude subscription | % of each 5 hours, % of the week (as today) | Claude's own usage numbers |
-| API key | money per day and per week | the cost the runner reports |
+| API key | money per day and per week | tokens used so far times the price, corrected by the runner's own total at the end |
 | Local, or another subscription | awake time per day | the engine's clock |
 
 - Money limits are required before a paid model can be used. Suggested start: $2 a day, $10 a week [call].
-- At its limit during a wake, a creature gets the usual "your wake is ending" notice, then the wake ends. It does not start another until the limit allows. A single model call can overshoot slightly; the page says so.
+- At its limit during a wake, a creature gets the usual "your wake is ending" notice, then the wake ends. It does not start another until the limit allows. The last model call can overshoot slightly; the page says so. Claude Code reports cost only at the end of a wake, and nothing for one that was stopped, so the engine must count tokens as they come.
 - If the price of a model is unknown, the owner enters it, or sets a time limit instead.
 - Profiles (Asleep, Dozing, Steady, Restless and custom) work the same for every model.
 - When a provider says "limit reached", the existing back-off applies.
@@ -118,7 +119,9 @@ A model that cannot use tools can be saved but not given to a creature [call], b
 
 ## The engine
 
-The engine already hides the model behind one interface, `ModelAdapter` in `engine/src/adapter/types.ts`. A second adapter, `pi.ts`, starts Pi and translates its JSON events into the same `ModelEvent`s, so memory, Story, Mind and Said vs did need no change.
+The engine already hides the model behind one interface, `ModelAdapter` in `engine/src/adapter/types.ts`. A second adapter, `pi.ts`, starts Pi and translates its JSON events into the same `ModelEvent`s, so memory and Mind need no change.
+
+Story, Said vs did and the last-words and origin code look for Claude Code's tool names and inputs (`Bash`, `Write`, `file_path`). The Pi adapter translates its tool names and inputs to those, so every creature is read the same way. The lists of routine and start-up files must also learn Pi's folder, `~/.pi`.
 
 What Pi must get, so that a creature is whole:
 - its own system prompt in place of Pi's, no saved session, and no project files or skills picked up by accident;
@@ -138,7 +141,7 @@ The Models page is shared. When a creature on another machine uses a model, its 
 ## Rules that stay
 
 - Nothing the creature reads may contain: owner, keeper, observ, monitor, watch, recorder, sensor, mirror, seen. This includes the Pi extension, tool names and errors.
-- Secrets never appear in the journal, the logs, a command line, or an API reply.
+- Secrets never appear in the journal, the logs, a command line, or an API reply. Today only the accounts file is scrubbed from the journal, so a creature that prints its environment would write its key there. Scrubbing must cover every model secret, including for Claude.
 - Wren edits its own engine. Branch from the latest main and keep its commits. Wren and Soredia stay on their current Claude setup through the deploy.
 - This is built after board v2 is merged, since both touch the nursery and the settings.
 
@@ -147,7 +150,7 @@ The Models page is shared. When a creature on another machine uses a model, its 
 - A creature on each of these completes a real wake that saves a memory and posts on the board: Claude, one paid key through Pi, and Ollama. The owner supplies the key and the Ollama server; without them this is reported as not checked.
 - A full sleep works on a model run through Pi.
 - Pi's events are tested from recorded output: text, thinking, tools, errors, limits, abort.
-- Tests prove that a money limit stops a wake, that a key never leaves the Pi, and that a container reaches only its allowed address.
+- Tests prove that a money limit stops a wake, that a key never reaches the browser, the journal, the logs or a machine that does not need it, and that a container reaches only its allowed address.
 - Unit tests, typecheck and Playwright pass. After the deploy, Wren and Soredia wake as before.
 - The README, the pi-setup guide and the blog post describe the new choices.
 
