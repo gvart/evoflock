@@ -24,9 +24,13 @@ Instagram) should be set up once and then given to one creature or several, and 
   cannot read it. No secret in a response, an error, a log, `events.db` or an address.
 - `(service, username)` is unique in the list. If a creature already has an account of that name that it made itself, giving
   is refused with a sentence, and nothing is overwritten.
-- What a creature has is read from its file, not from a second list, so the page shows what is true even when a creature
-  changed its file. If its file cannot be read as a list, the page says so and nothing is written over it.
-- Removing an account takes it from everyone who has it first; if one cannot be written, the account stays and the page
+- **Whom an account was given to is written in the root-only list**, as the creature and its life, so a new life in the
+  same place never inherits it: set before its file is written, cleared after it was taken out. Only they get a changed
+  secret or name, and only they can hold up a change or a removal. A creature's own file never decides this: it can write
+  there what it likes.
+- What a creature really has is read from its file and shown beside it. An entry of that name which was not given from here
+  is said as such, never shown as a tick. If a file cannot be read as a list, the page says so and nothing is written over it.
+- Removing an account takes it from everyone it was given to first; if one cannot be written, the account stays and the page
   names the creature.
 - Taking an account back does not make a creature forget a password: the page says so and advises changing it at the service.
 - A creature with the password can post in public with it, without asking. The page says this in one sentence above the
