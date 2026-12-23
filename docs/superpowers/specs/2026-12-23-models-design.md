@@ -1,6 +1,6 @@
 # Models: let a creature run on any AI
 
-Date: 2026-12-23. Status: waiting for the owner's approval. The approach, the two money limits and "sign in by browser if possible, else the terminal" are the owner's. The relay is new since they last read it.
+Date: 2026-12-23. Status: in work. The approach, the two money limits and "sign in by browser if possible, else the terminal" are the owner's. On 2026-12-23 the owner asked the lead to go on alone. The relay is the lead's call, made to keep spending under the limit; the owner has not reviewed it yet.
 Marks: **[owner]** = the owner decided it. **[call]** = proposed by the lead, easy to change.
 
 ## Why
