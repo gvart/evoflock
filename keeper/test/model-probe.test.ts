@@ -105,7 +105,7 @@ test('it gets only what it needs: an empty home, its token in no argument, no ke
   const dump = join(mkdtempSync(join(tmpdir(), 'dump-')), 'd.json')
   const w = await probeWorld(t, good, {}, KEY)
   const { token } = tempToken(w.dir, w.m.id)
-  const r = await probe(w.m, { bin: fakePi({ dump }), relayUrl: w.relayUrl, token, timeoutMs: 20_000, under })
+  const r = await probe(w.m, { bin: fakePi({ dump }), relayUrl: w.relayUrl, token, timeoutMs: 20_000, under, user: { uid: process.getuid!(), gid: process.getgid!() } })
   assert.equal(r.tools, true)
   const d = JSON.parse(readFileSync(dump, 'utf8'))
   assert.deepEqual(Object.keys(d.env).filter((k) => k !== '__CF_USER_TEXT_ENCODING').sort(), ['HOME', 'MIND_TOKEN', 'PATH', 'TMPDIR'])
