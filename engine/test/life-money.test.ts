@@ -419,6 +419,7 @@ test("the same call failing ten times in a row ends the wake, whatever it thinks
     assert.equal(calls(w), 10);
     assert.equal(w.wake().status, "unfinished", "an end like any other without a rest");
     assert.deepEqual(w.entries("wake-stuck").map((e) => e.payload), [{ tool: "juggle", text: "The same call of juggle failed 10 times in a row, so the wake ended." }]);
+    assert.equal(w.brain.state("silentWake"), null, "it did something");
     // it would only do the same again: no going on a minute later
     await w.pass(10 * MIN);
     assert.equal(w.requests.length, 1);
