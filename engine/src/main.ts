@@ -1,4 +1,4 @@
-import { boardFrom } from "./board.ts";
+import { boardFrom, onNoBoard } from "./board.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -69,7 +69,7 @@ const adapter: ModelAdapter =
         env: process.env,
         mcpConfig: (wakeId) => ({
           mcpServers: {
-            self: { command: process.execPath, args: [selfToolsPath], env: { CREATURE_DATA: dataDir, CREATURE_WAKE_ID: String(wakeId), ...boardEnv } },
+            self: { command: process.execPath, args: [selfToolsPath], env: { CREATURE_DATA: dataDir, CREATURE_WAKE_ID: String(wakeId), ...(onNoBoard(brain) ? {} : boardEnv) } },
           },
         }),
         // after each tool call: a reminder when the wake is near its end

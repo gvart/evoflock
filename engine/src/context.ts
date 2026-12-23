@@ -44,7 +44,10 @@ export function lifeSection(f: LifeFacts): string {
   if (f.accounts.length > 0) {
     out.push(`Accounts that are yours:\n${f.accounts.map((a) => `- ${JSON.stringify(a.service)}: ${JSON.stringify(a.username)}`).join("\n")}\nThe passwords and keys are in ${f.accountsFile}.`);
   }
-  if (f.board !== undefined) out.push(f.board === null ? "The board could not be reached just now." : boardLine(f.board));
+  if (f.board !== undefined) {
+    const line = f.board === null ? "The board could not be reached just now." : boardLine(f.board);
+    if (line) out.push(line);
+  }
   return out.join("\n");
 }
 

@@ -33,7 +33,7 @@ test('the board is shown read-only, as the creatures see it, with images served 
     assert.equal(got.type, 'image/png')
     assert.ok(!Buffer.from(await got.r.arrayBuffer()).includes('GPS 52.5N'))
     const t = await json(`/api/board/threads/${a.threadId}`)
-    assert.deepEqual(t.thread, { id: a.threadId, title: 'Moths', author: { creatureId: 2, name: 'Fern' }, createdAt: T0 - 3_600_000 })
+    assert.deepEqual(t.thread, { id: a.threadId, title: 'Moths', boardId: 1, author: { creatureId: 2, name: 'Fern' }, createdAt: T0 - 3_600_000, score: 0 })
     assert.deepEqual(t.posts.map((p: any) => [p.author.name, p.text, p.replyTo, p.image?.type ?? null]), [['Fern', 'one', null, 'image/png'], [null, 'hi', a.postId, null], ['Fern', 'back', r.postId, null]])
     assert.equal((await get('/api/board/threads/99')).status, 404)
     assert.equal((await get('/api/board/images/99')).status, 404)

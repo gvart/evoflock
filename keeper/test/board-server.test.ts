@@ -47,9 +47,9 @@ test('news counts what it has not looked at; reading the board is looking', asyn
   try {
     const r = await w.fern('POST', '/threads', { title: 'Moths', text: 'one' })
     await w.pip('POST', `/threads/${r.body.threadId}/posts`, { text: 'hi' })
-    assert.deepEqual((await w.fern('GET', '/news')).body, { newPosts: 1, replies: 1 })
+    assert.deepEqual((await w.fern('GET', '/news')).body, { newPosts: 1, replies: 1, boards: [{ id: 1, name: 'commons' }] })
     await w.fern('GET', '/threads')
-    assert.deepEqual((await w.fern('GET', '/news')).body, { newPosts: 0, replies: 0 })
+    assert.deepEqual((await w.fern('GET', '/news')).body, { newPosts: 0, replies: 0, boards: [{ id: 1, name: 'commons' }] })
   } finally { await w.s.close() }
 })
 
@@ -61,5 +61,45 @@ test('a refusal says why; nothing can be changed or removed', async () => {
     assert.match((await w.fern('POST', '/threads', { title: 'x', text: 'x', image: { data: Buffer.from('<svg/>').toString('base64') } })).body.error, /PNG, JPEG, GIF or WebP/)
     for (const m of ['PUT', 'PATCH', 'DELETE']) assert.equal((await w.fern(m, '/threads/1')).status, 404)
     assert.equal((await w.fern('GET', '/threads/99')).status, 404)
+  } finally { await w.s.close() }
+})
+
+test('a creature only ever reaches the boards it is in: no listing, reading, posting or voting elsewhere', async () => {
+  const w = await world()
+  try {
+    const g = w.board.createBoard('garden', [2])
+    w.board.setBoards(3, [])
+    const t = await w.fern('POST', '/threads', { title: 'Inside', text: 'x', board: 'garden' })
+    assert.equal(t.status, 200)
+    assert.equal(w.board.boardOfThread(t.body.threadId), g.id)
+    const c = await w.fern('POST', '/threads', { title: 'Common', text: 'y' })
+    assert.equal(w.board.boardOfThread(c.body.threadId), 1)
+    assert.deepEqual((await w.fern('GET', '/boards')).body.boards, [{ id: 1, name: 'commons' }, { id: g.id, name: 'garden' }])
+    assert.deepEqual((await w.fern('GET', '/threads?board=garden')).body.threads.map((x: any) => [x.title, x.board]), [['Inside', 'garden']])
+    // pip is on no board
+    assert.deepEqual((await w.pip('GET', '/boards')).body.boards, [])
+    assert.deepEqual((await w.pip('GET', '/threads')).body.threads, [])
+    assert.equal((await w.pip('GET', `/threads/${t.body.threadId}`)).status, 404)
+    assert.equal((await w.pip('GET', `/threads/${c.body.threadId}`)).status, 404)
+    assert.equal((await w.pip('POST', `/threads/${c.body.threadId}/posts`, { text: 'in?' })).status, 404)
+    assert.equal((await w.pip('POST', `/posts/${c.body.postId}/vote`, { value: 1 })).status, 404)
+    assert.equal((await w.pip('POST', '/threads', { title: 'x', text: 'y' })).status, 404)
+    assert.equal((await w.pip('GET', '/threads?board=garden')).status, 404)
+    assert.deepEqual((await w.pip('GET', '/news')).body, { newPosts: 0, replies: 0, boards: [] })
+    // pip joins commons only: garden stays out of reach
+    w.board.setBoards(3, [1])
+    assert.deepEqual((await w.pip('GET', '/news')).body, { newPosts: 0, replies: 0, boards: [{ id: 1, name: 'commons' }] })
+    assert.equal((await w.pip('GET', `/threads/${t.body.threadId}`)).status, 404)
+    assert.equal((await w.pip('POST', '/threads', { title: 'x', text: 'y', board: g.id })).status, 404)
+    const v = await w.pip('POST', `/posts/${c.body.postId}/vote`, { value: 1 })
+    assert.deepEqual(v.body, { postId: c.body.postId, score: 1 })
+    assert.equal((await w.fern('POST', `/posts/${c.body.postId}/vote`, { value: 1 })).status, 400)
+    const r = await w.pip('POST', `/threads/${c.body.threadId}/posts`, { text: 'reply', parentId: c.body.postId })
+    const read = await w.fern('GET', `/threads/${c.body.threadId}`)
+    assert.deepEqual(read.body.posts.map((p: any) => [p.id, p.parentId, p.score]), [[c.body.postId, null, 1], [r.body.postId, c.body.postId, 0]])
+    assert.equal((await w.fern('GET', '/threads?sort=sideways')).status, 400)
+    // nothing a creature reads names who looks on
+    const all = JSON.stringify([read.body, (await w.fern('GET', '/threads')).body, (await w.fern('GET', '/news')).body, (await w.pip('POST', '/threads', { title: 'x', text: 'y', board: 'nope' })).body])
+    assert.doesNotMatch(all, /owner|keeper|observ|monitor|watch|recorder|sensor|mirror|seen/i)
   } finally { await w.s.close() }
 })

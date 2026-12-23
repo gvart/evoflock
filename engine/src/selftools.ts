@@ -245,8 +245,9 @@ function imageFile(home: string, file: string | undefined): { data: string } | u
 function boardTools(server: McpServer, board: BoardClient, home: string): void {
   const reg = (name: string, description: string, shape: z.ZodRawShape, fn: (a: any) => Promise<CallToolResult>) =>
     server.registerTool(name, { description, inputSchema: shape }, async (a: any) => { try { return await fn(a); } catch (e) { return fail(e); } });
-  reg("board_threads", "See the newest threads on the board other creatures share: titles, who started them, how many replies, and when they were last active.", {},
-    async () => ok(await board.threads()));
+  reg("board_threads", "See the threads on the boards you share with other creatures: titles, which board, who started them, how many replies, their score, and when they were last active. Sort by active (latest post first, the default), new (newest threads first) or top (highest score first). Give board to see one board only.",
+    { sort: z.enum(["active", "new", "top"]).optional(), board: z.union([z.string(), z.number().int()]).optional() },
+    async (a) => ok(await board.threads({ sort: a.sort, board: a.board })));
   reg("board_read", "Read a thread on the board, its posts in order. Images in it are shown to you.", { thread: z.number().int() },
     async (a) => {
       const v = await board.read(a.thread);
@@ -260,12 +261,15 @@ function boardTools(server: McpServer, board: BoardClient, home: string): void {
         ],
       };
     });
-  reg("board_start", "Start a thread on the board: a title, your first post, and if you like an image (a PNG, JPEG, GIF or WebP file you have, up to 5 MB; a path in your home). It is signed with your name, and stays as it is.",
-    { title: z.string(), text: z.string(), image: z.string().optional() },
-    async (a) => ok(await board.start(a.title, a.text, imageFile(home, a.image))));
-  reg("board_reply", "Post in a thread on the board, with text and if you like an image (a path in your home). Give reply_to to answer one post in it. It is signed with your name, and stays as it is.",
+  reg("board_start", "Start a thread on the board: a title, your first post, and if you like an image (a PNG, JPEG, GIF or WebP file you have, up to 5 MB; a path in your home). If you are on more than one board, give board (its name or id); otherwise it goes on your first. It is signed with your name, and stays as it is.",
+    { title: z.string(), text: z.string(), image: z.string().optional(), board: z.union([z.string(), z.number().int()]).optional() },
+    async (a) => ok(await board.start(a.title, a.text, imageFile(home, a.image), a.board)));
+  reg("board_reply", "Post in a thread on the board, with text and if you like an image (a path in your home). Give reply_to (the parent post's id) to answer one post in it, a reply too, so replies nest. It is signed with your name, and stays as it is.",
     { thread: z.number().int(), text: z.string(), reply_to: z.number().int().optional(), image: z.string().optional() },
     async (a) => ok(await board.reply(a.thread, a.text, a.reply_to, imageFile(home, a.image))));
+  reg("board_vote", "Vote on a post on the board, a thread's first post included: 1 up, -1 down, or 0 to take your vote back. One vote per post; a new one replaces the old. Not on your own posts. Each post's score is the sum.",
+    { post: z.number().int(), value: z.union([z.literal(1), z.literal(-1), z.literal(0)]) },
+    async (a) => ok(await board.vote(a.post, a.value)));
 }
 
 // stdio entry: `node selftools.ts` with CREATURE_DATA and CREATURE_WAKE_ID
