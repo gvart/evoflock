@@ -204,21 +204,19 @@ test("invalid replies change nothing", () => {
     JSON.stringify({ beliefs: [{ text: "untraceable", from: [] }] }),
     JSON.stringify({ merges: [{ episodes: [x.e1], text: "alone" }] }),
     JSON.stringify({ merges: [{ episodes: [x.e1, x.old1], text: "a belief is no episode" }] }),
-    JSON.stringify({ merges: [{ episodes: [x.e1, x.e2], text: "a" }, { episodes: [x.e2, x.e3], text: "b" }] }),
     JSON.stringify({ revisions: [{ id: x.e1, text: "x", why: "y", from: [x.e2] }] }),
     JSON.stringify({ links: [{ from: x.e1, to: x.e1, kind: "associated" }] }),
     JSON.stringify({ contradictions: [{ a: x.e2, b: x.e2 }] }),
     JSON.stringify({ links: [{ from: x.e1, to: x.e2, kind: "loves" }] }),
     JSON.stringify({ beliefs: [{ text: "x".repeat(1001), from: [x.e1] }] }),
-    JSON.stringify({ links: Array.from({ length: 21 }, () => ({ from: x.e1, to: x.e2, kind: "associated" })) }),
     JSON.stringify({ self: "x".repeat(2001) }),
     JSON.stringify({ links: [{ from: x.e1, to: x.dreamt, kind: "associated" }] }), // not in the material
     JSON.stringify({ revisions: [{ id: x.old1, text: "x", why: "y", from: [x.old1] }] }),
-    JSON.stringify({ links: [{ from: x.e1, to: x.e3, kind: "associated" }], merges: [{ episodes: [x.e1, x.e2], text: "m" }] }),
-    JSON.stringify({ contradictions: [{ a: x.e3, b: x.e2 }], merges: [{ episodes: [x.e1, x.e2], text: "m" }] }),
     JSON.stringify({ merges: [{ episodes: [x.e1, x.e1], text: "twice" }] }),
     JSON.stringify({ merges: [{ episodes: [x.e1, x.e1, x.e2], text: "twice" }] }),
     JSON.stringify({ beliefs: [{ text: "many", from: Array.from({ length: 101 }, () => x.e1) }] }),
+    // everything given is wrong, each for its own reason
+    JSON.stringify({ merges: [{ episodes: [x.e1, 9999], text: "a" }], beliefs: [{ text: " ", from: [x.e1] }], links: [null, 7, "x"], self: 12 }),
     "[1,2]",
     "{" + " ".repeat(200_000) + "}",
   ];
@@ -228,6 +226,349 @@ test("invalid replies change nothing", () => {
     assert.ok(!p.ok && p.error.length > 0);
   }
   assert.deepEqual(counts(x.db), before);
+});
+
+// a day of n episodes on top of the world above
+function longDay(n: number) {
+  const x = world();
+  const es = [x.e1, x.e2, x.e3];
+  while (es.length < n) es.push(x.brain.remember({ kind: "episode", text: `moment ${es.length}` }, x.w1).id);
+  return { ...x, es, m: gatherMaterial(x.db, x.c) };
+}
+const read = (reply: unknown, m: Material) => {
+  const p = parseSleep(typeof reply === "string" ? reply : JSON.stringify(reply), m);
+  assert.ok(p.ok, !p.ok ? p.error : "");
+  return p;
+};
+const byText = (db: any, t: string) => db.prepare("SELECT * FROM nodes WHERE text = ?").get(t);
+const link = (db: any, from: number, to: number, kind: string) => db.prepare("SELECT * FROM links WHERE from_node = ? AND to_node = ? AND kind = ?").get(from, to, kind);
+
+test("a full day of 40 episodes folded into 20 merges is kept whole", () => {
+  const x = longDay(40);
+  assert.equal(x.m.episodes.length, 40);
+  const merges = Array.from({ length: 20 }, (_, i) => ({ episodes: [x.es[2 * i], x.es[2 * i + 1]], text: `pair ${i}` }));
+  const p = read({ merges }, x.m);
+  assert.deepEqual(p.dropped, []);
+  assert.equal(applySleep(x.db, x.clock.now(), x.sl, p.changes).merges, 20);
+});
+
+test("a link or contradiction that names a folded episode moves to the merged memory", () => {
+  const x = world();
+  const p = read(
+    {
+      merges: [{ episodes: [x.e1, x.e2], text: "rain on moss" }],
+      links: [
+        { from: x.e2, to: x.e3, kind: "caused" },
+        { from: x.old2, to: x.e1, kind: "associated" },
+      ],
+      contradictions: [{ a: x.old1, b: x.e2 }],
+    },
+    gatherMaterial(x.db, x.c),
+  );
+  assert.deepEqual(p.dropped, []);
+  assert.deepEqual(applySleep(x.db, x.clock.now(), x.sl, p.changes), { merges: 1, beliefs: 0, revisions: 0, links: 2, contradictions: 1, self: 0 });
+  const merged = byText(x.db, "rain on moss").id;
+  assert.ok(link(x.db, merged, x.e3, "caused"));
+  assert.ok(link(x.db, x.old2, merged, "associated"));
+  assert.ok(link(x.db, x.old1, merged, "contradicts"));
+  assert.ok(x.db.prepare("SELECT 1 FROM changes WHERE action = 'contradicts' AND subject_id = ?").get(`${x.old1}-${merged}`));
+  assert.equal(link(x.db, x.e2, x.e3, "caused"), undefined);
+});
+
+test("ids written as strings count as numbers, and only whole numbers do", () => {
+  const x = world();
+  const m = gatherMaterial(x.db, x.c);
+  const p = read(
+    {
+      merges: [{ episodes: [`${x.e1}`, ` ${x.e2} `], text: "rain" }],
+      beliefs: [{ text: "Rain is good.", from: [`${x.e3}`] }],
+      revisions: [{ id: `${x.old1}`, text: "a", why: "b", from: [`${x.e3}`] }],
+      links: [{ from: `${x.e3}`, to: x.old2, kind: "associated" }],
+      contradictions: [{ a: `${x.e3}`, b: `${x.old1}` }],
+    },
+    m,
+  );
+  assert.deepEqual(p.dropped, []);
+  assert.deepEqual(p.changes.merges[0]!.episodes, [x.e1, x.e2]);
+  assert.deepEqual(p.changes.beliefs[0]!.from, [x.e3]);
+  assert.equal(p.changes.revisions[0]!.id, x.old1);
+  for (const bad of ["", " ", `${x.e1}.0`, `${x.e1}e0`, `-${x.e1}`, `[${x.e1}]`, "9".repeat(400), null, true, [x.e1], 1.5])
+    assert.equal(parseSleep(JSON.stringify({ beliefs: [{ text: "t", from: [bad] }] }), m).ok, false, String(bad));
+});
+
+test("each wrong item is dropped alone with its reason, and the rest is applied", () => {
+  const x = world();
+  const p = read(
+    {
+      merges: [{ episodes: [x.e1, x.e2], text: "rain" }, { episodes: [x.e2, x.e3], text: "overlaps" }],
+      beliefs: [{ text: "good", from: [x.e1] }, { text: "from nowhere", from: [] }, { text: "", from: [x.e1] }, "words", { text: 5, from: [x.e1] }],
+      revisions: [{ id: x.old1, text: "from nowhere", why: "w", from: [] }, { id: x.old1, text: "better", why: "w", from: [x.e3] }],
+      links: [{ from: x.e3, to: 9999, kind: "caused" }, { from: x.e3, to: x.old2, kind: "loves" }, { from: x.e3, to: x.old2, kind: "caused" }],
+      contradictions: [{ a: x.e3, b: x.e3 }, { a: x.e3, b: x.old1 }],
+      self: "x".repeat(2001),
+    },
+    gatherMaterial(x.db, x.c),
+  );
+  assert.deepEqual(applySleep(x.db, x.clock.now(), x.sl, p.changes), { merges: 1, beliefs: 1, revisions: 1, links: 1, contradictions: 1, self: 0 });
+  assert.deepEqual(p.dropped.map((d) => d.split(":")[0]), [
+    "self", "merge 1", "belief 1", "belief 2", "belief 3", "belief 4", "revision 0", "link 0", "link 1", "contradiction 0",
+  ]);
+  assert.equal(row(x.db, x.e3).archived, 0);
+  assert.equal(row(x.db, x.old1).text, "better");
+  assert.equal(counts(x.db).identity, 0);
+});
+
+test("a dropped merge folds nothing: its episodes stay, free for a later merge, and their links stay theirs", () => {
+  const x = world();
+  const p = read(
+    {
+      merges: [{ episodes: [x.e1, x.e2, x.e2], text: "wrong" }, { episodes: [x.e2, x.e3], text: "right" }],
+      links: [{ from: x.e1, to: x.e2, kind: "caused" }],
+    },
+    gatherMaterial(x.db, x.c),
+  );
+  assert.equal(p.dropped.length, 1);
+  applySleep(x.db, x.clock.now(), x.sl, p.changes);
+  assert.equal(row(x.db, x.e1).archived, 0);
+  assert.equal(byText(x.db, "wrong"), undefined);
+  assert.ok(link(x.db, x.e1, byText(x.db, "right").id, "caused"));
+});
+
+test("a tie within one merge, or one that repeats another once moved, is dropped", () => {
+  const x = world();
+  const p = read(
+    {
+      merges: [{ episodes: [x.e1, x.e2], text: "rain" }],
+      links: [
+        { from: x.e1, to: x.e2, kind: "caused" }, // one memory now
+        { from: x.e1, to: x.e3, kind: "caused" },
+        { from: x.e2, to: x.e3, kind: "caused" }, // the same once moved
+        { from: x.e3, to: x.e2, kind: "caused" }, // the other way round is another link
+        { from: x.e2, to: x.e3, kind: "supports" },
+      ],
+      contradictions: [
+        { a: x.e1, b: x.e2 },
+        { a: x.e1, b: x.old1 },
+        { a: x.old1, b: x.e2 }, // the same two memories
+      ],
+    },
+    gatherMaterial(x.db, x.c),
+  );
+  assert.deepEqual(p.dropped.map((d) => d.split(":")[0]), ["link 0", "link 2", "contradiction 0", "contradiction 2"]);
+  const r = applySleep(x.db, x.clock.now(), x.sl, p.changes);
+  assert.equal(r.links, 3);
+  assert.equal(r.contradictions, 1);
+});
+
+test("a belief and a revision from a folded episode still trace to that episode, which traces to the merge", () => {
+  const x = world();
+  const p = read(
+    {
+      merges: [{ episodes: [x.e1, x.e2], text: "rain" }],
+      beliefs: [{ text: "Rain is good.", from: [x.e1] }],
+      revisions: [{ id: x.old1, text: "greener", why: "w", from: [x.e2] }],
+    },
+    gatherMaterial(x.db, x.c),
+  );
+  applySleep(x.db, x.clock.now(), x.sl, p.changes);
+  const from = (n: number) => (x.db.prepare("SELECT from_node AS f FROM derived_from WHERE node_id = ? ORDER BY f").all(n) as any[]).map((r) => r.f);
+  assert.deepEqual(from(byText(x.db, "Rain is good.").id), [x.e1]);
+  assert.deepEqual(from(x.old1), [x.e2]);
+  assert.deepEqual(from(byText(x.db, "rain").id), [x.e1, x.e2]);
+  assert.equal(row(x.db, x.e1).text, "I saw the rain on the moss");
+});
+
+test("a revision may come from a belief whose own revision was dropped", () => {
+  const x = world();
+  const b2 = x.brain.remember({ kind: "belief", text: "birds sing at dawn" }, x.w0).id;
+  const p = read(
+    { revisions: [{ id: x.old1, text: "a", why: "w", from: [b2] }, { id: b2, text: "b", why: "w", from: [] }] },
+    gatherMaterial(x.db, x.c),
+  );
+  assert.deepEqual(p.changes.revisions.map((r) => r.id), [x.old1]);
+  assert.equal(p.dropped.length, 1);
+});
+
+test("the same belief or revision given over and over counts once", () => {
+  const x = world();
+  const p = read(
+    {
+      beliefs: Array.from({ length: 30 }, () => ({ text: "Rain is good.", from: [x.e1] })),
+      revisions: Array.from({ length: 3 }, () => ({ id: x.old1, text: "greener", why: "w", from: [x.e1] })),
+    },
+    gatherMaterial(x.db, x.c),
+  );
+  assert.equal(p.changes.beliefs.length, 1);
+  assert.equal(p.changes.revisions.length, 1);
+});
+
+test("past a limit the first ones are kept and the rest dropped with one reason", () => {
+  const x = longDay(40);
+  const pairs = x.es.flatMap((a) => x.es.filter((b) => b > a).map((b) => [a, b] as const));
+  const p = read(
+    {
+      beliefs: Array.from({ length: 25 }, (_, i) => ({ text: `belief ${i}`, from: [x.e1] })),
+      links: pairs.slice(0, 45).map(([from, to]) => ({ from, to, kind: "associated" })),
+      contradictions: pairs.slice(0, 21).map(([a, b]) => ({ a, b })),
+    },
+    x.m,
+  );
+  assert.deepEqual(p.changes.beliefs.map((b) => b.text), Array.from({ length: 20 }, (_, i) => `belief ${i}`));
+  assert.equal(p.changes.links.length, 40);
+  assert.equal(p.changes.contradictions.length, 20);
+  assert.equal(p.dropped.length, 3);
+  assert.match(p.dropped[0]!, /beliefs: 5 .*20/);
+});
+
+test("a missing, null or non-list field counts as empty, and an answer that changes nothing is fine", () => {
+  const x = world();
+  const m = gatherMaterial(x.db, x.c);
+  const p = read({ merges: null, revisions: "none", links: {}, contradictions: 3, beliefs: [{ text: "good", from: [x.e1], valence: null }], self: null }, m);
+  assert.equal(p.changes.beliefs.length, 1);
+  assert.deepEqual([p.changes.merges, p.changes.revisions, p.changes.links, p.changes.contradictions], [[], [], [], []]);
+  assert.equal(p.dropped.length, 3); // the three that held something else than a list
+  for (const t of ["{}", '{"merges":null,"self":null}', '{"merges":[],"beliefs":[],"self":""}']) assert.deepEqual(read(t, m).dropped, []);
+});
+
+test("an answer of the wrong shape, with nothing in it that can be kept, is refused and leaves the self alone", () => {
+  const x = world();
+  const m = gatherMaterial(x.db, x.c);
+  const self = "I am someone else.";
+  for (const r of [
+    { merges: "none" },
+    { merges: "none", self },
+    { merges: { episodes: [x.e1, x.e2], text: "t" }, beliefs: { text: "b", from: [x.e1] }, self },
+    { links: {}, beliefs: [], self },
+  ])
+    assert.equal(parseSleep(JSON.stringify(r), m).ok, false, JSON.stringify(r));
+});
+
+test("a merge or revision that names a memory not shown refuses the whole answer: its ids cannot be trusted", () => {
+  const x = longDay(8);
+  const good = { text: "good", from: [x.e1] };
+  const pair = (a: unknown, b: unknown) => ({ episodes: [a, b], text: `about ${a} and ${b}` });
+  const rev = (id: unknown, from: unknown) => ({ id, text: "r", why: "w", from: [from] });
+  const full = Array.from({ length: 20 }, (_, i) => ({ id: x.old1, text: `r${i}`, why: "w", from: [x.e1] }));
+  for (const [r, bad] of [
+    // places in the list used as ids: the later pairs exist, but are other events
+    [{ merges: [pair(9991, 9992), pair(x.es[0], x.es[1]), pair(x.es[2], x.es[3])] }, 9991],
+    [{ merges: [pair(x.e1, x.e2), pair("9991", x.e3)], beliefs: [good] }, 9991],
+    [{ merges: [pair(0, x.e1)], beliefs: [good] }, 0],
+    [{ merges: [{ episodes: [x.e1, 9991] }], beliefs: [good] }, 9991], // wrong in another way too
+    [{ merges: pair(x.e1, 9991), beliefs: [good] }, 9991], // not in a list
+    [{ revisions: [rev(9991, x.e1)], beliefs: [good] }, 9991],
+    [{ revisions: [rev(x.old1, 9991)], beliefs: [good] }, 9991],
+    [{ revisions: [...full, rev(x.old1, 9991)] }, 9991], // past the limit
+  ] as const) {
+    const p = parseSleep(JSON.stringify(r), x.m);
+    assert.ok(!p.ok, JSON.stringify(r).slice(0, 200));
+    assert.match(p.error, new RegExp(`memory ${bad}\\b.*not one of the memories shown.*nothing`));
+  }
+  // named by a belief, a link or a contradiction: dropped alone
+  const p = read(
+    {
+      merges: [pair(x.e1, x.e1), { id: 9991, ...pair(x.e2, x.e3) }], // a number of its own names no memory
+      revisions: [{ ...rev(x.old1, x.e2), text: "" }],
+      beliefs: [good, { text: "b", from: [9991] }],
+      links: [{ from: x.e1, to: 9991, kind: "caused" }],
+      contradictions: [{ a: 9991, b: x.e1 }],
+    },
+    x.m,
+  );
+  assert.equal(p.dropped.length, 5);
+  assert.deepEqual([p.changes.merges.length, p.changes.beliefs.length], [1, 1]);
+});
+
+test("places in the list used as ids refuse the whole answer, also when the low ones are beliefs that were shown", () => {
+  const { db, brain, clock, c } = setup();
+  const w0 = brain.startWake("old", "m").id;
+  for (const text of ["belief one", "belief two"]) brain.remember({ kind: "belief", text }, w0);
+  brain.remember({ kind: "person", text: "the gardener" }, w0);
+  brain.remember({ kind: "project", text: "the moss map" }, w0);
+  clock.advance(HOUR);
+  const w1 = brain.startWake("new", "m").id;
+  for (let i = 1; i <= 8; i++) brain.remember({ kind: "episode", text: `event ${i}` }, w1);
+  const m = gatherMaterial(db, c);
+  assert.deepEqual(m.beliefs.map((b) => b.id), [1, 2]);
+  assert.deepEqual(m.episodes.map((e) => e.id), [5, 6, 7, 8, 9, 10, 11, 12]);
+  const refused = (r: unknown, why: RegExp) => {
+    const p = parseSleep(JSON.stringify(r), m);
+    assert.ok(!p.ok, JSON.stringify(r));
+    assert.match(p.error, why);
+  };
+  refused({ merges: [[1, 2], [5, 6], [7, 8]].map(([a, b]) => ({ episodes: [a, b], text: `about ${a} and ${b}` })) }, /merge 0: memory 1 is not an episode.*nothing/);
+  const beliefs = [{ text: "good", from: [5] }];
+  refused({ beliefs, revisions: [{ id: "5", text: "r", why: "w", from: [6] }] }, /revision 0: memory 5 is not a belief.*nothing/);
+  // a revision may come from any memory shown
+  assert.equal(read({ revisions: [{ id: 1, text: "r", why: "w", from: [2, 5] }] }, m).changes.revisions.length, 1);
+});
+
+test("a self is taken only from real text: the template's dots, a written null or another type leave it as it was", () => {
+  const x = world();
+  const m = gatherMaterial(x.db, x.c);
+  const links = [{ from: x.e1, to: x.e3, kind: "caused" }];
+  for (const self of ["...", "\u2026", "null", " ", 12, true, {}, ["I am"], "x".repeat(2001)]) {
+    const p = read({ links, self }, m);
+    assert.equal(p.changes.self, null, JSON.stringify(self).slice(0, 40));
+    assert.equal(p.changes.links.length, 1);
+  }
+  assert.equal(read({ self: "x".repeat(2000) }, m).changes.self!.length, 2000);
+  // nothing else in the answer held up, so its self is not trusted either; given alone, it is
+  const wrong = parseSleep(JSON.stringify({ links: [{ from: x.e1, to: 9999, kind: "caused" }], self: "I am someone else." }), m);
+  assert.ok(!wrong.ok && /link 0.*self/.test(wrong.error));
+  assert.equal(read({ links: [], self: "I am me." }, m).changes.self, "I am me.");
+  // the template copied back folds nothing away
+  assert.equal(parseSleep(JSON.stringify({ merges: [{ episodes: [x.e1, x.e2], text: "..." }] }), m).ok, false);
+});
+
+test("a text too long is dropped, never cut", () => {
+  const x = world();
+  const p = read(
+    { merges: [{ episodes: [x.e1, x.e2], text: "x".repeat(1001) }], beliefs: [{ text: "y".repeat(1000), from: [x.e1] }] },
+    gatherMaterial(x.db, x.c),
+  );
+  assert.deepEqual(p.changes.merges, []);
+  assert.equal(p.changes.beliefs[0]!.text.length, 1000);
+  assert.equal(p.dropped.length, 1);
+});
+
+test("the largest answers are read quickly and what is written down of them stays small", () => {
+  const x = longDay(40);
+  const good = JSON.stringify({ text: "good", from: [x.e1] });
+  const fill = (item: string) => `{"beliefs":[${good}${`,${item}`.repeat(Math.floor(99_000 / (item.length + 1)) - 10)}]}`;
+  const big = [
+    fill("0"),
+    fill("{}"),
+    fill(good),
+    fill('{"text":"b","from":[9999]}'),
+    `{"beliefs":[${good},{"text":"b","from":[${"1,".repeat(49_000)}1]}]}`,
+    `{"beliefs":[${good}],"links":${"[".repeat(49_000)}${"]".repeat(49_000)}}`,
+    `{"beliefs":[${good}],"${"k".repeat(99_000)}":1}`,
+  ];
+  for (const t of big) {
+    assert.ok(t.length <= 100_000);
+    const at = performance.now();
+    const p = read(t, x.m);
+    assert.ok(performance.now() - at < 2000);
+    assert.equal(p.changes.beliefs.length, 1);
+    assert.ok(JSON.stringify(p.dropped).length < 5000);
+  }
+  const all = parseSleep(`{"links":[0${",0".repeat(49_000)}]}`, x.m);
+  assert.ok(!all.ok && all.error.length < 5000);
+});
+
+test("a failure after the merges and moved links are written still rolls everything back", () => {
+  const x = world();
+  const p = read(
+    { merges: [{ episodes: [x.e1, x.e2], text: "rain" }], links: [{ from: x.e1, to: x.e3, kind: "caused" }], self: "I am new." },
+    gatherMaterial(x.db, x.c),
+  );
+  x.db.exec("CREATE TRIGGER no_self BEFORE INSERT ON identity BEGIN SELECT RAISE(ABORT, 'no room'); END");
+  const before = counts(x.db);
+  assert.throws(() => applySleep(x.db, x.clock.now(), x.sl, p.changes), /no room/);
+  assert.deepEqual(counts(x.db), before);
+  assert.equal(row(x.db, x.e1).archived, 0);
+  assert.equal(x.db.isTransaction, false);
 });
 
 test("a memory archived after the reply was read stops the whole apply", () => {
@@ -355,6 +696,8 @@ Look them over the way a mind does in sleep:
 - Name any two memories that pull against each other.
 - If who you are has shifted, rewrite your description. If not, leave it.
 Change only what the memories support. Changing nothing is a fine answer.
+
+A memory you fold into a merge is replaced by the new one. Give at most 20 merges, 20 beliefs, 20 revisions, 40 links and 20 contradictions. Keep each text to at most 1000 characters, and your description to at most 2000.
 
 Reply with only this JSON, using the ids above:
 {"merges":[{"episodes":[ids],"text":"..."}],"beliefs":[{"text":"...","from":[ids]}],"revisions":[{"id":belief id,"text":"...","why":"...","from":[ids]}],"links":[{"from":id,"to":id,"kind":"associated|caused|supports|contradicts|part-of"}],"contradictions":[{"a":id,"b":id}],"self":null}`,
