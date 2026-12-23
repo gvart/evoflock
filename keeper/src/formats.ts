@@ -10,7 +10,7 @@ export class Refused extends Error {
 }
 
 /** A request that may go out. rest: all of it but the messages, the cap and the marks for the cache, as a hash; items: its
- *  messages. bytes: of the body with the longest cap, or of its plain form if that is longer, and what an indent adds. asked: the answer length the creature wants. send: the body with the relay's cap */
+ *  messages. bytes: of the body with the longest cap, or of its plain form if that is longer, and what an indent and \uXXXX add. asked: the answer length the creature wants. send: the body with the relay's cap */
 export type Checked = { bytes: number; rest: string; items: { hash: string; bytes: number }[]; asked: number | null; send(cap: number): Buffer }
 /** The model that was asked for, as the relay knows it. Throws for one that is not allowed. */
 export type Of = (model: unknown) => { money: boolean; provider: Provider; price: Price | null }
@@ -132,6 +132,12 @@ function indent(v: unknown, deep = 0): number {
   // a line and its indent for each value and for the closing bracket, and a space after each name
   return all.reduce((n: number, x) => n + indent(x, deep + 1), all.length * (4 * deep + (Array.isArray(v) ? 5 : 6)) + 4 * deep + 1)
 }
+/** What a JSON text takes more when every sign outside of ASCII is written as \uXXXX, as Python does by itself. */
+function escapes(s: string): number {
+  let n = 0
+  for (let i = 0; i < s.length; i++) n += s.charCodeAt(i) > 0x7e ? 6 : 1
+  return n - Buffer.byteLength(s)
+}
 const hash = (s: string) => createHash('sha256').update(s).digest('base64')
 
 const ONLY_TEXT = 'this model only takes text'
@@ -192,7 +198,8 @@ function chatPaid(v: Record<string, unknown>, provider: Provider, price: Price):
     if (!Array.isArray(body.tools) || !body.tools.every((t) => isObj(t) && t.type === 'function' && isObj(t.function))) throw new Refused(400, FUNCTIONS)
     body.tools = body.tools.map((t) => ({ type: 'function', function: pick(t.function, ['name', 'description', 'parameters', 'strict']), ...mark(t) }))
   }
-  const more = indent(body.tools) + indent(body.response_format)
+  // what a template may write as JSON: these, and what the model called
+  const more = indent(body.tools) + indent(body.response_format) + escapes(written([body.tools, body.response_format, (body.messages as Record<string, unknown>[]).map((m) => m.tool_calls)]))
   const choice = body.tool_choice
   if (isObj(choice) && choice.type === 'function' && isObj(choice.function)) body.tool_choice = { type: 'function', function: texts(choice.function, ['name']) }
   else if (choice !== undefined && choice !== null && typeof choice !== 'string') throw new Refused(400, 'only a function can be chosen as a tool')

@@ -105,6 +105,23 @@ test('tools and the shape of the answer count as they are when a model is shown 
   assert.equal(c.bytes, c.send(16_000).length + indented(tools) + indented(response_format))
 })
 
+test('what a template may write as JSON counts with every sign outside of ASCII as \\uXXXX; plain text does not', () => {
+  const python = (v: unknown) => JSON.stringify(v).replace(/[^ -~]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
+  const more = (v: unknown) => python(v).length - Buffer.byteLength(JSON.stringify(v))
+  const words = 'Привіт, größer 🐦 ﷺ \u007f "x"\n'
+  assert.ok(more('Ж') === 4 && more('ü') === 4 && more('🐦') === 8)
+  const tools = [{ type: 'function', function: { name: 'f', description: words, parameters: { type: 'object', properties: { [words]: { enum: [words] } } } } }]
+  const response_format = { type: 'json_schema', json_schema: { name: 'x', schema: { description: words } } }
+  const tool_calls = [{ id: '1', type: 'function', function: { name: 'f', arguments: JSON.stringify({ text: words.repeat(500) }) } }]
+  const plain = [...text(words), { role: 'tool', tool_call_id: '1', content: words }]
+  // the rest of the bound is the same with letters of ASCII in their place
+  const over = (o: object) => { const c = check({ model: 'a', messages: plain, ...o }); return c.bytes - Math.max(c.send(16_000).length, c.send(16_000).toString().split(/(?<=\n)/).reduce((n, s) => n + Buffer.byteLength(s.normalize('NFKC')), 0)) }
+  assert.equal(over({}), 0, 'plain text')
+  assert.equal(over({ tools }), indented(tools) + more(tools))
+  assert.equal(over({ response_format }), indented(response_format) + more(response_format))
+  assert.equal(over({ messages: [...plain, { role: 'assistant', content: words, tool_calls }] }), more(tool_calls))
+})
+
 test('tools and the shape of the answer of a paid model are nested up to 64 levels', () => {
   const tool = (deep: number) => ({ model: 'a', messages: text(), tools: [{ type: 'function', function: { name: 'f', parameters: { enum: nested(deep) } } }] }) // four levels around it
   const shape = (deep: number) => ({ model: 'a', messages: text(), response_format: { x: nested(deep) } })
