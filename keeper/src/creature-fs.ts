@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { closeSync, constants, fstatSync, openSync, readSync, statSync } from 'node:fs'
 import { Invalid } from './settings.ts'
 
@@ -80,14 +80,31 @@ function run(owner: Owner, args: string[], stdin: string | number, ms = WAIT_MS)
     })
   } catch (err) {
     const e = err as { stderr?: unknown; message: string; code?: string }
-    if (e.code === 'ETIMEDOUT') throw new NoAnswer(`its files did not answer within ${ms / 1000} seconds. Try again in a minute`)
-    const last = String(e.stderr ?? '').trim().split('\n').filter((l) => l.startsWith('Error:')).pop()
-    throw new Error(last ? last.replace(/^Error: /, '') : e.message)
+    if (e.code === 'ETIMEDOUT') throw noAnswer(ms)
+    throw whatWentWrong(e.stderr, e.message)
   }
+}
+const noAnswer = (ms: number) => new NoAnswer(`its files did not answer within ${ms / 1000} seconds. Try again in a minute`)
+function whatWentWrong(stderr: unknown, otherwise: string): Error {
+  const last = String(stderr ?? '').trim().split('\n').filter((l) => l.startsWith('Error:')).pop()
+  return new Error(last ? last.replace(/^Error: /, '') : otherwise)
 }
 
 /** Writes a whole file as the creature: random temp name (O_EXCL, created with `mode`), then rename. `data` is a string or an open fd to copy from; a large one needs more time than `ms` has by itself. */
 export const writeAs = (o: Owner, root: string, path: string, data: string | number, mode = 0o644, ms?: number): void => { run(o, ['write', path, root, String(mode)], data, ms) }
+/** The same from an open file, for one that takes long: everybody else is answered meanwhile. `stop` ends it, with its reason. */
+export async function writeLongAs(o: Owner, root: string, path: string, fd: number, ms: number, stop: AbortSignal): Promise<void> {
+  stop.throwIfAborted()
+  const late = AbortSignal.timeout(ms), signal = AbortSignal.any([late, stop])
+  const p = spawn(process.execPath, ['-e', SCRIPT, 'write', path, root, String(0o644)], { uid: o.uid, gid: o.gid, env: { PATH }, stdio: [fd, 'ignore', 'pipe'], signal, killSignal: 'SIGKILL' })
+  let trouble = ''
+  p.stderr!.on('data', (b: Buffer) => { trouble = (trouble + b.toString()).slice(-4000) })
+  // when it was ended, `close` still comes: only then nothing of it writes any more
+  const code = await new Promise<number | null>((resolve, reject) => { p.on('error', (err) => { if (!signal.aborted) reject(err) }); p.on('close', resolve) })
+  if (code === 0) return
+  stop.throwIfAborted()
+  throw late.aborted ? noAnswer(ms) : whatWentWrong(trouble, 'the file could not be written')
+}
 export const removeAs = (o: Owner, root: string, path: string): void => { run(o, ['rm', path, root], '') }
 /** Reads a regular file (not a symlink, at most 1 MB) as the creature; '' when missing. */
 export const readAs = (o: Owner, root: string, path: string): string => run(o, ['read', path, root], '')

@@ -95,6 +95,12 @@ export function overNow(e: Ending, life: LifeEntry): { byHand: boolean; end: { a
   if (!byHand && (life.diesAt === null || now < life.diesAt || (!end && now < life.diesAt + DEATH_GRACE))) return null
   return { byHand: !!byHand, end }
 }
+/** Whether the life of whoever is here is over, and only its end is not finished. */
+export function isOver(e: Ending): boolean {
+  const life = readLives(e.keeperData).find((l) => l.diedAt === null)
+  return life !== undefined && overNow(e, life) !== null
+}
+export const OVER = 'its life is over; its end is being finished'
 
 export function checkNewLife(v: Record<string, unknown>): NewLife {
   const extra = Object.keys(v).filter((k) => !['do', 'lifespanDays', 'mode', 'firstMessage', 'lastNoteFrom', 'model', 'limit'].includes(k))
@@ -362,8 +368,9 @@ export function setMode(e: LifeEnv, mode: 'alone' | 'with'): void {
   writeLives(e, readLives(e.keeperData).map((l) => (l.lifeId === life.lifeId ? { ...l, mode } : l)))
 }
 
-/** Talk is closed when it lives on its own, and when nobody lives here. */
+/** Talk is closed when it lives on its own, when its life is over, and when nobody lives here. */
 export function talkRefusal(e: LifeEnv): string | null {
+  if (isOver(e)) return OVER
   if (!existsSync(lifeFile(e))) return existsSync(join(e.dataDir, 'brain.db')) ? null : 'nobody lives here'
   const life = currentLife(e)
   return life?.mode === 'alone' ? 'it is living on its own; Talk is closed' : null

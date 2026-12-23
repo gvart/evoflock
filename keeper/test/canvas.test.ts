@@ -21,7 +21,7 @@ import { lifeWorld, T } from './fixtures/life.ts'
 import { createBrain, makeWorld, PASSWORD, T0 } from './fixtures/seed.ts'
 import { containerWorld } from './fixtures/container.ts'
 import { addCreature, pathsOf } from '../src/creatures.ts'
-import type { HelperEnv } from '../src/helper.ts'
+import { handle, type HelperEnv } from '../src/helper.ts'
 import { localWeb } from '../src/local-web.ts'
 import { hashPassword, startWeb } from '../src/web.ts'
 
@@ -350,6 +350,7 @@ test('an end that waits for the brain and is tried again: no copy as if it lived
         assert.equal(await copyCanvas(all()[0]!, () => now.t), null)
         assert.deepEqual(ids(), first)
         assert.ok(existsSync(page), 'it stays where it was')
+        assert.match((await handle({ do: 'backup' }, env)).error!, /its life is over/)
         if (i === 0) await assert.rejects(checkDeath(e), /still has its memories open/)
       }
     } finally { done() }

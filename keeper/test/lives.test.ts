@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { openBrain } from '../src/brain-read.ts'
 import { createBrain } from './fixtures/seed.ts'
 import { lifespanMentions, readLives, review, summary, type LifeEntry } from '../src/lives.ts'
 
@@ -95,4 +96,20 @@ test('a life whose mentions cannot be read is summed up without them', () => {
   const s = summary(brain, entry, BORN + 3 * DAY)
   assert.deepEqual([s.lifespanMentions, s.projectsStarted], [null, 2])
   assert.equal(review(brain, entry, BORN + 3 * DAY).lifespanMentions, null)
+})
+
+test('a brain that takes long for each answer is not read for longer than a page may take', () => {
+  const { brain, entry } = lived()
+  const db = new DatabaseSync(brain)
+  db.exec(`ALTER TABLE messages RENAME TO letters; CREATE VIEW messages AS WITH RECURSIVE m(id) AS (SELECT 1 UNION ALL SELECT id + 1 FROM m LIMIT 100000)
+    SELECT id, 'out' AS direction, 'x' AS text, 1 AS at FROM m WHERE (SELECT max(i) FROM (WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400000) SELECT i FROM n)) > 0`)
+  db.close()
+  const from = performance.now()
+  const r = review(brain, entry, BORN + 3 * DAY)
+  assert.deepEqual([r.lifespanMentions, r.life.lifespanMentions, r.life.projectsStarted], [null, null, 2])
+  assert.ok(performance.now() - from < 5000, `${performance.now() - from} ms`)
+  // and what it took is charged: it can be asked for that long only a few times a minute
+  const more = performance.now(); let n = 0
+  try { for (; n < 200; n++) { const b = openBrain(brain); b.prepare('SELECT count(*) AS n FROM messages').get() } } catch { /* it rests */ }
+  assert.ok(n < 200 && performance.now() - more < 15_000, `${performance.now() - more} ms`)
 })

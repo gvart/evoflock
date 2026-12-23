@@ -87,7 +87,7 @@ function keepTime({ port, flag }: Relay): void {
       clearTimeout(late)
       const took = performance.now() - began + crash
       // on a slow machine many quick answers of an honest brain come to seconds: they count for little, but not for nothing
-      t.left -= took > SLOW_MS ? took : took / 10
+      t.left -= took > SLOW_MS ? took : took / 4
       if (t.left <= 0) t.until = performance.now() + t.rest
     } catch (err) { a = { error: (err as Error).message } }
     port.postMessage(a)
