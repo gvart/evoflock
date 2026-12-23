@@ -73,7 +73,7 @@ The lead already measured the main questions; see `docs/superpowers/notes/pi-1.1
 
 **Interfaces:**
 - Consumes: Task 1's fixtures, fake server and flags; `deliver` and `nudge` from `engine/src/nudge.ts`.
-- Produces: `piAdapter(opts: { bin: string; url: string; token: string; contextWindow: number; mcpServers(wakeId: number): Record<string, object>; wakeEndFile: string; env: NodeJS.ProcessEnv }): ModelAdapter`
+- Produces: `piAdapter(opts: { bin: string; url: string; token: string; contextWindow(): number; mcpServers(wakeId: number): Record<string, object>; wakeEndFile: string; env: NodeJS.ProcessEnv }): ModelAdapter`
 - Produces: `translatePi(ev: Record<string, unknown>): ModelEvent[]`
 
 - [ ] **Step 1: Write the failing tests**, one per fixture, plus:
@@ -125,6 +125,7 @@ export function removeModel(keeperData: string, id: string): void // throws whil
 export function assign(keeperData: string, creature: number, modelId: string): { token: string }
 export function assignmentOf(keeperData: string, creature: number): string | null
 export function byToken(keeperData: string, token: string): { creature: number; model: ModelEntry } | null
+export function tempToken(keeperData: string, modelId: string): { token: string; end(): void } // for a test run
 export function normalUrl(raw: string): string // ends in /v1, no trailing slash
 ```
 - Produces: `startRelay(o: { keeperData: string; port: number; host?: string; keyOf(id: string): string | null }): Promise<{ port: number; close(): Promise<void> }>`
