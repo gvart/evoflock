@@ -1,0 +1,43 @@
+README.md
+  s_4b96431d52a7fa::t_382bebeea0e89f 5-7,29-31,37-38,50-51,58-60,140-169,182-183
+docs/pi-setup.md
+  s_4b96431d52a7fa::t_0bdb6f42e28022 48-49,214-241
+engine/src/adapter/pi.ts
+  s_4b96431d52a7fa::t_2af2877d23a765 6,17-27,29,32-33,58,77,256
+engine/test/pi-adapter.test.ts
+  s_4b96431d52a7fa::t_5446d37a10aacf 87-90,97-108,226,228,244,283
+keeper/public/thread.js
+  s_4b96431d52a7fa::t_1efb8b84996929 11,70
+keeper/src/origins.ts
+  s_4b96431d52a7fa::t_ac38c895039582 55
+keeper/src/saidvsdid.ts
+  s_4b96431d52a7fa::t_a07a3b512d2140 44,61-67,78-79,94,281-290,292-293,295,350,373,421-423,456-458,462-465,542-544,583-584
+keeper/src/thread.ts
+  s_4b96431d52a7fa::t_dfc3e3fffbd3f6 19
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_58e14dbc9524b2 957
+keeper/test/origins.test.ts
+  s_4b96431d52a7fa::t_fb5785e9819e1d 86-90
+keeper/test/saidvsdid.test.ts
+  s_4b96431d52a7fa::t_4fe25e420d8edc 627-728
+keeper/test/thread.test.ts
+  s_4b96431d52a7fa::t_558df4ebe32b73 3-10,13-14,71-134
+keeper/test/web.test.ts
+  s_4b96431d52a7fa::t_8c0c1599a95c66 1033,1049,1051
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "5cffd85a37a88b0dd11ce0da0967bc3f9b212077",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
