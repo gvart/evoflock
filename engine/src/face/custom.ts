@@ -3,7 +3,8 @@ import path from "node:path";
 import type { Clock } from "../clock.ts";
 
 // A face of its own lives in `dir`. If a page was asked for and nothing
-// holds the /state stream for this long, the default face comes back, so a broken page can never leave it faceless.
+// holds the /state stream for this long, the default face comes back, so a page that never gets that far cannot leave it
+// faceless. A page that held the stream and lost it counts only once it, or a file of it, is asked for again.
 export const FALLBACK_MS = 300_000;
 
 export type FaceChoice = { kind: "custom"; file: string } | { kind: "default" };
@@ -57,7 +58,8 @@ export function faceChooser(o: { dir: string; clock: Clock; onFallback(at: numbe
   let count = 0;
   let fallen = false;
   // Something has asked for the page (or a file of it) since the last /state client left.
-  // With no screen at all, nothing is broken, so the countdown only runs once this is true.
+  // The countdown only runs once this is true: with nothing asked for, there may be no screen at all, which is no fault
+  // of the page. A screen that still shows a page which let go of the stream looks the same from here.
   let asked = false;
   const ask = () => {
     if (asked || count > 0) return;
