@@ -318,8 +318,8 @@ export class Life {
     return Math.min(at, restCap(c.schedule, last.endedAt, c.timeZone));
   }
 
-  // Reads what it thinks with. A limit or a failed sign-in belongs to the mind that met it, kept in the
-  // state `mind`, and ends with a change to another.
+  // Reads what it thinks with. A limit, a failed sign-in or a wake that never happened belongs to
+  // the mind that met it, kept in the state `mind`, and ends with a change to another.
   private chooseMind(dataDir: string): void {
     const { brain, journal } = this.d;
     const { mind, problem } = checkMind(dataDir);
@@ -333,6 +333,7 @@ export class Life {
       this.limitUntil = this.limitStep = 0;
       brain.setState("limitUntil", "0");
       brain.setState("limitStep", "0");
+      if (brain.state("silentWake")) brain.setState("silentWake", ""); // a waiting message is for the new one, now
       if (this.cantThink) {
         this.cantThink = false;
         brain.setState("cantThink", "0");

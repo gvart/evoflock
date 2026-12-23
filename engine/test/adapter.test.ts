@@ -143,3 +143,24 @@ test("an unknown event type becomes other, and a non-JSON line does not throw", 
   assert.deepEqual((events[0] as any).raw, { type: "weird", x: 1 });
   assert.equal((events[1] as any).raw, "not json {");
 });
+
+// recorded from Claude Code 2.1.357 with a dummy key: a closed port, then a server that answers 401 and 429
+const recorded = (name: string) => fs.readFileSync(path.join(import.meta.dirname, "fixtures", "claude", `${name}.jsonl`), "utf8").trim();
+
+test("an error the program words as an answer is not the model speaking, and its words are kept", async () => {
+  for (const [name, reason, words] of [["error-refused", "error", /Connection refused/], ["error-401", "auth", /Invalid API key/], ["error-429", "limit", /Request rejected \(429\)/]] as const) {
+    const events = await collect(adapter({ FAKE_CLAUDE_JSONL: recorded(name), FAKE_CLAUDE_EXIT: "1" }));
+    assert.deepEqual(events.map((e) => e.type), ["other", "other", "other", "end"], name);
+    assert.match(JSON.stringify(events[2]), words);
+    const e = events[3] as Extract<ModelEvent, { type: "end" }>;
+    assert.equal(e.reason, reason);
+    assert.match(e.detail!, words);
+  }
+});
+
+test("what the model said before such an error is still its own", async () => {
+  const lines = recorded("error-refused").split("\n");
+  const spoken = { type: "assistant", message: { model: "claude-sonnet-5-6", content: [{ type: "text", text: "hi" }] } };
+  const events = await collect(adapter({ FAKE_CLAUDE_JSONL: jsonl(spoken, ...lines) }));
+  assert.deepEqual(events.filter((e) => e.type === "text"), [{ type: "text", text: "hi" }]);
+});

@@ -19,6 +19,7 @@ import { SYSTEM } from "../src/context.ts";
 import { Life, WAKE_INBOX_FILE } from "../src/life.ts";
 import { SLEEP_SYSTEM } from "../src/sleep.ts";
 import { piAdapter } from "../src/adapter/pi.ts";
+import { claudeAdapter } from "../src/adapter/claude.ts";
 import type { Mind } from "../src/mind.ts";
 
 const START = Date.UTC(2026, 0, 1, 8);
@@ -2167,3 +2168,57 @@ for (const [name, silent] of [["failed", DOWN], ["ended without a word", []]] as
     assert.equal(ofType(s, "message-read").length, 1);
   });
 }
+
+for (const born of [false, true]) {
+  test(`${born ? "later in life" : "newborn"}: while Claude cannot be reached, or refuses, a message stays unread and is given once in the wake that works`, async () => {
+    for (const [name, status] of [["error-refused", "error"], ["error-401", "error"], ["error-429", "limit"]] as const) {
+      const said = fs.readFileSync(path.join(import.meta.dirname, "fixtures", "claude", `${name}.jsonl`), "utf8");
+      const claude = claudeAdapter({ bin: path.join(import.meta.dirname, "fixtures", "fake-claude.mjs"), mcpConfig: () => ({}), env: { ...process.env, FAKE_CLAUDE_JSONL: said.trim(), FAKE_CLAUDE_EXIT: "1" } });
+      let up = false;
+      const works = usesThenBlocks([{ type: "text", text: "I read it" }]);
+      const s = setup({ run: (req, signal) => (up ? works : claude).run(req, signal) });
+      if (born) lived(s);
+      s.inbox("1.json", JSON.stringify({ text: "are you there?" }));
+      await s.step();
+      const w = s.brain.lastWakes(1)[0]!;
+      assert.equal(w.status, status, name);
+      assert.equal(s.brain.unread().length, 1);
+      assert.equal(s.brain.state("born"), born ? "1" : null);
+      await seconds(s, 61);
+      assert.equal(s.requests.length, 1, "no loop");
+      up = true;
+      if (name === "error-401") fs.writeFileSync(s.ctl("wake-now"), ""); // it cannot sign in: this is how it goes on
+      else s.clock.advance(w.nextWakeAt! - s.clock.now());
+      await s.life.tick();
+      await new Promise((r) => setImmediate(r));
+      assert.equal(s.requests.length, 2);
+      assert.equal(s.requests[1]!.prompt.startsWith(BIRTH), !born, "the birth text is given until a wake has happened");
+      assert.deepEqual(s.brain.unread(), []);
+      assert.equal(s.brain.state("born"), "1");
+      await s.life.stop();
+      assert.deepEqual(givenIn(s, "are you there?"), [0, 1]);
+      assert.equal(ofType(s, "message-read").length, 1);
+    }
+  });
+}
+
+test("a change of mind after a wake that never happened wakes it at once with the waiting message", async () => {
+  for (const [from, to] of [[null, QWEN], [QWEN, OPUS], [QWEN, null]] as const) {
+    const h: { s?: S } = {};
+    const s = (h.s = setup([(r) => (h.s!.requests.length === 1 ? DOWN : rests(h.s!.brain, h.s!.clock, 600)(r))]));
+    lived(s);
+    think(s, from);
+    s.inbox("1.json", JSON.stringify({ text: "are you there?" }));
+    await s.step();
+    if (from === QWEN) think(s, { ...QWEN, ...minutes(90) }); // only its limit: the same mind
+    await seconds(s, 5);
+    assert.equal(s.requests.length, 1);
+    think(s, to);
+    await seconds(s, 1);
+    assert.equal(s.requests.length, 2);
+    assert.equal(s.requests[1]!.mind?.name, to?.name);
+    assert.equal(s.brain.lastWakes(1)[0]!.reason, "message");
+    assert.match(s.requests[1]!.prompt, /are you there\?/);
+    assert.deepEqual(s.brain.unread(), []);
+  }
+});

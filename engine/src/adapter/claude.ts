@@ -14,6 +14,8 @@ function resultText(c: unknown): string {
 
 function translate(ev: Record<string, any>): ModelEvent[] {
   const content = ev.message?.content;
+  // written by the program itself, such as "API Error: Connection refused": the model did not speak
+  if (ev.type === "assistant" && ev.message?.model === "<synthetic>") return [{ type: "other", raw: ev }];
   if (ev.type === "assistant" && Array.isArray(content)) {
     const out: ModelEvent[] = [];
     for (const b of content) {
