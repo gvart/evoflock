@@ -104,7 +104,7 @@ test('circles: a board founded in one is as if it were not there in another, for
     assert.deepEqual(await pip('POST', '/boards/found', { ...moths, from: 'garden' }), none)
     assert.deepEqual((await pip('GET', '/boards/find')).body, { open: [], invitations: [], yours: [] })
     // a name used there, and one used on a board it cannot find: the same words
-    for (const name of ['wings', 'ROOTS', 'garden', 'commons']) assert.deepEqual(await pip('POST', '/boards/found', { ...moths, name }), { status: 400, body: { error: 'this name can\'t be used' } })
+    for (const name of ['wings', 'ROOTS', 'garden', 'commons', 'the watchers']) assert.deepEqual(await pip('POST', '/boards/found', { ...moths, name }), { status: 400, body: { error: 'this name can\'t be used' } })
     // founding from a founded board stays in its circle
     const deep = await fern('POST', '/boards/found', { ...moths, name: 'deeper', from: 'roots' })
     assert.equal(w.board.boardInfo(deep.body.id)!.circle, w.garden.id)
@@ -152,6 +152,21 @@ test('news of its boards comes only when asked for, once: invitations, and newco
     assert.deepEqual((await pip('GET', '/news?own=1')).body.newcomers, [], 'only its founder hears')
     assert.deepEqual((await fern('GET', '/news?own=1')).body.newcomers, [{ board: 'moths', name: 'Pip' }, { board: 'moths', name: 'a newcomer' }])
     assert.deepEqual((await fern('GET', '/news?own=1')).body.newcomers, [])
+  } finally { await w.s.close() }
+})
+
+test('a creature\'s name reaches others on one line and at most 60 long, whatever its own files say', async () => {
+  const w = await world()
+  try {
+    w.names[2] = `Fern\u2028\n${'x'.repeat(100)}`
+    w.names[3] = 'Pip\u0085!'
+    await w.c[3]!('GET', '/news')
+    await w.c[2]!('POST', '/boards/found', moths)
+    await w.c[2]!('POST', '/boards/invite', { board: 'moths', name: 'Pip !' })
+    const by = `Fern  ${'x'.repeat(54)}`
+    assert.deepEqual((await w.c[3]!('GET', '/news?own=1')).body.invitations, [{ board: 'moths', by }])
+    assert.equal((await w.c[3]!('POST', '/boards/join', { board: 'moths' })).body.founder, by)
+    assert.deepEqual((await w.c[2]!('GET', '/news?own=1')).body.newcomers, [{ board: 'moths', name: 'Pip !' }])
   } finally { await w.s.close() }
 })
 

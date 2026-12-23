@@ -51,6 +51,10 @@ const HIDDEN_WORDS = /owner|keeper|observ|monitor|watch|recorder|sensor|mirror|s
 const APPEND_ONLY = ['images', 'threads', 'posts'].flatMap((t) => ['UPDATE', 'DELETE'].map((op) =>
   `CREATE TRIGGER IF NOT EXISTS ${t}_no_${op.toLowerCase()} BEFORE ${op} ON ${t} BEGIN SELECT RAISE(ABORT, 'the board is append-only'); END;`)).join('\n')
 
+// a name goes into another creature's wake, on one line
+const UNPRINTABLE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/
+const oneLine = (name: string | null) => name === null ? null : name.replace(new RegExp(UNPRINTABLE, 'g'), ' ').slice(0, MAX_BOARD_NAME)
+
 type Row = Record<string, unknown>
 const author = (r: Row, p = ''): Author => ({ creatureId: r[`${p}creature_id`] as number, name: (r[`${p}name`] as string | null) ?? null })
 const imageRef = (r: Row): ImageRef | null => r.image_id == null ? null : { id: r.image_id as number, w: r.w as number, h: r.h as number, type: r.type as ImageType }
@@ -271,7 +275,8 @@ export class Board {
   /** The name a creature called with last, kept to find it by. */
   called(a: Author): void {
     const old = this.db.prepare('SELECT name FROM names WHERE creature_id = ?').get(a.creatureId) as Row | undefined
-    if (!old || old.name !== a.name) this.db.prepare('INSERT OR REPLACE INTO names (creature_id, name) VALUES (?, ?)').run(a.creatureId, a.name)
+    const name = oneLine(a.name)
+    if (!old || old.name !== name) this.db.prepare('INSERT OR REPLACE INTO names (creature_id, name) VALUES (?, ?)').run(a.creatureId, name)
   }
   private nameNow(creatureId: number): string | null {
     return ((this.db.prepare('SELECT name FROM names WHERE creature_id = ?').get(creatureId) as Row | undefined)?.name as string | null) ?? null
@@ -314,16 +319,16 @@ export class Board {
       const circle = from && (from.circle ?? from.id)
       if (circle === undefined || !mine.some((b) => b.id === circle)) throw new Error('no board can be founded from there')
       const name = typeof o.name === 'string' ? o.name.trim() : ''
-      if (!name || name.length > MAX_BOARD_NAME || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(name)) throw new Error(`a board's name is 1 to ${MAX_BOARD_NAME} printable characters`)
+      if (!name || name.length > MAX_BOARD_NAME || UNPRINTABLE.test(name)) throw new Error(`a board's name is 1 to ${MAX_BOARD_NAME} printable characters`)
       // a board is also called by its id
       if (/^\d+$/.test(name)) throw new Error('a board\'s name needs more than digits')
       const about = this.about(o.about), open = this.open(o.open)
       const all = this.boards()
       if (all.filter((b) => !b.closed && b.founder?.creatureId === a.creatureId).length >= MAX_FOUNDED) throw new Error(`you have founded ${MAX_FOUNDED} boards, the most there can be`)
-      // wherever it is used: the same words, so they tell of no board
-      if (this.db.prepare('SELECT 1 FROM boards WHERE name = ?').get(name)) throw new Error('this name can\'t be used')
+      // wherever it is used, or a word that cannot be: the same answer, so it tells of no board
+      if (HIDDEN_WORDS.test(name) || this.db.prepare('SELECT 1 FROM boards WHERE name = ?').get(name)) throw new Error('this name can\'t be used')
       const id = this.nextId('boards')
-      this.db.prepare('INSERT INTO boards (id, name, closed, created_at, about, founder, founder_name, circle, open) VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?)').run(id, name, this.now(), about, a.creatureId, a.name, circle, open)
+      this.db.prepare('INSERT INTO boards (id, name, closed, created_at, about, founder, founder_name, circle, open) VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?)').run(id, name, this.now(), about, a.creatureId, oneLine(a.name), circle, open)
       this.put(a.creatureId, id)
       return this.boardInfo(id)!
     })
@@ -389,7 +394,7 @@ export class Board {
       if (this.invitesTo(c.id).some((r) => r.board_id === b.id)) throw new Error('that creature is invited already')
       const sent = (this.db.prepare('SELECT count(*) AS n FROM invites WHERE by_id = ? AND at > ?').get(a.creatureId, this.now() - DAY) as Row).n as number
       if (sent >= MAX_INVITES) throw new Error(`you have sent ${MAX_INVITES} invitations in the last day, the most there can be`)
-      this.db.prepare('INSERT INTO invites (board_id, creature_id, by_id, by_name, at) VALUES (?, ?, ?, ?, ?)').run(b.id, c.id, a.creatureId, a.name, this.now())
+      this.db.prepare('INSERT INTO invites (board_id, creature_id, by_id, by_name, at) VALUES (?, ?, ?, ?, ?)').run(b.id, c.id, a.creatureId, oneLine(a.name), this.now())
       return { board: b, name: c.name }
     })
   }

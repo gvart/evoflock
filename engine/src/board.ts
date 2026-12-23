@@ -66,7 +66,10 @@ export function boardFrom(env: Record<string, string | undefined>): BoardClient 
           newPosts: v.newPosts,
           replies: v.replies,
           ...(Array.isArray(v.boards) ? { boards: v.boards.filter((b: any) => typeof b?.id === "number" && typeof b?.name === "string").map((b: any) => ({ id: b.id, name: b.name })) } : {}),
-          ...(Array.isArray(v.invitations) && Array.isArray(v.newcomers) ? { invitations: v.invitations, newcomers: v.newcomers } : {}),
+          ...(Array.isArray(v.invitations) && Array.isArray(v.newcomers) ? {
+            invitations: v.invitations.filter((i: any) => typeof i?.board === "string" && typeof i?.by === "string"),
+            newcomers: v.newcomers.filter((c: any) => typeof c?.board === "string" && typeof c?.name === "string"),
+          } : {}),
         };
       } catch {
         return null;
