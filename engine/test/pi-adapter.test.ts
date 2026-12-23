@@ -511,6 +511,32 @@ test("real: a wake has its own tools, the web reader and the four built-in ones,
   assert.ok(!JSON.stringify(events).includes(TOKEN));
 });
 
+test("real: a tool called by its short name works when one tool alone has it, and is told by its whole name", real, async (t) => {
+  const data = tmp();
+  const brain = new Brain(openBrainDb(data, systemClock), systemClock, openJournal(data, systemClock));
+  const w = brain.startWake("t", "m");
+  const self = { command: process.execPath, args: [SELFTOOLS], env: { CREATURE_DATA: data, CREATURE_WAKE_ID: String(w.id) } };
+  const note = { kind: "belief", text: "The kettle is on the left." };
+  const script = () => [
+    { tool: { name: "remember", args: note } },
+    { tool: { name: "read_page", args: { url: "ftp://x" } } },
+    { tool: { name: "juggle", args: {} } },
+    { tool: { name: "bash", args: { command: "echo hi" } } },
+    { text: "Done." },
+  ];
+  const { run, posts } = await live(t, script(), { mcpServers: () => ({ self }) });
+  const events = await run({ wakeId: w.id });
+  assert.deepEqual(of(events, "tool_call").map((c) => c.name), ["mcp__self__remember", "mcp__web__read_page", "juggle", "Bash"]);
+  const results = of(events, "tool_result");
+  assert.match(results[0]!.output, /"id":/);
+  assert.doesNotMatch(results[1]!.output, /not found/);
+  assert.deepEqual([results[2]!.output, results[2]!.isError], ["Tool juggle not found", true], "all that is said to a name that is not there");
+  assert.equal(posts()[1].body.messages.findLast((m: any) => m.role === "assistant").tool_calls[0].function.name, "mcp__self__remember", "the model reads the whole name");
+  // two tools with that name: it is not guessed which one is meant
+  const two = await live(t, script(), { mcpServers: () => ({ self, twin: self }) });
+  assert.equal(of(await two.run({ wakeId: w.id }), "tool_result")[0]!.output, "Tool remember not found");
+});
+
 test("a sleep declares no tools", real, async (t) => {
   const { run, posts } = await live(t, [{ text: "A dream." }]);
   assert.deepEqual(await run({ kind: "sleep" }).then((e) => e.filter((x) => x.type !== "other")), [{ type: "text", text: "A dream." }, { type: "end", reason: "done", costUsd: 0 }]);
