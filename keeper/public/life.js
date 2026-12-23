@@ -142,6 +142,7 @@ export async function showSetup() {
 
 function drawSetup() {
   const st = su.step
+  su.adding = false // the steps to add a model end with the step they are in
   $('su-steps').replaceChildren(...STEPS.map((label, i) => {
     const n = i + 1
     const b = el('button', n === st ? 'is-cur' : n < st ? 'is-done' : '')
@@ -154,11 +155,11 @@ function drawSetup() {
   }))
   $('su-num').textContent = `Step ${st} of 7`
   for (let i = 1; i <= 7; i++) $(`su-${i}`).hidden = i !== st
-  $('su-back').hidden = st === 1
+  drawSuMind()
   $('su-next').textContent = st === 1 ? 'Start' : st === 6 ? 'Finish' : st === 7 ? 'Go to the nursery' : 'Next'
   $('su-err').hidden = true
   if (st === 3) { suMind.load(); drawClaude() }
-  if (st === 4) { drawSuMind(); drawLimits() }
+  if (st === 4) drawLimits()
   if (st === 5) drawRhythms()
   if (st === 7) drawSummary()
 }
@@ -170,7 +171,8 @@ function drawSuMind() {
   for (const e of $('p-setup').querySelectorAll('[data-su-claude]')) e.hidden = own || su.adding
   $('su-claude').hidden = own || su.adding || !suMind.picked
   $('su-own').hidden = $('su-own-lead').hidden = !own
-  $('su-next').hidden = $('su-back').hidden = su.adding
+  $('su-next').hidden = su.adding
+  $('su-back').hidden = su.adding || su.step === 1
   fillMinutes($('su-min'), suMind.minutes)
   $('su-err').hidden = true
 }
@@ -221,7 +223,10 @@ function stepBody(st) {
 }
 async function suNext() {
   if (su.busy) return
-  if (su.step === 3) await suMind.loading
+  if (su.step === 3) {
+    await suMind.loading
+    if (su.busy || su.step !== 3) return // pressed twice
+  }
   const body = stepBody(su.step)
   const err = $('su-err')
   if (body?.error) { err.textContent = body.error; err.hidden = false; return }

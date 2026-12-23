@@ -74,6 +74,7 @@ for (const [size, viewport] of [['1440', { width: 1440, height: 900 }], ['390', 
         const key = label(page, 'Key')
         await expect(key).toHaveAttribute('type', 'password')
         await expect(label(page, 'Address')).toHaveValue(s.at)
+        await expect(key).toHaveValue('wrong') // to be corrected, not to be typed again
         await key.fill('sk-SENTINEL-key-9876')
         await button(page, 'See its models').click()
         const found = page.locator('#mo-new .am-list li')
@@ -197,6 +198,7 @@ for (const [size, viewport] of [['1440', { width: 1440, height: 900 }], ['390', 
         await s.script(good)
         await button(page, 'Add a new one').click()
         await expect(page.locator('#nu-nav')).toBeHidden()
+        await expect(page.locator('#nu-3')).not.toContainText('Step 1 of 4') // it counts its own steps
         await toList(page, s.at)
         await page.locator('#nu-minds .am-list li', { hasText: 'gpt-oss:20b' }).getByRole('button').click()
         await expect(page.locator('#nu-minds .am-test')).toContainText('It works')
@@ -273,7 +275,7 @@ for (const [size, viewport] of [['1440', { width: 1440, height: 900 }], ['390', 
         const put = page.waitForRequest((r) => r.method() === 'PUT')
         await button(page, 'Use this model').click()
         expect((await put).postDataJSON()).toEqual({ model: m.id, limit: { kind: 'time', minutesPerDay: 120 } })
-        await expect(card).toContainText('It switches to Home server once it is asleep. Until then it has Claude.')
+        await expect(card).toContainText('From its next wake it thinks with Home server. Until then it has Claude.')
         await expect(card).toContainText('Wren thinks with Claude.')
         end()
         await x.m.s.settleMinds()
@@ -365,7 +367,7 @@ for (const [size, viewport] of [['1440', { width: 1440, height: 900 }], ['390', 
         // its first model waits for its sleep: there is no earlier one to name
         await page.route('**/api/c/2/creature/model', (r) => r.fulfill({ json: { model: { id: 'm1', name: 'Home server' }, limit: { kind: 'time', minutesPerDay: 240 }, waiting: true, before: null } }))
         await page.goto(`${w.base}/#/c/2/settings/limits`)
-        await expect(page.locator('#mind-note')).toHaveText('It gets Home server once it is asleep.')
+        await expect(page.locator('#mind-note')).toHaveText('From its next wake it thinks with Home server.')
         await expect(page.locator('#mind-say')).toBeHidden()
         // and a birth there has only Claude
         await page.goto(`${w.base}/#/nursery`)
@@ -492,5 +494,205 @@ test('the whole way by keyboard: a model is added without a mouse, and each step
     await expect(page.locator('#mo-new .am-test')).toContainText('It works')
     await label(page, 'Name').press('Enter')
     await expect(item(page, 'gpt-oss:20b')).toContainText('✓ Tested today')
+  } finally { await x.close(); await s.close() }
+})
+
+// ---- what a review found
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const HOST = { id: 'h1', name: 'attic', url: 'https://attic.local', status: 'online' as const, lastSeen: T0, pairedAt: T0 }
+const two = () => [{ id: 1, creature: alive({ name: 'Wren' }), runtime: 'bare' as const }, { id: 2, creature: alive({ lifeId: 6, name: 'Moss' }), runtime: 'container' as const }]
+const CLAUDE = { id: 'claude', name: 'Claude', provider: 'claude', modelId: 'claude', usedBy: [{ id: 1, name: 'Wren' }] }
+const HOME = { id: 'm1', name: 'Home server', provider: 'local', modelId: 'q', deepId: null, baseUrl: 'http://192.168.1.20/v1', keyEnd: null, contextWindow: 64000, warning: null, test: { at: 1, answered: true, tools: true, error: null }, usedBy: [] }
+const go = (page: Page, hash: string) => page.evaluate((h) => { location.hash = h }, hash)
+
+test('first run: going to another step while a model is added leaves nothing stuck', async ({ page }) => {
+  const x = await modelsWorld({ alive: false, login: false, setupDone: false })
+  try {
+    await open(page, x.w)
+    await page.click('#su-next')
+    await page.fill('#su-p1', PASSWORD); await page.fill('#su-p2', PASSWORD); await page.click('#su-next')
+    await button(page, 'Add a new one').click()
+    await expect(page.locator('#su-3')).not.toContainText('Step 1 of 4')
+    await page.locator('#su-steps button', { hasText: 'Your password' }).click()
+    await expect(page.locator('#su-2')).toBeVisible()
+    await expect(page.locator('#su-back')).toBeVisible()
+    await page.fill('#su-p1', PASSWORD); await page.fill('#su-p2', PASSWORD); await page.click('#su-next')
+    await expect(page.locator('#su-minds').getByRole('radio', { name: /^Claude/ })).toBeVisible()
+    await expect(page.locator('#su-claude')).toBeVisible()
+    await page.locator('#su-steps button', { hasText: 'Welcome' }).click()
+    await expect(page.locator('#su-back')).toBeHidden()
+  } finally { await x.close() }
+})
+
+test('first run: Next pressed twice saves once and goes one step', async ({ page }) => {
+  const x = await modelsWorld({ alive: false, setupDone: false })
+  try {
+    await open(page, x.w)
+    await page.route(/\/claude$/, (r) => r.fulfill({ json: { state: 'connected', kind: 'subscription', checkedAt: T0 } }))
+    const posts: string[] = []
+    await page.route('**/api/setup', async (r) => { if (r.request().method() === 'POST') { posts.push(r.request().postDataJSON().step); await wait(200) } await r.continue() })
+    await page.click('#su-next')
+    await page.fill('#su-p1', PASSWORD); await page.fill('#su-p2', PASSWORD); await page.click('#su-next')
+    await expect(page.locator('#su-minds').getByRole('radio', { name: /^Claude/ })).toBeChecked()
+    await expect(page.locator('#su-claude')).toContainText('Connected')
+    await page.locator('#su-next').evaluate((b: HTMLElement) => { b.click(); b.click() })
+    await expect(page.locator('#su-4')).toBeVisible()
+    await wait(600)
+    await expect(page.locator('#su-num')).toHaveText('Step 4 of 7')
+    expect(posts).toEqual(['password', 'mind'])
+  } finally { await x.close() }
+})
+
+test('nursery: for another computer there is only Claude, also when a test ends or an older list comes late', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await society(page, { creatures: two(), hosts: [HOST] })
+    let slow = 0, end = () => {}
+    const ended = new Promise<void>((r) => { end = r })
+    await page.route('**/api/models', async (r) => { await wait(slow); await r.fulfill({ json: { models: [CLAUDE, HOME] } }) })
+    await page.route('**/api/models/m1/test', async (r) => { await ended; await r.fulfill({ json: { ...HOME, test: { ...HOME.test, at: Date.now() } } }) })
+    await open(page, w, 'c/2/settings/models')
+    await page.getByRole('button', { name: 'Test Home server' }).click()
+    await go(page, '#/nursery')
+    await page.click('#nu-start'); await page.click('#nu-next')
+    // the list for here is still on its way when the other computer is chosen
+    slow = 800
+    await page.click('#nu-next'); await page.click('#nu-back')
+    await page.locator('#nu-where [data-host="h1"][data-runtime="container"]').click()
+    await page.click('#nu-next')
+    const only = async () => {
+      await expect(page.locator('#nu-minds')).toContainText('Only Claude is possible yet for a creature on another computer.')
+      await expect(page.locator('#nu-minds').getByRole('radio')).toHaveCount(1)
+      await expect(button(page, 'Add a new one')).toHaveCount(0)
+    }
+    await only(); await wait(1200); await only()
+    slow = 0
+    await page.locator('#nu-minds').getByRole('radio').focus()
+    end()
+    await wait(600)
+    await only()
+    await expect(page.locator('#nu-minds').getByRole('radio')).toBeFocused()
+  } finally { await w.close() }
+})
+
+test('a model is saved once, however often Enter is pressed', async ({ page }) => {
+  const x = await modelsWorld(), s = await modelServer(good)
+  try {
+    await open(page, x.w, 'settings/models')
+    await page.route('**/api/models', async (r) => { if (r.request().method() === 'POST') await wait(300); await r.continue() })
+    await button(page, 'Add a model').click()
+    await toList(page, s.at)
+    const f = label(page, 'Find or type a model')
+    await f.fill('qwen3:8b'); await f.press('Enter'); await f.press('Enter')
+    await expect(page.locator('#mo-new .am-test')).toContainText('It works')
+    expect(x.entries().map((e) => e.modelId)).toEqual(['qwen3:8b'])
+  } finally { await x.close(); await s.close() }
+})
+
+test('settings: another creature is looked at while a model is added or a change is saved', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await society(page, { creatures: two(), hosts: [] })
+    await minds(page, { 1: { id: 'claude', name: 'Claude' }, 2: { id: 'claude', name: 'Claude' } })
+    await page.route('**/api/models', (r) => r.fulfill({ json: { models: [CLAUDE, HOME] } }))
+    await open(page, w, 'c/2/settings/limits')
+    await button(page, 'Change its model').click()
+    await button(page, 'Add a new one').click()
+    await expect(page.locator('#mind-acts')).toBeHidden()
+    await go(page, '#/c/1/settings/limits')
+    await expect(page.locator('#mind-say')).toHaveText('Wren thinks with Claude.')
+    await button(page, 'Change its model').click()
+    await expect(button(page, 'Use this model')).toBeVisible()
+    await expect(page.locator('#mind-keep')).toBeVisible()
+    // Wren gets one; before it is saved, Moss is looked at
+    let end = () => {}
+    const held = new Promise<void>((r) => { end = r })
+    await page.route('**/api/c/1/creature/model', async (r) => {
+      if (r.request().method() !== 'PUT') return r.fallback()
+      await held
+      await r.fulfill({ json: { ok: true } })
+    })
+    await page.locator('#mind-card').getByRole('radio', { name: /^Home server/ }).check()
+    await button(page, 'Use this model').click()
+    await go(page, '#/c/2/settings/limits')
+    await expect(page.locator('#mind-say')).toHaveText('Moss thinks with Claude.')
+    end()
+    await expect(page.locator('#mind-msg')).toHaveText('Saved. Wren thinks with Home server from its next wake.')
+    await expect(page.locator('#mind-say')).toHaveText('Moss thinks with Claude.')
+  } finally { await w.close() }
+})
+
+test('nursery: left while a model is added, it comes back with its choices and its buttons', async ({ page }) => {
+  const x = await modelsWorld({ alive: false, login: false })
+  try {
+    await page.route('**/api/models', async (r) => { await wait(600); await r.continue() })
+    await open(page, x.w)
+    await page.click('#nu-start'); await page.click('#nu-next'); await page.click('#nu-next')
+    await button(page, 'Add a new one').click()
+    await go(page, '#/settings/models')
+    await expect(page.locator('#sp-models')).toBeVisible()
+    await go(page, '#/nursery')
+    await expect(page.locator('#nu-minds').getByRole('radio', { name: /^Claude/ }).last()).toBeVisible()
+    await wait(900)
+    await expect(page.locator('#nu-minds .mo-step')).toHaveCount(0)
+    await expect(page.locator('#nu-nav')).toBeVisible()
+  } finally { await x.close() }
+})
+
+test('nursery: steps that were left do not come back over the choices when their answer arrives', async ({ page }) => {
+  const x = await modelsWorld({ alive: false, login: false }), s = await modelServer(good)
+  try {
+    let end = () => {}
+    const held = new Promise<void>((r) => { end = r })
+    await page.route('**/api/models/look', async (r) => { await held; await r.continue() })
+    await open(page, x.w)
+    await page.click('#nu-start'); await page.click('#nu-next'); await page.click('#nu-next')
+    await button(page, 'Add a new one').click()
+    await toList(page, s.at)
+    await go(page, '#/settings/models')
+    await expect(page.locator('#sp-models')).toBeVisible()
+    await go(page, '#/nursery')
+    await expect(page.locator('#nu-minds .opts[aria-label="Which mind?"]')).toBeVisible()
+    end()
+    await wait(600)
+    await expect(page.locator('#nu-minds .mo-step')).toHaveCount(0)
+    await expect(page.locator('#nu-nav')).toBeVisible()
+  } finally { await x.close(); await s.close() }
+})
+
+test('a new key is kept in the form until it is saved', async ({ page }) => {
+  const x = await modelsWorld(), s = await modelServer(good)
+  try {
+    await open(page, x.w, 'settings/models')
+    await saved(page, s.at, { key: 'old-key-1111' })
+    await page.reload()
+    await page.getByRole('button', { name: 'Edit Home server' }).click()
+    const e = page.locator('#mo-edit'), save = e.getByRole('button', { name: 'Save' })
+    await label(page, 'Key').fill('new-key-2222'); await label(page, 'Name').fill('')
+    await save.click()
+    await expect(e.getByRole('alert')).toContainText('It needs a name')
+    await label(page, 'Name').fill('Cellar')
+    // and the line breaks once
+    await page.route('**/api/models/m*', (r) => r.abort(), { times: 1 })
+    await save.click()
+    await expect(e.getByRole('alert')).toContainText('did not answer')
+    await save.click()
+    await expect(page.locator('#mo-msg')).toHaveText('Saved.')
+    expect(x.entries().map((m) => [m.name, m.keyEnd])).toEqual([['Cellar', '2222']])
+  } finally { await x.close(); await s.close() }
+})
+
+test('Test pressed on the keyboard keeps the focus at its model', async ({ page }) => {
+  const x = await modelsWorld(), s = await modelServer(hanging(1500))
+  try {
+    await open(page, x.w, 'settings/models')
+    await saved(page, s.at)
+    await page.reload()
+    await page.getByRole('button', { name: 'Test Home server' }).focus()
+    await page.keyboard.press('Enter')
+    await expect(item(page, 'Home server')).toContainText('Testing…')
+    await expect(page.getByRole('button', { name: 'Edit Home server' })).toBeFocused() // Test waits for its end
+    await expect(item(page, 'Home server')).toContainText('⚠', { timeout: 20_000 })
+    await expect(page.getByRole('button', { name: 'Edit Home server' })).toBeFocused()
   } finally { await x.close(); await s.close() }
 })

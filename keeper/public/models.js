@@ -154,8 +154,9 @@ function more(m) {
   }]
 }
 
-/** Draws the steps into root. onDone gets the saved model, or Claude, which is always there. */
-export function addModel(root, onDone, { onCancel = () => {} } = {}) {
+/** Draws the steps into root. onDone gets the saved model, or Claude, which is always there. `counted` false: inside steps that
+ *  have a count of their own. Whoever takes the steps out of root ends them: an answer that comes later draws nothing. */
+export function addModel(root, onDone, { onCancel = () => {}, counted = true } = {}) {
   const a = { who: null, address: '', key: '', models: [], note: '', model: null }
   root.hidden = false
 
@@ -168,14 +169,17 @@ export function addModel(root, onDone, { onCancel = () => {} } = {}) {
     err.setAttribute('role', 'alert')
     err.hidden = true
     const row = el('div', 'row-actions')
+    let waiting = false
     row.append(...buttons)
-    form.append(el('p', 'su-num', `Step ${n} of 4`), h, ...kids, err, row)
-    form.addEventListener('submit', (e) => { e.preventDefault(); submit?.() })
+    form.append(...(counted ? [el('p', 'su-num', `Step ${n} of 4`)] : []), h, ...kids, err, row)
+    form.addEventListener('submit', (e) => { e.preventDefault(); if (!waiting) submit?.() })
     root.replaceChildren(form)
     h.focus()
     return {
       fail: (t) => { err.textContent = t; err.hidden = !t },
-      busy: (on) => { for (const b of form.querySelectorAll('button')) b.disabled = on },
+      busy: (on) => { waiting = on; for (const b of form.querySelectorAll('button')) b.disabled = on },
+      get waiting() { return waiting },
+      get left() { return !form.isConnected },
       form,
     }
   }
@@ -212,10 +216,10 @@ export function addModel(root, onDone, { onCancel = () => {} } = {}) {
       a.address = url.value.trim()
       if (!a.address) return s.fail('Enter its address first.')
       a.key = key?.value.trim() ?? ''
-      if (key) key.value = ''
       s.fail(''); s.busy(true)
       const r = await send('POST', '/api/models/look', { baseUrl: a.address, ...(a.key ? { key: a.key } : {}) })
       s.busy(false)
+      if (s.left) return
       if (!r.ok) { typed.hidden = false; return s.fail(sentence(r.error ?? noAnswer)) }
       a.models = r.models ?? []
       a.note = a.models.length ? '' : 'This server lists no models. You can type one.'
@@ -246,13 +250,14 @@ export function addModel(root, onDone, { onCancel = () => {} } = {}) {
       pick(a.models.some((m) => m.id === q) || xs.length !== 1 ? q : xs[0].id)
     })
     async function pick(id) {
+      if (s.waiting) return
       s.fail(''); s.busy(true)
       const r = await send('POST', '/api/models', { name: [...id].slice(0, 80).join(''), provider: 'local', modelId: id, baseUrl: a.address, ...(a.key ? { key: a.key } : {}) })
       s.busy(false)
       if (!r.ok) return s.fail(sentence(r.error ?? noAnswer))
       a.model = r
       a.key = ''
-      name()
+      if (!s.left) name()
       runTest(r)
     }
     draw()
@@ -269,6 +274,7 @@ export function addModel(root, onDone, { onCancel = () => {} } = {}) {
       s.busy(true)
       const r = await send('DELETE', `/api/models/${a.model.id}`)
       s.busy(false)
+      if (s.left) return
       if (!r.ok) return s.fail(sentence(r.error ?? noAnswer))
       close(); onCancel()
     })
@@ -280,6 +286,7 @@ export function addModel(root, onDone, { onCancel = () => {} } = {}) {
         s.busy(true)
         const r = await send('PATCH', `/api/models/${a.model.id}`, set)
         s.busy(false)
+        if (s.left) return
         if (!r.ok) return s.fail(sentence(r.error ?? noAnswer))
         a.model = r
       }
@@ -314,21 +321,26 @@ export function addModel(root, onDone, { onCancel = () => {} } = {}) {
 /** The models as a choice, "Add a new one", and the time awake each day for one that is not Claude.
  *  `plain`: only the choice, where the time is asked elsewhere. onChange runs after each choice; onAdding(true) while a new one is added, when the steps take the whole place. */
 export function mindPicker(root, { onChange = () => {}, onAdding = () => {}, plain = false } = {}) {
-  const p = { models: [], id: null, minutes: START_MINUTES, away: false, loading: Promise.resolve() }
+  const p = { models: [], id: null, minutes: START_MINUTES, away: false, loading: Promise.resolve(), turn: 0 }
   const picked = () => p.models.find((m) => m.id === p.id && !standing(m).no) ?? null
 
-  /** `away`: for another computer, which has only Claude. `minutes` and `id`: what is chosen already. */
+  /** `away`: for another computer, which has only Claude; it stays so until it is passed again. `minutes` and `id`: what is
+   *  chosen already. Steps to add one that are still open end here, and of several loads only the last one counts. */
   function load(o = {}) {
-    p.away = !!o.away
+    const turn = ++p.turn
+    if ('away' in o) p.away = !!o.away
+    if (root.querySelector('.mo-step')) { root.replaceChildren(); onAdding(false) }
     if (o.minutes) p.minutes = o.minutes
     if (o.id) p.id = o.id
     return (p.loading = (async () => {
       const all = p.away ? CLAUDE_ONLY : await loadModels() ?? []
+      if (turn !== p.turn) return p.loading
       p.models = all.length ? all : CLAUDE_ONLY
       if (!picked()) {
         // the only one that is ready is chosen; between several, the person chooses
         let claude = p.models[0].usedBy?.length > 0
         if (!claude) try { claude = (await getJson('/api/claude')).state === 'connected' } catch { /* not known: not ready */ }
+        if (turn !== p.turn) return p.loading
         const ready = p.models.filter((m) => (isClaude(m) ? claude : m.test && !standing(m).no))
         const can = p.models.filter((m) => !standing(m).no)
         p.id = ready.length === 1 ? ready[0].id : can.length === 1 ? can[0].id : null
@@ -365,17 +377,19 @@ export function mindPicker(root, { onChange = () => {}, onAdding = () => {}, pla
       row.append(btn('btn', 'Add a new one', add), ...(plain ? [] : [all]))
       kids.push(row, ...(plain ? [] : [time]))
     }
+    // drawn anew, the focus stays where it was
+    const was = root.contains(document.activeElement) ? document.activeElement : null
     root.replaceChildren(...kids)
+    if (was) [...root.querySelectorAll('input:enabled, select, button, a')].find((e) => e.tagName === was.tagName && e.value === was.value && e.textContent === was.textContent)?.focus()
   }
   function add() {
     onAdding(true)
     const back = async (m) => {
       if (m) p.id = m.id
-      onAdding(false)
       await load()
       ;(root.querySelector('input:checked') ?? root.querySelector('.row-actions button'))?.focus()
     }
-    addModel(root, back, { onCancel: () => back(null) })
+    addModel(root, back, { onCancel: () => back(null), counted: false })
   }
   listeners.add(() => { if (root.isConnected && root.offsetParent && root.querySelector('.opts') && !root.querySelector('.mo-step')) load() })
   return {
@@ -422,9 +436,13 @@ export async function showModels() {
   if (!connected) try { connected = (await getJson('/api/claude')).state === 'connected' } catch { /* not known */ }
   const n = models.filter((m) => (isClaude(m) ? connected : m.test && !standing(m).no)).length
   $('mo-sum').textContent = [`${count(n)} ${n === 1 ? 'model is' : 'models are'} ready.`, ...models.filter((m) => m.usedBy.length).map((m) => `${list(users(m))} ${m.usedBy.length === 1 ? 'thinks' : 'think'} with ${m.name}.`)].join(' ')
-  const focus = document.activeElement
+  const focus = $('mo-list').contains(document.activeElement) ? document.activeElement : null
+  const of = focus?.closest('.mo-item').dataset.model
   $('mo-list').replaceChildren(...models.map((m) => row(m, connected)))
-  if (focus && $('mo-list').contains(focus)) focus.focus()
+  if (!focus) return
+  if (focus.isConnected) return focus.focus() // in the open panel, which is kept
+  const acts = [...($('mo-list').querySelector(`[data-model="${of}"]`)?.querySelectorAll('.mo-acts > :enabled, .mo-acts > a') ?? [])]
+  ;(acts.find((b) => b.textContent === focus.textContent) ?? acts[0])?.focus() // Test cannot have it while it runs
 }
 function row(m, connected) {
   const li = el('li', 'mo-item card')
@@ -486,7 +504,6 @@ function edit(m) {
   form.addEventListener('submit', async (e) => {
     e.preventDefault()
     const secret = key.value.trim()
-    key.value = ''
     if (!nm.value.trim() || !id.value.trim() || !url.value.trim()) return fail('It needs a name, a model and an address.')
     const set = {
       ...(nm.value.trim() !== m.name ? { name: nm.value.trim() } : {}), ...(id.value.trim() !== m.modelId ? { modelId: id.value.trim() } : {}),

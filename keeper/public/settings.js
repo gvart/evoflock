@@ -1,5 +1,5 @@
 // Settings: the day schedule editor, limits and models, controls, backups with a typed-name restore, and its accounts.
-import { $, el, api, getJson, postJson, clock, minOfDay, when, spanWords, MIN } from './util.js'
+import { $, el, api, getJson, postJson, getScope, clock, minOfDay, when, spanWords, MIN } from './util.js'
 import { S, computeState, liveWake, kick, applyTheme, renderNow } from './app.js'
 import { nameOf, lifeGate, drawLifeLine, drawPart } from './life.js'
 import { claudeBox } from './claude.js'
@@ -19,8 +19,8 @@ function drawMind() {
   const first = m?.waiting && !m.before // it had none until now
   $('mind-say').hidden = !!first
   const note = away ? 'Another model is not possible yet for a creature on another computer.'
-    : first ? `It gets ${m.model.name} once it is asleep.`
-    : m?.waiting ? `It switches to ${m.model.name} once it is asleep. Until then it has ${now.model.name}.`
+    : first ? `From its next wake it thinks with ${m.model.name}.`
+    : m?.waiting ? `From its next wake it thinks with ${m.model.name}. Until then it has ${now.model.name}.`
     : m?.before ? `If it is awake now, this wake still has ${m.before.name}.` : ''
   $('mind-note').textContent = note
   $('mind-note').hidden = !note
@@ -51,22 +51,24 @@ function initMindCard() {
     const c = setMinds.choice
     if (!c) return mindMsg('Choose a model first.', true)
     const { name } = setMinds.picked
+    const who = nameOf(), scope = getScope() // another creature may be looked at before the answer
     $('mind-use').disabled = true
     const r = await giveModel(c)
     $('mind-use').disabled = false
-    if (!r.ok) return mindMsg(`Not changed: ${r.error}.`, true)
-    close()
-    mindMsg(r.waiting ? '' : `Saved. ${nameOf()} thinks with ${name} from its next wake.`)
+    const other = scope !== getScope()
+    if (!r.ok) return mindMsg(`${other ? `${who} was not changed` : 'Not changed'}: ${r.error}.`, true)
+    if (!other) close()
+    mindMsg(r.waiting && !other ? '' : `Saved. ${who} thinks with ${name} from its next wake.`)
     renderNow()
   })
   // the time it may be awake, where its other limits are
   $('aw-save').addEventListener('click', async () => {
-    const id = S.mind?.model?.id
+    const id = S.mind?.model?.id, who = nameOf(), scope = getScope()
     $('aw-save').disabled = true
     const r = await giveModel({ model: id, limit: { kind: 'time', minutesPerDay: Number($('aw-min').value) } })
     $('aw-save').disabled = false
     $('aw-msg').classList.toggle('is-err', !r.ok)
-    $('aw-msg').textContent = r.ok ? `Saved. It counts from ${nameOf()}’s next wake.` : `Not saved: ${r.error}.`
+    $('aw-msg').textContent = r.ok ? `Saved. It counts from ${who}’s next wake.` : `${scope === getScope() ? 'Not saved' : `Not saved for ${who}`}: ${r.error}.`
     if (r.ok) { awFor = null; draw(); renderNow() }
   })
 }
