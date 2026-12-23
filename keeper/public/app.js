@@ -8,6 +8,7 @@ import { society, loadSociety, drawSwitcher, showAll, scopeHost, lastNowOf, warm
 import { showSociety, initBoard } from './board.js'
 import { refreshUnread } from './unread.js'
 import { initHosts } from './hosts.js'
+import { initModels, loadMind, awakeToday } from './models.js'
 import { showStory, initStory, resetStory } from './story.js'
 import { showProject, showProjectCards } from './projects.js'
 import { showMind, initMind } from './mind.js'
@@ -30,7 +31,7 @@ for (const b of document.querySelectorAll('[data-theme-set]')) {
 }
 
 // ---- shared state other places read
-export const S = { now: null, settings: null, today: null, week: null, state: 'loading', body: 'asleep', fails: 0, lastOkAt: null }
+export const S = { now: null, mind: null, settings: null, today: null, week: null, state: 'loading', body: 'asleep', fails: 0, lastOkAt: null }
 const STOP_AFTER = 20 * MIN // a planned wake this late, with nothing running and no pause, means its service is down
 const DEFAULT_RUN = 60
 
@@ -118,7 +119,7 @@ function route() {
 async function switchTo(id) {
   localStorage.setItem('creature', String(id))
   setScope(id)
-  S.now = S.today = S.week = S.settings = null
+  S.now = S.mind = S.today = S.week = S.settings = null
   resetStory()
   resetSettings()
   $('loading').hidden = false
@@ -178,9 +179,11 @@ async function refresh() {
   }
 }
 async function refreshSlow() {
+  const mind = loadMind() // beside the others: the first look at the page does not wait longer for it
   try { S.today = await getJson('/api/today') } catch { /* keep the last */ }
   try { S.week = await getJson('/api/week') } catch { /* keep the last */ }
   try { S.settings = await loadSettings() } catch { /* the ring shows no allowed parts */ }
+  await mind
   renderNow()
 }
 function kick() { clearTimeout(soon); soon = setTimeout(() => { refresh(); refreshSlow() }, 600) }
@@ -417,7 +420,7 @@ function renderNow(force = false) {
 
   renderBubble(n, st)
   if (changed('dial', [n.day, n.nextWakeAt, Math.floor(t / MIN), S.settings?.schedule, st.body, st.card])) renderDial(n, st)
-  if (changed('energy', [n.energy, Math.floor(t / (5 * MIN)), S.settings?.fiveHourReserve, S.settings?.weeklyReserve])) renderEnergy(n)
+  if (changed('energy', [n.energy, S.mind, Math.floor(t / (5 * MIN)), S.settings?.fiveHourReserve, S.settings?.weeklyReserve])) renderEnergy(n)
   if (changed('made', [S.today?.wakes, dayOf(t)])) renderMade(t)
   if (changed('shot', n.shot)) renderShot(n)
   if (changed('project', n.goals)) renderProject(n)
@@ -528,6 +531,18 @@ export function paceWords(used, expected) {
 }
 function renderEnergy(n) {
   const t = n.at
+  const v = $('energy-verdict')
+  // a limit in time: nothing here is about Claude then
+  const aw = awakeToday(S.mind, n.energy)
+  $('m-awake').hidden = !aw
+  for (const e of [$('m-five'), $('m-week'), $('energy').querySelector('.own')]) e.hidden = !!aw
+  if (aw) {
+    $('m-awake').querySelector('.m-used').textContent = aw.text
+    $('m-awake').querySelector('.bar-fill').style.setProperty('--w', pct(aw.frac))
+    v.textContent = aw.max === null ? '' : aw.frac >= 1 ? 'Used up for today' : aw.frac > 0.85 ? 'Running low' : 'Plenty left'
+    v.classList.toggle('is-low', aw.frac > 0.85)
+    return
+  }
   const u = n.energy?.usage
   const meters = [['m-five', u?.fiveHour, 5 * HOUR, S.settings?.fiveHourReserve, (r) => clock(r)], ['m-week', u?.week, 7 * DAY, S.settings?.weeklyReserve, (r) => `${new Intl.DateTimeFormat('en-GB', { weekday: 'short' }).format(new Date(r))} ${clock(r)}`]]
   let low = false, known = false
@@ -552,7 +567,6 @@ function renderEnergy(n) {
     if (expected !== null) tick.style.setProperty('--x', pct(expected))
     box.querySelector('.m-pace').textContent = [expected !== null ? `${paceWords(used, expected)} (│ ${pct(expected)})` : null, reset ? `refills ${fmt(reset)}` : null].filter(Boolean).join(' · ')
   }
-  const v = $('energy-verdict')
   v.textContent = !known ? '' : low ? 'Running low' : 'Plenty left'
   v.classList.toggle('is-low', low)
   const e = n.energy
@@ -666,7 +680,7 @@ $('resume').addEventListener('click', async () => {
 })
 export { kick, refresh, renderNow }
 
-initBoard(); initHosts(); initStory(); initMind(); initTalk(); initSaidDid(); initSettings(); initLife()
+initBoard(); initHosts(); initModels(); initStory(); initMind(); initTalk(); initSaidDid(); initSettings(); initLife()
 
 // loops rest while nobody is looking
 document.addEventListener('visibilitychange', () => document.documentElement.classList.toggle('hidden-page', document.hidden))

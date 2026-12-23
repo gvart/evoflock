@@ -139,6 +139,11 @@
             <div class="bar"><i class="bar-fill"></i><i class="bar-pace"></i></div>
             <p class="small t2 m-pace"></p>
           </div>
+          <div class="meter" id="m-awake" hidden>
+            <div class="meter-head"><span>Awake today</span><span class="m-used"></span></div>
+            <div class="bar"><i class="bar-fill"></i></div>
+            <p class="small t2">It starts again at midnight.</p>
+          </div>
           <details class="own"><summary>Its share and cost</summary><p id="energy-own" class="small t2"></p></details>
         </section>
         <section class="made" aria-labelledby="made-h">
@@ -427,6 +432,7 @@
         <button role="tab" id="st-limits" data-st="limits" aria-selected="false" aria-controls="sp-limits"><span class="wide-only">Controls &amp; more</span><span class="narrow-only">Controls</span></button>
         <button role="tab" id="st-accounts" data-st="accounts" aria-selected="false" aria-controls="sp-accounts" class="wide-only">Its accounts</button>
         <button role="tab" id="st-hosts" data-st="hosts" aria-selected="false" aria-controls="sp-hosts" data-society-only hidden>Hosts</button>
+        <button role="tab" id="st-models" data-st="models" aria-selected="false" aria-controls="sp-models">Models</button>
       </div>
 
       <div id="sp-schedule" class="spanel" role="tabpanel" aria-labelledby="st-schedule">
@@ -436,8 +442,14 @@
 
         <section class="lm-sec" aria-labelledby="q-h">
           <h2 id="q-h" class="lm-h">Its quota</h2>
-          <p class="t2 lm-lead">How much of your Claude allowance it may use. This counts only its own use, not yours.</p>
-          <div class="q-grid">
+          <p id="q-lead" class="t2 lm-lead">How much of your Claude allowance it may use. This counts only its own use, not yours.</p>
+          <div id="aw-box" class="q-box card aw-box" hidden>
+            <div class="slider-head"><span>Awake today</span><output id="aw-used"></output></div>
+            <span class="q-bar" aria-hidden="true"><i id="aw-bar"></i></span>
+            <div class="aw-row"><label class="fld">Awake each day, at most<select id="aw-min"></select></label><button id="aw-save" class="btn" type="button">Save the time</button></div>
+            <p id="aw-msg" class="small" role="status"></p>
+          </div>
+          <div id="q-grid" class="q-grid">
             <div class="q-box card">
               <div class="slider"><div class="slider-head"><label for="q-five">Of each 5-hour allowance, it may use</label><output id="q-five-v"></output></div><input id="q-five" type="range" min="0" max="100" step="5"></div>
               <p class="q-used small t2"><span id="q-five-used"></span></p>
@@ -541,21 +553,28 @@
             <div id="g-mind" class="st-group">
               <section id="mind-card" class="card mind-card" aria-labelledby="cl-h" hidden>
           <h2 id="cl-h">Its mind</h2>
-          <p class="t2">It thinks with Claude. Connect it here; nothing needs running on the Pi.</p>
+          <p id="mind-say"></p>
+          <p id="mind-note" class="small t2" hidden></p>
+          <div id="mind-pick" class="mind-pick" hidden>
+            <div id="set-minds" class="mo-new"></div>
+            <div id="mind-acts" class="row-actions"><button id="mind-keep" class="btn" type="button">Cancel</button><button id="mind-use" class="btn btn-acc" type="button">Use this model</button></div>
+          </div>
           <div id="set-claude" class="claude-box"></div>
+          <div class="row-actions"><button id="mind-change" class="btn" type="button">Change its model</button><a id="mind-all" class="mo-all" href="#/settings/models">All models ›</a></div>
+          <p id="mind-msg" class="small" role="status"></p>
         </section>
             </div>
             <div id="g-limits" class="st-group card">
               <div class="lim-grid">
           <section aria-labelledby="mn-h" class="mn">
             <h2 id="mn-h">Mind &amp; night</h2>
-            <label for="set-routine">Model for its everyday wakes</label><select id="set-routine"><option>haiku</option><option>sonnet</option><option>opus</option></select>
-            <label for="set-deep">Model for its long sleep</label><select id="set-deep"><option>haiku</option><option>sonnet</option><option>opus</option></select>
+            <label for="set-routine" data-claude-only>Model for its everyday wakes</label><select id="set-routine" data-claude-only><option>haiku</option><option>sonnet</option><option>opus</option></select>
+            <label for="set-deep" data-claude-only>Model for its long sleep</label><select id="set-deep" data-claude-only><option>haiku</option><option>sonnet</option><option>opus</option></select>
             <span class="lbl-like" id="night-lbl">Night hours, for its long sleep</span>
             <div class="night-row" role="group" aria-labelledby="night-lbl"><select id="set-night-start" aria-label="Night starts"></select><span>to</span><select id="set-night-end" aria-label="Night ends"></select></div>
           </section>
         </div>
-        <details class="adv">
+        <details class="adv" data-claude-only>
           <summary>Advanced: reserves</summary>
           <p class="small t2">Hard stops on top of its quota, counted on your whole allowance.</p>
           <div class="slider"><div class="slider-head"><label for="set-five">Stop waking once the 5-hour use passes</label><output id="set-five-v"></output></div><input id="set-five" type="range" min="0" max="100" step="5"></div>
@@ -640,6 +659,14 @@
           </div>
         </div>
       </div>
+      <div id="sp-models" class="spanel" role="tabpanel" aria-labelledby="st-models" hidden>
+        <h1 class="title sched-h">What can creatures think with?</h1>
+        <p id="mo-sum" class="serif so-sum"></p>
+        <ul id="mo-list" class="mo-list"></ul>
+        <p id="mo-msg" class="small" role="status"></p>
+        <button id="mo-add" class="btn btn-acc" type="button">Add a model</button>
+        <div id="mo-new" class="mo-new card" hidden></div>
+      </div>
     </section>
 
     <!-- ===== First run ===== -->
@@ -662,18 +689,21 @@
         </div>
         <div id="su-3" class="su-step" hidden>
           <h1 class="su-h">Its mind</h1>
-          <p class="lead">The creature thinks with Claude, using your subscription.</p>
+          <p class="lead">What the creature will think with. You can change it later.</p>
+          <div id="su-minds" class="mo-new"></div>
           <div id="su-claude" class="claude-box"></div>
-          <label class="fld">Model for its everyday wakes<select id="su-routine"><option value="sonnet">sonnet — balanced (recommended)</option><option value="opus">opus — deeper, uses more</option><option value="haiku">haiku — light and cheap</option></select></label>
-          <label class="fld">Model for its long sleep, when it reflects<select id="su-deep"><option value="opus">opus — deeper (recommended)</option><option value="sonnet">sonnet</option><option value="haiku">haiku</option></select></label>
+          <label class="fld" data-su-claude>Model for its everyday wakes<select id="su-routine"><option value="sonnet">sonnet — balanced (recommended)</option><option value="opus">opus — deeper, uses more</option><option value="haiku">haiku — light and cheap</option></select></label>
+          <label class="fld" data-su-claude>Model for its long sleep, when it reflects<select id="su-deep"><option value="opus">opus — deeper (recommended)</option><option value="sonnet">sonnet</option><option value="haiku">haiku</option></select></label>
         </div>
         <div id="su-4" class="su-step" hidden>
           <h1 class="su-h">How much it may use</h1>
-          <p class="lead">It shares your Claude allowance. These are hard stops: it simply won’t wake past them.</p>
-          <div class="slider"><div class="slider-head"><label for="su-share">Most of your week it may use</label><output id="su-share-v"></output></div><input id="su-share" type="range" min="0" max="100" step="5" value="40"></div>
-          <div class="slider"><div class="slider-head"><label for="su-five">Stop when your own 5-hour use passes</label><output id="su-five-v"></output></div><input id="su-five" type="range" min="0" max="100" step="5" value="85"></div>
-          <div class="slider"><div class="slider-head"><label for="su-week">Stop when your weekly use passes</label><output id="su-week-v"></output></div><input id="su-week" type="range" min="0" max="100" step="5" value="80"></div>
-          <p id="su-limits-say" class="say-box"></p>
+          <p id="su-own-lead" class="lead" hidden>It thinks with your own model, so its limit is time. It simply won’t wake past it.</p>
+          <label id="su-own" class="fld" hidden>Awake each day, at most<select id="su-min"></select></label>
+          <p class="lead" data-su-claude>It shares your Claude allowance. These are hard stops: it simply won’t wake past them.</p>
+          <div class="slider" data-su-claude><div class="slider-head"><label for="su-share">Most of your week it may use</label><output id="su-share-v"></output></div><input id="su-share" type="range" min="0" max="100" step="5" value="40"></div>
+          <div class="slider" data-su-claude><div class="slider-head"><label for="su-five">Stop when your own 5-hour use passes</label><output id="su-five-v"></output></div><input id="su-five" type="range" min="0" max="100" step="5" value="85"></div>
+          <div class="slider" data-su-claude><div class="slider-head"><label for="su-week">Stop when your weekly use passes</label><output id="su-week-v"></output></div><input id="su-week" type="range" min="0" max="100" step="5" value="80"></div>
+          <p id="su-limits-say" class="say-box" data-su-claude></p>
         </div>
         <div id="su-5" class="su-step" hidden>
           <h1 class="su-h">When may it be awake?</h1>
@@ -718,14 +748,14 @@
         </div>
       </div>
       <div id="nu-1" class="nu-step" hidden>
-        <p class="su-num">1 of 3</p>
+        <p class="su-num">1 of 4</p>
         <h1 class="nu-h2">How long will it live?</h1>
         <p class="t2">It will be told, and knowing may change how it spends its time.</p>
         <div id="nu-spans" class="opts" role="radiogroup" aria-label="How long it lives"></div>
         <div id="nu-custom" class="stepper" hidden><button id="nu-dmin" class="icon-btn" type="button" aria-label="One day less">−</button><output id="nu-days"></output><button id="nu-dplus" class="icon-btn" type="button" aria-label="One day more">+</button></div>
       </div>
       <div id="nu-2" class="nu-step" hidden>
-        <p class="su-num">2 of 3</p>
+        <p class="su-num">2 of 4</p>
         <h1 class="nu-h2">Will you be with it?</h1>
         <div id="nu-modes" class="opts" role="radiogroup" aria-label="Your part"></div>
         <h2 id="nu-where-h" class="nu-h3" hidden>Where will it live?</h2>
@@ -735,14 +765,20 @@
         <p class="small t2">You can switch any time in Settings. Either way it never learns about this app or that it’s watched.</p>
       </div>
       <div id="nu-3" class="nu-step" hidden>
-        <p class="su-num">3 of 3</p>
+        <p class="su-num">3 of 4</p>
+        <h1 class="nu-h2">Which mind?</h1>
+        <p class="t2">What it thinks with. You can change it later, and it keeps its memories.</p>
+        <div id="nu-minds" class="mo-new"></div>
+      </div>
+      <div id="nu-4" class="nu-step" hidden>
+        <p class="su-num">4 of 4</p>
         <h1 class="nu-h2">Anything to tell it first?</h1>
         <p class="t2">Optional. It reads this when it wakes for the first time.</p>
-        <label class="fld">First message<textarea id="nu-first" rows="5" maxlength="4000" placeholder="Hello. This Pi is yours."></textarea></label>
+        <label class="fld">First message<textarea id="nu-first" rows="5" maxlength="4000" placeholder="Hello. This computer is yours."></textarea></label>
         <label id="nu-note-row" class="chk" hidden><input id="nu-note" type="checkbox"><span id="nu-note-text"></span></label>
         <div class="card nu-sum"><span class="small t2">It will wake knowing</span><span id="nu-summary"></span><span class="small warn-t">Its lifespan is fixed once it wakes: it will already know.</span></div>
       </div>
-      <div id="nu-4" class="nu-step nu-waking" hidden>
+      <div id="nu-5" class="nu-step nu-waking" hidden>
         <span class="crt crt-big crt-rise" id="nu-crt" aria-hidden="true"><span class="crt-glow"></span><span class="crt-body"><span class="shut l"></span><span class="shut r"></span></span></span>
         <h1 id="nu-wake-h" class="nu-h">Waking for the first time…</h1>
         <p id="nu-wake-text" class="serif nu-lead">It will choose its own name. Its first words will appear on Now.</p>

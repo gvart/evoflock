@@ -153,6 +153,7 @@ test('nursery: the paired computers are places it can live; an unreachable one c
     await expect(where.locator('[data-host="h2"][data-runtime="container"]')).toBeDisabled()
     await where.locator('[data-host="h1"][data-runtime="container"]').click()
     await page.click('#nu-next')
+    await page.click('#nu-next')
     await expect(page.locator('#nu-summary')).toContainText('its own container on attic')
     await page.click('#nu-next')
     await expect.poll(() => m.posts[0]?.body).toMatchObject({ runtime: 'container', host: 'h1' })

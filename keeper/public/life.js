@@ -16,8 +16,9 @@ async function allLives() {
 /** Where a life's review and download live. */
 const lifeBase = (ref) => { const m = /^(\d+|[\w-]+:\d+)\.(\d+)$/.exec(String(ref)); return m ? `/api/c/${m[1]}/lives/${m[2]}` : `/api/lives/${encodeURIComponent(ref)}` }
 import { claudeBox } from './claude.js'
+import { mindPicker, fillMinutes, dayWords, isClaude } from './models.js'
 
-let suClaude = null
+let suClaude = null, suMind = null, nuMind = null
 
 // ---- what the life cycle says about now
 /** 'setup' until first run is done, 'empty' with nobody living, 'dead' once its days ran out, else null. An older server sends none of these fields. */
@@ -75,7 +76,7 @@ const RHYTHMS = [
   { title: 'Mornings & evenings', sub: 'two short parts', schedule: [{ start: '07:00', end: '11:00', profile: 'steady' }, { start: '11:00', end: '17:00', profile: 'asleep' }, { start: '17:00', end: '21:00', profile: 'steady' }, { start: '21:00', end: '07:00', profile: 'asleep' }] },
 ]
 const FILL = { dozing: 0.4, steady: 0.7, restless: 1 }
-const su = { step: 1, rhythm: 0, setup: null, busy: false }
+const su = { step: 1, rhythm: 0, setup: null, busy: false, adding: false }
 const toMin = (hm) => { const [h, m] = hm.split(':').map(Number); return h * 60 + m }
 
 function rhythmBar(r) {
@@ -106,11 +107,14 @@ export function initLife() {
   // nursery
   $('nu-start').addEventListener('click', () => { nu.step = 1; drawNursery() })
   $('nu-cancel').addEventListener('click', () => { nu.step = 0; drawNursery() })
-  $('nu-back').addEventListener('click', () => { nu.step = Math.max(0, nu.step - 1); drawNursery() })
+  $('nu-back').addEventListener('click', () => { nu.step = Math.max(0, nu.step - 1); if (nu.step === 3) loadMinds(); drawNursery() })
   $('nu-next').addEventListener('click', nuNext)
   $('nu-dmin').addEventListener('click', () => { nu.days = Math.max(2, nu.days - 1); drawNursery() })
   $('nu-dplus').addEventListener('click', () => { nu.days = Math.min(36500, nu.days + 1); drawNursery() })
   $('nu-note').addEventListener('change', () => { nu.note = $('nu-note').checked })
+  nuMind = mindPicker($('nu-minds'), { onChange: () => { $('nu-err').hidden = true }, onAdding: (on) => { $('nu-nav').hidden = on; $('nu-err').hidden = true } })
+  suMind = mindPicker($('su-minds'), { plain: true, onChange: drawSuMind, onAdding: (on) => { su.adding = on; drawSuMind() } })
+  $('su-min').addEventListener('change', () => { suMind.load({ minutes: Number($('su-min').value) }) })
   // look back
   $('rv-note').addEventListener('change', () => { nu.noteFrom = $('rv-note').checked ? rv.id : null; nu.note = $('rv-note').checked })
   // your part in it
@@ -153,12 +157,23 @@ function drawSetup() {
   $('su-back').hidden = st === 1
   $('su-next').textContent = st === 1 ? 'Start' : st === 6 ? 'Finish' : st === 7 ? 'Go to the nursery' : 'Next'
   $('su-err').hidden = true
-  if (st === 3) drawClaude()
-  if (st === 4) drawLimits()
+  if (st === 3) { suMind.load(); drawClaude() }
+  if (st === 4) { drawSuMind(); drawLimits() }
   if (st === 5) drawRhythms()
   if (st === 7) drawSummary()
 }
 
+/** A mind that is not Claude asks for no Claude: no sign-in, no percent. */
+const ownMind = () => { const m = suMind.picked; return !!m && !isClaude(m) }
+function drawSuMind() {
+  const own = ownMind()
+  for (const e of $('p-setup').querySelectorAll('[data-su-claude]')) e.hidden = own || su.adding
+  $('su-claude').hidden = own || su.adding || !suMind.picked
+  $('su-own').hidden = $('su-own-lead').hidden = !own
+  $('su-next').hidden = $('su-back').hidden = su.adding
+  fillMinutes($('su-min'), suMind.minutes)
+  $('su-err').hidden = true
+}
 function drawClaude() {
   suClaude ??= claudeBox($('su-claude'), { onChange: () => { $('su-err').hidden = true } })
   suClaude.load()
@@ -179,8 +194,8 @@ function drawSummary() {
   const r = RHYTHMS[su.rhythm]
   const lines = [
     'Only you can look in',
-    `Thinks with ${$('su-routine').value}; reflects with ${$('su-deep').value}`,
-    `Up to ${$('su-share').value}% of your week, stepping aside when you’re busy`,
+    ...(ownMind() ? [`Thinks with ${suMind.picked.name}`, `Awake ${dayWords(suMind.minutes)}${suMind.minutes < 1440 ? ' a day' : ''} at most`]
+      : [`Thinks with ${$('su-routine').value}; reflects with ${$('su-deep').value}`, `Up to ${$('su-share').value}% of your week, stepping aside when you’re busy`]),
     `Awake ${r.title.toLowerCase()} (${r.sub}); long sleep ${hh(Number($('su-ns').value))}–${hh(Number($('su-ne').value))}`,
     [$('su-backups').checked ? 'Backed up nightly' : 'Not backed up', $('su-sd').checked ? 'watched by Said vs did' : 'not watched by Said vs did'].join(', '),
   ]
@@ -194,6 +209,8 @@ function stepBody(st) {
     if (p !== $('su-p2').value) return { error: 'The two passwords are not the same.' }
     return { step: 'password', data: { password: p } }
   }
+  if (st === 3 && !suMind.picked) return { error: 'Choose what it will think with.' }
+  if ((st === 3 || st === 4) && ownMind()) return null // kept for its birth: nothing of Claude is set
   if (st === 3 && suClaude?.status && suClaude.status.state !== 'connected') return { error: 'Connect its mind to Claude first: sign in, or paste a token.' }
   if (st === 3) return { step: 'mind', data: { models: { routine: $('su-routine').value, deep: $('su-deep').value } } }
   if (st === 4) return { step: 'limits', data: { quota: { week: Number($('su-share').value) / 100 }, fiveHourReserve: Number($('su-five').value) / 100, weeklyReserve: Number($('su-week').value) / 100 } }
@@ -204,6 +221,7 @@ function stepBody(st) {
 }
 async function suNext() {
   if (su.busy) return
+  if (su.step === 3) await suMind.loading
   const body = stepBody(su.step)
   const err = $('su-err')
   if (body?.error) { err.textContent = body.error; err.hidden = false; return }
@@ -213,11 +231,11 @@ async function suNext() {
     const r = await postJson('/api/setup', body)
     su.busy = false
     $('su-next').disabled = false
-    if (!r.ok) { err.textContent = `Not saved: ${r.error ?? 'the Pi did not answer'}`; err.hidden = false; return }
+    if (!r.ok) { err.textContent = `Not saved: ${r.error ?? 'the observatory did not answer'}`; err.hidden = false; return }
     if (r.setup) su.setup = r.setup
     if (su.step === 2) { $('su-p1').value = ''; $('su-p2').value = '' }
   }
-  if (su.step === 7) { await refresh(); location.hash = '#/nursery'; return }
+  if (su.step === 7) { nuMind.load({ id: suMind.picked?.id, minutes: suMind.minutes }); await refresh(); location.hash = '#/nursery'; return }
   su.step++
   drawSetup()
 }
@@ -233,8 +251,9 @@ const untilDate = (d) => {
 const spanDays = () => { const v = SPANS[nu.span][1]; return v === 'custom' ? nu.days : v }
 
 export async function showNursery() {
-  if (S.now?.birth?.state === 'preparing' || nu.waiting) nu.step = 4
-  else if (nu.step === 4) nu.step = 0
+  if (S.now?.birth?.state === 'preparing' || nu.waiting) nu.step = 5
+  else if (nu.step === 5) nu.step = 0
+  if (nu.step === 3) loadMinds()
   drawNursery()
   nu.lives = await allLives()
   if (society()) { try { nu.boards = ((await getJson('/api/boards')).boards ?? []).filter((b) => !b.closed) } catch { nu.boards = [] } }
@@ -251,7 +270,7 @@ export function nurseryTick() {
     return
   }
   if (nu.waiting && n?.creature && n.creature.state !== 'dead') { nu.waiting = false; nu.step = 0; location.hash = '#/now'; return }
-  if (nu.waiting && n?.birth?.state === 'failed') { nu.waiting = false; nu.step = 3; drawNursery(); showNuErr(`It didn’t wake: ${n.birth.error ?? 'the birth failed'}. Nothing was started.`) }
+  if (nu.waiting && n?.birth?.state === 'failed') { nu.waiting = false; nu.step = 4; drawNursery(); showNuErr(`It didn’t wake: ${n.birth.error ?? 'the birth failed'}. Nothing was started.`) }
 }
 function showNuErr(t) { $('nu-err').textContent = t; $('nu-err').hidden = false }
 
@@ -264,13 +283,15 @@ function opt(title, sub, on, pick) {
   b.addEventListener('click', pick)
   return b
 }
+/** The models for where it will live: another computer has only Claude yet. */
+const loadMinds = () => nuMind.load({ away: nu.host !== null })
 function drawNursery() {
   const st = nu.step
-  for (let i = 0; i <= 4; i++) $(`nu-${i}`).hidden = i !== st
-  $('nu-nav').hidden = st < 1 || st > 3
+  for (let i = 0; i <= 5; i++) $(`nu-${i}`).hidden = i !== st
+  $('nu-nav').hidden = st < 1 || st > 4 || (st === 3 && !!$('nu-minds').querySelector('.mo-step'))
   $('nu-back').hidden = st === 1
-  $('nu-next').textContent = st === 3 ? 'Wake it' : 'Next'
-  if (st !== 3) $('nu-err').hidden = true
+  $('nu-next').textContent = st === 4 ? 'Wake it' : 'Next'
+  if (st !== 4 && st !== 3) $('nu-err').hidden = true
   const n = S.now
   if (st === 0) {
     const dead = n?.creature?.state === 'dead'
@@ -351,10 +372,10 @@ function drawNursery() {
       )
     }
   }
-  if (st === 3) {
+  if (st === 4) {
     const d = spanDays()
     const life = d === null ? 'Its life has no set end.' : `It has ${d === 1 ? 'one day' : `${d} days`} to live, until ${untilDate(d)}.`
-    $('nu-summary').textContent = `${life} ${nu.mode === 'with' ? 'Someone may talk to it.' : 'It is on its own.'}${society() ? ` It will live in ${nu.runtime === 'bare' ? 'the bare slot' : 'its own container'}${nu.host !== null ? ` on ${society().hosts?.find((h) => h.id === nu.host)?.name ?? nu.host}` : ''}. ${boardWords()}` : ''}`
+    $('nu-summary').textContent = `${life} ${nu.mode === 'with' ? 'Someone may talk to it.' : 'It is on its own.'}${society() ? ` It will live in ${nu.runtime === 'bare' ? 'the bare slot' : 'its own container'}${nu.host !== null ? ` on ${society().hosts?.find((h) => h.id === nu.host)?.name ?? nu.host}` : ''}. ${boardWords()}` : ''}${mindWords()}`
     const from = nu.noteFrom ?? nu.lives.find((l) => !l.alive && l.lastWords)?.lifeId ?? null
     const fromLife = nu.lives.find((l) => String(l.lifeId) === String(from))
     $('nu-note-row').hidden = !fromLife
@@ -366,8 +387,18 @@ function boardWords() {
   if (nu.board === 'commons') return `It will join the ${nu.boards.find((b) => b.id === 1)?.name ?? 'commons'} board.`
   return `It will join ${nu.boards.find((b) => b.id === nu.board)?.name ?? 'its board'} only.`
 }
+/** Told for a model that is not Claude, by the name it will hear itself. */
+function mindWords() {
+  const m = nuMind.picked
+  return !m || isClaude(m) ? '' : ` It thinks with ${m.modelId}, awake ${dayWords(nuMind.minutes)}${nuMind.minutes < 1440 ? ' a day' : ''} at most.`
+}
 async function nuNext() {
-  if (nu.step < 3) { nu.step++; drawNursery(); return }
+  if (nu.step === 3) {
+    await nuMind.loading
+    if (nu.step !== 3) return
+    if (!nuMind.picked) { showNuErr('Choose which mind it gets.'); return }
+  }
+  if (nu.step < 4) { nu.step++; if (nu.step === 3) loadMinds(); drawNursery(); return }
   if (nu.busy) return
   $('nu-err').hidden = true
   const body = { lifespanDays: spanDays(), mode: nu.mode }
@@ -377,17 +408,19 @@ async function nuNext() {
   const first = $('nu-first').value.trim()
   if (first) body.firstMessage = first
   if (nu.note && nu.noteFrom !== null) body.lastNoteFrom = nu.noteFrom
+  // Claude is what it gets anyway
+  if (nuMind.picked && !isClaude(nuMind.picked)) Object.assign(body, nuMind.choice)
   nu.busy = true
   $('nu-next').disabled = true
   const r = await postJson('/api/creatures', body)
   nu.busy = false
   $('nu-next').disabled = false
-  if (!r.ok) { showNuErr(`It didn’t wake: ${r.error ?? 'the Pi did not answer'}`); return }
+  if (!r.ok) { showNuErr(`It didn’t wake: ${r.error ?? 'the observatory did not answer'}`); return }
   $('nu-first').value = ''
   nu.newId = typeof r.creatureId === 'number' || typeof r.creatureId === 'string' ? r.creatureId : null
   if (nu.newId !== null) $('nu-watch').href = `#/c/${nu.newId}/now`
   nu.waiting = true
-  nu.step = 4
+  nu.step = 5
   drawNursery()
   kick()
 }

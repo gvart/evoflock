@@ -1,6 +1,7 @@
 // Many creatures: the switcher (rail on a wide screen, a strip on a phone) and All creatures, an overview of every one.
 // A server with one creature sends no `society` in /api/now, and none of this shows.
 import { $, el, getScope, clock, minOfDay, midnight, dur, pct, moodQuad, QUAD_WORDS, setCreature, MIN } from './util.js'
+import { awakeToday, inForce } from './models.js'
 import { S, computeState, arcsFor } from './app.js'
 import { drawUnread } from './unread.js'
 
@@ -111,7 +112,9 @@ export function drawSwitcher(id = getScope(), place = 'now') {
 async function nowOf(id) {
   const res = await fetch(`/api/c/${id}/now`)
   if (!res.ok) throw new Error(String(res.status))
-  return res.json()
+  const n = await res.json()
+  try { n.mind = await (await fetch(`/api/c/${id}/creature/model`)).json() } catch { /* its card says nothing about it */ }
+  return n
 }
 
 /** All creatures: a card each, then one 24-hour lane per creature, so their days line up. */
@@ -157,7 +160,10 @@ function draw() {
     fact('Life', cr.day ? `Day ${cr.day}${cr.lifespanDays ? ` of ${cr.lifespanDays}` : ''}` : null)
     const quad = moodQuad(n?.mood ?? c.mood)
     fact('Mood', (n?.mood ?? c.mood)?.label ? `${(n?.mood ?? c.mood).label}${quad ? `, ${QUAD_WORDS[quad]}` : ''}` : null)
-    if (n?.energy) fact('Energy', `${pct(n.energy.ownWeek ?? 0)} of the week used`)
+    fact('Thinks with', inForce(n?.mind)?.model.name)
+    const aw = awakeToday(n?.mind, n?.energy)
+    if (aw) fact('Awake today', aw.text)
+    else if (n?.energy) fact('Energy', `${pct(n.energy.ownWeek ?? 0)} of the week used`)
     fact('Lives in', `${c.runtime === 'bare' ? 'the bare slot' : c.runtime === 'container' ? 'its own container' : 'its home'}${hostOf(c) ? ` on ${hostOf(c).name}` : ''}`)
     a.append(facts)
     const words = cr.lastWords ?? c.lastWords ?? n?.voice?.text ?? null

@@ -77,7 +77,7 @@ for (const size of Object.keys(SIZES) as (keyof typeof SIZES)[]) {
       ['setup-3', { setupDone: false, claude: 'not-connected', claudeKind: null, creature: null }, '', async (p) => { await p.click('#su-steps li:nth-child(1) button'); await p.evaluate(() => { for (let i = 0; i < 2; i++) (document.getElementById('su-next') as HTMLButtonElement).click() }); await p.fill('#su-p1', 'a long password').catch(() => {}); await p.fill('#su-p2', 'a long password').catch(() => {}); await p.click('#su-next'); await p.waitForTimeout(300) }],
       ['nursery', { creature: null }, '', async () => {}],
       ['nursery-1', { creature: null }, '', async (p) => { await p.click('#nu-start') }],
-      ['nursery-3', { creature: null }, '', async (p) => { await p.click('#nu-start'); await p.click('#nu-next'); await p.click('#nu-next') }],
+      ['nursery-3', { creature: null }, '', async (p) => { await p.click('#nu-start'); for (let i = 0; i < 3; i++) await p.click('#nu-next') }],
       ['now-life', {}, '', async () => {}],
       ['dead', { creature: alive({ lifeId: 1, state: 'dead', day: 30, daysLeft: 0, bornAt: T0 - 30 * DAY, diesAt: T0 - 60_000, lastWords: 'Leave the feeder full for whoever comes next.' }) }, '', async () => {}],
       ['review', { creature: null }, 'review/1', async () => {}],

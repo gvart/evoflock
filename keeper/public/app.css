@@ -1524,3 +1524,65 @@ select { -webkit-appearance: none; appearance: none; min-height: 48px; padding: 
   .fb-tree { border-bottom: 0; border-right: 1px solid var(--line); }
   .pj-grid { grid-template-columns: minmax(0, 1fr) 300px; align-items: start; }
 }
+/* ======================= models: the list, adding one, and choosing one for a creature ======================= */
+.mo-list { list-style: none; padding: 0; margin: 0 0 14px; display: grid; gap: 12px; }
+.mo-item { display: flex; flex-direction: column; gap: 6px; }
+.mo-item p { margin: 0; overflow-wrap: anywhere; }
+.mo-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; }
+.mo-name { font-size: 19px; min-width: 0; overflow-wrap: anywhere; }
+.mo-state { font-weight: 600; font-size: 15px; color: var(--t2); }
+.mo-state.is-ok, .am-test.is-ok b { color: var(--ok); }
+.mo-state.is-bad, .am-test.is-bad b { color: var(--warn); }
+.mo-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; margin-left: -4px; }
+.mo-acts a { min-height: 44px; display: inline-flex; align-items: center; padding: 0 4px; font-weight: 600; }
+.mo-acts .link-btn:disabled { color: var(--t3); cursor: default; }
+.mo-all { min-height: 44px; display: inline-flex; align-items: center; font-weight: 600; }
+.mo-new.card { margin-top: 6px; max-width: 640px; }
+.mo-new { display: flex; flex-direction: column; gap: 16px; }
+.mo-new[hidden] { display: none; }
+.mo-step { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.mo-panel { margin-top: 14px; max-width: 640px; }
+.mo-step p { margin: 0; }
+.mo-h { margin: -10px 0 0; font-size: 26px; }
+.mo-h:focus { outline: none; }
+.mo-fld { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.mo-fld[hidden] { display: none; }
+.mo-fld input, .mo-fld select { width: 100%; min-width: 0; }
+.mo-tip { font-size: 16px; }
+.mo-step .adv { margin: 0; }
+.mo-step .adv[open] { display: flex; flex-direction: column; gap: 14px; }
+.mo-step .link-btn { align-self: flex-start; }
+.mo-opt { position: relative; }
+.mo-opt input { position: absolute; opacity: 0; width: 100%; height: 100%; inset: 0; margin: 0; cursor: pointer; }
+.mo-opt b, .mo-opt span { overflow-wrap: anywhere; }
+.mo-opt:has(input:checked) { background: var(--raised); box-shadow: inset 0 0 0 2px var(--acc); }
+.mo-opt:has(input:focus-visible) { outline: 2px solid var(--acc); outline-offset: 2px; }
+.mo-opt:has(input:disabled) { background: transparent; border: 1px dashed var(--line); cursor: not-allowed; }
+.mo-opt:has(input:disabled) b { color: var(--t2); }
+.mo-opt input:disabled { cursor: not-allowed; }
+.card .mo-opt { background: var(--raised); }
+.card .mo-opt:has(input:disabled) { background: transparent; }
+.am-list { list-style: none; margin: 0; padding: 4px; display: grid; gap: 6px; max-height: 320px; overflow-y: auto; }
+.am-list:empty { display: none; }
+.am-model { width: 100%; min-height: 48px; padding: 10px 16px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--raised); color: var(--t1); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.am-model:hover { border-color: var(--acc); }
+.am-model:disabled { opacity: .5; cursor: default; }
+.mo-own { align-self: flex-start; max-width: 100%; overflow-wrap: anywhere; }
+.am-test { display: flex; flex-direction: column; gap: 6px; }
+.am-test span { font-size: 16px; color: var(--t2); overflow-wrap: anywhere; }
+.am-test + .btn { align-self: flex-start; }
+.mind-pick { display: flex; flex-direction: column; gap: 16px; }
+.mind-pick[hidden] { display: none; }
+.aw-box { display: flex; flex-direction: column; gap: 14px; max-width: 560px; }
+.aw-box[hidden] { display: none; }
+.aw-box p { margin: 0; }
+.aw-row { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.aw-row .fld { flex: 1 1 200px; }
+.wd-why { margin: 0 0 12px; }
+@media (max-width: 799px) { .st-seg button { padding-left: 6px; padding-right: 6px; } }
+.mo-step p:empty { display: none; }
+.mo-list[hidden] { display: none; }
+.mo-fld input[type="number"] { min-height: 48px; padding: 0 14px; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--bg); color: var(--t1); font: inherit; }
+body.is-setup .sw-top { display: none; }
+@media (max-width: 799px) { .setup { align-content: flex-start; } }
+.mo-panel.restore .row-actions { margin-top: 16px; }

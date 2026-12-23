@@ -61,7 +61,7 @@ async function fill() {
   }
 }
 
-const endWords = (w) => (w.status === 'error' ? 'ended in error' : /cut|limit|timeout/.test(w.status ?? '') ? 'cut off at its limit' : 'rested')
+const endWords = (w) => (w.why ? `ended early: ${w.why}` : w.status === 'error' ? 'ended in error' : /cut|limit|timeout/.test(w.status ?? '') ? 'cut off at its limit' : 'rested')
 const withToday = (w) => ({ ...w, ...((S.today?.wakes ?? []).find((x) => x.id === w.id) ?? {}), kind: w.kind })
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`
 
@@ -296,6 +296,7 @@ async function detail(w, t) {
   ol.append(...items.map(threadNode))
   const kids = [head, title, sum]
   if (!thoughts && acts) kids.push(el('p', 'small t2 wd-quiet', 'It said nothing about its thinking in this wake; only what it did is shown.'))
+  if (w.why && !live) kids.push(el('p', 'wd-why warn-t', `It ended early: ${w.why}.`))
   kids.push(ol)
   if (data.truncated) kids.push(el('p', 'small t2', 'Only its latest events are kept here.'))
   if (w.note && !live) {

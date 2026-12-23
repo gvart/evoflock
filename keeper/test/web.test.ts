@@ -1200,3 +1200,67 @@ test('without keeper data /api/now has no life-cycle fields, so the page keeps s
     for (const k of ['setupDone', 'creature', 'birth']) assert.equal(k in n, false, k)
   } finally { await w.close() }
 })
+
+test('now tells how long it was awake today: wakes and sleeps since local midnight, the running one included', async () => {
+  const w = await makeWorld()
+  try {
+    const cookie = await login(w)
+    const awake = async () => ((await (await get(w, '/api/now', cookie)).json()) as any).energy.awakeTodayMs / MIN_
+    // T0 is 23:00 in Berlin: three wakes of 10, 12 and 5 minutes, and a sleep of 10
+    assert.equal(await awake(), 37)
+    const db = w.brain()
+    const midnight = T0 - 23 * 60 * MIN_
+    const add = db.prepare("INSERT INTO wakes (reason, started_at, ended_at, status) VALUES ('x', ?, ?, 'ok')")
+    add.run(midnight - 30 * MIN_, midnight + 7 * MIN_)
+    add.run(midnight - 90 * MIN_, midnight - 60 * MIN_)
+    assert.equal(await awake(), 44, 'only the part after midnight counts')
+    add.run(T0 - 3 * MIN_, null)
+    assert.equal(await awake(), 47)
+    db.close()
+    w.now.t = T0 + 61 * MIN_
+    assert.equal(await awake(), 1, 'a new day starts from nothing')
+  } finally { await w.close() }
+})
+
+test('a wake that failed tells why in our own words, never what the machine said', async () => {
+  const w = await makeWorld()
+  try {
+    const cookie = await login(w)
+    const db = w.brain()
+    const add = db.prepare("INSERT INTO wakes (id, reason, started_at, ended_at, status) VALUES (?, 'x', ?, ?, ?)")
+    const secret = 'http://192.168.1.20:11434 SENTINEL'
+    const cases = [
+      ['error', { reason: 'error', detail: `502: {"error":{"message":"your model cannot be reached right now ${secret}"}}` }, 'its model could not be reached'],
+      ['error', { reason: 'error', detail: `502: your model answered with something that is not an answer ${secret}` }, 'what answers at its model’s address is no model server'],
+      ['error', { reason: 'auth', detail: `401: your model did not accept this call ${secret}` }, 'its model did not accept the key'],
+      ['error', { reason: 'auth', detail: `API Error: 401 OAuth token has expired ${secret}` }, 'its login was not accepted'],
+      ['limit', { reason: 'limit', detail: `429 ${secret}` }, 'the limit of its model was reached'],
+      ['error', { reason: 'error', detail: `404: model not found ${secret}` }, 'the server does not have its model'],
+      ['error', { reason: 'error', detail: secret }, undefined],
+      ['ok', { reason: 'done' }, undefined],
+    ] as const
+    cases.forEach(([status, end], i) => {
+      const id = 10 + i, at = T0 - (100 - i) * MIN_
+      add.run(id, at, at + 30_000, status)
+      w.log.append({ at: at - DAY_MS, wakeId: id, source: 'creature', type: 'model-end', payload: { type: 'end', reason: 'limit', costUsd: 0 } }) // an earlier life's
+      w.log.append({ at: at + 20_000, wakeId: id, source: 'creature', type: 'model-end', payload: { type: 'end', costUsd: 0, ...end } })
+    })
+    db.close()
+    for (const path of ['/api/week', '/api/wakes']) {
+      const text = await (await get(w, path, cookie)).text()
+      assert.doesNotMatch(text, /SENTINEL|192\.168/)
+      const { wakes } = JSON.parse(text)
+      cases.forEach(([, , why], i) => assert.equal(wakes.find((x: any) => x.id === 10 + i).why, why, `${path} ${i}`))
+    }
+    // the alert says the same
+    const alert = async () => ((await (await get(w, '/api/now', cookie)).json()) as any).alerts[0]?.text
+    const end = (payload: object, wakeId = 40) => {
+      w.log.append({ at: w.now.t, wakeId, source: 'creature', type: 'model-end', payload })
+      w.log.append({ at: w.now.t, wakeId, source: 'creature', type: 'wake-end', payload: { status: 'error', kind: 'wake' } })
+    }
+    end({ reason: 'error', detail: `502: your model cannot be reached right now ${secret}` })
+    assert.equal(await alert(), 'Its last wake ended early: its model could not be reached.')
+    end({ reason: 'error', detail: secret }, 41)
+    assert.equal(await alert(), 'A wake ended in error. It may not be able to log in.')
+  } finally { await w.close() }
+})

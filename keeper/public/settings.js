@@ -1,16 +1,97 @@
 // Settings: the day schedule editor, limits and models, controls, backups with a typed-name restore, and its accounts.
 import { $, el, api, getJson, postJson, clock, minOfDay, when, spanWords, MIN } from './util.js'
-import { S, computeState, liveWake, kick, applyTheme } from './app.js'
+import { S, computeState, liveWake, kick, applyTheme, renderNow } from './app.js'
 import { nameOf, lifeGate, drawLifeLine, drawPart } from './life.js'
 import { claudeBox } from './claude.js'
 import { loadHosts } from './hosts.js'
+import { showModels, loadMind, mindPicker, inForce, awakeToday, fillMinutes, dayWords, isClaude } from './models.js'
+import { scopeHost } from './society.js'
 
-let setClaude = null
-/** Its mind: only a server with the life cycle can connect Claude from here. */
+let setClaude = null, setMinds = null, changing = false
+/** Its mind: only a server with the life cycle can connect Claude or give another model from here. */
 function drawMind() {
   const has = !!S.now && 'setupDone' in S.now
   $('mind-card').hidden = !has
-  if (has) (setClaude ??= claudeBox($('set-claude'))).load()
+  if (!has) return
+  const m = S.mind, now = inForce(m)
+  $('mind-say').textContent = now ? `${nameOf()} thinks with ${now.model.name}.` : m ? `${nameOf()} has no model yet. Connect Claude here, or choose another one.` : 'It thinks with Claude. Connect it here.'
+  const away = !!scopeHost()
+  const first = m?.waiting && !m.before // it had none until now
+  $('mind-say').hidden = !!first
+  const note = away ? 'Another model is not possible yet for a creature on another computer.'
+    : first ? `It gets ${m.model.name} once it is asleep.`
+    : m?.waiting ? `It switches to ${m.model.name} once it is asleep. Until then it has ${now.model.name}.`
+    : m?.before ? `If it is awake now, this wake still has ${m.before.name}.` : ''
+  $('mind-note').textContent = note
+  $('mind-note').hidden = !note
+  const alive = S.now.creature && S.now.creature.state !== 'dead'
+  $('mind-change').hidden = changing || away || !m || !alive
+  $('mind-all').hidden = changing || away
+  $('mind-pick').hidden = !changing
+  // Claude's sign-in is there for a creature that has it, or is about to
+  const was = $('set-claude').hidden
+  const claude = changing ? isClaude(setMinds.picked) : !now || isClaude(now.model)
+  $('set-claude').hidden = !claude
+  if (claude && (was || !setClaude)) (setClaude ??= claudeBox($('set-claude'))).load()
+  for (const e of $('sp-limits').querySelectorAll('[data-claude-only]')) e.hidden = !!now && !isClaude(now.model)
+}
+function mindMsg(t, bad = false) { $('mind-msg').textContent = t; $('mind-msg').classList.toggle('is-err', bad) }
+function initMindCard() {
+  setMinds = mindPicker($('set-minds'), { onChange: () => { if (changing) drawMind() }, onAdding: (on) => { $('mind-acts').hidden = on } })
+  const close = () => { changing = false; drawMind(); $('mind-change').focus() }
+  $('mind-change').addEventListener('click', async () => {
+    mindMsg('')
+    await setMinds.load({ id: S.mind?.model?.id, minutes: S.mind?.limit?.minutesPerDay })
+    changing = true
+    drawMind()
+    $('set-minds').querySelector('input:checked, input:enabled')?.focus()
+  })
+  $('mind-keep').addEventListener('click', () => { mindMsg(''); close() })
+  $('mind-use').addEventListener('click', async () => {
+    const c = setMinds.choice
+    if (!c) return mindMsg('Choose a model first.', true)
+    const { name } = setMinds.picked
+    $('mind-use').disabled = true
+    const r = await giveModel(c)
+    $('mind-use').disabled = false
+    if (!r.ok) return mindMsg(`Not changed: ${r.error}.`, true)
+    close()
+    mindMsg(r.waiting ? '' : `Saved. ${nameOf()} thinks with ${name} from its next wake.`)
+    renderNow()
+  })
+  // the time it may be awake, where its other limits are
+  $('aw-save').addEventListener('click', async () => {
+    const id = S.mind?.model?.id
+    $('aw-save').disabled = true
+    const r = await giveModel({ model: id, limit: { kind: 'time', minutesPerDay: Number($('aw-min').value) } })
+    $('aw-save').disabled = false
+    $('aw-msg').classList.toggle('is-err', !r.ok)
+    $('aw-msg').textContent = r.ok ? `Saved. It counts from ${nameOf()}’s next wake.` : `Not saved: ${r.error}.`
+    if (r.ok) { awFor = null; draw(); renderNow() }
+  })
+}
+async function giveModel(body) {
+  let r = { ok: false }
+  try {
+    const res = await api('/api/creature/model', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    r = { ...await res.json(), ok: res.ok }
+  } catch { /* said below */ }
+  if (r.ok) await loadMind()
+  return r.ok ? r : { ok: false, error: r.error ?? 'the observatory did not answer' }
+}
+let awFor = null // the limit the choice of time was last filled from
+/** Its limit in time, in the place of the percents. */
+function drawAwake() {
+  const aw = awakeToday(S.mind, S.now?.energy)
+  $('aw-box').hidden = !aw
+  $('q-grid').hidden = !!aw
+  $('q-h').textContent = aw ? 'Its time' : 'Its quota'
+  $('q-lead').textContent = aw ? `It thinks with ${inForce(S.mind).model.name}, so its limit is time. Its wakes and sleeps count together, from midnight to midnight.` : 'How much of your Claude allowance it may use. This counts only its own use, not yours.'
+  if (!aw) return null
+  $('aw-used').textContent = aw.text
+  $('aw-bar').style.setProperty('width', `${Math.round(aw.frac * 100)}%`)
+  if (awFor !== aw.max) { awFor = aw.max; fillMinutes($('aw-min'), aw.max ?? undefined) }
+  return aw
 }
 
 /** End this life now: only for a living creature with a name, on a server with the life cycle. */
@@ -122,7 +203,7 @@ function moveStart(i, m) {
 
 // ---- data
 /** Another creature is watched: drafts belong to the last one, so they go. */
-export function resetSettings() { loaded = null; quota = null; parts = []; profiles = []; status = 'idle'; errorText = ''; closeForm(); closeDelete() }
+export function resetSettings() { loaded = null; quota = null; parts = []; profiles = []; status = 'idle'; errorText = ''; changing = false; awFor = null; mindMsg(''); $('aw-msg').textContent = ''; closeForm(); closeDelete() }
 export async function loadSettings() {
   const res = await api('/api/settings')
   if (!res.ok) throw new Error('settings unavailable')
@@ -134,6 +215,7 @@ export async function loadSettings() {
 }
 
 export function initSettings() {
+  initMindCard()
   for (const b of document.querySelectorAll('[data-st]')) b.addEventListener('click', () => { location.hash = `#/settings/${b.dataset.st}` })
   const tabs = [...document.querySelectorAll('[data-st]')]
   for (const b of tabs) b.addEventListener('keydown', (e) => {
@@ -252,11 +334,12 @@ function bkMsg(t, bad = false) { $('bk-msg').textContent = t; $('bk-msg').classL
 function accMsg(t, bad = false) { $('acc-msg').textContent = t; $('acc-msg').classList.toggle('is-err', bad) }
 
 export async function showSettings(sub) {
-  const want = ['schedule', 'limits', 'accounts', 'hosts'].includes(sub) ? sub : (tab === 'accounts' && !matchMedia('(min-width: 800px)').matches ? 'schedule' : tab)
+  const want = ['schedule', 'limits', 'accounts', 'hosts', 'models'].includes(sub) ? sub : (tab === 'accounts' && !matchMedia('(min-width: 800px)').matches ? 'schedule' : tab)
   tab = want
   for (const b of document.querySelectorAll('[data-st]')) { b.setAttribute('aria-selected', String(b.dataset.st === want)); b.tabIndex = b.dataset.st === want ? 0 : -1 }
-  for (const id of ['schedule', 'limits', 'accounts', 'hosts']) $(`sp-${id}`).hidden = id !== want
+  for (const id of ['schedule', 'limits', 'accounts', 'hosts', 'models']) $(`sp-${id}`).hidden = id !== want
   $('p-settings').querySelector('.st-seg').hidden = want === 'accounts' && !matchMedia('(min-width: 800px)').matches
+  if (want === 'schedule' || want === 'limits') await loadMind()
   if (want === 'schedule') {
     try { S.settings = await loadSettings(); $('sched-off').hidden = true } catch { $('sched-off').textContent = 'The schedule can’t be read right now. Is the helper running on the Pi?'; $('sched-off').hidden = !!loaded }
     draw()
@@ -264,9 +347,10 @@ export async function showSettings(sub) {
   if (want === 'limits') { try { S.settings = await loadSettings() } catch { /* shown below */ } fillLimits(false); controls(); loadBackups(); drawMind(); drawDanger() }
   if (want === 'accounts') loadAccounts()
   if (want === 'hosts') loadHosts()
+  if (want === 'models') showModels()
   applyTheme()
 }
-export function settingsTick() { if (!$('p-settings').hidden) { if (tab === 'limits') controls(); if (tab === 'schedule') nowLine() } }
+export function settingsTick() { if (!$('p-settings').hidden) { if (tab === 'limits') controls(); if (tab === 'schedule') { nowLine(); drawAwake() } } }
 
 // ---- drawing the schedule
 function nowLine() {
@@ -407,7 +491,9 @@ function draw() {
   drawProfiles()
   if (quota) {
     const awake = parts.filter((x) => profileOf(x.profile)?.maxSessionMinutes !== 0).length
-    $('lm-sum').textContent = `${nameOf()} may use ${quota.fiveHour}% of each five-hour allowance and ${quota.week}% of each week. Its day has ${parts.length === 1 ? 'one part' : `${parts.length} parts`}${awake < parts.length ? `, and it sleeps through ${parts.length - awake === 1 ? 'one' : parts.length - awake}` : ''}.`
+    const aw = drawAwake()
+    const may = aw ? `may be awake ${aw.max === null ? 'for its time' : dayWords(aw.max)}${aw.max !== null && aw.max < 1440 ? ' a day' : ''}` : `may use ${quota.fiveHour}% of each five-hour allowance and ${quota.week}% of each week`
+    $('lm-sum').textContent = `${nameOf()} ${may}. Its day has ${parts.length === 1 ? 'one part' : `${parts.length} parts`}${awake < parts.length ? `, and it sleeps through ${parts.length - awake === 1 ? 'one' : parts.length - awake}` : ''}.`
   }
   // the save bar
   const dirty = isDirty()

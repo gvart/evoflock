@@ -108,3 +108,20 @@ export function threadOf(events: Event[]): ThreadItem[] {
   close()
   return out
 }
+
+/** Why a wake ended before its time, from its model-end, in our own words: what the machine said may hold an address. Null
+ *  when it ended well, or when nothing plain can be said. */
+export function whyEnded(payload: unknown): string | null {
+  const p = obj(payload)
+  const said = str(p.detail)
+  const status = Number(/^\d{3}\b/.exec(said)?.[0] ?? 0)
+  if (p.reason === 'limit') return 'the limit of its model was reached'
+  // a model on Claude's login names its status later in the line
+  if (p.reason === 'auth') return status ? 'its model did not accept the key' : 'its login was not accepted'
+  if (p.reason !== 'error') return null
+  if (status === 404) return 'the server does not have its model'
+  // relay.ts says these two
+  if (status === 502 && said.includes('not an answer')) return 'what answers at its model’s address is no model server'
+  if (status === 502 || status === 503 || status === 504) return 'its model could not be reached'
+  return null
+}

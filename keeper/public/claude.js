@@ -1,5 +1,5 @@
 // Connecting its mind to Claude from the browser: a guided subscription sign-in, or a pasted token or API key.
-// Nothing needs running on the Pi. A secret goes out once in a POST body and is never shown, kept or echoed back.
+// Nothing needs running on the machine itself. A secret goes out once in a POST body and is never shown, kept or echoed back.
 import { el, getJson, postJson, clock } from './util.js'
 
 const KIND_WORDS = { subscription: 'your Claude subscription', 'api-key': 'an Anthropic API key' }
@@ -17,7 +17,7 @@ export function claudeBox(root, { onChange = () => {} } = {}) {
     st.busy = busy; st.error = ''; draw()
     const r = await postJson(path, body)
     st.busy = ''
-    if (!r.ok && !r.state) { st.error = r.error ?? 'the Pi did not answer'; draw(); return null }
+    if (!r.ok && !r.state) { st.error = r.error ?? 'the observatory did not answer'; draw(); return null }
     return r
   }
   function setStatus(r) {
@@ -117,7 +117,6 @@ export function claudeBox(root, { onChange = () => {} } = {}) {
     if (open) out.push(el('div', 'cl-ways'))
     if (st.busy) out.push(el('p', 'cl-busy', st.busy))
     if (st.error) { const p = el('p', 'form-error', st.error); p.setAttribute('role', 'alert'); out.push(p) }
-    out.push(el('p', 'small t3', st.status?.providers?.note ?? 'More providers later. Only Claude is supported now.'))
     root.replaceChildren(...out)
     if (open) root.querySelector('.cl-ways').append(signIn(), paste())
     for (const b of root.querySelectorAll('button, input')) if (st.busy) b.disabled = true

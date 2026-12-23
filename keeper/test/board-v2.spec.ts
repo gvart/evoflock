@@ -179,6 +179,7 @@ test('nursery: Boards offers the commons, a chosen board, or none; commons by de
     await expect(bs.locator('[data-board="2"]')).toContainText('Shared with Wren, Moss')
     await bs.locator('[data-board="none"]').click()
     await page.click('#nu-next')
+    await page.click('#nu-next')
     await expect(page.locator('#nu-summary')).toContainText('It will have no board.')
     await page.click('#nu-next')
     await expect.poll(() => s.posts[0]?.body?.boards).toBe('none')

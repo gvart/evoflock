@@ -109,6 +109,9 @@ export async function makeWorld(opts: { seed?: boolean; brain?: boolean; setting
       const c = cmd as Command | ClaudeCommand
       if (opts.settings && c.do === 'settings-get') return { ok: true, settings: structuredClone(settings.now), timeZone: settings.timeZone, overridden: [...settings.overridden] }
       if (opts.settings && c.do === 'accounts-get') return { ok: true, accounts: views(accounts) }
+      // read by the page all the time, and no command: a helper with no model but Claude
+      if ((c.do as string) === 'creature-model-get') return { ok: true, mind: { model: { id: 'claude', name: 'Claude' }, limit: { kind: 'usage' }, waiting: false, before: null } }
+      if ((c.do as string) === 'model-list') return { ok: true, models: [{ id: 'claude', name: 'Claude', provider: 'claude', modelId: 'claude', deepId: null, baseUrl: null, keyEnd: null, contextWindow: null, test: null, usedBy: [1] }] }
       sent.push(c); onSend.fn?.(c)
       if (opts.settings && c.do === 'accounts-add' && reply.next.ok) accounts.splice(0, accounts.length, ...addAccount(accounts, c.account))
       if (opts.settings && c.do === 'accounts-remove' && reply.next.ok) accounts.splice(0, accounts.length, ...removeAccount(accounts, c.service, c.username))

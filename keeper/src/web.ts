@@ -17,7 +17,7 @@ import type { ClaudeCommand, Command, ModelCommand, Result } from './helper.ts'
 import { checkKey, checkUrl, windowWarning } from './minds.ts'
 import { CLAUDE, type ModelEntry } from './models.ts'
 import { look } from './look.ts'
-import { threadOf } from './thread.ts'
+import { threadOf, whyEnded } from './thread.ts'
 import { PROVIDERS, type ClaudeStatus } from './claude-auth.ts'
 import { listBackups } from './helper.ts'
 import { systemNow, type Now } from './clock.ts'
@@ -174,7 +174,7 @@ const FILES: Record<string, [string, string]> = {
   '/index.html': ['index.html', 'text/html; charset=utf-8'],
   '/tokens.css': ['tokens.css', 'text/css; charset=utf-8'],
   '/app.css': ['app.css', 'text/css; charset=utf-8'],
-  ...Object.fromEntries(['app', 'util', 'dial', 'story', 'mind', 'talk', 'saiddid', 'settings', 'graph', 'life', 'claude', 'thread', 'timeline', 'society', 'board', 'hosts', 'unread', 'projects']
+  ...Object.fromEntries(['app', 'util', 'dial', 'story', 'mind', 'talk', 'saiddid', 'settings', 'graph', 'life', 'claude', 'thread', 'timeline', 'society', 'board', 'hosts', 'unread', 'projects', 'models']
     .map((m): [string, [string, string]] => [`/${m}.js`, [`${m}.js`, 'text/javascript; charset=utf-8']])),
 }
 
@@ -191,6 +191,7 @@ class Watch {
   private undone: Alert | null = null
   private tampered: Alert | null = null
   private login: Alert | null = null
+  private why: { wakeId: number | null; text: string | null } | null = null
   private log: EventLog
   constructor(log: EventLog) { this.log = log }
 
@@ -214,6 +215,7 @@ class Watch {
   private fold(e: Event): void {
     const p = obj(e.payload)
     switch (e.type) {
+      case 'model-end': this.why = { wakeId: e.wakeId, text: whyEnded(p) }; break
       case 'owner-command':
         if (p.ok === false) break
         if (p.do === 'pause') { this.ownerPaused = true; this.undone = null }
@@ -234,7 +236,10 @@ class Watch {
         break
       case 'wake-end':
         if (p.kind === 'sleep') break // a sleep has no login of its own
-        if (p.status === 'error') this.login = { kind: 'login', at: e.at, text: 'A wake ended in error. It may not be able to log in.' }
+        if (p.status === 'error') {
+          const why = this.why?.wakeId === e.wakeId ? this.why.text : null
+          this.login = { kind: 'login', at: e.at, text: why ? `Its last wake ended early: ${why}.` : 'A wake ended in error. It may not be able to log in.' }
+        }
         else this.login = null
         break
       case 'decision': {
@@ -592,6 +597,34 @@ function makeSite(o: SiteOptions) {
     return best
   }
 
+  const dayOf = (t: number) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(t)
+  /** The first minute of the day `t` is in, by the clock on the wall: a day may have 23 or 25 hours. */
+  function midnight(t: number): number {
+    const today = dayOf(t)
+    let to = Math.floor(t / 60_000), from = to - 26 * 60
+    while (to - from > 1) { const mid = Math.floor((from + to) / 2); if (dayOf(mid * 60_000) === today) to = mid; else from = mid }
+    return to * 60_000
+  }
+  /** As the engine counts it against a limit in minutes a day: all wakes and sleeps, also the running one. */
+  function awakeToday(row: (sql: string, ...a: number[]) => Record<string, unknown> | undefined): number {
+    const t = now(), from = midnight(t)
+    return Number(row('SELECT COALESCE(SUM(MIN(COALESCE(ended_at, ?), ?) - MAX(started_at, ?)), 0) AS ms FROM wakes WHERE COALESCE(ended_at, ?) > ? AND started_at < ?', t, t, from, t, from, t)?.ms ?? 0)
+  }
+  /** Adds why it ended to each wake that did not end well. */
+  function withWhy<T extends object>(rows: T[]): T[] {
+    const bad = (rows as (T & Row)[]).filter((w) => w.status === 'error' || w.status === 'limit')
+    if (!bad.length) return rows
+    // ids start again with each life: only what came after this wake began is about it
+    const q = o.log.db.prepare("SELECT payload FROM events WHERE wake_id = ? AND type = 'model-end' AND at >= ? ORDER BY seq DESC LIMIT 1")
+    return rows.map((w) => {
+      if (!(bad as object[]).includes(w)) return w
+      const { id, startedAt } = w as Row
+      const r = q.get(id as number, startedAt as number) as { payload: string } | undefined
+      const why = r ? whyEnded(parseJson(r.payload)) : null
+      return why ? { ...w, why } : w
+    })
+  }
+
   function nowView() {
     watch.refresh()
     const b = brain((db) => {
@@ -614,7 +647,7 @@ function makeSite(o: SiteOptions) {
         wake: row('SELECT id, reason, started_at AS startedAt, ended_at AS endedAt, status, cost_usd AS costUsd, note FROM wakes ORDER BY id DESC LIMIT 1') ?? null,
         nextWakeAt: (next?.nextWakeAt as number | undefined) ?? null,
         // its own use of this five-hour allowance; none once the allowance has reset (the stored number is from before)
-        energy: { usage, ownWeek: Number(state.ownWeek ?? 0), ownFiveHour: fiveResetAt(usage) > now() ? Number(state.ownFive ?? 0) : 0, ownCostUsd: Number(state.ownCostUsd ?? 0) },
+        energy: { usage, ownWeek: Number(state.ownWeek ?? 0), ownFiveHour: fiveResetAt(usage) > now() ? Number(state.ownFive ?? 0) : 0, ownCostUsd: Number(state.ownCostUsd ?? 0), awakeTodayMs: awakeToday(row) },
       }
     })
     const lifecycle = latest(['wake-start', 'wake-end'])
@@ -658,7 +691,7 @@ function makeSite(o: SiteOptions) {
     ).all(now() - 7 * DAY, WEEK_WAKES + 1) as Row[])
     if (!rows) return { brain: 'unavailable', wakes: [], timeZone, at: now() }
     const c = capped(rows, WEEK_WAKES)
-    return { brain: 'ok', wakes: c.rows.reverse().map((w) => ({ ...w, title: titleOf(w.title, w.note) })), ...(c.cut ? { truncated: true } : {}), timeZone, at: now() }
+    return { brain: 'ok', wakes: withWhy(c.rows.reverse()).map((w) => ({ ...w, title: titleOf(w.title, w.note) })), ...(c.cut ? { truncated: true } : {}), timeZone, at: now() }
   }
   // ---- the life cycle
   const setupData = o.globalData ?? o.keeperData
@@ -942,7 +975,7 @@ function makeSite(o: SiteOptions) {
       ).all(...rows.map((r) => r.id)) as { id: number; name: string | null }[]
       for (const r of q) actions.set(r.id, [...(actions.get(r.id) ?? []), String(r.name ?? '?')])
     }
-    return { brain: 'ok', wakes: rows.map((r) => ({ ...r, actions: actions.get(r.id) ?? [] })) }
+    return { brain: 'ok', wakes: withWhy(rows).map((r) => ({ ...r, actions: actions.get(r.id) ?? [] })) }
   }
 
   function wakeView(id: number) {
@@ -1418,7 +1451,6 @@ function makeSite(o: SiteOptions) {
     try { return fn(b) } finally { b.close() }
   }
   const imageOut = (i: ImageRef | null) => (i ? { url: `/api/board/images/${i.id}`, w: i.w, h: i.h, type: i.type } : null)
-  const dayOf = (t: number) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(t)
   function boardRoute(res: ServerResponse, path: string) {
     // creatures of other hosts by their global ids ("h1:2")
     const ids = o.boardDb ? remoteIds(dirname(dirname(o.boardDb))) : new Map<number, string>()
