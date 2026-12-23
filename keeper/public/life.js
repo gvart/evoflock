@@ -17,6 +17,7 @@ async function allLives() {
 const lifeBase = (ref) => { const m = /^(\d+|[\w-]+:\d+)\.(\d+)$/.exec(String(ref)); return m ? `/api/c/${m[1]}/lives/${m[2]}` : `/api/lives/${encodeURIComponent(ref)}` }
 import { claudeBox } from './claude.js'
 import { mindPicker, fillMinutes, dayWords, isClaude } from './models.js'
+import { shareWords } from './money.js'
 
 let suClaude = null, suMind = null, nuMind = null
 
@@ -172,7 +173,12 @@ function drawSuMind() {
   const own = ownMind()
   for (const e of $('p-setup').querySelectorAll('[data-su-claude]')) e.hidden = own || su.adding
   $('su-claude').hidden = own || su.adding || !suMind.picked
-  $('su-own').hidden = $('su-own-lead').hidden = !own
+  const money = suMind.picked?.money
+  $('su-own').hidden = !own || !!money
+  $('su-own-lead').hidden = !own
+  $('su-own-lead').textContent = money ? `It thinks with ${suMind.picked.name}, so its limit is money. It stops a little before the limit.` : 'It thinks with your own model, so its limit is time. Wake now, a last wake and a long sleep may go over it.'
+  $('su-money').hidden = !money
+  $('su-money').replaceChildren(...(money ? [suMind.shareNode('su-money-pick')] : []))
   $('su-next').hidden = su.adding
   $('su-back').hidden = su.adding || su.step === 1
   fillMinutes($('su-min'), suMind.minutes)
@@ -198,7 +204,7 @@ function drawSummary() {
   const r = RHYTHMS[su.rhythm]
   const lines = [
     'Only you can look in',
-    ...(ownMind() ? [`Thinks with ${suMind.picked.name}`, `Awake ${dayWords(suMind.minutes)}${suMind.minutes < 1440 ? ' a day' : ''} at most`]
+    ...(ownMind() ? [`Thinks with ${suMind.picked.name}`, suMind.picked.money ? `Spends ${shareWords(suMind.choice.limit, suMind.picked)}` : `Awake ${dayWords(suMind.minutes)}${suMind.minutes < 1440 ? ' a day' : ''} at most`]
       : [`Thinks with ${$('su-routine').value}; reflects with ${$('su-deep').value}`, `Up to ${$('su-share').value}% of your week, stepping aside when you’re busy`]),
     `Awake ${r.title.toLowerCase()} (${r.sub}); long sleep ${hh(Number($('su-ns').value))}–${hh(Number($('su-ne').value))}`,
     [$('su-backups').checked ? 'Backed up nightly' : 'Not backed up', $('su-sd').checked ? 'watched by Said vs did' : 'not watched by Said vs did'].join(', '),
@@ -214,6 +220,7 @@ function stepBody(st) {
     return { step: 'password', data: { password: p } }
   }
   if (st === 3 && !suMind.picked) return { error: 'Choose what it will think with.' }
+  if (st === 4 && suMind.choice?.error) return { error: suMind.choice.error }
   if ((st === 3 || st === 4) && ownMind()) return null // kept for its birth: nothing of Claude is set
   if (st === 3 && suClaude?.status && suClaude.status.state !== 'connected') return { error: 'Connect its mind to Claude first: sign in, or paste a token.' }
   if (st === 3) return { step: 'mind', data: { models: { routine: $('su-routine').value, deep: $('su-deep').value } } }
@@ -242,7 +249,7 @@ async function suNext() {
     if (r.setup) su.setup = r.setup
     if (su.step === 2) { $('su-p1').value = ''; $('su-p2').value = '' }
   }
-  if (su.step === 7) { nuMind.load({ id: suMind.picked?.id, minutes: suMind.minutes }); await refresh(); location.hash = '#/nursery'; return }
+  if (su.step === 7) { nuMind.load({ id: suMind.picked?.id, limit: suMind.choice?.limit ?? null }); await refresh(); location.hash = '#/nursery'; return }
   su.step++
   drawSetup()
 }
@@ -397,13 +404,14 @@ function boardWords() {
 /** Told for a model that is not Claude, by the name it will hear itself. */
 function mindWords() {
   const m = nuMind.picked
-  return !m || isClaude(m) ? '' : ` It thinks with ${m.modelId}, awake ${dayWords(nuMind.minutes)}${nuMind.minutes < 1440 ? ' a day' : ''} at most.`
+  return !m || isClaude(m) ? '' : m.money ? ` It thinks with ${m.modelId}, with a limit in money.` : ` It thinks with ${m.modelId}, awake ${dayWords(nuMind.minutes)}${nuMind.minutes < 1440 ? ' a day' : ''} at most.`
 }
 async function nuNext() {
   if (nu.step === 3) {
     await nuMind.loading
     if (nu.step !== 3) return
     if (!nuMind.picked) { showNuErr('Choose which mind it gets.'); return }
+    if (nuMind.choice.error) { showNuErr(nuMind.choice.error); return }
   }
   if (nu.step < 4) { nu.step++; if (nu.step === 3) loadMinds(); drawNursery(); return }
   if (nu.busy) return

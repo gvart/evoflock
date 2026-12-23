@@ -9,6 +9,7 @@ import { showSociety, initBoard } from './board.js'
 import { refreshUnread } from './unread.js'
 import { initHosts } from './hosts.js'
 import { initModels, loadMind, awakeToday } from './models.js'
+import { moneyOf, usedUpWords } from './money.js'
 import { showStory, initStory, resetStory } from './story.js'
 import { showProject, showProjectCards } from './projects.js'
 import { showMind, initMind } from './mind.js'
@@ -221,6 +222,9 @@ function listen() {
 
 // ---- Now: the state machine, first match wins
 export function liveWake(n) { return (n?.day ?? []).find((w) => w.endedAt === null || w.endedAt === undefined) ?? null }
+/** Its last decision, when that was to wait for money. */
+const broke = (n) => { const d = n.activity?.decision; return d?.decision === 'waiting' && /: money$/.test(d.reason ?? '') ? d : null }
+const mindless = (n) => n.activity?.decision?.decision === 'no-mind'
 export function computeState(n) {
   if (!n) return { card: null, body: 'loading' }
   const t = n.at
@@ -238,7 +242,8 @@ export function computeState(n) {
   else if (!live) body = 'asleep'
   else body = 'awake'
   let card = null
-  if (!n.paused && !live && n.nextWakeAt && t - n.nextWakeAt > STOP_AFTER) card = 'stopped'
+  // one that waits for money is due when it looks again, and one without a model it can use says so itself: neither is stopped
+  if (!n.paused && !live && n.nextWakeAt && !mindless(n) && t - Math.max(n.nextWakeAt, broke(n)?.until ?? 0) > STOP_AFTER) card = 'stopped'
   else if (danger.length) card = 'attention'
   else if (brainDown || sensorsDown) card = 'error'
   else if (alerts.length) card = 'warn'
@@ -298,7 +303,9 @@ function nowCopy(n, st) {
       ? { h: 'Someone new is waking up', s: `No name yet · its first wake began ${dur(t - live.startedAt)} ago` }
       : { h: 'Someone new is here', s: n.nextWakeAt ? `No name yet · wakes at ${clock(n.nextWakeAt)}` : 'No name yet' }
     case 'longsleep': return { h: 'In its long sleep', s: n.nextWakeAt && n.nextWakeAt > t ? `Going over its memories · back around ${clock(n.nextWakeAt)}` : 'Going over its memories' }
-    case 'asleep': return { h: `${nameOf(n)} is asleep`, s: n.nextWakeAt && n.nextWakeAt > t ? `Wakes at ${clock(n.nextWakeAt)} · in ${dur(n.nextWakeAt - t)}` : 'No wake planned yet' }
+    case 'asleep': if (broke(n)) return { h: `${nameOf(n)} is asleep`, s: `It waits for more money for its model${broke(n).until > t ? ` · looks again at ${clock(broke(n).until)}` : ''}` }
+      if (mindless(n)) return { h: `${nameOf(n)} is asleep`, s: `It can’t think: ${n.activity.decision.reason ?? 'it has no model it can use'}` }
+      return { h: `${nameOf(n)} is asleep`, s: n.nextWakeAt && n.nextWakeAt > t ? `Wakes at ${clock(n.nextWakeAt)} · in ${dur(n.nextWakeAt - t)}` : 'No wake planned yet' }
     default: {
       const p = partAt(parts, minOfDay(live.startedAt))
       const by = live.startedAt + (p?.maxRun ?? DEFAULT_RUN) * MIN
@@ -533,9 +540,19 @@ function renderEnergy(n) {
   const t = n.at
   const v = $('energy-verdict')
   // a limit in time: nothing here is about Claude then
-  const aw = awakeToday(S.mind, n.energy)
+  const mo = moneyOf(S.mind)
+  const aw = mo ?? awakeToday(S.mind, n.energy)
   $('m-awake').hidden = !aw
   for (const e of [$('m-five'), $('m-week'), $('energy').querySelector('.own')]) e.hidden = !!aw
+  $('m-awake').querySelector('.m-label').textContent = mo ? 'Spent today' : 'Awake today'
+  $('m-awake').querySelector('.m-pace').textContent = !mo ? 'It starts again at midnight.' : mo.known ? mo.lines.join(' ') : ''
+  if (mo) {
+    $('m-awake').querySelector('.m-used').textContent = mo.today
+    $('m-awake').querySelector('.bar-fill').style.setProperty('--w', pct(mo.frac))
+    v.textContent = !mo.known ? '' : mo.usedUp ? usedUpWords(mo.usedUp).split('.')[0] : mo.low ? 'Running low' : 'Plenty left'
+    v.classList.toggle('is-low', mo.low)
+    return
+  }
   if (aw) {
     $('m-awake').querySelector('.m-used').textContent = aw.text
     $('m-awake').querySelector('.bar-fill').style.setProperty('--w', pct(aw.frac))

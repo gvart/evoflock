@@ -140,9 +140,9 @@
             <p class="small t2 m-pace"></p>
           </div>
           <div class="meter" id="m-awake" hidden>
-            <div class="meter-head"><span>Awake today</span><span class="m-used"></span></div>
+            <div class="meter-head"><span class="m-label">Awake today</span><span class="m-used"></span></div>
             <div class="bar"><i class="bar-fill"></i></div>
-            <p class="small t2">It starts again at midnight.</p>
+            <p class="small t2 m-pace">It starts again at midnight.</p>
           </div>
           <details class="own"><summary>Its share and cost</summary><p id="energy-own" class="small t2"></p></details>
         </section>
@@ -445,9 +445,12 @@
           <h2 id="q-h" class="lm-h">Its quota</h2>
           <p id="q-lead" class="t2 lm-lead">How much of your Claude allowance it may use. This counts only its own use, not yours.</p>
           <div id="aw-box" class="q-box card aw-box" hidden>
-            <div class="slider-head"><span>Awake today</span><output id="aw-used"></output></div>
+            <div class="slider-head"><span id="aw-label">Awake today</span><output id="aw-used"></output></div>
             <span class="q-bar" aria-hidden="true"><i id="aw-bar"></i></span>
-            <div class="aw-row"><label class="fld">Awake each day, at most<select id="aw-min"></select></label><button id="aw-save" class="btn" type="button">Save the time</button></div>
+            <p id="aw-left" class="small t2" hidden></p>
+            <button id="aw-raise" class="btn btn-s aw-raise" type="button" hidden>Raise the limit</button>
+            <div id="aw-money" class="aw-box" hidden><div id="aw-share"></div><button id="aw-share-save" class="btn aw-raise" type="button">Save its limit</button></div>
+            <div id="aw-row" class="aw-row"><label class="fld">Awake each day, at most<select id="aw-min"></select></label><button id="aw-save" class="btn" type="button">Save the time</button></div>
             <p id="aw-msg" class="small" role="status"></p>
           </div>
           <div id="q-grid" class="q-grid">
@@ -539,6 +542,7 @@
           <div class="ctl-text"><h2 id="ctl-h">Wren</h2><p id="ctl-sub" class="t2"></p><div id="ctl-life" class="life-line" hidden><span id="ctl-life-text"></span><span class="life-bar" aria-hidden="true"><i id="ctl-life-fill"></i></span></div></div>
           <div class="row-actions"><button id="ctl-pause" class="btn" type="button">Pause</button><button id="ctl-wake" class="btn btn-acc" type="button">Wake it now</button></div>
           <p id="ctl-msg" class="small ctl-msg" role="status"></p>
+          <button id="ctl-raise" class="btn btn-s" type="button" hidden>Raise the limit</button>
         </section>
             </div>
             <div id="g-part" class="st-group">
@@ -700,6 +704,7 @@
           <h1 class="su-h">How much it may use</h1>
           <p id="su-own-lead" class="lead" hidden>It thinks with your own model, so its limit is time. Wake now, a last wake and a long sleep may go over it.</p>
           <label id="su-own" class="fld" hidden>Awake each day, at most<select id="su-min"></select></label>
+          <div id="su-money" hidden></div>
           <p class="lead" data-su-claude>It shares your Claude allowance. It won’t wake past these limits, except for its last wake or when you press Wake now.</p>
           <div class="slider" data-su-claude><div class="slider-head"><label for="su-share">Most of your week it may use</label><output id="su-share-v"></output></div><input id="su-share" type="range" min="0" max="100" step="5" value="40"></div>
           <div class="slider" data-su-claude><div class="slider-head"><label for="su-five">Stop when your own 5-hour use passes</label><output id="su-five-v"></output></div><input id="su-five" type="range" min="0" max="100" step="5" value="85"></div>

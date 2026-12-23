@@ -1,0 +1,213 @@
+// A limit in money: what a creature may spend, and the fields for a price, for the limits of a model and for a creature's share.
+// The server is the judge of every amount; here they are only shown and read. An amount that is not known is said to be so, never $0.
+import { el, getScope, getZone, dayKey, dayLong, DAY } from './util.js'
+
+/** Who sells models whose money is counted here: one row each, and the page with the price of a model in web.ts. */
+export const PAID = {
+  openrouter: { name: 'OpenRouter', sub: 'One key for the models of many makers. You pay for what is used.', limits: 'https://openrouter.ai/settings/keys' },
+}
+const NO_AMOUNT = 'Enter an amount in dollars, such as 2.50.'
+
+export const usd = (n) => `$${n.toFixed(2)}`
+/** A price as on a price page: two decimals, or as many as it has. */
+const rate = (n) => (typeof n === 'number' ? n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 12, useGrouping: false }) : '')
+const amountOf = (s) => (/^(\d+(\.\d*)?|\.\d+)$/.test(s) ? Number(s) : null)
+/** "$2.00 a day and $10.00 a week"; a part that is null is left out. */
+export const limitWords = ({ day, week }) => [day === null ? '' : `${usd(day)} a day`, week === null ? '' : `${usd(week)} a week`].filter(Boolean).join(' and ')
+export const list = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`)
+const restarts = (k) => (k === 'day' ? 'More at midnight.' : 'More on Monday.')
+export const usedUpWords = (k) => `Used up for ${k === 'day' ? 'today' : 'this week'}. ${restarts(k)}`
+const leftWords = (day, week) => (week < day ? `${usd(week)} is left, all that remains of this week.` : `${usd(day)} is left today.`)
+
+export function away(text, href) {
+  const a = el('a', '', `${text}\u00a0↗`)
+  a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'
+  return a
+}
+export function para(cls, ...parts) { const p = el('p', cls); p.append(...parts); return p }
+
+// ---- what was spent
+/** The lines about the money of a model in the list. `who` gives a user of it its name. */
+export function spentLines(m, who, now = Date.now()) {
+  const $m = m.money
+  if ($m.left === null) return [`What was spent is not known right now. The limits are ${limitWords($m)}.`]
+  const held = $m.held.day || $m.held.week
+  // whose last wake it is kept for: the money is set aside from 8 days before the end
+  const ending = m.usedBy.filter((u) => u.ends > now && u.ends - now < 8 * DAY)
+  const least = Math.min($m.left.day, $m.left.week)
+  return [
+    `Spent today ${usd($m.spentDay)} of ${usd($m.day)} · this week ${usd($m.spentWeek)} of ${usd($m.week)}`,
+    $m.unsure ? `${usd($m.unsure)} of this is for answers that broke off; the real cost may be lower.` : '',
+    $m.usedUp ? `${usedUpWords($m.usedUp)}${least > 0 ? ` The ${usd(least)} that is left is too little to start with.` : ''}` : leftWords($m.left.day, $m.left.week),
+    held ? `${$m.held.day ? '' : 'Of this week, '}${usd(held)} is kept for ${ending.length === 1 ? `${who(ending[0])}’s last wake ${dayKey(ending[0].ends) === dayKey(now) ? 'today' : `on ${dayLong(ending[0].ends)}`}` : ending.length ? `the last wakes of ${list(ending.map(who))}` : 'a last wake'}.` : '',
+  ].filter(Boolean)
+}
+/** The money of a creature whose limit is money, else null. Where it has no share of its own, all creatures with this model
+ *  spend from the same: then it is their sum that is shown, or more would seem to be left than there is. */
+export function moneyOf(mind, id = getScope() ?? 1) {
+  const m = mind?.entry
+  if (!m?.money) return mind?.limit?.kind === 'money' && !mind.waiting ? { known: false, shared: true, share: null, model: null, usedUp: null, low: false, frac: 0, today: 'not known right now', lines: [] } : null
+  const own = m.usedBy.find((u) => u.id === id)
+  const share = own?.share ?? null
+  const part = (k, K) => (typeof share?.[k] === 'number' ? { spent: own[`spent${K}`], of: share[k] } : { spent: m.money[`spent${K}`], of: m.money[k] })
+  const day = part('day', 'Day'), week = part('week', 'Week')
+  const base = { share, model: m, shared: typeof share?.day !== 'number' }
+  if (m.money.left === null || day.spent === null || week.spent === null) return { ...base, known: false, usedUp: null, low: false, frac: 0, today: 'not known right now', lines: [] }
+  const ownLeft = (p) => Math.max(0, Math.round(p.of * 100) - Math.round(p.spent * 100)) / 100
+  const left = { day: Math.min(ownLeft(day), m.money.left.day), week: Math.min(ownLeft(week), m.money.left.week) }
+  const usedUp = own?.usedUp ?? m.money.usedUp
+  return {
+    ...base, known: true, usedUp, own: !!own?.usedUp, frac: Math.min(1, day.spent / day.of), low: !!usedUp || left.day < day.of * 0.15 || left.week < week.of * 0.15,
+    today: `${usd(day.spent)} of ${usd(day.of)}`,
+    lines: [`This week ${usd(week.spent)} of ${usd(week.of)}.`, usedUp ? usedUpWords(usedUp) : leftWords(left.day, left.week), base.shared ? 'All creatures with this model share this.' : ''].filter(Boolean),
+  }
+}
+/** "up to all of its model’s $2.00 a day and $10.00 a week", or "at most $1.50 a day" */
+export const shareWords = (limit, m) => (typeof limit?.day === 'number' || typeof limit?.week === 'number' ? `at most ${limitWords(limit)}` : `up to all of its model’s ${m?.money ? limitWords(m.money) : 'money'}`)
+
+// ---- fields for amounts
+let n = 0
+/** A field for dollars. read() is null for what is no amount; fail(text) says so beside it, and with '' takes it back. */
+function amount(label, value = null, about = '') {
+  const box = el('div', 'mo-fld'), l = el('label', 'fld', label), d = el('div', 'mo-dollar'), i = el('input'), bad = el('p', 'form-error')
+  i.id = `mo-amt-${++n}`; l.htmlFor = i.id; bad.id = `${i.id}-bad`
+  i.type = 'text'; i.inputMode = 'decimal'; i.autocomplete = 'off'
+  i.value = rate(value)
+  const was = i.value
+  const fail = (t) => {
+    bad.textContent = t; bad.hidden = !t
+    if (t) i.setAttribute('aria-invalid', 'true'); else i.removeAttribute('aria-invalid')
+    const by = [about, t ? bad.id : ''].filter(Boolean).join(' ')
+    if (by) i.setAttribute('aria-describedby', by); else i.removeAttribute('aria-describedby')
+  }
+  fail('')
+  d.append(i); box.append(l, d)
+  return { box, bad, input: i, fail, get empty() { return !i.value.trim() }, read: () => (i.value === was && value !== null ? value : amountOf(i.value.trim().replace(/^\$\s*/, ''))) }
+}
+/** Marks each of them that is no amount and goes to the first; true when there is none. */
+function sound(fields, may = () => false) {
+  const wrong = fields.filter((f) => { const no = f.read() === null && !(f.empty && may(f)); f.fail(no ? NO_AMOUNT : ''); return no })
+  wrong[0]?.input.focus()
+  return !wrong.length
+}
+/** Fields two and two beside each other; what is wrong with one stands under both, over the whole width. */
+function pairs(fields) {
+  const all = el('div', 'mo-pairs')
+  for (let i = 0; i < fields.length; i += 2) {
+    const two = fields.slice(i, i + 2), row = el('div', 'mo-price')
+    row.append(...two.map((f) => f.box))
+    all.append(row, ...two.map((f) => f.bad))
+  }
+  return all
+}
+function unit(text) { const p = el('p', 'small t2', text); p.id = `mo-unit-${++n}`; return p }
+
+/** The price of one model. read() gives it, or null after it has marked what is wrong. */
+function priceFields(price, page) {
+  const u = unit(`Prices are in dollars per million tokens${page ? ', as on their page' : ''}. Without a price for the middle two, leave them empty: they then cost what reading does.`)
+  const four = (names, p) => names.map((name, k) => amount(name, p?.[['input', 'cached', 'write', 'output'][k]] ?? null, u.id))
+  const main = four(['Reading', 'Reading again', 'Storing to read again', 'Writing'], price)
+  const over = price?.over
+  const d = el('details', 'adv')
+  const aBox = el('div', 'mo-fld'), al = el('label', 'fld', 'Above how many tokens'), above = el('input')
+  above.type = 'number'; above.min = '1'; above.value = over?.above ?? ''
+  al.append(above); aBox.append(al)
+  const long = four(['Reading a long text', 'Reading it again', 'Storing it to read again', 'Writing after it'], over)
+  const call = amount('Each answer, on top', price?.call ?? null)
+  const inner = el('div', 'mo-pairs')
+  inner.append(aBox, pairs(long), call.box, call.bad)
+  d.append(el('summary', '', over ? `Long texts cost more: above ${over.above.toLocaleString('en-US')} tokens, reading ${`$${rate(over.input)}`} and writing ${`$${rate(over.output)}`}` : price?.call ? `Each answer costs $${rate(price.call)} on top` : 'Long texts or each answer cost extra'), inner)
+  const rates = (fs) => { const [input, cached, write, output] = fs.map((f) => f.read()); return { input, cached: cached ?? input, write: write ?? input, output } }
+  const optional = (fs) => (f) => f === fs[1] || f === fs[2]
+  return {
+    kids: [pairs(main), u, d],
+    read() {
+      const longer = above.value.trim() !== '' || long.some((f) => !f.empty)
+      const badAbove = longer && !(Number.isSafeInteger(Number(above.value)) && Number(above.value) > 0)
+      above.toggleAttribute('aria-invalid', false)
+      if (badAbove) above.setAttribute('aria-invalid', 'true')
+      const extra = [...(longer ? sound(long, optional(long)) && !badAbove : true) ? [] : [0], ...(sound([call], () => true) ? [] : [0])]
+      if (extra.length) { d.open = true; if (badAbove) above.focus() }
+      if (!sound(main, optional(main)) || extra.length) return null
+      return { ...rates(main), ...(call.empty ? {} : { call: call.read() }), ...(longer ? { over: { above: Number(above.value), ...rates(long) } } : {}) }
+    },
+  }
+}
+/** Prices to look at, each with the page to compare it with. `known`: what is filled in, where something is. */
+export function priceForm(items) {
+  const parts = items.map(({ id, price, page, saved }) => {
+    const f = priceFields(price, page)
+    const link = page ? away('the provider’s page', page) : null
+    const lead = !link ? ['Enter the price from the page of the service.'] : price ? [saved ? 'This price counts now. Please compare it with ' : 'We filled this in from a list. Please compare it with ', link] : ['We don’t know the price of this model. Please copy it from ', link]
+    return { f, kids: [...(items.length > 1 ? [el('h3', 'mo-of', id)] : []), para('', ...lead), ...f.kids] }
+  })
+  return { kids: parts.flatMap((p) => p.kids), read: () => { const all = parts.map((p) => p.f.read()); return all.includes(null) ? null : all } }
+}
+
+/** At first: enough for two of the dearest answers, or $2, and five times that a week. */
+export const firstLimits = (largest) => { const day = Math.max(2, Math.ceil(Math.round(2 * largest * 100) / 100)); return { day, week: 5 * day } }
+/** How much a model may spend. read() gives { day, week } or null; refused(text) puts what the server said beside its field, false when it is about neither. */
+export function limitForm({ day, week }, largest, provider) {
+  const u = unit('Both are in dollars. A day starts at midnight, a week on Monday.')
+  const d = amount('A day', day, u.id), w = amount('A week', week, u.id)
+  const p = PAID[provider]
+  return {
+    kids: [pairs([d, w]), u,
+      para('', `All creatures with this model share this. It stops a little before the limit: one answer can cost up to ${usd(largest)}, and we never start one that might not fit.`),
+      alsoThere(p, ' If a price here is wrong, that one still protects you.')],
+    focus: (k = 'day') => (k === 'week' ? w : d).input.focus(),
+    read: () => (sound([d, w]) ? { day: d.read(), week: w.read() } : null),
+    refused(t) {
+      const f = /daily limit|One answer/.test(t) ? d : /week/.test(t) ? w : null
+      if (!f) return false
+      f.fail(t); f.input.focus()
+      return true
+    },
+  }
+}
+export const alsoThere = (p, rest) => (p ? para('say-box mo-tip', 'Also set a ', away(`limit at ${p.name}`, p.limits), `.${rest}`) : para('say-box mo-tip', `Also set a limit at that service.${rest}`))
+
+/** How much of its model's money one creature may spend: all of it, or an amount of its own. `state` is kept up to date with
+ *  what is chosen: { all, day, week }, the amounts as they were typed. */
+export function shareForm(m, state, name) {
+  const node = el('div', 'mo-share')
+  const set = el('div', 'opts')
+  set.setAttribute('role', 'radiogroup')
+  set.setAttribute('aria-label', 'How much may it spend?')
+  const u = unit('In dollars. One of the two is enough.')
+  const d = amount('A day', null, u.id), w = amount('A week', null, u.id)
+  d.input.value = state.day; w.input.value = state.week
+  const own = el('div', 'mo-fld')
+  own.append(pairs([d, w]), u)
+  const opt = (all, title, sub) => {
+    const l = radio(name, all ? 'all' : 'own', title, sub, state.all === all)
+    l.querySelector('input').addEventListener('change', () => { state.all = all; own.hidden = all })
+    return l
+  }
+  set.append(opt(true, 'Up to all of it', `${limitWords(m.money)}, shared by all creatures with this model.`), opt(false, 'At most', 'An amount of its own, inside that.'))
+  own.hidden = state.all
+  d.input.addEventListener('input', () => { state.day = d.input.value })
+  w.input.addEventListener('input', () => { state.week = w.input.value })
+  node.append(el('p', 'fld', 'How much may it spend?'), set, own)
+  return node
+}
+export const shareState = (limit) => ({ all: typeof limit?.day !== 'number' && typeof limit?.week !== 'number', day: rate(limit?.day), week: rate(limit?.week) })
+/** What a share says as a limit, or { error }. */
+export function shareLimit(state) {
+  if (state.all) return { kind: 'money', day: null, week: null }
+  const [day, week] = [state.day, state.week].map((s) => { const t = s.trim().replace(/^\$\s*/, ''); return t ? amountOf(t) ?? NaN : null })
+  return (day === null && week === null) || Number.isNaN(day) || Number.isNaN(week) ? { error: NO_AMOUNT } : { kind: 'money', day, week }
+}
+export function radio(name, value, title, sub, on) {
+  const l = el('label', 'opt mo-opt')
+  const i = el('input')
+  i.type = 'radio'; i.name = name; i.value = value; i.checked = on
+  l.append(i, el('b', '', title), el('span', '', sub))
+  return l
+}
+/** "You checked this price on 23 December. Is it still right?" once that is a month ago. */
+export function oldPrice(m, now = Date.now()) {
+  if (!(now - m.money.checkedAt > 30 * DAY)) return null
+  const day = new Intl.DateTimeFormat('en-GB', { timeZone: getZone(), day: 'numeric', month: 'long' }).format(new Date(m.money.checkedAt))
+  return para('small warn-t', `You checked this price on ${day}. Is it still right? `, ...(m.money.page ? [away('Compare it on the provider’s page', m.money.page)] : []))
+}

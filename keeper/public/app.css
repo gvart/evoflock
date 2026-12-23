@@ -1578,6 +1578,21 @@ select { -webkit-appearance: none; appearance: none; min-height: 48px; padding: 
 .aw-box { display: flex; flex-direction: column; gap: 14px; max-width: 560px; }
 .aw-box[hidden] { display: none; }
 .aw-box p { margin: 0; }
+/* amounts in dollars: the sign stands in the field, and is no part of its name */
+.mo-dollar { position: relative; }
+.mo-dollar::before { content: '$'; position: absolute; left: 14px; top: 0; height: 100%; display: flex; align-items: center; color: var(--t2); pointer-events: none; }
+.mo-fld .mo-dollar input { min-height: 48px; padding: 0 14px 0 30px; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--bg); color: var(--t1); font: inherit; font-size: 17px; }
+.mo-fld input[aria-invalid="true"] { border-color: var(--danger) !important; }
+.mo-price { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: end; }
+.mo-pairs { display: flex; flex-direction: column; gap: 14px; }
+.mo-pairs .form-error { margin: -6px 0 0; }
+.mo-of { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
+.mo-spent { font-weight: 600; }
+.mo-raise, .aw-raise, #ctl-raise { align-self: flex-start; }
+.mo-share { display: flex; flex-direction: column; gap: 14px; }
+.mo-share p { margin: 0; }
+.mo-panel .mo-h { margin: 0; font-size: 22px; }
+.aw-row[hidden] { display: none; }
 .aw-row { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
 .aw-row .fld { flex: 1 1 200px; }
 .wd-why { margin: 0 0 12px; }

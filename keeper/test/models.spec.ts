@@ -2,7 +2,8 @@
 // runs over the real steward and relay; only what a birth starts is stood in for.
 import { test, expect, type Page } from '@playwright/test'
 import { makeWorld, PASSWORD, T0 } from './fixtures/seed.ts'
-import { good, hanging, minds, modelServer, modelsWorld, noTools } from './fixtures/models-world.ts'
+import { good, hanging, minds, modelServer, modelsWorld, noTools, OFFER, paidWorld } from './fixtures/models-world.ts'
+import { PRICE } from './fixtures/minds.ts'
 import { society } from './fixtures/society-mock.ts'
 import { alive } from './fixtures/life-mock.ts'
 
@@ -59,7 +60,7 @@ for (const [size, viewport] of [['1440', { width: 1440, height: 900 }], ['390', 
         await expect(page.locator('#mo-sum')).toHaveText('One model is ready. Wren thinks with Claude.')
         await expect(item(page, 'Claude')).toContainText('Wren')
         await button(page, 'Add a model').click()
-        await expect(page.getByRole('radio')).toHaveCount(3)
+        await expect(page.getByRole('radio')).toHaveCount(4)
         await expect(page.locator('#mo-new')).not.toContainText(/later|soon|OpenAI|Gemini/)
         // for one at home there is no key to ask for, and one line says what Ollama needs
         await page.getByRole('radio', { name: /^On my own computer/ }).check()
@@ -75,7 +76,7 @@ for (const [size, viewport] of [['1440', { width: 1440, height: 900 }], ['390', 
         await expect(key).toHaveAttribute('type', 'password')
         await expect(label(page, 'Address')).toHaveValue(s.at)
         await expect(key).toHaveValue('wrong') // to be corrected, not to be typed again
-        await expect(page.locator('#mo-new')).toContainText('Nothing here counts money yet: set a spending limit at that service. A creature that lives outside a container could read this key.')
+        await expect(page.locator('#mo-new')).toContainText('Its money is not counted, and its limit is in hours. Once it is in the list you can enter its price, and it is counted. Also set a spending limit at that service: a creature that lives outside a container could read this key.')
         await key.fill('sk-SENTINEL-key-9876')
         await button(page, 'See its models').click()
         const found = page.locator('#mo-new .am-list li')
@@ -491,7 +492,8 @@ test('the whole way by keyboard: a model is added without a mouse, and each step
     await page.keyboard.press('Enter')
     await expect(page.locator('#mo-new h2')).toBeFocused()
     await page.keyboard.press('Tab')
-    await page.keyboard.press('ArrowDown') // from Claude to the next one
+    await page.keyboard.press('ArrowDown') // from Claude over OpenRouter
+    await page.keyboard.press('ArrowDown')
     await expect(page.getByRole('radio', { name: /^On my own computer/ })).toBeChecked()
     expect(await page.getByRole('radio', { name: /^On my own computer/ }).evaluate((r) => getComputedStyle(r.closest('label')!).outlineStyle)).toBe('solid')
     await page.keyboard.press('Enter')
@@ -754,4 +756,576 @@ test('a choice that can no longer be had gives the focus to the next one that ca
     await expect(home).toBeDisabled()
     await expect(minds.getByRole('radio', { name: /^Claude/ })).toBeFocused()
   } finally { await w.close() }
+})
+
+// ---- paid models
+const PLAIN = { name: 'Paid', provider: 'openrouter', modelId: 'z/plain', key: 'sk-or-SENTINEL-key-4321', money: { price: PRICE, day: 2, week: 10 } }
+const paidOne = (page: Page, over: object = {}) => ask(page, 'POST', '/api/models', { ...PLAIN, ...over })
+const share = (day: number | null = null, week: number | null = null) => ({ kind: 'money', day, week })
+const give = (page: Page, model: string, limit: object = share()) => ask(page, 'PUT', '/api/creature/model', { model, limit })
+/** From the list to the price of the first model. */
+async function toPrice(page: Page, model = 'z/plain') {
+  await page.getByRole('radio', { name: /^OpenRouter/ }).check()
+  await button(page, 'Next').click()
+  await label(page, 'API key').fill('sk-or-SENTINEL-key-4321')
+  await button(page, 'See its models').click()
+  await button(page, model).click()
+}
+const WORDS = /\brelay\b|\bPi\b|\bpi\b|\bMCP\b|\brunner\b|\bharness\b|\bAPI\b(?! key)|counts money yet/i
+
+for (const [size, viewport] of [['1440', { width: 1440, height: 900 }], ['375', { width: 375, height: 812 }]] as const) {
+  test.describe(`paid, ${size}`, () => {
+    test.use({ viewport })
+
+    test('add OpenRouter: key, model, price filled in, limits, test, saved; the page never gets the key back', async ({ page }) => {
+      const x = await paidWorld()
+      const errors = errorsOf(page)
+      const answers: string[] = []
+      page.on('response', async (r) => { if (/\/api\/models/.test(r.url())) answers.push(await r.text().catch(() => '')) })
+      try {
+        await open(page, x.w, 'settings/models')
+        await button(page, 'Add a model').click()
+        const box = page.locator('#mo-new')
+        await page.getByRole('radio', { name: /^OpenRouter/ }).check()
+        await button(page, 'Next').click()
+        await expect(box).toContainText('Step 2 of 6')
+        await expect(label(page, 'Address')).toHaveCount(0)
+        await expect(label(page, 'API key')).toHaveAttribute('type', 'password')
+        await button(page, 'See its models').click()
+        await expect(box.getByRole('alert')).toHaveText('Enter the key first.')
+        await label(page, 'API key').fill('sk-or-SENTINEL-key-4321')
+        await button(page, 'See its models').click()
+        await expect(box.locator('.am-list li')).toHaveCount(OFFER.length)
+        await button(page, 'z/plain').click()
+        await expect(box.locator('h2')).toHaveText('What does it cost?')
+        await expect(box).toContainText('Step 4 of 6')
+        await expect(box).toContainText('We filled this in from a list. Please compare it with the provider’s page')
+        await expect(box.getByRole('link', { name: /provider’s page/ })).toHaveAttribute('href', 'https://openrouter.ai/z/plain')
+        await expect(box).toContainText('in dollars per million tokens, as on their page')
+        for (const [name, value] of [['Reading', '2.00'], ['Reading again', '0.10'], ['Storing to read again', '2.50'], ['Writing', '10.00']]) await expect(label(page, name!)).toHaveValue(value!)
+        await fits(page)
+        expect(x.entries()).toEqual([]) // nothing is saved before its limits are known
+        await button(page, 'This price is right').click()
+        await expect(box.locator('h2')).toHaveText('How much may it spend?')
+        await expect(box).toContainText('Step 5 of 6')
+        // two answers can cost $2.24
+        await expect(label(page, 'A day')).toHaveValue('3.00')
+        await expect(label(page, 'A week')).toHaveValue('15.00')
+        await expect(box).toContainText('All creatures with this model share this. It stops a little before the limit: one answer can cost up to $1.12, and we never start one that might not fit.')
+        await expect(box).toContainText('Also set a limit at OpenRouter')
+        await expect(box).toContainText('If a price here is wrong, that one still protects you.')
+        await label(page, 'A day').fill('2')
+        await label(page, 'A week').fill('10')
+        await fits(page)
+        const sent = page.waitForRequest((q) => q.method() === 'POST' && q.url().endsWith('/api/models'))
+        await button(page, 'Next').click()
+        expect((await sent).postDataJSON()).toEqual({ name: 'z/plain', provider: 'openrouter', modelId: 'z/plain', key: 'sk-or-SENTINEL-key-4321', money: { price: PRICE, day: 2, week: 10 } })
+        await expect(box.locator('h2')).toHaveText('Test and name it')
+        await expect(box).toContainText('Step 6 of 6')
+        await expect(box.locator('.am-test')).toContainText('This makes one short paid call.')
+        expect(x.paid.fake.requests.filter((q) => q.method === 'POST')).toEqual([]) // it is not made unasked
+        await fits(page)
+        await button(page, 'Test it').click()
+        await expect(box.locator('.am-test')).toContainText('It works')
+        await label(page, 'Name').fill('Clever')
+        await button(page, 'Save').click()
+        const li = item(page, 'Clever')
+        await expect(li).toContainText('✓ Tested today')
+        await expect(li).toContainText('z/plain · OpenRouter')
+        await expect(li).toContainText(/Spent today \$0\.\d\d of \$2\.00 · this week \$0\.\d\d of \$10\.00/)
+        await expect(li).not.toContainText('$0.00') // the test was paid for
+        await fits(page)
+        await li.getByRole('button', { name: /^Edit/ }).click()
+        await expect(label(page, 'API key')).toHaveValue('')
+        await expect(page.locator('#mo-edit')).toContainText('It ends in 4321.')
+        await expect(label(page, 'Address')).toHaveCount(0)
+        expect(await page.evaluate(() => document.documentElement.outerHTML + location.href + JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain('SENTINEL')
+        expect(answers.join()).not.toContain('SENTINEL')
+        expect(errors).toEqual([])
+      } finally { await x.close() }
+    })
+
+    test('without a price it asks for hours, and says that money is not counted', async ({ page }) => {
+      const x = await paidWorld()
+      const errors = errorsOf(page)
+      try {
+        await open(page, x.w, 'settings/models')
+        await button(page, 'Add a model').click()
+        await toPrice(page)
+        await button(page, 'I don’t know the price').click()
+        const box = page.locator('#mo-new')
+        await expect(box).toContainText('This model gets a limit in hours, and its money is not counted.')
+        await expect(box.getByRole('link', { name: /OpenRouter/ })).toHaveAttribute('href', 'https://openrouter.ai/settings/keys')
+        await fits(page)
+        await button(page, 'Back').click()
+        await expect(label(page, 'Writing')).toHaveValue('10.00')
+        await button(page, 'I don’t know the price').click()
+        await button(page, 'Go on without a price').click()
+        await button(page, 'Save').click()
+        const li = item(page, 'z/plain')
+        await expect(li).toContainText('Its money is not counted. The limit is in hours.')
+        await expect(li).not.toContainText('$')
+        expect(x.entries()[0]!.money).toBeUndefined()
+        await page.goto(`${x.w.base}/#/settings/limits`)
+        await button(page, 'Change its model').click()
+        await page.locator('#mind-card').getByRole('radio', { name: /^z\/plain/ }).check()
+        await expect(label(page, 'Awake each day, at most')).toBeVisible()
+        // one without a fixed price can have no other limit
+        await page.goto(`${x.w.base}/#/settings/models`)
+        await button(page, 'Add a model').click()
+        await toPrice(page, 'z/auto')
+        await expect(box).toContainText('This model has no fixed price, so its money cannot be counted.')
+        await expect(label(page, 'Reading')).toHaveCount(0)
+        await expect(button(page, 'This price is right')).toHaveCount(0)
+        // and [Count its money] opens the price step for the first one
+        await button(page, 'Back').click(); await button(page, 'Back').click(); await button(page, 'Back').click(); await button(page, 'Cancel').click()
+        await li.getByRole('button', { name: /^Count its money/ }).click()
+        await expect(li.locator('h2')).toHaveText('What does it cost?')
+        await expect(label(page, 'Reading')).toHaveValue('2.00')
+        await button(page, 'This price is right').click()
+        await label(page, 'A day').fill('2'); await label(page, 'A week').fill('10')
+        await fits(page)
+        await button(page, 'Save the limits').click()
+        await expect(li).toContainText('Spent today $0.00 of $2.00 · this week $0.00 of $10.00')
+        expect(x.entries()[0]!.money).toMatchObject({ price: PRICE, day: 2, week: 10 })
+        expect(errors).toEqual([])
+      } finally { await x.close() }
+    })
+
+    test('a limit under one answer is refused beside the field, with the amount', async ({ page }) => {
+      const x = await paidWorld()
+      try {
+        await open(page, x.w, 'settings/models')
+        await button(page, 'Add a model').click()
+        await toPrice(page)
+        // a price that is none is said where it is typed
+        await label(page, 'Writing').fill('10,00')
+        await button(page, 'This price is right').click()
+        await expect(label(page, 'Writing')).toHaveAttribute('aria-invalid', 'true')
+        await expect(page.locator('#mo-new')).toContainText('Enter an amount in dollars, such as 2.50.')
+        await label(page, 'Writing').fill('20')
+        await button(page, 'This price is right').click()
+        await expect(page.locator('#mo-new')).toContainText('one answer can cost up to $1.28')
+        await label(page, 'A day').fill('1')
+        await button(page, 'Next').click()
+        const day = label(page, 'A day')
+        await expect(day).toHaveAttribute('aria-invalid', 'true')
+        await expect(day).toBeFocused()
+        await expect(day).toHaveAccessibleDescription(/One answer from this model can cost up to \$1\.28\. The daily limit must be at least that\./)
+        await fits(page)
+        expect(x.entries()).toEqual([])
+        await day.fill('2'); await label(page, 'A week').fill('1')
+        await button(page, 'Next').click()
+        await expect(label(page, 'A week')).toHaveAttribute('aria-invalid', 'true')
+        await expect(day).not.toHaveAttribute('aria-invalid', 'true')
+        await expect(label(page, 'A week')).toHaveAccessibleDescription(/must be at least the one for a day/)
+      } finally { await x.close() }
+    })
+
+    test('Claude to a paid model and back asks for the right limit in the same step', async ({ page }) => {
+      const x = await paidWorld(), s = await modelServer(good)
+      const errors = errorsOf(page)
+      try {
+        await open(page, x.w, 'settings/limits')
+        const m = await paidOne(page)
+        const home = await saved(page, s.at)
+        const card = page.locator('#mind-card')
+        const minutes = label(page, 'Awake each day, at most'), all = card.getByRole('radio', { name: /^Up to all of it/ }), most = card.getByRole('radio', { name: /^At most/ })
+        const use = async () => { const put = page.waitForRequest((r) => r.method() === 'PUT'); await button(page, 'Use this model').click(); const b = (await put).postDataJSON(); await expect(button(page, 'Change its model')).toBeVisible(); return b }
+        await button(page, 'Change its model').click()
+        await card.getByRole('radio', { name: /^Home server/ }).check()
+        await minutes.selectOption('120')
+        expect(await use()).toEqual({ model: home.id, limit: { kind: 'time', minutesPerDay: 120 } })
+        // to money: no hours, and all of it unless something else is said
+        await button(page, 'Change its model').click()
+        await card.getByRole('radio', { name: /^Paid/ }).check()
+        await expect(minutes).toHaveCount(0)
+        await expect(all).toBeChecked()
+        await expect(card).toContainText('$2.00 a day and $10.00 a week, shared by all creatures with this model.')
+        await most.check()
+        await button(page, 'Use this model').click()
+        await expect(page.locator('#mind-msg')).toContainText('Enter an amount in dollars, such as 2.50.')
+        await label(page, 'A day').fill('1.50')
+        await label(page, 'A week').fill('4')
+        await fits(page)
+        expect(await use()).toEqual({ model: m.id, limit: share(1.5, 4) })
+        // the same model again: what it has now
+        await button(page, 'Change its model').click()
+        await expect(most).toBeChecked()
+        await expect(label(page, 'A day')).toHaveValue('1.50')
+        // back to hours: neither the amount nor the old hours are taken over
+        await card.getByRole('radio', { name: /^Home server/ }).check()
+        await expect(minutes).toHaveValue('240')
+        expect(await use()).toEqual({ model: home.id, limit: { kind: 'time', minutesPerDay: 240 } })
+        await button(page, 'Change its model').click()
+        await card.getByRole('radio', { name: /^Paid/ }).check()
+        await expect(all).toBeChecked()
+        await card.getByRole('radio', { name: /^Claude/ }).check()
+        await expect(card.getByText('Up to all of it')).toHaveCount(0)
+        expect(await use()).toEqual({ model: 'claude', limit: { kind: 'usage' } })
+        await expect(card).toContainText('Wren thinks with Claude')
+        expect(errors).toEqual([])
+      } finally { await x.close(); await s.close() }
+    })
+
+    test('spent, left and held add up to the limit, also while a call runs', async ({ page }) => {
+      const x = await paidWorld()
+      const errors = errorsOf(page)
+      try {
+        await open(page, x.w, 'settings/models')
+        const m = await paidOne(page)
+        await give(page, m.id)
+        const li = item(page, 'Paid')
+        const look = async () => { await page.reload(); await expect(li).toBeVisible() }
+        x.spent(m.id, 0.42)
+        await look()
+        await expect(li).toContainText('Spent today $0.42 of $2.00 · this week $0.42 of $10.00')
+        await expect(li).toContainText('$1.58 is left today.')
+        const end = x.spent(m.id, 1, 'open')
+        await look()
+        await expect(li).toContainText('Spent today $1.42 of $2.00')
+        await expect(li).toContainText('$0.58 is left today.')
+        await expect(li).not.toContainText('Used up') // the call may cost far less
+        end()
+        // its life ends in 3 hours: 0.36 less what a shorter answer costs, at most a quarter of the day
+        x.ends(Date.now() + 3 * 3_600_000)
+        await look()
+        const text = await li.innerText()
+        const [, spent, held, left] = [/x?/, /Spent today \$([\d.]+)/, /\$([\d.]+) is kept for Wren’s last wake/, /\$([\d.]+) is left today/].map((q) => Number(q.exec(text)?.[1]))
+        expect(Math.round((spent! + held! + left!) * 100)).toBe(200)
+        expect(held).toBeGreaterThan(0)
+        await fits(page)
+        // a broken answer, and all of it gone
+        x.spent(m.id, 0.72, 'broken'); x.spent(m.id, 0.4)
+        await look()
+        await expect(li).toContainText('$0.72 of this is for answers that broke off; the real cost may be lower.')
+        await expect(li).toContainText('Used up for today. More at midnight.')
+        await expect(li.getByRole('button', { name: /^Raise the limit/ })).toBeVisible()
+        await fits(page)
+        // the week has less than the day
+        await ask(page, 'PATCH', `/api/models/${m.id}`, { money: { day: 3, week: 3 } })
+        x.ends(Date.now() + 60 * 86_400_000)
+        await look()
+        await expect(li).toContainText('$1.46 is left today.')
+        // and when nobody can say, nothing is claimed
+        x.paid.away.now = true
+        await look()
+        await expect(li).toContainText('What was spent is not known right now.')
+        expect(await li.innerText()).not.toMatch(/\$0(\.00)?\b|left|Spent today/)
+        await page.goto(`${x.w.base}/#/now`)
+        await expect(page.locator('#energy')).toContainText('not known right now')
+        expect(await seen(page, '#energy')).not.toContain('$')
+        expect(errors).toEqual([])
+      } finally { await x.close() }
+    })
+
+    test('wake now without money offers to raise the limit; after raising, it wakes', async ({ page }) => {
+      const x = await paidWorld()
+      const errors = errorsOf(page)
+      try {
+        await open(page, x.w, 'settings/limits')
+        const m = await paidOne(page)
+        await give(page, m.id, share(1.5, 5))
+        await page.reload()
+        x.spent(m.id, 1.3)
+        const raise = page.locator('#ctl-raise'), msg = page.locator('#ctl-msg')
+        await button(page, 'Wake it now').click()
+        await expect(msg).toHaveText('The money for today is used up.')
+        await fits(page)
+        // it is its own share that is gone, and that is what is raised
+        await raise.click()
+        await expect(page.locator('#sp-schedule')).toContainText('Spent today$1.30 of $1.50')
+        await expect(page.locator('#sp-schedule')).toContainText('Used up for today. More at midnight.')
+        await page.locator('#aw-box').getByRole('radio', { name: /^Up to all of it/ }).check()
+        await button(page, 'Save its limit').click()
+        await expect(page.locator('#aw-msg')).toHaveText('Saved. It counts from Wren’s next wake.')
+        await fits(page)
+        expect((await ask(page, 'GET', '/api/creature/model')).limit).toEqual(share())
+        // and now that of the model
+        x.spent(m.id, 0.5)
+        await page.goto(`${x.w.base}/#/settings/limits`)
+        await button(page, 'Wake it now').click()
+        await expect(msg).toHaveText('The money for today is used up.')
+        await raise.click()
+        await expect(label(page, 'A day')).toBeFocused()
+        await label(page, 'A day').fill('4')
+        await fits(page)
+        const patch = page.waitForRequest((r) => r.method() === 'PATCH')
+        await button(page, 'Save the limits').click()
+        expect((await patch).postDataJSON()).toEqual({ money: { day: 4, week: 10 } }) // never the price
+        await expect(item(page, 'Paid')).toContainText('of $4.00')
+        await page.goto(`${x.w.base}/#/settings/limits`)
+        await button(page, 'Wake it now').click()
+        await expect(msg).toHaveText('It wakes within a minute.')
+        await expect(raise).toBeHidden()
+        // without the count it is not said that it is used up
+        x.paid.away.now = true
+        await button(page, 'Wake it now').click()
+        await expect(msg).toContainText('what was spent cannot be read at the moment')
+        await expect(raise).toBeHidden()
+        expect(errors.filter((e) => !/503/.test(e))).toEqual([])
+      } finally { await x.close() }
+    })
+
+    test('"counts money yet" is nowhere; no forbidden word is on any step', async ({ page }) => {
+      const x = await paidWorld()
+      const clean = async (where: string) => expect((await page.locator(where).innerText()).replace(/in dollars per million tokens|Above how many tokens|above [\d,]+ tokens|in tokens|, in tokens/gi, '')).not.toMatch(new RegExp(`${WORDS.source}|token`, 'i'))
+      try {
+        await open(page, x.w, 'settings/models')
+        await button(page, 'Add a model').click()
+        await clean('#mo-new')
+        await page.getByRole('radio', { name: /^Other/ }).check(); await button(page, 'Next').click(); await clean('#mo-new'); await button(page, 'Back').click()
+        await page.getByRole('radio', { name: /^OpenRouter/ }).check(); await button(page, 'Next').click(); await clean('#mo-new')
+        await label(page, 'API key').fill('k'); await button(page, 'See its models').click(); await clean('#mo-new')
+        await button(page, 'z/dear').click()
+        await page.locator('#mo-new summary').click()
+        await clean('#mo-new')
+        await expect(page.locator('#mo-new')).toContainText('Long texts cost more: above 272,000 tokens, reading $4.00 and writing $75.00')
+        await fits(page)
+        await button(page, 'I don’t know the price').click(); await clean('#mo-new'); await button(page, 'Back').click()
+        await button(page, 'This price is right').click(); await clean('#mo-new')
+        await button(page, 'Next').click()
+        await page.locator('#mo-new summary').click(); await clean('#mo-new')
+        await fits(page)
+        await button(page, 'Save').click()
+        const [m] = x.entries()
+        await give(page, m!.id)
+        x.ends(Date.now() + 3 * 3_600_000)
+        x.spent(m!.id, 1.2, 'broken'); x.spent(m!.id, 5)
+        await page.reload(); await expect(item(page, 'z/dear')).toContainText('Used up')
+        for (const b of ['Test', 'Limits', 'Price', 'Edit', 'Delete']) { await item(page, 'z/dear').getByRole('button', { name: `${b} z/dear`, exact: true }).click(); await clean('#sp-models'); await fits(page) }
+        for (const [hash, where] of [['settings/schedule', '#sp-schedule'], ['settings/limits', '#sp-limits'], ['now', '#p-now']]) { await page.goto(`${x.w.base}/#/${hash}`); await expect(page.locator(where!)).toBeVisible(); await clean(where!); await fits(page) }
+        await page.goto(`${x.w.base}/#/settings/limits`)
+        await button(page, 'Change its model').click()
+        await clean('#mind-card'); await fits(page)
+      } finally { await x.close() }
+    })
+  })
+}
+
+test.describe('paid, 375 by keyboard', () => {
+  test.use({ viewport: { width: 375, height: 812 } })
+  test('375 px wide, by keyboard only, and with a screen reader\'s names', async ({ page }) => {
+    const x = await paidWorld()
+    const press = async (...keys: string[]) => { for (const k of keys) await page.keyboard.press(k) }
+    const h = page.locator('#mo-new h2')
+    try {
+      await open(page, x.w, 'settings/models')
+      await button(page, 'Add a model').focus()
+      await press('Enter'); await expect(h).toBeFocused()
+      await press('Tab', 'ArrowDown'); await expect(page.getByRole('radio', { name: /^OpenRouter/ })).toBeChecked()
+      await press('Enter'); await expect(h).toHaveText('What is your key?'); await expect(h).toBeFocused()
+      await press('Tab'); await page.keyboard.type('sk-or-SENTINEL-key-4321'); await press('Enter')
+      await expect(h).toHaveText('Which model?')
+      await press('Tab'); await page.keyboard.type('z/plain'); await press('Enter')
+      await expect(h).toHaveText('What does it cost?'); await expect(h).toBeFocused()
+      await press('Tab'); await expect(page.locator('#mo-new').getByRole('link', { name: /provider’s page/ })).toBeFocused()
+      for (const name of ['Reading', 'Reading again', 'Storing to read again', 'Writing']) {
+        await press('Tab')
+        const i = page.locator('#mo-new').getByRole('textbox', { name, exact: true })
+        await expect(i).toBeFocused()
+        await expect(i).toHaveAccessibleDescription(/in dollars per million tokens/)
+      }
+      await press('Enter'); await expect(h).toHaveText('How much may it spend?'); await expect(h).toBeFocused()
+      await press('Tab'); await expect(page.getByRole('textbox', { name: 'A day', exact: true })).toBeFocused()
+      await expect(page.getByRole('textbox', { name: 'A day', exact: true })).toHaveAccessibleDescription(/in dollars/)
+      await press('Enter'); await expect(h).toHaveText('Test and name it')
+      await press('Tab'); await expect(button(page, 'Test it')).toBeFocused()
+      await press('Enter'); await expect(page.locator('#mo-new').getByRole('status')).toContainText('It works')
+      await label(page, 'Name').press('Enter')
+      await expect(item(page, 'z/plain')).toContainText('Spent today')
+      await page.getByRole('button', { name: 'Limits z/plain' }).focus()
+      await press('Enter'); await expect(label(page, 'A day')).toBeFocused()
+      await button(page, 'Cancel').focus(); await press('Enter')
+      await expect(page.getByRole('button', { name: 'Limits z/plain' })).toBeFocused()
+      await fits(page)
+    } finally { await x.close() }
+  })
+})
+
+test('a price is confirmed only by the one who saw it: a rise is told, an old form is refused and filled again', async ({ page }) => {
+  const x = await paidWorld()
+  const dear = { ...PRICE, output: 12 }
+  try {
+    await open(page, x.w, 'settings/models')
+    const m = await paidOne(page)
+    await give(page, m.id, share(1.12, null))
+    await page.reload()
+    const li = item(page, 'Paid')
+    await li.getByRole('button', { name: /^Price/ }).click()
+    // it rises while the form is open
+    x.m.listed.now = [{ id: 'z/plain', contextWindow: 128_000, price: dear }]
+    await x.m.s.readPrices()
+    await button(page, 'This price is right').click()
+    await expect(li.locator('[role="alert"]')).toContainText('The price changed in the meantime. Please look at it again.')
+    await expect(label(page, 'Writing')).toHaveValue('12.00')
+    await expect(li).toContainText('The price list changed. The higher price counts until you confirm it.')
+    // its share no longer fits one answer
+    await expect(li).toContainText('Wren’s share of $1.12 a day is less than one answer can cost, $1.16, so it cannot think.')
+    const n = x.entries()[0]!.money!
+    expect([n.confirm, n.price.output]).toEqual([true, 12])
+    const patch = page.waitForRequest((r) => r.method() === 'PATCH')
+    await button(page, 'This price is right').click()
+    expect((await patch).postDataJSON()).toEqual({ money: { price: dear, priceMark: expect.stringMatching(/^[0-9a-f]{16}$/) } })
+    await expect(li).not.toContainText('The price list changed')
+    expect(x.entries()[0]!.money!.confirm).toBeUndefined()
+    // a price that nobody looked at for a month
+    const file = `${x.m.models}/models.json`
+    const { readFileSync, writeFileSync } = await import('node:fs')
+    const old = new Date(Date.now() - 31 * 86_400_000)
+    writeFileSync(file, readFileSync(file, 'utf8').replace(/"checkedAt": \d+/, `"checkedAt": ${old.getTime()}`))
+    await page.reload()
+    await expect(li).toContainText(/You checked this price on \d+ \w+\. Is it still right\?/)
+    await expect(li.getByRole('link', { name: /Compare/ })).toHaveAttribute('href', 'https://openrouter.ai/z/plain')
+    // a new name confirms nothing
+    await li.getByRole('button', { name: /^Edit/ }).click()
+    await label(page, 'Name').fill('Renamed')
+    const named = page.waitForRequest((r) => r.method() === 'PATCH')
+    await button(page, 'Save').click()
+    expect((await named).postDataJSON()).toEqual({ name: 'Renamed' })
+    await expect(item(page, 'Renamed')).toContainText('Is it still right?')
+  } finally { await x.close() }
+})
+
+test('another model, or one for deep thinking, needs its own price before it is saved', async ({ page }) => {
+  const x = await paidWorld()
+  try {
+    await open(page, x.w, 'settings/models')
+    await paidOne(page, { money: { price: PRICE, day: 6, week: 20 } })
+    await page.reload()
+    await item(page, 'Paid').getByRole('button', { name: /^Edit/ }).click()
+    const e = page.locator('#mo-edit')
+    await e.locator('summary').first().click()
+    await label(page, 'Model for deep thinking').fill('z/dear')
+    await label(page, 'Model for deep thinking').press('Enter')
+    await expect(e.getByRole('alert')).toContainText('Look at the price of z/dear, then save again.')
+    await expect(label(page, 'Writing')).toHaveValue('50.00')
+    expect(x.entries()[0]!.deepId).toBeNull()
+    await button(page, 'Save').click()
+    await expect(page.locator('#mo-msg')).toContainText('Saved.')
+    expect([x.entries()[0]!.deepId, x.entries()[0]!.money!.deepPrice!.output]).toEqual(['z/dear', 50])
+    // now both are shown to be confirmed
+    await item(page, 'Paid').getByRole('button', { name: /^Price/ }).click()
+    await expect(label(page, 'Writing')).toHaveCount(2)
+  } finally { await x.close() }
+})
+
+test('an entry that cannot be read can only be removed; one without a fixed price can be given to nobody', async ({ page }) => {
+  const x = await paidWorld()
+  try {
+    await open(page, x.w, 'settings/models')
+    await paidOne(page, { name: 'Odd' }); const m = await paidOne(page, { name: 'Floating' })
+    const { readFileSync, writeFileSync } = await import('node:fs')
+    const file = `${x.m.models}/models.json`
+    const l = JSON.parse(readFileSync(file, 'utf8'))
+    l[0].money.day = 'two'; l[1].money.varies = true
+    writeFileSync(file, JSON.stringify(l))
+    await page.reload()
+    const li = item(page, 'Odd')
+    await expect(li).toContainText('Its settings can’t be read. Remove it, and add it again.')
+    expect(await li.innerText()).not.toMatch(/hours|\$/)
+    await expect(li.locator('.mo-acts').getByRole('button')).toHaveText(['Remove'])
+    await expect(item(page, 'Floating')).toContainText('It has no fixed price any more, so its money cannot be counted and no creature can use it.')
+    await page.goto(`${x.w.base}/#/settings/limits`)
+    await button(page, 'Change its model').click()
+    for (const n of [/^Odd/, /^Floating/]) await expect(page.locator('#mind-card').getByRole('radio', { name: n })).toBeDisabled()
+    await page.goto(`${x.w.base}/#/settings/models`)
+    await li.getByRole('button', { name: /^Remove/ }).click()
+    await button(page, 'Delete it').click()
+    await expect(li).toHaveCount(0)
+    expect(x.entries().map((e) => e.id)).toEqual([m.id])
+  } finally { await x.close() }
+})
+
+test('a key at an outside address from before: its money can be counted; one at home says nothing of money', async ({ page }) => {
+  const x = await paidWorld()
+  try {
+    await open(page, x.w, 'settings/models')
+    for (const [name, baseUrl, key] of [['Out', 'https://models.example.com/v1', 'a-long-key-1234'], ['Home', 'http://192.168.1.20:11434', 'a-long-key-1234'], ['Attic', 'http://attic.local:11434', 'a-long-key-1234'], ['Box', 'http://box:11434', 'a-long-key-1234'], ['Open', 'https://free.example.com/v1', '']]) await saved(page, baseUrl!, { name, key })
+    await page.reload()
+    for (const n of ['Home', 'Attic', 'Box', 'Open']) await expect(item(page, n)).not.toContainText('money')
+    await expect(item(page, 'Out')).toContainText('Its money is not counted. The limit is in hours.')
+    await item(page, 'Out').getByRole('button', { name: /^Count its money/ }).click()
+    await expect(item(page, 'Out')).toContainText('Enter the price from the page of the service.')
+    await expect(label(page, 'Reading')).toHaveValue('')
+    await label(page, 'Reading').fill('1'); await label(page, 'Writing').fill('2')
+    await button(page, 'This price is right').click()
+    await button(page, 'Save the limits').click()
+    await expect(item(page, 'Out')).toContainText('Spent today')
+    expect(x.entries()[0]!.money!.price).toEqual({ input: 1, cached: 1, write: 1, output: 2 }) // what is left empty costs what reading does
+  } finally { await x.close() }
+})
+
+test('a creature with a paid model: its money on Now, in the first run and at its birth, never percent or hours', async ({ page }) => {
+  const x = await paidWorld()
+  const errors = errorsOf(page)
+  try {
+    await open(page, x.w, 'now')
+    const m = await paidOne(page)
+    await give(page, m.id)
+    x.spent(m.id, 0.42)
+    x.w.log.append({ at: T0, wakeId: null, source: 'creature', type: 'decision', payload: { decision: 'waiting', reason: 'timer: money', until: T0 + 3 * 3_600_000 } })
+    await page.goto('about:blank'); await page.goto(`${x.w.base}/#/now`)
+    await expect(page.locator('#energy')).toContainText('Spent today')
+    await expect(page.locator('#energy')).toContainText('$0.42 of $2.00')
+    expect(await seen(page, '#energy')).not.toMatch(/%|Awake today/)
+    await expect(page.locator('#subline')).toContainText('It waits for more money for its model')
+    // long after the wake it had planned: it is not stopped, it waits
+    const db = x.w.brain()
+    db.exec(`UPDATE wakes SET next_wake_at = ${T0 - 2 * 3_600_000} WHERE next_wake_at IS NOT NULL`)
+    db.close()
+    await page.reload()
+    await expect(page.locator('#subline')).toContainText('It waits for more money for its model')
+    await expect(page.locator('#alert-card')).not.toContainText('has stopped')
+    x.w.log.append({ at: T0, wakeId: null, source: 'creature', type: 'decision', payload: { decision: 'no-mind', reason: 'its model is unknown', until: null } })
+    await page.reload()
+    await expect(page.locator('#subline')).toHaveText('It can’t think: its model is unknown')
+    await page.goto(`${x.w.base}/#/settings/schedule`)
+    await expect(page.locator('#lm-sum')).toContainText('Wren may spend up to all of its model’s $2.00 a day and $10.00 a week.')
+    await expect(label(page, 'Awake each day, at most')).toBeHidden()
+    expect(errors).toEqual([])
+  } finally { await x.close() }
+  const y = await paidWorld({ alive: false, login: false, setupDone: false })
+  try {
+    await open(page, y.w)
+    await paidOne(page)
+    await page.click('#su-next')
+    await page.fill('#su-p1', PASSWORD); await page.fill('#su-p2', PASSWORD); await page.click('#su-next')
+    await page.locator('#su-minds').getByRole('radio', { name: /^Paid/ }).check()
+    await page.click('#su-next')
+    await expect(page.locator('#su-4')).toContainText('its limit is money')
+    expect(await seen(page, '#su-4')).not.toMatch(/Awake each day|Claude/)
+    await page.locator('#su-4').getByRole('radio', { name: /^At most/ }).check()
+    await page.click('#su-next')
+    await expect(page.locator('#su-err')).toContainText('Enter an amount in dollars')
+    await label(page, 'A day').fill('1.5')
+    await page.click('#su-next'); await page.click('#su-next'); await page.click('#su-next')
+    await expect(page.locator('#su-sum')).toContainText('Spends at most $1.50 a day')
+    await page.click('#su-next')
+    await page.click('#nu-start'); await page.click('#nu-next'); await page.click('#nu-next')
+    await expect(label(page, 'A day')).toHaveValue('1.50')
+    await page.click('#nu-next')
+    // what it will know has no amounts
+    await expect(page.locator('#nu-summary')).toContainText('It thinks with z/plain, with a limit in money.')
+    const born = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/creatures'))
+    await page.route('**/api/creatures', (r) => (r.request().method() === 'POST' ? r.fulfill({ json: { ok: true, lifeId: 1 } }) : r.fallback()))
+    await page.click('#nu-next')
+    expect((await born).postDataJSON()).toMatchObject({ limit: share(1.5, null) })
+  } finally { await y.close() }
+})
+
+test('story: a cost that is not known is said, and never as $0; and that the money was running out', async ({ page }) => {
+  const x = await paidWorld()
+  try {
+    const db = x.w.brain()
+    db.prepare("INSERT INTO wakes (id, reason, started_at, ended_at, status) VALUES (9, 'timer', ?, ?, 'done')").run(T0 - 20 * MIN, T0 - MIN)
+    db.close()
+    for (const [type, payload] of [['wake-ending', { why: 'quota', endsAt: T0 }], ['wake-abort', { why: 'rested' }], ['cost-unknown', {}]] as const) x.w.log.append({ at: T0 - MIN, wakeId: 9, source: 'creature', type, payload })
+    await open(page, x.w, 'story/9')
+    const d = page.locator('#wake-detail')
+    await expect(d).toContainText('What this wake cost is not known.')
+    await expect(d).toContainText('What it may use was running out, so it was asked to finish.')
+    await expect(d).toContainText('It had already gone to rest when it was ended.')
+    expect(await d.innerText()).not.toContain('$0')
+  } finally { await x.close() }
 })

@@ -1,10 +1,11 @@
 // Settings: the day schedule editor, limits and models, controls, backups with a typed-name restore, and its accounts.
-import { $, el, api, getJson, postJson, getScope, clock, minOfDay, when, spanWords, MIN } from './util.js'
+import { $, el, api, getJson, postJson, getScope, hrefFor, clock, minOfDay, when, spanWords, MIN } from './util.js'
 import { S, computeState, liveWake, kick, applyTheme, renderNow } from './app.js'
 import { nameOf, lifeGate, drawLifeLine, drawPart } from './life.js'
 import { claudeBox } from './claude.js'
 import { loadHosts } from './hosts.js'
-import { showModels, loadMind, mindPicker, inForce, awakeToday, fillMinutes, dayWords, isClaude, MAY_GO_OVER } from './models.js'
+import { showModels, loadMind, mindPicker, inForce, awakeToday, fillMinutes, dayWords, isClaude, raiseLimit, MAY_GO_OVER } from './models.js'
+import { moneyOf, shareForm, shareState, shareLimit, shareWords } from './money.js'
 import { scopeHost } from './society.js'
 
 let setClaude = null, setMinds = null, changing = false
@@ -42,7 +43,7 @@ function initMindCard() {
   const close = () => { changing = false; drawMind(); $('mind-change').focus() }
   $('mind-change').addEventListener('click', async () => {
     mindMsg('')
-    await setMinds.load({ id: S.mind?.model?.id, minutes: S.mind?.limit?.minutesPerDay })
+    await setMinds.load({ id: S.mind?.model?.id, limit: S.mind?.limit ?? null })
     changing = true
     drawMind()
     $('set-minds').querySelector('input:checked, input:enabled')?.focus()
@@ -51,6 +52,7 @@ function initMindCard() {
   $('mind-use').addEventListener('click', async () => {
     const c = setMinds.choice
     if (!c) return mindMsg('Choose a model first.', true)
+    if (c.error) return mindMsg(c.error, true)
     const { name } = setMinds.picked
     const who = nameOf(), scope = getScope() // another creature may be looked at before the answer
     $('mind-use').disabled = true
@@ -63,15 +65,21 @@ function initMindCard() {
     renderNow()
   })
   // the time it may be awake, where its other limits are
-  $('aw-save').addEventListener('click', async () => {
+  const saveLimit = async (limit) => {
     const id = S.mind?.model?.id, who = nameOf(), scope = getScope()
-    $('aw-save').disabled = true
-    const r = await giveModel({ model: id, limit: { kind: 'time', minutesPerDay: Number($('aw-min').value) } })
-    $('aw-save').disabled = false
+    $('aw-msg').classList.toggle('is-err', !!limit.error)
+    $('aw-msg').textContent = limit.error ?? ''
+    if (limit.error) return
+    $('aw-save').disabled = $('aw-share-save').disabled = true
+    const r = await giveModel({ model: id, limit })
+    $('aw-save').disabled = $('aw-share-save').disabled = false
     $('aw-msg').classList.toggle('is-err', !r.ok)
     $('aw-msg').textContent = r.ok ? `Saved. It counts from ${who}’s next wake.` : `${scope === getScope() ? 'Not saved' : `Not saved for ${who}`}: ${r.error}.`
     if (r.ok) { awFor = null; draw(); renderNow() }
-  })
+  }
+  $('aw-save').addEventListener('click', () => saveLimit({ kind: 'time', minutesPerDay: Number($('aw-min').value) }))
+  $('aw-share-save').addEventListener('click', () => saveLimit(shareLimit(share)))
+  $('aw-raise').addEventListener('click', () => { const mo = moneyOf(S.mind); if (mo?.model) raiseLimit(mo.model.id, mo.usedUp) })
 }
 async function giveModel(body) {
   let r = { ok: false }
@@ -83,8 +91,16 @@ async function giveModel(body) {
   return r.ok ? r : { ok: false, error: r.error ?? 'the observatory did not answer' }
 }
 let awFor = null // the limit the choice of time was last filled from
-/** Its limit in time, in the place of the percents. */
+let share = shareState(null) // what is chosen for its share, as it is typed
+/** Its limit in time or in money, in the place of the percents. */
 function drawAwake() {
+  const mo = moneyOf(S.mind)
+  $('aw-money').hidden = !mo?.model
+  $('aw-row').hidden = !!mo
+  $('aw-raise').hidden = !mo?.usedUp || mo.own
+  $('aw-left').hidden = !mo
+  if (mo) return drawMoney(mo)
+  $('aw-label').textContent = 'Awake today'
   const aw = awakeToday(S.mind, S.now?.energy)
   $('aw-box').hidden = !aw
   $('q-grid').hidden = !!aw
@@ -95,6 +111,21 @@ function drawAwake() {
   $('aw-bar').style.setProperty('width', `${Math.round(aw.frac * 100)}%`)
   if (awFor !== aw.max) { awFor = aw.max; fillMinutes($('aw-min'), aw.max ?? undefined) }
   return aw
+}
+
+function drawMoney(mo) {
+  $('aw-box').hidden = false
+  $('q-grid').hidden = true
+  $('q-h').textContent = 'Its money'
+  $('q-lead').textContent = `It thinks with ${inForce(S.mind).model.name}, so its limit is money. It stops a little before the limit, and wakes again when there is more.`
+  $('aw-label').textContent = 'Spent today'
+  $('aw-used').textContent = mo.today
+  $('aw-bar').style.setProperty('width', `${Math.round(mo.frac * 100)}%`)
+  $('aw-left').textContent = mo.known ? mo.lines.join(' ') : ''
+  // filled anew only when it changed, or a look at the page would wipe what is being typed
+  const key = JSON.stringify([mo.share, mo.model?.id, mo.model?.money.day, mo.model?.money.week])
+  if (mo.model && awFor !== key) { awFor = key; share = shareState(mo.share); $('aw-share').replaceChildren(shareForm(mo.model, share, 'aw-share-pick')) }
+  return null
 }
 
 /** End this life now: only for a living creature with a name, on a server with the life cycle. */
@@ -206,7 +237,7 @@ function moveStart(i, m) {
 
 // ---- data
 /** Another creature is watched: drafts belong to the last one, so they go. */
-export function resetSettings() { loaded = null; quota = null; parts = []; profiles = []; status = 'idle'; errorText = ''; changing = false; awFor = null; mindMsg(''); $('aw-msg').textContent = ''; closeForm(); closeDelete() }
+export function resetSettings() { loaded = null; quota = null; parts = []; profiles = []; status = 'idle'; errorText = ''; changing = false; awFor = null; raise = null; $('ctl-raise').hidden = true; mindMsg(''); $('aw-msg').textContent = ''; closeForm(); closeDelete() }
 export async function loadSettings() {
   const res = await api('/api/settings')
   if (!res.ok) throw new Error('settings unavailable')
@@ -280,10 +311,19 @@ export function initSettings() {
   })
   $('ctl-wake').addEventListener('click', async () => {
     ctlMsg('Waking it…')
+    $('ctl-raise').hidden = true
     const r = await postJson('/api/command', { do: 'wake-now' })
-    ctlMsg(r.ok ? 'It wakes within a minute.' : `Didn’t work: ${r.error ?? 'the observatory did not answer'}`, !r.ok)
+    const none = !r.ok && /money for (today|this week) is used up/.exec(r.error ?? '')
+    ctlMsg(r.ok ? 'It wakes within a minute.' : none ? r.error : `Didn’t work: ${r.error ?? 'the observatory did not answer'}`, !r.ok)
+    if (none) {
+      await loadMind() // whether its own share is out, or the money of its model
+      const mo = moneyOf(S.mind)
+      raise = mo?.model ? () => (mo.own ? (location.hash = hrefFor('#/settings/schedule')) : raiseLimit(mo.model.id, none[1] === 'today' ? 'day' : 'week')) : null
+      $('ctl-raise').hidden = !raise
+    }
     kick()
   })
+  $('ctl-raise').addEventListener('click', () => raise?.())
   // backups and restore
   $('bk-now').addEventListener('click', async () => {
     $('bk-now').disabled = true
@@ -332,6 +372,7 @@ export function initSettings() {
   })
 }
 
+let raise = null // where the limit that is used up is raised
 function ctlMsg(t, bad = false) { $('ctl-msg').textContent = t; $('ctl-msg').classList.toggle('is-err', bad) }
 function bkMsg(t, bad = false) { $('bk-msg').textContent = t; $('bk-msg').classList.toggle('is-err', bad) }
 function accMsg(t, bad = false) { $('acc-msg').textContent = t; $('acc-msg').classList.toggle('is-err', bad) }
@@ -494,8 +535,8 @@ function draw() {
   drawProfiles()
   if (quota) {
     const awake = parts.filter((x) => profileOf(x.profile)?.maxSessionMinutes !== 0).length
-    const aw = drawAwake()
-    const may = aw ? `may be awake ${aw.max === null ? 'for its time' : dayWords(aw.max)}${aw.max !== null && aw.max < 1440 ? ' a day' : ''}` : `may use ${quota.fiveHour}% of each five-hour allowance and ${quota.week}% of each week`
+    const aw = drawAwake(), mo = moneyOf(S.mind)
+    const may = mo ? `may spend ${shareWords(mo.share, mo.model)}` : aw ? `may be awake ${aw.max === null ? 'for its time' : dayWords(aw.max)}${aw.max !== null && aw.max < 1440 ? ' a day' : ''}` : `may use ${quota.fiveHour}% of each five-hour allowance and ${quota.week}% of each week`
     $('lm-sum').textContent = `${nameOf()} ${may}. Its day has ${parts.length === 1 ? 'one part' : `${parts.length} parts`}${awake < parts.length ? `, and it sleeps through ${parts.length - awake === 1 ? 'one' : parts.length - awake}` : ''}.`
   }
   // the save bar
