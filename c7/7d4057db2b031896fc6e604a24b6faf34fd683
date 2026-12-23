@@ -1,0 +1,133 @@
+README.md
+  s_4b96431d52a7fa::t_20551c1d64b0e7 30-31,60,168-169,182-184,193-194,197-217,239-240
+deploy/container/Containerfile
+  s_4b96431d52a7fa::t_34b79f80d3afa9 14,16
+deploy/container/Observatory.Containerfile
+  s_4b96431d52a7fa::t_21d06b391bde64 18-19
+deploy/container/pi/package-lock.json
+  s_4b96431d52a7fa::t_efd4fc64c00bff 1-1534
+deploy/container/pi/package.json
+  s_4b96431d52a7fa::t_aa808c8aa6df1e 1-7
+deploy/install.sh
+  s_4b96431d52a7fa::t_8e8d487d78654f 228
+deploy/update-engine.sh
+  s_4b96431d52a7fa::t_1665f6a148ed3f 114-118
+deploy/upgrade-host.sh
+  s_4b96431d52a7fa::t_7bbc0541808a69 96-97,99-100,155-156
+docs/pi-setup.md
+  s_4b96431d52a7fa::t_0b6a550eb42f01 50,142,144-146,161-162,221,241-273,275
+engine/src/adapter/pi-extension.ts
+  s_4b96431d52a7fa::t_5c85d5aae8166e 2-3,8-20,23-28
+engine/src/brain.ts
+  s_4b96431d52a7fa::t_1ee2d3afb61c81 38-41,467-468
+engine/src/context.ts
+  s_4b96431d52a7fa::t_3c911422bcf504 3,193
+engine/src/life.ts
+  s_4b96431d52a7fa::t_1ccee2c521adce 5,48-49,56,71,73,244-247,251,266,480,598,699,701,703-704,706,746-757,770,818,821,828-830,837,881,913
+engine/src/purse.ts
+  s_4b96431d52a7fa::t_80073d65b6ff91 78
+engine/test/fixtures/fake-providers.d.mts
+  s_4b96431d52a7fa::t_07a4b8c8b54316 32
+engine/test/fixtures/fake-providers.mjs
+  s_4b96431d52a7fa::t_c1ceb386ee03ed 222,226,293-295
+engine/test/life-money.test.ts
+  s_4b96431d52a7fa::t_5799e56999db34 35,58,391-492,731-738
+engine/test/pi-adapter.test.ts
+  s_4b96431d52a7fa::t_57fd6aae1acc9f 514-539
+keeper/public/app.css
+  s_4b96431d52a7fa::t_5f9205c82f24a8 232-235,293,754-756,1440-1441
+keeper/public/app.js
+  s_4b96431d52a7fa::t_53de6cbe48bcf6 4,11-12,108-110,132,185-191,208,233-257,261-262,279,282,336,338-345,404-406,420,425,434,449,470,508,516-526,534,545,666
+keeper/public/index.html
+  s_4b96431d52a7fa::t_3c3fc18d3b7b3a 119
+keeper/public/models.js
+  s_4b96431d52a7fa::t_8967620f1e65fa 89,178-182,184-185,187-188,190,197-198,202,205,209,284-285,299,348,359,362,378,380,391,425-428,444,452,457-458,598,630-631,682-683,687-688,734,762,766,781,790,819,822,841,852
+keeper/public/money.js
+  s_4b96431d52a7fa::t_2f2bae609d80bd 3,20-24,54,58,64-67,82,90,92-93,169,171,174-175,189-191
+keeper/public/settings.js
+  s_4b96431d52a7fa::t_cab895ab7ea64f 3,318,323,721
+keeper/public/society.js
+  s_4b96431d52a7fa::t_cf0f062bdf08f0 6,46,49-50,57-58,87,146
+keeper/public/story.js
+  s_4b96431d52a7fa::t_5a55b2fc1ff56b 301-302
+keeper/public/talk.js
+  s_4b96431d52a7fa::t_8fcd91d52c5d86 4,21-23,25,31-32,52-53,64,106
+keeper/public/unread.js
+  s_4b96431d52a7fa::t_183c9a9e58ea49 1-4,24,29-31
+keeper/src/helper.ts
+  s_4b96431d52a7fa::t_4c7ba6d3985670 37,44
+keeper/src/look.ts
+  s_4b96431d52a7fa::t_beebaf3a9e6b7b 4,8-9,12,39,49,87-106
+keeper/src/main-web.ts
+  s_4b96431d52a7fa::t_e455f3a1fa0508 38
+keeper/src/minds.ts
+  s_4b96431d52a7fa::t_83b5ad680a7fff 306,405-407
+keeper/src/model-probe.ts
+  s_4b96431d52a7fa::t_d981ef11081d1c 34,38-39,55,62,84,156
+keeper/src/models.ts
+  s_4b96431d52a7fa::t_5b1650a7acabd0 31-32,35,203,224
+keeper/src/prices.ts
+  s_4b96431d52a7fa::t_1dc565f8553602 8-9
+keeper/src/relay.ts
+  s_4b96431d52a7fa::t_bb41b79997fdc6 106-107,109,132,157,169,266-268,270-278,351-352,368
+keeper/src/saidvsdid.ts
+  s_4b96431d52a7fa::t_3e9c24a29dc4df 619-632,634-635,637-643,645,690-693
+keeper/src/steward.ts
+  s_4b96431d52a7fa::t_2350a051b9abb2 11,13-14,38-39,145-149,151,164-167,194,211,218,226-234,242,244,324-335
+keeper/src/till.ts
+  s_4b96431d52a7fa::t_2699dc55633ec1 4,105-106
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_2eba8dc7dd2118 6-7,18,21,93,135,191-194,211-216,228-242,250-251,253-256,269-270,292-294,303,314,391,402,456,458-459,465-466,501,890-892,895,897-898,901,905,910,1382-1390,1512,1679-1701,1710,1716-1717,1787-1790,1951-1953
+keeper/test/board-v2.spec.ts
+  s_4b96431d52a7fa::t_7a3c7ae7a59371 3-5,7-8,16,118-121,128,137-174
+keeper/test/cost.test.ts
+  s_4b96431d52a7fa::t_ecd48790455acb 9,23,25
+keeper/test/deploy-units.test.ts
+  s_4b96431d52a7fa::t_1ad2c2c44f02a7 104,106,108-110,113-121,217,223-224,227-232,240
+keeper/test/fixtures/minds.ts
+  s_4b96431d52a7fa::t_7170018425ade6 12-13,39-40,48,59-65,68
+keeper/test/install-modes.test.ts
+  s_4b96431d52a7fa::t_e43c0863121d94 5-6,39-47
+keeper/test/look-paid.test.ts
+  s_4b96431d52a7fa::t_0012e29f140ef5 8,27-28,57,63,66-98
+keeper/test/model-probe.test.ts
+  s_4b96431d52a7fa::t_9fd24dcf4e9b53 12,55-88,168,171-187
+keeper/test/models.spec.ts
+  s_4b96431d52a7fa::t_721f6219204cf1 7,1295,1336,1342,1665,1710-1928
+keeper/test/money-e2e.test.ts
+  s_4b96431d52a7fa::t_78894204475223 1-232
+keeper/test/observatory.spec.ts
+  s_4b96431d52a7fa::t_a9e146affc8911 985-1002
+keeper/test/paid-minds.test.ts
+  s_4b96431d52a7fa::t_d63b7e5ea1d738 17,40-46,49-52,180-181,258-259,371,499,505,598,648,668-739
+keeper/test/purse-e2e.test.ts
+  s_4b96431d52a7fa::t_f577e059ef3d06 119-122,126-128
+keeper/test/relay-money.test.ts
+  s_4b96431d52a7fa::t_a98018a2ba94ac 5,177-206,802-814,840-842,845,847-848,850-853
+keeper/test/saidvsdid.test.ts
+  s_4b96431d52a7fa::t_b43ba426726391 1127-1136
+keeper/test/society.spec.ts
+  s_4b96431d52a7fa::t_8e67c073881c99 6,170-212
+keeper/test/web-models.test.ts
+  s_4b96431d52a7fa::t_165078bcb112cc 17,112-113,436,445-451,466,468-472,539,575-592
+keeper/test/web-projects.test.ts
+  s_4b96431d52a7fa::t_119da885ade0a6 51-62
+keeper/test/web.test.ts
+  s_4b96431d52a7fa::t_9f91d62252d4d3 1157-1221
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "c77d4057db2b031896fc6e604a24b6faf34fd683",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
