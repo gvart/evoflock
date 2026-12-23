@@ -190,7 +190,12 @@ test('Now degrades: when the observatory stops answering it keeps the last data 
   const w = await makeWorld({ settings: true })
   try {
     await page.clock.install({ time: T0 })
+    let polls = 0
+    page.on('request', (r) => { if (r.url().endsWith('/api/now')) polls++ })
     await open(page, w)
+    // its timers are set only after the first loads: before that no time that passes counts
+    const first = polls
+    await expect(async () => { await page.clock.runFor(16_000); expect(polls).toBeGreaterThan(first) }).toPass()
     await page.route('**/api/now', (r) => r.abort())
     await page.clock.runFor(35_000)
     await expect(page.locator('#offline')).toBeVisible()
