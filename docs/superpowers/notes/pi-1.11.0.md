@@ -90,13 +90,14 @@ Provider `mind` in `models.json`; model ids `made-up-1`, `gpt-6.2-sol`, `gemini-
 | `$MIND_TOKEN` sent as | `authorization: Bearer` | `x-goog-api-key` |
 | Fields, entry as `pi.ts` writes it today | `model, input, tools, stream, prompt_cache_key, store: false, max_output_tokens: 16384` | `contents, systemInstruction, tools, generationConfig.maxOutputTokens: 16384` |
 | More with `reasoning: true` | `reasoning: {effort: "medium", summary: "auto"}`, `include: ["reasoning.encrypted_content"]` | `generationConfig.thinkingConfig: {includeThoughts: true, thinkingLevel: "MEDIUM"}`; for a made-up id `thinkingBudget: -1` |
-| With `maxTokens: 16000` | `max_output_tokens: 16000` | `maxOutputTokens: 16000` |
+| With `maxTokens: 16000` | `max_output_tokens: 16000`, less near the end of the window, see below | `maxOutputTokens: 16000`, less in the same way |
 | System prompt | first item of `input`, `{role, content: "text"}` without a `type`; role `developer` with `reasoning: true`, else `system`. `instructions` is not used | `systemInstruction` |
 | Tools | `type: "function"`, no `strict` | `functionDeclarations` with `parametersJsonSchema`. For ids of Gemini 3 and 4 also `toolConfig.functionCallingConfig.mode: "VALIDATED"` |
 | Wake of three calls with two tools | works | works |
 | Comes back unchanged | reasoning item, message and function call, deep-equal to what was sent, ids too. The encrypted part exists only when `include` asked for it, so only with `reasoning: true` | `thoughtSignature` on its call, and the thought. Call ids come back only for Gemini 3 and 4 ids |
 | Next call | begins with all of the last one; the rest of the body is the same | the same |
-| An image from `read` | left out, with a sentence, unless the model has `input: ["text", "image"]` | the same; with it the image is **inside** `functionResponse.parts` |
+| An image from `read` | left out, with a sentence, unless the model has `input: ["text", "image"]`. With it: an `input_image` **inside** `function_call_output.output`, which is then a list | left out in the same way. With it, for ids of Gemini 3 and 4: `inlineData` **inside** `functionResponse.parts`. For `gemini-2.5-flash`: a user turn of its own after the result, with a text and `inlineData` |
+| 403 | one try, `mind API error (403): …`, end `error`, not `auth` | one try, the body as text, end `error`, not `auth` |
 | 402 | one try | one try |
 | 429, 503, a stream that breaks off | 4 tries in about 14 seconds | the same |
 | No usage in the stream | the wake goes on | the same |
@@ -105,7 +106,19 @@ Provider `mind` in `models.json`; model ids `made-up-1`, `gpt-6.2-sol`, `gemini-
 
 On chat the message starts with `402:` and the reason is `limit`, as before. `pi.ts` looks only at the start of the text.
 
-The call that shortens the memory has no tools and no `prompt_cache_key`, a system prompt of Pi's own, and the same cap. The call after it starts anew: it does not begin with the messages of the one before.
+The call that shortens the memory has no tools and no `prompt_cache_key`, a system prompt of Pi's own, and the full cap. The call after it starts anew: it does not begin with the messages of the one before.
+
+**The cap falls as the memory fills.** Pi asks for no more than the window minus its own estimate of the input minus 4,096. With a window of 32,000 and `maxTokens: 16000` the calls with about 53 KB asked for 13,048 to 13,185; with today's 16,384 the longest calls before shortening went down to 9,080 in English and 8,020 in Ukrainian. By its source it can go down to 1. So a call can ask for less than 16,000, and also for less than 2,000.
+
+**How an answer with status 200 can end** (the fake's `end`; its error text is "the answer broke off")
+
+| Ending | Chat | OpenAI | Gemini |
+|---|---|---|---|
+| Cap reached | `done`, 1 call | `response.incomplete`: `done`, 1 call | `MAX_TOKENS`: `done`, 1 call |
+| An error inside the stream | `error`, 1 call | event `error`: `error`, 1 call | code 503: `error`, 4 calls |
+| `response.failed` with `server_error` | | `error`, 4 calls | |
+
+Whether Pi asks again seems to depend on the words of the error, so another text can give another number.
 
 ### Claude Code
 
@@ -124,7 +137,7 @@ Flags and hook of `adapter/claude.ts`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOK
 | Question | Answer |
 |---|---|
 | `max_tokens` | 128,000 on every call; 16,000 on every call with `CLAUDE_CODE_MAX_OUTPUT_TOKENS=16000`. An answer cut by the cap is asked for again with the same cap: 4 calls, then `error` |
-| Cache lifetime | `{"type":"ephemeral"}` with no `ttl`, three marks, with and without `FORCE_PROMPT_CACHING_5M=1` |
+| Cache lifetime | `{"type":"ephemeral"}` with no `ttl`, with and without `FORCE_PROMPT_CACHING_5M=1`. Three marks in calls of the wake and of a helper, none in those of `WebSearch` and `WebFetch` |
 | Tools with a `type` | only `web_search_20250305`, in the call `WebSearch` makes. `permissions: {deny: ["WebSearch"]}` in the settings removes the tool |
 | `speed`, `service_tier`, `inference_geo` | never sent |
 | Fields | `model, messages, system, tools, metadata, max_tokens, thinking, context_management, output_config, stream`; the search call also `tool_choice` |
@@ -140,7 +153,8 @@ Flags and hook of `adapter/claude.ts`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOK
 | 429 with `x-should-retry: false` | 1 | **`limit`**, with our sentence |
 | 429 without it, 503, 529 | announces 10 retries; 9 tries in the first 2 minutes, then we stopped it | not measured |
 | 403 | 1 | `auth` |
-| 400 | 4, for other calls than the main one too. Each asks for less: first without `context_management`, then without the `system` messages and with all 29 tools written out, 60 KB instead of 30 | `error` |
+| 400 | 4, for other calls than the main one too. The 2nd is the same as the 1st. The 3rd leaves out `context_management`. The 4th also leaves out the `system` messages and writes out all tools: the main call went from 12 tools and 45 KB to 36 and 81 KB, a helper's from 8 and 30 KB to 29 and 60 KB | `error` |
+| An error inside a 200 stream (`overloaded_error`) | 7 tries in the first minute, then we stopped it | not measured |
 
 402, 403 and 429 with the header end a wake the same way in the middle of it. **A refused side call does not end the wake**: with 400, 403 or 429 on the helper, the search and the page reader, each came back as a failed tool or notice, the next tool ran, and the wake ended `done`. There, too, 403 and 429 with `x-should-retry: false` took one try.
 
@@ -169,7 +183,7 @@ The real engine with a brain filled by hand: the text it wakes with was 10,200 t
 | Twelfth, English | 89,455 | 18,775 | 4.8 | 130,664 | |
 | Twelfth, German | 91,008 | 22,761 | 4.0 | 132,180 | |
 | Twelfth, Ukrainian | 98,387 | 23,485 | 4.2 | 139,406 | |
-| Shortens the memory (Pi: window 32,000), English | 23,553 | 5,242 | 4.5 | 102,809 (after ten calls) | |
+| Shortens the memory (Pi: window 32,000), English | 23,553 | 5,242 | 4.5 | 102,809 (after seven calls) | |
 | … German | 24,602 | 6,618 | 3.7 | not measured | |
 | … Ukrainian | 26,307 | 6,942 | 3.8 | not measured | |
 | The call after it, English | 45,657 | 9,448 | 4.8 | 58,922 | |
@@ -182,7 +196,7 @@ Part 1's recordings on OpenRouter, written out again as JSON: 10,408 bytes were 
 
 ### Fixtures
 
-`engine/test/fixtures/paid/`: `*-wake.jsonl`, `*-sleep.jsonl` and `claude-after-400.jsonl` are requests, one a line, with a few headers. `*.out.jsonl` is what the program printed, without the lines that say nothing about the end. Texts over 160 characters are cut and end in `…`, so **sizes come from the tables above, never from these files**. Folders, ids, the system's name and ports are replaced, and in the programs' own texts these words: monitor is await, watch is follow, owner is holder, and others of that kind. So Claude Code's tool `Monitor` is called `Await` in `claude-after-400.jsonl`.
+`engine/test/fixtures/paid/`: `*-wake.jsonl`, `*-sleep.jsonl` and `claude-after-400.jsonl` (the four tries of a helper's call) are requests, one a line, with a few headers. In Claude Code's, `tools` is a list of names; `claude-tools.jsonl` has each once with its type and `defer_loading` as in the wake (after a 400 the 4th try has no `defer_loading`). `claude-helpers.jsonl`: model and cap of each call of a wake on Opus with only the Haiku variable set, and helpers started as `haiku`, `sonnet`, `opus` and `fable`. `pictures.jsonl`: the messages around a picture, for each format, Gemini twice; for Claude also a PDF, which is a `document` part inside the tool result. `*.out.jsonl` is what the program printed, without the lines that say nothing about the end. Texts over 160 characters are cut and end in `…`, so **sizes come from the tables above, never from these files**. Folders, ids, the system's name and ports are replaced, and in the programs' own texts these words: monitor is await, watch is follow, owner is holder, and others of that kind. So Claude Code's tool `Monitor` is called `Await` in `claude-after-400.jsonl`.
 
 ### Not measured
 
