@@ -345,7 +345,7 @@ test('one open call of a creature is bound by its last one, others beside it by 
 
 test('a refusal, and an answer, let the next call be bound by the last one; after an answer that broke off, whose cost nobody knows, it is the bytes for a day', async (t) => {
   const again = { ...hi(usage(1000, 100)), hangMs: 100 }
-  const w = await tillWorld(t, [hi(usage(1000, 100)), { ...again, status: 400 }, again, again, { text: 'H', usage: null, hangMs: 100 }, again, again, again, again, again, { text: 'H', usage: null, hangMs: 100 }, again, again])
+  const w = await tillWorld(t, [hi(usage(1000, 100)), { ...again, status: 400 }, again, again, { text: 'H', usage: null, hangMs: 100 }, again, again, again, again, again, again, { text: 'H', usage: null, hangMs: 100 }, again, again])
   const other = w.give(3), third = w.give(4)
   const messages = [{ role: 'user', content: 'x'.repeat(20_000) }]
   const reserve = async (word?: string) => { const n = w.calls().length; const c = w.call({ messages }, word); await until(() => w.calls().length > n); const r = w.openNow(); await c; await until(() => w.openNow() === 0); return r }
@@ -359,7 +359,9 @@ test('a refusal, and an answer, let the next call be bound by the last one; afte
   got.push(await reserve(), await reserve())
   assert.deepEqual(got, [low, low, low, low, bytes, bytes])
   assert.deepEqual([await reserve(other), await reserve(other)], [bytes, low], 'another creature is not touched')
-  w.time.mono += 24 * HOUR
+  w.time.mono += 23 * HOUR
+  assert.equal(await reserve(), bytes)
+  w.time.mono += HOUR
   assert.equal(await reserve(), low)
   assert.deepEqual([await reserve(third), await reserve(third), await reserve(third)], [bytes, bytes, low], 'a break of a call that was bound by its bytes changes nothing')
 })
