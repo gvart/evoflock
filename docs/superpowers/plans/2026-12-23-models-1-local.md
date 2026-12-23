@@ -192,7 +192,7 @@ test("a server that is down: the wake ends as error, and a later wake succeeds")
 ```
 
 - [ ] **Step 2:** Run them. Expected: FAIL.
-- [ ] **Step 3: Implement.** In `main.ts`, wrap both adapters in one whose `run` calls `readMind` each time. `mayWake` and `energyLevel` choose their rule from `limit.kind`; the day is the creature's own time zone and counts wakes and sleeps. The first line reads `You think with <name>.` Keep the last told name in brain state `mindTold`.
+- [ ] **Step 3: Implement.** In `main.ts`, wrap both adapters in one whose `run` calls `readMind` each time. `mayWake` and `energyLevel` choose their rule from `limit.kind`; the day is the creature's own time zone and counts wakes and sleeps. The first line reads `You think with <name>.` Keep the last told name in brain state `mindTold`. A null `contextWindow` counts as 32,000. The environment given to Pi has no `BOARD_*`, `ANTHROPIC_*` or `CLAUDE_*` variable.
 - [ ] **Step 4:** Run `npm test && npm run typecheck`. Expected: pass.
 - [ ] **Step 5:** Commit: `feat(engine): the mind is chosen at each wake, with a limit that fits it`
 
@@ -256,7 +256,7 @@ test('its token stops working when the test ends')
 ```
 
 - [ ] **Step 2:** Run them. Expected: FAIL.
-- [ ] **Step 3: Implement.** Run Pi through the relay as an unprivileged user in an empty temporary home, with one test tool that returns a random word. Time limit 180 seconds, since a local model may have to load first. One test at a time. Install Pi `1.11.0` on the host and in both images.
+- [ ] **Step 3: Implement.** Run Pi through the relay as an unprivileged user in an empty temporary home, with one test tool that returns a random word. Time limit 180 seconds, since a local model may have to load first. One test at a time. After an Ollama run, store the context size it really serves, from `GET /api/ps` on the same host: it can be smaller than what the model could do. Under 64,000 tokens the entry carries a warning; under 16,000 it cannot be given to a creature. Install Pi `1.11.0` on the host and in both images.
 - [ ] **Step 4:** Run `npm test && npm run typecheck`. Expected: pass.
 - [ ] **Step 5:** Commit: `feat(observatory): test a model with a real run`
 
