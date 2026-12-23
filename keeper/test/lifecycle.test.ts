@@ -57,6 +57,8 @@ test('a clean birth: fresh brain, home, face and engine; login, given accounts a
   writeFileSync(join(e.creatureHome, 'home', 'old.txt'), 'old')
   mkdirSync(join(e.creatureHome, 'face'))
   writeFileSync(join(e.creatureHome, 'accounts.json'), JSON.stringify([{ service: 'mail', username: 'w', secret: 'given', by: 'maker' }, { service: 'forum', username: 'w', secret: 'its own', by: 'self' }]))
+  mkdirSync(join(e.creatureHome, '.pi', 'agent', 'sessions', '--home--'), { recursive: true })
+  for (const f of ['sessions/--home--/1.jsonl', 'auth.json', 'pi-debug.log']) writeFileSync(join(e.creatureHome, '.pi', 'agent', f), 'another\'s talk')
   const id = startBirth(e, { lifespanDays: 30, mode: 'alone', firstMessage: 'Hello.' })
   await birth(e, { lifespanDays: 30, mode: 'alone', firstMessage: 'Hello.' }, id)
   assert.equal(readBirth(e.keeperData), null)
@@ -70,10 +72,26 @@ test('a clean birth: fresh brain, home, face and engine; login, given accounts a
   assert.equal(existsSync(join(e.creatureHome, 'face')), false)
   assert.equal(readFileSync(join(e.creatureHome, '.claude', '.credentials.json'), 'utf8'), 'login')
   assert.equal(existsSync(join(e.creatureHome, '.claude', 'projects')), false)
+  assert.equal(existsSync(join(e.creatureHome, '.pi')), false)
   assert.deepEqual(JSON.parse(readFileSync(join(e.creatureHome, 'accounts.json'), 'utf8')).map((a: any) => a.service), ['mail'])
   assert.ok(existsSync(join(e.creatureHome, 'engine', 'src', 'main.ts')))
   assert.deepEqual(calls, ['stop', 'fresh-engine', 'forget-journal', 'enable-start'])
   assert.deepEqual(readLives(e.keeperData).map((l) => [l.lifeId, l.diedAt, l.mode]), [[1, null, 'alone']])
+})
+
+test('a birth clears what an earlier life left of its other agent without following its links', async () => {
+  for (const at of ['.pi', '.pi/agent', '.pi/agent/sessions']) {
+    const { e } = lifeWorld()
+    const outside = mkdtempSync(join(tmpdir(), 'outside-'))
+    mkdirSync(join(outside, 'agent', 'sessions'), { recursive: true })
+    for (const f of ['keep', 'agent/keep', 'agent/sessions/keep']) writeFileSync(join(outside, f), 'x')
+    mkdirSync(join(e.creatureHome, at, '..'), { recursive: true })
+    symlinkSync(outside, join(e.creatureHome, at))
+    await birth(e, { lifespanDays: 1, mode: 'with' }, startBirth(e, { lifespanDays: 1, mode: 'with' }))
+    assert.equal(readBirth(e.keeperData), null)
+    assert.equal(existsSync(join(e.creatureHome, '.pi')), false, at)
+    for (const f of ['keep', 'agent/keep', 'agent/sessions/keep']) assert.ok(existsSync(join(outside, f)), `${at}: ${f}`)
+  }
 })
 
 test('a birth that fails says why and starts nothing', async () => {

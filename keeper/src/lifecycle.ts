@@ -151,6 +151,8 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     clearDir(join(e.creatureHome, 'home'))
     rmSync(join(e.creatureHome, 'face'), { recursive: true, force: true })
     for (const d of CLAUDE_KEEP) rmSync(join(e.creatureHome, '.claude', d), { recursive: true, force: true })
+    // what the other agent keeps, all of it: the engine gives it a folder of its own for each wake
+    rmSync(join(e.creatureHome, '.pi'), { recursive: true, force: true })
     // accounts it made itself were its own; the ones it was given stay
     const acc = join(e.creatureHome, 'accounts.json')
     if (existsSync(acc)) writeAs(e.owner, e.creatureHome, acc, JSON.stringify(parseAccounts(readFileSync(acc, 'utf8')).filter((a) => a.by !== 'self'), null, 2) + '\n', 0o600)
