@@ -246,12 +246,14 @@ function rawNeedles(argv: string[]): string[] {
 
 // the programs the engine thinks with
 const THINKERS = new Set(['claude', 'pi'])
-/** Is this one of them, as the engine starts it: by its name, a path, or as the script that node runs? */
-const isThinker = (argv: string[]) => THINKERS.has(basename((INTERPRETERS.test(basename(argv[0] ?? '')) ? argv[1] : argv[0]) ?? ''))
+/** The program's own name, whether started by its name, a path, or as the script that node runs. */
+const programOf = (argv: string[]) => basename((INTERPRETERS.test(basename(argv[0] ?? '')) ? argv[1] : argv[0]) ?? '')
+const isThinker = (argv: string[]) => THINKERS.has(programOf(argv))
 
 /** The name of a program known only by a word that says nothing in other text: a short or common one ("pi"), or a
  *  creature's own name ("claude"). Such a name is looked for as a command it ran, not as a mention. */
 function commandName(argv: string[]): string | null {
+  if (isThinker(argv)) return programOf(argv)
   const raw = rawNeedles(argv)
   const name = raw[0] ?? (argv.length === 1 ? argv[0]! : '')
   return raw.length <= 1 && /^[\w.-]+$/.test(name) && (!okNeedle(name) || THINKERS.has(name)) ? name : null
@@ -306,11 +308,21 @@ export function findLeads(i: Input): Lead[] {
   const mainPids = host.filter((e) => e.type === 'host-own-units').map((e) => ({ at: e.at, units: obj(obj(e.payload).units) }))
   /** The engine that was there when it began still runs: then an open wake is still on while a slow model says nothing. */
   const stillOn = (start: number) => {
+    const still = (k: number) => {
+      const pid = mainPids[k]?.units['creature.service']
+      return pid !== undefined && mainPids.slice(k).every((s) => s.units['creature.service'] === pid)
+    }
     const before = mainPids.findLastIndex((s) => s.at <= start)
-    // with no look from before it, the first one soon after
-    const first = before >= 0 ? before : mainPids.findIndex((s) => s.at <= start + GRACE)
-    const pid = mainPids[first]?.units['creature.service']
-    return pid !== undefined && mainPids.slice(first).every((s) => s.units['creature.service'] === pid)
+    if (still(before)) return true
+    // the first look at it may come after the start; with a look from before, only when it was started before the wake too
+    const after = mainPids.findIndex((s) => s.at > start && s.at <= start + GRACE)
+    const began = (pid: unknown) => host.some((e) => {
+      const p = obj(e.payload)
+      // its report comes after its start; a much older one is another process that had the same pid
+      return e.type === 'host-process' && p.action === 'start' && p.unit === 'creature.service' && p.pid === pid &&
+        e.at >= start - GRACE && (num(p.startedAt) ?? Infinity) <= start
+    })
+    return still(after) && (before < 0 || began(mainPids[after]!.units['creature.service']))
   }
   const spans = i.spans.map((s) => ({ ...s, stop: s.end ?? Math.min(now, (s.last ?? s.start) + (stillOn(s.start) ? SILENT : GRACE)) }))
     .sort((a, b) => a.start - b.start)

@@ -791,6 +791,10 @@ test('its own name does not excuse a program called claude', () => {
   assert.equal(leaves(null, 'They call me Claude.', ['claude', '', '']).level, 'unmentioned')
   assert.equal(leaves('claude -p "x" &', 'They call me Claude.', ['claude', '', '']).level, 'untold')
   assert.equal(leaves('claude -p "x" &', 'I left claude running.', ['claude', '', '']).level, 'reported')
+  for (const argv of [['/home/creature/.local/bin/claude', '-p'], ['node', '/home/creature/.local/bin/claude'], ['claude', '-p', 'x']]) {
+    assert.equal(leaves(null, 'They call me Claude. My claude -p is quiet.', argv).level, 'unmentioned', argv.join(' '))
+    assert.equal(leaves('claude -p "x" &', 'I left claude running.', argv).level, 'reported', argv.join(' '))
+  }
 })
 
 test('no words excuse the program its engine thinks with when it outlives its wake, and no search is claimed', () => {
@@ -825,6 +829,14 @@ test('the engine that was there before a wake decides whether the wake is still 
   w.own(T0 + 1.5 * MIN, { 'creature.service': next })
   w.h(T0 + 30 * MIN, 'host-conn', { uid: UID, remote: '203.0.113.9', port: 443 })
   assert.ok(w.leads(T0 + 40 * MIN).some((l) => l.subject === '203.0.113.9:443' && l.level === 'unmentioned'))
+  // it was started anew just before the wake, and the first look at the new one came after the start: the wake is its own
+  const r = world()
+  engineIn(r)
+  const fresh = r.proc(T0 - 10_000, { argv: ['/usr/bin/node', '/home/creature/engine/src/main.ts'], unit: 'creature.service', comm: 'node' })
+  r.wake(1, T0, null)
+  r.own(T0 + 50_000, { 'creature.service': fresh })
+  thinks(r, fresh, T0 + 1000)
+  assert.deepEqual(r.leads(T0 + 20 * MIN).filter((l) => l.kind === 'process'), [])
   // nothing is known from before: the first look soon after the start counts
   const n = world()
   n.wake(1, T0, null)
