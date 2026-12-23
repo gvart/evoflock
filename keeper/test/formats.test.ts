@@ -127,6 +127,7 @@ test('the bound takes in all that the body grew by since the last call, wherever
   ]
   for (const [what, small, large] of pairs) {
     const a = check(small), b = check(large)
+    if (what === 'a property of a tool' || what === 'the shape of the answer') assert.notEqual(a.rest, b.rest, `${what} is text, by whatever name`)
     const grew = b.send(9).length - a.send(9).length
     const bound = inputBound(b, { rest: a.rest, items: a.items.map((i) => i.hash), bytes: a.bytes, prompt: 50, output: 1 })
     assert.ok(bound >= grew, `${what}: ${bound} for ${grew} bytes more`)

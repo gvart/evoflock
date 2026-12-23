@@ -219,6 +219,21 @@ test('a client that does not read its answer counts as gone after two minutes, a
   for (const c of stalled) c.destroy()
 })
 
+test('an answer that nobody takes, as it waits behind one that does not come, is settled too', async (t) => {
+  const w = await tillWorld(t, [{ ...hi(), hangMs: 1e8 }, { text: 'y'.repeat(300_000), usage: usage(1000, 100) }])
+  const text = JSON.stringify({ model: 'z/plain', stream: true, messages: [] })
+  mock.timers.enable({ apis: ['setTimeout'] })
+  t.after(() => mock.timers.reset())
+  const c = connect(w.relay.port, '127.0.0.1')
+  c.on('error', () => {}).write(`POST /v1/chat/completions HTTP/1.1\r\nhost: x\r\nauthorization: Bearer ${w.token}\r\ncontent-length: ${text.length}\r\n\r\n${text}`.repeat(2))
+  assert.ok(await spin(() => w.calls().length === 2))
+  await spin(() => false, 300)
+  const both = w.openNow()
+  mock.timers.tick(121_000)
+  assert.ok(await spin(() => w.openNow() < both), 'the second one')
+  assert.equal(w.day() - w.openNow(), paid(1000, 100))
+})
+
 test('a client that reads slowly gets its whole answer', async (t) => {
   const w = await tillWorld(t, [{ text: 'y'.repeat(3_000_000), usage: usage(1000, 100) }])
   const a = w.start()
@@ -573,6 +588,7 @@ test('/left never says a higher share than the room; /spend with a creature\'s w
   await until(() => w.openNow() > 0)
   assert.equal((await w.get('/v1/left')).json.share, (nanoLimit(0.5) - w.openNow()) / nanoLimit(1), 'what is set aside is not left')
   await c
+  assert.equal((await w.get('/v1/left')).json.share, usd(nanoLimit(0.5) - paid(1000, 100)), 'and what it did not cost is there again')
   assert.equal((await w.get('/v1/left?since=x')).status, 400)
   for (const word of [w.token, 'nope']) assert.equal((await w.get('/spend', word)).status, 401)
   assert.equal((await w.get('/v1/left', 'the-word')).status, 401)
@@ -630,6 +646,7 @@ test('/left with nothing left: why, and when there is more; with a call in the w
   const r = (await w.get('/v1/left')).json
   const ask = { model: 'm1', creature: 2, need: sizesOf(readModels(w.dir)[0]!).opening, total: { day: nanoLimit(2), week: nanoLimit(10) }, share: null, held: { day: 0, week: 0 } }
   assert.deepEqual([r.opens, r.more, r.say], [false, w.spend.when(ask), PAID.day])
+  for (const since of [0, w.now() + HOUR]) { w.time.mono += 1000; assert.equal((await w.get(`/v1/left?since=${since}`)).json.opens, false, 'whatever time it names') }
   assert.ok(r.more > w.now() && r.more <= w.now() + 14 * HOUR)
   w.save({ week: 2 })
   assert.equal((await w.get('/v1/left')).json.say, PAID.week)
@@ -676,26 +693,30 @@ test('/spend: what each creature spent adds up to the model\'s, also of one that
 })
 
 test('large bodies that are open at once are limited, for each creature and for all; a small call of another one goes through', async (t) => {
-  const w = await tillWorld(t, Array.from({ length: 40 }, (_, i) => ({ ...hi(usage(10, 1)), hangMs: i < 8 ? 2500 : 300 })), { money: { price: { input: 0.05, cached: 0.01, write: 0.05, output: 0.2 }, day: 50, week: 50 } })
-  const words = [w.token, w.give(3), w.give(4), w.give(5)]
+  const cheap = { money: { price: { input: 0.05, cached: 0.01, write: 0.05, output: 0.2 }, day: 50, week: 50 } }
   const large = { messages: [{ role: 'user', content: 'x'.repeat(7_800_000) }] }
-  const all = await Promise.all(words.flatMap((word) => Array.from({ length: 6 }, () => w.call(large, word))))
-  const no = all.filter((r) => r.status === 503)
-  assert.ok(no.length > 0 && no.every((r) => r.says === 'too much is being sent at once; try again in a minute'))
-  assert.ok(all.filter((r) => r.status === 200).length <= 8, 'no more than 64 MB of them')
-  // one creature alone does not fill it
-  const mine = Array.from({ length: 8 }, () => w.call(large))
-  const n = w.calls().length
-  await until(() => w.calls().length > n)
-  assert.equal((await w.call({ messages: [{ role: 'user', content: 'x'.repeat(1_000_000) }] }, words[1])).status, 200)
-  assert.ok((await Promise.all(mine)).filter((r) => r.status === 200).length <= 4)
-  assert.equal((await w.call(large)).status, 200, 'and the room comes back')
+  const w = await tillWorld(t, Array(24).fill({ ...hi(), hangMs: 1e8 }), cheap)
+  const no: number[] = []
+  const words = [w.token, w.give(3), w.give(4)]
+  const all = words.flatMap((word) => Array.from({ length: 8 }, () => w.start(large, word)))
+  for (const c of all) c.req.on('response', (r) => { if (r.statusCode !== 200) no.push(r.statusCode!) })
+  await until(() => no.length === 16)
+  assert.deepEqual([w.calls().length, [...new Set(no)]], [8, [503]], '64 MB of them')
+  // one creature alone does not fill it, and the room comes back
+  const v = await tillWorld(t, [...Array(4).fill({ ...hi(), hangMs: 1000 }), hi(), hi()], cheap)
+  const mine = Array.from({ length: 8 }, () => v.call(large))
+  await until(() => v.calls().length === 4)
+  assert.equal((await v.call({ messages: [{ role: 'user', content: 'x'.repeat(1_000_000) }] }, v.give(3))).status, 200)
+  const said = (await Promise.all(mine)).filter((r) => r.status !== 200).map((r) => r.says)
+  assert.deepEqual(said, Array(4).fill('too much is being sent at once; try again in a minute'))
+  assert.equal((await v.call(large)).status, 200)
+  for (const c of all) c.leave()
 })
 
 test('one creature that is refused again and again fills no journal', async (t) => {
   const w = await tillWorld(t, [])
   const other = w.give(3)
-  const count = (who: string) => w.lines.filter((l) => l.startsWith(who)).length
+  const count = (who: string) => w.lines.filter((l) => l.startsWith(`${who}: 403`)).length // a call that an earlier test left may end now
   for (let i = 0; i < 100; i++) await w.call({ model: 'x' })
   assert.ok(count('creature 2') <= 5, w.lines.join('|'))
   await w.call({ model: 'x' }, other)
