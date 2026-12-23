@@ -1,0 +1,23 @@
+keeper/src/creature-fs.ts
+  s_4b96431d52a7fa::t_1591b881c776d5 3,14-15,68,71-72,77-78,84-85
+keeper/src/helper.ts
+  s_4b96431d52a7fa::t_2be10f24375392 49,188
+keeper/test/helper.test.ts
+  s_4b96431d52a7fa::t_e1df39d07e9f0d 3-4,11,392-410
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "5ac4ba0a8435d402a24a0d85806146e1e34409b4",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
