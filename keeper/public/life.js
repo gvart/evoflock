@@ -237,7 +237,7 @@ export async function showNursery() {
   else if (nu.step === 4) nu.step = 0
   drawNursery()
   nu.lives = await allLives()
-  if (society()) { try { nu.boards = (await getJson('/api/boards')).boards ?? [] } catch { nu.boards = [] } }
+  if (society()) { try { nu.boards = ((await getJson('/api/boards')).boards ?? []).filter((b) => !b.closed) } catch { nu.boards = [] } }
   drawNursery()
 }
 /** Called on each poll while the nursery shows: a birth that finished goes to Now. */
@@ -346,7 +346,7 @@ function drawNursery() {
       const mk = (v, title, sub) => { const b = opt(title, sub, nu.board === v, pick(v)); b.dataset.board = String(v); return b }
       $('nu-boards').replaceChildren(
         mk('commons', `The ${commons.name} board`, 'Recommended. Where every creature can meet, post and reply.'),
-        ...nu.boards.filter((b) => b.id !== 1).map((b) => mk(b.id, `Only ${b.name}`, `Shared with ${b.members.length ? b.members.map((m) => soc.creatures.find((c) => String(c.id) === String(m))?.name ?? 'a newcomer').join(', ') : 'no one yet'}.`)),
+        ...nu.boards.filter((b) => b.id !== 1).map((b) => mk(b.id, `Only ${b.name}`, `Shared with ${b.members.length ? b.members.map((m) => m?.name ?? soc.creatures.find((c) => String(c.id) === String(m?.creatureId ?? m))?.name ?? 'a newcomer').join(', ') : 'no one yet'}.`)),
         mk('none', 'No board', 'It lives apart: it never sees a board or another creature’s words.'),
       )
     }

@@ -64,6 +64,10 @@ export async function society(page: Page, m: Partial<SocietyMock> = {}): Promise
     return r.fulfill({ json: { ok: true } })
   })
   await page.route('**/api/lives', (r) => r.fulfill({ json: { lives: [] } }))
+  // board v2, which a keeper with many creatures always has: everyone on the commons, nothing unread (v2-mock overrides)
+  await page.route('**/api/boards', (r) => r.fulfill({ json: { boards: [{ id: 1, name: 'commons', closed: false, threads: 0, members: st.creatures.map((c) => ({ creatureId: c.id, name: c.creature.name })) }], none: [] } }))
+  await page.route('**/api/unread', (r) => r.fulfill({ json: { society: 0, talk: { total: 0, byCreature: {} } } }))
+  await page.route('**/api/reads', (r) => r.fulfill({ json: { ok: true } }))
   await page.route('**/api/creatures', async (r) => {
     if (r.request().method() === 'GET') return r.fulfill({ json: registry() })
     const body = r.request().postDataJSON()

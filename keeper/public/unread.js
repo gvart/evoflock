@@ -1,10 +1,11 @@
 // New posts and messages since the owner last looked: a dot with a count on Society and Talk, and a dot on each
 // creature in the switcher that has written something unread. Read marks are kept keeper-side.
-import { $, getJson } from './util.js'
+import { getJson } from './util.js'
+import { society } from './society.js'
 
-let last = { society: 0, talk: { total: 0, creatures: {} } }
+let last = { society: 0, talk: { total: 0, byCreature: {} } }
 /** Unread messages from one creature. */
-export const unreadOf = (id) => Number(last.talk?.creatures?.[String(id)] ?? 0)
+export const unreadOf = (id) => Number(last.talk?.byCreature?.[String(id)] ?? 0)
 
 function dot(sel, n, what) {
   for (const d of document.querySelectorAll(sel)) {
@@ -23,8 +24,9 @@ export function drawUnread() {
     if (d) { d.hidden = !n; d.textContent = ''; d.setAttribute('aria-label', `${n} unread message${n === 1 ? '' : 's'}`); d.setAttribute('role', 'img') }
   }
 }
-/** Reads GET /api/unread; a keeper without it shows no dots. */
+/** Reads GET /api/unread, only kept by a keeper with many creatures. */
 export async function refreshUnread() {
+  if (!society()) return // one creature, no board: nothing to count
   try { last = await getJson('/api/unread') } catch { return }
   drawUnread()
 }

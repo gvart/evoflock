@@ -11,23 +11,26 @@ export function size(b) {
   if (b < 1024 * 1024) return `${(b / 1024).toFixed(b < 10 * 1024 ? 1 : 0)} KB`
   return `${(b / 1024 / 1024).toFixed(1)} MB`
 }
-const projectHref = (name) => hrefFor(`#/project/${encodeURIComponent(name)}`)
+const projectHref = (id) => hrefFor(`#/project/${encodeURIComponent(id)}`)
+const wakeCount = (p) => (Array.isArray(p.wakes) ? p.wakes.length : p.wakes ?? 0)
+let list = []
+async function loadProjects() { try { list = (await getJson('/api/projects')).projects ?? [] } catch { list = [] } return list }
 
 /** The cards at the top of Story, newest activity first. */
 export async function showProjectCards() {
-  let list = []
-  try { list = (await getJson('/api/projects')).projects ?? [] } catch { /* a keeper without projects shows none */ }
+  await loadProjects()
   list.sort((a, b) => b.lastAt - a.lastAt)
   $('sp-sec').hidden = !list.length
   $('sp-sum').textContent = list.length ? plural(list.length, 'project') : ''
   $('sp-cards').replaceChildren(...list.map((p) => {
     const li = el('li')
     const a = el('a', 'sp-card')
-    a.href = projectHref(p.name)
-    a.dataset.project = p.name
-    a.append(el('h3', 'sp-title', p.title || p.name), el('code', 'sp-path', `${p.name}/`), el('p', 'sp-when', `Last ${when(p.lastAt, nowT()).replace(/^./, (c) => c.toLowerCase())}`))
+    a.href = projectHref(p.id)
+    a.dataset.project = p.id
+    a.append(el('h3', 'sp-title', p.title || p.name), el('code', 'sp-path', `${p.id}/`), el('p', 'sp-when', `Last ${when(p.lastAt, nowT()).replace(/^./, (c) => c.toLowerCase())}`))
     const facts = el('p', 'sp-facts')
-    facts.append(el('span', '', plural(p.wakes ?? 0, 'wake')), el('span', '', plural(p.files ?? 0, 'file')))
+    facts.append(el('span', '', plural(wakeCount(p), 'wake')))
+    if (p.files !== null && p.files !== undefined) facts.append(el('span', '', plural(p.files, 'file')))
     a.append(facts)
     li.append(a)
     return li
@@ -37,36 +40,48 @@ export async function showProjectCards() {
 // ---- one project
 let files = [], current = null, picked = null
 const KIND = { text: /\.(md|txt|py|js|mjs|ts|json|sh|html|css|csv|yml|yaml|toml|ini|cfg|log|c|h|rs|go|rb|java|sql|xml|svg)$/i, image: /\.(png|jpe?g|gif|webp|avif|bmp)$/i, audio: /\.(mp3|wav|ogg|oga|flac|m4a|aac|opus)$/i }
-export const kindOf = (f) => f.type ?? (KIND.image.test(f.path) ? 'image' : KIND.audio.test(f.path) ? 'audio' : KIND.text.test(f.path) || !/\.[^/]+$/.test(f.path) ? 'text' : 'other')
-const fileUrl = (path) => scoped(`/api/files?path=${encodeURIComponent(path)}`)
+export const kindOf = (f) => (KIND.image.test(f.path) ? 'image' : KIND.audio.test(f.path) ? 'audio' : KIND.text.test(f.path) || !/\.[^/]+$/.test(f.path) ? 'text' : 'other')
+const fileUrl = (path) => scoped(`/api/projects/file?project=${encodeURIComponent(current)}&path=${encodeURIComponent(path)}`)
+/** A short sentence from the titles of the wakes that touched it. */
+export function summaryOf(p) {
+  const ws = (p.wakes ?? []).filter((w) => w.title)
+  const n = wakeCount(p)
+  if (!ws.length) return `It worked on this in ${plural(n, 'wake')}.`
+  const first = ws[0].title.replace(/\.$/, ''), last = ws.at(-1).title.replace(/\.$/, '')
+  if (ws.length === 1) return `It worked on this in ${plural(n, 'wake')}: ${first}.`
+  return `It came back to this in ${plural(n, 'wake')}, from “${first}” to “${last}”.`
+}
 
-export async function showProject(name) {
-  current = name
+export async function showProject(id) {
+  current = id
   picked = null
   $('pj-back').href = hrefFor('#/story')
   $('pj-off').hidden = true
-  $('pj-h').textContent = name
+  $('pj-h').textContent = id.split('/').pop()
   $('pj-sum').textContent = ''
-  let d
-  try { d = await getJson(`/api/projects/${encodeURIComponent(name)}`) } catch { $('pj-off').hidden = false; $('fb-tree').replaceChildren(); $('fb-view').replaceChildren(); return }
-  if (current !== name) return
-  const p = d.project ?? {}
-  files = (d.files ?? []).map((f) => ({ ...f, rel: f.path.startsWith(`${name}/`) ? f.path.slice(name.length + 1) : f.path }))
-  $('pj-h').textContent = p.title || name
-  document.title = `${p.title || name} · Observatory`
-  $('pj-sum').textContent = p.summary || `It worked on this in ${plural((p.wakes ?? []).length, 'wake')}.`
-  const facts = [['Folder', `${name}/`], ['First', p.firstAt ? `${dateShort(p.firstAt)}` : '—'], ['Last', p.lastAt ? when(p.lastAt, nowT()) : '—'], ['Files', String(files.length)]]
+  $('pj-facts').replaceChildren(); $('pj-wakes').replaceChildren(); $('fb-tree').replaceChildren(); $('fb-view').replaceChildren(); $('pj-files-sum').textContent = ''
+  let tree
+  try { [tree] = await Promise.all([getJson(`/api/projects/tree?project=${encodeURIComponent(id)}`), loadProjects()]) } catch { if (current === id) $('pj-off').hidden = false; return }
+  if (current !== id) return
+  const p = list.find((x) => x.id === id) ?? { id, name: id.split('/').pop(), wakes: [] }
+  files = (tree.entries ?? []).filter((e) => e.type !== 'd').map((e) => ({ ...e, rel: e.path }))
+  const title = p.title || p.name
+  $('pj-h').textContent = title
+  document.title = `${title} · Observatory`
+  $('pj-sum').textContent = summaryOf(p)
+  const facts = [['Folder', `${id}/`], ['First', p.firstAt ? dateShort(p.firstAt) : '—'], ['Last', p.lastAt ? when(p.lastAt, nowT()) : '—'], ['Files', String(files.length)]]
   $('pj-facts').replaceChildren(...facts.flatMap(([k, v]) => [el('dt', '', k), el('dd', '', v)]))
-  $('pj-wakes').replaceChildren(...[...(p.wakes ?? [])].sort((a, b) => b.at - a.at).map((w) => {
+  const ws = [...(p.wakes ?? [])].sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0))
+  $('pj-wakes').replaceChildren(...ws.map((w) => {
     const li = el('li')
     const a = el('a', 'pj-wake')
     a.href = hrefFor(`#/story/${w.id}`)
     a.dataset.wake = String(w.id)
-    a.append(el('b', '', w.title || 'A wake'), el('span', 'small t2', when(w.at, nowT())))
+    a.append(el('b', '', w.title || 'A wake'), el('span', 'small t2', w.startedAt ? when(w.startedAt, nowT()) : ''))
     li.append(a)
     return li
   }))
-  if (!(p.wakes ?? []).length) $('pj-wakes').replaceChildren(el('li', 'small t2', 'No wake is known to have touched it.'))
+  if (!ws.length) $('pj-wakes').replaceChildren(el('li', 'small t2', 'No wake is known to have touched it.'))
   $('pj-files-sum').textContent = `${plural(files.length, 'file')} · ${size(files.reduce((a, f) => a + (f.size ?? 0), 0))}`
   drawTree()
   const first = files.find((f) => /^readme(\.|$)/i.test(f.rel)) ?? files.find((f) => kindOf(f) === 'text') ?? files[0]

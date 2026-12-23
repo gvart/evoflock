@@ -1,6 +1,7 @@
 // Talk: messages both ways, whether it has read yours, and when it will.
-import { $, el, getJson, postJson, clock, midnight, dateLong, sig, DAY } from './util.js'
+import { $, el, getJson, postJson, getScope, clock, midnight, dateLong, sig, DAY } from './util.js'
 import { refreshUnread } from './unread.js'
+import { society } from './society.js'
 import { S, liveWake, kick } from './app.js'
 import { nameOf } from './life.js'
 
@@ -20,7 +21,11 @@ export function initTalk() {
 
 export async function showTalk() { await load(true); markRead() }
 /** Opening the conversation marks its messages read. */
-async function markRead() { await postJson('/api/talk/read', {}).catch(() => {}); refreshUnread() }
+async function markRead() {
+  if (!society()) return
+  await postJson('/api/reads', { talk: getScope() }).catch(() => {})
+  refreshUnread()
+}
 export function talkTick() {
   if ($('p-talk').hidden) return
   const k = sig(S.now?.message)

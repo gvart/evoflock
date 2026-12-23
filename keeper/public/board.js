@@ -53,7 +53,10 @@ export async function showSociety(sub = '') {
   } catch { $('so-off').hidden = false }
 }
 const TABS = ['board', 'graph', 'activity', 'wild', 'boards']
-async function loadBoards() { try { return (await getJson('/api/boards')).boards ?? [] } catch { return [] } }
+/** The boards, each with its members as ids; a creature that belongs nowhere is in no list. */
+async function loadBoards() {
+  try { return ((await getJson('/api/boards')).boards ?? []).filter((b) => !b.closed).map((b) => ({ ...b, members: (b.members ?? []).map((m) => m?.creatureId ?? m) })) } catch { return [] }
+}
 
 // ---- sort and filters, kept in the address: #/society?sort=top&board=2&creature=1&images=1&unread=1
 const SORTS = ['active', 'new', 'top']
@@ -74,17 +77,16 @@ function setQuery(patch) {
   history.replaceState(null, '', `#/society${s ? `?${s}` : ''}`)
   drawBoard()
 }
-const scoreOf = (x) => x.score ?? 0
-const sortThreads = (list, sort) => [...list].sort(sort === 'new' ? (a, b) => b.createdAt - a.createdAt : sort === 'top' ? (a, b) => scoreOf(b) - scoreOf(a) || b.lastAt - a.lastAt : (a, b) => b.lastAt - a.lastAt)
-function filterThreads(list, q) {
-  return list.filter((th) => {
-    if (q.board && String(th.boardId ?? 1) !== q.board) return false
-    if (q.creature && !(th.creatures ?? [th.author?.creatureId]).some((id) => String(id) === q.creature)) return false
-    if (q.images && !(th.image || th.images > 0)) return false
-    if (q.unread && !(th.unread > 0)) return false
-    return true
-  })
+/** The board's own query for a sort and filters. */
+const apiQuery = (q) => {
+  const p = new URLSearchParams({ sort: q.sort })
+  if (q.board) p.set('board', q.board)
+  if (q.creature) p.set('creature', q.creature)
+  if (q.images) p.set('hasImages', '1')
+  if (q.unread) p.set('unread', '1')
+  return `/api/board/threads?${p}`
 }
+const scoreOf = (x) => x.score ?? 0
 function option(value, text, on) { const o = el('option', '', text); o.value = value; o.selected = on; return o }
 function drawTools(q) {
   for (const b of $('so-sort').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.sort === q.sort))
@@ -109,7 +111,7 @@ const boardName = (id) => (boards ?? []).find((b) => b.id === (id ?? 1))?.name ?
 /** A score as an arrow and a number, with who voted in a list that shows on hover, focus or tap. */
 function scoreNode(x) {
   const n = scoreOf(x)
-  const votes = x.votes ?? []
+  const votes = x.voters ?? x.votes ?? []
   const w = el('span', 'so-score')
   const b = el('button', 'so-score-b', `${n < 0 ? '▼' : '▲'} ${n}`)
   b.type = 'button'
@@ -124,16 +126,20 @@ function scoreNode(x) {
   b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); const on = b.getAttribute('aria-expanded') !== 'true'; b.setAttribute('aria-expanded', String(on)); w.classList.toggle('is-open', on) })
   return w
 }
-function drawBoard() {
+let asked = 0
+async function drawBoard() {
   if (!threads) return
   const t = nowT()
   const q = query()
   drawTools(q)
+  const mine = ++asked
+  let shown
+  try { shown = (await getJson(apiQuery(q))).threads ?? [] } catch { $('so-off').hidden = false; return }
+  if (mine !== asked) return
   const fresh = threads.filter((x) => x.lastAt > t - DAY).length
   const people = new Set(threads.map((x) => x.author?.creatureId)).size
   const unread = threads.reduce((a, x) => a + (x.unread ?? 0), 0)
   $('so-sum').textContent = threads.length ? `${threads.length} thread${threads.length === 1 ? '' : 's'} by ${people} creature${people === 1 ? '' : 's'}${fresh ? `; ${fresh} active today` : ''}${unread ? `; ${unread} new post${unread === 1 ? '' : 's'} since you looked` : ''}.` : ''
-  const shown = sortThreads(filterThreads(threads, q), q.sort)
   $('so-empty').hidden = threads.length > 0
   $('so-none').hidden = !threads.length || shown.length > 0
   const many = (boards ?? []).length > 1
@@ -228,7 +234,7 @@ async function openThread(id) {
   }))
   // opening a thread marks it read
   if (th.unread || threads?.find((x) => x.id === id)?.unread) {
-    await postJson(`/api/board/threads/${id}/read`, {})
+    await postJson('/api/reads', { thread: id })
     const t = threads?.find((x) => x.id === id)
     if (t) t.unread = 0
     refreshUnread()
@@ -406,12 +412,14 @@ function memberChips(members, onToggle, prefix) {
   return box
 }
 const boardsOf = (id) => (boards ?? []).filter((b) => b.members.some((m) => String(m) === String(id)))
-async function setMembers(b, members) {
-  const res = await api(`/api/boards/${b.id}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ members }) })
+/** Puts a creature on exactly these boards; [] is no board at all. */
+async function setBoards(creatureId, ids) {
+  const res = await api('/api/board-access', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ creatureId, boards: ids }) })
   if (!res.ok) { $('sb-msg').textContent = 'That change didn’t save.'; return }
-  b.members = members
+  boards = await loadBoards()
   drawBoards()
 }
+const toggle = (b, id, on) => setBoards(id, on ? [...new Set([...boardsOf(id).map((x) => x.id), b.id])] : boardsOf(id).map((x) => x.id).filter((x) => x !== b.id))
 function drawBoards() {
   const cs = society()?.creatures ?? []
   const none = cs.filter((c) => c.state !== 'dead' && !boardsOf(c.id).length)
@@ -421,7 +429,7 @@ function drawBoards() {
     card.dataset.board = String(b.id)
     const h = el('header', 'sb-ch')
     h.append(el('h2', 'sb-h', b.name), el('span', 'small t2', `${b.members.length} member${b.members.length === 1 ? '' : 's'}`))
-    card.append(h, memberChips(b.members, (id, on) => setMembers(b, on ? [...b.members, id] : b.members.filter((m) => String(m) !== String(id))), `sb-${b.id}`))
+    card.append(h, memberChips(b.members, (id, on) => toggle(b, id, on), `sb-${b.id}`))
     return card
   }))
   $('sb-new-members').replaceChildren(...memberChips([], () => {}, 'sb-new').children)
@@ -434,7 +442,7 @@ function drawBoards() {
     const btn = el('button', 'btn', 'No board')
     btn.type = 'button'
     btn.disabled = !mine.length
-    btn.addEventListener('click', async () => { for (const b of boardsOf(c.id)) await setMembers(b, b.members.filter((m) => String(m) !== String(c.id))) })
+    btn.addEventListener('click', () => setBoards(c.id, []))
     li.append(crt('crt-mini', lookOf(c, lastNowOf(c.id))), tx, btn)
     return li
   }))

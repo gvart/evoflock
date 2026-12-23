@@ -42,10 +42,10 @@ test('board v2 shots: 1440 px, dark', async ({ browser }) => {
     await expect(page.locator('#sp-cards .sp-card')).toHaveCount(3)
     await shot('4-story-projects')
     await page.locator('#sp-cards .sp-card').first().click()
-    await page.locator('#fb-tree [data-path="tide-clock/clock.py"]').click()
+    await page.locator('#fb-tree [data-path="clock.py"]').click()
     await expect(page.locator('#fb-view .fb-code li')).toHaveCount(9)
     await shot('5-project-files')
-    await page.locator('#fb-tree [data-path="tide-clock/out/night.png"]').click()
+    await page.locator('#fb-tree [data-path="out/night.png"]').click()
     await shot('6-project-image')
   } finally { await ctx.close(); await w.close() }
 })
