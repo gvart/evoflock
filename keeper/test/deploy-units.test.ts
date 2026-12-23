@@ -20,6 +20,18 @@ const text = (...p: string[]) => readFileSync(join(deploy, ...p), 'utf8')
 test('creatures in containers reach the board and the relay on this host, and nothing else', () => {
   const input = text('container', 'firewall.nft').split('chain input {')[1]!.split('chain forward')[0]!
   assert.deepEqual([...input.matchAll(/^\s*ip saddr 10\.90\.0\.0\/16 (.*)$/gm)].map((m) => m[1]), ['udp dport 53 accept', 'tcp dport 53 accept', 'tcp dport { 8090, 8091 } accept', 'drop'])
+  // nobody else reaches those two, and nothing else is closed to anybody: the machine is only reached over the network
+  assert.deepEqual(input.split('\n').map((l) => l.trim()).filter((l) => l && !/^(#|ip saddr 10\.90\.|[{}])/.test(l)), ['type filter hook input priority -10; policy accept;', 'iifname != "lo" tcp dport { 8090, 8091 } drop'])
+  assert.ok(input.indexOf('iifname') > input.lastIndexOf('10.90.0.0/16 drop'))
+})
+
+test('new firewall rules are checked before they are kept, and loaded over the old ones, never after taking those away', () => {
+  assert.match(text('container', 'firewall.nft'), /^table inet creatures\ndelete table inet creatures\ntable inet creatures \{$/m)
+  assert.match(text('systemd', 'creatures-firewall.service'), /^ExecReload=\/usr\/sbin\/nft -f \/etc\/creatures\/firewall\.nft$/m)
+  const host = text('upgrade-host.sh')
+  assert.match(host, /^if nft -c -f "\$stage\/deploy\/container\/firewall\.nft"; then$/m)
+  assert.match(host, /systemctl reload-or-restart creatures-firewall\.service/)
+  assert.doesNotMatch(host, /systemctl (restart|stop) creatures-firewall/)
 })
 
 test('the relay is in no group but its own, holds little memory, and writes nothing', () => {

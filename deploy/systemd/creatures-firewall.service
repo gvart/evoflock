@@ -7,6 +7,8 @@ Wants=network-pre.target
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/sbin/nft -f /etc/creatures/firewall.nft
+# one transaction: rules that do not load leave the old ones as they are
+ExecReload=/usr/sbin/nft -f /etc/creatures/firewall.nft
 ExecStop=/usr/sbin/nft delete table inet creatures
 
 [Install]

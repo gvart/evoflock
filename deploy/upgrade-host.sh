@@ -141,10 +141,14 @@ install -d -m 0750 -o keeper -g keeper /var/lib/keeper/creatures /var/lib/keeper
 # certificates: the observatory's CA and its own (or, on a host agent, its pairing)
 install -d -m 0700 -o keeper -g keeper /var/lib/keeper/tls /var/lib/keeper/agent
 fw=0
-put 0644 root:root /etc/creatures/firewall.nft < "$stage/deploy/container/firewall.nft" && fw=1
+if nft -c -f "$stage/deploy/container/firewall.nft"; then
+  put 0644 root:root /etc/creatures/firewall.nft < "$stage/deploy/container/firewall.nft" && fw=1
+else
+  echo "the new firewall rules do not load here; the ones from before stay" >&2
+fi
 put 0644 root:root /etc/systemd/system/creatures-firewall.service < "$stage/deploy/systemd/creatures-firewall.service" && { systemctl daemon-reload; fw=1; }
 systemctl enable creatures-firewall.service
-if (( fw )) || ! systemctl is-active --quiet creatures-firewall.service; then systemctl restart creatures-firewall.service; fi
+if (( fw )) || ! systemctl is-active --quiet creatures-firewall.service; then systemctl reload-or-restart creatures-firewall.service; fi
 
 say "creature image"
 # built here from the Containerfile; rebuilt only when it changes, or when the last build was not whole
