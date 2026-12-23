@@ -1,8 +1,17 @@
+import { join } from 'node:path'
 import { startRelay } from './relay.ts'
-import { keyReader, MODELS_DIR } from './models.ts'
+import { keyReader, MODELS_DIR, readDesk } from './models.ts'
+import { openSpend, type Spend } from './spend.ts'
 
-// Forwards a creature's model calls to the model it was given. Runs as keeper-relay, in no other group: it reads the
-// models and their keys, and nothing of the keeper's. Creatures reach it on their network's gateway, creature 1 on this host.
-const s = await startRelay({ dir: MODELS_DIR, port: Number(process.env.RELAY_PORT ?? 8091), host: process.env.RELAY_HOST ?? '0.0.0.0', keyOf: keyReader(MODELS_DIR) })
+// Forwards a creature's model calls to the model it was given, and counts what the paid ones cost. Runs as keeper-relay, in
+// no other group: it reads the models and their keys, and nothing of the keeper's. Creatures reach it on their network's
+// gateway, creature 1 on this host.
+const FILE = join(process.env.STATE_DIRECTORY ?? '/var/lib/keeper-relay', 'spend.db')
+let count: Spend | null = null
+const open = (): Spend => (count ??= openSpend(FILE, { zone: () => readDesk(MODELS_DIR).timeZone }))
+try { open() } catch (err) { console.error('what was spent cannot be opened, so no paid call is made; other models work:', (err as Error).message) }
+// until it can be opened, each paid call tries again, and is refused when that fails
+const spend = new Proxy({} as Spend, { get: (_t, name: keyof Spend) => open()[name] })
+const s = await startRelay({ dir: MODELS_DIR, port: Number(process.env.RELAY_PORT ?? 8091), host: process.env.RELAY_HOST ?? '0.0.0.0', keyOf: keyReader(MODELS_DIR), spend })
 console.log(`relay listening on ${s.port}`)
-process.on('SIGTERM', () => { void s.close().then(() => process.exit(0)) })
+process.on('SIGTERM', () => { void s.close().then(() => { count?.close(); process.exit(0) }) })

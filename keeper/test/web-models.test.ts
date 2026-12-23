@@ -10,6 +10,7 @@ import { makeWorld, PASSWORD } from './fixtures/seed.ts'
 import { mindWorld } from './fixtures/minds.ts'
 import { byToken, keyReader, normalUrl, readModels, saveKey, saveModel } from '../src/models.ts'
 import { startRelay } from '../src/relay.ts'
+import { untouched } from './fixtures/spend.ts'
 import { call as useTool, fakePi, good } from './fixtures/probe.ts'
 import { startFakeOpenai } from '../../engine/test/fixtures/fake-openai.mjs'
 import { look } from '../src/look.ts'
@@ -239,7 +240,7 @@ async function testWorld(t: TestContext, how: Parameters<typeof fakePi>[0] = {},
   for (const k of ['log', 'error'] as const) { const q = mock.method(console, k, () => {}); t.after(() => q.mock.restore()) }
   const relayAt = { dir: '', port: 0 }
   // the relay needs the folder, the steward the relay's port
-  const relay = await startRelay({ get dir() { return relayAt.dir }, port: 0, host: '127.0.0.1', keyOf: (id, url) => keyReader(relayAt.dir)(id, url) })
+  const relay = await startRelay({ get dir() { return relayAt.dir }, port: 0, spend: untouched, host: '127.0.0.1', keyOf: (id, url) => keyReader(relayAt.dir)(id, url) })
   const bin = fakePi(how)
   const x = await world(undefined, { relayPort: relay.port, test: () => (there ? { bin, timeoutMs: 20_000 } : null) })
   relayAt.dir = x.m.models

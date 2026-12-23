@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -34,11 +35,13 @@ test('new firewall rules are checked before they are kept, and loaded over the o
   assert.doesNotMatch(host, /systemctl (restart|stop) creatures-firewall/)
 })
 
-test('the relay is in no group but its own, holds little memory, and writes nothing', () => {
+test('the relay is in no group but its own, holds little memory, and writes only what was spent, for itself alone', () => {
   const unit = text('systemd', 'keeper-relay.service').split('\n')
-  for (const line of ['User=keeper-relay', 'Group=keeper-relay', 'NoNewPrivileges=yes', 'ProtectSystem=strict', 'ProtectHome=yes', 'PrivateTmp=yes', 'MemoryMax=512M', 'ExecStart=/usr/bin/node /opt/keeper-relay/main-relay.ts'])
+  for (const line of ['User=keeper-relay', 'Group=keeper-relay', 'NoNewPrivileges=yes', 'ProtectSystem=strict', 'ProtectHome=yes', 'PrivateTmp=yes', 'MemoryMax=512M', 'StateDirectory=keeper-relay', 'StateDirectoryMode=0700', 'UMask=0077', 'ExecStart=/usr/bin/node /opt/keeper-relay/main-relay.ts'])
     assert.ok(unit.includes(line), line)
   assert.ok(!unit.some((l) => /^(ReadWritePaths|SupplementaryGroups|EnvironmentFile)=/.test(l)))
+  // a clock that is not set yet would count for the wrong day; the relay compares it too
+  for (const k of ['After', 'Wants']) assert.ok(unit.some((l) => l.startsWith(`${k}=`) && l.split(/[= ]/).includes('time-sync.target')), k)
   const host = text('upgrade-host.sh')
   assert.match(host, /useradd --system --user-group .*keeper-relay$/m)
   assert.doesNotMatch(host, /(--groups|-G|usermod).*keeper-relay/)
@@ -56,13 +59,33 @@ test('the relay gets its own copy of the code it runs, since it cannot read the 
   }
 })
 
-test('an update starts the relay in every mode, and so does the observatory in a container', () => {
+test('the relay as it is started: it makes its file for itself alone, and without a place for it, it still runs for the models without a price', async () => {
+  const run = async (state: string) => {
+    const child = spawn('bash', ['-c', `umask 0077; exec "${process.execPath}" "${join(deploy, '..', 'keeper', 'src', 'main-relay.ts')}"`], { env: { PATH: process.env.PATH, RELAY_PORT: '0', RELAY_HOST: '127.0.0.1', STATE_DIRECTORY: state }, stdio: ['ignore', 'pipe', 'pipe'] })
+    let err = ''
+    child.stderr.on('data', (d) => { err += d })
+    try {
+      const port = /listening on (\d+)/.exec(String((await once(child.stdout, 'data'))[0]))?.[1]
+      return { status: (await fetch(`http://127.0.0.1:${port}/v1/left`)).status, err }
+    } finally { child.kill('SIGTERM'); assert.deepEqual(await once(child, 'exit'), [0, null]) }
+  }
+  const state = mkdtempSync(join(tmpdir(), 'state-'))
+  assert.equal((await run(state)).status, 401)
+  assert.equal(statSync(join(state, 'spend.db')).mode & 0o777, 0o600)
+  const none = await run(join(state, 'none'))
+  assert.equal(none.status, 401)
+  assert.match(none.err, /what was spent cannot be opened/)
+})
+
+test('an update starts the relay in every mode; in containers it has one of its own, and is not in the observatory\'s', () => {
   const extra = [...text('update-keeper.sh').matchAll(/extra=\(([^)]*)\)/g)].map((m) => m[1]!)
   assert.equal(extra.length, 2)
   for (const e of extra) assert.match(e, /\bkeeper-relay\b/)
   const entry = text('container', 'observatory-entry.sh')
-  // the container's environment holds the password's hash: the relay gets none of it
-  assert.match(entry, /^setpriv --reuid=keeper-relay --regid=keeper-relay --clear-groups --no-new-privs env -i PATH="\$PATH" RELAY_HOST="\$RELAY_HOST" RELAY_PORT="\$RELAY_PORT" node .*main-relay\.ts &$/m)
+  // before anything of the observatory's: this container has none of it
+  assert.match(entry, /^if \[\[ \$\{1:-\} == relay \]\]; then\n  install -d -m 0700 -o keeper-relay -g keeper-relay \/var\/lib\/keeper-relay\n  umask 0077\n  exec setpriv --reuid=keeper-relay --regid=keeper-relay --clear-groups --no-new-privs env -i PATH="\$PATH" RELAY_HOST="\$RELAY_HOST" RELAY_PORT="\$RELAY_PORT" node \/opt\/keeper\/src\/main-relay\.ts\nfi$/m)
+  assert.ok(entry.indexOf('== relay') < entry.indexOf('WEB_PASSWORD_HASH'))
+  assert.equal(entry.split('main-relay').length, 2, 'two of them would open the count twice')
   assert.match(entry, /^install -d -m 0750 -o root -g keeper-relay \/etc\/creature-models$/m)
   assert.match(text('..', 'compose.yaml'), /- \/etc\/creature-models:\/etc\/creature-models$/m)
   // the helper's socket and the board's tokens are for the keeper's group, also those an earlier start left to root's
@@ -137,7 +160,7 @@ test('an earlier image\'s numbers are handed over until none is left: by number,
   writeFileSync(at('creature/brain.db'), '')
   assert.ok(!run(all).some((l) => l.endsWith(' creature')))
   const entry = text('container', 'observatory-entry.sh')
-  assert.ok(entry.indexOf('\nobservatory-ids\n') > 0 && entry.indexOf('\nobservatory-ids\n') < entry.indexOf('install -d'), 'before the top folders get their owner of today')
+  assert.ok(entry.indexOf('\nobservatory-ids\n') > 0 && entry.indexOf('\nobservatory-ids\n') < entry.indexOf('\ninstall -d'), 'before the top folders get their owner of today')
 })
 
 test('the observatory container: a time zone from its env file is kept; none, or one it does not know, is said in the log and is UTC', () => {

@@ -1,0 +1,536 @@
+import { mock, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFile, spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { promisify } from 'node:util'
+import { startFakeProvider, type Reply } from '../../engine/test/fixtures/fake-providers.mjs'
+import { assign, BASE, saveModel, sizesOf, tempToken, readModels, nanoLimit, putGiven } from '../src/models.ts'
+import { cost, FLOOR, most, sizes, usd } from '../src/money.ts'
+import { LAST_WAKE_MS, PAID } from '../src/relay.ts'
+import { openSpend } from '../src/spend.ts'
+import { FORBIDDEN, KEY, NOON, PRICE, tillWorld, until } from './fixtures/till.ts'
+
+const MINUTE = 60_000, HOUR = 60 * MINUTE
+/** What is held for a last wake with this price and 64,000 tokens of memory. */
+const HOLD = usd(sizes(PRICE, 64_000).hold)
+const usage = (prompt: number, output: number, more: object = {}) => ({ prompt_tokens: prompt, completion_tokens: output, total_tokens: prompt + output, ...more })
+const hi = (u: object | null = usage(1000, 100)): Reply => ({ text: 'Hi', usage: u })
+const paid = (prompt: number, output: number) => cost(PRICE, { prompt, cached: 0, write: 0, output })
+/** What a first call sets aside. */
+const whole = (bytes: number, cap = 16_000) => most(PRICE, bytes + 2000, cap)
+/** Up to n, the same on every run. */
+let seed = 7
+const upTo = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % (n + 1) }
+
+for (const [how, breaks] of [['every answer comes', false], ['a third of the answers break in some way', true]] as const)
+  test(`8 creatures with 40 calls each at once, and ${how}: what the fake billed never passes the day, and the relay counts at least that`, async (t) => {
+    const reply = (r: { bytes: number; body: any }): Reply => {
+      const p = 1 + upTo(r.bytes + 1999), o = upTo(r.body.max_tokens)
+      const bill = { prompt: p, cached: 0, write: upTo(p), output: o }
+      const good: Reply = { text: 'Hi', bill, usage: usage(p, o, { prompt_tokens_details: { cache_write_tokens: bill.write } }), hangMs: upTo(8) }
+      const bad: Reply[] = [{ ...good, usage: null }, { ...good, cutAfter: 1 }, { ...good, end: 'error' }, { status: 500, bill }, { status: 408, bill }]
+      return breaks && upTo(2) === 0 ? bad[upTo(bad.length - 1)]! : good
+    }
+    const w = await tillWorld(t, Array(320).fill(reply), { money: { day: 5, week: 6 } })
+    const words = Array.from({ length: 8 }, (_, i) => w.give(i + 2))
+    const seen = new Map<string, number>()
+    await Promise.all(words.flatMap((word) => Array.from({ length: 8 }, async () => {
+      for (let i = 0; i < 5; i++) {
+        const r = await w.call({}, word).catch(() => null)
+        const k = r === null ? 'broken off' : r.says ?? String(r.status)
+        seen.set(k, (seen.get(k) ?? 0) + 1)
+        if (k === PAID.broken) w.time.mono += 10 * MINUTE
+      }
+    })))
+    await until(() => w.openNow() === 0)
+    assert.ok(w.fake.billed() <= 5, `billed ${w.fake.billed()}`)
+    assert.ok(usd(w.day()) >= w.fake.billed() - 1e-9 && w.day() <= nanoLimit(5), `counted ${usd(w.day())} of ${w.fake.billed()}`)
+    assert.ok(w.fake.billed() > (breaks ? 1 : 4), `the money was used: ${w.fake.billed()}`)
+    assert.ok(seen.get(PAID.day)! > 0 && seen.get('200')! > 10, JSON.stringify([...seen]))
+  })
+
+test('calls made with curl and the creature\'s own word, around its engine, are counted', async (t) => {
+  const w = await tillWorld(t, [hi(), hi()])
+  await promisify(execFile)('curl', ['-s', '-H', `authorization: Bearer ${w.token}`, '-d', '{"model":"z/plain","messages":[{"role":"user","content":"hi"}]}', `http://127.0.0.1:${w.relay.port}/v1/chat/completions`])
+  assert.equal(w.day(2), paid(1000, 100), 'also in one piece')
+  await w.call()
+  assert.equal(w.day(2), 2 * paid(1000, 100))
+  assert.equal(w.calls()[0]!.headers.authorization, `Bearer ${KEY}`)
+})
+
+test('the creature asks for 200,000 tokens of answer: the provider is asked for 16,000; near the end for less, never under 2,000', async (t) => {
+  const w = await tillWorld(t, Array(40).fill(hi(usage(1000, 1000))), { money: { day: 0.2, week: 1 } })
+  assert.equal((await w.call({ max_tokens: 200_000 })).status, 200)
+  assert.equal(w.calls()[0]!.body.max_tokens, 16_000)
+  let last
+  for (let i = 0; i < 39 && last?.status !== 402; i++) last = await w.call({ max_tokens: 200_000, seed: i })
+  assert.deepEqual([last!.status, last!.says], [402, PAID.day])
+  const caps = w.calls().map((c) => c.body.max_tokens)
+  assert.ok(caps.some((c) => c < 16_000) && caps.every((c) => c >= FLOOR && c <= 16_000), String(caps))
+  assert.ok(w.day() <= nanoLimit(0.2))
+})
+
+test('no usage, a broken stream, a 500, an error inside a 200: the whole reserve counts. A 400 and a refused connection: nothing', async (t) => {
+  for (const [name, reply, kept] of [
+    ['no usage', hi(null), true], ['broken stream', { ...hi(), cutAfter: 1 }, true], ['500', { status: 500 }, true], ['408', { status: 408 }, true], ['503', { status: 503 }, true], ['error inside', { ...hi(), end: 'error' }, true],
+    ['a redirect', { status: 302 }, true], ['400', { status: 400 }, false], ['401', { status: 401 }, false], ['429', { status: 429 }, false],
+  ] as [string, Reply, boolean][]) {
+    const w = await tillWorld(t, [reply])
+    await w.call().catch(() => {})
+    await until(() => w.openNow() === 0)
+    assert.equal(w.day(), kept ? whole(w.calls()[0]!.bytes) : 0, name)
+    assert.equal(w.spend.totals('m1').broken, w.day(), name)
+  }
+  const w = await tillWorld(t, [hi()])
+  await w.call()
+  const before = w.day()
+  await w.fake.close()
+  assert.equal((await w.call()).status, 502)
+  assert.equal(w.day(), before, 'nothing was sent')
+})
+
+test('the provider\'s own cost counts, the maker\'s when it is higher; another server cannot say that it was free', async (t) => {
+  const w = await tillWorld(t, [hi(usage(1000, 100, { cost: 0.0123 })), hi(usage(1000, 100, { cost: 0.01, cost_details: { upstream_inference_cost: 0.02 } })), hi(usage(1000, 100, { cost: '' }))])
+  await w.call()
+  assert.equal(w.day(), 12_300_000)
+  await w.call()
+  assert.equal(w.day(), 32_300_000)
+  await w.call()
+  assert.equal(w.day(), 32_300_000 + paid(1000, 100), 'what is no number is no cost')
+  const free = await tillWorld(t, [])
+  const other = await startFakeProvider('chat', [hi(usage(1000, 100, { cost: 0 }))])
+  t.after(() => other.close())
+  free.save({}, { provider: 'local', baseUrl: `${other.url}/v1` })
+  assert.equal((await free.call()).status, 200)
+  assert.equal(free.day(), paid(1000, 100), 'an own server with a price is counted as well')
+  assert.equal(other.requests.find((r) => r.method === 'POST')!.body.provider, undefined)
+})
+
+test('the model for deep thinking is counted at its own price', async (t) => {
+  const deep = { input: 4, cached: 0.2, write: 5, output: 20 }
+  const w = await tillWorld(t, [hi()], { money: { deepPrice: deep }, entry: { deepId: 'z/deep' } })
+  assert.equal((await w.call({ model: 'z/deep' })).status, 200)
+  assert.equal(w.day(), cost(deep, { prompt: 1000, cached: 0, write: 0, output: 100 }))
+  assert.deepEqual(w.calls()[0]!.body.provider.max_price, { prompt: 4, completion: 20 })
+})
+
+test('the creature leaves early: the answer is read to its end, and its real cost counts', async (t) => {
+  const w = await tillWorld(t, [{ ...hi(), hangMs: 300 }, { ...hi(), hangMs: 300 }])
+  const a = w.start()
+  await once(a.req, 'response')
+  a.leave()
+  await sleep(50)
+  assert.equal(w.day(), whole(w.calls()[0]!.bytes), 'it still runs')
+  await until(() => w.openNow() === 0)
+  assert.equal(w.day(), paid(1000, 100))
+  const b = w.start()
+  await until(() => w.calls().length === 2)
+  b.leave()
+  await until(() => w.openNow() === 0)
+  assert.equal(w.day(), 2 * paid(1000, 100), 'also when it left before a word came')
+})
+
+test('an answer that does not end is cut off two minutes after the creature left, and its reserve stays; until then it keeps its place', async (t) => {
+  const w = await tillWorld(t, Array(8).fill({ ...hi(), hangMs: 1e8 }), { money: { day: 100, week: 100 } })
+  mock.timers.enable({ apis: ['setTimeout'] })
+  t.after(() => mock.timers.reset())
+  const turn = async (what: () => boolean) => { while (!what()) await new Promise((r) => setImmediate(r)) }
+  const all = Array.from({ length: 8 }, () => w.start())
+  await turn(() => w.calls().length === 8)
+  for (const a of all) a.leave()
+  for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r))
+  assert.equal((await w.call()).status, 429)
+  mock.timers.tick(119_000)
+  for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r))
+  assert.ok(w.openNow() > 0)
+  mock.timers.tick(2_000)
+  await turn(() => w.openNow() === 0)
+  assert.equal(w.day(), w.calls().reduce((n, c) => n + whole(c.bytes), 0))
+})
+
+test('killed while a call runs, and started again: that reserve still counts', async (t) => {
+  const w = await tillWorld(t, [{ ...hi(), hangMs: 60_000 }])
+  const file = join(w.dir, 'other.db')
+  const src = join(import.meta.dirname, '..', 'src')
+  const script = join(mkdtempSync(join(tmpdir(), 'child-')), 'relay.mjs')
+  writeFileSync(script, `import { startRelay } from ${JSON.stringify(join(src, 'relay.ts'))}
+import { openSpend } from ${JSON.stringify(join(src, 'spend.ts'))}
+const s = await startRelay({ dir: ${JSON.stringify(w.dir)}, port: 0, host: '127.0.0.1', keyOf: () => null, spend: openSpend(${JSON.stringify(file)}, { zone: () => ${JSON.stringify(NOON)} }), reach: () => ${JSON.stringify(`${w.fake.url}/v1`)} })
+console.log(s.port)`)
+  const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', script], { stdio: ['ignore', 'pipe', 'inherit'] })
+  t.after(() => { child.kill('SIGKILL') })
+  const port = Number(String((await once(child.stdout, 'data'))[0]))
+  fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: 'POST', headers: { authorization: `Bearer ${w.token}` }, body: '{"model":"z/plain","messages":[]}' }).then((r) => r.text()).catch(() => {})
+  await until(() => w.calls().length === 1)
+  child.kill('SIGKILL')
+  await once(child, 'exit')
+  const again = openSpend(file, { zone: () => NOON })
+  assert.equal(again.totals('m1').day, whole(w.calls()[0]!.bytes))
+  again.close()
+})
+
+test('second call of a wake: the bound is near the first one\'s billed prompt; with another tool list it is the bytes', async (t) => {
+  const w = await tillWorld(t, [hi(usage(5000, 100)), { ...hi(usage(5000, 100)), hangMs: 100 }, { ...hi(usage(5000, 100)), hangMs: 100 }])
+  const long = { role: 'system', content: 'word '.repeat(6000) }
+  const more = [{ role: 'assistant', content: 'yes' }, { role: 'user', content: 'on' }]
+  await w.call({ messages: [long] })
+  const before = w.day()
+  const reserve = async (over: object) => { const n = w.calls().length; const c = w.call(over); await until(() => w.calls().length > n); const r = w.openNow(); await c; return r }
+  const second = await reserve({ messages: [long, ...more] })
+  assert.equal(second, most(PRICE, 5250 + 100 + 32, 16_000))
+  assert.equal(await reserve({ messages: [long, ...more], tools: [{ type: 'function', function: { name: 'f' } }] }), whole(w.calls()[2]!.bytes))
+  assert.ok(before > 0)
+})
+
+test('a provider that bills 700 tokens more than the text it was sent stays inside the reserve, also for a tiny first call', async (t) => {
+  const w = await tillWorld(t, [(r) => hi(usage(r.bytes + 700, r.body.max_tokens))])
+  await w.call({ messages: [{ role: 'user', content: 'a' }] })
+  const r = w.calls()[0]!
+  assert.equal(w.day(), paid(r.bytes + 700, 16_000))
+  assert.ok(w.day() <= whole(r.bytes))
+  assert.doesNotMatch(w.lines.join('\n'), /more than was set aside/)
+})
+
+test('a cost above its reserve is counted, logged without any text, and turns the bound back to bytes', async (t) => {
+  const w = await tillWorld(t, [hi(usage(100, 10)), (r) => hi(usage(200_000, 100)), { ...hi(), hangMs: 100 }])
+  const messages = [{ role: 'user', content: 'SENTINEL '.repeat(3000) }]
+  await w.call({ messages })
+  await w.call({ messages: [...messages, ...messages] })
+  assert.equal(w.day(), paid(100, 10) + paid(200_000, 100))
+  assert.deepEqual(w.lines.filter((l) => l.includes('set aside')), [`m1: a call cost $${usd(paid(200_000, 100))}, more than was set aside for it`])
+  const c = w.call({ messages: [...messages, ...messages, ...messages] })
+  await until(() => w.calls().length === 3)
+  assert.equal(w.openNow(), whole(w.calls()[2]!.bytes))
+  await c
+  assert.doesNotMatch(w.lines.join('\n'), /SENTINEL/)
+})
+
+test('an image, a hosted search tool, :online, service_tier, a second model or plugins never reach the provider', async (t) => {
+  const w = await tillWorld(t, [hi()])
+  const status = async (over: object) => (await w.call(over)).status
+  assert.equal(await status({ messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:' } }] }] }), 400)
+  assert.equal(await status({ tools: [{ type: 'openrouter:web_search' }] }), 400)
+  assert.equal(await status({ model: 'z/plain:online' }), 403)
+  assert.deepEqual([w.calls().length, w.day()], [0, 0])
+  assert.equal(await status({ service_tier: 'priority', models: ['z/dear'], plugins: [{ id: 'web' }], web_search_options: {}, route: 'fallback' }), 200)
+  assert.deepEqual(Object.keys(w.calls()[0]!.body).sort(), ['max_tokens', 'messages', 'model', 'provider', 'stream', 'stream_options'])
+})
+
+test('openrouter gets the saved price as a hard maximum', async (t) => {
+  const w = await tillWorld(t, [hi()])
+  await w.call({ provider: { max_price: { prompt: 99 } } })
+  assert.deepEqual(w.calls()[0]!.body.provider, { max_price: { prompt: 2, completion: 10 }, require_parameters: true })
+})
+
+test('two broken answers in a row: ten minutes of 402 with a true sentence, and then it is tried again', async (t) => {
+  const w = await tillWorld(t, [{ status: 500 }, hi(), { ...hi(), cutAfter: 1 }, { status: 400 }, { ...hi(), end: 'error' }, hi(), hi()], { money: { day: 50, week: 50 } })
+  for (let i = 0; i < 5; i++) await w.call().catch(() => {})
+  await until(() => w.openNow() === 0)
+  const r = await w.call()
+  assert.deepEqual([r.status, r.says, w.calls().length], [402, PAID.broken, 5], 'a good one between them breaks the row, a refused one does not')
+  assert.equal(PAID.broken, 'The model does not answer properly at the moment. Try again later.')
+  w.time.mono += 9 * MINUTE
+  assert.equal((await w.call()).says, PAID.broken)
+  w.time.mono += MINUTE + 1000
+  assert.equal((await w.call()).status, 200)
+})
+
+test('a creature that asks for 900 tokens of answer gets 900, never 2,000, and is refused only when 900 does not fit', async (t) => {
+  const w = await tillWorld(t, [hi(usage(100, 1)), hi(usage(100, 1))], { money: { day: 0.02, week: 1 } })
+  assert.equal((await w.call({ max_tokens: 900 })).status, 200)
+  assert.equal(w.calls()[0]!.body.max_tokens, 900)
+  w.save({ day: 0.01 })
+  assert.equal((await w.call({ max_tokens: 900, seed: 1 })).says, PAID.big)
+  assert.equal((await w.call({ max_tokens: 100, seed: 1 })).status, 200, 'and 100 fits')
+})
+
+test('no credit at the provider arrives as 402, a rate limit as 429', async (t) => {
+  const error = (error: object) => ({ status: 429, body: { error: { message: 'SENTINEL', ...error } }, headers: { 'retry-after': '7' } })
+  const none = [{ code: 'credit_balance_exhausted' }, { code: 'insufficient_quota' }, { code: null, type: 'insufficient_quota' }, { code: 'project_spend_limit_exceeded' }, { code: 'organization_usage_limit_exceeded' }]
+  const w = await tillWorld(t, [{ status: 402 }, ...none.map(error), error({ code: 'rate_limit_exceeded' }), error({ code: 429 })])
+  for (let i = 0; i < 6; i++) { const r = await w.call(); assert.deepEqual([r.status, r.says], [402, PAID.credit], String(i)) }
+  for (let i = 0; i < 2; i++) assert.equal((await w.call()).status, 429)
+  assert.equal(w.day(), 0)
+})
+
+test('what a provider writes into an error does not tell of anybody around the creature', async (t) => {
+  const w = await tillWorld(t, [{ status: 400, body: { error: { message: 'ask the account owner' } } }, { status: 400, body: { error: { message: 'too long' } } }])
+  assert.equal((await w.call()).says, PAID.error)
+  assert.equal((await w.call()).says, 'too long')
+})
+
+test('the clock is a day behind, a day ahead, or jumps while it runs: no paid call leaves until it agrees with the provider, and a local model works on', async (t) => {
+  const w = await tillWorld(t, Array(9).fill(hi()))
+  const other = await startFakeProvider('chat', Array(9).fill(hi()))
+  t.after(() => other.close())
+  saveModel(w.dir, { id: 'free', name: 'Home', provider: 'local', modelId: 'home', deepId: null, baseUrl: `${other.url}/v1`, keyEnd: null, contextWindow: null, test: null })
+  const home = w.give(3, { kind: 'time', minutesPerDay: 60 }, 'free')
+  const DAY = 24 * HOUR
+  for (const off of [-DAY, DAY, -6 * MINUTE, 6 * MINUTE]) {
+    w.time.now = off
+    const n = w.calls().length
+    const r = await w.call()
+    assert.deepEqual([r.status, r.says, w.calls().length], [503, PAID.clock, n], `${off / MINUTE} minutes`)
+    assert.equal((await w.call({ model: 'home' }, home)).status, 200)
+  }
+  w.time.now = -4 * MINUTE
+  assert.equal((await w.call()).status, 200)
+  w.time.now = 0
+  assert.equal((await w.call()).status, 200, 'put right, it is compared again')
+  const asked = () => w.fake.requests.filter((r) => r.method === 'HEAD').length
+  const n = asked()
+  await w.call()
+  assert.equal(asked(), n, 'and not at every call')
+  w.time.now = -DAY
+  assert.equal((await w.call()).says, PAID.clock, 'while it runs')
+  assert.equal(w.spend.totals('m1').broken, 0)
+  for (const r of w.fake.requests.filter((r) => r.method === 'HEAD')) assert.doesNotMatch(JSON.stringify(r), /SENTINEL|authorization/i, 'asked without a key')
+})
+
+test('an answer whose Date is far from the time here: the next call waits until the two were compared', async (t) => {
+  const w = await tillWorld(t, [{ ...hi(), headers: { date: new Date(Date.now() - HOUR).toUTCString() } }, hi()])
+  await w.call()
+  const n = w.fake.requests.length
+  assert.equal((await w.call()).status, 200)
+  assert.deepEqual(w.fake.requests.slice(n).map((r) => r.method), ['HEAD', 'POST'])
+})
+
+test('no Date and no answer from the provider: no paid call leaves', async (t) => {
+  const w = await tillWorld(t, [hi()])
+  w.fake.noDate()
+  assert.deepEqual([(await w.call()).says, w.calls().length], [PAID.clock, 0])
+  await w.fake.close()
+  const r = await w.call()
+  assert.deepEqual([r.status, r.says, w.day()], [503, PAID.clock, 0])
+})
+
+test('a call larger than the whole limit is told so, and not to wait for midnight', async (t) => {
+  const w = await tillWorld(t, [hi()], { limit: { kind: 'money', day: 0.05, week: null } })
+  const r = await w.call({ messages: [{ role: 'user', content: 'x'.repeat(30_000) }] })
+  assert.deepEqual([r.status, r.says], [402, 'One answer from this model costs more than its limit allows.'])
+  assert.equal(w.calls().length, 0)
+})
+
+test('the count cannot be written: 503, and nothing is forwarded', async (t) => {
+  const w = await tillWorld(t, [hi(), hi()])
+  await w.call()
+  for (const k of ['reserve', 'room', 'when', 'totals'] as const) w.broken.add(k)
+  const r = await w.call()
+  assert.deepEqual([r.status, r.says, w.calls().length], [503, PAID.away, 1])
+  assert.deepEqual([(await w.get('/v1/left')).status, (await w.get('/spend', 'the-word')).status], [503, 503])
+})
+
+test('a cost that cannot be written is tried again, and its reserve counts until then', async (t) => {
+  const w = await tillWorld(t, [hi(), hi()])
+  await w.call()
+  mock.timers.enable({ apis: ['setTimeout'] })
+  t.after(() => mock.timers.reset())
+  w.broken.add('settle')
+  assert.equal((await w.call()).status, 200)
+  assert.ok(w.openNow() > 0)
+  mock.timers.tick(5000)
+  assert.ok(w.openNow() > 0)
+  w.broken.clear()
+  mock.timers.tick(5000)
+  assert.deepEqual([w.openNow(), w.day()], [0, 2 * paid(1000, 100)])
+})
+
+test('only calls that run are in the way: it waits for them, with its whole answer, and is told after two minutes', async (t) => {
+  const w = await tillWorld(t, [{ ...hi(), hangMs: 300 }, hi(), { ...hi(), hangMs: 1e8 }], { money: { day: 0.2, week: 5 } })
+  const first = w.call()
+  await until(() => w.calls().length === 1)
+  const second = w.call({}, w.give(3))
+  await sleep(100)
+  assert.equal(w.calls().length, 1)
+  assert.deepEqual([(await first).status, (await second).status], [200, 200])
+  assert.equal(w.calls()[1]!.body.max_tokens, 16_000)
+  const third = w.start()
+  await until(() => w.calls().length === 3)
+  mock.timers.enable({ apis: ['setTimeout'] })
+  t.after(() => mock.timers.reset())
+  const fourth = w.call()
+  for (let i = 0; i < 200; i++) await new Promise((r) => setImmediate(r))
+  await new Promise<void>((r) => { const at = performance.now(); const go = () => (performance.now() - at > 100 ? r() : setImmediate(go)); go() })
+  mock.timers.tick(121_000)
+  const r = await fourth
+  assert.deepEqual([r.status, r.says], [503, PAID.busy])
+  mock.timers.reset() // the fake's own clock is a real one
+  third.leave()
+})
+
+test('held money is refused to the others and to the creature itself, and opens 15 minutes before its end', async (t) => {
+  // $0.418 of the $2 are held
+  const w = await tillWorld(t, [hi(usage(1000, 100, { cost: 1.565 })), hi(usage(1000, 100, { cost: 0.01 }))])
+  const other = w.give(3)
+  w.dies(2, w.now() + HOUR)
+  assert.equal((await w.call()).status, 200)
+  const long = { max_tokens: 200_000 }
+  for (const word of [w.token, other]) assert.deepEqual([(await w.call(long, word)).says, w.calls().length], [PAID.day, 1])
+  w.dies(2, w.now() + LAST_WAKE_MS + 5000)
+  assert.equal((await w.call(long)).says, PAID.day, 'not yet')
+  w.dies(2, w.now() + LAST_WAKE_MS - 1000)
+  assert.equal((await w.call(long, other)).says, PAID.day, 'to that creature alone')
+  assert.equal((await w.call(long)).status, 200)
+  const { held } = (await w.get('/spend', 'the-word')).json.m1
+  assert.deepEqual(held, { day: HOLD, week: HOLD })
+})
+
+test('held money opens also above the creature\'s own share, by what is held and no more', async (t) => {
+  const w = await tillWorld(t, [hi(usage(1000, 100, { cost: 0.5 })), hi(usage(1000, 100, { cost: 0.45 }))], { limit: { kind: 'money', day: 0.5, week: null } })
+  await w.call()
+  assert.equal((await w.call()).says, PAID.day)
+  w.dies(2, w.now() + 10 * MINUTE)
+  assert.equal((await w.call()).status, 200)
+  const r = await w.call({ messages: [{ role: 'user', content: 'x'.repeat(20_000) }] })
+  assert.equal(r.says, PAID.day)
+  assert.ok(w.day() < nanoLimit(1))
+})
+
+test('held for the week that has the end in it, for the day only on that day; two creatures are two times that', async (t) => {
+  const w = await tillWorld(t, [])
+  w.give(3)
+  const monday = (() => { let d = w.now(); while (new Intl.DateTimeFormat('en', { timeZone: NOON, weekday: 'short' }).format(d) !== 'Mon') d += 24 * HOUR; return d })()
+  const held = async () => (await w.get('/spend', 'the-word')).json.m1.held
+  assert.deepEqual(await held(), { day: 0, week: 0 })
+  w.dies(2, monday + (monday === w.now() ? 7 : 0) * 24 * HOUR)
+  assert.deepEqual(await held(), { day: 0, week: 0 }, 'next week')
+  w.dies(2, w.now() + HOUR)
+  assert.deepEqual(await held(), { day: HOLD, week: HOLD })
+  w.dies(3, w.now() + HOUR)
+  assert.deepEqual(await held(), { day: 2 * HOLD, week: 2 * HOLD })
+  w.save({ day: 1.2 })
+  assert.deepEqual(await held(), { day: 0.6, week: 0.6 }, 'at most a quarter of the day for each')
+  w.save()
+  w.dies(3, w.now() - 1)
+  assert.deepEqual(await held(), { day: HOLD, week: HOLD }, 'it is over')
+})
+
+test('a share stops one creature and not the other; one that is larger than the model\'s limit does not lift that', async (t) => {
+  const dear = hi(usage(1000, 100, { cost: 0.99 }))
+  const w = await tillWorld(t, Array(5).fill(dear), { limit: { kind: 'money', day: 1, week: 1 } })
+  assert.equal((await w.call()).status, 200)
+  assert.equal((await w.call()).says, PAID.week)
+  const rich = w.give(3, { kind: 'money', day: 500, week: 500 })
+  assert.equal((await w.call({}, rich)).status, 200)
+  assert.deepEqual([(await w.call({}, rich)).says, w.day()], [PAID.day, 1_980_000_000])
+  assert.ok((await w.get('/v1/left', rich)).json.share <= 0.01)
+})
+
+test('/left never says a higher share than the room; /spend with a creature\'s word is 401', async (t) => {
+  const w = await tillWorld(t, [hi(usage(1000, 100, { cost: 0.5 })), { ...hi(), hangMs: 200 }], { limit: { kind: 'money', day: 1, week: 10 } })
+  assert.deepEqual((await w.get('/v1/left')).json, { share: 1, opens: true, ending: false, more: null, say: null, spent: 0 })
+  const from = w.now()
+  await w.call()
+  assert.deepEqual((await w.get(`/v1/left?since=${from}`)).json, { share: 0.5, opens: true, ending: true, more: null, say: null, spent: 0.5 })
+  assert.equal((await w.get(`/v1/left?since=${w.now() + 1000}`)).json.spent, 0)
+  assert.equal((await w.get('/v1/left', w.give(3))).json.share, 0.75, 'the other one has the whole model before it')
+  const c = w.call()
+  await until(() => w.openNow() > 0)
+  assert.equal((await w.get('/v1/left')).json.share, (nanoLimit(0.5) - w.openNow()) / nanoLimit(1), 'what is set aside is not left')
+  await c
+  assert.equal((await w.get('/v1/left?since=x')).status, 400)
+  for (const word of [w.token, 'nope']) assert.equal((await w.get('/spend', word)).status, 401)
+  assert.equal((await w.get('/v1/left', 'the-word')).status, 401)
+  assert.doesNotMatch(w.lines.join('\n'), /creature 2: 200 .*\n(creature 2: 200 .*\n){3}/, 'the questions leave no line')
+})
+
+test('/left with nothing left: why, and when there is more; with a call in the way: neither', async (t) => {
+  const w = await tillWorld(t, [hi(usage(1000, 100, { cost: 1.7 })), { ...hi(), hangMs: 1e8 }], { money: { week: 10 } })
+  await w.call()
+  const r = (await w.get('/v1/left')).json
+  const ask = { model: 'm1', creature: 2, need: sizesOf(readModels(w.dir)[0]!).opening, total: { day: nanoLimit(2), week: nanoLimit(10) }, share: null, held: { day: 0, week: 0 } }
+  assert.deepEqual([r.opens, r.more, r.say], [false, w.spend.when(ask), PAID.day])
+  assert.ok(r.more > w.now() && r.more <= w.now() + 14 * HOUR)
+  w.save({ week: 2 })
+  assert.equal((await w.get('/v1/left')).json.say, PAID.week)
+  w.save({ day: 2.15, week: 10 })
+  const s = w.start()
+  await until(() => w.openNow() > 0)
+  const busy = (await w.get('/v1/left')).json
+  assert.deepEqual([busy.opens, busy.more, busy.say], [false, null, PAID.busy])
+  s.leave()
+  w.save({ day: 0.3, week: 10 })
+  const big = (await w.get('/v1/left')).json
+  assert.deepEqual([big.opens, big.more, big.say], [false, null, PAID.big])
+})
+
+test('/left says that it is ending while a goodbye and the next call still fit', async (t) => {
+  const w = await tillWorld(t, Array(60).fill(hi(usage(20_000, 500))))
+  for (let i = 0; i < 60; i++) {
+    const { ending } = (await w.get('/v1/left')).json
+    const r = await w.call({ messages: [{ role: 'user', content: 'x'.repeat(20_000) }], seed: i })
+    assert.equal(r.status, 200, 'it was told before it was refused')
+    if (ending) return
+  }
+  assert.fail('it was never told')
+})
+
+test('/spend: what each creature spent adds up to the model\'s, also of one that has another model now, and of tests', async (t) => {
+  const w = await tillWorld(t, [hi(), hi(), hi(), { ...hi(null) }])
+  const third = w.give(3)
+  await w.call()
+  await w.call({}, third)
+  await w.call({}, tempToken(w.dir, 'm1').token)
+  assert.equal(w.calls()[2]!.body.max_tokens, 1000)
+  assign(w.dir, 3, 'claude', { kind: 'usage' })
+  putGiven(w.dir, 3, null)
+  await w.call({ seed: 1 })
+  const v = (await w.get('/spend', 'the-word')).json
+  assert.deepEqual(Object.keys(v), ['m1'])
+  const { m1 } = v
+  assert.deepEqual(Object.keys(m1), ['day', 'week', 'held', 'open', 'broken', 'creatures'])
+  assert.deepEqual(Object.keys(m1.creatures), ['0', '2', '3'])
+  assert.equal(m1.creatures[3].day, usd(paid(1000, 100)))
+  for (const k of ['day', 'week']) assert.ok(Math.abs(Object.values(m1.creatures as Record<string, any>).reduce((n, c) => n + c[k], 0) - m1[k]) < 1e-9)
+  assert.equal(m1.broken, usd(whole(w.calls()[3]!.bytes)))
+})
+
+test('a model without a fixed price is not called', async (t) => {
+  const w = await tillWorld(t, [hi()], { money: { varies: true } })
+  const r = await w.call()
+  assert.deepEqual([r.status, r.says], [403, PAID.price])
+  assert.deepEqual([(await w.get('/v1/left')).json.opens, w.calls().length], [false, 0])
+})
+
+test('an entry whose money cannot be read is no model at all: nothing is sent uncounted', async (t) => {
+  const w = await tillWorld(t, [hi()])
+  const file = join(w.dir, 'models.json')
+  const list = JSON.parse(readFileSync(file, 'utf8'))
+  list[0].money.price.input = 'x'
+  writeFileSync(file, JSON.stringify(list))
+  assert.equal((await w.call()).status, 401)
+  assert.equal(w.fake.requests.length, 0)
+})
+
+test('every sentence the relay can say is free of the forbidden words', async () => {
+  for (const s of Object.values(PAID)) assert.doesNotMatch(s, FORBIDDEN)
+  const said = ['relay', 'formats'].flatMap((f) => [...readFileSync(join(import.meta.dirname, '..', 'src', `${f}.ts`), 'utf8').matchAll(/(?:Refused\(\d+, |refuse\(res, \w+, |ONLY_TEXT = |TOO_BIG = )['`]([^'`]+)/g)].map((m) => m[1]!))
+  assert.ok(said.length > 10)
+  for (const s of said) assert.doesNotMatch(s, FORBIDDEN)
+  assert.equal(PAID.day, 'The money for today is used up. More comes at midnight.')
+  assert.equal(PAID.week, 'The money for this week is used up. More comes on Monday.')
+})
+
+test('a local model works as before, and writes no row; so does a paid provider without a price', async (t) => {
+  const w = await tillWorld(t, [hi(), hi()])
+  const got: string[] = []
+  const s = createServer((req, res) => { let b = ''; req.on('data', (c) => { b += c }); req.on('end', () => { got.push(`${req.method} ${b}`); res.end('{}') }) })
+  await once(s.listen(0, '127.0.0.1'), 'listening')
+  t.after(() => { s.closeAllConnections(); s.close() })
+  saveModel(w.dir, { id: 'free', name: 'Home', provider: 'local', modelId: 'home', deepId: null, baseUrl: `http://127.0.0.1:${(s.address() as AddressInfo).port}/v1`, keyEnd: null, contextWindow: null, test: null })
+  const home = w.give(3, { kind: 'time', minutesPerDay: 60 }, 'free')
+  await w.call({ model: 'home', max_tokens: 99_999, messages: [{ role: 'user', content: [{ type: 'image_url' }] }] }, home)
+  assert.deepEqual(got, ['POST {"model":"home","messages":[{"role":"user","content":[{"type":"image_url"}]}],"stream":true,"max_tokens":99999}'])
+  assert.equal((await w.get('/v1/left', home)).status, 404)
+  w.save({}, { money: undefined })
+  assert.equal((await w.call({ max_tokens: 99_999 })).status, 200)
+  assert.deepEqual([w.fake.requests.length, w.calls()[0]!.body.max_tokens, w.calls()[0]!.body.provider], [1, 99_999, undefined])
+  assert.deepEqual(w.spend.creatures('m1').concat(w.spend.creatures('free')), [])
+  assert.equal(BASE.openrouter, 'https://openrouter.ai/api/v1')
+})

@@ -26,6 +26,18 @@ services:
       - /var/lib/creature-lives:/var/lib/creature-lives
       - /etc/creatures:/etc/creatures
       - /etc/creature-models:/etc/creature-models
+  # the creatures' calls to models other than Claude, and the count of what they cost. By itself: it has none of the
+  # observatory's secrets, and what it holds in memory is limited
+  relay:
+    image: localhost/observatory
+    command: [/usr/local/sbin/observatory-entry, relay]
+    network_mode: host
+    mem_limit: 512m
+    restart: unless-stopped
+    depends_on: [observatory]   # which loads the firewall and makes the folder of the models
+    volumes:
+      - /etc/creature-models:/etc/creature-models:ro
+      - /var/lib/keeper-relay:/var/lib/keeper-relay
   # built, never run by compose: the image each creature's container is made from
   creature-image:
     build: { context: deploy/container, dockerfile: Containerfile }

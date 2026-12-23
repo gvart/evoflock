@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
-# Starts the observatory's five processes; when any one stops, the container stops and compose restarts it.
+# Starts the observatory's four processes; when any one stops, the container stops and compose restarts it.
+# With "relay" it is the container of the relay: that one process, alone in its group.
 set -euo pipefail
+if [[ ${1:-} == relay ]]; then
+  install -d -m 0700 -o keeper-relay -g keeper-relay /var/lib/keeper-relay
+  umask 0077
+  exec setpriv --reuid=keeper-relay --regid=keeper-relay --clear-groups --no-new-privs env -i PATH="$PATH" RELAY_HOST="$RELAY_HOST" RELAY_PORT="$RELAY_PORT" node /opt/keeper/src/main-relay.ts
+fi
 [[ -n ${WEB_PASSWORD_HASH:-} ]] || { echo "WEB_PASSWORD_HASH is not set (see compose.yaml)" >&2; exit 1; }
 # a file of the system's, and a zone to node, which tells every time here
 if [[ -z ${TZ:-} || ! -f /usr/share/zoneinfo/$TZ ]] || ! node -e 'new Intl.DateTimeFormat("en", { timeZone: process.argv[1] })' -- "$TZ" 2>/dev/null; then
@@ -26,7 +32,5 @@ keeper() { runuser -u keeper -- "$@"; }
 setpriv --regid=keeper --keep-groups node /opt/keeper/src/main-helper.ts &
 keeper node /opt/keeper/src/main-recorder.ts &
 keeper node /opt/keeper/src/main-board.ts &
-# alone in its group, and without this container's environment, which holds the password's hash
-setpriv --reuid=keeper-relay --regid=keeper-relay --clear-groups --no-new-privs env -i PATH="$PATH" RELAY_HOST="$RELAY_HOST" RELAY_PORT="$RELAY_PORT" node /opt/keeper/src/main-relay.ts &
 keeper node /opt/keeper/src/main-web.ts &
 wait -n

@@ -7,6 +7,7 @@ import type { Page } from '@playwright/test'
 import { startFakeOpenai } from '../../../engine/test/fixtures/fake-openai.mjs'
 import { keyReader, readModels } from '../../src/models.ts'
 import { startRelay } from '../../src/relay.ts'
+import { untouched } from './spend.ts'
 import { mindWorld } from './minds.ts'
 import { fakePi, good } from './probe.ts'
 import { makeWorld, T0 } from './seed.ts'
@@ -47,7 +48,7 @@ const life = { lifeId: 1, name: 'Wren', bornAt: T0 - 11.5 * 86_400_000, lifespan
 export async function modelsWorld(o: { alive?: boolean; login?: boolean; setupDone?: boolean } = {}) {
   const alive = o.alive !== false
   const at = { dir: '' }
-  const relay = await startRelay({ get dir() { return at.dir }, port: 0, host: '127.0.0.1', keyOf: (id, url) => keyReader(at.dir)(id, url) })
+  const relay = await startRelay({ get dir() { return at.dir }, port: 0, spend: untouched, host: '127.0.0.1', keyOf: (id, url) => keyReader(at.dir)(id, url) })
   const m = mindWorld({ alive, login: o.login, relayPort: relay.port, test: () => ({ bin: fakePi(), timeoutMs: 20_000 }) })
   at.dir = m.models
   const w = await makeWorld({ settings: true, web: (dir) => ({ keeperData: dir, creatureData: dir, nameOf: () => (alive ? 'Wren' : null), send: async (c) => {

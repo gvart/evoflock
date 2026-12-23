@@ -1,7 +1,8 @@
 [Unit]
 Description=Keeper relay (the creatures' calls to the models they were given)
-After=network-online.target creatures-firewall.service
-Wants=network-online.target
+# time-sync: what is spent counts for a day, so the clock has to be right
+After=network-online.target time-sync.target creatures-firewall.service
+Wants=network-online.target time-sync.target
 
 [Service]
 Type=simple
@@ -9,7 +10,10 @@ Type=simple
 User=keeper-relay
 Group=keeper-relay
 ExecStart=/usr/bin/node /opt/keeper-relay/main-relay.ts
-UMask=0027
+# what the paid models cost: /var/lib/keeper-relay/spend.db, for itself alone
+StateDirectory=keeper-relay
+StateDirectoryMode=0700
+UMask=0077
 Restart=always
 RestartSec=5
 NoNewPrivileges=yes

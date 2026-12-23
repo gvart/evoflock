@@ -202,7 +202,7 @@ bash "$stage/deploy/upgrade-host.sh" "$stage"
 say "services"
 # the relay cannot read /opt/keeper: it gets a copy of the few files it runs
 install -d -m 0750 -o root -g keeper-relay /opt/keeper-relay
-install -m 0640 -o root -g keeper-relay "$stage/keeper/src/"{main-relay,relay,models,money}.ts "$stage/keeper/package.json" /opt/keeper-relay/
+install -m 0640 -o root -g keeper-relay "$stage/keeper/src/"{main-relay,relay,formats,models,money,spend}.ts "$stage/keeper/package.json" /opt/keeper-relay/
 for u in creature keeper-recorder keeper-helper keeper-web keeper-sensors keeper-board keeper-relay keeper-agent; do
   install -m 0644 "$stage/deploy/systemd/$u.service" "/etc/systemd/system/$u.service"
 done

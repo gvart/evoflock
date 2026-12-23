@@ -1,4 +1,4 @@
-# The observatory in a container (compose.yaml): web, board, relay, helper and recorder. It drives the creature
+# The observatory in a container (compose.yaml): web, board, helper and recorder, and the relay in one of its own. It drives the creature
 # containers through the host's container socket, as the helper does on a bare host, and loads the
 # creatures' firewall into the host (host network, NET_ADMIN).
 FROM docker.io/library/node:26-bookworm-slim

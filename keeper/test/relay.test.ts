@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { assign, givenTo, keyReader, normalUrl, putGiven, saveModel, tempToken, type ModelEntry } from '../src/models.ts'
 import { SAYS, startRelay } from '../src/relay.ts'
+import { untouched } from './fixtures/spend.ts'
 import { whyEnded } from '../src/thread.ts'
 import { addModel, changeModel } from '../src/minds.ts'
 
@@ -42,7 +43,7 @@ async function world(t: TestContext, answer: Answer = (_q, res) => { res.writeHe
   const lines: string[] = []
   const log = mock.method(console, 'log', (...a: unknown[]) => { lines.push(a.join(' ')) })
   const err = mock.method(console, 'error', (...a: unknown[]) => { lines.push(a.join(' ')) })
-  const relay = await startRelay({ dir: k, port: 0, host: '127.0.0.1', keyOf: (id) => keys[id] ?? null })
+  const relay = await startRelay({ dir: k, port: 0, spend: untouched, host: '127.0.0.1', keyOf: (id) => keys[id] ?? null })
   t.after(async () => { await relay.close(); server.closeAllConnections(); server.close(); log.mock.restore(); err.mock.restore() })
   const open = (o: { method?: string; path?: string; token?: string | null; headers?: OutgoingHttpHeaders } = {}) => request({
     port: relay.port, host: '127.0.0.1', agent: false, method: o.method ?? 'POST', path: o.path ?? '/v1/chat/completions',
@@ -424,7 +425,7 @@ test('a new key never goes to the old address, however long a creature takes to 
   const old: (string | undefined)[] = []
   const other = createServer((req, res) => { old.push(req.headers.authorization); req.resume(); req.on('end', () => res.end('{}')) })
   await once(other.listen(0, '127.0.0.1'), 'listening')
-  const relay = await startRelay({ dir: w.k, port: 0, host: '127.0.0.1', keyOf: keyReader(w.k) })
+  const relay = await startRelay({ dir: w.k, port: 0, spend: untouched, host: '127.0.0.1', keyOf: keyReader(w.k) })
   t.after(async () => { await relay.close(); other.closeAllConnections(); other.close() })
   const m = addModel(w.k, { name: 'M', provider: 'local', modelId: 'm:1', baseUrl: `127.0.0.1:${(other.address() as AddressInfo).port}`, key: 'the-first-key-1234' })
   const { token } = assign(w.k, 5, m.id)
