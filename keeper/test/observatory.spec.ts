@@ -186,7 +186,7 @@ test('Now degrades: no screenshot is a dashed box', async ({ page }) => {
   } finally { await w.close() }
 })
 
-test('Now degrades: when the Pi stops answering it keeps the last data and says so', async ({ page }) => {
+test('Now degrades: when the observatory stops answering it keeps the last data and says so', async ({ page }) => {
   const w = await makeWorld({ settings: true })
   try {
     await page.clock.install({ time: T0 })
@@ -194,7 +194,7 @@ test('Now degrades: when the Pi stops answering it keeps the last data and says 
     await page.route('**/api/now', (r) => r.abort())
     await page.clock.runFor(35_000)
     await expect(page.locator('#offline')).toBeVisible()
-    await expect(page.locator('#offline')).toContainText("Can't reach the Pi")
+    await expect(page.locator('#offline')).toContainText("Can't reach the observatory")
     await expect(page.locator('#headline')).toHaveText('Wren is asleep')
   } finally { await w.close() }
 })

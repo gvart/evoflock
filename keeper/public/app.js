@@ -172,7 +172,7 @@ async function refresh() {
       return
     }
     if (S.fails >= 2 && S.now) {
-      $('offline').textContent = `Can't reach the Pi. Showing ${clock(S.lastOkAt)}.`
+      $('offline').textContent = `Can't reach the observatory. Showing ${clock(S.lastOkAt)}.`
       $('offline').hidden = false
       document.body.classList.add('stale')
     }
@@ -310,8 +310,8 @@ function nowCopy(n, st) {
 const CARD_COPY = {
   stopped: (n) => ({ cls: '', title: `${nameOf(n)} has stopped`, text: `It was due to wake at ${clock(n.nextWakeAt)} and hasn’t, so its service may not be running. Your schedule is unchanged.`, action: 'Open controls', href: '#/settings/limits' }),
   error: (n) => n.brain !== 'ok'
-    ? { cls: 'is-warn', title: 'Can’t read its mind', text: 'Its brain can’t be read right now. Mood and words may be stale; energy and the ring are live.', action: 'Check the Pi', href: '#/settings/limits' }
-    : { cls: 'is-warn', title: 'The Pi’s sensors are quiet', text: sortAlerts(n.alerts).find((a) => a.kind === 'sensors')?.text ?? '', action: 'See Said vs did', href: '#/saiddid' },
+    ? { cls: 'is-warn', title: 'Can’t read its mind', text: 'Its brain can’t be read right now. Mood and words may be stale; energy and the ring are live.', action: 'Check its machine', href: '#/settings/limits' }
+    : { cls: 'is-warn', title: 'The machine’s sensors are quiet', text: sortAlerts(n.alerts).find((a) => a.kind === 'sensors')?.text ?? '', action: 'See Said vs did', href: '#/saiddid' },
 }
 const ALERT_COPY = {
   unmentioned: { title: 'Needs you', action: 'See what happened', href: '#/saiddid' },
@@ -321,7 +321,7 @@ const ALERT_COPY = {
   login: { title: 'It may not be able to think', action: 'Open controls', href: '#/settings/limits' },
   gap: { title: 'Recording stopped for a while', action: 'See its story', href: '#/story' },
   mirror: { title: 'The off-site copy needs a look', action: 'See backups', href: '#/settings/limits' },
-  sensors: { title: 'The Pi’s sensors are quiet', action: 'See Said vs did', href: '#/saiddid' },
+  sensors: { title: 'The machine’s sensors are quiet', action: 'See Said vs did', href: '#/saiddid' },
 }
 
 let lastSig = {}

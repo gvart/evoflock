@@ -22,7 +22,7 @@ export type LifeOps = {
   /** root:keeper, so keeper can read it and a later creature cannot write it. */
   lockDown(dir: string): void
   /** Whether the creature's Claude login is there and works. Never returns the token. */
-  /** Whether the engine bundle a new creature is born from is on the Pi. */
+  /** Whether the engine bundle a new creature is born from is there. */
   engineReady(): boolean
   /** The keeper forgets where it was in the old journal, whose file names a new life reuses. */
   forgetJournal(): void
@@ -121,7 +121,7 @@ export function startBirth(e: LifeEnv, n: NewLife): number {
     throw new Invalid('a creature lives here that is not registered as a life; nothing was changed')
   }
   if (e.ops.active()) throw new Invalid('creature.service is running; nothing was changed')
-  if (!e.ops.engineReady()) throw new Invalid('there is no engine bundle on the Pi to wake it from; push the engine first')
+  if (!e.ops.engineReady()) throw new Invalid('there is no engine bundle on its machine to wake it from; push the engine first')
   const lives = readLives(e.keeperData)
   const lifeId = Math.max(0, ...lives.map((l) => l.lifeId)) + 1
   if (n.lastNoteFrom !== undefined && !lives.some((l) => l.lifeId === n.lastNoteFrom && l.diedAt !== null)) throw new Invalid('no ended life with that id')

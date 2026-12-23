@@ -443,7 +443,7 @@ async function setMode(mode) {
   const res = await api('/api/creature', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode }) })
   let d = {}
   try { d = await res.json() } catch { /* empty */ }
-  if (!res.ok || d.ok === false) { $('part-msg').textContent = `Not changed: ${d.error ?? 'the Pi did not answer'}`; return }
+  if (!res.ok || d.ok === false) { $('part-msg').textContent = `Not changed: ${d.error ?? 'the observatory did not answer'}`; return }
   S.now.creature.mode = mode
   $('part-msg').textContent = mode === 'with' ? 'Talk is open. It may hear from you from now on.' : 'It is on its own now. Talk is closed; you can still read it.'
   drawPart()

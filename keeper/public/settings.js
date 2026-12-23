@@ -274,13 +274,13 @@ export function initSettings() {
     const paused = !!S.now?.paused
     ctlMsg(paused ? 'Resuming…' : 'Pausing…')
     const r = await postJson('/api/command', { do: paused ? 'resume' : 'pause' })
-    ctlMsg(r.ok ? (paused ? 'Resumed. It wakes on its schedule again.' : 'Paused. It won’t wake until you resume.') : `Didn’t work: ${r.error ?? 'the Pi did not answer'}`, !r.ok)
+    ctlMsg(r.ok ? (paused ? 'Resumed. It wakes on its schedule again.' : 'Paused. It won’t wake until you resume.') : `Didn’t work: ${r.error ?? 'the observatory did not answer'}`, !r.ok)
     kick()
   })
   $('ctl-wake').addEventListener('click', async () => {
     ctlMsg('Waking it…')
     const r = await postJson('/api/command', { do: 'wake-now' })
-    ctlMsg(r.ok ? 'It wakes within a minute.' : `Didn’t work: ${r.error ?? 'the Pi did not answer'}`, !r.ok)
+    ctlMsg(r.ok ? 'It wakes within a minute.' : `Didn’t work: ${r.error ?? 'the observatory did not answer'}`, !r.ok)
     kick()
   })
   // backups and restore
@@ -289,7 +289,7 @@ export function initSettings() {
     bkMsg('Backing up…')
     const r = await postJson('/api/command', { do: 'backup' })
     $('bk-now').disabled = false
-    bkMsg(r.ok ? 'Backed up.' : `Not backed up: ${r.error ?? 'the Pi did not answer'}`, !r.ok)
+    bkMsg(r.ok ? 'Backed up.' : `Not backed up: ${r.error ?? 'the observatory did not answer'}`, !r.ok)
     loadBackups()
   })
   $('end-name').addEventListener('input', () => { $('end-go').disabled = !endMatches() })
@@ -299,7 +299,7 @@ export function initSettings() {
     $('end-msg').className = 'small'
     $('end-msg').textContent = 'Ending its life…'
     const r = await postJson('/api/creature/end', { name: $('end-name').value.trim() })
-    if (!r.ok) { $('end-msg').className = 'small is-err'; $('end-msg').textContent = `It was not ended: ${r.error ?? 'the Pi did not answer'}`; $('end-go').disabled = !endMatches(); return }
+    if (!r.ok) { $('end-msg').className = 'small is-err'; $('end-msg').textContent = `It was not ended: ${r.error ?? 'the observatory did not answer'}`; $('end-go').disabled = !endMatches(); return }
     $('end-name').value = ''
     $('end-msg').textContent = 'Its life has ended. It is archived; nothing was deleted.'
     await kick()
@@ -313,7 +313,7 @@ export function initSettings() {
     bkMsg('Backing up its brain as it is now, then restoring…')
     const r = await postJson('/api/command', { do: 'restore', name: restoring })
     closeRestore()
-    bkMsg(r.ok ? 'Restored. Its brain from before is kept as a backup, so you can undo this.' : `Not restored: ${r.error ?? 'the Pi did not answer'}`, !r.ok)
+    bkMsg(r.ok ? 'Restored. Its brain from before is kept as a backup, so you can undo this.' : `Not restored: ${r.error ?? 'the observatory did not answer'}`, !r.ok)
     loadBackups()
     kick()
   })
@@ -324,9 +324,9 @@ export function initSettings() {
     accMsg('Adding…')
     const r = await postJson('/api/command', { do: 'accounts-add', account })
     $('acc-secret').value = '' // never kept, whatever happened
-    if (!r.ok) { accMsg(`Not added: ${r.error ?? 'the Pi did not answer'}`, true); return }
+    if (!r.ok) { accMsg(`Not added: ${r.error ?? 'the observatory did not answer'}`, true); return }
     $('acc-service').value = ''; $('acc-user').value = ''
-    accMsg(`Added ${account.service}. Its secret is stored on the Pi and won’t be shown again.`)
+    accMsg(`Added ${account.service}. Its secret is stored on the machine it lives on and won’t be shown again.`)
     loadAccounts()
   })
 }
@@ -343,7 +343,7 @@ export async function showSettings(sub) {
   $('p-settings').querySelector('.st-seg').hidden = want === 'accounts' && !matchMedia('(min-width: 800px)').matches
   if (want === 'schedule' || want === 'limits') await loadMind()
   if (want === 'schedule') {
-    try { S.settings = await loadSettings(); $('sched-off').hidden = true } catch { $('sched-off').textContent = 'The schedule can’t be read right now. Is the helper running on the Pi?'; $('sched-off').hidden = !!loaded }
+    try { S.settings = await loadSettings(); $('sched-off').hidden = true } catch { $('sched-off').textContent = 'The schedule can’t be read right now. Is the helper running on its machine?'; $('sched-off').hidden = !!loaded }
     draw()
   }
   if (want === 'limits') { try { S.settings = await loadSettings() } catch { /* shown below */ } fillLimits(false); controls(); loadBackups(); drawMind(); drawDanger() }
@@ -604,7 +604,7 @@ async function saveSchedule() {
   if (!Object.keys(set).length) return
   $('sched-save').disabled = true
   const r = await postJson('/api/command', { do: 'settings', set })
-  if (!r.ok) { status = 'error'; errorText = r.error ?? 'the Pi did not answer'; draw(); return }
+  if (!r.ok) { status = 'error'; errorText = r.error ?? 'the observatory did not answer'; draw(); return }
   try { S.settings = await loadSettings() } catch { loaded = { ...loaded, settings: { ...loaded.settings, ...set } } }
   fromLoaded()
   status = 'saved'
@@ -649,7 +649,7 @@ async function saveLimits() {
   if (!Object.keys(set).length) return
   $('lim-save').disabled = true
   const r = await postJson('/api/command', { do: 'settings', set })
-  if (!r.ok) { $('lim-say').textContent = `Not saved: ${r.error ?? 'the Pi did not answer'}`; $('lim-say').classList.add('is-err'); $('lim-save').disabled = false; return }
+  if (!r.ok) { $('lim-say').textContent = `Not saved: ${r.error ?? 'the observatory did not answer'}`; $('lim-say').classList.add('is-err'); $('lim-save').disabled = false; return }
   $('lim-say').classList.remove('is-err')
   limDraft = null
   try { S.settings = await loadSettings() } catch { /* the next look reloads */ }
@@ -685,7 +685,7 @@ async function loadBackups() {
   try { list = (await getJson('/api/backups')).backups ?? [] } catch { bkMsg('Backups can’t be read right now.', true) }
   const t = S.now?.at ?? Date.now()
   const newest = list[0] ? backupAt(list[0]) : null
-  $('bk-say').textContent = newest ? `Every night, kept on the Pi. Last one ${when(newest, t).toLowerCase()}.` : 'None yet.'
+  $('bk-say').textContent = newest ? `Every night, kept on the machine it lives on. Last one ${when(newest, t).toLowerCase()}.` : 'None yet.'
   $('bk-empty').hidden = list.length > 0
   $('bk-rows').replaceChildren(...list.slice(0, 30).map((name) => {
     const at = backupAt(name)
@@ -715,7 +715,7 @@ function closeRestore() { restoring = null; $('restore').hidden = true; $('rs-na
 // ---- accounts
 async function loadAccounts() {
   let list = []
-  try { list = (await getJson('/api/accounts')).accounts ?? [] } catch { accMsg('Accounts can’t be read right now. Is the helper running on the Pi?', true); return }
+  try { list = (await getJson('/api/accounts')).accounts ?? [] } catch { accMsg('Accounts can’t be read right now. Is the helper running on its machine?', true); return }
   $('acc-empty').hidden = list.length > 0
   $('acc-rows').replaceChildren(...list.map((a) => {
     const tr = el('tr')
@@ -737,7 +737,7 @@ async function loadAccounts() {
       yes.addEventListener('click', async () => {
         yes.disabled = true
         const r = await postJson('/api/command', { do: 'accounts-remove', service: a.service, username: a.username })
-        accMsg(r.ok ? `Removed ${a.service}.` : `Not removed: ${r.error ?? 'the Pi did not answer'}`, !r.ok)
+        accMsg(r.ok ? `Removed ${a.service}.` : `Not removed: ${r.error ?? 'the observatory did not answer'}`, !r.ok)
         loadAccounts()
       })
     })

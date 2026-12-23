@@ -499,7 +499,7 @@ function makeSite(o: SiteOptions) {
     if (!e) return null
     const p = obj(e.payload)
     const lastAt = typeof p.lastAt === 'number' ? p.lastAt : e.at - Number(p.downMs)
-    return { kind: 'gap', at: e.at, text: `Recording stopped for ${dur(Number(p.downMs))} (from ${new Date(lastAt).toISOString()}).${p.rebooted === true ? ' The Pi restarted.' : ''}` }
+    return { kind: 'gap', at: e.at, text: `Recording stopped for ${dur(Number(p.downMs))} (from ${new Date(lastAt).toISOString()}).${p.rebooted === true ? ' The machine restarted.' : ''}` }
   }
 
   function sensorsAlert(): Alert | null {

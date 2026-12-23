@@ -709,7 +709,7 @@ test('a recorder restart after 10 minutes shows a gap alert; after 2 minutes it 
     const cookie = await login(long)
     const gaps = (await alertsOf(long, cookie)).filter((a) => a.kind === 'gap')
     assert.equal(gaps.length, 1)
-    assert.match(gaps[0].text, /^Recording stopped for 10 min \(from .+\)\. The Pi restarted\.$/)
+    assert.match(gaps[0].text, /^Recording stopped for 10 min \(from .+\)\. The machine restarted\.$/)
     assert.equal(gaps[0].at, T0)
     long.now.t += 8 * 86_400_000 // older than 7 days: gone
     assert.equal((await alertsOf(long, await login(long))).some((a) => a.kind === 'gap'), false)

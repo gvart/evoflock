@@ -127,7 +127,7 @@ async function send() {
   $('talk-send').disabled = true
   const r = await postJson('/api/command', { do: 'message', text }).finally(() => { sending = false; ta.disabled = false; $('talk-send').disabled = false; ta.focus() })
   if (!r.ok) {
-    err.textContent = `Not sent: ${r.error ?? 'the Pi did not answer'}. Your message is still here.`
+    err.textContent = `Not sent: ${r.error ?? 'the observatory did not answer'}. Your message is still here.`
     err.hidden = false
     return
   }

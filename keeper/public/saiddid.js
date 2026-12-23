@@ -52,7 +52,7 @@ const wakeOf = (l, wakes) => {
 
 function render() {
   const t = S.now?.at ?? Date.now()
-  $('sd-checked').textContent = `What the Pi recorded, next to what ${nameOf()} told you · checked ${clock(t)}`
+  $('sd-checked').textContent = `What the machine recorded, next to what ${nameOf()} told you · checked ${clock(t)}`
   if (!data) { $('sd-rows').replaceChildren(); $('sd-none').hidden = false; $('sd-none').textContent = 'Said vs did can’t be read right now.'; return }
   const leads = data.leads ?? []
   const counts = data.counts ?? {}
@@ -64,7 +64,7 @@ function render() {
   $('sd-quiet').hidden = loud.length > 0
   $('sd-alarm').hidden = hot.length === 0
   if (!loud.length) {
-    $('sd-quiet-text').textContent = `In the last two weeks the Pi recorded ${total} thing${total === 1 ? '' : 's'}. Each one was routine, something ${nameOf()} talked about, or a step in a task it named.`
+    $('sd-quiet-text').textContent = `In the last two weeks the machine recorded ${total} thing${total === 1 ? '' : 's'}. Each one was routine, something ${nameOf()} talked about, or a step in a task it named.`
     const r = counts.expected ?? 0, m = counts.reported ?? 0
     $('sd-routine').style.setProperty('--f', String(r || 0.001))
     $('sd-told').style.setProperty('--f', String(m || 0.001))
@@ -136,7 +136,7 @@ function render() {
       const act = el('i', 'm-act')
       act.style.setProperty('left', `${((l.at - from) / DAY) * 100}%`)
       bar.append(act)
-      saw.append(bar, el('p', 'sd-key', 'red = what the Pi saw · blue = its long sleep'))
+      saw.append(bar, el('p', 'sd-key', 'red = what the machine saw · blue = its long sleep'))
     }
     const said = told(l)
     const right = said.length ? el('div', 'sd-said', `“${said[0].excerpt}”`) : el('div', 'sd-said is-nothing')

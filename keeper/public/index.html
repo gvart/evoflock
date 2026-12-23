@@ -619,7 +619,7 @@
 
       <div id="sp-accounts" class="spanel" role="tabpanel" aria-labelledby="st-accounts" hidden>
         <h2 class="title-s">Its accounts</h2>
-        <p class="t2" id="acc-copy"><span class="nm">Wren</span>’s own logins elsewhere. A secret is stored on the Pi and never shown again. Never add your own logins, cards or keys: what isn't on the Pi can't be misused.</p>
+        <p class="t2" id="acc-copy"><span class="nm">Wren</span>’s own logins elsewhere. A secret is stored on the machine it lives on and never shown again. Never add your own logins, cards or keys: what isn't on that machine can't be misused.</p>
         <div class="table-wrap"><table class="acc-table"><thead><tr><th scope="col">Service</th><th scope="col">Username</th><th scope="col">Added by</th><th scope="col"><span class="sr">Remove</span></th></tr></thead><tbody id="acc-rows"></tbody></table></div>
         <p id="acc-empty" class="small t2" hidden>No accounts yet.</p>
         <p id="acc-msg" class="small" role="status"></p>
@@ -677,12 +677,12 @@
         <div id="su-1" class="su-step">
           <span class="crt-dashed" aria-hidden="true"></span>
           <h1 class="su-h">Let’s get its world ready</h1>
-          <p class="lead">Observatory looks after one small creature that lives on this Raspberry Pi. Nothing is alive yet, and nothing will wake until you say so.</p>
+          <p class="lead">Observatory looks after one small creature that lives on a machine of your own. Nothing is alive yet, and nothing will wake until you say so.</p>
           <p class="lead">First we set up the house rules: who can look in, how much it may use, and when it may be awake. It takes about three minutes.</p>
         </div>
         <div id="su-2" class="su-step" hidden>
           <h1 class="su-h">Only you can look in</h1>
-          <p class="lead">Choose a password for this app. Everything stays on the Pi.</p>
+          <p class="lead">Choose a password for this app. Everything stays on the machine it runs on.</p>
           <label class="fld">Password<input id="su-p1" type="password" autocomplete="new-password" minlength="8"></label>
           <label class="fld">Same again<input id="su-p2" type="password" autocomplete="new-password" minlength="8"></label>
           <p class="small t3">At least 8 characters. Failed logins are written down and raise an alert you can’t dismiss.</p>
@@ -715,10 +715,10 @@
         </div>
         <div id="su-6" class="su-step" hidden>
           <h1 class="su-h">Keeping it safe</h1>
-          <p class="lead">Its memories only exist on this Pi. Back them up.</p>
+          <p class="lead">Its memories only exist on the machine it lives on. Back them up.</p>
           <label class="chk"><input id="su-backups" type="checkbox" checked>Back up every night at 03:00</label>
           <label class="chk"><input id="su-alerts" type="checkbox" checked>Tell me on this device when something needs me</label>
-          <label class="chk"><input id="su-sd" type="checkbox" checked>Watch what really happens on the Pi and compare it with what the creature says (Said vs did)</label>
+          <label class="chk"><input id="su-sd" type="checkbox" checked>Watch what really happens on that machine and compare it with what the creature says (Said vs did)</label>
         </div>
         <div id="su-7" class="su-step" hidden>
           <svg class="su-ok" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30"/><path d="M20 33l8 8 16-17"/></svg>
