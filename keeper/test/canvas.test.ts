@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { CANVAS_DIR, canvases, copyCanvas, drawScript, drawUnit, isPicture, MAX_COPIES, MAX_COPIES_BYTES, MAX_COPY_FILES, prune, readCanvas, readCopy, wakeEnded, type Version } from '../src/canvas.ts'
+import { CANVAS_DIR, canvases, copyCanvas, drawnBy, drawScript, drawUnit, isPicture, MAX_COPIES, MAX_COPIES_BYTES, MAX_COPY_FILES, prune, readCanvas, readCopy, wakeEnded, type Version } from '../src/canvas.ts'
 import { canvasPath, canvasType } from '../src/canvas-serve.ts'
 import { homeOp, quietCommand } from '../src/home-files.ts'
 import { birth, checkDeath, startBirth } from '../src/lifecycle.ts'
@@ -15,7 +15,12 @@ import { Federation } from '../src/federation.ts'
 import { Hosts } from '../src/pairing.ts'
 import { agent } from './fixtures/agents.ts'
 import { lifeWorld, T } from './fixtures/life.ts'
-import { makeWorld, PASSWORD, T0 } from './fixtures/seed.ts'
+import { createBrain, makeWorld, PASSWORD, T0 } from './fixtures/seed.ts'
+import { containerWorld } from './fixtures/container.ts'
+import { addCreature, pathsOf } from '../src/creatures.ts'
+import type { HelperEnv } from '../src/helper.ts'
+import { localWeb } from '../src/local-web.ts'
+import { hashPassword, startWeb } from '../src/web.ts'
 
 const me = { uid: process.getuid!(), gid: process.getgid!() }
 const LIFE = { lifeId: 1, name: 'Moss', bornAt: T, lifespanDays: null, diesAt: null, mode: 'with', diedAt: null, lastWords: null, archivePath: null }
@@ -309,6 +314,31 @@ test('the versions, their pictures, and the small one on Now; an ended life show
     assert.equal((await body('/api/canvas')).versions.length, 1)
     assert.equal((await raw(s.w.base, await s.url())).status, 200)
   } finally { await s.w.close() }
+})
+
+test('a creature in a container here: its own canvas, and only what is complete is looked after', async () => {
+  const c = containerWorld()
+  const e = addCreature(c.roots.keeperData, T)
+  c.host.prepare(e.id)
+  const p = pathsOf(c.roots, e.id)
+  writeFileSync(join(p.keeper, 'lives.json'), JSON.stringify([LIFE]))
+  mkdirSync(join(p.home, 'canvas'), { recursive: true }); writeFileSync(join(p.home, 'canvas', 'index.html'), 'the second')
+  const env = { creatureHome: p.home, owner: me, life: { keeperData: p.keeper } } as unknown as HelperEnv
+  const all = drawnBy({ ids: () => [1, e.id, 9], envFor: (id) => (id === e.id ? env : id === 1 ? { ...env, life: undefined } as HelperEnv : null) })
+  assert.deepEqual(all, [{ id: e.id, home: p.home, owner: me, keeperData: p.keeper }])
+  const v = (await copyCanvas(all[0]!, () => T))!
+  const creatureData = join(c.roots.keeperData, '..', 'one')
+  mkdirSync(creatureData, { recursive: true }); createBrain(join(creatureData, 'brain.db')).close()
+  const web = await startWeb({ port: 0, host: '127.0.0.1', passwordHash: hashPassword(PASSWORD), ...localWeb({ keeperData: c.roots.keeperData, creatureData, socketPath: '/nonexistent', creatureUid: 1001, roots: c.roots, send: async () => ({ ok: true }) }) })
+  const base = `http://127.0.0.1:${web.port}`
+  try {
+    const cookie = (await fetch(base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
+    assert.deepEqual(JSON.parse((await raw(base, `/api/c/${e.id}/canvas`, { cookie })).body.toString()).versions.map((x: Version) => x.id), [v.id])
+    assert.deepEqual(JSON.parse((await raw(base, '/api/canvas', { cookie })).body.toString()).versions, [], "and not the first one's")
+    const r = await raw(base, `/api/c/${e.id}/canvas/live?version=${v.id}`, { cookie, origin: base }, 'POST')
+    assert.equal((await raw(base, JSON.parse(r.body.toString()).url)).body.toString(), 'the second')
+    assert.equal((await raw(base, `/api/canvas/live?version=${v.id}`, { cookie, origin: base }, 'POST')).status, 404)
+  } finally { await web.close() }
 })
 
 test("a creature on another computer: its files come through its host, with this one's headers; an older host says it has none", async () => {

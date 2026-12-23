@@ -179,18 +179,17 @@ export function homeAs(owner: Owner | null, a: Op): unknown {
 
 /** The command that does the same and leaves no trace in the times of its files and folders: the home is mounted over itself,
  *  for this process alone, so that reading changes nothing. Where that is not allowed it is read as it is. */
-export function quietCommand(owner: Owner, a: Op): [string, string[]] {
-  return ['unshare', ['--mount', '--propagation', 'private', 'sh', '-c',
-    'mount --bind "$1" "$1" && mount -o remount,bind,noatime "$1" || exit 9; shift; exec "$@"', 'sh', a.home,
-    'setpriv', `--reuid=${owner.uid}`, `--regid=${owner.gid}`, '--clear-groups', process.execPath, '-e', SCRIPT, JSON.stringify(a)]]
-}
+export const quietCommand = (owner: Owner, a: Op): [string, string[]] => still(a.home,
+  ['setpriv', `--reuid=${owner.uid}`, `--regid=${owner.gid}`, '--clear-groups', process.execPath, '-e', SCRIPT, JSON.stringify(a)])
+const still = (home: string, command: string[]): [string, string[]] => ['unshare', ['--mount', '--propagation', 'private', 'sh', '-c',
+  'mount --bind "$1" "$1" && mount -o remount,bind,noatime "$1" || exit 9; shift; exec "$@"', 'sh', home, ...command]]
 let quiet: boolean | null = null
 /** homeAs beside the caller: nothing waits for a process that the creature could stop. */
 export async function homeLater(owner: Owner | null, a: Op): Promise<unknown> {
   const run = (cmd: string, args: string[], as: Owner | null) => new Promise<Buffer>((resolve, reject) => {
     execFile(cmd, args, { ...(as ? { uid: as.uid, gid: as.gid } : {}), env: { PATH: `${PATH}:/usr/sbin:/sbin` }, timeout: 60_000, killSignal: 'SIGKILL', maxBuffer: MAX_FILE + 1024 * 1024, encoding: 'buffer' }, (err, out) => (err ? reject(err) : resolve(out)))
   })
-  quiet ??= process.getuid?.() === 0 && await run('unshare', ['--mount', '--propagation', 'private', 'true'], null).then(() => true, () => false)
+  quiet ??= process.getuid?.() === 0 && await run(...still(a.home, ['true']), null).then(() => true, () => false)
   return answer(quiet && owner ? await run(...quietCommand(owner, a), null) : await run(process.execPath, ['-e', SCRIPT, JSON.stringify(a)], owner))
 }
 

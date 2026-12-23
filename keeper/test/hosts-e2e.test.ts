@@ -2,7 +2,7 @@
 // pair, list, look at a remote creature's now, post to the board from it, unpair.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -83,6 +83,20 @@ test('two hosts pair with one observatory; their creatures are listed and reache
     const now = await call('GET', `/api/c/h1:${e.id}/now`)
     assert.equal(now.status, 200)
     assert.ok('creature' in now.body && 'wake' in now.body, 'its now, as its host shows it')
+
+    // its canvas: the copies its host keeps, a picture larger than a command may be, and its files under this one's headers
+    const kept = pathsOf(ca.roots, e.id).keeper
+    mkdirSync(join(kept, 'canvas', '5'), { recursive: true })
+    writeFileSync(join(kept, 'canvas', '5', 'index.html'), '<h1>from the attic</h1>')
+    writeFileSync(join(kept, 'canvas', '5.png'), Buffer.alloc(3_000_000, 1))
+    writeFileSync(join(kept, 'canvas', 'index.json'), JSON.stringify({ sig: '', versions: [{ id: '5', at: 5, size: 1, files: 1, picture: true }] }))
+    assert.deepEqual((await call('GET', `/api/c/h1:${e.id}/canvas`)).body.versions.map((v: any) => v.id), ['5'])
+    const picture = await fetch(`${w.base}/api/c/h1:${e.id}/canvas/picture?version=5`, { headers: { cookie } })
+    assert.deepEqual([picture.status, picture.headers.get('content-type'), (await picture.arrayBuffer()).byteLength], [200, 'image/png', 3_000_000])
+    const run = await call('POST', `/api/c/h1:${e.id}/canvas/live?version=5`)
+    const page = await fetch(w.base + run.body.url)
+    assert.equal(await page.text(), '<h1>from the attic</h1>')
+    assert.match(page.headers.get('content-security-policy')!, /connect-src 'none'.*sandbox allow-scripts$/)
 
     // the remote creature posts with the token its host gave it, through its host
     const token = /^BOARD_TOKEN=(\S+)$/m.exec(readFileSync(pathsOf(ca.roots, e.id).envFile, 'utf8'))![1]!

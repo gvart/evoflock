@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import type { Now } from './clock.ts'
 import type { Owner } from './creature-fs.ts'
+import type { HelperEnv } from './helper.ts'
 import { checkRel, homeLater, type CopyHead, type TreeEntry } from './home-files.ts'
 import { canvasHeaders, canvasPath, canvasType } from './canvas-serve.ts'
 import { readLives } from './lives.ts'
@@ -62,6 +63,11 @@ export function readCopy(data: Buffer): { head: CopyHead; files: { path: string;
 
 /** A creature as the copies need it. */
 export type Drawn = { home: string; owner: Owner; keeperData: string }
+
+export const drawnBy = (s: { ids(): number[]; envFor(id: number): HelperEnv | null }): (Drawn & { id: number })[] => s.ids().flatMap((id) => {
+  const e = s.envFor(id)
+  return e?.owner && e.life ? [{ id, home: e.creatureHome, owner: e.owner, keeperData: e.life.keeperData }] : []
+})
 
 /** Copies its canvas when it is not what it was the last time. The new version, or null. */
 export async function copyCanvas(c: Drawn, now: Now): Promise<Version | null> {
