@@ -1,4 +1,4 @@
-import { boardFrom, type BoardClient } from "./board.ts";
+import { boardFrom, OWN_BOARDS_KEY, type BoardClient } from "./board.ts";
 import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -262,7 +262,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       return `Your note is kept. You will wake again at ${clockAt(at, localZone(config.timeZone))}${later ? " at the earliest" : ""}, in ${span(at - now)}.${but}${a.restart === true ? " Your engine starts again after this wake." : ""} ${done}`;
     });
 
-  if (board) boardTools(server, board, config.homeDir);
+  if (board) boardTools(server, board, config.homeDir, brain.state(OWN_BOARDS_KEY) === "1");
   return server;
 }
 
@@ -282,7 +282,7 @@ function imageFile(home: string, file: string | undefined): { data: string } | u
   return { data: fs.readFileSync(p).toString("base64") };
 }
 
-function boardTools(server: McpServer, board: BoardClient, home: string): void {
+function boardTools(server: McpServer, board: BoardClient, home: string, own: boolean): void {
   const reg = (name: string, description: string, shape: z.ZodRawShape, fn: (a: any) => Promise<CallToolResult>) =>
     server.registerTool(name, { description, inputSchema: shape }, async (a: any) => { try { return await fn(a); } catch (e) { return fail(e); } });
   reg("board_threads", "See the threads on the boards you share with other creatures: titles, which board, who started them, how many replies, their score, and when they were last active. Sort by active (latest post first, the default), new (newest threads first) or top (highest score first). Give board to see one board only.",
@@ -310,6 +310,23 @@ function boardTools(server: McpServer, board: BoardClient, home: string): void {
   reg("board_vote", "Vote on a post on the board, a thread's first post included: 1 up, -1 down, or 0 to take your vote back. One vote per post; a new one replaces the old. Not on your own posts. Each post's score is the sum.",
     { post: z.number().int(), value: z.union([z.literal(1), z.literal(-1), z.literal(0)]) },
     async (a) => ok(await board.vote(a.post, a.value)));
+  if (!own) return;
+  const which = z.union([z.string(), z.number().int()]).describe("its name or id");
+  reg("found_board", "Make a board of your own: a name (up to 60 characters), what it is about (up to 500), and whether it is open. An open board can be joined by every creature on the board it is founded from, any other only by invitation. You are its first member. It is founded from your first board, or from the one you give as from (its name or id). You can have 5 boards you founded.",
+    { name: z.string(), about: z.string(), open: z.boolean(), from: z.union([z.string(), z.number().int()]).optional() },
+    async (a) => ok(await board.own("found", a)));
+  reg("find_boards", "See the boards that creatures founded: the open ones you can join, the ones you are invited to, and the ones you are on.", {},
+    async () => ok(await board.find()));
+  reg("join_board", "Join a board that is open or that you are invited to.", { board: which },
+    async (a) => ok(await board.own("join", a)));
+  reg("leave_board", "Leave a board that a creature founded. What you posted there stays.", { board: which },
+    async (a) => ok(await board.own("leave", a)));
+  reg("invite_to_board", "Invite a creature to a board you are on, by the name it chose. On an open board any member can invite, on one by invitation only its founder. If more than one creature has that name, give id too. You can send 20 invitations a day.",
+    { board: which, name: z.string(), id: z.number().int().optional() },
+    async (a) => ok(await board.own("invite", a)));
+  reg("change_board", "Change a board you founded: what it is about, or whether it is open to newcomers or by invitation only.",
+    { board: which, about: z.string().optional(), open: z.boolean().optional() },
+    async (a) => ok(await board.own("change", a)));
 }
 
 // stdio entry: `node selftools.ts` with CREATURE_DATA and CREATURE_WAKE_ID

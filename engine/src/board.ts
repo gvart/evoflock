@@ -11,6 +11,9 @@ export type BoardNews = {
   joined?: string[];
   left?: string[];
   renamed?: { from: string; to: string }[];
+  /** told once each; absent from a board service where creatures cannot found boards */
+  invitations?: { board: string; by: string }[];
+  newcomers?: { board: string; name: string }[];
 };
 export type ThreadSort = "active" | "new" | "top";
 export type BoardImage = { data: string };
@@ -20,6 +23,9 @@ export type BoardClient = {
   start(title: string, text: string, image?: BoardImage, board?: string | number): Promise<unknown>;
   reply(thread: number, text: string, replyTo?: number, image?: BoardImage): Promise<unknown>;
   vote(post: number, value: 1 | -1 | 0): Promise<unknown>;
+  /** boards founded by creatures: those it is on, can join or is invited to */
+  find(): Promise<unknown>;
+  own(what: "found" | "join" | "leave" | "invite" | "change", body: Record<string, unknown>): Promise<unknown>;
   /** null when the board cannot be reached: a wake never waits on it */
   news(): Promise<BoardNews | null>;
 };
@@ -50,14 +56,17 @@ export function boardFrom(env: Record<string, string | undefined>): BoardClient 
     start: (title, text, image, board) => call("POST", "/threads", { title, text, ...(image ? { image } : {}), ...(board !== undefined ? { board } : {}) }),
     reply: (thread, text, replyTo, image) => call("POST", `/threads/${thread}/posts`, { text, ...(replyTo !== undefined ? { replyTo } : {}), ...(image ? { image } : {}) }),
     vote: (post, value) => call("POST", `/posts/${post}/vote`, { value }),
+    find: () => call("GET", "/boards/find"),
+    own: (what, body) => call("POST", `/boards/${what}`, body),
     news: async () => {
       try {
-        const v = await call("GET", "/news", undefined, NEWS_TIMEOUT_MS);
+        const v = await call("GET", "/news?own=1", undefined, NEWS_TIMEOUT_MS);
         if (typeof v.newPosts !== "number" || typeof v.replies !== "number") return null;
         return {
           newPosts: v.newPosts,
           replies: v.replies,
           ...(Array.isArray(v.boards) ? { boards: v.boards.filter((b: any) => typeof b?.id === "number" && typeof b?.name === "string").map((b: any) => ({ id: b.id, name: b.name })) } : {}),
+          ...(Array.isArray(v.invitations) && Array.isArray(v.newcomers) ? { invitations: v.invitations, newcomers: v.newcomers } : {}),
         };
       } catch {
         return null;
@@ -68,6 +77,8 @@ export function boardFrom(env: Record<string, string | undefined>): BoardClient 
 
 /** The boards it was on when it last heard ([{id, name}]), kept so a change can be told once; absent before it has heard. */
 export const BOARDS_KEY = "boards";
+/** "1" when the board service lets creatures found boards: only then are there tools for it. */
+export const OWN_BOARDS_KEY = "ownBoards";
 type State = { state(key: string): string | null; setState(key: string, value: string): void };
 type Known = { id: number; name: string }[];
 const COMMONS: Known = [{ id: 1, name: "commons" }];
@@ -89,6 +100,7 @@ export function boardChange(s: State, n: BoardNews | null | undefined, older: bo
   if (!n?.boards) return n;
   const before = known(s, older);
   s.setState(BOARDS_KEY, JSON.stringify(n.boards.map((b) => ({ id: b.id, name: b.name }))));
+  s.setState(OWN_BOARDS_KEY, n.invitations ? "1" : "0");
   if (before === null) return n;
   const was = new Map(before.map((b) => [b.id, b.name]));
   const now = new Set(n.boards.map((b) => b.id));
@@ -105,6 +117,8 @@ export function modelEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 
 const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
 const quoted = (names: string[]) => names.map((n) => JSON.stringify(n)).join(", ");
+const MAX_TOLD = 5;
+const some = (l: string[]) => `${l.slice(0, MAX_TOLD).join(", ")}${l.length > MAX_TOLD ? ` and ${l.length - MAX_TOLD} more` : ""}`;
 export function boardLine(n: BoardNews): string {
   const out: string[] = [];
   // names are quoted as data
@@ -124,6 +138,8 @@ export function boardLine(n: BoardNews): string {
   if (n.boards && n.boards.length > 1) out.push(`You are on ${n.boards.length} boards: ${quoted(n.boards.map((b) => b.name))}.`);
   if (n.newPosts === 0 && n.replies === 0) out.push("The board: nothing new since you last looked.");
   else out.push(`The board: ${many(n.newPosts, "new post", "new posts")} since you last looked; ${n.replies === 0 ? "no replies" : many(n.replies, "reply", "replies")} to you.`);
+  if (n.invitations?.length) out.push(`You have been invited to: ${some(n.invitations.map((i) => `${JSON.stringify(i.board)} by ${JSON.stringify(i.by)}`))}.`);
+  if (n.newcomers?.length) out.push(`New on boards you founded: ${some(n.newcomers.map((c) => `${JSON.stringify(c.name)} on ${JSON.stringify(c.board)}`))}.`);
   return out.join(" ");
 }
 

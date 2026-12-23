@@ -169,7 +169,7 @@ test("a creature with no screen is not told it has one", async () => {
 });
 
 const fakeBoard = (news: BoardNews | null): BoardClient => ({
-  threads: async () => ({}), read: async () => ({}), start: async () => ({}), reply: async () => ({}), vote: async () => ({}), news: async () => news,
+  threads: async () => ({}), read: async () => ({}), start: async () => ({}), reply: async () => ({}), vote: async () => ({}), find: async () => ({}), own: async () => ({}), news: async () => news,
 });
 
 test("with a board, the first wake is told that others live nearby and of the board; without one, nothing", async () => {
