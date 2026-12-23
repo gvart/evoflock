@@ -14,8 +14,9 @@ export type ModelEntry = {
 }
 /** What a creature may use of its model: the shares of Claude's own numbers, or minutes awake a day. */
 export type Limit = { kind: 'usage' } | { kind: 'time'; minutesPerDay: number }
-/** `before`: the model it had, allowed until the wake that has it is over. `restart`: it has to be started again to know its token. */
-export type Given = { model: string; token: string; limit?: Limit; before?: string; restart?: true }
+/** `before`: the models it had, one of which the wake that runs now may have: allowed until that is over, and for a day at
+ *  most. `restart`: it has to be started again to know its token. */
+export type Given = { model: string; token: string; limit?: Limit; before?: { model: string; until: number }[]; restart?: true }
 type Minds = {
   creatures: Record<string, Given>
   /** tokens of test runs; they end by themselves in case the helper dies */
@@ -26,6 +27,7 @@ export const MODELS_DIR = '/etc/creature-models'
 /** Claude as a creature's own login gives it: always there, never saved, and not reached through here. */
 export const CLAUDE = 'claude'
 const TEST_MS = 10 * 60_000
+const BEFORE_MS = 24 * 3_600_000
 const modelsFile = (dir: string) => join(dir, 'models.json')
 const mindsFile = (dir: string) => join(dir, 'minds.json')
 
@@ -100,8 +102,11 @@ export function saveModel(dir: string, m: ModelEntry): void {
   save(dir, modelsFile(dir), i < 0 ? [...list, entry] : list.with(i, entry))
 }
 
+/** The earlier models a creature may still use. */
+export const earlier = (g: Given): { model: string; until: number }[] => (g.before ?? []).filter((b) => b.until > Date.now())
+
 /** Whether a creature has it, or may still be in a wake with it. */
-export const inUse = (dir: string, id: string): boolean => Object.values(minds(dir, true).creatures).some((c) => c.model === id || c.before === id)
+export const inUse = (dir: string, id: string): boolean => Object.values(minds(dir, true).creatures).some((c) => c.model === id || earlier(c).some((b) => b.model === id))
 
 export function removeModel(dir: string, id: string): void {
   const list = models(dir, true)
@@ -117,9 +122,10 @@ export function assign(dir: string, creature: number, modelId: string, limit?: L
   const all = minds(dir, true)
   const had = all.creatures[creature]
   const token = had?.token ?? newToken()
-  // of several changes during one wake, the first one's: it is what that wake has
-  const was = had?.before ?? had?.model ?? from
-  save(dir, mindsFile(dir), { ...all, creatures: { ...all.creatures, [creature]: { ...had, model: modelId, token, limit, before: was === modelId ? undefined : was } } })
+  // The wake that runs now may have any of them: the first of several changes, or a later one it started with
+  const was = had?.model ?? from
+  const before = [...(had ? earlier(had) : []).filter((b) => b.model !== was), ...(was ? [{ model: was, until: Date.now() + BEFORE_MS }] : [])].filter((b) => b.model !== modelId)
+  save(dir, mindsFile(dir), { ...all, creatures: { ...all.creatures, [creature]: { ...had, model: modelId, token, limit, before: before.length ? before : undefined } } })
   return { token }
 }
 
@@ -141,19 +147,19 @@ export function putGiven(dir: string, creature: number, g: Given | null): void {
 }
 
 const digest = (s: string) => createHash('sha256').update(s).digest()
-/** Who a token belongs to and the model it may use, with the one a wake that still runs may have; creature 0 is a test run. */
-export function byToken(dir: string, token: string): { creature: number; model: ModelEntry; before?: ModelEntry } | null {
+/** Who a token belongs to and the model it may use, with those a wake that still runs may have; creature 0 is a test run. */
+export function byToken(dir: string, token: string): { creature: number; model: ModelEntry; before: ModelEntry[] } | null {
   const all = minds(dir)
   const given = digest(token)
   let found: { creature: number; may: string[] } | null = null
   const look = (t: unknown, creature: number, ...may: string[]) => { if (typeof t === 'string' && timingSafeEqual(digest(t), given)) found = { creature, may } }
-  for (const [id, c] of Object.entries(all.creatures)) look(c?.token, Number(id), c?.model, ...(c?.before ? [c.before] : []))
+  for (const [id, c] of Object.entries(all.creatures)) look(c?.token, Number(id), c?.model, ...(c ? earlier(c).map((b) => b.model) : []))
   for (const t of all.tests) if (t?.until > Date.now()) look(t.token, 0, t.model)
   const hit = found as { creature: number; may: string[] } | null
   if (!hit) return null
   const saved = models(dir)
-  const [model, before] = hit.may.flatMap((id) => saved.find((m) => m.id === id) ?? [])
-  return model ? { creature: hit.creature, model, ...(before ? { before } : {}) } : null
+  const [model, ...before] = hit.may.flatMap((id) => saved.find((m) => m.id === id) ?? [])
+  return model ? { creature: hit.creature, model, before } : null
 }
 
 /** A token for one test run of a model. */

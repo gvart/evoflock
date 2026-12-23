@@ -178,11 +178,8 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
   }
 }
 
-/** What the page may show: our own words, but not what the system or a program said, which holds paths and commands. */
-function plainReason(err: unknown): string {
-  const e = err as { code?: unknown; status?: unknown }
-  return err instanceof Error && (err instanceof Invalid || (e.code === undefined && e.status === undefined)) ? err.message : 'something failed on its machine; the log there has the details'
-}
+/** What the page may show: our own words only. What the system or a program said holds paths and commands. */
+const plainReason = (err: unknown): string => (err instanceof Invalid ? err.message : 'something failed on its machine; the log there has the details')
 
 // a birth or a death goes on without it; the helper's next start clears what is left
 function loseMind(e: LifeEnv): void {

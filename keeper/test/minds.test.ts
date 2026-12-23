@@ -444,11 +444,38 @@ test('the earlier model is dropped once the creature is asleep, not before', asy
   const end = w.wake()
   await w.s.handle({ do: 'creature-model', model: b.id, limit: time() })
   await w.s.settleMinds()
-  assert.equal(givenTo(w.models, 1)!.before, a.id)
+  assert.deepEqual(givenTo(w.models, 1)!.before!.map((x) => x.model), [a.id])
   end()
   await w.s.settleMinds()
   assert.equal(givenTo(w.models, 1)!.before, undefined)
   assert.equal((await w.s.handle({ do: 'model-remove', id: a.id })).ok, true)
+})
+
+test('the earlier model ends after a day, also for a creature that never says it is asleep', async () => {
+  const w = mindWorld()
+  const a = await w.add(), b = await w.add()
+  await w.s.handle({ do: 'creature-model', model: a.id, limit: time() })
+  w.wake()
+  await w.s.handle({ do: 'creature-model', model: b.id, limit: time() })
+  const g = givenTo(w.models, 1)!
+  assert.ok(g.before![0]!.until > Date.now() && g.before![0]!.until <= Date.now() + 24 * 3_600_000)
+  putGiven(w.models, 1, { ...g, before: [{ model: a.id, until: Date.now() - 1 }] })
+  assert.equal((await w.s.handle({ do: 'creature-model-get' })).mind!.before, null)
+  assert.equal((await w.s.handle({ do: 'model-remove', id: a.id })).ok, true)
+  await w.s.settleMinds()
+  assert.equal(givenTo(w.models, 1)!.before, undefined)
+})
+
+test('the same key entered again is saved for the new address, when the helper stopped before it was', async () => {
+  const w = mindWorld()
+  const m = await w.add({ key: KEY })
+  // the entry has its new address, the key is still the old one's
+  saveModel(w.models, { ...m, baseUrl: 'http://new:11434/v1', test: { at: 1, answered: true, tools: true, error: null } })
+  const key = () => keyReader(w.models)(m.id, 'http://new:11434/v1')
+  assert.equal((await w.s.handle({ do: 'model-change', id: m.id, set: { name: 'New name' } })).ok, true)
+  assert.equal(key(), null, 'a key follows to another address only when it is entered')
+  const r = await w.s.handle({ do: 'model-change', id: m.id, set: { key: KEY } })
+  assert.deepEqual([r.ok, r.model!.test, key()], [true, null, KEY])
 })
 
 test('an env file that cannot be read stops the change: its login and tokens stay', () => quietly(async (said) => {

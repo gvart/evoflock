@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { envSecret } from './claude-auth.ts'
 import { writeAs, type Owner } from './creature-fs.ts'
-import { assign, CLAUDE, givenTo, inUse, keyOf, normalUrl, putGiven, readModels, removeModel, saveKey, saveModel, unassign, type Limit, type ModelEntry } from './models.ts'
+import { assign, CLAUDE, earlier, givenTo, inUse, keyOf, normalUrl, putGiven, readModels, removeModel, saveKey, saveModel, unassign, type Limit, type ModelEntry } from './models.ts'
 import { Invalid } from './settings.ts'
 
 /** A refusal in plain words, with the HTTP status it means. */
@@ -140,12 +140,15 @@ export function deliver(h: MindHost): void {
   }
 }
 
-/** What waits for the end of a wake: the earlier model is dropped, and a restart that is owed is made. */
+/** What waits for the end of a wake: the earlier models are dropped, and a restart that is owed is made. */
 export function finish(h: MindHost): void {
   const g = givenTo(h.dir, h.creature)
   if (!g || (!g.before && !g.restart)) return
   const running = h.running()
-  if (running && !h.asleep) return
+  if (running && !h.asleep) {
+    if (g.before && !earlier(g).length) putGiven(h.dir, h.creature, { ...g, before: undefined })
+    return
+  }
   if (g.before) putGiven(h.dir, h.creature, { ...g, before: undefined })
   if (!g.restart) return
   if (running || h.enabled()) h.restart()
@@ -161,7 +164,8 @@ export function thinksWith(h: MindLink): ThinksWith {
   const named = (id: string) => ({ id, name: id === CLAUDE ? 'Claude' : readModels(h.dir).find((m) => m.id === id)?.name ?? id })
   const g = givenTo(h.dir, h.creature)
   if (!g) return envSecret(h.readEnv()) ? { model: named(CLAUDE), limit: { kind: 'usage' }, waiting: false, before: null } : { model: null, limit: null, waiting: false, before: null }
-  return { model: named(g.model), limit: g.limit ?? null, waiting: waits(h), before: g.before ? named(g.before) : null }
+  const [was] = earlier(g)
+  return { model: named(g.model), limit: g.limit ?? null, waiting: waits(h), before: was ? named(was.model) : null }
 }
 
 /** Takes its model and token away: when it died, or for a birth without a model. */
@@ -265,14 +269,17 @@ export function changeModel(dir: string, id: unknown, v: unknown): { model: Mode
   const key = 'key' in set ? checkKey(set.key) : oldKey
   const m: ModelEntry = { ...old, ...e, keyEnd: 'key' in set ? endOf(key) : old.keyEnd }
   const moved = m.baseUrl !== old.baseUrl
+  // Entered again after a helper that stopped between the two writes below: it is the same key, saved for another address.
+  // Only an entered key goes to another address.
+  const rebound = 'key' in set && key !== null && saved?.url !== m.baseUrl
   if (moved && !('key' in set) && (oldKey !== null || old.keyEnd !== null)) throw new Refused(400, 'the saved key belongs to the old address: enter the key again, or leave it empty to remove it')
   // the window was the other model's
   if (m.modelId !== old.modelId && !('contextWindow' in e)) m.contextWindow = null
-  if (moved || m.modelId !== old.modelId || key !== oldKey) m.test = null
+  if (moved || m.modelId !== old.modelId || key !== oldKey || rebound) m.test = null
   saveModel(dir, m)
   // Between the two writes the old key is there beside the new address. The relay sends a key only to the address it was
   // saved with, so it then sends none.
-  if (key !== oldKey || moved) try { saveKey(dir, m.id, key, m.baseUrl) } catch (err) {
+  if (key !== oldKey || moved || rebound) try { saveKey(dir, m.id, key, m.baseUrl) } catch (err) {
     try { saveModel(dir, old) } catch { /* the first error says why */ }
     throw err
   }

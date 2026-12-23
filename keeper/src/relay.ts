@@ -169,7 +169,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     // read anew: the creature decides how long its body takes, and all this may have changed meanwhile
     const now = byToken(o.dir, token!)
     if (now?.creature !== who.creature) throw new Refused(401, 'this needs your token')
-    const m = [now.model, now.before].find((x) => x && (model === x.modelId || model === x.deepId))
+    const m = [now.model, ...now.before].find((x) => model === x.modelId || model === x.deepId)
     if (!m || m.provider !== 'local' || !m.baseUrl || typeof model !== 'string') throw new Refused(403, 'this is not the model you think with')
     const key = o.keyOf(m.id, m.baseUrl)
     forward(req, res, new URL(`${m.baseUrl}/chat/completions`), {

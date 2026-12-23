@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { assign, assignmentOf, byToken, givenTo, groupId, keyReader, normalUrl, putGiven, readModels, removeModel, saveKey, saveModel, tempToken, unassign, type ModelEntry } from '../src/models.ts'
+import { assign, assignmentOf, byToken, givenTo, groupId, inUse, keyReader, normalUrl, putGiven, readModels, removeModel, saveKey, saveModel, tempToken, unassign, type ModelEntry } from '../src/models.ts'
 
 const dir = () => mkdtempSync(join(tmpdir(), 'models-'))
 const entry = (id: string, over: Partial<ModelEntry> = {}): ModelEntry => ({
@@ -34,7 +34,7 @@ test('a creature keeps its token when it is given another model', () => {
   const { token } = assign(k, 2, 'a')
   assert.match(token, /^[0-9a-f]{64}$/)
   assert.equal(assignmentOf(k, 2), 'a')
-  assert.deepEqual(byToken(k, token), { creature: 2, model: entry('a') })
+  assert.deepEqual(byToken(k, token), { creature: 2, model: entry('a'), before: [] })
   assert.equal(assign(k, 2, 'b').token, token)
   assert.equal(byToken(k, token)!.model.id, 'b')
   assert.notEqual(assign(k, 3, 'b').token, token)
@@ -159,17 +159,45 @@ test('a key is given out only for the address it was saved with', () => {
   assert.equal(keyOf('a', 'http://one/v1'), null)
 })
 
-test('the earlier model stays until it is cleared: the first of several changes, and none when changed back', () => {
+const DAY = 24 * 3_600_000
+const mayUse = (k: string, token: string) => { const w = byToken(k, token); return w ? [w.model.id, ...w.before.map((m) => m.id)] : null }
+
+test('every earlier model stays until it is cleared: any of them may be what the wake has', () => {
   const k = dir()
   for (const id of ['a', 'b', 'c']) saveModel(k, entry(id))
   const { token } = assign(k, 2, 'a')
-  assert.equal('before' in byToken(k, token)!, false)
+  assert.deepEqual(mayUse(k, token), ['a'])
+  // the wake on a may be over and one on b running, with a not cleared yet
   assign(k, 2, 'b'); assign(k, 2, 'c')
-  assert.deepEqual([byToken(k, token)!.model.id, byToken(k, token)!.before!.id], ['c', 'a'])
+  assert.deepEqual(mayUse(k, token), ['c', 'a', 'b'])
+  assign(k, 2, 'c')
+  assert.deepEqual(mayUse(k, token), ['c', 'a', 'b'], 'given the same again')
+  for (const id of ['a', 'b', 'c']) assert.equal(inUse(k, id), true)
   assign(k, 2, 'claude')
-  assert.deepEqual([byToken(k, token)!.model.id, byToken(k, token)!.before], ['a', undefined], 'Claude is not reached with it, the earlier one still is')
+  assert.deepEqual(mayUse(k, token), ['a', 'b', 'c'], 'Claude is not reached with it, the earlier ones still are')
   assign(k, 2, 'a')
-  assert.equal(givenTo(k, 2)!.before, undefined)
+  assert.deepEqual(mayUse(k, token), ['a', 'b', 'c'])
+  putGiven(k, 2, { ...givenTo(k, 2)!, before: undefined })
+  assert.deepEqual(mayUse(k, token), ['a'])
+})
+
+test('an earlier model ends after a day, also when nobody clears it', () => {
+  const k = dir()
+  for (const id of ['a', 'b', 'c']) saveModel(k, entry(id))
+  mock.timers.enable({ apis: ['Date'], now: 1_000_000 })
+  try {
+    const { token } = assign(k, 2, 'a')
+    assign(k, 2, 'b')
+    mock.timers.tick(DAY / 2)
+    assign(k, 2, 'c')
+    mock.timers.tick(DAY / 2 - 1)
+    assert.deepEqual(mayUse(k, token), ['c', 'a', 'b'])
+    mock.timers.tick(1)
+    assert.deepEqual([mayUse(k, token), inUse(k, 'a'), inUse(k, 'b')], [['c', 'b'], false, true])
+    removeModel(k, 'a')
+    mock.timers.tick(DAY / 2)
+    assert.deepEqual(mayUse(k, token), ['c'])
+  } finally { mock.timers.reset() }
 })
 
 test('a missing models folder is made 0750, for the group of those who read it', () => {

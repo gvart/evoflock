@@ -453,14 +453,14 @@ test('a token taken away while the call is still being sent is not good any more
   assert.equal(w.got.length, 0)
 })
 
-test('the earlier model answers until it is cleared, also when the creature is on Claude now', async (t) => {
+test('the earlier models answer until they are cleared, also when the creature is on Claude now', async (t) => {
   const w = await world(t)
   w.model('b')
   const status = async (id: string) => (await w.call({ body: JSON.stringify({ model: `${id}:8b`, messages: [] }) })).status
   assign(w.k, 2, 'b')
   assert.deepEqual([await status('a'), await status('b')], [200, 200])
   assign(w.k, 2, 'claude')
-  assert.deepEqual([await status('a'), await status('b')], [200, 403])
+  assert.deepEqual([await status('a'), await status('b')], [200, 200], 'its wake may have either')
   putGiven(w.k, 2, { ...givenTo(w.k, 2)!, before: undefined })
   assert.equal(await status('a'), 401)
 })

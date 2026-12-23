@@ -1,6 +1,6 @@
-import { test } from 'node:test'
+import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,6 +8,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { abandonBirth, adoptExisting, birth, checkDeath, endNow, checkNewLife, currentLife, readBirth, setMode, startBirth, talkRefusal, DEATH_GRACE, type LifeEnv } from '../src/lifecycle.ts'
 import { readLives } from '../src/lives.ts'
 import { readSetup } from '../src/setup.ts'
+import { Invalid } from '../src/settings.ts'
 import { lifeWorld, T } from './fixtures/life.ts'
 
 const DAY = 86_400_000
@@ -77,12 +78,23 @@ test('a clean birth: fresh brain, home, face and engine; login, given accounts a
 
 test('a birth that fails says why and starts nothing', async () => {
   const { e, calls } = lifeWorld()
-  e.ops.freshEngine = () => { throw new Error('the engine bundle is missing') }
+  e.ops.freshEngine = () => { throw new Invalid('the engine bundle is missing') }
   const id = startBirth(e, { lifespanDays: 1, mode: 'with' })
   await birth(e, { lifespanDays: 1, mode: 'with' }, id)
   assert.deepEqual(readBirth(e.keeperData), { state: 'failed', lifeId: 1, error: 'the engine bundle is missing' })
   assert.ok(!calls.includes('enable-start'))
   assert.equal(currentLife(e), null)
+})
+
+test('a birth that fails on the system says so plainly; what the system said is in the log', async () => {
+  const { e } = lifeWorld()
+  const said: string[] = []
+  const log = mock.method(console, 'error', (...a: unknown[]) => { said.push(a.join(' ')) })
+  // life.json cannot be written: writeAs passes on what the system said, without its code
+  e.ops.forgetJournal = () => { chmodSync(e.dataDir, 0o500) }
+  try { await birth(e, { lifespanDays: 1, mode: 'with' }, startBirth(e, { lifespanDays: 1, mode: 'with' })) } finally { chmodSync(e.dataDir, 0o700); log.mock.restore() }
+  assert.equal(readBirth(e.keeperData)!.error, 'something failed on its machine; the log there has the details')
+  assert.match(said.join('\n'), /EACCES/)
 })
 
 test('death waits for the last wake, then archives everything read-only and stops it for good; nothing is deleted', async () => {
