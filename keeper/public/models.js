@@ -737,6 +737,8 @@ async function count$(m) {
       const r = await send('PATCH', `/api/models/${m.id}`, { money: { ...money, ...l } })
       if (r.ok) return saved(m, 'Limits')
       const no = sentence(r.error ?? noAnswer)
+      await readAgain(m)
+      await showModels()
       if (!lim.refused(no)) say(no)
     })
   })

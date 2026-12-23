@@ -304,7 +304,7 @@ function nowCopy(n, st) {
       : { h: 'Someone new is here', s: n.nextWakeAt ? `No name yet · wakes at ${clock(n.nextWakeAt)}` : 'No name yet' }
     case 'longsleep': return { h: 'In its long sleep', s: n.nextWakeAt && n.nextWakeAt > t ? `Going over its memories · back around ${clock(n.nextWakeAt)}` : 'Going over its memories' }
     case 'asleep': if (broke(n)) return { h: `${nameOf(n)} is asleep`, s: `It waits for more money for its model${broke(n).until > t ? ` · looks again at ${clock(broke(n).until)}` : ''}` }
-      if (mindless(n)) return { h: `${nameOf(n)} is asleep`, s: `It can’t think: ${n.activity.decision.reason ?? 'it has no model it can use'}` }
+      if (mindless(n)) return { h: `${nameOf(n)} is asleep`, s: 'It can’t think: the settings of its model can’t be read. Give it a model again.' }
       return { h: `${nameOf(n)} is asleep`, s: n.nextWakeAt && n.nextWakeAt > t ? `Wakes at ${clock(n.nextWakeAt)} · in ${dur(n.nextWakeAt - t)}` : 'No wake planned yet' }
     default: {
       const p = partAt(parts, minOfDay(live.startedAt))

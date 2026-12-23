@@ -945,6 +945,10 @@ for (const [size, viewport] of [['1440', { width: 1440, height: 900 }], ['375', 
         await most.check()
         await button(page, 'Use this model').click()
         await expect(page.locator('#mind-msg')).toContainText('Enter an amount in dollars, such as 2.50.')
+        // less than one answer: refused in the server's words, with one full stop
+        await label(page, 'A day').fill('0.50')
+        await button(page, 'Use this model').click()
+        await expect(page.locator('#mind-msg')).toHaveText('Not changed: One answer from this model can cost up to $1.12. A limit must be at least that.')
         await label(page, 'A day').fill('1.50')
         await label(page, 'A week').fill('4')
         await fits(page)
@@ -1250,6 +1254,14 @@ test('a key at an outside address from before: its money can be counted; one at 
     await expect(label(page, 'Reading')).toHaveValue('')
     await label(page, 'Reading').fill('1'); await label(page, 'Writing').fill('2')
     await button(page, 'This price is right').click()
+    // refused: the entry is read again before it is sent once more
+    await label(page, 'A day').fill('0.01')
+    const calls: string[] = []
+    page.on('request', (r) => { if (r.url().includes('/api/models')) calls.push(r.method()) })
+    await button(page, 'Save the limits').click()
+    await expect.poll(() => calls.join(' ')).toMatch(/^PATCH GET/)
+    await expect(label(page, 'A day')).toHaveAttribute('aria-invalid', 'true')
+    await label(page, 'A day').fill('2')
     await button(page, 'Save the limits').click()
     await expect(item(page, 'Out')).toContainText('Spent today')
     expect(x.entries()[0]!.money!.price).toEqual({ input: 1, cached: 1, write: 1, output: 2 }) // what is left empty costs what reading does
@@ -1277,9 +1289,9 @@ test('a creature with a paid model: its money on Now, in the first run and at it
     await page.reload()
     await expect(page.locator('#subline')).toContainText('It waits for more money for its model')
     await expect(page.locator('#alert-card')).not.toContainText('has stopped')
-    x.w.log.append({ at: T0, wakeId: null, source: 'creature', type: 'decision', payload: { decision: 'no-mind', reason: 'its model is unknown', until: null } })
+    x.w.log.append({ at: T0, wakeId: null, source: 'creature', type: 'decision', payload: { decision: 'no-mind', reason: 'contextWindow', until: null } })
     await page.reload()
-    await expect(page.locator('#subline')).toHaveText('It can’t think: its model is unknown')
+    await expect(page.locator('#subline')).toHaveText('It can’t think: the settings of its model can’t be read. Give it a model again.')
     await page.goto(`${x.w.base}/#/settings/schedule`)
     await expect(page.locator('#lm-sum')).toContainText('Wren may spend up to all of its model’s $2.00 a day and $10.00 a week.')
     await expect(label(page, 'Awake each day, at most')).toBeHidden()

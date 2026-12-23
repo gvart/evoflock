@@ -59,7 +59,7 @@ function initMindCard() {
     const r = await giveModel(c)
     $('mind-use').disabled = false
     const other = scope !== getScope()
-    if (!r.ok) return mindMsg(`${other ? `${who} was not changed` : 'Not changed'}: ${r.error}.`, true)
+    if (!r.ok) return mindMsg(`${other ? `${who} was not changed` : 'Not changed'}: ${stop(r.error)}`, true)
     if (!other) close()
     mindMsg(r.waiting && !other ? '' : `Saved. ${who} thinks with ${name} from its next wake.`)
     renderNow()
@@ -74,13 +74,15 @@ function initMindCard() {
     const r = await giveModel({ model: id, limit })
     $('aw-save').disabled = $('aw-share-save').disabled = false
     $('aw-msg').classList.toggle('is-err', !r.ok)
-    $('aw-msg').textContent = r.ok ? `Saved. It counts from ${who}’s next wake.` : `${scope === getScope() ? 'Not saved' : `Not saved for ${who}`}: ${r.error}.`
+    $('aw-msg').textContent = r.ok ? `Saved. It counts from ${who}’s next wake.` : `${scope === getScope() ? 'Not saved' : `Not saved for ${who}`}: ${stop(r.error)}`
     if (r.ok) { awFor = null; draw(); renderNow() }
   }
   $('aw-save').addEventListener('click', () => saveLimit({ kind: 'time', minutesPerDay: Number($('aw-min').value) }))
   $('aw-share-save').addEventListener('click', () => saveLimit(shareLimit(share)))
   $('aw-raise').addEventListener('click', () => { const mo = moneyOf(S.mind); if (mo?.model) raiseLimit(mo.model.id, mo.usedUp) })
 }
+/** With one full stop: some of the server's sentences have theirs. */
+const stop = (s) => (/[.!?]$/.test(s) ? s : `${s}.`)
 async function giveModel(body) {
   let r = { ok: false }
   try {
