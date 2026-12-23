@@ -314,6 +314,7 @@ function settle(m: ModelEntry, old: ModelEntry | null, set: MoneySet | null | un
     delete m.measured
   }
   if (!counted) return
+  if (listed(m.modelId)?.varies || listed(m.deepId)?.varies) throw new Refused(400, 'this model has no fixed price, so its money cannot be counted; choose another one, or give it a limit in hours')
   const price = set?.price ?? (same ? had?.price : undefined)
   if (!price) throw new Refused(400, 'enter the price of this model')
   const deepPrice = m.deepId === null ? null : set?.deepPrice ?? (sameDeep ? had?.deepPrice : null) ?? null

@@ -23,6 +23,7 @@ test('an OpenRouter price in dollars per token becomes dollars per million, with
 
 test('an OpenRouter model with no fixed price, or one that is not a price, has none', () => {
   for (const id of ['z/auto', 'z/auto-at-night', 'z/odd', 'z/none', 'z/odd-override']) assert.equal(one(id).price, null, id)
+  assert.deepEqual(['z/auto', 'z/auto-at-night', 'z/odd', 'z/none', 'z/plain'].map((id) => one(id).varies), [true, true, undefined, undefined, undefined], 'and it says which of them have none on purpose')
   for (const v of BAD_LISTS) assert.deepEqual(fromOpenRouter(v), [])
 })
 

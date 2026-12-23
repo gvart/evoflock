@@ -108,6 +108,17 @@ test('an entry keeps its id whatever is changed, and no other one gets it after 
   }
 })
 
+test('a model with no fixed price cannot be saved with money, only with a limit in hours', async () => {
+  const w = mindWorld()
+  w.listed.now = [{ id: 'z/auto', contextWindow: null, price: null, varies: true }]
+  for (const over of [{ modelId: 'z/auto' }, { deepId: 'z/auto', money: { price: PRICE, deepPrice: PRICE, day: 2, week: 10 } }]) {
+    const r = await w.addPaid(over)
+    assert.equal(r.status, 400); assert.match(r.error!, /no fixed price/)
+  }
+  const { model: m } = await w.addPaid({ modelId: 'z/auto', money: null })
+  assert.match((await w.s.handle({ do: 'model-change', id: m!.id, set: { money: { price: PRICE, day: 2, week: 10 } } })).error!, /no fixed price/)
+})
+
 test('another model needs its own price; what was the old one\'s is dropped', async () => {
   const w = mindWorld()
   const { model: m } = await w.addPaid({ deepId: 'z/deep', contextWindow: 70_000, money: { price: PRICE, deepPrice: PRICE, day: 5, week: 10 } })
@@ -298,6 +309,7 @@ test('wake-now with no money left is 409 and writes no file; with the relay away
       ['both', { ...none, day: 1.9, week: 9.9 }, week],
       ['its share', { ...none, day: 1.2, week: 1.2, creatures: { 1: { day: 1.2, week: 1.2 } } }, day],
       ['the share of the week', { ...none, day: 0, week: 4.8, creatures: { 1: { day: 0, week: 4.8 } } }, week],
+      ['its share, while another one\'s call is open', { ...none, day: 1.5, week: 1.5, open: 1, creatures: { 1: { day: 1.2, week: 1.2 } } }, day],
       ['another one\'s share', { ...none, day: 1.2, week: 1.2, creatures: { 2: { day: 1.2, week: 1.2 } } }, null],
       ['only open calls are in the way', { ...none, day: 1.9, week: 1.9, open: 1 }, null],
       ['held for a last wake later this week', { ...none, day: 1.5, week: 1.5, held: 0.4 }, null],

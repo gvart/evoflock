@@ -162,8 +162,8 @@ export function makeSteward(o: StewardOptions) {
     const { opening } = sizesOf(m)
     for (const [k, held, word] of [['week', true, 'for this week'], ['day', heldToday, 'for today']] as const) {
       // an open call may cost far less than was set aside for it: it is no reason to say that the money is gone
-      const left = [nanoLimit(m.money[k]) - nano(all[k]) - (held ? nano(all.held) : 0), ...(share[k] === null ? [] : [nanoLimit(share[k]) - nano(own[k])])]
-      if (Math.min(...left) + nano(all.open) < opening) return `The money ${word} is used up.`
+      const left = [nanoLimit(m.money[k]) - nano(all[k]) - (held ? nano(all.held) : 0) + nano(all.open), ...(share[k] === null ? [] : [nanoLimit(share[k]) - nano(own[k])])]
+      if (Math.min(...left) < opening) return `The money ${word} is used up.`
     }
     return null
   }

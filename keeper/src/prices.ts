@@ -3,8 +3,9 @@ import { join } from 'node:path'
 import { cleanPrice } from './models.ts'
 import type { Price, Rate } from './money.ts'
 
-/** Price lists that fill in the form. None is trusted alone: a person confirms each price, and in doubt the higher counts. */
-export type Listed = { id: string; contextWindow: number | null; price: Price | null; thinks?: boolean }
+/** Price lists that fill in the form. None is trusted alone: a person confirms each price, and in doubt the higher counts.
+ *  `varies`: the list says that it has no fixed price. */
+export type Listed = { id: string; contextWindow: number | null; price: Price | null; thinks?: boolean; varies?: true }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const tokens = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : null)
@@ -40,12 +41,19 @@ function openRouterPrice(v: unknown): Price | null {
   return all.includes(null) ? null : all.reduce(higher)
 }
 
+/** -1 stands for a price that is known only after the call. */
+const varies = (v: unknown): boolean => isObj(v) && [v, ...(Array.isArray(v.overrides) ? v.overrides.filter(isObj) : [])].some((p) => Object.values(p).some((x) => typeof x === 'string' && Number(x) < 0))
+
 export function fromOpenRouter(body: unknown): Listed[] {
   const list = isObj(body) && Array.isArray(body.data) ? body.data.filter(isObj) : []
-  return list.flatMap((m) => (typeof m.id === 'string' && m.id ? [{
-    id: m.id, contextWindow: tokens(m.context_length), price: openRouterPrice(m.pricing),
-    ...(Array.isArray(m.supported_parameters) ? { thinks: m.supported_parameters.includes('reasoning') } : {}),
-  }] : []))
+  return list.flatMap((m) => {
+    if (typeof m.id !== 'string' || !m.id) return []
+    const price = openRouterPrice(m.pricing)
+    return [{
+      id: m.id, contextWindow: tokens(m.context_length), price,
+      ...(Array.isArray(m.supported_parameters) ? { thinks: m.supported_parameters.includes('reasoning') } : {}), ...(!price && varies(m.pricing) ? { varies: true as const } : {}),
+    }]
+  })
 }
 
 function installedPrice(v: unknown): Price | null {
