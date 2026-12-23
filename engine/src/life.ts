@@ -138,7 +138,6 @@ export class Life {
   private started: EngineStart;
   private mind: Mind | null; // chosen by tick when nothing runs, so it holds until a wake or sleep has ended
   private mindProblem: string | null = null;
-  private silent: number | null = null; // the last wake that ended by itself, or by its time, without having happened
 
   constructor(d: LifeDeps) {
     this.d = d;
@@ -267,9 +266,9 @@ export class Life {
     let reason: string | null = null;
     if (!last) reason = "birth";
     else if (wakeNow) reason = "wake-now";
-    // unread messages wake it early, wherever they came from, unless it lives on its own. After a wake that
-    // failed they wait their turn, or one that cannot be read would start wake after wake.
-    else if (brain.unread().length > 0 && !livesAlone(c.dataDir) && (!(last.kind === "wake" && last.status === "error") && last.id !== this.silent || now >= this.nextAt(last, c))) reason = "message";
+    // unread messages wake it early, wherever they came from, unless it lives on its own. After a wake in
+    // which the model said nothing they wait their turn, or one that cannot be read would start wake after wake.
+    else if (brain.unread().length > 0 && !livesAlone(c.dataDir) && (brain.state("silentWake") !== String(last.id) || now >= this.nextAt(last, c))) reason = "message";
     else if (called) reason = `someone in the room said your name (${called})`;
     else if (now >= this.nextAt(last, c)) {
       reason = last.status === "interrupted" ? "recovery" : "alarm";
@@ -664,6 +663,9 @@ export class Life {
       return;
     }
     try {
+      const { brain } = this.d;
+      // kept first, so it also holds when closing the wake fails
+      if (!r.spoke && end.costUsd <= 0 && !brain.wakeById(r.id)?.note) brain.setState("silentWake", String(r.id));
       this.finish(r, end, readings);
     } catch (e) {
       this.d.journal.write("wake-error", r.id, { error: e instanceof Error ? e.message : String(e) });
@@ -726,7 +728,6 @@ export class Life {
     const asked = brain.state("restartAsked");
     if (asked) brain.setState("restartAsked", "");
     if (status === "rested" || end.costUsd > 0 || r.spoke) this.happened(r);
-    else if (!r.why || r.why === "limit") this.silent = r.id;
     brain.setState("ownCostUsd", String(brain.costSince(now - WEEK)));
     this.face(this.cantThink ? "cant-think" : "asleep", "");
     this.d.onWakeEnd?.(w);

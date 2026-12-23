@@ -2112,3 +2112,58 @@ test("time limit: a wake is told no more time than today's minutes allow; wake-n
   assert.match(d.s.requests[1]!.prompt, /You can stay up 15 min/);
   await d.s.life.stop();
 });
+
+test("a wake that spoke, chose a long rest and then failed does not hold up a new message, also after a restart", async () => {
+  for (const restart of [false, true]) {
+    const h: { s?: S } = {};
+    const s = (h.s = setup([(r) => [...(rests(h.s!.brain, h.s!.clock, 24 * 60)(r) as ModelEvent[]), ...DOWN], () => [{ type: "text", text: "I read it" }]]));
+    await s.step();
+    const w = s.brain.lastWakes(1)[0]!;
+    assert.equal(w.status, "error");
+    assert.equal(w.nextWakeAt, START + 24 * HOUR);
+    s.clock.advance(MIN);
+    s.inbox("1.json", JSON.stringify({ text: "are you there?" }));
+    const life = restart ? s.newLife() : s.life;
+    if (restart) life.recover();
+    await life.tick();
+    await life.settled();
+    assert.equal(s.requests.length, 2);
+    assert.equal(s.brain.lastWakes(1)[0]!.reason, "message");
+    assert.deepEqual(s.brain.unread(), []);
+  }
+});
+
+for (const [name, silent] of [["failed", DOWN], ["ended without a word", []]] as const) {
+  test(`a message waits out the usual time after a wake that ${name}, across restarts, and is given once in the wake that works`, async () => {
+    let up = false;
+    const h: { s?: S } = {};
+    const s = (h.s = setup([(r) => (up ? rests(h.s!.brain, h.s!.clock, 600)(r) : [...silent])]));
+    lived(s);
+    s.inbox("1.json", JSON.stringify({ text: "are you there?" }));
+    await s.step();
+    const next = s.brain.lastWakes(1)[0]!.nextWakeAt!;
+    let life = s.life;
+    const go = async (ms: number, every: number) => {
+      for (let t = 0; t < ms; t += every) {
+        s.clock.advance(every);
+        await life.tick();
+        await life.settled();
+      }
+    };
+    for (let i = 0; i < 3; i++) {
+      life = s.newLife();
+      life.recover();
+      await go(20_000, 1000);
+    }
+    assert.equal(s.requests.length, 1, "no wake for each start or second");
+    up = true;
+    await go(next - s.clock.now() - MIN, MIN);
+    assert.equal(s.requests.length, 1);
+    await go(2 * MIN, MIN);
+    assert.equal(s.requests.length, 2);
+    await go(11 * HOUR, MIN);
+    assert.ok(s.requests.length > 2);
+    assert.deepEqual(givenIn(s, "are you there?"), [0, 1]);
+    assert.equal(ofType(s, "message-read").length, 1);
+  });
+}
