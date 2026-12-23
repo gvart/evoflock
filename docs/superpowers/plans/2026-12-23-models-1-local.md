@@ -57,14 +57,13 @@ The rest of the plan rests on this. Its product is recorded output and a short f
 - Produces: `startFakeOpenai(script: Reply[]): Promise<{ url: string; requests: unknown[]; close(): Promise<void> }>` with `Reply = { text?: string; tool?: { name: string; args: object }; status?: number; hangMs?: number }`. It serves `POST /v1/chat/completions` as a stream with a final usage chunk, and `GET /v1/models`.
 - Produces: fixtures `text`, `thinking`, `builtin-tools` (bash, write, edit, read), `mcp-tool`, `error-401`, `error-429`, `error-refused`, `aborted`.
 
-- [ ] **Step 1:** Install Pi 1.11.0 into a scratch folder outside the repo, and write the fake server.
-- [ ] **Step 2:** Run real Pi in JSON mode against the fake with an isolated agent dir, a custom `openai-completions` provider, our system prompt, and `selftools.ts` as a server with `exposure: "direct"`. Save its output as the fixtures.
-- [ ] **Step 3:** From `requests`, answer each question in the notes with the evidence and exact flags: Is our system prompt the only one? Are our tools declared directly? Does a run without tools declare none? Does an extension's `tool_result` change reach the model? Is anything read from the working folder (`AGENTS.md`, `.pi/`)? Does Pi contact any other address? Does it retry on 401, 402 and 429? Does the stream carry usage?
-- [ ] **Step 4:** Repeat one wake with a tool call against real Ollama on this Mac with a tool-capable model. Ask the lead before downloading a model.
-- [ ] **Step 5:** For Part 2, record which message format Pi uses for OpenAI, Gemini and OpenRouter, whether each accepts a `baseUrl`, and whether Claude Code with an API key sends every call to `ANTHROPIC_BASE_URL`. Use fake servers and dummy keys only.
-- [ ] **Step 6:** Commit: `test(engine): record what pi 1.11.0 sends and prints`
+The lead already measured the main questions; see `docs/superpowers/notes/pi-1.11.0.md` for the exact flags and config. What is left is turning that into fixtures.
 
-**Stop and tell the lead** if our tools cannot be declared directly, the system prompt cannot be replaced, or the extension cannot add text. The plan changes then.
+- [ ] **Step 1:** Install Pi 1.11.0 into a scratch folder outside the repo, and write the fake server.
+- [ ] **Step 2:** Run real Pi against the fake with the flags and config in the notes. Save its output as the fixtures, with home folders and user names replaced by `/home/creature`.
+- [ ] **Step 3:** Find out what is still running after Pi gets SIGTERM during `bash` with `sleep 40`, and what it takes to leave nothing. Add it to the notes.
+- [ ] **Step 4:** For Part 2, record which message format Pi uses for its built-in OpenAI and Gemini providers, whether each accepts a `baseUrl`, and whether Claude Code with an API key sends every call to `ANTHROPIC_BASE_URL`. Use fake servers and dummy keys only.
+- [ ] **Step 5:** Commit: `test(engine): record what pi 1.11.0 sends and prints`
 
 ### Task 2: The Pi adapter
 
@@ -88,7 +87,7 @@ test("built-in tools take Claude Code's names and inputs", () => {
   assert.equal(typeof calls[2].input.new_string, "string");
 });
 test("a run always ends with exactly one end event");               // every fixture
-test("401 is auth, 429 is limit, a refused connection is error");
+test("401 is auth, 402 and 429 are limit, a refused connection is error, though Pi exits with 0");
 test("abort ends as aborted, and no child process is left");
 test("a sleep declares no tools");                                   // fake server's requests
 test("the token is not in the child's arguments");
