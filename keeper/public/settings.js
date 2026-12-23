@@ -777,7 +777,10 @@ async function loadAccounts() {
     const rm = el('button', 'link-btn', 'Remove')
     rm.type = 'button'
     rm.setAttribute('aria-label', `Remove ${a.service} ${a.username}`)
-    const cell = el('td'); cell.append(a.central ? changedIn() : rm)
+    const cell = el('td')
+    // removing goes by the name: its own entry beside a given one would take that along
+    if (a.central) cell.append(changedIn())
+    else if (!list.some((b) => b.central && b.service === a.service && b.username === a.username)) cell.append(rm)
     rm.addEventListener('click', () => {
       const keep = el('button', 'btn btn-s', 'Keep it'); keep.type = 'button'
       const yes = el('button', 'btn btn-s btn-dan', 'Remove it'); yes.type = 'button'

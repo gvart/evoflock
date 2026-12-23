@@ -18,11 +18,18 @@ const KINDS = [
 ]
 /** So many of one creature are sent. */
 const OWN_MAX = 50
+const AWAY = 'The accounts can’t be read right now.'
 const FOR_IT = 'Use an account made for creatures, never your own.'
 const FORGETS = 'A creature does not forget a password it has seen. Change the password at the service too.'
 
 const msg = (t, bad = false) => { $('sa-msg').textContent = t; $('sa-msg').classList.toggle('is-err', bad) }
-const failed = (r) => `${sentence(r.error ?? noAnswer)}${r.who?.length ? ` This is about ${list(r.who.map(userName))}.` : ''}`
+const about = (r) => (r.who?.length ? ` This is about ${list(r.who.map(userName))}.` : '')
+const failed = (r) => `${sentence(r.error ?? noAnswer)}${about(r)}`
+/** Reads the list again and then says what was done. That it could not be read stays said. */
+async function after(text, bad = false) {
+  const read = await showAccounts()
+  msg(read ? text : `${text} ${AWAY}`, bad || !read)
+}
 const titled = (a) => `${a.service} ${a.username}`
 
 export function initAccounts() {
@@ -39,7 +46,7 @@ const back = (name) => ([...$('sp-shared').querySelectorAll('[aria-label]')].fin
 export async function showAccounts() {
   close(); msg('')
   let d
-  try { d = await getJson(AT) } catch { msg('The accounts can’t be read right now.', true); return }
+  try { d = await getJson(AT) } catch { msg(AWAY, true); return false }
   $('sa-empty').hidden = d.accounts.length > 0
   $('sa-list').replaceChildren(...d.accounts.map((a) => row(a, d.creatures)))
   $('sa-own-empty').hidden = d.own.length > 0
@@ -51,6 +58,7 @@ export async function showAccounts() {
     if (a.note) li.append(el('small', 't2', a.note))
     return li
   }))
+  return true
 }
 
 function row(a, creatures) {
@@ -84,20 +92,21 @@ function check(text, on, off) {
 /** Ticked is whom it was given to. What its own file says is in words. */
 function box(a, c) {
   const name = userName(c), has = a.who.find((w) => w.id === c.id)
-  const word = c.unreadable ? 'its list of accounts can’t be read, so nothing is written to it'
+  const word = c.unreadable ? `its list of accounts can’t be read, so nothing is written to it${has ? '. Untick this to take the account back all the same' : ''}`
     : has?.missing ? 'its file has it no more. Untick and tick this to write it again'
     : has?.differs ? 'what is in its file is not the same as here. Untick and tick this to write it again'
-    : a.others.some((o) => o.id === c.id) ? 'has an entry of this name that you did not give. Ticking this replaces it' : ''
-  const [l, i] = check(name + (word && `: ${word}`), !!has, !!c.unreadable)
+    : a.others.some((o) => o.id === c.id) ? 'has an entry of this name that is not from this list. Ticking this replaces it' : ''
+  const [l, i] = check(name + (word && `: ${word}`), !!has, !!c.unreadable && !has)
   i.setAttribute('aria-label', `${name} may use ${titled(a)}`)
   i.addEventListener('change', async () => {
     const give = i.checked
-    for (const x of $('sp-shared').querySelectorAll('input, button')) x.disabled = true
+    const all = [...$('sp-shared').querySelectorAll('input:enabled, button:enabled')]
+    for (const x of all) x.disabled = true
     msg('')
     const r = await send('PUT', `${AT}/${a.id}/creatures/${c.id}`, { give })
-    await showAccounts()
-    $('sa-add').disabled = false
-    msg(!r.ok ? `Not changed for ${name}: ${failed(r)}` : give ? `${name} has ${titled(a)} from its next wake.` : `${titled(a)} is taken back from ${name}. ${FORGETS}`, !r.ok)
+    if (!r.ok) i.checked = !give
+    await after(!r.ok ? `Not changed for ${name}: ${failed(r)}` : r.note ? `${name}: ${r.note}` : give ? `${name} has ${titled(a)} from its next wake.` : `${titled(a)} is taken back from ${name}. ${FORGETS}`, !r.ok || !!r.note)
+    for (const x of all) x.disabled = false
     back(`${name} may use ${titled(a)}`)
   })
   return l
@@ -139,8 +148,7 @@ function form(a) {
     const r = await send(a ? 'PATCH' : 'POST', a ? `${AT}/${a.id}` : AT, changed)
     ok.disabled = false
     if (!r.ok) return fail(failed(r))
-    await showAccounts()
-    msg(a ? `Saved. ${a.who.length ? `${list(a.who.map(userName))} ${a.who.length === 1 ? 'has' : 'have'} it as it is now.` : ''}` : `${titled(set)} is saved. It is given to nobody yet: tick who may use it.`)
+    await after(a ? `Saved. ${a.who.length ? `${list(a.who.map(userName))} ${a.who.length === 1 ? 'has' : 'have'} it as it is now.` : ''}` : `${titled(set)} is saved. It is given to nobody yet: tick who may use it.`)
     back(`Edit ${titled(set)}`)
   })
   open(f)
@@ -154,8 +162,8 @@ function remove(a, creatures) {
   const who = list(a.who.map(userName))
   const closed = a.who.filter((w) => creatures.some((c) => c.id === w.id && c.unreadable)).map(userName)
   q.append(el('h3', '', `Remove ${titled(a)}?`), el('p', '', a.who.length ? `It is taken from ${who} first. ${FORGETS}` : 'It is given to nobody. The account itself stays at the service.'))
-  if (closed.length) q.append(el('p', '', `The accounts of ${list(closed)} can’t be read now. Until they can, this one stays in the list.`))
-  if (a.others.length) q.append(el('p', '', `${list(a.others.map(userName))} ${a.others.length === 1 ? 'has' : 'have'} an entry of this name that you did not give. It stays.`))
+  if (closed.length) q.append(el('p', '', `The accounts of ${list(closed)} can’t be read now, so it can’t be taken out there. Change the password at the service.`))
+  if (a.others.length) q.append(el('p', '', `${list(a.others.map(userName))} ${a.others.length === 1 ? 'has' : 'have'} an entry of this name that is not from this list. It stays.`))
   const bad = el('p', 'form-error'); bad.setAttribute('role', 'alert'); bad.hidden = true
   const acts = el('div', 'row-actions')
   const go = btn('btn btn-dan', 'Remove it', async () => {
@@ -163,8 +171,7 @@ function remove(a, creatures) {
     const r = await send('DELETE', `${AT}/${a.id}`)
     go.disabled = false
     if (!r.ok) { bad.textContent = failed(r); bad.hidden = false; return }
-    await showAccounts()
-    msg(`${titled(a)} is removed.`)
+    await after(r.note ? `${titled(a)}${r.note.replace(/^It/, '')}${about(r)}` : `${titled(a)} is removed.`, !!r.note)
     $('sa-add').focus()
   })
   const keep = btn('btn', 'Keep it', async () => { await showAccounts(); back(`Remove ${titled(a)}`) })

@@ -103,17 +103,16 @@ for (const [size, viewport] of [['1440', { width: 1440, height: 900 }], ['375', 
         await expect(box(page, 'Moss', now)).not.toBeChecked()
         expect(w.read(2)).toHaveLength(1)
 
-        // one that cannot be written keeps it, and is named
+        // one that cannot be written is named, and it is removed all the same
         await box(page, 'Moss', now).click()
         await expect(box(page, 'Moss', now)).toBeChecked()
         chmodSync(w.homes.get(2)!, 0o500)
         await button(page, `Remove ${now}`).click()
         await expect(page.locator('#sa-new')).toContainText('It is taken from Moss first')
         await button(page, 'Remove it').click()
-        await expect(page.locator('#sa-new [role="alert"]')).toContainText('This is about Moss.')
+        await expect(page.locator('#sa-msg')).toHaveText(`${now} is removed, but not every file could be cleaned: change the password at the service. This is about Moss.`)
         chmodSync(w.homes.get(2)!, 0o700)
         expect(await page.evaluate(() => document.documentElement.outerHTML + location.href + JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain('SENTINEL')
-        await button(page, 'Remove it').click()
         await expect(page.locator('#sa-empty')).toBeVisible()
 
         // a file that is no list
@@ -139,16 +138,16 @@ for (const [size, viewport] of [['1440', { width: 1440, height: 900 }], ['375', 
       const w = accountsWorld(), { x, two } = await w.web()
       try {
         const long = 'w'.repeat(120), name = `Mail ${long}`
-        const id = await w.add({ service: 'Mail', username: long, secret: SECRET })
+        await w.add({ service: 'Mail', username: long, secret: SECRET })
         w.write(2, [{ service: 'Mail', username: long, secret: 'x', by: 'maker' }, { service: 'Forum', username: '\u202eedam', secret: 'x', by: 'self' }])
         await open(page, x.base, 'settings/shared')
         await expect(box(page, 'Moss', name)).not.toBeChecked()
-        await expect(page.locator('#sa-list')).toContainText('Moss: has an entry of this name that you did not give')
+        await expect(page.locator('#sa-list')).toContainText('Moss: has an entry of this name that is not from this list')
         await expect(page.locator('#sa-own li').first().locator('b')).toHaveText('Moss')
         await expect(page.locator('#sa-own bdi')).toHaveText('\u202eedam')
         await fits(page)
         await button(page, `Remove ${name}`).click()
-        await expect(page.locator('#sa-new')).toContainText('Moss has an entry of this name that you did not give. It stays.')
+        await expect(page.locator('#sa-new')).toContainText('Moss has an entry of this name that is not from this list. It stays.')
         await fits(page)
         await button(page, 'Keep it').click()
 
@@ -179,14 +178,34 @@ for (const [size, viewport] of [['1440', { width: 1440, height: 900 }], ['375', 
         expect((await sent).postDataJSON()).toEqual({ secret: SECRET })
         await expect(page.locator('#sa-msg')).toHaveText('Saved. Moss has it as it is now.')
 
+        // the list does not answer after a tick: that is said, and the page can still be used
+        await page.route('**/api/shared-accounts', (r) => r.abort())
+        await box(page, 'Wren', name).click()
+        await expect(page.locator('#sa-msg')).toContainText('The accounts can’t be read right now.')
+        for (const b of ['Add an account', `Edit ${name}`, `Remove ${name}`]) await expect(button(page, b)).toBeEnabled()
+        await expect(box(page, 'Moss', name)).toBeEnabled()
+        await page.unroute('**/api/shared-accounts')
+
+        // its own entry beside the given one cannot be removed alone, so it is not offered
+        w.write(2, [{ service: 'Mail', username: long, secret: 'x', by: 'self' }, ...w.read(2)])
+        await page.evaluate(() => { location.hash = '#/c/2/settings/accounts' })
+        await expect(page.locator('#acc-rows tr')).toHaveCount(3)
+        await expect(page.locator('#acc-rows').getByRole('button')).toHaveText(['Remove']) // that of Forum
+        await expect(page.locator('#acc-rows').getByRole('button')).toHaveAccessibleName(/^Remove Forum/)
+        await page.evaluate(() => { location.hash = '#/settings/shared' })
+
         w.write(2, 'no list')
         await page.reload()
         await expect(box(page, 'Moss', name)).toBeChecked()
         await button(page, `Remove ${name}`).click()
         await expect(page.locator('#sa-new')).toContainText('The accounts of Moss can’t be read now')
-        await button(page, 'Remove it').click()
-        await expect(page.locator('#sa-new [role="alert"]')).toContainText('This is about Moss.')
-        expect(w.saved().map((a: { id: string }) => a.id)).toEqual([id])
+        await fits(page)
+        await button(page, 'Keep it').click()
+        await box(page, 'Moss', name).click()
+        await expect(page.locator('#sa-msg')).toHaveText('Moss: It is no longer given, but its file could not be cleaned: change the password at the service.')
+        await expect(box(page, 'Moss', name)).not.toBeChecked()
+        await expect(box(page, 'Moss', name)).toBeDisabled()
+        expect(w.saved()[0].given).toEqual([{ creature: 1, life: 1 }])
         await fits(page)
       } finally { await x.close(); two.close() }
     })
