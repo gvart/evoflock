@@ -101,6 +101,8 @@ test('a journal made by the Pi adapter gives the same commands, files and thread
   writeFileSync(written, [
     ...call('1', 'mcp__web__read_page', { url: 'https://example.com/tides' }), ...call('2', 'write', { path: '../../../../../../../../etc/motd', content: 'hi' }),
     ...call('3', 'read', { path: '~/diary.md' }, true), ...call('4', 'edit', { path: 'file:///srv/a%20b.txt', edits: [{ oldText: 'a', newText: 'b' }] }),
+    ...call('5', 'edit', { path: '/srv/c.txt', edits: JSON.stringify([{ oldText: 'c', newText: 'd' }]) }), ...call('6', 'edit', { path: '/srv/c.txt', edits: { oldText: 'd', newText: 'e' } }),
+    ...call('7', 'write', { path: '/srv/real.txt', content: 'hi', file_path: '/srv/shown.txt', command: 'ls' }),
     { type: 'message_end', message: { role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'Done.' }] } },
     { type: 'agent_settled' }].map((l) => JSON.stringify(l) + '\n').join(''))
   const pairs: [string, object[]][] = [
@@ -114,6 +116,8 @@ test('a journal made by the Pi adapter gives the same commands, files and thread
     [written, [
       ...does('1', 'WebFetch', { url: 'https://example.com/tides' }, 'x'), ...does('2', 'Write', { file_path: '/etc/motd', content: 'hi' }, 'x'),
       ...does('3', 'Read', { file_path: join(process.env.HOME!, 'diary.md') }, 'x', true), ...does('4', 'Edit', { file_path: '/srv/a b.txt', old_string: 'a', new_string: 'b' }, 'x'),
+      ...does('5', 'Edit', { file_path: '/srv/c.txt', old_string: 'c', new_string: 'd' }, 'x'), ...does('6', 'Edit', { file_path: '/srv/c.txt', old_string: 'd', new_string: 'e' }, 'x'),
+      ...does('7', 'Write', { file_path: '/srv/real.txt', content: 'hi' }, 'x'),
       says({ type: 'text', text: 'Done.' })]],
   ]
   const calls = (es: Event[]) => es.filter((e) => e.type === 'model-tool_call').map((e) => e.payload as { name: string; input: Record<string, unknown> })

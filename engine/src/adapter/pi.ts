@@ -25,17 +25,34 @@ function wholePath(p: unknown, cwd: string): unknown {
   }
 }
 
-// the built-in tools take Claude Code's names and inputs, so a wake reads the same whatever it thinks with
+const only = (args: Record<string, unknown>, ...keys: string[]) => Object.fromEntries(keys.filter((k) => k in args).map((k) => [k, args[k]]));
+
+// the forms Pi takes an edit in: a list, a list or one edit as JSON text, one edit, and the texts beside it
+function editsOf(args: Record<string, unknown>): { oldText: unknown; newText: unknown }[] | null {
+  let edits = args.edits;
+  if (typeof edits === "string") {
+    try {
+      edits = JSON.parse(edits);
+    } catch {}
+  }
+  const list: unknown[] = Array.isArray(edits) ? [...edits] : isObj(edits) ? [edits] : [];
+  if (typeof args.oldText === "string" && typeof args.newText === "string") list.push({ oldText: args.oldText, newText: args.newText });
+  const text = (v: unknown) => v !== undefined && (v === null || typeof v !== "object"); // Pi makes a text of a number too
+  return list.length > 0 && list.every((e) => isObj(e) && text(e.oldText) && text(e.newText)) ? (list as { oldText: unknown; newText: unknown }[]) : null;
+}
+
+// the built-in tools take Claude Code's names and inputs, so a wake reads the same whatever it thinks with.
+// Only the tool's own inputs are told: Pi ignores any other, and one named file_path would pass for the file it used.
 function toolCall(name: string, args: unknown, cwd: string): { name: string; input: unknown } {
   if (!isObj(args)) return { name, input: args };
-  if (name === "bash") return { name: "Bash", input: args };
-  const { path: written, ...rest } = args;
-  const file_path = wholePath(written, cwd);
-  if (name === "read") return { name: "Read", input: { file_path, ...rest } };
-  if (name === "write") return { name: "Write", input: { file_path, ...rest } };
+  if (name === "bash") return { name: "Bash", input: only(args, "command", "timeout") };
+  const file_path = wholePath(args.path, cwd);
+  if (name === "read") return { name: "Read", input: { file_path, ...only(args, "offset", "limit") } };
+  if (name === "write") return { name: "Write", input: { file_path, ...only(args, "content") } };
   if (name === "edit") {
-    const edits: any[] = Array.isArray(args.edits) ? args.edits : [args];
-    const joined = (key: string) => edits.map((e) => String(e?.[key] ?? "")).join("\n\n");
+    const edits = editsOf(args);
+    if (!edits) return { name: "Edit", input: { file_path, ...only(args, "edits", "oldText", "newText") } };
+    const joined = (key: "oldText" | "newText") => edits.map((e) => String(e[key])).join("\n\n");
     return { name: "Edit", input: { file_path, old_string: joined("oldText"), new_string: joined("newText") } };
   }
   return { name, input: args };

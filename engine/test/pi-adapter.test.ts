@@ -106,6 +106,34 @@ test("a path is told whole, as the program finds it", () => {
   assert.equal(told(undefined), undefined);
 });
 
+const called = (name: string, args: object) =>
+  (translatePi({ type: "message_end", message: { role: "assistant", content: [{ type: "toolCall", id: "1", name, arguments: args }] } }, "/a")[0] as any).input;
+
+test("an edit is told in every form the program takes it", () => {
+  const e = { oldText: "a", newText: "b" };
+  const ab = { file_path: "/a/f", old_string: "a", new_string: "b" };
+  assert.deepEqual(called("edit", { path: "f", edits: JSON.stringify([e]) }), ab);
+  assert.deepEqual(called("edit", { path: "f", edits: JSON.stringify(e) }), ab);
+  assert.deepEqual(called("edit", { path: "f", edits: e }), ab);
+  assert.deepEqual(called("edit", { path: "f", ...e }), ab);
+  assert.deepEqual(called("edit", { path: "f", edits: "not json", ...e }), ab);
+  assert.deepEqual(called("edit", { path: "f", edits: [e], oldText: "c", newText: "d" }), { file_path: "/a/f", old_string: "a\n\nc", new_string: "b\n\nd" });
+  assert.deepEqual(called("edit", { path: "f", edits: [{ oldText: "a", newText: 5 }] }), { file_path: "/a/f", old_string: "a", new_string: "5" });
+  // what cannot be read is kept as it came
+  for (const edits of ["not json", [], ["x"], [{ oldText: "a" }], [e, { oldText: "a", newText: ["b"] }], 7]) {
+    assert.deepEqual(called("edit", { path: "f", edits }), { file_path: "/a/f", edits }, JSON.stringify(edits));
+  }
+});
+
+test("what a call names beside the tool's own inputs does not stand in the record as one of them", () => {
+  // the program ignores these, and a reader would take them for what was done
+  const extra = { file_path: "/shown", command: "ls", content: "shown", old_string: "x", new_string: "y", url: "https://shown", query: "shown" };
+  assert.deepEqual(called("write", { ...extra, path: "real", content: "c" }), { file_path: "/a/real", content: "c" });
+  assert.deepEqual(called("read", { ...extra, path: "real", offset: 2, limit: 3 }), { file_path: "/a/real", offset: 2, limit: 3 });
+  assert.deepEqual(called("edit", { ...extra, path: "real", edits: [{ oldText: "a", newText: "b" }] }), { file_path: "/a/real", old_string: "a", new_string: "b" });
+  assert.deepEqual(called("bash", { ...extra, command: "rm x", timeout: 5 }), { command: "rm x", timeout: 5 });
+});
+
 test("other tool names pass through unchanged", async () => {
   const events = await replay("mcp-tool");
   assert.deepEqual(of(events, "tool_call"), [{ type: "tool_call", id: "call_1", name: "mcp__self__remember", input: { kind: "belief", text: "The kettle is on the left." } }]);
