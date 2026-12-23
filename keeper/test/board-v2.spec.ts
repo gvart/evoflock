@@ -1,7 +1,7 @@
 // Board v2 in the observatory: sort and filters kept in the address, nested threads with scores and voters, boards
 // and who belongs, unread dots, the nursery's Boards choice, Story's projects with a file browser, and the Limits layout.
 import { test, expect, type Page } from '@playwright/test'
-import { makeWorld, PASSWORD, type World } from './fixtures/seed.ts'
+import { makeWorld, PASSWORD, T0, type World } from './fixtures/seed.ts'
 import { society } from './fixtures/society-mock.ts'
 import { alive } from './fixtures/life-mock.ts'
 import { board } from './fixtures/board-mock.ts'
@@ -161,6 +161,35 @@ test('boards: change who belongs, make a board for chosen creatures, and give a 
     expect(v.access.at(-1)).toEqual({ creatureId: 2, boards: [] })
     expect(v.boards.every((b) => !b.members.includes(2))).toBe(true)
     await expect(page.locator('#sb-sum')).toContainText('Moss has no board')
+    expect(errors).toEqual([])
+  } finally { await w.close() }
+})
+
+test('boards: one a creature founded shows who, from where, open or not and how lively; a member is taken off, the board closed', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  const errors = errorsOf(page)
+  try {
+    const { v } = await three(page, { boards: [
+      { id: 1, name: 'commons', members: [1, 2], threads: 4, lastAt: T0 - 60_000 },
+      { id: 7, name: '<b>moths</b>', members: [1, 2], about: 'Drawing moths', open: false, founder: { creatureId: 2, name: 'Moss' }, circle: { id: 1, name: 'commons' }, threads: 1, lastAt: T0 - 60_000 },
+    ] })
+    await page.setViewportSize(WIDE)
+    await open(page, w, 'society/boards')
+    const [commons, moths] = [page.locator('[data-board="1"].sb-card'), page.locator('[data-board="7"].sb-card')]
+    await expect(moths.locator('h2')).toHaveText('<b>moths</b>')
+    await expect(moths).toContainText('Drawing moths')
+    await expect(moths.locator('.sb-facts')).toHaveText(/^Founded by Moss from commons · by invitation · 1 thread · last post today, \d\d:\d\d$/)
+    await expect(moths).toContainText('2 members')
+    await expect(moths.locator('input')).toHaveCount(2) // not the one who is not on commons
+    await expect(commons.getByRole('button')).toHaveCount(0)
+    await moths.locator('input[data-creature="1"]').uncheck()
+    await expect.poll(() => v.access.at(-1)).toEqual({ board: 7, creatureId: 1, on: false })
+    await expect(moths).toContainText('1 member')
+    await moths.getByRole('button', { name: 'Close board' }).click()
+    expect(v.access.some((a) => a.closed)).toBe(false)
+    await moths.getByRole('button', { name: 'for good?' }).click()
+    await expect.poll(() => v.access.at(-1)).toEqual({ closed: 7 })
+    await expect(moths).toHaveCount(0)
     expect(errors).toEqual([])
   } finally { await w.close() }
 })

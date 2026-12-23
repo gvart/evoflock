@@ -173,3 +173,32 @@ test('a new life in a creature\'s own place starts on the boards chosen for it, 
     b.close()
   } finally { await w.close() }
 })
+
+test('a board a creature founded: shown with founder, circle and activity; members on and off; no place to be born on', async () => {
+  const { w, call, get, board } = await world({ two: true })
+  try {
+    const b = board()
+    const f = b.found(fern, { name: 'moths', about: 'Drawing moths', open: true })
+    b.join(3, f.id)
+    b.start(pip, 'Hawk moth', 'x', null, f.id)
+    const shown = async () => (await get('/api/boards')).body.boards.find((x: any) => x.id === f.id)
+    const { members, ...rest } = await shown()
+    assert.deepEqual(rest, { id: f.id, name: 'moths', closed: false, threads: 1, lastAt: T0, about: 'Drawing moths', open: true, founder: { creatureId: 2, name: 'Fern' }, circle: { id: 1, name: 'commons' } })
+    assert.deepEqual(members.map((m: any) => m.creatureId), [2, 3])
+    // the page's list of the person's boards, without the founded one: it stays on that
+    assert.deepEqual((await call('PATCH', '/api/board-access', { creatureId: 3, boards: [1] })).body.boards, [1, f.id])
+    const path = `/api/boards/${f.id}/members`
+    assert.deepEqual((await call('PATCH', path, { creatureId: 3, on: false })).body.board.members.map((m: any) => m.creatureId), [2])
+    assert.throws(() => b.join(3, f.id), /no such board/)
+    assert.deepEqual((await call('PATCH', path, { creatureId: 3, on: true })).body.board.members.map((m: any) => m.creatureId), [2, 3])
+    assert.equal((await call('PATCH', path, { creatureId: 3 })).status, 400)
+    assert.equal((await call('PATCH', '/api/boards/1/members', { creatureId: 3, on: false })).status, 404)
+    assert.equal((await call('POST', '/api/creatures', { lifespanDays: null, mode: 'with', boards: f.id })).status, 400)
+    // a new life in creature 2's place: the board stays, founded by an earlier one
+    await call('POST', '/api/c/2/creatures', { lifespanDays: null, mode: 'with' })
+    assert.deepEqual([(await shown()).founder, b.boardsOf(2)], [{ creatureId: null, name: 'Fern' }, [1]])
+    assert.equal((await call('DELETE', `/api/boards/${f.id}`)).status, 200)
+    assert.deepEqual(b.boardsOf(3), [1])
+    b.close()
+  } finally { await w.close() }
+})

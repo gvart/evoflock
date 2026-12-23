@@ -395,9 +395,9 @@ function drawWild() {
 
 // ---- boards: who belongs where, a new board, and no board at all
 const nameOfC = (id) => creatureOf(id).name ?? 'a newcomer'
-function memberChips(members, onToggle, prefix) {
+function memberChips(members, onToggle, prefix, among = society()?.creatures ?? []) {
   const box = el('div', 'sb-chips')
-  for (const c of society()?.creatures ?? []) {
+  for (const c of among) {
     const lab = el('label', 'sb-chip')
     const inp = el('input')
     inp.type = 'checkbox'
@@ -419,6 +419,33 @@ async function setBoards(creatureId, ids) {
   drawBoards()
 }
 const toggle = (b, id, on) => setBoards(id, on ? [...new Set([...boardsOf(id).map((x) => x.id), b.id])] : boardsOf(id).map((x) => x.id).filter((x) => x !== b.id))
+/** One creature on or off a board that a creature founded; taken off, it cannot come back by itself. */
+async function setMember(b, creatureId, on) {
+  const res = await api(`/api/boards/${b.id}/members`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ creatureId, on }) })
+  $('sb-msg').textContent = res.ok ? '' : 'That change didn’t save.'
+  boards = await loadBoards()
+  drawBoards()
+}
+/** Asks once more, in the button's own place. */
+function closeButton(b) {
+  const btn = el('button', 'btn', 'Close board')
+  btn.type = 'button'
+  btn.addEventListener('click', async () => {
+    if (!btn.classList.contains('btn-dan')) { btn.classList.add('btn-dan'); btn.textContent = `Close ${b.name} for good?`; return }
+    const res = await api(`/api/boards/${b.id}`, { method: 'DELETE' })
+    $('sb-msg').textContent = res.ok ? `Closed ${b.name}. What was posted there stays.` : 'The board wasn’t closed.'
+    boards = await loadBoards()
+    drawBoards()
+  })
+  btn.addEventListener('blur', () => { btn.classList.remove('btn-dan'); btn.textContent = 'Close board' })
+  return btn
+}
+/** Who can be on a board: anyone, or for one that a creature founded those on the board it came from. */
+function canBelong(b) {
+  if (!b.circle) return undefined
+  const circle = boards.find((x) => x.id === b.circle.id)?.members ?? []
+  return (society()?.creatures ?? []).filter((c) => [...circle, ...b.members].some((m) => String(m) === String(c.id)))
+}
 function drawBoards() {
   const cs = society()?.creatures ?? []
   const none = cs.filter((c) => c.state !== 'dead' && !boardsOf(c.id).length)
@@ -428,7 +455,10 @@ function drawBoards() {
     card.dataset.board = String(b.id)
     const h = el('header', 'sb-ch')
     h.append(el('h2', 'sb-h', b.name), el('span', 'small t2', `${b.members.length} member${b.members.length === 1 ? '' : 's'}`))
-    card.append(h, memberChips(b.members, (id, on) => toggle(b, id, on), `sb-${b.id}`))
+    const facts = [`${b.threads ?? 0} thread${b.threads === 1 ? '' : 's'}`, b.lastAt ? `last post ${when(b.lastAt, nowT()).replace(/^[TY]/, (c) => c.toLowerCase())}` : 'nothing posted yet']
+    if (b.circle) facts.unshift(`Founded by ${b.founder?.name ?? 'a newcomer'} from ${b.circle.name}`, b.open ? 'open' : 'by invitation')
+    card.append(h, ...(b.about ? [el('p', 'sb-about', b.about)] : []), el('p', 'small t2 sb-facts', facts.join(' · ')), memberChips(b.members, (id, on) => (b.circle ? setMember(b, id, on) : toggle(b, id, on)), `sb-${b.id}`, canBelong(b)))
+    if (b.id !== 1) card.append(closeButton(b))
     return card
   }))
   $('sb-new-members').replaceChildren(...memberChips([], () => {}, 'sb-new').children)

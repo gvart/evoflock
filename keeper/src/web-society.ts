@@ -50,11 +50,16 @@ export function societyRoutes(c: SocietyContext) {
     const keyOf = (id: number) => String(fromBoard(id))
     const member = (id: number) => ({ creatureId: fromBoard(id), name: names.get(keyOf(id)) ?? null })
     const counts = new Map((b.db.prepare('SELECT board_id, count(*) AS n FROM threads GROUP BY board_id').all() as { board_id: number; n: number }[]).map((r) => [r.board_id, r.n]))
+    const last = new Map((b.db.prepare('SELECT t.board_id, max(p.at) AS at FROM posts p JOIN threads t ON t.id = p.thread_id GROUP BY t.board_id').all() as { board_id: number; at: number }[]).map((r) => [r.board_id, r.at]))
+    const all = b.boards()
     const unplaced = known.filter((k) => { try { return !placed.has(toBoard(k.creatureId)) } catch { return false } })
-    const boards = b.boards().map((x) => {
+    const boards = all.map((x) => {
       const ids = [...placed].filter(([, bs]) => bs.includes(x.id)).map(([id]) => id)
       const members = [...ids.map(member), ...(x.id === COMMONS ? unplaced.map((k) => ({ creatureId: k.creatureId, name: k.name })) : [])]
-      return { id: x.id, name: x.name, closed: x.closed, members, threads: counts.get(x.id) ?? 0 }
+      return { id: x.id, name: x.name, closed: x.closed, members, threads: counts.get(x.id) ?? 0, lastAt: last.get(x.id) ?? null, about: x.about, open: x.open,
+        // creature 0: an earlier life, whose place another has now
+        founder: x.founder && { creatureId: x.founder.creatureId === 0 ? null : fromBoard(x.founder.creatureId), name: names.get(keyOf(x.founder.creatureId)) ?? x.founder.name },
+        circle: x.circle === null ? null : { id: x.circle, name: all.find((y) => y.id === x.circle)?.name ?? null } }
     })
     const none = [...placed].filter(([, bs]) => bs.length === 0).map(([id]) => member(id))
     return { boards, none }
@@ -130,7 +135,7 @@ export function societyRoutes(c: SocietyContext) {
     if (v === undefined || v === 'commons') return [COMMONS]
     if (v === 'none') return []
     if (typeof v === 'number' && Number.isInteger(v)) {
-      const ok = with_((b) => { const x = b.boardInfo(v); return !!x && !x.closed })
+      const ok = with_((b) => { const x = b.boardInfo(v); return !!x && !x.closed && x.circle === null })
       if (!ok) throw new Bad('no such board')
       return [v]
     }
@@ -138,7 +143,7 @@ export function societyRoutes(c: SocietyContext) {
   }
   /** After a birth: it starts where it was put, with nothing to be told of. */
   function placeBorn(creatureId: CreatureKey, boards: number[]): void {
-    with_((b) => b.setBoards(toBoard(creatureId), boards))
+    with_((b) => b.born(toBoard(creatureId), boards))
   }
 
   async function route(req: IncomingMessage, res: ServerResponse, path: string, query: URLSearchParams): Promise<boolean> {
@@ -163,6 +168,15 @@ export function societyRoutes(c: SocietyContext) {
       if (bm && method === 'DELETE') {
         with_((x) => x.closeBoard(Number(bm[1])))
         c.json(res, 200, { ok: true })
+        return true
+      }
+      // one creature on or off a board that a creature founded
+      const mm = /^\/api\/boards\/(\d{1,9})\/members$/.exec(path)
+      if (mm && method === 'PATCH') {
+        const b = await body()
+        if (typeof b.on !== 'boolean') throw new Bad('on must be true or false')
+        const id = toBoard(b.creatureId)
+        c.json(res, 200, with_((x) => { x.setMember(Number(mm[1]), id, b.on as boolean); return { ok: true, board: boardOut(x, Number(mm[1])) } }))
         return true
       }
       if (method === 'PATCH' && path === '/api/board-access') {

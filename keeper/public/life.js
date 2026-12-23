@@ -270,7 +270,7 @@ export async function showNursery() {
   if (nu.step === 3) loadMinds()
   drawNursery()
   nu.lives = await allLives()
-  if (society()) { try { nu.boards = ((await getJson('/api/boards')).boards ?? []).filter((b) => !b.closed) } catch { nu.boards = [] } }
+  if (society()) { try { nu.boards = ((await getJson('/api/boards')).boards ?? []).filter((b) => !b.closed && !b.circle) } catch { nu.boards = [] } }
   drawNursery()
 }
 /** Called on each poll while the nursery shows: a birth that finished goes to Now. */

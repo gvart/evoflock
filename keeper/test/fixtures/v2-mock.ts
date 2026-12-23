@@ -6,7 +6,7 @@ import { png, unread as threadUnread } from './board-mock.ts'
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR
 
-export type Board = { id: number, name: string, members: (number | string)[] }
+export type Board = { id: number, name: string, members: (number | string)[], about?: string, open?: boolean, founder?: { creatureId: number | null, name: string | null }, circle?: { id: number, name: string }, threads?: number, lastAt?: number }
 export type V2Mock = { boards: Board[], names: Record<string, string | null>, unread: { society: number, talk: { total: number, byCreature: Record<string, number> } }, reads: any[], access: any[], created: any[] }
 
 /** A tiny valid WAV: a short sine, so the audio player has something to load. */
@@ -46,7 +46,7 @@ export async function v2(page: Page, m: Partial<V2Mock> = {}): Promise<V2Mock> {
     const all = Object.keys(st.names)
     const placed = new Set(st.boards.flatMap((b) => b.members.map(String)))
     return {
-      boards: st.boards.map((b) => ({ id: b.id, name: b.name, closed: false, threads: 0, members: b.members.map((id) => ({ creatureId: id, name: st.names[String(id)] ?? null })) })),
+      boards: st.boards.map((b) => ({ about: null, open: false, founder: null, circle: null, threads: 0, lastAt: null, ...b, closed: false, members: b.members.map((id) => ({ creatureId: id, name: st.names[String(id)] ?? null })) })),
       none: all.filter((id) => !placed.has(id)).map((id) => ({ creatureId: Number(id), name: st.names[id] ?? null })),
     }
   }
@@ -57,6 +57,16 @@ export async function v2(page: Page, m: Partial<V2Mock> = {}): Promise<V2Mock> {
     const b = { id: Math.max(...st.boards.map((x) => x.id)) + 1, name: body.name, members: body.members ?? [] }
     st.boards.push(b)
     return r.fulfill({ json: { ok: true, board: view().boards.find((x) => x.id === b.id) } })
+  })
+  await page.route(/\/api\/boards\/\d+(\/members)?$/, async (r) => {
+    const [, id, sub] = /boards\/(\d+)(\/members)?$/.exec(r.request().url())!
+    const b = st.boards.find((x) => x.id === Number(id))!
+    if (sub) {
+      const body = r.request().postDataJSON()
+      st.access.push({ board: b.id, ...body })
+      b.members = body.on ? [...b.members, body.creatureId] : b.members.filter((x) => x !== body.creatureId)
+    } else { st.access.push({ closed: b.id }); st.boards = st.boards.filter((x) => x !== b) }
+    return r.fulfill({ json: { ok: true } })
   })
   await page.route('**/api/board-access', async (r) => {
     const body = r.request().postDataJSON()
