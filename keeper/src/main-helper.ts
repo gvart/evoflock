@@ -1,9 +1,9 @@
 import { execFile, execFileSync, spawn } from 'node:child_process'
-import { accessSync, chownSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { accessSync, chownSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { note } from './note.ts'
 import { dirname, join } from 'node:path'
-import { startHelper, listBackups, type HelperEnv } from './helper.ts'
+import { startHelper, type HelperEnv } from './helper.ts'
 import { systemNow } from './clock.ts'
 import { resolveOwner } from './creature-fs.ts'
 import { ClaudeConnect, envVar, type LoginProc } from './claude-auth.ts'
@@ -200,11 +200,8 @@ const containerClaude = (id: number) => {
 }
 const steward = makeSteward({ roots, host: containers, one: env, clock: systemNow, claude: containerClaude, models: { dir: MODELS_DIR, relayPort: RELAY_PORT, test: probeHow } })
 
-const newest = listBackups(backupDir).at(-1)
-let age = Infinity
-try { if (newest) age = systemNow() - statSync(join(backupDir, newest)).mtimeMs } catch { /* treat as missing */ }
-if (age > DAY) steward.backupAll()
-setInterval(steward.backupAll, DAY)
+steward.backupAll(DAY)
+setInterval(() => steward.backupAll(), DAY)
 
 // The creature living before the life cycle came is life 1 (Wren, born 21 December 2026 16:37 Berlin), with setup done.
 // A failure here is reported, never fatal: Pause and backups must keep working.
@@ -215,8 +212,8 @@ try {
 // a birth cut off by a restart of this helper did not finish
 try { abandonBirth(lifeEnv) } catch (err) { console.error('birth state:', err) }
 steward.abandonBirths()
-// creature 1 reaches the board on this host, with its own token; it takes it at its next start
-try {
+// creature 1 reaches the board on this host, with its own token; it takes it at its next start. In a container there is none.
+if (process.env.BARE_HOST !== 'off') try {
   const env = readSecret(CREATURE_ENV)
   const next = boardEnv(env, `http://127.0.0.1:${BOARD_PORT}`, ensureToken(keeperData, 1))
   if (next !== env) { writeSecret(CREATURE_ENV, next); console.log('creature 1 was given the board') }

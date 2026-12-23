@@ -56,9 +56,15 @@ export class EventLog {
   constructor(path: string, now: Now = systemNow) {
     this.now = now
     this.db = new DatabaseSync(path)
+    this.db.exec('PRAGMA busy_timeout = 5000')
+    // the recorder and the web both open a new file at the first start; of two that make it a WAL one at once, SQLite sends one away without waiting
+    for (let tries = 1; ; tries++) {
+      try { this.db.exec('PRAGMA journal_mode = WAL'); break } catch (err) {
+        if ((err as { errcode?: number }).errcode !== 5 || tries >= 100) throw err
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
+      }
+    }
     this.db.exec(`
-      PRAGMA busy_timeout = 5000;
-      PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS events (
         seq INTEGER PRIMARY KEY, at INTEGER NOT NULL, wake_id INTEGER, source TEXT NOT NULL,
         type TEXT NOT NULL, payload TEXT NOT NULL, prev TEXT NOT NULL, hash TEXT NOT NULL);
@@ -68,16 +74,23 @@ export class EventLog {
         tail_len INTEGER NOT NULL DEFAULT 0, check_hash TEXT NOT NULL DEFAULT '');
       CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY CHECK (id = 1), seq INTEGER NOT NULL, hash TEXT NOT NULL);`)
     // forward-only upgrade of a Stage 2 database; existing rows stay v1 (payload_sha NULL)
-    const add = (table: string, col: string, ddl: string) => {
-      const cols = this.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
-      if (!cols.some((c) => c.name === col)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`)
+    const added = [
+      ['events', 'payload_sha', 'TEXT'],
+      ['events', 'trimmed', 'INTEGER NOT NULL DEFAULT 0'],
+      ['events', 'payload_bytes', 'INTEGER'],
+      ['events', 'recorded_at', 'INTEGER'],
+      ['positions', 'prefix_len', 'INTEGER NOT NULL DEFAULT 0'],
+      ['positions', 'prefix_hash', "TEXT NOT NULL DEFAULT ''"],
+    ] as const
+    const missing = () => added.filter(([table, col]) => !(this.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === col))
+    if (missing().length) {
+      // one adds them, the other waits and finds them there
+      this.db.exec('BEGIN IMMEDIATE')
+      try {
+        for (const [table, col, ddl] of missing()) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`)
+        this.db.exec('COMMIT')
+      } catch (err) { this.db.exec('ROLLBACK'); throw err }
     }
-    add('events', 'payload_sha', 'TEXT')
-    add('events', 'trimmed', 'INTEGER NOT NULL DEFAULT 0')
-    add('events', 'payload_bytes', 'INTEGER')
-    add('events', 'recorded_at', 'INTEGER')
-    add('positions', 'prefix_len', 'INTEGER NOT NULL DEFAULT 0')
-    add('positions', 'prefix_hash', "TEXT NOT NULL DEFAULT ''")
     this.db.exec('CREATE INDEX IF NOT EXISTS events_type_at ON events (type, at)') // Said vs did and alerts load by type and time
     const last = this.db.prepare('SELECT hash FROM events ORDER BY seq DESC LIMIT 1').get() as { hash: string } | undefined
     // the stored head wins, so deleting the newest event cannot be papered over by the next append

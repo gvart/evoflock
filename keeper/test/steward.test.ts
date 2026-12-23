@@ -1,6 +1,6 @@
 import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { containerWorld } from './fixtures/container.ts'
@@ -120,6 +120,26 @@ test('a birth whose place cannot be made says so without a path; the log has it'
   assert.equal((await w.s.handle(born)).error, 'no room for another creature', 'our own reason comes through')
 }))
 
+test('at a start, only a creature whose newest backup is a day old gets one, whoever the others are', async () => {
+  const w = world(), DAY = 86_400_000
+  await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with' })
+  await helper.lastBirth
+  const p = pathsOf(w.roots, 2)
+  const db = new DatabaseSync(join(p.data, 'brain.db')); db.exec('CREATE TABLE state (key TEXT)'); db.close()
+  const all = () => readdirSync(join(p.keeper, 'backups')).filter((f) => f.startsWith('brain-'))
+  // nobody lives in creature 1's place, as in a container: it has no backup, and that says nothing about creature 2
+  w.s.backupAll(DAY)
+  assert.equal(all().length, 1)
+  const made = (ago: number) => utimesSync(join(p.keeper, 'backups', all()[0]!), new Date(w.now.t - ago), new Date(w.now.t - ago))
+  w.now.t += 60_000
+  made(DAY - 60_000)
+  w.s.backupAll(DAY)
+  assert.equal(all().length, 1)
+  made(DAY + 60_000)
+  w.s.backupAll(DAY)
+  assert.equal(all().length, 2)
+})
+
 test('the daily backup: every creature with a brain; one nobody was born as is passed over in silence, a living one without a brain is named', async () => {
   const w = world()
   const said: string[] = []
@@ -130,7 +150,12 @@ test('the daily backup: every creature with a brain; one nobody was born as is p
     await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with' })
     await helper.lastBirth
     w.s.backupAll()
-    assert.deepEqual(said, ['creature 2 has no brain yet: nothing to back up'])
+    assert.deepEqual(said, ['creature 2 has no brain: nothing to back up'])
+    // who lives there is the keeper's to know: the creature can write its own life.json
+    rmSync(join(pathsOf(w.roots, 2).data, 'life.json'))
+    w.s.backupAll()
+    assert.equal(said.length, 2)
+    said.length = 1
     const db = new DatabaseSync(join(pathsOf(w.roots, 2).data, 'brain.db'))
     db.exec('CREATE TABLE state (key TEXT)'); db.close()
     w.s.backupAll()

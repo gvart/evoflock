@@ -1,11 +1,11 @@
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { failed, handle, handleClaude, inhabited, mindHost, type HelperEnv, type Result } from './helper.ts'
+import { failed, handle, handleClaude, inhabited, listBackups, mindHost, type HelperEnv, type Result } from './helper.ts'
 import { addCreature, pathsOf, readRegistry, removeCreature, type Roots } from './creatures.ts'
 import type { ContainerHost } from './container.ts'
 import type { ClaudeConnect } from './claude-auth.ts'
 import type { Owner } from './creature-fs.ts'
-import { abandonBirth, currentLife } from './lifecycle.ts'
+import { abandonBirth } from './lifecycle.ts'
 import { addModel, changeModel, checkGive, deleteModel, deliver, finish, forget, known, NO_PROGRAM, readSecret, Refused, sleeps, waits, writeSecret } from './minds.ts'
 import { CLAUDE, givenTo, keyOf, keyReader, readModels, saveModel, tempToken, type ModelEntry } from './models.ts'
 import { servedWindow } from './look.ts'
@@ -232,13 +232,18 @@ export function makeSteward(o: StewardOptions) {
         try { abandonBirth({ dataDir: h.dataDir, backupDir: h.backupDir, creatureHome: h.creatureHome, clock: h.clock, owner: h.owner!, ...h.life! }) } catch (err) { console.error(`birth state of creature ${c.id}:`, err) }
       }
     },
-    /** The daily backup of every creature. Without a brain there is nothing to save: worth a word only if somebody lives there. */
-    backupAll(): void {
+    /** The daily backup of every creature; with `age`, only of those whose newest one is older. Without a brain there is
+     *  nothing to save: worth a word only if somebody lives there. */
+    backupAll(age = 0): void {
       for (const id of ids()) {
         const h = envFor(id)!
         if (!existsSync(join(h.dataDir, 'brain.db'))) {
-          if (currentLife({ dataDir: h.dataDir, backupDir: h.backupDir, creatureHome: h.creatureHome, clock: h.clock, owner: h.owner!, ...h.life! })) console.error(`creature ${id} has no brain yet: nothing to back up`)
+          if (inhabited(h) !== false) console.error(`creature ${id} has no brain: nothing to back up`)
           continue
+        }
+        if (age > 0) {
+          const newest = listBackups(h.backupDir).at(-1)
+          try { if (newest && h.clock() - statSync(join(h.backupDir, newest)).mtimeMs <= age) continue } catch { /* treat as missing */ }
         }
         const r = handle({ do: 'backup' }, h)
         if (!r.ok) console.error(`backup of creature ${id} failed:`, r.error)

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
+import { execFile } from 'node:child_process'
 import { EventLog, canonical } from '../src/log.ts'
 import { tailJournal } from '../src/tail.ts'
 import { shotInterval, captureScreen } from '../src/sensors.ts'
@@ -226,6 +227,20 @@ test('a stage-2 events.db gains the v2 columns and keeps verifying', () => {
   assert.equal(typeof (row.get(4) as { payload_sha: string }).payload_sha, 'string')
   assert.equal((row.get(1) as { payload_sha: string | null }).payload_sha, null)
   assert.equal((row.get(4) as { trimmed: number }).trimmed, 0)
+})
+
+test('a new events.db opened by several programs at once: all of them can, and it is whole', async () => {
+  const code = `const { EventLog } = await import(${JSON.stringify(new URL('../src/log.ts', import.meta.url).href)}); while (Date.now() < Number(process.argv[2])) {} ; for (const p of process.argv.slice(3)) new EventLog(p).db.close()`
+  const dir = tmp()
+  const paths = Array.from({ length: 40 }, (_, i) => join(dir, `${i}.db`))
+  const at = String(Date.now() + 1500)
+  const ends = await Promise.all([1, 2, 3, 4].map(() => new Promise<string>((done) => {
+    execFile(process.execPath, ['--no-warnings', '--input-type=module', '-e', code, 'x', at, ...paths], (err, _out, said) => done(err ? said : ''))
+  })))
+  assert.deepEqual(ends, ['', '', '', ''])
+  const log = new EventLog(paths[0]!)
+  log.append(ev('t', 1))
+  assert.equal(log.verify().ok, true)
 })
 
 function clocked() {
