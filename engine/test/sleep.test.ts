@@ -440,6 +440,10 @@ test("a self is taken only from real text: the template's dots, a written null o
     assert.equal(p.changes.links.length, 1);
   }
   assert.equal(read({ self: "x".repeat(2000) }, m).changes.self!.length, 2000);
+  // nothing else in the answer held up, so its self is not trusted either; given alone, it is
+  const wrong = parseSleep(JSON.stringify({ links: [{ from: x.e1, to: 9999, kind: "caused" }], self: "I am someone else." }), m);
+  assert.ok(!wrong.ok && /link 0.*self/.test(wrong.error));
+  assert.equal(read({ links: [], self: "I am me." }, m).changes.self, "I am me.");
   // the template copied back folds nothing away
   assert.equal(parseSleep(JSON.stringify({ merges: [{ episodes: [x.e1, x.e2], text: "..." }] }), m).ok, false);
 });

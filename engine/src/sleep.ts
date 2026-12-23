@@ -210,7 +210,9 @@ export function parseSleep(text: string, m: Material): { ok: true; changes: Slee
     else if (!blank(s) && s.toLowerCase() !== "null") self = s;
   } else if (raw.self != null) dropped.push("self: not a text");
 
-  let given = self !== null || dropped.length ? 1 : 0;
+  const badSelf = dropped.length > 0;
+
+  let given = 0;
   // `wrong` names what is wrong with an item, or null to keep it
   const take = <T>(field: string, name: string, max: number, shape: z.ZodType<T>, wrong: (x: T, kept: T[]) => string | null): T[] => {
     const list: unknown = raw[field] ?? [];
@@ -278,8 +280,9 @@ export function parseSleep(text: string, m: Material): { ok: true; changes: Slee
   const links = take("links", "link", MAX_LINKS, Link, (l) => ends(l.from, l.to, l.kind));
   const contradictions = take("contradictions", "contradiction", MAX_ITEMS, Contradiction, (c) => ends(c.a, c.b, "contradicts"));
 
-  const kept = merges.length + beliefs.length + revisions.length + links.length + contradictions.length + (self === null ? 0 : 1);
-  if (given > 0 && kept === 0) return { ok: false, error: few(dropped).join("; ") };
+  const kept = merges.length + beliefs.length + revisions.length + links.length + contradictions.length;
+  // when every item was wrong, the self that came with them is not trusted either
+  if (kept === 0 && (given > 0 || badSelf)) return { ok: false, error: [...few(dropped), ...(self === null ? [] : ["self: nothing else held up"])].join("; ") };
   return { ok: true, changes: { merges, beliefs, revisions, links, contradictions, self }, dropped: few(dropped) };
 }
 
