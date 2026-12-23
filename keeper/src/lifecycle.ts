@@ -38,7 +38,7 @@ export type LifeEnv = {
   mind?: { born(n: NewLife): void; died(): void }
 }
 export type NewLife = { model?: string; limit?: unknown; lifespanDays: number | null; mode: 'alone' | 'with'; firstMessage?: string; lastNoteFrom?: number }
-export type Birth = { state: 'preparing' | 'failed'; lifeId: number; error?: string }
+export type Birth = { state: 'preparing' | 'failed'; lifeId: number; error?: string; /** what it will think with, while it is prepared */ model?: string }
 
 const DAY = 86_400_000
 export const DEATH_GRACE = 3 * 3_600_000 // after the end, a last wake that never came is not waited for longer
@@ -125,7 +125,7 @@ export function startBirth(e: LifeEnv, n: NewLife): number {
   const lives = readLives(e.keeperData)
   const lifeId = Math.max(0, ...lives.map((l) => l.lifeId)) + 1
   if (n.lastNoteFrom !== undefined && !lives.some((l) => l.lifeId === n.lastNoteFrom && l.diedAt !== null)) throw new Invalid('no ended life with that id')
-  writeFileSync(birthFile(e), JSON.stringify({ state: 'preparing', lifeId } satisfies Birth))
+  writeFileSync(birthFile(e), JSON.stringify({ state: 'preparing', lifeId, ...(typeof n.model === 'string' ? { model: n.model } : {}) } satisfies Birth))
   return lifeId
 }
 

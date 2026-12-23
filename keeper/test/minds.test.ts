@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { checkMind } from '../../engine/src/mind.ts'
 import { mindWorld, LOGIN } from './fixtures/minds.ts'
-import { assignmentOf, givenTo, keyReader, putGiven, readModels, saveModel } from '../src/models.ts'
+import { assignmentOf, givenTo, keyReader, putGiven, readModels, removeModel, saveModel } from '../src/models.ts'
 import { mindEnv, readSecret, writeSecret } from '../src/minds.ts'
 import { boardEnv } from '../src/board-tokens.ts'
 import * as helper from '../src/helper.ts'
@@ -211,6 +211,20 @@ test('a birth with a model needs no Claude: its first start has the token and mi
   assert.equal((await w.s.handle({ do: 'creature-model', creature: 2, model: 'claude', limit: { kind: 'usage' } })).status, 409, 'nobody lives there')
 })
 
+test('a model is in use from the moment a birth with it begins: it cannot be removed under it', async () => {
+  const w = mindWorld()
+  const m = await w.add()
+  await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with', model: m.id, limit: time(120) })
+  // the birth goes on after this answer
+  assert.equal(givenTo(w.models, 2), null)
+  assert.deepEqual((await w.s.handle({ do: 'model-list' })).models!.map((x) => x.usedBy), [[1], [2]])
+  const r = await w.s.handle({ do: 'model-remove', id: m.id })
+  assert.deepEqual([r.ok, r.status], [false, 409])
+  assert.equal((await w.s.handle({ do: 'model-remove' })).status, 404)
+  await helper.lastBirth
+  assert.equal(givenTo(w.models, 2)?.model, m.id)
+})
+
 test('a birth with a model that cannot be given leaves no creature; one without a model is as before', async () => {
   const w = mindWorld()
   const m = await w.add({ contextWindow: 8000 })
@@ -336,7 +350,7 @@ test('a birth whose model was removed meanwhile fails, and holds on to nothing',
   const w = mindWorld()
   const m = await w.add()
   await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with', model: m.id, limit: time() })
-  assert.equal((await w.s.handle({ do: 'model-remove', id: m.id })).ok, true)
+  removeModel(w.models, m.id) // not through the page, which refuses it now
   await helper.lastBirth
   assert.match(readFileSync(join(w.roots.keeperData, 'creatures', '2', 'birth.json'), 'utf8'), /failed.*no such model/)
   assert.equal(givenTo(w.models, 2), null)

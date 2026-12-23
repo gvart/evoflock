@@ -5,7 +5,7 @@ import { addCreature, pathsOf, readRegistry, removeCreature, type Roots } from '
 import type { ContainerHost } from './container.ts'
 import type { ClaudeConnect } from './claude-auth.ts'
 import type { Owner } from './creature-fs.ts'
-import { abandonBirth } from './lifecycle.ts'
+import { abandonBirth, readBirth } from './lifecycle.ts'
 import { addModel, changeModel, checkGive, deleteModel, deliver, finish, forget, known, NO_PROGRAM, readSecret, Refused, sleeps, waits, writeSecret } from './minds.ts'
 import { CLAUDE, givenTo, keyOf, keyReader, readModels, saveModel, tempToken, type ModelEntry } from './models.ts'
 import { servedWindow } from './look.ts'
@@ -101,7 +101,14 @@ export function makeSteward(o: StewardOptions) {
     } finally { settling.delete(id) }
   }
 
+  /** The model of a birth that has begun: it is given to the creature only near its end. */
+  const bornWith = (n: number) => {
+    const life = envFor(n)?.life
+    const b = life ? readBirth(life.keeperData) : null
+    return b?.state === 'preparing' && b.model !== undefined ? b.model : null
+  }
   const usedBy = (dir: string, id: string) => ids().filter((n) => {
+    if (bornWith(n) === id) return true
     const m = mindFor(n)
     if (!m || inhabited(m.env) === false) return false
     const given = givenTo(dir, n)?.model
@@ -156,7 +163,10 @@ export function makeSteward(o: StewardOptions) {
           return { ok: true, model }
         }
         case 'model-test': return { ok: true, model: await testModel(dir, c.id) }
-        case 'model-remove': deleteModel(dir, c.id); return { ok: true }
+        case 'model-remove':
+          if (ids().some((n) => bornWith(n) === c.id)) throw new Refused(409, 'this model is in use: a creature is being woken with it')
+          deleteModel(dir, c.id)
+          return { ok: true }
         default: throw new Refused(400, 'unknown command')
       }
     } catch (err) {
