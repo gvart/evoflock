@@ -1831,6 +1831,11 @@ test('a limit too low even to begin: raising it is what helps, not the next day'
     await expect(page.locator('#alert-card')).toContainText('Its limit is too low to begin. Raise it.')
     await expect(page.locator('#energy')).not.toContainText(/Used up|More at midnight/)
     expect((await ask(page, 'POST', '/api/command', { do: 'wake-now' })).error).toBe('The limit of its model is too low to begin. Raise it.')
+    await go(page, '#/settings/limits')
+    await page.locator('#ctl-wake').click()
+    await expect(page.locator('#ctl-msg')).toHaveText('The limit of its model is too low to begin. Raise it.')
+    await page.locator('#ctl-raise').click()
+    await expect(label(page, 'A day')).toBeFocused()
   } finally { await x.close() }
 })
 

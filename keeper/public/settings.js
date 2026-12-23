@@ -315,12 +315,12 @@ export function initSettings() {
     ctlMsg('Waking it…')
     $('ctl-raise').hidden = true
     const r = await postJson('/api/command', { do: 'wake-now' })
-    const none = !r.ok && /money for (today|this week) is used up/.exec(r.error ?? '')
+    const none = !r.ok && /money for (today|this week) is used up|limit .*too low to begin/.exec(r.error ?? '')
     ctlMsg(r.ok ? 'It wakes within a minute.' : none ? r.error : `Didn’t work: ${r.error ?? 'the observatory did not answer'}`, !r.ok)
     if (none) {
       await loadMind() // whether its own share is out, or the money of its model
       const mo = moneyOf(S.mind)
-      raise = mo?.model ? () => (mo.own ? (location.hash = hrefFor('#/settings/schedule')) : raiseLimit(mo.model.id, none[1] === 'today' ? 'day' : 'week')) : null
+      raise = mo?.model ? () => (mo.own ? (location.hash = hrefFor('#/settings/schedule')) : raiseLimit(mo.model.id, none[1] === 'this week' ? 'week' : 'day')) : null
       $('ctl-raise').hidden = !raise
     }
     kick()

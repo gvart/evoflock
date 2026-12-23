@@ -585,7 +585,7 @@ test('wake-now with no money left is 409 and writes no file; with the relay away
     now = {}
     assert.equal((await wake()).ok, true, 'a model that was never called has spent nothing')
     saveModel(w.models, relist(m!, at({ ...PRICE, output: 200 })))
-    assert.deepEqual(says(await wake()), [409, day], 'and one call can still be too dear')
+    assert.deepEqual(says(await wake()), [409, 'The limit of its model is too low to begin. Raise it.'], 'and one call can still be too dear: no new day helps')
     saveModel(w.models, relist(m!, at(null, { varies: true })))
     assert.match((await wake()).error!, /no fixed price/)
     saveModel(w.models, m!)
