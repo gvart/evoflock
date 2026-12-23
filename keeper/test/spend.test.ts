@@ -270,6 +270,25 @@ test('a cost above its reserve is counted as it is, and logged with the model an
   assert.equal(refused(s, 1).why, 'week')
 })
 
+test('overran: every model with a call that cost more than its reserve, also when opened again', (t) => {
+  const w = count(t)
+  t.after(() => mock.restoreAll())
+  mock.method(console, 'log', () => {})
+  const call = (model: string, ...costs: (number | null)[]) => { const id = take(w.s, 10, { model }); for (const c of costs) w.s.settle(id, c) }
+  call('equal', 10)
+  call('less', 9)
+  call('kept', null)
+  call('open')
+  assert.deepEqual(w.s.overran(), [])
+  call('over', 11)
+  call('over', 12)
+  call('later', null, 11) // kept at its reserve first, and then its cost was known
+  for (const name of ['before', 'opened again']) {
+    assert.deepEqual(w.s.overran(), ['later', 'over'], name)
+    w.again()
+  }
+})
+
 test('what is not whole money is an error and never ok, and leaves nothing behind', (t) => {
   const { s } = count(t)
   const no = { day: 0, week: 0 }

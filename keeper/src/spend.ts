@@ -24,6 +24,8 @@ export interface Spend {
   totals(model: string, creature?: number): { day: number; week: number; broken: number }
   /** everyone with a call for this model that counts today or this week: their totals add up to the model's */
   creatures(model: string): number[]
+  /** every model with a call, among those still kept, that cost more than was set aside for it */
+  overran(): string[]
   spentSince(creature: number, since: number): number
   close(): void
 }
@@ -250,6 +252,8 @@ export function openSpend(file: string, o: { zone(): string; now?(): number }): 
       const { day, week } = counting()
       return (who.all(model, Math.min(day.start, week.start)) as { creature: number }[]).map((r) => r.creature)
     }),
+
+    overran: () => (db.prepare('SELECT DISTINCT model FROM calls WHERE cost > reserved ORDER BY model').all() as { model: string }[]).map((r) => r.model),
 
     spentSince: (creature, from) => (since.get(whole(creature, 'the creature'), whole(from, 'the time')) as { n: number }).n,
 
