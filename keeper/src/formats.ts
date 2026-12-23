@@ -10,7 +10,7 @@ export class Refused extends Error {
 }
 
 /** A request that may go out. rest: all of it but the messages, the cap and the marks for the cache, as a hash; items: its
- *  messages. bytes: of the body with the longest cap. asked: the answer length the creature wants. send: the body with the relay's cap */
+ *  messages. bytes: of the body with the longest cap, or of its plain form if that is longer. asked: the answer length the creature wants. send: the body with the relay's cap */
 export type Checked = { bytes: number; rest: string; items: { hash: string; bytes: number }[]; asked: number | null; send(cap: number): Buffer }
 /** The model that was asked for, as the relay knows it. Throws for one that is not allowed. */
 export type Of = (model: unknown) => { money: boolean; provider: Provider; price: Price | null }
@@ -27,14 +27,15 @@ export type FormatRules = {
 
 /** What a provider may add to a text itself: its words around tools and roles, which no request shows. */
 const ADDED = 2_000
-export type Last = { rest: string; items: string[]; prompt: number; output: number }
+export type Last = { rest: string; items: string[]; bytes: number; prompt: number; output: number }
 /** The most tokens the input can be billed as. A token is at least a byte of our text. After a call that this one goes on
- *  from, what that one was billed is nearer: the same text is trusted to count the same twice. */
+ *  from, what that one was billed is nearer: the same text is trusted to count the same twice. Whatever the
+ *  comparison finds, all that the body grew by counts. */
 export function inputBound(c: Checked, last: Last | null): number {
   const bytes = c.bytes + ADDED
   if (!last || last.rest !== c.rest || last.items.length > c.items.length || last.items.some((h, i) => h !== c.items[i]!.hash)) return bytes
   const more = c.items.slice(last.items.length)
-  return Math.min(bytes, Math.ceil(last.prompt * 1.05) + Math.max(more.reduce((n, i) => n + i.bytes, 0), last.output) + 16 * more.length)
+  return Math.min(bytes, Math.ceil(last.prompt * 1.05) + Math.max(more.reduce((n, i) => n + i.bytes, 0), c.bytes - last.bytes, last.output) + 16 * more.length)
 }
 
 const MAX_BODY = 8 * 1024 * 1024
@@ -77,48 +78,92 @@ function written(v: unknown, how?: (k: string, v: unknown) => unknown): string {
   if (Buffer.byteLength(s) > MAX_BODY) throw new Refused(413, TOO_BIG)
   return s
 }
+/** The bytes of a text, or of its plain form (NFKC) if that is longer: a model may write it so before it counts. In
+ *  pieces, since that form can take eleven times the room. */
+function size(s: string): number {
+  const n = Buffer.byteLength(s)
+  if (n === s.length) return n
+  let plain = 0
+  for (const piece of s.match(/[^]{1,65536}/gu) ?? []) plain += Buffer.byteLength(piece.normalize('NFKC'))
+  return Math.max(n, plain)
+}
 const hash = (s: string) => createHash('sha256').update(s).digest('base64')
 
 const ONLY_TEXT = 'this model only takes text'
+const FUNCTIONS = 'the tools of this model must be functions'
 // a longer lifetime than the usual one costs more than the price says
 const mark = (v: Record<string, unknown>) => (v.cache_control ? { cache_control: { type: 'ephemeral' } } : {})
-const unmarked = (k: string, v: unknown) => (k === 'cache_control' ? undefined : v)
+const noHour = (k: string, v: unknown) => (k === 'cache_control' && isObj(v) && Object.hasOwn(v, 'ttl') ? { type: 'ephemeral' } : v)
+/** Without the mark that `mark` made, and only that one: any other key of this name is text that is paid for. */
+const unmarked = ({ cache_control: _, ...v }: Record<string, unknown>) => v
 /** What a message is, in words or as parts, is the same text. */
-const plain = (m: Record<string, unknown>) => (Array.isArray(m.content) && m.content.length === 1 ? { ...m, content: m.content[0].text } : m)
+const plain = (m: Record<string, unknown>) => (!Array.isArray(m.content) ? m : { ...m, content: m.content.length === 1 ? m.content[0].text : m.content.map(unmarked) })
+/** These fields of it, which must be text where they are there. */
+function texts(v: Record<string, unknown>, keys: string[], what = ONLY_TEXT): Record<string, unknown> {
+  const out = pick(v, keys)
+  if (Object.values(out).some((x) => x !== undefined && x !== null && typeof x !== 'string')) throw new Refused(400, what)
+  return out
+}
+
+const CALLS = 'the tool calls of a message must be functions with their arguments as text'
+function toolCall(c: unknown): Record<string, unknown> {
+  if (!isObj(c) || c.type !== 'function' || !isObj(c.function)) throw new Refused(400, CALLS)
+  return { ...texts(c, ['id', 'type'], CALLS), function: texts(c.function, ['name', 'arguments'], CALLS) }
+}
+/** What a model thought, as openrouter wants it back. A kind that is not known is left out. */
+function thoughts(list: unknown): unknown {
+  if (list === undefined || list === null) return list
+  if (!Array.isArray(list)) throw new Refused(400, ONLY_TEXT)
+  return list.filter((d) => isObj(d) && ['reasoning.text', 'reasoning.summary', 'reasoning.encrypted'].includes(d.type as string)).map((d) => {
+    if (d.index !== undefined && d.index !== null && typeof d.index !== 'number') throw new Refused(400, ONLY_TEXT)
+    return { ...texts(d, ['type', 'text', 'signature', 'summary', 'data', 'id', 'format']), ...pick(d, ['index']) }
+  })
+}
 
 function chatMessage(m: unknown): Record<string, unknown> {
   if (!isObj(m)) throw new Refused(400, 'the messages must be a list of objects')
-  const out = pick(m, ['role', 'content', 'name', 'tool_calls', 'tool_call_id', 'refusal', 'reasoning', 'reasoning_content', 'reasoning_text', 'reasoning_details', 'reasoning_opaque'])
+  const out = texts(m, ['role', 'name', 'tool_call_id', 'refusal', 'reasoning', 'reasoning_content', 'reasoning_text', 'reasoning_opaque'])
   if (Array.isArray(m.content)) {
     out.content = m.content.map((p: unknown) => {
       if (!isObj(p) || p.type !== 'text' || typeof p.text !== 'string') throw new Refused(400, ONLY_TEXT)
       return { type: 'text', text: p.text, ...mark(p) }
     })
-  } else if (m.content !== undefined && m.content !== null && typeof m.content !== 'string') throw new Refused(400, ONLY_TEXT)
+  } else Object.assign(out, texts(m, ['content']))
+  if (m.tool_calls !== undefined && m.tool_calls !== null) {
+    if (!Array.isArray(m.tool_calls)) throw new Refused(400, CALLS)
+    out.tool_calls = m.tool_calls.map(toolCall)
+  }
+  if (Object.hasOwn(m, 'reasoning_details')) out.reasoning_details = thoughts(m.reasoning_details)
   return out
 }
 
 function chatPaid(v: Record<string, unknown>, provider: Provider, price: Price): Checked {
-  const { max_tokens, max_completion_tokens, stream_options: _, ...body } = v
+  const { max_tokens, max_completion_tokens, stream_options: _, chat_template_kwargs: __, reasoning, ...body } = v
   const caps = [max_tokens, max_completion_tokens].filter((n) => n !== undefined && n !== null)
   if (!caps.every((n) => Number.isSafeInteger(n) && (n as number) >= 1)) throw new Refused(400, 'max_tokens must be a whole number from 1')
   if (!Array.isArray(body.messages)) throw new Refused(400, 'the messages must be a list of objects')
   body.messages = body.messages.map(chatMessage)
   if (body.tools !== undefined) {
-    if (!Array.isArray(body.tools) || !body.tools.every((t) => isObj(t) && t.type === 'function')) throw new Refused(400, 'the tools of this model must be functions')
-    body.tools = body.tools.map((t) => ({ type: 'function', function: t.function, ...mark(t) }))
+    if (!Array.isArray(body.tools) || !body.tools.every((t) => isObj(t) && t.type === 'function' && isObj(t.function))) throw new Refused(400, FUNCTIONS)
+    body.tools = body.tools.map((t) => ({ type: 'function', function: pick(t.function, ['name', 'description', 'parameters', 'strict']), ...mark(t) }))
   }
-  if (isObj(body.tool_choice) && body.tool_choice.type !== 'function') throw new Refused(400, 'only a function can be chosen as a tool')
+  const choice = body.tool_choice
+  if (isObj(choice) && choice.type === 'function' && isObj(choice.function)) body.tool_choice = { type: 'function', function: texts(choice.function, ['name']) }
+  else if (choice !== undefined && choice !== null && typeof choice !== 'string') throw new Refused(400, 'only a function can be chosen as a tool')
   // not every provider counts thinking against the cap, so its own length is not passed on
-  if (isObj(body.reasoning)) body.reasoning = pick(body.reasoning, ['effort', 'enabled', 'exclude', 'summary'])
+  if (isObj(reasoning)) body.reasoning = pick(reasoning, ['effort', 'enabled', 'exclude', 'summary'])
+  if (typeof body.reasoning_effort !== 'string') delete body.reasoning_effort
   body.stream = body.stream === true
   if (body.stream) body.stream_options = { include_usage: true }
-  if (provider === 'openrouter') body.provider = { max_price: { prompt: price.input, completion: price.output }, require_parameters: true }
+  // no image is ever sent. It has no maximum for writing into the cache
+  if (provider === 'openrouter') body.provider = { max_price: { prompt: price.input, completion: price.output, request: price.call ?? 0, image: 0 }, require_parameters: true }
   const { messages, ...rest } = body
-  const items = (messages as Record<string, unknown>[]).map((m) => ({ hash: hash(written(plain(m), unmarked)), bytes: Buffer.byteLength(written(m)) }))
-  const start = written(body).slice(0, -1)
-  const send = (cap: number) => Buffer.from(`${start},"max_tokens":${cap}}`, 'utf8')
-  return { bytes: send(99_999).length, rest: hash(written(rest, unmarked)), items, asked: caps.length ? Math.min(...caps as number[]) : null, send }
+  const text = (x: unknown) => written(x, noHour)
+  const items = (messages as Record<string, unknown>[]).map((m) => ({ hash: hash(text(plain(m))), bytes: size(text(m)) }))
+  const start = text(body).slice(0, -1)
+  const end = (cap: number) => `,"max_tokens":${cap}}`
+  return { bytes: size(start) + end(99_999).length, rest: hash(text(Array.isArray(rest.tools) ? { ...rest, tools: rest.tools.map(unmarked) } : rest)), items, asked: caps.length ? Math.min(...caps as number[]) : null,
+    send: (cap) => Buffer.from(start + end(cap), 'utf8') }
 }
 
 // one line of a stream, or one whole answer. Usage comes at the end, in a short line of its own

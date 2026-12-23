@@ -27,10 +27,17 @@ const whole = (bytes: number, cap = 16_000) => most(PRICE, bytes + 2000, cap)
 let seed = 7
 const upTo = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % (n + 1) }
 
+/** The tokens of a body as an honest provider counts them: 1 for each 1 to 5 bytes, the same text always the same, and some of its own. */
+function honest(body: any): number {
+  const of = (v: unknown) => { const s = JSON.stringify(v), n = Buffer.byteLength(s); let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.ceil(n * (0.2 + (Math.abs(h) % 80) / 100)) + 3 }
+  return 700 + of([body.tools, body.response_format]) + body.messages.reduce((n: number, m: unknown) => n + of(m), 0)
+}
 for (const [how, breaks] of [['every answer comes', false], ['a third of the answers break in some way', true]] as const)
-  test(`8 creatures with 40 calls each at once, and ${how}: what the fake billed never passes the day, and the relay counts at least that`, async (t) => {
+  test(`8 creatures with 40 calls each at once, each in a talk that grows, and ${how}: what the fake billed never passes the day, and the relay counts at least that`, async (t) => {
+    const sizes: number[] = []
     const reply = (r: { bytes: number; body: any }): Reply => {
-      const p = 1 + upTo(r.bytes + 1999), o = upTo(r.body.max_tokens)
+      const p = honest(r.body), o = upTo(1) ? r.body.max_tokens : upTo(r.body.max_tokens)
+      sizes.push(r.bytes)
       const bill = { prompt: p, cached: 0, write: upTo(p), output: o }
       const good: Reply = { text: 'Hi', bill, usage: usage(p, o, { prompt_tokens_details: { cache_write_tokens: bill.write } }), hangMs: upTo(8) }
       const bad: Reply[] = [{ ...good, usage: null }, { ...good, cutAfter: 1 }, { ...good, end: 'error' }, { status: 500, bill }, { status: 408, bill }]
@@ -39,19 +46,31 @@ for (const [how, breaks] of [['every answer comes', false], ['a third of the ans
     const w = await tillWorld(t, Array(320).fill(reply), { money: { day: 5, week: 6 } })
     const words = Array.from({ length: 8 }, (_, i) => w.give(i + 2))
     const seen = new Map<string, number>()
-    await Promise.all(words.flatMap((word) => Array.from({ length: 8 }, async () => {
+    const tools = () => [{ type: 'function', function: { name: 'f', description: 'd', parameters: { type: 'object', properties: { cache_control: { type: 'string', description: 'c'.repeat(upTo(1) * upTo(60_000)) } } } } }]
+    const talk = (n: number) => ({ role: 'user', content: 'q'.repeat(upTo(n)) })
+    const call = async (word: string, body: object) => {
+      const r = await w.call(body, word).catch(() => null)
+      const k = r === null ? 'broken off' : r.says ?? String(r.status)
+      seen.set(k, (seen.get(k) ?? 0) + 1)
+      if (k === PAID.broken) w.time.mono += 10 * MINUTE
+    }
+    await Promise.all(words.map(async (word) => {
+      const messages: object[] = [{ role: 'system', content: 's'.repeat(upTo(9000)) }]
       for (let i = 0; i < 5; i++) {
-        const r = await w.call({}, word).catch(() => null)
-        const k = r === null ? 'broken off' : r.says ?? String(r.status)
-        seen.set(k, (seen.get(k) ?? 0) + 1)
-        if (k === PAID.broken) w.time.mono += 10 * MINUTE
+        messages.push(talk(6000))
+        await call(word, { messages, tools: tools() })
+        messages.push({ role: 'assistant', content: 'Hi', reasoning_details: [{ type: 'reasoning.text', text: 't'.repeat(upTo(3000)) }] })
+        // seven that go on from there, some of them with other tools
+        await Promise.all(Array.from({ length: 7 }, () => call(word, { messages: [...messages, talk(3000)], tools: tools() })))
       }
-    })))
+    }))
     await until(() => w.openNow() === 0)
     assert.ok(w.fake.billed() <= 5, `billed ${w.fake.billed()}`)
     assert.ok(usd(w.day()) >= w.fake.billed() - 1e-9 && w.day() <= nanoLimit(5), `counted ${usd(w.day())} of ${w.fake.billed()}`)
-    assert.ok(w.fake.billed() > (breaks ? 1 : 4), `the money was used: ${w.fake.billed()}`)
+    assert.doesNotMatch(w.lines.join('\n'), /more than was set aside/)
+    assert.ok(w.fake.billed() > (breaks ? 1 : 3.5), `the money was used: ${w.fake.billed()}`)
     assert.ok(seen.get(PAID.day)! > 0 && seen.get('200')! > 10, JSON.stringify([...seen]))
+    assert.ok(Math.max(...sizes) > 3 * Math.min(...sizes), 'they grew')
   })
 
 test('calls made with curl and the creature\'s own word, around its engine, are counted', async (t) => {
@@ -134,7 +153,7 @@ test('the model for deep thinking is counted at its own price', async (t) => {
   const w = await tillWorld(t, [hi()], { money: { deepPrice: deep }, entry: { deepId: 'z/deep' } })
   assert.equal((await w.call({ model: 'z/deep' })).status, 200)
   assert.equal(w.day(), cost(deep, { prompt: 1000, cached: 0, write: 0, output: 100 }))
-  assert.deepEqual(w.calls()[0]!.body.provider.max_price, { prompt: 4, completion: 20 })
+  assert.deepEqual(w.calls()[0]!.body.provider.max_price, { prompt: 4, completion: 20, request: 0, image: 0 })
 })
 
 test('the creature leaves early: the answer is read to its end, and its real cost counts', async (t) => {
@@ -157,7 +176,7 @@ test('an answer that does not end is cut off two minutes after the creature left
   const w = await tillWorld(t, Array(8).fill({ ...hi(), hangMs: 1e8 }), { money: { day: 100, week: 100 } })
   mock.timers.enable({ apis: ['setTimeout'] })
   t.after(() => mock.timers.reset())
-  const turn = async (what: () => boolean) => { while (!what()) await new Promise((r) => setImmediate(r)) }
+  const turn = async (what: () => boolean) => { for (const end = performance.now() + 5000; !what();) { if (performance.now() > end) throw new Error('waited too long'); await new Promise((r) => setImmediate(r)) } }
   const all = Array.from({ length: 8 }, () => w.start())
   await turn(() => w.calls().length === 8)
   for (const a of all) a.leave()
@@ -205,6 +224,24 @@ test('second call of a wake: the bound is near the first one\'s billed prompt; w
   assert.ok(before > 0)
 })
 
+test('8 calls at once that are 2 MB longer than the last one, by a name the comparison could skip, never pass the limit', async (t) => {
+  const honest = (r: { bytes: number }): Reply => ({ ...hi(usage(Math.ceil(r.bytes / 4), 10)), hangMs: 100 })
+  const big = 'word '.repeat(400_000)
+  const tool = (o: object) => ({ tools: [{ type: 'function', function: { name: 'f', parameters: { type: 'object', properties: o } } }] })
+  const shape = (o: object) => ({ response_format: { type: 'json_schema', json_schema: { name: 'x', schema: o } } })
+  const said = (o: object) => ({ messages: [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b', ...o }] })
+  const call = { id: '1', type: 'function', function: { name: 'f', arguments: '{}' } }, thought = { type: 'reasoning.text', text: 'x' }
+  for (const [what, small, large] of [
+    ['a tool', tool({}), tool({ cache_control: { type: 'string', description: big } })], ['the shape of the answer', shape({}), shape({ cache_control: big })],
+    ['a tool call', said({ tool_calls: [call] }), said({ tool_calls: [{ ...call, cache_control: big }] })], ['a thought', said({ reasoning_details: [thought] }), said({ reasoning_details: [{ ...thought, cache_control: big }] })],
+  ] as const) {
+    const w = await tillWorld(t, Array(9).fill(honest))
+    assert.equal((await w.call(small)).status, 200)
+    await Promise.all(Array.from({ length: 8 }, () => w.call(large)))
+    assert.ok(w.fake.billed() <= 2 && w.day() <= nanoLimit(2), `${what}: billed ${w.fake.billed()}`)
+  }
+})
+
 test('a provider that bills 700 tokens more than the text it was sent stays inside the reserve, also for a tiny first call', async (t) => {
   const w = await tillWorld(t, [(r) => hi(usage(r.bytes + 700, r.body.max_tokens))])
   await w.call({ messages: [{ role: 'user', content: 'a' }] })
@@ -242,7 +279,7 @@ test('an image, a hosted search tool, :online, service_tier, a second model or p
 test('openrouter gets the saved price as a hard maximum', async (t) => {
   const w = await tillWorld(t, [hi()])
   await w.call({ provider: { max_price: { prompt: 99 } } })
-  assert.deepEqual(w.calls()[0]!.body.provider, { max_price: { prompt: 2, completion: 10 }, require_parameters: true })
+  assert.deepEqual(w.calls()[0]!.body.provider, { max_price: { prompt: 2, completion: 10, request: 0, image: 0 }, require_parameters: true })
 })
 
 test('two broken answers in a row: ten minutes of 402 with a true sentence, and then it is tried again', async (t) => {

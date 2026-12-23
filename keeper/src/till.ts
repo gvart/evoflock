@@ -26,7 +26,7 @@ const APART_MS = 5 * MINUTE, JUMP_MS = MINUTE
 
 export type End = 'free' | 'kept' | number // nothing was sent, or the provider refused it; nobody knows what it cost; nano-dollars
 /** A call that was let through: the longest answer it may have, and what happens when it is over. Only the first end counts. */
-export type Paid = { cap: number; price: Price; end(how: End, used?: Omit<Last, 'rest' | 'items'>): void }
+export type Paid = { cap: number; price: Price; end(how: End, used?: Pick<Last, 'prompt' | 'output'>): void }
 
 /** Everything about money. It decides without an await between the check and the amount set aside. */
 export function makeTill(o: RelayOptions) {
@@ -150,7 +150,7 @@ export function makeTill(o: RelayOptions) {
         failed.delete(m.id)
         if (how > need) bytesOnly.add(m.id)
         if (used) {
-          last.set(`${key} ${model}`, { rest: c.rest, items: c.items.map((i) => i.hash), ...used })
+          last.set(`${key} ${model}`, { rest: c.rest, items: c.items.map((i) => i.hash), bytes: c.bytes, ...used })
           latest.set(key, { price, bytes: c.bytes, ...used, cost: how })
         }
         write(m.id, () => spend.settle(id, how))

@@ -45,14 +45,45 @@ test('chat: only text and functions, and nothing that costs more than the price 
 })
 
 test('chat: what a wake sends back of its last answer goes on as it was', () => {
-  const messages = [{ role: 'assistant', content: null, reasoning_details: [{ type: 'reasoning.encrypted', data: 'x' }], reasoning: 'r', reasoning_content: 'c', reasoning_text: 't', reasoning_opaque: 'o', refusal: null,
-    tool_calls: [{ id: 'c', type: 'function', function: { name: 'f', arguments: '{}' }, extra_content: { google: { thought_signature: 's' } } }] }, { role: 'tool', tool_call_id: 'c', name: 'f', content: 'done' }]
+  const messages = [{ role: 'assistant', content: null, reasoning_details: [{ type: 'reasoning.text', text: 'a', signature: 's', format: 'anthropic-claude-v1', index: 0 }, { type: 'reasoning.encrypted', data: 'x', id: 'rs_1', format: 'openai-responses-v1', index: 1 }, { type: 'reasoning.summary', summary: 'b', id: null }], reasoning: 'r', reasoning_content: 'c', reasoning_text: 't', reasoning_opaque: 'o', refusal: null,
+    tool_calls: [{ id: 'c', type: 'function', function: { name: 'f', arguments: '{}' } }] }, { role: 'tool', tool_call_id: 'c', name: 'f', content: 'done' }]
   assert.deepEqual(sent({ model: 'a', messages }).messages, messages)
 })
 
 test('chat: openrouter gets the saved price as a maximum, another server gets nothing of it', () => {
-  assert.deepEqual(sent({ model: 'a', messages: text() }).provider, { max_price: { prompt: 2, completion: 10 }, require_parameters: true })
+  assert.deepEqual(sent({ model: 'a', messages: text() }).provider, { max_price: { prompt: 2, completion: 10, request: 0, image: 0 }, require_parameters: true })
   assert.equal(sent({ model: 'a', messages: text() }, 1, { provider: 'local' }).provider, undefined)
+  const each = chat.check(Buffer.from('{"model":"a","messages":[]}'), () => ({ money: true, provider: 'openrouter', price: { ...PRICE, call: 0.03 } }))
+  assert.equal(JSON.parse(each.send(1).toString()).provider.max_price.request, 0.03, 'a price for each call too')
+})
+
+const HOUR = { type: 'ephemeral', ttl: '1h' }
+test('chat: a message is made anew: no key of its own goes on, and what must be text is text', () => {
+  const only = (m: object) => sent({ model: 'a', messages: [{ role: 'assistant', content: null, ...m }] }).messages[0]
+  const call = { id: '1', type: 'function', function: { name: 'f', arguments: '{}' } }
+  assert.deepEqual(only({ cache_control: HOUR, tool_calls: [{ ...call, cache_control: HOUR, image_url: 1, function: { ...call.function, more: 1 } }] }), { role: 'assistant', content: null, tool_calls: [call] })
+  const detail = { type: 'reasoning.text', text: 'x' }
+  assert.deepEqual(only({ reasoning_details: [{ ...detail, cache_control: HOUR, more: 1 }, { type: 'image_url', image_url: { url: 'data:' } }] }).reasoning_details, [detail])
+  const image = [{ type: 'image_url', image_url: { url: 'http://x' } }]
+  for (const k of ['role', 'name', 'tool_call_id', 'refusal', 'reasoning', 'reasoning_content', 'reasoning_text', 'reasoning_opaque']) refused({ model: 'a', messages: [{ role: 'assistant', content: 'x', [k]: image }] }, /only takes text/)
+  for (const tool_calls of [image, [null], {}, [{ ...call, id: image }], [{ ...call, function: { name: 'f', arguments: image } }], [{ ...call, function: null }]]) refused({ model: 'a', messages: [{ role: 'assistant', content: 'x', tool_calls }] }, /tool calls/)
+  for (const d of [{ ...detail, text: image }, { ...detail, index: image }]) refused({ model: 'a', messages: [{ role: 'assistant', content: 'x', reasoning_details: [d] }] }, /only takes text/)
+  refused({ model: 'a', messages: [{ role: 'assistant', content: 'x', reasoning_details: image[0] }] }, /only takes text/)
+})
+
+test('chat: no cache is asked to keep anything for an hour, wherever that is written', () => {
+  const f = { name: 'f', description: 'd', strict: true, parameters: { type: 'object', cache_control: HOUR, properties: { cache_control: { type: 'string', description: 'one of the tool\'s own' } } } }
+  const b = sent({ model: 'a', cache_control: HOUR, tools: [{ type: 'function', function: { ...f, cache_control: HOUR }, cache_control: HOUR }], tool_choice: { type: 'function', function: { name: 'f' }, cache_control: HOUR },
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'x', cache_control: HOUR }], cache_control: HOUR }], response_format: { type: 'json_schema', json_schema: { name: 'x', schema: { cache_control: HOUR } } } })
+  assert.doesNotMatch(JSON.stringify(b), /ttl|1h/)
+  assert.deepEqual(b.tools[0].function.parameters.properties, f.parameters.properties)
+  assert.deepEqual([b.tools[0].function.description, b.tools[0].function.strict, 'cache_control' in b.tools[0].function], ['d', true, false])
+  for (const tool_choice of [[{ type: 'web_search' }], 5]) refused({ model: 'a', messages: text(), tool_choice }, /tool/)
+})
+
+test('chat: settings of a paid model that the relay cannot read do not go on', () => {
+  const b = sent({ model: 'a', messages: text(), chat_template_kwargs: { thinking_budget: 99_999 }, reasoning: [{ max_tokens: 99_999 }], reasoning_effort: { max_tokens: 9 } })
+  assert.deepEqual(['chat_template_kwargs', 'reasoning', 'reasoning_effort'].filter((k) => k in b), [])
 })
 
 test('the bytes are those that go out, and the bound is 2,000 over them for a first call', () => {
@@ -67,15 +98,51 @@ test('the second call of a wake is bound by what the first one was billed; anyth
   const long = 'word '.repeat(4000)
   const mark = { cache_control: { type: 'ephemeral' } }
   const first = check({ model: 'a', tools, messages: [{ role: 'system', content: long }, { role: 'user', content: [{ type: 'text', text: 'go', ...mark }] }] })
-  const last: Last = { rest: first.rest, items: first.items.map((i) => i.hash), prompt: 5000, output: 100 }
+  const last: Last = { rest: first.rest, items: first.items.map((i) => i.hash), bytes: first.bytes, prompt: 5000, output: 100 }
   const more = [{ role: 'assistant', content: 'yes' }, { role: 'user', content: [{ type: 'text', text: 'on', ...mark }] }]
   const second = (o: object = {}, start: object[] = [{ role: 'system', content: long }, { role: 'user', content: 'go' }]) => check({ model: 'a', tools, messages: [...start, ...more], max_tokens: 50, ...o })
   const c = second()
-  assert.equal(inputBound(c, last), 5250 + Math.max(100, c.items[2]!.bytes + c.items[3]!.bytes) + 32, 'the mark for the cache moved on, which changes no text')
+  const grown = Math.max(c.bytes - first.bytes, c.items[2]!.bytes + c.items[3]!.bytes)
+  assert.equal(inputBound(c, last), 5250 + grown + 32, 'the mark for the cache moved on, which changes no text')
   assert.equal(inputBound(c, { ...last, output: 9000 }), 5250 + 9000 + 32, 'what it thought may stay with the provider')
   for (const [what, x] of [['tools', second({ tools: [...tools, ...tools] })], ['a setting', second({ reasoning_effort: 'high' })], ['an old message', second({}, [{ role: 'system', content: `${long}!` }, { role: 'user', content: 'go' }])], ['one less', second({}, [{ role: 'system', content: long }])]] as const)
     assert.equal(inputBound(x, last), x.bytes + 2000, what)
   assert.equal(inputBound(c, { ...last, prompt: 1e6 }), c.bytes + 2000, 'never above the bytes')
+})
+
+test('the bound takes in all that the body grew by since the last call, wherever it grew', () => {
+  const big = 'word '.repeat(100_000)
+  const tool = (o: object = {}, f: object = {}) => [{ type: 'function', function: { name: 'f', parameters: { type: 'object', properties: { ...o } }, ...f } }]
+  const call = { id: '1', type: 'function', function: { name: 'f', arguments: '{}' } }
+  const said = (o: object) => [...text('a'), { role: 'assistant', content: 'b', ...o }]
+  const base = { model: 'a', messages: text('a') }
+  const pairs: [string, object, object][] = [
+    ['a property of a tool', { ...base, tools: tool() }, { ...base, tools: tool({ cache_control: { type: 'string', description: big } }) }],
+    ['the shape of the answer', { ...base, response_format: { type: 'json_schema', json_schema: {} } }, { ...base, response_format: { type: 'json_schema', json_schema: { cache_control: big } } }],
+    ['a tool call', { ...base, messages: said({ tool_calls: [call] }) }, { ...base, messages: said({ tool_calls: [{ ...call, cache_control: big }] }) }],
+    ['a thought', { ...base, messages: said({ reasoning_details: [{ type: 'reasoning.text', text: 'x' }] }) }, { ...base, messages: said({ reasoning_details: [{ type: 'reasoning.text', text: 'x', cache_control: big }] }) }],
+    ['a mark on a tool', { ...base, tools: tool() }, { ...base, tools: [{ ...tool()[0], cache_control: { type: 'ephemeral', more: big } }] }],
+    ['a mark on a text', base, { ...base, messages: text([{ type: 'text', text: 'a', cache_control: { type: big } }]) }],
+    ['the text of a tool', { ...base, tools: tool() }, { ...base, tools: tool({}, { description: big }) }],
+  ]
+  for (const [what, small, large] of pairs) {
+    const a = check(small), b = check(large)
+    const grew = b.send(9).length - a.send(9).length
+    const bound = inputBound(b, { rest: a.rest, items: a.items.map((i) => i.hash), bytes: a.bytes, prompt: 50, output: 1 })
+    assert.ok(bound >= grew, `${what}: ${bound} for ${grew} bytes more`)
+  }
+  // the same when the comparison finds nothing
+  const a = check(base), b = check({ ...base, stop: big })
+  assert.ok(inputBound(b, { rest: b.rest, items: b.items.map((i) => i.hash), bytes: a.bytes, prompt: 50, output: 1 }) > big.length)
+})
+
+test('a text that grows when it is written in its plain form counts as it is then', () => {
+  const s = '\ufdfa'.repeat(50_000) // 3 bytes each, and 33
+  const a = check({ model: 'a', messages: text() }), c = check({ model: 'a', messages: [...text(), ...text(s)] })
+  assert.ok(c.bytes >= 33 * 50_000 && c.items[1]!.bytes >= 33 * 50_000, String(c.bytes))
+  assert.ok(inputBound(c, { rest: a.rest, items: a.items.map((i) => i.hash), bytes: a.bytes, prompt: 50, output: 1 }) >= 33 * 50_000)
+  const short = check({ model: 'a', messages: text('ﬀ'.repeat(10) + '𝐀'.repeat(20)) })
+  assert.ok(short.bytes >= short.send(16_000).length, 'and never less than what goes out')
 })
 
 const meter = (...chunks: (string | Buffer)[]) => { const m = chat.meter(); for (const c of chunks) m.feed(Buffer.from(c)); return m.end() }
