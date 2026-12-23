@@ -1,0 +1,21 @@
+keeper/src/spend.ts
+  s_4b96431d52a7fa::t_da99b811d39505 25-26,124,237-241
+keeper/test/spend.test.ts
+  s_4b96431d52a7fa::t_b1080deac8d7ad 148-182
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "d3509c88a2c7d47defd28d43d71059b607a61162",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "unknown"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
