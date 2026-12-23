@@ -17,6 +17,7 @@ import type { ClaudeCommand, Command, ModelCommand, Result } from './helper.ts'
 import { checkKey, checkUrl, windowWarning } from './minds.ts'
 import { CLAUDE, type ModelEntry } from './models.ts'
 import { look } from './look.ts'
+import { readPlain } from './creature-fs.ts'
 import { threadOf, whyEnded } from './thread.ts'
 import { PROVIDERS, type ClaudeStatus } from './claude-auth.ts'
 import { listBackups } from './helper.ts'
@@ -190,7 +191,8 @@ class Watch {
   private pendingResume = 0
   private undone: Alert | null = null
   private tampered: Alert | null = null
-  private login: Alert | null = null
+  /** `local`: the same for a model that is not Claude, which has no login. */
+  private login: (Alert & { local: string }) | null = null
   private why: { wakeId: number | null; text: string | null } | null = null
   private log: EventLog
   constructor(log: EventLog) { this.log = log }
@@ -208,8 +210,9 @@ class Watch {
     return this.paused ? { at: this.pausedAt, byOwner: this.ownerPaused } : null
   }
 
-  alerts(): Alert[] {
-    return [this.undone, this.tampered, this.login].filter((a): a is Alert => a !== null)
+  alerts(local = false): Alert[] {
+    const l = this.login
+    return [this.undone, this.tampered, l && { kind: l.kind, at: l.at, text: local ? l.local : l.text }].filter((a): a is Alert => a !== null)
   }
 
   private fold(e: Event): void {
@@ -238,14 +241,14 @@ class Watch {
         if (p.kind === 'sleep') break // a sleep has no login of its own
         if (p.status === 'error') {
           const why = this.why?.wakeId === e.wakeId ? this.why.text : null
-          this.login = { kind: 'login', at: e.at, text: why ? `Its last wake ended early: ${why}.` : 'A wake ended in error. It may not be able to log in.' }
+          this.login = { kind: 'login', at: e.at, ...(why ? { text: `Its last wake ended early: ${why}.`, local: `Its last wake ended early: ${why}.` } : { text: 'A wake ended in error. It may not be able to log in.', local: 'A wake ended in error.' }) }
         }
         else this.login = null
         break
       case 'decision': {
         const d = String(p.decision ?? '')
         if (d === 'cant-think' || /auth/i.test(`${d} ${String(p.reason ?? '')}`)) {
-          this.login = { kind: 'login', at: e.at, text: 'It cannot think: a login or authentication failure.' }
+          this.login = { kind: 'login', at: e.at, text: 'It cannot think: a login or authentication failure.', local: 'It cannot think: its model turned it away.' }
         } else if (d === 'awake') this.login = null
         break
       }
@@ -597,17 +600,27 @@ function makeSite(o: SiteOptions) {
     return best
   }
 
-  const dayOf = (t: number) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(t)
+  const dayOf = (t: number, zone = timeZone) => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(t)
   /** The first minute of the day `t` is in, by the clock on the wall: a day may have 23 or 25 hours. */
-  function midnight(t: number): number {
-    const today = dayOf(t)
+  function midnight(t: number, zone: string): number {
+    const today = dayOf(t, zone)
     let to = Math.floor(t / 60_000), from = to - 26 * 60
-    while (to - from > 1) { const mid = Math.floor((from + to) / 2); if (dayOf(mid * 60_000) === today) to = mid; else from = mid }
+    while (to - from > 1) { const mid = Math.floor((from + to) / 2); if (dayOf(mid * 60_000, zone) === today) to = mid; else from = mid }
     return to * 60_000
+  }
+  /** The zone the engine counts its days in, found as in engine/src/config.ts and localZone there: its own, else the
+   *  machine's. The web app may run in another one: in a container, or since the machine was moved. */
+  function itsZone(): string {
+    const valid = (z: unknown): z is string => { try { return typeof z === 'string' && z !== '' && !!new Intl.DateTimeFormat('en', { timeZone: z }) } catch { return false } }
+    for (const f of ['control/limits.json', 'config.json']) {
+      try { const z = obj(JSON.parse(readPlain(join(o.creatureData!, f)))).timeZone; if (valid(z)) return z } catch { /* it has none there */ }
+    }
+    if (!o.timeZone && /^(Etc\/)?UTC$/.test(timeZone)) try { const z = readFileSync('/etc/timezone', 'utf8').trim(); if (valid(z)) return z } catch { /* then it is UTC */ }
+    return timeZone
   }
   /** As the engine counts it against a limit in minutes a day: all wakes and sleeps, also the running one. */
   function awakeToday(row: (sql: string, ...a: number[]) => Record<string, unknown> | undefined): number {
-    const t = now(), from = midnight(t)
+    const t = now(), from = midnight(t, itsZone())
     return Number(row('SELECT COALESCE(SUM(MIN(COALESCE(ended_at, ?), ?) - MAX(started_at, ?)), 0) AS ms FROM wakes WHERE COALESCE(ended_at, ?) > ? AND started_at < ?', t, t, from, t, from, t)?.ms ?? 0)
   }
   /** Adds why it ended to each wake that did not end well. */
@@ -630,7 +643,7 @@ function makeSite(o: SiteOptions) {
     const b = brain((db) => {
       const row = (sql: string, ...a: (string | number)[]) => db.prepare(sql).get(...a) as Record<string, unknown> | undefined
       const state: Record<string, string> = {}
-      for (const r of db.prepare("SELECT key, value FROM state WHERE key IN ('usage','ownWeek','ownFive','ownCostUsd')").all() as { key: string; value: string }[]) state[r.key] = r.value
+      for (const r of db.prepare("SELECT key, value FROM state WHERE key IN ('usage','ownWeek','ownFive','ownCostUsd','mind')").all() as { key: string; value: string }[]) state[r.key] = r.value
       let usage: unknown = null
       try { usage = state.usage ? JSON.parse(state.usage) : null } catch { /* unreadable: unknown */ }
       const next = row('SELECT next_wake_at AS nextWakeAt FROM wakes WHERE next_wake_at IS NOT NULL ORDER BY id DESC LIMIT 1')
@@ -642,6 +655,7 @@ function makeSite(o: SiteOptions) {
       const first = row(hasKind(db) ? "SELECT min(started_at) AS at FROM wakes WHERE COALESCE(kind, 'wake') = 'wake'" : 'SELECT min(started_at) AS at FROM wakes')
       const message = row(`SELECT direction, substr(text, 1, ${VOICE_CAP}) AS text, at, read_at AS readAt FROM messages ORDER BY id DESC LIMIT 1`) ?? null
       return {
+        local: obj(parseJson(state.mind ?? null)).via === 'relay', // what its last wake thought with
         day, goal, message, firstWakeAt: (first?.at as number | null | undefined) ?? null, goals: goalsWithSteps(db, TODAY_PROJECTS),
         mood: row('SELECT at, label, intensity, note, valence, arousal FROM mood ORDER BY at DESC, id DESC LIMIT 1') ?? null,
         wake: row('SELECT id, reason, started_at AS startedAt, ended_at AS endedAt, status, cost_usd AS costUsd, note FROM wakes ORDER BY id DESC LIMIT 1') ?? null,
@@ -654,7 +668,7 @@ function makeSite(o: SiteOptions) {
     const decision = latest('decision')
     const tool = latest('model-tool_call')
     const shot = latestShot()
-    const alerts = watch.alerts()
+    const alerts = watch.alerts(b?.local)
     const c = chainAlert()
     if (c) alerts.unshift(c)
     for (const f of [gapAlert, sensorsAlert, mirrorAlert, unmentionedAlert]) {

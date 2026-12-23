@@ -169,8 +169,12 @@ test('every process of the test account is ended, as root and for that account o
   for (const [uid, me] of [[991, 991], [991, 1000], [0, 0], [1000, 1000]] as const) await endUser(uid, { me, proc, kill })
   assert.deepEqual(killed, [10, 15], 'never for the user it runs as, for root, or without being root')
   rmSync(join(proc, 'self'), { recursive: true })
-  await endUser(991, { me: 0, proc, kill })
+  const blind: string[] = []
+  const heard = mock.method(console, 'error', (...a: unknown[]) => { blind.push(a.join(' ')) })
+  try { await endUser(991, { me: 0, proc, kill }) } finally { heard.mock.restore() }
   assert.deepEqual(killed, [10, 15], 'nor when its own group of processes cannot be read')
+  assert.equal(blind.length, 1)
+  assert.match(blind[0]!, /own group of processes cannot be read/)
   mkdirSync(join(proc, 'self')); writeFileSync(join(proc, 'self', 'cgroup'), ours)
   const said: string[] = []
   const log = mock.method(console, 'error', (...a: unknown[]) => { said.push(a.join(' ')) })

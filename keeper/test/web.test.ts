@@ -1222,6 +1222,27 @@ test('now tells how long it was awake today: wakes and sleeps since local midnig
   } finally { await w.close() }
 })
 
+test('its awake time today starts at midnight where the creature is, also when the web app runs in another zone', async () => {
+  let at = ''
+  const w = await makeWorld({ web: (dir) => { at = dir; return { timeZone: 'UTC', creatureData: dir } } })
+  try {
+    const cookie = await login(w)
+    const awake = async () => ((await (await get(w, '/api/now', cookie)).json()) as any).energy.awakeTodayMs / MIN_
+    w.now.t = T0 + 61 * MIN_ // 00:01 in Berlin, 23:01 in UTC
+    const db = w.brain()
+    db.prepare("INSERT INTO wakes (reason, started_at, ended_at, status) VALUES ('x', ?, NULL, 'running')").run(T0 + 58 * MIN_)
+    db.close()
+    assert.equal(await awake(), 40, 'without a zone of its own: that of the machine')
+    writeFileSync(join(at, 'config.json'), JSON.stringify({ timeZone: 'Europe/Berlin' }))
+    assert.equal(await awake(), 1)
+    writeFileSync(join(at, 'config.json'), JSON.stringify({ timeZone: 'nowhere' }))
+    assert.equal(await awake(), 40)
+    mkdirSync(join(at, 'control'))
+    writeFileSync(join(at, 'control', 'limits.json'), JSON.stringify({ timeZone: 'Europe/Berlin' }))
+    assert.equal(await awake(), 1, 'the later layer counts, as for the engine')
+  } finally { await w.close() }
+})
+
 test('a wake that failed tells why in our own words, never what the machine said', async () => {
   const w = await makeWorld()
   try {
@@ -1235,6 +1256,10 @@ test('a wake that failed tells why in our own words, never what the machine said
       ['error', { reason: 'auth', detail: `401: your model did not accept this call ${secret}` }, 'its model did not accept the key'],
       ['error', { reason: 'auth', detail: `API Error: 401 OAuth token has expired ${secret}` }, 'its login was not accepted'],
       ['limit', { reason: 'limit', detail: `429 ${secret}` }, 'the limit of its model was reached'],
+      // what our own side says is no word about the key, or about a limit of the model
+      ['error', { reason: 'auth', detail: '403: {"error":{"message":"this is not the model you think with"}}' }, 'its model was changed while it was awake'],
+      ['error', { reason: 'auth', detail: '401: {"error":{"message":"this needs your token"}}' }, 'its access to the model had ended'],
+      ['limit', { reason: 'limit', detail: '429: {"error":{"message":"you have too many calls open at once: up to 4"}}' }, 'it asked its model too many things at once'],
       ['error', { reason: 'error', detail: `404: model not found ${secret}` }, 'the server does not have its model'],
       ['error', { reason: 'error', detail: secret }, undefined],
       ['ok', { reason: 'done' }, undefined],
@@ -1262,5 +1287,13 @@ test('a wake that failed tells why in our own words, never what the machine said
     assert.equal(await alert(), 'Its last wake ended early: its model could not be reached.')
     end({ reason: 'error', detail: secret }, 41)
     assert.equal(await alert(), 'A wake ended in error. It may not be able to log in.')
+    // a model that is not Claude has no login
+    const mind = (via: string) => { const d = w.brain(); d.prepare("INSERT INTO state (key, value) VALUES ('mind', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify({ via })); d.close() }
+    mind('relay')
+    assert.equal(await alert(), 'A wake ended in error.')
+    w.log.append({ at: w.now.t, wakeId: null, source: 'creature', type: 'decision', payload: { decision: 'cant-think' } })
+    assert.equal(await alert(), 'It cannot think: its model turned it away.')
+    mind('claude')
+    assert.equal(await alert(), 'It cannot think: a login or authentication failure.')
   } finally { await w.close() }
 })

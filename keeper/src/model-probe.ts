@@ -103,7 +103,7 @@ export async function endUser(uid: number, o: { me?: number; proc?: string; kill
   if (me !== 0 || !(uid > 0)) return
   const group = (pid: string) => { try { return readFileSync(join(proc, pid, 'cgroup'), 'utf8') } catch { return '' } }
   const ours = group('self')
-  if (!ours) return
+  if (!ours) return console.error('the helper’s own group of processes cannot be read: what a test of a model leaves running is not ended')
   const theirs = () => readdirSync(proc).filter((d) => /^\d+$/.test(d)).map(Number).filter((pid) => {
     try {
       const s = readFileSync(join(proc, String(pid), 'status'), 'utf8')
