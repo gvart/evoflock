@@ -7,7 +7,8 @@ export type Limits = { day: number; week: number } // nano-dollars
 export type Share = { day: number | null; week: number | null } // nano-dollars
 export type Ask = { model: string; creature: number; need: number; total: Limits; share: Share | null; held: Limits }
 export type Room = { day: number; week: number; open: number } // left after everything set aside, not under 0; open: set aside for this model now, by anyone
-/** busy: it would fit if the open calls cost nothing. more: when what counts now no longer does */
+/** busy: it would fit if the open calls cost nothing. more: the first midnight after which it fits, as things stand;
+ *  if none brings enough, the one that ends what counts now */
 export type Answer = { ok: true; id: number } | { ok: false; why: 'busy' | 'day' | 'week'; whose: 'model' | 'share'; more: number }
 export interface Spend {
   reserve(a: Ask): Answer
@@ -17,6 +18,8 @@ export interface Spend {
   /** the call was never made */
   release(id: number): void
   room(a: Omit<Ask, 'need'>): Room
+  /** null: it fits now. Otherwise the `more` that reserve would answer. Nothing is set aside */
+  when(a: Ask): number | null
   /** broken: today's reserves kept without a known cost */
   totals(model: string, creature?: number): { day: number; week: number; broken: number }
   spentSince(creature: number, since: number): number
@@ -134,11 +137,19 @@ export function openSpend(file: string, o: { zone(): string; now?(): number }): 
    *  they would have ended: a midnight that is moved must not bring money. Kept is the name of the old zone, not when its
    *  day began: the clock may be wrong when the change is noticed. For the same reason it goes on at least until the day
    *  of the newest call has ended. */
-  const spans = (t: number): { day: Span; week: Span } => {
-    const zone = o.zone()
-    const here = spansIn(t, zone)
+  const spans = (t: number, zone: string): { day: Span; week: Span; ends: number[] } => {
+    const each = (kind: 'day' | 'week') => [zone, ...(oldZones.all(kind, t) as { name: string }[]).map((z) => z.name)].map((z) => spansIn(t, z)[kind])
+    const all = (e: Span[]): Span => ({ start: Math.min(...e.map((s) => s.start)), end: Math.max(...e.map((s) => s.end)) })
+    const day = each('day'), week = each('week')
+    return { day: all(day), week: all(week), ends: [...day, ...week].map((s) => s.end).sort((a, b) => a - b) }
+  }
+
+  /** The time and the zone now; a change of zone is written down. */
+  const present = (): { t: number; zone: string } => {
+    const t = whole(now(), 'the time'), zone = o.zone()
     const was = (zoneRow.get() as { name: string } | undefined)?.name
     if (was !== zone) {
+      spansIn(t, zone) // one that does not exist throws here
       if (was !== undefined) {
         const upTo = Math.max(t, (newest.get() as { at: number | null }).at ?? 0)
         addOld.run('day', was, dayOf(upTo, was).end)
@@ -146,12 +157,9 @@ export function openSpend(file: string, o: { zone(): string; now?(): number }): 
       }
       setZone.run(zone)
     }
-    const all = (kind: 'day' | 'week'): Span => {
-      const each = [here[kind], ...(oldZones.all(kind, t) as { name: string }[]).map((z) => spansIn(t, z.name)[kind])]
-      return { start: Math.min(...each.map((s) => s.start)), end: Math.max(...each.map((s) => s.end)) }
-    }
-    return { day: all('day'), week: all('week') }
+    return { t, zone }
   }
+  const counting = () => { const { t, zone } = present(); return spans(t, zone) }
 
   type Sums = { day: number; week: number; openDay: number; openWeek: number; broken: number }
   // no upper end: what was written while the clock ran ahead still counts when it is put right
@@ -172,15 +180,28 @@ export function openSpend(file: string, o: { zone(): string; now?(): number }): 
     })
   }
 
+  /** Why a call does not fit now, and when it will; null when it does. */
+  const refusal = (a: Ask, t: number, zone: string): Extract<Answer, { ok: false }> | null => {
+    const need = whole(a.need, 'what a call needs')
+    const at = spans(t, zone)
+    const over = lefts(a, at).filter((l) => need > l.left)
+    if (!over.length) return null
+    const paid = over.find((l) => need > l.left + l.open)
+    const { why, whose, more } = paid ?? over[0]
+    // what counts changes only where a day or a week of a counting zone ends
+    const fits = at.ends.find((e) => lefts(a, spans(e, zone)).every((l) => need <= l.left))
+    return { ok: false, why: paid ? why : 'busy', whose, more: fits ?? more }
+  }
+
   return {
     reserve: (a) => alone(() => {
-      const t = whole(now(), 'the time')
-      const need = whole(a.need, 'what a call needs')
-      const over = lefts(a, spans(t)).filter((l) => need > l.left)
-      if (!over.length) return { ok: true, id: Number(insert.run(t, a.model, a.creature, need).lastInsertRowid) }
-      const paid = over.find((l) => need > l.left + l.open)
-      const { why, whose, more } = paid ?? over[0]
-      return { ok: false, why: paid ? why : 'busy', whose, more }
+      const { t, zone } = present()
+      return refusal(a, t, zone) ?? { ok: true, id: Number(insert.run(t, a.model, a.creature, a.need).lastInsertRowid) }
+    }),
+
+    when: (a) => alone(() => {
+      const { t, zone } = present()
+      return refusal(a, t, zone)?.more ?? null
     }),
 
     settle(id, cost) {
@@ -200,13 +221,13 @@ export function openSpend(file: string, o: { zone(): string; now?(): number }): 
     release(id) { remove.run(id) },
 
     room: (a) => alone(() => {
-      const all = lefts(a, spans(whole(now(), 'the time')))
+      const all = lefts(a, counting())
       const least = (why: 'day' | 'week') => Math.max(0, Math.min(...all.filter((l) => l.why === why).map((l) => l.left)))
       return { day: least('day'), week: least('week'), open: (openNow.get(a.model) as { n: number }).n }
     }),
 
     totals: (model, creature) => alone(() => {
-      const { day, week, broken } = sum(spans(whole(now(), 'the time')), model, creature ?? null)
+      const { day, week, broken } = sum(counting(), model, creature ?? null)
       return { day, week, broken }
     }),
 

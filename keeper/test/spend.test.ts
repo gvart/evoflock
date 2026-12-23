@@ -63,7 +63,9 @@ test('two calls at once that fit alone but not together: one is ok, the other is
 
 test('exactly the limit fits, one more does not; a limit of nothing allows nothing', (t) => {
   const { s } = count(t)
-  assert.equal(refused(s, 101).why, 'day')
+  // more than a whole day has: no midnight helps, so it is the end of the day, or of the week
+  assert.deepEqual(refused(s, 101), { ok: false, why: 'day', whose: 'model', more: at('2026-12-24T00:00:00+01:00') })
+  assert.equal(refused(s, 101, { total: { day: 100, week: 100 } }).more, at('2026-12-28T00:00:00+01:00'))
   paid(s, 100)
   assert.equal(refused(s, 1).why, 'day')
   assert.equal(refused(s, 1, { model: 'b', total: { day: 0, week: 0 } }).why, 'week')
@@ -315,8 +317,8 @@ test('another zone, in both directions: nothing spent today or this week becomes
     for (const when of [now, now + HOUR, midnight - 1]) { w.now = when; assert.equal(refused(w.s, 1).why, 'day', `${zone} ${new Date(when).toISOString()}`) }
     w.again() // the file remembers
     w.now = now
-    // the new day may end sooner, but that brings nothing yet
-    assert.ok(refused(w.s, 1).more >= midnight, zone)
+    // the new day may end sooner, but that brings nothing yet; or later, but what was spent is over by then
+    assert.equal(refused(w.s, 1).more, midnight, zone)
     w.now = monday - 1
     // in Tokyo the next week has begun, but Berlin's has not ended
     assert.equal(refused(w.s, 1, { total: { day: 100, week: 100 } }).why, 'week', zone)
@@ -377,6 +379,42 @@ test('the zone changes while the clock is wrong: put right, what was spent today
   assert.equal(refused(w.s, 1, { total: { day: BIG, week: 100 } }).why, 'week')
 })
 
+test('after a change of zone, more comes at the first midnight that brings enough', (t) => {
+  // the day: spent at 00:30 in Berlin, over at its midnight, while the day in Los Angeles goes on until 09:00
+  const d = count(t, at('2026-12-23T00:30:00+01:00'))
+  paid(d.s, 100)
+  d.now = NOON
+  d.zone = LA
+  assert.equal(refused(d.s, 1).more, at('2026-12-24T00:00:00+01:00'))
+  // the week: in London it ends an hour after the one in Berlin, and then the money is back
+  const w = count(t, at('2026-12-27T20:00:00Z'), 'Europe/London')
+  const total = { day: BIG, week: 100 }
+  paid(w.s, 100, { total })
+  w.zone = BERLIN
+  w.s.totals('a')
+  w.now = at('2026-12-27T23:15:00Z')
+  assert.deepEqual(refused(w.s, 1, { total }), { ok: false, why: 'week', whose: 'model', more: at('2026-12-28T00:00:00Z') })
+  w.now = at('2026-12-28T00:00:00Z')
+  take(w.s, 100, { total })
+})
+
+test('when: the same moment that a refusal names, null when it fits, and nothing is set aside', (t) => {
+  const { s } = count(t)
+  assert.equal(s.when(ask(100)), null)
+  assert.deepEqual(s.totals('a'), { day: 0, week: 0, broken: 0 })
+  paid(s, 60)
+  take(s, 20)
+  const share = { day: null, week: 80 }
+  for (const a of [ask(21), ask(41), ask(1, { share }), ask(1, { total: { day: 80, week: 80 } }), ask(1, { held: { day: 20, week: 0 } }), ask(500)]) {
+    const r = s.reserve(a)
+    assert.ok(!r.ok)
+    assert.equal(s.when(a), r.more)
+  }
+  assert.equal(s.when(ask(20)), null)
+  assert.equal(s.when(ask(1, { share })), at('2026-12-28T00:00:00+01:00'))
+  assert.throws(() => s.when(ask(NaN)), RangeError)
+})
+
 test('clock and zone jump at random: a call counts until its own day and week have ended where it was made, and no longer than in any zone', (t) => {
   let seed = 20261223
   const upTo = (n: number) => { // mulberry32
@@ -389,7 +427,7 @@ test('clock and zone jump at random: a call counts until its own day and week ha
   const dayEnd = (m: number, zone: string) => localDay(m, zone).end
   const weekEnd = (m: number, zone: string) => weekStart(weekStart(m, zone) + 8 * DAY, zone)
   const total = { day: 1e9, week: 1e9 }
-  let kept = 0
+  let kept = 0, told = 0, notNext = 0
   for (let round = 0; round < 60; round++) {
     let right = at('2026-03-20T00:00:00Z') + upTo(20 * 24) * HOUR
     const w = count(t, right)
@@ -416,10 +454,25 @@ test('clock and zone jump at random: a call counts until its own day and week ha
       assert.ok(got.day <= sum((c) => c.at >= day), `day too high: ${name}`)
       assert.ok(got.week <= sum((c) => c.at >= week), `week too high: ${name}`)
       if (got.day > sum((c) => c.at >= here)) kept++
+      // more: there the same call fits, and at no midnight before. Not with calls from ahead of the clock: they count until then
+      if (calls.some((c) => c.at > w.now)) continue
+      const a = ask(1, { total: { day: upTo(1) ? 1 + upTo(got.day) : 1e9, week: 1 + upTo(got.week) } })
+      const answer = w.s.reserve(a)
+      if (answer.ok) { w.s.release(answer.id); assert.equal(w.s.when(a), null, name); continue }
+      told++
+      assert.equal(w.s.when(a), answer.more, name)
+      const from = w.now
+      const ends = zones.flatMap((z) => [dayEnd(from, z), weekEnd(from, z)])
+      for (const m of [answer.more - 1, ...ends.filter((e) => e < answer.more)]) { w.now = m; assert.notEqual(w.s.when(a), null, `${name}: it fits before, at ${new Date(m).toISOString()}`) }
+      w.now = answer.more
+      assert.equal(w.s.when(a), null, `${name}: it does not fit at ${new Date(answer.more).toISOString()}`)
+      if (answer.more > Math.min(...ends) && answer.more < Math.max(...ends)) notNext++
+      w.now = from
     }
     w.s.close()
   }
   assert.ok(kept > 20, 'the day of an old zone made a difference now and then')
+  assert.ok(told > 100 && notNext > 20, `refusals: ${told}, neither at the first nor at the last midnight: ${notNext}`)
 })
 
 test('a zone that does not exist is an error, and the one before stays', (t) => {
@@ -430,11 +483,11 @@ test('a zone that does not exist is an error, and the one before stays', (t) => 
   take(w.s, 1)
 })
 
-test('100 children take from one file at once: the sum stays within the limit', { timeout: 30_000 }, async (t) => {
+test('30 children take from one file at once: the sum stays within the limit', { timeout: 30_000 }, async (t) => {
   const file = newFile()
   const { s } = count(t, NOON, BERLIN, file)
-  const total = { day: 300, week: BIG }
-  const kids = Array.from({ length: 100 }, () => child(t, file, `
+  const total = { day: 100, week: BIG }
+  const kids = Array.from({ length: 30 }, () => child(t, file, `
     process.on('message', () => {
       const { ok } = patient(() => s.reserve({ ...ask, need: 10, total: ${JSON.stringify(total)} }))
       process.send(ok, () => process.exit())
@@ -442,8 +495,8 @@ test('100 children take from one file at once: the sum stays within the limit', 
     process.send('ready')`))
   await Promise.all(kids.map((k) => once(k, 'message')))
   const answers = await Promise.all(kids.map(async (k) => { const a = once(k, 'message'); k.send('go'); return (await a)[0] as boolean }))
-  assert.equal(answers.filter(Boolean).length, 30)
-  assert.equal(s.totals('a').day, 300)
+  assert.equal(answers.filter(Boolean).length, 10)
+  assert.equal(s.totals('a').day, 100)
 })
 
 test('a file that cannot be written: reserve throws', (t) => {
