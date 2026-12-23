@@ -1,0 +1,14 @@
+keeper/test/canvas.spec.ts
+  h_96aeeffd841ada 33,35,102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "9dcf82fb34f767430157ff0f29f10b5796351dd0",
+  "prompts": {},
+  "humans": {
+    "h_96aeeffd841ada": {
+      "author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
