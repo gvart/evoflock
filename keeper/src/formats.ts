@@ -10,7 +10,7 @@ export class Refused extends Error {
 }
 
 /** A request that may go out. rest: all of it but the messages, the cap and the marks for the cache, as a hash; items: its
- *  messages. bytes: of the body with the longest cap, or of its plain form if that is longer. asked: the answer length the creature wants. send: the body with the relay's cap */
+ *  messages. bytes: of the body with the longest cap, or of its plain form if that is longer, and what an indent adds. asked: the answer length the creature wants. send: the body with the relay's cap */
 export type Checked = { bytes: number; rest: string; items: { hash: string; bytes: number }[]; asked: number | null; send(cap: number): Buffer }
 /** The model that was asked for, as the relay knows it. Throws for one that is not allowed. */
 export type Of = (model: unknown) => { money: boolean; provider: Provider; price: Price | null }
@@ -120,6 +120,18 @@ function size(s: string): number {
   for (const piece of s.match(/[^]{1,65536}/gu) ?? []) plain += Buffer.byteLength(piece.normalize('NFKC'))
   return Math.max(n, plain)
 }
+// no honest tool needs more: those of Pi and Claude Code have 9 and 10
+const MAX_DEEP = 64
+/** What a value takes more when it is written with an indent of 4 and a line for each value: some models are shown their
+ *  tools and the shape of their answer so, and that is billed. deep: how many lists and objects it is in. */
+function indent(v: unknown, deep = 0): number {
+  if (typeof v !== 'object' || v === null) return 0
+  if (deep === MAX_DEEP) throw new Refused(400, `the tools or the response_format are nested too deep: up to ${MAX_DEEP} levels`)
+  const all = Object.values(v)
+  if (!all.length) return 0
+  // a line and its indent for each value and for the closing bracket, and a space after each name
+  return all.reduce((n: number, x) => n + indent(x, deep + 1), all.length * (4 * deep + (Array.isArray(v) ? 5 : 6)) + 4 * deep + 1)
+}
 const hash = (s: string) => createHash('sha256').update(s).digest('base64')
 
 const ONLY_TEXT = 'this model only takes text'
@@ -180,6 +192,7 @@ function chatPaid(v: Record<string, unknown>, provider: Provider, price: Price):
     if (!Array.isArray(body.tools) || !body.tools.every((t) => isObj(t) && t.type === 'function' && isObj(t.function))) throw new Refused(400, FUNCTIONS)
     body.tools = body.tools.map((t) => ({ type: 'function', function: pick(t.function, ['name', 'description', 'parameters', 'strict']), ...mark(t) }))
   }
+  const more = indent(body.tools) + indent(body.response_format)
   const choice = body.tool_choice
   if (isObj(choice) && choice.type === 'function' && isObj(choice.function)) body.tool_choice = { type: 'function', function: texts(choice.function, ['name']) }
   else if (choice !== undefined && choice !== null && typeof choice !== 'string') throw new Refused(400, 'only a function can be chosen as a tool')
@@ -195,7 +208,7 @@ function chatPaid(v: Record<string, unknown>, provider: Provider, price: Price):
   const items = (messages as Record<string, unknown>[]).map((m) => ({ hash: hash(text(plain(m))), bytes: size(text(m)) }))
   const start = text(body).slice(0, -1)
   const end = (cap: number) => `,"max_tokens":${cap}}`
-  return { bytes: size(start) + end(99_999).length, rest: hash(text(Array.isArray(rest.tools) ? { ...rest, tools: rest.tools.map(unmarked) } : rest)), items, asked: caps.length ? Math.min(...caps as number[]) : null,
+  return { bytes: size(start) + end(99_999).length + more, rest: hash(text(Array.isArray(rest.tools) ? { ...rest, tools: rest.tools.map(unmarked) } : rest)), items, asked: caps.length ? Math.min(...caps as number[]) : null,
     send: (cap) => Buffer.from(start + end(cap), 'utf8') }
 }
 

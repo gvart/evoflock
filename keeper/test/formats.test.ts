@@ -93,6 +93,28 @@ test('the bytes are those that go out, and the bound is 2,000 over them for a fi
   assert.equal(inputBound(c, null), c.bytes + 2000)
 })
 
+/** What a value takes more when it is written with an indent of 4. */
+const indented = (v: unknown) => JSON.stringify(v, null, 4).length - JSON.stringify(v).length
+/** A list in a list, so many times. */
+const nested = (deep: number, v: unknown = 1): unknown => { for (let i = 0; i < deep; i++) v = [v]; return v }
+
+test('tools and the shape of the answer count as they are when a model is shown them with an indent', () => {
+  const tools = [{ type: 'function', function: { name: 'f', description: 'a "b"\n', parameters: { type: 'object', properties: { a: { type: 'array', items: {} }, b: { enum: [1, null, 'x', []] } }, required: ['a'] } } }, { type: 'function', function: { name: 'g' } }]
+  const response_format = { type: 'json_schema', json_schema: { name: 'x', schema: { enum: nested(50) } } }
+  const c = check({ model: 'a', messages: text(), tools, response_format })
+  assert.equal(c.bytes, c.send(16_000).length + indented(tools) + indented(response_format))
+})
+
+test('tools and the shape of the answer of a paid model are nested up to 64 levels', () => {
+  const tool = (deep: number) => ({ model: 'a', messages: text(), tools: [{ type: 'function', function: { name: 'f', parameters: { enum: nested(deep) } } }] }) // four levels around it
+  const shape = (deep: number) => ({ model: 'a', messages: text(), response_format: { x: nested(deep) } })
+  for (const [ok, no] of [[tool(60), tool(61)], [shape(63), shape(64)], [shape(63), shape(3000)]] as const) {
+    assert.ok(check(ok).bytes > 0)
+    refused(no, /nested too deep/)
+    assert.ok(check(no, { money: false }).bytes > 0, 'a model without money takes them')
+  }
+})
+
 test('the second call of a wake is bound by what the first one was billed; anything else changed, and it is the bytes', () => {
   const tools = [{ type: 'function', function: { name: 'f' } }]
   const long = 'word '.repeat(4000)
