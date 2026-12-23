@@ -111,7 +111,11 @@ install -D -m 0640 -o root -g keeper "$bundle" /var/lib/keeper/engine/engine.bun
 
 cp "$bundle" /tmp/engine-update.bundle && chmod 0644 /tmp/engine-update.bundle
 before=$(g rev-parse HEAD)
-g fetch -q /tmp/engine-update.bundle main:refs/maker/main
+g fetch -q /tmp/engine-update.bundle main:refs/maker/main || {
+  rm -f /tmp/engine-update.bundle
+  echo "This engine does not follow the one this creature was born from: export it into the same folder as before (see README.md, Install)." >&2
+  exit 1
+}
 rm -f /tmp/engine-update.bundle
 
 if [[ -n $(g status --porcelain) ]]; then
