@@ -29,14 +29,17 @@ const only = (args: Record<string, unknown>, ...keys: string[]) => Object.fromEn
 
 // the forms Pi takes an edit in: a list, a list or one edit as JSON text, one edit, and the texts beside it
 function editsOf(args: Record<string, unknown>): { oldText: unknown; newText: unknown }[] | null {
+  const one = (v: unknown) => isObj(v) && typeof v.oldText === "string" && typeof v.newText === "string";
   let edits = args.edits;
   if (typeof edits === "string") {
     try {
-      edits = JSON.parse(edits);
+      const parsed: unknown = JSON.parse(edits);
+      if (Array.isArray(parsed) || one(parsed)) edits = parsed;
     } catch {}
   }
-  const list: unknown[] = Array.isArray(edits) ? [...edits] : isObj(edits) ? [edits] : [];
-  if (typeof args.oldText === "string" && typeof args.newText === "string") list.push({ oldText: args.oldText, newText: args.newText });
+  const beside = one(args); // with these, anything but a list or one whole edit is dropped
+  const list: unknown[] = Array.isArray(edits) ? [...edits] : one(edits) || (isObj(edits) && !beside) ? [edits] : [];
+  if (beside) list.push({ oldText: args.oldText, newText: args.newText });
   const text = (v: unknown) => v !== undefined && (v === null || typeof v !== "object"); // Pi makes a text of a number too
   return list.length > 0 && list.every((e) => isObj(e) && text(e.oldText) && text(e.newText)) ? (list as { oldText: unknown; newText: unknown }[]) : null;
 }
