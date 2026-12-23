@@ -13,6 +13,7 @@ import type { Wake } from "./brain.ts";
 import { claudeAdapter } from "./adapter/claude.ts";
 import { piAdapter } from "./adapter/pi.ts";
 import { contextWindow, mindAdapter, relayEnv } from "./mind.ts";
+import { purse } from "./purse.ts";
 import type { ModelAdapter, ModelEvent } from "./adapter/types.ts";
 import { detectBody } from "./hardware.ts";
 import { startFace } from "./face/server.ts";
@@ -110,6 +111,7 @@ const life = new Life({ brain, adapter, config, clock, journal, body: { ...detec
   engine: { version: startHead?.slice(0, 7) ?? null, startedAt: clock.now() },
   secrets,
   board: boardFrom(process.env),
+  purse: process.env.MIND_URL && process.env.MIND_TOKEN ? purse(process.env.MIND_URL, process.env.MIND_TOKEN, clock) : null,
 });
 life.recover();
 

@@ -285,3 +285,30 @@ test("check_energy on a time limit: the share of today's minutes left and when t
   const got = JSON.parse(text(await c.callTool({ name: "check_energy", arguments: {} })));
   assert.deepEqual(got, { level: 75, fiveHourResetsAt: null, weekResetsAt: null, refillsAt: START + 86_400_000, recentWakeCostsUsd: [0] });
 });
+
+test("check_energy with a limit in money: what the engine last heard, when more comes, and why there is none", async () => {
+  const { brain, config, clock } = open(tmp());
+  brain.setState("usage", JSON.stringify({ fiveHour: { used: 1, resetsAt: START + 1 }, week: { used: 1, resetsAt: START + 2 }, at: START }));
+  brain.setState("mind", JSON.stringify({ via: "relay", name: "a", model: "a", deep: null, contextWindow: null, limit: { kind: "money" } }));
+  const c = await connect(brain, config, clock, brain.startWake("t", "m").id);
+  const check = async (left: object | null) => {
+    if (left) brain.setState("money", JSON.stringify({ share: 0.42, opens: true, ending: false, more: null, say: null, spent: 0, ...left }));
+    const { recentWakeCostsUsd: _, ...rest } = JSON.parse(text(await c.callTool({ name: "check_energy", arguments: {} })));
+    return rest;
+  };
+  const none = { fiveHourResetsAt: null, weekResetsAt: null };
+  assert.deepEqual(await check(null), { level: 0, ...none, refillsAt: null });
+  assert.deepEqual(await check({}), { level: 42, ...none, refillsAt: null });
+  const say = "The money for today is used up. More comes at midnight.";
+  assert.deepEqual(await check({ share: 0, opens: false, more: START + 5, say }), { level: 0, ...none, refillsAt: START + 5, note: say });
+  // told that the money is about to end, it rests with the first call: another one would cost more of it
+  fs.writeFileSync(path.join(config.dataDir, "wake-end.json"), JSON.stringify({ wakeId: 1, endsAt: START + 60 * 60_000 }));
+  await check({ share: 0.9 });
+  assert.match(text(await c.callTool({ name: "rest", arguments: { note: "n" } })), /call rest again/);
+  brain.setState("restTurnedBack", "");
+  await check({ share: 0.9, ending: true });
+  assert.match(text(await c.callTool({ name: "rest", arguments: { note: "n" } })), /^Your note is kept/);
+  // left over from an earlier model, it says nothing
+  brain.setState("mind", "");
+  assert.equal("refillsAt" in (await check(null)), false);
+});

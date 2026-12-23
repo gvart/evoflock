@@ -213,7 +213,7 @@ test("a wake: arguments, prompt, folder and the two config files", async () => {
   assert.equal(fs.realpathSync(d.cwd), fs.realpathSync(os.tmpdir()));
   assert.equal(d.mode, 0o700);
   assert.deepEqual(JSON.parse(d.files["models.json"]), {
-    providers: { mind: { baseUrl: "http://127.0.0.1:9/v1", api: "openai-completions", apiKey: "$MIND_TOKEN", models: [{ id: "fake-model", contextWindow: 32_000 }] } },
+    providers: { mind: { baseUrl: "http://127.0.0.1:9/v1", api: "openai-completions", apiKey: "$MIND_TOKEN", models: [{ id: "fake-model", contextWindow: 32_000, maxTokens: 16_000 }] } },
   });
   assert.deepEqual(JSON.parse(d.files["mcp.json"]), {
     autoEnableCodemode: false,

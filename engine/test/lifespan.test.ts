@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { dayOf, lifeLines, readLife } from "../src/lifespan.ts";
+import { LAST_WAKE_MS, dayOf, lastWakeAt, lifeLines, readLife } from "../src/lifespan.ts";
 
 const DAY = 86_400_000;
 const BORN = Date.UTC(2026, 11, 21, 15, 37); // 16:37 in Berlin
@@ -42,4 +42,12 @@ test("the lifespan is told truthfully, with or without an end, and the mode is s
     lifeLines({ ...rec, lifespanDays: null, diesAt: null }, BORN + 3 * DAY, "Europe/Berlin"),
     "You were born on 21 December 2026. Your life has no set end. The person who made you may write to you.",
   );
+});
+
+test("the last wake comes at the end; with money 15 minutes before it, and a life with no set end has none", () => {
+  const rec = { lifeId: 2, bornAt: BORN, lifespanDays: 1, diesAt: BORN + DAY, mode: "with" as const, inheritedNote: null };
+  assert.equal(lastWakeAt(rec, false), BORN + DAY);
+  assert.equal(lastWakeAt(rec, true), BORN + DAY - 15 * 60_000);
+  assert.equal(LAST_WAKE_MS, 15 * 60_000);
+  for (const r of [null, { ...rec, lifespanDays: null, diesAt: null }]) assert.equal(lastWakeAt(r, true), Infinity);
 });

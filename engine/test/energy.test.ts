@@ -247,3 +247,29 @@ test("time limit: used-up minutes refuse with why 'quota' until the day ends, an
   assert.deepEqual(mayWake(closed, c), { ok: false, why: "window", retryAt: NOW + HOUR });
   assert.deepEqual(mayWake(closed, c, { force: true }), { ok: true });
 });
+
+// --- money ---
+
+const left = (o: object = {}) => ({ share: 0.5, opens: true, ending: false, more: null, say: null, spent: 0, ...o });
+const withMoney = (money: ReturnType<typeof left> | null, over: object = {}): EnergyState => ({ ...state(usage(1, 1), 1), money, ...over });
+
+test("money: energy is what is left of it, and Claude's numbers say nothing", () => {
+  assert.equal(energyLevel(withMoney(left()), c), 50);
+  assert.equal(energyLevel(withMoney(left({ share: 0.004 })), c), 0);
+  assert.equal(energyLevel(withMoney(null), c), 0);
+  assert.deepEqual(mayWake(withMoney(left()), c), { ok: true });
+});
+
+test("money: without it nothing starts, also when forced; it says when more comes, and a minute when that is not known or past", () => {
+  for (const force of [false, true]) {
+    const at = (m: ReturnType<typeof left> | null) => mayWake(withMoney(m), c, { force });
+    assert.deepEqual(at(left({ opens: false, more: NOW + HOUR })), { ok: false, why: "money", retryAt: NOW + HOUR });
+    for (const m of [null, left({ opens: false }), left({ opens: false, more: NOW }), left({ opens: false, more: NOW - HOUR })]) assert.deepEqual(at(m), { ok: false, why: "money", retryAt: NOW + 60_000 });
+  }
+});
+
+test("money: a part of the day it sleeps through still holds, unless forced", () => {
+  const asleep = withMoney(left(), { window: { endsAt: NOW + HOUR, maxWakeMs: 0 } });
+  assert.deepEqual(mayWake(asleep, c), { ok: false, why: "window", retryAt: NOW + HOUR });
+  assert.deepEqual(mayWake(asleep, c, { force: true }), { ok: true });
+});

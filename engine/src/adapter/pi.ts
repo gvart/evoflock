@@ -9,6 +9,7 @@ import type { EndReason, ModelAdapter, ModelEvent, WakeRequest } from "./types.t
 const KILL_AFTER_MS = 10_000;
 const CLOSE_WITHIN_MS = 1000;
 const MAX_CLOSE_TRIES = 10;
+const MAX_TOKENS = 16_000; // the longest answer: what a call with a limit in money may have
 const EXTENSION = path.join(import.meta.dirname, "pi-extension.ts");
 const WEBTOOLS = path.join(import.meta.dirname, "..", "webtools.ts");
 
@@ -161,7 +162,7 @@ export function piAdapter(opts: {
   function configure(dir: string, req: WakeRequest): void {
     writeConfig(dir, "models.json", {
       providers: {
-        mind: { baseUrl: opts.url, api: "openai-completions", apiKey: "$MIND_TOKEN", models: [{ id: req.model, contextWindow: opts.contextWindow() }] },
+        mind: { baseUrl: opts.url, api: "openai-completions", apiKey: "$MIND_TOKEN", models: [{ id: req.model, contextWindow: opts.contextWindow(), maxTokens: MAX_TOKENS }] },
       },
     });
     const quarter = Math.floor(opts.contextWindow() / 4);

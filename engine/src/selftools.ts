@@ -13,8 +13,10 @@ import { openBrainDb } from "./db.ts";
 import { FIVE_HOURS, energyLevel, opensAt, restInterval } from "./energy.ts";
 import { activeWindow, restCap } from "./schedule.ts";
 import { energyBand, localZone, span } from "./context.ts";
-import { clockAt, readLife } from "./lifespan.ts";
+import { clockAt, lastWakeAt, readLife } from "./lifespan.ts";
 import { dayLimit, keptMind } from "./mind.ts";
+import { leftAt, readLeft } from "./purse.ts";
+import type { Left } from "./purse.ts";
 import fs from "node:fs";
 import type { Usage } from "./energy.ts";
 import { openJournal } from "./journal.ts";
@@ -131,11 +133,22 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
     });
 
   const today = (now: number) => dayLimit(keptMind(brain.state("mind")), brain, now, config.timeZone);
+  const paid = () => keptMind(brain.state("mind"))?.limit.kind === "money";
+  // what the engine last heard; undefined without a limit in money
+  const money = (): Left | null | undefined => {
+    if (!paid()) return undefined;
+    try {
+      return readLeft(JSON.parse(brain.state("money") ?? "null"));
+    } catch {
+      return null;
+    }
+  };
+  const moneyAt = (t: number) => leftAt(money() ?? null, t) ?? undefined;
   const energyNow = () => {
     const now = clock.now();
     const window = activeWindow(config.schedule, now, config.timeZone);
     return energyLevel(
-      { usage: readUsage(brain.state("usage")), ownWeek: num(brain.state("ownWeek")), ownFive: num(brain.state("ownFive")), window, ownRunMs: brain.runMsSince(now - FIVE_HOURS), now, day: today(now) },
+      { usage: readUsage(brain.state("usage")), ownWeek: num(brain.state("ownWeek")), ownFive: num(brain.state("ownFive")), window, ownRunMs: brain.runMsSince(now - FIVE_HOURS), now, day: today(now), money: money() },
       config,
     );
   };
@@ -157,7 +170,8 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
     const w = brain.wakeById(wakeId);
     if (!w || w.kind !== "wake" || w.reason === "message") return null;
     const { endsAt } = wakeEndNow();
-    if (typeof endsAt !== "number") return null;
+    // with the money about to end, one more call could be the one too many
+    if (typeof endsAt !== "number" || money()?.ending) return null;
     const now = clock.now();
     const used = now - w.startedAt;
     if (used >= 10 * MIN || used >= 0.2 * (endsAt - w.startedAt) || energyBand(energyNow()) !== "plenty") return null;
@@ -198,6 +212,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       const now = clock.now();
       const window = activeWindow(config.schedule, now, config.timeZone);
       const day = today(now);
+      const left = money();
       return {
         level: energyLevel(
           {
@@ -208,10 +223,13 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
             ownRunMs: brain.runMsSince(now - FIVE_HOURS),
             now,
             day,
+            money: left,
           },
           config,
         ),
-        ...(day
+        ...(left !== undefined
+          ? { fiveHourResetsAt: null, weekResetsAt: null, refillsAt: left?.more ?? null, ...(left?.say ? { note: left.say } : {}) }
+          : day
           ? { fiveHourResetsAt: null, weekResetsAt: null, refillsAt: day.resetsAt }
           : { fiveHourResetsAt: usage?.fiveHour.resetsAt ?? null, weekResetsAt: usage?.week.resetsAt ?? null }),
         recentWakeCostsUsd: brain.lastWakes(10).map((w) => w.costUsd),
@@ -234,10 +252,11 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       const done = "Nothing more is needed: this wake can end now.";
       if (wakeEndNow().last === true) return `Your note is kept, as your last words. ${done}`;
       const life = readLife(config.dataDir);
-      // a part it sleeps through and today's minutes come first; no wake is set for after the end of its life, and nothing holds that one up
-      const at = Math.min(opensAt(nextWakeAt, config, today), life?.diesAt ?? Infinity);
-      const later = at !== life?.diesAt;
-      const sooner = life?.mode !== "alone" && opensAt(now, config, today) < at;
+      // a part it sleeps through, today's minutes and the money come first; no wake is set for after its last one, and nothing holds that one up
+      const last = lastWakeAt(life, paid());
+      const at = Math.min(opensAt(nextWakeAt, config, today, moneyAt), last);
+      const later = at !== last;
+      const sooner = life?.mode !== "alone" && opensAt(now, config, today, moneyAt) < at;
       const but = later ? ` A long sleep or little energy can make it later${sooner ? ", a message sooner" : ""}.` : sooner ? " A message can make it sooner." : "";
       return `Your note is kept. You will wake again at ${clockAt(at, localZone(config.timeZone))}${later ? " at the earliest" : ""}, in ${span(at - now)}.${but}${a.restart === true ? " Your engine starts again after this wake." : ""} ${done}`;
     });

@@ -14,9 +14,12 @@ export type Mind = {
   deep: string | null; // for a wake that asked for a stronger mind; null is the same model
   contextWindow: number | null;
   // usage: the shares of Claude's own numbers, as in the config
-  limit: { kind: "usage" } | { kind: "time"; minutesPerDay: number };
+  // money: how much is not said here, and nothing written here changes it (see purse.ts)
+  limit: { kind: "usage" } | { kind: "time"; minutesPerDay: number } | { kind: "money" };
+  format?: (typeof FORMATS)[number]; // how its model is spoken to; absent is chat
 };
 
+const FORMATS = ["chat", "responses", "gemini", "messages"] as const;
 const DEFAULT_WINDOW = 32_000;
 const DAY_MIN = 24 * 60;
 const MAX_NAME = 80;
@@ -31,6 +34,7 @@ function parseLimit(v: unknown, via: Mind["via"]): Mind["limit"] | null {
   if (!isObj(v)) return null;
   // Claude has its own numbers, which say nothing about the use of another model
   if (v.kind === "usage" && via === "claude") return { kind: "usage" };
+  if (v.kind === "money" && via === "relay") return { kind: "money" };
   if (v.kind === "time" && via === "relay" && isWhole(v.minutesPerDay, DAY_MIN)) return { kind: "time", minutesPerDay: v.minutesPerDay };
   return null;
 }
@@ -45,6 +49,7 @@ function parseMind(text: string): Mind | string {
   }
   if (!isObj(v)) return "not an object";
   const { via, name, model, deep, contextWindow } = v;
+  const format = FORMATS.find((f) => f === v.format);
   if (via !== "claude" && via !== "relay") return "via";
   if (typeof name !== "string" || !oneLine(name)) return "name";
   if (!isModel(model)) return "model";
@@ -52,7 +57,8 @@ function parseMind(text: string): Mind | string {
   if (contextWindow !== null && !isWhole(contextWindow, Number.MAX_SAFE_INTEGER)) return "contextWindow";
   const limit = parseLimit(v.limit, via);
   if (!limit) return "limit";
-  return { via, name, model, deep, contextWindow, limit };
+  if ("format" in v && !format) return "format";
+  return { via, name, model, deep, contextWindow, limit, ...(format ? { format } : {}) };
 }
 
 export function checkMind(dataDir: string): { mind: Mind | null; problem: string | null } {
@@ -67,7 +73,7 @@ export function checkMind(dataDir: string): { mind: Mind | null; problem: string
   return typeof m === "string" ? { mind: null, problem: m } : { mind: m, problem: null };
 }
 
-/** null when missing or not valid */
+/** null when missing or not valid: only `problem` tells which, and only a missing one means Claude */
 export const readMind = (dataDir: string): Mind | null => checkMind(dataDir).mind;
 
 /** the mind kept in the brain's state: the one the running or last wake has */

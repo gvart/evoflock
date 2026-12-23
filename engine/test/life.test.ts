@@ -1976,19 +1976,48 @@ test("the mind counts as told only once a wake has really happened", async () =>
   assert.deepEqual(said, said.map((_, i) => i <= first));
 });
 
-test("a mind.json that is not valid counts as none, and is journaled once", async () => {
+test("a mind.json it cannot read: it keeps the last one, without one it does not wake, and never asks Claude", async () => {
   const s = lasting(0, 10);
   think(s, '{"via":"relay"');
   await s.step();
+  fs.writeFileSync(s.ctl("wake-now"), "");
   await s.run(HOUR);
-  assert.equal(ofType(s, "mind-invalid").length, 1);
-  assert.equal(s.requests[1]!.mind, undefined);
-  assert.equal(s.requests[1]!.model, "opus");
+  assert.equal(s.requests.length, 0, "also not by hand");
+  assert.deepEqual(ofType(s, "mind-invalid").map((e) => e.payload), [{ problem: "not JSON" }], "it says why, once");
+  assert.deepEqual(ofType(s, "decision").map((e) => e.payload), [{ decision: "no-mind", reason: "not JSON", until: null }]);
   think(s, QWEN);
   await s.run(10 * MIN);
-  think(s, { ...QWEN, limit: { kind: "money" } } as never);
-  await s.run(HOUR);
+  const n = s.requests.length;
+  assert.ok(n > 0);
+  think(s, { ...QWEN, limit: { kind: "hours" } } as never);
+  await s.run(30 * MIN);
+  assert.ok(s.requests.length > n);
+  assert.deepEqual([...new Set(s.requests.map((r) => r.mind?.name))], ["qwen3:8b"]);
   assert.equal(ofType(s, "mind-invalid").length, 2);
+  // also after a restart, and with a mind that an engine before this one kept
+  s.brain.setState("mind", JSON.stringify(QWEN));
+  const again = s.newLife();
+  again.recover();
+  s.clock.advance(10 * MIN);
+  await again.tick();
+  await again.settled();
+  assert.equal(s.requests.at(-1)!.mind?.name, "qwen3:8b");
+  // only a missing file means Claude
+  think(s, null);
+  await s.run(20 * MIN);
+  assert.equal(s.requests.at(-1)!.mind, undefined);
+  const m = s.requests.length;
+  think(s, "{");
+  await s.run(HOUR);
+  assert.equal(s.requests.length, m);
+});
+
+test("an end of life that comes while its mind cannot be read asks nobody", async () => {
+  const s = lasting(0, 10);
+  think(s, "{");
+  fs.writeFileSync(path.join(s.dir, "life.json"), JSON.stringify({ lifeId: 1, bornAt: START, lifespanDays: 1, diesAt: START, mode: "with" }));
+  await s.run(10 * MIN);
+  assert.equal(s.requests.length, 0);
 });
 
 test("a server that is down: the wake ends as error, and a later wake succeeds", async () => {

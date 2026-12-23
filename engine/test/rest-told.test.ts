@@ -27,7 +27,7 @@ const QWEN = (minutesPerDay: number) => ({ via: "relay", name: "qwen3:8b", model
 type World = { brain: Brain; clock: ReturnType<typeof fakeClock>; dir: string };
 
 /** One wake at `at` that rests with `args`; then time passes until the next wake. */
-async function restAndWake(o: { at: number; args?: object; limits?: object; zone?: string; mind?: object; now?: boolean; life?: object; before?: (w: World, id: number) => void; sleepDue?: boolean }) {
+async function restAndWake(o: { at: number; args?: object; limits?: object; zone?: string; mind?: object; now?: boolean; life?: object; before?: (w: World, id: number) => void; sleepDue?: boolean; money?: object }) {
   const zone = o.zone ?? "UTC";
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "told-"));
   const ctl = path.join(dir, "control");
@@ -50,11 +50,17 @@ async function restAndWake(o: { at: number; args?: object; limits?: object; zone
   }
   const wakes: { kind: string; at: number }[] = [];
   let told = "";
+  // the money it was given for its first wake is gone after it, until more comes
+  const left = () => {
+    const l = { share: 0.5, opens: true, ending: false, more: null as number | null, say: null, spent: 0 };
+    return wakes.length ? { ...l, ...o.money, opens: clock.now() >= ((o.money as { more?: number }).more ?? 0) } : l;
+  };
   const adapter: ModelAdapter = {
     async *run(req) {
       wakes.push({ kind: req.kind, at: clock.now() });
       if (told) return void (yield { type: "end" as const, reason: "done" as const, costUsd: 0 });
       o.before?.({ brain, clock, dir }, req.wakeId);
+      if (o.money) brain.setState("money", JSON.stringify(left()));
       const [a, b] = InMemoryTransport.createLinkedPair();
       const client = new Client({ name: "t", version: "0" });
       await Promise.all([selfTools(brain, loadConfig(dir, {}), clock, req.wakeId).connect(a), client.connect(b)]);
@@ -65,7 +71,7 @@ async function restAndWake(o: { at: number; args?: object; limits?: object; zone
       yield { type: "end" as const, reason: "done" as const, costUsd: 0 };
     },
   };
-  const life = new Life({ brain, adapter, config: () => loadConfig(dir, {}), clock, journal, body: { memoryMb: 1, diskFreeMb: 1, cpus: 1, screens: [], touch: false, audioOut: false, microphone: false, camera: false, desktop: null }, onState: () => {} });
+  const life = new Life({ brain, adapter, config: () => loadConfig(dir, {}), clock, journal, body: { memoryMb: 1, diskFreeMb: 1, cpus: 1, screens: [], touch: false, audioOut: false, microphone: false, camera: false, desktop: null }, onState: () => {}, ...(o.money ? { purse: { now: left, ask: async () => left() } } : {}) });
   const step = async () => { await life.tick(); await life.settled(); };
   await step();
   const rested = clock.now();
@@ -182,4 +188,20 @@ test("a rest without minutes never ends before the time told, also when it gets 
   await life.settled();
   assert.ok(stored > at + 90 * MIN);
   assert.equal(brain.lastWakes(1)[0]!.nextWakeAt, stored);
+});
+
+const PAID = { ...QWEN(1), limit: { kind: "money" } };
+test("the time told is the next wake: the money is used up, so when more comes; no message helps", async () => {
+  const more = Date.UTC(2026, 0, 2);
+  const r = await restAndWake({ at: Date.UTC(2026, 0, 1, 15), args: { minutes: 30 }, mind: PAID, money: { more } });
+  assert.equal(r.next, more);
+  assert.equal(r.told, says(r, `${LATER}.`));
+});
+
+test("the time told is the next wake: the last one, which with a limit in money comes 15 minutes before the end", async () => {
+  const at = Date.UTC(2026, 0, 1, 20, 40), diesAt = Date.UTC(2026, 0, 1, 22);
+  const life = { lifeId: 1, bornAt: diesAt - DAY, lifespanDays: 1, diesAt, mode: "with", inheritedNote: null };
+  const r = await restAndWake({ at, args: { minutes: 300 }, mind: PAID, money: { more: diesAt + HOUR }, life });
+  assert.equal(r.next, diesAt - 15 * MIN);
+  assert.equal(r.told, `Your note is kept. You will wake again at 21:45, in 1 h 5 min.${DONE}`);
 });

@@ -6,7 +6,7 @@ import path from "node:path";
 export type LifeRecord = { lifeId: number; bornAt: number; lifespanDays: number | null; diesAt: number | null; mode: "alone" | "with"; inheritedNote: string | null };
 export const LIFE_FILE = "life.json"; // in the data folder
 export const ENDED_FILE = "ended.json"; // in the data folder, written once the last wake is over
-export const LAST_WAKE_MS = 15 * 60_000; // the last wake, when its time comes while asleep
+export const LAST_WAKE_MS = 15 * 60_000; // the last wake, when its time comes while asleep, or with a limit in money
 const DAY = 86_400_000;
 
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -24,6 +24,10 @@ export function readLife(dataDir: string): LifeRecord | null {
   if (days === null ? dies !== null : !(isNum(days) && days > 0 && isNum(dies))) return null;
   return { lifeId: v.lifeId, bornAt: v.bornAt, lifespanDays: days as number | null, diesAt: dies as number | null, mode: v.mode, inheritedNote: typeof v.inheritedNote === "string" ? v.inheritedNote : null };
 }
+
+/** When the last wake begins, if none runs then; Infinity for a life with no set end. With a limit in money that is before
+ *  the end, so that it is not a wake of any length that uses up the money first. */
+export const lastWakeAt = (r: LifeRecord | null, money: boolean): number => (r?.diesAt == null ? Infinity : r.diesAt - (money ? LAST_WAKE_MS : 0));
 
 // day 1 is the first 24 hours after birth
 export const dayOf = (bornAt: number, now: number) => Math.floor((now - bornAt) / DAY) + 1;

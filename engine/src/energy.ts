@@ -1,4 +1,5 @@
 import type { Config } from "./config.ts";
+import type { Left } from "./purse.ts";
 import { activeWindow } from "./schedule.ts";
 
 export type Window = { used: number; resetsAt: number }; // used 0..1, resetsAt epoch ms
@@ -12,8 +13,9 @@ export type Usage = { fiveHour: Window; week: Window; at: number } | null; // nu
 export type EnergyWindow = { endsAt: number; startsAt?: number; maxWakeMs?: number | null };
 // day: today's minutes, for a mind with a time limit. They then stand in for all the use above.
 export type DayLimit = { usedMs: number; allowedMs: number; resetsAt: number };
-export type EnergyState = { usage: Usage; ownWeek: number; ownFive: number; window: EnergyWindow; ownRunMs: number; now: number; day?: DayLimit };
-export type Decision = { ok: true } | { ok: false; why: "reserve" | "share" | "pace" | "exhausted" | "window" | "quota"; retryAt: number };
+// money: what is left of it, for a mind with a limit in money; null: not known. It too stands in for all the use above.
+export type EnergyState = { usage: Usage; ownWeek: number; ownFive: number; window: EnergyWindow; ownRunMs: number; now: number; day?: DayLimit; money?: Left | null };
+export type Decision = { ok: true } | { ok: false; why: "reserve" | "share" | "pace" | "exhausted" | "window" | "quota" | "money"; retryAt: number };
 export const FIVE_HOURS = 5 * 3_600_000;
 
 const HOUR = 3_600_000;
@@ -27,6 +29,8 @@ const closed = (w: EnergyWindow) => w.maxWakeMs === 0;
 const runCap = (c: Config) => c.fiveHourShare * FIVE_HOURS;
 // a run-time quota spent: look again in a while, as older wake time leaves the five hours
 const RUN_RETRY = 15 * 60_000;
+// nobody knows when there is money: ask again
+const MONEY_RETRY = 60_000;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -74,7 +78,9 @@ export const ownFiveNow = (s: EnergyState) => (s.usage === null || s.usage.fiveH
 export function energyLevel(s: EnergyState, c: Config): number {
   const ownTerm = (own: number, cap: number) => (cap > 0 ? 1 - own / cap : 0);
   let m: number;
-  if (s.day) {
+  if (s.money !== undefined) {
+    m = s.money ? s.money.share : 0;
+  } else if (s.day) {
     m = ownTerm(s.day.usedMs, s.day.allowedMs);
   } else if (s.usage === null) {
     m = c.fiveHourShare < 1 ? ownTerm(s.ownRunMs, runCap(c)) : 1;
@@ -94,6 +100,11 @@ export function mayWake(s: EnergyState, c: Config, opts?: { force?: boolean }): 
   const force = opts?.force === true;
   const u = s.usage;
   const win = s.window;
+  if (s.money !== undefined) {
+    // also when forced: without money no call is answered
+    if (!s.money?.opens) return { ok: false, why: "money", retryAt: s.money?.more && s.money.more > s.now ? s.money.more : s.now + MONEY_RETRY };
+    return !force && closed(win) ? { ok: false, why: "window", retryAt: win.endsAt } : { ok: true };
+  }
   if (s.day) {
     if (force) return { ok: true };
     if (closed(win)) return { ok: false, why: "window", retryAt: win.endsAt };
@@ -137,12 +148,12 @@ export function mayWake(s: EnergyState, c: Config, opts?: { force?: boolean }): 
   return { ok: true };
 }
 
-/** The first time from `t` on at which the parts of the day, and a day's minutes under a time limit, let it wake.
- *  `day`: those minutes as they are for a given time. */
-export function opensAt(t: number, c: Config, day: (t: number) => DayLimit | undefined): number {
+/** The first time from `t` on at which the parts of the day, and a day's minutes or the money under such a limit, let it
+ *  wake. `day` and `money`: those as they are for a given time. */
+export function opensAt(t: number, c: Config, day: (t: number) => DayLimit | undefined, money?: (t: number) => Left | undefined): number {
   // it may take several: midnight can be in a part it sleeps through, and another such part can follow
   for (let i = 0; i < 20; i++) {
-    const may = mayWake({ usage: null, ownWeek: 0, ownFive: 0, window: activeWindow(c.schedule, t, c.timeZone), ownRunMs: 0, now: t, day: day(t) }, c);
+    const may = mayWake({ usage: null, ownWeek: 0, ownFive: 0, window: activeWindow(c.schedule, t, c.timeZone), ownRunMs: 0, now: t, day: day(t), money: money?.(t) }, c);
     if (may.ok) return t;
     t = may.retryAt;
   }
