@@ -131,8 +131,9 @@ export function piAdapter(opts: {
     });
     const quarter = Math.floor(opts.contextWindow() / 4);
     writeConfig(dir, "settings.json", {
-      // when to shorten a long wake, and how much to keep: Pi's own numbers do not fit a small window
-      compaction: { reserveTokens: Math.min(16_384, quarter), keepRecentTokens: Math.min(20_000, quarter) },
+      // when to shorten a long wake, and how much to keep: Pi's own numbers do not fit a small window.
+      // Pi also keeps 4096 free itself, so without them no room for an answer would be left
+      compaction: { reserveTokens: Math.min(16_384, 4096 + quarter), keepRecentTokens: Math.min(20_000, quarter) },
       httpIdleTimeoutMs: "disabled", // a slow model may be silent for long; the wake's own end is the limit
       cacheWarming: "off", // no call that nobody asked for
     });

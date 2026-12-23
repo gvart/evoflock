@@ -195,7 +195,7 @@ test("the settings fit the window, and nothing but the wake's own end cuts a slo
     return JSON.parse(readDump(dump).files["settings.json"]);
   };
   const rest = { httpIdleTimeoutMs: "disabled", cacheWarming: "off" };
-  assert.deepEqual(await settings(16_000, "wake"), { compaction: { reserveTokens: 4000, keepRecentTokens: 4000 }, ...rest });
+  assert.deepEqual(await settings(16_000, "wake"), { compaction: { reserveTokens: 8096, keepRecentTokens: 4000 }, ...rest });
   assert.deepEqual(await settings(200_000, "sleep"), { compaction: { reserveTokens: 16_384, keepRecentTokens: 20_000 }, ...rest });
 });
 
