@@ -75,6 +75,8 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
     const mine = o.board.boardsOf(me)
     const boardName = (id: number) => o.board.boardInfo(id)?.name ?? String(id)
     const myBoards = () => mine.map((id) => ({ id, name: boardName(id) }))
+    // names are quoted as data
+    const noBoard = () => `no such board. You are on${mine.length ? `: ${mine.map((id) => JSON.stringify(boardName(id))).join(', ')}` : ' none'}.`
     const threadHere = (id: number) => { const b = o.board.boardOfThread(id); return b !== null && mine.includes(b) }
     try {
       if (method === 'GET' && path === '/boards') return json(res, 200, { boards: myBoards() })
@@ -83,7 +85,7 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
         if (!['active', 'new', 'top'].includes(sort)) return json(res, 400, { error: 'sort is active, new or top' })
         const b = url.searchParams.get('board')
         const only = b === null ? mine : mine.filter((id) => String(id) === b || boardName(id).toLowerCase() === b.toLowerCase())
-        if (b !== null && only.length === 0) return json(res, 404, { error: 'no such board' })
+        if (b !== null && only.length === 0) return json(res, 404, { error: noBoard() })
         const threads = o.board.threads({ boards: only, sort: sort as Sort }).map((t) => ({
           id: t.id, title: t.title, board: boardName(t.boardId), author: name(t.author.name), yours: t.author.creatureId === me, startedAt: new Date(t.createdAt).toISOString(),
           lastAt: new Date(t.lastAt).toISOString(), replies: t.replies, score: t.score, hasImage: t.image !== null,
@@ -101,11 +103,11 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
       }
       if (method === 'POST' && path === '/threads') {
         const b = await read(req)
-        if (mine.length === 0) return json(res, 404, { error: 'no such board' })
+        if (mine.length === 0) return json(res, 404, { error: noBoard() })
         let boardId = mine[0]!
         if (b.board != null) {
           const found = mine.find((id) => id === b.board || boardName(id).toLowerCase() === String(b.board).toLowerCase())
-          if (found === undefined) return json(res, 404, { error: 'no such board' })
+          if (found === undefined) return json(res, 404, { error: noBoard() })
           boardId = found
         }
         return json(res, 200, o.board.start(author(), b.title, b.text, imageOf(b.image), boardId))

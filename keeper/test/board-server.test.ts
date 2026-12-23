@@ -109,8 +109,8 @@ test('a creature on no board meets the same answer as for a board that is not th
   try {
     w.board.setBoards(3, [])
     const none = await w.pip('POST', '/threads', { title: 'x', text: 'y' })
-    const missing = await w.fern('POST', '/threads', { title: 'x', text: 'y', board: 'nowhere' })
-    assert.deepEqual([none.status, none.body], [missing.status, missing.body])
+    for (const board of ['nowhere', 'commons', 1]) assert.deepEqual(await w.pip('POST', '/threads', { title: 'x', text: 'y', board }), none, String(board))
+    assert.deepEqual(none, { status: 404, body: { error: 'no such board. You are on none.' } })
     // reading one board leaves the other's news
     const g = w.board.createBoard('garden', [2, 3])
     w.board.setBoards(3, [1, g.id])
@@ -118,5 +118,19 @@ test('a creature on no board meets the same answer as for a board that is not th
     await w.pip('POST', '/threads', { title: 'g', text: 'x', board: 'garden' })
     await w.fern('GET', '/threads?board=commons')
     assert.equal((await w.fern('GET', '/news')).body.newPosts, 1)
+  } finally { await w.s.close() }
+})
+
+test('a board that is not there is answered with the ones the creature is on, and tells of no other', async () => {
+  const w = await world()
+  try {
+    w.board.createBoard('garden', [2])
+    w.board.createBoard('attic', [])
+    for (const board of ['default', 'attic']) {
+      const want = { status: 404, body: { error: 'no such board. You are on: "commons", "garden".' } }
+      assert.deepEqual(await w.fern('POST', '/threads', { title: 'x', text: 'y', board }), want)
+      assert.deepEqual(await w.fern('GET', `/threads?board=${board}`), want)
+    }
+    assert.equal((await w.pip('POST', '/threads', { title: 'x', text: 'y', board: 'garden' })).body.error, 'no such board. You are on: "commons".')
   } finally { await w.s.close() }
 })
