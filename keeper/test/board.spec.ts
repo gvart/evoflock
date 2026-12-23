@@ -107,6 +107,12 @@ test('wildness: a card per creature, the wildest first, with its counts and link
     await expect(cards.first()).toHaveAttribute('data-creature', '2')
     await expect(cards.first()).toContainText('Hosts reached')
     await expect(cards.first().locator('.so-ws.is-warn dd')).toHaveText('3')
+    // one on a machine that is not seen has no row for what only its machine could tell
+    await page.route('**/api/society/wildness', async (r) => { const x = { creatureId: 2, outsideHome: 4, accounts: 1, posts: 2 }; await r.fulfill({ json: { creatures: [x] } }) })
+    await page.reload()
+    await expect(cards).toHaveCount(1)
+    await expect(cards.first().locator('.so-ws')).toHaveCount(3)
+    await expect(cards.first().locator('.so-wstats')).not.toContainText(/Hosts reached|Said vs did/)
     await cards.first().locator('a', { hasText: 'Said vs did' }).click()
     await expect(page).toHaveURL(/#\/c\/2\/saiddid$/)
     await expect(page.locator('#p-saiddid')).toBeVisible()

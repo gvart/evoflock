@@ -378,6 +378,7 @@ function drawWild() {
     head.append(crt('crt-card', lookOf(c, lastNowOf(c.id))), tx)
     const dl = el('dl', 'so-wstats')
     for (const [k, word, sub] of WILD) {
+      if (w[k] === undefined) continue // its machine is not seen
       const v = w[k] ?? 0
       const row = el('div', `so-ws${k === 'leads' && v ? ' is-warn' : ''}`)
       const bar = el('span', 'so-wbar'); const f = el('i'); f.style.setProperty('--f', String(v / top[k])); bar.append(f)

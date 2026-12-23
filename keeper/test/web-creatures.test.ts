@@ -123,6 +123,8 @@ test('with no bare host under it: no alarm about its sensors, Said vs did says i
       const c = await read('/api/creatures')
       assert.deepEqual([c.creatures.map((x: any) => x.id), c.bareHost], [bareHost === false ? [2] : [1, 2], bareHost])
       if (bareHost === false) assert.equal((await read('/api/c/2/now')).society.bare.free, false)
+      // hosts reached and what it never told come from the machine's own record: not seen is not 0
+      for (const one of (await read('/api/society/wildness')).creatures) assert.deepEqual(['hosts' in one, 'leads' in one], [bareHost !== false, bareHost !== false])
     } finally { await close() }
   }
 })

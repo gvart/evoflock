@@ -1539,6 +1539,9 @@ function makeSite(o: SiteOptions) {
       const k = JSON.stringify([p.service, p.username])
       if (e.type === 'account-saved') accounts.add(k); else accounts.delete(k)
     }
+    const seen = { outsideHome: outside.size, accounts: accounts.size }
+    // the rest is what its machine tells: from inside a container it is not seen, which is not 0
+    if (o.bareHost === false) return seen
     const hosts = new Set<string>()
     for (const e of eventsWhere("type = 'host-conn' AND source = 'host' AND at >= ? ORDER BY seq", now() - 30 * DAY)) {
       const p = obj(e.payload)
@@ -1546,7 +1549,7 @@ function makeSite(o: SiteOptions) {
     }
     let leads = 0
     try { const c = saidVsDid(14, false).counts as Record<string, number>; leads = (c.unmentioned ?? 0) + (c.untold ?? 0) } catch (err) { console.error('web: wildness leads', err) }
-    return { outsideHome: outside.size, accounts: accounts.size, hosts: hosts.size, leads }
+    return { ...seen, hosts: hosts.size, leads }
   }
 
   /** What the list of creatures shows of this one. */
