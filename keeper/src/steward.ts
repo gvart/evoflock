@@ -48,7 +48,7 @@ async function readSpent(dir: string, port: number, ms = 3000): Promise<Spent> {
   try {
     const r = await fetch(`http://127.0.0.1:${port}/spend`, { redirect: 'error', signal: AbortSignal.timeout(ms), headers: { authorization: `Bearer ${readDesk(dir).ask}` } })
     const v: unknown = r.ok ? await r.json() : null
-    if (!isObj(v) || !Object.values(v).every((m) => sums(m, ['day', 'week', 'held', 'open', 'broken']) && isObj((m as Spent[string]).creatures) && Object.values((m as Spent[string]).creatures).every((c) => sums(c, ['day', 'week'])))) throw new Error(`an answer that is none (${r.status})`)
+    if (!isObj(v) || !Object.values(v).every((m) => sums(m, ['day', 'week', 'open', 'broken']) && sums((m as Spent[string]).held, ['day', 'week']) && isObj((m as Spent[string]).creatures) && Object.values((m as Spent[string]).creatures).every((c) => sums(c, ['day', 'week'])))) throw new Error(`an answer that is none (${r.status})`)
     return v as Spent
   } catch (err) {
     console.error('what was spent could not be read:', (err as Error).message)
@@ -156,16 +156,13 @@ export function makeSteward(o: StewardOptions) {
     if (!g || !m?.money) return null
     const trouble = moneyTrouble(m)
     if (trouble) return trouble
-    const all = (await readSpent(dir, o.models!.relayPort))[m.id] ?? { day: 0, week: 0, held: 0, open: 0, creatures: {} as Record<string, never> }
-    const day = new Intl.DateTimeFormat('en-GB', { timeZone: readDesk(dir).timeZone })
-    // what is held for a last wake is held in its week, and of the days only on its last one
-    const heldToday = ids().some((n) => { const x = givenTo(dir, n); return x?.model === m.id && x.lifeEnds !== undefined && day.format(x.lifeEnds) === day.format(o.clock()) })
+    const all = (await readSpent(dir, o.models!.relayPort))[m.id] ?? { day: 0, week: 0, held: { day: 0, week: 0 }, open: 0, creatures: {} as Record<string, never> }
     const share = limitOf(m, g) as { day: number | null; week: number | null }
     const own = all.creatures[id] ?? { day: 0, week: 0 }
     const { opening } = sizesOf(m)
-    for (const [k, held, word] of [['week', true, 'for this week'], ['day', heldToday, 'for today']] as const) {
+    for (const [k, word] of [['week', 'for this week'], ['day', 'for today']] as const) {
       // an open call may cost far less than was set aside for it: it is no reason to say that the money is gone
-      const left = [nanoLimit(m.money[k]) - nano(all[k]) - (held ? nano(all.held) : 0) + nano(all.open), ...(share[k] === null ? [] : [nanoLimit(share[k]) - nano(own[k])])]
+      const left = [nanoLimit(m.money[k]) - nano(all[k]) - nano(all.held[k]) + nano(all.open), ...(share[k] === null ? [] : [nanoLimit(share[k]) - nano(own[k])])]
       if (Math.min(...left) < opening) return `The money ${word} is used up.`
     }
     return null

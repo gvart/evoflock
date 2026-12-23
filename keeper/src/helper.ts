@@ -36,8 +36,8 @@ export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: stri
 export type ModelCommand = { do: 'model-list' } | { do: 'model-add'; set: unknown } | { do: 'model-change'; id: string; set: unknown } | { do: 'model-remove'; id: string } | { do: 'model-test'; id: string }
   | { do: 'model-prices'; provider: string; modelId: string } | { do: 'model-spend' }
 /** What was spent with each model, in dollars, as the relay counts it: by the id of its entry, then by creature. `day` and
- *  `week` hold the open calls too; `broken` is what today's broken answers may have cost. */
-export type Spent = Record<string, { day: number; week: number; held: number; open: number; broken: number; creatures: Record<string, { day: number; week: number }> }>
+ *  `week` hold the open calls too; `held` is what of today and of this week is kept for last wakes; `broken` is what today's broken answers may have cost. */
+export type Spent = Record<string, { day: number; week: number; held: { day: number; week: number }; open: number; broken: number; creatures: Record<string, { day: number; week: number }> }>
 /** Connecting Claude, answered by handleClaude. */
 export type ClaudeCommand = { do: 'claude-status'; force?: boolean } | { do: 'claude-use'; kind: unknown; secret: unknown }
   | { do: 'claude-login' } | { do: 'claude-code'; loginId: unknown; code: unknown } | { do: 'claude-disconnect' }

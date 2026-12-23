@@ -459,7 +459,7 @@ async function spendServer(answer: () => unknown, status = 200) {
   await new Promise<void>((r) => s.listen(0, '127.0.0.1', r))
   return { port: (s.address() as AddressInfo).port, asked, close: () => { s.closeAllConnections(); return new Promise((r) => s.close(r)) } }
 }
-const none = { day: 0, week: 0, held: 0, open: 0, broken: 0, creatures: {} }
+const none = { day: 0, week: 0, held: { day: 0, week: 0 }, open: 0, broken: 0, creatures: {} }
 
 test('a zone written into the creature\'s config.json or limits.json does not reach desk.json', async () => {
   const w = mindWorld()
@@ -499,8 +499,8 @@ test('wake-now with no money left is 409 and writes no file; with the relay away
       ['its share, while another one\'s call is open', { ...none, day: 1.5, week: 1.5, open: 1, creatures: { 1: { day: 1.2, week: 1.2 } } }, day],
       ['another one\'s share', { ...none, day: 1.2, week: 1.2, creatures: { 2: { day: 1.2, week: 1.2 } } }, null],
       ['only open calls are in the way', { ...none, day: 1.9, week: 1.9, open: 1 }, null],
-      ['held for a last wake later this week', { ...none, day: 1.5, week: 1.5, held: 0.4 }, null],
-      ['held, and the week is short', { ...none, day: 0, week: 9.5, held: 0.4 }, week],
+      ['held for a last wake later this week', { ...none, day: 1.5, week: 1.5, held: { day: 0, week: 0.4 } }, null],
+      ['held, and the week is short', { ...none, day: 0, week: 9.5, held: { day: 0, week: 0.4 } }, week],
     ]
     for (const [name, total, why] of cases) {
       now = { [m!.id]: total }
@@ -528,7 +528,7 @@ test('wake-now with no money left is 409 and writes no file; with the relay away
 })
 
 test('money held for a last wake today is not there for another wake today', async () => {
-  const f = await spendServer(() => ({ [readModels(w.models)[0]!.id]: { ...none, day: 1.5, week: 1.5, held: 0.4 } }))
+  const f = await spendServer(() => ({ [readModels(w.models)[0]!.id]: { ...none, day: 1.5, week: 1.5, held: { day: 0.4, week: 0.4 } } }))
   const w = mindWorld({ relayPort: f.port })
   try {
     w.s.openDesk()
@@ -549,7 +549,7 @@ test('model-spend passes the totals on; without an answer in time it is 503', as
     w.s.openDesk()
     answer = { m1: { ...none, day: 0.42, creatures: { 1: { day: 0.42, week: 0.42 } } } }
     assert.deepEqual(await w.s.handle({ do: 'model-spend' }), { ok: true, spend: answer })
-    for (const bad of ['{', [], 7, { m1: { ...none, week: -1 } }, { m1: { ...none, creatures: { 1: { day: 1 } } } }]) { answer = bad; assert.equal((await w.s.handle({ do: 'model-spend' })).status, 503, JSON.stringify(bad)) }
+    for (const bad of ['{', [], 7, { m1: { ...none, week: -1 } }, { m1: { ...none, held: 0 } }, { m1: { ...none, held: { day: 1 } } }, { m1: { ...none, creatures: { 1: { day: 1 } } } }]) { answer = bad; assert.equal((await w.s.handle({ do: 'model-spend' })).status, 503, JSON.stringify(bad)) }
     answer = undefined
     const at = Date.now()
     assert.equal((await w.s.handle({ do: 'model-spend' })).status, 503)
