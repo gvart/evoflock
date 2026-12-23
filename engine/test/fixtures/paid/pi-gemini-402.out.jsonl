@@ -1,0 +1,2 @@
+{"type":"message_end","message":{"role":"assistant","content":[],"api":"google-generative-ai","provider":"mind","model":"made-up-1","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798032202055,"errorMessage":"{\"error\":{\"code\":402,\"message\":\"The money for today is used up. More comes at midnight.\",\"status\":\"RESOURCE_EXHAUSTED\"}}","durationMs":16,"thinkingLevel":"off"}}
+{"type":"agent_settled","aborted":false}

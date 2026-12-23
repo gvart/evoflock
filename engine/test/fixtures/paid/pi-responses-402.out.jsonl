@@ -1,0 +1,2 @@
+{"type":"message_end","message":{"role":"assistant","content":[],"api":"openai-responses","provider":"mind","model":"made-up-1","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798032170679,"errorMessage":"mind API error (402): {\"message\":\"The money for today is used up. More comes at midnight.\",\"code\":\"budget\"}","durationMs":18,"thinkingLevel":"off"}}
+{"type":"agent_settled","aborted":false}
