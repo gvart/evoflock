@@ -3,9 +3,8 @@ import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
@@ -176,7 +175,7 @@ test('killed while a call runs, and started again: that reserve still counts', a
   const w = await tillWorld(t, [{ ...hi(), hangMs: 60_000 }])
   const file = join(w.dir, 'other.db')
   const src = join(import.meta.dirname, '..', 'src')
-  const script = join(mkdtempSync(join(tmpdir(), 'child-')), 'relay.mjs')
+  const script = join(w.dir, 'relay.mjs')
   writeFileSync(script, `import { startRelay } from ${JSON.stringify(join(src, 'relay.ts'))}
 import { openSpend } from ${JSON.stringify(join(src, 'spend.ts'))}
 const s = await startRelay({ dir: ${JSON.stringify(w.dir)}, port: 0, host: '127.0.0.1', keyOf: () => null, spend: openSpend(${JSON.stringify(file)}, { zone: () => ${JSON.stringify(NOON)} }), reach: () => ${JSON.stringify(`${w.fake.url}/v1`)} })

@@ -59,7 +59,7 @@ test('the relay gets its own copy of the code it runs, since it cannot read the 
   }
 })
 
-test('the relay as it is started: it makes its file for itself alone, and without a place for it, it still runs for the models without a price', async () => {
+test('the relay as it is started: it makes its file for itself alone, and without a place for it, it still runs for the models without a price', async (t) => {
   const run = async (state: string) => {
     const child = spawn('bash', ['-c', `umask 0077; exec "${process.execPath}" "${join(deploy, '..', 'keeper', 'src', 'main-relay.ts')}"`], { env: { PATH: process.env.PATH, RELAY_PORT: '0', RELAY_HOST: '127.0.0.1', STATE_DIRECTORY: state }, stdio: ['ignore', 'pipe', 'pipe'] })
     let err = ''
@@ -70,6 +70,7 @@ test('the relay as it is started: it makes its file for itself alone, and withou
     } finally { child.kill('SIGTERM'); assert.deepEqual(await once(child, 'exit'), [0, null]) }
   }
   const state = mkdtempSync(join(tmpdir(), 'state-'))
+  t.after(() => rmSync(state, { recursive: true, force: true }))
   assert.equal((await run(state)).status, 401)
   assert.equal(statSync(join(state, 'spend.db')).mode & 0o777, 0o600)
   const none = await run(join(state, 'none'))

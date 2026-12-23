@@ -1,5 +1,5 @@
 import { once } from 'node:events'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { request, type IncomingMessage } from 'node:http'
 import { mock, type TestContext } from 'node:test'
 import { tmpdir } from 'node:os'
@@ -44,7 +44,7 @@ export async function tillWorld(t: TestContext, script: Script, o: { money?: Par
   const said = (['log', 'error'] as const).map((k) => mock.method(console, k, (...a: unknown[]) => { lines.push(a.join(' ')) }))
   const relay = await startRelay({ dir, port: 0, host: '127.0.0.1', keyOf: keyReader(dir), spend, clock: { now, mono: () => performance.now() + time.mono },
     reach: (url) => { if (url === BASE.openrouter) return `${fake.url}/v1`; if (!url.startsWith('http://127.0.0.1:')) throw new Error('no real provider is called'); return url } })
-  t.after(async () => { await relay.close(); await fake.close(); real.close(); for (const m of said) m.mock.restore() })
+  t.after(async () => { await relay.close(); await fake.close(); real.close(); for (const m of said) m.mock.restore(); rmSync(dir, { recursive: true, force: true }) })
 
   const open = (method: string, path: string, word: string) => request({ port: relay.port, host: '127.0.0.1', agent: false, method, path, headers: { 'content-type': 'application/json', authorization: `Bearer ${word}` } })
   const finish = async (req: ReturnType<typeof open>, body?: string) => {
