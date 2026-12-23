@@ -11,7 +11,8 @@ export type Room = { day: number; week: number; open: number } // left after eve
 export type Answer = { ok: true; id: number } | { ok: false; why: 'busy' | 'day' | 'week'; whose: 'model' | 'share'; more: number }
 export interface Spend {
   reserve(a: Ask): Answer
-  /** null: the reserve is the cost. Only the first end of a call counts; a call it does not know is an error */
+  /** null: the reserve is the cost, until a higher one is known. Otherwise only the first end of a call counts; a call it
+   *  does not know is an error */
   settle(id: number, cost: number | null): void
   /** the call was never made */
   release(id: number): void
@@ -22,7 +23,7 @@ export interface Spend {
   close(): void
 }
 
-const KEEP_MS = 60 * 86_400_000
+const KEEP_MS = 60 * 86_400_000, KEEP_ROWS = 20_000
 type Span = { start: number; end: number }
 
 const formatters = new Map<string, Intl.DateTimeFormat>()
@@ -96,17 +97,18 @@ export function openSpend(file: string, o: { zone(): string; now?(): number }): 
       CREATE INDEX IF NOT EXISTS calls_model_at ON calls (model, at);
       CREATE INDEX IF NOT EXISTS calls_creature_at ON calls (creature, at);
       CREATE TABLE IF NOT EXISTS zone (id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS old_spans (kind TEXT NOT NULL, start INTEGER NOT NULL, until INTEGER NOT NULL);`)
+      CREATE TABLE IF NOT EXISTS old_zones (kind TEXT NOT NULL, name TEXT NOT NULL, until INTEGER NOT NULL);`)
     // whoever made these calls is gone: nobody knows what they cost
     db.exec('UPDATE calls SET cost = reserved, broken = 1 WHERE cost IS NULL')
-    // by the newest call too: a clock that runs far ahead would delete what counts today
-    db.prepare('DELETE FROM calls WHERE at < min(?, (SELECT max(at) FROM calls)) - ?').run(whole(now(), 'the time'), KEEP_MS)
+    // the newest ones stay, however old they look: to a clock that runs far ahead, today's calls are old
+    db.prepare('DELETE FROM calls WHERE at < ? AND id <= (SELECT id FROM calls ORDER BY id DESC LIMIT 1 OFFSET ?)').run(whole(now(), 'the time') - KEEP_MS, KEEP_ROWS)
   })
 
   const zoneRow = db.prepare('SELECT name FROM zone WHERE id = 1')
   const setZone = db.prepare('INSERT OR REPLACE INTO zone (id, name) VALUES (1, ?)')
-  const addOld = db.prepare('INSERT INTO old_spans (kind, start, until) VALUES (?, ?, ?)')
-  const oldSpans = db.prepare('SELECT min(start) AS start, max(until) AS until FROM old_spans WHERE kind = ? AND until > ?')
+  const addOld = db.prepare('INSERT INTO old_zones (kind, name, until) VALUES (?, ?, ?)')
+  const oldZones = db.prepare('SELECT DISTINCT name FROM old_zones WHERE kind = ? AND until > ?')
+  const newest = db.prepare('SELECT max(at) AS at FROM calls')
   const sums = db.prepare(`
     SELECT coalesce(sum(coalesce(cost, reserved)) FILTER (WHERE at >= $day), 0) AS day,
       coalesce(sum(coalesce(cost, reserved)) FILTER (WHERE at >= $week), 0) AS week,
@@ -116,32 +118,39 @@ export function openSpend(file: string, o: { zone(): string; now?(): number }): 
     FROM calls WHERE model = $model AND at >= min($day, $week) AND ($creature IS NULL OR creature = $creature)`)
   const openNow = db.prepare('SELECT coalesce(sum(reserved), 0) AS n FROM calls WHERE model = ? AND cost IS NULL')
   const insert = db.prepare('INSERT INTO calls (at, model, creature, reserved) VALUES (?, ?, ?, ?)')
-  const one = db.prepare('SELECT model, reserved, cost FROM calls WHERE id = ?')
+  const one = db.prepare('SELECT model, reserved, cost, broken FROM calls WHERE id = ?')
   const end = db.prepare('UPDATE calls SET cost = ?, broken = ? WHERE id = ?')
   const remove = db.prepare('DELETE FROM calls WHERE id = ? AND cost IS NULL')
   const since = db.prepare('SELECT coalesce(sum(coalesce(cost, reserved)), 0) AS n FROM calls WHERE creature = ? AND at >= ?')
 
-  let last: { zone: string; day: Span; week: Span } | null = null
+  const known = new Map<string, { day: Span; week: Span }>()
   const spansIn = (t: number, zone: string) => {
-    if (last?.zone !== zone || t < last.day.start || t >= last.day.end) last = { zone, day: dayOf(t, zone), week: weekOf(t, zone) }
-    return last
+    let s = known.get(zone)
+    if (!s || t < s.day.start || t >= s.day.end) known.set(zone, (s = { day: dayOf(t, zone), week: weekOf(t, zone) }))
+    return s
   }
 
   /** What counts as today and this week. After a change of zone the old day and week go on beside the new ones until
-   *  they would have ended: a midnight that is moved must not bring money. */
+   *  they would have ended: a midnight that is moved must not bring money. Kept is the name of the old zone, not when its
+   *  day began: the clock may be wrong when the change is noticed. For the same reason it goes on at least until the day
+   *  of the newest call has ended. */
   const spans = (t: number): { day: Span; week: Span } => {
     const zone = o.zone()
-    const { day, week } = spansIn(t, zone)
+    const here = spansIn(t, zone)
     const was = (zoneRow.get() as { name: string } | undefined)?.name
     if (was !== zone) {
-      if (was !== undefined) for (const [kind, s] of [['day', dayOf(t, was)], ['week', weekOf(t, was)]] as const) addOld.run(kind, s.start, s.end)
+      if (was !== undefined) {
+        const upTo = Math.max(t, (newest.get() as { at: number | null }).at ?? 0)
+        addOld.run('day', was, dayOf(upTo, was).end)
+        addOld.run('week', was, weekOf(upTo, was).end)
+      }
       setZone.run(zone)
     }
-    const both = (kind: string, s: Span): Span => {
-      const old = oldSpans.get(kind, t) as { start: number | null; until: number | null }
-      return old.start === null || old.until === null ? s : { start: Math.min(s.start, old.start), end: Math.max(s.end, old.until) }
+    const all = (kind: 'day' | 'week'): Span => {
+      const each = [here[kind], ...(oldZones.all(kind, t) as { name: string }[]).map((z) => spansIn(t, z.name)[kind])]
+      return { start: Math.min(...each.map((s) => s.start)), end: Math.max(...each.map((s) => s.end)) }
     }
-    return { day: both('day', day), week: both('week', week) }
+    return { day: all('day'), week: all('week') }
   }
 
   type Sums = { day: number; week: number; openDay: number; openWeek: number; broken: number }
@@ -176,14 +185,14 @@ export function openSpend(file: string, o: { zone(): string; now?(): number }): 
 
     settle(id, cost) {
       const above = alone(() => {
-        const call = one.get(id) as { model: string; reserved: number; cost: number | null } | undefined
+        const call = one.get(id) as { model: string; reserved: number; cost: number | null; broken: number } | undefined
         if (!call) throw new Error(`no such call: ${id}`)
-        if (call.cost !== null) return null
-        // before it is rounded: -0.5 would become 0
-        const real = cost !== null && cost >= 0 ? Math.ceil(cost) : NaN
-        const known = Number.isSafeInteger(real)
-        end.run(known ? real : call.reserved, known ? 0 : 1, id)
-        return known && real > call.reserved ? { model: call.model, real } : null
+        // by its type first: '' and false would pass as 0. Before it is rounded: so would -0.5
+        const real = typeof cost === 'number' && cost >= 0 ? Math.ceil(cost) : NaN
+        const good = Number.isSafeInteger(real)
+        if (call.cost !== null && !(call.broken && good && real > call.cost)) return null
+        end.run(good ? real : call.reserved, good ? 0 : 1, id)
+        return good && real > call.reserved ? { model: call.model, real } : null
       })
       if (above) console.log(`${above.model}: a call cost $${usd(above.real)}, more than was set aside for it`)
     },
