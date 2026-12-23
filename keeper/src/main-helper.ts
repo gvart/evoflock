@@ -13,6 +13,7 @@ import { makeSteward } from './steward.ts'
 import { boardEnv, ensureToken } from './board-tokens.ts'
 import { PI_BIN, readSecret, writeSecret } from './minds.ts'
 import { groupId, MODELS_DIR } from './models.ts'
+import { ACCOUNTS_DIR, centralFor, sweep } from './central-accounts.ts'
 import { listed } from './look.ts'
 import { freshDir } from './model-probe.ts'
 import { runGuard } from './guard.ts'
@@ -129,6 +130,7 @@ function probeHow() {
 const env: HelperEnv = {
   claude,
   mind: { dir: MODELS_DIR, creature: 1, url: `http://127.0.0.1:${RELAY_PORT}/v1`, readEnv: () => readSecret(CREATURE_ENV), writeEnv: (content) => writeSecret(CREATURE_ENV, content), ready: hasProgram },
+  central: centralFor(ACCOUNTS_DIR, 1),
   dataDir, backupDir, creatureHome, clock: systemNow, owner,
   life: { keeperData, livesDir: process.env.LIVES_DIR ?? '/var/lib/creature-lives', ops },
   service: (action) => { execFileSync('systemctl', [action, 'creature.service'], { stdio: 'ignore', timeout: 60_000 }) },
@@ -199,7 +201,7 @@ const containerClaude = (id: number) => {
     spawnLogin: () => terminal('script', ['-qfec', `stty cols 1000 rows 50; exec ${RUNTIME} ${oneOff(['-it', IMAGE, 'claude', 'setup-token']).join(' ')}`, '/dev/null']),
   })
 }
-const steward = makeSteward({ roots, host: containers, one: env, clock: systemNow, claude: containerClaude, models: { dir: MODELS_DIR, relayPort: RELAY_PORT, lists: listed, test: probeHow } })
+const steward = makeSteward({ roots, host: containers, one: env, clock: systemNow, claude: containerClaude, accounts: ACCOUNTS_DIR, models: { dir: MODELS_DIR, relayPort: RELAY_PORT, lists: listed, test: probeHow } })
 // without it no paid model is used, and everything else goes on
 try { steward.openDesk() } catch (err) { console.error('the time zone for paid models could not be saved:', (err as Error).message) }
 
@@ -217,6 +219,8 @@ try {
 // a birth cut off by a restart of this helper did not finish
 try { abandonBirth(lifeEnv) } catch (err) { console.error('birth state:', err) }
 steward.abandonBirths()
+// what a stop left half-written, with secrets in it
+sweep(ACCOUNTS_DIR)
 // creature 1 reaches the board on this host, with its own token; it takes it at its next start. In a container there is none.
 if (process.env.BARE_HOST !== 'off') try {
   const env = readSecret(CREATURE_ENV)

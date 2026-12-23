@@ -95,6 +95,11 @@ test('an update starts the relay in every mode; in containers it has one of its 
   assert.equal(entry.split('main-relay').length, 2, 'two of them would open the count twice')
   assert.match(entry, /^install -d -m 0750 -o root -g keeper-relay \/etc\/creature-models$/m)
   assert.match(text('..', 'compose.yaml'), /- \/etc\/creature-models:\/etc\/creature-models$/m)
+  // the accounts for creatures: closed to all but root in every mode, and not there for the relay
+  for (const f of [entry, text('upgrade-host.sh')]) assert.match(f, /^install -d -m 0700 -o root -g root \/etc\/creature-accounts$/m)
+  const [observatory, relay] = text('..', 'compose.yaml').split(/^  relay:$/m)
+  assert.match(observatory!, /- \/etc\/creature-accounts:\/etc\/creature-accounts$/m)
+  assert.doesNotMatch(relay!, /creature-accounts/)
   // the helper's socket and the board's tokens are for the keeper's group, also those an earlier start left to root's
   assert.match(entry, /^setpriv --regid=keeper --keep-groups node .*main-helper\.ts &$/m)
   assert.match(entry, /^find "\$KEEPER_DATA" .*-user root -group root -exec chgrp -h keeper \{\} \+$/m)

@@ -8,6 +8,7 @@ import { society, loadSociety, drawSwitcher, showAll, scopeHost, lastNowOf, warm
 import { showSociety, initBoard, boardsTick } from './board.js'
 import { refreshUnread } from './unread.js'
 import { initHosts } from './hosts.js'
+import { initAccounts } from './accounts.js'
 import { initModels, loadMind, awakeToday, inForce, isClaude } from './models.js'
 import { moneyOf, moreAt, usedUpWords } from './money.js'
 import { showStory, initStory, resetStory } from './story.js'
@@ -96,9 +97,10 @@ function route() {
     const on = a.dataset.place === want || (a.classList.contains('tab') && (want === 'saiddid' || want === 'canvas') && a.dataset.place === 'settings') || (want === 'project' && a.dataset.place === 'story')
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current')
   }
-  const sub2 = want === 'saiddid' || want === 'canvas' || (want === 'settings' && sub === 'accounts')
+  const own = want === 'settings' && { accounts: 'Its accounts', shared: 'Accounts' }[sub]
+  const sub2 = want === 'saiddid' || want === 'canvas' || own
   $('top-back').hidden = !sub2
-  $('top-title').textContent = want === 'settings' && sub === 'accounts' ? 'Its accounts' : TITLES[want]
+  $('top-title').textContent = own || TITLES[want]
   document.title = want === 'now' ? 'Observatory' : `${TITLES[want]} · Observatory`
   const changed = place !== want || want === 'review'
   place = want
@@ -755,7 +757,7 @@ $('resume').addEventListener('click', async () => {
 })
 export { kick, refresh, renderNow }
 
-initBoard(); initHosts(); initModels(); initStory(); initMind(); initCanvas(); initTalk(); initSaidDid(); initSettings(); initLife()
+initBoard(); initHosts(); initModels(); initAccounts(); initStory(); initMind(); initCanvas(); initTalk(); initSaidDid(); initSettings(); initLife()
 
 // loops rest while nobody is looking
 document.addEventListener('visibilitychange', () => document.documentElement.classList.toggle('hidden-page', document.hidden))

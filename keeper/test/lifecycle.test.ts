@@ -88,6 +88,29 @@ test('a clean birth: fresh brain, home, face and engine; login, given accounts a
   assert.deepEqual(readLives(e.keeperData).map((l) => [l.lifeId, l.diedAt, l.mode]), [[1, null, 'alone']])
 })
 
+test('an accounts file too big to be read does not hold up the next birth', async () => {
+  const { e } = lifeWorld()
+  writeFileSync(join(e.creatureHome, 'accounts.json'), 'x'.repeat(1024 * 1024 + 1))
+  await birth(e, { lifespanDays: 1, mode: 'with' }, await startBirth(e, { lifespanDays: 1, mode: 'with' }))
+  assert.equal(readBirth(e.keeperData), null)
+  assert.equal(readFileSync(join(e.creatureHome, 'accounts.json'), 'utf8'), '[]\n')
+})
+
+test('what an earlier life left in place of its accounts file does not hold up a birth, and nothing behind a link is touched', async () => {
+  for (const what of ['folder', 'link', 'dangling link', 'pipe']) {
+    const { e, root } = lifeWorld()
+    const acc = join(e.creatureHome, 'accounts.json'), other = join(root, 'other')
+    mkdirSync(other); writeFileSync(join(other, 'x'), 'kept')
+    if (what === 'folder') { mkdirSync(acc); writeFileSync(join(acc, 'x'), 'x'); symlinkSync(other, join(acc, 'to')) }
+    else if (what === 'pipe') execFileSync('mkfifo', [acc])
+    else symlinkSync(what === 'link' ? other : join(root, 'nowhere'), acc)
+    await birth(e, { lifespanDays: 1, mode: 'with' }, await startBirth(e, { lifespanDays: 1, mode: 'with' }))
+    assert.equal(readBirth(e.keeperData), null, what)
+    assert.equal(readFileSync(acc, 'utf8'), '[]\n', what)
+    assert.equal(readFileSync(join(other, 'x'), 'utf8'), 'kept', what)
+  }
+})
+
 test('the engine of a new creature: the newest version, and that is also the one it falls back to', () => {
   const dir = mkdtempSync(join(tmpdir(), 'born-'))
   const git = (...a: string[]) => execFileSync('git', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: '/usr/bin:/bin', HOME: '/nonexistent', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } })

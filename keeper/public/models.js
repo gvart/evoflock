@@ -591,7 +591,7 @@ export function mindPicker(root, { onChange = () => {}, onAdding = () => {}, pla
     },
   }
 }
-export { isClaude, shareWords, shareState }
+export { isClaude, shareWords, shareState, btn, field, noAnswer, send, sentence, userName }
 
 // ---- Settings › Models
 let models = null

@@ -4,6 +4,7 @@ import { S, computeState, nextWake, wakeClock, liveWake, kick, applyTheme, rende
 import { nameOf, lifeGate, drawLifeLine, drawPart } from './life.js'
 import { claudeBox } from './claude.js'
 import { loadHosts } from './hosts.js'
+import { changedIn, showAccounts } from './accounts.js'
 import { showModels, loadMind, mindPicker, inForce, awakeToday, fillMinutes, dayWords, isClaude, raiseLimit, MAY_GO_OVER } from './models.js'
 import { moneyOf, shareForm, shareState, shareLimit, shareWords } from './money.js'
 import { scopeHost } from './society.js'
@@ -379,12 +380,15 @@ function ctlMsg(t, bad = false) { $('ctl-msg').textContent = t; $('ctl-msg').cla
 function bkMsg(t, bad = false) { $('bk-msg').textContent = t; $('bk-msg').classList.toggle('is-err', bad) }
 function accMsg(t, bad = false) { $('acc-msg').textContent = t; $('acc-msg').classList.toggle('is-err', bad) }
 
+/** On a phone these are no tabs, but pages behind a link. */
+const onItsOwn = (t) => ['accounts', 'shared'].includes(t) && !matchMedia('(min-width: 800px)').matches
+
 export async function showSettings(sub) {
-  const want = ['schedule', 'limits', 'accounts', 'hosts', 'models'].includes(sub) ? sub : (tab === 'accounts' && !matchMedia('(min-width: 800px)').matches ? 'schedule' : tab)
+  const want = ['schedule', 'limits', 'accounts', 'shared', 'hosts', 'models'].includes(sub) ? sub : (onItsOwn(tab) ? 'schedule' : tab)
   tab = want
   for (const b of document.querySelectorAll('[data-st]')) { b.setAttribute('aria-selected', String(b.dataset.st === want)); b.tabIndex = b.dataset.st === want ? 0 : -1 }
-  for (const id of ['schedule', 'limits', 'accounts', 'hosts', 'models']) $(`sp-${id}`).hidden = id !== want
-  $('p-settings').querySelector('.st-seg').hidden = want === 'accounts' && !matchMedia('(min-width: 800px)').matches
+  for (const id of ['schedule', 'limits', 'accounts', 'shared', 'hosts', 'models']) $(`sp-${id}`).hidden = id !== want
+  $('p-settings').querySelector('.st-seg').hidden = onItsOwn(want)
   if (want === 'schedule' || want === 'limits') await loadMind()
   if (want === 'schedule') {
     try { S.settings = await loadSettings(); $('sched-off').hidden = true } catch { $('sched-off').textContent = 'The schedule can’t be read right now. Is the helper running on its machine?'; $('sched-off').hidden = !!loaded }
@@ -392,6 +396,7 @@ export async function showSettings(sub) {
   }
   if (want === 'limits') { try { S.settings = await loadSettings() } catch { /* shown below */ } fillLimits(false); controls(); loadBackups(); drawMind(); drawDanger() }
   if (want === 'accounts') loadAccounts()
+  if (want === 'shared') showAccounts()
   if (want === 'hosts') loadHosts()
   if (want === 'models') showModels()
   applyTheme()
@@ -772,7 +777,10 @@ async function loadAccounts() {
     const rm = el('button', 'link-btn', 'Remove')
     rm.type = 'button'
     rm.setAttribute('aria-label', `Remove ${a.service} ${a.username}`)
-    const cell = el('td'); cell.append(rm)
+    const cell = el('td')
+    // removing goes by the name: its own entry beside a given one would take that along
+    if (a.central) cell.append(changedIn())
+    else if (!list.some((b) => b.central && b.service === a.service && b.username === a.username)) cell.append(rm)
     rm.addEventListener('click', () => {
       const keep = el('button', 'btn btn-s', 'Keep it'); keep.type = 'button'
       const yes = el('button', 'btn btn-s btn-dan', 'Remove it'); yes.type = 'button'

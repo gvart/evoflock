@@ -14,6 +14,7 @@ import { CLAUDE, givenTo, isZone, type Limit, type ModelEntry } from './models.t
 import type { Listed } from './prices.ts'
 import { readLives, someoneLives } from './lives.ts'
 import { addAccount, checkAccount, checkName, parseAccounts, removeAccount, views, type Account, type AccountView } from './accounts.ts'
+import type { CentralFor } from './central-accounts.ts'
 
 export type Command =
   | { do: 'pause' } | { do: 'resume' } | { do: 'wake-now' } | { do: 'message'; text: string }
@@ -30,10 +31,15 @@ export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: stri
   /** How the creature reaches Claude. Without it, Claude cannot be connected from here. */
   claude?: ClaudeConnect
   /** Which model it thinks with. Without it, none can be given here. */
-  mind?: MindLink }
+  mind?: MindLink
+  /** Whether an account is one from the list for all creatures: nobody has one of those from birth, or keeps it when dead. */
+  central?: CentralFor }
 /** The saved models of this host, answered by the steward. */
 export type ModelCommand = { do: 'model-list' } | { do: 'model-add'; set: unknown } | { do: 'model-change'; id: string; set: unknown } | { do: 'model-remove'; id: string } | { do: 'model-test'; id: string }
   | { do: 'model-prices'; provider: string; modelId: string; id?: string; key?: string | null } | { do: 'model-spend' }
+/** The accounts set up once for all creatures of this host, answered by the steward. */
+export type AccountCommand = { do: 'account-list' } | { do: 'account-add'; account: unknown } | { do: 'account-change'; id: string; set: unknown } | { do: 'account-remove'; id: string }
+  | { do: 'account-give'; id: string; creature: number; give: unknown }
 /** What was spent with each model, in dollars, as the relay counts it: by the id of its entry, then by creature. `day` and
  *  `week` hold the open calls too; `held` is what of today and of this week is kept for last wakes; `broken` is what today's broken answers may have cost. */
 export type Spent = Record<string, { day: number; week: number; held: { day: number; week: number }; open: number; broken: number; creatures: Record<string, { day: number; week: number }> }>
@@ -41,6 +47,9 @@ export type Spent = Record<string, { day: number; week: number; held: { day: num
 export type ClaudeCommand = { do: 'claude-status'; force?: boolean } | { do: 'claude-use'; kind: unknown; secret: unknown }
   | { do: 'claude-login' } | { do: 'claude-code'; loginId: unknown; code: unknown } | { do: 'claude-disconnect' }
 export type Result = { ok: boolean; error?: string; status?: number; waiting?: boolean; mind?: ThinksWith; model?: ModelEntry; models?: (ModelEntry & { usedBy: number[]; /** with money: the share of each, and when its life ends */ given?: { creature: number; limit?: Limit; lifeEnds?: number }[]; /** its money cannot be read: it can only be removed */ broken?: true })[]; listed?: Listed & { /** the list does not have it */ missing?: true; open?: true }; spend?: Spent; id?: string; lifeId?: number; creatureId?: number; claude?: ClaudeStatus; url?: string; loginId?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[]
+  account?: { id: string; service: string; username: string }; /** whom it was not done for */ who?: number[]; /** whose accounts.json was written */ wrote?: { creature: number; do: 'accounts-add' | 'accounts-remove' }[]
+  shared?: { accounts: { id: string; service: string; username: string; note?: string; who: { creature: number; /** its file has another secret, note or name for it */ differs?: true; /** its file has it no more */ missing?: true }[]; /** who has an entry of its name that was not given from here */ others: number[] }[]
+    creatures: { creature: number; /** its accounts.json is no list */ unreadable?: true }[]; /** the ones they made themselves */ own: { creature: number; service: string; username: string; note?: string }[] }
   projects?: ProjectInfo[]; entries?: TreeEntry[]; data?: string; size?: number; missing?: boolean; tooBig?: boolean }
 
 const KEEP = 14
@@ -289,7 +298,7 @@ function lifeEnv(env: HelperEnv, owner: Owner): LifeEnv {
   if (!env.life) throw new Invalid('the life cycle is not set up on this helper')
   const mind = mindHost(env, owner)
   return {
-    dataDir: env.dataDir, backupDir: env.backupDir, creatureHome: env.creatureHome, clock: env.clock, owner, ...env.life,
+    dataDir: env.dataDir, backupDir: env.backupDir, creatureHome: env.creatureHome, clock: env.clock, owner, ...env.life, ...(env.central ? { central: env.central } : {}),
     ...(mind ? { mind: { born: (n, diesAt) => tell(() => { forget(mind); give({ ...mind, lifeEnds: () => diesAt }, n.model, n.limit) }), died: () => forget(mind) } } : {}),
   }
 }

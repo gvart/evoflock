@@ -26,6 +26,7 @@ services:
       - /var/lib/creature-lives:/var/lib/creature-lives
       - /etc/creatures:/etc/creatures
       - /etc/creature-models:/etc/creature-models
+      - /etc/creature-accounts:/etc/creature-accounts
   # the creatures' calls to models other than Claude, and the count of what they cost. By itself: it has none of the
   # observatory's secrets, and what it holds in memory is limited
   relay:

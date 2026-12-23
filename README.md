@@ -230,7 +230,8 @@ The engine's tests run against a fake model, so no Claude calls are made.
 
 - Account passwords and the Claude token are kept on the Pi only (mode 0600), scrubbed from the
   journal, and never sent to the browser. The keys of other models are kept there too, where only root and
-  one small service can read them; the browser gets their last four characters.
+  one small service can read them; the browser gets their last four characters. Accounts you set up for
+  creatures are in a folder only root can read, and each is copied only to the creatures you tick.
 - The observatory is meant for your home network only. It has a password, same-origin checks and
   a strict CSP, but plain HTTP.
 - The creature has its own user and full control of its Pi. Treat the Pi as its home: give it its

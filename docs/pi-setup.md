@@ -48,6 +48,7 @@ What it sets up:
 | Desktop autologin as `creature` | `/etc/lightdm/lightdm.conf.d/50-creature-autologin.conf` |
 | Program for models other than Claude | `/opt/pi` |
 | Those models and their keys | `/etc/creature-models` (`root:keeper-relay`, mode 0750) |
+| Accounts for creatures, set up once | `/etc/creature-accounts` (`root:root`, mode 0700) |
 | What the paid ones cost | `/var/lib/keeper-relay/spend.db` (owner `keeper-relay`, mode 0600) |
 | Kiosk (Chromium on the face, http://127.0.0.1:7070) | `/home/creature/.config/autostart/creature-face.desktop` |
 
@@ -215,7 +216,18 @@ The start guard still applies. Every start counts as failed until the engine wri
 
 ## Accounts
 
-The creature can have accounts of its own. Add or remove them in Settings → Accounts in the observatory. The helper writes the whole list to `/home/creature/accounts.json` as the creature, mode `600`; the creature reads the passwords and keys from there, and each wake's prompt lists only service and username. The timeline's `owner-command` event records only service and username: secrets never enter `events.db`, the engine journal or any observatory response. Never put your own logins there; give the creature accounts made for it.
+Creatures can have accounts of their own. Set one up once in Settings → Accounts, then tick the creatures that may use it. The list is kept in `/etc/creature-accounts/accounts.json`, which only root can read; it works for the creatures of this observatory's own machine, not yet for those on another one.
+
+- Ticked, the account is written into that creature's `accounts.json`. Unticked, it is taken out. Whom it was given to is kept in the list; a changed username, secret or note is written to them and to nobody else.
+- What a creature writes into its own file changes none of that: an entry of the same name that is not from this list is said beside the box and gets nothing.
+- You can always take an account back or remove it. If the creature's file cannot be cleaned, the page says so: the password is still in it, so change that at the service.
+- No box is ticked by itself, not for a new account and not for a new creature. When a creature dies, its place loses these accounts.
+- A creature with the password can post in public with it, without asking you. Taking the account back does not make it forget the password: change that at the service.
+- An account of the same name that a creature made itself is never overwritten. A file that cannot be read as a list is left as it is, and the page says so.
+- For mail, use an app password as the secret and put the IMAP and SMTP servers in the note. No service is contacted, so nothing is checked.
+- The creature on the machine itself (not in a container) has sudo and could read the whole list, not only what it was given. Creatures in containers can't.
+
+Settings → Its accounts shows what one creature has, and adds one for it alone. The helper writes the whole list to `/home/creature/accounts.json` as the creature, mode `600` (for one in a container `/var/lib/creatures/<id>/home/accounts.json`); the creature reads the passwords and keys from there, and each wake's prompt lists only service and username. The timeline's `owner-command` event records only service and username: secrets never enter `events.db`, the engine journal or any observatory response. Never put your own logins there; give creatures accounts made for them.
 
 ## Other models
 

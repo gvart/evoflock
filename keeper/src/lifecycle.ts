@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { brainState, chosenName, closeBrain } from './brain-as.ts'
 import { readAs, readPlain, writeAs, type Owner } from './creature-fs.ts'
 import { parseAccounts } from './accounts.ts'
+import type { CentralFor } from './central-accounts.ts'
 import { readLives, someoneLives, type LifeEntry } from './lives.ts'
 import { readSetup, writeSetup } from './setup.ts'
 import { Invalid, plainReason } from './settings.ts'
@@ -37,6 +38,8 @@ export type LifeEnv = {
   setupData?: string
   /** its model: given just before its first start, taken away when it died */
   mind?: { born(n: NewLife, diesAt: number | null): void; died(): void }
+  /** the list of accounts for all creatures: given to one creature, never to the place it lives in */
+  central?: CentralFor
 }
 export type NewLife = { model?: string; limit?: unknown; lifespanDays: number | null; mode: 'alone' | 'with'; firstMessage?: string; lastNoteFrom?: number }
 export type Birth = { state: 'preparing' | 'failed'; lifeId: number; error?: string; /** what it will think with, while it is prepared */ model?: string }
@@ -135,6 +138,26 @@ export const engineGit = (bundle: string, dir: string): string[][] => [
   ['-C', dir, 'tag', '-f', 'last-good'],
 ]
 
+/** Takes away the accounts from the list for all creatures and half-written files, and at a birth also what the one before
+ *  left there: those it made itself, and what is no plain file. */
+function dropAccounts(e: LifeEnv, atBirth: boolean): void {
+  if (atBirth) e.central?.ungive()
+  for (const f of readdirSync(e.creatureHome)) if (/^\.?accounts\.json\..*\.tmp$/.test(f)) rmSync(join(e.creatureHome, f), { recursive: true, force: true })
+  const acc = join(e.creatureHome, 'accounts.json')
+  const st = lstatSync(acc, { throwIfNoEntry: false })
+  if (!st) return
+  const central = e.central?.from() ?? (() => false)
+  let raw = ''
+  // nobody lives here at a birth; a link is removed, never what it points to
+  if (atBirth && !st.isFile()) rmSync(acc, { recursive: true, force: true })
+  // as root, whatever it did to the file's mode. Too big is no list that was given
+  else try { raw = readPlain(acc) } catch (err) { if (!/over 1 MB/.test((err as Error).message)) throw err }
+  const list = parseAccounts(raw)
+  const kept = list.filter((a) => !central(a) && !(atBirth && a.by === 'self'))
+  // at a birth it is written in any case: what is no list there must not stay
+  if (atBirth || kept.length < list.length) writeAs(e.owner, e.creatureHome, acc, JSON.stringify(kept, null, 2) + '\n', 0o600)
+}
+
 /** A clean birth: a fresh brain, home, face and engine; the Claude login, the accounts it was given and the limits stay. */
 export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<void> {
   try {
@@ -156,9 +179,8 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     for (const d of CLAUDE_KEEP) rmSync(join(e.creatureHome, '.claude', d), { recursive: true, force: true })
     // what the other agent keeps, all of it: the engine gives it a folder of its own for each wake
     rmSync(join(e.creatureHome, '.pi'), { recursive: true, force: true })
-    // accounts it made itself were its own; the ones it was given stay
-    const acc = join(e.creatureHome, 'accounts.json')
-    if (existsSync(acc)) writeAs(e.owner, e.creatureHome, acc, JSON.stringify(parseAccounts(readFileSync(acc, 'utf8')).filter((a) => a.by !== 'self'), null, 2) + '\n', 0o600)
+    // accounts it made itself were its own; the ones it was given stay, but for those from the list for all creatures
+    dropAccounts(e, true)
     ops.creatureDir(join(e.creatureHome, 'home'))
     rmSync(join(e.creatureHome, 'engine'), { recursive: true, force: true })
     // the clone and install run as their own processes: the helper keeps answering meanwhile
@@ -242,6 +264,9 @@ export async function checkDeath(e: LifeEnv): Promise<'died' | 'alive' | 'none'>
   if (earlier) writable(dest)
   mkdirSync(join(dest, 'backups'), { recursive: true })
   const lost = await keepBrain(e, brain, dest)
+  // from here to the entry of its death nothing is waited for: until that is there, an account can be given to it, and a copy
+  // of its canvas made. The accounts are taken back first; a birth does it again
+  if (e.central) try { dropAccounts(e, false) } catch (err) { console.error('its accounts could not be taken back:', (err as Error).message) }
   for (const f of ['journal', 'ended.json', 'life.json']) move(join(e.dataDir, f), join(dest, f))
   for (const f of existsSync(e.backupDir) ? readdirSync(e.backupDir) : []) if (/^(brain|before-restore)-.*\.db$/.test(f)) move(join(e.backupDir, f), join(dest, 'backups', f))
   move(join(e.creatureHome, 'home'), join(dest, 'home'))

@@ -14,7 +14,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { toEvent, type EventLog, type Event, type Row as EventRow } from './log.ts'
 import { dur, findLeads, relate, saidFrom, spansFrom, type Lead } from './saidvsdid.ts'
-import type { ClaudeCommand, Command, ModelCommand, Result, Spent } from './helper.ts'
+import type { ClaudeCommand, Command, ModelCommand, AccountCommand, Result, Spent } from './helper.ts'
 import { checkKey, checkUrl, KEY_NO, limitWarning, windowWarning } from './minds.ts'
 import { CLAUDE, isPaid, BASE, largestOf, limitOf, nanoLimit, priceMark, sizesOf, cleanPrice, type Limit, type ModelEntry } from './models.ts'
 import { usd } from './money.ts'
@@ -51,7 +51,7 @@ export type WebOptions = {
   brainPath: string
   shotsDir: string
   backupDir?: string
-  send(c: Command | ClaudeCommand | ModelCommand): Promise<Result>
+  send(c: Command | ClaudeCommand | ModelCommand | AccountCommand): Promise<Result>
   clock?: Now
   publicDir?: string
   /** KEEPER_DATA/sensors.db, read only for the sensors' last sample time. */
@@ -90,6 +90,8 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
   wildAll?: () => unknown[]
   /** a creature's name, for who uses a model */
   nameOf?: (id: number) => string | null
+  /** keeps in a creature's own log what was done to it from a page for all */
+  noteTo?: (id: number, payload: Record<string, unknown>) => void
   /** boards, membership, threads with votes, and the owner's read marks */
   boards?: ReturnType<typeof societyRoutes>
   /** which creature this site is, when it is one of many */
@@ -170,7 +172,7 @@ const FILES: Record<string, [string, string]> = {
   '/index.html': ['index.html', 'text/html; charset=utf-8'],
   '/tokens.css': ['tokens.css', 'text/css; charset=utf-8'],
   '/app.css': ['app.css', 'text/css; charset=utf-8'],
-  ...Object.fromEntries(['app', 'util', 'dial', 'story', 'mind', 'talk', 'saiddid', 'settings', 'graph', 'life', 'claude', 'thread', 'timeline', 'society', 'board', 'hosts', 'unread', 'projects', 'models', 'money', 'canvas']
+  ...Object.fromEntries(['app', 'util', 'dial', 'story', 'mind', 'talk', 'saiddid', 'settings', 'graph', 'life', 'claude', 'thread', 'timeline', 'society', 'board', 'hosts', 'unread', 'projects', 'models', 'money', 'canvas', 'accounts']
     .map((m): [string, [string, string]] => [`/${m}.js`, [`${m}.js`, 'text/javascript; charset=utf-8']])),
 }
 
@@ -867,7 +869,7 @@ function makeSite(o: SiteOptions) {
   /** `spent`: what was counted; null when that is not known. */
   const modelView = (m: ModelEntry & { broken?: true }, spent: Spent | null = null) => ({ id: m.id, name: m.name, provider: m.provider, modelId: m.modelId, deepId: m.deepId, baseUrl: m.baseUrl, keyEnd: m.keyEnd, contextWindow: m.contextWindow, warning: windowWarning(m), test: m.test,
     money: moneyView(m, spent), priceMark: priceMark(m), ...(m.broken ? { broken: true } : {}) })
-  const ask = (c: Command | ModelCommand): Promise<Result> => o.send(c).catch((err): Result => ({ ok: false, error: (err as Error).message }))
+  const ask = (c: Command | ModelCommand | AccountCommand): Promise<Result> => o.send(c).catch((err): Result => ({ ok: false, error: (err as Error).message }))
   const refusal = (res: ServerResponse, r: Result) => json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed' })
   async function modelsList(res: ServerResponse) {
     const r = await ask({ do: 'model-list' })
@@ -922,6 +924,35 @@ function makeSite(o: SiteOptions) {
   async function modelNow(res: ServerResponse) {
     const r = await ask({ do: 'creature-model-get' })
     return r.ok && r.mind ? json(res, 200, { model: r.mind.model, limit: r.mind.limit, waiting: r.mind.waiting, before: r.mind.before }) : refusal(res, r)
+  }
+  // ---- accounts for all creatures: a secret goes to the helper and never comes back; only the fields named here are passed on
+  const withName = (id: number) => ({ id, name: o.nameOf?.(id) ?? null })
+  async function sharedList(res: ServerResponse) {
+    const r = await ask({ do: 'account-list' })
+    if (!r.ok || !r.shared) return refusal(res, r)
+    return json(res, 200, {
+      accounts: r.shared.accounts.map((a) => ({ id: a.id, service: a.service, username: a.username, note: a.note ?? '', who: a.who.map((w) => ({ ...withName(w.creature), ...(w.differs ? { differs: true } : {}), ...(w.missing ? { missing: true } : {}) })), others: a.others.map(withName) })),
+      creatures: r.shared.creatures.map((c) => ({ ...withName(c.creature), ...(c.unreadable ? { unreadable: true } : {}) })),
+      own: r.shared.own.map((a) => ({ creature: withName(a.creature), service: a.service, username: a.username, note: a.note ?? '' })),
+    })
+  }
+  async function sharedChange(req: IncomingMessage, res: ServerResponse, what: 'add' | 'change' | 'remove' | 'give', id = '', creature = 0) {
+    if (req.headers.origin === undefined) return json(res, 403, { ok: false, error: 'cross-origin request refused' })
+    let b: Record<string, unknown> = {}
+    try { if (what !== 'remove') b = obj(await readBody(req)) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+    const c: AccountCommand =
+      what === 'add' ? { do: 'account-add', account: b }
+      : what === 'change' ? { do: 'account-change', id, set: b }
+      : what === 'remove' ? { do: 'account-remove', id }
+      : { do: 'account-give', id, creature, give: b.give }
+    const r = await ask(c)
+    // only who the account is: never the secret or the note
+    const which = r.account ? { service: r.account.service, username: r.account.username } : {}
+    try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: c.do, ok: r.ok, ...which, ...(what === 'give' ? { creature } : {}), ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
+    // each creature whose file was written, also when not all were: its log explains the change of the file
+    for (const w of r.wrote ?? []) try { o.noteTo?.(w.creature, { do: w.do, ok: true, ...which }) } catch { /* it ran */ }
+    if (!r.ok) return json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed', ...(r.who ? { who: r.who.map(withName) } : {}) })
+    return json(res, 200, { ok: true, id: r.account?.id, ...(r.who ? { who: r.who.map(withName), note: r.note } : {}) })
   }
   // ending a life: its name typed back, a same-origin request, and at most END_MAX tries in END_WINDOW
   const END_MAX = 5
@@ -1294,6 +1325,7 @@ function makeSite(o: SiteOptions) {
     if (typeof c.do !== 'string') return json(res, 400, { ok: false, error: 'command must have a "do"' })
     if (c.do.startsWith('claude-')) return json(res, 400, { ok: false, error: 'Claude is connected through /api/claude' })
     if (c.do.startsWith('model-') || c.do.startsWith('creature-model')) return json(res, 400, { ok: false, error: 'models have routes of their own' })
+    if (c.do.startsWith('account-')) return json(res, 400, { ok: false, error: 'accounts for all creatures have routes of their own' })
     if (c.do === 'creature-end') return json(res, 400, { ok: false, error: 'a life is ended through /api/creature/end' })
     const token = cookieOf(req) ?? ''
     const prev = lastSent.get(token)
@@ -1404,6 +1436,7 @@ function makeSite(o: SiteOptions) {
       if (path === '/api/hosts' && fed) return json(res, 200, { hosts: fed.fed.hosts() })
       if (path === '/api/claude') return json(res, 200, claudeView(await claudeStatus()))
       if (path === '/api/models' && ownModels) return modelsList(res)
+      if (path === '/api/shared-accounts' && ownModels) return sharedList(res)
       if (path === '/api/creature/model') return modelNow(res)
       if (path === '/api/lives') return json(res, 200, { lives: livesView() })
       const lr = /^\/api\/lives\/(\d+)\/(review|download)$/.exec(path)
@@ -1484,7 +1517,7 @@ function makeSite(o: SiteOptions) {
         try { r = await o.send({ do: 'accounts-get' }) } catch (err) { r = { ok: false, error: err instanceof Error ? err.message : String(err) } }
         if (!r.ok) return json(res, 502, { error: r.error ?? 'helper failed' })
         // never pass on more than the names, whatever the helper sent
-        const accounts = (r.accounts ?? []).map((a) => ({ service: a.service, username: a.username, ...(typeof a.note === 'string' && a.note ? { note: a.note } : {}), ...(a.by === 'self' || a.by === 'maker' ? { by: a.by } : {}) }))
+        const accounts = (r.accounts ?? []).map((a) => ({ service: a.service, username: a.username, ...(typeof a.note === 'string' && a.note ? { note: a.note } : {}), ...(a.by === 'self' || a.by === 'maker' ? { by: a.by } : {}), ...(a.central === true ? { central: true } : {}) }))
         return json(res, 200, { accounts })
       }
       if (o.boardDb && path.startsWith('/api/board/')) return boardRoute(res, path)
@@ -1517,6 +1550,9 @@ function makeSite(o: SiteOptions) {
     if ((method === 'PATCH' || method === 'DELETE') && mm && ownModels) return modelChange(req, res, method === 'PATCH' ? 'change' : 'remove', mm[1]!)
     const mt = /^\/api\/models\/([a-z0-9]{1,40})\/test$/.exec(path)
     if (method === 'POST' && mt && ownModels) return modelChange(req, res, 'test', mt[1]!)
+    if (method === 'POST' && path === '/api/shared-accounts' && ownModels) return sharedChange(req, res, 'add')
+    const sa = /^\/api\/shared-accounts\/([a-z0-9]{1,40})(?:\/creatures\/(\d{1,4}))?$/.exec(path)
+    if (sa && ownModels && (sa[2] ? method === 'PUT' : method === 'PATCH' || method === 'DELETE')) return sharedChange(req, res, sa[2] ? 'give' : method === 'PATCH' ? 'change' : 'remove', sa[1]!, Number(sa[2]))
     const cm = /^\/api\/claude\/(token|check|login|login\/code|disconnect)$/.exec(path)
     if (method === 'POST' && cm) return claudeChange(req, res, cm[1]!)
     if (method === 'POST' && path === '/api/creatures') {
@@ -1818,7 +1854,9 @@ function makeSite(o: SiteOptions) {
   /** Reads the log once, so the first page asked for does not wait for that. */
   const warm = () => { nowView(); readTouches() }
 
-  return { route, warm, listing, short, wildness, streams, authed, talkUnread, markTalk, canvasFile }
+  const note = (payload: Record<string, unknown>) => { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) }
+
+  return { route, warm, note, listing, short, wildness, streams, authed, talkUnread, markTalk, canvasFile }
 }
 type Site = ReturnType<typeof makeSite>
 
@@ -1902,7 +1940,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     }),
   }) : undefined
   const nameOf = (id: number) => { try { return siteOf(id)?.short().name ?? null } catch { return null } }
-  const root = makeSite({ ...rest, nameOf, trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, boards })
+  const root = makeSite({ ...rest, nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, boards })
 
   /** A creature of another host: the request goes on to that host as the observatory's own, with no cookie or address. */
   async function proxy(req: IncomingMessage, res: ServerResponse, r: RegExpExecArray) {
