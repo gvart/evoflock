@@ -1,0 +1,57 @@
+deploy/update-engine.sh
+  s_4b96431d52a7fa::t_c6dc80dd337ef8 45
+engine/src/face/custom.ts
+  s_4b96431d52a7fa::t_dba9a8dae54751 6-7,61-62
+keeper/public/life.js
+  s_4b96431d52a7fa::t_6fb069102ad794 556,669
+keeper/src/brain-as.ts
+  s_4b96431d52a7fa::t_aaca4f8f971eff 2,9-14,30,41,45-49,51-55,70-73,78-81,89,98,100,102,104,121-122
+keeper/src/brain-read.ts
+  s_4b96431d52a7fa::t_3889523a59dfdd 12-14,63,65,67,76,79-80,82,88-90,92
+keeper/src/creature-fs.ts
+  s_4b96431d52a7fa::t_bfbe0055267e91 42-44
+keeper/src/helper.ts
+  s_4b96431d52a7fa::t_2b9d905f51d688 2,7,166,441-443
+keeper/src/lifecycle.ts
+  s_4b96431d52a7fa::t_2ab0bd6656c13c 3,254,264,284,289-292,295-297,307-310
+keeper/src/lives.ts
+  s_4b96431d52a7fa::t_6fd37ff39c562d 17-18,26,65-66,69-79,81-85,88-91,106,113,115,173
+keeper/src/local-web.ts
+  s_4b96431d52a7fa::t_662b5da334750a 24
+keeper/src/steward.ts
+  s_4b96431d52a7fa::t_ae46c2861aa843 99-101,104-105,122,126-128,147,351-354
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_f4ead85b559697 801,816,818,1445-1448
+keeper/test/brain-as.test.ts
+  s_4b96431d52a7fa::t_79a5b51597c37b 3,6,8,13,50-74
+keeper/test/brain-read.test.ts
+  s_4b96431d52a7fa::t_cf59c9186686cf 5-6,79-130
+keeper/test/fixtures/brain.ts
+  s_4b96431d52a7fa::t_c877c7e5f56112 13,44-51
+keeper/test/helper.test.ts
+  s_4b96431d52a7fa::t_5f1fd5c022c02b 555-570
+keeper/test/lifecycle.test.ts
+  s_4b96431d52a7fa::t_eaef3b218a5a8d 12,431-455
+keeper/test/lives.test.ts
+  s_4b96431d52a7fa::t_7ee1b04fe2233c 6,79,82-98
+keeper/test/minds.test.ts
+  s_4b96431d52a7fa::t_3b91363365c78b 470-485
+keeper/test/web-life.test.ts
+  s_4b96431d52a7fa::t_f323ea04b4b87b 148-159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "8689e4197206612f9a1953d74ad13c85d2fff05a",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
