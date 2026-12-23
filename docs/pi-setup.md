@@ -205,7 +205,7 @@ Before an engine update, `deploy/trial-merge.sh <engine.bundle>` (as root on the
 
 ## Its own face
 
-The creature can make its own face: an `index.html`, and anything it needs, in `~/face` (`/home/creature/face`). When that file exists, the face server on `127.0.0.1:7070` serves it at `/` and serves the other files from the same folder; otherwise it serves the plain face. The page should keep the `/state` stream (`EventSource("/state")`) open. If no client holds `/state` for five minutes, the plain face comes back, a `face-fallback` journal entry is written, and the next wake's prompt says `the plain face came back`. Its own face is tried again when `~/face/index.html` changes. The kiosk browser is not reloaded when this happens: it shows the plain face the next time it loads the page (restart the kiosk to see it at once).
+The creature can make its own face: an `index.html`, and anything it needs, in `~/face` (`/home/creature/face`). When that file exists, the face server on `127.0.0.1:7070` serves it at `/` and serves the other files from the same folder; otherwise it serves the plain face. The page should keep the `/state` stream (`EventSource("/state")`) open. If the page or a file of it was asked for and no client holds `/state` for five minutes after that, the plain face comes back, a `face-fallback` journal entry is written, and the next wake's prompt says `the plain face came back`. Its own face is tried again when `~/face/index.html` changes. The kiosk browser is not reloaded when this happens: it shows the plain face the next time it loads the page (restart the kiosk to see it at once).
 
 ## Restart on request
 

@@ -5,13 +5,13 @@ import type { TLSSocket } from 'node:tls'
 import { fingerprint } from './tls.ts'
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
-import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { Federation } from './federation.ts'
 import { Hosts, type PairRequest } from './pairing.ts'
 import { remoteIds } from './board-server.ts'
 import { DatabaseSync } from 'node:sqlite'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import { toEvent, type EventLog, type Event, type Row as EventRow } from './log.ts'
 import { dur, findLeads, relate, saidFrom, spansFrom, type Lead } from './saidvsdid.ts'
 import type { ClaudeCommand, Command, ModelCommand, AccountCommand, Result, Spent } from './helper.ts'
@@ -20,6 +20,8 @@ import { CLAUDE, isPaid, BASE, largestOf, limitOf, nanoLimit, priceMark, sizesOf
 import { usd } from './money.ts'
 import { KeyRefused, look } from './look.ts'
 import { readPlain } from './creature-fs.ts'
+import { cleanName } from './brain-as.ts'
+import { openBrain, type BrainDb } from './brain-read.ts'
 import { threadOf, whyEnded } from './thread.ts'
 import { PROVIDERS, type ClaudeStatus } from './claude-auth.ts'
 import { listBackups } from './helper.ts'
@@ -27,7 +29,7 @@ import { systemNow, type Now } from './clock.ts'
 import { checkPatch } from './settings.ts'
 import { checkName } from './accounts.ts'
 import { habitsFrom, projectsFrom, type Habit, type GoalRow } from './origins.ts'
-import { readLives, review, summary, type LifeEntry, type Life } from './lives.ts'
+import { readLives, review, summary, withoutBrain, type LifeEntry, type Life } from './lives.ts'
 import { readPasswordHash, readSetup, writePasswordHash, writeSetup, type SetupState } from './setup.ts'
 import { spawn } from 'node:child_process'
 import { societyRoutes, type CreatureKey } from './web-society.ts'
@@ -152,23 +154,6 @@ const MIRROR_PROBLEMS: Record<string, string> = {
 export function hashPassword(pw: string): string {
   const salt = randomBytes(16)
   return `scrypt$${salt.toString('hex')}$${scryptSync(pw, salt, KEY_LEN).toString('hex')}`
-}
-
-/** Read-only brain, as the helper does it. A running engine leaves a -wal, so read through it. A
- *  stopped WAL-mode brain has none: nothing is uncheckpointed, so open it immutable and create no
- *  -shm or -wal in a folder we may not write. A non-WAL file keeps a plain open, so locks still count. */
-export function openBrain(path: string): DatabaseSync {
-  const stoppedWal = !existsSync(path + '-wal') && isWalMode(path)
-  return new DatabaseSync(stoppedWal ? pathToFileURL(path).href + '?immutable=1' : path, { readOnly: true })
-}
-
-function isWalMode(path: string): boolean {
-  let fd: number | undefined
-  try {
-    fd = openSync(path, 'r')
-    const head = Buffer.alloc(2) // header bytes 18-19, file format write/read versions: 2 = WAL
-    return readSync(fd, head, 0, 2, 18) === 2 && head[0] === 2 && head[1] === 2
-  } catch { return false } finally { if (fd !== undefined) closeSync(fd) }
 }
 
 function checkPassword(pw: string, stored: string): boolean {
@@ -331,7 +316,7 @@ export type GoalView = {
 }
 /** Goals, most recently touched first, each with its steps and progress (dropped steps do not count). A brain from
  *  before steps existed gives every goal no steps. */
-export function goalsWithSteps(db: DatabaseSync, limit: number): GoalView[] {
+export function goalsWithSteps(db: BrainDb, limit: number): GoalView[] {
   const goals = db.prepare(`SELECT id, substr(text, 1, ${VOICE_CAP}) AS text, status, created_at AS createdAt, updated_at AS updatedAt, COALESCE(updated_at, created_at) AS lastTouched FROM goals ORDER BY lastTouched DESC, id DESC LIMIT ?`)
     .all(limit) as Omit<GoalView, 'steps' | 'progress' | 'lastStepDoneAt'>[]
   const steps = new Map<number, GoalStep[]>()
@@ -339,7 +324,7 @@ export function goalsWithSteps(db: DatabaseSync, limit: number): GoalView[] {
     try {
       const rows = db.prepare(`SELECT id, goal_id AS goalId, substr(text, 1, ${VOICE_CAP}) AS text, status, created_at AS createdAt, done_at AS doneAt, done_wake AS doneWake FROM goal_steps WHERE goal_id IN (${goals.map(() => '?').join(',')}) ORDER BY id`)
         .all(...goals.map((g) => g.id)) as (GoalStep & { goalId: number })[]
-      for (const { goalId, ...st } of rows) steps.set(goalId, [...(steps.get(goalId) ?? []), { ...st }])
+      for (const { goalId, ...st } of rows) { const list = steps.get(goalId) ?? []; list.push(st); steps.set(goalId, list) }
     } catch { /* no goal_steps table yet */ }
   }
   return goals.map((g) => {
@@ -351,7 +336,7 @@ export function goalsWithSteps(db: DatabaseSync, limit: number): GoalView[] {
 }
 
 /** A v2 brain's wakes have no kind: every row is a wake. */
-const hasTitle = (db: DatabaseSync) => (db.prepare("SELECT count(*) AS n FROM pragma_table_info('wakes') WHERE name = 'title'").get() as { n: number }).n === 1
+const hasTitle = (db: BrainDb) => (db.prepare("SELECT count(*) AS n FROM pragma_table_info('wakes') WHERE name = 'title'").get() as { n: number }).n === 1
 const TITLE_CHARS = 60
 const MAX_THREAD = 600
 /** A wake's title: the one it gave when it rested, or the first line of its note. */
@@ -361,9 +346,9 @@ export function titleOf(title: unknown, note: unknown): string | null {
   if (!line) return null
   return line.length > TITLE_CHARS ? line.slice(0, TITLE_CHARS - 1).trimEnd() + '…' : line
 }
-const hasKind = (db: DatabaseSync) => (db.prepare("SELECT count(*) AS n FROM pragma_table_info('wakes') WHERE name = 'kind'").get() as { n: number }).n === 1
+const hasKind = (db: BrainDb) => (db.prepare("SELECT count(*) AS n FROM pragma_table_info('wakes') WHERE name = 'kind'").get() as { n: number }).n === 1
 
-function isV3(db: DatabaseSync): boolean {
+function isV3(db: BrainDb): boolean {
   const n = db.prepare("SELECT count(*) AS n FROM pragma_table_info('nodes') WHERE name = 'archived_at'").get() as { n: number }
   const t = db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('derived_from','revisions','changes','identity')").get() as { n: number }
   return n.n === 1 && t.n === 4
@@ -409,11 +394,10 @@ function makeSite(o: SiteOptions) {
   }
   const jsonOut = json
 
-  function brain<T>(fn: (db: DatabaseSync) => T): T | null {
-    let db: DatabaseSync | undefined
+  function brain<T>(fn: (db: BrainDb) => T): T | null {
+    let db: BrainDb | undefined
     try {
       db = openBrain(o.brainPath)
-      db.exec('PRAGMA busy_timeout = 300')
       return fn(db)
     } catch {
       return null // missing, locked or mid-restore: callers show "unavailable"
@@ -514,7 +498,7 @@ function makeSite(o: SiteOptions) {
     const add = (id: number, text: string) => { const g = out.get(id) ?? []; if (text && !g.includes(text)) g.push(text.slice(0, VOICE_CAP)); out.set(id, g) }
     brain((db) => {
       const wakes = db.prepare(`SELECT id, started_at AS s, COALESCE(ended_at, ?) AS e FROM wakes WHERE id IN (${marks(ids.length)})`).all(now(), ...ids) as { id: number; s: number; e: number }[]
-      const goals = db.prepare('SELECT id, text, status, created_at AS c, updated_at AS u FROM goals').all() as { id: number; text: string; status: string; c: number; u: number | null }[]
+      const goals = (db.prepare('SELECT id, text, status, created_at AS c, updated_at AS u FROM goals ORDER BY id DESC LIMIT 1000').all() as { id: number; text: string; status: string; c: number; u: number | null }[]).reverse()
       const named = new Map(goals.map((g) => [g.id, g.text]))
       for (const w of wakes) {
         for (const g of goals) if (g.c <= w.e && (g.status === 'active' || (g.u ?? 0) >= w.s)) add(w.id, g.text)
@@ -574,7 +558,6 @@ function makeSite(o: SiteOptions) {
     let db: DatabaseSync | undefined
     try {
       db = new DatabaseSync(o.sensorsDb, { readOnly: true })
-      db.exec('PRAGMA busy_timeout = 300')
       const r = db.prepare("SELECT value FROM meta WHERE key = 'sensors:lastSampleAt'").get() as { value: string } | undefined
       if (r) last = Number(r.value)
     } catch (err) {
@@ -785,8 +768,9 @@ function makeSite(o: SiteOptions) {
   // ---- the life cycle
   const setupData = o.globalData ?? o.keeperData
   const setupState = (): SetupState => (setupData ? readSetup(setupData) : { setupDone: true, passwordChanged: false, choices: {} })
-  const readJson = (path: string): Record<string, unknown> | null => {
-    try { const v = JSON.parse(readFileSync(path, 'utf8')); return v && typeof v === 'object' ? v : null } catch { return null }
+  /** `read`: readPlain for a file the creature can put something else in the place of. */
+  const readJson = (path: string, read = (p: string) => readFileSync(p, 'utf8')): Record<string, unknown> | null => {
+    try { const v = JSON.parse(read(path)); return v && typeof v === 'object' ? v : null } catch { return null }
   }
   function birthNow(): { state: 'preparing' | 'failed'; error?: string } | null {
     const b = o.keeperData ? readJson(join(o.keeperData, 'birth.json')) : null
@@ -801,10 +785,10 @@ function makeSite(o: SiteOptions) {
     const last = lives.at(-1)
     if (!last) return null
     const t = now()
-    const name = last.diedAt === null ? (brain((db) => (db.prepare("SELECT value FROM state WHERE key = 'name'").get() as { value: string } | undefined)?.value ?? null) ?? last.name) : last.name
-    const life = o.creatureData ? readJson(join(o.creatureData, 'life.json')) : null
+    const name = last.diedAt === null ? (cleanName(brain((db) => (db.prepare("SELECT value FROM state WHERE key = 'name'").get() as { value: string } | undefined)?.value ?? null)) ?? last.name) : last.name
+    const life = o.creatureData ? readJson(join(o.creatureData, 'life.json'), readPlain) : null
     const mode = life?.mode === 'alone' || life?.mode === 'with' ? life.mode : last.mode
-    const ended = o.creatureData ? readJson(join(o.creatureData, 'ended.json')) : null
+    const ended = o.creatureData ? readJson(join(o.creatureData, 'ended.json'), readPlain) : null
     const state = last.diedAt !== null ? 'dead' : last.diesAt !== null && t >= last.diesAt ? 'dying' : (brain((db) => (db.prepare('SELECT COUNT(*) AS n FROM wakes').get() as { n: number }).n) ?? 0) === 0 ? 'waking' : 'alive'
     return {
       lifeId: last.lifeId, name, bornAt: last.bornAt, lifespanDays: last.lifespanDays, diesAt: last.diesAt, mode,
@@ -823,6 +807,7 @@ function makeSite(o: SiteOptions) {
     return readLives(o.keeperData).reverse().flatMap((l) => {
       const cached = lifeCache.get(l.lifeId)
       if (cached && l.diedAt !== null) return [cached]
+      if (l.lost) return [withoutBrain(l)]
       const b = brainOf(l)
       if (!b || !existsSync(b)) return []
       try {
@@ -1218,7 +1203,7 @@ function makeSite(o: SiteOptions) {
   }
 
   /** The strongest beliefs, each with its latest revisions (oldest first), as the Self view shows them. */
-  function beliefsOf(db: DatabaseSync, truncated: Record<string, true>) {
+  function beliefsOf(db: BrainDb, truncated: Record<string, true>) {
     const all = db.prepare(`SELECT ${NODE_COLS} FROM nodes WHERE kind = 'belief' ORDER BY strength DESC, id LIMIT ?`).all(LIST_CAP + 1) as Row[]
     const c = capped(all, LIST_CAP)
     if (c.cut) truncated.beliefs = true
@@ -1453,6 +1438,7 @@ function makeSite(o: SiteOptions) {
         const id = Number(lr[1])
         if (lr[2] === 'download') return download(res, id)
         const l = lifeById(id)
+        if (l?.lost) return json(res, 200, { life: withoutBrain(l) })
         const b = l ? brainOf(l) : null
         if (!l || !b || !existsSync(b)) return json(res, 404, { error: 'no such life' })
         return json(res, 200, review(b, l, now(), join(b, '..', 'journal')))

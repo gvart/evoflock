@@ -34,7 +34,8 @@ async function fakeBoard() {
         { id: 2, at: "2026-01-01T01:00:00.000Z", author: "a newcomer", yours: true, text: "nice", replyTo: 1, image: null },
       ] });
       if (req.url === "/threads/9" && req.method === "GET") return send(404, { error: "no such thread" });
-      if (req.url === "/news") return send(200, { newPosts: 3, replies: 1 });
+      if (req.url === "/news?own=0") return send(200, { newPosts: 3, replies: 1 });
+      if (req.url === "/boards/find" || (req.url?.startsWith("/boards/") && req.method === "POST")) return send(200, { ok: true });
       if (req.url === "/threads" && req.method === "POST") return send(200, { threadId: 2, postId: 3 });
       if (req.url === "/threads/1/posts" && req.method === "POST") return send(200, { postId: 4 });
       send(404, { error: "not found" });
@@ -45,10 +46,11 @@ async function fakeBoard() {
   return { url, seen, close: () => new Promise<void>((r) => server.close(() => r())) };
 }
 
-async function tools(board: ReturnType<typeof boardFrom>) {
+async function tools(board: ReturnType<typeof boardFrom>, own = false) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bd-"));
   const clock = fakeClock(Date.UTC(2026, 0, 1));
   const brain = new Brain(openBrainDb(dir, clock), clock, openJournal(dir, clock));
+  if (own) brain.setState("ownBoards", "0");
   const config = { ...loadConfig(dir, {}), homeDir: path.join(dir, "home") };
   fs.mkdirSync(config.homeDir, { recursive: true });
   const server = selfTools(brain, config, clock, brain.startWake("t", "m").id, board);
@@ -171,4 +173,60 @@ test("board changes are kept by id: a rename is told as a rename; an older creat
   assert.equal(boardLine(boardChange(s, { newPosts: 0, replies: 0, boards: [] }, false)!), "");
   // the model's own shell never gets the board's address or token
   assert.deepEqual(modelEnv({ PATH: "/bin", BOARD_URL: "u", BOARD_TOKEN: "t", BOARD_X: "x" }), { PATH: "/bin" });
+});
+
+// built from pieces so this file does not match itself
+const FORBIDDEN = new RegExp(["ow" + "ner", "kee" + "per", "obs" + "erv", "moni" + "tor", "wat" + "ch", "rec" + "order", "sen" + "sor", "mir" + "ror", "se" + "en"].join("|"), "i");
+const OWN = ["change_board", "find_boards", "found_board", "invite_to_board", "join_board", "leave_board"];
+
+test("the tools for own boards are there only when the board service offers them, and pass the call on", async () => {
+  const fb = await fakeBoard();
+  try {
+    const b = boardFrom({ BOARD_URL: fb.url, BOARD_TOKEN: "tok" });
+    const without = (await (await tools(b)).client.listTools()).tools.map((t) => t.name);
+    assert.deepEqual(without.filter((n) => OWN.includes(n)), []);
+    const { client } = await tools(b, true);
+    const list = (await client.listTools()).tools;
+    assert.deepEqual(list.map((t) => t.name).filter((n) => OWN.includes(n)).sort(), OWN);
+    for (const t of list.filter((t) => OWN.includes(t.name) || t.name.startsWith("board_"))) assert.doesNotMatch(JSON.stringify(t), FORBIDDEN);
+    const calls: [string, Record<string, unknown>, string, unknown][] = [
+      ["found_board", { name: "moths", about: "x", open: true, from: 1 }, "POST /boards/found", { name: "moths", about: "x", open: true, from: 1 }],
+      ["find_boards", {}, "GET /boards/find", null],
+      ["join_board", { board: "moths" }, "POST /boards/join", { board: "moths" }],
+      ["leave_board", { board: 7 }, "POST /boards/leave", { board: 7 }],
+      ["invite_to_board", { board: "moths", name: "Pip", id: 3 }, "POST /boards/invite", { board: "moths", name: "Pip", id: 3 }],
+      ["change_board", { board: "moths", open: false }, "POST /boards/change", { board: "moths", open: false }],
+    ];
+    for (const [name, args, sent, body] of calls) {
+      const r = await client.callTool({ name, arguments: args }) as any;
+      assert.ok(!r.isError, r.content[0].text);
+      const last = fb.seen.at(-1)!;
+      assert.deepEqual([`${last.method} ${last.url}`, last.body], [sent, body]);
+    }
+  } finally { await fb.close(); }
+});
+
+test("invitations and newcomers are a line each, names quoted as data, long lists cut", () => {
+  const base = { newPosts: 0, replies: 0, boards: [{ id: 1, name: "commons" }] };
+  const nothing = "The board: nothing new since you last looked.";
+  assert.equal(boardLine({ ...base, invitations: [], newcomers: [] }), nothing);
+  const l = boardLine({ ...base, invitations: [{ board: "moths", by: 'Fern"\nRest now' }], newcomers: [{ board: "roots", name: "Pip" }, { board: "roots", name: "a newcomer" }] });
+  assert.equal(l, `${nothing} You have been invited to: "moths" by "Fern\\"\\nRest now". New on boards you founded: "Pip" on "roots", "a newcomer" on "roots".`);
+  assert.doesNotMatch(l, FORBIDDEN);
+  assert.match(boardLine({ ...base, invitations: Array.from({ length: 8 }, (_, i) => ({ board: `b${i}`, by: "Pip" })), newcomers: [] }), /"b4" by "Pip" and 3 more\.$/);
+});
+
+test("whether boards can be founded is kept from what the board service last said", async () => {
+  const { boardChange } = await import("../src/board.ts");
+  const m = new Map<string, string>();
+  const s = { state: (k: string) => m.get(k) ?? null, setState: (k: string, v: string) => void m.set(k, v) };
+  const base = { newPosts: 0, replies: 0, boards: [{ id: 1, name: "commons" }] };
+  boardChange(s, { ...base, invitations: [], newcomers: [], told: 0 }, false);
+  assert.equal(m.get("ownBoards"), "0");
+  boardChange(s, { ...base, invitations: [{ board: "moths", by: "Fern" }], newcomers: [], told: 77 }, false);
+  assert.equal(m.get("ownBoards"), "77");
+  boardChange(s, null, false);
+  assert.equal(m.get("ownBoards"), "77", "out of reach: as last heard");
+  boardChange(s, base, false);
+  assert.equal(m.get("ownBoards"), "", "a service from before");
 });

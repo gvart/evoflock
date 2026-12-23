@@ -1,6 +1,6 @@
 import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,9 +9,15 @@ import { abandonBirth, adoptExisting, birth, checkDeath, endNow, engineGit, chec
 import { readLives } from '../src/lives.ts'
 import { readSetup } from '../src/setup.ts'
 import { Invalid } from '../src/settings.ts'
+import { badBrain } from './fixtures/brain.ts'
 import { lifeWorld, T } from './fixtures/life.ts'
 
 const DAY = 86_400_000
+const quietly = async (fn: (said: string[]) => unknown) => {
+  const said: string[] = []
+  const log = mock.method(console, 'error', (...a: unknown[]) => { said.push(a.join(' ')) })
+  try { await fn(said) } finally { log.mock.restore() }
+}
 
 // what the engine leaves behind while it lives
 function livedIn(e: LifeEnv, name = 'Moss') {
@@ -37,18 +43,18 @@ test('a new life is checked: lifespan, mode, message and the note to pass on', a
 
 test('a birth is refused before setup, while one lives, while one is woken, and over an unregistered brain', async () => {
   const a = lifeWorld({ setupDone: false })
-  assert.throws(() => startBirth(a.e, { lifespanDays: 1, mode: 'with' }), /setting up/)
+  await assert.rejects(startBirth(a.e, { lifespanDays: 1, mode: 'with' }), /setting up/)
   const b = lifeWorld()
   writeFileSync(join(b.e.dataDir, 'brain.db'), 'a living brain')
-  assert.throws(() => startBirth(b.e, { lifespanDays: 1, mode: 'with' }), /not registered/)
+  await assert.rejects(startBirth(b.e, { lifespanDays: 1, mode: 'with' }), /not registered/)
   assert.equal(readFileSync(join(b.e.dataDir, 'brain.db'), 'utf8'), 'a living brain')
   const c = lifeWorld()
-  const id = startBirth(c.e, { lifespanDays: 1, mode: 'with' })
+  const id = await startBirth(c.e, { lifespanDays: 1, mode: 'with' })
   assert.equal(id, 1)
   assert.deepEqual(readBirth(c.e.keeperData), { state: 'preparing', lifeId: 1 })
-  assert.throws(() => startBirth(c.e, { lifespanDays: 1, mode: 'with' }), /already being woken/)
+  await assert.rejects(startBirth(c.e, { lifespanDays: 1, mode: 'with' }), /already being woken/)
   await birth(c.e, { lifespanDays: 1, mode: 'with' }, id)
-  assert.throws(() => startBirth(c.e, { lifespanDays: 1, mode: 'with' }), /alive/)
+  await assert.rejects(startBirth(c.e, { lifespanDays: 1, mode: 'with' }), /alive/)
 })
 
 test('a clean birth: fresh brain, home, face and engine; login, given accounts and limits kept; life and first message written; started', async () => {
@@ -61,7 +67,7 @@ test('a clean birth: fresh brain, home, face and engine; login, given accounts a
   for (const f of ['sessions/--home--/1.jsonl', 'auth.json', 'pi-debug.log']) writeFileSync(join(e.creatureHome, '.pi', 'agent', f), 'another\'s talk')
   // how often the engine before it did not start
   writeFileSync(join(e.keeperData, 'guard-state.json'), '{"failedStarts":2}')
-  const id = startBirth(e, { lifespanDays: 30, mode: 'alone', firstMessage: 'Hello.' })
+  const id = await startBirth(e, { lifespanDays: 30, mode: 'alone', firstMessage: 'Hello.' })
   await birth(e, { lifespanDays: 30, mode: 'alone', firstMessage: 'Hello.' }, id)
   assert.equal(readBirth(e.keeperData), null)
   assert.deepEqual(readdirSync(e.dataDir).sort(), ['config.json', 'control', 'life.json'])
@@ -85,7 +91,7 @@ test('a clean birth: fresh brain, home, face and engine; login, given accounts a
 test('an accounts file too big to be read does not hold up the next birth', async () => {
   const { e } = lifeWorld()
   writeFileSync(join(e.creatureHome, 'accounts.json'), 'x'.repeat(1024 * 1024 + 1))
-  await birth(e, { lifespanDays: 1, mode: 'with' }, startBirth(e, { lifespanDays: 1, mode: 'with' }))
+  await birth(e, { lifespanDays: 1, mode: 'with' }, await startBirth(e, { lifespanDays: 1, mode: 'with' }))
   assert.equal(readBirth(e.keeperData), null)
   assert.equal(readFileSync(join(e.creatureHome, 'accounts.json'), 'utf8'), '[]\n')
 })
@@ -98,7 +104,7 @@ test('what an earlier life left in place of its accounts file does not hold up a
     if (what === 'folder') { mkdirSync(acc); writeFileSync(join(acc, 'x'), 'x'); symlinkSync(other, join(acc, 'to')) }
     else if (what === 'pipe') execFileSync('mkfifo', [acc])
     else symlinkSync(what === 'link' ? other : join(root, 'nowhere'), acc)
-    await birth(e, { lifespanDays: 1, mode: 'with' }, startBirth(e, { lifespanDays: 1, mode: 'with' }))
+    await birth(e, { lifespanDays: 1, mode: 'with' }, await startBirth(e, { lifespanDays: 1, mode: 'with' }))
     assert.equal(readBirth(e.keeperData), null, what)
     assert.equal(readFileSync(acc, 'utf8'), '[]\n', what)
     assert.equal(readFileSync(join(other, 'x'), 'utf8'), 'kept', what)
@@ -129,7 +135,7 @@ test('a birth clears what an earlier life left of its other agent without follow
     for (const f of ['keep', 'agent/keep', 'agent/sessions/keep']) writeFileSync(join(outside, f), 'x')
     mkdirSync(join(e.creatureHome, at, '..'), { recursive: true })
     symlinkSync(outside, join(e.creatureHome, at))
-    await birth(e, { lifespanDays: 1, mode: 'with' }, startBirth(e, { lifespanDays: 1, mode: 'with' }))
+    await birth(e, { lifespanDays: 1, mode: 'with' }, await startBirth(e, { lifespanDays: 1, mode: 'with' }))
     assert.equal(readBirth(e.keeperData), null)
     assert.equal(existsSync(join(e.creatureHome, '.pi')), false, at)
     for (const f of ['keep', 'agent/keep', 'agent/sessions/keep']) assert.ok(existsSync(join(outside, f)), `${at}: ${f}`)
@@ -139,7 +145,7 @@ test('a birth clears what an earlier life left of its other agent without follow
 test('a birth that fails says why and starts nothing', async () => {
   const { e, calls } = lifeWorld()
   e.ops.freshEngine = () => { throw new Invalid('the engine bundle is missing') }
-  const id = startBirth(e, { lifespanDays: 1, mode: 'with' })
+  const id = await startBirth(e, { lifespanDays: 1, mode: 'with' })
   await birth(e, { lifespanDays: 1, mode: 'with' }, id)
   assert.deepEqual(readBirth(e.keeperData), { state: 'failed', lifeId: 1, error: 'the engine bundle is missing' })
   assert.ok(!calls.includes('enable-start'))
@@ -152,22 +158,22 @@ test('a birth that fails on the system says so plainly; what the system said is 
   const log = mock.method(console, 'error', (...a: unknown[]) => { said.push(a.join(' ')) })
   // life.json cannot be written: writeAs passes on what the system said, without its code
   e.ops.forgetJournal = () => { chmodSync(e.dataDir, 0o500) }
-  try { await birth(e, { lifespanDays: 1, mode: 'with' }, startBirth(e, { lifespanDays: 1, mode: 'with' })) } finally { chmodSync(e.dataDir, 0o700); log.mock.restore() }
+  try { await birth(e, { lifespanDays: 1, mode: 'with' }, await startBirth(e, { lifespanDays: 1, mode: 'with' })) } finally { chmodSync(e.dataDir, 0o700); log.mock.restore() }
   assert.equal(readBirth(e.keeperData)!.error, 'something failed on its machine; the log there has the details')
   assert.match(said.join('\n'), /EACCES/)
 })
 
 test('death waits for the last wake, then archives everything read-only and stops it for good; nothing is deleted', async () => {
   const { e, now, calls } = lifeWorld()
-  await birth(e, { lifespanDays: 1, mode: 'with' }, startBirth(e, { lifespanDays: 1, mode: 'with' }))
+  await birth(e, { lifespanDays: 1, mode: 'with' }, await startBirth(e, { lifespanDays: 1, mode: 'with' }))
   livedIn(e)
   now.t = T + DAY - 1
-  assert.equal(checkDeath(e), 'alive')
+  assert.equal(await checkDeath(e), 'alive')
   now.t = T + DAY + 10 * 60_000
-  assert.equal(checkDeath(e), 'alive', 'its last wake is still going')
+  assert.equal(await checkDeath(e), 'alive', 'its last wake is still going')
   writeFileSync(join(e.dataDir, 'ended.json'), JSON.stringify({ at: T + DAY + 9 * 60_000, wakeId: 7, lastWords: 'Thank you for the light.' }))
   calls.length = 0
-  assert.equal(checkDeath(e), 'died')
+  assert.equal(await checkDeath(e), 'died')
   assert.deepEqual(calls.slice(0, 2), ['stop', 'disable'])
   const dest = join(e.livesDir, '1-moss')
   assert.ok(calls.includes(`lock ${dest}`))
@@ -179,25 +185,25 @@ test('death waits for the last wake, then archives everything read-only and stop
   assert.equal(existsSync(join(e.dataDir, 'brain.db')), false)
   const [l] = readLives(e.keeperData)
   assert.deepEqual(l, { lifeId: 1, name: 'Moss', bornAt: T, lifespanDays: 1, diesAt: T + DAY, mode: 'with', diedAt: T + DAY + 9 * 60_000, lastWords: 'Thank you for the light.', archivePath: dest })
-  assert.equal(checkDeath(e), 'none')
+  assert.equal(await checkDeath(e), 'none')
 })
 
 test('a last wake that never comes is not waited for past the grace; it dies without last words', async () => {
   const { e, now } = lifeWorld()
-  await birth(e, { lifespanDays: 1, mode: 'with' }, startBirth(e, { lifespanDays: 1, mode: 'with' }))
+  await birth(e, { lifespanDays: 1, mode: 'with' }, await startBirth(e, { lifespanDays: 1, mode: 'with' }))
   livedIn(e)
   now.t = T + DAY + DEATH_GRACE - 1
-  assert.equal(checkDeath(e), 'alive')
+  assert.equal(await checkDeath(e), 'alive')
   now.t = T + DAY + DEATH_GRACE
-  assert.equal(checkDeath(e), 'died')
+  assert.equal(await checkDeath(e), 'died')
   assert.equal(readLives(e.keeperData)[0]!.lastWords, null)
 })
 
 test('a life with no set end never dies; the mode can change; Talk is closed on its own', async () => {
   const { e, now } = lifeWorld()
-  await birth(e, { lifespanDays: null, mode: 'with' }, startBirth(e, { lifespanDays: null, mode: 'with' }))
+  await birth(e, { lifespanDays: null, mode: 'with' }, await startBirth(e, { lifespanDays: null, mode: 'with' }))
   now.t = T + 1000 * DAY
-  assert.equal(checkDeath(e), 'alive')
+  assert.equal(await checkDeath(e), 'alive')
   assert.equal(talkRefusal(e), null)
   setMode(e, 'alone')
   assert.equal(currentLife(e)!.mode, 'alone')
@@ -207,12 +213,12 @@ test('a life with no set end never dies; the mode can change; Talk is closed on 
 
 test('a new life after a death can be given the last words of the one before', async () => {
   const { e, now, setRunning } = lifeWorld()
-  await birth(e, { lifespanDays: 1, mode: 'with' }, startBirth(e, { lifespanDays: 1, mode: 'with' }))
+  await birth(e, { lifespanDays: 1, mode: 'with' }, await startBirth(e, { lifespanDays: 1, mode: 'with' }))
   livedIn(e)
   writeFileSync(join(e.dataDir, 'ended.json'), JSON.stringify({ at: T + DAY, wakeId: 3, lastWords: 'Be brave.' }))
   now.t = T + 2 * DAY
   setRunning(true) // Restart=always kept it running until death stops it
-  const id = startBirth(e, { lifespanDays: 7, mode: 'with', lastNoteFrom: 1 }) // archives the ended life first
+  const id = await startBirth(e, { lifespanDays: 7, mode: 'with', lastNoteFrom: 1 }) // archives the ended life first
   assert.equal(id, 2)
   await birth(e, { lifespanDays: 7, mode: 'with', lastNoteFrom: 1 }, id)
   assert.equal(currentLife(e)!.lifeId, 2)
@@ -237,37 +243,37 @@ test('through the helper: wake a creature, refuse Talk on its own, switch to wit
   const helper = await import('../src/helper.ts')
   const { e, now } = lifeWorld()
   const env = { dataDir: e.dataDir, backupDir: e.backupDir, creatureHome: e.creatureHome, service: () => {}, isEnabled: () => true, clock: e.clock, owner: e.owner, life: { keeperData: e.keeperData, livesDir: e.livesDir, ops: e.ops } }
-  assert.equal(handle({ do: 'creature-new', lifespanDays: 0, mode: 'alone' }, env).ok, false)
-  assert.deepEqual(handle({ do: 'creature-new', lifespanDays: 1, mode: 'alone' }, env), { ok: true, lifeId: 1 })
+  assert.equal((await handle({ do: 'creature-new', lifespanDays: 0, mode: 'alone' }, env)).ok, false)
+  assert.deepEqual(await handle({ do: 'creature-new', lifespanDays: 1, mode: 'alone' }, env), { ok: true, lifeId: 1 })
   await helper.lastBirth
   assert.equal(currentLife(e)!.mode, 'alone')
-  assert.deepEqual(handle({ do: 'message', text: 'hi' }, env), { ok: false, error: 'it is living on its own; Talk is closed' })
-  assert.deepEqual(handle({ do: 'creature-mode', mode: 'with' }, env), { ok: true })
-  assert.equal(handle({ do: 'message', text: 'hi' }, env).ok, true)
-  assert.deepEqual(handle({ do: 'life-check' }, env), { ok: true, note: 'alive' })
+  assert.deepEqual(await handle({ do: 'message', text: 'hi' }, env), { ok: false, error: 'it is living on its own; Talk is closed' })
+  assert.deepEqual(await handle({ do: 'creature-mode', mode: 'with' }, env), { ok: true })
+  assert.equal((await handle({ do: 'message', text: 'hi' }, env)).ok, true)
+  assert.deepEqual(await handle({ do: 'life-check' }, env), { ok: true, note: 'alive' })
   now.t += 2 * DAY + DEATH_GRACE
-  assert.deepEqual(handle({ do: 'life-check' }, env), { ok: true, note: 'died' })
-  assert.equal(handle({ do: 'message', text: 'hi' }, env).error, 'nobody lives here')
+  assert.deepEqual(await handle({ do: 'life-check' }, env), { ok: true, note: 'died' })
+  assert.equal((await handle({ do: 'message', text: 'hi' }, env)).error, 'nobody lives here')
 })
 
 test('its end is the one kept in lives.json: a changed life.json does not move it', async () => {
   const { e, now } = lifeWorld()
-  await birth(e, { lifespanDays: 1, mode: 'with' }, startBirth(e, { lifespanDays: 1, mode: 'with' }))
+  await birth(e, { lifespanDays: 1, mode: 'with' }, await startBirth(e, { lifespanDays: 1, mode: 'with' }))
   livedIn(e)
   writeFileSync(join(e.dataDir, 'life.json'), JSON.stringify({ ...currentLife(e), lifespanDays: 9999, diesAt: T + 9999 * DAY }))
   now.t = T + DAY + DEATH_GRACE
-  assert.equal(checkDeath(e), 'died')
+  assert.equal(await checkDeath(e), 'died')
 })
 
 test('an archived brain in WAL mode is turned into one file, and reads from a folder it cannot write', async () => {
   const { e, now } = lifeWorld()
-  await birth(e, { lifespanDays: 1, mode: 'with' }, startBirth(e, { lifespanDays: 1, mode: 'with' }))
+  await birth(e, { lifespanDays: 1, mode: 'with' }, await startBirth(e, { lifespanDays: 1, mode: 'with' }))
   livedIn(e)
   const live = new DatabaseSync(join(e.dataDir, 'brain.db'))
   live.exec("PRAGMA journal_mode = WAL; INSERT INTO state VALUES ('mood', 'calm')")
   live.close()
   now.t = T + DAY + DEATH_GRACE
-  assert.equal(checkDeath(e), 'died')
+  assert.equal(await checkDeath(e), 'died')
   const dest = join(e.livesDir, '1-moss')
   assert.equal(existsSync(join(dest, 'brain.db-wal')), false)
   const db = new DatabaseSync(join(dest, 'brain.db'), { readOnly: true })
@@ -277,16 +283,16 @@ test('an archived brain in WAL mode is turned into one file, and reads from a fo
 
 test('a death cut short is finished by the next check', async () => {
   const { e, now } = lifeWorld()
-  await birth(e, { lifespanDays: 1, mode: 'with' }, startBirth(e, { lifespanDays: 1, mode: 'with' }))
+  await birth(e, { lifespanDays: 1, mode: 'with' }, await startBirth(e, { lifespanDays: 1, mode: 'with' }))
   livedIn(e)
   writeFileSync(join(e.dataDir, 'ended.json'), JSON.stringify({ at: T + DAY, wakeId: 3, lastWords: 'Still here.' }))
   now.t = T + DAY + 60_000
   const lock = e.ops.lockDown
   e.ops.lockDown = () => { throw new Error('chown failed') }
-  assert.throws(() => checkDeath(e), /chown failed/)
+  await assert.rejects(checkDeath(e), /chown failed/)
   assert.equal(readLives(e.keeperData)[0]!.diedAt, null, 'not yet recorded')
   e.ops.lockDown = lock
-  assert.equal(checkDeath(e), 'died')
+  assert.equal(await checkDeath(e), 'died')
   const [l] = readLives(e.keeperData)
   assert.equal(l!.lastWords, 'Still here.')
   assert.ok(existsSync(join(l!.archivePath!, 'brain.db')))
@@ -295,14 +301,14 @@ test('a death cut short is finished by the next check', async () => {
 test('no birth without an engine bundle; a birth cut off by a restart is marked failed; births and deaths leave notes', async () => {
   const { e, now, notes } = lifeWorld()
   e.ops.engineReady = () => false
-  assert.throws(() => startBirth(e, { lifespanDays: 1, mode: 'with' }), /no engine bundle/)
+  await assert.rejects(startBirth(e, { lifespanDays: 1, mode: 'with' }), /no engine bundle/)
   e.ops.engineReady = () => true
-  startBirth(e, { lifespanDays: 1, mode: 'with' })
+  await startBirth(e, { lifespanDays: 1, mode: 'with' })
   abandonBirth(e)
   assert.equal(readBirth(e.keeperData)!.state, 'failed')
-  await birth(e, { lifespanDays: 1, mode: 'with' }, startBirth(e, { lifespanDays: 1, mode: 'with' }))
+  await birth(e, { lifespanDays: 1, mode: 'with' }, await startBirth(e, { lifespanDays: 1, mode: 'with' }))
   now.t = T + DAY + DEATH_GRACE
-  checkDeath(e)
+  await checkDeath(e)
   assert.deepEqual(notes, ['a new creature is woken (life 1)', 'its life is over (life 1); it is archived'])
 })
 
@@ -314,9 +320,9 @@ test('the helper answers Pause and status while a birth installs its engine', as
   const fresh = e.ops.freshEngine
   e.ops.freshEngine = async (dir) => { await installing; await fresh(dir) }
   const env = { dataDir: e.dataDir, backupDir: e.backupDir, creatureHome: e.creatureHome, service: () => {}, isEnabled: () => true, clock: e.clock, owner: e.owner, life: { keeperData: e.keeperData, livesDir: e.livesDir, ops: e.ops } }
-  assert.equal(helper.handle({ do: 'creature-new', lifespanDays: 1, mode: 'with' }, env).ok, true)
+  assert.equal((await helper.handle({ do: 'creature-new', lifespanDays: 1, mode: 'with' }, env)).ok, true)
   await new Promise((r) => setTimeout(r, 20))
-  assert.deepEqual(helper.handle({ do: 'pause' }, env), { ok: true }, 'answered mid-birth')
+  assert.deepEqual(await helper.handle({ do: 'pause' }, env), { ok: true }, 'answered mid-birth')
   assert.equal(readBirth(e.keeperData)?.state, 'preparing')
   finish()
   await helper.lastBirth
@@ -326,39 +332,39 @@ test('the helper answers Pause and status while a birth installs its engine', as
 
 test('ending a life by hand: the name must match; it is archived at once, with no last wake, and nothing is deleted', async () => {
   const { e, now, calls } = lifeWorld()
-  await birth(e, { lifespanDays: null, mode: 'with' }, startBirth(e, { lifespanDays: null, mode: 'with' }))
+  await birth(e, { lifespanDays: null, mode: 'with' }, await startBirth(e, { lifespanDays: null, mode: 'with' }))
   livedIn(e)
   now.t = T + 3 * DAY
-  assert.throws(() => endNow(e, 'moss'), /name/)
-  assert.throws(() => endNow(e, ''), /name/)
+  await assert.rejects(endNow(e, 'moss'), /name/)
+  await assert.rejects(endNow(e, ''), /name/)
   assert.equal(currentLife(e)!.lifeId, 1)
   calls.length = 0
-  assert.equal(endNow(e, '  Moss '), 1)
+  assert.equal(await endNow(e, '  Moss '), 1)
   assert.deepEqual(calls.slice(0, 2), ['stop', 'disable'])
   const dest = join(e.livesDir, '1-moss')
   for (const f of ['brain.db', 'journal/day.jsonl', 'life.json', 'home/poem.txt', 'face/index.html', 'backups/brain-2026-12-22T03-00-00.db']) assert.ok(existsSync(join(dest, f)), f)
   const [l] = readLives(e.keeperData)
   assert.deepEqual(l, { lifeId: 1, name: 'Moss', bornAt: T, lifespanDays: null, diesAt: null, mode: 'with', diedAt: T + 3 * DAY, lastWords: null, archivePath: dest, endReason: 'ended by you' })
   assert.equal(currentLife(e), null)
-  assert.equal(checkDeath(e), 'none')
-  assert.throws(() => endNow(e, 'Moss'), /nobody lives here/)
+  assert.equal(await checkDeath(e), 'none')
+  await assert.rejects(endNow(e, 'Moss'), /nobody lives here/)
 })
 
 test('a life with no name yet is ended by naming it "life <id>"; an end cut short is finished by the next check', async () => {
   const { e, now } = lifeWorld()
-  await birth(e, { lifespanDays: 30, mode: 'alone' }, startBirth(e, { lifespanDays: 30, mode: 'alone' }))
+  await birth(e, { lifespanDays: 30, mode: 'alone' }, await startBirth(e, { lifespanDays: 30, mode: 'alone' }))
   livedIn(e)
   const db = new DatabaseSync(join(e.dataDir, 'brain.db'))
   db.exec("DELETE FROM state WHERE key = 'name'")
   db.close()
-  assert.throws(() => endNow(e, 'Moss'), /type "life 1"/)
+  await assert.rejects(endNow(e, 'Moss'), /type "life 1"/)
   now.t = T + DAY
   const lock = e.ops.lockDown
   e.ops.lockDown = () => { throw new Error('chown failed') }
-  assert.throws(() => endNow(e, 'life 1'), /chown failed/)
+  await assert.rejects(endNow(e, 'life 1'), /chown failed/)
   e.ops.lockDown = lock
   now.t = T + DAY + 60_000
-  assert.equal(checkDeath(e), 'died', 'finished although its lifespan is not over')
+  assert.equal(await checkDeath(e), 'died', 'finished although its lifespan is not over')
   const [l] = readLives(e.keeperData)
   assert.equal(l!.diedAt, T + DAY)
   assert.equal(l!.endReason, 'ended by you')
@@ -366,21 +372,59 @@ test('a life with no name yet is ended by naming it "life <id>"; an end cut shor
 
 test('a life cannot be ended while a birth is running', async () => {
   const { e } = lifeWorld()
-  startBirth(e, { lifespanDays: 1, mode: 'with' })
-  assert.throws(() => endNow(e, 'life 1'), /birth/)
+  await startBirth(e, { lifespanDays: 1, mode: 'with' })
+  await assert.rejects(endNow(e, 'life 1'), /birth/)
 })
 
 for (const kind of ['a pipe', 'a link', 'a huge file']) test(`an ended.json that is ${kind} does not hold up a death`, async () => {
   const { e, now } = lifeWorld()
-  await birth(e, { lifespanDays: 1, mode: 'with' }, startBirth(e, { lifespanDays: 1, mode: 'with' }))
+  await birth(e, { lifespanDays: 1, mode: 'with' }, await startBirth(e, { lifespanDays: 1, mode: 'with' }))
   const f = join(e.dataDir, 'ended.json')
   const words = JSON.stringify({ at: 5, lastWords: 'not mine' })
   if (kind === 'a pipe') execFileSync('mkfifo', [f])
   else if (kind === 'a link') { writeFileSync(join(e.keeperData, 'x'), words); symlinkSync(join(e.keeperData, 'x'), f) }
   else writeFileSync(f, words + ' '.repeat(1024 * 1024))
   now.t += 86_400_000 + 60_000
-  assert.equal(checkDeath(e), 'alive', 'no last wake is known')
+  assert.equal(await checkDeath(e), 'alive', 'no last wake is known')
   now.t += 4 * 3_600_000
-  assert.equal(checkDeath(e), 'died')
+  assert.equal(await checkDeath(e), 'died')
   assert.equal(readLives(e.keeperData)[0]!.lastWords, null)
 })
+
+test('an end goes through whatever is in place of a brain: the rest is archived, and the life says what could not be kept', () => quietly(async (said) => {
+  const from = Date.now()
+  await Promise.all(['a view', 'a pipe', 'a link', 'a huge file'].map(async (how) => {
+    const { e } = lifeWorld()
+    await birth(e, { lifespanDays: null, mode: 'with' }, await startBirth(e, { lifespanDays: null, mode: 'with' }))
+    livedIn(e)
+    rmSync(join(e.dataDir, 'brain.db'))
+    badBrain(e.dataDir, how)
+    if (how === 'a pipe') rmSync(join(e.dataDir, 'life.json'))
+    assert.equal(await endNow(e, 'life 1'), 1, how)
+    const [l] = readLives(e.keeperData)
+    assert.equal(l!.endReason, 'ended by you')
+    assert.equal(l!.lost, 'Its memories could not be read when it ended. They are kept as they were, in brain-unread.db.', how)
+    const there = readdirSync(l!.archivePath!)
+    assert.ok(there.includes('brain-unread.db') && !there.includes('brain.db'), 'nobody opens it by mistake')
+    assert.equal(readFileSync(join(l!.archivePath!, 'home', 'poem.txt'), 'utf8'), 'a poem')
+    if (how === 'a link') assert.equal(readFileSync(join(e.dataDir, '..', 'secret'), 'utf8'), 'not its own')
+  }))
+  assert.ok(Date.now() - from < 40_000)
+  assert.match(said.join('\n'), /did not answer in time/)
+}))
+
+test('an end cut short after its brain was moved still knows whether it was read; without one, the life says so', () => quietly(async () => {
+  for (const [how, lost] of [['a pipe', /could not be read/], ['a brain', undefined], ['nothing', /had no memories/]] as const) {
+    const { e } = lifeWorld()
+    await birth(e, { lifespanDays: null, mode: 'with' }, await startBirth(e, { lifespanDays: null, mode: 'with' }))
+    if (how !== 'nothing') badBrain(e.dataDir, how)
+    const lock = e.ops.lockDown
+    e.ops.lockDown = () => { throw new Error('chown failed') }
+    await assert.rejects(endNow(e, how === 'a brain' ? 'Moss' : 'life 1'), /chown failed/)
+    e.ops.lockDown = lock
+    assert.equal(await checkDeath(e), 'died')
+    const [l] = readLives(e.keeperData)
+    if (lost) assert.match(l!.lost!, lost)
+    else assert.equal(l!.lost, undefined)
+  }
+}))

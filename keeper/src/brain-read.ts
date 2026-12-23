@@ -1,0 +1,141 @@
+import { fork, type ChildProcess } from 'node:child_process'
+import { closeSync, existsSync, openSync, readSync } from 'node:fs'
+import { DatabaseSync, type SQLInputValue, type SQLOutputValue } from 'node:sqlite'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { MessageChannel, receiveMessageOnPort, Worker, workerData, type MessagePort } from 'node:worker_threads'
+import { brainState } from './brain-as.ts'
+
+/** Reading a creature's brain from the web, the board and the host agent. A creature can write in its brain.db what never
+ *  answers: a view, or an ordinary table whose pages lead to each other. SQLite cannot be stopped inside a process, nor
+ *  in a thread of it, so one process beside this one does the reading and is killed when a brain takes too long. The
+ *  views stay plain code: this thread waits for each answer, a thread between the two keeps the time. */
+const LIMIT_MS = 3000 // for all that is read of one brain in a minute
+const MINUTE = 60_000
+const MAX_REST = 10 * MINUTE
+const MAX_CHARS = 16 * 1024 * 1024
+const MAX_ROWS = 50_000
+
+export type BrainDb = {
+  prepare(sql: string): { get(...args: SQLInputValue[]): Record<string, SQLOutputValue> | undefined; all(...args: SQLInputValue[]): Record<string, SQLOutputValue>[] }
+  close(): void
+}
+type Read = { id: number; path: string; do: 'get' | 'all'; sql: string; args: SQLInputValue[] }
+type Question = Read | { id: number; do: 'close' }
+type Answer = { json?: string; error?: string }
+type Relay = { port: MessagePort; flag: Int32Array }
+
+let relay: Relay | undefined
+let lastId = 0
+
+function ask(q: Read): unknown {
+  if (!relay) {
+    const { port1, port2 } = new MessageChannel(), flag = new Int32Array(new SharedArrayBuffer(4))
+    new Worker(new URL(import.meta.url), { workerData: { brainRelay: { port: port2, flag } }, transferList: [port2] }).unref()
+    relay = { port: port1, flag }
+  }
+  const { port, flag } = relay
+  Atomics.store(flag, 0, 0)
+  port.postMessage(q)
+  // the thread always answers within LIMIT_MS once the reader runs; longer means that one of them could not start
+  if (Atomics.wait(flag, 0, 0, 20_000) === 'timed-out') { port.close(); relay = undefined; throw new Error('the reader of brains does not run') }
+  const a = receiveMessageOnPort(port)!.message as Answer
+  if (a.error !== undefined) throw new Error(a.error)
+  return a.json === undefined ? undefined : JSON.parse(a.json)
+}
+
+/** A brain, read-only. Any read throws when it cannot be opened or does not answer. */
+export function openBrain(path: string): BrainDb {
+  const id = ++lastId
+  return {
+    prepare: (sql) => ({
+      get: (...args) => ask({ id, path, do: 'get', sql, args }) as Record<string, SQLOutputValue> | undefined,
+      all: (...args) => ask({ id, path, do: 'all', sql, args }) as Record<string, SQLOutputValue>[],
+    }),
+    close: () => { relay?.port.postMessage({ id, do: 'close' } satisfies Question) },
+  }
+}
+
+// ---- the thread between: it keeps the time
+function keepTime({ port, flag }: Relay): void {
+  let reader: ChildProcess | undefined
+  const start = () => new Promise<ChildProcess>((resolve) => {
+    const p = fork(fileURLToPath(import.meta.url), ['read-brains'], { cwd: '/', env: {}, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], execArgv: ['--disable-warning=ExperimentalWarning', '--max-old-space-size=128'] })
+    p.once('exit', () => { if (reader === p) reader = undefined })
+    p.once('message', () => resolve(p))
+    p.on('error', () => {}) // what could not be sent to one that just ended: its exit is the answer
+  })
+  // a brain that used up its time rests, each time longer
+  const times = new Map<string, { left: number; until: number; rest: number }>()
+  port.on('message', async (q: Question) => {
+    if (q.do === 'close') { reader?.send(q); return }
+    let t = times.get(q.path)
+    if (!t || performance.now() >= t.until) times.set(q.path, t = { left: LIMIT_MS, until: performance.now() + MINUTE, rest: t && t.left <= 0 ? Math.min(t.rest * 2, MAX_REST) : MINUTE })
+    let a: Answer = { error: 'this brain does not answer' }
+    if (t.left > 0) {
+      const p = reader ??= await start()
+      const began = performance.now()
+      const late = setTimeout(() => p.kill('SIGKILL'), t.left)
+      a = await new Promise<Answer>((resolve) => {
+        const gone = () => resolve(a)
+        p.once('exit', gone)
+        p.once('message', (m) => { p.off('exit', gone); resolve(m as Answer) })
+        p.send(q)
+      })
+      clearTimeout(late)
+      t.left -= performance.now() - began
+      if (t.left <= 0) t.until = performance.now() + t.rest
+    }
+    port.postMessage(a)
+    Atomics.store(flag, 0, 1)
+    Atomics.notify(flag, 0)
+  })
+}
+
+// ---- the process that reads
+/** A running engine leaves a -wal, so read through it. A stopped WAL-mode brain has none: nothing is uncheckpointed, so
+ *  open it immutable and create no -shm or -wal in a folder we may not write. A non-WAL file keeps a plain open, so locks
+ *  still count. */
+function open(path: string): DatabaseSync {
+  if (brainState(path) === 'missing') throw new Error('brain.db does not exist')
+  const stoppedWal = !existsSync(path + '-wal') && isWalMode(path)
+  return new DatabaseSync(stoppedWal ? pathToFileURL(path).href + '?immutable=1' : path, { readOnly: true, timeout: 300 })
+}
+
+function isWalMode(path: string): boolean {
+  let fd: number | undefined
+  try {
+    fd = openSync(path, 'r')
+    const head = Buffer.alloc(2) // header bytes 18-19, file format write/read versions: 2 = WAL
+    return readSync(fd, head, 0, 2, 18) === 2 && head[0] === 2 && head[1] === 2
+  } catch { return false } finally { if (fd !== undefined) closeSync(fd) }
+}
+
+function read(): void {
+  new DatabaseSync(':memory:').exec('PRAGMA hard_heap_limit = 67108864') // for the whole process
+  const dbs = new Map<number, DatabaseSync>()
+  const answer = (q: Read): string | undefined => {
+    let db = dbs.get(q.id)
+    if (!db) dbs.set(q.id, db = open(q.path))
+    const s = db.prepare(q.sql)
+    if (q.do === 'get') { const r = JSON.stringify(s.get(...q.args)); if (r && r.length > MAX_CHARS) throw new Error('too much to read'); return r }
+    const rows: string[] = []
+    let n = 0
+    for (const r of s.iterate(...q.args)) {
+      const j = JSON.stringify(r)
+      if ((n += j.length) > MAX_CHARS || rows.length === MAX_ROWS) throw new Error('too much to read')
+      rows.push(j)
+    }
+    return `[${rows.join()}]`
+  }
+  process.on('message', (q: Question) => {
+    if (q.do === 'close') { dbs.get(q.id)?.close(); dbs.delete(q.id); return }
+    let a: Answer
+    try { a = { json: answer(q) } } catch (err) { a = { error: (err as Error).message } }
+    process.send!(a)
+  })
+  process.on('disconnect', () => process.exit())
+  process.send!('ready')
+}
+
+if (workerData?.brainRelay) keepTime(workerData.brainRelay as Relay)
+else if (process.argv[2] === 'read-brains' && process.argv[1] === fileURLToPath(import.meta.url)) read()

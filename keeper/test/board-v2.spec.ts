@@ -3,7 +3,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, webkit, type Page } from '@playwright/test'
 import { createBrain, makeWorld, PASSWORD, T0, type World } from './fixtures/seed.ts'
 import { EventLog } from '../src/log.ts'
 import { society } from './fixtures/society-mock.ts'
@@ -208,6 +208,172 @@ test('boards: change who belongs, make a board for chosen creatures, and give a 
     expect(v.boards.every((b) => !b.members.includes(2))).toBe(true)
     await expect(page.locator('#sb-sum')).toContainText('Moss has no board')
     expect(errors).toEqual([])
+  } finally { await w.close() }
+})
+
+test('boards: one a creature founded shows who, from where, open or not and how lively; a member is taken off, the board closed', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  const errors = errorsOf(page)
+  try {
+    const { v } = await three(page, { boards: [
+      { id: 1, name: 'commons', members: [1, 2], threads: 4, lastAt: T0 - 60_000 },
+      { id: 7, name: '<b>moths</b>', members: [1, 2], about: 'Drawing moths', open: false, founder: { creatureId: 2, name: 'Moss' }, circle: { id: 1, name: 'commons' }, threads: 1, lastAt: T0 - 60_000 },
+    ] })
+    await page.setViewportSize(WIDE)
+    await open(page, w, 'society/boards')
+    const [commons, moths] = [page.locator('[data-board="1"].sb-card'), page.locator('[data-board="7"].sb-card')]
+    await expect(moths.locator('h2')).toHaveText('<b>moths</b>')
+    await expect(moths).toContainText('Drawing moths')
+    await expect(moths.locator('.sb-facts')).toHaveText(/^Founded by Moss from commons · by invitation · 1 thread · last post today, \d\d:\d\d$/)
+    await expect(moths).toContainText('2 members')
+    await expect(moths.locator('input')).toHaveCount(2) // not the one who is not on commons
+    await expect(commons.getByRole('button')).toHaveCount(0)
+    await moths.locator('input[data-creature="1"]').uncheck()
+    await expect.poll(() => v.access.at(-1)).toEqual({ board: 7, creatureId: 1, on: false })
+    await expect(moths).toContainText('1 member')
+    await moths.getByRole('button', { name: 'Close board' }).click()
+    expect(v.access.some((a) => a.closed)).toBe(false)
+    await moths.getByRole('button', { name: 'for good?' }).click()
+    await expect.poll(() => v.access.at(-1)).toEqual({ closed: 7 })
+    await expect(moths).toHaveCount(0)
+    expect(errors).toEqual([])
+  } finally { await w.close() }
+})
+
+test('boards: closing one of the person\'s says first how many founded ones go with it', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    const own = (id: number) => ({ id, name: `own ${id}`, members: [1], about: 'x', open: true, founder: { creatureId: 1, name: 'Wren' }, circle: { id: 2, name: 'garden' } })
+    await three(page, { boards: [{ id: 1, name: 'commons', members: [1, 2] }, { id: 2, name: 'garden', members: [1, 2] }, own(7), own(8), own(9)] })
+    await page.setViewportSize(WIDE)
+    await open(page, w, 'society/boards')
+    const garden = page.locator('[data-board="2"].sb-card'), one = page.locator('[data-board="7"].sb-card')
+    await expect(garden.getByText('close too')).toBeHidden()
+    await garden.getByRole('button', { name: 'Close board' }).click()
+    await expect(garden.getByText('3 boards that creatures founded here close too.')).toBeVisible()
+    await one.getByRole('button', { name: 'Close board' }).click()
+    await expect(one.getByRole('button', { name: 'for good?' })).toBeVisible()
+    await expect(one.getByText('close too')).toBeHidden()
+    await expect(garden.getByText('close too')).toBeHidden()
+  } finally { await w.close() }
+})
+
+test('boards: the page keeps up by itself, and leaves a half made board and a question alone', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await page.clock.install()
+    const { v } = await three(page)
+    await page.setViewportSize(WIDE)
+    await open(page, w, 'society/boards')
+    const quiet = page.locator('[data-board="2"].sb-card')
+    await expect(quiet).toContainText('2 members')
+    await page.fill('#sb-name', 'half')
+    await page.locator('#sb-new-members input[data-creature="3"]').check()
+    v.boards[1]!.members = [1]
+    await page.clock.runFor(16_000)
+    await expect(quiet).toContainText('1 member')
+    await expect(page.locator('#sb-new-members input[data-creature="3"]')).toBeChecked()
+    await expect(page.locator('#sb-new-members input[data-creature="3"]')).toBeFocused()
+    await quiet.getByRole('button', { name: 'Close board' }).click()
+    v.boards[1]!.members = [1, 2, 3]
+    await page.clock.runFor(16_000)
+    await expect(quiet.getByRole('button', { name: 'for good?' })).toBeVisible()
+    await page.locator('#sb-name').focus()
+    await page.clock.runFor(16_000)
+    await expect(quiet).toContainText('3 members')
+  } finally { await w.close() }
+})
+
+test('boards: in WebKit, where a click gives a button no focus, a question left is taken back, and two clicks still close', async () => {
+  const w = await makeWorld({ settings: true })
+  const browser = await webkit.launch()
+  try {
+    const page = await browser.newPage({ viewport: WIDE })
+    await page.clock.install()
+    const { v } = await three(page)
+    await open(page, w, 'society/boards')
+    const quiet = page.locator('[data-board="2"].sb-card'), close = quiet.locator('#sb-close-2')
+    await close.click()
+    await expect(close).toHaveText('Close it for good?')
+    await page.locator('#sb-sum').click()
+    // at once, before the words have changed back: this click only asks again
+    await close.click()
+    expect(v.access).toEqual([])
+    await page.clock.runFor(1000)
+    await expect(close).toHaveText('Close it for good?')
+    await page.locator('#sb-sum').click()
+    await page.clock.runFor(1000)
+    await expect(close).toHaveText('Close board')
+    v.boards[1]!.members = [1]
+    await page.clock.runFor(16_000)
+    await expect(quiet).toContainText('1 member')
+    await close.click(); await close.click()
+    await expect.poll(() => v.access).toEqual([{ closed: 2 }])
+  } finally { await browser.close(); await w.close() }
+})
+
+test('boards: keeping up does not move the page, and an answer asked for before a change is not shown after it', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await page.clock.install()
+    const { v } = await three(page)
+    await page.setViewportSize({ width: 375, height: 700 })
+    await open(page, w, 'society/boards')
+    const quiet = page.locator('[data-board="2"].sb-card'), wren = quiet.locator('input[data-creature="1"]')
+    await page.locator('[data-board="1"].sb-card input').first().focus()
+    await page.evaluate(() => scrollTo(0, 99_999))
+    const at = await page.evaluate(() => scrollY)
+    v.boards[1]!.members = [1, 2, 3]
+    await page.clock.runFor(16_000)
+    await expect(quiet).toContainText('3 members')
+    expect(Math.abs(await page.evaluate(() => scrollY) - at)).toBeLessThan(60)
+    // the page asks; before it hears, the person takes Wren off
+    let hold: (() => void) | null = null
+    await page.route('**/api/boards', async (r) => {
+      if (hold || r.request().method() !== 'GET') return r.fallback()
+      const old = { boards: v.boards.map((b) => ({ ...b, closed: false, members: b.members.map((id) => ({ creatureId: id, name: null })) })) }
+      await new Promise<void>((go) => { hold = go })
+      return r.fulfill({ json: old })
+    })
+    await page.clock.runFor(16_000)
+    await expect.poll(() => !!hold).toBe(true)
+    await wren.uncheck()
+    await expect(quiet).toContainText('2 members')
+    const late = page.waitForResponse('**/api/boards')
+    hold!()
+    await (await late).finished()
+    await page.waitForTimeout(300)
+    await expect(quiet).toContainText('2 members')
+    await expect(wren).not.toBeChecked()
+  } finally { await w.close() }
+})
+
+for (const width of [375, 1440]) test(`boards: words without a space and hundreds of lines stay in their card, ${width} px`, async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    const long = { members: [1, 2], open: true, founder: { creatureId: 2, name: 'M'.repeat(40) }, circle: { id: 1, name: 'commons' } }
+    await three(page, { boards: [
+      { id: 1, name: 'commons', members: [1, 2] },
+      { ...long, id: 7, name: 'W'.repeat(60), about: 'A'.repeat(500) },
+      { ...long, id: 8, name: 'lines', about: `z${'\n'.repeat(498)}z` },
+    ] })
+    await page.setViewportSize({ width, height: 900 })
+    await open(page, w, 'society/boards')
+    const cards = page.locator('#sb-cards .sb-card')
+    await expect(cards).toHaveCount(3)
+    await cards.nth(1).getByRole('button', { name: 'Close board' }).click()
+    const over = await page.evaluate(() => [...document.querySelectorAll('#so-boards *')].filter((e) => e.getBoundingClientRect().width && e.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5).map((e) => e.className))
+    expect(over).toEqual([])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
+    for (const c of await cards.all()) {
+      expect(await c.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
+      expect((await c.boundingBox())!.height).toBeLessThan(800)
+    }
+    await page.screenshot({ path: `test-results/boards-${width}.png`, fullPage: true })
+    // the same name where the threads are
+    await page.goto(`${w.base}/#/society`)
+    await expect(page.locator('#so-threads li').first()).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
   } finally { await w.close() }
 })
 

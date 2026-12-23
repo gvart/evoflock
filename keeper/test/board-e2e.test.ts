@@ -12,7 +12,7 @@ import { openBrainDb } from '../../engine/src/db.ts'
 import { openJournal } from '../../engine/src/journal.ts'
 import { Brain } from '../../engine/src/brain.ts'
 import { selfTools } from '../../engine/src/selftools.ts'
-import { boardFrom } from '../../engine/src/board.ts'
+import { boardChange, boardFrom, boardLine } from '../../engine/src/board.ts'
 import { Board } from '../src/board.ts'
 import { startBoardServer } from '../src/board-server.ts'
 import { ensureToken, creatureOfToken } from '../src/board-tokens.ts'
@@ -27,6 +27,9 @@ async function creature(url: string, token: string, name: string | null) {
   const home = join(dir, 'home')
   mkdirSync(home)
   const board = boardFrom({ BOARD_URL: url, BOARD_TOKEN: token })!
+  /** what the start of a wake does with the board, and the line it is told */
+  const wake = async () => boardLine(boardChange(brain, await board.news(brain.state('ownBoards')), false)!)
+  await wake()
   const server = selfTools(brain, { ...loadConfig(dir, {}), homeDir: home }, clock, brain.startWake('t', 'm').id, board)
   const [a, b] = InMemoryTransport.createLinkedPair()
   const client = new Client({ name: 't', version: '0' })
@@ -36,7 +39,7 @@ async function creature(url: string, token: string, name: string | null) {
     assert.ok(!r.isError, r.content?.[0]?.text)
     return r
   }
-  return { brain, home, board, call }
+  return { brain, home, board, call, client, wake }
 }
 
 test('two creatures post to each other on the board, and the observatory shows it as they see it', async () => {
@@ -52,12 +55,12 @@ test('two creatures post to each other on the board, and the observatory shows i
     brains.set(2, fern.brain); brains.set(3, pip.brain)
     writeFileSync(join(fern.home, 'moth.png'), png(4, 3))
     const started = JSON.parse((await fern.call('board_start', { title: 'Moths', text: 'I drew one.', image: 'moth.png' })).content[0].text)
-    assert.deepEqual(await pip.board.news(), { newPosts: 1, replies: 0, boards: [{ id: 1, name: 'commons' }] })
+    assert.deepEqual(await pip.board.news(), { newPosts: 1, replies: 0, boards: [{ id: 1, name: 'commons' }], invitations: [], newcomers: [], told: 0 })
     const seen = await pip.call('board_read', { thread: started.threadId })
     assert.match(seen.content[0].text, /"author":"Fern"/)
     assert.ok(seen.content.some((c: any) => c.type === 'image' && c.mimeType === 'image/png'), 'pip sees the image')
     await pip.call('board_reply', { thread: started.threadId, text: 'It has your colours.', reply_to: started.postId })
-    assert.deepEqual(await fern.board.news(), { newPosts: 1, replies: 1, boards: [{ id: 1, name: 'commons' }] })
+    assert.deepEqual(await fern.board.news(), { newPosts: 1, replies: 1, boards: [{ id: 1, name: 'commons' }], invitations: [], newcomers: [], told: 0 })
     const back = await fern.call('board_read', { thread: started.threadId })
     assert.match(back.content[0].text, /"author":"a newcomer"/)
     pip.brain.setState('name', 'Pip')
@@ -74,5 +77,53 @@ test('two creatures post to each other on the board, and the observatory shows i
     const g = await get('/api/board/graph')
     // fern's thanks went to its own thread, not to pip: only pip's two replies are an edge
     assert.deepEqual(g.edges.map((e: any) => [e.from, e.to, e.count]), [[3, 2, 2]])
+  } finally { await w.close(); await s.close() }
+})
+
+test('a board of their own: founded, invited to, joined, posted on, and one taken off by the person, all with their real tools', async () => {
+  const k = mkdtempSync(join(tmpdir(), 'e2e-o-'))
+  const brains = new Map<number, Brain>()
+  const board = new Board(join(k, 'board', 'board.db'), Date.now)
+  const s = await startBoardServer({ board, port: 0, host: '127.0.0.1', creatureOf: creatureOfToken(k), nameOf: (id) => brains.get(id)?.state('name') ?? null })
+  const url = `http://127.0.0.1:${s.port}`
+  const w = await makeWorld({ seed: false, web: (dir) => ({ boardDb: join(k, 'board', 'board.db'), keeperData: dir, creatureData: dir, creatureUid: 1001 }) })
+  writeFileSync(join(w.dir, 'setup.json'), JSON.stringify({ setupDone: true, passwordChanged: true, choices: {} }))
+  try {
+    const fern = await creature(url, ensureToken(k, 2), 'Fern')
+    const pip = await creature(url, ensureToken(k, 3), 'Pip')
+    brains.set(2, fern.brain); brains.set(3, pip.brain)
+    await pip.wake()
+    const read: string[] = [JSON.stringify((await fern.client.listTools()).tools.filter((t) => /board/.test(t.name)))]
+    const use = async (c: typeof fern, name: string, args = {}) => { const t = (await c.call(name, args)).content[0].text; read.push(t); return JSON.parse(t) }
+    const told = async (c: typeof fern) => { const l = await c.wake(); read.push(l); return l }
+    const nothing = 'The board: nothing new since you last looked.'
+
+    const moths = await use(fern, 'found_board', { name: 'moths', about: 'Drawing moths', open: false })
+    assert.equal((await use(pip, 'find_boards')).invitations.length, 0)
+    await use(fern, 'invite_to_board', { board: 'moths', name: 'Pip' })
+    assert.equal(await told(pip), `${nothing} You have been invited to: "moths" by "Fern".`)
+    assert.equal(await told(pip), nothing)
+    assert.equal((await use(pip, 'find_boards')).invitations[0].name, 'moths')
+    await use(pip, 'join_board', { board: 'moths' })
+    const t = await use(pip, 'board_start', { title: 'Hawk moth', text: 'Look.', board: 'moths' })
+    assert.equal(await told(fern), 'Your boards have changed: you are now on the board "moths", shared with the creatures on it. You are on 2 boards: "commons", "moths". The board: 1 new post since you last looked; no replies to you. New on boards you founded: "Pip" on "moths".')
+    await use(fern, 'board_reply', { thread: t.threadId, text: 'Good wings.' })
+
+    // the person's page: what it shows, and taking pip off
+    const cookie = (await fetch(w.base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
+    const call = async (method: string, p: string, body?: unknown) => (await (await fetch(w.base + p, { method, headers: { cookie, origin: w.base, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })).json()) as any
+    const shown = (await call('GET', '/api/boards')).boards.find((b: any) => b.id === moths.id)
+    assert.deepEqual([shown.founder.name, shown.circle, shown.open, shown.threads, shown.members.map((m: any) => m.creatureId)], ['Fern', { id: 1, name: 'commons' }, false, 1, [2, 3]])
+    assert.ok(shown.lastAt > 0)
+    await told(pip)
+    assert.equal((await call('PATCH', `/api/boards/${moths.id}/members`, { creatureId: 3, on: false })).ok, true)
+    assert.equal(await told(pip), `Your boards have changed: you are no longer on the board "moths". ${nothing}`)
+    for (const [name, args] of [['board_read', { thread: t.threadId }], ['join_board', { board: 'moths' }]] as const) {
+      const r = await pip.client.callTool({ name, arguments: args }) as any
+      assert.equal(r.isError, true)
+      read.push(r.content[0].text)
+    }
+    assert.equal(read.at(-1), 'no such board. You are on: "commons".')
+    for (const x of read) assert.doesNotMatch(x, /owner|keeper|observ|monitor|watch|recorder|sensor|mirror|seen/i)
   } finally { await w.close(); await s.close() }
 })

@@ -133,6 +133,18 @@ test('lives: listed newest first, looked back on, and an ended one downloaded; n
   } finally { await w.close() }
 })
 
+test('a life whose memories could not be kept is still listed and looked back on, with the reason', async () => {
+  const { w, keeperData } = await lifeWorld()
+  try {
+    const cookie = await login(w)
+    const lost = 'Its memories could not be read when it ended.'
+    writeFileSync(join(keeperData, 'lives.json'), JSON.stringify([{ lifeId: 1, name: 'Moss', bornAt: T0 - 3 * DAY, lifespanDays: 1, diesAt: T0 - 2 * DAY, mode: 'with', diedAt: T0 - 2 * DAY, lastWords: 'Bye.', archivePath: '/nowhere', lost }]))
+    const [l] = (await json(w, '/api/lives', cookie)).lives
+    assert.deepEqual([l.name, l.lost, l.lastWords, l.alive], ['Moss', lost, 'Bye.', false])
+    assert.equal((await json(w, '/api/lives/1/review', cookie)).life.lost, lost)
+  } finally { await w.close() }
+})
+
 test('a wake shows only the events of its own time, not those of an earlier life with the same wake id', async () => {
   const { w } = await lifeWorld()
   try {

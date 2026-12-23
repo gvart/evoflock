@@ -95,7 +95,7 @@ test("paths outside ~/face are refused, including encoded dot-dot and a symlink 
   });
 });
 
-test("five minutes with no /state client falls back to the default and reports once", () => {
+test("five minutes after its page was asked for, with no /state client, falls back to the default and reports once", () => {
   const { dir } = tmp();
   fs.writeFileSync(path.join(dir, "index.html"), "<p>mine</p>");
   const clock = fakeClock(1000);
@@ -116,6 +116,57 @@ test("five minutes with no /state client falls back to the default and reports o
   assert.equal(calls.length, 1);
 });
 
+test("with no screen its own face stays, however long nobody asks for it", () => {
+  const { dir } = tmp();
+  fs.writeFileSync(path.join(dir, "index.html"), "<p>mine</p>");
+  const clock = fakeClock(0);
+  const c = faceChooser({ dir, clock, onFallback() {} });
+  clock.advance(FALLBACK_MS * 10);
+  c.check();
+  assert.equal(c.servingOwn(), true);
+});
+
+test("a screen that is switched off does not cost it its face; one that lost the stream and still asks for files does", () => {
+  const { dir } = tmp();
+  fs.writeFileSync(path.join(dir, "index.html"), "<p>mine</p>");
+  fs.writeFileSync(path.join(dir, "a.json"), "{}");
+  const clock = fakeClock(0);
+  const c = faceChooser({ dir, clock, onFallback() {} });
+  c.page();
+  c.clients(1);
+  c.clients(0);
+  clock.advance(FALLBACK_MS * 2);
+  c.asset("/missing.json");
+  c.check();
+  assert.equal(c.servingOwn(), true);
+  c.asset("/a.json");
+  clock.advance(FALLBACK_MS - 1);
+  c.check();
+  assert.equal(c.servingOwn(), true, "five minutes from the first request");
+  c.asset("/a.json");
+  clock.advance(1);
+  c.check();
+  assert.equal(c.servingOwn(), false, "asking again does not start them anew");
+});
+
+test("a page changed after a fallback stays until a screen has asked for the new one", () => {
+  const { dir } = tmp();
+  const file = path.join(dir, "index.html");
+  fs.writeFileSync(file, "<p>mine</p>");
+  fs.utimesSync(file, 1000, 1000);
+  const clock = fakeClock(0);
+  const c = faceChooser({ dir, clock, onFallback() {} });
+  c.page();
+  clock.advance(FALLBACK_MS);
+  c.check();
+  assert.equal(c.servingOwn(), false);
+  fs.utimesSync(file, 2000, 2000);
+  assert.equal(c.servingOwn(), true);
+  clock.advance(FALLBACK_MS * 3);
+  c.check();
+  assert.equal(c.servingOwn(), true);
+});
+
 test("a connected /state client holds the custom face", () => {
   const { dir } = tmp();
   fs.writeFileSync(path.join(dir, "index.html"), "<p>mine</p>");
@@ -126,6 +177,7 @@ test("a connected /state client holds the custom face", () => {
   c.check();
   assert.equal(c.page().kind, "custom");
   c.clients(0);
+  c.page();
   clock.advance(FALLBACK_MS);
   c.check();
   assert.equal(c.page().kind, "default");
@@ -139,6 +191,7 @@ test("changing index.html after a fallback serves it again with a fresh five min
   const clock = fakeClock(0);
   const calls: number[] = [];
   const c = faceChooser({ dir, clock, onFallback: (at) => calls.push(at) });
+  c.page();
   clock.advance(FALLBACK_MS);
   c.check();
   assert.equal(c.page().kind, "default");
@@ -163,6 +216,7 @@ test("servingOwn is true only while its own face is what / serves", () => {
   fs.writeFileSync(file, "<p>mine</p>");
   fs.utimesSync(file, 1000, 1000);
   assert.equal(c.servingOwn(), true);
+  c.page();
   clock.advance(FALLBACK_MS);
   c.check();
   assert.equal(c.servingOwn(), false, "after a fallback");
@@ -201,7 +255,7 @@ test("an unreadable or vanished index.html or asset still gets a response", asyn
   });
 });
 
-test("a /state stream holds the custom face until it closes, then five minutes bring the default back", async () => {
+test("a /state stream holds the custom face until it closes; asked for again without one, five minutes bring the default back", async () => {
   const { dir } = tmp();
   fs.writeFileSync(path.join(dir, "index.html"), "<p>mine</p>");
   const clock = fakeClock(0);
@@ -217,6 +271,7 @@ test("a /state stream holds the custom face until it closes, then five minutes b
     const closed = new Promise((r) => setTimeout(r, 100));
     res.destroy();
     await closed;
+    assert.equal((await get(port, "/")).body, "<p>mine</p>");
     clock.advance(FALLBACK_MS);
     face.check();
     assert.equal((await get(port, "/")).body, DEFAULT_PAGE());
@@ -231,6 +286,7 @@ test("a throwing onFallback does not break check()", () => {
   fs.writeFileSync(path.join(dir, "index.html"), "<p>mine</p>");
   const clock = fakeClock(0);
   const c = faceChooser({ dir, clock, onFallback: () => { throw new Error("x"); } });
+  c.page();
   clock.advance(FALLBACK_MS);
   assert.doesNotThrow(() => c.check());
   assert.equal(c.page().kind, "default");

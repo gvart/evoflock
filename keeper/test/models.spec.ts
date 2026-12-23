@@ -992,8 +992,8 @@ for (const [size, viewport] of [['1440', { width: 1440, height: 900 }], ['375', 
         await expect(li).toContainText('$0.58 is left today.')
         await expect(li).not.toContainText('Used up') // the call may cost far less
         end()
-        // its life ends in 3 hours: 0.36 less what a shorter answer costs, at most a quarter of the day
-        x.ends(Date.now() + 3 * 3_600_000)
+        // its life ends in 3 hours, or late today: 0.36 less what a shorter answer costs, at most a quarter of the day
+        x.ends(Math.min(Date.now() + 3 * 3_600_000, new Date().setHours(23, 59, 0, 0)))
         await look()
         const text = await li.innerText()
         const [, spent, held, left] = [/x?/, /Spent today \$([\d.]+)/, /\$([\d.]+) is kept for Wren’s last wake/, /\$([\d.]+) is left today/].map((q) => Number(q.exec(text)?.[1]))
@@ -1333,12 +1333,13 @@ test('story: a cost that is not known is said, and never as $0; and that the mon
     const db = x.w.brain()
     db.prepare("INSERT INTO wakes (id, reason, started_at, ended_at, status) VALUES (9, 'timer', ?, ?, 'done')").run(T0 - 20 * MIN, T0 - MIN)
     db.close()
-    for (const [type, payload] of [['wake-ending', { why: 'quota', endsAt: T0 }], ['wake-abort', { why: 'rested' }], ['cost-unknown', {}]] as const) x.w.log.append({ at: T0 - MIN, wakeId: 9, source: 'creature', type, payload })
+    for (const [type, payload] of [['wake-ending', { why: 'quota', endsAt: T0 }], ['wake-abort', { why: 'rested' }], ['wake-stuck', { tool: 'rest', text: 'The same call of rest failed 10 times in a row, so the wake ended.' }], ['cost-unknown', {}]] as const) x.w.log.append({ at: T0 - MIN, wakeId: 9, source: 'creature', type, payload })
     await open(page, x.w, 'story/9')
     const d = page.locator('#wake-detail')
     await expect(d).toContainText('What this wake cost is not known.')
     await expect(d).toContainText('What it may use was running out, so it was asked to finish.')
     await expect(d).toContainText('It had already gone to rest when it was ended.')
+    await expect(d).toContainText('The same call of rest failed 10 times in a row, so the wake ended.')
     expect(await d.innerText()).not.toContain('$0')
   } finally { await x.close() }
 })

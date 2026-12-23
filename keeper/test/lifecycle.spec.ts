@@ -227,6 +227,27 @@ test('dead: its life is over, a still grey creature, its last words, and Look ba
   } finally { await w.close() }
 })
 
+test('Lives: one whose memories could not be kept says so, and claims nothing about them', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  const errors = errorsOf(page)
+  try {
+    const lost = 'Its memories could not be read when it ended.'
+    const life = { ...LIVES[1]!, lost, projectsStarted: 0, projectsFinished: 0, wakesPerDay: 0, lifespanMentions: 0, lastMood: null, leads: null }
+    await mock(page, { creature: null, lives: [LIVES[0], life] })
+    await page.route('**/api/lives/2/review', (r) => r.fulfill({ json: { life } }))
+    await open(page, w)
+    await page.locator('#rail a[data-place="lives"]').click()
+    const card = page.locator('#lv-cards article', { hasText: 'Moss' })
+    await expect(card.locator('.lv-stats')).toHaveText(lost)
+    await expect(page.locator('#lv-rows tr', { hasText: 'Wakes a day' }).locator('td').last()).toHaveText('—')
+    await card.locator('a', { hasText: 'Look back' }).click()
+    await expect(page.locator('#rv-left')).toContainText(lost)
+    await expect(page.locator('#rv-mentions')).toHaveText('—')
+    await expect(page.locator('#rv-observed')).toHaveText('')
+    expect(errors).toEqual([])
+  } finally { await w.close() }
+})
+
 test('Lives: a timeline, filters, compare any two, and a pattern marked as such', async ({ page }) => {
   const w = await makeWorld({ settings: true })
   const errors = errorsOf(page)

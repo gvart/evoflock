@@ -49,7 +49,7 @@ export async function showSociety(sub = '') {
     }
     if (tab === 'graph' || tab === 'activity') { posts = (await getJson('/api/board/posts')).posts ?? []; tab === 'graph' ? drawGraph() : drawActivity() }
     if (tab === 'wild') { wild = (await getJson('/api/society/wildness')).creatures ?? []; drawWild() }
-    if (tab === 'boards') { boards = await loadBoards(); drawBoards() }
+    if (tab === 'boards') await changed()
   } catch { $('so-off').hidden = false }
 }
 const TABS = ['board', 'graph', 'activity', 'wild', 'boards']
@@ -395,9 +395,9 @@ function drawWild() {
 
 // ---- boards: who belongs where, a new board, and no board at all
 const nameOfC = (id) => creatureOf(id).name ?? 'a newcomer'
-function memberChips(members, onToggle, prefix) {
+function memberChips(members, onToggle, prefix, among = society()?.creatures ?? []) {
   const box = el('div', 'sb-chips')
-  for (const c of society()?.creatures ?? []) {
+  for (const c of among) {
     const lab = el('label', 'sb-chip')
     const inp = el('input')
     inp.type = 'checkbox'
@@ -410,15 +410,68 @@ function memberChips(members, onToggle, prefix) {
   }
   return box
 }
+let changes = 0
+/** Reads the boards anew after a change. An answer asked for before the last one is of how things were: it is not used. */
+async function changed() {
+  const mine = ++changes
+  const now = await loadBoards()
+  if (mine !== changes) return
+  boards = now
+  drawBoards()
+}
 const boardsOf = (id) => (boards ?? []).filter((b) => b.members.some((m) => String(m) === String(id)))
 /** Puts a creature on exactly these boards; [] is no board at all. */
 async function setBoards(creatureId, ids) {
   const res = await api('/api/board-access', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ creatureId, boards: ids }) })
   if (!res.ok) { $('sb-msg').textContent = 'That change didn’t save.'; return }
-  boards = await loadBoards()
-  drawBoards()
+  await changed()
 }
 const toggle = (b, id, on) => setBoards(id, on ? [...new Set([...boardsOf(id).map((x) => x.id), b.id])] : boardsOf(id).map((x) => x.id).filter((x) => x !== b.id))
+/** One creature on or off a board that a creature founded; taken off, it cannot come back by itself. */
+async function setMember(b, creatureId, on) {
+  const res = await api(`/api/boards/${b.id}/members`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ creatureId, on }) })
+  $('sb-msg').textContent = res.ok ? '' : 'That change didn’t save.'
+  await changed()
+}
+/** Asks once more, in the button's own place, and says what else goes. */
+function closeButton(b) {
+  const below = boards.filter((x) => x.circle?.id === b.id).length
+  const note = el('p', 'small t2', below === 1 ? '1 board that creatures founded here closes too.' : `${below} boards that creatures founded here close too.`)
+  note.hidden = true
+  note.setAttribute('role', 'status')
+  const btn = el('button', 'btn', 'Close board')
+  btn.type = 'button'
+  btn.id = `sb-close-${b.id}`
+  // a click gives a button no focus everywhere (Safari), and without it there is no blur: it is given here, and kept
+  btn.addEventListener('mousedown', (e) => e.preventDefault())
+  let armed = false
+  btn.addEventListener('click', async () => {
+    if (!armed) { armed = true; btn.focus(); btn.classList.add('btn-dan'); btn.textContent = 'Close it for good?'; note.hidden = !below; return }
+    const res = await api(`/api/boards/${b.id}`, { method: 'DELETE' })
+    $('sb-msg').textContent = res.ok ? `Closed ${b.name}. What was posted there stays.` : 'The board wasn’t closed.'
+    await changed()
+  })
+  // a little later: the note going away moves the page, and the click that took the focus must land first
+  btn.addEventListener('blur', () => { armed = false; setTimeout(() => { if (armed) return; btn.classList.remove('btn-dan'); btn.textContent = 'Close board'; note.hidden = true }, 300) })
+  return [note, btn]
+}
+/** Who can be on a board: anyone, or for one that a creature founded those on the board it came from. */
+function canBelong(b) {
+  if (!b.circle) return undefined
+  const circle = boards.find((x) => x.id === b.circle.id)?.members ?? []
+  return (society()?.creatures ?? []).filter((c) => [...circle, ...b.members].some((m) => String(m) === String(c.id)))
+}
+/** The page keeps up by itself: only when something changed, and not while a board is being closed. */
+export async function boardsTick() {
+  if ($('p-society').hidden || $('so-boards').hidden || !boards || document.querySelector('#sb-cards .btn-dan')) return
+  const before = changes
+  const now = await loadBoards()
+  if (before !== changes || !now.length || JSON.stringify(now) === JSON.stringify(boards) || document.querySelector('#sb-cards .btn-dan')) return
+  const at = document.activeElement?.id
+  boards = now
+  drawBoards()
+  if (at) $(at)?.focus({ preventScroll: true })
+}
 function drawBoards() {
   const cs = society()?.creatures ?? []
   const none = cs.filter((c) => c.state !== 'dead' && !boardsOf(c.id).length)
@@ -428,10 +481,14 @@ function drawBoards() {
     card.dataset.board = String(b.id)
     const h = el('header', 'sb-ch')
     h.append(el('h2', 'sb-h', b.name), el('span', 'small t2', `${b.members.length} member${b.members.length === 1 ? '' : 's'}`))
-    card.append(h, memberChips(b.members, (id, on) => toggle(b, id, on), `sb-${b.id}`))
+    const facts = [`${b.threads ?? 0} thread${b.threads === 1 ? '' : 's'}`, b.lastAt ? `last post ${when(b.lastAt, nowT()).replace(/^[TY]/, (c) => c.toLowerCase())}` : 'nothing posted yet']
+    if (b.circle) facts.unshift(`Founded by ${b.founder?.name ?? 'a newcomer'} from ${b.circle.name}`, b.open ? 'open' : 'by invitation')
+    card.append(h, ...(b.about ? [el('p', 'sb-about', b.about)] : []), el('p', 'small t2 sb-facts', facts.join(' · ')), memberChips(b.members, (id, on) => (b.circle ? setMember(b, id, on) : toggle(b, id, on)), `sb-${b.id}`, canBelong(b)))
+    if (b.id !== 1) card.append(...closeButton(b))
     return card
   }))
-  $('sb-new-members').replaceChildren(...memberChips([], () => {}, 'sb-new').children)
+  const picked = [...$('sb-new-members').querySelectorAll('input:checked')].map((i) => i.dataset.creature)
+  $('sb-new-members').replaceChildren(...memberChips(picked, () => {}, 'sb-new').children)
   $('sb-who').replaceChildren(...cs.filter((c) => c.state !== 'dead').map((c) => {
     const li = el('li', 'sb-row')
     li.dataset.creature = String(c.id)
@@ -453,7 +510,7 @@ async function createBoard() {
   const r = await postJson('/api/boards', { name, members })
   if (!r.ok) { $('sb-msg').textContent = r.error ?? 'The board wasn’t made.'; return }
   $('sb-name').value = ''
+  $('sb-new-members').replaceChildren()
   $('sb-msg').textContent = `Made ${name}.`
-  boards = await loadBoards()
-  drawBoards()
+  await changed()
 }

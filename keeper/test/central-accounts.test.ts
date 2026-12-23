@@ -358,6 +358,18 @@ test('a creature that died no longer has it, and one born in its place is not gi
   assert.deepEqual((await w.list()).accounts[0]!.who, [])
 })
 
+test('one that is given while its life is being ended is gone with that life', async () => {
+  const w = world()
+  const id = await w.add()
+  const end = w.m.s.handle({ do: 'creature-end', confirmName: 'Wren' })
+  // the end waits for its brain meanwhile, in the turn of this creature
+  assert.equal((await w.give(id, 1)).ok, true)
+  assert.equal(w.read(1).length, 1)
+  assert.equal((await end).ok, true)
+  assert.deepEqual([w.read(1), (await w.list()).accounts[0]!.who], [[], []])
+  assert.equal((await w.give(id, 1)).status, 409)
+})
+
 test('a birth takes back all that was ever given to that place, also when its lives are counted from 1 again', async (t) => {
   logged(t)
   const w = world()
