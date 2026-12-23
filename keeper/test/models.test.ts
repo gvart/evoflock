@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { assign, assignmentOf, BASE, byToken, formatOf, givenTo, groupId, inUse, isLimit, keyReader, largestOf, limitOf, nanoLimit, normalUrl, putGiven, readDesk, readModels, removeModel, saveDesk, saveKey, saveModel, tempToken, unassign, type ModelEntry } from '../src/models.ts'
+import { assign, assignmentOf, BASE, byToken, formatOf, givenTo, givens, groupId, inUse, isLimit, keyReader, largestOf, limitOf, nanoLimit, normalUrl, putGiven, readDesk, readModels, removeModel, saveDesk, saveKey, saveModel, tempToken, unassign, type ModelEntry } from '../src/models.ts'
 
 const dir = () => mkdtempSync(join(tmpdir(), 'models-'))
 const entry = (id: string, over: Partial<ModelEntry> = {}): ModelEntry => ({
@@ -274,4 +274,13 @@ test('the desk is read as it was written; without one it is an error, never a gu
   assert.deepEqual(readDesk(k), { timeZone: 'Europe/Berlin', ask: 'w0rd' })
   assert.equal(statSync(join(k, 'desk.json')).mode & 0o777, 0o640)
   assert.throws(() => saveDesk(k, { timeZone: 'Mars/Base', ask: 'w' }), /time zone/)
+})
+
+test('every creature with what it was given; none without a file', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'models-'))
+  assert.deepEqual(givens(dir), [])
+  assign(dir, 2, 'claude')
+  assign(dir, 7, 'claude')
+  putGiven(dir, 7, { ...givenTo(dir, 7)!, lifeEnds: 5 })
+  assert.deepEqual(givens(dir), [[2, givenTo(dir, 2)], [7, givenTo(dir, 7)]])
 })

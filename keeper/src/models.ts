@@ -229,6 +229,8 @@ export function unassign(dir: string, creature: number): void {
 export const assignmentOf = (dir: string, creature: number): string | null => minds(dir).creatures[creature]?.model ?? null
 /** The same with its token and limit. */
 export const givenTo = (dir: string, creature: number): Given | null => minds(dir).creatures[creature] ?? null
+/** Every creature with what it was given. */
+export const givens = (dir: string): [number, Given][] => Object.entries(minds(dir).creatures).map(([id, g]) => [Number(id), g])
 /** Writes that whole; null takes it away. */
 export function putGiven(dir: string, creature: number, g: Given | null): void {
   const all = minds(dir, true)
