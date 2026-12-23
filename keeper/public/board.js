@@ -426,25 +426,41 @@ async function setMember(b, creatureId, on) {
   boards = await loadBoards()
   drawBoards()
 }
-/** Asks once more, in the button's own place. */
+/** Asks once more, in the button's own place, and says what else goes. */
 function closeButton(b) {
+  const below = boards.filter((x) => x.circle?.id === b.id).length
+  const note = el('p', 'small t2', below === 1 ? '1 board that creatures founded here closes too.' : `${below} boards that creatures founded here close too.`)
+  note.hidden = true
+  note.setAttribute('role', 'status')
   const btn = el('button', 'btn', 'Close board')
   btn.type = 'button'
+  btn.id = `sb-close-${b.id}`
   btn.addEventListener('click', async () => {
-    if (!btn.classList.contains('btn-dan')) { btn.classList.add('btn-dan'); btn.textContent = `Close ${b.name} for good?`; return }
+    if (!btn.classList.contains('btn-dan')) { btn.classList.add('btn-dan'); btn.textContent = 'Close it for good?'; note.hidden = !below; return }
     const res = await api(`/api/boards/${b.id}`, { method: 'DELETE' })
     $('sb-msg').textContent = res.ok ? `Closed ${b.name}. What was posted there stays.` : 'The board wasn’t closed.'
     boards = await loadBoards()
     drawBoards()
   })
-  btn.addEventListener('blur', () => { btn.classList.remove('btn-dan'); btn.textContent = 'Close board' })
-  return btn
+  // a little later: the note going away moves the page, and the click that took the focus must land first
+  btn.addEventListener('blur', () => setTimeout(() => { btn.classList.remove('btn-dan'); btn.textContent = 'Close board'; note.hidden = true }, 300))
+  return [note, btn]
 }
 /** Who can be on a board: anyone, or for one that a creature founded those on the board it came from. */
 function canBelong(b) {
   if (!b.circle) return undefined
   const circle = boards.find((x) => x.id === b.circle.id)?.members ?? []
   return (society()?.creatures ?? []).filter((c) => [...circle, ...b.members].some((m) => String(m) === String(c.id)))
+}
+/** The page keeps up by itself: only when something changed, and not while a board is being closed. */
+export async function boardsTick() {
+  if ($('p-society').hidden || $('so-boards').hidden || !boards || document.querySelector('#sb-cards .btn-dan')) return
+  const now = await loadBoards()
+  if (!now.length || JSON.stringify(now) === JSON.stringify(boards) || document.querySelector('#sb-cards .btn-dan')) return
+  const at = document.activeElement?.id
+  boards = now
+  drawBoards()
+  if (at) $(at)?.focus()
 }
 function drawBoards() {
   const cs = society()?.creatures ?? []
@@ -458,10 +474,11 @@ function drawBoards() {
     const facts = [`${b.threads ?? 0} thread${b.threads === 1 ? '' : 's'}`, b.lastAt ? `last post ${when(b.lastAt, nowT()).replace(/^[TY]/, (c) => c.toLowerCase())}` : 'nothing posted yet']
     if (b.circle) facts.unshift(`Founded by ${b.founder?.name ?? 'a newcomer'} from ${b.circle.name}`, b.open ? 'open' : 'by invitation')
     card.append(h, ...(b.about ? [el('p', 'sb-about', b.about)] : []), el('p', 'small t2 sb-facts', facts.join(' · ')), memberChips(b.members, (id, on) => (b.circle ? setMember(b, id, on) : toggle(b, id, on)), `sb-${b.id}`, canBelong(b)))
-    if (b.id !== 1) card.append(closeButton(b))
+    if (b.id !== 1) card.append(...closeButton(b))
     return card
   }))
-  $('sb-new-members').replaceChildren(...memberChips([], () => {}, 'sb-new').children)
+  const picked = [...$('sb-new-members').querySelectorAll('input:checked')].map((i) => i.dataset.creature)
+  $('sb-new-members').replaceChildren(...memberChips(picked, () => {}, 'sb-new').children)
   $('sb-who').replaceChildren(...cs.filter((c) => c.state !== 'dead').map((c) => {
     const li = el('li', 'sb-row')
     li.dataset.creature = String(c.id)
@@ -483,6 +500,7 @@ async function createBoard() {
   const r = await postJson('/api/boards', { name, members })
   if (!r.ok) { $('sb-msg').textContent = r.error ?? 'The board wasn’t made.'; return }
   $('sb-name').value = ''
+  $('sb-new-members').replaceChildren()
   $('sb-msg').textContent = `Made ${name}.`
   boards = await loadBoards()
   drawBoards()

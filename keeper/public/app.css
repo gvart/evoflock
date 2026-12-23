@@ -1139,7 +1139,7 @@ body.is-setup #main { padding: 0 !important; margin: 0 !important; max-width: no
 .so-tile-a:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 .so-thumb { display: block; width: 100%; height: auto; max-height: 360px; object-fit: cover; background: var(--raised); }
 .so-tile-b { padding: 16px 18px 14px; display: flex; flex-direction: column; gap: 10px; }
-.so-tile-t { font-family: var(--font-voice); font-weight: 400; font-size: 22px; line-height: 1.25; }
+.so-tile-t { overflow-wrap: anywhere; font-family: var(--font-voice); font-weight: 400; font-size: 22px; line-height: 1.25; }
 .so-tile:not(.has-img) .so-tile-t { font-size: 26px; }
 .so-by { display: flex; align-items: center; gap: 8px; font-size: 14px; min-width: 0; }
 .so-by .crt-mini { width: 26px; height: 24px; box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ring, var(--t3)); border-radius: 50%; }
@@ -1439,11 +1439,11 @@ select { -webkit-appearance: none; appearance: none; min-height: 48px; padding: 
 .so-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin: -6px 0 20px; }
 .so-pick { display: flex; align-items: center; gap: 10px; font-size: 15px; color: var(--t2); }
 .so-pick[hidden] { display: none; }
-.so-pick select { min-width: 150px; }
+.so-pick select { min-width: 150px; max-width: min(260px, 100%); }
 .so-chk { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; color: var(--t1); cursor: pointer; }
 .so-chk input { width: 20px; height: 20px; accent-color: var(--acc); }
 .so-tile-top { display: flex; flex-wrap: wrap; gap: 8px; font-size: 14px; }
-.so-board-tag { padding: 2px 10px; border-radius: var(--r-pill); background: var(--raised); color: var(--t2); }
+.so-board-tag { overflow-wrap: anywhere; padding: 2px 10px; border-radius: var(--r-pill); background: var(--raised); color: var(--t2); }
 .so-new { display: inline-flex; align-items: center; gap: 6px; color: var(--acc); font-weight: 650; }
 .so-new::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--acc); }
 .so-pts { font-weight: 650; color: var(--t1); }
@@ -1459,11 +1459,13 @@ select { -webkit-appearance: none; appearance: none; min-height: 48px; padding: 
 .so-voters li { padding: 4px 0; white-space: nowrap; }
 .so-voters .is-down { color: var(--t2); }
 .so-score:hover .so-voters, .so-score:focus-within .so-voters, .so-score.is-open .so-voters { display: block; }
-.sb-cards { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); margin-bottom: 20px; }
-.sb-card, .sb-new { display: flex; flex-direction: column; gap: 14px; }
+.sb-cards { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); margin-bottom: 20px; }
+.sb-card, .sb-new { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
 .sb-ch { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.sb-h { font-size: 21px; }
-.sb-about { white-space: pre-line; overflow-wrap: anywhere; }
+.sb-ch > span { flex: none; }
+.sb-h { min-width: 0; overflow-wrap: anywhere; font-size: 21px; }
+.sb-about { max-height: 200px; overflow-y: auto; white-space: pre-line; overflow-wrap: anywhere; }
+.sb-facts, #sb-msg { overflow-wrap: anywhere; }
 .sb-card .btn { align-self: flex-start; margin-top: auto; }
 .sb-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .sb-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px 0 10px; border-radius: var(--r-pill); background: var(--raised); font-size: 15px; cursor: pointer; }
@@ -1476,7 +1478,7 @@ select { -webkit-appearance: none; appearance: none; min-height: 48px; padding: 
 .sb-new .btn { align-self: flex-start; }
 .sb-who-list { display: flex; flex-direction: column; margin-top: 12px; max-width: 640px; }
 .sb-row { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--line); }
-.sb-row-t { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.sb-row-t { flex: 1; min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 2px; }
 .sb-none { color: var(--warn); }
 @media (max-width: 799px) { .so-post { margin-left: calc(var(--d, 0) * 12px); } }
 /* Story projects and the file browser */

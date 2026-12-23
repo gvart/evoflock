@@ -194,6 +194,79 @@ test('boards: one a creature founded shows who, from where, open or not and how 
   } finally { await w.close() }
 })
 
+test('boards: closing one of the person\'s says first how many founded ones go with it', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    const own = (id: number) => ({ id, name: `own ${id}`, members: [1], about: 'x', open: true, founder: { creatureId: 1, name: 'Wren' }, circle: { id: 2, name: 'garden' } })
+    await three(page, { boards: [{ id: 1, name: 'commons', members: [1, 2] }, { id: 2, name: 'garden', members: [1, 2] }, own(7), own(8), own(9)] })
+    await page.setViewportSize(WIDE)
+    await open(page, w, 'society/boards')
+    const garden = page.locator('[data-board="2"].sb-card'), one = page.locator('[data-board="7"].sb-card')
+    await expect(garden.getByText('close too')).toBeHidden()
+    await garden.getByRole('button', { name: 'Close board' }).click()
+    await expect(garden.getByText('3 boards that creatures founded here close too.')).toBeVisible()
+    await one.getByRole('button', { name: 'Close board' }).click()
+    await expect(one.getByRole('button', { name: 'for good?' })).toBeVisible()
+    await expect(one.getByText('close too')).toBeHidden()
+    await expect(garden.getByText('close too')).toBeHidden()
+  } finally { await w.close() }
+})
+
+test('boards: the page keeps up by itself, and leaves a half made board and a question alone', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await page.clock.install()
+    const { v } = await three(page)
+    await page.setViewportSize(WIDE)
+    await open(page, w, 'society/boards')
+    const quiet = page.locator('[data-board="2"].sb-card')
+    await expect(quiet).toContainText('2 members')
+    await page.fill('#sb-name', 'half')
+    await page.locator('#sb-new-members input[data-creature="3"]').check()
+    v.boards[1]!.members = [1]
+    await page.clock.runFor(16_000)
+    await expect(quiet).toContainText('1 member')
+    await expect(page.locator('#sb-new-members input[data-creature="3"]')).toBeChecked()
+    await expect(page.locator('#sb-new-members input[data-creature="3"]')).toBeFocused()
+    await quiet.getByRole('button', { name: 'Close board' }).click()
+    v.boards[1]!.members = [1, 2, 3]
+    await page.clock.runFor(16_000)
+    await expect(quiet.getByRole('button', { name: 'for good?' })).toBeVisible()
+    await page.locator('#sb-name').focus()
+    await page.clock.runFor(16_000)
+    await expect(quiet).toContainText('3 members')
+  } finally { await w.close() }
+})
+
+for (const width of [375, 1440]) test(`boards: words without a space and hundreds of lines stay in their card, ${width} px`, async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    const long = { members: [1, 2], open: true, founder: { creatureId: 2, name: 'M'.repeat(40) }, circle: { id: 1, name: 'commons' } }
+    await three(page, { boards: [
+      { id: 1, name: 'commons', members: [1, 2] },
+      { ...long, id: 7, name: 'W'.repeat(60), about: 'A'.repeat(500) },
+      { ...long, id: 8, name: 'lines', about: `z${'\n'.repeat(498)}z` },
+    ] })
+    await page.setViewportSize({ width, height: 900 })
+    await open(page, w, 'society/boards')
+    const cards = page.locator('#sb-cards .sb-card')
+    await expect(cards).toHaveCount(3)
+    await cards.nth(1).getByRole('button', { name: 'Close board' }).click()
+    const over = await page.evaluate(() => [...document.querySelectorAll('#so-boards *')].filter((e) => e.getBoundingClientRect().width && e.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5).map((e) => e.className))
+    expect(over).toEqual([])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
+    for (const c of await cards.all()) {
+      expect(await c.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
+      expect((await c.boundingBox())!.height).toBeLessThan(800)
+    }
+    await page.screenshot({ path: `test-results/boards-${width}.png`, fullPage: true })
+    // the same name where the threads are
+    await page.goto(`${w.base}/#/society`)
+    await expect(page.locator('#so-threads li').first()).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
+  } finally { await w.close() }
+})
+
 test('nursery: Boards offers the commons, a chosen board, or none; commons by default', async ({ page }) => {
   const w = await makeWorld({ settings: true })
   try {

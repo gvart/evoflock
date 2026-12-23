@@ -5,7 +5,7 @@ import {
   moodQuad, QUAD_WORDS, setCreature, ICON, MIN, HOUR, DAY, setScope, getScope, cidOf, scoped,
 } from './util.js'
 import { society, loadSociety, drawSwitcher, showAll, scopeHost, lastNowOf, warmNows } from './society.js'
-import { showSociety, initBoard } from './board.js'
+import { showSociety, initBoard, boardsTick } from './board.js'
 import { refreshUnread } from './unread.js'
 import { initHosts } from './hosts.js'
 import { initModels, loadMind, awakeToday } from './models.js'
@@ -156,6 +156,7 @@ async function refresh() {
     if (society() && place) drawSwitcher(GLOBAL.has(place) ? null : getScope(), place)
     if (society()) warmNows().then(() => { if (place) drawSwitcher(GLOBAL.has(place) ? null : getScope(), place) })
     refreshUnread()
+    boardsTick()
     talkTick()
     settingsTick()
     nurseryTick()
