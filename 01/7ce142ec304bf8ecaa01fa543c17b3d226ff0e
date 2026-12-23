@@ -1,0 +1,25 @@
+keeper/src/saidvsdid.ts
+  s_4b96431d52a7fa::t_1ca0784c7706c6 7-9,46-48,108-112,124-125,132,135,270-370,377-383,402,460-470,472-474,480-519,524,527-528,543,552,554,559,564,568,612-619,625-635,639-641,646-647,649,656-657,659,661-665,669-670,675
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_4d4071990bffc4 412-413
+keeper/test/saidvsdid.test.ts
+  s_4b96431d52a7fa::t_b1c1be02ea3816 781-783,786,859-985
+keeper/test/web.test.ts
+  s_4b96431d52a7fa::t_77319e21ece698 610-627
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "017ce142ec304bf8ecaa01fa543c17b3d226ff0e",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
