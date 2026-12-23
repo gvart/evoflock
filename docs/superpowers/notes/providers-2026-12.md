@@ -89,6 +89,8 @@ Short names used in the plan: **chat** = `POST /chat/completions`, **responses**
 
 **One model, several prices.** Providers charge differently for one model. `provider.max_price {prompt, completion}`, in dollars per million, is a hard limit, and `require_parameters` picks only providers that obey every parameter sent ([routing](https://openrouter.ai/docs/guides/routing/provider-selection)).
 
+`max_price` also takes `request`, the most for each request, and `image`, the most for each image. A provider that lists no price for each request counts as 0, so a maximum of 0 never leaves it out. **No maximum for writing into the cache is named**, so for that the relay relies on the saved price. The relay always sends all four: `request` is the saved price for each call or 0, and `image` is 0, since no image is ever sent (same page, section "Max Price", looked up again on 2026-12-23).
+
 **Cap on output.** `max_tokens` covers thinking and the visible answer "on most providers". `reasoning_details` must go back unchanged in the next call.
 
 **Errors** ([errors](https://openrouter.ai/docs/api/reference/errors-and-debugging)): 401, 402 no credit, 403, 408, 429, 502, 503. An error can also arrive inside a 200 stream, with `finish_reason: "error"`.
