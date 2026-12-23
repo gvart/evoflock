@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { existsSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { failed, handle, handleClaude, inhabited, listBackups, mindHost, type HelperEnv, type Result, type Spent } from './helper.ts'
@@ -15,8 +15,8 @@ import { KeyRefused, servedWindow } from './look.ts'
 import type { Listed, Prices } from './prices.ts'
 import { probe } from './model-probe.ts'
 import { envSecret } from './claude-auth.ts'
-import { centralNames, fromCentral, HALF, handleCentral, sweep, type Place } from './central-accounts.ts'
-import { removeAs, resolveOwner } from './creature-fs.ts'
+import { centralFor, centralNames, handleCentral, sweep, type Place } from './central-accounts.ts'
+import { resolveOwner } from './creature-fs.ts'
 
 const SILENT_MS = 60_000
 const HOUR_MS = 3_600_000, DAY_MS = 24 * HOUR_MS
@@ -79,7 +79,7 @@ export function makeSteward(o: StewardOptions) {
         readEnv: () => readSecret(p.envFile), writeEnv: (s) => writeSecret(p.envFile, s), ready: o.host.ready,
       } } : {}),
       ...(claudes.has(id) ? { claude: claudes.get(id)! } : {}),
-      ...(o.accounts ? { central: () => fromCentral(o.accounts!) } : {}),
+      ...(o.accounts ? { central: centralFor(o.accounts, id) } : {}),
     }
   }
 
@@ -284,7 +284,7 @@ export function makeSteward(o: StewardOptions) {
     // without the list this goes on as if there were none. No account is typed in under a name of the list; the rest is about those it was given
     try { central = c.do === 'accounts-add' ? centralNames(dir) : centralNames(dir, { id, life: lifeOf(env) }) } catch (err) { console.error('accounts:', (err as Error).message) }
     const a = (c.do === 'accounts-add' ? c.account : c) as Parameters<typeof central>[0] | undefined
-    if (c.do !== 'accounts-get' && isObj(a) && central(a)) return { ok: false, status: 409, error: 'this account is in the list for all creatures; give or change it there' }
+    if (c.do !== 'accounts-get' && isObj(a) && central(a)) return { ok: false, status: 409, error: c.do === 'accounts-add' ? 'this account is in the list for all creatures; give or change it there' : 'an account of this name was given to it from the list for all creatures; take that one back there first' }
     const r = handle(c, env)
     return r.accounts ? { ...r, accounts: r.accounts.map((x) => (x.by !== 'self' && central(x) ? { ...x, central: true as const } : x)) } : r
   }
@@ -389,20 +389,6 @@ export function makeSteward(o: StewardOptions) {
      *  needs, and the end of its earlier model. At the helper's start, every creature gets its mind.json again, and one
      *  that died meanwhile loses its model. No creature waits for another. */
     settleMinds: async (start = false): Promise<void> => { await Promise.all(ids().map((id) => settle(id, start))) },
-    /** At the helper's start: what a stop left half-written, with secrets in it, in the list's folder and in each home. */
-    clearAccounts(): void {
-      if (o.accounts) sweep(o.accounts)
-      for (const id of ids()) {
-        const no = (err: unknown) => console.error(`the accounts of creature ${id}:`, (err as Error).message)
-        try {
-          const env = envFor(id)!
-          if (existsSync(env.creatureHome)) for (const f of readdirSync(env.creatureHome).filter((f) => HALF.test(f))) {
-            // one that cannot be removed, such as a folder of that name, does not keep the others
-            try { removeAs(env.owner ?? resolveOwner(env.dataDir), env.creatureHome, join(env.creatureHome, f)) } catch (err) { no(err) }
-          }
-        } catch (err) { no(err) }
-      }
-    },
     /** At the helper's start: a container creature's birth that was running is over, as creature 1's is. */
     abandonBirths(): void {
       for (const c of readRegistry(o.roots.keeperData)) {

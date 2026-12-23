@@ -15,6 +15,7 @@ import { CLAUDE, givenTo, isZone, type Limit, type ModelEntry } from './models.t
 import type { Listed } from './prices.ts'
 import { readLives, someoneLives } from './lives.ts'
 import { addAccount, checkAccount, checkName, parseAccounts, removeAccount, views, type Account, type AccountView } from './accounts.ts'
+import type { CentralFor } from './central-accounts.ts'
 
 export type Command =
   | { do: 'pause' } | { do: 'resume' } | { do: 'wake-now' } | { do: 'message'; text: string }
@@ -33,7 +34,7 @@ export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: stri
   /** Which model it thinks with. Without it, none can be given here. */
   mind?: MindLink
   /** Whether an account is one from the list for all creatures: nobody has one of those from birth, or keeps it when dead. */
-  central?: () => (a: Account) => boolean }
+  central?: CentralFor }
 /** The saved models of this host, answered by the steward. */
 export type ModelCommand = { do: 'model-list' } | { do: 'model-add'; set: unknown } | { do: 'model-change'; id: string; set: unknown } | { do: 'model-remove'; id: string } | { do: 'model-test'; id: string }
   | { do: 'model-prices'; provider: string; modelId: string; id?: string; key?: string | null } | { do: 'model-spend' }

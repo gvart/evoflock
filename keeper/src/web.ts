@@ -963,7 +963,7 @@ function makeSite(o: SiteOptions) {
     // each creature whose file was written, also when not all were: its log explains the change of the file
     for (const w of r.wrote ?? []) try { o.noteTo?.(w.creature, { do: w.do, ok: true, ...which }) } catch { /* it ran */ }
     if (!r.ok) return json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed', ...(r.who ? { who: r.who.map(withName) } : {}) })
-    return json(res, 200, { ok: true, id: r.account?.id })
+    return json(res, 200, { ok: true, id: r.account?.id, ...(r.who ? { who: r.who.map(withName), note: r.note } : {}) })
   }
   // ending a life: its name typed back, a same-origin request, and at most END_MAX tries in END_WINDOW
   const END_MAX = 5

@@ -17,8 +17,9 @@ type Central = Account & { id: string; given?: { creature: number; life: number 
 /** A creature that lives here, and the folder its accounts.json is in. `life`: null when its record cannot be read. */
 export type Place = { id: number; life: number | null; home: string; owner: Owner }
 
-/** A name writeAs or save gives a file before it is whole. */
-export const HALF = /^accounts\.json\.[0-9a-f]{12}\.tmp$/
+/** A name save gives the list before it is whole. */
+const HALF = /^accounts\.json\.[0-9a-f]{12}\.tmp$/
+const CHANGE_IT = 'change the password at the service.'
 /** Of what a creature made itself no more is listed: it could fill the page. */
 const OWN_MAX = 50
 
@@ -54,11 +55,22 @@ export function centralNames(dir: string, to?: Pick<Place, 'id' | 'life'>): (a: 
   const all = readCentral(dir).filter((c) => !to || isGiven(c, to)).flatMap(names)
   return (a) => all.some((n) => same(a, n))
 }
-/** Whether an account is from the list: by its secret, or by a name that the creature did not call its own. */
-export function fromCentral(dir: string): (a: Account) => boolean {
-  const secrets = new Set(readCentral(dir).map((c) => c.secret)), named = centralNames(dir)
-  return (a) => secrets.has(a.secret) || (a.by !== 'self' && named(a))
-}
+/** The same account, given to these only. */
+const to = ({ given: _, ...a }: Central, given: Central['given'] = []): Central => ({ ...a, ...(given.length ? { given } : {}) })
+/** What the birth and the death of one creature need of the list. */
+export type CentralFor = { /** whether an account is from the list */ from(): (a: Account) => boolean; /** nothing is given to its place any more */ ungive(): void }
+export const centralFor = (dir: string, creature: number): CentralFor => ({
+  // by its secret, or by a name that the creature did not call its own
+  from() {
+    const secrets = new Set(readCentral(dir).map((c) => c.secret)), named = centralNames(dir)
+    return (a) => secrets.has(a.secret) || (a.by !== 'self' && named(a))
+  },
+  // in whatever life: they are counted from 1 again when their record was lost
+  ungive() {
+    const all = readCentral(dir)
+    if (all.some((c) => c.given?.some((g) => g.creature === creature))) save(dir, all.map((c) => to(c, c.given?.filter((g) => g.creature !== creature))))
+  },
+})
 /** Half-written files with secrets in them, which a stop of the helper can leave in the list's folder. */
 export function sweep(dir: string): void {
   try { for (const f of readdirSync(dir)) if (HALF.test(f)) rmSync(join(dir, f), { force: true }) } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') console.error('accounts:', (err as Error).message) }
@@ -115,8 +127,6 @@ export function handleCentral(dir: string, living: () => Place[], c: Record<stri
     const all = readCentral(dir)
     const known = (): Central => { const a = all.find((x) => x.id === c.id); if (!a) throw new Refused(404, 'no such account'); return a }
     const put = (x: Central) => save(dir, all.map((y) => (y.id === x.id ? x : y)))
-    /** The same account, given to these only. */
-    const to = ({ given: _, ...a }: Central, given: Central['given'] = []): Central => ({ ...a, ...(given.length ? { given } : {}) })
     const alone = (a: Name, id?: string) => { if (all.some((x) => x.id !== id && names(x).some((n) => same(a, n)))) throw new Refused(409, 'an account with this service and username is in the list already') }
     switch (c.do) {
       case 'account-list': {
@@ -161,12 +171,9 @@ export function handleCentral(dir: string, living: () => Place[], c: Record<stri
       case 'account-remove': {
         const a = known()
         const missed = each(a, 'accounts-remove', (l) => withoutIt(l, a))
-        if (missed.length) {
-          put(to(a, a.given!.filter((g) => missed.some((p) => isGiven({ ...a, given: [g] }, p)))))
-          return no(500, 'it stays in the list, because it could not be taken from every creature it was given to', ids(missed), a)
-        }
+        // a creature could keep it in the list for good by spoiling its file
         save(dir, all.filter((x) => x !== a))
-        return { ok: true, account: about(a), wrote }
+        return { ok: true, account: about(a), wrote, ...(missed.length ? { who: ids(missed), note: `It is removed, but not every file could be cleaned: ${CHANGE_IT}` } : {}) }
       }
       case 'account-give': {
         const a = known()
@@ -180,13 +187,17 @@ export function handleCentral(dir: string, living: () => Place[], c: Record<stri
           // before its file: a stop in between must not leave it with an account that nobody gave
           put(to(a, [...rest, { creature, life: p.life! }]))
           try { if (edit(p, (now) => withIt(now, a))) wrote.push({ creature, do: 'accounts-add' }) } catch (err) {
-            // it had it before, or may have it now: then it stays given
-            if (!isGiven(a, p) && !listOf(p).some((e) => has(e, a))) put(a)
+            // not given after all, unless it has the secret
+            let there = false
+            try { there = listOf(p).some((e) => isObj(e) && e.secret === a.secret) } catch { /* nothing says that it has */ }
+            if (!there) put(a)
             throw err
           }
         } else if (isGiven(a, p)) {
-          if (edit(p, (now) => withoutIt(now, a))) wrote.push({ creature, do: 'accounts-remove' })
+          const missed = each(to(a, [{ creature, life: p.life ?? 0 }]), 'accounts-remove', (now) => withoutIt(now, a))
+          // whatever became of its file: it must not be able to prevent this
           put(to(a, rest))
+          if (missed.length) return { ok: true, account: about(a), wrote, who: ids(missed), note: `It is no longer given, but its file could not be cleaned: ${CHANGE_IT}` }
         }
         return { ok: true, account: about(a), wrote }
       }

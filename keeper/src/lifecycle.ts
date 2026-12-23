@@ -2,7 +2,8 @@ import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readF
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { readAs, readPlain, writeAs, type Owner } from './creature-fs.ts'
-import { parseAccounts, type Account } from './accounts.ts'
+import { parseAccounts } from './accounts.ts'
+import type { CentralFor } from './central-accounts.ts'
 import { readLives, someoneLives, type LifeEntry } from './lives.ts'
 import { readSetup, writeSetup } from './setup.ts'
 import { Invalid, plainReason } from './settings.ts'
@@ -36,8 +37,8 @@ export type LifeEnv = {
   setupData?: string
   /** its model: given just before its first start, taken away when it died */
   mind?: { born(n: NewLife, diesAt: number | null): void; died(): void }
-  /** which accounts are from the list for all creatures: given to one creature, never to the place it lives in */
-  central?: () => (a: Account) => boolean
+  /** the list of accounts for all creatures: given to one creature, never to the place it lives in */
+  central?: CentralFor
 }
 export type NewLife = { model?: string; limit?: unknown; lifespanDays: number | null; mode: 'alone' | 'with'; firstMessage?: string; lastNoteFrom?: number }
 export type Birth = { state: 'preparing' | 'failed'; lifeId: number; error?: string; /** what it will think with, while it is prepared */ model?: string }
@@ -145,14 +146,15 @@ export const engineGit = (bundle: string, dir: string): string[][] => [
   ['-C', dir, 'tag', '-f', 'last-good'],
 ]
 
-/** Takes away the accounts from the list for all creatures, and at a birth also what the one before left there: those it
- *  made itself, half-written ones, and what is no plain file. */
+/** Takes away the accounts from the list for all creatures and half-written files, and at a birth also what the one before
+ *  left there: those it made itself, and what is no plain file. */
 function dropAccounts(e: LifeEnv, atBirth: boolean): void {
-  if (atBirth) for (const f of readdirSync(e.creatureHome)) if (/^\.?accounts\.json\..*\.tmp$/.test(f)) rmSync(join(e.creatureHome, f), { recursive: true, force: true })
+  if (atBirth) e.central?.ungive()
+  for (const f of readdirSync(e.creatureHome)) if (/^\.?accounts\.json\..*\.tmp$/.test(f)) rmSync(join(e.creatureHome, f), { recursive: true, force: true })
   const acc = join(e.creatureHome, 'accounts.json')
   const st = lstatSync(acc, { throwIfNoEntry: false })
   if (!st) return
-  const central = e.central?.() ?? (() => false)
+  const central = e.central?.from() ?? (() => false)
   let raw = ''
   // nobody lives here at a birth; a link is removed, never what it points to
   if (atBirth && !st.isFile()) rmSync(acc, { recursive: true, force: true })

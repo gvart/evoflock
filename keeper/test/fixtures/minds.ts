@@ -9,7 +9,7 @@ import { makeSteward, type StewardOptions } from '../../src/steward.ts'
 import { writeSetup } from '../../src/setup.ts'
 import { readSecret, writeSecret } from '../../src/minds.ts'
 import type { HelperEnv } from '../../src/helper.ts'
-import { fromCentral } from '../../src/central-accounts.ts'
+import { centralFor } from '../../src/central-accounts.ts'
 import { BASE, saveKey, saveModel, type ModelEntry } from '../../src/models.ts'
 import type { Prices } from '../../src/prices.ts'
 
@@ -44,7 +44,7 @@ export function mindWorld(o: { alive?: boolean; login?: boolean; relayPort?: num
     service: (a) => { services.push(a); if (broken[a]) throw new Error(`systemctl ${a} failed`); l.setRunning(a === 'start') },
     life: { keeperData: e.keeperData, livesDir: e.livesDir, ops: e.ops },
     mind: { dir: models, creature: 1, url: 'http://127.0.0.1:8091/v1', readEnv: () => readSecret(envFile), writeEnv: (s) => writeSecret(envFile, s), ready: () => program.there },
-    central: () => fromCentral(accounts),
+    central: centralFor(accounts, 1),
   }
   const s = makeSteward({ roots: c.roots, host: c.host, one, clock: e.clock, owner: () => e.owner, accounts, models: { dir: models, relayPort: o.relayPort ?? 8091,
     lists: async (provider, ids, key) => { listed.asked.push([provider, ids, key]); const now = typeof listed.now === 'function' ? listed.now(key) : listed.now; if (now instanceof Error) throw now; return Object.assign(now.filter((m) => ids.includes(m.id)), (now as Prices).open ? { open: true as const } : {}) },

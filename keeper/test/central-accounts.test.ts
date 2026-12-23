@@ -4,7 +4,9 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, st
 import { join } from 'node:path'
 import { accountsWorld as world, forum, mail, SECRET } from './fixtures/accounts-world.ts'
 import { PASSWORD } from './fixtures/seed.ts'
+import { sweep } from '../src/central-accounts.ts'
 import { pathsOf } from '../src/creatures.ts'
+import { readBirth } from '../src/lifecycle.ts'
 import type { EventLog } from '../src/log.ts'
 import { lastBirth } from '../src/helper.ts'
 
@@ -117,7 +119,8 @@ for (const [what, spoil] of bad) for (const whose of ['it was given', 'it was no
   const w = world()
   const id = await w.add()
   await w.give(id, 1)
-  if (whose === 'it was given') await w.give(id, 2)
+  const other = await w.add(forum)
+  if (whose === 'it was given') { await w.give(id, 2); await w.give(other, 2) }
   spoil(w, 2)
   const was = what === 'a folder' ? '' : readFileSync(w.file(2), 'utf8')
   const l = await w.list()
@@ -127,18 +130,23 @@ for (const [what, spoil] of bad) for (const whose of ['it was given', 'it was no
   const given = await w.give(id, 2)
   assert.equal(given.status, 409)
   assert.match(given.error!, /cannot be read/)
-  // one it was given to is named, and it stays; one that was given nothing holds up neither a change nor a removal
+  // one it was given to is named, and its change is to be done again; one that was given nothing holds up nothing
   const changed = await w.m.s.handle({ do: 'account-change', id, set: { username: 'new@example.org' } })
   assert.deepEqual([changed.ok, changed.who, w.read(1)[0].username], [!was2, was2 ? [2] : undefined, 'new@example.org'])
   const gone = await w.m.s.handle({ do: 'account-remove', id })
-  assert.deepEqual([gone.ok, gone.who, gone.wrote], [!was2, was2 ? [2] : undefined, [{ creature: 1, do: 'accounts-remove' }]])
-  assert.deepEqual(w.saved().map((a: any) => a.given), was2 ? [[{ creature: 2, life: 1 }]] : [])
+  assert.deepEqual([gone.ok, gone.who, gone.wrote], [true, was2 ? [2] : undefined, [{ creature: 1, do: 'accounts-remove' }]])
+  if (was2) assert.match(gone.note!, /^It is removed, .*change the password at the service\.$/)
+  // nor can it prevent that an account is taken back
+  const back = await w.give(other, 2, false)
+  assert.deepEqual([back.ok, back.who, back.wrote], [true, was2 ? [2] : undefined, []])
+  assert.equal(back.note, was2 ? 'It is no longer given, but its file could not be cleaned: change the password at the service.' : undefined)
+  assert.deepEqual(w.saved(), [{ id: other, ...forum }])
   if (what !== 'a folder') assert.equal(readFileSync(w.file(2), 'utf8'), was)
   if (what === 'a link') assert.equal(readFileSync(join(w.homes.get(2)!, 'other'), 'utf8'), '[]')
-  for (const x of [l, given, changed, gone, log()]) plain(x)
+  for (const x of [l, given, changed, gone, back, log()]) plain(x)
 })
 
-test('removed: taken from everyone first; while one cannot be written it stays, and doing it again ends it', async (t) => {
+test('removed: taken from everyone first; one whose file cannot be written is named, and it is removed all the same', async (t) => {
   logged(t)
   const w = world()
   const id = await w.add()
@@ -146,14 +154,9 @@ test('removed: taken from everyone first; while one cannot be written it stays, 
   chmodSync(w.homes.get(2)!, 0o500)
   try {
     const r = await w.m.s.handle({ do: 'account-remove', id })
-    assert.equal(r.status, 500)
-    assert.match(r.error!, /stays/)
-    assert.deepEqual(r.who, [2])
-    assert.deepEqual([w.read(1), w.read(2).length, w.read(3)], [[], 1, []])
-    assert.deepEqual((await w.list()).accounts.map((a) => a.who), [[{ creature: 2 }]])
+    assert.deepEqual([r.ok, r.who, r.wrote], [true, [2], [1, 3].map((creature) => ({ creature, do: 'accounts-remove' }))])
+    assert.deepEqual([w.read(1), w.read(2).length, w.read(3), w.saved()], [[], 1, [], []])
   } finally { chmodSync(w.homes.get(2)!, 0o700) }
-  assert.deepEqual((await w.m.s.handle({ do: 'account-remove', id })).wrote, [{ creature: 2, do: 'accounts-remove' }])
-  assert.deepEqual([w.read(2), w.saved()], [[], []])
 })
 
 test('a new name that one creature could not be given: it still counts as having it, and saving again or taking it back works', async (t) => {
@@ -241,6 +244,7 @@ test('a new life in the same place was given nothing, whatever is in its file', 
   assert.deepEqual((await w.m.s.handle({ do: 'account-change', id, set: { secret: 'SENTINEL-3' } })).who, [2])
   assert.equal((await w.give(id, 2)).ok, false)
   assert.equal(w.read(2)[0].secret, SECRET)
+  assert.deepEqual([(await w.give(id, 2, false)).who, w.saved()[0].given], [[2], undefined])
 })
 
 test('one it was given to that writes a second entry of the name as its own does not hold up a change', async () => {
@@ -264,6 +268,14 @@ test('a give that could not be written leaves nobody as having it', async (t) =>
   try {
     assert.equal((await w.give(id, 2)).status, 500)
     assert.deepEqual([(await w.list()).accounts[0]!.who, w.saved()[0].given], [[], undefined])
+    // nor does an entry of that name which it wrote itself; only the secret in its file does
+    for (const [secret, given] of [['x', undefined], [SECRET, [{ creature: 2, life: 1 }]]] as const) {
+      chmodSync(w.homes.get(2)!, 0o700)
+      w.write(2, [{ service: 'Mail', username: mail.username, secret, by: 'maker' }])
+      chmodSync(w.homes.get(2)!, 0o500)
+      assert.equal((await w.give(id, 2)).status, 500)
+      assert.deepEqual(w.saved()[0].given, given)
+    }
   } finally { chmodSync(w.homes.get(2)!, 0o700) }
 })
 
@@ -275,19 +287,17 @@ test('of the ones a creature made itself the first 50 are listed', async () => {
   assert.equal((await w.list()).own.length, 51)
 })
 
-test('half-written files with secrets are cleared at the helper\'s start and at a birth', async (t) => {
+test('half-written files with secrets are cleared in the list\'s folder at the helper\'s start, and in a creature\'s home at its death and at a birth', async () => {
   const w = world()
   await w.add()
   const at = [join(w.m.accounts, 'accounts.json.0123456789ab.tmp'), ...[1, 2, 3].map((n) => `${w.file(n)}.0123456789ab.tmp`)]
   const left = () => at.map((f) => existsSync(f))
   for (const f of at) writeFileSync(f, 'SENTINEL')
-  mkdirSync(`${w.file(2)}.000000000000.tmp`)
-  const its = join(w.homes.get(2)!, '.accounts.json.77.tmp') // the creature may be writing this one now
-  writeFileSync(its, '[]')
-  logged(t)
-  w.m.s.clearAccounts()
-  assert.deepEqual([left(), existsSync(its)], [[false, false, false, false], true])
+  sweep(w.m.accounts)
+  assert.deepEqual(left(), [false, true, true, true])
+  assert.equal(w.saved().length, 1)
   await w.m.s.handle({ do: 'creature-end', confirmName: 'Wren' })
+  assert.deepEqual(left(), [false, false, true, true])
   for (const f of at) writeFileSync(f, 'SENTINEL')
   writeFileSync(join(w.homes.get(1)!, '.accounts.json.77.tmp'), '[]')
   assert.equal((await w.m.s.handle({ do: 'creature-new', lifespanDays: null, mode: 'with' })).ok, true)
@@ -348,6 +358,34 @@ test('a creature that died no longer has it, and one born in its place is not gi
   assert.deepEqual((await w.list()).accounts[0]!.who, [])
 })
 
+test('a birth takes back all that was ever given to that place, also when its lives are counted from 1 again', async (t) => {
+  logged(t)
+  const w = world()
+  const id = await w.add()
+  await w.give(id, 1); await w.give(id, 2)
+  const keeper = w.m.e.keeperData
+  await w.m.s.handle({ do: 'creature-end', confirmName: 'Wren' })
+  const born = async () => {
+    rmSync(join(keeper, 'lives.json'), { force: true })
+    const r = await w.m.s.handle({ do: 'creature-new', lifespanDays: null, mode: 'with' })
+    assert.equal(r.ok, true, r.error)
+    await lastBirth
+  }
+  // a list that cannot be read or saved: nobody is born, as somebody could inherit
+  const file = join(w.m.accounts, 'accounts.json'), was = readFileSync(file, 'utf8')
+  rmSync(w.file(1), { force: true })
+  writeFileSync(file, 'SENTINEL{')
+  await born()
+  assert.equal(readBirth(keeper)?.state, 'failed'); plain(readBirth(keeper))
+  writeFileSync(file, was)
+  await born()
+  assert.equal(readBirth(keeper), null)
+  assert.equal(JSON.parse(readFileSync(join(keeper, 'lives.json'), 'utf8'))[0].lifeId, 1)
+  assert.deepEqual(w.saved()[0].given, [{ creature: 2, life: 1 }])
+  assert.deepEqual((await w.m.s.handle({ do: 'account-change', id, set: { secret: 'SENTINEL-new' } })).wrote, [{ creature: 2, do: 'accounts-add' }])
+  assert.deepEqual(w.read(1), [])
+})
+
 test('over the web: each creature\'s own log says that its file was written, and no secret is in an answer, a log or an address', async (t) => {
   const log = logged(t)
   const w = world()
@@ -374,15 +412,14 @@ test('over the web: each creature\'s own log says that its file was written, and
     assert.deepEqual((await call('GET', at)).body.accounts[0].others, [{ id: 1, name: 'Wren' }])
     w.write(2, 'SENTINEL')
     const no = await call('DELETE', `${at}/${id}`)
-    assert.deepEqual([no.status, no.body.who], [500, [{ id: 2, name: 'Moss' }]])
-    w.write(2, [])
-    assert.equal((await call('DELETE', `${at}/${id}`)).status, 200)
+    assert.deepEqual([no.status, no.body.who], [200, [{ id: 2, name: 'Moss' }]])
+    assert.match(no.body.note, /could be cleaned/)
     // by its own way only, and only here
     for (const p of ['/api/command', '/api/c/2/command']) assert.equal((await call('POST', p, { do: 'account-add', account: mail })).status, 400)
     assert.equal((await call('GET', '/api/c/2/shared-accounts')).status, 404)
     const of = (l: EventLog) => l.since(0, 1000).filter((e) => e.type === 'owner-command').map((e) => e.payload as any)
     assert.deepEqual(of(two), [1, 2].map(() => ({ do: 'accounts-add', ok: true, service: 'Mail', username: mail.username })))
-    assert.deepEqual(of(x.log).map((p) => [p.do, p.ok]), [['account-add', true], ['account-give', true], ['account-change', true], ['account-remove', false], ['account-remove', true]])
+    assert.deepEqual(of(x.log).map((p) => [p.do, p.ok]), [['account-add', true], ['account-give', true], ['account-change', true], ['account-remove', true]])
     plain([of(two), of(x.log), log()])
   } finally { await x.close(); two.close() }
 })

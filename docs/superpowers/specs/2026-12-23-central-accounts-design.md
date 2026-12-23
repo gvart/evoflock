@@ -25,13 +25,15 @@ Instagram) should be set up once and then given to one creature or several, and 
 - `(service, username)` is unique in the list. If a creature already has an account of that name that it made itself, giving
   is refused with a sentence, and nothing is overwritten.
 - **Whom an account was given to is written in the root-only list**, as the creature and its life, so a new life in the
-  same place never inherits it: set before its file is written, cleared after it was taken out. Only they get a changed
-  secret or name, and only they can hold up a change or a removal. A creature's own file never decides this: it can write
-  there what it likes.
-- What a creature really has is read from its file and shown beside it. An entry of that name which was not given from here
+  same place never inherits it: set before its file is written, cleared when it is taken back. At a birth all that was
+  given to that place is cleared, in whatever life; if that cannot be saved, the birth fails. Only they get a changed
+  secret or name, and only they can hold up a change. A creature's own file never decides this: it can write there what it
+  likes.
+- What a creature really has is read from its file and shown beside it. An entry of that name which is not from this list
   is said as such, never shown as a tick. If a file cannot be read as a list, the page says so and nothing is written over it.
-- Removing an account takes it from everyone it was given to first; if one cannot be written, the account stays and the page
-  names the creature.
+- **No creature can prevent that an account is taken back or removed.** If its file cannot be read or written, the account
+  is no longer given or in the list all the same, and the page names the creature and says to change the password at the
+  service. Removing takes it from everyone it was given to first.
 - Taking an account back does not make a creature forget a password: the page says so and advises changing it at the service.
 - A creature with the password can post in public with it, without asking. The page says this in one sentence above the
   boxes. No box is ticked by itself, not for a new account and not for a new creature.
