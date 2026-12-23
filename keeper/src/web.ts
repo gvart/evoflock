@@ -246,11 +246,11 @@ class Watch {
         else this.login = null
         break
       case 'decision': {
-        const d = String(p.decision ?? '')
-        if (d === 'cant-think' || /auth/i.test(`${d} ${String(p.reason ?? '')}`)) {
+        // the one decision that means a refused login; a reason is free text, such as words it heard
+        if (p.decision === 'cant-think') {
           const why = this.why?.text // the last end is what stopped it
           this.login = { kind: 'login', at: e.at, ...(why ? { text: `It cannot think: ${why}.`, local: `It cannot think: ${why}.` } : { text: 'It cannot think: a login or authentication failure.', local: 'It cannot think: its model turned it away.' }) }
-        } else if (d === 'awake') this.login = null
+        } else if (p.decision === 'awake') this.login = null
         break
       }
     }
@@ -656,7 +656,7 @@ function makeSite(o: SiteOptions) {
       const first = row(hasKind(db) ? "SELECT min(started_at) AS at FROM wakes WHERE COALESCE(kind, 'wake') = 'wake'" : 'SELECT min(started_at) AS at FROM wakes')
       const message = row(`SELECT direction, substr(text, 1, ${VOICE_CAP}) AS text, at, read_at AS readAt FROM messages ORDER BY id DESC LIMIT 1`) ?? null
       return {
-        local: obj(parseJson(state.mind ?? null)).via === 'relay', // what its last wake thought with
+        local: obj(parseJson(state.mind ?? null)).via === 'relay', // the mind its engine holds now
         day, goal, message, firstWakeAt: (first?.at as number | null | undefined) ?? null, goals: goalsWithSteps(db, TODAY_PROJECTS),
         mood: row('SELECT at, label, intensity, note, valence, arousal FROM mood ORDER BY at DESC, id DESC LIMIT 1') ?? null,
         wake: row('SELECT id, reason, started_at AS startedAt, ended_at AS endedAt, status, cost_usd AS costUsd, note FROM wakes ORDER BY id DESC LIMIT 1') ?? null,

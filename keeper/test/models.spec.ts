@@ -696,3 +696,49 @@ test('Test pressed on the keyboard keeps the focus at its model', async ({ page 
     await expect(page.getByRole('button', { name: 'Edit Home server' })).toBeFocused()
   } finally { await x.close(); await s.close() }
 })
+
+test('a list that comes late does not draw over the steps of adding one', async ({ page }) => {
+  const x = await modelsWorld({ alive: false, login: false }), s = await modelServer(good)
+  const errors = errorsOf(page)
+  try {
+    let end = () => {}
+    const held = new Promise<void>((r) => { end = r })
+    await open(page, x.w)
+    await page.click('#nu-start'); await page.click('#nu-next'); await page.click('#nu-next')
+    await expect(button(page, 'Add a new one')).toBeVisible()
+    // the choices are read again while they are shown
+    await page.route('**/api/models', async (r) => { await held; await r.continue() }, { times: 1 })
+    await page.click('#nu-back'); await page.click('#nu-next')
+    await button(page, 'Add a new one').click()
+    await expect(page.locator('#nu-minds .mo-step')).toBeVisible()
+    end()
+    await wait(600)
+    await expect(page.locator('#nu-minds .mo-step')).toBeVisible()
+    await expect(page.locator('#nu-minds .opts[aria-label="Which mind?"]')).toHaveCount(0)
+    // and left again, the choices and the buttons are back
+    await button(page, 'Cancel').click()
+    await expect(page.locator('#nu-minds .opts[aria-label="Which mind?"]')).toBeVisible()
+    await expect(page.locator('#nu-nav')).toBeVisible()
+    expect(errors).toEqual([])
+  } finally { await x.close(); await s.close() }
+})
+
+test('a choice that can no longer be had gives the focus to the next one that can', async ({ page }) => {
+  const w = await makeWorld({ settings: true })
+  try {
+    await society(page, { creatures: two(), hosts: [HOST] })
+    let end = () => {}, now: object = HOME
+    const ended = new Promise<void>((r) => { end = r })
+    await page.route('**/api/models', (r) => r.fulfill({ json: { models: [CLAUDE, now] } }))
+    await page.route('**/api/models/m1/test', async (r) => { await ended; now = { ...HOME, test: { at: Date.now(), answered: false, tools: false, error: 'the server is off' } }; await r.fulfill({ json: now }) })
+    await open(page, w, 'c/2/settings/models')
+    await page.getByRole('button', { name: 'Test Home server' }).click()
+    await go(page, '#/nursery')
+    await page.click('#nu-start'); await page.click('#nu-next'); await page.click('#nu-next')
+    const minds = page.locator('#nu-minds'), home = minds.getByRole('radio', { name: /^Home server/ })
+    await home.focus()
+    end()
+    await expect(home).toBeDisabled()
+    await expect(minds.getByRole('radio', { name: /^Claude/ })).toBeFocused()
+  } finally { await w.close() }
+})

@@ -380,9 +380,13 @@ export function mindPicker(root, { onChange = () => {}, onAdding = () => {}, pla
     // drawn anew, the focus stays where it was
     const was = root.contains(document.activeElement) ? document.activeElement : null
     root.replaceChildren(...kids)
-    if (was) [...root.querySelectorAll('input:enabled, select, button, a')].find((e) => e.tagName === was.tagName && e.value === was.value && e.textContent === was.textContent)?.focus()
+    if (!was) return
+    const can = [...root.querySelectorAll('input:enabled, select, button, a')].filter((e) => e.offsetParent)
+    // a choice that can no longer be had passes it to the one that is chosen, or the first
+    ;(can.find((e) => e.tagName === was.tagName && e.value === was.value && e.textContent === was.textContent) ?? can.find((e) => e.checked) ?? can[0])?.focus()
   }
   function add() {
+    p.turn++; p.loading = Promise.resolve() // a list still on its way must not draw over the steps
     onAdding(true)
     const back = async (m) => {
       if (m) p.id = m.id

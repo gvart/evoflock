@@ -1300,5 +1300,10 @@ test('a wake that failed tells why in our own words, never what the machine said
     assert.equal(await alert(), 'It cannot think: its model turned it away.')
     mind('claude')
     assert.equal(await alert(), 'It cannot think: a login or authentication failure.')
+    // it thinks again, called by words that only look like it: that is no login failure
+    w.log.append({ at: w.now.t, wakeId: null, source: 'creature', type: 'decision', payload: { decision: 'awake', reason: 'your ears heard: "who is the author of this book?"' } })
+    assert.equal(await alert(), undefined)
+    w.log.append({ at: w.now.t, wakeId: null, source: 'creature', type: 'decision', payload: { decision: 'waiting', reason: 'your ears heard: "the author": quota' } })
+    assert.equal(await alert(), undefined)
   } finally { await w.close() }
 })
