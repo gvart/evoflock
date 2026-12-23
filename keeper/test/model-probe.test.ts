@@ -9,7 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { endUser, freshDir, probe } from '../src/model-probe.ts'
 import { readModels, tempToken } from '../src/models.ts'
 import { PAID } from '../src/relay.ts'
-import { tillWorld } from './fixtures/till.ts'
+import { tillWorld, until } from './fixtures/till.ts'
 import { call, fakePi, good, probeWorld, wordIn } from './fixtures/probe.ts'
 
 const KEY = 'sk-local-SENTINEL-key-9876'
@@ -62,6 +62,28 @@ for (const [kind, bin, skip] of [['stand-in', fake, false], ['real program', () 
     assert.doesNotMatch(r.text + w.lines.join(), /SENTINEL|data policy/)
     w.save({}, { provider: 'local', baseUrl: `${w.fake.url}/v1` })
     assert.match((await test())!, /check its id and the address/)
+  })
+
+  test(`${kind}: leaves as soon as it has the last piece, and the log does not call that broken off`, { skip }, async (t) => {
+    const w = await tillWorld(t, [])
+    const piece = (v: object | string) => `data: ${typeof v === 'string' ? v : JSON.stringify(v)}\n\n`
+    const s = createServer((req, res) => {
+      if (req.method === 'HEAD') return res.end()
+      req.resume().on('end', () => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' })
+        res.write(piece({ choices: [{ index: 0, delta: { content: 'Hi' } }] }) + piece({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }))
+        setTimeout(() => res.write(piece({ choices: [], usage: { prompt_tokens: 1000, completion_tokens: 100, total_tokens: 1100 } })), 100)
+        setTimeout(() => res.write(piece('[DONE]')), 200)
+        setTimeout(() => res.end(), 500)
+      })
+    })
+    await new Promise<void>((r) => s.listen(0, '127.0.0.1', r))
+    t.after(() => { s.closeAllConnections(); s.close() })
+    w.save({}, { provider: 'local', baseUrl: `http://127.0.0.1:${(s.address() as AddressInfo).port}/v1` })
+    assert.equal((await probe(readModels(w.dir)[0]!, { bin: bin(), relayUrl: `http://127.0.0.1:${w.relay.port}/v1`, token: tempToken(w.dir, 'm1').token, timeoutMs: 30_000 })).answered, true)
+    const said = () => w.lines.filter((l) => /^test: .* in \d+ ms/.test(l) && !l.includes(' 404 '))
+    await until(() => said().length > 0)
+    assert.match(said().join(), /^test: 200 in \d+ ms$/)
   })
 
   test(`${kind}: writes the tool call as text: tools is false`, { skip }, async (t) => {
