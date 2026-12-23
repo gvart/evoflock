@@ -26,8 +26,9 @@ const unescape = (s: string) =>
       const code = dec ? Number(dec) : parseInt(hex, 16);
       return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : all;
     }
-    const accented = /^([a-z])(grave|acute|circ|tilde|uml|ring|cedil|caron)$/i.exec(name);
-    return NAMED[name] ?? (accented ? (accented[1] + ACCENTS[accented[2]]).normalize("NFC") : all);
+    const accented = /^([A-Za-z])(grave|acute|circ|tilde|uml|ring|cedil|caron)$/.exec(name);
+    if (Object.hasOwn(NAMED, name)) return NAMED[name];
+    return accented ? (accented[1] + ACCENTS[accented[2]]).normalize("NFC") : all;
   });
 
 // where the tag that starts at `from` ends; a > inside quotes does not end it

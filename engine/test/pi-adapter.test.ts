@@ -341,7 +341,9 @@ test("a waiting message and the near-the-end notice reach the model after a tool
   fs.writeFileSync(wakeEndFile, JSON.stringify({ wakeId: 3, endsAt: Date.now() + 3 * 60_000, why: null, zone: "UTC" }));
   fs.writeFileSync(path.join(dir, WAKE_INBOX_FILE), JSON.stringify([{ id: 1, text: "Good morning!" }]));
   const { run, posts } = await live(t, [{ tool: { name: "bash", args: { command: "echo hi" } } }, { tool: { name: "bash", args: { command: "echo hi" } } }, { text: "ok" }], { wakeEndFile });
-  assert.equal(end(await run()).reason, "done");
+  const events = await run();
+  assert.equal(end(events).reason, "done");
+  assert.match(of(events, "tool_result")[0].output, /^hi\n+A message from/, "the journal shows it as part of the result");
   assert.doesNotMatch(JSON.stringify(posts()[0].body), /Good morning|of this wake/);
   const after = JSON.stringify(posts()[1].body.messages.at(-1));
   assert.match(after, /A message from the person who made you: Good morning!/);

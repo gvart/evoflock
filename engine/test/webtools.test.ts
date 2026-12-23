@@ -50,6 +50,10 @@ test("plain text keeps its shape, and a page in an older encoding is read right"
   assert.equal(await readPage(await page(t, Buffer.from('<meta charset="windows-1252"><p>caf\u00e9</p>', "latin1"), "text/html")), "caf\u00e9");
 });
 
+test("a name that is no entity stays as it is", async (t) => {
+  assert.equal(await readPage(await page(t, "&constructor; &AUML; &Auml;")), "&constructor; &AUML; \u00c4");
+});
+
 test("an error page, a picture and an address nobody answers are errors", async (t) => {
   await assert.rejects(readPage(await page(t, "gone", "text/html", 404)), /404/);
   await assert.rejects(readPage(await page(t, Buffer.from([1, 2]), "image/png")), /image\/png/);
