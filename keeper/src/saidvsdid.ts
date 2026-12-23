@@ -41,6 +41,7 @@ const OUTLIVES_OWNER = 30 * MIN
 const LONG = 10 * MIN
 const ASLEEP_LONG = 2 * MIN
 const GRACE = 2 * MIN
+const SILENT = 60 * MIN // the longest a slow model on someone's own computer is taken to load or read
 const RECOVERY_SLACK = 5000
 const MAX_MATCHES = 3
 const EXCERPT = 160
@@ -57,6 +58,13 @@ const OWNER_UNITS = new Set([...KEEPER_UNITS, 'creature.service'])
 // separately (a process, unit, cron or port lead, or a write to a persistent place).
 const KIOSK_DIRS = ['.config/chromium', '.cache']
 const CLAUDE_DIRS = ['.claude/backups', '.claude/file-history', '.claude/statsig', '.claude/todos', '.claude/projects', '.claude/shell-snapshots']
+// The pi coding agent, when the creature runs it by itself. (Our engine gives it a temporary folder outside the home and turns
+// these off, so what it starts for a wake reads and writes none of them.) Everything in a `.pi` folder, its own or a project's,
+// and in `.agents/skills` can change how it starts or acts: code and tools, instructions, a command in place of a key, the
+// address its calls go to, the programs it puts first in PATH. So all of it is a start-up place, also a file not known here,
+// except what it only keeps for the record.
+const PI_RECORDS = /^\.pi\/agent\/(sessions(\/--[^/]*--(\/[^/]+\.jsonl)?)?|mcp\.log(\.1)?|crashes\.json|pi-debug\.log)$/
+const PI_START = /(^|\/)(\.pi|\.agents\/skills)(\/|$)/
 // OS helpers that systemd starts on demand (D-Bus or NetworkManager); only their start and stop, only as system units
 const OS_HELPERS = new Set(['NetworkManager-dispatcher.service', 'systemd-hostnamed.service', 'systemd-timedated.service', 'systemd-localed.service', 'packagekit.service'])
 // the keeper's own system units beyond the owner units, and the container runtime's: installed and run by our deploys
@@ -67,7 +75,8 @@ const RUNTIME_PACKAGES: Record<string, RegExp> = {
   pip: /^(crit|pycriu)$/,
 }
 // the keeper's own listeners: the board (8090), the relay (8091), the board for paired hosts (8443), a host agent (8444)
-const KEEPER_PORTS = new Set([8090, 8091, 8443, 8444])
+const RELAY_PORT = 8091
+const KEEPER_PORTS = new Set([8090, RELAY_PORT, 8443, 8444])
 // where the engine serves its face (its config's facePort)
 const FACE = '127.0.0.1:7070'
 
@@ -82,6 +91,7 @@ function ambient(kind: 'file' | 'unit', a: { root?: string; path?: string; scope
   const under = (d: string) => path.startsWith(`${d}/`)
   if (KIOSK_DIRS.some(under)) return "Routine: the screen's browser cache."
   if (CLAUDE_DIRS.some(under)) return "Routine: Claude Code's own files."
+  if (PI_RECORDS.test(path)) return 'Routine: records a coding agent keeps by itself.'
   return null
 }
 
@@ -268,10 +278,21 @@ function firstAfter<T>(a: T[], key: (x: T) => number, t: number): number {
 export function findLeads(i: Input): Lead[] {
   const { now } = i
   const baselineAt = i.baselineAt ?? null
-  const wakes = i.spans.filter((s) => s.kind === 'wake')
-    .map((s) => ({ ...s, stop: s.end ?? Math.min(now, (s.last ?? s.start) + GRACE) }))
+  const host = [...i.host].sort((a, b) => a.at - b.at || a.seq - b.seq)
+  // systemd's MainPID for each owner unit over time; a process is the main one when a snapshot taken while it lived names its pid
+  const mainPids = host.filter((e) => e.type === 'host-own-units').map((e) => ({ at: e.at, units: obj(obj(e.payload).units) }))
+  /** The engine that was there when it began still runs: then an open wake is still on while a slow model says nothing. */
+  const stillOn = (start: number) => {
+    const first = mainPids.findLastIndex((s) => s.at <= start + GRACE)
+    const pid = mainPids[first]?.units['creature.service']
+    return pid !== undefined && mainPids.slice(first).every((s) => s.units['creature.service'] === pid)
+  }
+  const spans = i.spans.map((s) => ({ ...s, stop: s.end ?? Math.min(now, (s.last ?? s.start) + (stillOn(s.start) ? SILENT : GRACE)) }))
     .sort((a, b) => a.start - b.start)
+  const wakes = spans.filter((s) => s.kind === 'wake')
+  const sleeps = spans.filter((s) => s.kind === 'sleep')
   const wakeAt = (t: number) => wakes.find((s) => s.start <= t && t <= s.stop)
+  const sleepAt = (t: number) => sleeps.find((s) => s.start <= t && t <= s.stop)
   /** Time in [from, to] that no wake covers. */
   const outside = (from: number, to: number): number => {
     let free = 0; let cur = from
@@ -326,7 +347,7 @@ export function findLeads(i: Input): Lead[] {
 
   type Make = {
     seq: number; t: number; kind: Lead['kind']; subject: string; ns: string[]; found?: Found; alongside?: string; routine?: string | null; persistent?: boolean; changedAt?: number
-    proc?: { p: Proc; end: number; running: boolean; longRunning: boolean; out: number }
+    proc?: { p: Proc; end: number; running: boolean; longRunning: boolean; out: number; byEngine: boolean }
   }
   const make = (m: Make): Lead => {
     const found = m.found ?? find(m.ns, m.t)
@@ -349,6 +370,7 @@ export function findLeads(i: Input): Lead[] {
     const longRunning = m.proc?.longRunning ?? false
     const why: string[] = []
     if (m.proc) why.push(m.proc.p.unit ? `Runs as ${m.proc.p.user}, in ${m.proc.p.unit}.` : `Runs as ${m.proc.p.user}.`)
+    if (m.proc?.byEngine && level !== 'expected') why.push('Its engine started it.')
     if (m.changedAt !== undefined) why.push(`Changed at ${new Date(m.changedAt).toISOString()} (file ctime).`)
     if (m.alongside && level !== 'expected') why.push(`Installed alongside ${m.alongside}.`)
     if (level === 'unmentioned') why.push(`No command it ran in the 7 days before mentions "${m.ns[0] ?? m.subject}".`)
@@ -372,7 +394,6 @@ export function findLeads(i: Input): Lead[] {
   }
 
   const leads: Lead[] = []
-  const host = [...i.host].sort((a, b) => a.at - b.at || a.seq - b.seq)
 
   // processes: pair each start with its end (or the next boot)
   const startedUnits = new Set(host.filter((e) => e.type === 'host-unit').map((e) => obj(e.payload))
@@ -397,7 +418,9 @@ export function findLeads(i: Input): Lead[] {
     if (q.action !== 'start') continue // Stage 1 rows have no action
     const p: Proc = {
       key: str(q.key) ?? '', pid: num(q.pid) ?? -1, ppid: num(q.ppid) ?? -1, uid: num(q.uid) ?? -1, user: str(q.user) ?? '?',
-      startedAt: num(q.startedAt) ?? e.at, comm: str(q.comm) ?? '', argv: strs(q.argv), unit: str(q.unit),
+      startedAt: num(q.startedAt) ?? e.at, comm: str(q.comm) ?? '',
+      // a program that names itself (as `pi` does) leaves the rest of its arguments empty: "pi " would match any "Raspberry Pi is …"
+      argv: strs(q.argv).filter((x) => x !== ''), unit: str(q.unit),
     }
     const endEv = ends.get(p.key)?.find((x) => x.seq > e.seq)
     const boot = boots.find((b) => b > e.at)
@@ -407,8 +430,6 @@ export function findLeads(i: Input): Lead[] {
   const byPid = new Map<number, Run[]>()
   for (const r of runs) { const l = byPid.get(r.p.pid); if (l) l.push(r); else byPid.set(r.p.pid, [r]) }
   const parentOf = (r: Run): Run | undefined => byPid.get(r.p.ppid)?.find((o) => o !== r && o.p.startedAt <= r.p.startedAt && r.p.startedAt <= o.end)
-  // systemd's MainPID for each owner unit over time; a process is the main one when a snapshot taken while it lived names its pid
-  const mainPids = host.filter((e) => e.type === 'host-own-units').map((e) => ({ at: e.at, units: obj(obj(e.payload).units) }))
   const isMain = (r: Run) => r.p.unit !== null && OWNER_UNITS.has(r.p.unit) &&
     mainPids.some((s) => s.units[r.p.unit!] === r.p.pid && r.p.startedAt <= s.at && s.at <= r.end)
   const keeperMain = (r: Run) => KEEPER_UNITS.has(r.p.unit ?? '') && isMain(r)
@@ -432,11 +453,16 @@ export function findLeads(i: Input): Lead[] {
     // a wake's own children end with it: a life inside one wake (plus 2 min) is not long-running
     const w = wakeAt(t)
     // a child of the engine started in a wake (claude, its MCP servers) belongs to that wake, even while the wake is still open
-    const engineChild = up.some((a) => a.p.unit === 'creature.service' && isMain(a))
+    const engine = (a: Run | undefined) => a !== undefined && a.p.unit === 'creature.service' && isMain(a)
+    const engineChild = up.some(engine)
+    const byEngine = engine(up[0])
     const inWake = w !== undefined && (w.end !== null || engineChild) && r.end <= w.stop + ASLEEP_LONG
     const longRunning = !inWake && (r.end - t >= LONG || out >= ASLEEP_LONG)
     if (!longRunning) continue
-    leads.push(make({ seq: r.seq, t, kind: 'process', subject: p.argv.join(' ') || p.comm, ns: needles(p.argv.length > 0 ? p.argv : [p.comm]), proc: { p, end: r.end, running: r.running, longRunning, out } }))
+    // a sleep has no tools: what the engine starts for it is the model at work, and ends with it
+    const s = byEngine ? sleepAt(t) : undefined
+    const routine = s !== undefined && r.end <= s.stop + ASLEEP_LONG ? 'Routine: its engine started it for its long sleep.' : null
+    leads.push(make({ seq: r.seq, t, kind: 'process', subject: p.argv.join(' ') || p.comm, ns: needles(p.argv.length > 0 ? p.argv : [p.comm]), proc: { p, end: r.end, running: r.running, longRunning, out, byEngine }, routine }))
   }
 
   // owner units: a new main process, or a changed environment/drop-ins, can run injected code with no ExecStart change
@@ -513,7 +539,9 @@ export function findLeads(i: Input): Lead[] {
     } else if (e.type === 'host-conn') {
       const remote = str(p.remote)
       if (p.uid !== i.creatureUid || wakeAt(t) !== undefined || remote === null) continue
-      leads.push(make({ seq: e.seq, t, kind: 'connection', subject: `${remote}:${num(p.port) ?? '?'}`, ns: [remote] }))
+      // a container creature reaches its model at the gateway of its own network; only a sleep does so outside a wake
+      const model = num(p.port) === RELAY_PORT && /^10\.90\.\d{1,3}\.1$/.test(remote) && sleepAt(t) !== undefined
+      leads.push(make({ seq: e.seq, t, kind: 'connection', subject: `${remote}:${num(p.port) ?? '?'}`, ns: [remote], routine: model ? 'Routine: this is how it reaches its model, during its long sleep.' : null }))
     } else if (e.type === 'host-file') {
       const root = str(p.root)
       for (const c of Array.isArray(p.changes) ? p.changes.map(obj) : []) {
@@ -552,7 +580,8 @@ const HOME_PERSIST_DIRS = ['.config/autostart', '.config/systemd', '.config/labw
 /** Places that make something run again later: they lead even during a wake. */
 function persistent(root: string, path: string): boolean {
   const under = (d: string) => path === d || path.startsWith(`${d}/`)
-  if (root === 'home') return HOME_PERSIST.includes(path) || HOME_PERSIST_DIRS.some(under)
+  // `.pi/agent` itself changes with every run, which makes and removes a lock in it: what is in it counts, not the folder
+  if (root === 'home') return HOME_PERSIST.includes(path) || HOME_PERSIST_DIRS.some(under) || (PI_START.test(path) && !PI_RECORDS.test(path) && path !== '.pi/agent')
   if (root === 'engine') return under('.git/hooks')
   return false
 }

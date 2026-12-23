@@ -3,6 +3,7 @@ import fs from "node:fs";
 import type { Socket } from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { EndReason, ModelAdapter, ModelEvent, WakeRequest } from "./types.ts";
 
 const KILL_AFTER_MS = 10_000;
@@ -13,11 +14,23 @@ const WEBTOOLS = path.join(import.meta.dirname, "..", "webtools.ts");
 
 const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === "object" && !Array.isArray(v);
 
+// Pi takes a path as the model wrote it, from the working folder, the home (~) or as file://. Claude Code
+// names the whole path, and so does this.
+function wholePath(p: unknown, cwd: string): unknown {
+  if (typeof p !== "string") return p;
+  try {
+    return p.startsWith("file://") ? fileURLToPath(p) : path.resolve(cwd, p.replace(/^~(?=\/|$)/, () => os.homedir()));
+  } catch {
+    return p; // no path at all: the call fails too
+  }
+}
+
 // the built-in tools take Claude Code's names and inputs, so a wake reads the same whatever it thinks with
-function toolCall(name: string, args: unknown): { name: string; input: unknown } {
+function toolCall(name: string, args: unknown, cwd: string): { name: string; input: unknown } {
   if (!isObj(args)) return { name, input: args };
   if (name === "bash") return { name: "Bash", input: args };
-  const { path: file_path, ...rest } = args;
+  const { path: written, ...rest } = args;
+  const file_path = wholePath(written, cwd);
   if (name === "read") return { name: "Read", input: { file_path, ...rest } };
   if (name === "write") return { name: "Write", input: { file_path, ...rest } };
   if (name === "edit") {
@@ -42,7 +55,7 @@ const REPEATS = new Set([
   "turn_start", "turn_end", "agent_start", "agent_end", "agent_settled",
 ]);
 
-export function translatePi(ev: Record<string, unknown>): ModelEvent[] {
+export function translatePi(ev: Record<string, unknown>, cwd: string): ModelEvent[] {
   if (REPEATS.has(String(ev.type))) return [];
   if (ev.type === "tool_execution_end") {
     const output = resultText(isObj(ev.result) ? ev.result.content : null);
@@ -61,7 +74,7 @@ export function translatePi(ev: Record<string, unknown>): ModelEvent[] {
   return m.content.filter(isObj).map((b): ModelEvent => {
     if (b.type === "text") return { type: "text", text: String(b.text ?? "") };
     if (b.type === "thinking") return { type: "thinking", text: String(b.thinking ?? "") };
-    if (b.type === "toolCall") return { type: "tool_call", id: String(b.id), ...toolCall(String(b.name), b.arguments) };
+    if (b.type === "toolCall") return { type: "tool_call", id: String(b.id), ...toolCall(String(b.name), b.arguments, cwd) };
     return { type: "other", raw: b };
   });
 }
@@ -240,7 +253,7 @@ export function piAdapter(opts: {
           if (ev.type === "message_start") last = null;
           else if (ev.type === "message_end") last = ev.message;
         }
-        yield* translatePi(ev);
+        yield* translatePi(ev, req.cwd);
         if (ev.type === "agent_settled") {
           // nothing more comes; it exits by itself, unless something holds it
           settleTimer = setTimeout(stop, KILL_AFTER_MS);

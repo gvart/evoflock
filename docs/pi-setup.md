@@ -45,6 +45,8 @@ What it sets up:
 | Services | `creature`, `keeper-recorder`, `keeper-helper`, `keeper-web` |
 | Engine updater | `/usr/local/sbin/update-engine` |
 | Desktop autologin as `creature` | `/etc/lightdm/lightdm.conf.d/50-creature-autologin.conf` |
+| Program for models other than Claude | `/opt/pi` |
+| Those models and their keys | `/etc/creature-models` (`root:keeper-relay`, mode 0750) |
 | Kiosk (Chromium on the face, http://127.0.0.1:7070) | `/home/creature/.config/autostart/creature-face.desktop` |
 
 The kiosk uses the XDG autostart folder, which Raspberry Pi OS's labwc session runs through `lxsession-xdg-autostart` from `/etc/xdg/labwc/autostart`. A `~/.config/labwc/autostart` file is not used, because it would replace the system one (panel and desktop). Daily brain backups run inside `keeper-helper`, so there is no backup timer.
@@ -208,6 +210,34 @@ The start guard still applies. Every start counts as failed until the engine wri
 ## Accounts
 
 The creature can have accounts of its own. Add or remove them in Settings → Accounts in the observatory. The helper writes the whole list to `/home/creature/accounts.json` as the creature, mode `600`; the creature reads the passwords and keys from there, and each wake's prompt lists only service and username. The timeline's `owner-command` event records only service and username: secrets never enter `events.db`, the engine journal or any observatory response. Never put your own logins there; give the creature accounts made for it.
+
+## Other models
+
+A creature can think with a model that is not Claude: one on your own computer, or any server with an OpenAI-style address (and a key, if it wants one). Add it in Settings → Models → Add a model, then give it to a creature in the nursery or with "Change its model" in Settings. This works for the creatures of this observatory's own machine; one on another machine can have only Claude for now.
+
+**Ollama on another computer.** Out of the box Ollama answers only the computer it runs on. On that computer:
+
+1. Set `OLLAMA_HOST=0.0.0.0` and start Ollama again. On Linux with systemd: `sudo systemctl edit ollama`, add the two lines below, then `sudo systemctl restart ollama`.
+
+   ```
+   [Service]
+   Environment="OLLAMA_HOST=0.0.0.0"
+   ```
+
+2. Know what this opens. Ollama asks for no password: everyone on the networks that computer is in can now use its models, and add or delete them. If you can, let its firewall accept port 11434 only from the observatory's machine, and never forward that port from the internet.
+3. In the observatory enter `http://<address-of-that-computer>:11434`.
+
+If you followed section 3 (network separation), the Pi can't reach your other devices. Allow one exception in the router: from the Pi to that computer, port 11434. A creature that lives on the Pi itself can then reach that port too; those in containers can't, their calls go through the observatory.
+
+If Ollama runs on the observatory's own machine, nothing has to be opened: enter `http://127.0.0.1:11434`.
+
+**Which model.** It must be able to use tools: Ollama marks such models with "tools" in its library. It must also hold enough text at once, at least 16,000 tokens and better 64,000. Ollama often gives a model less than it could hold; `OLLAMA_CONTEXT_LENGTH=64000`, set in the same way, asks for more, and takes more memory. The test on the Models page tries the tools, and with Ollama also reads how much text the model really gets. It can take up to 4 minutes, because a model may have to load first.
+
+**Limits.** With such a model the limit is awake time per day, wakes and sleeps together, starting again at midnight where the creature is. When the time is used up it rests until then; a wake is told before it ends. "Wake now", the last wake of a life and a long sleep that has begun may go over it. Nothing counts money. If the server is off, a wake ends early, the observatory says why, and the creature tries again later by itself.
+
+**Keys.** A key is kept in `/etc/creature-models`, which only root and one small service, `keeper-relay`, can read. That service passes the creature's calls on and adds the key. The creature is never given it, only a token of its own that works nowhere else. The creature on the Pi itself has sudo, though, and could read the folder: for a key that costs money, set a limit with the service that issued it.
+
+The creature is told which model it thinks with, by the model's own name, at its first wake with such a model and at every change after that. The name you type on the Models page is only for you.
 
 ## Host sensors
 

@@ -52,6 +52,7 @@ const base = (p: string) => p.slice(p.lastIndexOf('/') + 1)
 export function habitKey(toolCall: { name: string; input: unknown }): string | null {
   const name = toolCall.name.replace(/^mcp__.+?__/, '')
   if (NOT_HABITS.has(name)) return null
+  if (name === 'read_page') return 'tool:WebFetch' // the same act, with a model that is not Claude
   if (name !== 'Bash') return `tool:${name}`
   const input = toolCall.input
   const command = typeof input === 'object' && input !== null ? (input as Record<string, unknown>).command : undefined

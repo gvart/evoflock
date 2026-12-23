@@ -8,7 +8,7 @@ const toolName = (p) => String(p.name ?? '?').replace(/^mcp__[^_]+__/, '')
 const RUN = new Set(['Bash'])
 const READ = new Set(['Read', 'Glob', 'Grep', 'LS'])
 const CHANGE = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
-const WEB = new Set(['WebSearch', 'WebFetch'])
+const WEB = new Set(['WebSearch', 'WebFetch', 'read_page'])
 
 /** A title that only names the wake by number and time says nothing. */
 export const emptyTitle = (t) => !t || /^wake\s*#?\d+\b/i.test(t.trim())
@@ -67,7 +67,7 @@ export function lineFor(e) {
         case 'Grep': return `Searched for “${s(i.pattern, 80)}”`
         case 'Bash': return `Ran ${s(home(i.command), 100)}`
         case 'WebSearch': return `Looked up “${s(i.query, 100)}”`
-        case 'WebFetch': return `Opened ${s(i.url, 100)}`
+        case 'WebFetch': case 'read_page': return `Opened ${s(i.url, 100)}`
         case 'say': return s(i.text, 600)
         case 'remember': return `Remembered: ${s(i.text)}`
         case 'forget': return 'Let go of a memory'

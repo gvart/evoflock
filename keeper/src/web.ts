@@ -954,7 +954,7 @@ function makeSite(o: SiteOptions) {
           if (goal && !goals.includes(goal)) goals.push(goal.slice(0, VOICE_CAP))
           const file = FILE_TOOLS.has(c.name) ? str(c.input.file_path) ?? str(c.input.notebook_path) : null
           if (file && !files.includes(file)) files.push(file)
-          if (c.name === 'WebSearch' || c.name === 'WebFetch') web++
+          if (['WebSearch', 'WebFetch', 'read_page'].includes(c.name)) web++
           const t = c.name === 'say' ? str(c.input.text) : null
           if (t) said.push(t.slice(0, VOICE_CAP))
         }

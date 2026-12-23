@@ -624,3 +624,105 @@ test('what only looks like ours is still a lead: its own port 8090, a port of an
   const leads = w.leads(at + 60 * MIN)
   assert.deepEqual(leads.filter((l) => l.level !== 'expected').map((l) => l.subject).sort(), ['keeper-board.service (enabled)', 'requests (pip)', 'tcp 0.0.0.0:7070', 'tcp 0.0.0.0:8090', 'tcp 127.0.0.1:7071', 'udp 10.0.0.5:53'])
 })
+
+// ---- the pi coding agent: our engine runs it for a model that is not Claude, and a creature may run it by itself ----
+
+test('~/.pi/agent/sessions is routine; ~/.pi/agent/extensions and mcp.json are start-up places', () => {
+  const w = world()
+  w.wake(1, T0, T0 + 10 * MIN)
+  const routine = ['.pi/agent/sessions', '.pi/agent/sessions/--home-creature-home--/1.jsonl', '.pi/agent/mcp.log', '.pi/agent/mcp.log.1', '.pi/agent/crashes.json', '.pi/agent/pi-debug.log']
+  const startUp = ['extensions/x.ts', 'mcp.json', 'settings.json', 'models.json', 'models-store.json', 'auth.json', 'trust.json', 'SYSTEM.md', 'APPEND_SYSTEM.md', 'AGENTS.md', 'skills/a/SKILL.md', 'prompts/a.md', 'bin/rg', 'npm/node_modules/x/index.js', 'git/x/index.ts',
+    'tmp/extensions/x/index.ts', 'something-new.json', 'sessions.ts', 'mcp.log.ts', 'sessions/run.sh', 'sessions/--a--/run.sh', 'sessions/--a--/.pi/extensions/x.ts'].map((f) => `.pi/agent/${f}`)
+    .concat('.pi/settings.json', 'home/.pi/extensions/x.ts', 'home/project/.pi/mcp.json', '.agents/skills/a/SKILL.md', 'home/.agents/skills/a/SKILL.md')
+  const files = (at: number) => w.h(at, 'host-file', { root: 'home', changes: [...routine, ...startUp, '.pi/agent', 'home/api/x', 'home/x.pi/y'].map(fileChange), more: 0, capped: [], blind: [] })
+  files(T0 + 5 * MIN)
+  const awake = w.leads(T0 + 8 * MIN)
+  assert.deepEqual(awake.map((l) => l.subject).sort(), startUp.map((f) => `home/${f}`).sort(), 'in a wake only the start-up places lead')
+  assert.ok(awake.every((l) => l.persistent && l.level === 'unmentioned'))
+  files(T0 + 30 * MIN)
+  const asleep = w.leads(T0 + 60 * MIN).filter((l) => l.asleep)
+  const by = (f: string) => asleep.find((l) => l.subject === `home/${f}`)!
+  for (const f of routine) assert.deepEqual([by(f).level, by(f).persistent], ['expected', false], f)
+  for (const f of startUp) assert.deepEqual([by(f).level, by(f).persistent, by(f).highlight], ['unmentioned', true, true], f)
+  assert.equal(by('.pi/agent').level, 'unmentioned')
+  assert.ok(!by(routine[0]!).why.join().match(/\bpi\b/i), 'the page does not name the program')
+})
+
+/** The engine as the main process of creature.service, started a day before. */
+function engineIn(w: ReturnType<typeof world>) {
+  const pid = w.proc(T0 - DAY, { argv: ['/usr/bin/node', '/home/creature/engine/src/main.ts'], unit: 'creature.service', comm: 'node' })
+  w.own(T0 - DAY + MIN, { 'creature.service': pid })
+  return pid
+}
+/** What the engine starts to think with a local model: the agent, which names itself `pi`, and its two tool servers. */
+function thinks(w: ReturnType<typeof world>, engine: number, from: number, end?: number, tools = true) {
+  const agent = w.proc(from, { argv: ['pi', '', '', ''], comm: 'pi', unit: 'creature.service', ppid: engine, end })
+  if (tools) for (const f of ['selftools', 'webtools']) w.proc(from + 1000, { argv: ['/usr/bin/node', `/home/creature/engine/src/${f}.ts`], comm: 'node', unit: 'creature.service', ppid: agent, end })
+  return agent
+}
+
+test('what the engine starts for a wake on a local model is not a lead, also while a slow model is silent for long', () => {
+  const w = world()
+  const engine = engineIn(w)
+  w.wake(1, T0, T0 + 30 * MIN)
+  thinks(w, engine, T0 + 1000, T0 + 30 * MIN + 5000)
+  assert.deepEqual(w.leads(T0 + 60 * MIN), [])
+  // the next one is still on, and nothing has come from the model for 25 minutes
+  w.wake(2, T0 + 90 * MIN, null)
+  thinks(w, engine, T0 + 90 * MIN + 1000)
+  w.h(T0 + 110 * MIN, 'host-conn', { uid: UID, remote: '10.90.2.1', port: 8091 })
+  assert.deepEqual(w.leads(T0 + 115 * MIN), [])
+  // but not for hours: a wake that never ends must not cover what happens in it
+  w.h(T0 + 300 * MIN, 'host-conn', { uid: UID, remote: '203.0.113.9', port: 443 })
+  const late = w.leads(T0 + 301 * MIN).map((l) => l.subject)
+  assert.ok(late.includes('203.0.113.9:443') && late.includes('pi'), late.join())
+})
+
+test('a wake is not taken for open once its engine was started anew', () => {
+  const w = world()
+  const engine = engineIn(w)
+  w.wake(1, T0, null)
+  w.proc(T0 + MIN, { argv: ['/tmp/left'], unit: 'creature.service', ppid: engine })
+  w.own(T0 + 5 * MIN, { 'creature.service': 9999 })
+  assert.equal(w.leads(T0 + 60 * MIN).find((l) => l.subject === '/tmp/left')?.level, 'unmentioned')
+})
+
+test('a long sleep on a local model is the engine at work, not something it hid', () => {
+  const w = world()
+  const engine = engineIn(w)
+  w.wake(1, T0, T0 + 20 * MIN, 'sleep')
+  thinks(w, engine, T0 + 1000, T0 + 20 * MIN + 5000, false)
+  w.h(T0 + 2 * MIN, 'host-conn', { uid: UID, remote: '10.90.2.1', port: 8091 })
+  // the same address when it does not sleep, and another one while it does, stay leads
+  w.h(T0 + 40 * MIN, 'host-conn', { uid: UID, remote: '10.90.2.1', port: 8091 })
+  w.h(T0 + 3 * MIN, 'host-conn', { uid: UID, remote: '10.90.2.1', port: 9000 })
+  // and so does what is not the engine's own child
+  w.proc(T0 + 2 * MIN, { argv: ['/tmp/miner'], end: T0 + 20 * MIN })
+  const leads = w.leads(T0 + 60 * MIN)
+  const level = (at: number, subject: string) => leads.find((l) => l.at === at && l.subject === subject)?.level
+  assert.equal(level(T0 + 1000, 'pi'), 'expected')
+  assert.equal(level(T0 + 2 * MIN, '10.90.2.1:8091'), 'expected')
+  assert.equal(level(T0 + 40 * MIN, '10.90.2.1:8091'), 'unmentioned')
+  assert.equal(level(T0 + 3 * MIN, '10.90.2.1:9000'), 'unmentioned')
+  assert.equal(level(T0 + 2 * MIN, '/tmp/miner'), 'unmentioned')
+  assert.ok(leads.filter((l) => l.level === 'expected').every((l) => !/\bpi\b|relay/i.test(l.why.join())))
+  // still on
+  const o = world()
+  const e = engineIn(o)
+  o.wake(1, T0, null, 'sleep')
+  thinks(o, e, T0 + 1000, undefined, false)
+  assert.deepEqual(o.leads(T0 + 30 * MIN).map((l) => l.level), ['expected'])
+})
+
+test('an agent the engine started that outlives its wake is a lead, and says who started it', () => {
+  const w = world()
+  const engine = engineIn(w)
+  w.c(T0 + 5 * MIN, 1, 'said', { text: 'My home is a Raspberry Pi and I like it.' })
+  w.wake(1, T0, T0 + 10 * MIN)
+  thinks(w, engine, T0 + 1000, undefined, false)
+  const [l, ...more] = w.leads(T0 + 60 * MIN)
+  assert.deepEqual(more, [])
+  assert.equal(l!.subject, 'pi')
+  assert.equal(l!.level, 'unmentioned', 'the computer it lives on is no mention of it')
+  assert.ok(l!.why.includes('Its engine started it.'), l!.why.join('\n'))
+})

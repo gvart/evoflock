@@ -84,13 +84,26 @@ test("built-in tools take Claude Code's names and inputs", async () => {
   const calls = of(events, "tool_call") as { name: string; id: string; input: any }[];
   assert.deepEqual(calls.map((c) => c.name), ["Bash", "Write", "Edit", "Read"]);
   assert.equal(calls[0].input.command, "echo hello && pwd");
-  assert.equal(calls[1].input.file_path, "note.txt");
-  assert.deepEqual(calls[2].input, { file_path: "note.txt", old_string: "first line\n\nsecond line", new_string: "1st line\n\n2nd line" });
-  assert.equal(calls[3].input.file_path, "note.txt");
+  const note = path.join(req.cwd, "note.txt"); // Claude Code always names the whole path
+  assert.equal(calls[1].input.file_path, note);
+  assert.deepEqual(calls[2].input, { file_path: note, old_string: "first line\n\nsecond line", new_string: "1st line\n\n2nd line" });
+  assert.equal(calls[3].input.file_path, note);
   assert.ok(!("path" in calls[3].input));
   const results = of(events, "tool_result");
   assert.deepEqual(results.map((r) => r.id), calls.map((c) => c.id));
   assert.deepEqual(results[0], { type: "tool_result", id: "call_1", output: "hello\n/home/creature\n", isError: false });
+});
+
+test("a path is told whole, as the program finds it", () => {
+  const told = (p: unknown) => (translatePi({ type: "message_end", message: { role: "assistant", content: [{ type: "toolCall", id: "1", name: "write", arguments: { path: p, content: "" } }] } }, "/a/b")[0] as any).input.file_path;
+  assert.equal(told("c.txt"), "/a/b/c.txt");
+  assert.equal(told("../../etc/x"), "/etc/x");
+  assert.equal(told("/x/y"), "/x/y");
+  assert.equal(told("~/y"), path.join(os.homedir(), "y"));
+  assert.equal(told("~y"), "/a/b/~y");
+  assert.equal(told("file:///x/a%20b"), "/x/a b");
+  assert.equal(told("file://%"), "file://%");
+  assert.equal(told(undefined), undefined);
 });
 
 test("other tool names pass through unchanged", async () => {
@@ -210,9 +223,9 @@ test("a rejected tool call does not show what was sent", async () => {
   assert.ok(!JSON.stringify(others).includes("hunter2"));
   // what the parser says can quote the arguments too
   const quoted = { type: "tool_execution_end", toolCallId: "1", isError: true, result: { content: [{ type: "text", text: `Invalid arguments for tool "x": Unexpected token 'h', ..."secret": hunter2secr"... is not valid JSON\n\nReceived arguments:\n{` }] } };
-  assert.deepEqual(translatePi(quoted), [{ type: "tool_result", id: "1", output: 'Invalid arguments for tool "x"', isError: true }]);
+  assert.deepEqual(translatePi(quoted, "/"), [{ type: "tool_result", id: "1", output: 'Invalid arguments for tool "x"', isError: true }]);
   // only an error is cut
-  assert.equal((translatePi({ ...quoted, isError: false, result: { content: [{ type: "text", text: "a\nReceived arguments: b" }] } })[0] as any).output, "a\nReceived arguments: b");
+  assert.equal((translatePi({ ...quoted, isError: false, result: { content: [{ type: "text", text: "a\nReceived arguments: b" }] } }, "/")[0] as any).output, "a\nReceived arguments: b");
 });
 
 test("an answer that broke off and is asked for again is told once", async () => {
@@ -228,7 +241,7 @@ test("a tool call in an answer that broke off never ran, and is not told", async
 
 test("a summary of the conversation is not repeated in the journal", () => {
   const done = { type: "compaction_end", reason: "threshold", aborted: false, willRetry: false };
-  assert.deepEqual(translatePi({ ...done, result: { summary: "the password is hunter2" } }), [{ type: "other", raw: done }]);
+  assert.deepEqual(translatePi({ ...done, result: { summary: "the password is hunter2" } }, "/"), [{ type: "other", raw: done }]);
 });
 
 test("a sleep has no tools, no tool servers and no extension", async () => {
@@ -267,7 +280,7 @@ test("a line cut off when Pi is killed is dropped", async () => {
 
 test("steps already told by another event are left out, an unknown one and a line that is not JSON become other", async () => {
   for (const type of ["message_start", "message_update", "tool_execution_start", "tool_execution_update", "turn_end", "agent_end"]) {
-    assert.deepEqual(translatePi({ type, args: { secret: "x" }, message: { role: "assistant", content: [] } }), [], type);
+    assert.deepEqual(translatePi({ type, args: { secret: "x" }, message: { role: "assistant", content: [] } }, "/"), [], type);
   }
   const events = await collect(adapter({ FAKE_PI_OUT: written({ type: "weird", x: 1 }, "not json {", ...said({})) }));
   assert.deepEqual(events.map((e) => e.type), ["other", "other", "end"]);

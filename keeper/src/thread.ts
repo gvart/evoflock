@@ -16,7 +16,7 @@ const SORTS: [RegExp, string, string][] = [
   [/^Read$/, 'file read', 'files read'],
   [/^(Write|Edit|MultiEdit|NotebookEdit)$/, 'file changed', 'files changed'],
   [/^WebSearch$/, 'web search', 'web searches'],
-  [/^WebFetch$/, 'page read', 'pages read'],
+  [/^(WebFetch|read_page)$/, 'page read', 'pages read'],
   [/^(Glob|Grep)$/, 'search', 'searches'],
   [/^(remember|recall|revise_belief|link|feel)$/, 'memory action', 'memory actions'],
 ]

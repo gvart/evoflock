@@ -1030,6 +1030,7 @@ test('today lists projects and what each wake of the last day did, read-only', a
     c(T0 - 113 * MIN_, 2, 'Edit', { file_path: '/home/creature/home/tides.html' })
     c(T0 - 112 * MIN_, 2, 'WebSearch', { query: 'tide tables' })
     c(T0 - 111 * MIN_, 2, 'WebFetch', { url: 'https://example.org/tides' })
+    c(T0 - 111 * MIN_, 2, 'mcp__web__read_page', { url: 'https://example.org/moon' }) // the same, with another model
     c(T0 - 111 * MIN_, 2, 'Bash', { command: 'ls' })
     c(T0 - 110 * MIN_, 2, 'mcp__self__update_goal', { id: 1, note: 'started' })
     const cookie = await login(w)
@@ -1045,9 +1046,9 @@ test('today lists projects and what each wake of the last day did, read-only', a
     assert.equal(two.lengthMs, 12 * MIN_)
     assert.equal(two.note, 'Read about tide tables. Wondering how the moon decides.')
     assert.deepEqual(two.goals, ['Build a tide clock page', 'Understand the tides'])
-    assert.equal(two.tools, 8)
+    assert.equal(two.tools, 9)
     assert.deepEqual(two.files, ['/home/creature/home/tides.html'])
-    assert.equal(two.web, 2)
+    assert.equal(two.web, 3)
     assert.deepEqual(two.said, [])
     assert.deepEqual(t.wakes[0].said, ['Tide tables.'])
   } finally { await w.close() }

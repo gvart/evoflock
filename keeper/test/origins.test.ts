@@ -83,3 +83,8 @@ test('a key on three different local days is a habit with its first use and coun
   assert.deepEqual(hs, [{ key: 'cmd:git status', firstAt: d('2027-01-01T22:30:00Z'), firstWakeId: 7, days: 3, count: 4 }])
   assert.deepEqual(habitsFrom(events, 'UTC'), [])
 })
+
+test('reading a page is one habit, whatever it thinks with', () => {
+  assert.equal(habitKey({ name: 'mcp__web__read_page', input: { url: 'https://example.com' } }), 'tool:WebFetch')
+  assert.equal(habitKey({ name: 'WebFetch', input: { url: 'https://example.com' } }), 'tool:WebFetch')
+})

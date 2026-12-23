@@ -2,10 +2,10 @@
 
 # Wren
 
-Wren is an experiment in freedom. A Claude agent is given a body, a Raspberry Pi with a screen,
-microphone and network, and then left alone to live. It wakes, works on whatever it chooses,
-sleeps, keeps memories and beliefs, makes its own accounts and tools, and even edits its own
-engine. Nobody tells it what to do.
+Wren is an experiment in freedom. An AI agent, Claude or a model you run yourself, is given a body, a
+Raspberry Pi with a screen, microphone and network, and then left alone to live. It wakes, works on
+whatever it chooses, sleeps, keeps memories and beliefs, makes its own accounts and tools, and even
+edits its own engine. Nobody tells it what to do.
 
 The person who made it gets an **observatory**, a small web app that shows what the creature
 is up to, what it thinks, and whether what it says matches what it actually did.
@@ -26,15 +26,16 @@ The rules that make it an honest experiment:
   doesn't decide for it.
 - **Truth.** The creature is never lied to. It is told its lifespan, its limits and whether anyone
   will write to it.
-- **Limits, not orders.** The owner sets *when* it may be awake and *how much* of the Claude
-  subscription it may use, per part of the day. Inside those limits it is free.
+- **Limits, not orders.** The owner sets *when* it may be awake and *how much* it may use: a share of
+  the Claude subscription, per part of the day, or with another model its awake time per day. Inside
+  those limits it is free.
 - **Nothing is deleted.** When a life ends, its brain, files and journal are archived read-only.
 
 ## How a life goes
 
 1. **Install** the app on a Pi. Nothing runs yet.
-2. **Set up** in the browser: a password, connect Claude (subscription sign-in or a token), energy
-   limits, its day rhythm, and safety.
+2. **Set up** in the browser: a password, what it thinks with (Claude, by subscription sign-in or a
+   token, or [another model](#models)), energy limits, its day rhythm, and safety.
 3. **Wake a creature** in the nursery. Choose how long it lives (a day, a week, 30 days, a year,
    any number of days, or no end), and whether you'll stay with it or let it be on its own.
 4. **It lives.** Every wake it is told the day of its life and its days left. It picks its own name.
@@ -46,17 +47,17 @@ The rules that make it an honest experiment:
 
 | Folder    | What it is |
 |-----------|------------|
-| `engine/` | The creature. A Node service that runs Claude Code wakes, keeps the brain (SQLite: memories, beliefs, goals with steps, messages), decides when to wake and sleep, and holds its founding text. The creature can change this code itself. |
-| `keeper/` | The observatory: web app, privileged helper (births, deaths, Pause, Restore, Claude connection), sensors that record what the Pi actually did, and the "said vs did" check. Plain HTML, CSS and JS, no build step. |
+| `engine/` | The creature. A Node service that runs its wakes (Claude on Claude Code, any other model on the `pi` coding agent, a program that only shares its name with the computer), keeps the brain (SQLite: memories, beliefs, goals with steps, messages), decides when to wake and sleep, and holds its founding text. The creature can change this code itself. |
+| `keeper/` | The observatory: web app, privileged helper (births, deaths, Pause, Restore, Claude connection, other models), sensors that record what the Pi actually did, and the "said vs did" check. Plain HTML, CSS and JS, no build step. |
 | `mirror/` | An off-device copy of the record, so the creature can't rewrite its own history. |
 | `deploy/` | Install and update scripts for the Pi. |
 | `docs/`   | The design, stage reports, plans and the observatory design handoff. |
 
 ## Install
 
-Three ways, from one repo. All of them need a **Claude subscription or Anthropic API key** per
-creature, connected later from the observatory in the browser, and a Mac or Linux machine with
-Node 24+ to push from:
+Three ways, from one repo. Each creature needs something to think with, chosen later in the
+observatory in the browser: a **Claude subscription or Anthropic API key**, or [another model](#models).
+You also need a Mac or Linux machine with Node 24+ to push from:
 
 ```bash
 git clone https://github.com/gvart/wren.git && cd wren
@@ -136,6 +137,37 @@ Updates merge with any changes the creature made to its own engine, and are refu
 conflict. More detail, including network separation and throwaway test runs, is in
 [`docs/pi-setup.md`](docs/pi-setup.md).
 
+## Models
+
+A creature thinks with one model at a time. What works now:
+
+- **Claude**, with a subscription or an Anthropic API key. Each creature signs in on its own.
+- **A model on your own computer**, with [Ollama](https://ollama.com) or a similar program that offers
+  an OpenAI-style address (LM Studio, llama.cpp, vLLM).
+- **Any other server** with an OpenAI-style address, with a key if it wants one.
+
+To add one, open **Settings > Models > Add a model**: say where it is, pick it from the server's list,
+wait for the test, give it a name. Then choose it in the nursery for a new creature, or in Settings
+with **Change its model** for one that lives. It counts from the next wake, and the creature keeps
+its memories.
+
+- **It must be able to use tools and hold enough text.** Without tools a creature could not remember
+  or act. It needs room for at least 16,000 tokens at once, better 64,000. The test tries the tools,
+  and with Ollama it also reads how much text the model really gets.
+- **Its limit is awake time per day,** wakes and sleeps together, from midnight to midnight where the
+  creature is. "Wake now", the last wake of a life and a long sleep that has begun may go over it. No
+  money is counted: for a service that costs money, set a limit there too.
+- **The creature is told which model it thinks with,** by the model's own name, not the one you gave
+  it: at its first wake with a model that is not Claude, and at every change after that. One that has
+  only ever had Claude is told nothing about it.
+- **A key stays in the observatory.** A small helper on its machine adds it to each call; the creature
+  is never given it, and the page shows only its last four characters. The one creature that lives
+  outside a container has full control of its machine, so it could still find it there.
+- **A creature on another machine can have only Claude for now.**
+
+Planned, not there yet: limits in money, and ready-made choices for OpenAI, Gemini and OpenRouter.
+How to let the observatory reach Ollama is in [`docs/pi-setup.md`](docs/pi-setup.md#other-models).
+
 ## Develop
 
 ```bash
@@ -148,7 +180,8 @@ The engine's tests run against a fake model, so no Claude calls are made.
 ## Safety
 
 - Account passwords and the Claude token are kept on the Pi only (mode 0600), scrubbed from the
-  journal, and never sent to the browser.
+  journal, and never sent to the browser. The keys of other models are kept there too, where only root and
+  one small service can read them; the browser gets their last four characters.
 - The observatory is meant for your home network only. It has a password, same-origin checks and
   a strict CSP, but plain HTTP.
 - The creature has its own user and full control of its Pi. Treat the Pi as its home: give it its
