@@ -61,6 +61,7 @@ export class Asking {
   private keep: (left: Left) => void;
   private last: Left | null = null; // what the last question brought
   private at = -Infinity;
+  private about: number | undefined; // since when that one asked
   private out: Promise<unknown> | null = null; // the question that has no answer yet
 
   constructor(purse: Purse | null, clock: Clock, keep: (left: Left) => void) {
@@ -73,11 +74,17 @@ export class Asking {
     return this.purse.now();
   }
 
+  /** The money is about to end, by an answer about the wake that began at `since`. One from before it is about the wake before. */
+  ending(since: number): boolean {
+    return this.about === since && this.now()?.ending === true;
+  }
+
   // never throws: a wake must end whatever comes of it
   async ask(since?: number): Promise<Left | null> {
     this.at = this.clock.now();
     const asked = this.purse.ask(since).then((left) => {
       this.last = left;
+      this.about = since;
       if (left) this.keep(left);
       return left;
     }).catch(() => (this.last = null));
@@ -89,8 +96,9 @@ export class Asking {
     return Math.abs(this.clock.now() - this.at);
   }
 
-  poll(every: number): void {
-    if (this.since() >= every) void this.ask();
+  /** `since`: when the wake or sleep that runs began. */
+  poll(every: number, since?: number): void {
+    if (this.since() >= every) void this.ask(since);
   }
 
   /** Before anything starts. A no, or no answer, holds until the next poll. */

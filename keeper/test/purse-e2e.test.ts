@@ -34,8 +34,8 @@ type Run = (req: WakeRequest, w: World, signal: AbortSignal) => AsyncIterable<Mo
 
 /** The engine's own life of creature 2 with its real purse, on the real relay before a fake provider. Each call costs
  *  `cost` dollars, or less when only a shorter answer was allowed. The time of all three is moved by hand. */
-async function paidLife(t: TestContext, run: Run, o: { cost: number; mind?: object; endsIn?: number; money?: { day: number; week: number } }): Promise<World> {
-  const till: World['till'] = await tillWorld(t, Array(200).fill((r: FakeRequest) => ({ text: 'Hi', usage: { prompt_tokens: 1000, completion_tokens: 100, total_tokens: 1100, cost: Math.min(o.cost, r.body.max_tokens * PRICE.output / 1e6) }, headers: { date: new Date(till.now()).toUTCString() } })), { money: o.money })
+async function paidLife(t: TestContext, run: Run, o: { cost: number; bill?: number; mind?: object; endsIn?: number; money?: { day: number; week: number } }): Promise<World> {
+  const till: World['till'] = await tillWorld(t, Array(200).fill((r: FakeRequest) => ({ text: 'Hi', usage: { prompt_tokens: 1000, completion_tokens: 100, total_tokens: 1100, cost: o.bill ?? Math.min(o.cost, r.body.max_tokens * PRICE.output / 1e6) }, headers: { date: new Date(till.now()).toUTCString() } })), { money: o.money })
   const dir = mkdtempSync(join(tmpdir(), 'purse-'))
   mkdirSync(join(dir, 'control', 'inbox'), { recursive: true })
   writeFileSync(join(dir, 'config.json'), JSON.stringify({ homeDir: join(dir, 'home'), timeZone: 'UTC' }))
@@ -149,6 +149,34 @@ test('a wake that was stopped, and one that ended by itself, both show what the 
   assert.equal(w.wake().status, 'interrupted')
   close(w.wake().costUsd, 0.2)
   assert.equal(w.entries('cost-unknown').length, 0)
+})
+
+test('a new wake hears nothing of an end because of what the wake before it cost', async (t) => {
+  let went = 0
+  const w = await paidLife(t, async function* (req, w, signal) {
+    if (w.requests.length === 1) {
+      yield* turn(w)
+      w.rest(req.wakeId, 5, 'n')
+      yield { type: 'end', reason: 'done', costUsd: 0 }
+      return
+    }
+    // it thinks for a while before its first call is made
+    yield { type: 'thinking', text: 'hm' }
+    const until = w.clock.now() + 60_000
+    while (w.clock.now() < until && !signal.aborted) await sleep(1)
+    went = w.clock.now()
+    while (!signal.aborted) await sleep(1)
+    yield { type: 'end', reason: 'aborted', costUsd: 0 }
+  }, { cost: 0.6, bill: 0.6 })
+  await w.step(1000)
+  for (let i = 0; i < 100 && w.wake().status === 'running'; i++) await sleep(10)
+  close(w.spent(), 0.6)
+  // three more of that size do not fit into the $1.40 that are left
+  assert.equal((await w.till.get('/v1/left')).json.ending, true)
+  await w.pass(7 * MINUTE, 1000)
+  assert.equal(w.requests.length, 2)
+  assert.ok(went > 0)
+  assert.deepEqual(w.entries('wake-ending'), [])
 })
 
 test('energy is the smaller of the day and the week', async (t) => {

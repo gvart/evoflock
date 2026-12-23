@@ -103,6 +103,21 @@ test("it is asked no more often than it should: 5 seconds or a minute, and a no 
   assert.deepEqual(await a.ready(), LEFT, "another model is asked about at once");
 });
 
+test("that the money is about to end is believed only from an answer about this wake", async () => {
+  const clock = fakeClock(START);
+  const asked: (number | undefined)[] = [];
+  let last: Left | null = null;
+  const a = new Asking({ now: () => last, ask: async (since) => (asked.push(since), (last = { ...LEFT, ending: true })) }, clock, () => {});
+  await a.ask();
+  assert.equal(a.ending(START), false, "asked before it began, that is about the one before");
+  clock.advance(5000);
+  a.poll(5000, START);
+  await a.ready();
+  assert.deepEqual([asked, a.ending(START), a.ending(START + 1)], [[undefined, START], true, false]);
+  last = null;
+  assert.equal(a.ending(START), false, "an answer that is too old says nothing");
+});
+
 test("a clock that was set back: an old answer is old, and it is asked again", async (t) => {
   const s = await server(t, [{ body: LEFT }]);
   const clock = fakeClock(START);

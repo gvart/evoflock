@@ -79,7 +79,7 @@ function world(run: Run, o: { mind?: Mind | null; limits?: object; diesAt?: numb
     brain.setState("born", "1");
   };
   const wake = () => brain.lastWakes(1)[0]!;
-  const w = { purse, dir, ctl, clock, brain, life, money, requests, states, step, pass, entries, rest, lived, wake, turn, notice: () => nudge(path.join(dir, "wake-end.json"), clock.now()), ended: () => { try { return JSON.parse(fs.readFileSync(path.join(dir, "ended.json"), "utf8")); } catch { return null; } } };
+  const w = { purse, adapter, dir, ctl, clock, brain, life, money, requests, states, step, pass, entries, rest, lived, wake, turn, notice: () => nudge(path.join(dir, "wake-end.json"), clock.now()), ended: () => { try { return JSON.parse(fs.readFileSync(path.join(dir, "ended.json"), "utf8")); } catch { return null; } } };
   return w;
 }
 const aborted = (signal: AbortSignal) => signal.aborted || new Promise((r) => signal.addEventListener("abort", r, { once: true }));
@@ -388,6 +388,23 @@ test("one answer with four calls after rest: all four are done, then it is stopp
   assert.deepEqual([ran, calls(w), w.wake().status], [[0, 1, 2, 3], 5, "rested"]);
 });
 
+test("a call that never got a result does not keep the wake going after its rest", async () => {
+  const w = world(async function* (req, w, signal) {
+    yield text();
+    yield { type: "tool_call", id: "lost", name: "Bash", input: {} };
+    w.rest(req.wakeId, 30, "good night");
+    yield* did("mcp__self__rest");
+    for (let i = 0; i < 20 && !signal.aborted; i++) {
+      yield* did("Bash");
+      await w.turn();
+    }
+    yield { type: "end", reason: signal.aborted ? "aborted" : "done", costUsd: 0 };
+  });
+  await w.step();
+  for (let i = 0; i < 50; i++) await w.turn();
+  assert.deepEqual([calls(w), w.wake().status], [2 + 3, "rested"]);
+});
+
 test("a call that runs when the minute after rest is over gets up to 30 seconds more", async () => {
   for (const long of [20, 1000]) {
     const h: { go?: () => void } = {};
@@ -556,7 +573,7 @@ const ends = (reason: "done" | "limit" | "error" | "aborted", ...said: ModelEven
   yield { type: "end", reason, costUsd: 0 };
 };
 test("a last wake that spoke and did not rest was the last: what it said last are its last words", async () => {
-  for (const reason of ["done", "limit", "error"] as const) {
+  for (const reason of ["done", "limit"] as const) {
     const w = await lastWake(ends(reason, text("I made a garden."), ...did(), text("Goodbye."), text(" ")));
     assert.deepEqual([w.requests.length, w.ended()?.lastWords], [1, "Goodbye."], reason);
     assert.equal(w.ended().at, LAST);
@@ -573,6 +590,84 @@ test("a last wake that spoke and did not rest was the last: what it said last ar
   // a note it left comes first
   const noted = await lastWake(async function* (req, w) { w.rest(req.wakeId, 5, "my note"); yield text("bye"); yield { type: "end", reason: "done", costUsd: 0 }; });
   assert.equal(noted.ended().lastWords, "my note");
+});
+
+/** a last wake for each of these, in turn */
+const inTurn = (...runs: Run[]): Run => (req, w, signal) => runs[w.requests.length - 1]!(req, w, signal);
+const again = (w: World) => {
+  const life = new Life({ brain: w.brain, adapter: w.adapter, config: () => loadConfig(w.dir, {}), clock: w.clock, journal: openJournal(w.dir, w.clock), body: BODY, onState: () => {}, purse: w.purse });
+  life.recover();
+  return life;
+};
+test("an error in a last wake that had spoken: exactly one more, and then it is over", async () => {
+  const cases: [string, Run, string | null][] = [
+    ["says goodbye", ends("done", text("Goodbye.")), "Goodbye."],
+    ["never speaks", ends("error"), "Let me look at the garden first."],
+    ["the money is gone", ends("limit"), "Let me look at the garden first."],
+    ["another error", ends("error", text("Good...")), "Good..."],
+    ["ends without a word of why", ends("aborted"), "Let me look at the garden first."],
+    ["leaves a note", async function* (req, w) { w.rest(req.wakeId, 5, "my note"); yield text("bye"); yield { type: "end", reason: "done", costUsd: 0 }; }, "my note"],
+  ];
+  for (const reason of ["error", "auth"] as const) {
+    for (const [what, second, words] of cases) {
+      const w = await lastWake(inTurn(ends(reason as "error", text("Let me look at the garden first."), ...did()), second));
+      assert.deepEqual([w.requests.length, w.ended()?.lastWords], [2, words], `${reason}, then ${what}`);
+      assert.ok(w.requests[1]!.at - w.requests[0]!.at >= MIN);
+    }
+  }
+  // whatever the money: the second one is started all the same
+  const none = world(inTurn(ends("error", text("a")), ends("done", text("b"))), { diesAt: START + HOUR });
+  none.lived(5000);
+  none.money.left = NONE;
+  await none.pass(HOUR, 5000);
+  assert.deepEqual([none.requests.length, none.ended()?.lastWords], [2, "b"]);
+  // it only thought: there is nothing to keep
+  const thought = await lastWake(ends("error", { type: "thinking", text: "what to say" }));
+  assert.deepEqual([thought.requests.length, thought.ended()?.lastWords], [2, null]);
+});
+
+test("the second last wake ends the life, except when it is paused or its engine stops; a restart does not forget that it was given", async () => {
+  for (const how of ["pause", "stop", "power"]) {
+    const w = world(inTurn(ends("error", text("first")), blocks, ends("error"), ends("error")), { diesAt: START + HOUR });
+    w.lived(5000);
+    await w.pass(46 * MIN + 10_000, 5000);
+    assert.deepEqual([w.requests.length, w.wake().status], [2, "running"], how);
+    let life = w.life;
+    if (how === "pause") {
+      fs.writeFileSync(w.ctl("pause"), "");
+      await w.pass(5000, 5000);
+      fs.rmSync(w.ctl("pause"));
+    } else {
+      if (how === "stop") await w.life.stop();
+      life = again(w);
+    }
+    for (let i = 0; i < 30; i++) {
+      w.clock.advance(5000);
+      await life.tick();
+      await w.turn();
+    }
+    assert.deepEqual([w.requests.length, w.ended()?.lastWords], [3, "first"], how);
+  }
+});
+
+test("without a minute left there is no second last wake; and one given for an end that was moved does not count", async () => {
+  const late = world(async function* (_req, w) {
+    yield text("first");
+    w.clock.advance(14 * MIN);
+    yield { type: "end", reason: "error", costUsd: 0 };
+  }, { diesAt: START + HOUR });
+  late.lived(5000);
+  await late.pass(45 * MIN);
+  assert.deepEqual([late.requests.length, late.ended()?.lastWords], [1, "first"]);
+  const w = world(ends("error", text("hm")), { diesAt: START + HOUR });
+  w.lived(5000);
+  await w.pass(45 * MIN + 5000, 5000);
+  assert.equal(w.requests.length, 1);
+  const life = { lifeId: 1, bornAt: START, lifespanDays: 1, mode: "with" };
+  fs.writeFileSync(path.join(w.dir, "life.json"), JSON.stringify({ ...life, diesAt: START + 3 * HOUR }));
+  await w.pass(3 * HOUR, 5000);
+  const lasts = w.requests.filter((r) => TOLD.test(r.prompt) && r.at >= START + 165 * MIN);
+  assert.equal(lasts.length, 2);
 });
 
 test("a last wake that never spoke, or was interrupted, is given again; so is one whose end was moved", async () => {
@@ -664,7 +759,7 @@ test("the last wake hears \"ending\" too, and is not told that anything refills"
   w.lived(5000);
   w.money.left = { ...LEFT, ending: true };
   await w.pass(45 * MIN);
-  await w.pass(5000, 5000);
+  await w.pass(10_000, 5000);
   assert.match(w.notice()!, /^About 3 minutes of this wake are left \(it ends at 08:48\)\. Finish/);
   await w.life.stop();
 });
