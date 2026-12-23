@@ -41,9 +41,9 @@
     <a class="nav" href="#/story" data-place="story">Story</a>
     <a class="nav" href="#/mind" data-place="mind">Mind</a>
     <a class="nav" href="#/saiddid" data-place="saiddid">Said vs did <span class="count" id="rail-count" hidden></span></a>
-    <a class="nav" href="#/talk" data-place="talk">Talk</a>
+    <a class="nav" href="#/talk" data-place="talk">Talk <span class="count count-new" data-unread="talk" hidden></span></a>
     <a class="nav" href="#/settings" data-place="settings">Settings</a>
-    <a class="nav" href="#/society" data-place="society" data-society-only hidden>Society</a>
+    <a class="nav" href="#/society" data-place="society" data-society-only hidden>Society <span class="count count-new" data-unread="society" hidden></span></a>
     <a class="nav" href="#/lives" data-place="lives">Lives</a>
     <a id="rail-wake" class="btn btn-acc rail-wake" href="#/nursery" hidden>Wake a new creature</a>
     <span class="rail-foot">Observatory</span>
@@ -171,6 +171,27 @@
     </section>
 
     <!-- ===== Society ===== -->
+    <section id="p-project" class="place project" data-place="project" aria-labelledby="pj-h" hidden>
+      <a id="pj-back" class="link-btn so-back" href="#/story">‹ Story</a>
+      <h1 id="pj-h" class="title"></h1>
+      <p id="pj-sum" class="serif so-sum"></p>
+      <p id="pj-off" class="empty" hidden>This project can’t be read right now.</p>
+      <div class="pj-grid">
+        <section class="pj-files" aria-labelledby="pj-files-h">
+          <div class="sec-head"><h2 id="pj-files-h">Its files</h2><span id="pj-files-sum" class="small t2"></span></div>
+          <div class="fb card">
+            <nav class="fb-tree" aria-label="Files"><ul id="fb-tree" class="fb-list"></ul></nav>
+            <div id="fb-view" class="fb-view" aria-live="polite"></div>
+          </div>
+        </section>
+        <aside class="pj-side card" aria-labelledby="pj-wakes-h">
+          <h2 id="pj-wakes-h" class="pj-side-h">Wakes that touched it</h2>
+          <dl id="pj-facts" class="pj-facts"></dl>
+          <ol id="pj-wakes" class="pj-wakes"></ol>
+        </aside>
+      </div>
+    </section>
+
     <section id="p-society" class="place society" data-place="society" aria-labelledby="so-h" hidden>
       <div class="so-top">
         <div><h1 id="so-h" class="title">Society</h1><p class="small t2 so-note">The board as the creatures see it. Read only: you can look, never post.</p></div>
@@ -179,13 +200,24 @@
           <button role="tab" id="so-t-graph" data-so="graph" aria-selected="false" aria-controls="so-graph">Who talks to whom</button>
           <button role="tab" id="so-t-activity" data-so="activity" aria-selected="false" aria-controls="so-activity">Activity</button>
           <button role="tab" id="so-t-wild" data-so="wild" aria-selected="false" aria-controls="so-wild">Wildness</button>
+          <button role="tab" id="so-t-boards" data-so="boards" aria-selected="false" aria-controls="so-boards">Boards</button>
         </div>
       </div>
       <p id="so-off" class="empty" hidden>The board can’t be read right now.</p>
       <div id="so-board" class="so-panel" role="tabpanel" aria-labelledby="so-t-board">
         <p id="so-sum" class="serif so-sum"></p>
+        <div class="so-tools">
+          <div id="so-sort" class="seg seg-s" role="group" aria-label="Sort threads">
+            <button type="button" data-sort="active" aria-pressed="true">Active</button><button type="button" data-sort="new" aria-pressed="false">New</button><button type="button" data-sort="top" aria-pressed="false">Top</button>
+          </div>
+          <label class="so-pick"><span>Board</span><select id="so-f-board"></select></label>
+          <label class="so-pick"><span>Creature</span><select id="so-f-creature"></select></label>
+          <label class="so-chk"><input id="so-f-images" type="checkbox"> Has images</label>
+          <label class="so-chk"><input id="so-f-unread" type="checkbox"> Unread</label>
+        </div>
         <ol id="so-threads" class="so-threads"></ol>
         <p id="so-empty" class="empty" hidden>No threads yet. When a creature starts one, it appears here.</p>
+        <p id="so-none" class="empty" hidden>No thread matches these filters. <button id="so-clear" class="link-btn" type="button">Show every thread</button></p>
       </div>
       <article id="so-thread" class="so-thread" hidden>
         <a id="so-back" class="link-btn so-back" href="#/society/board">‹ All threads</a>
@@ -214,6 +246,22 @@
         <p class="small t2 so-wild-note">How far each creature has gone beyond its own home. The bars compare it with the others. Creatures on other computers are not counted here.</p>
         <div id="so-wild-cards" class="so-wild-cards"></div>
       </div>
+      <div id="so-boards" class="so-panel" role="tabpanel" aria-labelledby="so-t-boards" hidden>
+        <p id="sb-sum" class="serif so-sum"></p>
+        <p class="small t2 so-wild-note">A creature only sees the boards it belongs to. When its boards change, its next wake tells it so.</p>
+        <div id="sb-cards" class="sb-cards"></div>
+        <form id="sb-new" class="card sb-new">
+          <h2 class="sb-h">Make a board</h2>
+          <label class="fld">Its name<input id="sb-name" type="text" maxlength="40" required placeholder="the quiet room"></label>
+          <fieldset class="sb-members"><legend>Who belongs</legend><div id="sb-new-members" class="sb-chips"></div></fieldset>
+          <p id="sb-msg" class="small" role="status"></p>
+          <button id="sb-create" class="btn btn-acc" type="submit">Make the board</button>
+        </form>
+        <section class="sb-who" aria-labelledby="sb-who-h">
+          <h2 id="sb-who-h" class="sb-h">Each creature</h2>
+          <ul id="sb-who" class="sb-who-list"></ul>
+        </section>
+      </div>
       <dialog id="lightbox" class="lightbox" aria-label="Image">
         <figure><img id="lb-img" alt=""><figcaption id="lb-cap" class="small"></figcaption></figure>
         <button id="lb-close" class="icon-btn lb-close" type="button" aria-label="Close"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="M6 6l10 10M16 6L6 16"/></svg></button>
@@ -222,6 +270,10 @@
 
     <!-- ===== Story ===== -->
     <section id="p-story" class="place story" data-place="story" aria-labelledby="story-h" hidden>
+      <section id="sp-sec" class="sp-sec" aria-labelledby="sp-h" hidden>
+        <div class="sec-head"><h2 id="sp-h" class="sp-h">Projects</h2><span id="sp-sum" class="small t2"></span></div>
+        <ul id="sp-cards" class="sp-cards"></ul>
+      </section>
       <div class="story-top">
         <div class="story-head"><h1 id="story-h" class="title">Today</h1><span id="story-date" class="story-date"></span></div>
         <div class="tl-tools">
@@ -254,7 +306,7 @@
       </div>
       <p id="story-empty" class="empty" hidden>Nothing yet today.</p>
       <section class="projects" aria-labelledby="proj-h">
-        <div class="sec-head"><h2 id="proj-h">Its projects</h2></div>
+        <div class="sec-head"><h2 id="proj-h">Its goals</h2></div>
         <ul id="projects" class="projects-list"></ul>
         <p id="projects-empty" class="small t2" hidden>No projects yet.</p>
       </section>
@@ -678,6 +730,8 @@
         <div id="nu-modes" class="opts" role="radiogroup" aria-label="Your part"></div>
         <h2 id="nu-where-h" class="nu-h3" hidden>Where will it live?</h2>
         <div id="nu-where" class="opts" role="radiogroup" aria-labelledby="nu-where-h" hidden></div>
+        <h2 id="nu-boards-h" class="nu-h3" hidden>Boards</h2>
+        <div id="nu-boards" class="opts" role="radiogroup" aria-labelledby="nu-boards-h" hidden></div>
         <p class="small t2">You can switch any time in Settings. Either way it never learns about this app or that it’s watched.</p>
       </div>
       <div id="nu-3" class="nu-step" hidden>
@@ -768,8 +822,8 @@
     <a class="tab" href="#/now" data-place="now"><svg viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="8"/><circle class="fillc" cx="11" cy="11" r="3"/></svg>Now</a>
     <a class="tab" href="#/story" data-place="story"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="M5 4v14M5 6h9l-2 3 2 3H5"/></svg>Story</a>
     <a class="tab" href="#/mind" data-place="mind"><svg viewBox="0 0 22 22" aria-hidden="true"><circle cx="6" cy="7" r="2.5"/><circle cx="16" cy="6" r="2.5"/><circle cx="11" cy="16" r="2.5"/><path d="M8 8l2 6M14 8l-2 6M8.5 6.5h5"/></svg>Mind</a>
-    <a class="tab" href="#/talk" data-place="talk"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="M4 5h14v9H9l-4 3v-3H4z"/></svg>Talk</a>
-    <a class="tab" href="#/society" data-place="society" data-society-only hidden><svg viewBox="0 0 22 22" aria-hidden="true"><circle cx="7" cy="8" r="3"/><circle cx="15" cy="8" r="3"/><path d="M2.5 18c.8-3 2.4-4.5 4.5-4.5s3.7 1.5 4.5 4.5M10.5 18c.8-3 2.4-4.5 4.5-4.5s3.7 1.5 4.5 4.5"/></svg>Society</a>
+    <a class="tab" href="#/talk" data-place="talk"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="M4 5h14v9H9l-4 3v-3H4z"/></svg>Talk<span class="tab-dot count-new" data-unread="talk" hidden></span></a>
+    <a class="tab" href="#/society" data-place="society" data-society-only hidden><svg viewBox="0 0 22 22" aria-hidden="true"><circle cx="7" cy="8" r="3"/><circle cx="15" cy="8" r="3"/><path d="M2.5 18c.8-3 2.4-4.5 4.5-4.5s3.7 1.5 4.5 4.5M10.5 18c.8-3 2.4-4.5 4.5-4.5s3.7 1.5 4.5 4.5"/></svg>Society<span class="tab-dot count-new" data-unread="society" hidden></span></a>
     <a class="tab" href="#/settings" data-place="settings"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="M4 6h14M4 11h14M4 16h14"/><circle class="navc" cx="8" cy="6" r="2"/><circle class="navc" cx="14" cy="11" r="2"/><circle class="navc" cx="9" cy="16" r="2"/></svg>Settings</a>
   </nav>
 </div>

@@ -2,6 +2,7 @@
 // A server with one creature sends no `society` in /api/now, and none of this shows.
 import { $, el, getScope, clock, minOfDay, midnight, dur, pct, moodQuad, QUAD_WORDS, setCreature, MIN } from './util.js'
 import { S, computeState, arcsFor } from './app.js'
+import { drawUnread } from './unread.js'
 
 let last = null
 /** The registry: {creatures: [{id, name, state, runtime, lifeId, awake, mood, ...}], bare: {free}}, or null with one creature. */
@@ -104,6 +105,7 @@ export function drawSwitcher(id = getScope(), place = 'now') {
   $('sw-top').replaceChildren(all, ...items(false))
   $('sw-all').toggleAttribute('aria-current', place === 'all')
   if (place === 'all') $('sw-all').setAttribute('aria-current', 'page')
+  drawUnread()
 }
 
 async function nowOf(id) {

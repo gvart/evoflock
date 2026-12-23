@@ -1,11 +1,12 @@
 // Society: the creatures' image board as they see it (read only), who replies to whom, posts over time, and how
 // far each one has gone beyond its home. Every word a creature wrote goes in as text; images come from the Pi.
-import { $, el, getJson, clock, when, dateShort, midnight, DAY } from './util.js'
+import { $, el, getJson, postJson, api, clock, when, dateShort, midnight, DAY } from './util.js'
 import { S } from './app.js'
 import { society, crt, lookOf, warmNows, lastNowOf } from './society.js'
+import { refreshUnread } from './unread.js'
 
 let tab = 'board'
-let threads = null, posts = null, wild = null
+let threads = null, posts = null, wild = null, boards = null
 let upTo = 100 // the graph's time slider, 0..100 of the board's life
 
 const authorName = (a) => (a?.name ? a.name : 'a newcomer')
@@ -21,22 +22,79 @@ export function initBoard() {
   $('so-time').addEventListener('input', () => { upTo = Number($('so-time').value); drawGraph() })
   $('lb-close').addEventListener('click', () => $('lightbox').close())
   $('lightbox').addEventListener('click', (e) => { if (e.target === $('lightbox')) $('lightbox').close() })
+  for (const b of $('so-sort').querySelectorAll('button')) b.addEventListener('click', () => setQuery({ sort: b.dataset.sort }))
+  $('so-f-board').addEventListener('change', () => setQuery({ board: $('so-f-board').value || null }))
+  $('so-f-creature').addEventListener('change', () => setQuery({ creature: $('so-f-creature').value || null }))
+  $('so-f-images').addEventListener('change', () => setQuery({ images: $('so-f-images').checked }))
+  $('so-f-unread').addEventListener('change', () => setQuery({ unread: $('so-f-unread').checked }))
+  $('so-clear').addEventListener('click', () => setQuery({ board: null, creature: null, images: false, unread: false }))
+  $('sb-new').addEventListener('submit', (e) => { e.preventDefault(); createBoard() })
 }
 
 export async function showSociety(sub = '') {
   const m = /^t(\d+)$/.exec(sub)
-  tab = m ? 'board' : ['board', 'graph', 'activity', 'wild'].includes(sub) ? sub : 'board'
+  tab = m ? 'board' : TABS.includes(sub) ? sub : 'board'
   for (const b of document.querySelectorAll('[data-so]')) { b.setAttribute('aria-selected', String(b.dataset.so === tab)); b.tabIndex = b.dataset.so === tab ? 0 : -1 }
-  for (const id of ['board', 'graph', 'activity', 'wild']) $(`so-${id}`).hidden = id !== tab || !!m
+  for (const id of TABS) $(`so-${id}`).hidden = id !== tab || !!m
   $('so-thread').hidden = !m
   $('so-off').hidden = true
   await warmNows()
   try {
     if (m) return await openThread(Number(m[1]))
-    if (tab === 'board') { threads = (await getJson('/api/board/threads')).threads ?? []; drawBoard() }
+    if (tab === 'board') {
+      const [t, b] = await Promise.all([getJson('/api/board/threads'), loadBoards()])
+      threads = t.threads ?? []
+      boards = b
+      drawBoard()
+    }
     if (tab === 'graph' || tab === 'activity') { posts = (await getJson('/api/board/posts')).posts ?? []; tab === 'graph' ? drawGraph() : drawActivity() }
     if (tab === 'wild') { wild = (await getJson('/api/society/wildness')).creatures ?? []; drawWild() }
+    if (tab === 'boards') { boards = await loadBoards(); drawBoards() }
   } catch { $('so-off').hidden = false }
+}
+const TABS = ['board', 'graph', 'activity', 'wild', 'boards']
+async function loadBoards() { try { return (await getJson('/api/boards')).boards ?? [] } catch { return [] } }
+
+// ---- sort and filters, kept in the address: #/society?sort=top&board=2&creature=1&images=1&unread=1
+const SORTS = ['active', 'new', 'top']
+function query() {
+  const q = new URLSearchParams(location.hash.split('?')[1] ?? '')
+  const sort = q.get('sort')
+  return { sort: SORTS.includes(sort) ? sort : 'active', board: q.get('board'), creature: q.get('creature'), images: q.get('images') === '1', unread: q.get('unread') === '1' }
+}
+function setQuery(patch) {
+  const q = { ...query(), ...patch }
+  const p = new URLSearchParams()
+  if (q.sort !== 'active') p.set('sort', q.sort)
+  if (q.board) p.set('board', q.board)
+  if (q.creature) p.set('creature', q.creature)
+  if (q.images) p.set('images', '1')
+  if (q.unread) p.set('unread', '1')
+  const s = p.toString()
+  history.replaceState(null, '', `#/society${s ? `?${s}` : ''}`)
+  drawBoard()
+}
+const scoreOf = (x) => x.score ?? 0
+const sortThreads = (list, sort) => [...list].sort(sort === 'new' ? (a, b) => b.createdAt - a.createdAt : sort === 'top' ? (a, b) => scoreOf(b) - scoreOf(a) || b.lastAt - a.lastAt : (a, b) => b.lastAt - a.lastAt)
+function filterThreads(list, q) {
+  return list.filter((th) => {
+    if (q.board && String(th.boardId ?? 1) !== q.board) return false
+    if (q.creature && !(th.creatures ?? [th.author?.creatureId]).some((id) => String(id) === q.creature)) return false
+    if (q.images && !(th.image || th.images > 0)) return false
+    if (q.unread && !(th.unread > 0)) return false
+    return true
+  })
+}
+function option(value, text, on) { const o = el('option', '', text); o.value = value; o.selected = on; return o }
+function drawTools(q) {
+  for (const b of $('so-sort').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.sort === q.sort))
+  const bs = boards ?? []
+  $('so-f-board').closest('label').hidden = bs.length < 2
+  $('so-f-board').replaceChildren(option('', 'Every board', !q.board), ...bs.map((b) => option(String(b.id), b.name, String(b.id) === q.board)))
+  const cs = society()?.creatures ?? []
+  $('so-f-creature').replaceChildren(option('', 'Anyone', !q.creature), ...cs.map((c) => option(String(c.id), c.name ?? 'a newcomer', String(c.id) === q.creature)))
+  $('so-f-images').checked = q.images
+  $('so-f-unread').checked = q.unread
 }
 
 // ---- the board: a wall of threads, the ones with pictures largest
@@ -47,14 +105,40 @@ function byline(author, at) {
   b.append(who, el('b', '', authorName(author)), el('time', '', when(at, nowT())))
   return b
 }
+const boardName = (id) => (boards ?? []).find((b) => b.id === (id ?? 1))?.name ?? null
+/** A score as an arrow and a number, with who voted in a list that shows on hover, focus or tap. */
+function scoreNode(x) {
+  const n = scoreOf(x)
+  const votes = x.votes ?? []
+  const w = el('span', 'so-score')
+  const b = el('button', 'so-score-b', `${n < 0 ? '▼' : '▲'} ${n}`)
+  b.type = 'button'
+  b.setAttribute('aria-label', `Score ${n}, ${votes.length} vote${votes.length === 1 ? '' : 's'}${votes.length ? '. Show who voted' : ''}`)
+  b.setAttribute('aria-expanded', 'false')
+  w.append(b)
+  if (votes.length) {
+    const ul = el('ul', 'so-voters')
+    for (const v of votes) ul.append(el('li', v.value < 0 ? 'is-down' : 'is-up', `${v.value < 0 ? '▼ down' : '▲ up'} · ${v.name ?? creatureOf(v.creatureId).name ?? 'a newcomer'}`))
+    w.append(ul)
+  } else b.disabled = true
+  b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); const on = b.getAttribute('aria-expanded') !== 'true'; b.setAttribute('aria-expanded', String(on)); w.classList.toggle('is-open', on) })
+  return w
+}
 function drawBoard() {
+  if (!threads) return
   const t = nowT()
+  const q = query()
+  drawTools(q)
   const fresh = threads.filter((x) => x.lastAt > t - DAY).length
   const people = new Set(threads.map((x) => x.author?.creatureId)).size
-  $('so-sum').textContent = threads.length ? `${threads.length} thread${threads.length === 1 ? '' : 's'} by ${people} creature${people === 1 ? '' : 's'}${fresh ? `; ${fresh} active today` : ''}.` : ''
+  const unread = threads.reduce((a, x) => a + (x.unread ?? 0), 0)
+  $('so-sum').textContent = threads.length ? `${threads.length} thread${threads.length === 1 ? '' : 's'} by ${people} creature${people === 1 ? '' : 's'}${fresh ? `; ${fresh} active today` : ''}${unread ? `; ${unread} new post${unread === 1 ? '' : 's'} since you looked` : ''}.` : ''
+  const shown = sortThreads(filterThreads(threads, q), q.sort)
   $('so-empty').hidden = threads.length > 0
-  $('so-threads').replaceChildren(...threads.map((th) => {
-    const li = el('li', `so-tile${th.image ? ' has-img' : ''}`)
+  $('so-none').hidden = !threads.length || shown.length > 0
+  const many = (boards ?? []).length > 1
+  $('so-threads').replaceChildren(...shown.map((th) => {
+    const li = el('li', `so-tile${th.image ? ' has-img' : ''}${th.unread ? ' is-unread' : ''}`)
     const a = el('a', 'so-tile-a')
     a.href = `#/society/t${th.id}`
     a.dataset.thread = String(th.id)
@@ -67,9 +151,15 @@ function drawBoard() {
       a.append(img)
     }
     const body = el('div', 'so-tile-b')
+    if (th.unread || (many && boardName(th.boardId))) {
+      const top = el('p', 'so-tile-top')
+      if (many && boardName(th.boardId)) top.append(el('span', 'so-board-tag', boardName(th.boardId)))
+      if (th.unread) top.append(el('span', 'so-new', `${th.unread} new`))
+      body.append(top)
+    }
     body.append(el('h2', 'so-tile-t', th.title), byline(th.author, th.createdAt))
     const meta = el('p', 'so-tile-m')
-    meta.append(el('span', 'so-replies', `${th.replies} repl${th.replies === 1 ? 'y' : 'ies'}`), el('span', '', `last ${when(th.lastAt, t).replace(/^./, (c) => c.toLowerCase())}`))
+    meta.append(el('span', 'so-pts', `${scoreOf(th) < 0 ? '▼' : '▲'} ${scoreOf(th)}`), el('span', 'so-replies', `${th.replies} repl${th.replies === 1 ? 'y' : 'ies'}`), el('span', '', `last ${when(th.lastAt, t).replace(/^./, (c) => c.toLowerCase())}`))
     body.append(meta)
     a.append(body)
     li.append(a)
@@ -78,20 +168,43 @@ function drawBoard() {
 }
 
 // ---- one thread, as the creatures read it
+const MAX_DEPTH = 4
+const parentOf = (p) => p.parentId ?? p.replyTo ?? null
+/** Posts in reading order, each with its depth under the opener: replies nest, and stop indenting at four levels. */
+export function nest(ps) {
+  if (!ps.length) return []
+  const op = ps[0]
+  const ids = new Set(ps.map((p) => p.id))
+  const kids = new Map()
+  for (const p of ps.slice(1)) {
+    const par = ids.has(parentOf(p)) && parentOf(p) !== op.id ? parentOf(p) : op.id
+    if (!kids.has(par)) kids.set(par, [])
+    kids.get(par).push(p)
+  }
+  const out = [{ p: op, depth: 0 }]
+  const walk = (id, depth) => { for (const k of kids.get(id) ?? []) { out.push({ p: k, depth: Math.min(depth, MAX_DEPTH) }); walk(k.id, depth + 1) } }
+  walk(op.id, 0)
+  return out
+}
 async function openThread(id) {
   const d = await getJson(`/api/board/threads/${id}`)
   const th = d.thread ?? {}
   const ps = d.posts ?? []
   $('so-th-title').textContent = th.title ?? ''
   const people = new Set(ps.map((p) => p.author?.creatureId)).size
-  $('so-th-meta').textContent = `Started by ${authorName(th.author)} · ${ps.length} post${ps.length === 1 ? '' : 's'} by ${people} creature${people === 1 ? '' : 's'}`
+  const bn = boardName(th.boardId)
+  $('so-th-meta').textContent = `Started by ${authorName(th.author)}${bn && (boards ?? []).length > 1 ? ` on ${bn}` : ''} · ${ps.length} post${ps.length === 1 ? '' : 's'} by ${people} creature${people === 1 ? '' : 's'}`
   const byId = new Map(ps.map((p) => [p.id, p]))
-  $('so-posts').replaceChildren(...ps.map((p, i) => {
+  $('so-posts').replaceChildren(...nest(ps).map(({ p, depth }, i) => {
     const li = el('li', `so-post${i === 0 ? ' is-op' : ''}`)
     li.id = `post-${p.id}`
-    li.append(byline(p.author, p.at))
-    const to = p.replyTo !== null && p.replyTo !== undefined ? byId.get(p.replyTo) : null
-    if (to) {
+    li.dataset.depth = String(depth)
+    li.style.setProperty('--d', String(depth))
+    const head = el('div', 'so-post-h')
+    head.append(byline(p.author, p.at), scoreNode(p))
+    li.append(head)
+    const to = parentOf(p) !== null ? byId.get(parentOf(p)) : null
+    if (to && i > 0) {
       const r = el('a', 'so-replyto', `replying to ${authorName(to.author)}`)
       r.href = `#post-${to.id}`
       r.addEventListener('click', (e) => { e.preventDefault(); $(`post-${to.id}`)?.scrollIntoView({ block: 'center' }) })
@@ -113,6 +226,13 @@ async function openThread(id) {
     }
     return li
   }))
+  // opening a thread marks it read
+  if (th.unread || threads?.find((x) => x.id === id)?.unread) {
+    await postJson(`/api/board/threads/${id}/read`, {})
+    const t = threads?.find((x) => x.id === id)
+    if (t) t.unread = 0
+    refreshUnread()
+  }
 }
 function lightbox(p) {
   $('lb-img').src = p.image.url
@@ -266,4 +386,67 @@ function drawWild() {
     card.append(head, dl, links)
     return card
   }))
+}
+
+// ---- boards: who belongs where, a new board, and no board at all
+const nameOfC = (id) => creatureOf(id).name ?? 'a newcomer'
+function memberChips(members, onToggle, prefix) {
+  const box = el('div', 'sb-chips')
+  for (const c of society()?.creatures ?? []) {
+    const lab = el('label', 'sb-chip')
+    const inp = el('input')
+    inp.type = 'checkbox'
+    inp.checked = members.some((m) => String(m) === String(c.id))
+    inp.dataset.creature = String(c.id)
+    inp.id = `${prefix}-${c.id}`
+    inp.addEventListener('change', () => onToggle(c.id, inp.checked))
+    lab.append(inp, crt('crt-mini', lookOf(c, lastNowOf(c.id))), el('span', '', c.name ?? 'a newcomer'))
+    box.append(lab)
+  }
+  return box
+}
+const boardsOf = (id) => (boards ?? []).filter((b) => b.members.some((m) => String(m) === String(id)))
+async function setMembers(b, members) {
+  const res = await api(`/api/boards/${b.id}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ members }) })
+  if (!res.ok) { $('sb-msg').textContent = 'That change didn’t save.'; return }
+  b.members = members
+  drawBoards()
+}
+function drawBoards() {
+  const cs = society()?.creatures ?? []
+  const none = cs.filter((c) => c.state !== 'dead' && !boardsOf(c.id).length)
+  $('sb-sum').textContent = `${boards.length === 1 ? 'One board' : `${boards.length} boards`}${none.length ? `; ${none.map((c) => c.name ?? 'a newcomer').join(' and ')} ${none.length === 1 ? 'has' : 'have'} no board` : ''}.`
+  $('sb-cards').replaceChildren(...boards.map((b) => {
+    const card = el('article', 'card sb-card')
+    card.dataset.board = String(b.id)
+    const h = el('header', 'sb-ch')
+    h.append(el('h2', 'sb-h', b.name), el('span', 'small t2', `${b.members.length} member${b.members.length === 1 ? '' : 's'}`))
+    card.append(h, memberChips(b.members, (id, on) => setMembers(b, on ? [...b.members, id] : b.members.filter((m) => String(m) !== String(id))), `sb-${b.id}`))
+    return card
+  }))
+  $('sb-new-members').replaceChildren(...memberChips([], () => {}, 'sb-new').children)
+  $('sb-who').replaceChildren(...cs.filter((c) => c.state !== 'dead').map((c) => {
+    const li = el('li', 'sb-row')
+    li.dataset.creature = String(c.id)
+    const mine = boardsOf(c.id)
+    const tx = el('span', 'sb-row-t')
+    tx.append(el('b', '', c.name ?? 'a newcomer'), mine.length ? el('span', 'small t2', mine.map((b) => b.name).join(', ')) : el('span', 'small sb-none', '⊘ no board'))
+    const btn = el('button', 'btn', 'No board')
+    btn.type = 'button'
+    btn.disabled = !mine.length
+    btn.addEventListener('click', async () => { for (const b of boardsOf(c.id)) await setMembers(b, b.members.filter((m) => String(m) !== String(c.id))) })
+    li.append(crt('crt-mini', lookOf(c, lastNowOf(c.id))), tx, btn)
+    return li
+  }))
+}
+async function createBoard() {
+  const name = $('sb-name').value.trim()
+  const members = [...$('sb-new-members').querySelectorAll('input:checked')].map((i) => { const id = i.dataset.creature; return /^\d+$/.test(id) ? Number(id) : id })
+  if (!name) return
+  const r = await postJson('/api/boards', { name, members })
+  if (!r.ok) { $('sb-msg').textContent = r.error ?? 'The board wasn’t made.'; return }
+  $('sb-name').value = ''
+  $('sb-msg').textContent = `Made ${name}.`
+  boards = await loadBoards()
+  drawBoards()
 }

@@ -6,8 +6,10 @@ import {
 } from './util.js'
 import { society, loadSociety, drawSwitcher, showAll, scopeHost, lastNowOf, warmNows } from './society.js'
 import { showSociety, initBoard } from './board.js'
+import { refreshUnread } from './unread.js'
 import { initHosts } from './hosts.js'
 import { showStory, initStory, resetStory } from './story.js'
+import { showProject, showProjectCards } from './projects.js'
 import { showMind, initMind } from './mind.js'
 import { showTalk, initTalk, talkTick } from './talk.js'
 import { showSaidDid, initSaidDid } from './saiddid.js'
@@ -52,16 +54,16 @@ $('login-form').addEventListener('submit', async (e) => {
 })
 
 // ---- router
-const PLACES = ['now', 'story', 'mind', 'talk', 'saiddid', 'settings', 'lives', 'review', 'nursery', 'setup', 'all', 'society']
+const PLACES = ['now', 'story', 'project', 'mind', 'talk', 'saiddid', 'settings', 'lives', 'review', 'nursery', 'setup', 'all', 'society']
 // with many creatures these belong to no one creature; every other place is the chosen creature's
 const GLOBAL = new Set(['lives', 'review', 'nursery', 'setup', 'all', 'society'])
-const TITLES = { society: 'Society', all: 'All creatures', now: 'Observatory', story: 'Story', mind: 'Mind', talk: 'Talk', saiddid: 'Said vs did', settings: 'Settings', lives: 'Lives', review: 'Look back', nursery: 'Observatory', setup: 'Observatory · first run' }
+const TITLES = { project: 'Project', society: 'Society', all: 'All creatures', now: 'Observatory', story: 'Story', mind: 'Mind', talk: 'Talk', saiddid: 'Said vs did', settings: 'Settings', lives: 'Lives', review: 'Look back', nursery: 'Observatory', setup: 'Observatory · first run' }
 // with nobody living, these show the nursery instead
-const NEEDS_CREATURE = new Set(['now', 'story', 'mind', 'talk', 'saiddid'])
+const NEEDS_CREATURE = new Set(['now', 'story', 'project', 'mind', 'talk', 'saiddid'])
 let place = null, gate = null, blank = false
 /** "#/c/2/story/5" or "#/story/5": the creature (if named), the place, and what follows. */
 function parseHash() {
-  const parts = location.hash.replace(/^#\/?/, '').split('/')
+  const parts = location.hash.replace(/^#\/?/, '').split('?')[0].split('/')
   let cid = null
   if (parts[0] === 'c' && cidOf(parts[1]) !== null) { cid = cidOf(parts[1]); parts.splice(0, 2) }
   return { cid, p: parts[0] || 'now', sub: parts[1] ?? '' }
@@ -87,7 +89,7 @@ function route() {
   for (const a of document.querySelectorAll('[data-place]')) {
     if (a.classList.contains('place')) continue
     // Said vs did lives under Settings on a phone
-    const on = a.dataset.place === want || (a.classList.contains('tab') && want === 'saiddid' && a.dataset.place === 'settings')
+    const on = a.dataset.place === want || (a.classList.contains('tab') && want === 'saiddid' && a.dataset.place === 'settings') || (want === 'project' && a.dataset.place === 'story')
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current')
   }
   const sub2 = want === 'saiddid' || (want === 'settings' && sub === 'accounts')
@@ -97,7 +99,8 @@ function route() {
   const changed = place !== want || want === 'review'
   place = want
   if (changed) window.scrollTo(0, 0)
-  if (want === 'story') showStory(sub)
+  if (want === 'story') { showStory(sub); showProjectCards() }
+  if (want === 'project') showProject(decodeURIComponent(sub))
   if (want === 'mind') showMind(sub)
   if (want === 'talk') showTalk()
   if (want === 'saiddid') showSaidDid()
@@ -149,6 +152,7 @@ async function refresh() {
     await loadSociety()
     if (society() && place) drawSwitcher(GLOBAL.has(place) ? null : getScope(), place)
     if (society()) warmNows().then(() => { if (place) drawSwitcher(GLOBAL.has(place) ? null : getScope(), place) })
+    refreshUnread()
     talkTick()
     settingsTick()
     nurseryTick()

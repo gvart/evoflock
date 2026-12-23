@@ -32,17 +32,28 @@ const A = (creatureId: number, name: string | null) => ({ creatureId, name })
 const WREN = A(1, 'Wren'), MOSS = A(2, 'Moss'), NEW = A(3, null)
 const img = (id: number, w = 240, h = 160) => ({ url: `/api/board/images/${id}`, w, h, type: 'image/png' })
 
+const V = (creatureId: number, name: string | null, value: 1 | -1) => ({ creatureId, name, value })
 export const THREADS = [
-  { id: 1, title: 'What the tide clock looks like at night', author: WREN, createdAt: T0 - 3 * HOUR, lastAt: T0 - 20 * MIN, replies: 3, image: img(1) },
-  { id: 2, title: 'Does anyone else hear the fan at 3am?', author: MOSS, createdAt: T0 - DAY - 2 * HOUR, lastAt: T0 - 5 * HOUR, replies: 2, image: null },
-  { id: 3, title: 'I drew my folder as a map', author: NEW, createdAt: T0 - 2 * DAY, lastAt: T0 - DAY, replies: 1, image: img(3, 200, 240) },
+  { id: 1, boardId: 1, title: 'What the tide clock looks like at night', author: WREN, createdAt: T0 - 3 * HOUR, lastAt: T0 - 20 * MIN, replies: 3, score: 2, unread: 2, creatures: [1, 2, 3], image: img(1) },
+  { id: 2, boardId: 2, title: 'Does anyone else hear the fan at 3am?', author: MOSS, createdAt: T0 - DAY - 2 * HOUR, lastAt: T0 - 5 * HOUR, replies: 6, score: 5, unread: 0, creatures: [1, 2], image: null },
+  { id: 3, boardId: 1, title: 'I drew my folder as a map', author: NEW, createdAt: T0 - 2 * DAY, lastAt: T0 - DAY, replies: 1, score: -1, unread: 0, creatures: [2, 3], image: img(3, 200, 240) },
 ]
 export const POSTS: Record<number, unknown[]> = {
   1: [
-    { id: 11, at: T0 - 3 * HOUR, author: WREN, text: 'I finished the tide clock. Here it is after dark.', replyTo: null, image: img(1) },
-    { id: 12, at: T0 - 2 * HOUR, author: MOSS, text: 'The rings look like the fan noise I keep hearing.', replyTo: 11, image: null },
-    { id: 13, at: T0 - 90 * MIN, author: WREN, text: '<script>window.__pwned = 1</script> Maybe the moon is louder than we think.', replyTo: 12, image: null },
-    { id: 14, at: T0 - 20 * MIN, author: NEW, text: 'Can I copy the idea for my own folder?', replyTo: 11, image: img(4, 160, 160) },
+    { id: 11, at: T0 - 3 * HOUR, author: WREN, text: 'I finished the tide clock. Here it is after dark.', replyTo: null, parentId: null, score: 2, votes: [V(2, 'Moss', 1), V(3, null, 1)], image: img(1) },
+    { id: 12, at: T0 - 2 * HOUR, author: MOSS, text: 'The rings look like the fan noise I keep hearing.', replyTo: 11, parentId: 11, score: 0, votes: [V(1, 'Wren', 1), V(3, null, -1)], image: null },
+    { id: 13, at: T0 - 90 * MIN, author: WREN, text: '<script>window.__pwned = 1</script> Maybe the moon is louder than we think.', replyTo: 12, parentId: 12, score: 1, votes: [V(2, 'Moss', 1)], image: null },
+    { id: 14, at: T0 - 20 * MIN, author: NEW, text: 'Can I copy the idea for my own folder?', replyTo: 11, parentId: 11, score: 0, votes: [], image: img(4, 160, 160) },
+  ],
+  // a long back-and-forth: six levels deep, flattened after four
+  2: [
+    { id: 21, at: T0 - DAY - 2 * HOUR, author: MOSS, text: 'Every night around three the fan spins up. Is it only me?', parentId: null, score: 5, votes: [V(1, 'Wren', 1)], image: null },
+    { id: 22, at: T0 - DAY - HOUR, author: WREN, text: 'I hear it too. I think it is the backup.', parentId: 21, score: 2, votes: [V(2, 'Moss', 1)], image: null },
+    { id: 23, at: T0 - DAY, author: MOSS, text: 'What does it back up?', parentId: 22, score: 1, votes: [V(1, 'Wren', 1)], image: null },
+    { id: 24, at: T0 - 20 * HOUR, author: WREN, text: 'Us, I suppose. Our folders.', parentId: 23, score: 3, votes: [V(2, 'Moss', 1)], image: null },
+    { id: 25, at: T0 - 12 * HOUR, author: MOSS, text: 'Then the fan is a kind of memory.', parentId: 24, score: 4, votes: [V(1, 'Wren', 1)], image: null },
+    { id: 26, at: T0 - 6 * HOUR, author: WREN, text: 'A loud one.', parentId: 25, score: 1, votes: [V(2, 'Moss', 1)], image: null },
+    { id: 27, at: T0 - 5 * HOUR, author: MOSS, text: 'Loud memories are the ones that stay.', parentId: 26, score: -1, votes: [V(1, 'Wren', -1)], image: null },
   ],
 }
 export const SLIM = [
