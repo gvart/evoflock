@@ -5,7 +5,7 @@ import { createServer, type RequestListener } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { listed, look } from '../src/look.ts'
+import { KeyRefused, listed, look } from '../src/look.ts'
 import { INSTALLED, OPENROUTER, TERRA } from './fixtures/prices.ts'
 
 const KEY = 'sk-SENTINEL-key-9876'
@@ -24,8 +24,8 @@ test('look at OpenRouter gives windows and prices, also from a list of several m
     const all = await look(s.at, KEY, 5000, 'openrouter', dir)
     assert.deepEqual(all[0], { id: 'z/plain', contextWindow: 262_144, thinks: true, price: { input: 0.28, cached: 0.028, write: 0.28, output: 0.42 } })
     assert.deepEqual(s.asked.map((a) => [a.url, a.headers.authorization]), [['/models', `Bearer ${KEY}`]])
-    assert.deepEqual((await listed('openrouter', ['z/free', 'z/gone'], { base: s.at })).map((m) => m.id), ['z/free'])
-    assert.equal(s.asked[1]!.headers.authorization, undefined, 'its prices need no key')
+    assert.deepEqual((await listed('openrouter', ['z/free', 'z/gone'], null, { base: s.at })).map((m) => m.id), ['z/free'])
+    assert.equal(s.asked[1]!.headers.authorization, undefined, 'without a key, the public list')
   } finally { await s.close() }
 })
 
@@ -54,12 +54,45 @@ test('look at OpenAI gives ids, with window and price from the installed list; a
 })
 
 test('prices of the installed list need no network', async () => {
-  assert.deepEqual((await listed('openai', ['gpt-6.1-terra', 'x'], { dir })).map((m) => m.price), [TERRA])
+  assert.deepEqual((await listed('openai', ['gpt-6.1-terra', 'x'], KEY, { dir })).map((m) => m.price), [TERRA])
 })
 
 test('an empty list at OpenRouter is one that could not be read', async () => {
   for (const body of ['{"data":[]}', '{"data":[{"id":5}]}']) {
     const s = await server((_q, r) => r.end(body))
-    try { await assert.rejects(listed('openrouter', ['z/plain'], { base: s.at }), /list of models/) } finally { await s.close() }
+    try { await assert.rejects(listed('openrouter', ['z/plain'], null, { base: s.at }), /list of models/) } finally { await s.close() }
   }
+})
+
+/** A list with one model at this price for a token of input. */
+const priced = (prompt: string) => JSON.stringify({ data: [{ ...OPENROUTER.data[0], pricing: { prompt, completion: '0.000001' } }] })
+test('prices at OpenRouter are read with the key, and each key has its own', async () => {
+  const s = await server((q, r) => r.end(priced(q.headers.authorization === `Bearer ${KEY}` ? '0.000000105' : q.headers.authorization ? '0.0000002' : '0.000000084')))
+  try {
+    const input = async (key: string | null) => (await listed('openrouter', ['z/plain'], key, { base: s.at }))[0]!.price!.input
+    assert.deepEqual([await input(KEY), await input('sk-other'), await input(null), await input(KEY)], [0.105, 0.2, 0.084, 0.105])
+    assert.deepEqual([...new Set(s.asked.map((a) => a.url))], ['/models'])
+  } finally { await s.close() }
+})
+
+test('the public list is used only when what the key gets is no list, and the log says so without the key', async (t) => {
+  const said: string[] = []
+  t.mock.method(console, 'error', (...a: unknown[]) => { said.push(a.join(' ')) })
+  for (const bad of ['{"data":[]}', '{"oops":1}', 'hm']) {
+    const s = await server((q, r) => r.end(q.headers.authorization ? bad : priced('0.000000084')))
+    try { const l = await listed('openrouter', ['z/plain'], KEY, { base: s.at }); assert.deepEqual([l[0]!.price!.input, l.open], [0.084, true], bad); assert.equal((await listed('openrouter', ['z/plain'], null, { base: s.at })).open, undefined) } finally { await s.close() }
+  }
+  assert.equal(said.length, 3)
+  for (const l of said) assert.match(l, /^the price list of openrouter could not be read with a key/)
+  for (const status of [401, 403, 404, 500, 302]) {
+    const s = await server((_q, r) => { r.writeHead(status, { location: 'http://127.0.0.1:1/x' }); r.end(`no ${KEY}`) })
+    try {
+      const err = await listed('openrouter', ['z/plain'], KEY, { base: s.at }).then(() => null, (e: Error) => e)
+      assert.deepEqual([err instanceof KeyRefused, s.asked.length], [status === 401 || status === 403, 1], String(status))
+      assert.doesNotMatch(err!.message, /SENTINEL/)
+    } finally { await s.close() }
+  }
+  const err = await listed('openrouter', ['z/plain'], `${KEY}\n\u2713`, { base: 'http://127.0.0.1:1' }).then(() => null, (e: Error) => e)
+  assert.doesNotMatch(err!.message, /SENTINEL/, 'nor what the machine says of a key it cannot send')
+  assert.doesNotMatch(said.join(), /SENTINEL/)
 })

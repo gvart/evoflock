@@ -8,10 +8,10 @@ import type { ContainerHost } from './container.ts'
 import type { ClaudeConnect } from './claude-auth.ts'
 import type { Owner } from './creature-fs.ts'
 import { abandonBirth, readBirth } from './lifecycle.ts'
-import { addModel, changeModel, checkGive, checkModelId, deleteModel, deliver, finish, forget, known, LIST_AWAY, NO_PROGRAM, OLD_ENGINE, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
+import { addModel, changeModel, checkGive, checkKey, checkModelId, deleteModel, deliver, finish, forget, KEY_NO, known, LIST_AWAY, NO_PROGRAM, OLD_ENGINE, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
 import { BASE, brokenModels, CLAUDE, givens, givenTo, isPaid, isZone, keyOf, keyReader, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, sizesOf, tempToken, type ModelEntry } from './models.ts'
-import { servedWindow } from './look.ts'
-import type { Listed } from './prices.ts'
+import { KeyRefused, servedWindow } from './look.ts'
+import type { Listed, Prices } from './prices.ts'
 import { probe } from './model-probe.ts'
 import { envSecret } from './claude-auth.ts'
 import { resolveOwner } from './creature-fs.ts'
@@ -35,8 +35,8 @@ export type StewardOptions = {
   claude?: (id: number) => ClaudeConnect
   /** the folder of the saved models, and the port on each creature network's gateway where they are reached */
   models?: { dir: string; relayPort: number
-    /** what the price lists say of these models of a provider now */
-    lists(provider: keyof typeof BASE, ids: string[]): Promise<Listed[]>
+    /** what the price lists say of these models of a provider now, to whoever has this key */
+    lists(provider: keyof typeof BASE, ids: string[], key: string | null): Promise<Prices>
     /** what a test of a model runs, and as whom; null when that is not there, or why there can be none now */
     test?(): { bin: string; user?: Owner; under?: string; timeoutMs?: number } | string | null }
 }
@@ -142,10 +142,13 @@ export function makeSteward(o: StewardOptions) {
     if (missed.length) throw new Refused(500, `the model was ${done}, but creature ${missed.join(', ')} could not be told; do it again`)
   }
 
-  /** What the lists say of these models; null when that cannot be read. */
-  async function lookUp(provider: unknown, ids: unknown[], quiet = false): Promise<Listed[] | null> {
+  /** The key to read a provider's price list with: the one entered now, else the saved one. Only OpenRouter's needs one. */
+  const listKey = (dir: string, provider: unknown, id: unknown, set: Record<string, unknown> = {}): string | null =>
+    provider !== 'openrouter' ? null : set.key !== undefined ? checkKey(set.key) : typeof id === 'string' ? keyReader(dir)(id, BASE.openrouter) : null
+  /** What the lists say of these models; null when that cannot be read. Throws a Refused when it is the key. */
+  async function lookUp(provider: unknown, ids: unknown[], key: string | null, quiet = false): Promise<Prices | null> {
     if (!isPaid(provider)) return []
-    try { return await o.models!.lists(provider, ids.filter((x) => typeof x === 'string')) } catch (err) { if (!quiet) console.error(`the price list of ${provider} could not be read:`, (err as Error).message); return null }
+    try { return await o.models!.lists(provider, ids.filter((x) => typeof x === 'string'), key) } catch (err) { if (err instanceof KeyRefused) throw new Refused(400, KEY_NO); if (!quiet) console.error(`the price list of ${provider} could not be read:`, (err as Error).message); return null }
   }
 
   const nano = (dollars: number) => Math.round(dollars * 1e9)
@@ -157,8 +160,11 @@ export function makeSteward(o: StewardOptions) {
     if (!g || !m?.money) return null
     const trouble = moneyTrouble(m)
     if (trouble) return trouble
-    const all = (await readSpent(dir, o.models!.relayPort))[m.id] ?? { day: 0, week: 0, held: { day: 0, week: 0 }, open: 0, creatures: {} as Record<string, never> }
     const share = limitOf(m, g) as { day: number | null; week: number | null }
+    const small = (of: { day: number | null; week: number | null }) => (['day', 'week'] as const).some((k) => of[k] !== null && nanoLimit(of[k]!) < sizesOf(m).opening)
+    if (small(m.money)) return 'The limit of its model is too low to begin. Raise it.'
+    if (small(share)) return 'Its own limit is too low to begin. Raise it.'
+    const all = (await readSpent(dir, o.models!.relayPort))[m.id] ?? { day: 0, week: 0, held: { day: 0, week: 0 }, open: 0, creatures: {} as Record<string, never> }
     const own = all.creatures[id] ?? { day: 0, week: 0 }
     const { opening } = sizesOf(m)
     for (const [k, word] of [['week', 'for this week'], ['day', 'for today']] as const) {
@@ -185,7 +191,7 @@ export function makeSteward(o: StewardOptions) {
       let test: NonNullable<ModelEntry['test']>
       try { test = await probe(m, { timeoutMs: TEST_MS, ...how, relayUrl: `http://127.0.0.1:${o.models!.relayPort}/v1`, token }) } finally { end() }
       const window = m.provider === 'local' && !m.money && test.answered && (m.contextWindow === null || m.measured) ? await servedWindow(m.baseUrl!, m.modelId, keyReader(dir)(m.id, m.baseUrl!)) : null
-      const lists = await lookUp(m.provider, [m.modelId, m.deepId])
+      const lists = await lookUp(m.provider, [m.modelId, m.deepId], listKey(dir, m.provider, m.id)).catch(() => null)
       // as it is now: it may have a new name, or a window that someone entered meanwhile
       const now = readModels(dir).find((x) => x.id === m.id)
       if (!now) throw new Refused(404, 'this model was removed while it was tested')
@@ -202,14 +208,14 @@ export function makeSteward(o: StewardOptions) {
   /** The models every creature here can be given. A key goes in; what comes out holds none. */
   async function handleModels(dir: string, c: Record<string, unknown>): Promise<Result> {
     try {
-      const extra = Object.keys(c).filter((k) => !['do', 'id', 'set', ...(c.do === 'model-prices' ? ['provider', 'modelId'] : [])].includes(k))
+      const extra = Object.keys(c).filter((k) => !['do', 'id', 'set', ...(c.do === 'model-prices' ? ['provider', 'modelId', 'key'] : [])].includes(k))
       if (extra.length) throw new Refused(400, `unexpected fields: ${extra.join(', ')}`)
       switch (c.do) {
         case 'model-list': return { ok: true, ...zone(dir), models: [CLAUDE_ENTRY, ...readModels(dir), ...brokenModels(dir).map((m) => ({ ...m, broken: true as const }))].map((m) => ({ ...m, usedBy: usedBy(dir, m.id),
           ...(m.money ? { given: givens(dir).filter(([, g]) => g.model === m.id).map(([creature, { limit, lifeEnds }]) => ({ creature, limit, lifeEnds })) } : {}) })) }
         case 'model-add': {
           const s = isObj(c.set) ? c.set : {}
-          return { ok: true, model: addModel(dir, c.set, await lookUp(s.provider, [s.modelId, s.deepId])) }
+          return { ok: true, model: addModel(dir, c.set, await lookUp(s.provider, [s.modelId, s.deepId], listKey(dir, s.provider, null, s))) }
         }
         case 'model-change': {
           const s = isObj(c.set) ? c.set : {}
@@ -217,8 +223,15 @@ export function makeSteward(o: StewardOptions) {
           // the limit of a birth was chosen for the model as it was
           if (old && 'money' in s && (s.money === null) !== !old.money && ids().some((n) => bornWith(n) === c.id)) throw new Refused(409, 'a creature is being woken with this model; try again when it lives')
           if (old && !old.money && isObj(s.money) && usedBy(dir, old.id).some((n) => bornWith(n) !== old.id && !mindFor(n)!.mind.knowsMoney())) throw new Refused(409, OLD_ENGINE)
-          const found = 'modelId' in s || 'deepId' in s || isObj(s.money) || ('contextWindow' in s && old?.money) ? await lookUp(old?.provider, [s.modelId ?? old?.modelId, s.deepId ?? old?.deepId]) : []
-          const { model, told } = changeModel(dir, c.id, c.set, found)
+          let no: unknown = null
+          const found = 'modelId' in s || 'deepId' in s || isObj(s.money) || ('contextWindow' in s && old?.money) ? await lookUp(old?.provider, [s.modelId ?? old?.modelId, s.deepId ?? old?.deepId], listKey(dir, old?.provider, c.id, s)).catch((err) => {
+            // what needs no list is changed all the same, unless it is the new key that is refused
+            if (s.key !== undefined) throw err
+            no = err
+            return null
+          }) : []
+          let model: ModelEntry, told: boolean
+          try { ({ model, told } = changeModel(dir, c.id, c.set, found)) } catch (err) { throw no && (err as Error).message === LIST_AWAY ? no : err }
           if (told) tellUsers(dir, model.id, 'changed')
           return { ok: true, model }
         }
@@ -226,9 +239,9 @@ export function makeSteward(o: StewardOptions) {
         case 'model-prices': {
           if (!isPaid(c.provider)) throw new Refused(400, 'there is no price list for this provider')
           const id = checkModelId(c.modelId)
-          const found = await lookUp(c.provider, [id])
+          const found = await lookUp(c.provider, [id], listKey(dir, c.provider, c.id, c))
           if (!found) throw new Refused(503, LIST_AWAY)
-          return { ok: true, listed: found[0] ?? { id, contextWindow: null, price: null } }
+          return { ok: true, listed: { ...(found[0] ?? { id, contextWindow: null, price: null, missing: true as const }), ...(found.open ? { open: true as const } : {}) } }
         }
         case 'model-spend': return { ok: true, spend: await readSpent(dir, o.models!.relayPort) }
         case 'model-remove':
@@ -308,15 +321,18 @@ export function makeSteward(o: StewardOptions) {
     const of = (p: keyof typeof BASE) => readModels(dir).filter((m) => m.provider === p && m.money)
     for (const p of Object.keys(BASE) as (keyof typeof BASE)[]) {
       if ((p !== 'openrouter' && !installed) || !of(p).length) continue
-      const found = await lookUp(p, [...new Set(of(p).flatMap((m) => [m.modelId, m.deepId ?? []].flat()))], true)
-      if (!found) { ok = false; continue }
-      // as they are now: one may have been changed meanwhile
-      for (const m of of(p)) try {
-        const next = relist(m, found)
-        if (isDeepStrictEqual(next, m)) continue
-        saveModel(dir, next)
-        if (next.thinks !== m.thinks) tellUsers(dir, m.id, 'read again')
-      } catch (err) { console.error(`the price of model ${m.id} could not be saved:`, (err as Error).message) }
+      for (const key of new Set(of(p).map((m) => listKey(dir, p, m.id)))) {
+        const mine = () => of(p).filter((m) => listKey(dir, p, m.id) === key)
+        const found = await lookUp(p, [...new Set(mine().flatMap((m) => [m.modelId, m.deepId ?? []].flat()))], key, true).catch(() => null)
+        if (!found) { ok = false; continue }
+        // as they are now: one may have been changed meanwhile
+        for (const m of mine()) try {
+          const next = relist(m, found)
+          if (isDeepStrictEqual(next, m)) continue
+          saveModel(dir, next)
+          if (next.thinks !== m.thinks) tellUsers(dir, m.id, 'read again')
+        } catch (err) { console.error(`the price of model ${m.id} could not be saved:`, (err as Error).message) }
+      }
     }
     return ok
   }

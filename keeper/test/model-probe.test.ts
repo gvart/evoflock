@@ -9,7 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { endUser, freshDir, probe } from '../src/model-probe.ts'
 import { readModels, tempToken } from '../src/models.ts'
 import { PAID } from '../src/relay.ts'
-import { tillWorld } from './fixtures/till.ts'
+import { tillWorld, until } from './fixtures/till.ts'
 import { call, fakePi, good, probeWorld, wordIn } from './fixtures/probe.ts'
 
 const KEY = 'sk-local-SENTINEL-key-9876'
@@ -50,6 +50,40 @@ for (const [kind, bin, skip] of [['stand-in', fake, false], ['real program', () 
     assert.deepEqual(w.calls().map((c) => c.body.max_tokens), [1000, 1000])
     assert.ok(w.day(0) > 0)
     assert.equal(w.day(), w.day(0))
+  })
+
+  test(`${kind}: a model that OpenRouter does not offer at the saved price: the person hears both reasons, the creature the plain sentence`, { skip }, async (t) => {
+    const none = { status: 404, body: { error: { message: 'No endpoints found matching your data policy, SENTINEL' } } }
+    const w = await tillWorld(t, [none, none, none])
+    const test = async () => (await probe(readModels(w.dir)[0]!, { bin: bin(), relayUrl: `http://127.0.0.1:${w.relay.port}/v1`, token: tempToken(w.dir, 'm1').token, timeoutMs: 30_000 })).error
+    assert.equal(await test(), 'No provider offers it at the saved price and with your settings at OpenRouter. Look at the price again, or at your privacy settings there.')
+    const r = await w.call()
+    assert.deepEqual([r.status, r.says], [404, 'The model is not offered by its provider at the moment.'])
+    assert.doesNotMatch(r.text + w.lines.join(), /SENTINEL|data policy/)
+    w.save({}, { provider: 'local', baseUrl: `${w.fake.url}/v1` })
+    assert.match((await test())!, /check its id and the address/)
+  })
+
+  test(`${kind}: leaves as soon as it has the last piece, and the log does not call that broken off`, { skip }, async (t) => {
+    const w = await tillWorld(t, [])
+    const piece = (v: object | string) => `data: ${typeof v === 'string' ? v : JSON.stringify(v)}\n\n`
+    const s = createServer((req, res) => {
+      if (req.method === 'HEAD') return res.end()
+      req.resume().on('end', () => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' })
+        res.write(piece({ choices: [{ index: 0, delta: { content: 'Hi' } }] }) + piece({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }))
+        setTimeout(() => res.write(piece({ choices: [], usage: { prompt_tokens: 1000, completion_tokens: 100, total_tokens: 1100 } })), 100)
+        setTimeout(() => res.write(piece('[DONE]')), 200)
+        setTimeout(() => res.end(), 500)
+      })
+    })
+    await new Promise<void>((r) => s.listen(0, '127.0.0.1', r))
+    t.after(() => { s.closeAllConnections(); s.close() })
+    w.save({}, { provider: 'local', baseUrl: `http://127.0.0.1:${(s.address() as AddressInfo).port}/v1` })
+    assert.equal((await probe(readModels(w.dir)[0]!, { bin: bin(), relayUrl: `http://127.0.0.1:${w.relay.port}/v1`, token: tempToken(w.dir, 'm1').token, timeoutMs: 30_000 })).answered, true)
+    const said = () => w.lines.filter((l) => /^test: .* in \d+ ms/.test(l) && !l.includes(' 404 '))
+    await until(() => said().length > 0)
+    assert.match(said().join(), /^test: 200 in \d+ ms$/)
   })
 
   test(`${kind}: writes the tool call as text: tools is false`, { skip }, async (t) => {
@@ -131,19 +165,26 @@ test('it gets only what it needs: an empty home, its token in no argument, no ke
   assert.deepEqual(readdirSync(under), [])
 })
 
-for (const [when, script, ms] of [['at the time limit', [{ text: 'hm', hangMs: 20_000 }], 1500], ['after its answer', good, 20_000]] as const) {
+for (const [when, script, limit] of [['at the time limit', [{ text: 'hm', hangMs: 60_000 }], 1500], ['after its answer', good, 20_000]] as const) {
   test(`all it started is ended ${when}, and its folder is gone`, async (t) => {
     quiet(t)
-    const under = mkdtempSync(join(tmpdir(), 'under-'))
-    const at = mkdtempSync(join(tmpdir(), 'dump-'))
-    const w = await probeWorld(t, [...script])
-    const { token } = tempToken(w.dir, w.m.id)
-    const from = Date.now()
-    await probe(w.m, { bin: fakePi({ dump: join(at, 'd'), child: join(at, 'c') }), relayUrl: w.relayUrl, token, timeoutMs: ms, under })
-    assert.ok(Date.now() - from < 10_000)
-    await sleep(100)
-    for (const pid of [JSON.parse(readFileSync(join(at, 'd'), 'utf8')).pid, Number(readFileSync(join(at, 'c'), 'utf8'))]) assert.equal(alive(pid), false)
-    assert.deepEqual(readdirSync(under), [])
+    // on a busy computer it may be ended before it has written who it is: then once more, with more time
+    for (let ms: number = limit; ; ms *= 2) {
+      const under = mkdtempSync(join(tmpdir(), 'under-'))
+      const at = mkdtempSync(join(tmpdir(), 'dump-'))
+      const w = await probeWorld(t, [...script])
+      const { token } = tempToken(w.dir, w.m.id)
+      const from = Date.now()
+      await probe(w.m, { bin: fakePi({ dump: join(at, 'd'), child: join(at, 'c') }), relayUrl: w.relayUrl, token, timeoutMs: ms, under })
+      assert.ok(Date.now() - from < (script === good ? 10_000 : ms + 8500))
+      assert.deepEqual(readdirSync(under), [])
+      const read = (f: string) => { try { return readFileSync(join(at, f), 'utf8') } catch { return '' } }
+      if ((!read('d') || !read('c')) && ms * 2 <= 24_000) continue
+      const pids = [JSON.parse(read('d')).pid, Number(read('c'))]
+      assert.ok(pids.every((pid) => pid > 0))
+      await until(() => !pids.some(alive))
+      return
+    }
   })
 }
 

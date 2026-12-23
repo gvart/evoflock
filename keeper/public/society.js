@@ -3,7 +3,7 @@
 import { $, el, getScope, clock, minOfDay, midnight, dur, pct, moodQuad, QUAD_WORDS, setCreature, MIN } from './util.js'
 import { awakeToday, inForce, withEntry } from './models.js'
 import { moneyOf } from './money.js'
-import { S, computeState, arcsFor } from './app.js'
+import { S, computeState, asleepWord, arcsFor } from './app.js'
 import { drawUnread } from './unread.js'
 
 let last = null
@@ -43,17 +43,19 @@ const STATE_WORDS = { waking: 'waking', alive: 'alive', dying: 'its last day', d
 /** The words under a creature's name: what it is doing, as well as the registry knows. */
 function stateWord(c, n) {
   if (n) {
-    const st = computeState(n)
+    const st = computeState(n, c.id)
     if (st.body === 'dead') return 'its life is over'
     if (!n.creature && n.creature !== undefined) return 'no one yet'
-    return { awake: 'awake', asleep: n.nextWakeAt > n.at ? `asleep · wakes ${clock(n.nextWakeAt)}` : 'asleep', longsleep: 'in its long sleep', paused: 'paused', firstday: 'brand new' }[st.body] ?? 'alive'
+    if (st.card === 'stopped') return 'stopped'
+    return { awake: 'awake', asleep: asleepWord(n, c.id), longsleep: 'in its long sleep', paused: 'paused', firstday: 'brand new' }[st.body] ?? 'alive'
   }
   return c.awake ? 'awake' : STATE_WORDS[c.state] ?? c.state ?? ''
 }
 export function lookOf(c, n) {
   if (!n && isOff(c)) return { tint: 'unknown', asleep: true, faded: true } // a computer that can't be reached: grey, as stopped is
   if (n) {
-    const st = computeState(n)
+    const st = computeState(n, c.id)
+    if (st.card === 'stopped') return { tint: 'unknown', asleep: true, dim: true }
     const quad = moodQuad(n.mood) ?? 'unknown'
     return { awake: { tint: quad, awake: true }, asleep: { tint: quad, asleep: true }, longsleep: { tint: 'pleasant-calm', asleep: true }, paused: { tint: 'unpleasant-calm', asleep: true, faded: true }, firstday: { tint: 'pleasant-calm' }, dead: { tint: 'gone', asleep: true } }[st.body] ?? { tint: quad }
   }
@@ -82,7 +84,7 @@ export function drawSwitcher(id = getScope(), place = 'now') {
   document.body.classList.toggle('is-society', !!soc)
   for (const a of document.querySelectorAll('[data-society-only]')) a.hidden = !soc
   if (!soc) return
-  if (S.now && id !== null) nows.set(id, S.now)
+  if (S.now && id !== null) nows.set(id, Object.assign(S.now, S.mind ? { mind: S.mind } : {})) // kept for when another one is watched
   const items = (wide) => soc.creatures.map((c) => {
     const a = el('a', `sw-item${wide ? '' : ' sw-chip'}${isOff(c) ? ' is-off' : ''}`)
     a.href = hrefOf(c.id, place)
@@ -141,7 +143,7 @@ function draw() {
   const soc = society()
   const t = S.now?.at ?? Date.now()
   const alive = soc.creatures.filter((c) => c.state !== 'dead' && c.state !== 'empty')
-  const awake = soc.creatures.filter((c) => { const n = nows.get(c.id); return n ? computeState(n).body === 'awake' : c.awake })
+  const awake = soc.creatures.filter((c) => { const n = nows.get(c.id); const st = n && computeState(n, c.id); return n ? st.body === 'awake' && st.card !== 'stopped' : c.awake })
   $('all-sum').textContent = `${alive.length === 1 ? 'One creature lives' : `${alive.length} creatures live`} here${awake.length ? `; ${awake.length === 1 ? `${nameOf(awake[0])} is` : `${awake.length} are`} awake now` : '; all asleep right now'}.`
   $('all-cards').replaceChildren(...soc.creatures.map((c) => {
     const n = nows.get(c.id)

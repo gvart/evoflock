@@ -1,6 +1,6 @@
 import { boardLine, type BoardNews } from "./board.ts";
 import fs from "node:fs";
-import { MINIMAL_NOTE } from "./brain.ts";
+import { ownNote } from "./brain.ts";
 import type { Brain, Goal, Step } from "./brain.ts";
 import type { Body } from "./hardware.ts";
 import { describeBody } from "./hardware.ts";
@@ -196,7 +196,7 @@ export function buildPrompt(i: {
   const goals = brain.goals("active");
   if (goals.length > 0) head.push(`Your active goals:\n${cap(goals.map((g) => goalLine(g, brain.steps(g.id))).join("\n"))}`);
 
-  const cue = [last?.note && last.note !== MINIMAL_NOTE ? last.note : "", ...goals.map((g) => g.text), ...unread.map((u) => u.text)].join(" ");
+  const cue = [ownNote(last?.note) ?? "", ...goals.map((g) => g.text), ...unread.map((u) => u.text)].join(" ");
   const mems = cue.trim() ? brain.recall(cue, { limit: MAX_MEMORIES, wakeId: i.wakeId }) : [];
   const build = (n: number) => {
     const parts = [...head];

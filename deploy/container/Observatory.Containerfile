@@ -15,7 +15,8 @@ RUN apt-get update \
  && groupadd --gid 70004 creature && useradd --no-log-init --create-home --uid 70004 --gid 70004 --shell /bin/bash creature \
  && usermod -aG creature keeper
 # what the test of a model runs, as keeper-probe
-RUN npm install --prefix /opt/pi --ignore-scripts --no-audit --no-fund --save-exact @earendil-works/pi-coding-agent@1.11.0 \
+COPY deploy/container/pi/ /opt/pi/
+RUN npm ci --prefix /opt/pi --ignore-scripts --omit=dev --no-audit --no-fund \
  && chmod -R a+rX /opt/pi \
  && npm cache clean --force \
  && rm -rf /root/.npm

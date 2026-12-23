@@ -14,6 +14,7 @@ import { checkMind } from '../../engine/src/mind.ts'
 import { BASE, byToken, givenTo, keyOf, keyReader, limitOf, moneyTrouble, priceMark, readDesk, readModels, saveModel, type Money } from '../src/models.ts'
 import { limitWarning, relist } from '../src/minds.ts'
 import * as helper from '../src/helper.ts'
+import { KeyRefused } from '../src/look.ts'
 
 const KEY = 'sk-or-SENTINEL-key-4321'
 const FORBIDDEN = /owner|keeper|observ|monitor|watch|recorder|sensor|mirror|seen/i
@@ -36,9 +37,19 @@ test('a paid model is saved with its price and limits; it has 64,000 tokens of m
   assert.deepEqual([noPrice.money, noPrice.contextWindow], [undefined, 64_000])
 })
 
+test('only an own server and OpenRouter can be added until the others are built', async () => {
+  const w = mindWorld()
+  for (const provider of ['openai', 'gemini', 'anthropic']) for (const over of [{}, { money: null }]) assert.deepEqual(says(await w.addPaid({ provider, ...over })), [400, 'A model of this provider cannot be added yet. Choose OpenRouter, or a server with its address.'])
+  assert.deepEqual(says(await w.addPaid({ provider: 'x' })), [400, 'provider must be local or openrouter'])
+  assert.deepEqual(readModels(w.models), [])
+})
+
 test('whether it thinks comes from the list, else openai and gemini do', async () => {
   const w = mindWorld()
-  const thinks = async (provider: string) => (await w.addPaid({ provider })).model!.thinks
+  const thinks = async (provider: keyof typeof BASE) => {
+    const m = w.saved(provider, { modelId: 'old', money: undefined })
+    return (await w.s.handle({ do: 'model-change', id: m.id, set: { modelId: 'z/plain' } })).model!.thinks
+  }
   assert.deepEqual([await thinks('openai'), await thinks('gemini'), await thinks('openrouter'), await thinks('anthropic')], [true, true, undefined, undefined])
   w.listed.now = [{ id: 'z/plain', contextWindow: null, price: null, thinks: false }]
   assert.equal(await thinks('openai'), false)
@@ -166,8 +177,8 @@ test('mind.json has no amount, no price, no share and no end of life', async () 
   assert.equal((await w.s.handle({ do: 'creature-model', model: m!.id, limit: { kind: 'money', day: 1.5, week: 5 } })).ok, true)
   assert.equal(givenTo(w.models, 1)!.lifeEnds, T + 3 * 86_400_000)
   assert.deepEqual(w.mindOf(1), { via: 'relay', name: 'z/plain', model: 'z/plain', deep: null, contextWindow: 64_000, limit: { kind: 'money' } })
-  const { model: o } = await w.addPaid({ provider: 'openai', modelId: 'gpt-x', money: { price: PRICE, day: 5, week: 10 } })
-  assert.equal((await w.s.handle({ do: 'creature-model', model: o!.id })).ok, true)
+  const o = w.saved('openai', { name: 'gpt-x', modelId: 'gpt-x', thinks: true })
+  assert.equal((await w.s.handle({ do: 'creature-model', model: o.id })).ok, true)
   assert.deepEqual(w.mindOf(1), { via: 'relay', name: 'gpt-x', model: 'gpt-x', deep: null, contextWindow: 64_000, format: 'responses', thinks: true, limit: { kind: 'money' } })
   assert.doesNotMatch(JSON.stringify(w.mindOf(1)), FORBIDDEN)
   assert.deepEqual([checkMind(w.e.dataDir).problem, checkMind(w.e.dataDir).mind!.limit], [null, { kind: 'money' }], 'the engine reads it')
@@ -244,8 +255,8 @@ test('the same for a creature in a container', async () => {
 
 test('the engine reads the format and what thinks without a complaint, when the limit is one it knows', async () => {
   const w = mindWorld()
-  const { model: m } = await w.addPaid({ provider: 'gemini', money: null })
-  assert.equal((await w.s.handle({ do: 'creature-model', model: m!.id, limit: time })).ok, true)
+  const m = w.saved('gemini', { money: undefined, thinks: true })
+  assert.equal((await w.s.handle({ do: 'creature-model', model: m.id, limit: time })).ok, true)
   assert.equal(w.mindOf(1).format, 'gemini')
   assert.equal(checkMind(w.e.dataDir).problem, null)
 })
@@ -357,7 +368,7 @@ test('while the list cannot be read, no money is set at OpenRouter; a lower limi
   assert.equal((await change({ money: { price: PRICE, day: 1.4, week: 5 } })).ok, true, 'also when the whole form is sent')
   assert.equal((await change({ name: 'New' })).ok, true)
   assert.equal((await w.addPaid({ money: null })).ok, true)
-  assert.equal((await w.addPaid({ provider: 'openai' })).ok, true, 'its list is on this machine')
+  assert.equal((await w.s.handle({ do: 'model-change', id: w.saved('openai').id, set: { money: { day: 3 } } })).ok, true, 'its list is on this machine')
 })
 
 test('a model whose price is fixed no more is noted, given to nobody and not counted on, until the list has a price again', async () => {
@@ -485,13 +496,13 @@ test('a share is never more than its model may have now', async () => {
 test('the prices are read again: OpenRouter\'s each time, the installed ones at the start; a failure changes nothing', async () => {
   const w = mindWorld()
   const { model: a } = await w.addPaid()
-  const { model: o } = await w.addPaid({ provider: 'openai' })
+  const o = w.saved('openai')
   await w.addPaid({ money: null }); await w.add()
   w.listed.asked.length = 0
   w.listed.now = at(twice)
   await w.s.readPrices()
   const now = () => readModels(w.models).map((m) => m.money?.price)
-  assert.deepEqual([w.listed.asked, now()], [[['openrouter', ['z/plain']]], [twice, PRICE, undefined, undefined]])
+  assert.deepEqual([w.listed.asked, now()], [[['openrouter', ['z/plain'], KEY]], [twice, PRICE, undefined, undefined]])
   assert.deepEqual([a, o].map((x) => readModels(w.models).find((m) => m.id === x!.id)!.money!.confirm), [true, undefined])
   await w.s.readPrices(true)
   assert.deepEqual(now(), [twice, twice, undefined, undefined])
@@ -584,7 +595,7 @@ test('wake-now with no money left is 409 and writes no file; with the relay away
     now = {}
     assert.equal((await wake()).ok, true, 'a model that was never called has spent nothing')
     saveModel(w.models, relist(m!, at({ ...PRICE, output: 200 })))
-    assert.deepEqual(says(await wake()), [409, day], 'and one call can still be too dear')
+    assert.deepEqual(says(await wake()), [409, 'The limit of its model is too low to begin. Raise it.'], 'and one call can still be too dear: no new day helps')
     saveModel(w.models, relist(m!, at(null, { varies: true })))
     assert.match((await wake()).error!, /no fixed price/)
     saveModel(w.models, m!)
@@ -634,7 +645,7 @@ test('model-prices gives what the list says, nothing for a model it does not hav
   w.listed.now = [{ id: 'z/plain', contextWindow: 32_000, price: PRICE, thinks: true }]
   const ask = (o: object) => w.s.handle({ do: 'model-prices', provider: 'openrouter', modelId: 'z/plain', ...o })
   assert.deepEqual(await ask({}), { ok: true, listed: w.listed.now[0] })
-  assert.deepEqual(await ask({ modelId: 'z/gone' }), { ok: true, listed: { id: 'z/gone', contextWindow: null, price: null } })
+  assert.deepEqual(await ask({ modelId: 'z/gone' }), { ok: true, listed: { id: 'z/gone', contextWindow: null, price: null, missing: true } })
   for (const o of [{ provider: 'local' }, { provider: 'claude' }, { provider: 'toString' }, { modelId: '-x' }, { modelId: 'z/plain:online' }, { extra: 1 }]) assert.equal((await ask(o)).status, 400, JSON.stringify(o))
   w.listed.now = new Error('no internet')
   assert.deepEqual(await ask({}), { ok: false, error: 'The price list could not be read. Try again in a moment.', status: 503 })
@@ -653,4 +664,76 @@ test('no command answers with a key, the word of desk.json or a creature\'s toke
     const secrets = [KEY, readDesk(w.models).ask, givenTo(w.models, 1)!.token]
     for (const s of secrets) assert.equal(JSON.stringify(said).includes(s), false)
   } finally { await f.close() }
+})
+
+const OTHER = 'sk-or-SENTINEL-other-8765'
+test('the list is read with the key that was typed, else with the saved one; only OpenRouter gets it', async () => {
+  const w = mindWorld()
+  w.listed.now = at(PRICE)
+  const keys = async (c: object) => { w.listed.asked.length = 0; const r = await w.s.handle(c); assert.equal(r.ok, true, r.error); return w.listed.asked.map((a) => a[2]) }
+  const money = { price: PRICE, day: 2, week: 10 }
+  const add = (over: object) => ({ do: 'model-add', set: { name: 'Paid', provider: 'openrouter', modelId: 'z/plain', money, ...over } })
+  assert.deepEqual(await keys(add({ key: ` ${KEY} ` })), [KEY])
+  const [m] = readModels(w.models)
+  assert.deepEqual(await keys(add({})), [null])
+  const openai = w.saved('openai')
+  assert.deepEqual(await keys({ do: 'model-change', id: openai.id, set: { key: KEY, money: { day: 3 } } }), [null])
+  const change = (set: object) => ({ do: 'model-change', id: m!.id, set })
+  assert.deepEqual(await keys(change({ money: { day: 3 } })), [KEY])
+  assert.deepEqual(await keys(change({ key: OTHER, money: { day: 2.5 } })), [OTHER])
+  assert.deepEqual(await keys(change({ money: { day: 2 } })), [OTHER])
+  const prices = (over: object) => ({ do: 'model-prices', provider: 'openrouter', modelId: 'z/plain', ...over })
+  assert.deepEqual(await keys(prices({})), [null])
+  assert.deepEqual(await keys(prices({ key: KEY })), [KEY])
+  assert.deepEqual(await keys(prices({ id: m!.id })), [OTHER])
+  assert.deepEqual(await keys(prices({ id: m!.id, key: KEY })), [KEY])
+  assert.deepEqual(await keys(prices({ id: openai.id })), [null], 'the key of another provider')
+  assert.deepEqual(await keys(prices({ provider: 'openai', key: KEY })), [null])
+  assert.equal((await w.s.handle(prices({ key: 'a b' }))).status, 400)
+  assert.deepEqual(await keys(change({ key: null, money: { day: 1.5 } })), [null])
+})
+
+test('a refused key is said at the step that needs the list; a lower limit is still taken', async (t) => {
+  const w = mindWorld()
+  const { model: m } = await w.addPaid()
+  const said: string[] = []
+  t.mock.method(console, 'error', (...a: unknown[]) => { said.push(a.join(' ')) })
+  w.listed.now = new KeyRefused('the server did not accept this key')
+  const no = [400, 'OpenRouter does not accept this key. Check it, or enter another one.']
+  const change = (set: object) => w.s.handle(fresh(w.models, m!.id, set))
+  assert.deepEqual(says(await w.addPaid()), no)
+  assert.deepEqual(says(await w.addPaid({ money: null })), no)
+  assert.deepEqual(says(await w.s.handle({ do: 'model-prices', provider: 'openrouter', modelId: 'z/plain', key: KEY })), no)
+  assert.deepEqual(says(await change({ key: OTHER, money: { day: 1.5 } })), no)
+  assert.deepEqual(says(await change({ money: { day: 3 } })), no)
+  assert.deepEqual(readModels(w.models), [m])
+  assert.equal((await change({ money: { day: 1.5 } })).model!.money!.day, 1.5)
+  assert.equal(await w.s.readPrices(), false)
+  assert.doesNotMatch(said.join(), /SENTINEL/)
+})
+
+test('each saved model gets the prices of its own key; one refused key leaves the others their prices', async () => {
+  const w = mindWorld()
+  w.listed.now = at(PRICE)
+  for (const key of [KEY, OTHER, KEY]) assert.equal((await w.addPaid({ key })).ok, true)
+  w.listed.asked.length = 0
+  w.listed.now = (key) => at(key === OTHER ? twice : PRICE)
+  const now = () => readModels(w.models).map((m) => m.money!.price)
+  assert.equal(await w.s.readPrices(), true)
+  assert.deepEqual([w.listed.asked, now()], [[['openrouter', ['z/plain'], KEY], ['openrouter', ['z/plain'], OTHER]], [PRICE, twice, PRICE]])
+  w.listed.now = (key) => (key === KEY ? new KeyRefused('no') : at({ ...twice, output: 30 }))
+  assert.equal(await w.s.readPrices(), false)
+  assert.deepEqual(now(), [PRICE, { ...twice, output: 30 }, PRICE])
+})
+
+test('after a test the list is read with the key of the model', async (t) => {
+  const f = await startFakeOpenai(good)
+  const w = mindWorld({ relayPort: Number(new URL(f.url).port), test: () => ({ bin: fakePi() }) })
+  t.after(() => f.close())
+  const { model: m } = await w.addPaid()
+  w.listed.asked.length = 0
+  w.listed.now = new KeyRefused('no')
+  t.mock.method(console, 'error', () => {})
+  assert.equal((await w.s.handle({ do: 'model-test', id: m!.id })).ok, true)
+  assert.deepEqual(w.listed.asked.map((a) => a[2]), [KEY])
 })

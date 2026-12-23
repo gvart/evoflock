@@ -1,15 +1,15 @@
 // The observatory: a hash router over six places, a poll of /api/now, and Now itself.
 import { daySvg, pt } from './dial.js'
 import {
-  $, el, api, getJson, postJson, setAuthLost, setZone, clock, dayKey, dayLong, dateShort, minOfDay, midnight, dur, pct, clamp, home, base, sig,
+  $, el, api, getJson, postJson, setAuthLost, setZone, clock, dayKey, dayLong, dayShort, dateShort, minOfDay, midnight, dur, pct, clamp, home, base, sig,
   moodQuad, QUAD_WORDS, setCreature, ICON, MIN, HOUR, DAY, setScope, getScope, cidOf, scoped,
 } from './util.js'
 import { society, loadSociety, drawSwitcher, showAll, scopeHost, lastNowOf, warmNows } from './society.js'
-import { showSociety, initBoard } from './board.js'
+import { showSociety, initBoard, boardsTick } from './board.js'
 import { refreshUnread } from './unread.js'
 import { initHosts } from './hosts.js'
-import { initModels, loadMind, awakeToday } from './models.js'
-import { moneyOf, usedUpWords } from './money.js'
+import { initModels, loadMind, awakeToday, inForce, isClaude } from './models.js'
+import { moneyOf, moreAt, usedUpWords } from './money.js'
 import { showStory, initStory, resetStory } from './story.js'
 import { showProject, showProjectCards } from './projects.js'
 import { showMind, initMind } from './mind.js'
@@ -108,8 +108,9 @@ function route() {
   if (want === 'mind') showMind(sub)
   if (want === 'canvas') showCanvas(); else stopCanvas()
   if (want === 'talk') showTalk()
-  if (want === 'saiddid') showSaidDid()
-  if (want === 'settings') showSettings(sub)
+  // these two read what refreshSlow brings
+  if (want === 'saiddid') slowly.then(() => { if (place === want) showSaidDid() })
+  if (want === 'settings') slowly.then(() => { if (place === want) showSettings(sub) })
   if (want === 'now') renderNow(true)
   if (want === 'now' && changed && S.mind?.limit?.kind === 'money') loadMind().then(() => renderNow()) // what was spent since
   if (want === 'setup') showSetup()
@@ -132,7 +133,7 @@ async function switchTo(id) {
   for (const pl of PLACES) $(`p-${pl}`).hidden = true
   await refresh()
   $('loading').hidden = true
-  await refreshSlow()
+  refreshSlow()
   listen()
   route()
 }
@@ -160,6 +161,7 @@ async function refresh() {
     if (society() && place) drawSwitcher(GLOBAL.has(place) ? null : getScope(), place)
     if (society()) warmNows().then(() => { if (place) drawSwitcher(GLOBAL.has(place) ? null : getScope(), place) })
     refreshUnread()
+    boardsTick()
     talkTick()
     if (place === 'canvas') showCanvas()
     settingsTick()
@@ -185,13 +187,13 @@ async function refresh() {
     }
   }
 }
-async function refreshSlow() {
-  const mind = loadMind() // beside the others: the first look at the page does not wait longer for it
-  try { S.today = await getJson('/api/today') } catch { /* keep the last */ }
-  try { S.week = await getJson('/api/week') } catch { /* keep the last */ }
-  try { S.settings = await loadSettings() } catch { /* the ring shows no allowed parts */ }
-  await mind
-  renderNow()
+/** What a place shows later than the rest: asked for together, and no place waits for it to be on screen. */
+let slowly = Promise.resolve()
+function refreshSlow() {
+  const id = getScope()
+  const keep = (k, p) => p.then((v) => { if (id === getScope()) S[k] = v }, () => { /* keep the last; without settings the ring shows no allowed parts */ })
+  slowly = Promise.all([keep('today', getJson('/api/today')), keep('week', getJson('/api/week')), keep('settings', loadSettings()), loadMind()]).then(() => renderNow())
+  return slowly
 }
 function kick() { clearTimeout(soon); soon = setTimeout(() => { refresh(); refreshSlow() }, 600) }
 
@@ -208,7 +210,7 @@ async function start() {
     await refresh()
   }
   $('loading').hidden = true
-  await refreshSlow()
+  refreshSlow()
   route()
   timer = setInterval(refresh, 15_000)
   slow = setInterval(() => { refreshSlow(); settingsSlowTick() }, 120_000)
@@ -233,11 +235,36 @@ const broke = (n) => { const d = n.activity?.decision; return d?.decision === 'w
 const mindless = (n) => n.activity?.decision?.decision === 'no-mind'
 /** "at 23:00" today, else with its day. */
 const atTime = (ms, t) => `${dayKey(ms) === dayKey(t) ? '' : `on ${dayLong(ms)} ${dateShort(ms)} `}at ${clock(ms)}`
-export function computeState(n) {
+/** What it thinks with: of the one that is watched it is read anew more often. */
+const mindOf = (n) => (n === S.now ? S.mind : n.mind)
+/** Why it cannot think until its person does something about its model: { text, action, href }, else null. Money that is used up is none: that passes. */
+export function needsModel(n, id) {
+  if (n.paused || liveWake(n)) return null
+  const mo = moneyOf(mindOf(n), id), to = { action: 'Open Models', href: '#/settings/models' }
+  if (mo?.stuck) return mo.own ? { text: mo.stuck, action: 'Open its limits', href: '#/settings/schedule' } : { text: mo.stuck, ...to }
+  if (mindless(n)) return { text: 'The settings of its model can’t be read, so it can’t think. Give it another model.', ...to }
+  const f = inForce(mindOf(n))
+  // nearly always its key; a few other refusals look the same from there
+  if (n.activity?.decision?.decision === 'cant-think' && f && !isClaude(f.model)) return { text: 'Its model turned it away, most likely because of the key, so it can’t think. Check the key, then wake it.', ...to }
+  return null
+}
+/** When it can really wake again; null when that is not known, or nothing it does by itself. */
+export function nextWake(n, id) {
+  if (needsModel(n, id)) return null
+  const k = moneyOf(mindOf(n), id)?.usedUp
+  const at = Math.max(n.nextWakeAt ?? 0, k ? moreAt(k, n.at) : 0)
+  return at > n.at ? at : null
+}
+/** "00:20", or "Mon 00:00" when that is more than a day away. */
+export const wakeClock = (at, t) => `${at - t < DAY ? '' : `${dayShort(at)} `}${clock(at)}`
+/** What one that sleeps is doing, in a few words. */
+export const asleepWord = (n, id) => { const at = nextWake(n, id); return needsModel(n, id) ? 'can’t think' : at ? `asleep · wakes ${wakeClock(at, n.at)}` : 'asleep' }
+export function computeState(n, id) {
   if (!n) return { card: null, body: 'loading' }
   const t = n.at
   const live = liveWake(n)
-  const alerts = sortAlerts((n.alerts ?? []).filter((a) => !isAcked(a)))
+  const needs = lifeGate(n) === 'dead' ? null : needsModel(n, id)
+  const alerts = sortAlerts((n.alerts ?? []).filter((a) => !isAcked(a) && !(needs && a.kind === 'login'))) // that one says the same, less exactly
   const danger = alerts.filter((a) => a.level === 'danger')
   const brainDown = n.brain !== 'ok'
   const sensorsDown = alerts.some((a) => a.kind === 'sensors')
@@ -254,9 +281,10 @@ export function computeState(n) {
   // has to tell, and one that waits for money is due when it looks again, and one without a model it can use never
   if (!n.paused && (n.aliveAt ? t - n.aliveAt > STOP_AFTER : !live && n.nextWakeAt && !mindless(n) && t - Math.max(n.nextWakeAt, broke(n)?.until ?? 0) > STOP_AFTER)) card = 'stopped'
   else if (danger.length) card = 'attention'
+  else if (needs) card = 'model'
   else if (brainDown || sensorsDown) card = 'error'
   else if (alerts.length) card = 'warn'
-  return { card, body, alerts, live }
+  return { card, body, alerts, live, needs }
 }
 // Leads, gaps, the mirror and the sensors can be put away in this browser until their text changes.
 // Security alerts (a broken record, a changed journal, an undone pause) and login trouble always stay.
@@ -310,11 +338,16 @@ function nowCopy(n, st) {
     case 'paused': return { h: `${nameOf(n)} is paused`, s: 'It won’t wake until you resume' }
     case 'firstday': return live
       ? { h: 'Someone new is waking up', s: `No name yet · its first wake began ${dur(t - live.startedAt)} ago` }
-      : { h: 'Someone new is here', s: n.nextWakeAt ? `No name yet · wakes at ${clock(n.nextWakeAt)}` : 'No name yet' }
+      : { h: 'Someone new is here', s: nextWake(n) ? `No name yet · wakes ${atTime(nextWake(n), t)}` : 'No name yet' }
     case 'longsleep': return { h: 'In its long sleep', s: n.nextWakeAt && n.nextWakeAt > t ? `Going over its memories · back around ${clock(n.nextWakeAt)}` : 'Going over its memories' }
-    case 'asleep': if (broke(n)) return { h: `${nameOf(n)} is asleep`, s: `It waits for more money for its model${broke(n).until > t ? ` · looks again ${atTime(broke(n).until, t)}` : ''}` }
-      if (mindless(n)) return { h: `${nameOf(n)} is asleep`, s: 'It can’t think: the settings of its model can’t be read. Give it a model again.' }
-      return { h: `${nameOf(n)} is asleep`, s: n.nextWakeAt && n.nextWakeAt > t ? `Wakes at ${clock(n.nextWakeAt)} · in ${dur(n.nextWakeAt - t)}` : 'No wake planned yet' }
+    case 'asleep': {
+      const next = nextWake(n), k = moneyOf(S.mind)?.usedUp
+      if (st.needs) return { h: `${nameOf(n)} is asleep`, s: 'It can’t think with its model as it is' }
+      // nothing before there is more
+      if (k && next > (n.nextWakeAt ?? 0)) return { h: `${nameOf(n)} is asleep`, s: `It waits for more money for its model · wakes ${atTime(next, t)}` }
+      if (broke(n) && !k) return { h: `${nameOf(n)} is asleep`, s: `It waits for more money for its model${broke(n).until > t ? ` · looks again ${atTime(broke(n).until, t)}` : ''}` }
+      return { h: `${nameOf(n)} is asleep`, s: next ? `Wakes at ${clock(next)} · in ${dur(next - t)}` : 'No wake planned yet' }
+    }
     default: {
       const p = partAt(parts, minOfDay(live.startedAt))
       const by = live.startedAt + (p?.maxRun ?? DEFAULT_RUN) * MIN
@@ -373,6 +406,9 @@ function renderNow(force = false) {
   $('zz').textContent = st.body === 'longsleep' ? '✧' : 'z'
   document.body.classList.toggle('dim', (st.body === 'asleep' || st.body === 'longsleep') && !st.card)
 
+  // what it thinks with comes later than the rest, and changes the word under its name
+  if (place && changed('switcher', [getScope(), st.card, asleepWord(n)])) drawSwitcher(GLOBAL.has(place) ? null : getScope(), place)
+
   // names, the rail and the life line
   const W = nameOf(n)
   for (const s of document.querySelectorAll('.nm')) s.textContent = W
@@ -386,12 +422,12 @@ function renderNow(force = false) {
   if (st.body === 'dead') $('dead-look').href = `#/review/${encodeURIComponent(society() ? `${getScope()}.${n.creature.lifeId}` : n.creature.lifeId)}`
   $('energy').hidden = st.body === 'dead'
   $('mood-line').hidden = st.body === 'dead'
-  const rail = { awake: 'awake', asleep: n.nextWakeAt > t ? `asleep · wakes ${clock(n.nextWakeAt)}` : 'asleep', longsleep: 'in its long sleep', paused: 'paused', firstday: 'brand new', dead: 'its life is over' }[st.body]
+  const rail = { awake: 'awake', asleep: asleepWord(n), longsleep: 'in its long sleep', paused: 'paused', firstday: 'brand new', dead: 'its life is over' }[st.body]
   $('rail-state').textContent = gateNow === 'empty' ? 'the nursery is empty' : st.card === 'stopped' ? 'stopped' : rail
   $('rail-state').classList.toggle('is-awake', st.body === 'awake' && st.card !== 'stopped')
 
   // alerts: the bell, the counts, the card
-  const count = st.alerts.length + (st.card === 'stopped' ? 1 : 0)
+  const count = st.alerts.length + (st.card === 'stopped' ? 1 : 0) + (st.needs ? 1 : 0)
   $('bell-count').hidden = count === 0
   $('bell-count').textContent = String(count)
   $('bell').setAttribute('aria-label', count ? `Alerts, ${count} new` : 'Alerts, none')
@@ -400,6 +436,7 @@ function renderNow(force = false) {
 
   let card = null
   if (st.card === 'stopped' || st.card === 'error') card = CARD_COPY[st.card](n)
+  else if (st.card === 'model') card = { cls: '', title: 'Needs you', ...st.needs }
   else if (st.card) {
     const a = st.alerts[0]
     const c = ALERT_COPY[a.kind] ?? { title: 'Needs you', action: 'Open controls', href: '#/settings/limits' }
@@ -414,7 +451,7 @@ function renderNow(force = false) {
     $('alert-text').textContent = card.text
     $('alert-action').textContent = card.action
     $('alert-action').href = card.href
-    const more = st.alerts.length - (st.card === 'stopped' || (st.card === 'error' && brainDown) ? 0 : 1)
+    const more = st.alerts.length + (st.needs ? 1 : 0) - (st.card === 'stopped' || (st.card === 'error' && brainDown) ? 0 : 1)
     $('alert-more').textContent = more > 0 ? `+${more} more` : ''
   } else {
     const paused = st.body === 'paused'
@@ -435,7 +472,7 @@ function renderNow(force = false) {
   $('paused-actions').hidden = st.body !== 'paused'
 
   renderBubble(n, st)
-  if (changed('dial', [n.day, n.nextWakeAt, Math.floor(t / MIN), S.settings?.schedule, st.body, st.card])) renderDial(n, st)
+  if (changed('dial', [n.day, nextWake(n), Math.floor(t / MIN), S.settings?.schedule, st.body, st.card])) renderDial(n, st)
   if (changed('energy', [n.energy, S.mind, Math.floor(t / (5 * MIN)), S.settings?.fiveHourReserve, S.settings?.weeklyReserve])) renderEnergy(n)
   if (changed('made', [S.today?.wakes, dayOf(t)])) renderMade(t)
   if (changed('shot', n.shot)) renderShot(n)
@@ -474,13 +511,24 @@ function renderBubble(n, st) {
     else { text = 'It hasn’t said anything yet.'; quiet = true }
   }
   if (changed('bubble', [text, metaParts, goal?.text, quiet])) {
-    q.textContent = text
+    if (q.textContent !== text) { q.textContent = text; openQuote(false) } // one being read stays open
     meta.textContent = metaParts.join(' · ')
     if (goal?.text && !quiet) { meta.append(' · working on ', el('b', '', goal.text)) }
     b.classList.toggle('is-quiet', quiet)
   }
   void t
 }
+
+/** A long note shows its first lines; the button is there only when some of it is cut. */
+function openQuote(open) {
+  const b = $('quote-all')
+  $('quote').classList.toggle('is-open', open)
+  b.setAttribute('aria-expanded', String(open))
+  b.textContent = open ? 'Show less' : 'Read all'
+  if (!open) b.hidden = $('quote').scrollHeight <= $('quote').clientHeight + 1
+}
+$('quote-all').addEventListener('click', () => openQuote(!$('quote').classList.contains('is-open')))
+new ResizeObserver(() => { if (!$('quote').classList.contains('is-open')) openQuote(false) }).observe($('quote'))
 
 let scrubUsed = false
 function renderDial(n, st) {
@@ -489,7 +537,7 @@ function renderDial(n, st) {
   const { wakes, sleeps } = arcsFor(n.day ?? [], from, t)
   const parts = partsOf(S.settings)
   const nowM = minOfDay(t)
-  const next = st.body !== 'paused' && st.body !== 'dead' && st.card !== 'stopped' && n.nextWakeAt && n.nextWakeAt > t && n.nextWakeAt - t < DAY ? minOfDay(n.nextWakeAt) : null
+  const next = st.body !== 'paused' && st.body !== 'dead' && st.card !== 'stopped' && nextWake(n) && nextWake(n) - t < DAY ? minOfDay(nextWake(n)) : null
   const dial = $('dial')
   dial.classList.toggle('is-paused', st.body === 'paused')
   dial.classList.toggle('is-long', st.body === 'longsleep')
@@ -500,7 +548,7 @@ function renderDial(n, st) {
   if (ls) sentence.push(ls.live ? `the long sleep began at ${clock(ls.w.startedAt)}` : `long sleep from ${clock(ls.w.startedAt)}`)
   sentence.push(wakes.length ? `${wakes.length} wake${wakes.length === 1 ? '' : 's'} so far${wakes[0] ? `, the first at ${clock(wakes[0].w.startedAt)}` : ''}` : 'no wakes yet')
   sentence.push(`now ${clock(t)}`)
-  if (next !== null) sentence.push(`next wake ${clock(n.nextWakeAt)}`)
+  if (next !== null) sentence.push(`next wake ${clock(nextWake(n))}`)
   $('dial-svg').firstElementChild.setAttribute('aria-label', `Today on a 24-hour ring: ${sentence.join(', ')}.${parts.length ? ' The inner ring shows when it is allowed to be active.' : ''}`)
   // a link at the middle of each wake's arc opens it in Story
   const hits = $('dial-hits')
@@ -621,7 +669,7 @@ function renderMade(t) {
     li.append(ic, tx)
     return li
   }))
-  $('made-empty').hidden = items.length > 0
+  $('made-empty').hidden = items.length > 0 || !S.today
 }
 function renderShot(n) {
   const img = $('shot-img')

@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto'
+import { createHmac, randomBytes, randomInt } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -21,6 +21,10 @@ export const MAX_ABOUT = 500
 export const MAX_FOUNDED = 5
 export const MAX_INVITES = 20
 const DAY = 86_400_000
+/** Longer than this, no name in a call is looked at: cleaning and comparing take long. */
+const MAX_CALLED = 200
+/** Boards that creatures found have ids from here on, random ones; the person's boards count on below. */
+const FOUNDED_FROM = 100_000_000, FOUNDED_TO = 900_000_000
 
 export const MAX_TITLE = 200
 export const MAX_TEXT = 10_000
@@ -51,9 +55,14 @@ const HIDDEN_WORDS = /owner|keeper|observ|monitor|watch|recorder|sensor|mirror|s
 const APPEND_ONLY = ['images', 'threads', 'posts'].flatMap((t) => ['UPDATE', 'DELETE'].map((op) =>
   `CREATE TRIGGER IF NOT EXISTS ${t}_no_${op.toLowerCase()} BEFORE ${op} ON ${t} BEGIN SELECT RAISE(ABORT, 'the board is append-only'); END;`)).join('\n')
 
-// a name goes into another creature's wake, on one line
-const UNPRINTABLE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/
-const oneLine = (name: string | null) => name === null ? null : name.replace(new RegExp(UNPRINTABLE, 'g'), ' ').slice(0, MAX_BOARD_NAME)
+// a name goes into another creature's wake: on one line, and with nothing in it that cannot be seen or turns the text
+// round. What joins or colours an emoji stays.
+const BREAKS = /[\p{Cc}\p{Zl}\p{Zp}]/gu
+const UNSEEN = /(?!\u200d)[\p{Cf}\u034f\u115f\u1160\u2800\u3164\uffa0]|(?<!\p{Extended_Pictographic}[\ufe0f\p{Emoji_Modifier}]?)\u200d|\u200d(?!\p{Extended_Pictographic})|(?<!\p{Extended_Pictographic})[\ufe00-\ufe0f](?!\u20e3)/gu
+const plain = (name: string) => name.replace(BREAKS, ' ').replace(UNSEEN, '')
+export const oneLine = (name: string | null) => name === null ? null : [...plain(name.slice(0, MAX_CALLED))].slice(0, MAX_BOARD_NAME).join('').trim() || null
+/** Two names are the same when these are. */
+const fold = (name: string) => name.normalize('NFKC').toLowerCase()
 
 type Row = Record<string, unknown>
 const author = (r: Row, p = ''): Author => ({ creatureId: r[`${p}creature_id`] as number, name: (r[`${p}name`] as string | null) ?? null })
@@ -62,6 +71,7 @@ const imageRef = (r: Row): ImageRef | null => r.image_id == null ? null : { id: 
 export class Board {
   readonly db: DatabaseSync
   private readonly now: () => number
+  private readonly secret = randomBytes(16)
   /** readOnly: for looking at it only (the observatory), never creating or changing it */
   constructor(path: string, now: () => number, o: { readOnly?: boolean } = {}) {
     this.now = now
@@ -85,6 +95,8 @@ export class Board {
     this.db.exec('CREATE INDEX IF NOT EXISTS threads_board ON threads(board_id)')
       this.db.prepare('INSERT OR IGNORE INTO boards (id, name, closed, created_at) VALUES (?, ?, 0, ?)').run(COMMONS, 'commons', this.now())
       const has = (this.db.prepare('PRAGMA table_info(boards)').all() as Row[]).map((r) => r.name)
+      // the first time: whoever has posted is known by the name on its last post, until it calls
+      if (!has.includes('circle')) for (const r of this.db.prepare('SELECT creature_id, name FROM posts WHERE id IN (SELECT max(id) FROM posts GROUP BY creature_id)').all() as Row[]) this.called(author(r))
       for (const c of ['about TEXT', 'founder INTEGER', 'founder_name TEXT', 'circle INTEGER', 'open INTEGER']) if (!has.includes(c.split(' ')[0]!)) this.db.exec(`ALTER TABLE boards ADD COLUMN ${c}`)
       // a service from before own boards may have changed who is where
       this.sweep()
@@ -102,7 +114,7 @@ export class Board {
   }
   /** The next id: a random 1 to 20 past the last, so a gap between two ids says nothing of what lies between. */
   private nextId(table: 'threads' | 'posts' | 'boards'): number {
-    return ((this.db.prepare(`SELECT coalesce(max(id), 0) AS m FROM ${table}`).get() as Row).m as number) + randomInt(1, 21)
+    return ((this.db.prepare(`SELECT coalesce(max(id), 0) AS m FROM ${table}${table === 'boards' ? ` WHERE id < ${FOUNDED_FROM}` : ''}`).get() as Row).m as number) + randomInt(1, 21)
   }
   private tx<T>(fn: () => T): T {
     this.db.exec('BEGIN IMMEDIATE')
@@ -204,8 +216,7 @@ export class Board {
     if (typeof name !== 'string' || !name.trim() || name.trim().length > MAX_BOARD_NAME) throw new Error(`a board's name must be 1 to ${MAX_BOARD_NAME} characters`)
     if (HIDDEN_WORDS.test(name)) throw new Error('that name cannot be used')
     const n = name.trim()
-    const same = this.db.prepare('SELECT id FROM boards WHERE name = ?').get(n) as Row | undefined
-    if (same && same.id !== except) throw new Error('a board with that name exists')
+    if (this.boards().some((b) => fold(b.name) === fold(n) && b.id !== except)) throw new Error('a board with that name exists')
     return n
   }
   createBoard(name: unknown, members: number[] = []): BoardInfo {
@@ -222,15 +233,18 @@ export class Board {
     this.db.prepare('UPDATE boards SET name = ? WHERE id = ?').run(this.name(name, id), id)
     return this.boardInfo(id)!
   }
-  /** Closed: nobody is in it any more. What was posted on it stays. */
+  /** Closed: nobody is in it any more, nor in the boards founded from it. What was posted on them stays. */
   closeBoard(id: number): void {
     if (id === COMMONS) throw new Error('commons cannot be closed')
     if (!this.boardInfo(id)) throw new Error('no such board')
     this.tx(() => {
-      this.db.prepare('UPDATE boards SET closed = 1 WHERE id = ?').run(id)
-      this.db.prepare('DELETE FROM members WHERE board_id = ?').run(id)
-      this.db.prepare('UPDATE invites SET done = 1 WHERE board_id IN (SELECT id FROM boards WHERE id = ? OR circle = ?)').run(id, id)
+      this.shut(id)
+      this.sweep()
     })
+  }
+  private shut(id: number): void {
+    this.db.prepare('UPDATE boards SET closed = 1 WHERE id = ?').run(id)
+    this.db.prepare('DELETE FROM members WHERE board_id = ?').run(id)
   }
   /** The open boards a creature is in. */
   boardsOf(creatureId: number): number[] {
@@ -251,7 +265,7 @@ export class Board {
     for (const id of ids) { const b = this.boardInfo(id); if (!b || b.closed) throw new Error(`no such board: ${id}`) }
     const founded = new Set(this.boards().filter((b) => b.circle !== null).map((b) => b.id))
     const run = () => {
-      const kept = ids.length ? this.boardsOf(creatureId).filter((id) => founded.has(id)) : []
+      const kept = this.boardsOf(creatureId).filter((id) => founded.has(id))
       this.db.prepare('INSERT OR IGNORE INTO placed (creature_id) VALUES (?)').run(creatureId)
       this.db.prepare('DELETE FROM members WHERE creature_id = ?').run(creatureId)
       for (const id of [...ids.filter((x) => !founded.has(x)), ...kept]) this.db.prepare('INSERT INTO members (board_id, creature_id) VALUES (?, ?)').run(id, creatureId)
@@ -263,13 +277,16 @@ export class Board {
 
   // ---- boards founded by creatures. Each belongs to the person's board it came from, its circle: only creatures on
   // that one can find it, join it or be invited. A board one may not know of is answered as one that does not exist.
-  /** Whoever is not on an open circle is on none of its boards, and invited to none. */
+  /** A board goes when its circle is closed, and whoever is not on the circle is not on it. An invitation goes when its
+   *  board does, or when the one invited is not on the circle, or its sender not on the board. */
   private sweep(): void {
     const all = this.boards()
     for (const b of all) {
-      if (b.circle === null || all.find((x) => x.id === b.circle)?.closed) continue
+      if (b.circle === null) continue
+      if (!b.closed && all.find((x) => x.id === b.circle)?.closed) this.shut(b.id)
       this.db.prepare('DELETE FROM members WHERE board_id = ? AND creature_id NOT IN (SELECT creature_id FROM members WHERE board_id = ?)').run(b.id, b.circle)
       this.db.prepare('UPDATE invites SET done = 1 WHERE done = 0 AND board_id = ? AND creature_id IN (SELECT creature_id FROM placed) AND creature_id NOT IN (SELECT creature_id FROM members WHERE board_id = ?)').run(b.id, b.circle)
+      this.db.prepare('UPDATE invites SET done = 1 WHERE done = 0 AND board_id = ? AND by_id NOT IN (SELECT creature_id FROM members WHERE board_id = ?)').run(b.id, b.id)
     }
   }
   /** The name a creature called with last, kept to find it by. */
@@ -281,13 +298,15 @@ export class Board {
   private nameNow(creatureId: number): string | null {
     return ((this.db.prepare('SELECT name FROM names WHERE creature_id = ?').get(creatureId) as Row | undefined)?.name as string | null) ?? null
   }
-  private ref(ref: unknown, among: BoardInfo[]): BoardInfo {
-    const s = String(ref).trim().toLowerCase()
-    const b = among.find((x) => String(x.id) === s) ?? among.find((x) => x.name.toLowerCase() === s)
+  /** One of these boards by its id or name, the exact name first. */
+  ref(ref: unknown, among: BoardInfo[]): BoardInfo {
+    const s = String(ref).trim()
+    if (s.length > MAX_CALLED) throw new Error('no such board')
+    const b = among.find((x) => String(x.id) === s) ?? among.find((x) => x.name === s) ?? among.find((x) => fold(x.name) === fold(s))
     if (!b) throw new Error('no such board')
     return b
   }
-  private on(creatureId: number): BoardInfo[] { const ids = this.boardsOf(creatureId); return this.boards().filter((b) => ids.includes(b.id)) }
+  on(creatureId: number): BoardInfo[] { const ids = this.boardsOf(creatureId); return this.boards().filter((b) => ids.includes(b.id)) }
   private about(v: unknown): string {
     if (typeof v !== 'string' || !v.trim() || v.length > MAX_ABOUT) throw new Error(`what it is about is 1 to ${MAX_ABOUT} characters`)
     return v.trim()
@@ -315,19 +334,20 @@ export class Board {
     return this.tx(() => {
       const mine = this.on(a.creatureId)
       if (!mine.length) throw new Error('no such board')
-      const from = o.from == null ? mine.find((b) => b.circle === null) : this.ref(o.from, mine)
-      const circle = from && (from.circle ?? from.id)
-      if (circle === undefined || !mine.some((b) => b.id === circle)) throw new Error('no board can be founded from there')
+      // on a founded board it is on its circle too, so one of the person's is always there
+      const from = o.from == null ? mine.find((b) => b.circle === null)! : this.ref(o.from, mine)
+      const circle = from.circle ?? from.id
       const name = typeof o.name === 'string' ? o.name.trim() : ''
-      if (!name || name.length > MAX_BOARD_NAME || UNPRINTABLE.test(name)) throw new Error(`a board's name is 1 to ${MAX_BOARD_NAME} printable characters`)
+      if (!name || name.length > MAX_BOARD_NAME || plain(name) !== name) throw new Error(`a board's name is 1 to ${MAX_BOARD_NAME} printable characters`)
       // a board is also called by its id
       if (/^\d+$/.test(name)) throw new Error('a board\'s name needs more than digits')
       const about = this.about(o.about), open = this.open(o.open)
       const all = this.boards()
       if (all.filter((b) => !b.closed && b.founder?.creatureId === a.creatureId).length >= MAX_FOUNDED) throw new Error(`you have founded ${MAX_FOUNDED} boards, the most there can be`)
       // wherever it is used: the same words, so they tell of no board. What a creature calls its board is its own.
-      if (this.db.prepare('SELECT 1 FROM boards WHERE name = ?').get(name)) throw new Error('this name can\'t be used')
-      const id = this.nextId('boards')
+      if (all.some((b) => fold(b.name) === fold(name))) throw new Error('this name can\'t be used')
+      let id: number
+      do id = randomInt(FOUNDED_FROM, FOUNDED_TO); while (all.some((b) => b.id === id))
       this.db.prepare('INSERT INTO boards (id, name, closed, created_at, about, founder, founder_name, circle, open) VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?)').run(id, name, this.now(), about, a.creatureId, oneLine(a.name), circle, open)
       this.put(a.creatureId, id)
       return this.boardInfo(id)!
@@ -359,6 +379,7 @@ export class Board {
       const b = this.ref(board, this.on(creatureId))
       if (b.circle === null) throw new Error('only a board that a creature founded can be left')
       this.db.prepare('DELETE FROM members WHERE board_id = ? AND creature_id = ?').run(b.id, creatureId)
+      this.sweep()
       return b
     })
   }
@@ -368,29 +389,36 @@ export class Board {
       if (b.founder?.creatureId !== creatureId) throw new Error('only its founder can change that board')
       if (o.about == null && o.open == null) throw new Error('give about or open')
       this.db.prepare('UPDATE boards SET about = ?, open = ? WHERE id = ?').run(o.about == null ? b.about : this.about(o.about), o.open == null ? Number(b.open) : this.open(o.open), b.id)
+      if (b.open && o.open === false) this.db.prepare('UPDATE invites SET done = 1 WHERE board_id = ?').run(b.id)
       return this.boardInfo(b.id)!
     })
   }
-  /** Invites a creature of the circle by its name, and its id when two have that name. */
+  /** What tells two creatures of one name apart on this board. It is not the creature's id, which would tell more of it,
+   *  and it is another after a new start. */
+  private code(boardId: number, creatureId: number): number {
+    return 100_000 + createHmac('sha256', this.secret).update(`${boardId}:${creatureId}`).digest().readUInt32BE(0) % 900_000
+  }
+  /** Invites a creature of the circle by its name, and by its code when two have that name. */
   invite(a: Author, o: { board?: unknown; name?: unknown; id?: unknown }): { board: BoardInfo; name: string } {
     return this.tx(() => {
       const mine = this.on(a.creatureId)
       const b = this.ref(o.board, mine)
       if (b.circle === null) throw new Error('only a board that a creature founded takes invitations')
       if (!b.open && b.founder?.creatureId !== a.creatureId) throw new Error('only its founder can invite to that board')
-      if (!mine.some((x) => x.id === b.circle)) throw new Error('nobody new can join that board')
-      const want = String(o.name ?? '').trim().toLowerCase()
-      const found = (this.db.prepare('SELECT * FROM names WHERE name IS NOT NULL AND creature_id <> ? ORDER BY creature_id').all(a.creatureId) as Row[])
-        .map((r) => ({ id: r.creature_id as number, name: r.name as string }))
-        .filter((c) => c.name.toLowerCase() === want && (o.id == null || c.id === Number(o.id)) && this.boardsOf(c.id).includes(b.circle!))
-      if (!found.length) throw new Error('no creature with that name is here')
-      if (found.length > 1) {
-        const told = found.map((c) => { const t = this.threads({ boards: mine.map((x) => x.id), creature: c.id, limit: 1 })[0]; return `${c.id} (${t ? `it posted in ${JSON.stringify(t.title)}` : 'nothing posted where you are'})` })
-        throw new Error(`that name is not unique here: give an id as well. The ids are ${told.join(', ')}.`)
+      const asked = String(o.name ?? '')
+      const want = asked.length > MAX_CALLED ? '' : fold(oneLine(asked) ?? '')
+      const named = (this.db.prepare('SELECT * FROM names WHERE name IS NOT NULL AND creature_id <> ? ORDER BY creature_id').all(a.creatureId) as Row[])
+        .map((r) => ({ id: r.creature_id as number, name: r.name as string, code: this.code(b.id, r.creature_id as number) }))
+        .filter((c) => fold(c.name) === want && this.boardsOf(c.id).includes(b.circle!))
+      if (!named.length) throw new Error('no creature with that name is here')
+      const found = o.id == null ? named : named.filter((c) => c.code === Number(o.id))
+      if (found.length !== 1) {
+        const told = named.sort((x, y) => x.code - y.code).map((c) => { const t = this.threads({ boards: mine.map((x) => x.id), creature: c.id, limit: 1 })[0]; return `${c.code} (${t ? `it posted in ${JSON.stringify(t.title)}` : 'nothing posted where you are'})` })
+        throw new Error(o.id == null ? `that name is not unique here: give an id as well, one of ${told.join(', ')}` : `that id is of no creature with that name: give one of ${told.join(', ')}`)
       }
       const c = found[0]!
       if (this.boardsOf(c.id).includes(b.id)) throw new Error('that creature is on that board already')
-      if (this.db.prepare('SELECT 1 FROM removed WHERE board_id = ? AND creature_id = ?').get(b.id, c.id)) throw new Error('that creature cannot join that board')
+      // one the person took off is invited like any other, and never hears of it (see joinable)
       if (this.invitesTo(c.id).some((r) => r.board_id === b.id)) throw new Error('that creature is invited already')
       const sent = (this.db.prepare('SELECT count(*) AS n FROM invites WHERE by_id = ? AND at > ?').get(a.creatureId, this.now() - DAY) as Row).n as number
       if (sent >= MAX_INVITES) throw new Error(`you have sent ${MAX_INVITES} invitations in the last day, the most there can be`)
@@ -427,9 +455,11 @@ export class Board {
         if (!mine.includes(b.circle)) throw new Error('that creature is not on the board this one was founded from')
         this.db.prepare('DELETE FROM removed WHERE board_id = ? AND creature_id = ?').run(boardId, creatureId)
         if (!mine.includes(boardId)) this.entered(creatureId, boardId)
-      } else if (mine.includes(boardId)) {
+      } else {
+        // also when it is not on it: it may have left since the page was drawn
         this.db.prepare('DELETE FROM members WHERE board_id = ? AND creature_id = ?').run(boardId, creatureId)
         this.db.prepare('INSERT OR IGNORE INTO removed (board_id, creature_id) VALUES (?, ?)').run(boardId, creatureId)
+        this.sweep()
       }
     })
   }

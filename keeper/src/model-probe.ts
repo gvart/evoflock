@@ -31,10 +31,12 @@ const newWord = () => Array.from({ length: 4 }, () => 'bdfgklmnprstvz'[randomInt
 const trouble = (status = 500) => new Refused(status, 'the test could not run on this machine; the log there has the details')
 
 /** Why the server did not answer, with the likely cure. `said` starts with the status, if there was one. */
-function whyNot(said: string): string {
+function whyNot(said: string, m: ModelEntry): string {
   const status = Number(/^\d{3}\b/.exec(said)?.[0] ?? 0)
   if (status === 401 || status === 403) return 'the server does not accept the key, or wants one; enter the right key'
   if (status === 402) return 'the account at the provider has no credit left; add some there'
+  // it is asked for no more than the saved price, and leaves out what the account excludes
+  if (status === 404 && m.provider === 'openrouter' && m.money) return 'No provider offers it at the saved price and with your settings at OpenRouter. Look at the price again, or at your privacy settings there.'
   if (status === 404 || (status === 400 && /model\b.*\b(not found|not exist|unknown)/is.test(said))) return 'the server does not know this model; check its id and the address, or download the model there first'
   if (status === 400 && /not support.*tool|tool.*not support/is.test(said)) return 'this model cannot use tools; choose one that can'
   if (status === 429) return 'the server is busy, or its limit is reached; try again later'
@@ -50,13 +52,14 @@ const span = (ms: number) => (ms < 90_000 ? `${Math.ceil(ms / 1000)} seconds` : 
 /** What the run showed, gathered from the events it prints. */
 class Seen {
   private readonly word: string
+  private readonly m: ModelEntry
   /** the newest assistant message, once it is finished */
   last: { stopReason?: string; errorMessage?: string } | null = null
   private spoke = false
   private called = false
   private gave = false
   settled = false
-  constructor(word: string) { this.word = word }
+  constructor(word: string, m: ModelEntry) { this.word = word; this.m = m }
 
   line(line: string): void {
     // each piece of an answer is told again with all before it, and once more at its end
@@ -78,7 +81,7 @@ class Seen {
 
   result(): Omit<Result, 'at'> {
     const no = (error: string) => ({ answered: false, tools: false, error })
-    if (this.last?.stopReason !== 'stop' && this.last?.stopReason !== 'length') return no(whyNot(String(this.last?.errorMessage ?? '')))
+    if (this.last?.stopReason !== 'stop' && this.last?.stopReason !== 'length') return no(whyNot(String(this.last?.errorMessage ?? ''), this.m))
     if (!this.spoke) return no('its answer was empty; try again, or choose another model')
     if (this.gave) return { answered: true, tools: true, error: null }
     return { answered: true, tools: false, error: this.called
@@ -150,7 +153,7 @@ export async function probe(m: ModelEntry, o: ProbeOptions): Promise<Result> {
       cwd: home, stdio: ['pipe', 'pipe', 'pipe'], detached: true, ...(o.user ? { uid: o.user.uid, gid: o.user.gid } : {}),
       env: { HOME: home, TMPDIR: tmp, PATH: `${dirname(process.execPath)}:/usr/local/bin:/usr/bin:/bin`, MIND_TOKEN: o.token },
     })
-    const seen = new Seen(word)
+    const seen = new Seen(word, m)
     const { how, late, said } = await follow(child, seen, o.timeoutMs)
     const r = seen.result()
     // relay.ts did not let the call through: that is about the money or this machine, not about the model

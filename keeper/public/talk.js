@@ -1,7 +1,7 @@
 // Talk: messages both ways, whether it has read yours, and when it will.
 import { $, el, getJson, postJson, getScope, clock, midnight, dateLong, sig, DAY } from './util.js'
 import { refreshUnread, hasMarks } from './unread.js'
-import { S, liveWake, kick } from './app.js'
+import { S, liveWake, nextWake, wakeClock, asleepWord, kick } from './app.js'
 import { nameOf } from './life.js'
 
 let msgs = []
@@ -18,17 +18,18 @@ export function initTalk() {
   ta.addEventListener('input', () => { ta.rows = Math.min(6, Math.max(1, ta.value.split('\n').length)) })
 }
 
-export async function showTalk() { await load(true); markRead() }
-/** Opening the conversation marks its messages read. */
-async function markRead() {
+export async function showTalk() { const id = getScope(); await load(true); markRead(id) }
+/** Opening the conversation marks its messages read: `id`'s, whoever is watched by the time they are here. */
+async function markRead(id) {
   if (!hasMarks()) return
-  await postJson('/api/reads', { talk: getScope() }).catch(() => {})
+  await postJson('/api/reads', { talk: id }).catch(() => {})
   refreshUnread()
 }
 export function talkTick() {
   if ($('p-talk').hidden) return
   const k = sig(S.now?.message)
-  if (k !== seen) load(false).then(markRead)
+  const id = getScope()
+  if (k !== seen) load(false).then(() => markRead(id))
   else renderState()
 }
 
@@ -48,7 +49,8 @@ function willSee() {
   if (!n) return { short: '', long: '' }
   if (n.paused) return { short: 'When you resume', long: 'It’s paused. It reads messages when you resume it.', by: null }
   if (liveWake(n)) return { short: 'With its next step', long: 'It’s awake now and reads a message with its next step. Asleep, a message wakes it early if its limits allow.', by: 'soon' }
-  if (n.nextWakeAt && n.nextWakeAt > n.at) return { short: `By ${clock(n.nextWakeAt)} at the latest`, long: 'It’s asleep. A message wakes it early if its limits allow; otherwise it reads it at its next wake.', by: n.nextWakeAt }
+  const next = nextWake(n)
+  if (next) return { short: `By ${wakeClock(next, n.at)} at the latest`, long: 'It’s asleep. A message wakes it early if its limits allow; otherwise it reads it at its next wake.', by: next }
   return { short: 'At its next wake', long: 'It’s asleep. A message wakes it early if its limits allow.', by: null }
 }
 
@@ -59,7 +61,7 @@ function renderState() {
   $('talk-when-sub').textContent = w.long
   const awake = n && liveWake(n)
   const st = $('talk-state')
-  st.textContent = !n ? '' : n.paused ? 'paused' : awake ? 'awake · replies in a few minutes' : n.nextWakeAt > n.at ? `asleep · wakes ${clock(n.nextWakeAt)}` : 'asleep'
+  st.textContent = !n ? '' : n.paused ? 'paused' : awake ? 'awake · replies in a few minutes' : asleepWord(n)
   st.classList.toggle('is-asleep', !awake)
   $('talk-h').textContent = matchMedia('(min-width: 800px)').matches ? 'Talk' : nameOf()
   // on its own, or its life over: Talk can be read, not written
@@ -101,7 +103,7 @@ function render() {
     if (me) {
       if (m.readAt) meta = el('span', 'msg-meta', `✓ Read ${clock(m.readAt)}`)
       else {
-        meta = el('span', 'msg-meta is-wait', w.by === 'soon' ? `${nameOf()} is awake; it will see this with its next step` : w.by ? `It’ll see this by ${clock(w.by)}` : S.now?.paused ? 'It’ll see this when you resume' : 'It’ll see this at its next wake')
+        meta = el('span', 'msg-meta is-wait', w.by === 'soon' ? `${nameOf()} is awake; it will see this with its next step` : w.by ? `It’ll see this by ${wakeClock(w.by, S.now.at)}` : S.now?.paused ? 'It’ll see this when you resume' : 'It’ll see this at its next wake')
       }
     } else meta = el('span', 'msg-meta', clock(m.at))
     li.append(meta)

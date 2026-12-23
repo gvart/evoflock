@@ -1,6 +1,7 @@
-// New posts and messages since the owner last looked: a dot with a count on Society and Talk, and a dot on each
-// creature in the switcher that has written something unread. Read marks are kept keeper-side.
-import { getJson } from './util.js'
+// New posts and messages since the owner last looked: a dot with a count on Society and Talk, and one on each
+// creature in the switcher that has written something unread. Talk opens the creature watched, so its dot counts
+// that one's messages only; another's are on its own dot. Read marks are kept keeper-side.
+import { getJson, getScope } from './util.js'
 import { society } from './society.js'
 import { S } from './app.js'
 
@@ -20,12 +21,14 @@ function dot(sel, n, what) {
 }
 export function drawUnread() {
   dot('[data-unread="society"]', Number(last.society ?? 0), 'post')
-  dot('[data-unread="talk"]', Number(last.talk?.total ?? 0), 'message')
+  dot('[data-unread="talk"]', society() ? unreadOf(getScope()) : Number(last.talk?.total ?? 0), 'message')
   for (const a of document.querySelectorAll('#sw-list [data-creature], #sw-top [data-creature]')) {
     const n = unreadOf(a.dataset.creature)
     let d = a.querySelector('.sw-dot')
     if (n && !d) { d = document.createElement('span'); d.className = 'sw-dot'; a.append(d) }
-    if (d) { d.hidden = !n; d.textContent = ''; d.setAttribute('aria-label', `${n} unread message${n === 1 ? '' : 's'}`); d.setAttribute('role', 'img') }
+    if (d) { d.hidden = !n; d.textContent = n > 99 ? '99+' : String(n) }
+    // the link's own label is what is read out, so the count goes into its description
+    if (n) a.title = `${n} unread message${n === 1 ? '' : 's'}`; else a.removeAttribute('title')
   }
 }
 /** Reads GET /api/unread, only kept by a keeper with many creatures. */
