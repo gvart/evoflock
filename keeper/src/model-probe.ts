@@ -7,7 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import type { Owner } from './creature-fs.ts'
 import { Refused } from './minds.ts'
 import type { ModelEntry } from './models.ts'
-import { SAYS } from './relay.ts'
+import { PAID, SAYS } from './relay.ts'
 
 /** One short real run of a model, through the program a creature would think with: whether it answers, and whether it
  *  can use a tool. The errors are our own sentences; what the program or the server said goes to the log. */
@@ -153,6 +153,9 @@ export async function probe(m: ModelEntry, o: ProbeOptions): Promise<Result> {
     const seen = new Seen(word)
     const { how, late, said } = await follow(child, seen, o.timeoutMs)
     const r = seen.result()
+    // relay.ts did not let the call through: that is about the money or this machine, not about the model
+    const why = r.answered ? undefined : Object.values(PAID).find((s) => s !== PAID.credit && s !== PAID.error && seen.last?.errorMessage?.includes(s))
+    if (why) throw new Refused(409, why)
     // relay.ts ends an answer that is too long, and says so to whoever asks with this token again
     if (!r.answered && await ask().catch(() => 0) === 413) return { at: Date.now(), answered: false, tools: false, error: 'its answer did not end: far more came than a short answer needs; choose another model' }
     if (late) return { at: Date.now(), answered: false, tools: false, error: `it was too slow: no whole answer within ${span(o.timeoutMs)}; try again now that it may be loaded, or choose a smaller model` }

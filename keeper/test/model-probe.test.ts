@@ -7,7 +7,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { endUser, freshDir, probe } from '../src/model-probe.ts'
-import { tempToken } from '../src/models.ts'
+import { readModels, tempToken } from '../src/models.ts'
+import { PAID } from '../src/relay.ts'
+import { tillWorld } from './fixtures/till.ts'
 import { call, fakePi, good, probeWorld, wordIn } from './fixtures/probe.ts'
 
 const KEY = 'sk-local-SENTINEL-key-9876'
@@ -38,6 +40,16 @@ for (const [kind, bin, skip] of [['stand-in', fake, false], ['real program', () 
       assert.equal(q.headers.authorization, `Bearer ${KEY}`)
     }
     assert.doesNotMatch(JSON.stringify(w.server.requests[0]!.body), new RegExp(wordIn(w.server.requests[1]!.body)), 'the word comes from nowhere else')
+  })
+
+  test(`${kind}: a paid model is asked for short answers, and the test is counted`, { skip }, async (t) => {
+    const w = await tillWorld(t, [call, (r) => ({ text: `The word is ${wordIn(r.body)}.` })])
+    const { token } = tempToken(w.dir, 'm1')
+    const r = await probe(readModels(w.dir)[0]!, { bin: bin(), relayUrl: `http://127.0.0.1:${w.relay.port}/v1`, token, timeoutMs: 30_000 })
+    assert.deepEqual([r.answered, r.tools, r.error], [true, true, null])
+    assert.deepEqual(w.calls().map((c) => c.body.max_tokens), [1000, 1000])
+    assert.ok(w.day(0) > 0)
+    assert.equal(w.day(), w.day(0))
   })
 
   test(`${kind}: writes the tool call as text: tools is false`, { skip }, async (t) => {
@@ -241,4 +253,14 @@ test('trouble on this machine is no result of the model', async (t) => {
   assert.match(said.join('\n'), /it broke/, 'the log has the details')
   assert.doesNotMatch(said.join('\n'), new RegExp(token))
   assert.deepEqual(readdirSync(under), [])
+})
+
+test('no money, a pause or a wrong clock says nothing about the model: the test is refused with that sentence, and nothing is kept of it', async (t) => {
+  const w = await tillWorld(t, [{ status: 402 }], { money: { day: 0.01, week: 0.01 } })
+  const run = async () => { const { token, end } = tempToken(w.dir, 'm1'); try { return await probe(readModels(w.dir)[0]!, { bin: fakePi(), relayUrl: `http://127.0.0.1:${w.relay.port}/v1`, token, timeoutMs: 20_000 }) } finally { end() } }
+  await assert.rejects(run(), (e: any) => e.status === 409 && e.message === PAID.big)
+  w.save({ day: 2, week: 10 })
+  assert.match((await run()).error!, /account at the provider has no credit/, 'this one is about the provider')
+  w.time.now = 24 * 3_600_000
+  await assert.rejects(run(), (e: any) => e.status === 409 && e.message === PAID.clock)
 })
