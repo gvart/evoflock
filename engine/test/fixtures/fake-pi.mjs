@@ -27,7 +27,14 @@ process.stdin.on("end", async () => {
     fs.writeFileSync(env.FAKE_PI_DUMP, JSON.stringify({ args, env, stdin, cwd: process.cwd(), dir, mode, files, pid: process.pid, started }));
   }
   if (env.FAKE_PI_STDERR) process.stderr.write(env.FAKE_PI_STDERR);
-  if (env.FAKE_PI_OUT) {
+  if (env.FAKE_PI_THEN) {
+    // one line, and all the rest a little later
+    const out = fs.readFileSync(env.FAKE_PI_OUT);
+    const cut = out.indexOf("\n") + 1;
+    process.stdout.write(out.subarray(0, cut));
+    await new Promise((r) => setTimeout(r, Number(env.FAKE_PI_THEN)));
+    process.stdout.write(out.subarray(cut));
+  } else if (env.FAKE_PI_OUT) {
     // in two pieces, cut inside the first character that takes several bytes
     const out = fs.readFileSync(env.FAKE_PI_OUT);
     const cut = out.findIndex((b) => b >= 0x80) + 1;

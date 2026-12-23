@@ -338,6 +338,52 @@ test("a process that keeps the output open does not keep the run open", async (t
   }
 });
 
+// reads one event, looks away for a while, then reads the rest
+async function pausing(env: Record<string, string>, ms: number, signal = new AbortController().signal) {
+  const out: ModelEvent[] = [];
+  for await (const e of adapter(env).run(req, signal)) {
+    out.push(e);
+    if (out.length === 1) await new Promise((r) => setTimeout(r, ms));
+  }
+  return out;
+}
+const many = (n: number, size: number) => [...Array.from({ length: n }, (_, i) => ({ type: "weird", i, pad: "x".repeat(size) })), ...said({ content: [{ type: "text", text: "the end" }] })];
+
+test("pi adapter: a reader that pauses 1.5 s after the first event still gets every event and ends as done", async (t) => {
+  for (const [n, size] of [[5, 10], [100, 1000]] as const) {
+    const out = await pausing({ FAKE_PI_OUT: written(...many(n, size)), FAKE_PI_THEN: "50" }, 1500);
+    assert.equal(of(out, "other").length, n);
+    assert.deepEqual(of(out, "text"), [{ type: "text", text: "the end" }]);
+    assert.equal(end(out).reason, "done");
+  }
+  // the same when a process it left holds the output open
+  const dump = dumpFile();
+  const t0 = Date.now();
+  const out = await pausing({ FAKE_PI_OUT: written(...many(5, 10)), FAKE_PI_THEN: "50", FAKE_PI_LEAVE: "holding", FAKE_PI_DUMP: dump }, 2500);
+  killAfter(t, readDump(dump).started[0]);
+  assert.equal(of(out, "other").length, 5);
+  assert.equal(end(out).reason, "done");
+  assert.ok(Date.now() - t0 < 6000);
+});
+
+test("pi adapter: a stall of the whole engine after the exit loses nothing", async () => {
+  const out: ModelEvent[] = [];
+  let stalled = false;
+  for await (const e of adapter({ FAKE_PI_OUT: written(...many(60, 1000)), FAKE_PI_THEN: "50" }).run(req, new AbortController().signal)) {
+    out.push(e);
+    if (stalled) continue;
+    stalled = true;
+    await new Promise((r) => setTimeout(r, 10));
+    // the second part is written, and the program gone, while nothing here can run; then once more
+    for (let i = 0; i < 2; i++) {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1200);
+      await new Promise((r) => setImmediate(r));
+    }
+  }
+  assert.equal(of(out, "other").length, 60);
+  assert.equal(end(out).reason, "done");
+});
+
 test("a reader that leaves early leaves no process and no folder", async () => {
   const dump = dumpFile();
   for await (const _ of adapter({ FAKE_PI_HANG: "1", FAKE_PI_DUMP: dump, FAKE_PI_OUT: fixture("text") }).run(req, new AbortController().signal)) break;

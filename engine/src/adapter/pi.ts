@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
+import type { Socket } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import type { EndReason, ModelAdapter, ModelEvent, WakeRequest } from "./types.ts";
@@ -181,11 +182,20 @@ export function piAdapter(opts: {
       child.once("exit", (code, signal) => {
         gone();
         how = `exited with ${code === null ? signal : `code ${code}`}`;
-        // a process it left behind can hold its output open
-        const t = setTimeout(() => {
-          child.stdout.destroy();
-          child.stderr.destroy();
-        }, CLOSE_WITHIN_MS);
+        // a process it left behind can hold its output open: it is closed once nothing came for a while and
+        // all that came was read. After a stall what Pi wrote may still wait in the pipe, so the check comes
+        // one turn after the timer, when that was taken in.
+        const out = child.stdout as Socket;
+        let t: NodeJS.Timeout;
+        const closeWhenQuiet = () => {
+          const had = out.bytesRead;
+          t = setTimeout(() => setImmediate(() => {
+            if (!aborted && !out.destroyed && (out.bytesRead > had || out.readableLength > 0)) return closeWhenQuiet();
+            out.destroy();
+            child.stderr.destroy();
+          }), CLOSE_WITHIN_MS);
+        };
+        closeWhenQuiet();
         child.once("close", () => clearTimeout(t));
       });
       child.once("close", () => resolve(how));
