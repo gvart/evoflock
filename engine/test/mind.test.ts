@@ -25,7 +25,7 @@ const reads = (content: unknown) => {
 
 test("mind.json is taken as a whole or not at all", () => {
   assert.equal(readMind(tmp()), null, "none");
-  for (const m of [mind(), mind({ via: "claude", deep: "opus", limit: { kind: "usage" } }), mind({ via: "claude", contextWindow: 200_000 }), mind({ model: "/models/My Model.gguf" })]) {
+  for (const m of [mind(), mind({ via: "claude", deep: "opus", limit: { kind: "usage" } }), mind({ via: "claude", contextWindow: 200_000, limit: { kind: "usage" } }), mind({ model: "/models/My Model.gguf" })]) {
     assert.deepEqual(reads(m), m);
   }
   assert.deepEqual(reads({ ...mind(), more: 1 }), mind(), "a field it does not know is left out");
@@ -36,6 +36,7 @@ test("mind.json is taken as a whole or not at all", () => {
     { deep: "" }, { deep: 3 }, { contextWindow: 0 }, { contextWindow: "32000" }, { contextWindow: 1.5 },
     { limit: null }, { limit: { kind: "money", perDay: 2 } }, { limit: time(0) }, { limit: time(-5) }, { limit: time(1.5) }, { limit: time(1441) }, { limit: time("60") }, { limit: { kind: "time" } },
     { limit: { kind: "usage" } }, // Claude's own numbers do not count what another model does
+    { via: "claude" }, // and Claude has no other limit than those: a time would leave its shares out of count
   ].map((b) => (b && typeof b === "object" ? { ...mind(), ...b } : b));
   for (const b of bad) assert.equal(reads(b), null, JSON.stringify(b));
   const { deep: _, ...without } = mind();

@@ -57,6 +57,7 @@ type Running = {
   offered?: Set<number>; // messages put out for the running wake to read with its next tool call
   last?: boolean; // the last wake of its life
   given?: number[]; // messages in its prompt: read only once the wake has really happened
+  notice?: { file: string; text: string }; // the same for a notice
 };
 
 export type LifeDeps = {
@@ -381,6 +382,7 @@ export class Life {
     const mindText = this.mind && this.mind.name !== told ? mindLine(this.mind, told) : undefined;
     let prompt: string;
     let unreadIds: number[] = [];
+    let given: Running["notice"];
     if (!last || brain.state("born") !== "1") {
       // the birth text stays until a wake has really happened
       const unread = brain.unread();
@@ -389,16 +391,17 @@ export class Life {
       const note = life?.inheritedNote ? `\n\nThe one who lived here before you left this note: ${life.inheritedNote}` : "";
       prompt = `${birthText(life?.mode === "alone", body.screens.length > 0)}${this.d.board && this.boardNews?.boards?.length ? `\n\n${BOARD_BIRTH}` : ""}\n\n${mindText ? `${mindText}\n\n` : ""}${describeBody(body)}\n\n${timeLine(now, endsAt, zone, energy)}${lifeText}\n\nWhen you have chosen a name, keep it with choose_name.${said}${note}`;
     } else {
-      const noticeFile = path.join(ctl, "notice.json");
+      const file = path.join(ctl, "notice.json");
       let notice: string | null = null;
       try {
-        notice = readText(noticeFile);
+        notice = readText(file);
       } catch {}
+      if (notice !== null) given = { file, text: notice };
+      else fs.rmSync(file, { force: true }); // one that says nothing would only hold up its sleep
       const interrupted = last.status === "interrupted" && last.kind === "wake";
       const asleepMs = interrupted && this.outMs !== null ? this.outMs : now - (last.endedAt ?? last.startedAt);
       unreadIds = brain.unread().map((m) => m.id);
       prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, zone, restMin: restMinutes(c.schedule, now, c.timeZone), asleepMs, interrupted, notice, mind: mindText, wakeId: w.id, life: this.lifeFacts(c, ctl, w.id), lifespan: lifeText.trim() || undefined });
-      fs.rmSync(noticeFile, { force: true });
       this.outMs = null;
     }
     journal.write("prompt", w.id, { system: SYSTEM, prompt });
@@ -407,7 +410,7 @@ export class Life {
     this.onWakeHook();
     fs.mkdirSync(c.homeDir, { recursive: true });
     const ctrl = new AbortController();
-    const r: Running = { sleep: null, id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve(), endsAt, forced: overrode, readings: [], ending: endsAt === minutesEnd ? "quota" : null, last: isLast, ...(unreadIds.length > 0 ? { given: unreadIds, offered: new Set(unreadIds) } : {}) };
+    const r: Running = { sleep: null, id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve(), endsAt, forced: overrode, readings: [], ending: endsAt === minutesEnd ? "quota" : null, last: isLast, ...(unreadIds.length > 0 ? { given: unreadIds, offered: new Set(unreadIds) } : {}), ...(given ? { notice: given } : {}) };
     this.running = r;
     this.writeEnd(r, c);
     r.done = this.live(r, { kind: "wake", wakeId: w.id, model, system: SYSTEM, prompt, cwd: c.homeDir });
@@ -745,6 +748,13 @@ export class Life {
     const { brain } = this.d;
     brain.setState("born", "1");
     if (r.given) brain.markRead(r.given);
+    if (r.notice) {
+      const { file, text } = r.notice;
+      r.notice = undefined;
+      try {
+        if (readText(file) === text) fs.rmSync(file, { force: true }); // a newer one is for the next wake
+      } catch {}
+    }
     const told = this.mind?.name ?? "";
     if (told !== (brain.state("mindTold") ?? "")) brain.setState("mindTold", told);
   }

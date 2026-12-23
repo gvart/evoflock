@@ -29,9 +29,9 @@ const oneLine = (name: string) => [...name.replace(/["“”„]/g, "").replace(
 
 function parseLimit(v: unknown, via: Mind["via"]): Mind["limit"] | null {
   if (!isObj(v)) return null;
-  // Claude's numbers say nothing about the use of another model
+  // Claude has its own numbers, which say nothing about the use of another model
   if (v.kind === "usage" && via === "claude") return { kind: "usage" };
-  if (v.kind === "time" && isWhole(v.minutesPerDay, DAY_MIN)) return { kind: "time", minutesPerDay: v.minutesPerDay };
+  if (v.kind === "time" && via === "relay" && isWhole(v.minutesPerDay, DAY_MIN)) return { kind: "time", minutesPerDay: v.minutesPerDay };
   return null;
 }
 

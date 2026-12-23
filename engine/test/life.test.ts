@@ -756,6 +756,45 @@ test("a notice waiting during a sleep is given to the next wake", async () => {
   assert.ok(!fs.existsSync(s.ctl("notice.json")));
 });
 
+test("a notice stays until a wake in which the model really spoke", async () => {
+  let up = false;
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => (up ? rests(h.s!.brain, h.s!.clock, 600)(r) : DOWN)]));
+  lived(s);
+  const file = s.ctl("notice.json");
+  fs.writeFileSync(file, JSON.stringify({ text: "You were updated." }));
+  fs.writeFileSync(s.ctl("wake-now"), "");
+  await s.run(6 * HOUR, 5 * MIN);
+  assert.ok(s.requests.length >= 2);
+  assert.ok(s.requests.every((r) => r.prompt.includes("Notice: You were updated.")));
+  assert.ok(fs.existsSync(file));
+  up = true;
+  const n = s.requests.length;
+  await s.run(6 * HOUR, 5 * MIN);
+  assert.match(s.requests[n]!.prompt, /Notice: You were updated\./);
+  assert.ok(!fs.existsSync(file));
+  fs.writeFileSync(s.ctl("wake-now"), "");
+  await s.run(MIN);
+  assert.ok(!s.requests.at(-1)!.prompt.includes("Notice:"), "told once");
+});
+
+test("a newer notice that comes before the model speaks is kept for the next wake", async () => {
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const s = (h.s = setup([(r) => {
+    if (h.s!.requests.length === 1) fs.writeFileSync(h.s!.ctl("notice.json"), JSON.stringify({ text: "Updated again." }));
+    return rests(h.s!.brain, h.s!.clock, 60)(r);
+  }]));
+  lived(s);
+  fs.writeFileSync(s.ctl("notice.json"), JSON.stringify({ text: "You were updated." }));
+  fs.writeFileSync(s.ctl("wake-now"), "");
+  await s.step();
+  assert.match(s.requests[0]!.prompt, /Notice: You were updated\./);
+  assert.ok(fs.existsSync(s.ctl("notice.json")));
+  await s.run(2 * HOUR);
+  assert.match(s.requests[1]!.prompt, /Notice: Updated again\./);
+  assert.ok(!fs.existsSync(s.ctl("notice.json")));
+});
+
 test("no sleep starts while a notice is waiting, even when sleep is overdue", async () => {
   const s = day();
   await s.step();
@@ -1797,7 +1836,7 @@ test("a used-up Claude week does not stop a creature on a time limit", async () 
 
 test("Claude's own numbers, read on a time limit, are not kept and do not end the wake", async () => {
   const s = setup(usesThenBlocks([usageInfo(0.1, 0.1, FAR_RESET, FAR_RESET), usageInfo(0.99, 0.99, FAR_RESET, FAR_RESET)]), { utilizationScale: 1, schedule: ONE_PART });
-  think(s, { ...OPUS, ...minutes(60) });
+  think(s, QWEN);
   await s.life.tick();
   await new Promise((r) => setImmediate(r));
   await runFor(s, 5 * MIN);
@@ -1805,6 +1844,17 @@ test("Claude's own numbers, read on a time limit, are not kept and do not end th
   await s.life.stop();
   assert.equal(s.brain.state("usage"), null);
   assert.equal(s.brain.state("ownWeek"), null);
+});
+
+test("a time limit written beside Claude does not take its own limits away", async () => {
+  const s = setup([], { utilizationScale: 1, schedule: ONE_PART });
+  lived(s);
+  s.brain.setState("usage", JSON.stringify({ fiveHour: { used: 0.4, resetsAt: FAR_RESET }, week: { used: 0.6, resetsAt: FAR_RESET }, at: START }));
+  s.brain.setState("ownWeek", "0.6");
+  think(s, { ...OPUS, ...minutes(1440) });
+  await s.run(26 * HOUR, 5 * MIN);
+  assert.equal(s.requests.length, 0, "its week is used up");
+  assert.deepEqual(ofType(s, "mind-invalid").map((e) => e.payload), [{ problem: "limit" }]);
 });
 
 test("a limit in force from the earlier mind ends when the mind changes", async () => {
