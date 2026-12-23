@@ -1,6 +1,6 @@
 // Settings: the day schedule editor, limits and models, controls, backups with a typed-name restore, and its accounts.
 import { $, el, api, getJson, postJson, getScope, hrefFor, clock, minOfDay, when, spanWords, MIN } from './util.js'
-import { S, computeState, liveWake, kick, applyTheme, renderNow } from './app.js'
+import { S, computeState, nextWake, wakeClock, liveWake, kick, applyTheme, renderNow } from './app.js'
 import { nameOf, lifeGate, drawLifeLine, drawPart } from './life.js'
 import { claudeBox } from './claude.js'
 import { loadHosts } from './hosts.js'
@@ -718,7 +718,7 @@ function controls() {
   drawLifeLine('ctl-life', 'ctl-life-text', 'ctl-life-fill', n.creature?.state === 'dead' ? null : n.creature)
   drawPart()
   const since = live ? live.startedAt : (n.day ?? []).filter((w) => w.endedAt).at(-1)?.endedAt
-  $('ctl-sub').textContent = [since ? `Since ${clock(since)}` : null, !n.paused && n.nextWakeAt > n.at ? `next wake ${clock(n.nextWakeAt)}` : null].filter(Boolean).join(' · ')
+  $('ctl-sub').textContent = [since ? `Since ${clock(since)}` : null, !n.paused && nextWake(n) ? `next wake ${wakeClock(nextWake(n), n.at)}` : null].filter(Boolean).join(' · ')
   $('ctl-pause').textContent = n.paused ? 'Resume' : 'Pause'
   $('ctl-pause').classList.toggle('btn-acc', !!n.paused)
 }

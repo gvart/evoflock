@@ -1291,7 +1291,7 @@ test('a creature with a paid model: its money on Now, in the first run and at it
     await expect(page.locator('#alert-card')).not.toContainText('has stopped')
     x.w.log.append({ at: T0, wakeId: null, source: 'creature', type: 'decision', payload: { decision: 'no-mind', reason: 'contextWindow', until: null } })
     await page.reload()
-    await expect(page.locator('#subline')).toHaveText('It can’t think: the settings of its model can’t be read. Give it a model again.')
+    await expect(page.locator('#subline')).toHaveText('It can’t think with its model as it is')
     await page.goto(`${x.w.base}/#/settings/schedule`)
     await expect(page.locator('#lm-sum')).toContainText('Wren may spend up to all of its model’s $2.00 a day and $10.00 a week.')
     await expect(label(page, 'Awake each day, at most')).toBeHidden()
@@ -1703,5 +1703,61 @@ test('a test that did not run, or was refused for its key: one full stop, and th
     await button(page, 'This price is right').click(); await button(page, 'Next').click()
     await button(page, 'Test it').click()
     await expect(page.locator('#mo-new').getByRole('status')).toContainText('Save it, then enter the key with “Edit” in the list. Until it answers, no creature can have it.')
+  } finally { await x.close() }
+})
+
+test('one that cannot think because of its model needs the person, and no next wake is named; money that is used up is no trouble', async ({ page }) => {
+  const x = await paidWorld()
+  try {
+    await openPolling(page, x.w, 'now')
+    const m = await paidOne(page)
+    await give(page, m.id, share(null, 1.5))
+    const { readFileSync, writeFileSync } = await import('node:fs')
+    const file = `${x.m.models}/models.json`, good = readFileSync(file, 'utf8')
+    const again = async () => { await go(page, '#/settings/models'); await page.clock.runFor(16_000); await go(page, '#/now') }
+    const edit = async (fn: (e: any) => void) => { const l = JSON.parse(good); fn(l[0]); writeFileSync(file, JSON.stringify(l)); await again() }
+    const decide = (decision: string, reason = '') => x.w.log.append({ at: T0, wakeId: null, source: 'creature', type: 'decision', payload: { decision, reason, until: null } })
+    const card = page.locator('#alert-card'), sub = page.locator('#subline'), chip = page.locator('#sw-top [data-creature="1"] .sw-s')
+    const needs = async (text: string, link = 'Open Models', to = /#\/settings\/models$/) => {
+      await expect(card).toContainText('Needs you')
+      await expect(card).toContainText(text)
+      await expect(card.getByRole('link', { name: link })).toHaveAttribute('href', to)
+      await expect(page.locator('#verdict')).toBeHidden()
+      await expect(sub).toHaveText('It can’t think with its model as it is')
+      await expect(chip).toHaveText('can’t think')
+      await expect(page.locator('#dial-svg svg')).not.toHaveAttribute('aria-label', /next wake/)
+    }
+    await edit((e) => { e.money.varies = true }); await needs('Its model has no fixed price any more, so it can’t think. Give it another model.')
+    await edit((e) => { e.money.day = 'two' }); await needs('The settings of its model can’t be read, so it can’t think. Give it another model.')
+    await edit((e) => { e.money.day = 0.01 }); await needs('Its limit is too low to begin. Raise it.')
+    writeFileSync(file, good)
+    decide('cant-think'); await again(); await needs('The service of its model did not accept the key, so it can’t think. Enter the right key, then wake it.')
+    decide('no-mind', 'contextWindow'); await again(); await needs('The settings of its model can’t be read, so it can’t think. Give it another model.')
+    // all is well again; then its money is used up, which passes by itself: the next wake is when there is more
+    decide('asleep')
+    x.w.now.t = T0 + 48 * 60 * MIN
+    const db = x.w.brain(); db.exec(`UPDATE wakes SET next_wake_at = ${x.w.now.t + 60 * MIN} WHERE next_wake_at IS NOT NULL`); db.close()
+    await again()
+    await expect(page.locator('#verdict')).toContainText('All well. Nothing needs you.')
+    await expect(sub).toHaveText('Wakes at 00:00 · in 1 h')
+    x.spent(m.id, 1.5)
+    await again()
+    await expect(page.locator('#verdict')).toContainText('All well. Nothing needs you.')
+    await expect(sub).toHaveText('It waits for more money for its model · wakes on Monday 28 Dec at 00:00')
+    await expect(chip).toHaveText('asleep · wakes Mon 00:00')
+    await go(page, '#/talk')
+    await expect(page.locator('#talk-when')).toHaveText('By Mon 00:00 at the latest')
+  } finally { await x.close() }
+})
+
+test('the switcher and the page of all creatures say stopped when Now does', async ({ page }) => {
+  const x = await paidWorld()
+  try {
+    const db = x.w.brain(); db.prepare("INSERT OR REPLACE INTO state (key, value) VALUES ('aliveAt', ?)").run(String(T0 - 25 * MIN)); db.close()
+    await open(page, x.w, 'now')
+    await expect(page.locator('#headline')).toHaveText('Wren is stopped')
+    for (const at of ['#sw-top', '#sw-list']) await expect(page.locator(`${at} [data-creature="1"] .sw-s`)).toHaveText('stopped')
+    await go(page, '#/all')
+    await expect(page.locator('.ac-state')).toHaveText('stopped')
   } finally { await x.close() }
 })

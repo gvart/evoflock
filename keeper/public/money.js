@@ -1,6 +1,6 @@
 // A limit in money: what a creature may spend, and the fields for a price, for the limits of a model and for a creature's share.
 // The server is the judge of every amount; here they are only shown and read. An amount that is not known is said to be so, never $0.
-import { el, getScope, getZone, dayKey, dayLong, DAY, MIN } from './util.js'
+import { el, getScope, getZone, dayKey, dayLong, midnight, DAY, MIN } from './util.js'
 
 /** Who sells models whose money is counted here: one row each, and the page with the price of a model in web.ts. */
 export const PAID = {
@@ -17,6 +17,11 @@ export const limitWords = ({ day, week }) => [day === null ? '' : `${usd(day)} a
 export const list = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`)
 const restarts = (k) => (k === 'day' ? 'More at midnight.' : 'More on Monday.')
 export const usedUpWords = (k) => `Used up for ${k === 'day' ? 'today' : 'this week'}. ${restarts(k)}`
+/** When there is more: the next midnight, or that of the next Monday. In the middle of the day it falls into, so a day of 23 or 25 hours does not matter. */
+export function moreAt(k, t) {
+  const days = k === 'day' ? 1 : 7 - (new Date(`${dayKey(t)}T00:00Z`).getUTCDay() + 6) % 7
+  return midnight(midnight(t) + days * DAY + DAY / 2)
+}
 const leftWords = (day, week) => (week < day ? `${usd(week)} is left, all that remains of this week.` : `${usd(day)} is left today.`)
 
 export function away(text, href) {
@@ -55,8 +60,10 @@ export function spentLines(m, who, now = Date.now()) {
  *  each amount is, and why less is left than the two amounts show. `stuck`: why it cannot think at all. */
 export function moneyOf(mind, id = getScope() ?? 1, now = Date.now()) {
   const m = mind?.entry
-  const stuck = m?.broken ? 'The settings of its model can’t be read, so it can’t think. Give it another model.' : m?.money?.varies ? 'Its model has no fixed price any more, so it can’t think. Give it another model.' : ''
-  const unknown = { known: false, stuck, usedUp: null, low: !!stuck, frac: 0, today: 'not known right now', lines: stuck ? [stuck] : [] }
+  const never = m?.usedBy?.find((u) => u.id === id)?.never
+  const stuck = m?.broken ? 'The settings of its model can’t be read, so it can’t think. Give it another model.' : m?.money?.varies ? 'Its model has no fixed price any more, so it can’t think. Give it another model.'
+    : never === 'model' ? 'Its limit is too low to begin. Raise it.' : never ? 'Its own limit is too low to begin. Raise it.' : ''
+  const unknown = { known: false, stuck, own: never === 'share', usedUp: null, low: !!stuck, frac: 0, today: 'not known right now', lines: stuck ? [stuck] : [] }
   if (!m?.money) {
     if (mind?.limit?.kind !== 'money' || mind.waiting) return null
     const { day, week } = mind.limit
@@ -78,7 +85,7 @@ export function moneyOf(mind, id = getScope() ?? 1, now = Date.now()) {
   const whose = has('day') ? (has('week') ? 'This is its own share.' : 'Today is its own share; the week is for all creatures with this model.')
     : has('week') ? 'The week is its own share; today is for all creatures with this model.' : 'All creatures with this model share this.'
   return {
-    share, model: m, known: true, stuck, usedUp, own: !!own?.usedUp, frac: Math.min(1, day.spent / day.of), low: !!stuck || !!usedUp || left.day < day.of * 0.15 || left.week < week.of * 0.15,
+    share, model: m, known: true, stuck, usedUp, own: never === 'share' || (!stuck && !!own?.usedUp), frac: Math.min(1, day.spent / day.of), low: !!stuck || !!usedUp || left.day < day.of * 0.15 || left.week < week.of * 0.15,
     today: `${usd(day.spent)} of ${usd(day.of)}`,
     lines: [`This week ${usd(week.spent)} of ${usd(week.of)}.`, whose, ...(stuck ? [stuck] : [usedUp ? usedUpWords(usedUp) : leftWords(left.day, left.week),
       together ? `All creatures together have used ${usedUp ? 'it' : 'the rest'}.` : '', common ? keptLine(m, (u) => u.name ?? 'another creature', now) : ''])].filter(Boolean),

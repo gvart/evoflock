@@ -433,7 +433,7 @@ test('who uses it: the share, what was spent, when the life ends, and a share th
   assert.equal((await w.call('PUT', '/api/creature/model', { model: w.id, limit: { kind: 'money', day: 1.2, week: null } })).status, 200)
   putGiven(w.m.models, 1, { ...givenTo(w.m.models, 1)!, lifeEnds: 1234 })
   w.spend({ day: 0.301, week: 0.301, creatures: { 1: { day: 0.301, week: 0.301 } } })
-  assert.deepEqual((await w.entry()).usedBy, [{ id: 1, name: null, share: { day: 1.2, week: null }, low: false, spentDay: 0.31, spentWeek: 0.31, usedUp: null, ends: 1234 }])
+  assert.deepEqual((await w.entry()).usedBy, [{ id: 1, name: null, share: { day: 1.2, week: null }, never: null, low: false, spentDay: 0.31, spentWeek: 0.31, usedUp: null, ends: 1234 }])
   const m = readModels(w.m.models)[0]!
   saveModel(w.m.models, { ...m, money: { ...m.money!, price: { ...PRICE, output: 20 }, confirm: true } })
   const e = await w.entry()
@@ -442,6 +442,13 @@ test('who uses it: the share, what was spent, when the life ends, and a share th
   const f = await w.entry()
   assert.equal(f.money.varies, true)
   assert.match(f.money.low, /^One answer from this model can cost up to \$4\.16\. The daily limit must be at least that\.$/)
+  // too little for even the start of an answer: of its own, or of the model
+  const g = givenTo(w.m.models, 1)!
+  saveModel(w.m.models, m)
+  putGiven(w.m.models, 1, { ...g, limit: { kind: 'money', day: 0.01, week: null } })
+  assert.equal((await w.entry()).usedBy[0].never, 'share')
+  saveModel(w.m.models, { ...m, money: { ...m.money!, day: 0.01 } })
+  assert.equal((await w.entry()).usedBy[0].never, 'model')
   await w.call('PUT', '/api/creature/model', { model: 'claude', limit: { kind: 'usage' } })
 })
 

@@ -290,8 +290,10 @@ function userView(m: ModelEntry, g: { limit?: Limit; lifeEnds?: number } | undef
   const l = limitOf(m, g ?? {}) as { day: number | null; week: number | null }
   const own = spent?.[m.id] ? spent[m.id]!.creatures[id] ?? { day: 0, week: 0 } : null
   const share = l.day === null && l.week === null ? null : { day: l.day, week: l.week }
+  // a limit that holds not even the start of an answer: no new day helps
+  const small = (of: { day: number | null; week: number | null }) => SPANS.some((k) => of[k] !== null && nanoLimit(of[k]!) < sizesOf(m).opening)
   return {
-    share, low: SPANS.some((k) => l[k] !== null && nanoLimit(l[k]!) < largestOf(m)), spentDay: own && up(own.day), spentWeek: own && up(own.week),
+    share, never: small(m.money!) ? 'model' : small(l) ? 'share' : null, low: SPANS.some((k) => l[k] !== null && nanoLimit(l[k]!) < largestOf(m)), spentDay: own && up(own.day), spentWeek: own && up(own.week),
     usedUp: own && usedUp(m, (k) => (l[k] === null ? null : l[k]! - own[k])), ends: g?.lifeEnds ?? null,
   }
 }
