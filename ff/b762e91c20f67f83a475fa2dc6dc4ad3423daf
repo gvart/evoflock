@@ -1,0 +1,23 @@
+keeper/test/deploy-units.test.ts
+  s_4b96431d52a7fa::t_daf7633da12aa4 62,73
+keeper/test/fixtures/till.ts
+  s_4b96431d52a7fa::t_4936ba39b36220 2,47
+keeper/test/relay-money.test.ts
+  s_4b96431d52a7fa::t_133d98a800acf8 6,178
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "ffb762e91c20f67f83a475fa2dc6dc4ad3423daf",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
