@@ -26,7 +26,7 @@ COPY deploy/container/observatory-ids.sh /usr/local/sbin/observatory-ids
 RUN rm -rf /opt/keeper/test /opt/keeper/node_modules && chmod 0755 /usr/local/sbin/observatory-entry /usr/local/sbin/observatory-ids
 ENV KEEPER_DATA=/var/lib/keeper CREATURE_DATA=/var/lib/creature CREATURES_DIR=/var/lib/creatures CREATURES_ENV_DIR=/etc/creatures \
     LIVES_DIR=/var/lib/creature-lives HELPER_SOCKET=/run/keeper/helper.sock CREATURE_HOME=/home/creature \
-    CONTAINER_RUNTIME=docker CREATURE_IMAGE=localhost/creature SCREENSHOTS=off \
+    CONTAINER_RUNTIME=docker CREATURE_IMAGE=localhost/creature SCREENSHOTS=off BARE_HOST=off \
     WEB_HOST=0.0.0.0 WEB_PORT=8080 BOARD_HOST=0.0.0.0 BOARD_PORT=8090 BOARD_FED_PORT=8443 \
     RELAY_HOST=0.0.0.0 RELAY_PORT=8091
 CMD ["/usr/local/sbin/observatory-entry"]

@@ -60,6 +60,12 @@ function render() {
   const hot = loud.filter((l) => l.highlight)
   const total = ORDER.reduce((s, k) => s + (counts[k] ?? 0), 0)
 
+  // in a container the observatory sees nothing of the machine: said, and with nothing recorded there is no verdict
+  const unseen = data.bareHost === false
+  $('sd-unseen').hidden = !unseen
+  $('p-saiddid').classList.toggle('is-unseen', unseen && total === 0)
+  if (unseen && total === 0) { $('sd-checked').textContent = ''; return }
+
   // the verdict
   $('sd-quiet').hidden = loud.length > 0
   $('sd-alarm').hidden = hot.length === 0

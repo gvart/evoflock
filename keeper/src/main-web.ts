@@ -31,7 +31,7 @@ const web = await startWeb({
   port: Number(process.env.WEB_PORT ?? 8080),
   host: process.env.WEB_HOST ?? '0.0.0.0',
   passwordHash,
-  ...localWeb({ keeperData, creatureData, socketPath, creatureUid }),
+  ...localWeb({ keeperData, creatureData, socketPath, creatureUid, bareHost: process.env.BARE_HOST !== 'off' }),
   federation: { hosts, fed },
 })
 console.log(`observatory listening on ${process.env.WEB_HOST ?? '0.0.0.0'}:${web.port}`)

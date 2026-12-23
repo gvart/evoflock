@@ -137,6 +137,8 @@ export async function showSetup() {
   if (typeof c.nightStartHour === 'number') $('su-ns').value = String(c.nightStartHour)
   if (typeof c.nightEndHour === 'number') $('su-ne').value = String(c.nightEndHour)
   if (c.safety) { $('su-backups').checked = c.safety.backups; $('su-alerts').checked = c.safety.alerts; $('su-sd').checked = c.safety.saidVsDid }
+  // nothing sees the machine there, so there is nothing to choose
+  if (su.setup?.bareHost === false) { $('su-sd').checked = false; $('su-sd').closest('label').hidden = true }
   drawSetup()
 }
 
@@ -360,7 +362,7 @@ function drawNursery() {
         return [h3, hb, hs]
       })
       const here = el('p', 'nu-host-h', 'On this computer'); here.setAttribute('aria-hidden', 'true')
-      $('nu-where').replaceChildren(...(away.length ? [here] : []), box, bare, ...away)
+      $('nu-where').replaceChildren(...(away.length ? [here] : []), box, ...(soc.bare ? [bare] : []), ...away)
     }
     // which boards it will see: the commons, one chosen board, or none
     $('nu-boards-h').hidden = !soc

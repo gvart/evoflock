@@ -589,6 +589,19 @@ test('Said vs did: a quiet fortnight says so', async ({ page }) => {
   } finally { await w.close() }
 })
 
+test('Said vs did in a container: it says the machine is not seen, and gives no verdict on nothing', async ({ page }) => {
+  for (const bareHost of [true, false]) {
+    const w = await makeWorld({ seed: false, settings: true, web: () => ({ bareHost }) })
+    try {
+      await open(page, w, 'saiddid')
+      await expect(page.locator('#sd-unseen')).toBeVisible({ visible: !bareHost })
+      await expect(page.locator('#sd-quiet')).toBeVisible({ visible: bareHost })
+      await expect(page.locator('#sd-week')).toBeVisible({ visible: bareHost })
+      if (!bareHost) await expect(page.locator('#p-saiddid')).toContainText('The machine itself is not seen here')
+    } finally { await w.close() }
+  }
+})
+
 test('Said vs did at phone size: long command lines wrap, and a script tag stays text', async ({ browser }) => {
   const evil = '<script>window.__pwned = 1</script><img src=x onerror="window.__pwned = 2">'
   const long = ['/home/creature/' + 'a-very-long-directory-name/'.repeat(8) + 'worker', '--flag=' + 'z'.repeat(200)]

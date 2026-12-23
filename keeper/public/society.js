@@ -6,7 +6,8 @@ import { S, computeState, arcsFor } from './app.js'
 import { drawUnread } from './unread.js'
 
 let last = null
-/** The registry: {creatures: [{id, name, state, runtime, lifeId, awake, mood, ...}], bare: {free}}, or null with one creature. */
+/** The registry: {creatures: [{id, name, state, runtime, lifeId, awake, mood, ...}], bare: {free}}, or null with one creature. `bare` is null where
+ *  the observatory runs in a container: it has no bare slot. */
 export const society = () => last
 
 /** Reads GET /api/creatures (a server with the life cycle only) and keeps it in plain terms. */
@@ -18,7 +19,7 @@ export async function loadSociety() {
   const creatures = d.creatures.map((c) => ({ ...c, mood: typeof c.mood === 'string' ? { label: c.mood } : c.mood, state: c.birth?.state === 'preparing' ? 'waking' : c.state ? c.state : c.alive ? 'alive' : c.lifeId === null ? 'empty' : 'dead' }))
   const bare = creatures.find((c) => c.runtime === 'bare' && !c.host)
   const hosts = Array.isArray(d.hosts) ? d.hosts : []
-  last = { creatures, hosts, bare: { free: !bare || (!bare.alive && !bare.birth) } }
+  last = { creatures, hosts, bare: d.bareHost === false ? null : { free: !bare || (!bare.alive && !bare.birth) } }
   return last
 }
 

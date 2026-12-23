@@ -521,6 +521,8 @@ html.hidden-page *, html.hidden-page *::before, html.hidden-page *::after { anim
 
 /* ---- Said vs did ---- */
 .sd-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 22px; }
+.sd-unseen { max-width: 70ch; margin-bottom: 22px; }
+.is-unseen > :not(.sd-top, .sd-unseen) { display: none; }
 .sd-quiet { margin-bottom: 18px; }
 .sd-badge { display: flex; align-items: center; justify-content: center; width: 62px; height: 62px; border-radius: 50%; background: var(--ok-bg); margin-bottom: 18px; }
 .sd-badge svg { width: 34px; height: 34px; fill: none; stroke: var(--ok); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

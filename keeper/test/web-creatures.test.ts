@@ -1,13 +1,16 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createBrain, makeWorld, PASSWORD, T0 } from './fixtures/seed.ts'
 import { EventLog } from '../src/log.ts'
+import { writeRegistry } from '../src/creatures.ts'
+import { localWeb } from '../src/local-web.ts'
 import type { Command, ClaudeCommand } from '../src/helper.ts'
 
 // creature 1 is the seeded world; creature 2 has a brain, a life and a journal of its own
-async function world() {
+async function world(bareHost?: boolean) {
   const sent2: (Command | ClaudeCommand)[] = []
   let two: { dir: string; log: EventLog } | null = null
   const w = await makeWorld({
@@ -24,11 +27,11 @@ async function world() {
       const log = new EventLog(join(d2, 'keeper', 'events.db'))
       two = { dir: d2, log }
       return {
-        keeperData: dir, creatureData: dir,
+        keeperData: dir, creatureData: dir, bareHost, sensorsDb: join(dir, 'sensors.db'),
         creatures: {
-          list: () => [{ id: 1, runtime: 'bare' as const }, { id: 2, runtime: 'container' as const }],
+          list: () => [...(bareHost === false ? [] : [{ id: 1, runtime: 'bare' as const }]), { id: 2, runtime: 'container' as const }],
           options: (id: number) => id !== 2 ? null : {
-            log, brainPath: join(d2, 'data', 'brain.db'), shotsDir: join(d2, 'shots'), backupDir: join(d2, 'keeper', 'backups'),
+            bareHost, sensorsDb: join(d2, 'keeper', 'sensors.db'), log, brainPath: join(d2, 'data', 'brain.db'), shotsDir: join(d2, 'shots'), backupDir: join(d2, 'keeper', 'backups'),
             keeperData: join(d2, 'keeper'), creatureData: join(d2, 'data'), clock: () => T0, timeZone: 'Europe/Berlin',
             send: async (c: Command | ClaudeCommand) => { sent2.push({ ...c, creature: 2 } as unknown as Command); return { ok: true } },
           },
@@ -105,4 +108,33 @@ test('now carries the society, scoped or not; a single-creature server has none'
     const cookie = (await fetch(w.base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
     assert.equal('society' in ((await (await fetch(w.base + '/api/now', { headers: { cookie } })).json()) as any), false)
   } finally { await w.close() }
+})
+
+test('with no bare host under it: no alarm about its sensors, Said vs did says it is not seen, and the bare slot is not there', async () => {
+  for (const bareHost of [undefined, false]) {
+    const { get, close } = await world(bareHost)
+    try {
+      const read = async (p: string) => await (await get(p)).json() as any
+      for (const at of ['/api', '/api/c/2']) {
+        assert.equal((await read(`${at}/now`)).alerts.some((a: any) => a.kind === 'sensors'), bareHost !== false, at)
+        assert.equal((await read(`${at}/saidvsdid`)).bareHost, bareHost, at)
+      }
+      assert.equal((await read('/api/setup')).bareHost, bareHost)
+      const c = await read('/api/creatures')
+      assert.deepEqual([c.creatures.map((x: any) => x.id), c.bareHost], [bareHost === false ? [2] : [1, 2], bareHost])
+      if (bareHost === false) assert.equal((await read('/api/c/2/now')).society.bare.free, false)
+    } finally { await close() }
+  }
+})
+
+test('localWeb lists creature 1 on a bare host, and only the creatures in containers without one', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lw-'))
+  writeRegistry(dir, [{ id: 2, runtime: 'container', uid: 60002, createdAt: 0, enabled: true, containerId: null }])
+  const roots = { keeperData: dir, creaturesDir: join(dir, 'cs'), envDir: join(dir, 'env'), livesDir: join(dir, 'lives') }
+  mkdirSync(join(dir, 'creatures', '2'), { recursive: true })
+  for (const bareHost of [undefined, true, false]) {
+    const w = localWeb({ keeperData: dir, creatureData: dir, socketPath: 'none', creatureUid: 1, roots, bareHost })
+    assert.deepEqual(w.creatures!.list().map((c) => c.id), bareHost === false ? [2] : [1, 2])
+    assert.deepEqual([w.bareHost, w.creatures!.options(2)!.bareHost], [bareHost, bareHost])
+  }
 })

@@ -1,4 +1,6 @@
 // Many creatures: the switcher, per-creature addresses and API paths, All creatures, and the nursery's runtime choice.
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test, expect, type Page } from '@playwright/test'
 import { makeWorld, PASSWORD, seedToday, type World } from './fixtures/seed.ts'
 import { society } from './fixtures/society-mock.ts'
@@ -140,5 +142,27 @@ test('nursery: a new creature lives in its own container by default; the bare sl
     await page.click('#nu-next')
     await page.click('#nu-next')
     await expect.poll(() => m.posts[1]?.body?.runtime).toBe('bare')
+  } finally { await w.close() }
+})
+
+test('an observatory in a container: no place for a creature 1, in the switcher or in the nursery', async ({ page }) => {
+  // the real server, before anyone is born: its registry is empty
+  const w = await makeWorld({ brain: false, seed: false, settings: true, web: (dir) => ({ bareHost: false, keeperData: dir, creatureData: dir, boardDb: join(dir, 'board', 'board.db'), creatures: { list: () => [], options: () => null } }) })
+  writeFileSync(join(w.dir, 'setup.json'), JSON.stringify({ setupDone: true, passwordChanged: true, choices: {} }))
+  mkdirSync(join(w.dir, 'board'))
+  const errors = errorsOf(page)
+  try {
+    await page.setViewportSize(WIDE)
+    await open(page, w)
+    await expect(page.locator('#p-nursery')).toBeVisible()
+    await expect(page.locator('#switcher')).toBeVisible()
+    await expect(page.locator('#sw-list .sw-item')).toHaveCount(0)
+    await page.click('#nu-start')
+    await page.click('#nu-next')
+    await expect(page.locator('#nu-where [data-runtime]')).toHaveCount(1)
+    await expect(page.locator('#nu-where [data-runtime="container"]')).toHaveAttribute('aria-checked', 'true')
+    await page.evaluate(() => { location.hash = '#/all' })
+    await expect(page.locator('#all-cards .all-card')).toHaveCount(0)
+    expect(errors).toEqual([])
   } finally { await w.close() }
 })

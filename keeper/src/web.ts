@@ -49,6 +49,8 @@ export type WebOptions = {
   publicDir?: string
   /** KEEPER_DATA/sensors.db, read only for the sensors' last sample time. */
   sensorsDb?: string
+  /** false when the observatory runs in a container: creature 1 cannot live here, and nothing reports on the machine. */
+  bareHost?: boolean
   /** The mirror's state file, KEEPER_DATA/mirror/state.json. */
   mirrorState?: string
   creatureUid?: number
@@ -327,6 +329,7 @@ function makeSite(o: SiteOptions) {
   // the last message each session sent: the same text again within DUPE_MS is the same message
   const lastSent = new Map<string, { text: string; at: number; result: Promise<Result> }>()
   const watch = new Watch(o.log)
+  const bareHost = o.bareHost === false ? { bareHost: false } : {} // said only where it is so
   const streams = new Set<ServerResponse>()
   let fails = 0
   let lockedUntil = 0
@@ -489,7 +492,7 @@ function makeSite(o: SiteOptions) {
     }
     return {
       leads: shown, byWake: [...groups.values()].sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0) || b.wakeId - a.wakeId), outside,
-      from: r.from, to: r.to, counts, truncated: listed.length > LEAD_CAP || r.capped,
+      ...bareHost, from: r.from, to: r.to, counts, truncated: listed.length > LEAD_CAP || r.capped,
       ...(r.capped ? { note: `Only the newest ${MAX_LEAD_ROWS} events were read; older activity in this range is not shown.` } : {}),
     }
   }
@@ -503,7 +506,7 @@ function makeSite(o: SiteOptions) {
   }
 
   function sensorsAlert(): Alert | null {
-    if (!o.sensorsDb) return null
+    if (!o.sensorsDb || o.bareHost === false) return null
     if (!existsSync(o.sensorsDb)) return { kind: 'sensors', at: null, text: 'The host sensors have never reported.' }
     let last: number | null = null
     let db: DatabaseSync | undefined
@@ -769,7 +772,7 @@ function makeSite(o: SiteOptions) {
   }
   async function setupView() {
     const s = setupState()
-    return { setupDone: s.setupDone, choices: s.choices, passwordChanged: s.passwordChanged, claude: await claudeStatus() }
+    return { setupDone: s.setupDone, choices: s.choices, passwordChanged: s.passwordChanged, claude: await claudeStatus(), ...bareHost }
   }
   // Claude: a secret or a sign-in code goes to the helper and only a status comes back. Changes are few:
   // at most CLAUDE_MAX in CLAUDE_WINDOW, together.
@@ -1305,7 +1308,7 @@ function makeSite(o: SiteOptions) {
 
     if (method === 'GET') {
       if (path === '/api/setup') return json(res, 200, await setupView())
-      if (path === '/api/creatures' && o.all) return json(res, 200, { creatures: o.all(), ...(fed ? { hosts: fed.fed.hosts() } : {}) })
+      if (path === '/api/creatures' && o.all) return json(res, 200, { creatures: o.all(), ...bareHost, ...(fed ? { hosts: fed.fed.hosts() } : {}) })
       if (path === '/api/hosts' && fed) return json(res, 200, { hosts: fed.fed.hosts() })
       if (path === '/api/claude') return json(res, 200, claudeView(await claudeStatus()))
       if (path === '/api/models' && ownModels) return modelsList(res)
@@ -1704,7 +1707,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     const remote = (fed?.fed.creatures() ?? []).map((c) => ({ id: c.id, name: c.name ?? null, state: c.state ?? null, runtime: c.runtime ?? null, lifeId: c.lifeId ?? null, day: c.day ?? null, host: c.host }))
     return {
       creatures: [...creatures.map(({ preparing: _, ...c }) => c), ...remote],
-      bare: { free: !one || ((one.state === 'empty' || one.state === 'dead') && !one.preparing) },
+      bare: { free: o.bareHost !== false && (!one || ((one.state === 'empty' || one.state === 'dead') && !one.preparing)) },
     }
   }
   const wildAll = () => {
