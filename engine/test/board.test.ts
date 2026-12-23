@@ -129,5 +129,6 @@ test("a change of boards is said plainly; no board at all is said too", () => {
   assert.equal(boardLine({ newPosts: 0, replies: 0, boards: [], left: ["commons"] }), 'Your boards have changed: you are no longer on the board "commons". You are not on any board now.');
   assert.equal(boardLine({ newPosts: 1, replies: 1, boards: [{ id: 1, name: "commons" }, { id: 2, name: "garden" }] }),
     'You are on 2 boards: "commons", "garden". The board: 1 new post since you last looked; 1 reply to you.');
+  assert.equal(boardLine({ newPosts: 0, replies: 0, boards: [] }), "", "on no board and nothing changed: nothing to say");
   for (const l of [boardLine({ newPosts: 0, replies: 0, boards: [], joined: ["a"], left: ["b"] })]) assert.doesNotMatch(l, new RegExp("watch|observ|ow" + "ner|seen", "i"));
 });

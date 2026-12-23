@@ -191,9 +191,30 @@ test("when its boards change, the next wake says so", async () => {
   b.news = async () => news;
   const w = world(null, { board: b, rest: 10 });
   await w.step();
-  news = { newPosts: 0, replies: 0, boards: [], left: ["commons"] };
+  news = { newPosts: 0, replies: 0, boards: [] };
   await w.run(15 * MIN);
   assert.match(w.requests.at(-1)!.prompt, /Your boards have changed: you are no longer on the board "commons"\. You are not on any board now\./);
+  // after that, nothing: not even when the board is out of reach
+  let from = w.requests.length;
+  await w.run(15 * MIN);
+  news = null;
+  await w.run(15 * MIN);
+  for (const r of w.requests.slice(from)) assert.doesNotMatch(r.prompt, /board/i);
+  news = { newPosts: 0, replies: 0, boards: [{ id: 2, name: "garden" }] };
+  const before = w.requests.length;
+  await w.run(15 * MIN);
+  const told = w.requests.slice(before).filter((r) => /Your boards have changed: you are now on the board "garden", shared with the creatures on it\./.test(r.prompt));
+  assert.equal(told.length, 1, "told once");
+});
+
+test("a creature never on a board hears nothing of one, wake after wake", async () => {
+  const b = fakeBoard({ newPosts: 0, replies: 0, boards: [] });
+  const w = world(null, { board: b, rest: 10 });
+  await w.step();
+  await w.run(15 * MIN);
+  await w.run(15 * MIN);
+  assert.ok(w.requests.length >= 3);
+  for (const r of w.requests) assert.doesNotMatch(r.prompt, /board|Other creatures/i);
 });
 
 test("each later wake is told what is new on the board, or that it could not be reached", async () => {

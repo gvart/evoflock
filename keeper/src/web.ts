@@ -73,8 +73,10 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
   society?: () => unknown
   /** every creature's wildness, for /api/society/wildness */
   wildAll?: () => unknown[]
-  /** boards, membership, threads with votes, and the owner's read marks: the root site's */
+  /** boards, membership, threads with votes, and the owner's read marks */
   boards?: ReturnType<typeof societyRoutes>
+  /** which creature this site is, when it is one of many */
+  siteId?: number
 }
 export type Web = { server: Server; port: number; close(): Promise<void> }
 const LONG_KINDS = new Set<Lead['kind']>(['process', 'unit', 'timer', 'cron', 'port'])
@@ -1227,7 +1229,11 @@ function makeSite(o: SiteOptions) {
       if (path === '/api/projects') return json(res, 200, { projects: await projectsView() })
       if (path === '/api/projects/tree') return projectTree(res, url.searchParams)
       if (path === '/api/projects/file') return projectFile(res, url.searchParams)
-      if (path === '/api/now') return json(res, 200, o.boards ? { ...nowView(), unread: o.boards.unread() } : nowView())
+      if (path === '/api/now') {
+        let unread: unknown
+        try { unread = o.boards?.unread() } catch (err) { console.error('web: unread', err) }
+        return json(res, 200, unread !== undefined ? { ...nowView(), unread } : nowView())
+      }
       if (path === '/api/wakes') {
         const b = Number(url.searchParams.get('before'))
         return json(res, 200, wakesView(Number.isFinite(b) && b > 0 ? b : Number.MAX_SAFE_INTEGER))
@@ -1336,7 +1342,7 @@ function makeSite(o: SiteOptions) {
         if (out.ok === true) place(out.creatureId)
         return json(res, status, out)
       }
-      return helperCall(req, res, (b) => ({ ...b, do: 'creature-new' }) as Command, body, (r) => place(r.creatureId ?? (typeof body.creature === 'number' ? body.creature : 1)))
+      return helperCall(req, res, (b) => ({ ...b, do: 'creature-new' }) as Command, body, (r) => place(r.creatureId ?? (typeof body.creature === 'number' ? body.creature : o.siteId ?? 1)))
     }
     if (method === 'PATCH' && path === '/api/creature') return helperCall(req, res, (b) => ({ do: 'creature-mode', mode: b.mode }) as Command)
     return json(res, 404, { error: 'not found' })
@@ -1534,8 +1540,8 @@ function makeSite(o: SiteOptions) {
       : db.prepare("SELECT count(*) AS n FROM messages WHERE direction = 'out' AND id > ?").get(mark)) as { n: number })?.n ?? 0
   }
   function markTalk(r: Reads, id: number): void {
-    const last = brain((db) => (db.prepare('SELECT max(id) AS id FROM messages').get() as { id: number | null }).id) ?? null
-    r.markTalk(talkKey(id), last ?? 0)
+    const last = brain((db) => (db.prepare('SELECT max(id) AS id FROM messages').get() as { id: number | null }).id ?? 0)
+    if (last !== null) r.markTalk(talkKey(id), last)
   }
 
   return { route, listing, short, wildness, streams, authed, talkUnread, markTalk }
@@ -1558,7 +1564,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     if (cached) return cached
     const so = o.creatures?.options(id)
     if (!so) return null
-    const s = makeSite({ ...so, passwordHash: o.passwordHash, sessions, scoped: true, trusted: !!o.mtls, globalData: o.globalData ?? o.keeperData, society: o.creatures ? society : undefined })
+    const s = makeSite({ ...so, passwordHash: o.passwordHash, sessions, scoped: true, trusted: !!o.mtls, globalData: o.globalData ?? o.keeperData, society: o.creatures ? society : undefined, boards, siteId: id })
     sites.set(id, s)
     return s
   }

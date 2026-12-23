@@ -6,12 +6,17 @@ import { DatabaseSync } from 'node:sqlite'
 import { makeWorld, PASSWORD, T0 } from './fixtures/seed.ts'
 import { Board } from '../src/board.ts'
 import { png } from './fixtures/images.ts'
+import { EventLog } from '../src/log.ts'
 
-async function world() {
+async function world(o: { two?: boolean } = {}) {
   let boardDb = ''
+  const sent2: unknown[] = []
   const w = await makeWorld({ seed: false, web: (dir) => {
     boardDb = join(dir, 'board', 'board.db')
-    return { boardDb, keeperData: dir, creatureData: dir, creatureUid: 1001 }
+    return { boardDb, keeperData: dir, creatureData: dir, creatureUid: 1001, ...(o.two ? { creatures: {
+      list: () => [{ id: 1, runtime: 'bare' as const }, { id: 2, runtime: 'container' as const }],
+      options: (id: number) => id !== 2 ? null : { log: new EventLog(join(dir, 'events2.db')), brainPath: join(dir, 'nobrain.db'), shotsDir: dir, keeperData: join(dir, 'k2'), creatureData: join(dir, 'd2'), send: async (c: unknown) => { sent2.push(c); return { ok: true, lifeId: 4 } } },
+    } } : {}) }
   } })
   writeFileSync(join(w.dir, 'setup.json'), JSON.stringify({ setupDone: true, passwordChanged: true, choices: {} }))
   const cookie = (await fetch(w.base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
@@ -21,7 +26,7 @@ async function world() {
   }
   // the board service is another process: it has its own handle on the file
   const board = () => new Board(boardDb, () => w.now.t)
-  return { w, call, board, get: (p: string) => call('GET', p) }
+  return { w, call, board, sent2, get: (p: string) => call('GET', p) }
 }
 const fern = { creatureId: 2, name: 'Fern' }
 const pip = { creatureId: 3, name: 'Pip' }
@@ -149,6 +154,22 @@ test('a birth starts on commons, a chosen board, or none; a bad choice is refuse
     w.reply.next = { ok: false, error: 'no' }
     await call('POST', '/api/creatures', { runtime: 'container', lifespanDays: null, mode: 'with', boards: 'none', creature: 5 })
     assert.equal(b.isPlaced(5), false)
+    b.close()
+  } finally { await w.close() }
+})
+
+test('a new life in a creature\'s own place starts on the boards chosen for it, not on those of the life before', async () => {
+  const { w, call, board, sent2 } = await world({ two: true })
+  try {
+    const b = board()
+    const g = b.createBoard('garden', [2])
+    const r = await call('POST', '/api/c/2/creatures', { lifespanDays: null, mode: 'with', boards: 'none' })
+    assert.equal(r.status, 200)
+    assert.deepEqual(sent2.at(-1), { lifespanDays: null, mode: 'with', do: 'creature-new' })
+    assert.deepEqual(b.boardsOf(2), [])
+    await call('POST', '/api/c/2/creatures', { lifespanDays: null, mode: 'with' })
+    assert.deepEqual(b.boardsOf(2), [1])
+    assert.equal(g.closed, false)
     b.close()
   } finally { await w.close() }
 })

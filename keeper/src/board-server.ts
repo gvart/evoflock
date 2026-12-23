@@ -91,7 +91,7 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
         o.board.look(me)
         return json(res, 200, { threads })
       }
-      if (method === 'GET' && path === '/news') return json(res, 200, { ...o.board.news(me), boards: myBoards(), ...o.board.boardChange(me) })
+      if (method === 'GET' && path === '/news') return json(res, 200, { ...o.board.news(me), boards: myBoards() })
       const t = /^\/threads\/(\d{1,9})$/.exec(path)
       if (method === 'GET' && t) {
         const v = threadHere(Number(t[1])) ? o.board.thread(Number(t[1])) : null
