@@ -1,8 +1,14 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { LifeEnv } from '../../src/lifecycle.ts'
 import { writeSetup } from '../../src/setup.ts'
+
+/** An engine as it is now, as far as the helper looks at it: it knows of money. */
+export function engineAt(home: string): void {
+  mkdirSync(join(home, 'engine', 'src'), { recursive: true })
+  for (const f of ['main.ts', 'purse.ts']) writeFileSync(join(home, 'engine', 'src', f), '// engine')
+}
 
 export const T = Date.UTC(2026, 11, 22, 9)
 
@@ -29,7 +35,7 @@ export function lifeWorld(opts: { setupDone?: boolean } = {}) {
       stop: () => { calls.push('stop'); running = false },
       disable: () => { calls.push('disable') },
       enableStart: () => { calls.push('enable-start'); running = true },
-      freshEngine: (dir) => { calls.push('fresh-engine'); mkdirSync(join(dir, 'src'), { recursive: true }); writeFileSync(join(dir, 'src', 'main.ts'), '// engine') },
+      freshEngine: (dir) => { calls.push('fresh-engine'); engineAt(dirname(dir)) },
       creatureDir: (dir) => { mkdirSync(dir, { recursive: true }) },
       lockDown: (dir) => { calls.push(`lock ${dir}`) },
       engineReady: () => true,

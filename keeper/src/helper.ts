@@ -1,5 +1,5 @@
 import { ClaudeError, type ClaudeConnect, type ClaudeStatus } from './claude-auth.ts'
-import { chmodSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:net'
 import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
@@ -263,6 +263,8 @@ export function mindHost(env: HelperEnv, owner: Owner): MindHost | null {
       const data = env.life?.keeperData
       return data === undefined || someoneLives(data) === null ? undefined : readLives(data).find((l) => l.diedAt === null)?.diesAt ?? null
     },
+    // the same folder for creature 1 and for one in a container
+    knowsMoney: () => statSync(join(env.creatureHome, 'engine', 'src', 'purse.ts'), { throwIfNoEntry: false })?.isFile() === true,
     running, enabled: () => env.isEnabled(),
     restart: () => {
       let failed: unknown

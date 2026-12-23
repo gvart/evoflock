@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { containerWorld } from './container.ts'
-import { lifeWorld, T } from './life.ts'
+import { engineAt, lifeWorld, T } from './life.ts'
 import { createBrain } from './seed.ts'
 import { pathsOf } from '../../src/creatures.ts'
 import { makeSteward, type StewardOptions } from '../../src/steward.ts'
@@ -56,5 +56,6 @@ export function mindWorld(o: { alive?: boolean; login?: boolean; relayPort?: num
   const add = async (over: Record<string, unknown> = {}) => (await s.handle({ do: 'model-add', set: { name: 'Home server', provider: 'local', modelId: 'qwen3:8b', baseUrl: 'host:11434', ...over } })).model!
   const addPaid = (over: Record<string, unknown> = {}) => s.handle({ do: 'model-add', set: { name: 'Paid', provider: 'openrouter', modelId: 'z/plain', key: 'sk-or-SENTINEL-key-4321', money: { price: PRICE, day: 2, week: 10 }, ...over } })
   mkdirSync(join(e.dataDir, 'control'), { recursive: true })
+  engineAt(e.creatureHome)
   return { ...c, l, e, s, one, models, envFile, services, broken, program, brain, mindOf, wake, add, addPaid, listed, env: () => read(envFile), envOf: (id: number) => read(pathsOf(c.roots, id).envFile), dataOf: (id: number) => pathsOf(c.roots, id).data }
 }

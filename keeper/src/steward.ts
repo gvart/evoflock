@@ -8,7 +8,7 @@ import type { ContainerHost } from './container.ts'
 import type { ClaudeConnect } from './claude-auth.ts'
 import type { Owner } from './creature-fs.ts'
 import { abandonBirth, readBirth } from './lifecycle.ts'
-import { addModel, changeModel, checkGive, checkModelId, deleteModel, deliver, finish, forget, known, NO_PROGRAM, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
+import { addModel, changeModel, checkGive, checkModelId, deleteModel, deliver, finish, forget, known, NO_PROGRAM, OLD_ENGINE, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
 import { BASE, brokenModels, CLAUDE, givenTo, isPaid, isZone, keyOf, keyReader, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, sizesOf, tempToken, type ModelEntry } from './models.ts'
 import { servedWindow } from './look.ts'
 import type { Listed } from './prices.ts'
@@ -214,6 +214,7 @@ export function makeSteward(o: StewardOptions) {
           const old = readModels(dir).find((m) => m.id === c.id)
           // the limit of a birth was chosen for the model as it was
           if (old && 'money' in s && (s.money === null) !== !old.money && ids().some((n) => bornWith(n) === c.id)) throw new Refused(409, 'a creature is being woken with this model; try again when it lives')
+          if (old && !old.money && isObj(s.money) && usedBy(dir, old.id).some((n) => bornWith(n) !== old.id && !mindFor(n)!.mind.knowsMoney())) throw new Refused(409, OLD_ENGINE)
           const found = 'modelId' in s || 'deepId' in s || isObj(s.money) || ('contextWindow' in s && old?.money) ? await lookUp(old?.provider, [s.modelId ?? old?.modelId, s.deepId ?? old?.deepId]) : []
           const { model, told } = changeModel(dir, c.id, c.set, found)
           if (told) tellUsers(dir, model.id, 'changed')

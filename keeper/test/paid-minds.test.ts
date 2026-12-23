@@ -1,12 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { mindWorld, PRICE } from './fixtures/minds.ts'
 import { fakePi, good } from './fixtures/probe.ts'
-import { T } from './fixtures/life.ts'
+import { engineAt, T } from './fixtures/life.ts'
+import { pathsOf } from '../src/creatures.ts'
 import { startFakeOpenai } from '../../engine/test/fixtures/fake-openai.mjs'
 import { checkMind } from '../../engine/src/mind.ts'
 import { BASE, byToken, givenTo, keyOf, keyReader, limitOf, moneyTrouble, priceMark, readDesk, readModels, saveModel, type Money } from '../src/models.ts'
@@ -168,6 +169,40 @@ test('mind.json has no amount, no price, no share and no end of life', async () 
   assert.equal((await w.s.handle({ do: 'creature-model', model: o!.id })).ok, true)
   assert.deepEqual(w.mindOf(1), { via: 'relay', name: 'gpt-x', model: 'gpt-x', deep: null, contextWindow: 64_000, format: 'responses', thinks: true, limit: { kind: 'money' } })
   assert.doesNotMatch(JSON.stringify(w.mindOf(1)), FORBIDDEN)
+  assert.deepEqual([checkMind(w.e.dataDir).problem, checkMind(w.e.dataDir).mind!.limit], [null, { kind: 'money' }], 'the engine reads it')
+})
+
+const OLD = 'This creature cannot keep to a limit in money yet. Update the creature first.'
+const forgets = (home: string) => rmSync(join(home, 'engine', 'src', 'purse.ts'))
+test('a model with money is refused for a creature whose engine does not know money', async () => {
+  const w = mindWorld()
+  const { model: m } = await w.addPaid()
+  const hours = await w.add({ key: KEY })
+  forgets(w.e.creatureHome)
+  assert.deepEqual(says(await w.s.handle({ do: 'creature-model', model: m!.id })), [409, OLD])
+  assert.deepEqual([w.mindOf(1), givenTo(w.models, 1), w.services], [null, null, []])
+  assert.equal((await w.s.handle({ do: 'creature-model', model: hours.id, limit: time })).ok, true)
+  // nor does it come to one by way of the model it has
+  const before = w.mindOf(1)
+  assert.deepEqual(says(await w.s.handle({ do: 'model-change', id: hours.id, set: { money: { price: PRICE, day: 2, week: 10 } } })), [409, OLD])
+  assert.deepEqual([w.mindOf(1), readModels(w.models).find((x) => x.id === hours.id)!.money], [before, undefined])
+  assert.equal((await w.s.handle({ do: 'model-change', id: hours.id, set: { name: 'New' } })).ok, true)
+  rmSync(join(w.e.creatureHome, 'engine'), { recursive: true })
+  assert.deepEqual(says(await w.s.handle({ do: 'creature-model', model: m!.id })), [409, OLD], 'nor one whose engine is not there')
+  engineAt(w.e.creatureHome)
+  assert.equal((await w.s.handle({ do: 'creature-model', model: m!.id })).ok, true)
+})
+
+test('the same for a creature in a container', async () => {
+  const w = mindWorld()
+  const { model: m } = await w.addPaid()
+  assert.equal((await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with' })).ok, true)
+  await helper.lastBirth
+  const { home } = pathsOf(w.roots, 2)
+  forgets(home)
+  assert.deepEqual(says(await w.s.handle({ do: 'creature-model', creature: 2, model: m!.id })), [409, OLD])
+  engineAt(home)
+  assert.equal((await w.s.handle({ do: 'creature-model', creature: 2, model: m!.id })).ok, true)
 })
 
 test('the engine reads the format and what thinks without a complaint, when the limit is one it knows', async () => {

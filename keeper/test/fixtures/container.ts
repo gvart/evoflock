@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Roots } from '../../src/creatures.ts'
+import { engineAt } from './life.ts'
 import { containerHost, type ContainerHostOptions, type Runner } from '../../src/container.ts'
 
 export function containerWorld(kind: 'podman' | 'docker' = 'podman', over: Partial<ContainerHostOptions> = {}) {
@@ -25,6 +26,7 @@ export function containerWorld(kind: 'podman' | 'docker' = 'podman', over: Parti
     }
     // an image made before the program was part of it
     if (verb === 'run' && rest.includes('test') && state.oldImage) throw Object.assign(new Error('exit 1'), { status: 1 })
+    if (verb === 'run' && rest.some((a) => a.startsWith('git clone'))) { engineAt(rest.find((a) => a.endsWith(':/home/creature'))!.split(':')[0]!); return '' }
     if (verb === 'start') { state.running.add(name); return '' }
     if (verb === 'stop') { state.running.delete(name); return '' }
     if (verb === 'rm') { state.exists.delete(name); state.running.delete(name); return '' }
