@@ -323,6 +323,10 @@ startRelay(o: { …as before; spend: Spend }): Promise<{ port: number; close(): 
 
 **Test runs** (creature 0) count against the model's total. A test uses a cap of 1,000; `FLOOR` is for creatures only.
 
+**The clock.** Calls made while the clock is wrong count for the wrong day, so a limit could be spent twice (a computer without a clock battery starts with an old time after a power cut). No paid call leaves before the clock was compared with the `Date` header of the provider's own address, in a request without a key. It is compared again when the wall clock and the monotonic clock drift apart by more than a minute, and with the `Date` of every answer. More than 5 minutes apart, or no answer: 503, `The time on this computer is not right yet. Try again in a few minutes.`, and nothing is set aside. This needs no systemd, so it also holds in container mode. The unit also gets `time-sync.target` in `After=` and `Wants=`.
+
+**From the review of Task 2:** a cost is checked to be a finite number before it is multiplied (`"" * 1e9` is 0). A `need` above the whole limit is told `One answer from this model costs more than its limit allows.`, not that more comes at midnight. The count goes by the model's fixed id in the list, never by its name.
+
 **Deploy:** `StateDirectory=keeper-relay`, `StateDirectoryMode=0700`; the file is `/var/lib/keeper-relay/spend.db`. The new files go into both copy lists. In container mode the relay becomes a service of its own in `compose.yaml`: same image, `network_mode: host`, `mem_limit: 512m`, `/etc/creature-models` read-only, `/var/lib/keeper-relay` its own. That also closes part 1's "no memory limit for the relay". The address creatures use stays the same.
 
 - [ ] **Step 1: Write the failing tests** (`relay-money.test.ts`, against Task 1's fake; first teach the fake to add up what it would bill, and to send an error inside a 200 stream)
@@ -342,6 +346,9 @@ test('openrouter gets the saved price as a hard maximum')
 test('two broken answers in a row: ten minutes of 402 with a true sentence, and then it is tried again')
 test('a creature that asks for 900 tokens of answer gets 900, never 2,000, and is refused only when 900 does not fit')
 test('no credit at the provider arrives as 402, a rate limit as 429')
+test('the clock is a day behind, a day ahead, or jumps while it runs: no paid call leaves until it agrees with the provider, and a local model works on')
+test('no Date and no answer from the provider: no paid call leaves')
+test('a call larger than the whole limit is told so, and not to wait for midnight')
 test('the count cannot be written: 503, and nothing is forwarded')
 test('held money is refused to the others and to the creature itself, and opens 15 minutes before its end')
 test('/left never says a higher share than the room; /spend with a creature\'s word is 401')
