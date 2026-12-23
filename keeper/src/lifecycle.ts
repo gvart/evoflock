@@ -211,6 +211,13 @@ function writable(p: string): void {
 
 const slug = (s: string | null) => (s ?? 'unnamed').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'unnamed'
 
+/** The name it chose last. It is kept with its life, for when its brain no longer tells it. */
+async function lastName(e: LifeEnv, life: LifeEntry): Promise<string | null> {
+  const name = await chosenName(e.owner, e.dataDir)
+  if (name !== null && name !== life.name) writeLives(e, readLives(e.keeperData).map((l) => (l.lifeId === life.lifeId ? { ...l, name } : l)))
+  return name ?? life.name
+}
+
 /** When its end has come and its last wake is over (or was not had in time): stop it for good and
  *  move everything it was into a read-only archive. Nothing is deleted. */
 export async function checkDeath(e: LifeEnv): Promise<'died' | 'alive' | 'none'> {
@@ -221,12 +228,12 @@ export async function checkDeath(e: LifeEnv): Promise<'died' | 'alive' | 'none'>
   const now = e.clock()
   const byHand = readEnding(e, life.lifeId)
   const end = byHand ? { at: byHand.at, lastWords: null } : ended(e) ?? readEndedIn(e, life)
-  if (!byHand && (life.diesAt === null || now < life.diesAt || (!end && now < life.diesAt + DEATH_GRACE))) return 'alive'
+  if (!byHand && (life.diesAt === null || now < life.diesAt || (!end && now < life.diesAt + DEATH_GRACE))) { await lastName(e, life); return 'alive' }
   e.ops.note(byHand ? `its life was ended by you (life ${life.lifeId}); it is archived` : `its life is over (life ${life.lifeId}); it is archived`)
   e.ops.stop()
   e.ops.disable()
   const brain = join(e.dataDir, 'brain.db')
-  const name = await chosenName(e.owner, e.dataDir) ?? life.name
+  const name = await lastName(e, life)
   // a death cut short is finished by the next check: every step can run again
   const earlier = existsSync(e.livesDir) ? readdirSync(e.livesDir).find((d) => d.startsWith(`${life.lifeId}-`)) : undefined
   const dest = join(e.livesDir, earlier ?? `${life.lifeId}-${slug(name)}`)
@@ -285,7 +292,7 @@ export async function endNow(e: LifeEnv, confirmName: unknown): Promise<number> 
   const life = readLives(e.keeperData).find((l) => l.diedAt === null)
   // life.json is not asked: the creature can delete it
   if (!life) throw new Invalid('nobody lives here')
-  const name = await chosenName(e.owner, e.dataDir) ?? life.name
+  const name = await lastName(e, life)
   const expected = name ?? `life ${life.lifeId}`
   if (typeof confirmName !== 'string' || confirmName.trim() !== expected) throw new Invalid(name ? 'type its name exactly to end its life' : `type "life ${life.lifeId}" to end its life`)
   if (!readEnding(e, life.lifeId)) writeFileSync(endingFile(e), JSON.stringify({ lifeId: life.lifeId, at: e.clock() }))

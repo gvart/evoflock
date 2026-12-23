@@ -20,6 +20,7 @@ import { CLAUDE, isPaid, BASE, largestOf, limitOf, nanoLimit, priceMark, sizesOf
 import { usd } from './money.ts'
 import { KeyRefused, look } from './look.ts'
 import { readPlain } from './creature-fs.ts'
+import { cleanName } from './brain-as.ts'
 import { threadOf, whyEnded } from './thread.ts'
 import { PROVIDERS, type ClaudeStatus } from './claude-auth.ts'
 import { listBackups } from './helper.ts'
@@ -799,7 +800,7 @@ function makeSite(o: SiteOptions) {
     const last = lives.at(-1)
     if (!last) return null
     const t = now()
-    const name = last.diedAt === null ? (brain((db) => (db.prepare("SELECT value FROM state WHERE key = 'name'").get() as { value: string } | undefined)?.value ?? null) ?? last.name) : last.name
+    const name = last.diedAt === null ? (cleanName(brain((db) => (db.prepare("SELECT value FROM state WHERE key = 'name'").get() as { value: string } | undefined)?.value ?? null)) ?? last.name) : last.name
     const life = o.creatureData ? readJson(join(o.creatureData, 'life.json')) : null
     const mode = life?.mode === 'alone' || life?.mode === 'with' ? life.mode : last.mode
     const ended = o.creatureData ? readJson(join(o.creatureData, 'ended.json')) : null

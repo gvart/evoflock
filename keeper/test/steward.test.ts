@@ -191,3 +191,41 @@ test('a creature whose brain does not answer holds up only itself: a backup of i
   } finally { done() }
   assert.equal(said.length, 0, said.join())
 }))
+
+test('the name a creature chose last stays with its life, in a container or not: shown in Lives while it lives, and there after its end', () => quietly(async () => {
+  const w = world()
+  await w.s.handle({ do: 'creature-new', lifespanDays: null, mode: 'with' })
+  await helper.lastBirth
+  await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with' })
+  await helper.lastBirth
+  const p = pathsOf(w.roots, 2)
+  for (const [id, data, keeper] of [[1, w.one.dataDir, w.one.life!.keeperData], [2, p.data, p.keeper]] as const) {
+    const brain = join(data, 'brain.db')
+    const names = () => readLives(keeper).map((l) => l.name)
+    const choose = (name: string) => { const db = new DatabaseSync(brain); db.prepare("INSERT OR REPLACE INTO state VALUES ('name', ?)").run(name); db.close() }
+    await w.s.lifeCheckAll()
+    assert.deepEqual(names(), [null], 'none chosen yet')
+    badBrain(data, 'a brain')
+    await w.s.lifeCheckAll()
+    assert.deepEqual(names(), ['Moss'])
+    choose('Fern')
+    await w.s.lifeCheckAll()
+    assert.deepEqual(names(), ['Fern'])
+    if (id === 1) {
+      // chosen after the last check, and its end is cut short once its brain is in the archive
+      choose('Ivy')
+      const lock = w.one.life!.ops.lockDown
+      w.one.life!.ops.lockDown = () => { throw new Error('chown failed') }
+      assert.equal((await w.s.handle({ do: 'creature-end', confirmName: 'Ivy' })).ok, false)
+      w.one.life!.ops.lockDown = lock
+      assert.equal((await w.s.handle({ do: 'life-check' })).note, 'died')
+      assert.deepEqual(names(), ['Ivy'])
+    } else {
+      // a brain that no longer tells it
+      rmSync(brain)
+      await w.s.lifeCheckAll()
+      assert.equal((await w.s.handle({ do: 'creature-end', creature: 2, confirmName: 'Fern' })).ok, true)
+      assert.deepEqual(names(), ['Fern'])
+    }
+  }
+}))
