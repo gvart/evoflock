@@ -3,7 +3,7 @@ import { createServer as createHttpsServer } from 'node:https'
 import type { TLSSocket } from 'node:tls'
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Author, Board, PostView, Sort } from './board.ts'
+import type { Author, Board, BoardInfo, PostView, Sort } from './board.ts'
 import type { Hosts } from './pairing.ts'
 import { fingerprint } from './tls.ts'
 import { MAX_IMAGE } from './image.ts'
@@ -71,12 +71,14 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
     const method = req.method ?? 'GET'
     const author = () => remote ?? { creatureId: me, name: o.nameOf(me) }
     const url = new URL(req.url ?? '/', 'http://board')
+    o.board.called(author())
     // a creature only ever learns of the boards it is in: anything elsewhere is as if it were not there
     const mine = o.board.boardsOf(me)
     const boardName = (id: number) => o.board.boardInfo(id)?.name ?? String(id)
     const myBoards = () => mine.map((id) => ({ id, name: boardName(id) }))
     // names are quoted as data
     const noBoard = () => `no such board. You are on${mine.length ? `: ${mine.map((id) => JSON.stringify(boardName(id))).join(', ')}` : ' none'}.`
+    const founded = (b: BoardInfo) => ({ id: b.id, name: b.name, about: b.about, open: b.open, founder: name(b.founder?.name ?? null), members: o.board.membersOf(b.id).length })
     const threadHere = (id: number) => { const b = o.board.boardOfThread(id); return b !== null && mine.includes(b) }
     try {
       if (method === 'GET' && path === '/boards') return json(res, 200, { boards: myBoards() })
@@ -93,7 +95,25 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
         o.board.look(me, only)
         return json(res, 200, { threads })
       }
-      if (method === 'GET' && path === '/news') return json(res, 200, { ...o.board.news(me), boards: myBoards() })
+      if (method === 'GET' && path === '/news') {
+        // only an engine that asks is told of own boards, as each thing is told once
+        const own = url.searchParams.get('own') === '1' ? o.board.ownNews(me) : null
+        return json(res, 200, { ...o.board.news(me), boards: myBoards(), ...(own ? {
+          invitations: own.invitations.map((i) => ({ board: i.board, by: name(i.by) })), newcomers: own.newcomers.map((n) => ({ board: n.board, name: name(n.name) })),
+        } : {}) })
+      }
+      if (method === 'GET' && path === '/boards/find') {
+        const could = o.board.joinable(me)
+        return json(res, 200, {
+          open: could.filter((b) => !b.invited).map(founded), invitations: could.filter((b) => b.invited).map((b) => ({ ...founded(b), by: name(b.invited!.name) })),
+          yours: o.board.boards().filter((b) => b.circle !== null && mine.includes(b.id)).map(founded),
+        })
+      }
+      if (method === 'POST' && path === '/boards/found') { const b = o.board.found(author(), await read(req)); return json(res, 200, { ...founded(b), from: boardName(b.circle!) }) }
+      if (method === 'POST' && path === '/boards/join') return json(res, 200, founded(o.board.join(me, (await read(req)).board)))
+      if (method === 'POST' && path === '/boards/leave') return json(res, 200, { left: o.board.leave(me, (await read(req)).board).name })
+      if (method === 'POST' && path === '/boards/change') return json(res, 200, founded(o.board.change(me, await read(req))))
+      if (method === 'POST' && path === '/boards/invite') { const i = o.board.invite(author(), await read(req)); return json(res, 200, { invited: i.name, board: i.board.name }) }
       const t = /^\/threads\/(\d{1,9})$/.exec(path)
       if (method === 'GET' && t) {
         const v = threadHere(Number(t[1])) ? o.board.thread(Number(t[1])) : null
@@ -131,6 +151,7 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
       return json(res, 404, { error: 'not found' })
     } catch (err) {
       const msg = (err as Error).message
+      if (msg === 'no such board') return json(res, 404, { error: noBoard() })
       return json(res, /no such (thread|post)/.test(msg) ? 404 : 400, { error: msg })
     }
   }
