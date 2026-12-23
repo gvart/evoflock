@@ -137,6 +137,8 @@ export async function drawOp(need: NodeJS.Require, a: { dir: string; tmp: string
   let base = ''
   const server = http.createServer((q, r) => {
     const url = (q.url ?? '').split('?')[0]!
+    // in a frame of the picture's size, as when it is live: the window itself is a little lower at first, and so would the frame be before it has its place
+    if (url === '/') { r.writeHead(200, { 'content-type': 'text/html' }); return void r.end(`<!doctype html><style>body { margin: 0; overflow: hidden } iframe { border: 0; display: block; width: ${a.width}px; height: ${a.height}px }</style><iframe sandbox="allow-scripts" allow=""></iframe><script>onload = () => requestAnimationFrame(() => setTimeout(() => { document.querySelector('iframe').src = '${top}index.html' }))</script>`) }
     const rel = url.startsWith(top) ? pathOf(url.slice(top.length)) : null
     let data: Buffer
     try { data = fs.readFileSync(join(a.dir, rel!)) } catch { r.writeHead(404, headers(base)); return void r.end() }
@@ -149,7 +151,7 @@ export async function drawOp(need: NodeJS.Require, a: { dir: string; tmp: string
   const p = spawn(a.browser, [
     '--headless', '--hide-scrollbars', '--mute-audio', '--disable-gpu', '--disable-dev-shm-usage', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
     '--disable-background-networking', '--disable-component-update', '--disable-sync', '--password-store=basic', '--use-mock-keychain', '--force-device-scale-factor=1', '--js-flags=--max-old-space-size=256',
-    `--user-data-dir=${join(a.tmp, 'profile')}`, `--window-size=${a.width},${a.height}`, '--virtual-time-budget=4000', `--screenshot=${out}`, `${base}index.html`,
+    `--user-data-dir=${join(a.tmp, 'profile')}`, `--window-size=${a.width},${a.height}`, '--virtual-time-budget=4000', `--screenshot=${out}`, new URL('/', base).href,
   ], { stdio: 'ignore', detached: true, env: { HOME: a.tmp, TMPDIR: a.tmp, PATH: '/usr/local/bin:/usr/bin:/bin' } })
   const end = () => { try { process.kill(-p.pid!, 'SIGKILL') } catch { /* gone */ } }
   const timer = setTimeout(end, a.ms)

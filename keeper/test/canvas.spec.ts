@@ -17,7 +17,7 @@ async function login(page: Page, base: string, hash = ''): Promise<void> {
   await page.click('#login-form button[type="submit"]')
   await expect(page.locator('#loading')).toBeHidden()
 }
-const page1 = (color: string, text: string) => `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="look.css"><body style="background:${color}"><h1>${text}</h1><canvas id="c" width="300" height="120"></canvas><p id="n">0</p><script type="module" src="go.js"></script>`
+const page1 = (color: string, text: string) => `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="look.css"><body style="background:${color}"><h1>${text}</h1><canvas id="c" width="300" height="120"></canvas><p id="n">0</p><script>document.body.dataset.size = innerWidth + 'x' + innerHeight</script><script type="module" src="go.js"></script>`
 const files = (color: string, text: string) => ({
   'index.html': page1(color, text), 'look.css': 'body { font: 28px Georgia, serif; color: #fff; padding: 60px } #n { opacity: .6 }',
   'go.js': "const g = document.getElementById('c').getContext('2d'); g.fillStyle = '#ffd27a'; for (let i = 0; i < 9; i++) g.fillRect(i * 32, 100 - i * i, 20, i * i + 10)\nlet n = 0; setInterval(() => { document.getElementById('n').textContent = String(++n) }, 100)",
@@ -61,6 +61,8 @@ test('Canvas: empty, then its picture large, earlier ones below, live only after
     const live = page.frameLocator('#cv-frame iframe')
     await expect(live.locator('h1')).toHaveText('Night, with bars')
     await expect(live.locator('#n')).not.toHaveText('0')
+    const box = (await page.locator('#cv-frame iframe').boundingBox())!
+    expect(await live.locator('body').getAttribute('data-size')).toBe(`${Math.round(box.width)}x${Math.round(box.height)}`)
     await expect(page.locator('#cv-stop')).toBeFocused()
     expect(await page.locator('#cv-frame iframe').evaluate((f) => [f.getAttribute('sandbox'), f.getAttribute('allow'), f.getAttribute('referrerpolicy')])).toEqual(['allow-scripts', '', 'no-referrer'])
     await shot(page, 'live')

@@ -32,7 +32,7 @@ function frame(src) {
   f.setAttribute('sandbox', 'allow-scripts')
   f.setAttribute('allow', '')
   f.referrerPolicy = 'no-referrer'
-  f.src = src
+  if (src) f.src = src
   return f
 }
 
@@ -97,12 +97,14 @@ async function start() {
   $('cv-run').disabled = false
   if (me !== run) return
   if (!r.ok) { $('cv-msg').textContent = "It can't be run right now."; return }
-  const f = frame(r.url)
+  const f = frame()
   f.title = 'Its canvas, running'
   $('cv-frame').replaceChildren(f)
   $('cv-live').hidden = false
   $('cv-still').hidden = true
   $('cv-stop').focus()
+  // the page finds the frame at its full size from its first line on
+  requestAnimationFrame(() => setTimeout(() => { if (me === run) f.src = r.url }))
 }
 /** Ends what runs. Nothing but a click starts it again. */
 export function stopCanvas() {

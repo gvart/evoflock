@@ -340,6 +340,7 @@ const draw = (html: string | null, ms = 15_000) => {
 test('a page becomes a picture of 1280 by 800, its modules running; an empty, missing or endless one becomes none', { skip: !existsSync(chromium) && 'no Chromium here', timeout: 120_000 }, () => {
   const good = draw('<script type="module" src="m.js"></script>')
   assert.ok(isPicture(good))
+  assert.ok(draw('<script>if (innerWidth === 1280 && innerHeight === 800) document.write("<h1>of that size from the first line</h1>")</script>').length > 0)
   assert.equal(draw('').length, 0)
   assert.equal(draw(null).length, 0)
   const t = Date.now()
