@@ -313,7 +313,7 @@ const hostSetup = () => {
   return { dir, clock, now, state, paths, userDir, out, calls, errors, sensors }
 }
 const OWN_ENV = 'systemctl show-environment'
-const OWN_SHOW = 'systemctl show -p Id -p MainPID -p Environment -p DropInPaths creature.service keeper-helper.service keeper-recorder.service keeper-sensors.service keeper-web.service'
+const OWN_SHOW = 'systemctl show -p Id -p MainPID -p Environment -p DropInPaths creature.service keeper-agent.service keeper-board.service keeper-helper.service keeper-recorder.service keeper-relay.service keeper-sensors.service keeper-web.service'
 const RUNNING = 'systemctl list-units --type=service --state=running --no-legend --plain'
 const ENABLED = 'systemctl list-unit-files --state=enabled --no-legend --plain'
 const SS_L = 'ss -ltnuHep'
@@ -782,21 +782,21 @@ test('while a sensors tick holds its transaction, the recorder and the event log
   } finally { s.svc.stop() }
 })
 
-const ownShow = (pids: number[]) => ['creature.service', 'keeper-helper.service', 'keeper-recorder.service', 'keeper-sensors.service', 'keeper-web.service']
+const ownShow = (pids: number[]) => ['creature.service', 'keeper-helper.service', 'keeper-recorder.service', 'keeper-sensors.service', 'keeper-web.service', 'keeper-board.service', 'keeper-relay.service']
   .map((u, k) => `Id=${u}\nMainPID=${pids[k]}\n`).join('\n')
 
 test("our own units' main pids are recorded, and reported again when one changes", () => {
   const h = hostSetup(); quiet(h)
-  h.out[OWN_SHOW] = ownShow([100, 200, 300, 0, 500])
+  h.out[OWN_SHOW] = ownShow([100, 200, 300, 0, 500, 600, 700])
   const s = h.sensors()
   const own = (evs: { type: string; payload: unknown }[]) => evs.filter((e) => e.type === 'host-own-units').map((e) => e.payload)
   h.out[OWN_ENV] = 'LANG=C\n'
-  const units = { 'creature.service': 100, 'keeper-helper.service': 200, 'keeper-recorder.service': 300, 'keeper-web.service': 500 }
+  const units = { 'creature.service': 100, 'keeper-helper.service': 200, 'keeper-recorder.service': 300, 'keeper-web.service': 500, 'keeper-board.service': 600, 'keeper-relay.service': 700 }
   const first = own(s.sample()) as { units: Record<string, number>; fingerprints: Record<string, string> }[]
   assert.deepEqual(first.map((p) => p.units), [units])
-  assert.equal(Object.keys(first[0].fingerprints).length, 5)
+  assert.equal(Object.keys(first[0].fingerprints).length, 7)
   assert.deepEqual(own(s.sample()), [])
-  h.out[OWN_SHOW] = ownShow([100, 200, 300, 0, 501])
+  h.out[OWN_SHOW] = ownShow([100, 200, 300, 0, 501, 600, 700])
   assert.deepEqual(own(s.sample()).map((p) => (p as { units: unknown }).units), [{ ...units, 'keeper-web.service': 501 }])
   h.out[OWN_ENV] = 'LANG=C\nLD_PRELOAD=/tmp/x.so\n' // injected through the manager environment
   const next = own(s.sample()) as { fingerprints: Record<string, string>; manager: string }[]

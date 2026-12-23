@@ -188,6 +188,25 @@ test("keeper's own system services are not leads, but look-alikes are", () => {
   assert.ok(leads.every((l) => !l.subject.includes('/opt/keeper')))
 })
 
+test("the board's, the relay's and the host agent's own processes are not leads; one that only says so is", () => {
+  const w = world()
+  wakeOne(w)
+  const node = '/usr/bin/node', at = T0 + 30 * MIN
+  // their start was seen, when an update brought them
+  for (const u of ['board', 'relay', 'agent']) w.h(at, 'host-unit', { scope: 'system', unit: `keeper-${u}.service`, change: 'started', exec: null })
+  const run = (unit: string, main: string, uid: number) => w.proc(at, { argv: [node, main], uid, user: 'x', unit })
+  const pids = {
+    'keeper-board.service': run('keeper-board.service', '/opt/keeper/src/main-board.ts', 990),
+    'keeper-relay.service': run('keeper-relay.service', '/opt/keeper-relay/main-relay.ts', 991),
+    'keeper-agent.service': run('keeper-agent.service', '/opt/keeper/src/main-agent.ts', 990),
+  }
+  w.own(at, pids)
+  const procs = () => w.leads(T0 + 60 * MIN).filter((l) => l.kind === 'process').map((l) => l.subject)
+  assert.deepEqual(procs(), [])
+  run('keeper-relay.service', '/tmp/main-relay.ts', UID) // not the process systemd names
+  assert.deepEqual(procs(), [`${node} /tmp/main-relay.ts`])
+})
+
 test('packages installed alongside a mentioned one inherit its match', () => {
   const w = world()
   w.wake(1, T0, T0 + 10 * MIN)

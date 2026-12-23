@@ -2,6 +2,7 @@ import { CONTAINER_UNIT } from './container-sense.ts'
 import { FIRST_UID as CREATURE_UIDS } from './creatures.ts'
 import type { Event } from './log.ts'
 import { classOf, unitClass } from './proc.ts'
+import { OWN_UNITS } from './sensors.ts'
 
 /** Something the creature did (a tool it ran) or told (said, noted, remembered). `type` is the journal type it came from. */
 export type Said = { seq: number; at: number; wakeId: number | null; where: 'tool' | 'told'; text: string; type?: string; code?: Code }
@@ -55,8 +56,8 @@ const CONTENT_CHARS = 2000
 const SELF_TOOLS = new Set(['remember', 'recall', 'revise_belief', 'link', 'feel', 'set_goal', 'update_goal', 'update_self', 'say', 'check_energy', 'rest'])
 // Owner services. Only systemd's MainPID (from `host-own-units`) is trusted, never a name prefix, argv or cgroup:
 // the creature is root and can name things `keeper-*`, fake an argv or move a pid into a keeper cgroup.
-const KEEPER_UNITS = new Set(['keeper-helper.service', 'keeper-recorder.service', 'keeper-sensors.service', 'keeper-web.service'])
-const OWNER_UNITS = new Set([...KEEPER_UNITS, 'creature.service'])
+const OWNER_UNITS = OWN_UNITS
+const KEEPER_UNITS = new Set([...OWNER_UNITS].filter((u) => u !== 'creature.service'))
 
 // Machine noise that is not the creature's doing. Kept narrow: each entry names a folder or a unit exactly.
 // `.cache` is a known blind spot: the creature could stage files there. Anything that runs them is caught
