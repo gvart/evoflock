@@ -1,0 +1,23 @@
+README.md
+  s_4b96431d52a7fa::t_c4573017803721 32-34,102-106,109,113-114,118-132,142-143
+compose.yaml
+  s_4b96431d52a7fa::t_2449b73f962118 4,8-9
+deploy/container/observatory.env.example
+  s_4b96431d52a7fa::t_fc8be85585c26e 1-5,8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "db1f092b857990826629bda108415fc2a397ff02",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
