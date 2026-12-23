@@ -184,6 +184,8 @@ for (const [width, height] of [[1440, 900], [1024, 768], [375, 800]] as const) {
       const shots = async (name: string) => {
         for (const colorScheme of ['dark', 'light'] as const) { await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' }); await page.screenshot({ path: `test-results/ui-shots/now-${name}-${width}-${colorScheme}.png`, fullPage: width < 800 }) }
       }
+      // its text is there before the page is shown, and has no height until then
+      await expect(all).toBeVisible()
       await expect(all).toHaveText('Read all')
       expect(await lines('#quote')).toBe(4)
       const life = await page.locator('#life-line').evaluate((e) => ({ h: e.getBoundingClientRect().height, bar: e.querySelector('.life-bar')!.getBoundingClientRect().width, over: e.scrollWidth - e.clientWidth }))

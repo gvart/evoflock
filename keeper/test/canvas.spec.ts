@@ -172,6 +172,8 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 375, height: 560 
       // also with the page scrolled as far as it goes
       await page.evaluate(() => scrollTo(0, document.querySelector('#cv-frame')!.getBoundingClientRect().top + scrollY + 40))
       expect(await inView()).toBe(true)
+      // the page pulls it back at once, and the button moves with it: it is clicked where it stays
+      await page.waitForTimeout(500)
       const b = (await page.locator('#cv-stop').boundingBox())!
       await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2)
       await expect(page.locator('iframe')).toHaveCount(0)
