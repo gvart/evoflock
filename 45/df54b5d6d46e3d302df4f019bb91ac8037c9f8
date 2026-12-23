@@ -1,0 +1,29 @@
+deploy/install.sh
+  s_4b96431d52a7fa::t_af31b0856f09f3 130-131
+keeper/src/container.ts
+  s_4b96431d52a7fa::t_7b2765f231cd47 5,164
+keeper/src/lifecycle.ts
+  s_4b96431d52a7fa::t_dbc80deeea7ba9 138-145,152-153
+keeper/src/main-helper.ts
+  s_4b96431d52a7fa::t_c653b6a8c86fd8 20,57
+keeper/test/deploy-units.test.ts
+  s_4b96431d52a7fa::t_1ad2cf74b16631 21-26
+keeper/test/lifecycle.test.ts
+  s_4b96431d52a7fa::t_8d23e4e3409248 8,62-63,80,85-100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "45df54b5d6d46e3d302df4f019bb91ac8037c9f8",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
