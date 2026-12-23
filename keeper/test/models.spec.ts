@@ -75,6 +75,7 @@ for (const [size, viewport] of [['1440', { width: 1440, height: 900 }], ['390', 
         await expect(key).toHaveAttribute('type', 'password')
         await expect(label(page, 'Address')).toHaveValue(s.at)
         await expect(key).toHaveValue('wrong') // to be corrected, not to be typed again
+        await expect(page.locator('#mo-new')).toContainText('Nothing here counts money yet: set a spending limit at that service. A creature that lives outside a container could read this key.')
         await key.fill('sk-SENTINEL-key-9876')
         await button(page, 'See its models').click()
         const found = page.locator('#mo-new .am-list li')
@@ -369,6 +370,18 @@ for (const [size, viewport] of [['1440', { width: 1440, height: 900 }], ['390', 
         await page.goto(`${w.base}/#/c/2/settings/limits`)
         await expect(page.locator('#mind-note')).toHaveText('From its next wake it thinks with Home server.')
         await expect(page.locator('#mind-say')).toBeHidden()
+        // its engine may have something else than it was given: a fact, once nothing is on its way any more
+        await page.route('**/api/c/2/creature/model', (r) => r.fulfill({ json: { model: { id: 'm1', name: 'Home server' }, limit: { kind: 'time', minutesPerDay: 240 }, waiting: false, before: null } }))
+        let thinks: string | null = 'other'
+        await page.route('**/api/c/2/now', async (r) => { const x = await r.fetch({ url: `${w.base}/api/now` }); await r.fulfill({ json: { ...await x.json(), setupDone: true, creature: alive({ lifeId: 6, name: 'Moss' }), birth: null, day: [], paused: false, thinks } }) })
+        await page.reload()
+        await expect(page.locator('#mind-say')).toHaveText('Moss thinks with Home server.')
+        await expect(page.locator('#mind-note')).toBeHidden()
+        thinks = 'claude'
+        await page.reload()
+        await expect(page.locator('#mind-note')).toHaveText('By its own account it thinks with Claude now.')
+        await page.goto(`${w.base}/#/c/2/settings/schedule`)
+        await expect(page.locator('#q-lead')).toContainText('Wake now, a last wake and a long sleep may go over it.')
         // and a birth there has only Claude
         await page.goto(`${w.base}/#/nursery`)
         await page.click('#nu-start'); await page.click('#nu-next')

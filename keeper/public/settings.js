@@ -4,7 +4,7 @@ import { S, computeState, liveWake, kick, applyTheme, renderNow } from './app.js
 import { nameOf, lifeGate, drawLifeLine, drawPart } from './life.js'
 import { claudeBox } from './claude.js'
 import { loadHosts } from './hosts.js'
-import { showModels, loadMind, mindPicker, inForce, awakeToday, fillMinutes, dayWords, isClaude } from './models.js'
+import { showModels, loadMind, mindPicker, inForce, awakeToday, fillMinutes, dayWords, isClaude, MAY_GO_OVER } from './models.js'
 import { scopeHost } from './society.js'
 
 let setClaude = null, setMinds = null, changing = false
@@ -21,7 +21,8 @@ function drawMind() {
   const note = away ? 'Another model is not possible yet for a creature on another computer.'
     : first ? `From its next wake it thinks with ${m.model.name}.`
     : m?.waiting ? `From its next wake it thinks with ${m.model.name}. Until then it has ${now.model.name}.`
-    : m?.before ? `If it is awake now, this wake still has ${m.before.name}.` : ''
+    : m?.before ? `If it is awake now, this wake still has ${m.before.name}.`
+    : now && !S.now.paused && !liveWake(S.now) && S.now.thinks && (S.now.thinks === 'claude') !== isClaude(now.model) ? `By its own account it thinks with ${S.now.thinks === 'claude' ? 'Claude' : 'another model'} now.` : ''
   $('mind-note').textContent = note
   $('mind-note').hidden = !note
   const alive = S.now.creature && S.now.creature.state !== 'dead'
@@ -88,7 +89,7 @@ function drawAwake() {
   $('aw-box').hidden = !aw
   $('q-grid').hidden = !!aw
   $('q-h').textContent = aw ? 'Its time' : 'Its quota'
-  $('q-lead').textContent = aw ? `It thinks with ${inForce(S.mind).model.name}, so its limit is time. Its wakes and sleeps count together, from midnight to midnight.` : 'How much of your Claude allowance it may use. This counts only its own use, not yours.'
+  $('q-lead').textContent = aw ? `It thinks with ${inForce(S.mind).model.name}, so its limit is time. Its wakes and sleeps count together, from midnight to midnight. ${MAY_GO_OVER}` : 'How much of your Claude allowance it may use. This counts only its own use, not yours.'
   if (!aw) return null
   $('aw-used').textContent = aw.text
   $('aw-bar').style.setProperty('width', `${Math.round(aw.frac * 100)}%`)

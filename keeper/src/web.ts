@@ -660,6 +660,8 @@ function makeSite(o: SiteOptions) {
       const message = row(`SELECT direction, substr(text, 1, ${VOICE_CAP}) AS text, at, read_at AS readAt FROM messages ORDER BY id DESC LIMIT 1`) ?? null
       return {
         local: obj(parseJson(state.mind ?? null)).via === 'relay', // the mind its engine holds now
+        // what it thinks with by its own account; not known before it is born, or from an engine that does not keep it
+        thinks: state.mind === undefined ? null : obj(parseJson(state.mind)).via === 'relay' ? 'other' : 'claude',
         day, goal, message, firstWakeAt: (first?.at as number | null | undefined) ?? null, goals: goalsWithSteps(db, TODAY_PROJECTS),
         mood: row('SELECT at, label, intensity, note, valence, arousal FROM mood ORDER BY at DESC, id DESC LIMIT 1') ?? null,
         wake: row('SELECT id, reason, started_at AS startedAt, ended_at AS endedAt, status, cost_usd AS costUsd, note FROM wakes ORDER BY id DESC LIMIT 1') ?? null,
@@ -691,6 +693,7 @@ function makeSite(o: SiteOptions) {
       },
       paused: watch.paused,
       pause: watch.pause(),
+      thinks: b?.thinks ?? null,
       timeZone,
       firstWakeAt: b?.firstWakeAt ?? null,
       shot: shot ? { at: shot.at } : null,

@@ -101,6 +101,8 @@ export function awakeToday(mind, energy) {
   const known = typeof ms === 'number'
   return { max, frac: known && max ? clamp(ms / (max * MIN), 0, 1) : 0, text: !known ? 'not known yet' : max === null ? dur(ms) : `${dur(ms)} of ${dayWords(max)}` }
 }
+/** what the time awake each day does not hold back */
+export const MAY_GO_OVER = 'Wake now, a last wake and a long sleep may go over it.'
 /** "4 h", or "all day" */
 export const dayWords = (minutes) => (minutes >= 1440 ? 'all day' : dur(minutes * MIN))
 /** Fills a select with the times a creature may be awake each day. */
@@ -140,6 +142,7 @@ function field(label, type = 'text', hint = '') {
   return [box, i]
 }
 let hints = 0
+const keyNote = () => el('p', 'say-box mo-tip', 'Nothing here counts money yet: set a spending limit at that service. A creature that lives outside a container could read this key.')
 /** The two things few people need: how much text it holds, and another model for deep thinking. */
 function more(m) {
   const d = el('details', 'adv')
@@ -208,7 +211,7 @@ export function addModel(root, onDone, { onCancel = () => {}, counted = true } =
     else {
       const [kBox, k] = field('Key', 'password', `${a.key ? 'Enter it again. ' : ''}Leave it empty if there is none. You will see only its last four characters again.`)
       key = k
-      kids.push(kBox)
+      kids.push(kBox, keyNote())
     }
     const typed = btn('link-btn', 'Type the model myself', () => { a.models = []; a.note = ''; which() })
     typed.hidden = true
@@ -366,7 +369,7 @@ export function mindPicker(root, { onChange = () => {}, onAdding = () => {}, pla
     fillMinutes(sel, p.minutes)
     sel.addEventListener('change', () => { p.minutes = Number(sel.value); onChange(picked()) })
     l.append(sel)
-    time.append(l, el('p', 'small t2', 'Its wakes and sleeps together. It starts again each midnight.'))
+    time.append(l, el('p', 'small t2', `Its wakes and sleeps together. It starts again each midnight. ${MAY_GO_OVER}`))
     time.hidden = plain || !picked() || isClaude(picked())
     const kids = [set]
     if (p.away) kids.push(el('p', 'small t2', 'Only Claude is possible yet for a creature on another computer.'))
@@ -504,7 +507,7 @@ function edit(m) {
   const ok = el('button', 'btn btn-acc', 'Save'); ok.type = 'submit'
   const acts = el('div', 'row-actions')
   acts.append(btn('btn', 'Cancel', () => { closePanel(); backTo(m, 'Edit') }), ok)
-  form.append(nBox, mBox, aBox, warn, kBox, gone, adv, err, acts)
+  form.append(nBox, mBox, aBox, warn, kBox, gone, keyNote(), adv, err, acts)
   form.addEventListener('submit', async (e) => {
     e.preventDefault()
     const secret = key.value.trim()

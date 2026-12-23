@@ -1224,6 +1224,17 @@ test('without keeper data /api/now has no life-cycle fields, so the page keeps s
   } finally { await w.close() }
 })
 
+test('now tells what the engine itself says it thinks with, once it says so', async () => {
+  const w = await makeWorld()
+  try {
+    const cookie = await login(w)
+    const thinks = async () => ((await (await get(w, '/api/now', cookie)).json()) as any).thinks
+    assert.equal(await thinks(), null)
+    const put = (v: string) => w.brain().prepare("INSERT OR REPLACE INTO state(key, value) VALUES ('mind', ?)").run(v)
+    for (const [kept, says] of [['', 'claude'], ['{"via":"claude","name":"Claude Opus"}', 'claude'], ['{"via":"relay","name":"qwen3:8b"}', 'other'], ['nonsense', 'claude']] as const) { put(kept); assert.equal(await thinks(), says, kept) }
+  } finally { await w.close() }
+})
+
 test('now tells how long it was awake today: wakes and sleeps since local midnight, the running one included', async () => {
   const w = await makeWorld()
   try {
