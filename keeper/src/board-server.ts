@@ -127,7 +127,8 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
       if (method === 'POST' && path === '/threads') {
         const b = sent
         if (mine.length === 0) return json(res, 404, { error: noBoard() })
-        const boardId = b.board == null ? mine[0]! : o.board.ref(b.board, o.board.on(me)).id
+        const on = o.board.on(me)
+        const boardId = (b.board == null ? on.find((x) => x.circle === null)! : o.board.ref(b.board, on)).id
         return json(res, 200, o.board.start(author(), b.title, b.text, imageOf(b.image), boardId))
       }
       const p = /^\/threads\/(\d{1,9})\/posts$/.exec(path)

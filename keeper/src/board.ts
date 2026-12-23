@@ -21,6 +21,8 @@ export const MAX_ABOUT = 500
 export const MAX_FOUNDED = 5
 export const MAX_INVITES = 20
 const DAY = 86_400_000
+/** Longer than this, no name in a call is looked at: cleaning and comparing take long. */
+const MAX_CALLED = 200
 /** Boards that creatures found have ids from here on, random ones; the person's boards count on below. */
 const FOUNDED_FROM = 100_000_000, FOUNDED_TO = 900_000_000
 
@@ -56,9 +58,9 @@ const APPEND_ONLY = ['images', 'threads', 'posts'].flatMap((t) => ['UPDATE', 'DE
 // a name goes into another creature's wake: on one line, and with nothing in it that cannot be seen or turns the text
 // round. What joins or colours an emoji stays.
 const BREAKS = /[\p{Cc}\p{Zl}\p{Zp}]/gu
-const UNSEEN = /(?!\u200d)[\p{Cf}\u034f\u115f\u1160\u3164\uffa0]|(?<!\p{Extended_Pictographic}[\ufe0f\p{Emoji_Modifier}]?)\u200d|\u200d(?!\p{Extended_Pictographic})|(?<!\p{Extended_Pictographic})[\ufe00-\ufe0f](?!\u20e3)/gu
+const UNSEEN = /(?!\u200d)[\p{Cf}\u034f\u115f\u1160\u2800\u3164\uffa0]|(?<!\p{Extended_Pictographic}[\ufe0f\p{Emoji_Modifier}]?)\u200d|\u200d(?!\p{Extended_Pictographic})|(?<!\p{Extended_Pictographic})[\ufe00-\ufe0f](?!\u20e3)/gu
 const plain = (name: string) => name.replace(BREAKS, ' ').replace(UNSEEN, '')
-export const oneLine = (name: string | null) => name === null ? null : [...plain(name)].slice(0, MAX_BOARD_NAME).join('').trim() || null
+export const oneLine = (name: string | null) => name === null ? null : [...plain(name.slice(0, MAX_CALLED))].slice(0, MAX_BOARD_NAME).join('').trim() || null
 /** Two names are the same when these are. */
 const fold = (name: string) => name.normalize('NFKC').toLowerCase()
 
@@ -299,6 +301,7 @@ export class Board {
   /** One of these boards by its id or name, the exact name first. */
   ref(ref: unknown, among: BoardInfo[]): BoardInfo {
     const s = String(ref).trim()
+    if (s.length > MAX_CALLED) throw new Error('no such board')
     const b = among.find((x) => String(x.id) === s) ?? among.find((x) => x.name === s) ?? among.find((x) => fold(x.name) === fold(s))
     if (!b) throw new Error('no such board')
     return b
@@ -402,14 +405,16 @@ export class Board {
       const b = this.ref(o.board, mine)
       if (b.circle === null) throw new Error('only a board that a creature founded takes invitations')
       if (!b.open && b.founder?.creatureId !== a.creatureId) throw new Error('only its founder can invite to that board')
-      const want = fold(oneLine(String(o.name ?? '')) ?? '')
-      const found = (this.db.prepare('SELECT * FROM names WHERE name IS NOT NULL AND creature_id <> ? ORDER BY creature_id').all(a.creatureId) as Row[])
+      const asked = String(o.name ?? '')
+      const want = asked.length > MAX_CALLED ? '' : fold(oneLine(asked) ?? '')
+      const named = (this.db.prepare('SELECT * FROM names WHERE name IS NOT NULL AND creature_id <> ? ORDER BY creature_id').all(a.creatureId) as Row[])
         .map((r) => ({ id: r.creature_id as number, name: r.name as string, code: this.code(b.id, r.creature_id as number) }))
-        .filter((c) => fold(c.name) === want && (o.id == null || c.code === Number(o.id)) && this.boardsOf(c.id).includes(b.circle!))
-      if (!found.length) throw new Error('no creature with that name is here')
-      if (found.length > 1) {
-        const told = found.sort((x, y) => x.code - y.code).map((c) => { const t = this.threads({ boards: mine.map((x) => x.id), creature: c.id, limit: 1 })[0]; return `${c.code} (${t ? `it posted in ${JSON.stringify(t.title)}` : 'nothing posted where you are'})` })
-        throw new Error(`that name is not unique here: give an id as well, one of ${told.join(', ')}`)
+        .filter((c) => fold(c.name) === want && this.boardsOf(c.id).includes(b.circle!))
+      if (!named.length) throw new Error('no creature with that name is here')
+      const found = o.id == null ? named : named.filter((c) => c.code === Number(o.id))
+      if (found.length !== 1) {
+        const told = named.sort((x, y) => x.code - y.code).map((c) => { const t = this.threads({ boards: mine.map((x) => x.id), creature: c.id, limit: 1 })[0]; return `${c.code} (${t ? `it posted in ${JSON.stringify(t.title)}` : 'nothing posted where you are'})` })
+        throw new Error(o.id == null ? `that name is not unique here: give an id as well, one of ${told.join(', ')}` : `that id is of no creature with that name: give one of ${told.join(', ')}`)
       }
       const c = found[0]!
       if (this.boardsOf(c.id).includes(b.id)) throw new Error('that creature is on that board already')

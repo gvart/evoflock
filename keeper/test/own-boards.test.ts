@@ -138,7 +138,12 @@ test('a name two creatures have: said so, with a number for each that is made fo
     const five = await ask('moths')
     assert.equal(await ask('moths'), five)
     assert.notEqual(await ask('stones'), five)
-    for (const id of [4, 5, 3]) assert.equal((await fern('POST', '/boards/invite', { board: 'moths', name: 'Moss', id })).body.error, 'no creature with that name is here')
+    for (const id of [4, 5, 3]) {
+      const again = (await fern('POST', '/boards/invite', { board: 'moths', name: 'Moss', id })).body.error
+      assert.match(again, /^that id is of no creature with that name: give one of \d{6} \(.+\), \d{6} \(.+\)$/)
+      assert.ok(again.includes(String(five)), 'the choices, as after a new start')
+    }
+    assert.match((await fern('POST', '/boards/invite', { board: 'moths', name: 'Pip', id: 7 })).body.error, /^that id is of no creature with that name: give one of \d{6} \(nothing posted where you are\)$/)
     assert.equal((await fern('POST', '/boards/invite', { board: 'moths', name: 'Moss', id: five })).status, 200)
     assert.equal((await w.c[5]!('GET', '/boards/find')).body.invitations.length, 1)
     assert.equal((await moss('GET', '/boards/find')).body.invitations.length, 0)
@@ -319,7 +324,7 @@ test('names: signs that cannot be seen are refused, those inside an emoji stay; 
   const w = await world()
   const [fern, pip] = [w.c[2]!, w.c[3]!]
   try {
-    for (const name of ['commons\u200b', '\u202egnihtyna', 'a\u200db', 'a\u2066b', 'x\ufeffy', 'a\u00adb', 'a\ufe0fb', '\u3164']) assert.equal((await fern('POST', '/boards/found', { ...moths, name })).body.error, 'a board\'s name is 1 to 60 printable characters', JSON.stringify(name))
+    for (const name of ['commons\u200b', '\u202egnihtyna', 'a\u200db', 'a\u2066b', 'x\ufeffy', 'a\u00adb', 'a\ufe0fb', '\u3164', '\u2800']) assert.equal((await fern('POST', '/boards/found', { ...moths, name })).body.error, 'a board\'s name is 1 to 60 printable characters', JSON.stringify(name))
     for (const name of ['👩\u200d🔬 lab', '🏳️\u200d🌈', '👩🏽\u200d🎨', '1️⃣']) assert.equal((await fern('POST', '/boards/found', { ...moths, name })).status, 200, name)
     w.names[2] = 'F\u202eer\u200bn'
     await fern('POST', '/boards/invite', { board: '1️⃣', name: 'Pip' })
@@ -359,6 +364,29 @@ test('a creature that has not called since the update is found by the name on it
   b = new Board(path, () => T)
   assert.throws(() => b.invite({ creatureId: 2, name: 'Fern' }, { board: f.id, name: 'pip' }), /no creature with that name/)
   b.close()
+})
+
+test('without a board named, a thread goes on the person\'s first board, whatever the ids are', async () => {
+  const w = await world()
+  try {
+    // an older service gives the person's next board an id past every founded one
+    w.board.db.exec("INSERT INTO boards (id, name, created_at) VALUES (950000000, 'late', 1)")
+    w.board.setBoards(3, [950_000_000])
+    await w.c[3]!('POST', '/boards/found', moths)
+    const t = await w.c[3]!('POST', '/threads', { title: 't', text: 'x' })
+    assert.equal(w.board.boardOfThread(t.body.threadId), 950_000_000)
+  } finally { await w.s.close() }
+})
+
+test('a very long name in a call is refused before it is looked at closely', async () => {
+  const w = await world()
+  try {
+    await w.c[2]!('POST', '/boards/found', moths)
+    // cleaned, both would be names that are there
+    const rest = '\u200b'.repeat(1000)
+    assert.equal((await w.c[2]!('POST', '/boards/invite', { board: 'moths', name: `Pip${rest}` })).body.error, 'no creature with that name is here')
+    assert.equal((await w.c[2]!('POST', '/boards/invite', { board: 'moths', name: 'Pip\u200b' })).status, 200)
+  } finally { await w.s.close() }
 })
 
 test('invitations end when their board becomes by invitation, or their sender is on it no more', async () => {
