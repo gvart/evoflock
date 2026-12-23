@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { envSecret } from './claude-auth.ts'
 import { writeAs, type Owner } from './creature-fs.ts'
-import { assign, BASE, brokenModels, CLAUDE, cleanPrice, earlier, formatOf, givenTo, inUse, isLimit, isPaid, keyOf, largestOf, limitOf, moneyTrouble, nanoLimit, normalUrl, PAID_WINDOW, putGiven, readModels, removeModel, saveKey, saveModel, unassign, type Format, type Limit, type ModelEntry, type Money } from './models.ts'
+import { assign, BASE, brokenModels, CLAUDE, cleanPrice, earlier, formatOf, givenTo, inUse, isLimit, isPaid, keyOf, largestOf, limitOf, moneyTrouble, nanoLimit, normalUrl, PAID_WINDOW, priceMark, putGiven, readModels, removeModel, saveKey, saveModel, unassign, type Format, type Limit, type ModelEntry, type Money } from './models.ts'
 import type { Price } from './money.ts'
 import { higher, type Listed } from './prices.ts'
 import { Invalid } from './settings.ts'
@@ -281,7 +281,7 @@ type MoneySet = Partial<Pick<Money, 'price' | 'deepPrice' | 'day' | 'week'>>
 function checkMoney(v: unknown): MoneySet | null {
   if (v === null) return null
   if (!isObj(v)) throw new Refused(400, 'money must be an object')
-  const extra = Object.keys(v).filter((k) => !['price', 'deepPrice', 'day', 'week'].includes(k))
+  const extra = Object.keys(v).filter((k) => !['price', 'deepPrice', 'day', 'week', 'priceMark'].includes(k))
   if (extra.length) throw new Refused(400, `unexpected fields in money: ${extra.join(', ')}`)
   const out: MoneySet = {}
   for (const k of ['price', 'deepPrice'] as const) {
@@ -443,9 +443,19 @@ export function known(dir: string, id: unknown, done = 'changed'): ModelEntry {
   return m
 }
 
-/** Changes an entry. `told`: whether its creatures' mind.json changes with it. */
+/** Changes an entry. `told`: whether its creatures' mind.json changes with it. When that is refused, a price that was found
+ *  to have changed is kept all the same. */
 export function changeModel(dir: string, id: unknown, v: unknown, found: Listed[] | null = []): { model: ModelEntry; told: boolean } {
   const old = known(dir, id)
+  const sent = isObj(v) && isObj(v.money) ? v.money : {}
+  if (old.money && (sent.price || sent.deepPrice) && sent.priceMark !== priceMark(old)) throw new Refused(409, 'The price changed in the meantime. Please look at it again.')
+  try { return change(dir, old, v, found) } catch (err) {
+    const { money } = relist(old, found ?? [])
+    if (err instanceof Refused && !isDeepStrictEqual(money, old.money)) saveModel(dir, { ...old, money })
+    throw err
+  }
+}
+function change(dir: string, old: ModelEntry, v: unknown, found: Listed[] | null): { model: ModelEntry; told: boolean } {
   const e = checkEntry(v)
   const set = v as Record<string, unknown>
   if (e.provider !== undefined && e.provider !== old.provider) throw new Refused(400, 'the provider of a saved model cannot be changed; add it as a new model')

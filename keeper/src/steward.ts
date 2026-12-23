@@ -17,6 +17,7 @@ import { envSecret } from './claude-auth.ts'
 import { resolveOwner } from './creature-fs.ts'
 
 const SILENT_MS = 60_000
+const HOUR_MS = 3_600_000, DAY_MS = 24 * HOUR_MS
 const TEST_MS = 180_000 // a local model may have to load first
 const CLAUDE_ENTRY: ModelEntry = { id: CLAUDE, name: 'Claude', provider: 'claude', modelId: CLAUDE, deepId: null, baseUrl: null, keyEnd: null, contextWindow: null, test: null }
 
@@ -296,27 +297,44 @@ export function makeSteward(o: StewardOptions) {
     return what.startsWith('claude-') ? handleClaude(rest, env) : handle(rest, env)
   }
 
+  /** Reads the prices of the saved models again: OpenRouter's, which change any day, and with `installed` also those that
+   *  came with a new version of what is installed. Whether all could be read. */
+  async function readPrices(installed = false): Promise<boolean> {
+    const dir = o.models?.dir
+    if (dir === undefined) return true
+    let ok = true
+    const of = (p: keyof typeof BASE) => readModels(dir).filter((m) => m.provider === p && m.money)
+    for (const p of Object.keys(BASE) as (keyof typeof BASE)[]) {
+      if ((p !== 'openrouter' && !installed) || !of(p).length) continue
+      const found = await lookUp(p, [...new Set(of(p).flatMap((m) => [m.modelId, m.deepId ?? []].flat()))], true)
+      if (!found) { ok = false; continue }
+      // as they are now: one may have been changed meanwhile
+      for (const m of of(p)) try {
+        const next = relist(m, found)
+        if (isDeepStrictEqual(next, m)) continue
+        saveModel(dir, next)
+        if (next.thinks !== m.thinks) tellUsers(dir, m.id, 'read again')
+      } catch (err) { console.error(`the price of model ${m.id} could not be saved:`, (err as Error).message) }
+    }
+    return ok
+  }
+
   return {
     envFor,
     handle: handleAny,
     ids,
-    /** Reads the prices of the saved models again: OpenRouter's, which change any day, and with `installed` also those that
-     *  came with a new version of what is installed. What fails is tried again the next time. */
-    async readPrices(installed = false): Promise<void> {
-      const dir = o.models?.dir
-      if (dir === undefined) return
-      const of = (p: keyof typeof BASE) => readModels(dir).filter((m) => m.provider === p && m.money)
-      for (const p of Object.keys(BASE) as (keyof typeof BASE)[]) {
-        if ((p !== 'openrouter' && !installed) || !of(p).length) continue
-        const found = await lookUp(p, [...new Set(of(p).flatMap((m) => [m.modelId, m.deepId ?? []].flat()))], true) ?? []
-        // as they are now: one may have been changed meanwhile
-        for (const m of of(p)) try {
-          const next = relist(m, found)
-          if (isDeepStrictEqual(next, m)) continue
-          saveModel(dir, next)
-          if (next.thinks !== m.thinks) tellUsers(dir, m.id, 'read again')
-        } catch (err) { console.error(`the price of model ${m.id} could not be saved:`, (err as Error).message) }
+    readPrices,
+    /** Does that at the helper's start and once a day, or an hour after it failed. */
+    async keepPrices(later: (fn: () => Promise<void>, ms: number) => void = (fn, ms) => void setTimeout(fn, ms)): Promise<void> {
+      let failed = false
+      const again = async (installed = false): Promise<void> => {
+        const ok = await readPrices(installed)
+        // not what the error says: it could hold an address
+        if (!ok && !failed) console.error('the price list of openrouter could not be read; it is tried again every hour')
+        failed = !ok
+        later(() => again(), ok ? DAY_MS : HOUR_MS)
       }
+      await again(true)
     },
     /** At the helper's start: this machine's own zone, by which a day begins, and a new word for asking the relay. */
     openDesk(): void {

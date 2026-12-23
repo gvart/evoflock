@@ -84,7 +84,10 @@ async function paid(provider: keyof typeof BASE, base: string, get: Get, dir?: s
 
 /** What the price lists say of these models: OpenRouter's own, read without a key, or the one installed here. */
 export async function listed(provider: keyof typeof BASE, ids: string[], o: { base?: string; dir?: string; ms?: number } = {}): Promise<Listed[]> {
-  const all = provider === 'openrouter' ? await paid(provider, o.base ?? BASE.openrouter, reader(null, AbortSignal.timeout(o.ms ?? 10_000), provider)) : fromInstalled(provider, o.dir)
+  const live = provider === 'openrouter'
+  const all = live ? await paid(provider, o.base ?? BASE.openrouter, reader(null, AbortSignal.timeout(o.ms ?? 10_000), provider)) : fromInstalled(provider, o.dir)
+  // it is never empty: something else answered
+  if (live && !all.length) throw new LookError(NOT_A_LIST)
   return all.filter((m) => ids.includes(m.id))
 }
 

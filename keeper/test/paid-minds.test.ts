@@ -9,7 +9,7 @@ import { fakePi, good } from './fixtures/probe.ts'
 import { T } from './fixtures/life.ts'
 import { startFakeOpenai } from '../../engine/test/fixtures/fake-openai.mjs'
 import { checkMind } from '../../engine/src/mind.ts'
-import { BASE, byToken, givenTo, keyOf, keyReader, limitOf, moneyTrouble, readDesk, readModels, saveModel, type Money } from '../src/models.ts'
+import { BASE, byToken, givenTo, keyOf, keyReader, limitOf, moneyTrouble, priceMark, readDesk, readModels, saveModel, type Money } from '../src/models.ts'
 import { limitWarning, relist } from '../src/minds.ts'
 import * as helper from '../src/helper.ts'
 
@@ -48,7 +48,7 @@ test('a daily limit under one largest call is refused, with the amount in the se
   const low = 'One answer from this model can cost up to $1.12. The daily limit must be at least that.'
   assert.deepEqual(says(await w.addPaid({ money: { price: PRICE, day: 1.11, week: 10 } })), [400, low])
   const { model: m } = await w.addPaid({ money: { price: PRICE, day: 1.12, week: 1.12 } })
-  const change = async (set: object) => says(await w.s.handle({ do: 'model-change', id: m!.id, set }))
+  const change = async (set: object) => says(await w.s.handle(fresh(w.models, m!.id, set)))
   assert.deepEqual(await change({ money: { day: 1 } }), [400, low])
   assert.match(String((await change({ money: { price: dear } }))[1]), /up to \$1\.28\./)
   assert.match(String((await change({ contextWindow: 128_000 }))[1]), /up to \$2\.08\./)
@@ -81,7 +81,7 @@ test('a long price that begins at no whole number of tokens above 0 is refused, 
   const over = (above: unknown) => ({ ...PRICE, over: { ...PRICE, above } })
   const { model: m } = await w.addPaid({ money: { price: over(200_000), day: 2, week: 10 } })
   for (const n of [200_000.5, 0, -1, '200000', null]) {
-    for (const r of [await w.addPaid({ money: { price: over(n), day: 2, week: 10 } }), await w.s.handle({ do: 'model-change', id: m!.id, set: { money: { price: over(n) } } })]) {
+    for (const r of [await w.addPaid({ money: { price: over(n), day: 2, week: 10 } }), await w.s.handle(fresh(w.models, m!.id, { money: { price: over(n) } }))]) {
       assert.equal(r.status, 400, String(n))
       assert.match(r.error!, /not a price/)
     }
@@ -93,7 +93,7 @@ test('an entry keeps its id whatever is changed, and no other one gets it after 
   const w = mindWorld()
   const { model: m } = await w.addPaid()
   for (const set of [{ name: 'New' }, { key: 'sk-or-another-key-1' }, { modelId: 'z/other', money: { price: PRICE } }, { money: { day: 3 } }, { deepId: 'z/deep', money: { deepPrice: PRICE } }]) {
-    assert.equal((await w.s.handle({ do: 'model-change', id: m!.id, set })).model!.id, m!.id, JSON.stringify(set))
+    assert.equal((await w.s.handle(fresh(w.models, m!.id, set))).model!.id, m!.id, JSON.stringify(set))
   }
   assert.equal((await w.s.handle({ do: 'model-change', id: m!.id, set: { id: 'm1' } })).status, 400)
   assert.equal((await w.addPaid({ id: m!.id })).status, 400, 'and nobody chooses one')
@@ -121,7 +121,7 @@ test('a model with no fixed price cannot be saved with money, only with a limit 
 test('another model needs its own price; what was the old one\'s is dropped', async () => {
   const w = mindWorld()
   const { model: m } = await w.addPaid({ deepId: 'z/deep', contextWindow: 70_000, money: { price: PRICE, deepPrice: PRICE, day: 5, week: 10 } })
-  const change = (set: object) => w.s.handle({ do: 'model-change', id: m!.id, set })
+  const change = (set: object) => w.s.handle(fresh(w.models, m!.id, set))
   assert.match((await change({ modelId: 'z/other' })).error!, /price/)
   assert.match((await change({ deepId: 'z/other' })).error!, /deep thinking needs a price/)
   assert.equal((await change({ deepId: null })).model!.money!.deepPrice, null)
@@ -132,7 +132,7 @@ test('another model needs its own price; what was the old one\'s is dropped', as
 test('a changed address on openrouter is refused, and its key is only ever returned for that address', async () => {
   const w = mindWorld()
   const { model: m } = await w.addPaid()
-  const change = (set: object) => w.s.handle({ do: 'model-change', id: m!.id, set })
+  const change = (set: object) => w.s.handle(fresh(w.models, m!.id, set))
   for (const set of [{ baseUrl: 'https://evil.example/v1' }, { baseUrl: 'https://evil.example/v1', key: 'sk-new-key-123456' }, { baseUrl: BASE.openrouter }, { provider: 'local' }, { provider: 'openai' }]) assert.equal((await change(set)).status, 400, JSON.stringify(set))
   const key = keyReader(w.models)
   assert.deepEqual([key(m!.id, BASE.openrouter), key(m!.id, 'https://evil.example/v1'), key(m!.id, BASE.openai)], [KEY, null, null])
@@ -237,7 +237,7 @@ test('a list price that rose counts at once; one that fell waits for the owner',
   // confirmed: the price that was typed counts, also under the list, until the list rises again
   saveModel(w.models, up)
   w.listed.now = at(dear)
-  const ok = (await w.s.handle({ do: 'model-change', id: m!.id, set: { money: { price: PRICE } } })).model!
+  const ok = (await w.s.handle(fresh(w.models, m!.id, { money: { price: PRICE } }))).model!
   assert.deepEqual([ok.money!.price, ok.money!.confirm], [PRICE, undefined])
   assert.deepEqual(relist(ok, at(dear)).money, ok.money)
   assert.equal(relist(ok, at({ ...dear, output: 21 })).money!.price.output, 21)
@@ -264,6 +264,11 @@ test('a test compares the price with the list again, also when the model does no
   } finally { await fake.close() }
 })
 
+/** A change from a form that was filled just now. */
+const fresh = (dir: string, id: string, set: any) => {
+  const m = readModels(dir).find((x) => x.id === id)
+  return { do: 'model-change', id, set: m?.money && (set.money?.price || set.money?.deepPrice) ? { ...set, money: { priceMark: priceMark(m), ...set.money } } : set }
+}
 const at = (price: object | null, more: object = {}) => [{ id: 'z/plain', contextWindow: 64_000, price: price as typeof PRICE | null, ...more }]
 const twice = { input: 4, cached: 0.2, write: 5, output: 20 }
 
@@ -272,7 +277,7 @@ test('while the list cannot be read, no money is set at OpenRouter; a lower limi
   const { model: m } = await w.addPaid()
   w.listed.now = new Error('no internet')
   const away = [503, 'The price list could not be read. Try again in a moment.']
-  const change = (set: object) => w.s.handle({ do: 'model-change', id: m!.id, set })
+  const change = (set: object) => w.s.handle(fresh(w.models, m!.id, set))
   assert.deepEqual(says(await w.addPaid()), away)
   for (const set of [{ money: { day: 3 } }, { money: { price: dear } }, { money: { price: PRICE, day: 2, week: 11 } }, { modelId: 'z/other', money: { price: PRICE } }, { deepId: 'z/deep', money: { deepPrice: PRICE } }]) assert.deepEqual(says(await change(set)), away, JSON.stringify(set))
   assert.deepEqual(readModels(w.models), [m])
@@ -287,7 +292,7 @@ test('a model whose price is fixed no more is noted, given to nobody and not cou
   const w = mindWorld()
   w.listed.now = at(PRICE)
   const { model: m } = await w.addPaid()
-  const change = (set: object) => w.s.handle({ do: 'model-change', id: m!.id, set })
+  const change = (set: object) => w.s.handle(fresh(w.models, m!.id, set))
   assert.equal(moneyTrouble(m!), null)
   const gone = relist(m!, at(null, { varies: true }))
   assert.deepEqual([gone.money!.varies, gone.money!.price], [true, PRICE])
@@ -313,7 +318,7 @@ test('a list price that rose is not passed over in a change', async () => {
   w.listed.now = at(PRICE)
   const { model: m } = await w.addPaid({ money: { price: PRICE, day: 5, week: 20 } })
   w.listed.now = at(twice)
-  const change = async (set: object) => { saveModel(w.models, m!); const r = await w.s.handle({ do: 'model-change', id: m!.id, set }); return (r.model?.money ?? r) as Money & helper.Result }
+  const change = async (set: object) => { saveModel(w.models, m!); const r = await w.s.handle(fresh(w.models, m!.id, set)); return (r.model?.money ?? r) as Money & helper.Result }
   const rose = { ...m!.money, price: twice, list: { price: twice, deepPrice: null }, confirm: true }
   assert.deepEqual(await change({ money: { day: 6 } }), { ...rose, day: 6 })
   assert.deepEqual(await change({ money: { price: PRICE, day: 6, week: 20 } }), { ...rose, day: 6 }, 'the old price sent again confirms nothing')
@@ -329,11 +334,68 @@ test('a list price that rose is not passed over in a change', async () => {
   assert.deepEqual([kept.price, kept.confirm], [PRICE, undefined])
 })
 
+test('a price from a form that was filled before the price or the list changed is refused, and nothing is stored', async () => {
+  const w = mindWorld()
+  w.listed.now = at(PRICE)
+  const { model: m } = await w.addPaid({ money: { price: PRICE, day: 5, week: 20 } })
+  const old = priceMark(m!)
+  const send = (money: object) => w.s.handle({ do: 'model-change', id: m!.id, set: { money } })
+  const late = [409, 'The price changed in the meantime. Please look at it again.']
+  w.listed.now = at(twice)
+  await w.s.readPrices()
+  const [now] = readModels(w.models)
+  for (const money of [{ price: PRICE, priceMark: old }, { price: twice, priceMark: old }, { price: PRICE }, { price: PRICE, priceMark: 5 }, { deepPrice: PRICE, priceMark: old }, { price: PRICE, day: 1.5, priceMark: old }]) assert.deepEqual(says(await send(money)), late, JSON.stringify(money))
+  assert.deepEqual(readModels(w.models), [now])
+  assert.equal((await send({ day: 6 })).ok, true, 'a limit alone needs no mark')
+  assert.equal(priceMark(readModels(w.models)[0]!), priceMark(now!), 'and does not change it')
+  assert.equal((await send({ price: twice, priceMark: priceMark(now!) })).model!.money!.confirm, undefined)
+  // a list that fell changes it too, though the price stays
+  const [then] = readModels(w.models)
+  assert.notEqual(priceMark(relist(then!, at(PRICE))), priceMark(then!))
+  assert.notEqual(priceMark(relist(then!, at(null, { varies: true }))), priceMark(then!))
+  assert.equal(priceMark((await w.addPaid({ money: null })).model!), null)
+})
+
+test('a refused change keeps the rise that was found with it', async () => {
+  const w = mindWorld()
+  w.listed.now = at(PRICE)
+  const { model: m } = await w.addPaid()
+  w.listed.now = at(twice)
+  const set = { money: { price: PRICE, priceMark: priceMark(m!), day: 2.1, week: 10 } }
+  assert.match((await w.s.handle({ do: 'model-change', id: m!.id, set })).error!, /up to \$2\.24/)
+  assert.deepEqual(readModels(w.models), [{ ...m!, money: { ...m!.money, price: twice, list: { price: twice, deepPrice: null }, confirm: true } }])
+  assert.equal((await w.s.handle({ do: 'model-change', id: m!.id, set: { money: { ...set.money, day: 3 } } })).status, 409, 'so the same form cannot confirm the old price')
+})
+
+test('a price list that cannot be read is tried again in an hour, else in a day; the first failure of a row is logged, without what was said', async (t) => {
+  const w = mindWorld()
+  await w.addPaid()
+  const said: string[] = []
+  t.mock.method(console, 'error', (...a: unknown[]) => { said.push(a.join(' ')) })
+  const waits: number[] = []
+  let next: () => Promise<void> = async () => {}
+  const away = new Error('https://x/?key=sk-SENTINEL')
+  w.listed.now = away
+  await w.s.keepPrices((fn, ms) => { next = fn; waits.push(ms) })
+  await next(); await next()
+  assert.equal(said.length, 1)
+  assert.match(said[0]!, /price list of openrouter could not be read/)
+  assert.doesNotMatch(said[0]!, /SENTINEL|https?:/)
+  w.listed.now = at(twice)
+  await next()
+  assert.deepEqual(readModels(w.models)[0]!.money!.price, twice)
+  w.listed.now = away
+  await next()
+  assert.equal(said.length, 2, 'a new row')
+  const h = 3_600_000
+  assert.deepEqual(waits, [h, h, h, 24 * h, h])
+})
+
 test('a limit that no call fits in any more can still be lowered', async () => {
   const w = mindWorld()
   const { model: m } = await w.addPaid({ money: { price: PRICE, day: 1.2, week: 10 } })
   saveModel(w.models, relist(m!, at(twice)))
-  const change = (set: object) => w.s.handle({ do: 'model-change', id: m!.id, set })
+  const change = (set: object) => w.s.handle(fresh(w.models, m!.id, set))
   assert.equal((await change({ money: { day: 0.5 } })).ok, true)
   assert.equal((await change({ money: { day: 1.3 } })).status, 400)
 })

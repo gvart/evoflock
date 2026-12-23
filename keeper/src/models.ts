@@ -139,6 +139,11 @@ export function sizesOf(m: ModelEntry, price: Price = m.money!.price): ReturnTyp
 /** The most one call of it can cost, deep thinking included, in nano-dollars. */
 export const largestOf = (m: ModelEntry): number => Math.max(...[m.money!.price, m.money!.deepPrice].flatMap((p) => (p ? [sizesOf(m, p).largest] : [])))
 
+/** Stands for the price and what the list said, as they are now: a form that sends a price gives back the one it was filled
+ *  with, so a price that changed meanwhile is not confirmed unseen. null: no money is counted. */
+export const priceMark = (m: ModelEntry): string | null => (m.money
+  ? createHash('sha256').update(JSON.stringify([m.modelId, m.deepId, m.money.price, m.money.deepPrice, m.money.list ?? null, m.money.varies ?? false])).digest('hex').slice(0, 16) : null)
+
 /** Why no call of a model with money may be made, whatever is left of it; null when there is no reason. */
 export const moneyTrouble = (m: ModelEntry): string | null => (m.money?.varies ? 'this model has no fixed price any more, so its money cannot be counted' : null)
 

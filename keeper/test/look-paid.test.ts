@@ -56,3 +56,10 @@ test('look at OpenAI gives ids, with window and price from the installed list; a
 test('prices of the installed list need no network', async () => {
   assert.deepEqual((await listed('openai', ['gpt-6.1-terra', 'x'], { dir })).map((m) => m.price), [TERRA])
 })
+
+test('an empty list at OpenRouter is one that could not be read', async () => {
+  for (const body of ['{"data":[]}', '{"data":[{"id":5}]}']) {
+    const s = await server((_q, r) => r.end(body))
+    try { await assert.rejects(listed('openrouter', ['z/plain'], { base: s.at }), /list of models/) } finally { await s.close() }
+  }
+})
