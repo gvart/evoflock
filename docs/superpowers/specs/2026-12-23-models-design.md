@@ -1,6 +1,6 @@
 # Models: let a creature run on any AI
 
-Date: 2026-12-23. Status: draft, waiting for the owner's approval.
+Date: 2026-12-23. Status: approved by the owner on 2026-12-23, with sign-in in the browser wherever possible.
 Marks: **[owner]** = the owner decided it. **[call]** = proposed by the lead, easy to change.
 
 ## Why
@@ -49,14 +49,20 @@ The owner first asked for one runner for keys and subscriptions. Claude subscrip
 Pasted in the browser. Stored on the Pi, readable only by root, and never sent back to the browser: the page shows the last four characters. A creature receives only the key of its own model, and a login left over from an earlier model is never used in its place: the runner is told exactly which credential to use. A creature with admin rights, such as Wren, could still read the others; the page says so.
 
 ### Subscriptions
-Anthropic's terms do not let other developers offer Claude login in their apps, or collect or store its login tokens. So **the observatory stops running the Claude sign-in and never handles a subscription token** [owner agreed].
+In the browser where that is possible, one terminal command where it is not [owner].
 
-- The owner runs one command on the machine where the creature lives: `sudo wren login <creature>`. It opens the unmodified Claude Code (`claude auth login`) as that creature, in its own home or container. Claude Code keeps its own login.
+**ChatGPT and Google plans: in the browser.** The page starts Pi's own sign-in (`pi auth login`), unmodified, as that creature. It shows the link, and the code to enter on the provider's site or a field to paste the one it gives back. Pi keeps the login; the observatory never stores or logs it. The builder proves this against real Pi first, and checks each provider's terms. A provider where either fails uses the terminal command instead.
+
+**Claude: one terminal command.** Anthropic's terms do not let other developers offer Claude login in their apps, or collect, store or pass on its login tokens; sign-in must go through Anthropic's own flow. So **the observatory stops running the Claude sign-in and never handles a Claude subscription token**.
+- The owner runs `sudo wren login <creature>` on the machine where the creature lives. It opens the unmodified Claude Code (`claude auth login`) as that creature, in its own home or container. Claude Code keeps its own login.
 - The page shows the exact command with a Copy button, then "✓ Connected" once Claude Code reports it is signed in.
-- ChatGPT and Google plans work the same way, through `pi auth login` [call: one way for every subscription].
+- The same command works for any subscription, for those who prefer it.
+- Claude API keys are pasted in the browser like any other key.
+
+**For all of them:**
 - A subscription login belongs to one creature. Two creatures on one plan each sign in.
 - Google ends its login after 7 days and may review prompts on that plan. The page says both, and asks to sign in again when it ends.
-- The running creatures' stored tokens keep working until the owner signs in the new way; the page suggests it. The code that collected tokens is removed.
+- The running creatures' stored Claude tokens keep working until the owner signs in the new way; the page suggests it. The code that collected tokens is removed.
 
 ### Addresses
 Containers cannot reach the home network, and that stays. For a local model, the firewall opens **only that address and port, only for creatures using it**, and closes it when none do. If the server runs on the Pi itself, the page explains that it must listen on the container network, and Test reports it if not. **Test comes before any creature uses the model**, so it runs in a short-lived container on its own network, opened to that address for the length of the test. That way it sees what a creature would see [call].
@@ -98,7 +104,7 @@ A model that cannot use tools can be saved but not given to a creature [call], b
 - **Deep thinking:** a creature can already ask for a deeper model for its next wake. That stays: a saved model may name a second model id for it, on the same connection, so there is one key and one limit [call]. Empty means the same model.
 - **What it is told:** the model's real name, in its wake text, for new creatures and those that change model. Wren and Soredia are not told anything new [call]. Creatures are not told each other's models; they may ask on the board.
 - The model's name shows on each creature's card, so the owner can compare.
-- A subscription can only be connected once the creature exists. The nursery creates it, shows the command, and first wakes it when the sign-in is done.
+- A subscription can only be connected once the creature exists. The nursery creates it, shows the sign-in or the command, and first wakes it when that is done.
 
 ## Limits
 
