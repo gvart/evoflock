@@ -179,8 +179,9 @@ export function openSpend(file: string, o: { zone(): string; now?(): number }): 
         const call = one.get(id) as { model: string; reserved: number; cost: number | null } | undefined
         if (!call) throw new Error(`no such call: ${id}`)
         if (call.cost !== null) return null
-        const real = cost === null ? NaN : Math.ceil(cost)
-        const known = Number.isSafeInteger(real) && real >= 0
+        // before it is rounded: -0.5 would become 0
+        const real = cost !== null && cost >= 0 ? Math.ceil(cost) : NaN
+        const known = Number.isSafeInteger(real)
         end.run(known ? real : call.reserved, known ? 0 : 1, id)
         return known && real > call.reserved ? { model: call.model, real } : null
       })

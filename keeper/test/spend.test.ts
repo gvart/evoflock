@@ -194,10 +194,10 @@ test('the number of a released call is not given again, so a late word about it 
 
 test('a cost that is no number of money keeps the reserve; a part of a nano-dollar is a whole one', (t) => {
   const { s } = count(t)
-  for (const bad of [NaN, -5, Infinity, 2 ** 53]) s.settle(take(s, 10), bad)
-  assert.deepEqual(s.totals('a'), { day: 40, week: 40, broken: 40 })
+  for (const bad of [NaN, -5, -0.5, Infinity, 2 ** 53]) s.settle(take(s, 10), bad)
+  assert.deepEqual(s.totals('a'), { day: 50, week: 50, broken: 50 })
   s.settle(take(s, 10), 2.1)
-  assert.equal(s.totals('a').day, 43)
+  assert.equal(s.totals('a').day, 53)
 })
 
 test('a cost above its reserve is counted as it is, and logged with the model and the amount only', (t) => {
