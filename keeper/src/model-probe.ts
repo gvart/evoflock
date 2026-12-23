@@ -96,14 +96,18 @@ export function freshDir(dir: string): boolean {
   } catch (err) { console.error('the folder for tests of models cannot be made:', (err as Error).message); return false }
 }
 
-/** Ends every process of that user, also one that left the group of the test. Only as root, and never root's own. */
+/** Ends every process of that user, also one that left the group of the test. Only as root, and never root's own. The same
+ *  number is somebody else in another container: only the helper's own cgroup counts, and none when it cannot be read. */
 export async function endUser(uid: number, o: { me?: number; proc?: string; kill?(pid: number): void } = {}): Promise<void> {
   const { me = process.getuid?.(), proc = '/proc', kill = (pid: number) => { process.kill(pid, 'SIGKILL') } } = o
   if (me !== 0 || !(uid > 0)) return
+  const group = (pid: string) => { try { return readFileSync(join(proc, pid, 'cgroup'), 'utf8') } catch { return '' } }
+  const ours = group('self')
+  if (!ours) return
   const theirs = () => readdirSync(proc).filter((d) => /^\d+$/.test(d)).map(Number).filter((pid) => {
     try {
       const s = readFileSync(join(proc, String(pid), 'status'), 'utf8')
-      return Number(/^Uid:\s+(\d+)/m.exec(s)?.[1] ?? 0) === uid && !/^State:\s+Z/m.test(s)
+      return Number(/^Uid:\s+(\d+)/m.exec(s)?.[1] ?? 0) === uid && !/^State:\s+Z/m.test(s) && group(String(pid)) === ours
     } catch { return false } // it ended meanwhile
   })
   // again until none is left: one may have started another while it was ended

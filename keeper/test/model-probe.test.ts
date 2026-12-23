@@ -153,8 +153,12 @@ for (const [when, script, ms] of [['at the time limit', [{ text: 'hm', hangMs: 2
 
 test('every process of the test account is ended, as root and for that account only', async () => {
   const proc = mkdtempSync(join(tmpdir(), 'proc-'))
-  const add = (pid: number, uid: string, state = 'S') => { mkdirSync(join(proc, String(pid))); writeFileSync(join(proc, String(pid), 'status'), `Name:\tx\nState:\t${state} (x)\nUid:\t${uid}\nGid:\t1\t1\t1\t1\n`) }
+  const ours = '0::/system.slice/helper.service\n'
+  const add = (pid: number, uid: string, state = 'S', group: string | null = ours) => { mkdirSync(join(proc, String(pid))); writeFileSync(join(proc, String(pid), 'status'), `Name:\tx\nState:\t${state} (x)\nUid:\t${uid}\nGid:\t1\t1\t1\t1\n`); if (group !== null) writeFileSync(join(proc, String(pid), 'cgroup'), group) }
+  mkdirSync(join(proc, 'self')); writeFileSync(join(proc, 'self', 'cgroup'), ours)
   add(10, '991\t991\t991\t991'); add(11, '0\t0\t0\t0'); add(12, '1000\t1000\t1000\t1000'); add(13, '991\t991\t991\t991', 'Z'); add(14, '9910\t9910\t9910\t9910')
+  // the same number is another user in another container, or in another service
+  add(20, '991\t991\t991\t991', 'S', '0::/machine.slice/libpod-1.scope\n'); add(21, '991\t991\t991\t991', 'S', '0::/system.slice/helper.service.d\n'); add(22, '991\t991\t991\t991', 'S', null)
   mkdirSync(join(proc, 'sys'))
   const killed: number[] = []
   // what it kills may have started another one just before
@@ -164,6 +168,10 @@ test('every process of the test account is ended, as root and for that account o
   add(16, '991\t991\t991\t991')
   for (const [uid, me] of [[991, 991], [991, 1000], [0, 0], [1000, 1000]] as const) await endUser(uid, { me, proc, kill })
   assert.deepEqual(killed, [10, 15], 'never for the user it runs as, for root, or without being root')
+  rmSync(join(proc, 'self'), { recursive: true })
+  await endUser(991, { me: 0, proc, kill })
+  assert.deepEqual(killed, [10, 15], 'nor when its own group of processes cannot be read')
+  mkdirSync(join(proc, 'self')); writeFileSync(join(proc, 'self', 'cgroup'), ours)
   const said: string[] = []
   const log = mock.method(console, 'error', (...a: unknown[]) => { said.push(a.join(' ')) })
   try { await endUser(991, { me: 0, proc, kill: () => {} }) } finally { log.mock.restore() }

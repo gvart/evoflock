@@ -263,6 +263,26 @@ test('without the program for it no model is given, at birth or later; Claude st
   assert.deepEqual(asked.slice(asked.indexOf('--network')), ['--network', 'none', 'localhost/creature', 'test', '-x', '/opt/pi/node_modules/.bin/pi'])
 })
 
+test('a refusal comes at once: the image is not asked first', async () => {
+  const w = mindWorld()
+  const m = await w.add()
+  const born = { do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with' }
+  await w.s.handle(born)
+  await helper.lastBirth
+  let asked = 0
+  w.one.mind!.ready = () => { asked++; return true }
+  const run = w.runner.runAsync
+  w.runner.runAsync = async (args, o) => { if (args.includes('test')) asked++; return run(args, o) }
+  for (const c of [{ do: 'creature-model', creature: 1 }, { do: 'creature-model', creature: 2 }, { ...born, creature: 1, runtime: 'bare' }, born]) {
+    for (const [model, limit, status] of [['nosuch', time(), 404], [m.id, { kind: 'usage' }, 400], [m.id, time(0), 400]] as const) {
+      const r = await w.s.handle({ ...c, model, limit })
+      assert.deepEqual([r.ok, r.status, asked], [false, status, 0], `${c.do} ${model}`)
+    }
+  }
+  assert.equal((await w.s.handle({ do: 'creature-model', creature: 2, model: m.id, limit: time() })).ok, true)
+  assert.equal(asked, 1, 'one that is allowed is still asked about')
+})
+
 test('asking the image for the program holds up nobody', async () => {
   const w = mindWorld()
   const m = await w.add()
