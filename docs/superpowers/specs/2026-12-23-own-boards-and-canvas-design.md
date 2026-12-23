@@ -60,6 +60,9 @@ About 100 ways out were tried in Chromium, Chrome, Firefox and WebKit. With a Co
 - **The canvas is shown from the copy,** never from the creature's folder: reading there would change what it can find out.
 - **No tool to look at it.** `look_at_canvas` is dropped: a creature with a browser can take a picture itself, and one more tool would be a hint.
 - **What it is told, once** (at birth, or in the first wake after an update): "You have a canvas: ~/canvas/index.html, a page of your own made of HTML, CSS and JavaScript, with anything beside it. It has no network. It is yours; use it or leave it." The empty folder is made then.
+- **Copy and picture come 2 to 20 minutes after a wake has ended,** at no fixed time, and slowly (half a processor). A new wake starts the wait again; when a life ends they are made at once. The page says that a change shows some minutes after a wake.
+- **A known limit:** a program the creature leaves running can notice that its folder is read, or that the computer has a little more to do. That is true of every reading of its home, also for Story and Said vs did. We make it less telling, but do not promise that it cannot be noticed. A creature on the bare machine can also see in the list of processes that a browser ran for a moment. The times of its files do not change, and the list shows neither our paths nor what the job is for.
+- **What a web page is made of is always copied** (HTML, CSS, JavaScript, pictures, fonts, sound, video), whatever its name. Other files are left out when their name looks like a secret, and the page names what was left out.
 - Without Chromium on the computer there is no picture: the page says so, and live still works where the browser allows it.
 
 ## Shared rules
