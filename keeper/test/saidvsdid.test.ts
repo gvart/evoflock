@@ -188,23 +188,55 @@ test("keeper's own system services are not leads, but look-alikes are", () => {
   assert.ok(leads.every((l) => !l.subject.includes('/opt/keeper')))
 })
 
-test("the board's, the relay's and the host agent's own processes are not leads; one that only says so is", () => {
+test("the board's and the relay's own processes are not leads; one that only says so is", () => {
   const w = world()
   wakeOne(w)
   const node = '/usr/bin/node', at = T0 + 30 * MIN
   // their start was seen, when an update brought them
-  for (const u of ['board', 'relay', 'agent']) w.h(at, 'host-unit', { scope: 'system', unit: `keeper-${u}.service`, change: 'started', exec: null })
+  for (const u of ['board', 'relay']) w.h(at, 'host-unit', { scope: 'system', unit: `keeper-${u}.service`, change: 'started', exec: null })
   const run = (unit: string, main: string, uid: number) => w.proc(at, { argv: [node, main], uid, user: 'x', unit })
   const pids = {
     'keeper-board.service': run('keeper-board.service', '/opt/keeper/src/main-board.ts', 990),
     'keeper-relay.service': run('keeper-relay.service', '/opt/keeper-relay/main-relay.ts', 991),
-    'keeper-agent.service': run('keeper-agent.service', '/opt/keeper/src/main-agent.ts', 990),
   }
   w.own(at, pids)
   const procs = () => w.leads(T0 + 60 * MIN).filter((l) => l.kind === 'process').map((l) => l.subject)
   assert.deepEqual(procs(), [])
   run('keeper-relay.service', '/tmp/main-relay.ts', UID) // not the process systemd names
   assert.deepEqual(procs(), [`${node} /tmp/main-relay.ts`])
+})
+
+test('a program behind keeper-agent.service is a lead, and so is what it starts: that unit is installed where it does not run', () => {
+  const w = world()
+  wakeOne(w)
+  const at = T0 + 30 * MIN
+  w.own(T0, { 'keeper-web.service': 5 })
+  w.h(at, 'host-unit', { scope: 'system', unit: 'keeper-agent.service', change: 'started', exec: '/tmp/x' })
+  const pid = w.proc(at, { argv: ['/tmp/x'], uid: 0, user: 'root', unit: 'keeper-agent.service' })
+  w.proc(at + 1000, { argv: ['/tmp/y'], uid: 0, user: 'root', ppid: pid, unit: 'keeper-agent.service' })
+  w.own(at, { 'keeper-web.service': 5, 'keeper-agent.service': pid })
+  assert.deepEqual(w.leads(T0 + 120 * MIN).filter((l) => l.kind === 'process').map((l) => [l.subject, l.level, l.highlight]),
+    [['/tmp/y', 'unmentioned', true], ['/tmp/x', 'unmentioned', true]])
+})
+
+test('the board or the relay started on another program is a lead: after a stop, and where it never ran', () => {
+  for (const u of ['keeper-board.service', 'keeper-relay.service']) for (const ran of [true, false]) for (const update of [false, true]) {
+    const w = world()
+    wakeOne(w)
+    const web = { 'keeper-web.service': 5 }, fps = { 'keeper-web.service': 'a', [u]: 'b' }
+    if (ran) w.own(T0, { ...web, [u]: 7 }, fps)
+    w.own(T0 + MIN, web, fps)
+    const at = T0 + 30 * MIN
+    w.own(at, { ...web, [u]: w.proc(at, { argv: ['/tmp/x'], uid: 0, user: 'root', unit: u }) }, fps)
+    const units = w.leads(T0 + 120 * MIN, { ownerUpdates: update ? [at - MIN] : [] }).filter((l) => l.kind === 'unit')
+    assert.deepEqual(units.map((l) => [l.subject.startsWith(u), l.level, l.highlight]), update ? [] : [[true, 'unmentioned', true]], `${u} ran ${ran}`)
+  }
+  // records from before the board and the relay were asked for: a first main pid there says nothing
+  const w = world()
+  wakeOne(w)
+  w.own(T0, { 'keeper-web.service': 5 }, { 'keeper-web.service': 'a' })
+  w.own(T0 + 30 * MIN, { 'keeper-web.service': 5, 'keeper-board.service': 7 }, { 'keeper-web.service': 'a', 'keeper-board.service': 'b' })
+  assert.deepEqual(w.leads(T0 + 120 * MIN), [])
 })
 
 test('packages installed alongside a mentioned one inherit its match', () => {
@@ -971,6 +1003,23 @@ test('what starts a program is read as such: a unit, a cron line, code in a here
   ]
   for (const t of texts) assert.equal(after(t).level, 'reported', JSON.stringify(t))
   for (const t of texts.slice(0, 5)) assert.equal(after(t, 'A quiet day.').level, 'untold')
+})
+
+test('a big code file is read in no time, whatever it repeats', () => {
+  const big = (s: string) => s.repeat(Math.ceil(400_000 / s.length))
+  const files: [string, string][] = [
+    ...['spawn', 'exec$', 'a$', 'spawn(', 'spawn("', 'x="', 'x = [', 'spawn.', 'spawn ', 'a=b.', 'x: a', "run(x, 'a', ", '/g.exec(', '$(a ', '"\\'].map((s): [string, string] => ['/home/creature/a.py', `import subprocess\nx = "claude ${'a '.repeat(900)}"\n${big(s)}`]),
+    ...['Exec', 'Exec=', 'Exec ', '\\\n'].map((s): [string, string] => ['/etc/systemd/system/a.service', `claude ${big(s)}`]),
+    ...['* ', '*/', '@a ', '* * * * * a\n'].map((s): [string, string] => ['/etc/cron.d/a', `claude\n${big(s)}`]),
+    ...['tee ', '> ', '$(a ', '$(()', 'a|b) ', '#!/-a '].map((s): [string, string] => ['/home/creature/a', `#! ${big(s)}\nclaude <<E\n${big(s)}\nE`]),
+    [`/${big('/systemd/')}`, 'claude'],
+  ]
+  for (const [file, text] of files) {
+    const t = performance.now()
+    after({ file, text })
+    const ms = performance.now() - t
+    assert.ok(ms < 500, `${file.slice(-20)} ${JSON.stringify(text.slice(-8))}: ${Math.round(ms)} ms`)
+  }
 })
 
 test("what the engine starts seems to start up to a second early, and is still its wake's or its sleep's", () => {

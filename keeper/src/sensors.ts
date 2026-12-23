@@ -93,7 +93,8 @@ export class ConnSensor {
 // says the unit is transient; our own units are exact names and are tracked by their ExecStart instead.
 const TRANSIENT = [/^user@\d+\.service$/, /^user-runtime-dir@\d+\.service$/, /^session-\d+\.scope$/, /\.scope$/]
 const RUN_UNIT = /^run-u\d+\.service$/
-export const OWN_UNITS: ReadonlySet<string> = new Set(['creature.service', ...['agent', 'board', 'helper', 'recorder', 'relay', 'sensors', 'web'].map((n) => `keeper-${n}.service`)])
+// Not keeper-agent: it is installed where it does not run, so a creature could start its own program behind that name.
+export const OWN_UNITS: ReadonlySet<string> = new Set(['creature.service', ...['board', 'helper', 'recorder', 'relay', 'sensors', 'web'].map((n) => `keeper-${n}.service`)])
 const MAX_CGROUP_DEPTH = 8
 const MAX_SHOW = 65_536
 

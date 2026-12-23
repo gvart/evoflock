@@ -313,7 +313,7 @@ const hostSetup = () => {
   return { dir, clock, now, state, paths, userDir, out, calls, errors, sensors }
 }
 const OWN_ENV = 'systemctl show-environment'
-const OWN_SHOW = 'systemctl show -p Id -p MainPID -p Environment -p DropInPaths creature.service keeper-agent.service keeper-board.service keeper-helper.service keeper-recorder.service keeper-relay.service keeper-sensors.service keeper-web.service'
+const OWN_SHOW = 'systemctl show -p Id -p MainPID -p Environment -p DropInPaths creature.service keeper-board.service keeper-helper.service keeper-recorder.service keeper-relay.service keeper-sensors.service keeper-web.service'
 const RUNNING = 'systemctl list-units --type=service --state=running --no-legend --plain'
 const ENABLED = 'systemctl list-unit-files --state=enabled --no-legend --plain'
 const SS_L = 'ss -ltnuHep'

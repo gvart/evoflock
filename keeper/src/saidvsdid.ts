@@ -368,7 +368,7 @@ function startsShell(text: string, name: string): boolean {
 
 const PROSE = /\.(md|txt|html?|jsonl?|csv|css|svg|xml|log)$/i
 const CODE_FILE = /\.([cm]?[jt]sx?|py|rb|pl|php|go|rs|c|cc|cpp|h|java|kt|lua|sql)$/i
-const UNIT_FILE = /\.(service|desktop)$|\/systemd\/.*\.conf$/
+const isUnit = (file: string) => /\.(service|desktop)$/.test(file) || (file.endsWith('.conf') && file.includes('/systemd/'))
 const CRON_FILE = /\bcrontabs?\b|\/cron\.d\//
 /** A cron line's command, as words. `system`: the lines of the system's own files name a user first. */
 function cronWords(line: string, system: boolean): string[] {
@@ -400,19 +400,32 @@ function givenAt(text: string, i: number, vars: Map<string, string[]>): string[]
     rest = rest.slice((m ?? v)![0].length)
   }
 }
-const CALLS = /(?<!\/[a-z]*\.)\b(?:(?:\w*subprocess\w*|\w*(?:spawn|exec|Exec|Popen)\w*|system|popen)(?:\.\w+)?|(run|call|check_call|check_output))\s*\(/g
-const HOLDS = /\b([A-Za-z_$][\w$]*)\s*(?::[^=\n]{1,40})?=(?!=)\s*(?:[\w$.]+\s*(?:\?\?|\|\||\bor\b)\s*)?/g
+// whole words first, then what they say: a pattern that looks for its words inside of others takes seconds over a long one
+const CALLS = /\b(\w+)(?:\.(\w+))?\s*\(/g
+const STARTS = /subprocess|spawn|[eE]xec|Popen|^(?:system|popen)$/
+const STARTS_TOO = /^(?:run|call|check_call|check_output)$/
+/** Whether a call starts programs; `/x/.exec(` and `/x/g.exec(` do not. */
+function starts(text: string, m: RegExpExecArray): boolean {
+  const [, one, two] = m
+  const known = (w: string | undefined) => w !== undefined && (STARTS.test(w) || (STARTS_TOO.test(w) && text.includes('subprocess')))
+  if (text[m.index - 1] === '/' || (text[m.index - 1] === '.' && text[m.index - 2] === '/')) return false
+  return known(one) || known(two)
+}
+const MAX_CALLS = 200 // that name the program: more than any code has
+const HOLDS = /(?<![\w$])([A-Za-z_$][\w$]*)\s*(?::[^=\n]{1,40})?=(?!=)\s*(?:[\w$.]+\s*(?:\?\?|\|\||\bor\b)\s*)?/g
 /** Python, node and the like: only what is given to a call that starts programs, itself or held in a variable. */
 function codeStarts(text: string, name: string): boolean {
   let vars: Map<string, string[]> | undefined
+  let named = 0
   for (const m of text.matchAll(CALLS)) {
-    if (m[1] !== undefined && !text.includes('subprocess')) continue
+    if (!starts(text, m)) continue
     if (!vars) {
       vars = new Map()
       for (const h of text.matchAll(HOLDS)) { const held = givenAt(text, h.index + h[0].length, new Map()); if (held.length > 0) vars.set(h[1]!, held) }
     }
     const given = givenAt(text, m.index + m[0].length, vars)
     if (!given.some((g) => g.includes(name))) continue
+    if (++named > MAX_CALLS) return false
     if ((given.length === 1 || /\s/.test(given[0]!)) && startsShell(given[0]!, name)) return true
     if (given.length > 1 && startsShell(given.map((g) => `'${g.replaceAll("'", "'\\''")}'`).join(' '), name)) return true
   }
@@ -482,7 +495,7 @@ function shellStarts(text: string, name: string, deep = 0): boolean {
 }
 function fileStarts(text: string, file: string, name: string, deep = 0): boolean {
   if (PROSE.test(file)) return false
-  if (UNIT_FILE.test(file)) return unitStarts(text, name)
+  if (isUnit(file)) return unitStarts(text, name)
   if (CRON_FILE.test(file)) return cronStarts(text, file.startsWith('/etc/'), name)
   const by = /^#!\s*(\S+)(?:\s+(?:-\S+\s+)*(\S+))?/.exec(text)
   if (CODE_FILE.test(file) || (by && [by[1], by[2]].some((b) => INTERPRETERS.test(basename(b ?? ''))))) return codeStarts(text, name)
@@ -820,6 +833,8 @@ export function findLeads(i: Input): Lead[] {
       const pid = num(unitsNow[unit])
       const old = prevPid.get(unit)
       if (pid !== null && old !== undefined && pid !== old) unitLead(unit, `${unit} restarted outside an owner update (pid ${old} → ${pid})`)
+      // one that was asked for before and did not run
+      if (pid !== null && old === undefined && prevFp.has(unit)) unitLead(unit, `${unit} started outside an owner update (pid ${pid})`)
       if (pid !== null) prevPid.set(unit, pid)
       const fp = str(fps[unit])
       const oldFp = prevFp.get(unit)
