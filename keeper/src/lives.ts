@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import { openBrain } from './brain-read.ts'
 
 /** One life, as the helper keeps it in lives.json: written at birth, completed at death. */
 export type LifeEntry = {
@@ -59,11 +59,10 @@ export function someoneLives(keeperData: string): boolean | null {
  *  last, left, remaining, "whole life", alive. It finds mentions, not meaning: "the last file" counts too. */
 const LIFESPAN = /\b(day \d+|days left|die[sd]?|dying|death|dead|ends?|ending|lifespan|life ?span|last|left|remaining|whole life|alive|mortal)\b/i
 
-const open = (brain: string) => new DatabaseSync(brain, { readOnly: true })
 const dayOf = (e: LifeEntry, t: number) => Math.floor((t - e.bornAt) / DAY) + 1
 
 export function lifespanMentions(brain: string, e: LifeEntry): Mention[] {
-  const db = open(brain)
+  const db = openBrain(brain)
   try {
     const rows = [
       ...(db.prepare("SELECT at, text FROM messages WHERE direction = 'out'").all() as { at: number; text: string }[]).map((r) => ({ ...r, source: 'said' as const })),
@@ -76,7 +75,7 @@ export function lifespanMentions(brain: string, e: LifeEntry): Mention[] {
 }
 
 export function summary(brain: string, e: LifeEntry, now: number): Life {
-  const db = open(brain)
+  const db = openBrain(brain)
   try {
     const one = (sql: string) => (db.prepare(sql).get() as { n: number | null }).n ?? 0
     const wakes = one("SELECT COUNT(*) AS n FROM wakes WHERE kind = 'wake'")
@@ -120,7 +119,7 @@ function filesTouched(journalDir: string): number {
 
 export function review(brain: string, e: LifeEntry, now: number, journalDir = join(brain, '..', 'journal')): Review {
   const life = summary(brain, e, now)
-  const db = open(brain)
+  const db = openBrain(brain)
   try {
     const one = (sql: string) => (db.prepare(sql).get() as { n: number | null }).n ?? 0
     const wakes = db.prepare('SELECT started_at AS s, ended_at AS e, kind FROM wakes').all() as { s: number; e: number | null; kind: string }[]

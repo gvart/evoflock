@@ -1,8 +1,9 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { symlinkSync, truncateSync, writeFileSync } from 'node:fs'
+import { readFileSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { MAX_BRAIN } from '../../src/brain-as.ts'
+import { createBrain } from './seed.ts'
 
 const ENDLESS = 'WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT i AS key, i AS value FROM n'
 /** A brain that holds something bad. */
@@ -11,11 +12,28 @@ export function badBrain(dataDir: string, how: string): void {
   if (how === 'a pipe') return void execFileSync('mkfifo', [brain])
   if (how === 'a link') { writeFileSync(join(dataDir, '..', 'secret'), 'not its own'); return symlinkSync(join(dataDir, '..', 'secret'), brain) }
   if (how === 'a huge file') { writeFileSync(brain, ''); return truncateSync(brain, MAX_BRAIN + 1) }
+  if (how === 'a loop') return loop(brain)
   const db = new DatabaseSync(brain)
   // read by its name and its wakes, this one never ends; 'a brain' is as it should be
   if (how === 'a view') db.exec(`CREATE VIEW state AS ${ENDLESS}; CREATE VIEW wakes AS ${ENDLESS}`)
   else db.exec("CREATE TABLE state (key TEXT PRIMARY KEY, value TEXT); INSERT INTO state VALUES ('name', 'Moss')")
   db.close()
+}
+
+/** The ordinary table of wakes, and a small file: each of its pages leads 300 times to the next one, so to count it takes 300^13 steps. */
+function loop(brain: string): void {
+  const db = createBrain(brain, { wal: false }), size = 4096
+  for (let i = 0; i < 13; i++) db.exec(`CREATE TABLE spare${i} (a); INSERT INTO spare${i} VALUES (1)`)
+  const pages = (db.prepare("SELECT rootpage AS r FROM sqlite_schema WHERE name = 'wakes' OR name LIKE 'spare%' ORDER BY name = 'wakes' DESC").all() as { r: number }[]).map((x) => x.r)
+  db.close()
+  const b = readFileSync(brain)
+  for (const [i, page] of pages.slice(0, -1).entries()) { // the last one stays as it is
+    const at = (page - 1) * size, next = pages[i + 1]!, n = 300
+    b.fill(0, at, at + size)
+    b[at] = 5; b.writeUInt16BE(n, at + 3); b.writeUInt16BE(size - n * 6, at + 5); b.writeUInt32BE(next, at + 8)
+    for (let k = 0; k < n; k++) { const cell = size - (k + 1) * 6; b.writeUInt16BE(cell, at + 12 + 2 * k); b.writeUInt32BE(next, at + cell); b[at + cell + 4] = 1 }
+  }
+  writeFileSync(brain, b)
 }
 
 /** Pauses the next process that does `op` on this brain, as the creature could. Returns what ends the waiting for it. */
