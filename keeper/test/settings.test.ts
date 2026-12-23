@@ -25,6 +25,17 @@ test('defaults and the built-in profiles match the engine\'s', () => {
   assert.deepEqual(BUILTINS.map((b) => b.name), ['Asleep', 'Dozing', 'Steady', 'Restless'])
 })
 
+test('with no limits set there is no limit on rest, and saving that page as it is does not bring one', () => {
+  const s = effective({}, {})
+  const own = s.profiles.filter((p) => !p.builtin)
+  assert.deepEqual(own.map((p) => [p.maxSessionMinutes, p.maxRestMinutes]), [[60, null]])
+  const saved = applyPatch({}, {}, {}, checkPatch({ quota: s.quota, profiles: own.map(({ builtin: _, ...p }) => p), schedule: s.schedule, models: s.models, fiveHourReserve: s.fiveHourReserve, weeklyReserve: s.weeklyReserve })).limits
+  assert.deepEqual(resolve(effective({}, saved)).map((p) => p.maxRestMinutes), [null])
+  agree({}, saved)
+  // an older window that does not say keeps meaning 5 minutes
+  assert.deepEqual(resolve(effective({}, { schedule: [w('00:00', '00:00')] })).map((p) => p.maxRestMinutes), [5])
+})
+
 const w = (start: string, end: string, share = 1) => ({ start, end, share })
 const CASES: unknown[] = [
   [w('00:00', '00:00')],

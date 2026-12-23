@@ -41,9 +41,9 @@ export const BUILTINS: ProfileView[] = [
   { id: 'restless', name: 'Restless', builtin: true, maxSessionMinutes: null, maxRestMinutes: 5 },
 ]
 const BUILTIN_IDS = new Set(BUILTINS.map((b) => b.id))
-// the engine's run time per wake when an older window does not set one, and its rest
+// the engine's run time per wake and its rest, when an older window does not set them
 const WAKE_LIMIT_MIN = 60
-const DEFAULT_MAX_REST_MIN = 5
+const OLD_MAX_REST_MIN = 5
 // --- end of copy ---
 
 export const KEYS = ['quota', 'profiles', 'schedule', 'fiveHourReserve', 'weeklyReserve', 'models', 'nightStartHour', 'nightEndHour'] as const
@@ -125,7 +125,7 @@ export function migrate(ws: WindowSpec[], customs: ProfileView[], taken: Set<str
   const schedule = ws.map((w) => {
     if (w.share === 0 || w.maxWakeMinutes === 0) return { start: w.start, end: w.end, profile: 'asleep' }
     const session = w.maxWakeMinutes === undefined ? wakeLimitMin : w.maxWakeMinutes >= lenOf(w) ? null : w.maxWakeMinutes
-    const rest = w.maxRestMinutes === undefined ? DEFAULT_MAX_REST_MIN : w.maxRestMinutes >= lenOf(w) ? null : w.maxRestMinutes
+    const rest = w.maxRestMinutes === undefined ? OLD_MAX_REST_MIN : w.maxRestMinutes >= lenOf(w) ? null : w.maxRestMinutes
     let p = out.find((c) => c.maxSessionMinutes === session && c.maxRestMinutes === rest)
     if (!p) {
       let id: string
@@ -141,7 +141,7 @@ export function migrate(ws: WindowSpec[], customs: ProfileView[], taken: Set<str
 
 type View = Settings & { customs: ProfileView[] }
 function defaults(): View {
-  const m = migrate([{ start: '00:00', end: '00:00', share: 1, maxWakeMinutes: WAKE_LIMIT_MIN }], [], new Set())
+  const m = migrate([{ start: '00:00', end: '00:00', share: 1, maxWakeMinutes: WAKE_LIMIT_MIN, maxRestMinutes: DAY_MIN }], [], new Set())
   return {
     quota: { fiveHour: 1, week: 0.5 }, profiles: [], schedule: m.schedule, customs: m.customs,
     fiveHourReserve: 0.7, weeklyReserve: 0.85, models: { routine: 'opus', deep: 'opus' }, nightStartHour: 22, nightEndHour: 6,
