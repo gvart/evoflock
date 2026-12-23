@@ -74,16 +74,25 @@ export function currentLife(e: LifeEnv): { lifeId: number; bornAt: number; lifes
   } catch { return null }
 }
 
-function ended(e: LifeEnv): { at: number; lastWords: string | null } | null {
+function ended(e: Ending): { at: number; lastWords: string | null } | null {
   try { return JSON.parse(readPlain(join(e.dataDir, 'ended.json'))) } catch { return null }
 }
 // after a death cut short, ended.json may already be in the archive
-function readEndedIn(e: LifeEnv, l: LifeEntry): { at: number; lastWords: string | null } | null {
+function readEndedIn(e: Ending, l: LifeEntry): { at: number; lastWords: string | null } | null {
   if (!existsSync(e.livesDir)) return null
   for (const d of readdirSync(e.livesDir).filter((d) => d.startsWith(`${l.lifeId}-`))) {
     try { return JSON.parse(readPlain(join(e.livesDir, d, 'ended.json'))) } catch { /* not there */ }
   }
   return null
+}
+
+type Ending = Pick<LifeEnv, 'dataDir' | 'keeperData' | 'livesDir' | 'clock'>
+/** How this life ended, once it is over: from then on its end is being finished, which can take several checks. Null before. */
+export function overNow(e: Ending, life: LifeEntry): { byHand: boolean; end: { at: number; lastWords: string | null } | null } | null {
+  const now = e.clock(), byHand = readEnding(e, life.lifeId)
+  const end = byHand ? { at: byHand.at, lastWords: null } : ended(e) ?? readEndedIn(e, life)
+  if (!byHand && (life.diesAt === null || now < life.diesAt || (!end && now < life.diesAt + DEATH_GRACE))) return null
+  return { byHand: !!byHand, end }
 }
 
 export function checkNewLife(v: Record<string, unknown>): NewLife {
@@ -155,6 +164,11 @@ function dropAccounts(e: LifeEnv, atBirth: boolean): void {
   const kept = list.filter((a) => !central(a) && !(atBirth && a.by === 'self'))
   // at a birth it is written in any case: what is no list there must not stay
   if (atBirth || kept.length < list.length) writeAs(e.owner, e.creatureHome, acc, JSON.stringify(kept, null, 2) + '\n', 0o600)
+}
+
+/** At a death, which goes on without it; a birth does it again. */
+function takeAccounts(e: LifeEnv): void {
+  if (e.central) try { dropAccounts(e, false) } catch (err) { console.error('its accounts could not be taken back:', (err as Error).message) }
 }
 
 /** A clean birth: a fresh brain, home, face and engine; the Claude login, the accounts it was given and the limits stay. */
@@ -248,12 +262,14 @@ export async function checkDeath(e: LifeEnv): Promise<'died' | 'alive' | 'none'>
   const life = lives.find((l) => l.diedAt === null)
   if (!life) return 'none'
   const now = e.clock()
-  const byHand = readEnding(e, life.lifeId)
-  const end = byHand ? { at: byHand.at, lastWords: null } : ended(e) ?? readEndedIn(e, life)
-  if (!byHand && (life.diesAt === null || now < life.diesAt || (!end && now < life.diesAt + DEATH_GRACE))) { await lastName(e, life); return 'alive' }
+  const over = overNow(e, life)
+  if (!over) { await lastName(e, life); return 'alive' }
+  const { byHand, end } = over
   if (!waiting.has(waitingFor(e, life.lifeId))) e.ops.note(byHand ? `its life was ended by you (life ${life.lifeId}); it is archived` : `its life is over (life ${life.lifeId}); it is archived`)
   e.ops.stop()
   e.ops.disable()
+  // its end may wait for its brain, and be tried again: its accounts are not left with it meanwhile
+  takeAccounts(e)
   const brain = join(e.dataDir, 'brain.db')
   const name = await lastName(e, life)
   // a death cut short is finished by the next check: every step can run again
@@ -262,6 +278,8 @@ export async function checkDeath(e: LifeEnv): Promise<'died' | 'alive' | 'none'>
   if (earlier) writable(dest)
   mkdirSync(join(dest, 'backups'), { recursive: true })
   const lost = await keepBrain(e, life.lifeId, brain, dest)
+  // from here to the entry of its death nothing is waited for. Once more: something of its own may have put them back
+  takeAccounts(e)
   for (const f of ['journal', 'ended.json', 'life.json']) move(join(e.dataDir, f), join(dest, f))
   for (const f of existsSync(e.backupDir) ? readdirSync(e.backupDir) : []) if (/^(brain|before-restore)-.*\.db$/.test(f)) move(join(e.backupDir, f), join(dest, 'backups', f))
   move(join(e.creatureHome, 'home'), join(dest, 'home'))
@@ -277,8 +295,6 @@ export async function checkDeath(e: LifeEnv): Promise<'died' | 'alive' | 'none'>
   readOnly(dest)
   e.ops.lockDown(dest)
   loseMind(e)
-  // a birth does it again. Nothing is waited for from here to the entry of its death: until that is there, one can be given to it
-  if (e.central) try { dropAccounts(e, false) } catch (err) { console.error('its accounts could not be taken back:', (err as Error).message) }
   writeLives(e, [...readLives(e.keeperData).filter((l) => l.lifeId !== life.lifeId), entry].sort((a, b) => a.lifeId - b.lifeId))
   rmSync(endingFile(e), { force: true })
   waiting.delete(waitingFor(e, life.lifeId))
@@ -311,8 +327,8 @@ const waitingFor = (e: LifeEnv, lifeId: number) => `${lifeId} ${e.keeperData}`
 const isThere = (p: string) => lstatSync(p, { throwIfNoEntry: false }) !== undefined
 
 const ENDED_BY_YOU = 'ended by you'
-const endingFile = (e: LifeEnv) => join(e.keeperData, 'ending.json')
-function readEnding(e: LifeEnv, lifeId: number): { at: number } | null {
+const endingFile = (e: Ending) => join(e.keeperData, 'ending.json')
+function readEnding(e: Ending, lifeId: number): { at: number } | null {
   try {
     const v = JSON.parse(readFileSync(endingFile(e), 'utf8'))
     return v && v.lifeId === lifeId && typeof v.at === 'number' ? { at: v.at } : null

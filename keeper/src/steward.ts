@@ -7,7 +7,7 @@ import { addCreature, pathsOf, readRegistry, removeCreature, type Roots } from '
 import type { ContainerHost } from './container.ts'
 import type { ClaudeConnect } from './claude-auth.ts'
 import type { Owner } from './creature-fs.ts'
-import { abandonBirth, readBirth } from './lifecycle.ts'
+import { abandonBirth, overNow, readBirth } from './lifecycle.ts'
 import { readLives } from './lives.ts'
 import { addModel, changeModel, checkGive, checkKey, checkModelId, deleteModel, deliver, finish, forget, KEY_NO, known, LIST_AWAY, NO_PROGRAM, OLD_ENGINE, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
 import { BASE, brokenModels, CLAUDE, givens, givenTo, isPaid, isZone, keyOf, keyReader, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, sizesOf, tempToken, type ModelEntry } from './models.ts'
@@ -291,12 +291,15 @@ export function makeSteward(o: StewardOptions) {
     return { ...env, mind: { ...env.mind, has: await env.mind.ready() } }
   }
 
+  const nowLiving = (env: HelperEnv) => (env.life ? readLives(env.life.keeperData).find((l) => l.diedAt === null) : undefined)
   /** Which of its lives this is; null when that cannot be read. */
-  const lifeOf = (env: HelperEnv): number | null => (env.life ? readLives(env.life.keeperData).find((l) => l.diedAt === null)?.lifeId ?? null : 0)
+  const lifeOf = (env: HelperEnv): number | null => (env.life ? nowLiving(env)?.lifeId ?? null : 0)
   /** Every creature that lives here, or may: a record that cannot be read is no reason to pass over one. */
   const living = (): Place[] => ids().flatMap((id) => {
     const env = envFor(id)
-    return env && inhabited(env) !== false ? [{ id, life: lifeOf(env), home: env.creatureHome, owner: env.owner ?? resolveOwner(env.dataDir) }] : []
+    if (!env || inhabited(env) === false) return []
+    const l = nowLiving(env)
+    return [{ id, life: lifeOf(env), over: !!l && overNow({ ...env, ...env.life! }, l) !== null, home: env.creatureHome, owner: env.owner ?? resolveOwner(env.dataDir) }]
   })
   /** The accounts of one creature, with a word on those from the list. */
   async function handleOwn(dir: string, c: Record<string, unknown>, id: number, env: HelperEnv): Promise<Result> {

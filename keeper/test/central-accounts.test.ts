@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { accountsWorld as world, forum, mail, SECRET } from './fixtures/accounts-world.ts'
+import { holdOpen } from './fixtures/brain.ts'
 import { PASSWORD } from './fixtures/seed.ts'
 import { sweep } from '../src/central-accounts.ts'
 import { pathsOf } from '../src/creatures.ts'
@@ -368,6 +369,44 @@ test('one that is given while its life is being ended is gone with that life', a
   assert.equal((await end).ok, true)
   assert.deepEqual([w.read(1), (await w.list()).accounts[0]!.who], [[], []])
   assert.equal((await w.give(id, 1)).status, 409)
+})
+
+test('while an end waits for the brain, nothing from the list is in its file, given to it or changed there; the end takes it out again', async (t) => {
+  logged(t)
+  await Promise.all(['by hand', 'by itself'].map(async (how) => {
+    const w = world()
+    const id = await w.add()
+    await w.give(id, 1); await w.give(id, 2)
+    const given = w.read(1)
+    if (how === 'by itself') {
+      const f = join(w.m.e.keeperData, 'lives.json')
+      writeFileSync(f, JSON.stringify(JSON.parse(readFileSync(f, 'utf8')).map((l: object) => ({ ...l, diesAt: 2 }))))
+    }
+    const check = () => w.m.s.handle({ do: 'life-check' })
+    const done = await holdOpen(w.m.brain)
+    try {
+      const no = await (how === 'by hand' ? w.m.s.handle({ do: 'creature-end', confirmName: 'Wren' }) : check())
+      assert.match(no.error!, /still has its memories open/)
+      assert.deepEqual(w.read(1), [])
+      const r = await w.give(id, 1)
+      assert.deepEqual([r.status, w.read(1)], [409, []])
+      const l = await w.list()
+      assert.deepEqual([l.accounts[0]!.who, l.creatures], [[{ creature: 2 }], [{ creature: 2 }, { creature: 3 }]])
+      // a program of its own that was not stopped puts it back: a change takes it out, and brings nothing new
+      w.write(1, given)
+      const c = await w.m.s.handle({ do: 'account-change', id, set: { username: 'new@example.org', secret: 'SENTINEL-new' } })
+      assert.deepEqual([c.ok, c.wrote, w.read(1)], [true, [{ creature: 1, do: 'accounts-remove' }, { creature: 2, do: 'accounts-add' }], []])
+      // and a second try finds it as the first did
+      w.write(1, w.read(2))
+      assert.equal((await check()).ok, false)
+      assert.deepEqual(w.read(1), [])
+      w.write(1, w.read(2))
+    } finally { done() }
+    assert.equal((await check()).note, 'died')
+    assert.deepEqual(w.read(1), [])
+    assert.equal(w.read(2)[0].secret, 'SENTINEL-new')
+    assert.equal((await w.give(id, 1)).status, 409)
+  }))
 })
 
 test('a birth takes back all that was ever given to that place, also when its lives are counted from 1 again', async (t) => {
