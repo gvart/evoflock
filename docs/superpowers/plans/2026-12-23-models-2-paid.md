@@ -134,7 +134,7 @@ export const CAP = 16_000, FLOOR = 2_000
 export function most(p: Price, inputTokens: number, cap: number): number  // nano-dollars
 export function cost(p: Price, u: Used): number                           // nano-dollars
 export function capFor(p: Price, inputTokens: number, room: number): number | null // CAP, less, or null under FLOOR
-export function sizes(p: Price, window: number): { largest: number; opening: number; goodbye: number; hold: number }
+export function sizes(p: Price, window: number, bytesPerToken?: number): { largest: number; opening: number; goodbye: number; hold: number }
 export const usd = (nano: number): number
 
 // spend.ts
@@ -159,8 +159,8 @@ export function weekStart(now: number, zone: string): number    // Monday
 
 **Decisions:**
 - `most` uses the highest of `input` and `write`, and the `over` rates once `inputTokens` passes `above`.
-- `sizes`: `largest` = `most(4 × window, CAP)`; `opening` = `most(80_000, CAP)`; `goodbye` = `most(1.05 × window + 4_000, FLOOR)`; `hold` = `most(80_000, FLOOR) + goodbye`.
-- The numbers 4 and 80,000 are guesses for English text. Task 1 measures the first request of a real wake and the bytes per token of the recorded ones, and corrects them. They only decide what the page suggests and when a wake may start; the limit itself never rests on them. A call whose bound is over the room is refused, however it came about.
+- `sizes`: `largest` = `most(bytesPerToken × window, CAP)`, with 6 bytes per token, and 9 for the `responses` format, whose encrypted thoughts are longer (both measured in Task 1); `opening` = `most(80_000, CAP)`; `goodbye` = `most(1.05 × window + 4_000, FLOOR)`; `hold` = `most(80_000, FLOOR) + goodbye`.
+- 6, 9 and 80,000 were measured in Task 1 (the largest first call was 62,265 bytes). They only decide what the page suggests and when a wake may start; the limit itself never rests on them. A call whose bound is over the room is refused, however it came about.
 - One table, one row per call: `id, at, model, creature, reserved, cost`; `cost` is null while open. What a row counts for is `cost ?? reserved`. Journal mode DELETE, `synchronous=FULL`.
 - `reserve` checks and inserts in one `BEGIN IMMEDIATE` with no `await` between. `busy` means it would fit once open calls settle; the relay then waits (Task 4).
 - A sum takes every row with `at >= start`, **with no upper bound**. A clock that goes back takes the start back with it, so earlier rows still count. Rows written while a clock ran ahead count until their time has passed.
@@ -324,7 +324,7 @@ startRelay(o: { …as before; spend: Spend }): Promise<{ port: number; close(): 
 
 **Deploy:** `StateDirectory=keeper-relay`, `StateDirectoryMode=0700`; the file is `/var/lib/keeper-relay/spend.db`. The new files go into both copy lists. In container mode the relay becomes a service of its own in `compose.yaml`: same image, `network_mode: host`, `mem_limit: 512m`, `/etc/creature-models` read-only, `/var/lib/keeper-relay` its own. That also closes part 1's "no memory limit for the relay". The address creatures use stays the same.
 
-- [ ] **Step 1: Write the failing tests** (`relay-money.test.ts`, against Task 1's fake; the fake adds up what it would bill)
+- [ ] **Step 1: Write the failing tests** (`relay-money.test.ts`, against Task 1's fake; first teach the fake to add up what it would bill, and to send an error inside a 200 stream)
 
 ```ts
 test('8 creatures with 40 calls each at once: what the fake billed never passes the day, and the relay counts at least that')
@@ -477,6 +477,7 @@ Only if Task 1 said go.
 - Tools: `function` and `custom` only. Input items: `message` with text only, `function_call`, `function_call_output`, their `custom` twins, `reasoning` (its bytes count like any other). Any other item is refused.
 - Usage from `response.completed`, `response.incomplete` or `response.failed`. OpenAI's own page did not confirm which of them carry it; one without usage keeps the reserve.
 - If the answer's `service_tier` is not `default`, the call counts its reserve.
+- Found in Task 1: Pi puts the system prompt in `input` as an item with role `developer` or `system` and no `type`: accept it. Its error text reads `mind API error (402): …`: `endFrom` in `pi.ts` must take 402 and 429 from it as `limit`. Pi's model entry needs `reasoning: true`, or no encrypted reasoning is asked for: the model entry keeps whether the model thinks, filled in from the price list where that says so, else true for this provider.
 - `whyNot` reads OpenAI's "no credit" 429 as no credit, not as "too many calls".
 
 - [ ] **Step 1: Write the failing tests:** Task 4's money tests run for this format too (one table of formats, one set of tests), plus: a hosted tool, an image, a file and a stored answer are refused or dropped; thinking counts as output; the long rate starts above 272,000; a reasoning item comes back unchanged on the second turn.
@@ -495,6 +496,7 @@ Only if Task 1 said go. Same files as Task 7.
 **Decisions:**
 - Passed on: `contents, systemInstruction, tools, toolConfig, generationConfig` (`temperature, topP, topK, stopSequences, responseMimeType, responseSchema, thinkingConfig, maxOutputTokens`). `candidateCount` is 1. `cachedContent`, `safetySettings` and `serviceTier` are dropped.
 - Tools: `functionDeclarations` only; `googleSearch`, `codeExecution`, `urlContext` and the like are refused. Parts: `text`, `functionCall`, `functionResponse`, with `thought` and `thoughtSignature` unchanged; no `inlineData` or `fileData`.
+- Found in Task 1: a picture can sit inside `functionResponse.parts`: check there too. The relay's own refusals go out in Google's error form with a numeric `code`, and `endFrom` in `pi.ts` reads 402 and 429 from that JSON as `limit`. `reasoning: true` in Pi's model entry, as in Task 7.
 - Usage: the last `usageMetadata`. Output = `totalTokenCount − promptTokenCount`, so thinking is in it.
 - Prices: on 2027-01-01 Gemini 3.8 and 3.6 Flash double. The installed list already has the January price for 3.8 and is filled in as it is. From 2027-01-12 Gemini 4 charges 1.25 × input for cache writes while the list says 0: `fromInstalled` sets `write` to at least 1.25 × `input` for Gemini 4.
 - A free-tier key still counts at the paid price. The page says so: `If your key is on Google's free plan, less is charged than we count.`
@@ -524,7 +526,7 @@ Only if Task 1 said go.
 - Test: `engine/test/gateway.test.ts`, `keeper/test/{formats,relay-money,web-claude}.test.ts`, `keeper/test/models.spec.ts`
 
 **Interfaces:**
-- `gatewayEnv(env: NodeJS.ProcessEnv, url: string, token: string, mind: Mind): NodeJS.ProcessEnv` = `relayEnv(env)` plus `ANTHROPIC_BASE_URL` (the address without `/v1`), `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` = the model, `CLAUDE_CODE_MAX_OUTPUT_TOKENS=16000`, `FORCE_PROMPT_CACHING_5M=1`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, and a `CLAUDE_CONFIG_DIR` of its own, so an old login is neither used nor changed.
+- `gatewayEnv(env: NodeJS.ProcessEnv, url: string, token: string, mind: Mind): NodeJS.ProcessEnv` = `relayEnv(env)` plus `ANTHROPIC_BASE_URL` (the address without `/v1`), `ANTHROPIC_AUTH_TOKEN`, all four `ANTHROPIC_DEFAULT_*_MODEL` variables (Haiku, Sonnet, Opus, Fable) = the model, `CLAUDE_CODE_AUTO_COMPACT_WINDOW=100000` (it then shortens its memory at about 80,000; a smaller number changes nothing, so `sizes()` takes a window of at least 100,000 here), `CLAUDE_CODE_MAX_OUTPUT_TOKENS=16000`, `FORCE_PROMPT_CACHING_5M=1`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, and a `CLAUDE_CONFIG_DIR` of its own, so an old login is neither used nor changed.
 - `mindAdapter(claude, relay, gateway, env)`, with `gateway: (mind: Mind, url: string, token: string) => ModelAdapter`: takes `format: "messages"`. It is `claudeAdapter` with this environment. `claude.ts` stays as it is. Its settings also deny `WebSearch`, which is a paid search at Anthropic. Helpers it starts itself use the same model and are counted like any call.
 - `FORMATS.messages`: `POST /v1/messages`, any query.
 
@@ -532,6 +534,7 @@ Only if Task 1 said go.
 - **The body is checked and never changed**: changing it breaks signatures and the cache. So the relay cannot lower the cap. It refuses `max_tokens` above 16,000 and sets aside what is asked for. For this format `ending` is therefore true below **two** next calls, and the goodbye uses the normal cap.
 - Input bound: `POST /v1/messages/count_tokens` (free, "an estimate") × 1.1, with only the fields that address takes; the bytes of the body if it does not answer within 5 seconds. An image counts 4,784 in the bytes bound.
 - Refused: server tools (any `type` that is not a plain tool), `speed`, `inference_geo`, a `service_tier` other than `standard_only` or absent, a cache lifetime of `1h`, `mcp_servers`, `container`, any part by link, `document` parts when `count_tokens` did not answer (a page costs more than its bytes may show), and any model id but the creature's two. Claude Code asks for others in the background; Task 1 showed whether a wake survives that. Its headers `anthropic-version` and `anthropic-beta` go through; `authorization` is replaced by `x-api-key`.
+- Found in Task 1: refuse a request with **403**, never 400: a 400 brings four tries with changed, larger requests. A refused side call does not end the wake. `WebFetch` asks `api.anthropic.com` whether a site is safe; leave that check on.
 - "No money" here is **429 with `x-should-retry: false`** and the same sentence, the shape Claude Code documents for a gateway. `claude.ts` reads 429 as `limit`. `/v1/messages/count_tokens` from a creature: 404.
 - Anthropic's own limits (400 "You have reached your specified…", 402, 429 `enforced_spend_limit_reached`) become the same 429.
 - Usage: `message_start` for input, cache reads and writes; the last `message_delta` for output. A stream without the second keeps its reserve.
