@@ -27,7 +27,7 @@ import { systemNow, type Now } from './clock.ts'
 import { checkPatch } from './settings.ts'
 import { checkName } from './accounts.ts'
 import { habitsFrom, projectsFrom, type Habit, type GoalRow } from './origins.ts'
-import { readLives, review, summary, type LifeEntry, type Life } from './lives.ts'
+import { readLives, review, summary, withoutBrain, type LifeEntry, type Life } from './lives.ts'
 import { readPasswordHash, readSetup, writePasswordHash, writeSetup, type SetupState } from './setup.ts'
 import { spawn } from 'node:child_process'
 import { societyRoutes, type CreatureKey } from './web-society.ts'
@@ -821,6 +821,7 @@ function makeSite(o: SiteOptions) {
     return readLives(o.keeperData).reverse().flatMap((l) => {
       const cached = lifeCache.get(l.lifeId)
       if (cached && l.diedAt !== null) return [cached]
+      if (l.lost) return [withoutBrain(l)]
       const b = brainOf(l)
       if (!b || !existsSync(b)) return []
       try {
@@ -1420,6 +1421,7 @@ function makeSite(o: SiteOptions) {
         const id = Number(lr[1])
         if (lr[2] === 'download') return download(res, id)
         const l = lifeById(id)
+        if (l?.lost) return json(res, 200, { life: withoutBrain(l) })
         const b = l ? brainOf(l) : null
         if (!l || !b || !existsSync(b)) return json(res, 404, { error: 'no such life' })
         return json(res, 200, review(b, l, now(), join(b, '..', 'journal')))

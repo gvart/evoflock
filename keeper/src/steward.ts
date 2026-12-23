@@ -87,6 +87,17 @@ export function makeSteward(o: StewardOptions) {
     return { id: creature, rest }
   }
 
+  // one creature's commands that open its brain or begin or end its life come one after the other; everything else, and
+  // every other creature, goes on meanwhile
+  const IN_TURN = new Set<unknown>(['backup', 'restore', 'creature-new', 'creature-end', 'life-check'])
+  const turns = new Map<number, Promise<unknown>>()
+  function run(id: number, cmd: Record<string, unknown>, env: HelperEnv): Promise<Result> {
+    if (!IN_TURN.has(cmd?.do)) return handle(cmd, env)
+    const r = (turns.get(id) ?? Promise.resolve()).then(() => handle(cmd, env))
+    turns.set(id, r)
+    return r
+  }
+
   const ids = () => [1, ...readRegistry(o.roots.keeperData).map((c) => c.id)]
   const mindFor = (id: number) => { const env = envFor(id); return env?.mind ? { env, mind: mindHost(env, env.owner ?? resolveOwner(env.dataDir))! } : null }
 
@@ -287,17 +298,17 @@ export function makeSteward(o: StewardOptions) {
           created = addCreature(o.roots.keeperData, o.clock()).id
           o.host.prepare(created)
         } catch (err) { return failed('a birth', err) }
-        const r = handle(n, envFor(created)!)
+        const r = await run(created, n, envFor(created)!)
         // refused before anything began: it was never born
         if (!r.ok) removeCreature(o.roots.keeperData, created)
         return r.ok ? { ...r, creatureId: created } : r
       }
-      if (id === 1) return runtime === 'container' ? { ok: false, error: 'creature 1 lives bare' } : handle(n, await asked(n.model, n.limit, o.one))
+      if (id === 1) return runtime === 'container' ? { ok: false, error: 'creature 1 lives bare' } : run(1, n, await asked(n.model, n.limit, o.one))
       // a new life where a container creature lived before
       if (runtime === 'bare') return { ok: false, error: `creature ${id} lives in a container` }
       const env = envFor(id)
       if (!env) return { ok: false, error: 'no such creature' }
-      const r = handle(n, await asked(n.model, n.limit, env))
+      const r = await run(id, n, await asked(n.model, n.limit, env))
       return r.ok ? { ...r, creatureId: id } : r
     }
     let env = envFor(id)
@@ -309,7 +320,7 @@ export function makeSteward(o: StewardOptions) {
       if (why) throw new Refused(409, why)
     } catch (err) { return failed('wake-now', err) }
     const what = typeof rest?.do === 'string' ? rest.do : ''
-    return what.startsWith('claude-') ? handleClaude(rest, env) : handle(rest, env)
+    return what.startsWith('claude-') ? handleClaude(rest, env) : run(id, rest, env)
   }
 
   /** Reads the prices of the saved models again: OpenRouter's, which change any day, and with `installed` also those that
@@ -372,27 +383,27 @@ export function makeSteward(o: StewardOptions) {
     },
     /** The daily backup of every creature; with `age`, only of those whose newest one is older. Without a brain there is
      *  nothing to save: worth a word only if somebody lives there. */
-    backupAll(age = 0): void {
-      for (const id of ids()) {
+    async backupAll(age = 0): Promise<void> {
+      await Promise.all(ids().map(async (id) => {
         const h = envFor(id)!
         if (!existsSync(join(h.dataDir, 'brain.db'))) {
           if (inhabited(h) !== false) console.error(`creature ${id} has no brain: nothing to back up`)
-          continue
+          return
         }
         if (age > 0) {
           const newest = listBackups(h.backupDir).at(-1)
-          try { if (newest && h.clock() - statSync(join(h.backupDir, newest)).mtimeMs <= age) continue } catch { /* treat as missing */ }
+          try { if (newest && h.clock() - statSync(join(h.backupDir, newest)).mtimeMs <= age) return } catch { /* treat as missing */ }
         }
-        const r = handle({ do: 'backup' }, h)
+        const r = await run(id, { do: 'backup' }, h)
         if (!r.ok) console.error(`backup of creature ${id} failed:`, r.error)
-      }
+      }))
     },
     /** each creature's end, checked: what came of it, for every creature */
-    lifeCheckAll(): { creature: number; ok: boolean; note?: string; error?: string }[] {
-      return [1, ...readRegistry(o.roots.keeperData).map((c) => c.id)].map((id) => {
-        const r = handle({ do: 'life-check' }, envFor(id)!)
+    lifeCheckAll(): Promise<{ creature: number; ok: boolean; note?: string; error?: string }[]> {
+      return Promise.all(ids().map(async (id) => {
+        const r = await run(id, { do: 'life-check' }, envFor(id)!)
         return { creature: id, ok: r.ok, ...(r.note ? { note: r.note } : {}), ...(r.error ? { error: r.error } : {}) }
-      })
+      }))
     },
   }
 }

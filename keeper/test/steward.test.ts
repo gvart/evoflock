@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, w
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { containerWorld } from './fixtures/container.ts'
+import { badBrain, pauser } from './fixtures/brain.ts'
 import { lifeWorld, T } from './fixtures/life.ts'
 import { MAX_CREATURES, pathsOf, readRegistry, writeRegistry } from '../src/creatures.ts'
 import { makeSteward } from '../src/steward.ts'
@@ -78,7 +79,7 @@ test('life checks run for every creature', async () => {
   await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: 1, mode: 'with' })
   await helper.lastBirth
   w.now.t = T + 2 * 86_400_000
-  const notes = w.s.lifeCheckAll()
+  const notes = await w.s.lifeCheckAll()
   assert.deepEqual(notes.map((n) => n.creature), [1, 2])
   assert.equal(notes[1]!.note, 'died')
 })
@@ -128,15 +129,15 @@ test('at a start, only a creature whose newest backup is a day old gets one, who
   const db = new DatabaseSync(join(p.data, 'brain.db')); db.exec('CREATE TABLE state (key TEXT)'); db.close()
   const all = () => readdirSync(join(p.keeper, 'backups')).filter((f) => f.startsWith('brain-'))
   // nobody lives in creature 1's place, as in a container: it has no backup, and that says nothing about creature 2
-  w.s.backupAll(DAY)
+  await w.s.backupAll(DAY)
   assert.equal(all().length, 1)
   const made = (ago: number) => utimesSync(join(p.keeper, 'backups', all()[0]!), new Date(w.now.t - ago), new Date(w.now.t - ago))
   w.now.t += 60_000
   made(DAY - 60_000)
-  w.s.backupAll(DAY)
+  await w.s.backupAll(DAY)
   assert.equal(all().length, 1)
   made(DAY + 60_000)
-  w.s.backupAll(DAY)
+  await w.s.backupAll(DAY)
   assert.equal(all().length, 2)
 })
 
@@ -145,27 +146,48 @@ test('the daily backup: every creature with a brain; one nobody was born as is p
   const said: string[] = []
   const log = mock.method(console, 'error', (...a: unknown[]) => { said.push(a.join(' ')) })
   try {
-    w.s.backupAll()
+    await w.s.backupAll()
     assert.deepEqual(said, [])
     await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with' })
     await helper.lastBirth
-    w.s.backupAll()
+    await w.s.backupAll()
     assert.deepEqual(said, ['creature 2 has no brain: nothing to back up'])
     // who lives there is the keeper's to know: the creature can write its own life.json
     rmSync(join(pathsOf(w.roots, 2).data, 'life.json'))
-    w.s.backupAll()
+    await w.s.backupAll()
     assert.equal(said.length, 2)
     said.length = 1
     const db = new DatabaseSync(join(pathsOf(w.roots, 2).data, 'brain.db'))
     db.exec('CREATE TABLE state (key TEXT)'); db.close()
-    w.s.backupAll()
+    await w.s.backupAll()
     assert.equal(said.length, 1)
     assert.equal(readdirSync(join(pathsOf(w.roots, 2).keeper, 'backups')).filter((f) => f.startsWith('brain-')).length, 1)
     // a brain that is there and cannot be saved is still a failure
     rmSync(join(pathsOf(w.roots, 2).data, 'brain.db')); writeFileSync(join(pathsOf(w.roots, 2).data, 'brain.db'), 'not a brain')
-    w.s.backupAll()
+    await w.s.backupAll()
     assert.match(said.at(-1)!, /^backup of creature 2 failed: /)
   } finally { log.mock.restore() }
   // asked for by hand, it still says why there is none
   assert.equal((await w.s.handle({ do: 'backup' })).ok, false)
 })
+
+test('a creature whose brain does not answer holds up only itself: a backup of it waits, and everyone else is served', () => quietly(async (said) => {
+  const w = world()
+  await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with' })
+  await helper.lastBirth
+  const p = pathsOf(w.roots, 2)
+  badBrain(p.data, 'a brain'); badBrain(w.one.dataDir, 'a brain')
+  const done = pauser('copy', join(p.data, 'brain.db'))
+  try {
+    let over = false
+    const slow = w.s.handle({ do: 'backup', creature: 2 }).then((r) => { over = true; return r })
+    const after = w.s.handle({ do: 'life-check', creature: 2 })
+    assert.deepEqual(await w.s.handle({ do: 'backup' }), { ok: true })
+    assert.deepEqual(await w.s.handle({ do: 'pause', creature: 2 }), { ok: true }, 'it can be paused meanwhile')
+    assert.equal(over, false)
+    assert.deepEqual(await slow, { ok: false, error: 'its brain did not answer in time' })
+    assert.deepEqual(await after, { ok: true, note: 'alive' }, 'in its turn')
+    assert.deepEqual(readdirSync(join(p.keeper, 'backups')), [])
+  } finally { done() }
+  assert.equal(said.length, 0, said.join())
+}))

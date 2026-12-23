@@ -19,7 +19,7 @@ test('a full life: set up, woken for one day, told its last wake, dies, is archi
   const { e, now, calls } = lifeWorld({ setupDone: false })
   const env: HelperEnv = { dataDir: e.dataDir, backupDir: e.backupDir, creatureHome: e.creatureHome, service: () => {}, isEnabled: () => true, clock: () => now.t, owner: e.owner, life: { keeperData: e.keeperData, livesDir: e.livesDir, ops: e.ops } }
   const log = new EventLog(join(e.keeperData, 'events.db'))
-  const web = await startWeb({ port: 0, host: '127.0.0.1', passwordHash: hashPassword('pw'), log, brainPath: join(e.dataDir, 'brain.db'), shotsDir: join(e.keeperData, 'shots'), clock: () => now.t, keeperData: e.keeperData, creatureData: e.dataDir, send: async (c) => handle(c, env) })
+  const web = await startWeb({ port: 0, host: '127.0.0.1', passwordHash: hashPassword('pw'), log, brainPath: join(e.dataDir, 'brain.db'), shotsDir: join(e.keeperData, 'shots'), clock: () => now.t, keeperData: e.keeperData, creatureData: e.dataDir, send: async (c) => await handle(c, env) })
   const base = `http://127.0.0.1:${web.port}`
   const call = async (method: string, path: string, body?: unknown, cookie = '') =>
     fetch(base + path, { method, headers: { 'content-type': 'application/json', cookie, connection: 'close' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
@@ -77,7 +77,7 @@ test('a full life: set up, woken for one day, told its last wake, dies, is archi
 
     // 4. its death: the helper's minute check archives it
     tick(MIN)
-    assert.deepEqual(handle({ do: 'life-check' }, env), { ok: true, note: 'died' })
+    assert.deepEqual(await handle({ do: 'life-check' }, env), { ok: true, note: 'died' })
     assert.ok(calls.includes('disable'))
     const archive = join(e.livesDir, '1-moss')
     assert.ok(existsSync(join(archive, 'brain.db')) && existsSync(join(archive, 'journal')))

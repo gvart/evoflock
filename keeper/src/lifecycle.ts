@@ -1,6 +1,6 @@
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import { brainState, chosenName, closeBrain } from './brain-as.ts'
 import { readAs, readPlain, writeAs, type Owner } from './creature-fs.ts'
 import { parseAccounts } from './accounts.ts'
 import { readLives, someoneLives, type LifeEntry } from './lives.ts'
@@ -83,15 +83,6 @@ function readEndedIn(e: LifeEnv, l: LifeEntry): { at: number; lastWords: string 
   return null
 }
 
-/** The name it chose, from its brain. */
-export function chosenName(brain: string): string | null {
-  if (!existsSync(brain)) return null
-  try {
-    const db = new DatabaseSync(brain, { readOnly: true })
-    try { return (db.prepare("SELECT value FROM state WHERE key = 'name'").get() as { value: string } | undefined)?.value ?? null } finally { db.close() }
-  } catch { return null }
-}
-
 export function checkNewLife(v: Record<string, unknown>): NewLife {
   const extra = Object.keys(v).filter((k) => !['do', 'lifespanDays', 'mode', 'firstMessage', 'lastNoteFrom', 'model', 'limit'].includes(k))
   if (extra.length) throw new Invalid(`unexpected fields: ${extra.join(', ')}`)
@@ -111,12 +102,12 @@ export function checkNewLife(v: Record<string, unknown>): NewLife {
 }
 
 /** Checks a birth may start, archiving a life that has ended first. Returns the new life's id. */
-export function startBirth(e: LifeEnv, n: NewLife): number {
+export async function startBirth(e: LifeEnv, n: NewLife): Promise<number> {
   if (!readSetup(e.setupData ?? e.keeperData).setupDone) throw new Invalid('finish setting up first')
   if (readBirth(e.keeperData)?.state === 'preparing') throw new Invalid('a creature is already being woken')
   const life = currentLife(e)
   if (life) {
-    if (checkDeath(e) !== 'died') throw new Invalid('a creature is alive; only one lives here at a time')
+    if (await checkDeath(e) !== 'died') throw new Invalid('a creature is alive; only one lives here at a time')
   } else if (existsSync(join(e.dataDir, 'brain.db'))) {
     throw new Invalid('a creature lives here that is not registered as a life; nothing was changed')
   }
@@ -195,7 +186,7 @@ function loseMind(e: LifeEnv): void {
   try { e.mind?.died() } catch (err) { console.error('its model could not be taken away:', (err as Error).message) }
 }
 
-function move(from: string, to: string): void {
+export function move(from: string, to: string): void {
   try { lstatSync(from) } catch { return }
   if (existsSync(to)) rmSync(to, { recursive: true, force: true }) // only an earlier copy of the same thing
   try { renameSync(from, to) } catch (err) {
@@ -222,7 +213,7 @@ const slug = (s: string | null) => (s ?? 'unnamed').toLowerCase().replace(/[^a-z
 
 /** When its end has come and its last wake is over (or was not had in time): stop it for good and
  *  move everything it was into a read-only archive. Nothing is deleted. */
-export function checkDeath(e: LifeEnv): 'died' | 'alive' | 'none' {
+export async function checkDeath(e: LifeEnv): Promise<'died' | 'alive' | 'none'> {
   // its end is the one kept in lives.json, which the creature cannot change; life.json is its copy
   const lives = readLives(e.keeperData)
   const life = lives.find((l) => l.diedAt === null)
@@ -235,33 +226,48 @@ export function checkDeath(e: LifeEnv): 'died' | 'alive' | 'none' {
   e.ops.stop()
   e.ops.disable()
   const brain = join(e.dataDir, 'brain.db')
-  const name = chosenName(brain) ?? life.name
-  // one file, so the archive reads without a write-ahead log beside it
-  if (existsSync(brain)) { const db = new DatabaseSync(brain); try { db.exec('PRAGMA journal_mode = DELETE') } finally { db.close() } }
+  const name = await chosenName(e.owner, e.dataDir) ?? life.name
   // a death cut short is finished by the next check: every step can run again
   const earlier = existsSync(e.livesDir) ? readdirSync(e.livesDir).find((d) => d.startsWith(`${life.lifeId}-`)) : undefined
   const dest = join(e.livesDir, earlier ?? `${life.lifeId}-${slug(name)}`)
   if (earlier) writable(dest)
   mkdirSync(join(dest, 'backups'), { recursive: true })
-  for (const f of ['brain.db', 'brain.db-wal', 'brain.db-shm', 'journal', 'ended.json', 'life.json']) move(join(e.dataDir, f), join(dest, f))
+  const lost = await keepBrain(e, brain, dest)
+  for (const f of ['journal', 'ended.json', 'life.json']) move(join(e.dataDir, f), join(dest, f))
   for (const f of existsSync(e.backupDir) ? readdirSync(e.backupDir) : []) if (/^(brain|before-restore)-.*\.db$/.test(f)) move(join(e.backupDir, f), join(dest, 'backups', f))
   move(join(e.creatureHome, 'home'), join(dest, 'home'))
   move(join(e.creatureHome, 'face'), join(dest, 'face'))
   move(join(e.creatureHome, 'engine'), join(dest, 'engine'))
   if (!existsSync(join(e.creatureHome, 'home'))) e.ops.creatureDir(join(e.creatureHome, 'home'))
   const entry: LifeEntry = {
-    lifeId: life.lifeId, name: name ?? chosenName(join(dest, 'brain.db')), bornAt: life.bornAt, lifespanDays: life.lifespanDays, diesAt: life.diesAt, mode: life.mode,
-    diedAt: end?.at ?? now, lastWords: end?.lastWords ?? null, archivePath: dest, ...(byHand ? { endReason: ENDED_BY_YOU } : {}),
+    lifeId: life.lifeId, name, bornAt: life.bornAt, lifespanDays: life.lifespanDays, diesAt: life.diesAt, mode: life.mode,
+    diedAt: end?.at ?? now, lastWords: end?.lastWords ?? null, archivePath: dest, ...(byHand ? { endReason: ENDED_BY_YOU } : {}), ...(lost ? { lost } : {}),
   }
   rmSync(join(dest, 'life-entry.json'), { force: true })
   writeFileSync(join(dest, 'life-entry.json'), JSON.stringify(entry, null, 2) + '\n')
   readOnly(dest)
   e.ops.lockDown(dest)
   loseMind(e)
-  writeLives(e, [...lives.filter((l) => l.lifeId !== life.lifeId), entry].sort((a, b) => a.lifeId - b.lifeId))
+  writeLives(e, [...readLives(e.keeperData).filter((l) => l.lifeId !== life.lifeId), entry].sort((a, b) => a.lifeId - b.lifeId))
   rmSync(endingFile(e), { force: true })
   return 'died'
 }
+
+/** Moves its brain into the archive, as one file that Lives can read. One that does not answer goes there under another
+ *  name, so nobody opens it later, and an end waits for neither. Returns what is to be said of that. */
+async function keepBrain(e: LifeEnv, brain: string, dest: string): Promise<string | null> {
+  let as = 'brain.db'
+  try { if (brainState(brain) === 'file') await closeBrain(e.owner, brain) } catch (err) {
+    console.error('a brain could not be read at the end of a life:', (err as Error).message)
+    as = UNREAD
+  }
+  for (const x of ['', '-wal', '-shm']) move(brain + x, join(dest, as + x))
+  // it may have been moved by a check that was cut short
+  if (existsSync(join(dest, 'brain.db'))) return null
+  return isThere(join(dest, UNREAD)) ? `Its memories could not be read when it ended. They are kept as they were, in ${UNREAD}.` : 'It had no memories to keep when it ended.'
+}
+const UNREAD = 'brain-unread.db'
+const isThere = (p: string) => lstatSync(p, { throwIfNoEntry: false }) !== undefined
 
 const ENDED_BY_YOU = 'ended by you'
 const endingFile = (e: LifeEnv) => join(e.keeperData, 'ending.json')
@@ -274,15 +280,16 @@ function readEnding(e: LifeEnv, lifeId: number): { at: number } | null {
 
 /** Ends the living creature's life now, with no last wake, once its name is given back: the same archive as a
  *  natural death. The intent is kept first, so an end cut short is finished by the next life check. */
-export function endNow(e: LifeEnv, confirmName: unknown): number {
+export async function endNow(e: LifeEnv, confirmName: unknown): Promise<number> {
   if (readBirth(e.keeperData)?.state === 'preparing') throw new Invalid('a birth is running')
   const life = readLives(e.keeperData).find((l) => l.diedAt === null)
-  if (!life || !currentLife(e)) throw new Invalid('nobody lives here')
-  const name = chosenName(join(e.dataDir, 'brain.db')) ?? life.name
+  // life.json is not asked: the creature can delete it
+  if (!life) throw new Invalid('nobody lives here')
+  const name = await chosenName(e.owner, e.dataDir) ?? life.name
   const expected = name ?? `life ${life.lifeId}`
   if (typeof confirmName !== 'string' || confirmName.trim() !== expected) throw new Invalid(name ? 'type its name exactly to end its life' : `type "life ${life.lifeId}" to end its life`)
   if (!readEnding(e, life.lifeId)) writeFileSync(endingFile(e), JSON.stringify({ lifeId: life.lifeId, at: e.clock() }))
-  checkDeath(e)
+  await checkDeath(e)
   return life.lifeId
 }
 

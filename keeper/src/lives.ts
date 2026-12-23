@@ -8,6 +8,8 @@ export type LifeEntry = {
   mode: 'alone' | 'with'; diedAt: number | null; lastWords: string | null; archivePath: string | null
   /** set when its life did not end on its own: 'ended by you' */
   endReason?: string
+  /** what of it could not be kept, in words for the page */
+  lost?: string
 }
 export type Life = Omit<LifeEntry, 'endReason'> & {
   endReason: string | null
@@ -39,7 +41,7 @@ export function readLives(keeperData: string): LifeEntry[] {
     return [{
       lifeId: o.lifeId, name: strOrNull(o.name), bornAt: o.bornAt, lifespanDays: numOrNull(o.lifespanDays), diesAt: numOrNull(o.diesAt),
       mode: o.mode, diedAt: numOrNull(o.diedAt), lastWords: strOrNull(o.lastWords), archivePath: strOrNull(o.archivePath),
-      ...(typeof o.endReason === 'string' ? { endReason: o.endReason } : {}),
+      ...(typeof o.endReason === 'string' ? { endReason: o.endReason } : {}), ...(typeof o.lost === 'string' ? { lost: o.lost } : {}),
     }]
   })
 }
@@ -92,6 +94,12 @@ export function summary(brain: string, e: LifeEntry, now: number): Life {
     }
   } finally { db.close() }
 }
+
+/** A life that has ended and whose memories could not be kept: all that its record says. */
+export const withoutBrain = (e: LifeEntry): Life => ({
+  ...e, endReason: e.endReason ?? null, toldDays: e.lifespanDays, alive: false, lastMood: null, wakesPerDay: 0, projectsStarted: 0, projectsFinished: 0,
+  lifespanMentions: 0, beliefsRevised: 0, leads: null,
+})
 
 /** Files it wrote or edited, from the tool calls in its journal folder. */
 function filesTouched(journalDir: string): number {
