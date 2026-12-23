@@ -95,6 +95,20 @@ test('no usage, a broken stream, a 500, an error inside a 200: the whole reserve
   assert.equal(w.day(), before, 'nothing was sent')
 })
 
+test('a server that took the call and says nothing may have done the work: the reserve counts', async (t) => {
+  const w = await tillWorld(t, [])
+  let bytes = 0
+  const s = createServer((req, res) => {
+    if (req.method === 'HEAD') return res.end()
+    req.on('data', (c: Buffer) => { bytes += c.length }).on('end', () => res.destroy())
+  })
+  await once(s.listen(0, '127.0.0.1'), 'listening')
+  t.after(() => { s.closeAllConnections(); s.close() })
+  w.save({}, { provider: 'local', baseUrl: `http://127.0.0.1:${(s.address() as AddressInfo).port}/v1` })
+  assert.equal((await w.call()).status, 502)
+  assert.deepEqual([w.openNow(), w.day()], [0, whole(bytes)])
+})
+
 test('the provider\'s own cost counts, the maker\'s when it is higher; another server cannot say that it was free', async (t) => {
   const w = await tillWorld(t, [hi(usage(1000, 100, { cost: 0.0123 })), hi(usage(1000, 100, { cost: 0.01, cost_details: { upstream_inference_cost: 0.02 } })), hi(usage(1000, 100, { cost: '' }))])
   await w.call()
@@ -103,6 +117,10 @@ test('the provider\'s own cost counts, the maker\'s when it is higher; another s
   assert.equal(w.day(), 32_300_000)
   await w.call()
   assert.equal(w.day(), 32_300_000 + paid(1000, 100), 'what is no number is no cost')
+  const half = await tillWorld(t, [{ ...hi(), end: 'error' }, hi({ cost: 0 })])
+  await half.call()
+  await half.call()
+  assert.equal(half.day(), half.calls().reduce((n, c) => n + whole(c.bytes), 0), 'a cost without the count it is for is not believed')
   const free = await tillWorld(t, [])
   const other = await startFakeProvider('chat', [hi(usage(1000, 100, { cost: 0 }))])
   t.after(() => other.close())
@@ -198,12 +216,12 @@ test('a provider that bills 700 tokens more than the text it was sent stays insi
 })
 
 test('a cost above its reserve is counted, logged without any text, and turns the bound back to bytes', async (t) => {
-  const w = await tillWorld(t, [hi(usage(100, 10)), (r) => hi(usage(200_000, 100)), { ...hi(), hangMs: 100 }])
+  const w = await tillWorld(t, [hi(usage(100, 10)), (r) => hi(usage(100, 30_000)), { ...hi(), hangMs: 100 }])
   const messages = [{ role: 'user', content: 'SENTINEL '.repeat(3000) }]
   await w.call({ messages })
   await w.call({ messages: [...messages, ...messages] })
-  assert.equal(w.day(), paid(100, 10) + paid(200_000, 100))
-  assert.deepEqual(w.lines.filter((l) => l.includes('set aside')), [`m1: a call cost $${usd(paid(200_000, 100))}, more than was set aside for it`])
+  assert.equal(w.day(), paid(100, 10) + paid(100, 30_000))
+  assert.deepEqual(w.lines.filter((l) => l.includes('set aside')), [`m1: a call cost $${usd(paid(100, 30_000))}, more than was set aside for it`])
   const c = w.call({ messages: [...messages, ...messages, ...messages] })
   await until(() => w.calls().length === 3)
   assert.equal(w.openNow(), whole(w.calls()[2]!.bytes))

@@ -347,8 +347,8 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
             try {
               const { used, cost: said } = meter.end()
               // only this provider's own word is its bill; a finite number, or the meter gives none
-              const how = paid.m.provider === 'openrouter' && said !== null ? Math.ceil(said * 1e9) : used ? cost(paid.ticket.price, used) : 'kept'
-              end(how, used ? { prompt: used.prompt, output: used.output } : undefined)
+              if (!used) return end('kept')
+              end(paid.m.provider === 'openrouter' && said !== null ? Math.ceil(said * 1e9) : cost(paid.ticket.price, used), { prompt: used.prompt, output: used.output })
             } catch { end('kept') }
           }
           // before it is passed on: whoever has the whole answer finds it counted
