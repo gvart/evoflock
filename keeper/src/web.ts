@@ -29,8 +29,12 @@ import { habitsFrom, projectsFrom, type Habit, type GoalRow } from './origins.ts
 import { readLives, review, summary, type LifeEntry, type Life } from './lives.ts'
 import { readPasswordHash, readSetup, writePasswordHash, writeSetup, type SetupState } from './setup.ts'
 import { spawn } from 'node:child_process'
+import { readFile } from 'node:fs/promises'
 import { societyRoutes, type CreatureKey } from './web-society.ts'
 import type { Reads } from './reads.ts'
+import { CANVAS_DIR, readCanvas } from './canvas.ts'
+import { canvasPath, LiveCanvases, plainHost } from './canvas-serve.ts'
+import { CANVAS_COPIES } from './lifecycle.ts'
 import { checkProject, checkRel, contentType, isText, projectOf } from './home-files.ts'
 
 export type WebOptions = {
@@ -180,7 +184,7 @@ const FILES: Record<string, [string, string]> = {
   '/index.html': ['index.html', 'text/html; charset=utf-8'],
   '/tokens.css': ['tokens.css', 'text/css; charset=utf-8'],
   '/app.css': ['app.css', 'text/css; charset=utf-8'],
-  ...Object.fromEntries(['app', 'util', 'dial', 'story', 'mind', 'talk', 'saiddid', 'settings', 'graph', 'life', 'claude', 'thread', 'timeline', 'society', 'board', 'hosts', 'unread', 'projects', 'models', 'money']
+  ...Object.fromEntries(['app', 'util', 'dial', 'story', 'mind', 'talk', 'saiddid', 'settings', 'graph', 'life', 'claude', 'thread', 'timeline', 'society', 'board', 'hosts', 'unread', 'projects', 'models', 'money', 'canvas']
     .map((m): [string, [string, string]] => [`/${m}.js`, [`${m}.js`, 'text/javascript; charset=utf-8']])),
 }
 
@@ -740,6 +744,7 @@ function makeSite(o: SiteOptions) {
       timeZone,
       firstWakeAt: b?.firstWakeAt ?? null,
       shot: shot ? { at: shot.at } : null,
+      canvas: canvasNow(),
       alerts: alerts.map(withLevel),
       // without keeper data there is no life cycle here: the fields are left out, and the page shows the one creature as before
       ...(o.keeperData ? { setupDone: setupState().setupDone, creature: creatureNow(), birth: birthNow() } : {}),
@@ -1349,7 +1354,9 @@ function makeSite(o: SiteOptions) {
     const path = url.pathname
     const method = req.method ?? 'GET'
     res.setHeader('x-content-type-options', 'nosniff')
-    res.setHeader('content-security-policy', "default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'")
+    // the only frames here are the canvases, each under an address of its own
+    const host = plainHost(req.headers.host)
+    res.setHeader('content-security-policy', "default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; frame-src " + (host ? `${host}/canvas/` : "'none'"))
 
     if (method === 'GET' && FILES[path]) {
       const [file, type] = FILES[path]
@@ -1397,6 +1404,16 @@ function makeSite(o: SiteOptions) {
       if (path === '/api/projects') return json(res, 200, { projects: await projectsView() })
       if (path === '/api/projects/tree') return projectTree(res, url.searchParams)
       if (path === '/api/projects/file') return projectFile(res, url.searchParams)
+      if (path === '/api/canvas') return json(res, 200, canvasView())
+      if (path === '/api/canvas/picture') return canvasPicture(res, url.searchParams.get('version'))
+      // for the observatory that shows this host's creatures: it gives the files out itself
+      if (path === '/api/canvas/file' && o.trusted) {
+        const rel = canvasPath(encodeURI(url.searchParams.get('path') ?? ''))
+        const data = rel === null ? null : await canvasFile(url.searchParams.get('version') ?? '', rel)
+        if (!data) return json(res, 404, { error: 'no such file' })
+        res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': String(data.length), 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; sandbox", 'content-disposition': 'attachment' })
+        return res.end(data)
+      }
       if (path === '/api/now') {
         let unread: unknown
         try { unread = o.boards?.unread() } catch (err) { console.error('web: unread', err) }
@@ -1727,6 +1744,34 @@ function makeSite(o: SiteOptions) {
     return res.end(data)
   }
 
+  // ---- its canvas: the copies the helper keeps. An ended life's went with it into the archive
+  function canvasDir(): string | null {
+    if (!o.keeperData) return null
+    const last = readLives(o.keeperData).at(-1)
+    return last?.diedAt ? last.archivePath && join(last.archivePath, CANVAS_COPIES) : join(o.keeperData, CANVAS_DIR)
+  }
+  function canvasView() {
+    const dir = canvasDir()
+    const i = dir ? readCanvas(dir) : null
+    return { versions: [...(i?.versions ?? [])].reverse(), none: i?.none === true, noBrowser: i?.noBrowser === true }
+  }
+  /** The newest one with a picture, for Now. */
+  function canvasNow() {
+    const v = canvasView().versions.find((x) => x.picture)
+    return v ? { id: v.id, at: v.at } : null
+  }
+  async function canvasFile(version: string, rel: string): Promise<Buffer | null> {
+    const dir = canvasDir()
+    if (!dir || !/^\d{1,16}$/.test(version)) return null
+    try { return await readFile(join(dir, version, rel)) } catch { return null }
+  }
+  async function canvasPicture(res: ServerResponse, version: string | null) {
+    const data = await canvasFile(version ?? '', `../${version}.png`)
+    if (!data) return json(res, 404, { error: 'no such picture' })
+    res.writeHead(200, { 'content-type': 'image/png', 'content-length': String(data.length), 'cache-control': 'private, max-age=31536000, immutable' })
+    return res.end(data)
+  }
+
   /** Talk: messages from it the owner has not read, counted per life so a new life starts fresh. */
   const talkKey = (id: number) => `${id}@${creatureNow()?.lifeId ?? 0}`
   function talkUnread(r: Reads, id: number): number {
@@ -1740,12 +1785,13 @@ function makeSite(o: SiteOptions) {
     if (last !== null) r.markTalk(talkKey(id), last)
   }
 
-  return { route, listing, short, wildness, streams, authed, talkUnread, markTalk }
+  return { route, listing, short, wildness, streams, authed, talkUnread, markTalk, canvasFile }
 }
 type Site = ReturnType<typeof makeSite>
 
 const SCOPED = /^\/api\/c\/(\d{1,4})(\/[^?]*)?(\?.*)?$/
 const REMOTE = /^\/api\/c\/(h\d{1,6})(?::|%3[aA])(\d{1,4})(\/[^?]*)?(\?.*)?$/
+const LIVE = /^\/api\/(?:c\/(?:(h\d{1,6})(?::|%3[aA]))?(\d{1,4})\/)?canvas\/live$/
 const PROXY_MAX = 1_000_000
 const ELSEWHERE = 'that is not possible yet for a creature on another machine'
 
@@ -1857,6 +1903,28 @@ export function startWeb(o: WebOptions): Promise<Web> {
     req.on('close', () => up.stream.destroy())
   }
 
+  const live = new LiveCanvases(o.clock ?? systemNow)
+  /** An address to run one version at, for this login and a short time. */
+  async function runLive(req: IncomingMessage, res: ServerResponse, host: string | undefined, id: number) {
+    const say = (status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
+    const origin = req.headers.origin ?? ''
+    // from the page itself: its own word for where it is, which is what the frame's address is made of
+    if (!/^https?:\/\/[\w.:-]+$/.test(origin) || new URL(origin).host !== req.headers.host || !plainHost(req.headers.host)) return say(403, { ok: false, error: 'cross-origin request refused' })
+    if (!root.authed(req)) return say(401, { error: 'login required' })
+    const version = new URL(req.url!, 'http://keeper').searchParams.get('version') ?? ''
+    if (!/^\d{1,16}$/.test(version)) return say(404, { ok: false, error: 'no such canvas' })
+    const read = async (rel: string): Promise<Buffer | null> => {
+      if (host === undefined) return await siteOf(id)?.canvasFile(version, rel) ?? null
+      try {
+        const r = await fed!.fed.request(host, 'GET', `/api/c/${id}/canvas/file?version=${version}&path=${encodeURIComponent(rel)}`, {})
+        const data = await r.body()
+        return r.status === 200 ? data : null
+      } catch { return null }
+    }
+    if ((host !== undefined && !fed?.hosts.byId(host)) || !await read('index.html')) return say(404, { ok: false, error: 'no such canvas' })
+    return say(200, { ok: true, url: live.give(origin, version, read) })
+  }
+
   const handler = (req: IncomingMessage, res: ServerResponse) => {
     if (mtls) {
       const peer = (req.socket as TLSSocket).getPeerCertificate?.(true)
@@ -1871,6 +1939,10 @@ export function startWeb(o: WebOptions): Promise<Web> {
         return void res.end('{"ok":true}')
       }
     }
+    const oops = (err: unknown) => { console.error('web: canvas', err); if (!res.headersSent) res.writeHead(500); res.end() }
+    if (!mtls && /^\/canvas(\/|$)/.test(req.url ?? '')) return void live.answer(req, res).catch(oops)
+    const lm = !mtls && req.method === 'POST' ? LIVE.exec((req.url ?? '').split('?')[0]!) : null
+    if (lm) return void runLive(req, res, lm[1], Number(lm[2] ?? 1)).catch(oops)
     const rm = fed ? REMOTE.exec(req.url ?? '') : null
     if (rm) return void proxy(req, res, rm).catch((err) => { console.error('web: proxy', err); if (!res.headersSent) { res.writeHead(502); res.end() } else res.end() })
     const m = SCOPED.exec(req.url ?? '')

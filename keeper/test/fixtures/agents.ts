@@ -23,6 +23,8 @@ export async function agent(hosts: Hosts, name: string) {
     if (req.url === '/api/c/2/dropped') { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write('data: 1\n\n'); setTimeout(() => res.socket?.destroy(), 50); return }
     if (req.url === '/api/c/2/now') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ name: 'Remote two', state: 'awake' })) }
     if (req.url === '/api/c/2/live') { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write('data: 1\n\n'); setTimeout(() => res.end('data: 2\n\n'), 50); return }
+    if (req.url === '/api/c/2/canvas/file?version=5&path=index.html') { res.writeHead(200, { 'content-type': 'application/octet-stream' }); return res.end('far away') }
+    if (req.url?.startsWith('/api/c/2/canvas/file')) { res.writeHead(404); return res.end() }
     let b = ''
     req.on('data', (c) => (b += c))
     // a birth, as the host's steward answers it: its own number for the new creature

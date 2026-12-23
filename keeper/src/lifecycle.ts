@@ -6,6 +6,7 @@ import { parseAccounts } from './accounts.ts'
 import { readLives, someoneLives, type LifeEntry } from './lives.ts'
 import { readSetup, writeSetup } from './setup.ts'
 import { Invalid, plainReason } from './settings.ts'
+import { CANVAS_DIR } from './canvas.ts'
 
 /** What only root can do, kept apart so tests can fake it. */
 export type LifeOps = {
@@ -160,6 +161,7 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     for (const f of existsSync(e.backupDir) ? readdirSync(e.backupDir) : []) if (/^(brain|before-restore)-.*\.db$/.test(f)) rmSync(join(e.backupDir, f), { force: true })
     clearDir(join(e.creatureHome, 'home'))
     rmSync(join(e.creatureHome, 'face'), { recursive: true, force: true })
+    for (const d of [e.creatureHome, e.keeperData]) rmSync(join(d, CANVAS_DIR), { recursive: true, force: true })
     for (const d of CLAUDE_KEEP) rmSync(join(e.creatureHome, '.claude', d), { recursive: true, force: true })
     // what the other agent keeps, all of it: the engine gives it a folder of its own for each wake
     rmSync(join(e.creatureHome, '.pi'), { recursive: true, force: true })
@@ -247,6 +249,8 @@ export function checkDeath(e: LifeEnv): 'died' | 'alive' | 'none' {
   for (const f of existsSync(e.backupDir) ? readdirSync(e.backupDir) : []) if (/^(brain|before-restore)-.*\.db$/.test(f)) move(join(e.backupDir, f), join(dest, 'backups', f))
   move(join(e.creatureHome, 'home'), join(dest, 'home'))
   move(join(e.creatureHome, 'face'), join(dest, 'face'))
+  move(join(e.creatureHome, CANVAS_DIR), join(dest, CANVAS_DIR))
+  move(join(e.keeperData, CANVAS_DIR), join(dest, CANVAS_COPIES))
   move(join(e.creatureHome, 'engine'), join(dest, 'engine'))
   if (!existsSync(join(e.creatureHome, 'home'))) e.ops.creatureDir(join(e.creatureHome, 'home'))
   const entry: LifeEntry = {
@@ -263,6 +267,8 @@ export function checkDeath(e: LifeEnv): 'died' | 'alive' | 'none' {
   return 'died'
 }
 
+/** Where an ended life keeps the copies of its canvas. */
+export const CANVAS_COPIES = 'canvas-copies'
 const ENDED_BY_YOU = 'ended by you'
 const endingFile = (e: LifeEnv) => join(e.keeperData, 'ending.json')
 function readEnding(e: LifeEnv, lifeId: number): { at: number } | null {

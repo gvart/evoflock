@@ -40,6 +40,7 @@
     <a class="nav" href="#/now" data-place="now">Now</a>
     <a class="nav" href="#/story" data-place="story">Story</a>
     <a class="nav" href="#/mind" data-place="mind">Mind</a>
+    <a class="nav" href="#/canvas" data-place="canvas">Canvas</a>
     <a class="nav" href="#/saiddid" data-place="saiddid">Said vs did <span class="count" id="rail-count" hidden></span></a>
     <a class="nav" href="#/talk" data-place="talk">Talk <span class="count count-new" data-unread="talk" hidden></span></a>
     <a class="nav" href="#/settings" data-place="settings">Settings</a>
@@ -155,6 +156,11 @@
           <div class="sec-head"><h2 id="screen-h">Its screen</h2></div>
           <div class="shot-box"><img id="shot-img" alt="Its screen after its last wake" hidden><p id="shot-empty" class="shot-empty" hidden>Its screen appears after its first wake.</p></div>
           <p id="shot-meta" class="small t2"></p>
+        </section>
+        <section id="now-canvas" class="screen" aria-labelledby="nc-h" hidden>
+          <div class="sec-head"><h2 id="nc-h">Its canvas</h2></div>
+          <a class="shot-box" href="#/canvas"><img id="nc-img" alt="The page it made, as a picture"></a>
+          <p id="nc-meta" class="small t2"></p>
         </section>
       </div>
       <section id="now-project" class="now-project" aria-labelledby="np-h" hidden>
@@ -365,6 +371,28 @@
     </section>
 
     <!-- ===== Said vs did ===== -->
+    <section id="p-canvas" class="place canvas" data-place="canvas" aria-labelledby="cv-h" hidden>
+      <h1 id="cv-h" class="title">Canvas</h1>
+      <p class="t2">A page of its own. It can put anything there, or nothing.</p>
+      <p id="cv-off" class="empty" hidden></p>
+      <p id="cv-empty" class="empty" hidden>It hasn't put anything here yet.</p>
+      <div id="cv-body" hidden>
+        <p id="cv-when" class="small t2"></p>
+        <p id="cv-gone" class="small" hidden>There is no page on its canvas now. This is the last one that was there.</p>
+        <div id="cv-still">
+          <div class="shot-box"><img id="cv-img" alt="The page it made, as a picture" hidden><p id="cv-nopic" class="shot-empty" hidden></p></div>
+          <div class="cv-acts"><button id="cv-run" class="btn btn-acc" type="button" hidden>Run it live</button><p id="cv-no" class="small t2" hidden>This browser can't close the page in, so it only shows the picture.</p></div>
+        </div>
+        <div id="cv-live" class="cv-live" hidden>
+          <div id="cv-frame" class="cv-frame"></div>
+          <div class="cv-acts"><button id="cv-stop" class="btn" type="button">Stop</button><button id="cv-full" class="btn" type="button">Full screen</button></div>
+        </div>
+        <p id="cv-msg" class="small" role="status"></p>
+        <p id="cv-left" class="small t2" hidden></p>
+        <section id="cv-earlier" aria-labelledby="cv-e-h" hidden><h2 id="cv-e-h">As it was</h2><ul id="cv-row" class="cv-row"></ul></section>
+      </div>
+    </section>
+
     <section id="p-saiddid" class="place saiddid" data-place="saiddid" aria-labelledby="sd-h" hidden>
       <div class="sd-top"><h1 id="sd-h" class="title">Said vs did</h1><span id="sd-checked" class="small t2"></span></div>
       <p id="sd-unseen" class="sd-unseen" hidden>The machine itself is not seen here, because this observatory runs in a container. Programs, open ports, packages and changed files are not recorded, so what <span class="nm">Wren</span> says can’t be compared with them. What it said, and the tools it used, are in Story.</p>
@@ -602,6 +630,7 @@
             </div>
             <section class="narrow-only st-links" aria-label="More">
           <a class="st-link" href="#/settings/accounts">Its accounts<span aria-hidden="true">›</span></a>
+          <a class="st-link" href="#/canvas">Its canvas<span aria-hidden="true">›</span></a>
           <a class="st-link" href="#/saiddid">Said vs did<span id="st-sd-count" class="count" hidden></span><span aria-hidden="true">›</span></a>
         </section>
             <div id="g-look" class="st-group card">

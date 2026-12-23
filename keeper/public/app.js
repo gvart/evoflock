@@ -13,6 +13,7 @@ import { moneyOf, usedUpWords } from './money.js'
 import { showStory, initStory, resetStory } from './story.js'
 import { showProject, showProjectCards } from './projects.js'
 import { showMind, initMind } from './mind.js'
+import { showCanvas, stopCanvas, renderCanvasNow, initCanvas } from './canvas.js'
 import { showTalk, initTalk, talkTick } from './talk.js'
 import { showSaidDid, initSaidDid } from './saiddid.js'
 import { showSettings, initSettings, settingsTick, settingsSlowTick, loadSettings, resetSettings } from './settings.js'
@@ -38,6 +39,7 @@ const DEFAULT_RUN = 60
 
 // ---- login
 function showLogin() {
+  stopCanvas()
   stopPolling()
   $('app').hidden = true
   $('login').hidden = false
@@ -56,12 +58,12 @@ $('login-form').addEventListener('submit', async (e) => {
 })
 
 // ---- router
-const PLACES = ['now', 'story', 'project', 'mind', 'talk', 'saiddid', 'settings', 'lives', 'review', 'nursery', 'setup', 'all', 'society']
+const PLACES = ['now', 'story', 'project', 'mind', 'canvas', 'talk', 'saiddid', 'settings', 'lives', 'review', 'nursery', 'setup', 'all', 'society']
 // with many creatures these belong to no one creature; every other place is the chosen creature's
 const GLOBAL = new Set(['lives', 'review', 'nursery', 'setup', 'all', 'society'])
-const TITLES = { project: 'Project', society: 'Society', all: 'All creatures', now: 'Observatory', story: 'Story', mind: 'Mind', talk: 'Talk', saiddid: 'Said vs did', settings: 'Settings', lives: 'Lives', review: 'Look back', nursery: 'Observatory', setup: 'Observatory · first run' }
+const TITLES = { project: 'Project', society: 'Society', all: 'All creatures', now: 'Observatory', story: 'Story', mind: 'Mind', canvas: 'Canvas', talk: 'Talk', saiddid: 'Said vs did', settings: 'Settings', lives: 'Lives', review: 'Look back', nursery: 'Observatory', setup: 'Observatory · first run' }
 // with nobody living, these show the nursery instead
-const NEEDS_CREATURE = new Set(['now', 'story', 'project', 'mind', 'talk', 'saiddid'])
+const NEEDS_CREATURE = new Set(['now', 'story', 'project', 'mind', 'canvas', 'talk', 'saiddid'])
 let place = null, gate = null, blank = false
 /** "#/c/2/story/5" or "#/story/5": the creature (if named), the place, and what follows. */
 function parseHash() {
@@ -90,11 +92,11 @@ function route() {
   for (const id of PLACES) $(`p-${id}`).hidden = id !== want
   for (const a of document.querySelectorAll('[data-place]')) {
     if (a.classList.contains('place')) continue
-    // Said vs did lives under Settings on a phone
-    const on = a.dataset.place === want || (a.classList.contains('tab') && want === 'saiddid' && a.dataset.place === 'settings') || (want === 'project' && a.dataset.place === 'story')
+    // Said vs did and Canvas live under Settings on a phone
+    const on = a.dataset.place === want || (a.classList.contains('tab') && (want === 'saiddid' || want === 'canvas') && a.dataset.place === 'settings') || (want === 'project' && a.dataset.place === 'story')
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current')
   }
-  const sub2 = want === 'saiddid' || (want === 'settings' && sub === 'accounts')
+  const sub2 = want === 'saiddid' || want === 'canvas' || (want === 'settings' && sub === 'accounts')
   $('top-back').hidden = !sub2
   $('top-title').textContent = want === 'settings' && sub === 'accounts' ? 'Its accounts' : TITLES[want]
   document.title = want === 'now' ? 'Observatory' : `${TITLES[want]} · Observatory`
@@ -104,6 +106,7 @@ function route() {
   if (want === 'story') { showStory(sub); showProjectCards() }
   if (want === 'project') showProject(decodeURIComponent(sub))
   if (want === 'mind') showMind(sub)
+  if (want === 'canvas') showCanvas(); else stopCanvas()
   if (want === 'talk') showTalk()
   if (want === 'saiddid') showSaidDid()
   if (want === 'settings') showSettings(sub)
@@ -119,6 +122,7 @@ function route() {
 
 /** Watch another creature: its data replaces the last one's everywhere. */
 async function switchTo(id) {
+  stopCanvas()
   localStorage.setItem('creature', String(id))
   setScope(id)
   S.now = S.mind = S.today = S.week = S.settings = null
@@ -157,6 +161,7 @@ async function refresh() {
     if (society()) warmNows().then(() => { if (place) drawSwitcher(GLOBAL.has(place) ? null : getScope(), place) })
     refreshUnread()
     talkTick()
+    if (place === 'canvas') showCanvas()
     settingsTick()
     nurseryTick()
   } catch (err) {
@@ -434,6 +439,7 @@ function renderNow(force = false) {
   if (changed('energy', [n.energy, S.mind, Math.floor(t / (5 * MIN)), S.settings?.fiveHourReserve, S.settings?.weeklyReserve])) renderEnergy(n)
   if (changed('made', [S.today?.wakes, dayOf(t)])) renderMade(t)
   if (changed('shot', n.shot)) renderShot(n)
+  if (changed('canvas', n.canvas)) renderCanvasNow(n)
   if (changed('project', n.goals)) renderProject(n)
   renderAway(n)
 }
@@ -701,7 +707,7 @@ $('resume').addEventListener('click', async () => {
 })
 export { kick, refresh, renderNow }
 
-initBoard(); initHosts(); initModels(); initStory(); initMind(); initTalk(); initSaidDid(); initSettings(); initLife()
+initBoard(); initHosts(); initModels(); initStory(); initMind(); initCanvas(); initTalk(); initSaidDid(); initSettings(); initLife()
 
 // loops rest while nobody is looking
 document.addEventListener('visibilitychange', () => document.documentElement.classList.toggle('hidden-page', document.hidden))

@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import type { Owner } from './creature-fs.ts'
 
 /** The creature's projects and their files, read-only, for Story. Everything here reads as the creature, never as root:
@@ -53,6 +53,9 @@ export function projectOf(file: string, home: string): string | null {
 export type TreeEntry = { path: string; type: 'f' | 'd'; size: number; mtimeMs: number }
 export type ProjectInfo = { id: string; exists: boolean; title: string | null; files: number }
 type Op = { op: 'tree'; home: string; project: string } | { op: 'read'; home: string; project: string; parts: string[]; max: number } | { op: 'info'; home: string; projects: string[] }
+  /** all of a folder in one answer: a line that says what is in it, then the files one after another */
+  | { op: 'copy'; home: string; project: string; first: string; maxBytes: number; maxFiles: number }
+export type CopyHead = { files: { path: string; size: number }[]; /** what does not fit, and names that are never shown */ left: string[] }
 
 /** The one function that touches the files. It runs in a node of its own, as the creature, so it uses nothing from
  *  outside itself: it is sent as source. Hidden names and secrets are left out the same way excludedName does. */
@@ -78,18 +81,39 @@ export function homeOp(fs: typeof import('node:fs'), path: typeof import('node:p
     }
     return cur
   }
-  const walk = (dir: string, rel: string, out: { path: string; type: 'f' | 'd'; size: number; mtimeMs: number }[], depth: number) => {
+  const walk = (dir: string, rel: string, out: { path: string; type: 'f' | 'd'; size: number; mtimeMs: number }[], depth: number, left?: string[]) => {
     if (depth > 20) return
     let names: string[]
     try { names = fs.readdirSync(dir).sort() } catch { return }
     for (const n of names) {
-      if (out.length >= MAX_TREE || hidden(n)) continue
+      if (out.length >= MAX_TREE || hidden(n)) { if (left && !n.startsWith('.')) left.push(rel ? `${rel}/${n}` : n); continue }
       const st = lst(path.join(dir, n))
       if (!st || st.isSymbolicLink()) continue
       const r = rel ? `${rel}/${n}` : n
-      if (st.isDirectory()) { out.push({ path: r, type: 'd', size: 0, mtimeMs: st.mtimeMs }); walk(path.join(dir, n), r, out, depth + 1) }
+      if (st.isDirectory()) { out.push({ path: r, type: 'd', size: 0, mtimeMs: st.mtimeMs }); walk(path.join(dir, n), r, out, depth + 1, left) }
       else if (st.isFile()) out.push({ path: r, type: 'f', size: st.size, mtimeMs: st.mtimeMs })
     }
+  }
+  /** A file: the folders down to it, then the file itself opened without following a link and measured once open. */
+  const get = (parts: string[], max: number) => {
+    const dir = folder(parts.slice(0, -1))
+    if (!dir) return null
+    const file = path.join(dir, parts.at(-1)!)
+    const st = lst(file)
+    if (!st || st.isSymbolicLink() || !st.isFile()) return null
+    let fd: number
+    const how = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | (fs.constants.O_NONBLOCK ?? 0)
+    // the time it was last read stays; only the one it belongs to may ask for that
+    try { fd = fs.openSync(file, how | (fs.constants.O_NOATIME ?? 0)) } catch { try { fd = fs.openSync(file, how) } catch { return null } }
+    try {
+      const now = fs.fstatSync(fd)
+      if (!now.isFile() || now.ino !== st.ino || now.dev !== st.dev) return null
+      if (now.size > max) return { tooBig: true, size: now.size }
+      const buf = Buffer.alloc(now.size)
+      let off = 0
+      while (off < buf.length) { const n = fs.readSync(fd, buf, off, buf.length - off, off); if (n === 0) break; off += n }
+      return buf.subarray(0, off)
+    } finally { fs.closeSync(fd) }
   }
   if (a.op === 'tree') {
     const dir = folder(a.project.split('/'))
@@ -118,36 +142,56 @@ export function homeOp(fs: typeof import('node:fs'), path: typeof import('node:p
       return { id, exists: true, title, files: out.filter((e) => e.type === 'f').length }
     })
   }
-  // read: the folders down to it, then the file itself opened without following a link and measured once open
-  const parts = [...a.project.split('/'), ...a.parts]
+  if (a.op === 'copy') {
+    const top = folder(a.project.split('/'))
+    if (!top) return null
+    const out: { path: string; type: 'f' | 'd'; size: number; mtimeMs: number }[] = []
+    const left: string[] = []
+    walk(top, '', out, 0, left)
+    const files: { path: string; size: number }[] = []
+    const data: Buffer[] = []
+    let room = a.maxBytes
+    // the one that matters most first, then in the order of the folder; a file that does not fit is left out, not the ones after it
+    for (const e of [...out.filter((x) => x.path === a.first), ...out.filter((x) => x.path !== a.first)]) {
+      if (e.type !== 'f') continue
+      const b = files.length < a.maxFiles ? get([...a.project.split('/'), ...e.path.split('/')], room) : null
+      if (!Buffer.isBuffer(b)) { left.push(e.path); continue }
+      files.push({ path: e.path, size: b.length })
+      data.push(b)
+      room -= b.length
+    }
+    return Buffer.concat([Buffer.from(JSON.stringify({ files, left: left.slice(0, 20) }) + '\n'), ...data])
+  }
   for (const p of a.parts) if (hidden(p)) return null
-  const dir = folder(parts.slice(0, -1))
-  if (!dir) return null
-  const file = path.join(dir, parts.at(-1)!)
-  const st = lst(file)
-  if (!st || st.isSymbolicLink() || !st.isFile()) return null
-  let fd: number
-  try { fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | (fs.constants.O_NONBLOCK ?? 0)) } catch { return null }
-  try {
-    const now = fs.fstatSync(fd)
-    if (!now.isFile() || now.ino !== st.ino || now.dev !== st.dev) return null
-    if (now.size > a.max) return { tooBig: true, size: now.size }
-    const buf = Buffer.alloc(now.size)
-    let off = 0
-    while (off < buf.length) { const n = fs.readSync(fd, buf, off, buf.length - off, off); if (n === 0) break; off += n }
-    return buf.subarray(0, off)
-  } finally { fs.closeSync(fd) }
+  return get([...a.project.split('/'), ...a.parts], a.max)
 }
 
+const PATH = '/usr/local/bin:/usr/bin:/bin'
+const SCRIPT = `const r = (${homeOp.toString()})(require('fs'), require('path'), JSON.parse(process.argv[1]));
+if (Buffer.isBuffer(r)) { process.stdout.write('B'); process.stdout.write(r) } else process.stdout.write('J' + JSON.stringify(r))`
+const answer = (out: Buffer): unknown => (out[0] === 0x42 ? out.subarray(1) : JSON.parse(out.subarray(1).toString('utf8')))
 /** Runs homeOp as the creature. Folders and lists come back as JSON, a file as its bytes. */
 export function homeAs(owner: Owner | null, a: Op): unknown {
-  const script = `const r = (${homeOp.toString()})(require('fs'), require('path'), JSON.parse(process.argv[1]));
-if (Buffer.isBuffer(r)) { process.stdout.write('B'); process.stdout.write(r) } else process.stdout.write('J' + JSON.stringify(r))`
-  const out = execFileSync(process.execPath, ['-e', script, JSON.stringify(a)], {
-    ...(owner ? { uid: owner.uid, gid: owner.gid } : {}), env: { PATH: '/usr/local/bin:/usr/bin:/bin' }, timeout: 60_000, maxBuffer: MAX_FILE + 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
+  return answer(execFileSync(process.execPath, ['-e', SCRIPT, JSON.stringify(a)], {
+    ...(owner ? { uid: owner.uid, gid: owner.gid } : {}), env: { PATH }, timeout: 60_000, maxBuffer: MAX_FILE + 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
+  }))
+}
+
+/** The command that does the same and leaves no trace in the times of its files and folders: the home is mounted over itself,
+ *  for this process alone, so that reading changes nothing. Where that is not allowed it is read as it is. */
+export function quietCommand(owner: Owner, a: Op): [string, string[]] {
+  return ['unshare', ['--mount', '--propagation', 'private', 'sh', '-c',
+    'mount --bind "$1" "$1" && mount -o remount,bind,noatime "$1" || exit 9; shift; exec "$@"', 'sh', a.home,
+    'setpriv', `--reuid=${owner.uid}`, `--regid=${owner.gid}`, '--clear-groups', process.execPath, '-e', SCRIPT, JSON.stringify(a)]]
+}
+let quiet: boolean | null = null
+/** homeAs beside the caller: nothing waits for a process that the creature could stop. */
+export async function homeLater(owner: Owner | null, a: Op): Promise<unknown> {
+  const run = (cmd: string, args: string[], as: Owner | null) => new Promise<Buffer>((resolve, reject) => {
+    execFile(cmd, args, { ...(as ? { uid: as.uid, gid: as.gid } : {}), env: { PATH: `${PATH}:/usr/sbin:/sbin` }, timeout: 60_000, killSignal: 'SIGKILL', maxBuffer: MAX_FILE + 1024 * 1024, encoding: 'buffer' }, (err, out) => (err ? reject(err) : resolve(out)))
   })
-  if (out[0] === 0x42) return out.subarray(1)
-  return JSON.parse(out.subarray(1).toString('utf8'))
+  quiet ??= process.getuid?.() === 0 && await run('unshare', ['--mount', '--propagation', 'private', 'true'], null).then(() => true, () => false)
+  return answer(quiet && owner ? await run(...quietCommand(owner, a), null) : await run(process.execPath, ['-e', SCRIPT, JSON.stringify(a)], owner))
 }
 
 /** How a file is served: never as something the page would run. */

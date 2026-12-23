@@ -17,6 +17,7 @@ import { listed } from './look.ts'
 import { freshDir } from './model-probe.ts'
 import { runGuard } from './guard.ts'
 import { gitAs } from './creature-fs.ts'
+import { browserHere, canvases, drawCanvas } from './canvas.ts'
 import { abandonBirth, adoptExisting, engineGit, type LifeOps } from './lifecycle.ts'
 
 const dataDir = process.env.CREATURE_DATA
@@ -233,6 +234,13 @@ setInterval(() => {
     else if (r.note === 'died') console.log(`creature ${r.creature}: its life is over; archived`)
   }
 }, 60_000)
+// what each has put on its canvas, copied after a wake that changed it, and a still picture of it where there is a browser
+const browser = process.env.BARE_HOST === 'off' ? null : browserHere()
+const lookAfterCanvases = canvases({
+  all: () => steward.ids().map((id) => { const e = steward.envFor(id)!; return { id, home: e.creatureHome, owner: e.owner!, keeperData: e.life!.keeperData } }),
+  now: systemNow, draw: browser ? (copy) => drawCanvas(copy, browser) : null,
+})
+setInterval(() => void lookAfterCanvases(), 10_000)
 // a creature in a container that stopped is guarded and started again, as systemd does for creature 1
 setInterval(() => { try { containers.supervise() } catch (err) { console.error('supervise:', err) } }, 10_000)
 
