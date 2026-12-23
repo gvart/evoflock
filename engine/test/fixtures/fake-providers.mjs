@@ -218,7 +218,10 @@ export async function startFakeProvider(kind, script, price) {
   let n = 0;
   let bill = 0;
 
+  let dated = true;
+
   const server = http.createServer(async (req, res) => {
+    res.sendDate = dated;
     const chunks = [];
     try {
       for await (const c of req) chunks.push(c);
@@ -281,6 +284,9 @@ export async function startFakeProvider(kind, script, price) {
     billed() {
       if (!price) throw new Error("no price was given");
       return bill;
+    },
+    noDate() {
+      dated = false;
     },
     close: () => new Promise((resolve) => {
       for (const t of timers) clearTimeout(t);

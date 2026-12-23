@@ -236,3 +236,17 @@ test("without a price there is no bill to read", async () => {
   const { fake } = await ask("chat", { text: "Hi" });
   assert.throws(() => fake.billed(), /no price/);
 });
+
+test("a Date can be left out, or be any the script gives", async () => {
+  const fake = await startFakeProvider("chat", [{ text: "Hi" }, { text: "Hi", headers: { date: "Thu, 01 Jan 2026 00:00:00 GMT" } }, { text: "Hi" }]);
+  try {
+    const date = async () => (await post(fake.url + PATH.chat, {})).headers.get("date");
+    assert.ok(Math.abs(Date.parse((await date())!) - Date.now()) < 5000);
+    fake.noDate();
+    assert.equal(await date(), "Thu, 01 Jan 2026 00:00:00 GMT");
+    assert.equal(await date(), null);
+    assert.equal((await fetch(fake.url, { method: "HEAD" })).headers.get("date"), null);
+  } finally {
+    await fake.close();
+  }
+});
