@@ -9,6 +9,7 @@ import { utcStamp } from './clock.ts'
 import { readAs, removeAs, resolveOwner, writeAs, type Owner } from './creature-fs.ts'
 import { applyPatch, checkPatch, effectiveWith, Invalid, type Patch, type Settings } from './settings.ts'
 import { birth, checkDeath, checkNewLife, endNow, setMode, startBirth, talkRefusal, type LifeEnv, type LifeOps, type NewLife } from './lifecycle.ts'
+import { checkProject, checkRel, homeAs, MAX_FILE, type ProjectInfo, type TreeEntry } from './home-files.ts'
 import { addAccount, checkAccount, checkName, parseAccounts, removeAccount, views, type Account, type AccountView } from './accounts.ts'
 
 export type Command =
@@ -18,6 +19,7 @@ export type Command =
   | { do: 'settings'; set: Patch } | { do: 'settings-get' }
   | { do: 'accounts-add'; account: Account } | { do: 'accounts-remove'; service: string; username: string } | { do: 'accounts-get' }
   | ({ do: 'creature-new' } & NewLife) | { do: 'creature-mode'; mode: 'alone' | 'with' } | { do: 'creature-end'; confirmName: string } | { do: 'life-check' }
+  | { do: 'home-projects'; projects: string[] } | { do: 'home-tree'; project: string } | { do: 'home-file'; project: string; path: string }
 export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: string; service(action: 'stop' | 'start'): void; isEnabled(): boolean; clock: () => number; owner?: Owner
   /** The life cycle: where lives are kept and what only root can do. Without it, no creature can be woken here. */
   life?: { keeperData: string; livesDir: string; ops: LifeOps; setupData?: string }
@@ -26,7 +28,8 @@ export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: stri
 /** Connecting Claude, answered by handleClaude. */
 export type ClaudeCommand = { do: 'claude-status'; force?: boolean } | { do: 'claude-use'; kind: unknown; secret: unknown }
   | { do: 'claude-login' } | { do: 'claude-code'; loginId: unknown; code: unknown } | { do: 'claude-disconnect' }
-export type Result = { ok: boolean; error?: string; id?: string; lifeId?: number; creatureId?: number; claude?: ClaudeStatus; url?: string; loginId?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[] }
+export type Result = { ok: boolean; error?: string; id?: string; lifeId?: number; creatureId?: number; claude?: ClaudeStatus; url?: string; loginId?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[]
+  projects?: ProjectInfo[]; entries?: TreeEntry[]; data?: string; size?: number; missing?: boolean; tooBig?: boolean }
 
 const KEEP = 14
 const KEEP_BEFORE_RESTORE = 5
@@ -55,6 +58,16 @@ function parse(cmd: unknown): Command {
       if (o.mode !== 'alone' && o.mode !== 'with') throw new Invalid('mode must be alone or with')
       return { do: 'creature-mode', mode: o.mode }
     case 'life-check': only([]); return { do: o.do }
+    case 'home-projects':
+      only(['projects'])
+      if (!Array.isArray(o.projects) || o.projects.length > 500) throw new Invalid('projects must be a list of folders')
+      return { do: 'home-projects', projects: o.projects.map((p) => { try { return checkProject(p) } catch { throw new Invalid('no such project') } }) }
+    case 'home-tree':
+      only(['project'])
+      try { return { do: 'home-tree', project: checkProject(o.project) } } catch { throw new Invalid('no such project') }
+    case 'home-file':
+      only(['project', 'path'])
+      try { checkRel(o.path); return { do: 'home-file', project: checkProject(o.project), path: o.path as string } } catch (err) { throw new Invalid((err as Error).message) }
     case 'pause': case 'resume': case 'wake-now': case 'backup': case 'settings-get': case 'accounts-get':
       only([]); return { do: o.do }
     case 'message':
@@ -288,6 +301,18 @@ export function handle(cmd: unknown, env: HelperEnv): Result {
       case 'creature-mode': setMode(lifeEnv(env, owner), c.mode); break
       case 'creature-end': return { ok: true, lifeId: endNow(lifeEnv(env, owner), c.confirmName) }
       case 'life-check': note = checkDeath(lifeEnv(env, owner)); break
+      // read-only, as the creature: its projects, a project's files, one file
+      case 'home-projects': return { ok: true, projects: homeAs(owner, { op: 'info', home: env.creatureHome, projects: c.projects }) as ProjectInfo[] }
+      case 'home-tree': {
+        const entries = homeAs(owner, { op: 'tree', home: env.creatureHome, project: c.project }) as TreeEntry[] | null
+        return entries ? { ok: true, entries } : { ok: true, missing: true }
+      }
+      case 'home-file': {
+        const r = homeAs(owner, { op: 'read', home: env.creatureHome, project: c.project, parts: checkRel(c.path), max: MAX_FILE })
+        if (r === null) return { ok: true, missing: true }
+        if (Buffer.isBuffer(r)) return { ok: true, data: r.toString('base64'), size: r.length }
+        return { ok: true, tooBig: true, size: (r as { size: number }).size }
+      }
     }
     return { ok: true, ...(note ? { note } : {}), ...(id ? { id } : {}) }
   } catch (err) {

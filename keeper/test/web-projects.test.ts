@@ -1,0 +1,75 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { makeWorld, PASSWORD, T0 } from './fixtures/seed.ts'
+import { handle, type Command, type HelperEnv } from '../src/helper.ts'
+
+const MIN = 60_000
+async function world() {
+  const h = join(mkdtempSync(join(tmpdir(), 'wp-')), 'creature')
+  const f = (p: string, data: string | Buffer = 'x') => { mkdirSync(join(h, p, '..'), { recursive: true }); writeFileSync(join(h, p), data) }
+  f('home/poems/README.md', '# Night Poems\n')
+  f('home/poems/one.txt', 'one')
+  f('home/poems/page.html', '<script>alert(1)</script>')
+  f('home/poems/pic.png', Buffer.from('89504e470d0a1a0a', 'hex'))
+  f('home/poems/data.bin', Buffer.from([0, 1, 2, 255]))
+  f('home/poems/.env', 'SECRET=1')
+  f('face/index.html', '<p>me</p>')
+  f('home/gone-soon/a.txt')
+  symlinkSync('/etc', join(h, 'home/poems/etc'))
+  const env = { dataDir: h, backupDir: h, creatureHome: h, clock: () => 0, service() {}, isEnabled: () => false, owner: { uid: process.getuid!(), gid: process.getgid!() } } as HelperEnv
+  const w = await makeWorld({ web: () => ({ send: async (c) => handle(c as Command, env) }) })
+  // wake 1 (seeded) writes poems; the file sensor sees face change in wake 2's time
+  const tool = (at: number, wake: number, name: string, input: unknown) => w.log.append({ at, wakeId: wake, source: 'creature', type: 'model-tool_call', payload: { name, input } })
+  tool(T0 - 170 * MIN, 1, 'Write', { file_path: '/home/creature/home/poems/README.md', content: 'x' })
+  tool(T0 - 160 * MIN, 1, 'Edit', { file_path: 'poems/one.txt' })
+  tool(T0 - 160 * MIN, 1, 'Read', { file_path: '/home/creature/home/readonly/x.txt' })
+  tool(T0 - 150 * MIN, 1, 'Write', { file_path: '/home/creature/home/.cache/x' })
+  tool(T0 - 150 * MIN, 1, 'Write', { file_path: '/home/creature/home/gone/x' })
+  w.log.append({ at: T0 - 100 * MIN, wakeId: null, source: 'host', type: 'host-file', payload: { root: 'home', changes: [{ path: 'face/index.html', change: 'changed' }, { path: 'home/poems/one.txt', change: 'removed' }, { path: '.ssh/id', change: 'added' }], more: 0, capped: [], blind: [] } })
+  const cookie = (await fetch(w.base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
+  const get = (p: string) => fetch(w.base + p, { headers: { cookie } })
+  return { w, get }
+}
+
+test('projects come from what it wrote, newest first, titled from a README, with their wakes and file counts', async () => {
+  const { w, get } = await world()
+  try {
+    const { projects } = await (await get('/api/projects')).json() as any
+    assert.deepEqual(projects.map((p: any) => [p.id, p.title, p.files]), [['face', 'face', 1], ['home/poems', 'Night Poems', 5]])
+    const poems = projects[1]
+    assert.deepEqual([poems.firstAt, poems.lastAt, poems.wakes.map((x: any) => x.id)], [T0 - 170 * MIN, T0 - 160 * MIN, [1]])
+    assert.equal(typeof poems.wakes[0].startedAt, 'number')
+  } finally { await w.close() }
+})
+
+test('a project tree and its files: text as plain text, images inline, anything else a download; nothing out of bounds', async () => {
+  const { w, get } = await world()
+  try {
+    const t = await (await get('/api/projects/tree?project=home/poems')).json() as any
+    assert.deepEqual(t.entries.map((e: any) => e.path), ['README.md', 'data.bin', 'one.txt', 'page.html', 'pic.png'])
+    const file = async (p: string) => { const r = await get(`/api/projects/file?project=home/poems&path=${encodeURIComponent(p)}`); return { status: r.status, type: r.headers.get('content-type'), disp: r.headers.get('content-disposition'), csp: r.headers.get('content-security-policy'), body: Buffer.from(await r.arrayBuffer()) } }
+    const one = await file('one.txt')
+    assert.deepEqual([one.status, one.type, one.body.toString()], [200, 'text/plain; charset=utf-8', 'one'])
+    const page = await file('page.html')
+    assert.equal(page.type, 'text/plain; charset=utf-8', 'html is never served as html')
+    assert.match(page.csp!, /sandbox/)
+    const pic = await file('pic.png')
+    assert.deepEqual([pic.type, pic.disp!.startsWith('inline')], ['image/png', true])
+    const bin = await file('data.bin')
+    assert.deepEqual([bin.type, bin.disp!.startsWith('attachment')], ['application/octet-stream', true])
+    assert.equal((await file('.env')).status, 404)
+    assert.equal((await file('etc/passwd')).status, 404)
+    assert.equal((await file('../../../etc/passwd')).status, 400)
+    assert.equal((await file('/etc/passwd')).status, 400)
+    assert.equal((await file('nothere.txt')).status, 404)
+    assert.equal((await get('/api/projects/file?project=home/poems&path=..%2F..%2Fx')).status, 400)
+    assert.equal((await get('/api/projects/file?project=..&path=etc/passwd')).status, 404)
+    assert.equal((await get('/api/projects/file?project=%2Fetc&path=passwd')).status, 404)
+    assert.equal((await get('/api/projects/tree?project=home/..')).status, 404)
+    assert.equal((await get('/api/projects/tree?project=home/nothere')).status, 404)
+    assert.equal((await fetch(w.base + '/api/projects')).status, 401)
+  } finally { await w.close() }
+})

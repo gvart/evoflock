@@ -26,6 +26,7 @@ import { readPasswordHash, readSetup, writePasswordHash, writeSetup, type SetupS
 import { spawn } from 'node:child_process'
 import { societyRoutes, type CreatureKey } from './web-society.ts'
 import type { Reads } from './reads.ts'
+import { checkProject, checkRel, contentType, isText, projectOf } from './home-files.ts'
 
 export type WebOptions = {
   /** the observatory's paired hosts: their creatures are listed and reached through them */
@@ -1223,6 +1224,9 @@ function makeSite(o: SiteOptions) {
         if (!l || !b || !existsSync(b)) return json(res, 404, { error: 'no such life' })
         return json(res, 200, review(b, l, now(), join(b, '..', 'journal')))
       }
+      if (path === '/api/projects') return json(res, 200, { projects: await projectsView() })
+      if (path === '/api/projects/tree') return projectTree(res, url.searchParams)
+      if (path === '/api/projects/file') return projectFile(res, url.searchParams)
       if (path === '/api/now') return json(res, 200, o.boards ? { ...nowView(), unread: o.boards.unread() } : nowView())
       if (path === '/api/wakes') {
         const b = Number(url.searchParams.get('before'))
@@ -1443,6 +1447,82 @@ function makeSite(o: SiteOptions) {
   function short() {
     const c = creatureNow()
     return { name: c?.name ?? null, state: c?.state ?? 'empty', lifeId: c?.lifeId ?? null, day: c?.day ?? null, preparing: birthNow()?.state === 'preparing' }
+  }
+
+  // ---- Story's projects: folders in its home it made or wrote to, found from its tool calls and the file sensor
+  const HOME = '/home/creature'
+  async function projectsView() {
+    const wakes = brain((db) => (db.prepare(`SELECT id, started_at, ended_at, note, ${hasTitle(db) ? 'title' : 'NULL'} AS title FROM wakes ORDER BY id`).all() as Row[])
+      .map((r) => ({ id: r.id as number, startedAt: r.started_at as number, endedAt: (r.ended_at as number | null) ?? null, title: titleOf(r.title, r.note) }))) ?? []
+    const wakeAt = (at: number) => {
+      for (let i = wakes.length - 1; i >= 0; i--) if (wakes[i]!.startedAt <= at) return wakes[i]!.endedAt === null || at <= wakes[i]!.endedAt! ? wakes[i]!.id : null
+      return null
+    }
+    const found = new Map<string, { wakes: Set<number>; firstAt: number; lastAt: number }>()
+    const touch = (id: string | null, at: number, wake: number | null) => {
+      if (!id) return
+      const f = found.get(id) ?? { wakes: new Set<number>(), firstAt: at, lastAt: at }
+      if (wake !== null) f.wakes.add(wake)
+      f.firstAt = Math.min(f.firstAt, at); f.lastAt = Math.max(f.lastAt, at)
+      found.set(id, f)
+    }
+    for (const e of eventsWhere("type IN ('model-tool_call', 'host-file') ORDER BY seq")) {
+      const p = obj(e.payload)
+      if (e.type === 'model-tool_call' && e.source === 'creature') {
+        const file = obj(p.input).file_path ?? obj(p.input).notebook_path
+        if (FILE_TOOLS.has(String(p.name)) && typeof file === 'string') touch(projectOf(file, HOME), e.at, e.wakeId)
+      } else if (e.type === 'host-file' && p.root === 'home' && Array.isArray(p.changes)) {
+        for (const c of p.changes as { path?: unknown; change?: unknown }[]) {
+          if (typeof c.path === 'string' && (c.change === 'added' || c.change === 'changed')) touch(projectOf(`${HOME}/${c.path}`, HOME), e.at, e.wakeId ?? wakeAt(e.at))
+        }
+      }
+    }
+    const ids = [...found.keys()]
+    let info = new Map<string, { exists: boolean; title: string | null; files: number }>()
+    if (ids.length) {
+      try {
+        const r = await o.send({ do: 'home-projects', projects: ids.slice(0, 500) })
+        if (r.ok && r.projects) info = new Map(r.projects.map((x) => [x.id, x]))
+      } catch (err) { console.error('web: projects', err) }
+    }
+    const byId = new Map(wakes.map((w) => [w.id, w]))
+    return ids.flatMap((id) => {
+      const f = found.get(id)!
+      const i = info.get(id)
+      if (i && !i.exists) return []
+      const ws = [...f.wakes].sort((a, b) => a - b).map((w) => ({ id: w, title: byId.get(w)?.title ?? null, startedAt: byId.get(w)?.startedAt ?? null }))
+      return [{ id, name: id.split('/').pop()!, title: i?.title ?? id.split('/').pop()!, wakes: ws, firstAt: f.firstAt, lastAt: f.lastAt, files: i?.files ?? null }]
+    }).sort((a, b) => b.lastAt - a.lastAt)
+  }
+  async function projectTree(res: ServerResponse, q: URLSearchParams) {
+    let project: string
+    try { project = checkProject(q.get('project')) } catch { return json(res, 404, { error: 'no such project' }) }
+    const r = await o.send({ do: 'home-tree', project })
+    if (!r.ok) return json(res, 502, { error: r.error ?? 'the files could not be read' })
+    if (r.missing || !r.entries) return json(res, 404, { error: 'no such project' })
+    return json(res, 200, { project, entries: r.entries })
+  }
+  async function projectFile(res: ServerResponse, q: URLSearchParams) {
+    let project: string
+    try { project = checkProject(q.get('project')) } catch { return json(res, 404, { error: 'no such project' }) }
+    const rel = q.get('path')
+    try { checkRel(rel) } catch (err) { return json(res, /no such/.test((err as Error).message) ? 404 : 400, { error: (err as Error).message }) }
+    const r = await o.send({ do: 'home-file', project, path: rel! })
+    if (!r.ok) return json(res, 502, { error: r.error ?? 'the file could not be read' })
+    if (r.tooBig) return json(res, 413, { error: 'the file is over 20 MB', size: r.size })
+    if (r.missing || r.data === undefined) return json(res, 404, { error: 'no such file' })
+    const data = Buffer.from(r.data, 'base64')
+    const name = rel!.split('/').pop()!
+    const t = contentType(name)
+    // a creature's file never runs here: text is plain text, pictures and sound are shown, the rest is a download
+    const type = t.inline ? t.type : isText(data) ? 'text/plain; charset=utf-8' : t.type
+    const inline = t.inline || type.startsWith('text/plain')
+    res.writeHead(200, {
+      'content-type': type, 'content-length': String(data.length), 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
+      'content-security-policy': "default-src 'none'; sandbox",
+      'content-disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`,
+    })
+    return res.end(data)
   }
 
   /** Talk: messages from it the owner has not read, counted per life so a new life starts fresh. */
