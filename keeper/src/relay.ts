@@ -312,19 +312,29 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
           if (no) throw new Refused(503, no)
           continue
         }
-        try { ticket = till.take(who.creature, m, model as string, price!, checked) } catch (err) {
+        let got: ReturnType<typeof till.take>
+        try { got = till.take(who.creature, m, model as string, price!, checked) } catch (err) {
           if (err instanceof Refused) throw err
           till.few('a paid call', `a paid call was refused, as it could not be counted: ${(err as Error).message}`, console.error)
           throw new Refused(503, PAID.away)
         }
-        if (!ticket) {
+        if (typeof got === 'number') {
+          await new Promise<void>((go) => {
+            const timer = setTimeout(go, got)
+            gone.signal.addEventListener('abort', () => { clearTimeout(timer); go() }, { once: true })
+          })
+          if (gone.signal.aborted) return
+          continue
+        }
+        if (got === 'busy') {
           until ||= performance.now() + WAIT_MS
           if (!await till.settled(m.id, until - performance.now(), gone.signal)) throw new Refused(503, PAID.busy)
           continue
         }
+        ticket = got
         holds++
-        const { end } = ticket
-        ticket.end = (how, used) => { end(how, used); drop() }
+        const { end } = got
+        got.end = (how, used) => { end(how, used); drop() }
       }
       try {
         const key = o.keyOf(m.id, m.baseUrl!)

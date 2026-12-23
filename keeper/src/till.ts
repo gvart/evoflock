@@ -4,7 +4,7 @@ import { inputBound, Refused, THEIRS, type Checked, type Last } from './formats.
 import { givens, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, sizesOf, type ModelEntry } from './models.ts'
 import { CAP, capFor, FLOOR, most, usd, type Price } from './money.ts'
 import type { RelayOptions } from './relay.ts'
-import { dayStart, weekStart, type Ask, type Limits, type Spend } from './spend.ts'
+import { dayStart, weekStart, type Ask, type Limits, type Room, type Spend } from './spend.ts'
 
 /** What the relay says about money. */
 export const PAID = {
@@ -20,7 +20,7 @@ const MAX_LINES = 5
 // a test asks for a short answer
 const TEST_CAP = 1000
 const PAUSE_MS = 10 * MINUTE
-// how long an answer to /v1/left holds: each one goes over every call of the week
+// how long an answer to /v1/left holds, and a refusal for money: each one goes over every call of the week
 const HOLDS_MS = 1000
 /** The length of a last wake: the money held for it opens this long before the end. */
 export const LAST_WAKE_MS = 15 * MINUTE
@@ -42,6 +42,13 @@ export function fewLines(mono: () => number) {
     }
     if (++k.n <= MAX_LINES) to(line)
   }
+}
+
+/** Why a call does not fit, where the room alone shows it for sure: also if every open call cost nothing. Null: it fits, or
+ *  only the count can say. The week first, as there. */
+export function plainNo(r: Room, need: number): 'day' | 'week' | null {
+  if (need > r.week + r.open) return 'week'
+  return need > r.day + r.open && need <= r.week ? 'day' : null
 }
 
 /** Everything about money. It decides without an await between the check and the amount set aside. */
@@ -115,7 +122,12 @@ export function makeTill(o: RelayOptions) {
   const last = new Map<string, Last>()
   const latest = new Map<string, { at: number; price: Price; bytes: number; prompt: number; output: number; cost: number }>()
   // models of which a call once cost more than was set aside: the same text did not count the same twice
-  const bytesOnly = new Set<string>()
+  let bytesOnly: Set<string> | null = null
+  /** Read from the count before it is first needed; until it can be, that is an error, and no paid call is made. */
+  const overran = (): Set<string> => (bytesOnly ??= new Set(spend.overran()))
+  // the last no for each creature and entry, never a yes. need: what did not fit. says: null when only open calls were in
+  // the way. again: a call that needs less was looked at in this second too
+  const noes = new Map<string, { at: number; by: string; model: string; need: number; says: string | null; again: boolean }>()
   // by creature and entry too: what one creature sends may be why it gets no answer
   const failed = new Map<string, number>(), paused = new Map<string, number>()
   const answers = new Map<number, { at: number; key: string; by: string; v: object }>(), asking = new Set<number>()
@@ -128,28 +140,42 @@ export function makeTill(o: RelayOptions) {
       setTimeout(() => { if (!closed) write(model, what) }, 5000).unref()
       return
     }
+    for (const [key, n] of noes) if (n.model === model && n.says === null) noes.delete(key)
     for (const go of waiting.get(model) ?? []) go()
   }
 
-  /** Sets aside what the call can cost at most, or throws a Refused; null when only calls that still run are in the way. */
-  function take(creature: number, m: ModelEntry, model: string, price: Price, c: Checked): Paid | null {
+  /** Sets aside what the call can cost at most, or throws a Refused. 'busy' when only calls that still run
+   *  are in the way; a number: so many ms until the count is asked again for this creature. */
+  function take(creature: number, m: ModelEntry, model: string, price: Price, c: Checked): Paid | 'busy' | number {
     const key = `${creature} ${m.id}`
     if (mono() < (paused.get(key) ?? -Infinity)) throw new Refused(402, PAID.broken)
     const a = limits(m, creature)
-    const input = inputBound(c, bytesOnly.has(m.id) ? null : last.get(`${key} ${model}`) ?? null)
+    const input = inputBound(c, overran().has(m.id) ? null : last.get(`${key} ${model}`) ?? null)
     const want = Math.min(c.asked ?? CAP, creature ? CAP : TEST_CAP)
     let cap = want
     let need = most(price, input, cap)
+    const least = most(price, input, Math.min(want, FLOOR))
+    if (least > whole(a)) throw new Refused(402, PAID.big)
+    const by = JSON.stringify(a)
+    let n = noes.get(key)
+    if (n && (mono() - n.at >= HOLDS_MS || n.by !== by)) n = undefined
+    if (n) {
+      if (n.says === null ? need >= n.need : least >= n.need) { if (n.says) throw new Refused(402, n.says); return 'busy' }
+      if (n.again) return HOLDS_MS - (mono() - n.at)
+    }
+    const no = (need: number, says: string | null) => noes.set(key, { at: n?.at ?? mono(), by, model: m.id, need, says, again: !!n })
+    const room = spend.room(a)
+    const sure = plainNo(room, least)
+    if (sure) { no(least, PAID[sure]); throw new Refused(402, PAID[sure]) }
     let r = spend.reserve({ ...a, need })
     if (!r.ok && r.why !== 'busy' && want > FLOOR) {
-      const room = spend.room(a)
       cap = Math.min(want, capFor(price, input, Math.min(room.day, room.week)) ?? FLOOR)
       need = most(price, input, cap)
       r = spend.reserve({ ...a, need })
     }
     if (!r.ok) {
-      if (need > whole(a)) throw new Refused(402, PAID.big)
-      if (r.why === 'busy') return null
+      no(need, r.why === 'busy' ? null : PAID[r.why])
+      if (r.why === 'busy') return 'busy'
       throw new Refused(402, PAID[r.why])
     }
     const { id } = r
@@ -172,7 +198,7 @@ export function makeTill(o: RelayOptions) {
           return write(m.id, () => spend.settle(id, null))
         }
         failed.delete(key)
-        if (how > need) bytesOnly.add(m.id)
+        if (how > need) overran().add(m.id)
         if (used) {
           last.set(`${key} ${model}`, { ...was, ...used })
           latest.set(key, { at, price, bytes: was.bytes, ...used, cost: how })
@@ -206,9 +232,8 @@ export function makeTill(o: RelayOptions) {
     let say: string | null = null
     if (!opens) {
       // it does not fit, so nothing is set aside: this only tells why
-      const r = spend.reserve({ ...a, need: opening })
-      if (r.ok) spend.release(r.id)
-      const why = opening > whole(a) ? 'big' : r.ok ? 'busy' : r.why
+      const ask = () => { const r = spend.reserve({ ...a, need: opening }); if (r.ok) spend.release(r.id); return r.ok ? 'busy' : r.why }
+      const why = opening > whole(a) ? 'big' : plainNo(room, opening) ?? ask()
       say = PAID[why]
       // calls that run end soon, and no midnight helps against a limit that is too low
       if (why === 'busy' || why === 'big') more = null
@@ -217,7 +242,7 @@ export function makeTill(o: RelayOptions) {
     if (trouble) { more = null; say = PAID.price }
     const l = latest.get(`${creature} ${m.id}`)
     // the next call has the last answer in it, and what a tool said
-    const input = l ? Math.ceil(bytesOnly.has(m.id) ? l.bytes : l.prompt * 1.05) + l.output + 4000 : 0
+    const input = l ? Math.ceil(overran().has(m.id) ? l.bytes : l.prompt * 1.05) + l.output + 4000 : 0
     const next = l ? Math.max(most(l.price, input, CAP), most(l.price, input, FLOOR) + 3 * l.cost) : opening
     const share = Math.min(ratio(all.day, a.total.day), ratio(all.week, a.total.week), ratio(room.day, a.share?.day), ratio(room.week, a.share?.week))
     // before its first call a wake has no size: the last one of the wake before says nothing about it

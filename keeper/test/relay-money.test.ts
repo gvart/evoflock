@@ -9,11 +9,12 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { startFakeProvider, type Reply } from '../../engine/test/fixtures/fake-providers.mjs'
-import { assign, BASE, saveModel, sizesOf, tempToken, readModels, nanoLimit, putGiven } from '../src/models.ts'
+import { assign, BASE, keyReader, saveModel, sizesOf, tempToken, readModels, nanoLimit, putGiven } from '../src/models.ts'
 import { cost, FLOOR, most, sizes, usd } from '../src/money.ts'
 import { THEIRS } from '../src/formats.ts'
-import { LAST_WAKE_MS, PAID } from '../src/relay.ts'
+import { LAST_WAKE_MS, PAID, startRelay } from '../src/relay.ts'
 import { openSpend } from '../src/spend.ts'
+import { plainNo } from '../src/till.ts'
 import { FORBIDDEN, KEY, NOON, PRICE, tillWorld, until } from './fixtures/till.ts'
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE
@@ -317,6 +318,83 @@ test('a cost above its reserve is counted, logged without any text, and turns th
   assert.equal(w.openNow(), whole(w.calls()[2]!.bytes))
   await c
   assert.doesNotMatch(w.lines.join('\n'), /SENTINEL/)
+})
+
+test('a model that once cost more than was set aside for it is still bound by its bytes after the relay started again', async (t) => {
+  const w = await tillWorld(t, [hi(usage(100, 10)), hi(usage(100, 30_000)), hi(usage(100, 10)), { ...hi(), hangMs: 200 }, hi()])
+  const messages = [{ role: 'user', content: 'x'.repeat(20_000) }]
+  await w.call({ messages })
+  await w.call({ messages: [...messages, ...messages] })
+  const again = await startRelay({ dir: w.dir, port: 0, host: '127.0.0.1', keyOf: keyReader(w.dir), spend: w.spend, reach: () => `${w.fake.url}/v1` })
+  t.after(() => again.close())
+  const ask = (n: number) => fetch(`http://127.0.0.1:${again.port}/v1/chat/completions`, { method: 'POST', headers: { authorization: `Bearer ${w.token}` }, body: JSON.stringify({ model: 'z/plain', stream: true, messages: Array(n).fill(messages[0]) }) })
+  await (await ask(3)).text()
+  const c = ask(4).then((r) => r.text())
+  await until(() => w.calls().length === 4)
+  assert.equal(w.openNow(), whole(w.calls()[3]!.bytes), 'not by what the call before was billed')
+  await c
+  // which ones they are cannot be read: no paid call, until it can
+  let bad = true
+  const blind = await startRelay({ dir: w.dir, port: 0, host: '127.0.0.1', keyOf: keyReader(w.dir), spend: { ...w.spend, overran: () => { if (bad) throw new Error('disk'); return w.spend.overran() } }, reach: () => `${w.fake.url}/v1` })
+  t.after(() => blind.close())
+  const go = () => fetch(`http://127.0.0.1:${blind.port}/v1/chat/completions`, { method: 'POST', headers: { authorization: `Bearer ${w.token}` }, body: JSON.stringify({ model: 'z/plain', messages: [] }) }).then((r) => r.status)
+  assert.deepEqual([await go(), w.calls().length], [503, 4])
+  bad = false
+  assert.equal(await go(), 200)
+})
+
+test('a refusal for money is given again for a second to every call that needs as much, without a look at the count; a yes never is', async (t) => {
+  const w = await tillWorld(t, [hi(usage(1000, 100, { cost: 1.93 })), ...Array(9).fill(hi(usage(10, 1)))])
+  let asked = 0
+  for (const k of ['reserve', 'room', 'when'] as const) { const f = w.spend[k] as (a: any) => any; (w.spend as any)[k] = (a: any) => { asked++; return f(a) } }
+  const other = w.give(3)
+  await w.call()
+  const big = { messages: [{ role: 'user', content: 'x'.repeat(30_000) }] }, bigger = { messages: [{ role: 'user', content: 'x'.repeat(40_000) }] }
+  asked = 0
+  assert.equal((await w.call(big)).says, PAID.day)
+  const one = asked
+  assert.ok(one > 0 && one <= 3, String(one))
+  const all = await Promise.all(Array.from({ length: 8 }, (_, i) => w.call(i % 2 ? big : bigger)))
+  assert.ok(all.every((r) => r.status === 402 && r.says === PAID.day))
+  assert.equal(asked, one, 'nobody asked again')
+  assert.equal((await w.call({ max_tokens: 100 })).status, 200, 'one that needs less is looked at')
+  assert.ok(asked > one)
+  const two = asked
+  assert.equal((await w.call(big, other)).says, PAID.day)
+  assert.ok(asked > two, 'another creature has an answer of its own')
+  w.save({ day: 4 })
+  w.time.mono += 1000
+  assert.equal((await w.call(big)).status, 200, 'more money counts after that second')
+  assert.ok(w.day() <= nanoLimit(4))
+})
+
+test('calls that each need a little less than the one before ask the count twice a second at most, and each gets a true answer', async (t) => {
+  const w = await tillWorld(t, [hi(usage(1000, 100, { cost: 1.95 })), hi(usage(10, 1))])
+  let asked = 0
+  const room = w.spend.room
+  w.spend.room = (a) => { asked++; return room(a) }
+  await w.call()
+  asked = 0
+  const from = performance.now()
+  const all = await Promise.all(Array.from({ length: 8 }, (_, i) => w.call({ messages: [{ role: 'user', content: 'x'.repeat(40_000 - 1000 * i) }] })))
+  assert.ok(all.every((r) => r.says === PAID.day))
+  assert.ok(asked > 0 && asked <= 2 * Math.ceil((performance.now() - from) / 1000) + 1, `${asked} in ${performance.now() - from} ms`)
+  assert.equal((await w.call({ max_tokens: 100 })).status, 200, 'the small one waits its turn, and goes')
+})
+
+test('why there is no room is told from the room alone only where the count would say the same', async (t) => {
+  const w = await tillWorld(t, [])
+  let told = 0
+  for (let i = 0; i < 400; i++) {
+    const base = { model: `r${i}`, creature: 2, total: { day: upTo(300), week: upTo(300) }, share: upTo(1) ? { day: upTo(300), week: upTo(1) ? null : upTo(300) } : null, held: { day: upTo(40), week: upTo(40) } }
+    for (let k = 0; k < 4; k++) {
+      const r = w.spend.reserve({ ...base, creature: 2 + upTo(1), total: { day: 1e6, week: 1e6 }, share: null, held: { day: 0, week: 0 }, need: upTo(80) })
+      if (r.ok && upTo(1)) w.spend.settle(r.id, upTo(80))
+    }
+    const need = 1 + upTo(200), no = plainNo(w.spend.room(base), need), r = w.spend.reserve({ ...base, need })
+    if (no) { told++; assert.equal(r.ok ? 'ok' : r.why, no) }
+  }
+  assert.ok(told > 100, String(told))
 })
 
 test('an image, a hosted search tool, :online, service_tier, a second model or plugins never reach the provider', async (t) => {
