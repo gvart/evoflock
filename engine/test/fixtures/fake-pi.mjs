@@ -8,8 +8,8 @@ const env = process.env;
 const args = process.argv.slice(2);
 const started = [];
 // a process in a group of its own, as pi starts each command
-const start = () => {
-  const c = spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"], { detached: true, stdio: "ignore" });
+const start = (stdio = "ignore") => {
+  const c = spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"], { detached: true, stdio });
   c.unref();
   started.push(c.pid);
 };
@@ -19,7 +19,7 @@ process.stdin.setEncoding("utf8");
 process.stdin.on("data", (d) => (stdin += d));
 process.stdin.on("end", async () => {
   if (env.FAKE_PI_HANG === "deaf") process.on("SIGTERM", () => {});
-  if (env.FAKE_PI_HANG === "deaf" || env.FAKE_PI_LEAVE) start();
+  if (env.FAKE_PI_HANG === "deaf" || env.FAKE_PI_LEAVE) start(env.FAKE_PI_LEAVE === "holding" ? "inherit" : "ignore"); // "holding": it keeps our output open
   if (env.FAKE_PI_DUMP) {
     const dir = args[args.indexOf("--agent-dir") + 1];
     const files = Object.fromEntries(fs.readdirSync(dir).map((f) => [f, fs.readFileSync(path.join(dir, f), "utf8")]));

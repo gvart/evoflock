@@ -5,6 +5,7 @@ import path from "node:path";
 import type { EndReason, ModelAdapter, ModelEvent, WakeRequest } from "./types.ts";
 
 const KILL_AFTER_MS = 10_000;
+const CLOSE_WITHIN_MS = 1000;
 const EXTENSION = path.join(import.meta.dirname, "pi-extension.ts");
 const WEBTOOLS = path.join(import.meta.dirname, "..", "webtools.ts");
 
@@ -28,6 +29,11 @@ function toolCall(name: string, args: unknown): { name: string; input: unknown }
 const resultText = (content: unknown): string =>
   Array.isArray(content) ? content.flatMap((p) => (isObj(p) && typeof p.text === "string" ? [p.text] : [])).join("\n") : "";
 
+// Pi answers a call it rejects with the arguments it got, and what the JSON parser says can quote them too.
+// They may hold a secret, which is kept out of the journal only in the tool call itself.
+const withoutArguments = (error: string): string =>
+  error.replace(/^(Invalid arguments for tool "[^"]*"):.*/s, "$1").replace(/\s*Received arguments:.*/s, "");
+
 // Pi tells each step several times. These repeat what another event says in full.
 const REPEATS = new Set([
   "message_start", "message_update", "tool_execution_start", "tool_execution_update",
@@ -37,11 +43,19 @@ const REPEATS = new Set([
 export function translatePi(ev: Record<string, unknown>): ModelEvent[] {
   if (REPEATS.has(String(ev.type))) return [];
   if (ev.type === "tool_execution_end") {
-    return [{ type: "tool_result", id: String(ev.toolCallId), output: resultText(isObj(ev.result) ? ev.result.content : null), isError: ev.isError === true }];
+    const output = resultText(isObj(ev.result) ? ev.result.content : null);
+    const isError = ev.isError === true;
+    return [{ type: "tool_result", id: String(ev.toolCallId), output: isError ? withoutArguments(output) : output, isError }];
+  }
+  if (ev.type === "compaction_end") {
+    const { result: _, ...raw } = ev; // a summary of all that was said, secrets too
+    return [{ type: "other", raw }];
   }
   if (ev.type !== "message_end") return [{ type: "other", raw: ev }];
   const m = ev.message;
   if (!isObj(m) || m.role !== "assistant" || !Array.isArray(m.content)) return [];
+  // it broke off: its tool calls never ran, and Pi may ask for the whole answer again
+  if (m.stopReason === "error" || m.stopReason === "aborted") return [];
   return m.content.filter(isObj).map((b): ModelEvent => {
     if (b.type === "text") return { type: "text", text: String(b.text ?? "") };
     if (b.type === "thinking") return { type: "thinking", text: String(b.thinking ?? "") };
@@ -51,9 +65,9 @@ export function translatePi(ev: Record<string, unknown>): ModelEvent[] {
 }
 
 // the exit code says nothing: Pi exits with 0 after a model error too
-function endFrom(last: Record<string, any>): ModelEvent {
+function endFrom(last: Record<string, any>, exit: string): Extract<ModelEvent, { type: "end" }> {
   if (last.stopReason === "stop" || last.stopReason === "length") return { type: "end", reason: "done", costUsd: 0 };
-  const detail = String(last.errorMessage ?? `stopped before an answer (${last.stopReason})`);
+  const detail = String(last.errorMessage ?? `stopped before an answer (${last.stopReason}), ${exit}`);
   const status = /^\d{3}\b/.exec(detail)?.[0];
   let reason: EndReason = "error";
   if (status === "402" || status === "429") reason = "limit";
@@ -70,17 +84,21 @@ function writeConfig(dir: string, file: string, content: object): void {
 
 // Each command Pi starts is a process group of its own, which outlives a SIGKILL to Pi. So Pi is halted
 // first, to start nothing new, then the group of each of its descendants goes, then Pi.
-function killTree(pid: number): void {
+// Returns what went wrong, if the descendants could not be found.
+function killTree(pid: number): string {
   const signal = (p: number, s: NodeJS.Signals) => {
     try {
       process.kill(p, s);
     } catch {}
   };
   signal(pid, "SIGSTOP");
+  let problem = "";
   let rows: number[][] = [];
   try {
     rows = execFileSync("ps", ["-A", "-o", "pid=,ppid=,pgid="], { encoding: "utf8" }).trim().split("\n").map((l) => l.trim().split(/\s+/).map(Number));
-  } catch {}
+  } catch (e) {
+    problem = `could not list the processes it started, some may still run: ${e instanceof Error ? e.message : String(e)}`;
+  }
   const ownGroup = rows.find((r) => r[0] === process.pid)?.[2];
   const family = [pid];
   for (const parent of family) for (const [p, pp] of rows) if (pp === parent) family.push(p);
@@ -90,6 +108,7 @@ function killTree(pid: number): void {
     signal(ownGroup === undefined || group === ownGroup ? p : -group, "SIGKILL");
   }
   signal(pid, "SIGKILL");
+  return problem;
 }
 
 export function piAdapter(opts: {
@@ -109,6 +128,13 @@ export function piAdapter(opts: {
       providers: {
         mind: { baseUrl: opts.url, api: "openai-completions", apiKey: "$MIND_TOKEN", models: [{ id: req.model, contextWindow: opts.contextWindow() }] },
       },
+    });
+    const quarter = Math.floor(opts.contextWindow() / 4);
+    writeConfig(dir, "settings.json", {
+      // when to shorten a long wake, and how much to keep: Pi's own numbers do not fit a small window
+      compaction: { reserveTokens: Math.min(16_384, quarter), keepRecentTokens: Math.min(20_000, quarter) },
+      httpIdleTimeoutMs: "disabled", // a slow model may be silent for long; the wake's own end is the limit
+      cacheWarming: "off", // no call that nobody asked for
     });
     if (req.kind === "sleep") return;
     const servers: Record<string, any> = { ...opts.mcpServers(req.wakeId), web: { command: process.execPath, args: [WEBTOOLS] } };
@@ -135,20 +161,33 @@ export function piAdapter(opts: {
     let exited = false;
     let aborted = false;
     let stderr = "";
+    let problem = "";
     let killTimer: NodeJS.Timeout | undefined;
     let settleTimer: NodeJS.Timeout | undefined;
-    const exitCode = new Promise<number | null>((resolve) => {
-      const done = (code: number | null) => {
+    const ended = new Promise<string>((resolve) => {
+      let how = "";
+      // from here on its pid may belong to another process: nothing signals it again
+      const gone = () => {
         exited = true;
         clearTimeout(killTimer);
         clearTimeout(settleTimer);
-        resolve(code);
       };
       child.once("error", (e) => {
         spawnError = e;
-        done(null);
+        gone();
+        resolve(e.message);
       });
-      child.once("close", done);
+      child.once("exit", (code, signal) => {
+        gone();
+        how = `exited with ${code === null ? signal : `code ${code}`}`;
+        // a process it left behind can hold its output open
+        const t = setTimeout(() => {
+          child.stdout.destroy();
+          child.stderr.destroy();
+        }, CLOSE_WITHIN_MS);
+        child.once("close", () => clearTimeout(t));
+      });
+      child.once("close", () => resolve(how));
     });
     child.stderr.setEncoding("utf8").on("data", (d) => {
       stderr = scrub(stderr + d).slice(-2000);
@@ -157,7 +196,7 @@ export function piAdapter(opts: {
     const stop = () => {
       if (exited || killTimer) return;
       child.kill("SIGTERM");
-      killTimer = setTimeout(() => killTree(child.pid!), KILL_AFTER_MS);
+      killTimer = setTimeout(() => (problem = killTree(child.pid!)), KILL_AFTER_MS);
     };
     const onAbort = () => {
       aborted = true;
@@ -192,15 +231,15 @@ export function piAdapter(opts: {
           break;
         }
       }
-      const code = await exitCode;
-      if (aborted) return { type: "end", reason: "aborted", costUsd: 0 };
-      if (last) return endFrom(last);
-      const why: string = spawnError ? (spawnError as Error).message : `exited with code ${code} before an answer${stderr ? `: ${stderr.trim()}` : ""}`;
-      return { type: "end", reason: "error", costUsd: 0, detail: why };
+      const how = await ended;
+      if (aborted) return { type: "end", reason: "aborted", costUsd: 0, ...(problem && { detail: problem }) };
+      const exit = [how, stderr.trim()].filter(Boolean).join(": ");
+      const end = last ? endFrom(last, exit) : { type: "end" as const, reason: "error" as const, costUsd: 0, detail: spawnError ? how : `stopped before an answer, ${exit}` };
+      return problem ? { ...end, detail: [end.detail, problem].filter(Boolean).join("; ") } : end;
     } finally {
       signal.removeEventListener("abort", onAbort);
       stop();
-      await exitCode;
+      await ended;
     }
   }
 
@@ -230,10 +269,15 @@ export function piAdapter(opts: {
 // A last line without its end was cut off, and could show half of a secret: it is dropped.
 async function* lines(stream: NodeJS.ReadableStream): AsyncGenerator<string> {
   let rest = "";
-  for await (const chunk of stream.setEncoding("utf8")) {
-    const parts = (chunk as string).split("\n");
-    parts[0] = rest + parts[0];
-    rest = parts.pop()!;
-    yield* parts;
+  try {
+    for await (const chunk of stream.setEncoding("utf8")) {
+      const parts = (chunk as string).split("\n");
+      parts[0] = rest + parts[0];
+      rest = parts.pop()!;
+      yield* parts;
+    }
+  } catch (e) {
+    // closed from our side, after Pi was gone
+    if ((e as NodeJS.ErrnoException).code !== "ERR_STREAM_PREMATURE_CLOSE") throw e;
   }
 }

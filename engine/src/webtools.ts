@@ -31,15 +31,18 @@ const unescape = (s: string) =>
     return accented ? (accented[1] + ACCENTS[accented[2]]).normalize("NFC") : all;
   });
 
-// where the tag that starts at `from` ends; a > inside quotes does not end it
+// Where the tag that starts at `from` ends. A > inside a quoted value does not end it. A quote starts a value
+// only after an =, and only if it is closed; any other is a stray one.
 function tagEnd(html: string, from: number): number {
-  let quote = "";
+  let afterEquals = false;
   for (let i = from; i < html.length; i++) {
     const c = html[i];
-    if (quote) {
-      if (c === quote) quote = "";
-    } else if (c === '"' || c === "'") quote = c;
-    else if (c === ">") return i;
+    if (c === ">") return i;
+    if (afterEquals && (c === '"' || c === "'")) {
+      const close = html.indexOf(c, i + 1);
+      if (close >= 0) i = close;
+    }
+    afterEquals = c === "=" || (afterEquals && /\s/.test(c));
   }
   return -1;
 }

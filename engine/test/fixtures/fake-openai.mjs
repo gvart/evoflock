@@ -47,7 +47,8 @@ export async function startFakeOpenai(script) {
     if (method === "GET" && url === "/v1/models") return json(res, 200, { object: "list", data: [{ id: "fake-model", object: "model" }] });
     if (method !== "POST" || url !== "/v1/chat/completions") return json(res, 404, { error: { message: "not found" } });
 
-    const reply = replies.shift();
+    const next = replies.shift();
+    const reply = typeof next === "function" ? next(body) : next;
     if (!reply) return json(res, 400, { error: { message: "the script has no more replies" } });
     if (reply.status) {
       if (reply.hangMs) await wait(reply.hangMs);
@@ -63,11 +64,12 @@ export async function startFakeOpenai(script) {
     for (const part of halves(reply.text ?? "")) delta({ content: part });
     if (reply.tool) {
       delta({ tool_calls: [{ index: 0, id: `call_${n}`, type: "function", function: { name: reply.tool.name, arguments: "" } }] });
-      for (const part of halves(JSON.stringify(reply.tool.args))) delta({ tool_calls: [{ index: 0, function: { arguments: part } }] });
+      for (const part of halves(typeof reply.tool.args === "string" ? reply.tool.args : JSON.stringify(reply.tool.args))) delta({ tool_calls: [{ index: 0, function: { arguments: part } }] });
     }
+    if (reply.drop) return setTimeout(() => res.destroy(), 100); // once the client has read what came before
     if (reply.hangMs) await wait(reply.hangMs);
     delta({}, reply.tool ? "tool_calls" : "stop");
-    send({ choices: [], usage: USAGE });
+    send({ choices: [], usage: reply.promptTokens ? { prompt_tokens: reply.promptTokens(raw.length), completion_tokens: 40, total_tokens: reply.promptTokens(raw.length) + 40 } : USAGE });
     res.end("data: [DONE]\n\n");
   });
 

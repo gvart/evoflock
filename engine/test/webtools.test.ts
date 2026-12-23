@@ -85,8 +85,12 @@ test("a page that stalls in the middle runs into the time limit", async (t) => {
   assert.ok(Date.now() - t0 < 5000);
 });
 
+test("a stray quote in a tag does not swallow the page", async (t) => {
+  for (const tag of ["<p class=it's>", '<p class="a"">', "<p title='>", '<p a = "x > y" b=c">', "<p it's>"]) assert.equal(await readPage(await page(t, `<p>before</p>${tag}after</p>`)), "before\n\nafter", tag);
+});
+
 test("tags that never close do not make reading slow", async (t) => {
   const t0 = Date.now();
-  for (const bit of ["<script", "<!--", "<a ", "<", "&", '<a b="']) await readPage(await page(t, bit.repeat(200_000)));
+  for (const bit of ["<script", "<!--", "<a ", "<", "&", '<a b="', "<a b='>", "<a b=\"'", "<a it's "]) await readPage(await page(t, bit.repeat(200_000)));
   assert.ok(Date.now() - t0 < 5000);
 });

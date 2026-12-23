@@ -12,7 +12,7 @@ import { systemClock } from "../src/clock.ts";
 import { openBrainDb } from "../src/db.ts";
 import { openJournal } from "../src/journal.ts";
 import { WAKE_INBOX_FILE } from "../src/nudge.ts";
-import { startFakeOpenai, type Reply } from "./fixtures/fake-openai.mjs";
+import { startFakeOpenai } from "./fixtures/fake-openai.mjs";
 
 const FAKE = path.join(import.meta.dirname, "fixtures", "fake-pi.mjs");
 const FIXTURES = path.join(import.meta.dirname, "fixtures", "pi");
@@ -59,6 +59,9 @@ const alive = (pid: number) => {
     return false;
   }
 };
+const killAfter = (t: { after(fn: () => void): void }, pid: number) => t.after(() => {
+  if (alive(pid)) process.kill(pid, "SIGKILL");
+});
 const dumpFile = () => path.join(tmp(), "dump.json");
 const readDump = (f: string) => JSON.parse(fs.readFileSync(f, "utf8"));
 async function until(ok: () => boolean) {
@@ -99,6 +102,7 @@ test("other tool names pass through unchanged", async () => {
 test("a run always ends with exactly one end event", async () => {
   const want: Record<string, string> = {
     text: "done", thinking: "done", "builtin-tools": "done", "mcp-tool": "done",
+    "rejected-tool": "done", "dropped-text": "done", "dropped-tool": "done",
     "error-401": "auth", "error-429": "limit", "error-refused": "error", aborted: "error",
   };
   assert.deepEqual(fs.readdirSync(FIXTURES).sort(), Object.keys(want).map((n) => `${n}.jsonl`).sort());
@@ -143,6 +147,14 @@ test("a crash says why, and a missing program ends as error; the folder is gone 
   assert.deepEqual(fs.readdirSync(os.tmpdir()).filter((f) => f.startsWith("mind-")), before);
 });
 
+test("a crash while a tool runs says how it ended", async () => {
+  const [calling] = said({ stopReason: "toolUse" });
+  const e = end(await collect(adapter({ FAKE_PI_OUT: written(calling), FAKE_PI_EXIT: "7", FAKE_PI_STDERR: `out of memory, ${TOKEN}` })));
+  assert.equal(e.reason, "error");
+  assert.match(e.detail!, /toolUse.*code 7.*out of memory/s);
+  assert.ok(!e.detail!.includes(TOKEN));
+});
+
 test("a wake: arguments, prompt, folder and the two config files", async () => {
   const dump = dumpFile();
   await collect(adapter({ FAKE_PI_DUMP: dump, FAKE_PI_OUT: fixture("text") }));
@@ -176,13 +188,56 @@ test("a value with a $ or a leading ! reaches a tool server as it is", async () 
   assert.deepEqual(self.args, ["$HOME"]);
 });
 
+test("the settings fit the window, and nothing but the wake's own end cuts a slow model off", async () => {
+  const settings = async (window: number, kind: "wake" | "sleep") => {
+    const dump = dumpFile();
+    await collect(adapter({ FAKE_PI_DUMP: dump, FAKE_PI_OUT: fixture("text") }, { contextWindow: () => window }), { ...req, kind });
+    return JSON.parse(readDump(dump).files["settings.json"]);
+  };
+  const rest = { httpIdleTimeoutMs: "disabled", cacheWarming: "off" };
+  assert.deepEqual(await settings(16_000, "wake"), { compaction: { reserveTokens: 4000, keepRecentTokens: 4000 }, ...rest });
+  assert.deepEqual(await settings(200_000, "sleep"), { compaction: { reserveTokens: 16_384, keepRecentTokens: 20_000 }, ...rest });
+});
+
+test("a rejected tool call does not show what was sent", async () => {
+  const events = await replay("rejected-tool");
+  const results = of(events, "tool_result");
+  assert.deepEqual(results.map((r) => [r.output, r.isError]), [
+    ['Validation failed for tool "mcp__self__save_account":\n  - username: missing', true],
+    ['Invalid arguments for tool "mcp__self__save_account"', true],
+  ]);
+  const { tool_call: _, ...others } = Object.groupBy(events, (e) => e.type); // the journal hides a secret there itself
+  assert.ok(!JSON.stringify(others).includes("hunter2"));
+  // what the parser says can quote the arguments too
+  const quoted = { type: "tool_execution_end", toolCallId: "1", isError: true, result: { content: [{ type: "text", text: `Invalid arguments for tool "x": Unexpected token 'h', ..."secret": hunter2secr"... is not valid JSON\n\nReceived arguments:\n{` }] } };
+  assert.deepEqual(translatePi(quoted), [{ type: "tool_result", id: "1", output: 'Invalid arguments for tool "x"', isError: true }]);
+  // only an error is cut
+  assert.equal((translatePi({ ...quoted, isError: false, result: { content: [{ type: "text", text: "a\nReceived arguments: b" }] } })[0] as any).output, "a\nReceived arguments: b");
+});
+
+test("an answer that broke off and is asked for again is told once", async () => {
+  assert.deepEqual(of(await replay("dropped-text"), "text"), [{ type: "text", text: "I look around the room. It is quiet." }]);
+});
+
+test("a tool call in an answer that broke off never ran, and is not told", async () => {
+  const events = await replay("dropped-tool");
+  assert.deepEqual(of(events, "tool_call").map((c) => c.id), ["call_2"]);
+  assert.deepEqual(of(events, "tool_result").map((r) => r.id), ["call_2"]);
+  assert.ok(!JSON.stringify(events).includes("call_1"));
+});
+
+test("a summary of the conversation is not repeated in the journal", () => {
+  const done = { type: "compaction_end", reason: "threshold", aborted: false, willRetry: false };
+  assert.deepEqual(translatePi({ ...done, result: { summary: "the password is hunter2" } }), [{ type: "other", raw: done }]);
+});
+
 test("a sleep has no tools, no tool servers and no extension", async () => {
   const dump = dumpFile();
   await collect(adapter({ FAKE_PI_DUMP: dump, FAKE_PI_OUT: fixture("text") }), { ...req, kind: "sleep" });
   const d = readDump(dump);
   assert.deepEqual(d.args.slice(-2), ["--no-tools", "--no-mcp"]);
   assert.ok(!d.args.includes("-e"));
-  assert.deepEqual(Object.keys(d.files), ["models.json"]);
+  assert.deepEqual(Object.keys(d.files).sort(), ["models.json", "settings.json"]);
 });
 
 test("the token is not in the child's arguments", async () => {
@@ -249,6 +304,40 @@ test("when SIGTERM is not enough, what it runs is stopped with it", async () => 
   assert.equal(fs.existsSync(d.dir), false, "the folder is gone");
 });
 
+test("when the processes cannot be listed, the end says so", async (t) => {
+  const dump = dumpFile();
+  const ac = new AbortController();
+  const run = collect(adapter({ FAKE_PI_HANG: "deaf", FAKE_PI_DUMP: dump }), req, ac.signal);
+  await until(() => fs.existsSync(dump) && fs.statSync(dump).size > 0);
+  const d = readDump(dump);
+  killAfter(t, d.started[0]);
+  const PATH = process.env.PATH;
+  process.env.PATH = "/nonexistent";
+  try {
+    ac.abort();
+    const e = end(await run);
+    assert.equal(e.reason, "aborted");
+    assert.match(e.detail!, /could not list.*ENOENT/i);
+  } finally {
+    process.env.PATH = PATH;
+  }
+  assert.equal(alive(d.pid), false);
+});
+
+test("a process that keeps the output open does not keep the run open", async (t) => {
+  // once with an end, once with a crash before one
+  for (const out of [fixture("text"), written({ type: "weird" })]) {
+    const dump = dumpFile();
+    const t0 = Date.now();
+    const events = await collect(adapter({ FAKE_PI_LEAVE: "holding", FAKE_PI_DUMP: dump, FAKE_PI_OUT: out }));
+    const [pid] = readDump(dump).started;
+    killAfter(t, pid);
+    assert.ok(alive(pid), "it still runs");
+    assert.equal(end(events).reason, out === fixture("text") ? "done" : "error");
+    assert.ok(Date.now() - t0 < 5000);
+  }
+});
+
 test("a reader that leaves early leaves no process and no folder", async () => {
   const dump = dumpFile();
   for await (const _ of adapter({ FAKE_PI_HANG: "1", FAKE_PI_DUMP: dump, FAKE_PI_OUT: fixture("text") }).run(req, new AbortController().signal)) break;
@@ -279,7 +368,7 @@ test("the fake model server outlives a client that leaves in the middle of a req
 
 // ---- with the real program
 
-async function live(t: { after(fn: () => unknown): void }, script: Reply[], more: Partial<Opts> = {}) {
+async function live(t: { after(fn: () => unknown): void }, script: Parameters<typeof startFakeOpenai>[0], more: Partial<Opts> = {}) {
   const s = await startFakeOpenai(script);
   t.after(() => s.close());
   const cwd = tmp();
@@ -350,6 +439,28 @@ test("a waiting message and the near-the-end notice reach the model after a tool
   assert.match(after, /About 3 minutes of this wake are left/);
   assert.doesNotMatch(JSON.stringify(posts()[2].body.messages.at(-1)), /Good morning|of this wake/, "told once");
   assert.ok(fs.existsSync(path.join(dir, `${WAKE_INBOX_FILE}.given`)));
+});
+
+test("real: a window of 16 000 takes several tool calls with a long output", real, async (t) => {
+  const window = 16_000;
+  const promptTokens = (chars: number) => Math.ceil(chars / 4);
+  let calls = 0;
+  const script = Array.from({ length: 40 }, () => (body: any) => {
+    if (!body.tools?.length) return { text: "I counted to 2000 a few times.", promptTokens }; // asked for a summary
+    return calls++ < 8 ? { tool: { name: "bash", args: { command: "seq 1 2000" } }, promptTokens } : { text: "Done.", promptTokens };
+  });
+  const { run, posts } = await live(t, script, { contextWindow: () => window });
+  const events = await run();
+  assert.equal(of(events, "tool_result").length, 8);
+  assert.equal(end(events).reason, "done", JSON.stringify(end(events)));
+  const summed = events.filter((e) => e.type === "other" && (e.raw as any).type === "compaction_end").map((e) => (e as any).raw);
+  assert.ok(summed.length > 0, "it was shortened on the way");
+  assert.deepEqual(summed.filter((c) => c.errorMessage || c.aborted), []);
+  for (const p of posts()) {
+    const size = promptTokens(JSON.stringify(p.body).length);
+    const answer = p.body.max_completion_tokens ?? p.body.max_tokens;
+    assert.ok(size + answer <= window, `${size} + ${answer}`);
+  }
 });
 
 test("real: abort in the middle of a command leaves nothing running", real, async (t) => {
