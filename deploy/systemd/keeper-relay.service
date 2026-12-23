@@ -1,0 +1,25 @@
+[Unit]
+Description=Keeper relay (the creatures' calls to the models they were given)
+After=network-online.target creatures-firewall.service keeper-helper.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=keeper-relay
+Group=keeper
+# the keys are readable by this group alone; Group= above replaces the user's own
+SupplementaryGroups=keeper-relay
+EnvironmentFile=/etc/keeper.env
+ExecStart=/usr/bin/node /opt/keeper/src/main-relay.ts
+UMask=0027
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+# the helper's socket, which the keeper's group may use
+InaccessiblePaths=-/run/keeper
+
+[Install]
+WantedBy=multi-user.target

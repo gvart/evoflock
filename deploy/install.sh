@@ -40,9 +40,9 @@ elif [[ -n $observatory ]]; then
 fi
 # a creature on this machine has a desktop; only the headless observatory has none
 desktop=yes; [[ $mode == observatory ]] && desktop=no
-units=(creature keeper-recorder keeper-helper keeper-web keeper-sensors keeper-board keeper-agent)
-if (( agent )); then enable=(keeper-helper keeper-recorder keeper-sensors keeper-agent); disable=(keeper-web keeper-board)
-else enable=(keeper-helper keeper-recorder keeper-sensors keeper-web keeper-board); disable=(keeper-agent); fi
+units=(creature keeper-recorder keeper-helper keeper-web keeper-sensors keeper-board keeper-relay keeper-agent)
+if (( agent )); then enable=(keeper-helper keeper-recorder keeper-sensors keeper-relay keeper-agent); disable=(keeper-web keeper-board)
+else enable=(keeper-helper keeper-recorder keeper-sensors keeper-relay keeper-web keeper-board); disable=(keeper-agent); fi
 if (( dry )); then
   printf 'mode: %s\ninstall: %s\nenable: %s\ndisable: %s\ndesktop: %s\n' "$mode" "${units[*]}" "${enable[*]}" "${disable[*]}" "$desktop"
   exit 0
@@ -200,7 +200,7 @@ say "host"
 bash "$stage/deploy/upgrade-host.sh" "$stage"
 
 say "services"
-for u in creature keeper-recorder keeper-helper keeper-web keeper-sensors keeper-board keeper-agent; do
+for u in creature keeper-recorder keeper-helper keeper-web keeper-sensors keeper-board keeper-relay keeper-agent; do
   install -m 0644 "$stage/deploy/systemd/$u.service" "/etc/systemd/system/$u.service"
 done
 install -m 0750 -o root -g root "$stage/deploy/update-engine.sh" /usr/local/sbin/update-engine

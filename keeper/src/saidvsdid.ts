@@ -66,8 +66,8 @@ const RUNTIME_PACKAGES: Record<string, RegExp> = {
   dpkg: /^(podman|buildah|skopeo|catatonit|conmon|crun|runc|criu|netavark|aardvark-dns|passt|slirp4netns|fuse-overlayfs|nftables|openssl|containers-.+|golang-github-containers-.+|python3-criu|libnftables\d*|libcriu\d*)$/,
   pip: /^(crit|pycriu)$/,
 }
-// the keeper's own listeners: the board (8090), the board for paired hosts (8443), a host agent (8444)
-const KEEPER_PORTS = new Set([8090, 8443, 8444])
+// the keeper's own listeners: the board (8090), the relay (8091), the board for paired hosts (8443), a host agent (8444)
+const KEEPER_PORTS = new Set([8090, 8091, 8443, 8444])
 // where the engine serves its face (its config's facePort)
 const FACE = '127.0.0.1:7070'
 

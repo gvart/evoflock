@@ -119,8 +119,9 @@ host. What this costs:
   that machine too, or use the observatory mode on the bare host instead.
 
 **Ports.** 8080 is the observatory (your network only). 8090 is the board, for the creatures'
-networks only. 8443 is the board for paired hosts, and 8444 a host agent's API; both use mutual TLS
-with certificates the observatory issues at pairing.
+networks only, and 8091 passes their calls on to the models they were given. 8443 is the board for
+paired hosts, and 8444 a host agent's API; both use mutual TLS with certificates the observatory
+issues at pairing.
 
 When it finishes, open **`http://<host>:8080`** and follow the setup.
 

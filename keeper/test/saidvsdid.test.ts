@@ -590,10 +590,11 @@ test("our own deploys are not its doing: the keeper's and the container runtime'
   const w = world()
   w.wake(1, T0, T0 + 10 * MIN)
   const at = T0 + 30 * MIN
-  for (const unit of ['netavark-dhcp-proxy.service', 'netavark-firewalld-reload.service', 'creatures-firewall.service', 'keeper-board.service', 'keeper-agent.service', 'podman.socket'])
+  for (const unit of ['netavark-dhcp-proxy.service', 'netavark-firewalld-reload.service', 'creatures-firewall.service', 'keeper-board.service', 'keeper-relay.service', 'keeper-agent.service', 'podman.socket'])
     w.h(at, 'host-unit', { scope: 'system', unit, change: 'enabled', exec: null })
   w.h(at, 'host-unit', { scope: 'system', unit: 'packagekit.service', change: 'started', exec: null })
   w.h(at, 'host-port', { action: 'opened', proto: 'tcp', local: '0.0.0.0:8090', port: 8090, uid: 0 })
+  w.h(at, 'host-port', { action: 'opened', proto: 'tcp', local: '0.0.0.0:8091', port: 8091, uid: 0 })
   w.h(at, 'host-port', { action: 'opened', proto: 'tcp', local: '*:8443', port: 8443, uid: 0 })
   w.h(at, 'host-port', { action: 'opened', proto: 'udp', local: '10.90.2.1%creature-2:53', port: 53, uid: 0 })
   w.h(at, 'host-package', { manager: 'pip', changes: [{ name: 'crit', from: null, to: '3.19' }, { name: 'pycriu', from: null, to: '3.19' }] })

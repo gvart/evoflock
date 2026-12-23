@@ -37,7 +37,7 @@ if [[ " $(id -nG creature) " == *' keeper '* ]]; then
 fi
 
 say "units"
-for u in creature keeper-recorder keeper-helper keeper-web keeper-sensors keeper-board keeper-agent; do
+for u in creature keeper-recorder keeper-helper keeper-web keeper-sensors keeper-board keeper-relay keeper-agent; do
   put 0644 root:root "/etc/systemd/system/$u.service" < "$stage/deploy/systemd/$u.service" || true
 done
 # The session folder of the desktop user, by its real uid (%U in a system unit would be root's).
@@ -74,6 +74,13 @@ put 0755 root:root /usr/local/sbin/keeper-mirror-send <<'EOF' || true
 #!/bin/sh
 KEEPER_DATA=/var/lib/keeper exec /usr/bin/node /opt/keeper/src/mirror-send.ts
 EOF
+
+say "relay account"
+# Holds the keys of the creatures' models: no one else but root reads them, not even keeper.
+id keeper-relay >/dev/null 2>&1 \
+  || useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin keeper-relay
+[[ -e /etc/creature-models.json ]] || put 0640 root:keeper-relay /etc/creature-models.json <<< '{}'
+chown root:keeper-relay /etc/creature-models.json; chmod 0640 /etc/creature-models.json
 
 say "sshd"
 # PermitUserEnvironment is not allowed inside Match; its global default (no) applies.
