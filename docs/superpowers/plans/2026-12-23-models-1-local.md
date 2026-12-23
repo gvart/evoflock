@@ -82,7 +82,7 @@ The lead already measured the main questions; see `docs/superpowers/notes/pi-1.1
 test("built-in tools take Claude Code's names and inputs", () => {
   // from fixture builtin-tools
   assert.deepEqual(calls.map((c) => c.name), ["Bash", "Write", "Edit", "Read"]);
-  assert.equal(calls[0].input.command, "echo hi");
+  assert.equal(calls[0].input.command, "echo hello && pwd");
   assert.equal(calls[1].input.file_path, "note.txt");
   assert.equal(typeof calls[2].input.new_string, "string");
 });
@@ -97,7 +97,7 @@ test("read_page returns readable text, at most 20 000 characters, and an error f
 ```
 
 - [ ] **Step 2:** Run `npm test` in `engine/`. Expected: the new tests fail, the module is missing.
-- [ ] **Step 3: Implement.** Split output on `\n` only. Tool names other than the four built-in ones pass through unchanged. Write Pi's config to a fresh temporary agent dir per run and remove it after. `costUsd` is 0. The extension calls `deliver` and `nudge`; it holds no text of its own.
+- [ ] **Step 3: Implement.** Split output on `\n` only. Tool names other than the four built-in ones pass through unchanged. Write Pi's config to a fresh temporary agent dir per run and remove it after. `costUsd` is 0. The extension calls `deliver` and `nudge`; it holds no text of its own. On abort: SIGTERM, then after 10 seconds stop Pi, kill the process group of each of its descendants, then Pi (notes, "Stopping during `bash`", third row). What an earlier finished call left running stays, as with Claude Code: a creature may start a server on purpose. Also guard the body read in `fake-openai.mjs` against a client that leaves early.
 - [ ] **Step 4:** Run `npm test && npm run typecheck`. Expected: all pass, including `disclosure.test.ts`.
 - [ ] **Step 5:** Commit: `feat(engine): a second way to think, through the pi coding agent`
 
