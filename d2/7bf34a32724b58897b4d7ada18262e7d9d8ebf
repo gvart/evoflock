@@ -1,0 +1,39 @@
+engine/test/fake-providers.test.ts
+  s_4b96431d52a7fa::t_a2050356487a9e 4,14-15,22-23,25,129-238
+engine/test/fixtures/fake-providers.d.mts
+  s_4b96431d52a7fa::t_0a33374c64190b 2-5,10,14-18,27-32
+engine/test/fixtures/fake-providers.mjs
+  s_4b96431d52a7fa::t_d0c9e296906569 18-55,59,63-64,73-76,85,128-132,136-137,139,141-148,155-157,159-161,166,188-190,207,219,246-251,260-263,267-269,271,281-284
+engine/test/fixtures/paid/claude-403.out.jsonl
+  s_4b96431d52a7fa::t_c98bd9de52cad8 1-2
+engine/test/fixtures/paid/claude-after-400.jsonl
+  s_4b96431d52a7fa::t_8ed58d7a86f662 1-4
+engine/test/fixtures/paid/claude-helpers.jsonl
+  s_4b96431d52a7fa::t_32e57d58d6cf22 1-12
+engine/test/fixtures/paid/claude-tools.jsonl
+  s_4b96431d52a7fa::t_2a4b37957c10de 1-36
+engine/test/fixtures/paid/claude-wake.jsonl
+  s_4b96431d52a7fa::t_61d1a044a15bd1 1-8,10
+engine/test/fixtures/paid/pi-gemini-403.out.jsonl
+  s_4b96431d52a7fa::t_835cb8e21dbabd 1-2
+engine/test/fixtures/paid/pi-responses-403.out.jsonl
+  s_4b96431d52a7fa::t_d89d73785a80ce 1-2
+engine/test/fixtures/paid/pictures.jsonl
+  s_4b96431d52a7fa::t_635259ead2d5c1 1-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "d27bf34a32724b58897b4d7ada18262e7d9d8ebf",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
