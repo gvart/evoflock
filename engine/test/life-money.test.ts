@@ -408,8 +408,8 @@ test("calls that share one id count each", async () => {
 });
 
 const fails = (name: string, input: unknown, isError = true): ModelEvent[] => [{ type: "tool_call", id: "1", name, input }, { type: "tool_result", id: "1", output: `Tool ${name} not found`, isError }];
-test("the same call failing ten times in a row ends the wake, whatever it thinks with, and the journal says so", async () => {
-  for (const mind of [null, OPUS, MONEY, HOURS]) {
+test("the same call failing ten times in a row ends the wake on another model than Claude, and the journal and the next wake are told so", async () => {
+  for (const mind of [MONEY, HOURS]) {
     const w = world(async function* (_req, _w, signal) {
       for (let i = 0; i < 88 && !signal.aborted; i++) yield* fails("juggle", { note: "secret-n" });
       yield { type: "end", reason: signal.aborted ? "aborted" : "done", costUsd: 0 };
@@ -424,6 +424,27 @@ test("the same call failing ten times in a row ends the wake, whatever it thinks
     await w.pass(10 * MIN);
     assert.equal(w.requests.length, 1);
     assert.ok(w.wake().nextWakeAt! >= START + 30 * MIN);
+    assert.deepEqual(w.brain.recall("same tool call failed"), [], "not a memory: it did not write this");
+    await w.pass(3 * HOUR);
+    assert.match(w.requests[1]!.prompt, /Your last note to yourself:\nI was stopped: the same tool call failed 10 times in a row\./);
+    assert.doesNotMatch(w.requests[1]!.prompt, /stopped without resting/);
+  }
+});
+
+test("Claude, and a wait with real time between the tries, may fail with the same call as often as they like", async () => {
+  const wait = { command: "sleep 10; curl -sf http://127.0.0.1:8080" };
+  for (const [mind, each] of [[null, 0], [OPUS, 0], [MONEY, 10_000], [HOURS, 10_000]] as const) {
+    const w = world(async function* (req, w, signal) {
+      for (let i = 0; i < 15 && !signal.aborted; i++) {
+        w.clock.advance(each);
+        yield* fails("Bash", wait, i < 14);
+      }
+      w.rest(req.wakeId, 30, "it is there");
+      yield { type: "end", reason: "done", costUsd: 0 };
+    }, { mind });
+    await w.step();
+    for (let i = 0; i < 20; i++) await w.turn();
+    assert.deepEqual([calls(w), w.wake().status, w.wake().note, w.entries("wake-stuck").length], [15, "rested", "it is there", 0]);
   }
 });
 
@@ -450,7 +471,7 @@ test("one that rested before it got stuck has rested", async () => {
     w.rest(req.wakeId, 30, "good night");
     for (let i = 0; i < 20 && !signal.aborted; i++) yield* fails("juggle", {});
     yield { type: "end", reason: "aborted", costUsd: 0 };
-  }, { mind: null });
+  });
   await w.step();
   for (let i = 0; i < 20; i++) await w.turn();
   assert.deepEqual([w.wake().status, w.wake().note], ["rested", "good night"]);

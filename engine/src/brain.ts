@@ -35,6 +35,10 @@ export type Wake = {
 
 // written by the engine when a wake ends without rest: kept on the wake row, never a memory
 export const MINIMAL_NOTE = "I stopped without resting.";
+export const STUCK_NOTE = "I was stopped: the same tool call failed 10 times in a row.";
+
+/** The note when it wrote one itself. */
+export const ownNote = (note: string | null | undefined): string | null => (note && note !== MINIMAL_NOTE && note !== STUCK_NOTE ? note : null);
 
 const OTHER_WAKES = "otherWakes"; // state: ids of wakes that did not think with Claude
 const NEW_STRENGTH = 0.5;
@@ -460,8 +464,8 @@ export class Brain {
           .get(r.status, r.costUsd, r.weekDelta, r.at ?? this.clock.now(), wakeId) as Row,
       );
       if (w.kind === "wake") {
-        const episode =
-          w.note && w.note !== MINIMAL_NOTE ? this.remember({ kind: "episode", text: w.note }, wakeId).id : null;
+        const note = ownNote(w.note);
+        const episode = note ? this.remember({ kind: "episode", text: note }, wakeId).id : null;
         this.wire(wakeId, episode);
       }
       this.db.exec("COMMIT");

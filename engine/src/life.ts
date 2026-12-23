@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { MINIMAL_NOTE } from "./brain.ts";
+import { MINIMAL_NOTE, STUCK_NOTE, ownNote } from "./brain.ts";
 import type { Brain, Wake } from "./brain.ts";
 import type { Clock } from "./clock.ts";
 import type { Config } from "./config.ts";
@@ -45,7 +45,8 @@ const ENDING_GRACE_MS = 3 * MIN; // time given to rest once energy runs out mid-
 const AFTER_REST_MS = MIN; // how long a wake on another model than Claude may go on once its rest is accepted,
 const AFTER_REST_CALLS = 3; // and with how many tool calls;
 const CALL_ENDS_MS = 30_000; // one that runs then gets this much more
-const MAX_FAILS = 10; // the same tool call failing this often in a row ends the wake
+const MAX_FAILS = 10; // the same tool call failing this often in a row ends a wake on another model than Claude,
+const FAILS_MS = MIN; // when it took no longer than this: "sleep 10; curl", again and again, is waiting for something
 const AGAIN_MS = MIN; // a last wake that failed before the end of its life is given again after this
 const CONTINUE_MS = MIN; // a wake that ended by itself, did something and did not rest, goes on this soon
 export const WAKE_END_FILE = "wake-end.json"; // in the data folder: when the running wake ends
@@ -69,7 +70,7 @@ type Running = {
   callsAfter?: number; // tool calls that ended since then
   open: { id: string; call: string }[]; // tool calls that run, each with its name and input, of its newest answer: an earlier one whose result never came is over
   answered?: boolean; // one of them has its result: what the model says next is another answer
-  failing?: { call: string; times: number }; // the call that failed last, and how often in a row
+  failing?: { call: string; at: number[] }; // the call that failed last, and when it did in a row
   said?: string; // what it said last
   over?: boolean; // the model has ended: only what it cost is still asked
   left?: Left | null; // with a limit in money: what was left when it ended, and what it spent
@@ -744,9 +745,11 @@ export class Life {
 
   // A model can make the same wrong call again and again, and never get out of it by itself.
   private stuck(r: Running, call: string | undefined, failed: boolean): void {
+    if (this.mind?.via !== "relay") return;
     if (!failed || call === undefined) return void (r.failing = undefined);
-    r.failing = { call, times: r.failing?.call === call ? r.failing.times + 1 : 1 };
-    if (r.failing.times < MAX_FAILS || r.why) return;
+    const now = this.d.clock.now();
+    r.failing = { call, at: [...(r.failing?.call === call ? r.failing.at : []), now].slice(-MAX_FAILS) };
+    if (r.failing.at.length < MAX_FAILS || Math.abs(now - r.failing.at[0]!) > FAILS_MS || r.why) return;
     const tool = String(JSON.parse(call)[0]).replace(/^mcp__[^_]+__/, "");
     this.d.journal.write("wake-stuck", r.id, { tool, text: `The same call of ${tool} failed ${MAX_FAILS} times in a row, so the wake ended.` });
     this.abort("stuck");
@@ -831,7 +834,7 @@ export class Life {
     if (rested && status === "rested" && cur && brain.state("restChoseMinutes") === `${r.id}:0`) {
       brain.rest(r.id, { note: cur.note!, nextWakeAt: Math.max(next, cur.nextWakeAt ?? 0), deepNext: cur.deepNext });
     }
-    if (!rested) brain.rest(r.id, { note: MINIMAL_NOTE, nextWakeAt: next, deepNext: false });
+    if (!rested) brain.rest(r.id, { note: r.why === "stuck" ? STUCK_NOTE : MINIMAL_NOTE, nextWakeAt: next, deepNext: false });
     // no rest between wakes is longer than the window allows; a usage limit or a failure keeps its own wait
     if (status !== "limit" && status !== "error") {
       const w0 = brain.wakeById(r.id)!;
@@ -907,7 +910,7 @@ export class Life {
 
   // after the last wake: its note is its last words, or else what it said last where that is given; it never wakes again
   private endLife(w: Wake, now: number, c: Config, said?: string): void {
-    const lastWords = w.note && w.note !== MINIMAL_NOTE ? w.note : said ? scrub(said, this.d.secrets?.() ?? []) : null;
+    const lastWords = ownNote(w.note) ?? (said ? scrub(said, this.d.secrets?.() ?? []) : null);
     this.d.brain.setState("lifeEnded", "1");
     fs.writeFileSync(path.join(c.dataDir, ENDED_FILE), JSON.stringify({ at: now, wakeId: w.id, lastWords }));
     this.d.journal.write("life-ended", w.id, { lastWords });
