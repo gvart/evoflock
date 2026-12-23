@@ -247,6 +247,8 @@ If Ollama runs on the observatory's own machine, nothing has to be opened: enter
 - It stops a little before the limit. Each call first sets aside the most it can cost: all its text at the highest price, and the longest answer it may give. One that might not fit is not started. With $2 a day and a model at $2 per million tokens read and $10 per million written, about $1.70 can be used. The dearer the model, the more is left over, and a limit under one longest answer is refused with the amount it needs.
 - The last wake of a life gets money that is kept for it, at most a quarter of the day's limit.
 - An answer that broke off counts with all that was set aside for it. The page names that part of today's sum. After two in a row that creature waits 10 minutes.
+- A creature must have finished one wake with this version of its engine before it can get a paid model.
+- Creatures that share a model share its limits, and each can notice from what is left that someone else spends. If one shall not know that there are others, give it an entry of its own: add the same model once more.
 - If this machine's clock is more than 5 minutes off, no paid call is made until it is right again.
 
 **The count.** What was spent is kept in one file, `/var/lib/keeper-relay/spend.db`, in containers too (the folder is on the host). The backups of a creature's brain do not have it, so include it in the backup of the machine:
@@ -256,6 +258,19 @@ sudo sqlite3 /var/lib/keeper-relay/spend.db ".backup '/path/to/your/backup/spend
 ```
 
 If the file is lost, the day and the week start again at $0, and an older copy knows nothing of what was spent since. If it cannot be read, no paid call is made; other models go on.
+
+**Going back to a version without paid models.** That version removes the paid models from its list the first time it saves, and it no longer counts a server you gave a price. So, before you go back:
+
+1. Give every creature with a paid model, or with a server that has a price, another model, and wait until its running wake is over.
+2. Keep a copy: `sudo cp -a /etc/creature-models /root/creature-models.kept` (it has the keys in it).
+
+After you have gone forward again, put the list and its keys back. Models you added meanwhile are lost by this. Then give the creatures their models again:
+
+```
+sudo systemctl stop keeper-helper keeper-relay
+sudo cp -a /root/creature-models.kept/{models,keys}.json /etc/creature-models/
+sudo systemctl start keeper-relay keeper-helper
+```
 
 **Keys.** A key is kept in `/etc/creature-models`, which only root and one small service, `keeper-relay`, can read. That service passes the creature's calls on and adds the key. The creature is never given it, only a token of its own that works nowhere else. The creature on the Pi itself has sudo, though, and could read the folder, and then spend with the key around every limit here: for a key that costs money, set a limit with the service that issued it. Creatures in containers can't.
 

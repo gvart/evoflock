@@ -1,7 +1,7 @@
 import { request as httpRequest, type IncomingMessage } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { inputBound, Refused, THEIRS, type Checked, type Last } from './formats.ts'
-import { givens, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, sizesOf, type ModelEntry } from './models.ts'
+import { earlier, givens, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, sizesOf, type ModelEntry } from './models.ts'
 import { CAP, capFor, FLOOR, most, usd, type Price } from './money.ts'
 import type { RelayOptions } from './relay.ts'
 import { dayStart, weekStart, type Ask, type Limits, type Room, type Spend } from './spend.ts'
@@ -102,7 +102,8 @@ export function makeTill(o: RelayOptions) {
     let mine = 0
     for (const [id, g] of givens(o.dir)) {
       if (id === creature) {
-        const l = limitOf(m, g)
+        // a wake that runs may still call the model it had before, with the limit it had with it
+        const l = limitOf(m, g.model === m.id ? g : earlier(g).find((b) => b.model === m.id) ?? {})
         if (l?.kind !== 'money') throw new Error('a creature has no limit in money for a model that has one')
         share = { day: l.day === null ? null : nanoLimit(l.day), week: l.week === null ? null : nanoLimit(l.week) }
       }

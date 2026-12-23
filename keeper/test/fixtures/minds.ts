@@ -9,6 +9,7 @@ import { makeSteward, type StewardOptions } from '../../src/steward.ts'
 import { writeSetup } from '../../src/setup.ts'
 import { readSecret, writeSecret } from '../../src/minds.ts'
 import type { HelperEnv } from '../../src/helper.ts'
+import { BASE, saveKey, saveModel, type ModelEntry } from '../../src/models.ts'
 import type { Prices } from '../../src/prices.ts'
 
 export const LOGIN = 'CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-SENTINELtokenAAAAAAAAAAAAAAAAAAAA\n'
@@ -55,7 +56,14 @@ export function mindWorld(o: { alive?: boolean; login?: boolean; relayPort?: num
   }
   const add = async (over: Record<string, unknown> = {}) => (await s.handle({ do: 'model-add', set: { name: 'Home server', provider: 'local', modelId: 'qwen3:8b', baseUrl: 'host:11434', ...over } })).model!
   const addPaid = (over: Record<string, unknown> = {}) => s.handle({ do: 'model-add', set: { name: 'Paid', provider: 'openrouter', modelId: 'z/plain', key: 'sk-or-SENTINEL-key-4321', money: { price: PRICE, day: 2, week: 10 }, ...over } })
+  /** An entry of a provider that cannot be added yet, as it will be saved. */
+  const saved = (provider: keyof typeof BASE, over: Partial<ModelEntry> = {}): ModelEntry => {
+    const m: ModelEntry = { id: provider, name: 'Paid', provider, modelId: 'z/plain', deepId: null, baseUrl: BASE[provider], keyEnd: null, contextWindow: 64_000, test: null, money: { price: PRICE, deepPrice: null, day: 2, week: 10, checkedAt: 1 }, ...over }
+    saveModel(models, m)
+    saveKey(models, m.id, 'sk-SENTINEL-key-4321', m.baseUrl)
+    return m
+  }
   mkdirSync(join(e.dataDir, 'control'), { recursive: true })
   engineAt(e.creatureHome)
-  return { ...c, l, e, s, one, models, envFile, services, broken, program, brain, mindOf, wake, add, addPaid, listed, env: () => read(envFile), envOf: (id: number) => read(pathsOf(c.roots, id).envFile), dataOf: (id: number) => pathsOf(c.roots, id).data }
+  return { ...c, l, e, s, one, models, envFile, services, broken, program, brain, mindOf, wake, add, addPaid, saved, listed, env: () => read(envFile), envOf: (id: number) => read(pathsOf(c.roots, id).envFile), dataOf: (id: number) => pathsOf(c.roots, id).data }
 }

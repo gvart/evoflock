@@ -28,9 +28,11 @@ export type ModelEntry = {
 /** What a creature may use of its model: the shares of Claude's own numbers, minutes awake a day, or its share of the
  *  model's money in dollars, null for up to all of it. */
 export type Limit = { kind: 'usage' } | { kind: 'time'; minutesPerDay: number } | { kind: 'money'; day: number | null; week: number | null }
+/** A model a creature had, with its limit for that one. */
+export type Earlier = { model: string; until: number; limit?: Limit }
 /** `before`: the models it had, one of which the wake that runs now may have: allowed until that is over, and for a day at
  *  most. `restart`: it has to be started again to know its token. `lifeEnds`: from the helper's own record. */
-export type Given = { model: string; token: string; limit?: Limit; lifeEnds?: number; before?: { model: string; until: number }[]; restart?: true }
+export type Given = { model: string; token: string; limit?: Limit; lifeEnds?: number; before?: Earlier[]; restart?: true }
 type Minds = {
   creatures: Record<string, Given>
   /** tokens of test runs; they end by themselves in case the helper dies */
@@ -198,7 +200,7 @@ export function saveModel(dir: string, m: ModelEntry): void {
 }
 
 /** The earlier models a creature may still use. */
-export const earlier = (g: Given): { model: string; until: number }[] => (g.before ?? []).filter((b) => b.until > Date.now())
+export const earlier = (g: Given): Earlier[] => (g.before ?? []).filter((b) => b.until > Date.now())
 
 /** Whether a creature has it, or may still be in a wake with it. */
 export const inUse = (dir: string, id: string): boolean => Object.values(minds(dir, true).creatures).some((c) => c.model === id || earlier(c).some((b) => b.model === id))
@@ -219,7 +221,7 @@ export function assign(dir: string, creature: number, modelId: string, limit?: L
   const token = had?.token ?? newToken()
   // The wake that runs now may have any of them: the first of several changes, or a later one it started with
   const was = had?.model ?? from
-  const before = [...(had ? earlier(had) : []).filter((b) => b.model !== was), ...(was ? [{ model: was, until: Date.now() + BEFORE_MS }] : [])].filter((b) => b.model !== modelId)
+  const before = [...(had ? earlier(had) : []).filter((b) => b.model !== was), ...(was ? [{ model: was, until: Date.now() + BEFORE_MS, limit: had?.limit }] : [])].filter((b) => b.model !== modelId)
   save(dir, mindsFile(dir), { ...all, creatures: { ...all.creatures, [creature]: { ...had, model: modelId, token, limit, before: before.length ? before : undefined } } })
   return { token }
 }

@@ -402,7 +402,9 @@ function checkEntry(v: unknown): Partial<ModelEntry> {
   }
   if ('provider' in v) {
     if (v.provider === CLAUDE) throw new Refused(400, 'Claude is not added here: it is connected for each creature')
-    if (v.provider !== 'local' && !isPaid(v.provider)) throw new Refused(400, `provider must be local, ${Object.keys(BASE).join(', ')}`)
+    // the relay cannot speak to the others yet
+    if (isPaid(v.provider) && v.provider !== 'openrouter') throw new Refused(400, 'A model of this provider cannot be added yet. Choose OpenRouter, or a server with its address.')
+    if (v.provider !== 'local' && !isPaid(v.provider)) throw new Refused(400, 'provider must be local or openrouter')
     out.provider = v.provider
   }
   if ('modelId' in v) {

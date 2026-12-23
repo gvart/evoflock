@@ -57,7 +57,7 @@ The rules that make it an honest experiment:
 
 ## Install
 
-Three ways, from one repo. Each creature needs something to think with, chosen later in the
+Four ways, from one repo. Each creature needs something to think with, chosen later in the
 observatory in the browser: a **Claude subscription or Anthropic API key**, or [another model](#models).
 You also need a Mac or Linux machine with Node 24+ to push from:
 
