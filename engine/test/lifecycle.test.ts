@@ -125,7 +125,7 @@ test("a first message stays unread when the first wake fails, and is read when o
   assert.match(w.requests[0]!.prompt, /Hello, little one\./);
   assert.deepEqual(w.brain.unread().map((m) => m.text), ["Hello, little one."]);
   assert.equal(w.entries().filter((e) => e.type === "message-read").length, 0);
-  await w.run(30 * MIN);
+  await w.run(2 * HOUR);
   assert.match(w.requests[1]!.prompt, /Hello, little one\./);
   assert.deepEqual(w.brain.unread(), []);
   assert.equal(w.entries().filter((e) => e.type === "message-read").length, 1);

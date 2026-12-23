@@ -366,6 +366,20 @@ test("pi adapter: a reader that pauses 1.5 s after the first event still gets ev
   assert.ok(Date.now() - t0 < 6000);
 });
 
+test("pi adapter: a process that keeps writing after a crash holds the run open for 10 seconds at most", async (t) => {
+  const dump = dumpFile();
+  const t0 = Date.now();
+  const run = collect(adapter({ FAKE_PI_LEAVE: "writing", FAKE_PI_DUMP: dump, FAKE_PI_OUT: written({ type: "weird" }) }));
+  await until(() => fs.existsSync(dump) && fs.statSync(dump).size > 0);
+  const [pid] = readDump(dump).started;
+  killAfter(t, pid);
+  const early = await Promise.race([run, new Promise<null>((r) => setTimeout(() => r(null), 16_000).unref())]);
+  assert.ok(early, "it has ended");
+  assert.equal(end(early).reason, "error");
+  assert.ok(Date.now() - t0 >= 9000, "its output was read for a while");
+  assert.ok(alive(pid), "the process itself is left alone");
+});
+
 test("pi adapter: a stall of the whole engine after the exit loses nothing", async () => {
   const out: ModelEvent[] = [];
   let stalled = false;

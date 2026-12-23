@@ -236,7 +236,7 @@ test("pause aborts the current wake and holds; removing it resumes", async () =>
 
 test("a message wakes it at once with energy available, and waits without", async () => {
   const h: { s?: ReturnType<typeof setup> } = {};
-  const a = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 600)(r), () => []]));
+  const a = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 600)(r), () => [{ type: "text", text: "I read it" }]]));
   await a.step();
   a.clock.advance(MIN);
   a.inbox("1.json", JSON.stringify({ text: "hello little one" }));
@@ -1428,7 +1428,7 @@ test("a message not handed over before the wake ends stays unread for the next w
 
 test("messages read at the start of a wake each get a message-read event", async () => {
   const h: { s?: ReturnType<typeof setup> } = {};
-  const a = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 600)(r), () => []]));
+  const a = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 600)(r), () => [{ type: "text", text: "I read them" }]]));
   await a.step();
   a.clock.advance(MIN);
   a.inbox("1.json", JSON.stringify({ text: "one" }));
@@ -1717,15 +1717,17 @@ test("time limit: sleeps count too", async () => {
 });
 
 test("time limit: reached during a wake, the wake is told it is ending, then ends", async () => {
+  const { nudge } = await import("../src/nudge.ts");
   const s = setup(usesThenBlocks([{ type: "text", text: "busy" }]), { schedule: ONE_PART });
   think(s, { ...QWEN, ...minutes(20) });
   await s.life.tick();
-  await runFor(s, 19 * MIN);
-  assert.deepEqual(ofType(s, "wake-ending"), []);
+  const file = path.join(s.dir, "wake-end.json");
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { wakeId: 1, endsAt: START + 20 * MIN, why: "quota", zone: "UTC" });
+  await runFor(s, 14 * MIN);
+  assert.equal(nudge(file, s.clock.now()), null);
   await runFor(s, MIN);
-  assert.deepEqual(ofType(s, "wake-ending")[0]?.payload, { why: "quota", endsAt: START + 23 * MIN });
-  assert.equal(JSON.parse(fs.readFileSync(path.join(s.dir, "wake-end.json"), "utf8")).why, "quota");
-  await runFor(s, 2 * MIN);
+  assert.match(nudge(file, s.clock.now())!, /About 5 minutes .* because your energy for now is used up/);
+  await runFor(s, 4 * MIN);
   assert.deepEqual(ofType(s, "wake-abort"), [], "time to rest first");
   await runFor(s, MIN);
   await s.life.settled();
@@ -1954,4 +1956,159 @@ test("on a time limit a wake that was cut off is given no made-up cost, and time
   assert.equal(s.requests.length, 2);
   assert.match(s.requests[1]!.prompt, /unconscious for about 5 hours/);
   await again.stop();
+});
+
+// --- a message, or a change of mind, in a wake that never happened ---
+
+const DOWN: ModelEvent[] = [{ type: "end", reason: "error", costUsd: 0, detail: "Connection error" }];
+const givenIn = (s: S, text: string) => s.requests.map((r, i) => (r.prompt.includes(text) ? i : -1)).filter((i) => i >= 0);
+const seconds = async (s: S, n: number) => {
+  for (let i = 0; i < n; i++) {
+    s.clock.advance(1000);
+    await s.step();
+  }
+};
+
+for (const born of [false, true]) {
+  test(`${born ? "later in life" : "newborn"}: a message waits out the usual time after a wake that failed, and is given once, in the wake that works`, async () => {
+    let up = false;
+    const h: { s?: S } = {};
+    const s = (h.s = setup([(r) => (up ? rests(h.s!.brain, h.s!.clock, 600)(r) : DOWN)]));
+    if (born) lived(s);
+    s.inbox("1.json", JSON.stringify({ text: "are you there?" }));
+    await s.step();
+    assert.equal(s.requests.length, 1);
+    await seconds(s, 61);
+    assert.equal(s.requests.length, 1, "no wake each second");
+    assert.equal(s.brain.unread().length, 1, "a wake that never happened read nothing");
+    fs.writeFileSync(s.ctl("wake-now"), "");
+    await s.step();
+    assert.equal(s.requests.length, 2, "wake-now is at once");
+    const failed = s.brain.lastWakes(1)[0]!;
+    up = true;
+    await s.run(failed.nextWakeAt! - s.clock.now() - MIN);
+    assert.equal(s.requests.length, 2);
+    await s.run(2 * MIN);
+    assert.equal(s.requests.length, 3);
+    assert.equal(s.brain.lastWakes(1)[0]!.reason, "message");
+    assert.deepEqual(s.brain.unread(), []);
+    await s.run(11 * HOUR);
+    assert.ok(s.requests.length > 3);
+    assert.deepEqual(givenIn(s, "are you there?"), [0, 1, 2]);
+    assert.equal(ofType(s, "message-read").length, 1);
+  });
+}
+
+test("a wake that ends well without a word does not start again at once for the same message", async () => {
+  const s = setup([() => []]);
+  s.inbox("1.json", JSON.stringify({ text: "are you there?" }));
+  await s.step();
+  await seconds(s, 61);
+  assert.equal(s.requests.length, 1);
+});
+
+test("a message is read once the wake that got it has spoken, also when the power goes then; before that it is given again", async () => {
+  for (const spoke of [true, false]) {
+    const s = setup(usesThenBlocks(spoke ? [{ type: "text", text: "I read it" }] : [{ type: "other", raw: {} }]));
+    lived(s);
+    s.inbox("1.json", JSON.stringify({ text: "are you there?" }));
+    await s.life.tick();
+    await new Promise((r) => setImmediate(r));
+    s.clock.advance(MIN);
+    await s.life.tick();
+    assert.ok(!fs.existsSync(path.join(s.dir, WAKE_INBOX_FILE)), "not handed over a second time in the same wake");
+    s.clock.advance(HOUR); // the power goes
+    const again = s.newLife();
+    again.recover();
+    s.clock.advance(MIN);
+    await again.tick();
+    assert.deepEqual(givenIn(s, "are you there?"), spoke ? [0] : [0, 1]);
+    await again.stop();
+  }
+});
+
+test("a new mind that has spoken counts as told, also when the power goes then", async () => {
+  const s = setup(usesThenBlocks([{ type: "text", text: "hm" }]));
+  think(s, OPUS);
+  await s.life.tick();
+  await new Promise((r) => setImmediate(r));
+  let life = s.life;
+  for (const m of [QWEN, OPUS]) {
+    think(s, m);
+    s.clock.advance(5 * MIN); // the power goes
+    life = s.newLife();
+    life.recover();
+    await life.tick();
+    await new Promise((r) => setImmediate(r));
+  }
+  assert.match(s.requests[1]!.prompt, /You now think with qwen3:8b\. Before, it was Claude Opus\./);
+  assert.match(s.requests[2]!.prompt, /You now think with Claude Opus\. Before, it was qwen3:8b\./);
+  await life.stop();
+});
+
+test("back on Claude, the hours on another model do not count against its five-hour quota", async () => {
+  const s = lasting(90, 5, { quota: { fiveHour: 0.2 } }); // one hour in five
+  lived(s);
+  think(s, { ...QWEN, ...minutes(1000) });
+  fs.writeFileSync(s.ctl("wake-now"), "");
+  await s.step();
+  think(s, null);
+  await s.run(5 * MIN);
+  assert.equal(s.requests.length, 2);
+  assert.equal(s.requests[1]!.mind, undefined);
+  await s.run(10 * MIN);
+  assert.equal(s.requests.length, 2, "its own 90 minutes do count");
+  assert.match(ofType(s, "decision").at(-1)!.payload.reason, /quota/);
+});
+
+test("time limit: a wake is told no more time than today's minutes allow; wake-now and a last wake keep their length", async () => {
+  const { nudge } = await import("../src/nudge.ts");
+  const start = async (o: { at?: number; wakeNow?: boolean; diesAt?: number } = {}) => {
+    const s = setup(blocking);
+    s.clock.advance(o.at ?? 0);
+    const w = s.brain.startWake("alarm", "m");
+    s.clock.advance(50 * MIN);
+    s.brain.rest(w.id, { note: "n", nextWakeAt: s.clock.now(), deepNext: false });
+    s.brain.endWake(w.id, { status: "rested", costUsd: 0, weekDelta: 0 });
+    s.brain.setState("born", "1");
+    if (o.diesAt) fs.writeFileSync(path.join(s.dir, "life.json"), JSON.stringify({ lifeId: 1, bornAt: START, lifespanDays: 1, diesAt: s.clock.now() + o.diesAt, mode: "with" }));
+    if (o.wakeNow) fs.writeFileSync(s.ctl("wake-now"), "");
+    think(s, QWEN);
+    await s.life.tick();
+    const endsAt = JSON.parse(fs.readFileSync(path.join(s.dir, "wake-end.json"), "utf8")).endsAt;
+    return { s, left: (endsAt - s.clock.now()) / MIN, endsAt };
+  };
+  const a = await start();
+  assert.equal(a.left, 10);
+  assert.match(a.s.requests[0]!.prompt, /You can stay up 10 min \(until 09:00\)/);
+  await runFor(a.s, 5 * MIN);
+  assert.match(nudge(path.join(a.s.dir, "wake-end.json"), a.s.clock.now())!, /About 5 minutes of this wake are left \(it ends at 09:00\) because your energy for now is used up/);
+  await runFor(a.s, 4 * MIN);
+  assert.deepEqual(ofType(a.s, "wake-abort"), []);
+  await runFor(a.s, MIN);
+  await a.s.life.settled();
+  assert.equal(ofType(a.s, "wake-abort").length, 1);
+
+  const b = await start({ wakeNow: true });
+  assert.equal(b.left, 60);
+  await runFor(b.s, 59 * MIN);
+  assert.deepEqual(ofType(b.s, "wake-ending").concat(ofType(b.s, "wake-abort")), [], "and it is not cut short");
+  await b.s.life.stop();
+
+  // the minutes come back at midnight, 5 minutes from here
+  const c = await start({ at: 15 * HOUR + 5 * MIN });
+  assert.equal(c.left, 60);
+  await c.s.life.stop();
+
+  // its life ends in 30 minutes: these 10 are not its last wake, which comes at the end and has its own length
+  const d = await start({ diesAt: 30 * MIN });
+  assert.equal(d.left, 10);
+  assert.doesNotMatch(d.s.requests[0]!.prompt, /This is your last wake/);
+  await runFor(d.s, 10 * MIN);
+  await d.s.life.settled();
+  await runFor(d.s, 20 * MIN);
+  assert.equal(d.s.requests.length, 2);
+  assert.match(d.s.requests[1]!.prompt, /This is your last wake/);
+  assert.match(d.s.requests[1]!.prompt, /You can stay up 15 min/);
+  await d.s.life.stop();
 });

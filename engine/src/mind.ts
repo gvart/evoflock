@@ -25,7 +25,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const isWhole = (v: unknown, hi: number): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 1 && v <= hi;
 // it becomes an argument of a program
 const isModel = (v: unknown): v is string => typeof v === "string" && /^[^\s\p{C}-][^\p{C}\u2028\u2029]*$/u.test(v);
-const oneLine = (name: string) => [...name.replace(/[\p{C}\p{Z}]+/gu, " ").trim()].slice(0, MAX_NAME).join("").trim();
+const oneLine = (name: string) => [...name.replace(/["“”„]/g, "").replace(/[\p{C}\p{Z}]+/gu, " ").trim()].slice(0, MAX_NAME).join("").trim();
 
 function parseLimit(v: unknown, via: Mind["via"]): Mind["limit"] | null {
   if (!isObj(v)) return null;
@@ -80,10 +80,10 @@ export function keptMind(raw: string | null): Mind | null {
 export const mindId = (m: Mind | null): string => (m ? JSON.stringify([m.via, m.name, m.model, m.deep]) : "");
 
 // The name was written by someone else: it is told as data, on one line. One that could be read as more
-// than a name is quoted.
+// than a name, or has more than three words, is quoted.
 function told(name: string): string {
   const n = oneLine(name);
-  return /^([\p{L}\p{N}\p{M}._:/@+()-]*[\p{L}\p{N}\p{M}+)]( |$)){1,5}$/u.test(n) ? n : JSON.stringify(n);
+  return /^([\p{L}\p{N}\p{M}._:/@+()-]*[\p{L}\p{N}\p{M}+)]( |$)){1,3}$/u.test(n) ? n : `"${n}"`;
 }
 
 /** `before`: the name it was last told; null for a creature that never had another mind, "" when what it had is not known */
@@ -118,10 +118,16 @@ export function localDay(now: number, zone: string): { start: number; end: numbe
 }
 
 /** Today's minutes under a time limit: all wakes and sleeps since local midnight, whatever they thought with. */
-export function dayLimit(mind: Mind | null, brain: { runMsSince(t: number, sleeps: boolean): number }, now: number, timeZone: string | null): DayLimit | undefined {
+export function dayLimit(mind: Mind | null, brain: { runMsSince(t: number, all: boolean): number }, now: number, timeZone: string | null): DayLimit | undefined {
   if (mind?.limit.kind !== "time") return undefined;
   const { start, end } = localDay(now, localZone(timeZone));
   return { usedMs: brain.runMsSince(start, true), allowedMs: mind.limit.minutesPerDay * 60_000, resetsAt: end };
+}
+
+/** When a wake starting now has used up its minutes. Past midnight it also has the next day's. */
+export function dayEnd(d: DayLimit, now: number): number {
+  const end = now + Math.max(0, d.allowedMs - d.usedMs);
+  return end < d.resetsAt ? end : d.resetsAt + d.allowedMs;
 }
 
 export const contextWindow = (m: Mind): number => m.contextWindow ?? DEFAULT_WINDOW;

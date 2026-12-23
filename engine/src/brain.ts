@@ -36,6 +36,7 @@ export type Wake = {
 // written by the engine when a wake ends without rest: kept on the wake row, never a memory
 export const MINIMAL_NOTE = "I stopped without resting.";
 
+const OTHER_WAKES = "otherWakes"; // state: ids of wakes that did not think with Claude
 const NEW_STRENGTH = 0.5;
 const LINK_WEIGHT = 0.3;
 const DAY = 86_400_000;
@@ -505,12 +506,19 @@ export class Brain {
     return r.c;
   }
 
-  // how long wakes (not sleeps) ran from t to now; a running wake counts up to now
-  runMsSince(t: number, sleeps = false): number {
+  // a wake that thought with another model than Claude; the newest are kept, more than five hours can hold
+  noteOther(wakeId: number): void {
+    const ids: number[] = JSON.parse(this.state(OTHER_WAKES) ?? "[]");
+    this.setState(OTHER_WAKES, JSON.stringify([...ids, wakeId].slice(-500)));
+  }
+
+  // how long wakes on Claude (not sleeps) ran from t to now, or with `all` every wake and sleep;
+  // a running one counts up to now
+  runMsSince(t: number, all = false): number {
     const now = this.clock.now();
     const r = this.db
-      .prepare("SELECT COALESCE(SUM(MIN(COALESCE(ended_at, ?), ?) - MAX(started_at, ?)), 0) AS ms FROM wakes WHERE (kind = 'wake' OR ?) AND COALESCE(ended_at, ?) > ? AND started_at < ?")
-      .get(now, now, t, sleeps ? 1 : 0, now, t, now) as Row;
+      .prepare("SELECT COALESCE(SUM(MIN(COALESCE(ended_at, ?), ?) - MAX(started_at, ?)), 0) AS ms FROM wakes WHERE (? OR (kind = 'wake' AND id NOT IN (SELECT value FROM json_each(?)))) AND COALESCE(ended_at, ?) > ? AND started_at < ?")
+      .get(now, now, t, all ? 1 : 0, this.state(OTHER_WAKES) ?? "[]", now, t, now) as Row;
     return Math.max(0, r.ms);
   }
 

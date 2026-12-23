@@ -7,6 +7,7 @@ import type { EndReason, ModelAdapter, ModelEvent, WakeRequest } from "./types.t
 
 const KILL_AFTER_MS = 10_000;
 const CLOSE_WITHIN_MS = 1000;
+const MAX_CLOSE_TRIES = 10;
 const EXTENSION = path.join(import.meta.dirname, "pi-extension.ts");
 const WEBTOOLS = path.join(import.meta.dirname, "..", "webtools.ts");
 
@@ -159,6 +160,7 @@ export function piAdapter(opts: {
     const env = { ...opts.env, MIND_TOKEN: opts.token, CREATURE_WAKE_END: opts.wakeEndFile };
     const child = spawn(opts.bin, args, { cwd: req.cwd, env, stdio: ["pipe", "pipe", "pipe"] });
 
+    const reader = { busy: false };
     let spawnError: Error | null = null;
     let exited = false;
     let aborted = false;
@@ -184,13 +186,16 @@ export function piAdapter(opts: {
         how = `exited with ${code === null ? signal : `code ${code}`}`;
         // a process it left behind can hold its output open: it is closed once nothing came for a while and
         // all that came was read. After a stall what Pi wrote may still wait in the pipe, so the check comes
-        // one turn after the timer, when that was taken in.
+        // one turn after the timer, when that was taken in. One that keeps writing is given ten tries, not
+        // counting those at which our reader is still busy with what came before.
         const out = child.stdout as Socket;
         let t: NodeJS.Timeout;
+        let tries = 0;
         const closeWhenQuiet = () => {
           const had = out.bytesRead;
           t = setTimeout(() => setImmediate(() => {
-            if (!aborted && !out.destroyed && (out.bytesRead > had || out.readableLength > 0)) return closeWhenQuiet();
+            if (!reader.busy) tries++;
+            if (!aborted && !out.destroyed && tries < MAX_CLOSE_TRIES && (out.bytesRead > had || out.readableLength > 0)) return closeWhenQuiet();
             out.destroy();
             child.stderr.destroy();
           }), CLOSE_WITHIN_MS);
@@ -218,7 +223,7 @@ export function piAdapter(opts: {
 
     let last: Record<string, any> | null = null; // the newest assistant message, once it is finished
     try {
-      for await (const line of lines(child.stdout)) {
+      for await (const line of lines(child.stdout, reader)) {
         if (!line.trim()) continue;
         let ev: unknown;
         try {
@@ -278,14 +283,19 @@ export function piAdapter(opts: {
 
 // readline also splits on the unicode line separators, which are allowed inside a JSON string.
 // A last line without its end was cut off, and could show half of a secret: it is dropped.
-async function* lines(stream: NodeJS.ReadableStream): AsyncGenerator<string> {
+// `reader` is busy while a line is out and the next was not asked for.
+async function* lines(stream: NodeJS.ReadableStream, reader: { busy: boolean }): AsyncGenerator<string> {
   let rest = "";
   try {
     for await (const chunk of stream.setEncoding("utf8")) {
       const parts = (chunk as string).split("\n");
       parts[0] = rest + parts[0];
       rest = parts.pop()!;
-      yield* parts;
+      for (const line of parts) {
+        reader.busy = true;
+        yield line;
+        reader.busy = false;
+      }
     }
   } catch (e) {
     // closed from our side, after Pi was gone

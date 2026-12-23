@@ -457,3 +457,17 @@ test("runMsSince counts sleeps too when asked", () => {
   clock.advance(HOUR / 2);
   assert.equal(brain.runMsSince(t0, true), 1.5 * HOUR);
 });
+
+test("runMsSince leaves out wakes noted as another model's, unless all are asked for; the note survives a restart", () => {
+  const { dir, clock, brain, wake } = setup();
+  const t0 = clock.now();
+  clock.advance(HOUR);
+  brain.endWake(wake, { status: "rested", costUsd: 0, weekDelta: 0 }); // nothing noted: Claude
+  const w = brain.startWake("alarm", "m");
+  brain.noteOther(w.id);
+  clock.advance(HOUR / 2);
+  brain.endWake(w.id, { status: "rested", costUsd: 0, weekDelta: 0 });
+  const again = new Brain(openBrainDb(dir, clock), clock, openJournal(dir, clock));
+  assert.equal(again.runMsSince(t0), HOUR);
+  assert.equal(again.runMsSince(t0, true), 1.5 * HOUR);
+});
