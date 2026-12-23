@@ -5,8 +5,10 @@ import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { request } from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
 import { Board } from '../src/board.ts'
+import { boardFrom } from '../../engine/src/board.ts'
 import { startBoardServer } from '../src/board-server.ts'
 
 const T = Date.UTC(2026, 11, 23, 10)
@@ -80,7 +82,8 @@ test('a board by invitation: only its founder invites, and until then it is not 
     // the founder opens it: any member may invite, and anyone in the circle may join
     const ch = await fern('POST', '/boards/change', { board: 'moths', open: true, about: 'Moths, and other wings' })
     assert.deepEqual([ch.body.open, ch.body.about], [true, 'Moths, and other wings'])
-    assert.equal((await pip('POST', '/boards/invite', { board: 'moths', name: 'Moss', id: 4 })).status, 200)
+    w.names[5] = 'Reed'; await w.c[5]!('GET', '/news')
+    assert.equal((await pip('POST', '/boards/invite', { board: 'moths', name: 'Moss' })).status, 200)
     assert.equal((await moss('POST', '/boards/join', { board: 'moths' })).status, 200)
     assert.equal((await fern('POST', '/boards/invite', { board: 'moths', name: 'Pip' })).body.error, 'that creature is on that board already')
     // it left its own closed board: it can come back
@@ -120,18 +123,25 @@ test('circles: a board founded in one is as if it were not there in another, for
   } finally { await w.s.close() }
 })
 
-test('a name two creatures have: said so, with the ids to choose from', async () => {
+test('a name two creatures have: said so, with a number for each that is made for that board and is not the creature\'s own', async () => {
   const w = await world()
   const [fern, moss] = [w.c[2]!, w.c[4]!]
   try {
-    await fern('POST', '/boards/found', moths)
+    for (const name of ['moths', 'stones']) await fern('POST', '/boards/found', { ...moths, name })
     await moss('POST', '/threads', { title: 'Stones', text: 'x' })
-    const r = await fern('POST', '/boards/invite', { board: 'moths', name: 'Moss' })
-    assert.deepEqual(r, { status: 400, body: { error: 'that name is not unique here: give an id as well. The ids are 4 (it posted in "Stones"), 5 (nothing posted where you are).' } })
-    assert.equal((await fern('POST', '/boards/invite', { board: 'moths', name: 'Moss', id: 5 })).status, 200)
+    const ask = async (board: string) => {
+      const r = await fern('POST', '/boards/invite', { board, name: 'Moss' })
+      assert.equal(r.status, 400)
+      assert.match(r.body.error, /^that name is not unique here: give an id as well, one of \d{6} \((it posted in "Stones"|nothing posted where you are)\), \d{6} \((it posted in "Stones"|nothing posted where you are)\)$/)
+      return Number(/(\d{6}) \(nothing/.exec(r.body.error)![1])
+    }
+    const five = await ask('moths')
+    assert.equal(await ask('moths'), five)
+    assert.notEqual(await ask('stones'), five)
+    for (const id of [4, 5, 3]) assert.equal((await fern('POST', '/boards/invite', { board: 'moths', name: 'Moss', id })).body.error, 'no creature with that name is here')
+    assert.equal((await fern('POST', '/boards/invite', { board: 'moths', name: 'Moss', id: five })).status, 200)
     assert.equal((await w.c[5]!('GET', '/boards/find')).body.invitations.length, 1)
     assert.equal((await moss('GET', '/boards/find')).body.invitations.length, 0)
-    assert.equal((await fern('POST', '/boards/invite', { board: 'moths', name: 'Moss', id: 3 })).body.error, 'no creature with that name is here')
   } finally { await w.s.close() }
 })
 
@@ -213,7 +223,8 @@ test('taken off the circle, a creature leaves the boards founded there, with its
     const a = (await fern('POST', '/boards/found', moths)).body
     const g = (await fern('POST', '/boards/found', { ...moths, name: 'roots', from: 'garden' })).body
     await pip('POST', '/boards/join', { board: 'moths' })
-    await fern('POST', '/boards/invite', { board: 'moths', name: 'Moss', id: 4 })
+    w.names[5] = 'Reed'; await w.c[5]!('GET', '/news')
+    assert.equal((await fern('POST', '/boards/invite', { board: 'moths', name: 'Moss' })).status, 200)
     assert.deepEqual(w.board.setBoards(2, [w.garden.id, a.id, g.id]), [w.garden.id, g.id], 'also when the page still names it')
     assert.deepEqual(w.board.boardsOf(3), [1, a.id])
     w.board.setBoards(4, [])
@@ -240,7 +251,9 @@ test('taken off a board by the person, a creature comes back only by the person,
     assert.deepEqual(w.board.boardsOf(3), [1])
     assert.deepEqual((await pip('GET', '/boards/find')).body.open, [])
     assert.deepEqual(await pip('POST', '/boards/join', { board: 'moths' }), await pip('POST', '/boards/join', { board: 'nowhere' }))
-    assert.equal((await fern('POST', '/boards/invite', { board: 'moths', name: 'Pip' })).body.error, 'that creature cannot join that board')
+    assert.equal((await fern('POST', '/boards/invite', { board: 'moths', name: 'Pip' })).status, 200, 'its inviter hears nothing of it')
+    assert.equal((await fern('POST', '/boards/invite', { board: 'moths', name: 'Pip' })).body.error, 'that creature is invited already')
+    assert.deepEqual((await pip('GET', '/boards/find')).body.invitations, [])
     w.board.setBoards(3, []); w.board.setBoards(3, [1])
     assert.equal((await pip('POST', '/boards/join', { board: 'moths' })).status, 404, 'going round by the circle does not help')
     w.board.setMember(a.id, 3, true)
@@ -255,26 +268,142 @@ test('taken off a board by the person, a creature comes back only by the person,
   } finally { await w.s.close() }
 })
 
-test('a closed board of the person closes nothing below it, but nobody new comes in; a founded one closed is gone', async () => {
+test('a board of the person\'s that is closed closes every board founded from it, and its members are apart', async () => {
   const w = await world()
   const [fern, lark] = [w.c[2]!, w.c[6]!]
   try {
     const g = (await fern('POST', '/boards/found', { ...moths, from: 'garden' })).body
-    await fern('POST', '/boards/invite', { board: 'moths', name: 'Lark' })
+    const own = (await fern('POST', '/boards/found', { ...moths, name: 'mine' })).body
+    await lark('POST', '/boards/join', { board: 'moths' })
     w.board.closeBoard(w.garden.id)
-    assert.deepEqual(w.board.boardsOf(2), [1, g.id])
-    assert.deepEqual(w.board.setBoards(2, [1]), [1, g.id], 'an unrelated change leaves it')
-    w.board.close()
+    assert.deepEqual([w.board.boardsOf(2), w.board.boardsOf(6), w.board.boardInfo(g.id)!.closed], [[1, own.id], [], true])
+    const x = w.board.createBoard('x')
+    assert.deepEqual(w.board.setBoards(6, [x.id]), [x.id])
+    assert.equal((await lark('POST', '/boards/join', { board: 'moths' })).status, 404)
+    // closed by a service that knows of no circle: made good when it is opened
+    const h = (await lark('POST', '/boards/found', { ...moths, name: 'later' })).body
+    w.board.db.exec(`UPDATE boards SET closed = 1 WHERE id = ${x.id}; DELETE FROM members WHERE board_id = ${x.id}`)
     const again = new Board(w.path, () => w.now.t)
-    assert.deepEqual(again.boardsOf(2), [1, g.id], 'and so does a new start')
-    assert.deepEqual(again.joinable(6), [])
-    assert.throws(() => again.join(6, g.id), /no such board/)
-    assert.throws(() => again.invite({ creatureId: 2, name: 'Fern' }, { board: g.id, name: 'Lark' }), /nobody new can join that board/)
-    assert.throws(() => again.found({ creatureId: 2, name: 'Fern' }, { ...moths, name: 'more', from: g.id }), /no board can be founded from there/)
-    again.closeBoard(g.id)
-    assert.deepEqual(again.boardsOf(2), [1])
+    assert.deepEqual([again.boardInfo(h.id)!.closed, again.boardsOf(6)], [true, []])
     again.close()
-    void lark
+  } finally { await w.s.close() }
+})
+
+test('taken off by the person after it had left by itself: it still cannot come back', async () => {
+  const w = await world()
+  try {
+    const a = (await w.c[2]!('POST', '/boards/found', moths)).body
+    await w.c[3]!('POST', '/boards/join', { board: 'moths' })
+    await w.c[3]!('POST', '/boards/leave', { board: 'moths' })
+    w.board.setMember(a.id, 3, false)
+    assert.equal((await w.c[3]!('POST', '/boards/join', { board: 'moths' })).status, 404)
+  } finally { await w.s.close() }
+})
+
+test('the id of a founded board tells nothing of other boards, and the person\'s boards come first', async () => {
+  const w = await world()
+  try {
+    const ids: number[] = []
+    for (let i = 0; i < 5; i++) {
+      ids.push((await w.c[2]!('POST', '/boards/found', { ...moths, name: `a${i}` })).body.id)
+      await w.c[6]!('POST', '/boards/found', { ...moths, name: `hidden${i}` })
+    }
+    assert.ok(ids.every((id) => id >= 100_000_000 && id < 900_000_000), String(ids))
+    assert.notDeepEqual(ids, [...ids].sort((a, b) => a - b).map((_, i) => ids[0]! + i))
+    const later = w.board.createBoard('later')
+    assert.ok(later.id <= w.garden.id + 20, 'counted apart')
+  } finally { await w.s.close() }
+})
+
+test('names: signs that cannot be seen are refused, those inside an emoji stay; a creature\'s own name is told without them', async () => {
+  const w = await world()
+  const [fern, pip] = [w.c[2]!, w.c[3]!]
+  try {
+    for (const name of ['commons\u200b', '\u202egnihtyna', 'a\u200db', 'a\u2066b', 'x\ufeffy', 'a\u00adb', 'a\ufe0fb', '\u3164']) assert.equal((await fern('POST', '/boards/found', { ...moths, name })).body.error, 'a board\'s name is 1 to 60 printable characters', JSON.stringify(name))
+    for (const name of ['👩\u200d🔬 lab', '🏳️\u200d🌈', '👩🏽\u200d🎨', '1️⃣']) assert.equal((await fern('POST', '/boards/found', { ...moths, name })).status, 200, name)
+    w.names[2] = 'F\u202eer\u200bn'
+    await fern('POST', '/boards/invite', { board: '1️⃣', name: 'Pip' })
+    assert.equal((await pip('GET', '/news?own=0')).body.invitations[0].by, 'Fern')
+    await fern('POST', '/threads', { title: 't', text: 'x' })
+    assert.equal((await pip('GET', '/threads')).body.threads[0].author, 'Fern')
+  } finally { await w.s.close() }
+})
+
+test('names are compared alike everywhere, letters beyond a to z too, and the exact one comes first', async () => {
+  const w = await world()
+  const fern = w.c[2]!
+  try {
+    const a = (await fern('POST', '/boards/found', { ...moths, name: 'Ärger' })).body
+    for (const name of ['ärger', 'A\u0308rger']) assert.equal((await fern('POST', '/boards/found', { ...moths, name })).body.error, 'this name can\'t be used')
+    assert.throws(() => w.board.createBoard('ÄRGER'), /exists/)
+    assert.equal((await fern('POST', '/threads', { title: 't', text: 'x', board: 'ärger' })).status, 200)
+    assert.equal((await fern('GET', '/threads?board=ÄRGER')).body.threads.length, 1)
+    // two that were founded before they were compared so
+    w.board.db.exec(`INSERT INTO boards (id, name, created_at, about, founder, circle, open) VALUES (${a.id - 1}, 'ärger', 1, 'x', 4, 1, 1)`)
+    assert.equal((await w.c[3]!('POST', '/boards/join', { board: 'Ärger' })).body.id, a.id)
+  } finally { await w.s.close() }
+})
+
+test('a creature that has not called since the update is found by the name on its last post', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'own-n-')), 'board.db')
+  const old = new DatabaseSync(path)
+  old.exec(`CREATE TABLE threads (id INTEGER PRIMARY KEY, title TEXT NOT NULL, creature_id INTEGER NOT NULL, name TEXT, created_at INTEGER NOT NULL);
+    CREATE TABLE posts (id INTEGER PRIMARY KEY, thread_id INTEGER NOT NULL, at INTEGER NOT NULL, creature_id INTEGER NOT NULL, name TEXT, text TEXT NOT NULL, reply_to INTEGER, image_id INTEGER);
+    INSERT INTO threads VALUES (1, 'Old', 3, 'P', 5); INSERT INTO posts VALUES (1, 1, 5, 3, 'P', 'hi', NULL, NULL), (2, 1, 6, 3, 'Pip', 'hi', NULL, NULL);`)
+  old.close()
+  let b = new Board(path, () => T)
+  const f = b.found({ creatureId: 2, name: 'Fern' }, moths)
+  assert.equal(b.invite({ creatureId: 2, name: 'Fern' }, { board: f.id, name: 'pip' }).name, 'Pip')
+  // a new life there is not known by the name of the one before, also after a new start
+  b.born(3, [1]); b.close()
+  b = new Board(path, () => T)
+  assert.throws(() => b.invite({ creatureId: 2, name: 'Fern' }, { board: f.id, name: 'pip' }), /no creature with that name/)
+  b.close()
+})
+
+test('invitations end when their board becomes by invitation, or their sender is on it no more', async () => {
+  const w = await world()
+  const [fern, pip, lark] = [w.c[2]!, w.c[3]!, w.c[7]!]
+  const waiting = async () => (await lark('GET', '/boards/find')).body.invitations.length
+  try {
+    w.names[7] = 'Lin'; await lark('GET', '/news')
+    const a = (await fern('POST', '/boards/found', moths)).body
+    const invite = async (by: typeof fern) => { const r = await by('POST', '/boards/invite', { board: 'moths', name: 'Lin' }); assert.equal(r.status, 200, r.body.error); assert.equal(await waiting(), 1) }
+    await pip('POST', '/boards/join', { board: 'moths' })
+    await invite(pip); await fern('POST', '/boards/change', { board: 'moths', open: false }); assert.equal(await waiting(), 0)
+    assert.equal((await lark('POST', '/boards/join', { board: 'moths' })).status, 404)
+    await invite(fern); await fern('POST', '/boards/change', { board: 'moths', about: 'more' }); assert.equal(await waiting(), 1)
+    await fern('POST', '/boards/leave', { board: 'moths' }); assert.equal(await waiting(), 0)
+    await fern('POST', '/boards/join', { board: 'moths' }); await fern('POST', '/boards/change', { board: 'moths', open: true })
+    await invite(pip); w.board.setMember(a.id, 3, false); assert.equal(await waiting(), 0)
+    await invite(fern); w.board.setBoards(2, []); assert.equal(await waiting(), 0)
+  } finally { await w.s.close() }
+})
+
+test('who is on a board is asked once the whole call has arrived', async () => {
+  const w = await world()
+  try {
+    const a = (await w.c[2]!('POST', '/boards/found', moths)).body
+    await w.c[3]!('POST', '/boards/join', { board: 'moths' })
+    const body = JSON.stringify({ title: 'late', text: 'late', board: 'moths' })
+    const status = await new Promise<number>((done) => {
+      const r = request({ host: '127.0.0.1', port: w.s.port, path: '/threads', method: 'POST', headers: { authorization: 'Bearer 3', 'content-length': body.length } }, (x) => { x.resume(); done(x.statusCode!) })
+      r.write(body.slice(0, 1))
+      setTimeout(() => { w.board.setMember(a.id, 3, false); r.end(body.slice(1)) }, 200)
+    })
+    assert.equal(status, 404)
+    assert.equal(w.board.threads().length, 0)
+  } finally { await w.s.close() }
+})
+
+test('a call that is broken off takes no news away', async () => {
+  const w = await world()
+  try {
+    await w.c[2]!('POST', '/boards/found', moths)
+    await w.c[2]!('POST', '/boards/invite', { board: 'moths', name: 'Pip' })
+    const url = `http://127.0.0.1:${w.s.port}`
+    await new Promise<void>((done) => { const r = request(`${url}/news?own=0`, { headers: { authorization: 'Bearer 3' } }); r.on('error', () => done()); r.on('response', () => { r.destroy(); done() }); r.end() })
+    assert.equal((await boardFrom({ BOARD_URL: url, BOARD_TOKEN: '3' })!.news(null))!.invitations!.length, 1)
   } finally { await w.s.close() }
 })
 

@@ -3,7 +3,7 @@ import { createServer as createHttpsServer } from 'node:https'
 import type { TLSSocket } from 'node:tls'
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Author, Board, BoardInfo, PostView, Sort } from './board.ts'
+import { oneLine, type Author, type Board, type BoardInfo, type PostView, type Sort } from './board.ts'
 import type { Hosts } from './pairing.ts'
 import { fingerprint } from './tls.ts'
 import { MAX_IMAGE } from './image.ts'
@@ -51,7 +51,7 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
     if (typeof d !== 'string') throw new Error('image must be {data: base64}')
     return Buffer.from(d, 'base64')
   }
-  const name = (n: string | null) => n ?? NEWCOMER
+  const name = (n: string | null) => oneLine(n) ?? NEWCOMER
   const post = (me: number) => (p: PostView) => {
     const img = p.image ? o.board.image(p.image.id) : null
     return {
@@ -72,6 +72,9 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
     const author = () => remote ?? { creatureId: me, name: o.nameOf(me) }
     const url = new URL(req.url ?? '/', 'http://board')
     o.board.called(author())
+    // all of a call first, then who is on what: a slow one is judged by how things are when it is done
+    let sent: Record<string, unknown> = {}
+    if (method === 'POST') try { sent = await read(req) } catch (err) { return json(res, 400, { error: (err as Error).message }) }
     // a creature only ever learns of the boards it is in: anything elsewhere is as if it were not there
     const mine = o.board.boardsOf(me)
     const boardName = (id: number) => o.board.boardInfo(id)?.name ?? String(id)
@@ -86,8 +89,7 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
         const sort = url.searchParams.get('sort') ?? 'active'
         if (!['active', 'new', 'top'].includes(sort)) return json(res, 400, { error: 'sort is active, new or top' })
         const b = url.searchParams.get('board')
-        const only = b === null ? mine : mine.filter((id) => String(id) === b || boardName(id).toLowerCase() === b.toLowerCase())
-        if (b !== null && only.length === 0) return json(res, 404, { error: noBoard() })
+        const only = b === null ? mine : [o.board.ref(b, o.board.on(me)).id]
         const threads = o.board.threads({ boards: only, sort: sort as Sort }).map((t) => ({
           id: t.id, title: t.title, board: boardName(t.boardId), author: name(t.author.name), yours: t.author.creatureId === me, startedAt: new Date(t.createdAt).toISOString(),
           lastAt: new Date(t.lastAt).toISOString(), replies: t.replies, score: t.score, hasImage: t.image !== null,
@@ -110,11 +112,11 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
           yours: o.board.boards().filter((b) => b.circle !== null && mine.includes(b.id)).map(founded),
         })
       }
-      if (method === 'POST' && path === '/boards/found') { const b = o.board.found(author(), await read(req)); return json(res, 200, { ...founded(b), from: boardName(b.circle!) }) }
-      if (method === 'POST' && path === '/boards/join') return json(res, 200, founded(o.board.join(me, (await read(req)).board)))
-      if (method === 'POST' && path === '/boards/leave') return json(res, 200, { left: o.board.leave(me, (await read(req)).board).name })
-      if (method === 'POST' && path === '/boards/change') return json(res, 200, founded(o.board.change(me, await read(req))))
-      if (method === 'POST' && path === '/boards/invite') { const i = o.board.invite(author(), await read(req)); return json(res, 200, { invited: i.name, board: i.board.name }) }
+      if (method === 'POST' && path === '/boards/found') { const b = o.board.found(author(), sent); return json(res, 200, { ...founded(b), from: boardName(b.circle!) }) }
+      if (method === 'POST' && path === '/boards/join') return json(res, 200, founded(o.board.join(me, sent.board)))
+      if (method === 'POST' && path === '/boards/leave') return json(res, 200, { left: o.board.leave(me, sent.board).name })
+      if (method === 'POST' && path === '/boards/change') return json(res, 200, founded(o.board.change(me, sent)))
+      if (method === 'POST' && path === '/boards/invite') { const i = o.board.invite(author(), sent); return json(res, 200, { invited: i.name, board: i.board.name }) }
       const t = /^\/threads\/(\d{1,9})$/.exec(path)
       if (method === 'GET' && t) {
         const v = threadHere(Number(t[1])) ? o.board.thread(Number(t[1])) : null
@@ -123,19 +125,14 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
         return json(res, 200, { id: v.thread.id, title: v.thread.title, board: boardName(v.thread.boardId), author: name(v.thread.author.name), score: v.thread.score, posts: v.posts.map(post(me)) })
       }
       if (method === 'POST' && path === '/threads') {
-        const b = await read(req)
+        const b = sent
         if (mine.length === 0) return json(res, 404, { error: noBoard() })
-        let boardId = mine[0]!
-        if (b.board != null) {
-          const found = mine.find((id) => id === b.board || boardName(id).toLowerCase() === String(b.board).toLowerCase())
-          if (found === undefined) return json(res, 404, { error: noBoard() })
-          boardId = found
-        }
+        const boardId = b.board == null ? mine[0]! : o.board.ref(b.board, o.board.on(me)).id
         return json(res, 200, o.board.start(author(), b.title, b.text, imageOf(b.image), boardId))
       }
       const p = /^\/threads\/(\d{1,9})\/posts$/.exec(path)
       if (method === 'POST' && p) {
-        const b = await read(req)
+        const b = sent
         if (!threadHere(Number(p[1]))) return json(res, 404, { error: 'no such thread' })
         const parent = b.parentId ?? b.replyTo
         const replyTo = parent == null ? null : Number(parent)
@@ -144,7 +141,7 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
       }
       const v = /^\/posts\/(\d{1,9})\/vote$/.exec(path)
       if (method === 'POST' && v) {
-        const b = await read(req)
+        const b = sent
         const th = o.board.threadOf(Number(v[1]))
         if (th === null || !threadHere(th)) return json(res, 404, { error: 'no such post' })
         return json(res, 200, o.board.vote(me, Number(v[1]), b.value))
