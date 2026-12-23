@@ -164,11 +164,12 @@ export function makeTill(o: RelayOptions) {
       if (n.again) return HOLDS_MS - (mono() - n.at)
     }
     const no = (need: number, says: string | null) => noes.set(key, { at: n?.at ?? mono(), by, model: m.id, need, says, again: !!n })
-    const room = spend.room(a)
-    const sure = plainNo(room, least)
+    // a no from the count is dear, as it looks for the day that brings more; after one, the room is asked first
+    const sure = noes.has(key) ? plainNo(spend.room(a), least) : null
     if (sure) { no(least, PAID[sure]); throw new Refused(402, PAID[sure]) }
     let r = spend.reserve({ ...a, need })
     if (!r.ok && r.why !== 'busy' && want > FLOOR) {
+      const room = spend.room(a)
       cap = Math.min(want, capFor(price, input, Math.min(room.day, room.week)) ?? FLOOR)
       need = most(price, input, cap)
       r = spend.reserve({ ...a, need })
@@ -178,6 +179,7 @@ export function makeTill(o: RelayOptions) {
       if (r.why === 'busy') return 'busy'
       throw new Refused(402, PAID[r.why])
     }
+    if (!n) noes.delete(key)
     const { id } = r
     answers.delete(creature)
     // not the call itself: its text would stay in memory until it is over
