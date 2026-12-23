@@ -1,0 +1,19 @@
+keeper/test/saidvsdid.test.ts
+  s_4b96431d52a7fa::t_06bba7888c116c 794-797,832-839
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "2c1f63e07d11aa8bda14c99d6c53573de70ad15c",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
