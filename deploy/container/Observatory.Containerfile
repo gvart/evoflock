@@ -23,7 +23,8 @@ COPY keeper/ /opt/keeper/
 COPY deploy/container/firewall.nft /opt/keeper/deploy/firewall.nft
 COPY deploy/container/observatory-entry.sh /usr/local/sbin/observatory-entry
 COPY deploy/container/observatory-ids.sh /usr/local/sbin/observatory-ids
-RUN rm -rf /opt/keeper/test /opt/keeper/node_modules && chmod 0755 /usr/local/sbin/observatory-entry /usr/local/sbin/observatory-ids
+COPY deploy/update-engine.sh /usr/local/sbin/update-engine
+RUN rm -rf /opt/keeper/test /opt/keeper/node_modules && chmod 0755 /usr/local/sbin/observatory-entry /usr/local/sbin/observatory-ids /usr/local/sbin/update-engine
 ENV KEEPER_DATA=/var/lib/keeper CREATURE_DATA=/var/lib/creature CREATURES_DIR=/var/lib/creatures CREATURES_ENV_DIR=/etc/creatures \
     LIVES_DIR=/var/lib/creature-lives HELPER_SOCKET=/run/keeper/helper.sock CREATURE_HOME=/home/creature \
     CONTAINER_RUNTIME=docker CREATURE_IMAGE=localhost/creature SCREENSHOTS=off BARE_HOST=off \

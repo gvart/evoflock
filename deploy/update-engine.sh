@@ -4,6 +4,8 @@
 #
 #   sudo update-engine <engine.bundle> [why]
 #
+# In container mode it runs in the observatory's container, which has it too (see README.md).
+#
 # Pauses the creature, backs up its brain, then fetches and merges as the creature user. On a
 # conflict it aborts the merge, resumes and reports. On success it restarts the creature (still
 # paused), leaves it a notice with what changed, and resumes.
@@ -17,6 +19,8 @@ socket=/run/keeper/helper.sock
 registry=/var/lib/keeper/creatures.json
 # CREATURE=<id> updates one creature in a container; without it, creature 1 and then every other one.
 creature=${CREATURE:-1}
+runtime=podman
+command -v podman >/dev/null || runtime=docker
 if [[ $creature == 1 ]]; then
   engine=/home/creature/engine
   data=/var/lib/creature
@@ -61,6 +65,25 @@ else
   echo "note.ts not found; no owner-update recorded" >&2
 fi
 
+# then every creature in a container, each on its own; one that fails does not stop the others
+others() {
+  [[ $creature == 1 && -f $registry ]] || return 0
+  local id failed=0
+  for id in $(node -e 'for (const c of JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))) console.log(c.id)' "$registry"); do
+    # an ended life's engine went to its archive: nothing lives there to update until a new life
+    [[ -d /var/lib/creatures/$id/home/engine ]] || { echo "creature $id has no living engine: skipped"; continue; }
+    CREATURE=$id bash "$(realpath "$0")" "$bundle" "$why" || { echo "creature $id was not updated" >&2; failed=1; }
+  done
+  return $failed
+}
+
+# no creature 1 in container mode: the engine for the next births, and then the others
+if [[ $creature == 1 && ${BARE_HOST:-} == off ]]; then
+  install -D -m 0640 -o root -g keeper "$bundle" /var/lib/keeper/engine/engine.bundle
+  others
+  exit
+fi
+
 # Not born yet (creature.service not enabled): only merge. No pause, notice or restart.
 born=0
 if [[ $creature == 1 ]]; then
@@ -103,18 +126,6 @@ if ! g merge --no-edit -m "update from maker" refs/maker/main; then
   exit 1
 fi
 
-# then every creature in a container, each on its own; one that fails does not stop the others
-others() {
-  [[ $creature == 1 && -f $registry ]] || return 0
-  local id failed=0
-  for id in $(node -e 'for (const c of JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))) console.log(c.id)' "$registry"); do
-    # an ended life's engine went to its archive: nothing lives there to update until a new life
-    [[ -d /var/lib/creatures/$id/home/engine ]] || { echo "creature $id has no living engine: skipped"; continue; }
-    CREATURE=$id bash "$(realpath "$0")" "$bundle" "$why" || { echo "creature $id was not updated" >&2; failed=1; }
-  done
-  return $failed
-}
-
 if [[ $(g rev-parse HEAD) == "$before" ]]; then
   echo "already up to date"
   resume; trap - EXIT
@@ -125,7 +136,7 @@ fi
 if ! g diff --quiet "$before" HEAD -- package.json package-lock.json; then
   if [[ $creature == 1 ]]; then (cd "$engine" && as_creature npm ci --omit=dev --no-audit --no-fund)
   # with the node its container has, in a container of its own
-  else podman run --rm --user "$uid:$uid" --pids-limit 512 --cap-drop=ALL --security-opt no-new-privileges --network "creature-$creature" -e HOME=/home/creature -v "/var/lib/creatures/$creature/home:/home/creature" localhost/creature \
+  else "$runtime" run --rm --user "$uid:$uid" --pids-limit 512 --cap-drop=ALL --security-opt no-new-privileges --network "creature-$creature" -e HOME=/home/creature -v "/var/lib/creatures/$creature/home:/home/creature" localhost/creature \
     sh -c 'cd /home/creature/engine && npm ci --omit=dev --no-audit --no-fund'
   fi
 fi
@@ -139,7 +150,7 @@ fi
 # Restart while still paused, so no wake can take the notice and then be killed by the restart.
 echo "restarting"
 if [[ $creature == 1 ]]; then systemctl try-restart creature.service
-elif [[ $(podman inspect --format '{{.State.Running}}' "creature-$creature" 2>/dev/null) == true ]]; then podman restart -t 30 "creature-$creature" >/dev/null
+elif [[ $("$runtime" inspect --format '{{.State.Running}}' "creature-$creature" 2>/dev/null) == true ]]; then "$runtime" restart -t 30 "creature-$creature" >/dev/null
 fi
 
 # A commit whose subject is the why would repeat the same text, so it is left out.
