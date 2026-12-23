@@ -12,7 +12,8 @@ import { loadConfig } from "./config.ts";
 import { openBrainDb } from "./db.ts";
 import { FIVE_HOURS, energyLevel } from "./energy.ts";
 import { activeWindow, restCap } from "./schedule.ts";
-import { energyBand, span } from "./context.ts";
+import { energyBand, localZone, span } from "./context.ts";
+import { clockAt, readLife } from "./lifespan.ts";
 import { dayLimit, keptMind } from "./mind.ts";
 import fs from "node:fs";
 import type { Usage } from "./energy.ts";
@@ -139,6 +140,15 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
     );
   };
 
+  // what the engine wrote down about the end of this wake
+  const wakeEndNow = (): { endsAt?: unknown; last?: unknown } => {
+    try {
+      const f = JSON.parse(fs.readFileSync(path.join(config.dataDir, "wake-end.json"), "utf8"));
+      if (f?.wakeId === wakeId) return f;
+    } catch {}
+    return {};
+  };
+
   // The first rest of a wake is turned back once when it comes very early: under 10 minutes in, under
   // 20% of the wake's time used, with plenty of energy. A wake started by a message is exempt, so
   // replying and resting is fine. A second rest always rests.
@@ -146,11 +156,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
     if (brain.state("restTurnedBack") === String(wakeId)) return null;
     const w = brain.wakeById(wakeId);
     if (!w || w.kind !== "wake" || w.reason === "message") return null;
-    let endsAt: unknown;
-    try {
-      const f = JSON.parse(fs.readFileSync(path.join(config.dataDir, "wake-end.json"), "utf8"));
-      if (f?.wakeId === wakeId) endsAt = f.endsAt;
-    } catch {}
+    const { endsAt } = wakeEndNow();
     if (typeof endsAt !== "number") return null;
     const now = clock.now();
     const used = now - w.startedAt;
@@ -223,11 +229,12 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       brain.rest(wakeId, { note: a.note, nextWakeAt, deepNext: a.deep_next === true, title: a.title });
       // the engine rescales the interval by arousal when no minutes were chosen
       brain.setState("restChoseMinutes", `${wakeId}:${a.minutes === undefined ? 0 : 1}`);
-      if (a.restart === true) {
-        brain.setState("restartAsked", String(wakeId));
-        return { nextWakeAt, restart: true };
-      }
-      return { nextWakeAt };
+      if (a.restart === true) brain.setState("restartAsked", String(wakeId));
+      const done = "Nothing more is needed: this wake can end now.";
+      if (wakeEndNow().last === true) return `Your note is kept, as your last words. ${done}`;
+      // no wake is set for after the end of its life
+      const at = Math.min(nextWakeAt, readLife(config.dataDir)?.diesAt ?? Infinity);
+      return `Your note is kept. You will wake again at about ${clockAt(at, localZone(config.timeZone))}, in ${span(at - clock.now())}.${a.restart === true ? " Your engine starts again after this wake." : ""} ${done}`;
     });
 
   if (board) boardTools(server, board, config.homeDir);

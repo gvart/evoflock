@@ -439,7 +439,7 @@ export class Life {
   // read by the tool hook, so the wake is told before its time is up
   private writeEnd(r: Running, c: Config): void {
     try {
-      fs.writeFileSync(this.endFile(c), JSON.stringify({ wakeId: r.id, endsAt: r.endsAt, why: r.ending, zone: localZone(c.timeZone) }));
+      fs.writeFileSync(this.endFile(c), JSON.stringify({ wakeId: r.id, endsAt: r.endsAt, why: r.ending, zone: localZone(c.timeZone), ...(r.last ? { last: true } : {}) }));
     } catch (e) {
       this.d.journal.write("wake-end-error", r.id, { error: e instanceof Error ? e.message : String(e) });
     }

@@ -70,16 +70,40 @@ test("rest with 1 minute is stored as 5 minutes", async () => {
   assert.equal(brain.state("restChoseMinutes"), `${w.id}:0`, "rest records that no minutes were chosen");
 });
 
+test("rest answers in words: the time on its own clock, and that the wake can end now", async () => {
+  const { brain, clock, config: c0 } = open(tmp());
+  const config = { ...c0, timeZone: "Europe/Berlin", schedule: [{ start: "00:00", end: "00:00", maxWakeMinutes: 60, maxRestMinutes: 1440 }] };
+  const c = await connect(brain, config, clock, brain.startWake("t", "m").id);
+  const r = await c.callTool({ name: "rest", arguments: { note: "tired", minutes: 90 } });
+  assert.equal(text(r), "Your note is kept. You will wake again at about 02:30, in 1 h 30 min. Nothing more is needed: this wake can end now.");
+});
+
+test("rest promises no wake after the end of its life", async () => {
+  const dir = tmp();
+  const { brain, clock, config } = open(dir);
+  const w = brain.startWake("t", "m");
+  const DAY = 86_400_000;
+  fs.writeFileSync(path.join(dir, "life.json"), JSON.stringify({ lifeId: 1, bornAt: START + 30 * 60_000 - DAY, lifespanDays: 1, diesAt: START + 30 * 60_000, mode: "with" }));
+  const c = await connect(brain, { ...config, timeZone: "UTC", schedule: [{ start: "00:00", end: "00:00", maxWakeMinutes: 60, maxRestMinutes: 1440 }] }, clock, w.id);
+  // its end comes first: that is when its last wake is
+  const before = await c.callTool({ name: "rest", arguments: { note: "a", minutes: 90 } });
+  assert.match(text(before), /You will wake again at about 00:30, in 30 min\./);
+  fs.writeFileSync(path.join(dir, "wake-end.json"), JSON.stringify({ wakeId: w.id, endsAt: START + 30 * 60_000, why: null, zone: "UTC", last: true }));
+  brain.setState("restTurnedBack", String(w.id));
+  const last = await c.callTool({ name: "rest", arguments: { note: "goodbye", minutes: 90 } });
+  assert.equal(text(last), "Your note is kept, as your last words. Nothing more is needed: this wake can end now.");
+});
+
 test("rest with restart true records the request for this wake", async () => {
   const { brain, config, clock } = open(tmp());
   const w = brain.startWake("t", "m");
   const c = await connect(brain, config, clock, w.id);
   const plain = await c.callTool({ name: "rest", arguments: { note: "x" } });
-  assert.equal(JSON.parse(text(plain)).restart, undefined);
+  assert.doesNotMatch(text(plain), /engine/);
   assert.equal(brain.state("restartAsked"), null);
   const r = await c.callTool({ name: "rest", arguments: { note: "new code", restart: true } });
   assert.ok(!r.isError);
-  assert.equal(JSON.parse(text(r)).restart, true);
+  assert.match(text(r), /Your engine starts again after this wake\./);
   assert.equal(brain.state("restartAsked"), String(w.id));
 });
 
@@ -145,7 +169,7 @@ test("rest friction: an early first rest with plenty of energy is turned back on
   assert.equal(text(first), "You still have 4 h 28 min and plenty of energy. If you really want to stop now, call rest again.");
   assert.equal(brain.wakeById(w.id)!.note, null, "not rested");
   const second = await c.callTool({ name: "rest", arguments: { note: "really stopping" } });
-  assert.ok(JSON.parse(text(second)).nextWakeAt);
+  assert.match(text(second), /^Your note is kept\. You will wake again at about /);
   assert.equal(brain.wakeById(w.id)!.note, "really stopping");
 });
 

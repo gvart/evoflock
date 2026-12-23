@@ -136,3 +136,12 @@ test('a journal made by the Pi adapter gives the same commands, files and thread
     assert.deepEqual(shown(pi), shown(claude), `page: ${file}`)
   }
 })
+
+test('a rest reads the same whether the tool answered with numbers, as it once did, or in words', () => {
+  const rest = (output: string) => threadOf([
+    ev(1, 'model-tool_call', { id: 'a', name: 'mcp__self__rest', input: { note: 'Tired now.', title: 'Tides', minutes: 90 } }),
+    ev(2, 'model-tool_result', { id: 'a', output, isError: false }),
+  ]).map((i) => (i as { text: string }).text)
+  assert.deepEqual(rest('{"nextWakeAt":1798015337854,"restart":true}'), ['rest: Tides'])
+  assert.deepEqual(rest('Your note is kept. You will wake again at about 02:30, in 1 h 30 min. Nothing more is needed: this wake can end now.'), ['rest: Tides'])
+})

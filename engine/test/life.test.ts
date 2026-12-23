@@ -2125,6 +2125,7 @@ test("time limit: a wake is told no more time than today's minutes allow; wake-n
   // its life ends in 30 minutes: these 10 are not its last wake, which comes at the end and has its own length
   const d = await start({ diesAt: 30 * MIN });
   assert.equal(d.left, 10);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(d.s.dir, "wake-end.json"), "utf8")).last, undefined);
   assert.doesNotMatch(d.s.requests[0]!.prompt, /This is your last wake/);
   await runFor(d.s, 10 * MIN);
   await d.s.life.settled();
@@ -2132,6 +2133,8 @@ test("time limit: a wake is told no more time than today's minutes allow; wake-n
   assert.equal(d.s.requests.length, 2);
   assert.match(d.s.requests[1]!.prompt, /This is your last wake/);
   assert.match(d.s.requests[1]!.prompt, /You can stay up 15 min/);
+  // so that the answer to its rest promises no other wake
+  assert.equal(JSON.parse(fs.readFileSync(path.join(d.s.dir, "wake-end.json"), "utf8")).last, true);
   await d.s.life.stop();
 });
 
