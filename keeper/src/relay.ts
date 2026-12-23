@@ -36,26 +36,31 @@ export const SAYS = {
 const MAX_BODY = 8 * 1024 * 1024
 const MAX_OPEN = 8
 const MAX_ERROR = 2000
+// the bodies of all calls that are open, and of one creature's, in bytes: each takes about four times that in memory
+const MAX_BODIES = 64 * 1024 * 1024
+const MAX_OWN_BODIES = MAX_BODIES / 2
 // what one answer may hold, in MB. A server that never ends its line would fill the memory of whoever reads it
 const MAX_ANSWER = 64
 const MAX_TEST_ANSWER = 4
 const MINUTE = 60_000
 // how long a paid call waits for others to be settled, and is read on after the creature left
 const WAIT_MS = 2 * MINUTE, READ_ON_MS = 2 * MINUTE
+// how long in all a paid call waits for a client that does not take its answer: its money is set aside until then
+const PATIENCE_MS = 2 * MINUTE
 
-/** The whole body. One that is too big is read to its end and dropped, so the client is there to hear why. Kept in one
+/** The whole body. One that is too big, or for which there is no room now, is read to its end and dropped, so the client is there to hear why. Kept in one
  *  piece: a body sent byte by byte would take far more memory than it holds. */
-const read = (req: IncomingMessage): Promise<Buffer> => new Promise((resolve, reject) => {
+const read = (req: IncomingMessage, room: boolean): Promise<Buffer> => new Promise((resolve, reject) => {
   if (req.destroyed) return reject(new Error('the client left'))
   let size = 0
   let buf = Buffer.allocUnsafe(64 * 1024)
   req.on('data', (c: Buffer) => {
     size += c.length
-    if (size > MAX_BODY) { buf = Buffer.alloc(0); return }
+    if (size > MAX_BODY || !room) { buf = Buffer.alloc(0); return }
     if (size > buf.length) { const old = buf; buf = Buffer.allocUnsafe(Math.min(MAX_BODY, Math.max(size, buf.length * 2))); old.copy(buf) }
     c.copy(buf, size - c.length)
   })
-  req.on('end', () => (size > MAX_BODY ? reject(new Refused(413, TOO_BIG)) : resolve(buf.subarray(0, size))))
+  req.on('end', () => (!room ? reject(new Refused(503, 'too much is being sent at once; try again in a minute')) : size > MAX_BODY ? reject(new Refused(413, TOO_BIG)) : resolve(buf.subarray(0, size))))
   req.on('error', reject)
   req.on('close', () => reject(new Error('the client left')))
 })
@@ -100,13 +105,18 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
   type Call = { url: URL; headers: OutgoingHttpHeaders; body: Buffer; key: string | null; mb: number; tooLong(): void; note(kind: Kind): void
     paid: { m: ModelEntry; rules: FormatRules; ticket: Paid } | null }
   function forward(req: IncomingMessage, res: ServerResponse, { url, headers, body, key, mb, tooLong, note, paid }: Call) {
-    let answered = false, connected = false
+    let answered = false, connected = false, cut = false
+    // an answer that waits behind another on its connection is not destroyed with it
+    let left = false
+    let tired: NodeJS.Timeout | undefined
     let coming: IncomingMessage | null = null
     let readOn: NodeJS.Timeout | undefined
     let over = false
     const end = (how: End, used?: Parameters<Paid['end']>[1]) => { if (over || !paid) return; over = true; clearTimeout(readOn); running.delete(up); paid.ticket.end(how, used) }
+    // what we ended ourselves says nothing about the provider
+    const unknown = (): End => (cut ? 'cut' : 'kept')
     // before a connection was there, nothing was sent
-    const unreachable = () => { if (!answered) { answered = true; end(connected ? 'kept' : 'free'); refuse(res, 502, SAYS.away) } }
+    const unreachable = () => { if (!answered) { answered = true; end(connected ? unknown() : 'free'); refuse(res, 502, SAYS.away) } }
     // no timeout anywhere: a server may be silent for minutes while it loads a model. A connection of its own for each
     // call, and probes on it, so a machine that is switched off is still found out.
     const up = (url.protocol === 'https:' ? httpsRequest : httpRequest)(url, { method: 'POST', agent: false, headers })
@@ -116,9 +126,11 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     // also without an error, when the server wants to speak another protocol
     up.on('close', unreachable)
     atEnd(req, res, () => {
+      left = true
+      clearTimeout(tired)
       if (!paid || over) return void up.destroy()
       // it is paid for anyway, and its end says how much
-      readOn = setTimeout(() => up.destroy(), READ_ON_MS)
+      readOn = setTimeout(() => { cut = true; up.destroy() }, READ_ON_MS)
       coming?.unpipe(res)
       coming?.resume()
     })
@@ -140,17 +152,22 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
               const { used, cost: said, rest: last } = meter.end()
               rest = last
               // only this provider's own word is its bill; a finite number, or the meter gives none
-              if (!used) return end('kept')
+              if (!used) return end(unknown())
               end(paid.m.provider === 'openrouter' && said !== null ? Math.ceil(said * 1e9) : cost(paid.ticket.price, used), { prompt: used.prompt, output: used.output })
             } catch { end('kept') }
           }
-          if (!res.destroyed) res.writeHead(status, pass)
-          let size = 0
+          if (!left) res.writeHead(status, pass)
+          let size = 0, patience = PATIENCE_MS
           r.on('data', (c: Buffer) => {
             const text = meter.feed(c)
             size += c.length
-            if (size > mb * 1024 * 1024 && !res.destroyed) { tooLong(); res.destroy(); up.destroy() }
-            if (text && !res.destroyed && !res.write(text)) { r.pause(); res.once('drain', () => r.resume()) }
+            if (size > mb * 1024 * 1024 && !left) { cut = true; tooLong(); res.destroy(); up.destroy() }
+            if (!text || left || res.write(text) || r.isPaused()) return
+            r.pause()
+            const from = performance.now()
+            // its connection, not the answer: one that waits behind another would not close
+            tired = setTimeout(() => req.socket.destroy(), patience)
+            res.once('drain', () => { clearTimeout(tired); patience -= performance.now() - from; r.resume() })
           })
           // before its last piece is passed on: whoever has the whole answer finds it counted
           r.on('end', () => { settle(); const kind = meter.kind(); if (kind) note(kind); res.end(rest) })
@@ -198,16 +215,25 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
   const open = new Map<number, number>()
   const turn = new Map<number, Promise<unknown>>()
   /** Reads a creature's bodies one after the other, so a slow or big one costs only its own next call. */
-  const inTurn = (creature: number, req: IncomingMessage): Promise<Buffer> => {
-    const mine = (turn.get(creature) ?? Promise.resolve()).then(() => read(req))
+  const inTurn = (creature: number, room: () => boolean, req: IncomingMessage): Promise<Buffer> => {
+    const mine = (turn.get(creature) ?? Promise.resolve()).then(() => read(req, room()))
     turn.set(creature, mine.catch(() => {}))
     return mine
   }
 
+  // the bytes of all bodies that are open, by creature
+  const bodies = new Map<number, number>()
+  const hold = (creature: number, bytes: number) => bodies.set(creature, (bodies.get(creature) ?? 0) + bytes)
+  const fits = (creature: number, bytes: number) => (bodies.get(creature) ?? 0) + bytes <= MAX_OWN_BODIES && [...bodies.values()].reduce((a, b) => a + b, bytes) <= MAX_BODIES
+
   /** The answer to a question about money; what cannot be counted is no answer. */
-  function tell(res: ServerResponse, what: () => object) {
+  async function tell(res: ServerResponse, what: () => object | Promise<object>) {
     let v: object
-    try { v = what() } catch (err) { console.error('what was spent could not be told:', (err as Error).message); throw new Refused(503, PAID.away) }
+    try { v = await what() } catch (err) {
+      if (err instanceof Refused) throw err
+      till.few('what was spent', `what was spent could not be told: ${(err as Error).message}`, console.error)
+      throw new Refused(503, PAID.away)
+    }
     res.writeHead(200, { 'content-type': 'application/json' })
     res.end(JSON.stringify(v))
   }
@@ -231,7 +257,12 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
       return tell(res, () => till.left(who.creature, who.model, since === null ? null : Number(since)))
     }
     let kind: Kind | null = null
-    atEnd(req, res, () => console.log(`${who.creature ? `creature ${who.creature}` : 'test'}: ${res.writableFinished ? res.statusCode : 'broken off'} in ${Date.now() - at} ms${kind ? ` (${KINDS[kind]})` : ''}`))
+    const name = who.creature ? `creature ${who.creature}` : 'test'
+    atEnd(req, res, () => {
+      const line = `${name}: ${res.writableFinished ? res.statusCode : 'broken off'} in ${Date.now() - at} ms${kind ? ` (${KINDS[kind]})` : ''}`
+      if (res.writableFinished && res.statusCode < 400) console.log(line)
+      else till.few(name, line)
+    })
     if (long.has(token!)) throw new Refused(413, 'that answer was too long')
     const found = req.method === 'POST' ? Object.entries(FORMATS).flatMap(([format, rules]) => { const p = rules.path(req.url ?? ''); return p ? [{ format: format as Format, rules, ...p }] : [] })[0] : undefined
     if (!found) throw new Refused(404, 'not found')
@@ -239,12 +270,20 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     if (calls >= MAX_OPEN) throw new Refused(429, `${SAYS.open}: up to ${MAX_OPEN}`)
     open.set(who.creature, calls + 1)
     // a paid call keeps its place until it is settled, also when the creature left it
-    let holds = 1
-    const drop = () => { if (--holds === 0) open.set(who.creature, open.get(who.creature)! - 1) }
+    let holds = 1, body = 0
+    const drop = () => { if (--holds === 0) { open.set(who.creature, open.get(who.creature)! - 1); hold(who.creature, -body) } }
     atEnd(req, res, drop)
     const gone = new AbortController()
     atEnd(req, res, () => gone.abort())
-    const raw = await inTurn(who.creature, req)
+    const raw = await inTurn(who.creature, () => {
+      if (gone.signal.aborted) throw new Error('the client left')
+      const said = Number(req.headers['content-length'] ?? NaN)
+      const bytes = said >= 0 && said <= MAX_BODY ? said : MAX_BODY
+      if (!fits(who.creature, bytes)) return false
+      hold(who.creature, body = bytes)
+      return true
+    }, req)
+    if (holds) { hold(who.creature, raw.length - body); body = raw.length }
     const { rules } = found
     let checked: Checked | null = null
     let model: unknown, was = ''
@@ -269,12 +308,13 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
       let ticket: Paid | null = null
       if (m.money) {
         if (!till.right(m.baseUrl!)) {
-          if (!await till.askTime(m.baseUrl!)) throw new Refused(503, PAID.clock)
+          const no = await till.askTime(m.baseUrl!)
+          if (no) throw new Refused(503, no)
           continue
         }
         try { ticket = till.take(who.creature, m, model as string, price!, checked) } catch (err) {
           if (err instanceof Refused) throw err
-          console.error('a paid call was refused, as it could not be counted:', (err as Error).message)
+          till.few('a paid call', `a paid call was refused, as it could not be counted: ${(err as Error).message}`, console.error)
           throw new Refused(503, PAID.away)
         }
         if (!ticket) {
@@ -288,11 +328,11 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
       }
       try {
         const key = o.keyOf(m.id, m.baseUrl!)
-        const body = checked.send(ticket?.cap ?? 0)
+        const out = checked.send(ticket?.cap ?? 0)
         forward(req, res, {
-          url: new URL((o.reach?.(m.baseUrl!) ?? m.baseUrl!) + found.to), key, body, mb: who.creature ? MAX_ANSWER : MAX_TEST_ANSWER,
+          url: new URL((o.reach?.(m.baseUrl!) ?? m.baseUrl!) + found.to), key, body: out, mb: who.creature ? MAX_ANSWER : MAX_TEST_ANSWER,
           headers: {
-            'content-type': 'application/json', 'content-length': body.length,
+            'content-type': 'application/json', 'content-length': out.length,
             ...(req.headers.accept ? { accept: req.headers.accept } : {}),
             // its encoding is not passed on, so there must be none
             'accept-encoding': 'identity',

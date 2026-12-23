@@ -186,12 +186,12 @@ test('calls sent in one go on one connection all end when the client leaves', as
   await until(() => waiting.length === 8)
   s.destroy()
   await until(() => waiting.every((r) => r.destroyed))
-  await until(() => ended() === 8)
+  await until(() => ended() === 5) // more than five a minute are only counted
   hold = false
   assert.deepEqual((await Promise.all(Array.from({ length: 8 }, () => w.call({ token })))).map((r) => r.status), Array(8).fill(200))
-  await until(() => ended() === 16)
+  await until(() => ended() === 13)
   await sleep(20)
-  assert.equal(ended(), 16, 'each call ends once')
+  assert.equal(ended(), 13, 'each call ends once')
 })
 
 test('a kept connection gathers no listeners, and is probed so a client that vanished is found out', async (t) => {

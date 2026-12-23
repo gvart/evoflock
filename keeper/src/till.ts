@@ -16,27 +16,44 @@ export const PAID = {
 }
 
 const MINUTE = 60_000
+const MAX_LINES = 5
 // a test asks for a short answer
 const TEST_CAP = 1000
 const PAUSE_MS = 10 * MINUTE
+// how long an answer to /v1/left holds: each one goes over every call of the week
+const HOLDS_MS = 1000
 /** The length of a last wake: the money held for it opens this long before the end. */
 export const LAST_WAKE_MS = 15 * MINUTE
 // how far this computer's time may be from the provider's, and how far it may jump before it is compared again
 const APART_MS = 5 * MINUTE, JUMP_MS = MINUTE
 
-export type End = 'free' | 'kept' | number // nothing was sent, or the provider refused it; nobody knows what it cost; nano-dollars
+export type End = 'free' | 'kept' | 'cut' | number // nothing was sent, or the provider refused it; nobody knows what it cost; the same, since we ended it; nano-dollars
 /** A call that was let through: the longest answer it may have, and what happens when it is over. Only the first end counts. */
 export type Paid = { cap: number; price: Price; end(how: End, used?: Pick<Last, 'prompt' | 'output'>): void }
+
+/** Writes lines to the journal, of one kind only a few a minute: a creature can make as many as it likes. */
+export function fewLines(mono: () => number) {
+  const kinds = new Map<string, { since: number; n: number }>()
+  return (kind: string, line: string, to: (s: string) => void = console.log) => {
+    let k = kinds.get(kind)
+    if (!k || mono() - k.since >= MINUTE) {
+      if (k && k.n > MAX_LINES) to(`${kind}: ${k.n - MAX_LINES} more like these in a minute`)
+      kinds.set(kind, (k = { since: mono(), n: 0 }))
+    }
+    if (++k.n <= MAX_LINES) to(line)
+  }
+}
 
 /** Everything about money. It decides without an await between the check and the amount set aside. */
 export function makeTill(o: RelayOptions) {
   const { now, mono } = o.clock ?? { now: Date.now, mono: () => performance.now() }
   const { spend } = o
+  const few = fewLines(mono)
   let closed = false
 
   // by server: how far the two clocks were apart when its time was the same as ours
   const agreed = new Map<string, number>()
-  const comparing = new Map<string, Promise<boolean>>()
+  const comparing = new Map<string, Promise<string | null>>()
   const right = (base: string) => Math.abs(now() - mono() - (agreed.get(base) ?? NaN)) <= JUMP_MS
   /** Compares the time with the one an answer of this server names. Age: how long that answer was kept on its way. */
   function compare(base: string, r: IncomingMessage): boolean {
@@ -46,20 +63,20 @@ export function makeTill(o: RelayOptions) {
     else agreed.delete(base)
     return ok
   }
-  /** Asks a server for its time, without a key: any answer has it. */
-  const askTime = (base: string): Promise<boolean> => {
-    const running = comparing.get(base) ?? new Promise<boolean>((resolve) => {
+  /** Asks a server for its time, without a key. Null: it is the same as ours; else why no paid call can be made. */
+  const askTime = (base: string): Promise<string | null> => {
+    const running = comparing.get(base) ?? new Promise<string | null>((resolve) => {
       const url = new URL(`${o.reach?.(base) ?? base}/models`)
       const q = (url.protocol === 'https:' ? httpsRequest : httpRequest)(url, { method: 'HEAD', agent: false, headers: { 'cache-control': 'no-cache' } })
       const timer = setTimeout(() => q.destroy(), 10_000)
-      q.on('response', (r) => { resolve(compare(base, r)); r.resume(); q.destroy() })
+      q.on('response', (r) => { resolve(compare(base, r) ? null : r.headers.date ? PAID.clock : PAID.dateless); r.resume(); q.destroy() })
       q.on('error', () => {})
-      q.on('close', () => { clearTimeout(timer); resolve(false) })
+      q.on('close', () => { clearTimeout(timer); resolve(PAID.clock) })
       q.end()
-    }).catch(() => false).then((ok) => {
+    }).catch(() => PAID.clock).then((no) => {
       comparing.delete(base)
-      if (!ok) console.error('no paid call is made: the time here is not the one a provider names, or it does not answer')
-      return ok
+      if (no) few('no paid call', `no paid call is made: ${no === PAID.dateless ? 'the server of a model with a price names no time' : 'the time here is not the one a provider names, or it does not answer'}`, console.error)
+      return no
     })
     comparing.set(base, running)
     return running
@@ -96,10 +113,12 @@ export function makeTill(o: RelayOptions) {
 
   // what the last call was billed: by creature, entry and model for the bound, by creature and entry for what comes next
   const last = new Map<string, Last>()
-  const latest = new Map<string, { price: Price; bytes: number; prompt: number; output: number; cost: number }>()
+  const latest = new Map<string, { at: number; price: Price; bytes: number; prompt: number; output: number; cost: number }>()
   // models of which a call once cost more than was set aside: the same text did not count the same twice
   const bytesOnly = new Set<string>()
+  // by creature and entry too: what one creature sends may be why it gets no answer
   const failed = new Map<string, number>(), paused = new Map<string, number>()
+  const answers = new Map<number, { at: number; key: string; by: string; v: object }>(), asking = new Set<number>()
   const waiting = new Map<string, Set<() => void>>()
 
   /** Writes how a call ended, again and again until it is written: until then its whole reserve counts. */
@@ -114,8 +133,8 @@ export function makeTill(o: RelayOptions) {
 
   /** Sets aside what the call can cost at most, or throws a Refused; null when only calls that still run are in the way. */
   function take(creature: number, m: ModelEntry, model: string, price: Price, c: Checked): Paid | null {
-    if (mono() < (paused.get(m.id) ?? -Infinity)) throw new Refused(402, PAID.broken)
     const key = `${creature} ${m.id}`
+    if (mono() < (paused.get(key) ?? -Infinity)) throw new Refused(402, PAID.broken)
     const a = limits(m, creature)
     const input = inputBound(c, bytesOnly.has(m.id) ? null : last.get(`${key} ${model}`) ?? null)
     const want = Math.min(c.asked ?? CAP, creature ? CAP : TEST_CAP)
@@ -134,24 +153,29 @@ export function makeTill(o: RelayOptions) {
       throw new Refused(402, PAID[r.why])
     }
     const { id } = r
+    answers.delete(creature)
+    // not the call itself: its text would stay in memory until it is over
+    const at = now(), was = { rest: c.rest, items: c.items.map((i) => i.hash), bytes: c.bytes }
     let over = false
     return {
       cap, price,
       end(how, used) {
         if (over || closed) return
         over = true
+        answers.delete(creature)
         if (how === 'free') return write(m.id, () => spend.release(id))
+        if (how === 'cut') return write(m.id, () => spend.settle(id, null))
         if (how === 'kept') {
-          const n = (failed.get(m.id) ?? 0) + 1
-          failed.set(m.id, n % 2)
-          if (n === 2) { paused.set(m.id, mono() + PAUSE_MS); console.log(`${m.id}: two calls in a row without a proper end; no more for 10 minutes`) }
+          const n = (failed.get(key) ?? 0) + 1
+          failed.set(key, n % 2)
+          if (n === 2) { paused.set(key, mono() + PAUSE_MS); console.log(`${m.id}: two calls of creature ${creature} in a row without a proper end; no more of them for 10 minutes`) }
           return write(m.id, () => spend.settle(id, null))
         }
-        failed.delete(m.id)
+        failed.delete(key)
         if (how > need) bytesOnly.add(m.id)
         if (used) {
-          last.set(`${key} ${model}`, { rest: c.rest, items: c.items.map((i) => i.hash), bytes: c.bytes, ...used })
-          latest.set(key, { price, bytes: c.bytes, ...used, cost: how })
+          last.set(`${key} ${model}`, { ...was, ...used })
+          latest.set(key, { at, price, bytes: was.bytes, ...used, cost: how })
         }
         write(m.id, () => spend.settle(id, how))
       },
@@ -170,7 +194,7 @@ export function makeTill(o: RelayOptions) {
   })
 
   const ratio = (left: number, limit: number | null | undefined) => (limit === null || limit === undefined ? 1 : left / limit)
-  /** What a creature hears of its money. */
+  /** What a creature hears of its money. since: when its wake began, as it says; it changes nothing but this answer. */
   function left(creature: number, m: ModelEntry, since: number | null) {
     const a = limits(m, creature)
     const { opening } = sizesOf(m)
@@ -196,7 +220,27 @@ export function makeTill(o: RelayOptions) {
     const input = l ? Math.ceil(bytesOnly.has(m.id) ? l.bytes : l.prompt * 1.05) + l.output + 4000 : 0
     const next = l ? Math.max(most(l.price, input, CAP), most(l.price, input, FLOOR) + 3 * l.cost) : opening
     const share = Math.min(ratio(all.day, a.total.day), ratio(all.week, a.total.week), ratio(room.day, a.share?.day), ratio(room.week, a.share?.week))
-    return { share: Math.max(0, Math.min(1, share)), opens: opens && !trouble, ending: least < next, more, say, spent: since === null ? 0 : usd(spend.spentSince(creature, since)) }
+    // before its first call a wake has no size: the last one of the wake before says nothing about it
+    const begun = since === null || (!!l && l.at >= since)
+    return { share: Math.max(0, Math.min(1, share)), opens: opens && !trouble, ending: begun && least < next, more, say, spent: since === null ? 0 : usd(spend.spentSince(creature, since)) }
+  }
+
+  /** The same, counted at most once a second, or when a call of its own began or ended, or a limit changed. Another question of the same
+   *  creature waits for that second, and one more is refused. */
+  async function leftSoon(creature: number, m: ModelEntry, since: number | null): Promise<object> {
+    const key = `${m.id} ${since}`, by = JSON.stringify(limits(m, creature))
+    let a = answers.get(creature) ?? null
+    if (a && (mono() - a.at >= HOLDS_MS || a.by !== by)) a = null
+    if (a && a.key !== key) {
+      if (asking.has(creature)) throw new Refused(429, 'one question at a time')
+      asking.add(creature)
+      try { await new Promise((r) => setTimeout(r, HOLDS_MS - (mono() - a!.at))) } finally { asking.delete(creature) }
+      a = null
+    }
+    if (a) return a.v
+    const v = left(creature, m, since)
+    answers.set(creature, { at: mono(), key, by, v })
+    return v
   }
 
   /** What was spent with each model with money, in dollars. */
@@ -209,5 +253,5 @@ export function makeTill(o: RelayOptions) {
     }]
   }))
 
-  return { right, askTime, compare, take, settled, left, spent, close: () => { closed = true } }
+  return { few, right, askTime, compare, take, settled, left: leftSoon, spent, close: () => { closed = true } }
 }

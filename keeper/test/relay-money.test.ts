@@ -4,7 +4,7 @@ import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { readFileSync, writeFileSync } from 'node:fs'
-import type { AddressInfo } from 'node:net'
+import { connect, type AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
@@ -191,6 +191,44 @@ test('an answer that does not end is cut off two minutes after the creature left
   assert.equal(w.day(), w.calls().reduce((n, c) => n + whole(c.bytes), 0))
 })
 
+/** Lets things happen without a timer; under mocked ones too. */
+const spin = async (what: () => boolean, ms = 5000) => { for (const end = performance.now() + ms; !what();) { if (performance.now() > end) return false; await new Promise((r) => setImmediate(r)) } return true }
+
+test('a client that does not read its answer counts as gone after two minutes, also one that waits behind another on its connection: the answer is read to its end and settled', async (t) => {
+  const long = { text: 'y'.repeat(6_000_000), usage: usage(1000, 100) }
+  const w = await tillWorld(t, [...Array(9).fill(long), hi()], { money: { day: 1.4, week: 10 } })
+  const text = JSON.stringify({ model: 'z/plain', stream: true, messages: [{ role: 'user', content: 'x' }] })
+  const http = `POST /v1/chat/completions HTTP/1.1\r\nhost: x\r\nauthorization: Bearer ${w.token}\r\ncontent-length: ${text.length}\r\n\r\n${text}`
+  mock.timers.enable({ apis: ['setTimeout'] })
+  t.after(() => mock.timers.reset())
+  // four that never read, and one connection with four calls on it
+  const stalled = Array.from({ length: 5 }, () => { const c = connect(w.relay.port, '127.0.0.1'); c.on('error', () => {}); c.pause(); return c })
+  for (const [i, c] of stalled.entries()) c.write(i === 4 ? http.repeat(4) : http)
+  assert.ok(await spin(() => w.calls().length === 8))
+  await spin(() => false, 700)
+  assert.ok(w.openNow() > 0, 'they hold their money')
+  mock.timers.tick(119_000)
+  await spin(() => false, 100)
+  assert.ok(w.openNow() > 0, 'it is not two minutes yet')
+  mock.timers.tick(2_000)
+  assert.ok(await spin(() => w.openNow() === 0), `settled: ${usd(w.openNow())} ${w.lines.join('|')}`)
+  assert.equal(w.day(), 8 * paid(1000, 100), 'at what they cost')
+  assert.equal(w.spend.totals('m1').broken, 0)
+  mock.timers.reset()
+  assert.equal((await w.call({}, w.give(3))).status, 200)
+  for (const c of stalled) c.destroy()
+})
+
+test('a client that reads slowly gets its whole answer', async (t) => {
+  const w = await tillWorld(t, [{ text: 'y'.repeat(3_000_000), usage: usage(1000, 100) }])
+  const a = w.start()
+  const [res] = await once(a.req, 'response')
+  let size = 0
+  for await (const c of res) { size += c.length; if (size < 500_000) await sleep(5) }
+  assert.ok(size > 3_000_000)
+  assert.equal(w.day(), paid(1000, 100))
+})
+
 test('killed while a call runs, and started again: that reserve still counts', async (t) => {
   const w = await tillWorld(t, [{ ...hi(), hangMs: 60_000 }])
   const file = join(w.dir, 'other.db')
@@ -296,6 +334,27 @@ test('two broken answers in a row: ten minutes of 402 with a true sentence, and 
   assert.equal((await w.call()).status, 200)
 })
 
+test('two broken answers pause the model for the creature that got them and nobody else; a call that the relay ended itself is not one of them', async (t) => {
+  const w = await tillWorld(t, [{ status: 500 }, { status: 500 }, hi(), { ...hi(), hangMs: 1e8 }, { ...hi(), hangMs: 1e8 }, hi()], { money: { day: 50, week: 50 } })
+  const other = w.give(3)
+  await w.call()
+  await w.call()
+  assert.equal((await w.call()).says, PAID.broken)
+  assert.equal((await w.call({}, other)).status, 200)
+  mock.timers.enable({ apis: ['setTimeout'] })
+  t.after(() => mock.timers.reset())
+  const gone = [w.start({}, other), w.start({}, other)]
+  assert.ok(await spin(() => w.calls().length === 5))
+  await spin(() => false, 50)
+  for (const g of gone) g.leave()
+  await spin(() => false, 50)
+  mock.timers.tick(121_000)
+  assert.ok(await spin(() => w.openNow() === 0))
+  assert.ok(w.spend.totals('m1').broken > 0, 'what they cost is not known')
+  mock.timers.reset()
+  assert.equal((await w.call({}, other)).status, 200)
+})
+
 test('a creature that asks for 900 tokens of answer gets 900, never 2,000, and is refused only when 900 does not fit', async (t) => {
   const w = await tillWorld(t, [hi(usage(100, 1)), hi(usage(100, 1))], { money: { day: 0.02, week: 1 } })
   assert.equal((await w.call({ max_tokens: 900 })).status, 200)
@@ -383,7 +442,8 @@ test('an answer whose Date is far from the time here: the next call waits until 
 test('no Date and no answer from the provider: no paid call leaves', async (t) => {
   const w = await tillWorld(t, [hi()])
   w.fake.noDate()
-  assert.deepEqual([(await w.call()).says, w.calls().length], [PAID.clock, 0])
+  const no = await w.call()
+  assert.deepEqual([no.status, no.says, w.calls().length], [503, "The model's server does not tell the time, so its cost cannot be counted.", 0])
   await w.fake.close()
   const r = await w.call()
   assert.deepEqual([r.status, r.says, w.day()], [503, PAID.clock, 0])
@@ -519,6 +579,51 @@ test('/left never says a higher share than the room; /spend with a creature\'s w
   assert.doesNotMatch(w.lines.join('\n'), /creature 2: 200 .*\n(creature 2: 200 .*\n){3}/, 'the questions leave no line')
 })
 
+test('/left: 20 connections that ask without a pause are answered from one count a second, and one question waits at most', async (t) => {
+  const w = await tillWorld(t, [hi(), hi()])
+  await w.call()
+  let sums = 0
+  const room = w.spend.room
+  w.spend.room = (a) => { sums++; return room(a) }
+  const asks = await Promise.all(Array.from({ length: 200 }, () => w.get('/v1/left')))
+  assert.ok(asks.every((r) => r.status === 200 && r.json.share === asks[0]!.json.share))
+  assert.ok(sums <= 1, `${sums} counts`)
+  // with another time in each question none is the same
+  const other = await Promise.all(Array.from({ length: 50 }, (_, i) => w.get(`/v1/left?since=${i}`)))
+  assert.deepEqual([other.filter((r) => r.status === 200).length, other.filter((r) => r.status === 429).length], [1, 49])
+  assert.ok(sums <= 2, `${sums} counts`)
+  await w.call()
+  assert.equal((await w.get('/v1/left')).json.share, 1 - 2 * usd(paid(1000, 100)) / 2, 'after a call of its own it is counted anew')
+  w.save({ day: 4 })
+  w.time.mono += 1000
+  assert.equal((await w.get('/v1/left')).json.share, 1 - 2 * usd(paid(1000, 100)) / 4, 'and after a second')
+})
+
+test('/left: a new wake hears nothing of an end before its first call, whatever the last one was like; the time it names changes only what it hears', async (t) => {
+  const cost = (n: number): Reply => ({ ...hi(usage(30_000, 100, { cost: n })), headers: { date: new Date(w.now()).toUTCString() } })
+  // a last wake on held money: $0.418 of the $2 are held, the rest is used
+  const w: Awaited<ReturnType<typeof tillWorld>> = await tillWorld(t, [() => cost(1.4), () => cost(0.15), () => cost(0.01)])
+  w.dies(2, w.now() + HOUR)
+  assert.equal((await w.call({ messages: [{ role: 'user', content: 'x'.repeat(30_000) }] })).status, 200)
+  w.time.now += 45 * MINUTE + 1000
+  w.time.mono += 45 * MINUTE + 1000
+  const since = w.now()
+  const at = async (q: string) => { w.time.mono += 1000; w.time.now += 1000; return (await w.get(`/v1/left${q}`)).json }
+  assert.equal((await at('')).ending, true, 'by the size of the wake before')
+  const { ending, opens } = await at(`?since=${since}`)
+  assert.deepEqual([ending, opens], [false, true])
+  // no time changes anything but this answer
+  const before = [w.openNow(), w.day(), w.spend.room({ model: 'm1', creature: 2, total: { day: nanoLimit(2), week: nanoLimit(10) }, share: null, held: { day: 0, week: 0 } })]
+  for (const s of [0, since, w.now() + 1e9, 999_999_999_999_999]) await at(`?since=${s}`)
+  assert.deepEqual([w.openNow(), w.day(), w.spend.room({ model: 'm1', creature: 2, total: { day: nanoLimit(2), week: nanoLimit(10) }, share: null, held: { day: 0, week: 0 } })], before)
+  // its first call is a large one: from here on its real size counts, and the goodbye still fits
+  const first = [{ role: 'user', content: 'y'.repeat(30_000) }]
+  assert.equal((await w.call({ messages: first })).status, 200)
+  assert.equal((await at(`?since=${since}`)).ending, true)
+  assert.equal((await w.call({ messages: [...first, { role: 'user', content: 'Say goodbye.' }] })).status, 200)
+  assert.ok(w.day() <= nanoLimit(2))
+})
+
 test('/left with nothing left: why, and when there is more; with a call in the way: neither', async (t) => {
   const w = await tillWorld(t, [hi(usage(1000, 100, { cost: 1.7 })), { ...hi(), hangMs: 1e8 }], { money: { week: 10 } })
   await w.call()
@@ -568,6 +673,41 @@ test('/spend: what each creature spent adds up to the model\'s, also of one that
   assert.equal(m1.creatures[3].day, usd(paid(1000, 100)))
   for (const k of ['day', 'week']) assert.ok(Math.abs(Object.values(m1.creatures as Record<string, any>).reduce((n, c) => n + c[k], 0) - m1[k]) < 1e-9)
   assert.equal(m1.broken, usd(whole(w.calls()[3]!.bytes)))
+})
+
+test('large bodies that are open at once are limited, for each creature and for all; a small call of another one goes through', async (t) => {
+  const w = await tillWorld(t, Array.from({ length: 40 }, (_, i) => ({ ...hi(usage(10, 1)), hangMs: i < 8 ? 2500 : 300 })), { money: { price: { input: 0.05, cached: 0.01, write: 0.05, output: 0.2 }, day: 50, week: 50 } })
+  const words = [w.token, w.give(3), w.give(4), w.give(5)]
+  const large = { messages: [{ role: 'user', content: 'x'.repeat(7_800_000) }] }
+  const all = await Promise.all(words.flatMap((word) => Array.from({ length: 6 }, () => w.call(large, word))))
+  const no = all.filter((r) => r.status === 503)
+  assert.ok(no.length > 0 && no.every((r) => r.says === 'too much is being sent at once; try again in a minute'))
+  assert.ok(all.filter((r) => r.status === 200).length <= 8, 'no more than 64 MB of them')
+  // one creature alone does not fill it
+  const mine = Array.from({ length: 8 }, () => w.call(large))
+  const n = w.calls().length
+  await until(() => w.calls().length > n)
+  assert.equal((await w.call({ messages: [{ role: 'user', content: 'x'.repeat(1_000_000) }] }, words[1])).status, 200)
+  assert.ok((await Promise.all(mine)).filter((r) => r.status === 200).length <= 4)
+  assert.equal((await w.call(large)).status, 200, 'and the room comes back')
+})
+
+test('one creature that is refused again and again fills no journal', async (t) => {
+  const w = await tillWorld(t, [])
+  const other = w.give(3)
+  const count = (who: string) => w.lines.filter((l) => l.startsWith(who)).length
+  for (let i = 0; i < 100; i++) await w.call({ model: 'x' })
+  assert.ok(count('creature 2') <= 5, w.lines.join('|'))
+  await w.call({ model: 'x' }, other)
+  assert.equal(count('creature 3'), 1)
+  w.time.mono += MINUTE
+  await w.call({ model: 'x' })
+  assert.ok(w.lines.includes('creature 2: 95 more like these in a minute'), w.lines.join('\n'))
+  // the same for what is wrong on our side
+  const n = w.lines.length
+  w.fake.noDate()
+  for (let i = 0; i < 30; i++) await w.call()
+  assert.ok(w.lines.length - n <= 10, w.lines.slice(n).join('\n'))
 })
 
 test('a model without a fixed price is not called', async (t) => {

@@ -70,6 +70,7 @@ test('compose.yaml: the observatory drives creature containers through the socke
   const r = c.services.relay
   assert.deepEqual([r.image, r.network_mode, Number(r.mem_limit), r.restart, r.command, r.environment ?? {}, r.cap_add], [o.image, 'host', 512 * 1024 * 1024, 'unless-stopped', ['/usr/local/sbin/observatory-entry', 'relay'], {}, undefined])
   assert.deepEqual(r.volumes.map((v: { source: string; target: string; read_only?: boolean }) => [v.source, v.target, v.read_only === true]), [['/etc/creature-models', '/etc/creature-models', true], ['/var/lib/keeper-relay', '/var/lib/keeper-relay', false]])
+  assert.deepEqual(r.logging, { driver: 'json-file', options: { 'max-size': '10m', 'max-file': '3' } })
   const built = JSON.parse(execFileSync('docker', ['compose', '--profile', 'build', 'config', '--format', 'json'], { cwd: dir, encoding: 'utf8' }))
   assert.equal(built.services['creature-image'].image, 'localhost/creature')
   // nothing a creature sees names the observatory
