@@ -47,6 +47,7 @@ What it sets up:
 | Desktop autologin as `creature` | `/etc/lightdm/lightdm.conf.d/50-creature-autologin.conf` |
 | Program for models other than Claude | `/opt/pi` |
 | Those models and their keys | `/etc/creature-models` (`root:keeper-relay`, mode 0750) |
+| What the paid ones cost | `/var/lib/keeper-relay/spend.db` (owner `keeper-relay`, mode 0600) |
 | Kiosk (Chromium on the face, http://127.0.0.1:7070) | `/home/creature/.config/autostart/creature-face.desktop` |
 
 The kiosk uses the XDG autostart folder, which Raspberry Pi OS's labwc session runs through `lxsession-xdg-autostart` from `/etc/xdg/labwc/autostart`. A `~/.config/labwc/autostart` file is not used, because it would replace the system one (panel and desktop). Daily brain backups run inside `keeper-helper`, so there is no backup timer.
@@ -138,9 +139,11 @@ sudo rm -rf /var/lib/creature-throwaway /var/lib/keeper-throwaway /home/creature
 
 Then confirm: `systemctl is-enabled creature.service` says `disabled`, `systemctl cat creature.service | grep -c throwaway` prints `0`, and `ls -A /var/lib/creature` shows only `config.json`. `birth-check` (step 7) checks all of this again.
 
-## 6. Probe and utilizationScale (a hard birth gate)
+## 6. Probe and utilizationScale (only for Claude)
 
-Until `utilizationScale` is set, the engine can't read the plan's usage numbers, so the 70% five-hour and 85% weekly reserves that protect your own use of the plan are **not checked at all**; only its own wake time against each window's share holds it back. Do not give birth with it unset.
+This matters for a creature with a Claude login. One with another model has a limit of its own, in time or money, and needs none of this. The observatory wakes a creature without it too; only `birth-check` (step 7) refuses.
+
+Until `utilizationScale` is set, the engine can't read the plan's usage numbers, so the 70% five-hour and 85% weekly reserves that protect your own use of the plan are **not checked at all**; only its own wake time against each window's share holds it back. Do not wake a creature with a Claude login before it is set.
 
 1. Use Claude Code on your personal plan for a while first (a few real prompts), so the five-hour and weekly utilization are above 0. With every reading at 0 the scale can't be told.
 2. On the Pi, run the probe (`node probe/claude-probe.ts`) with a Claude login of yours in its environment, and fill in `docs/probe-results.md`. Readings like `0.23` mean scale `1`; readings like `23` mean scale `100`.
@@ -154,6 +157,8 @@ Until `utilizationScale` is set, the engine can't read the plan's usage numbers,
 If every reading stays 0 after real use, stop and find out why before birth.
 
 ## 7. Birth
+
+From the observatory, or by hand for a creature with a Claude login:
 
 ```
 sudo birth-check && sudo systemctl enable --now creature.service
@@ -213,7 +218,7 @@ The creature can have accounts of its own. Add or remove them in Settings → Ac
 
 ## Other models
 
-A creature can think with a model that is not Claude: one on your own computer, or any server with an OpenAI-style address (and a key, if it wants one). Add it in Settings → Models → Add a model, then give it to a creature in the nursery or with "Change its model" in Settings. This works for the creatures of this observatory's own machine; one on another machine can have only Claude for now.
+A creature can think with a model that is not Claude: a paid one from OpenRouter, one on your own computer, or any server with an OpenAI-style address (and a key, if it wants one). Add it in Settings → Models → Add a model, then give it to a creature in the nursery or with "Change its model" in Settings. This works for the creatures of this observatory's own machine; one on another machine can have only Claude for now.
 
 **Ollama on another computer.** Out of the box Ollama answers only the computer it runs on. On that computer:
 
@@ -233,9 +238,26 @@ If Ollama runs on the observatory's own machine, nothing has to be opened: enter
 
 **Which model.** It must be able to use tools: Ollama marks such models with "tools" in its library. It must also hold enough text at once, at least 16,000 tokens and better 64,000. Ollama often gives a model less than it could hold; `OLLAMA_CONTEXT_LENGTH=64000`, set in the same way, asks for more, and takes more memory. The test on the Models page tries the tools, and with Ollama also reads how much text the model really gets. It can take up to 4 minutes, because a model may have to load first.
 
-**Limits.** With such a model the limit is awake time per day, wakes and sleeps together, starting again at midnight where the creature is. When the time is used up it rests until then; a wake is told before it ends. "Wake now", the last wake of a life and a long sleep that has begun may go over it. Nothing counts money. If the server is off, a wake ends early, the observatory says why, and the creature tries again later by itself.
+**Limits.** With a model that has no price here the limit is awake time per day, wakes and sleeps together, starting again at midnight where the creature is. When the time is used up it rests until then; a wake is told before it ends. "Wake now", the last wake of a life and a long sleep that has begun may go over it, and nothing counts its money. If the server is off, a wake ends early, the observatory says why, and the creature tries again later by itself.
 
-**Keys.** A key is kept in `/etc/creature-models`, which only root and one small service, `keeper-relay`, can read. That service passes the creature's calls on and adds the key. The creature is never given it, only a token of its own that works nowhere else. The creature on the Pi itself has sudo, though, and could read the folder: for a key that costs money, set a limit with the service that issued it.
+**Paid models.** You need an account with credit at [OpenRouter](https://openrouter.ai) and a key from [its settings](https://openrouter.ai/settings/keys). Give that key a limit there as well: it is the second lock, if a price here is wrong or the key gets out. Its day may begin at another hour than the one here.
+
+- The page fills in the price from OpenRouter's list; compare it with the model's own page and confirm it. If the list rises later, the higher price counts until you confirm it. The test of the model makes one short paid call.
+- The limits are for a day and a week, in dollars, for all creatures with this model together. A day begins at midnight in the time zone of the observatory's machine, a week on Monday.
+- It stops a little before the limit. Each call first sets aside the most it can cost: all its text at the highest price, and the longest answer it may give. One that might not fit is not started. With $2 a day and a model at $2 per million tokens read and $10 per million written, about $1.70 can be used. The dearer the model, the more is left over, and a limit under one longest answer is refused with the amount it needs.
+- The last wake of a life gets money that is kept for it, at most a quarter of the day's limit.
+- An answer that broke off counts with all that was set aside for it. The page names that part of today's sum. After two in a row that creature waits 10 minutes.
+- If this machine's clock is more than 5 minutes off, no paid call is made until it is right again.
+
+**The count.** What was spent is kept in one file, `/var/lib/keeper-relay/spend.db`, in containers too (the folder is on the host). The backups of a creature's brain do not have it, so include it in the backup of the machine:
+
+```
+sudo sqlite3 /var/lib/keeper-relay/spend.db ".backup '/path/to/your/backup/spend.db'"
+```
+
+If the file is lost, the day and the week start again at $0, and an older copy knows nothing of what was spent since. If it cannot be read, no paid call is made; other models go on.
+
+**Keys.** A key is kept in `/etc/creature-models`, which only root and one small service, `keeper-relay`, can read. That service passes the creature's calls on and adds the key. The creature is never given it, only a token of its own that works nowhere else. The creature on the Pi itself has sudo, though, and could read the folder, and then spend with the key around every limit here: for a key that costs money, set a limit with the service that issued it. Creatures in containers can't.
 
 The creature is told which model it thinks with, by the model's own name, at its first wake with such a model and at every change after that. The name you type on the Models page is only for you.
 
