@@ -1,0 +1,37 @@
+docs/pi-setup.md
+  s_4b96431d52a7fa::t_2c97b6a35e2613 221-222
+docs/superpowers/specs/2026-12-23-central-accounts-design.md
+  s_4b96431d52a7fa::t_b5fe09c8239bd3 28-32,34-36
+keeper/src/central-accounts.ts
+  s_4b96431d52a7fa::t_b424820106cf3c 20-22,58-73,174,176,190-193,197-198,200
+keeper/src/helper.ts
+  s_4b96431d52a7fa::t_27a55d7dbdcd15 18,37
+keeper/src/lifecycle.ts
+  s_4b96431d52a7fa::t_0e7d8a7da16b46 5-6,40-41,149-150,152-153,157
+keeper/src/main-helper.ts
+  s_4b96431d52a7fa::t_b03f22aa149efa 16,132,221-222
+keeper/src/steward.ts
+  s_4b96431d52a7fa::t_746428f08e4991 2,18-19,82,287
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_3fbab723a5e85f 966
+keeper/test/central-accounts.test.ts
+  s_4b96431d52a7fa::t_189194ef5a80e1 7,9,122-123,133,137-143,146,149,157-158,247,271-278,290,296-298,300,361-388,415-416,422
+keeper/test/fixtures/minds.ts
+  s_4b96431d52a7fa::t_7c18d1ce02ea19 12,47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "e83a3f8499409501e9368ecc033bf0b39623a7a0",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
