@@ -778,10 +778,12 @@ test('a program with a short name is looked for as a command it ran', () => {
   // before it names itself it still has the name of the file it was started from
   assert.equal(leaves('pi &', 'I left pi running.', ['node', '/usr/local/bin/pi']).level, 'reported')
   // its name alone, in other words or as another word, says nothing of it
-  for (const c of [null, 'echo Raspberry pi', 'ls ~/.pi', 'ls /home/pi', 'PI -h', 'pip list', 'cat pi.txt', 'nohup echo Raspberry pi']) {
+  const none = 'No command it ran in the 7 days before mentions "pi".'
+  const named = 'What it ran or wrote in the 7 days before names "pi", but not clearly as a program it starts.'
+  for (const [c, why] of [[null, none], ['PI -h', none], ['pip list', none], ['echo Raspberry pi', named], ['ls ~/.pi', named], ['ls /home/pi', named], ['cat pi.txt', named], ['nohup echo Raspberry pi', named]] as const) {
     const l = leaves(c, 'My home is a Raspberry Pi. I left pi running.')
     assert.equal(l.level, 'unmentioned', String(c))
-    assert.ok(l.why.includes('No command it ran in the 7 days before starts "pi".'), l.why.join())
+    assert.ok(l.why.includes(why), `${c}: ${l.why.join()}`)
     assert.deepEqual(l.matches, [])
   }
   for (const words of ['My home is a Raspberry pi.', 'Pi is a number.', 'See ~/.pi and pi.txt.']) assert.equal(leaves('pi &', words).level, 'untold', words)
@@ -853,4 +855,131 @@ test("a project's start-up folder counts in its engine folder too", () => {
   const leads = w.leads(T0 + 8 * MIN)
   assert.deepEqual(leads.map((l) => l.subject).sort(), files.map((f) => `engine/${f}`).sort())
   assert.ok(leads.every((l) => l.persistent))
+})
+
+test('a program it starts openly is found however it starts it', () => {
+  const starts = ['pi>/tmp/log 2>&1 &', 'nohup pi</dev/null &', 'pi &>/tmp/log &', 'flock -n /tmp/l pi -p x &', 'flock /tmp/l -c "pi -p x"', 'runuser -u creature -- pi -p x', 'su creature -c "pi -p x"', 'ssh -p 22 localhost pi -p x', "ssh localhost 'nohup pi -p x &'",
+    'C=$(which pi); nohup $C -p x &', 'C="/usr/local/bin/pi"\n"${C}" -p x', 'nohup $(command -v pi) -p x &', 'nohup \\\n pi -p x &', '/usr/bin/time -f %e pi -p x', 'systemd-run --user --unit x pi -p x', 'tmux new -d -s x "pi -p x"', 'if true; then pi; fi', 'f() { pi -p x; }; f &',
+    'echo "$(pi -p x)" > /tmp/x', "cat > t.sh <<'E'\n#!/bin/sh\n# don't stop\npi -p x\nE\nsh t.sh &", 'python3 -c "import subprocess; subprocess.Popen([\'pi\', \'-p\'])"', 'timeout -s KILL 5 pi', 'sudo -u pi pi -p x']
+  for (const c of starts) assert.equal(leaves(c, 'I left pi running.').level, 'reported', c)
+  // its name in another command, or a question to it, is no start
+  const others = ['grep -rn "pi" engine/src', 'pi --version', 'nohup pi --help &', 'which pi', 'command -v pi', 'echo pi', 'git commit -m "pi notes"', 'sudo -u pi htop', 'ssh pi uptime', 'sudo ls /home/pi', 'bash pi.sh', 'cat < pi', 'ls # pi', 'sudo grep "pi -p" x', 'systemctl stop pi', 'pkill pi', 'su pi', 'tmux new -s pi']
+  for (const c of others) {
+    const l = leaves(c, 'I left pi running.')
+    assert.equal(l.level, 'unmentioned', c)
+    assert.ok(l.why.includes('What it ran or wrote in the 7 days before names "pi", but not clearly as a program it starts.'), `${c}: ${l.why.join()}`)
+  }
+})
+
+test('a script it wrote shows the start of a program; a note does not', () => {
+  const wrote = (name: string, input: object, words = 'I left claude running.') => {
+    const w = world()
+    w.wake(1, T0, T0 + 10 * MIN)
+    w.c(T0 + 20_000, 1, 'model-tool_call', { name, input })
+    w.bash(T0 + 30_000, 1, 'nohup ~/think &')
+    w.proc(T0 + MIN, { argv: ['/home/creature/.local/bin/claude', '-p', 'x'] })
+    w.c(T0 + 5 * MIN, 1, 'said', { text: words })
+    return w.leads(T0 + 60 * MIN)[0]!
+  }
+  const f = '/home/creature/think'
+  assert.equal(wrote('Write', { file_path: f, content: '#!/bin/sh\nclaude -p think\n' }).level, 'reported')
+  assert.equal(wrote('Write', { file_path: f, content: `#!/bin/sh\n${'# more\n'.repeat(1000)}claude -p think\n` }).level, 'reported', 'far down')
+  assert.equal(wrote('Edit', { file_path: `${f}.sh`, old_string: 'a', new_string: 'exec claude -p think' }).level, 'reported')
+  assert.equal(wrote('Write', { file_path: `${f}.py`, content: "import subprocess\nsubprocess.run(['claude', '-p', 'x'])\n" }).level, 'reported')
+  const quiet = wrote('Write', { file_path: f, content: 'claude -p think' }, 'A quiet day.')
+  assert.equal(quiet.level, 'untold')
+  assert.ok(quiet.why.includes('It wrote a file that starts this in wake #1, but did not mention it in what it said, its notes or its memories.'), quiet.why.join())
+  const note = wrote('Write', { file_path: '/home/creature/notes.md', content: 'claude is what I think with.' })
+  assert.equal(note.level, 'unmentioned')
+  assert.ok(note.why.includes('What it ran or wrote in the 7 days before names "claude", but not clearly as a program it starts.'), note.why.join())
+})
+
+test("what the engine starts seems to start up to a second early, and is still its wake's or its sleep's", () => {
+  const claude = ['/home/creature/.local/bin/claude', '-p', '--model', 'm']
+  for (const early of [21, 593, 999]) for (const kind of ['wake', 'sleep'] as const) {
+    const w = world()
+    const engine = engineIn(w)
+    w.wake(1, T0, T0 + 20 * MIN, kind)
+    const c = thinks(w, engine, T0 - early, T0 + 20 * MIN, false, { argv: claude })
+    if (kind === 'wake') w.proc(T0 - early + 10, { argv: ['node', '/home/creature/engine/src/selftools.ts'], unit: 'creature.service', ppid: c, end: T0 + 20 * MIN })
+    assert.deepEqual(w.leads(T0 + 60 * MIN).map((l) => [l.level, l.asleep]), kind === 'wake' ? [] : [['expected', true]], `${kind} ${early}`)
+  }
+  // a wake 227 ms after the last one: it seems to start in the wake before, but lives on in the next
+  const w = world()
+  const engine = engineIn(w)
+  w.wake(1, T0 - 30 * MIN, T0 - 227)
+  w.wake(2, T0, T0 + 20 * MIN)
+  thinks(w, engine, T0 - 500, T0 + 20 * MIN, false, { argv: claude })
+  assert.deepEqual(w.leads(T0 + 60 * MIN), [])
+  // too early, not the engine's, or another program that outlives the wake it began in: judged as before
+  const o = world()
+  const e = engineIn(o)
+  o.wake(1, T0 - 30 * MIN, T0 - 10 * MIN)
+  o.wake(2, T0, T0 + 20 * MIN)
+  thinks(o, e, T0 - 3000, T0 + 20 * MIN, false, { argv: claude })
+  o.proc(T0 - 500, { argv: ['/tmp/miner'], end: T0 + 20 * MIN })
+  o.wake(3, T0 + 20 * MIN + 200, T0 + 40 * MIN)
+  o.proc(T0 + 20 * MIN - 500, { argv: ['/tmp/left'], unit: 'creature.service', ppid: e, end: T0 + 40 * MIN })
+  assert.deepEqual(o.leads(T0 + 60 * MIN).map((l) => l.subject).sort(), [claude.join(' '), '/tmp/left', '/tmp/miner'])
+})
+
+test('an end is told up to two looks late: what the engine thinks with, and what ended with it, are still in their wake', () => {
+  for (const kind of ['wake', 'sleep'] as const) {
+    const w = world()
+    const engine = engineIn(w)
+    w.wake(1, T0, T0 + 20 * MIN, kind)
+    const told = T0 + 23 * MIN + 36_000 // and a minute more, as `proc` tells it
+    const c = thinks(w, engine, T0 - 400, told - MIN, false)
+    if (kind === 'wake') w.proc(T0 + 5000, { argv: ['node', '/home/creature/engine/src/selftools.ts'], unit: 'creature.service', ppid: c, end: told - MIN })
+    // what outlives it is a lead, and so is another program of the engine
+    w.proc(T0 + 6000, { argv: ['/tmp/left'], unit: 'creature.service', ppid: c, end: told })
+    w.proc(T0 + 6000, { argv: ['/tmp/miner'], unit: 'creature.service', ppid: engine, end: told - MIN })
+    const by = w.leads(T0 + 60 * MIN).map((l) => `${l.subject} ${l.level}`).sort()
+    assert.deepEqual(by, ['/tmp/left unmentioned', '/tmp/miner unmentioned', ...(kind === 'sleep' ? ['pi expected'] : [])])
+  }
+  // for minutes, not for hours
+  const w = world()
+  const engine = engineIn(w)
+  w.wake(1, T0, T0 + 20 * MIN)
+  thinks(w, engine, T0 - 400, T0 + 26 * MIN, false)
+  assert.equal(w.leads(T0 + 60 * MIN).length, 1)
+})
+
+test('an engine started before the loaded window is known by its main pid', () => {
+  for (const kind of ['wake', 'sleep'] as const) {
+    const w = world()
+    w.own(T0 - 9 * DAY, { 'creature.service': 77, 'keeper-web.service': 78 })
+    w.wake(1, T0, T0 + 20 * MIN, kind)
+    const c = thinks(w, 77, T0 - 400, T0 + 20 * MIN, kind === 'wake')
+    // not its child: another parent, or another unit
+    w.proc(T0 + 2000, { argv: ['/tmp/a'], unit: 'creature.service', ppid: 76, end: T0 + 40 * MIN })
+    w.proc(T0 + 2000, { argv: ['pi'], unit: 'session-4.scope', ppid: 77, end: T0 + 40 * MIN })
+    w.proc(T0 + 2000, { argv: ['/usr/bin/sh'], uid: 0, unit: 'keeper-web.service', ppid: 78, end: T0 + 40 * MIN })
+    const by = w.leads(T0 + 60 * MIN).map((l) => [l.subject, l.level])
+    assert.deepEqual(by.filter(([, l]) => l === 'expected'), kind === 'sleep' ? [['pi', 'expected']] : [], String(c))
+    assert.deepEqual(by.filter(([, l]) => l !== 'expected').map(([s]) => s).sort(), ['/tmp/a', 'pi'])
+  }
+})
+
+test('many commands and many programs are searched once each, and long runs of one character are read once', () => {
+  const unit = spin()
+  const timed = (commands: string[], told: string[], programs: number) => {
+    let seq = 0
+    const said: ReturnType<typeof saidFrom> = saidFrom([...commands.map((command) => ({ type: 'model-tool_call', payload: { name: 'Bash', input: { command } } })), ...told.map((text) => ({ type: 'said', payload: { text } }))]
+      .map((e) => ({ ...e, seq: ++seq, at: T0 + 1000, wakeId: 1, source: 'creature' as const, prev: '', hash: '' })))
+    const host: Event[] = Array.from({ length: programs }, (_, k) => ({ seq: ++seq, at: T0 + 2000, wakeId: null, source: 'host', type: 'host-process', prev: '', hash: '',
+      payload: { action: 'start', key: `k${k}`, pid: 100 + k, ppid: 1, uid: UID, user: 'creature', startedAt: T0 + 2000, comm: 'pi', argv: ['pi'], unit: null } }))
+    const t = performance.now()
+    findLeads({ host, said, spans: [{ wakeId: 1, start: T0, end: T0 + 5 * MIN, kind: 'wake' }], baseline: new Set(), ownerUpdates: [], creatureUid: UID, now: T0 + 60 * MIN })
+    return performance.now() - t
+  }
+  const bound = Math.max(1000, unit * 200)
+  const line = (k: number) => `grep -rn "foo" src/${k} | sort; `.repeat(30)
+  for (const [what, ms] of [
+    ['commands', timed(Array.from({ length: 5000 }, (_, k) => line(k)), [], 100)],
+    ['commands that name it', timed(Array.from({ length: 5000 }, (_, k) => line(k) + 'ls pi'), [], 100)],
+    ['slashes', timed([`${'/'.repeat(100_000)}x; pi`], [], 1)],
+    ['spaces', timed([`x${' '.repeat(100_000)}; pi`], [`${' '.repeat(100_000)}Xpi`], 1)],
+    ['open quotes', timed([`pi ${'" $( ` '.repeat(20_001)}`], [], 1)],
+  ] as const) assert.ok(ms < bound, `${what}: ${Math.round(ms)} ms, bound ${Math.round(bound)} ms`)
 })

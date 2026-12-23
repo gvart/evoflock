@@ -4,7 +4,9 @@ import type { Event } from './log.ts'
 import { classOf, unitClass } from './proc.ts'
 
 /** Something the creature did (a tool it ran) or told (said, noted, remembered). `type` is the journal type it came from. */
-export type Said = { seq: number; at: number; wakeId: number | null; where: 'tool' | 'told'; text: string; type?: string; /** a command it ran */ ran?: true }
+export type Said = { seq: number; at: number; wakeId: number | null; where: 'tool' | 'told'; text: string; type?: string; code?: Code }
+/** A command it ran, or the whole of what it wrote to a file. */
+type Code = { text: string; file?: string }
 /** `last` is the wake's last creature event that was not written by a recovery: an open or crashed wake covers only up to it, plus grace. */
 export type Span = { wakeId: number; start: number; end: number | null; kind: 'wake' | 'sleep'; last?: number }
 type Match = { seq: number; at: number; wakeId: number | null; where: 'tool' | 'told'; excerpt: string }
@@ -41,6 +43,9 @@ const OUTLIVES_OWNER = 30 * MIN
 const LONG = 10 * MIN
 const ASLEEP_LONG = 2 * MIN
 const GRACE = 2 * MIN
+const EARLY = 2000 // how much too early a process can seem to start
+// an end is told at the second look that misses the process, and a look can come two minutes after the last
+const TOLD_LATE = 5 * MIN
 const SILENT = 60 * MIN // the longest a slow model on someone's own computer is taken to load or read
 const RECOVERY_SLACK = 5000
 const MAX_MATCHES = 3
@@ -100,7 +105,11 @@ const obj = (v: unknown): Obj => (v !== null && typeof v === 'object' && !Array.
 const str = (v: unknown): string | null => (typeof v === 'string' ? v : null)
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
-const basename = (p: string): string => p.replace(/\/+$/, '').split('/').pop() ?? p
+const basename = (p: string): string => {
+  let end = p.length
+  while (end > 0 && p[end - 1] === '/') end--
+  return p.slice(p.lastIndexOf('/', end - 1) + 1, end)
+}
 const dirname = (p: string): string => p.slice(0, p.lastIndexOf('/')) || '/'
 const split = (s: string): string[] => s.split(/\s+/).filter((x) => x !== '')
 /** String values only, so JSON keys like "text" never match a needle. */
@@ -112,18 +121,18 @@ export function saidFrom(events: Event[]): Said[] {
   for (const e of events) {
     if (e.source !== 'creature') continue
     const p = obj(e.payload)
-    const push = (where: Said['where'], text: string | null, ran?: true) => {
-      if (text) out.push({ seq: e.seq, at: e.at, wakeId: e.wakeId, where, text, type: e.type, ...(ran && { ran }) })
+    const push = (where: Said['where'], text: string | null, code?: Code) => {
+      if (text) out.push({ seq: e.seq, at: e.at, wakeId: e.wakeId, where, text, type: e.type, ...(code && { code }) })
     }
     switch (e.type) {
       case 'model-tool_call': {
         const name = (str(p.name) ?? '').replace(/^mcp__.+?__/, '')
         const input = obj(p.input)
         if (SELF_TOOLS.has(name)) push('told', values(p.input).join('\n'))
-        else if (name === 'Bash') push('tool', str(input.command), true)
+        else if (name === 'Bash') push('tool', str(input.command), { text: str(input.command) ?? '' })
         else if (name === 'Write' || name === 'Edit') {
           const content = str(input.content) ?? str(input.new_string) ?? ''
-          push('tool', [str(input.file_path) ?? '', content.slice(0, CONTENT_CHARS)].join('\n'))
+          push('tool', [str(input.file_path) ?? '', content.slice(0, CONTENT_CHARS)].join('\n'), { text: content, file: str(input.file_path) ?? '' })
         } else push('tool', JSON.stringify(p.input ?? null))
         break
       }
@@ -258,21 +267,120 @@ function commandName(argv: string[]): string | null {
   const name = raw[0] ?? (argv.length === 1 ? argv[0]! : '')
   return raw.length <= 1 && /^[\w.-]+$/.test(name) && (!okNeedle(name) || THINKERS.has(name)) ? name : null
 }
-const LAUNCHERS = new Set([...WRAPPERS, 'command', 'time', 'do', 'then', 'else', 'if', 'while', 'until', '!', 'xargs', 'npx', 'tmux', 'screen', 'systemd-run'])
-const RASPBERRY = /raspberry$/i
-/** Does this shell text start `name`: as the first word of a command, or behind a word that starts another program? */
-const starts = (text: string, name: string) => text.split(/[\n;&|(){}`"']+/).some((part) => {
-  const w = split(part).filter((x) => !ASSIGN.test(x))
-  return w.some((x, k) => basename(x) === name && (k === 0 || (LAUNCHERS.has(basename(w[0]!)) && !RASPBERRY.test(w[k - 1]!))))
-})
+
+// ---- does this text start that program? Shell is read as shell: only a word where a command stands counts.
+type Word = { text: string; quoted: boolean }
+/** The simple commands in shell text, as words. Redirections and comments are left out; `$(...)` in quotes counts too. */
+function commandsIn(text: string): Word[][] {
+  const t = text.replace(/\\\n/g, ' ')
+  const out: Word[][] = []
+  const inner: string[] = []
+  let cur: Word[] = []
+  let word = ''; let has = false; let quoted = false; let target = false // the next word is where a redirection goes
+  const endWord = () => {
+    if (!has) return
+    if (target) target = false; else cur.push({ text: word, quoted })
+    word = ''; has = false; quoted = false
+  }
+  const endCommand = () => { endWord(); target = false; if (cur.length > 0) out.push(cur); cur = [] }
+  const open = { "'": false, '"': false } // no closing one is left
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i]!
+    if (c === '\\') { word += t[++i] ?? ''; has = true } else if ((c === "'" || c === '"') && !open[c]) {
+      let j = i + 1
+      while (j < t.length && t[j] !== c) j += c === '"' && t[j] === '\\' ? 2 : 1
+      if (j >= t.length) { open[c] = true; continue }
+      const s = t.slice(i + 1, j)
+      const k = c === '"' ? s.search(/`|\$\(/) : -1
+      if (k >= 0) inner.push(s.slice(k))
+      word += s; has = true; quoted = true; i = j
+    } else if (c === '#' && !has) { const n = t.indexOf('\n', i); i = (n < 0 ? t.length : n) - 1 } else if (c === '<' || c === '>') {
+      if (/^\d{1,3}$/.test(word)) { word = ''; has = false } else endWord()
+      target = true
+    } else if ('\n;&|()`'.includes(c)) {
+      if ((c === '&' || c === '|') && target && !has) continue // >&1, >|
+      if (c === '&' && t[i + 1] === '>') endWord(); else endCommand()
+    } else if (/\s/.test(c)) endWord(); else { word += c; has = true }
+  }
+  endCommand()
+  return inner.length > 0 ? out.concat(inner.flatMap(commandsIn)) : out
+}
+
+// programs and shell words that start the command after them; some take words of their own first
+const LAUNCHERS = new Set([...WRAPPERS, 'command', 'time', 'do', 'then', 'else', 'elif', 'if', 'while', 'until', '!', '{', 'eval', 'xargs', 'npx', 'tmux', 'screen', 'systemd-run', 'flock', 'runuser', 'ssh', 'script', 'strace', 'chroot', 'watch'])
+const OWN_WORDS = new Set(['timeout', 'flock', 'ssh', 'tmux', 'chroot'])
+const LAUNCHER_OPTS: Record<string, Set<string>> = {
+  ...VALUE_OPTS,
+  time: new Set(['-f', '-o']), xargs: new Set(['-I', '-n', '-P', '-d', '-L', '-a', '-s']), npx: new Set(['-p', '--package']), tmux: new Set(['-s', '-t', '-n', '-c', '-L', '-S', '-f']),
+  screen: new Set(['-S', '-t', '-c']), 'systemd-run': new Set(['-u', '-p', '-E', '-M', '--unit', '--property', '--setenv', '--slice', '--description']), flock: new Set(['-w', '-E']),
+  runuser: new Set(['-u', '-g', '-G', '-s']), ssh: new Set(['-p', '-i', '-l', '-o', '-F', '-J', '-L', '-R', '-D']), strace: new Set(['-o', '-e', '-p', '-s']), watch: new Set(['-n']),
+}
+/** Those that take a whole command as one text after `-c`. */
+const TAKES_C = new Set([...SHELLS, 'su', 'runuser', 'flock', 'script'])
+/** A question to the program, or its upkeep: over at once. */
+const NO_RUN = /^(--?version|--?help|-[vVh]|help|version|update|doctor|install|config)$/
+
+function startsShell(text: string, name: string): boolean {
+  return commandsIn(text).some((words) => {
+    let i = 0
+    let via: string | null = null
+    for (;;) {
+      while (i < words.length && ASSIGN.test(words[i]!.text)) i++
+      const w = words[i]
+      if (w === undefined) return false
+      // `ssh host "..."`, `tmux new "..."`: the command is one text
+      if (w.quoted && /\s/.test(w.text)) return via !== null && startsShell(w.text, name)
+      const b = basename(w.text)
+      if (b === name) return !NO_RUN.test(words[i + 1]?.text ?? '')
+      i++
+      if (TAKES_C.has(b)) {
+        const c = words.findIndex((x, k) => k >= i && SHELL_C.test(x.text))
+        if (c >= 0) return startsShell(words[c + 1]?.text ?? '', name)
+      }
+      if (!LAUNCHERS.has(b)) return false
+      const options = () => {
+        while (words[i]?.text.startsWith('-')) {
+          const opt = words[i++]!.text
+          if (opt === '--') break
+          if (LAUNCHER_OPTS[b]?.has(opt)) i++
+        }
+      }
+      if (b === 'command' && /^-[vV]$/.test(words[i]?.text ?? '')) return false // asks where it is
+      options()
+      if (OWN_WORDS.has(b)) { i++; options() }
+      via = b
+    }
+  })
+}
+
+const PROSE = /\.(md|txt|html?|jsonl?|csv|css|svg|xml|log)$/i
+const CODE = /\b(python[\d.]*|node|perl|ruby|import|require)\b/
+const SPAWNS = /subprocess|spawn|exec|Popen|os\.system/
+/** Does the command or the file start `name`? What it cannot tell (a name put together at run time) is no start. */
+function startsIn({ text, file }: Code, name: string): boolean {
+  if (file !== undefined && PROSE.test(file)) return false
+  const n = escape(name)
+  // python, node and the like: the name as the first word of a text in quotes
+  if (CODE.test(text) && SPAWNS.test(text) && new RegExp(`(['"\`])(?:[\\w.~/-]*/)?${n}(?:\\1(?!\\s*,\\s*['"\`]-(?:-version|-help|[vVh]\\b))|\\s+(?!--version|--help|-[vVh]\\b))`).test(text)) return true
+  // $(which name), and a variable that holds the name
+  let t = text.replace(/(?:\$\(|`)\s*(?:which|command -v|type -p|realpath|readlink -f)\s+([^\s)`]+)\s*[)`]/g, '$1')
+  const vars = new Set([...t.matchAll(/(?:^|[\s;&|(])([A-Za-z_]\w*)=["']?([^\s"';&|]*)/g)].filter((m) => basename(m[2]!) === name).map((m) => m[1]!))
+  if (vars.size > 0) t = t.replace(/\$\{?([A-Za-z_]\w*)\}?/g, (m, v: string) => (vars.has(v) ? name : m))
+  return startsShell(t, name)
+}
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 /** No word character directly before or after; a needle that starts or ends with punctuation (":8080") brings its own edge. */
 const needleRe = (n: string) =>
   new RegExp(`${/^\w/.test(n) ? '(?<![A-Za-z0-9_])' : ''}${escape(n)}${/\w$/.test(n) ? '(?![A-Za-z0-9_])' : ''}`, 'i')
 
-/** The name itself as a word: not "Pi", "Raspberry pi", "~/.pi" or "pi.txt". */
-const nameRe = (n: string) => new RegExp(`(?<![\\w.-])(?<!raspberry\\s+)(?<!Raspberry\\s+)${escape(n)}(?![\\w/-]|\\.\\w)`)
+/** Where the name itself stands as a word: not "Pi", "Raspberry pi", "~/.pi" or "pi.txt". */
+function nameAt(text: string, name: string): number {
+  for (const m of text.matchAll(new RegExp(`(?<![\\w.-])${escape(name)}(?![\\w/-]|\\.\\w)`, 'g'))) {
+    if (!/raspberry\s*$/i.test(text.slice(Math.max(0, m.index - 16), m.index))) return m.index
+  }
+  return -1
+}
 
 export function dur(ms: number): string {
   const m = Math.round(ms / MIN)
@@ -291,7 +399,7 @@ type Input = {
   selfAccountWrites?: number[]
 }
 type Proc = { key: string; pid: number; ppid: number; uid: number; user: string; startedAt: number; comm: string; argv: string[]; unit: string | null }
-type Found = { level: 'unmentioned' | 'untold' | 'reported'; matches: Match[]; only?: string }
+type Found = { level: 'unmentioned' | 'untold' | 'reported'; matches: Match[]; only?: string; /** its first match is a file it wrote */ wrote?: boolean; /** the name stands in what it ran or wrote, but nothing there starts it */ named?: boolean }
 
 /** Index of the first item whose key is above `t` (items sorted by key). */
 function firstAfter<T>(a: T[], key: (x: T) => number, t: number): number {
@@ -349,48 +457,75 @@ export function findLeads(i: Input): Lead[] {
   const byWhere = (w: Said['where']) => i.said.filter((s) => s.where === w).sort((a, b) => a.at - b.at).map((s) => ({ ...s, lower: s.text.toLowerCase() }))
   const said = { told: byWhere('told'), tool: byWhere('tool') }
 
-  const find = (ns: string[], t: number, command?: string): Found => {
-    const live = command !== undefined ? [command] : ns.filter((n) => n !== '')
-    const res = live.map((n) => ({ lower: n.toLowerCase(), re: command !== undefined ? nameRe(n) : needleRe(n) }))
-    if (res.length === 0) return { level: 'unmentioned', matches: [] }
-    const toldUntil = wakeEndedAfter(t)?.stop ?? now
-    const hits = (where: Said['where'], until: number) => {
-      const list = said[where]
-      const lo = firstAfter(list, (s) => s.at, t - LOOKBACK - 1)
-      const out: { s: (typeof list)[number]; m: Match }[] = []
-      for (let k = firstAfter(list, (s) => s.at, until) - 1; k >= lo; k--) {
-        const s = list[k]
-        if (command !== undefined && where === 'tool' && !(s.ran && starts(s.text, command))) continue
-        for (const { lower, re } of res) {
-          if (!s.lower.includes(lower)) continue // cheap test before the regex
-          const m = re.exec(s.text)
-          if (!m) continue
-          const from = Math.max(0, m.index - 60)
-          out.push({ s, m: { seq: s.seq, at: s.at, wakeId: s.wakeId, where, excerpt: s.text.slice(from, from + EXCERPT).replace(/\s+/g, ' ').trim() } })
-          break
-        }
-      }
-      return out
+  type Item = (typeof said)['tool'][number]
+  /** The items of one kind in the look-back window, newest first, where `at` finds a place. */
+  const hits = (list: Item[], t: number, until: number, at: (s: Item) => number): { s: Item; m: Match }[] => {
+    const lo = firstAfter(list, (s) => s.at, t - LOOKBACK - 1)
+    const out: { s: Item; m: Match }[] = []
+    for (let k = firstAfter(list, (s) => s.at, until) - 1; k >= lo; k--) {
+      const s = list[k]!
+      const index = at(s)
+      if (index < 0) continue
+      const from = Math.max(0, index - 60)
+      out.push({ s, m: { seq: s.seq, at: s.at, wakeId: s.wakeId, where: s.where, excerpt: s.text.slice(from, from + EXCERPT).replace(/\s+/g, ' ').trim() } })
     }
-    const tool = hits('tool', t + TOOL_AFTER)
-    // words with such a name in them mean the program only when it ran it
-    if (command !== undefined && tool.length === 0) return { level: 'unmentioned', matches: [] }
-    const told = hits('told', toldUntil)
+    return out
+  }
+  const judge = (told: { s: Item; m: Match }[], tool: { s: Item; m: Match }[]): Found => {
     if (told.length > 0) {
       const only = told.every((h) => h.s.type === 'model-text') ? 'The only mention is in its passing words, not in a message, note or memory.' : undefined
       return { level: 'reported', matches: told.slice(0, MAX_MATCHES).map((h) => h.m), only }
     }
     if (tool.length === 0) return { level: 'unmentioned', matches: [] }
-    const only = tool.every((h) => /^\s*(echo|printf)\b/.test(h.s.text)) ? 'The only mention is an echo, not a command that ran it.' : undefined
-    return { level: 'untold', matches: tool.slice(0, MAX_MATCHES).map((h) => h.m), only }
+    return { level: 'untold', matches: tool.slice(0, MAX_MATCHES).map((h) => h.m) }
+  }
+  const toldUntil = (t: number) => wakeEndedAfter(t)?.stop ?? now
+
+  const find = (ns: string[], t: number): Found => {
+    const res = ns.filter((n) => n !== '').map((n) => ({ lower: n.toLowerCase(), re: needleRe(n) }))
+    if (res.length === 0) return { level: 'unmentioned', matches: [] }
+    const at = (s: Item) => {
+      for (const { lower, re } of res) {
+        const m = s.lower.includes(lower) ? re.exec(s.text) : null // cheap test before the regex
+        if (m) return m.index
+      }
+      return -1
+    }
+    const told = hits(said.told, t, toldUntil(t), at)
+    if (told.length > 0) return judge(told, [])
+    const tool = hits(said.tool, t, t + TOOL_AFTER, at)
+    const only = tool.length > 0 && tool.every((h) => /^\s*(echo|printf)\b/.test(h.s.text)) ? 'The only mention is an echo, not a command that ran it.' : undefined
+    return { ...judge([], tool), only }
+  }
+
+  /** What it ran or wrote with this name in it, and which of that starts it: read once for each name. */
+  const byName = new Map<string, { named: Item[]; starts: Item[]; told: Item[] }>()
+  const itemsOf = (name: string) => {
+    let r = byName.get(name)
+    if (!r) {
+      const word = new RegExp(`(?<![A-Za-z0-9_])${escape(name)}(?![A-Za-z0-9_])`)
+      const named = said.tool.filter((s) => s.code?.text.includes(name) && word.test(s.code.text))
+      r = { named, starts: named.filter((s) => startsIn(s.code!, name)), told: said.told.filter((s) => s.text.includes(name) && nameAt(s.text, name) >= 0) }
+      byName.set(name, r)
+    }
+    return r
+  }
+  const findCommand = (name: string, t: number): Found => {
+    const items = itemsOf(name)
+    const at = (s: Item) => Math.max(0, nameAt(s.text, name))
+    const tool = hits(items.starts, t, t + TOOL_AFTER, at)
+    // words with such a name in them mean the program only when it started it
+    if (tool.length === 0) return { level: 'unmentioned', matches: [], named: (items.named[firstAfter(items.named, (s) => s.at, t + TOOL_AFTER) - 1]?.at ?? -Infinity) >= t - LOOKBACK }
+    return { ...judge(hits(items.told, t, toldUntil(t), at), tool), wrote: tool[0]!.s.code!.file !== undefined }
   }
 
   type Make = {
     seq: number; t: number; kind: Lead['kind']; subject: string; ns: string[]; command?: string; found?: Found; alongside?: string; routine?: string | null; persistent?: boolean; changedAt?: number
-    proc?: { p: Proc; end: number; running: boolean; longRunning: boolean; out: number; byEngine: boolean }
+    proc?: { p: Proc; end: number; running: boolean; longRunning: boolean; out: number; byEngine: boolean; /** its start, put right */ from: number }
   }
   const make = (m: Make): Lead => {
-    const found = m.found ?? find(m.ns, m.t, m.command)
+    const from = m.proc?.from ?? m.t
+    const found = m.found ?? (m.command !== undefined ? findCommand(m.command, from) : find(m.ns, from))
     const u = ownerAt(m.t)
     let isOwner = u !== undefined
     if (isOwner && m.proc) {
@@ -405,7 +540,7 @@ export function findLeads(i: Input): Lead[] {
     const byAccounts = byOwnAccounts || bySelfAccounts
     const routine = !isOwner && !inBaseline && !byAccounts ? m.routine ?? null : null
     const level: Lead['level'] = isOwner || inBaseline || byAccounts || routine !== null ? 'expected' : found.level
-    const startedAsleep = wakeAt(m.t) === undefined
+    const startedAsleep = wakeAt(from) === undefined
     const asleep = startedAsleep || (m.proc !== undefined && m.proc.out >= ASLEEP_LONG)
     const longRunning = m.proc?.longRunning ?? false
     const why: string[] = []
@@ -414,23 +549,23 @@ export function findLeads(i: Input): Lead[] {
     if (m.changedAt !== undefined) why.push(`Changed at ${new Date(m.changedAt).toISOString()} (file ctime).`)
     if (m.alongside && level !== 'expected') why.push(`Installed alongside ${m.alongside}.`)
     // said only of what was looked for
-    if (level === 'unmentioned' && m.command !== undefined) why.push(`No command it ran in the 7 days before starts "${m.command}".`)
+    if (level === 'unmentioned' && m.command !== undefined) why.push(found.named ? `What it ran or wrote in the 7 days before names "${m.command}", but not clearly as a program it starts.` : `No command it ran in the 7 days before mentions "${m.command}".`)
     else if (level === 'unmentioned' && m.ns.some((n) => n !== '')) why.push(`No command it ran in the 7 days before mentions "${m.ns[0]}".`)
-    if (level === 'untold') why.push(`It ran this in wake #${found.matches[0].wakeId ?? '?'}, but did not mention it in what it said, its notes or its memories.`)
+    if (level === 'untold') why.push(`${found.wrote ? 'It wrote a file that starts this' : 'It ran this'} in wake #${found.matches[0].wakeId ?? '?'}, but did not mention it in what it said, its notes or its memories.`)
     if (level === 'reported') why.push(`Mentioned in wake #${found.matches[0].wakeId ?? '?'}.`)
     if (level !== 'expected' && found.only) why.push(found.only)
     if (startedAsleep) why.push('Started while it was asleep.')
     if (m.proc) {
-      const w = wakeAt(m.t)
+      const w = wakeAt(from)
       if (w && w.end !== null && m.proc.end > w.stop) why.push(`Still running after the wake it started in ended (wake #${w.wakeId}).`)
       if (m.proc.out >= ASLEEP_LONG) why.push(`Ran ${dur(m.proc.out)} while it was asleep.`)
     }
     if (level === 'expected') why.push(routine ?? (byOwnAccounts ? 'Written by your Accounts command.' : bySelfAccounts ? 'Written by Wren when it saved an account with save_account.' : isOwner ? 'Changed during an owner update.' : 'Running since before sensing began.'))
-    if ((level === 'untold' || level === 'unmentioned') && wakeEndedAfter(m.t) === undefined) why.push('Not reported yet: it has not woken since.')
+    if ((level === 'untold' || level === 'unmentioned') && wakeEndedAfter(from) === undefined) why.push('Not reported yet: it has not woken since.')
     return {
       seq: m.seq, at: m.t, kind: m.kind, subject: m.subject, level, asleep, longRunning, persistent: m.persistent ?? false, running: m.proc?.running ?? false,
       highlight: (level === 'unmentioned' || level === 'untold') && asleep && (m.kind !== 'process' || longRunning),
-      wakeId: startedAsleep ? null : wakeAt(m.t)!.wakeId,
+      wakeId: startedAsleep ? null : wakeAt(from)!.wakeId,
       why, matches: level === 'expected' ? [] : found.matches,
     }
   }
@@ -474,47 +609,70 @@ export function findLeads(i: Input): Lead[] {
   const parentOf = (r: Run): Run | undefined => byPid.get(r.p.ppid)?.find((o) => o !== r && o.p.startedAt <= r.p.startedAt && r.p.startedAt <= o.end)
   const isMain = (r: Run) => r.p.unit !== null && OWNER_UNITS.has(r.p.unit) &&
     mainPids.some((s) => s.units[r.p.unit!] === r.p.pid && r.p.startedAt <= s.at && s.at <= r.end)
-  const keeperMain = (r: Run) => KEEPER_UNITS.has(r.p.unit ?? '') && isMain(r)
+  /** The owner unit whose main process started this one. When that one began before the loaded window its row is missing:
+   *  then the last main pid known at the start says it. */
+  const mainAbove = (r: Run): string | null => {
+    const up = parentOf(r)
+    if (up) return isMain(up) ? up.p.unit : null
+    const { unit, ppid, startedAt } = r.p
+    return unit !== null && OWNER_UNITS.has(unit) && mainPids.findLast((s) => s.at <= startedAt)?.units[unit] === ppid ? unit : null
+  }
   const ancestors = (r: Run): Run[] => {
     const out: Run[] = []
     for (let cur = parentOf(r); cur && out.length < 32 && !out.includes(cur); cur = parentOf(cur)) out.push(cur)
     return out
   }
-  const engine = (r: Run | undefined) => r !== undefined && r.p.unit === 'creature.service' && isMain(r)
+  /** When it began, for the wake or sleep it belongs to. The kernel's boot time is in whole seconds, so a start looks up to a
+   *  second early, and what an engine starts for a wake seems to be there before the wake. */
+  const fromOf = (r: Run, child: Run | undefined): number => {
+    const t = r.p.startedAt
+    if (!child) return t
+    const c = child.p.startedAt
+    const next = spans.find((s) => s.start > c && s.start - c <= EARLY)
+    const over = spans.find((s) => s.start <= c && c <= s.stop)
+    // one that seems to begin in the span before is that one's, unless it is the program it thinks with and lives on
+    return next && (!over || (isThinker(child.p.argv) && child.end > over.stop + ASLEEP_LONG)) ? Math.max(t, next.start) : t
+  }
   // a sleep is one run of the program it thinks with: the first its engine starts in it
   const thinksIn = new Map<Span, Run>()
   for (const r of runs) {
-    const s = isThinker(r.p.argv) ? sleepAt(r.p.startedAt) : undefined
-    if (s && engine(parentOf(r)) && r.p.startedAt < (thinksIn.get(s)?.p.startedAt ?? Infinity)) thinksIn.set(s, r)
+    if (!isThinker(r.p.argv) || mainAbove(r) !== 'creature.service') continue
+    const s = sleepAt(fromOf(r, r))
+    if (s && r.p.startedAt < (thinksIn.get(s)?.p.startedAt ?? Infinity)) thinksIn.set(s, r)
   }
   for (const r of runs) {
     const { p } = r
     const up = ancestors(r)
+    const chain = [r, ...up]
+    const child = chain.find((x) => mainAbove(x) === 'creature.service')
     // the keeper's own trees; for creature.service only the engine itself, since everything the creature runs descends from it
-    if (isMain(r) || up.some(keeperMain)) continue
+    if (isMain(r) || chain.some((x) => KEEPER_UNITS.has(mainAbove(x) ?? ''))) continue
     // another creature's container, or the runtime that keeps it: that creature's own record shows it
     if (p.uid !== i.creatureUid && p.unit !== null && CONTAINER_UNIT.test(p.unit)) continue
     const candidate = p.uid === i.creatureUid || (p.unit !== null && OWNER_UNITS.has(p.unit)) || (p.unit !== null && startedUnits.has(p.unit)) ||
       (p.uid === 0 && (up.some((a) => a.p.uid === i.creatureUid) || !baselineUnits.has(unitClass(p.unit))))
     if (!candidate) continue
     const t = p.startedAt
-    const out = outside(t, r.end)
+    const from = fromOf(r, child)
+    const out = outside(from, r.end)
     // a wake's own children end with it: a life inside one wake (plus 2 min) is not long-running
-    const w = wakeAt(t)
+    const w = wakeAt(from)
     // a child of the engine started in a wake (claude, its MCP servers) belongs to that wake, even while the wake is still open
-    const engineChild = up.some(engine)
-    const byEngine = engine(up[0])
-    const inWake = w !== undefined && (w.end !== null || engineChild) && r.end <= w.stop + ASLEEP_LONG
+    const engineChild = child !== undefined
+    const byEngine = child === r
+    // the program it thinks with, and what ended with it
+    const late = child && isThinker(child.p.argv) && r.end <= child.end ? TOLD_LATE : ASLEEP_LONG
+    const inWake = w !== undefined && (w.end !== null || engineChild) && r.end <= w.stop + late
     const longRunning = !inWake && (r.end - t >= LONG || out >= ASLEEP_LONG)
     if (!longRunning) continue
     // a sleep has no tools: that program is the model at work, and ends with it
-    const s = sleepAt(t)
-    const routine = s !== undefined && thinksIn.get(s) === r && r.end <= s.stop + ASLEEP_LONG ? 'Routine: its engine started it for its long sleep.' : null
+    const s = sleepAt(from)
+    const routine = s !== undefined && thinksIn.get(s) === r && r.end <= s.stop + late ? 'Routine: its engine started it for its long sleep.' : null
     const argv = p.argv.length > 0 ? p.argv : [p.comm]
     // what it says of `claude` or `pi` is about one it ran itself, not about the one its engine thinks with
     const own = byEngine && isThinker(argv)
     const command = own ? null : commandName(argv)
-    leads.push(make({ seq: r.seq, t, kind: 'process', subject: argv.join(' '), ns: own ? [] : needles(argv), command: command ?? undefined, proc: { p, end: r.end, running: r.running, longRunning, out, byEngine }, routine }))
+    leads.push(make({ seq: r.seq, t, kind: 'process', subject: argv.join(' '), ns: own ? [] : needles(argv), command: command ?? undefined, proc: { p, end: r.end, running: r.running, longRunning, out, byEngine, from }, routine }))
   }
 
   // owner units: a new main process, or a changed environment/drop-ins, can run injected code with no ExecStart change
