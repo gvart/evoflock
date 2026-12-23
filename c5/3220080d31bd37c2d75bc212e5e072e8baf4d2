@@ -1,0 +1,40 @@
+engine/test/fixtures/fake-openai.mjs
+  s_4b96431d52a7fa::t_83c253b0238026 1-80
+  s_4b96431d52a7fa::t_5d53e5ffd065c2 81
+docs/superpowers/notes/pi-1.11.0.md
+  s_4b96431d52a7fa::t_ce611027f5913e 30-75
+engine/test/fixtures/fake-openai.d.mts
+  s_4b96431d52a7fa::t_bfcda7bedecec6 1-12
+engine/test/fixtures/pi/aborted.jsonl
+  s_4b96431d52a7fa::t_c3b2f40bfc66d8 1-11
+engine/test/fixtures/pi/builtin-tools.jsonl
+  s_4b96431d52a7fa::t_906280ed3b4b41 1-70
+engine/test/fixtures/pi/error-401.jsonl
+  s_4b96431d52a7fa::t_8bf6838a8dca73 1-12
+engine/test/fixtures/pi/error-429.jsonl
+  s_4b96431d52a7fa::t_1844ddd63a2f24 1-37
+engine/test/fixtures/pi/error-refused.jsonl
+  s_4b96431d52a7fa::t_0c2f7702663838 1-37
+engine/test/fixtures/pi/mcp-tool.jsonl
+  s_4b96431d52a7fa::t_e449efa3e53718 1-29
+engine/test/fixtures/pi/text.jsonl
+  s_4b96431d52a7fa::t_a840c6b14bd1b8 1-16
+engine/test/fixtures/pi/thinking.jsonl
+  s_4b96431d52a7fa::t_4b417170fa1900 1-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "c53220080d31bd37c2d75bc212e5e072e8baf4d2",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
