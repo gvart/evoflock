@@ -189,6 +189,7 @@ test("energy on a time limit is the share of today's minutes left")
 test("the first wake names the mind; later wakes do not repeat it")
 test("after a change: 'You now think with qwen3:8b. Before, it was Claude Opus.'")
 test("a server that is down: the wake ends as error, and a later wake succeeds")
+test("pi adapter: a reader that pauses 1.5 s after the first event still gets every event and ends as done")
 ```
 
 - [ ] **Step 2:** Run them. Expected: FAIL.
