@@ -229,7 +229,7 @@ export function wakeEnded(keeperData: string): number | null {
 
 const MIN = 60_000
 /** Looks after every canvas here: called every few seconds, it copies what changed some minutes after a wake has ended, at no
- *  fixed time, and then makes the pictures, one after another. A new wake starts the wait again; the end of a life ends it. */
+ *  fixed time, and then makes the pictures, one after another. The wait goes on through later wakes, and what falls into one comes after it; the end of a life ends it. */
 export function canvases(o: { all(): (Drawn & { id: number })[]; now: Now; /** null without a browser */ draw: ((copy: string) => Promise<Buffer | null>) | null; wait?: () => number }) {
   const wait = o.wait ?? (() => randomInt(2 * MIN, 20 * MIN))
   const due = new Map<number, { of: string; at: number }>()
@@ -245,9 +245,11 @@ export function canvases(o: { all(): (Drawn & { id: number })[]; now: Now; /** n
         const p = place(c)
         if (!p) return
         const seq = p.ended ? null : wakeEnded(c.keeperData)
-        if (!p.ended && seq === null) return void due.delete(c.id)
+        if (!p.ended && seq === null) return
         const of = `${p.life} ${p.ended ? 'ended' : seq}`
-        if (due.get(c.id)?.of !== of) due.set(c.id, { of, at: p.ended ? 0 : o.now() + wait() })
+        // a wait that has begun goes on through later wakes: one that sleeps only for a minute would never be copied
+        const old = due.get(c.id)
+        if (old?.of !== of) due.set(c.id, { of, at: p.ended ? 0 : old && old.at !== Infinity ? old.at : o.now() + wait() })
         const d = due.get(c.id)!
         if (d.at > o.now()) return
         d.at = Infinity

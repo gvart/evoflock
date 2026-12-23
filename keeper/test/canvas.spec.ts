@@ -155,6 +155,30 @@ test('something that is no page is not "nothing yet", a page taken away is not o
   } finally { await s.w.close() }
 })
 
+for (const viewport of [{ width: 1280, height: 720 }, { width: 375, height: 560 }]) {
+  test(`a live page that keeps scrolling the page around it cannot take Stop away, ${viewport.width} wide`, async ({ browser }) => {
+    const s = await canvasWorld()
+    const page = await browser.newPage({ viewport })
+    try {
+      // earlier ones below it, so that there is somewhere to scroll to
+      for (const x of ['a', 'b']) await s.put({ 'index.html': x })
+      await s.put({ 'index.html': "<h1>up</h1><script>setInterval(() => document.documentElement.scrollIntoView({ block: 'end' }), 20)</script>" })
+      await login(page, s.w.base, '#/canvas')
+      await page.click('#cv-run')
+      await expect(page.frameLocator('#cv-frame iframe').locator('h1')).toBeVisible()
+      await page.waitForTimeout(500)
+      const inView = () => page.locator('#cv-stop').evaluate((b) => { const r = b.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b && r.top >= 0 && r.bottom <= innerHeight })
+      expect(await inView()).toBe(true)
+      // also with the page scrolled as far as it goes
+      await page.evaluate(() => scrollTo(0, document.querySelector('#cv-frame')!.getBoundingClientRect().top + scrollY + 40))
+      expect(await inView()).toBe(true)
+      const b = (await page.locator('#cv-stop').boundingBox())!
+      await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2)
+      await expect(page.locator('iframe')).toHaveCount(0)
+    } finally { await page.close(); await s.w.close() }
+  })
+}
+
 // ---------------------------------------------------------------- the ways out
 
 /** Something outside: it hears every request, connection and datagram. */

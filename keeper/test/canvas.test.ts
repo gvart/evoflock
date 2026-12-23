@@ -141,6 +141,15 @@ test('one odd name does not stop the rest: a backslash, a very deep path, and th
   assert.ok(existsSync(join(many.dir, m.id, 'index.html')))
 })
 
+test('thousands of long names full of control characters do not stop a copy', async () => {
+  const w = world()
+  w.put('index.html')
+  const deep = join(w.c.home, 'canvas', ...'abc'.split('').map((x) => x + '\u0001'.repeat(199)))
+  mkdirSync(deep, { recursive: true })
+  for (let i = 0; i < 4800; i++) writeFileSync(join(deep, String(i).padStart(200, '\u0001')), '')
+  assert.equal((await w.copy())?.files, MAX_COPY_FILES)
+})
+
 test('a folder with more names than anyone needs is not read to its end', () => {
   const read = { n: 0 }
   const plain = { isDirectory: () => true, isFile: () => false, isSymbolicLink: () => false, size: 0, mtimeMs: 0 }
@@ -209,16 +218,21 @@ test('after a wake has ended: a copy, then its picture; none while it is awake; 
   ev(log, 'wake-end', 1); ev(logB, 'wake-end', 1)
   await tick()
   assert.equal(a.index(), null, 'not at once')
-  clock.t += 4 * MIN
+  // short sleeps do not start the wait again; one that runs out in a wake gives the copy when that wake has ended
+  clock.t += 2 * MIN
   ev(log, 'wake-start', 2)
   await tick()
   ev(log, 'wake-end', 2)
   await tick()
   clock.t += 2 * MIN
+  ev(log, 'wake-start', 3)
   await tick()
-  assert.deepEqual([a.index(), b.index()!.versions.length], [null, 1], 'a new wake started the wait again')
-  clock.t += 4 * MIN
+  clock.t += 2 * MIN
+  await tick()
+  assert.deepEqual([a.index(), b.index()!.versions.length], [null, 1], 'never during a wake')
+  ev(log, 'wake-end', 3)
   await Promise.all([tick(), tick()])
+  assert.ok(a.index(), 'the wait went on through two wakes')
   assert.deepEqual([a.index()!.versions[0]!.picture, b.index()!.versions[0]!.picture], [true, false])
   assert.ok(existsSync(join(a.dir, `${a.index()!.versions[0]!.id}.png`)))
   await tick()
@@ -227,9 +241,12 @@ test('after a wake has ended: a copy, then its picture; none while it is awake; 
   a.put('index.html', 'again')
   await tick()
   assert.equal(a.index()!.versions.length, 1)
-  ev(log, 'wake-start', 3); ev(log, 'wake-end', 3)
+  ev(log, 'wake-start', 4); ev(log, 'wake-end', 4)
   await tick()
-  clock.t += 5 * MIN
+  clock.t += 4 * MIN
+  await tick()
+  assert.equal(a.index()!.versions.length, 1, 'after a copy the next wake has a wait of its own')
+  clock.t += 1 * MIN
   await tick()
   assert.equal(a.index()!.versions.length, 2)
 })

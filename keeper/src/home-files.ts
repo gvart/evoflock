@@ -203,7 +203,7 @@ let quiet: boolean | null = null
 /** homeAs beside the caller: nothing waits for a process that the creature could stop. */
 export async function homeLater(owner: Owner | null, a: Op): Promise<unknown> {
   const run = ([cmd, args]: [string, string[]], as: Owner | null, input = '') => new Promise<Buffer>((resolve, reject) => {
-    const p = execFile(cmd, args, { ...(as ? { uid: as.uid, gid: as.gid } : {}), env: { PATH: `${PATH}:/usr/sbin:/sbin`, ...(as ? {} : { D: a.home }) }, timeout: 60_000, killSignal: 'SIGKILL', maxBuffer: MAX_FILE + 1024 * 1024, encoding: 'buffer' }, (err, out) => (err ? reject(err) : resolve(out)))
+    const p = execFile(cmd, args, { ...(as ? { uid: as.uid, gid: as.gid } : {}), env: { PATH: `${PATH}:/usr/sbin:/sbin`, ...(as ? {} : { D: a.home }) }, timeout: 60_000, killSignal: 'SIGKILL', maxBuffer: 64 * 1024 * 1024, encoding: 'buffer' }, (err, out) => (err ? reject(err) : resolve(out)))
     p.stdin!.on('error', () => { /* it ended before it read all */ })
     p.stdin!.end(input)
   })
