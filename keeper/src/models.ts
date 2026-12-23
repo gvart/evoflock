@@ -1,24 +1,36 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { chmodSync, chownSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { sizes, type Price, type Rate } from './money.ts'
 
 /** The saved models (models.json), which one each creature was given, with the token the relay knows it by
  *  (minds.json), and the models' keys (keys.json, {model id: {key, url}}, each with the address it was saved for), in one folder: root:keeper-relay 0750, files 0640.
  *  Only the helper writes them, one change at a time; the relay reads them at every call, and no one else can. */
+export type Provider = 'claude' | 'local' | 'openrouter' | 'openai' | 'gemini' | 'anthropic'
+export type Format = 'chat' | 'responses' | 'gemini' | 'messages'
+/** What a model costs and may cost, in dollars. `list`: what a price list said last, by which a later rise is known.
+ *  `confirm`: the list has changed since someone confirmed the price. */
+export type Money = { price: Price; deepPrice: Price | null; day: number; week: number; checkedAt: number
+  list?: { price: Price | null; deepPrice: Price | null }; confirm?: true }
+/** An entry without `money` has a limit in hours. */
 export type ModelEntry = {
-  id: string; name: string; provider: 'claude' | 'local'
+  id: string; name: string; provider: Provider
   modelId: string; deepId: string | null
   baseUrl: string | null; keyEnd: string | null // last four characters
   contextWindow: number | null
   /** the window is what a test found, not what someone entered: the next test may change it */
   measured?: true
+  /** whether it thinks before it answers, where that is known */
+  thinks?: boolean
+  money?: Money
   test: { at: number; answered: boolean; tools: boolean; error: string | null } | null
 }
-/** What a creature may use of its model: the shares of Claude's own numbers, or minutes awake a day. */
-export type Limit = { kind: 'usage' } | { kind: 'time'; minutesPerDay: number }
+/** What a creature may use of its model: the shares of Claude's own numbers, minutes awake a day, or its share of the
+ *  model's money in dollars, null for up to all of it. */
+export type Limit = { kind: 'usage' } | { kind: 'time'; minutesPerDay: number } | { kind: 'money'; day: number | null; week: number | null }
 /** `before`: the models it had, one of which the wake that runs now may have: allowed until that is over, and for a day at
- *  most. `restart`: it has to be started again to know its token. */
-export type Given = { model: string; token: string; limit?: Limit; before?: { model: string; until: number }[]; restart?: true }
+ *  most. `restart`: it has to be started again to know its token. `lifeEnds`: from the helper's own record. */
+export type Given = { model: string; token: string; limit?: Limit; lifeEnds?: number; before?: { model: string; until: number }[]; restart?: true }
 type Minds = {
   creatures: Record<string, Given>
   /** tokens of test runs; they end by themselves in case the helper dies */
@@ -28,6 +40,16 @@ type Minds = {
 export const MODELS_DIR = '/etc/creature-models'
 /** Claude as a creature's own login gives it: always there, never saved, and not reached through here. */
 export const CLAUDE = 'claude'
+/** Where each provider is. Never entered by anyone, and a key is only ever sent there. */
+export const BASE: Record<Exclude<Provider, 'claude' | 'local'>, string> = {
+  openrouter: 'https://openrouter.ai/api/v1', openai: 'https://api.openai.com/v1',
+  gemini: 'https://generativelanguage.googleapis.com/v1beta', anthropic: 'https://api.anthropic.com',
+}
+export const isPaid = (p: unknown): p is keyof typeof BASE => typeof p === 'string' && Object.hasOwn(BASE, p)
+const FORMAT: Partial<Record<Provider, Format>> = { openai: 'responses', gemini: 'gemini', anthropic: 'messages' }
+export const formatOf = (m: ModelEntry): Format => FORMAT[m.provider] ?? 'chat'
+/** The memory of a paid model when nobody chose another: what one call sets aside grows with it. */
+export const PAID_WINDOW = 64_000
 const TEST_MS = 10 * 60_000
 const BEFORE_MS = 24 * 3_600_000
 const modelsFile = (dir: string) => join(dir, 'models.json')
@@ -77,16 +99,68 @@ function save(dir: string, file: string, v: unknown): void {
   } catch (err) { rmSync(tmp, { force: true }); throw err }
 }
 
+const RATES = ['input', 'cached', 'write', 'output'] as const
+const MAX_RATE = 10_000
+const isRate = (v: unknown): v is number => typeof v === 'number' && v >= 0 && v <= MAX_RATE
+const rateOf = (v: Record<string, unknown>) => (RATES.every((k) => isRate(v[k])) ? Object.fromEntries(RATES.map((k) => [k, v[k]])) as Rate : null)
+const only = (v: Record<string, unknown>, keys: readonly string[]) => Object.keys(v).every((k) => keys.includes(k))
+/** A price, or null when any of it is not one: part of a price would make a call cheap. */
+export function cleanPrice(v: unknown): Price | null {
+  if (!isObject(v) || !only(v, [...RATES, 'call', 'over'])) return null
+  const base = rateOf(v)
+  if (!base || (v.call !== undefined && !isRate(v.call))) return null
+  const call = v.call === undefined ? {} : { call: v.call as number }
+  if (v.over === undefined) return { ...base, ...call }
+  if (!isObject(v.over) || !only(v.over, [...RATES, 'above'])) return null
+  const { above } = v.over
+  const over = rateOf(v.over)
+  return over && typeof above === 'number' && Number.isSafeInteger(above) && above > 0 ? { ...base, ...call, over: { above, ...over } } : null
+}
+/** An amount someone may set as a limit: dollars above 0 with whole cents. */
+export const isLimit = (v: unknown): v is number => typeof v === 'number' && v > 0 && v <= 1_000_000 && Math.round(v * 100) / 100 === v
+/** A limit in whole nano-dollars, as the count wants it. */
+export const nanoLimit = (dollars: number): number => Math.round(dollars * 100) * 10_000_000
+
+function cleanMoney(v: unknown, deep: boolean): Money | null {
+  if (!isObject(v)) return null
+  const price = cleanPrice(v.price), deepPrice = cleanPrice(v.deepPrice)
+  if (!price || (deep && !deepPrice) || !isLimit(v.day) || !isLimit(v.week) || typeof v.checkedAt !== 'number') return null
+  const l = isObject(v.list) ? v.list : null
+  return { price, deepPrice: deep ? deepPrice : null, day: v.day, week: v.week, checkedAt: v.checkedAt,
+    ...(l ? { list: { price: cleanPrice(l.price), deepPrice: cleanPrice(l.deepPrice) } } : {}), ...(v.confirm === true ? { confirm: true as const } : {}) }
+}
+
+/** What calls of a model with money can cost, by the format it speaks: `price` is its own or the one for deep thinking.
+ *  What Claude's format is sent is never small. */
+export function sizesOf(m: ModelEntry, price: Price = m.money!.price): ReturnType<typeof sizes> {
+  const window = m.contextWindow ?? PAID_WINDOW
+  return sizes(price, m.provider === 'anthropic' ? Math.max(window, 100_000) : window, formatOf(m) === 'responses' ? 9 : 6)
+}
+/** The most one call of it can cost, deep thinking included, in nano-dollars. */
+export const largestOf = (m: ModelEntry): number => Math.max(...[m.money!.price, m.money!.deepPrice].flatMap((p) => (p ? [sizesOf(m, p).largest] : [])))
+
+/** The limit of a creature as its model has it now: when money came to be counted, minutes are no limit of it any more.
+ *  null: it has none that fits. */
+export function limitOf(m: ModelEntry, g: { limit?: Limit }): Limit | null {
+  if (m.money) return g.limit?.kind === 'money' ? g.limit : { kind: 'money', day: null, week: null }
+  return g.limit?.kind === 'time' ? g.limit : null
+}
+
 const str = (v: unknown) => (typeof v === 'string' && v !== '' ? v : null)
 function clean(v: unknown): ModelEntry[] {
   if (!isObject(v)) return []
   const id = str(v.id), modelId = str(v.modelId)
-  if (id === null || modelId === null || (v.provider !== 'claude' && v.provider !== 'local')) return []
+  if (id === null || modelId === null || (v.provider !== 'claude' && v.provider !== 'local' && !isPaid(v.provider))) return []
+  // without its money it would be a model whose money nobody counts
+  const money = v.money === undefined ? null : cleanMoney(v.money, str(v.deepId) !== null)
+  if (v.money !== undefined && !money) return []
   const t = isObject(v.test) ? v.test : null
   return [{
-    id, name: str(v.name) ?? modelId, provider: v.provider, modelId, deepId: str(v.deepId), baseUrl: str(v.baseUrl), keyEnd: str(v.keyEnd),
+    id, name: str(v.name) ?? modelId, provider: v.provider, modelId, deepId: str(v.deepId), baseUrl: isPaid(v.provider) ? BASE[v.provider] : str(v.baseUrl), keyEnd: str(v.keyEnd),
     contextWindow: typeof v.contextWindow === 'number' ? v.contextWindow : null,
     ...(v.measured === true ? { measured: true as const } : {}),
+    ...(typeof v.thinks === 'boolean' ? { thinks: v.thinks } : {}),
+    ...(money ? { money } : {}),
     test: t && { at: Number(t.at), answered: t.answered === true, tools: t.tools === true, error: str(t.error) },
   }]
 }
@@ -206,4 +280,23 @@ export function normalUrl(raw: string): string {
   if (/[?#]/.test(s)) throw new Error('the address cannot have a ? or # part')
   const path = u.pathname.replace(/\/+$/, '')
   return u.origin + (path.endsWith('/v1') ? path : `${path}/v1`)
+}
+
+/** Read by the relay at every call: when a day begins, and the word with which the helper may ask it for totals. */
+export type Desk = { timeZone: string; ask: string }
+const deskFile = (dir: string) => join(dir, 'desk.json')
+const isDesk = (v: unknown): v is Desk => isObject(v) && isZone(v.timeZone) && str(v.ask) !== null
+export function isZone(z: unknown): z is string {
+  if (typeof z !== 'string' || z === '') return false
+  try { new Intl.DateTimeFormat('en', { timeZone: z }); return true } catch { return false }
+}
+/** Throws when there is none: without it nobody knows what counts as today. */
+export function readDesk(dir: string): Desk {
+  const d = load<Desk | null>(deskFile(dir), isDesk, null)
+  if (!d) throw new Error('desk.json cannot be read')
+  return { timeZone: d.timeZone, ask: d.ask }
+}
+export function saveDesk(dir: string, d: Desk): void {
+  if (!isDesk(d)) throw new Error('a desk needs a time zone and a word')
+  save(dir, deskFile(dir), { timeZone: d.timeZone, ask: d.ask })
 }

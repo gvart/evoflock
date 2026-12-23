@@ -9,8 +9,11 @@ import { makeSteward, type StewardOptions } from '../../src/steward.ts'
 import { writeSetup } from '../../src/setup.ts'
 import { readSecret, writeSecret } from '../../src/minds.ts'
 import type { HelperEnv } from '../../src/helper.ts'
+import type { Listed } from '../../src/prices.ts'
 
 export const LOGIN = 'CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-SENTINELtokenAAAAAAAAAAAAAAAAAAAA\n'
+/** One call can cost $1.12 with it, at 64,000 tokens of memory. */
+export const PRICE = { input: 2, cached: 0.1, write: 2.5, output: 10 }
 const read = (f: string) => { try { return readFileSync(f, 'utf8') } catch { return '' } }
 
 /** The real steward over a creature 1 that lives, has Claude and is running, with a folder for the models. */
@@ -32,13 +35,17 @@ export function mindWorld(o: { alive?: boolean; login?: boolean; relayPort?: num
   const services: string[] = []
   const broken = { stop: false, start: false }
   const program = { there: true }
+  /** what the price lists say now */
+  const listed: { now: Listed[] | Error; asked: [string, string[]][] } = { now: [], asked: [] }
   const one: HelperEnv = {
     dataDir: e.dataDir, backupDir: e.backupDir, creatureHome: e.creatureHome, isEnabled: () => true, clock: e.clock, owner: e.owner,
     service: (a) => { services.push(a); if (broken[a]) throw new Error(`systemctl ${a} failed`); l.setRunning(a === 'start') },
     life: { keeperData: e.keeperData, livesDir: e.livesDir, ops: e.ops },
     mind: { dir: models, creature: 1, url: 'http://127.0.0.1:8091/v1', readEnv: () => readSecret(envFile), writeEnv: (s) => writeSecret(envFile, s), ready: () => program.there },
   }
-  const s = makeSteward({ roots: c.roots, host: c.host, one, clock: e.clock, owner: () => e.owner, models: { dir: models, relayPort: o.relayPort ?? 8091, ...(o.test ? { test: o.test } : {}) } })
+  const s = makeSteward({ roots: c.roots, host: c.host, one, clock: e.clock, owner: () => e.owner, models: { dir: models, relayPort: o.relayPort ?? 8091,
+    lists: async (provider, ids) => { listed.asked.push([provider, ids]); if (listed.now instanceof Error) throw listed.now; return listed.now.filter((m) => ids.includes(m.id)) },
+    ...(o.test ? { test: o.test } : {}) } })
   const mindOf = (id: number) => { const t = read(join(id === 1 ? e.dataDir : pathsOf(c.roots, id).data, 'control', 'mind.json')); return t ? JSON.parse(t) : null }
   const wake = (kind = 'wake') => {
     const db = new DatabaseSync(brain)
@@ -47,6 +54,7 @@ export function mindWorld(o: { alive?: boolean; login?: boolean; relayPort?: num
     return () => { const d = new DatabaseSync(brain); d.exec('UPDATE wakes SET ended_at = 1'); d.close() }
   }
   const add = async (over: Record<string, unknown> = {}) => (await s.handle({ do: 'model-add', set: { name: 'Home server', provider: 'local', modelId: 'qwen3:8b', baseUrl: 'host:11434', ...over } })).model!
+  const addPaid = (over: Record<string, unknown> = {}) => s.handle({ do: 'model-add', set: { name: 'Paid', provider: 'openrouter', modelId: 'z/plain', key: 'sk-or-SENTINEL-key-4321', money: { price: PRICE, day: 2, week: 10 }, ...over } })
   mkdirSync(join(e.dataDir, 'control'), { recursive: true })
-  return { ...c, l, e, s, one, models, envFile, services, broken, program, brain, mindOf, wake, add, env: () => read(envFile), envOf: (id: number) => read(pathsOf(c.roots, id).envFile), dataOf: (id: number) => pathsOf(c.roots, id).data }
+  return { ...c, l, e, s, one, models, envFile, services, broken, program, brain, mindOf, wake, add, addPaid, listed, env: () => read(envFile), envOf: (id: number) => read(pathsOf(c.roots, id).envFile), dataOf: (id: number) => pathsOf(c.roots, id).data }
 }

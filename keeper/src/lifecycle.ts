@@ -35,7 +35,7 @@ export type LifeEnv = {
   /** where setup.json is, when it is not keeperData: a creature in a container has keeper data of its own */
   setupData?: string
   /** its model: given just before its first start, taken away when it died */
-  mind?: { born(n: NewLife): void; died(): void }
+  mind?: { born(n: NewLife, diesAt: number | null): void; died(): void }
 }
 export type NewLife = { model?: string; limit?: unknown; lifespanDays: number | null; mode: 'alone' | 'with'; firstMessage?: string; lastNoteFrom?: number }
 export type Birth = { state: 'preparing' | 'failed'; lifeId: number; error?: string; /** what it will think with, while it is prepared */ model?: string }
@@ -162,12 +162,12 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     await ops.freshEngine(join(e.creatureHome, 'engine'))
     ops.forgetJournal()
 
-    if (n.model === undefined) loseMind(e)
-    else e.mind?.born(n)
-    const lives = readLives(e.keeperData)
-    const note = n.lastNoteFrom !== undefined ? lives.find((l) => l.lifeId === n.lastNoteFrom)?.lastWords ?? null : null
     const bornAt = e.clock()
     const diesAt = n.lifespanDays === null ? null : bornAt + n.lifespanDays * DAY
+    if (n.model === undefined) loseMind(e)
+    else e.mind?.born(n, diesAt)
+    const lives = readLives(e.keeperData)
+    const note = n.lastNoteFrom !== undefined ? lives.find((l) => l.lifeId === n.lastNoteFrom)?.lastWords ?? null : null
     writeAs(e.owner, e.dataDir, lifeFile(e), JSON.stringify({ lifeId, bornAt, lifespanDays: n.lifespanDays, diesAt, mode: n.mode, inheritedNote: note }), 0o640)
     if (n.firstMessage) writeAs(e.owner, e.dataDir, join(e.dataDir, 'control', 'inbox', `${bornAt}-first.json`), JSON.stringify({ text: n.firstMessage }))
     writeLives(e, [...lives, { lifeId, name: null, bornAt, lifespanDays: n.lifespanDays, diesAt, mode: n.mode, diedAt: null, lastWords: null, archivePath: null }])

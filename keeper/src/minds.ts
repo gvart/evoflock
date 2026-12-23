@@ -2,9 +2,12 @@ import { execFile } from 'node:child_process'
 import { chmodSync, chownSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { envSecret } from './claude-auth.ts'
 import { writeAs, type Owner } from './creature-fs.ts'
-import { assign, CLAUDE, earlier, givenTo, inUse, keyOf, normalUrl, putGiven, readModels, removeModel, saveKey, saveModel, unassign, type Limit, type ModelEntry } from './models.ts'
+import { assign, BASE, CLAUDE, cleanPrice, earlier, formatOf, givenTo, inUse, isLimit, isPaid, keyOf, largestOf, limitOf, nanoLimit, normalUrl, PAID_WINDOW, putGiven, readModels, removeModel, saveKey, saveModel, unassign, type Format, type Limit, type ModelEntry, type Money } from './models.ts'
+import type { Price } from './money.ts'
+import { higher, type Listed } from './prices.ts'
 import { Invalid } from './settings.ts'
 
 /** A refusal in plain words, with the HTTP status it means. */
@@ -14,7 +17,9 @@ export class Refused extends Invalid {
 }
 
 // --- a copy of engine/src/mind.ts Mind and its rules; test/minds.test.ts checks the engine takes what is written here ---
-export type Mind = { via: 'claude' | 'relay'; name: string; model: string; deep: string | null; contextWindow: number | null; limit: Limit }
+export type Mind = { via: 'claude' | 'relay'; name: string; model: string; deep: string | null; contextWindow: number | null; limit: Exclude<Limit, { kind: 'money' }> | { kind: 'money' }
+  /** how its model is spoken to, when that is not chat; and that it thinks before it answers. An engine that does not know them passes them over */
+  format?: Format; thinks?: true }
 /** Something the engine takes as a model id. */
 export const isModelId = (v: unknown): v is string => typeof v === 'string' && v.length <= 200 && /^[^\s\p{C}-][^\p{C}\u2028\u2029]*$/u.test(v)
 const DAY_MIN = 24 * 60
@@ -38,6 +43,8 @@ export type MindHost = MindLink & {
   owner: Owner; dataDir: string
   /** its own Claude models, as its settings have them */
   claude(): { routine: string; deep: string }
+  /** when its life ends, by the record it cannot change; null: never. undefined: that cannot be read */
+  lifeEnds(): number | null | undefined
   running(): boolean
   /** whether it should be running */
   enabled(): boolean
@@ -89,13 +96,47 @@ export function checkGive(dir: string, model: unknown, limit: unknown, has = tru
   }
   const m = readModels(dir).find((x) => x.id === model)
   if (!m) throw new Refused(404, 'no such model')
+  if (m.money) {
+    const low = limitWarning(m)
+    if (low) throw new Refused(409, low)
+    const share = checkShare(m, l, limit === undefined)
+    usable(m, has)
+    return { model, limit: share }
+  }
   if (l.kind !== 'time') throw new Refused(400, 'this model needs a limit in minutes a day')
   if (!isWhole(l.minutesPerDay, DAY_MIN)) throw new Refused(400, 'the minutes a day must be a whole number from 1 to 1440')
+  usable(m, has)
+  return { model, limit: { kind: 'time', minutesPerDay: l.minutesPerDay } }
+}
+
+function usable(m: ModelEntry, has: boolean): void {
   if (m.test && !m.test.answered) throw new Refused(409, `this model failed its test: it did not answer${m.test.error ? `: ${m.test.error}` : ''}`)
   if (m.test && !m.test.tools) throw new Refused(409, 'this model failed its test: it cannot use tools, so a creature could not remember or act with it')
   if (m.contextWindow !== null && m.contextWindow < MIN_WINDOW) throw new Refused(409, 'this model holds too little text at once: a creature needs at least 16,000 tokens')
   if (!has) throw new Refused(409, NO_PROGRAM)
-  return { model, limit: { kind: 'time', minutesPerDay: l.minutesPerDay } }
+}
+
+const usd = (n: number) => `$${n.toFixed(2)}`
+/** Rounded up: a limit of what it names is enough. */
+const oneAnswer = (m: ModelEntry) => `One answer from this model can cost up to ${usd(Math.ceil(largestOf(m) / 10_000_000) / 100)}.`
+const tooLow = (m: ModelEntry, limit: number) => nanoLimit(limit) < largestOf(m)
+/** Said of a model whose price rose, or whose limit no single call fits in for any other reason. */
+export const limitWarning = (m: ModelEntry): string | null => (m.money && tooLow(m, m.money.day) ? `${oneAnswer(m)} The daily limit must be at least that.` : null)
+
+/** What of its model's money a creature may use; null for up to all of it. */
+function checkShare(m: ModelEntry, l: Record<string, unknown>, none: boolean): Limit {
+  if (!none && l.kind !== 'money') throw new Refused(400, 'this model has a limit in money, not in minutes')
+  const part = (k: 'day' | 'week'): number | null => {
+    const v = l[k]
+    if (v === undefined || v === null) return null
+    if (!isLimit(v)) throw new Refused(400, `the limit for a ${k} must be an amount in dollars above 0, with at most two decimals`)
+    if (v > m.money![k]) throw new Refused(400, `all creatures with this model share ${usd(m.money![k])} a ${k}; one of them cannot have more`)
+    if (tooLow(m, v)) throw new Refused(400, `${oneAnswer(m)} A limit must be at least that.`)
+    return v
+  }
+  const day = part('day'), week = part('week')
+  if (day !== null && week !== null && week < day) throw new Refused(400, 'the limit for a week must be at least the one for a day')
+  return { kind: 'money', day, week }
 }
 
 /** What it is told: the model's own name, never the one typed for the entry. */
@@ -109,8 +150,12 @@ function mindOf(h: MindHost, g: { model: string; limit?: Limit }): Mind {
     return { via: 'claude', name: claudeName(routine), model: routine, deep, contextWindow: null, limit: { kind: 'usage' } }
   }
   const m = readModels(h.dir).find((x) => x.id === g.model)
-  if (!m || !g.limit) throw new Error(`creature ${h.creature} has a model that is not there`)
-  return { via: 'relay', name: m.modelId, model: m.modelId, deep: m.deepId, contextWindow: m.contextWindow, limit: g.limit }
+  const limit = m && limitOf(m, g)
+  if (!m || !limit) throw new Error(`creature ${h.creature} has a model that is not there`)
+  const format = formatOf(m)
+  // no amounts: only the relay judges those
+  return { via: 'relay', name: m.modelId, model: m.modelId, deep: m.deepId, contextWindow: m.contextWindow, limit: limit.kind === 'money' ? { kind: 'money' } : limit,
+    ...(format === 'chat' ? {} : { format }), ...(m.thinks && format !== 'chat' ? { thinks: true as const } : {}) }
 }
 
 const ASLEEP = `
@@ -135,8 +180,10 @@ export function sleeps(owner: Owner, dataDir: string, ms = 3000): Promise<boolea
  *  creature takes a token only when it starts, and is started again only while asleep: until then neither is written, and
  *  the steward tries again. That it has to be started is noted before the env file changes, so it is not forgotten. */
 export function deliver(h: MindHost): void {
-  const g = givenTo(h.dir, h.creature)
+  let g = givenTo(h.dir, h.creature)
   if (!g) return
+  const ends = h.lifeEnds()
+  if (ends !== undefined && ends !== (g.lifeEnds ?? null)) putGiven(h.dir, h.creature, g = { ...g, lifeEnds: ends ?? undefined })
   const mind = mindOf(h, g)
   const old = h.readEnv()
   const env = mind.via === 'relay' ? mindEnv(old, h.url, g.token) : old
@@ -177,7 +224,8 @@ export function thinksWith(h: MindLink): ThinksWith {
   const g = givenTo(h.dir, h.creature)
   if (!g) return envSecret(h.readEnv()) ? { model: named(CLAUDE), limit: { kind: 'usage' }, waiting: false, before: null } : { model: null, limit: null, waiting: false, before: null }
   const [was] = earlier(g)
-  return { model: named(g.model), limit: g.limit ?? null, waiting: waits(h), before: was ? named(was.model) : null }
+  const m = readModels(h.dir).find((x) => x.id === g.model)
+  return { model: named(g.model), limit: (m ? limitOf(m, g) : g.limit) ?? null, waiting: waits(h), before: was ? named(was.model) : null }
 }
 
 /** Takes its model and token away: when it died, or for a birth without a model. */
@@ -219,8 +267,93 @@ export function checkUrl(v: unknown): string {
   try { return normalUrl(v) } catch (err) { throw new Refused(400, (err as Error).message) }
 }
 
-const FIELDS = ['name', 'provider', 'modelId', 'deepId', 'baseUrl', 'key', 'contextWindow']
-/** The given fields, checked, without the key. */
+/** Something that can be a model here: `:online` adds a search to every call, which no limit counts. */
+export function checkModelId(v: unknown, what = 'a model id'): string {
+  if (!isModelId(v)) throw new Refused(400, `that is not ${what}`)
+  if (/:online(:|$)/i.test(v)) throw new Refused(400, 'a model id with :online cannot be used: it adds web searches, which cost extra')
+  return v
+}
+
+type MoneySet = Partial<Pick<Money, 'price' | 'deepPrice' | 'day' | 'week'>>
+/** The given parts of a model's money, checked; null for none. */
+function checkMoney(v: unknown): MoneySet | null {
+  if (v === null) return null
+  if (!isObj(v)) throw new Refused(400, 'money must be an object')
+  const extra = Object.keys(v).filter((k) => !['price', 'deepPrice', 'day', 'week'].includes(k))
+  if (extra.length) throw new Refused(400, `unexpected fields in money: ${extra.join(', ')}`)
+  const out: MoneySet = {}
+  for (const k of ['price', 'deepPrice'] as const) {
+    if (!(k in v) || (k === 'deepPrice' && v[k] === null)) continue
+    const p = cleanPrice(v[k])
+    if (!p) throw new Refused(400, 'that is not a price: each part must be a number of dollars from 0 to 10,000')
+    out[k] = p
+  }
+  for (const k of ['day', 'week'] as const) {
+    if (!(k in v)) continue
+    if (!isLimit(v[k])) throw new Refused(400, `the ${k === 'day' ? 'daily' : 'weekly'} limit must be an amount in dollars above 0, with at most two decimals`)
+    out[k] = v[k]
+  }
+  return out
+}
+
+/** Settles an entry that is about to be saved: its memory, whether it thinks, and its money, with what was sent put over
+ *  what it had (`old`). A price that is sent is one that someone confirmed; `found` is what the price lists say now. */
+function settle(m: ModelEntry, old: ModelEntry | null, set: MoneySet | null | undefined, found: Listed[]): void {
+  const listed = (id: string | null) => found.find((l) => l.id === id)
+  const same = m.modelId === old?.modelId, sameDeep = m.deepId === old?.deepId
+  const thinks = [listed(m.modelId), listed(m.deepId)].flatMap((l) => l?.thinks ?? [])
+  const known = thinks.length ? thinks.includes(true) : same && old?.thinks !== undefined ? old.thinks : m.provider === 'openai' || m.provider === 'gemini' ? true : undefined
+  if (known === undefined) delete m.thinks
+  else m.thinks = known
+  const had = old?.money
+  if (set === null) delete m.money
+  const counted = set !== null && (set !== undefined || had !== undefined)
+  if (counted || isPaid(m.provider)) {
+    m.contextWindow ??= Math.min(PAID_WINDOW, listed(m.modelId)?.contextWindow ?? PAID_WINDOW)
+    // no test changes it from now on: the limit was checked with it
+    delete m.measured
+  }
+  if (!counted) return
+  const price = set?.price ?? (same ? had?.price : undefined)
+  if (!price) throw new Refused(400, 'enter the price of this model')
+  const deepPrice = m.deepId === null ? null : set?.deepPrice ?? (sameDeep ? had?.deepPrice : null) ?? null
+  if (m.deepId !== null && !deepPrice) throw new Refused(400, 'the model for deep thinking needs a price too')
+  const day = set?.day ?? had?.day, week = set?.week ?? had?.week
+  if (day === undefined) throw new Refused(400, 'enter a daily limit')
+  if (week === undefined) throw new Refused(400, 'enter a weekly limit')
+  if (week < day) throw new Refused(400, 'the limit for a week must be at least the one for a day')
+  const list = {
+    price: (set?.price && listed(m.modelId)?.price) || (same && had?.list?.price) || null,
+    deepPrice: (deepPrice && ((set?.deepPrice && listed(m.deepId)?.price) || (sameDeep && had?.list?.deepPrice))) || null,
+  }
+  const confirmed = set?.price && (m.deepId === null || set.deepPrice)
+  m.money = { price, deepPrice, day, week, checkedAt: set?.price || !had ? Date.now() : had.checkedAt,
+    ...(list.price || list.deepPrice ? { list } : {}), ...(had?.confirm && !confirmed ? { confirm: true as const } : {}) }
+  const low = limitWarning(m)
+  if (low) throw new Refused(400, low)
+}
+
+/** An entry after the price lists were read again. A price that rose there counts at once, one that fell changes nothing;
+ *  either way someone has to confirm it. What a list said before is no news, also when another price was typed. */
+export function relist(m: ModelEntry, found: Listed[]): ModelEntry {
+  const own = found.find((l) => l.id === m.modelId), deep = m.deepId === null ? undefined : found.find((l) => l.id === m.deepId)
+  const said = [own, deep].flatMap((l) => l?.thinks ?? [])
+  const next = { ...m, ...(said.length ? { thinks: said.includes(true) } : {}) }
+  if (!m.money) return next
+  const money = { ...m.money, list: { price: m.money.list?.price ?? null, deepPrice: m.money.list?.deepPrice ?? null } }
+  let news = false
+  for (const [k, now] of [['price', own?.price], ['deepPrice', deep?.price]] as const) {
+    if (!now || isDeepStrictEqual(now, money.list[k])) continue
+    news = true
+    if (!isDeepStrictEqual(now, money[k])) money.confirm = true
+    money.list[k] = now
+    money[k] = higher(money[k], now) as Price
+  }
+  return news ? { ...next, money } : next
+}
+
+const FIELDS = ['name', 'provider', 'modelId', 'deepId', 'baseUrl', 'key', 'contextWindow', 'money']
+/** The given fields, checked, without the key and the money. */
 function checkEntry(v: unknown): Partial<ModelEntry> {
   if (!isObj(v)) throw new Refused(400, 'a model must be an object')
   const extra = Object.keys(v).filter((k) => !FIELDS.includes(k))
@@ -233,18 +366,16 @@ function checkEntry(v: unknown): Partial<ModelEntry> {
   }
   if ('provider' in v) {
     if (v.provider === CLAUDE) throw new Refused(400, 'Claude is not added here: it is connected for each creature')
-    if (v.provider !== 'local') throw new Refused(400, 'provider must be local')
+    if (v.provider !== 'local' && !isPaid(v.provider)) throw new Refused(400, `provider must be local, ${Object.keys(BASE).join(', ')}`)
     out.provider = v.provider
   }
   if ('modelId' in v) {
-    if (!isModelId(v.modelId)) throw new Refused(400, 'that is not a model id')
-    out.modelId = v.modelId
+    out.modelId = checkModelId(v.modelId)
   }
   if ('deepId' in v) {
-    if (v.deepId !== null && v.deepId !== '' && !isModelId(v.deepId)) throw new Refused(400, 'that is not a model id for deep thinking')
-    out.deepId = (v.deepId as string) || null
+    out.deepId = v.deepId === null || v.deepId === '' ? null : checkModelId(v.deepId, 'a model id for deep thinking')
   }
-  if ('baseUrl' in v) out.baseUrl = checkUrl(v.baseUrl)
+  if ('baseUrl' in v && !isPaid(v.provider)) out.baseUrl = checkUrl(v.baseUrl)
   if ('contextWindow' in v) {
     if (v.contextWindow !== null && !isWhole(v.contextWindow, 100_000_000)) throw new Refused(400, 'the context window must be a whole number of tokens')
     out.contextWindow = v.contextWindow
@@ -253,12 +384,20 @@ function checkEntry(v: unknown): Partial<ModelEntry> {
 }
 const endOf = (key: string | null) => (key !== null && key.length >= 12 ? key.slice(-4) : null)
 
-export function addModel(dir: string, v: unknown): ModelEntry {
+const FIXED = 'the address of this provider is fixed and cannot be entered'
+/** `found`: what the price lists say of its models, if they could be read. */
+export function addModel(dir: string, v: unknown, found: Listed[] = []): ModelEntry {
   const e = checkEntry(v)
-  const key = checkKey((v as { key?: unknown }).key)
+  const set = v as Record<string, unknown>
+  const key = checkKey(set.key)
   if (!e.name || !e.provider || !e.modelId) throw new Refused(400, 'a model needs a name, a provider and a model id')
+  if (isPaid(e.provider)) {
+    if ('baseUrl' in set) throw new Refused(400, FIXED)
+    e.baseUrl = BASE[e.provider]
+  }
   if (!e.baseUrl) throw new Refused(400, 'this model needs an address')
   const m: ModelEntry = { id: `m${randomBytes(6).toString('hex')}`, name: e.name, provider: e.provider, modelId: e.modelId, deepId: e.deepId ?? null, baseUrl: e.baseUrl, keyEnd: endOf(key), contextWindow: e.contextWindow ?? null, test: null }
+  settle(m, null, 'money' in set ? checkMoney(set.money) : undefined, found)
   if (key) saveKey(dir, m.id, key, m.baseUrl)
   try { saveModel(dir, m) } catch (err) { if (key) saveKey(dir, m.id, null); throw err }
   return m
@@ -272,10 +411,14 @@ export function known(dir: string, id: unknown, done = 'changed'): ModelEntry {
 }
 
 /** Changes an entry. `told`: whether its creatures' mind.json changes with it. */
-export function changeModel(dir: string, id: unknown, v: unknown): { model: ModelEntry; told: boolean } {
+export function changeModel(dir: string, id: unknown, v: unknown, found: Listed[] = []): { model: ModelEntry; told: boolean } {
   const old = known(dir, id)
   const e = checkEntry(v)
   const set = v as Record<string, unknown>
+  if (e.provider !== undefined && e.provider !== old.provider) throw new Refused(400, 'the provider of a saved model cannot be changed; add it as a new model')
+  if (isPaid(old.provider) && 'baseUrl' in set) throw new Refused(400, FIXED)
+  const money = 'money' in set ? checkMoney(set.money) : undefined
+  if (money === null && old.money && inUse(dir, old.id)) throw new Refused(409, 'this model is in use, so its money stays counted; give its creatures another one first')
   const saved = keyOf(dir, old.id)
   const oldKey = saved?.key ?? null
   const key = 'key' in set ? checkKey(set.key) : oldKey
@@ -290,6 +433,8 @@ export function changeModel(dir: string, id: unknown, v: unknown): { model: Mode
   // and one that a test found belongs to that server; another one that is entered stays
   if (moved && old.measured && !('contextWindow' in e)) m.contextWindow = null
   if (m.contextWindow !== old.contextWindow) delete m.measured
+  // a new name or key alone is never refused for a price that rose meanwhile
+  if (['money', 'modelId', 'deepId', 'contextWindow'].some((k) => k in set)) settle(m, old, money, found)
   if (moved || m.modelId !== old.modelId || key !== oldKey || rebound) m.test = null
   saveModel(dir, m)
   // Between the two writes the old key is there beside the new address. The relay sends a key only to the address it was

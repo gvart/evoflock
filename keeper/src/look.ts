@@ -1,10 +1,15 @@
 import { isModelId } from './minds.ts'
+import { BASE, isPaid, type Provider } from './models.ts'
+import type { Price } from './money.ts'
+import { fromInstalled, fromOpenRouter, type Listed } from './prices.ts'
 
 /** What a server offers. Its errors are plain sentences, and none repeats what the server or the key said. */
 export class LookError extends Error {}
-export type Offer = { id: string; contextWindow: number | null }
+export type Offer = { id: string; contextWindow: number | null; price?: Price | null; thinks?: boolean }
 
 const MAX = 1024 * 1024
+// OpenRouter's list has hundreds of models with a page of text for each
+const MAX_PAID = 16 * MAX
 const list = (v: unknown, k: string): Record<string, unknown>[] | null => {
   const l = v !== null && typeof v === 'object' ? (v as Record<string, unknown>)[k] : null
   return Array.isArray(l) ? l.filter((x) => x !== null && typeof x === 'object') : null
@@ -19,10 +24,14 @@ function whyNot(err: unknown): string {
 }
 
 type Get = (url: string) => Promise<unknown>
+/** How each provider wants its key. */
+const keyHeaders = (provider: Provider, key: string): Record<string, string> =>
+  provider === 'gemini' ? { 'x-goog-api-key': key } : provider === 'anthropic' ? { 'x-api-key': key } : { authorization: `Bearer ${key}` }
 /** Reads JSON with this key only, until the signal. */
-function reader(key: string | null, signal: AbortSignal): Get {
+function reader(key: string | null, signal: AbortSignal, provider: Provider = 'local'): Get {
+  const max = isPaid(provider) ? MAX_PAID : MAX
   return async (url) => {
-    const r = await fetch(url, { redirect: 'manual', signal, headers: { accept: 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}) } })
+    const r = await fetch(url, { redirect: 'manual', signal, headers: { accept: 'application/json', ...(provider === 'anthropic' ? { 'anthropic-version': '2023-06-01' } : {}), ...(key ? keyHeaders(provider, key) : {}) } })
     if (r.status >= 300 && r.status < 400) throw new LookError('the server points to another address; enter that one')
     if (r.status === 401 || r.status === 403) throw new LookError(key ? 'the server did not accept this key' : 'the server wants a key')
     if (r.status === 404) throw new LookError('a server answers there, but it has no list of models')
@@ -31,7 +40,7 @@ function reader(key: string | null, signal: AbortSignal): Get {
     let size = 0
     for await (const c of r.body ?? []) {
       size += c.length
-      if (size > MAX) throw new LookError("the server's answer is too long")
+      if (size > max) throw new LookError("the server's answer is too long")
       chunks.push(c)
     }
     try { return JSON.parse(Buffer.concat(chunks).toString('utf8')) } catch { throw new LookError("the server's answer is not a list of models") }
@@ -49,16 +58,47 @@ function windowIn(live: Record<string, unknown>[], id: string): number | null {
 export const servedWindow = async (base: string, id: string, key: string | null, ms = 10_000): Promise<number | null> =>
   windowIn(await running(base, reader(key, AbortSignal.timeout(ms))), id)
 
-/** The models of the server at `base` (an address as normalUrl writes it), read with this key only. */
-export async function look(base: string, key: string | null, ms = 10_000): Promise<Offer[]> {
+const count = (v: unknown) => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : null)
+const NOT_A_LIST = "the server's answer is not a list of models"
+/** A provider's own list. What it leaves out, for all but OpenRouter the price, comes from the list installed here. */
+async function paid(provider: keyof typeof BASE, base: string, get: Get, dir?: string): Promise<Listed[]> {
+  if (provider === 'openrouter') {
+    const body = await get(`${base}/models`)
+    if (!list(body, 'data')) throw new LookError(NOT_A_LIST)
+    return fromOpenRouter(body).filter((m) => isModelId(m.id))
+  }
+  const google = provider === 'gemini'
+  const offered = google ? list(await get(`${base}/models?pageSize=1000`), 'models')
+    : list(await get(provider === 'anthropic' ? `${base}/v1/models?limit=1000` : `${base}/models`), 'data')
+  if (!offered) throw new LookError(NOT_A_LIST)
+  const here = fromInstalled(provider, dir)
+  return offered.flatMap((m) => {
+    if (google && !(Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))) return []
+    const id = google ? String(m.name).replace(/^models\//, '') : m.id
+    if (!isModelId(id)) return []
+    const known = here.find((x) => x.id === id)
+    const thinks = typeof m.thinking === 'boolean' ? m.thinking : known?.thinks
+    return [{ id, contextWindow: count(m.inputTokenLimit) ?? count(m.max_input_tokens) ?? known?.contextWindow ?? null, price: known?.price ?? null, ...(thinks === undefined ? {} : { thinks }) }]
+  })
+}
+
+/** What the price lists say of these models: OpenRouter's own, read without a key, or the one installed here. */
+export async function listed(provider: keyof typeof BASE, ids: string[], o: { base?: string; dir?: string; ms?: number } = {}): Promise<Listed[]> {
+  const all = provider === 'openrouter' ? await paid(provider, o.base ?? BASE.openrouter, reader(null, AbortSignal.timeout(o.ms ?? 10_000), provider)) : fromInstalled(provider, o.dir)
+  return all.filter((m) => ids.includes(m.id))
+}
+
+/** The models of the server at `base` (an address as normalUrl writes it, or a provider's), read with this key only. */
+export async function look(base: string, key: string | null, ms = 10_000, provider: Provider = 'local', dir?: string): Promise<Offer[]> {
   const ended = new AbortController()
   let late = false
   const timer = setTimeout(() => { late = true; ended.abort() }, ms)
-  const get = reader(key, ended.signal)
+  const get = reader(key, ended.signal, provider)
   try {
+    if (isPaid(provider)) return await paid(provider, base, get, dir)
     const ps = running(base, get)
     const offered = list(await get(`${base}/models`), 'data')
-    if (!offered) throw new LookError("the server's answer is not a list of models")
+    if (!offered) throw new LookError(NOT_A_LIST)
     const live = await ps
     return offered.flatMap(({ id }) => {
       return isModelId(id) ? [{ id, contextWindow: windowIn(live, id) }] : []

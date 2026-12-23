@@ -1,0 +1,79 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { cleanPrice } from './models.ts'
+import type { Price, Rate } from './money.ts'
+
+/** Price lists that fill in the form. None is trusted alone: a person confirms each price, and in doubt the higher counts. */
+export type Listed = { id: string; contextWindow: number | null; price: Price | null; thinks?: boolean }
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const tokens = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : null)
+const RATES = ['input', 'cached', 'write', 'output'] as const
+const dearest = (all: Rate[]): Rate => Object.fromEntries(RATES.map((k) => [k, Math.max(...all.map((r) => r[k]))])) as Rate
+/** A list writes 0, or nothing, for what it has no price of its own for: that is paid for as any other text. */
+const rate = (input: number, output: number, cached: number, write: number): Rate => ({ input, output, cached: cached || input, write: write || input })
+
+/** Field by field. Past the lower of two thresholds the highest of all their rates counts. */
+export function higher(a: Price | null, b: Price | null): Price | null {
+  if (!a || !b) return a ?? b
+  const overs = [a.over, b.over].flatMap((o) => o ?? [])
+  return {
+    ...dearest([a, b]),
+    ...(a.call !== undefined || b.call !== undefined ? { call: Math.max(a.call ?? 0, b.call ?? 0) } : {}),
+    ...(overs.length ? { over: { above: Math.min(...overs.map((o) => o.above)), ...dearest([a, b, ...overs]) } } : {}),
+  }
+}
+
+/** Text in dollars per token as a number per million, without the dust of the multiplication. NaN when it is none. */
+const perMillion = (v: unknown) => (typeof v === 'string' && v.trim() !== '' ? Number((Number(v) * 1e6).toPrecision(12)) : NaN)
+
+/** The highest of its times of day and lengths of text, whichever would apply; what an override leaves out is the base's. */
+function openRouterPrice(v: unknown): Price | null {
+  if (!isObj(v)) return null
+  const { overrides = [], ...base } = v
+  if (!Array.isArray(overrides) || !overrides.every(isObj)) return null
+  const all = [base, ...overrides.map((o) => ({ ...base, ...o }))].map((p: Record<string, unknown>) => {
+    const or0 = (x: unknown) => (x === undefined || x === null ? 0 : perMillion(x))
+    const output = Math.max(perMillion(p.completion), or0(p.internal_reasoning))
+    return cleanPrice({ ...rate(perMillion(p.prompt), output, or0(p.input_cache_read), or0(p.input_cache_write)), ...(or0(p.request) === 0 ? {} : { call: or0(p.request) / 1e6 }) })
+  })
+  return all.includes(null) ? null : all.reduce(higher)
+}
+
+export function fromOpenRouter(body: unknown): Listed[] {
+  const list = isObj(body) && Array.isArray(body.data) ? body.data.filter(isObj) : []
+  return list.flatMap((m) => (typeof m.id === 'string' && m.id ? [{
+    id: m.id, contextWindow: tokens(m.context_length), price: openRouterPrice(m.pricing),
+    ...(Array.isArray(m.supported_parameters) ? { thinks: m.supported_parameters.includes('reasoning') } : {}),
+  }] : []))
+}
+
+function installedPrice(v: unknown): Price | null {
+  if (!isObj(v)) return null
+  const one = (c: Record<string, unknown>) => rate(c.input as number, c.output as number, (c.cacheRead ?? 0) as number, (c.cacheWrite ?? 0) as number)
+  // nothing for reading or for writing: it is not known here
+  if (!v.input && !v.output) return null
+  const { tiers = [] } = v
+  if (!Array.isArray(tiers) || !tiers.every(isObj)) return null
+  const all = tiers.map((t) => cleanPrice({ ...one(v), over: { above: t.inputTokensAbove, ...one(t) } }))
+  return all.includes(null) ? null : all.reduce(higher, cleanPrice(one(v)))
+}
+
+const PI = '/opt/pi/node_modules/@earendil-works'
+const DATA = 'pi-ai/dist/providers/data'
+// the second: where npm nests it
+const DIRS = [join(PI, DATA), join(PI, 'pi-coding-agent/node_modules/@earendil-works', DATA)]
+const FILES = { openai: 'openai.json', gemini: 'google.json', anthropic: 'anthropic.json' }
+
+/** The list inside the installed Pi: {api: {"chat:<id>": model}}. An inner file of it, so anything odd is an empty list. */
+export function fromInstalled(provider: keyof typeof FILES, dir?: string): Listed[] {
+  for (const d of dir === undefined ? DIRS : [dir]) {
+    try {
+      const v: unknown = JSON.parse(readFileSync(join(d, FILES[provider]), 'utf8'))
+      return Object.values(v as object).filter(isObj).flatMap((api) => Object.values(api)).flatMap((m) => (isObj(m) && m.type === 'chat' && typeof m.id === 'string' && m.id ? [{
+        id: m.id, contextWindow: tokens(m.contextWindow), price: installedPrice(m.cost), ...(typeof m.reasoning === 'boolean' ? { thinks: m.reasoning } : {}),
+      }] : []))
+    } catch { /* not there, or not a list */ }
+  }
+  return []
+}

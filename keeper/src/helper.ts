@@ -11,8 +11,9 @@ import { applyPatch, checkPatch, effectiveWith, Invalid, plainReason, type Patch
 import { birth, checkDeath, checkNewLife, endNow, setMode, startBirth, talkRefusal, type LifeEnv, type LifeOps, type NewLife } from './lifecycle.ts'
 import { checkProject, checkRel, homeAs, MAX_FILE, type ProjectInfo, type TreeEntry } from './home-files.ts'
 import { checkGive, deliver, forget, give, Refused, thinksWith, waits, type MindHost, type MindLink, type ThinksWith } from './minds.ts'
-import { CLAUDE, givenTo, type ModelEntry } from './models.ts'
-import { someoneLives } from './lives.ts'
+import { CLAUDE, givenTo, isZone, type ModelEntry } from './models.ts'
+import type { Listed } from './prices.ts'
+import { readLives, someoneLives } from './lives.ts'
 import { addAccount, checkAccount, checkName, parseAccounts, removeAccount, views, type Account, type AccountView } from './accounts.ts'
 
 export type Command =
@@ -33,10 +34,14 @@ export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: stri
   mind?: MindLink }
 /** The saved models of this host, answered by the steward. */
 export type ModelCommand = { do: 'model-list' } | { do: 'model-add'; set: unknown } | { do: 'model-change'; id: string; set: unknown } | { do: 'model-remove'; id: string } | { do: 'model-test'; id: string }
+  | { do: 'model-prices'; provider: string; modelId: string } | { do: 'model-spend' }
+/** What was spent with each model, in dollars, as the relay counts it: by the id of its entry, then by creature. `day` and
+ *  `week` hold the open calls too; `broken` is what today's broken answers may have cost. */
+export type Spent = Record<string, { day: number; week: number; held: number; open: number; broken: number; creatures: Record<string, { day: number; week: number }> }>
 /** Connecting Claude, answered by handleClaude. */
 export type ClaudeCommand = { do: 'claude-status'; force?: boolean } | { do: 'claude-use'; kind: unknown; secret: unknown }
   | { do: 'claude-login' } | { do: 'claude-code'; loginId: unknown; code: unknown } | { do: 'claude-disconnect' }
-export type Result = { ok: boolean; error?: string; status?: number; waiting?: boolean; mind?: ThinksWith; model?: ModelEntry; models?: (ModelEntry & { usedBy: number[] })[]; id?: string; lifeId?: number; creatureId?: number; claude?: ClaudeStatus; url?: string; loginId?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[]
+export type Result = { ok: boolean; error?: string; status?: number; waiting?: boolean; mind?: ThinksWith; model?: ModelEntry; models?: (ModelEntry & { usedBy: number[] })[]; listed?: Listed; spend?: Spent; id?: string; lifeId?: number; creatureId?: number; claude?: ClaudeStatus; url?: string; loginId?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[]
   projects?: ProjectInfo[]; entries?: TreeEntry[]; data?: string; size?: number; missing?: boolean; tooBig?: boolean }
 
 const KEEP = 14
@@ -254,6 +259,10 @@ export function mindHost(env: HelperEnv, owner: Owner): MindHost | null {
   return env.mind ? {
     ...env.mind, owner, dataDir: env.dataDir,
     claude: () => effectiveWith(readObject(owner, env, join(env.dataDir, 'config.json')), readObject(owner, env, join(env.dataDir, 'control', 'limits.json'))).settings.models,
+    lifeEnds: () => {
+      const data = env.life?.keeperData
+      return data === undefined || someoneLives(data) === null ? undefined : readLives(data).find((l) => l.diedAt === null)?.diesAt ?? null
+    },
     running, enabled: () => env.isEnabled(),
     restart: () => {
       let failed: unknown
@@ -268,15 +277,10 @@ export function mindHost(env: HelperEnv, owner: Owner): MindHost | null {
 /** Whether somebody lives there, by the record a creature cannot change; null when that cannot be read. */
 export const inhabited = (env: HelperEnv): boolean | null => !env.life || someoneLives(env.life.keeperData)
 
-function validZone(z: unknown): z is string {
-  if (typeof z !== 'string' || z.length === 0) return false
-  try { new Intl.DateTimeFormat('en', { timeZone: z }); return true } catch { return false }
-}
-
 function settingsGet(env: HelperEnv, owner: Owner): Result {
   const config = readObject(owner, env, join(env.dataDir, 'config.json'))
   const { settings, overridden } = effectiveWith(config, readObject(owner, env, join(env.dataDir, 'control', 'limits.json')), readNames(env))
-  const timeZone = validZone(config.timeZone) ? config.timeZone : Intl.DateTimeFormat().resolvedOptions().timeZone
+  const timeZone = isZone(config.timeZone) ? config.timeZone : Intl.DateTimeFormat().resolvedOptions().timeZone
   return { ok: true, settings, timeZone, overridden }
 }
 
@@ -306,7 +310,7 @@ function lifeEnv(env: HelperEnv, owner: Owner): LifeEnv {
   const mind = mindHost(env, owner)
   return {
     dataDir: env.dataDir, backupDir: env.backupDir, creatureHome: env.creatureHome, clock: env.clock, owner, ...env.life,
-    ...(mind ? { mind: { born: (n) => tell(() => { forget(mind); give(mind, n.model, n.limit) }), died: () => forget(mind) } } : {}),
+    ...(mind ? { mind: { born: (n, diesAt) => tell(() => { forget(mind); give({ ...mind, lifeEnds: () => diesAt }, n.model, n.limit) }), died: () => forget(mind) } } : {}),
   }
 }
 

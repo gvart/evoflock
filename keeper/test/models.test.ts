@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { assign, assignmentOf, byToken, givenTo, groupId, inUse, keyReader, normalUrl, putGiven, readModels, removeModel, saveKey, saveModel, tempToken, unassign, type ModelEntry } from '../src/models.ts'
+import { assign, assignmentOf, BASE, byToken, formatOf, givenTo, groupId, inUse, isLimit, keyReader, largestOf, limitOf, nanoLimit, normalUrl, putGiven, readDesk, readModels, removeModel, saveDesk, saveKey, saveModel, tempToken, unassign, type ModelEntry } from '../src/models.ts'
 
 const dir = () => mkdtempSync(join(tmpdir(), 'models-'))
 const entry = (id: string, over: Partial<ModelEntry> = {}): ModelEntry => ({
@@ -213,4 +213,65 @@ test('a missing models folder is made 0750, for the group of those who read it',
   assert.equal(statSync(k).mode & 0o777, 0o750)
   assert.equal(groupId('root:x:0:\nkeeper-relay:x:991:\n', 'keeper-relay'), 991)
   assert.equal(groupId('xkeeper-relay:x:5:\n', 'keeper-relay'), null)
+})
+
+const PRICE = { input: 2, cached: 0.1, write: 2.5, output: 10 }
+const MONEY = { price: PRICE, deepPrice: null, day: 2, week: 10, checkedAt: 5 }
+
+test('a file of part 1 reads the same, and a local model with a key keeps its limit in hours', () => {
+  const k = dir()
+  const old = [
+    { id: 'a', name: 'Mine', provider: 'local', modelId: 'qwen3:8b', deepId: null, baseUrl: 'http://10.0.0.5:11434/v1', keyEnd: null, contextWindow: 4096, measured: true, test: { at: 5, answered: true, tools: true, error: null } },
+    { id: 'b', name: 'Other', provider: 'local', modelId: 'x/y', deepId: 'x/z', baseUrl: 'https://llm.example/v1', keyEnd: '1234', contextWindow: null, test: null },
+  ]
+  writeFileSync(join(k, 'models.json'), JSON.stringify(old))
+  writeFileSync(join(k, 'minds.json'), JSON.stringify({ creatures: { 1: { model: 'b', token: 't', limit: { kind: 'time', minutesPerDay: 60 } } }, tests: [] }))
+  assert.deepEqual(readModels(k), old)
+  const [, b] = readModels(k)
+  assert.deepEqual([limitOf(b!, givenTo(k, 1)!), formatOf(b!)], [{ kind: 'time', minutesPerDay: 60 }, 'chat'])
+})
+
+test('a paid model keeps its money through a save; one whose money cannot be read is not there at all', () => {
+  const k = dir()
+  const full = entry('a', { provider: 'openai', baseUrl: BASE.openai, deepId: 'deep', contextWindow: 64_000, thinks: true,
+    money: { ...MONEY, price: { ...PRICE, call: 0.01, over: { above: 272_000, ...PRICE } }, deepPrice: PRICE, list: { price: PRICE, deepPrice: null }, confirm: true } })
+  saveModel(k, full)
+  saveModel(k, entry('b'))
+  assert.deepEqual(readModels(k)[0], full)
+  const bad: object[] = [{ price: null }, { price: { ...PRICE, input: -1 } }, { price: { ...PRICE, input: '2' } }, { price: { ...PRICE, over: { above: 5 } } }, { price: { ...PRICE, ovre: {} } }, { deepPrice: null }, { day: 0 }, { day: 'x' }, { week: 1.234 }, { day: null }]
+  for (const o of bad) {
+    writeFileSync(join(k, 'models.json'), JSON.stringify([{ ...full, money: { ...full.money, ...o } }, entry('b')]))
+    assert.deepEqual(readModels(k).map((m) => m.id), ['b'], JSON.stringify(o))
+  }
+})
+
+test('the address of a provider is fixed, whatever the file says', () => {
+  const k = dir()
+  saveModel(k, entry('a', { provider: 'openrouter', baseUrl: 'https://evil.example/v1' }))
+  assert.equal(readModels(k)[0]!.baseUrl, 'https://openrouter.ai/api/v1')
+})
+
+test('each provider has its format, and the size of a call follows it', () => {
+  const of = (provider: ModelEntry['provider'], contextWindow = 64_000) => entry('a', { provider, contextWindow, money: MONEY })
+  assert.deepEqual((['local', 'openrouter', 'openai', 'gemini', 'anthropic'] as const).map((p) => formatOf(of(p))), ['chat', 'chat', 'responses', 'gemini', 'messages'])
+  // tokens of input at 2.5, and 16,000 of answer at 10
+  const most = (input: number) => input * 2500 + 16_000 * 10_000
+  assert.deepEqual((['openrouter', 'gemini', 'openai', 'anthropic'] as const).map((p) => largestOf(of(p))), [most(384_000), most(384_000), most(576_000), most(600_000)])
+  assert.equal(largestOf(of('anthropic', 200_000)), most(1_200_000))
+  assert.equal(largestOf({ ...of('openrouter'), money: { ...MONEY, deepPrice: { ...PRICE, output: 100 } } }), 384_000 * 2500 + 16_000 * 100_000, 'the dearer one, when it thinks deeply')
+})
+
+test('a limit is a whole number of cents above 0, and exact in nano-dollars', () => {
+  for (const v of [0.01, 0.07, 1.1, 2, 19.99, 1_000_000]) assert.ok(isLimit(v), String(v))
+  for (const v of [0, -1, 0.001, 1.005, NaN, Infinity, 1_000_000.01, '2', null, undefined]) assert.equal(isLimit(v), false, String(v))
+  assert.deepEqual([0.01, 0.07, 1.1, 19.99, 1_000_000].map(nanoLimit), [10_000_000, 70_000_000, 1_100_000_000, 19_990_000_000, 1e15])
+})
+
+test('the desk is read as it was written; without one it is an error, never a guess', () => {
+  const k = dir()
+  assert.throws(() => readDesk(k), /desk/)
+  saveDesk(k, { timeZone: 'Europe/Berlin', ask: 'w0rd' })
+  assert.deepEqual(readDesk(k), { timeZone: 'Europe/Berlin', ask: 'w0rd' })
+  assert.equal(statSync(join(k, 'desk.json')).mode & 0o777, 0o640)
+  assert.throws(() => saveDesk(k, { timeZone: 'Mars/Base', ask: 'w' }), /time zone/)
 })
