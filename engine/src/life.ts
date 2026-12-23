@@ -20,6 +20,8 @@ import { WAKE_INBOX_FILE } from "./nudge.ts";
 import { ENDED_FILE, LAST_WAKE_MS, lastWakeLine, lifeLines, readLife } from "./lifespan.ts";
 import { SYSTEM, buildPrompt, localZone, timeLine } from "./context.ts";
 import type { LifeFacts } from "./context.ts";
+import { checkMind, dayLimit, keptMind, mindId, mindLine } from "./mind.ts";
+import type { Mind } from "./mind.ts";
 import { accountNames } from "./accounts.ts";
 import { BOARD_BIRTH, boardChange, hasBoard, type BoardClient, type BoardNews } from "./board.ts";
 import { decay } from "./forget.ts";
@@ -134,12 +136,15 @@ export class Life {
   private lastDecision = "";
   private lastBeat = 0;
   private started: EngineStart;
+  private mind: Mind | null; // chosen by tick when nothing runs, so it holds until a wake or sleep has ended
+  private mindProblem: string | null = null;
 
   constructor(d: LifeDeps) {
     this.d = d;
     this.cantThink = d.brain.state("cantThink") === "1";
     this.limitUntil = num(d.brain.state("limitUntil"));
     this.limitStep = num(d.brain.state("limitStep"));
+    this.mind = keptMind(d.brain.state("mind"));
     this.started = { version: d.engine?.version ?? null, startedAt: d.engine?.startedAt ?? d.clock.now(), cause: "other" };
   }
 
@@ -164,7 +169,9 @@ export class Life {
     if (w) {
       this.outMs = now - Math.max(w.startedAt, num(brain.state("aliveAt")));
       if (!w.note) brain.rest(w.id, { note: MINIMAL_NOTE, nextWakeAt: now, deepNext: false });
-      brain.endWake(w.id, { status: "interrupted", costUsd: this.guessCost(), weekDelta: 0 });
+      // on a time limit the hours it was out are not hours awake
+      const at = this.timed() ? now - Math.max(0, this.outMs) : undefined;
+      brain.endWake(w.id, { status: "interrupted", costUsd: this.guessCost(), weekDelta: 0, at });
       brain.setState("ownCostUsd", String(brain.costSince(now - WEEK)));
       journal.write("recovered", w.id, { outMs: this.outMs });
     }
@@ -175,7 +182,7 @@ export class Life {
   async tick(): Promise<void> {
     if (this.stopping) return;
     const { brain, clock, journal } = this.d;
-    const c = this.d.config();
+    let c = this.d.config();
     const now = clock.now();
     if (now - this.lastBeat >= HEARTBEAT_MS) {
       brain.setState("aliveAt", String(now));
@@ -227,6 +234,8 @@ export class Life {
       return;
     }
     if (pause) return this.decide("paused");
+    this.chooseMind(c.dataDir);
+    if (this.mind) c = { ...c, models: { routine: this.mind.model, deep: this.mind.deep ?? this.mind.model } };
     // a life that has ended stays ended; one whose end has come gets its last wake, whatever its energy
     if (brain.state("lifeEnded") === "1") return this.decide("ended");
     const life = readLife(c.dataDir);
@@ -298,8 +307,41 @@ export class Life {
   // a usage limit's wait and a failed wake's wait keep their own time.
   private nextAt(last: Wake, c: Config): number {
     const at = last.nextWakeAt ?? (last.endedAt ?? last.startedAt) + c.defaultIntervalMs;
+    // the limit was another mind's (see chooseMind): only a time it chose itself, or a sleep's length, is left of the wait
+    if (last.status === "limit" && this.limitUntil === 0 && last.endedAt !== null) {
+      if (last.kind === "sleep") return Math.min(at, last.endedAt + c.sleepMs);
+      if (last.note === MINIMAL_NOTE) return last.endedAt;
+    }
     if (last.kind !== "wake" || last.status === "limit" || last.status === "error" || last.endedAt === null) return at;
     return Math.min(at, restCap(c.schedule, last.endedAt, c.timeZone));
+  }
+
+  // Reads what it thinks with. A limit or a failed sign-in belongs to the mind that met it, kept in the
+  // state `mind`, and ends with a change to another.
+  private chooseMind(dataDir: string): void {
+    const { brain, journal } = this.d;
+    const { mind, problem } = checkMind(dataDir);
+    if (problem && problem !== this.mindProblem) journal.write("mind-invalid", null, { problem });
+    this.mindProblem = problem;
+    const before = brain.state("mind") ?? "";
+    this.mind = mind;
+    const kept = mind ? JSON.stringify(mind) : "";
+    if (kept === before) return;
+    if (mindId(mind) !== mindId(keptMind(before))) {
+      this.limitUntil = this.limitStep = 0;
+      brain.setState("limitUntil", "0");
+      brain.setState("limitStep", "0");
+      if (this.cantThink) {
+        this.cantThink = false;
+        brain.setState("cantThink", "0");
+        this.face("asleep", "");
+      }
+    }
+    brain.setState("mind", kept);
+  }
+
+  private timed(): boolean {
+    return this.mind?.limit.kind === "time";
   }
 
   // resolves when no wake is running
@@ -327,6 +369,9 @@ export class Life {
     const isLast = life?.diesAt != null && endsAt >= life.diesAt;
     if (isLast) endsAt = now >= life!.diesAt! ? now + LAST_WAKE_MS : life!.diesAt!;
     const lifeText = life ? `\n\n${lifeLines(life, now, zone)}${isLast ? ` ${lastWakeLine(life, zone)}` : ""}` : "";
+    // what it thinks with, when that is new to it; what a creature had before its first mind.json is not known
+    const told = brain.state("mindTold") || (brain.state("born") === "1" ? "" : null);
+    const mindText = this.mind && this.mind.name !== told ? mindLine(this.mind, told) : undefined;
     let prompt: string;
     let unreadIds: number[] = [];
     if (!last || brain.state("born") !== "1") {
@@ -335,7 +380,7 @@ export class Life {
       unreadIds = unread.map((m) => m.id);
       const said = unread.map((m) => `\n\nA message from the person who made you: ${m.text}`).join("");
       const note = life?.inheritedNote ? `\n\nThe one who lived here before you left this note: ${life.inheritedNote}` : "";
-      prompt = `${birthText(life?.mode === "alone", body.screens.length > 0)}${this.d.board && this.boardNews?.boards?.length ? `\n\n${BOARD_BIRTH}` : ""}\n\n${describeBody(body)}\n\n${timeLine(now, endsAt, zone, energy)}${lifeText}\n\nWhen you have chosen a name, keep it with choose_name.${said}${note}`;
+      prompt = `${birthText(life?.mode === "alone", body.screens.length > 0)}${this.d.board && this.boardNews?.boards?.length ? `\n\n${BOARD_BIRTH}` : ""}\n\n${mindText ? `${mindText}\n\n` : ""}${describeBody(body)}\n\n${timeLine(now, endsAt, zone, energy)}${lifeText}\n\nWhen you have chosen a name, keep it with choose_name.${said}${note}`;
     } else {
       const noticeFile = path.join(ctl, "notice.json");
       let notice: string | null = null;
@@ -345,7 +390,7 @@ export class Life {
       const interrupted = last.status === "interrupted" && last.kind === "wake";
       const asleepMs = interrupted && this.outMs !== null ? this.outMs : now - (last.endedAt ?? last.startedAt);
       unreadIds = brain.unread().map((m) => m.id);
-      prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, zone, restMin: restMinutes(c.schedule, now, c.timeZone), asleepMs, interrupted, notice, wakeId: w.id, life: this.lifeFacts(c, ctl, w.id), lifespan: lifeText.trim() || undefined });
+      prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, zone, restMin: restMinutes(c.schedule, now, c.timeZone), asleepMs, interrupted, notice, mind: mindText, wakeId: w.id, life: this.lifeFacts(c, ctl, w.id), lifespan: lifeText.trim() || undefined });
       fs.rmSync(noticeFile, { force: true });
       this.outMs = null;
     }
@@ -400,7 +445,7 @@ export class Life {
     const p = this.provisional(r.readings);
     const latest = p.latest ?? readUsage(this.d.brain.state("usage"));
     const win = activeWindow(c.schedule, now, c.timeZone);
-    const es: EnergyState = { usage: latest, ownWeek: p.ownWeek, ownFive: p.ownFive, window: win, ownRunMs: this.d.brain.runMsSince(now - FIVE_HOURS), now };
+    const es: EnergyState = { usage: latest, ownWeek: p.ownWeek, ownFive: p.ownFive, window: win, ownRunMs: this.d.brain.runMsSince(now - FIVE_HOURS), now, day: dayLimit(this.mind, this.d.brain, now, c.timeZone) };
     const may = mayWake(es, c);
     // pacing only delays the next wake; a closed window is handled by the wake's end
     if (may.ok || may.why === "pace" || (may.why === "window" && win.maxWakeMs === 0)) return null;
@@ -560,7 +605,7 @@ export class Life {
     let end: End = { type: "end", reason: "error", costUsd: 0, detail: "no end event" };
     let saying: string | null = null;
     try {
-      for await (const ev of this.d.adapter.run(req, r.ctrl.signal)) {
+      for await (const ev of this.d.adapter.run(this.mind ? { ...req, mind: this.mind } : req, r.ctrl.signal)) {
         if (r.abandoned) break; // late events from a wake already given up on
         // a secret handed to a tool is not yet in the accounts file when the call is written down
         const input = ev.type === "tool_call" ? (ev.input as Record<string, unknown> | null) : null;
@@ -675,6 +720,8 @@ export class Life {
     if (status === "rested" || end.costUsd > 0 || r.spoke) {
       brain.setState("born", "1");
       if (r.birthRead) brain.markRead(r.birthRead);
+      const told = this.mind?.name ?? "";
+      if (told !== (brain.state("mindTold") ?? "")) brain.setState("mindTold", told);
     }
     brain.setState("ownCostUsd", String(brain.costSince(now - WEEK)));
     this.face(this.cantThink ? "cant-think" : "asleep", "");
@@ -698,6 +745,8 @@ export class Life {
   private account(readings: Usage[]): { delta: number; latest: NonNullable<Usage> | null } {
     const { brain } = this.d;
     const p = this.provisional(readings);
+    // on a time limit Claude's numbers stay as they were left
+    if (this.timed()) return { delta: 0, latest: p.latest };
     if (p.latest) brain.setState("usage", JSON.stringify(p.latest));
     brain.setState("ownWeek", String(p.ownWeek));
     brain.setState("ownFive", String(p.ownFive));
@@ -749,6 +798,7 @@ export class Life {
   }
 
   private guessCost(): number {
+    if (this.timed()) return 0; // its limit is time, and no price is known
     return Math.max(MIN_GUESS_USD, this.d.brain.avgCost(COST_SAMPLE));
   }
 
@@ -890,6 +940,7 @@ export class Life {
       window,
       ownRunMs: brain.runMsSince(now - FIVE_HOURS),
       now,
+      day: dayLimit(this.mind, brain, now, c.timeZone),
     };
   }
 

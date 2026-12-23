@@ -1,4 +1,7 @@
-export type WakeRequest = { kind: "wake" | "sleep"; wakeId: number; model: string; system: string; prompt: string; cwd: string };
+import type { Mind } from "../mind.ts";
+
+// mind: what this wake or sleep thinks with; absent without a mind.json
+export type WakeRequest = { kind: "wake" | "sleep"; wakeId: number; model: string; system: string; prompt: string; cwd: string; mind?: Mind };
 export type EndReason = "done" | "limit" | "auth" | "aborted" | "error";
 export type ModelEvent =
   | { type: "text" | "thinking"; text: string }

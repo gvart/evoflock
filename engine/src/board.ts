@@ -97,9 +97,10 @@ export function boardChange(s: State, n: BoardNews | null | undefined, older: bo
   const renamed = n.boards.filter((b) => was.has(b.id) && was.get(b.id) !== b.name).map((b) => ({ from: was.get(b.id)!, to: b.name }));
   return { ...n, ...(joined.length ? { joined } : {}), ...(left.length ? { left } : {}), ...(renamed.length ? { renamed } : {}) };
 }
-/** The environment the model's own shell gets: everything but the board's address and token, which only its tools need. */
+/** The environment the model's own shell gets: everything but the board's address and token, which only its tools need,
+ *  and those of a model behind an address (see mind.ts). */
 export function modelEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return Object.fromEntries(Object.entries(env).filter(([k]) => !k.startsWith("BOARD_")));
+  return Object.fromEntries(Object.entries(env).filter(([k]) => !/^(BOARD|MIND)_/.test(k)));
 }
 
 const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;

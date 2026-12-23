@@ -159,6 +159,7 @@ export function buildPrompt(i: {
   asleepMs: number;
   interrupted: boolean;
   notice: string | null;
+  mind?: string; // what it thinks with, when that is new to it
   wakeId: number;
   life: LifeFacts;
 }): string {
@@ -167,6 +168,7 @@ export function buildPrompt(i: {
   head.push(`It is ${localStamp(i.now, i.zone)} (${i.zone}). You slept for ${duration(i.asleepMs)}. You woke because of: ${i.reason}.`);
   if (i.notice) head.push(`Notice: ${i.notice}`);
   if (i.interrupted) head.push(`Your last wake was cut off before you could rest. You were unconscious for about ${duration(i.asleepMs)}.`);
+  if (i.mind) head.push(i.mind);
   head.push(`Body: ${describeBody(i.body)}`);
   head.push(`${timeLine(i.now, i.endsAt, i.zone, i.energy)}${i.restMin === null ? "" : ` In this part of the day you rest at most ${i.restMin} min between wakes.`}`);
   if (i.lifespan) head.push(i.lifespan);

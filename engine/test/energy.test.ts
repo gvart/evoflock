@@ -224,3 +224,26 @@ test("known usage that stops moving: its own wake time in five hours still count
   assert.deepEqual(mayWake(run(2.5 * HOUR), q), { ok: false, why: "quota", retryAt: NOW + 15 * 60_000 });
   assert.equal(energyLevel(run(2.5 * HOUR), q), 0);
 });
+
+const HOUR_LIMIT = { usedMs: 0, allowedMs: HOUR, resetsAt: NOW + 5 * HOUR };
+const timed = (usedMs: number, u: Usage = null, ownRunMs = 0): EnergyState => ({ ...state(u, 1, ownRunMs), ownFive: 1, day: { ...HOUR_LIMIT, usedMs } });
+
+test("energy on a time limit is the share of today's minutes left", () => {
+  assert.equal(energyLevel(timed(0), c), 100);
+  assert.equal(energyLevel(timed(15 * 60_000), c), 75);
+  assert.equal(energyLevel(timed(HOUR), c), 0);
+  assert.equal(energyLevel(timed(2 * HOUR), c), 0);
+  assert.equal(energyLevel(timed(0, usage(1, 1)), c), 100, "Claude's numbers play no part");
+});
+
+test("time limit: used-up minutes refuse with why 'quota' until the day ends, and nothing else does", () => {
+  assert.deepEqual(mayWake(timed(HOUR), c), { ok: false, why: "quota", retryAt: NOW + 5 * HOUR });
+  assert.deepEqual(mayWake(timed(HOUR - 1), c), { ok: true });
+  assert.deepEqual(mayWake(timed(HOUR), c, { force: true }), { ok: true });
+  // neither Claude's use, nor a five-hour quota
+  assert.deepEqual(mayWake(timed(0, usage(1, 1), 5 * HOUR), { ...c, fiveHourShare: 0.1 }), { ok: true });
+  // a part it sleeps through is the schedule's
+  const closed = { ...timed(0), window: { endsAt: NOW + HOUR, maxWakeMs: 0 } };
+  assert.deepEqual(mayWake(closed, c), { ok: false, why: "window", retryAt: NOW + HOUR });
+  assert.deepEqual(mayWake(closed, c, { force: true }), { ok: true });
+});

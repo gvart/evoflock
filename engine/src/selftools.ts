@@ -13,6 +13,7 @@ import { openBrainDb } from "./db.ts";
 import { FIVE_HOURS, energyLevel } from "./energy.ts";
 import { activeWindow, restCap } from "./schedule.ts";
 import { energyBand, span } from "./context.ts";
+import { dayLimit, keptMind } from "./mind.ts";
 import fs from "node:fs";
 import type { Usage } from "./energy.ts";
 import { openJournal } from "./journal.ts";
@@ -128,11 +129,12 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       return "said";
     });
 
+  const today = (now: number) => dayLimit(keptMind(brain.state("mind")), brain, now, config.timeZone);
   const energyNow = () => {
     const now = clock.now();
     const window = activeWindow(config.schedule, now, config.timeZone);
     return energyLevel(
-      { usage: readUsage(brain.state("usage")), ownWeek: num(brain.state("ownWeek")), ownFive: num(brain.state("ownFive")), window, ownRunMs: brain.runMsSince(now - FIVE_HOURS), now },
+      { usage: readUsage(brain.state("usage")), ownWeek: num(brain.state("ownWeek")), ownFive: num(brain.state("ownFive")), window, ownRunMs: brain.runMsSince(now - FIVE_HOURS), now, day: today(now) },
       config,
     );
   };
@@ -189,6 +191,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       const usage = readUsage(brain.state("usage"));
       const now = clock.now();
       const window = activeWindow(config.schedule, now, config.timeZone);
+      const day = today(now);
       return {
         level: energyLevel(
           {
@@ -198,11 +201,13 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
             window,
             ownRunMs: brain.runMsSince(now - FIVE_HOURS),
             now,
+            day,
           },
           config,
         ),
-        fiveHourResetsAt: usage?.fiveHour.resetsAt ?? null,
-        weekResetsAt: usage?.week.resetsAt ?? null,
+        ...(day
+          ? { fiveHourResetsAt: null, weekResetsAt: null, refillsAt: day.resetsAt }
+          : { fiveHourResetsAt: usage?.fiveHour.resetsAt ?? null, weekResetsAt: usage?.week.resetsAt ?? null }),
         recentWakeCostsUsd: brain.lastWakes(10).map((w) => w.costUsd),
       };
     });

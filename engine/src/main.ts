@@ -11,6 +11,8 @@ import { accountSecrets } from "./accounts.ts";
 import { Brain } from "./brain.ts";
 import type { Wake } from "./brain.ts";
 import { claudeAdapter } from "./adapter/claude.ts";
+import { piAdapter } from "./adapter/pi.ts";
+import { contextWindow, mindAdapter, relayEnv } from "./mind.ts";
 import type { ModelAdapter, ModelEvent } from "./adapter/types.ts";
 import { detectBody } from "./hardware.ts";
 import { startFace } from "./face/server.ts";
@@ -61,25 +63,32 @@ const selfToolsPath = path.join(engineDir, "src", "selftools.ts");
 const boardEnv = process.env.BOARD_URL && process.env.BOARD_TOKEN ? { BOARD_URL: process.env.BOARD_URL, BOARD_TOKEN: process.env.BOARD_TOKEN } : {};
 const nudgePath = path.join(engineDir, "src", "nudge.ts");
 const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+const mcpServers = (wakeId: number) => ({
+  self: { command: process.execPath, args: [selfToolsPath], env: { CREATURE_DATA: dataDir, CREATURE_WAKE_ID: String(wakeId), ...(hasBoard(brain, brain.state("born") === "1") ? boardEnv : {}) } },
+});
 const adapter: ModelAdapter =
   process.env.CREATURE_FAKE === "1"
     ? demoAdapter()
-    : claudeAdapter({
+    : mindAdapter(claudeAdapter({
         bin: process.env.CLAUDE_BIN || "claude",
         // its shell never holds the board's address or token: only the tool server needs them
         env: modelEnv(process.env),
-        mcpConfig: (wakeId) => ({
-          mcpServers: {
-            self: { command: process.execPath, args: [selfToolsPath], env: { CREATURE_DATA: dataDir, CREATURE_WAKE_ID: String(wakeId), ...(hasBoard(brain, brain.state("born") === "1") ? boardEnv : {}) } },
-          },
-        }),
+        mcpConfig: (wakeId) => ({ mcpServers: mcpServers(wakeId) }),
         // after each tool call: a reminder when the wake is near its end
         settings: () => ({
           hooks: {
             PostToolUse: [{ matcher: "", hooks: [{ type: "command", command: [process.execPath, nudgePath, path.join(dataDir, WAKE_END_FILE)].map(quote).join(" ") }] }],
           },
         }),
-      });
+      }), (mind, url, token) => piAdapter({
+        bin: process.env.PI_BIN || "pi",
+        url,
+        token,
+        contextWindow: () => contextWindow(mind),
+        mcpServers,
+        wakeEndFile: path.join(dataDir, WAKE_END_FILE),
+        env: relayEnv(process.env),
+      }), process.env);
 
 // the code running now, before any change it makes to itself
 const startHead = engineHead(engineDir);

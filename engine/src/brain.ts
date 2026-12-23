@@ -445,7 +445,7 @@ export class Brain {
     this.journal.write("rested", wakeId, r);
   }
 
-  endWake(wakeId: number, r: { status: Wake["status"]; costUsd: number; weekDelta: number }): Wake {
+  endWake(wakeId: number, r: { status: Wake["status"]; costUsd: number; weekDelta: number; at?: number }): Wake {
     const cur = this.db.prepare("SELECT * FROM wakes WHERE id = ?").get(wakeId) as Row | undefined;
     if (!cur) throw new Error(`no wake ${wakeId}`);
     if (cur.status !== "running") return wake(cur);
@@ -456,7 +456,7 @@ export class Brain {
           .prepare(
             "UPDATE wakes SET status = ?, cost_usd = ?, week_delta = ?, ended_at = ? WHERE id = ? RETURNING *",
           )
-          .get(r.status, r.costUsd, r.weekDelta, this.clock.now(), wakeId) as Row,
+          .get(r.status, r.costUsd, r.weekDelta, r.at ?? this.clock.now(), wakeId) as Row,
       );
       if (w.kind === "wake") {
         const episode =
@@ -506,11 +506,11 @@ export class Brain {
   }
 
   // how long wakes (not sleeps) ran from t to now; a running wake counts up to now
-  runMsSince(t: number): number {
+  runMsSince(t: number, sleeps = false): number {
     const now = this.clock.now();
     const r = this.db
-      .prepare("SELECT COALESCE(SUM(MIN(COALESCE(ended_at, ?), ?) - MAX(started_at, ?)), 0) AS ms FROM wakes WHERE kind = 'wake' AND COALESCE(ended_at, ?) > ? AND started_at < ?")
-      .get(now, now, t, now, t, now) as Row;
+      .prepare("SELECT COALESCE(SUM(MIN(COALESCE(ended_at, ?), ?) - MAX(started_at, ?)), 0) AS ms FROM wakes WHERE (kind = 'wake' OR ?) AND COALESCE(ended_at, ?) > ? AND started_at < ?")
+      .get(now, now, t, sleeps ? 1 : 0, now, t, now) as Row;
     return Math.max(0, r.ms);
   }
 

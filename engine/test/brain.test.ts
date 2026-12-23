@@ -447,3 +447,13 @@ test("goal steps: added with the goal or later, done or dropped, with progress t
   assert.throws(() => brain.addStep(999, "x", wake), /no goal 999/);
   assert.throws(() => brain.setStep(999, "done", wake), /no step 999/);
 });
+
+test("runMsSince counts sleeps too when asked", () => {
+  const { clock, brain, wake } = setup();
+  const t0 = clock.now();
+  clock.advance(HOUR);
+  brain.endWake(wake, { status: "rested", costUsd: 0, weekDelta: 0 });
+  brain.startWake("sleep", "m", "sleep");
+  clock.advance(HOUR / 2);
+  assert.equal(brain.runMsSince(t0, true), 1.5 * HOUR);
+});

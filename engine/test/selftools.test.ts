@@ -247,3 +247,16 @@ test("rest keeps a short title for the wake, and asks for one", async () => {
   assert.ok(!long.isError);
   assert.equal((brain.db.prepare("SELECT title FROM wakes WHERE id = ?").get(wakeId) as { title: string }).title.length, 80);
 });
+
+test("check_energy on a time limit: the share of today's minutes left and when they come back, not Claude's numbers", async () => {
+  const { brain, config, clock } = open(tmp());
+  config.timeZone = "UTC";
+  const usage = { fiveHour: { used: 1, resetsAt: START + 3_600_000 }, week: { used: 1, resetsAt: START + 86_400_000 }, at: START };
+  brain.setState("usage", JSON.stringify(usage));
+  brain.setState("mind", JSON.stringify({ via: "relay", name: "a", model: "a", deep: null, contextWindow: null, limit: { kind: "time", minutesPerDay: 60 } }));
+  const w = brain.startWake("t", "m");
+  clock.advance(15 * 60_000);
+  const c = await connect(brain, config, clock, w.id);
+  const got = JSON.parse(text(await c.callTool({ name: "check_energy", arguments: {} })));
+  assert.deepEqual(got, { level: 75, fiveHourResetsAt: null, weekResetsAt: null, refillsAt: START + 86_400_000, recentWakeCostsUsd: [0] });
+});

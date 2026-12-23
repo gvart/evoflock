@@ -9,7 +9,9 @@ export type Usage = { fiveHour: Window; week: Window; at: number } | null; // nu
 // five hours of wake time stands in for use when usage is unknown, and bounds it when the numbers stop moving.
 // window: the part of the day in force now (see activeWindow); a part with no session sleeps through.
 export type EnergyWindow = { endsAt: number; startsAt?: number; maxWakeMs?: number | null };
-export type EnergyState = { usage: Usage; ownWeek: number; ownFive: number; window: EnergyWindow; ownRunMs: number; now: number };
+// day: today's minutes, for a mind with a time limit. They then stand in for all the use above.
+export type DayLimit = { usedMs: number; allowedMs: number; resetsAt: number };
+export type EnergyState = { usage: Usage; ownWeek: number; ownFive: number; window: EnergyWindow; ownRunMs: number; now: number; day?: DayLimit };
 export type Decision = { ok: true } | { ok: false; why: "reserve" | "share" | "pace" | "exhausted" | "window" | "quota"; retryAt: number };
 export const FIVE_HOURS = 5 * 3_600_000;
 
@@ -71,7 +73,9 @@ export const ownFiveNow = (s: EnergyState) => (s.usage === null || s.usage.fiveH
 export function energyLevel(s: EnergyState, c: Config): number {
   const ownTerm = (own: number, cap: number) => (cap > 0 ? 1 - own / cap : 0);
   let m: number;
-  if (s.usage === null) {
+  if (s.day) {
+    m = ownTerm(s.day.usedMs, s.day.allowedMs);
+  } else if (s.usage === null) {
     m = c.fiveHourShare < 1 ? ownTerm(s.ownRunMs, runCap(c)) : 1;
   } else {
     m = Math.min(
@@ -89,6 +93,11 @@ export function mayWake(s: EnergyState, c: Config, opts?: { force?: boolean }): 
   const force = opts?.force === true;
   const u = s.usage;
   const win = s.window;
+  if (s.day) {
+    if (force) return { ok: true };
+    if (closed(win)) return { ok: false, why: "window", retryAt: win.endsAt };
+    return s.day.usedMs >= s.day.allowedMs ? { ok: false, why: "quota", retryAt: s.day.resetsAt } : { ok: true };
+  }
   if (u === null) {
     if (!force && closed(win)) return { ok: false, why: "window", retryAt: win.endsAt };
     // unknown usage: its own wake time in the last five hours, against its five-hour quota of them, stands in for use
