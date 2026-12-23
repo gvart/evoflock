@@ -1,0 +1,27 @@
+keeper/public/life.js
+  s_4b96431d52a7fa::t_2f6bd04cf96e39 556,669
+keeper/src/lives.ts
+  s_4b96431d52a7fa::t_f79628c0281393 17-18,26,65-66,69-79,81-85,88-91,106,113,115,173
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_411a6270a466d1 799,814,816,1412-1415
+keeper/test/lives.test.ts
+  s_4b96431d52a7fa::t_83c731b126b8dd 6,79,82-98
+keeper/test/web-life.test.ts
+  s_4b96431d52a7fa::t_10bd0216c30e57 148-159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "50ea5fc60e48cd73b409f18044bf37a2a4988705",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
