@@ -527,7 +527,7 @@ test('an entry whose money cannot be read is no model at all: nothing is sent un
 
 test('every sentence the relay can say is free of the forbidden words', async () => {
   for (const s of Object.values(PAID)) assert.doesNotMatch(s, FORBIDDEN)
-  const said = ['relay', 'formats'].flatMap((f) => [...readFileSync(join(import.meta.dirname, '..', 'src', `${f}.ts`), 'utf8').matchAll(/(?:Refused\(\d+, |refuse\(res, \w+, |ONLY_TEXT = |TOO_BIG = )['`]([^'`]+)/g)].map((m) => m[1]!))
+  const said = ['relay', 'till', 'formats'].flatMap((f) => [...readFileSync(join(import.meta.dirname, '..', 'src', `${f}.ts`), 'utf8').matchAll(/(?:Refused\(\d+, |refuse\(res, \w+, |ONLY_TEXT = |TOO_BIG = )['`]([^'`]+)/g)].map((m) => m[1]!))
   assert.ok(said.length > 10)
   for (const s of said) assert.doesNotMatch(s, FORBIDDEN)
   assert.equal(PAID.day, 'The money for today is used up. More comes at midnight.')

@@ -1,0 +1,213 @@
+import { request as httpRequest, type IncomingMessage } from 'node:http'
+import { request as httpsRequest } from 'node:https'
+import { inputBound, Refused, type Checked, type Last } from './formats.ts'
+import { givens, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, sizesOf, type ModelEntry } from './models.ts'
+import { CAP, capFor, FLOOR, most, usd, type Price } from './money.ts'
+import type { RelayOptions } from './relay.ts'
+import { dayStart, weekStart, type Ask, type Limits, type Spend } from './spend.ts'
+
+/** What the relay says about money. */
+export const PAID = {
+  day: 'The money for today is used up. More comes at midnight.', week: 'The money for this week is used up. More comes on Monday.',
+  big: 'One answer from this model costs more than its limit allows.', busy: 'The model is busy. Try again in a few minutes.',
+  broken: 'The model does not answer properly at the moment. Try again later.', clock: 'The time on this computer is not right yet. Try again in a few minutes.',
+  away: 'The model cannot be used at the moment. Try again in a few minutes.', price: 'The model cannot be used at the moment: its price is not known.',
+  credit: 'The model has no credit left at its provider.', error: 'The model answered with an error.',
+}
+
+const MINUTE = 60_000
+// a test asks for a short answer
+const TEST_CAP = 1000
+const PAUSE_MS = 10 * MINUTE
+/** The length of a last wake: the money held for it opens this long before the end. */
+export const LAST_WAKE_MS = 15 * MINUTE
+// how far this computer's time may be from the provider's, and how far it may jump before it is compared again
+const APART_MS = 5 * MINUTE, JUMP_MS = MINUTE
+
+export type End = 'free' | 'kept' | number // nothing was sent, or the provider refused it; nobody knows what it cost; nano-dollars
+/** A call that was let through: the longest answer it may have, and what happens when it is over. Only the first end counts. */
+export type Paid = { cap: number; price: Price; end(how: End, used?: Omit<Last, 'rest' | 'items'>): void }
+
+/** Everything about money. It decides without an await between the check and the amount set aside. */
+export function makeTill(o: RelayOptions) {
+  const { now, mono } = o.clock ?? { now: Date.now, mono: () => performance.now() }
+  const { spend } = o
+  let closed = false
+
+  // by server: how far the two clocks were apart when its time was the same as ours
+  const agreed = new Map<string, number>()
+  const comparing = new Map<string, Promise<boolean>>()
+  const right = (base: string) => Math.abs(now() - mono() - (agreed.get(base) ?? NaN)) <= JUMP_MS
+  /** Compares the time with the one an answer of this server names. Age: how long that answer was kept on its way. */
+  function compare(base: string, r: IncomingMessage): boolean {
+    const theirs = Date.parse(r.headers.date ?? '') + (Number(r.headers.age ?? 0) || 0) * 1000
+    const ok = Math.abs(now() - theirs) <= APART_MS
+    if (ok) agreed.set(base, now() - mono())
+    else agreed.delete(base)
+    return ok
+  }
+  /** Asks a server for its time, without a key: any answer has it. */
+  const askTime = (base: string): Promise<boolean> => {
+    const running = comparing.get(base) ?? new Promise<boolean>((resolve) => {
+      const url = new URL(`${o.reach?.(base) ?? base}/models`)
+      const q = (url.protocol === 'https:' ? httpsRequest : httpRequest)(url, { method: 'HEAD', agent: false, headers: { 'cache-control': 'no-cache' } })
+      const timer = setTimeout(() => q.destroy(), 10_000)
+      q.on('response', (r) => { resolve(compare(base, r)); r.resume(); q.destroy() })
+      q.on('error', () => {})
+      q.on('close', () => { clearTimeout(timer); resolve(false) })
+      q.end()
+    }).catch(() => false).then((ok) => {
+      comparing.delete(base)
+      if (!ok) console.error('no paid call is made: the time here is not the one a provider names, or it does not answer')
+      return ok
+    })
+    comparing.set(base, running)
+    return running
+  }
+
+  /** The limits of a model and what of them is kept for last wakes, as they are for this creature; null for nobody. */
+  function limits(m: ModelEntry, creature: number | null): Omit<Ask, 'need'> {
+    const t = now()
+    const { timeZone } = readDesk(o.dir)
+    const total: Limits = { day: nanoLimit(m.money!.day), week: nanoLimit(m.money!.week) }
+    const hold = Math.min(sizesOf(m).hold, Math.floor(total.day / 4))
+    const held: Limits = { day: 0, week: 0 }
+    let share: Ask['share'] = null
+    let mine = 0
+    for (const [id, g] of givens(o.dir)) {
+      if (id === creature) {
+        const l = limitOf(m, g)
+        if (l?.kind !== 'money') throw new Error('a creature has no limit in money for a model that has one')
+        share = { day: l.day === null ? null : nanoLimit(l.day), week: l.week === null ? null : nanoLimit(l.week) }
+      }
+      const end = g.lifeEnds
+      if (g.model !== m.id || end === undefined || end <= t || end - t > 8 * 24 * 60 * MINUTE) continue
+      if (id === creature && t >= end - LAST_WAKE_MS) { mine = hold; continue }
+      // a last wake may begin on the day before
+      const holds = (start: typeof dayStart) => [end - LAST_WAKE_MS, end].some((x) => start(x, timeZone) === start(t, timeZone))
+      if (holds(dayStart)) held.day += hold
+      if (holds(weekStart)) held.week += hold
+    }
+    const more = (n: number | null) => (n === null ? null : n + mine)
+    if (share) share = { day: more(share.day), week: more(share.week) }
+    return { model: m.id, creature: creature ?? 0, total, share, held }
+  }
+  const whole = (a: Omit<Ask, 'need'>) => Math.min(a.total.day, a.total.week, a.share?.day ?? Infinity, a.share?.week ?? Infinity)
+
+  // what the last call was billed: by creature, entry and model for the bound, by creature and entry for what comes next
+  const last = new Map<string, Last>()
+  const latest = new Map<string, { price: Price; bytes: number; prompt: number; output: number; cost: number }>()
+  // models of which a call once cost more than was set aside: the same text did not count the same twice
+  const bytesOnly = new Set<string>()
+  const failed = new Map<string, number>(), paused = new Map<string, number>()
+  const waiting = new Map<string, Set<() => void>>()
+
+  /** Writes how a call ended, again and again until it is written: until then its whole reserve counts. */
+  function write(model: string, what: () => void): void {
+    try { what() } catch (err) {
+      console.error('what a call cost could not be written; it is tried again:', (err as Error).message)
+      setTimeout(() => { if (!closed) write(model, what) }, 5000).unref()
+      return
+    }
+    for (const go of waiting.get(model) ?? []) go()
+  }
+
+  /** Sets aside what the call can cost at most, or throws a Refused; null when only calls that still run are in the way. */
+  function take(creature: number, m: ModelEntry, model: string, price: Price, c: Checked): Paid | null {
+    if (mono() < (paused.get(m.id) ?? -Infinity)) throw new Refused(402, PAID.broken)
+    const key = `${creature} ${m.id}`
+    const a = limits(m, creature)
+    const input = inputBound(c, bytesOnly.has(m.id) ? null : last.get(`${key} ${model}`) ?? null)
+    const want = Math.min(c.asked ?? CAP, creature ? CAP : TEST_CAP)
+    let cap = want
+    let need = most(price, input, cap)
+    let r = spend.reserve({ ...a, need })
+    if (!r.ok && r.why !== 'busy' && want > FLOOR) {
+      const room = spend.room(a)
+      cap = Math.min(want, capFor(price, input, Math.min(room.day, room.week)) ?? FLOOR)
+      need = most(price, input, cap)
+      r = spend.reserve({ ...a, need })
+    }
+    if (!r.ok) {
+      if (need > whole(a)) throw new Refused(402, PAID.big)
+      if (r.why === 'busy') return null
+      throw new Refused(402, PAID[r.why])
+    }
+    const { id } = r
+    let over = false
+    return {
+      cap, price,
+      end(how, used) {
+        if (over || closed) return
+        over = true
+        if (how === 'free') return write(m.id, () => spend.release(id))
+        if (how === 'kept') {
+          const n = (failed.get(m.id) ?? 0) + 1
+          failed.set(m.id, n % 2)
+          if (n === 2) { paused.set(m.id, mono() + PAUSE_MS); console.log(`${m.id}: two calls in a row without a proper end; no more for 10 minutes`) }
+          return write(m.id, () => spend.settle(id, null))
+        }
+        failed.delete(m.id)
+        if (how > need) bytesOnly.add(m.id)
+        if (used) {
+          last.set(`${key} ${model}`, { rest: c.rest, items: c.items.map((i) => i.hash), ...used })
+          latest.set(key, { price, bytes: c.bytes, ...used, cost: how })
+        }
+        write(m.id, () => spend.settle(id, how))
+      },
+    }
+  }
+
+  /** Until a call of this model is over; false when it is too late, or when nobody waits any more. */
+  const settled = (model: string, ms: number, gone: AbortSignal): Promise<boolean> => new Promise((resolve) => {
+    const all = waiting.get(model) ?? new Set()
+    waiting.set(model, all)
+    const done = (yes: boolean) => { all.delete(go); clearTimeout(timer); gone.removeEventListener('abort', leave); resolve(yes) }
+    const go = () => done(true), leave = () => done(false)
+    const timer = setTimeout(leave, ms)
+    all.add(go)
+    gone.addEventListener('abort', leave)
+  })
+
+  const ratio = (left: number, limit: number | null | undefined) => (limit === null || limit === undefined ? 1 : left / limit)
+  /** What a creature hears of its money. */
+  function left(creature: number, m: ModelEntry, since: number | null) {
+    const a = limits(m, creature)
+    const { opening } = sizesOf(m)
+    // asked every few seconds, and each sum goes over every call of the week: only those that are needed
+    const room = spend.room(a), all = a.share?.day != null || a.share?.week != null ? spend.room({ ...a, share: null }) : room
+    const least = Math.min(room.day, room.week)
+    const opens = opening <= least
+    let more = opens ? null : spend.when({ ...a, need: opening })
+    let say: string | null = null
+    if (!opens) {
+      // it does not fit, so nothing is set aside: this only tells why
+      const r = spend.reserve({ ...a, need: opening })
+      if (r.ok) spend.release(r.id)
+      const why = opening > whole(a) ? 'big' : r.ok ? 'busy' : r.why
+      say = PAID[why]
+      // calls that run end soon, and no midnight helps against a limit that is too low
+      if (why === 'busy' || why === 'big') more = null
+    }
+    const trouble = moneyTrouble(m) !== null
+    if (trouble) { more = null; say = PAID.price }
+    const l = latest.get(`${creature} ${m.id}`)
+    // the next call has the last answer in it, and what a tool said
+    const input = l ? Math.ceil(bytesOnly.has(m.id) ? l.bytes : l.prompt * 1.05) + l.output + 4000 : 0
+    const next = l ? Math.max(most(l.price, input, CAP), most(l.price, input, FLOOR) + 3 * l.cost) : opening
+    const share = Math.min(ratio(all.day, a.total.day), ratio(all.week, a.total.week), ratio(room.day, a.share?.day), ratio(room.week, a.share?.week))
+    return { share: Math.max(0, Math.min(1, share)), opens: opens && !trouble, ending: least < next, more, say, spent: since === null ? 0 : usd(spend.spentSince(creature, since)) }
+  }
+
+  /** What was spent with each model with money, in dollars. */
+  const spent = () => Object.fromEntries(readModels(o.dir).filter((m) => m.money).map((m) => {
+    const a = limits(m, null)
+    const { day, week, broken } = spend.totals(m.id)
+    return [m.id, {
+      day: usd(day), week: usd(week), held: { day: usd(a.held.day), week: usd(a.held.week) }, open: usd(spend.room(a).open), broken: usd(broken),
+      creatures: Object.fromEntries(spend.creatures(m.id).map((n) => { const s = spend.totals(m.id, n); return [n, { day: usd(s.day), week: usd(s.week) }] })),
+    }]
+  }))
+
+  return { right, askTime, compare, take, settled, left, spent, close: () => { closed = true } }
+}
