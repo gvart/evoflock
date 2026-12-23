@@ -60,6 +60,7 @@ export async function showCanvas() {
 function draw() {
   const v = chosen()
   $('cv-empty').hidden = Boolean(v)
+  $('cv-empty').textContent = data.none ? 'There is no page here that can be shown.' : "It hasn't put anything here yet."
   $('cv-body').hidden = !v
   if (!v) return
   const newest = v === data.versions[0]
@@ -68,9 +69,9 @@ function draw() {
   $('cv-img').hidden = !v.picture
   if (v.picture) $('cv-img').src = pictureUrl(v)
   $('cv-nopic').hidden = Boolean(v.picture)
-  $('cv-nopic').textContent = v.picture === false ? 'There is no picture of this one: the page is empty, or it did not come to an end.'
+  $('cv-nopic').textContent = v.picture === false ? 'No picture could be made of this one.'
     : data.noBrowser ? 'There is no picture: the computer it lives on has no browser to make one with.'
-      : newest ? 'Its picture is not made yet.' : 'No picture was made of this one.'
+      : newest && !data.ended ? 'Its picture is not made yet.' : 'No picture was made of this one.'
   $('cv-left').hidden = !v.left
   $('cv-left').textContent = v.left ? `Left out here, too large or with a name that is never shown: ${v.left.join(', ')}` : ''
   $('cv-earlier').hidden = data.versions.length < 2
@@ -110,7 +111,6 @@ async function start() {
 export function stopCanvas() {
   run++
   if (!$('cv-frame').firstChild) return
-  if (document.fullscreenElement) document.exitFullscreen()
   $('cv-frame').replaceChildren()
   $('cv-live').hidden = true
   $('cv-still').hidden = false
@@ -126,12 +126,6 @@ export function renderCanvasNow(n) {
 
 export function initCanvas() {
   $('cv-run').addEventListener('click', start)
-  $('cv-stop').addEventListener('click', async () => {
-    if (document.fullscreenElement) await document.exitFullscreen().catch(() => {}) // leaving it takes the focus away
-    stopCanvas()
-    $('cv-run').focus()
-  })
-  $('cv-full').addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else $('cv-live').requestFullscreen().catch(() => {}) })
-  document.addEventListener('fullscreenchange', () => { $('cv-full').textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen' })
+  $('cv-stop').addEventListener('click', () => { stopCanvas(); $('cv-run').focus() })
   addEventListener('pagehide', stopCanvas)
 }

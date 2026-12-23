@@ -26,13 +26,14 @@ export async function canvasWorld(o: Parameters<typeof makeWorld>[0] = {}) {
 
 /** Stands in front of the observatory under the same address. `open`: a canvas, and the page around it, come without the headers that close it in,
  *  to see that an attack does get out there. `also` answers what the observatory has nothing for. */
-export async function inFront(base: string, o: { open: boolean; also?: (req: IncomingMessage, res: ServerResponse) => boolean }) {
+export async function inFront(base: string, o: { open: boolean; /** the browser knows no list of allowed connections */ unknown?: boolean; also?: (req: IncomingMessage, res: ServerResponse) => boolean }) {
   const s = createServer((q, r) => {
     if (o.also?.(q, r)) return
     const u = new URL(base)
     const p = request({ host: u.hostname, port: u.port, path: q.url, method: q.method, headers: q.headers }, (a) => {
       const h = { ...a.headers }
       if (o.open && !q.url!.startsWith('/canvas/probe/')) for (const n of ['content-security-policy', 'connection-allowlist', 'x-dns-prefetch-control']) delete h[n]
+      if (o.unknown) delete h['connection-allowlist']
       r.writeHead(a.statusCode!, h); a.pipe(r)
     })
     p.on('error', () => r.destroy()); q.pipe(p)

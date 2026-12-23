@@ -1,7 +1,7 @@
 import { test, expect, chromium, type Page } from '@playwright/test'
 import { spawn } from 'node:child_process'
 import { createSocket } from 'node:dgram'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -42,7 +42,7 @@ test('Canvas: empty, then its picture large, earlier ones below, live only after
     await expect(page.locator('#cv-body')).toBeHidden()
     await shot(page, 'empty')
 
-    const small = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    const small = await browser.newPage({ viewport: { width: 1280, height: 1000 } })
     const [a, b] = [files('#2d4a3e', 'A small garden'), files('#3b2d55', 'Night, with bars')]
     const first = await s.put(a, await picture(small, a))
     await s.put({ 'index.html': '' }, false)
@@ -66,9 +66,6 @@ test('Canvas: empty, then its picture large, earlier ones below, live only after
     await expect(page.locator('#cv-stop')).toBeFocused()
     expect(await page.locator('#cv-frame iframe').evaluate((f) => [f.getAttribute('sandbox'), f.getAttribute('allow'), f.getAttribute('referrerpolicy')])).toEqual(['allow-scripts', '', 'no-referrer'])
     await shot(page, 'live')
-    await page.click('#cv-full')
-    await expect(page.locator('#cv-full')).toHaveText('Leave full screen')
-    expect(await page.evaluate(() => document.fullscreenElement?.id)).toBe('cv-live')
     await page.click('#cv-stop')
     await expect(page.locator('iframe')).toHaveCount(0)
     await expect(page.locator('#cv-run')).toBeFocused()
@@ -91,7 +88,7 @@ test('Canvas: empty, then its picture large, earlier ones below, live only after
     await expect(live.locator('h1')).toHaveText('A small garden')
     await page.locator('#cv-row button').nth(1).click()
     await expect(page.locator('iframe')).toHaveCount(0)
-    await expect(page.locator('#cv-nopic')).toContainText('There is no picture of this one')
+    await expect(page.locator('#cv-nopic')).toHaveText('No picture could be made of this one.')
     await shot(page, 'no-picture')
 
     await page.click('#rail a[data-place="now"]')
@@ -120,12 +117,14 @@ test('a browser that would not close it in shows only the picture; a machine wit
     await s.put({ 'index.html': '<h1>hi</h1>' })
     s.set((i) => { i.noBrowser = true })
     // the list of allowed connections is not known to it: its picture loads
-    await page.route('**/canvas/probe/on', async (r) => { const a = await r.fetch(); const h = a.headers(); delete h['connection-allowlist']; await r.fulfill({ response: a, headers: h }) })
-    await login(page, s.w.base, '#/canvas')
+    const f = await inFront(s.w.base, { open: false, unknown: true })
+    await login(page, `http://127.0.0.1:${f.port}`, '#/canvas')
+    await expect(page.locator('#cv-no')).toBeVisible()
     await expect(page.locator('#cv-no')).toHaveText("This browser can't close the page in, so it only shows the picture.")
     await expect(page.locator('#cv-run')).toBeHidden()
     await expect(page.locator('#cv-nopic')).toContainText('has no browser')
     await shot(page, 'cannot-close-in')
+    f.close()
     // one that is too old is not even asked
     const old = await browser.newPage({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36' })
     let asked = 0
@@ -134,6 +133,25 @@ test('a browser that would not close it in shows only the picture; a machine wit
     await expect(old.locator('#cv-no')).toBeVisible()
     expect(asked).toBe(0)
     await old.close()
+  } finally { await s.w.close() }
+})
+
+test('something that is no page is not "nothing yet", a page taken away is not on Now, and of an ended life no picture is promised', async ({ page }) => {
+  const s = await canvasWorld()
+  try {
+    await s.put({ 'index.html': '<h1>hi</h1>' })
+    await login(page, s.w.base, '#/canvas')
+    await expect(page.locator('#cv-nopic')).toHaveText('Its picture is not made yet.')
+    const lives = join(s.k, 'lives.json'), dest = join(s.k, 'ended')
+    const [life] = JSON.parse(readFileSync(lives, 'utf8'))
+    mkdirSync(dest); cpSync(join(s.k, 'canvas'), join(dest, 'canvas-copies'), { recursive: true })
+    writeFileSync(lives, JSON.stringify([{ ...life, diedAt: life.bornAt + 1, archivePath: dest }]))
+    await page.reload()
+    await expect(page.locator('#cv-nopic')).toHaveText('No picture was made of this one.')
+    writeFileSync(lives, JSON.stringify([life]))
+    s.set((i) => { i.versions = []; i.none = true })
+    await page.reload()
+    await expect(page.locator('#cv-empty')).toHaveText('There is no page here that can be shown.')
   } finally { await s.w.close() }
 })
 
