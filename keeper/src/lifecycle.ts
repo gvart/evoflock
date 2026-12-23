@@ -158,7 +158,8 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     await ops.freshEngine(join(e.creatureHome, 'engine'))
     ops.forgetJournal()
 
-    e.mind?.born(n)
+    if (n.model === undefined) loseMind(e)
+    else e.mind?.born(n)
     const lives = readLives(e.keeperData)
     const note = n.lastNoteFrom !== undefined ? lives.find((l) => l.lifeId === n.lastNoteFrom)?.lastWords ?? null : null
     const bornAt = e.clock()

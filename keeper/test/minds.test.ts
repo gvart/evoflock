@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { checkMind } from '../../engine/src/mind.ts'
 import { mindWorld, LOGIN } from './fixtures/minds.ts'
@@ -220,6 +220,52 @@ test('a birth with a model that cannot be given leaves no creature; one without 
   await helper.lastBirth
   assert.match(w.envOf(2), /^BOARD_URL=.*\nBOARD_TOKEN=[0-9a-f]{64}\n$/)
   assert.deepEqual([w.mindOf(2), givenTo(w.models, 2)], [null, null])
+})
+
+test('a creature in a container is given a model later: the address on its own network, and one new container with it', async () => {
+  const w = mindWorld()
+  const m = await w.add()
+  await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with', model: 'claude', limit: { kind: 'usage' } })
+  await helper.lastBirth
+  assert.equal(givenTo(w.models, 2), null)
+  const made = () => w.calls.filter((c) => c.args[0] === 'run' && c.args.includes('-d')).length
+  assert.equal(made(), 1)
+  for (const minutes of [60, 90]) assert.deepEqual(await w.s.handle({ do: 'creature-model', creature: 2, model: m.id, limit: time(minutes) }), { ok: true })
+  assert.match(w.envOf(2), /^MIND_URL=http:\/\/10\.90\.2\.1:8091\/v1$/m)
+  assert.deepEqual([made(), w.state.running.has('creature-2'), w.mindOf(2).limit], [2, true, time(90)])
+})
+
+test('a models folder that cannot be read does not stop a birth without a model', async () => {
+  const w = mindWorld()
+  mkdirSync(w.models)
+  writeFileSync(join(w.models, 'minds.json'), '[')
+  const said: string[] = []
+  const orig = console.error
+  console.error = (...a: unknown[]) => { said.push(a.map(String).join(' ')) }
+  try {
+    await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with' })
+    await helper.lastBirth
+    assert.ok(w.state.running.has('creature-2'))
+    assert.equal(said.length, 1)
+  } finally { console.error = orig }
+})
+
+test('a waiting creature whose mind.json cannot be written is logged once, not at every try', async () => {
+  const w = mindWorld()
+  const m = await w.add()
+  const end = w.wake()
+  await w.s.handle({ do: 'creature-model', model: m.id, limit: time() })
+  end()
+  const control = join(w.e.dataDir, 'control')
+  renameSync(control, `${control}-real`); symlinkSync(`${control}-real`, control)
+  const said: string[] = []
+  const orig = console.error
+  console.error = (...a: unknown[]) => { said.push(a.map(String).join(' ')) }
+  try { w.s.settleMinds(); w.s.settleMinds() } finally { console.error = orig }
+  assert.equal(said.length, 1)
+  rmSync(control); renameSync(`${control}-real`, control)
+  w.s.settleMinds()
+  assert.equal(w.mindOf(1).model, 'qwen3:8b')
 })
 
 test('a birth whose model was removed meanwhile fails, and holds on to nothing', async () => {

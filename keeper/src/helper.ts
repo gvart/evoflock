@@ -288,7 +288,7 @@ function lifeEnv(env: HelperEnv, owner: Owner): LifeEnv {
   const mind = mindHost(env, owner)
   return {
     dataDir: env.dataDir, backupDir: env.backupDir, creatureHome: env.creatureHome, clock: env.clock, owner, ...env.life,
-    ...(mind ? { mind: { born: (n) => { forget(mind); if (n.model !== undefined && n.model !== CLAUDE) give(mind, n.model, n.limit) }, died: () => forget(mind) } } : {}),
+    ...(mind ? { mind: { born: (n) => { forget(mind); give(mind, n.model, n.limit) }, died: () => forget(mind) } } : {}),
   }
 }
 
@@ -325,6 +325,8 @@ export function handle(cmd: unknown, env: HelperEnv): Result {
         if (n.model !== undefined) {
           if (!env.mind) throw new Invalid('no model can be given here')
           checkGive(env.mind.dir, n.model, n.limit)
+          // a birth is on Claude anyway
+          if (n.model === CLAUDE) delete n.model
         }
         const lifeId = startBirth(le, n)
         // a birth clones and installs the engine: longer than a command may wait, so it runs on its own

@@ -31,6 +31,7 @@ export type StewardOptions = {
 
 export function makeSteward(o: StewardOptions) {
   const claudes = new Map<number, ClaudeConnect>()
+  const troubles = new Map<number, string>()
   function envFor(id: number): HelperEnv | null {
     if (id === 1) return o.one
     const e = readRegistry(o.roots.keeperData).find((c) => c.id === id)
@@ -139,7 +140,13 @@ export function makeSteward(o: StewardOptions) {
           const lives = inhabited(m.env)
           if (start && !lives) forget(m.mind)
           else if (lives && (start || waits(m.mind))) deliver(m.mind)
-        } catch (err) { console.error(`model of creature ${id}:`, err instanceof Error ? err.message : err) }
+          troubles.delete(id)
+        } catch (err) {
+          // tried again every few seconds: the same trouble is said once
+          const why = (err as Error).message
+          if (troubles.get(id) !== why) console.error(`model of creature ${id}:`, why)
+          troubles.set(id, why)
+        }
       }
     },
     /** At the helper's start: a container creature's birth that was running is over, as creature 1's is. */
