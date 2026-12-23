@@ -11,7 +11,8 @@ import { gitAs } from '../src/creature-fs.ts'
 const owner = { uid: process.getuid!(), gid: process.getgid!() }
 const guardGit = gitAs(owner)
 
-const git = (args: string[]): string => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+// without the settings of whoever runs the tests: a git tool of theirs can answer each commit by running hooks here
+const git = (args: string[]): string => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PATH: '/usr/bin:/bin', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } })
 
 function setup() {
   const root = mkdtempSync(join(tmpdir(), 'guard-'))
