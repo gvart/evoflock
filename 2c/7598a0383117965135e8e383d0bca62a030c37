@@ -1,0 +1,43 @@
+keeper/public/app.css
+  s_4b96431d52a7fa::t_3b29ab4ca911cf 1608-1624
+keeper/public/app.js
+  s_4b96431d52a7fa::t_a00d1b23c8b495 16,42,61,64,66,95-96,99,109,125,164,442,710
+keeper/public/canvas.js
+  s_4b96431d52a7fa::t_c78060f5e507c8 1-131
+keeper/public/index.html
+  s_4b96431d52a7fa::t_189b5d596199d3 43,160-164,374-395,633
+keeper/public/util.js
+  s_4b96431d52a7fa::t_3b622bc4eca8e9 20
+keeper/src/canvas-serve.ts
+  s_4b96431d52a7fa::t_0058ea2f987030 1-105
+keeper/src/canvas.ts
+  s_4b96431d52a7fa::t_2cb813a4c6dc74 1-272
+keeper/src/home-files.ts
+  s_4b96431d52a7fa::t_2128d2aa78c8ce 1,56-58,84,89,93,97-117,145-164,166,169-172,175-191,193-194
+keeper/src/lifecycle.ts
+  s_4b96431d52a7fa::t_2cb1f481aaa1ff 9,164,252-253,270-271
+keeper/src/main-helper.ts
+  s_4b96431d52a7fa::t_b3623592d9e6da 20,237-243
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_9e234a79cd0caf 32,35-37,187,747,1357-1359,1407-1416,1747-1774,1788,1794,1906-1927,1942-1945
+keeper/test/canvas.test.ts
+  s_4b96431d52a7fa::t_2af06ee2226db6 1-348
+keeper/test/fixtures/agents.ts
+  s_4b96431d52a7fa::t_33aa780835e390 26-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "2c7598a0383117965135e8e383d0bca62a030c37",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
