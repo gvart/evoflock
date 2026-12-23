@@ -151,8 +151,8 @@ function dropAccounts(e: LifeEnv, own: boolean): void {
   if (!existsSync(acc)) return
   const central = e.central?.() ?? (() => false)
   let raw = ''
-  // too big to be a list that was given; anything else that is wrong with it is an error
-  try { raw = readAs(e.owner, e.creatureHome, acc) } catch (err) { if (!/is over 1 MB/.test((err as Error).message)) throw err }
+  // as root, whatever it did to the file's mode. Too big is no list that was given; a link is an error
+  try { raw = readPlain(acc) } catch (err) { if (!/over 1 MB/.test((err as Error).message)) throw err }
   const list = parseAccounts(raw)
   const kept = list.filter((a) => (a.by === 'self' ? !own : !central(a)))
   // at a birth it is written in any case: what is no list there must not stay

@@ -44,7 +44,6 @@ for (const [size, viewport] of [['1440', { width: 1440, height: 900 }], ['390', 
         await expect(page.locator('#sa-empty')).toBeVisible()
         await expect(page.locator('#sa-own li')).toHaveText(['Forum moss · made by Moss'])
         await fits(page)
-        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/empty-${size}.png`, fullPage: true })
 
         await button(page, 'Add an account').click()
         await expect(page.locator('#sa-new select').locator('option')).toHaveText(['Mail', 'Reddit', 'YouTube', 'Instagram', 'Mastodon', 'GitHub', 'Other'])
@@ -63,7 +62,6 @@ for (const [size, viewport] of [['1440', { width: 1440, height: 900 }], ['390', 
         await expect(label(page, 'Secret')).toHaveAttribute('type', 'password')
         await label(page, 'Note').fill('<b>IMAP</b> imap.example.org')
         await fits(page)
-        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/form-${size}.png`, fullPage: true })
         await button(page, 'Save').click()
 
         // nobody has it by itself
@@ -81,7 +79,6 @@ for (const [size, viewport] of [['1440', { width: 1440, height: 900 }], ['390', 
         await expect(box(page, 'Wren', mail)).not.toBeChecked()
         expect(w.read(2)[1]).toEqual({ service: 'Mail', username: 'robin@example.org', secret: SECRET, note: '<b>IMAP</b> imap.example.org', by: 'maker' })
         await fits(page)
-        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/list-${size}.png`, fullPage: true })
 
         // an empty secret keeps the old one
         await button(page, `Edit ${mail}`).click()
