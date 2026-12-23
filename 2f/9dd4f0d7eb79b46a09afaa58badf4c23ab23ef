@@ -1,0 +1,35 @@
+keeper/public/app.css
+  s_4b96431d52a7fa::t_5580534b266280 232-235,293,754-756
+  h_96aeeffd841ada 1440-1441
+keeper/public/app.js
+  s_4b96431d52a7fa::t_a11d6426e1dccb 461,469-479
+keeper/public/index.html
+  s_4b96431d52a7fa::t_88e1ad4063ae75 119
+keeper/test/society.spec.ts
+  s_4b96431d52a7fa::t_0bfd0f7155854f 6,170-212
+keeper/src/web.ts
+  h_96aeeffd841ada 247
+keeper/test/web.test.ts
+  h_96aeeffd841ada 1199-1203
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "2f9dd4f0d7eb79b46a09afaa58badf4c23ab23ef",
+  "prompts": {},
+  "humans": {
+    "h_96aeeffd841ada": {
+      "author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  },
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "unknown"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}

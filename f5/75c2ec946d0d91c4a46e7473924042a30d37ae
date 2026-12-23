@@ -1,0 +1,42 @@
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_f8476e173e1446 225-239,248,250-253,266-267
+  s_4b96431d52a7fa::t_c259b3d72ef46b 6-7,90,132,188-191,208-213,351,362,416,418-419,425-426,461,1311-1319,1606-1628,1637,1643-1644,1714-1717,1878-1880
+keeper/test/web.test.ts
+  s_4b96431d52a7fa::t_b27aaaa71e85a8 1157-1198,1204-1206
+  s_4b96431d52a7fa::t_f98ab020d6344f 1207-1221
+keeper/public/talk.js
+  s_4b96431d52a7fa::t_1d7a504775d261 21-23,25,31-32
+keeper/public/unread.js
+  s_4b96431d52a7fa::t_a2607e71c956d4 1-4,24,29-31
+keeper/test/board-v2.spec.ts
+  s_4b96431d52a7fa::t_dfe66d9997ad96 3-5,7-8,16,118-121,128,137-163,165-174
+  s_4b96431d52a7fa::t_da414b6be7cb59 164
+keeper/public/app.js
+  s_4b96431d52a7fa::t_ac28323b1d2659 107-109,130,182-188,205,598
+keeper/src/main-web.ts
+  s_4b96431d52a7fa::t_775be34376c9c6 38
+keeper/src/saidvsdid.ts
+  s_4b96431d52a7fa::t_e0f3350ca8be78 619-632,634-635,637-643,645,690-693
+keeper/test/observatory.spec.ts
+  s_4b96431d52a7fa::t_e6bb683e70845e 980-997
+keeper/test/saidvsdid.test.ts
+  s_4b96431d52a7fa::t_7c2134c074cf3e 1127-1136
+keeper/test/web-projects.test.ts
+  s_4b96431d52a7fa::t_ee05c9ffd17c0e 51-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f575c2ec946d0d91c4a46e7473924042a30d37ae",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
