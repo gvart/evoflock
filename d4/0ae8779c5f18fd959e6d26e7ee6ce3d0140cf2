@@ -1,0 +1,35 @@
+compose.yaml
+  s_4b96431d52a7fa::t_d852d2e5da547b 37
+keeper/src/till.ts
+  s_4b96431d52a7fa::t_0c09d2638d19f8 19,23-24,30,34-46,51,56,66-68,72,74,76,78-79,116,119,121,137,156-158,165,167,169-171,174,177-178,197,223-243,256
+keeper/test/install-modes.test.ts
+  s_cc4a51c3d09c11::t_9be322ea5b6301 73
+keeper/test/relay-money.test.ts
+  s_4b96431d52a7fa::t_640a76fd7c8eb3 7,194-231,337-357,445-446,582-626,678-712
+keeper/test/relay.test.ts
+  s_4b96431d52a7fa::t_f4f580137a4d5b 189,192,194
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "d40ae8779c5f18fd959e6d26e7ee6ce3d0140cf2",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    },
+    "s_cc4a51c3d09c11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6c03260b-13bd-45e9-81b1-867b52338984",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
