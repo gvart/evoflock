@@ -50,6 +50,18 @@ Not goals: suggesting topics, rewarding use, a face on the screen (it stays as i
 - The folder is served only after login, by the code that already serves project files: no links out of the folder, size limits.
 - A page that needs the network shows without it. The creature is not told about these limits as limits of being looked at; `look_at_canvas` uses the same rules, so what it sees is what is shown: "The canvas has no network."
 
+## 2b. The canvas after the browser test (2026-12-23; overrides section 2 where they differ)
+
+About 100 ways out were tried in Chromium, Chrome, Firefox and WebKit. With a Content-Security-Policy alone, WebRTC, preconnect and dns-prefetch get out everywhere. With the header `Connection-Allowlist` as well, nothing got out in Chromium and Chrome 158. Firefox and WebKit do not know it. A live page can also freeze the page around it.
+
+**Decided:**
+- **A still picture is what everyone sees first.** It is made on the computer the creature lives on, in a process without a network, with a time and memory limit. On the Pi it takes under a second (Chromium 147, `PrivateNetwork=yes`).
+- **"Run it live" is a click,** and only offered where a probe shows that `Connection-Allowlist` works and the browser is Chromium 152 or later. Elsewhere: "This browser can't close the page in, so it only shows the picture." No "run it anyway": a page that reaches out would tell the creature that someone looked.
+- **The canvas is shown from the copy,** never from the creature's folder: reading there would change what it can find out.
+- **No tool to look at it.** `look_at_canvas` is dropped: a creature with a browser can take a picture itself, and one more tool would be a hint.
+- **What it is told, once** (at birth, or in the first wake after an update): "You have a canvas: ~/canvas/index.html, a page of your own made of HTML, CSS and JavaScript, with anything beside it. It has no network. It is yours; use it or leave it." The empty folder is made then.
+- Without Chromium on the computer there is no picture: the page says so, and live still works where the browser allows it.
+
 ## Shared rules
 - Nothing a creature can read contains: owner, keeper, observ, monitor, watch, recorder, sensor, mirror, seen.
 - An engine without these tools goes on working; a board service without own boards answers as today, and the engine then leaves the tools out.
