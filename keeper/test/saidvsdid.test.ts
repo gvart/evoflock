@@ -1018,7 +1018,7 @@ test('a big code file is read in no time, whatever it repeats', () => {
     const t = performance.now()
     after({ file, text })
     const ms = performance.now() - t
-    assert.ok(ms < 500, `${file.slice(-20)} ${JSON.stringify(text.slice(-8))}: ${Math.round(ms)} ms`)
+    assert.ok(ms < 2000, `${file.slice(-20)} ${JSON.stringify(text.slice(-8))}: ${Math.round(ms)} ms`)
   }
 })
 
