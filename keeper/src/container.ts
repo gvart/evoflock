@@ -5,6 +5,7 @@ import { pathsOf, readRegistry, updateEntry, type CreatureEntry, type CreaturePa
 import type { LifeOps } from './lifecycle.ts'
 import { boardEnv, ensureToken } from './board-tokens.ts'
 import { note } from './note.ts'
+import { PI_BIN } from './minds.ts'
 
 /** The container runtime's command line: podman on the host, docker in the Mac's integration test. Both take the same verbs. */
 export type Runner = {
@@ -188,6 +189,14 @@ export function containerHost(o: ContainerHostOptions) {
     network: (id: number) => ensureNetwork(pathsOf(o.roots, id)),
     service: (id: number, action: 'stop' | 'start') => (action === 'stop' ? stop(id) : start(id)),
     isEnabled: (id: number) => entry(id).enabled,
+    /** Whether the image has the program for a model that is not Claude. Each start makes the container anew from it, so
+     *  one made from an older image gets it at the restart it needs anyway. */
+    ready: (): boolean => {
+      try { o.runner.run(['run', '--rm', ...BARE, '--network', 'none', o.image, 'test', '-x', PI_BIN], { timeout: 30_000 }); return true } catch (err) {
+        // 1 is the answer of test; anything else is no answer, and nothing against it
+        return (err as { status?: number }).status !== 1
+      }
+    },
     /** the container's init process on the host, when it runs */
     pidOf: (id: number) => { const s = state(pathsOf(o.roots, id).name); return s?.running ? s.pid : null },
     /** Every enabled creature that is not running and not held is guarded and started again, as systemd does for creature 1. */

@@ -20,9 +20,16 @@ export const isModelId = (v: unknown): v is string => typeof v === 'string' && v
 const DAY_MIN = 24 * 60
 // --- end of copy ---
 const MIN_WINDOW = 16_000
+const GOOD_WINDOW = 64_000
+
+/** The program a creature thinks with when it is not Claude, at the same place on a host and in both images. */
+export const PI_BIN = '/opt/pi/node_modules/.bin/pi'
+export const NO_PROGRAM = 'this machine lacks the program that a creature needs to think with this model; update it again while it is online'
 
 /** Where a creature's model is kept, and how it reaches it. */
 export type MindLink = { dir: string; creature: number; url: string; readEnv(): string; writeEnv(content: string): void
+  /** whether PI_BIN is there, where it lives */
+  ready(): boolean
   /** what sleeps() last found, for this one command */
   asleep?: boolean }
 export type MindHost = MindLink & {
@@ -55,12 +62,13 @@ export function readSecret(path: string): string {
   }
 }
 
-const others = (env: string) => env.split('\n').filter((l) => l.trim() && !/^MIND_(URL|TOKEN)=/.test(l))
-/** An env file with the address of its model and its token. Unchanged when it has them; first, as the board's lines go last. */
+const MINE = /^(MIND_(URL|TOKEN)|PI_BIN)=/
+const others = (env: string) => env.split('\n').filter((l) => l.trim() && !MINE.test(l))
+/** An env file with the address of its model, its token and the program for it. Unchanged when it has them; first, as the board's lines go last. */
 export function mindEnv(env: string, url: string, token: string): string {
-  const mine = [`MIND_URL=${url}`, `MIND_TOKEN=${token}`]
-  const has = env.split('\n').filter((l) => /^MIND_(URL|TOKEN)=/.test(l))
-  return has.length === 2 && mine.every((l) => has.includes(l)) ? env : [...mine, ...others(env)].join('\n') + '\n'
+  const mine = [`MIND_URL=${url}`, `MIND_TOKEN=${token}`, `PI_BIN=${PI_BIN}`]
+  const has = env.split('\n').filter((l) => MINE.test(l))
+  return has.length === mine.length && mine.every((l) => has.includes(l)) ? env : [...mine, ...others(env)].join('\n') + '\n'
 }
 const hasMind = (env: string) => /^MIND_(URL|TOKEN)=/m.test(env)
 const hasToken = (h: MindLink) => { const g = givenTo(h.dir, h.creature); return g !== null && mindEnv(h.readEnv(), h.url, g.token) === h.readEnv() }
@@ -68,8 +76,9 @@ const hasToken = (h: MindLink) => { const g = givenTo(h.dir, h.creature); return
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isWhole = (v: unknown, hi: number): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 1 && v <= hi
 
-/** The model and limit a creature may be given, or the reason why not. Nothing is written. */
-export function checkGive(dir: string, model: unknown, limit: unknown): { model: string; limit: Limit } {
+/** The model and limit a creature may be given, or the reason why not. Nothing is written. `ready`: whether the program for
+ *  it is there; left out where that is asked right after. */
+export function checkGive(dir: string, model: unknown, limit: unknown, ready = () => true): { model: string; limit: Limit } {
   if (typeof model !== 'string') throw new Refused(400, 'model must be the id of a model')
   const l = isObj(limit) ? limit : {}
   if (model === CLAUDE) {
@@ -83,6 +92,7 @@ export function checkGive(dir: string, model: unknown, limit: unknown): { model:
   if (m.test && !m.test.answered) throw new Refused(409, `this model failed its test: it did not answer${m.test.error ? `: ${m.test.error}` : ''}`)
   if (m.test && !m.test.tools) throw new Refused(409, 'this model failed its test: it cannot use tools, so a creature could not remember or act with it')
   if (m.contextWindow !== null && m.contextWindow < MIN_WINDOW) throw new Refused(409, 'this model holds too little text at once: a creature needs at least 16,000 tokens')
+  if (!ready()) throw new Refused(409, NO_PROGRAM)
   return { model, limit: { kind: 'time', minutesPerDay: l.minutesPerDay } }
 }
 
@@ -176,7 +186,7 @@ export function forget(h: MindLink): void {
 }
 
 export function give(h: MindHost, model: unknown, limit: unknown): void {
-  const want = checkGive(h.dir, model, limit)
+  const want = checkGive(h.dir, model, limit, h.ready)
   const had = givenTo(h.dir, h.creature)
   if (want.model === CLAUDE) {
     if (!envSecret(h.readEnv())) throw new Refused(409, 'Claude is not connected for this creature; connect it first')
@@ -252,8 +262,8 @@ export function addModel(dir: string, v: unknown): ModelEntry {
   return m
 }
 
-function known(dir: string, id: unknown): ModelEntry {
-  if (id === CLAUDE) throw new Refused(400, 'Claude cannot be changed here: it is connected for each creature')
+export function known(dir: string, id: unknown, done = 'changed'): ModelEntry {
+  if (id === CLAUDE) throw new Refused(400, `Claude cannot be ${done} here: it is connected for each creature`)
   const m = readModels(dir).find((x) => x.id === id)
   if (!m) throw new Refused(404, 'no such model')
   return m
@@ -275,6 +285,9 @@ export function changeModel(dir: string, id: unknown, v: unknown): { model: Mode
   if (moved && !('key' in set) && (oldKey !== null || old.keyEnd !== null)) throw new Refused(400, 'the saved key belongs to the old address: enter the key again, or leave it empty to remove it')
   // the window was the other model's
   if (m.modelId !== old.modelId && !('contextWindow' in e)) m.contextWindow = null
+  // and one that a test found belongs to that server; another one that is entered stays
+  if (moved && old.measured && !('contextWindow' in e)) m.contextWindow = null
+  if (m.contextWindow !== old.contextWindow) delete m.measured
   if (moved || m.modelId !== old.modelId || key !== oldKey || rebound) m.test = null
   saveModel(dir, m)
   // Between the two writes the old key is there beside the new address. The relay sends a key only to the address it was
@@ -285,6 +298,10 @@ export function changeModel(dir: string, id: unknown, v: unknown): { model: Mode
   }
   return { model: m, told: Object.keys(set).some((k) => k !== 'name' && k !== 'key') }
 }
+
+/** What is worth knowing about its window before a creature gets it. */
+export const windowWarning = (m: ModelEntry): string | null => (m.contextWindow !== null && m.contextWindow < GOOD_WINDOW
+  ? `it holds ${m.contextWindow.toLocaleString('en-US')} tokens at once; with less than 64,000 a creature may lose the thread in a long wake` : null)
 
 export function deleteModel(dir: string, id: unknown): void {
   const m = known(dir, id)

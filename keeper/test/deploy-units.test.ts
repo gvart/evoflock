@@ -1,7 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { PI_BIN } from '../src/minds.ts'
 
 const deploy = join(import.meta.dirname, '..', '..', 'deploy')
 test('every unit a deploy script installs is in the repo', () => {
@@ -53,4 +56,69 @@ test('an update starts the relay in every mode, and so does the observatory in a
   assert.match(entry, /^setpriv --regid=keeper --keep-groups node .*main-helper\.ts &$/m)
   assert.match(entry, /^find "\$KEEPER_DATA" .*-user root -group root -exec chgrp -h keeper \{\} \+$/m)
   assert.match(text('container', 'Observatory.Containerfile'), /useradd .*keeper-relay/)
+})
+
+test('the program for other models: one version, in one place, without running package scripts, on the host and in both images', () => {
+  const files = { host: text('upgrade-host.sh'), creature: text('container', 'Containerfile'), all: text('container', 'Observatory.Containerfile') }
+  for (const [name, s] of Object.entries(files)) {
+    const line = s.split('\n').find((l) => l.includes('@earendil-works/pi-coding-agent@'))
+    assert.ok(line, name)
+    assert.match(line, /@earendil-works\/pi-coding-agent@1\.11\.0(?=[\s"]|$)/, name)
+    assert.match(line, /npm install .*--ignore-scripts/, name)
+    assert.match(line, name === 'host' ? /--prefix "\$new"/ : /--prefix \/opt\/pi /, name)
+    assert.match(s, /chmod -R a\+rX/, name)
+  }
+  assert.equal(PI_BIN, '/opt/pi/node_modules/.bin/pi')
+  assert.doesNotMatch(text('systemd', 'creature.service'), /PI_BIN/, 'only a creature with such a model has it, in its env file')
+})
+
+test('the test of a model has an account of its own, in no other group', () => {
+  assert.match(text('upgrade-host.sh'), /useradd --system --user-group --no-create-home --home-dir \/nonexistent --shell \/usr\/sbin\/nologin keeper-probe$/m)
+  assert.match(text('container', 'Observatory.Containerfile'), /useradd --system --user-group --home-dir \/nonexistent --shell \/usr\/sbin\/nologin keeper-probe /)
+  for (const f of ['install.sh', 'upgrade-host.sh']) assert.doesNotMatch(text(f), /(--groups|-G|usermod).*keeper-probe/)
+})
+
+/** Runs one section of upgrade-host.sh with its paths under `root` and stand-ins for the commands it calls. */
+function section(name: string, stubs: Record<string, string>, root = mkdtempSync(join(tmpdir(), 'host-'))) {
+  const bin = join(root, 'bin')
+  mkdirSync(bin, { recursive: true }); mkdirSync(join(root, 'opt'), { recursive: true })
+  for (const [cmd, body] of Object.entries({ timeout: 'shift; exec "$@"', ...stubs })) writeFileSync(join(bin, cmd), `#!/bin/bash\n${body}\n`, { mode: 0o755 })
+  const body = text('upgrade-host.sh').split(`say "${name}"\n`)[1]!.split('\nsay "')[0]!.replaceAll('/opt/pi', join(root, 'opt', 'pi'))
+  const r = spawnSync('bash', ['-c', `set -euo pipefail\nstage=${join(deploy, '..')}\nmissing=()\n${body}\necho "missing: \${missing[*]-}"`], { encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}`, ROOT: root } })
+  return { root, ...r }
+}
+
+test('a failed download of the program is said and does not stop the upgrade; it is tried again, and not when it is there', () => {
+  const name = 'program for other models'
+  const bad = section(name, { npm: 'mkdir -p "$3/node_modules"; exit 1' })
+  assert.equal(bad.status, 0, bad.stderr)
+  assert.match(bad.stderr, /could not be downloaded/)
+  assert.match(bad.stdout, /missing: .+/)
+  assert.deepEqual(readdirSync(join(bad.root, 'opt')), [], 'no half of it is left')
+  const npm = 'echo "$@" >> "$ROOT/npm.log"; p="$3/node_modules/@earendil-works/pi-coding-agent"; umask 077; mkdir -p "$p" "$3/node_modules/.bin"; echo \'{"version":"1.11.0"}\' > "$p/package.json"; echo > "$3/node_modules/.bin/pi"; chmod 700 "$3/node_modules/.bin/pi"'
+  for (let i = 0; i < 2; i++) {
+    const ok = section(name, { npm }, bad.root)
+    assert.equal(ok.status, 0, ok.stderr)
+    assert.match(ok.stdout, /missing: $/m)
+  }
+  assert.equal(readFileSync(join(bad.root, 'npm.log'), 'utf8').trim().split('\n').length, 1)
+  assert.deepEqual(readdirSync(join(bad.root, 'opt')), ['pi'])
+  for (const p of ['', 'node_modules/.bin/pi']) assert.equal(statSync(join(bad.root, 'opt', 'pi', p)).mode & 0o055, 0o055, 'everyone can read and run it')
+})
+
+test('an image that cannot be built whole: the one that is there stays; without one it is built without the program, and tried again next time', () => {
+  const run = (exists: boolean, builds: string) => {
+    const r = section('creature image', { podman: `echo "$@" >> "$ROOT/podman.log"\ncase "$1 $2" in "image inspect") exit 1;; "image exists") exit ${exists ? 0 : 1};; build*) ${builds};; esac` })
+    return { ...r, log: readFileSync(join(r.root, 'podman.log'), 'utf8').split('\n').filter((l) => l.startsWith('build')) }
+  }
+  const whole = run(false, 'exit 0')
+  assert.deepEqual([whole.status, whole.log.length], [0, 1], whole.stderr)
+  const kept = run(true, 'exit 1')
+  assert.deepEqual([kept.status, kept.log.length], [0, 1], kept.stderr)
+  assert.match(kept.stderr, /stays as it was/)
+  const without = run(false, 'case "$*" in *PI=no*) exit 0;; *) exit 1;; esac')
+  assert.deepEqual([without.status, without.log.length], [0, 2], without.stderr)
+  assert.match(without.log[1]!, /creature\.sum=\S+-without /)
+  assert.match(without.stdout, /missing: .+/)
+  assert.notEqual(run(false, 'exit 1').status, 0, 'no image at all is still an error')
 })

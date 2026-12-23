@@ -1,12 +1,17 @@
-import { test } from 'node:test'
+import { mock, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, type RequestListener } from 'node:http'
-import { writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { makeWorld, PASSWORD } from './fixtures/seed.ts'
 import { mindWorld } from './fixtures/minds.ts'
-import { keyReader, normalUrl, saveModel } from '../src/models.ts'
+import { byToken, keyReader, normalUrl, readModels, saveKey, saveModel } from '../src/models.ts'
+import { startRelay } from '../src/relay.ts'
+import { call as useTool, fakePi, good } from './fixtures/probe.ts'
+import { startFakeOpenai } from '../../engine/test/fixtures/fake-openai.mjs'
 import { look } from '../src/look.ts'
 import type { WebOptions } from '../src/web.ts'
 
@@ -14,8 +19,8 @@ const KEY = 'sk-local-SENTINEL-key-9876'
 const time = { kind: 'time', minutesPerDay: 60 }
 
 /** The web app over the real steward. */
-async function world(over: (dir: string) => Partial<WebOptions> = () => ({})) {
-  const m = mindWorld()
+async function world(over: (dir: string) => Partial<WebOptions> = () => ({}), o: Parameters<typeof mindWorld>[0] = {}) {
+  const m = mindWorld(o)
   const w = await makeWorld({ web: (dir) => ({ keeperData: dir, creatureData: dir, send: (c) => m.s.handle(c), ...over(dir) }) })
   writeFileSync(join(w.dir, 'setup.json'), JSON.stringify({ setupDone: true, passwordChanged: true, choices: {} }))
   const cookie = (await fetch(w.base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
@@ -43,7 +48,7 @@ test('a key is stored in the secret file and never returned; the entry shows its
     const r = await call('POST', '/api/models', { ...local, key: KEY })
     assert.equal(r.status, 200)
     const { id, ...rest } = r.body
-    assert.deepEqual(rest, { name: 'Home server', provider: 'local', modelId: 'qwen3:8b', deepId: null, baseUrl: 'http://host:11434/v1', keyEnd: '9876', contextWindow: null, test: null })
+    assert.deepEqual(rest, { name: 'Home server', provider: 'local', modelId: 'qwen3:8b', deepId: null, baseUrl: 'http://host:11434/v1', keyEnd: '9876', contextWindow: null, warning: null, test: null })
     assert.equal(keyReader(m.models)(id, 'http://host:11434/v1'), KEY)
     const list = await call('GET', '/api/models')
     const change = await call('PATCH', `/api/models/${id}`, { name: 'N', key: KEY + '2' })
@@ -102,7 +107,7 @@ test('a model whose test failed on tools cannot be given: 409 with the reason', 
 test('every new route needs the login and the same-origin check the others have', async () => {
   const { w, m, call, close } = await world()
   try {
-    const routes: [string, string][] = [['POST', '/api/models'], ['PATCH', '/api/models/x'], ['DELETE', '/api/models/x'], ['POST', '/api/models/look'], ['PUT', '/api/creature/model'], ['PUT', '/api/c/1/creature/model']]
+    const routes: [string, string][] = [['POST', '/api/models'], ['PATCH', '/api/models/x'], ['DELETE', '/api/models/x'], ['POST', '/api/models/look'], ['POST', '/api/models/x/test'], ['PUT', '/api/creature/model'], ['PUT', '/api/c/1/creature/model']]
     for (const [method, path] of [['GET', '/api/models'], ...routes]) assert.equal((await call(method!, path!, method === 'GET' ? undefined : {}, { cookie: '' })).status, 401, `${method} ${path}`)
     for (const [method, path] of routes) {
       assert.equal((await call(method, path, {}, { origin: 'http://evil.example' })).status, 403, `${method} ${path}`)
@@ -211,4 +216,139 @@ test('a creature with no Claude and no other model has none', async () => {
     writeFileSync(m.envFile, '')
     assert.deepEqual((await call('GET', '/api/creature/model')).body, { model: null, limit: null, waiting: false, before: null })
   } finally { await close() }
+})
+
+// ---- the test of a model: web, steward, relay and a program that stands in for the real one
+
+const until = async (what: () => boolean) => { for (let i = 0; i < 300 && !what(); i++) await sleep(10); assert.ok(what(), 'waited too long') }
+/** A model server like Ollama: chat by script, and what runs now with its window. */
+async function ollama(t: TestContext, script: Parameters<typeof startFakeOpenai>[0], window: () => number | null) {
+  const chat = await startFakeOpenai(script)
+  const s = await server(async (req, res) => {
+    if (req.url === '/api/ps') return void res.end(JSON.stringify({ models: window() === null ? [] : [{ name: 'fake-model:latest', model: 'fake-model:latest', context_length: window() }] }))
+    const chunks: Buffer[] = []
+    for await (const c of req) chunks.push(c as Buffer)
+    const r = await fetch(chat.url + req.url, { method: req.method!, headers: { 'content-type': 'application/json' }, ...(req.method === 'POST' ? { body: Buffer.concat(chunks) } : {}) })
+    res.writeHead(r.status, { 'content-type': r.headers.get('content-type')! })
+    res.end(Buffer.from(await r.arrayBuffer()))
+  })
+  t.after(async () => { await s.close(); await chat.close() })
+  return { at: s.at, requests: chat.requests }
+}
+async function testWorld(t: TestContext, how: Parameters<typeof fakePi>[0] = {}, there = true) {
+  for (const k of ['log', 'error'] as const) { const q = mock.method(console, k, () => {}); t.after(() => q.mock.restore()) }
+  const relayAt = { dir: '', port: 0 }
+  // the relay needs the folder, the steward the relay's port
+  const relay = await startRelay({ get dir() { return relayAt.dir }, port: 0, host: '127.0.0.1', keyOf: (id, url) => keyReader(relayAt.dir)(id, url) })
+  const bin = fakePi(how)
+  const x = await world(undefined, { relayPort: relay.port, test: () => (there ? { bin, timeoutMs: 20_000 } : null) })
+  relayAt.dir = x.m.models
+  t.after(async () => { await x.close(); await relay.close() })
+  const add = async (at: string, over: object = {}) => (await x.call('POST', '/api/models', { name: 'M', provider: 'local', modelId: 'fake-model', baseUrl: at, ...over })).body
+  const run = (id: string) => x.call('POST', `/api/models/${id}/test`, {})
+  return { ...x, add, run, entry: (id: string) => readModels(x.m.models).find((m) => m.id === id) }
+}
+
+test('a test answers with the entry and its result, and its token stops working when it ends', async (t) => {
+  const dump = join(mkdtempSync(join(tmpdir(), 'dump-')), 'd')
+  const w = await testWorld(t, { dump })
+  const s = await ollama(t, good, () => 32_768)
+  const m = await w.add(s.at, { key: KEY })
+  const r = await w.run(m.id)
+  assert.equal(r.status, 200)
+  assert.deepEqual({ ...r.body, test: { ...r.body.test, at: 0 } }, { ...m, contextWindow: 32_768, warning: r.body.warning, test: { at: 0, answered: true, tools: true, error: null } })
+  assert.match(r.body.warning, /32,768 .*64,000/)
+  assert.deepEqual((await w.call('GET', '/api/models')).body.models[1].test, r.body.test)
+  const { env } = JSON.parse(readFileSync(dump, 'utf8'))
+  assert.match(env.MIND_TOKEN, /^[0-9a-f]{64}$/)
+  assert.equal(byToken(w.m.models, env.MIND_TOKEN), null)
+  assert.doesNotMatch(JSON.stringify([r, env, w.w.log.since(0, 1000)]), /SENTINEL/)
+})
+
+test('what a creature is given follows the test: the window reaches one that has the model; too small a one, or no tools, is refused', async (t) => {
+  const w = await testWorld(t)
+  let window: number | null = 40_960
+  const s = await ollama(t, [...good, ...good, ...good, { text: 'no' }], () => window)
+  const m = await w.add(s.at)
+  const give = () => w.call('PUT', '/api/creature/model', { model: m.id, limit: time })
+  assert.equal((await give()).status, 200)
+  await w.run(m.id)
+  assert.equal(w.m.mindOf(1).contextWindow, 40_960)
+  window = 4096
+  assert.equal((await w.run(m.id)).body.contextWindow, 4096)
+  assert.match((await give()).body.error, /16,000/)
+  // the person gave the server more room, and tests again
+  window = 65_536
+  assert.deepEqual([(await w.run(m.id)).body.contextWindow, (await give()).status], [65_536, 200])
+  assert.equal((await w.run(m.id)).body.test.tools, false)
+  assert.match((await give()).body.error, /cannot use tools/)
+})
+
+test('a window the person set stays, also when the page sends the same one again', async (t) => {
+  const w = await testWorld(t)
+  const s = await ollama(t, [...good, ...good, ...good], () => 8192)
+  const set = await w.add(s.at, { contextWindow: 20_000 })
+  assert.equal((await w.run(set.id)).body.contextWindow, 20_000)
+  const m = await w.add(s.at)
+  assert.equal((await w.run(m.id)).body.contextWindow, 8192)
+  await w.call('PATCH', `/api/models/${m.id}`, { name: 'Other', contextWindow: 8192 })
+  assert.equal(w.entry(m.id)!.measured, true)
+  await w.call('PATCH', `/api/models/${m.id}`, { contextWindow: 30_000 })
+  assert.equal((await w.run(m.id)).body.contextWindow, 30_000)
+})
+
+test('one test at a time, others are answered meanwhile; a model changed or removed during it gets no result', async (t) => {
+  const w = await testWorld(t)
+  const s = await ollama(t, [{ ...useTool, hangMs: 1000 }, good[1]!, { ...useTool, hangMs: 1000 }, { ...useTool, hangMs: 1000 }], () => null)
+  const m = await w.add(s.at), b = await w.add(s.at)
+  // in an object, or awaiting it would wait for the answer too
+  const begin = async () => { const n = s.requests.length; const r = { answer: w.run(m.id) }; await until(() => s.requests.length > n); return r }
+  let one = await begin()
+  const from = Date.now()
+  const second = await w.run(b.id)
+  assert.deepEqual([second.status, /one model is tested at a time/.test(second.body.error)], [409, true])
+  await w.call('PATCH', `/api/models/${m.id}`, { name: 'Renamed' })
+  assert.ok(Date.now() - from < 700)
+  const r = await one.answer
+  assert.deepEqual([r.status, r.body.name, r.body.test.tools], [200, 'Renamed', true])
+
+  // from here on its token is no longer good for it: there is no second call
+  one = await begin()
+  assert.equal((await w.call('PATCH', `/api/models/${m.id}`, { modelId: 'fake-model2' })).status, 200)
+  const changed = await one.answer
+  assert.equal(changed.status, 409)
+  assert.match(changed.body.error, /changed .*test it again/)
+  assert.deepEqual([w.entry(m.id)!.test, w.entry(m.id)!.modelId], [null, 'fake-model2'])
+
+  await w.call('PATCH', `/api/models/${m.id}`, { modelId: 'fake-model' })
+  one = await begin()
+  assert.equal((await w.call('DELETE', `/api/models/${m.id}`)).status, 200)
+  const gone = await one.answer
+  assert.equal(gone.status, 404)
+  assert.equal(w.entry(m.id), undefined)
+})
+
+test('a key entered during the test: the old result is not kept', async (t) => {
+  const w = await testWorld(t)
+  const s = await ollama(t, [{ ...useTool, hangMs: 500 }, good[1]!], () => null)
+  const m = await w.add(s.at)
+  const r = w.run(m.id)
+  await until(() => s.requests.length > 0)
+  saveKey(w.m.models, m.id, KEY, m.baseUrl)
+  assert.equal((await r).status, 409)
+  assert.equal(w.entry(m.id)!.test, null)
+})
+
+test('no test for Claude, for a model that is not there, or without the program; trouble here is no result', async (t) => {
+  const w = await testWorld(t, { crash: true })
+  const s = await ollama(t, [], () => null)
+  const m = await w.add(s.at)
+  assert.equal((await w.run('claude')).status, 400)
+  assert.equal((await w.run('gone')).status, 404)
+  for (let i = 0; i < 2; i++) assert.equal((await w.run(m.id)).status, 500, 'the next one may run')
+  assert.equal(w.entry(m.id)!.test, null)
+  const none = await testWorld(t, {}, false)
+  const r = await none.run((await none.add(s.at)).id)
+  assert.equal(r.status, 409)
+  assert.match(r.body.error, /this machine lacks the program/)
 })

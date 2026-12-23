@@ -3,9 +3,10 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { connect } from 'node:net'
+import { connect, Socket } from 'node:net'
 import { handleClaude, startHelper, type HelperEnv } from '../src/helper.ts'
 import { ClaudeConnect } from '../src/claude-auth.ts'
+import { localWeb } from '../src/local-web.ts'
 import { deps, TOKEN, KEY } from './fixtures/claude.ts'
 
 function setup() {
@@ -75,6 +76,25 @@ test('over the socket a slow claude call is waited for past the usual ten second
     })
     assert.deepEqual(JSON.parse(out), { ok: true, claude: { state: 'connected', kind: 'api-key', checkedAt: 1_000_000 } })
   } finally { server.close() }
+})
+
+test('the test of a model is waited for longer than any other command, by the helper and by the web', async () => {
+  const { env, root } = setup()
+  const socketPath = join(root, 'h.sock')
+  const waits: number[] = []
+  const orig = Socket.prototype.setTimeout
+  const server = await startHelper({ socketPath, env, claudeWaitMs: 60, dispatch: async () => { await new Promise((r) => setTimeout(r, 300)); return { ok: true } } })
+  mkdirSync(join(root, 'k')); mkdirSync(join(root, 'c'))
+  const { send } = localWeb({ keeperData: join(root, 'k'), creatureData: join(root, 'c'), socketPath, creatureUid: 1 })
+  try {
+    assert.equal((await send({ do: 'model-list' })).ok, false, 'cut off')
+    Socket.prototype.setTimeout = function (ms: number, ...a: []) { waits.push(ms); return orig.call(this, ms, ...a) }
+    assert.deepEqual(await send({ do: 'model-test', id: 'm' }), { ok: true })
+    // the web first, then the helper: before it knows the command, and after. Both outlast the 3 minutes and what comes around them
+    const long = waits.filter((ms) => ms > 180_000 + 15_000)
+    assert.equal(long.length, 2, String(waits))
+    assert.ok(Math.max(...waits) === waits[0], 'the web waits longest')
+  } finally { Socket.prototype.setTimeout = orig; server.close() }
 })
 
 test('a failure from outside the Claude connection is not passed on as it is', async () => {

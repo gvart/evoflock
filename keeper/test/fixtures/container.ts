@@ -9,7 +9,7 @@ export function containerWorld(kind: 'podman' | 'docker' = 'podman', over: Parti
   const roots: Roots = { keeperData: join(root, 'keeper'), creaturesDir: join(root, 'creatures'), envDir: join(root, 'etc'), livesDir: join(root, 'lives') }
   mkdirSync(roots.keeperData, { recursive: true })
   const calls: { args: string[]; env?: Record<string, string> }[] = []
-  const state = { running: new Set<string>(), exists: new Set<string>(), failRun: false }
+  const state = { running: new Set<string>(), exists: new Set<string>(), failRun: false, oldImage: false }
   const answer = (args: string[]): string => {
     const [verb, ...rest] = args
     const name = rest.at(-1)!
@@ -23,6 +23,8 @@ export function containerWorld(kind: 'podman' | 'docker' = 'podman', over: Parti
       state.exists.add(n); state.running.add(n)
       return 'c0ffee\n'
     }
+    // an image made before the program was part of it
+    if (verb === 'run' && rest.includes('test') && state.oldImage) throw Object.assign(new Error('exit 1'), { status: 1 })
     if (verb === 'start') { state.running.add(name); return '' }
     if (verb === 'stop') { state.running.delete(name); return '' }
     if (verb === 'rm') { state.exists.delete(name); state.running.delete(name); return '' }

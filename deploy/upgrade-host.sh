@@ -16,6 +16,7 @@ id keeper >/dev/null 2>&1 || { echo "user keeper is missing; run install.sh" >&2
 id creature >/dev/null 2>&1 || { echo "user creature is missing; run install.sh" >&2; exit 1; }
 
 say() { printf '\n== %s\n' "$*"; }
+missing=() # what could not be downloaded: said again at the end
 # Noted before anything changes (packages, units, firewall), so it is expected on Said vs did. Again at the end,
 # for a first install, whose events.db is made then.
 if [[ -f /var/lib/keeper/events.db ]]; then
@@ -81,6 +82,28 @@ id keeper-relay >/dev/null 2>&1 \
   || useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin keeper-relay
 install -d -m 0750 -o root -g keeper-relay /etc/creature-models
 
+say "test account"
+# Runs the test of a model, and can read none of ours.
+id keeper-probe >/dev/null 2>&1 \
+  || useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin keeper-probe
+
+say "program for other models"
+# What a creature thinks with when it is not Claude, for creature 1 and for the test of a model. Creatures in containers
+# have it in their image. Without it everything else works, so a failed download is no reason to stop.
+pi_version=$(node -p 'JSON.parse(require("node:fs").readFileSync("/opt/pi/node_modules/@earendil-works/pi-coding-agent/package.json", "utf8")).version' 2>/dev/null || true)
+if [[ $pi_version != 1.11.0 || ! -x /opt/pi/node_modules/.bin/pi ]]; then
+  new=$(mktemp -d /opt/pi.XXXXXX)
+  if timeout 900 npm install --prefix "$new" --ignore-scripts --no-audit --no-fund --save-exact "@earendil-works/pi-coding-agent@1.11.0" && [[ -x $new/node_modules/.bin/pi ]]; then
+    chmod -R a+rX "$new"
+    rm -rf /opt/pi
+    mv "$new" /opt/pi
+  else
+    rm -rf "$new"
+    echo "the program for models other than Claude could not be downloaded; going on without it" >&2
+    missing+=("on this host")
+  fi
+fi
+
 say "sshd"
 # PermitUserEnvironment is not allowed inside Match; its global default (no) applies.
 conf=/etc/ssh/sshd_config.d/50-keeper-mirror.conf
@@ -116,12 +139,27 @@ put 0644 root:root /etc/creatures/firewall.nft < "$stage/deploy/container/firewa
 put 0644 root:root /etc/systemd/system/creatures-firewall.service < "$stage/deploy/systemd/creatures-firewall.service" && { systemctl daemon-reload; fw=1; }
 systemctl enable creatures-firewall.service
 if (( fw )) || ! systemctl is-active --quiet creatures-firewall.service; then systemctl restart creatures-firewall.service; fi
-# the image, built here from the Containerfile; rebuilt only when it changes
+
+say "creature image"
+# built here from the Containerfile; rebuilt only when it changes, or when the last build was not whole
 sum=$(sha256sum "$stage/deploy/container/Containerfile" | cut -c1-16)
 if [[ $(podman image inspect --format '{{index .Labels "creature.sum"}}' localhost/creature 2>/dev/null || true) != "$sum" ]]; then
   echo "building the creature image (this takes a while)"
-  podman build -q --label "creature.sum=$sum" -t localhost/creature -f "$stage/deploy/container/Containerfile" "$stage/deploy/container"
+  build_image() { # label value, further options
+    podman build -q --label "creature.sum=$1" "${@:2}" -t localhost/creature -f "$stage/deploy/container/Containerfile" "$stage/deploy/container"
+  }
+  if ! build_image "$sum"; then
+    missing+=("in the creature image")
+    if podman image exists localhost/creature; then
+      echo "the creature image could not be built; it stays as it was" >&2
+    else
+      echo "the creature image could not be built; trying without the program for models other than Claude" >&2
+      build_image "$sum-without" --build-arg PI=no
+    fi
+  fi
 fi
+
+say "memory limit"
 # The 2 GB limit needs the memory controller, which Pi OS turns off. Turned on at the next boot; until then the
 # helper runs creatures without a memory limit and says so in its log.
 cmdline=/boot/firmware/cmdline.txt
@@ -146,3 +184,6 @@ for f in "$db-wal" "$db-shm"; do
   if [[ -e $f ]]; then chgrp keeper "$f"; chmod g+r,g-w,o-rwx "$f"; fi
 done
 echo "host upgraded"
+if (( ${#missing[@]} )); then
+  printf 'WARNING: not everything could be downloaded (%s). Creatures on Claude are fine; no model other than Claude can be tested or given until this is run again with a working connection.\n' "$(IFS=,; echo "${missing[*]}")" >&2
+fi

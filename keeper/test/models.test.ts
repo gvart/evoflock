@@ -27,6 +27,12 @@ test('a saved model is kept whole, replaced by its id, and nothing beside its ow
   assert.deepEqual(readdirSync(k), ['models.json'], 'no temporary file is left')
 })
 
+test('that a window came from a test is kept', () => {
+  const k = dir()
+  saveModel(k, entry('a', { contextWindow: 4096, measured: true }))
+  assert.equal(readModels(k)[0]!.measured, true)
+})
+
 test('a creature keeps its token when it is given another model', () => {
   const k = dir()
   saveModel(k, entry('a')); saveModel(k, entry('b'))

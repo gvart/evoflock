@@ -10,6 +10,8 @@ export type ModelEntry = {
   modelId: string; deepId: string | null
   baseUrl: string | null; keyEnd: string | null // last four characters
   contextWindow: number | null
+  /** the window is what a test found, not what someone entered: the next test may change it */
+  measured?: true
   test: { at: number; answered: boolean; tools: boolean; error: string | null } | null
 }
 /** What a creature may use of its model: the shares of Claude's own numbers, or minutes awake a day. */
@@ -84,6 +86,7 @@ function clean(v: unknown): ModelEntry[] {
   return [{
     id, name: str(v.name) ?? modelId, provider: v.provider, modelId, deepId: str(v.deepId), baseUrl: str(v.baseUrl), keyEnd: str(v.keyEnd),
     contextWindow: typeof v.contextWindow === 'number' ? v.contextWindow : null,
+    ...(v.measured === true ? { measured: true as const } : {}),
     test: t && { at: Number(t.at), answered: t.answered === true, tools: t.tools === true, error: str(t.error) },
   }]
 }

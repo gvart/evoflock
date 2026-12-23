@@ -8,8 +8,14 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --user-group --home-dir /nonexistent --shell /usr/sbin/nologin keeper \
  && useradd --system --user-group --home-dir /nonexistent --shell /usr/sbin/nologin keeper-relay \
+ && useradd --system --user-group --home-dir /nonexistent --shell /usr/sbin/nologin keeper-probe \
  && useradd --create-home --shell /bin/bash creature \
  && usermod -aG creature keeper
+# what the test of a model runs, as keeper-probe
+RUN npm install --prefix /opt/pi --ignore-scripts --no-audit --no-fund --save-exact @earendil-works/pi-coding-agent@1.11.0 \
+ && chmod -R a+rX /opt/pi \
+ && npm cache clean --force \
+ && rm -rf /root/.npm
 COPY keeper/ /opt/keeper/
 COPY deploy/container/firewall.nft /opt/keeper/deploy/firewall.nft
 COPY deploy/container/observatory-entry.sh /usr/local/sbin/observatory-entry

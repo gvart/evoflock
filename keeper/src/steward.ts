@@ -5,12 +5,15 @@ import type { ContainerHost } from './container.ts'
 import type { ClaudeConnect } from './claude-auth.ts'
 import type { Owner } from './creature-fs.ts'
 import { abandonBirth } from './lifecycle.ts'
-import { addModel, changeModel, checkGive, deleteModel, deliver, finish, forget, readSecret, Refused, sleeps, waits, writeSecret } from './minds.ts'
-import { CLAUDE, givenTo, readModels, type ModelEntry } from './models.ts'
+import { addModel, changeModel, checkGive, deleteModel, deliver, finish, forget, known, NO_PROGRAM, readSecret, Refused, sleeps, waits, writeSecret } from './minds.ts'
+import { CLAUDE, givenTo, keyOf, keyReader, readModels, saveModel, tempToken, type ModelEntry } from './models.ts'
+import { servedWindow } from './look.ts'
+import { probe } from './model-probe.ts'
 import { envSecret } from './claude-auth.ts'
 import { resolveOwner } from './creature-fs.ts'
 
 const SILENT_MS = 60_000
+const TEST_MS = 180_000 // a local model may have to load first
 const CLAUDE_ENTRY: ModelEntry = { id: CLAUDE, name: 'Claude', provider: 'claude', modelId: CLAUDE, deepId: null, baseUrl: null, keyEnd: null, contextWindow: null, test: null }
 
 /** The steward: the helper for every creature on this host. Creature 1 lives bare and keeps its own environment;
@@ -26,7 +29,9 @@ export type StewardOptions = {
   /** a Claude connection for a container creature's env file */
   claude?: (id: number) => ClaudeConnect
   /** the folder of the saved models, and the port on each creature network's gateway where they are reached */
-  models?: { dir: string; relayPort: number }
+  models?: { dir: string; relayPort: number
+    /** what a test of a model runs, and as whom; null when that is not there */
+    test?(): { bin: string; user?: Owner; under?: string; timeoutMs?: number } | null }
 }
 
 export function makeSteward(o: StewardOptions) {
@@ -45,7 +50,7 @@ export function makeSteward(o: StewardOptions) {
       life: { keeperData: p.keeper, livesDir: p.lives, ops: o.host.ops(id), setupData: o.roots.keeperData },
       ...(o.models ? { mind: {
         dir: o.models.dir, creature: id, url: `http://${p.gateway}:${o.models.relayPort}/v1`,
-        readEnv: () => readSecret(p.envFile), writeEnv: (s) => writeSecret(p.envFile, s),
+        readEnv: () => readSecret(p.envFile), writeEnv: (s) => writeSecret(p.envFile, s), ready: o.host.ready,
       } } : {}),
       ...(claudes.has(id) ? { claude: claudes.get(id)! } : {}),
     }
@@ -95,27 +100,60 @@ export function makeSteward(o: StewardOptions) {
     } finally { settling.delete(id) }
   }
 
+  const usedBy = (dir: string, id: string) => ids().filter((n) => {
+    const m = mindFor(n)
+    if (!m || inhabited(m.env) === false) return false
+    const given = givenTo(dir, n)?.model
+    if (given || id !== CLAUDE) return given === id
+    try { return envSecret(m.mind.readEnv()) !== null } catch (err) { console.error(`env file of creature ${n}:`, (err as Error).message); return false }
+  })
+  /** Brings a changed model to the creatures that have it. */
+  function tellUsers(dir: string, id: string, done: string): void {
+    const missed = usedBy(dir, id).filter((n) => { try { deliver(mindFor(n)!.mind); return false } catch (err) { console.error(`model of creature ${n}:`, (err as Error).message); return true } })
+    if (missed.length) throw new Refused(500, `the model was ${done}, but creature ${missed.join(', ')} could not be told; do it again`)
+  }
+
+  let testing = false
+  /** Runs a model once and keeps what came of it, unless it is another model by then. */
+  async function testModel(dir: string, id: unknown): Promise<ModelEntry> {
+    const m = known(dir, id, 'tested')
+    if (testing) throw new Refused(409, 'another test is running; one model is tested at a time')
+    const how = o.models!.test?.()
+    if (!how) throw new Refused(409, NO_PROGRAM)
+    testing = true
+    try {
+      const what = (e: ModelEntry) => JSON.stringify([e.modelId, e.baseUrl, keyOf(dir, e.id)])
+      const before = what(m)
+      const { token, end } = tempToken(dir, m.id)
+      let test: NonNullable<ModelEntry['test']>
+      try { test = await probe(m, { timeoutMs: TEST_MS, ...how, relayUrl: `http://127.0.0.1:${o.models!.relayPort}/v1`, token }) } finally { end() }
+      const window = test.answered && (m.contextWindow === null || m.measured) ? await servedWindow(m.baseUrl!, m.modelId, keyReader(dir)(m.id, m.baseUrl!)) : null
+      // as it is now: it may have a new name, or a window that someone entered meanwhile
+      const now = readModels(dir).find((x) => x.id === m.id)
+      if (!now) throw new Refused(404, 'this model was removed while it was tested')
+      if (what(now) !== before) throw new Refused(409, 'this model was changed while it was tested; test it again')
+      const found = window !== null && (now.contextWindow === null || now.measured)
+      const next: ModelEntry = { ...now, test, ...(found ? { contextWindow: window, measured: true } : {}) }
+      saveModel(dir, next)
+      if (found) tellUsers(dir, m.id, 'tested')
+      return next
+    } finally { testing = false }
+  }
+
   /** The models every creature here can be given. A key goes in; what comes out holds none. */
-  function handleModels(dir: string, c: Record<string, unknown>): Result {
-    const usedBy = (id: string) => ids().filter((n) => {
-      const m = mindFor(n)
-      if (!m || inhabited(m.env) === false) return false
-      const given = givenTo(dir, n)?.model
-      if (given || id !== CLAUDE) return given === id
-      try { return envSecret(m.mind.readEnv()) !== null } catch (err) { console.error(`env file of creature ${n}:`, (err as Error).message); return false }
-    })
+  async function handleModels(dir: string, c: Record<string, unknown>): Promise<Result> {
     try {
       const extra = Object.keys(c).filter((k) => !['do', 'id', 'set'].includes(k))
       if (extra.length) throw new Refused(400, `unexpected fields: ${extra.join(', ')}`)
       switch (c.do) {
-        case 'model-list': return { ok: true, models: [CLAUDE_ENTRY, ...readModels(dir)].map((m) => ({ ...m, usedBy: usedBy(m.id) })) }
+        case 'model-list': return { ok: true, models: [CLAUDE_ENTRY, ...readModels(dir)].map((m) => ({ ...m, usedBy: usedBy(dir, m.id) })) }
         case 'model-add': return { ok: true, model: addModel(dir, c.set) }
         case 'model-change': {
           const { model, told } = changeModel(dir, c.id, c.set)
-          const missed = told ? usedBy(model.id).filter((n) => { try { deliver(mindFor(n)!.mind); return false } catch (err) { console.error(`model of creature ${n}:`, (err as Error).message); return true } }) : []
-          if (missed.length) throw new Refused(500, `the model was changed, but creature ${missed.join(', ')} could not be told; save it again`)
+          if (told) tellUsers(dir, model.id, 'changed')
           return { ok: true, model }
         }
+        case 'model-test': return { ok: true, model: await testModel(dir, c.id) }
         case 'model-remove': deleteModel(dir, c.id); return { ok: true }
         default: throw new Refused(400, 'unknown command')
       }

@@ -32,7 +32,7 @@ export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: stri
   /** Which model it thinks with. Without it, none can be given here. */
   mind?: MindLink }
 /** The saved models of this host, answered by the steward. */
-export type ModelCommand = { do: 'model-list' } | { do: 'model-add'; set: unknown } | { do: 'model-change'; id: string; set: unknown } | { do: 'model-remove'; id: string }
+export type ModelCommand = { do: 'model-list' } | { do: 'model-add'; set: unknown } | { do: 'model-change'; id: string; set: unknown } | { do: 'model-remove'; id: string } | { do: 'model-test'; id: string }
 /** Connecting Claude, answered by handleClaude. */
 export type ClaudeCommand = { do: 'claude-status'; force?: boolean } | { do: 'claude-use'; kind: unknown; secret: unknown }
   | { do: 'claude-login' } | { do: 'claude-code'; loginId: unknown; code: unknown } | { do: 'claude-disconnect' }
@@ -342,7 +342,7 @@ export function handle(cmd: unknown, env: HelperEnv): Result {
         const { do: _do, ...n } = c
         if (n.model !== undefined) {
           if (!env.mind) throw new Invalid('no model can be given here')
-          checkGive(env.mind.dir, n.model, n.limit)
+          checkGive(env.mind.dir, n.model, n.limit, env.mind.ready)
           // a birth is on Claude anyway
           if (n.model === CLAUDE) delete n.model
         }
@@ -438,8 +438,8 @@ export function startHelper(opts: { socketPath: string; env: HelperEnv; claudeWa
         try { cmd = JSON.parse(buf.slice(0, nl)) } catch { return reply({ ok: false, error: 'invalid JSON' }) }
         const what = (cmd as { do?: unknown } | null)?.do
         if (opts.dispatch) {
-          // stopping a container, or calling Claude, takes longer than a command usually may
-          socket.setTimeout(opts.claudeWaitMs ?? 120_000, () => socket.destroy())
+          // stopping a container, or calling Claude, takes longer than a command usually may; the test of a model has 3 minutes
+          socket.setTimeout(what === 'model-test' ? 230_000 : opts.claudeWaitMs ?? 120_000, () => socket.destroy())
           return void opts.dispatch(cmd).then(reply, (err) => reply({ ok: false, error: (err as Error).message }))
         }
         if (typeof what === 'string' && what.startsWith('claude-')) {

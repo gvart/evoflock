@@ -14,7 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { toEvent, type EventLog, type Event, type Row as EventRow } from './log.ts'
 import { dur, findLeads, relate, saidFrom, spansFrom, type Lead } from './saidvsdid.ts'
 import type { ClaudeCommand, Command, ModelCommand, Result } from './helper.ts'
-import { checkKey, checkUrl } from './minds.ts'
+import { checkKey, checkUrl, windowWarning } from './minds.ts'
 import { CLAUDE, type ModelEntry } from './models.ts'
 import { look } from './look.ts'
 import { threadOf } from './thread.ts'
@@ -755,7 +755,7 @@ function makeSite(o: SiteOptions) {
     return json(res, 200, { ...claudeView(r.claude ?? null) })
   }
   // ---- models: a key goes to the helper and never comes back; only the fields named here are passed on
-  const modelView = (m: ModelEntry) => ({ id: m.id, name: m.name, provider: m.provider, modelId: m.modelId, deepId: m.deepId, baseUrl: m.baseUrl, keyEnd: m.keyEnd, contextWindow: m.contextWindow, test: m.test })
+  const modelView = (m: ModelEntry) => ({ id: m.id, name: m.name, provider: m.provider, modelId: m.modelId, deepId: m.deepId, baseUrl: m.baseUrl, keyEnd: m.keyEnd, contextWindow: m.contextWindow, warning: windowWarning(m), test: m.test })
   const ask = (c: Command | ModelCommand): Promise<Result> => o.send(c).catch((err): Result => ({ ok: false, error: (err as Error).message }))
   const refusal = (res: ServerResponse, r: Result) => json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed' })
   async function modelsList(res: ServerResponse) {
@@ -763,11 +763,11 @@ function makeSite(o: SiteOptions) {
     if (!r.ok) return refusal(res, r)
     return json(res, 200, { models: (r.models ?? []).map((m) => ({ ...modelView(m), usedBy: m.usedBy.map((id) => ({ id, name: o.nameOf?.(id) ?? null })) })) })
   }
-  /** Adds, changes, removes or looks up a model, or gives one to this creature. */
-  async function modelChange(req: IncomingMessage, res: ServerResponse, what: 'add' | 'change' | 'remove' | 'look' | 'give', id = '') {
+  /** Adds, changes, removes, tests or looks up a model, or gives one to this creature. */
+  async function modelChange(req: IncomingMessage, res: ServerResponse, what: 'add' | 'change' | 'remove' | 'test' | 'look' | 'give', id = '') {
     if (req.headers.origin === undefined) return json(res, 403, { ok: false, error: 'cross-origin request refused' })
     let b: Record<string, unknown> = {}
-    try { if (what !== 'remove') b = obj(await readBody(req)) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+    try { if (what !== 'remove' && what !== 'test') b = obj(await readBody(req)) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
     if (what === 'look') {
       let url: string, key: string | null
       try { url = checkUrl(b.baseUrl); key = checkKey(b.key) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
@@ -777,6 +777,7 @@ function makeSite(o: SiteOptions) {
       what === 'add' ? { do: 'model-add', set: b }
       : what === 'change' ? { do: 'model-change', id, set: b }
       : what === 'remove' ? { do: 'model-remove', id }
+      : what === 'test' ? { do: 'model-test', id }
       : { do: 'creature-model', model: b.model, limit: b.limit }
     const r = await ask(c)
     const model = r.model?.id ?? (what === 'give' ? (typeof b.model === 'string' ? b.model.slice(0, 100) : undefined) : id || undefined)
@@ -1358,6 +1359,8 @@ function makeSite(o: SiteOptions) {
     if (method === 'POST' && path === '/api/models/look' && ownModels) return modelChange(req, res, 'look')
     const mm = /^\/api\/models\/([a-z0-9]{1,40})$/.exec(path)
     if ((method === 'PATCH' || method === 'DELETE') && mm && ownModels) return modelChange(req, res, method === 'PATCH' ? 'change' : 'remove', mm[1]!)
+    const mt = /^\/api\/models\/([a-z0-9]{1,40})\/test$/.exec(path)
+    if (method === 'POST' && mt && ownModels) return modelChange(req, res, 'test', mt[1]!)
     const cm = /^\/api\/claude\/(token|check|login|login\/code|disconnect)$/.exec(path)
     if (method === 'POST' && cm) return claudeChange(req, res, cm[1]!)
     if (method === 'POST' && path === '/api/creatures') {

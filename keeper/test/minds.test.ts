@@ -20,7 +20,7 @@ test('a model is given: the engine reads the mind.json that was written, and the
   const m = await w.add({ deepId: 'qwen3:70b', contextWindow: 32768 })
   assert.deepEqual(await w.s.handle({ do: 'creature-model', creature: 1, model: m.id, limit: time(90) }), { ok: true })
   assert.deepEqual(checkMind(w.e.dataDir), { problem: null, mind: { via: 'relay', name: 'qwen3:8b', model: 'qwen3:8b', deep: 'qwen3:70b', contextWindow: 32768, limit: time(90) } })
-  assert.equal(w.env(), `MIND_URL=http://127.0.0.1:8091/v1\nMIND_TOKEN=${givenTo(w.models, 1)!.token}\n${LOGIN}`)
+  assert.equal(w.env(), `MIND_URL=http://127.0.0.1:8091/v1\nMIND_TOKEN=${givenTo(w.models, 1)!.token}\nPI_BIN=/opt/pi/node_modules/.bin/pi\n${LOGIN}`)
   assert.equal(statSync(w.envFile).mode & 0o777, 0o600)
 })
 
@@ -206,7 +206,7 @@ test('a birth with a model needs no Claude: its first start has the token and mi
   assert.deepEqual((await w.s.handle({ do: 'model-list' })).models!.map((x) => x.usedBy), [[1], [2]])
   assert.equal((await w.s.handle({ do: 'creature-end', confirmName: 'life 1', creature: 2 })).ok, true)
   assert.equal(givenTo(w.models, 2), null)
-  assert.doesNotMatch(w.envOf(2), /MIND_/)
+  assert.doesNotMatch(w.envOf(2), /MIND_|PI_BIN/)
   assert.equal((await w.s.handle({ do: 'model-remove', id: m.id })).ok, true)
   assert.equal((await w.s.handle({ do: 'creature-model', creature: 2, model: 'claude', limit: { kind: 'usage' } })).status, 409, 'nobody lives there')
 })
@@ -235,6 +235,32 @@ test('a creature in a container is given a model later: the address on its own n
   for (const minutes of [60, 90]) assert.deepEqual(await w.s.handle({ do: 'creature-model', creature: 2, model: m.id, limit: time(minutes) }), { ok: true })
   assert.match(w.envOf(2), /^MIND_URL=http:\/\/10\.90\.2\.1:8091\/v1$/m)
   assert.deepEqual([made(), w.state.running.has('creature-2'), w.mindOf(2).limit], [2, true, time(90)])
+})
+
+test('without the program for it no model is given, at birth or later; Claude still is', async () => {
+  const w = mindWorld()
+  const m = await w.add()
+  const born = { do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with' }
+  await w.s.handle({ ...born, model: 'claude', limit: { kind: 'usage' } })
+  await helper.lastBirth
+  w.program.there = false
+  w.state.oldImage = true
+  for (const c of [{ do: 'creature-model', creature: 1 }, { do: 'creature-model', creature: 2 }, born]) {
+    const r = await w.s.handle({ ...c, model: m.id, limit: time() })
+    assert.deepEqual([r.ok, r.status], [false, 409])
+    assert.match(r.error!, /this machine lacks the program .* update it again/)
+    assert.doesNotMatch(r.error!, /\bPi\b|\//)
+  }
+  assert.deepEqual([w.s.ids(), w.env(), givenTo(w.models, 1), givenTo(w.models, 2)], [[1, 2], LOGIN, null, null])
+  assert.equal((await w.s.handle({ do: 'creature-model', model: 'claude', limit: { kind: 'usage' } })).ok, true)
+  w.state.oldImage = false
+  const made = () => w.calls.filter((c) => c.args[0] === 'run' && c.args.includes('-d')).length
+  const n = made()
+  assert.equal((await w.s.handle({ do: 'creature-model', creature: 2, model: m.id, limit: time() })).ok, true)
+  assert.equal(made(), n + 1, 'its container was made anew, from the image as it is now')
+  assert.match(w.envOf(2), /^PI_BIN=\/opt\/pi\/node_modules\/\.bin\/pi$/m)
+  const asked = w.calls.filter((c) => c.args.includes('test')).at(-1)!.args
+  assert.deepEqual(asked.slice(asked.indexOf('--network')), ['--network', 'none', 'localhost/creature', 'test', '-x', '/opt/pi/node_modules/.bin/pi'])
 })
 
 test('a models folder that cannot be read does not stop a birth without a model', async () => {

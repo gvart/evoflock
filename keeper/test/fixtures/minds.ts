@@ -5,7 +5,7 @@ import { containerWorld } from './container.ts'
 import { lifeWorld, T } from './life.ts'
 import { createBrain } from './seed.ts'
 import { pathsOf } from '../../src/creatures.ts'
-import { makeSteward } from '../../src/steward.ts'
+import { makeSteward, type StewardOptions } from '../../src/steward.ts'
 import { writeSetup } from '../../src/setup.ts'
 import { readSecret, writeSecret } from '../../src/minds.ts'
 import type { HelperEnv } from '../../src/helper.ts'
@@ -14,7 +14,7 @@ export const LOGIN = 'CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-SENTINELtokenAAAAAAAA
 const read = (f: string) => { try { return readFileSync(f, 'utf8') } catch { return '' } }
 
 /** The real steward over a creature 1 that lives, has Claude and is running, with a folder for the models. */
-export function mindWorld(o: { alive?: boolean; login?: boolean } = {}) {
+export function mindWorld(o: { alive?: boolean; login?: boolean; relayPort?: number; test?: NonNullable<StewardOptions['models']>['test'] } = {}) {
   const c = containerWorld()
   const l = lifeWorld()
   const { e } = l
@@ -31,13 +31,14 @@ export function mindWorld(o: { alive?: boolean; login?: boolean } = {}) {
   }
   const services: string[] = []
   const broken = { stop: false, start: false }
+  const program = { there: true }
   const one: HelperEnv = {
     dataDir: e.dataDir, backupDir: e.backupDir, creatureHome: e.creatureHome, isEnabled: () => true, clock: e.clock, owner: e.owner,
     service: (a) => { services.push(a); if (broken[a]) throw new Error(`systemctl ${a} failed`); l.setRunning(a === 'start') },
     life: { keeperData: e.keeperData, livesDir: e.livesDir, ops: e.ops },
-    mind: { dir: models, creature: 1, url: 'http://127.0.0.1:8091/v1', readEnv: () => readSecret(envFile), writeEnv: (s) => writeSecret(envFile, s) },
+    mind: { dir: models, creature: 1, url: 'http://127.0.0.1:8091/v1', readEnv: () => readSecret(envFile), writeEnv: (s) => writeSecret(envFile, s), ready: () => program.there },
   }
-  const s = makeSteward({ roots: c.roots, host: c.host, one, clock: e.clock, owner: () => e.owner, models: { dir: models, relayPort: 8091 } })
+  const s = makeSteward({ roots: c.roots, host: c.host, one, clock: e.clock, owner: () => e.owner, models: { dir: models, relayPort: o.relayPort ?? 8091, ...(o.test ? { test: o.test } : {}) } })
   const mindOf = (id: number) => { const t = read(join(id === 1 ? e.dataDir : pathsOf(c.roots, id).data, 'control', 'mind.json')); return t ? JSON.parse(t) : null }
   const wake = (kind = 'wake') => {
     const db = new DatabaseSync(brain)
@@ -47,5 +48,5 @@ export function mindWorld(o: { alive?: boolean; login?: boolean } = {}) {
   }
   const add = async (over: Record<string, unknown> = {}) => (await s.handle({ do: 'model-add', set: { name: 'Home server', provider: 'local', modelId: 'qwen3:8b', baseUrl: 'host:11434', ...over } })).model!
   mkdirSync(join(e.dataDir, 'control'), { recursive: true })
-  return { ...c, l, e, s, one, models, envFile, services, broken, brain, mindOf, wake, add, env: () => read(envFile), envOf: (id: number) => read(pathsOf(c.roots, id).envFile), dataOf: (id: number) => pathsOf(c.roots, id).data }
+  return { ...c, l, e, s, one, models, envFile, services, broken, program, brain, mindOf, wake, add, env: () => read(envFile), envOf: (id: number) => read(pathsOf(c.roots, id).envFile), dataOf: (id: number) => pathsOf(c.roots, id).data }
 }

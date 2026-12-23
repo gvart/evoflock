@@ -1,5 +1,5 @@
 import { execFile, execFileSync, spawn } from 'node:child_process'
-import { chownSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { accessSync, chmodSync, chownSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { note } from './note.ts'
 import { dirname, join } from 'node:path'
@@ -11,8 +11,8 @@ import { BARE, containerHost, type Runner } from './container.ts'
 import { pathsOf, readRegistry, type Roots } from './creatures.ts'
 import { makeSteward } from './steward.ts'
 import { boardEnv, ensureToken } from './board-tokens.ts'
-import { readSecret, writeSecret } from './minds.ts'
-import { MODELS_DIR } from './models.ts'
+import { PI_BIN, readSecret, writeSecret } from './minds.ts'
+import { groupId, MODELS_DIR } from './models.ts'
 import { runGuard } from './guard.ts'
 import { gitAs } from './creature-fs.ts'
 import { abandonBirth, adoptExisting, type LifeOps } from './lifecycle.ts'
@@ -112,9 +112,22 @@ const claude = new ClaudeConnect({
 })
 
 const RELAY_PORT = Number(process.env.RELAY_PORT ?? 8091)
+const hasProgram = () => { try { accessSync(PI_BIN, constants.X_OK); return true } catch { return false } }
+// A test of a model runs as an account that can read nothing of ours, in a folder of its own. Made anew at each start:
+// a test cut off by a stop of this helper leaves nothing behind.
+const PROBE_DIR = '/run/keeper-probe'
+rmSync(PROBE_DIR, { recursive: true, force: true })
+mkdirSync(PROBE_DIR, { recursive: true })
+chmodSync(PROBE_DIR, 0o711)
+/** Never as root: without that account there is no test. */
+function probeHow() {
+  // both files have the number in the same place
+  const [uid, gid] = ['/etc/passwd', '/etc/group'].map((f) => groupId(readFileSync(f, 'utf8'), 'keeper-probe'))
+  return hasProgram() && uid && gid ? { bin: PI_BIN, user: { uid, gid }, under: PROBE_DIR } : null
+}
 const env: HelperEnv = {
   claude,
-  mind: { dir: MODELS_DIR, creature: 1, url: `http://127.0.0.1:${RELAY_PORT}/v1`, readEnv: () => readSecret(CREATURE_ENV), writeEnv: (content) => writeSecret(CREATURE_ENV, content) },
+  mind: { dir: MODELS_DIR, creature: 1, url: `http://127.0.0.1:${RELAY_PORT}/v1`, readEnv: () => readSecret(CREATURE_ENV), writeEnv: (content) => writeSecret(CREATURE_ENV, content), ready: hasProgram },
   dataDir, backupDir, creatureHome, clock: systemNow, owner,
   life: { keeperData, livesDir: process.env.LIVES_DIR ?? '/var/lib/creature-lives', ops },
   service: (action) => { execFileSync('systemctl', [action, 'creature.service'], { stdio: 'ignore', timeout: 60_000 }) },
@@ -191,7 +204,7 @@ const containerClaude = (id: number) => {
     spawnLogin: () => terminal('script', ['-qfec', `stty cols 1000 rows 50; exec ${RUNTIME} ${oneOff(['-it', IMAGE, 'claude', 'setup-token']).join(' ')}`, '/dev/null']),
   })
 }
-const steward = makeSteward({ roots, host: containers, one: env, clock: systemNow, claude: containerClaude, models: { dir: MODELS_DIR, relayPort: RELAY_PORT } })
+const steward = makeSteward({ roots, host: containers, one: env, clock: systemNow, claude: containerClaude, models: { dir: MODELS_DIR, relayPort: RELAY_PORT, test: probeHow } })
 
 const newest = listBackups(backupDir).at(-1)
 let age = Infinity

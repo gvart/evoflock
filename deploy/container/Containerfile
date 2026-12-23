@@ -9,6 +9,15 @@ RUN apt-get update \
  && npm cache clean --force \
  && rm -rf /root/.npm
 
+# for a creature that thinks with another model than Claude. PI=no leaves it out, when it cannot be downloaded
+ARG PI=yes
+RUN if [ "$PI" = yes ]; then \
+      npm install --prefix /opt/pi --ignore-scripts --no-audit --no-fund --save-exact @earendil-works/pi-coding-agent@1.11.0 \
+      && chmod -R a+rX /opt/pi \
+      && npm cache clean --force \
+      && rm -rf /root/.npm; \
+    fi
+
 ENV HOME=/home/creature \
     CREATURE_DATA=/var/lib/creature \
     CLAUDE_BIN=/usr/local/bin/claude \

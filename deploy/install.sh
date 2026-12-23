@@ -225,6 +225,7 @@ scale=$(node -e 'try { console.log(JSON.parse(require("node:fs").readFileSync(pr
 if [[ $scale != 1 && $scale != 100 ]]; then
   echo "WARNING: utilizationScale is not set in /var/lib/creature/config.json. Birth is blocked until it is (docs/pi-setup.md step 6)."
 fi
+[[ -x /opt/pi/node_modules/.bin/pi ]] || echo "WARNING: the program for models other than Claude could not be downloaded. Run this again to get it; everything else works."
 cat <<EOF
 Everything is installed. creature.service is left as it was (disabled on a first install).
 Claude is connected and a creature is woken from the observatory, never from here.
