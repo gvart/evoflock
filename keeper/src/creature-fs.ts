@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { statSync } from 'node:fs'
+import { closeSync, constants, fstatSync, openSync, readSync, statSync } from 'node:fs'
 
 /** The creature's OS user. Everything inside its data and engine folders runs as this user. */
 export type Owner = { uid: number; gid: number }
@@ -55,8 +55,8 @@ if (op === 'write') {
     if (st) {
       if (st.isSymbolicLink() || !st.isFile()) throw new Error(path.basename(target) + ' is not a regular file');
       if (st.size > 1048576) throw new Error(path.basename(target) + ' is over 1 MB');
-      const fd = fs.openSync(target, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-      try { const data = fs.readFileSync(fd); if (data.length > 1048576) throw new Error(path.basename(target) + ' is over 1 MB'); process.stdout.write(data) } finally { fs.closeSync(fd) }
+      const fd = fs.openSync(target, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+      try { if (!fs.fstatSync(fd).isFile()) throw new Error(path.basename(target) + ' is not a regular file'); const data = fs.readFileSync(fd); if (data.length > 1048576) throw new Error(path.basename(target) + ' is over 1 MB'); process.stdout.write(data) } finally { fs.closeSync(fd) }
     }
   }
 } else throw new Error('bad op');
@@ -65,7 +65,9 @@ if (op === 'write') {
 function run(owner: Owner, args: string[], stdin: string | number): string {
   try {
     return execFileSync(process.execPath, ['-e', SCRIPT, ...args], {
-      uid: owner.uid, gid: owner.gid, env: { PATH }, encoding: 'utf8', timeout: 10 * 60_000,
+      uid: owner.uid, gid: owner.gid, env: { PATH }, encoding: 'utf8', timeout: args[0] === 'read' ? 10_000 : 10 * 60_000,
+      // the creature could stop a process of its own user, and a stopped one ends only by this
+      killSignal: 'SIGKILL',
       ...(typeof stdin === 'number' ? { stdio: [stdin, 'pipe', 'pipe'] as const } : { input: stdin, stdio: ['pipe', 'pipe', 'pipe'] as const }),
     })
   } catch (err) {
@@ -80,6 +82,20 @@ export const writeAs = (o: Owner, root: string, path: string, data: string | num
 export const removeAs = (o: Owner, root: string, path: string): void => { run(o, ['rm', path, root], '') }
 /** Reads a regular file (not a symlink, at most 1 MB) as the creature; '' when missing. */
 export const readAs = (o: Owner, root: string, path: string): string => run(o, ['read', path, root], '')
+
+/** A regular file of at most 1 MB in the creature's own folder, read as root: never through a link, and never waiting on a pipe. */
+export function readPlain(path: string): string {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  try {
+    const max = 1024 * 1024
+    if (!fstatSync(fd).isFile()) throw new Error('not a regular file')
+    // it may grow while it is read
+    const buf = Buffer.alloc(max + 1)
+    let n = 0
+    for (;;) { const got = readSync(fd, buf, n, buf.length - n, null); n += got; if (n > max) throw new Error('over 1 MB'); if (got === 0) break }
+    return buf.toString('utf8', 0, n)
+  } finally { closeSync(fd) }
+}
 
 export type Git = (args: string[]) => string
 /** git as the creature, with a minimal environment and no system config. */

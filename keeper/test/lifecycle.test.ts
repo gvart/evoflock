@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -295,4 +296,19 @@ test('a life cannot be ended while a birth is running', async () => {
   const { e } = lifeWorld()
   startBirth(e, { lifespanDays: 1, mode: 'with' })
   assert.throws(() => endNow(e, 'life 1'), /birth/)
+})
+
+for (const kind of ['a pipe', 'a link', 'a huge file']) test(`an ended.json that is ${kind} does not hold up a death`, async () => {
+  const { e, now } = lifeWorld()
+  await birth(e, { lifespanDays: 1, mode: 'with' }, startBirth(e, { lifespanDays: 1, mode: 'with' }))
+  const f = join(e.dataDir, 'ended.json')
+  const words = JSON.stringify({ at: 5, lastWords: 'not mine' })
+  if (kind === 'a pipe') execFileSync('mkfifo', [f])
+  else if (kind === 'a link') { writeFileSync(join(e.keeperData, 'x'), words); symlinkSync(join(e.keeperData, 'x'), f) }
+  else writeFileSync(f, words + ' '.repeat(1024 * 1024))
+  now.t += 86_400_000 + 60_000
+  assert.equal(checkDeath(e), 'alive', 'no last wake is known')
+  now.t += 4 * 3_600_000
+  assert.equal(checkDeath(e), 'died')
+  assert.equal(readLives(e.keeperData)[0]!.lastWords, null)
 })

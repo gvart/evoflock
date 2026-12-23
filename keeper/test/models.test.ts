@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { assign, assignmentOf, byToken, keyReader, normalUrl, readModels, removeModel, saveModel, tempToken, unassign, type ModelEntry } from '../src/models.ts'
+import { assign, assignmentOf, byToken, givenTo, groupId, keyReader, normalUrl, putGiven, readModels, removeModel, saveKey, saveModel, tempToken, unassign, type ModelEntry } from '../src/models.ts'
 
 const dir = () => mkdtempSync(join(tmpdir(), 'models-'))
 const entry = (id: string, over: Partial<ModelEntry> = {}): ModelEntry => ({
@@ -51,6 +51,8 @@ test('removeModel refuses while a creature uses it', () => {
   assert.throws(() => removeModel(k, 'a'), /in use/)
   assert.equal(readModels(k).length, 2)
   assign(k, 2, 'b')
+  assert.throws(() => removeModel(k, 'a'), /in use/, 'the wake that has it may still run')
+  putGiven(k, 2, { ...givenTo(k, 2)!, before: undefined })
   removeModel(k, 'a')
   assert.deepEqual(readModels(k).map((m) => m.id), ['b'])
 })
@@ -113,22 +115,22 @@ test('a broken file keeps the last good content; a missing one is empty', () => 
   saveModel(k, entry('a'))
   const { token } = assign(k, 2, 'a')
   const keys = join(k, 'keys.json'), keyOf = keyReader(k)
-  writeFileSync(keys, '{"a":"sk-1"}')
-  assert.equal(keyOf('a'), 'sk-1')
+  writeFileSync(keys, '{"a":{"key":"sk-1","url":"u"}}')
+  assert.equal(keyOf('a', 'u'), 'sk-1')
   assert.equal(readModels(k).length, 1)
   assert.ok(byToken(k, token))
   for (const f of ['models.json', 'minds.json', 'keys.json']) writeFileSync(join(k, f), '{"half')
   assert.equal(byToken(k, token)?.model.id, 'a')
-  assert.equal(keyOf('a'), 'sk-1')
+  assert.equal(keyOf('a', 'u'), 'sk-1')
   for (const f of ['models.json', 'minds.json', 'keys.json']) writeFileSync(join(k, f), 'null')
   assert.equal(byToken(k, token)?.model.id, 'a')
-  assert.equal(keyOf('a'), 'sk-1')
-  writeFileSync(keys, '{"a":"sk-2"}')
-  assert.equal(keyOf('a'), 'sk-2')
-  for (const id of ['b', 'toString', '__proto__']) assert.equal(keyOf(id), null)
+  assert.equal(keyOf('a', 'u'), 'sk-1')
+  writeFileSync(keys, '{"a":{"key":"sk-2","url":"u"}}')
+  assert.equal(keyOf('a', 'u'), 'sk-2')
+  for (const id of ['b', 'toString', '__proto__']) assert.equal(keyOf(id, 'u'), null)
   for (const f of ['models.json', 'minds.json', 'keys.json']) rmSync(join(k, f))
   assert.equal(byToken(k, token), null)
-  assert.equal(keyOf('a'), null)
+  assert.equal(keyOf('a', 'u'), null)
 })
 
 test('a broken file that was never read whole is not written over', () => {
@@ -146,4 +148,35 @@ test('normalUrl: every way to write one address is the same address', () => {
   assert.equal(normalUrl('https://example.org/api/v1'), 'https://example.org/api/v1')
   assert.equal(normalUrl('[::1]:8000'), 'http://[::1]:8000/v1')
   for (const u of ['', '   ', 'ftp://host', 'file:///etc/passwd', 'http://', 'http://me:pw@host', 'http://host/v1?x=1', 'http://host/#y']) assert.throws(() => normalUrl(u), (e: Error) => !e.message.includes('pw'), u)
+})
+
+test('a key is given out only for the address it was saved with', () => {
+  const k = dir()
+  saveKey(k, 'a', 'sk-1', 'http://one/v1')
+  const keyOf = keyReader(k)
+  assert.deepEqual([keyOf('a', 'http://one/v1'), keyOf('a', 'http://two/v1')], ['sk-1', null])
+  saveKey(k, 'a', null)
+  assert.equal(keyOf('a', 'http://one/v1'), null)
+})
+
+test('the earlier model stays until it is cleared: the first of several changes, and none when changed back', () => {
+  const k = dir()
+  for (const id of ['a', 'b', 'c']) saveModel(k, entry(id))
+  const { token } = assign(k, 2, 'a')
+  assert.equal('before' in byToken(k, token)!, false)
+  assign(k, 2, 'b'); assign(k, 2, 'c')
+  assert.deepEqual([byToken(k, token)!.model.id, byToken(k, token)!.before!.id], ['c', 'a'])
+  assign(k, 2, 'claude')
+  assert.deepEqual([byToken(k, token)!.model.id, byToken(k, token)!.before], ['a', undefined], 'Claude is not reached with it, the earlier one still is')
+  assign(k, 2, 'a')
+  assert.equal(givenTo(k, 2)!.before, undefined)
+})
+
+test('a missing models folder is made 0750, for the group of those who read it', () => {
+  const k = join(dir(), 'new')
+  const old = process.umask(0o077)
+  try { saveModel(k, entry('a')) } finally { process.umask(old) }
+  assert.equal(statSync(k).mode & 0o777, 0o750)
+  assert.equal(groupId('root:x:0:\nkeeper-relay:x:991:\n', 'keeper-relay'), 991)
+  assert.equal(groupId('xkeeper-relay:x:5:\n', 'keeper-relay'), null)
 })

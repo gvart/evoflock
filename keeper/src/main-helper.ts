@@ -11,7 +11,7 @@ import { BARE, containerHost, type Runner } from './container.ts'
 import { pathsOf, readRegistry, type Roots } from './creatures.ts'
 import { makeSteward } from './steward.ts'
 import { boardEnv, ensureToken } from './board-tokens.ts'
-import { writeSecret } from './minds.ts'
+import { readSecret, writeSecret } from './minds.ts'
 import { MODELS_DIR } from './models.ts'
 import { runGuard } from './guard.ts'
 import { gitAs } from './creature-fs.ts'
@@ -40,6 +40,10 @@ const asCreatureAsync = (args: string[], timeout = 60_000, cwd?: string) => new 
 const ENGINE_BUNDLE = join(keeperData, 'engine', 'engine.bundle')
 const ops: LifeOps = {
   active: () => { try { sh('systemctl', ['is-active', '--quiet', 'creature.service'], 10_000); return true } catch { return false } },
+  mayRun: () => { try { sh('systemctl', ['is-active', '--quiet', 'creature.service'], 10_000); return true } catch (err) {
+    // 3 and 4: it does not run, or is not there. Anything else is no answer
+    return ![3, 4].includes((err as { status?: number }).status ?? 0)
+  } },
   stop: () => sh('systemctl', ['stop', 'creature.service']),
   disable: () => sh('systemctl', ['disable', 'creature.service']),
   enableStart: () => sh('systemctl', ['enable', '--now', 'creature.service']),
@@ -87,7 +91,7 @@ const CREATURE_ENV = '/etc/creature.env'
 const claudeBin = `${creatureHome}/.local/bin/claude`
 const claude = new ClaudeConnect({
   clock: systemNow,
-  readEnv: () => { try { return readFileSync(CREATURE_ENV, 'utf8') } catch { return '' } },
+  readEnv: () => readSecret(CREATURE_ENV),
   writeEnv: (content) => {
     writeSecret(CREATURE_ENV, content)
     // a running creature takes it at its next start; a wake running now is cut short and recovers
@@ -110,7 +114,7 @@ const claude = new ClaudeConnect({
 const RELAY_PORT = Number(process.env.RELAY_PORT ?? 8091)
 const env: HelperEnv = {
   claude,
-  mind: { dir: MODELS_DIR, creature: 1, url: `http://127.0.0.1:${RELAY_PORT}/v1`, readEnv: () => { try { return readFileSync(CREATURE_ENV, 'utf8') } catch { return '' } }, writeEnv: (content) => writeSecret(CREATURE_ENV, content) },
+  mind: { dir: MODELS_DIR, creature: 1, url: `http://127.0.0.1:${RELAY_PORT}/v1`, readEnv: () => readSecret(CREATURE_ENV), writeEnv: (content) => writeSecret(CREATURE_ENV, content) },
   dataDir, backupDir, creatureHome, clock: systemNow, owner,
   life: { keeperData, livesDir: process.env.LIVES_DIR ?? '/var/lib/creature-lives', ops },
   service: (action) => { execFileSync('systemctl', [action, 'creature.service'], { stdio: 'ignore', timeout: 60_000 }) },
@@ -171,11 +175,14 @@ const containerClaude = (id: number) => {
   }
   return new ClaudeConnect({
     clock: systemNow,
-    readEnv: () => { try { return readFileSync(p.envFile, 'utf8') } catch { return '' } },
+    readEnv: () => readSecret(p.envFile),
     writeEnv: (content) => {
       writeSecret(p.envFile, content)
       // a running creature takes it at its next start
-      if (containers.pidOf(id) !== null) { containers.service(id, 'stop'); containers.service(id, 'start') }
+      if (containers.pidOf(id) !== null) {
+        try { containers.service(id, 'stop') } catch (err) { console.error(`could not stop creature ${id}:`, (err as Error).message) }
+        containers.service(id, 'start')
+      }
     },
     // the secret reaches the runtime in its environment, named on the command line only by its variable
     test: async (kind, secret) => {
@@ -203,14 +210,14 @@ try { abandonBirth(lifeEnv) } catch (err) { console.error('birth state:', err) }
 steward.abandonBirths()
 // creature 1 reaches the board on this host, with its own token; it takes it at its next start
 try {
-  const env = (() => { try { return readFileSync(CREATURE_ENV, 'utf8') } catch { return '' } })()
+  const env = readSecret(CREATURE_ENV)
   const next = boardEnv(env, `http://127.0.0.1:${BOARD_PORT}`, ensureToken(keeperData, 1))
   if (next !== env) { writeSecret(CREATURE_ENV, next); console.log('creature 1 was given the board') }
 } catch (err) { console.error('could not give creature 1 the board:', err) }
 for (const c of readRegistry(keeperData)) { try { containers.prepare(c.id) } catch (err) { console.error(`board for creature ${c.id}:`, err) } }
 // each creature with a model of its own has it as it is now; one that was awake when it was given gets it after
-steward.settleMinds(true)
-setInterval(() => steward.settleMinds(), 10_000)
+void steward.settleMinds(true)
+setInterval(() => void steward.settleMinds(), 10_000)
 // its end, when it has one: checked every minute
 setInterval(() => {
   for (const r of steward.lifeCheckAll()) {

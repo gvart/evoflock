@@ -44,7 +44,7 @@ test('a key is stored in the secret file and never returned; the entry shows its
     assert.equal(r.status, 200)
     const { id, ...rest } = r.body
     assert.deepEqual(rest, { name: 'Home server', provider: 'local', modelId: 'qwen3:8b', deepId: null, baseUrl: 'http://host:11434/v1', keyEnd: '9876', contextWindow: null, test: null })
-    assert.equal(keyReader(m.models)(id), KEY)
+    assert.equal(keyReader(m.models)(id, 'http://host:11434/v1'), KEY)
     const list = await call('GET', '/api/models')
     const change = await call('PATCH', `/api/models/${id}`, { name: 'N', key: KEY + '2' })
     assert.equal(change.body.keyEnd, '8762')
@@ -139,14 +139,14 @@ test('look lists what the server has, with the window of a model that runs; the 
   const s = await server((req, res) => {
     seen.push(`${req.url} ${req.headers.authorization}`)
     res.setHeader('content-type', 'application/json')
-    if (req.url === '/v1/models') res.end(JSON.stringify({ object: 'list', data: [{ id: 'qwen3:8b' }, { id: 'gemma:12b' }, { id: '--bad' }, { id: 5 }, null] }))
-    else if (req.url === '/api/ps') res.end(JSON.stringify({ models: [{ name: 'qwen3:8b', model: 'qwen3:8b', context_length: 32768 }] }))
+    if (req.url === '/v1/models') res.end(JSON.stringify({ object: 'list', data: [{ id: 'qwen3:1.7b' }, { id: 'gemma:12b' }, { id: '--bad' }, { id: 5 }, null] }))
+    else if (req.url === '/api/ps') res.end(JSON.stringify({ models: [{ name: 'qwen3:1.7b', model: 'qwen3:1.7b', size: 4935248772, details: { family: 'qwen3' }, size_vram: 4935248772, context_length: 32768 }] }))
     else { res.statusCode = 404; res.end() }
   })
   const { call, close } = await world()
   try {
     const r = await call('POST', '/api/models/look', { baseUrl: s.at, key: KEY })
-    assert.deepEqual(r, { status: 200, body: { models: [{ id: 'qwen3:8b', contextWindow: 32768 }, { id: 'gemma:12b', contextWindow: null }] } })
+    assert.deepEqual(r, { status: 200, body: { models: [{ id: 'qwen3:1.7b', contextWindow: 32768 }, { id: 'gemma:12b', contextWindow: null }] } })
     assert.deepEqual(seen.sort(), [`/api/ps Bearer ${KEY}`, `/v1/models Bearer ${KEY}`])
     assert.equal((await call('POST', '/api/models/look', { baseUrl: 'ftp://x' })).status, 400)
     assert.equal((await call('POST', '/api/models/look', { baseUrl: s.at, key: `${KEY}\n` + 'x y' })).status, 400)
@@ -180,5 +180,35 @@ test('look: unreachable, a wrong key, a redirect, no list, too much and too slow
     const r = await call('POST', '/api/models/look', { baseUrl: gone.at })
     assert.equal(r.status, 502)
     assert.match(r.body.error, /nothing answers/)
+  } finally { await close() }
+})
+
+test('what a creature thinks with: the model, its limit, whether it still waits, and the earlier one', async () => {
+  const { m, call, close } = await world()
+  const get = async (path = '/api/creature/model') => { const r = await call('GET', path); assert.equal(r.status, 200); return r.body }
+  try {
+    const claude = { id: 'claude', name: 'Claude' }
+    assert.deepEqual(await get(), { model: claude, limit: { kind: 'usage' }, waiting: false, before: null })
+    const a = (await call('POST', '/api/models', local)).body, b = (await call('POST', '/api/models', { ...local, name: 'Other' })).body
+    const end = m.wake()
+    assert.deepEqual((await call('PUT', '/api/creature/model', { model: a.id, limit: time })).body, { ok: true, waiting: true })
+    assert.deepEqual(await get('/api/c/1/creature/model'), { model: { id: a.id, name: 'Home server' }, limit: time, waiting: true, before: claude })
+    end()
+    await m.s.settleMinds()
+    assert.deepEqual(await get(), { model: { id: a.id, name: 'Home server' }, limit: time, waiting: false, before: null })
+    m.wake()
+    assert.deepEqual((await call('PUT', '/api/creature/model', { model: b.id, limit: time })).body, { ok: true })
+    assert.deepEqual(await get(), { model: { id: b.id, name: 'Other' }, limit: time, waiting: false, before: { id: a.id, name: 'Home server' } })
+    const no = await call('DELETE', `/api/models/${a.id}`)
+    assert.deepEqual([no.status, /in use/.test(no.body.error)], [409, true])
+    assert.equal((await call('GET', '/api/creature/model', undefined, { cookie: '' })).status, 401)
+  } finally { await close() }
+})
+
+test('a creature with no Claude and no other model has none', async () => {
+  const { m, call, close } = await world()
+  try {
+    writeFileSync(m.envFile, '')
+    assert.deepEqual((await call('GET', '/api/creature/model')).body, { model: null, limit: null, waiting: false, before: null })
   } finally { await close() }
 })

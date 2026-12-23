@@ -69,6 +69,12 @@ export function containerHost(o: ContainerHostOptions) {
       return { running: running === 'true', pid: Number(pid) || 0 }
     } catch { return null }
   }
+  /** Whether it runs; true when the runtime does not say. */
+  const mayRun = (name: string): boolean => {
+    const s = state(name)
+    if (s) return s.running
+    try { return o.runner.run(['ps', '-a', '--filter', `name=^${name}$`, '--format', '{{.Names}}']).trim() !== '' } catch { return true }
+  }
   const ensureNetwork = (p: CreaturePaths) => {
     try { o.runner.run(['network', 'inspect', p.network]) } catch {
       o.runner.run(['network', 'create', '--subnet', p.subnet, '--gateway', p.gateway, p.network])
@@ -91,7 +97,8 @@ export function containerHost(o: ContainerHostOptions) {
   }
   const stop = (id: number) => {
     held.add(id)
-    quiet(['stop', '-t', '30', pathsOf(o.roots, id).name])
+    const { name } = pathsOf(o.roots, id)
+    try { o.runner.run(['stop', '-t', '30', name]) } catch (err) { if (mayRun(name)) throw err }
   }
 
   /** Its folders, owned by it; its root-only secret file; its config and limits, written once. */
@@ -129,7 +136,9 @@ export function containerHost(o: ContainerHostOptions) {
     const e = () => entry(id)
     return {
       active: () => state(p.name)?.running === true,
-      stop: () => stop(id),
+      mayRun: () => mayRun(p.name),
+      // a death goes on: disable removes the container by force
+      stop: () => { try { stop(id) } catch (err) { console.error(`could not stop creature ${id}:`, (err as Error).message) } },
       disable: () => {
         held.add(id)
         quiet(['rm', '-f', p.name])

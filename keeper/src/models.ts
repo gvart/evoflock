@@ -1,9 +1,9 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { chmodSync, chownSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, chownSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 /** The saved models (models.json), which one each creature was given, with the token the relay knows it by
- *  (minds.json), and the models' keys (keys.json, {model id: key}), in one folder: root:keeper-relay 0750, files 0640.
+ *  (minds.json), and the models' keys (keys.json, {model id: {key, url}}, each with the address it was saved for), in one folder: root:keeper-relay 0750, files 0640.
  *  Only the helper writes them, one change at a time; the relay reads them at every call, and no one else can. */
 export type ModelEntry = {
   id: string; name: string; provider: 'claude' | 'local'
@@ -14,8 +14,10 @@ export type ModelEntry = {
 }
 /** What a creature may use of its model: the shares of Claude's own numbers, or minutes awake a day. */
 export type Limit = { kind: 'usage' } | { kind: 'time'; minutesPerDay: number }
+/** `before`: the model it had, allowed until the wake that has it is over. `restart`: it has to be started again to know its token. */
+export type Given = { model: string; token: string; limit?: Limit; before?: string; restart?: true }
 type Minds = {
-  creatures: Record<string, { model: string; token: string; limit?: Limit }>
+  creatures: Record<string, Given>
   /** tokens of test runs; they end by themselves in case the helper dies */
   tests: { model: string; token: string; until: number }[]
 }
@@ -42,8 +44,25 @@ function load<T>(file: string, valid: (v: unknown) => v is T, empty: T, writing 
   if (writing && !good.has(file)) throw new Error(`${file} cannot be read; it is left as it is`)
   return (good.get(file) as T | undefined) ?? empty
 }
-function save(dir: string, file: string, v: unknown): void {
+/** A group's number in /etc/group. */
+export function groupId(text: string, name: string): number | null {
+  const gid = Number(text.split('\n').map((l) => l.split(':')).find((f) => f[0] === name)?.[2] || NaN)
+  return Number.isInteger(gid) ? gid : null
+}
+/** Its folder, as the installer makes it: closed to everyone else from the first moment. */
+function makeDir(dir: string): void {
+  if (existsSync(dir)) return
+  const root = process.getuid?.() === 0
+  const gid = root ? groupId(readFileSync('/etc/group', 'utf8'), 'keeper-relay') : null
+  if (root && gid === null) throw new Error('there is no group keeper-relay on this host')
   mkdirSync(dir, { recursive: true, mode: 0o700 })
+  try {
+    if (gid !== null) chownSync(dir, 0, gid)
+    chmodSync(dir, 0o750)
+  } catch (err) { rmSync(dir, { recursive: true, force: true }); throw err }
+}
+function save(dir: string, file: string, v: unknown): void {
+  makeDir(dir)
   const tmp = `${file}.${randomBytes(6).toString('hex')}.tmp`
   try {
     writeFileSync(tmp, JSON.stringify(v, null, 2) + '\n', { mode: 0o640, flag: 'wx' })
@@ -81,19 +100,26 @@ export function saveModel(dir: string, m: ModelEntry): void {
   save(dir, modelsFile(dir), i < 0 ? [...list, entry] : list.with(i, entry))
 }
 
+/** Whether a creature has it, or may still be in a wake with it. */
+export const inUse = (dir: string, id: string): boolean => Object.values(minds(dir, true).creatures).some((c) => c.model === id || c.before === id)
+
 export function removeModel(dir: string, id: string): void {
   const list = models(dir, true)
-  if (Object.values(minds(dir, true).creatures).some((c) => c.model === id)) throw new Error('this model is in use')
+  if (inUse(dir, id)) throw new Error('this model is in use')
   save(dir, modelsFile(dir), list.filter((m) => m.id !== id))
 }
 
-/** Gives a creature a model. Its token is made the first time and stays, so a change needs no restart. */
-export function assign(dir: string, creature: number, modelId: string, limit?: Limit): { token: string } {
+/** Gives a creature a model. Its token is made the first time and stays, so a change needs no restart. The model it had
+ *  until now (`from`, when none was kept here) stays allowed until someone clears `before`. */
+export function assign(dir: string, creature: number, modelId: string, limit?: Limit, from?: string): { token: string } {
   if (!Number.isInteger(creature) || creature < 1) throw new Error('no such creature')
   mustExist(dir, modelId)
   const all = minds(dir, true)
-  const token = all.creatures[creature]?.token ?? newToken()
-  save(dir, mindsFile(dir), { ...all, creatures: { ...all.creatures, [creature]: { model: modelId, token, limit } } })
+  const had = all.creatures[creature]
+  const token = had?.token ?? newToken()
+  // of several changes during one wake, the first one's: it is what that wake has
+  const was = had?.before ?? had?.model ?? from
+  save(dir, mindsFile(dir), { ...all, creatures: { ...all.creatures, [creature]: { ...had, model: modelId, token, limit, before: was === modelId ? undefined : was } } })
   return { token }
 }
 
@@ -106,20 +132,28 @@ export function unassign(dir: string, creature: number): void {
 
 export const assignmentOf = (dir: string, creature: number): string | null => minds(dir).creatures[creature]?.model ?? null
 /** The same with its token and limit. */
-export const givenTo = (dir: string, creature: number): { model: string; token: string; limit?: Limit } | null => minds(dir).creatures[creature] ?? null
+export const givenTo = (dir: string, creature: number): Given | null => minds(dir).creatures[creature] ?? null
+/** Writes that whole; null takes it away. */
+export function putGiven(dir: string, creature: number, g: Given | null): void {
+  const all = minds(dir, true)
+  const { [creature]: _, ...rest } = all.creatures
+  save(dir, mindsFile(dir), { ...all, creatures: g ? { ...rest, [creature]: g } : rest })
+}
 
 const digest = (s: string) => createHash('sha256').update(s).digest()
-/** Who a token belongs to and the model it may use; creature 0 is a test run. */
-export function byToken(dir: string, token: string): { creature: number; model: ModelEntry } | null {
+/** Who a token belongs to and the model it may use, with the one a wake that still runs may have; creature 0 is a test run. */
+export function byToken(dir: string, token: string): { creature: number; model: ModelEntry; before?: ModelEntry } | null {
   const all = minds(dir)
   const given = digest(token)
-  let found: { creature: number; model: string } | null = null
-  const look = (t: unknown, creature: number, model: string) => { if (typeof t === 'string' && timingSafeEqual(digest(t), given)) found = { creature, model } }
-  for (const [id, c] of Object.entries(all.creatures)) look(c?.token, Number(id), c?.model)
+  let found: { creature: number; may: string[] } | null = null
+  const look = (t: unknown, creature: number, ...may: string[]) => { if (typeof t === 'string' && timingSafeEqual(digest(t), given)) found = { creature, may } }
+  for (const [id, c] of Object.entries(all.creatures)) look(c?.token, Number(id), c?.model, ...(c?.before ? [c.before] : []))
   for (const t of all.tests) if (t?.until > Date.now()) look(t.token, 0, t.model)
-  const hit = found as { creature: number; model: string } | null
-  const model = hit && models(dir).find((m) => m.id === hit.model)
-  return hit && model ? { creature: hit.creature, model } : null
+  const hit = found as { creature: number; may: string[] } | null
+  if (!hit) return null
+  const saved = models(dir)
+  const [model, before] = hit.may.flatMap((id) => saved.find((m) => m.id === id) ?? [])
+  return model ? { creature: hit.creature, model, ...(before ? { before } : {}) } : null
 }
 
 /** A token for one test run of a model. */
@@ -132,17 +166,23 @@ export function tempToken(dir: string, modelId: string): { token: string; end():
   return { token, end: () => { const now = minds(dir, true); save(dir, mindsFile(dir), { ...now, tests: others(now) }) } }
 }
 
-/** A model's key, read at every call. */
-export const keyReader = (dir: string) => (id: string): string | null => {
+const savedKey = (v: unknown) => (isObject(v) && str(v.key) !== null ? { key: v.key as string, url: str(v.url) } : null)
+/** A model's key, read at every call: only for the address it was saved with, so no other one ever gets it. */
+export const keyReader = (dir: string) => (id: string, url: string): string | null => {
+  const k = keyOf(dir, id)
+  return k?.url === url ? k.key : null
+}
+/** The saved key with its address, whatever the model's address is now. */
+export const keyOf = (dir: string, id: string): { key: string; url: string | null } | null => {
   const all = load(join(dir, 'keys.json'), isObject, {})
-  return Object.hasOwn(all, id) ? str(all[id]) : null
+  return Object.hasOwn(all, id) ? savedKey(all[id]) : null
 }
 
-/** Keeps a model's key, or removes it. */
-export function saveKey(dir: string, id: string, key: string | null): void {
+/** Keeps a model's key and the address it is for, or removes it. */
+export function saveKey(dir: string, id: string, key: string | null, url: string | null = null): void {
   const file = join(dir, 'keys.json')
   const { [id]: old, ...rest } = load(file, isObject, {}, true)
-  if (key !== null) save(dir, file, { ...rest, [id]: key })
+  if (key !== null) save(dir, file, { ...rest, [id]: { key, url } })
   else if (old !== undefined) save(dir, file, rest)
 }
 

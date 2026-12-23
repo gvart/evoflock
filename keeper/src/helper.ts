@@ -10,9 +10,9 @@ import { readAs, removeAs, resolveOwner, writeAs, type Owner } from './creature-
 import { applyPatch, checkPatch, effectiveWith, Invalid, type Patch, type Settings } from './settings.ts'
 import { birth, checkDeath, checkNewLife, endNow, setMode, startBirth, talkRefusal, type LifeEnv, type LifeOps, type NewLife } from './lifecycle.ts'
 import { checkProject, checkRel, homeAs, MAX_FILE, type ProjectInfo, type TreeEntry } from './home-files.ts'
-import { checkGive, deliver, forget, give, Refused, type MindHost, type MindLink } from './minds.ts'
+import { checkGive, deliver, forget, give, Refused, thinksWith, waits, type MindHost, type MindLink, type ThinksWith } from './minds.ts'
 import { CLAUDE, givenTo, type ModelEntry } from './models.ts'
-import { readLives } from './lives.ts'
+import { someoneLives } from './lives.ts'
 import { addAccount, checkAccount, checkName, parseAccounts, removeAccount, views, type Account, type AccountView } from './accounts.ts'
 
 export type Command =
@@ -22,7 +22,7 @@ export type Command =
   | { do: 'settings'; set: Patch } | { do: 'settings-get' }
   | { do: 'accounts-add'; account: Account } | { do: 'accounts-remove'; service: string; username: string } | { do: 'accounts-get' }
   | ({ do: 'creature-new' } & NewLife) | { do: 'creature-mode'; mode: 'alone' | 'with' } | { do: 'creature-end'; confirmName: string } | { do: 'life-check' }
-  | { do: 'creature-model'; model: unknown; limit?: unknown }
+  | { do: 'creature-model'; model: unknown; limit?: unknown } | { do: 'creature-model-get' }
   | { do: 'home-projects'; projects: string[] } | { do: 'home-tree'; project: string } | { do: 'home-file'; project: string; path: string }
 export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: string; service(action: 'stop' | 'start'): void; isEnabled(): boolean; clock: () => number; owner?: Owner
   /** The life cycle: where lives are kept and what only root can do. Without it, no creature can be woken here. */
@@ -36,7 +36,7 @@ export type ModelCommand = { do: 'model-list' } | { do: 'model-add'; set: unknow
 /** Connecting Claude, answered by handleClaude. */
 export type ClaudeCommand = { do: 'claude-status'; force?: boolean } | { do: 'claude-use'; kind: unknown; secret: unknown }
   | { do: 'claude-login' } | { do: 'claude-code'; loginId: unknown; code: unknown } | { do: 'claude-disconnect' }
-export type Result = { ok: boolean; error?: string; status?: number; model?: ModelEntry; models?: (ModelEntry & { usedBy: number[] })[]; id?: string; lifeId?: number; creatureId?: number; claude?: ClaudeStatus; url?: string; loginId?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[]
+export type Result = { ok: boolean; error?: string; status?: number; waiting?: boolean; mind?: ThinksWith; model?: ModelEntry; models?: (ModelEntry & { usedBy: number[] })[]; id?: string; lifeId?: number; creatureId?: number; claude?: ClaudeStatus; url?: string; loginId?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[]
   projects?: ProjectInfo[]; entries?: TreeEntry[]; data?: string; size?: number; missing?: boolean; tooBig?: boolean }
 
 const KEEP = 14
@@ -77,7 +77,7 @@ function parse(cmd: unknown): Command {
     case 'home-file':
       only(['project', 'path'])
       try { checkRel(o.path); return { do: 'home-file', project: checkProject(o.project), path: o.path as string } } catch (err) { throw new Invalid((err as Error).message) }
-    case 'pause': case 'resume': case 'wake-now': case 'backup': case 'settings-get': case 'accounts-get':
+    case 'pause': case 'resume': case 'wake-now': case 'backup': case 'settings-get': case 'accounts-get': case 'creature-model-get':
       only([]); return { do: o.do }
     case 'message':
       only(['text'])
@@ -184,7 +184,7 @@ function restore(env: HelperEnv, owner: Owner, name: string): string | undefined
     removeAs(owner, env.dataDir, brain + '-shm')
     // what it was given last, not what it had when the backup was made
     const mind = mindHost(env, owner)
-    if (mind) deliver(mind)
+    if (mind) tell(() => deliver(mind))
   } catch (err) {
     failure = err
   }
@@ -236,19 +236,37 @@ function settings(env: HelperEnv, owner: Owner, set: Patch): void {
   }
   writeAs(owner, env.dataDir, path, JSON.stringify(r.limits))
   const mind = set.models ? mindHost(env, owner) : null
-  if (mind && givenTo(mind.dir, mind.creature)?.model === CLAUDE) deliver(mind)
+  if (mind && givenTo(mind.dir, mind.creature)?.model === CLAUDE) tell(() => deliver(mind))
+}
+
+/** Runs what gives a creature its model. The page gets our own words; what the system said, with its paths, goes to the log. */
+function tell<T>(fn: () => T): T {
+  try { return fn() } catch (err) {
+    if (err instanceof Invalid) throw err
+    console.error('a model could not be given:', err instanceof Error ? err.message : err)
+    throw new Refused(500, 'its model could not be read or saved; the log has the details')
+  }
 }
 
 export function mindHost(env: HelperEnv, owner: Owner): MindHost | null {
+  const ops = env.life?.ops
+  const running = () => (ops ? ops.mayRun?.() ?? ops.active() : false)
   return env.mind ? {
     ...env.mind, owner, dataDir: env.dataDir,
     claude: () => effectiveWith(readObject(owner, env, join(env.dataDir, 'config.json')), readObject(owner, env, join(env.dataDir, 'control', 'limits.json'))).settings.models,
-    running: () => env.life?.ops.active() ?? false,
-    restart: () => { env.service('stop'); env.service('start') },
+    running, enabled: () => env.isEnabled(),
+    restart: () => {
+      let failed: unknown
+      // whatever came of the stop, it must not stay down
+      if (running()) try { env.service('stop') } catch (err) { failed = err }
+      try { env.service('start') } catch (err) { failed ??= err }
+      if (failed) throw failed
+      if (!running()) throw new Error('it did not start')
+    },
   } : null
 }
-/** Whether somebody lives there, by the record a creature cannot change. */
-export const inhabited = (env: HelperEnv): boolean => !env.life || readLives(env.life.keeperData).some((l) => l.diedAt === null)
+/** Whether somebody lives there, by the record a creature cannot change; null when that cannot be read. */
+export const inhabited = (env: HelperEnv): boolean | null => !env.life || someoneLives(env.life.keeperData)
 
 function validZone(z: unknown): z is string {
   if (typeof z !== 'string' || z.length === 0) return false
@@ -288,7 +306,7 @@ function lifeEnv(env: HelperEnv, owner: Owner): LifeEnv {
   const mind = mindHost(env, owner)
   return {
     dataDir: env.dataDir, backupDir: env.backupDir, creatureHome: env.creatureHome, clock: env.clock, owner, ...env.life,
-    ...(mind ? { mind: { born: (n) => { forget(mind); give(mind, n.model, n.limit) }, died: () => forget(mind) } } : {}),
+    ...(mind ? { mind: { born: (n) => tell(() => { forget(mind); give(mind, n.model, n.limit) }), died: () => forget(mind) } } : {}),
   }
 }
 
@@ -336,9 +354,15 @@ export function handle(cmd: unknown, env: HelperEnv): Result {
       case 'creature-model': {
         const mind = mindHost(env, owner)
         if (!mind) throw new Invalid('no model can be given here')
-        if (!inhabited(env)) throw new Refused(409, 'nobody lives here')
-        give(mind, c.model, c.limit)
-        break
+        const lives = inhabited(env)
+        if (lives === null) throw new Refused(500, 'the record of who lives here cannot be read')
+        if (!lives) throw new Refused(409, 'nobody lives here')
+        return tell(() => { give(mind, c.model, c.limit); return { ok: true, ...(waits(mind) ? { waiting: true } : {}) } })
+      }
+      case 'creature-model-get': {
+        const { mind } = env
+        if (!mind) throw new Invalid('no model can be given here')
+        return { ok: true, mind: inhabited(env) === false ? { model: null, limit: null, waiting: false, before: null } : tell(() => thinksWith(mind)) }
       }
       case 'creature-mode': setMode(lifeEnv(env, owner), c.mode); break
       case 'creature-end': return { ok: true, lifeId: endNow(lifeEnv(env, owner), c.confirmName) }

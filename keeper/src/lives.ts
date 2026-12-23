@@ -44,6 +44,14 @@ export function readLives(keeperData: string): LifeEntry[] {
   })
 }
 
+/** Whether somebody lives there; null when the record is there but cannot be read. */
+export function someoneLives(keeperData: string): boolean | null {
+  try { if (!Array.isArray(JSON.parse(readFileSync(join(keeperData, 'lives.json'), 'utf8')))) return null } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'ENOENT' ? false : null
+  }
+  return readLives(keeperData).some((l) => l.diedAt === null)
+}
+
 /** Words that, in what it said, its notes or its memories, count as talking about its lifespan. A plain
  *  whole-word match, case ignored: "day N", die/dies/died/dying/death/dead, end/ends/ending, lifespan,
  *  last, left, remaining, "whole life", alive. It finds mentions, not meaning: "the last file" counts too. */

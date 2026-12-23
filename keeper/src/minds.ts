@@ -1,11 +1,10 @@
-import { chmodSync, chownSync, existsSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { execFile } from 'node:child_process'
+import { chmodSync, chownSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { DatabaseSync } from 'node:sqlite'
 import { envSecret } from './claude-auth.ts'
 import { writeAs, type Owner } from './creature-fs.ts'
-import { assign, CLAUDE, givenTo, keyReader, normalUrl, readModels, removeModel, saveKey, saveModel, unassign, type Limit, type ModelEntry } from './models.ts'
+import { assign, CLAUDE, givenTo, inUse, keyOf, normalUrl, putGiven, readModels, removeModel, saveKey, saveModel, unassign, type Limit, type ModelEntry } from './models.ts'
 import { Invalid } from './settings.ts'
 
 /** A refusal in plain words, with the HTTP status it means. */
@@ -23,12 +22,17 @@ const DAY_MIN = 24 * 60
 const MIN_WINDOW = 16_000
 
 /** Where a creature's model is kept, and how it reaches it. */
-export type MindLink = { dir: string; creature: number; url: string; readEnv(): string; writeEnv(content: string): void }
+export type MindLink = { dir: string; creature: number; url: string; readEnv(): string; writeEnv(content: string): void
+  /** what sleeps() last found, for this one command */
+  asleep?: boolean }
 export type MindHost = MindLink & {
   owner: Owner; dataDir: string
   /** its own Claude models, as its settings have them */
   claude(): { routine: string; deep: string }
   running(): boolean
+  /** whether it should be running */
+  enabled(): boolean
+  /** stops and starts it; throws unless it did both */
   restart(): void
 }
 
@@ -41,6 +45,14 @@ export function writeSecret(path: string, content: string): void {
   chmodSync(tmp, 0o600)
   if (process.getuid?.() === 0) chownSync(tmp, 0, 0)
   renameSync(tmp, path)
+}
+
+/** A secret file, '' when there is none. Any other trouble is an error: taken for empty, it would be written over. */
+export function readSecret(path: string): string {
+  try { return readFileSync(path, 'utf8') } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return ''
+    throw err
+  }
 }
 
 const others = (env: string) => env.split('\n').filter((l) => l.trim() && !/^MIND_(URL|TOKEN)=/.test(l))
@@ -89,39 +101,68 @@ function mindOf(h: MindHost, g: { model: string; limit?: Limit }): Mind {
   return { via: 'relay', name: m.modelId, model: m.modelId, deep: m.deepId, contextWindow: m.contextWindow, limit: g.limit }
 }
 
-/** Whether a wake or a sleep is running. One that cannot be read counts as running. */
-function busy(dataDir: string): boolean {
-  const brain = join(dataDir, 'brain.db')
-  if (!existsSync(brain)) return false
-  let db: DatabaseSync | undefined
-  try {
-    // a plain open of a brain with no -wal would leave files of root's in its folder
-    db = new DatabaseSync(existsSync(`${brain}-wal`) ? brain : pathToFileURL(brain).href + '?immutable=1', { readOnly: true })
-    return db.prepare('SELECT 1 FROM wakes WHERE ended_at IS NULL LIMIT 1').get() !== undefined
-  } catch { return true } finally { try { db?.close() } catch { /* ignore */ } }
+const ASLEEP = `
+const [brain] = process.argv.slice(1);
+let st = null;
+try { st = require('fs').lstatSync(brain) } catch (e) { if (e.code !== 'ENOENT') throw e }
+if (st && !st.isFile()) throw new Error('not a regular file');
+const row = st && new (require('node:sqlite').DatabaseSync)(brain, { readOnly: true, timeout: 1000 }).prepare('SELECT 1 FROM wakes WHERE ended_at IS NULL LIMIT 1').get();
+process.stdout.write(row ? 'busy' : 'asleep');
+`
+/** Whether no wake or sleep runs; null when its brain does not tell. The brain is the creature's own and may hold
+ *  anything, also something that never ends: it is asked as the creature, beside the helper, and not for long. */
+export function sleeps(owner: Owner, dataDir: string, ms = 3000): Promise<boolean | null> {
+  return new Promise((resolve) => {
+    execFile(process.execPath, ['--disable-warning=ExperimentalWarning', '-e', ASLEEP, join(dataDir, 'brain.db')], {
+      uid: owner.uid, gid: owner.gid, cwd: '/', env: { PATH: '/usr/local/bin:/usr/bin:/bin' }, timeout: ms, killSignal: 'SIGKILL', maxBuffer: 1024,
+    }, (err, out) => resolve(err ? null : out === 'asleep' ? true : out === 'busy' ? false : null))
+  })
 }
 
 /** Brings what the creature has in line with what it was given: the token in its env file, then its mind.json. A running
- *  creature takes a token only when it starts, so it is started again, but never during a wake or sleep: until then
- *  nothing is written, and settleMinds tries again. */
+ *  creature takes a token only when it starts, and is started again only while asleep: until then neither is written, and
+ *  the steward tries again. That it has to be started is noted before the env file changes, so it is not forgotten. */
 export function deliver(h: MindHost): void {
   const g = givenTo(h.dir, h.creature)
   if (!g) return
   const mind = mindOf(h, g)
   const old = h.readEnv()
   const env = mind.via === 'relay' ? mindEnv(old, h.url, g.token) : old
-  const running = env !== old && h.running()
-  if (running && busy(h.dataDir)) return
-  if (env !== old) h.writeEnv(env)
+  const running = (env !== old || g.restart === true) && h.running()
+  if (mind.via === 'relay' && running && !h.asleep) return
+  if (env !== old) {
+    if (running) putGiven(h.dir, h.creature, { ...g, restart: true })
+    h.writeEnv(env)
+  }
   try { writeAs(h.owner, h.dataDir, join(h.dataDir, 'control', 'mind.json'), JSON.stringify(mind)) } catch (err) {
-    if (env !== old) h.writeEnv(old)
+    if (env !== old) { h.writeEnv(old); putGiven(h.dir, h.creature, g) }
     throw err
   }
-  if (running) try { h.restart() } catch (err) { console.error(`could not restart creature ${h.creature}:`, (err as Error).message) }
 }
 
-/** Given a model, but still without the token for it. */
-export const waits = (h: MindLink): boolean => { const g = givenTo(h.dir, h.creature); return g !== null && g.model !== CLAUDE && !hasToken(h) }
+/** What waits for the end of a wake: the earlier model is dropped, and a restart that is owed is made. */
+export function finish(h: MindHost): void {
+  const g = givenTo(h.dir, h.creature)
+  if (!g || (!g.before && !g.restart)) return
+  const running = h.running()
+  if (running && !h.asleep) return
+  if (g.before) putGiven(h.dir, h.creature, { ...g, before: undefined })
+  if (!g.restart) return
+  if (running || h.enabled()) h.restart()
+  putGiven(h.dir, h.creature, { ...g, before: undefined, restart: undefined })
+}
+
+/** Given a model, but still running without the token for it. */
+export const waits = (h: MindLink): boolean => { const g = givenTo(h.dir, h.creature); return g !== null && g.model !== CLAUDE && (g.restart === true || !hasToken(h)) }
+
+/** What it thinks with, for the page. */
+export type ThinksWith = { model: { id: string; name: string } | null; limit: Limit | null; waiting: boolean; before: { id: string; name: string } | null }
+export function thinksWith(h: MindLink): ThinksWith {
+  const named = (id: string) => ({ id, name: id === CLAUDE ? 'Claude' : readModels(h.dir).find((m) => m.id === id)?.name ?? id })
+  const g = givenTo(h.dir, h.creature)
+  if (!g) return envSecret(h.readEnv()) ? { model: named(CLAUDE), limit: { kind: 'usage' }, waiting: false, before: null } : { model: null, limit: null, waiting: false, before: null }
+  return { model: named(g.model), limit: g.limit ?? null, waiting: waits(h), before: g.before ? named(g.before) : null }
+}
 
 /** Takes its model and token away: when it died, or for a birth without a model. */
 export function forget(h: MindLink): void {
@@ -139,12 +180,13 @@ export function give(h: MindHost, model: unknown, limit: unknown): void {
     // it never came to the other model, so there is nothing to tell it
     if (waits(h) && !hasMind(h.readEnv())) return forget(h)
   }
-  assign(h.dir, h.creature, want.model, want.limit)
+  assign(h.dir, h.creature, want.model, want.limit, envSecret(h.readEnv()) ? CLAUDE : undefined)
   try { deliver(h) } catch (err) {
-    if (had) assign(h.dir, h.creature, had.model, had.limit)
-    else unassign(h.dir, h.creature)
+    putGiven(h.dir, h.creature, had)
     throw err
   }
+  // it stays owed, and is tried again
+  try { finish(h) } catch (err) { console.error(`could not start creature ${h.creature} again:`, (err as Error).message) }
 }
 
 // ---- the saved models
@@ -201,7 +243,7 @@ export function addModel(dir: string, v: unknown): ModelEntry {
   if (!e.name || !e.provider || !e.modelId) throw new Refused(400, 'a model needs a name, a provider and a model id')
   if (!e.baseUrl) throw new Refused(400, 'this model needs an address')
   const m: ModelEntry = { id: `m${randomBytes(6).toString('hex')}`, name: e.name, provider: e.provider, modelId: e.modelId, deepId: e.deepId ?? null, baseUrl: e.baseUrl, keyEnd: endOf(key), contextWindow: e.contextWindow ?? null, test: null }
-  if (key) saveKey(dir, m.id, key)
+  if (key) saveKey(dir, m.id, key, m.baseUrl)
   try { saveModel(dir, m) } catch (err) { if (key) saveKey(dir, m.id, null); throw err }
   return m
 }
@@ -218,7 +260,8 @@ export function changeModel(dir: string, id: unknown, v: unknown): { model: Mode
   const old = known(dir, id)
   const e = checkEntry(v)
   const set = v as Record<string, unknown>
-  const oldKey = keyReader(dir)(old.id)
+  const saved = keyOf(dir, old.id)
+  const oldKey = saved?.key ?? null
   const key = 'key' in set ? checkKey(set.key) : oldKey
   const m: ModelEntry = { ...old, ...e, keyEnd: 'key' in set ? endOf(key) : old.keyEnd }
   const moved = m.baseUrl !== old.baseUrl
@@ -226,25 +269,24 @@ export function changeModel(dir: string, id: unknown, v: unknown): { model: Mode
   // the window was the other model's
   if (m.modelId !== old.modelId && !('contextWindow' in e)) m.contextWindow = null
   if (moved || m.modelId !== old.modelId || key !== oldKey) m.test = null
-  if (moved || key !== oldKey) {
-    // calls go on meanwhile: no key is there while the address changes, so neither key goes to the other's address
-    try {
-      if (oldKey !== null) saveKey(dir, m.id, null)
-      saveModel(dir, m)
-      if (key !== null) saveKey(dir, m.id, key)
-    } catch (err) {
-      try { saveModel(dir, old); if (oldKey !== null) saveKey(dir, m.id, oldKey) } catch { /* the first error says why */ }
-      throw err
-    }
-  } else saveModel(dir, m)
+  saveModel(dir, m)
+  // Between the two writes the old key is there beside the new address. The relay sends a key only to the address it was
+  // saved with, so it then sends none.
+  if (key !== oldKey || moved) try { saveKey(dir, m.id, key, m.baseUrl) } catch (err) {
+    try { saveModel(dir, old) } catch { /* the first error says why */ }
+    throw err
+  }
   return { model: m, told: Object.keys(set).some((k) => k !== 'name' && k !== 'key') }
 }
 
 export function deleteModel(dir: string, id: unknown): void {
   const m = known(dir, id)
+  if (inUse(dir, m.id)) throw new Refused(409, 'this model is in use; give its creatures another one first, and wait for a wake that still has it to end')
+  // the key first: one without its model would stay here unseen
+  const saved = keyOf(dir, m.id)
+  saveKey(dir, m.id, null)
   try { removeModel(dir, m.id) } catch (err) {
-    if (/in use/.test((err as Error).message)) throw new Refused(409, 'this model is in use; give its creatures another one first')
+    if (saved) saveKey(dir, m.id, saved.key, saved.url)
     throw err
   }
-  saveKey(dir, m.id, null)
 }

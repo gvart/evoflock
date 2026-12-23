@@ -1,15 +1,17 @@
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { readAs, writeAs, type Owner } from './creature-fs.ts'
+import { readAs, readPlain, writeAs, type Owner } from './creature-fs.ts'
 import { parseAccounts } from './accounts.ts'
-import { readLives, type LifeEntry } from './lives.ts'
+import { readLives, someoneLives, type LifeEntry } from './lives.ts'
 import { readSetup, writeSetup } from './setup.ts'
 import { Invalid } from './settings.ts'
 
 /** What only root can do, kept apart so tests can fake it. */
 export type LifeOps = {
   active(): boolean // creature.service is running
+  /** the same, but true when the system does not say; `active` when left out */
+  mayRun?(): boolean
   stop(): void
   disable(): void
   enableStart(): void
@@ -70,13 +72,13 @@ export function currentLife(e: LifeEnv): { lifeId: number; bornAt: number; lifes
 }
 
 function ended(e: LifeEnv): { at: number; lastWords: string | null } | null {
-  try { return JSON.parse(readFileSync(join(e.dataDir, 'ended.json'), 'utf8')) } catch { return null }
+  try { return JSON.parse(readPlain(join(e.dataDir, 'ended.json'))) } catch { return null }
 }
 // after a death cut short, ended.json may already be in the archive
 function readEndedIn(e: LifeEnv, l: LifeEntry): { at: number; lastWords: string | null } | null {
   if (!existsSync(e.livesDir)) return null
   for (const d of readdirSync(e.livesDir).filter((d) => d.startsWith(`${l.lifeId}-`))) {
-    try { return JSON.parse(readFileSync(join(e.livesDir, d, 'ended.json'), 'utf8')) } catch { /* not there */ }
+    try { return JSON.parse(readPlain(join(e.livesDir, d, 'ended.json'))) } catch { /* not there */ }
   }
   return null
 }
@@ -170,9 +172,16 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     rmSync(birthFile(e), { force: true })
     ops.enableStart()
   } catch (err) {
-    if (!readLives(e.keeperData).some((l) => l.diedAt === null)) loseMind(e)
-    writeFileSync(birthFile(e), JSON.stringify({ state: 'failed', lifeId, error: err instanceof Error ? err.message : String(err) } satisfies Birth))
+    if (someoneLives(e.keeperData) === false) loseMind(e)
+    console.error(`the birth of life ${lifeId} failed:`, err instanceof Error ? err.message : err)
+    writeFileSync(birthFile(e), JSON.stringify({ state: 'failed', lifeId, error: plainReason(err) } satisfies Birth))
   }
+}
+
+/** What the page may show: our own words, but not what the system or a program said, which holds paths and commands. */
+function plainReason(err: unknown): string {
+  const e = err as { code?: unknown; status?: unknown }
+  return err instanceof Error && (err instanceof Invalid || (e.code === undefined && e.status === undefined)) ? err.message : 'something failed on its machine; the log there has the details'
 }
 
 // a birth or a death goes on without it; the helper's next start clears what is left

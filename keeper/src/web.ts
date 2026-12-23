@@ -782,7 +782,11 @@ function makeSite(o: SiteOptions) {
     const model = r.model?.id ?? (what === 'give' ? (typeof b.model === 'string' ? b.model.slice(0, 100) : undefined) : id || undefined)
     try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: c.do, ok: r.ok, ...(model ? { model } : {}), ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
     if (!r.ok) return refusal(res, r)
-    return json(res, 200, r.model ? modelView(r.model) : { ok: true })
+    return json(res, 200, r.model ? modelView(r.model) : { ok: true, ...(r.waiting ? { waiting: true } : {}) })
+  }
+  async function modelNow(res: ServerResponse) {
+    const r = await ask({ do: 'creature-model-get' })
+    return r.ok && r.mind ? json(res, 200, { model: r.mind.model, limit: r.mind.limit, waiting: r.mind.waiting, before: r.mind.before }) : refusal(res, r)
   }
   // ending a life: its name typed back, a same-origin request, and at most END_MAX tries in END_WINDOW
   const END_MAX = 5
@@ -1154,7 +1158,7 @@ function makeSite(o: SiteOptions) {
     const c = obj(body)
     if (typeof c.do !== 'string') return json(res, 400, { ok: false, error: 'command must have a "do"' })
     if (c.do.startsWith('claude-')) return json(res, 400, { ok: false, error: 'Claude is connected through /api/claude' })
-    if (c.do.startsWith('model-') || c.do === 'creature-model') return json(res, 400, { ok: false, error: 'models have routes of their own' })
+    if (c.do.startsWith('model-') || c.do.startsWith('creature-model')) return json(res, 400, { ok: false, error: 'models have routes of their own' })
     if (c.do === 'creature-end') return json(res, 400, { ok: false, error: 'a life is ended through /api/creature/end' })
     const token = cookieOf(req) ?? ''
     const prev = lastSent.get(token)
@@ -1256,6 +1260,7 @@ function makeSite(o: SiteOptions) {
       if (path === '/api/hosts' && fed) return json(res, 200, { hosts: fed.fed.hosts() })
       if (path === '/api/claude') return json(res, 200, claudeView(await claudeStatus()))
       if (path === '/api/models' && ownModels) return modelsList(res)
+      if (path === '/api/creature/model') return modelNow(res)
       if (path === '/api/lives') return json(res, 200, { lives: livesView() })
       const lr = /^\/api\/lives\/(\d+)\/(review|download)$/.exec(path)
       if (lr) {

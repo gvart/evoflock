@@ -10,8 +10,8 @@ export type RelayOptions = {
   dir: string
   port: number
   host?: string
-  /** the key of a saved model, or null */
-  keyOf(id: string): string | null
+  /** the key of a saved model, if it was saved for this address; else null */
+  keyOf(id: string, url: string): string | null
 }
 
 const MAX_BODY = 8 * 1024 * 1024
@@ -166,9 +166,12 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     atEnd(req, res, () => open.set(who.creature, open.get(who.creature)! - 1))
     const { model, body } = rewrite(await inTurn(who.creature, req))
     if (req.socket.destroyed) return
-    const m = who.model
-    if (m.provider !== 'local' || !m.baseUrl || typeof model !== 'string' || (model !== m.modelId && model !== m.deepId)) throw new Refused(403, 'this is not the model you think with')
-    const key = o.keyOf(m.id)
+    // read anew: the creature decides how long its body takes, and all this may have changed meanwhile
+    const now = byToken(o.dir, token!)
+    if (now?.creature !== who.creature) throw new Refused(401, 'this needs your token')
+    const m = [now.model, now.before].find((x) => x && (model === x.modelId || model === x.deepId))
+    if (!m || m.provider !== 'local' || !m.baseUrl || typeof model !== 'string') throw new Refused(403, 'this is not the model you think with')
+    const key = o.keyOf(m.id, m.baseUrl)
     forward(req, res, new URL(`${m.baseUrl}/chat/completions`), {
       'content-type': 'application/json', 'content-length': body.length,
       ...(req.headers.accept ? { accept: req.headers.accept } : {}),

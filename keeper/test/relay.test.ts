@@ -8,8 +8,9 @@ import { connect, type AddressInfo, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { assign, normalUrl, saveModel, tempToken, type ModelEntry } from '../src/models.ts'
+import { assign, givenTo, keyReader, normalUrl, putGiven, saveModel, tempToken, type ModelEntry } from '../src/models.ts'
 import { startRelay } from '../src/relay.ts'
+import { addModel, changeModel } from '../src/minds.ts'
 
 const KEY = 'sk-very-secret-key-9876'
 const FORBIDDEN = /owner|keeper|observ|monitor|watch|recorder|sensor|mirror|seen/i
@@ -411,7 +412,55 @@ test('a changed assignment applies to the next call without a restart', async (t
   w.keys.b = 'sk-b'
   assert.equal((await w.call()).status, 200)
   assign(w.k, 2, 'b')
+  putGiven(w.k, 2, { ...givenTo(w.k, 2)!, before: undefined }) // its wake with the earlier one is over
   assert.equal((await w.call()).status, 403)
   assert.equal((await w.call({ body: '{"model":"b:8b"}' })).status, 200)
   assert.equal(w.got[1]!.headers.authorization, 'Bearer sk-b')
+})
+
+test('a new key never goes to the old address, however long a creature takes to send its call', async (t) => {
+  const w = await world(t)
+  const old: (string | undefined)[] = []
+  const other = createServer((req, res) => { old.push(req.headers.authorization); req.resume(); req.on('end', () => res.end('{}')) })
+  await once(other.listen(0, '127.0.0.1'), 'listening')
+  const relay = await startRelay({ dir: w.k, port: 0, host: '127.0.0.1', keyOf: keyReader(w.k) })
+  t.after(async () => { await relay.close(); other.closeAllConnections(); other.close() })
+  const m = addModel(w.k, { name: 'M', provider: 'local', modelId: 'm:1', baseUrl: `127.0.0.1:${(other.address() as AddressInfo).port}`, key: 'the-first-key-1234' })
+  const { token } = assign(w.k, 5, m.id)
+  const req = request({ port: relay.port, host: '127.0.0.1', agent: false, method: 'POST', path: '/v1/chat/completions', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` } })
+  const body = JSON.stringify({ model: 'm:1', messages: [] })
+  req.write(body.slice(0, 10))
+  await sleep(100)
+  changeModel(w.k, m.id, { baseUrl: w.at, key: 'the-second-key-5678' })
+  req.end(body.slice(10))
+  const [res] = await once(req, 'response') as [IncomingMessage]
+  res.resume()
+  assert.equal(res.statusCode, 200)
+  assert.deepEqual(old, [], 'the old server hears nothing')
+  assert.equal(w.got.at(-1)!.headers.authorization, 'Bearer the-second-key-5678')
+})
+
+test('a token taken away while the call is still being sent is not good any more', async (t) => {
+  const w = await world(t)
+  const req = w.open()
+  req.write('{"model":')
+  await sleep(100)
+  putGiven(w.k, 2, null)
+  req.end('"a:8b"}')
+  const [res] = await once(req, 'response') as [IncomingMessage]
+  res.resume()
+  assert.equal(res.statusCode, 401)
+  assert.equal(w.got.length, 0)
+})
+
+test('the earlier model answers until it is cleared, also when the creature is on Claude now', async (t) => {
+  const w = await world(t)
+  w.model('b')
+  const status = async (id: string) => (await w.call({ body: JSON.stringify({ model: `${id}:8b`, messages: [] }) })).status
+  assign(w.k, 2, 'b')
+  assert.deepEqual([await status('a'), await status('b')], [200, 200])
+  assign(w.k, 2, 'claude')
+  assert.deepEqual([await status('a'), await status('b')], [200, 403])
+  putGiven(w.k, 2, { ...givenTo(w.k, 2)!, before: undefined })
+  assert.equal(await status('a'), 401)
 })
