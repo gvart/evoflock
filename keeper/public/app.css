@@ -1434,8 +1434,8 @@ select { -webkit-appearance: none; appearance: none; min-height: 48px; padding: 
 .tab { position: relative; }
 .tab-dot { position: absolute; top: 6px; left: calc(50% + 6px); min-width: 22px; height: 22px; padding: 0 5px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; }
 .sw-item { position: relative; }
-.sw-dot { position: absolute; top: 8px; left: 30px; width: 10px; height: 10px; border-radius: 50%; background: var(--acc); box-shadow: 0 0 0 2px var(--rail); }
-.sw-chip .sw-dot { top: 4px; left: 26px; }
+.sw-dot { position: absolute; top: 4px; left: 46px; transform: translateX(-100%); min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--acc); color: var(--acc-ink); font-size: 14px; font-weight: 700; line-height: 20px; text-align: center; box-shadow: 0 0 0 2px var(--rail); }
+.sw-chip .sw-dot { top: 2px; left: 40px; }
 .so-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin: -6px 0 20px; }
 .so-pick { display: flex; align-items: center; gap: 10px; font-size: 15px; color: var(--t2); }
 .so-pick[hidden] { display: none; }
