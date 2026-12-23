@@ -1,0 +1,2 @@
+{"type":"message_end","message":{"role":"assistant","content":[],"api":"openai-responses","provider":"mind","model":"gpt-6.2-sol","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798034957268,"errorMessage":"mind API error (403): {\"message\":\"This model is not yours to use.\",\"code\":\"forbidden\"}","durationMs":16,"thinkingLevel":"medium"}}
+{"type":"agent_settled","aborted":false}

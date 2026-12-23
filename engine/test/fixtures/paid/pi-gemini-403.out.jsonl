@@ -1,0 +1,2 @@
+{"type":"message_end","message":{"role":"assistant","content":[],"api":"google-generative-ai","provider":"mind","model":"gemini-3.8-flash","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1798034975795,"errorMessage":"{\"error\":{\"code\":403,\"message\":\"This model is not yours to use.\",\"status\":\"PERMISSION_DENIED\"}}","durationMs":15,"thinkingLevel":"medium"}}
+{"type":"agent_settled","aborted":false}

@@ -15,19 +15,53 @@ export const signature = (n) => Buffer.from(`the thought of answer ${n}`).toStri
 const halves = (s) => [s.slice(0, Math.ceil(s.length / 2)), s.slice(Math.ceil(s.length / 2))].filter(Boolean);
 const withUsage = (key, usage) => (usage === null ? {} : { [key]: usage });
 
-// Each returns the events of a stream and `whole`, the answer of a call that does not stream.
+// What each format answers with when nothing else is scripted: 1200 tokens in, 40 out.
+const USAGE = {
+  chat: {
+    prompt_tokens: 1200, completion_tokens: 40, total_tokens: 1240,
+    prompt_tokens_details: { cached_tokens: 800, cache_write_tokens: 100 },
+    completion_tokens_details: { reasoning_tokens: 12 },
+  },
+  responses: {
+    input_tokens: 1200, input_tokens_details: { cached_tokens: 800, cache_write_tokens: 100 },
+    output_tokens: 40, output_tokens_details: { reasoning_tokens: 12 }, total_tokens: 1240,
+  },
+  gemini: { promptTokenCount: 1200, cachedContentTokenCount: 800, candidatesTokenCount: 28, thoughtsTokenCount: 12, totalTokenCount: 1240 },
+  messages: {
+    input_tokens: 300, cache_creation_input_tokens: 100, cache_read_input_tokens: 800,
+    cache_creation: { ephemeral_5m_input_tokens: 100, ephemeral_1h_input_tokens: 0 },
+    output_tokens: 40, service_tier: "standard",
+  },
+};
+
+// the same for the bill, in one shape; prompt includes cached and write
+const USED = {
+  chat: (u) => ({ prompt: u.prompt_tokens, cached: u.prompt_tokens_details?.cached_tokens, write: u.prompt_tokens_details?.cache_write_tokens, output: u.completion_tokens }),
+  responses: (u) => ({ prompt: u.input_tokens, cached: u.input_tokens_details?.cached_tokens, write: u.input_tokens_details?.cache_write_tokens, output: u.output_tokens }),
+  gemini: (u) => ({ prompt: u.promptTokenCount, cached: u.cachedContentTokenCount, output: (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0) }),
+  messages: (u) => ({
+    prompt: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0),
+    cached: u.cache_read_input_tokens, write: u.cache_creation_input_tokens, output: u.output_tokens,
+  }),
+};
+
+function dollars(price, { prompt = 0, cached = 0, write = 0, output = 0 }) {
+  const rate = price.over && prompt > price.over.above ? price.over : price;
+  return (price.call ?? 0) + ((prompt - cached - write) * rate.input + cached * rate.cached + write * rate.write + output * rate.output) / 1e6;
+}
+
+const BROKE = "the answer broke off";
+
+// Each returns the events of a stream, `last`, the ones that end it, and `whole`, the answer of a call that does not stream.
 const ANSWERS = {
   chat(reply, body, n) {
     const id = `chatcmpl-${n}`;
-    const usage = reply.usage === undefined ? {
-      prompt_tokens: 1200, completion_tokens: 40, total_tokens: 1240,
-      prompt_tokens_details: { cached_tokens: 800, cache_write_tokens: 100 },
-      completion_tokens_details: { reasoning_tokens: 12 },
-    } : reply.usage;
+    const usage = reply.usage === undefined ? USAGE.chat : reply.usage;
     const chunk = (extra) => ({ data: { id, object: "chat.completion.chunk", created: 0, model: body?.model, ...extra } });
     const delta = (d, finish = null) => chunk({ choices: [{ index: 0, delta: d, finish_reason: finish }] });
     const args = reply.tool && JSON.stringify(reply.tool.args);
-    const finish = reply.tool ? "tool_calls" : "stop";
+    const finish = reply.end === "cap" ? "length" : reply.tool ? "tool_calls" : "stop";
+    const error = { code: 502, message: BROKE };
     const call = (f) => ({ id: `call_${n}`, type: "function", function: { name: reply.tool.name, arguments: f } });
     return {
       events: [
@@ -36,8 +70,10 @@ const ANSWERS = {
         ...halves(reply.text ?? "").map((t) => delta({ content: t })),
         ...(reply.tool ? [delta({ tool_calls: [{ index: 0, ...call("") }] }), ...halves(args).map((t) => delta({ tool_calls: [{ index: 0, function: { arguments: t } }] }))] : []),
       ],
-      last: [delta({}, finish), ...(usage === null ? [] : [chunk({ choices: [], usage })]), { data: "[DONE]" }],
-      whole: {
+      last: reply.end === "error"
+        ? [chunk({ error, choices: [{ index: 0, delta: { content: "" }, finish_reason: "error" }] })]
+        : [delta({}, finish), ...(usage === null || !body?.stream_options?.include_usage ? [] : [chunk({ choices: [], usage })]), { data: "[DONE]" }],
+      whole: reply.end === "error" ? { error } : {
         id, object: "chat.completion", created: 0, model: body?.model,
         choices: [{ index: 0, message: { role: "assistant", content: reply.text ?? null, ...(reply.tool && { tool_calls: [call(args)] }) }, finish_reason: finish }],
         ...withUsage("usage", usage),
@@ -46,10 +82,7 @@ const ANSWERS = {
   },
 
   responses(reply, body, n) {
-    const usage = reply.usage === undefined ? {
-      input_tokens: 1200, input_tokens_details: { cached_tokens: 800, cache_write_tokens: 100 },
-      output_tokens: 40, output_tokens_details: { reasoning_tokens: 12 }, total_tokens: 1240,
-    } : reply.usage;
+    const usage = reply.usage === undefined ? USAGE.responses : reply.usage;
     const events = [];
     const output = [];
     const send = (type, extra) => events.push({ event: type, data: { type, ...extra } });
@@ -92,37 +125,45 @@ const ANSWERS = {
       send("response.output_item.done", { output_index: at.output_index, item: done });
       output.push(done);
     }
-    const whole = { ...base, status: "completed", output, ...withUsage("usage", usage) };
-    return { events, last: [{ event: "response.completed", data: { type: "response.completed", response: whole } }], whole };
+    const error = { code: "server_error", message: BROKE };
+    if (reply.end === "error") return { events, last: [{ event: "error", data: { type: "error", ...error, param: null } }], whole: { error } };
+    const [status, why] = { cap: ["incomplete", { incomplete_details: { reason: "max_output_tokens" } }], failed: ["failed", { error }] }[reply.end] ?? ["completed", {}];
+    const whole = { ...base, status, ...why, output, ...withUsage("usage", usage) };
+    return { events, last: [{ event: `response.${status}`, data: { type: `response.${status}`, response: whole } }], whole };
   },
 
   gemini(reply, body, n, model) {
-    const usage = reply.usage === undefined ? {
-      promptTokenCount: 1200, cachedContentTokenCount: 800, candidatesTokenCount: 28, thoughtsTokenCount: 12, totalTokenCount: 1240,
-    } : reply.usage;
-    const chunk = (parts, extra) => ({
+    const usage = reply.usage === undefined ? USAGE.gemini : reply.usage;
+    const chunk = (parts, extra, counts = usage) => ({
       candidates: [{ content: { role: "model", parts }, index: 0, ...extra }],
-      ...withUsage("usageMetadata", usage), modelVersion: model, responseId: `answer-${n}`,
+      ...withUsage("usageMetadata", counts), modelVersion: model, responseId: `answer-${n}`,
     });
+    // before the end a chunk counts only what came so far; without a total there is nothing to share out
+    const soFar = (share) => {
+      if (typeof usage?.totalTokenCount !== "number") return null;
+      const prompt = usage.promptTokenCount ?? 0;
+      const output = Math.floor((usage.totalTokenCount - prompt) * share);
+      const thoughts = Math.min(usage.thoughtsTokenCount ?? 0, output);
+      return { ...usage, candidatesTokenCount: output - thoughts, thoughtsTokenCount: thoughts, totalTokenCount: prompt + output };
+    };
     const thoughts = halves(reply.thinking ?? "").map((text) => ({ text, thought: true }));
     const texts = halves(reply.text ?? "").map((text) => ({ text }));
     // with a tool the signature is on the call, otherwise on the last part, which may be empty
     const end = reply.tool
       ? { functionCall: { name: reply.tool.name, args: reply.tool.args, id: `call_${n}` }, ...(reply.thinking && { thoughtSignature: signature(n) }) }
       : { text: "", ...(reply.thinking && { thoughtSignature: signature(n) }) };
+    const parts = [...thoughts, ...texts];
+    const finish = { finishReason: reply.end === "cap" ? "MAX_TOKENS" : "STOP" };
+    const error = { error: { code: 503, message: BROKE, status: "UNAVAILABLE" } };
     return {
-      events: [...thoughts, ...texts].map((p) => ({ data: chunk([p]) })),
-      last: [{ data: chunk([end], { finishReason: "STOP" }) }],
-      whole: chunk([...thoughts, ...texts, end], { finishReason: "STOP" }),
+      events: parts.map((p, i) => ({ data: chunk([p], {}, soFar((i + 1) / (parts.length + 1))) })),
+      last: [{ data: reply.end === "error" ? error : chunk([end], finish) }],
+      whole: reply.end === "error" ? error : chunk([...parts, end], finish),
     };
   },
 
   messages(reply, body, n) {
-    const usage = reply.usage === undefined ? {
-      input_tokens: 300, cache_creation_input_tokens: 100, cache_read_input_tokens: 800,
-      cache_creation: { ephemeral_5m_input_tokens: 100, ephemeral_1h_input_tokens: 0 },
-      output_tokens: 40, service_tier: "standard",
-    } : reply.usage;
+    const usage = reply.usage === undefined ? USAGE.messages : reply.usage;
     const base = { id: `msg_${n}`, type: "message", role: "assistant", model: body?.model };
     const content = [
       ...(reply.thinking ? [{ type: "thinking", thinking: reply.thinking, signature: signature(n) }] : []),
@@ -144,7 +185,9 @@ const ANSWERS = {
       else for (const partial_json of halves(JSON.stringify(b.input))) delta(i, { type: "input_json_delta", partial_json });
       send("content_block_stop", { index: i });
     }
-    const stop = { stop_reason: reply.tool ? "tool_use" : "end_turn", stop_sequence: null };
+    const error = { type: "error", error: { type: "overloaded_error", message: BROKE } };
+    if (reply.end === "error") return { events, last: [{ event: "error", data: error }], whole: error };
+    const stop = { stop_reason: reply.end === "cap" ? "max_tokens" : reply.tool ? "tool_use" : "end_turn", stop_sequence: null };
     return {
       events,
       last: [
@@ -161,7 +204,7 @@ const errorBody = (kind, status, message) =>
     : kind === "gemini" ? { error: { code: status, message, status: "SCRIPTED" } }
       : { error: { message, type: "scripted", code: null } };
 
-export async function startFakeProvider(kind, script) {
+export async function startFakeProvider(kind, script, price) {
   const replies = [...script];
   const requests = [];
   const timers = new Set();
@@ -173,6 +216,7 @@ export async function startFakeProvider(kind, script) {
     timers.add(t);
   });
   let n = 0;
+  let bill = 0;
 
   const server = http.createServer(async (req, res) => {
     const chunks = [];
@@ -199,7 +243,12 @@ export async function startFakeProvider(kind, script) {
     const next = replies.shift();
     const reply = typeof next === "function" ? next(request) : next;
     if (!reply) return json(400, errorBody(kind, 400, "the script has no more replies"));
-    if (reply.status && reply.status !== 200) {
+    if (reply.end === "failed" && kind !== "responses") return json(400, errorBody(kind, 400, `${kind} has no such ending: failed`));
+    // an error costs nothing unless scripted; an answer costs the same however it ends and whatever it tells
+    const answers = !reply.status || reply.status === 200;
+    if (price && reply.bill) bill += dollars(price, reply.bill);
+    else if (price && answers) bill += kind === "chat" && typeof reply.usage?.cost === "number" ? reply.usage.cost : dollars(price, USED[kind](reply.usage ?? USAGE[kind]));
+    if (!answers) {
       if (reply.hangMs) await wait(reply.hangMs);
       return json(reply.status, reply.body ?? errorBody(kind, reply.status, `scripted error ${reply.status}`), reply.headers);
     }
@@ -208,16 +257,19 @@ export async function startFakeProvider(kind, script) {
     const streams = kind === "gemini" ? match[2] === "streamGenerateContent" : body?.stream === true;
     if (!streams) {
       if (reply.hangMs) await wait(reply.hangMs);
-      return json(200, reply.body ?? answer.whole, reply.headers);
+      if (reply.cutAfter === undefined) return json(200, reply.body ?? answer.whole, reply.headers);
+      const text = Buffer.from(JSON.stringify(reply.body ?? answer.whole));
+      res.writeHead(200, { "content-type": "application/json", "content-length": text.length, ...reply.headers });
+      return res.write(text.subarray(0, text.length >> 1), () => res.destroy());
     }
     res.writeHead(200, { "content-type": "text/event-stream", ...reply.headers });
     if (kind === "chat") res.write(": OPENROUTER PROCESSING\n\n");
-    let sent = 0;
-    for (const [i, e] of [...answer.events, ...answer.last].entries()) {
+    const events = [...answer.events, ...answer.last];
+    const cutAt = reply.cutAfter === undefined ? -1 : Math.min(reply.cutAfter, events.length - 1);
+    for (const [i, e] of events.entries()) {
       if (reply.hangMs && i === answer.events.length) await wait(reply.hangMs);
-      if (sent === reply.cutAfter) return setTimeout(() => res.destroy(), 100); // once the caller has read what came before
+      if (i === cutAt) return setTimeout(() => res.destroy(), 100); // once the caller has read what came before
       res.write(`${e.event ? `event: ${e.event}\n` : ""}data: ${typeof e.data === "string" ? e.data : JSON.stringify(e.data)}\n\n`);
-      sent++;
     }
     res.end();
   });
@@ -226,6 +278,10 @@ export async function startFakeProvider(kind, script) {
   return {
     url: `http://127.0.0.1:${server.address().port}`,
     requests,
+    billed() {
+      if (!price) throw new Error("no price was given");
+      return bill;
+    },
     close: () => new Promise((resolve) => {
       for (const t of timers) clearTimeout(t);
       server.close(() => resolve());
