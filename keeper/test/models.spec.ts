@@ -1649,3 +1649,59 @@ test('money kept for a last wake: only who ends in that day or week is named', a
     expect(said).toEqual(['$0.50 is kept for Wren’s last wake today.', 'Of this week, $0.50 is kept for Wren’s last wake on Thursday.', 'Of this week, $1.00 is kept for the last wakes of Wren and Bo.'])
   } finally { await x.close() }
 })
+
+test('a paid model is saved once, also when Enter is pressed again while its price is compared', async ({ page }) => {
+  const x = await paidWorld()
+  try {
+    await open(page, x.w, 'settings/models')
+    await button(page, 'Add a model').click()
+    await toPrice(page)
+    await button(page, 'This price is right').click()
+    await expect(label(page, 'A day')).toBeVisible()
+    let posts = 0
+    page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/api/models')) posts++ })
+    await page.route('**/api/models/prices?*', async (r) => { await wait(1500); await r.fallback() })
+    await label(page, 'A day').press('Enter')
+    await wait(700)
+    await page.locator('#mo-new form').evaluate((f: HTMLFormElement) => f.requestSubmit())
+    await expect(page.locator('#mo-new h2')).toHaveText('Test and name it')
+    await wait(300)
+    expect(posts).toBe(1)
+    expect(x.entries()).toHaveLength(1)
+  } finally { await x.close() }
+})
+
+test('counting the money of a model: a list that changed on the way is told', async ({ page }) => {
+  const x = await paidWorld()
+  try {
+    await open(page, x.w, 'settings/models')
+    await saved(page, '', { name: 'Uncounted', provider: 'openrouter', modelId: 'z/plain', baseUrl: undefined, key: 'sk-or-SENTINEL-key-4321' })
+    await go(page, '#/settings/schedule'); await go(page, '#/settings/models')
+    await item(page, 'Uncounted').getByRole('button', { name: /^Count its money/ }).click()
+    await button(page, 'This price is right').click()
+    await expect(label(page, 'A day')).toBeVisible()
+    x.m.listed.now = [{ id: 'z/plain', contextWindow: 128_000, price: { ...PRICE, output: 12 } }]
+    await button(page, 'Save the limits').click()
+    await expect(page.locator('#mo-msg')).toHaveText('Saved. The price list changed in the meantime. The price you entered counts: compare it again with “Price” in the list.')
+  } finally { await x.close() }
+})
+
+test('a test that did not run, or was refused for its key: one full stop, and the way on', async ({ page }) => {
+  const x = await paidWorld()
+  try {
+    await open(page, x.w, 'settings/models')
+    await paidOne(page)
+    await go(page, '#/settings/schedule'); await go(page, '#/settings/models')
+    await page.route('**/api/models/*/test', (r) => r.fulfill({ status: 409, json: { ok: false, error: 'The money for today is used up. More comes at midnight.' } }))
+    await item(page, 'Paid').getByRole('button', { name: /^Test/ }).click()
+    await button(page, 'Test it').click()
+    await expect(page.locator('#mo-msg')).toHaveText('Not tested: The money for today is used up. More comes at midnight.')
+    await page.unroute('**/api/models/*/test')
+    await page.route('**/api/models/*/test', async (r) => { const { models } = await ask(page, 'GET', '/api/models'); await r.fulfill({ json: { ...models.at(-1), test: { at: 1, answered: false, tools: false, error: 'the server does not accept the key, or wants one; enter the right key' } } }) })
+    await button(page, 'Add a model').click()
+    await toPrice(page)
+    await button(page, 'This price is right').click(); await button(page, 'Next').click()
+    await button(page, 'Test it').click()
+    await expect(page.locator('#mo-new').getByRole('status')).toContainText('Save it, then enter the key with “Edit” in the list. Until it answers, no creature can have it.')
+  } finally { await x.close() }
+})

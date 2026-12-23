@@ -165,6 +165,7 @@ const CAN_READ = 'creature that lives outside a container could read this key.'
 const keyNote = (counted) => el('p', 'say-box mo-tip', counted ? `A ${CAN_READ}` : `Its money is not counted, and its limit is in hours. Once it is in the list you can enter its price, and it is counted. Also set a spending limit at that service: a ${CAN_READ}`)
 const PAID_TEST = 'This makes one short paid call.'
 const ROSE = 'The price list changed in the meantime. The higher price counts until you confirm it with “Price” in the list.'
+const MOVED = 'The price list changed in the meantime. The price you entered counts: compare it again with “Price” in the list.'
 const again = (text) => {
   const b = el('button', 'btn btn-acc', text)
   b.type = 'submit'
@@ -179,6 +180,8 @@ async function listed(provider, modelId) {
   const r = await send('GET', `/api/models/prices?${new URLSearchParams({ provider, modelId })}`)
   return r.ok ? r : { error: r.error ?? noAnswer }
 }
+/** Whether the list has another price now than the one that was looked at: a first price counts as it was entered. */
+const listMoved = async (provider, ids, seen) => (await Promise.all(ids.map((id) => listed(provider, id)))).some((now, i) => !!now.price && JSON.stringify(now.price) !== JSON.stringify(seen[i].price))
 /** Another model in an entry whose money is counted costs something else. The first time its price is put into `box` to be
  *  looked at, and nothing is sent; the next time it goes along. Gives what to send, or null when it has to be looked at first. */
 function newPrices(m, box, fail) {
@@ -360,13 +363,12 @@ export function addModel(root, onDone, { onCancel = () => {}, counted = true } =
   async function save(s, money) {
     s.busy(true)
     const r = await send('POST', '/api/models', { name: [...a.modelId].slice(0, 80).join(''), provider: paid() ? a.who : 'local', modelId: a.modelId, ...(paid() ? {} : { baseUrl: a.address }), ...(a.key ? { key: a.key } : {}), ...(money ? { money } : {}) })
+    // still busy: a second press now would save it twice
+    if (r.ok) a.moved = !!money && await listMoved(a.who, [a.modelId], [a.listed])
     s.busy(false)
     if (!r.ok) return sentence(r.error ?? noAnswer)
     a.model = r
     a.key = ''
-    // the price that was looked at counts, but it may not be the one in the list any more
-    const now = money && await listed(a.who, a.modelId)
-    a.moved = !!now?.price && JSON.stringify(now.price) !== JSON.stringify(a.listed.price)
     if (!s.left) name()
     if (!costs(r)) runTest(r)
     return ''
@@ -423,7 +425,7 @@ export function addModel(root, onDone, { onCancel = () => {}, counted = true } =
       if (!r.ok) return s.fail(sentence(r.error ?? noAnswer))
       close(); onCancel()
     })
-    const s = step(paid() ? 6 : 4, 'Test and name it', [...(a.moved ? [el('p', 'small warn-t', 'The price list changed in the meantime. The price you entered counts: compare it again with “Price” in the list.')] : []), box, again, nBox, adv, prices], [drop, go('Save')], async () => {
+    const s = step(paid() ? 6 : 4, 'Test and name it', [...(a.moved ? [el('p', 'small warn-t', MOVED)] : []), box, again, nBox, adv, prices], [drop, go('Save')], async () => {
       const n = nm.value.trim()
       if (!n) return s.fail('Give it a name.')
       const set = { ...(n !== a.model.name ? { name: n } : {}), ...changes() }
@@ -753,7 +755,11 @@ async function countMoney(m, no = '') {
       const l = lim.read()
       if (!l) return
       const r = await send('PATCH', `/api/models/${m.id}`, { money: { ...money, ...l, priceFor } })
-      if (r.ok) return saved(m, 'Limits', r)
+      if (r.ok) {
+        const moved = await listMoved(m.provider, ids, got)
+        await saved(m, 'Limits', r)
+        return moved && !r.money?.confirm ? msg(`Saved. ${MOVED}`) : undefined
+      }
       const no = sentence(r.error ?? noAnswer)
       await readAgain(m)
       await showModels()
