@@ -56,7 +56,7 @@ const NOTHING = { 'content-security-policy': "default-src 'none'; sandbox", 'x-c
 type Read = (rel: string) => Promise<Buffer | null>
 
 export class LiveCanvases {
-  private readonly given = new Map<string, { origin: string; version: string; until: number; read: Read }>()
+  private readonly given = new Map<string, { origin: string; version: string; until: number; read: Read; last?: Promise<Buffer | null> }>()
   private readonly now: Now
   constructor(now: Now) { this.now = now }
 
@@ -86,7 +86,9 @@ export class LiveCanvases {
     const rel = canvasPath(m[3]!)
     const type = rel === null ? '' : canvasType(rel)
     if (rel === null || dest === 'document' || (type.startsWith('text/html') && !framed)) return no(headers)
-    const data = await g.read(rel)
+    // one at a time for each address, and none that nobody waits for: a page can ask for far more than it takes
+    const data = await (g.last = (g.last ?? Promise.resolve(null)).catch(() => null).then(() => (res.destroyed ? null : g.read(rel))))
+    if (res.destroyed) return
     if (!data) return no(headers)
     res.writeHead(200, { ...headers, 'content-type': type, 'content-length': String(data.length) })
     res.end(data)

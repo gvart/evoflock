@@ -6,7 +6,7 @@ import { parseAccounts } from './accounts.ts'
 import { readLives, someoneLives, type LifeEntry } from './lives.ts'
 import { readSetup, writeSetup } from './setup.ts'
 import { Invalid, plainReason } from './settings.ts'
-import { CANVAS_DIR } from './canvas.ts'
+import { CANVAS_COPIES, CANVAS_DIR } from './canvas.ts'
 
 /** What only root can do, kept apart so tests can fake it. */
 export type LifeOps = {
@@ -267,8 +267,6 @@ export function checkDeath(e: LifeEnv): 'died' | 'alive' | 'none' {
   return 'died'
 }
 
-/** Where an ended life keeps the copies of its canvas. */
-export const CANVAS_COPIES = 'canvas-copies'
 const ENDED_BY_YOU = 'ended by you'
 const endingFile = (e: LifeEnv) => join(e.keeperData, 'ending.json')
 function readEnding(e: LifeEnv, lifeId: number): { at: number } | null {

@@ -1,13 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { CANVAS_DIR, canvases, copyCanvas, drawnBy, drawScript, drawUnit, isPicture, MAX_COPIES, MAX_COPIES_BYTES, MAX_COPY_FILES, prune, readCanvas, readCopy, wakeEnded, type Version } from '../src/canvas.ts'
-import { canvasPath, canvasType } from '../src/canvas-serve.ts'
-import { homeOp, quietCommand } from '../src/home-files.ts'
+import { canvasPath, canvasType, LiveCanvases } from '../src/canvas-serve.ts'
+import { checkRel, excludedName, homeOp, homeScript, MAX_TREE, quietCommand } from '../src/home-files.ts'
 import { birth, checkDeath, startBirth } from '../src/lifecycle.ts'
 import { readLives } from '../src/lives.ts'
 import { EventLog } from '../src/log.ts'
@@ -22,6 +23,7 @@ import type { HelperEnv } from '../src/helper.ts'
 import { localWeb } from '../src/local-web.ts'
 import { hashPassword, startWeb } from '../src/web.ts'
 
+const MIN = 60_000
 const me = { uid: process.getuid!(), gid: process.getgid!() }
 const LIFE = { lifeId: 1, name: 'Moss', bornAt: T, lifespanDays: null, diesAt: null, mode: 'with', diedAt: null, lastWords: null, archivePath: null }
 
@@ -43,10 +45,8 @@ test('a copy is made when the folder changed, and only then', async () => {
   assert.equal(await w.copy(), null, 'no folder')
   mkdirSync(join(w.c.home, 'canvas'))
   assert.equal(await w.copy(), null, 'an empty one')
-  w.put('notes.txt')
-  assert.equal(await w.copy(), null, 'no page yet')
   assert.equal(existsSync(w.dir), false)
-  w.put('index.html', '<h1>hi</h1>'); w.put('a/b.js', 'let x')
+  w.put('notes.txt'); w.put('index.html', '<h1>hi</h1>'); w.put('a/b.js', 'let x')
   const v = (await w.copy())!
   assert.deepEqual(names(join(w.dir, v.id)), ['a/b.js', 'index.html', 'notes.txt'])
   assert.equal(readFileSync(join(w.dir, v.id, 'index.html'), 'utf8'), '<h1>hi</h1>')
@@ -54,9 +54,6 @@ test('a copy is made when the folder changed, and only then', async () => {
   w.put('index.html', '<h1>hello</h1>')
   const v2 = (await w.copy())!
   assert.deepEqual(w.index()!.versions.map((x) => x.id), [v.id, v2.id])
-  // readable without rights inside, and closed around it
-  assert.equal(statSync(join(w.dir, v2.id)).mode & 0o777, 0o755)
-  assert.equal(statSync(join(w.dir, v2.id, 'a/b.js')).mode & 0o777, 0o644)
   assert.equal(statSync(w.dir).mode & 0o007, 0)
 })
 
@@ -81,12 +78,7 @@ test('no link is followed, and secrets, hidden names and what is too much stay o
   symlinkSync(w.root, join(w.c.home, 'canvas', 'up'))
   const v = (await w.copy())!
   assert.deepEqual(names(join(w.dir, v.id)), ['index.html', 'z.txt'])
-  assert.deepEqual(v.left, ['api_token.txt', 'big.bin'])
-  // the canvas itself a link: nothing
-  const x = world()
-  mkdirSync(join(x.root, 'other')); writeFileSync(join(x.root, 'other', 'index.html'), 'x')
-  symlinkSync(join(x.root, 'other'), join(x.c.home, 'canvas'))
-  assert.equal(await x.copy(), null)
+  assert.deepEqual(v.left, ['api_token.txt', 'link.txt', 'up', 'big.bin'])
 })
 
 test('at most 500 files, the page itself always among them', async () => {
@@ -114,28 +106,85 @@ test('200 copies and 200 MB: the oldest go first, the newest always stays', () =
   assert.deepEqual(prune({ sig: '', versions: [v(1, MAX_COPIES_BYTES * 2)] }).gone, [])
 })
 
-test('what runs as the creature says nothing about why, and reading leaves the times as they were', () => {
-  const [cmd, args] = quietCommand({ uid: 60002, gid: 60002 }, { op: 'copy', home: '/h', project: 'canvas', first: 'index.html', maxBytes: 1, maxFiles: 1 })
+test('a page that cannot be shown is not "nothing": a link, too large, or files without a page', async () => {
+  const link = world(), top = world(), large = world(), other = world(), mine = world()
+  writeFileSync(join(link.root, 'p.html'), 'x'); link.put('a.css'); symlinkSync(join(link.root, 'p.html'), join(link.c.home, 'canvas', 'index.html'))
+  mkdirSync(join(top.root, 'other')); writeFileSync(join(top.root, 'other', 'index.html'), 'x'); symlinkSync(join(top.root, 'other'), join(top.c.home, 'canvas'))
+  large.put('index.html'); truncateSync(join(large.c.home, 'canvas', 'index.html'), 21 * 1024 * 1024)
+  other.put('notes.txt')
+  for (const w of [link, top, large, other]) {
+    assert.equal(await w.copy(), null)
+    assert.deepEqual([w.index()!.none, w.index()!.versions], [true, []])
+  }
+  other.put('index.html')
+  assert.ok(await other.copy())
+  assert.equal(other.index()!.none, undefined)
+  mkdirSync(join(mine.c.home, 'canvas'))
+  assert.equal(await mine.copy(), null)
+  assert.equal(mine.index(), null, 'an empty folder is nothing')
+})
+
+test('one odd name does not stop the rest: a backslash, a very deep path, and thousands of files before the page', async () => {
+  const w = world()
+  w.put('index.html'); w.put('a\\b.png'); w.put('z.css')
+  let deep = 'd'.repeat(200)
+  for (let i = 0; i < 3; i++) deep += '/' + 'd'.repeat(200)
+  w.put(`${deep}/x.txt`); w.put(`${'e/'.repeat(25)}x.txt`)
+  const v = (await w.copy())!
+  assert.deepEqual(names(join(w.dir, v.id)).filter((n) => !n.startsWith('d')), ['index.html', 'z.css'])
+  assert.ok(v.left!.includes('a\\b.png') && v.left!.some((x) => x.startsWith('e/')), String(v.left))
+  const many = world()
+  for (let i = 0; i < 5100; i++) many.put(`a${i}.txt`, '')
+  many.put('index.html')
+  const m = (await many.copy())!
+  assert.equal(m.files, MAX_COPY_FILES)
+  assert.ok(existsSync(join(many.dir, m.id, 'index.html')))
+})
+
+test('a folder with more names than anyone needs is not read to its end', () => {
+  const read = { n: 0 }
+  const plain = { isDirectory: () => true, isFile: () => false, isSymbolicLink: () => false, size: 0, mtimeMs: 0 }
+  const fs = { lstatSync: () => plain, opendirSync: () => ({ readSync: () => (read.n++, { name: `.x${read.n}` }), closeSync() {} }) }
+  assert.deepEqual(homeOp(fs as never, path, { op: 'tree', home: '/h', project: 'canvas' }), [])
+  assert.ok(read.n <= 2 * MAX_TREE + 1, String(read.n))
+})
+
+test('of a canvas what a web page is made of always passes, anything else not when it may be a secret; folders as before', async () => {
+  for (const n of ['monkey.png', 'keyframes.css', 'tokens.js', 'Keyboard.MP3', 'secret.svg', 'id_card.webp', 'key.woff2']) { assert.equal(excludedName(n, true), false, n); assert.deepEqual(checkRel(`a/${n}`, true), ['a', n]) }
+  for (const n of ['api_token.txt', 'secret.txt', 'credentials.json', 'id_rsa', 'server.pem', 'accounts.json', 'key.json', '.env', '.a.css', 'prod.env']) { assert.equal(excludedName(n, true), true, n); assert.throws(() => checkRel(n, true)) }
+  assert.throws(() => checkRel('monkeys.png/a.css', true))
+  assert.throws(() => checkRel('monkey.png'), 'a project has the old rule')
+  const w = world()
+  for (const n of ['index.html', 'monkey.png', 'secret.txt', 'secrets/a.css', 'keys/b.css']) w.put(n)
+  const v = (await w.copy())!
+  assert.deepEqual([names(join(w.dir, v.id)), v.left], [['index.html', 'monkey.png', 'secrets/a.css'], ['keys', 'secret.txt']])
+})
+
+test('the list of processes tells nothing: what is read and why goes in on stdin, and reading leaves the times as they were', () => {
+  const [cmd, args] = quietCommand({ uid: 60002, gid: 60002 })
   assert.equal(cmd, 'unshare')
   assert.ok(args.includes('--reuid=60002') && args.includes('--regid=60002') && args.includes('--clear-groups'))
   assert.match(args.join(' '), /mount -o remount,bind,noatime/)
-  for (const s of [args.join(' '), homeOp.toString()]) assert.doesNotMatch(s, /owner|keeper|observ|monitor|watch|recorder|sensor|mirror|seen/i)
-  assert.match(homeOp.toString(), /O_NOATIME/)
+  assert.deepEqual(args.slice(-2), ['--max-old-space-size=256', '-'])
+  assert.doesNotMatch([...args, ...drawUnit()].join(' '), /canvas|creature|keeper|observ|picture|page|home\//i)
+  const script = homeScript({ op: 'copy', home: '/h', project: 'canvas', first: 'index.html', maxBytes: 1, maxFiles: 1 })
+  assert.doesNotMatch(script, /owner|keeper|observ|monitor|watch|recorder|sensor|mirror|seen/i)
+  assert.match(script, /O_NOATIME/)
 })
 
-test('the picture is made by a passing unit without a network or rights, which reads the one copy; the browser keeps its own walls', () => {
-  const a = drawUnit('/var/lib/keeper/canvas/7')
+test('the picture is made by a passing unit without a network or rights, slowly, with little room; the browser keeps its own walls', () => {
+  const a = drawUnit()
   const props = a.filter((x) => x.startsWith('--property=')).map((x) => x.slice(11))
-  for (const p of ['DynamicUser=yes', 'PrivateNetwork=yes', 'ProtectHome=yes', 'ProtectSystem=strict', 'PrivateTmp=yes', 'NoNewPrivileges=yes', 'CapabilityBoundingSet=', 'BindReadOnlyPaths=/var/lib/keeper/canvas/7:/var/page', 'MemorySwapMax=0']) assert.ok(props.includes(p), p)
-  for (const p of ['RuntimeMaxSec=', 'MemoryMax=', 'TasksMax=', 'TemporaryFileSystem=/var:ro']) assert.ok(props.some((x) => x.startsWith(p)), p)
-  const script = drawScript({ dir: '/var/page', tmp: '/tmp', browser: '/usr/bin/chromium', ms: 1, width: 1280, height: 800 })
-  assert.doesNotMatch(a.join(' ') + script, /RestrictNamespaces|no-sandbox|SystemCallFilter|MemoryDenyWriteExecute/)
-  // the name is one the sensors take for a passing unit, and nothing in the unit's own words says what it is for
+  for (const p of ['DynamicUser=yes', 'PrivateNetwork=yes', 'ProtectHome=yes', 'ProtectSystem=strict', 'NoNewPrivileges=yes', 'CapabilityBoundingSet=', 'MemorySwapMax=0', 'CPUQuota=50%', 'InaccessiblePaths=/tmp -/run/dbus']) assert.ok(props.includes(p), p)
+  for (const p of ['RuntimeMaxSec=', 'MemoryMax=', 'TasksMax=']) assert.ok(props.some((x) => x.startsWith(p)), p)
+  assert.match(props.find((x) => x.startsWith('TemporaryFileSystem='))!, /^TemporaryFileSystem=\/var:ro .*\/mnt:size=256M,mode=1777$/)
   assert.match(a.find((x) => x.startsWith('--unit='))!, /^--unit=run-u\d+$/)
-  assert.doesNotMatch(a.find((x) => x.startsWith('--description='))!, /canvas|picture|keeper|observ/i)
+  assert.deepEqual(a.slice(-2), ['/usr/bin/node', '-'])
+  const script = drawScript({ files: {}, tmp: '/mnt', browser: '/usr/bin/chromium', ms: 1, width: 1280, height: 800, window: 1000 })
+  assert.doesNotMatch(a.join(' ') + script, /RestrictNamespaces|no-sandbox|SystemCallFilter|MemoryDenyWriteExecute/)
 })
 
-const png = (w = 1280, h = 800) => { const b = Buffer.alloc(40); Buffer.from('89504e470d0a1a0a', 'hex').copy(b); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return b }
+const png = (w = 1280, h = 1000) => { const b = Buffer.alloc(40); Buffer.from('89504e470d0a1a0a', 'hex').copy(b); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return b }
 
 test('after a wake has ended: a copy, then its picture; none while it is awake; a picture that fails holds nothing up', async () => {
   const a = world(), b = world()
@@ -143,7 +192,8 @@ test('after a wake has ended: a copy, then its picture; none while it is awake; 
   const ev = (l: EventLog, type: string, wakeId: number) => l.append({ at: T, wakeId, source: 'creature', type, payload: {} })
   const drawn: string[] = []
   let running = 0
-  const tick = canvases({ all: () => [{ ...a.c, id: 1 }, { ...b.c, id: 2 }], now: () => T, draw: async (copy) => {
+  const clock = { t: T }
+  const tick = canvases({ all: () => [{ ...a.c, id: 1 }, { ...b.c, id: 2 }], now: () => clock.t, wait: () => 5 * MIN, draw: async (copy) => {
     assert.equal(++running, 1, 'one at a time')
     await new Promise((r) => setTimeout(r, 5)); running--
     drawn.push(copy)
@@ -157,16 +207,29 @@ test('after a wake has ended: a copy, then its picture; none while it is awake; 
   await tick()
   assert.equal(a.index(), null, 'awake')
   ev(log, 'wake-end', 1); ev(logB, 'wake-end', 1)
+  await tick()
+  assert.equal(a.index(), null, 'not at once')
+  clock.t += 4 * MIN
+  ev(log, 'wake-start', 2)
+  await tick()
+  ev(log, 'wake-end', 2)
+  await tick()
+  clock.t += 2 * MIN
+  await tick()
+  assert.deepEqual([a.index(), b.index()!.versions.length], [null, 1], 'a new wake started the wait again')
+  clock.t += 4 * MIN
   await Promise.all([tick(), tick()])
-  assert.deepEqual([a.index()!.versions[0]!.picture, b.index()!.versions[0]!.picture], [false, true])
-  assert.ok(existsSync(join(b.dir, `${b.index()!.versions[0]!.id}.png`)))
+  assert.deepEqual([a.index()!.versions[0]!.picture, b.index()!.versions[0]!.picture], [true, false])
+  assert.ok(existsSync(join(a.dir, `${a.index()!.versions[0]!.id}.png`)))
   await tick()
   assert.equal(drawn.length, 2, 'no second try')
   // changed while asleep: not before the next wake has ended
   a.put('index.html', 'again')
   await tick()
   assert.equal(a.index()!.versions.length, 1)
-  ev(log, 'wake-start', 2); ev(log, 'wake-end', 2)
+  ev(log, 'wake-start', 3); ev(log, 'wake-end', 3)
+  await tick()
+  clock.t += 5 * MIN
   await tick()
   assert.equal(a.index()!.versions.length, 2)
 })
@@ -175,7 +238,7 @@ test('without a browser there is a copy, no picture, and that is said', async ()
   const w = world()
   new EventLog(join(w.c.keeperData, 'events.db')).append({ at: T, wakeId: 1, source: 'creature', type: 'wake-end', payload: {} })
   w.put('index.html')
-  await canvases({ all: () => [{ ...w.c, id: 1 }], now: () => T, draw: null })()
+  await canvases({ all: () => [{ ...w.c, id: 1 }], now: () => T, wait: () => 0, draw: null })()
   assert.equal(w.index()!.noBrowser, true)
   assert.equal(w.index()!.versions[0]!.picture, undefined)
 })
@@ -185,13 +248,22 @@ test('it goes with the life: into the archive at its death, and a new life start
   await birth(e, { lifespanDays: 1, mode: 'with' }, startBirth(e, { lifespanDays: 1, mode: 'with' }))
   mkdirSync(join(e.creatureHome, 'canvas'), { recursive: true })
   writeFileSync(join(e.creatureHome, 'canvas', 'index.html'), 'mine')
-  await copyCanvas({ home: e.creatureHome, owner: me, keeperData: e.keeperData }, () => T)
+  const c = { id: 1, home: e.creatureHome, owner: me, keeperData: e.keeperData }
+  await copyCanvas(c, () => T)
+  writeFileSync(join(e.creatureHome, 'canvas', 'index.html'), 'the last one')
   now.t = T + 86_400_000 + 1
   writeFileSync(join(e.dataDir, 'ended.json'), JSON.stringify({ at: now.t, wakeId: 7, lastWords: 'bye' }))
   assert.equal(checkDeath(e), 'died')
   const dest = readLives(e.keeperData)[0]!.archivePath!
-  assert.equal(readFileSync(join(dest, 'canvas', 'index.html'), 'utf8'), 'mine')
-  assert.equal(readCanvas(join(dest, 'canvas-copies'))!.versions.length, 1)
+  assert.equal(readFileSync(join(dest, 'canvas', 'index.html'), 'utf8'), 'the last one')
+  // what its last wake changed is copied at once, from the archive; root may write there
+  for (const d of [dest, join(dest, 'canvas-copies')]) chmodSync(d, 0o750)
+  chmodSync(join(dest, 'canvas-copies', 'index.json'), 0o640)
+  const tick = canvases({ all: () => [c], now: () => now.t, draw: async () => png() })
+  await tick(); await tick()
+  const copies = join(dest, 'canvas-copies'), last = readCanvas(copies)!.versions
+  assert.deepEqual([last.length, last[1]!.picture], [2, true])
+  assert.equal(readFileSync(join(copies, last[1]!.id, 'index.html'), 'utf8'), 'the last one')
   assert.equal(existsSync(join(e.creatureHome, 'canvas')) || existsSync(join(e.keeperData, 'canvas')), false)
   // whatever is left of a canvas is not the next one's
   for (const d of [e.creatureHome, e.keeperData]) { mkdirSync(join(d, 'canvas')); writeFileSync(join(d, 'canvas', 'index.html'), 'old') }
@@ -273,6 +345,20 @@ test('a canvas is served only from the address given out after login, with heade
   } finally { await s.w.close() }
 })
 
+test('one address reads one file at a time, and none that nobody waits for any more', async () => {
+  const live = new LiveCanvases(() => 0)
+  let now = 0, most = 0, reads = 0
+  const url = live.give('http://a', '1', async () => { reads++; most = Math.max(most, ++now); await new Promise((r) => setTimeout(r, 5)); now--; return Buffer.from('x') })
+  const ask = (destroyed: boolean) => { const res = { destroyed, writeHead() {}, end() {} }; return live.answer({ url, method: 'GET', headers: {} } as never, res as never) }
+  await Promise.all([ask(false), ...Array.from({ length: 20 }, () => ask(true)), ask(false)])
+  assert.deepEqual([most, reads], [1, 2])
+  // a read that fails holds up none after it
+  let n = 0
+  const u2 = live.give('http://a', '1', async () => { if (n++ === 0) throw new Error('away'); return Buffer.from('x') })
+  const get = async () => { let status = 0; await live.answer({ url: u2, method: 'GET', headers: {} } as never, { destroyed: false, writeHead: (s: number) => { status = s }, end() {} } as never).catch(() => { status = 500 }); return status }
+  assert.deepEqual([await get(), await get()], [500, 200])
+})
+
 test('the page around it may frame canvases and nothing else, and /api gives nothing to one', async () => {
   const s = await served()
   try {
@@ -303,6 +389,10 @@ test('the versions, their pictures, and the small one on Now; an ended life show
     i.versions[0]!.picture = true
     writeFileSync(join(dir, 'index.json'), JSON.stringify(i)); writeFileSync(join(dir, `${s.v.id}.png`), png())
     assert.deepEqual((await body('/api/now')).canvas, { id: s.v.id, at: s.v.at })
+    i.none = true
+    writeFileSync(join(dir, 'index.json'), JSON.stringify(i))
+    assert.equal((await body('/api/now')).canvas, null, 'taken away: not on Now')
+    assert.equal((await body('/api/canvas')).ended, false)
     const p = await get(`/api/canvas/picture?version=${s.v.id}`)
     assert.deepEqual([p.status, p.headers['content-type']], [200, 'image/png'])
     for (const bad of ['', '../events', '..%2f1', '1']) assert.equal((await get(`/api/canvas/picture?version=${bad}`)).status, 404)
@@ -311,7 +401,7 @@ test('the versions, their pictures, and the small one on Now; an ended life show
     mkdirSync(dest, { recursive: true })
     renameSync(dir, join(dest, 'canvas-copies'))
     writeFileSync(join(s.k, 'lives.json'), JSON.stringify([{ ...LIFE, diedAt: T0, archivePath: dest }]))
-    assert.equal((await body('/api/canvas')).versions.length, 1)
+    assert.deepEqual([(await body('/api/canvas')).versions.length, (await body('/api/canvas')).ended], [1, true])
     assert.equal((await raw(s.w.base, await s.url())).status, 200)
   } finally { await s.w.close() }
 })
@@ -361,19 +451,22 @@ test("a creature on another computer: its files come through its host, with this
 
 // ---- the picture itself, with whatever Chromium Playwright has here
 const chromium = await import('@playwright/test').then((p) => p.chromium.executablePath()).catch(() => '')
-const draw = (html: string | null, ms = 15_000) => {
-  const dir = mkdtempSync(join(tmpdir(), 'cv-page-')), tmp = mkdtempSync(join(tmpdir(), 'cv-tmp-'))
-  if (html !== null) writeFileSync(join(dir, 'index.html'), html)
-  writeFileSync(join(dir, 'm.js'), "document.body.style.background = 'rgb(10, 20, 30)'")
-  try { return execFileSync(process.execPath, ['-'], { input: drawScript({ dir, tmp, browser: chromium, ms, width: 1280, height: 800 }), maxBuffer: 1e8 }) } finally { rmSync(tmp, { recursive: true, force: true }) }
+const draw = (files: Record<string, string>, ms = 15_000) => {
+  const tmp = mkdtempSync(join(tmpdir(), 'cv-tmp-'))
+  const b64 = Object.fromEntries(Object.entries(files).map(([k, v]) => [k, Buffer.from(v).toString('base64')]))
+  try { return execFileSync(process.execPath, ['-'], { input: drawScript({ files: b64, tmp, browser: chromium, ms, width: 1280, height: 800, window: 1000 }), maxBuffer: 1e8 }) } finally { rmSync(tmp, { recursive: true, force: true }) }
 }
-test('a page becomes a picture of 1280 by 800, its modules running; an empty, missing or endless one becomes none', { skip: !existsSync(chromium) && 'no Chromium here', timeout: 120_000 }, () => {
-  const good = draw('<script type="module" src="m.js"></script>')
-  assert.ok(isPicture(good))
-  assert.ok(draw('<script>if (innerWidth === 1280 && innerHeight === 800) document.write("<h1>of that size from the first line</h1>")</script>').length > 0)
-  assert.equal(draw('').length, 0)
-  assert.equal(draw(null).length, 0)
+test('a page becomes a picture, its modules running, painted to the last of its 800 lines; an endless one holds nothing up', { skip: !existsSync(chromium) && 'no Chromium here', timeout: 120_000 }, () => {
+  const at = (files: Record<string, string>) => { const p = draw(files); assert.ok(isPicture(p)); return p }
+  // the page paints itself only when all is right: seen from outside by a picture that differs from an empty one
+  const empty = at({ 'index.html': '' })
+  const size = "innerWidth === 1280 && innerHeight === 800"
+  const good = at({ 'index.html': '<script type="module" src="m.js"></script>', 'm.js': `if (${size}) document.body.style.background = 'rgb(10, 20, 30)'` })
+  assert.notDeepEqual(good, empty)
+  // the last line of the page is there, and nothing below it
+  assert.notDeepEqual(at({ 'index.html': '<div style="position:absolute;top:799px;left:0;width:9px;height:1px;background:red">' }), empty)
+  assert.deepEqual(at({ 'index.html': '<style>body{overflow:hidden}</style><div style="position:absolute;top:800px;left:0;width:9px;height:9px;background:red">' }), empty)
   const t = Date.now()
-  assert.equal(draw('<h1>x</h1><script>for (;;);</script>', 4000).length, 0)
+  draw({ 'index.html': '<h1>x</h1><script>for (;;);</script>' }, 4000)
   assert.ok(Date.now() - t < 30_000)
 })

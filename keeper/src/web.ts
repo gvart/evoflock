@@ -33,9 +33,8 @@ import { spawn } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { societyRoutes, type CreatureKey } from './web-society.ts'
 import type { Reads } from './reads.ts'
-import { CANVAS_DIR, readCanvas } from './canvas.ts'
+import { CANVAS_COPIES, CANVAS_DIR, readCanvas } from './canvas.ts'
 import { canvasPath, LiveCanvases, plainHost } from './canvas-serve.ts'
-import { CANVAS_COPIES } from './lifecycle.ts'
 import { checkProject, checkRel, contentType, isText, projectOf } from './home-files.ts'
 
 export type WebOptions = {
@@ -1797,11 +1796,12 @@ function makeSite(o: SiteOptions) {
   function canvasView() {
     const dir = canvasDir()
     const i = dir ? readCanvas(dir) : null
-    return { versions: [...(i?.versions ?? [])].reverse(), none: i?.none === true, noBrowser: i?.noBrowser === true }
+    return { versions: [...(i?.versions ?? [])].reverse(), none: i?.none === true, noBrowser: i?.noBrowser === true, ended: o.keeperData ? Boolean(readLives(o.keeperData).at(-1)?.diedAt) : false }
   }
-  /** The newest one with a picture, for Now. */
+  /** The newest one with a picture, for Now; none once its page is gone. */
   function canvasNow() {
-    const v = canvasView().versions.find((x) => x.picture)
+    const c = canvasView()
+    const v = c.none ? undefined : c.versions.find((x) => x.picture)
     return v ? { id: v.id, at: v.at } : null
   }
   async function canvasFile(version: string, rel: string): Promise<Buffer | null> {

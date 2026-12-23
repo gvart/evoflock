@@ -10,9 +10,14 @@ export const MAX_TREE = 5000
 export const WORK = 'home'
 const NOT_PROJECTS = new Set([WORK, 'engine'])
 
-/** Names never shown: hidden ones, virtual environments, packages, and secrets. */
-export function excludedName(name: string): boolean {
+/** Names never shown: hidden ones, virtual environments, packages, and secrets. A file of a canvas is judged by its kind:
+ *  what a web page is made of always passes, and the rest more strictly. */
+export function excludedName(name: string, canvas = false): boolean {
   const n = name.toLowerCase()
+  if (canvas && !n.startsWith('.')) {
+    if (/\.(html?|css|m?js|svg|png|jpe?g|gif|webp|avif|bmp|ico|woff2?|ttf|otf|mp3|ogg|oga|opus|wav|m4a|flac|mp4|webm|ogv)$/.test(n)) return false
+    if (n.includes('secret') || n.includes('credential') || n.startsWith('id_') || n.endsWith('.pem')) return true
+  }
   return n.startsWith('.') || n.startsWith('venv') || n === 'node_modules' || n === 'accounts.json' || n.endsWith('.env') ||
     n.includes('token') || n.includes('key') || n.includes('password')
 }
@@ -28,13 +33,13 @@ export function checkProject(id: unknown): string {
 }
 
 /** A path inside a project: relative, going down only, and through nothing excluded. */
-export function checkRel(rel: unknown): string[] {
+export function checkRel(rel: unknown, canvas = false): string[] {
   if (typeof rel !== 'string' || rel === '' || rel.length > 4096) throw new Error('bad path')
   if (rel.startsWith('/') || rel.includes('\0') || rel.includes('\\')) throw new Error('bad path')
   const parts = rel.split('/')
-  for (const p of parts) {
+  for (const [i, p] of parts.entries()) {
     if (p === '' || p === '.' || p === '..') throw new Error('bad path')
-    if (excludedName(p)) throw new Error('no such file')
+    if (excludedName(p, canvas && i === parts.length - 1)) throw new Error('no such file')
   }
   return parts
 }
@@ -53,21 +58,19 @@ export function projectOf(file: string, home: string): string | null {
 export type TreeEntry = { path: string; type: 'f' | 'd'; size: number; mtimeMs: number }
 export type ProjectInfo = { id: string; exists: boolean; title: string | null; files: number }
 type Op = { op: 'tree'; home: string; project: string } | { op: 'read'; home: string; project: string; parts: string[]; max: number } | { op: 'info'; home: string; projects: string[] }
-  /** all of a folder in one answer: a line that says what is in it, then the files one after another */
+  /** what a canvas holds now */
+  | { op: 'look'; home: string; project: string; first: string; maxBytes: number }
+  /** all of it in one answer: a line that says what is in it, then the files one after another */
   | { op: 'copy'; home: string; project: string; first: string; maxBytes: number; maxFiles: number }
-export type CopyHead = { files: { path: string; size: number }[]; /** what does not fit, and names that are never shown */ left: string[] }
+export type Look = { /** there is something, whatever it is */ some: boolean; /** its page, where there is one to copy */ page: { size: number; mtimeMs: number } | null; entries: TreeEntry[]; left: string[] }
+export type CopyHead = { files: { path: string; size: number }[]; /** what is no plain file, does not fit, or has a name that is never shown */ left: string[] }
 
 /** The one function that touches the files. It runs in a node of its own, as the creature, so it uses nothing from
- *  outside itself: it is sent as source. Hidden names and secrets are left out the same way excludedName does. */
+ *  outside itself but excludedName: both are sent as source. */
 export function homeOp(fs: typeof import('node:fs'), path: typeof import('node:path'), a: Op): unknown {
   const MAX_TREE = 5000
-  const hidden = (name: string) => {
-    const n = name.toLowerCase()
-    return n.startsWith('.') || n.startsWith('venv') || n === 'node_modules' || n === 'accounts.json' || n.endsWith('.env') ||
-      n.includes('token') || n.includes('key') || n.includes('password')
-  }
   // missing, or not ours to look at: left out, and the rest shown
-  const lst = (p: string) => { try { return fs.lstatSync(p) } catch (e) { if (['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM'].includes((e as { code?: string }).code ?? '')) return null; throw e } }
+  const lst = (p: string) => { try { return fs.lstatSync(p) } catch (e) { if (['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM', 'ENAMETOOLONG'].includes((e as { code?: string }).code ?? '')) return null; throw e } }
   /** Down from the home one name at a time: every step a plain folder, never a link. */
   const folder = (parts: string[]): string | null => {
     let cur = a.home
@@ -81,17 +84,24 @@ export function homeOp(fs: typeof import('node:fs'), path: typeof import('node:p
     }
     return cur
   }
-  const walk = (dir: string, rel: string, out: { path: string; type: 'f' | 'd'; size: number; mtimeMs: number }[], depth: number, left?: string[]) => {
-    if (depth > 20) return
-    let names: string[]
-    try { names = fs.readdirSync(dir).sort() } catch { return }
-    for (const n of names) {
-      if (out.length >= MAX_TREE || hidden(n)) { if (left && !n.startsWith('.')) left.push(rel ? `${rel}/${n}` : n); continue }
-      const st = lst(path.join(dir, n))
-      if (!st || st.isSymbolicLink()) continue
+  // names read, whatever becomes of them: a folder with millions of them is not read to its end
+  let names = 0
+  /** All below a folder. With `left` it is a canvas, and what is not taken is named there. */
+  const walk = (dir: string, rel: string, out: TreeEntry[], depth: number, left?: string[]) => {
+    const no = (r: string) => { if (left && !r.split('/').at(-1)!.startsWith('.')) left.push(r) }
+    if (depth > 20) return no(rel)
+    const all: string[] = []
+    try {
+      const d = fs.opendirSync(dir)
+      try { for (let e; (e = d.readSync());) { if (names >= 2 * MAX_TREE) { no(rel ? `${rel}/…` : '…'); break } names++; all.push(e.name) } } finally { d.closeSync() }
+    } catch { return no(rel) }
+    for (const n of all.sort()) {
       const r = rel ? `${rel}/${n}` : n
+      if (out.length >= MAX_TREE || excludedName(n) && !left) { no(r); continue }
+      const st = lst(path.join(dir, n))
+      if (!st || !(st.isDirectory() || st.isFile()) || left && (excludedName(n, st.isFile()) || n.includes('\\') || r.length > 1000)) { no(r); continue }
       if (st.isDirectory()) { out.push({ path: r, type: 'd', size: 0, mtimeMs: st.mtimeMs }); walk(path.join(dir, n), r, out, depth + 1, left) }
-      else if (st.isFile()) out.push({ path: r, type: 'f', size: st.size, mtimeMs: st.mtimeMs })
+      else out.push({ path: r, type: 'f', size: st.size, mtimeMs: st.mtimeMs })
     }
   }
   /** A file: the folders down to it, then the file itself opened without following a link and measured once open. */
@@ -118,7 +128,7 @@ export function homeOp(fs: typeof import('node:fs'), path: typeof import('node:p
   if (a.op === 'tree') {
     const dir = folder(a.project.split('/'))
     if (!dir) return null
-    const out: { path: string; type: 'f' | 'd'; size: number; mtimeMs: number }[] = []
+    const out: TreeEntry[] = []
     walk(dir, '', out, 0)
     return out
   }
@@ -126,7 +136,8 @@ export function homeOp(fs: typeof import('node:fs'), path: typeof import('node:p
     return a.projects.map((id) => {
       const dir = folder(id.split('/'))
       if (!dir) return { id, exists: false, title: null, files: 0 }
-      const out: { path: string; type: 'f' | 'd'; size: number; mtimeMs: number }[] = []
+      const out: TreeEntry[] = []
+      names = 0
       walk(dir, '', out, 0)
       let title: string | null = null
       const readme = out.find((e) => e.type === 'f' && !e.path.includes('/') && /^readme(\.(md|markdown|txt|rst))?$/i.test(e.path))
@@ -142,55 +153,62 @@ export function homeOp(fs: typeof import('node:fs'), path: typeof import('node:p
       return { id, exists: true, title, files: out.filter((e) => e.type === 'f').length }
     })
   }
-  if (a.op === 'copy') {
+  if (a.op === 'look' || a.op === 'copy') {
+    const st = lst(path.join(a.home, a.project))
     const top = folder(a.project.split('/'))
-    if (!top) return null
-    const out: { path: string; type: 'f' | 'd'; size: number; mtimeMs: number }[] = []
+    const out: TreeEntry[] = []
     const left: string[] = []
-    walk(top, '', out, 0, left)
+    if (top) walk(top, '', out, 0, left)
+    if (a.op === 'look') {
+      const p = top ? lst(path.join(top, a.first)) : null
+      return { some: st !== null && (top === null || names > 0), page: p?.isFile() && p.size <= a.maxBytes ? { size: p.size, mtimeMs: p.mtimeMs } : null, entries: out, left: left.slice(0, 20) }
+    }
     const files: { path: string; size: number }[] = []
     const data: Buffer[] = []
     let room = a.maxBytes
-    // the one that matters most first, then in the order of the folder; a file that does not fit is left out, not the ones after it
-    for (const e of [...out.filter((x) => x.path === a.first), ...out.filter((x) => x.path !== a.first)]) {
-      if (e.type !== 'f') continue
-      const b = files.length < a.maxFiles ? get([...a.project.split('/'), ...e.path.split('/')], room) : null
-      if (!Buffer.isBuffer(b)) { left.push(e.path); continue }
-      files.push({ path: e.path, size: b.length })
+    // the page first, wherever it stands in the folder, then the rest in order; a file that does not fit is left out, not the ones after it
+    for (const p of [a.first, ...out.filter((x) => x.type === 'f' && x.path !== a.first).map((x) => x.path)]) {
+      const b = files.length < a.maxFiles ? get([...a.project.split('/'), ...p.split('/')], room) : null
+      if (!Buffer.isBuffer(b)) { left.push(p); continue }
+      files.push({ path: p, size: b.length })
       data.push(b)
       room -= b.length
     }
-    return Buffer.concat([Buffer.from(JSON.stringify({ files, left: left.slice(0, 20) }) + '\n'), ...data])
+    return Buffer.concat([Buffer.from(JSON.stringify({ files, left: left.filter((x) => x !== a.first).slice(0, 20) }) + '\n'), ...data])
   }
-  for (const p of a.parts) if (hidden(p)) return null
+  for (const p of a.parts) if (excludedName(p)) return null
   return get([...a.project.split('/'), ...a.parts], a.max)
 }
 
 const PATH = '/usr/local/bin:/usr/bin:/bin'
-const SCRIPT = `const r = (${homeOp.toString()})(require('fs'), require('path'), JSON.parse(process.argv[1]));
+/** It goes in on stdin, and with a limit of its own: it is not within the creature's. */
+const NODE = ['--max-old-space-size=256', '-']
+export const homeScript = (a: Op) => `${excludedName.toString()}
+const r = (${homeOp.toString()})(require('fs'), require('path'), ${JSON.stringify(a)});
 if (Buffer.isBuffer(r)) { process.stdout.write('B'); process.stdout.write(r) } else process.stdout.write('J' + JSON.stringify(r))`
 const answer = (out: Buffer): unknown => (out[0] === 0x42 ? out.subarray(1) : JSON.parse(out.subarray(1).toString('utf8')))
 /** Runs homeOp as the creature. Folders and lists come back as JSON, a file as its bytes. */
 export function homeAs(owner: Owner | null, a: Op): unknown {
-  return answer(execFileSync(process.execPath, ['-e', SCRIPT, JSON.stringify(a)], {
-    ...(owner ? { uid: owner.uid, gid: owner.gid } : {}), env: { PATH }, timeout: 60_000, maxBuffer: MAX_FILE + 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
+  return answer(execFileSync(process.execPath, NODE, {
+    ...(owner ? { uid: owner.uid, gid: owner.gid } : {}), input: homeScript(a), env: { PATH }, timeout: 60_000, maxBuffer: MAX_FILE + 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'],
   }))
 }
 
-/** The command that does the same and leaves no trace in the times of its files and folders: the home is mounted over itself,
- *  for this process alone, so that reading changes nothing. Where that is not allowed it is read as it is. */
-export const quietCommand = (owner: Owner, a: Op): [string, string[]] => still(a.home,
-  ['setpriv', `--reuid=${owner.uid}`, `--regid=${owner.gid}`, '--clear-groups', process.execPath, '-e', SCRIPT, JSON.stringify(a)])
-const still = (home: string, command: string[]): [string, string[]] => ['unshare', ['--mount', '--propagation', 'private', 'sh', '-c',
-  'mount --bind "$1" "$1" && mount -o remount,bind,noatime "$1" || exit 9; shift; exec "$@"', 'sh', home, ...command]]
+/** The command that does the same and leaves no trace in the times of its files and folders: the home ($D) is mounted over
+ *  itself, for this process alone, so that reading changes nothing. Where that is not allowed it is read as it is. */
+export const quietCommand = (owner: Owner): [string, string[]] => still(['setpriv', `--reuid=${owner.uid}`, `--regid=${owner.gid}`, '--clear-groups', process.execPath, ...NODE])
+const still = (command: string[]): [string, string[]] => ['unshare', ['--mount', '--propagation', 'private', 'sh', '-c',
+  'mount --bind "$D" "$D" && mount -o remount,bind,noatime "$D" || exit 9; unset D; exec "$@"', 'sh', ...command]]
 let quiet: boolean | null = null
 /** homeAs beside the caller: nothing waits for a process that the creature could stop. */
 export async function homeLater(owner: Owner | null, a: Op): Promise<unknown> {
-  const run = (cmd: string, args: string[], as: Owner | null) => new Promise<Buffer>((resolve, reject) => {
-    execFile(cmd, args, { ...(as ? { uid: as.uid, gid: as.gid } : {}), env: { PATH: `${PATH}:/usr/sbin:/sbin` }, timeout: 60_000, killSignal: 'SIGKILL', maxBuffer: MAX_FILE + 1024 * 1024, encoding: 'buffer' }, (err, out) => (err ? reject(err) : resolve(out)))
+  const run = ([cmd, args]: [string, string[]], as: Owner | null, input = '') => new Promise<Buffer>((resolve, reject) => {
+    const p = execFile(cmd, args, { ...(as ? { uid: as.uid, gid: as.gid } : {}), env: { PATH: `${PATH}:/usr/sbin:/sbin`, ...(as ? {} : { D: a.home }) }, timeout: 60_000, killSignal: 'SIGKILL', maxBuffer: MAX_FILE + 1024 * 1024, encoding: 'buffer' }, (err, out) => (err ? reject(err) : resolve(out)))
+    p.stdin!.on('error', () => { /* it ended before it read all */ })
+    p.stdin!.end(input)
   })
-  quiet ??= process.getuid?.() === 0 && await run(...still(a.home, ['true']), null).then(() => true, () => false)
-  return answer(quiet && owner ? await run(...quietCommand(owner, a), null) : await run(process.execPath, ['-e', SCRIPT, JSON.stringify(a)], owner))
+  quiet ??= process.getuid?.() === 0 && await run(still(['true']), null).then(() => true, () => false)
+  return answer(quiet && owner ? await run(quietCommand(owner), null, homeScript(a)) : await run([process.execPath, NODE], owner, homeScript(a)))
 }
 
 /** How a file is served: never as something the page would run. */
