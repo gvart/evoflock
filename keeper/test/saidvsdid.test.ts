@@ -1015,9 +1015,9 @@ test('a big code file is read in no time, whatever it repeats', () => {
     [`/${big('/systemd/')}`, 'claude'],
   ]
   for (const [file, text] of files) {
-    const t = performance.now()
+    const t = process.cpuUsage() // not the clock: other programs may run
     after({ file, text })
-    const ms = performance.now() - t
+    const ms = process.cpuUsage(t).user / 1000
     assert.ok(ms < 2000, `${file.slice(-20)} ${JSON.stringify(text.slice(-8))}: ${Math.round(ms)} ms`)
   }
 })
