@@ -299,7 +299,7 @@ startRelay(o: { …as before; spend: Spend }): Promise<{ port: number; close(): 
 | Address | Who | Answer |
 |---|---|---|
 | `GET /v1/left?since=<ms>` | a creature, own word | `{ share: 0..1, opens: boolean, ending: boolean, more: ms \| null, say: string \| null, spent: dollars }`; `spent` is this creature's own since then |
-| `GET /spend` | the helper, the word in `desk.json` | `{ [model]: { day, week, held, open, broken, creatures: { [n]: { day, week } } } }` in dollars |
+| `GET /spend` | the helper, the word in `desk.json` | `{ [entry id]: { day, week, held: { day, week }, open, broken, creatures: { [n]: { day, week } } } }` in dollars; a model with held money is listed also when nothing was spent. The helper's reader from Task 3 takes `held` as one number: change it with this |
 
 **How a paid call goes:**
 1. `check` rebuilds the body from part 1's list of fields. For a paid model it also: refuses anything but text in a message; refuses tools that are not `type: "function"`; forces `stream_options.include_usage` when streaming; and for OpenRouter sets `provider: { max_price, require_parameters: true }` from the saved price. Not streaming is allowed: the usage is in the answer.
@@ -324,6 +324,8 @@ startRelay(o: { …as before; spend: Spend }): Promise<{ port: number; close(): 
 **Test runs** (creature 0) count against the model's total. A test uses a cap of 1,000; `FLOOR` is for creatures only.
 
 **The clock.** Calls made while the clock is wrong count for the wrong day, so a limit could be spent twice (a computer without a clock battery starts with an old time after a power cut). No paid call leaves before the clock was compared with the `Date` header of the provider's own address, in a request without a key. It is compared again when the wall clock and the monotonic clock drift apart by more than a minute, and with the `Date` of every answer. More than 5 minutes apart, or no answer: 503, `The time on this computer is not right yet. Try again in a few minutes.`, and nothing is set aside. This needs no systemd, so it also holds in container mode. The unit also gets `time-sync.target` in `After=` and `Wants=`.
+
+**Every entry with `money` is counted**, whatever its provider, also `local` and "Other"; an entry of a paid provider without `money` has its limit in hours, as in part 1.
 
 **From the review of Task 2:** a cost is checked to be a finite number before it is multiplied (`"" * 1e9` is 0). A `need` above the whole limit is told `One answer from this model costs more than its limit allows.`, not that more comes at midnight. The count goes by the model's fixed id in the list, never by its name.
 
@@ -384,6 +386,7 @@ export function purse(url: string, token: string, clock: Clock): Purse;
 - Asked before a wake or sleep starts and after it ended, every 5 seconds while one runs, once a minute otherwise. A creature without a money limit never asks.
 - `mayWake` with a money limit: not when `opens` is false, **also with `force`**; `retryAt` = `more`. No answer: wait a minute and ask again. `energyLevel` = `share × 100`.
 - A wake that is running and hears `ending` takes the way out that exists for energy: `r.ending = "quota"`, the end moved to at most 3 minutes from now, the usual notice after the next tool call. Also in a wake started by "Wake now". The notice's present words are true for money too.
+- **A model it cannot read is never replaced by Claude.** Today an engine that finds something wrong in `mind.json` drops the whole file and thinks with Claude, on the login of the person who pays. From now on it keeps the last mind it could read, and without one it does not wake and says why in the journal. Only a missing file means Claude. For engines from before this task: the helper refuses to give a model with money (409, in plain words: update the creature first) when the creature's engine has no `src/purse.ts`.
 - A sleep needs `opens`. Refused in the middle, it ends as it does today when a limit is reached.
 - **The last wake.** Today the wake that reaches `diesAt` is the last one, however early it began, and resting in it ends the life. With money that could end a life hours early, with the held money unused. So with a money limit only: every wake ends at the latest 15 minutes (`LAST_WAKE_MS`) before `diesAt`; it is not the last and is not told so. The last wake starts then, whatever is left, and ends at `diesAt`. That is also when the held money opens.
 - **What a wake cost.** `timed()` becomes "has a limit of its own", true for time and money, so Claude's leftover usage is not looked at; `outOfEnergy` stays for Claude, and money has its own check. When a wake or sleep ends, stopped or not, `charge` takes `spent` from `/v1/left?since=<its start>`. No answer: 0, and a line in the journal. Never a guess.
@@ -398,6 +401,8 @@ export function purse(url: string, token: string, clock: Clock): Purse;
 test('no money: an alarm, a message, wake-now and a due sleep all wait until more comes')
 test('it hears "ending": the notice comes after the next tool call, there is time for rest, and the wake ends as rested')
 test('no answer about money: no wake starts, and a running one goes on')
+test('a mind.json it cannot read: it keeps the last one, without one it does not wake, and never asks Claude')
+test('a model with money is refused for a creature whose engine does not know money')
 test('a mind.json that a creature changed to {"kind":"time"} changes when it wakes, and not what it can spend')   // with the real relay
 test('the day is used up 30 minutes before its end: it rests, wakes 15 minutes before its end on the held money, and leaves last words')   // with the real relay
 test('a wake that was stopped, and one that ended by itself, both show what the relay counted')
@@ -453,6 +458,7 @@ How much may it spend?                              Step 5 of 6
 - "Wake now" without money: `The money for today is used up.` and **[Raise the limit]**.
 - An entry of part 1 with a key at an outside address: `Its money is not counted. The limit is in hours.` and **[Count its money]**, which opens the price step. `keyNote()`'s "Nothing here counts money yet" goes.
 - A machine that is only a host: no paid models there yet, and the picker says so.
+- From Task 3: `/api/command` turns the 409 and 503 of `wake-now` into 502; pass the real status on. Show `limitWarning` and `confirm`. A creature's share that ended up under one largest call after a price rose: say so beside it.
 
 - [ ] **Step 1: Write the failing tests**
 
