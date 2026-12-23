@@ -332,7 +332,7 @@ export class Life {
       unreadIds = unread.map((m) => m.id);
       const said = unread.map((m) => `\n\nA message from the person who made you: ${m.text}`).join("");
       const note = life?.inheritedNote ? `\n\nThe one who lived here before you left this note: ${life.inheritedNote}` : "";
-      prompt = `${birthText(life?.mode === "alone", body.screens.length > 0)}${this.d.board ? `\n\n${BOARD_BIRTH}` : ""}\n\n${describeBody(body)}\n\n${timeLine(now, endsAt, zone, energy)}${lifeText}\n\nWhen you have chosen a name, keep it with choose_name.${said}${note}`;
+      prompt = `${birthText(life?.mode === "alone", body.screens.length > 0)}${this.d.board && this.boardNews?.boards?.length !== 0 ? `\n\n${BOARD_BIRTH}` : ""}\n\n${describeBody(body)}\n\n${timeLine(now, endsAt, zone, energy)}${lifeText}\n\nWhen you have chosen a name, keep it with choose_name.${said}${note}`;
     } else {
       const noticeFile = path.join(ctl, "notice.json");
       let notice: string | null = null;

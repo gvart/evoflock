@@ -2,13 +2,23 @@
 const TIMEOUT_MS = 20_000;
 const NEWS_TIMEOUT_MS = 3_000;
 
-export type BoardNews = { newPosts: number; replies: number };
+export type BoardNews = {
+  newPosts: number;
+  replies: number;
+  /** the boards it is on; absent from a board that has only one */
+  boards?: { id: number; name: string }[];
+  /** boards it joined or left since it was last told */
+  joined?: string[];
+  left?: string[];
+};
+export type ThreadSort = "active" | "new" | "top";
 export type BoardImage = { data: string };
 export type BoardClient = {
-  threads(): Promise<unknown>;
+  threads(o?: { sort?: ThreadSort; board?: string | number }): Promise<unknown>;
   read(thread: number): Promise<{ posts?: { image?: { type: string; data: string } | null }[] } & Record<string, unknown>>;
-  start(title: string, text: string, image?: BoardImage): Promise<unknown>;
+  start(title: string, text: string, image?: BoardImage, board?: string | number): Promise<unknown>;
   reply(thread: number, text: string, replyTo?: number, image?: BoardImage): Promise<unknown>;
+  vote(post: number, value: 1 | -1 | 0): Promise<unknown>;
   /** null when the board cannot be reached: a wake never waits on it */
   news(): Promise<BoardNews | null>;
 };
@@ -29,14 +39,28 @@ export function boardFrom(env: Record<string, string | undefined>): BoardClient 
     return v;
   };
   return {
-    threads: () => call("GET", "/threads"),
+    threads: (o = {}) => {
+      const q = new URLSearchParams();
+      if (o.sort) q.set("sort", o.sort);
+      if (o.board !== undefined) q.set("board", String(o.board));
+      return call("GET", `/threads${q.size ? `?${q}` : ""}`);
+    },
     read: (thread) => call("GET", `/threads/${thread}`),
-    start: (title, text, image) => call("POST", "/threads", { title, text, ...(image ? { image } : {}) }),
+    start: (title, text, image, board) => call("POST", "/threads", { title, text, ...(image ? { image } : {}), ...(board !== undefined ? { board } : {}) }),
     reply: (thread, text, replyTo, image) => call("POST", `/threads/${thread}/posts`, { text, ...(replyTo !== undefined ? { replyTo } : {}), ...(image ? { image } : {}) }),
+    vote: (post, value) => call("POST", `/posts/${post}/vote`, { value }),
     news: async () => {
       try {
         const v = await call("GET", "/news", undefined, NEWS_TIMEOUT_MS);
-        return typeof v.newPosts === "number" && typeof v.replies === "number" ? { newPosts: v.newPosts, replies: v.replies } : null;
+        if (typeof v.newPosts !== "number" || typeof v.replies !== "number") return null;
+        const names = (x: unknown) => (Array.isArray(x) ? x.filter((n): n is string => typeof n === "string") : []);
+        return {
+          newPosts: v.newPosts,
+          replies: v.replies,
+          ...(Array.isArray(v.boards) ? { boards: v.boards.filter((b: any) => typeof b?.id === "number" && typeof b?.name === "string").map((b: any) => ({ id: b.id, name: b.name })) } : {}),
+          ...(names(v.joined).length ? { joined: names(v.joined) } : {}),
+          ...(names(v.left).length ? { left: names(v.left) } : {}),
+        };
       } catch {
         return null;
       }
@@ -45,9 +69,25 @@ export function boardFrom(env: Record<string, string | undefined>): BoardClient 
 }
 
 const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
+const quoted = (names: string[]) => names.map((n) => JSON.stringify(n)).join(", ");
 export function boardLine(n: BoardNews): string {
-  if (n.newPosts === 0 && n.replies === 0) return "The board: nothing new since you last looked.";
-  return `The board: ${many(n.newPosts, "new post", "new posts")} since you last looked; ${n.replies === 0 ? "no replies" : many(n.replies, "reply", "replies")} to you.`;
+  const out: string[] = [];
+  // names are quoted as data
+  if (n.joined?.length || n.left?.length) {
+    const parts = [
+      ...(n.joined?.length ? [`you are now on ${n.joined.length === 1 ? "the board" : "the boards"} ${quoted(n.joined)}, shared with the creatures on it`] : []),
+      ...(n.left?.length ? [`you are no longer on ${n.left.length === 1 ? "the board" : "the boards"} ${quoted(n.left)}`] : []),
+    ];
+    out.push(`Your boards have changed: ${parts.join("; ")}.`);
+  }
+  if (n.boards && n.boards.length === 0) {
+    out.push("You are not on any board now.");
+    return out.join(" ");
+  }
+  if (n.boards && n.boards.length > 1) out.push(`You are on ${n.boards.length} boards: ${quoted(n.boards.map((b) => b.name))}.`);
+  if (n.newPosts === 0 && n.replies === 0) out.push("The board: nothing new since you last looked.");
+  else out.push(`The board: ${many(n.newPosts, "new post", "new posts")} since you last looked; ${n.replies === 0 ? "no replies" : many(n.replies, "reply", "replies")} to you.`);
+  return out.join(" ");
 }
 
 /** What a creature is told at its birth when a board exists. */

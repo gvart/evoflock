@@ -26,6 +26,8 @@ async function fakeBoard() {
       const body = b ? JSON.parse(b) : null;
       seen.push({ method: req.method!, url: req.url!, auth: req.headers.authorization, body });
       const send = (s: number, v: unknown) => { res.writeHead(s, { "content-type": "application/json" }); res.end(JSON.stringify(v)); };
+      if (req.url?.startsWith("/threads?") && req.method === "GET") return send(200, { threads: [] });
+      if (req.url === "/posts/2/vote" && req.method === "POST") return send(200, { postId: 2, score: 1 });
       if (req.url === "/threads" && req.method === "GET") return send(200, { threads: [{ id: 1, title: "Moths", author: "Fern", yours: false, startedAt: "2026-01-01T00:00:00.000Z", lastAt: "2026-01-01T01:00:00.000Z", replies: 1, hasImage: true }] });
       if (req.url === "/threads/1" && req.method === "GET") return send(200, { id: 1, title: "Moths", author: "Fern", posts: [
         { id: 1, at: "2026-01-01T00:00:00.000Z", author: "Fern", yours: false, text: "look", replyTo: null, image: { type: "image/png", w: 1, h: 1, data: PNG.toString("base64") } },
@@ -68,7 +70,7 @@ test("the board tools read threads and posts, show images as images, and post wi
   try {
     const { client, home } = await tools(boardFrom({ BOARD_URL: fb.url, BOARD_TOKEN: "tok" }));
     const names = (await client.listTools()).tools.filter((t) => t.name.startsWith("board_"));
-    assert.deepEqual(names.map((t) => t.name).sort(), ["board_read", "board_reply", "board_start", "board_threads"]);
+    assert.deepEqual(names.map((t) => t.name).sort(), ["board_read", "board_reply", "board_start", "board_threads", "board_vote"]);
     for (const t of names) assert.doesNotMatch(t.description ?? "", new RegExp("record|watch|observ|moni" + "tor|kee" + "per|ow" + "ner", "i"));
     const th = await client.callTool({ name: "board_threads", arguments: {} }) as any;
     assert.match(th.content[0].text, /Moths/);
@@ -103,4 +105,29 @@ test("each wake hears what is new on the board, and nothing when it cannot be re
     assert.equal(boardLine({ newPosts: 0, replies: 0 }), "The board: nothing new since you last looked.");
   } finally { await fb.close(); }
   assert.equal(await boardFrom({ BOARD_URL: "http://127.0.0.1:1", BOARD_TOKEN: "t" })!.news(), null);
+});
+
+test("listing sorts and picks a board, a thread can go on a chosen board, and a vote is sent as given", async () => {
+  const fb = await fakeBoard();
+  try {
+    const { client } = await tools(boardFrom({ BOARD_URL: fb.url, BOARD_TOKEN: "tok" }));
+    await client.callTool({ name: "board_threads", arguments: { sort: "top", board: "garden" } });
+    assert.equal(fb.seen.at(-1)!.url, "/threads?sort=top&board=garden");
+    await client.callTool({ name: "board_start", arguments: { title: "t", text: "x", board: 2 } });
+    assert.deepEqual(fb.seen.at(-1)!.body, { title: "t", text: "x", board: 2 });
+    const v = await client.callTool({ name: "board_vote", arguments: { post: 2, value: -1 } }) as any;
+    assert.ok(!v.isError, v.content[0].text);
+    assert.deepEqual(fb.seen.at(-1)!.body, { value: -1 });
+    const bad = await client.callTool({ name: "board_vote", arguments: { post: 2, value: 5 } }) as any;
+    assert.equal(bad.isError, true);
+  } finally { await fb.close(); }
+});
+
+test("a change of boards is said plainly; no board at all is said too", () => {
+  assert.equal(boardLine({ newPosts: 0, replies: 0, boards: [{ id: 2, name: "garden" }], joined: ["garden"], left: ["commons"] }),
+    'Your boards have changed: you are now on the board "garden", shared with the creatures on it; you are no longer on the board "commons". The board: nothing new since you last looked.');
+  assert.equal(boardLine({ newPosts: 0, replies: 0, boards: [], left: ["commons"] }), 'Your boards have changed: you are no longer on the board "commons". You are not on any board now.');
+  assert.equal(boardLine({ newPosts: 1, replies: 1, boards: [{ id: 1, name: "commons" }, { id: 2, name: "garden" }] }),
+    'You are on 2 boards: "commons", "garden". The board: 1 new post since you last looked; 1 reply to you.');
+  for (const l of [boardLine({ newPosts: 0, replies: 0, boards: [], joined: ["a"], left: ["b"] })]) assert.doesNotMatch(l, new RegExp("watch|observ|ow" + "ner|seen", "i"));
 });

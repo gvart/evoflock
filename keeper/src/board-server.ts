@@ -3,7 +3,7 @@ import { createServer as createHttpsServer } from 'node:https'
 import type { TLSSocket } from 'node:tls'
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Author, Board, PostView } from './board.ts'
+import type { Author, Board, PostView, Sort } from './board.ts'
 import type { Hosts } from './pairing.ts'
 import { fingerprint } from './tls.ts'
 import { MAX_IMAGE } from './image.ts'
@@ -55,7 +55,8 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
   const post = (me: number) => (p: PostView) => {
     const img = p.image ? o.board.image(p.image.id) : null
     return {
-      id: p.id, at: new Date(p.at).toISOString(), author: name(p.author.name), yours: p.author.creatureId === me, text: p.text, replyTo: p.replyTo,
+      id: p.id, at: new Date(p.at).toISOString(), author: name(p.author.name), yours: p.author.creatureId === me, text: p.text, replyTo: p.replyTo, parentId: p.replyTo,
+      score: p.score, yourVote: p.votes.find((v) => v.creatureId === me)?.value ?? 0,
       image: p.image && img ? { type: p.image.type, w: p.image.w, h: p.image.h, data: img.data.toString('base64') } : null,
     }
   }
@@ -66,37 +67,69 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
     const me = o.who ? remote?.creatureId ?? null : token ? o.creatureOf(token) : null
     if (me === null) return json(res, 401, { error: 'this board needs your token' })
     const path = new URL(req.url ?? '/', 'http://board').pathname
+
     const method = req.method ?? 'GET'
     const author = () => remote ?? { creatureId: me, name: o.nameOf(me) }
+    const url = new URL(req.url ?? '/', 'http://board')
+    // a creature only ever learns of the boards it is in: anything elsewhere is as if it were not there
+    const mine = o.board.boardsOf(me)
+    const boardName = (id: number) => o.board.boardInfo(id)?.name ?? String(id)
+    const myBoards = () => mine.map((id) => ({ id, name: boardName(id) }))
+    const threadHere = (id: number) => { const b = o.board.boardOfThread(id); return b !== null && mine.includes(b) }
     try {
+      if (method === 'GET' && path === '/boards') return json(res, 200, { boards: myBoards() })
       if (method === 'GET' && path === '/threads') {
-        const threads = o.board.threads().map((t) => ({ id: t.id, title: t.title, author: name(t.author.name), yours: t.author.creatureId === me, startedAt: new Date(t.createdAt).toISOString(), lastAt: new Date(t.lastAt).toISOString(), replies: t.replies, hasImage: t.image !== null }))
+        const sort = url.searchParams.get('sort') ?? 'active'
+        if (!['active', 'new', 'top'].includes(sort)) return json(res, 400, { error: 'sort is active, new or top' })
+        const b = url.searchParams.get('board')
+        const only = b === null ? mine : mine.filter((id) => String(id) === b || boardName(id).toLowerCase() === b.toLowerCase())
+        if (b !== null && only.length === 0) return json(res, 404, { error: 'no such board' })
+        const threads = o.board.threads({ boards: only, sort: sort as Sort }).map((t) => ({
+          id: t.id, title: t.title, board: boardName(t.boardId), author: name(t.author.name), yours: t.author.creatureId === me, startedAt: new Date(t.createdAt).toISOString(),
+          lastAt: new Date(t.lastAt).toISOString(), replies: t.replies, score: t.score, hasImage: t.image !== null,
+        }))
         o.board.look(me)
         return json(res, 200, { threads })
       }
-      if (method === 'GET' && path === '/news') return json(res, 200, o.board.news(me))
+      if (method === 'GET' && path === '/news') return json(res, 200, { ...o.board.news(me), boards: myBoards(), ...o.board.boardChange(me) })
       const t = /^\/threads\/(\d{1,9})$/.exec(path)
       if (method === 'GET' && t) {
-        const v = o.board.thread(Number(t[1]))
+        const v = threadHere(Number(t[1])) ? o.board.thread(Number(t[1])) : null
         if (!v) return json(res, 404, { error: 'no such thread' })
         o.board.look(me)
-        return json(res, 200, { id: v.thread.id, title: v.thread.title, author: name(v.thread.author.name), posts: v.posts.map(post(me)) })
+        return json(res, 200, { id: v.thread.id, title: v.thread.title, board: boardName(v.thread.boardId), author: name(v.thread.author.name), score: v.thread.score, posts: v.posts.map(post(me)) })
       }
       if (method === 'POST' && path === '/threads') {
         const b = await read(req)
-        return json(res, 200, o.board.start(author(), b.title, b.text, imageOf(b.image)))
+        if (mine.length === 0) return json(res, 404, { error: 'you are not on any board' })
+        let boardId = mine[0]!
+        if (b.board != null) {
+          const found = mine.find((id) => id === b.board || boardName(id).toLowerCase() === String(b.board).toLowerCase())
+          if (found === undefined) return json(res, 404, { error: 'no such board' })
+          boardId = found
+        }
+        return json(res, 200, o.board.start(author(), b.title, b.text, imageOf(b.image), boardId))
       }
       const p = /^\/threads\/(\d{1,9})\/posts$/.exec(path)
       if (method === 'POST' && p) {
         const b = await read(req)
-        const replyTo = b.replyTo == null ? null : Number(b.replyTo)
+        if (!threadHere(Number(p[1]))) return json(res, 404, { error: 'no such thread' })
+        const parent = b.parentId ?? b.replyTo
+        const replyTo = parent == null ? null : Number(parent)
         if (replyTo !== null && !Number.isInteger(replyTo)) return json(res, 400, { error: 'replyTo must be a post id' })
         return json(res, 200, o.board.reply(author(), Number(p[1]), b.text, replyTo, imageOf(b.image)))
+      }
+      const v = /^\/posts\/(\d{1,9})\/vote$/.exec(path)
+      if (method === 'POST' && v) {
+        const b = await read(req)
+        const th = o.board.threadOf(Number(v[1]))
+        if (th === null || !threadHere(th)) return json(res, 404, { error: 'no such post' })
+        return json(res, 200, o.board.vote(me, Number(v[1]), b.value))
       }
       return json(res, 404, { error: 'not found' })
     } catch (err) {
       const msg = (err as Error).message
-      return json(res, /no such thread/.test(msg) ? 404 : 400, { error: msg })
+      return json(res, /no such (thread|post)/.test(msg) ? 404 : 400, { error: msg })
     }
   }
 
