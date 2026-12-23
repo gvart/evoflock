@@ -1,6 +1,6 @@
 // Canvas: the page it made for itself. A still picture of it; and the page itself, live, in a frame it cannot leave,
 // only after a click and only in a browser that is known to close it in.
-import { $, el, clock, getJson, getScope, postJson, scoped, when } from './util.js'
+import { $, el, getJson, getScope, postJson, scoped, when } from './util.js'
 import { S } from './app.js'
 
 let data = null, of = null, picked = null, run = 0
@@ -121,7 +121,7 @@ export function renderCanvasNow(n) {
   $('now-canvas').hidden = !n.canvas
   if (!n.canvas) return
   $('nc-img').src = pictureUrl(n.canvas)
-  $('nc-meta').textContent = `As it was at ${clock(n.canvas.at)}`
+  $('nc-meta').textContent = when(n.canvas.at, n.at)
 }
 
 export function initCanvas() {
