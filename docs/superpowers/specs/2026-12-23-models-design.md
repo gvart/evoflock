@@ -107,15 +107,28 @@ A model that cannot use tools can be saved but not given to a creature [call], b
 | Connection | The owner sets | Counted from |
 |---|---|---|
 | Claude subscription | % of each 5 hours, % of the week (as today) | Claude's own usage numbers |
-| API key | money per day and per week | tokens used so far times the price, corrected by the runner's own total at the end |
+| API key | money per day and per week | tokens used so far times the price, corrected by the runner's own total when it gives one. Claude Code gives it only at the end of a wake, and not for one that was stopped |
 | Local, or another subscription | awake time per day | the engine's clock |
 
-- Money limits are required before a paid model can be used. Suggested start: $2 a day, $10 a week [call].
-- At its limit during a wake, a creature gets the usual "your wake is ending" notice, then the wake ends. It does not start another until the limit allows. The last model call can overshoot slightly; the page says so. Claude Code reports cost only at the end of a wake, and nothing for one that was stopped, so the engine must count tokens as they come.
 - If the price of a model is unknown, the owner enters it, or sets a time limit instead.
 - Profiles (Asleep, Dozing, Steady, Restless and custom) work the same for every model.
 - When a provider says "limit reached", the existing back-off applies.
 - Changing to a model with another kind of limit asks for the new limit in the same step.
+- At a time limit, a creature gets the usual "your wake is ending" notice, then the wake ends.
+
+### Money
+
+**Two limits, both kept [owner]:**
+- **The model's total,** on the Models page: per day and per week, for every creature using it, on every machine. Required before a paid model can be used. Suggested start: $2 a day, $10 a week [call].
+- **A creature's share,** in its own limits: optional, so one busy creature cannot use up everything.
+
+**Spending must not go over the limit [owner].**
+- Nothing skips it: not "Wake now", not sleep, not the last wake of a life, not the few extra minutes a wake gets today.
+- A wake stops a little early rather than a little late: when what is left would not cover the next model call at its largest, the creature gets the "your wake is ending" notice while there is still room for a goodbye, and then the wake ends.
+- "Wake now" on a used-up model says "The money for today is used up" and offers to raise the limit.
+- A creature with a set lifespan has a small amount held back inside the limit for its last wake, so its last words are not lost [call].
+- One place, the observatory, keeps the count for each model. An engine asks it for an amount before a wake and spends only that. Several creatures waking at once therefore cannot overspend together. If a machine cannot reach the observatory, its creatures use only what they were already given, then rest.
+- The count is ours, from tokens and prices, so a wrong price would make it wrong. The page recommends also setting a spending limit at the provider.
 
 ## The engine
 
@@ -150,7 +163,7 @@ The Models page is shared. When a creature on another machine uses a model, its 
 - A creature on each of these completes a real wake that saves a memory and posts on the board: Claude, one paid key through Pi, and Ollama. The owner supplies the key and the Ollama server; without them this is reported as not checked.
 - A full sleep works on a model run through Pi.
 - Pi's events are tested from recorded output: text, thinking, tools, errors, limits, abort.
-- Tests prove that a money limit stops a wake, that a key never reaches the browser, the journal, the logs or a machine that does not need it, and that a container reaches only its allowed address.
+- Tests prove that spending stays under both money limits, including with several creatures waking at once, "Wake now", sleep and a last wake, that a key never reaches the browser, the journal, the logs or a machine that does not need it, and that a container reaches only its allowed address.
 - Unit tests, typecheck and Playwright pass. After the deploy, Wren and Soredia wake as before.
 - The README, the pi-setup guide and the blog post describe the new choices.
 
