@@ -1,0 +1,51 @@
+keeper/test/lifecycle.test.ts
+  s_4b96431d52a7fa::t_fd99b96fc20fee 3,12,16-20,46,49,52,55,57,70,115,125,138,145,148,150,153,165,170,173,175,181,183,193,198,223-224,227-230,232-233,238,242,247,253,263,269,272,281,283,286,288,300,302,312,315-316,319,326-327,332,337,341,344,352-353,358,365,367,370-407
+keeper/src/brain-as.ts
+  s_4b96431d52a7fa::t_db81061e8d8075 1-108
+keeper/test/life-e2e.test.ts
+  s_4b96431d52a7fa::t_a499b2485a4174 22,80
+keeper/test/steward.test.ts
+  s_4b96431d52a7fa::t_fb9652bf9f7514 7,82,132,137,140,149,153,157,162,167,173-193
+keeper/src/lives.ts
+  s_4b96431d52a7fa::t_9633211151551f 11-12,44,98-103
+keeper/test/home-files.test.ts
+  s_4b96431d52a7fa::t_e7db98f7e0831a 85,88,90,92,95-97
+keeper/src/lifecycle.ts
+  s_4b96431d52a7fa::t_d13280d0f9cba1 3,105,110,189,216,229,235-236,243-244,251,256-271,283,286-288,292
+keeper/test/lifecycle.spec.ts
+  s_4b96431d52a7fa::t_8e4b94bf99e68e 230-250
+keeper/test/brain-as.test.ts
+  s_4b96431d52a7fa::t_4bf144e1aa0046 1-48
+keeper/src/helper.ts
+  s_4b96431d52a7fa::t_6b3cb2ac3fe862 2,7,10,124,129,136,141-146,151-152,157,304,324-325,340,359-360,441
+keeper/test/web-life.test.ts
+  s_4b96431d52a7fa::t_48f1d7037f4c78 136-147
+keeper/public/life.js
+  s_4b96431d52a7fa::t_375323d8738c19 498,556-557,645,663,667-670,672,680
+keeper/src/main-helper.ts
+  s_4b96431d52a7fa::t_1be9d974f1456b 207-208,230-231
+keeper/test/fixtures/brain.ts
+  s_4b96431d52a7fa::t_d610d2553c8509 1-26
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_cac5f755805bf5 30,824,1424
+keeper/src/steward.ts
+  s_4b96431d52a7fa::t_e5326ad8f89ab7 90-100,301,306,311,323,386-387,391,395,397,399,402-404,406
+keeper/test/helper.test.ts
+  s_4b96431d52a7fa::t_136e8da8da77c9 3,12,39,48,53,56,59,61,63-64,66-67,72-73,77,80,82,85-86,91,94,98,105,108,110,117,120,127,138,143,150,153,157,164,167,172,202,208,214,218,222,226,231,235,239-252,255,257,264,270,281,287,291,295,300,305,312,318,324,328,333,343,352,354,363,369,376,380,382-384,387,390,392-394,396,399,406,408,410,413,415,424,428-429,432,435,438,441-442,446,449,459,468,473,476,480,482,488,496,498,500,503,513,518,522,527,534-535,539,541
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "9a5f2095bef89f56676e75648141eab8bc124d03",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
