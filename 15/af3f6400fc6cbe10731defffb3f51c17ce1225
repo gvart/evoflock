@@ -1,0 +1,39 @@
+keeper/public/talk.js
+  s_4b96431d52a7fa::t_0a2115eeaa4733 130
+keeper/test/observatory.spec.ts
+  s_4b96431d52a7fa::t_c00fbf5a0f0caa 189,197
+keeper/public/app.js
+  s_4b96431d52a7fa::t_51db3bd1768add 175,313-314,324
+keeper/public/index.html
+  s_4b96431d52a7fa::t_5334889538433d 622,680,685,718,721
+keeper/public/settings.js
+  s_4b96431d52a7fa::t_1f027da800418b 277,283,292,302,316,327,329,346,607,652,688,718,740
+keeper/test/web.test.ts
+  s_4b96431d52a7fa::t_ca16e1d2dae1bc 712
+keeper/public/saiddid.js
+  s_4b96431d52a7fa::t_2423bbdc1ab3ee 55,67,139
+keeper/src/lifecycle.ts
+  s_4b96431d52a7fa::t_5e3695c4f93f09 25,124
+keeper/test/page-words.test.ts
+  s_4b96431d52a7fa::t_3a4417b25e5506 1-13
+keeper/public/life.js
+  s_4b96431d52a7fa::t_2f1e3a7fe2e210 446
+keeper/src/web.ts
+  s_4b96431d52a7fa::t_a4a3ea5b25ee0f 502
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "15af3f6400fc6cbe10731defffb3f51c17ce1225",
+  "prompts": {},
+  "sessions": {
+    "s_4b96431d52a7fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67639b8a-1e36-4fbd-8593-4f10d8e02ef5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "gvart <17303517+gvart@users.noreply.github.com>"
+    }
+  }
+}
