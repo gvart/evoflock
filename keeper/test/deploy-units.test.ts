@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { FIRST_UID, MAX_CREATURES } from '../src/creatures.ts'
 import { PI_BIN } from '../src/minds.ts'
 
 const deploy = join(import.meta.dirname, '..', '..', 'deploy')
@@ -74,8 +75,47 @@ test('the program for other models: one version, in one place, without running p
 
 test('the test of a model has an account of its own, in no other group', () => {
   assert.match(text('upgrade-host.sh'), /useradd --system --user-group --no-create-home --home-dir \/nonexistent --shell \/usr\/sbin\/nologin keeper-probe$/m)
-  assert.match(text('container', 'Observatory.Containerfile'), /useradd --system --user-group --home-dir \/nonexistent --shell \/usr\/sbin\/nologin keeper-probe /)
+  assert.match(text('container', 'Observatory.Containerfile'), /useradd .*--gid 70003 --home-dir \/nonexistent --shell \/usr\/sbin\/nologin keeper-probe /)
   for (const f of ['install.sh', 'upgrade-host.sh']) assert.doesNotMatch(text(f), /(--groups|-G|usermod).*keeper-probe/)
+})
+
+test('the accounts in the observatory image have ids of our own: no system gives them out, and no creature has them', () => {
+  const image = text('container', 'Observatory.Containerfile')
+  const ids = ['keeper', 'keeper-relay', 'keeper-probe', 'creature'].map((n) => {
+    const m = new RegExp(`groupadd --gid (\\d+) ${n} && useradd [^\\n]*--uid (\\d+) --gid (\\d+) [^\\n]* ${n} \\\\$`, 'm').exec(image)
+    assert.ok(m, n)
+    assert.deepEqual([m[2], m[3]], [m[1], m[1]], n)
+    return Number(m[1])
+  })
+  assert.equal(new Set(ids).size, 4)
+  // to 60000 users and services, then the creatures and systemd to 65535; from 100000 on the ranges of containers
+  for (const id of ids) assert.ok(id > 65535 && id < 100000 && id > FIRST_UID + MAX_CREATURES, String(id))
+})
+
+test('an earlier image\'s numbers are handed over once: by number, links themselves, never a creature\'s own files or its home', () => {
+  const root = mkdtempSync(join(tmpdir(), 'ids-'))
+  const bin = join(root, 'bin'), at = (p: string) => join(root, p)
+  for (const d of ['bin', 'keeper', 'creature', 'creatures/2/data', 'creatures/2/home', 'creatures/3', 'lives']) mkdirSync(at(d), { recursive: true })
+  const run = (owner: string) => {
+    writeFileSync(join(bin, 'stat'), `#!/bin/bash\necho ${owner}\n`, { mode: 0o755 })
+    writeFileSync(join(bin, 'chown'), `#!/bin/bash\necho "$*" >> "${at('log')}"\n`, { mode: 0o755 })
+    rmSync(at('log'), { force: true })
+    const r = spawnSync('bash', [join(deploy, 'container', 'observatory-ids.sh')], { encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}`, KEEPER_DATA: at('keeper'), CREATURE_DATA: at('creature'), CREATURES_DIR: at('creatures'), LIVES_DIR: at('lives') } })
+    assert.equal(r.status, 0, r.stderr)
+    return existsSync(at('log')) ? readFileSync(at('log'), 'utf8').trim().split('\n').map((l) => l.replaceAll(`${root}/`, '')) : []
+  }
+  assert.deepEqual(run('999'), [
+    '-h --from=:999 :keeper creatures/2', '-h --from=:999 :keeper -R creatures/2/data', '-h --from=:999 :keeper creatures/3', '-h --from=:999 :keeper -R lives',
+    '-h --from=:999 :creature -R creature', '-h --from=999 creature -R creature',
+    '-h --from=999 keeper -R keeper', '-h --from=:999 :keeper -R keeper',
+  ])
+  // made by root before the first start, handed over already, or (which cannot be) a creature's
+  for (const owner of ['0', '70001', '60002']) assert.deepEqual(run(owner), [], owner)
+  // somebody lives in the first creature's folder: it is theirs
+  writeFileSync(at('creature/brain.db'), '')
+  assert.ok(!run('999').some((l) => l.endsWith(' creature')))
+  const entry = text('container', 'observatory-entry.sh')
+  assert.ok(entry.indexOf('\nobservatory-ids\n') > 0 && entry.indexOf('\nobservatory-ids\n') < entry.indexOf('install -d'), 'before the top folders get their owner of today')
 })
 
 /** Runs one section of upgrade-host.sh with its paths under `root` and stand-ins for the commands it calls. */

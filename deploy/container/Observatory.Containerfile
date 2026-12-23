@@ -3,13 +3,16 @@
 # creatures' firewall into the host (host network, NET_ADMIN).
 FROM docker.io/library/node:26-bookworm-slim
 COPY --from=docker.io/library/docker:cli /usr/local/bin/docker /usr/local/bin/docker
+# Ids of our own: the files they own are the host's too, where the numbers a system gives out (0-60000) are someone
+# else's. 65536-99999 is given out by nobody: below are the creatures (60000 + number) and systemd, above the
+# containers' ranges.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates git openssl nftables util-linux sqlite3 \
  && rm -rf /var/lib/apt/lists/* \
- && useradd --system --user-group --home-dir /nonexistent --shell /usr/sbin/nologin keeper \
- && useradd --system --user-group --home-dir /nonexistent --shell /usr/sbin/nologin keeper-relay \
- && useradd --system --user-group --home-dir /nonexistent --shell /usr/sbin/nologin keeper-probe \
- && useradd --create-home --shell /bin/bash creature \
+ && groupadd --gid 70001 keeper && useradd --no-log-init --system --uid 70001 --gid 70001 --home-dir /nonexistent --shell /usr/sbin/nologin keeper \
+ && groupadd --gid 70002 keeper-relay && useradd --no-log-init --system --uid 70002 --gid 70002 --home-dir /nonexistent --shell /usr/sbin/nologin keeper-relay \
+ && groupadd --gid 70003 keeper-probe && useradd --no-log-init --system --uid 70003 --gid 70003 --home-dir /nonexistent --shell /usr/sbin/nologin keeper-probe \
+ && groupadd --gid 70004 creature && useradd --no-log-init --create-home --uid 70004 --gid 70004 --shell /bin/bash creature \
  && usermod -aG creature keeper
 # what the test of a model runs, as keeper-probe
 RUN npm install --prefix /opt/pi --ignore-scripts --no-audit --no-fund --save-exact @earendil-works/pi-coding-agent@1.11.0 \
@@ -19,7 +22,8 @@ RUN npm install --prefix /opt/pi --ignore-scripts --no-audit --no-fund --save-ex
 COPY keeper/ /opt/keeper/
 COPY deploy/container/firewall.nft /opt/keeper/deploy/firewall.nft
 COPY deploy/container/observatory-entry.sh /usr/local/sbin/observatory-entry
-RUN rm -rf /opt/keeper/test /opt/keeper/node_modules && chmod 0755 /usr/local/sbin/observatory-entry
+COPY deploy/container/observatory-ids.sh /usr/local/sbin/observatory-ids
+RUN rm -rf /opt/keeper/test /opt/keeper/node_modules && chmod 0755 /usr/local/sbin/observatory-entry /usr/local/sbin/observatory-ids
 ENV KEEPER_DATA=/var/lib/keeper CREATURE_DATA=/var/lib/creature CREATURES_DIR=/var/lib/creatures CREATURES_ENV_DIR=/etc/creatures \
     LIVES_DIR=/var/lib/creature-lives HELPER_SOCKET=/run/keeper/helper.sock CREATURE_HOME=/home/creature \
     CONTAINER_RUNTIME=docker CREATURE_IMAGE=localhost/creature SCREENSHOTS=off \
