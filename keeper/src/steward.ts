@@ -14,9 +14,9 @@ import { KeyRefused, servedWindow } from './look.ts'
 import type { Listed, Prices } from './prices.ts'
 import { probe } from './model-probe.ts'
 import { envSecret } from './claude-auth.ts'
-import { resolveOwner } from './creature-fs.ts'
+import { NoAnswer, resolveOwner } from './creature-fs.ts'
 
-const SILENT_MS = 60_000
+const SILENT_MS = 60_000, MAX_PAUSE_MS = 5 * 60_000
 const HOUR_MS = 3_600_000, DAY_MS = 24 * HOUR_MS
 const TEST_MS = 180_000 // a local model may have to load first
 const CLAUDE_ENTRY: ModelEntry = { id: CLAUDE, name: 'Claude', provider: 'claude', modelId: CLAUDE, deepId: null, baseUrl: null, keyEnd: null, contextWindow: null, test: null }
@@ -110,9 +110,11 @@ export function makeSteward(o: StewardOptions) {
     else silent.delete(id)
     return r === true
   }
+  // whose files did not answer: tried again after a pause, each time a longer one
+  const pauses = new Map<number, { until: number; ms: number }>()
   const settling = new Set<number>()
   async function settle(id: number, start: boolean): Promise<void> {
-    if (settling.has(id)) return
+    if (settling.has(id) || o.clock() < (pauses.get(id)?.until ?? 0)) return
     settling.add(id)
     try {
       const m = mindFor(id)
@@ -125,7 +127,9 @@ export function makeSteward(o: StewardOptions) {
       if (start || waits(m.mind)) deliver(m.mind)
       finish(m.mind)
       troubles.delete(id)
+      pauses.delete(id)
     } catch (err) {
+      if (err instanceof NoAnswer) { const ms = Math.min((pauses.get(id)?.ms ?? 15_000) * 2, MAX_PAUSE_MS); pauses.set(id, { until: o.clock() + ms, ms }) }
       // tried again every few seconds: the same trouble is said once
       const why = err instanceof Error ? err.message : String(err)
       if (troubles.get(id) !== why) console.error(`model of creature ${id}:`, why)

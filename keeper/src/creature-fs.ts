@@ -13,6 +13,8 @@ export function resolveOwner(dataDir: string, env: Record<string, string | undef
 
 /** The creature can pause a process of its own user: none is waited for longer than this. */
 const WAIT_MS = 10_000
+/** Its files did not answer in time: each try holds the helper up as long. */
+export class NoAnswer extends Invalid {}
 const PATH = '/usr/local/bin:/usr/bin:/bin'
 
 // Runs as the creature. Refuses symlinked or non-directory folders on the way down and a symlinked or
@@ -75,7 +77,7 @@ function run(owner: Owner, args: string[], stdin: string | number, ms = WAIT_MS)
     })
   } catch (err) {
     const e = err as { stderr?: unknown; message: string; code?: string }
-    if (e.code === 'ETIMEDOUT') throw new Invalid(`its files did not answer within ${ms / 1000} seconds. Try again in a minute`)
+    if (e.code === 'ETIMEDOUT') throw new NoAnswer(`its files did not answer within ${ms / 1000} seconds. Try again in a minute`)
     const last = String(e.stderr ?? '').trim().split('\n').filter((l) => l.startsWith('Error:')).pop()
     throw new Error(last ? last.replace(/^Error: /, '') : e.message)
   }
