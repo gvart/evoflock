@@ -7,7 +7,7 @@ import { connect } from 'node:net'
 import { rmSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { handle, listBackups, startHelper, type HelperEnv } from '../src/helper.ts'
-import { readAs, writeAs } from '../src/creature-fs.ts'
+import { readAs, readPlain, writeAs } from '../src/creature-fs.ts'
 
 function setup() {
   const root = mkdtempSync(join(tmpdir(), 'helper-'))
@@ -411,6 +411,16 @@ test('an accounts.json that cannot be read fails the command and is kept', () =>
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).map((a: { service: string }) => a.service), ['a'])
   rmSync(file); mkdirSync(file) // a folder is not a file to replace
   assert.equal(handle({ do: 'accounts-get' }, env).ok, false)
+})
+
+test('a plain file is read with a buffer of its own size, and never past 1 MB', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'plain-')), at = (n: number) => { const p = join(dir, String(n)); writeFileSync(p, 'x'.repeat(n)); return p }
+  const alloc = mock.method(Buffer, 'alloc')
+  try {
+    for (const n of [0, 300, 1024 * 1024]) assert.equal(readPlain(at(n)).length, n)
+    assert.throws(() => readPlain(at(1024 * 1024 + 1)), /over 1 MB/)
+    assert.deepEqual(alloc.mock.calls.map((c) => c.arguments[0]), [1, 301, 1024 * 1024 + 1, 1024 * 1024 + 1])
+  } finally { alloc.mock.restore() }
 })
 
 test('readAs refuses a symlinked target', () => {

@@ -88,11 +88,18 @@ export function readPlain(path: string): string {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
     const max = 1024 * 1024
-    if (!fstatSync(fd).isFile()) throw new Error('not a regular file')
-    // it may grow while it is read
-    const buf = Buffer.alloc(max + 1)
+    const st = fstatSync(fd)
+    if (!st.isFile()) throw new Error('not a regular file')
+    // one byte more than it has: it may grow while it is read
+    let buf = Buffer.alloc(Math.min(st.size, max) + 1)
     let n = 0
-    for (;;) { const got = readSync(fd, buf, n, buf.length - n, null); n += got; if (n > max) throw new Error('over 1 MB'); if (got === 0) break }
+    for (;;) {
+      if (n === buf.length) buf = Buffer.concat([buf], Math.min(n * 2, max + 1))
+      const got = readSync(fd, buf, n, buf.length - n, null)
+      n += got
+      if (n > max) throw new Error('over 1 MB')
+      if (got === 0) break
+    }
     return buf.toString('utf8', 0, n)
   } finally { closeSync(fd) }
 }
