@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { closeSync, constants, fstatSync, openSync, readSync, statSync } from 'node:fs'
+import { Invalid } from './settings.ts'
 
 /** The creature's OS user. Everything inside its data and engine folders runs as this user. */
 export type Owner = { uid: number; gid: number }
@@ -10,6 +11,8 @@ export function resolveOwner(dataDir: string, env: Record<string, string | undef
   return { uid: st.uid, gid: st.gid }
 }
 
+/** The creature can pause a process of its own user: none is waited for longer than this. */
+const WAIT_MS = 10_000
 const PATH = '/usr/local/bin:/usr/bin:/bin'
 
 // Runs as the creature. Refuses symlinked or non-directory folders on the way down and a symlinked or
@@ -62,23 +65,24 @@ if (op === 'write') {
 } else throw new Error('bad op');
 `
 
-function run(owner: Owner, args: string[], stdin: string | number): string {
+function run(owner: Owner, args: string[], stdin: string | number, ms = WAIT_MS): string {
   try {
     return execFileSync(process.execPath, ['-e', SCRIPT, ...args], {
-      uid: owner.uid, gid: owner.gid, env: { PATH }, encoding: 'utf8', timeout: args[0] === 'read' ? 10_000 : 10 * 60_000,
-      // the creature could stop a process of its own user, and a stopped one ends only by this
+      uid: owner.uid, gid: owner.gid, env: { PATH }, encoding: 'utf8', timeout: ms,
+      // a paused one ends only by this
       killSignal: 'SIGKILL',
       ...(typeof stdin === 'number' ? { stdio: [stdin, 'pipe', 'pipe'] as const } : { input: stdin, stdio: ['pipe', 'pipe', 'pipe'] as const }),
     })
   } catch (err) {
-    const e = err as { stderr?: unknown; message: string }
+    const e = err as { stderr?: unknown; message: string; code?: string }
+    if (e.code === 'ETIMEDOUT') throw new Invalid(`its files did not answer within ${ms / 1000} seconds. Try again in a minute`)
     const last = String(e.stderr ?? '').trim().split('\n').filter((l) => l.startsWith('Error:')).pop()
     throw new Error(last ? last.replace(/^Error: /, '') : e.message)
   }
 }
 
-/** Writes a whole file as the creature: random temp name (O_EXCL, created with `mode`), then rename. `data` is a string or an open fd to copy from. */
-export const writeAs = (o: Owner, root: string, path: string, data: string | number, mode = 0o644): void => { run(o, ['write', path, root, String(mode)], data) }
+/** Writes a whole file as the creature: random temp name (O_EXCL, created with `mode`), then rename. `data` is a string or an open fd to copy from; a large one needs more time than `ms` has by itself. */
+export const writeAs = (o: Owner, root: string, path: string, data: string | number, mode = 0o644, ms?: number): void => { run(o, ['write', path, root, String(mode)], data, ms) }
 export const removeAs = (o: Owner, root: string, path: string): void => { run(o, ['rm', path, root], '') }
 /** Reads a regular file (not a symlink, at most 1 MB) as the creature; '' when missing. */
 export const readAs = (o: Owner, root: string, path: string): string => run(o, ['read', path, root], '')

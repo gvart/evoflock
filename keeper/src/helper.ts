@@ -46,6 +46,7 @@ export type Result = { ok: boolean; error?: string; status?: number; waiting?: b
 
 const KEEP = 14
 const KEEP_BEFORE_RESTORE = 5
+const RESTORE_MS = 60_000 // a whole brain is written; it is stopped then, so nothing of its own can pause that
 const MAX_TEXT = 4000
 const MAX_REQUEST = 16 * 1024
 const BACKUP_NAME = /^brain-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.db$/
@@ -184,7 +185,7 @@ function restore(env: HelperEnv, owner: Owner, name: string): string | undefined
       for (const old of olds) rmSync(join(env.backupDir, old), { force: true })
     }
     const fd = openSync(source, 'r')
-    try { writeAs(owner, env.dataDir, brain, fd) } finally { closeSync(fd) }
+    try { writeAs(owner, env.dataDir, brain, fd, undefined, RESTORE_MS) } finally { closeSync(fd) }
     removeAs(owner, env.dataDir, brain + '-wal')
     removeAs(owner, env.dataDir, brain + '-shm')
     // what it was given last, not what it had when the backup was made

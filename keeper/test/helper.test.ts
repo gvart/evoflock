@@ -1,13 +1,14 @@
 import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, statSync, symlinkSync, renameSync, chmodSync } from 'node:fs'
+import { execFileSync, spawn } from 'node:child_process'
+import { closeSync, openSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, statSync, symlinkSync, renameSync, chmodSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { connect } from 'node:net'
 import { rmSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { handle, listBackups, startHelper, type HelperEnv } from '../src/helper.ts'
-import { readAs, readPlain, writeAs } from '../src/creature-fs.ts'
+import { readAs, readPlain, resolveOwner, writeAs } from '../src/creature-fs.ts'
 
 function setup() {
   const root = mkdtempSync(join(tmpdir(), 'helper-'))
@@ -386,6 +387,25 @@ test('writeAs keeps its 0644 default for other files', () => {
   const owner = { uid: process.getuid!(), gid: process.getgid!() }
   writeAs(owner, dataDir, join(dataDir, 'x.json'), '{}')
   assert.equal(statSync(join(dataDir, 'x.json')).mode & 0o777, 0o644)
+})
+
+test('a creature that pauses the process writing its file holds the helper up for 10 seconds, and the page is told', () => {
+  const { env, dataDir } = setup()
+  // stops the first process with this path on its command line; the brackets keep it from finding itself
+  const stopper = spawn('sh', ['-c', `until pkill -STOP -f "[p]ause ${dataDir}"; do :; done`], { stdio: 'ignore' })
+  try {
+    let r = handle({ do: 'pause' }, env)
+    const from = Date.now()
+    // one that was over before it could be paused does not count
+    while (r.ok && Date.now() - from < 20_000) r = handle({ do: 'pause' }, env)
+    assert.deepEqual(r, { ok: false, error: 'its files did not answer within 10 seconds. Try again in a minute' })
+  } finally { stopper.kill('SIGKILL') }
+  const started = Date.now()
+  const fifo = join(dataDir, 'fifo')
+  execFileSync('mkfifo', [fifo])
+  const fd = openSync(fifo, 'r+')
+  try { assert.throws(() => writeAs(resolveOwner(dataDir), dataDir, join(dataDir, 'x'), fd, 0o644, 1000), /within 1 seconds/) } finally { closeSync(fd) }
+  assert.ok(Date.now() - started < 9000, 'a caller can set its own time')
 })
 
 test('an oversized or unreadable accounts.json is replaced whole on add', () => {
