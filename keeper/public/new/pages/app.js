@@ -4,6 +4,7 @@ import { house } from '../lib/house.js'
 import { SIZES, setTheme, size, theme } from '../lib/look.js'
 import { did, isPhone, keys, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
+import { beginDesktop, desktopFirst, desktopKey, desktopVersions, endDesktop, themeToo } from './app-desktop.js'
 import { frame, settingsList } from './app-frame.js'
 import { field, sentence } from './connections-forms.js'
 
@@ -23,14 +24,15 @@ const password = (cx) => { const s = cx.state; return html`<section><h2 class="h
 
 export default {
   css: true,
-  load(cx) { if (cx.state.open === undefined) Object.assign(cx.state, fresh(), { open: false }) },
+  async load(cx) { if (cx.state.open === undefined) Object.assign(cx.state, fresh(), { open: false }); await beginDesktop(cx) },
+  leave: endDesktop,
   view(cx) {
     const s = SIZES.find((x) => x.id === size()), phone = isPhone()
     return frame(cx, { title: phone ? 'Settings' : 'This app', line: phone ? '' : 'How it looks and behaves here.', body: html`${phone ? settingsList(cx, 'app') : ''}<div class="asg">
-<section><h2 class="h2">Look</h2><div class="asr"><span><b>Light or dark</b><span class="sm">Only on this device.</span></span>${pick({ label: 'Light or dark', value: theme(), options: [{ value: 'system', label: 'Like the computer' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }], onchange: setTheme })}</div>
+${desktopFirst(cx)}<section><h2 class="h2">Look</h2><div class="asr"><span><b>Light or dark</b><span class="sm">Only on this device.</span></span>${pick({ label: 'Light or dark', value: theme(), options: [{ value: 'system', label: 'Like the computer' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }], onchange: (t) => { setTheme(t); themeToo(cx, t) } })}</div>
 <div class="asr"><span><b>Size: ${s.name.toLowerCase()}</b><span class="sm">How much of the app you see, on every device.</span></span><a class="tx" href=${cx.href('size')} aria-label="Change the size">Change</a></div></section>
 ${password(cx)}
-${phone ? '' : html`<section class="apk"><h2 class="h2">Keys</h2>${keys.map(([k, what]) => html`<div class="asr"><span>${what}</span><kbd>${k}</kbd></div>`)}</section>`}
-<section><h2 class="h2">More</h2><div class="asr"><span><b>Safety and privacy</b><span class="sm">What they know, who can read it, and how to stop it.</span></span><a class="tx" href=${cx.href('safety')} aria-label="Open Safety and privacy">Open</a></div><div class="asr"><span><b>Guide</b><span class="sm">What everything is, in short.</span></span><a class="tx" href=${cx.href('guide')} aria-label="Open the guide">Open</a></div></section></div>` })
+${phone && !cx.state.desk ? '' : html`<section class="apk"><h2 class="h2">Keys</h2>${desktopKey(cx)}${phone ? '' : keys.map(([k, what]) => html`<div class="asr"><span>${what}</span><kbd>${k}</kbd></div>`)}</section>`}
+${desktopVersions(cx)}<section><h2 class="h2">More</h2><div class="asr"><span><b>Safety and privacy</b><span class="sm">What they know, who can read it, and how to stop it.</span></span><a class="tx" href=${cx.href('safety')} aria-label="Open Safety and privacy">Open</a></div><div class="asr"><span><b>Guide</b><span class="sm">What everything is, in short.</span></span><a class="tx" href=${cx.href('guide')} aria-label="Open the guide">Open</a></div></section></div>` })
   },
 }

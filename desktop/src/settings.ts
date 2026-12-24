@@ -12,10 +12,19 @@ export type Prefs = {
   /** the creatures look over the edge of the screen while the window is closed */
   edge: boolean
   tellWrote: boolean
+  /** something is wrong with one, or it can't think */
   tellNeeds: boolean
+  /** one waits for a yes or an answer */
+  tellAsks: boolean
+  /** a job came back */
+  tellDone: boolean
+  /** there is a new picture of a canvas */
+  tellDrew: boolean
   /** the key for every program, as Electron names it; '' for none */
   key: string
   theme: 'system' | 'light' | 'dark'
+  /** ask GitHub once a day whether there is a newer version; off, only the button asks */
+  lookForUpdates: boolean
 }
 export type Saved = Prefs & {
   origin: string | null
@@ -26,10 +35,12 @@ export type Saved = Prefs & {
   pausedHere: string[]
   /** the pause came from closing the window: opening it ends it */
   pausedByClose: boolean
+  /** the newer version that was told about: once is enough */
+  toldVersion: string | null
 }
 export const DEFAULTS: Saved = {
-  startWithComputer: false, onClose: 'live', onNap: 'wait', edge: true, tellWrote: true, tellNeeds: true, key: 'Alt+Space', theme: 'system',
-  origin: null, bounds: null, away: [], pausedHere: [], pausedByClose: false,
+  startWithComputer: false, onClose: 'live', onNap: 'wait', edge: true, tellWrote: true, tellNeeds: true, tellAsks: true, tellDone: true, tellDrew: false, key: 'Alt+Space', theme: 'system', lookForUpdates: false,
+  origin: null, bounds: null, away: [], pausedHere: [], pausedByClose: false, toldVersion: null,
 }
 
 const MODIFIERS = ['Control', 'Alt', 'Shift', 'Super', 'Command']
@@ -44,14 +55,14 @@ export const isKey = (v: unknown): v is string => {
 const bool = (v: unknown) => typeof v === 'boolean'
 const one = (...of: string[]) => (v: unknown) => typeof v === 'string' && of.includes(v)
 const PREFS: { [K in keyof Prefs]: (v: unknown) => boolean } = {
-  startWithComputer: bool, onClose: one('live', 'sleep'), onNap: one('wait', 'awake'), edge: bool, tellWrote: bool, tellNeeds: bool, key: isKey, theme: one('system', 'light', 'dark'),
+  startWithComputer: bool, onClose: one('live', 'sleep'), onNap: one('wait', 'awake'), edge: bool, tellWrote: bool, tellNeeds: bool, tellAsks: bool, tellDone: bool, tellDrew: bool, key: isKey, theme: one('system', 'light', 'dark'), lookForUpdates: bool,
 }
 const strings = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === 'string')
 const VALID: { [K in keyof Saved]: (v: unknown) => boolean } = {
   ...PREFS,
   origin: (v) => { try { return v === null || (typeof v === 'string' && originFrom(v) === v) } catch { return false } },
   bounds: (v) => v === null || (typeof v === 'object' && v !== null && ['x', 'y', 'width', 'height'].every((k) => Number.isInteger((v as Record<string, unknown>)[k]))),
-  away: strings, pausedHere: strings, pausedByClose: bool,
+  away: strings, pausedHere: strings, pausedByClose: bool, toldVersion: (v) => v === null || typeof v === 'string',
 }
 
 /** Only known choices with a value they can have; throws for anything else. */
