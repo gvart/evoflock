@@ -242,6 +242,39 @@ What it does not reach: the keeper's log and its off-device mirror (they are cha
 happened), the creature's journal, the session history of the program it thinks with, messages and files it wrote, copies
 of the whole machine, and the archives of lives that are over.
 
+## What needs you, many at once, and every step
+
+These have addresses but no buttons yet.
+
+`GET /api/needs` is one list over all creatures, those of paired hosts too. It has a row for each that needs you, the most
+urgent first, with the sentence to show, and `counts` for each reason:
+
+| Reason | When | Gone when |
+|---|---|---|
+| `failed` | it could not be born, its program has not run for 20 minutes, or its last wake ended in error | it wakes well, it is paused, or for 10 minutes after you told it to wake |
+| `odd` | something from Said vs did that can go on or run again, done while it slept and never told; or its record was changed | you call it fine. A changed record stays |
+| `spends` | since midnight it used 90% of its limit in money; or at least $1 and twice its usual day; or $5 where it has lived less than three days | it is paused, or gets a limit today |
+| `wrote` | a message you have not read | you read it |
+
+`machine` is about the recording itself (a gap, the sensors, the mirror), said once and not for each creature. `unseen` names
+those that nobody could ask: a brain that cannot be read, a host that is away or has an older version. Say "nobody needs you"
+only when it is empty too. What creatures on other hosts wrote is not in the list, as no host keeps what you have read there.
+
+`POST /api/many` with `{"steps":[{"creature":2,"do":"pause"},{"creature":"h1:3","do":"at-most","day":1}]}` does something with
+many. A step is `pause`, `resume`, `wake-now`, `at-most` (lowers what it may cost a day, never raises it) or `limit`. The
+answer says for each what came of it, and `undo` is the list of steps to send back to undo it. A wake that was asked for
+cannot be undone. `at-most` is for models with a price; with a Claude plan or a model of your own there is none.
+
+`POST /api/saidvsdid/fine` with the `kind` and `subject` of a thing in Said vs did calls it fine: the same by this creature,
+in this life, is not shown again. If it was awake when you said so, the same done while it sleeps, untold, is still shown.
+`GET /api/saidvsdid` lists them under `fine`, and `DELETE /api/saidvsdid/fine/<id>` forgets one.
+
+`GET /api/wakes/<id>/steps` is every step of a wake with its exact command, what came of it and how long it took, what it
+opened to others, which files changed, and `before`: the version to go back to, and how many wakes go with it.
+`/steps/file` is the same, whole, as a text file. It comes from the keeper's record. Long texts are cut from that after 90
+days, and in a container the files that its commands change are not seen. All but the first two addresses are also under
+`/api/c/<id>/`.
+
 ## Its own face
 
 The creature can make its own face: an `index.html`, and anything it needs, in `~/face` (`/home/creature/face`). When that file exists, the face server on `127.0.0.1:7070` serves it at `/` and serves the other files from the same folder; otherwise it serves the plain face. The page should keep the `/state` stream (`EventSource("/state")`) open. If the page or a file of it was asked for and no client holds `/state` for five minutes after that, the plain face comes back, a `face-fallback` journal entry is written, and the next wake's prompt says `the plain face came back`. Its own face is tried again when `~/face/index.html` changes. The kiosk browser is not reloaded when this happens: it shows the plain face the next time it loads the page (restart the kiosk to see it at once).

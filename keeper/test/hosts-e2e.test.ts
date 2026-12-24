@@ -13,6 +13,7 @@ import { remoteAuthor, startBoardServer } from '../src/board-server.ts'
 import { creatureOfToken } from '../src/board-tokens.ts'
 import { addCreature, pathsOf, type Roots } from '../src/creatures.ts'
 import { Federation } from '../src/federation.ts'
+import { EventLog } from '../src/log.ts'
 import { localWeb } from '../src/local-web.ts'
 import { nameReader } from '../src/names.ts'
 import { Hosts } from '../src/pairing.ts'
@@ -78,6 +79,22 @@ test('two hosts pair with one observatory; their creatures are listed and reache
     const list = await call('GET', '/api/creatures')
     assert.deepEqual(list.body.creatures.map((c: any) => [c.id, c.host]), [[1, null], ['h1:1', 'h1'], [`h1:${e.id}`, 'h1'], ['h2:1', 'h2']])
     assert.deepEqual(list.body.hosts.map((h: any) => [h.id, h.name, h.status]), [['h1', 'attic', 'online'], ['h2', 'shed', 'online']])
+
+    // what needs the person there, and doing something with creatures of more than one machine at once
+    const c2 = pathsOf(ca.roots, e.id)
+    mkdirSync(c2.keeper, { recursive: true })
+    writeFileSync(join(c2.keeper, 'lives.json'), JSON.stringify([{ lifeId: 1, name: 'Fjörd', bornAt: 1, lifespanDays: null, diesAt: null, diedAt: null, mode: 'with', archivePath: null, lastWords: null }]))
+    const failing = new EventLog(join(c2.keeper, 'events.db'))
+    failing.append({ at: Date.now(), wakeId: 1, source: 'creature', type: 'wake-end', payload: { status: 'error' } })
+    failing.close()
+    await fed.poll()
+    const needs = await call('GET', '/api/needs')
+    const row = needs.body.creatures.find((c: any) => c.id === `h1:${e.id}`)
+    assert.deepEqual([row.name, row.host, row.reasons.map((x: any) => x.kind)], ['Fjörd', 'h1', ['failed']])
+    assert.deepEqual(needs.body.unseen, [])
+    const many = await call('POST', '/api/many', { steps: [{ creature: 1, do: 'pause' }, { creature: `h1:${e.id}`, do: 'pause' }, { creature: 'h9:1', do: 'pause' }] })
+    assert.deepEqual(many.body.results, [{ creature: 1, ok: true }, { creature: `h1:${e.id}`, ok: true }, { creature: 'h9:1', ok: false, error: 'no such host' }])
+    assert.deepEqual(many.body.undo, [{ creature: 1, do: 'resume' }, { creature: `h1:${e.id}`, do: 'resume' }])
 
     // proxy now
     const now = await call('GET', `/api/c/h1:${e.id}/now`)

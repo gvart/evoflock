@@ -1,0 +1,228 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { createBrain, makeWorld, PASSWORD, T0 } from './fixtures/seed.ts'
+import { mindWorld, PRICE } from './fixtures/minds.ts'
+import { sameAct } from '../src/fine.ts'
+import { EventLog } from '../src/log.ts'
+import { readSteps } from '../src/many.ts'
+import { Gathering, readNeeds, reasonsOf, type Facts, type One } from '../src/needs.ts'
+import type { Command, Result } from '../src/helper.ts'
+
+const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR
+const calm: Facts = { now: T0, alerts: [], paused: false, tried: null, unborn: null, aliveAt: T0, odd: null, spent: { today: 0, usual: null, of: null }, limited: false, wrote: null }
+const kinds = (over: Partial<Facts>) => reasonsOf({ ...calm, ...over }).map((r) => `${r.kind} ${r.what}`)
+const spent = (today: number, usual: number | null, of: number | null = null) => ({ spent: { today, usual, of } })
+const login = { kind: 'login' as const, at: T0 - HOUR, text: 'It cannot think.', level: 'warn' as const }
+
+test('one that failed is listed until it is told to try again, and again when that brought nothing', () => {
+  assert.deepEqual(kinds({}), [])
+  assert.deepEqual(kinds({ alerts: [login] }), ['failed login'])
+  assert.deepEqual(kinds({ alerts: [login], tried: T0 - 2 * HOUR }), ['failed login'], 'that was before it failed')
+  assert.deepEqual(kinds({ alerts: [login], tried: T0 - MIN }), [])
+  assert.deepEqual(kinds({ alerts: [login], tried: T0 - 11 * MIN }), ['failed login'])
+  assert.deepEqual(kinds({ alerts: [login], aliveAt: T0 - 21 * MIN }), ['failed stopped'], 'said once, by its cause')
+  assert.deepEqual(kinds({ unborn: 'no room' }), ['failed birth'])
+})
+
+test('one that spends a lot: near its limit, or twice what it usually does; not over cents', () => {
+  assert.deepEqual(kinds(spent(2.4, null, 2.5)), ['spends limit'])
+  assert.deepEqual(kinds(spent(2, 0.1, 2.5)), ['spends usual'])
+  assert.deepEqual(kinds(spent(0.9, 0.1)), [])
+  assert.deepEqual(kinds(spent(6, 5)), [])
+  assert.deepEqual(kinds(spent(4, null)), [])
+  assert.deepEqual(kinds(spent(5, null)), ['spends usual'])
+  assert.equal(reasonsOf({ ...calm, ...spent(3.1, 0.8) })[0]!.text, '$3.10 since midnight. On other days $0.80.')
+  assert.deepEqual(kinds({ ...spent(3, 1, 3), limited: true }), [], 'a limit was set today')
+})
+
+test('a pause answers what failed and what it spends, but not what looks odd or what it wrote', () => {
+  const all = { ...spent(9, 1), alerts: [login, { kind: 'tampered' as const, at: T0, text: 'changed', level: 'danger' as const }, { kind: 'mirror' as const, at: T0, text: 'stale', level: 'warn' as const }], wrote: { count: 1, at: T0, text: 'Hello?' } }
+  assert.deepEqual(kinds(all), ['failed login', 'odd tampered', 'spends usual', 'wrote message'], 'the mirror is not its own')
+  assert.deepEqual(kinds({ ...all, paused: true }), ['odd tampered', 'wrote message'])
+})
+
+test('the most urgent stands first; each is counted under all its reasons; the machine speaks once', () => {
+  const g = new Gathering(T0)
+  const one = (over: Partial<Facts>, machine: One['machine'] = []): One => ({ name: null, reasons: reasonsOf({ ...calm, ...over }), spent: { today: 1.005, usual: null, of: null }, machine })
+  const gap = { kind: 'gap' as const, at: T0, text: 'stopped', level: 'warn' }
+  const wrote = { count: 1, at: T0, text: 'Hi' }
+  g.add(1, one({ wrote }, [gap]))
+  g.add(2, one({}, [gap]))
+  g.add(3, one({ alerts: [login], wrote }))
+  g.add(4, one({ alerts: [{ kind: 'chain', at: null, text: 'broken', level: 'danger' }] }))
+  g.add(5, 'unreadable', 'Fern')
+  g.addHost('h1', 'attic', null, { online: false, at: null })
+  const v = g.done()
+  assert.deepEqual(v.creatures.map((r) => r.id), [4, 3, 1])
+  assert.deepEqual(v.counts, { failed: 1, odd: 1, spends: 0, wrote: 2 })
+  assert.deepEqual(v.machine.map((m) => [m.kind, m.creatures]), [['gap', [1, 2]]])
+  assert.deepEqual(v.unseen, [{ id: 5, name: 'Fern', why: 'unreadable' }, { host: 'h1', name: 'attic', why: 'unreachable' }])
+  assert.equal(v.total, 5)
+
+  // the same, as a host that has just gone away told it
+  const far = new Gathering(T0)
+  const { unseen: _, ...rest } = v
+  far.addHost('h2', 'shed', readNeeds(JSON.parse(JSON.stringify({ ...rest, unseen: [] }))), { online: false, at: T0 - HOUR })
+  const f = far.done()
+  assert.deepEqual(f.creatures.map((r) => [r.id, r.host, r.seenAt]), [['h2:4', 'h2', T0 - HOUR], ['h2:3', 'h2', T0 - HOUR], ['h2:1', 'h2', T0 - HOUR]])
+  assert.deepEqual(f.unseen.map((u) => u.why), ['unreachable'])
+  for (const bad of [null, {}, { ...v, creatures: [{}] }, { ...v, creatures: [{ ...v.creatures[0], reasons: [] }] }]) assert.equal(readNeeds(bad), null)
+})
+
+/** Creature 1 is the seeded world, creature 2 has nothing but its brain; each has a real folder for its pause. */
+async function world() {
+  const sent: Record<string, unknown>[] = []
+  let two!: { dir: string; log: EventLog }
+  let refuse: string | null = null
+  const life = JSON.stringify([{ lifeId: 1, name: 'Wren', bornAt: T0 - 20 * DAY, lifespanDays: null, diesAt: null, diedAt: null, mode: 'with', archivePath: null, lastWords: null }])
+  const send = (id: number) => async (c: Command): Promise<Result> => { sent.push({ ...c, creature: id }); return refuse ? { ok: false, error: refuse } : { ok: true } }
+  const w = await makeWorld({ web: (dir) => {
+    const d = join(dir, 'c2')
+    for (const x of ['data/control', 'keeper']) mkdirSync(join(d, x), { recursive: true })
+    mkdirSync(join(dir, 'control'), { recursive: true })
+    const db = createBrain(join(d, 'data', 'brain.db'))
+    db.prepare("INSERT INTO state (key, value) VALUES ('name', 'Fern')").run()
+    db.close()
+    writeFileSync(join(dir, 'lives.json'), life)
+    writeFileSync(join(d, 'keeper', 'lives.json'), life)
+    two = { dir: d, log: new EventLog(join(d, 'keeper', 'events.db')) }
+    return {
+      keeperData: dir, creatureData: dir, boardDb: join(dir, 'board', 'board.db'), creatureUid: 1001, send: send(1) as never,
+      creatures: {
+        list: () => [{ id: 1, runtime: 'bare' as const }, { id: 2, runtime: 'container' as const }],
+        options: (id: number) => id !== 2 ? null : { log: two.log, brainPath: join(d, 'data', 'brain.db'), shotsDir: join(d, 'shots'), keeperData: join(d, 'keeper'), creatureData: join(d, 'data'), clock: () => w.now.t, timeZone: 'Europe/Berlin', send: send(2) as never },
+      },
+    }
+  } })
+  const cookie = (await fetch(w.base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
+  const call = async (method: string, path: string, body?: unknown) => {
+    const r = await fetch(w.base + path, { method, headers: { cookie, origin: w.base, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+    return { status: r.status, body: await r.json() as any }
+  }
+  const pause = (id: number) => writeFileSync(join(id === 1 ? w.dir : join(two.dir, 'data'), 'control', 'pause'), '')
+  return { w, sent, call, pause, log2: two.log, refuse: (e: string | null) => { refuse = e }, close: async () => { await w.close(); two.log.close() } }
+}
+
+test('the list over all creatures: who failed and who wrote, and nobody once that is seen to', async () => {
+  const { w, call, pause, log2, close } = await world()
+  try {
+    await call('GET', '/api/needs') // the marks of what was read begin now
+    const first = (await call('GET', '/api/needs')).body
+    assert.deepEqual([first.creatures, first.total, first.unseen], [[], 2, []])
+    assert.equal(first.spentToday, 0.71)
+    w.now.t += MIN
+    const db = w.brain()
+    db.prepare("INSERT INTO messages (direction, text, at) VALUES ('out', 'Do you want to hear it?', ?)").run(w.now.t)
+    db.close()
+    log2.append({ at: w.now.t, wakeId: 1, source: 'creature', type: 'wake-end', payload: { status: 'error' } })
+    const v = (await call('GET', '/api/needs')).body
+    assert.deepEqual(v.creatures.map((c: any) => [c.id, c.name, c.level, c.reasons.map((r: any) => [r.kind, r.text])]), [
+      [2, 'Fern', 'warn', [['failed', 'A wake ended in error. It may not be able to log in.']]],
+      [1, 'Wren', 'info', [['wrote', 'Do you want to hear it?']]],
+    ])
+    assert.deepEqual(v.counts, { failed: 1, odd: 0, spends: 0, wrote: 1 })
+    pause(2)
+    await call('POST', '/api/reads', { talk: 1 })
+    assert.deepEqual((await call('GET', '/api/needs')).body.creatures, [])
+    assert.equal((await fetch(w.base + '/api/needs')).status, 401)
+  } finally { await close() }
+})
+
+test('what was called fine is not shown again, needs nobody, and comes back when that is forgotten', async () => {
+  const { w, call, close } = await world()
+  try {
+    const at = T0 - 3 * MIN
+    const unit = (t: number) => w.log.append({ at: t, wakeId: null, source: 'host', type: 'host-unit', payload: { scope: 'system', unit: 'late.service', change: 'started', exec: '/usr/bin/x' } })
+    unit(at)
+    const odd = async () => (await call('GET', '/api/needs')).body.creatures.flatMap((c: any) => c.reasons.filter((r: any) => r.kind === 'odd'))
+    const [r] = await odd()
+    assert.deepEqual([r.text, r.act.kind, r.act.subject], ['One thing it did while asleep and never told.', 'unit', 'late.service (started)'])
+    const { kind, subject } = r.act
+    assert.equal((await call('POST', '/api/saidvsdid/fine', { kind, subject: 'other.service (started)' })).status, 404)
+    assert.equal((await call('POST', '/api/saidvsdid/fine', { kind })).status, 400)
+    const { id } = (await call('POST', '/api/saidvsdid/fine', { kind, subject })).body
+    // it does the same again
+    w.now.t += HOUR
+    unit(w.now.t)
+    assert.deepEqual(await odd(), [])
+    const def = (await call('GET', '/api/saidvsdid')).body
+    assert.deepEqual([def.leads, def.counts.unmentioned], [[], 0])
+    assert.deepEqual(def.fine.map((f: any) => [f.id, f.kind, f.subject]), [[id, kind, subject]])
+    assert.deepEqual((await call('GET', '/api/saidvsdid?all=1')).body.leads.map((l: any) => l.fine), [id, id])
+    assert.equal((await call('GET', '/api/now')).body.alerts.some((a: any) => a.kind === 'unmentioned'), false)
+    assert.equal((await call('DELETE', `/api/saidvsdid/fine/${id}`)).status, 200)
+    assert.equal((await call('DELETE', `/api/saidvsdid/fine/${id}`)).status, 404)
+    assert.equal((await odd()).length, 1)
+    // its journal cannot call it fine
+    w.log.append({ at: w.now.t, wakeId: null, source: 'creature', type: 'owner-command', payload: { do: 'fine', ok: true, act: sameAct({ kind, subject }), kind, subject, loud: true } })
+    assert.equal((await odd()).length, 1)
+    // the next life starts anew
+    await call('POST', '/api/saidvsdid/fine', { kind, subject })
+    assert.equal((await odd()).length, 0)
+    writeFileSync(join(w.dir, 'lives.json'), JSON.stringify([{ lifeId: 2, name: 'Next', bornAt: w.now.t + 1, lifespanDays: null, diesAt: null, diedAt: null, mode: 'with', archivePath: null, lastWords: null }]))
+    assert.equal((await odd()).length, 1)
+  } finally { await close() }
+})
+
+test('a restart is the same act whatever its process number is', () => {
+  const s = (n: number) => sameAct({ kind: 'unit', subject: `creature.service restarted outside an owner update (pid ${n} → ${n + 1})` })
+  assert.equal(s(1), s(7))
+  assert.notEqual(sameAct({ kind: 'process', subject: 'x (pid 1)' }), sameAct({ kind: 'process', subject: 'x (pid 2)' }))
+})
+
+test('many are paused at once, and undo wakes only those that it paused', async () => {
+  const { w, sent, call, pause, log2, refuse, close } = await world()
+  try {
+    pause(1)
+    const steps = [{ creature: 1, do: 'pause' }, { creature: 2, do: 'pause' }, { creature: 9, do: 'pause' }]
+    const r = (await call('POST', '/api/many', { steps })).body
+    assert.deepEqual(r, { ok: false, results: [{ creature: 1, ok: true, same: true }, { creature: 2, ok: true }, { creature: 9, ok: false, error: 'no such creature' }], undo: [{ creature: 2, do: 'resume' }] })
+    assert.deepEqual(sent, [{ do: 'pause', creature: 2 }])
+    assert.deepEqual(log2.since(0, 10).map((e) => [e.type, e.source, e.payload]), [['owner-command', 'keeper', { do: 'pause', ok: true, many: true }]])
+    pause(2)
+    assert.deepEqual((await call('POST', '/api/many', { steps: r.undo })).body, { ok: true, results: [{ creature: 2, ok: true }], undo: [{ creature: 2, do: 'pause' }] })
+    assert.deepEqual((await call('POST', '/api/many', { steps: [{ creature: 1, do: 'wake-now' }] })).body.results, [{ creature: 1, ok: false, error: 'it is paused' }])
+    refuse('the helper is away')
+    assert.deepEqual((await call('POST', '/api/many', { steps: [{ creature: 1, do: 'resume' }] })).body, { ok: false, results: [{ creature: 1, ok: false, error: 'the helper is away' }] })
+    assert.equal((await fetch(w.base + '/api/many', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ steps }) })).status, 401)
+  } finally { await close() }
+})
+
+test('a list with one wrong step does nothing at all', async () => {
+  for (const steps of [undefined, [], [{ creature: 1 }], [{ creature: 1, do: 'creature-end' }], [{ creature: 1, do: 'toString' }], [{ creature: 0, do: 'pause' }], [{ creature: '../1', do: 'pause' }], [{ creature: 1, do: 'pause', text: 'x' }],
+    [{ creature: 1, do: 'pause' }, { creature: 1, do: 'resume' }], [{ creature: 1, do: 'at-most' }], [{ creature: 1, do: 'at-most', day: 0 }], [{ creature: 1, do: 'limit', model: 'm', day: '1', week: null }]]) assert.throws(() => readSteps({ steps }), Error, JSON.stringify(steps))
+  const { sent, call, close } = await world()
+  try {
+    assert.equal((await call('POST', '/api/many', { steps: [{ creature: 1, do: 'pause' }, { creature: 2, do: 'end' }] })).status, 400)
+    assert.deepEqual(sent, [])
+  } finally { await close() }
+})
+
+test('at most so much a day only ever lowers a limit; undo gives back what was, and not to another model', async () => {
+  const m = mindWorld()
+  const w = await makeWorld({ web: (dir) => ({ keeperData: dir, creatureData: dir, send: (c) => m.s.handle(c) }) })
+  try {
+    writeFileSync(join(w.dir, 'lives.json'), JSON.stringify([{ lifeId: 1, name: 'Wren', bornAt: 1, lifespanDays: null, diesAt: null, diedAt: null, mode: 'with', archivePath: null, lastWords: null }]))
+    const cookie = (await fetch(w.base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
+    const many = async (step: Record<string, unknown>) => (await fetch(w.base + '/api/many', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ steps: [{ creature: 1, ...step }] }) })).json() as any
+    const now = async () => (await m.s.handle({ do: 'creature-model-get' })).mind!
+    assert.match((await many({ do: 'at-most', day: 1 })).results[0].error, /Claude on a plan/)
+
+    m.saved('openrouter', { money: { price: PRICE, deepPrice: null, day: 5, week: 10, checkedAt: 1 } })
+    m.listed.now = [{ id: 'z/plain', price: PRICE, contextWindow: 64_000 } as never]
+    const given = await m.s.handle({ do: 'creature-model', model: 'openrouter', limit: { kind: 'money', day: null, week: 9 } })
+    assert.equal(given.ok, true, given.error)
+    assert.equal((await many({ do: 'at-most', day: 6 })).results[0].same, true, 'all of its model is 5 a day already')
+    assert.match((await many({ do: 'at-most', day: 1 })).results[0].error, /One answer from this model can cost up to \$1\.12/)
+    const r = await many({ do: 'at-most', day: 2 })
+    assert.deepEqual([r.ok, r.undo], [true, [{ creature: 1, do: 'limit', model: 'openrouter', day: null, week: 9 }]])
+    assert.deepEqual((await now()).limit, { kind: 'money', day: 2, week: 9 })
+    assert.equal((await many({ do: 'at-most', day: 3 })).results[0].same, true)
+    const { creature: _, ...back } = r.undo[0]
+    assert.equal((await many(back)).ok, true)
+    assert.deepEqual((await now()).limit, { kind: 'money', day: null, week: 9 })
+    assert.match((await many({ ...back, model: 'other' })).results[0].error, /another model/)
+  } finally { await w.close() }
+})
