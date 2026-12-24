@@ -86,6 +86,10 @@ CREATE TABLE IF NOT EXISTS feed (creature INTEGER NOT NULL, life INTEGER NOT NUL
   PRIMARY KEY (creature, life, n)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS feed_word ON feed(word_id, kind);
 CREATE TABLE IF NOT EXISTS heard (creature INTEGER NOT NULL, life INTEGER NOT NULL, read_n INTEGER NOT NULL DEFAULT 0, called_at INTEGER NOT NULL, PRIMARY KEY (creature, life));
+/* what its engine says it can do besides rooms, as words in order */
+CREATE TABLE IF NOT EXISTS can (creature INTEGER NOT NULL, life INTEGER NOT NULL, what TEXT NOT NULL, PRIMARY KEY (creature, life));
+/* files that something outside the messages needs, by its own mark */
+CREATE TABLE IF NOT EXISTS held (file_id TEXT NOT NULL REFERENCES files(id), by TEXT NOT NULL, PRIMARY KEY (file_id, by));
 CREATE TABLE IF NOT EXISTS met (a INTEGER NOT NULL, a_life INTEGER NOT NULL, b INTEGER NOT NULL, b_life INTEGER NOT NULL, how TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (a, a_life, b, b_life));
 `
 
@@ -224,6 +228,28 @@ export class Chat {
   }
   /** The name of a file that a creature may have although it was not there when it was sent: a result it works with. */
   lent: ((id: string, by: Life) => string | null) | null = null
+
+  // ---- for a job (jobs.ts), which is between one creature and the owner and in no room
+  /** What a job has to tell the one who does it, in order with everything else it hears. */
+  tellJob(to: Life, data: Record<string, unknown>): void {
+    const l = this.me(to.creature)
+    if (l?.life === to.life) this.tx(() => this.tell([to], 'job', this.roomWith(to.creature), null, data))
+  }
+  /** Files as they were sent, by whoever may give them: a creature only its own. */
+  filesBy(ids: unknown, by: Life | null): FileRef[] { return this.filesOf(ids, by) }
+  /** From now on these are kept, in a message or not, until what is marked so lets them go. */
+  hold(files: FileRef[], by: string): void { for (const f of files) this.run('INSERT OR IGNORE INTO held VALUES (?, ?)', f.id, by) }
+  letGo(by: string): void { this.run('DELETE FROM held WHERE by = ?', by) }
+  /** Its engine says with each call what it can do; one that was set back to an older one says less. */
+  knows(me: Life, what: string): void {
+    const had = this.one('SELECT what FROM can WHERE creature = ? AND life = ?', me.creature, me.life)?.what
+    if ((had ?? '') !== what) this.run('INSERT INTO can VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET what = excluded.what', me.creature, me.life, what)
+  }
+  /** False for one whose engine was heard and does not know this. One that was never heard may just be waking for the first time. */
+  mayKnow(id: number, what: string): boolean {
+    const l = this.people.life(id)
+    return !!l && (!this.hears(id) || String(this.one('SELECT what FROM can WHERE creature = ? AND life = ?', id, l.id)?.what ?? '').split(' ').includes(what))
+  }
 
   // ---- rooms
   private room(id: unknown): Row {
@@ -531,7 +557,7 @@ export class Chat {
   }
   /** Files in no message a day after they came. Those of a creature wait longer: what it said to its owner alone is read from its brain, whenever that is. */
   private sweep(): void {
-    for (const f of this.all('SELECT id FROM files WHERE at < CASE creature WHEN 0 THEN ? ELSE ? END AND id NOT IN (SELECT file_id FROM word_files)', this.now() - DAY, this.now() - 30 * DAY)) {
+    for (const f of this.all('SELECT id FROM files WHERE at < CASE creature WHEN 0 THEN ? ELSE ? END AND id NOT IN (SELECT file_id FROM word_files) AND id NOT IN (SELECT file_id FROM held)', this.now() - DAY, this.now() - 30 * DAY)) {
       this.run('DELETE FROM files WHERE id = ?', f.id as string)
       rmSync(this.fileAt(f.id as string), { force: true })
     }

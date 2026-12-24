@@ -1,6 +1,7 @@
 import { boardFrom, hasBoard, modelEnv } from "./board.ts";
 import { chatFrom } from "./chat.ts";
 import { ROLE_KEY, rolesFrom } from "./roles.ts";
+import { JOBS_KEY, jobsFrom } from "./jobs.ts";
 import { PROJECTS_KEY, projectsFrom } from "./projects.ts";
 import { PLACE_KEY, placeFrom } from "./place.ts";
 import { readLife } from "./lifespan.ts";
@@ -78,10 +79,12 @@ const roleEnv = () => (boardEnv.BOARD_URL && brain.state(ROLE_KEY) === "1" ? { R
 const placeEnv = (): Record<string, string> => (process.env.PLACE_URL && process.env.PLACE_TOKEN && brain.state(PLACE_KEY) ? { PLACE_URL: process.env.PLACE_URL, PLACE_TOKEN: process.env.PLACE_TOKEN } : {});
 // and its projects, while it is in one
 const projectEnv = () => (boardEnv.BOARD_URL && brain.state(PROJECTS_KEY) ? { PROJECT_URL: boardEnv.BOARD_URL, PROJECT_TOKEN: boardEnv.BOARD_TOKEN! } : {});
+// and its jobs, while it has one
+const jobEnv = () => (boardEnv.BOARD_URL && brain.state(JOBS_KEY) === "1" ? { JOB_URL: boardEnv.BOARD_URL, JOB_TOKEN: boardEnv.BOARD_TOKEN! } : {});
 const nudgePath = path.join(engineDir, "src", "nudge.ts");
 const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 const mcpServers = (wakeId: number) => ({
-  self: { command: process.execPath, args: [selfToolsPath], env: { CREATURE_DATA: dataDir, CREATURE_WAKE_ID: String(wakeId), ...(hasBoard(brain, brain.state("born") === "1") ? boardEnv : {}), ...chatEnv(), ...roleEnv(), ...placeEnv(), ...projectEnv() } },
+  self: { command: process.execPath, args: [selfToolsPath], env: { CREATURE_DATA: dataDir, CREATURE_WAKE_ID: String(wakeId), ...(hasBoard(brain, brain.state("born") === "1") ? boardEnv : {}), ...chatEnv(), ...roleEnv(), ...placeEnv(), ...projectEnv(), ...jobEnv() } },
 });
 // after each tool call: a reminder when the wake is near its end
 const hooks = {
@@ -137,6 +140,7 @@ const life = new Life({ brain, adapter, config, clock, journal, body: { ...detec
   board: boardFrom(process.env),
   chat: chatFrom(process.env.BOARD_URL, process.env.BOARD_TOKEN),
   roles: rolesFrom(process.env.BOARD_URL, process.env.BOARD_TOKEN),
+  jobs: jobsFrom(process.env.BOARD_URL, process.env.BOARD_TOKEN),
   projects: projectsFrom(process.env.BOARD_URL, process.env.BOARD_TOKEN),
   place: placeFrom(process.env.PLACE_URL, process.env.PLACE_TOKEN),
   purse: process.env.MIND_URL && process.env.MIND_TOKEN ? purse(process.env.MIND_URL, process.env.MIND_TOKEN, clock) : null,

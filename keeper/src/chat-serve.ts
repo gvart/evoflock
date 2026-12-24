@@ -79,6 +79,7 @@ export async function chatForCreature(chat: Chat, id: number, req: IncomingMessa
     const what = `${req.method} ${path.slice('/chat'.length)}`
     if (what === 'GET /next') {
       const num = (k: string) => { const v = url.searchParams.get(k) ?? '0'; return /^\d{1,15}$/.test(v) ? Number(v) : 0 }
+      chat.knows(me, (url.searchParams.get('can') ?? '').split(' ').filter((w) => /^[a-z]{1,20}$/.test(w)).slice(0, 20).join(' '))
       send(res, 200, chat.next(me, num('after'), num('read')))
     } else if (what === 'POST /files') send(res, 200, await takeFile(chat, req, me, url.searchParams.get('name')))
     else if (what.startsWith('GET /files/')) {

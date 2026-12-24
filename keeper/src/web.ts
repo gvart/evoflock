@@ -23,6 +23,7 @@ import { readPlain } from './creature-fs.ts'
 import { cleanName } from './brain-as.ts'
 import { chatRoutes } from './web-chat.ts'
 import { Afar, readTalk, withAfar } from './afar.ts'
+import { jobRoutes, type JobRoutes } from './web-jobs.ts'
 import { projectRoutes, type TeamProjects } from './web-projects.ts'
 import { hasTopics, scanOf } from './scan.ts'
 import type { Feelings, Felt } from './ties.ts'
@@ -42,7 +43,7 @@ import { checkName } from './accounts.ts'
 import { finePayload, finesIn, forgetPayload, sameAct } from './fine.ts'
 import { addHosts, Gathering, machineOf, reasonsOf, type One } from './needs.ts'
 import { doMany, readSteps, type Doer, type Outcome } from './many.ts'
-import { cutSteps, stepsOf, stepsText, versionBefore } from './steps.ts'
+import { cutSteps, stepsOf, stepsText, versionBefore, type Span, type Step } from './steps.ts'
 import type { AnyCommand } from './helper-client.ts'
 import { askText, type Ask } from './asks.ts'
 import { connectionPages } from './web-connections.ts'
@@ -123,6 +124,8 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
   chat?: ReturnType<typeof chatRoutes>
   /** what teams of creatures work on together */
   work?: TeamProjects
+  /** what single creatures do alone for the owner */
+  jobs?: JobRoutes
   /** what needs the person, over every creature, and doing something with many of them at once */
   house?: { needs(q: URLSearchParams): Promise<unknown>; many(req: IncomingMessage, res: ServerResponse): Promise<void>; /** whom roles and commands are about, and the chat */ roles: House }
   /** which creature this site is, when it is one of many */
@@ -1709,6 +1712,7 @@ function makeSite(o: SiteOptions) {
     if (o.boards && await o.boards.route(req, res, path, url.searchParams)) return
     if (o.chat && await o.chat.route(req, res, path, url.searchParams)) return
     if (o.work && await o.work.route(req, res, path)) return
+    if (o.jobs && await o.jobs.route(req, res, path, url.searchParams)) return
     if (ownModels && await connectionRoute(req, res, path)) return
     if (ownModels && await houseRoute(req, res, path)) return
     if (ownModels && await trialRoute(req, res, path, url.searchParams)) return
@@ -2177,6 +2181,14 @@ function makeSite(o: SiteOptions) {
     if (last !== null) r.markTalk(talkKey(id), last)
   }
 
+  /** What it holds to be true, likes, can do, and whom and what it knows: the strongest of it. */
+  const knows = (): string[] => brain((db) => (db.prepare("SELECT substr(text, 1, 300) AS text FROM nodes WHERE archived = 0 AND kind IN ('belief', 'preference', 'skill', 'person', 'project') ORDER BY strength DESC, id DESC LIMIT 400").all() as { text: string }[]).map((r) => r.text)) ?? []
+  /** What it did from one moment to another, and in which of its wakes. */
+  function didBetween(from: number, to: number): { steps: Step[]; wakes: number[] } | null {
+    const t = now(), wakes = brain((db) => db.prepare(`SELECT id, started_at AS startedAt, ended_at AS endedAt FROM wakes WHERE started_at <= ? AND coalesce(ended_at, ?) >= ? ${hasKind(db) ? "AND COALESCE(kind, 'wake') = 'wake'" : ''} ORDER BY id DESC LIMIT 50`).all(to, t, from).reverse() as Span[])
+    return wakes && { wakes: wakes.map((w) => w.id), steps: wakes.flatMap((w) => stepsOf(o.log.db, w, o.creatureUid ?? -1, t).steps).filter((s) => s.at >= from && s.at <= to) }
+  }
+
   function talkRows(count: number, before: number): BrainWord[] | null {
     return brain((db) => {
       const has = (db.prepare("SELECT name FROM pragma_table_info('messages')").all() as { name: string }[]).some((r) => r.name === 'chat_n')
@@ -2195,7 +2207,7 @@ function makeSite(o: SiteOptions) {
     if (!o.backupDir || !life) return null
     return (whole ? bodyHistory : bodyView)(o.backupDir, now(), life.bornAt + (lifeAt(life, readPause(o.keeperData!), now()).pausedMs ?? 0))
   }
-  return { route, warm, note, needs, doer, listing, short, wildness, feelings, body, streams, authed, talkUnread, markTalk, talkRows, send: o.send, canvasFile }
+  return { route, warm, note, needs, doer, listing, short, wildness, feelings, body, streams, authed, talkUnread, markTalk, talkRows, knows, didBetween, send: o.send, canvasFile }
 }
 type Site = ReturnType<typeof makeSite>
 
@@ -2364,6 +2376,12 @@ export function startWeb(o: WebOptions): Promise<Web> {
     projectsDb: join(dirname(o.boardDb!), 'projects.db'), now: o.clock ?? systemNow, people, chat: chat.chat, json: say, readBody,
     log: (payload) => { try { o.log.append({ at: (o.clock ?? systemNow)(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } },
   }) : undefined
+  const howOf = (id: number) => { const p = place(id); return howIs(p?.brain ?? '', p !== null && existsSync(join(dirname(p.brain), 'control', 'pause')), (o.clock ?? systemNow)()) }
+  const jobs: JobRoutes | undefined = chat ? jobRoutes({
+    jobsDb: join(dirname(o.boardDb!), 'jobs.db'), now: o.clock ?? systemNow, people, chat: chat.chat, json: say, readBody, zone: o.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+    how: howOf, knows: (id) => siteOf(id)?.knows() ?? [], did: (id, from, to) => siteOf(id)?.didBetween(from, to) ?? null,
+    log: (payload) => { try { o.log.append({ at: (o.clock ?? systemNow)(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } },
+  }) : undefined
   const boards = o.boardDb && o.keeperData ? societyRoutes({
     boardDb: o.boardDb, readsDb: join(o.keeperData, 'reads.db'), now: o.clock ?? systemNow,
     known: () => [
@@ -2384,7 +2402,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     readBody,
   }) : undefined
   const nameOf = (id: number) => { try { return siteOf(id)?.short().name ?? null } catch { return null } }
-  const root = makeSite({ ...rest, nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, bodyAll, boards, house: { needs: needsNow, many, roles: { people, chat: () => chat?.chat() ?? null, work, how: (id) => { const p = place(id); return howIs(p?.brain ?? '', p !== null && existsSync(join(dirname(p.brain), 'control', 'pause')), (o.clock ?? systemNow)()) } } }, chat, work })
+  const root = makeSite({ ...rest, nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, bodyAll, boards, house: { needs: needsNow, many, roles: { people, chat: () => chat?.chat() ?? null, work, how: howOf } }, chat, work, jobs })
 
   /** A creature of another host: the request goes on to that host as the observatory's own, with no cookie or address. */
   async function proxy(req: IncomingMessage, res: ServerResponse, r: RegExpExecArray) {
@@ -2497,6 +2515,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
           if (fed) fed.fed.told = null
           afar?.close()
           work?.close()
+          jobs?.close()
           server.close(() => done())
           server.closeAllConnections()
         }),

@@ -18,6 +18,7 @@ export type LifeFacts = {
   previousWakeAt: number | null; // start of the previous wake; "since" checks compare to it
   connections?: string; // what it was given to use outside, as it is told
   role?: string; // whom it looks after, for one with a role
+  jobs?: string; // what its person gave it to do alone
   projects?: string; // what it works on together with others
   board?: BoardNews | null; // what is new on the board; null when it could not be reached, absent when there is none
 };
@@ -51,6 +52,7 @@ export function lifeSection(f: LifeFacts): string {
   }
   if (f.connections) out.push(f.connections);
   if (f.role) out.push(f.role);
+  if (f.jobs) out.push(f.jobs);
   if (f.projects) out.push(f.projects);
   if (f.board !== undefined) {
     const line = f.board === null ? "The board could not be reached just now." : boardLine(f.board);
