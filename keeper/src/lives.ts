@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { openBrain } from './brain-read.ts'
+import type { Parent } from './genomes.ts'
 
 /** One life, as the helper keeps it in lives.json: written at birth, completed at death. */
 export type LifeEntry = {
@@ -12,6 +13,8 @@ export type LifeEntry = {
   lost?: string
   /** how long it was on pause in all. That is no part of its life: `diesAt` has moved by as much */
   pausedMs?: number
+  /** whose genes it was born from, and how many generations that makes; not there for one that began with nothing */
+  parents?: Parent[]; generation?: number
 }
 export type Life = Omit<LifeEntry, 'endReason'> & {
   endReason: string | null
@@ -46,6 +49,7 @@ export function readLives(keeperData: string): LifeEntry[] {
       mode: o.mode, diedAt: numOrNull(o.diedAt), lastWords: strOrNull(o.lastWords), archivePath: strOrNull(o.archivePath),
       ...(typeof o.endReason === 'string' ? { endReason: o.endReason } : {}), ...(typeof o.lost === 'string' ? { lost: o.lost } : {}),
       ...(isNum(o.pausedMs) && o.pausedMs > 0 ? { pausedMs: o.pausedMs } : {}),
+      ...(Array.isArray(o.parents) ? { parents: o.parents as Parent[] } : {}), ...(isNum(o.generation) ? { generation: o.generation } : {}),
     }]
   })
 }

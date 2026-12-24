@@ -19,7 +19,8 @@ import type { EnergyState, Usage } from "./energy.ts";
 import { birthText } from "./birth.ts";
 import { WAKE_INBOX_FILE } from "./nudge.ts";
 import { ENDED_FILE, LAST_WAKE_MS, lastWakeAt, lastWakeLine, lifeLines, quietFrom, readLife } from "./lifespan.ts";
-import { CANVAS, SYSTEM, buildPrompt, localZone, timeLine, withWork } from "./context.ts";
+import { CANVAS, buildPrompt, localZone, systemText, timeLine, withWork } from "./context.ts";
+import { NATURE, bornWith, readNature } from "./genes.ts";
 import type { LifeFacts } from "./context.ts";
 import { checkMind, dayEnd, dayLimit, keptMind, mindId, mindLine } from "./mind.ts";
 import type { Mind } from "./mind.ts";
@@ -500,7 +501,8 @@ export class Life {
     const work = workNow(brain);
     const kind = kindAt(c.schedule, now, c.timeZone);
     const dayText = c.onCall ? ON_CALL : kind ? (kindLine(kind, activeWindow(c.schedule, now, c.timeZone).endsAt, zone, work) ?? undefined) : undefined;
-    const system = work.length > 0 || c.onCall || kind === "work" ? withWork(SYSTEM) : SYSTEM;
+    const nature = systemText(readNature(brain.state(NATURE)));
+    const system = work.length > 0 || c.onCall || kind === "work" ? withWork(nature) : nature;
     let prompt: string;
     let unreadIds: number[] = [];
     let given: Running["notice"];
@@ -510,7 +512,9 @@ export class Life {
       unreadIds = unread.map((m) => m.id);
       const said = unread.map((m) => `\n\nA message from the person who made you: ${m.line}`).join("");
       const note = life?.inheritedNote ? `\n\nThe one who lived here before you left this note: ${life.inheritedNote}` : "";
-      prompt = `${birthText(life?.mode === "alone", body.screens.length > 0, work.length > 0)}${this.d.board && this.boardNews?.boards?.length ? `\n\n${boardBirth(this.boardNews)}` : ""}\n\n${mindText ? `${mindText}\n\n` : ""}${describeBody(body)}\n\n${canvas ? `${canvas}\n\n` : ""}${timeLine(now, endsAt, zone, energy)}${work.length ? `\n\n${taskLine(work)}` : ""}${dayText ? `\n\n${dayText}` : ""}${lifeText}\n\nWhen you have chosen a name, keep it with choose_name.${said}${note}`;
+      const name = brain.state("name") || null;
+      const genes = bornWith(brain);
+      prompt = `${birthText(life?.mode === "alone", body.screens.length > 0, name, work.length > 0)}${genes ? `\n\n${genes}` : ""}${this.d.board && this.boardNews?.boards?.length ? `\n\n${boardBirth(this.boardNews)}` : ""}\n\n${mindText ? `${mindText}\n\n` : ""}${describeBody(body)}\n\n${canvas ? `${canvas}\n\n` : ""}${timeLine(now, endsAt, zone, energy)}${work.length ? `\n\n${taskLine(work)}` : ""}${dayText ? `\n\n${dayText}` : ""}${lifeText}\n\n${name ? "If you want another name, keep it with choose_name." : "When you have chosen a name, keep it with choose_name."}${said}${note}`;
     } else {
       const file = path.join(ctl, "notice.json");
       let notice: string | null = null;

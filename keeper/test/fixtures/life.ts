@@ -4,11 +4,11 @@ import { dirname, join } from 'node:path'
 import type { LifeEnv } from '../../src/lifecycle.ts'
 import { writeSetup } from '../../src/setup.ts'
 
-/** An engine as it is now, as far as the helper looks at it: it knows of money and of its day. */
+/** An engine as it is now, as far as the helper looks at it: it knows of money, of genes and of its day. */
 export function engineAt(home: string): void {
   mkdirSync(join(home, 'engine', 'src'), { recursive: true })
   mkdirSync(join(home, 'engine', 'src', 'adapter'), { recursive: true })
-  for (const f of ['main.ts', 'purse.ts', 'day.ts', 'adapter/gateway.ts']) writeFileSync(join(home, 'engine', 'src', f), '// engine')
+  for (const f of ['main.ts', 'purse.ts', 'genes.ts', 'day.ts', 'adapter/gateway.ts']) writeFileSync(join(home, 'engine', 'src', f), '// engine')
 }
 
 export const T = Date.UTC(2026, 11, 22, 9)

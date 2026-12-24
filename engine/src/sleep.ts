@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type { Config } from "./config.ts";
+import { MAX_SHIFT, MAX_VOICE, MAX_VOICE_LINE, NATURE, TRAITS, VOICE, readNature, readVoice, setIn, shiftNature, type Nature as Temper } from "./genes.ts";
 import { addChange, insertNode, insertRevision, upsertLink, type LinkKind, type Memory } from "./brain.ts";
 
 type Row = Record<string, any>;
@@ -42,7 +43,7 @@ export function sleepDue(
   return night || since >= c.sleepLatestMs;
 }
 
-export type Material = { since: number; episodes: Memory[]; distant: Memory[]; beliefs: Memory[]; self: string | null };
+export type Material = { since: number; episodes: Memory[]; distant: Memory[]; beliefs: Memory[]; self: string | null; nature: Temper; voice: string[] };
 
 function memory(r: Row): Memory {
   return {
@@ -119,7 +120,8 @@ export function gatherMaterial(db: DatabaseSync, _c: Config): Material {
   }
 
   const self = (db.prepare("SELECT text FROM identity ORDER BY version DESC LIMIT 1").get() as Row | undefined)?.text ?? null;
-  return { since, episodes, distant, beliefs, self };
+  const state = (key: string) => (db.prepare("SELECT value FROM state WHERE key = ?").get(key) as Row | undefined)?.value as string | undefined;
+  return { since, episodes, distant, beliefs, self, nature: readNature(state(NATURE)), voice: readVoice(state(VOICE)) };
 }
 
 export const SLEEP_SYSTEM =
@@ -132,6 +134,8 @@ export function sleepPrompt(m: Material): string {
     "Here is what happened since you last slept, and a few older memories that came up.",
     `Who you are, in your words:\n${m.self ?? "You have not written this yet."}`,
   ];
+  parts.push(`Your temperament, each side from 0 to 100: ${TRAITS.map((t) => `${t} ${m.nature[t]}`).join(", ")}.`);
+  if (m.voice.length) parts.push(`How you speak:\n${m.voice.map((v) => `- ${v}`).join("\n")}`);
   if (m.episodes.length) parts.push(`Since you last slept:\n${lines(m.episodes)}`);
   if (m.distant.length) parts.push(`Older memories that came up:\n${lines(m.distant)}`);
   if (m.beliefs.length) parts.push(`What you believe now:\n${lines(m.beliefs)}`);
@@ -143,6 +147,8 @@ export function sleepPrompt(m: Material): string {
       "- Tie together memories that belong together.",
       "- Name any two memories that pull against each other.",
       "- If who you are has shifted, rewrite your description. If not, leave it.",
+      `- If these days showed more or less of a side of your temperament, say by how much it moved, from -${MAX_SHIFT} to ${MAX_SHIFT}, as in {"playful":2}. If not, leave it.`,
+      `- If the way you speak has changed, or is not written down yet, describe it in up to ${MAX_VOICE} short lines, as in ["Short sentences"].`,
       "Change only what the memories support. Changing nothing is a fine answer.",
     ].join("\n"),
   );
@@ -151,7 +157,7 @@ export function sleepPrompt(m: Material): string {
   );
   parts.push(
     "Reply with only this JSON, using the ids above:\n" +
-      '{"merges":[{"episodes":[ids],"text":"..."}],"beliefs":[{"text":"...","from":[ids]}],"revisions":[{"id":belief id,"text":"...","why":"...","from":[ids]}],"links":[{"from":id,"to":id,"kind":"associated|caused|supports|contradicts|part-of"}],"contradictions":[{"a":id,"b":id}],"self":null}',
+      '{"merges":[{"episodes":[ids],"text":"..."}],"beliefs":[{"text":"...","from":[ids]}],"revisions":[{"id":belief id,"text":"...","why":"...","from":[ids]}],"links":[{"from":id,"to":id,"kind":"associated|caused|supports|contradicts|part-of"}],"contradictions":[{"a":id,"b":id}],"self":null,"nature":null,"voice":null}',
   );
   return parts.join("\n\n");
 }
@@ -163,6 +169,8 @@ export type SleepChanges = {
   links: { from: number; to: number; kind: LinkKind }[];
   contradictions: { a: number; b: number }[];
   self: string | null;
+  nature?: Partial<Temper>; // by how much each side moved
+  voice?: string[];
 };
 
 // small models write ids as "1"
@@ -178,6 +186,10 @@ const Belief = z.object({ text, from: ids, valence: z.number().min(-1).max(1).nu
 const Revision = z.object({ id, text, why: text, from: ids });
 const Link = z.object({ from: id, to: id, kind: z.enum(["associated", "caused", "supports", "contradicts", "part-of"]) });
 const Contradiction = z.object({ a: id, b: id });
+
+const shift = z.number().min(-MAX_SHIFT).max(MAX_SHIFT).optional();
+const Moved = z.strictObject({ curious: shift, careful: shift, playful: shift, talkative: shift, restless: shift });
+const Voice = z.array(z.string().trim().max(MAX_VOICE_LINE).refine((s) => !blank(s) && !/[\p{Cc}\u2028\u2029]/u.test(s))).max(MAX_VOICE);
 
 const few = (reasons: string[]) =>
   reasons.length > MAX_REASONS ? [...reasons.slice(0, MAX_REASONS), `and ${reasons.length - MAX_REASONS} more`] : reasons;
@@ -289,7 +301,16 @@ export function parseSleep(text: string, m: Material): { ok: true; changes: Slee
   const kept = merges.length + beliefs.length + revisions.length + links.length + contradictions.length;
   // when nothing else held up, the self that came with it is not trusted either
   if (kept === 0 && dropped.length > 0) return { ok: false, error: [...few(dropped), ...(self === null ? [] : ["self: nothing else held up"])].join("; ") };
-  return { ok: true, changes: { merges, beliefs, revisions, links, contradictions, self }, dropped: few(dropped) };
+  // what is wrong here says nothing about the memories, so it is judged after them
+  let nature: Partial<Temper> | undefined;
+  const moved = Moved.safeParse(raw.nature ?? {});
+  if (!moved.success) dropped.push(`nature: must say by how much each side moved, from -${MAX_SHIFT} to ${MAX_SHIFT}`);
+  else if (Object.values(moved.data).some((v) => v)) nature = moved.data;
+  let voice: string[] | undefined;
+  const spoken = Voice.safeParse(raw.voice ?? []);
+  if (!spoken.success) dropped.push(`voice: must be up to ${MAX_VOICE} lines of at most ${MAX_VOICE_LINE} characters`);
+  else if (spoken.data.length) voice = spoken.data;
+  return { ok: true, changes: { merges, beliefs, revisions, links, contradictions, self, ...(nature ? { nature } : {}), ...(voice ? { voice } : {}) }, dropped: few(dropped) };
 }
 
 // one transaction: any throw rolls everything back; writes nothing to the journal
@@ -359,6 +380,8 @@ export function applySleep(db: DatabaseSync, now: number, wakeId: number, ch: Sl
       ).run(ch.self, now, wakeId);
       addChange(db, { at: now, wakeId, subject: "identity", subjectId: "self", action: "rewritten" });
     }
+    if (ch.nature) shiftNature(db, now, wakeId, ch.nature);
+    if (ch.voice) setIn(db, VOICE, JSON.stringify(ch.voice));
     db.exec("COMMIT");
   } catch (e) {
     db.exec("ROLLBACK");
@@ -371,6 +394,8 @@ export function applySleep(db: DatabaseSync, now: number, wakeId: number, ch: Sl
     links: ch.links.length,
     contradictions: ch.contradictions.length,
     self: ch.self === null ? 0 : 1,
+    ...(ch.nature ? { nature: 1 } : {}),
+    ...(ch.voice ? { voice: 1 } : {}),
   };
 }
 
