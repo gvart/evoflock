@@ -1,5 +1,6 @@
 // Words and small things that the pages about breeding share: what a gene is called, what somebody gives of it, and which
 // side of a mix an address means.
+import { coloursOf } from '../lib/creature.js'
 import { house, nameOf } from '../lib/house.js'
 import { dayKey } from '../lib/time.js'
 
@@ -61,6 +62,15 @@ export function sideOf(text) {
 }
 /** The same for somebody whose life is over: only that life has something to give. */
 export function sideFor(id) { const c = house.creatures.find((x) => String(x.id) === String(id)); return c && !c.alive && !c.birth ? `${id}@life-${c.lifeId}` : String(id) }
+/** The colours that a child of these gets, by the rule that it is born with (keeper/src/colours.ts): the first one of each.
+ *  Each is {creature, life}; none when nobody from here gives it its look. */
+export function childColours(kin, people = []) {
+  const [first, ...rest] = kin.filter((k) => Number.isInteger(k?.creature)).map(({ creature, life }) => {
+    const c = house.creatures.find((x) => x.id === creature), lifeId = life ?? c?.lifeId ?? 1
+    return coloursOf({ id: creature, lifeId, colours: people.find((p) => p.creature === creature && p.life === lifeId)?.colours ?? (c?.lifeId === lifeId ? c.colours : null) })
+  })
+  return first ? [first[0], rest.flat().find((x) => x !== first[0]) ?? null] : []
+}
 /** Everybody that can give something: who lives here, whose life is over, and the genomes that were brought. */
 export function givers(people = [], genomes = []) {
   // a mix is made on this computer, so somebody on another one gives nothing

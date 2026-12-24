@@ -7,7 +7,7 @@ import { empty } from '../lib/parts.js'
 import { date, DAY } from '../lib/time.js'
 import { ask, icon, isPhone, say, still } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { called, face, heading, inWords, nowOf } from './family-parts.js'
+import { called, face, heading, inWords, noteTold, noteWaiting, nowOf } from './family-parts.js'
 import { glass, labPage } from './lab-parts.js'
 import { cap, count, GENES, list } from './mix-parts.js'
 
@@ -52,11 +52,14 @@ async function tell(cx, p, people) {
   if (!(await ask({ title: `Tell ${name} about its family?`, text: `It gets this from you: “${text}”`, yes: 'Tell it', no: 'Not now' }))) return
   await loadChat()
   const room = roomWith(p.creature), ok = room ? await send(room.id, { text, namesOk: true }) : await of(p.creature).post('/command', { do: 'message', text }).catch((err) => { if (err.status !== 401) say(err.message, { bad: true }); return null })
-  if (ok) say(`${name} reads it when it is awake.`)
+  if (!ok) return
+  say(`${name} reads it when it is awake.`)
+  await quiet(noteTold(p.creature))
+  await cx.reload()
 }
 function person(cx, p, people) {
   if (!p) return ''
-  const c = nowOf(p), by = new Map(people.map((x) => [x.id, x])), name = called(p), kids = p.children.map((id) => by.get(id)).filter(Boolean), life = cx.data.lives?.[p.id]
+  const c = nowOf(p), by = new Map(people.map((x) => [x.id, x])), name = called(p), kids = p.children.map((id) => by.get(id)).filter(Boolean), life = cx.data.lives?.[p.id], later = kids.filter((k) => k.born > (p.told ?? Infinity))
   const quote = p.died ? life?.lastWords : c?.lastTitle, gave = p.parents.map((x) => ({ ...x, n: x.gave?.length ?? 0, called: x.name ?? (by.has(x.id) ? called(by.get(x.id)) : 'Unnamed'), hue: by.has(x.id) ? hue(by.get(x.id)) : GONE })), all = gave.reduce((n, x) => n + x.n, 0)
   const link = (id, text) => (by.has(id) ? html`<a href=${cx.href('family', { sub: id })}>${text}</a>` : text)
   const days = p.died ? Math.max(1, Math.round((p.died - p.born) / DAY)) : c?.day
@@ -64,7 +67,7 @@ function person(cx, p, people) {
 <h3 class="lab">Where it comes from</h3>${gave.length ? html`${gave.length > 1 && all ? html`<div class="fm-bar" role="img" aria-label=${gave.map((x) => `${x.called} gave ${x.n}`).join(', ')}>${gave.map((x) => html`<span style=${`flex:${x.n || 0.01};background:${x.hue}`}></span>`)}</div>` : ''}<ul>${gave.map((x) => html`<li><i style=${`background:${x.hue}`} aria-hidden="true"></i><span><b>${link(x.id, x.called)}</b>${x.version ? ', as it was earlier' : ''}<br><span class="fm-gene">${x.n ? cap(genesOf(x.gave)) : 'Nothing was taken in the end'}</span></span></li>`)}</ul>` : html`<p>Nobody came before it. All it is, it became by itself.</p>`}
 ${p.mixed.length ? html`<h3 class="lab">Mixed in later</h3><ul>${p.mixed.map((x) => html`<li><span>${date(x.at)}: something of ${list(x.with.map((w) => (by.has(w.id) ? called(by.get(w.id)) : w.name ?? 'somebody')))}</span></li>`)}</ul>` : ''}
 <h3 class="lab">Children</h3><p>${kids.length ? kids.map((k, i) => html`${i ? ', ' : ''}${link(k.id, called(k))}`) : 'None yet.'}</p>
-${c && (gave.length || kids.length) ? html`<h3 class="lab">Does it know?</h3><p>Only what you told it. <button type="button" class="tx fm-tell" onclick=${() => void tell(cx, p, people)}>Tell it</button></p>` : ''}
+${c && (gave.length || kids.length) ? html`<h3 class="lab">Does it know?</h3><p>${p.told ? `You told it on ${date(p.told)}.${later.length ? ` ${list(later.map(called))} came after that.` : ''}` : 'Only if you told it.'} <button type="button" class="tx fm-tell" onclick=${() => void tell(cx, p, people)}>${p.told ? 'Tell it again' : 'Tell it'}</button></p>` : ''}
 <div class="fm-do">${c || p.died ? html`<a class="btn pri" href=${cx.href('mix', { sub: ['new', p.died ? `${p.creature}@life-${p.life}` : p.creature] })}>${icon('mix', 19)}Grow someone new from it</a>` : ''}${p.died ? html`<a class="btn" href=${cx.href('lives', { sub: [p.creature, p.life] })}>Look back at its life</a>` : c ? html`<a class="btn" href=${cx.href('versions', { c: p.creature })}>Its versions</a>` : html`<a class="btn" href=${cx.href('newborn', { sub: ['born', p.creature] })}>See how far it is</a>`}${gave.length && c ? html`<a class="tx" href=${cx.href('tests')}>See if it does better than ${gave.length > 1 ? 'they do' : gave[0].called}</a>` : ''}</div></section>`
 }
 /** What it said last is only in the list of its lives. */
@@ -82,7 +85,7 @@ function chosenOf(cx) {
 
 export default {
   css: true, every: 30_000,
-  async load(cx) { const lives = cx.data?.lives; cx.data = { people: (await get('/family', cx.signal)).people, lives }; void lastWords(cx); return cx.data },
+  async load(cx) { const lives = cx.data?.lives; await noteWaiting(); cx.data = { people: (await get('/family', cx.signal)).people, lives }; void lastWords(cx); return cx.data },
   turn(cx) { if (cx.data?.people) void lastWords(cx) },
   view(cx) {
     const people = cx.data?.people ?? []

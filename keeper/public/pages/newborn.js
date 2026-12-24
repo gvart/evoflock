@@ -2,13 +2,14 @@
 // towards a goal, and #/newborn/born/<creature> once it is made.
 import { get, of, post } from '../lib/api.js'
 import { chat, loadChat, roomWith, send } from '../lib/chat.js'
-import { colourOf, creature, GONE } from '../lib/creature.js'
+import { coloursOf, creature, GONE } from '../lib/creature.js'
 import { byId, house, nameOf, refresh } from '../lib/house.js'
 import { empty, sky } from '../lib/parts.js'
 import { DAY, when } from '../lib/time.js'
 import { icon, isPhone, pick, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { count, list, longDate } from './mix-parts.js'
+import { noteLater, noteWaiting } from './family-parts.js'
+import { childColours, count, list, longDate } from './mix-parts.js'
 
 const quiet = (p) => p.catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
 const LONGEST = 36_500, LENGTH = 2300, NO_END = 2430 // px on the tape
@@ -18,23 +19,22 @@ const daysAt = (px) => (px > (LENGTH + NO_END) / 2 ? null : Math.max(1, Math.min
 const MARKS = { 1: 'a day', 7: 'a week', 30: 'a month', 90: 'a season', 365: 'a year', 3650: '10 years', 36500: '100 years' }
 const TICKS = [1, 2, 3, 4, 5, 6, 7, 10, 14, 21, 30, 45, 60, 75, 90, 120, 180, 240, 300, 365, 500, 730, 1095, 1460, 1825, 2555, 3650, 5000, 7300, 10950, 14600, 18250, 25000, 36500]
 
-/** Who it comes from, as the page needs it: {parents: [{id, name, over}], look, from} */
+/** Who it comes from, as the page needs it: {parents: [{id, life, name, gone}], look, takes: which of them gave the look, from} */
 async function origin(cx, [kind, id, n]) {
   if (kind === 'mix') {
     const { mix } = await get(`/mix/${id}`, cx.signal)
-    const parents = [mix.a, mix.b].filter(Boolean).map((p) => ({ id: p.parent.creature, name: p.name, gone: byId(p.parent.creature)?.alive === false }))
-    const look = mix.questions.find((q) => q.gene === 'look').answer, both = look === 'both' || (typeof look === 'object' && look.a.length && look.b.length)
-    return { parents, look: mix.child.look, both, first: look === 'b' || (typeof look === 'object' && !look.a.length) ? 1 : 0, from: { mix: id }, back: cx.href('mix', { sub: id }), word: 'Change the mix' }
+    const parents = [mix.a, mix.b].filter(Boolean).map((p) => ({ id: p.parent.creature, life: p.parent.lifeId, name: p.name, gone: byId(p.parent.creature)?.alive === false }))
+    const look = mix.questions.find((q) => q.gene === 'look').answer, takes = typeof look === 'object' ? [0, 1].filter((i) => look['ab'[i]].length) : { a: [0], b: [1], both: [0, 1] }[look] ?? []
+    return { parents, look: mix.child.look, takes, from: { mix: id }, back: cx.href('mix', { sub: id }), word: 'Change the mix' }
   }
   if (kind === 'trial') {
     const { run } = await get(`/trials/${id}`, cx.signal), kid = run.kids?.find((k) => String(k.n) === n)
     if (!kid) return null
-    const parents = (kid.from ?? [0, 1]).map((i) => run.who[i]).filter(Boolean).map((w) => ({ id: w.parents?.[0]?.creature ?? null, name: w.name ?? 'Unnamed', gone: false }))
-    return { parents, look: null, both: true, first: 0, name: kid.name, from: { trial: id, child: kid.n }, back: cx.href('breed', { sub: id }), word: 'Back to its brothers and sisters' }
+    const parents = (kid.from ?? [0, 1]).map((i) => run.who[i]).filter(Boolean).map((w) => ({ id: w.parents?.[0]?.creature ?? null, life: w.parents?.[0]?.lifeId, name: w.name ?? 'Unnamed', gone: false }))
+    return { parents, look: null, takes: [0, 1], name: kid.name, from: { trial: id, child: kid.n }, back: cx.href('breed', { sub: id }), word: 'Back to its brothers and sisters' }
   }
   return null
 }
-const colour = (p) => { const c = p && byId(p.id); return c?.alive ? colourOf(c) : GONE }
 const tellIt = (d) => (d.parents.length > 1 ? `You come from two others, ${d.parents[0].name} and ${d.parents[1].name}. Each of them gave you something of what they are. The rest is yours to find out.` : `You come from ${d.parents[0].name}${d.parents[0].gone ? ', whose life is over' : ''}. You begin with something of what they are. The rest is yours to find out.`)
 
 // ---- how long it lives
@@ -65,6 +65,7 @@ async function wake(cx) {
   cx.set({ busy: true })
   try {
     const { creatureId } = await post('/creatures', { runtime: 'container', mode: 'with', lifespanDays: s.life, from: d.from, ...(name ? { name } : {}), ...(words ? { firstMessage: words } : {}), ...(s.model === 'claude' ? {} : { model: s.model, limit: limitFor(cx, s.model) }) })
+    if (words) noteLater(creatureId)
     await refresh()
     Object.assign(s, { born: creatureId, busy: false, made: true })
     // the address is that of the one who was made: loading it again wakes nobody twice
@@ -84,15 +85,15 @@ async function reply(cx, form) {
 }
 
 // ---- drawing
-function scene(cx, { title, line, body, colours, awake, merge }) {
+function scene(cx, { title, line, body, colours, from, awake, merge }) {
   const m = isPhone()
-  return sky(m ? 300 : 400, html`<div class="nb-top"><h1>${title}</h1><p class="sf">${line}</p></div>${merge ? html`<div class="nb-two" aria-hidden="true" style=${`--a:${colours[0]};--b:${colours[1]}`}><span class="n1"></span><span class="n2"></span></div>` : ''}<div class=${`nb-kid${merge ? ' new' : ''}`}>${creature(null, m ? 96 : 150, { colour: colours[0], mix: colours[1], body, awake })}</div>`)
+  return sky(m ? 300 : 400, html`<div class="nb-top"><h1>${title}</h1><p class="sf">${line}</p></div>${merge ? html`<div class="nb-two" aria-hidden="true" style=${`--a:${from[0]};--b:${from[1]}`}><span class="n1"></span><span class="n2"></span></div>` : ''}<div class=${`nb-kid${merge ? ' new' : ''}`}>${creature(null, m ? 96 : 150, { colour: colours[0], mix: colours[1], body, awake })}</div>`)
 }
 function form(cx) {
   const d = cx.data, s = cx.state, name = s.name ?? d.name ?? '', known = name.trim(), names = list(d.parents.map((p) => p.name))
-  const first = d.first ? [1, 0] : [0, 1], c = first.map((i) => (d.parents[i] ? colour(d.parents[i]) : null)), options = [{ value: 'claude', label: 'Claude' }, ...d.models.filter((x) => x.id !== 'claude').map((x) => ({ value: x.id, label: x.name }))]
+  const kin = d.parents.map((p) => ({ creature: p.id, life: p.life })), c = childColours(d.takes.map((i) => kin[i]), d.people), both = kin.map((k) => childColours([k], d.people)[0] ?? GONE), options = [{ value: 'claude', label: 'Claude' }, ...d.models.filter((x) => x.id !== 'claude').map((x) => ({ value: x.id, label: x.name }))]
   const life = s.life === null ? 'Your life has no set end.' : `You will live ${count(s.life, 'day')}, until ${longDate(Date.now() + s.life * DAY)}.`
-  return html`${scene(cx, { title: 'Someone new', line: `From ${names}. It opens its eyes when you say so.`, body: d.look, colours: [c[0], d.both ? c[1] : null], merge: d.parents.length > 1 })}
+  return html`${scene(cx, { title: 'Someone new', line: `From ${names}. It opens its eyes when you say so.`, body: d.look, colours: [c[0] ?? GONE, c[1]], from: both, merge: d.parents.length > 1 })}
 <div class="mainx nb-pg"><div class="nb-cols"><section><div><label class="lab" for="kn">Its name</label><input id="kn" class="fd nb-name" maxlength="40" autocomplete="off" placeholder="It chooses its own name" value=${name} oninput=${(e, el) => cx.set({ name: el.value })}></div>${lifeTape(cx)}
 <div class="nb-mod"><label for="kmo">It thinks with</label>${pick({ id: 'kmo', label: 'It thinks with', value: s.model, options, onchange: (v) => cx.set({ model: v }) })}<span class="sm">${d.mind?.model && s.model === d.mind.model.id ? `As ${d.parents[0].name} does, within the same limit` : s.model === 'claude' ? 'It shares the plan with the others' : 'You can set its limit in its settings'}</span></div></section>
 <section><h2 class="lab">The first words it will read</h2><p class="sf nb-says" aria-live="polite">“You are waking for the first time. ${known ? `Your name is ${known}, and you have no job.` : 'You have no name yet, and no job.'}” <span>…</span> “${life}”</p>${s.tell ? html`<p class="sf nb-says two">And from you: “${tellIt(d)}”</p>` : ''}
@@ -105,7 +106,7 @@ function born(cx) {
   const making = c.birth?.state === 'preparing', failed = c.birth?.state === 'failed', out = n?.message?.direction === 'out' ? n.message : null, heard = out ?? n?.voice ?? (c.lastTitle ? { text: c.lastTitle, at: c.lastWakeAt } : null), woke = !making && !failed && (c.awake || c.lastWakeAt)
   const title = failed ? 'It could not be born' : making ? 'It is being made ready' : woke ? `${name} ${c.awake ? 'is awake' : 'has opened its eyes'}` : `${name} is about to wake`
   const line = failed ? 'Nothing lived yet, so nothing is lost.' : making ? 'Its home is built and it gets what it takes after. This takes a few minutes.' : parents.length ? `It comes from ${list(parents)}.` : 'Its life has begun.'
-  return html`${scene(cx, { title, line, body: c.body, colours: [failed ? GONE : colourOf(c), null], awake: !!woke && !failed })}
+  return html`${scene(cx, { title, line, body: c.body, colours: failed ? [GONE] : coloursOf(c), awake: !!woke && !failed })}
 <div class="mainx nb-pg"><section class="nb-mid">${failed ? html`<p role="alert">${c.birth.error ?? 'The reason is not known.'}</p><div class="tg"><a class="btn pri" href=${cx.href('mix')}>Mix again</a><a class="btn" href=${cx.href('home', { c: c.id })}>Its page</a></div>`
     : html`${heard ? html`<p class="sf nb-hi">“${heard.text}”</p><p class="sm">${heard === out ? 'It wrote to you' : heard.kind === 'said' ? 'Its first words' : 'Its first thought'}, ${when(heard.at)}</p>` : html`<p class="nb-wait" role="status">${woke ? 'It is looking around. It has not said anything yet.' : making ? 'You can leave this page. It wakes by itself.' : 'It opens its eyes in a moment.'}</p>`}
 ${s.sent ? html`<p class="nb-you">You: ${s.sent.text}</p>${out && out.at > s.sent.at ? '' : html`<p class="sm" role="status">It answers when it is awake.</p>`}` : ''}
@@ -120,6 +121,7 @@ export default {
     if (sub[0] === 'born') s.born ??= sub[1]
     if (s.born) {
       await refresh()
+      void noteWaiting()
       const c = byId(s.born), [now, family] = await Promise.all([c && !c.birth ? quiet(of(c.id).get('/now', cx.signal)) : null, cx.data?.parents ? null : quiet(get('/family', cx.signal))])
       const me = family?.people.find((p) => p.id === `${s.born}-${c?.lifeId}`)
       return { born: true, now, parents: cx.data?.born && cx.data.parents ? cx.data.parents : me?.parents.map((p) => p.name ?? 'Unnamed') }
@@ -130,8 +132,8 @@ export default {
     try { d = await origin(cx, sub) } catch (err) { if (err.status !== 404) throw err }
     if (!d) return { none: true }
     const parent = d.parents.find((p) => p.id !== null && !p.gone)
-    const [models, mind] = await Promise.all([quiet(get('/models', cx.signal)), parent && byId(parent.id)?.runtime !== 'bare' ? quiet(of(parent.id).get('/creature/model', cx.signal)) : null])
-    d.models = models?.models ?? []; d.mind = mind
+    const [models, family, mind] = await Promise.all([quiet(get('/models', cx.signal)), quiet(get('/family', cx.signal)), parent && byId(parent.id)?.runtime !== 'bare' ? quiet(of(parent.id).get('/creature/model', cx.signal)) : null])
+    d.models = models?.models ?? []; d.people = family?.people ?? []; d.mind = mind
     s.life ??= START; s.tell ??= true
     s.model ??= d.models.some((x) => x.id === mind?.model?.id) ? mind.model.id : 'claude'
     return d
