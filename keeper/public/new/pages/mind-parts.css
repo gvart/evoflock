@@ -1,4 +1,6 @@
 /* What Scan, Beliefs and Memories share: the left column, the glass with its body, and the chosen part on the right. */
+/* the line round the body and the circles, in both looks */
+:root { --scan-edge: #2F7F9F }
 .mdg { flex: 1 0 auto; display: grid; grid-template-columns: 230px minmax(0, 1fr) 340px; gap: 36px; height: 100%; min-height: 660px; padding: 24px var(--side) 0 }
 .mdl, .mdc { display: flex; flex-direction: column; min-width: 0; min-height: 0 }
 .mdl h1 { font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.1; overflow-wrap: anywhere }
