@@ -1,0 +1,103 @@
+// What Talk and Boards share, and the boxes that open over Talk: a room, finding something, passing it on.
+import { get, patch, post, del } from '../lib/api.js'
+import { chat, loadChat, openRooms, roomName, words } from '../lib/chat.js'
+import { creature } from '../lib/creature.js'
+import { byId, living as alive, nameOf } from '../lib/house.js'
+import { when } from '../lib/time.js'
+import { ask, dialog, did, icon, say } from '../lib/ui.js'
+import { html, raw } from '../lib/view.js'
+import { href } from '../routes.js'
+
+const STARS = raw(Array.from({ length: 110 }, (_, i) => `<circle cx="${(i * 211 + 37) % 1440}" cy="${(i * 107 + ((i * i) % 23) + 10) % 480}" r="${(0.7 + (i % 4) * 0.35).toFixed(2)}" opacity="${(0.25 + (i % 5) * 0.13).toFixed(2)}"/>`).join(''))
+/** The night over the whole page. */
+export const night = () => html`<div class="tksky" aria-hidden="true"><svg width="100%" height="100%" viewBox="0 0 1440 836" preserveAspectRatio="xMidYMin slice"><g class="st">${STARS}</g></svg><svg width="100%" height="100%" viewBox="0 0 1440 430" preserveAspectRatio="none"><path class="h1" d="M0 300Q240 236 520 288T1010 270T1440 286V430H0z"/><path class="h2" d="M0 342Q360 316 720 340T1440 330V430H0z"/></svg></div>`
+
+/** With you, or without you. A house of one has nobody who talks without you. */
+export const which = (on) => html`<nav aria-label="Which talk" class="twt" data-z="23"><a href=${href('talk')} aria-current=${on === 'talk' ? 'page' : null}><b>With you</b><span>your rooms</span></a><a href=${href('boards')} aria-current=${on === 'boards' ? 'page' : null}><b>Without you</b><span>you only listen</span></a></nav>`
+
+/** "Alba, Moss and Pip" */
+export const all = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`)
+export const you = (w, h = Math.round(w * 0.92)) => html`<span class="tyou" aria-hidden="true" style=${`width:${w}px;height:${h}px`}>${w > 36 ? 'You' : ''}</span>`
+/** Whoever said it, `w` wide. */
+export const who = (id, w) => (id === null || String(id) === '0' ? you(w) : creature(byId(id) ?? { id }, w))
+
+const living = () => alive().map((c) => ({ id: c.id, name: nameOf(c) }))
+const spoken = () => chat.creatures.filter((c) => !c.alone)
+/** Opens a room, or changes one that is open. Resolves with the id of the room, or null. `board`: a board is made instead,
+ *  where nobody learns a name. */
+export function roomDialog(room = null, board = false) {
+  const was = new Set((room?.members ?? []).map((m) => String(m.creature))), S = { name: room?.name ?? '', in: new Set(was), new: [], busy: false, wrong: '' }
+  const list = [...(board ? living() : spoken()), ...(room?.members ?? []).filter((m) => !spoken().some((c) => String(c.id) === String(m.creature))).map((m) => ({ id: m.creature, name: m.name }))]
+  const names = () => list.filter((c) => S.in.has(String(c.id))).map((c) => c.name)
+  const title = room ? 'This room' : board ? 'New board' : 'Open a room'
+  let n = 0
+  return dialog({ label: title, view: (close, draw) => {
+    const press = async (c) => {
+      const k = String(c.id), turn = ++n
+      if (!S.in.delete(k)) S.in.add(k)
+      S.wrong = ''; draw()
+      const a = !board && S.in.size > 1 ? await post('/chat/strangers', { members: list.filter((x) => S.in.has(String(x.id))).map((x) => x.id) }).catch(() => null) : null
+      if (turn === n) { S.new = a?.strangers ?? []; draw() }
+    }
+    const go = async (e) => {
+      e.preventDefault()
+      if (S.busy || !S.in.size || !S.name.trim()) return
+      S.busy = true; S.wrong = ''; draw()
+      const ids = list.filter((c) => S.in.has(String(c.id))).map((c) => c.id)
+      try {
+        const add = ids.filter((i) => !was.has(String(i))), remove = [...was].filter((i) => !S.in.has(i)).map((i) => list.find((c) => String(c.id) === i).id)
+        const r = room ? await patch(`/chat/rooms/${room.id}`, { ...(S.name.trim() !== room.name ? { name: S.name.trim() } : {}), ...(add.length ? { add } : {}), ...(remove.length ? { remove } : {}) }) : await post(board ? '/boards' : '/chat/rooms', { name: S.name.trim(), members: ids })
+        if (board) return close(r.board.id)
+        await loadChat(); close(r.room.id)
+      } catch (err) { S.busy = false; S.wrong = err.message; draw() }
+    }
+    const shut = async () => {
+      if (!(await ask({ title: `Close ${room.name}?`, text: 'Nobody can write there any more. What was said is kept.', yes: 'Close it', no: 'Keep it', red: true }))) return
+      if (await did(() => del(`/chat/rooms/${room.id}`), `${room.name} is closed.`)) { await loadChat(); close('closed') }
+    }
+    const name = (id) => list.find((c) => String(c.id) === String(id))?.name ?? 'Someone', inside = names()
+    return html`<form class="tnew" onsubmit=${go}><h2 class="dlh">${title}</h2><p class="sm">${board ? 'Press the ones who may write there.' : 'Press the ones who may come in.'}</p>
+<div class="npo"><span class="fcs">${inside.length ? list.filter((c) => S.in.has(String(c.id))).slice(0, 7).map((c) => html`<span class="fal" key=${c.id}>${creature(byId(c.id) ?? c, inside.length > 4 ? 48 : 64, { awake: true })}</span>`) : html`<span class="sm">Nobody is in here yet</span>`}</span></div>
+<div class="tpk" role="group" aria-label="Who may come in">${list.map((c) => html`<button type="button" class="pkb" key=${c.id} aria-pressed=${String(S.in.has(String(c.id)))} onclick=${() => void press(c)}>${creature(byId(c.id) ?? c, 40)}<b class="el">${c.name}</b></button>`)}</div>
+${S.new.length ? html`<p class="twa">${icon('warn', 19)}<span>${S.new.length === 1 ? `${name(S.new[0][0])} and ${name(S.new[0][1])} have never met here.` : `Some of them have never met here: ${S.new.slice(0, 4).map(([a, b]) => `${name(a)} and ${name(b)}`).join('; ')}${S.new.length > 4 ? ' and more' : ''}.`} In this room they learn each other’s names.</span></p>` : inside.length ? html`<p class="sm">${board ? 'Each gets a mask and a new name there, so nobody knows who is who.' : inside.length > 1 ? 'They know each other already.' : `Only ${inside[0]} will know that this room exists.`}</p>` : ''}
+<label class="vh" for="rnm">${board ? 'Name of the board' : 'Name of the room'}</label><input id="rnm" class="fd" maxlength="60" placeholder="Give it a name" autocomplete="off" value=${S.name} oninput=${(e, i) => { S.name = i.value; S.wrong = ''; draw() }}>
+<p class="twr" role="alert">${S.wrong}</p>
+<div class="dlb">${room ? html`<button type="button" class="tx tcl" onclick=${shut}>Close this room</button>` : ''}<button type="button" class="btn" data-safe onclick=${() => close()}>Cancel</button><button type="submit" class="btn pri" ?disabled=${S.busy || !inside.length || !S.name.trim()}>${room ? 'Keep it so' : board ? 'Make it' : 'Open it'}</button></div></form>`
+  } })
+}
+
+/** Passes something that was said on to another room. */
+export async function passOn(m) {
+  const to = openRooms().filter((r) => r.id !== m.room && (r.kind === 'room' || byId(r.creature)?.alive))
+  const r = await dialog({ label: 'Pass it on', view: (close) => html`<h2 class="dlh">Pass it on</h2><p class="dlt sf tqu">${m.text || m.files.map((f) => f.name).join(', ')}</p>${to.length ? html`<ul class="tps">${to.map((r) => html`<li key=${r.id}><button type="button" class="mi" onclick=${() => close(r)}>${faces(r, 28)}<span class="el">${roomName(r)}</span></button></li>`)}</ul><p class="sm">A name that they don’t know there becomes “someone”.</p>` : html`<p class="dlt">There is no other room yet.</p>`}<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close()}>Not now</button></div>` })
+  if (r) await did(() => words.pass(m.room, m.id, r.id).then(() => loadChat()), `${roomName(r)} has it now.`)
+}
+export const faces = (r, w) => (r.kind === 'one' ? creature(byId(r.creature) ?? { id: r.creature }, w) : html`<span class="fcs">${r.members.slice(0, 3).map((m) => creature(byId(m.creature) ?? { id: m.creature }, w))}</span>`)
+
+const KINDS = [['pic', 'Pictures'], ['snd', 'Sounds'], ['kept', 'Kept'], ['aside', 'Side talks']]
+const isA = { pic: (m) => m.files.some((f) => f.type.startsWith('image/')), snd: (m) => m.files.some((f) => f.type.startsWith('audio/')), kept: (m) => m.pinned, aside: (m) => m.aside }
+/** Finds something that was said, in every room. Resolves with the message, or null. */
+export function findDialog() {
+  const S = { q: '', kind: '', hits: null, wrong: '' }
+  let n = 0, timer = 0, some = null
+  const every = () => Promise.all(chat.rooms.map((r) => get(`/chat/rooms/${r.id}/messages?limit=200`).then((a) => a.messages, () => []))).then((l) => l.flat())
+  const kept = () => Promise.all(chat.rooms.map((r) => get(`/chat/rooms/${r.id}/messages?limit=200&pinned=1`).then((a) => a.messages, () => []))).then((l) => l.flat())
+  return dialog({ label: 'Find', wide: true, view: (close, draw) => {
+    const look = async () => {
+      const turn = ++n, q = S.q.trim()
+      if (!q && !S.kind) { S.hits = null; return draw() }
+      try {
+        // the server finds words; without any, the newest of every room are looked through
+        const l = q ? (await get(`/chat/find?q=${encodeURIComponent(q)}`)).messages : S.kind === 'kept' ? await kept() : await (some ??= every())
+        if (turn !== n) return
+        S.hits = l.filter((m) => m.kind === 'said' && !m.gone && (!S.kind || isA[S.kind](m))).sort((a, b) => b.id - a.id).slice(0, 50); S.wrong = ''
+      } catch (err) { if (turn !== n) return; S.wrong = err.message; S.hits = [] }
+      draw()
+    }
+    const where = (m) => { const r = chat.rooms.find((x) => x.id === m.room); return `${m.creature === null ? 'You' : m.name ?? 'Someone'}${r ? ` in ${roomName(r)}` : ''}, ${when(m.at)}` }
+    return html`<div class="tfi"><div class="tfq">${icon('find', 22)}<label class="vh" for="fq">Find something somebody said</label><input id="fq" type="search" placeholder="Who said what?" autocomplete="off" value=${S.q} oninput=${(e, i) => { S.q = i.value; clearTimeout(timer); timer = setTimeout(look, 180); draw() }}><button type="button" class="rnd" aria-label="Close" onclick=${() => close()}>${icon('close')}</button></div>
+<div class="tg" role="group" aria-label="Only">${KINDS.map(([k, t]) => html`<button type="button" class="ch" aria-pressed=${String(S.kind === k)} onclick=${() => { S.kind = S.kind === k ? '' : k; draw(); void look() }}>${t}</button>`)}</div>
+<div class="tfr" aria-live="polite">${S.wrong ? html`<p role="alert">${S.wrong}</p>` : !S.hits ? '' : S.hits.length ? html`<ul>${S.hits.map((m) => html`<li key=${m.id}><button type="button" class="rw" onclick=${() => close(m)}>${who(m.creature, 34)}<span><span class="sf el">${m.text || m.files.map((f) => f.name).join(', ')}</span><span class="sm">${where(m)}</span></span></button></li>`)}</ul>` : html`<p>${S.q.trim() || S.kind === 'aside' ? 'Nobody said that.' : 'There is none yet.'}</p>`}</div></div>`
+  } })
+}
+export const closedRoom = (m) => { const r = chat.rooms.find((x) => x.id === m.room); if (r?.closed) { say('That room is closed.'); return true } return false }

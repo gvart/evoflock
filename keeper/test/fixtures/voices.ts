@@ -1,0 +1,27 @@
+// The creatures of the demo house speak: nobody's engine runs there, so a page test puts their words, faces and posts in
+// itself, the way their engines would.
+import { join } from 'node:path'
+import { Board } from '../../src/board.ts'
+import { Chat } from '../../src/chat.ts'
+import { peopleHere } from '../../src/chat-serve.ts'
+import type { Demo } from './demo.ts'
+
+const NAMES = ['', 'Alba', 'Moss', 'Pip']
+export type Voices = ReturnType<typeof voices>
+export function voices(house: Demo, clock: () => number = Date.now) {
+  const root = join(house.dataOf(2), '..', '..', '..'), keeperData = join(root, 'keeper')
+  const roots = { keeperData, creaturesDir: join(root, 'creatures'), envDir: join(root, 'etc'), livesDir: join(root, 'lives') }
+  const people = peopleHere(roots, house.dataOf(1), true, clock)
+  const inChat = <T>(fn: (c: Chat) => T): T => { const c = new Chat(join(keeperData, 'board', 'chat.db'), clock, people); try { return fn(c) } finally { c.close() } }
+  const me = (id: number) => ({ creature: id, life: people.life(id)!.id })
+  /** The number its own feed has for a message, or for a room. */
+  const own = (c: Chat, id: number, word: number) => (c.db.prepare("SELECT n FROM feed WHERE creature = ? AND word_id = ? AND kind = 'said'").get(id, word) as { n: number }).n
+  const room = (c: Chat, id: number, r: number) => (c.db.prepare('SELECT n FROM members WHERE creature = ? AND room_id = ? AND left_at IS NULL').get(id, r) as { n: number }).n
+  return {
+    /** Says something in a room; gives the message's number on the page. */
+    say: (id: number, r: number, text: string, answers?: number): number => inChat((c) => { c.sayAs(me(id), { room: room(c, id, r), text, ...(answers === undefined ? {} : { answers: own(c, id, answers) }) }); return (c.db.prepare('SELECT max(id) AS id FROM words').get() as { id: number }).id }),
+    face: (id: number, word: number, face: string): void => inChat((c) => c.faceAs(me(id), own(c, id, word), face)),
+    stand: (id: number, word: number, option: string): void => inChat((c) => { c.standAs(me(id), own(c, id, word), option) }),
+    board: <T>(fn: (b: Board, as: (id: number) => { creatureId: number; name: string }) => T): T => { const b = new Board(join(keeperData, 'board', 'board.db'), clock); try { return fn(b, (id) => ({ creatureId: id, name: NAMES[id]! })) } finally { b.close() } },
+  }
+}
