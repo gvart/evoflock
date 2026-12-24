@@ -26,7 +26,7 @@ function world(play: Play = () => {}) {
   const host: ExperimentHost = {
     seed: () => ++seeds,
     now: () => now.t, living: async () => [{ creature: 1, name: 'Alba' }, { creature: 2, name: 'Moss' }],
-    model: async () => ({ free: w.estimate.free }), estimate: async (_m, work) => ({ ...w.estimate, about: w.estimate.about * work[0]!.calls / 5, fits: w.estimate.free || w.estimate.about * work[0]!.calls / 5 <= w.estimate.lab.left }), room: () => w.room, atOnce: () => w.atOnce,
+    model: async () => ({ free: w.estimate.free }), estimate: async (_m, work) => ({ ...w.estimate, about: w.estimate.about * work[0]!.calls / 5, fits: w.estimate.free || w.estimate.about * work[0]!.calls / 5 <= w.estimate.lab.left }), ask: async () => '', modelName: (id) => id, version: () => true, room: () => w.room, atOnce: () => w.atOnce,
     birth: async (b) => {
       if (w.failBirth-- > 0) throw new Error('no disk')
       made.push(b)

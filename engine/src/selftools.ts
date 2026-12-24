@@ -30,6 +30,7 @@ import { ROLE_KEY, rolesFrom, roleTools } from "./roles.ts";
 import { JOBS_KEY, jobsFrom, jobTools } from "./jobs.ts";
 import { PROJECTS_KEY, projectsFrom, projectTools } from "./projects.ts";
 import { PLACE_KEY, placeFrom, placeTools } from "./place.ts";
+import { workTools } from "./place-work.ts";
 
 const MIN = 60_000;
 const kinds = ["episode", "belief", "preference", "person", "project", "skill", "question", "self"] as const;
@@ -291,7 +292,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
   const roles = brain.state(ROLE_KEY) ? rolesFrom(process.env.ROLE_URL, process.env.ROLE_TOKEN) : null;
   if (roles) roleTools(server, roles);
   const place = brain.state(PLACE_KEY) ? placeFrom(process.env.PLACE_URL, process.env.PLACE_TOKEN) : null;
-  if (place) placeTools(server, place);
+  if (place) (brain.state(PLACE_KEY) === "work" ? workTools : placeTools)(server, place);
   const projects = brain.state(PROJECTS_KEY) ? projectsFrom(process.env.PROJECT_URL, process.env.PROJECT_TOKEN) : null;
   const sendThem = async (files: string[]): Promise<string[]> => {
     if (files.length && !chat) throw new Error("files cannot be sent just now; hand it in without them");
