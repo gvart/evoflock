@@ -93,6 +93,7 @@ test('a deleted version can be brought back for a day', async () => {
   await ok(w, { do: 'version-save' })
   await ok(w, { do: 'version-set', id, gone: true })
   assert.equal(listVersions(w.backupDir).versions.length, 1)
+  assert.equal(listVersions(w.backupDir).versions[0]!.parent, null, 'nobody stands on one that was deleted')
   assert.equal((await handle({ do: 'version-back', id }, w.env)).ok, false)
   await ok(w, { do: 'version-set', id, gone: false })
   assert.equal(listVersions(w.backupDir).versions.length, 2)
@@ -100,6 +101,19 @@ test('a deleted version can be brought back for a day', async () => {
   w.now.t += DAY
   await ok(w, { do: 'backup', why: 'night' })
   assert.equal(existsSync(join(w.backupDir, id)), false)
+})
+
+test('the newest one is deleted: it lives on from the one before, and from the deleted one again when that comes back', async () => {
+  const w = setup()
+  const a = (await ok(w, { do: 'version-save' })).version!, b = (await ok(w, { do: 'version-save' })).version!
+  await ok(w, { do: 'version-set', id: b, gone: true })
+  assert.equal(listVersions(w.backupDir).head, a)
+  const c = (await ok(w, { do: 'version-save' })).version!, parent = () => listVersions(w.backupDir).versions.find((v) => v.id === c)!.parent
+  assert.deepEqual([listVersions(w.backupDir).head, parent()], [c, a])
+  await ok(w, { do: 'version-set', id: b, gone: false })
+  assert.equal(parent(), b)
+  for (const id of [a, b, c]) await ok(w, { do: 'version-set', id, gone: true })
+  assert.deepEqual([listVersions(w.backupDir).head, listVersions(w.backupDir).versions], [null, []])
 })
 
 test('going back keeps today first, and going back to that undoes it', async () => {
