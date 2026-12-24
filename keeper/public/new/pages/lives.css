@@ -1,0 +1,15 @@
+@import url("family.css");
+/* All lives as a list, and one that is over. */
+.lv-row { --c: 52px 130px 170px 170px minmax(0, 1fr) 80px; --mc: 48px minmax(0, 1fr) 18px; --h: 84px; padding: 8px 0 } .lv-row:hover { background: var(--surface); color: var(--t1) }
+.lv-name { min-width: 0 } .lv-name b { display: block; overflow: hidden; font-size: 18px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap } .lv-time > span:first-child { display: block; margin-bottom: 7px; font-size: 15px } .lv-time .over .tr > span { background: var(--edge-hi) }
+.lv-did { font-size: 15px; color: var(--t2) } .lv-say { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 18px; line-height: 1.35 } .lv-go { font-size: 15px; font-weight: 600; text-align: right; color: var(--acc) } .lv-row > .mo { color: var(--t3) }
+.fm-top ~ section > .lab { margin-bottom: 8px }
+.lv-top { position: absolute; left: var(--side); right: var(--side); bottom: 34px; display: flex; align-items: flex-end; gap: 32px } .lv-top h1 { font-size: 42px; font-weight: 650; letter-spacing: -.03em; line-height: 1.1; overflow-wrap: anywhere } .lv-top p { margin-top: 4px; color: var(--sky-t) } .lv-top .cr { flex: none }
+.lv-pg { padding-bottom: 90px } .lv-cols { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 64px } .lv-cols > * { min-width: 0 } .lv-cols aside { display: flex; flex-direction: column; gap: 24px }
+.lv-head { display: flex; align-items: baseline; justify-content: space-between } .lv-bars { display: flex; align-items: flex-end; gap: min(6px, .4%); height: 78px; margin: 12px 0 4px } .lv-bars i { flex: 1; min-width: 1px; border-radius: 3px; background: var(--acc-past) } .lv-bars i.on { background: var(--acc) }
+.lv-day { margin-top: 14px; min-height: 104px } .lv-day p + p { margin-top: 6px } .lv-day b { font-size: 18px; font-weight: 600 } .lv-day .sf { font-size: 22px; line-height: 1.4; overflow-wrap: anywhere }
+.lv-num { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin: 22px 0 0 } .lv-num > div { display: flex; flex-direction: column-reverse; justify-content: flex-end } .lv-num dt { font-size: 14px; color: var(--t3) } .lv-num dd { margin: 0; font-size: 28px; font-weight: 650; letter-spacing: -.02em }
+.lv-last { margin-top: 6px; font-size: 24px; line-height: 1.35; overflow-wrap: anywhere } .lv-cols ul { margin: 6px 0 0; padding: 0; list-style: none; font-size: 19px; line-height: 1.4 } .lv-cols li { padding: 4px 0; overflow-wrap: anywhere } .lv-cols li .sm { font-family: system-ui, sans-serif }
+.lv-do { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px }
+.m .lv-top { bottom: 24px; gap: 18px } .m .lv-top h1 { font-size: 26px } .m .lv-top p { font-size: 15px } .m .lv-pg { padding-bottom: 24px } .m .lv-cols { grid-template-columns: minmax(0, 1fr); gap: 30px } .m .lv-num { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+@media (max-width: 1320px) { :root:not(.m) .lv-row { --c: 52px 110px 130px minmax(0, 1fr) 80px } :root:not(.m) .lv-did { display: none } :root:not(.m) .lv-cols { gap: 40px } }
