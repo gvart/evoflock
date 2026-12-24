@@ -66,7 +66,7 @@ test('a job for a team waits for its plan, and the plan for a yes', async ({ pag
   await page.getByRole('button', { name: 'Make the plan' }).click()
   await expect(page).toHaveURL(/#\/projects\/\d+$/)
   await expect(page.getByRole('heading', { name: 'Moss makes the plan' })).toBeVisible()
-  await expect(page.getByText('Nothing else starts before you have seen it.')).toBeVisible()
+  await expect(page.getByText('Nothing else starts before you have seen it. You can leave this page')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Start the team' })).toHaveCount(0)
   const id = Number(page.url().split('/').pop())
   work.step(2, 'plan', { project: id, gives: 'A book of 12 pages', steps: [{ title: 'Write it', who: 'Moss', after: [], minutes: 30 }] })
