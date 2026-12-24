@@ -58,8 +58,7 @@ export function faceChooser(o: { dir: string; clock: Clock; onFallback(at: numbe
   let count = 0;
   let fallen = false;
   // Something has asked for the page (or a file of it) since the last /state client left.
-  // The countdown only runs once this is true: with nothing asked for, there may be no screen at all, which is no fault
-  // of the page. A screen that still shows a page which let go of the stream looks the same from here.
+  // With no screen at all, nothing is broken, so the countdown only runs once this is true.
   let asked = false;
   const ask = () => {
     if (asked || count > 0) return;
