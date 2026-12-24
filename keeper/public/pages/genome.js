@@ -47,7 +47,7 @@ export default {
     if (cx.creature && !cx.creature.alive) return {}
     const c = of(cx.id), v = cx.sub[0] === 'give' && cx.sub[1]
     const [genes, brought, versions, ev, file] = await Promise.all([c.get(`/genes${v ? `?version=${encodeURIComponent(v)}` : ''}`, cx.signal), quiet(get('/genomes', cx.signal)), v ? quiet(c.get('/versions', cx.signal)) : null, quiet(c.get('/evolution', cx.signal)), cx.sub[0] === 'give' ? quiet(c.get(`/genome?${new URLSearchParams({ name: 'x', with: 'nature', ...(v ? { version: v } : {}) })}`, cx.signal)) : null])
-    return { ...genes, brought: brought?.genomes ?? null, version: v ? versions?.versions.find((x) => x.id === v) ?? null : null, marks: ev?.evolution?.marks ?? [], tests: file?.tests ?? [] }
+    return { ...genes, brought: brought?.genomes ?? null, version: v ? versions?.versions.find((x) => x.id === v) ?? null : null, marks: ev?.evolution?.marks ?? [], tests: file?.tests ?? [], model: file?.needs?.model?.id ?? null }
   },
   // another gene is here already; the card may be about another day
   turn(cx) { const t = `${tabOf(cx)} ${cx.sub[0] === 'give' ? cx.sub[1] ?? '' : ''}`; if (t !== (cx.state.tab ?? 'genes ')) { cx.state.tab = t; void cx.reload() } },

@@ -34,7 +34,7 @@ export default {
   turn(cx) { void cx.reload() },
   view(cx) {
     const { two, none } = cx.data
-    if (none) return html`${band({ title: 'Two agents from evoflock.com', line: '' })}<div class="mainx">${empty('They can’t be mixed', none, html`<a class="btn" href="https://evoflock.com/agents" target="_blank" rel="noopener">Look at the agents</a>`)}</div>`
+    if (none) return html`${band({ title: 'Two agents from evoflock.com', line: '' })}<div class="mainx">${empty('They can’t be mixed', none, html`<a class="btn" href=${cx.href('shared')}>Look at the agents</a>`)}</div>`
     return html`${band({ title: `${two[0].name} and ${two[1].name} are at the door`, line: 'Bring both in, and mix a child from them.' })}<div class="mainx"><div class="ag2">${two.map(one)}</div>
 <p class="ag2p">Their genes are laid in your lab. Nothing in them is run. Next you choose what the child gets from whom, and nobody wakes until you say so.</p><div class="tg"><button type="button" class="btn pri" ?disabled=${cx.state.busy} onclick=${() => void bring(cx)}>${cx.state.busy ? 'They are on their way…' : 'Bring both in'}</button><a class="btn" href="#/">Not now</a></div></div>`
   },

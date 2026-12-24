@@ -14,12 +14,21 @@ import { readSealed, writeSealed, type Place } from './seal.ts'
  *  they shared, and leave a file there for them to read and publish. No password comes through here. Nothing here needs an account but sharing. */
 
 export const SITE = 'https://evoflock.com'
-export type Shared = { name: string; slug: string; latest: number; page: string }
+export type Stars = { stars: number; from: number }
+export type Shared = { name: string; slug: string; latest: number; page: string; downloads: number; stars: Stars | null }
 export type AccountView = { state: 'out' | 'waiting' | 'in'; username: string | null; page: string | null; since: number | null
   /** what the person says yes to, and where */ code: string | null; link: string | null; until: number | null
   /** why the last sign-in came to nothing, or ended */ trouble: string | null }
+/** An agent as the list of the site shows it. */
+export type Listed = { maker: string; agent: string; name: string; tagline: string; licence: string; stars: Stars | null; downloads: number; tags: string[]; latest: number; look: Body | null; colour: string | null; /** lines of it to look at twice */ odd: number }
+export type Found = { agents: Listed[]; total: number; more: boolean; page: number; /** the tags that are used most */ tags: string[] }
+export const SORTS = ['new', 'downloads', 'likes', 'rating'] as const
+/** What its maker adds for its page: a note, and one example of its work. Never in the .genome file. */
+export type Story = { about: string; example: { job: string; answer: string; model: string } | null }
+/** The most letters of each, as on the site. */
+export const MOST = { about: 600, job: 300, answer: 2000, model: 60, notes: 500 }
 /** An agent on the site, as it says itself. */
-export type Offer = { maker: string; agent: string; name: string; tagline: string; licence: string; stars: { stars: number; from: number } | null; tags: string[]; page: string; latest: number; version: number; made: number; notes: string
+export type Offer = { maker: string; agent: string; name: string; tagline: string; licence: string; stars: Stars | null; downloads: number; story: Story; tags: string[]; page: string; latest: number; version: number; made: number; notes: string
   /** how it is drawn there; null: the site doesn't say */ look: Body | null; colour: string | null }
 /** Which agent, and which version of it; null: the newest. */
 export type Ref = { maker: string; agent: string; version: number | null }
@@ -37,6 +46,24 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 const MAX_ANSWER = 512 * 1024, TIMEOUT = 30_000
 const NAME = /^[a-z0-9](?:-?[a-z0-9]){0,40}$/
 const line = (v: unknown, max: number): string => (typeof v === 'string' ? v.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim().slice(0, max) : '')
+const lines = (v: unknown, max: number): string => (typeof v === 'string' ? v.replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\n]|\p{Cf}/gu, ' ').replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, max) : '')
+const starsOf = (v: unknown): Stars | null => (isObj(v) && typeof v.stars === 'number' && count(v.from) ? { stars: Math.min(5, Math.max(1, v.stars)), from: count(v.from) } : null)
+const tagsOf = (v: unknown, most: number): string[] => (Array.isArray(v) ? v : []).map((t) => line(t, 24)).filter(Boolean).slice(0, most)
+const colourOf = (v: unknown): string | null => COLOURS.find((c) => c === v) ?? null
+function storyOf(v: unknown): Story {
+  const s = isObj(v) ? v : {}, e = isObj(s.example) ? s.example : {}, job = line(e.job, MOST.job), answer = lines(e.answer, MOST.answer)
+  return { about: lines(s.about, MOST.about), example: job && answer ? { job, answer, model: line(e.model, MOST.model) } : null }
+}
+/** What goes along with a file, from the page: a text that is too long is said, and not cut. */
+export function parseSaid(v: unknown): { story: Story; notes: string } {
+  const o = isObj(v) ? v : {}, s = isObj(o.story) ? o.story : {}, e = isObj(s.example) ? s.example : {}
+  for (const [what, x, max] of [['The note', s.about, MOST.about], ['The job', e.job, MOST.job], ['The answer', e.answer, MOST.answer], ['The name of the model', e.model, MOST.model], ['What is new', o.notes, MOST.notes]] as const) {
+    if (x !== undefined && x !== null && typeof x !== 'string') throw new NotDone(`${what} must be text.`)
+    if (lines(x, 1e6).length > max) throw new NotDone(`${what} can have up to ${max} letters.`)
+  }
+  if (!lines(e.job, 1) !== !lines(e.answer, 1)) throw new NotDone('An example needs the job and what it answered.')
+  return { story: storyOf(s), notes: lines(o.notes, MOST.notes) }
+}
 const count = (v: unknown): number => (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 1e6 ? v : 0)
 
 /** An agent from what somebody has of it: its page's address, the app's own link, or @maker/agent. */
@@ -175,15 +202,34 @@ export class Evoflock {
   /** What this person shared there. */
   async mine(): Promise<Shared[]> {
     const v = await this.own('/api/me'), l = Array.isArray(v.agents) ? v.agents : []
-    return l.filter(isObj).flatMap((a) => { const slug = line(a.slug, 60); return NAME.test(slug) ? [{ name: line(a.name, 80) || slug, slug, latest: count(a.latest) || 1, page: `${this.base}/@${this.kept!.username}/${slug}` }] : [] }).slice(0, 200)
+    return l.filter(isObj).flatMap((a) => { const slug = line(a.slug, 60); return NAME.test(slug) ? [{ name: line(a.name, 80) || slug, slug, latest: count(a.latest) || 1, downloads: count(a.downloads), stars: starsOf(a.rating), page: `${this.base}/@${this.kept!.username}/${slug}` }] : [] }).slice(0, 200)
   }
   private async look(ref: Ref): Promise<{ offer: Offer; sha256: string }> {
     const v = await this.json(`/api/agents/@${ref.maker}/${ref.agent}`)
     const latest = count(v.latest), version = ref.version ?? latest
     const one = (Array.isArray(v.versions) ? v.versions : []).filter(isObj).find((x) => x.number === version)
     if (!one || !/^[0-9a-f]{64}$/.test(String(one.sha256))) throw new NotDone('There is no such version of this agent.', 404)
-    const r = isObj(v.rating) && typeof v.rating.stars === 'number' && count(v.rating.from) ? { stars: Math.min(5, Math.max(1, v.rating.stars)), from: count(v.rating.from) } : null
-    return { sha256: String(one.sha256), offer: { maker: ref.maker, agent: ref.agent, name: line(v.name, 80) || ref.agent, tagline: line(v.tagline, 200), licence: line(v.licence, 40), stars: r, tags: (Array.isArray(v.tags) ? v.tags : []).map((t) => line(t, 24)).filter(Boolean).slice(0, 6), page: `${this.base}/@${ref.maker}/${ref.agent}`, latest, version, made: typeof one.made === 'number' ? one.made : 0, notes: line(one.notes, 500), look: bodyFrom(v.look), colour: COLOURS.find((c) => c === v.colour) ?? null } }
+    return { sha256: String(one.sha256), offer: { maker: ref.maker, agent: ref.agent, name: line(v.name, 80) || ref.agent, tagline: line(v.tagline, 200), licence: line(v.licence, 40), stars: starsOf(v.rating), downloads: count(v.downloads), story: storyOf(v.story), tags: tagsOf(v.tags, 6), page: `${this.base}/@${ref.maker}/${ref.agent}`, latest, version, made: typeof one.made === 'number' ? one.made : 0, notes: line(one.notes, 500), look: bodyFrom(v.look), colour: colourOf(v.colour) } }
+  }
+  /** The agents there, as somebody looks for them. */
+  async find(o: { q: string | null; tag: string | null; sort: string | null; page: string | null }): Promise<Found> {
+    const page = Math.min(400, Math.max(1, Math.trunc(Number(o.page)) || 1)), q = new URLSearchParams({ page: String(page), sort: SORTS.find((s) => s === o.sort) ?? 'new' })
+    if (o.q?.trim()) q.set('q', o.q.trim().slice(0, 100))
+    if (o.tag) q.set('tag', o.tag.slice(0, 24))
+    const v = await this.json(`/api/agents?${q}`)
+    const agents = (Array.isArray(v.agents) ? v.agents : []).filter(isObj).flatMap((a): Listed[] => {
+      const maker = line(a.maker, 60), agent = line(a.agent, 80)
+      return NAME.test(maker) && NAME.test(agent) ? [{ maker, agent, name: line(a.name, 80) || agent, tagline: line(a.tagline, 200), licence: line(a.licence, 40), stars: starsOf(a.rating), downloads: count(a.downloads), tags: tagsOf(a.tags, 6), latest: count(a.latest) || 1, look: bodyFrom(a.look), colour: colourOf(a.colour), odd: count(a.odd) }] : []
+    }).slice(0, 100)
+    return { agents, total: count(v.total), more: v.more === true, page, tags: tagsOf(v.tags, 12) }
+  }
+  /** Of agents that were brought from there: those with a newer version, and which. The site hears only the names it is asked for. */
+  async newer(taken: Origin[]): Promise<{ maker: string; agent: string; latest: number }[]> {
+    const had = new Map<string, number>()
+    for (const t of taken) { const at = `@${t.maker}/${t.agent}`; had.set(at, Math.max(had.get(at) ?? 0, t.version)) }
+    if (!had.size) return []
+    const v = await this.json(`/api/latest?${new URLSearchParams({ of: [...had.keys()].slice(0, 50).join(',') })}`)
+    return (Array.isArray(v.agents) ? v.agents : []).filter(isObj).flatMap((a) => { const at = line(a.at, 120), m = /^@([a-z0-9-]+)\/([a-z0-9-]+)$/.exec(at), latest = count(a.latest); return m && latest > (had.get(at) ?? Infinity) ? [{ maker: m[1]!, agent: m[2]!, latest }] : [] })
   }
   async offer(typed: unknown): Promise<Offer> { return (await this.look(refFrom(typed, this.base))).offer }
   /** The file of a version, whole as the site says it is. */
@@ -194,14 +240,14 @@ export class Evoflock {
     if (createHash('sha256').update(r.body).digest('hex') !== sha256) throw new NotDone('The file did not arrive as it should be, so it was not taken. Try again.', 502)
     try { return { from: { maker, agent, version }, genome: JSON.parse(r.body.toString('utf8')) } } catch { throw new NotDone('That file is no .genome file.', 502) }
   }
-  /** Leaves a .genome file at the site, and gives the page where its owner reads and publishes it. */
-  async share(genome: unknown, agent: string | null): Promise<string> {
+  /** Leaves a .genome file at the site, and gives the page where its owner reads and publishes it. `said` fills in the form there. */
+  async share(genome: unknown, agent: string | null, said?: { story: Story; notes: string }): Promise<string> {
     const genes = isObj(genome) && isObj(genome.genes) ? genome.genes : null
     if (!genes) throw new NotDone('That is not a .genome file.')
     // the site takes them out too, but they need not go there at all
     if (genes.memories !== undefined || genes.dreams !== undefined) throw new NotDone('Memories and dreams are never shared there. Leave them out.')
     if (agent !== null && !NAME.test(agent)) throw new NotDone('There is no such agent of yours.', 404)
-    const v = await this.own(`/api/uploads${agent === null ? '' : `?agent=${agent}`}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(genome) })
+    const v = await this.own(`/api/uploads${agent === null ? '' : `?agent=${agent}`}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(said ? { genome, story: said.story, notes: said.notes } : genome) })
     const id = typeof v.review === 'string' && v.review.startsWith(`${this.base}/new/`) ? v.review.slice(`${this.base}/new/`.length) : ''
     if (!/^[\w-]{1,60}$/.test(id)) throw new NotDone(`${this.host} sent an answer that cannot be read.`, 502)
     this.o.log({ do: 'evoflock-share', ok: true, ...(agent === null ? {} : { agent }) })

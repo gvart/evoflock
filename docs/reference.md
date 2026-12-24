@@ -805,29 +805,34 @@ page. From then on it tells you what needs you and which jobs are done, takes a 
 
 ## An account on evoflock.com
 
-On [evoflock.com](https://evoflock.com) people share agents. Bringing one in from there needs no account: under a genome, "Bring one in", paste the link of its page,
+On [evoflock.com](https://evoflock.com) people share agents. In the lab, "Shared" shows them, to look through and search. Bringing one in needs no account: open it there, or
+paste the link of its page under a genome, "Bring one in",
 or open an `evoflock://agents/@maker/agent` link in the desktop app. You see who made it, its licence and its stars, and it comes in when you press "Bring it in".
 From then on it is a file somebody brought, with everything said above about those. `evoflock://mix/@maker/agent/@maker/agent` shows two at once, and
 "Bring both in" leads on to mixing them.
 
 An account is for sharing. Under Settings, Evoflock account, press "Sign in" or "Make an account". A browser opens evoflock.com, you sign in there and compare the
 code, and the app goes on by itself. Then "Give it away" on a genome has "Share it on Evoflock": the file goes there as a draft that only you see, and nothing is
-public until you have read it there and published it.
+public until you have read it there and published it. You can send a note about it along, what is new, and one example of its work, also from a job it finished. They only fill in
+the form there, and are for its page: nothing of them is in the file.
 
 | Address | What it does |
 |---|---|
 | `GET /api/evoflock` | `state` (`out`, `waiting` or `in`), `username`, and while it waits the `code` and the `link` to open; `trouble`: why the last try came to nothing. Never the key |
 | `POST /api/evoflock/login` `{fresh}` | begins a sign-in, good for ten minutes; `fresh`: with making an account. `DELETE` calls it off |
 | `DELETE /api/evoflock` | signs out, here and there |
-| `GET /api/evoflock/mine` | what you shared |
+| `GET /api/evoflock/mine` | what you shared, how often it was taken, and its stars |
+| `GET /api/evoflock/agents?q=…&tag=…&sort=…&page=…` | the agents there; `sort` is `new`, `rating`, `downloads` or `likes` |
+| `GET /api/evoflock/newer` | which of those you brought in have a newer version there |
 | `GET /api/evoflock/agent?at=…` | what the site says of an agent; `at` is its link, or `@maker/agent`, with `/v/3` for one version |
 | `POST /api/evoflock/bring` `{at}` | lays its file with those that were brought |
-| `POST /api/evoflock/share?agent=…` | sends a `.genome` file as a draft, as a new version of `agent` if that is given; answers with `review`, the page where you read and publish it |
+| `POST /api/evoflock/share?agent=…` | sends a `.genome` file as a draft, as a new version of `agent` if that is given; answers with `review`, the page where you read and publish it. Or `{genome, story: {about, example: {job, answer, model}}, notes}` |
 
 - **No password comes through here,** and the site can't reach this house: the house asks. What it gets is a key that can see your name and what you shared,
   and leave drafts. It can't publish, change or delete anything. It ends when you sign out, when you disconnect the app in the settings of the site, or when it isn't used for 180 days.
 - **Memories and dreams are never sent.** A file that has them is refused here already.
 - **A link only opens a page.** Any site can have such a link, so nothing comes in before you press the button.
+- **The site is asked only when you look:** when "Shared", the page of an agent, your account or the list of what was brought is open. For newer versions it hears the names of the agents that came from there, and no more.
 - **What arrives is checked** against the SHA-256 the site gives for that version.
 - **What is kept:** the key, encrypted, in `KEEPER_DATA/evoflock`, with the key to it in `KEEPER_DATA/keys`. Both are in a backup.
 

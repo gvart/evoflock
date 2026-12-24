@@ -44,7 +44,7 @@ test('signing in: a code to say yes to, and then the key, which is kept locked a
   assert.doesNotMatch(JSON.stringify([w, v]), /SENTINEL/)
   assert.deepEqual(files(house.keeperData).filter((f) => readFileSync(f).includes('SENTINEL')), [])
   assert.equal(statSync(join(house.keeperData, 'evoflock', 'account.json')).mode & 0o777, 0o600)
-  assert.deepEqual((await api('GET', '/evoflock/mine')).agents, [{ name: 'Old Moss', slug: 'old-moss', latest: 2, page: `${hub.base}/@vera-v/old-moss` }])
+  assert.deepEqual((await api('GET', '/evoflock/mine')).agents, [{ name: 'Old Moss', slug: 'old-moss', latest: 2, downloads: 14, stars: { stars: 4.5, from: 2 }, page: `${hub.base}/@vera-v/old-moss` }])
 })
 
 test('signing out ends the key on the site too; one that was ended there is said in words', async () => {
@@ -80,6 +80,7 @@ test('a no, a sign-in that was called off, and a site that is away', async () =>
 test('an agent is looked at, then brought in once, and it is known where it came from', async () => {
   const { agent } = await api('GET', `/evoflock/agent?at=${encodeURIComponent(`${hub.base}/@ada-l/marlow`)}`)
   assert.deepEqual([agent.name, agent.maker, agent.version, agent.latest, agent.stars, agent.licence, agent.notes], ['Marlow', 'ada-l', 2, 2, { stars: 4.5, from: 12 }, 'cc-by-4.0', 'Knows the sea too'])
+  assert.deepEqual(agent.story, { about: 'Ask it before you book.\n\nWeak at timetables.', example: { job: 'Three days in Lisbon', answer: 'Day 1: the tram.\nDay 2: the river.', model: 'Qwen3.5 4B' } })
   assert.deepEqual((await api('GET', '/genomes')).genomes, [], 'looking brings nothing in')
   assert.equal((await api('GET', '/evoflock/agent?at=@ada-l/marlow/v/1')).agent.version, 1)
   assert.equal((await api('GET', '/evoflock/agent?at=@ada-l/marlow/v/9')).status, 404)
@@ -113,7 +114,26 @@ test('sharing: the file goes to the site as it is, and the answer is the page to
   const m = await (await fetch(`${house.base}/api/c/1/genome?name=Alba&with=nature,memories`, { headers: { cookie } })).json()
   assert.match((await api('POST', '/evoflock/share', m)).error, /never shared/)
   assert.equal((await api('POST', '/evoflock/share', { x: 1 })).status, 400)
+  const story = { about: 'For trips.\r\n\r\n\r\nAsk early.', example: { job: 'Plan  it', answer: 'Day 1', model: '' } }
+  assert.equal((await api('POST', '/evoflock/share', { genome: g, story, notes: 'More' })).status, 200)
+  assert.deepEqual(hub.uploads[2], { genome: g, agent: null, story: { about: 'For trips.\n\nAsk early.', example: { job: 'Plan it', answer: 'Day 1', model: '' } }, notes: 'More' })
+  assert.match((await api('POST', '/evoflock/share', { genome: g, story: { about: 'x'.repeat(601) } })).error, /up to 600 letters/)
+  assert.match((await api('POST', '/evoflock/share', { genome: g, story: { example: { job: 'x' } } })).error, /needs the job and what it answered/)
+  assert.match((await api('POST', '/evoflock/share', { genome: m, story })).error, /never shared/)
   await api('DELETE', '/evoflock')
   assert.equal((await api('POST', '/evoflock/share', g)).status, 409)
-  assert.equal(hub.uploads.length, 2)
+  assert.equal(hub.uploads.length, 3)
+})
+
+test('looking through the shared agents, and hearing of a newer version of one that was taken', async () => {
+  const r = await api('GET', '/evoflock/agents?sort=rating&q=%20maps%20&page=0')
+  assert.deepEqual(r.agents.map((a: any) => [a.agent, a.stars?.stars, a.downloads]), [['marlow', 4.5, 31]]); assert.deepEqual([r.total, r.more, r.page], [1, false, 1])
+  assert.equal(hub.how.asked.at(-1), '?page=1&sort=rating&q=maps')
+  assert.deepEqual((await api('GET', '/evoflock/agents?sort=__proto__')).agents.map((a: any) => a.agent), ['marlow', 'oslo'], 'a name that is no name is left out')
+  hub.how.asked.length = 0
+  assert.deepEqual((await api('GET', '/evoflock/newer')).agents, []); assert.deepEqual(hub.how.asked, [], 'with nothing from there, the site is not asked')
+  await api('POST', '/evoflock/bring', { at: '@ada-l/marlow/v/1' })
+  assert.deepEqual((await api('GET', '/evoflock/newer')).agents, [{ maker: 'ada-l', agent: 'marlow', latest: 2 }]); assert.deepEqual(hub.how.asked, ['@ada-l/marlow'])
+  await api('POST', '/evoflock/bring', { at: '@ada-l/marlow' })
+  assert.deepEqual((await api('GET', '/evoflock/newer')).agents, [], 'the newest that is here counts')
 })
