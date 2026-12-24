@@ -11,8 +11,12 @@ const run = (id: string, creature: number, name: string, more: object) => ({ id,
 async function team(page: Page): Promise<void> {
   await change(page, '/needs', NEEDS)
   await change(page, '/team-projects', () => ({ waiting: [], projects: [{ id: 4, name: 'A guide to the birds here', state: 'running', createdAt: 1, done: 3, of: 5, steps: [{ title: 'Read', who: { name: 'Pip' }, state: 'done' }, { title: 'write page 5', who: { name: 'Moss' }, state: 'working' }] }] }))
-  await change(page, '/trials', (b) => ({ ...b, runs: [run('aaaaaaaaaaaa', 1, 'Alba', {}), run('bbbbbbbbbbbb', 2, 'Moss', {}), run('cccccccccccc', 3, 'Pip', { state: 'running', right: undefined })] }))
-  for (const [id, more] of [['aaaaaaaaaaaa', { kept: 'v1' }], ['bbbbbbbbbbbb', { thrown: 1 }]] as const) await page.route(`**/api/trials/${id}`, (r) => r.fulfill({ json: { ok: true, run: { id, lessons: [{ id: 'l1', text: 'Say where it is from.' }, { id: 'l2', text: 'x', off: true }], ...more } } }))
+  const at = Date.now(), mark = (right: number, days: number) => ({ right, of: 10, at: at - days * DAY }), night = new Date(); night.setUTCHours(26, 0, 0, 0)
+  await change(page, '/trials', (b) => ({ ...b, runs: [run('aaaaaaaaaaaa', 1, 'Alba', { kept: 'v1' }), run('cccccccccccc', 3, 'Pip', { state: 'running', right: undefined }), run('dddddddddddd', 2, 'Moss', { state: 'planned', when: night.getTime() - (night.getTime() - at > DAY ? DAY : 0), right: undefined, before: undefined })] }))
+  await change(page, '/trials/progress', () => ({ ok: true, progress: [
+    { creature: 1, tests: [{ test: 'source-1', name: 'Names its source', now: mark(8, 0), before: mark(5, 8), change: { by: 30, give: 20, word: 'better' } }] },
+    { creature: 2, tests: [{ test: 'gap-1', name: 'Admits a gap', now: mark(6, 0), before: mark(5, 8), change: { by: 10, give: 20, word: 'about the same' } }] }] }))
+  await page.route('**/api/trials/aaaaaaaaaaaa', (r) => r.fulfill({ json: { ok: true, run: { id: 'aaaaaaaaaaaa', kept: 'v1', lessons: [{ id: 'l1', text: 'Say where it is from.' }, { id: 'l2', text: 'x', off: true }] } } }))
 }
 
 test('a team: first what they do together, then who got better and through what, then what needs you', async ({ page }) => {
@@ -26,11 +30,12 @@ test('a team: first what they do together, then who got better and through what,
   await expect(better).toContainText('Through one new habit')
   await expect(better).toContainText('8 of 10')
   await expect(better).toContainText('3 more')
-  // what was thrown away made nobody better
-  await expect(page.getByText('Moss: Names its source')).toHaveCount(0)
+  // one task more can be luck
+  await expect(page.getByText('Moss: Admits a gap')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /Moss practises: Names its source/ })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Pip: Names its source' })).toBeVisible()
   const heads = await page.locator('#page h2').allInnerTexts()
-  expect(heads.slice(0, 4)).toEqual(['Working on together', 'Who got better', 'Practising now', '3 need you'])
+  expect(heads.slice(0, 5)).toEqual(['Working on together', 'Who got better', 'Practising now', 'Tonight, while you sleep', '3 need you'])
   expect(wrong).toEqual([])
 })
 
