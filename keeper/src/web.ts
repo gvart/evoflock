@@ -38,7 +38,7 @@ import { MAX_GENOME } from './genes.ts'
 import { parseGenesCommand, type GenesCommand } from './genes-read.ts'
 import { bodyHistory, bodyView, readRules } from './evolution.ts'
 import { systemNow, type Now } from './clock.ts'
-import { checkPatch } from './settings.ts'
+import { checkPatch, effective } from './settings.ts'
 import { checkName } from './accounts.ts'
 import { finePayload, finesIn, forgetPayload, sameAct } from './fine.ts'
 import { addHosts, Gathering, machineOf, reasonsOf, type One } from './needs.ts'
@@ -51,6 +51,7 @@ import { experimentPages } from './web-experiments.ts'
 import { rolePages, type House } from './web-roles.ts'
 import { trialPages } from './web-trials.ts'
 import { howIs } from './role-serve.ts'
+import type { Day } from './project-hours.ts'
 import { habitsFrom, projectsFrom, type Habit, type GoalRow } from './origins.ts'
 import { readLives, review, summary, withoutBrain, type LifeEntry, type Life } from './lives.ts'
 import { lifeAt, readPause } from './pause.ts'
@@ -760,6 +761,15 @@ function makeSite(o: SiteOptions) {
     if (!o.creatureData) return false
     const is = (f: string) => readJson(join(o.creatureData!, f), readPlain)
     return (is('control/limits.json')?.onCall ?? is('config.json')?.onCall) === true && is('life.json')?.mode !== 'alone'
+  }
+  /** The hours it works in, for how long a project will take. */
+  function day(): Day | null {
+    if (!o.creatureData) return null
+    const is = (f: string) => readJson(join(o.creatureData!, f), readPlain) ?? {}
+    try {
+      const p = watch.pause()
+      return { parts: effective(is('config.json'), is('control/limits.json')).schedule, zone: itsZone(), pause: p ? { until: (o.keeperData ? readPause(o.keeperData)?.until : null) ?? null } : null }
+    } catch (err) { console.error('web: its hours', err); return null }
   }
   /** As the engine counts it against a limit in minutes a day: all wakes and sleeps, also the running one. */
   function awakeToday(row: (sql: string, ...a: number[]) => Record<string, unknown> | undefined): number {
@@ -2220,7 +2230,7 @@ function makeSite(o: SiteOptions) {
     if (!o.backupDir || !life) return null
     return (whole ? bodyHistory : bodyView)(o.backupDir, now(), life.bornAt + (lifeAt(life, readPause(o.keeperData!), now()).pausedMs ?? 0))
   }
-  return { route, warm, note, needs, doer, listing, short, wildness, feelings, body, streams, authed, talkUnread, markTalk, talkRows, knows, didBetween, send: o.send, canvasFile }
+  return { route, warm, note, needs, doer, listing, short, wildness, feelings, body, streams, authed, talkUnread, markTalk, talkRows, knows, day, didBetween, send: o.send, canvasFile }
 }
 type Site = ReturnType<typeof makeSite>
 
@@ -2386,6 +2396,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
   }) : undefined
   if (fed && chat && afar) fed.fed.told = chat.fromHost
   const work: TeamProjects | undefined = chat ? projectRoutes({
+    day: (id) => siteOf(id)?.day() ?? null, paces: () => jobs?.paces() ?? [], fits: (text, many) => jobs?.fits(text, many) ?? [],
     projectsDb: join(dirname(o.boardDb!), 'projects.db'), now: o.clock ?? systemNow, people, chat: chat.chat, json: say, readBody,
     log: (payload) => { try { o.log.append({ at: (o.clock ?? systemNow)(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } },
   }) : undefined
