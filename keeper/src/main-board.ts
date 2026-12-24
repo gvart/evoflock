@@ -69,6 +69,7 @@ setInterval(() => {
     lookAfter(projects, helper).catch((err) => console.error('projects:', (err as Error).message)),
     jobs.count(costsFrom(helper)).catch((err) => console.error('jobs:', (err as Error).message)),
     jobs.stamp(stampFor).catch((err) => console.error('jobs:', (err as Error).message)),
+    projects.stamp(stampFor).catch((err) => console.error('projects:', (err as Error).message)),
   ]).finally(() => { looking = false })
 }, 60_000)
 // copies in an experiment reach their place here, and nothing else

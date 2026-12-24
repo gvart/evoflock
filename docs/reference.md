@@ -146,7 +146,7 @@ job the same** on the page does the first two at once: `lock-set` with `all`, an
 `mark`, such as `3f9a-c210`, stands for all five together. It stays the same while nothing of them changes, and is `null` while
 something cannot be read. Every stretch of work on a job keeps the mark of the one who does it, asked within a minute of its
 beginning: `made` on each time a job was done has the `mark`, and `changed`, the parts that were different when it last worked
-on this job (`[]` for none, `null` the first time). A creature that is not kept has another mark as soon as it believes something
+on this job (`[]` for none, `null` the first time). Each step of a team's project has `made` too, the mark of whoever worked on it last. A creature that is not kept has another mark as soon as it believes something
 else, which is the truth about it.
 
 What a mark does not say: that it will do the same again. A model can answer the same question in other words or choose
