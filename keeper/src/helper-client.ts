@@ -1,11 +1,11 @@
 import { connect } from 'node:net'
 import type { AskCommand } from './asks.ts'
 import type { ConnectionCommand } from './connections.ts'
-import type { AccountCommand, ClaudeCommand, Command, ModelCommand, Result } from './helper.ts'
+import type { AccountCommand, ClaudeCommand, Command, GenomeCommand, ModelCommand, Result } from './helper.ts'
 import type { RoleCommand } from './roles.ts'
 import { OPENS_BRAIN } from './versions.ts'
 
-export type AnyCommand = Command | ClaudeCommand | ModelCommand | AccountCommand | ConnectionCommand | RoleCommand | AskCommand
+export type AnyCommand = Command | ClaudeCommand | ModelCommand | AccountCommand | GenomeCommand | ConnectionCommand | RoleCommand | AskCommand
 
 /** What sends one JSON line to the helper's socket and gives back the one it answers. */
 export function helperClient(socketPath: string) {
@@ -14,9 +14,9 @@ export function helperClient(socketPath: string) {
     const socket = connect(socketPath)
     const fail = (error: string) => { socket.destroy(); resolve({ ok: false, error }) }
     socket.setEncoding('utf8')
-    // connecting Claude waits on setup-token and a call to Claude: longer than the helper waits for it. A role, or a yes to
+    // a brain takes as long as its size needs, also one a creature is born from; connecting Claude waits on setup-token and a call to Claude: longer than the helper waits for it. A role, or a yes to
     // one, may save a whole brain or start a creature again
-    socket.setTimeout(OPENS_BRAIN.has(c.do) ? 0 : c.do === 'model-test' ? 240_000 : /^(claude|role|ask)-/.test(c.do) ? 130_000 : 70_000, () => fail('the helper did not answer'))
+    socket.setTimeout(OPENS_BRAIN.has(c.do) || (c.do === 'creature-new' && 'from' in c) ? 0 : c.do === 'model-test' ? 240_000 : /^(claude|role|ask)-/.test(c.do) ? 130_000 : 70_000, () => fail('the helper did not answer'))
     socket.on('error', (err) => fail(`cannot reach the helper: ${err.message}`))
     socket.on('connect', () => socket.write(JSON.stringify(creature === undefined ? c : { ...c, creature }) + '\n'))
     socket.on('data', (chunk: string) => { buf += chunk })

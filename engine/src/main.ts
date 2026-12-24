@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { systemClock } from "./clock.ts";
 import { loadConfig } from "./config.ts";
 import { openBrainDb } from "./db.ts";
+import { takeGenes } from "./genes.ts";
 import { openJournal } from "./journal.ts";
 import { accountSecrets } from "./accounts.ts";
 import { Brain } from "./brain.ts";
@@ -34,6 +35,7 @@ const config = () => loadConfig(dataDir, process.env);
 const secrets = accountSecrets(config().accountsFile);
 const journal = openJournal(dataDir, clock, secrets);
 const brain = new Brain(openBrainDb(dataDir, clock), clock, journal);
+takeGenes(brain.db, dataDir, journal);
 
 // a short scripted wake, so the face can run without a model
 function demoAdapter(): ModelAdapter {

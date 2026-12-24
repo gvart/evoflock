@@ -10,6 +10,13 @@ export type Glow = typeof GLOWS[number]
 export type Mood = { v: number; a: number }
 export type Body = { sign: Pull | null; shape: Pull | null; second: Pull | null; glow: Glow | null }
 export type What = keyof Body
+/** A body that somebody could have grown: each part comes after the one before it. Null for anything else, and for none at all. */
+export function bodyFrom(v: unknown): Body | null {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return null
+  const o = v as Record<string, unknown>, all = STEPS.map((k) => o[k] ?? null), grown = all.filter((x) => x !== null).length
+  if (!grown || Object.keys(o).some((k) => !(STEPS as readonly string[]).includes(k)) || !all.every((x, i) => (i < grown ? (STEPS[i] === 'glow' ? GLOWS : PULLS as readonly unknown[]).includes(x) : x === null))) return null
+  return Object.fromEntries(STEPS.map((k, i) => [k, all[i]])) as Body
+}
 /** clear: one side led. close: two were so close that it waited longer, and the higher one won. turn: it lives in another way
  *  now. mood: its mood has changed. */
 export type Why = 'clear' | 'close' | 'turn' | 'mood'

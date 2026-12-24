@@ -92,7 +92,7 @@ test('Now tells who lives here: its day and days left, and after its death, its 
     writeFileSync(join(creatureData, 'life.json'), JSON.stringify({ ...entry, mode: 'alone' }))
     w.brain().prepare("INSERT OR REPLACE INTO state (key, value) VALUES ('name', 'Moss')").run()
     const c = (await json(w, '/api/now', cookie)).creature
-    assert.deepEqual(c, { lifeId: 2, name: 'Moss', bornAt, lifespanDays: 30, diesAt: bornAt + 30 * DAY, mode: 'alone', day: 12, daysLeft: 19, state: 'alive', lastWords: null })
+    assert.deepEqual(c, { lifeId: 2, name: 'Moss', bornAt, lifespanDays: 30, diesAt: bornAt + 30 * DAY, mode: 'alone', day: 12, daysLeft: 19, state: 'alive', lastWords: null, parents: [], generation: 1 })
     writeFileSync(join(keeperData, 'lives.json'), JSON.stringify([{ ...entry, name: 'Moss', diedAt: T0 - DAY, lastWords: 'Thank you.', archivePath: '/x' }]))
     const d = (await json(w, '/api/now', cookie)).creature
     assert.equal(d.state, 'dead')
