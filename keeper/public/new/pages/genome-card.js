@@ -17,6 +17,9 @@ const goes = (g) => (g.gene === 'look' ? (g.unknown ? 0 : 1) : g.gene === 'natur
 const tabs = (cx, on) => html`<nav class="sg" aria-label="What to do"><a class="ch" href=${cx.href('genome', { sub: 'give' })} aria-current=${on === 'give' ? 'page' : null}>Give it away</a><a class="ch" href=${cx.href('genome', { sub: 'bring' })} aria-current=${on === 'bring' ? 'page' : null}>Bring one in</a></nav>`
 const save = (blob, name) => { const a = document.createElement('a'), url = URL.createObjectURL(blob); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 10_000) }
 
+/** How it did in the tests of the app, which goes along with every file. */
+const results = (l) => html`<ul class="gc-ts">${l.map((t) => html`<li><span>${t.name}</span><b>${t.points} of 100</b></li>`)}</ul>`
+
 function chosenOf(cx) {
   const d = cx.data, s = cx.state
   return { name: s.name ?? nameOf(cx.creature), genes: new Set(d.genes.filter((g) => goes(g) && (s.with ?? d.given).includes(g.gene)).map((g) => g.gene)) }
@@ -40,6 +43,7 @@ export function giveView(cx) {
   return html`${head(cx, d.version ? `As it was on ${at(d.version)}.` : 'Its genes, to give to somebody else.', { title: `Give ${nameOf(cx.creature)}’s genes away` })}<div class="mainx vs-main"><div class="gn-two gc-two"><section class="vs-stage gn-stage gc-stage"><div class="vs-dots" aria-hidden="true"></div>${corners}${card(cx, c)}</section><section>${tabs(cx, 'give')}${lost ? html`<p class="vs-no">That day is not there any more.</p>` : ''}
 <label for="gn" class="lab gc-l">Its name on the card</label><input id="gn" class="fd gc-n" maxlength="80" autocomplete="off" value=${c.name} oninput=${(_e, f) => cx.set({ name: f.value })}>
 <fieldset class="gc-f"><legend class="lab">What goes along</legend>${d.genes.map((g) => { const k = goes(g), stay = g.items.length - g.items.filter((x) => !x.stays).length; return html`<label><input type="checkbox" checked=${c.genes.has(g.gene) ? '' : null} ?disabled=${!k} onchange=${() => tap(g.gene)}><span>${g.gene === 'skills' ? 'What it can do' : NAMES[g.gene]}<span class="sm">${!k ? 'Nothing that can go along' : g.gene === 'memories' && c.genes.has('memories') ? html`<span class="gc-w">They can hold things about you. <a href=${cx.href('genome', { sub: 'memories' })}>Read them first</a></span>` : [['beliefs', 'skills', 'dreams', 'memories'].includes(g.gene) && `${k} ${k === 1 ? 'part' : 'parts'}`, stay && `${stay} ${stay === 1 ? 'stays' : 'stay'} here`].filter(Boolean).join(', ')}</span></span></label>` })}</fieldset>
+${d.tests.length ? html`<h3 class="lab gc-h">How it did in tests goes along too</h3>${results(d.tests)}` : ''}
 <p class="sm vs-gap">Passwords, folders and the names of others never go along, as far as they can be told. Read the file before you give it away.</p><div class="vs-do"><button type="button" class="btn pri" ?disabled=${none} onclick=${give}>${icon('save', 18)}Save the file</button><button type="button" class="btn" ?disabled=${none} onclick=${() => picture(cx, c)}>Make a picture to show</button></div></section></div></div>`
 }
 
@@ -123,7 +127,7 @@ async function read(cx, x) {
   try { r = await get(`/genomes/${x.id}`) } catch (err) { if (err.status !== 401) say(err.message, { bad: true }); return }
   const g = r.genome.genes, list = (l) => html`<ul>${l.map((t) => html`<li class="sf gn-i">${typeof t === 'string' ? t : t.text}</li>`)}</ul>`
   const parts = [['look', g.look && html`<p>${bodyWords(g.look)}.</p>`], ['nature', (g.nature || g.likes?.length) && html`${g.nature ? html`<p>${natureWords(g.nature)}.</p>` : ''}${g.likes?.length ? list(g.likes) : ''}`], ['voice', g.voice?.length && list(g.voice)], ['self', g.self && html`<p class="sf gc-se">${g.self}</p>`], ...['beliefs', 'skills', 'dreams', 'memories'].map((k) => [k, g[k]?.length && list(g[k])])].filter(([, v]) => v)
-  const to = await dialog({ label: `What is in “${x.name}”`, wide: true, view: (close) => html`<h2 class="dlh">${x.name}</h2><p class="dlt">Whoever wakes from it takes all of this for its own. So read it first.</p>${parts.map(([k, v]) => html`<h3 class="lab gc-h">${NAMES[k]}</h3>${v}`)}<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close()}>Close</button><button type="button" class="btn pri" onclick=${() => close('wake')}>Wake someone from it</button></div>` })
+  const to = await dialog({ label: `What is in “${x.name}”`, wide: true, view: (close) => html`<h2 class="dlh">${x.name}</h2><p class="dlt">Whoever wakes from it takes all of this for its own. So read it first.</p>${parts.map(([k, v]) => html`<h3 class="lab gc-h">${NAMES[k]}</h3>${v}`)}${r.genome.tests?.length ? html`<h3 class="lab gc-h">Tests, as this file says</h3>${results(r.genome.tests)}<p class="sm">Nobody here has checked them.</p>` : ''}<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close()}>Close</button><button type="button" class="btn pri" onclick=${() => close('wake')}>Wake someone from it</button></div>` })
   if (to === 'wake') cx.go('mix', { sub: ['new', `genome@${x.id}`] })
 }
 const has = (genes) => Object.entries(genes).map(([k, n]) => (['beliefs', 'skills', 'memories'].includes(k) ? count(n, { beliefs: 'belief', skills: 'skill', memories: 'episode' }[k]) : NAMES[k].toLowerCase())).join(', ')

@@ -37,6 +37,7 @@ export type Estimate = {
   /** a guess, and what it cannot go over; dollars */ about: number; most: number
   /** a part of the lab's day worth asking about before it starts */ big: boolean
   /** whether it can start now, and if not, whose money is too little */ fits: boolean; short?: 'lab' | 'model'
+  /** how long it takes, in minutes: `most` with all its rounds, `least` when one is enough. from: how long that model took before, or only a usual time */ time?: { least: number; most: number; from: 'before' | 'usual' }
   lab: LabMoney
 }
 /** What some work would cost with a model. `room`: what is left of the model's own money. */

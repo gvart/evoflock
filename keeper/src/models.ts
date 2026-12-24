@@ -22,8 +22,11 @@ export type ModelEntry = {
   measured?: true
   /** whether it thinks before it answers, where that is known */
   thinks?: boolean
+  /** whether it understands pictures, where that is known */
+  pictures?: boolean
   money?: Money
-  test: { at: number; answered: boolean; tools: boolean; error: string | null } | null
+  /** `ms`: how long its first answer took */
+  test: { at: number; answered: boolean; tools: boolean; error: string | null; ms?: number } | null
 }
 /** What a creature may use of its model: the shares of Claude's own numbers, minutes awake a day, or its share of the
  *  model's money in dollars, null for up to all of it. */
@@ -141,6 +144,9 @@ export function sizesOf(m: ModelEntry, price: Price = m.money!.price): ReturnTyp
 /** The most one call of it can cost, deep thinking included, in nano-dollars. */
 export const largestOf = (m: ModelEntry): number => Math.max(...[m.money!.price, m.money!.deepPrice].flatMap((p) => (p ? [sizesOf(m, p).largest] : [])))
 
+/** How fast it is, by how long a short answer took when it was tested; null when no test says. */
+export const speedOf = (t: ModelEntry['test']): 'fast' | 'middling' | 'slow' | null => (!t?.answered || t.ms === undefined ? null : t.ms < 3000 ? 'fast' : t.ms < 10_000 ? 'middling' : 'slow')
+
 /** Stands for the price and what the list said, as they are now: a form that sends a price gives back the one it was filled
  *  with, so a price that changed meanwhile is not confirmed unseen. null: no money is counted. */
 export const priceMark = (m: ModelEntry): string | null => (m.money
@@ -173,8 +179,9 @@ function clean(v: unknown): ModelEntry[] {
     contextWindow: typeof v.contextWindow === 'number' ? v.contextWindow : null,
     ...(v.measured === true ? { measured: true as const } : {}),
     ...(typeof v.thinks === 'boolean' ? { thinks: v.thinks } : {}),
+    ...(typeof v.pictures === 'boolean' ? { pictures: v.pictures } : {}),
     ...(money ? { money } : {}),
-    test: t && { at: Number(t.at), answered: t.answered === true, tools: t.tools === true, error: str(t.error) },
+    test: t && { at: Number(t.at), answered: t.answered === true, tools: t.tools === true, error: str(t.error), ...(typeof t.ms === 'number' && t.ms >= 0 ? { ms: t.ms } : {}) },
   }]
 }
 const entries = (dir: string, writing = false) => load(modelsFile(dir), Array.isArray as (v: unknown) => v is unknown[], [], writing)

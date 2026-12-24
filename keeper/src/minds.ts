@@ -317,6 +317,9 @@ function settleSize(m: ModelEntry, old: ModelEntry | null, counted: boolean, fou
   const known = thinks.length ? thinks.includes(true) : m.modelId === old?.modelId && old?.thinks !== undefined ? old.thinks : m.provider === 'openai' || m.provider === 'gemini' ? true : undefined
   if (known === undefined) delete m.thinks
   else m.thinks = known
+  const pictures = find(found, m.modelId)?.pictures ?? (m.modelId === old?.modelId && m.baseUrl === old?.baseUrl ? old.pictures : undefined)
+  if (pictures === undefined) delete m.pictures
+  else m.pictures = pictures
   if (!counted && !isPaid(m.provider)) return
   m.contextWindow ??= Math.min(PAID_WINDOW, find(found, m.modelId)?.contextWindow ?? PAID_WINDOW)
   // no test changes it from now on: the limit was checked with it
@@ -375,7 +378,7 @@ function settleMoney(m: ModelEntry, saved: ModelEntry | null, now: ModelEntry | 
 export function relist(m: ModelEntry, found: Listed[]): ModelEntry {
   const own = find(found, m.modelId), deep = find(found, m.deepId)
   const said = [own, deep].flatMap((l) => l?.thinks ?? [])
-  const next = { ...m, ...(said.length ? { thinks: said.includes(true) } : {}) }
+  const next = { ...m, ...(said.length ? { thinks: said.includes(true) } : {}), ...(own?.pictures === undefined ? {} : { pictures: own.pictures }) }
   if (!m.money) return next
   const money = { ...m.money, list: { price: m.money.list?.price ?? null, deepPrice: m.money.list?.deepPrice ?? null } }
   let news = false

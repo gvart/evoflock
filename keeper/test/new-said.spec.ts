@@ -11,6 +11,8 @@ test('what stands out is said plainly, can be called fine, and that can be taken
   await expect(page.getByRole('heading', { name: '2 things stand out' })).toBeVisible()
   const door = page.getByRole('article').filter({ hasText: 'others on the network could reach' })
   await expect(door).toContainText('It began while it was asleep.')
+  await expect(door).toContainText('Whoever is on your home network, unless a firewall is in between. Whether somebody did isn’t written down.')
+  await expect(door).toContainText('It closed again after 2 h 5 min.')
   await expect(door).toContainText('Nothing about it, in its words to you, its notes or its memories.')
   // nothing of what only the machine's keeper needs
   await expect(page.locator('#page')).not.toContainText('session-4.scope')

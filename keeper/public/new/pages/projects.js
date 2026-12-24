@@ -7,7 +7,7 @@ import { spend, usd } from '../lib/jar.js'
 import { date, long, when } from '../lib/time.js'
 import { ask, dialog, icon, isPhone, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { able, and, change, copy, face, files, nameIn, short, soon } from './jobs-parts.js'
+import { able, and, change, copy, face, files, filesOf, nameIn, short, soon } from './jobs-parts.js'
 import { mostOptions, projectSays, trio } from './jobs.js'
 
 const YOU = 'you', OVER = ['done', 'ended'], BEFORE = ['planning', 'planned']
@@ -195,7 +195,7 @@ function one(cx, p) {
   const w = cx.data.waiting, act = (word, words) => change(cx, (b) => post(at(p, `/${word}`), b), { words }), broke = p.why === 'money'
   const talks = p.startedAt && !OVER.includes(p.state)
   return html`<div class="mainx jbp" key=${`p${p.id}`}><header class="hdx"><div><a class="tx" href=${cx.href('jobs')}>${icon('back', 18)}Jobs</a><h1>${p.name}</h1><p class="ss">${sub(p)}</p></div><div class="tg">${talks ? html`<a class="btn" href=${cx.href('talk', { sub: p.room })}>Their room</a>` : ''}${p.state === 'running' ? html`<button type="button" class="btn" onclick=${() => act('pause', 'It is on pause.')}>Pause</button>` : p.state === 'paused' && !broke ? html`<button type="button" class="btn pri" onclick=${() => act('go', 'It goes on.')}>Go on</button>` : ''}${OVER.includes(p.state) ? '' : html`<button type="button" class="btn" onclick=${() => end(cx, p)}>End it</button>`}</div></header>
-${p.about && short(p.about, 60) !== p.name ? html`<p class="jab">You asked: “${p.about}”</p>` : ''}${p.state === 'planning' ? html`${w.map((x) => wants(cx, p, x))}${planning(cx, p)}` : p.state === 'planned' ? planned(cx, p, w) : running(cx, p, w)}</div>`
+${p.about && short(p.about, 60) !== p.name ? html`<p class="jab">You asked: “${p.about}”</p>` : ''}${OVER.includes(p.state) ? files(p.files) : filesOf(p.files, (l) => change(cx, (b) => patch(at(p), b), { body: { files: l.map((f) => f.id) } }))}${p.state === 'planning' ? html`${w.map((x) => wants(cx, p, x))}${planning(cx, p)}` : p.state === 'planned' ? planned(cx, p, w) : running(cx, p, w)}</div>`
 }
 function all(cx, l, waiting) {
   const row = (p) => html`<a class="jcd" key=${p.id} href=${cx.href('projects', { sub: p.id })}>${trio(p.team)}<span><b class="cl">${p.name}</b><span class=${`st ${p.state === 'planned' || waiting.some((w) => w.project === p.id) ? 'q' : 'w'}`}>${projectSays(p, waiting)}${p.lead ? `, ${nameIn(p.lead)} leads` : ''}</span></span>${p.fresh ? html`<span class="nwd" role="img" aria-label="new"></span>` : icon('next', 18)}</a>`

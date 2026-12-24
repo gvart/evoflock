@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { isQuiet } from './about-me.ts'
 import type { Afar } from './afar.ts'
 import { Board } from './board.ts'
 import { REMOTE_BASE } from './board-server.ts'
@@ -167,6 +168,7 @@ export function chatRoutes(c: ChatContext) {
       return { creatures: t.creatures.map((x) => ({ ...x, id: id_(x.id) })), ties: t.ties.map((x) => ({ ...x, a: id_(x.a), b: id_(x.b) })) }
     }
     if (method === 'GET' && at === '/find') { for (const id of c.people.ids()) if (!isAfar(id) && c.people.life(id)) sync(ch, id); return { messages: ch.find((q.get('q') ?? '').slice(0, 200)).map(wordOut) } }
+    if (at === '/me' && (method === 'GET' || method === 'PUT')) { const me = method === 'PUT' ? ch.setAboutMe(await body()) : ch.aboutMe(); return { ok: true, me, quiet: isQuiet(me, c.now()) } }
     if (method === 'POST' && at === '/strangers') return { strangers: pairs(ch.strangers(locals((await body()).members))) }
     if (method === 'POST' && at === '/rooms') {
       const b = await body(), members = locals(b.members)
@@ -253,6 +255,8 @@ export function chatRoutes(c: ChatContext) {
     fromHost,
     /** What the owner has not read of those on paired hosts, by their ids on the page. */
     unreadAfar: (): Record<string, number> => (made || c.afar?.of.people.ids().length ? Object.fromEntries(c.afar?.of.people.ids().map((id) => [String(id_(id)), chat().unreadFrom(id)]) ?? []) : {}),
+    /** Whether the owner does not want to be written to now. Without a chat nobody said so. */
+    quiet: (): boolean => (made || existsSync(c.chatDb) ? isQuiet(chat().aboutMe(), c.now()) : false),
     /** The owner has read all that one on a paired host wrote. */
     async readAfar(global: string): Promise<boolean> {
       const id = local(global)

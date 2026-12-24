@@ -10,7 +10,7 @@ import { menuFor, openCx } from '../lib/menu.js'
 import { date } from '../lib/time.js'
 import { ask, dialog, icon, isPhone, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { at, brief, command, corners, count, dot, follow, goBack, head, headOf, isHere, labels, lines, nameIt, NOW, over, places, quiet, saysOf, staysOf, wayOf } from './versions-parts.js'
+import { at, brief, command, corners, count, dot, follow, goBack, head, isHere, labels, lines, nameIt, NOW, over, places, quiet, saysOf, staysOf, wayOf } from './versions-parts.js'
 
 const LOCKS = { self: ['Lock who it is', 'It remembers new days, but stays who it is here.'], all: ['Lock everything', 'Every night brings it back here. It forgets the day.'] }
 const chosenId = (cx) => cx.sub[0] ?? NOW
@@ -26,7 +26,7 @@ async function load(cx) {
   const copies = (await Promise.all(mine.map(async (x) => ({ c: x, of: (await quiet(of(x.id).get('/now', cx.signal)))?.creature?.copyOf })))).filter((x) => x.of && !x.of.lab && String(x.of.creature) === String(cx.id))
   const me = `${cx.id}-${now?.creature?.lifeId}`
   const kids = (family?.people ?? []).filter((p) => p.parents.some((k) => k.id === me)).map((p) => ({ ...p, from: p.parents.find((k) => k.id === me).version, other: p.parents.find((k) => k.id !== me) }))
-  return { ...v, head: headOf(v), now, kids, copies, asked: Date.now() }
+  return { ...v, now, kids, copies, asked: Date.now() }
 }
 /** What is in the chosen moment, and what was new since the one before it. */
 function look(cx) {

@@ -20,10 +20,12 @@ export type Connections = {
   /** null when they cannot be asked for: a wake never waits on them */
   list(): Promise<Connection[] | null>;
   about(id: string): Promise<Record<string, unknown>>;
-  use(id: string, call: { method: string; path: string; headers?: Record<string, string>; body?: string; why?: string }): Promise<Reply>;
+  use(id: string, call: { method: string; path: string; headers?: Record<string, string>; body?: string; why?: string; /** where the answer is kept */ file?: string }): Promise<Reply>;
   /** null when it cannot be asked for */
   asked(): Promise<Asked[] | null>;
   answer(id: string): Promise<Asked & { answer?: Reply }>;
+  /** says under which name an answer to a question was kept; it matters to nobody here when that fails */
+  kept(id: string, file: string): Promise<void>;
 };
 
 const isConnection = (v: any): v is Connection => typeof v?.id === "string" && typeof v.name === "string" && typeof v.kind === "string" && (v.may === "look" || v.may === "alone");
@@ -67,6 +69,9 @@ export function connectionsFrom(dataDir: string): Connections | null {
       }
     },
     answer: (id) => ask(`/asks/${encodeURIComponent(id)}`, LIST_MS * 3),
+    kept: async (id, file) => {
+      await ask(`/asks/${encodeURIComponent(id)}/kept`, LIST_MS, { file }).catch(() => {});
+    },
     about: (id) => ask(`/${encodeURIComponent(id)}`, LIST_MS * 3),
     use: (id, call) => ask(`/${encodeURIComponent(id)}`, CALL_MS, call),
   };
@@ -101,6 +106,12 @@ export function connectionLines(list: Connection[] | null | undefined): string |
 
 const fail = (e: unknown): CallToolResult => ({ isError: true, content: [{ type: "text", text: e instanceof Error ? e.message : String(e) }] });
 const inHome = (home: string, file: string) => path.resolve(home, file.replace(/^~(?=\/|$)/, home));
+
+/** as it is named from its home */
+const named = (home: string, file: string) => {
+  const at = inHome(home, file), below = path.relative(home, at);
+  return below.startsWith("..") ? at : below;
+};
 
 export function connectionTools(server: McpServer, connections: Connections, home: string): void {
   const reg = (name: string, description: string, shape: z.ZodRawShape, fn: (a: any) => Promise<string>) =>
@@ -137,7 +148,7 @@ export function connectionTools(server: McpServer, connections: Connections, hom
         if (st.size > MAX_FILE) throw new Error("a file may be up to 5 MB");
         sent = fs.readFileSync(inHome(home, a.file));
       }
-      const r = await connections.use(a.connection, { method: a.method, path: a.path, ...(a.headers ? { headers: a.headers } : {}), ...(sent ? { body: sent.toString("base64") } : {}), ...(a.why ? { why: a.why } : {}) });
+      const r = await connections.use(a.connection, { method: a.method, path: a.path, ...(a.headers ? { headers: a.headers } : {}), ...(sent ? { body: sent.toString("base64") } : {}), ...(a.why ? { why: a.why } : {}), ...(a.save_as ? { file: named(home, a.save_as) } : {}) });
       if (r.waits) return Buffer.from(r.body, "base64").toString("utf8");
       return shown(r, a.save_as);
     });
@@ -167,6 +178,9 @@ export function connectionTools(server: McpServer, connections: Connections, hom
         return list.length ? list.map((x) => `- ${became(x)}`).join("\n") : "You have asked for nothing lately.";
       }
       const one = await connections.answer(a.id);
-      return one.answer ? shown(one.answer, a.save_as) : became(one);
+      if (!one.answer) return became(one);
+      const said = shown(one.answer, a.save_as);
+      if (a.save_as && one.answer.status < 400) await connections.kept(a.id, named(home, a.save_as));
+      return said;
     });
 }

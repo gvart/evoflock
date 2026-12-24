@@ -12,7 +12,7 @@ import { fakeAdapter } from "../src/adapter/fake.ts";
 import type { WakeRequest } from "../src/adapter/types.ts";
 import { Life, WAKE_INBOX_FILE } from "../src/life.ts";
 import { deliver } from "../src/nudge.ts";
-import { calledInRoom, heardIn, pending, roomOf, roomsSection, take } from "../src/chat.ts";
+import { calledInRoom, heardIn, pending, personLine, roomOf, roomsSection, take } from "../src/chat.ts";
 import type { ChatClient, ChatEvent, Next } from "../src/chat.ts";
 
 const START = Date.UTC(2026, 0, 1, 8);
@@ -61,6 +61,15 @@ test("what is said in rooms is kept once, quoted when another creature said it, 
   brain.setState("rooms", "[]");
   assert.throws(() => roomOf(brain, 1), /You are in none/);
   assert.equal(roomOf(brain, "kitchen", true).room, 1, "what it heard stays readable");
+});
+
+test("what its person says of themselves is told as their words, and gone when they take it back", () => {
+  const { brain } = world();
+  assert.equal(personLine(brain), null);
+  brain.setState("person", JSON.stringify({ name: "Kim", about: 'I like "birds".', hours: { start: "09:00", end: "18:00", zone: "UTC" } }));
+  assert.equal(personLine(brain), 'Your person wants to be called "Kim". Your person says of themselves: "I like \\"birds\\"." Your person wants to be written to from 09:00 to 18:00 (UTC). At other times keep what you have to say until then, unless it cannot wait or you answer them.');
+  brain.setState("person", JSON.stringify({ name: null, about: null, hours: null }));
+  assert.equal(personLine(brain), null);
 });
 
 test("a long absence: the newest are told, the rest counted", () => {
@@ -124,6 +133,7 @@ test("in a life: its person in a room wakes it, another creature does not; awake
   assert.equal(brain.state("chat"), "1");
 
   queue.push(next([inRoom(1, "said", { by: "creature", who: "Moss", text: "psst" })]));
+  queue[0]!.person = { name: "Kim", about: null, hours: null };
   await tick();
   await tick();
   await life.settled();
@@ -157,6 +167,8 @@ test("in a life: its person in a room wakes it, another creature does not; awake
   clock.advance(60_000);
   await life.tick();
   assert.equal(asked.length, n);
+  assert.doesNotMatch(prompts[0]!, /wants to be called/);
+  assert.match(prompts[1]!, /Your person wants to be called "Kim"\./);
 });
 
 test("a feeling towards another: only by a name from its rooms; told again while they share one, until it is long ago", async () => {

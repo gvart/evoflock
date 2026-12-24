@@ -38,6 +38,7 @@ test('Settings › Hosts: a code to pair with, the hosts and their state, removi
     await fed.poll()
     const list = await call('GET', '/api/hosts')
     assert.deepEqual(list.body.hosts.map((h: any) => [h.id, h.name, h.status, h.lastSeen]), [['h1', 'attic', 'online', T0]])
+    assert.deepEqual([list.body.hosts[0].machine, list.body.here.room.total > 0, typeof list.body.here.onSince], [null, true, 'number'], 'a host from before it could say what it is')
     assert.ok(!JSON.stringify(list.body).includes('BEGIN'), 'no certificates to the browser')
     assert.equal((await call('DELETE', '/api/hosts/h1')).status, 200)
     assert.deepEqual(a.seen.at(-1), 'POST /api/agent/forget')

@@ -24,3 +24,22 @@
 .lcr.b { top: auto; bottom: 14px; transform: scaleY(-1) }
 /* no room for three beside each other: the third goes under the second */
 @media (max-width: 1180px) { .lpg, .lpg.lsd { grid-template-columns: 210px minmax(0, 1fr); gap: 32px 40px } .lsc { grid-column: 2 } .lsd > .lcl { grid-row: 1 / span 2 } .lsd > .lcl + .lct { padding-bottom: 0 } }
+
+.lhd { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 14px 24px } .lhd > div:first-child { flex: 1 1 320px; min-width: 0 } .lhd > .tg { gap: 10px }
+.lkk { font-size: 15px; font-weight: 600; color: var(--acc) }
+.lhd h2 { margin-top: 2px; font-size: 30px; font-weight: 650; letter-spacing: -.025em; line-height: 1.15; overflow-wrap: anywhere }
+.lss { margin-top: 5px; font-size: 18px; line-height: 1.38; color: var(--t2) }
+.m .lhd { flex-direction: column; align-items: stretch } .m .lhd > div:first-child { flex: none } .m .lhd h2 { font-size: 25px } .m .lss { font-size: 17px }
+.lnn { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-height: 52px; padding: 6px 10px 6px 18px; border-radius: 16px; background: var(--acc-bg) } .lnn > p { flex: 1 1 220px; min-width: 0; padding: 8px 0; overflow-wrap: anywhere } .lnn > .btn, .lnn > .tx { padding: 0 14px }
+.lnn.bad { background: var(--warn-bg) } .lnn.bad > svg { flex: none; color: var(--warn) }
+.lch { display: flex; flex-wrap: wrap; gap: 6px } .lch button { display: flex; align-items: center; gap: 9px; max-width: 100%; min-height: 44px; padding: 4px 16px; border: 0; border-radius: 24px; background: var(--raised); color: var(--t2); font: 600 15px system-ui, sans-serif; text-align: left; cursor: pointer; transition: background .2s, transform .3s cubic-bezier(.3, 1.6, .5, 1) } .lch button:has(.cr) { padding-left: 9px }
+.lch button:hover { background: var(--raised-2) } .lch button:active { transform: scale(.96) } .lch button[aria-pressed=true] { background: var(--acc-bg); color: var(--t1); box-shadow: inset 0 0 0 1.5px var(--acc) }
+.lbr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px }
+.llm { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 2px } .lsc .llm, .m .llm { grid-template-columns: repeat(5, minmax(0, 1fr)) }
+.llm button { display: grid; place-items: center; height: 48px; padding: 0; border: 0; border-radius: 14px; background: none; cursor: pointer } .llm button[aria-pressed=true] { background: var(--raised) }
+.llm i { display: grid; place-items: center; width: 32px; height: 34px; border-radius: 13px 13px 15px 15px; background: var(--press); color: var(--t1); transition: transform .25s cubic-bezier(.3, 1.6, .5, 1) } .llm button:hover i { transform: scale(1.12) }
+.llm .y i { background: rgb(255, 206, 112); color: rgb(12, 15, 20); box-shadow: 0 0 14px 2px rgba(255, 196, 92, .4) } .llm .n i { box-shadow: inset 0 0 0 2px var(--check); background: transparent }
+.lbg { min-height: 54px; padding: 0 28px; border-radius: 18px; font-size: 17px } .m .lbg { width: 100% }
+.lqs h3 { margin-top: 18px; font-size: 14px; font-weight: 600; color: var(--t3) } .lqs p { margin-top: 4px; overflow-wrap: anywhere } .lqs .sf { font-size: 20px; line-height: 1.4 }
+@media (prefers-reduced-motion: reduce) { .lch button, .llm i { transition: none } }
+.lbk { gap: 4px; margin-left: -5px }

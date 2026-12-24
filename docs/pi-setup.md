@@ -386,7 +386,7 @@ most 5 a night. A child that is given a look has it from its first day, and grow
 
 The first two take `version=<id>` or `life=<number>` for how it was then, and are under `/api/c/<id>/` for each creature.
 
-**Waking one from genes.** `POST /api/creatures` takes, beside what it took before, `name`, `about` (a line about itself),
+**Waking one from genes.** `POST /api/creatures` takes, beside what it took before, `name`, `about` (a line about itself), `colour` (one of the twelve of the pages; not for a copy),
 `nature` (some of the five sides) and `from`: `{"genome":"<id>"}` or `{"creature":<id>,"version":…,"life":…}`, with `with` for
 the genes that are meant. Without `with`, a creature gives all but its memories, and a file gives all that is in it. The new
 one is not told whose genes it has; the page knows, as `parents` and `generation`. Its engine must know genes: push the
@@ -458,7 +458,7 @@ a single thought.
 What the lab does (help with a mix, tests, training, check-ups, breeding, experiments with copies, summaries of a room) has a limit for each day of its own, over all models: $5 until you choose
 another with `PUT /api/lab` and `{"day":7}`; 0 allows nothing that costs money. The limit of the model holds as well, and
 creatures are not held up by the lab's, but for copies that were made for the lab. The relay counts it with every call, as it does the other limits. Before a start, the estimate says
-`about`, `most`, whether it is `big` (5% of the lab's day or more), and whether it `fits`; if not, `short` says whose money is too
+`about`, `most`, whether it is `big` (5% of the lab's day or more), and whether it `fits`, and for tests and training in `time` how many minutes it takes, `least` with one round and `most` with all (`from` is `before` when it goes by how long that model took, else `usual`); if not, `short` says whose money is too
 little, and `lab.fills` when the lab has more. A model without a price is `free`.
 
 ## Tests, training, a check-up, and breeding towards a goal
@@ -471,10 +471,11 @@ without one of them living. It shows how somebody thinks and answers. It does no
 |---|---|
 | `GET /api/trials` | all that was done in the lab, newest first, and the tests there are |
 | `POST /api/trials` | begins one, see below. Without `"start":true` it only answers with the `estimate` |
+| `GET /api/trials/progress` | how good each creature is at what it was tested in, and how good it was a week ago |
 | `GET`, `DELETE /api/trials/<id>` | how far it is and what it found, or deletes it; with `/<n>` at the end, also the answers of child `n` |
 | `POST /api/trials/<id>/stop`, `/more` | stops it, or lets it go on where it was; `{"rounds":3}` for training and breeding, `most` for more money |
 | `POST /api/trials/<id>/try` | `{"items":["f1"],"tests":["kind-1"]}`: tries what a check-up found on a copy |
-| `PUT /api/trials/<id>` | `{"off":["l2"]}`: habits from training that are left out |
+| `PUT /api/trials/<id>` | `{"off":["l2"]}`: habits from training that are left out; or `{"when":<ms>}`: another time for a practice that is planned |
 | `POST /api/trials/<id>/retest` | training: the same tasks once more, with just the habits that are chosen now |
 | `POST /api/trials/<id>/fresh` | training: 30 new tasks, without the habits and with them. Both of these take `start` and `most` like a start |
 | `POST /api/trials/<id>/keep`, `/throw` | puts what was learned into the real one, or says that nothing of a training or a check-up is wanted: it stays in the list with `thrown`, and cannot be put in any more |
@@ -488,7 +489,7 @@ named as in a mix: `{"creature":1}`, also with a `version` or a `life`, `{"genom
 | `kind` | It also takes | What it does |
 |---|---|---|
 | `test` | `who` (up to 20), `tests`, `judge` | each takes the same tests |
-| `train` | `who`, `test`, `goal` (9 of 10 tasks), `rounds` (1), `judge`, `trainer` | practises, gets up to two habits from a trainer, and is tested again, until so many tasks are right |
+| `train` | `who`, `test`, `goal` (9 of 10 tasks), `rounds` (at most 5), `judge`, `trainer`, `when` | practises, gets up to two habits from a trainer, and is tested again, until so many tasks are right |
 | `check` | `who`, `judge` | an AI reads its genes and last seven days, and says what holds it back |
 | `breed` | `goal`, `a`, `b`, `tests`, `want` (90), `children` (5), `rounds` (1), `judge`, `helper` | the best two of all so far have children, round after round, until one has the points |
 | `plan` | `goal` | an AI proposes two parents and tests for a goal. Nothing begins by itself |
@@ -511,10 +512,18 @@ same for the tasks it is at, one by one as they are answered, what it is `doing`
 
 - **It waits for you.** When it ends, also when it was stopped, nothing is changed. `waits` is true, there and in the list of all, until you `keep` or
   `throw` it, or the life of that creature ends. What waits is never cleared away to make room.
+- **For a time.** `when` is `tonight` (20:00 in this house, as for a job) or a time in milliseconds within 30 days. Its state is `planned` until then, and it begins with the
+  creature as it is then. The money is looked at when it is planned, against a whole day of the lab, and again when it begins, like any other start. When there
+  is too little, or four run already, it stays planned for up to 12 hours, with the reason in `why`; so late it also begins when the app was off. After that it is `stopped`. `/more` begins at once,
+  `/stop` calls it off, `DELETE` takes it away.
 - **Only some habits.** `result` says how good it is with just those that are chosen now, and is null when nobody has tried it with only these: then `retest`. A habit that
   you left out is not taught again.
 - **Was it luck?** `fresh` has the trainer's model write 30 new tasks of the kind. The copy takes them without the habits and with them, and `change` says `better`
   only when chance would hardly do it. `old` is true when you chose other habits since. The new tasks are not checked by anybody, but a wrong one is as wrong before as after.
+
+**A week ago.** `progress` has a row for each creature that lives here, and in it for each test `now`, `before` and `change`. Nobody is tested for it: it goes by tests,
+by how somebody was before a practice, and by what they kept of one, as long as they have not gone back to a version from before it. `before` is the last from a week ago or
+longer, else the first there is, so look at its `at`. Only what the same models answered and marked is compared; `before` is null when there is nothing like that.
 
 A bred child that
 reaches the goal must show it with `more` as well: whoever is chosen by a test looks better on it than it is. `won` names it.
@@ -614,8 +623,8 @@ files that are not text, or over 1 MB: `change` is `null` then, and `why` says s
 
 `GET /api/boards` has `invites` on each board: who was asked, when and by whom, as long as there is no answer. Copies made for tests and experiments are on no board.
 
-`GET /api/setup` has `size`: how much of the app is shown, `one`, `team` or `lab`, and `null` until somebody chose.
-`POST /api/setup` with `{"step":"size","data":{"size":"team"}}` changes it at any time. It hides pages and never deletes anything.
+`GET /api/setup` has `size`: how much of the app is shown, `one`, `team` or `lab`, and `null` when nobody chose, so that the page goes by how many creatures there are.
+`POST /api/setup` with `{"step":"size","data":{"size":"team"}}` changes it at any time, and `null` goes back to that. It hides pages and never deletes anything.
 
 `POST /api/c/<id>/projects/live?project=<id>&path=<page.html>` gives a `url` for a frame that shows a web page of its as it looks, as it is now, for half an hour.
 It is closed in as a canvas is: `sandbox="allow-scripts"`, no network, no way to the observatory, and files only from that folder. Check that the browser can do it
@@ -700,6 +709,7 @@ These have addresses but no pages yet. Every change comes from the same site (`O
 |---|---|
 | `GET /api/chat` | `rooms`, `creatures`, `known` (who has met whom) |
 | `GET /api/chat/ties` | who feels what towards whom, and who does not answer |
+| `GET /api/chat/me`, `PUT /api/chat/me {name, about, hours}` | what you say of yourself to all who live here: what to call you, a few words, and `hours` `{start, end, zone}` in which they may write to you, `null` for any time. What is left out stays. Each is told in every wake, also those that are born later, with an engine that knows of it. Nothing they write is held back: outside your hours the answer has `quiet: true`, and `GET /api/unread` too, so that a page can keep still |
 | `POST /api/chat/strangers {members}` | who of these have never met, to say so before the room opens |
 | `POST /api/chat/rooms {name, members}` | a new room |
 | `PATCH /api/chat/rooms/<id> {name, add, remove}`, `DELETE /api/chat/rooms/<id>` | changes or closes it |
@@ -816,16 +826,18 @@ In container mode: `docker compose stop observatory`, then `docker compose run -
 
 ## Connections
 
-A connection is something a creature may use without having its password or key: a service, a tool server. It has a kind (18 come with the app, and you can make your own), values, and a guide in Markdown that the creature reads first. The page for them is not made yet; the addresses are:
+A connection is something a creature may use without having its password or key: a service, a tool server. It has a kind (18 come with the app, and you can make your own), values, and a guide in Markdown that the creature reads first. The addresses are:
 
 | Address | What it does |
 |---|---|
-| `GET /api/connection-kinds`, `POST` one, `PATCH` or `DELETE /api/connection-kinds/<id>` | the kinds with their forms; only your own can be changed |
-| `GET /api/connections` | all of them, who has which, and whether a creature's engine knows connections. A secret only by its last four characters, and only if it has 12 or more |
-| `POST /api/connections` `{kind, name, values, guide, may}` | adds one, given to nobody. An error names its field in `wrong` |
+| `GET /api/connection-kinds`, `POST` one, `PATCH` or `DELETE /api/connection-kinds/<id>` | the kinds with their forms; only your own can be changed. For those, `use` says how the secret is sent: `{how, header}`. A change that says nothing of `use` keeps it |
+| `POST /api/connection-pictures` with the bytes as `application/octet-stream`, `GET /api/connection-pictures/<name>` | a picture for a kind of your own: PNG, JPEG, GIF or WebP, up to 1 MB. The answer has the name to give as `icon`. One that no kind uses goes after a day |
+| `GET /api/connections` | all of them, who has which, and whether a creature's engine knows connections. A secret only by its last four characters, and only if it has 12 or more. `today` has how often it was used for more than looking, and what that cost; `null` when the relay did not answer |
+| `POST /api/connections` `{kind, name, values, guide, may, money}` | adds one, given to nobody. An error names its field in `wrong` |
 | `PATCH` or `DELETE /api/connections/<id>` | an empty secret keeps the old one, but not when the address changes |
 | `PUT /api/connections/<id>/creatures/<n>` `{give}` | gives it or takes it back |
 | `PUT /api/connections/creatures/<n>` `{asks}` | whether this creature has to ask you before it changes something with any of them; yes, until you say no |
+| `GET /api/connections/<id>/uses?before=<id>` | what was made with it, the newest first: who, when, what was called, the `file` the answer was kept in, and the cost. Kept for 60 days |
 | `POST /api/connections/test` with a form, `POST /api/connections/<id>/test` | makes one call that changes nothing |
 
 - **How a creature uses one.** It says which path to call. `keeper-relay` adds the secret, makes the call, and takes the secret out of the answer should the service repeat it. A call goes only to the address of that connection, and a redirect is told, not followed. The creature knows the relay by a token of its own in `control/connect.json`, which opens only what it was given.
@@ -836,7 +848,8 @@ A connection is something a creature may use without having its password or key:
 - **Taking one back** works at once, also in the middle of a wake. The creature never had the password, so there is no need to change it.
 - **At a death and a birth** everything given to that place is taken back.
 - With `alone`, a creature can do whatever that account can, also make a new key there and read it. Give a key with few rights.
-- **No limit in money is kept here.** For a service that costs money, set one there.
+- **A limit in money** is `money: {each, day}` in dollars: what one use costs, as you say it, and the most for a day. Services tell their prices in too many ways to read them, so the relay counts `each` for every call that does more than look, for all creatures together, and refuses the next one when the day has no room for it. It begins again at midnight. A call that the service refused, or that never reached it, costs nothing; when nobody knows, it counts. What the service really takes can be different, so set a limit there too. `null` takes the limit away.
+- **What was made with it** lists calls that did more than look, and every answer that was kept in a file with `save_as`. A creature with an older engine doesn't say the name of the file. What a creature downloads in another way, with its shell for example, is not in the list.
 - **Kept, but not usable yet:** e-mail, Bluesky, Reddit, YouTube, Instagram, Spotify, Suno and private keys for computers. They can't be given to a creature. For those, an account with its password still works as before.
 - The creature on the machine itself has sudo and could read all of this. Creatures in containers can't.
 - The engine has to be updated too. Until then a creature isn't told of its connections, and the answer to giving says so.

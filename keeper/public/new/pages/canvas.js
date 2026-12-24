@@ -6,35 +6,12 @@ import { band } from '../lib/parts.js'
 import { clock, DAY, midnight, weekday, when } from '../lib/time.js'
 import { icon, isPhone, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
+import { closes, load } from './canvas-live.js'
 import { some, tabs } from './story-parts.js'
 
 const versions = (cx) => cx.data?.versions ?? []
 const chosen = (cx) => versions(cx).find((v) => v.id === cx.sub[0]) ?? versions(cx)[0] ?? null
 const picture = (cx, v) => of(cx.id).url(`/canvas/picture?version=${v.id}`)
-
-/** Can this browser close a page in? One of two frames may load a picture, the other has a list of allowed connections with
- *  nothing on it: only where that list is kept does the second one stay without. Asked once. */
-let closesIn = null
-function canCloseIn() {
-  // the first version whose list also covers WebRTC and name lookups
-  if (Number(/Chrom(?:e|ium)\/(\d+)/.exec(navigator.userAgent)?.[1] ?? 0) < 152) return Promise.resolve(false)
-  const ask = (which) => new Promise((done) => {
-    const f = frame()
-    f.src = `/canvas/probe/${which}`; f.className = 'probe'; f.tabIndex = -1; f.setAttribute('aria-hidden', 'true')
-    const end = (v) => { clearTimeout(t); removeEventListener('message', hear); f.remove(); done(v) }
-    const hear = (e) => { if (e.source === f.contentWindow) end(e.data) }
-    const t = setTimeout(end, 8000, null)
-    addEventListener('message', hear)
-    document.body.append(f)
-  })
-  return Promise.all([ask('off'), ask('on')]).then(([off, on]) => off === 'loaded' && on === 'blocked')
-}
-function frame() {
-  const f = document.createElement('iframe')
-  f.setAttribute('sandbox', 'allow-scripts'); f.setAttribute('allow', '')
-  f.referrerPolicy = 'no-referrer'
-  return f
-}
 
 let run = 0, page = null
 async function start(cx) {
@@ -71,20 +48,20 @@ function main(cx, v) {
   const l = versions(cx), i = l.indexOf(v), live = cx.state.live?.id === v.id ? cx.state.live : null, name = nameOf(cx.creature)
   return html`<section class="cvm" style=${`--b:${live ? 'var(--ok)' : 'var(--edge)'}`} aria-label="The page"><div class="cvb">${live
     ? html`<span class="w"><b class="on">Live</b><span class="sm"> · closed in: it can’t reach the network or this app</span></span><button id="cvstop" type="button" class="btn red" onpointerdown=${() => stop(cx, true)} onclick=${() => stop(cx, true)}>Stop</button>`
-    : html`${l.length > 1 ? html`<button type="button" class="btn ar" aria-label="Older one" ?disabled=${i === l.length - 1} onclick=${() => show(cx, l[i + 1])}>${icon('back')}</button><button type="button" class="btn ar" aria-label="Newer one" ?disabled=${i === 0} onclick=${() => show(cx, l[i - 1])}>${icon('next')}</button>` : ''}<span class="w">${day(v.at)}<span class="sm">${v.picture ? ' · a picture, it doesn’t move' : ''}</span></span>${closesIn ? html`<button id="cvrun" type="button" class="btn pri" ?disabled=${!!cx.state.busy} onclick=${() => start(cx)}>Run it live</button>` : ''}`}</div>
+    : html`${l.length > 1 ? html`<button type="button" class="btn ar" aria-label="Older one" ?disabled=${i === l.length - 1} onclick=${() => show(cx, l[i + 1])}>${icon('back')}</button><button type="button" class="btn ar" aria-label="Newer one" ?disabled=${i === 0} onclick=${() => show(cx, l[i - 1])}>${icon('next')}</button>` : ''}<span class="w">${day(v.at)}<span class="sm">${v.picture ? ' · a picture, it doesn’t move' : ''}</span></span>${closes.in ? html`<button id="cvrun" type="button" class="btn pri" ?disabled=${!!cx.state.busy} onclick=${() => start(cx)}>Run it live</button>` : ''}`}</div>
 <div class="cvw">${live ? html`<div data-own class="lv" key=${`live${live.n}`}></div>` : v.picture ? html`<img key=${v.id} alt=${`The page ${name} made, as it was ${day(v.at)}`} src=${picture(cx, v)}>` : html`<p class="no">${noPicture(cx, v)}</p>`}</div>
 ${v.left?.length ? html`<p class="sm">Left out here, too large or with a name that is never shown: ${v.left.join(', ')}</p>` : ''}${i === 0 && cx.data.none ? html`<p class="sm">${name} has taken its page away since. This is how it was last.</p>` : ''}</section>`
 }
 function side(cx, v) {
   const l = versions(cx)
-  return html`<aside class="cvs"><h2 class="lab">As it was · ${some(l.length, 'page')}</h2>${l.length > 1 ? html`<ol class="scr">${l.map((x) => html`<li key=${x.id}><button type="button" class="cvt" aria-pressed=${String(x === v)} onclick=${() => show(cx, x)}>${x.picture ? html`<span class="pic"><img alt="" loading="lazy" src=${picture(cx, x)}></span>` : html`<span class="pic none0">no picture</span>`}<span>${day(x.at)}</span></button></li>`)}</ol>` : ''}${house.now?.creature?.alive === false || cx.data.ended ? '' : html`<p class="sm">A change shows some minutes after a wake.</p>`}${closesIn === false ? html`<p class="sm">It can run live in Chrome and Edge 152 or newer. This browser shows the picture.</p>` : ''}</aside>`
+  return html`<aside class="cvs"><h2 class="lab">As it was · ${some(l.length, 'page')}</h2>${l.length > 1 ? html`<ol class="scr">${l.map((x) => html`<li key=${x.id}><button type="button" class="cvt" aria-pressed=${String(x === v)} onclick=${() => show(cx, x)}>${x.picture ? html`<span class="pic"><img alt="" loading="lazy" src=${picture(cx, x)}></span>` : html`<span class="pic none0">no picture</span>`}<span>${day(x.at)}</span></button></li>`)}</ol>` : ''}${house.now?.creature?.alive === false || cx.data.ended ? '' : html`<p class="sm">A change shows some minutes after a wake.</p>`}${closes.in === false ? html`<p class="sm">It can run live in Chrome and Edge 152 or newer. This browser shows the picture.</p>` : ''}</aside>`
 }
 
 export default {
   css: true, every: 30_000,
   async load(cx) {
     const d = await of(cx.id).get('/canvas', cx.signal)
-    if (d.versions.length && closesIn === null) void canCloseIn().then((yes) => { closesIn = yes; cx.draw() })
+    if (d.versions.length && closes.in === null) void closes.ask().then(cx.draw)
     return d
   },
   enter(cx) { page = cx; addEventListener('pagehide', hide) },
@@ -93,11 +70,7 @@ export default {
   drawn(cx) {
     const box = cx.el.querySelector('.lv'), live = cx.state.live
     if (!box || !live || box.firstChild) return
-    const f = frame()
-    f.title = 'Its page, running'
-    box.append(f)
-    // the page finds the frame at its full size from its first line on
-    requestAnimationFrame(() => setTimeout(() => { if (cx.state.live === live) f.src = live.url }))
+    load(box, live.url, 'Its page, running', () => cx.state.live === live)
   },
   view(cx) {
     if (!cx.data) return ''

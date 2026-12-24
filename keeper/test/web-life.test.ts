@@ -48,7 +48,7 @@ test('setup: status with Claude checked by the helper, each step kept, a new pas
     assert.equal((await step('password', { password: 'short' })).status, 400)
     assert.equal((await step('password', { password: 'a much longer one' })).status, 200)
     assert.equal((await step('nope', {})).status, 400)
-    for (const size of ['huge', null, 1]) assert.equal((await step('size', { size })).status, 400)
+    for (const size of ['huge', undefined, 1]) assert.equal((await step('size', { size })).status, 400)
     assert.equal(((await (await step('size', { size: 'one' })).json()) as any).setup.size, 'one')
     s = await (await step('done', {})).json() as any
     assert.equal(s.setup.setupDone, true)
@@ -61,6 +61,9 @@ test('setup: status with Claude checked by the helper, each step kept, a new pas
     assert.equal((await step('size', { size: 'lab' })).status, 200)
     s = await json(w, '/api/setup', cookie)
     assert.deepEqual([s.size, s.setupDone, s.choices.nightStartHour], ['lab', true, 23])
+    // and can follow the number of creatures again
+    assert.equal((await step('size', { size: null })).status, 200)
+    assert.equal((await json(w, '/api/setup', cookie)).size, null)
   } finally { await w.close() }
 })
 
