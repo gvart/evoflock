@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Brain, NodeKind, Wake } from "./brain.ts";
 
 // Kept as it is. "self": who it is never changes, and it still remembers new days. "all": its whole mind is put back, on
-// call after every job, otherwise after every night. Its keeper holds the mind it is kept as, and puts it back: nothing
+// call after every job, otherwise after every night. The mind it is kept as lies outside, and is put back from there: nothing
 // here can change that one. Whoever locks it looks for this file: an engine without it knows nothing of locks.
 
 export type Lock = "self" | "all";
@@ -11,7 +11,7 @@ export const LOCK_FILE = path.join("control", "lock.json"); // in the data folde
 
 /** The memories that say who it is. The rest of that is its description, its nature, its voice and its name. */
 export const SELF_KINDS: readonly NodeKind[] = ["belief", "preference", "skill"];
-/** state: after which wake or sleep its keeper last put its mind back */
+/** state: after which wake or sleep its mind was last put back */
 export const MIND_BACK = "mindBack";
 
 export function readLock(dataDir: string): Lock | null {

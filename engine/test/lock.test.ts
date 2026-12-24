@@ -50,7 +50,7 @@ function world(lock: "self" | "all" | null, limits: object, how?: (n: number, br
   const life = new Life({ brain, adapter, config: () => loadConfig(dir, {}), clock, journal, body: { memoryMb: 1, diskFreeMb: 1, cpus: 1, screens: [], touch: false, audioOut: false, microphone: false, camera: false, desktop: null }, onState: () => {} });
   const step = async () => { await life.tick(); await life.settled(); };
   const run = async (ms: number) => { for (let t = 0; t < ms; t += MIN) { clock.advance(MIN); await step(); } };
-  /** what its keeper does */
+  /** what is done from outside */
   const putBack = () => brain.setState(MIND_BACK, String(brain.lastWakes(1)[0]!.id));
   return { dir, setLock, clock, brain, wakes, step, run, putBack, sleeps: () => sleeps };
 }

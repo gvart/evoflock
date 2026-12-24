@@ -354,7 +354,7 @@ export class Life {
       if (typeof j.heardFile === "string" && fs.existsSync(j.heardFile)) called += `; what they heard lately is in ${j.heardFile.slice(0, 300)}`;
     } catch {}
     const last = brain.lastWakes(1)[0];
-    // nothing new begins on a mind that a job or a day has changed: its keeper puts it back in a few seconds
+    // nothing new begins on a mind that a job or a day has changed: it is put back from outside in a few seconds
     if (last && this.mindDue(last, c) && !mindIsBack(brain, last)) return this.decide("waiting", "its mind is put back");
     let reason: string | null = null;
     if (!last) reason = "birth";

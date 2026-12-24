@@ -68,7 +68,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
     });
   };
 
-  // in both ways of being kept as it is: no day, and no job, bends who it is. Its keeper sees to it as well
+  // in both ways of being kept as it is: no day, and no job, bends who it is. It is put back from outside as well
   const same = () => {
     if (config.lock) throw new Error(KEPT);
   };

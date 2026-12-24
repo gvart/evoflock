@@ -72,6 +72,7 @@ function readJson(file: string): Record<string, unknown> {
 }
 
 export function loadConfig(dataDir: string, _env: NodeJS.ProcessEnv): Config {
+  const lock = readLock(dataDir);
   const defaults: Config = {
     dataDir,
     homeDir: path.join(os.homedir(), "home"), // never inside dataDir
@@ -104,7 +105,7 @@ export function loadConfig(dataDir: string, _env: NodeJS.ProcessEnv): Config {
     timeZone: null,
     schedule: DEFAULT_SCHEDULE,
     onCall: false,
-    lock: readLock(dataDir),
+    ...(lock ? { lock } : {}),
   };
   // later layers override earlier ones; each field is validated on its own
   // fiveHourReserve / weeklyReserve are USE thresholds: no wake when total use exceeds them
