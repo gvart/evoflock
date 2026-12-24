@@ -84,13 +84,13 @@ html, body { height: 100%; overflow: hidden }
 .wt { padding: 26px var(--side); display: grid; gap: 14px }
 
 /* signing in */
-.in { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; overflow: auto; padding: 24px 20px; background: linear-gradient(var(--sky-1), var(--sky-2) 55%, var(--sky-3) 85%, var(--sky-4)); color: var(--t1); font: 400 16px/1.45 system-ui, sans-serif }
-.in form { display: grid; justify-items: center; gap: 14px; width: min(340px, 100%); text-align: center }
-.in h1 { margin: 6px 0 0; font-size: 32px; font-weight: 650; letter-spacing: -.025em }
-.in p { margin: 0; color: var(--sky-t) }
-.in .fd, .in .btn { width: 100%; height: 50px; font-size: 16px }
-.in .bad { min-height: 23px; font-weight: 600; color: var(--t1) }
-#pg[hidden], .in[hidden] { display: none }
+.gate { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; overflow: auto; padding: 24px 20px; background: linear-gradient(var(--sky-1), var(--sky-2) 55%, var(--sky-3) 85%, var(--sky-4)); color: var(--t1); font: 400 16px/1.45 system-ui, sans-serif }
+.gate form { display: grid; justify-items: center; gap: 14px; width: min(340px, 100%); text-align: center }
+.gate h1 { margin: 6px 0 0; font-size: 32px; font-weight: 650; letter-spacing: -.025em }
+.gate p { margin: 0; color: var(--sky-t) }
+.gate .fd, .gate .btn { width: 100%; height: 50px; font-size: 16px }
+.gate .bad { min-height: 23px; font-weight: 600; color: var(--t1) }
+#pg[hidden], .gate[hidden] { display: none }
 @media (prefers-reduced-motion: no-preference) { .dlg { animation: csi .22s cubic-bezier(.3, 1.35, .5, 1) } }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important } .sw * , .sw::before { transition: none } }
 /* the chat over the page's end: a page that is longer than the window can be scrolled past it */

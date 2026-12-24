@@ -56,3 +56,7 @@ test("a question to its person: left alone while it waits, told with the answer 
   assert.match(on, /Yours to do now: step 1.*\n\s+You asked: "a or b\?" Your person answered: "b \\"now\\""/);
   assert.match(workNews({ what: "answer", name: "G", step: 1, title: "s1", by: "person", words: "b" })!, /your person answered what you asked about step 1, "s1"\. In their words: "b"/);
 });
+
+test("files its person gave with a project are named, with how to get them", () => {
+  assert.match(projectLines(mine({ files: [{ id: "a1", name: "garden.jpg", size: 1 }] }))!, /\[files, get_file brings one to your home: "garden\.jpg" \(id a1\)\] In charge/);
+});

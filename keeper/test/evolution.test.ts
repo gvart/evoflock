@@ -202,6 +202,24 @@ test('"not this one" keeps the old body for 14 nights, then it is tried again; s
   assert.equal(readGrowth(w.dir)!.st.body.sign, 'maker')
 })
 
+test('it keeps its body for good, until you let it change again', () => {
+  const w = world()
+  assert.throws(() => answer(w.dir, { do: 'body-stay', on: true }), /no body of its own yet/)
+  for (let i = 0; i < 60; i++) busy(w, i)
+  const ask = grower(w, { rules: { who: 'ask', pace: 'normal' } })
+  let n = 0
+  do grow(ask, after(++n)); while (!readGrowth(w.dir)!.last)
+  assert.equal(answer(w.dir, { do: 'body-stay', on: true }), false)
+  // what waited is answered with it, and no night changes it, whoever decides
+  assert.equal(readGrowth(w.dir)!.last!.taken, false)
+  assert.equal(grow(grower(w), after(n + 30)), false)
+  const v = bodyView(w.dir, after(n + 30), FIVE)!
+  assert.deepEqual([v.stays, v.next, v.body, v.night], [true, null, start().body, n + 30])
+  answer(w.dir, { do: 'body-stay', on: false })
+  assert.equal(bodyView(w.dir, after(n + 30), FIVE)!.stays, false)
+  assert.equal(grow(grower(w), after(n + 31)), true)
+})
+
 test('asked each time, a change waits for a yes, and the nights are counted meanwhile', () => {
   const w = world(), ask = grower(w, { rules: { who: 'ask', pace: 'normal' } })
   for (let i = 0; i < 20; i++) busy(w, i)
