@@ -1,0 +1,25 @@
+@import url("lab-parts.css");
+/* Breeding towards a goal: the generations on the glass, and the plan before the start. */
+.lb-ln { position: absolute; inset: 0; width: 100%; height: 100% }
+.lb-g { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--ok) } .lb-g b { position: absolute; left: 24px; bottom: 4px; font-size: 14px; font-weight: 600; color: var(--ok) }
+.lb-x { position: absolute; bottom: 14px; transform: translateX(-50%); font-size: 14px; white-space: nowrap; color: var(--t2) }
+.lb-k { position: absolute; display: grid; place-items: center; place-content: center; width: 44px; height: 44px; margin: -22px 0 0 -22px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--t1); font: inherit; cursor: pointer; transition: top .5s cubic-bezier(.3, 1.2, .4, 1) } .lb-k[aria-pressed=true] { z-index: 2 }
+.lb-d { width: 13px; height: 13px; border-radius: 50%; background: var(--acc-past); transition: scale .25s cubic-bezier(.3, 1.6, .5, 1) } .lb-k:hover .lb-d { scale: 1.3 } .lb-c { border-radius: 52% 48% 46% 54% / 60% 58% 42% 40%; transition: scale .25s cubic-bezier(.3, 1.6, .5, 1) } .lb-k:hover .lb-c { scale: 1.07 }
+.lb-k[aria-pressed=true] > span { box-shadow: 0 0 0 4px var(--scan-glass), 0 0 0 6px var(--t1) }
+.lb-k > b { position: absolute; top: 50px; left: 50%; transform: translateX(-50%); padding: 1px 8px; border-radius: 9px; background: var(--scan-body); font-size: 14px; font-weight: 600 }
+.lb-s { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px } .lb-s > p { flex: 1 1 260px } .lb-s p > b { display: block; font-size: 17px; font-weight: 650 } .lb-s .jmi svg { width: 18px; height: 23px }
+.lb-h { display: flex; align-items: center; gap: 18px } .lb-h > div { flex: 1; min-width: 0 } .lb-h h2 { font-size: 28px; font-weight: 650; letter-spacing: -.025em; line-height: 1.15; overflow-wrap: anywhere } .lb-h > b { font-size: 42px; font-weight: 650; letter-spacing: -.04em }
+.lb-t { margin-top: 16px } .lb-t.sf { font-size: 20px; line-height: 1.4; color: var(--t2) }
+.lb-b { margin: 18px 0 } .lb-b > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 10px; padding: 9px 0; font-size: 15px } .lb-b b { font-weight: 650 } .lb-b .tr { grid-column: 1 / -1 }
+.lb-w { width: 100%; margin-top: 8px } .lb-m { display: flex; justify-content: space-between; gap: 12px; margin-top: 4px }
+
+.lb-q h2 { font-size: 26px; font-weight: 650; letter-spacing: -.02em } .lb-q > div:not(.tg) { display: flex; gap: 12px; margin-top: 12px } .lb-q .fd { flex: 1; min-width: 0; height: 58px; padding: 0 20px; border-radius: 18px; font-size: 20px } .lb-q .btn { min-height: 58px; padding: 0 24px; border-radius: 18px } .lb-q > .tg { gap: 6px 8px; margin-top: 12px } .lb-e { border: 1px solid var(--edge); white-space: normal; text-align: left }
+.m .lb-q > div:not(.tg) { flex-direction: column } .m .lb-q .fd { flex: none; width: 100%; font-size: 17px } 
+.lb-tk { display: grid; justify-items: center; align-content: center; gap: 16px; min-height: 340px; font-size: 20px; color: var(--t2) }
+.lb-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px } .m .lb-2 { grid-template-columns: minmax(0, 1fr) }
+.lb-p { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 14px 0 } .lb-p .cr + .cr { margin-left: -22px } .lb-p b { flex: 1 1 120px; min-width: 0; font-size: 22px; font-weight: 650; line-height: 1.2; overflow-wrap: anywhere } .lb-y { margin-bottom: 14px; font-size: 19px; line-height: 1.4; color: var(--t2) }
+.lb-r { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; border-top: 1px solid var(--line) } h3 + .lb-r { border: 0 } .lb-r > span:first-child { min-width: 0; overflow-wrap: anywhere } .lb-r > button:not(.tx) { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 12px; background: none; color: var(--t3); cursor: pointer } .lb-r > button:not(.tx):hover { background: var(--press); color: var(--t1) } .lb-r > .cs { margin: 6px 0 }
+.lb-a { display: flex; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line) } .lb-a .fd { flex: 1; min-width: 0 }
+.lb-f { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 28px; padding-top: 18px; border-top: 1px solid var(--line); font-size: 15px } .lb-f > .btn { margin-left: auto } .lb-m2 { min-width: 86px; color: var(--t2) }
+@media (prefers-reduced-motion: reduce) { .lb-k, .lb-d, .lb-c { transition: none } }
+.lb-o { justify-content: center }

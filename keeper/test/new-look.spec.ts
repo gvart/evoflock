@@ -44,6 +44,7 @@ test('the menu has what each size needs, and no more', async ({ page }) => {
   }
   // with many, one creature's pages are there only while you look at it
   await page.getByRole('link', { name: 'Lab' }).click()
+  // the lab asks the house first, and the old page stays until its answer is there
   await expect.poll(() => entries(page)).toEqual(['Everyone', 'Jobs', 'Lab', 'Talk', 'Settings'])
 })
 
