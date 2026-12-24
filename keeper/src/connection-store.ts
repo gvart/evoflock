@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { chmodSync, chownSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { kindOf, type Kind, type May, type Values } from './connection-kinds.ts'
+import type { Money } from './connection-uses.ts'
 import { makeDir } from './models.ts'
 import { keyFor, readSealed, writeSealed, type Place } from './seal.ts'
 
@@ -12,6 +13,7 @@ export type Connection = {
   id: string; name: string; kind: string; /** of a kind a person made: as it was then */ own?: Kind
   guide: string; values: Values; may: May
   given: { creature: number; life: number }[]
+  /** in dollars: what the person says one use costs, and the most for a day. Counted by the relay */ money?: Money
   test?: { at: number; ok: boolean; say: string }
 }
 /** `free`: whom nobody needs to ask before they change something with a connection that may do so alone. Everybody else asks. */

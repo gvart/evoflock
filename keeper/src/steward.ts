@@ -17,7 +17,7 @@ import { BORN_WITH, only, parseGenes } from './genes.ts'
 import { addGenome, bornFrom, forgetInGenomes, getGenome, listGenomes, readBorn, readOwed, removeGenome, writeOwed, type OwedKin } from './genomes.ts'
 import { addModel, changeModel, checkGive, checkKey, checkModelId, deleteModel, deliver, finish, forget, keyNo, known, LIST_AWAY, NO_PROGRAM, oldEngine, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
 import { BASE, brokenModels, CLAUDE, FIRST_LAB_LIMIT, formatOf, givens, givenTo, isPaid, isZone, keyOf, keyReader, labLimit, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, setLab, sizesOf, tempToken, type ModelEntry } from './models.ts'
-import { KeyRefused, servedWindow } from './look.ts'
+import { KeyRefused, servedPictures, servedWindow } from './look.ts'
 import type { Listed, Prices } from './prices.ts'
 import { probe } from './model-probe.ts'
 import { freeModel, type FreeOptions } from './free-model.ts'
@@ -270,13 +270,14 @@ export function makeSteward(o: StewardOptions) {
       let test: NonNullable<ModelEntry['test']>
       try { test = await probe(m, { timeoutMs: TEST_MS, ...how, relayUrl: `http://127.0.0.1:${o.models!.relayPort}/v1`, token }) } finally { end() }
       const window = m.provider === 'local' && !m.money && test.answered && (m.contextWindow === null || m.measured) ? await servedWindow(m.baseUrl!, m.modelId, keyReader(dir)(m.id, m.baseUrl!)) : null
+      const pictures = m.provider === 'local' && test.answered ? await servedPictures(m.baseUrl!, m.modelId, keyReader(dir)(m.id, m.baseUrl!)) : null
       const lists = await lookUp(m.provider, [m.modelId, m.deepId], listKey(dir, m.provider, m.id)).catch(() => null)
       // as it is now: it may have a new name, or a window that someone entered meanwhile
       const now = readModels(dir).find((x) => x.id === m.id)
       if (!now) throw new Refused(404, 'this model was removed while it was tested')
       if (what(now) !== before) throw new Refused(409, 'this model was changed while it was tested; test it again')
       const found = window !== null && !now.money && (now.contextWindow === null || now.measured)
-      const next: ModelEntry = { ...relist(now, lists ?? []), test, ...(found ? { contextWindow: window, measured: true } : {}) }
+      const next: ModelEntry = { ...relist(now, lists ?? []), test, ...(pictures === null ? {} : { pictures }), ...(found ? { contextWindow: window, measured: true } : {}) }
       saveModel(dir, next)
       if (found || next.thinks !== now.thinks) tellUsers(dir, m.id, 'tested')
       return next
@@ -723,7 +724,7 @@ export function makeSteward(o: StewardOptions) {
     if (rest?.do === 'family-get' || rest?.do === 'costs-get' || rest?.do === 'lab-set') return handleHouse(rest)
     if (typeof rest?.do === 'string' && rest.do.startsWith('project-')) return handleProjects(rest, id)
     if (rest?.do === 'evolution-rules') try { setRules(o.roots.keeperData, rest); return { ok: true } } catch (err) { return failed('evolution-rules', err) }
-    if (typeof rest?.do === 'string' && rest.do.startsWith('connection-')) return !o.connections ? { ok: false, error: 'connections are not kept on this host' } : ids().includes(id) ? handleConnections(o.connections, living, rest, id, o.clock) : { ok: false, status: 404, error: 'no such creature' }
+    if (typeof rest?.do === 'string' && rest.do.startsWith('connection-')) return !o.connections ? { ok: false, error: 'connections are not kept on this host' } : ids().includes(id) ? handleConnections(o.connections, living, rest, id, o.clock, o.models && { port: o.models.relayPort, models: o.models.dir }) : { ok: false, status: 404, error: 'no such creature' }
     if (rest?.do === 'creature-new') {
       if (o.accounts) sweep(o.accounts)
       const { runtime, from, ...n } = rest
