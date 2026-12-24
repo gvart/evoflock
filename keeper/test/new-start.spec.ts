@@ -91,8 +91,9 @@ test('from the film to the first one: everything that was answered is kept or se
   await press(page, /^I have none of these/)
   await title(page, 'A small one, for nothing')
   await press(page, /^Download/)
-  await expect(page.getByRole('radio', { name: /^Qwen/ })).toBeChecked({ timeout: 20_000 })
-  await title(page, 'What does Fern think with?')
+  // the page before has models of that name too
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('What does Fern think with?', { timeout: 20_000 })
+  await expect(page.getByRole('radio', { name: /^Qwen/ })).toBeChecked()
   await page.getByRole('combobox', { name: /^How long it may be awake/ }).click()
   await page.getByRole('option', { name: '8 hours' }).click()
 

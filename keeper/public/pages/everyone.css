@@ -1,9 +1,9 @@
 /* Everyone: the whole window is their night. */
 .ewy_ { position: relative; flex: 1 0 auto; min-height: 560px; overflow: hidden }
 .ewy_ > .sky { position: absolute; inset: 0; height: auto !important }
-.ewh_ { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; padding: 28px var(--side) 0; pointer-events: none } .ewh_ .tg, .ewh_ h1 { pointer-events: auto }
+.ewh_ { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; padding: 28px var(--side) 0; pointer-events: none } .ewh_ .tg, .ewh_ h1, .ewh_ p a { pointer-events: auto }
 .ewh_ h1 { font-size: 40px; font-weight: 650; letter-spacing: -.03em; line-height: 1.12 } .ewh_ p { margin-top: 4px; font-size: 17px; color: var(--sky-t) }
-.ewh_ .btn { min-height: 48px; border-radius: 16px } .ewh_ .fd { width: 140px; height: 48px; border-radius: 16px } .ewh_ .ewv, .ewh_ .ewv:hover { background: var(--bg) } .ewh_ .tg { gap: 10px }
+.ewh_ .btn { min-height: 48px; border-radius: 16px } .ewh_ .fd { width: 230px; height: 48px; border-radius: 16px } .ewh_ .ewv, .ewh_ .ewv:hover { background: var(--bg) } .ewh_ .tg { gap: 10px }
 .ewk { position: absolute; left: 0; bottom: 0; width: 100%; height: calc(100% - 40px); touch-action: pan-y }
 .ewc { position: absolute; z-index: 6; right: 40px; top: 150px; width: 340px; max-height: calc(100% - 40px); overflow: auto; padding: 20px 22px; border-radius: 26px; background: var(--raised); box-shadow: 0 0 0 1.5px var(--edge), 0 30px 70px rgba(0, 0, 0, .45) } .ewc:focus { outline: none } .ewc:focus-visible { outline: 2px solid var(--acc) }
 .ewc[style*="left"] { right: auto }
@@ -16,7 +16,7 @@
 .ewr { --c: 190px 170px minmax(0, 1fr); --h: 52px } .ewr:hover, .ewr[aria-pressed=true] { background: var(--raised) } .ewi { display: flex; align-items: center; gap: 12px; min-width: 0 } .ewo { font-size: 15px; color: var(--t2) } .ewo b { color: var(--warn); font-weight: 650 } .ewp { padding: 20px 0 }
 .sky > .ewy { position: absolute; inset: auto auto 15% 50%; width: 170px; height: auto; transform: translateX(-50%) } .ewy path { fill: none; stroke: var(--sky-t); stroke-width: 4; stroke-dasharray: 9 7 }
 .ew0 { align-items: center; text-align: center; padding-top: 40px } .ew0 h1 { font-size: 44px; font-weight: 650; letter-spacing: -.03em; line-height: 1.12 } .ew0 .sf { max-width: 560px; font-size: 22px; line-height: 1.4; color: var(--t2) } .ew0 .tg { justify-content: center }
-.m .ewy_ { height: calc(100dvh - 80px); min-height: 480px; margin-bottom: calc(-1 * env(safe-area-inset-bottom)) } .m .ewh_ { padding-top: 20px } .m .ewh_ h1 { font-size: 28px } .m .ewh_ p { font-size: 16px } .m .ewh_ .btn { padding: 0 16px } .m .ewh_ .fd { width: 92px } .m .ewh_ .tg { gap: 8px }
+.m .ewy_ { height: calc(100dvh - 80px); min-height: 480px; margin-bottom: calc(-1 * env(safe-area-inset-bottom)) } .m .ewh_ { padding-top: 20px } .m .ewh_ h1 { font-size: 28px } .m .ewh_ p { font-size: 16px } .m .ewh_ .btn { padding: 0 16px } .m .ewh_ .fd { width: 124px } .m .ewh_ .tg { gap: 8px }
 .m .ewk { height: calc(100% - 60px) }
 .m .ewc { position: fixed; z-index: 21; left: 12px; right: 12px; top: auto; bottom: calc(92px + env(safe-area-inset-bottom)); width: auto; max-height: 62dvh }
 .m .ewl { left: 0; right: 0; top: 186px; padding: 10px 20px 24px } .m .ewr { --mc: minmax(0, 11fr) minmax(0, 12fr) } .m .ewh { display: none }
@@ -24,3 +24,5 @@
 @media (prefers-reduced-motion: no-preference) { .ewc { animation: jrp .28s cubic-bezier(.3, 1.4, .5, 1) } }
 .ewq { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: center; border-top: 1px solid var(--line) } .ewq > .rw { border-top: 0 } .ewx1 { display: grid; place-items: center; min-height: 44px; cursor: pointer }
 .ewa { position: sticky; bottom: 76px; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; width: fit-content; max-width: 100%; margin: 14px 0; padding: 10px 14px; border-radius: 24px; background: var(--raised); box-shadow: 0 0 0 1px var(--edge), 0 14px 40px rgba(0, 0, 0, .3) } .ewa > b { margin-right: 6px } .m .ewa { bottom: calc(96px + env(safe-area-inset-bottom)); width: auto }
+.ewf:empty { display: none } .ewf { padding: 4px 0 10px } .ewz { margin-top: 10px } .ewz h3 { font-size: 15px; font-weight: 650 } .ewz p { margin-top: 4px; color: var(--t2); overflow-wrap: anywhere }
+.m .ewr.why { --mc: minmax(0, 1fr); height: auto; row-gap: 2px; padding-block: 8px } .m .ewr.why .ewo { grid-column: 1; white-space: normal; overflow-wrap: anywhere }
