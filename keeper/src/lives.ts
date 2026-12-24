@@ -16,6 +16,8 @@ export type LifeEntry = {
   pausedMs?: number
   /** whose genes it was born from, and how many generations that makes; not there for one that began with nothing */
   parents?: Parent[]; generation?: number
+  /** when its person told it of its family; the page that sends those words says so */
+  toldFamily?: number
   /** whom it takes after, as colours: its own first; not there for one that has the colour of its number */
   colours?: string[]
   /** it is a copy of this one, with its whole mind. It is in no family, and nothing of it is kept */
@@ -32,10 +34,12 @@ export type Life = Omit<LifeEntry, 'endReason'> & {
   lifespanMentions: number | null; beliefsRevised: number; leads: number | null
 }
 export type Mention = { day: number; at: number; source: 'said' | 'note' | 'memory'; text: string }
+/** memory: the memory of that day that it felt most about. wake: what it wrote after one of its wakes, on a day that left none. */
+export type Moment = { at: number; text: string; from: 'memory' | 'wake' }
 export type Review = {
   life: Life
   numbers: { wakes: number; hoursAwake: number; files: number; projectsFinished: number; memories: number }
-  days: { day: number; date: string; wakes: number; longSleep: boolean; mood: number | null }[]
+  days: { day: number; date: string; wakes: number; longSleep: boolean; mood: number | null; /** what moved it most on that day, in its own words */ moment: Moment | null }[]
   beliefsFirst: { id: number; text: string }[]; beliefsLast: { id: number; text: string }[]
   lastWords: string | null; lifespanMentions: Mention[] | null
 }
@@ -58,7 +62,7 @@ export function readLives(keeperData: string): LifeEntry[] {
       mode: o.mode, diedAt: numOrNull(o.diedAt), lastWords: strOrNull(o.lastWords), archivePath: strOrNull(o.archivePath),
       ...(typeof o.endReason === 'string' ? { endReason: o.endReason } : {}), ...(typeof o.lost === 'string' ? { lost: o.lost } : {}),
       ...(isNum(o.pausedMs) && o.pausedMs > 0 ? { pausedMs: o.pausedMs } : {}),
-      ...(Array.isArray(o.parents) ? { parents: o.parents as Parent[] } : {}), ...(isNum(o.generation) ? { generation: o.generation } : {}), ...(isColours(o.colours) ? { colours: o.colours } : {}),
+      ...(Array.isArray(o.parents) ? { parents: o.parents as Parent[] } : {}), ...(isNum(o.generation) ? { generation: o.generation } : {}), ...(isNum(o.toldFamily) ? { toldFamily: o.toldFamily } : {}), ...(isColours(o.colours) ? { colours: o.colours } : {}),
       ...(o.copyOf && typeof o.copyOf === 'object' ? { copyOf: o.copyOf as Parent } : {}), ...(o.held === true ? { held: true as const } : {}),
       ...(Array.isArray(o.mixed) ? { mixed: o.mixed as LifeEntry['mixed'] } : {}),
     }]
@@ -158,6 +162,22 @@ function filesTouched(journalDir: string): number {
   return files.size
 }
 
+/** One telling moment for each day of its life; of a very long one only for its last years. None when they cannot be read,
+ *  which is no reason to leave out the rest. */
+const MOMENT_DAYS = 2000
+function momentsOf(db: ReturnType<typeof openBrain>, e: LifeEntry): Map<number, Moment> {
+  const firstOf = (from: Moment['from'], order: string, rows: string) => (db.prepare(`SELECT day, at, substr(text, 1, 300) AS text FROM
+      (SELECT day, at, text, row_number() OVER (PARTITION BY day ORDER BY ${order}) AS place FROM (SELECT CAST((at - ?) / ${DAY} AS INTEGER) + 1 AS day, * FROM (${rows}) WHERE at >= ?))
+    WHERE place = 1 ORDER BY day DESC LIMIT ${MOMENT_DAYS}`).all(e.bornAt, e.bornAt) as { day: number; at: number; text: string }[]).map((r): [number, Moment] => [r.day, { at: r.at, text: r.text, from }])
+  try {
+    return new Map([
+      ...firstOf('wake', 'at DESC', "SELECT COALESCE(ended_at, started_at) AS at, note AS text FROM wakes WHERE kind = 'wake' AND trim(COALESCE(note, '')) != ''"),
+      // what it was born with, or was given in a mix, it did not live: only what a wake left counts
+      ...firstOf('memory', 'abs(valence) DESC, at', "SELECT created_at AS at, text, valence FROM nodes WHERE source_wake IS NOT NULL AND kind IN ('episode', 'person', 'question')"),
+    ])
+  } catch (err) { console.error('the moments of a life could not be read:', (err as Error).message); return new Map() }
+}
+
 export function review(brain: string, e: LifeEntry, now: number, journalDir = join(brain, '..', 'journal')): Review {
   const mentions = mentionsOf(brain, e), life = summary(brain, e, now, mentions)
   const db = openBrain(brain)
@@ -165,7 +185,7 @@ export function review(brain: string, e: LifeEntry, now: number, journalDir = jo
     const one = (sql: string) => (db.prepare(sql).get() as { n: number | null }).n ?? 0
     const wakes = db.prepare('SELECT started_at AS s, ended_at AS e, kind FROM wakes').all() as { s: number; e: number | null; kind: string }[]
     const moods = db.prepare('SELECT at, valence FROM mood').all() as { at: number; valence: number }[]
-    const end = e.diedAt ?? now
+    const end = e.diedAt ?? now, moments = momentsOf(db, e)
     const n = Math.max(1, Math.ceil((end - e.bornAt) / DAY))
     const days = Array.from({ length: n }, (_, i) => {
       const from = e.bornAt + i * DAY, to = from + DAY
@@ -176,6 +196,7 @@ export function review(brain: string, e: LifeEntry, now: number, journalDir = jo
         wakes: wakes.filter((w) => w.kind === 'wake' && inDay(w.s)).length,
         longSleep: wakes.some((w) => w.kind === 'sleep' && inDay(w.s)),
         mood: m.length ? Math.round((m.reduce((a, x) => a + x.valence, 0) / m.length) * 100) / 100 : null,
+        moment: moments.get(i + 1) ?? null,
       }
     })
     const awakeMs = wakes.filter((w) => w.kind === 'wake').reduce((a, w) => a + Math.max(0, (w.e ?? w.s) - w.s), 0)

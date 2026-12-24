@@ -94,7 +94,7 @@ test('the first start asks for the address, and says plainly what is wrong with 
   await p.click('#go')
 })
 
-test('the window shows the observatory; its page gets nothing of the app; a login there counts for the app', async () => {
+test('the window shows the observatory; its page gets none of the app’s own bridge; a login there counts for the app', async () => {
   const p = await page(w.base)
   await p.waitForSelector('#login:not([hidden])')
   assert.deepEqual(await p.evaluate(() => ['desk', 'require', 'process'].filter((k) => k in window)), [])
@@ -163,6 +163,55 @@ test('the app’s settings are kept; a key that would take a letter away is refu
   const refused = await p.evaluate(() => (window as unknown as { desk: { call(n: string, a: unknown): Promise<{ ok: boolean }> } }).desk.call('set', { origin: 'http://evil' }))
   assert.equal(refused.ok, false)
   await p.click('input[name="theme"][value="dark"]')
+})
+
+type Choices = { prefs: Record<string, unknown>; canStart: boolean; keyWorks: boolean; version: string; platform: string; update: { state: string } }
+type Bridge = { read(): Promise<Choices>; set(v: unknown): Promise<Choices>; choosingKey(on: boolean): Promise<void>; lookForUpdate(): Promise<{ state: string }>; onChange(fn: (c: Choices) => void): () => void }
+
+test('the observatory’s page, old look and new, can read and change the choices about the app, and nothing else', async () => {
+  const p = await page(w.base)
+  for (const path of ['/new/', '/']) {
+    await p.goto(w.base + path)
+    const r = await p.evaluate(async () => {
+      const a = (window as unknown as { wrenApp: Bridge }).wrenApp, heard: unknown[] = []
+      const off = a.onChange((c) => heard.push(c.prefs.tellDrew))
+      const first = await a.read(), set = await a.set({ tellDrew: true, onClose: 'live' })
+      const no = async (v: unknown) => a.set(v).then(() => 'taken', (e: Error) => e.message)
+      const refused = [await no({ origin: 'http://evil' }), await no({ tellDrew: 1 }), await no(null)]
+      off()
+      await a.set({ tellDrew: false, onClose: 'sleep' })
+      return { has: Object.keys(a).sort(), first, set, refused, heard }
+    })
+    assert.deepEqual(r.has, ['choosingKey', 'lookForUpdate', 'onChange', 'read', 'set'])
+    assert.deepEqual([r.first.prefs.onClose, r.first.prefs.key, r.first.prefs.tellDrew, r.first.canStart, r.first.update.state], ['sleep', 'Control+Alt+K', false, Boolean(process.env.ELECTRON), 'never'])
+    assert.ok(!JSON.stringify(r.first).includes(w.base))
+    assert.deepEqual([r.set.prefs.onClose, r.set.prefs.tellDrew], ['live', true])
+    assert.deepEqual(r.refused, ['origin can’t be set to that', 'tellDrew can’t be set to that', 'no such setting'])
+    assert.deepEqual(r.heard, [true])
+  }
+  // the key of every program is let go while a new one is pressed
+  const has = () => app.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Control+Alt+K'))
+  await p.evaluate(() => (window as unknown as { wrenApp: Bridge }).wrenApp.choosingKey(true))
+  assert.equal(await has(), false)
+  await p.evaluate(() => (window as unknown as { wrenApp: Bridge }).wrenApp.choosingKey(false))
+  assert.equal(await has(), true)
+})
+
+test('no frame in the page and no other address of the observatory gets to the app', async () => {
+  const p = await page(w.base)
+  const frame = await p.evaluate(async () => {
+    const f = document.createElement('iframe')
+    f.srcdoc = '<p>a frame of the same origin</p>' // any other address is refused by the observatory already
+    document.body.append(f)
+    await new Promise((r) => { f.onload = r })
+    const has = 'wrenApp' in f.contentWindow!
+    f.remove()
+    return has
+  })
+  assert.equal(frame, false)
+  await p.goto(`${w.base}/api/creatures`)
+  assert.equal(await p.evaluate(() => (window as unknown as { wrenApp: Bridge }).wrenApp.read().then(() => 'given', (e: Error) => e.message)), 'refused')
+  await p.goto(w.base)
 })
 
 test('the panel says who is awake and pauses all', async () => {

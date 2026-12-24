@@ -1,0 +1,28 @@
+import { expect, test } from '@playwright/test'
+import { demo, type Demo } from './fixtures/demo.ts'
+import { enter, fits, unreadable } from './fixtures/new-house.ts'
+
+let house: Demo
+test.beforeAll(async () => { house = await demo() })
+test.afterAll(async () => { await house.close() })
+const phone = { width: 390, height: 844 }
+
+test('the house has what its size needs, and each row leads somewhere', async ({ page }) => {
+  const wrong = await enter(page, house.base, '#/house', { ...phone, size: 'team' })
+  const rows = page.getByRole('navigation', { name: 'The house' }).getByRole('link')
+  const names = () => rows.locator('b').allInnerTexts()
+  await expect(page.getByText(/^Three creatures on this computer\./)).toBeVisible()
+  await expect.poll(names).toEqual(['Team', 'Train', 'Boards', 'Alba’s day', 'Models', 'Connections', 'Computers', 'Size', 'This app', 'Safety and privacy'])
+  await page.evaluate(() => import('/new/lib/look.js' as string).then((m) => m.setSize('lab')))
+  await expect.poll(async () => (await names()).slice(0, 4)).toEqual(['Everyone', 'Team', 'Lab', 'Boards'])
+  await page.evaluate(() => import('/new/lib/look.js' as string).then((m) => m.setSize('one')))
+  await expect.poll(async () => (await names())[0]).toBe('Alba’s day')
+  await rows.filter({ hasText: 'Computers' }).click()
+  await expect(page).toHaveURL(/#\/computers$/)
+  expect(wrong).toEqual([])
+})
+for (const theme of ['dark', 'light']) test(`it can be read and pressed, ${theme}`, async ({ page }) => {
+  await enter(page, house.base, '#/house', { ...phone, theme })
+  expect(await unreadable(page)).toEqual([])
+  await fits(page)
+})

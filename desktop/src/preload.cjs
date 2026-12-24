@@ -1,10 +1,28 @@
-// The bridge for the app's own pages. The observatory's page is loaded over the network and is given nothing of it;
-// src/main.ts checks the sender of every call once more.
+// The bridges into the pages. The app's own pages may ask for everything in CALLS of src/main.ts. The observatory's page
+// comes over the network: it may read and change the choices about this app, and nothing else. No frame inside a page gets
+// either, and src/main.ts checks the sender of every call once more.
 const { contextBridge, ipcRenderer } = require('electron')
 
 if (location.protocol === 'file:') {
   contextBridge.exposeInMainWorld('desk', {
     call: (name, arg) => ipcRenderer.invoke('desk', name, arg),
     onState: (fn) => { ipcRenderer.on('state', (_e, state) => fn(state)) },
+  })
+} else if (/^https?:$/.test(location.protocol) && window === window.top) {
+  const ask = async (name, arg) => {
+    const r = await ipcRenderer.invoke('wren-app', name, arg)
+    if (!r.ok) throw new Error(r.error)
+    return r.value
+  }
+  contextBridge.exposeInMainWorld('wrenApp', {
+    read: () => ask('read'),
+    set: (choices) => ask('set', choices),
+    choosingKey: (on) => ask('choosingKey', on),
+    lookForUpdate: () => ask('lookForUpdate'),
+    onChange: (fn) => {
+      const heard = (_e, state) => fn(state)
+      ipcRenderer.on('wren-app', heard)
+      return () => { ipcRenderer.off('wren-app', heard) }
+    },
   })
 }

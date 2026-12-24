@@ -21,8 +21,8 @@ test('settings are kept, and a broken file or value falls back to the default', 
 })
 
 test('a page can change choices only, and only to what they can be', () => {
-  assert.deepEqual(checkPrefs({ edge: false, key: 'Control+Shift+K' }), { edge: false, key: 'Control+Shift+K' })
-  for (const bad of [null, [], { origin: 'http://x' }, { away: [] }, { edge: 1 }, { onClose: 'die' }, { toString: 1 }, { key: 'K' }]) assert.throws(() => checkPrefs(bad))
+  assert.deepEqual(checkPrefs({ edge: false, key: 'Control+Shift+K', tellAsks: false, lookForUpdates: true }), { edge: false, key: 'Control+Shift+K', tellAsks: false, lookForUpdates: true })
+  for (const bad of [null, [], { origin: 'http://x' }, { away: [] }, { toldVersion: '1.0.0' }, { edge: 1 }, { onClose: 'die' }, { toString: 1 }, { key: 'K' }]) assert.throws(() => checkPrefs(bad))
 })
 
 test('a key for every program has a modifier', () => {

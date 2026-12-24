@@ -26,19 +26,24 @@ type Goal = { id: number; made: number; text: string; reason: string }
 export type RawMind = { name: string | null; self: string | null; nature: Nature; born: Nature | null; voice: string[]; nodes: Node[]; goals: Goal[] }
 
 export type Stays = 'secret' | 'folder' | 'name'
-export type GeneItem = { id?: number; made?: number; kind?: Kind | 'goal'; text: string; reason?: string; strength?: number; /** why it never goes along */ stays?: Stays }
+export type GeneItem = { id?: number; made?: number; kind?: Kind | 'goal'; text: string; reason?: string; strength?: number; /** why it never goes along */ stays?: Stays; /** which of `sources` it came from; not there for what it came to by itself, and where nobody knows */ from?: number[] }
 export type GeneView = { gene: Gene; items: GeneItem[]; /** the look is no text */ body?: Body; /** nothing is kept of it yet */ unknown?: true }
-export type GenesView = { creature: string | null; nature: { now: Nature; /** where it began, when that is known */ born: Nature | null }; genes: GeneView[]; /** what goes along when nobody chooses */ given: Gene[] }
+export type GenesView = { creature: string | null; nature: { now: Nature; /** where it began, when that is known */ born: Nature | null }; genes: GeneView[]; /** what goes along when nobody chooses */ given: Gene[]; /** whose genes it was born with, or got in a mix */ sources?: Source[] }
+export type Source = { creature: number | null; life: number | null; name: string | null }
+/** What came of a test of the app: points of 100, and within how many another try would come out. */
+export type Tested = { id: string; name: string; points: number; give: number; at: number }
 
 export type Item = { text: string; strength: number; valence: number; kind?: 'goal' | 'question' | 'episode' | 'project' | 'self'; reason?: string; /** in this house only: the marks of what a mix made it from */ of?: string[] }
 export type Genome = {
   format: 'wren-genome'; v: 1; name: string; /** when it was written */ made: number; /** how old the creature was */ day: number | null; generation: number
   genes: { look?: Body; nature?: Nature; likes?: Item[]; voice?: string[]; self?: string; beliefs?: Item[]; skills?: Item[]; dreams?: Item[]; memories?: Item[] }
+  /** how it did in the tests of the app. Whoever wrote the file says so; nobody can check it */ tests?: Tested[]
 }
-export type Card = { name: string; about: string | null; made: number; day: number | null; generation: number; genes: Partial<Record<Gene, number>> }
+export type Card = { tests?: Tested[]; name: string; about: string | null; made: number; day: number | null; generation: number; genes: Partial<Record<Gene, number>> }
 
 export const MAX_GENOME = 1024 * 1024 // bytes
 export const MAX_LIST = 1000, MAX_SELF = 4000, MAX_VOICE = 4
+export const MAX_TESTED = 20
 const MAX_TEXT = 2000, MAX_VOICE_LINE = 120, MAX_NAME = 80
 const LISTS = ['likes', 'beliefs', 'skills', 'dreams', 'memories'] as const
 
@@ -212,15 +217,24 @@ export function parseGenome(v: unknown): Genome {
       return { text: clean(x.text), strength: share(x.strength, 0, 0.5), valence: share(x.valence, -1, 0), ...(x.kind !== undefined ? { kind: x.kind as Item['kind'] } : {}), ...(k === 'dreams' && x.reason ? { reason: clean(x.reason as string) } : {}) }
     })
   }
+  let tests: Tested[] | undefined
+  if (v.tests !== undefined) {
+    if (!Array.isArray(v.tests) || v.tests.length > MAX_TESTED) throw no('its tests')
+    tests = v.tests.map((t: unknown): Tested => {
+      const whole = (x: unknown, hi: number): x is number => Number.isSafeInteger(x) && (x as number) >= 0 && (x as number) <= hi
+      if (!isObj(t) || typeof t.id !== 'string' || !/^[a-z0-9-]{1,40}$/.test(t.id) || !line(t.name, MAX_NAME) || !whole(t.points, 100) || !whole(t.give, 100) || !whole(t.at, 8.64e15)) throw no('its tests')
+      return { id: t.id, name: line(t.name, MAX_NAME), points: t.points, give: t.give, at: t.at }
+    })
+  }
   const num = (x: unknown, lo: number, hi: number) => (Number.isSafeInteger(x) && (x as number) >= lo && (x as number) <= hi ? x as number : null)
-  return { format: 'wren-genome', v: 1, name, made: num(v.made, 0, 8.64e15) ?? 0, day: num(v.day, 1, 1e6), generation: num(v.generation, 1, 1e6) ?? 1, genes }
+  return { format: 'wren-genome', v: 1, name, made: num(v.made, 0, 8.64e15) ?? 0, day: num(v.day, 1, 1e6), generation: num(v.generation, 1, 1e6) ?? 1, genes, ...(tests?.length ? { tests } : {}) }
 }
 
 export function cardOf(g: Genome): Card {
   const { genes } = g, count = (n: number | undefined) => n ?? 0
   const about = genes.self ? sentences(genes.self)[0]!.trim() : null
   const all: Record<Gene, number> = { look: genes.look ? 1 : 0, nature: genes.nature ? 1 + count(genes.likes?.length) : 0, voice: count(genes.voice?.length), self: genes.self ? 1 : 0, beliefs: count(genes.beliefs?.length), skills: count(genes.skills?.length), dreams: count(genes.dreams?.length), memories: count(genes.memories?.length) }
-  return { name: g.name, about: about && about.length > 160 ? `${about.slice(0, 159)}…` : about, made: g.made, day: g.day, generation: g.generation, genes: Object.fromEntries(Object.entries(all).filter(([, n]) => n > 0)) }
+  return { name: g.name, about: about && about.length > 160 ? `${about.slice(0, 159)}…` : about, made: g.made, day: g.day, generation: g.generation, ...(g.tests ? { tests: g.tests } : {}), genes: Object.fromEntries(Object.entries(all).filter(([, n]) => n > 0)) }
 }
 /** Leaves out the memories with these marks; null when it had none of them. */
 export function without(g: Genome, marks: ReadonlySet<string>): Genome | null {
@@ -235,6 +249,11 @@ export function only(g: Genome, chosen: Gene[]): Genome['genes'] {
   const { nature, likes, ...rest } = g.genes
   return { ...(chosen.includes('nature') ? { ...(nature ? { nature } : {}), ...(likes ? { likes } : {}) } : {}), ...Object.fromEntries(Object.entries(rest).filter(([k]) => chosen.includes(k as Gene))) }
 }
+
+/** Marks of every text in it that can be told apart: what a mix made of two has the marks of both. */
+export const marksIn = (g: Genome['genes']): string[] => [...new Set([...LISTS.flatMap((k) => (g[k] ?? []).flatMap((i) => [markOf(i.text), ...(i.of ?? [])])), ...(g.voice ?? []).map(markOf), ...sentences(g.self ?? '').map(markOf)])]
+/** What of the genes of one is in those of its child, by marks. */
+export function hadOf(of: Genome['genes'], child: Genome['genes']): string[] { const all = new Set(marksIn(of)); return marksIn(child).filter((m) => all.has(m)) }
 
 /** By which marks these are found again, when the first gets the number `first`: by their words, and by the words of what a mix made them from. */
 export const marksOf = (l: Item[], first: number): [id: number, mark: string][] => l.flatMap((n, i) => [...new Set([markOf(n.text), ...(n.of ?? [])])].map((m): [number, string] => [first + i, m]))
