@@ -1,1 +1,245 @@
-export { default } from './soon.js'
+// Mixing two: every question about the child is answered already; whoever likes changes an answer. The mix itself is kept by
+// the server, so its address can be opened again: #/mix/<id>/<a>/<b>. A new one: #/mix, #/mix/2 or #/mix/new/2/3.
+import { del, get, of, post, put } from '../lib/api.js'
+import { colourOf, creature, GONE } from '../lib/creature.js'
+import { house, living } from '../lib/house.js'
+import { spend } from '../lib/jar.js'
+import { band, empty } from '../lib/parts.js'
+import { clock, date } from '../lib/time.js'
+import { dialog, icon, isPhone, pick, say, still } from '../lib/ui.js'
+import { html } from '../lib/view.js'
+import { cap, count, GENES, giftOf, givers, list, natureOf, sideFor, sideOf, thingOf, topicOf } from './mix-parts.js'
+
+const quiet = (p) => p.catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
+const isDraft = (s) => /^[0-9a-f]{16}$/.test(s ?? '')
+const NOBODY = 'nobody'
+
+// ---- the mix, and who is in it
+async function begin(cx, sides) {
+  const [a, b] = sides, { mix } = await post('/mix', { a: sideOf(a), ...(b ? { b: sideOf(b) } : {}) })
+  cx.state.id = mix.id; cx.state.sides = sides
+  // the address leads to this mix, also after the page was loaded again; whoever left meanwhile stays where they are
+  if (!cx.signal.aborted && /^#\/mix(\/|$)/.test(location.hash)) history.replaceState(null, '', cx.href('mix', { sub: [mix.id, ...sides] }))
+  return mix
+}
+async function open(cx) {
+  const s = cx.state, sub = cx.sub
+  if (s.id || isDraft(sub[0])) {
+    const id = s.id ?? sub[0], sides = s.id ? s.sides : sub.slice(1, 3)
+    try { const { mix } = await get(`/mix/${id}`, cx.signal); s.id = id; s.sides = sides.length ? sides : [mix.a, mix.b].filter(Boolean).map((x) => (x.parent.creature === null ? 'genome@' : x.parent.version ? `${x.parent.creature}@${x.parent.version}` : sideFor(x.parent.creature))); return mix } catch (err) {
+      if (err.status !== 404 || !sides.length) throw err
+      s.id = null
+      const mix = await begin(cx, sides)
+      say('That mix was not kept any more. This is a new one of the same two.')
+      return mix
+    }
+  }
+  const named = (sub[0] === 'new' ? sub.slice(1) : sub).slice(0, 2).map((x) => (x.includes('@') ? x : sideFor(x)))
+  if (named.length) return begin(cx, named)
+  const l = living().filter((c) => !c.host && !c.birth), first = l.find((c) => String(c.id) === String(house.chosen)) ?? l[0], second = l.find((c) => c !== first)
+  return first ? begin(cx, [first, second].filter(Boolean).map((c) => String(c.id))) : null
+}
+/** What can be asked now. A gene that neither of them has is no question; two sentences that clash come after their gene. */
+function questions(m) {
+  const out = []
+  for (const q of m.questions) {
+    if (q.a.length || q.b.length) out.push({ ...q, id: q.gene, name: GENES[q.gene].name, title: GENES[q.gene].ask })
+    for (const c of m.clashes) if (c.gene === q.gene && !c.moot) { const t = topicOf(c.texts.a, c.texts.b); out.push({ ...c, clash: true, name: t ? cap(t) : 'Two views', title: c.same ? 'They say nearly the same' : t ? `They disagree about “${t}”` : 'They don’t agree here' }) }
+  }
+  return out
+}
+/** Which of the two an answer takes from: a, b, both or none. */
+const from = (v) => (typeof v !== 'object' ? v : v.a.length && v.b.length ? 'both' : v.a.length ? 'a' : v.b.length ? 'b' : 'none')
+
+// ---- changing it. One after the other, so that the last answer is what stays
+let line = Promise.resolve()
+function change(cx, body) {
+  const id = cx.state.id
+  return line = line.then(async () => {
+    try { const { mix } = await put(`/mix/${id}`, body); if (cx.state.id === id) { cx.data.mix = mix; cx.draw() } } catch (err) {
+      if (err.status === 401) return
+      say(err.status === 404 ? 'This mix is not kept any more, so it is begun again.' : err.message, { bad: true })
+      if (err.status === 404) void cx.reload()
+    }
+  })
+}
+const go = (cx, at) => { clearTimeout(cx.state.t); cx.set({ at, one: null }) }
+function answer(cx, q, v) {
+  clearTimeout(cx.state.t)
+  void change(cx, q.clash ? { clashes: { [q.id]: v } } : { genes: { [q.id]: v } })
+  cx.set({ one: null })
+  // the next one comes by itself, unless somebody wants things to stand still
+  if (!still()) cx.state.t = setTimeout(() => cx.set({ at: Math.min(cx.state.at + 1, questions(cx.data.mix).length) }), 520)
+}
+function single(cx, q, side, key, on) {
+  const now = q.answer, has = (s) => (typeof now === 'object' ? now[s] : now === s || now === 'both' ? q[s].map((t) => t.key) : [])
+  const next = { a: [...has('a')], b: [...has('b')] }
+  next[side] = on ? [...next[side], key] : next[side].filter((k) => k !== key)
+  const all = (s) => q[s].length > 0 && next[s].length === q[s].length, no = (s) => !next[s].length
+  const whole = no('a') && no('b') ? 'none' : all('a') && all('b') ? 'both' : all('a') && no('b') ? 'a' : no('a') && all('b') ? 'b' : null
+  void change(cx, { genes: { [q.id]: whole ?? next } })
+}
+async function take(cx, sides) {
+  const s = cx.state, m = cx.data.mix, old = s.id
+  clearTimeout(s.t)
+  // what was answered goes along, where the new two can be asked the same
+  const kept = Object.fromEntries(m.questions.filter((q) => !q.usual && typeof q.answer === 'string' && (sides[1] || q.answer === 'none' || q.answer === 'a')).map((q) => [q.gene, q.answer]))
+  try {
+    let mix = await begin(cx, sides)
+    if (Object.keys(kept).length) mix = (await put(`/mix/${mix.id}`, { genes: kept })).mix
+    Object.assign(s, { at: 0, one: null, into: 'new' })
+    cx.data = { ...cx.data, mix }
+    void quiet(del(`/mix/${old}`))
+    await moments(cx)
+  } catch (err) { if (err.status !== 401) say(err.message, { bad: true }) }
+  cx.draw()
+}
+/** The versions of the two, to go back to an earlier moment of one. */
+async function moments(cx) {
+  cx.data.versions ??= {}
+  await Promise.all(cx.state.sides.filter((x) => /^\d+(@brain|$)/.test(x)).map(async (x) => { const id = sideOf(x).creature; cx.data.versions[id] ??= (await quiet(of(id).get('/versions', cx.signal)))?.versions ?? [] }))
+}
+function luck(cx) {
+  const m = cx.data.mix, any = (l) => l[Math.floor(Math.random() * l.length)], genes = {}, clashes = {}
+  // memories stay as they are: what somebody lived is no matter of luck
+  for (const q of m.questions) if (q.gene !== 'memories' && (q.a.length || q.b.length)) genes[q.gene] = any([...(q.a.length ? ['a'] : []), ...(q.b.length ? ['b'] : []), ...(q.a.length && q.b.length ? ['both', 'both'] : [])])
+  for (const c of m.clashes) clashes[c.id] = any(['a', 'b', 'both'])
+  void change(cx, { genes, clashes })
+}
+async function join(cx, side) {
+  const m = cx.data.mix, id = m[side].parent.creature
+  cx.set({ busy: true })
+  try {
+    const r = await post(`/mix/${cx.state.id}/into`, { side })
+    say(r.note ?? `${m[side].name} has something of ${m[side === 'a' ? 'b' : 'a'].name} now.`, { undo: () => of(id).post('/command', { do: 'version-back', id: r.kept }) })
+    cx.go('versions', { c: id })
+  } catch (err) { if (err.status !== 401) say(err.message, { bad: true }); cx.set({ busy: false }) }
+}
+
+// ---- an AI that reads both and says where they don't agree
+async function help(cx, button) {
+  const models = ((await quiet(get('/models')))?.models ?? []).filter((x) => x.id !== 'claude')
+  if (!models.length) { if (await dialog({ label: 'No AI for this yet', view: (close) => html`<h2 class="dlh">No AI for this yet</h2><p class="dlt">The Claude plan can’t be asked for this. Add a model with a key, or one that runs on your own computer.</p><div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(false)}>Not now</button><button type="button" class="btn pri" onclick=${() => close(true)}>Add a model</button></div>` })) cx.go('models'); return }
+  let model = models[0].id
+  if (models.length > 1 && !(await dialog({ label: 'Which one should read them?', safe: false, view: (close, draw) => html`<h2 class="dlh">Which one should read them?</h2>${pick({ value: model, label: 'Model', style: 'width:100%', options: models.map((x) => ({ value: x.id, label: x.name })), onchange: (v) => { model = v; draw() } })}<div class="dlb"><button type="button" class="btn" onclick=${() => close(false)}>Not now</button><button type="button" class="btn pri" onclick=${() => close(true)}>Go on</button></div>` }))) return
+  try {
+    const { estimate } = await post(`/mix/${cx.state.id}/help`, { model })
+    if (!(await spend(button, { about: estimate.free ? 0 : estimate.about, go: 'Ask it' }))) return
+    cx.data.mix = (await post(`/mix/${cx.state.id}/help`, { model, start: true })).mix
+    cx.draw(); watch(cx)
+  } catch (err) { if (err.status !== 401) say(err.message, { bad: true }) }
+}
+function watch(cx) {
+  clearTimeout(cx.state.w)
+  if (cx.data?.mix?.help?.state !== 'running') return
+  const id = cx.state.id
+  cx.state.w = setTimeout(async () => {
+    const r = await get(`/mix/${id}`, cx.signal).catch(() => null)
+    if (cx.signal.aborted || cx.state.id !== id) return
+    if (r) { cx.data.mix = r.mix; cx.draw() }
+    watch(cx)
+  }, 1500)
+}
+
+// ---- drawing
+const isOver = (x) => x?.includes('@life-')
+/** The colour of a side is that of the creature; somebody from a file has none here. */
+function colours(cx) {
+  const [a, b] = cx.state.sides, of1 = (x) => (!x || isOver(x) || x.startsWith('genome@') ? GONE : colourOf({ id: sideOf(x).creature, lifeId: house.creatures.find((c) => c.id === sideOf(x).creature)?.lifeId }))
+  return { a: of1(a), b: of1(b) }
+}
+const paint = (v, c) => (v === 'a' ? c.a : v === 'b' ? c.b : v === 'both' ? `linear-gradient(90deg,${c.a} 50%,${c.b} 50%)` : v === 'new' ? 'var(--acc)' : 'transparent')
+const dot = (v, c, size, now) => html`<span aria-hidden="true" class=${`mx-dt${v === 'none' ? ' no' : ''}${now ? ' now' : ''}`} style=${`width:${size}px;height:${size}px;background:${paint(v, c)}`}></span>`
+
+function parent(cx, i) {
+  const m = cx.data.mix, s = cx.state, side = 'ab'[i], me = m[side], now = s.sides[i], other = s.sides[1 - i], small = isPhone(), c = colours(cx)
+  const all = givers(cx.data.people, cx.data.genomes), who = now === undefined ? NOBODY : isOver(now) || now.startsWith('genome@') ? now : now.split('@')[0]
+  const options = [...all.filter((o) => o.value !== other?.split('@')[0] || o.alive), ...(i ? [{ value: NOBODY, label: 'Nobody else' }] : [])]
+  // a genome that was deleted since, or a creature that this computer doesn't list
+  if (me && !options.some((o) => o.value === who)) options.unshift({ value: who, label: me.name })
+  const set = (v) => { const next = [...s.sides]; if (v === null) next.length = 1; else next[i] = v; void take(cx, next) }
+  // the same one twice makes sense only at two moments
+  const free = options.filter((o) => o.value !== other || (o.alive && cx.data.versions?.[o.value]?.length))
+  const versions = me && /^\d+$/.test(who) ? cx.data.versions?.[who] ?? [] : null, at = now?.split('@')[1] ?? 'now'
+  const name = ['First', 'Second'][i], ended = isOver(now) ? cx.data.people.find((p) => `${p.creature}@life-${p.life}` === now)?.died : null
+  return html`<div class=${`mx-mxw ${side}`}>${me ? creature(null, small ? 60 : 66, { colour: c[side], body: me.look, awake: !isOver(now) }) : html`<span class="mx-mxn" aria-hidden="true"></span>`}<div>${pick({ id: `p${side}`, label: `${name} one`, value: who, style: 'width:100%', options: free, onchange: (v) => set(v === NOBODY ? null : v === other ? `${v}@${cx.data.versions[v][0].id}` : v) })}${versions ? pick({ id: `v${side}`, label: `Which moment of the ${name.toLowerCase()}`, value: at, style: 'width:100%', disabled: !versions.length, options: [{ value: 'now', label: 'Now', disabled: other === who }, ...versions.map((v) => ({ value: v.id, label: v.name ? `${v.name}, ${date(v.at)}` : `${date(v.at)}, ${clock(v.at)}`, disabled: other === `${who}@${v.id}` }))], onchange: (v) => set(v === 'now' ? who : `${who}@${v}`) }) : me ? html`<p class="sm">${isOver(now) ? `Its last night${ended ? `, ${date(ended)}` : ''}` : 'From a file'}</p>` : ''}</div></div>`
+}
+function child(cx, w) {
+  const m = cx.data.mix, c = colours(cx), v = from(m.questions.find((q) => q.gene === 'look').answer), only = !m.b || v === 'a'
+  return creature(null, w, { colour: v === 'none' ? GONE : only ? c.a : v === 'b' ? c.b : c.a, mix: !only && v === 'both' ? c.b : null, body: m.child.look, awake: false })
+}
+const saysOf = (m, q) => { const v = from(q.answer); return v === 'none' ? (q.clash ? 'neither' : 'its own') : v === 'both' ? 'both' : v === 'new' ? 'in new words' : m[v].name }
+function stage(cx, Q) {
+  const m = cx.data.mix, c = colours(cx), at = cx.state.at, x = (i) => (Q.length < 2 ? 60 : 38 + (44 * i) / (Q.length - 1))
+  const knot = (q, i, small) => html`<button type="button" class=${small ? 'mx-kn' : 'mx-vnd'} aria-current=${i === at ? 'step' : null} aria-label=${`${q.name}: ${saysOf(m, q)}`} onclick=${() => go(cx, i)} style=${small ? null : `left:${x(i)}%`}>${dot(from(q.answer), c, i === at ? (small ? 24 : 30) : q.clash ? (small ? 12 : 16) : small ? 16 : 20, i === at)}${small ? '' : html`<span class=${`mx-vlb${i % 2 ? ' dn' : ''}`}>${q.name}</span>`}</button>`
+  if (isPhone()) return html`<section class="mx-stg" aria-label="The two, and who comes out"><div class="mx-grd" aria-hidden="true"></div><div class="mx-pr">${parent(cx, 0)}${parent(cx, 1)}</div><svg aria-hidden="true" viewBox="0 0 100 40" preserveAspectRatio="none"><path d="M24 0C24 24 50 14 50 40" stroke=${c.a}></path>${m.b ? html`<path d="M76 0C76 24 50 14 50 40" stroke=${c.b}></path>` : ''}</svg><div class="mx-ch">${child(cx, 76)}</div><div class="mx-ks">${Q.map((q, i) => knot(q, i, true))}</div></section>`
+  return html`<section class="mx-stg" aria-label="The two, and who comes out"><div class="mx-grd" aria-hidden="true"></div><svg aria-hidden="true" viewBox="0 0 100 260" preserveAspectRatio="none"><path d="M22 62C29 62 27 130 34 130" stroke=${c.a}></path>${m.b ? html`<path d="M22 198C29 198 27 130 34 130" stroke=${c.b}></path>` : ''}<path d="M34 130H92" class="ln"></path></svg>${parent(cx, 0)}${parent(cx, 1)}${Q.map((q, i) => knot(q, i, false))}<span class="mx-ch">${child(cx, 104)}</span></section>`
+}
+
+function cards(cx, q) {
+  const m = cx.data.mix, c = colours(cx), now = q.answer, quote = (t) => ({ text: t, quote: true })
+  const one = (v, title, gift) => html`<button type="button" class="mx-cd" aria-pressed=${String(now === v)} onclick=${() => answer(cx, q, v)}><span>${dot(v, c, 18)}<b>${title}</b>${now === v ? icon('check', 20, 2.6) : ''}</span><span class="sf">${gift.quote ? `“${gift.text}”` : gift.text}</span>${gift.more ? html`<span class="sm">${gift.more}</span>` : ''}</button>`
+  if (q.clash) return html`<div role="group" aria-label=${q.title} class="mx-cs">${one('a', m.a.name, quote(q.texts.a))}${q.text ? one('new', 'In new words', quote(q.text)) : ''}${one('both', 'It finds out', { text: 'It lives with both, and decides one day' })}${one('b', m.b.name, quote(q.texts.b))}</div>`
+  const g = GENES[q.gene]
+  // who has nothing of it has nothing to choose
+  return html`<div role="group" aria-label=${q.title} class="mx-cs">${q.a.length ? one('a', `Like ${m.a.name}`, giftOf(q.gene, q.a)) : ''}${q.a.length && q.b.length ? one('both', 'Both', { text: g.both }) : ''}${q.b.length ? one('b', `Like ${m.b.name}`, giftOf(q.gene, q.b)) : ''}${q.a.length && q.b.length ? '' : one('none', 'Not this', { text: g.none })}</div>`
+}
+function singles(cx, q) {
+  const m = cx.data.mix, c = colours(cx), on = (s, k) => (typeof q.answer === 'object' ? q.answer[s].includes(k) : q.answer === s || q.answer === 'both')
+  const side = (s) => (q[s].length ? html`<fieldset key=${s}><legend>${dot(s, c, 18)}From ${m[s].name}</legend><div class="scr">${q[s].map((t) => html`<label key=${t.key}><input type="checkbox" ?checked=${on(s, t.key)} ?disabled=${t.gone} onchange=${(e, el) => single(cx, q, s, t.key, el.checked)}><span class="sf">${thingOf(q.gene, t)}</span></label>`)}</div></fieldset>` : '')
+  return html`<div class="bx mx-sg">${side('a')}${side('b')}</div>`
+}
+function question(cx, Q) {
+  const s = cx.state, m = cx.data.mix, q = Q[s.at], one = !q.clash && (s.one ?? typeof q.answer === 'object'), two = q.a.length && q.b.length
+  return html`<div class="mx-qt"><div aria-live="polite"><p class="sm">${s.at + 1} of ${Q.length}</p><h2>${q.title}</h2></div><button type="button" class="btn" aria-label="Question before" ?disabled=${s.at === 0} onclick=${() => go(cx, s.at - 1)}>${icon('back', 19)}</button><button type="button" class="btn" aria-label=${s.at === Q.length - 1 ? 'To the end' : 'Next question'} onclick=${() => go(cx, s.at + 1)}>${icon('next', 19)}</button></div>
+${q.advice?.why ? html`<p class="sm mx-ad">${icon('ask', 18)}<span>The AI says: ${q.advice.why}</span></p>` : ''}
+${one ? singles(cx, q) : cards(cx, q)}
+<div class="tg mx-no">${two || q.clash ? html`<button type="button" class="tx" aria-pressed=${String(from(q.answer) === 'none')} onclick=${() => answer(cx, q, 'none')}>${from(q.answer) === 'none' ? icon('check', 18) : ''}Neither of them</button>` : ''}${q.clash ? '' : html`<button type="button" class="tx" onclick=${() => cx.set({ one: !one })}>${one ? 'Back to the simple choice' : 'Choose single things'}</button>`}</div>`
+}
+function result(cx, Q) {
+  const m = cx.data.mix, c = colours(cx)
+  return html`<div class="mx-qt"><div><h2>This is what it gets</h2></div><button type="button" class="btn" aria-label="Back to the questions" onclick=${() => go(cx, Q.length - 1)}>${icon('back', 19)}</button></div>
+<div class="mx-rs">${Q.map((q, i) => html`<button type="button" class="rw" style="--c:22px minmax(0,1fr) auto;--mc:22px minmax(0,1fr) auto;--h:46px" onclick=${() => go(cx, i)}>${dot(from(q.answer), c, 18)}<b>${q.name}</b><span class="sm">${cap(saysOf(m, q))}</span></button>`)}</div>`
+}
+/** Who it will be, in two sentences, and from whom. */
+function whoText(m) {
+  const by = Object.fromEntries(m.questions.map((q) => [q.gene, from(q.answer)])), names = { a: m.a.name, b: m.b?.name }, has = (g, s) => m.questions.find((q) => q.gene === g)[s].length > 0
+  const voice = by.voice === 'none' || !m.child.voice.length ? 'It finds its own voice.' : by.voice === 'both' ? 'It talks a bit like both.' : `It talks like ${names[by.voice]}.`
+  const n = m.child.counts, beliefs = !n.beliefs ? 'It starts without beliefs.' : by.beliefs === 'both' && has('beliefs', 'b') && has('beliefs', 'a') ? 'It has the beliefs of both.' : `It believes what ${names[by.beliefs === 'both' ? (has('beliefs', 'a') ? 'a' : 'b') : by.beliefs]} believes.`
+  const takes = [n.skills ? count(n.skills, 'skill') : '', n.beliefs ? count(n.beliefs, 'belief') : '', n.dreams ? count(n.dreams, 'dream') : ''].filter(Boolean)
+  return { kind: m.child.nature ? `Mostly ${natureOf(m.child.nature)}.` : 'It finds its own nature.', say: `${voice} ${beliefs}`, takes: `${takes.length ? `It begins with ${list(takes)}. ` : ''}${n.memories ? `It remembers ${count(n.memories, 'thing')} that it did not live itself.` : 'It starts with an empty memory.'}` }
+}
+function outcome(cx) {
+  const m = cx.data.mix, s = cx.state, w = whoText(m), into = m.into.includes(s.into) ? s.into : 'new', busy = s.busy, h = m.help, advised = m.clashes.filter((c) => c.advice)
+  return html`<section class="mot"><h2 class="lab">Who comes out</h2><p class="sf mx-wh" role="status"><b>${w.kind}</b> ${w.say}</p><p class="sm">${w.takes}</p>
+${m.into.length ? html`<div class="mx-mk"><label for="mi">Make</label>${pick({ id: 'mi', label: 'Make', value: into, style: 'flex:1', options: [{ value: 'new', label: 'Someone new' }, ...m.into.map((x) => ({ value: x, label: `Change ${m[x].name}` }))], onchange: (v) => cx.set({ into: v }) })}</div>` : ''}
+${into === 'new' ? html`<a class="btn pri mx-go" href=${cx.href('newborn', { sub: ['mix', s.id] })}>${m.b ? 'Join them' : 'Start it'}</a>` : html`<button type="button" class="btn pri mx-go" ?disabled=${busy} onclick=${() => void join(cx, into)}>${busy ? 'Joining…' : `Join into ${m[into].name}`}</button><p class="sm">Today is saved first, so you can go back.</p>`}
+<div class="tg mx-su"><button type="button" class="tx" onclick=${() => void change(cx, { genes: Object.fromEntries(m.questions.map((q) => [q.gene, null])), clashes: Object.fromEntries(m.clashes.map((c) => [c.id, null])) })}>Suggested answers</button><button type="button" class="tx" onclick=${() => luck(cx)}>Surprise me</button></div>
+${m.b ? html`<div class="mx-hp">${h?.state === 'running' ? html`<p role="status">An AI is reading both of them.</p><button type="button" class="tx" onclick=${() => void quiet(del(`/mix/${s.id}/help`)).then(() => cx.reload())}>Stop</button>` : html`${h?.state === 'done' ? html`<p role="status">${advised.length ? `The AI has something to say about ${count(advised.length, 'point')} where they differ.` : 'The AI read both. It found nothing that you have to decide.'}</p>` : h?.state === 'failed' ? html`<p role="status">It didn’t work: ${h.error}.</p>` : ''}${advised.length && h?.state === 'done' ? html`<button type="button" class="tx" onclick=${() => void change(cx, { advice: true })}>Take its advice</button>` : html`<button type="button" class="tx" onclick=${(e, el) => void help(cx, el)}>Let an AI compare them</button>`}`}</div>` : ''}</section>`
+}
+
+export default {
+  css: true,
+  async load(cx) {
+    const [mix, family, genomes] = await Promise.all([open(cx), quiet(get('/family', cx.signal)), quiet(get('/genomes', cx.signal))])
+    cx.state.at ??= 0
+    const d = { mix, people: family?.people ?? [], genomes: genomes?.genomes ?? [], versions: {} }
+    cx.data = d
+    if (mix) await moments(cx)
+    return d
+  },
+  // another pair, from a link on a page that stays open, or back in the browser
+  turn(cx) { if (cx.sub[0] === cx.state.id) return; clearTimeout(cx.state.t); Object.assign(cx.state, { id: null, at: 0, one: null, into: 'new', busy: false }); void cx.reload() },
+  drawn(cx) { if (cx.data?.mix && !cx.state.w) watch(cx) },
+  leave(cx) { clearTimeout(cx.state.t); clearTimeout(cx.state.w) },
+  view(cx) {
+    const m = cx.data?.mix
+    if (!m) return html`<div class="mainx"><h1 class="vh">Mix two into one</h1>${empty('There is nobody to mix yet', 'A new one comes out of somebody who lives here, whose life is over, or whose genome you brought.', html`<a class="btn pri" href=${cx.href('birth')}>Wake the first one</a>`)}</div>`
+    const Q = questions(m), s = cx.state, title = m.b ? 'Mix two into one' : `Someone new, from ${m.a.name}`, verb = m.into.includes(s.into) ? `Join into ${m[s.into].name}` : m.b ? 'Join them' : 'Start it'
+    // answering one question can take another one away
+    s.at = Math.min(s.at, Q.length)
+    const line = `Everything is answered already. Change what you like, then press “${verb}”.`, more = html`<a class="tx mx-how" href=${cx.href('guide')}>${icon('ask', 18)}Show me how it works</a><a class="btn" href=${cx.href('lab')}>Close</a>`
+    return html`${isPhone() ? band({ title, line, right: more }) : ''}<div class="mx-pg">${isPhone() ? '' : html`<header><div><h1>${title}</h1><p class="sf">${line}</p></div>${more}</header>`}
+${stage(cx, Q)}<div class="mx-cl"><section>${s.at < Q.length ? question(cx, Q) : result(cx, Q)}</section>${outcome(cx)}</div></div>`
+  },
+}

@@ -25,7 +25,7 @@ import { chatRoutes } from './web-chat.ts'
 import { Afar, readTalk, withAfar } from './afar.ts'
 import { jobRoutes, type JobRoutes } from './web-jobs.ts'
 import { projectRoutes, type TeamProjects } from './web-projects.ts'
-import { hasTopics, scanOf } from './scan.ts'
+import { hasTopics, scanOf, USED_AT, goesAt } from './scan.ts'
 import type { Feelings, Felt } from './ties.ts'
 import { peopleOf, talkIn } from './chat-serve.ts'
 import type { BrainWord } from './chat.ts'
@@ -1416,30 +1416,35 @@ function makeSite(o: SiteOptions) {
       steps: cutSteps(all.steps.slice(0, MAX_STEPS)), ...(all.steps.length > MAX_STEPS ? { truncated: true } : {}), before: r.before, timeZone })
   }
 
-  function brainView(q: string, at: number | null, limit: number) {
+  /** `live`: only what is still on its mind, all of it in parts, in order of id: the next part comes after the id `next`. */
+  function brainView(q: string, at: number | null, limit: number, live: { after: number } | null = null) {
     const r = brain((db) => {
       if (!isV3(db)) return null
       const where: string[] = []
       const args: (string | number)[] = []
       if (at !== null) { where.push('created_at <= ?'); args.push(at) }
+      if (live) where.push('archived = 0')
       if (q) {
         const like = '%' + likeEscape(q) + '%'
         const hit = "SELECT id FROM nodes WHERE text LIKE ? ESCAPE '\\'"
         where.push(`(text LIKE ? ESCAPE '\\' OR id IN (SELECT to_node FROM links WHERE from_node IN (${hit})) OR id IN (SELECT from_node FROM links WHERE to_node IN (${hit})))`)
         args.push(like, like, like)
       }
+      const total = live ? (db.prepare(`SELECT count(*) AS n FROM nodes WHERE ${where.join(' AND ')}`).get(...args) as { n: number }).n : 0
+      if (live) { where.push('id > ?'); args.push(live.after) }
       const rows = db.prepare(
-        `SELECT ${NODE_COLS}${hasTopics(db) ? ', topic' : ''} FROM nodes ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY strength DESC, id LIMIT ?`,
+        `SELECT ${NODE_COLS}${hasTopics(db) ? ', topic' : ''}, last_used_at AS lastUsedAt, ${USED_AT} AS base FROM nodes ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY ${live ? 'id' : 'strength DESC, id'} LIMIT ?`,
       ).all(...args, limit + 1) as Row[]
       const truncated: Record<string, true> = {}
       const nc = capped(rows, limit)
       if (nc.cut) truncated.nodes = true
-      const nodes: Row[] = nc.rows.map((n) => ({ ...n, archived: n.archived === 1 && (at === null || n.archivedAt === null || (n.archivedAt as number) <= at) }))
+      const nodes: Row[] = nc.rows.map(({ base, ...n }) => ({ ...n, goesAt: n.archived === 1 ? null : Math.round(goesAt({ base: base as number, strength: n.strength as number })), archived: n.archived === 1 && (at === null || n.archivedAt === null || (n.archivedAt as number) <= at) }))
       const ids = nodes.map((n) => n.id as number)
       let links: Row[] = []
       if (ids.length) {
-        const lw = ['l.from_node IN (' + marks(ids.length) + ')', 'l.to_node IN (' + marks(ids.length) + ')']
-        const la: number[] = [...ids, ...ids]
+        // in parts, a link comes with the memory it goes from; the other end may be in another part
+        const lw = ['l.from_node IN (' + marks(ids.length) + ')', live ? 'l.archived = 0 AND l.to_node IN (SELECT id FROM nodes WHERE archived = 0)' : 'l.to_node IN (' + marks(ids.length) + ')']
+        const la: number[] = live ? [...ids] : [...ids, ...ids]
         if (at !== null) { lw.push('(l.created_at IS NULL OR l.created_at <= ?)'); la.push(at) }
         const lc = capped(db.prepare(
           `SELECT l.from_node AS "from", l.to_node AS "to", l.kind, l.weight, l.archived, l.archived_at AS archivedAt FROM links l WHERE ${lw.join(' AND ')} ORDER BY l.weight DESC LIMIT ?`,
@@ -1451,7 +1456,7 @@ function makeSite(o: SiteOptions) {
         }))
       }
       const range = db.prepare('SELECT min(created_at) AS first, max(created_at) AS last FROM nodes').get() as Row
-      return { range: { first: range.first ?? null, last: range.last ?? null }, nodes, links, truncated }
+      return { range: { first: range.first ?? null, last: range.last ?? null }, nodes, links, truncated, ...(live ? { total, next: nc.cut ? ids.at(-1)! : null } : {}) }
     })
     return r ? { brain: 'ok', ...r } : { brain: 'unavailable' }
   }
@@ -1822,6 +1827,7 @@ function makeSite(o: SiteOptions) {
           url.searchParams.get('q') ?? '',
           at !== null && at !== '' && Number.isFinite(Number(at)) ? Number(at) : null,
           Number.isFinite(lim) && lim > 0 ? Math.min(lim, MAX_GRAPH_NODES) : MAX_GRAPH_NODES,
+          url.searchParams.get('live') === '1' ? { after: Math.max(0, Math.floor(Number(url.searchParams.get('after'))) || 0) } : null,
         ))
       }
       if (path === '/api/brain/topics') return json(res, 200, scanView())
