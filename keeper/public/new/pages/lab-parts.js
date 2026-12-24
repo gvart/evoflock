@@ -1,9 +1,11 @@
 // What the pages of the lab share: the column that leads from one to the other, and the glass they draw on.
 // A page that uses it has `@import url("lab-parts.css");` first in its own css.
 import { href } from '../routes.js'
-import { house } from '../lib/house.js'
+import { Failed, get, post } from '../lib/api.js'
+import { house, living } from '../lib/house.js'
+import { spend } from '../lib/jar.js'
 import { band } from '../lib/parts.js'
-import { icon, isPhone } from '../lib/ui.js'
+import { icon, isPhone, pick, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 
 const PARTS = [
@@ -17,12 +19,65 @@ const waits = (p) => (p.name === 'train' && house.labWaits ? html`<span class="l
 
 /** A page of the lab: labPage(cx, 'family', content, side). `now` is the entry that is marked: lab, tests, train, experiments
  *  or family. The page's h1 is here; what the content begins with is an h2. `side`: a column of its own at the right, under
- *  the content on a phone. */
-export function labPage(cx, now, content, side = null) {
+ *  the content on a phone. `deep`: one step further in, such as one training; on a phone it has the whole window. */
+export function labPage(cx, now, content, side = null, { deep = false } = {}) {
   const at = PARTS.find((p) => p.name === now), title = html`The lab<span class="vh">: ${at.title}</span>`
+  if (isPhone() && deep) return html`<div class="mainx"><h1 class="vh">${title}</h1>${content}${side ?? ''}</div>`
   if (isPhone()) return html`${band({ title, line: at.line })}<div class="mainx"><nav aria-label="The lab" class="lnm">${PARTS.map((p) => html`<a href=${href(p.name)} aria-current=${p === at ? 'page' : null}>${icon(p.pic, 21)}<span>${p.title}</span>${waits(p)}</a>`)}</nav>${content}${side ?? ''}</div>`
   return html`<div class=${`lpg${side ? ' lsd' : ''}`}><div class="lcl"><h1>${title}</h1><nav aria-label="The lab">${PARTS.map((p) => html`<a class="lnv" href=${href(p.name)} aria-current=${p === at ? 'page' : null}>${icon(p.pic, 21)}<span><b>${p.title}</b><span class="sm">${p.line}</span>${waits(p)}</span></a>`)}</nav><a class="tx lhw" href=${href('guide')}>${icon('ask', 18)}Show me how it works</a></div><div class="lct">${content}</div>${side ? html`<div class="lct lsc">${side}</div>` : ''}</div>`
 }
 
 /** The glass that things are looked at on, with its corners. */
 export const glass = (inside, { height, label } = {}) => html`<div class="lgl" style=${height ? `height:${height}px` : ''} role=${label ? 'group' : null} aria-label=${label ?? null}><i class="lgd" aria-hidden="true"></i><i class="lcr" aria-hidden="true"></i><i class="lcr b" aria-hidden="true"></i>${inside}</div>`
+
+/** What the content of a page begins with: a word over it, or the way back ({to, name}), the title, one line, and buttons. */
+export const head = ({ over, back, title, line, right = '' }) => html`<header class="lhd"><div>${back ? html`<a class="tx lbk" href=${back.to}>${icon('back', 18)}${back.name}</a>` : html`<p class="lkk">${over}</p>`}<h2>${title}</h2>${line ? html`<p class="lss">${line}</p>` : ''}</div>${right ? html`<div class="tg">${right}</div>` : ''}</header>`
+/** Something that goes on or waits, with a button beside it. */
+export const note = (text, right = '', bad = false) => html`<div class=${`lnn${bad ? ' bad' : ''}`} role="status">${bad ? icon('warn', 18) : ''}<p>${text}</p>${right}</div>`
+/** Small tasks as lamps: lit is right, crossed is wrong, dark is still open. Pressed, its answer is shown by the page. */
+export const lamps = ({ tasks, at, onpick, label = 'The tasks' }) => html`<div class="llm" role="group" aria-label=${label}>${tasks.map((t, i) => html`<button type="button" class=${t.right === null ? '' : t.right ? 'y' : 'n'} aria-pressed=${String(i === at)} aria-label=${`Task ${i + 1}, ${t.right === null ? 'still open' : t.right ? 'right' : 'wrong'}`} onclick=${() => onpick(i)}><i>${t.right === null ? '' : icon(t.right ? 'check' : 'close', 16, 2.6)}</i></button>`)}</div>`
+/** Chips of which some are chosen. items: [{value, name, pic}] */
+export const chips = ({ items, on, onpick, label }) => html`<div class="lch" role="group" aria-label=${label}>${items.map((x) => html`<button type="button" key=${x.value} aria-pressed=${String(on(x.value))} onclick=${() => onpick(x.value)}>${x.pic ?? ''}<span class="el">${x.name}</span></button>`)}</div>`
+
+// ---- which model thinks for the lab
+/** The models that can be asked: each with a key of its own, or on this computer. A Claude plan is not one of them. */
+export const brains = async (signal) => (await get('/models', signal)).models.filter((m) => m.provider !== 'claude')
+let brain = null
+try { brain = localStorage.getItem('labModel') } catch { /* private window */ }
+/** The one that is used: the last that was chosen, or the first that has answered once. */
+export const brainOf = (list) => (list.find((m) => m.id === brain) ?? list.find((m) => m.test?.answered) ?? list[0])?.id ?? null
+export const brainPick = (list, redraw, label = 'Which model thinks') => (list.length < 2 ? '' : html`<div class="lbr"><span class="lab" aria-hidden="true">${label}</span>${pick({ value: brainOf(list), options: list.map((m) => ({ value: m.id, label: m.name })), label, onchange: (v) => { brain = v; try { localStorage.setItem('labModel', v) } catch { /* private window */ } redraw() } })}</div>`)
+/** Said in place of a start when no model can be asked. */
+export const noBrain = () => note('The lab needs a model with a key of its own, or one on this computer. A Claude plan can’t be used here.', html`<a class="btn" href=${href('models')}>Add a model</a>`, true)
+
+const going = new WeakSet()
+/** Asks what it would cost, shows the jar when it is much, and starts it. Gives the server's answer, or null when it was not started.
+ *  `most`: what it may take at most, when the person chose that. */
+export async function begin(from, path, body, go = 'Start', most = null) {
+  if (going.has(from)) return null
+  going.add(from)
+  try {
+    const { estimate: e } = await post(path, body)
+    if (e.short === 'model') throw new Failed('The money of this model is used up for now. Give it more under Settings, Models, or take another one.', 409)
+    // what is counted is shown only where there is something to count
+    if (!e.free && !await spend(from, { about: most ?? e.about, upTo: most !== null, go, jar: { limit: e.lab.limit, left: e.lab.left } })) return null
+    return await post(path, { ...body, start: true })
+  } catch (err) { if (err.status !== 401) say(err.message, { bad: true }); return null } finally { going.delete(from) }
+}
+/** Those on this computer: the lab can't reach another one. */
+export const here = () => living().filter((c) => !c.host)
+
+// ---- a page with more than one view (cx.sub), and with something in it that goes on
+/** What `turn` of such a page is: it begins anew, as the next view needs other answers. */
+export const turned = (cx) => { cx.data = null; cx.error = null; cx.state = {}; cx.el.scrollTop = 0; void cx.reload() }
+export const coming = () => html`<div class="wt" role="status"><span class="vh">Loading</span><div class="sk" style="height:34px;width:min(320px,70%)"></div><div class="sk" style="height:220px"></div></div>`
+/** Asks at every turn of the page while something goes on, else only now and then. live(data): whether something does. */
+export async function paced(cx, load, live) {
+  const k = cx.state.pace
+  if (k && cx.data && !k.live && Date.now() < k.until) return cx.data
+  const d = await load()
+  cx.state.pace = { live: live(d), until: Date.now() + 12_000 }
+  return d
+}
+/** Asks now, after something was done. */
+export const anew = (cx) => { cx.state.pace = null; return cx.reload() }
