@@ -47,6 +47,7 @@ import { askText, type Ask } from './asks.ts'
 import { connectionPages } from './web-connections.ts'
 import { experimentPages } from './web-experiments.ts'
 import { rolePages, type House } from './web-roles.ts'
+import { trialPages } from './web-trials.ts'
 import { howIs } from './role-serve.ts'
 import { habitsFrom, projectsFrom, type Habit, type GoalRow } from './origins.ts'
 import { readLives, review, summary, withoutBrain, type LifeEntry, type Life } from './lives.ts'
@@ -1030,6 +1031,9 @@ function makeSite(o: SiteOptions) {
   async function genomeFile(res: ServerResponse, c: Command | GenomeCommand) {
     const r = await ask(c)
     if (c.do === 'genes-give') try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: c.do, ok: r.ok, ...(c.with ? { with: c.with } : {}), ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
+    return sendGenome(res, r)
+  }
+  function sendGenome(res: ServerResponse, r: Result) {
     if (!r.ok || !r.genome) return refusal(res, r)
     const name = r.genome.name.replace(/[/\\:*?"<>|\p{Cc}\p{Cf}]/gu, ' ').trim() || 'creature'
     const data = Buffer.from(JSON.stringify(r.genome, null, 1))
@@ -1166,6 +1170,9 @@ function makeSite(o: SiteOptions) {
   const roleRoute = o.house ? rolePages({ ask, json, readBody, house: o.house.roles, log: (payload, creature) => {
     try { if (creature === undefined) o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }); else o.noteTo?.(creature, payload) } catch { /* it ran */ }
   } }) : undefined
+  const trialRoute = trialPages({ ask, json, readBody, file: sendGenome, log: (payload, creature) => {
+    try { if (creature !== undefined && o.noteTo) o.noteTo(creature, payload); else o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ }
+  } })
   const connectionRoute = connectionPages({ ask, json, readBody, withName, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
   const experimentRoute = experimentPages({ ask, json, readBody, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
   // ending a life: its name typed back, a same-origin request, and at most END_MAX tries in END_WINDOW
@@ -1586,6 +1593,7 @@ function makeSite(o: SiteOptions) {
     if (c.do.startsWith('genome-') || c.do.startsWith('genes-')) return json(res, 400, { ok: false, error: 'genes have routes of their own' })
     if (c.do.startsWith('connection-')) return json(res, 400, { ok: false, error: 'connections have routes of their own' })
     if (c.do.startsWith('mix-') || c.do === 'family-get' || c.do === 'costs-get' || c.do === 'lab-set') return json(res, 400, { ok: false, error: 'mixing, the family and the costs have routes of their own' })
+    if (c.do.startsWith('trial-')) return json(res, 400, { ok: false, error: 'the lab has routes of its own' })
     if (c.do.startsWith('project-')) return json(res, 400, { ok: false, error: 'projects of a team have routes of their own' })
     if (/^(role|group|ask)-/.test(c.do)) return json(res, 400, { ok: false, error: 'roles and what waits for a yes have routes of their own' })
     if (/^(experiment|village)-/.test(c.do)) return json(res, 400, { ok: false, error: 'experiments have routes of their own' })
@@ -1701,6 +1709,7 @@ function makeSite(o: SiteOptions) {
     if (o.work && await o.work.route(req, res, path)) return
     if (ownModels && await connectionRoute(req, res, path)) return
     if (ownModels && await houseRoute(req, res, path)) return
+    if (ownModels && await trialRoute(req, res, path, url.searchParams)) return
     if (ownModels && await experimentRoute(req, res, path)) return
     if (ownModels && roleRoute && await roleRoute(req, res, path, url.searchParams)) return
 

@@ -27,7 +27,7 @@ export type VersionCommand =
 /** The commands that open its brain. They come one after the other, and take as long as its size needs. */
 export const OPENS_BRAIN: ReadonlySet<unknown> = new Set(['backup', 'restore', 'version-save', 'version-back', 'memory-forget', 'genes-get', 'genes-give', 'body-take', 'body-keep', 'lock-set', 'lock-keep'])
 /** What takes as long as a brain needs, though the steward does it for more than one creature. */
-export const TAKES_LONG: ReadonlySet<unknown> = new Set([...OPENS_BRAIN, 'mix-start', 'mix-into'])
+export const TAKES_LONG: ReadonlySet<unknown> = new Set([...OPENS_BRAIN, 'mix-start', 'mix-into', 'trial-start', 'trial-keep'])
 const WRITE_MS = 60_000 // a whole brain is written; it is stopped then, so nothing of its own can pause that
 const MAX_NAME = 80, MAX_NOTE = 1000
 
