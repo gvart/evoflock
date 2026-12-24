@@ -1580,8 +1580,8 @@ function makeSite(o: SiteOptions) {
     if (c.do.startsWith('account-')) return json(res, 400, { ok: false, error: 'accounts for all creatures have routes of their own' })
     if (c.do.startsWith('genome-') || c.do.startsWith('genes-')) return json(res, 400, { ok: false, error: 'genes have routes of their own' })
     if (c.do.startsWith('connection-')) return json(res, 400, { ok: false, error: 'connections have routes of their own' })
-    if (/^(role|group|ask)-/.test(c.do)) return json(res, 400, { ok: false, error: 'roles and what waits for a yes have routes of their own' })
     if (c.do.startsWith('mix-') || c.do === 'family-get' || c.do === 'costs-get' || c.do === 'lab-set') return json(res, 400, { ok: false, error: 'mixing, the family and the costs have routes of their own' })
+    if (/^(role|group|ask)-/.test(c.do)) return json(res, 400, { ok: false, error: 'roles and what waits for a yes have routes of their own' })
     if (c.do === 'creature-end') return json(res, 400, { ok: false, error: 'a life is ended through /api/creature/end' })
     const token = cookieOf(req) ?? ''
     const prev = lastSent.get(token)
@@ -1692,8 +1692,8 @@ function makeSite(o: SiteOptions) {
     if (o.boards && await o.boards.route(req, res, path, url.searchParams)) return
     if (o.chat && await o.chat.route(req, res, path, url.searchParams)) return
     if (ownModels && await connectionRoute(req, res, path)) return
-    if (ownModels && roleRoute && await roleRoute(req, res, path, url.searchParams)) return
     if (ownModels && await houseRoute(req, res, path)) return
+    if (ownModels && roleRoute && await roleRoute(req, res, path, url.searchParams)) return
 
     if (method === 'GET') {
       if (path === '/api/setup') return json(res, 200, await setupView())
