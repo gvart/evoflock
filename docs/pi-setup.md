@@ -404,7 +404,7 @@ again, a mix has to be begun anew. No creature is told of its family. The family
 creature, and the short tests of a model. A creature on the Claude plan has `plan` and no dollars, as a plan has no price for
 a single thought.
 
-What the lab does (help with a mix, tests, training, check-ups, breeding, experiments with copies) has a limit for each day of its own, over all models: $5 until you choose
+What the lab does (help with a mix, tests, training, check-ups, breeding, experiments with copies, summaries of a room) has a limit for each day of its own, over all models: $5 until you choose
 another with `PUT /api/lab` and `{"day":7}`; 0 allows nothing that costs money. The limit of the model holds as well, and
 creatures are not held up by the lab's, but for copies that were made for the lab. The relay counts it with every call, as it does the other limits. Before a start, the estimate says
 `about`, `most`, whether it is `big` (5% of the lab's day or more), and whether it `fits`; if not, `short` says whose money is too
