@@ -1,5 +1,6 @@
 // The one chat with creatures of a paired host: an observatory and a host agent on this machine's ports, both real but for
 // the container runtime, and for the creatures there the engine's own chat and brain.
+import { NOBODY } from '../src/about-me.ts'
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -139,7 +140,7 @@ test('a room with one of this machine and one of a paired host: words and files 
   assert.deepEqual([a.creature, a.name, a.text, a.files[0].name, b.creature], [`h1:${fjord}`, 'Fjord', 'with cake', 'cake.bin', alba])
 
   // the one there that is in no room was given nothing, and cannot find out more
-  assert.deepEqual(s.got.map((x) => JSON.parse(x)), [{ events: [], seen: 0, more: false, rooms: [] }])
+  assert.deepEqual(s.got.map((x) => JSON.parse(x)), [{ events: [], seen: 0, more: false, rooms: [], person: NOBODY }])
   await assert.rejects(s.client.say(1, 'x', []), /^Error: no such room$/)
   await assert.rejects(s.client.file(file.id), /^Error: no such file$/)
   await assert.rejects(s.client.face(n, '🍵'), /^Error: no such message$/)
@@ -162,7 +163,7 @@ test('without which life is calling there is no chat, and a new life hears nothi
   w.chat.settle()
   told(1, true) // an old answer that was long on its way
   assert.deepEqual([w.chat.me(id), w.afar.people.name(id)], [{ creature: id, life: 2 }, 'Life 2'])
-  assert.deepEqual(w.chat.next(w.chat.me(id)!, 0, 0), { events: [], seen: 0, more: false, rooms: [] })
+  assert.deepEqual(w.chat.next(w.chat.me(id)!, 0, 0), { events: [], seen: 0, more: false, rooms: [], person: NOBODY })
   assert.deepEqual(w.chat.rooms().find((x) => x.id === r)!.members, [])
   told(2, true)
   assert.equal(w.chat.me(id), null)

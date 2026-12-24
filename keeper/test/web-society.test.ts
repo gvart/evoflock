@@ -240,3 +240,16 @@ test('boards: a copy made for a test or an experiment is on none', async () => {
     assert.deepEqual((await get('/api/now')).body.society.creatures.map((c: any) => c.copy), [undefined, true])
   } finally { await w.close() }
 })
+
+test('what you say of yourself, and a page can keep still outside your hours', async () => {
+  const { w, call, get } = await world()
+  try {
+    assert.deepEqual((await get('/api/chat/me')).body, { ok: true, me: { name: null, about: null, hours: null }, quiet: false })
+    const t = new Date(w.now.t), at = (h: number) => `${String((t.getUTCHours() + h) % 24).padStart(2, '0')}:00`
+    const off = await call('PUT', '/api/chat/me', { name: 'Kim', hours: { start: at(2), end: at(3), zone: 'UTC' } })
+    assert.deepEqual([off.status, off.body.me.name, off.body.quiet, (await get('/api/unread')).body.quiet], [200, 'Kim', true, true])
+    await call('PUT', '/api/chat/me', { hours: null })
+    assert.deepEqual([(await get('/api/chat/me')).body.me.name, 'quiet' in (await get('/api/unread')).body], ['Kim', false])
+    assert.equal((await call('PUT', '/api/chat/me', { hours: 'late' })).status, 400)
+  } finally { await w.close() }
+})

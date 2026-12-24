@@ -2,7 +2,7 @@ import { boardLine, type BoardNews } from "./board.ts";
 import fs from "node:fs";
 import { ownNote } from "./brain.ts";
 import type { Brain, Goal, Step } from "./brain.ts";
-import { roomsSection } from "./chat.ts";
+import { personLine, roomsSection } from "./chat.ts";
 import type { Body } from "./hardware.ts";
 import { describeBody } from "./hardware.ts";
 import { FIRST_NATURE, VOICE, readVoice, temperament, voiceText, type Nature } from "./genes.ts";
@@ -211,6 +211,8 @@ export function buildPrompt(i: {
   const last = i.fresh ? undefined : brain.lastWakes(3, "wake").filter((w) => w.id !== i.wakeId).slice(0, 2).find((w) => w.status !== "running" && w.note);
   if (last?.note) head.push(`Your last note to yourself:\n${last.note}`);
   // messages come before the sections that can grow
+  const person = i.rooms ? personLine(brain) : null;
+  if (person) head.push(person);
   const unread = brain.unread();
   if (unread.length > 0) head.push(`Unread messages from your person:\n${unread.map((u) => `- ${u.line}`).join("\n")}`);
   const rooms = i.rooms ? roomsSection(brain) : null;

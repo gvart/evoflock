@@ -47,7 +47,7 @@ test('what changed between two versions, and the wake it was in', async ({ page 
   await expect(page.getByText('A command made it, so there is nothing earlier to compare it with.')).toBeVisible()
 })
 
-test('a web page is shown as text and never run; sound, picture and the rest', async ({ page }) => {
+test('a web page is shown as text and not run by itself; sound, picture and the rest', async ({ page }) => {
   const wrong = await enter(page, s.house.base, `${birds}/page.html`)
   await expect(page.locator('.fln').nth(3)).toContainText('<script>')
   await expect(page).not.toHaveTitle('ran')
@@ -56,6 +56,14 @@ test('a web page is shown as text and never run; sound, picture and the rest', a
   await go(page, `${birds}/song.wav`)
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible()
   await expect(page.getByText(/of 0:00/)).toBeVisible()
+  // its shape is that of the tone, which grows louder, and one can jump within it
+  await expect(page.locator('.fsh i')).toHaveCount(90)
+  const [first, mid, end] = await page.locator('.fsh i').evaluateAll((l) => [l[2]!, l[45]!, l[88]!].map((i) => i.getBoundingClientRect().height))
+  expect(first).toBeLessThan(mid!); expect(mid).toBeLessThan(end!)
+  await page.getByRole('slider', { name: 'Where it is' }).press('End')
+  await expect(page.locator('.fsh i.on')).toHaveCount(90)
+  await page.getByRole('slider', { name: 'Where it is' }).press('Home')
+  await expect(page.locator('.fsh i.on')).toHaveCount(0)
   await go(page, `${birds}/data.bin`)
   await expect(page.getByText('This kind of file can’t be shown here. You can download it.')).toBeVisible()
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Download' }).click()])
@@ -65,6 +73,37 @@ test('a web page is shown as text and never run; sound, picture and the rest', a
   await go(page, '#/c/1/files/home%2Fnowhere')
   await expect(page.getByRole('heading', { name: 'This project isn’t there any more' })).toBeVisible()
   expect(wrong).toEqual([])
+})
+
+test('a web page as it looks runs only after a press, closed in, and ends when it is left', async ({ page }) => {
+  await enter(page, s.house.base, `${birds}/page.html`)
+  await expect(page.locator('.fln').first()).toBeVisible()
+  await expect(page.locator('.flv')).toHaveCount(0)
+  const looks = page.getByRole('button', { name: 'As it looks' }), frame = page.locator('.flv iframe')
+  await looks.click()
+  await expect(page.frameLocator('.flv iframe').locator('body')).toContainText('Two eyes')
+  await expect(frame).toHaveAttribute('sandbox', 'allow-scripts')
+  await expect(page).not.toHaveTitle('ran')
+  await fits(page)
+  await page.getByRole('button', { name: 'Stop' }).click()
+  await expect(frame).toHaveCount(0)
+  await expect(page.locator('.fln').first()).toBeVisible()
+  await looks.click()
+  await expect(frame).toHaveCount(1)
+  await go(page, `${birds}/count.py`)
+  await expect(frame).toHaveCount(0)
+  await go(page, `${birds}/page.html`)
+  await expect(page.locator('.fln').first()).toBeVisible()
+  await expect(frame).toHaveCount(0)
+})
+
+test('a browser that can’t close a web page in says so and doesn’t run it', async ({ browser }) => {
+  const page = await browser.newPage({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36' })
+  await enter(page, s.house.base, `${birds}/page.html`)
+  await page.getByRole('button', { name: 'As it looks' }).click()
+  await expect(page.getByText('This browser can’t close such a page in')).toBeVisible()
+  await expect(page.locator('.flv')).toHaveCount(0)
+  await page.close()
 })
 
 test('many files: folders open and close, one is found by name, a long one is cut and says so', async ({ page }) => {

@@ -275,6 +275,7 @@ export async function startFakeProvider(kind, script, price) {
     const cutAt = reply.cutAfter === undefined ? -1 : Math.min(reply.cutAfter, events.length - 1);
     for (const [i, e] of events.entries()) {
       if (reply.hangMs && i === answer.events.length) await wait(reply.hangMs);
+      if (reply.hold && i === answer.events.length) await reply.hold;
       if (i === cutAt) return setTimeout(() => res.destroy(), 100); // once the caller has read what came before
       res.write(`${e.event ? `event: ${e.event}\n` : ""}data: ${typeof e.data === "string" ? e.data : JSON.stringify(e.data)}\n\n`);
     }
