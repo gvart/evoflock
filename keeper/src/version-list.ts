@@ -1,5 +1,6 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import type { Body, State } from './evolve.ts'
 import { Invalid } from './settings.ts'
 
 /** The versions of a creature: whole copies of its brain, one file each, in its keeper's folder `backups`. What a person
@@ -7,14 +8,14 @@ import { Invalid } from './settings.ts'
  *  from before there were versions: a night, or what was kept when a backup was put back. */
 
 /** night: made by itself every 24 hours. hand: "Save this moment". backup: before an update of its engine, or by a page
- *  that knows no versions. before: what it was when it went back to an earlier one. */
-export type Why = 'night' | 'hand' | 'backup' | 'before'
-type Entry = { at: number; why: Why; /** the one it grew from */ parent: string | null; name?: string; note?: string; star?: true; /** when it was deleted: for a day that can be undone */ gone?: number }
+ *  that knows no versions. before: what it was when it went back to an earlier one. grew: its body changed. */
+export type Why = 'night' | 'hand' | 'backup' | 'before' | 'grew'
+type Entry = { at: number; why: Why; /** the one it grew from */ parent: string | null; name?: string; note?: string; star?: true; /** when it was deleted: for a day that can be undone */ gone?: number; /** its body, and how far the next change was */ grown?: State }
 export type Memory = { id: number; /** its created_at. An id alone is not enough: after going back, the same number is given again */ made: number }
 /** A memory that is being deleted for good, and what still has it: names of versions, BRAIN and OLD. */
 export type Owed = Memory & { left: string[] }
 export type Index = { /** the version it lives on from */ head: string | null; versions: Record<string, Entry>; forgotten: Owed[] }
-export type Version = { id: string; at: number; why: Why; parent: string | null; name: string | null; note: string | null; star: boolean
+export type Version = { id: string; at: number; why: Why; parent: string | null; name: string | null; note: string | null; star: boolean; /** null: from before it had one */ body: Body | null
   /** what takes it away: so many newer nights, or a time; null when it stays for good */
   goes: { nights: number } | { at: number } | null }
 
@@ -27,12 +28,12 @@ const INDEX = 'versions.json'
 export const HALVES = ['half.db', 'clean.db'] as const
 
 const DAY = 86_400_000
-const NIGHTS = 14, BEFORE = 14
+const NIGHTS = 14, BEFORE = 14, GREW = 14
 const BY_YOU_MS = 28 * DAY
 export const UNDO_MS = DAY
 
 /** All that belongs to the versions of one life, and goes where that life goes. */
-export const isVersionFile = (f: string): boolean => f === INDEX || /^(brain|before-restore)-.*\.db$/.test(f)
+export const isVersionFile = (f: string): boolean => f === INDEX || f === 'evolution.json' || /^(brain|before-restore)-.*\.db$/.test(f)
 export const dropHalves = (dir: string): void => { for (const f of HALVES) rmSync(join(dir, f), { force: true }) }
 export const versionFiles = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir).filter((f) => FILE.test(f)).sort() : [])
 /** The backups, as a page that knows no versions lists them: all but those kept when it went back. */
@@ -86,7 +87,7 @@ const newestFirst = (ix: Index, why: Why) => Object.entries(ix.versions).filter(
 export function prune(dir: string, ix: Index, now: number): Index {
   const over = new Set<string>()
   for (const [f, e] of Object.entries(ix.versions)) if (e.gone !== undefined ? now - e.gone >= UNDO_MS : !e.star && (e.why === 'hand' || e.why === 'before') && now - e.at >= BY_YOU_MS) over.add(f)
-  for (const [why, most] of [['night', NIGHTS], ['backup', NIGHTS], ['before', BEFORE]] as const) for (const [f] of newestFirst(ix, why).slice(most)) over.add(f)
+  for (const [why, most] of [['night', NIGHTS], ['backup', NIGHTS], ['before', BEFORE], ['grew', GREW]] as const) for (const [f] of newestFirst(ix, why).slice(most)) over.add(f)
   if (ix.head !== null && ix.versions[ix.head]?.gone === undefined) over.delete(ix.head)
   for (const f of over) rmSync(join(dir, f), { force: true })
   const next = relink(ix, (f) => !over.has(f))
@@ -96,9 +97,9 @@ export function prune(dir: string, ix: Index, now: number): Index {
 /** The versions for a page, newest first. */
 export function listVersions(dir: string): { versions: Version[]; head: string | null; /** how many deleted memories some copy still has */ owed: number } {
   const ix = readIndex(dir)
-  const place = new Map((['night', 'backup'] as const).flatMap((w) => newestFirst(ix, w).map(([f], i) => [f, i] as const)))
+  const place = new Map((['night', 'backup', 'grew'] as const).flatMap((w) => newestFirst(ix, w).map(([f], i) => [f, i] as const)))
   const versions = Object.entries(ix.versions).filter(([, e]) => e.gone === undefined).sort(([f, a], [g, b]) => b.at - a.at || (f < g ? 1 : -1)).map(([id, e]): Version => ({
-    id, at: e.at, why: e.why, parent: e.parent, name: e.name ?? null, note: e.note ?? null, star: e.star === true,
+    id, at: e.at, why: e.why, parent: e.parent, name: e.name ?? null, note: e.note ?? null, star: e.star === true, body: e.grown?.body ?? null,
     goes: e.star ? null : place.has(id) ? { nights: Math.max(1, NIGHTS - place.get(id)!) } : { at: e.at + BY_YOU_MS },
   }))
   return { versions, head: ix.head, owed: ix.forgotten.length }

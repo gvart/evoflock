@@ -209,6 +209,9 @@ void steward.keepPrices()
 
 void steward.backupAll(DAY)
 setInterval(() => void steward.backupAll(), DAY)
+// what each did in a night that is over, and what its body grows into: looked at every half hour
+const growAll = () => { steward.growAll().catch((err) => console.error('bodies:', err)) }
+setInterval(growAll, 30 * 60_000)
 
 // The creature living before the life cycle came is life 1 (Wren, born 21 December 2026 16:37 Berlin), with setup done.
 // A failure here is reported, never fatal: Pause and backups must keep working.
@@ -216,6 +219,7 @@ const lifeEnv = { dataDir, backupDir, creatureHome, keeperData, livesDir: env.li
 try {
   if (adoptExisting(lifeEnv, { bornAt: Date.UTC(2026, 11, 21, 15, 37), name: 'Wren', mode: 'with' })) console.log('adopted the living creature as life 1')
 } catch (err) { console.error('could not adopt the living creature:', err) }
+growAll()
 // a birth cut off by a restart of this helper did not finish
 try { abandonBirth(lifeEnv) } catch (err) { console.error('birth state:', err) }
 steward.abandonBirths()
