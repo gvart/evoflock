@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { addChange } from "./brain.ts";
 import type { Config } from "./config.ts";
 import type { Journal } from "./journal.ts";
+import { SELF_KINDS } from "./lock.ts";
 
 export type DecayResult = { nodesArchived: number[]; linksArchived: number };
 
@@ -14,7 +15,9 @@ export function decay(db: DatabaseSync, now: number, c: Config, wakeId: number, 
   let linksArchived = 0;
   db.exec("BEGIN");
   try {
-    const nodes = db.prepare("SELECT id, strength, created_at, last_used_at, decayed_at FROM nodes WHERE archived = 0").all() as {
+    // who it is does not fade in one that is kept as it is
+    const kept = c.lock ? ` AND kind NOT IN (${SELF_KINDS.map((k) => `'${k}'`).join(", ")})` : "";
+    const nodes = db.prepare(`SELECT id, strength, created_at, last_used_at, decayed_at FROM nodes WHERE archived = 0${kept}`).all() as {
       id: number;
       strength: number;
       created_at: number;

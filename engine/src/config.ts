@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { readLife } from "./lifespan.ts";
+import { readLock, type Lock } from "./lock.ts";
 import { DEFAULT_SCHEDULE, onCallDay, partsFrom } from "./schedule.ts";
 import type { Part } from "./schedule.ts";
 
@@ -40,6 +41,8 @@ export type Config = {
   schedule: Part[];
   /** it wakes when its person writes, and by no clock. `schedule` is then one open day */
   onCall: boolean;
+  /** it is kept as it is: see lock.ts */
+  lock?: Lock | null;
 };
 
 const MIN = 60_000;
@@ -101,6 +104,7 @@ export function loadConfig(dataDir: string, _env: NodeJS.ProcessEnv): Config {
     timeZone: null,
     schedule: DEFAULT_SCHEDULE,
     onCall: false,
+    lock: readLock(dataDir),
   };
   // later layers override earlier ones; each field is validated on its own
   // fiveHourReserve / weeklyReserve are USE thresholds: no wake when total use exceeds them
