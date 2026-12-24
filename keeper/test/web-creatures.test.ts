@@ -54,8 +54,8 @@ test('every creature is listed with a summary of its now', async () => {
     const { creatures } = await r.json() as any
     assert.deepEqual(creatures.map((c: any) => [c.id, c.runtime]), [[1, 'bare'], [2, 'container']])
     const c2 = creatures[1]
-    assert.deepEqual(c2, { id: 2, runtime: 'container', name: 'Fern', lifeId: 1, alive: true, birth: null, mode: 'alone', awake: true, lastWakeAt: T0 - 60_000, lastTitle: 'looking around', mood: null, said: 0, state: 'alive', day: 1, paused: false, onCall: false, longSleep: false, nextWakeAt: null })
-    for (const k of ['name', 'lifeId', 'alive', 'birth', 'mode', 'awake', 'lastWakeAt', 'lastTitle', 'mood', 'paused', 'onCall', 'longSleep', 'nextWakeAt']) assert.ok(k in creatures[0], k)
+    assert.deepEqual(c2, { id: 2, runtime: 'container', name: 'Fern', lifeId: 1, alive: true, birth: null, mode: 'alone', awake: true, lastWakeAt: T0 - 60_000, lastTitle: 'looking around', mood: null, said: 0, state: 'alive', day: 1, paused: false, onCall: false, longSleep: false, nextWakeAt: null, reach: { now: false, why: 'alone', until: null, times: [], onCall: false } })
+    for (const k of ['name', 'lifeId', 'alive', 'birth', 'mode', 'awake', 'lastWakeAt', 'lastTitle', 'mood', 'paused', 'onCall', 'longSleep', 'nextWakeAt', 'reach']) assert.ok(k in creatures[0], k)
   } finally { await close() }
 })
 

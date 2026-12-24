@@ -72,7 +72,7 @@ type Of<K extends Run['kind']> = Extract<Run, { kind: K }>
 /** How many of a test's tasks somebody had right, and when. */
 export type Mark = { right: number; of: number; at: number }
 /** How good somebody is at each thing it was tested in, and how good it was a week ago, or first if nobody tested it then. */
-export type Progress = { creature: number; tests: { test: string; name: string; now: Mark; before: Mark | null; change: Change | null }[] }
+export type Progress = { creature: number; tests: { test: string; name: string; /** what it is about; empty when it was removed */ about: string; now: Mark; before: Mark | null; change: Change | null }[] }
 export type TrialAnswer = { progress?: Progress[]; runs?: { /** planned: when it begins */ when?: number; id: string; kind: Run['kind']; at: number; state: State; why?: string; title: string; spent: number; points?: number; /** training: how many of its tasks are right now, and were before */ right?: number; before?: number; of?: number; goal?: number; /** what it learned waits for a yes or no, for this creature */ waits?: true; /** nothing of it was wanted, since */ thrown?: number; /** the version that has what it learned */ kept?: string; creature?: number; /** training: what it practised */ test?: string; step: Base['step'] }[]; tests?: (Named & { about: string; own: boolean; tasks: number })[]; test?: Test; run?: Run | Training }
 export type TrialCommand = { do: 'trial-list' } | { do: 'trial-progress' } | { do: 'trial-start'; kind: unknown } | { do: 'trial-get'; id: string; child?: number } | { do: 'trial-more'; id: string } | { do: 'trial-try'; id: string } | { do: 'trial-stop'; id: string } | { do: 'trial-drop'; id: string }
   | { do: 'trial-set'; id: string; off?: unknown; when?: unknown } | { do: 'trial-keep'; id: string } | { do: 'trial-throw'; id: string } | { do: 'trial-retest'; id: string } | { do: 'trial-fresh'; id: string } | { do: 'trial-file'; id: string; child: number; name?: unknown }
@@ -773,7 +773,7 @@ export function makeTrials(file: string, o: TrialHost) {
         const last = seen.findLast((x) => x.id === id)!
         // only what was answered and marked by the same models can be compared
         const older = seen.filter((x) => x.id === id && x !== last && x.with === last.with), was = older.findLast((x) => x.at <= now - WEEK) ?? older[0]
-        return { test: id, name: last.name, now: mark(last), before: was ? mark(was) : null, change: was ? compare(was.cell.scores, last.cell.scores) : null }
+        return { test: id, name: last.name, about: [...TESTS, ...own()].find((x) => x.id === id)?.about ?? '', now: mark(last), before: was ? mark(was) : null, change: was ? compare(was.cell.scores, last.cell.scores) : null }
       }) }]
     })
   }

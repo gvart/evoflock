@@ -693,6 +693,10 @@ pause took. `/api/now` has `pause.until` and `onCall`. The record is `pause.json
 **One day for many**: in `/api/many`, the step `{"creature":2,"do":"day","schedule":[…],"onCall":null}`. `null` leaves that as it
 is; its limits stay in any case, and `undo` gives each its own day back. `pause` takes `until` there too.
 
+**When it can be reached**: `reach` of each creature in `GET /api/creatures`. `now` says whether a word from you wakes it now, and `why` it doesn't: `sleep`, `pause`, `stopped` (its program does not run) or
+`alone` (it lives on its own and reads when it likes). `until` is when that changes, `null` if nobody knows or it doesn't. `times` are the coming 24 hours as its day is planned, also when it is on pause. All are
+moments, so show them on your own clock, wherever its day is. `reach` is `null` when its hours can't be read. When its limit is used up it can't be woken either; that is not in here.
+
 An engine from before this is asked for nothing it does not know: being on call and more than 8 parts are refused until it is
 updated, and it gets its first task as a message.
 
@@ -945,6 +949,7 @@ You say what should be done, one creature does it, and you get the result back: 
 |---|---|
 | `GET /api/jobs` | all jobs, what waits for you in them (`waiting`), and how many have something you have not seen (`fresh`). Each has a `group`: `needs`, `working`, `done` or `repeating` |
 | `POST /api/jobs/fit` `{text}` | who it fits best, and why. It changes nothing |
+| `GET /api/skills?q=who is best at contracts` | everyone who has something to do with these words, the best first (`found`), see below |
 | `POST /api/jobs` `{text, who, files, when, repeat, zone}` | give a job. `who` is a creature's number or `"fit"`. `files` are ids from `POST /api/chat/files`. `when` is `"now"`, `"tonight"` (20:00) or a time in milliseconds; or instead `repeat`: `{days: ["mon", "sat"], time: "07:30", zone}`. `zone` is a time zone such as `Europe/Berlin`; without it that of the observatory's machine counts |
 | `GET /api/jobs/<id>`, `GET /api/jobs/<id>/how` | the job with each time it was done and all that was said; how it was done, in plain steps (`?run=<id>` for an earlier time) |
 | `PATCH /api/jobs/<id>` | other words, files, days or time, or somebody else (`who`) |
@@ -955,7 +960,11 @@ You say what should be done, one creature does it, and you get the result back: 
 | `DELETE /api/jobs/<id>` | out of the list, with its results and files. One that is open or repeats has to be taken back or stopped first |
 
 - **A job wakes the creature**, as a message does, also in its free time. In its hours for sleep, on pause, or when its limit is used up, it waits. On call it goes on waking until it has handed the job in or asked you something. If nothing came of a job for a day, no clock wakes it for that any more, and the job is in `waiting` as `still`.
-- **Who fits best** is worked out from jobs like it that you were happy with, from what each one knows and can do, and from who is free. No AI is asked, so it costs nothing. The reason is given in one sentence.
+- **Who fits best** is worked out from jobs like it that you were happy with, from tests (the last result in each), from what each one knows and can do, and from who is free. No AI is asked, so it costs nothing. The reason is given in one sentence.
+- **Who is good at something** (`/api/skills`) goes by the same rule, but being busy or on pause makes nobody less able: it decides only between equals. Each one in `found` has `why`, the strongest
+  first, with the `kind` `did` (a job like it that you were happy with), `tested` (a test about it, with how many were right) or `knows` (the sentence on its mind that comes closest), and `job`: whether it can be given a job.
+  It looks for words, not for meaning: "contracts" also finds "contract", but not "agreements", and a sentence that says it can't do it is found too, so read the sentence. `looked` is how many were looked at.
+  Of those on paired computers only what they know is seen; the ones whose computer is away, or has an older version, are in `unread`. Copies are left out. 400 when no word is left to look for.
 - **A result** can have a title, a line about it, a text, a list of things (such as three presents with their prices) and up to 20 files of 100 MB each. The files are at `GET /api/chat/files/<id>`.
 - **How it did it** has two parts: `said`, the steps in its own words, and `seen`, what the observatory's record shows for the time it was at the job, with the wakes to open for every step. `seen` also holds what else it did in that time.
 - **What it cost** (`cost`, in dollars) is on each time it was done, and on the job for all its times that are kept. The relay counts it, with everything else the creature did meanwhile, and it is looked at every minute, so `null` means not known yet. `counted: false` means that some of it was done on your Claude plan or by a free model, which have no price: that part is not in `usd`. No job is stopped for its cost.

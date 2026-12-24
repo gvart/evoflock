@@ -275,7 +275,7 @@ test('how good each is, and was a week ago: by tests and by what it kept, not by
   assert.deepEqual(await of(), [{ creature: 1, tests: [] }, { creature: w.other, tests: [] }])
   const test1 = () => w.did(w.start('test', { who: [{ creature: 1 }], tests: [w.colors] }))
   await test1()
-  assert.deepEqual(await mine(), [{ test: w.colors, name: 'Says blue', now: { right: 0, of: 10, at: T }, before: null, change: null }])
+  assert.deepEqual(await mine(), [{ test: w.colors, name: 'Says blue', about: 'It asks for a color.', now: { right: 0, of: 10, at: T }, before: null, change: null }])
   w.l.now.t = T + 8 * DAY
   const r = await w.did(w.start('train', { who: { creature: 1 }, test: w.colors, rounds: 1 }))
   // it practised, and nobody has said yet that it gets the habit

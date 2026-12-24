@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { boardFrom } from '../../engine/src/board.ts'
 import { agentTls, forgetAgent, pairAgent, readAgent, startBoardProxy } from '../src/agent.ts'
 import { Board } from '../src/board.ts'
@@ -54,8 +55,9 @@ test('two hosts pair with one observatory; their creatures are listed and reache
     k = dir
     hosts = new Hosts(dir, Date.now, { boardPort: 0 })
     fed = new Federation(hosts, Date.now)
-    return { boardDb: join(dir, 'board', 'board.db'), federation: { hosts, fed } }
+    return { keeperData: dir, boardDb: join(dir, 'board', 'board.db'), federation: { hosts, fed } }
   } })
+  writeFileSync(join(k, 'lives.json'), JSON.stringify([{ lifeId: 1, name: null, bornAt: 1, lifespanDays: null, diesAt: null, diedAt: null, mode: 'with', archivePath: null, lastWords: null }]))
   const board = new Board(join(k, 'board', 'board.db'), Date.now)
   const fedBoard = await startBoardServer({ board, port: 0, host: '127.0.0.1', creatureOf: () => null, nameOf: () => null, tls: boardServerCert(join(k, 'tls')), who: (req) => remoteAuthor(k, hosts, req) })
   ;(hosts as any).o.boardPort = fedBoard.port
@@ -113,6 +115,17 @@ test('two hosts pair with one observatory; their creatures are listed and reache
     const many = await call('POST', '/api/many', { steps: [{ creature: 1, do: 'pause' }, { creature: `h1:${e.id}`, do: 'pause' }, { creature: 'h9:1', do: 'pause' }] })
     assert.deepEqual(many.body.results, [{ creature: 1, ok: true }, { creature: `h1:${e.id}`, ok: true }, { creature: 'h9:1', ok: false, error: 'no such host' }])
     assert.deepEqual(many.body.undo, [{ creature: 1, do: 'resume' }, { creature: `h1:${e.id}`, do: 'resume' }])
+
+    // who is good at something, there too; and until when a word reaches it, as its host says
+    const mind = new DatabaseSync(join(c2.data, 'brain.db'))
+    mind.exec("INSERT INTO nodes (kind, text, created_at, strength) VALUES ('skill', 'I read contracts closely', 1, 0.9)")
+    mind.close()
+    const good = await call('GET', '/api/skills?q=contract')
+    assert.equal(good.status, 200, JSON.stringify(good.body))
+    assert.deepEqual([good.body.found, good.body.unread.length], [[{ id: `h1:${e.id}`, name: 'Fjörd', why: [{ kind: 'knows', text: 'On its mind: “I read contracts closely”.' }], job: false }], 0], JSON.stringify(good.body))
+    await fed.poll()
+    const { reach } = (await call('GET', '/api/creatures')).body.creatures.find((c: any) => c.id === `h1:${e.id}`)
+    assert.deepEqual([reach.now, reach.why, reach.times.length], [true, null, 1])
 
     // proxy now
     const now = await call('GET', `/api/c/h1:${e.id}/now`)
