@@ -12,7 +12,7 @@ export type Why = 'night' | 'hand' | 'backup' | 'before'
 type Entry = { at: number; why: Why; /** the one it grew from */ parent: string | null; name?: string; note?: string; star?: true; /** when it was deleted: for a day that can be undone */ gone?: number }
 export type Memory = { id: number; /** its created_at. An id alone is not enough: after going back, the same number is given again */ made: number }
 /** A memory that is being deleted for good, and what still has it: names of versions, BRAIN and OLD. */
-export type Owed = Memory & { left: string[] }
+export type Owed = Memory & { left: string[]; /** by these its wordings are found in what was made from its genes */ marks?: string[] }
 export type Index = { /** the version it lives on from */ head: string | null; versions: Record<string, Entry>; forgotten: Owed[] }
 export type Version = { id: string; at: number; why: Why; parent: string | null; name: string | null; note: string | null; star: boolean
   /** what takes it away: so many newer nights, or a time; null when it stays for good */
