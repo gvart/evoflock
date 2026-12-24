@@ -61,11 +61,12 @@ for (const [width, theme] of [[1440, 'dark'], [390, 'light']] as const) test(`${
   expect([1, 2, 3].map((id) => existsSync(join(old.dataOf(id), 'control', 'pause')))).toEqual([true, true, true])
 
   const young = await house(0)
+  // without the film: on a slow computer it is over just when "Skip" is pressed
+  await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto(`${young.base}/`)
   await signIn(page)
-  const skip = page.getByRole('button', { name: 'Skip' })
-  if (await skip.isVisible()) await skip.click()
   await page.getByRole('link', { name: 'I have a backup' }).click()
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
   await heading(page, 'Start from a backup')
   await looks(page, 'choose')
   await page.locator('input[type=file]').setInputFiles(file)

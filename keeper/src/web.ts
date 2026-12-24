@@ -56,6 +56,8 @@ import { rolePages, type House } from './web-roles.ts'
 import { trialPages } from './web-trials.ts'
 import { Telegram, type HouseCall } from './telegram.ts'
 import { telegramRoutes } from './web-telegram.ts'
+import { Starts } from './starts.ts'
+import { startRoutes, type StartRoutes } from './web-starts.ts'
 import { answerNeed, ofAsk, ofJob, ofTrial, ofWork, type Answering } from './web-needs.ts'
 import { howIs } from './role-serve.ts'
 import type { Day } from './project-hours.ts'
@@ -104,6 +106,8 @@ export type WebOptions = {
   reach?(base: string): string
   /** For tests: another address in the place of Telegram's, and how often it looks for something to tell. */
   telegram?: { api?: string; every?: number }
+  /** The folder whose new and changed files can start a job (WATCH_DIR); for tests also how often it is looked at. */
+  outside?: { watch?: string; every?: number; askEvery?: number }
   /** The zone habits count days in; the Pi's system zone by default. */
   timeZone?: string
   /** KEEPER_DATA: setup.json, lives.json, birth.json and a password set in setup. Without it, setup counts as done and nobody's life is known. */
@@ -143,6 +147,8 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
   work?: TeamProjects
   /** what single creatures do alone for the owner */
   jobs?: JobRoutes
+  /** what gives jobs by itself */
+  starts?: StartRoutes
   /** the owner's own bot */
   phone?: ReturnType<typeof telegramRoutes>
   /** what needs the person, over every creature, and doing something with many of them at once */
@@ -1816,6 +1822,8 @@ function makeSite(o: SiteOptions) {
       } catch { return json(res, 404, { error: 'not found' }) }
     }
 
+    // another program, which has a key of its own
+    if (o.starts && await o.starts.outside(req, res, path)) return
     if (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE') {
       const origin = req.headers.origin
       if (origin !== undefined) {
@@ -1837,6 +1845,7 @@ function makeSite(o: SiteOptions) {
     if (o.chat && await o.chat.route(req, res, path, url.searchParams)) return
     if (o.work && await o.work.route(req, res, path)) return
     if (o.jobs && await o.jobs.route(req, res, path, url.searchParams)) return
+    if (o.starts && await o.starts.route(req, res, path)) return
     if (o.phone && await o.phone(req, res, path)) return
     if (ownModels && await connectionRoute(req, res, path, url.searchParams)) return
     if (ownModels && await houseRoute(req, res, path)) return
@@ -2686,7 +2695,8 @@ export function startWeb(o: WebOptions): Promise<Web> {
   }
   const telegram = chat && jobs ? new Telegram({ dir: o.keeperData!, call: house, ...o.telegram, log: (payload) => { try { o.log.append({ at: (o.clock ?? systemNow)(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } }) : undefined
   if (telegram) sessions.set(inside, Infinity)
-  const root = makeSite({ ...rest, nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, bodyAll, boards, house: { needs: needsNow, answers, many, roles: { people, chat: () => chat?.chat() ?? null, boards: (fn) => { if (!o.boardDb) return null; const b = new Board(o.boardDb, o.clock ?? systemNow); try { return fn(b) } finally { b.close() } }, work, how: howOf } }, chat, work, jobs, ...(telegram ? { phone: telegramRoutes({ telegram, json: say, readBody }) } : {}) })
+  const starts = chat && jobs ? new Starts({ db: join(o.keeperData!, 'starts.db'), now: o.clock ?? systemNow, chat: chat.chat, people, jobs, send: (c) => o.send(c), ...o.outside, log: (payload) => { try { o.log.append({ at: (o.clock ?? systemNow)(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } }) : undefined
+  const root = makeSite({ ...rest, nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, bodyAll, boards, house: { needs: needsNow, answers, many, roles: { people, chat: () => chat?.chat() ?? null, boards: (fn) => { if (!o.boardDb) return null; const b = new Board(o.boardDb, o.clock ?? systemNow); try { return fn(b) } finally { b.close() } }, work, how: howOf } }, chat, work, jobs, ...(starts ? { starts: startRoutes({ starts, json: say, readBody }) } : {}), ...(telegram ? { phone: telegramRoutes({ telegram, json: say, readBody }) } : {}) })
 
   /** A creature of another host: the request goes on to that host as the observatory's own, with no cookie or address. */
   async function proxy(req: IncomingMessage, res: ServerResponse, r: RegExpExecArray) {
@@ -2806,13 +2816,14 @@ export function startWeb(o: WebOptions): Promise<Web> {
     server.listen(o.port, o.host ?? '0.0.0.0', () => {
       const addr = server.address()
       telegram?.start()
+      starts?.start()
       resolve({
         server,
         port: typeof addr === 'object' && addr ? addr.port : o.port,
         warm: () => {
           for (const { id } of list()) setImmediate(() => { try { siteOf(id)?.warm() } catch (err) { console.error('web: warm', id, err) } })
         },
-        close: () => (telegram?.close() ?? Promise.resolve()).then(() => new Promise<void>((done) => {
+        close: () => Promise.all([telegram?.close(), starts?.close()]).then(() => new Promise<void>((done) => {
           for (const s of [root, ...sites.values()]) for (const r of s.streams) r.end()
           chat?.close()
           if (fed) fed.fed.told = null

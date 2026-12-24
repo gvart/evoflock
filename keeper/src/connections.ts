@@ -26,6 +26,8 @@ export type ConnectionCommand = { do: 'connection-list' } | { do: 'connection-ki
   | { do: 'connection-test'; id?: string; set?: unknown }
   /** whether this creature asks before it changes something, also where the connection would let it do so alone */
   | { do: 'connection-asks'; creature: number; asks: unknown }
+  /** what is new there, for the owner's own use (starts.ts): it only looks */
+  | { do: 'connection-news'; id: string; repo: unknown }
   /** what was done with it, the newest first */
   | { do: 'connection-uses'; id: string; before?: number }
   | { do: 'connection-kind-add'; set: unknown } | { do: 'connection-kind-change'; id: string; set: unknown } | { do: 'connection-kind-remove'; id: string }
@@ -33,11 +35,14 @@ export type ConnectionCommand = { do: 'connection-list' } | { do: 'connection-ki
 export type Shown = Value | { set: true; end: string | null; kind?: string }
 export type ConnectionView = { id: string; name: string; kind: string; kindName: string; icon: string; fields: Field[]; guide: string; may: May; usable: boolean; values: Record<string, Shown>
   who: number[]; test: { at: number; ok: boolean; say: string } | null; money: Money | null; /** null: the relay does not say */ today: Today | null }
+/** One thing that is new, such as an issue. `n` rises. `belongs`: whoever wrote it is one of the project's own people. */
+export type NewsItem = { n: number; at: number; title: string; text: string; by: string; belongs: boolean; open: boolean; link: string | null }
 export type KindView = Omit<Kind, 'use' | 'test'> & { usable: boolean; own: boolean; /** how the secret of one's own kind is sent, as it is given when it is made */ use?: { how: string; header?: string } | null }
 export type ConnectionAnswer = { connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
   /** `old`: its engine does not know connections yet. `asks`: it asks before it changes something, whatever a connection allows */
   creatures?: { creature: number; asks: boolean; old?: true }[]
   /** `gone`: whoever did it lives no more */ uses?: (Omit<UseView, 'life'> & { gone?: true })[]
+  /** the oldest first */ news?: NewsItem[]
   /** which one a command was about */ about?: { id: string; name: string; kind: string }; test?: { ok: boolean; say: string }; /** by field, what is wrong with it */ wrong?: Record<string, string>; note?: string }
 /** A creature that lives here, its data folder, and where it reaches the relay. */
 export type Home = Place & { data: string; relay: string | null }
@@ -323,6 +328,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         const here = living(), all = (await ofRelay(relay, `?of=${x.id}${c.before === undefined ? '' : `&before=${c.before}`}`)).uses as UseView[]
         return yes({ about: about(x), uses: all.map(({ life, ...u }) => ({ ...u, ...(here.some((p) => p.id === u.creature && p.life === life) ? {} : { gone: true as const }) })) })
       }
+      case 'connection-news': { const x = known(); return yes({ about: about(x), news: await issuesOf(x, c.repo) }) }
       case 'connection-asks': {
         if (typeof c.asks !== 'boolean') throw new Refused(400, 'asks must be true or false')
         const p = living().find((y) => y.id === creature)
@@ -359,6 +365,23 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
     console.error('connections:', (err as Error).message)
     return { ok: false, status: 500, error: err instanceof Sealed ? `${err.message}; nothing was changed` : 'the connections could not be read or saved; the log has the details' }
   }
+}
+
+const MAX_NEWS_TEXT = 20_000
+const str = (v: unknown, max: number) => { const s = typeof v === 'string' ? v : ''; return s.length > max ? `${s.slice(0, max)}…` : s }
+/** The newest issues of a project on GitHub, closed ones too. Pull requests are counted among them there, and are left out. */
+async function issuesOf(x: Connection, repo: unknown): Promise<NewsItem[]> {
+  if (x.kind !== 'github') throw new Refused(409, `nothing can wait for news from ${kindFor(x)?.name ?? 'this'} yet`)
+  if (typeof repo !== 'string' || !/^[\w-][\w.-]{0,99}\/[\w-][\w.-]{0,99}$/.test(repo)) throw new Refused(400, 'the project must be like owner/project')
+  let r: Awaited<ReturnType<typeof callWith>>
+  try { r = await callWith(x, { method: 'GET', path: `/repos/${repo}/issues?state=all&sort=created&direction=desc&per_page=50` }, { ms: TEST_MS, may: 'look' }) } catch (err) { if (err instanceof NotCalled) throw new Refused(502, `${x.name}: ${err.message}`); throw err }
+  if (r.status === 401) throw new Refused(409, `${x.name} does not accept its key any more`)
+  if (r.status === 404 || r.status === 410) throw new Refused(409, `there is no ${repo} with issues, or the key of ${x.name} may not see it`)
+  let v: unknown
+  try { v = JSON.parse(r.body.toString('utf8')) } catch { /* said below */ }
+  if (r.status !== 200 || !Array.isArray(v)) throw new Refused(502, r.status === 403 || r.status === 429 ? `${x.name} answers no more for now: it was asked too often, or the key may not see this` : `${x.name} answered with an error (${r.status})`)
+  return v.filter(isObj).filter((i) => i.pull_request === undefined && Number.isSafeInteger(i.number)).map((i): NewsItem => ({ n: i.number as number, at: Date.parse(String(i.created_at)) || 0, title: str(i.title, 300), text: str(i.body, MAX_NEWS_TEXT), by: str(isObj(i.user) ? i.user.login : '', 100),
+    belongs: ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(String(i.author_association)), open: i.state === 'open', link: typeof i.html_url === 'string' && /^https?:\/\/[\x21-\x7e]{1,500}$/.test(i.html_url) ? i.html_url : null })).reverse()
 }
 
 /** One call that changes nothing, and what it says of the address and the secret. */

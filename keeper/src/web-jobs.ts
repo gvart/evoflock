@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { No, type Chat, type Life, type People } from './chat.ts'
+import { No, type Chat, type FileRef, type Life, type People } from './chat.ts'
 import { bestFit, goodAt, type Candidate, type Fit, type Good, type Tested } from './job-fit.ts'
 import { plainSteps } from './job-how.ts'
-import { Jobs, type JobView, type JobWaiting } from './jobs.ts'
+import { Jobs, type Came, type JobView, type JobWaiting } from './jobs.ts'
 import type { How } from './role-serve.ts'
 import type { Step } from './steps.ts'
 
@@ -137,6 +137,18 @@ export function jobRoutes(c: JobContext) {
     waiting: (): JobWaiting[] => jobs().waiting(),
     /** The owner's words to a question, or to why it can't be done. */
     answer: (job: number, b: Record<string, unknown>) => logged('answer', job, () => jobs().answer(job, b)),
+    /** For something that starts jobs by itself (starts.ts): whom its words can go to, all of them when the app is to choose. Throws what has to be said first. */
+    check(text: string, who: unknown, namesOk: unknown): Life | null {
+      if (who !== FIT) return jobs().check(text, who, namesOk)
+      for (const l of jobs().able()) jobs().check(text, l.creature, namesOk)
+      return null
+    },
+    /** A job that began by itself. Who fits best is judged by the owner's words alone, not by what came from outside. */
+    async begin(v: { text: string; who: number | 'fit'; files: FileRef[] }, came: Came): Promise<JobView> {
+      const f = v.who === FIT ? fit(v.text, await c.tests()) : null
+      return logged('started', null, () => jobs().give({ text: v.text, who: f ? f.id : v.who, ...(v.files.length ? { files: v.files.map((x) => x.id) } : {}) }, f?.why.text ?? null, came)) as JobView
+    },
+    get: (id: number): JobView => jobs().get(id),
     /** The best few for something that more than one works on, the best first. */
     async fits(text: string, many: number): Promise<Fit[]> {
       const out: Fit[] = []
