@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync, truncateSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { checkProject, checkRel, contentType, excludedName, homeAs, isText, MAX_FILE, projectOf } from '../src/home-files.ts'
+import { checkProject, checkRel, contentType, excludedName, homeAs, isText, MAX_FILE, projectOf, type ProjectInfo } from '../src/home-files.ts'
 import { handle, type HelperEnv } from '../src/helper.ts'
 
 function home() {
@@ -58,9 +58,11 @@ test('the tree shows a project without hidden names, secrets or links; info give
   assert.deepEqual(tree.map((e) => `${e.type} ${e.path}`), ['f README.md', 'f one.txt', 'd sub', 'f sub/two.md'])
   assert.equal(homeAs(null, { op: 'tree', home: h, project: 'home/escape' }), null, 'a linked folder is not walked')
   assert.equal(homeAs(null, { op: 'tree', home: h, project: 'home/none' }), null)
-  assert.deepEqual(homeAs(null, { op: 'info', home: h, projects: ['home/poems', 'home/plain', 'home/gone', 'home/escape'] }), [
-    { id: 'home/poems', exists: true, title: 'Night Poems', files: 3 },
-    { id: 'home/plain', exists: true, title: null, files: 1 },
+  const info = homeAs(null, { op: 'info', home: h, projects: ['home/poems', 'home/plain', 'home/gone', 'home/escape'] }) as ProjectInfo[]
+  assert.ok(info[0]!.from! <= info[0]!.to! && info[0]!.to! > 0)
+  assert.deepEqual(info.map(({ from: _f, to: _t, ...x }) => x), [
+    { id: 'home/poems', exists: true, title: 'Night Poems', files: 3, about: 'intro' },
+    { id: 'home/plain', exists: true, title: null, files: 1, about: null },
     { id: 'home/gone', exists: false, title: null, files: 0 },
     { id: 'home/escape', exists: false, title: null, files: 0 },
   ])

@@ -111,6 +111,14 @@ test('six times: how sure it is, and a check with the same on both sides', async
   await assert.rejects(w.start({}, { times: 11 }), /times must be/)
 })
 
+test('a new one is not given the name of somebody who lives here, unless the person gives it', () => {
+  const news = (taken: (string | null)[], ...who: object[]) => readTask({ ...SET, sides: [{ who }, { who }] }, 1, taken).sides.map((s) => s.who.map((w) => ('new' in w ? w.name : '')))
+  assert.deepEqual(news([], { new: 'curious' }), [['Fern'], ['Fern']])
+  assert.deepEqual(news(['fern', null, 'Juniper'], { new: 'curious' }, { new: 'curious' }), [['Iris', 'Kelp'], ['Iris', 'Kelp']])
+  assert.deepEqual(news(['Fern'], { new: 'curious', name: 'Fern' }), [['Fern'], ['Fern']])
+  assert.deepEqual(news(['Fern', 'Iris', 'Juniper', 'Kelp'], { new: 'curious' }), [['Fern'], ['Fern']], 'all are taken')
+})
+
 test('chance: five of six is one time in five, and what is not decided does not count', () => {
   assert.deepEqual([luck(5, 6), luck(1, 6), luck(1, 1), luck(3, 3), luck(3, 6)], [14 / 64, 14 / 64, 1, 0.25, 1])
   const s = readTask(SET, 1), ran = (...l: (0 | 1 | null)[]) => togetherWork(s, l.map((better) => ({ check: false, better, missed: 0 })))
