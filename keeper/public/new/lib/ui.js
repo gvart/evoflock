@@ -173,3 +173,5 @@ export function keepFocus(root, change) {
   const next = list.slice(i + 1).find((x) => document.contains(x)) ?? list.slice(0, i).reverse().find((x) => document.contains(x)) ?? root.querySelector('h1')
   if (next) { if (!next.matches(FOCUS)) next.tabIndex = -1; next.focus({ preventScroll: true }) }
 }
+/** The keys of the app, for a page that lists them: [[key, what it does]] */
+export const keys = [...KEYS, ['?', 'Show these keys']]

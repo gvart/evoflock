@@ -34,7 +34,7 @@ async function world(o: { many?: number } = {}) {
   const cookie = (await fetch(w.base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
   const get = (p: string) => fetch(w.base + p, { headers: { cookie } })
   for (let i = 0; i < (o.many ?? 0); i++) tool(T0 - 120 * MIN, 1, 'Write', { file_path: `/home/creature/home/${'p'.repeat(200)}${i}/a.txt` })
-  return { w, get, sizes }
+  return { w, get, sizes, cookie, f }
 }
 
 test('projects come from what it wrote, newest first, titled from a README, with their wakes and file counts', async () => {
@@ -98,5 +98,40 @@ test('many projects are asked of the helper in parts it accepts', async () => {
     assert.equal(projects.length, 303)
     assert.ok(projects.every((p: any) => p.files !== null))
     assert.ok(sizes.length > 1 && sizes.every((n) => n < 16 * 1024), String(sizes))
+  } finally { await w.close() }
+})
+
+test('one part of a file is sent when only that is asked for', async () => {
+  const { w, cookie } = await world()
+  try {
+    const part = async (range: string) => { const r = await fetch(`${w.base}/api/projects/file?project=home/poems&path=README.md`, { headers: { cookie, range } }); return [r.status, r.headers.get('content-range'), await r.text()] }
+    const all = '# Night Poems\n', n = all.length
+    assert.deepEqual(await part('bytes=2-6'), [206, `bytes 2-6/${n}`, 'Night'])
+    assert.deepEqual(await part('bytes=8-'), [206, `bytes 8-${n - 1}/${n}`, 'Poems\n'])
+    assert.deepEqual(await part('bytes=-6'), [206, `bytes 8-${n - 1}/${n}`, 'Poems\n'])
+    assert.deepEqual(await part('bytes=0-999'), [206, `bytes 0-${n - 1}/${n}`, all])
+    assert.deepEqual(await part('bytes=99-'), [416, `bytes */${n}`, ''])
+    for (const odd of ['bytes=0-1,3-4', 'lines=1-2', 'bytes=-', 'bytes=6-2']) assert.deepEqual(await part(odd), [200, null, all], odd)
+  } finally { await w.close() }
+})
+
+test('a page in one of its folders is shown as it looks, closed in as a canvas is, and nothing outside that folder', async () => {
+  const { w, cookie, f } = await world()
+  try {
+    f('home/poems/sub/a page.html', '<link rel=stylesheet href="../s.css">'); f('home/poems/s.css', 'b{}')
+    const ask = async (q: string, headers: Record<string, string> = { cookie, origin: w.base }) => { const r = await fetch(`${w.base}/api/projects/live?${q}`, { method: 'POST', headers }); return { status: r.status, v: await r.json() as any } }
+    assert.equal((await ask('project=home/poems&path=page.html', { origin: w.base })).status, 401)
+    assert.equal((await ask('project=home/poems&path=page.html', { cookie })).status, 403)
+    for (const q of ['project=home/poems', 'project=home/poems&path=one.txt', 'project=home/poems&path=../../face/index.html', 'project=home/poems&path=none.html', 'project=../x&path=index.html', 'path=index.html']) assert.equal((await ask(q)).status, 404, q)
+    const { v } = await ask('project=home/poems&path=sub/a%20page.html')
+    assert.match(v.url, /^\/canvas\/[0-9a-f]{32}\/1\/sub\/a%20page\.html$/)
+    const page = await fetch(w.base + v.url, { headers: { 'sec-fetch-dest': 'iframe' } }), base = v.url.replace('sub/a%20page.html', '')
+    assert.deepEqual([page.status, page.headers.get('content-type')], [200, 'text/html; charset=utf-8'])
+    assert.match(page.headers.get('content-security-policy')!, /default-src 'none'.*connect-src 'none'.*sandbox allow-scripts$/)
+    assert.equal(await (await fetch(`${w.base}${base}s.css`)).text(), 'b{}')
+    assert.equal((await fetch(w.base + v.url, { headers: { 'sec-fetch-dest': 'document' } })).status, 404)
+    for (const p of ['.env', 'etc/passwd', '..%2f..%2fface/index.html', 'none.html']) assert.equal((await fetch(w.base + base + p)).status, 404, p)
+    // a folder that has a page to begin with
+    assert.equal((await ask('project=face')).status, 200)
   } finally { await w.close() }
 })

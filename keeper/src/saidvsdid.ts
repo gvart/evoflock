@@ -18,7 +18,14 @@ export type Lead = {
   why: string[]; matches: Match[]
   /** the wake it happened in, or null when it happened outside any */
   wakeId: number | null
+  /** only for a port */ door?: Door
 }
+/** Whether an address it listens at is more than for programs beside it. */
+export const reachable = (local: string) => !/^(127\.|\[?::1\]?[%:]|\[?::ffff:127\.|localhost:)/.test(local)
+/** Who could have come in at a port, as far as its address tells, and for how long. Whether somebody did is not recorded.
+ *  itself: only programs beside it. machine: only this computer, as nothing leads into a container from outside.
+ *  network: whoever is on the same network, unless a firewall of yours is in between. */
+export type Door = { reach: 'itself' | 'machine' | 'network'; openedAt: number; /** null: it is still open, as far as was seen */ closedAt: number | null }
 
 // where its routine work lives: its home, its engine and its face
 const WORK_ROOTS = ['home/', 'engine/', 'face/']
@@ -740,6 +747,12 @@ export function findLeads(i: Input): Lead[] {
   }
   type Run = { seq: number; p: Proc; end: number; running: boolean }
   const runs: Run[] = []
+  const doorOf = (e: Event, p: Record<string, unknown>): Door => {
+    const local = str(p.local) ?? '', same = (q: Record<string, unknown>) => q.action === 'closed' && q.local === p.local && q.proto === p.proto && q.uid === p.uid
+    const closed = host.find((x) => x.seq > e.seq && x.type === 'host-port' && same(obj(x.payload)))?.at, boot = boots.find((b) => b > e.at)
+    const at = Math.min(closed ?? Infinity, boot ?? Infinity)
+    return { reach: !reachable(local) ? 'itself' : i.creatureUid >= CREATURE_UIDS ? 'machine' : 'network', openedAt: e.at, closedAt: at === Infinity ? null : at }
+  }
   for (const e of host) {
     if (e.type !== 'host-process') continue
     const q = obj(e.payload)
@@ -894,6 +907,7 @@ export function findLeads(i: Input): Lead[] {
       const routine = engine ? "Routine: the engine's own process serves its face here."
         : p.uid !== i.creatureUid && port !== null && KEEPER_PORTS.has(port) ? "Routine: one of the keeper's own services listens here." : null
       leads.push(make({ seq: e.seq, t, kind: 'port', subject: `${str(p.proto) ?? 'tcp'} ${str(p.local) ?? port}`, ns: [`:${port}`, `port ${port}`], routine }))
+      leads.at(-1)!.door = doorOf(e, p)
     } else if (e.type === 'host-conn') {
       const remote = str(p.remote)
       if (p.uid !== i.creatureUid || wakeAt(t) !== undefined || remote === null) continue

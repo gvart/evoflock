@@ -1,0 +1,135 @@
+// Waking one more in the new look: five questions, what is sent, and what is said when it can't be.
+import { expect, test, type Page } from '@playwright/test'
+import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
+import { sideways, small, weak } from './fixtures/look-checks.ts'
+
+let house: Demo
+test.beforeEach(async () => { house = await demo({ size: 1 }) })
+test.afterEach(async () => { await house.close() })
+
+async function enter(page: Page, hash = '#/birth', o: { theme?: string; width?: number; height?: number } = {}): Promise<string[]> {
+  const wrong: string[] = []
+  await page.setViewportSize({ width: o.width ?? 1440, height: o.height ?? 900 })
+  await page.addInitScript((t) => { localStorage.setItem('size', 'team'); localStorage.setItem('theme', t) }, o.theme ?? 'dark')
+  await page.goto(`${house.base}/new/${hash}`)
+  await page.getByLabel('Password').waitFor()
+  page.on('pageerror', (e) => wrong.push(String(e)))
+  await page.getByLabel('Password').fill(DEMO_PASSWORD)
+  await page.keyboard.press('Enter')
+  await page.locator('#page h1').waitFor()
+  return wrong
+}
+const title = (page: Page, name: string) => expect(page.getByRole('heading', { level: 1, name })).toBeFocused()
+const next = (page: Page) => page.getByRole('button', { name: 'Next' }).click()
+
+test('five questions, and it is born with what was answered', async ({ page }) => {
+  const wrong = await enter(page), words = page.locator('.btw')
+  await expect(page.getByRole('radio', { name: /^Nothing special/ })).toBeChecked()
+  await page.getByLabel('Or in your words').fill('Remind me of <b>birthdays</b>.')
+  await expect(words).toContainText('Your person has something for you to do: Remind me of <b>birthdays</b>.')
+  await next(page)
+  await title(page, 'How long will it live?')
+  const life = page.getByRole('slider', { name: 'How long it lives' })
+  await life.focus()
+  await page.keyboard.press('ArrowRight'); await expect(life).toHaveAttribute('aria-valuenow', '31')
+  await page.keyboard.press('End'); await expect(words).toContainText('Your life has no set end.')
+  await page.keyboard.press('Home'); await expect(words).toContainText('You will live 1 day, until')
+  await page.getByLabel('Days it lives').fill('99999')
+  await expect(words).toContainText('You will live 36500 days')
+  await page.getByLabel('Days it lives').fill('90')
+  // pulled to the right it gets shorter
+  const b = (await life.boundingBox())!
+  await page.mouse.move(b.x + 200, b.y + 30); await page.mouse.down(); await page.mouse.move(b.x + 260, b.y + 30, { steps: 3 }); await page.mouse.up()
+  expect(Number(await life.getAttribute('aria-valuenow'))).toBeLessThan(90)
+  await page.getByLabel('Days it lives').fill('90')
+  await next(page)
+  await title(page, 'What will it think with?')
+  await expect(page.getByRole('radio', { name: /^Claude/ })).toBeChecked()
+  await next(page)
+  await title(page, 'Where does it live, and with whom?')
+  await expect(page.getByLabel(/^Ask me before it sends/)).toBeChecked()
+  await page.getByRole('radio', { name: /^You only watch/ }).check()
+  await expect(words).toContainText('You live on your own: nobody will write to you.')
+  await page.getByRole('combobox', { name: /^Its board/ }).click()
+  await page.getByRole('option', { name: 'No board' }).click()
+  await page.getByLabel(/^Ask me before it sends/).uncheck()
+  // back and forth keeps the answers
+  await page.goBack(); await title(page, 'What will it think with?'); await next(page)
+  await expect(page.getByRole('radio', { name: /^You only watch/ })).toBeChecked()
+  await next(page)
+  await title(page, 'Anything to tell it first?')
+  await page.getByLabel(/^First message/).fill('Hello. Take your time.')
+  await page.getByLabel(/^Its name/).fill('Fern')
+  // the program that holds the connections is not there in this house
+  await page.route('**/api/connections/creatures/2', (r) => r.fulfill({ json: { ok: true } }))
+  const born = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/creatures')), asks = page.waitForRequest((r) => r.method() === 'PUT')
+  await page.getByRole('button', { name: 'Wake it' }).click()
+  expect((await born).postDataJSON()).toEqual({ lifespanDays: 90, mode: 'alone', runtime: 'container', boards: 'none', task: 'Remind me of <b>birthdays</b>.', firstMessage: 'Hello. Take your time.', name: 'Fern' })
+  expect([(await asks).url().split('/api')[1], (await asks).postDataJSON()]).toEqual(['/connections/creatures/2', { asks: false }])
+  await expect(page.getByRole('status')).toBeVisible()
+  await expect(page.locator('#page [role=alert]')).toHaveCount(0)
+  await page.getByRole('link', { name: /^Go to/ }).click()
+  await expect(page).toHaveURL(/#\/c\/2$/)
+  expect(wrong).toEqual([])
+})
+
+test('one that is refused says why, and nothing that was typed is lost', async ({ page }) => {
+  await enter(page, '#/birth/5')
+  await page.route('**/api/creatures', (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 409, json: { ok: false, error: 'There is no room for one more.' } }) : r.continue()))
+  await page.getByLabel(/^First message/).fill('Hello.')
+  await page.getByRole('button', { name: 'Wake it' }).click()
+  await expect(page.locator('#page [role=alert]')).toContainText('There is no room for one more.')
+  await expect(page.getByLabel(/^First message/)).toHaveValue('Hello.')
+  await expect(page.getByRole('button', { name: 'Wake it' })).toBeEnabled()
+})
+
+test('a birth that fails later says so, and can be tried again', async ({ page }) => {
+  await enter(page, '#/birth/5')
+  await page.route('**/api/creatures', async (r) => {
+    if (r.request().method() === 'POST') return r.fulfill({ json: { ok: true, creatureId: 9 } })
+    const list = await (await r.fetch()).json()
+    return r.fulfill({ json: { ...list, creatures: [...list.creatures, { ...list.creatures[0], id: 9, name: null, alive: false, state: 'empty', birth: { state: 'failed', error: 'The disk is full.' } }] } })
+  })
+  await page.getByRole('button', { name: 'Wake it' }).click()
+  await title(page, 'It could not be born')
+  await expect(page.getByText('The disk is full.')).toBeVisible()
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await title(page, 'Anything to tell it first?')
+})
+
+test('a model that costs money and one that does not have their own limits', async ({ page }) => {
+  const m = (o: object) => ({ provider: 'local', modelId: 'x', test: { at: 1, answered: true, tools: true }, money: null, usedBy: [], ...o })
+  await page.route('**/api/models', (r) => r.fulfill({ json: { models: [m({ id: 'claude', name: 'Claude', test: null }), m({ id: 'a1', name: 'Paid one', money: { day: 2, week: null } }), m({ id: 'b2', name: 'Home server' }), m({ id: 'c3', name: 'Clumsy', test: { at: 1, answered: true, tools: false } })] } }))
+  await page.route('**/api/creatures', (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 409, json: { ok: false, error: 'No.' } }) : r.continue()))
+  await enter(page, '#/birth/3')
+  await expect(page.getByRole('radio', { name: /^Clumsy/ })).toBeDisabled()
+  await page.getByRole('radio', { name: /^Paid one/ }).check()
+  await page.getByRole('radio', { name: /^At most a part/ }).check()
+  await next(page)
+  await expect(page.locator('#page [role=alert]')).toContainText('how many dollars')
+  await page.getByLabel('Dollars a day').fill('0,5')
+  await next(page); await title(page, 'Where does it live, and with whom?'); await next(page)
+  const sent = async () => { const r = page.waitForRequest((q) => q.method() === 'POST' && q.url().endsWith('/api/creatures')); await page.getByRole('button', { name: 'Wake it' }).click(); const b = (await r).postDataJSON(); return [b.model, b.limit] }
+  expect(await sent()).toEqual(['a1', { kind: 'money', day: 0.5, week: null }])
+  await page.evaluate(() => { location.hash = '#/birth/3' })
+  await page.getByRole('radio', { name: /^Home server/ }).check()
+  await page.getByRole('combobox', { name: /^How long it may be awake/ }).click()
+  await page.getByRole('option', { name: '8 hours' }).click()
+  await page.evaluate(() => { location.hash = '#/birth/5' }); await title(page, 'Anything to tell it first?')
+  expect(await sent()).toEqual(['b2', { kind: 'time', minutesPerDay: 480 }])
+})
+
+for (const [width, height, theme] of [[1440, 900, 'light'], [1000, 760, 'dark'], [390, 844, 'light'], [320, 640, 'dark']] as const) {
+  test(`fits and can be read at ${width}, ${theme}`, async ({ page }) => {
+    const wrong = await enter(page, '#/birth', { width, height, theme })
+    for (const n of [1, 2, 3, 4, 5]) {
+      await page.evaluate((h) => { location.hash = h }, `#/birth/${n}`)
+      await expect(page.getByText(`Step ${n} of 5`)).toBeVisible()
+      expect(await sideways(page), String(n)).toBe(false)
+      if (width < 960) expect(await small(page), String(n)).toEqual([])
+      expect(await weak(page), String(n)).toEqual([])
+      if (width === 1440) await expect.poll(() => page.locator('#page > .body').evaluate((e) => e.scrollHeight - e.clientHeight), String(n)).toBeLessThanOrEqual(0)
+    }
+    expect(wrong).toEqual([])
+  })
+}
