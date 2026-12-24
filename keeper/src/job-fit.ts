@@ -75,7 +75,7 @@ export function goodAt(text: string, all: Candidate[]): Good[] | null {
     const said = knows.length ? c.knows.map((t) => { const s = stems(t); return { t, n: knows.filter((w) => s.has(w)).length } }).sort((a, b) => b.n - a.n)[0]! : null
     return { id: c.id, name: c.name, why: [
       ...(did ? [{ kind: 'did' as const, text: didText(did.it) }] : []), ...(tested ? [{ kind: 'tested' as const, text: testText(tested.it) }] : []),
-      ...(said ? [{ kind: 'knows' as const, text: `On its mind: “${cut(said.t, 140)}”.` }] : []),
+      ...(said ? [{ kind: 'knows' as const, text: `On its mind: “${cut(said.t, 140)}”${/[.!?…]$/u.test(cut(said.t, 140)) ? '' : '.'}` }] : []),
     ] }
   })
 }
