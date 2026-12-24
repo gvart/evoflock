@@ -276,7 +276,7 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     }
     if (n.seed?.genes.look) { mkdirSync(e.backupDir, { recursive: true }); bornLike(e.backupDir, n.seed.genes.look, bornAt, n.lifespanDays) }
     if (n.firstMessage) writeAs(e.owner, e.dataDir, join(e.dataDir, 'control', 'inbox', `${bornAt}-first.json`), JSON.stringify({ text: n.firstMessage }))
-    writeLives(e, [...lives, { lifeId, name: n.name ?? null, bornAt, lifespanDays: n.lifespanDays, diesAt, mode: n.mode, diedAt: null, lastWords: null, archivePath: null, ...(n.seed ? { ...(whole || n.seed.guest ? { copyOf: n.seed.parents[0]! } : { parents: n.seed.parents }), generation: n.seed.generation } : {}) }])
+    writeLives(e, [...lives, { lifeId, name: n.name ?? null, bornAt, lifespanDays: n.lifespanDays, diesAt, mode: n.mode, diedAt: null, lastWords: null, archivePath: null, ...(n.seed ? { ...(whole || n.seed.guest ? { copyOf: n.seed.parents[0]!, ...(n.seed.held ? { held: true as const } : {}) } : { parents: n.seed.parents }), generation: n.seed.generation } : {}) }])
     if (n.seed?.held) writeAs(e.owner, e.dataDir, join(e.dataDir, 'control', 'pause'), '')
     rmSync(birthFile(e), { force: true })
     ops.enableStart()
@@ -409,7 +409,7 @@ function wipeCopy(e: LifeEnv, life: LifeEntry, at: number, byHand: boolean): 'di
 
 /** A copy becomes one like all others: a child of the one it was copied from, with everything of it. */
 export function keepCopy(keeperData: string): void {
-  putLives(keeperData, readLives(keeperData).flatMap(({ copyOf, ...l }) => (!copyOf ? [l] : l.diedAt !== null ? [] : [copyOf.lifeId === null && copyOf.creature === null ? l : { ...l, parents: [copyOf], generation: (l.generation ?? 1) + 1 }])))
+  putLives(keeperData, readLives(keeperData).flatMap(({ copyOf, held: _h, ...l }) => (!copyOf ? [l] : l.diedAt !== null ? [] : [copyOf.lifeId === null && copyOf.creature === null ? l : { ...l, parents: [copyOf], generation: (l.generation ?? 1) + 1 }])))
 }
 
 /** Moves its brain into the archive, as one file that Lives can read. One that does not answer goes there under another
