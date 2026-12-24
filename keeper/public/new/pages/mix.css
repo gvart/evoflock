@@ -1,0 +1,46 @@
+/* Mixing two: the two at the left, a line with a knot for each question, and who comes out at its end. */
+.mx-pg { flex: 1 0 auto; display: flex; flex-direction: column; gap: 22px; padding: 22px var(--side) 90px }
+.mx-pg > header { display: flex; align-items: center; gap: 24px } .mx-pg > header > div { flex: 1; min-width: 0 } .mx-how { gap: 7px }
+.mx-pg h1 { font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.1 } .mx-pg h1 + p { margin-top: 5px; font-size: 19px; color: var(--t2) }
+.mx-stg { position: relative; flex: none; height: 260px; border-radius: 26px; background: var(--scan-glass) }
+.mx-stg > svg { position: absolute; inset: 0; width: 100%; height: 100% } .mx-stg > svg path { fill: none; stroke-width: 4; stroke-linecap: round; vector-effect: non-scaling-stroke } .mx-stg > svg path.ln { stroke: var(--acc) }
+.mx-grd { position: absolute; inset: 0; border-radius: inherit; background-image: radial-gradient(var(--scan-on) 1.1px, transparent 1.2px); background-size: 24px 24px; opacity: .55 }
+.mx-mxw { position: absolute; z-index: 1; left: 28px; top: 20px; display: flex; align-items: center; gap: 14px; width: min(270px, 24%) } .mx-mxw.b { top: auto; bottom: 20px }
+.mx-mxw > div { flex: 1; min-width: 0; width: 100% } .mx-mxw .sm { padding: 6px 13px; color: var(--t2) }
+.mx-mxw .csb { font-size: 17px; font-weight: 650; border-color: transparent; background: var(--scan-body) } .mx-mxw .cs + .cs .csb { height: 36px; font-size: 14px; font-weight: 500; color: var(--t2); background: transparent }
+.mx-mxw .csb:disabled { opacity: 1 } .mx-mxw .csb:disabled .csc { display: none }
+.mx-mxn { flex: none; width: 66px; height: 60px; border: 2px dashed var(--edge-hi); border-radius: 52% 48% 46% 54% / 60% 58% 42% 40% }
+.mx-stg > .mx-ch { position: absolute; left: 92.5%; top: 50%; transform: translate(-50%, -50%) }
+.mx-vnd { position: absolute; top: 50%; display: grid; place-items: center; width: 42px; height: 44px; margin: -22px 0 0 -21px; padding: 0; border: 0; background: none; color: var(--t1); font: inherit; cursor: pointer; transition: left .5s cubic-bezier(.3, 1.2, .4, 1) }
+.mx-vnd[aria-current] { z-index: 2 } .mx-vnd:hover .mx-dt { scale: 1.25 }
+.mx-vlb { position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); padding: 1px 8px; border-radius: 9px; background: var(--scan-body); font-size: 14px; font-weight: 600; white-space: nowrap } .mx-vlb.dn { bottom: auto; top: 46px }
+.mx-dt { flex: none; display: block; box-sizing: border-box; border-radius: 50%; transition: width .3s cubic-bezier(.3, 1.6, .5, 1), height .3s cubic-bezier(.3, 1.6, .5, 1), scale .2s }
+.mx-dt.no { border: 2px dashed var(--t3); background: var(--scan-glass) !important } .mx-dt.now { box-shadow: 0 0 0 3px var(--scan-glass), 0 0 0 6px var(--t1) }
+
+.mx-cl { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 64px; padding-top: 6px } .mx-cl > section { min-width: 0 }
+.mx-qt { display: flex; align-items: center; gap: 10px; margin-bottom: 18px } .mx-qt > div { flex: 1; min-width: 0 } .mx-qt h2 { font-size: 30px; font-weight: 650; letter-spacing: -.025em; line-height: 1.15; overflow-wrap: anywhere } .mx-qt .btn { flex: none; width: 46px; padding: 0 }
+.mx-cs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 14px }
+.mx-cd { display: flex; flex-direction: column; min-height: 158px; padding: 20px; border: 2px solid transparent; border-radius: 22px; background: var(--surface); color: var(--t1); font: inherit; text-align: left; cursor: pointer; transition: background .2s, scale .3s cubic-bezier(.3, 1.7, .5, 1) }
+.mx-cd:hover { background: var(--raised) } .mx-cd:active { scale: .97 } .mx-cd[aria-pressed=true] { border-color: var(--acc) }
+.mx-cd > span:first-child { display: flex; align-items: center; gap: 11px } .mx-cd b { flex: 1; min-width: 0; font-size: 18px; font-weight: 650; overflow-wrap: anywhere } .mx-cd .ic { flex: none; color: var(--acc) }
+.mx-cd .sf { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; margin-top: 10px; font-size: 19px; line-height: 1.35; overflow-wrap: anywhere } .mx-cd .sm { margin-top: 6px }
+.mx-no { gap: 0 26px; min-height: 44px; margin-top: 8px } .mx-no .tx { gap: 7px }
+.mx-ad { display: flex; gap: 8px; margin: -6px 0 14px; font-size: 15px; color: var(--t2) } .mx-ad > svg { flex: none }
+.mx-sg { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 36px } .mx-sg fieldset { min-width: 0; margin: 0; padding: 0; border: 0 } .mx-sg legend { display: flex; align-items: center; gap: 10px; padding: 0 0 4px; font-weight: 650 }
+.mx-sg .scr { max-height: 380px } .mx-sg label { display: flex; align-items: center; gap: 14px; min-height: 46px; padding: 6px 0; cursor: pointer } .mx-sg input { flex: none } .mx-sg .sf { min-width: 0; font-size: 18px; line-height: 1.3; overflow-wrap: anywhere }
+.mx-rs { display: grid; grid-template-columns: 1fr 1fr; gap: 0 40px } .mx-rs b { font-weight: 600; overflow-wrap: anywhere }
+.mx-wh { margin: 6px 0 8px; font-size: 20px; line-height: 1.4 } .mx-wh b { font-weight: 600 }
+.mx-mk { display: flex; align-items: center; gap: 12px; margin-top: 18px } .mx-mk label { font-size: 15px; color: var(--t2) }
+.mx-go { width: 100%; min-height: 52px; margin-top: 12px } .mx-go + .sm { margin-top: 8px }
+.mx-su { justify-content: space-between; margin-top: 4px }
+.mx-hp { margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line) } .mx-hp p { font-size: 15px; line-height: 1.4; color: var(--t2) }
+
+.m .mx-pg { gap: 22px; padding: 18px var(--side) 24px } .m .bdr .mx-how { gap: 7px; margin-right: 8px }
+.m .mx-stg { height: auto; padding: 18px 14px 20px } .m .mx-stg > svg { position: relative; display: block; height: 46px } .mx-pr { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px }
+.m .mx-mxw { position: relative; inset: auto; flex-direction: column; width: auto } .m .mx-mxw .cs + .cs .csb { height: 44px } .m .mx-mxw .sm { text-align: center }
+.m .mx-stg > .mx-ch { position: relative; left: auto; top: auto; transform: none; display: grid; justify-items: center }
+.mx-ks { position: relative; display: flex; flex-wrap: wrap; justify-content: center; margin-top: 12px } .mx-kn { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; cursor: pointer }
+.m .mx-cl { grid-template-columns: minmax(0, 1fr); gap: 26px } .m .mx-qt h2 { font-size: 24px }
+.m .mx-cs { grid-auto-flow: row; gap: 10px } .m .mx-cd { min-height: 92px; padding: 16px 18px } .m .mx-sg, .m .mx-rs { grid-template-columns: minmax(0, 1fr) } .m .mx-rs { gap: 0 }
+@media (max-width: 1279px) { :root:not(.m) .mx-cl { grid-template-columns: minmax(0, 1fr) 280px; gap: 36px } :root:not(.m) .mx-mxw { left: 16px } :root:not(.m) .mx-mxw > .cr, :root:not(.m) .mx-mxn { display: none } :root:not(.m) .mx-mxw { width: 20% } }
+@media (prefers-reduced-motion: reduce) { .mx-vnd, .mx-dt, .mx-cd { transition: none } }
