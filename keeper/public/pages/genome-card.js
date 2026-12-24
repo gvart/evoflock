@@ -4,7 +4,7 @@ import { creature, GONE } from '../lib/creature.js'
 import { nameOf } from '../lib/house.js'
 import { empty } from '../lib/parts.js'
 import { date } from '../lib/time.js'
-import { dialog, icon, say } from '../lib/ui.js'
+import { dialog, icon, pick, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { at, bodyWords, corners, count, cut, head, natureWords } from './versions-parts.js'
 
@@ -19,6 +19,14 @@ const save = (blob, name) => { const a = document.createElement('a'), url = URL.
 
 /** How it did in the tests of the app, which goes along with every file. */
 const results = (l) => html`<ul class="gc-ts">${l.map((t) => html`<li><span>${t.name}</span><b>${t.points} of 100</b></li>`)}</ul>`
+/** What others may do with a file, in plain words, by the short names of the licences. */
+const LICENCES = { 'cc0-1.0': 'Anything', 'cc-by-4.0': 'Anything, if they name me', 'cc-by-sa-4.0': 'Anything, if they name me and share alike', 'cc-by-nc-4.0': 'Anything but earn money, if they name me' }
+const licence = (id) => id.toUpperCase().replace(/^CC-(.+)-(\d\.\d)$/, 'CC $1 $2').replace(/^CC0-/, 'CC0 ')
+// what one says of a file stays in this browser, so that the next file begins with it
+const kept = (k) => { try { return localStorage.getItem(k) ?? '' } catch { return '' } }
+const keep = (k, v) => { try { localStorage.setItem(k, v) } catch { /* private window */ } }
+const editionOf = (cx) => `genome-edition-${cx.id}-${cx.creature.lifeId ?? 1}`
+const saidOf = (cx) => { const s = cx.state; return { by: s.by ?? kept('genome-by'), licence: s.licence ?? kept('genome-licence'), edition: s.edition ?? String(Number(kept(editionOf(cx))) + 1) } }
 
 function chosenOf(cx) {
   const d = cx.data, s = cx.state
@@ -31,20 +39,24 @@ const card = (cx, c) => { const d = cx.data, line = about(d, c.genes), look = c.
 export function giveView(cx) {
   const d = cx.data, c = chosenOf(cx), none = !c.name.trim() || !c.genes.size
   const tap = (g) => { const w = new Set(c.genes); if (!w.delete(g)) w.add(g); cx.set({ with: [...w] }) }
+  const said = saidOf(cx), edition = Number(said.edition), odd = !(Number.isInteger(edition) && edition >= 1 && edition <= 1e6)
   const give = async () => {
     try {
-      const v = cx.sub[1], q = new URLSearchParams({ name: c.name.trim(), with: [...c.genes].join(','), ...(v ? { version: v } : {}) })
+      const v = cx.sub[1], q = new URLSearchParams({ name: c.name.trim(), with: [...c.genes].join(','), edition: String(edition), ...(said.by.trim() ? { by: said.by.trim() } : {}), ...(said.licence ? { licence: said.licence } : {}), ...(v ? { version: v } : {}) })
       const r = await fetch(of(cx.id).url(`/genome?${q}`))
       if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? 'The file could not be made.')
-      save(await r.blob(), `${fileName(c.name)}.genome`); say(`Saved as “${fileName(c.name)}.genome” in your downloads.`)
+      save(await r.blob(), `${fileName(c.name)}.genome`)
+      keep('genome-by', said.by.trim()); keep('genome-licence', said.licence); keep(editionOf(cx), String(edition)); cx.set({ edition: null })
+      say(`Saved as “${fileName(c.name)}.genome” in your downloads.`)
     } catch (err) { say(err instanceof TypeError ? 'The observatory can’t be reached.' : err.message, { bad: true }) }
   }
   const lost = cx.sub[1] && !d.version
   return html`${head(cx, d.version ? `As it was on ${at(d.version)}.` : 'Its genes, to give to somebody else.', { title: `Give ${nameOf(cx.creature)}’s genes away` })}<div class="mainx vs-main"><div class="gn-two gc-two"><section class="vs-stage gn-stage gc-stage"><div class="vs-dots" aria-hidden="true"></div>${corners}${card(cx, c)}</section><section>${tabs(cx, 'give')}${lost ? html`<p class="vs-no">That day is not there any more.</p>` : ''}
 <label for="gn" class="lab gc-l">Its name on the card</label><input id="gn" class="fd gc-n" maxlength="80" autocomplete="off" value=${c.name} oninput=${(_e, f) => cx.set({ name: f.value })}>
 <fieldset class="gc-f"><legend class="lab">What goes along</legend>${d.genes.map((g) => { const k = goes(g), stay = g.items.length - g.items.filter((x) => !x.stays).length; return html`<label><input type="checkbox" checked=${c.genes.has(g.gene) ? '' : null} ?disabled=${!k} onchange=${() => tap(g.gene)}><span>${g.gene === 'skills' ? 'What it can do' : NAMES[g.gene]}<span class="sm">${!k ? 'Nothing that can go along' : g.gene === 'memories' && c.genes.has('memories') ? html`<span class="gc-w">They can hold things about you. <a href=${cx.href('genome', { sub: 'memories' })}>Read them first</a></span>` : [['beliefs', 'skills', 'dreams', 'memories'].includes(g.gene) && `${k} ${k === 1 ? 'part' : 'parts'}`, stay && `${stay} ${stay === 1 ? 'stays' : 'stay'} here`].filter(Boolean).join(', ')}</span></span></label>` })}</fieldset>
+<div class="gc-by"><div><label for="gb" class="lab">Made by</label><input id="gb" class="fd" maxlength="80" autocomplete="off" placeholder="Your name, if you like" value=${said.by} oninput=${(_e, f) => cx.set({ by: f.value })}></div><div><label for="gv" class="lab">Version</label><input id="gv" class="fd" inputmode="numeric" maxlength="7" autocomplete="off" value=${said.edition} aria-invalid=${odd ? 'true' : null} oninput=${(_e, f) => cx.set({ edition: f.value })}></div><div><label for="gl" class="lab">What others may do with it</label>${pick({ id: 'gl', label: 'What others may do with it', value: said.licence, style: 'width:100%', options: [{ value: '', label: 'I don’t say' }, ...Object.entries(LICENCES).map(([value, label]) => ({ value, label }))], onchange: (licence) => cx.set({ licence }) })}</div></div>
 ${d.tests.length ? html`<h3 class="lab gc-h">How it did in tests goes along too</h3>${results(d.tests)}` : ''}
-<p class="sm vs-gap">Passwords, folders and the names of others never go along, as far as they can be told. Read the file before you give it away.</p><div class="vs-do"><button type="button" class="btn pri" ?disabled=${none} onclick=${give}>${icon('save', 18)}Save the file</button><button type="button" class="btn" ?disabled=${none} onclick=${() => picture(cx, c)}>Make a picture to show</button></div></section></div></div>`
+<p class="sm vs-gap">Passwords, folders and the names of others never go along, as far as they can be told. Read the file before you give it away.</p><p class="sm vs-gap">The file is signed by this house, so others can tell that nobody changed it, and which files are from the same house. It also says which model and which kinds of connections it has.</p><div class="vs-do"><button type="button" class="btn pri" ?disabled=${none || odd} onclick=${give}>${icon('save', 18)}Save the file</button><button type="button" class="btn" ?disabled=${none} onclick=${() => picture(cx, c)}>Make a picture to show</button></div></section></div></div>`
 }
 
 // ---- the picture: the same card, drawn by hand, because the page may show no picture that isn't the house's own
@@ -122,17 +134,45 @@ async function drop(cx, x) {
     await cx.reload()
   } catch (err) { if (err.status !== 401) say(err.message, { bad: true }) }
 }
+// what this house finds out about a file
+const ODD = { order: 'sounds like an order', command: 'has a command in it', link: 'leads to a page' }
+const many = (n, one, more) => `${n === 1 ? 'One' : n} ${n === 1 ? one : more}`
+function signerWords(x) {
+  const s = x.signer, key = s && html` Its key is <span class="gc-k">${s.key}</span>.`
+  if (!s) return { ok: false, text: 'Nobody signed it. So nobody can tell whom it is from, or whether it was changed on its way.' }
+  if (s.is === 'here') return { ok: true, text: 'It was signed by this house, and nobody changed it since.' }
+  if (s.is === 'before') return { ok: true, text: html`It is from the same house as a file you brought before, and nobody changed it since.${key}` }
+  if (s.is === 'other') return { ok: false, text: html`Another file here is also by “${x.by}”, but this one is from a different house. It may be somebody else who uses the name.${key}` }
+  return { ok: true, text: html`It is signed, and nobody changed it since. It is the first you have from that house, so whom it is by is only what it says.${key}` }
+}
+const and = (l) => l.join(', ').replace(/, ([^,]*)$/, ' and $1')
+const finding = (ok, text) => html`<li class=${ok ? 'ok' : 'odd'}>${icon(ok ? 'check' : 'warn', 18)}<span>${text}</span></li>`
+const MODELS = { claude: 'Claude', chatgpt: 'ChatGPT', local: 'a model on its own computer', openai: 'OpenAI', openrouter: 'OpenRouter', gemini: 'Gemini', anthropic: 'Claude' }
+function needWords({ model, connections }) {
+  const no = connections.filter((c) => !c.here).map((c) => c.name)
+  return [model && `Where it is from it thought with ${MODELS[model.provider] ?? model.provider}${model.id ? ` (${model.id})` : ''}.`, connections.length && `It worked with ${and(connections.map((c) => c.name))}.`, no.length && `This house has no ${no.join(' and no ')} yet.`].filter(Boolean).join(' ')
+}
+function findings(x, check) {
+  const n = check.odd.length, need = check.needs && needWords(check.needs)
+  return html`<ul class="gc-fi" aria-label="What this house found out">${(({ ok, text }) => finding(ok, text))(signerWords({ ...x, signer: check.signer }))}${n ? finding(false, `${many(n, 'part of it is', 'parts of it are')} marked below. ${n === 1 ? 'It' : 'They'} may be harmless, but look twice: a stranger can hide an order there.`) : finding(true, 'No order, command or link was found in it. That is looked for by simple rules, so read it all the same.')}${need ? finding(!check.needs.connections.some((c) => !c.here), need) : ''}</ul>`
+}
+/** What the file says of its tests, and what came out here. */
+const tested = (says, here) => html`<h3 class="lab gc-h">Tests</h3><ul class="gc-ts">${[...new Map([...says, ...here].map((t) => [t.id, t])).values()].map((t) => { const a = says.find((y) => y.id === t.id), b = here.find((y) => y.id === t.id); return html`<li><span>${t.name}</span><span>${a ? html`The file says <b>${a.points} of 100</b>` : ''}${a && b ? ', ' : ''}${b ? html`${a ? 'here' : 'Here'} <b>${b.points} of 100</b>` : ''}</span></li>` })}</ul>${here.length ? '' : html`<p class="sm">Nobody here has checked them.</p>`}`
+
 async function read(cx, x) {
   let r
   try { r = await get(`/genomes/${x.id}`) } catch (err) { if (err.status !== 401) say(err.message, { bad: true }); return }
-  const g = r.genome.genes, list = (l) => html`<ul>${l.map((t) => html`<li class="sf gn-i">${typeof t === 'string' ? t : t.text}</li>`)}</ul>`
-  const parts = [['look', g.look && html`<p>${bodyWords(g.look)}.</p>`], ['nature', (g.nature || g.likes?.length) && html`${g.nature ? html`<p>${natureWords(g.nature)}.</p>` : ''}${g.likes?.length ? list(g.likes) : ''}`], ['voice', g.voice?.length && list(g.voice)], ['self', g.self && html`<p class="sf gc-se">${g.self}</p>`], ...['beliefs', 'skills', 'dreams', 'memories'].map((k) => [k, g[k]?.length && list(g[k])])].filter(([, v]) => v)
-  const to = await dialog({ label: `What is in “${x.name}”`, wide: true, view: (close) => html`<h2 class="dlh">${x.name}</h2><p class="dlt">Whoever wakes from it takes all of this for its own. So read it first.</p>${parts.map(([k, v]) => html`<h3 class="lab gc-h">${NAMES[k]}</h3>${v}`)}${r.genome.tests?.length ? html`<h3 class="lab gc-h">Tests, as this file says</h3>${results(r.genome.tests)}<p class="sm">Nobody here has checked them.</p>` : ''}<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close()}>Close</button><button type="button" class="btn pri" onclick=${() => close('wake')}>Wake someone from it</button></div>` })
+  const g = r.genome.genes, says = r.genome.tests ?? [], here = r.check.tests
+  const mark = (k, i) => { const o = r.check.odd.find((y) => y.in === k && y.at === i); return o ? html`<span class="sm gc-od">${icon('warn', 15)}This ${o.odd.map((w) => ODD[w]).join(' and ')}.</span>` : '' }
+  const list = (l, k) => html`<ul>${l.map((t, i) => html`<li class="gn-i"><span class="sf">${typeof t === 'string' ? t : t.text}</span>${t.reason ? html` <span class="sm">(${t.reason})</span>` : ''}${mark(k, i)}</li>`)}</ul>`
+  const parts = [['look', g.look && html`<p>${bodyWords(g.look)}.</p>`], ['nature', (g.nature || g.likes?.length) && html`${g.nature ? html`<p>${natureWords(g.nature)}.</p>` : ''}${g.likes?.length ? list(g.likes, 'likes') : ''}`], ['voice', g.voice?.length && list(g.voice, 'voice')], ['self', g.self && html`<p class="sf gc-se">${g.self}</p>${mark('self', 0)}`], ...['beliefs', 'skills', 'dreams', 'memories'].map((k) => [k, g[k]?.length && list(g[k], k)])].filter(([, v]) => v)
+  const to = await dialog({ label: `What is in “${x.name}”`, wide: true, view: (close) => html`<h2 class="dlh">${x.name}</h2><p class="dlt">Whoever wakes from it takes all of this for its own. So read it first.</p>${findings(x, r.check)}${parts.map(([k, v]) => html`<h3 class="lab gc-h">${NAMES[k]}</h3>${v}`)}${says.length || here.length ? tested(says, here) : ''}<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close()}>Close</button><button type="button" class="btn" onclick=${() => close('test')}>Test it here</button><button type="button" class="btn pri" onclick=${() => close('wake')}>Wake someone from it</button></div>` })
+  if (to === 'test') cx.go('tests', { sub: ['file', x.id] })
   if (to === 'wake') cx.go('mix', { sub: ['new', `genome@${x.id}`] })
 }
 const has = (genes) => Object.entries(genes).map(([k, n]) => (['beliefs', 'skills', 'memories'].includes(k) ? count(n, { beliefs: 'belief', skills: 'skill', memories: 'episode' }[k]) : NAMES[k].toLowerCase())).join(', ')
 export function bringView(cx) {
   const l = cx.data.brought
-  return html`${head(cx, 'It lies in the lab first. Read its genes before anyone wakes.', { title: 'Bring a genome in' })}<div class="mainx vs-main"><div class="gn-two gc-two br"><section>${l === null ? html`<p class="vs-no" role="alert">The list can’t be read right now.</p>` : !l.length ? empty('Nobody was brought here yet', 'A .genome file is one creature’s genes, saved from another house.') : html`<h2 class="h2">What was brought here</h2><ul>${l.map((x) => html`<li class="gc-r" key=${x.id}>${creature({ id: 0 }, 44, { colour: GONE, awake: false })}<div><b>${x.name}</b><p class="sm">${[x.about, `${generation(x.generation)}, brought ${date(x.at)}`, has(x.genes)].filter(Boolean).join('. ')}</p></div><div class="tg"><button type="button" class="btn" onclick=${() => read(cx, x)}>Read it</button><a class="btn" href=${cx.href('mix', { sub: ['new', `genome@${x.id}`] })}>Wake someone</a><a class="vs-ic" href=${`/api/genomes/${x.id}/file`} download aria-label=${`Save “${x.name}”`} data-tip="Save the file">${icon('save', 20)}</a><button type="button" class="vs-ic" aria-label=${`Delete “${x.name}”`} data-tip="Delete it" onclick=${() => drop(cx, x)}>${icon('trash', 20)}</button></div></li>`)}</ul>`}</section>
-<section>${tabs(cx, 'bring')}<label class=${`gc-d${cx.state.over ? ' over' : ''}`} ondragover=${(e) => { e.preventDefault(); if (!cx.state.over) cx.set({ over: true }) }} ondragleave=${() => cx.set({ over: false })} ondrop=${(e) => { e.preventDefault(); cx.set({ over: false }); void take(cx, e.dataTransfer.files[0]) }}>${icon('M10 14V4M6 8l4-4 4 4M4 16h12', 30)}<b>Drop a .genome file here</b><span class="sm">or press to choose one</span><input type="file" class="vh" accept=".genome,application/json" onchange=${async (_e, f) => { await take(cx, f.files[0]); f.value = '' }}></label><p class="vs-no">Nothing in it is run. Mixed with somebody here, it is one side of a new creature.</p></section></div></div>`
+  return html`${head(cx, 'It lies in the lab first. Read its genes before anyone wakes.', { title: 'Bring a genome in' })}<div class="mainx vs-main"><div class="gn-two gc-two br"><section>${l === null ? html`<p class="vs-no" role="alert">The list can’t be read right now.</p>` : !l.length ? empty('Nobody was brought here yet', 'A .genome file is one creature’s genes, saved from another house.') : html`<h2 class="h2">What was brought here</h2><ul>${l.map((x) => html`<li class="gc-r" key=${x.id}>${creature({ id: 0 }, 44, { colour: GONE, awake: false })}<div><b>${x.name}</b><p class="sm">${[x.about?.replace(/\.$/, ''), `${generation(x.generation)}, brought ${date(x.at)}`, has(x.genes)].filter(Boolean).join('. ')}</p><p class="sm">${[x.by ? `By ${x.by}` : 'It doesn’t say who made it', x.edition && `version ${x.edition}`, x.licence && licence(x.licence)].filter(Boolean).join(', ')}</p>${x.odd || x.signer?.is === 'other' ? html`<p class="sm gc-od">${icon('warn', 15)}${[x.odd && `${many(x.odd, 'part', 'parts')} to look at twice`, x.signer?.is === 'other' && 'from another house than the last by this name'].filter(Boolean).join(', ')}</p>` : ''}</div><div class="tg"><button type="button" class="btn" onclick=${() => read(cx, x)}>Read it</button><a class="btn" href=${cx.href('mix', { sub: ['new', `genome@${x.id}`] })}>Wake someone</a><a class="vs-ic" href=${`/api/genomes/${x.id}/file`} download aria-label=${`Save “${x.name}”`} data-tip="Save the file">${icon('save', 20)}</a><button type="button" class="vs-ic" aria-label=${`Delete “${x.name}”`} data-tip="Delete it" onclick=${() => drop(cx, x)}>${icon('trash', 20)}</button></div></li>`)}</ul>`}</section>
+<section>${tabs(cx, 'bring')}<label class=${`gc-d${cx.state.over ? ' over' : ''}`} ondragover=${(e) => { e.preventDefault(); if (!cx.state.over) cx.set({ over: true }) }} ondragleave=${() => cx.set({ over: false })} ondrop=${(e) => { e.preventDefault(); cx.set({ over: false }); void take(cx, e.dataTransfer.files[0]) }}>${icon('M10 14V4M6 8l4-4 4 4M4 16h12', 30)}<b>Drop a .genome file here</b><span class="sm">or press to choose one</span><input type="file" class="vh" accept=".genome,application/json" onchange=${async (_e, f) => { await take(cx, f.files[0]); f.value = '' }}></label><p class="vs-no">Nothing in it is run. Whoever wakes from it starts without the internet and without programs, where this computer can hold them back. You can switch both on later.</p></section></div></div>`
 }

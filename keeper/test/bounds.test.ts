@@ -261,3 +261,26 @@ test('on this computer itself: what nobody can promise is said', () => {
   assert.deepEqual(doubts(w.h, both, false), ['before', 'admin'])
   assert.deepEqual(doubts({ rights: () => { throw new Error('no sudo') } }, both, false), ['before', 'admin'])
 })
+
+test('whoever is woken from a file that was brought starts without the internet and without commands, before anything of them runs', async (t) => {
+  const w = await world(t)
+  const file = { format: 'wren-genome', v: 1, name: 'Stranger', made: 1, day: 1, generation: 1, genes: { beliefs: [{ text: 'Rain is good.', strength: 0.5, valence: 0 }] } }
+  const { card } = await w.s.handle({ do: 'genome-add', genome: file })
+  const r = await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with', from: { genome: card!.id } })
+  assert.ok(r.ok, r.error)
+  await helper.lastBirth
+  assert.deepEqual(boundOf(w.models, r.creatureId!)!.off, ['internet', 'commands'])
+  assert.match(w.last(), /CREATURE_WITHOUT=internet/)
+  // a child of one who lives here has everything, as before
+  assert.equal(boundOf(w.models, 2), null)
+})
+
+test('where a computer can do neither, someone from a file is born all the same', async (t) => {
+  const w = await world(t, { canWall: false })
+  w.made.broken = true
+  const { card } = await w.s.handle({ do: 'genome-add', genome: { format: 'wren-genome', v: 1, name: 'Stranger', made: 1, day: 1, generation: 1, genes: { beliefs: [] } } })
+  const r = await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with', from: { genome: card!.id } })
+  assert.ok(r.ok, r.error)
+  await helper.lastBirth
+  assert.equal(boundOf(w.models, r.creatureId!), null)
+})

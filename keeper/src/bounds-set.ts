@@ -154,8 +154,17 @@ export function makeBinder(o: BinderOptions) {
         return view(id, env)
       })
     },
-    /** At a birth, before anything of the new one runs: it starts with what `from` has, for a copy, and else with everything. */
-    async born(id: number, from?: number): Promise<void> {
+    /** At a birth, before anything of the new one runs: it starts with what `from` has, for a copy, and else with everything.
+     *  Whoever comes from a file that was brought starts without the internet and without commands, as far as this computer
+     *  can do that: what is in such a file is a stranger's. */
+    async born(id: number, from?: number | 'file'): Promise<void> {
+      if (from === 'file') {
+        let engine: string | undefined
+        try { engine = await o.host.fixed() } catch (err) { console.error('someone from a file can run commands, as an engine that cannot be changed could not be made:', (err as Error).message) }
+        if (!canWall()) console.error('someone from a file can reach the internet, as this computer has no firewall that could keep it from there')
+        const off: Off[] = [...(canWall() ? ['internet' as const] : []), ...(engine ? ['commands' as const] : [])]
+        return put(id, off.length ? { off, at: o.clock(), ...(engine ? { engine } : {}) } : null)
+      }
       const b = from === undefined ? null : boundOf(o.dir, from)
       put(id, b ? { off: b.off, at: o.clock(), ...(isOff(b, 'commands') ? { engine: await o.host.fixed() } : {}) } : null)
     },
