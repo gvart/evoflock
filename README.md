@@ -267,6 +267,9 @@ The engine's tests run against a fake model, so no Claude calls are made.
   a strict CSP, but plain HTTP.
 - The creature has its own user and full control of its Pi. Treat the Pi as its home: give it its
   own network segment (see `docs/pi-setup.md`) and its own accounts.
+- Each creature can be kept off the internet and from running programs, on the page Safety and privacy. The
+  firewall and the way it is started hold that, not the creature; what cannot be promised for the one that lives
+  on the computer itself is said there and in `docs/pi-setup.md`.
 
 ## Status
 

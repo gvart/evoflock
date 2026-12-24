@@ -2,7 +2,7 @@
 import { get, of, post, put } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
 import { byId, house, living, nameOf, refresh, stateOf } from '../lib/house.js'
-import { dialog, did, pick, say } from '../lib/ui.js'
+import { ask, dialog, did, pick, say, toggle } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { frame } from './app-frame.js'
 import { makerOf, usd } from './connections-forms.js'
@@ -72,18 +72,56 @@ ${typeof c.lab.limit === 'number' ? row('lab', `The lab’s jar: at most ${n(c.l
 ${byModel.map((m) => row(m.id, `${m.name}: at most ${n(m.money.day)} a day`, m.money.left ? `${usd(m.money.spentDay)} today, ${usd(m.money.spentWeek)} this week.` : 'What it cost is not known right now.', go(cx.href('models'), 'Change', m.name)))}
 ${plan.length && me ? row('plan', 'Your Claude plan', 'How much of it each may use. It never buys more by itself.', go(cx.href('limits', { c: me.id }), 'Change', nameOf(me))) : ''}</section>`
 }
+// ---- what each may use of the computer
+const few = () => { const l = living(); return l.length > SHOWN + 1 ? l.slice(0, SHOWN) : l }
+const shownOf = (cx) => (cx.state.everyone ? living() : few())
+const boundsOf = (x, signal) => quiet(of(x.id).get('/bounds', signal)).then((r) => [String(x.id), r?.bounds ?? null])
+const BEFORE = 'It had full control of its computer until you changed this, so what it set up there before can go on running.'
+function may(b) {
+  const has = b.internet && b.commands ? (b.bare ? 'Uses the internet, and controls the whole computer it lives on.' : 'Uses the internet and runs programs.')
+    : b.commands ? 'Has no internet. It runs programs.' : b.internet ? 'Uses the internet. It can’t run programs or change its own code.' : 'Has no internet and can’t run programs. It reads and writes its own files.'
+  const more = [
+    b.waits ? 'It goes on as before until it can be started again, which is tried every half minute.' : '',
+    b.bare && !(b.internet && b.commands) ? [BEFORE, b.doubts.includes('admin') ? 'It may still have admin rights there, and could undo this with them.' : '', b.doubts.includes('names') ? 'It can still look up the names of websites, but not open them.' : ''] : [],
+    b.internet && b.unable.internet ? 'Its computer has no firewall that could keep it off the internet.' : '',
+    b.commands && b.unable.commands ? 'Its engine has to be updated before its programs can be switched off.' : '',
+  ].flat().filter(Boolean)
+  return [has, ...more].join(' ')
+}
+const SHORT = 'It starts again right away, which cuts short what it is doing now.'
+async function allow(cx, c, what, on) {
+  const b = cx.data.bounds[c.id], who = nameOf(c), net = what === 'internet'
+  const text = on ? `${SHORT}${!net && b.bare && b.internet ? ' It then controls the whole computer it lives on again.' : ''}`
+    : [SHORT, net ? 'It still thinks and talks to you, and the connections you gave it still work. Others on its boards may have the internet.' : 'It can still read and write files, but no longer change its own code. The first time this takes a minute.', b.bare ? 'It had full control of its computer until now, so what it set up there before can go on running.' : ''].filter(Boolean).join(' ')
+  if (!await ask({ title: on ? (net ? `Let ${who} use the internet again?` : `Let ${who} run programs again?`) : net ? `Keep ${who} off the internet?` : `Stop ${who} from running programs?`, text, yes: on ? 'Let it' : net ? 'No internet' : 'No programs' })) return
+  const now = (more) => cx.set({ changing: { ...cx.state.changing, [c.id]: more } })
+  now(true)
+  const r = await did(() => of(c.id).put('/bounds', { [what]: on }), on ? (net ? `${who} can use the internet again.` : `${who} can run programs again.`) : net ? `${who} has no internet now.` : `${who} can’t run programs now.`)
+  // also after a no: it may be saved, and only wait for its start
+  const [id, seen] = r?.bounds ? [String(c.id), r.bounds] : await boundsOf(c)
+  cx.data.bounds = { ...cx.data.bounds, [id]: seen }
+  now(false)
+}
+function eachMay(cx) {
+  const l = living(), rows = shownOf(cx)
+  return html`${rows.map((c) => {
+    const b = cx.data.bounds[c.id], busy = !!cx.state.changing?.[c.id], who = nameOf(c)
+    const flip = (what, word, long) => html`<span class="sfs"><span aria-hidden="true">${word}</span>${toggle({ on: b[what], label: `${who} ${long}`, disabled: busy || (b[what] && !!b.unable[what]), onchange: (on) => void allow(cx, c, what, on) })}</span>`
+    return html`<div class="asr sfm" key=${`may${c.id}`}><span class="sfw">${creature(c, 26, { awake: true })}<span><b>${who}</b><span class="sm" role=${busy ? 'status' : null}>${busy ? 'One moment. This can take a minute.' : b === undefined ? 'Being asked…' : b ? may(b) : 'What it may do can’t be read now.'}</span></span></span>${b ? html`<span class="sfb">${flip('internet', 'Internet', 'can use the internet')}${flip('commands', 'Programs', 'can run programs')}</span>` : ''}</div>`
+  })}${few().length < l.length ? html`<button type="button" class="tx" aria-expanded=${String(!!cx.state.everyone)} onclick=${() => { cx.set({ everyone: !cx.state.everyone }); if (cx.state.everyone) void cx.reload() }}>${cx.state.everyone ? 'Show fewer' : `See all ${l.length}`}</button>` : ''}`
+}
 function touches(cx) {
   const l = cx.data.connections, given = l?.connections.filter((x) => x.who.length).length ?? 0, yes = house.needs?.counts?.asks ?? 0
   const bare = living().filter((c) => c.runtime === 'bare').map(nameOf), walled = living().some((c) => c.runtime !== 'bare')
-  return html`<section><h2 class="h2">What they may touch</h2>${bare.length ? row('bare', `${names(bare)} ${bare.length === 1 ? 'lives' : 'live'} on the computer itself`, 'So it can read and change everything on that computer.') : ''}${walled ? row('room', bare.length ? 'All others live in a room of their own' : 'Each lives in a room of its own', 'There it can write files and run programs, and it can use the internet. It can’t see your files or the others’.') : ''}${l ? row('con', l.connections.length === 1 ? 'One connection' : `${l.connections.length || 'No'} connections`, l.connections.length ? `${given === l.connections.length ? 'All of them are' : given ? `${given} of them ${given === 1 ? 'is' : 'are'}` : 'None of them is'} given to someone. No creature ever sees a key.` : 'They can’t reach any account or service.', go(cx.href('connections'), l.connections.length ? 'See them' : 'Add one')) : row('con', 'The connections can’t be read now', '')}${row('yes', yes ? `${yes === 1 ? 'One waits' : `${yes} wait`} for your yes` : 'Nothing waits for your yes', yes ? 'They can’t go on without you.' : 'Whoever has to ask you first shows up here.', yes ? go(cx.href('roles', { sub: 'log' }), 'Answer') : '')}</section>`
+  return html`<section><h2 class="h2">What they may touch</h2>${bare.length ? row('bare', `${names(bare)} ${bare.length === 1 ? 'lives' : 'live'} on the computer itself`, 'So it can read and change everything on that computer, unless you switch its programs off.') : ''}${walled ? row('room', bare.length ? 'All others live in a room of their own' : 'Each lives in a room of its own', 'There it keeps its own files, and can’t see yours or the others’. You can switch off the internet and programs for each.') : ''}${eachMay(cx)}${l ? row('con', l.connections.length === 1 ? 'One connection' : `${l.connections.length || 'No'} connections`, l.connections.length ? `${given === l.connections.length ? 'All of them are' : given ? `${given} of them ${given === 1 ? 'is' : 'are'}` : 'None of them is'} given to someone. No creature ever sees a key.` : 'They can’t reach any account or service.', go(cx.href('connections'), l.connections.length ? 'See them' : 'Add one')) : row('con', 'The connections can’t be read now', '')}${row('yes', yes ? `${yes === 1 ? 'One waits' : `${yes} wait`} for your yes` : 'Nothing waits for your yes', yes ? 'They can’t go on without you.' : 'Whoever has to ask you first shows up here.', yes ? go(cx.href('roles', { sub: 'log' }), 'Answer') : '')}</section>`
 }
 
 export default {
   css: true, every: 20_000,
   async load(cx) {
     const first = living().slice(0, living().length > SHOWN + 1 ? SHOWN : SHOWN + 1)
-    const [c, m, l, minds] = await Promise.all([quiet(get('/costs', cx.signal)), quiet(get('/models', cx.signal)), quiet(get('/connections', cx.signal)), Promise.all(first.map(async (x) => { const t = await quiet(of(x.id).get('/brain/topics', cx.signal)); return { c: x, n: t?.brain === 'ok' ? t.believes + t.remembers : null } }))])
-    return { costs: c, models: m?.models ?? null, connections: l, minds }
+    const [c, m, l, minds, bounds] = await Promise.all([quiet(get('/costs', cx.signal)), quiet(get('/models', cx.signal)), quiet(get('/connections', cx.signal)), Promise.all(first.map(async (x) => { const t = await quiet(of(x.id).get('/brain/topics', cx.signal)); return { c: x, n: t?.brain === 'ok' ? t.believes + t.remembers : null } })), Promise.all(shownOf(cx).map((x) => boundsOf(x, cx.signal)))])
+    return { costs: c, models: m?.models ?? null, connections: l, minds, bounds: Object.fromEntries(bounds) }
   },
   view: (cx) => frame(cx, { title: 'Safety and privacy', line: 'What they know, who can read it, what it costs, and how to stop it.', body: html`${stop(cx)}<div class="asg">${knows(cx)}${reads(cx)}${costs(cx)}${touches(cx)}</div>` }),
 }

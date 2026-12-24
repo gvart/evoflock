@@ -34,10 +34,10 @@ test('in container mode the engine is kept for the next births, and each creatur
   stub('install', 'mkdir -p "$(dirname "${!#}")"; cp "${@: -2}"')
   // nothing of this machine's own but what the script needs, so a podman here is not found
   const own = (n: string) => execFileSync('/bin/sh', ['-c', `command -v ${n}`], { encoding: 'utf8', env: process.env }).trim()
-  for (const n of ['node', 'git', 'bash', 'sh', 'env', 'realpath', 'dirname', 'cat', 'grep', 'head', 'sed', 'mkdir', 'cp', 'chmod', 'rm']) symlinkSync(own(n), at(`bin/${n}`))
+  for (const n of ['node', 'git', 'bash', 'sh', 'env', 'realpath', 'dirname', 'cat', 'grep', 'head', 'sed', 'mkdir', 'cp', 'chmod', 'rm', 'stat']) symlinkSync(own(n), at(`bin/${n}`))
   const here = at('update-engine')
   writeFileSync(here, readFileSync(script, 'utf8').replace(/^\[\[ \$EUID -eq 0 \]\].*$/m, '').replaceAll('PATH=/usr/local/bin:/usr/bin:/bin', 'PATH="$PATH"')
-    .replaceAll('/run/keeper', at('run/keeper')).replaceAll('/var/lib/', `${at('var/lib')}/`).replaceAll('/opt/keeper', join(import.meta.dirname, '..')).replaceAll('/tmp/engine-update', at('engine-update')))
+    .replaceAll('/run/keeper', at('run/keeper')).replaceAll('/var/lib/', `${at('var/lib')}/`).replaceAll('/opt/keeper', join(import.meta.dirname, '..')).replaceAll('/tmp/engine-update', at('engine-update')).replaceAll('/etc/creature-models/bounds.json', at('bounds.json')))
   const run = (why: string) => new Promise<{ code: number | null; out: string }>((done) => {
     const p = spawn('bash', [here, at('new.bundle'), why], { env: { ...env, PATH: at('bin'), BARE_HOST: 'off' } })
     let out = ''
@@ -54,6 +54,32 @@ test('in container mode the engine is kept for the next births, and each creatur
     assert.equal(JSON.parse(readFileSync(at('var/lib/creatures/2/data/control/notice.json'), 'utf8')).text, 'Your code was updated by the person who made you. Why: you can count to two\nWhat changed:\n- it is two')
     assert.match(r.out, /creature 3 has no living engine: skipped/)
     assert.ok(!existsSync(at('home/creature')))
+    // without the internet its packages are fetched on another network, where none of its own scripts run, and only from the maker's list
+    const pack = (n: number) => { writeFileSync(at('export/package.json'), `{"n":${n}}`); git(at('export'), 'add', '-A'); git(at('export'), 'commit', '-qm', `pack ${n}`); git(at('export'), 'bundle', 'create', '-q', at('new.bundle'), '--all') }
+    const calls = () => { const f = at('docker.log'), t = readFileSync(f, 'utf8').trim().split('\n'); writeFileSync(f, ''); return t }
+    calls(); pack(1)
+    const open = await run('')
+    assert.equal(open.code, 0, open.out)
+    assert.match(calls().find((c) => c.startsWith('run'))!, /--network creature-2 .*npm ci --omit=dev --no-audit/)
+    writeFileSync(at('bounds.json'), '{"2":{"off":["internet"],"at":1}}')
+    pack(2)
+    const shut = await run('')
+    assert.equal(shut.code, 0, shut.out)
+    const ci = calls().find((c) => c.startsWith('run'))!
+    assert.match(ci, /--network creature-0 .*npm ci --omit=dev --ignore-scripts/)
+    assert.doesNotMatch(ci, /\/home:/)
+    const engine = at('var/lib/creatures/2/home/engine')
+    writeFileSync(join(engine, '.npmrc'), 'registry=http://elsewhere'); git(engine, 'add', '-A'); git(engine, 'commit', '-qm', 'mine')
+    const before = git(engine, 'rev-parse', 'HEAD')
+    pack(3)
+    const own = await run('')
+    assert.equal(own.code, 1)
+    assert.match(own.out, /has no internet and has its own list of packages/)
+    assert.equal(git(engine, 'rev-parse', 'HEAD'), before)
+    assert.ok(!calls().some((c) => c.startsWith('run')))
+    writeFileSync(at('bounds.json'), '{}')
+    git(engine, 'rm', '-q', '.npmrc'); git(engine, 'commit', '-qm', 'gone')
+    assert.equal((await run('')).code, 0)
     // again: nothing to do
     const again = await run('')
     assert.deepEqual([again.code, /already up to date/.test(again.out)], [0, true], again.out)

@@ -924,6 +924,27 @@ test('GET /api/settings returns what the helper returns', async () => {
   } finally { await w.close() }
 })
 
+test('what a creature may use is read and set through its own address, and what was set is in the log', async () => {
+  const w = await makeWorld()
+  try {
+    assert.equal((await fetch(w.base + '/api/bounds')).status, 401)
+    const cookie = await login(w), bounds = { internet: false, commands: true, bare: true, unable: {}, doubts: ['before'] }
+    const put = (body: unknown, origin = w.base) => fetch(w.base + '/api/bounds', { method: 'PUT', headers: { cookie, origin, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    w.reply.next = { ok: true, bounds } as any
+    assert.deepEqual(await (await get(w, '/api/bounds', cookie)).json(), { bounds })
+    const r = await put({ internet: false })
+    assert.deepEqual([r.status, await r.json()], [200, { bounds }])
+    assert.deepEqual(w.sent, [{ do: 'bounds-get' }, { do: 'bounds-set', internet: false }])
+    assert.equal((await put({ internet: false }, 'https://elsewhere.example')).status, 403)
+    w.reply.next = { ok: false, status: 409, error: 'its engine is older than this; update it first' } as any
+    assert.equal((await put({ commands: false })).status, 409)
+    assert.deepEqual(w.log.since(0, 1000).filter((e) => e.type === 'owner-command').map((e) => e.payload), [
+      { do: 'bounds-set', ok: true, internet: false }, { do: 'bounds-set', ok: false, commands: false, error: 'its engine is older than this; update it first' }])
+    // not by the way every other command goes
+    assert.equal((await fetch(w.base + '/api/command', { method: 'POST', headers: { cookie, origin: w.base, 'content-type': 'application/json' }, body: '{"do":"bounds-set","internet":true}' })).status, 400)
+  } finally { await w.close() }
+})
+
 test('accounts need a session, and a cross-origin POST is refused', async () => {
   const w = await makeWorld()
   try {

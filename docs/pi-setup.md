@@ -896,6 +896,39 @@ These have addresses but no buttons yet.
 
 A question waits for 7 days. The creature goes on meanwhile, and is told what came of it when it wakes next. A yes does not wake it.
 
+## Without the internet, or without programs
+
+Under **Safety and privacy, What they may touch** each creature has two switches: **Internet** and **Programs**. Both are on
+until you change them. A change starts the creature again right away, which cuts short what it is doing. `GET` and
+`PUT /api/c/<id>/bounds` do the same. Nothing the creature does can turn a switch, and no role can.
+
+**No internet.** The block is in this computer's firewall, in a table of its own (`nft list table inet creatures_limits`), and
+is put up again every ten seconds. The creature still reaches the board and the relay, so it can think, talk, use the
+connections you gave it and be reached by you. Its calls to Claude go through the relay with its own login. The relay lets a call
+on only when nothing in it would have the provider search, open a page or fetch a file. It is a block for this creature only: others on
+its boards may have the internet and could pass things on.
+
+**No programs.** The creature gets a list of tools without a shell. It runs a copy of its engine that it cannot change, made
+from the last engine bundle, and there is no `git`. Its own engine is kept as it is, read-only, and runs again when you switch programs back on.
+Its engine must have the last update first. An update while programs are off reaches it when it sleeps.
+
+**The creature that lives on the computer itself** (creature 1) had full control of that computer, so three things differ:
+
+- Either switch takes away its right to become root, `/etc/sudoers.d/010-creature`. The file waits in `/etc/creatures` and comes back
+  when both are on again. The rest is in `/etc/systemd/system/creature.service.d/bounds.conf`.
+- No internet holds for its account, whichever program it runs. No programs holds for the creature itself: it can only write to its
+  own folders, and its crontab is laid aside. **What it set up before can go on running,** such as a service, a program of its desktop, or one that
+  runs as root. If you don't trust what it did, install the computer again.
+- If the computer has `systemd-resolved`, the creature can still look up names of websites, but not open them. The page says so,
+  and also when it still has other admin rights.
+
+Where the computer has no working `nft`, the internet cannot be switched off, and the page says that instead. A copy starts with the
+switches of the creature it is of; everyone else who is born starts with both on. The sign-in link for a Claude plan does not work for creature 1
+while it has no internet: paste a token, or switch the internet on for that moment. Engine updates work, but not for a creature without the
+internet that has its own list of packages.
+
+To check it: `sudo npm run test:bounds` in `keeper/` tries both blocks with Docker and this computer's firewall.
+
 ## Roles, the Housekeeper and commands
 
 A role lets one creature look after others. It is told of its role when it wakes and has tools for it; a creature without a role is told nothing and has none. These have addresses but no buttons yet.

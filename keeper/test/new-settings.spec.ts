@@ -80,6 +80,52 @@ test('light or dark, and a new password that is the only one from then on', asyn
   expect(wrong).toEqual([])
 })
 
+test('safety: the internet and programs are switched off for one of them, after a question', async ({ page }) => {
+  const wrong = await enter(page, '#/safety')
+  const all = page.locator('.sfm'), it = all.nth(0)
+  await expect(all).toHaveCount(3)
+  const name = (await it.locator('b').textContent())!
+  await expect(it).toContainText('Uses the internet, and controls the whole computer it lives on.')
+  const net = it.getByRole('switch', { name: `${name} can use the internet` }), programs = it.getByRole('switch', { name: `${name} can run programs` })
+  await net.click()
+  const box = page.getByRole('dialog')
+  await expect(box).toContainText('cuts short what it is doing now')
+  await box.getByRole('button', { name: 'Not now' }).click()
+  await expect(net).toHaveAttribute('aria-checked', 'true')
+  await net.click()
+  await box.getByRole('button', { name: 'No internet' }).click()
+  await expect(net).toHaveAttribute('aria-checked', 'false')
+  await expect(page.getByRole('status').filter({ hasText: `${name} has no internet now.` })).toBeVisible()
+  await expect(it).toContainText('what it set up there before can go on running')
+  await programs.click()
+  await box.getByRole('button', { name: 'No programs' }).click()
+  await expect(it).toContainText('Has no internet and can’t run programs.')
+  expect((await read(page, '/c/1/bounds')).bounds).toMatchObject({ internet: false, commands: false })
+  // one whose engine is too old says why
+  await expect(all.nth(2)).toContainText('Its engine has to be updated')
+  await expect(all.nth(2).getByRole('switch').nth(1)).toBeDisabled()
+  // a no is said, and the switch shows what is true
+  await page.route('**/api/c/2/bounds', (r) => (r.request().method() === 'PUT' ? r.fulfill({ status: 500, contentType: 'application/json', body: '{"ok":false,"error":"this computer did not take it"}' }) : r.continue()))
+  await all.nth(1).getByRole('switch').nth(0).click()
+  await box.getByRole('button', { name: 'No internet' }).click()
+  await expect(page.getByRole('alert')).toHaveText('this computer did not take it')
+  await expect(all.nth(1).getByRole('switch').nth(0)).toHaveAttribute('aria-checked', 'true')
+  await programs.click()
+  await box.getByRole('button', { name: 'Let it' }).click()
+  await expect(programs).toHaveAttribute('aria-checked', 'true')
+  expect(wrong).toEqual([])
+})
+
+test('safety: with many of them four are shown, and all when asked', async ({ page }) => {
+  await house.close(); house = await demo({ size: 7 })
+  await enter(page, '#/safety')
+  await expect(page.locator('.sfm')).toHaveCount(4)
+  await page.getByRole('button', { name: 'See all 7' }).click()
+  await expect(page.locator('.sfm').getByRole('switch')).toHaveCount(14)
+  await page.getByRole('button', { name: 'Show fewer' }).click()
+  await expect(page.locator('.sfm')).toHaveCount(4)
+})
+
 test('safety: one press pauses everyone, another lets them go on, and the lab’s money is set', async ({ page }) => {
   const wrong = await enter(page, '#/safety')
   await expect(page.getByText('Alba remembers 5 things')).toBeVisible()
