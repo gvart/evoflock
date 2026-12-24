@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { creatureFrom, type Creature } from '../src/observatory.ts'
+import { asksFrom, creatureFrom, doneFrom, type Creature } from '../src/observatory.ts'
 import { allPaused, heading, heads, news, waiting } from '../src/words.ts'
 
 const T = Date.UTC(2026, 11, 24, 12, 0)
-const one = (id: string, over: Partial<Creature> = {}): Creature => ({ id, name: `N${id}`, awake: false, paused: false, tint: 'unknown', line: '', unread: 0, talks: true, reachable: true, needs: [], wrote: null, ...over })
-const ok = (...creatures: Creature[]) => ({ status: 'ok' as const, creatures })
+const one = (id: string, over: Partial<Creature> = {}): Creature => ({ id, name: `N${id}`, awake: false, paused: false, tint: 'unknown', line: '', unread: 0, talks: true, reachable: true, needs: [], wrote: null, drew: null, ...over })
+const ok = (...creatures: Creature[]) => ({ status: 'ok' as const, creatures, asks: null, done: null })
 
 test('a creature is read from its two answers, with a time in its own zone', () => {
   const now = { at: T, timeZone: 'Europe/Berlin', paused: false, nextWakeAt: T + 3_600_000, mood: { valence: 1, arousal: -1 }, goals: [{ status: 'done', text: 'a' }, { status: 'active', text: 'Draws the fourth bird' }], message: { direction: 'out', at: 5, text: 'hello' }, alerts: [{ kind: 'gap', level: 'warn', text: 'x' }, { kind: 'login', level: 'warn', text: 'It cannot think' }, { kind: 'chain', level: 'danger', security: true, text: 'broken' }] }
@@ -59,4 +59,26 @@ test('at most five heads, six when that is everybody; whoever wrote is among the
   const h = heads(many, '50')
   assert.equal(h.more, 45)
   assert.deepEqual(h.shown.map((c) => c.id), ['1', '2', '31', '41', '50'])
+})
+
+test('a question, a finished job and a new picture are told once, and a question waits until it is answered', () => {
+  const asks = asksFrom({
+    creatures: [{ id: 2, name: 'Moss', reasons: [{ kind: 'wrote', text: 'hi' }, { kind: 'asks', waits: [{ id: 'r1', text: 'May I send it?', answer: 'yes' }, { text: 'no id' }] }] }],
+    others: [{ id: 'q3-9', text: 'Which one?', creature: null }],
+  })
+  assert.deepEqual(asks, [{ id: 'r1', creature: '2', name: 'Moss', text: 'May I send it?' }, { id: 'q3-9', creature: null, name: null, text: 'Which one?' }])
+  const run = (over: object) => ({ id: 5, text: 'Find a train', run: { id: 8, state: 'ready', fresh: true, who: { id: 2, name: 'Moss' }, result: { title: 'The 9:06' }, ...over } })
+  const done = doneFrom({ jobs: [run({}), run({ state: 'asks' }), run({ fresh: false }), { id: 6, run: null }] })
+  assert.deepEqual(done, [{ job: 5, run: 8, creature: '2', name: 'Moss', text: 'The 9:06' }])
+  assert.deepEqual([asksFrom({}), doneFrom({ jobs: 'x' })], [[], []])
+
+  const before = { ...ok(one('2', { name: 'Moss', drew: 1 })), asks: [], done: [] }, after = { ...ok(one('2', { name: 'Moss', drew: 2 })), asks, done }
+  assert.deepEqual(news(before, after).map((n) => [n.kind, n.id, n.job, n.title, n.body]), [
+    ['drew', '2', undefined, 'Moss drew something new', 'It is on its canvas.'],
+    ['asks', '2', undefined, 'Moss asks you', 'May I send it?'], ['asks', '', undefined, 'Somebody asks you', 'Which one?'],
+    ['done', '2', 5, 'Moss is done', 'The 9:06'],
+  ])
+  assert.deepEqual(news(after, after), [])
+  assert.deepEqual(news({ ...before, asks: null, done: null }, { ...after, creatures: before.creatures }), []) // nothing to compare with
+  assert.deepEqual(waiting([], ['ask r1'], asks).map((w) => [w.id, w.key, w.canPutAway]), [['2', 'ask r1', false], ['', 'ask q3-9', false]])
 })
