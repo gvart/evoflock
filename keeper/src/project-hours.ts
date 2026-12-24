@@ -5,11 +5,11 @@ export type Day = { parts: Pick<PartView, 'start' | 'end' | 'profile' | 'kind'>[
 
 const QUARTER = 15 * 60_000, AHEAD = 7 * 24 * 3_600_000
 const minute = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))
-const works = (p: Day['parts'][number]) => p.kind !== 'sleep' && p.kind !== 'rest' && p.profile !== 'asleep'
+const isWork = (p: Day['parts'][number]) => p.kind !== 'sleep' && p.kind !== 'rest' && p.profile !== 'asleep'
 
-/** For a week from `now`, in order. Not known: any time. */
-export function openTimes(day: Day | null, now: number): { from: number; to: number }[] {
-  const to = now + AHEAD
+/** For a week from `now`, or as long as `ahead` says, in order. Not known: any time. `works`: which parts of its day count. */
+export function openTimes(day: Day | null, now: number, works: (p: Day['parts'][number]) => boolean = isWork, ahead = AHEAD): { from: number; to: number }[] {
+  const to = now + ahead
   if (day?.pause && day.pause.until === null) return []
   const from = Math.max(now, day?.pause?.until ?? now)
   if (from >= to) return []

@@ -193,6 +193,16 @@ test('change something goes back to it; good ends it, and there is no word of it
   assert.equal((await w.call('POST', '/jobs/fit', { text: 'Shorten my speech again' })).fit.why.kind, 'did')
 })
 
+test('who is best at something: everyone here is looked at, and each comes with what speaks for it', async () => {
+  alba.brain.remember({ kind: 'belief', text: 'A speech is a letter read aloud' }, 1)
+  const r = await w.call('GET', `/skills?q=${encodeURIComponent('Who is best at speeches?')}`)
+  assert.deepEqual([r.status, r.looked, r.unread, r.found.map((g: any) => [g.id, g.name, g.job, g.why.map((x: any) => x.kind)])], [200, 3, [], [[2, 'Moss', true, ['did', 'knows']], [1, 'Alba', true, ['knows']]]], JSON.stringify(r))
+  assert.match(r.found[1].why[0].text, /“A speech is a letter read aloud”/)
+  assert.deepEqual((await w.call('GET', '/skills?q=chess')).found, [])
+  for (const q of ['', '%20', 'who%20is%20best', 'x'.repeat(201)]) assert.equal((await w.call('GET', `/skills?q=${q}`)).status, 400, q)
+  assert.equal((await fetch(`${w.base}/api/skills?q=chess`)).status, 401)
+})
+
 test('one that repeats comes when it is due, and can be paused, changed, stopped and removed', async () => {
   const at = new Date(w.now.t + 3 * MINUTE).toISOString().slice(11, 16)
   const made = await w.call('POST', '/jobs', { text: 'News, please', who: 1, repeat: { days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], time: at, zone: 'UTC' } })

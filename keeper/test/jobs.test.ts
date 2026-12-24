@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Chat, No, type Life } from '../src/chat.ts'
-import { bestFit, type Candidate } from '../src/job-fit.ts'
+import { bestFit, goodAt, type Candidate } from '../src/job-fit.ts'
 import { plainSteps } from '../src/job-how.ts'
 import { nextTime, tonight, type Repeat } from '../src/job-times.ts'
 import { Jobs } from '../src/jobs.ts'
@@ -258,6 +258,32 @@ test('who fits best, and why', () => {
   assert.deepEqual([bestFit('zebra crossing', [one(1, { open: 1 }), one(2)])!.id, bestFit('zebra crossing', [one(1, { open: 1 }), one(2)])!.why.kind], [2, 'free'])
   assert.equal(bestFit('Berlin photos', [one(1, { knows: ['Berlin photos'], paused: true }), one(2)])!.id, 2)
   assert.equal(bestFit('zebra', [one(2), one(1)])!.why.kind, 'any')
+  const tested = bestFit('Contracts, please', [one(1, { knows: ['a contract is a promise'] }), one(2, { tests: [{ name: 'Reads contracts', right: 9, of: 10 }] })])!
+  assert.deepEqual([tested.id, tested.why.kind], [2, 'tested'])
+  assert.equal(bestFit('Contracts', [one(1, { tests: [{ name: 'Contracts', right: 1, of: 10 }] }), one(2, { knows: ['contracts'] })])!.id, 2, 'a test that went badly chooses nobody')
+})
+
+test('who is good at something: everyone with a word for it, the best first, with what speaks for each', () => {
+  const one = (id: number, over: Partial<Candidate> = {}): Candidate => ({ id, name: `c${id}`, paused: false, open: 0, did: [], knows: [], ...over })
+  const all = [
+    one(1, { knows: ['The sea is wide', 'I can read a contract and find what is missing'] }),
+    one(2, { did: ['Read the contract with our landlord'], open: 3 }),
+    one(3, { tests: [{ name: 'Small print', about: 'Questions about contracts', right: 8, of: 10 }], paused: true }),
+    one(4, { knows: ['I like boats'] }),
+    one(5, { tests: [{ name: 'Contracts', right: 2, of: 10 }] }),
+  ]
+  const found = goodAt('Who is best at contracts?', all)!
+  assert.deepEqual(found.map((g) => g.id), [2, 3, 1, 5], 'being busy or on pause makes nobody less able')
+  assert.deepEqual(found.map((g) => g.why.map((w) => w.kind)), [['did'], ['tested'], ['knows'], ['tested']])
+  assert.match(found[2]!.why[0]!.text, /“I can read a contract and find what is missing”/)
+  assert.match(found[3]!.why[0]!.text, /2 of 10/)
+  assert.deepEqual(goodAt('writing', [one(1, { knows: ['I write letters'] })])!.map((g) => g.id), [1])
+  assert.deepEqual(goodAt('SQL', [one(1, { knows: ['a sql join'] }), one(2, { knows: ['squalls'] })])!.map((g) => g.id), [1], 'short words count')
+  assert.deepEqual(goodAt('HR', [one(1, { knows: ['HR writes the offers'] })])!.map((g) => g.id), [1])
+  assert.deepEqual(goodAt('taxes', [one(1, { knows: ['a tax is due'] })])!.map((g) => g.id), [1])
+  assert.deepEqual(goodAt('chess', all), [])
+  assert.equal(goodAt('who is the best?', all), null)
+  assert.equal(goodAt('contracts', [one(1, { knows: ['contracts'], open: 2 }), one(2, { knows: ['contracts'] })])![0]!.id, 2, 'between equals, whoever is free')
 })
 
 test('what the record shows of how it was done, in plain lines', () => {
