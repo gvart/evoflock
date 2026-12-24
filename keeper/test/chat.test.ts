@@ -203,7 +203,7 @@ test('rooms: names, closing, one that lives alone, and a head kept away', () => 
   no(() => chat.openRoom(' ', [1]), /1 to 60/)
   no(() => chat.openRoom('x', []), /somebody/)
   no(() => chat.openRoom('x', [9]), /no such creature/, 404)
-  no(() => chat.openRoom('x', ['h1:2']), /another machine/, 409)
+  no(() => chat.openRoom('x', ['h1:2']), /no such creature/, 404)
   who.get(3)!.alone = true
   no(() => chat.changeRoom(r, { add: [3] }), /living on its own/, 409)
   assert.equal(chat.me(3), null)

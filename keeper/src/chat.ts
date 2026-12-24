@@ -21,6 +21,7 @@ const MAX_FILE_NAME = 120
 const MAX_ABOUT = 200
 const MAX_OPTIONS = 6
 const FEED_PAGE = 100
+export const MISSED = 300
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
 export const PERSON = 0
@@ -31,12 +32,12 @@ const SOMEONE = 'someone'
 export type People = {
   ids(): number[]
   name(id: number): string | null
-  life(id: number): { id: number; bornAt: number; alone: boolean; /** a copy of another one: it hears of no room */ copy?: true } | null | undefined
+  life(id: number): { id: number; /** null when that is not known here */ bornAt: number | null; alone: boolean; /** a copy of another one: it hears of no room */ copy?: true } | null | undefined
 }
 export type Life = { creature: number; life: number }
 export type FileRef = { id: string; name: string; type: string; size: number }
 export type RoomView = {
-  id: number; kind: 'one' | 'room'; name: string | null; creature: number | null; closed: boolean; head: string | null; createdAt: number
+  id: number; kind: 'one' | 'room'; name: string | null; creature: number | null; closed: boolean; head: string | null; createdAt: number; /** the last message the owner has seen */ readTo: number
   members: { creature: number; name: string | null; since: number; /** its engine knows of rooms */ hears: boolean }[]; unread: number; last: WordView | null
 }
 export type WordView = {
@@ -140,7 +141,6 @@ export class Chat {
   private nameFor(id: number): string { return oneLine(this.people.name(id)) ?? NEWCOMER }
   /** The life of whoever lives there and can be written to. */
   private living(id: unknown): Life {
-    if (typeof id === 'string' && /^h\d+:\d+$/.test(id)) throw new No('that is not possible yet for a creature on another machine', 409)
     if (typeof id !== 'number' || !this.people.ids().includes(id)) throw new No('no such creature', 404)
     const l = this.people.life(id)
     if (!l) throw new No('nobody lives there', 409)
@@ -603,7 +603,7 @@ export class Chat {
     return this.all('SELECT * FROM rooms ORDER BY id').map((r) => {
       const last = this.one('SELECT * FROM words WHERE room_id = ? ORDER BY id DESC LIMIT 1', r.id as number)
       return {
-        id: r.id as number, kind: r.kind as 'one' | 'room', name: r.name as string | null, creature: r.creature as number | null, closed: r.closed_at !== null, head: r.head as string | null, createdAt: r.created_at as number,
+        id: r.id as number, kind: r.kind as 'one' | 'room', name: r.name as string | null, creature: r.creature as number | null, closed: r.closed_at !== null, head: r.head as string | null, createdAt: r.created_at as number, readTo: r.read_id as number,
         members: this.all('SELECT creature, joined_at FROM members WHERE room_id = ? AND left_at IS NULL ORDER BY creature', r.id as number).map((m) => ({ creature: m.creature as number, name: this.people.name(m.creature as number), since: m.joined_at as number, hears: this.hears(m.creature as number) })),
         unread: (this.one("SELECT count(*) AS n FROM words WHERE room_id = ? AND id > ? AND creature <> 0 AND kind = 'said'", r.id as number, r.read_id as number) as { n: number }).n,
         last: last ? this.view(last) : null,
@@ -622,6 +622,29 @@ export class Chat {
     this.run('UPDATE rooms SET read_id = max(read_id, ?) WHERE id = ?', typeof wordId === 'number' ? Math.min(wordId, last) : last, r.id as number)
     return r
   }
+  /** Counts as read what was said up to then, in a room whose words came from elsewhere just now. */
+  seeUntil(roomId: number, at: number): void {
+    this.run("UPDATE rooms SET read_id = max(read_id, (SELECT coalesce(max(id), 0) FROM words WHERE room_id = ? AND at <= ?)) WHERE id = ?", roomId, at, roomId)
+  }
+  /** What the owner has not read of a creature alone, by the marks of this chat. */
+  unreadFrom(creature: number): number {
+    const l = this.people.life(creature)
+    return l ? (this.one("SELECT count(*) AS n FROM words w JOIN rooms r ON r.id = w.room_id WHERE r.kind = 'one' AND r.creature = ? AND r.life = ? AND w.id > r.read_id AND w.creature <> 0 AND w.kind = 'said'", creature, l.id) as { n: number }).n : 0
+  }
+  /** What was said in a room after one message and up to another, the newest `MISSED` of it. Without `after`: since the owner last
+   *  read, or, where the read marks are kept elsewhere, the last `unread` messages of the creature. */
+  missed(roomId: unknown, o: { after?: number; upTo?: number; unread?: number } = {}): { after: number; upTo: number; words: WordView[]; /** how much of it creatures said, also what did not fit into `words` */ theirs: number } {
+    const r = this.room(roomId), id = r.id as number
+    const upTo = Math.min(o.upTo ?? Number.MAX_SAFE_INTEGER, (this.one('SELECT coalesce(max(id), 0) AS n FROM words WHERE room_id = ?', id) as { n: number }).n)
+    const back = () => (o.unread === undefined ? r.read_id as number : o.unread === 0 ? upTo
+      : ((this.one("SELECT min(id) AS n FROM (SELECT id FROM words WHERE room_id = ? AND creature <> 0 AND kind = 'said' ORDER BY id DESC LIMIT ?)", id, o.unread) as { n: number | null }).n ?? upTo + 1) - 1)
+    const after = o.after ?? back()
+    const where = "room_id = ? AND id > ? AND id <= ? AND kind = 'said' AND gone_at IS NULL"
+    const rows = this.all(`SELECT * FROM words WHERE ${where} ORDER BY id DESC LIMIT ?`, id, after, upTo, MISSED).reverse()
+    return { after, upTo, words: rows.map((w) => this.view(w)), theirs: (this.one(`SELECT count(*) AS n FROM words WHERE ${where} AND creature <> 0`, id, after, upTo) as { n: number }).n }
+  }
+  /** Whether a message is there and was not taken back. */
+  still(id: number): boolean { return this.one("SELECT 1 AS y FROM words WHERE id = ? AND kind = 'said' AND gone_at IS NULL", id) !== undefined }
   find(q: string, limit = 50): WordView[] {
     const words = q.match(/[\p{L}\p{N}]+/gu)?.slice(0, 10)
     if (!words) return []

@@ -29,6 +29,7 @@ import { lockOf, mayChange } from './lock.ts'
 import { bodyNow, grow, nightOver, ordinary, readGrowth, readRules, setRules, type Growth } from './evolution.ts'
 import { familyOf, type Family } from './family.ts'
 import { estimate, moneyOf, setLabLimit, type Costs, type LabSpent } from './lab.ts'
+import { makeCatchUp } from './catch-up.ts'
 import { makeMixing } from './mixing.ts'
 import { BRAIN, readIndex, type Index } from './version-list.ts'
 import { makeAsks } from './asks.ts'
@@ -605,6 +606,7 @@ export function makeSteward(o: StewardOptions) {
       creatures: ids().filter((n) => by.has(n) || plan.has(n)).map((creature) => ({ creature, today: cents(by.get(creature) ?? 0), ...(plan.has(creature) ? { plan: true as const } : {}) })),
     }
   }
+  const catchUp = makeCatchUp({ clock: o.clock, ...(o.models ? { models: { ...o.models, lab: spentByLab, room: roomOf } } : {}) })
   const family = (): Family => familyOf(ids().flatMap((creature) => {
     const env = envFor(creature), data = env?.life?.keeperData
     return data === undefined ? [] : readLives(data).map((life) => ({ creature, life, body: bodyNow(life.diedAt === null ? env!.backupDir : join(life.archivePath ?? '', 'backups'))?.body ?? null }))
@@ -697,6 +699,7 @@ export function makeSteward(o: StewardOptions) {
     if (typeof rest?.do === 'string' && rest.do.startsWith('account-')) return !o.accounts ? { ok: false, error: 'accounts are not kept on this host' } : ids().includes(id) ? handleCentral(o.accounts, living, rest, id) : { ok: false, status: 404, error: 'no such creature' }
     if (typeof rest?.do === 'string' && rest.do.startsWith('genome-')) return handleGenomes(rest)
     if (typeof rest?.do === 'string' && rest.do.startsWith('mix-')) return mixing.handle(rest)
+    if (typeof rest?.do === 'string' && rest.do.startsWith('catch-')) return catchUp(rest).catch((err) => refused(String(rest.do), err))
     if (rest?.do === 'family-get' || rest?.do === 'costs-get' || rest?.do === 'lab-set') return handleHouse(rest)
     if (typeof rest?.do === 'string' && rest.do.startsWith('project-')) return handleProjects(rest, id)
     if (rest?.do === 'evolution-rules') try { setRules(o.roots.keeperData, rest); return { ok: true } } catch (err) { return failed('evolution-rules', err) }

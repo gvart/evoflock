@@ -30,6 +30,7 @@ import type { GenesView, Genome } from './genes.ts'
 import type { Shown } from './genomes.ts'
 import type { Costs, Estimate } from './lab.ts'
 import type { Family } from './family.ts'
+import type { CatchAnswer } from './catch-up.ts'
 import type { MixAnswer, MixCommand } from './mixing.ts'
 
 export { listBackups } from './version-list.ts'
@@ -67,6 +68,8 @@ export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: stri
 export type GenomeCommand = { do: 'genome-list' } | { do: 'genome-add'; genome: unknown } | { do: 'genome-get'; id: string } | { do: 'genome-remove'; id: string }
 /** Of more than one creature, answered by the steward: a mix, the family tree, today's costs and the limit of the lab. */
 export type HouseCommand = MixCommand | { do: 'family-get' } | { do: 'costs-get' } | { do: 'lab-set'; day: unknown }
+/** What the owner missed in a room, summed up by a saved model; answered by the steward. */
+export type CatchCommand = { do: 'catch-up'; model: unknown; start?: unknown; words: unknown } | { do: 'catch-get' | 'catch-stop'; id: string }
 /** The saved models of this host, answered by the steward. */
 export type ModelCommand = { do: 'model-list' } | { do: 'model-add'; set: unknown } | { do: 'model-change'; id: string; set: unknown } | { do: 'model-remove'; id: string } | { do: 'model-test'; id: string }
   | { do: 'model-prices'; provider: string; modelId: string; id?: string; key?: string | null } | { do: 'model-spend' }
@@ -99,12 +102,13 @@ export type Result = { ok: boolean; error?: string; status?: number; waiting?: b
   /** by which its wordings are found; never for a page */ marks?: string[]
   /** a mix that is being made, and what help with it would cost */ mix?: MixAnswer; estimate?: Estimate
   family?: Family; costs?: Costs
+  catch?: CatchAnswer
   genes?: GenesView; genome?: Genome; genomes?: Shown[]; card?: Shown }
 
 const MAX_TEXT = 4000
 const MAX_REQUEST = 16 * 1024
 const OLD_MOST_PARTS = 8 // of a day, for an engine without kinds
-const BRINGS = ['{"do":"genome-add",', '{"do":"mix-set",'], MAX_BROUGHT = 2 * 1024 * 1024 // only a file that somebody brings is larger, and a mix of many single things
+const BRINGS = ['{"do":"genome-add",', '{"do":"mix-set",', '{"do":"catch-up",'], MAX_BROUGHT = 2 * 1024 * 1024 // only a file that somebody brings is larger, a mix of many single things, and what was said in a room
 const LIMIT_KEYS = ['weeklyShare', 'fiveHourReserve', 'weeklyReserve'] as const
 
 

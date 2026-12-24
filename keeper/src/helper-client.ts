@@ -1,12 +1,12 @@
 import { connect } from 'node:net'
 import type { AskCommand } from './asks.ts'
 import type { ConnectionCommand } from './connections.ts'
-import type { AccountCommand, ClaudeCommand, Command, GenomeCommand, HouseCommand, ModelCommand, ProjectCommand, Result } from './helper.ts'
+import type { AccountCommand, CatchCommand, ClaudeCommand, Command, GenomeCommand, HouseCommand, ModelCommand, ProjectCommand, Result } from './helper.ts'
 import type { RoleCommand } from './roles.ts'
 import type { ExperimentCommand } from './experiments.ts'
 import { TAKES_LONG } from './versions.ts'
 
-export type AnyCommand = Command | ClaudeCommand | ModelCommand | AccountCommand | GenomeCommand | HouseCommand | ConnectionCommand | RoleCommand | ExperimentCommand | AskCommand | ProjectCommand
+export type AnyCommand = Command | CatchCommand | ClaudeCommand | ModelCommand | AccountCommand | GenomeCommand | HouseCommand | ConnectionCommand | RoleCommand | ExperimentCommand | AskCommand | ProjectCommand
 
 /** What sends one JSON line to the helper's socket and gives back the one it answers. */
 export function helperClient(socketPath: string) {

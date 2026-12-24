@@ -1,9 +1,12 @@
 import { existsSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { Afar } from './afar.ts'
 import { Board } from './board.ts'
-import { Chat, No, type BrainWord, type Life, type People, type RoomView } from './chat.ts'
+import { REMOTE_BASE } from './board-server.ts'
+import { quotes, type CatchAnswer, type Heard } from './catch-up.ts'
+import { Chat, No, type BrainWord, type Life, type People, type RoomView, type WordView } from './chat.ts'
 import { sendFile, takeFile } from './chat-serve.ts'
-import type { Command, Result } from './helper.ts'
+import type { CatchCommand, Command, Result } from './helper.ts'
 import { tiesOf, type Feelings } from './ties.ts'
 
 /** The one chat, for the owner: /api/chat and below. */
@@ -13,6 +16,9 @@ export type ChatContext = {
   boardDb?: string
   now: () => number
   people: People
+  /** the creatures of paired hosts, which are in `people` too */
+  afar?: { of: Afar; /** as talk, from its host, with the life it is of; throws when that does not answer */ talk(id: number, count: number, before: number): Promise<{ life: number | null; rows: BrainWord[] }>
+    /** whether its host answers now */ here(host: string): boolean; pairedAt(host: string): number }
   /** what a creature and its owner said to each other alone, from its brain, up to `count` before the message `before`, in
    *  order; null when that cannot be read */
   talk(id: number, count: number, before: number): BrainWord[] | null
@@ -22,6 +28,8 @@ export type ChatContext = {
   markTalk(id: number): void
   /** a command to the helper for one creature, kept in its log */
   tell(id: number, c: Command, note: Record<string, unknown>): Promise<Result>
+  /** asks the helper for something about the chat itself; `note`: kept in the log */
+  ask(c: CatchCommand, note?: Record<string, unknown>): Promise<Result>
   /** the name of a project that needs this room as it is */
   uses?(room: number): string | null
   json(res: ServerResponse, status: number, body: unknown): void
@@ -39,7 +47,7 @@ function metOnBoards(boardDb: string, now: () => number, people: People): [Life,
     const threads = new Map<number, Set<number>>()
     for (const p of b.db.prepare('SELECT thread_id AS thread, creature_id AS creature, name, at FROM posts').all() as { thread: number; creature: number; name: string | null; at: number }[]) {
       const l = lives.get(p.creature)
-      if (l && p.at >= l.bornAt && p.name === l.name) threads.set(p.thread, (threads.get(p.thread) ?? new Set()).add(p.creature))
+      if (l && l.bornAt !== null && p.at >= l.bornAt && p.name === l.name) threads.set(p.thread, (threads.get(p.thread) ?? new Set()).add(p.creature))
     }
     return [...threads.values()].flatMap((s) => { const ids = [...s]; return ids.flatMap((x, i) => ids.slice(i + 1).map((y): [Life, Life] => [{ creature: x, life: lives.get(x)!.id }, { creature: y, life: lives.get(y)!.id }])) })
   } finally { b.close() }
@@ -67,18 +75,83 @@ export function chatRoutes(c: ChatContext) {
     }
     ch.sync(id, rows)
   }
-  const unread = (r: RoomView) => (r.kind === 'one' && !r.closed ? { ...r, unread: c.talkUnread(r.creature!) } : r)
+  const isAfar = (id: number) => id >= REMOTE_BASE
+  /** The same for one on a paired host, asked there. */
+  async function syncAfar(ch: Chat, id: number): Promise<void> {
+    const life = c.people.life(id)?.id, at = c.afar!.of.at(id), have = ch.syncedTo(id), rows: BrainWord[] = []
+    if (life === undefined || !at) return
+    for (let before = Number.MAX_SAFE_INTEGER; ;) {
+      const page = await c.afar!.talk(id, PAGE, before)
+      // somebody else lives there by now
+      if (page.life !== null && page.life !== life) return
+      rows.unshift(...page.rows)
+      if (page.rows.length < PAGE || page.rows[0]!.at < have) break
+      before = page.rows[0]!.id
+    }
+    if (c.people.life(id)?.id !== life) return
+    ch.sync(id, rows)
+    // what it said before this was kept here is not new to the owner
+    if (have === 0) ch.seeUntil(ch.roomWith(id), Math.max(c.afar!.of.since, c.afar!.pairedAt(at.host)))
+  }
+  /** The same for a page that waits: with what is here already when the host is away. */
+  async function fresh(ch: Chat, id: number): Promise<void> {
+    if (!c.afar!.here(c.afar!.of.at(id)?.host ?? '')) return
+    try { await syncAfar(ch, id) } catch (err) { console.error('chat: asking a paired host:', (err as Error).message) }
+  }
+  // by creature: up to which of its messages this has been done
+  const taken = new Map<number, string>()
+  /** What a paired host said of its creatures: who lives there, and whether one has written. */
+  async function fromHost(host: string, creatures: Record<string, unknown>[]): Promise<Map<number, number>> {
+    const { of } = c.afar!, out = new Map<number, number>(), living: { id: number; n: number; said: unknown }[] = []
+    for (const x of creatures) {
+      const n = Number(x.id), life = x.lifeId
+      // no life is no answer: nobody is put out of a room for that
+      if (!Number.isInteger(n) || n < 1 || n > 9999 || typeof life !== 'number') continue
+      const id = of.heard(host, n, { name: typeof x.name === 'string' ? x.name : null, life, dead: x.alive !== true, alone: x.mode === 'alone', copy: x.copy === true })
+      if (x.alive === true) living.push({ id, n, said: x.said })
+    }
+    // a house without them makes no chat here
+    if (living.length === 0 && !made) return out
+    const ch = chat()
+    ch.settle()
+    for (const { id, n, said } of living) {
+      const mark = `${c.people.life(id)?.id} ${said}`
+      if (typeof said === 'number' && taken.get(id) !== mark) try { await syncAfar(ch, id); taken.set(id, mark) } catch { /* the next time */ }
+      out.set(n, ch.unreadFrom(id))
+    }
+    return out
+  }
+
+  // ---- as the page has it: a creature of a paired host is "h1:2" there
+  const id_ = (n: number): number | string => (c.afar ? c.afar.of.global(n) : n)
+  const local = (v: unknown): unknown => (c.afar ? c.afar.of.local(v) : v)
+  const locals = (v: unknown): unknown => (Array.isArray(v) ? v.map(local) : v)
+  const wordOut = (w: WordView) => ({ ...w, creature: w.creature === null ? null : id_(w.creature), readBy: w.readBy.map(id_), faces: w.faces.map((f) => ({ ...f, who: f.who.map(id_) })), ask: w.ask && w.ask.map((o) => ({ ...o, who: o.who.map(id_) })) })
+  const unreadIn = (r: RoomView) => (r.kind === 'one' && !r.closed && !isAfar(r.creature!) ? c.talkUnread(r.creature!) : r.unread)
+  const unread = (r: RoomView) => ({ ...r, unread: unreadIn(r), creature: r.creature === null ? null : id_(r.creature), members: r.members.map((m) => ({ ...m, creature: id_(m.creature) })), last: r.last && wordOut(r.last) })
 
   /** Into a room with one creature, through the helper: only what it took was said. */
   async function deliver(ch: Chat, id: number, roomId: number): Promise<void> {
     const r = ch.rooms().find((x) => x.id === roomId)!
     if (r.kind !== 'one') return
-    const p = ch.parcel(id)
-    const sent = await c.tell(r.creature!, { do: 'message', ...p }, { length: p.text.length, ...(p.files.length ? { files: p.files.length } : {}) })
+    const whole = ch.parcel(id)
+    // the host of one afar may be from before a message had more than its words
+    const p = isAfar(r.creature!) && !ch.hears(r.creature!) ? { text: whole.text } : whole
+    const sent = await c.tell(r.creature!, { do: 'message', ...p }, { length: p.text.length, ...(whole.files.length ? { files: whole.files.length } : {}) })
     if (sent.ok) return
     ch.unsay(id)
     throw new No(sent.error ?? 'it could not be sent', /Talk is closed|nobody lives here/.test(sent.error ?? '') ? 409 : 502)
   }
+
+  const pairs = (l: [number, number][]) => l.map(([a, b]) => [id_(a), id_(b)])
+  // ---- what the owner missed
+  function missed(ch: Chat, room: RoomView, after: unknown, upTo: unknown) {
+    for (const v of [after, upTo]) if (v !== undefined && !(typeof v === 'number' && Number.isSafeInteger(v) && v >= 0)) throw new No('after and upTo must be numbers of messages')
+    return ch.missed(room.id, { ...(after === undefined ? {} : { after: after as number }), ...(upTo === undefined ? {} : { upTo: upTo as number }), ...(room.kind === 'one' && !isAfar(room.creature!) ? { unread: room.closed ? 0 : c.talkUnread(room.creature!) } : {}) })
+  }
+  const heard = (w: WordView): Heard => ({ n: w.id, by: w.creature === null ? null : w.name ?? 'a newcomer', text: w.text.slice(0, 1000), ...(w.files.length ? { files: w.files.slice(0, 5).map((f) => f.name) } : {}), ...(w.answers ? { answers: w.answers.id } : {}) })
+  /** What was taken back since is in no line either. */
+  const summaryOut = (ch: Chat, s: CatchAnswer) => ({ ...s, ...(s.lines ? { lines: s.lines.filter((l) => ch.still(l.message)) } : {}) })
 
   async function answer(req: IncomingMessage, res: ServerResponse, path: string, q: URLSearchParams): Promise<unknown> {
     const ch = chat(), method = req.method ?? 'GET'
@@ -91,19 +164,23 @@ export function chatRoutes(c: ChatContext) {
         const l = c.people.life(id)
         if (!l) return []
         ch.roomWith(id)
-        sync(ch, id)
-        return [{ id, name: c.people.name(id), alone: l.alone, hears: ch.hears(id) }]
+        const at = c.afar && isAfar(id) ? c.afar.of.at(id) : null
+        if (!at) sync(ch, id)
+        return [{ id: id_(id), ...(at ? { host: at.host, away: !c.afar!.here(at.host) } : {}), name: c.people.name(id), alone: l.alone, hears: ch.hears(id) }]
       })
-      return { rooms: ch.rooms().map(unread), creatures, known: ch.known() }
+      return { rooms: ch.rooms().map(unread), creatures, known: ch.known().map((k) => ({ ...k, a: id_(k.a), b: id_(k.b) })) }
     }
-    if (method === 'GET' && at === '/ties') return tiesOf(ch, c.people, c.feelings, c.now())
-    if (method === 'GET' && at === '/find') { for (const id of c.people.ids()) if (c.people.life(id)) sync(ch, id); return { messages: ch.find((q.get('q') ?? '').slice(0, 200)) } }
-    if (method === 'POST' && at === '/strangers') return { strangers: ch.strangers((await body()).members) }
+    if (method === 'GET' && at === '/ties') {
+      const t = tiesOf(ch, c.people, (id) => (isAfar(id) ? null : c.feelings(id)), c.now())
+      return { creatures: t.creatures.map((x) => ({ ...x, id: id_(x.id) })), ties: t.ties.map((x) => ({ ...x, a: id_(x.a), b: id_(x.b) })) }
+    }
+    if (method === 'GET' && at === '/find') { for (const id of c.people.ids()) if (!isAfar(id) && c.people.life(id)) sync(ch, id); return { messages: ch.find((q.get('q') ?? '').slice(0, 200)).map(wordOut) } }
+    if (method === 'POST' && at === '/strangers') return { strangers: pairs(ch.strangers(locals((await body()).members))) }
     if (method === 'POST' && at === '/rooms') {
-      const b = await body()
+      const b = await body(), members = locals(b.members)
       // counted before it is open: from then on they know each other
-      const strangers = ch.strangers(b.members), id = ch.openRoom(b.name, b.members)
-      return { ok: true, room: ch.rooms().find((r) => r.id === id), strangers }
+      const strangers = pairs(ch.strangers(members)), id = ch.openRoom(b.name, members)
+      return { ok: true, room: unread(ch.rooms().find((r) => r.id === id)!), strangers }
     }
     if (method === 'POST' && at === '/files') return { ok: true, file: await takeFile(ch, req, null, q.get('name')) }
     const f = /^\/files\/([a-f0-9]{24})$/.exec(at)
@@ -113,17 +190,17 @@ export function chatRoutes(c: ChatContext) {
       sendFile(ch, req, res, file)
       return undefined
     }
-    const r = /^\/rooms\/(\d{1,15})(\/messages|\/read)?$/.exec(at)
+    const r = /^\/rooms\/(\d{1,15})(\/messages|\/read|\/catch-up)?$/.exec(at)
     if (r) {
       const id = Number(r[1]), room = ch.rooms().find((x) => x.id === id)
       if (!room) throw new No('no such room', 404)
       const now = () => ({ ok: true, room: unread(ch.rooms().find((x) => x.id === id)!) })
       const project = () => { const p = c.uses?.(id); if (p) throw new No(`the project ${JSON.stringify(p)} needs this room: change its team, or end it first`, 409) }
-      if (!r[2] && method === 'PATCH') { const b = await body(); if (b.remove !== undefined) project(); ch.changeRoom(id, b); return now() }
+      if (!r[2] && method === 'PATCH') { const b = await body(); if (b.remove !== undefined) project(); ch.changeRoom(id, { ...b, ...(b.add === undefined ? {} : { add: locals(b.add) }), ...(b.remove === undefined ? {} : { remove: locals(b.remove) }) }); return now() }
       if (!r[2] && method === 'DELETE') { project(); ch.closeRoom(id); return now() }
       if (r[2] === '/messages' && method === 'GET') {
-        if (room.kind === 'one' && !room.closed) sync(ch, room.creature!)
-        return { messages: ch.words(id, { before: num('before'), after: num('after'), limit: num('limit'), pinned: q.get('pinned') === '1' }) }
+        if (room.kind === 'one' && !room.closed) { if (isAfar(room.creature!)) await fresh(ch, room.creature!); else sync(ch, room.creature!) }
+        return { messages: ch.words(id, { before: num('before'), after: num('after'), limit: num('limit'), pinned: q.get('pinned') === '1' }).map(wordOut) }
       }
       if (r[2] === '/messages' && method === 'POST') {
         const said = ch.say(id, await body())
@@ -133,9 +210,27 @@ export function chatRoutes(c: ChatContext) {
       if (r[2] === '/read' && method === 'POST') {
         const b = await body()
         ch.see(id, b.message)
-        if (room.kind === 'one' && !room.closed) c.markTalk(room.creature!)
+        if (room.kind === 'one' && !room.closed && !isAfar(room.creature!)) c.markTalk(room.creature!)
         return { ok: true }
       }
+      if (r[2] === '/catch-up' && (method === 'GET' || method === 'POST')) {
+        if (room.kind === 'one' && !room.closed && !isAfar(room.creature!)) sync(ch, room.creature!)
+        const b = method === 'POST' ? await body() : { after: num('after'), upTo: num('upTo') }
+        const of = missed(ch, room, b.after, b.upTo), { after, upTo } = of
+        const from = { after, upTo, missed: of.theirs }
+        if (method === 'GET') return { ...from, lines: quotes(of.words) }
+        if (from.missed === 0) throw new No('nothing new was said here', 409)
+        const start = b.start === true
+        const a = await c.ask({ do: 'catch-up', model: b.model, ...(b.start === undefined ? {} : { start: b.start }), words: of.words.map(heard) }, start ? { room: id } : undefined)
+        if (!a.ok) throw new No(a.error ?? 'the helper failed', a.status ?? 502)
+        return { ok: true, ...from, estimate: a.estimate, ...(a.catch ? { summary: summaryOut(ch, a.catch) } : {}) }
+      }
+    }
+    const s = /^\/catch-up\/([a-f0-9]{16})$/.exec(at)
+    if (s && (method === 'GET' || method === 'DELETE')) {
+      const a = await c.ask({ do: method === 'GET' ? 'catch-get' : 'catch-stop', id: s[1]! })
+      if (!a.ok || !a.catch) throw new No(a.error ?? 'the helper failed', a.status ?? 502)
+      return { summary: summaryOut(ch, a.catch) }
     }
     const m = /^\/messages\/(\d{1,15})(\/undo|\/pin|\/face|\/answer|\/pass)?$/.exec(at)
     if (m) {
@@ -162,6 +257,18 @@ export function chatRoutes(c: ChatContext) {
 
   return {
     chat,
+    /** For Federation: called with what a paired host has. */
+    fromHost,
+    /** What the owner has not read of those on paired hosts, by their ids on the page. */
+    unreadAfar: (): Record<string, number> => (made || c.afar?.of.people.ids().length ? Object.fromEntries(c.afar?.of.people.ids().map((id) => [String(id_(id)), chat().unreadFrom(id)]) ?? []) : {}),
+    /** The owner has read all that one on a paired host wrote. */
+    async readAfar(global: string): Promise<boolean> {
+      const id = local(global)
+      if (typeof id !== 'number' || !isAfar(id) || !c.people.life(id)) return false
+      await fresh(chat(), id)
+      chat().see(chat().roomWith(id))
+      return true
+    },
     /** Whether a request brings a file, and not JSON as every other does. */
     takesFile: (req: IncomingMessage, path: string) => req.method === 'POST' && path === '/api/chat/files' && /^application\/octet-stream\b/i.test(req.headers['content-type'] ?? ''),
     async route(req: IncomingMessage, res: ServerResponse, path: string, q: URLSearchParams): Promise<boolean> {

@@ -87,13 +87,17 @@ export class Gathering {
   }
 
   /** What a paired host said of its own. */
-  addHost(host: string, name: string, said: Needs | null, state: { online: boolean; at: number | null }): void {
+  addHost(host: string, name: string, said: Needs | null, state: { online: boolean; at: number | null }, unread: (id: string) => number = () => 1): void {
     const global = (id: Id) => `${host}:${id}`
     if (!state.online || !said) this.v.unseen.push({ host, name, why: state.online ? 'old' : 'unreachable' })
     if (!said) return
     this.v.total += said.total
     this.v.spentToday += said.spentToday
-    for (const r of said.creatures) this.v.creatures.push({ ...r, id: global(r.id), host, ...(state.online || state.at === null ? {} : { seenAt: state.at }) })
+    for (const r of said.creatures) {
+      // it was asked a while ago: what was read since is not told again
+      const reasons = r.reasons.filter((x) => x.kind !== 'wrote' || unread(global(r.id)) > 0), first = reasons[0]
+      if (first) this.v.creatures.push({ ...r, reasons, level: first.level, at: first.at, id: global(r.id), host, ...(state.online || state.at === null ? {} : { seenAt: state.at }) })
+    }
     for (const m of said.machine) this.v.machine.push({ ...m, creatures: m.creatures.map(global) })
     for (const u of said.unseen) this.v.unseen.push({ ...u, ...(u.id === undefined ? {} : { id: global(u.id) }), host })
   }
@@ -123,7 +127,7 @@ export function readNeeds(v: unknown): Needs | null {
   return good ? v as unknown as Needs : null
 }
 
-export function addHosts(g: Gathering, fed: Federation): void {
-  for (const h of fed.hosts()) if (h.status !== 'unknown') g.addHost(h.id, h.name, fed.needs(h.id), { online: h.status === 'online', at: h.lastSeen })
+export function addHosts(g: Gathering, fed: Federation, unread?: (id: string) => number): void {
+  for (const h of fed.hosts()) if (h.status !== 'unknown') g.addHost(h.id, h.name, fed.needs(h.id), { online: h.status === 'online', at: h.lastSeen }, unread)
     else g.addHost(h.id, h.name, null, { online: false, at: null })
 }

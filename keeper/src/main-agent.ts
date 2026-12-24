@@ -6,6 +6,8 @@ import { localWeb } from './local-web.ts'
 import { agentTls, forgetAgent, pairAgent, readAgent, startBoardProxy } from './agent.ts'
 import { creatureOfToken } from './board-tokens.ts'
 import { nameReader, rootsFromEnv } from './names.ts'
+import { peopleHere } from './chat-serve.ts'
+import { systemNow } from './clock.ts'
 
 // A host agent: this machine's creatures, shown to the observatory it is paired with over mutual TLS, and the
 // observatory's board for its creatures. `main-agent.ts pair` pairs it (the code comes on stdin, never as an argument).
@@ -63,7 +65,7 @@ const web = await startWeb({
 })
 const board = await startBoardProxy({
   dir, port: Number(process.env.BOARD_PORT ?? 8090), host: process.env.BOARD_HOST ?? '0.0.0.0',
-  creatureOf: creatureOfToken(keeperData), nameOf: nameReader(rootsFromEnv(keeperData), creatureData),
+  creatureOf: creatureOfToken(keeperData), nameOf: nameReader(rootsFromEnv(keeperData), creatureData), lifeOf: peopleHere(rootsFromEnv(keeperData), creatureData, true, systemNow).life,
 })
 console.log(`agent ${readAgent(dir)!.hostId} listening on ${web.port}, the board for its creatures on ${board.port}`)
 process.on('SIGTERM', () => { void Promise.all([web.close(), board.close()]).then(() => process.exit(0)) })

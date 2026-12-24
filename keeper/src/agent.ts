@@ -3,6 +3,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { request } from 'node:https'
 import { join } from 'node:path'
 import type { PeerCertificate } from 'node:tls'
+import { lifeHeaders } from './afar.ts'
+import type { People } from './chat.ts'
 import { checkReply, pairRequest, type PairReply } from './pairing.ts'
 import { fingerprint, newCsr } from './tls.ts'
 
@@ -50,7 +52,7 @@ export async function pairAgent(dir: string, o: { observatory: string; code: str
 const BODY_MAX = 8_000_000 // a 5 MB image as base64, and its words
 /** The board for this host's creatures: each comes with its own token, which stays here. The request goes on to the
  *  observatory's board as this host, with the creature's number and the name it chose. */
-export function startBoardProxy(o: { dir: string; port: number; host: string; creatureOf(token: string): number | null; nameOf(n: number): string | null }): Promise<{ port: number; close(): Promise<void> }> {
+export function startBoardProxy(o: { dir: string; port: number; host: string; creatureOf(token: string): number | null; nameOf(n: number): string | null; /** which life lives there, for the chat */ lifeOf?: People['life'] }): Promise<{ port: number; close(): Promise<void> }> {
   const fail = (res: ServerResponse, status: number, error: string) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ error })) }
   async function handle(req: IncomingMessage, res: ServerResponse) {
     const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1]
@@ -58,23 +60,30 @@ export function startBoardProxy(o: { dir: string; port: number; host: string; cr
     if (n === null) return fail(res, 401, 'this board needs your token')
     const st = readAgent(o.dir), tls = agentTls(o.dir)
     if (!st || !tls) return fail(res, 503, 'the board cannot be reached just now')
+    // files of the chat are up to 100 MB: they go on as they come, both ways, and are measured where they are kept
+    const flows = (req.url ?? '').startsWith('/chat/files')
     const chunks: Buffer[] = []
     let size = 0
-    for await (const c of req) { size += (c as Buffer).length; if (size > BODY_MAX) return fail(res, 413, 'that is too large'); chunks.push(c as Buffer) }
+    if (!flows) for await (const c of req) { size += (c as Buffer).length; if (size > BODY_MAX) return fail(res, 413, 'that is too large'); chunks.push(c as Buffer) }
     const body = Buffer.concat(chunks)
     const u = new URL(st.board)
     const name = o.nameOf(n)
     const up = request({
       host: u.hostname, port: Number(u.port), method: req.method, path: req.url, agent: false, ...tls,
       checkServerIdentity: (_h: string, cert: PeerCertificate) => (cert.raw && fingerprint(cert.raw) === st.boardFingerprint ? undefined : new Error('not the board')),
-      headers: { 'x-creature': String(n), ...(name ? { 'x-creature-name': encodeURIComponent(name) } : {}), ...(req.headers['content-type'] ? { 'content-type': req.headers['content-type'] } : {}), 'content-length': String(body.length) },
+      headers: { 'x-creature': String(n), ...(name ? { 'x-creature-name': encodeURIComponent(name) } : {}), ...(req.headers['content-type'] ? { 'content-type': req.headers['content-type'] } : {}), ...(o.lifeOf ? lifeHeaders(o.lifeOf(n)) : {}),
+        ...(!flows ? { 'content-length': String(body.length) } : req.headers['content-length'] !== undefined ? { 'content-length': req.headers['content-length'] } : {}) },
     }, (r) => {
-      res.writeHead(r.statusCode ?? 502, { 'content-type': r.headers['content-type'] ?? 'application/json; charset=utf-8' })
+      const more = Object.fromEntries(['content-length', 'content-disposition', 'content-security-policy', 'x-content-type-options'].flatMap((h) => (flows && typeof r.headers[h] === 'string' ? [[h, r.headers[h] as string]] : [])))
+      res.writeHead(r.statusCode ?? 502, { 'content-type': r.headers['content-type'] ?? 'application/json; charset=utf-8', ...more })
+      // cut short on its way, it must not look whole here
+      r.on('error', () => res.destroy())
       r.pipe(res)
     })
     up.setTimeout(30_000, () => up.destroy(new Error('timed out')))
-    up.on('error', () => { if (!res.headersSent) fail(res, 503, 'the board cannot be reached just now'); else res.end() })
-    up.end(body)
+    up.on('error', () => { if (!res.headersSent) fail(res, 503, 'the board cannot be reached just now'); else if (flows) res.destroy(); else res.end() })
+    res.on('close', () => { if (!res.writableEnded) up.destroy() })
+    if (flows) { req.on('error', () => up.destroy()); req.pipe(up) } else up.end(body)
   }
   const server = createServer((req, res) => { handle(req, res).catch(() => { if (!res.headersSent) fail(res, 500, 'something went wrong'); else res.end() }) })
   return new Promise((resolve, reject) => {

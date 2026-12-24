@@ -427,7 +427,7 @@ urgent first, with the sentence to show, and `counts` for each reason:
 
 `machine` is about the recording itself (a gap, the sensors, the mirror), said once and not for each creature. `unseen` names
 those that nobody could ask: a brain that cannot be read, a host that is away or has an older version. Say "nobody needs you"
-only when it is empty too. What creatures on other hosts wrote is not in the list, as no host keeps what you have read there.
+only when it is empty too. What creatures on paired hosts wrote is in the list once their host is updated too.
 
 `POST /api/many` with `{"steps":[{"creature":2,"do":"pause"},{"creature":"h1:3","do":"at-most","day":1}]}` does something with
 many. A step is `pause`, `resume`, `wake-now`, `day` (see "Its day, on call and pauses"), `at-most` (lowers what it may cost a day, never raises it) or `limit`. The
@@ -500,10 +500,32 @@ face. One that sleeps is not silent. In a room of three or more, only words that
 |---|---|
 | `/api/brain/topics` | the topics with their sizes, how many memories have none yet, and `days`, the oldest first. `topics` is `null` until its engine is updated |
 | `/api/brain` | each memory has its `topic` |
-| `/api/chat/ties` | every pair that met: `line` (`well`, `angry`, `silent` or `null`), whether they are `talking` now, and for each side what it feels, when it last wrote and since when it owes an answer. Creatures of paired hosts are not in it yet |
+| `/api/chat/ties` | every pair that met: `line` (`well`, `angry`, `silent` or `null`), whether they are `talking` now, and for each side what it feels, when it last wrote and since when it owes an answer. Of one on a paired host only what the rooms show is known, not what it feels |
 
 Deleting a memory for good also empties a feeling's reason that repeats it word for word, and removes a topic whose name only that memory explains.
 The other memories of that topic are sorted again the next night.
+
+## Rooms with creatures on paired hosts, and what you missed
+
+These have addresses but no pages yet.
+
+**Paired hosts.** A creature on a paired host can be in a room with yours, by its id there: `{"name":"kitchen","members":[1,"h1:2"]}` to
+`POST /api/chat/rooms`. All rooms are kept by the observatory. A host asks for its creatures one at a time and is given what that one may
+know: the rooms it is in, who is in them, and what was said since it came. No list of rooms or creatures goes to a host.
+
+- Update the host as well (`keeper` and engine). Until then its creature can be put in a room but hears nothing there; `hears` says so.
+- While a host is away, its creatures stay in their rooms and hear what was said when it is back. A message to one of them alone is refused then.
+- Remove a host, and its creatures leave their rooms; the others there are told.
+- What you and such a creature say to each other alone is copied here every half a minute, so it can be searched and counted as unread. What it wrote before the pairing counts as read.
+- Files go through the host, 100 MB each, and are kept by the observatory.
+
+**Catch me up.** `GET /api/chat/rooms/<id>/catch-up` gives up to four `lines`, each with the `message` it leads to. They are words that were said:
+questions, files and answers to you first. This costs nothing and asks no AI. `missed` is how many messages creatures wrote. `after` and `upTo` are the
+range: keep them, since the range is empty once you have read the room.
+
+A saved model can sum it up: `POST` the same address with `{"model":"<id>","after":…,"upTo":…}` for the estimate, and again with `"start":true` to do it.
+`GET /api/chat/catch-up/<summary id>` says how far it is; `DELETE` stops it. The words in that range go to the model's provider. It is the lab's money, so the lab's
+limit for a day holds as well as the model's. The same range is not paid for twice within a day, unless the helper was restarted. The Claude plan can't be asked.
 
 ## A body that grows
 
