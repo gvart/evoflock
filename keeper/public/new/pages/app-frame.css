@@ -1,0 +1,23 @@
+/* The settings: their list on the left, the page on the right (app-frame.js) */
+.stf { display: grid; grid-template-columns: 270px minmax(0, 1fr); width: 100%; max-width: 1600px; margin: 0 auto; min-height: 100% }
+.stl { padding: 24px 0 32px 40px }
+.stt { margin-bottom: 8px; font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.1 }
+.lnvs { display: flex; flex-direction: column; margin-left: -14px }
+.lnvs > h2 { display: flex; align-items: center; gap: 8px; margin: 14px 0 4px 14px }
+.lnv { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 0 14px 0 12px; border-radius: 16px; color: var(--t1) }
+.lnv > span:first-child { display: grid; color: var(--t3) }
+.lnv b { display: block; font-size: 17px; font-weight: 650; line-height: 1.25 }
+.lnv .sm { display: block; line-height: 1.25 }
+.lnv:hover { background: var(--surface); color: var(--t1) }
+.lnv[aria-current] { background: var(--acc-bg) }
+.lnv[aria-current] > span:first-child { color: var(--acc) }
+.lnv[aria-current] .sm { color: var(--t2) }
+.stm { display: flex; flex-direction: column; gap: 18px; min-width: 0; padding: 24px 40px 64px 48px }
+.sth { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px }
+.sth > div:first-of-type { flex: 1; min-width: min(280px, 100%) }
+.sth h1 { font-size: 28px; font-weight: 650; letter-spacing: -.025em; line-height: 1.2 }
+.sth .sf { margin-top: 3px; font-size: 19px; line-height: 1.35; color: var(--t2) }
+.stb { flex-basis: 100%; gap: 6px; margin-bottom: -10px }
+.m .stf { display: block; min-height: 0 }
+.m .stm { padding: 14px var(--side) 24px }
+.m .sth h1 { font-size: 26px } .m .sth .sf { font-size: 17px }
