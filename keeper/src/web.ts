@@ -56,6 +56,7 @@ import { habitsFrom, projectsFrom, type Habit, type GoalRow } from './origins.ts
 import { readLives, review, summary, withoutBrain, type LifeEntry, type Life } from './lives.ts'
 import { lifeAt, readPause } from './pause.ts'
 import { readPasswordHash, readSetup, SIZES, writePasswordHash, writeSetup, type SetupState, type Size } from './setup.ts'
+import { between, MAX_VERSIONS, versionsOf, withNow } from './file-changes.ts'
 import { stateOf, type StoryGoal } from './story-projects.ts'
 import { spawn } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
@@ -990,7 +991,7 @@ function makeSite(o: SiteOptions) {
       ...(last.pausedMs ? { pausedMs: last.pausedMs } : {}),
       daysLeft: last.diesAt === null ? null : Math.max(0, Math.ceil((last.diesAt - t) / DAY_MS)),
       state, lastWords: last.lastWords ?? (typeof ended?.lastWords === 'string' ? ended.lastWords : null),
-      ...(last.copyOf ? { copyOf: last.copyOf } : {}), parents: last.parents ?? [], generation: last.generation ?? 1,
+      ...(last.copyOf ? { copyOf: last.copyOf } : {}), ...(last.held ? { held: true as const } : {}), parents: last.parents ?? [], generation: last.generation ?? 1,
     }
   }
   const lifeCache = new Map<number, Life>()
@@ -1790,6 +1791,7 @@ function makeSite(o: SiteOptions) {
       if (path === '/api/projects') return json(res, 200, { projects: await projectsView() })
       if (path === '/api/projects/tree') return projectTree(res, url.searchParams)
       if (path === '/api/projects/file') return projectFile(res, url.searchParams)
+      if (path === '/api/projects/changes') return fileChanges(res, url.searchParams)
       if (path === '/api/canvas') return json(res, 200, canvasView())
       if (path === '/api/canvas/picture') return canvasPicture(res, url.searchParams.get('version'))
       // for the observatory that shows this host's creatures: it gives the files out itself
@@ -2081,7 +2083,7 @@ function makeSite(o: SiteOptions) {
       name: c?.name ?? null, lifeId: c?.lifeId ?? null, alive: c !== null && c.state !== 'dead', birth: birthNow(), mode: c?.mode ?? null,
       awake: last !== undefined && last.endedAt === null && c?.state !== 'dead',
       lastWakeAt: (last?.startedAt as number | undefined) ?? null, lastTitle: last ? titleOf(last.title, last.note) : null, mood: b?.mood ?? null,
-      /** the number of its newest message to its person */ said: b?.said ?? null, ...(c?.copyOf ? { copy: true } : {}),
+      /** the number of its newest message to its person */ said: b?.said ?? null, ...(c?.copyOf ? { copy: true, ...(c.held ? { experiment: true } : {}) } : {}),
       state: c?.state ?? 'empty', day: c?.day ?? null,
       /** for a page over many: how it rests, until when, and whether it waits for its person */
       paused: c !== null && c.state !== 'dead' && pausedNow(), onCall: onCallNow(), longSleep: last?.kind === 'sleep', nextWakeAt: (last?.nextWakeAt as number | undefined) ?? null,
@@ -2091,7 +2093,7 @@ function makeSite(o: SiteOptions) {
   /** This creature in short, for the society on Now. */
   function short() {
     const c = creatureNow()
-    return { name: c?.name ?? null, state: c?.state ?? 'empty', lifeId: c?.lifeId ?? null, day: c?.day ?? null, ...(c?.copyOf ? { copy: true } : {}), preparing: birthNow()?.state === 'preparing' }
+    return { name: c?.name ?? null, state: c?.state ?? 'empty', lifeId: c?.lifeId ?? null, day: c?.day ?? null, ...(c?.copyOf ? { copy: true, ...(c.held ? { experiment: true } : {}) } : {}), preparing: birthNow()?.state === 'preparing' }
   }
 
   // ---- Story's projects: folders in its home it made or wrote to, found from its tool calls and the file sensor
@@ -2185,6 +2187,30 @@ function makeSite(o: SiteOptions) {
     if (!r.ok) return json(res, 502, { error: r.error ?? 'the files could not be read' })
     if (r.missing || !r.entries) return json(res, 404, { error: 'no such project' })
     return json(res, 200, { project, entries: r.entries })
+  }
+  /** What changed in a file: its versions, and what stands between two of them, else the last two. */
+  async function fileChanges(res: ServerResponse, q: URLSearchParams) {
+    let project: string
+    try { project = checkProject(q.get('project')) } catch { return json(res, 404, { error: 'no such project' }) }
+    const rel = q.get('path')
+    try { checkRel(rel) } catch (err) { return json(res, /no such/.test((err as Error).message) ? 404 : 400, { error: (err as Error).message }) }
+    const at = (k: string) => { const v = q.get(k); return v === null ? null : /^(-1|\d{1,6})$/.test(v) ? Number(v) : NaN }
+    const [from, to] = [at('from'), at('to')]
+    if (Number.isNaN(from) || Number.isNaN(to)) return json(res, 400, { error: 'from and to are numbers of versions' })
+    const r = await o.send({ do: 'home-file', project, path: rel! })
+    if (!r.ok) return json(res, 502, { error: r.error ?? 'the file could not be read' })
+    const data = r.data === undefined ? null : Buffer.from(r.data, 'base64')
+    if (r.tooBig || data && (data.length > 1024 * 1024 || !isText(data))) return json(res, 200, { versions: [], from: null, to: null, change: null, why: r.tooBig || isText(data!) ? 'too big' : 'not text' })
+    const born = o.keeperData ? readLives(o.keeperData).at(-1)?.bornAt ?? 0 : 0
+    const all = withNow(versionsOf(o.log.db, HOME, `${project}/${rel}`, born), data && data.toString('utf8'))
+    if (!all.length) return json(res, 404, { error: 'no such file' })
+    const b = to ?? all.length - 1, a = from ?? b - 1
+    if (b < 0 || b >= all.length || a >= b) return json(res, 400, { error: 'from must be an earlier version than to' })
+    return json(res, 200, {
+      // the newest ones, with the numbers they have among all
+      versions: all.map((v, n) => ({ n, at: v.at, wake: v.wake, how: v.how, whole: v.text !== null })).slice(-MAX_VERSIONS),
+      from: a < 0 ? null : a, to: b, change: between(all, a, b), ...(r.missing ? { gone: true } : {}),
+    })
   }
   async function projectFile(res: ServerResponse, q: URLSearchParams) {
     let project: string
@@ -2372,6 +2398,8 @@ export function startWeb(o: WebOptions): Promise<Web> {
       await new Promise((r) => setImmediate(r))
       const s = siteOf(id)
       if (!s) continue
+      // a copy in an experiment lives only when it is its turn, and stops at the end: the experiment says how it goes
+      try { if (s.short().experiment) { shown.add(id); continue } } catch { /* it is asked below, and what is wrong is said there */ }
       const mine = waits.filter((w) => w.creature === id && !isGone(w))
       try { const n = s.needs(unread[String(id)] ?? 0, money.get(id) ?? null, mine); if (n) g.add(id, n, n === 'unreadable' ? nameOf(id) : null); if (n && n !== 'unreadable') shown.add(id) } catch (err) { console.error('web: needs', id, err); g.add(id, 'unreadable') }
     }
