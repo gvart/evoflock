@@ -84,7 +84,7 @@ test('every tool the server has is in the form and has words in the log', async 
   await enter(house, page, '#/roles')
   const { tools } = await api(page, '/roles') as { tools: string[] }
   const words = await page.evaluate(async (l) => {
-    const m = await import('/new/pages/roles-words.js' as string)
+    const m = await import('/pages/roles-words.js' as string)
     return { form: m.PARTS.flat().flatMap((p: [string, string[]]) => p[1]), told: l.flatMap((tool) => ['done', 'waiting'].map((state) => m.sentence({ tool, state, target: ['computer', 'board', 'born'].includes(tool) ? null : { id: 2, name: 'Moss' }, named: 'the attic', percent: -20 }))) }
   }, tools)
   expect([...words.form].sort()).toEqual([...tools].sort())
