@@ -3,6 +3,7 @@ const say = (t) => { $('said').textContent = t }
 /** Changes one thing; refused, the page goes back to what counts. */
 const set = (patch) => { say(''); return call('set', patch).catch(async (err) => { draw(await call('state')); say(err.message) }) }
 
+const said = (u) => ({ looking: 'Looking for a newer one.', none: 'No version is published for this system yet.', newest: 'It is the newest one.', newer: `Version ${u.version} is there.`, failed: 'GitHub could not be asked. Try it later.' })[u.state] ?? ''
 function draw(next) {
   s = next
   const p = s.prefs
@@ -20,7 +21,9 @@ function draw(next) {
     $('no-key').hidden = !p.key
   }
   if (!typed) $('address').value = s.origin ?? ''
-  $('version').textContent = `Version ${s.version}. It does not update by itself yet.`
+  $('version').textContent = `Version ${s.version}. ${said(s.update)}`
+  $('look').disabled = s.update.state === 'looking'
+  $('get').hidden = !s.update.url || s.update.state !== 'newer'
 }
 follow(draw)
 
@@ -51,6 +54,9 @@ $('key').addEventListener('keydown', async (e) => {
 // Space and Enter would press the button once more when they are let go
 $('key').addEventListener('keyup', (e) => { if (e.code === 'Space') e.preventDefault() })
 $('no-key').addEventListener('click', async () => { await set({ key: '' }); $('key').focus() })
+
+$('look').addEventListener('click', () => call('lookForUpdate').catch((err) => say(err.message)))
+$('get').addEventListener('click', () => call('getUpdate').catch((err) => say(err.message)))
 
 // ---- where the observatory is
 $('address').addEventListener('input', () => { typed = true })
