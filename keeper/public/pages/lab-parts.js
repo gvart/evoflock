@@ -58,7 +58,17 @@ export async function begin(from, path, body, go = 'Start', most = null) {
   if (going.has(from)) return null
   going.add(from)
   try {
-    const { estimate: e } = await post(path, body)
+    let r
+    try { r = await post(path, body) } catch (err) {
+      // somebody who has not woken once can't be copied or tested; the others can
+      const { needs, creatures: none, leaveOut } = err.body ?? {}
+      if (needs !== 'mind' || !leaveOut) throw err
+      const names = none.map((c) => c.name ?? 'Someone new').join(', ').replace(/, ([^,]*)$/, ' and $1'), one = none.length === 1
+      if (!await ask({ title: `${names} ${one ? 'has' : 'have'} no mind yet`, text: `${one ? 'It gets one when it first wakes' : 'They get one when they first wake'}. You can go on without ${one ? 'it' : 'them'} now, or wait until then.`, yes: `Go on without ${one ? 'it' : 'them'}`, no: 'Not now' })) return null
+      body = { ...body, leaveOut: true }
+      r = await post(path, body)
+    }
+    const { estimate: e } = r
     if (e.short === 'model') throw new Failed('The money of this model is used up for now. Give it more under Settings, Models, or take another one.', 409)
     // an experiment may begin with too little, and go on whenever there is money again
     if (e.short === 'lab' && path.startsWith('/experiments')) {

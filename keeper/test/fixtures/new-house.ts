@@ -38,7 +38,7 @@ export const NEEDS = () => {
       wait('p7', { from: 'role', what: 'act', answer: 'yes', text: 'May I pause Pip for the night?', why: 'It spent a lot today.' }),
       wait('j9', { from: 'job', what: 'question', answer: 'words', text: 'A lamp or a book?', options: ['A lamp', 'A book'], job: { id: 9, name: 'A present' } })] }]),
     row(1, 'Alba', 'warn', [{ kind: 'odd', what: 'port', level: 'warn', at, text: 'A port stayed open for 40 minutes.' }]),
-    row(3, 'Pip', 'info', [{ kind: 'wrote', what: 'message', level: 'info', at, text: 'May I ask you something later?' }]),
+    row(3, 'Pip', 'info', [{ kind: 'wrote', id: 'w3-7', what: 'message', level: 'info', at, text: 'May I ask you something later?' }]),
   ]
   return { creatures, others: [{ ...wait('p3', { from: 'project', what: 'yours', answer: 'done', text: '“Buy the wood” for “A bird house” waits for you to do it.', project: { id: 3, name: 'A bird house', step: null } }), creature: null }], count: 3, yes: 1, counts: { failed: 1, odd: 1, asks: 1, spends: 0, wrote: 1 }, total: 3, spentToday: 1.2, machine: [], unseen: [], at: Date.now() }
 }

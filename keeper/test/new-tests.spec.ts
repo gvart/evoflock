@@ -56,6 +56,31 @@ test('a test is started for those who are chosen, and what it is doing is said',
   await expect.poll(() => l.sent.at(-1)!.path).toMatch(/\/stop$/)
 })
 
+test('who has no mind yet is named, and the others can go on without it', async ({ page }) => {
+  const l = await lab(page, { answer: (method, path, b) => (method === 'POST' && !path && !b.leaveOut ? { status: 409, ok: false, error: 'Pip has no mind yet; it gets one when it first wakes', needs: 'mind', creatures: [{ creature: 3, name: 'Pip' }], leaveOut: true } : b.start ? { ok: true, run: testRun(2), leftOut: [{ creature: 3, name: 'Pip' }] } : null) })
+  await enter(page, house, '#/tests')
+  await page.getByRole('button', { name: 'Test them', exact: true }).click()
+  const box = page.getByRole('dialog', { name: 'Who takes which tests?' }), asks = page.getByRole('dialog', { name: 'Pip has no mind yet' })
+  await box.getByRole('button', { name: 'Start the tests' }).click()
+  await expect(asks).toContainText('It gets one when it first wakes.')
+  await asks.getByRole('button', { name: 'Not now' }).click()
+  await expect(box).toBeVisible()
+  expect(l.sent).toHaveLength(1)
+  await box.getByRole('button', { name: 'Start the tests' }).click()
+  await asks.getByRole('button', { name: 'Go on without it' }).click()
+  await expect(box).toBeHidden()
+  expect(l.sent.slice(2).map((x) => x.body)).toEqual([expect.objectContaining({ leaveOut: true }), expect.objectContaining({ leaveOut: true, start: true })])
+})
+
+test('when nobody would be left, it only says who has no mind yet', async ({ page }) => {
+  const l = await lab(page, { answer: (method, path) => (method === 'POST' && !path ? { status: 409, ok: false, error: 'Pip has no mind yet; it gets one when it first wakes', needs: 'mind', creatures: [{ creature: 3, name: 'Pip' }], leaveOut: false } : null) })
+  await enter(page, house, '#/tests')
+  await page.getByRole('button', { name: 'Test them', exact: true }).click()
+  await page.getByRole('button', { name: 'Start the tests' }).click()
+  await expect(page.getByRole('alert').getByText('Pip has no mind yet; it gets one when it first wakes')).toBeVisible()
+  expect(l.sent).toHaveLength(1)
+})
+
 test('something big opens the jar first, and no means no', async ({ page }) => {
   const l = await lab(page, { estimate: estimate({ about: 1.5, big: true }) })
   await enter(page, house, '#/tests')

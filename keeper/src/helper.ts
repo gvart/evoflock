@@ -7,7 +7,7 @@ import { gitAs, readAs, removeAs, resolveOwner, writeAs, type Owner } from './cr
 import { applyPatch, checkPatch, effectiveWith, Invalid, plainReason, type Patch, type Settings } from './settings.ts'
 import { birth, checkDeath, checkNewLife, currentLife, DAY_FILE, endCopy, endNow, isOver, OVER, setMode, startBirth, talkRefusal, toldFamily, type LifeEnv, type LifeOps, type NewLife, type Seed } from './lifecycle.ts'
 import { checkProject, checkRel, homeAs, MAX_FILE, MAX_FOLDERS, WORK, type ProjectInfo, type TreeEntry } from './home-files.ts'
-import { checkGive, deliver, forget, give, Refused, thinksWith, waits, type MindHost, type MindLink, type ThinksWith } from './minds.ts'
+import { checkGive, deliver, forget, give, NoMind, Refused, thinksWith, waits, type Lacking, type MindHost, type MindLink, type ThinksWith } from './minds.ts'
 import type { FreeView } from './free-model.ts'
 import { CLAUDE, givenTo, isZone, setLab, type Limit, type ModelEntry } from './models.ts'
 import type { Listed } from './prices.ts'
@@ -90,7 +90,7 @@ export type Spent = Record<string, { day: number; week: number; held: { day: num
 /** Connecting Claude, answered by handleClaude. */
 export type ClaudeCommand = { do: 'claude-status'; force?: boolean } | { do: 'claude-use'; kind: unknown; secret: unknown }
   | { do: 'claude-login' } | { do: 'claude-code'; loginId: unknown; code: unknown } | { do: 'claude-disconnect' }
-export type Result = { ok: boolean; error?: string; status?: number; waiting?: boolean; mind?: ThinksWith; model?: ModelEntry; models?: (ModelEntry & { usedBy: number[]; /** with money: the share of each, and when its life ends */ given?: { creature: number; limit?: Limit; lifeEnds?: number }[]; /** its money cannot be read: it can only be removed */ broken?: true; /** it runs here, and was downloaded by us */ free?: true })[]; free?: FreeView; listed?: Listed & { /** the list does not have it */ missing?: true; open?: true }; spend?: Spent; id?: string; lifeId?: number; creatureId?: number; claude?: ClaudeStatus; url?: string; loginId?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[]
+export type Result = { ok: boolean; error?: string; status?: number; /** refused, as these have not woken once. leaveOut: say so, and it goes on without them */ noMind?: { needs: 'mind'; creatures: Lacking[]; leaveOut: boolean }; /** it goes on without these */ leftOut?: Lacking[]; waiting?: boolean; mind?: ThinksWith; model?: ModelEntry; models?: (ModelEntry & { usedBy: number[]; /** with money: the share of each, and when its life ends */ given?: { creature: number; limit?: Limit; lifeEnds?: number }[]; /** its money cannot be read: it can only be removed */ broken?: true; /** it runs here, and was downloaded by us */ free?: true })[]; free?: FreeView; listed?: Listed & { /** the list does not have it */ missing?: true; open?: true }; spend?: Spent; id?: string; lifeId?: number; creatureId?: number; claude?: ClaudeStatus; url?: string; loginId?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[]
   account?: { id: string; service: string; username: string }; /** whom it was not done for */ who?: number[]; /** whose accounts.json was written */ wrote?: { creature: number; do: 'accounts-add' | 'accounts-remove' }[]
   shared?: { accounts: { id: string; service: string; username: string; note?: string; who: { creature: number; /** its file has another secret, note or name for it */ differs?: true; /** its file has it no more */ missing?: true }[]; /** who has an entry of its name that was not given from here */ others: number[] }[]
     creatures: { creature: number; /** its accounts.json is no list */ unreadable?: true }[]; /** the ones they made themselves */ own: { creature: number; service: string; username: string; note?: string }[] }
@@ -338,7 +338,7 @@ const pauseEnv = (env: HelperEnv, owner: Owner): PauseEnv | null => (env.life ? 
  *  error starts with the whole command. */
 export function failed(what: string, err: unknown): Result {
   if (!(err instanceof Invalid)) console.error(`${what} failed:`, (err instanceof Error ? err.message : String(err)).slice(-2000))
-  return { ok: false, error: plainReason(err), ...(err instanceof Refused ? { status: err.status } : {}) }
+  return { ok: false, error: plainReason(err), ...(err instanceof Refused ? { status: err.status } : {}), ...(err instanceof NoMind ? { noMind: { needs: 'mind', creatures: err.creatures, leaveOut: err.others } } : {}) }
 }
 
 /** The same, for what more than one creature is asked for: a wrong ask says that it is one. */

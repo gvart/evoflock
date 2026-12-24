@@ -39,12 +39,13 @@ export function ofTrial(r: Row): Wait {
 }
 
 // ---- answering
-const ID = /^(?:(h\d{1,6}):)?(?:(r\d{1,12}|c[0-9a-f]{12})|t([0-9a-f]{12})|j(\d{1,12}-\d{1,16})|([pqm]\d{1,12}-\d{1,16})|b(\d{1,4})-(\d{1,16}))$/
+const ID = /^(?:(h\d{1,6}):)?(?:(r\d{1,12}|c[0-9a-f]{12})|t([0-9a-f]{12})|j(\d{1,12}-\d{1,16})|([pqm]\d{1,12}-\d{1,16})|b(\d{1,4})-(\d{1,16})|w(\d{1,4})-(\d{1,15}))$/
 export type Answering = {
   /** the whole list as it is now */ list(): Promise<Needs>
   asks: ((id: string, b: Record<string, unknown>) => Promise<Said>) | undefined
   training: ((id: string, yes: boolean) => Promise<Said>) | undefined
   /** null: nobody of this number is here */ body(creature: number, at: number, yes: boolean): Promise<Result> | null
+  /** puts aside what one wrote, up to a message. False: nobody of this id is here */ aside(creature: string, message: number): boolean
   jobs?: JobRoutes; work?: TeamProjects
   /** what the host of one answers; null where no such host is paired */ host(id: string, need: string, b: Record<string, unknown>): Promise<Said> | null
 }
@@ -57,9 +58,16 @@ function yesOf(b: Record<string, unknown>, more: string[] = []): boolean {
 }
 
 async function answer(a: Answering, need: string, b: Record<string, unknown>): Promise<Said> {
-  const [, host, ask, trial, job, work, creature, at] = ID.exec(need) ?? []
+  const [, host, ask, trial, job, work, creature, at, writer, message] = ID.exec(need) ?? []
   const said = (r: Record<string, unknown>): Said => ({ status: 200, body: { ok: true, ...r } })
   const none = () => new No('no such question', 404)
+  // what one wrote is kept here, also of those on a paired host
+  if (writer) {
+    only(b, ['aside'])
+    if (b.aside !== true) throw new No('say aside: true to put it aside. To answer, write to it in Talk')
+    if (!a.aside(host ? `${host}:${writer}` : writer, Number(message))) throw none()
+    return said({})
+  }
   if (host) { const r = a.host(host, need.slice(host.length + 1), b); if (!r) throw none(); return r }
   if (ask && a.asks) { yesOf(b, ['why']); return a.asks(ask, b) }
   if (trial && a.training) return a.training(trial, yesOf(b))

@@ -189,10 +189,20 @@ test('alone with one of a paired host: its words come here, are counted, and are
   assert.deepEqual((await said(one)).map((m: any) => [m.creature, m.text]), [[null, 'how is the attic?'], [`h1:${fjord}`, 'Dusty, and I like it.']], 'not twice')
   // read on the page as it is now; the host is not asked again before the list knows it
   assert.equal((await w.call('POST', '/reads', { talk: `h1:${fjord}` })).ok, true)
-  assert.deepEqual(await wrote(), [])
   assert.equal((await w.call('GET', '/unread')).talk.byCreature[`h1:${fjord}`], 0)
+  assert.equal((await wrote()).length, 1, 'read, but not answered')
+  // put aside here; the host is not asked again before the list knows it
+  const it = (await w.call('GET', '/needs')).creatures.flatMap((c: any) => c.reasons).find((x: any) => x.kind === 'wrote')
+  assert.match(it.id, new RegExp(`^h1:w${fjord}-\\d+$`))
+  assert.equal((await w.call('POST', `/needs/${it.id}`, { aside: true })).needs.counts.wrote, 0)
   await w.fed.poll()
   assert.deepEqual(await wrote(), [])
+  w.later()
+  f.brain.say('Is anybody there?', wake.id)
+  await w.fed.poll()
+  assert.equal((await wrote()).length, 1)
+  assert.equal((await w.call('POST', `/chat/rooms/${one}/messages`, { text: 'yes' })).ok, true)
+  assert.deepEqual(await wrote(), [], 'answered')
 })
 
 test('what one wrote before its host was paired is not new', async () => {

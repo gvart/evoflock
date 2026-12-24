@@ -37,8 +37,8 @@ export function trialPages({ ask, json, readBody, log, file }: Needs) {
     const r = await ask(c), at = r.trial
     // never what was asked or answered; and what only says a price is no deed
     if (!get && !(r.ok && r.estimate && !at)) log({ do: c.do, ok: r.ok, ...('kind' in c && typeof c.kind === 'string' ? { kind: c.kind.slice(0, 20) } : {}), ...('id' in c ? { id: c.id } : at?.run || at?.test ? { id: at.run?.id ?? at.test?.id } : {}), ...(r.version ? { version: r.version } : {}), ...(r.error ? { error: r.error } : {}) }, r.creatureId)
-    return { r, said: !r.ok ? { status: r.status ?? 502, body: { ok: false, error: r.error ?? 'the helper failed' } }
-      : { status: 200, body: { ok: true, ...at, ...(r.estimate ? { estimate: r.estimate } : {}), ...(r.creatureId !== undefined ? { creature: r.creatureId, version: r.version, kept: r.kept, ...(r.note ? { note: r.note } : {}) } : {}) } } }
+    return { r, said: !r.ok ? { status: r.status ?? 502, body: { ok: false, error: r.error ?? 'the helper failed', ...r.noMind } }
+      : { status: 200, body: { ok: true, ...at, ...(r.estimate ? { estimate: r.estimate } : {}), ...(r.leftOut ? { leftOut: r.leftOut } : {}), ...(r.creatureId !== undefined ? { creature: r.creatureId, version: r.version, kept: r.kept, ...(r.note ? { note: r.note } : {}) } : {}) } } }
   }
   /** Whether it was one of these addresses. */
   async function route(req: IncomingMessage, res: ServerResponse, path: string, q: URLSearchParams): Promise<boolean> {

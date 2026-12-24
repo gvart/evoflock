@@ -43,7 +43,7 @@ import { systemNow, type Now } from './clock.ts'
 import { checkPatch, effective } from './settings.ts'
 import { checkName } from './accounts.ts'
 import { finePayload, finesIn, forgetPayload, sameAct } from './fine.ts'
-import { addHosts, Gathering, machineOf, ofBody, reasonsOf, type Needs, type One, type Wait } from './needs.ts'
+import { addHosts, Gathering, machineOf, ofBody, reasonsOf, wroteId, type Needs, type One, type Wait } from './needs.ts'
 import { doMany, readSteps, type Doer, type Outcome } from './many.ts'
 import { cutSteps, stepsOf, stepsText, versionBefore, type Span, type Step } from './steps.ts'
 import type { AnyCommand } from './helper-client.ts'
@@ -136,7 +136,7 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
   /** what single creatures do alone for the owner */
   jobs?: JobRoutes
   /** what needs the person, over every creature, and doing something with many of them at once */
-  house?: { needs(q?: URLSearchParams): Promise<Needs>; /** where an answer goes that is not for this page's own machine or helper */ answers: Pick<Answering, 'body' | 'host'>; many(req: IncomingMessage, res: ServerResponse): Promise<void>; /** whom roles and commands are about, and the chat */ roles: House }
+  house?: { needs(q?: URLSearchParams): Promise<Needs>; /** where an answer goes that is not for this page's own machine or helper */ answers: Pick<Answering, 'body' | 'host' | 'aside'>; many(req: IncomingMessage, res: ServerResponse): Promise<void>; /** whom roles and commands are about, and the chat */ roles: House }
   /** which creature this site is, when it is one of many */
   siteId?: number
 }
@@ -188,6 +188,8 @@ const LEAD_CACHE_MAX_MS = 5 * MIN
 const LOOKBACK = 7 * DAY
 const GAP_MS = 5 * MIN
 const SENSORS_STALE_MS = 5 * MIN
+/** What runs and which ports are open is only seen by keeper-sensors, a program of its own on the computer itself. */
+const NO_SENSORS = 'What runs on this computer is not recorded yet, so programs and open ports can’t be shown. To record it, run this on the computer: sudo systemctl enable --now keeper-sensors'
 const MIRROR_STALE_MS = DAY
 const ASLEEP_DAYS = 14
 const HABIT_DAYS = 90
@@ -645,7 +647,7 @@ function makeSite(o: SiteOptions) {
 
   function sensorsAlert(): Alert | null {
     if (!o.sensorsDb || o.bareHost === false) return null
-    if (!existsSync(o.sensorsDb)) return { kind: 'sensors', at: null, text: 'The host sensors have never reported.' }
+    if (!existsSync(o.sensorsDb)) return { kind: 'sensors', at: null, text: NO_SENSORS }
     let last: number | null = null
     let db: DatabaseSync | undefined
     try {
@@ -655,11 +657,11 @@ function makeSite(o: SiteOptions) {
     } catch (err) {
       // only a busy writer is a passing state; anything else is a store we cannot read
       if ((err as { errcode?: number }).errcode === 5) return null
-      return { kind: 'sensors', at: null, text: "The host sensors' store is unreadable." }
+      return { kind: 'sensors', at: null, text: 'The record of what runs on this computer can’t be read, so programs and open ports can’t be shown. To see why, run this on the computer: sudo journalctl -u keeper-sensors' }
     } finally { try { db?.close() } catch { /* ignore */ } }
-    if (last === null || !Number.isFinite(last)) return { kind: 'sensors', at: null, text: 'The host sensors have never reported.' }
+    if (last === null || !Number.isFinite(last)) return { kind: 'sensors', at: null, text: NO_SENSORS }
     const age = now() - last
-    return age > SENSORS_STALE_MS ? { kind: 'sensors', at: last, text: `The host sensors have not reported for ${Math.floor(age / MIN)} minutes.` } : null
+    return age > SENSORS_STALE_MS ? { kind: 'sensors', at: last, text: `For ${dur(age)} nothing was recorded of what runs on this computer, so newer programs and open ports are missing. To go on, run this on the computer: sudo systemctl restart keeper-sensors` } : null
   }
 
   function mirrorAlert(): Alert | null {
@@ -823,10 +825,10 @@ function makeSite(o: SiteOptions) {
   }
   /** When the person last did one of these to it, not longer ago than `since`. */
   const lastDone = (since: number, sql: string) => (o.log.db.prepare(`SELECT max(at) AS at FROM events WHERE type = 'owner-command' AND source = 'keeper' AND at >= ? AND json_extract(payload, '$.ok') = 1 AND (${sql})`).get(since) as { at: number | null }).at
-  /** What it needs the person for; null when nobody lives here. `unread`: its messages nobody has read; none where that is
-   *  not kept. `money`: what of its limit a day is used, by the count that keeps it.
+  /** What it needs the person for; null when nobody lives here. `open`: how much it wrote that was neither answered nor put
+   *  aside; none where that is not kept. `money`: what of its limit a day is used, by the count that keeps it.
    *  `waits`: what it waits for an answer to. */
-  function needs(unread: number, money: { spent: number; of: number } | null, waits: Wait[]): One | 'unreadable' | null {
+  function needs(open: number, money: { spent: number; of: number } | null, waits: Wait[]): One | 'unreadable' | null {
     const c = creatureNow(), birth = birthNow(), t = now()
     const nothing = { today: 0, usual: null, of: null }
     if (birth?.state === 'failed' && (c === null || c.state === 'dead')) return { name: c?.name ?? null, reasons: reasonsOf({ now: t, unborn: birth.error ?? 'its log has the details', alerts: [], paused: false, tried: null, aliveAt: null, odd: null, spent: nothing, limited: false, asks: waits, wrote: null }), spent: nothing, machine: [] }
@@ -839,7 +841,7 @@ function makeSite(o: SiteOptions) {
       return {
         local: obj(parseJson(state.mind ?? null)).via === 'relay', aliveAt: Number(state.aliveAt) || null, name: cleanName(state.name ?? null),
         cost: cost as { today: number; before: number }, first: one('SELECT min(started_at) AS at FROM wakes')?.at as number | null,
-        said: unread > 0 ? one(`SELECT substr(text, 1, ${VOICE_CAP}) AS text, at FROM messages WHERE direction = 'out' ORDER BY id DESC LIMIT 1`) as { text: string; at: number } | undefined : undefined,
+        said: open > 0 ? one(`SELECT id, substr(text, 1, ${VOICE_CAP}) AS text, at FROM messages WHERE direction = 'out' ORDER BY id DESC LIMIT 1`) as { id: number; text: string; at: number } | undefined : undefined,
       }
     })
     if (!b) return 'unreadable'
@@ -854,7 +856,7 @@ function makeSite(o: SiteOptions) {
       limited: lastDone(today, "json_extract(payload, '$.do') IN ('creature-model', 'limits') OR json_extract(payload, '$.set.quota') IS NOT NULL") !== null,
       odd: newest ? { count: new Set(hot.map(sameAct)).size, at: newest.at, act: { kind: newest.kind, subject: newest.subject, seq: newest.seq, wakeId: newest.wakeId } } : null,
       asks: [...waits.map((w) => (kept && w.from === 'training' ? { ...w, onlyNo: true as const } : w)), ...bodyWaits(kept)].sort((a, b) => b.at - a.at),
-      wrote: b.said ? { count: unread, ...b.said } : null,
+      wrote: b.said ? { count: open, at: b.said.at, text: b.said.text, id: wroteId(o.siteId ?? 1, b.said.id) } : null,
     })
     return { name: c?.name ?? b.name, reasons, spent, machine: machineOf(alerts) }
   }
@@ -1310,15 +1312,15 @@ function makeSite(o: SiteOptions) {
       return { projects, goalText, wakes }
     })
     if (!b) return { brain: 'unavailable', projects: [], wakes: [], at: now() }
-    const calls = new Map<number, { name: string; input: Record<string, unknown> }[]>()
+    const calls = new Map<number, { name: string; at: number; input: Record<string, unknown> }[]>()
     if (b.wakes.length) {
       const rows = o.log.db.prepare(
-        `SELECT wake_id AS id, payload FROM events WHERE type = 'model-tool_call' AND wake_id IN (${b.wakes.map(() => '?').join(',')}) ORDER BY seq`,
-      ).all(...b.wakes.map((w) => w.id)) as { id: number; payload: string }[]
+        `SELECT wake_id AS id, at, payload FROM events WHERE type = 'model-tool_call' AND wake_id IN (${b.wakes.map(() => '?').join(',')}) ORDER BY seq`,
+      ).all(...b.wakes.map((w) => w.id)) as { id: number; at: number; payload: string }[]
       for (const r of rows) {
         const p = obj(parseJson(r.payload))
         const name = String(p.name ?? '?').replace(/^mcp__[^_]+__/, '')
-        calls.set(r.id, [...(calls.get(r.id) ?? []), { name, input: obj(p.input) }])
+        calls.set(r.id, [...(calls.get(r.id) ?? []), { name, at: r.at, input: obj(p.input) }])
       }
     }
     const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null)
@@ -1328,7 +1330,7 @@ function makeSite(o: SiteOptions) {
       projects: b.projects,
       wakes: b.wakes.map((w) => {
         const cs = calls.get(w.id) ?? []
-        const goals: string[] = [], files: string[] = [], said: string[] = []
+        const goals: string[] = [], files: string[] = [], said: string[] = [], saidAt: number[] = []
         let web = 0
         for (const c of cs) {
           const goal = c.name === 'set_goal' ? str(c.input.text) : c.name === 'update_goal' ? (b.goalText.get(Number(c.input.id)) ?? null) : null
@@ -1337,11 +1339,11 @@ function makeSite(o: SiteOptions) {
           if (file && !files.includes(file)) files.push(file)
           if (['WebSearch', 'WebFetch', 'read_page'].includes(c.name)) web++
           const t = c.name === 'say' ? str(c.input.text) : null
-          if (t) said.push(t.slice(0, VOICE_CAP))
+          if (t) { said.push(t.slice(0, VOICE_CAP)); saidAt.push(c.at) }
         }
         return {
           id: w.id, reason: w.reason, status: w.status, startedAt: w.started_at, endedAt: w.ended_at,
-          lengthMs: (w.ended_at ?? now()) - w.started_at, note: w.note, title: titleOf(w.title, w.note), goals, tools: cs.length, files: files.slice(0, TODAY_FILES), filesTotal: files.length, web, said,
+          lengthMs: (w.ended_at ?? now()) - w.started_at, note: w.note, title: titleOf(w.title, w.note), goals, tools: cs.length, files: files.slice(0, TODAY_FILES), filesTotal: files.length, web, said, /** when, one for each */ saidAt,
         }
       }),
     }
@@ -2297,6 +2299,15 @@ function makeSite(o: SiteOptions) {
     if (last !== null) r.markTalk(talkKey(id), last)
   }
 
+  /** What it wrote that was neither answered nor put aside, read or not. `said`: when the owner last wrote to it, by the
+   *  chat; an older page wrote only into its brain. */
+  function unanswered(r: Reads, id: number, said: number): number {
+    const aside = r.asideMark(talkKey(id))
+    return brain((db) => (db.prepare(`SELECT count(*) AS n FROM messages WHERE direction = 'out' AND ${aside === null ? 'at' : 'id'} > ? AND at > max(?, (SELECT coalesce(max(at), 0) FROM messages WHERE direction = 'in'))`).get(aside ?? r.floorAt, said) as { n: number }).n) ?? 0
+  }
+  /** Only up to what the page showed: what it wrote since still waits. */
+  const putAside = (r: Reads, id: number, message: number): void => r.putAside(talkKey(id), message)
+
   /** What it holds to be true, likes, can do, and whom and what it knows: the strongest of it. */
   const knows = (): string[] => knowsNow() ?? []
   const knowsNow = (): string[] | null => brain((db) => (db.prepare("SELECT substr(text, 1, 300) AS text FROM nodes WHERE archived = 0 AND kind IN ('belief', 'preference', 'skill', 'person', 'project') ORDER BY strength DESC, id DESC LIMIT 400").all() as { text: string }[]).map((r) => r.text))
@@ -2331,7 +2342,7 @@ function makeSite(o: SiteOptions) {
     if (!o.backupDir || !life) return null
     return (whole ? bodyHistory : bodyView)(o.backupDir, now(), life.bornAt + (lifeAt(life, readPause(o.keeperData!), now()).pausedMs ?? 0), readRules(o.globalData ?? o.keeperData!).who)
   }
-  return { route, warm, note, needs, answerBody, doer, listing, short, wildness, feelings, body, streams, authed, talkUnread, markTalk, talkRows, knows, cameOfBoards, day, didBetween, send: o.send, canvasFile, homeFile }
+  return { route, warm, note, needs, answerBody, doer, listing, short, wildness, feelings, body, streams, authed, talkUnread, markTalk, unanswered, putAside, talkRows, knows, cameOfBoards, day, didBetween, send: o.send, canvasFile, homeFile }
 }
 type Site = ReturnType<typeof makeSite>
 
@@ -2415,10 +2426,14 @@ export function startWeb(o: WebOptions): Promise<Web> {
     from('training', trials === undefined || trials?.ok === true, () => trials?.trial?.runs?.filter((r) => r.waits && r.creature !== undefined).map(ofTrial) ?? [])
     from('projects', true, () => work?.waiting().map(ofWork) ?? [])
     from('jobs', true, () => jobs?.waiting().map(ofJob) ?? [])
-    let unread: Record<string, number> = {}
-    // a host agent keeps no read marks: the observatory says with its question how many of whom are not read
-    if (o.mtls) unread = Object.fromEntries((q?.get('wrote') ?? '').split(',').flatMap((x) => { const m = /^(\d{1,4}):(\d{1,9})$/.exec(x); return m ? [[m[1]!, Number(m[2])]] : [] }))
-    else try { unread = boards?.unread().talk.byCreature ?? {} } catch (err) { console.error('web: unread', err) }
+    // what they wrote that still waits for an answer
+    let open: Record<string, number> = {}
+    // a host agent does not know: the observatory says with its question how many of whom
+    if (o.mtls) open = Object.fromEntries((q?.get('wrote') ?? '').split(',').flatMap((x) => { const m = /^(\d{1,4}):(\d{1,9})$/.exec(x); return m ? [[m[1]!, Number(m[2])]] : [] }))
+    else if (boards) try {
+      withReads((r) => { for (const { id } of list()) { const s = siteOf(id); if (s) open[String(id)] = s.unanswered(r, id, chat?.lastSaidTo(id) ?? 0) } })
+      if (afar) Object.assign(open, chat!.unansweredAfar())
+    } catch (err) { console.error('web: what they wrote', err) }
     // who did that job is dead, and somebody else may live in its place
     const isGone = (w: Wait) => w.from === 'job' && w.what === 'gone', shown = new Set<number>()
     for (const { id } of list()) {
@@ -2429,13 +2444,19 @@ export function startWeb(o: WebOptions): Promise<Web> {
       // a copy in an experiment lives only when it is its turn, and stops at the end: the experiment says how it goes
       try { if (s.short().experiment) { shown.add(id); continue } } catch { /* it is asked below, and what is wrong is said there */ }
       const mine = waits.filter((w) => w.creature === id && !isGone(w))
-      try { const n = s.needs(unread[String(id)] ?? 0, money.get(id) ?? null, mine); if (n) g.add(id, n, n === 'unreadable' ? nameOf(id) : null); if (n && n !== 'unreadable') shown.add(id) } catch (err) { console.error('web: needs', id, err); g.add(id, 'unreadable') }
+      try { const n = s.needs(open[String(id)] ?? 0, money.get(id) ?? null, mine); if (n) g.add(id, n, n === 'unreadable' ? nameOf(id) : null); if (n && n !== 'unreadable') shown.add(id) } catch (err) { console.error('web: needs', id, err); g.add(id, 'unreadable') }
     }
     for (const w of waits) if (isGone(w) || !shown.has(w.creature)) g.loose(isGone(w) ? { ...w, creature: 0 } : w, w.creature ? nameOf(w.creature) : null)
-    if (fed) addHosts(g, fed.fed, afar && ((id) => unread[id] ?? 0))
+    if (fed) addHosts(g, fed.fed, afar && ((id) => open[id] ?? 0))
     return g.done()
   }
-  const answers: Pick<Answering, 'body' | 'host'> = {
+  const answers: Pick<Answering, 'body' | 'host' | 'aside'> = {
+    aside: (creature, message) => {
+      if (creature.includes(':')) return chat?.putAsideAfar(creature, message) ?? false
+      const id = Number(creature), s = o.mtls ? null : siteOf(id)
+      if (s) withReads((r) => s.putAside(r, id, message))
+      return !!s
+    },
     body: (creature, at, yes) => siteOf(creature)?.answerBody(at, yes) ?? null,
     host: (host, need, b) => !fed?.hosts.byId(host) ? null : (async () => {
       const r = await fed.fed.request(host, 'POST', `/api/needs/${need}`, { 'content-type': 'application/json' }, Buffer.from(JSON.stringify(b))).catch(() => null)
