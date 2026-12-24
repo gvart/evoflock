@@ -1,12 +1,18 @@
 // What the small chat at the edge and the page Talk both draw: words with their links, the commands while you type one, and
 // what came of a command.
+import { of } from './api.js'
 import { chat, commandsLike, draftOf, hush, undoCommand } from './chat.js'
+import { nameOf, refresh } from './house.js'
 import { clock } from './time.js'
 import { did, icon } from './ui.js'
 import { html } from './view.js'
 
 /** Somebody's words, with addresses that can be opened. */
 export const said = (text) => text.split(/(https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]’”])/).map((t, i) => (i % 2 ? html`<a href=${t} target="_blank" rel="noopener noreferrer">${t}</a>` : t))
+
+/** One that sleeps can be woken from where it is written to. */
+export const canWake = (c) => !!c?.alive && !c.awake && !c.paused && !c.onCall && !c.birth
+export const wakeNow = (c) => did(() => of(c.id).post('/command', { do: 'wake-now' }), `${nameOf(c)} wakes up in a moment.`).then((ok) => ok && refresh())
 
 /** The commands that begin like what is typed, to choose from; '' when none is typed. `again`: draws and gives the focus back. */
 export function commandList(room, again) {

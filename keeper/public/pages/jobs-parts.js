@@ -74,6 +74,14 @@ export async function bring(list, from, draw) {
 export const clip = (list, draw) => html`<label class="btn jcl" data-tip="Add a file"><span class="vh">Add a file</span>${icon(CLIP)}<input type="file" class="vh" multiple onchange=${(_e, el) => { const l = [...el.files]; el.value = ''; void bring(list, l, draw) }}></label>`
 export const chips = (list, draw) => (list.length ? html`<div class="tg jch">${list.map((f, i) => html`<span class="gdc" key=${f.id}><span class="el">${f.name}</span><button type="button" aria-label=${`Leave out ${f.name}`} onclick=${() => { list.splice(i, 1); draw() }}>${icon('close', 16)}</button></span>`)}</div>` : '')
 
+/** "7", "730", "7:30" and "07.30" as "07:30"; '' when it is no time of a day. */
+export function timeOf(t) {
+  const m = /^\s*(\d{1,2})(?:\s*[:.h ]?\s*(\d{2}))?\s*$/.exec(t), h = Number(m?.[1]), n = Number(m?.[2] ?? 0)
+  return m && h < 24 && n < 60 ? `${String(h).padStart(2, '0')}:${String(n).padStart(2, '0')}` : ''
+}
+/** A time of the day, with 24 hours as everywhere in the app; the browser's own field has twelve in some languages.
+ *  `onchange` only gets a time that can be read. */
+export const timeField = ({ id, value, onchange = () => {} }) => html`<input id=${id} class="fd tmf" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="07:30" value=${value} onchange=${(_e, t) => { const v = timeOf(t.value); if (v) { t.value = v; onchange(v) } else { t.value = value; say('Write a time such as 07:30.', { bad: true }) } }}>`
 /** Copies, also where the page has no right to the clipboard: over plain http it has none. */
 export async function copy(text) {
   try { await navigator.clipboard.writeText(text) } catch {

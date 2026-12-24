@@ -14,6 +14,7 @@ import { icon, isPhone, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 
 const QUARTERS = 96
+const MEANS = { sleep: 'It sorts its memories. A message waits until morning, unless you wake it.', rest: 'It talks with others, draws, or does something of its own.', work: 'It goes on with its jobs and projects.', anything: 'It chooses for itself, work or something of its own.' }
 export const LOOK = {
   sleep: { pic: 'M12.500 3a7 7 0 1 0 4.500 11A6 6 0 0 1 12.500 3z', bg: 'var(--slot-sleep)', ink: 'var(--slot-ink)', key: 's' },
   rest: { pic: 'M4 7h9v5a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4zM13 8h2a2 2 0 0 1 0 4h-2M7 2.500v2M10 2.500v2', bg: 'var(--slot-rest)', ink: 'var(--slot-ink)', key: 'r' },
@@ -178,5 +179,6 @@ ${solo && none ? '' : html`<div role="group" aria-label="What to set" class="dbs
 <div class="dhr" aria-hidden="true"><div class="dcs">${Array.from({ length: 24 }, (_, h) => html`<span class=${h === now ? 'now' : ''}>${h}</span>`)}</div>${solo ? '' : html`<span class="sm">On call</span>`}</div>
 ${items.map((it, i) => html`<div class="dro" key=${it.c.id}>${solo ? '' : html`<a class="dwh" data-cx="creature" data-id=${it.c.id} href=${cx.href('home', { c: it.c.id })}>${creature(it.c, isPhone() ? 40 : 46, { awake: it.c.awake })}<span class="el">${nameOf(it.c)}</span></a>`}${callNow(p, it) ? waits(cx, p, it) : cells(p, it, i)}${solo ? '' : call(it, html`<span class="dcw" aria-hidden="true">On call</span>`)}</div>`)}</div>
 <p role="status" class="dsy"><span>${p.words}</span>${p.words && p.undo ? html`<button type="button" class="tx" onclick=${() => { const u = p.undo; send(cx, p, 'Taken back.', async () => { await u(); clean(p); return null }) }}>Undo</button>` : ''}</p>
+${none ? '' : html`<ul class="dlg2" aria-label="What the hours mean">${Object.entries(MEANS).map(([k, t]) => html`<li><i aria-hidden="true" style=${`background:${LOOK[k].bg}`}></i><span><b>${KINDS[k].name}</b> ${t}</span></li>`)}</ul><p class="sm">Outside of sleep, a message or a job from you wakes it early.</p>`}
 ${items.map((it) => little(p, it))}</div>`
 }

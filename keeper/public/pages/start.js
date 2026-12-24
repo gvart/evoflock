@@ -29,7 +29,11 @@ const third = (v) => (v > 60 ? 2 : v < 40 ? 0 : 1)
 
 const blank = () => ({ at: 0, size: null, me: '', care: [], hours: false, from: '08:00', until: '22:00', colour: null, pass: '', x: 78, y: 70, name: 'Wren', about: '', days: null, asks: true, backups: true, watch: true, model: null, minutes: 240, other: false, busy: false, wrong: '', born: null, unset: [] })
 // kept while the app is open; the film is shown once
-let s = blank(), seen = false, fresh = false, ai = null, asked = '', reel = null, flower = null, now = null
+const KEPT = 'startAnswers'
+/** What was answered is still there after the page is loaded again, in this tab only. A password is never kept. */
+const kept = () => { try { const o = JSON.parse(sessionStorage.getItem(KEPT) ?? 'null'); return o && typeof o === 'object' ? o : {} } catch { return {} } }
+const keep = () => { try { if (s.born !== null) sessionStorage.removeItem(KEPT); else { const { pass: _p, busy: _b, wrong: _w, born: _n, unset: _u, at: _a, other: _o, ...o } = s; sessionStorage.setItem(KEPT, JSON.stringify({ ...o, seen })) } } catch { /* private window */ } }
+let s = { ...blank(), ...kept(), seen: undefined }, seen = kept().seen === true, fresh = false, ai = null, asked = '', reel = null, flower = null, now = null
 
 const name = () => s.name.trim() || 'Wren'
 /** Unless one is chosen, its number decides; the first one in a room of its own gets this one. */
@@ -127,12 +131,12 @@ function missing() {
 // ---- the first and the last picture
 const intro = (cx) => { const lives = lived()
   return html`<div class="flm" onpointerdown=${() => reel?.skip()}><canvas class="flc" data-own role="img" aria-label="A star falls, and somebody wakes. It gets a job. Two more come, and each does a part of it. Two of them are mixed, and their child does the same job faster. Then there are many, on a small world."></canvas>
-<header class="shd"><b>Observatory</b></header><div class=${`flt ${seen ? 'on' : ''}`}><h1>Wren runs your agents as a team, and breeds better ones.</h1><p class="sf">Give a job to one agent or a whole team, and see who does what. Mix the best ones, test their children, keep what works, and go back when it doesn’t.</p>
+<header class="shd"><b>Observatory</b>${seen ? '' : html`<button type="button" class="tx" onclick=${skip}>Skip</button>`}</header><div class=${`flt ${seen ? 'on' : ''}`}><h1>Wren runs your agents as a team, and breeds better ones.</h1><p class="sf">Give a job to one agent or a whole team, and see who does what. Mix the best ones, test their children, keep what works, and go back when it doesn’t.</p>
 <div class="tg" ?inert=${!seen}>${lives ? html`<a class="btn pri" href="#/">Go home</a>` : html`<a class="btn pri" href=${cx.href('start', { sub: 1 })}>Begin</a>`}<a class="btn" href=${cx.href('guide')}>See how it works</a></div>${lives ? '' : html`<p class="sm">Five short steps. You can change almost everything later.${isPhone() ? ' They live on a computer that stays on. The phone is your window to it.' : ''}</p>`}</div></div>` }
 function born(cx) {
   const c = byId(s.born), is = c ? stateOf(c).is : 'waking', failed = is === 'failed', there = !!c?.alive && !failed && is !== 'waking' && c.state !== 'waking', z = chosenSize() ?? 'one', again = () => { s.born = null; fresh = true; cx.draw() }
   const goes = [['jobs', 'Give it a job', 'Say what you need. It comes back with the result.', cx.href('jobs')], z === 'one' ? ['home', 'See its first hours', 'What it does and thinks, as it happens.', cx.href('home', { c: s.born })] : ['birth', 'Wake a second one', 'Two can share a job, and can be mixed.', cx.href('birth')], z === 'lab' ? ['genome', 'Look at its genes', 'What a child would get from it.', cx.href('genome', { c: s.born })] : null].filter(Boolean)
-  return html`<div class="sst"><header class="shd"><b>Observatory</b></header><div class="sgd"><div class="sq"><div><h1>${failed ? `${name()} could not be born` : there ? `${name()} is awake` : `${name()} is waking up`}</h1><p class="sf slin" role="status">${failed ? c.birth?.error ?? 'Its log has the details.' : there ? 'You will read its first words on its page.' : 'This takes about a minute. You can already look around.'}</p></div>
+  return html`<div class="sst"><header class="shd"><b>Observatory</b></header><div class="sgd"><div class="sq"><div><h1>${failed ? `${name()} could not be born` : there ? `${name()} is ${is === 'awake' ? 'awake' : 'here'}` : `${name()} is waking up`}</h1><p class="sf slin" role="status">${failed ? c.birth?.error ?? 'Its log has the details.' : there ? 'You will read its first words on its page.' : 'This takes about a minute. You can already look around.'}</p></div>
 ${s.unset.length ? html`<p class="btx" role="alert">${icon('warn', 18)}<span>One thing could not be set: ${s.unset[0]} You can do it on its settings page.</span></p>` : ''}
 ${failed ? html`<div class="tg"><button type="button" class="btn pri" onclick=${again}>Try again</button></div>` : html`<div class="tg"><a class="btn pri" href=${cx.href('guide')} onclick=${() => choose(s.born)}>Show me how it works</a><a class="btn" href=${cx.href('home', { c: s.born })} onclick=${() => choose(s.born)}>Go to ${c ? nameOf(c) : name()}</a></div><div class="sgs">${goes.map(([id, t, line, to]) => html`<a class="sgo" key=${id} href=${to} onclick=${() => choose(s.born)}><span><b>${t}</b><small>${line}</small></span>${icon('next', 20)}</a>`)}</div>`}</div>
 <div class="spi">${ring(html`<span class="sme">${c?.alive ? creature(c, isPhone() ? 96 : 230) : one(false, isPhone() ? 96 : 230)}</span>`)}</div></div></div>`
@@ -151,6 +155,7 @@ export default {
   turn() { fresh = true; s.wrong = '' },
   leave() { removeEventListener('keydown', skip); removeEventListener('resize', again); reel?.stop(); flower?.stop(); reel = flower = now = null; ai?.leave(); if (s.born !== null) s = blank() },
   drawn(cx) {
+    keep()
     const cv = cx.el.querySelector('.flc'), fl = cx.el.querySelector('.sfl')
     if (!cv) { reel?.stop(); reel = null } else if (!reel || reel.cv !== cv) play(cv, seen ? END : 0)
     if (!fl) { flower?.stop(); flower = null } else if (flower?.cv !== fl) { flower?.stop(); flower = bloom(fl) } else flower.again()

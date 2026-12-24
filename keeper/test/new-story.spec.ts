@@ -41,7 +41,7 @@ test('on a phone a project is a page of its own, and back leads to the list', as
 
 test('one that has made nothing says so', async ({ page }) => {
   await enter(page, s.house.base, '#/c/2/story')
-  await expect(page.getByRole('heading', { name: 'No projects yet' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Nothing of its own yet' })).toBeVisible()
   await page.getByRole('link', { name: 'See its days' }).click()
   await expect(page).toHaveURL(/#\/c\/2\/wake$/)
 })

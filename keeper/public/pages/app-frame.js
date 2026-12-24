@@ -15,10 +15,10 @@ const PIC = {
 }
 /** The settings in their three groups. A creature's own are of the one that is looked at. */
 function groups(me) {
-  const away = (house.hosts ?? []).filter((h) => h.status === 'unreachable').length
+  const away = (house.hosts ?? []).filter((h) => h.status === 'unreachable').length, ill = house.needs?.machine?.length ?? 0
   return [
     ...(me ? [{ id: 'own', name: nameOf(me), who: me, items: [['limits', 'Its day', 'When it sleeps and works'], ['controls', 'Pause or end', 'And how it thinks']] }] : []),
-    { id: 'all', name: 'Everyone', items: [['models', 'Models', 'What they think with'], ['connections', 'Connections', 'What they can reach'], ['computers', 'Computers', away ? (away === 1 ? 'One can’t be reached' : `${away} can’t be reached`) : 'Where they live', away > 0]] },
+    { id: 'all', name: 'Everyone', items: [['models', 'Models', 'What they think with'], ['connections', 'Connections', 'What they can reach'], ['computers', 'Computers', away ? (away === 1 ? 'One can’t be reached' : `${away} can’t be reached`) : ill ? 'Something there needs you' : 'Where they live', away > 0 || ill > 0]] },
     { id: 'app', name: 'The app', items: [['size', 'Size', 'One, a team or a lab'], ['app', 'This app', 'Look, keys, password'], ['safety', 'Safety', 'Who reads what, and costs']] },
   ]
 }

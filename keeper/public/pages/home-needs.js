@@ -37,7 +37,7 @@ export function unseenLine(needs) {
   const l = needs?.unseen ?? []
   if (!l.length) return ''
   const names = [...new Set(l.map((u) => (u.what ? ASKED[u.what] : u.why === 'old' ? `${u.name ?? 'a computer'} (it needs an update)` : u.name ?? (u.id !== undefined ? nameOf(byId(u.id) ?? { id: u.id }) : 'a computer'))))]
-  return `Not known just now: ${names.length > 4 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', ').replace(/, ([^,]*)$/, ' and $1')}.`
+  return `Can’t be asked just now: ${names.length > 4 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', ').replace(/, ([^,]*)$/, ' and $1')}.`
 }
 /** "3 need you", the one sentence that says it everywhere. Not "nobody" while something could not be looked at. */
 export const needsHead = (needs) => (!needs ? 'Everyone' : needs.count === 1 ? 'One needs you' : needs.count ? `${needs.count} need you` : needs.unseen.length ? 'Nobody asked for you' : 'Nobody needs you')

@@ -99,6 +99,8 @@ const take = (m) => did(() => words.takeBack(m.room, m.id), 'Taken back.', { und
 const box = (cx) => setTimeout(() => cx.el.querySelector('#tw')?.focus({ preventScroll: true }), 0)
 const answer = (cx, m) => { const d = draftOf(m.room); d.answers = m.id; if (d.edit) { d.edit = null; d.text = '' } cx.state.menu = ''; cx.draw(); box(cx) }
 const better = (cx, m) => { Object.assign(draftOf(m.room), { edit: m.id, text: m.text, answers: null, about: '', files: [] }); cx.state.menu = ''; cx.draw(); box(cx) }
+/** Whoever came by "Write to …" can write at once. */
+const write = (cx) => { if (chat.write === null) return; chat.write = null; setTimeout(() => box(cx), 80) }
 const besides = (cx, m) => { go(cx, m.id); cx.state.asideOf = m.id; cx.draw(); setTimeout(() => cx.el.querySelector('#tas')?.focus(), 0) }
 const more = (cx, m) => [
   { icon: 'talk', text: 'Say something aside', key: 'd', do: () => besides(cx, m) }, { icon: 'next', text: 'Pass it on', key: 'p', do: () => { cx.state.menu = ''; cx.draw(); void passOn(m) } },
@@ -118,9 +120,11 @@ function events(l) {
   return `${[...out, ...rest.map(event)].join('. ')}, ${when(l.at(-1).at)}`
 }
 const star = () => html`<span role="img" aria-label="Kept" class="tkp">${icon('star', 16, 2)}</span>`
+/** The faces on one that is not in front: small, to look at. */
+const felt = (m) => (m.faces.length ? html` <span class="tft" role="img" aria-label=${`Felt: ${m.faces.map((f) => f.face).join(', ')}`}>${m.faces.slice(0, 4).map((f) => face(f.face, 20))}</span>` : '')
 function inFront(cx, S, M, x, up) {
   const m = x.m, to = m.answers && M.said.find((y) => y.id === m.answers.id)?.m, words_ = plain(m), size = words_.length > 420 ? 's' : words_.length > 150 ? 'm' : 'l'
-  return html`<div class="fc8" key="front" aria-current="true" tabindex="-1" data-cx="said" data-id=${m.id}><p class="sm"><b>${named(m)}</b> ${m.answers ? html`to ${to ? toWhom(to) : m.answers.name ?? 'you'} ` : ''}${when(m.at)}${m.about ? ` about “${m.about}”` : ''}${m.passed ? ', passed on' : ''}${m.editedAt ? ', said better' : ''}${m.aside ? ', aside' : ''}${isNew(S, m) ? html` <b class="new">new</b>` : ''}${m.pinned ? star() : ''}</p><p class=${`sf tbg ${size}`}>${m.gone ? html`<i>taken back</i>` : said(words_)}</p>
+  return html`<div class="fc8" key="front" aria-current="true" tabindex="-1" data-cx="said" data-id=${m.id}><p class="sm"><b>${named(m)}</b> ${m.answers ? html`to ${to ? toWhom(to) : m.answers.name ?? 'you'} ` : ''}${when(m.at)}${m.about ? ` about “${m.about}”` : ''}${m.passed ? ', passed on' : ''}${m.editedAt ? ', said better' : ''}${m.aside ? ', aside' : ''}${isNew(S, m) ? html` <b class="new">new</b>` : ''}${m.pinned ? star() : ''}</p><p class=${`sf tbg ${size}`}>${m.gone ? html`<i>taken back</i>` : said(words_)}</p>${!m.gone && m.files.length && m.text ? html`<p class="sm tfn">${icon('file', 16)}${m.files.length > 3 ? `${m.files.length} files` : m.files.map((f) => f.name).join(', ')}</p>` : ''}
 ${m.faces.length ? html`<ul class="tfa" aria-label="What they felt">${m.faces.map((f) => { const names = f.who.map((w) => (w === 0 ? 'you' : nameOf(byId(w)) || 'someone')); return html`<li key=${f.face}><button type="button" aria-pressed=${String(f.who.includes(0))} aria-label=${`${f.face}, ${all(names)}`} data-tip=${all(names)} onclick=${() => feel(cx, m, f.face)}>${face(f.face, 30)}<span>${f.who.length}</span></button></li>` })}</ul>` : ''}
 ${m.gone || roomOf(S.room)?.closed ? '' : html`<div class="tac"><button type="button" class="acb" onclick=${() => answer(cx, m)}>${icon('undo', 18)}Answer</button><button type="button" class="acb" aria-expanded=${String(S.menu === 'feel')} onclick=${() => open(cx, 'feel')}>${icon('smile', 18)}Feel</button><button type="button" class=${`acb${m.pinned ? ' on' : ''}`} aria-pressed=${String(m.pinned)} onclick=${() => keep(m)}>${icon('star', 18)}${m.pinned ? 'Kept' : 'Keep'}</button><button type="button" class="acb" aria-label="More" aria-expanded=${String(S.menu === 'more')} onclick=${() => open(cx, 'more')}>${icon('more', 18, 2.4)}</button>
 ${S.menu === 'feel' ? html`<div class=${`flo tff${up ? ' up' : ''}`} key="feel" role="group" aria-label="How it feels">${FACES.map((f) => html`<button type="button" aria-label=${`${f}, ${faceSays(f)}`} aria-pressed=${String(ownFace(m, f))} data-tip=${f} onclick=${() => feel(cx, m, f)}>${face(f, 34)}</button>`)}</div>` : ''}
@@ -131,7 +135,7 @@ function moment(cx, S, M, x, d, up) {
   if (x.was) return html`<li class="tev" key=${x.id}>${events(x.was)}</li>`
   const m = x.m, on = d === 0, side = M.asides.get(m.id) ?? [], has = m.gone ? '' : holds(m, side.length), to = m.answers && M.said.find((y) => y.id === m.answers.id)?.m
   const bead = phone ? html`<span class="bn8" aria-hidden="true">${on ? who(m.creature, 40) : html`<i></i>`}</span>` : ''
-  const words_ = on ? inFront(cx, S, M, x, up) : html`<button type="button" class="fr8" key="far" data-cx="said" data-id=${m.id} onclick=${() => go(cx, m.id)}>${Math.abs(d) === 1 || phone ? html`<span class="sm">${named(m)}${to ? ` to ${toWhom(to)}` : ''}, ${when(m.at)}${has ? ` · ${has}` : ''}${isNew(S, m) ? html` <b class="new">new</b>` : ''}${m.pinned ? star() : ''}</span><span class="sf cl">${plain(m)}</span>` : html`<span class="el"><b>${named(m)}</b><span class="sf">${plain(m)}</span>${isNew(S, m) ? html` <b class="new">new</b>` : ''}</span>`}</button>`
+  const words_ = on ? inFront(cx, S, M, x, up) : html`<button type="button" class="fr8" key="far" data-cx="said" data-id=${m.id} onclick=${() => go(cx, m.id)}>${Math.abs(d) === 1 || phone ? html`<span class="sm">${named(m)}${to ? ` to ${toWhom(to)}` : ''}, ${when(m.at)}${has ? ` · ${has}` : ''}${isNew(S, m) ? html` <b class="new">new</b>` : ''}${m.pinned ? star() : ''}${felt(m)}</span><span class="sf cl">${plain(m)}</span>` : html`<span class="el"><b>${named(m)}</b><span class="sf">${plain(m)}</span>${isNew(S, m) ? html` <b class="new">new</b>` : ''}${felt(m)}</span>`}</button>`
   return html`<li key=${x.id} data-id=${x.id} class=${`${on ? 'on' : Math.abs(d) === 1 ? 'tnr' : 'far'}`} style=${`--k:${m.creature === null ? 'var(--acc)' : colourOf(byId(m.creature) ?? { id: m.creature })}`}>${bead}${words_}${on && phone && !S.cat ? html`<div class="lin">${lens(S, m, roomOf(S.room), side)}</div>` : ''}</li>`
 }
 function list(cx, S, M) {
@@ -253,11 +257,12 @@ export default {
     S.off = onChat(() => { if (S.draw && !S.room && !S.gone && rooms().length) seat(cx); cx.draw() })
     S.keys = keys(cx); document.addEventListener('keydown', S.keys)
     S.listen = setInterval(() => void listen(cx), 5000); setTimeout(() => void listen(cx), 400)
+    write(cx)
     menuFor('said', (e) => { const m = chat.words.get(S.room)?.find((x) => x.id === Number(e.dataset.id)); return m && !m.gone && { title: `${named(m)}, ${when(m.at)}`, items: [{ icon: 'undo', text: 'Answer', key: 'a', do: () => { go(cx, m.id); answer(cx, m) } }, { icon: 'star', text: m.pinned ? 'Don’t keep it' : 'Keep it', key: 'k', do: () => keep(m) }, { icon: 'copy', text: 'Copy the words', key: 'c', do: () => navigator.clipboard?.writeText(m.text).then(() => say('Copied.')) }, '-', ...more(cx, m)] } })
     menuFor('room', (e) => { const r = roomOf(e.dataset.id); return r?.kind === 'room' && { title: roomName(r), items: [{ icon: 'people', text: 'Who is in it, its name', key: 'w', do: () => void change(cx, r) }] } })
   },
   leave(cx) { const S = cx.state; S.off?.(); clearInterval(S.listen); document.removeEventListener('keydown', S.keys); watch(null) },
-  turn(cx) { seat(cx); setTimeout(() => cx.el.querySelector('.pon[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), 0) },
+  turn(cx) { seat(cx); write(cx); setTimeout(() => cx.el.querySelector('.pon[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), 0) },
   drawn(cx) { place(cx) },
   view(cx) {
     const S = cx.state, r = S.room ? roomOf(S.room) : null, phone = isPhone()

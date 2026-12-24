@@ -10,6 +10,8 @@ html, body { height: 100%; overflow: hidden }
 :root { --side: max(40px, calc((100vw - 1600px) / 2)) }
 .m { --side: max(20px, calc((100vw - 640px) / 2)) }
 .m #page > .body { display: block; padding-bottom: calc(92px + env(safe-area-inset-bottom)); scrollbar-width: none }
+/* what gets the focus is not under the tabs, nor under the heads of the chat */
+#page > .body { scroll-padding: 12px 0 76px } .m #page > .body { scroll-padding-bottom: calc(100px + env(safe-area-inset-bottom)) }
 .m .mainx { min-height: 0; padding: 18px var(--side) 24px; gap: 22px }
 
 /* the band at the top of a page */
@@ -64,6 +66,7 @@ html, body { height: 100%; overflow: hidden }
 .dlv { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; overflow: auto; background: rgba(6, 8, 11, .6) }
 .dlg { width: min(480px, 100%); max-height: calc(100dvh - 32px); overflow: auto; padding: 26px 28px 24px; border-radius: 28px; background: var(--surface); color: var(--t1); box-shadow: 0 0 0 1px var(--edge), 0 30px 80px rgba(0, 0, 0, .4); font: 400 16px/1.45 system-ui, sans-serif }
 .dlg.wide { width: min(760px, 100%) }
+.dlg > .dlh:first-child { position: sticky; top: -26px; z-index: 1; margin: -26px -28px 0 !important; padding: 26px 28px 8px; background: var(--surface) }
 .dlh { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; line-height: 1.25 }
 .dlt { margin: 10px 0 0; color: var(--t2) }
 .dlb { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 24px }
@@ -94,7 +97,7 @@ html, body { height: 100%; overflow: hidden }
 @media (prefers-reduced-motion: no-preference) { .dlg { animation: csi .22s cubic-bezier(.3, 1.35, .5, 1) } }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important } .sw * , .sw::before { transition: none } }
 /* the chat over the page's end: a page that is longer than the window can be scrolled past it */
-:root:not(.m) #page > .body::after { content: ""; flex: none; height: 0 }
+:root:not(.m) #pg:has(.ldg:not([hidden])) #page > .body.long::after { content: ""; position: absolute; left: 0; top: var(--end); width: 1px; height: 76px; pointer-events: none }
 .sky { position: relative; flex: none; overflow: hidden }
 .sky > svg { position: absolute; inset: 0 }
 [data-edge] .ef { fill: var(--bg) } [data-edge] .es { stroke: var(--acc-past) }

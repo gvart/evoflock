@@ -1,8 +1,8 @@
 // The heads at the bottom edge, on every page: press one and the chat comes up under it. On a phone there are none: there
 // the tab Talk opens the page. It shows the same rooms as the page Talk (lib/chat.js).
 import { bringFiles, chat, chooseFiles, draftOf, fileUrl, loadCommands, onChat, openRooms, roomName, roomOf, roomWith, sendDraft, startChat, watch, words } from './lib/chat.js'
-import { commandList, said, toldBox } from './lib/chat-parts.js'
-import { byId, house, living, nameOf, onHouse } from './lib/house.js'
+import { canWake, commandList, said, toldBox, wakeNow } from './lib/chat-parts.js'
+import { byId, hearsAt, house, living, nameOf, onHouse } from './lib/house.js'
 import { colourOf, creature } from './lib/creature.js'
 import { face, faces as FACES, faceSays } from './lib/faces.js'
 import { clock, when } from './lib/time.js'
@@ -63,7 +63,7 @@ function pin(i) {
   keep(); paint()
 }
 
-const how = (r) => { if (r.kind === 'room') return r.members.map((m) => m.name).join(', '); const c = byId(r.creature); return !c ? '' : c.awake ? 'awake' : c.paused ? 'on pause, reads it later' : c.onCall ? 'on call, wakes up when you write' : 'asleep, reads it when it wakes' }
+const how = (r) => { if (r.kind === 'room') return r.members.map((m) => m.name).join(', '); const c = byId(r.creature); return !c ? '' : c.awake ? 'awake' : c.paused ? 'on pause, reads it later' : c.onCall ? 'on call, wakes up when you write' : `asleep, reads it ${hearsAt(c) || 'when it wakes'}` }
 function line(r) {
   const n = roomName(r), kept = S.pinned.has(id_(r))
   return html`<div class="ldr" key=${r.id}><button type="button" class="go" onclick=${() => openHead(id_(r))}><span class="fc">${faces(r, 40)}</span><span><b>${n}</b><small>${r.last?.text || how(r)}</small></span>${r.unread ? html`<span class="ldn"><span class="vh">new: </span>${cap(r.unread)}</span>` : ''}</button><button type="button" class="pp" aria-pressed=${String(kept)} aria-label=${`Keep ${n} at the edge`} data-tip=${kept ? 'Let it go from the edge' : 'Keep it at the edge'} onclick=${() => pin(id_(r))}>${icon('pin', 18)}</button></div>`
@@ -87,7 +87,7 @@ function panel() {
   const r = S.at && roomOf(S.at)
   if (!r) return ''
   const l = chat.words.get(r.id), d = draftOf(r.id), again = () => { paint(); typing() }, tag = (text, drop) => html`<span class="ldx"><span>${text}</span><button type="button" aria-label=${`${text}, take it away`} onclick=${() => { drop(); again() }}>${icon('close', 14, 2.2)}</button></span>`, c = r.kind === 'one' ? byId(r.creature) : null
-  return html`<div class="ldt" key=${`t${r.id}`}><div><b>${roomName(r)}</b><span>${how(r)}</span></div><a href=${href('talk', { sub: r.id })} aria-label="Open it large" data-tip="Open it large" onclick=${() => shut(false)}>${icon(BIG)}</a>${closer()}</div>
+  return html`<div class="ldt" key=${`t${r.id}`}><div><b>${roomName(r)}</b><span>${how(r)}</span></div>${c && canWake(c) ? html`<button type="button" class="wk" onclick=${() => wakeNow(c)}>Wake it now</button>` : ''}<a href=${href('talk', { sub: r.id })} aria-label="Open it large" data-tip="Open it large" onclick=${() => shut(false)}>${icon(BIG)}</a>${closer()}</div>
 <div class="ldl" key=${`l${r.id}`} tabindex="0" role="log" aria-live="polite" aria-label="What was said">${!l ? html`<div class="sk" style="height:60px"></div>` : l.length ? l.slice(-30).map(message) : html`<p class="sm">Nobody has said anything yet.</p>`}</div>
 <div class="ldc" key=${`c${r.id}`}>${toldBox(r.id)}${commandList(r.id, again)}${d.about ? tag(`About “${d.about}”`, () => { d.about = '' }) : ''}${d.answers ? tag('An answer', () => { d.answers = null }) : ''}${d.edit ? tag('Saying it better', () => { d.edit = null; d.text = '' }) : ''}${d.files.length || d.coming ? html`<div class="lat">${d.files.map((f, n) => html`<span key=${f.id}><em>${f.name}</em><button type="button" aria-label=${`Take out ${f.name}`} onclick=${() => { d.files.splice(n, 1); paint() }}>×</button></span>`)}${d.coming ? html`<span role="status"><em>${d.coming} on the way</em></span>` : ''}</div>` : ''}
 <form onsubmit=${(e) => { e.preventDefault(); void go(r.id) }}><button type="button" aria-label="Add files" ?disabled=${!!d.edit} onclick=${() => chooseFiles(r.id)}>${icon(CLIP)}</button><label class="vh" for="ldq">Your words</label><textarea id="ldq" rows="1" maxlength="4000" placeholder=${`Say something to ${c ? nameOf(c) : 'all of them'}`} value=${d.text} oninput=${(e, t) => { d.text = t.value; paint() }} onkeydown=${(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); void go(r.id) } }} onpaste=${(e) => { if (e.clipboardData?.files.length) { e.preventDefault(); void bringFiles(r.id, e.clipboardData.files) } }}></textarea><button type="submit" class="snd" aria-label="Send" ?disabled=${d.sending || !!d.coming || !(d.files.length || d.text.trim())}>${icon('up', 20, 2)}</button></form></div>`
@@ -128,7 +128,7 @@ function shut(back = true) {
 export async function talkTo({ creature: c, room, about = '' } = {}) {
   if (!chat.loaded) await startChat()
   const r = room !== undefined ? roomOf(room) : c !== undefined ? roomWith(c) : null
-  if (isPhone() || root.hidden) { if (r) aboutThis(r, about); location.hash = href('talk', r ? { sub: r.id } : {}); return }
+  if (isPhone() || root.hidden) { if (r) { aboutThis(r, about); chat.write = r.id } location.hash = href('talk', r ? { sub: r.id } : {}); return }
   if (r) openHead(id_(r), about); else openList()
 }
 /** The page Talk is the same chat, large: the heads make room for it. */

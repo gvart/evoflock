@@ -22,3 +22,5 @@
 .m .ewl { left: 0; right: 0; top: 186px; padding: 10px 20px 24px } .m .ewr { --mc: minmax(0, 11fr) minmax(0, 12fr) } .m .ewh { display: none }
 .m .ew0 h1 { font-size: 32px } .m .ew0 .sf { font-size: 19px } .m .sky > .ewy { width: 110px }
 @media (prefers-reduced-motion: no-preference) { .ewc { animation: jrp .28s cubic-bezier(.3, 1.4, .5, 1) } }
+.ewq { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: center; border-top: 1px solid var(--line) } .ewq > .rw { border-top: 0 } .ewx1 { display: grid; place-items: center; min-height: 44px; cursor: pointer }
+.ewa { position: sticky; bottom: 76px; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; width: fit-content; max-width: 100%; margin: 14px 0; padding: 10px 14px; border-radius: 24px; background: var(--raised); box-shadow: 0 0 0 1px var(--edge), 0 14px 40px rgba(0, 0, 0, .3) } .ewa > b { margin-right: 6px } .m .ewa { bottom: calc(96px + env(safe-area-inset-bottom)); width: auto }
