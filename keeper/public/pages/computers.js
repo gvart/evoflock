@@ -50,7 +50,7 @@ function add(cx) {
     : html`<button type="button" class="btn pri" ?disabled=${cx.state.busy} onclick=${() => code(cx)}>Get a code for it</button>`}</section>`
   // the installation takes longer than a code is good for, so it asks for the code at its end
   return html`<section class="cpa" key="add"><h2 class="h2">Add a computer</h2><ol>
-<li><b>1. Run this in a terminal there</b><div class="cpk"><code class="mn">${p.command}</code><button type="button" class="tx" aria-label="Copy the command" onclick=${() => copy(p.command)}>Copy</button></div><p class="sm">It takes 5 to 20 minutes, on Debian, Ubuntu or Raspberry Pi OS.</p></li>
+<li><b>1. Run this in a terminal there</b><div class="cpk"><code class="mn">${p.command}</code><button type="button" class="tx" aria-label="Copy the command" onclick=${() => copy(p.command)}>Copy</button></div><p class="sm">It takes 5 to 20 minutes, on Linux: Debian, Ubuntu and systems made from them.</p></li>
 <li><b>2. Type this code when it asks</b><div class="cpk"><code class="mn">${p.code}</code><button type="button" class="tx" aria-label="Copy the code" onclick=${() => copy(p.code)}>Copy</button></div><p class="sm" role="status">${left > 0 ? `Works once, for ${left} more ${left === 1 ? 'minute' : 'minutes'}. Get a new one if it takes longer.` : 'This code is too old now.'}</p><button type="button" class="tx" ?disabled=${cx.state.busy} onclick=${() => code(cx)}>New code</button></li>
 <li><b>3. It shows up here</b><p class="sm">Then you can wake a creature on it.</p></li></ol></section>`
 }
