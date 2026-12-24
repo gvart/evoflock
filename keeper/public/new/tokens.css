@@ -112,3 +112,6 @@
   --day-any: #8B8F8E;
   --slept: #8C98CF;
 }
+/* a line that was added, in Files */
+:root { --add-bg: #12261A }
+[data-theme="light"] { --add-bg: #E3F2E5 }
