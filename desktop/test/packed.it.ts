@@ -154,7 +154,7 @@ test('"On this computer" makes a house here and opens it, or says what is missin
       docker('stop', '-t', '60', 'wren')
       // only the images inside are kept, which take minutes to build, and the password
       docker('run', '--rm', '-v', 'wren-house:/h', '--entrypoint', 'bash', docker('inspect', '-f', '{{.Image}}', 'wren'), '-c',
-        'cp /h/var/lib/keeper/password.json /h/kept && rm -rf /h/etc /h/engine-export /h/var/lib/keeper /h/var/lib/keeper-relay /h/var/lib/creature* && mkdir -p /h/var/lib/keeper && mv /h/kept /h/var/lib/keeper/password.json')
+        'cp -p /h/var/lib/keeper/password.json /h/kept && rm -rf /h/etc /h/engine-export /h/var/lib/keeper /h/var/lib/keeper-relay /h/var/lib/creature* && mkdir -p /h/var/lib/keeper && mv /h/kept /h/var/lib/keeper/password.json')
       docker('start', 'wren')
       cookie = await until('an empty house', enter)
       assert.equal((await file('GET', '')).empty, true)
