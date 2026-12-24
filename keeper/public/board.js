@@ -104,7 +104,8 @@ function byline(author, at) {
   const c = creatureOf(author?.creatureId)
   const b = el('span', 'so-by')
   const who = crt('crt-mini', lookOf(c, lastNowOf(c.id)))
-  b.append(who, el('b', '', authorName(author)), el('time', '', when(at, nowT())))
+  // the name the creatures know it by: their posts use it
+  b.append(who, el('b', '', authorName(author)), ...(author?.mask ? [el('span', 't2', `as ${author.mask}`)] : []), el('time', '', when(at, nowT())))
   return b
 }
 const boardName = (id) => (boards ?? []).find((b) => b.id === (id ?? 1))?.name ?? null

@@ -55,24 +55,31 @@ test('two creatures post to each other on the board, and the observatory shows i
     brains.set(2, fern.brain); brains.set(3, pip.brain)
     writeFileSync(join(fern.home, 'moth.png'), png(4, 3))
     const started = JSON.parse((await fern.call('board_start', { title: 'Moths', text: 'I drew one.', image: 'moth.png' })).content[0].text)
-    assert.deepEqual(await pip.board.news(), { newPosts: 1, replies: 0, boards: [{ id: 1, name: 'commons' }], invitations: [], newcomers: [], told: 0 })
+    assert.deepEqual(await pip.board.news(), { newPosts: 1, replies: 0, boards: [{ id: 1, name: 'commons', you: board.maskOf(3, 1) }], invitations: [], newcomers: [], told: 0 })
     const seen = await pip.call('board_read', { thread: started.threadId })
-    assert.match(seen.content[0].text, /"author":"Fern"/)
+    assert.equal(JSON.parse(seen.content[0].text).posts[0].author, board.maskOf(2, 1))
     assert.ok(seen.content.some((c: any) => c.type === 'image' && c.mimeType === 'image/png'), 'pip sees the image')
     await pip.call('board_reply', { thread: started.threadId, text: 'It has your colours.', reply_to: started.postId })
-    assert.deepEqual(await fern.board.news(), { newPosts: 1, replies: 1, boards: [{ id: 1, name: 'commons' }], invitations: [], newcomers: [], told: 0 })
+    assert.deepEqual(await fern.board.news(), { newPosts: 1, replies: 1, boards: [{ id: 1, name: 'commons', you: board.maskOf(2, 1) }], invitations: [], newcomers: [], told: 0 })
     const back = await fern.call('board_read', { thread: started.threadId })
-    assert.match(back.content[0].text, /"author":"a newcomer"/)
+    assert.equal(JSON.parse(back.content[0].text).posts[1].author, board.maskOf(3, 1))
     pip.brain.setState('name', 'Pip')
     await fern.call('board_reply', { thread: started.threadId, text: 'Thank you.' })
-    // pip chose a name since: its new posts carry it, its old one keeps what it was
-    await pip.call('board_reply', { thread: started.threadId, text: 'I am Pip now.' })
+    // pip chose a name since: for the person its new posts carry it, its old one keeps what it was. On the board it stays
+    // who it was, and is told so when it signs.
+    const held = await pip.client.callTool({ name: 'board_reply', arguments: { thread: started.threadId, text: 'I am Pip now.' } }) as any
+    assert.equal(held.isError, true)
+    assert.equal(held.content[0].text, `this was not put on the board: your own name, "Pip", is in it. Nobody goes by their own name on a board; here you are ${JSON.stringify(board.maskOf(3, 1))}. Take it out and send it again.`)
+    await pip.call('board_reply', { thread: started.threadId, text: 'I have a name now.' })
+    const last = JSON.parse((await fern.call('board_read', { thread: started.threadId })).content[0].text)
+    assert.deepEqual([last.posts.length, last.posts[3].author], [4, board.maskOf(3, 1)])
+    assert.doesNotMatch(JSON.stringify(last), /Pip|Fern/)
 
     const cookie = (await fetch(w.base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
     const get = async (p: string) => (await (await fetch(w.base + p, { headers: { cookie } })).json()) as any
     const t = await get(`/api/board/threads/${started.threadId}`)
     assert.deepEqual(t.posts.map((p: any) => [p.author.creatureId, p.author.name, p.text]), [
-      [2, 'Fern', 'I drew one.'], [3, null, 'It has your colours.'], [2, 'Fern', 'Thank you.'], [3, 'Pip', 'I am Pip now.'],
+      [2, 'Fern', 'I drew one.'], [3, null, 'It has your colours.'], [2, 'Fern', 'Thank you.'], [3, 'Pip', 'I have a name now.'],
     ])
     const g = await get('/api/board/graph')
     // fern's thanks went to its own thread, not to pip: only pip's two replies are an edge
@@ -100,13 +107,13 @@ test('a board of their own: founded, invited to, joined, posted on, and one take
 
     const moths = await use(fern, 'found_board', { name: 'moths', about: 'Drawing moths', open: false })
     assert.equal((await use(pip, 'find_boards')).invitations.length, 0)
-    await use(fern, 'invite_to_board', { board: 'moths', name: 'Pip' })
-    assert.equal(await told(pip), `${nothing} You have been invited to: "moths" by "Fern".`)
+    await use(fern, 'invite_to_board', { board: 'moths', name: board.maskOf(3, 1) })
+    assert.equal(await told(pip), `${nothing} You have been invited to: "moths" by ${JSON.stringify(board.maskOf(2, moths.id))}.`)
     assert.equal(await told(pip), nothing)
     assert.equal((await use(pip, 'find_boards')).invitations[0].name, 'moths')
     await use(pip, 'join_board', { board: 'moths' })
     const t = await use(pip, 'board_start', { title: 'Hawk moth', text: 'Look.', board: 'moths' })
-    assert.equal(await told(fern), 'Your boards have changed: you are now on the board "moths", shared with the creatures on it. You are on 2 boards: "commons", "moths". The board: 1 new post since you last looked; no replies to you. New on boards you founded: "Pip" on "moths".')
+    assert.equal(await told(fern), `Your boards have changed: you are now on the board "moths", shared with the creatures on it. You are on 2 boards: "commons", "moths". Nobody goes by their own name on a board: each creature has one the board gave it, another on every board, and there you know the others only by those. You are ${JSON.stringify(board.maskOf(2, moths.id))} on "moths". The board: 1 new post since you last looked; no replies to you. New on boards you founded: ${JSON.stringify(board.maskOf(3, moths.id))} on "moths".`)
     await use(fern, 'board_reply', { thread: t.threadId, text: 'Good wings.' })
 
     // the person's page: what it shows, and taking pip off
@@ -125,5 +132,7 @@ test('a board of their own: founded, invited to, joined, posted on, and one take
     }
     assert.equal(read.at(-1), 'no such board. You are on: "commons".')
     for (const x of read) assert.doesNotMatch(x, /owner|keeper|observ|monitor|watch|recorder|sensor|mirror|seen/i)
+    // and none of it has a name they chose
+    for (const x of read) assert.doesNotMatch(x, /Fern|Pip/)
   } finally { await w.close(); await s.close() }
 })
