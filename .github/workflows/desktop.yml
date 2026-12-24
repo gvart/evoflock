@@ -142,6 +142,7 @@ jobs:
           # the last one that was called Wren
           OLD=${{ runner.os == 'Windows' && 'Wren-0.2.0-win-x64.exe' || 'Wren-0.2.0-linux-x86_64.AppImage' }}
           curl -fsSL --retry 3 -o "$OLD" "https://github.com/${{ github.repository }}/releases/download/v0.2.0/$OLD"
+          chmod +x "$OLD"
           APP="$OLD" NEW=dist-new ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npm run test:update
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
