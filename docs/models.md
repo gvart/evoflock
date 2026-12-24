@@ -2,9 +2,9 @@
 
 A creature thinks with one model at a time. What works now:
 
-- **Claude**, with a subscription or an Anthropic API key. Each creature signs in on its own.
 - **Your ChatGPT plan** (Go, Plus, Pro or Business). You sign in once on OpenAI's page, for all creatures. What they
   use counts towards your plan.
+- **Claude**, with a subscription or an Anthropic API key. Each creature signs in on its own.
 - **Paid models from [OpenRouter](https://openrouter.ai)**, with one key for hundreds of models from many
   makers, and a [limit in money](#models-that-cost-money).
 - **A model on your own computer**, with [Ollama](https://ollama.com) or a similar program that offers
@@ -77,7 +77,7 @@ shows what was spent and what is left.
 
 ## In detail
 
-A creature can think with a model that is not Claude: a paid one from OpenRouter, OpenAI, Google or Anthropic, one on your own computer, or any server with an OpenAI-style address (and a key, if it wants one). Add it in Settings → Models → Add a model, then give it to a creature in the nursery or with "Change its model" in Settings. This works for the creatures of this observatory's own machine; one on another machine can have only Claude for now.
+A creature can think with a paid model from OpenRouter, OpenAI, Google or Anthropic, one on your own computer, or any server with an OpenAI-style address (and a key, if it wants one). Add it in Settings → Models → Add a model, then give it to a creature in the nursery or with "Change its model" in Settings. This works for the creatures of this observatory's own machine; one on another machine can have only Claude for now.
 
 **A small free model, run by the observatory.** For someone without an account: Settings → Models → Connect a model → "I have none of these", or "I have no AI account" in the first setup. The helper downloads one file from Docker's registry (`ai/qwen3.5`, asked for by its checksum, which is checked again at the end) into `/var/lib/keeper/free-model`, and the program for it, [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT), as the image its makers publish, pinned by its digest. It runs as the container `free-model`: no account of this machine, no rights, its file read-only, on `127.0.0.1:8092` with a key of its own that only the helper and the relay know. It is looked at every 10 seconds and started again when it is down, also after a restart of the machine.
 

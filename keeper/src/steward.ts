@@ -591,7 +591,7 @@ export function makeSteward(o: StewardOptions) {
   const ALL_DAY = { kind: 'time', minutesPerDay: 1440 } as const
   const modelFor = (id: string): ModelEntry => {
     if (!o.models) throw new Refused(409, 'models are not kept on this host')
-    if (id === CLAUDE) throw new Refused(409, 'Copies cannot use your Claude plan, as they have no sign-in of their own. Choose a model from your list.')
+    if (id === CLAUDE) throw new Refused(409, 'Copies cannot use this model, as they have no sign-in of their own. Choose another one from your list.')
     const m = readModels(o.models.dir).find((x) => x.id === id)
     if (!m) throw new Refused(404, 'no such model')
     return m

@@ -26,7 +26,7 @@ function part(cx, key, name, may, own, all) {
 }
 function plan(cx) {
   const q = cx.data.settings.quota, e = house.now?.energy
-  return html`<section class="lms"><h2 class="h2">Its part of your Claude plan</h2><p class="sm">It costs nothing more than the plan. When its part is used up, it sleeps.</p><div class="lmg">${part(cx, 'fiveHour', '5 hours', q.fiveHour, e?.ownFiveHour ?? 0, e?.usage?.fiveHour)}${part(cx, 'week', 'Week', q.week, e?.ownWeek ?? 0, e?.usage?.week)}</div></section>`
+  return html`<section class="lms"><h2 class="h2">Its part of your plan</h2><p class="sm">It costs nothing more than the plan. When its part is used up, it sleeps.</p><div class="lmg">${part(cx, 'fiveHour', '5 hours', q.fiveHour, e?.ownFiveHour ?? 0, e?.usage?.fiveHour)}${part(cx, 'week', 'Week', q.week, e?.ownWeek ?? 0, e?.usage?.week)}</div></section>`
 }
 // ---- or of a model with a key, or one that runs at home
 const used = (name, spent, most, says) => html`<div class=${spent >= most ? 'out' : null}><div class="lmh"><span>${name}</span><b>${says}</b></div>${bar(most ? spent / most : 1, `${name}: ${says}`)}</div>`

@@ -210,7 +210,7 @@ export function makeTrials(file: string, o: TrialHost) {
   // ---- money
   function model(id: unknown, what = 'model'): ModelEntry {
     if (!o.models) throw new Refused(409, 'models are not kept on this host')
-    if (id === CLAUDE) throw new Refused(409, 'the Claude plan cannot be asked for this; take a model with a key, or one of your own')
+    if (id === CLAUDE) throw new Refused(409, 'this model cannot be asked for this; take one with a key, or one of your own')
     const m = readModels(o.models.dir).find((x) => x.id === id)
     if (!m) throw new Refused(id === undefined ? 400 : 404, id === undefined ? `${what} must name a model` : 'no such model')
     const trouble = moneyTrouble(m)

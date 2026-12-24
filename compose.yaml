@@ -1,5 +1,5 @@
 # Container mode: the observatory in a container; every creature in a container of its own, which the
-# observatory starts, stops and connects to Claude (each with its own login), as on a bare host.
+# observatory starts, stops and connects to models (each with its own login), as on a bare host.
 #
 #   docker compose --profile build build      # both images; or: podman compose --profile build build
 #   cp deploy/container/observatory.env.example observatory.env   # then set WEB_PASSWORD_HASH and TZ (see the file)
@@ -29,7 +29,7 @@ services:
       - /etc/creature-accounts:/etc/creature-accounts
       - /etc/creature-connections:/etc/creature-connections
       - /etc/creature-keys:/etc/creature-keys
-  # the creatures' calls to models other than Claude, and the count of what they cost. By itself: it has none of the
+  # the creatures' calls to their models, and the count of what they cost. By itself: it has none of the
   # observatory's secrets, and what it holds in memory is limited
   relay:
     image: localhost/observatory

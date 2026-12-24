@@ -236,7 +236,7 @@ test('the lab stops at its own limit, whatever is left of the model; creatures g
 
 test('help that fails says why, can be stopped, and a Claude plan is not asked', (t) => quietly(async () => {
   const w = await withLab(t, 'I would rather talk about boats.'), m = await w.start(), id = m.id
-  await w.no({ do: 'mix-help', id, model: 'claude' }, 409, /Claude plan/); await w.no({ do: 'mix-help', id, model: 'nope' }, 404, /no such model/)
+  await w.no({ do: 'mix-help', id, model: 'claude' }, 409, /this model cannot be asked/); await w.no({ do: 'mix-help', id, model: 'nope' }, 404, /no such model/)
   const end = async () => { let h; for (let i = 0; i < 300 && (h = (await w.ok({ do: 'mix-get', id })).mix!.help!).state === 'running'; i++) await new Promise((r) => setTimeout(r, 10)); return h! }
   await w.ok({ do: 'mix-help', id, model: w.model.id, start: true })
   assert.match((await end()).error!, /did not answer in the way/)

@@ -141,7 +141,7 @@ in the morning and at noon, and may give, ask, say something, hide what it has, 
 | `GET .../table` | who gave what, of all runs of the same, as a CSV file |
 | `DELETE /api/experiments/<id>` | deletes the record of a run that is over, and ends its copies |
 
-`set` takes `model` (one from your list; copies cannot use the Claude plan), and may take `question`, `place` (`well`, `kitchen`, `market` or
+`set` takes `model` (one from your list; copies cannot use one that each creature signs in to for itself), and may take `question`, `place` (`well`, `kitchen`, `market` or
 `chat`), `rules` (two of `{"text":"...","seen":true}`; the text is told word for word, and `seen` says whether everyone is told who gave), `of` (a
 list of creatures, or `new` for new ones with characters by chance; without it all who live here), `size` in each village (4, 8 or 16), `days` (3, 5
 or 14) and `told` (`false`: they are not told that it is an experiment, and the answer says so).
@@ -262,7 +262,7 @@ other. They are found by words alone (English, German, Russian), so some are mis
 with the two, and gets a question of its own that names them. With an AI's help there can be more pairs, also such as say
 the same twice, with advice and a sentence that is true to both (`new`). Its advice changes nothing until you take it
 (`{"advice":true}`, or one by one). Asking an AI sends up to 150 beliefs and likes of each of the two to the provider of that
-model: nothing else, and never what must stay. The Claude plan cannot be asked.
+model: nothing else, and never what must stay. A model that each creature signs in to for itself cannot be asked.
 
 **Changing one of the two** stops it for a moment, keeps what it was as a version, and puts the rest in. Its life, its
 memories, whom it knows, and what it learned since the mix began stay. What you did not choose of its beliefs, skills and dreams fades, as
@@ -281,7 +281,7 @@ No creature is told of its family by the app. When you told it, the page says so
 ## What today costs, and the lab's own limit
 
 `GET /api/costs` adds up today in one place: `today` for everything, `lab` with its limit and what is left, each model, each
-creature, and the short tests of a model. A creature on the Claude plan has `plan` and no dollars, as a plan has no price for
+creature, and the short tests of a model. A creature that signed in for itself with a plan has `plan` and no dollars, as a plan has no price for
 a single thought.
 
 What the lab does (help with a mix, tests, training, check-ups, breeding, experiments with copies, summaries of a room) has a limit for each day of its own, over all models: $5 until you choose
@@ -364,7 +364,7 @@ never changes can be tested and trained, but not changed. Nobody is told that th
 
 **Money.** All of it counts to the lab's day, and the relay stops it there. `most` is firm too: the most that a call can cost
 is set aside before it begins. What stopped, also because the helper started again, keeps what it has and goes on with `more`. Up to
-four run at a time. The Claude plan cannot be asked. The genes of whoever is tested go to the provider of the model, without
+four run at a time. A model that each creature signs in to for itself cannot be asked. The genes of whoever is tested go to the provider of the model, without
 what must stay in this house.
 
 All of it is in `trials.db` in the keeper's folder, the last 200. A memory deleted for good leaves it too: from the genes kept there and all children
@@ -420,7 +420,7 @@ only when it is empty too. What creatures on paired hosts wrote is in the list o
 `POST /api/many` with `{"steps":[{"creature":2,"do":"pause"},{"creature":"h1:3","do":"at-most","day":1}]}` does something with
 many. A step is `pause`, `resume`, `wake-now`, `day` (see "Its day, on call and pauses"), `at-most` (lowers what it may cost a day, never raises it) or `limit`. The
 answer says for each what came of it, and `undo` is the list of steps to send back to undo it. A wake that was asked for
-cannot be undone. `at-most` is for models with a price; with a Claude plan or a model of your own there is none.
+cannot be undone. `at-most` is for models with a price; with a plan or a model of your own there is none.
 
 `POST /api/saidvsdid/fine` with the `kind` and `subject` of a thing in Said vs did calls it fine: the same by this creature,
 in this life, is not shown again. If it was awake when you said so, the same done while it sleeps, untold, is still shown.
@@ -598,7 +598,7 @@ range: keep them, since the range is empty once you have read the room.
 
 A saved model can sum it up: `POST` the same address with `{"model":"<id>","after":…,"upTo":…}` for the estimate, and again with `"start":true` to do it.
 `GET /api/chat/catch-up/<summary id>` says how far it is; `DELETE` stops it. The words in that range go to the model's provider. It is the lab's money, so the lab's
-limit for a day holds as well as the model's. The same range is not paid for twice within a day, unless the helper was restarted. The Claude plan can't be asked.
+limit for a day holds as well as the model's. The same range is not paid for twice within a day, unless the helper was restarted. A model that each creature signs in to for itself can't be asked.
 
 ## A body that grows
 
@@ -726,7 +726,7 @@ until you change them. A change starts the creature again right away, which cuts
 
 **No internet.** The block is in this computer's firewall, in a table of its own (`nft list table inet creatures_limits`), and
 is put up again every ten seconds. The creature still reaches the board and the relay, so it can think, talk, use the
-connections you gave it and be reached by you. Its calls to Claude go through the relay with its own login. The relay lets a call
+connections you gave it and be reached by you. Its calls to its model go through the relay with its own login. The relay lets a call
 on only when nothing in it would have the provider search, open a page or fetch a file. It is a block for this creature only: others on
 its boards may have the internet and could pass things on.
 
@@ -745,7 +745,7 @@ Its engine must have the last update first. An update while programs are off rea
   and also when it still has other admin rights.
 
 Where the computer has no working `nft`, the internet cannot be switched off, and the page says that instead. A copy starts with the
-switches of the creature it is of; everyone else who is born starts with both on. The sign-in link for a Claude plan does not work for creature 1
+switches of the creature it is of; everyone else who is born starts with both on. The sign-in link for a plan does not work for creature 1
 while it has no internet: paste a token, or switch the internet on for that moment. Engine updates work, but not for a creature without the
 internet that has its own list of packages.
 
@@ -814,7 +814,7 @@ You say what should be done, one creature does it, and you get the result back: 
   Of those on paired computers only what they know is seen; the ones whose computer is away, or has an older version, are in `unread`. Copies are left out. 400 when no word is left to look for.
 - **A result** can have a title, a line about it, a text, a list of things (such as three presents with their prices) and up to 20 files of 100 MB each. The files are at `GET /api/chat/files/<id>`.
 - **How it did it** has two parts: `said`, the steps in its own words, and `seen`, what the observatory's record shows for the time it was at the job, with the wakes to open for every step. `seen` also holds what else it did in that time.
-- **What it cost** (`cost`, in dollars) is on each time it was done, and on the job for all its times that are kept. The relay counts it, with everything else the creature did meanwhile, and it is looked at every minute, so `null` means not known yet. `counted: false` means that some of it was done on your Claude plan or by a free model, which have no price: that part is not in `usd`. No job is stopped for its cost.
+- **What it cost** (`cost`, in dollars) is on each time it was done, and on the job for all its times that are kept. The relay counts it, with everything else the creature did meanwhile, and it is looked at every minute, so `null` means not known yet. `counted: false` means that some of it was done on a plan or by a free model, which have no price: that part is not in `usd`. No job is stopped for its cost.
 - **One that repeats** is not begun again while the last time is still open: that day is left out. If the machine was off, what was missed is made up for once. What you wanted to be different is told to it again each time, with the last result. The newest 60 results are kept.
 - **Undo** takes back your last answer, change, praise or taking back, until the creature has gone on with it.
 - **When one dies**, its open jobs wait for you to give them to somebody else.
@@ -845,6 +845,6 @@ Several creatures work on one thing: you say what they should make, who is in th
 - **What you are shown:** with `show: "each"` every result waits for your yes, with `"end"` only those that nothing else rests on. A no needs a reason and goes back to the same creature. Plans and results are in `GET /api/asks` too, and are answered there.
 - **They meet in a room** made for the project, so they learn of each other. No one else hears of the project. Files handed in can be read by the whole team, also by one who joins later. The room can't be closed, and nobody taken out of it, while the project needs it.
 - **What wakes a creature:** a step it can begin, also when another creature's work made it possible. It does not in its free time or its sleep. On call it goes on waking until it has handed the step in. So that nobody works in circles, creatures can hand one step to each other 6 times; then it is for you.
-- **Money** is counted by the relay, from the moment a creature takes a step until it hands it in, with everything else it does in that time. It is looked at every minute. When it is used up, the project pauses and whoever is at work is sent to rest, with 3 minutes to finish, so a project can cost a little more than its limit. Creatures on Claude or on a free model have no price: they are listed as not counted, and the limit does not stop them.
+- **Money** is counted by the relay, from the moment a creature takes a step until it hands it in, with everything else it does in that time. It is looked at every minute. When it is used up, the project pauses and whoever is at work is sent to rest, with 3 minutes to finish, so a project can cost a little more than its limit. Creatures on a plan or on a free model have no price: they are listed as not counted, and the limit does not stop them.
 - **When one dies**, its steps go to whoever is in charge; when that one dies, to you.
 - A creature that lives on its own, a copy, and one on another host can't be in a project.

@@ -103,7 +103,7 @@ export function ambient(kind: 'file' | 'unit', a: { root?: string; path?: string
   if (a.root !== 'home' || persistent('home', path)) return null
   const under = (d: string) => path.startsWith(`${d}/`)
   if (KIOSK_DIRS.some(under)) return "Routine: the screen's browser cache."
-  if (CLAUDE_DIRS.some(under)) return "Routine: Claude Code's own files."
+  if (CLAUDE_DIRS.some(under)) return "Routine: files of the program it thinks with."
   if (PI_RECORDS.test(path)) return 'Routine: records a coding agent keeps by itself.'
   return null
 }

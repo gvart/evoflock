@@ -27,7 +27,7 @@ export function view(cx, id) {
   const d = cx.data.log, w = d.wake, name = nameOf(cx.creature), plan = house.now?.thinks === 'claude' && d.week !== null, n = d.changed.count
   const day = dayKey(w.startedAt) === dayKey(Date.now()) ? '' : ` on ${date(w.startedAt)}`
   // without the machine's own sensors nobody saw what was opened, or changed by a command
-  const four = [plan ? [`${Math.round(d.week * 1000) / 10}%`, 'of its Claude plan this week'] : [d.cost === null ? 'Not known' : usd(d.cost), 'it cost'], [long(d.awakeMs), w.kind === 'sleep' ? 'in its long sleep' : 'awake'],
+  const four = [plan ? [`${Math.round(d.week * 1000) / 10}%`, 'of its plan this week'] : [d.cost === null ? 'Not known' : usd(d.cost), 'it cost'], [long(d.awakeMs), w.kind === 'sleep' ? 'in its long sleep' : 'awake'],
     d.open.length ? [some(d.open.length, 'thing'), `could be reached by others: ${d.open.slice(0, 3).join(', ')}`] : d.changed.whole ? ['Nothing', 'could be reached by others'] : ['Not seen', 'what others could reach isn’t written down on this computer'],
     [some(n, 'file'), d.changed.whole ? 'changed' : 'it wrote itself. What its commands changed isn’t seen here']]
   return html`<div class="wlg"><header><a class="tx" href=${cx.href('wake', { sub: id })}>${icon('back', 18)}${w.title && w.title.length < 60 ? w.title : 'This wake'}</a><h1>Every step of the ${w.kind === 'sleep' ? 'long sleep' : 'wake'} at ${clock(w.startedAt)}${day}</h1><p>Written down by the app, not by ${name}. ${name} can’t take anything out.</p></header>

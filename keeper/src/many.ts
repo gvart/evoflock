@@ -65,7 +65,7 @@ async function setLimit(d: Doer, s: Step & { do: 'at-most' | 'limit' }): Promise
   if (!r.ok || !r.mind) return no(r.error ?? 'what it thinks with cannot be read')
   const { model, limit } = r.mind
   if (!model) return no('it has no model to think with')
-  if (limit?.kind === 'usage') return no('it thinks with Claude on a plan, which has no price a day')
+  if (limit?.kind === 'usage') return no('it thinks with a plan, which has no price a day')
   if (limit?.kind !== 'money') return no('its model has no price')
   let { day, week } = limit
   if (s.do === 'limit') {

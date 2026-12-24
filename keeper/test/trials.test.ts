@@ -492,7 +492,7 @@ test('wrong asks are refused in plain words', async (t) => {
   const w = await lab(t), who = [{ creature: 1 }]
   await w.no({ do: 'trial-start', kind: 'dance' }, 400, /kind must be one of/); await w.no(w.start('test', { who, tests: ['x'] }), 404, /no such test/); await w.no(w.start('test', { who, tests: [] }), 400, /1 to 20/)
   await w.no(w.start('test', { who: [...who, ...who], tests: [w.colors] }), 400, /same one twice/); await w.no(w.start('test', { who: [{ creature: 9 }], tests: [w.colors] }), 404, /no such creature/)
-  await w.no({ ...w.start('test', { who, tests: [w.colors] }), model: 'claude' }, 409, /Claude plan/); await w.no({ ...w.start('test', { who, tests: [w.colors] }), model: undefined }, 400, /must name a model/)
+  await w.no({ ...w.start('test', { who, tests: [w.colors] }), model: 'claude' }, 409, /this model cannot be asked/); await w.no({ ...w.start('test', { who, tests: [w.colors] }), model: undefined }, 400, /must name a model/)
   await w.no(w.start('test', { who, tests: [w.colors], most: 0.001 }), 400, /whole cents/); await w.no(w.start('test', { who, tests: [w.colors], goal: 3 }), 400, /unexpected fields: goal/); await w.no(w.start('test', { who, tests: [w.colors], start: 1 }), 400, /true or false/)
   await w.no(w.start('train', { who: { genome: 'aaaaaaaaaaaa' }, test: w.colors }), 400, /lives here/); await w.no(w.start('breed', { goal: 'g', a: { creature: 1 }, b: { creature: 1 }, tests: [w.colors] }), 409, /same creature/)
   await w.no({ do: 'trial-test-add', test: { name: 'x', tasks: [], more: [] } }, 400, /5 to 50 tasks/); await w.no({ do: 'trial-test-remove', id: 'kind-1' }, 409, /belongs to the app/); await w.no({ do: 'trial-eat' }, 400, /unknown/)
