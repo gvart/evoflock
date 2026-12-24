@@ -32,6 +32,10 @@ export type GenesView = { creature: string | null; nature: { now: Nature; /** wh
 export type Source = { creature: number | null; life: number | null; name: string | null }
 /** What came of a test of the app: points of 100, and within how many another try would come out. */
 export type Tested = { id: string; name: string; points: number; give: number; at: number }
+/** What came of a benchmark of the app, with all that it takes to weigh the number and to take it again: the seed its tasks were
+ *  made from, how often they were taken, what it thought with, and how that model did alone. `right`: tasks right every time;
+ *  `sometimes`: right at one time and wrong at another; `steady`: of 100 tasks, so many came out the same each time. */
+export type Benched = { id: string; name: string; seed: string; times: number; right: number; sometimes: number; of: number; points: number; give: number; steady: number | null; /** the points of the model alone on the same tasks; null: not taken */ bare: number | null; /** against the model alone */ word: 'better' | 'worse' | 'about the same' | null; model: string; at: number }
 
 export type Item = { text: string; strength: number; valence: number; kind?: 'goal' | 'question' | 'episode' | 'project' | 'self'; reason?: string; /** in this house only: the marks of what a mix made it from */ of?: string[] }
 export const FORMAT = 'evoflock-genome'
@@ -41,6 +45,7 @@ export type Genome = {
   format: typeof FORMAT; v: 1; name: string; /** when it was written */ made: number; /** how old the creature was */ day: number | null; generation: number
   genes: { look?: Body; nature?: Nature; likes?: Item[]; voice?: string[]; self?: string; beliefs?: Item[]; skills?: Item[]; dreams?: Item[]; memories?: Item[] }
   /** how it did in the tests of the app. Whoever wrote the file says so; only taking the tests again can check it */ tests?: Tested[]
+  /** how it did in the benchmarks of the app. As with tests, whoever wrote the file says so; with the seed anybody can take the same tasks again */ benchmarks?: Benched[]
   /** whom it is by, as they call themselves */ by?: string
   /** what others may do with it: the short name of a licence as SPDX has it, in small letters */ licence?: string
   /** which of the files of this creature it is, counted by its maker */ edition?: number
@@ -51,11 +56,12 @@ export type Genome = {
 export type Needs = { model?: { provider: string; id?: string }; connections?: string[] }
 /** The part of a file that is said by whoever gives it away. */
 export type Said = Pick<Genome, 'by' | 'licence' | 'edition'>
-export type Card = Said & { tests?: Tested[]; name: string; about: string | null; made: number; day: number | null; generation: number; genes: Partial<Record<Gene, number>> }
+export type Card = Said & { tests?: Tested[]; benchmarks?: Benched[]; name: string; about: string | null; made: number; day: number | null; generation: number; genes: Partial<Record<Gene, number>> }
 
 export const MAX_GENOME = 1024 * 1024 // bytes
 export const MAX_LIST = 1000, MAX_SELF = 4000, MAX_VOICE = 4
 export const MAX_TESTED = 20
+export const MAX_BENCHED = 10
 const MAX_TEXT = 2000, MAX_VOICE_LINE = 120, MAX_NAME = 80
 export const LISTS = ['likes', 'beliefs', 'skills', 'dreams', 'memories'] as const
 
@@ -258,6 +264,16 @@ export function parseGenome(v: unknown): Genome {
       return { id: t.id, name: line(t.name, MAX_NAME), points: t.points, give: t.give, at: t.at }
     })
   }
+  let benchmarks: Benched[] | undefined
+  if (v.benchmarks !== undefined) {
+    if (!Array.isArray(v.benchmarks) || v.benchmarks.length > MAX_BENCHED) throw no('its benchmarks')
+    benchmarks = v.benchmarks.map((b: unknown): Benched => {
+      const whole = (x: unknown, lo: number, hi: number): x is number => Number.isSafeInteger(x) && (x as number) >= lo && (x as number) <= hi, WORDS = ['better', 'worse', 'about the same', null]
+      if (!isObj(b) || typeof b.id !== 'string' || !/^[a-z0-9-]{1,40}$/.test(b.id) || !line(b.name, MAX_NAME) || typeof b.seed !== 'string' || !/^[0-9a-f]{8}$/.test(b.seed) || !whole(b.times, 1, 5) || !whole(b.of, 1, 1000) || !whole(b.right, 0, b.of) || !whole(b.sometimes, 0, b.of - b.right)
+        || !whole(b.points, 0, 100) || !whole(b.give, 0, 100) || !(b.steady === null || whole(b.steady, 0, 100)) || !(b.bare === null || whole(b.bare, 0, 100)) || !WORDS.includes(b.word as string | null) || !line(b.model, MAX_NAME) || !whole(b.at, 0, 8.64e15)) throw no('its benchmarks')
+      return { id: b.id, name: line(b.name, MAX_NAME), seed: b.seed, times: b.times, right: b.right, sometimes: b.sometimes, of: b.of, points: b.points, give: b.give, steady: b.steady, bare: b.bare, word: b.word as Benched['word'], model: line(b.model, MAX_NAME), at: b.at }
+    })
+  }
   let said: Said
   try { said = parseSaid(v) } catch (err) { throw no((err as Error).message) }
   const needs = v.needs === undefined ? undefined : parseNeeds(v.needs)
@@ -265,14 +281,14 @@ export function parseGenome(v: unknown): Genome {
   const s = v.signed
   if (s !== undefined && !(isObj(s) && typeof s.key === 'string' && /^[\w-]{43}$/.test(s.key) && typeof s.sig === 'string' && /^[\w-]{86}$/.test(s.sig))) throw no('its signature')
   const num = (x: unknown, lo: number, hi: number) => (Number.isSafeInteger(x) && (x as number) >= lo && (x as number) <= hi ? x as number : null)
-  return { format: FORMAT, v: 1, name, made: num(v.made, 0, 8.64e15) ?? 0, day: num(v.day, 1, 1e6), generation: num(v.generation, 1, 1e6) ?? 1, genes, ...(tests?.length ? { tests } : {}), ...said, ...(needs ? { needs } : {}), ...(isObj(s) ? { signed: { key: s.key as string, sig: s.sig as string } } : {}) }
+  return { format: FORMAT, v: 1, name, made: num(v.made, 0, 8.64e15) ?? 0, day: num(v.day, 1, 1e6), generation: num(v.generation, 1, 1e6) ?? 1, genes, ...(tests?.length ? { tests } : {}), ...(benchmarks?.length ? { benchmarks } : {}), ...said, ...(needs ? { needs } : {}), ...(isObj(s) ? { signed: { key: s.key as string, sig: s.sig as string } } : {}) }
 }
 
 export function cardOf(g: Genome): Card {
   const { genes } = g, count = (n: number | undefined) => n ?? 0
   const about = genes.self ? sentences(genes.self)[0]!.trim() : null
   const all: Record<Gene, number> = { look: genes.look ? 1 : 0, nature: genes.nature ? 1 + count(genes.likes?.length) : 0, voice: count(genes.voice?.length), self: genes.self ? 1 : 0, beliefs: count(genes.beliefs?.length), skills: count(genes.skills?.length), dreams: count(genes.dreams?.length), memories: count(genes.memories?.length) }
-  return { name: g.name, about: about && about.length > 160 ? `${about.slice(0, 159)}…` : about, made: g.made, day: g.day, generation: g.generation, ...(g.tests ? { tests: g.tests } : {}), ...(g.by ? { by: g.by } : {}), ...(g.licence ? { licence: g.licence } : {}), ...(g.edition ? { edition: g.edition } : {}), genes: Object.fromEntries(Object.entries(all).filter(([, n]) => n > 0)) }
+  return { name: g.name, about: about && about.length > 160 ? `${about.slice(0, 159)}…` : about, made: g.made, day: g.day, generation: g.generation, ...(g.tests ? { tests: g.tests } : {}), ...(g.benchmarks ? { benchmarks: g.benchmarks } : {}), ...(g.by ? { by: g.by } : {}), ...(g.licence ? { licence: g.licence } : {}), ...(g.edition ? { edition: g.edition } : {}), genes: Object.fromEntries(Object.entries(all).filter(([, n]) => n > 0)) }
 }
 /** Leaves out the memories with these marks; null when it had none of them. */
 export function without(g: Genome, marks: ReadonlySet<string>): Genome | null {

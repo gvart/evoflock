@@ -11,6 +11,7 @@ import { pathsOf, readRegistry } from '../src/creatures.ts'
 import { givenTo } from '../src/models.ts'
 import { fromJobs, judging, parseTest, planning, proofFrom, teaching, worth } from '../src/trial-marks.ts'
 import { isWork, TESTS, type Task } from '../src/trial-tasks.ts'
+import { benchTasks } from '../src/bench-tasks.ts'
 import { WORK_TESTS } from '../src/trial-work.ts'
 import { HABIT, lab } from './fixtures/trials-lab.ts'
 
@@ -189,4 +190,22 @@ test('how jobs went is told to whoever trains or plans, and only what the web ap
   const plan = planning('writes well', [{ n: 1, genes: {}, proof: p }, { n: 2, genes: {} }], TESTS).prompt
   assert.match(plan, /"acceptedAtOnce":1/); assert.match(plan, /"realWork":true/)
   assert.equal(TESTS.filter(isWork).length, 2)
+})
+
+test('the benchmark of real work: copies do tasks made from a seed, and so does a copy with nobody\'s thoughts', async (t) => {
+  const seed = '0badc0de', parts = benchTasks('work-1', seed), keys = parts.flatMap((p) => p.tasks.map((x, k) => ({ x, right: p.keys[k]!.right })))
+  const w = await works(t, async (c) => {
+    const { x, right } = keys.find((k) => c.told.includes(k.x.ask.slice(0, 60)))!
+    for (const f of x.work!.files) assert.equal(readFileSync(join(c.home, f.name), 'utf8'), f.text)
+    // whoever has the habit does it; the one with no thoughts of its own gives up
+    const can = c.mind.includes('Reads twice.')
+    for (const name of x.work!.result) if (can) writeFileSync(join(c.home, name), `${right}\n`)
+    await hand(c, can ? right : 'I could not find it out.')
+  }, { atOnce: 4 })
+  w.remember(1, 7, 'skill', 'Reads twice.')
+  await w.ok({ do: 'lab-set', day: 40 })
+  const r = await w.did(w.start('bench', { bench: 'work-1', who: [{ creature: 1 }], seed, times: 1 }))
+  assert.deepEqual([r.state, r.grades.who[0].parts.map((g: any) => [g.right, g.of]), r.grades.bare.parts.map((g: any) => [g.right, g.of]), r.grades.who[0].change.word], ['done', [[5, 5], [5, 5]], [[0, 5], [0, 5]], 'better'], r.why)
+  assert.equal(w.seen.length, 20)
+  assert.deepEqual([w.alive(), w.leftOver()], [[], 0])
 })

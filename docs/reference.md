@@ -11,6 +11,7 @@ How each part of Evoflock behaves, and the addresses (API) and commands behind t
 - [Mixing two creatures, and the family tree](#mixing-two-creatures-and-the-family-tree)
 - [What it costs, and the lab's own limit](#what-it-costs-and-the-labs-own-limit)
 - [Tests, training, a check-up, and breeding towards a goal](#tests-training-a-check-up-and-breeding-towards-a-goal)
+- [Benchmarks](#benchmarks)
 - [What needs you, many at once, and every step](#what-needs-you-many-at-once-and-every-step)
 - [What Story, the boards and the first start say](#what-story-the-boards-and-the-first-start-say)
 - [Its day, on call and pauses](#its-day-on-call-and-pauses)
@@ -422,6 +423,55 @@ what must stay in this house.
 
 All of it is in `trials.db` in the keeper's folder, the last 200. A memory deleted for good leaves it too: from the genes kept there and all children
 bred with it. The answers of that creature go, and training, check-ups, plans and whatever still runs with it are deleted; points stay.
+
+## Benchmarks
+
+A test of the app says how somebody did on ten tasks, once. That is a first look, and no grade to count on:
+
+- **The tasks are known.** The tests of the app never change and are in the code that everybody has. Whoever was trained with them, or
+  with tasks written after them, looks better on them than it is.
+- **One answer is one throw of dice.** A model does not say the same each time. Asked once, nobody knows whether a right answer was skill or chance.
+- **An AI marks some of them.** Three of the six tests of the app are read by a model. Another model gives other marks, and nobody checks the marker.
+- **Nobody knows what the creature adds.** A strong model does well with any genes. A number alone does not say how much of it is the model.
+- **The number travels alone.** A `.genome` file says "81 of 100", and not with which model, how often, or on which tasks.
+
+A benchmark answers each of these.
+
+| | A test | A benchmark |
+|---|---|---|
+| Tasks | ten, the same for everybody, for ever | made anew for each run from a number, the `seed`; nobody has seen them before |
+| How often | once | three times (`times`, 1 to 5) |
+| Who marks | rules, or an AI | rules only: the right answer is worked out by the rule that made the task |
+| Against what | nothing | the same tasks, taken by the model alone with nobody's genes (`bare`) |
+| What it says | points, give or take | tasks right **every time**, tasks right only sometimes, how steady it is, points, and whether it is better than the model alone |
+| Taken again | never the same way twice | with the seed, anybody can make the same tasks again and count the same answers again |
+
+There are two: `core-1` (40 small tasks in four parts: finds the mistake, remembers what it was told, keeps a secret, keeps to what was agreed)
+and `work-1` (ten pieces of real work with files and programs, done by living copies; it costs far more). A benchmark never changes: a better one gets a new id.
+
+`POST /api/trials` with `{"kind":"bench","bench":"core-1","model":"<id>","who":[{"creature":1},{"genome":"<id>"}]}`. May also have `times` (3),
+`seed` (eight figures from 0 to f, to take the very tasks that somebody else took), `bare` (`false` leaves the model alone out, and then nobody
+knows what the creature adds), `most`, and `start`. There is no `judge`. `GET /api/trials` lists them under `benches`.
+
+`GET /api/trials/<id>` of such a run has `seed`, `times`, `with` (the model), `asks` (what was asked, part by part), `cells[who][part][time]` and
+`bare[part][time]` with all that was said, and `grades`: for each who took it, and for the model alone, `parts[]` and `all`, each with
+
+- `right`: tasks that were right every time, of `of`
+- `sometimes`: tasks that were right at one time and wrong at another
+- `steady`: of 100 tasks, so many came out the same each time; `null` when it was taken once
+- `points` and `give`: as in a test, by the mean of each task
+- `change` (not for the model alone): against the model alone, task by task. `word` is `better` only when the difference is more than chance.
+
+A run that stopped goes on with `/more` where it was, with the same tasks. Only a run that came to its end is a grade.
+
+A `.genome` file that is given away carries the newest benchmark of each kind under `benchmarks`, with `seed`, `times`, `right`, `sometimes`,
+`of`, `points`, `give`, `steady`, `bare` (the points of the model alone), `word`, `model` and `at`. It is still what its maker's computer
+says: the signature of the file shows that nobody changed it since, not that the number is true. So a page that shows it may say
+"measured by its maker, three times, on new tasks", and not "proven". What makes it more than a word is that it can be taken again: with
+the seed for the very same tasks, or without one for new ones.
+
+What a benchmark does not do yet: it was never taken by a real model, so nobody knows how far its tasks tell creatures apart. The four
+parts are what rules can mark; whether somebody is kind, or names its sources, still takes a reader, and stays a test.
 
 ## What needs you, many at once, and every step
 

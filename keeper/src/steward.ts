@@ -963,6 +963,8 @@ export function makeSteward(o: StewardOptions) {
         const life = typeof rest.life === 'number' ? rest.life : readLives(env.life.keeperData).find((l) => l.diedAt === null)?.lifeId ?? null
         const tests = trials().resultsOf(id, life, typeof rest.version === 'string' && rest.version !== 'now' ? rest.version : null)
         if (tests.length) r.genome = { ...r.genome, tests }
+        const benchmarks = trials().benchedOf(id, life, typeof rest.version === 'string' && rest.version !== 'now' ? rest.version : null)
+        if (benchmarks.length) r.genome = { ...r.genome, benchmarks }
       } catch (err) { console.error('the tests of a creature could not be read:', (err as Error).message) }
       return signed(r, rest.life === undefined ? needsOf(id, env) : null)
     }
