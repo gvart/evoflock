@@ -708,6 +708,29 @@ A connection is something a creature may use without having its password or key:
 - The engine has to be updated too. Until then a creature isn't told of its connections, and the answer to giving says so.
 - An older version of the observatory reads `ask` as `look`, so going back never allows more.
 
+## Telegram on your phone
+
+Under Settings, Your phone. You make a bot with [BotFather](https://t.me/BotFather) and enter its key there, then send the bot a code from the
+page. From then on it tells you what needs you and which jobs are done, takes a yes, a no or an answer, and gives out new jobs.
+
+| Address | What it does |
+|---|---|
+| `GET /api/telegram` | `bot`, `person`, the `code` that connects a person, `jobs`, and `trouble`: what is wrong now, in words. Never the key |
+| `PUT /api/telegram` `{key}` | asks Telegram whose key it is, and keeps it. Another bot begins without a person |
+| `POST /api/telegram/code` | a code for ten minutes, for one use. Whoever sends it takes the place of who was connected |
+| `PATCH /api/telegram` `{jobs}` | whether it tells of jobs that are done |
+| `POST /api/telegram/test` | sends you a message |
+| `DELETE /api/telegram/person`, `DELETE /api/telegram` | forgets who you are; forgets the bot too |
+
+- **No port is opened.** The web service asks Telegram for news. What you write goes through the same addresses as the pages, with the same rules and the same log.
+- **Only you are heard,** in a chat alone with the bot. Anybody else gets no answer, and five wrong tries at a code shut out whoever made them until the next code.
+- **A yes needs all of it.** What a yes would allow is in the message. When it doesn't fit, has files or is no text, there is only a No, and the yes is given in Wren. The change of a body is such a case, as it is a picture.
+- **When it tells.** It looks every 20 seconds, tells each thing once, and at most eight at a time. It keeps the hours in which you don't want to be written to. What waited before you connected is only counted. When something is answered on a page, its buttons go.
+- **Telegram can read it.** Chats with bots are not encrypted from end to end. Links in a message are not looked up, so a creature can't send anything out that way.
+- **What is kept:** the key, encrypted, in `KEEPER_DATA/telegram`, with the key to it in `KEEPER_DATA/keys`; beside it who you are, what was told, and for a day what you typed and did not press a button for.
+- A bot can be used by one house at a time, and not at the same time as a connection of a creature that reads its messages.
+- Files, pictures and voice messages are not passed on, in either direction.
+
 ## What waits for your yes
 
 | Address | What it does |
