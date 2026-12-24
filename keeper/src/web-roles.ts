@@ -83,8 +83,20 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     if (!b) return
     const p = parseCommand(b.text, living())
     if (typeof p === 'string') return json(res, 400, { ok: false, error: p })
-    if (p.tool === 'room' && p.percent === undefined) return json(res, 200, { ok: true, do: 'room', say: 'Nobody here has a limit for room on the disk: each may use what is free on this machine. Only the files it sends in the chat have one, of 2 GB; /room Alba 20% gives more.', results: [] })
-    if (p.tool === 'how') return json(res, 200, { ok: true, do: 'how', results: p.who.map((id) => ({ creature: named(id), ok: true, how: house.how(id) })) })
+    // typed in a room, it is kept there for the person; looked at first, so that nothing is done that cannot be kept
+    const chat = b.room === undefined ? null : house.chat()
+    try { if (b.room !== undefined) { if (!chat) throw new No('there is no chat here', 404); chat.mayCommand(b.room) } } catch (err) {
+      if (!(err instanceof No)) throw err
+      return json(res, err.status, { ok: false, error: err.message })
+    }
+    const done = (v: Record<string, unknown>) => {
+      let message: number | undefined
+      // it was done, whether it can be written down or not
+      try { message = chat?.keepCommand(b.room, String(b.text).trim(), v) } catch (err) { console.error('web: keeping a command', err) }
+      json(res, 200, { ...v, ...(message === undefined ? {} : { message }) })
+    }
+    if (p.tool === 'room' && p.percent === undefined) return done({ ok: true, do: 'room', say: 'Nobody here has a limit for room on the disk: each may use what is free on this machine. Only the files it sends in the chat have one, of 2 GB; /room Alba 20% gives more.', results: [] })
+    if (p.tool === 'how') return done({ ok: true, do: 'how', results: p.who.map((id) => ({ creature: named(id), ok: true, how: house.how(id) })) })
     const results = []
     // one after the other: a save of many at once would keep the disk busy for all
     for (const id of p.who) {
@@ -93,7 +105,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
       log({ do: wordFor({ tool: p.tool, off: p.off }), ok: r.ok, command: true, ...(p.tool === 'pause' || p.tool === 'wake' ? {} : { tool: p.tool, ...(p.percent === undefined ? {} : { percent: p.percent }) }), ...(r.error ? { error: r.error } : {}) }, id)
       results.push({ creature: named(id), ok: r.ok, ...(r.ok ? { log: r.role?.act?.id, canUndo: r.role?.act?.canUndo ?? false } : { error: r.error ?? 'the helper failed' }) })
     }
-    json(res, 200, { ok: results.every((r) => r.ok), do: p.tool === 'pause' && p.off ? 'go' : p.tool, results })
+    done({ ok: results.every((r) => r.ok), do: p.tool === 'pause' && p.off ? 'go' : p.tool, results })
   }
 
   async function asks(req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
@@ -185,6 +197,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     const b = await said(req, res)
     if (!b) return true
     const c = commandOf(b)!, r = await ask(c), a = r.role?.act
+    if (c.do === 'role-undo' && r.ok) try { house.chat()?.commandUndone(c.id as number) } catch (err) { console.error('web: a command that was undone', err) }
     if (c.do === 'role-undo') log({ do: a ? wordFor(a, true) : c.do, ok: r.ok, undo: true, ...(a && a.tool !== 'pause' ? { tool: a.tool } : {}), ...(r.error ? { error: r.error } : {}) }, a?.target ?? undefined)
     else log({ do: c.do, ok: r.ok, ...('id' in c ? { id: c.id } : r.role?.id ? { id: r.role.id } : {}), ...(c.do === 'role-stop' ? { stop: c.stop === true } : {}), ...(r.error ? { error: r.error } : {}) })
     if (!r.ok) failed(res, r)

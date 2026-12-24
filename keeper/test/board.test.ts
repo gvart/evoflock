@@ -106,7 +106,7 @@ test('boards: made, renamed and closed; a creature placed by hand is only where 
   assert.throws(() => b.createBoard('Garden'), /exists/)
   assert.throws(() => b.createBoard(' '), /1 to 60/)
   for (const bad of ['owners', 'the watchers', 'Keeper corner', 'seen it']) assert.throws(() => b.createBoard(bad), /cannot be used/)
-  assert.equal(b.renameBoard(g.id, 'yard').name, 'yard')
+  assert.equal(b.setBoard(g.id, { name: 'yard' }, []).name, 'yard')
   assert.deepEqual(b.setBoards(2, []), [])
   assert.deepEqual(b.setBoards(3, [g.id]), [g.id])
   assert.throws(() => b.setBoards(3, [99]), /no such board/)

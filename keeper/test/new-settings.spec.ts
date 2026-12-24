@@ -38,6 +38,15 @@ test('the size is kept by the house: another device has it too, and a refusal ta
   await other.goto(`${house.base}/#/size`)
   await signIn(other)
   await expect(other.getByRole('button', { name: /^Just one/ })).toHaveAttribute('aria-pressed', 'true')
+  // and it can follow how many live there again, also where the old size was seen before
+  await page.getByRole('button', { name: 'Let it follow how many live here' }).click()
+  await expect(page.getByText('Right now it follows how many live here.')).toBeVisible()
+  await expect(page.getByRole('button', { name: /^A small team/ })).toHaveAttribute('aria-pressed', 'true')
+  expect((await read(page, '/setup')).size).toBe(null)
+  await other.reload()
+  await expect(other.getByRole('button', { name: /^A small team/ })).toHaveAttribute('aria-pressed', 'true')
+  await one.click()
+  await expect.poll(async () => (await read(page, '/setup')).size).toBe('one')
   await other.close()
   await page.route('**/api/setup', (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 500, contentType: 'application/json', body: '{"ok":false,"error":"the disk is full"}' }) : r.continue()))
   await page.getByRole('button', { name: /^The whole lab/ }).click()
@@ -104,6 +113,21 @@ test('computers: how each stands, one taken out after a question, and a code to 
   await expect(page.getByText('Works once, for 10 more minutes.')).toBeVisible()
   hosts.push({ id: 'h3', name: 'kitchen', url: 'http://kitchen.local:8081', status: 'online', lastSeen: Date.now() })
   await expect(page.getByRole('heading', { name: 'kitchen is here' })).toBeVisible({ timeout: 8000 })
+  expect(wrong).toEqual([])
+})
+
+test('a computer says what it is, and what it can’t say has no line', async ({ page }) => {
+  const now = Date.now(), blank = { model: null, room: null, warmth: null, feels: null, onSince: null }
+  await page.route('**/api/hosts', (r) => r.fulfill({ json: { here: { model: 'Raspberry Pi 5 Model B', room: { free: 41.2e9, total: 63.9e9 }, warmth: 74, feels: 'warm', onSince: now - 12 * 86_400_000 }, hosts: [{ id: 'h1', name: 'attic', url: 'http://attic.local:8081', status: 'online', lastSeen: now, machine: { ...blank, room: { free: 640e9, total: 2e12 } } }, { id: 'h2', name: 'old', url: 'http://old.local:8081', status: 'online', lastSeen: now, machine: null }] } }))
+  const wrong = await enter(page, '#/computers'), card = (name: string) => page.locator('article').filter({ has: page.getByRole('heading', { name, exact: true }) })
+  await expect(card('This computer')).toContainText('Raspberry Pi 5 Model B')
+  await expect(card('This computer')).toContainText('41 of 64 GB')
+  await expect(card('This computer')).toContainText('74 °C, a bit warm')
+  await expect(card('This computer')).toContainText('On since')
+  await expect(card('attic')).toContainText('640 GB of 2 TB')
+  await expect(card('attic')).not.toContainText('Warmth')
+  await expect(card('old')).toContainText('http://old.local:8081')
+  await expect(card('old')).not.toContainText('Room left')
   expect(wrong).toEqual([])
 })
 

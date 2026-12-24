@@ -163,6 +163,24 @@ test('from the page to a room, to the creatures in it, and back; the third is to
   assert.equal(await moss.minute(), '')
 })
 
+test('to one alone in a room: it is told so, its answer reaches the person only, and the other one never hears of either', async () => {
+  const room = (await w.call('GET', '')).rooms.find((r: any) => r.name === 'kitchen')
+  assert.deepEqual(room.members.map((m: any) => m.takesOnly), [true, true])
+  assert.equal((await w.call('POST', `/rooms/${room.id}/messages`, { text: 'plan a surprise', only: 1 })).ok, true)
+  const told = await alba.minute({ act: async () => {
+    const n = Number(/\((\d+)\) \[only to you[^\]]*\] In "kitchen", your person: plan a surprise/.exec(alba.prompts.at(-1))![1])
+    assert.equal((await alba.use('say', { room: 'kitchen', text: 'a cake with candles', answers: n })).text, 'said in "kitchen", only to your person')
+  } })
+  assert.match(told, /You woke because of: message/)
+  assert.equal(await moss.minute(), '')
+  assert.doesNotMatch(JSON.stringify(moss.db.prepare('SELECT * FROM heard').all()), /surprise|candles/)
+  const { messages, more } = await w.call('GET', '/find?kind=only')
+  assert.deepEqual([messages.map((m: any) => [m.text, m.only]), more], [[['a cake with candles', { creature: 1, name: 'Alba' }], ['plan a surprise', { creature: 1, name: 'Alba' }]], false])
+  assert.match((await alba.use('room_read', { room: 'kitchen' })).text, /\[only to your person\] In "kitchen", you: a cake with candles/)
+  assert.deepEqual((await w.call('GET', '/find?kind=pictures&limit=1')).messages.map((m: any) => m.files[0].name), ['tea.png'])
+  assert.equal((await w.call('GET', '/find?kind=dreams')).status, 400)
+})
+
 test('alone with one: the same words on the old page and the new, with files both ways, edits and take back', async () => {
   const one = (await w.call('GET', '')).rooms.find((r: any) => r.kind === 'one' && r.creature === 3).id
   const file = (await w.upload('song.mp3', Buffer.from('la la'))).file

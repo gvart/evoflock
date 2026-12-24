@@ -8,7 +8,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { Brain } from "./brain.ts";
-import { heardIn, roomOf, roomsNow } from "./chat.ts";
+import { heardIn, ONLY_PERSON, roomOf, roomsNow } from "./chat.ts";
 import type { ChatClient, ChatFile } from "./chat.ts";
 import type { Config } from "./config.ts";
 
@@ -57,9 +57,9 @@ export function chatTools(server: McpServer, brain: Brain, chat: ChatClient, con
         brain.say(a.text, wakeId, { files, answers: a.answers });
         return text("said");
       }
-      const { n } = await chat.say(to.room, a.text, files.map((f) => f.id), a.answers);
-      brain.saidIn(to, n, a.text, files, wakeId);
-      return text(`said in ${JSON.stringify(to.name)}`);
+      const { n, only } = await chat.say(to.room, a.text, files.map((f) => f.id), a.answers);
+      brain.saidIn(to, n, a.text, files, wakeId, only ? ONLY_PERSON : null);
+      return text(`said in ${JSON.stringify(to.name)}${only ? `, ${ONLY_PERSON}` : ""}`);
     });
 
   tool("rooms", "See the rooms you are in and who else is there. Your person makes the rooms and lets you in.", {}, async () => text(roomsNow(brain)));

@@ -206,6 +206,16 @@ test('commands of the person: done at once, for one or all, in the log with undo
   assert.deepEqual([all.ok, all.results.length], [true, 3])
   assert.equal((await say('/go all')).ok, true)
   assert.match((await say('/room Moss')).say, /limit/)
+  // typed in a room, it stays there with what came of it, also after it was undone
+  const room = (await w.call('GET', '/chat')).rooms.find((r: any) => r.creature === 2).id
+  const kept = await w.call('POST', '/commands', { text: '/pause Moss', room })
+  const seen = async () => (await w.call('GET', `/chat/rooms/${room}/messages`)).messages.find((m: any) => m.id === kept.message)
+  assert.deepEqual([(await seen()).kind, (await seen()).text, (await seen()).did.results[0].canUndo], ['did', '/pause Moss', true])
+  assert.equal((await w.call('POST', `/roles/log/${kept.results[0].log}/undo`, {})).status, 200)
+  assert.equal(typeof (await seen()).did.results[0].undoneAt, 'number')
+  // a room that is not there: nothing is done
+  assert.equal((await w.call('POST', '/commands', { text: '/pause Moss', room: 999 })).status, 404)
+  assert.equal(existsSync(join(w.dataOf(2), 'control', 'pause')), false)
 })
 
 test('it reads what its role allows: story and files, thoughts, talks; with no password and no name it does not know', async () => {

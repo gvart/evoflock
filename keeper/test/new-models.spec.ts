@@ -187,9 +187,11 @@ test('a small free one shows how far it is, and can be stopped', async ({ page }
 
 test('nothing scrolls sideways and everything can be pressed on a phone', async ({ page }) => {
   const x = await paidWorld()
+  // the shapes behind the menu move for a moment after a page has opened
+  const pressable = () => expect.poll(() => small(page)).toEqual([])
   try {
     await enter(page, x.w.base, '#/models', { width: 390 })
-    expect(await small(page)).toEqual([])
+    await pressable()
     for (const hash of ['#/models', '#/models/new', '#/models/new/openrouter']) {
       await page.evaluate((h) => { location.hash = h }, hash)
       if (hash !== '#/models') await expect(page.getByText('Connect a model', { exact: true })).toBeVisible()
@@ -200,12 +202,12 @@ test('nothing scrolls sideways and everything can be pressed on a phone', async 
     await press(page, 'Check the key')
     await title(page, 'Which model?')
     expect(await sideways(page)).toBe(false)
-    expect(await small(page)).toEqual([])
+    await pressable()
     await page.getByRole('radio', { name: /z\/dear/ }).click()
     await press(page, 'Next')
     await title(page, 'How much may it spend?')
     expect(await sideways(page)).toBe(false)
-    expect(await small(page)).toEqual([])
+    await pressable()
   } finally { await x.close() }
 })
 
@@ -283,6 +285,36 @@ test('the limits of one that thinks with a paid model speak of its money, not of
     await page.getByRole('button', { name: 'Give it' }).click()
     await expect(page.locator('#page')).toContainText('$0.50 of $2.50')
     await expect(page.locator('#page')).toContainText('at most $4.00')
+    expect(wrong).toEqual([])
+  } finally { await x.close() }
+})
+
+test('a model says whether it understands pictures and how fast it answered, and nothing where nobody knows', async ({ page }) => {
+  const x = await paidWorld()
+  try {
+    await page.route('**/api/models/look', async (r) => { const res = await r.fetch(), v = await res.json(); v.models = v.models.map((m: { id: string }) => ({ ...m, ...(m.id === 'z/plain' ? { pictures: true } : m.id === 'z/dear' ? { pictures: false } : {}) })); await r.fulfill({ response: res, json: v }) })
+    const wrong = await enter(page, x.w.base, '#/models/new/openrouter')
+    await page.getByLabel(/^Paste the key/).fill('sk-or-v1-0123456789abcdef')
+    await press(page, 'Check the key')
+    await title(page, 'Which model?')
+    await expect(page.getByRole('radio', { name: /z\/dear/ })).toBeVisible()
+    await page.getByRole('button', { name: 'Understands pictures' }).click()
+    await expect(page.getByRole('radio')).toHaveCount(1)
+    await page.getByRole('radio', { name: /z\/plain/ }).click()
+    await press(page, 'Next')
+    await page.getByLabel('Dollars a day').fill('3')
+    await page.getByLabel('Dollars a week').fill('9.50')
+    await press(page, 'Next')
+    await press(page, 'Ask it now')
+    await expect(page.getByText('It can use tools')).toBeVisible({ timeout: 20_000 })
+    let knows: object = { pictures: true, speed: 'middling' }
+    await page.route('**/api/models', async (r) => { const res = await r.fetch(), v = await res.json(); await r.fulfill({ response: res, json: { ...v, models: v.models.map((m: { id: string }) => (m.id === 'claude' ? m : { ...m, ...knows })) } }) })
+    await page.goto(`${x.w.base}/#/models`)
+    await expect(page.getByText('Understands pictures, takes a moment to answer.')).toBeVisible()
+    knows = { pictures: null, speed: null }
+    await page.reload()
+    await expect(page.getByRole('heading', { name: 'plain' })).toBeVisible()
+    await expect(page.getByText(/nderstands pictures|reads only text|o answer\.|answers/i)).toHaveCount(0)
     expect(wrong).toEqual([])
   } finally { await x.close() }
 })

@@ -43,3 +43,9 @@
 .lg { display: flex; flex-direction: column; gap: 14px; margin-top: 40px } .lgt { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 20px } .lgt > div { flex: 1; min-width: min(280px, 100%) }
 .lga { padding: 14px 18px } .lgn { display: flex; align-items: center; gap: 12px; min-width: 0 } .lgn > span { flex: 1; min-width: 0 } .lgn b, .lgn .sm { display: block } .lgn .tx { min-height: 44px } .lga > .cnw { margin-top: 8px }
 .lgo p { overflow-wrap: anywhere; margin-top: 6px } .lgo .sm { display: block } .lgf { display: flex; flex-direction: column; gap: 14px; margin-top: 16px } .lgf .fd { width: 100% }
+.cnmo { display: flex; justify-content: space-between; align-items: baseline; margin: 6px 0; font-size: 15px; color: var(--t2) } .cnmo b { font-size: 19px; color: var(--t1) } .cnex p.sm { margin-top: 6px } .cnex > section { min-width: 0 }
+.cnms > li { display: flex; flex-direction: column; min-width: 0; padding: 10px 0; border-top: 1px solid var(--line) } .cnms > li > * { min-width: 0; overflow-wrap: anywhere } .cnms b { font-weight: 600 } .cnms > li > .tx { justify-content: flex-start }
+.cni .cnpi { box-shadow: none } .cni .cnpi:focus-within { outline: 2px solid var(--acc); outline-offset: 2px }
+.cnex { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 24px; grid-column: 1 / 3 }
+@media (min-width: 1241px) { .cnc:has(> .cnex) { grid-template-rows: auto 1fr } .cnc:has(> .cnex) > .cna { grid-column: 3; grid-row: 1 / 3 } }
+.m .cnex { grid-template-columns: minmax(0, 1fr); grid-column: 1 }

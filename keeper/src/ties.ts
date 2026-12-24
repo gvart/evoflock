@@ -73,7 +73,7 @@ function namesOf(db: DatabaseSync, people: People, id: number): Set<string> {
 function writing(db: DatabaseSync, people: People, now: number): Map<string, { at: number; waits: number | null }> {
   const lives = new Map(people.ids().map((id) => [id, people.life(id)?.id]))
   const words = db.prepare(`SELECT w.id, w.room_id AS room, w.creature, w.life, w.text, w.at, a.creature AS "to" FROM words w JOIN rooms r ON r.id = w.room_id LEFT JOIN words a ON a.id = w.answers
-    WHERE r.kind = 'room' AND w.kind = 'said' AND w.creature <> 0 AND w.gone_at IS NULL AND w.at > ? ORDER BY w.id`).all(now - BACK) as Word[]
+    WHERE r.kind = 'room' AND w.kind = 'said' AND w.creature <> 0 AND w.only_to IS NULL AND w.gone_at IS NULL AND w.at > ? ORDER BY w.id`).all(now - BACK) as Word[]
   const given = db.prepare(`SELECT f.creature AS id, f.life, coalesce(h.read_n >= f.n, 0) AS read, EXISTS (SELECT 1 FROM faces c WHERE c.word_id = f.word_id AND c.creature = f.creature) AS faced
     FROM feed f LEFT JOIN heard h ON h.creature = f.creature AND h.life = f.life WHERE f.word_id = ? AND f.kind = 'said' AND f.creature <> ?`)
   const rooms = new Map<number, Map<string, { at: number; waits: number | null }>>()
