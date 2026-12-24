@@ -31,11 +31,13 @@ const drawBody = (() => {
 export const outline = (shape) => drawBody.path(shape)
 export const signs = (shape, sign, colour) => drawBody.parts({ s: shape, a: sign, c: colour })
 
-const COLOURS = ['#FF9ECF', '#E3B878', '#A9B8FF', '#B7D36A', '#7FD0C2', '#F2A07B', '#C4A8FF', '#8FC7E8', '#E5D36B', '#E58FA8', '#9BD69B', '#D6AE9A']
+/** The colours to choose from; the server knows the same twelve (src/colours.ts). */
+export const COLOURS = ['#FF9ECF', '#E3B878', '#A9B8FF', '#B7D36A', '#7FD0C2', '#F2A07B', '#C4A8FF', '#8FC7E8', '#E5D36B', '#E58FA8', '#9BD69B', '#D6AE9A']
 export const GONE = '#7C868C'
 /** A creature keeps its colour through its life, the same on every page and on every visit. */
 export const colourOf = (c) => {
   if (!c || c.alive === false) return GONE
+  if (c.colours) return c.colours[0] // chosen, or from its parents
   const n = String(c.id).split(':').reduce((a, x) => a * 31 + (Number(x.replace(/\D/g, '')) || 0), 0) + (c.lifeId ?? 1) - 1
   return COLOURS[(((n - 1) % COLOURS.length) + COLOURS.length) % COLOURS.length]
 }
@@ -48,9 +50,9 @@ const plain = (w, colour, awake) => {
  *  its state beside it, or give `label`. `mix`: a second colour, for a child that takes after two.
  *  `mark`: 'gold' or 'crown', for one that lives long as it is. */
 export function creature(c, w, o = {}) {
-  const colour = o.colour ?? colourOf(c), awake = o.awake ?? !!c?.awake, face = o.face ?? (awake ? 'awake' : 'asleep'), b = o.body ?? c?.body
+  const colour = o.colour ?? colourOf(c), awake = o.awake ?? !!c?.awake, mix = o.mix ?? (o.colour || c?.alive === false ? undefined : c?.colours?.[1]), face = o.face ?? (awake ? 'awake' : 'asleep'), b = o.body ?? c?.body
   const box = `width:${w}px;height:${Math.round(w * 0.92)}px`
-  const inside = w < 38 ? plain(w, colour, awake) : raw(drawBody({ c: colour, s: b?.shape ?? 'born', b: b?.sign ?? '', a: b?.second ?? '', g: b?.glow ?? '', f: face, w, r: o.mark ?? '', ...(o.mix ? { m: o.mix } : {}) }))
+  const inside = w < 38 ? plain(w, colour, awake) : raw(drawBody({ c: colour, s: b?.shape ?? 'born', b: b?.sign ?? '', a: b?.second ?? '', g: b?.glow ?? '', f: face, w, r: o.mark ?? '', ...(mix ? { m: mix } : {}) }))
   const lit = awake && w >= 90 ? html`<span class="cgl" style=${`background:radial-gradient(closest-side,${colour},transparent)`}></span>` : ''
   return o.label ? html`<span class="cr" role="img" aria-label=${o.label} style=${box}>${lit}${inside}</span>` : html`<span class="cr" aria-hidden="true" style=${box}>${lit}${inside}</span>`
 }
