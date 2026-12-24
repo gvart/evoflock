@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ahead, glowOf, night, PULLS, pulls, start, TYPICAL, type Change, type Counts, type Day, type State } from '../src/evolve.ts'
-import { answer, bodyHistory, bodyView, countNight, grow, nightEnd, ordinary, readGrowth, readRules, setRules, type Grower, type Growth, type Rules } from '../src/evolution.ts'
+import { answer, bodyHistory, bodyView, countNight, grow, nightEnd, ordinary, readGrowth, readRules, setRules, type Grower, type Growth, type Who, type Rules } from '../src/evolution.ts'
 import { EventLog, type NewEvent } from '../src/log.ts'
 import { makeSteward } from '../src/steward.ts'
 import { listVersions } from '../src/version-list.ts'
@@ -236,6 +236,24 @@ test('asked each time, a change waits for a yes, and the nights are counted mean
   assert.equal(readGrowth(w.dir)!.st.body.shape, 'maker')
 })
 
+test('never: no body changes and nothing is asked, but its nights are counted, and later it goes on from there', () => {
+  const w = world(), rules = (who: Who) => grower(w, { rules: { who, pace: 'normal' } })
+  for (let i = 0; i < 30; i++) busy(w, i)
+  assert.equal(grow(rules('never'), after(6)), false)
+  const v = bodyHistory(w.dir, after(6), FIVE, 'never')!
+  assert.deepEqual([v.body.sign, v.last, v.next, v.night, v.nights.length, v.changes], [null, null, null, 6, 6, []])
+  // a change waits, and then the answer is never: it is not asked, and does not come by itself
+  assert.equal(grow(rules('ask'), after(8)), false)
+  assert.equal(bodyView(w.dir, after(8), FIVE, 'ask')!.last!.taken, null)
+  assert.equal(bodyView(w.dir, after(8), FIVE, 'never')!.last, null)
+  assert.equal(grow(rules('never'), after(20)), false)
+  assert.equal(readGrowth(w.dir)!.st.body.sign, null)
+  // asked again: what waited is still there
+  assert.equal(bodyView(w.dir, after(20), FIVE, 'ask')!.last!.body.sign, 'maker')
+  assert.equal(grow(rules('itself'), after(21)), true)
+  assert.equal(readGrowth(w.dir)!.st.body.sign, 'maker')
+})
+
 test('what is ordinary: a fixed day, and the middle of the house from five creatures on', () => {
   const of = (friend: number, counted = 9): Growth => { const { st } = live(Array.from({ length: 9 }, () => day({ friend, maker: 0 }))); return { counted, st } as Growth }
   assert.equal(ordinary([1, 2, 3, 4].map((f) => of(f))), TYPICAL)
@@ -251,6 +269,8 @@ test('the rules: wrong ones are refused, and a file that cannot be read changes 
   setRules(w.dir, { do: 'evolution-rules', pace: 'slow' })
   setRules(w.dir, { do: 'evolution-rules', who: 'ask' })
   assert.deepEqual(readRules(w.dir), { who: 'ask', pace: 'slow' })
+  setRules(w.dir, { do: 'evolution-rules', who: 'never' })
+  assert.equal(readRules(w.dir).who, 'never')
   for (const c of [{ who: 'you' }, { pace: 'toString' }, { pace: 2 }, { day: 1 }]) assert.throws(() => setRules(w.dir, { do: 'evolution-rules', ...c }))
   writeFileSync(join(w.dir, 'evolution-rules.json'), '{')
   assert.equal(readRules(w.dir).who, 'ask')
@@ -342,6 +362,8 @@ test('the page: one body with its nights, everyone\'s with the rules, and an ans
     assert.deepEqual(evolution, JSON.parse(JSON.stringify(bodyHistory(dir, w.now.t, FIVE))))
     const all = (await get('/api/society/evolution')).body
     assert.deepEqual([all.rules, all.creatures[0].evolution.body.sign, all.creatures[0].evolution.nights], [RULES, 'maker', undefined])
+    setRules(w.dir, { do: 'evolution-rules', who: 'never' })
+    assert.deepEqual([(await get('/api/evolution')).body.evolution.next, (await get('/api/society/evolution')).body.rules.who], [null, 'never'])
     await fetch(w.base + '/api/command', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ do: 'body-keep', at: 5 }) })
     assert.deepEqual(w.log.db.prepare("SELECT payload FROM events WHERE type = 'owner-command' ORDER BY seq DESC LIMIT 1").get()!.payload, '{"do":"body-keep","ok":true,"at":5}')
   } finally { await w.close() }

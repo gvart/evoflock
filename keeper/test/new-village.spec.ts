@@ -50,6 +50,7 @@ test('the end: the answer, a day again, one is kept', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await p.getByRole('button', { name: /^Day 4/ }).click()
   await sees(page, 'Day 4, morning')
+  await expect(p.getByRole('button', { name: 'Alba 1, first village, without water' })).toBeVisible()
   await sees(page, 'Day 4, noon')
   await p.getByRole('button', { name: 'Alba 1, first village' }).click()
   await sees(page, 'A copy of Alba, first village')

@@ -16,7 +16,7 @@ test('a role is made, changed, stopped and taken away', async ({ page }) => {
   await page.getByRole('option', { name: 'Alba' }).click()
   await expect(page.getByText('Alba will learn that Moss and Pip exist.')).toBeVisible()
   await page.getByRole('button', { name: 'Only watch' }).click()
-  await expect(page.getByText('1 alone, 1 after asking, 6 not at all')).toBeVisible()
+  await expect(page.getByText('3 alone, 1 after asking, 17 not at all')).toBeVisible()
   await page.getByRole('group', { name: 'Wake one early' }).getByRole('button', { name: 'Alone' }).click()
   await page.getByRole('button', { name: 'Save this role' }).click()
   await expect(page.getByRole('heading', { name: 'Housekeeper' })).toBeVisible()
@@ -78,6 +78,22 @@ test('the log tells what was done, and takes it back', async ({ page }) => {
   await page.getByRole('button', { name: 'Undo it' }).click()
   await expect(page.getByRole('heading', { name: 'Paused Moss, taken back' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Undo it' })).toHaveCount(0)
+})
+
+test('every tool the server has is in the form and has words in the log', async ({ page }) => {
+  await enter(house, page, '#/roles')
+  const { tools } = await api(page, '/roles') as { tools: string[] }
+  const words = await page.evaluate(async (l) => {
+    const m = await import('/new/pages/roles-words.js' as string)
+    return { form: m.PARTS.flat().flatMap((p: [string, string[]]) => p[1]), told: l.flatMap((tool) => ['done', 'waiting'].map((state) => m.sentence({ tool, state, target: ['computer', 'board', 'born'].includes(tool) ? null : { id: 2, name: 'Moss' }, named: 'the attic', percent: -20 }))) }
+  }, tools)
+  expect([...words.form].sort()).toEqual([...tools].sort())
+  expect(words.told.filter((t: string) => /undefined|null|somebody/.test(t) || !/ /.test(t))).toEqual([])
+  expect(words.told).toEqual(expect.arrayContaining(['Let Moss use 20% less each day', 'Wants to restart this computer', 'Woke someone new', 'Closed the board the attic']))
+  await open(page, '#/roles/new')
+  await page.getByRole('button', { name: 'Run the house' }).click()
+  await expect(page.getByText('17 alone, 4 after asking, 0 not at all')).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Read their thoughts and memories' }).getByRole('button', { name: 'Asks' })).toHaveAttribute('aria-pressed', 'true')
 })
 
 test('what waits is answered in place, a no with its reason where one is needed', async ({ page }) => {

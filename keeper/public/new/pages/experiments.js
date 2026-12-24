@@ -6,6 +6,7 @@ import { empty } from '../lib/parts.js'
 import { date, when } from '../lib/time.js'
 import { ask, did, icon, pick, say } from '../lib/ui.js'
 import { html, raw } from '../lib/view.js'
+import { change } from './jobs-parts.js'
 import { anew, begin, brainOf, brainPick, brains, coming, head, here, labPage, noBrain, note, paced, soon, turned } from './lab-parts.js'
 
 const GROUND = raw('<svg class="ex-gr" aria-hidden="true" viewBox="0 0 800 400" preserveAspectRatio="none"><path d="M0 230C140 170 260 220 400 196S660 160 800 214V400H0z" fill="rgb(36,62,78)"></path><path d="M0 268C180 230 420 226 800 262V400H0z" fill="rgb(45,84,76)"></path><path d="M0 330C220 290 560 290 800 326V400H0z" fill="rgb(53,98,84)"></path></svg>')
@@ -153,8 +154,14 @@ export async function away(cx, r) {
 /** Every run of the same, and what could fool a person about them. */
 export const others = (cx, r) => html`${r.runs.length > 1 ? html`<section><h3 class="ex-h">All runs of this</h3>${r.runs.map((x) => html`<a class="ex-fd" key=${x.id} href=${runTo(cx, x)} aria-current=${x.id === r.id ? 'page' : null}><b>${x.check ? 'The same on both sides' : `Run ${x.no}`}</b><span class="sm">${x.line}</span></a>`)}</section>` : ''}
   ${r.together.runs ? html`<section><h3 class="ex-h">What can fool you here</h3><ul class="ex-fo">${r.together.fooled.map((t) => html`<li>${t}</li>`)}</ul></section>` : ''}`
-/** Whom Jobs begins with: the one that did it alone, or a team. New ones do not live here yet. */
-const forReal = (r, i) => { const who = r.people.filter((p) => p.side === i); return who.length > 1 ? ['team'] : who[0]?.of ? [who[0].of.creature] : [] }
+/** The same task for the real ones: said in words first, as it wakes them. */
+async function forReal(cx, s) {
+  const { to, body } = s.real.give, team = to === 'team-projects', who = (team ? body.team : [body.who]).map((id) => nameOf(byId(id)) || `Number ${id}`)
+  const lead = !team ? '' : body.lead === null ? ' You are in charge, and write the steps.' : ` ${nameOf(byId(body.lead)) || 'One of them'} leads, and makes the plan first.`
+  if (!await ask({ title: `Give this to ${and(who)}?`, text: `The real ${who.length > 1 ? 'ones get' : 'one gets'} the task, how to do it and what counts.${lead}${s.real.notes.length ? ` ${s.real.notes.join(' ')}` : ''}`, yes: 'Give it to them' })) return
+  const x = await change(cx, (b) => post(`/${to}`, b), { body, words: team ? 'The project is there.' : 'Given.' }), id = x?.project?.id ?? x?.job?.id
+  if (id) cx.go(team ? 'projects' : 'jobs', { sub: String(id) })
+}
 const keepable = (r) => (r.keepUntil && r.keepUntil > Date.now() ? r.people.filter((p) => p.new && p.state === 'here') : [])
 
 function ending(cx, r) {
@@ -173,11 +180,11 @@ function ending(cx, r) {
       <div class="ex-ck"><span></span><span class="ex-q">They worked</span><b>${s.minutes ? `${s.minutes} min` : 'under a minute'}</b></div><div class="ex-ck"><span></span><span class="ex-q">They wrote each other</span><b>${s.messages} ${s.messages === 1 ? 'message' : 'messages'}</b></div>
       ${s.paper ? html`<button type="button" class="tx" aria-expanded=${String(!!open)} onclick=${() => cx.set({ read: { ...st.read, [i]: !open } })}>${open ? 'Close the paper' : 'Read the whole paper'}</button>${open ? html`<div class="ex-pa">${s.paper.text}</div>` : ''}` : ''}</section>`
   }
-  const dots = [...Array(t.won[0]).fill('a'), ...Array(t.won[1]).fill('b'), ...Array(t.same).fill('')]
+  const dots = r.runs.filter((x) => x.state === 'done' && !x.check).map((x) => (x.better === null ? '' : 'ab'[x.better]))
   return labPage(cx, 'experiments', [
     head({ back: { to: cx.href('experiments'), name: 'Experiments' }, title, line }),
     html`<p class="sm ex-jb">${r.question}. ${date(r.madeAt)}</p>`,
-    html`<div class="tg ex-ac">${better !== null ? html`<a class="btn pri lbg" href=${cx.href('jobs', { sub: ['new', ...forReal(r, better)] })}>Do it this way for real</a>` : ''}${keep.map((p) => html`<button type="button" class="btn ex-kp" key=${p.name} onclick=${() => wake(p)}>${fresh(p.new, 28)}Keep ${p.name}, the new one</button>`)}<button type="button" class="tx" onclick=${() => { cx.el.scrollTop = 0; cx.set({ watch: true, round: r.rounds[0]?.round ?? null }) }}>Watch it again</button></div>`,
+    html`<div class="tg ex-ac">${better !== null && r.sides[better].real?.give ? html`<button type="button" class="btn pri lbg" onclick=${() => forReal(cx, r.sides[better])}>Do it this way for real</button>` : ''}${keep.map((p) => html`<button type="button" class="btn ex-kp" key=${p.name} onclick=${() => wake(p)}>${fresh(p.new, 28)}Keep ${p.name}, the new one</button>`)}<button type="button" class="tx" onclick=${() => { cx.el.scrollTop = 0; cx.set({ watch: true, round: r.rounds[0]?.round ?? null }) }}>Watch it again</button></div>`,
     kept.map((p) => html`<p class="ex-kt" role="status">${icon('check', 18, 2.4)}${p.name} is yours now, and remembers this.${p.creature ? html` <a class="tx" href=${cx.href('home', { c: p.creature })}>See it</a>` : ''}</p>`),
     keep.length ? html`<p class="sm">The copies can be kept until ${soon(r.keepUntil)}. Then they end.</p>` : '',
     r.state === 'failed' && r.sides.every((s) => s.paper) ? html`<div><button type="button" class="btn pri" onclick=${() => did(() => post(`/experiments/${r.id}/compare`), 'The two results are compared again.').then(() => anew(cx))}>Compare them again</button></div>` : '',

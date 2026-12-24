@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { failed, handle, overCopy, refused, handleClaude, inhabited, mindHost, type HelperEnv, type Result, type Spent } from './helper.ts'
+import { accountSecrets, failed, handle, overCopy, refused, handleClaude, inhabited, mindHost, type HelperEnv, type Result, type Spent } from './helper.ts'
 import { addCreature, pathsOf, readRegistry, removeCreature, updateEntry, type Roots } from './creatures.ts'
 import type { ContainerHost } from './container.ts'
 import type { ClaudeConnect } from './claude-auth.ts'
@@ -24,7 +24,7 @@ import { probe } from './model-probe.ts'
 import { freeModel, type FreeOptions } from './free-model.ts'
 import { envSecret } from './claude-auth.ts'
 import { centralFor, centralNames, handleCentral, sweep } from './central-accounts.ts'
-import { handleConnections, letAllIn, takeBack, type Home } from './connections.ts'
+import { connectionSecrets, handleConnections, letAllIn, takeBack, type Home } from './connections.ts'
 import { NoAnswer, removeAs, resolveOwner, writeAs } from './creature-fs.ts'
 import { OPENS_BRAIN } from './versions.ts'
 import { lockOf, mayChange } from './lock.ts'
@@ -73,6 +73,8 @@ export type StewardOptions = {
     free?: Omit<FreeOptions, 'save' | 'test'> }
   /** for how many more copies this computer has memory now, and how many of them may be awake at once */
   lab?: { room(): number; atOnce(free: boolean): number }
+  /** restarts this computer a moment later; left out where that cannot be done */
+  reboot?(): void
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -388,11 +390,11 @@ export function makeSteward(o: StewardOptions) {
     if (!env || inhabited(env) !== true || (env.life && isOver({ ...env, ...env.life }))) throw new Refused(409, 'nobody lives there')
     return env
   }
-  async function restNow(id: number): Promise<void> {
+  async function restNow(id: number, now = false): Promise<void> {
     const env = alive(id)
-    if (!existsSync(join(env.creatureHome, 'engine', 'src', 'roles.ts'))) throw new Refused(409, 'its engine is from before it could be sent to rest; update it first')
+    if (!existsSync(join(env.creatureHome, 'engine', 'src', now ? 'rest-now.ts' : 'roles.ts'))) throw new Refused(409, 'its engine is from before it could be sent to rest; update it first')
     // with the time: one that comes to nothing must not end a later wake
-    writeAs(env.owner ?? resolveOwner(env.dataDir), env.dataDir, join(env.dataDir, 'control', 'rest-now'), JSON.stringify({ at: o.clock() }))
+    writeAs(env.owner ?? resolveOwner(env.dataDir), env.dataDir, join(env.dataDir, 'control', 'rest-now'), JSON.stringify({ at: o.clock(), ...(now ? { now } : {}) }))
   }
   function noteTo(id: number, text: string): void { try { envFor(id)?.life?.ops.note(text) } catch (err) { console.error('note failed:', err) } }
   let kept: Roles | null = null
@@ -408,7 +410,20 @@ export function makeSteward(o: StewardOptions) {
       if (!m || !env.isEnabled()) throw new Refused(409, 'it cannot be started again from here')
       m.mind.restart()
     }),
-    rest: restNow,
+    rest: (id) => restNow(id),
+    stop: (id) => restNow(id, true),
+    versions: (id) => Object.entries(readIndex(envFor(id)!.backupDir).versions).filter(([, v]) => v.gone === undefined).sort(([, a], [, b]) => b.at - a.at)
+      .map(([v, e]) => ({ id: v, name: e.name ?? new Date(e.at).toISOString().slice(0, 16).replace('T', ' '), at: e.at })),
+    born: async (b) => {
+      const r = await handleOne({ do: 'creature-new', runtime: 'container', mode: 'with', lifespanDays: b.days, firstMessage: b.words, ...(b.model === undefined ? {} : { model: b.model, limit: b.limit }) })
+      if (!r.ok) throw new Refused(r.status ?? 409, r.error ?? 'it could not be woken')
+      return { creature: r.creatureId!, life: r.lifeId! }
+    },
+    ...(o.reboot ? { reboot: o.reboot } : {}),
+    secrets: (id) => {
+      const env = envFor(id)
+      return [...(env ? accountSecrets(env) : []), ...(o.connections ? connectionSecrets(o.connections) : [])]
+    },
     note: noteTo,
   }))
   const anyRoles = () => kept !== null || existsSync(join(o.roots.keeperData, 'roles.db'))
