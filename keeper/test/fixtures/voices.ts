@@ -20,6 +20,8 @@ export function voices(house: Demo, clock: () => number = Date.now) {
   return {
     /** Says something in a room; gives the message's number on the page. */
     say: (id: number, r: number, text: string, answers?: number): number => inChat((c) => { c.sayAs(me(id), { room: room(c, id, r), text, ...(answers === undefined ? {} : { answers: own(c, id, answers) }) }); return (c.db.prepare('SELECT max(id) AS id FROM words').get() as { id: number }).id }),
+    /** Its engine asks for news, as one does that knows of rooms but not of words for one alone. */
+    asks: (id: number): void => inChat((c) => { c.next(me(id), 0, 0) }),
     face: (id: number, word: number, face: string): void => inChat((c) => c.faceAs(me(id), own(c, id, word), face)),
     stand: (id: number, word: number, option: string): void => inChat((c) => { c.standAs(me(id), own(c, id, word), option) }),
     board: <T>(fn: (b: Board, as: (id: number) => { creatureId: number; name: string }) => T): T => { const b = new Board(join(keeperData, 'board', 'board.db'), clock); try { return fn(b, (id) => ({ creatureId: id, name: NAMES[id]! })) } finally { b.close() } },

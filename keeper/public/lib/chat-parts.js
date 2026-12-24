@@ -1,8 +1,8 @@
 // What the small chat at the edge and the page Talk both draw: words with their links, the commands while you type one, and
 // what came of a command.
-import { chat, commandsLike, draftOf, hush, undoCommand } from './chat.js'
+import { commandsLike, draftOf, undoCommand } from './chat.js'
 import { clock } from './time.js'
-import { did, icon } from './ui.js'
+import { did } from './ui.js'
 import { html } from './view.js'
 
 /** Somebody's words, with addresses that can be opened. */
@@ -21,9 +21,8 @@ function how(h) {
   const many = h.wakesToday === 1 ? 'awake once today' : h.wakesToday ? `awake ${h.wakesToday} times today` : 'not awake yet today'
   return [`${HOW[h.state] ?? h.state}${h.wakesAt ? ` until ${clock(Date.parse(h.wakesAt))}` : ''}`, many].join(', ')
 }
-/** What the house did with the last command in this room, until it is put away. */
-export function toldBox(room) {
-  const t = chat.told
-  if (!t || String(t.room) !== String(room)) return ''
-  return html`<div class="tdb" key="told" role="status"><div class="tdh"><b class="mn">${t.text}</b><button type="button" aria-label="Put it away" onclick=${hush}>${icon('close', 16, 2)}</button></div>${t.say ? html`<p>${t.say}</p>` : ''}${t.results.length ? html`<ul>${t.results.map((x) => html`<li><span><b>${x.creature.name ?? 'Someone'}</b> ${x.ok ? (x.how ? how(x.how) : x.undone ? 'taken back' : DONE[t.do] ?? 'done') : x.error}</span>${x.ok && x.canUndo && !x.undone ? html`<button type="button" class="tx" onclick=${() => did(() => undoCommand(x.log)).then((ok) => { if (ok) { x.undone = true; chat.told = { ...t } } })}>Undo</button>` : ''}</li>`)}</ul>` : ''}</div>`
+/** What the house did when it was told to, `m` of the kind 'did'. */
+export function didCard(m) {
+  const t = m.did
+  return html`<div class="tdb" role="group" aria-label=${`What came of ${m.text}`}><div class="tdh"><b class="mn">${m.text}</b><span class="sm">${clock(m.at)}</span></div>${t.say ? html`<p>${t.say}</p>` : ''}${t.results?.length ? html`<ul>${t.results.map((x) => html`<li><span><b>${x.creature.name ?? 'Someone'}</b> ${x.ok ? (x.how ? how(x.how) : x.undoneAt ? 'taken back' : DONE[t.do] ?? 'done') : x.error}</span>${x.ok && x.canUndo && !x.undoneAt ? html`<button type="button" class="tx" aria-label=${`Undo it for ${x.creature.name ?? 'this one'}`} onclick=${() => void did(() => undoCommand(m.room, x.log))}>Undo</button>` : ''}</li>`)}</ul>` : ''}</div>`
 }
