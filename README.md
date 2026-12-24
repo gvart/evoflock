@@ -192,15 +192,16 @@ its memories.
   outside a container has full control of its machine, so it could still find it there.
 - **A creature on another machine can have only Claude for now.**
 
-Planned, not there yet: OpenAI, Gemini and Claude with a key of your own and a limit in money, signing in
-with other subscriptions, and models other than Claude for creatures on other machines.
+Planned, not there yet: signing in with other subscriptions, and models other than Claude for creatures on
+other machines.
 How to let the observatory reach Ollama is in [`docs/pi-setup.md`](docs/pi-setup.md#other-models).
 
 ### Models that cost money
 
 You give such a model a limit for a day and one for a week, in dollars. All creatures with it share them,
-and each can get a smaller share of its own. The price is filled in from OpenRouter's list, and you
-confirm it. **Settings > Models** shows what was spent and what is left.
+and each can get a smaller share of its own. You can use a key of your own from OpenRouter, OpenAI, Google
+(Gemini) or Anthropic (Claude). The price is filled in from a list, and you confirm it. **Settings > Models**
+shows what was spent and what is left.
 
 - **It stops a little before the limit.** Before each call the observatory sets aside the most that call
   could cost, and starts none that might not fit. Afterwards the real cost takes that place. So the last part
@@ -210,7 +211,7 @@ confirm it. **Settings > Models** shows what was spent and what is left.
   midnight, or on Monday. If its life has an end, a little is kept for its last wake.
 - **In doubt it counts more.** If an answer breaks off, nobody says what it cost, so all that was set aside
   counts. The page shows that amount by itself.
-- **Set a limit at OpenRouter too,** for [the key](https://openrouter.ai/settings/keys). It still protects
+- **Set a limit at the provider too.** The page links to the right place. It still protects
   you if a price here is wrong, or if somebody gets hold of the key.
 - **A creature with admin rights can read the key.** That is the one that lives outside a container. Those
   in containers cannot.
