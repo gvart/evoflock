@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { markOf } from '../src/genes.ts'
 import * as helper from '../src/helper.ts'
-import { readModels } from '../src/models.ts'
+import { readModels, saveDesk } from '../src/models.ts'
 import { makeTrials, type TrialHost } from '../src/trials.ts'
 import { listVersions } from '../src/version-list.ts'
 import { T } from './fixtures/life.ts'
@@ -181,6 +181,7 @@ const HOUR = 3_600_000, DAY = 24 * HOUR
 test('practice for tonight: nothing runs before its time, it begins as the creature is then, and it can be put off or called off', async (t) => {
   const w = await lab(t), c = w.start('train', { who: { creature: 1 }, test: w.colors, rounds: 1 }), row = async (id: string) => (await w.ok({ do: 'trial-list' })).trial!.runs!.find((x) => x.id === id)
   await w.no({ ...c, when: 'soon', start: true }, 400, /when must be/); await w.no({ ...c, when: T + 31 * DAY }, 400, /within 30 days/); await w.no({ ...w.start('test', { who: [{ creature: 1 }], tests: [w.colors] }), when: 'tonight' }, 400, /unexpected fields: when/)
+  saveDesk(w.models, { timeZone: 'UTC', ask: 'the-word' }) // where it is morning at T: else, late in a real evening, tonight has begun
   assert.ok((await w.ok({ ...c, when: T + HOUR })).estimate!.about > 0)
   assert.equal((await w.ok({ do: 'trial-list' })).trial!.runs!.length, 0)
   const plan = async (when: unknown) => (await w.ok({ ...c, when, start: true })).trial!.run! as any
