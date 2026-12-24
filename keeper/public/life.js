@@ -53,7 +53,7 @@ export function drawLifeLine(box, text, fill, c) {
 const longDate = (ms, year = false) => new Intl.DateTimeFormat('en-GB', { timeZone: getZone(), day: 'numeric', month: 'long', ...(year ? { year: 'numeric' } : {}) }).format(new Date(ms))
 const span = (a, b) => `${dateShort(a)} – ${dateShort(b)}`
 const daysWord = (d) => (d === 1 ? '1 day' : `${d} days`)
-const lived = (l, now) => Math.max(1, Math.round(((l.diedAt ?? now) - l.bornAt) / DAY))
+const lived = (l, now) => Math.max(1, Math.round(((l.diedAt ?? now) - l.bornAt - (l.pausedMs ?? 0)) / DAY))
 const moodWord = (v) => (typeof v !== 'number' ? 'unknown' : v > 0.15 ? 'pleasant' : v < -0.15 ? 'low' : 'even')
 const moodTint = (v) => (typeof v !== 'number' ? 'unknown' : v > 0.15 ? 'pleasant-calm' : v < -0.15 ? 'unpleasant-calm' : 'unknown')
 const modeWord = (m) => (m === 'with' ? 'with you' : 'on its own')

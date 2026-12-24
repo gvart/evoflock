@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { gitAs, readAs, removeAs, resolveOwner, writeAs, type Owner } from './creature-fs.ts'
 import { applyPatch, checkPatch, effectiveWith, Invalid, plainReason, type Patch, type Settings } from './settings.ts'
-import { birth, checkDeath, checkNewLife, endNow, isOver, OVER, setMode, startBirth, talkRefusal, type LifeEnv, type LifeOps, type NewLife, type Seed } from './lifecycle.ts'
+import { birth, checkDeath, checkNewLife, currentLife, DAY_FILE, endNow, isOver, OVER, setMode, startBirth, talkRefusal, type LifeEnv, type LifeOps, type NewLife, type Seed } from './lifecycle.ts'
 import { checkProject, checkRel, homeAs, MAX_FILE, type ProjectInfo, type TreeEntry } from './home-files.ts'
 import { checkGive, deliver, forget, give, Refused, thinksWith, waits, type MindHost, type MindLink, type ThinksWith } from './minds.ts'
 import type { FreeView } from './free-model.ts'
@@ -19,6 +19,7 @@ import { answer, parseBody, type BodyCommand } from './evolution.ts'
 import type { ConnectionAnswer } from './connections.ts'
 import type { AskAnswer } from './asks.ts'
 import type { RoleAnswer } from './roles.ts'
+import { checkUntil, pause, resume, type PauseEnv } from './pause.ts'
 import { finish, forgetMemory, goBack, OPENS_BRAIN, parseVersion, save, setVersion, type VersionCommand } from './versions.ts'
 
 import { getGenes, giveGenes, parseGenesCommand, type GenesCommand } from './genes-read.ts'
@@ -28,7 +29,7 @@ import type { Shown } from './genomes.ts'
 export { listBackups } from './version-list.ts'
 
 export type Command =
-  | { do: 'pause' } | { do: 'resume' } | { do: 'wake-now' } | { do: 'message'; text: string } & Parcel
+  | { do: 'pause'; /** when it ends by itself; null or left out: when you say so */ until?: number | null } | { do: 'resume' } | { do: 'wake-now' } | { do: 'message'; text: string } & Parcel
   | { do: 'limits'; weeklyShare?: number; fiveHourReserve?: number; weeklyReserve?: number }
   | { do: 'backup'; why?: 'night' | 'grew' } | { do: 'restore'; name: string }
   | { do: 'settings'; set: Patch } | { do: 'settings-get' }
@@ -86,6 +87,7 @@ export type Result = { ok: boolean; error?: string; status?: number; waiting?: b
 
 const MAX_TEXT = 4000
 const MAX_REQUEST = 16 * 1024
+const OLD_MOST_PARTS = 8 // of a day, for an engine without kinds
 const BRINGS = '{"do":"genome-add",', MAX_BROUGHT = 2 * 1024 * 1024 // only a file that somebody brings is larger
 const LIMIT_KEYS = ['weeklyShare', 'fiveHourReserve', 'weeklyReserve'] as const
 
@@ -120,7 +122,8 @@ function parse(cmd: unknown): Command {
     case 'home-file':
       only(['project', 'path'])
       try { checkRel(o.path); return { do: 'home-file', project: checkProject(o.project), path: o.path as string } } catch (err) { throw new Invalid((err as Error).message) }
-    case 'pause': case 'resume': case 'wake-now': case 'settings-get': case 'accounts-get': case 'creature-model-get':
+    case 'pause': only(['until']); return { do: 'pause', until: checkUntil(o.until) }
+    case 'resume': case 'wake-now': case 'settings-get': case 'accounts-get': case 'creature-model-get':
       only([]); return { do: o.do }
     case 'backup':
       only(['why'])
@@ -189,7 +192,11 @@ function readNames(env: HelperEnv): Record<string, string> {
 function settings(env: HelperEnv, owner: Owner, set: Patch): void {
   const path = join(env.dataDir, 'control', 'limits.json')
   const config = readObject(owner, env, join(env.dataDir, 'config.json'))
+  if (set.onCall && env.life && currentLife(lifeEnv(env, owner))?.mode === 'alone') throw new Invalid('it lives on its own, and nobody writes to it: it cannot be on call')
   const r = applyPatch(config, readObject(owner, env, path), readNames(env), set)
+  // an engine from before these would be awake all day, or go on waking by the clock
+  const newer = set.onCall || (set.schedule && Array.isArray(r.limits.schedule) && r.limits.schedule.length > OLD_MOST_PARTS)
+  if (newer && !engineHas(env, owner, DAY_FILE)) throw new Refused(409, 'This creature has an older engine, which does not know this yet. Update its engine first.')
   const f = namesFile(env)
   if (r.names && f) {
     const tmp = `${f}.tmp`
@@ -210,6 +217,18 @@ function tell<T>(fn: () => T): T {
   }
 }
 
+/** Whether its engine has this file, and the older one the guard can put back too. The same folder for creature 1 and for one
+ *  in a container. */
+function engineHas(env: HelperEnv, owner: Owner, file: string): boolean {
+  const engine = join(env.creatureHome, 'engine')
+  if (!statSync(join(engine, file), { throwIfNoEntry: false })?.isFile()) return false
+  // the guard can put back the version with this tag; without one it puts back nothing. The repo is the creature's own: not waited for long
+  const git = (...args: string[]) => gitAs(owner, 5000)(['-C', engine, '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', ...args])
+  // a number: git itself said no, as it would to the guard
+  try { git('rev-parse', '--verify', '--quiet', 'refs/tags/last-good') } catch (err) { return typeof (err as { status?: unknown }).status === 'number' }
+  try { git('cat-file', '-e', `refs/tags/last-good:${file}`); return true } catch { return false }
+}
+
 export function mindHost(env: HelperEnv, owner: Owner): MindHost | null {
   const ops = env.life?.ops
   const running = () => (ops ? ops.mayRun?.() ?? ops.active() : false)
@@ -220,18 +239,8 @@ export function mindHost(env: HelperEnv, owner: Owner): MindHost | null {
       const data = env.life?.keeperData
       return data === undefined || someoneLives(data) === null ? undefined : readLives(data).find((l) => l.diedAt === null)?.diesAt ?? null
     },
-    // the same folder for creature 1 and for one in a container
-    knowsMoney: (format) => {
-      const engine = join(env.creatureHome, 'engine')
-      // the file that came with it: any other format than chat came later than money
-      const file = format && format !== 'chat' ? 'src/adapter/gateway.ts' : 'src/purse.ts'
-      if (!statSync(join(engine, file), { throwIfNoEntry: false })?.isFile()) return false
-      // the guard can put back the version with this tag; without one it puts back nothing. The repo is the creature's own: not waited for long
-      const git = (...args: string[]) => gitAs(owner, 5000)(['-C', engine, '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', ...args])
-      // a number: git itself said no, as it would to the guard
-      try { git('rev-parse', '--verify', '--quiet', 'refs/tags/last-good') } catch (err) { return typeof (err as { status?: unknown }).status === 'number' }
-      try { git('cat-file', '-e', `refs/tags/last-good:${file}`); return true } catch { return false }
-    },
+    // the file that came with it: any other format than chat came later than money
+    knowsMoney: (format) => engineHas(env, owner, format && format !== 'chat' ? 'src/adapter/gateway.ts' : 'src/purse.ts'),
     running, enabled: () => env.isEnabled(),
     restart: () => {
       let failed: unknown
@@ -283,9 +292,11 @@ function lifeEnv(env: HelperEnv, owner: Owner): LifeEnv {
   const mind = mindHost(env, owner)
   return {
     dataDir: env.dataDir, backupDir: env.backupDir, creatureHome: env.creatureHome, clock: env.clock, owner, ...env.life, ...(env.central ? { central: env.central } : {}), ...(env.disconnect ? { disconnect: env.disconnect } : {}), ...(env.gone ? { gone: env.gone } : {}),
-    ...(mind ? { mind: { born: (n, diesAt) => tell(() => { forget(mind); give({ ...mind, lifeEnds: () => diesAt }, n.model, n.limit) }), died: () => forget(mind) } } : {}),
+    ...(mind ? { mind: { born: (n, diesAt) => tell(() => { forget(mind); give({ ...mind, lifeEnds: () => diesAt }, n.model, n.limit) }), died: () => forget(mind), moved: () => deliverMind(env, owner) } } : {}),
   }
 }
+
+const pauseEnv = (env: HelperEnv, owner: Owner): PauseEnv | null => (env.life ? { dataDir: env.dataDir, keeperData: env.life.keeperData, owner, clock: env.clock, moved: () => deliverMind(env, owner) } : null)
 
 /** The answer for a command that failed. What is not in our own words goes to the log, its end first of all: a program's
  *  error starts with the whole command. */
@@ -305,8 +316,14 @@ export async function handle(cmd: unknown, env: HelperEnv): Promise<Result> {
     const owner = env.owner ?? resolveOwner(env.dataDir)
     if (OPENS_BRAIN.has(c.do) && env.life && isOver({ ...env, ...env.life })) throw new Invalid(OVER)
     switch (c.do) {
-      case 'pause': put(owner, join(control, 'pause'), ''); break
-      case 'resume': removeAs(owner, env.dataDir, join(control, 'pause')); break
+      case 'pause': case 'resume': {
+        const e = pauseEnv(env, owner)
+        if (c.do === 'resume') { if (e) resume(e); else removeAs(owner, env.dataDir, join(control, 'pause')) }
+        else if (e) pause(e, c.until ?? null)
+        else if (c.until) throw new Invalid('a pause with an end needs the life cycle, which is not set up on this helper')
+        else put(owner, join(control, 'pause'), '')
+        break
+      }
       case 'wake-now': put(owner, join(control, 'wake-now'), ''); break
       case 'message': {
         // Talk is closed while it lives on its own, and when nobody lives here

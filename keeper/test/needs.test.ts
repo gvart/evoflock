@@ -226,3 +226,35 @@ test('at most so much a day only ever lowers a limit; undo gives back what was, 
     assert.match((await many({ ...back, model: 'other' })).results[0].error, /another model/)
   } finally { await w.close() }
 })
+
+test('one day for many keeps the limits of each, and undo gives each back its own', async () => {
+  const { handle } = await import('../src/helper.ts')
+  const { lifeWorld } = await import('./fixtures/life.ts')
+  const { birth, startBirth } = await import('../src/lifecycle.ts')
+  const m = lifeWorld()
+  const n = { lifespanDays: null, mode: 'with' as const }
+  await birth(m.e, n, await startBirth(m.e, n))
+  const env = { dataDir: m.e.dataDir, backupDir: m.e.backupDir, creatureHome: m.e.creatureHome, service: () => {}, isEnabled: () => true, clock: m.e.clock, owner: m.e.owner, life: { keeperData: m.e.keeperData, livesDir: m.e.livesDir, ops: m.e.ops } }
+  const w = await makeWorld({ web: () => ({ keeperData: m.e.keeperData, creatureData: m.e.dataDir, send: (c) => handle(c, env) as never }) })
+  try {
+    const cookie = (await fetch(w.base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
+    const many = async (step: Record<string, unknown>) => (await fetch(w.base + '/api/many', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ steps: [{ creature: 1, ...step }] }) })).json() as any
+    const kept = async () => (await handle({ do: 'settings-get' }, env)).settings!
+    const was = await kept()
+    const day = [{ start: '08:00', end: '22:00', kind: 'work' }, { start: '22:00', end: '08:00', kind: 'sleep' }]
+    const r = await many({ do: 'day', schedule: day, onCall: true })
+    assert.equal(r.ok, true, JSON.stringify(r))
+    const is = await kept()
+    assert.deepEqual([is.schedule.map((p) => p.kind), is.onCall, is.quota], [['work', 'sleep'], true, was.quota])
+    assert.equal((await many({ do: 'day', schedule: day, onCall: null })).results[0].same, true)
+    const { creature: _, ...back } = r.undo[0]
+    assert.equal((await many(back)).ok, true)
+    assert.deepEqual(await kept(), was)
+    // until when a pause lasts is undone too
+    const until = m.now.t + DAY
+    assert.deepEqual((await many({ do: 'pause', until })).undo, [{ creature: 1, do: 'resume' }])
+    assert.deepEqual((await many({ do: 'pause', until: until + DAY })).undo, [{ creature: 1, do: 'pause', until }])
+    assert.equal((await many({ do: 'pause' })).results[0].same, true)
+  } finally { await w.close() }
+  for (const bad of [{ do: 'day' }, { do: 'day', schedule: null, onCall: null }, { do: 'day', schedule: [], onCall: null }, { do: 'day', schedule: null, onCall: 'yes' }, { do: 'pause', until: 'x' }]) assert.throws(() => readSteps({ steps: [{ creature: 1, ...bad }] }), Error, JSON.stringify(bad))
+})

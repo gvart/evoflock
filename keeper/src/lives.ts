@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { openBrain } from './brain-read.ts'
 import type { Parent } from './genomes.ts'
@@ -11,6 +11,8 @@ export type LifeEntry = {
   endReason?: string
   /** what of it could not be kept, in words for the page */
   lost?: string
+  /** how long it was on pause in all. That is no part of its life: `diesAt` has moved by as much */
+  pausedMs?: number
   /** whose genes it was born from, and how many generations that makes; not there for one that began with nothing */
   parents?: Parent[]; generation?: number
 }
@@ -46,9 +48,16 @@ export function readLives(keeperData: string): LifeEntry[] {
       lifeId: o.lifeId, name: strOrNull(o.name), bornAt: o.bornAt, lifespanDays: numOrNull(o.lifespanDays), diesAt: numOrNull(o.diesAt),
       mode: o.mode, diedAt: numOrNull(o.diedAt), lastWords: strOrNull(o.lastWords), archivePath: strOrNull(o.archivePath),
       ...(typeof o.endReason === 'string' ? { endReason: o.endReason } : {}), ...(typeof o.lost === 'string' ? { lost: o.lost } : {}),
+      ...(isNum(o.pausedMs) && o.pausedMs > 0 ? { pausedMs: o.pausedMs } : {}),
       ...(Array.isArray(o.parents) ? { parents: o.parents as Parent[] } : {}), ...(isNum(o.generation) ? { generation: o.generation } : {}),
     }]
   })
+}
+
+export function writeLives(keeperData: string, lives: LifeEntry[]): void {
+  const f = join(keeperData, 'lives.json')
+  writeFileSync(`${f}.tmp`, JSON.stringify(lives, null, 2) + '\n', { mode: 0o640 })
+  renameSync(`${f}.tmp`, f)
 }
 
 /** Whether somebody lives there; null when the record is there but cannot be read. */
@@ -100,7 +109,7 @@ export function summary(brain: string, e: LifeEntry, now: number, mentions = men
   try {
     const one = (sql: string) => (db.prepare(sql).get() as { n: number | null }).n ?? 0
     const wakes = one("SELECT COUNT(*) AS n FROM wakes WHERE kind = 'wake'")
-    const days = Math.max(1, ((e.diedAt ?? now) - e.bornAt) / DAY)
+    const days = Math.max(1, ((e.diedAt ?? now) - e.bornAt - (e.pausedMs ?? 0)) / DAY)
     const mood = db.prepare('SELECT valence FROM mood ORDER BY at DESC, id DESC LIMIT 1').get() as { valence: number } | undefined
     return {
       ...e, endReason: e.endReason ?? null, toldDays: e.lifespanDays, alive: e.diedAt === null,

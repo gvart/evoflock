@@ -6,11 +6,13 @@ const NO_NAME = "You have no name yet, and no job.";
 const FACE = "Your screen is your face to the world. You may look like whatever you want.\n\n";
 
 // Section 11 of the design spec, word for word; a creature living on its own is not told it can write,
-// and one with no screen is not told it has one. One that was given a name is told it.
-export function birthText(alone: boolean, screen = true, name: string | null = null): string {
+// and one with no screen is not told it has one. One that was given a name is told it,
+// and one that was given something to do is not told it has no job.
+export function birthText(alone: boolean, screen = true, name: string | null = null, job = false): string {
   let t = alone ? BIRTH.replace(MADE_WITH, MADE_ALONE) : BIRTH;
   if (!screen) t = t.replace(WITH_SCREEN, "You run on a small computer.").replace(FACE, "");
   if (name) t = t.replace(NO_NAME, () => `Your name is ${name}, and you have no job.`);
+  if (job) t = t.replace(", and no job.", ".").replace(", and you have no job.", ".");
   return t;
 }
 

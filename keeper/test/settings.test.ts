@@ -4,8 +4,9 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadConfig } from '../../engine/src/config.ts'
+import { KINDS } from '../../engine/src/day.ts'
 import { BUILTIN_PROFILES, validSchedule as engineValid } from '../../engine/src/schedule.ts'
-import { BUILTINS, applyPatch, validSchedule, checkPatch, effective, resolve, type Settings } from '../src/settings.ts'
+import { BUILTINS, applyPatch, validSchedule, checkPatch, effective, resolve, Invalid, type Settings } from '../src/settings.ts'
 
 /** what the engine makes of config.json and limits.json, in the owner's terms */
 function engineSees(config: unknown, limits: unknown) {
@@ -16,7 +17,7 @@ function engineSees(config: unknown, limits: unknown) {
   const c = loadConfig(dir, {})
   return { schedule: c.schedule, quota: { fiveHour: c.fiveHourShare, week: c.weeklyShare }, fiveHourReserve: c.fiveHourReserve, weeklyReserve: c.weeklyReserve, models: c.models, nightStartHour: c.nightStartHour, nightEndHour: c.nightEndHour }
 }
-const keeperSees = (s: Settings) => ({ schedule: resolve(s), quota: s.quota, fiveHourReserve: s.fiveHourReserve, weeklyReserve: s.weeklyReserve, models: s.models, nightStartHour: s.nightStartHour, nightEndHour: s.nightEndHour })
+const keeperSees = (s: Settings) => ({ schedule: resolve(s).map((p, i) => ({ ...p, ...(s.schedule[i]!.kind ? { kind: s.schedule[i]!.kind } : {}) })), quota: s.quota, fiveHourReserve: s.fiveHourReserve, weeklyReserve: s.weeklyReserve, models: s.models, nightStartHour: s.nightStartHour, nightEndHour: s.nightEndHour })
 const agree = (config: unknown, limits: unknown, why = '') => assert.deepEqual(keeperSees(effective(config, limits)), engineSees(config, limits), why)
 
 test('defaults and the built-in profiles match the engine\'s', () => {
@@ -53,7 +54,8 @@ const CASES: unknown[] = [
   [w('00:00', '00:00', -0.05)],
   [{ start: '00:00', end: '00:00', share: '1' }],
   [],
-  Array.from({ length: 9 }, (_, i) => w(`${String(i * 2).padStart(2, '0')}:00`, `${String(i * 2 + 2).padStart(2, '0')}:00`)),
+  Array.from({ length: 24 }, (_, i) => w(`${String(i).padStart(2, '0')}:00`, `${String((i + 1) % 24).padStart(2, '0')}:00`)),
+  Array.from({ length: 97 }, () => w('00:00', '00:15')),
   null,
   'all day',
   [null],
@@ -70,8 +72,8 @@ const CASES: unknown[] = [
   [{ ...w('00:00', '00:00'), maxRestMinutes: -1 }],
 ]
 
-test('validSchedule agrees with the engine\'s on 30 cases', () => {
-  assert.equal(CASES.length, 30)
+test('validSchedule agrees with the engine\'s on 31 cases', () => {
+  assert.equal(CASES.length, 31)
   for (const c of CASES) assert.equal(validSchedule(c), engineValid(c), JSON.stringify(c))
 })
 
@@ -184,4 +186,45 @@ test("the older form, as first-run setup sends it, is migrated on save; a save o
   agree({}, r.limits)
   const old = { schedule: [w('00:00', '00:00')], weeklyShare: 0.2 }
   assert.deepEqual(applyPatch({}, old, {}, checkPatch({ nightStartHour: 21 })), { limits: { ...old, nightStartHour: 21 }, names: null })
+})
+
+const DAY24 = 'sssssssrrwwwwwwwrrrraaas'
+const KIND = { s: 'sleep', r: 'rest', w: 'work', a: 'anything' } as Record<string, string>
+const hour = (i: number) => `${String(i % 24).padStart(2, '0')}:00`
+const slots = (letters: string) => [...letters].map((l, i) => ({ start: hour(i), end: hour(i + 1), kind: KIND[l] }))
+const short = (parts: any) => parts.map((p: any) => `${p.start} ${p.kind ?? '-'} ${p.profile}`)
+
+test('24 slots with what each is for become the parts of a day, one per stretch, also over midnight', () => {
+  const r = applyPatch({}, {}, {}, checkPatch({ schedule: slots(DAY24) }))
+  assert.deepEqual(short(r.limits.schedule), ['07:00 rest p1', '09:00 work p1', '16:00 rest p1', '20:00 anything p1', '23:00 sleep asleep'])
+  agree({}, r.limits)
+  assert.equal(validSchedule((r.limits.schedule as any[]).map((p) => ({ ...p, share: 1 }))), null)
+  // the engine reads the same kinds
+  const dir = mkdtempSync(join(tmpdir(), 'settings-')); mkdirSync(join(dir, 'control'))
+  writeFileSync(join(dir, 'config.json'), '{}'); writeFileSync(join(dir, 'control', 'limits.json'), JSON.stringify({ ...r.limits, onCall: true }))
+  assert.equal(loadConfig(dir, {}).onCall, true)
+  assert.equal(effective({}, { onCall: true }).onCall, true)
+  writeFileSync(join(dir, 'control', 'limits.json'), JSON.stringify(r.limits))
+  assert.deepEqual(loadConfig(dir, {}).schedule.map((p) => p.kind), effective({}, r.limits).schedule.map((p) => p.kind))
+  assert.deepEqual([...KINDS].sort(), Object.values(KIND).sort())
+  // a whole day of one kind is one part
+  assert.equal((applyPatch({}, {}, {}, checkPatch({ schedule: slots('w'.repeat(24)) })).limits.schedule as any[]).length, 1)
+})
+
+test('what a part leaves out stays as it was at these hours', () => {
+  const first = applyPatch({}, {}, {}, checkPatch({ schedule: [{ start: '08:00', end: '12:00', profile: 'restless', kind: 'work' }, { start: '12:00', end: '22:00', profile: 'dozing', kind: 'anything' }, { start: '22:00', end: '08:00', kind: 'sleep' }] })).limits
+  const to = (schedule: unknown) => short(applyPatch({}, first, {}, checkPatch({ schedule })).limits.schedule)
+  // no profile: as long awake as before, and where it slept the one of most of its day
+  assert.deepEqual(to([{ start: '06:00', end: '22:00', kind: 'rest' }, { start: '22:00', end: '06:00', kind: 'sleep' }]), ['06:00 rest dozing', '08:00 rest restless', '12:00 rest dozing', '22:00 sleep asleep'])
+  // no kind, as an older page sends it: what the hours were for
+  assert.deepEqual(to([{ start: '08:00', end: '22:00', profile: 'steady' }, { start: '22:00', end: '08:00', profile: 'asleep' }]), ['08:00 work steady', '12:00 anything steady', '22:00 sleep asleep'])
+  assert.deepEqual(to([{ start: '10:00', end: '23:00', profile: 'steady' }, { start: '23:00', end: '10:00', profile: 'asleep' }]), ['10:00 work steady', '12:00 anything steady', '23:00 sleep asleep'])
+  // null takes it away
+  assert.deepEqual(to([{ start: '08:00', end: '22:00', profile: 'steady', kind: null }, { start: '22:00', end: '08:00', profile: 'asleep', kind: null }]), ['08:00 - steady', '22:00 - asleep'])
+  // a day nobody gave kinds to is kept as it is sent
+  assert.deepEqual(short(applyPatch({}, {}, {}, checkPatch({ schedule: [{ start: '08:00', end: '12:00', profile: 'steady' }, { start: '12:00', end: '08:00', profile: 'steady' }] })).limits.schedule), ['08:00 - steady', '12:00 - steady'])
+  for (const part of [{ kind: 'play' }, {}, { kind: null }, { kind: 'sleep', profile: 'steady' }, { kind: 'work', profile: 'asleep' }]) {
+    assert.throws(() => checkPatch({ schedule: [{ start: '00:00', end: '00:00', ...part }] }), Invalid, JSON.stringify(part))
+  }
+  assert.throws(() => checkPatch({ onCall: 'yes' }), Invalid)
 })
