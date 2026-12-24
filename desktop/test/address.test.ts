@@ -1,0 +1,27 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { forBrowser, onThisComputer, originFrom, sameOrigin } from '../src/address.ts'
+
+test('an address is taken as a person types it, and only its origin is kept', () => {
+  for (const [typed, origin] of [
+    ['wren.local', 'http://wren.local:8080'], [' 192.168.1.20 ', 'http://192.168.1.20:8080'], ['wren.local:9000', 'http://wren.local:9000'],
+    ['wren.local:80', 'http://wren.local'], ['http://wren.local', 'http://wren.local'], ['https://wren.example/#/c/1/now', 'https://wren.example'], ['localhost:8080/x?y', 'http://localhost:8080'],
+  ]) assert.equal(originFrom(typed!), origin, typed)
+  for (const bad of ['', '  ', 'file:///etc/passwd', 'javascript://x', 'http://', 'http://me:secret@wren.local', 'two words']) assert.throws(() => originFrom(bad), Error, bad)
+})
+
+test('only the observatory itself counts as the observatory', () => {
+  assert.ok(sameOrigin('http://wren.local:8080/#/c/1/now', 'http://wren.local:8080'))
+  for (const other of ['http://wren.local:8081/', 'https://wren.local:8080/', 'http://wren.local:8080.evil.example/', 'about:blank', 'nonsense']) assert.ok(!sameOrigin(other, 'http://wren.local:8080'), other)
+  assert.ok(!sameOrigin('about:blank', null))
+})
+
+test('nothing but the web and mail is handed to the system', () => {
+  assert.equal(forBrowser('https://claude.ai/x'), 'https://claude.ai/x')
+  for (const bad of ['file:///etc/passwd', 'smb://host/x', 'javascript:alert(1)', 'ms-settings:x', 'x']) assert.equal(forBrowser(bad), null, bad)
+})
+
+test('it knows whether the observatory is on this computer', () => {
+  for (const here of ['http://localhost:8080', 'http://127.0.0.1:8080', 'http://[::1]:8080']) assert.ok(onThisComputer(here), here)
+  for (const there of [null, 'http://wren.local:8080', 'http://127.0.0.1.example:8080']) assert.ok(!onThisComputer(there), String(there))
+})

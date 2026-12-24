@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'">
+<title>Write to someone</title>
+<link rel="stylesheet" href="ui.css">
+<style>
+html, body { background: transparent; }
+body { display: flex; flex-direction: column; justify-content: flex-end; }
+#heads { position: relative; z-index: 1; display: flex; justify-content: flex-end; padding: 0 8px; height: 52px; }
+.open #heads { height: 60px; margin-bottom: -14px; }
+.head { position: relative; display: flex; align-items: flex-start; justify-content: center; width: 58px; height: 52px; padding: 6px 0 0; border: 0; background: none; }
+.head .crt { width: 48px; height: 46px; }
+.head:focus-visible { outline-offset: -3px; border-radius: 14px; }
+.head[aria-current] .crt { box-shadow: 0 0 0 3px var(--acc), inset -4px -5px 0 rgba(0, 0, 0, .16), inset 3px 4px 0 rgba(255, 255, 255, .28); }
+.n { position: absolute; right: 0; top: 0; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--acc); color: var(--acc-ink); font-size: 14px; font-weight: 650; line-height: 22px; text-align: center; }
+.more { width: 48px; height: 48px; border-radius: 24px; background: var(--raised); color: var(--t1); font-weight: 650; line-height: 48px; text-align: center; box-shadow: inset 0 0 0 1px var(--edge); }
+#chat { display: flex; flex-direction: column; height: 562px; border: 1px solid var(--edge); border-bottom: 0; border-radius: 22px 22px 0 0; background: var(--surface); overflow: hidden; }
+.bar { display: flex; align-items: center; gap: 4px; padding: 20px 10px 10px 18px; border-bottom: 1px solid var(--line); }
+.bar div { flex: 1; min-width: 0; }
+.bar b { display: block; font-weight: 650; }
+.cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.icon { display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 12px; background: none; color: var(--t2); }
+.icon:hover { background: var(--raised); }
+.icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#log { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; user-select: text; -webkit-user-select: text; }
+#log > :first-child { margin-top: auto; }
+.msg { max-width: 82%; padding: 10px 14px; border-radius: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg.it { align-self: flex-start; background: var(--raised); font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif; font-size: 17px; }
+.msg.me { align-self: flex-end; background: var(--pressed); }
+.msg small { display: block; margin-top: 2px; font: 400 14px/1.4 system-ui, sans-serif; color: var(--t2); }
+form { display: flex; align-items: flex-end; gap: 8px; padding: 10px 12px 14px; }
+textarea { resize: none; max-height: 130px; field-sizing: content; }
+#send { flex: none; width: 44px; height: 44px; border-radius: 13px; background: var(--acc); color: var(--acc-ink); }
+#send:disabled { opacity: .5; }
+#note, #said { padding: 0 18px; }
+#note { padding-bottom: 14px; }
+#all { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+#people { overflow-y: auto; }
+.row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 56px; padding: 0 10px; border: 0; border-radius: 14px; background: none; text-align: left; }
+.row:hover { background: var(--raised); }
+.row > span:nth-child(2) { flex: 1; min-width: 0; }
+.row b, .row .small { display: block; }
+.row .n { position: static; }
+</style>
+</head>
+<body>
+<nav id="heads" aria-label="Creatures"></nav>
+<section id="chat" aria-labelledby="name" hidden>
+  <div class="bar">
+    <div><b id="name" class="cut"></b><span id="line" class="small cut"></span></div>
+    <button class="icon" id="bigger" aria-label="Open it large" title="Open it large"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 8V4h4M4 4l5 5M16 12v4h-4M16 16l-5-5"/></svg></button>
+    <button class="icon" id="close" aria-label="Close" title="Close (Escape)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></button>
+  </div>
+  <div id="all" hidden>
+    <input class="field" id="find" type="text" placeholder="Find someone" aria-label="Find someone" autocomplete="off" spellcheck="false">
+    <div id="people"></div>
+  </div>
+  <div id="log" role="log" aria-label="Messages" tabindex="0"></div>
+  <p id="said" role="status" class="bad small"></p>
+  <p id="note" class="small" hidden></p>
+  <form id="form">
+    <textarea class="field" id="text" rows="1" maxlength="4000"></textarea>
+    <button class="icon" id="send" aria-label="Send"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4M5 9l5-5 5 5"/></svg></button>
+  </form>
+</section>
+<script src="common.js"></script>
+<script src="edge.js"></script>
+</body>
+</html>
