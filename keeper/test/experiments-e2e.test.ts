@@ -126,9 +126,11 @@ test('copies of a real one live three days in two villages; it is told as a stor
   const giver = v.villagers.find((x) => x.facts.some((f) => /^Gave to/.test(f)))!, kept = giver.creature!
   for (const x of engines.values()) x.db.close()
   assert.equal(w.state.running.size, 0, 'a copy whose days are over takes no memory')
+  assert.ok(readRegistry(keeperData).every((c) => readLives(pathsOf(w.roots, c.id).keeper)[0]!.held), 'each is marked as one of an experiment')
   const k = await call('POST', `/experiments/${id}/keep`, { village: giver.village, n: giver.n, name: 'Four' })
   assert.equal(k.status, 200, k.text)
   assert.equal(readRegistry(keeperData).find((c) => c.id === kept)!.copy, undefined)
+  assert.equal(readLives(pathsOf(w.roots, kept).keeper)[0]!.held, undefined)
   assert.match(w.envOf(kept), /^BOARD_TOKEN=/m)
   assert.doesNotMatch(w.envOf(kept), /PLACE_/)
   assert.deepEqual([w.state.running.has(`creature-${kept}`), existsSync(join(w.dataOf(kept), 'control', 'pause'))], [true, false])
