@@ -108,7 +108,8 @@ function said(what: string, limit = ''): string {
 import { execFileSync, spawn } from 'node:child_process'
 import { closeSync, openSync } from 'node:fs'
 const ask = () => { const from = performance.now(); let r; try { r = openBrain(${JSON.stringify(join(dir, 'brain.db'))}).prepare('SELECT value FROM state').get()!.value } catch (err) { r = 'error' } console.log(r, performance.now() - from < 10_000 ? 'soon' : 'late') }
-const readers = () => execFileSync('sh', ['-c', 'pgrep -P ' + process.pid + ' -f read-brains || true'], { encoding: 'utf8' }).trim()
+// the brackets keep the shell from finding itself
+const readers = () => execFileSync('sh', ['-c', 'pgrep -P ' + process.pid + ' -f "[r]ead-brains" || true'], { encoding: 'utf8' }).trim()
 const nap = (ms: number) => new Promise((r) => setTimeout(r, ms))
 ask()
 process.kill(Number(readers()), 'SIGKILL')
@@ -119,7 +120,7 @@ process.exit()`)
   return r.stdout.trim() + r.stderr
 }
 test('a reader that ends before it has begun is an error at once, and the next one reads', () => {
-  const kill = `const k = spawn('sh', ['-c', 'echo; until p=$(pgrep -P ' + process.pid + ' -f read-brains); do :; done; kill -9 $p'], { stdio: ['ignore', 'pipe', 'inherit'] })
+  const kill = `const k = spawn('sh', ['-c', 'echo; until p=$(pgrep -P ' + process.pid + ' -f "[r]ead-brains"); do :; done; kill -9 $p'], { stdio: ['ignore', 'pipe', 'inherit'] })
 await new Promise((r) => k.stdout.once('data', r))`
   assert.equal(said(`${kill}\nask(); ask()`), 'Moss soon\nerror soon\nMoss soon')
 })
@@ -137,6 +138,11 @@ test('more than a page can use is not read', () => {
   const db = openBrain(path)
   assert.throws(() => db.prepare('SELECT i FROM many').all(), /too much/)
   assert.throws(() => db.prepare('SELECT t FROM big').get(), /too much/)
-  assert.throws(() => db.prepare('SELECT t FROM big ORDER BY rowid DESC').get(), /memory|answer/)
+  assert.throws(() => db.prepare('SELECT t FROM big ORDER BY rowid DESC').get(), /too big|memory|answer/)
+  // as much as may be read, in letters of two bytes
+  assert.equal((db.prepare("SELECT replace(hex(zeroblob(8000000)), '0', 'я') AS t").get()!.t as string).length, 16_000_000)
+  // each value is small enough, all of them are not
+  const wide = Array.from({ length: 40 }, (_, i) => `hex(zeroblob(7000000)) AS c${i}`).join()
+  assert.throws(() => db.prepare(`SELECT ${wide}`).get(), /out of memory/)
   assert.deepEqual(openBrain(path).prepare('SELECT count(*) AS n FROM many').get(), { n: 60000 })
 })
