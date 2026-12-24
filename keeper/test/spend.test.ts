@@ -661,10 +661,11 @@ test("the lab has one limit over all models, that holds nobody else; it begins a
   const day = w.s.reserve(ask(10, { ...lab, creature: 0, model: 'c' }))
   assert.deepEqual([!day.ok && day.why, !day.ok && day.whose, !day.ok && day.more], ['day', 'lab', at('2026-12-24T00:00:00+01:00')])
   paid(w.s, 60) // a creature's own
-  assert.deepEqual(w.s.lab(), { day: 45, open: 0, broken: 0, ends: at('2026-12-24T00:00:00+01:00'), all: 105 })
+  assert.deepEqual(w.s.lab(), { day: 45, alone: 45, open: 0, broken: 0, ends: at('2026-12-24T00:00:00+01:00'), all: 105 })
   w.now += DAY
   assert.equal(w.s.lab().day, 0)
   take(w.s, 50, { ...lab, model: 'c' })
+  assert.deepEqual([w.s.lab().day, w.s.lab().alone], [50, 0], 'of a copy')
 })
 
 test('a count from before the lab had a limit is read on', (t) => {

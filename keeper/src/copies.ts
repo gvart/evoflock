@@ -23,16 +23,18 @@ import { readIndex } from './version-list.ts'
 const dirOf = (keeperData: string) => join(keeperData, 'copies')
 export const clearCopies = (keeperData: string): void => rmSync(dirOf(keeperData), { recursive: true, force: true })
 
-export type CopyOf = { creature: number; version?: string }
+/** lab: what it spends is the lab's money too. */
+export type CopyOf = { creature: number; version?: string; lab?: true }
 /** Reads whom a copy is of; null when `from` means something else. */
 export function parseCopy(from: unknown): CopyOf | null {
   if (!from || typeof from !== 'object' || !('whole' in from)) return null
-  const { whole, creature, version, ...extra } = from as Record<string, unknown>
+  const { whole, creature, version, lab, ...extra } = from as Record<string, unknown>
   if (whole !== true) throw new Invalid('whole must be true')
   if (Object.keys(extra).length) throw new Invalid(`a copy has everything, so nothing can be chosen: ${Object.keys(extra).join(', ')}`)
   if (typeof creature !== 'number') throw new Invalid('from must name the creature')
   if (version !== undefined && typeof version !== 'string') throw new Invalid('version must be a version')
-  return { creature, ...(version !== undefined ? { version } : {}) }
+  if (lab !== undefined && lab !== true) throw new Invalid('lab must be true')
+  return { creature, ...(version !== undefined ? { version } : {}), ...(lab ? { lab } : {}) }
 }
 
 /** What a copy is born from: a version of the creature, or how it is now. One that never changes is copied as it is kept.

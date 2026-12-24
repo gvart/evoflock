@@ -32,7 +32,7 @@ export type Limit = { kind: 'usage' } | { kind: 'time'; minutesPerDay: number } 
 export type Earlier = { model: string; until: number; limit?: Limit }
 /** `before`: the models it had, one of which the wake that runs now may have: allowed until that is over, and for a day at
  *  most. `restart`: it has to be started again to know its token. `lifeEnds`: from the helper's own record. */
-export type Given = { model: string; token: string; limit?: Limit; lifeEnds?: number; before?: Earlier[]; restart?: true }
+export type Given = { model: string; token: string; limit?: Limit; lifeEnds?: number; before?: Earlier[]; restart?: true; /** a copy that the lab made: its calls count for the lab's day as well */ lab?: true }
 type Minds = {
   creatures: Record<string, Given>
   /** tokens of test runs; they end by themselves in case the helper dies */
@@ -226,6 +226,12 @@ export function assign(dir: string, creature: number, modelId: string, limit?: L
   return { token }
 }
 
+/** Whether what a creature spends is the lab's too. It stays so whatever model it is given, until this is called again or it dies. */
+export function setLab(dir: string, creature: number, lab: boolean): void {
+  const g = givenTo(dir, creature)
+  if (g && (g.lab === true) !== lab) putGiven(dir, creature, { ...g, lab: lab ? true : undefined })
+}
+
 /** Takes a creature's model and token away, as when it died. */
 export function unassign(dir: string, creature: number): void {
   const all = minds(dir, true)
@@ -252,7 +258,7 @@ export function byToken(dir: string, token: string): { creature: number; lab?: t
   const given = digest(token)
   let found: { creature: number; lab: boolean; may: string[] } | null = null
   const look = (t: unknown, creature: number, lab: boolean, ...may: string[]) => { if (typeof t === 'string' && timingSafeEqual(digest(t), given)) found = { creature, lab, may } }
-  for (const [id, c] of Object.entries(all.creatures)) look(c?.token, Number(id), false, c?.model, ...(c ? earlier(c).map((b) => b.model) : []))
+  for (const [id, c] of Object.entries(all.creatures)) look(c?.token, Number(id), c?.lab === true, c?.model, ...(c ? earlier(c).map((b) => b.model) : []))
   for (const t of all.tests) if (t?.until > Date.now()) look(t.token, 0, t.lab === true, t.model)
   const hit = found as { creature: number; lab: boolean; may: string[] } | null
   if (!hit) return null

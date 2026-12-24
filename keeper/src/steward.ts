@@ -15,7 +15,7 @@ import { childGenes, parseWhich } from './genes-read.ts'
 import { BORN_WITH, only, parseGenes } from './genes.ts'
 import { addGenome, bornFrom, forgetInGenomes, getGenome, listGenomes, readBorn, readOwed, removeGenome, writeOwed, type OwedKin } from './genomes.ts'
 import { addModel, changeModel, checkGive, checkKey, checkModelId, deleteModel, deliver, finish, forget, keyNo, known, LIST_AWAY, NO_PROGRAM, oldEngine, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
-import { BASE, brokenModels, CLAUDE, FIRST_LAB_LIMIT, formatOf, givens, givenTo, isPaid, isZone, keyOf, keyReader, labLimit, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, sizesOf, tempToken, type ModelEntry } from './models.ts'
+import { BASE, brokenModels, CLAUDE, FIRST_LAB_LIMIT, formatOf, givens, givenTo, isPaid, isZone, keyOf, keyReader, labLimit, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, setLab, sizesOf, tempToken, type ModelEntry } from './models.ts'
 import { KeyRefused, servedWindow } from './look.ts'
 import type { Listed, Prices } from './prices.ts'
 import { probe } from './model-probe.ts'
@@ -242,6 +242,7 @@ export function makeSteward(o: StewardOptions) {
       const left = [nanoLimit(m.money[k]) - nano(all[k]) - nano(all.held[k]) + nano(all.open), ...(share[k] === null ? [] : [nanoLimit(share[k]) - nano(own[k])])]
       if (Math.min(...left) < opening) return `The money ${word} is used up.`
     }
+    if (g.lab) { const l = await spentByLab(); if (nanoLimit(labLimit(dir)) - nano(l.day) + nano(l.open) < opening) return 'The lab has used its money for today.' }
     return null
   }
 
@@ -487,7 +488,7 @@ export function makeSteward(o: StewardOptions) {
       const at = id = free?.id ?? addCreature(o.roots.keeperData, o.clock(), true).id
       taken.add(at)
       o.host.prepare(at)
-      const r = await run(at, { ...n, ...(name === undefined && seed.parents[0]!.name ? { name: seed.parents[0]!.name } : {}) }, { ...envFor(at)!, seed })
+      const r = await run(at, { ...n, ...(name === undefined && seed.parents[0]!.name ? { name: seed.parents[0]!.name } : {}) }, { ...envFor(at)!, seed, ...(of.lab ? { lab: of.lab } : {}) })
       if (!r.ok) throw new Refused(r.status ?? 409, r.error ?? 'it could not be woken')
       whole = undefined // the birth sees to it
       return { ...r, creatureId: at }
@@ -507,6 +508,7 @@ export function makeSteward(o: StewardOptions) {
       if (nowLiving(env)?.lifeId !== life.lifeId) throw new Refused(409, 'no copy lives there')
       updateEntry(o.roots.keeperData, id, { copy: undefined })
       keepCopy(env.life!.keeperData)
+      if (env.mind) setLab(env.mind.dir, id, false)
       o.host.prepare(id)
       // it reads where the boards are when it starts
       if (runs) { env.service('stop'); env.service('start') }
@@ -528,7 +530,7 @@ export function makeSteward(o: StewardOptions) {
     for (const m of Object.values(spent)) for (const [n, s] of Object.entries(m.creatures)) by.set(Number(n), (by.get(Number(n)) ?? 0) + s.day)
     const cents = (n: number) => Math.round(n * 1e6) / 1e6
     return {
-      today: lab?.all ?? 0, midnight: lab?.ends ?? null, tests: cents(Math.max(0, (by.get(0) ?? 0) - (lab?.day ?? 0))),
+      today: lab?.all ?? 0, midnight: lab?.ends ?? null, tests: cents(Math.max(0, (by.get(0) ?? 0) - (lab?.alone ?? lab?.day ?? 0))),
       lab: { ...moneyOf(dir === undefined ? FIRST_LAB_LIMIT : labLimit(dir), lab), open: lab?.open ?? 0, broken: lab?.broken ?? 0 },
       models: paid.map((m) => ({ id: m.id, name: m.name, today: spent[m.id]?.day ?? 0, week: spent[m.id]?.week ?? 0, day: m.money!.day, weekly: m.money!.week })),
       creatures: ids().filter((n) => by.has(n) || plan.has(n)).map((creature) => ({ creature, today: cents(by.get(creature) ?? 0), ...(plan.has(creature) ? { plan: true as const } : {}) })),
