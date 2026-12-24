@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { failed, handle, handleClaude, inhabited, mindHost, type HelperEnv, type Result, type Spent } from './helper.ts'
+import { failed, handle, refused, handleClaude, inhabited, mindHost, type HelperEnv, type Result, type Spent } from './helper.ts'
 import { addCreature, pathsOf, readRegistry, removeCreature, type Roots } from './creatures.ts'
 import type { ContainerHost } from './container.ts'
 import type { ClaudeConnect } from './claude-auth.ts'
@@ -14,7 +14,7 @@ import { childGenes, parseWhich } from './genes-read.ts'
 import { BORN_WITH, only, parseGenes } from './genes.ts'
 import { addGenome, bornFrom, forgetInGenomes, getGenome, listGenomes, readBorn, readOwed, removeGenome, writeOwed, type OwedKin } from './genomes.ts'
 import { addModel, changeModel, checkGive, checkKey, checkModelId, deleteModel, deliver, finish, forget, keyNo, known, LIST_AWAY, NO_PROGRAM, oldEngine, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
-import { BASE, brokenModels, CLAUDE, formatOf, givens, givenTo, isPaid, isZone, keyOf, keyReader, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, sizesOf, tempToken, type ModelEntry } from './models.ts'
+import { BASE, brokenModels, CLAUDE, FIRST_LAB_LIMIT, formatOf, givens, givenTo, isPaid, isZone, keyOf, keyReader, labLimit, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, sizesOf, tempToken, type ModelEntry } from './models.ts'
 import { KeyRefused, servedWindow } from './look.ts'
 import type { Listed, Prices } from './prices.ts'
 import { probe } from './model-probe.ts'
@@ -24,7 +24,10 @@ import { centralFor, centralNames, handleCentral, sweep } from './central-accoun
 import { handleConnections, letAllIn, takeBack, type Home } from './connections.ts'
 import { NoAnswer, resolveOwner, writeAs } from './creature-fs.ts'
 import { OPENS_BRAIN } from './versions.ts'
-import { grow, nightOver, ordinary, readGrowth, readRules, setRules, type Growth } from './evolution.ts'
+import { bodyNow, grow, nightOver, ordinary, readGrowth, readRules, setRules, type Growth } from './evolution.ts'
+import { familyOf, type Family } from './family.ts'
+import { moneyOf, setLabLimit, type Costs, type LabSpent } from './lab.ts'
+import { makeMixing } from './mixing.ts'
 import { BRAIN, readIndex, type Index } from './version-list.ts'
 import { makeAsks } from './asks.ts'
 import { HOUSEKEEPER, makeRoles, type RoleAnswer, type Roles } from './roles.ts'
@@ -63,17 +66,19 @@ export type StewardOptions = {
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const sums = (v: unknown, keys: string[]): boolean => isObj(v) && keys.every((k) => typeof v[k] === 'number' && v[k] >= 0)
 /** What the relay has counted. Anything but a whole and prompt answer is an error: nobody may take it for nothing spent. */
-async function readSpent(dir: string, port: number, ms = 3000): Promise<Spent> {
+async function askSpent<T>(dir: string, port: number, address: string, whole: (v: unknown) => boolean, ms = 3000): Promise<T> {
   try {
-    const r = await fetch(`http://127.0.0.1:${port}/spend`, { redirect: 'error', signal: AbortSignal.timeout(ms), headers: { authorization: `Bearer ${readDesk(dir).ask}` } })
+    const r = await fetch(`http://127.0.0.1:${port}${address}`, { redirect: 'error', signal: AbortSignal.timeout(ms), headers: { authorization: `Bearer ${readDesk(dir).ask}` } })
     const v: unknown = r.ok ? await r.json() : null
-    if (!isObj(v) || !Object.values(v).every((m) => sums(m, ['day', 'week', 'open', 'broken']) && sums((m as Spent[string]).held, ['day', 'week']) && isObj((m as Spent[string]).creatures) && Object.values((m as Spent[string]).creatures).every((c) => sums(c, ['day', 'week'])))) throw new Error(`an answer that is none (${r.status})`)
-    return v as Spent
+    if (!whole(v)) throw new Error(`an answer that is none (${r.status})`)
+    return v as T
   } catch (err) {
     console.error('what was spent could not be read:', (err as Error).message)
     throw new Refused(503, 'what was spent cannot be read at the moment; try again in a minute')
   }
 }
+
+const readSpent = (dir: string, port: number) => askSpent<Spent>(dir, port, '/spend', (v) => isObj(v) && Object.values(v).every((m) => sums(m, ['day', 'week', 'open', 'broken']) && sums((m as Spent[string]).held, ['day', 'week']) && isObj((m as Spent[string]).creatures) && Object.values((m as Spent[string]).creatures).every((c) => sums(c, ['day', 'week']))))
 
 export function makeSteward(o: StewardOptions) {
   const claudes = new Map<number, ClaudeConnect>()
@@ -409,6 +414,10 @@ export function makeSteward(o: StewardOptions) {
   async function seedFrom(v: unknown): Promise<Seed> {
     const { with: chosen, ...from } = isObj(v) ? v : {}
     const genes = chosen === undefined ? BORN_WITH : parseGenes(chosen)
+    if (from.mix !== undefined) {
+      if (chosen !== undefined || Object.keys(from).length > 1) throw new Refused(400, 'a mix says by itself what goes along')
+      return mixing.seed(from.mix)
+    }
     if (typeof from.genome === 'string' && Object.keys(from).length === 1) {
       const g = getGenome(o.roots.keeperData, from.genome)
       return { genes: only(g, chosen === undefined ? [...BORN_WITH, 'memories'] : genes), parents: [{ creature: null, lifeId: null, name: g.name, version: null }], generation: g.generation + 1 }
@@ -418,6 +427,40 @@ export function makeSteward(o: StewardOptions) {
     if (!env) throw new Refused(404, 'no such creature')
     const r = await inTurn(creature, () => childGenes(env, env.owner ?? resolveOwner(env.dataDir), which, genes))
     return { genes: r.genes, parents: [{ creature, lifeId: r.life?.lifeId ?? null, name: r.name, version: which.version ?? null }], generation: (r.life?.generation ?? 1) + 1 }
+  }
+  // ---- mixing, the lab's money, and the family tree
+  const spentByLab = () => askSpent<LabSpent>(o.models!.dir, o.models!.relayPort, '/spend/lab', (v) => sums(v, ['day', 'open', 'broken', 'ends', 'all']))
+  const mixing = makeMixing({
+    keeperData: o.roots.keeperData, clock: o.clock, gone, envFor, inTurn,
+    ...(o.models ? { models: { ...o.models, lab: spentByLab, room: async (m: ModelEntry) => { const s = (await readSpent(o.models!.dir, o.models!.relayPort))[m.id]; return Math.max(0, Math.min(...(['day', 'week'] as const).map((k) => m.money![k] - (s ? s[k] + s.held[k] : 0)))) } } } : {}),
+  })
+  async function costsToday(): Promise<Costs> {
+    const dir = o.models?.dir, paid = dir === undefined ? [] : readModels(dir).filter((m) => m.money)
+    const plan = new Set(dir === undefined ? ids().filter((n) => inhabited(envFor(n)!) !== false) : usedBy(dir, CLAUDE))
+    // where no model has a price nothing was counted, and nobody has to be asked
+    const [spent, lab] = paid.length ? await Promise.all([readSpent(dir!, o.models!.relayPort), spentByLab()]) : [{} as Spent, null]
+    const by = new Map<number, number>()
+    for (const m of Object.values(spent)) for (const [n, s] of Object.entries(m.creatures)) by.set(Number(n), (by.get(Number(n)) ?? 0) + s.day)
+    const cents = (n: number) => Math.round(n * 1e6) / 1e6
+    return {
+      today: lab?.all ?? 0, midnight: lab?.ends ?? null, tests: cents(Math.max(0, (by.get(0) ?? 0) - (lab?.day ?? 0))),
+      lab: { ...moneyOf(dir === undefined ? FIRST_LAB_LIMIT : labLimit(dir), lab), open: lab?.open ?? 0, broken: lab?.broken ?? 0 },
+      models: paid.map((m) => ({ id: m.id, name: m.name, today: spent[m.id]?.day ?? 0, week: spent[m.id]?.week ?? 0, day: m.money!.day, weekly: m.money!.week })),
+      creatures: ids().filter((n) => by.has(n) || plan.has(n)).map((creature) => ({ creature, today: cents(by.get(creature) ?? 0), ...(plan.has(creature) ? { plan: true as const } : {}) })),
+    }
+  }
+  const family = (): Family => familyOf(ids().flatMap((creature) => {
+    const env = envFor(creature), data = env?.life?.keeperData
+    return data === undefined ? [] : readLives(data).map((life) => ({ creature, life, body: bodyNow(life.diedAt === null ? env!.backupDir : join(life.archivePath ?? '', 'backups'))?.body ?? null }))
+  }))
+  async function handleHouse(c: Record<string, unknown>): Promise<Result> {
+    try {
+      const extra = Object.keys(c).filter((k) => k !== 'do' && !(c.do === 'lab-set' && k === 'day'))
+      if (extra.length) throw new Refused(400, `unexpected fields: ${extra.join(', ')}`)
+      if (c.do === 'family-get') return { ok: true, family: family() }
+      if (c.do === 'lab-set') { if (!o.models) throw new Refused(409, 'models are not kept on this host'); setLabLimit(o.models.dir, c.day); return { ok: true } }
+      return { ok: true, costs: await costsToday() }
+    } catch (err) { return refused(String(c.do), err) }
   }
   function handleGenomes(c: Record<string, unknown>): Result {
     try {
@@ -443,6 +486,8 @@ export function makeSteward(o: StewardOptions) {
   async function forgetKinNow(first: OwedKin[]): Promise<{ kin: number[]; kinLeft: number[] }> {
     const dir = o.roots.keeperData, kin = new Set<number>(), kinLeft = new Set<number>()
     const todo = [...readOwed(dir), ...first], still: OwedKin[] = []
+    // two can have been mixed into each other: each word goes out from each only once
+    const told = new Set<string>()
     const keep = () => writeOwed(dir, [...still, ...todo])
     for (const k of todo) for (const m of k.marks) gone.add(m)
     keep()
@@ -456,14 +501,16 @@ export function makeSteward(o: StewardOptions) {
         try {
           const born = readBorn(env.life.keeperData)
           for (const m of born && born.lifeId === life ? bornFrom(born, k) : []) {
-            const r = await run(id, { do: 'memory-forget', ...m }, env)
+            const { later, ...memory } = m, r = await run(id, { do: 'memory-forget', ...memory, ...(later ? { mixed: true } : {}) }, env)
             // not there: it was deleted before, or it has not taken its genes yet
             if (!r.ok && !(r.status === 404 && !existsSync(join(env.dataDir, 'genes.json')))) { ok = false; continue }
             if (!r.ok) continue
             kin.add(id)
             if (r.left?.length) kinLeft.add(id)
             // what came of it there may have gone on to its own children, in other words
-            if (r.marks?.length) { for (const x of r.marks) gone.add(x); todo.push({ marks: r.marks, creature: id, lifeId: life, left: ids().filter((n) => n !== id) }) }
+            const fresh = (r.marks ?? []).filter((x) => !told.has(`${id} ${x}`))
+            for (const x of fresh) { gone.add(x); told.add(`${id} ${x}`) }
+            if (fresh.length) todo.push(owedBy(id, env, fresh))
           }
         } catch (err) { console.error(`a deleted memory could not be looked for in creature ${id}:`, (err as Error).message); ok = false }
         if (!ok) { left.push(id); kinLeft.add(id) }
@@ -475,7 +522,7 @@ export function makeSteward(o: StewardOptions) {
     const sorted = (s: Set<number>) => [...s].sort((a, b) => a - b)
     return { kin: sorted(kin), kinLeft: sorted(kinLeft) }
   }
-  const owedBy = (id: number, env: HelperEnv, marks: string[]): OwedKin => ({ marks, creature: id, lifeId: lifeOf(env), left: ids().filter((n) => n !== id) })
+  const owedBy = (id: number, env: HelperEnv, marks: string[]): OwedKin => ({ marks, creature: id, lifeId: lifeOf(env), left: ids() })
 
   async function handleAny(cmd: unknown): Promise<Result> {
     const c = isObj(cmd) ? cmd : {}
@@ -492,6 +539,8 @@ export function makeSteward(o: StewardOptions) {
     if (typeof rest?.do === 'string' && rest.do.startsWith('model-')) return o.models ? handleModels(o.models.dir, rest) : { ok: false, error: 'models are not kept on this host' }
     if (typeof rest?.do === 'string' && rest.do.startsWith('account-')) return !o.accounts ? { ok: false, error: 'accounts are not kept on this host' } : ids().includes(id) ? handleCentral(o.accounts, living, rest, id) : { ok: false, status: 404, error: 'no such creature' }
     if (typeof rest?.do === 'string' && rest.do.startsWith('genome-')) return handleGenomes(rest)
+    if (typeof rest?.do === 'string' && rest.do.startsWith('mix-')) return mixing.handle(rest)
+    if (rest?.do === 'family-get' || rest?.do === 'costs-get' || rest?.do === 'lab-set') return handleHouse(rest)
     if (rest?.do === 'evolution-rules') try { setRules(o.roots.keeperData, rest); return { ok: true } } catch (err) { return failed('evolution-rules', err) }
     if (typeof rest?.do === 'string' && rest.do.startsWith('connection-')) return !o.connections ? { ok: false, error: 'connections are not kept on this host' } : ids().includes(id) ? handleConnections(o.connections, living, rest, id, o.clock) : { ok: false, status: 404, error: 'no such creature' }
     if (rest?.do === 'creature-new') {
