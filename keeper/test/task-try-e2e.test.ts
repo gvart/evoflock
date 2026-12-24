@@ -126,5 +126,7 @@ test('one alone and two together write a story; a model that is not told whose t
   assert.equal(w.state.running.size, 0)
   assert.equal((await call('POST', `/experiments/${id}/compare`, {})).status, 409)
   assert.equal((await call('POST', `/experiments/${id}/keep`, { side: 1, n: 1 })).status, 200)
+  const forReal = (await one()).sides[0]!.real!
+  assert.deepEqual([forReal.give!.to, forReal.missing, forReal.notes], ['jobs', [], []])
   assert.ok(readFileSync(w.brain).equals(before), 'the real one was not touched')
 })
