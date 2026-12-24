@@ -100,7 +100,48 @@ test('several are ticked in the list, and something is done with all of them', a
   await all.getByRole('button', { name: 'Pause' }).click()
   await expect(all).toHaveCount(0)
   expect(sent).toEqual([{ steps: [{ creature: 2, do: 'pause' }, { creature: 3, do: 'pause' }] }])
-  await page.getByRole('searchbox').or(page.getByPlaceholder('Find')).first().fill('zzz')
+  await page.getByRole('searchbox').or(page.getByPlaceholder('Name or skill')).first().fill('zzz')
   await expect(page.getByText('Nobody has that name, did that lately or is good at it.')).toBeVisible()
   expect(wrong).toEqual([])
+})
+
+test('Find looks for a skill in all of them: the best first, each with what speaks for it', async ({ page }) => {
+  const wrong = await enter(page, house.base, '#/everyone', { size: 'lab' })
+  await page.getByLabel('Find one').fill('who is best at drawings?')
+  await page.getByRole('link', { name: 'Look for who is good at it' }).click()
+  const rows = page.locator('.ewr')
+  await expect(page.getByText('Best first, by their jobs, tests and what they know.')).toBeVisible()
+  await expect(rows.first()).toContainText('On its mind: “A drawing explains more than a paragraph.”')
+  await rows.first().click()
+  await expect(page.getByRole('heading', { name: 'Why it is found' })).toBeVisible()
+  await expect(page.locator('.ewc')).toContainText('You can reach it')
+  expect(await unreadable(page, '.ewc')).toEqual([])
+  await page.keyboard.press('Escape')
+  await fits(page)
+  await page.getByLabel('Find one').fill('chess')
+  await expect(page.getByText('Nobody has that name, did that lately or is good at it.')).toBeVisible()
+  expect(wrong).toEqual([])
+})
+
+test('the order is the server’s, and who could not be looked at is said', async ({ page }) => {
+  await change(page, '/skills', () => ({ found: [{ id: 3, name: 'Pip', job: true, why: [{ kind: 'did', text: 'It did one like this before.' }, { kind: 'tested', text: '8 of 10 were right.' }] }, { id: 1, name: 'Alba', job: true, why: [{ kind: 'knows', text: 'On its mind: “Contracts bore me”.' }] }], looked: 11, unread: [{ id: 'h1:2', name: 'Fern' }] }))
+  await enter(page, house.base, '#/everyone/list', { size: 'lab' })
+  await page.getByLabel('Find one').fill('contracts')
+  await expect(page.locator('.ewr')).toHaveCount(2)
+  await expect(page.locator('.ewr').first()).toContainText('Pip')
+  await expect(page.getByText('Fern could not be looked at: its computer doesn’t say what it knows.')).toBeVisible()
+})
+
+test.describe('on a clock of another place', () => {
+  test.use({ timezoneId: 'Asia/Tokyo' })
+  test('the hours in which one can be reached are the person’s own', async ({ page }) => {
+    const at = (h: number) => Date.UTC(2027, 0, 5, h), H = 3_600_000
+    await page.clock.setFixedTime(at(12)) // 21:00 in Tokyo
+    await change(page, '/creatures', (b) => ({ ...b, creatures: b.creatures.map((c: any) => (c.id === 2 ? { ...c, awake: false, reach: { now: false, why: 'sleep', until: at(22), onCall: false, times: [{ from: at(22), to: at(22) + 5 * H }] } } : c)) }))
+    await enter(page, house.base, '#/everyone', { size: 'lab' })
+    await page.getByLabel('Find one').fill('moss')
+    await expect(page.locator('.ewc')).toContainText('You can reach it from 07:00 to 12:00, your time.')
+    await page.locator('.ewc').getByRole('button', { name: 'Write' }).click()
+    await expect(page.getByText('asleep, reads it tomorrow at 07:00 your time')).toBeVisible()
+  })
 })

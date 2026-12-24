@@ -2,7 +2,7 @@
 // the tab Talk opens the page. It shows the same rooms as the page Talk (lib/chat.js).
 import { answerTo, bringFiles, chat, chooseFiles, draftOf, fileUrl, loadCommands, onChat, openRooms, roomName, roomOf, roomWith, sendDraft, startChat, watch, words } from './lib/chat.js'
 import { canWake, commandList, didCard, said, wakeNow } from './lib/chat-parts.js'
-import { byId, hearsAt, house, living, nameOf, onHouse } from './lib/house.js'
+import { byId, hearsAt, house, living, nameOf, onHouse, wakesFor } from './lib/house.js'
 import { colourOf, creature } from './lib/creature.js'
 import { face, faces as FACES, faceSays } from './lib/faces.js'
 import { clock, when } from './lib/time.js'
@@ -63,7 +63,7 @@ function pin(i) {
   keep(); paint()
 }
 
-const how = (r) => { if (r.kind === 'room') return r.members.map((m) => m.name).join(', '); const c = byId(r.creature); return !c ? '' : c.awake ? 'awake' : c.paused ? 'on pause, reads it later' : c.onCall ? 'on call, wakes up when you write' : `asleep, reads it ${hearsAt(c) || 'when it wakes'}` }
+const how = (r) => { if (r.kind === 'room') return r.members.map((m) => m.name).join(', '); const c = byId(r.creature); return !c ? '' : c.awake ? 'awake' : c.paused ? `on pause, reads it ${hearsAt(c) || 'later'}` : c.reach?.why === 'stopped' ? 'its program does not run' : wakesFor(c) ? `${c.onCall ? 'on call' : 'asleep'}, wakes up when you write` : `asleep, reads it ${hearsAt(c) || 'when it wakes'}` }
 function line(r) {
   const n = roomName(r), kept = S.pinned.has(id_(r))
   return html`<div class="ldr" key=${r.id}><button type="button" class="go" onclick=${() => openHead(id_(r))}><span class="fc">${faces(r, 40)}</span><span><b>${n}</b><small>${r.last?.text || how(r)}</small></span>${r.unread ? html`<span class="ldn"><span class="vh">new: </span>${cap(r.unread)}</span>` : ''}</button><button type="button" class="pp" aria-pressed=${String(kept)} aria-label=${`Keep ${n} at the edge`} data-tip=${kept ? 'Let it go from the edge' : 'Keep it at the edge'} onclick=${() => pin(id_(r))}>${icon('pin', 18)}</button></div>`

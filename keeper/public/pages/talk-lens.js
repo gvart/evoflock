@@ -4,7 +4,7 @@ import { del, get, post } from '../lib/api.js'
 import { fileUrl, send, words } from '../lib/chat.js'
 import { canWake, said, wakeNow } from '../lib/chat-parts.js'
 import { colourOf } from '../lib/creature.js'
-import { byId, hearsAt, nameOf } from '../lib/house.js'
+import { byId, hearsAt, nameOf, wakesFor } from '../lib/house.js'
 import { spend } from '../lib/jar.js'
 import { clock, when } from '../lib/time.js'
 import { did, icon, pick, say, slider } from '../lib/ui.js'
@@ -52,7 +52,7 @@ function heard(m, room) {
     if (x.hears === false) return x.name === deaf[0] ? [{ c, t: `${deaf.length > 4 ? `${deaf.length} of them` : all(deaf)} can’t hear rooms until ${deaf.length > 1 ? 'they are' : 'it is'} updated` }] : []
     if (!c?.alive) return []
     const till = hearsAt(c)
-    return [{ c, t: c.paused ? `${n} is on pause and hears it later` : c.awake ? `${n} is awake and hears it soon` : c.onCall && mine ? `${n} wakes up for it` : till ? `${n} hears it ${till}` : `${n} hears it when it wakes`, wake: mine && canWake(c) }]
+    return [{ c, t: c.paused ? `${n} is on pause and hears it ${till || 'later'}` : c.awake ? `${n} is awake and hears it soon` : c.reach?.why === 'stopped' ? `${n} can’t hear it: its program does not run` : mine && wakesFor(c) ? `${n} wakes up for it` : till ? `${n} hears it ${till}` : `${n} hears it when it wakes`, wake: mine && canWake(c) }]
   })
   if (room.kind === 'room' && lines.length > 3 && m.readBy.length >= lines.length) return html`<ul class="lhd" key="hd"><li><i style="background:var(--acc)"></i>Everyone has heard it</li></ul>`
   return lines.length ? html`<ul class="lhd" key="hd">${lines.map((x) => html`<li><i style=${`background:${colourOf(x.c)}`}></i><span>${x.t}${x.wake ? html` <button type="button" class="tx" onclick=${() => wakeNow(x.c)}>Wake it now</button>` : ''}</span></li>`)}</ul>` : ''
