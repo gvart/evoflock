@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { startFakeProvider } from '../../engine/test/fixtures/fake-providers.mjs'
 import { bodyNow, bornLike } from '../src/evolution.ts'
+import { COLOURS } from '../src/colours.ts'
 import { readBorn } from '../src/genomes.ts'
 import * as helper from '../src/helper.ts'
 import { estimate, moneyOf } from '../src/lab.ts'
@@ -49,6 +50,45 @@ test('a child of two has both as parents, and both of what does not go together'
   // chosen otherwise, the same mix gives another one
   await w.ok({ do: 'mix-set', id: m.id, genes: { skills: 'none' }, clashes: { c1: 'b' } })
   assert.deepEqual(w.texts(await w.child({ mix: m.id })), [STORMS, NEVER])
+})
+
+test('a child has the colours of whoever it takes after, in its life and after it', async () => {
+  const w = await two()
+  const colours = async (id: number) => [w.lifeOf(id).colours, (await w.ok({ do: 'family-get' })).family!.people.find((p) => p.creature === id)!.colours]
+  // the other one was born from creature 1, with its look
+  assert.deepEqual([await colours(1), await colours(w.other)], [[undefined, null], [[COLOURS[0]], [COLOURS[0]]]])
+  // those two look the same, so it takes one of another colour
+  const plain = await w.child({ creature: 1, with: ['nature'] }, { name: 'Pip' }), own = COLOURS[plain - 1]!
+  assert.deepEqual(await colours(plain), [undefined, null])
+  const mix = await w.start({ creature: 1 }, { creature: plain }), child = async (look?: unknown) => { if (look) await w.ok({ do: 'mix-set', id: mix.id, genes: { look } }); return w.child({ mix: mix.id }) }
+  const both = await child()
+  assert.deepEqual(await colours(both), [[COLOURS[0], own], [COLOURS[0], own]])
+  assert.deepEqual((await colours(await child('b')))[0], [own])
+  assert.deepEqual((await colours(await child('none')))[0], undefined)
+  // a child of a child: the first colour, and another one where that is the same
+  assert.deepEqual((await colours(await w.child({ mix: (await w.start({ creature: 1 }, { creature: both })).id })))[0], [COLOURS[0], own])
+})
+
+test('the genes of a child say from which parent each thing came', async () => {
+  const w = await two(), m = await w.start(), ada = await w.child({ mix: m.id }, { name: 'Ada' })
+  // it learns something of its own
+  w.sql(ada, (db) => { db.prepare("INSERT INTO nodes (kind, text, created_at, strength) VALUES ('belief', 'I came to this myself.', ?, 0.9)").run(T + 9e6) })
+  const of = async (id: number) => { const g = (await w.ok({ do: 'genes-get', creature: id })).genes!; return [g.sources, Object.fromEntries(g.genes.flatMap((x) => x.items.map((i) => [i.text, i.from])))] as const }
+  const [sources, from] = await of(ada)
+  assert.deepEqual(sources!.map((s) => [s.creature, s.life]), [[1, 1], [w.other, 1]])
+  assert.deepEqual([from[LATE], from[STORMS], from[NEVER], from['Sings low.'], from['I came to this myself.']], [[0], [0], [1], [1], undefined])
+  // the question made of what does not go together is from both
+  assert.deepEqual(Object.entries(from).find(([t]) => /do not go together/.test(t))![1], [0, 1])
+  assert.equal(JSON.stringify(w.lifeOf(ada)).includes('had'), false)
+  // one that was changed later, and one from nobody
+  await w.ok({ do: 'mix-into', id: m.id, side: 'a' })
+  const [now, was] = await of(1)
+  assert.deepEqual([now!.map((s) => s.creature), was[NEVER], was[LATE]], [[w.other], [0], undefined])
+})
+
+test('the colours are those of the pages', () => {
+  const page = readFileSync(join(import.meta.dirname, '..', 'public', 'new', 'lib', 'creature.js'), 'utf8')
+  assert.deepEqual(/const COLOURS = \[(.+)\]/.exec(page)![1]!.match(/#[0-9A-F]{6}/g), COLOURS)
 })
 
 test('a memory deleted from one parent leaves the child of two, with the question that was made from it', async () => {

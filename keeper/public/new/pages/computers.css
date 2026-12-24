@@ -1,0 +1,11 @@
+@import "./app-frame.css";
+/* The computers they live on */
+.cpg { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 24px; align-items: start }
+.cpc { border-radius: 20px; background: var(--surface); overflow: hidden }
+.cpw { position: absolute; left: 0; right: 0; bottom: 16px; display: flex; justify-content: center; align-items: flex-end; gap: 18px }
+.cpb { padding: 20px 24px 12px } .cph { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px } .cph h2, .cpa h2 { min-width: 0; font-size: 22px; overflow-wrap: anywhere }
+.cps { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--t2) } .cps.ok { color: var(--ok) } .cps.warn { color: var(--warn) }
+.cpb dl { margin: 14px 0 6px } .cpb dl > div { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 42px; border-top: 1px solid var(--press); font-size: 15px } .cpb dt { flex: none; color: var(--t2) } .cpb dd { min-width: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere }
+.cpe { display: flex; align-items: center; min-height: 44px }
+.cpa { display: flex; flex-direction: column; gap: 16px; padding: 26px; border: 2px dashed var(--edge); border-radius: 20px } .cpa ol { display: flex; flex-direction: column; gap: 16px } .cpa li > b { font-weight: 600 }
+.cpk { display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 10px 14px; border-radius: 12px; background: var(--surface) } .cpk code { flex: 1; min-width: 0; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere }

@@ -6,7 +6,7 @@ import { empty } from '../lib/parts.js'
 import { when } from '../lib/time.js'
 import { ask, did, icon } from '../lib/ui.js'
 import { html, raw } from '../lib/view.js'
-import { anew, begin, brainOf, brainPick, brains, chips, coming, head, here, labPage, lamps, noBrain, note, paced, turned } from './lab-parts.js'
+import { anew, begin, brainOf, brainPick, brains, chips, coming, head, here, labPage, lamps, noBrain, note, paced, soon, turned } from './lab-parts.js'
 
 const HILLS = raw('<svg aria-hidden="true" class="tr-hl" viewBox="0 0 100 40" preserveAspectRatio="none"><path d="M0 14Q22 2 46 12T100 8V40H0z" fill="rgb(38,34,70)"></path><path d="M0 24Q30 14 58 22T100 20V40H0z" fill="rgb(24,24,48)"></path></svg>')
 /** So often it gets new habits and tries again, when its goal is not reached before. */
@@ -29,6 +29,7 @@ export default {
   view(cx) { return !cx.data ? labPage(cx, 'train', coming(), null, { deep: isRun(cx) }) : cx.data.run ? running(cx, cx.data.run) : choosing(cx, cx.data) },
   drawn(cx) {
     written(cx)
+    howLong(cx)
     const id = cx.state.want
     if (!id || cx.state.asks?.[id]) return
     cx.state.asks = { ...cx.state.asks, [id]: [] }
@@ -43,6 +44,20 @@ function written(cx) {
   cx.state.wrote = null
   if (r.state !== 'done') return cx.set({ failed: r.why ?? 'The tasks could not be written.' })
   get(`/trials/${r.id}`, cx.signal).then(({ run }) => cx.set({ words: '', test: run.test, open: true }), () => {})
+}
+
+/** Asks how long what is chosen would take; asking starts nothing. */
+function howLong(cx) {
+  const b = cx.state.plan, key = b && JSON.stringify(b)
+  if (!key || cx.state.took?.[key] !== undefined) return
+  cx.state.took = { ...cx.state.took, [key]: null }
+  post('/trials', b).then((r) => { if (cx.signal.aborted || !cx.state.took) return; cx.state.took[key] = r.estimate.time ?? null; cx.draw() }, () => {})
+}
+/** In words; `usual`: that model has not done it here before, so it is a guess. */
+function lasts(t) {
+  if (!t) return ''
+  const h = t.most >= 90, to = (n) => Math.max(1, Math.round(h ? n / 60 : n)), a = to(t.least), b = to(t.most), unit = h ? (b === 1 ? 'hour' : 'hours') : b === 1 ? 'minute' : 'minutes'
+  return `${t.from === 'usual' ? 'Usually' : 'About'} ${a === b ? a : `${a} to ${b}`} ${unit}. `
 }
 
 // ---- what to practise
@@ -64,17 +79,22 @@ function choosing(cx, { tests, models, full, trains }) {
   const test = words.trim() ? null : tests.find((t) => t.id === (st.test ?? (cx.sub[0] === 'new' ? cx.sub[2] : null))) ?? tests[0], goal = st.goal ?? 9
   const last = test && lastOf(full, me, test), asks = st.asks?.[test?.id] ?? [], miss = last ? last.cell.scores.findIndex((s, i) => s !== null && s < 0.7 && last.cell.said[i]) : -1
   st.want = test?.id
-  const go = trains.filter((r) => r.state === 'running'), waits = trains.filter((r) => r.waits)
+  const go = trains.filter((r) => r.state === 'running'), waits = trains.filter((r) => r.waits), later = trains.filter((r) => r.state === 'planned')
+  const body = () => ({ kind: 'train', model: brainOf(models), who: { creature: me.id }, test: test.id, goal, rounds: ROUNDS })
+  st.plan = test && models.length ? body() : null
+  const time = st.plan && st.took?.[JSON.stringify(st.plan)]
   const start = async (e, b) => {
     if (words.trim()) { const r = await begin(b, '/trials', { kind: 'write', model: brainOf(models), wish: words.trim() }, 'Write the tasks'); if (r) { cx.set({ wrote: r.run.id }); void anew(cx) } return }
-    const r = await begin(b, '/trials', { kind: 'train', model: brainOf(models), who: { creature: me.id }, test: test.id, goal, rounds: ROUNDS }, 'Start practising')
+    const r = await begin(b, '/trials', body(), 'Start practising')
     if (r) cx.go('train', { sub: r.run.id })
   }
+  const tonight = async (e, b) => { const r = await begin(b, '/trials', { ...body(), when: 'tonight' }, 'Do it tonight'); if (r) cx.go('train', { sub: r.run.id }) }
   return labPage(cx, 'train', [
     head({ over: 'Train', title: `What should ${name} get better at?`, line: 'It practises with small tasks until it can do it. You watch, and decide what it keeps.' }),
     all.length > 1 ? chips({ label: 'Who practises', items: all.map((c) => ({ value: c.id, name: nameOf(c), pic: creature(c, 32, { awake: true }) })), on: (id) => id === me.id, onpick: (id) => cx.set({ who: id }) }) : '',
     models.length ? '' : noBrain(),
     go.map((r) => note(html`<b>${nm(r)}</b> is practising right now: ${r.test}.`, html`<a class="btn" href=${cx.href('train', { sub: r.id })}>Watch</a>`)),
+    later.map((r) => note(html`<b>${nm(r)}</b> will practise ${soon(r.when)}: ${r.test}.${r.why ? ` ${r.why}` : ''}`, html`<a class="btn" href=${cx.href('train', { sub: r.id })}>Look at it</a>`)),
     waits.map((r) => note(html`<b>${nm(r)} has practised.</b> You haven’t said yet if it may keep it.`, html`<a class="btn" href=${cx.href('train', { sub: r.id })}>Look at it</a>`)),
     st.failed ? note(st.failed, html`<button type="button" class="tx" onclick=${() => cx.set({ failed: null })}>All right</button>`, true) : '',
     html`<div class="tr-2"><section><h3 class="tr-h">Pick one thing</h3><div class="tr-sk">${tests.map((t) => { const l = lastOf(full, me, t); return html`<button type="button" key=${t.id} aria-pressed=${String(t === test)} onclick=${() => cx.set({ test: t.id, words: '', open: false })}><b>${t.name}</b><span class="sm">${t.about}</span>${l ? dashes(l.right, l.of) : html`<span class="tr-ds sm">Not tried yet</span>`}</button>` })}</div>
@@ -83,16 +103,26 @@ function choosing(cx, { tests, models, full, trains }) {
       : st.open ? html`<h3>The ten tasks</h3><ol class="tr-all">${asks.map((a) => html`<li>${a}</li>`)}</ol><button type="button" class="tr-tx" onclick=${() => cx.set({ open: false })}>Show just one</button>`
       : html`<h3>One of the tasks</h3><p class="tr-q">${asks[Math.max(0, miss)] ?? ''}</p><div class="tr-b">${creature(me, 62, { awake: true })}<div><h3>${last ? miss < 0 ? icon('check', 16, 2.4) : icon('close', 16, 2.4) : ''}Today</h3><p class="tr-bb">${last ? last.cell.said[Math.max(0, miss)] ?? 'Its answer is not kept.' : `${name} has not tried this yet. That comes first.`}</p></div></div>${miss >= 0 && last.cell.why?.[miss] ? html`<p class="tr-w">${last.cell.why[miss]}</p>` : ''}${asks.length ? html`<button type="button" class="tr-tx" onclick=${() => cx.set({ open: true })}>See all ten tasks</button>` : ''}`}</section></div>`,
     html`<div class="tr-2 tr-end"><section><div class="tr-gh"><h3 class="tr-h">Stop when ${goal} of 10 are right</h3><span class="sm">${last && !words.trim() ? `Today ${last.right} of ${last.of}` : ''}</span></div><div class="tr-gl" role="group" aria-label="How many of ten tasks must be right">${Array.from({ length: 10 }, (_, i) => html`<button type="button" class=${last && i < last.right && !words.trim() ? 'y' : i < goal ? 'g' : ''} aria-pressed=${String(i + 1 === goal)} aria-label=${`${i + 1} of 10`} onclick=${() => cx.set({ goal: i + 1 })}><i>${i + 1}</i></button>`)}</div></section>
-    <section class="tr-go">${brainPick(models, cx.draw)}<div class="tg"><button type="button" class="btn pri lbg" ?disabled=${!models.length || wrote} onclick=${start}>${words.trim() ? wrote ? 'Writing ten tasks' : 'Write the ten tasks' : 'Start practising'}</button><span class="sm">At most five rounds. You can leave, it goes on.</span></div></section></div>`,
+    <section class="tr-go">${brainPick(models, cx.draw)}<div class="tg"><button type="button" class="btn pri lbg" ?disabled=${!models.length || wrote} onclick=${start}>${words.trim() ? wrote ? 'Writing ten tasks' : 'Write the ten tasks' : 'Start practising'}</button>${words.trim() ? '' : html`<button type="button" class="tx" ?disabled=${!models.length} onclick=${tonight}>Tonight, while you sleep</button>`}<span class="sm">${words.trim() ? '' : lasts(time)}At most five rounds. You can leave, it goes on.</span></div></section></div>`,
     html`<section class="tr-how"><h3 class="vh">What happens then</h3><div>${creature(me, 44, { awake: true })}<p><b>1. A copy tries</b> ten small tasks. The real one notices nothing.</p></div><div>${helper(44)}<p><b>2. A helper looks on.</b> It sees what went wrong and gives it a habit.</p></div><div>${creature(me, 44, { face: 'happy' })}<p><b>3. It tries again,</b> until enough are right. Then you decide.</p></div></section>`,
-    trains.some((r) => r.state !== 'running' && !r.waits) ? html`<section><h3 class="tr-h">Earlier practice</h3>${trains.filter((r) => r.state !== 'running' && !r.waits).slice(0, 12).map((r) => html`<a class="rw" key=${r.id} href=${cx.href('train', { sub: r.id })} style="--c:minmax(0,1fr) auto 110px"><span><b>${nm(r)}</b> <span class="sm">${r.test}</span></span><span>${r.before !== undefined && r.right !== undefined ? `${r.before}, then ${r.right} of ${r.of}` : r.state === 'done' ? '' : 'Stopped'}</span><span class="sm dk">${when(r.at)}</span></a>`)}</section>` : '',
+    trains.some((r) => !['running', 'planned'].includes(r.state) && !r.waits) ? html`<section><h3 class="tr-h">Earlier practice</h3>${trains.filter((r) => !['running', 'planned'].includes(r.state) && !r.waits).slice(0, 12).map((r) => html`<a class="rw" key=${r.id} href=${cx.href('train', { sub: r.id })} style="--c:minmax(0,1fr) auto 110px"><span><b>${nm(r)}</b> <span class="sm">${r.test}</span></span><span>${r.before !== undefined && r.right !== undefined ? `${r.before}, then ${r.right} of ${r.of}` : r.state === 'done' ? '' : 'Stopped'}</span><span class="sm dk">${when(r.at)}</span></a>`)}</section>` : '',
   ])
 }
 
 // ---- one training, while it goes on and after it
 const DOING = { before: 'It tries the ten tasks as it is today.', practice: 'It practises with other small tasks.', habits: 'The helper looks at what went wrong, and writes it a habit.', test: 'It tries the ten tasks again, with its new habits.', retest: 'It tries again with only these habits.', writing: '30 new tasks are being written.', 'fresh-before': '30 new tasks, without the habits.', 'fresh-after': 'The same 30 new tasks, with the habits.' }
 
+function planned(cx, r) {
+  const name = nm({ creature: r.of[0], who: r.who }), c = byId(r.of[0])
+  return labPage(cx, 'train', [
+    head({ back: { to: cx.href('train'), name: 'Train' }, title: `${name} will practise ${soon(r.when)}`, line: `${r.tests[0].name}, until ${r.goal} of ${r.tasks} small tasks are right. Then it waits for you to decide.` }),
+    r.why ? note(r.why, '', true) : '',
+    html`<div class="tr-b">${c ? creature(c, 96) : ''}<p class="tr-bb">Nothing happens before that. A copy practises, and ${name} just lives on.</p></div>`,
+    html`<div class="tg"><button type="button" class="btn pri lbg" onclick=${async (e, b) => { if (await begin(b, `/trials/${r.id}/more`, {}, 'Begin now')) void anew(cx) }}>Begin now</button><button type="button" class="btn" onclick=${() => did(() => post(`/trials/${r.id}/stop`), 'Called off.').then((x) => { if (x) cx.go('train') })}>Call it off</button></div>`,
+  ], null, { deep: true })
+}
 function running(cx, r) {
+  if (r.state === 'planned') return planned(cx, r)
   const st = cx.state, on = r.state === 'running', c = byId(r.of[0]), name = nm({ creature: r.of[0], who: r.who }), over = !!(r.kept || r.thrown), before = r.rounds[0], res = r.result
   // what the lamps show: what goes on now, or a round that was picked
   const views = [...r.rounds.map((x, i) => ({ id: `r${i}`, name: i ? `Round ${i}` : 'Before', ...x })), ...r.tries.map((x, i) => ({ id: `t${i}`, name: `With ${x.with?.length ?? 0} of its habits`, ...x })), ...(r.fresh?.after ? [{ id: 'f', name: 'New tasks', ...r.fresh.after }] : [])]

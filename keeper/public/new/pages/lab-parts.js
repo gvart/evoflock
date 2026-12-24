@@ -6,6 +6,7 @@ import { house, living } from '../lib/house.js'
 import { spend, usd } from '../lib/jar.js'
 import { band } from '../lib/parts.js'
 import { ask, icon, isPhone, pick, say } from '../lib/ui.js'
+import { clock, date, DAY, midnight } from '../lib/time.js'
 import { html } from '../lib/view.js'
 
 const PARTS = [
@@ -86,3 +87,8 @@ export async function paced(cx, load, live) {
 }
 /** Asks now, after something was done. */
 export const anew = (cx) => { cx.state.pace = null; return cx.reload() }
+/** A time that is still to come: "at 22:00", "tomorrow at 02:00", "on 27 Dec at 02:00". */
+export function soon(ms) {
+  const d = Math.round((midnight(ms) - midnight(Date.now())) / DAY)
+  return `${d <= 0 ? '' : d === 1 ? 'tomorrow ' : `on ${date(ms)} `}at ${clock(ms)}`
+}

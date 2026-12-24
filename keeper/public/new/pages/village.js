@@ -2,11 +2,10 @@
 import { get, post } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
 import { byId, nameOf, refresh } from '../lib/house.js'
-import { when } from '../lib/time.js'
 import { did, icon, isPhone, pick, toggle } from '../lib/ui.js'
 import { html, raw } from '../lib/view.js'
 import { again, away, found, held, isOver, looks, others, runTo, stopIt } from './experiments.js'
-import { anew, begin, brainOf, brainPick, brains, chips, coming, head, here, labPage, noBrain, note, paced, turned } from './lab-parts.js'
+import { anew, begin, brainOf, brainPick, brains, chips, coming, head, here, labPage, noBrain, note, paced, soon, turned } from './lab-parts.js'
 
 const isRun = (cx) => /^\d{1,9}$/.test(cx.sub[0] ?? '')
 const PARTS = { morning: 'morning', noon: 'noon', evening: 'evening' }
@@ -116,7 +115,7 @@ function village(cx, r) {
       <div class="vi-lg"><span><i aria-hidden="true"></i>${r.setup.rules[0].text}</span><span><i class="b" aria-hidden="true"></i>${r.setup.rules[1].text}</span><span>Shared: of all ${stuff} somebody could spare that day, the part they gave away.</span></div>` : '',
     s ? html`<section><h3 class="vi-h">Day ${s.day}, ${PARTS[s.part]}: all that was written down</h3><div class="vi-tw">${[0, 1].map((v) => html`<div class="vi-al"><h4>${r.setup.rules[v].text}</h4>${s.p.villages[v].lines.length ? html`<ul>${s.p.villages[v].lines.map((l) => html`<li>${l.text}</li>`)}</ul>` : html`<p class="sm">Nobody asks, and nobody gives.</p>`}</div>`)}</div></section>` : '',
     a?.turn ? html`<section><h3 class="vi-h">Where they came apart: day ${a.turn.day}</h3><p class="vi-tu">${a.turn.lines.map((l) => l?.text).filter(Boolean).join(' ')}</p></section>` : '',
-    over && r.keepUntil > Date.now() && !sel ? html`<p class="sm">Press one of them to see what it did, and to keep it. That is possible until ${when(r.keepUntil)}.</p>` : '',
+    over && r.keepUntil > Date.now() && !sel ? html`<p class="sm">Press one of them to see what it did, and to keep it. That is possible until ${soon(r.keepUntil)}.</p>` : '',
     r.together.runs > 1 ? html`<section><h3 class="vi-h">All runs together</h3><p class="vi-tu">${r.together.text}</p>${r.together.villages.map((x, v) => (x ? html`<div class="vi-rg"><span>${r.setup.rules[v].text}</span><span class="vi-ra" aria-hidden="true"><i class=${v ? 'b' : ''} style=${`left:${x.from}%;width:${Math.max(2, x.to - x.from)}%`}></i><b style=${`left:${x.middle}%`}></b></span><b>${x.from === x.to ? `${x.from}%` : `${x.from} to ${x.to}%, mostly ${x.middle}%`}</b></div>` : ''))}${r.together.chance !== null ? html`<p class="sm">With the same rule in both, they were up to ${r.together.chance} points apart. Less than that can be chance.</p>` : ''}</section>` : '',
     over ? html`<div class="vi-mo"><p role="status">${going ? `${going} more ${going === 1 ? 'is' : 'are'} on ${going === 1 ? 'its' : 'their'} way.` : r.together.runs < 5 ? 'More runs tell chance apart from the rule.' : ''}</p>${going || a?.early ? '' : html`<button type="button" class="btn" onclick=${(e, b) => again(cx, r, { times: 5 }, b)}>Run it 5 more times</button>${r.setup.rules[0].seen === r.setup.rules[1].seen && r.setup.rules[0].text === r.setup.rules[1].text ? '' : html`<button type="button" class="tx" onclick=${(e, b) => again(cx, r, { check: true, times: 1 }, b)}>Same rule in both villages</button>`}`}</div>` : '',
     over ? others(cx, r) : '',

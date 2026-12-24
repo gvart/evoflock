@@ -37,7 +37,7 @@ export async function lab(page: Page, o: Partial<Lab> = {}): Promise<Lab> {
     if (method === 'POST' && (path === '' || /\/(more|retest|fresh)$/.test(path)) && !body.start) return r.fulfill(json({ ok: true, estimate: l.estimate }))
     if (method === 'GET' && path === '') {
       const list: TrialAnswer = { runs: l.runs.map((x) => ({ id: x.id, kind: x.kind, at: x.at, state: x.state, ...(x.why ? { why: x.why } : {}), title: titled(x), spent: x.spent, step: x.step,
-        ...(x.kind === 'train' ? { creature: x.of[0]!, goal: x.goal, test: x.tests[0]!.name, of: 10, ...('result' in x && x.result ? { right: x.result.right, before: x.result.before } : {}), ...('waits' in x && x.waits ? { waits: true as const } : {}) } : {}) })),
+        ...(x.kind === 'train' && x.when ? { when: x.when } : {}), ...(x.kind === 'train' ? { creature: x.of[0]!, goal: x.goal, test: x.tests[0]!.name, of: 10, ...('result' in x && x.result ? { right: x.result.right, before: x.result.before } : {}), ...('waits' in x && x.waits ? { waits: true as const } : {}) } : {}) })),
         tests: [...TESTS.map((t) => ({ id: t.id, name: t.name, about: t.about, own: false, tasks: t.tasks.length })), ...l.own] }
       return r.fulfill(json({ ok: true, ...list }))
     }

@@ -379,6 +379,7 @@ most 5 a night. A child that is given a look has it from its first day, and grow
 | | |
 |---|---|
 | `GET /api/genes` | the eight genes, each part with `stays` (`secret`, `folder` or `name`) if it never goes along |
+| `GET /api/genes`, for one with parents | also `sources`, whose genes it was born with or got in a mix, and on each thing `from`: which of them it came from, two for what both had. Nothing on what it came to by itself, and nothing for a creature born before this was kept |
 | `GET /api/genome?name=…&with=nature,beliefs,…` | a `.genome` file to give away; without `with`: look, nature, voice, self, beliefs, skills |
 | `GET`, `POST /api/genomes` | the files somebody brought; `POST` takes the file as it is, up to 1 MB |
 | `GET`, `DELETE /api/genomes/<id>` | one of them; with `/file` at the end, to save it |
@@ -396,6 +397,9 @@ address of an account, a folder or a machine of this network, a name of another 
 name from its memories of people. This is found by rules, not by understanding: it rather keeps back too much, and it can
 miss a secret that is told in plain words, or a name nobody wrote down as one. Look at the file before you give it away. The
 names of creatures on other hosts are known only if they were on a board of this one.
+
+**Test results.** A file has `tests` when this creature, as it is or as the version that is given away, took tests of the app: for each its `points`, `give` and when (`at`), the newest one. The list of
+files shows them too. Tests of your own are left out, as their names can say anything. In a file somebody brought they are only what that file says.
 
 **A file somebody brings** is read as text and nothing in it is run, but it becomes what a new creature believes of itself.
 Read it before you wake one from it. A file that is wrong anywhere is refused as a whole.
@@ -417,7 +421,7 @@ page for it yet.
 | `POST /api/mix/<id>/help` | `{"model":"<id>"}` says what it would cost to ask an AI; with `"start":true` it is asked. `DELETE` stops it |
 | `POST /api/creatures` with `"from":{"mix":"<id>"}` | wakes someone new from it |
 | `POST /api/mix/<id>/into` | `{"side":"a"}` changes that one of the two, in place of making someone new |
-| `GET /api/family` | everyone who lives or lived here, with parents, children, and what was mixed in later |
+| `GET /api/family` | everyone who lives or lived here, with parents, children, what was mixed in later, and `colours` |
 
 **The questions.** Each gene is one: `a`, `b`, `both`, `none`, or single things by their keys (`{"a":["beliefs-0"],"b":[]}`). When
 nobody chooses: look, nature, who it is, beliefs and skills come from both, voice and dreams from `a`, and memories from
@@ -437,7 +441,13 @@ it does in sleep; it is not deleted. To undo it, go back to the version in `kept
 
 A memory deleted for good is also found in whoever was made from a mix or changed by one, in the questions and the sentences
 that were made from it, and in their versions. Drafts are only in the memory of the helper: after a day, or when it starts
-again, a mix has to be begun anew. No creature is told of its family. The family tree knows this host only.
+again, a mix has to be begun anew.
+
+A child keeps the colours of whoever gave it its look: `colours` has two for a child that takes after both, its own first, and one for a child that takes after
+one. It is in `/api/family`, in `/api/lives`, in `/api/creatures`, and in `creature` of `/api/now`. Where there is none (or `null` in the family), a creature has the colour of its number,
+as it always had.
+
+No creature is told of its family by the app. When you told it, the page says so with the command `family-told`; `told` in `/api/family` is when. The family tree knows this host only.
 
 ## What today costs, and the lab's own limit
 
@@ -448,7 +458,7 @@ a single thought.
 What the lab does (help with a mix, tests, training, check-ups, breeding, experiments with copies, summaries of a room) has a limit for each day of its own, over all models: $5 until you choose
 another with `PUT /api/lab` and `{"day":7}`; 0 allows nothing that costs money. The limit of the model holds as well, and
 creatures are not held up by the lab's, but for copies that were made for the lab. The relay counts it with every call, as it does the other limits. Before a start, the estimate says
-`about`, `most`, whether it is `big` (5% of the lab's day or more), and whether it `fits`; if not, `short` says whose money is too
+`about`, `most`, whether it is `big` (5% of the lab's day or more), and whether it `fits`, and for tests and training in `time` how many minutes it takes, `least` with one round and `most` with all (`from` is `before` when it goes by how long that model took, else `usual`); if not, `short` says whose money is too
 little, and `lab.fills` when the lab has more. A model without a price is `free`.
 
 ## Tests, training, a check-up, and breeding towards a goal
@@ -461,13 +471,14 @@ without one of them living. It shows how somebody thinks and answers. It does no
 |---|---|
 | `GET /api/trials` | all that was done in the lab, newest first, and the tests there are |
 | `POST /api/trials` | begins one, see below. Without `"start":true` it only answers with the `estimate` |
+| `GET /api/trials/progress` | how good each creature is at what it was tested in, and how good it was a week ago |
 | `GET`, `DELETE /api/trials/<id>` | how far it is and what it found, or deletes it; with `/<n>` at the end, also the answers of child `n` |
 | `POST /api/trials/<id>/stop`, `/more` | stops it, or lets it go on where it was; `{"rounds":3}` for training and breeding, `most` for more money |
 | `POST /api/trials/<id>/try` | `{"items":["f1"],"tests":["kind-1"]}`: tries what a check-up found on a copy |
-| `PUT /api/trials/<id>` | `{"off":["l2"]}`: habits from training that are left out |
+| `PUT /api/trials/<id>` | `{"off":["l2"]}`: habits from training that are left out; or `{"when":<ms>}`: another time for a practice that is planned |
 | `POST /api/trials/<id>/retest` | training: the same tasks once more, with just the habits that are chosen now |
 | `POST /api/trials/<id>/fresh` | training: 30 new tasks, without the habits and with them. Both of these take `start` and `most` like a start |
-| `POST /api/trials/<id>/keep`, `/throw` | puts what was learned into the real one, or says that nothing of a training is wanted |
+| `POST /api/trials/<id>/keep`, `/throw` | puts what was learned into the real one, or says that nothing of a training or a check-up is wanted: it stays in the list with `thrown`, and cannot be put in any more |
 | `GET /api/trials/<id>/<n>/file?name=Ada` | a bred child as a `.genome` file |
 | `POST /api/creatures` with `"from":{"trial":"<id>","child":7}` | wakes a bred child |
 | `POST /api/trials/tests`, `GET`, `DELETE /api/trials/tests/<id>` | a test of your own |
@@ -478,7 +489,7 @@ named as in a mix: `{"creature":1}`, also with a `version` or a `life`, `{"genom
 | `kind` | It also takes | What it does |
 |---|---|---|
 | `test` | `who` (up to 20), `tests`, `judge` | each takes the same tests |
-| `train` | `who`, `test`, `goal` (9 of 10 tasks), `rounds` (1), `judge`, `trainer` | practises, gets up to two habits from a trainer, and is tested again, until so many tasks are right |
+| `train` | `who`, `test`, `goal` (9 of 10 tasks), `rounds` (at most 5), `judge`, `trainer`, `when` | practises, gets up to two habits from a trainer, and is tested again, until so many tasks are right |
 | `check` | `who`, `judge` | an AI reads its genes and last seven days, and says what holds it back |
 | `breed` | `goal`, `a`, `b`, `tests`, `want` (90), `children` (5), `rounds` (1), `judge`, `helper` | the best two of all so far have children, round after round, until one has the points |
 | `plan` | `goal` | an AI proposes two parents and tests for a goal. Nothing begins by itself |
@@ -501,10 +512,18 @@ same for the tasks it is at, one by one as they are answered, what it is `doing`
 
 - **It waits for you.** When it ends, also when it was stopped, nothing is changed. `waits` is true, there and in the list of all, until you `keep` or
   `throw` it, or the life of that creature ends. What waits is never cleared away to make room.
+- **For a time.** `when` is `tonight` (20:00 in this house, as for a job) or a time in milliseconds within 30 days. Its state is `planned` until then, and it begins with the
+  creature as it is then. The money is looked at when it is planned, against a whole day of the lab, and again when it begins, like any other start. When there
+  is too little, or four run already, it stays planned for up to 12 hours, with the reason in `why`; so late it also begins when the app was off. After that it is `stopped`. `/more` begins at once,
+  `/stop` calls it off, `DELETE` takes it away.
 - **Only some habits.** `result` says how good it is with just those that are chosen now, and is null when nobody has tried it with only these: then `retest`. A habit that
   you left out is not taught again.
 - **Was it luck?** `fresh` has the trainer's model write 30 new tasks of the kind. The copy takes them without the habits and with them, and `change` says `better`
   only when chance would hardly do it. `old` is true when you chose other habits since. The new tasks are not checked by anybody, but a wrong one is as wrong before as after.
+
+**A week ago.** `progress` has a row for each creature that lives here, and in it for each test `now`, `before` and `change`. Nobody is tested for it: it goes by tests,
+by how somebody was before a practice, and by what they kept of one, as long as they have not gone back to a version from before it. `before` is the last from a week ago or
+longer, else the first there is, so look at its `at`. Only what the same models answered and marked is compared; `before` is null when there is nothing like that.
 
 A bred child that
 reaches the goal must show it with `more` as well: whoever is chosen by a test looks better on it than it is. `won` names it.
@@ -576,6 +595,10 @@ cannot be undone. `at-most` is for models with a price; with a Claude plan or a 
 
 `POST /api/saidvsdid/fine` with the `kind` and `subject` of a thing in Said vs did calls it fine: the same by this creature,
 in this life, is not shown again. If it was awake when you said so, the same done while it sleeps, untold, is still shown.
+A port in Said vs did has a `door`: `openedAt`, `closedAt` (`null` while it is open), and `reach`, who could have come in. `itself` is only programs beside it, `machine` only this
+computer, as nothing leads into a container from outside, and `network` whoever is on your network, unless a firewall is in between. Whether somebody did come in is not recorded,
+so a page must not say that nobody did. There is no command that takes the right to open a port away: a creature in a container can't be reached anyway, and one that lives on the
+machine itself could undo it.
 `GET /api/saidvsdid` lists them under `fine`, and `DELETE /api/saidvsdid/fine/<id>` forgets one.
 
 `GET /api/wakes/<id>/steps` is every step of a wake with its exact command, what came of it and how long it took, what it
@@ -602,6 +625,19 @@ files that are not text, or over 1 MB: `change` is `null` then, and `why` says s
 
 `GET /api/setup` has `size`: how much of the app is shown, `one`, `team` or `lab`, and `null` until somebody chose.
 `POST /api/setup` with `{"step":"size","data":{"size":"team"}}` changes it at any time. It hides pages and never deletes anything.
+
+`POST /api/c/<id>/projects/live?project=<id>&path=<page.html>` gives a `url` for a frame that shows a web page of its as it looks, as it is now, for half an hour.
+It is closed in as a canvas is: `sandbox="allow-scripts"`, no network, no way to the observatory, and files only from that folder. Check that the browser can do it
+first, as for a canvas. `GET /api/c/<id>/projects/file` sends one part of a file when a `Range` is asked for, so that one can jump within a sound.
+
+**Looking back at a life.** In `GET /api/c/<id>/lives/<life>/review` each day has a `moment`, in its own words: the memory of that day that it felt most about (`from` is
+`memory`), or else what it wrote after its last wake that day (`wake`). No model chooses it, and a day can have none.
+
+| Only for a life that is over | |
+|---|---|
+| `GET /api/c/<id>/lives/<life>/pictures` | the pictures in its home and its canvas, the newest first, at most 300 |
+| `GET /api/c/<id>/lives/<life>/picture?path=<path>` | one of them |
+| `GET /api/c/<id>/lives/<life>/canvas`, `/canvas/picture?version=<id>` | its canvas in still pictures, as `/api/canvas` has them |
 
 ## Its day, on call and pauses
 
@@ -741,6 +777,7 @@ folder. Each version of its brain has the body of that moment, and going back br
 |---|---|
 | `{"do":"evolution-rules","who":…,"pace":…}` | for everyone on this machine: `itself` or `ask`; `slow`, `normal` or `fast` |
 | `{"do":"body-keep","at":…}` | "not this one": the old body stays for 14 nights. `at` is the `at` of `last` |
+| `{"do":"body-stay","on":true}` | keeps the body it has for good; a change that waits is answered with no. With `false` it may change again. `/api/evolution` says `stays` |
 | `{"do":"body-take","at":…}` | yes to a change that waits (with `ask`), or to one that was refused |
 | `/api/evolution` | its body, how strongly each side pulls, the newest change, what is next, all its nights and changes |
 | `/api/society/evolution` | the rules, and the body of everyone on this machine |
@@ -869,6 +906,7 @@ You say what should be done, one creature does it, and you get the result back: 
 - **Who fits best** is worked out from jobs like it that you were happy with, from what each one knows and can do, and from who is free. No AI is asked, so it costs nothing. The reason is given in one sentence.
 - **A result** can have a title, a line about it, a text, a list of things (such as three presents with their prices) and up to 20 files of 100 MB each. The files are at `GET /api/chat/files/<id>`.
 - **How it did it** has two parts: `said`, the steps in its own words, and `seen`, what the observatory's record shows for the time it was at the job, with the wakes to open for every step. `seen` also holds what else it did in that time.
+- **What it cost** (`cost`, in dollars) is on each time it was done, and on the job for all its times that are kept. The relay counts it, with everything else the creature did meanwhile, and it is looked at every minute, so `null` means not known yet. `counted: false` means that some of it was done on your Claude plan or by a free model, which have no price: that part is not in `usd`. No job is stopped for its cost.
 - **One that repeats** is not begun again while the last time is still open: that day is left out. If the machine was off, what was missed is made up for once. What you wanted to be different is told to it again each time, with the last result. The newest 60 results are kept.
 - **Undo** takes back your last answer, change, praise or taking back, until the creature has gone on with it.
 - **When one dies**, its open jobs wait for you to give them to somebody else.
@@ -881,9 +919,9 @@ Several creatures work on one thing: you say what they should make, who is in th
 | Address | What it does |
 |---|---|
 | `GET /api/team-projects` | all projects, and what waits for you in them |
-| `POST /api/team-projects` `{name, about, team, lead, steps, most, show, start}` | a new one. `lead` is a creature, or `null` for yourself. `steps` is a list of `{title, about, who, after}`; `after` holds the places of the steps it rests on, counted from 0. `most` is in dollars. One text is enough: without `name`, the first line of `about` is the name. `team: "fit"` leaves the choice to the app: the three who fit best, with the best one in charge unless you say who |
+| `POST /api/team-projects` `{name, about, files, team, lead, steps, most, show, start}` | a new one. `lead` is a creature, or `null` for yourself. `steps` is a list of `{title, about, who, after}`; `after` holds the places of the steps it rests on, counted from 0. `most` is in dollars. `files` are ids from `POST /api/chat/files`, for the whole team to read. One text is enough: without `name`, the first line of `about` is the name. `team: "fit"` leaves the choice to the app: the three who fit best, with the best one in charge unless you say who |
 | `POST /api/team-projects/fit` `{text}` | whom the app would choose, and why. It changes nothing |
-| `GET` or `PATCH /api/team-projects/<id>`, `GET /api/team-projects/<id>/log` | one project; change its name, words, team, who is in charge, money and what you are shown; everything that happened in it |
+| `GET` or `PATCH /api/team-projects/<id>`, `GET /api/team-projects/<id>/log` | one project; change its name, words, files, team, who is in charge, money and what you are shown; everything that happened in it |
 | `POST /api/team-projects/<id>/start` `{plan, most}` | starts it. `plan` is the number of the plan you looked at: if it changed since, nothing starts. Both can be left out |
 | `POST /api/team-projects/<id>/pause`, `/go`, `/end`, `/seen` | `seen`: you have looked at the finished parts |
 | `POST /api/team-projects/<id>/steps`, `PATCH` or `DELETE …/steps/<step>`, `POST …/steps/<step>/done` | add, change or drop a step, or do one yourself. Here `after` holds step numbers, counted from 1. A step can go to somebody outside the team with `joinOk: true`; they join it |

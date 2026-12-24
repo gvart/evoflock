@@ -1,6 +1,6 @@
 // The desktop app: a window on the observatory, the picture in the system's bar, the edge of the screen with the one
 // chat, and the key for every program. It holds no data of the creatures: all of it comes from the observatory.
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerSaveBlocker, screen, session, shell, Tray, type IpcMainInvokeEvent, type MenuItemConstructorOptions, type Session } from 'electron'
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net as internet, Notification, powerSaveBlocker, screen, session, shell, Tray, type IpcMainInvokeEvent, type MenuItemConstructorOptions, type Session } from 'electron'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { forBrowser, onThisComputer, originFrom, sameOrigin } from './address.ts'
@@ -8,6 +8,7 @@ import { canStartWithComputer, startedByComputer, startWithComputer } from './au
 import { House } from './house.ts'
 import { Observatory } from './observatory.ts'
 import { checkPrefs, prefsOf, Settings, type Prefs } from './settings.ts'
+import { compare, lookForUpdate, NOT_LOOKED, type Update } from './updates.ts'
 import { allPaused, creaturesOf, heading, heads, waiting, type Notice } from './words.ts'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
@@ -21,27 +22,38 @@ let main: BrowserWindow | null = null, panel: BrowserWindow | null = null, edge:
 let tray: Tray | null = null
 let quitting = false
 let keyWorks = true
+/** a new key is being pressed: the old one must not open the chat */
+let choosingKey = false
+let update: Update = NOT_LOOKED
 let panelHiddenAt = 0
 let awakeBlock: number | null = null
 /** the chat on the edge: whether it is open, and with whom (null: the list of all) */
 let chat: { open: boolean; id: string | null } = { open: false, id: null }
 
 // ---------------------------------------------------------------- what the app's own pages are told
+/** The choices about the app, for its own pages and for the observatory's. */
+function choices() {
+  const s = settings.now
+  return { prefs: prefsOf(s), here: onThisComputer(s.origin), keyWorks, canStart: canStartWithComputer(), version: app.getVersion(), platform: process.platform, update }
+}
 function state() {
   const { look } = house
   const cs = creaturesOf(look), s = settings.now
   const h = heads(cs, chat.open ? chat.id : null)
   return {
-    status: look.status, heading: heading(look), paused: allPaused(cs), creatures: cs, waiting: waiting(cs, s.away), heads: h.shown.map((c) => c.id), more: h.more, chat,
-    prefs: prefsOf(s), origin: s.origin, here: onThisComputer(s.origin), keyWorks, canStart: canStartWithComputer(), version: app.getVersion(), platform: process.platform,
+    status: look.status, heading: heading(look), paused: allPaused(cs), creatures: cs, waiting: waiting(cs, s.away, asks()), heads: h.shown.map((c) => c.id), more: h.more, chat,
+    ...choices(), origin: s.origin,
   }
 }
+const asks = () => (house.look.status === 'ok' ? house.look.asks ?? [] : [])
 const isOwn = (w: BrowserWindow) => w.webContents.getURL().startsWith(UI)
-let lastTray = ''
+let lastTray = '', lastChoices = ''
 function changed(): void {
   if (!app.isReady() || !house || quitting) return // while quitting, no window may come back
   const s = state()
   for (const w of [main, panel, edge, prefs]) if (w && !w.isDestroyed() && isOwn(w)) w.webContents.send('state', s)
+  const c = choices(), key = JSON.stringify(c)
+  if (key !== lastChoices) { lastChoices = key; if (main && !isOwn(main)) main.webContents.send('wren-app', c) }
   drawTray(s)
   placeEdge()
   // the observatory is back: from the page that said it was gone to the real one
@@ -92,6 +104,7 @@ function makeMain(): BrowserWindow {
     changed()
   })
   w.on('closed', () => { main = null })
+  w.on('blur', () => { if (choosingKey) setKey() }) // the page may be gone before it says that it has a key
   w.on('show', changed)
   return w
 }
@@ -111,7 +124,8 @@ function showMain(place = ''): void {
   panel?.hide()
   house.wokenByWindow().catch((err: Error) => tell('Not everybody goes on', err.message, null))
 }
-const placeOf = (id: string, where: string) => `#/c/${id}/${where}`
+/** Its home without `where`; the old look and the new one both have these addresses. */
+const placeOf = (id: string, where = '') => (id ? `#/c/${id}${where && `/${where}`}` : '#/')
 
 function showPrefs(): void {
   if (!prefs) {
@@ -172,6 +186,7 @@ function closeChat(): void { chat = { ...chat, open: false }; edge?.blur(); chan
 const toggleChat = () => (chat.open && edge?.isFocused() ? closeChat() : openChat(null))
 
 function setKey(): void {
+  choosingKey = false
   globalShortcut.unregisterAll()
   const { key } = settings.now
   try { keyWorks = key === '' || globalShortcut.register(key, toggleChat) } catch { keyWorks = false }
@@ -183,9 +198,9 @@ type State = ReturnType<typeof state>
 function trayMenu(s: State): Menu {
   const items: MenuItemConstructorOptions[] = [
     { label: s.heading, enabled: false },
-    ...s.creatures.slice(0, 12).map((c) => ({ label: `${c.name}: ${c.line}`, click: () => showMain(placeOf(c.id, 'now')) })),
+    ...s.creatures.slice(0, 12).map((c) => ({ label: `${c.name}: ${c.line}`, click: () => showMain(placeOf(c.id)) })),
     ...(s.creatures.length > 12 ? [{ label: `${s.creatures.length - 12} more`, click: () => showMain('#/all') }] : []),
-    ...(s.waiting.length ? [{ type: 'separator' as const }, ...s.waiting.slice(0, 5).map((w) => ({ label: `${w.name} needs you: ${w.text.length > 60 ? `${w.text.slice(0, 59)}…` : w.text}`, click: () => look(w.key) }))] : []),
+    ...(s.waiting.length ? [{ type: 'separator' as const }, ...s.waiting.slice(0, 5).map((w) => ({ label: `${w.name} ${w.key.startsWith('ask ') ? 'asks' : 'needs you'}: ${w.text.length > 60 ? `${w.text.slice(0, 59)}…` : w.text}`, click: () => look(w.key) }))] : []),
     { type: 'separator' },
     ...(s.creatures.length ? [
       { label: s.paused ? 'Go on, all' : 'Pause all', click: () => void pauseOrGo().catch((err: Error) => tell('That did not work for everybody', err.message, null)) },
@@ -213,32 +228,63 @@ function drawTray(s: State): void {
 const pauseOrGo = () => (house.paused ? house.resumeAll() : house.pauseAll())
 /** Shows what waits, and puts it away where that is allowed. */
 function look(key: string): void {
-  const w = waiting(creaturesOf(house.look), settings.now.away).find((x) => x.key === key)
+  const w = waiting(creaturesOf(house.look), settings.now.away, asks()).find((x) => x.key === key)
   if (!w) return
   if (w.canPutAway) settings.set({ away: [...settings.now.away, w.key] })
-  showMain(placeOf(w.id, 'now'))
+  showMain(placeOf(w.id))
   changed()
 }
 
 // ---------------------------------------------------------------- telling
 const shown = new Set<Notification>() // kept, or a press on one that was cleaned up does nothing
-function tell(title: string, body: string, press: (() => void) | null): void {
+function tell(title: string, body: string, press: (() => void) | null, stays = false): void {
   if (!Notification.isSupported()) return
-  const n = new Notification({ title, body: body.length > 240 ? `${body.slice(0, 239)}…` : body, icon: join(ROOT, 'assets', 'icon.png') })
+  const n = new Notification({ title, body: body.length > 240 ? `${body.slice(0, 239)}…` : body, icon: join(ROOT, 'assets', 'icon.png'), ...(stays ? { timeoutType: 'never' as const } : {}) })
   shown.add(n)
   n.on('click', () => { shown.delete(n); (press ?? showMain)() })
   n.on('close', () => shown.delete(n))
   n.show()
 }
+const TELLS = { wrote: 'tellWrote', needs: 'tellNeeds', asks: 'tellAsks', done: 'tellDone', drew: 'tellDrew' } as const
 function news(n: Notice): void {
-  const s = settings.now
-  if (n.kind === 'wrote' ? !s.tellWrote : !s.tellNeeds) return
+  if (!settings.now[TELLS[n.kind]]) return
   // what is on the screen in front of the person need not be told
   if (main?.isFocused() || (n.kind === 'wrote' && chat.open && chat.id === n.id && edge?.isFocused())) return
-  tell(n.title, n.body, n.kind === 'wrote' ? () => openChat(n.id) : () => showMain(placeOf(n.id, 'now')))
+  tell(n.title, n.body, n.kind === 'wrote' ? () => openChat(n.id) : () => showMain(n.job !== undefined ? `#/jobs/${n.job}` : placeOf(n.id, n.kind === 'drew' ? 'canvas' : '')), n.kind === 'asks')
+}
+
+// ---------------------------------------------------------------- newer versions
+const DAY = 86_400_000
+let looking: Promise<Update> | null = null
+function lookNow(): Promise<Update> {
+  return (looking ??= (async () => {
+    update = { ...update, state: 'looking' }
+    changed()
+    update = await lookForUpdate({ fetch: (url, init) => internet.fetch(url, init), version: app.getVersion(), platform: process.platform, now: Date.now() })
+    changed()
+    return update
+  })().finally(() => { looking = null }))
+}
+/** Once a day (once an hour while GitHub can't be reached), only when that was chosen; a version is told about once. */
+async function lookByItself(): Promise<void> {
+  if (!settings.now.lookForUpdates || (update.at !== null && update.state !== 'failed' && Date.now() - update.at < DAY)) return
+  const u = await lookNow(), { toldVersion } = settings.now
+  if (u.state !== 'newer' || (toldVersion !== null && compare(u.version!, toldVersion) <= 0)) return
+  settings.set({ toldVersion: u.version })
+  tell(`Wren ${u.version} is there`, 'Press to see it and to download it.', () => toBrowser(u.url!))
 }
 
 // ---------------------------------------------------------------- what the app's own pages may ask for
+function choose(arg: unknown): void {
+  const p: Partial<Prefs> = checkPrefs(arg)
+  if ('startWithComputer' in p) startWithComputer(p.startWithComputer!)
+  settings.set(p)
+  if ('theme' in p) nativeTheme.themeSource = p.theme!
+  if ('key' in p) setKey()
+  if (p.lookForUpdates) void lookByItself()
+  changed()
+}
+const choosing = (on: unknown): void => { if (on === true) { choosingKey = true; globalShortcut.unregisterAll() } else setKey() }
 const text = (v: unknown): string => { if (typeof v !== 'string') throw new Error('that is not a text'); return v }
 const known = (v: unknown): string => { const c = creaturesOf(house.look).find((x) => x.id === v); if (!c) throw new Error('no such creature'); return c.id }
 const obs = (): Observatory => { if (!house.observatory) throw new Error('no observatory yet'); return house.observatory }
@@ -254,7 +300,7 @@ const CALLS: Record<string, (arg: unknown) => unknown> = {
     showMain()
   },
   retry: async () => { await house.refresh() },
-  open: (arg) => showMain(arg === undefined ? '' : placeOf(known(arg), 'now')),
+  open: (arg) => showMain(arg === undefined ? '' : placeOf(known(arg))),
   look: (arg) => look(text(arg)),
   prefs: () => showPrefs(),
   pauseOrGo: async () => { await pauseOrGo() },
@@ -274,28 +320,36 @@ const CALLS: Record<string, (arg: unknown) => unknown> = {
     if (!words || words.length > MAX_TEXT) throw new Error(`a message has 1 to ${MAX_TEXT} characters`)
     await obs().write(known(id), words)
   },
-  set(arg) {
-    const p: Partial<Prefs> = checkPrefs(arg)
-    if ('startWithComputer' in p) startWithComputer(p.startWithComputer!)
-    settings.set(p)
-    if ('theme' in p) nativeTheme.themeSource = p.theme!
-    if ('key' in p) setKey()
-    changed()
-  },
-  /** While a new key is being pressed, the old one must not open the chat. */
-  choosing: (arg) => { if (arg === true) globalShortcut.unregisterAll(); else setKey() },
+  set: choose,
+  choosing,
+  lookForUpdate: async () => { await lookNow() },
+  getUpdate: () => { if (update.url) toBrowser(update.url) },
   tall: (arg) => { if (panel && typeof arg === 'number' && arg > 80 && arg < 2000) { const [w, h] = panel.getSize() as [number, number]; const tall = Math.min(Math.ceil(arg), 640); if (h !== tall) panel.setSize(w, tall) } },
 }
-function answer(e: IpcMainInvokeEvent, name: unknown, arg: unknown): unknown {
-  const frame = e.senderFrame
-  if (!frame || frame.parent || !frame.url.startsWith(UI)) throw new Error('refused')
-  if (typeof name !== 'string' || !Object.hasOwn(CALLS, name)) throw new Error('no such call')
-  return CALLS[name]!(arg)
+/** The observatory's page comes over the network. It may see and change these choices, and that is all. */
+const PAGE_CALLS: Record<string, (arg: unknown) => unknown> = {
+  read: () => choices(),
+  set: (arg) => { choose(arg); return choices() },
+  choosingKey: (arg) => choosing(arg),
+  lookForUpdate: () => lookNow(),
+}
+const fromOwnPage = (e: IpcMainInvokeEvent): boolean => { const f = e.senderFrame; return !!f && !f.parent && f.url.startsWith(UI) }
+/** Only the page itself, in the main window: no frame in it, and nothing else the observatory serves, such as a creature's file. */
+function fromPage(e: IpcMainInvokeEvent): boolean {
+  const f = e.senderFrame
+  return !!f && !f.parent && e.sender === main?.webContents && f.origin === settings.now.origin && /^\/(?:new\/)?(?:index\.html)?$/.test(new URL(f.url).pathname)
+}
+function answer(calls: Record<string, (arg: unknown) => unknown>, allowed: boolean, name: unknown, arg: unknown): unknown {
+  if (!allowed) throw new Error('refused')
+  if (typeof name !== 'string' || !Object.hasOwn(calls, name)) throw new Error('no such call')
+  return calls[name]!(arg)
 }
 // a refusal in plain words: Electron puts its own in front of an error that is thrown
-ipcMain.handle('desk', async (e, name, arg) => {
-  try { return { ok: true, value: await answer(e, name, arg) } } catch (err) { return { ok: false, error: err instanceof Error ? err.message : String(err) } }
-})
+const plainly = (calls: Record<string, (arg: unknown) => unknown>, allowed: (e: IpcMainInvokeEvent) => boolean) => async (e: IpcMainInvokeEvent, name: unknown, arg: unknown) => {
+  try { return { ok: true, value: await answer(calls, allowed(e), name, arg) } } catch (err) { return { ok: false, error: err instanceof Error ? err.message : String(err) } }
+}
+ipcMain.handle('desk', plainly(CALLS, fromOwnPage))
+ipcMain.handle('wren-app', plainly(PAGE_CALLS, fromPage))
 
 const fetcher = (url: string, init?: RequestInit) => net.fetch(url, init)
 
@@ -339,13 +393,15 @@ async function start(): Promise<void> {
   screen.on('display-metrics-changed', placeEdge)
   // a login or a logout on the page is one for the app
   net.cookies.on('changed', (_e, c) => { if (c.name === 'session') void house.refresh() })
+  setInterval(() => void lookByItself(), 3_600_000)
+  setTimeout(() => void lookByItself(), 30_000) // the network may come up after the login
   if (startedByComputer() && settings.now.origin !== null) changed(); else showMain()
 }
 
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   if (process.platform === 'linux' && process.env.XDG_SESSION_TYPE === 'wayland') app.commandLine.appendSwitch('enable-features', 'GlobalShortcutsPortal')
-  // Chromium would fetch a dictionary from Google: nothing here comes from the internet
+  // Chromium would fetch a dictionary from Google: the app asks nobody on the internet by itself
   app.on('session-created', (s) => { s.setSpellCheckerEnabled(false); s.setSpellCheckerLanguages([]) })
   app.on('second-instance', () => { if (house) showMain() })
   app.on('activate', () => { if (house) showMain() })

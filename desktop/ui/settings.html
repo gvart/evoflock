@@ -45,8 +45,11 @@ input[type=checkbox]:checked::before { left: auto; right: 3px; background: var(-
     </section>
     <section aria-labelledby="h-tell">
       <h2 id="h-tell">Tell me when</h2>
+      <label class="set"><span><b>Someone needs my yes</b><span class="small">Or an answer. This one stays until you press it.</span></span><input type="checkbox" data-pref="tellAsks"></label>
+      <label class="set"><span><b>A job is done</b><span class="small">Of those that you gave.</span></span><input type="checkbox" data-pref="tellDone"></label>
       <label class="set"><span><b>Someone writes to me</b><span class="small">With the first words of the message.</span></span><input type="checkbox" data-pref="tellWrote"></label>
-      <label class="set"><span><b>Someone needs me</b><span class="small">It can’t think, or something was not as it should be.</span></span><input type="checkbox" data-pref="tellNeeds"></label>
+      <label class="set"><span><b>Something is wrong</b><span class="small">It can’t think, or something was not as it should be.</span></span><input type="checkbox" data-pref="tellNeeds"></label>
+      <label class="set"><span><b>Something new is drawn</b><span class="small">May be many a day.</span></span><input type="checkbox" data-pref="tellDrew"></label>
     </section>
     <section aria-labelledby="h-keys">
       <h2 id="h-keys">Keys</h2>
@@ -57,7 +60,11 @@ input[type=checkbox]:checked::before { left: auto; right: 3px; background: var(-
       <div class="set" role="radiogroup" aria-labelledby="l-theme"><span><b id="l-theme">Light or dark</b><span class="small">A choice made on the page itself comes first there.</span></span>
         <div class="pick"><label><input type="radio" name="theme" value="system">Like the computer</label><label><input type="radio" name="theme" value="light">Light</label><label><input type="radio" name="theme" value="dark">Dark</label></div></div>
       <form class="set" id="place"><span><b><label for="address">Your observatory</label></b><input class="field" id="address" autocomplete="off" autocapitalize="off" spellcheck="false"></span><button class="btn">Use it</button></form>
-      <div class="set"><span class="small" id="version"></span></div>
+    </section>
+    <section aria-labelledby="h-new">
+      <h2 id="h-new">New versions</h2>
+      <label class="set"><span><b>Look for them by itself</b><span class="small">Once a day, at GitHub. You download and install them.</span></span><input type="checkbox" data-pref="lookForUpdates"></label>
+      <div class="set"><span class="small" id="version" role="status"></span><button class="btn" id="get" hidden>Download it</button><button class="text-btn" id="look">Look now</button></div>
     </section>
   </div>
 </main>

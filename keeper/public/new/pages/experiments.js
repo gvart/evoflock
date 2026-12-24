@@ -6,7 +6,7 @@ import { empty } from '../lib/parts.js'
 import { date, when } from '../lib/time.js'
 import { ask, did, icon, pick, say } from '../lib/ui.js'
 import { html, raw } from '../lib/view.js'
-import { anew, begin, brainOf, brainPick, brains, coming, head, here, labPage, noBrain, note, paced, turned } from './lab-parts.js'
+import { anew, begin, brainOf, brainPick, brains, coming, head, here, labPage, noBrain, note, paced, soon, turned } from './lab-parts.js'
 
 const GROUND = raw('<svg class="ex-gr" aria-hidden="true" viewBox="0 0 800 400" preserveAspectRatio="none"><path d="M0 230C140 170 260 220 400 196S660 160 800 214V400H0z" fill="rgb(36,62,78)"></path><path d="M0 268C180 230 420 226 800 262V400H0z" fill="rgb(45,84,76)"></path><path d="M0 330C220 290 560 290 800 326V400H0z" fill="rgb(53,98,84)"></path></svg>')
 const letter = (i) => html`<b class=${`ex-l ${i ? 'b' : ''}`} aria-hidden="true">${'AB'[i]}</b>`
@@ -107,7 +107,7 @@ export const found = (cx, runs, kind = null) => {
 
 // ---- while it goes on
 /** What waits or is held, in one line. */
-export const held = (r) => (r.held ? note(html`${r.held}${r.heldUntil ? html` <span class="sm">It looks again ${when(r.heldUntil)}.</span>` : ''}`, '', true) : '')
+export const held = (r) => (r.held ? note(html`${r.held}${r.heldUntil ? html` <span class="sm">It looks again ${soon(r.heldUntil)}.</span>` : ''}`, '', true) : '')
 export async function stopIt(cx, r, text) {
   if (!await ask({ title: 'Stop it here?', text, yes: 'Stop it', no: 'Let it go on' })) return
   await did(() => post(`/experiments/${r.id}/stop`), 'It stops as soon as whoever is working is done.')
@@ -177,7 +177,7 @@ function ending(cx, r) {
     html`<p class="sm ex-jb">${r.question}. ${date(r.madeAt)}</p>`,
     html`<div class="tg ex-ac">${better !== null ? html`<a class="btn pri lbg" href=${cx.href('jobs')}>Do it this way for real</a>` : ''}${keep.map((p) => html`<button type="button" class="btn ex-kp" key=${p.name} onclick=${() => wake(p)}>${fresh(p.new, 28)}Keep ${p.name}, the new one</button>`)}<button type="button" class="tx" onclick=${() => { cx.el.scrollTop = 0; cx.set({ watch: true, round: r.rounds[0]?.round ?? null }) }}>Watch it again</button></div>`,
     kept.map((p) => html`<p class="ex-kt" role="status">${icon('check', 18, 2.4)}${p.name} is yours now, and remembers this.${p.creature ? html` <a class="tx" href=${cx.href('home', { c: p.creature })}>See it</a>` : ''}</p>`),
-    keep.length ? html`<p class="sm">The copies can be kept until ${when(r.keepUntil)}. Then they end.</p>` : '',
+    keep.length ? html`<p class="sm">The copies can be kept until ${soon(r.keepUntil)}. Then they end.</p>` : '',
     r.state === 'failed' && r.sides.every((s) => s.paper) ? html`<div><button type="button" class="btn pri" onclick=${() => did(() => post(`/experiments/${r.id}/compare`), 'The two results are compared again.').then(() => anew(cx))}>Compare them again</button></div>` : '',
     html`<div class="ex-tw">${result(0)}${result(1)}</div>`,
     a?.why ? html`<section><h3 class="ex-h">What counted most</h3><p class="ex-wh">${a.why}</p></section>` : '',

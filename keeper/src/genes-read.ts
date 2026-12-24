@@ -5,7 +5,8 @@ import { bodyNow } from './evolution.ts'
 import { bodyFrom, type Body } from './evolve.ts'
 import { brainState, readGenes } from './brain-as.ts'
 import { readAs, type Owner } from './creature-fs.ts'
-import { makeGenome, mindFrom, parseGenes, viewGenes, GIVEN, type Gene, type GenesView, type Genome, type Private, type RawMind } from './genes.ts'
+import { makeGenome, markOf, mindFrom, parseGenes, viewGenes, GIVEN, type Gene, type GenesView, type Genome, type Private, type RawMind } from './genes.ts'
+import { originsOf, readBorn } from './genomes.ts'
 import type { HelperEnv } from './helper.ts'
 import { readLives, type LifeEntry } from './lives.ts'
 import { Refused } from './minds.ts'
@@ -77,8 +78,17 @@ async function privateOf(env: HelperEnv, owner: Owner): Promise<Private> {
 }
 
 export async function getGenes(env: HelperEnv, owner: Owner, w: Which): Promise<GenesView> {
-  const { mind, look } = await readMind(env, owner, w)
-  return viewGenes(mind, await privateOf(env, owner), look)
+  const { mind, look, life } = await readMind(env, owner, w), v = viewGenes(mind, await privateOf(env, owner), look)
+  const born = life?.diedAt === null ? readBorn(env.life!.keeperData) : null, from = originsOf(born?.lifeId === life?.lifeId ? born : null)
+  if (!from) return v
+  const said = (g: Gene) => g === 'voice' || g === 'self'
+  return {
+    ...v, sources: from.sources.map((p) => ({ creature: p.creature, life: p.lifeId, name: p.name })),
+    genes: v.genes.map((g) => ({ ...g, items: g.items.map((i) => {
+      const l = said(g.gene) ? from.ofText(markOf(i.text)) : i.kind !== 'goal' && i.id !== undefined ? from.ofNode(i.id, i.made!) : from.ofText(markOf(i.text))
+      return l.length ? { ...i, from: l } : i
+    }) })),
+  }
 }
 /** The file to give away. */
 export async function giveGenes(env: HelperEnv, owner: Owner, c: Which & { name?: string; with?: Gene[] }): Promise<Genome> {

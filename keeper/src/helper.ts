@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { gitAs, readAs, removeAs, resolveOwner, writeAs, type Owner } from './creature-fs.ts'
 import { applyPatch, checkPatch, effectiveWith, Invalid, plainReason, type Patch, type Settings } from './settings.ts'
-import { birth, checkDeath, checkNewLife, currentLife, DAY_FILE, endCopy, endNow, isOver, OVER, setMode, startBirth, talkRefusal, type LifeEnv, type LifeOps, type NewLife, type Seed } from './lifecycle.ts'
+import { birth, checkDeath, checkNewLife, currentLife, DAY_FILE, endCopy, endNow, isOver, OVER, setMode, startBirth, talkRefusal, toldFamily, type LifeEnv, type LifeOps, type NewLife, type Seed } from './lifecycle.ts'
 import { checkProject, checkRel, homeAs, MAX_FILE, MAX_FOLDERS, WORK, type ProjectInfo, type TreeEntry } from './home-files.ts'
 import { checkGive, deliver, forget, give, Refused, thinksWith, waits, type MindHost, type MindLink, type ThinksWith } from './minds.ts'
 import type { FreeView } from './free-model.ts'
@@ -38,7 +38,7 @@ import type { TrialAnswer } from './trials.ts'
 export { listBackups } from './version-list.ts'
 
 export type Command =
-  | { do: 'pause'; /** when it ends by itself; null or left out: when you say so */ until?: number | null } | { do: 'resume' } | { do: 'wake-now' } | { do: 'message'; text: string } & Parcel
+  | { do: 'pause'; /** when it ends by itself; null or left out: when you say so */ until?: number | null } | { do: 'resume' } | { do: 'wake-now' } | /** its person has just told it who it comes from */ { do: 'family-told' } | { do: 'message'; text: string } & Parcel
   | { do: 'limits'; weeklyShare?: number; fiveHourReserve?: number; weeklyReserve?: number }
   | { do: 'backup'; why?: 'night' | 'grew' } | { do: 'restore'; name: string }
   | { do: 'settings'; set: Patch } | { do: 'settings-get' }
@@ -149,7 +149,7 @@ function parse(cmd: unknown): Command {
       only(['project', 'path'])
       try { checkRel(o.path); return { do: 'home-file', project: checkProject(o.project), path: o.path as string } } catch (err) { throw new Invalid((err as Error).message) }
     case 'pause': only(['until']); return { do: 'pause', until: checkUntil(o.until) }
-    case 'resume': case 'wake-now': case 'settings-get': case 'accounts-get': case 'creature-model-get':
+    case 'resume': case 'wake-now': case 'family-told': case 'settings-get': case 'accounts-get': case 'creature-model-get':
       only([]); return { do: o.do }
     case 'backup':
       only(['why'])
@@ -361,6 +361,7 @@ export async function handle(cmd: unknown, env: HelperEnv): Promise<Result> {
         else put(owner, join(control, 'pause'), '')
         break
       }
+      case 'family-told': if (!env.life) throw new Invalid('lives are not kept here'); toldFamily(env.life.keeperData, env.clock()); break
       case 'wake-now': put(owner, join(control, 'wake-now'), ''); break
       case 'message': {
         // Talk is closed while it lives on its own, and when nobody lives here
@@ -426,6 +427,7 @@ export async function handle(cmd: unknown, env: HelperEnv): Promise<Result> {
       case 'genes-get': return { ok: true, genes: await getGenes(env, owner, c) }
       case 'genes-give': return { ok: true, genome: await giveGenes(env, owner, c) }
       case 'version-save': return { ok: true, version: await save(env, owner, 'hand', c) }
+      case 'body-stay': answer(env.backupDir, c); break
       case 'body-take': case 'body-keep':
         // its body is another one already, whether or not that can be kept as a version
         if (answer(env.backupDir, c)) try { return { ok: true, version: await save(env, owner, 'grew') } } catch (err) { note = `no version was saved: ${plainReason(err)}` }

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Lamp, Shown, Training } from '../src/trials.ts'
 import { demo, type Demo } from './fixtures/demo.ts'
-import { base, enter, lab, looksRight, named, taker, testRun, type Any } from './fixtures/lab-page.ts'
+import { base, enter, estimate, lab, looksRight, named, taker, testRun, type Any } from './fixtures/lab-page.ts'
 
 let house: Demo
 test.beforeAll(async () => { house = await demo() })
@@ -112,4 +112,21 @@ test('thrown away only after a question; and a difference that can be luck is no
   await page.getByRole('dialog').getByRole('button', { name: 'Throw it away' }).click()
   await expect(page.getByText('Gone. Alba is just as it was.')).toBeVisible()
   await expect(page.getByRole('button', { name: /keep/ })).toHaveCount(0)
+})
+
+test('how long it takes is said before, and it can wait for the night', async ({ page }) => {
+  const l = await lab(page, { estimate: estimate({ time: { least: 9.4, most: 41, from: 'before' } }) }), at = Date.now() + 5 * 86_400_000
+  const wrong = await enter(page, house, '#/train')
+  await expect(page.getByText('About 9 to 41 minutes. At most five rounds.')).toBeVisible()
+  l.answer = (_m, path, b) => { if (path || !b.start) return null; l.runs = [train(6, { state: 'planned', when: at, result: null, waits: false, rounds: [], lessons: [] })]; return { ok: true, run: l.runs[0] } }
+  await page.getByRole('button', { name: 'Tonight, while you sleep' }).click()
+  await expect(page.getByRole('heading', { name: /^Alba will practise on \d+ \w+ at \d\d:\d\d$/ })).toBeVisible()
+  expect(l.sent.at(-1)!.body).toMatchObject({ kind: 'train', when: 'tonight', start: true })
+  await looksRight(page, 'train-planned')
+  l.answer = () => null
+  await page.getByRole('button', { name: 'Begin now' }).click()
+  await expect.poll(() => l.sent.at(-1)).toEqual({ method: 'POST', path: '/000000000006/more', body: { start: true } })
+  await page.goto(`${house.base}/new/#/train`)
+  await expect(page.getByText(/Alba will practise on/).last()).toBeVisible()
+  expect(wrong).toEqual([])
 })

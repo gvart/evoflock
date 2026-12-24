@@ -1,0 +1,222 @@
+// The settings of the new look: size, this app, safety, computers and the limits of one creature, over a real house.
+import { expect, test, type Page } from '@playwright/test'
+import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
+import { sideways, small, weak } from './fixtures/look-checks.ts'
+
+let house: Demo
+test.beforeEach(async () => { house = await demo({ size: 3 }) })
+test.afterEach(async () => { await house.close() })
+
+async function signIn(page: Page, password = DEMO_PASSWORD): Promise<void> {
+  await page.getByLabel('Password').fill(password)
+  await page.keyboard.press('Enter')
+}
+async function enter(page: Page, hash: string, o: { width?: number; theme?: string } = {}): Promise<string[]> {
+  const wrong: string[] = []
+  await page.setViewportSize({ width: o.width ?? 1440, height: 900 })
+  await page.addInitScript((t) => { if (!localStorage.getItem('theme')) localStorage.setItem('theme', t) }, o.theme ?? 'dark')
+  await page.goto(`${house.base}/new/${hash}`)
+  await page.getByLabel('Password').waitFor()
+  page.on('pageerror', (e) => wrong.push(String(e)))
+  await signIn(page)
+  await page.locator('#page h1').waitFor()
+  return wrong
+}
+const press = (page: Page, name: string | RegExp) => page.locator('#page').getByRole('button', { name }).click()
+const read = (page: Page, path: string) => page.evaluate(async (p) => (await fetch(`/api${p}`)).json(), path)
+const choose = async (page: Page, list: string | RegExp, option: string) => { await page.getByRole('combobox', { name: list }).click(); await page.getByRole('option', { name: option, exact: true }).click() }
+
+test('the size is kept by the house: another device has it too, and a refusal takes it back', async ({ page, browser }) => {
+  const wrong = await enter(page, '#/size')
+  const one = page.getByRole('button', { name: /^Just one/ }), menu = page.getByRole('navigation', { name: 'Main' })
+  await expect(page.getByRole('button', { name: /^A small team/ })).toHaveAttribute('aria-pressed', 'true')
+  await one.click()
+  await expect(one).toHaveAttribute('aria-pressed', 'true')
+  await expect(menu.getByRole('link', { name: 'Team' })).toHaveCount(0)
+  await expect.poll(async () => (await read(page, '/setup')).size).toBe('one')
+  const other = await browser.newPage()
+  await other.goto(`${house.base}/new/#/size`)
+  await signIn(other)
+  await expect(other.getByRole('button', { name: /^Just one/ })).toHaveAttribute('aria-pressed', 'true')
+  await other.close()
+  await page.route('**/api/setup', (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 500, contentType: 'application/json', body: '{"ok":false,"error":"the disk is full"}' }) : r.continue()))
+  await page.getByRole('button', { name: /^The whole lab/ }).click()
+  await expect(page.getByRole('alert')).toHaveText('the disk is full')
+  await expect(one).toHaveAttribute('aria-pressed', 'true')
+  expect(wrong).toEqual([])
+})
+
+test('light or dark, and a new password that is the only one from then on', async ({ page }) => {
+  const wrong = await enter(page, '#/app')
+  await choose(page, 'Light or dark: Dark', 'Light')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await press(page, 'Change it')
+  await page.getByLabel('New password').fill('short')
+  await press(page, 'Change it')
+  await expect(page.getByRole('alert')).toHaveText('At least 8 characters.')
+  await page.getByLabel('New password').fill('a much longer one')
+  await page.getByLabel('The same again').fill('a much longer on')
+  await press(page, 'Change it')
+  await expect(page.getByRole('alert')).toHaveText('This is not the same as above.')
+  await page.getByLabel('The same again').fill('a much longer one')
+  await press(page, 'Change it')
+  await expect(page.getByRole('status').filter({ hasText: 'The password is changed.' })).toBeVisible()
+  await page.context().clearCookies()
+  await page.reload()
+  await signIn(page)
+  await expect(page.getByRole('alert')).not.toBeEmpty()
+  await signIn(page, 'a much longer one')
+  await expect(page.getByRole('heading', { level: 1, name: 'This app' })).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  expect(wrong).toEqual([])
+})
+
+test('safety: one press pauses everyone, another lets them go on, and the lab’s money is set', async ({ page }) => {
+  const wrong = await enter(page, '#/safety')
+  await expect(page.getByText('Alba remembers 5 things')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Read them: Moss' })).toHaveAttribute('href', '#/c/2/memories')
+  await press(page, 'Pause everyone')
+  await expect(page.getByRole('heading', { name: 'Everyone is paused' })).toBeVisible()
+  expect((await read(page, '/creatures')).creatures.map((c: { paused: boolean }) => c.paused)).toEqual([true, true, true])
+  await press(page, 'Let them go on')
+  await expect(page.getByRole('heading', { name: 'All is running' })).toBeVisible()
+  expect((await read(page, '/creatures')).creatures.map((c: { paused: boolean }) => c.paused)).toEqual([false, false, false])
+  await choose(page, /The lab’s jar/, '$20 a day')
+  await expect(page.getByText('The lab’s jar: at most $20 a day')).toBeVisible()
+  expect((await read(page, '/costs')).lab.limit).toBe(20)
+  expect(wrong).toEqual([])
+})
+
+test('computers: how each stands, one taken out after a question, and a code to add another', async ({ page }) => {
+  const now = Date.now(), hosts = [{ id: 'h1', name: 'attic', url: 'http://attic.local:8081', status: 'online', lastSeen: now }, { id: 'h2', name: 'garden', url: 'http://garden.local:8081', status: 'unreachable', lastSeen: now - 3 * 3_600_000 }]
+  await page.route('**/api/hosts', (r) => r.fulfill({ json: { hosts } }))
+  await page.route('**/api/hosts/h2', (r) => { hosts.pop(); return r.fulfill({ json: { ok: true } }) })
+  await page.route('**/api/hosts/pair', (r) => r.fulfill({ json: { code: 'FERN-4418', expiresAt: Date.now() + 9.5 * 60_000, command: 'sudo bash install.sh --pair FERN-4418 --observatory http://here:8080' } }))
+  const wrong = await enter(page, '#/computers')
+  await expect(page.getByText('Three computers, one can’t be reached.')).toBeVisible()
+  await expect(page.locator('article').filter({ hasText: 'garden' })).toContainText('3 h ago')
+  await press(page, 'Take garden out of the house')
+  await expect(page.getByRole('dialog')).toContainText('Nobody lives there now.')
+  await page.getByRole('button', { name: 'Take it out', exact: true }).click()
+  await expect(page.getByText('Two computers, both on.')).toBeVisible()
+  await press(page, 'Get a code for it')
+  await expect(page.getByText('sudo bash install.sh --pair FERN-4418')).toBeVisible()
+  await expect(page.getByText('Works once, for 10 more minutes.')).toBeVisible()
+  hosts.push({ id: 'h3', name: 'kitchen', url: 'http://kitchen.local:8081', status: 'online', lastSeen: Date.now() })
+  await expect(page.getByRole('heading', { name: 'kitchen is here' })).toBeVisible({ timeout: 8000 })
+  expect(wrong).toEqual([])
+})
+
+test('the limits: its part of the plan, and how long it is awake at a time without touching what its hours are for', async ({ page }) => {
+  const wrong = await enter(page, '#/c/1/limits')
+  await expect(page.getByRole('heading', { level: 1, name: 'Alba’s day' })).toBeVisible()
+  const before = (await read(page, '/c/1/settings')).settings
+  await choose(page, /Its part of the plan, 5 hours/, 'up to 50%')
+  await expect.poll(async () => (await read(page, '/c/1/settings')).settings.quota.fiveHour).toBe(0.5)
+  await choose(page, /Awake at a time/, '2 h')
+  await expect(page.getByRole('combobox', { name: 'Awake at a time: 2 h' })).toBeVisible()
+  const after = (await read(page, '/c/1/settings')).settings, kinds = (s: { schedule: { start: string; end: string; kind: string }[] }) => s.schedule.map(({ start, end, kind }) => ({ start, end, kind }))
+  expect(kinds(after)).toEqual(kinds(before))
+  for (const p of after.schedule) if (p.kind !== 'sleep') expect(after.profiles.find((x: { id: string }) => x.id === p.profile).maxSessionMinutes).toBe(120); else expect(p.profile).toBe('asleep')
+  // a second change leaves nothing of the first behind
+  await choose(page, /Awake at a time/, '20 min')
+  await expect(page.getByRole('combobox', { name: 'Awake at a time: 20 min' })).toBeVisible()
+  const names = (await read(page, '/c/1/settings')).settings.profiles.filter((p: { builtin: boolean }) => !p.builtin).map((p: { name: string }) => p.name)
+  expect(names.filter((n: string) => /^Awake/.test(n))).toEqual(['Awake up to 20 min'])
+  await choose(page, /Awake at a time/, 'as long as it likes')
+  await expect(page.getByRole('combobox', { name: 'Awake at a time: as long as it likes' })).toBeVisible()
+  expect(wrong).toEqual([])
+})
+
+for (const [width, theme] of [[1440, 'dark'], [1000, 'light'], [390, 'dark'], [360, 'light']] as const) test(`${width} px, ${theme}: nothing sideways, everything can be read and pressed`, async ({ page }) => {
+  const wrong = await enter(page, '#/app', { width, theme })
+  if (width < 960) for (const name of ['Models', 'Connections', 'Computers', 'Size', 'Safety']) await expect(page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name })).toBeVisible()
+  for (const at of ['app', 'size', 'safety', 'computers', 'c/1/limits']) {
+    await page.goto(`${house.base}/new/#/${at}`); await page.reload()
+    await page.locator('#page h1').waitFor(); await page.waitForTimeout(500)
+    expect(await sideways(page), at).toBe(false)
+    expect(await weak(page), at).toEqual([])
+    // the twelve hours beside each other are as wide as a phone lets them be; they are painted over, and high enough
+    if (width < 960) expect((await small(page)).filter((t) => !/^\d+$/.test(String(t).trim())), at).toEqual([])
+  }
+  expect(wrong).toEqual([])
+})
+
+/** What the desktop app gives its page (desktop/README.md, "For the observatory's page"), made up. */
+const desktopApp = () => {
+  const w = window as unknown as Record<string, unknown>, asked: unknown[] = w.asked = []
+  let state: any = { prefs: { startWithComputer: false, onClose: 'live', onNap: 'wait', edge: false, tellAsks: true, tellDone: true, tellWrote: true, tellNeeds: true, tellDrew: false, key: 'Alt+Space', theme: 'dark', lookForUpdates: false }, canStart: true, keyWorks: true, here: true, version: '0.1.0', platform: 'linux', update: { state: 'never', version: null, url: null, at: null } }
+  let hear: ((s: unknown) => void) | null = null
+  const give = (o: object) => { state = { ...state, ...o }; return state }
+  w.give = (o: object) => hear?.(give(o))
+  w.listens = () => hear !== null
+  w.wrenApp = {
+    read: async () => state,
+    set: async (o: { onClose?: string; key?: string }) => { asked.push(o); if (o.onClose === 'sleep') throw new Error('They can’t be paused now.'); return give({ prefs: { ...state.prefs, ...o } }) },
+    choosingKey: async (on: boolean) => { asked.push(on) },
+    lookForUpdate: async () => { hear?.(give({ update: { state: 'newer', version: '0.2.0', url: 'https://github.com/gvart/wren/releases/tag/v0.2.0', at: Date.now() } })) },
+    onChange: (fn: (s: unknown) => void) => { hear = fn; return () => { hear = null } },
+  }
+}
+const asked = (page: Page) => page.evaluate(() => (window as unknown as { asked: unknown[] }).asked)
+
+test('in a browser nothing of the desktop app is shown', async ({ page }) => {
+  await enter(page, '#/app')
+  await expect(page.getByRole('heading', { name: 'Look', exact: true })).toBeVisible()
+  for (const name of ['On this computer', 'Tell me when', 'New versions']) await expect(page.getByRole('heading', { name })).toHaveCount(0)
+})
+
+test('in the desktop app: what it does on this computer, what it tells, its key and new versions', async ({ page }) => {
+  await page.addInitScript(desktopApp)
+  const wrong = await enter(page, '#/app')
+  const drawn = page.getByRole('switch', { name: 'Something new is drawn' })
+  await expect(drawn).toHaveAttribute('aria-checked', 'false')
+  await drawn.click()
+  await expect(drawn).toHaveAttribute('aria-checked', 'true')
+  // refused: it says why and shows what still counts
+  await choose(page, /When you close the window/, 'All pause')
+  await expect(page.getByRole('alert')).toHaveText('They can’t be paused now.')
+  await expect(page.getByRole('combobox', { name: 'When you close the window: They live on' })).toBeVisible()
+  // the look goes to the app's other windows too
+  await choose(page, 'Light or dark: Dark', 'Light')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  expect(await asked(page)).toEqual([{ tellDrew: true }, { onClose: 'sleep' }, { theme: 'light' }])
+  // a key: Shift alone is not enough, Escape keeps the old one, and the app lets go of it meanwhile
+  const key = page.getByRole('button', { name: /^Key for writing to someone/ })
+  await expect(key).toHaveText('Alt + Space')
+  await key.click()
+  await page.keyboard.press('Shift+KeyK')
+  await expect(page.getByText('Hold Ctrl, Alt or the like with it.')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(key).toHaveText('Alt + Space')
+  await key.click()
+  await page.keyboard.press('Control+Shift+KeyK')
+  await expect(key).toHaveText('Ctrl + Shift + K')
+  await key.click()
+  await page.getByRole('switch', { name: 'A job is done' }).focus()
+  await expect(key).toHaveText('Ctrl + Shift + K')
+  expect((await asked(page) as unknown[]).slice(3)).toEqual([true, false, true, { key: 'Control+Shift+K' }, true, false])
+  // changed somewhere else
+  await page.evaluate(() => (window as unknown as { give(o: object): void }).give({ keyWorks: false, canStart: false, here: false }))
+  await expect(page.getByText('Another program or the system has this key.')).toBeVisible()
+  await expect(page.getByRole('switch', { name: 'Start with the computer' })).toBeDisabled()
+  await expect(page.getByRole('combobox', { name: /When the computer would sleep/ })).toHaveCount(0)
+  await press(page, 'Look now')
+  await expect(page.getByText('Version 0.2.0 is there.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Download it' })).toHaveAttribute('href', 'https://github.com/gvart/wren/releases/tag/v0.2.0')
+  await page.goto(`${house.base}/new/#/size`)
+  await expect(page.getByRole('heading', { level: 1, name: 'How much do you want to see?' })).toBeVisible()
+  await expect.poll(() => page.evaluate(() => (window as unknown as { listens(): boolean }).listens())).toBe(false)
+  expect(wrong).toEqual([])
+})
+
+for (const [width, theme] of [[1440, 'light'], [390, 'dark']] as const) test(`the desktop app's part at ${width} px, ${theme}: nothing sideways, everything can be read and pressed`, async ({ page }) => {
+  await page.addInitScript(desktopApp)
+  await enter(page, '#/app', { width, theme })
+  await expect(page.getByRole('heading', { name: 'Tell me when' })).toBeVisible()
+  await page.waitForTimeout(500)
+  expect(await sideways(page)).toBe(false)
+  expect(await weak(page)).toEqual([])
+  if (width < 960) expect(await small(page)).toEqual([])
+  if (process.env.SHOTS) await page.locator('#page').screenshot({ path: `${process.env.SHOTS}/desk-${width}.png` })
+})

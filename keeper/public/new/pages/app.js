@@ -1,1 +1,38 @@
-export { default } from './soon.js'
+// This app: how it looks here, its keys, the password. On a phone it is also the list of all settings.
+import { post } from '../lib/api.js'
+import { house } from '../lib/house.js'
+import { SIZES, setTheme, size, theme } from '../lib/look.js'
+import { did, isPhone, keys, pick } from '../lib/ui.js'
+import { html } from '../lib/view.js'
+import { beginDesktop, desktopFirst, desktopKey, desktopVersions, endDesktop, themeToo } from './app-desktop.js'
+import { frame, settingsList } from './app-frame.js'
+import { field, sentence } from './connections-forms.js'
+
+const fresh = () => ({ one: '', two: '', wrong: null, busy: false })
+async function change(cx) {
+  const s = cx.state
+  if (s.busy) return
+  const wrong = s.one.length < 8 ? { one: 'At least 8 characters.' } : s.one.length > 200 ? { one: 'At most 200 characters.' } : s.one !== s.two ? { two: 'This is not the same as above.' } : null
+  cx.set({ wrong, busy: !wrong })
+  if (wrong) return cx.el.querySelector('[aria-invalid]')?.focus()
+  const r = await did(() => post('/setup', { step: 'password', data: { password: s.one } }), 'The password is changed.')
+  if (r) { if (house.setup) house.setup.passwordChanged = true; cx.set({ ...fresh(), open: false }) } else cx.set({ busy: false })
+}
+const password = (cx) => { const s = cx.state; return html`<section><h2 class="h2">Password</h2>${s.open
+  ? html`<form class="app" novalidate onsubmit=${(e) => { e.preventDefault(); void change(cx) }}><input type="text" class="vh" autocomplete="username" value="owner" tabindex="-1" aria-hidden="true" readonly>${field({ id: 'pw1', label: 'New password', type: 'password', value: s.one, wrong: sentence(s.wrong?.one), max: 200, oninput: (v) => cx.set({ one: v, wrong: null }) })}${field({ id: 'pw2', label: 'The same again', type: 'password', value: s.two, wrong: sentence(s.wrong?.two), max: 200, oninput: (v) => cx.set({ two: v, wrong: null }) })}<div class="tg"><button type="submit" class="btn pri" ?disabled=${s.busy}>Change it</button><button type="button" class="btn" onclick=${() => cx.set({ ...fresh(), open: false })}>Keep the old one</button></div></form>`
+  : html`<div class="asr"><span><b>The password of this app</b><span class="sm">${house.setup?.passwordChanged === false ? 'It is still the one from the setup.' : 'Whoever knows it can see and change everything here.'}</span></span><button type="button" class="tx" onclick=${() => { cx.set({ ...fresh(), open: true }); cx.el.querySelector('#pw1')?.focus() }}>Change it</button></div>`}</section>` }
+
+export default {
+  css: true,
+  async load(cx) { if (cx.state.open === undefined) Object.assign(cx.state, fresh(), { open: false }); await beginDesktop(cx) },
+  leave: endDesktop,
+  view(cx) {
+    const s = SIZES.find((x) => x.id === size()), phone = isPhone()
+    return frame(cx, { title: phone ? 'Settings' : 'This app', line: phone ? '' : 'How it looks and behaves here.', body: html`${phone ? settingsList(cx, 'app') : ''}<div class="asg">
+${desktopFirst(cx)}<section><h2 class="h2">Look</h2><div class="asr"><span><b>Light or dark</b><span class="sm">Only on this device.</span></span>${pick({ label: 'Light or dark', value: theme(), options: [{ value: 'system', label: 'Like the computer' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }], onchange: (t) => { setTheme(t); themeToo(cx, t) } })}</div>
+<div class="asr"><span><b>Size: ${s.name.toLowerCase()}</b><span class="sm">How much of the app you see, on every device.</span></span><a class="tx" href=${cx.href('size')} aria-label="Change the size">Change</a></div></section>
+${password(cx)}
+${phone && !cx.state.desk ? '' : html`<section class="apk"><h2 class="h2">Keys</h2>${desktopKey(cx)}${phone ? '' : keys.map(([k, what]) => html`<div class="asr"><span>${what}</span><kbd>${k}</kbd></div>`)}</section>`}
+${desktopVersions(cx)}<section><h2 class="h2">More</h2><div class="asr"><span><b>Safety and privacy</b><span class="sm">What they know, who can read it, and how to stop it.</span></span><a class="tx" href=${cx.href('safety')} aria-label="Open Safety and privacy">Open</a></div><div class="asr"><span><b>Guide</b><span class="sm">What everything is, in short.</span></span><a class="tx" href=${cx.href('guide')} aria-label="Open the guide">Open</a></div></section></div>` })
+  },
+}

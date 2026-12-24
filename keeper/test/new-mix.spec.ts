@@ -66,6 +66,28 @@ test('single things can be chosen, all from the keyboard, and what comes out say
   await expect(page.getByRole('heading', { name: 'How does it talk?' })).toBeVisible()
 })
 
+test('two single things ticked quickly both count, also while the first is still being saved', async ({ page }) => {
+  await calm(page)
+  await enter(page, house.base, '#/mix/new/1/2')
+  await page.getByRole('button', { name: 'Skills: both' }).click()
+  await page.getByRole('button', { name: 'Choose single things' }).click()
+  // the first answer is held back until the second thing was ticked too
+  let release = () => {}, held = 0
+  const ticked = new Promise<void>((done) => { release = done })
+  await page.route(/\/mix\/[0-9a-f]+$/, async (route) => {
+    if (route.request().method() === 'PUT' && !held++) await ticked
+    await route.continue()
+  })
+  await page.getByLabel('Record a night').click()
+  await expect.poll(() => held).toBe(1)
+  await page.getByLabel('Repair a script').click()
+  release()
+  await expect.poll(() => answerOf(page, 'skills')).toBe('a')
+  await expect(page.getByLabel('Record a night')).not.toBeChecked()
+  await expect(page.getByLabel('Repair a script')).not.toBeChecked()
+  await expect(page.getByRole('button', { name: 'Skills: Alba' })).toBeVisible()
+})
+
 test('somebody else is chosen, or nobody; one whose life is over can give too', async ({ page }) => {
   const wrong = await enter(page, house.base, '#/mix/2')
   await expect(page.getByRole('heading', { name: 'Someone new, from Moss' })).toBeVisible()
