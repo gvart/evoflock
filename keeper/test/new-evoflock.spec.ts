@@ -96,3 +96,23 @@ for (const [width, theme] of LOOKS) test(`an agent from the site is looked at by
     expect(wrong).toEqual([])
   } finally { await house.close(); await hub.close() }
 })
+
+for (const [width, theme] of LOOKS) test(`two from the mixing table are looked at, brought in and mixed, ${width} wide, ${theme}`, async ({ page }) => {
+  const hub = await evoflock(), house = await demo({ evoflock: { base: hub.base, every: 50 } })
+  try {
+    const wrong = await enter(page, house.base, '#/pair/@ada-l/marlow/@bo/oslo', width, theme), list = () => page.evaluate(() => fetch('/api/genomes').then((r) => r.json()).then((d) => d.genomes.length))
+    await expect(page.getByRole('heading', { level: 1, name: 'Marlow and Oslo are at the door' })).toBeVisible()
+    expect(await list(), 'opening it brings nothing in').toBe(0)
+    await looks(page, 'pair', width)
+    await press(page, 'Bring both in')
+    await expect(page).toHaveURL(/#\/mix\//)
+    for (const name of ['Like Marlow', 'Like Oslo']) await expect(page.locator('#page')).toContainText(name)
+    await expect(page.locator('#page')).toContainText('It has the beliefs of both.')
+    expect(await list()).toBe(2)
+    await page.goto(`${house.base}/#/pair/@ada-l/marlow/@ada-l/marlow`)
+    await expect(page.locator('#page')).toContainText('A mix needs two different agents.')
+    await page.goto(`${house.base}/#/pair/@ada-l/marlow/@ada-l/nobody`)
+    await expect(page.getByRole('heading', { name: 'They can’t be mixed' })).toBeVisible()
+    expect(wrong).toEqual([])
+  } finally { await house.close(); await hub.close() }
+})

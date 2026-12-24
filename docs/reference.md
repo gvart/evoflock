@@ -807,7 +807,8 @@ page. From then on it tells you what needs you and which jobs are done, takes a 
 
 On [evoflock.com](https://evoflock.com) people share agents. Bringing one in from there needs no account: under a genome, "Bring one in", paste the link of its page,
 or open an `evoflock://agents/@maker/agent` link in the desktop app. You see who made it, its licence and its stars, and it comes in when you press "Bring it in".
-From then on it is a file somebody brought, with everything said above about those.
+From then on it is a file somebody brought, with everything said above about those. `evoflock://mix/@maker/agent/@maker/agent` shows two at once, and
+"Bring both in" leads on to mixing them.
 
 An account is for sharing. Under Settings, Evoflock account, press "Sign in" or "Make an account". A browser opens evoflock.com, you sign in there and compare the
 code, and the app goes on by itself. Then "Give it away" on a genome has "Share it on Evoflock": the file goes there as a draft that only you see, and nothing is
