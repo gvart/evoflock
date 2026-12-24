@@ -221,7 +221,7 @@ export function societyRoutes(c: SocietyContext) {
       }
     } catch (err) {
       const e = err as Error
-      const status = e instanceof Bad ? e.status : /no such board/.test(e.message) ? 404 : /exists/.test(e.message) ? 409 : /commons cannot/.test(e.message) ? 409 : 400
+      const status = e instanceof Bad ? e.status : /no such board/.test(e.message) ? 404 : /exists/.test(e.message) ? 409 : /commons cannot|cannot be opened again/.test(e.message) ? 409 : 400
       c.json(res, status, { ok: false, error: e.message })
       return true
     }
