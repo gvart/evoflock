@@ -66,7 +66,7 @@ For whoever changes the code. `bash deploy/get.sh --from .` installs what is in 
 **To another computer, over SSH,** from a Mac or Linux with Node 24 or later:
 
 ```bash
-git clone https://github.com/gvart/wren.git evoflock && cd evoflock
+git clone https://github.com/gvart/evoflock.git && cd evoflock
 (cd engine && npm ci) && (cd keeper && npm ci)
 deploy/push.sh <user>@<host>                             # with --screen's desktop; or: install --observatory, without
 deploy/push.sh <user>@<host> update "what changed, told to the creature as 'you'"

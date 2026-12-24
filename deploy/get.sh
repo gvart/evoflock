@@ -21,7 +21,7 @@
 # It has to run with the bash of a Mac, which is version 3.2.
 set -euo pipefail
 
-REPO=gvart/wren   # GitHub leads on from an old name
+REPO=gvart/evoflock
 SITE=https://evoflock.com
 NAME=evoflock LABEL=com.evoflock.house   # as in desktop/src/here.ts
 
