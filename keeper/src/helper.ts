@@ -15,6 +15,7 @@ import type { Listed } from './prices.ts'
 import { readLives, someoneLives } from './lives.ts'
 import { addAccount, checkAccount, checkName, parseAccounts, removeAccount, views, type Account, type AccountView } from './accounts.ts'
 import type { CentralFor } from './central-accounts.ts'
+import { parcel, type Parcel } from './parcel.ts'
 
 export type Command =
   | { do: 'pause' } | { do: 'resume' } | { do: 'wake-now' } | { do: 'message'; text: string } & Parcel
@@ -25,8 +26,6 @@ export type Command =
   | ({ do: 'creature-new' } & NewLife) | { do: 'creature-mode'; mode: 'alone' | 'with' } | { do: 'creature-end'; confirmName: string } | { do: 'life-check' }
   | { do: 'creature-model'; model: unknown; limit?: unknown } | { do: 'creature-model-get' }
   | { do: 'home-projects'; projects: string[] } | { do: 'home-tree'; project: string } | { do: 'home-file'; project: string; path: string }
-/** What comes with a message from the chat: its number for the creature, its files by their ids, what it is about, what it answers. */
-type Parcel = { n?: number; files?: { id: string; name: string; type: string; size: number }[]; about?: string; answers?: string }
 export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: string; service(action: 'stop' | 'start'): void; isEnabled(): boolean; clock: () => number; owner?: Owner
   /** The life cycle: where lives are kept and what only root can do. Without it, no creature can be woken here. */
   life?: { keeperData: string; livesDir: string; ops: LifeOps; setupData?: string }
@@ -125,14 +124,6 @@ function parse(cmd: unknown): Command {
       return { do: 'accounts-remove', ...checkName(o.service, o.username) }
     default: throw new Invalid('unknown command')
   }
-}
-
-function parcel(o: Record<string, unknown>): Parcel {
-  const isFile = (f: unknown) => { const v = (f ?? {}) as Record<string, unknown>; return typeof v.id === 'string' && /^[a-f0-9]{24}$/.test(v.id) && typeof v.name === 'string' && v.name.length <= 200 && typeof v.type === 'string' && v.type.length <= 60 && typeof v.size === 'number' }
-  if (o.n !== undefined && !Number.isInteger(o.n)) throw new Invalid('n must be a number')
-  if (o.files !== undefined && !(Array.isArray(o.files) && o.files.length <= 20 && o.files.every(isFile))) throw new Invalid('files must be files of the chat')
-  for (const k of ['about', 'answers']) if (o[k] !== undefined && (typeof o[k] !== 'string' || (o[k] as string).length > 300)) throw new Invalid(`${k} must be up to 300 characters`)
-  return Object.fromEntries(['n', 'files', 'about', 'answers'].filter((k) => o[k] !== undefined).map((k) => [k, o[k]]))
 }
 
 export function listBackups(backupDir: string): string[] {
