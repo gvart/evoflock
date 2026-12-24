@@ -27,6 +27,7 @@ import { openJournal } from "./journal.ts";
 import { accountSecrets, removeOwnAccount, saveAccount } from "./accounts.ts";
 import { CONNECTIONS_KEY, connectionsFrom, connectionTools } from "./connections.ts";
 import { ROLE_KEY, rolesFrom, roleTools } from "./roles.ts";
+import { JOBS_KEY, jobsFrom, jobTools } from "./jobs.ts";
 import { PROJECTS_KEY, projectsFrom, projectTools } from "./projects.ts";
 import { PLACE_KEY, placeFrom, placeTools } from "./place.ts";
 
@@ -186,7 +187,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
   const tooEarly = (): string | null => {
     if (brain.state("restTurnedBack") === String(wakeId)) return null;
     const w = brain.wakeById(wakeId);
-    if (!w || w.kind !== "wake" || w.reason === "message" || config.onCall || brain.state(PLACE_KEY)) return null;
+    if (!w || w.kind !== "wake" || w.reason === "message" || w.reason === "job" || config.onCall || brain.state(PLACE_KEY)) return null;
     const { endsAt, why } = wakeEndNow();
     // it was asked to
     if (why === "asked") return null;
@@ -292,10 +293,13 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
   const place = brain.state(PLACE_KEY) ? placeFrom(process.env.PLACE_URL, process.env.PLACE_TOKEN) : null;
   if (place) placeTools(server, place);
   const projects = brain.state(PROJECTS_KEY) ? projectsFrom(process.env.PROJECT_URL, process.env.PROJECT_TOKEN) : null;
-  if (projects) projectTools(server, brain, projects, async (files) => {
+  const sendThem = async (files: string[]): Promise<string[]> => {
     if (files.length && !chat) throw new Error("files cannot be sent just now; hand it in without them");
     return files.length ? (await sendFiles(chat!, config, files)).map((f) => f.id) : [];
-  });
+  };
+  if (projects) projectTools(server, brain, projects, sendThem);
+  const jobs = brain.state(JOBS_KEY) === "1" ? jobsFrom(process.env.JOB_URL, process.env.JOB_TOKEN) : null;
+  if (jobs) jobTools(server, brain, jobs, sendThem);
   if (board) boardTools(server, board, config.homeDir, !!brain.state(OWN_BOARDS_KEY));
   return server;
 }

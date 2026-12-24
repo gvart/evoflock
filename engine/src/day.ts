@@ -37,7 +37,8 @@ export function takeTask(brain: Brain, task: string | undefined, wakeId: number)
 const list = (work: Goal[]) => work.map((g) => `[${g.id}] ${JSON.stringify(g.text.length > 300 ? `${g.text.slice(0, 299)}…` : g.text)}`).join(", ");
 
 /** What this part of the day is for, as a wake in it is told. */
-export function kindLine(kind: Kind, until: number, zone: string, work: Goal[], projects = false): string | null {
+export function kindLine(kind: Kind, until: number, zone: string, work: Goal[], projects = false, jobs = false): string | null {
+  if (jobs) return `${kind === "work" ? "This is your time for work" : kind === "rest" ? "This is your free time" : "This time is yours to fill"}, until ${clockAt(until, zone)}. The jobs your person gave you come first all the same. After that ${kind === "work" ? "go on with other work, or rest" : "it is yours"}.`;
   const end = `until ${clockAt(until, zone)}`;
   if (kind === "work") {
     return work.length
@@ -55,6 +56,9 @@ export const ON_CALL =
 
 /** With the line above, for one that is in a project with others. */
 export const ON_CALL_PROJECT = " A step of a project that you can begin wakes you too, and you go on waking until you have handed it in.";
+
+/** With the first line, for one that has a job. */
+export const ON_CALL_JOB = " So does a job your person gives you, and you go on waking until you have handed it in or asked them something.";
 
 /** Told at its birth, with the task it was given. */
 export const taskLine = (work: Goal[]): string => `Your person has something for you to do, kept in your goals: ${list(work)}. Mark it done when it is.`;

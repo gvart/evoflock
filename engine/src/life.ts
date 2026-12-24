@@ -14,7 +14,7 @@ import { describeBody } from "./hardware.ts";
 import type { FaceState } from "./face/server.ts";
 import { FIVE_HOURS, energyLevel, fiveDelta, mayWake, parseUsage, restInterval, weekDelta } from "./energy.ts";
 import { activeWindow, kindAt, restCap, restMinutes } from "./schedule.ts";
-import { ON_CALL, ON_CALL_PROJECT, kindLine, takeTask, taskLine, workNow } from "./day.ts";
+import { ON_CALL, ON_CALL_JOB, ON_CALL_PROJECT, kindLine, takeTask, taskLine, workNow } from "./day.ts";
 import type { EnergyState, Usage } from "./energy.ts";
 import { birthText } from "./birth.ts";
 import { WAKE_INBOX_FILE } from "./nudge.ts";
@@ -28,10 +28,11 @@ import type { Mind } from "./mind.ts";
 import { Asking, OFTEN_MS, SELDOM_MS } from "./purse.ts";
 import type { Left, Purse } from "./purse.ts";
 import { accountNames } from "./accounts.ts";
-import { calledInRoom, calledToWork, markHeard, pending, readParcel, Rooms } from "./chat.ts";
+import { calledInRoom, calledToJob, calledToWork, markHeard, pending, readParcel, Rooms } from "./chat.ts";
 import type { ChatClient, Extra } from "./chat.ts";
 import { askedLines, connectionLines, CONNECTIONS_KEY, connectionsFrom } from "./connections.ts";
 import { ROLE_KEY, roleLines, type RoleClient } from "./roles.ts";
+import { AT_JOB_KEY, jobLines, JOBS_KEY, keepJobs, type JobClient } from "./jobs.ts";
 import { AT_WORK_KEY, keepProjects, projectLines, PROJECTS_KEY, type ProjectClient } from "./projects.ts";
 import { PLACE_KEY, type Place, type PlaceClient } from "./place.ts";
 import { boardBirth, boardChange, hasBoard, OWN_BOARDS_KEY, type BoardClient, type BoardNews } from "./board.ts";
@@ -108,6 +109,8 @@ export type LifeDeps = {
   chat?: ChatClient | null;
   /** its role, when this host can give one */
   roles?: RoleClient | null;
+  /** what its person gives it to do alone, when this host can have such jobs */
+  jobs?: JobClient | null;
   /** what it works on with others, when this host can have such projects */
   projects?: ProjectClient | null;
   /** the place it lives in with a few others for some days */
@@ -180,6 +183,7 @@ export class Life {
   private boardNews: BoardNews | null | undefined = undefined;
   private connections: string | undefined = undefined;
   private role: string | undefined = undefined;
+  private jobs: string | undefined = undefined;
   private projects: string | undefined = undefined;
   private place: Place | null = null;
   private lastDecision = "";
@@ -370,6 +374,8 @@ export class Life {
     // unread messages wake it early, wherever they came from, unless it lives on its own. After a wake in
     // which the model said nothing they wait their turn, or one that cannot be read would start wake after wake.
     else if ((brain.unread().length > 0 || calledInRoom(brain.db)) && !livesAlone(c.dataDir) && (brain.state("silentWake") !== String(last.id) || now >= this.nextAt(last, c))) reason = "message";
+    // so does a job from its person, whatever this part of its day is for
+    else if (calledToJob(brain.db) && !livesAlone(c.dataDir) && (brain.state("silentWake") !== String(last.id) || now >= this.nextAt(last, c))) reason = "job";
     // a step of a project that it can begin wakes it too, but not in its free time
     else if (kind !== "rest" && calledToWork(brain.db) && !livesAlone(c.dataDir) && (brain.state("silentWake") !== String(last.id) || now >= this.nextAt(last, c))) reason = "project";
     else if (called) reason = `someone in the room said your name (${called})`;
@@ -418,6 +424,9 @@ export class Life {
     const role = await this.d.roles?.mine();
     if (role !== undefined || !this.d.roles) brain.setState(ROLE_KEY, role ? "1" : "");
     this.role = roleLines(role, told);
+    const jobs = await this.d.jobs?.mine();
+    if (jobs !== undefined || !this.d.jobs) keepJobs(brain, jobs ?? null);
+    this.jobs = jobLines(jobs);
     const projects = await this.d.projects?.mine();
     if (projects !== undefined || !this.d.projects) keepProjects(brain, projects ?? null);
     this.projects = projectLines(projects);
@@ -427,9 +436,9 @@ export class Life {
     this.start(reason, last ?? null, energyLevel(es, c), c, ctl, overrode);
   }
 
-  // One that took up a step goes on with it until it is handed in, also on call.
+  // One that took up a step, or has a job, goes on with it until it is handed in, also on call.
   private atWork(): boolean {
-    return this.d.brain.state(AT_WORK_KEY) === "1";
+    return this.d.brain.state(AT_WORK_KEY) === "1" || this.d.brain.state(AT_JOB_KEY) === "1";
   }
 
   private mindDue(last: Wake | null, c: Config): boolean {
@@ -550,9 +559,10 @@ export class Life {
     const work = workNow(brain);
     const kind = kindAt(c.schedule, now, c.timeZone);
     const inProject = !!brain.state(PROJECTS_KEY);
-    const dayText = this.place ? this.place.text : c.onCall ? `${ON_CALL}${inProject ? ON_CALL_PROJECT : ""}` : kind ? (kindLine(kind, activeWindow(c.schedule, now, c.timeZone).endsAt, zone, work, inProject) ?? undefined) : undefined;
+    const hasJob = brain.state(JOBS_KEY) === "1";
+    const dayText = this.place ? this.place.text : c.onCall ? `${ON_CALL}${inProject ? ON_CALL_PROJECT : ""}${hasJob ? ON_CALL_JOB : ""}` : kind ? (kindLine(kind, activeWindow(c.schedule, now, c.timeZone).endsAt, zone, work, inProject, hasJob) ?? undefined) : undefined;
     const nature = systemText(readNature(brain.state(NATURE)));
-    const system = withLock(work.length > 0 || inProject || c.onCall || kind === "work" ? withWork(nature) : nature, c.lock ?? null);
+    const system = withLock(work.length > 0 || inProject || hasJob || c.onCall || kind === "work" ? withWork(nature) : nature, c.lock ?? null);
     const lock = c.lock ? lockLine(c.lock, c.onCall) : undefined;
     let prompt: string;
     let unreadIds: number[] = [];
@@ -662,6 +672,7 @@ export class Life {
       accountsFile: tilde(c.accountsFile),
       connections: this.connections,
       role: this.role,
+      jobs: this.jobs,
       projects: this.projects,
       board: this.boardNews,
       previousWakeAt: brain.lastWakes(2, "wake").find((x) => x.id !== wakeId)?.startedAt ?? null,

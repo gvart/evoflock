@@ -5,12 +5,14 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Brain } from "./brain.ts";
 import type { Clock } from "./clock.ts";
 import type { Journal } from "./journal.ts";
+import { jobNews } from "./jobs.ts";
 import { workNews } from "./projects.ts";
 
 const EVERY_MS = 10_000;
 const AFTER_ERROR_MS = 60_000;
 const NO_CHAT_MS = 10 * 60_000; // an address that knows no chat
 const TIMEOUT_MS = 20_000;
+const CAN = "jobs"; // what this engine knows besides rooms, told with each call
 const FILE_TIMEOUT_MS = 10 * 60_000;
 const MAX_SHOWN = 30; // words of rooms told at once; the rest can be read with room_read
 const MAX_SHOWN_CHARS = 4_000;
@@ -47,7 +49,7 @@ export function chatFrom(url: string | undefined, token: string | undefined): Ch
   return {
     next: async (after, read) => {
       try {
-        return (await (await ask("GET", `/next?after=${after}&read=${read}`)).json()) as Next;
+        return (await (await ask("GET", `/next?after=${after}&read=${read}&can=${CAN}`)).json()) as Next;
       } catch (e) {
         if ((e as { status?: number }).status === 404) return "none";
         throw e;
@@ -120,9 +122,12 @@ const lineOf = (r: Row): string => (r.kind === "note" ? String(r.text) : said(r)
 export function pending(db: DatabaseSync): Heard[] {
   return (db.prepare("SELECT * FROM heard WHERE read_at IS NULL ORDER BY n").all() as Row[]).map((r) => ({ id: r.id as number, n: r.n as number, line: lineOf(r) }));
 }
+const JOB = "job"; // the same for a job its person gave it
 const WORK = "work"; // in `who` of a note: it is about a project, and there is something for it to do
 /** Whether something in a project waits for it that it was not told yet. */
 export const calledToWork = (db: DatabaseSync): boolean => db.prepare("SELECT 1 FROM heard WHERE read_at IS NULL AND kind = 'note' AND who = ? LIMIT 1").get(WORK) !== undefined;
+/** Whether its person has a job for it, or said something about one, that it was not told yet. */
+export const calledToJob = (db: DatabaseSync): boolean => db.prepare("SELECT 1 FROM heard WHERE read_at IS NULL AND kind = 'note' AND who = ? LIMIT 1").get(JOB) !== undefined;
 /** Whether its person said something in a room that it has not read: that wakes it, as a message to it alone does. What
  *  another creature says never does, or two of them could keep each other awake for ever. */
 export const calledInRoom = (db: DatabaseSync): boolean => db.prepare("SELECT 1 FROM heard WHERE read_at IS NULL AND kind = 'person' LIMIT 1").get() !== undefined;
@@ -269,6 +274,11 @@ export function take(brain: Brain, now: number, v: Next, inboxEmpty: boolean): n
         case "work": {
           const news = workNews(e);
           if (news) put(e, "note", news, { who: e.wakes === true ? WORK : undefined });
+          break;
+        }
+        case "job": {
+          const news = jobNews(e);
+          if (news) put(e, "note", news, { who: e.wakes === true ? JOB : undefined });
           break;
         }
         // anything else came later than this engine

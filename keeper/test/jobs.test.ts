@@ -1,0 +1,270 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Chat, No, type Life } from '../src/chat.ts'
+import { bestFit, type Candidate } from '../src/job-fit.ts'
+import { plainSteps } from '../src/job-how.ts'
+import { nextTime, tonight, type Repeat } from '../src/job-times.ts'
+import { Jobs } from '../src/jobs.ts'
+import type { Step } from '../src/steps.ts'
+
+const T0 = Date.UTC(2026, 11, 24, 9), MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR // a Thursday
+function world() {
+  const dir = mkdtempSync(join(tmpdir(), 'jobs-')), now = { t: T0 }
+  const who = new Map<number, { name: string | null; life: number; alone?: boolean; dead?: boolean; copy?: true }>([[1, { name: 'Alba', life: 1 }], [2, { name: 'Moss', life: 1 }], [3, { name: 'Pip', life: 1 }], [5, { name: 'Solo', life: 1, alone: true }], [6, { name: 'Twin', life: 1, copy: true }]])
+  const people = {
+    ids: () => [...who.keys()], name: (id: number) => who.get(id)?.name ?? null,
+    life: (id: number) => { const w = who.get(id); return !w ? undefined : w.dead ? null : { id: w.life, bornAt: T0, alone: w.alone === true, ...(w.copy ? { copy: true as const } : {}) } },
+  }
+  const chat = new Chat(join(dir, 'chat.db'), () => now.t, people)
+  const jobs = new Jobs(join(dir, 'jobs.db'), () => now.t, people, () => chat, () => 'Europe/Berlin')
+  chat.lent = (id, by) => jobs.lends(id, by)
+  const me = (id: number): Life => ({ creature: id, life: who.get(id)!.life })
+  const act = (id: number, what: string, x: object = {}, awake: number | null = null) => jobs.act(me(id), { do: what, ...x }, awake)
+  const heard = new Map<number, number>()
+  const news = (id: number) => { const v = chat.next(me(id), heard.get(id) ?? 0, 0); chat.knows(me(id), 'jobs'); heard.set(id, v.seen); return v.events.filter((e) => e.kind === 'job').map((e) => [e.what, e.job, e.wakes]) }
+  const file = (by: number | null, name: string) => { const id = chat.newFileId(); writeFileSync(chat.fileAt(id), 'x'); return chat.keep(id, by === null ? null : me(by), name, 1).id }
+  return { jobs, chat, now, who, me, act, news, file }
+}
+const no = (fn: () => unknown, m: RegExp, status?: number) => assert.throws(fn, (e) => e instanceof No && m.test(e.message) && (status === undefined || e.status === status), String(m))
+const EVERY: Repeat = { days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], time: '07:30', zone: 'Europe/Berlin' }
+
+test('a job goes to one creature, who takes it, asks, gets the answer and hands in a result', () => {
+  const { jobs, act, news, me } = world()
+  const j = jobs.give({ text: 'Find a present for my sister, under $50', who: 1 })
+  assert.deepEqual([j.state, j.group, j.who, j.run!.fresh], ['given', 'working', { id: 1, name: 'Alba' }, false])
+  assert.deepEqual([news(1), news(2)], [[['job', 1, true]], []])
+  assert.equal(jobs.seenBy(me(2)), null)
+  no(() => act(2, 'take', { job: 1 }), /no such job/, 404)
+  assert.equal(act(1, 'take').working, true)
+  act(1, 'progress', { done: 3, of: 9, text: 'shops' })
+  assert.deepEqual(jobs.get(j.id).run!.progress, { done: 3, of: 9, text: 'shops' })
+  no(() => act(1, 'progress', { done: 3, of: 2 }), /a part/)
+  no(() => act(1, 'ask', { text: 'Which?', options: ['a'] }), /two or more/)
+  assert.equal(act(1, 'ask', { text: 'A lamp or a book?', options: ['Lamp', 'Book'] }).working, false, 'nothing wakes it while it waits')
+  assert.deepEqual(jobs.waiting().map((w) => [w.kind, w.text, w.options, w.creature]), [['question', 'A lamp or a book?', ['Lamp', 'Book'], 1]])
+  assert.deepEqual([jobs.get(j.id).group, jobs.get(j.id).run!.fresh], ['needs', true])
+  assert.equal(jobs.see(j.id).run!.fresh, false)
+  jobs.answer(j.id, { text: 'Lamp' })
+  assert.deepEqual([news(1), jobs.waiting()], [[['answer', 1, true]], []])
+  no(() => jobs.answer(j.id, { text: 'Lamp' }), /asks nothing/, 409)
+  no(() => act(1, 'hand_in', { text: '' }), /what came of it/)
+  act(1, 'hand_in', { title: 'A lamp', about: 'I looked in nine shops', items: [{ title: 'Blue lamp', note: '$38' }], how: ['Looked in nine shops'] })
+  const done = jobs.get(j.id)
+  assert.deepEqual([done.state, done.group, done.run!.fresh], ['ready', 'done', true])
+  assert.deepEqual(done.run!.result, { title: 'A lamp', about: 'I looked in nine shops', text: '', items: [{ title: 'Blue lamp', about: '', note: '$38' }], files: [], how: ['Looked in nine shops'] })
+  assert.equal(jobs.seenBy(me(1)), null)
+  no(() => act(1, 'hand_in', { job: 1, text: 'x' }), /handed it in/, 409)
+  assert.deepEqual(jobs.history(j.id)[0]!.turns.map((t) => [t.by, t.kind]), [['creature', 'question'], ['you', 'answer'], ['creature', 'result']])
+  assert.deepEqual([jobs.good(j.id).state, news(1)], ['good', [['good', 1, false]]])
+})
+
+test('change something: it goes back with all that was said, and undo works until it goes on', () => {
+  const { jobs, act, news, me } = world()
+  const { id } = jobs.give({ text: 'Shorten my talk', who: 2 })
+  no(() => jobs.again(id, { text: 'x' }), /no result yet/)
+  act(2, 'hand_in', { text: 'Short talk' }); news(2)
+  no(() => jobs.again(id, { text: ' ' }), /what should be different/)
+  let v = jobs.again(id, { text: 'Keep the joke' })
+  assert.deepEqual([v.state, v.run!.asked, v.run!.undo, v.run!.result!.text], ['given', 'Keep the joke', true, 'Short talk'])
+  assert.deepEqual(news(2), [['change', 1, true]])
+  v = jobs.undo(id)
+  assert.deepEqual([v.state, v.run!.asked, v.run!.undo, news(2), jobs.seenBy(me(2))], ['ready', null, false, [['wait', 1, false]], null])
+  jobs.again(id, { text: 'Keep the joke' })
+  assert.deepEqual((jobs.seenBy(me(2))!.jobs[0]!.turns as any[]).map((t) => [t.by, t.kind, t.text]), [['you', 'result', 'Shorten my talk\nShort talk'], ['person', 'change', 'Keep the joke']])
+  act(2, 'take')
+  no(() => jobs.undo(id), /nothing to undo/)
+  act(2, 'hand_in', { text: 'With the joke' })
+  assert.equal(jobs.good(id).run!.undo, true)
+  assert.equal(jobs.undo(id).state, 'ready')
+  assert.equal(jobs.get(id).run!.result!.text, 'With the joke')
+})
+
+test('taking a job back tells whoever is at it, and can be undone', () => {
+  const { jobs, act, news } = world()
+  const { id } = jobs.give({ text: 'Sort the photos', who: 3 })
+  act(3, 'take'); news(3)
+  no(() => jobs.remove(id), /take it back first/)
+  assert.deepEqual([jobs.takeBack(id).state, news(3)], ['back', [['taken', 1, false]]])
+  no(() => act(3, 'hand_in', { job: 1, text: 'x' }), /not yours to do now/, 409)
+  assert.deepEqual([jobs.undo(id).state, news(3)], ['given', [['job', 1, true]]])
+  jobs.takeBack(id)
+  jobs.remove(id)
+  no(() => jobs.get(id), /no such job/, 404)
+})
+
+test('later and tonight: nobody hears of it before its time', () => {
+  const { jobs, news, now } = world()
+  const a = jobs.give({ text: 'one', who: 1, when: 'tonight' }), b = jobs.give({ text: 'two', who: 1, when: T0 + HOUR })
+  assert.deepEqual([a.state, a.nextAt, a.run], ['later', Date.UTC(2026, 11, 24, 19), null], '20:00 in Berlin')
+  jobs.settle()
+  assert.deepEqual(news(1), [])
+  assert.equal(jobs.takeBack(b.id).state, 'back')
+  assert.equal(jobs.undo(b.id).state, 'later')
+  now.t = T0 + 2 * HOUR; jobs.settle()
+  assert.deepEqual([news(1), jobs.get(b.id).state], [[['job', 1, true]], 'given'])
+  assert.equal(jobs.change(a.id, { when: 'now' }).state, 'given')
+  now.t = Date.UTC(2026, 11, 24, 21)
+  assert.equal(jobs.give({ text: 'three', who: 2, when: 'tonight' }).state, 'given', 'the evening has begun')
+  no(() => jobs.give({ text: 'x', who: 1, when: 'soon' }), /when must be/)
+})
+
+test('one that repeats: a run each day, what was wanted stays, one that is open is not doubled; pause, stop, go on', () => {
+  const { jobs, act, news, now, me } = world()
+  const j = jobs.give({ text: 'What is new about Kotlin', who: 2, repeat: { days: EVERY.days, time: '07:30' } })
+  const seven = Date.UTC(2026, 11, 25, 6, 30)
+  assert.deepEqual([j.state, j.group, j.series, j.nextAt, j.repeat], ['later', 'repeating', 'on', seven, EVERY])
+  now.t = seven; jobs.settle()
+  assert.deepEqual([news(2), jobs.get(j.id).nextAt], [[['job', 1, true]], seven + DAY])
+  act(2, 'hand_in', { text: 'Monday news' })
+  jobs.again(j.id, { text: 'Only the server side' })
+  act(2, 'hand_in', { text: 'Server news' })
+  now.t = seven + DAY; jobs.settle()
+  assert.equal(jobs.get(j.id).runs, 2)
+  const told = jobs.seenBy(me(2))!.jobs[0]!
+  assert.deepEqual([told.job, told.repeats, told.wanted, told.before, told.turns], [2, true, ['Only the server side'], 'What is new about Kotlin\nServer news', []])
+  now.t = seven + 2 * DAY; jobs.settle()
+  assert.deepEqual([jobs.get(j.id).runs, jobs.get(j.id).nextAt], [2, seven + 3 * DAY], 'the last one is still open')
+  assert.deepEqual([jobs.pause(j.id).series, jobs.get(j.id).nextAt], ['paused', null])
+  act(2, 'hand_in', { text: 'late' })
+  now.t = seven + 9 * DAY + HOUR; jobs.settle()
+  assert.equal(jobs.get(j.id).runs, 2, 'nothing on pause')
+  assert.equal(jobs.goOn(j.id).nextAt, seven + 10 * DAY)
+  // the machine was off for days: made up for once
+  now.t = seven + 14 * DAY; jobs.settle(); jobs.settle()
+  assert.deepEqual([jobs.get(j.id).runs, jobs.get(j.id).nextAt], [3, seven + 15 * DAY])
+  const c = jobs.change(j.id, { repeat: { days: ['sat', 'mon'], time: '18:05' } })
+  assert.deepEqual([c.repeat!.days, c.repeat!.time, c.repeat!.zone], [['mon', 'sat'], '18:05', 'Europe/Berlin'])
+  assert.deepEqual([jobs.stop(j.id).series, jobs.goOn(j.id).series], ['stopped', 'on'])
+  no(() => jobs.remove(j.id), /stop it first/)
+  for (const repeat of [{ days: [], time: '07:30' }, { days: ['someday'], time: '07:30' }, { days: ['mon'], time: '7' }, { days: ['mon'], time: '07:30', zone: 'Mars' }]) no(() => jobs.give({ text: 'x', who: 1, repeat }), /days|time|zone/)
+  no(() => jobs.pause(jobs.give({ text: 'once', who: 1 }).id), /does not repeat/)
+})
+
+test('of one that repeats the newest 60 results are kept, and files of older ones are let go', () => {
+  const { jobs, act, now, chat, file } = world()
+  const j = jobs.give({ text: 'daily', who: 1, repeat: { days: EVERY.days, time: '07:30' } })
+  const first = file(1, 'first.txt')
+  for (let i = 0; i < 62; i++) { now.t = jobs.get(j.id).nextAt!; jobs.settle(); act(1, 'hand_in', { text: `r${i}`, ...(i === 0 ? { files: [first] } : {}) }) }
+  assert.deepEqual([jobs.get(j.id).runs, jobs.history(j.id).at(-1)!.result!.text], [60, 'r2'])
+  file(1, 'other.txt')
+  assert.equal(existsSync(chat.fileAt(first)), false)
+})
+
+test('files of a job and of its result are kept, and only whoever does it can have them', () => {
+  const { jobs, act, me, chat, file, now, news } = world()
+  const photo = file(null, 'lamp.jpg'), j = jobs.give({ text: 'Like this one', who: 1, files: [photo] })
+  assert.equal(chat.file(photo, me(1))!.name, 'lamp.jpg')
+  assert.equal(chat.file(photo, me(2)), null)
+  const foreign = file(2, 'x.txt'), out = file(1, 'list.txt')
+  no(() => act(1, 'hand_in', { files: [foreign] }), /no such file/, 404)
+  act(1, 'hand_in', { files: [out] })
+  assert.deepEqual(jobs.get(j.id).run!.result!.files.map((f) => f.name), ['list.txt'])
+  now.t += 40 * DAY
+  file(null, 'later.txt')
+  assert.ok(existsSync(chat.fileAt(photo)) && existsSync(chat.fileAt(out)), 'they are in no message, and stay')
+  news(1)
+  jobs.remove(j.id)
+  file(null, 'later2.txt')
+  assert.ok(!existsSync(chat.fileAt(photo)) && !existsSync(chat.fileAt(out)))
+})
+
+test('one that cannot do it, one that does nothing for a day, and one that dies: the owner is asked, and can give it to another', () => {
+  const { jobs, act, me, now, who, news } = world()
+  const a = jobs.give({ text: 'Fly to the moon', who: 1 }), b = jobs.give({ text: 'Water the plants', who: 2 })
+  act(1, 'cannot', { text: 'I have no rocket' })
+  assert.deepEqual(jobs.waiting().map((w) => [w.kind, w.job]), [['cannot', a.id]])
+  assert.match(jobs.waiting()[0]!.text, /no rocket/)
+  now.t += DAY + MIN
+  assert.deepEqual(jobs.waiting().map((w) => w.kind), ['cannot', 'still'])
+  assert.equal(jobs.seenBy(me(2))!.working, false, 'no clock wakes it for that any more')
+  who.get(2)!.dead = true
+  jobs.settle()
+  assert.deepEqual([jobs.get(b.id).state, jobs.get(b.id).who.name, jobs.waiting().map((w) => w.kind)], ['gone', 'Moss', ['cannot', 'gone']])
+  news(3)
+  const moved = jobs.change(a.id, { who: 3 })
+  assert.deepEqual([moved.state, moved.who.name, news(3)], ['given', 'Pip', [['job', 1, true]]])
+  assert.deepEqual((jobs.seenBy(me(3))!.jobs[0]!.turns as any[]).map((t) => [t.by, t.kind]), [['another', 'cannot']])
+  jobs.change(b.id, { who: 3 })
+  no(() => act(3, 'take'), /more than one job/)
+  act(3, 'take', { job: 1 }); act(3, 'take', { job: 2 })
+  assert.deepEqual([jobs.get(a.id).state, jobs.get(b.id).state], ['given', 'working'], 'one at a time')
+})
+
+test('a repeating job of one that died waits for somebody else, and does not pile up', () => {
+  const { jobs, who, now } = world()
+  const j = jobs.give({ text: 'daily', who: 2, repeat: { days: EVERY.days, time: '07:30' } })
+  who.get(2)!.dead = true
+  now.t += 5 * DAY; jobs.settle(); now.t += DAY; jobs.settle()
+  assert.deepEqual([jobs.get(j.id).state, jobs.get(j.id).runs, jobs.waiting().length], ['gone', 1, 1])
+  assert.equal(jobs.change(j.id, { who: 1 }).state, 'given')
+})
+
+test('who can be given a job, and names the reader does not know', () => {
+  const { jobs, chat, me, news } = world()
+  no(() => jobs.give({ text: 'x', who: 5 }), /on its own/, 409)
+  no(() => jobs.give({ text: 'x', who: 6 }), /a copy/, 409)
+  no(() => jobs.give({ text: 'x', who: 99 }), /no such creature/, 404)
+  no(() => jobs.give({ text: 'x', who: 'h1:2' }), /another machine/, 409)
+  no(() => jobs.give({ text: '', who: 1 }), /what should be done/)
+  no(() => jobs.give({ text: 'x', who: 1, color: 1 }), /unexpected/)
+  no(() => jobs.give({ text: 'Do it like Moss', who: 1 }), /does not know Moss/, 409)
+  assert.equal(jobs.give({ text: 'Do it like Moss', who: 1, namesOk: true }).state, 'given')
+  chat.next(me(3), 0, 0); chat.knows(me(3), '')
+  no(() => jobs.give({ text: 'x', who: 3 }), /older engine/, 409)
+  assert.deepEqual(jobs.able().map((l) => l.creature), [1, 2])
+  news(3)
+  assert.deepEqual(jobs.able().map((l) => l.creature), [1, 2, 3])
+})
+
+test('when it was worked on: from the wake it began in, and not while it waits for an answer', () => {
+  const { jobs, act, now } = world()
+  const { id } = jobs.give({ text: 'x', who: 1 })
+  now.t += 5 * MIN
+  act(1, 'ask', { text: 'Which?' }, T0 + MIN)
+  now.t += HOUR
+  jobs.answer(id, { text: 'That' })
+  act(1, 'take'); now.t += MIN
+  act(1, 'hand_in', { text: 'y', how: ['a', 'b'] })
+  const w = jobs.worked(id)
+  assert.deepEqual([w.said, w.stretches.map((s) => [s.from - T0, s.to! - T0])], [['a', 'b'], [[MIN, 5 * MIN], [5 * MIN + HOUR, 6 * MIN + HOUR]]])
+})
+
+test('times on the wall clock, also when it is set forward and back', () => {
+  const r = (days: Repeat['days'], time: string): Repeat => ({ days, time, zone: 'Europe/Berlin' })
+  assert.equal(nextTime(r(['thu'], '10:00'), T0), T0 + 7 * DAY, 'at that very moment: the next one')
+  assert.equal(nextTime(r(['thu'], '10:01'), T0), T0 + MIN)
+  // 29 March 2027 is after the change of 28 March
+  const before = Date.UTC(2027, 2, 27, 12)
+  assert.equal(nextTime(r(['sun'], '07:30'), before), Date.UTC(2027, 2, 28, 5, 30))
+  assert.equal(nextTime(r(['sun'], '02:30'), before), Date.UTC(2027, 2, 28, 1, 30), 'skipped there: an hour later')
+  const back = nextTime(r(['sun'], '02:30'), Date.UTC(2027, 9, 30, 12))
+  assert.ok([Date.UTC(2027, 9, 31, 0, 30), Date.UTC(2027, 9, 31, 1, 30)].includes(back))
+  assert.equal(nextTime(r(['sun'], '02:30'), back), Date.UTC(2027, 10, 7, 1, 30), 'shown twice, done once')
+  assert.equal(tonight(T0, 'America/New_York'), Date.UTC(2026, 11, 25, 1))
+})
+
+test('who fits best, and why', () => {
+  const one = (id: number, over: Partial<Candidate> = {}): Candidate => ({ id, name: `c${id}`, paused: false, open: 0, did: [], knows: [], ...over })
+  assert.equal(bestFit('x', []), null)
+  assert.deepEqual(bestFit('Anything', [one(4)])!.why.kind, 'only')
+  const like = bestFit('Find a present for my brother', [one(1, { knows: ['a present is a gift'] }), one(2, { did: ['Find a present for my sister'] })])!
+  assert.deepEqual([like.id, like.why.kind], [2, 'did'])
+  const knows = bestFit('Look for photos of Berlin', [one(1, { knows: ['I like Berlin'] }), one(2, { knows: ['Berlin is far', 'a photo is light'] })])!
+  assert.deepEqual([knows.id, knows.why.kind], [2, 'knows'])
+  assert.match(knows.why.text, /photos, berlin/)
+  assert.deepEqual([bestFit('zebra crossing', [one(1, { open: 1 }), one(2)])!.id, bestFit('zebra crossing', [one(1, { open: 1 }), one(2)])!.why.kind], [2, 'free'])
+  assert.equal(bestFit('Berlin photos', [one(1, { knows: ['Berlin photos'], paused: true }), one(2)])!.id, 2)
+  assert.equal(bestFit('zebra', [one(2), one(1)])!.why.kind, 'any')
+})
+
+test('what the record shows of how it was done, in plain lines', () => {
+  const s = (act: Step['act'], exact: string, over: Partial<Step> = {}): Step => ({ seq: 0, at: 0, act, by: 'engine', exact, result: null, ms: null, ...over })
+  assert.deepEqual(plainSteps([
+    s('used', 'job {"do":"take"}'), s('searched', 'blue lamp'), s('fetched', 'https://www.shop.de/a'), s('fetched', 'https://www.shop.de/a'), s('fetched', 'https://lamp.example/b'), s('ran', 'ls'), s('ran', 'ls'), s('ran', 'nope', { failed: true }),
+    s('wrote', '/home/creature/home/list.txt'), s('opened', 'tcp', { by: 'machine' }), s('used', 'remember {}'), s('used', 'set_goal {}'), s('used', 'connection_use {"connection":"Shop","x":1}'), s('said', 'hi'),
+  ]), ['Searched the web: “blue lamp”', 'Read 2 web pages: shop.de, lamp.example', 'Ran 2 commands on its computer', 'Wrote a file: list.txt', 'Used the connection Shop', 'One thing it tried did not work'])
+  assert.deepEqual(plainSteps([]), [])
+})

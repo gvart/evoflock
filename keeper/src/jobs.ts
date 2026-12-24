@@ -1,0 +1,528 @@
+import { chmodSync, mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { No, PERSON, type Chat, type FileRef, type Life, type People } from './chat.ts'
+import { DAYS, isZone, nextTime, tonight, type Repeat } from './job-times.ts'
+import { isObj, line, only, text } from './projects.ts'
+
+/** Jobs that one creature does alone for the owner (KEEPER_DATA/board/jobs.db): what should be done, who does it, what came
+ *  of it, questions on the way, what should be different, and when it is done again. The web app and the board service each
+ *  hold it open, as they do the chat.
+ *
+ *  A job is what the owner gave. Each time it is done is a run: a job that is done once has one, one that repeats has one
+ *  for each day. All that is said about a run is in its turns, in order. Only the owner gives, changes and ends a job. */
+
+export type RunState = 'given' | 'working' | 'asks' | 'cannot' | 'ready' | 'good' | 'back' | /** whoever did it is not there any more */ 'gone'
+export type JobState = RunState | /** its time has not come */ 'later'
+export type Item = { title: string; about: string; /** short, at the end of the line: a price, a time */ note: string }
+export type Outcome = { title: string; /** one line on how it went about it */ about: string; text: string; items: Item[]; files: FileRef[]; /** how it did it, in its own words */ how: string[] }
+export type TurnView = { at: number; by: 'you' | 'creature'; kind: 'question' | 'answer' | 'result' | 'change' | 'cannot'; text: string; options: string[]; files: FileRef[]; result: Outcome | null }
+export type Who = { id: number; name: string | null }
+export type RunView = {
+  id: number; state: RunState; who: Who; at: number; /** when something last happened */ since: number; takenAt: number | null; endedAt: number | null
+  progress: { done: number | null; of: number | null; text: string } | null; question: { text: string; options: string[] } | null; /** why it cannot be done */ said: string | null
+  result: Outcome | null; /** what the owner wanted to be different, last */ asked: string | null; /** something is new that the owner has not seen */ fresh: boolean; /** nothing came of it for a day */ still: boolean; /** the last thing the owner did can be undone */ undo: boolean
+}
+export type JobView = {
+  id: number; text: string; files: FileRef[]; who: Who; /** why this one, when the owner let the app choose */ fit: string | null; createdAt: number; state: JobState
+  group: 'needs' | 'working' | 'done' | 'repeating'; repeat: Repeat | null; /** of one that repeats */ series: 'on' | 'paused' | 'stopped' | null; nextAt: number | null; runs: number; run: RunView | null
+}
+/** Something the owner has to see to. */
+export type JobWaiting = { id: string; kind: 'question' | 'cannot' | 'gone' | 'still'; job: number; run: number; name: string; creature: number; at: number; text: string; options: string[] }
+/** From when to when a run was worked on, and by whom. */
+export type Stretch = { creature: number; life: number; from: number; to: number | null }
+
+const MAX_TEXT = 4000, MAX_SAID = 2000, MAX_RESULT = 60_000, MAX_ITEMS = 50, MAX_HOW = 12, MAX_OPTIONS = 6, MAX_FILES = 20
+const MAX_OPEN = 200, MAX_OPEN_EACH = 20, MAX_ASKED = 20, LIST = 200
+/** The results of one that repeats are kept for this many times. */
+const KEEP_RUNS = 60
+/** What is told of earlier times to whoever does it again. */
+const MAX_WANTED = 10
+const DAY = 86_400_000
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, files TEXT NOT NULL, who INTEGER NOT NULL, life INTEGER NOT NULL, name TEXT, fit TEXT, repeat TEXT, series TEXT NOT NULL, next_at INTEGER,
+  /* for one done once, later: when */ at INTEGER, created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS jobs_next ON jobs(next_at);
+/* n: its number for the one who does it. was: the state before the last thing the owner did, for undo */
+CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY AUTOINCREMENT, job INTEGER NOT NULL REFERENCES jobs(id), state TEXT NOT NULL, who INTEGER NOT NULL, life INTEGER NOT NULL, name TEXT, n INTEGER NOT NULL, at INTEGER NOT NULL, since INTEGER NOT NULL,
+  taken_at INTEGER, ended_at INTEGER, progress TEXT, seen INTEGER NOT NULL DEFAULT 1, was TEXT);
+CREATE INDEX IF NOT EXISTS runs_job ON runs(job, id);
+CREATE INDEX IF NOT EXISTS runs_who ON runs(who, life, n);
+CREATE TABLE IF NOT EXISTS turns (id INTEGER PRIMARY KEY AUTOINCREMENT, run INTEGER NOT NULL REFERENCES runs(id), at INTEGER NOT NULL, /* 0 the owner */ by INTEGER NOT NULL, life INTEGER NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS turns_run ON turns(run, id);
+CREATE TABLE IF NOT EXISTS works (id INTEGER PRIMARY KEY, run INTEGER NOT NULL REFERENCES runs(id), creature INTEGER NOT NULL, life INTEGER NOT NULL, from_at INTEGER NOT NULL, to_at INTEGER);
+CREATE INDEX IF NOT EXISTS works_run ON works(run);
+/* what is still to be told to somebody, kept with the change it is about */
+CREATE TABLE IF NOT EXISTS owed (id INTEGER PRIMARY KEY, creature INTEGER NOT NULL, life INTEGER NOT NULL, data TEXT NOT NULL);
+`
+type Row = Record<string, unknown>
+type Job = { id: number; text: string; files: string; who: number; life: number; name: string | null; fit: string | null; repeat: string | null; series: 'on' | 'paused' | 'stopped'; next_at: number | null; at: number | null; created_at: number }
+type Run = { id: number; job: number; state: RunState; who: number; life: number; name: string | null; n: number; at: number; since: number; taken_at: number | null; ended_at: number | null; progress: string | null; seen: number; was: string | null }
+type Said = { text?: string; options?: string[]; files?: FileRef[]; result?: Outcome }
+type Turn = { id: number; run: number; at: number; by: number; life: number; kind: TurnView['kind']; data: Said }
+
+/** It is somebody's turn: this time is not over. */
+const OPEN: readonly RunState[] = ['given', 'working', 'asks', 'cannot', 'gone']
+const WITH_IT: readonly RunState[] = ['given', 'working', 'asks']
+const same = (a: Life, b: Life) => a.creature === b.creature && a.life === b.life
+const doer = (r: Run): Life => ({ creature: r.who, life: r.life })
+const short = (s: string, n: number) => { const l = s.replace(/\s+/g, ' ').trim(); return l.length > n ? `${l.slice(0, n - 1)}…` : l }
+const need = (v: unknown, what: string, max: number): string => { const s = text(v, what, max); if (!s) throw new No(`say ${what}`); return s }
+const listOf = (v: unknown, what: string, max: number): unknown[] => {
+  if (v === undefined || v === null) return []
+  if (!Array.isArray(v) || v.length > max) throw new No(`${what} must be a list of up to ${max}`)
+  return v
+}
+
+export class Jobs {
+  readonly db: DatabaseSync
+  private readonly now: () => number
+  private readonly people: People
+  private readonly chat: () => Chat
+  private readonly zone: () => string
+  /** `zone`: where the owner's clock is, for times without a place of their own. */
+  constructor(path: string, now: () => number, people: People, chat: () => Chat, zone: () => string = () => 'UTC') {
+    mkdirSync(dirname(path), { recursive: true })
+    this.now = now
+    this.people = people
+    this.chat = chat
+    this.zone = zone
+    this.db = new DatabaseSync(path)
+    this.db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
+    this.db.exec(SCHEMA)
+    try { chmodSync(path, 0o640) } catch { /* the other service made it */ }
+  }
+  close(): void { this.db.close() }
+  private one<T = Row>(sql: string, ...a: (string | number | null)[]): T | undefined { return this.db.prepare(sql).get(...a) as T | undefined }
+  private all<T = Row>(sql: string, ...a: (string | number | null)[]): T[] { return this.db.prepare(sql).all(...a) as T[] }
+  private run(sql: string, ...a: (string | number | null)[]) { return this.db.prepare(sql).run(...a) }
+  private tx<T>(fn: () => T): T {
+    if (this.db.isTransaction) return fn()
+    this.db.exec('BEGIN IMMEDIATE')
+    let v: T
+    try { v = fn(); this.db.exec('COMMIT') } catch (err) { this.db.exec('ROLLBACK'); throw err }
+    this.flush()
+    return v
+  }
+  /** Hands over what is owed. What fails stays, and is tried again by settle(). */
+  private flush(): void {
+    if (!this.one('SELECT 1 AS y FROM owed')) return
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      for (const o of this.all('SELECT * FROM owed ORDER BY id')) {
+        this.chat().tellJob({ creature: o.creature as number, life: o.life as number }, JSON.parse(o.data as string) as Row)
+        this.run('DELETE FROM owed WHERE id = ?', o.id as number)
+      }
+      this.db.exec('COMMIT')
+    } catch (err) { this.db.exec('ROLLBACK'); console.error('jobs: somebody could not be told yet:', (err as Error).message) }
+  }
+
+  // ---- reading
+  private job(id: unknown): Job {
+    const j = typeof id === 'number' && Number.isInteger(id) ? this.one<Job>('SELECT * FROM jobs WHERE id = ?', id) : undefined
+    if (!j) throw new No('no such job', 404)
+    return j
+  }
+  private last(j: Job): Run | undefined { return this.one<Run>('SELECT * FROM runs WHERE job = ? ORDER BY id DESC LIMIT 1', j.id) }
+  private turns(r: Run): Turn[] { return this.all<Omit<Turn, 'data'> & { data: string }>('SELECT * FROM turns WHERE run = ? ORDER BY id', r.id).map((t) => ({ ...t, data: JSON.parse(t.data) as Said })) }
+  /** The name it has now, or the one it had then. */
+  private who(l: Life, name: string | null): Who { return { id: l.creature, name: this.people.life(l.creature)?.id === l.life ? this.people.name(l.creature) : name } }
+  private still(r: Run): boolean { return (r.state === 'given' || r.state === 'working') && this.now() - r.since > DAY }
+
+  private runView(r: Run, turns = this.turns(r)): RunView {
+    const newest = (kind: Turn['kind']) => turns.findLast((t) => t.kind === kind)?.data
+    const q = r.state === 'asks' ? newest('question') : undefined
+    return {
+      id: r.id, state: r.state, who: this.who(doer(r), r.name), at: r.at, since: r.since, takenAt: r.taken_at, endedAt: r.ended_at, progress: r.progress === null ? null : JSON.parse(r.progress) as RunView['progress'],
+      question: q ? { text: q.text ?? '', options: q.options ?? [] } : null, said: r.state === 'cannot' ? newest('cannot')?.text ?? null : null,
+      result: newest('result')?.result ?? null, asked: newest('change')?.text ?? null, fresh: r.seen === 0, still: this.still(r), undo: r.was !== null,
+    }
+  }
+  private view(j: Job): JobView {
+    const r = this.last(j), repeat = j.repeat === null ? null : JSON.parse(j.repeat) as Repeat
+    // one that waits for its first time, and one that was taken back before it
+    const state: JobState = r ? r.state : j.next_at !== null || repeat ? 'later' : 'back'
+    const needs = r !== undefined && (r.state === 'asks' || r.state === 'cannot' || r.state === 'gone' || this.still(r))
+    return {
+      id: j.id, text: j.text, files: JSON.parse(j.files) as FileRef[], who: this.who({ creature: j.who, life: j.life }, j.name), fit: j.fit, createdAt: j.created_at, state,
+      group: needs ? 'needs' : repeat ? 'repeating' : state === 'later' || OPEN.includes(state as RunState) ? 'working' : 'done',
+      repeat, series: repeat ? j.series : null, nextAt: j.next_at, runs: (this.one('SELECT count(*) AS n FROM runs WHERE job = ?', j.id) as { n: number }).n, run: r ? this.runView(r) : null,
+    }
+  }
+  /** All that are not over, all that repeat, and the newest of the others. */
+  list(): JobView[] {
+    const last = 'SELECT r.state FROM runs r WHERE r.job = j.id ORDER BY r.id DESC LIMIT 1'
+    const live = `(j.repeat IS NOT NULL OR j.next_at IS NOT NULL OR coalesce((${last}), 'back') IN (${OPEN.map((s) => `'${s}'`).join()}))`
+    const rows = [...this.all<Job>(`SELECT * FROM jobs j WHERE ${live}`), ...this.all<Job>(`SELECT * FROM jobs j WHERE NOT ${live} ORDER BY id DESC LIMIT ?`, LIST)]
+    return rows.sort((a, b) => b.id - a.id).map((j) => this.view(j))
+  }
+  get(id: unknown): JobView { return this.view(this.job(id)) }
+  /** Each time it was done, the newest first, with all that was said. */
+  history(id: unknown): (RunView & { turns: TurnView[] })[] {
+    return this.all<Run>('SELECT * FROM runs WHERE job = ? ORDER BY id DESC', this.job(id).id).map((r) => {
+      const turns = this.turns(r)
+      return { ...this.runView(r, turns), turns: turns.map((t) => ({ at: t.at, by: t.by === PERSON ? 'you' : 'creature', kind: t.kind, text: t.data.text ?? '', options: t.data.options ?? [], files: t.data.files ?? [], result: t.data.result ?? null })) }
+    })
+  }
+  private runOf(id: unknown, run: unknown): Run {
+    const j = this.job(id)
+    const r = run === undefined || run === null ? this.last(j) : typeof run === 'number' && Number.isInteger(run) ? this.one<Run>('SELECT * FROM runs WHERE job = ? AND id = ?', j.id, run) : undefined
+    if (!r) throw new No(run === undefined || run === null ? 'nobody has begun with it yet' : 'it was not done then', run === undefined || run === null ? 409 : 404)
+    return r
+  }
+  /** When a run was worked on, and what the one who did it says of how. */
+  worked(id: unknown, run?: unknown): { run: number; said: string[]; stretches: Stretch[] } {
+    const r = this.runOf(id, run)
+    return { run: r.id, said: this.turns(r).findLast((t) => t.kind === 'result')?.data.result?.how ?? [], stretches: this.all<{ creature: number; life: number; from_at: number; to_at: number | null }>('SELECT * FROM works WHERE run = ? ORDER BY id', r.id).map((w) => ({ creature: w.creature, life: w.life, from: w.from_at, to: w.to_at })) }
+  }
+  /** All that needs the owner now, the oldest first. A result needs nothing: it is there, and marked as new. */
+  waiting(): JobWaiting[] {
+    return this.all<Run>("SELECT * FROM runs WHERE state IN ('asks', 'cannot', 'gone', 'given', 'working') AND id IN (SELECT max(id) FROM runs GROUP BY job) ORDER BY since, id").flatMap((r) => {
+      const name = short(this.job(r.job).text, 80), v = this.runView(r)
+      const one = (kind: JobWaiting['kind'], say: string, options: string[] = []): JobWaiting[] => [{ id: `j${r.id}`, kind, job: r.job, run: r.id, name, creature: r.who, at: r.since, text: say, options }]
+      if (r.state === 'asks') return one('question', v.question!.text, v.question!.options)
+      if (r.state === 'cannot') return one('cannot', `It can’t do “${name}”: ${v.said ?? ''}`)
+      if (r.state === 'gone') return one('gone', `Whoever did “${name}” is not there any more. Give it to somebody else.`)
+      return v.still ? one('still', `Nothing came of “${name}” for a day.`) : []
+    })
+  }
+  /** What tells whom a job fits, of each creature: jobs it has open, and the words of those that were good. */
+  record(l: Life): { open: number; did: string[] } {
+    return { open: this.openOf(l).length, did: this.all('SELECT DISTINCT j.text FROM runs r JOIN jobs j ON j.id = r.job WHERE r.who = ? AND r.life = ? AND r.state = ? ORDER BY r.id DESC LIMIT 100', l.creature, l.life, 'good').map((r) => r.text as string) }
+  }
+  /** Who can be given a job now. */
+  able(): Life[] { return this.people.ids().flatMap((id) => { try { return [this.living(id)] } catch { return [] } }) }
+
+  // ---- writing, of which all is inside a transaction
+  private living(id: unknown): Life {
+    if (typeof id === 'string' && /^h\d+:\d+$/.test(id)) throw new No('that is not possible yet for a creature on another machine', 409)
+    // those of paired hosts have high numbers here
+    if (typeof id !== 'number' || !this.people.ids().includes(id)) throw new No('no such creature', 404)
+    const name = this.people.name(id) ?? 'it', life = this.people.life(id), l = this.chat().me(id)
+    if (life?.copy) throw new No(`${name} is a copy, and hears of no jobs`, 409)
+    if (!l) throw new No(life ? `${name} lives on its own, so it takes no jobs` : 'nobody lives there', 409)
+    if (!this.chat().mayKnow(id, 'jobs')) throw new No(`${name} has an older engine, which does not know jobs yet. Update its engine first.`, 409)
+    return l
+  }
+  private openOf(l: Life): Run[] { return this.all<Run>(`SELECT * FROM runs WHERE who = ? AND life = ? AND state IN (${WITH_IT.map((s) => `'${s}'`).join()}) ORDER BY n`, l.creature, l.life) }
+  private room(l: Life): void { if (this.openOf(l).length >= MAX_OPEN_EACH) throw new No(`${this.people.name(l.creature) ?? 'it'} has ${MAX_OPEN_EACH} jobs already`, 409) }
+  private tell(r: Run, what: string, wakes: boolean, words: string | null = null): void {
+    this.run('INSERT INTO owed (creature, life, data) VALUES (?, ?, ?)', r.who, r.life, JSON.stringify({ what, job: r.n, name: short(this.job(r.job).text, 120), ...(words ? { words } : {}), wakes }))
+  }
+  private turn(r: Run, by: Life | null, kind: Turn['kind'], data: Said): void {
+    this.run('INSERT INTO turns (run, at, by, life, kind, data) VALUES (?, ?, ?, ?, ?, ?)', r.id, this.now(), by?.creature ?? PERSON, by?.life ?? 0, kind, JSON.stringify(data))
+  }
+  /** `was`: set when it was the owner, who can take it back until the creature goes on. */
+  private set(r: Run, state: RunState, was: RunState | null = null): void {
+    const over = !OPEN.includes(state)
+    this.run('UPDATE runs SET state = ?, since = ?, was = ?, ended_at = ? WHERE id = ?', state, this.now(), was, over ? this.now() : null, r.id)
+    if (state !== 'working') this.run('UPDATE works SET to_at = ? WHERE run = ? AND to_at IS NULL', this.now(), r.id)
+  }
+  private fresh(r: Run, yes: boolean): void { this.run('UPDATE runs SET seen = ? WHERE id = ?', yes ? 0 : 1, r.id) }
+  private number(l: Life): number { return (this.one('SELECT coalesce(max(n), 0) + 1 AS n FROM runs WHERE who = ? AND life = ?', l.creature, l.life) as { n: number }).n }
+  private begin(j: Job): void {
+    const l: Life = { creature: j.who, life: j.life }, t = this.now()
+    const id = Number(this.run("INSERT INTO runs (job, state, who, life, name, n, at, since) VALUES (?, 'given', ?, ?, ?, ?, ?, ?)", j.id, l.creature, l.life, j.name, this.number(l), t, t).lastInsertRowid)
+    this.tell(this.one<Run>('SELECT * FROM runs WHERE id = ?', id)!, 'job', true)
+    for (const old of this.all<Run>('SELECT * FROM runs WHERE job = ? ORDER BY id DESC LIMIT -1 OFFSET ?', j.id, KEEP_RUNS)) this.forget(old)
+  }
+  private forget(r: Run): void {
+    for (const t of ['turns', 'works']) this.run(`DELETE FROM ${t} WHERE run = ?`, r.id)
+    this.run('DELETE FROM runs WHERE id = ?', r.id)
+    this.chat().letGo(`run ${r.id}`)
+  }
+  /** Names in these texts that whoever does it does not know: the owner is asked. */
+  private checkNames(texts: string[], reader: Life, ok: unknown): void {
+    const names = ok === true ? [] : this.chat().strange(texts, [reader], null)
+    if (names.length) throw new No(`${this.people.name(reader.creature) ?? 'it'} does not know ${names.join(' or ')}. Keep it anyway?`, 409, { needs: 'names', names })
+  }
+  private repeatOf(v: unknown, here: string, had?: Repeat): Repeat {
+    if (!isObj(v)) throw new No('repeat must say on which days and at what time')
+    only(v, ['days', 'time', 'zone'])
+    const days = v.days === undefined && had ? had.days : v.days, time = v.time ?? had?.time, zone = v.zone ?? had?.zone ?? here
+    if (!Array.isArray(days) || !days.length || !days.every((d) => (DAYS as readonly unknown[]).includes(d))) throw new No(`days must be a list of ${DAYS.join(', ')}`)
+    if (typeof time !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new No('time must be like 07:30')
+    if (!isZone(zone)) throw new No('zone must be a time zone, like Europe/Berlin')
+    return { days: DAYS.filter((d) => days.includes(d)), time, zone }
+  }
+  private whenOf(v: unknown, zone: string): number | null {
+    if (v === undefined || v === null || v === 'now') return null
+    if (v === 'tonight') { const at = tonight(this.now(), zone); return at > this.now() ? at : null }
+    if (typeof v !== 'number' || !Number.isSafeInteger(v) || v > this.now() + 366 * DAY) throw new No('when must be now, tonight, or a time within a year')
+    return v > this.now() ? v : null
+  }
+
+  // ---- what the owner does
+  /** `fit`: why the app chose this one, when the owner left that to it. */
+  give(v: unknown, fit: string | null = null): JobView {
+    if (!isObj(v)) throw new No('a job must be an object')
+    only(v, ['text', 'who', 'files', 'when', 'repeat', 'zone', 'namesOk'])
+    if (v.zone !== undefined && !isZone(v.zone)) throw new No('zone must be a time zone, like Europe/Berlin')
+    const zone = (v.zone as string | undefined) ?? this.zone()
+    const words = need(v.text, 'what should be done', MAX_TEXT), l = this.living(v.who)
+    if (v.repeat !== undefined && v.repeat !== null && v.when !== undefined) throw new No('say when, or how often, not both')
+    const repeat = v.repeat === undefined || v.repeat === null ? null : this.repeatOf(v.repeat, zone), at = repeat ? null : this.whenOf(v.when, zone)
+    const files = this.chat().filesBy(v.files ?? undefined, null)
+    this.checkNames([words, ...files.map((f) => f.name)], l, v.namesOk)
+    return this.tx(() => {
+      const live = this.one(`SELECT count(*) AS n FROM jobs j WHERE next_at IS NOT NULL OR EXISTS (SELECT 1 FROM runs r WHERE r.job = j.id AND r.state IN (${OPEN.map((s) => `'${s}'`).join()}))`) as { n: number }
+      if (live.n >= MAX_OPEN) throw new No(`there can be ${MAX_OPEN} open jobs`, 409)
+      this.room(l)
+      const id = Number(this.run("INSERT INTO jobs (text, files, who, life, name, fit, repeat, series, next_at, at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'on', ?, ?, ?)", words, JSON.stringify(files), l.creature, l.life, this.people.name(l.creature), fit, repeat && JSON.stringify(repeat),
+        repeat ? nextTime(repeat, this.now()) : at, at, this.now()).lastInsertRowid)
+      this.chat().hold(files, `job ${id}`)
+      if (!repeat && at === null) this.begin(this.job(id))
+      return this.get(id)
+    })
+  }
+  /** Other words or files, somebody else, or other days. What it is at already is told to it; what was handed in stays. */
+  change(id: unknown, v: unknown, fit: string | null = null): JobView {
+    if (!isObj(v)) throw new No('say what to change')
+    only(v, ['text', 'who', 'files', 'when', 'repeat', 'namesOk'])
+    return this.tx(() => {
+      let j = this.job(id)
+      const r = this.last(j), open = r !== undefined && OPEN.includes(r.state)
+      if (!open && j.repeat === null && j.next_at === null) throw new No('this job is over; say what should be different, or give a new one', 409)
+      const words = v.text === undefined ? j.text : need(v.text, 'what should be done', MAX_TEXT), had = JSON.parse(j.files) as FileRef[]
+      const files = v.files === undefined ? had : this.chat().filesBy(v.files, null), before: Life = { creature: j.who, life: j.life }
+      const to = v.who === undefined ? before : this.living(v.who), moved = !same(to, before), told = words !== j.text || JSON.stringify(files.map((f) => f.id)) !== JSON.stringify(had.map((f) => f.id))
+      if (told || moved) this.checkNames([words, ...files.map((f) => f.name)], to, v.namesOk)
+      if (moved) this.room(to)
+      let next = j.next_at, at = j.at, repeat = j.repeat
+      if (v.repeat !== undefined) {
+        if (j.repeat === null) throw new No('this job is done once; give a new one that repeats', 409)
+        const x = this.repeatOf(v.repeat, this.zone(), JSON.parse(j.repeat) as Repeat)
+        repeat = JSON.stringify(x)
+        if (j.series === 'on') next = nextTime(x, this.now())
+      }
+      let now = false
+      if (v.when !== undefined) {
+        if (j.repeat !== null || j.next_at === null) throw new No(j.repeat !== null ? 'say on which days instead' : 'it has begun already', 409)
+        next = at = this.whenOf(v.when, this.zone())
+        now = next === null
+      }
+      this.run('UPDATE jobs SET text = ?, files = ?, who = ?, life = ?, name = ?, fit = ?, repeat = ?, next_at = ?, at = ? WHERE id = ?', words, JSON.stringify(files), to.creature, to.life, this.people.name(to.creature) ?? j.name, moved ? fit : j.fit, repeat, next, at, j.id)
+      j = this.job(j.id)
+      if (told) { this.chat().letGo(`job ${j.id}`); this.chat().hold(files, `job ${j.id}`) }
+      if (now) this.begin(j)
+      else if (r && open && moved) {
+        if (WITH_IT.includes(r.state)) this.tell(r, 'taken', false)
+        this.set(r, 'given')
+        this.fresh(r, false)
+        this.run('UPDATE runs SET who = ?, life = ?, name = ?, n = ?, taken_at = NULL, progress = NULL WHERE id = ?', to.creature, to.life, j.name, this.number(to), r.id)
+        this.tell(this.runOf(j.id, r.id), 'job', true)
+      } else if (r && told && WITH_IT.includes(r.state)) this.tell(r, 'changed', true)
+      return this.get(j.id)
+    })
+  }
+  /** The last time it was done, in one of these states. */
+  private at(id: unknown, states: readonly RunState[], otherwise: string): Run {
+    const r = this.runOf(id, undefined)
+    if (!states.includes(r.state)) throw new No(otherwise, 409)
+    return r
+  }
+  /** What the owner says about it goes back to the same one, who goes on with it. */
+  private reply(r: Run, kind: 'answer' | 'change', v: Row, what: string): JobView {
+    only(v, ['text', 'files', 'namesOk'])
+    const words = need(v.text, what, MAX_SAID), files = this.chat().filesBy(v.files ?? undefined, null)
+    const l = this.living(r.who)
+    if (l.life !== r.life) throw new No('whoever did it is not there any more; give it to somebody else', 409)
+    this.checkNames([words, ...files.map((f) => f.name)], l, v.namesOk)
+    this.turn(r, null, kind, { text: words, files })
+    this.chat().hold(files, `run ${r.id}`)
+    this.set(r, 'given', r.state)
+    this.fresh(r, false)
+    this.tell(r, kind, true, words)
+    return this.get(r.job)
+  }
+  answer(id: unknown, v: unknown): JobView { return this.tx(() => this.reply(this.at(id, ['asks', 'cannot'], 'it asks nothing now'), 'answer', isObj(v) ? v : {}, 'your answer')) }
+  /** Something should be different: it is done again. */
+  again(id: unknown, v: unknown): JobView { return this.tx(() => this.reply(this.at(id, ['ready', 'good'], 'there is no result yet'), 'change', isObj(v) ? v : {}, 'what should be different')) }
+  good(id: unknown): JobView {
+    return this.tx(() => {
+      const r = this.at(id, ['ready'], 'there is no result that waits')
+      this.set(r, 'good', 'ready')
+      this.fresh(r, false)
+      this.tell(r, 'good', false)
+      return this.get(r.job)
+    })
+  }
+  /** It need not be done, this time. */
+  takeBack(id: unknown): JobView {
+    return this.tx(() => {
+      const j = this.job(id), r = this.last(j)
+      if (!r || !OPEN.includes(r.state)) {
+        if (j.next_at === null || j.repeat !== null) throw new No(j.repeat !== null ? 'nobody is at it now; pause or stop it instead' : 'this job is over', 409)
+        this.run('UPDATE jobs SET next_at = NULL WHERE id = ?', j.id)
+        return this.get(j.id)
+      }
+      if (WITH_IT.includes(r.state)) this.tell(r, 'taken', false)
+      this.set(r, 'back', r.state)
+      this.fresh(r, false)
+      return this.get(j.id)
+    })
+  }
+  /** The last thing the owner did was not meant. */
+  undo(id: unknown): JobView {
+    return this.tx(() => {
+      const j = this.job(id), r = this.last(j)
+      if (!r && j.repeat === null && j.next_at === null && j.at !== null) {
+        if (j.at > this.now()) this.run('UPDATE jobs SET next_at = ? WHERE id = ?', j.at, j.id)
+        else this.begin(j)
+        return this.get(j.id)
+      }
+      if (!r || r.was === null) throw new No('there is nothing to undo, or it went on with it already', 409)
+      const was = r.was as RunState
+      if (r.state === 'given') {
+        this.run('DELETE FROM turns WHERE id = (SELECT max(id) FROM turns WHERE run = ? AND by = 0)', r.id)
+        this.tell(r, 'wait', false)
+      }
+      // it was told to leave it, so it is given to it again
+      const again = r.state === 'back' && (was === 'given' || was === 'working')
+      this.set(r, again ? 'given' : was)
+      if (again) this.tell(r, 'job', true)
+      return this.get(j.id)
+    })
+  }
+  /** One that repeats: no new time begins. What it is at now it finishes. */
+  private seriesTo(id: unknown, to: Job['series']): JobView {
+    return this.tx(() => {
+      const j = this.job(id)
+      if (j.repeat === null) throw new No('this job does not repeat', 409)
+      this.run('UPDATE jobs SET series = ?, next_at = ? WHERE id = ?', to, to === 'on' ? nextTime(JSON.parse(j.repeat) as Repeat, this.now()) : null, j.id)
+      return this.get(j.id)
+    })
+  }
+  pause(id: unknown): JobView { return this.seriesTo(id, 'paused') }
+  stop(id: unknown): JobView { return this.seriesTo(id, 'stopped') }
+  goOn(id: unknown): JobView { return this.seriesTo(id, 'on') }
+  see(id: unknown): JobView { return this.tx(() => { const r = this.last(this.job(id)); if (r) this.fresh(r, false); return this.get(id) }) }
+  /** Out of the list, with its results. */
+  remove(id: unknown): { id: number } {
+    return this.tx(() => {
+      const j = this.job(id), runs = this.all<Run>('SELECT * FROM runs WHERE job = ?', j.id)
+      if (runs.some((r) => WITH_IT.includes(r.state)) || (j.next_at !== null)) throw new No(j.repeat !== null ? 'stop it first' : 'take it back first', 409)
+      for (const r of runs) this.forget(r)
+      this.run('DELETE FROM jobs WHERE id = ?', j.id)
+      this.chat().letGo(`job ${j.id}`)
+      return { id: j.id }
+    })
+  }
+
+  // ---- what a creature sees and does
+  /** Its jobs, with all that was said about each; null when it has none. */
+  seenBy(me: Life): { jobs: Row[]; working: boolean } | null {
+    const mine = this.openOf(me)
+    if (!mine.length) return null
+    const chat = this.chat(), files = (f: FileRef[]) => f.map((x) => ({ id: x.id, name: chat.readableFor(me, x.name), size: x.size }))
+    return { working: this.goesOn(me), jobs: mine.map((r) => {
+      const j = this.job(r.job)
+      // what another one wrote who did it before is read without the names this one does not know
+      const said = (t: Turn): Row => {
+        const mineToo = t.by === PERSON || same({ creature: t.by, life: t.life }, me), read = (s: string) => (mineToo ? s : chat.readableFor(me, s)), o = t.data.result
+        return { by: t.by === PERSON ? 'person' : mineToo ? 'you' : 'another', kind: t.kind, text: read(o ? [o.title, o.about, o.text, ...o.items.map((i) => `- ${[i.title, i.about, i.note].filter(Boolean).join(', ')}`)].filter(Boolean).join('\n') : t.data.text ?? ''), ...(t.data.options?.length ? { options: t.data.options.map(read) } : {}), files: files(o?.files ?? t.data.files ?? []) }
+      }
+      const earlier = j.repeat === null ? [] : this.all<Run>('SELECT * FROM runs WHERE job = ? AND id < ? ORDER BY id DESC LIMIT ?', j.id, r.id, KEEP_RUNS)
+      const wanted = earlier.flatMap((x) => this.turns(x).filter((t) => t.kind === 'change').reverse().map((t) => t.data.text!)).slice(0, MAX_WANTED).reverse()
+      const before = earlier.map((x) => this.turns(x).findLast((t) => t.kind === 'result')).find((t) => t !== undefined)
+      return { job: r.n, text: j.text, files: files(JSON.parse(j.files) as FileRef[]), state: r.state, turns: this.turns(r).map(said), ...(j.repeat === null ? {} : { repeats: true, wanted, ...(before ? { before: said(before).text } : {}) }) }
+    }) }
+  }
+  /** Whether a clock is to wake it for one of them, for a day after something last happened: then the owner is asked instead. */
+  private goesOn(me: Life): boolean { return this.openOf(me).some((r) => r.state !== 'asks' && !this.still(r)) }
+  /** A file of a job it has or had. */
+  lends(id: string, by: Life): string | null {
+    for (const r of this.all<Run>('SELECT * FROM runs WHERE who = ? AND life = ? ORDER BY id DESC LIMIT 200', by.creature, by.life)) {
+      const f = [...JSON.parse(this.job(r.job).files) as FileRef[], ...this.turns(r).flatMap((t) => [...(t.data.files ?? []), ...(t.data.result?.files ?? [])])].find((x) => x.id === id)
+      if (f) return this.chat().readableFor(by, f.name)
+    }
+    return null
+  }
+  /** `awakeSince`: when the wake began that it does this in. Work it never said it took up is counted from then. */
+  act(me: Life, v: Row, awakeSince: number | null): Row {
+    return this.tx(() => {
+      const mine = this.openOf(me)
+      const found = v.job === undefined || v.job === null ? (mine.length === 1 ? mine[0] : undefined) : mine.find((x) => x.n === v.job)
+      if (!found) {
+        const was = this.one<Run>('SELECT * FROM runs WHERE who = ? AND life = ? AND n = ?', me.creature, me.life, typeof v.job === 'number' ? v.job : -1)
+        throw new No(was ? (was.state === 'ready' ? 'you handed it in; your person looks at it, and tells you if something should be different' : 'that job is not yours to do now') : mine.length > 1 && v.job === undefined ? 'you have more than one job: say which, by its number' : 'you have no such job', was || mine.length ? 409 : 404)
+      }
+      const r = found, now = this.now()
+      const at = () => {
+        if (!this.one('SELECT 1 AS y FROM works WHERE run = ? AND to_at IS NULL', r.id)) this.run('INSERT INTO works (run, creature, life, from_at) VALUES (?, ?, ?, ?)', r.id, me.creature, me.life, v.do === 'take' ? now : Math.max(r.at, Math.min(now, awakeSince ?? now)))
+        this.run('UPDATE runs SET taken_at = coalesce(taken_at, ?), was = NULL WHERE id = ?', now, r.id)
+      }
+      const say = (t: string) => ({ ok: true, say: t, working: this.goesOn(me) })
+      switch (v.do) {
+        case 'take':
+          if (r.state === 'working') return say('You are at it already.')
+          if (r.state === 'asks') throw new No('you asked your person something about it; go on when they answer, or hand it in if you found out yourself', 409)
+          // one at a time: the others wait
+          for (const x of mine) if (x.state === 'working') this.set(x, 'given')
+          at()
+          this.set(r, 'working')
+          return say('It is yours. Hand it in when it is done.')
+        case 'progress': {
+          const n = (x: unknown) => { if (x === undefined || x === null) return null; if (typeof x !== 'number' || !Number.isInteger(x) || x < 0 || x > 1e9) throw new No('done and of must be whole numbers'); return x }
+          const done = n(v.done), of = n(v.of), words = v.text === undefined ? '' : line(v.text, 'how far you are', 200)
+          if (done === null && !words) throw new No('say how far you are')
+          if (of !== null && (done === null || done > of || of === 0)) throw new No('done must be a part of of')
+          at()
+          if (r.state !== 'asks') this.set(r, 'working')
+          this.run('UPDATE runs SET progress = ? WHERE id = ?', JSON.stringify({ done, of, text: words }), r.id)
+          return say('Your person can see it.')
+        }
+        case 'ask': case 'cannot': {
+          const ask = v.do === 'ask', words = need(v.text, ask ? 'what you want to know' : 'why it cannot be done', MAX_SAID)
+          const options = listOf(v.options, 'options', MAX_OPTIONS).map((o) => line(o, 'an option', 100))
+          if (!ask && options.length) throw new No('options go with a question')
+          if (options.length === 1 || new Set(options).size !== options.length) throw new No('give two or more different options, or none')
+          if ((this.one("SELECT count(*) AS n FROM turns WHERE run = ? AND kind = 'question'", r.id) as { n: number }).n >= MAX_ASKED) throw new No('you asked often enough: decide yourself, say what you decided, and hand it in', 429)
+          at()
+          this.turn(r, me, ask ? 'question' : 'cannot', { text: words, options })
+          this.set(r, ask ? 'asks' : 'cannot')
+          this.fresh(r, true)
+          return say(ask ? 'Your person is asked. You are told what they say.' : 'Your person is told.')
+        }
+        case 'hand_in': {
+          const items = listOf(v.items, 'items', MAX_ITEMS).map((i): Item => {
+            if (!isObj(i)) throw new No('an item must have a title')
+            return { title: line(i.title, 'the title of an item', 200), about: text(i.about, 'what an item is about', 1000), note: text(i.note, 'the note of an item', 60) }
+          })
+          const files = this.chat().filesBy(listOf(v.files, 'files', MAX_FILES), me)
+          const out: Outcome = { title: v.title === undefined || v.title === '' ? short(this.job(r.job).text, 120) : line(v.title, 'the title', 120), about: text(v.about, 'what you say about it', 500), text: text(v.text, 'the text', MAX_RESULT), items, files, how: listOf(v.how, 'how', MAX_HOW).map((h) => line(h, 'a step of how you did it', 300)) }
+          if (!out.text && !items.length && !files.length) throw new No('give what came of it: text, items or files')
+          at()
+          this.turn(r, me, 'result', { result: out })
+          this.chat().hold(files, `run ${r.id}`)
+          this.set(r, 'ready')
+          this.fresh(r, true)
+          return say('Handed in. Your person sees it, and tells you if something should be different.')
+        }
+        default: throw new No('do must be take, progress, ask, hand_in or cannot')
+      }
+    })
+  }
+
+  // ---- looked at again and again
+  /** What is due begins, who is gone has no job any more, and what is still owed is told. */
+  settle(): void {
+    const gone = (l: Life) => { const x = this.people.life(l.creature); return x !== undefined && (x === null || x.id !== l.life || x.alone) }
+    if (this.all<Run>(`SELECT * FROM runs WHERE state IN (${WITH_IT.map((s) => `'${s}'`).join()}, 'cannot')`).some((r) => gone(doer(r)))) this.tx(() => {
+      for (const r of this.all<Run>(`SELECT * FROM runs WHERE state IN (${WITH_IT.map((s) => `'${s}'`).join()}, 'cannot')`)) if (gone(doer(r))) { this.set(r, 'gone'); this.fresh(r, true) }
+    })
+    if (this.one('SELECT 1 AS y FROM jobs WHERE next_at <= ?', this.now())) this.tx(() => {
+      for (const j of this.all<Job>('SELECT * FROM jobs WHERE next_at <= ? ORDER BY next_at, id', this.now())) {
+        // a time that passed while the machine was off is made up for once
+        this.run('UPDATE jobs SET next_at = ? WHERE id = ?', j.repeat === null ? null : nextTime(JSON.parse(j.repeat) as Repeat, this.now()), j.id)
+        const r = this.last(j)
+        // it is not done twice at once: while the last time is open, this one is left out
+        if (r && OPEN.includes(r.state)) continue
+        this.begin(j)
+        if (gone({ creature: j.who, life: j.life })) { const x = this.last(j)!; this.set(x, 'gone'); this.fresh(x, true); this.run('DELETE FROM owed WHERE creature = ? AND life = ?', j.who, j.life) }
+      }
+    })
+    this.flush()
+  }
+}

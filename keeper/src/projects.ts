@@ -55,20 +55,20 @@ type Draft = { title: string; about: string; who: Life; after: number[] }
 
 const OWNER: Life = { creature: PERSON, life: 0 }
 const OPEN: readonly ProjectState[] = ['planning', 'planned', 'running', 'paused']
-const isObj = (v: unknown): v is Row => typeof v === 'object' && v !== null && !Array.isArray(v)
+export const isObj = (v: unknown): v is Row => typeof v === 'object' && v !== null && !Array.isArray(v)
 const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]+/g
-const line = (v: unknown, what: string, max: number): string => {
+export const line = (v: unknown, what: string, max: number): string => {
   const s = typeof v === 'string' ? v.replace(HIDDEN, ' ').replace(/\s+/g, ' ').trim() : ''
   if (!s || s.length > max) throw new No(`${what} must be 1 to ${max} characters`)
   return s
 }
-const text = (v: unknown, what: string, max: number): string => {
+export const text = (v: unknown, what: string, max: number): string => {
   if (v === undefined || v === null) return ''
   if (typeof v !== 'string' || v.length > max) throw new No(`${what} must be up to ${max} characters`)
   return v.replace(HIDDEN, ' ').trim()
 }
 const words = (v: unknown, what: string): string => { const s = text(v, what, MAX_SAID); if (!s) throw new No(`say ${what}`); return s }
-const only = (o: Row, keys: string[]) => { const x = Object.keys(o).filter((k) => !keys.includes(k)); if (x.length) throw new No(`unexpected fields: ${x.join(', ')}`) }
+export const only = (o: Row, keys: string[]) => { const x = Object.keys(o).filter((k) => !keys.includes(k)); if (x.length) throw new No(`unexpected fields: ${x.join(', ')}`) }
 const same = (a: Life, b: Life) => a.creature === b.creature && a.life === b.life
 const doer = (s: Step): Life => ({ creature: s.who, life: s.who_life })
 const leadOf = (p: Project): Life => ({ creature: p.lead, life: p.lead_life })

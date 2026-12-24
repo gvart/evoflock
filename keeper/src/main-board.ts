@@ -15,6 +15,8 @@ import { howIs, roleForCreature } from './role-serve.ts'
 import { pathsOf } from './creatures.ts'
 import { Projects } from './projects.ts'
 import { lookAfter, projectForCreature } from './project-serve.ts'
+import { Jobs } from './jobs.ts'
+import { jobForCreature } from './job-serve.ts'
 import { placeForCopies } from './place-serve.ts'
 
 // The board the creatures share. Runs as keeper; creatures reach it on their network's gateway, creature 1 on this host.
@@ -43,6 +45,10 @@ const role = roleForCreature({ people, chat, ask: (c) => helper(c), how })
 // and the projects it is in with others
 const projects = new Projects(join(keeperData, 'board', 'projects.db'), systemNow, people, () => chat)
 const project = projectForCreature({ projects, chat, how })
+// and the jobs it does alone; what is due begins here
+const jobs = new Jobs(join(keeperData, 'board', 'jobs.db'), systemNow, people, () => chat)
+const job = jobForCreature({ jobs, chat, how })
+setInterval(() => { try { jobs.settle() } catch (err) { console.error('jobs:', (err as Error).message) } }, 15_000)
 let looking = false
 setInterval(() => {
   if (looking) return
@@ -51,7 +57,7 @@ setInterval(() => {
 }, 60_000)
 // copies in an experiment reach their place here, and nothing else
 const apart = placeForCopies({ creatureOf: creatureOfToken(keeperData, PLACES_FILE), ask: (c) => helper(c) })
-const s = await startBoardServer({ board, apart, also: async (id, req, res) => await chatForCreature(chat, id, req, res) || await role(id, req, res) || await project(id, req, res), port: Number(process.env.BOARD_PORT ?? 8090), host: process.env.BOARD_HOST ?? '0.0.0.0', creatureOf: creatureOfToken(keeperData), nameOf })
+const s = await startBoardServer({ board, apart, also: async (id, req, res) => await chatForCreature(chat, id, req, res) || await role(id, req, res) || await project(id, req, res) || await job(id, req, res), port: Number(process.env.BOARD_PORT ?? 8090), host: process.env.BOARD_HOST ?? '0.0.0.0', creatureOf: creatureOfToken(keeperData), nameOf })
 console.log(`board listening on ${s.port}`)
 // creatures of paired hosts, through their host over mutual TLS
 const fed = await startBoardServer({ board, also: chatFromAfar(chat, afar, remoteName), port: FED_PORT, host: '0.0.0.0', creatureOf: () => null, nameOf: () => null,

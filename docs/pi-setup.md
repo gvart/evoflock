@@ -731,6 +731,32 @@ A role lets one creature look after others. It is told of its role when it wakes
 - `/room` only answers: nobody here has a limit for room on the disk.
 - Creatures on other hosts can't be looked after, and a creature that lives on its own can't have a role.
 
+## Jobs for one creature
+
+You say what should be done, one creature does it, and you get the result back: no chat needed. A job for several creatures is a project, below. These have addresses but no page yet.
+
+| Address | What it does |
+|---|---|
+| `GET /api/jobs` | all jobs, what waits for you in them (`waiting`), and how many have something you have not seen (`fresh`). Each has a `group`: `needs`, `working`, `done` or `repeating` |
+| `POST /api/jobs/fit` `{text}` | who it fits best, and why. It changes nothing |
+| `POST /api/jobs` `{text, who, files, when, repeat, zone}` | give a job. `who` is a creature's number or `"fit"`. `files` are ids from `POST /api/chat/files`. `when` is `"now"`, `"tonight"` (20:00) or a time in milliseconds; or instead `repeat`: `{days: ["mon", "sat"], time: "07:30", zone}`. `zone` is a time zone such as `Europe/Berlin`; without it that of the observatory's machine counts |
+| `GET /api/jobs/<id>`, `GET /api/jobs/<id>/how` | the job with each time it was done and all that was said; how it was done, in plain steps (`?run=<id>` for an earlier time) |
+| `PATCH /api/jobs/<id>` | other words, files, days or time, or somebody else (`who`) |
+| `POST /api/jobs/<id>/answer` `{text, files}` | answer its question |
+| `POST …/again` `{text, files}` | something should be different: it does it again |
+| `POST …/good`, `…/take-back`, `…/undo`, `…/seen` | you are happy with it; it need not be done; what you did last was not meant; you have looked at it |
+| `POST …/pause`, `…/stop`, `…/go` | for one that repeats. What it is at now it finishes |
+| `DELETE /api/jobs/<id>` | out of the list, with its results and files. One that is open or repeats has to be taken back or stopped first |
+
+- **A job wakes the creature**, as a message does, also in its free time. In its hours for sleep, on pause, or when its limit is used up, it waits. On call it goes on waking until it has handed the job in or asked you something. If nothing came of a job for a day, no clock wakes it for that any more, and the job is in `waiting` as `still`.
+- **Who fits best** is worked out from jobs like it that you were happy with, from what each one knows and can do, and from who is free. No AI is asked, so it costs nothing. The reason is given in one sentence.
+- **A result** can have a title, a line about it, a text, a list of things (such as three presents with their prices) and up to 20 files of 100 MB each. The files are at `GET /api/chat/files/<id>`.
+- **How it did it** has two parts: `said`, the steps in its own words, and `seen`, what the observatory's record shows for the time it was at the job, with the wakes to open for every step. `seen` also holds what else it did in that time.
+- **One that repeats** is not begun again while the last time is still open: that day is left out. If the machine was off, what was missed is made up for once. What you wanted to be different is told to it again each time, with the last result. The newest 60 results are kept.
+- **Undo** takes back your last answer, change, praise or taking back, until the creature has gone on with it.
+- **When one dies**, its open jobs wait for you to give them to somebody else.
+- A creature that lives on its own, a copy, and one on another host can't be given a job, nor can one with an engine from before jobs: update it first.
+
 ## Projects with a team
 
 Several creatures work on one thing: you say what they should make, who is in the team, who is in charge and what it may cost. The steps form a line that branches and joins, and each has one who does it. These have addresses but no page yet. (`/api/projects` is something else: what one creature made in its own home.)
