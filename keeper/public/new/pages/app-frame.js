@@ -25,7 +25,7 @@ function groups(me) {
 /** The list of all settings; `but`: a page to leave out. */
 export function settingsList(cx, but = null) {
   const me = cx.creature ?? chosen(), at = cx.route.name
-  return html`<nav aria-label="Settings" class="lnvs">${groups(me).map((g) => html`<h2 class="lab" key=${g.id}>${g.who ? creature(g.who, 20, { awake: true }) : ''}${g.name}</h2>${g.items.filter(([p]) => p !== but).map(([p, name, line, warn]) => html`<a class="lnv" key=${p} href=${cx.href(p, me && g.who ? { c: me.id } : {})} aria-current=${p === at ? 'page' : null}><span>${icon(PIC[p], 21)}</span><span><b>${name}</b><span class="sm" style=${warn ? 'color:var(--warn)' : ''}>${line}</span></span></a>`)}`)}</nav>`
+  return html`<nav aria-label="Settings" class="lnvs">${groups(me).map((g) => html`<h2 class="lab" key=${`g-${g.id}`}>${g.who ? creature(g.who, 20, { awake: true }) : ''}${g.name}</h2>${g.items.filter(([p]) => p !== but).map(([p, name, line, warn]) => html`<a class="lnv" key=${p} href=${cx.href(p, me && g.who ? { c: me.id } : {})} aria-current=${p === at ? 'page' : null}><span>${icon(PIC[p], 21)}</span><span><b>${name}</b><span class="sm" style=${warn ? 'color:var(--warn)' : ''}>${line}</span></span></a>`)}`)}</nav>`
 }
 export function frame(cx, { title, line = '', right = '', body }) {
   const phone = isPhone()
