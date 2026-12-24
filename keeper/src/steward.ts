@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { failed, handle, refused, handleClaude, inhabited, mindHost, type HelperEnv, type Result, type Spent } from './helper.ts'
+import { failed, handle, overCopy, refused, handleClaude, inhabited, mindHost, type HelperEnv, type Result, type Spent } from './helper.ts'
 import { addCreature, pathsOf, readRegistry, removeCreature, updateEntry, type Roots } from './creatures.ts'
 import type { ContainerHost } from './container.ts'
 import type { ClaudeConnect } from './claude-auth.ts'
@@ -23,17 +23,19 @@ import { freeModel, type FreeOptions } from './free-model.ts'
 import { envSecret } from './claude-auth.ts'
 import { centralFor, centralNames, handleCentral, sweep } from './central-accounts.ts'
 import { handleConnections, letAllIn, takeBack, type Home } from './connections.ts'
-import { NoAnswer, resolveOwner, writeAs } from './creature-fs.ts'
+import { NoAnswer, removeAs, resolveOwner, writeAs } from './creature-fs.ts'
 import { OPENS_BRAIN } from './versions.ts'
 import { lockOf, mayChange } from './lock.ts'
 import { bodyNow, grow, nightOver, ordinary, readGrowth, readRules, setRules, type Growth } from './evolution.ts'
 import { familyOf, type Family } from './family.ts'
-import { moneyOf, setLabLimit, type Costs, type LabSpent } from './lab.ts'
+import { estimate, moneyOf, setLabLimit, type Costs, type LabSpent } from './lab.ts'
 import { makeMixing } from './mixing.ts'
 import { makeTrials, type Trials } from './trials.ts'
 import { BRAIN, readIndex, type Index } from './version-list.ts'
 import { makeAsks } from './asks.ts'
 import type { Stretch } from './projects.ts'
+import { makeExperiments, type Experiments } from './experiments.ts'
+import type { Nature } from './genes.ts'
 import { HOUSEKEEPER, makeRoles, type RoleAnswer, type Roles } from './roles.ts'
 
 const SILENT_MS = 60_000, MAX_PAUSE_MS = 5 * 60_000
@@ -65,6 +67,8 @@ export type StewardOptions = {
     test?(): { bin: string; user?: Owner; under?: string; timeoutMs?: number } | string | null
     /** where the small free model goes, and what runs it; without it there is none on this host */
     free?: Omit<FreeOptions, 'save' | 'test'> }
+  /** for how many more copies this computer has memory now, and how many of them may be awake at once */
+  lab?: { room(): number; atOnce(free: boolean): number }
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -390,7 +394,7 @@ export function makeSteward(o: StewardOptions) {
   /** Opened when first asked for. */
   const roles = (): Roles => (kept ??= makeRoles(join(o.roots.keeperData, 'roles.db'), {
     now: o.clock, ids,
-    life: (id) => { const env = envFor(id), l = env && nowLiving(env); return l && !isOver({ ...env, ...env.life! }) ? { life: l.lifeId, alone: l.mode === 'alone' } : null },
+    life: (id) => { const env = envFor(id), l = env && !inExperiment(id) && nowLiving(env); return l && !isOver({ ...env, ...env.life! }) ? { life: l.lifeId, alone: l.mode === 'alone' } : null },
     coming: (id) => { const life = envFor(id)?.life, b = life ? readBirth(life.keeperData) : null; return b?.state === 'preparing' ? b.lifeId : null },
     paused: (id) => lstatSync(join(envFor(id)!.dataDir, 'control', 'pause'), { throwIfNoEntry: false }) !== undefined,
     run: (c, id) => handleOne({ ...c, creature: id }),
@@ -471,29 +475,29 @@ export function makeSteward(o: StewardOptions) {
   }
   /** Somebody who is born with the whole mind of another. They live where copies live, one after the other. */
   const taken = new Set<number>()
-  async function newCopy(of: CopyOf, runtime: unknown, n: Record<string, unknown>): Promise<Result> {
+  async function newCopy(of: (CopyOf & { held?: true }) | { chance: Nature }, runtime: unknown, n: Record<string, unknown>): Promise<Result> {
     let id: number | null = null, whole: WholeMind | undefined, fresh = false
     try {
       if (runtime !== 'container') throw new Refused(400, 'a copy lives in a container')
       const not = ['about', 'nature', 'lastNoteFrom'].filter((k) => k in n)
       if (not.length) throw new Refused(400, `a copy is as the one it is of; it cannot be given: ${not.join(', ')}`)
-      const { name } = checkNewLife(n), env = ids().includes(of.creature) ? envFor(of.creature)! : null
-      if (!env) throw new Refused(404, 'no such creature')
+      const { name } = checkNewLife(n), chance = 'chance' in of, env = chance ? null : ids().includes(of.creature) ? envFor(of.creature)! : null
+      if (!env && !chance) throw new Refused(404, 'no such creature')
       if (n.model !== undefined && o.models) checkGive(o.models.dir, n.model, n.limit, other(n.model) ? await o.host.ready() : undefined)
-      const seed = await inTurn(of.creature, async () => {
+      const seed: Seed = chance ? { genes: { nature: of.chance }, parents: [{ creature: null, lifeId: null, name: null, version: null }], generation: 1, guest: true, held: true } : await inTurn(of.creature, async () => {
         const owed = new Set(readOwed(o.roots.keeperData).filter((k) => k.left.includes(of.creature)).flatMap((k) => k.marks))
-        const s = await copyFrom(env, env.owner ?? resolveOwner(env.dataDir), of, { keeperData: o.roots.keeperData, owed, ...(name !== undefined ? { name } : {}) })
+        const s = await copyFrom(env!, env!.owner ?? resolveOwner(env!.dataDir), of, { keeperData: o.roots.keeperData, owed, ...(name !== undefined ? { name } : {}) })
         const { over } = s.whole
         whole = Object.assign(s.whole, { over: () => { onTheWay.delete(s.whole); over() } })
         onTheWay.add(whole)
-        return s
+        return { ...s, ...(of.held ? { held: of.held } : {}) }
       })
       const free = readRegistry(o.roots.keeperData).find((c) => c.copy && !taken.has(c.id) && inhabited(envFor(c.id)!) === false && readBirth(pathsOf(o.roots, c.id).keeper)?.state !== 'preparing')
       fresh = !free
       const at = id = free?.id ?? addCreature(o.roots.keeperData, o.clock(), true).id
       taken.add(at)
       o.host.prepare(at)
-      const r = await run(at, { ...n, ...(name === undefined && seed.parents[0]!.name ? { name: seed.parents[0]!.name } : {}) }, { ...envFor(at)!, seed, ...(of.lab ? { lab: of.lab } : {}) })
+      const r = await run(at, { ...n, ...(name === undefined && seed.parents[0]!.name ? { name: seed.parents[0]!.name } : {}) }, { ...envFor(at)!, seed, ...(chance || of.lab ? { lab: true as const } : {}) })
       if (!r.ok) throw new Refused(r.status ?? 409, r.error ?? 'it could not be woken')
       whole = undefined // the birth sees to it
       return { ...r, creatureId: at }
@@ -522,15 +526,80 @@ export function makeSteward(o: StewardOptions) {
   })
   // ---- mixing, the lab's money, and the family tree
   const spentByLab = () => askSpent<LabSpent>(o.models!.dir, o.models!.relayPort, '/spend/lab', (v) => sums(v, ['day', 'open', 'broken', 'ends', 'all']))
-  const labModels = o.models && { ...o.models, lab: spentByLab, room: async (m: ModelEntry) => { const s = (await readSpent(o.models!.dir, o.models!.relayPort))[m.id]; return Math.max(0, Math.min(...(['day', 'week'] as const).map((k) => m.money![k] - (s ? s[k] + s.held[k] : 0)))) } }
+  const labModels = o.models && { ...o.models, lab: spentByLab, room: roomOf }
   const mixing = makeMixing({
     keeperData: o.roots.keeperData, clock: o.clock, gone, envFor, inTurn,
     ...(labModels ? { models: labModels } : {}),
   })
+  /** What is left of a model's own money. */
+  async function roomOf(m: ModelEntry): Promise<number> {
+    const s = (await readSpent(o.models!.dir, o.models!.relayPort))[m.id]
+    return Math.max(0, Math.min(...(['day', 'week'] as const).map((k) => m.money![k] - (s ? s[k] + s.held[k] : 0))))
+  }
   const trialsFile = join(o.roots.keeperData, 'trials.db')
   let tried: Trials | null = null
   /** Tests, training and breeding. Opened when first asked for. */
-  const trials = (): Trials => (tried ??= makeTrials(trialsFile, { keeperData: o.roots.keeperData, clock: o.clock, gone, ids, envFor, inTurn, side: mixing.side, ...(labModels ? { models: labModels } : {}) }))
+  const trials = (): Trials => (tried ??= makeTrials(trialsFile, { keeperData: o.roots.keeperData, clock: o.clock, gone, ids: () => { const copies = new Set(readRegistry(o.roots.keeperData).filter((c) => c.copy).map((c) => c.id)); return ids().filter((id) => !copies.has(id)) }, envFor, inTurn, side: mixing.side, ...(labModels ? { models: labModels } : {}) }))
+  // ---- experiments with copies
+  const labFile = join(o.roots.keeperData, 'lab.db')
+  let lab: Experiments | null = null
+  const ALL_DAY = { kind: 'time', minutesPerDay: 1440 } as const
+  const modelFor = (id: string): ModelEntry => {
+    if (!o.models) throw new Refused(409, 'models are not kept on this host')
+    if (id === CLAUDE) throw new Refused(409, 'Copies cannot use your Claude plan, as they have no sign-in of their own. Choose a model from your list.')
+    const m = readModels(o.models.dir).find((x) => x.id === id)
+    if (!m) throw new Refused(404, 'no such model')
+    return m
+  }
+  /** Opened when first asked for. */
+  const experiments = (): Experiments => (lab ??= makeExperiments(labFile, {
+    now: o.clock,
+    living: async () => {
+      const copies = new Set(readRegistry(o.roots.keeperData).filter((c) => c.copy).map((c) => c.id))
+      return (await Promise.all(ids().filter((id) => !copies.has(id)).map(async (id) => { const env = envFor(id)!, l = nowLiving(env); return l ? [{ creature: id, name: await chosenName(env.owner ?? resolveOwner(env.dataDir), env.dataDir) ?? l.name }] : [] }))).flat()
+    },
+    model: async (id) => { const m = modelFor(id); checkGive(o.models!.dir, id, m.money ? undefined : ALL_DAY, await o.host.ready()); return { free: !m.money } },
+    estimate: async (id, work) => { const m = modelFor(id); return estimate(m, work, moneyOf(labLimit(o.models!.dir), m.money ? await spentByLab() : null), m.money ? await roomOf(m) : 0) },
+    room: () => o.lab?.room() ?? Infinity, atOnce: (free) => o.lab?.atOnce(free) ?? 4,
+    birth: async (b) => {
+      const m = modelFor(b.model), z = m.money ? sizesOf(m) : null
+      // enough for a wake to begin, and never more than all have together
+      const day = z ? Math.min(m.money!.day, Math.max(b.share, Math.ceil(Math.max(z.opening, z.largest) / 1e7) / 100)) : 0
+      const r = await newCopy(b.of === null ? { chance: b.nature! } : { creature: b.of, lab: true, held: true }, 'container', { do: 'creature-new', lifespanDays: null, mode: 'with', name: b.name, model: b.model, limit: z ? { kind: 'money', day, week: null } : ALL_DAY })
+      if (!r.ok) throw new Refused(r.status ?? 409, r.error ?? 'it could not be woken')
+      return { creature: r.creatureId!, life: r.lifeId! }
+    },
+    state: (id, life) => {
+      const env = envFor(id), b = env?.life ? readBirth(env.life.keeperData) : null
+      return b?.state === 'preparing' && b.lifeId === life ? 'coming' : env && nowLiving(env)?.lifeId === life ? 'here' : 'gone'
+    },
+    knows: (id) => existsSync(join(envFor(id)!.creatureHome, 'engine', 'src', 'place.ts')),
+    go: async (id) => {
+      try { const why = await noMoney(o.models!.dir, id); if (why) return why } catch (err) { if (err instanceof Refused) return err.message; throw err }
+      const env = envFor(id)!, owner = env.owner ?? resolveOwner(env.dataDir), control = join(env.dataDir, 'control')
+      writeAs(owner, env.dataDir, join(control, 'wake-now'), '')
+      removeAs(owner, env.dataDir, join(control, 'pause'))
+      return null
+    },
+    asleep: (id) => asleep(id, envFor(id)!),
+    rest: (id) => { restNow(id).catch((err) => console.error(`creature ${id} could not be sent to rest:`, (err as Error).message)) },
+    hold: (id) => { const env = envFor(id)!, flag = join(env.dataDir, 'control', 'pause'); if (!lstatSync(flag, { throwIfNoEntry: false })) writeAs(env.owner ?? resolveOwner(env.dataDir), env.dataDir, flag, '') },
+    shut: (id) => envFor(id)!.service('stop'),
+    end: (id, life) => { const env = envFor(id)!; return ending(join(env.dataDir, 'brain.db'), () => inTurn(id, () => overCopy(env, life))) },
+    keep: async (id, name) => {
+      const env = envFor(id)!, owner = env.owner ?? resolveOwner(env.dataDir), r = await copyKeep(id, env)
+      if (!r.ok) throw new Refused(r.status ?? 409, r.error ?? 'it could not be kept')
+      const said = await handle({ do: 'message', text: `That place is over, and from now on you live a life of your own here. What you remember of it is yours.${name === null ? '' : ` I call you ${name}: if you like the name, keep it with choose_name.`}` }, env)
+      if (!said.ok) console.error(`creature ${id} was not told that it is kept:`, said.error)
+      for (const f of ['wake-now', 'pause']) removeAs(owner, env.dataDir, join(env.dataDir, 'control', f))
+      env.service('start')
+    },
+  }))
+  const anyExperiments = () => lab !== null || existsSync(labFile)
+  const inExperiment = (id: number) => anyExperiments() && experiments().has(id)
+  async function handleExperiments(c: Record<string, unknown>): Promise<Result> {
+    try { const { estimate: cost, ...experiment } = await experiments().handle(c); return { ok: true, experiment, ...(cost ? { estimate: cost } : {}) } } catch (err) { return refused(String(c.do), err) }
+  }
   async function costsToday(): Promise<Costs> {
     const dir = o.models?.dir, paid = dir === undefined ? [] : readModels(dir).filter((m) => m.money)
     const plan = new Set(dir === undefined ? ids().filter((n) => inhabited(envFor(n)!) !== false) : usedBy(dir, CLAUDE))
@@ -625,6 +694,7 @@ export function makeSteward(o: StewardOptions) {
   async function handleAny(cmd: unknown): Promise<Result> {
     const c = isObj(cmd) ? cmd : {}
     if (typeof c.do === 'string' && /^(role|group|ask)-/.test(c.do)) return handleRoles(c)
+    if (typeof c.do === 'string' && /^(experiment|village)-/.test(c.do)) return handleExperiments(c)
     const r = await handleOne(cmd)
     // whatever a role did before, from now on it is as the person said
     if (r.ok && (c.do === 'pause' || c.do === 'resume') && anyRoles()) try { roles().touched(typeof c.creature === 'number' ? c.creature : 1) } catch (err) { console.error('roles:', (err as Error).message) }
@@ -755,6 +825,8 @@ export function makeSteward(o: StewardOptions) {
     /** At the helper's start: whoever was given a connection can reach it. */
     openConnections(): void { if (o.connections) letAllIn(o.connections, living()) },
     /** Every minute: energy a role gave for a day that is over is taken back. */
+    /** Every few seconds: the experiment that runs goes on. */
+    stepExperiments: async (): Promise<void> => { if (anyExperiments()) await experiments().tick() },
     settleRoles: async (): Promise<void> => { if (anyRoles()) await roles().settle() },
     /** What waited for the end of a wake or sleep is done for each creature that is asleep now: a token and the restart it
      *  needs, and the end of its earlier model. At the helper's start, every creature gets its mind.json again, and one

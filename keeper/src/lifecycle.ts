@@ -51,7 +51,9 @@ export type LifeEnv = {
   disconnect?: () => void
 }
 /** The genes someone is born from, and whose they were. */
-export type Seed = { genes: Genome['genes']; parents: Parent[]; generation: number; /** it is a copy of the first of `parents` */ whole?: WholeMind }
+export type Seed = { genes: Genome['genes']; parents: Parent[]; generation: number; /** it is a copy of the first of `parents` */ whole?: WholeMind
+  /** nobody's copy, but it lives as one: in their place, and nothing of it is kept */ guest?: true
+  /** nothing wakes it until somebody lets it go on */ held?: true }
 /** A whole mind on its way: its file, by what its memories are found, whether one of them was deleted for good meanwhile, and
  *  what is done when it is not needed any more. */
 export type WholeMind = { file: string; marks: [id: number, mark: string, made: number][]; spoilt: boolean; over(): void }
@@ -274,7 +276,8 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     }
     if (n.seed?.genes.look) { mkdirSync(e.backupDir, { recursive: true }); bornLike(e.backupDir, n.seed.genes.look, bornAt, n.lifespanDays) }
     if (n.firstMessage) writeAs(e.owner, e.dataDir, join(e.dataDir, 'control', 'inbox', `${bornAt}-first.json`), JSON.stringify({ text: n.firstMessage }))
-    writeLives(e, [...lives, { lifeId, name: n.name ?? null, bornAt, lifespanDays: n.lifespanDays, diesAt, mode: n.mode, diedAt: null, lastWords: null, archivePath: null, ...(n.seed ? { ...(whole ? { copyOf: n.seed.parents[0]! } : { parents: n.seed.parents }), generation: n.seed.generation } : {}) }])
+    writeLives(e, [...lives, { lifeId, name: n.name ?? null, bornAt, lifespanDays: n.lifespanDays, diesAt, mode: n.mode, diedAt: null, lastWords: null, archivePath: null, ...(n.seed ? { ...(whole || n.seed.guest ? { copyOf: n.seed.parents[0]! } : { parents: n.seed.parents }), generation: n.seed.generation } : {}) }])
+    if (n.seed?.held) writeAs(e.owner, e.dataDir, join(e.dataDir, 'control', 'pause'), '')
     rmSync(birthFile(e), { force: true })
     ops.enableStart()
   } catch (err) {
@@ -406,7 +409,7 @@ function wipeCopy(e: LifeEnv, life: LifeEntry, at: number, byHand: boolean): 'di
 
 /** A copy becomes one like all others: a child of the one it was copied from, with everything of it. */
 export function keepCopy(keeperData: string): void {
-  putLives(keeperData, readLives(keeperData).flatMap(({ copyOf, ...l }) => (!copyOf ? [l] : l.diedAt !== null ? [] : [{ ...l, parents: [copyOf], generation: (l.generation ?? 1) + 1 }])))
+  putLives(keeperData, readLives(keeperData).flatMap(({ copyOf, ...l }) => (!copyOf ? [l] : l.diedAt !== null ? [] : [copyOf.lifeId === null && copyOf.creature === null ? l : { ...l, parents: [copyOf], generation: (l.generation ?? 1) + 1 }])))
 }
 
 /** Moves its brain into the archive, as one file that Lives can read. One that does not answer goes there under another
@@ -456,6 +459,15 @@ export async function endNow(e: LifeEnv, confirmName: unknown): Promise<number> 
   if (!readEnding(e, life.lifeId)) writeFileSync(endingFile(e), JSON.stringify({ lifeId: life.lifeId, at: e.clock() }))
   await checkDeath(e)
   return life.lifeId
+}
+
+/** Ends the life of a copy, for whoever made it: its name need not be typed. */
+export async function endCopy(e: LifeEnv, lifeId: number): Promise<void> {
+  const life = readLives(e.keeperData).find((l) => l.diedAt === null)
+  if (!life || life.lifeId !== lifeId) return
+  if (!life.copyOf) throw new Invalid('it is not a copy')
+  if (!readEnding(e, lifeId)) writeFileSync(endingFile(e), JSON.stringify({ lifeId, at: e.clock() }))
+  if (await checkDeath(e) !== 'died') throw new Invalid('its life is not over yet')
 }
 
 /** Writes down that genes of others were mixed into whoever lives here. */

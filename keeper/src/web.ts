@@ -45,6 +45,7 @@ import { cutSteps, stepsOf, stepsText, versionBefore } from './steps.ts'
 import type { AnyCommand } from './helper-client.ts'
 import { askText, type Ask } from './asks.ts'
 import { connectionPages } from './web-connections.ts'
+import { experimentPages } from './web-experiments.ts'
 import { rolePages, type House } from './web-roles.ts'
 import { trialPages } from './web-trials.ts'
 import { howIs } from './role-serve.ts'
@@ -1173,6 +1174,7 @@ function makeSite(o: SiteOptions) {
     try { if (creature !== undefined && o.noteTo) o.noteTo(creature, payload); else o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ }
   } })
   const connectionRoute = connectionPages({ ask, json, readBody, withName, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
+  const experimentRoute = experimentPages({ ask, json, readBody, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
   // ending a life: its name typed back, a same-origin request, and at most END_MAX tries in END_WINDOW
   const END_MAX = 5
   const END_WINDOW = 15 * 60_000
@@ -1594,6 +1596,7 @@ function makeSite(o: SiteOptions) {
     if (c.do.startsWith('trial-')) return json(res, 400, { ok: false, error: 'the lab has routes of its own' })
     if (c.do.startsWith('project-')) return json(res, 400, { ok: false, error: 'projects of a team have routes of their own' })
     if (/^(role|group|ask)-/.test(c.do)) return json(res, 400, { ok: false, error: 'roles and what waits for a yes have routes of their own' })
+    if (/^(experiment|village)-/.test(c.do)) return json(res, 400, { ok: false, error: 'experiments have routes of their own' })
     if (c.do === 'creature-end') return json(res, 400, { ok: false, error: 'a life is ended through /api/creature/end' })
     const token = cookieOf(req) ?? ''
     const prev = lastSent.get(token)
@@ -1707,6 +1710,7 @@ function makeSite(o: SiteOptions) {
     if (ownModels && await connectionRoute(req, res, path)) return
     if (ownModels && await houseRoute(req, res, path)) return
     if (ownModels && await trialRoute(req, res, path, url.searchParams)) return
+    if (ownModels && await experimentRoute(req, res, path)) return
     if (ownModels && roleRoute && await roleRoute(req, res, path, url.searchParams)) return
 
     if (method === 'GET') {

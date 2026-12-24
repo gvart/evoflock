@@ -25,6 +25,8 @@ export type BoardServerOptions = {
   who?(req: IncomingMessage): Author | null
   /** what else is behind the same token (the chat); false when the address is none of its own */
   also?(id: number, req: IncomingMessage, res: ServerResponse): Promise<boolean>
+  /** what has tokens of its own; false when the address is none of its own */
+  apart?(req: IncomingMessage, res: ServerResponse): Promise<boolean>
 }
 
 const MAX_BODY = Math.ceil(MAX_IMAGE * 4 / 3) + 64 * 1024
@@ -64,6 +66,7 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
   }
 
   async function route(req: IncomingMessage, res: ServerResponse) {
+    if (o.apart && await o.apart(req, res)) return
     const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1]
     const remote = o.who ? o.who(req) : null
     const me = o.who ? remote?.creatureId ?? null : token ? o.creatureOf(token) : null
