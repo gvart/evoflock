@@ -204,6 +204,44 @@ Before an engine update, `deploy/trial-merge.sh <engine.bundle>` (as root on the
 
 `push.sh <pi-host> update` runs `trial-merge.sh` on the Pi first, after copying and before the update session. If it is not `clean`, push stops with the conflicting paths printed and nothing on the Pi changed. The creature's own commits are never overwritten: resolve the conflict in the export, then push again.
 
+## Versions, and deleting a memory
+
+A version is a whole copy of a creature's brain, one file in its `backups` folder (`/var/lib/keeper/backups` for creature 1).
+Names, notes, stars and the line they stand on are in `versions.json` beside them. Files from before there were versions
+are listed too.
+
+| Version | Made | Stays |
+|---|---|---|
+| `night` | by itself, every 24 hours | the last 14 |
+| `backup` | before an engine update, or by **Back up now** | the last 14 |
+| `hand` | by "save this moment" | 28 days |
+| `before` | when it goes back to an earlier one | 28 days, at most 14 |
+
+One with a star stays for good, and so does the one it lives on from. A deleted version can be brought back for a day.
+
+Commands go to `POST /api/command`, reads are `GET`. With many creatures, each is also under `/api/c/<id>/`.
+
+| | |
+|---|---|
+| `{"do":"version-save","name":…,"note":…,"star":…}` | saves it as it is now; answers with `version` |
+| `{"do":"version-set","id":…,"name":…,"note":…,"star":…,"gone":…}` | changes only what is given; `gone: true` deletes it, `false` brings it back |
+| `{"do":"version-back","id":…}` | goes back. Today is saved first: go back to the `version` it answers with to undo it |
+| `{"do":"memory-forget","id":…,"made":…}` | deletes a memory for good; `made` is its `createdAt` |
+| `/api/versions` | the list, newest first, and `head`: the one it lives on from |
+| `/api/versions/<id>` | what is in one: counts, its name, who it said it was |
+| `/api/versions/compare?from=<id>&to=<id>` | what came, went and changed; `now` is its brain today |
+
+**Deleting a memory cannot be undone.** The creature is stopped for a moment, which cuts a running wake short. The memory
+is taken out of its brain, of every version and of the copies the engine made before a change of its tables, together with
+its earlier wordings, its links and the note of the wake it was made from. Each file is written anew, checked, and then
+put in place of the old one. A version that could not be changed is named in `left`; it is tried again every night, and
+nobody can go back to it until then. `grew` and `from` are memories that came from this one or that it came from: they may
+say the same in other words, and they stay.
+
+What it does not reach: the keeper's log and its off-device mirror (they are chained, so that nobody can rewrite what
+happened), the creature's journal, the session history of the program it thinks with, messages and files it wrote, copies
+of the whole machine, and the archives of lives that are over.
+
 ## Its own face
 
 The creature can make its own face: an `index.html`, and anything it needs, in `~/face` (`/home/creature/face`). When that file exists, the face server on `127.0.0.1:7070` serves it at `/` and serves the other files from the same folder; otherwise it serves the plain face. The page should keep the `/state` stream (`EventSource("/state")`) open. If the page or a file of it was asked for and no client holds `/state` for five minutes after that, the plain face comes back, a `face-fallback` journal entry is written, and the next wake's prompt says `the plain face came back`. Its own face is tried again when `~/face/index.html` changes. The kiosk browser is not reloaded when this happens: it shows the plain face the next time it loads the page (restart the kiosk to see it at once).
