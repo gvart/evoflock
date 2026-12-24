@@ -17,10 +17,10 @@ const house_ = [
   page('jobs', 'Jobs', 'jobs', 400), page('projects', 'Projects', 'jobs', 410), page('starts', 'Automatic jobs', 'jobs', 420),
   page('team', 'Team', 'team', 500), page('roles', 'Roles', 'team', 510), page('daymany', 'One day for many', 'team', 520), page('evolution', 'How they grow', 'team', 530),
   page('lab', 'Lab', 'lab', 600), page('breed', 'Breed towards a goal', 'lab', 610), page('mix', 'Mix two', 'lab', 620), page('newborn', 'Newborn', 'lab', 630), page('family', 'Family', 'lab', 640), page('lives', 'Lives', 'lab', 650), page('tests', 'Tests', 'lab', 660),
-  page('train', 'Train', 'train', 670), page('experiments', 'Experiments', 'lab', 680), page('village', 'Village', 'lab', 690),
+  page('train', 'Train', 'train', 670), page('experiments', 'Experiments', 'lab', 680), page('village', 'Village', 'lab', 690), page('agent', 'An agent from evoflock.com', 'lab', 695),
   page('talk', 'Talk', 'talk', 700), page('boards', 'Boards', 'talk', 710),
   page('house', 'House', 'house', 790),
-  page('models', 'Models', 'settings', 820), page('connections', 'Connections', 'settings', 830), page('computers', 'Computers', 'settings', 840), page('app', 'Settings', 'settings', 800), page('phone', 'Your phone', 'settings', 845), page('size', 'How much you see', 'settings', 810), page('safety', 'Safety', 'settings', 850), page('costs', 'Costs', 'settings', 855),
+  page('models', 'Models', 'settings', 820), page('connections', 'Connections', 'settings', 830), page('computers', 'Computers', 'settings', 840), page('app', 'Settings', 'settings', 800), page('account', 'Evoflock account', 'settings', 847), page('phone', 'Your phone', 'settings', 845), page('size', 'How much you see', 'settings', 810), page('safety', 'Safety', 'settings', 850), page('costs', 'Costs', 'settings', 855),
   page('guide', 'Guide', 'settings', 900), page('start', 'Welcome', '', 950, { bare: true }), page('birth', 'Wake one more', '', 960),
 ]
 export const PAGES = new Map([...own, ...house_].map((p) => [p.name, p]))

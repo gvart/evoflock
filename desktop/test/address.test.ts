@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { forBrowser, onThisComputer, originFrom, sameOrigin } from '../src/address.ts'
+import { forBrowser, onThisComputer, originFrom, placeFromLink, sameOrigin } from '../src/address.ts'
 
 test('an address is taken as a person types it, and only its origin is kept', () => {
   for (const [typed, origin] of [
@@ -19,6 +19,11 @@ test('only the observatory itself counts as the observatory', () => {
 test('nothing but the web and mail is handed to the system', () => {
   assert.equal(forBrowser('https://claude.ai/x'), 'https://claude.ai/x')
   for (const bad of ['file:///etc/passwd', 'smb://host/x', 'javascript:alert(1)', 'ms-settings:x', 'x']) assert.equal(forBrowser(bad), null, bad)
+})
+
+test('a link of the app leads to the page of an agent, and nowhere else', () => {
+  for (const [link, place] of [['evoflock://agents/@ada-l/marlow', '#/agent/@ada-l/marlow'], ['evoflock://agents/%40ada-l/marlow/', '#/agent/@ada-l/marlow'], ['EVOFLOCK://agents/@ada-l/marlow/v/3', '#/agent/@ada-l/marlow/3']]) assert.equal(placeFromLink(link!), place, link)
+  for (const bad of ['', 'evoflock://', 'evoflock://agents/ada/marlow', 'evoflock://settings', 'evoflock://agents/@a/b/../../safety', 'evoflock://agents/@a/b#/safety', 'evoflock://agents/@a/b/v/0', 'https://evoflock.com/@a/b', '--flag']) assert.equal(placeFromLink(bad), null, bad)
 })
 
 test('it knows whether the observatory is on this computer', () => {

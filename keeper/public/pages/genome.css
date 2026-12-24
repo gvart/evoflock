@@ -20,6 +20,9 @@
 .gc-by { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 12px; margin-top: 18px } .gc-by > :last-child { grid-column: 1 / -1 } .gc-by .fd { width: 100%; margin-top: 6px } .gc-by .lab { display: block } .gc-by [aria-invalid] { border-color: var(--warn) }
 .gc-fi { margin-top: 14px; padding: 6px 16px; border-radius: 16px; background: var(--scan-body) } .gc-fi li { display: flex; gap: 10px; padding: 8px 0; line-height: 1.4 } .gc-fi li .ic { flex: none; margin-top: 2px } .gc-fi .ok .ic { color: var(--ok) } .gc-fi .odd .ic { color: var(--warn) } .gc-fi li > span { min-width: 0; overflow-wrap: anywhere } .gc-k { font-variant-numeric: tabular-nums; white-space: nowrap }
 .gc-od { display: flex; align-items: center; gap: 6px; color: var(--warn) } .gc-od .ic { flex: none }
+/* the site */
+.gc-sh { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 26px; padding: 18px 20px 20px; border-radius: 20px; background: var(--scan-body) }
+.gc-u { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 20px 0 6px } .gc-u > div { display: flex; gap: 10px } .gc-u .fd { flex: 1; min-width: 0 } .gc-u .btn { flex: none } .gc-u .sm { margin-top: 2px } .gc-u .sm a { text-decoration: underline; text-underline-offset: 3px }
 .gc-h { margin: 18px 0 2px } .gc-se { font-size: 18px; white-space: pre-line }
 @media (max-width: 1180px) { .gn-two { grid-template-columns: minmax(0, 1fr) 320px; gap: 24px 32px } .gn-in { width: calc(100% - 56px) } .gn-hx { width: 100px } .gn-b { padding-left: 116px } }
 .m .gn-two { grid-template-columns: minmax(0, 1fr); padding: 0 } .m .gn-in { width: calc(100% - 36px) } .m .gn-hx { width: 64px } .m .gn-b { padding-left: 74px } .m .gn-b > span { padding: 5px 10px } .m .gn-one { scroll-margin-top: 14px }

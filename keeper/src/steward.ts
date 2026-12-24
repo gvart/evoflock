@@ -746,11 +746,11 @@ export function makeSteward(o: StewardOptions) {
   }
   function handleGenomes(c: Record<string, unknown>): Result {
     try {
-      const dir = o.roots.keeperData, extra = Object.keys(c).filter((k) => !['do', c.do === 'genome-add' ? 'genome' : c.do === 'genome-list' ? '' : 'id'].includes(k))
+      const dir = o.roots.keeperData, extra = Object.keys(c).filter((k) => !['do', ...(c.do === 'genome-add' ? ['genome', 'from'] : c.do === 'genome-list' ? [] : ['id'])].includes(k))
       if (extra.length) throw new Refused(400, `unexpected fields: ${extra.join(', ')}`)
       switch (c.do) {
         case 'genome-list': return { ok: true, genomes: listGenomes(dir) }
-        case 'genome-add': return { ok: true, card: addGenome(dir, c.genome, o.clock()) }
+        case 'genome-add': return { ok: true, card: addGenome(dir, c.genome, o.clock(), c.from) }
         case 'genome-get': { const genome = getGenome(dir, c.id); return { ok: true, genome, check: checked(c.id as string, genome) } }
         case 'genome-remove': removeGenome(dir, c.id); return { ok: true }
         default: throw new Refused(400, 'unknown command')

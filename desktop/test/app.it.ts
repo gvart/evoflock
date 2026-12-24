@@ -65,6 +65,7 @@ before(async () => {
       life(dir, 'with'); life(d2, 'with')
       log2 = new EventLog(join(d2, 'events.db'))
       return {
+        evoflock: { base: 'http://127.0.0.1:9' }, // the real site is not asked in a test
         keeperData: dir, creatureData: dir, boardDb: join(dir, 'board', 'board.db'),
         creatures: {
           list: () => [{ id: 1, runtime: 'bare' as const }, { id: 2, runtime: 'container' as const }],
@@ -237,6 +238,18 @@ test('the panel says who is awake and pauses all', async () => {
   await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows().find((b) => b.webContents.getURL().includes('panel.html'))!.destroy() })
 })
 
+test('"Open in Evoflock" on a site shows that agent, and brings nothing in; a link to anywhere else shows only the window', async () => {
+  const press = (link: string) => app.evaluate(({ app: a }, l) => { a.emit('second-instance', {}, ['evoflock', l]) }, link)
+  await press('evoflock://agents/@ada-l/marlow')
+  const p = await page('#/agent/@ada-l/marlow')
+  assert.ok(p.url().startsWith(w.base))
+  await until('the window shows', () => visible(w.base))
+  await press('evoflock://settings/safety')
+  await new Promise((r) => setTimeout(r, 300))
+  assert.ok(p.url().endsWith('#/agent/@ada-l/marlow'))
+  await p.evaluate(() => { location.hash = '#/' })
+})
+
 test('"all pause" on closing: quitting pauses them, and the next start lets them go on, still logged in', async () => {
   const before = sent2.length
   await app.close()
@@ -255,13 +268,14 @@ test('started by the computer it shows no window; an observatory that is gone is
   await launch('--hidden')
   await new Promise((r) => setTimeout(r, 1500))
   assert.equal(await visible(w.base) || await visible('connect.html'), false)
-  // a second start asks the first one for its window
-  await app.evaluate(({ app: a }) => { a.emit('second-instance') })
+  // a second start asks the first one for its window; a link on a page of evoflock.com does the same
+  await app.evaluate(({ app: a }) => { a.emit('second-instance', {}, ['evoflock', 'evoflock://agents/@ada-l/marlow/v/3']) })
   const p = await page('connect.html#gone')
   await p.waitForFunction(() => document.getElementById('title')!.textContent === 'It does not answer')
   await shot(p, 'gone')
   const back = createServer((q, r) => { r.setHeader('content-type', q.url === '/' ? 'text/html' : 'application/json'); r.statusCode = q.url === '/' ? 200 : 401; r.end(q.url === '/' ? '<title>Observatory</title>' : '{}') }).listen(port, '127.0.0.1')
   await p.click('#again')
-  await page(w.base)
+  // what the link leads to waited for it
+  await page(`${w.base}/#/agent/@ada-l/marlow/3`)
   back.closeAllConnections(); back.close()
 })

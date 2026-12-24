@@ -24,6 +24,13 @@ export function forBrowser(url: string): string | null {
   } catch { return null }
 }
 
+/** The place in the observatory that a link of the app leads to: evoflock://agents/@maker/agent, or with /v/3 at the end. Any site can
+ *  have such a link, so nothing but the page of an agent is reached by one, and that page only asks. */
+export function placeFromLink(link: string): string | null {
+  const m = /^evoflock:\/\/agents\/@([a-z0-9-]{1,40})\/([a-z0-9-]{1,60})(?:\/v\/([1-9]\d{0,5}))?\/?$/i.exec(link.replace(/%40/i, '@'))
+  return m ? `#/agent/@${m[1]}/${m[2]}${m[3] ? `/${m[3]}` : ''}` : null
+}
+
 /** Whether the observatory runs on this computer, so that its sleep is the creatures' sleep. */
 export function onThisComputer(origin: string | null): boolean {
   if (origin === null) return false

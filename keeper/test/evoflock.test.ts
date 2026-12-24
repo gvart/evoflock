@@ -1,0 +1,119 @@
+// An account on evoflock.com, and agents from and for there: over the real addresses of the pages, with a stand-in for the site.
+import { after, before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { refFrom, SITE } from '../src/evoflock.ts'
+import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
+import { evoflock, FILE } from './fixtures/evoflock.ts'
+
+let hub: Awaited<ReturnType<typeof evoflock>>, house: Demo, cookie = ''
+before(async () => {
+  hub = await evoflock()
+  house = await demo({ evoflock: { base: hub.base, every: 20 } })
+  cookie = (await fetch(`${house.base}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: DEMO_PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
+})
+after(async () => { await house.close(); await hub.close() })
+const api = async (method: string, path: string, body?: unknown, more: Record<string, string> = { origin: house.base }) => {
+  const r = await fetch(`${house.base}/api${path}`, { method, headers: { cookie, ...more, ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+  return { status: r.status, ...(await r.json() as any) }
+}
+const until = async (state: string) => { for (let i = 0; i < 300; i++) { const v = await api('GET', '/evoflock'); if (v.state === state) return v; await new Promise((r) => setTimeout(r, 15)) } assert.fail(`never ${state}`) }
+const signIn = async () => { const w = await api('POST', '/evoflock/login', {}); hub.answer(w.code, 'yes'); return until('in') }
+const files = (dir: string): string[] => readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name))
+
+test('the link of an agent is taken as somebody has it, and nothing else is', () => {
+  const v = { maker: 'ada-l', agent: 'marlow', version: null }
+  for (const s of ['https://evoflock.com/@ada-l/marlow', ' evoflock.com/@Ada-L/marlow/ ', 'https://www.evoflock.com/@ada-l/marlow?said=published#x', 'evoflock://agents/@ada-l/marlow', '@ada-l/marlow']) assert.deepEqual(refFrom(s), v, s)
+  for (const s of ['https://evoflock.com/@ada-l/marlow/v/3', 'evoflock://agents/@ada-l/marlow/v/3', 'https://evoflock.com/@ada-l/marlow/v/3/file']) assert.deepEqual(refFrom(s), { ...v, version: 3 }, s)
+  for (const s of ['', null, 'marlow', 'https://evoflock.com/agents', 'https://evil.example/@ada-l/marlow', 'https://evoflock.com.evil.example/@ada-l/marlow', 'https://evoflock.com@evil.example/@ada-l/marlow', 'evoflock://settings/@a/b', '@ada-l/../x', '@ada-l/marlow/v/0', '@-a/b', `@a/${'b'.repeat(600)}`]) assert.throws(() => refFrom(s), /not the link of an agent/, String(s))
+  assert.equal(SITE, 'https://evoflock.com')
+})
+
+test('signing in: a code to say yes to, and then the key, which is kept locked and never shown', async () => {
+  assert.equal((await fetch(`${house.base}/api/evoflock`)).status, 401)
+  assert.equal((await api('POST', '/evoflock/login', {}, {})).status, 403)
+  assert.equal((await api('GET', '/evoflock')).state, 'out')
+  const w = await api('POST', '/evoflock/login', { fresh: true })
+  assert.equal(w.state, 'waiting')
+  assert.equal(w.link, `${hub.base}/link?code=${w.code}&new=1`, 'the address is made here, not taken from the answer')
+  assert.match(hub.names.at(-1)!, /^Evoflock/)
+  hub.answer(w.code, 'yes')
+  const v = await until('in')
+  assert.deepEqual([v.username, v.page, v.code, v.trouble], ['vera-v', `${hub.base}/@vera-v`, null, null])
+  assert.doesNotMatch(JSON.stringify([w, v]), /SENTINEL/)
+  assert.deepEqual(files(house.keeperData).filter((f) => readFileSync(f).includes('SENTINEL')), [])
+  assert.equal(statSync(join(house.keeperData, 'evoflock', 'account.json')).mode & 0o777, 0o600)
+  assert.deepEqual((await api('GET', '/evoflock/mine')).agents, [{ name: 'Old Moss', slug: 'old-moss', latest: 2, page: `${hub.base}/@vera-v/old-moss` }])
+})
+
+test('signing out ends the key on the site too; one that was ended there is said in words', async () => {
+  assert.equal(hub.keys.size, 1)
+  assert.equal((await api('DELETE', '/evoflock')).state, 'out')
+  assert.equal(hub.keys.size, 0)
+  await signIn()
+  hub.keys.clear()
+  const r = await api('GET', '/evoflock/mine')
+  assert.equal(r.status, 409, 'a 401 would sign the page out of the house'); assert.match(r.error, /was disconnected on/)
+  const v = await api('GET', '/evoflock')
+  assert.equal(v.state, 'out'); assert.match(v.trouble, /disconnected/)
+})
+
+test('a no, a sign-in that was called off, and a site that is away', async () => {
+  let w = await api('POST', '/evoflock/login', {})
+  hub.answer(w.code, 'no')
+  assert.match((await until('out')).trouble, /You said no/)
+  w = await api('POST', '/evoflock/login', {})
+  assert.equal((await api('DELETE', '/evoflock/login')).state, 'out')
+  hub.answer(w.code, 'yes')
+  await new Promise((r) => setTimeout(r, 150))
+  assert.equal((await api('GET', '/evoflock')).state, 'out')
+  w = await api('POST', '/evoflock/login', {})
+  hub.how.away = true
+  await new Promise((r) => setTimeout(r, 100))
+  assert.equal((await api('POST', '/evoflock/login', {})).status, 502)
+  assert.equal((await api('GET', '/evoflock/agent?at=@ada-l/marlow')).status, 502)
+  hub.how.away = false
+  assert.equal((await signIn()).username, 'vera-v')
+})
+
+test('an agent is looked at, then brought in once, and it is known where it came from', async () => {
+  const { agent } = await api('GET', `/evoflock/agent?at=${encodeURIComponent(`${hub.base}/@ada-l/marlow`)}`)
+  assert.deepEqual([agent.name, agent.maker, agent.version, agent.latest, agent.stars, agent.licence, agent.notes], ['Marlow', 'ada-l', 2, 2, { stars: 4.5, from: 12 }, 'cc-by-4.0', 'Knows the sea too'])
+  assert.deepEqual((await api('GET', '/genomes')).genomes, [], 'looking brings nothing in')
+  assert.equal((await api('GET', '/evoflock/agent?at=@ada-l/marlow/v/1')).agent.version, 1)
+  assert.equal((await api('GET', '/evoflock/agent?at=@ada-l/marlow/v/9')).status, 404)
+  assert.equal((await api('GET', '/evoflock/agent?at=@ada-l/nobody')).status, 404)
+  const r = await api('POST', '/evoflock/bring', { at: '@ada-l/marlow' })
+  assert.equal(r.status, 200, r.error)
+  assert.deepEqual(r.genome.from, { maker: 'ada-l', agent: 'marlow', version: 2 })
+  const again = await api('POST', '/evoflock/bring', { at: '@ada-l/marlow' })
+  assert.deepEqual([again.again, again.genome.id], [true, r.genome.id])
+  assert.equal((await api('GET', '/genomes')).genomes.length, 1)
+  assert.deepEqual((await api('GET', `/genomes/${r.genome.id}`)).genome.genes.beliefs, FILE.genes.beliefs)
+  assert.equal((await api('POST', '/evoflock/bring', { at: '@ada-l/marlow/v/1' })).genome.from.version, 1)
+})
+
+test('a file that is not what the site says it is, is not taken', async () => {
+  for (const g of (await api('GET', '/genomes')).genomes) await api('DELETE', `/genomes/${g.id}`)
+  hub.how.broken = true
+  const r = await api('POST', '/evoflock/bring', { at: '@ada-l/marlow' })
+  hub.how.broken = false
+  assert.equal(r.status, 502); assert.match(r.error, /did not arrive as it should/)
+  assert.deepEqual((await api('GET', '/genomes')).genomes, [])
+})
+
+test('sharing: the file goes to the site as it is, and the answer is the page to read it on; memories never go', async () => {
+  const g = await (await fetch(`${house.base}/api/c/1/genome?name=Alba&with=nature,beliefs`, { headers: { cookie } })).json()
+  const r = await api('POST', '/evoflock/share', g)
+  assert.equal(r.status, 200, r.error); assert.equal(r.review, `${hub.base}/new/draft1`)
+  assert.deepEqual(hub.uploads[0], { genome: g, agent: null })
+  assert.equal((await api('POST', '/evoflock/share?agent=old-moss', g)).review, `${hub.base}/new/draft2`)
+  assert.equal(hub.uploads[1]!.agent, 'old-moss')
+  const m = await (await fetch(`${house.base}/api/c/1/genome?name=Alba&with=nature,memories`, { headers: { cookie } })).json()
+  assert.match((await api('POST', '/evoflock/share', m)).error, /never shared/)
+  assert.equal((await api('POST', '/evoflock/share', { x: 1 })).status, 400)
+  await api('DELETE', '/evoflock')
+  assert.equal((await api('POST', '/evoflock/share', g)).status, 409)
+  assert.equal(hub.uploads.length, 2)
+})
