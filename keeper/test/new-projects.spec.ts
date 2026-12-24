@@ -1,0 +1,165 @@
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
+import { workIn } from './fixtures/work.ts'
+
+let house: Demo, work: ReturnType<typeof workIn>
+test.beforeAll(async () => { house = await demo(); work = workIn(house) })
+test.afterAll(async () => { await house.close() })
+
+/** Signs in and opens an address. What the browser complains about later is in the list it returns. */
+async function enter(page: Page, hash: string, o: { theme?: string; width?: number; height?: number } = {}): Promise<string[]> {
+  const wrong: string[] = []
+  await page.setViewportSize({ width: o.width ?? 1440, height: o.height ?? 900 })
+  await page.addInitScript((theme) => { if (theme) localStorage.setItem('theme', theme) }, o.theme)
+  await page.goto(`${house.base}/new/${hash}`)
+  await page.getByLabel('Password').waitFor()
+  page.on('pageerror', (e) => wrong.push(String(e)))
+  page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) wrong.push(m.text()) })
+  await page.getByLabel('Password').fill(DEMO_PASSWORD)
+  await page.keyboard.press('Enter')
+  await page.locator('#page h1').waitFor()
+  return wrong
+}
+/** Picks from one of our own lists. */
+async function choose(at: Page | Locator, name: string, option: string): Promise<void> {
+  const box = at.getByRole('combobox', { name: new RegExp(`^${name}`) })
+  await box.click()
+  await box.page().getByRole('option', { name: option, exact: true }).click()
+}
+/** What does not fit, is too small to press or too small to read. */
+const cramped = (page: Page, phone: boolean) => page.evaluate((touch) => {
+  const b = document.querySelector('#page > .body')!, out: string[] = []
+  if ([document.documentElement, b].some((e) => e.scrollWidth > e.clientWidth)) out.push('scrolls sideways')
+  for (const e of b.querySelectorAll<HTMLElement>('*')) {
+    if (!e.offsetParent || e.closest('.vh, svg')) continue
+    if ([...e.childNodes].some((c) => c.nodeType === 3 && c.textContent!.trim()) && parseFloat(getComputedStyle(e).fontSize) < 14) out.push(`small text: ${e.textContent}`)
+    if (!touch || !e.matches('button, a, input, select, textarea')) continue
+    const r = (e.closest('.cs, label') ?? e).getBoundingClientRect()
+    if (r.width < 44 || r.height < 44) out.push(`small to press: ${e.textContent || e.id}, ${Math.round(r.width)} by ${Math.round(r.height)}`)
+  }
+  return out
+}, phone)
+/** Words that are hard to read on what is behind them. */
+const pale = (page: Page) => page.evaluate(() => {
+  const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
+  const rgb = (s: string) => { c.clearRect(0, 0, 1, 1); c.fillStyle = s; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data] }
+  const lum = (v: number[]) => { const [r, g, b] = v.map((x) => { const y = x / 255; return y <= 0.03928 ? y / 12.92 : ((y + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! }
+  const out: string[] = []
+  for (const e of document.querySelectorAll<HTMLElement>('#page > .body *')) {
+    if (!e.offsetParent || e.closest('.vh, [disabled], .bok, .old, svg') || ![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim())) continue
+    let at: HTMLElement | null = e, back = [0, 0, 0, 0]
+    while (at && back[3]! < 255) { back = rgb(getComputedStyle(at).backgroundColor); at = at.parentElement }
+    const [a, b] = [lum(rgb(getComputedStyle(e).color).slice(0, 3)), lum(back.slice(0, 3))], x = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+    if (x < 4.5) out.push(`${e.textContent!.trim().slice(0, 40)}: ${x.toFixed(2)}`)
+  }
+  return out
+})
+const STEPS = [{ title: 'List the birds', who: 'Moss', after: [], minutes: 20 }, { title: 'Record their songs', who: 'Pip', after: [1], minutes: 40 }, { title: 'Draw each bird', who: 'Alba', after: [1], minutes: 60 }, { title: 'Put it together', who: 'Alba', after: [2, 3], minutes: 30 }]
+const planned = (name: string) => { const { id } = work.projects.create({ name, about: 'Birds, for the balcony', team: [1, 2, 3], lead: 1, most: 10 }); work.step(1, 'plan', { project: id, gives: 'A guide of 12 pages', steps: STEPS }); return id }
+const yes = (id: number) => { const w = work.projects.waiting().find((x) => x.kind === 'result' && x.project === id)!; work.projects.answer(w.id, true, undefined) }
+
+test('a job for a team waits for its plan, and the plan for a yes', async ({ page }) => {
+  const wrong = await enter(page, '#/jobs/new/team')
+  await page.getByLabel('What should be done?').fill('A small book about the birds on my balcony')
+  await expect(page.getByRole('heading', { name: 'Who works on it' })).toBeVisible()
+  await choose(page, 'In charge', 'Moss')
+  await page.getByRole('button', { name: 'Make the plan' }).click()
+  await expect(page).toHaveURL(/#\/projects\/\d+$/)
+  await expect(page.getByRole('heading', { name: 'Moss makes the plan' })).toBeVisible()
+  await expect(page.getByText('Nothing else starts before you have seen it.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Start the team' })).toHaveCount(0)
+  const id = Number(page.url().split('/').pop())
+  work.step(2, 'plan', { project: id, gives: 'A book of 12 pages', steps: [{ title: 'Write it', who: 'Moss', after: [], minutes: 30 }] })
+  await expect(page.getByRole('heading', { name: 'Moss would do it like this' })).toBeVisible({ timeout: 12_000 })
+  await page.getByRole('button', { name: 'Ask for another plan' }).click()
+  await page.getByLabel('What should be different?').fill('With pictures')
+  await page.getByRole('button', { name: 'Ask again' }).click()
+  await expect(page.getByRole('heading', { name: 'Moss makes the plan' })).toBeVisible()
+  expect(wrong).toEqual([])
+})
+
+test('the plan as you changed it is the one that starts', async ({ page }) => {
+  const id = planned('A bird guide')
+  const wrong = await enter(page, `#/projects/${id}`)
+  await expect(page.getByRole('group', { name: 'Alba' }).getByRole('button')).toHaveCount(2)
+  await page.getByRole('button', { name: /^Draw each bird/ }).click()
+  await choose(page.getByRole('region', { name: 'The step you chose' }), 'Who does it', 'You')
+  await expect(page.getByRole('group', { name: 'You' }).getByRole('button', { name: /Draw each bird/ })).toBeVisible()
+  await page.getByRole('button', { name: /^Record their songs/ }).click()
+  await page.getByRole('button', { name: 'Leave it out' }).click()
+  await expect(page.getByRole('button', { name: /^Record their songs/ })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Add a step' }).click()
+  await page.getByLabel('What is done in the new step').fill('Read it aloud')
+  await page.getByRole('button', { name: 'Add it' }).click()
+  await expect(page.getByRole('button', { name: /^Read it aloud/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Start the team' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Start the team' }).click()
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible()
+  const p = work.projects.get(id)
+  expect(p.state).toBe('running')
+  expect(p.steps.filter((s) => s.state !== 'dropped').map((s) => [s.title, s.who?.id ?? null])).toEqual([['List the birds', 2], ['Draw each bird', null], ['Put it together', 1], ['Read it aloud', 1]])
+  expect(wrong).toEqual([])
+})
+
+test('while it runs: a question, a result sent back, and a step of your own', async ({ page }) => {
+  const id = planned('A guide to owls'); work.projects.start(id)
+  work.step(2, 'hand_in', { project: id, step: 1, text: 'Twelve birds come by.' })
+  const wrong = await enter(page, `#/projects/${id}`)
+  await expect(page.getByText('Moss shows you “List the birds”')).toBeVisible()
+  await page.getByRole('button', { name: 'Change something' }).click()
+  await page.getByLabel('What should be different?').fill('Only owls')
+  await page.getByRole('button', { name: 'Send it back' }).click()
+  await expect(page.getByText('Moss shows you')).toHaveCount(0)
+  work.step(2, 'hand_in', { project: id, step: 1, text: 'Three owls.' }); yes(id)
+  work.step(1, 'take', { project: id, step: 3 }); work.step(1, 'ask', { project: id, step: 3, text: 'Pencil or colour?', options: ['Pencil', 'Colour'] })
+  work.step(3, 'take', { project: id, step: 2 }); work.step(3, 'progress', { project: id, step: 2, done: 1, of: 3, text: 'songs recorded' })
+  await expect(page.getByText('Alba asks: Pencil or colour?')).toBeVisible({ timeout: 12_000 })
+  await expect(page.getByRole('button', { name: /^Record their songs/ })).toContainText('1 of 3')
+  await page.getByRole('button', { name: 'Pencil', exact: true }).click()
+  await expect(page.getByText('Alba asks: Pencil or colour?')).toHaveCount(0)
+  expect(work.projects.get(id).steps[2]!.state).toBe('ready')
+  await page.getByRole('button', { name: /^Record their songs/ }).click()
+  await choose(page.getByRole('region', { name: 'The step you chose' }), 'Who does it', 'You')
+  await expect(page.getByText('Your turn: Record their songs')).toBeVisible()
+  await page.getByRole('button', { name: 'It is done' }).click()
+  await expect(page.getByText('Your turn: Record their songs')).toHaveCount(0)
+  await page.getByRole('button', { name: /^Look inside, |^Look inside$/ }).first().click()
+  await expect(page.getByRole('dialog')).toContainText('Three owls.')
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+  await page.getByRole('button', { name: 'What happened' }).click()
+  await expect(page.getByText('Alba asked you: Draw each bird')).toBeVisible()
+  await page.getByRole('button', { name: 'Pause' }).click()
+  await page.getByRole('button', { name: 'Go on' }).click()
+  await page.getByRole('button', { name: 'End it' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'End it' }).click()
+  await expect(page.getByText(/^You ended it/).first()).toBeVisible()
+  expect(wrong).toEqual([])
+})
+
+test('what is done shows what came of it, and an address of nothing says so', async ({ page }) => {
+  const p = work.projects.create({ name: 'A party', about: 'A party for 20', team: [1, 2], lead: null, steps: [{ title: 'Write the invitation', who: 1, after: [] }], start: true })
+  work.step(1, 'hand_in', { project: p.id, step: 1, text: 'Dear all, come on Friday.' }); yes(p.id)
+  await enter(page, '#/projects')
+  await page.getByRole('link', { name: /A party/ }).click()
+  await expect(page.getByText('Dear all, come on Friday.')).toBeVisible()
+  await expect(page.getByText('Made by Alba')).toBeVisible()
+  await page.evaluate(() => { location.hash = '#/projects/99999' })
+  await expect(page.getByRole('heading', { name: 'There is no such project' })).toBeVisible()
+})
+
+for (const theme of ['dark', 'light']) test(`everything fits and can be read at each width, ${theme}`, async ({ page }) => {
+  const wait = work.projects.create({ name: 'It waits for a plan', about: 'Something', team: [1, 2, 3], lead: 2 }).id, plan = planned('A rather long name for a book about birds of the balcony'), run = planned('It runs'); work.projects.start(run)
+  work.step(2, 'hand_in', { project: run, step: 1, text: 'Twelve birds come by.' }); yes(run)
+  work.step(1, 'take', { project: run, step: 3 }); work.step(1, 'ask', { project: run, step: 3, text: 'Pencil or colour?', options: ['Pencil', 'Colour'] })
+  await enter(page, `#/projects/${run}`, { theme })
+  for (const [width, height] of [[1440, 900], [1000, 760], [959, 640], [390, 844], [320, 640]] as const) {
+    await page.setViewportSize({ width, height })
+    for (const hash of ['#/projects', `#/projects/${wait}`, `#/projects/${plan}`, `#/projects/${run}`]) {
+      await page.evaluate((h) => { location.hash = h }, hash)
+      await expect(page.locator('.jbp')).toBeVisible()
+      await page.waitForTimeout(350)
+      expect(await cramped(page, width < 960), `${hash} at ${width}`).toEqual([])
+      expect(await pale(page), `${hash} at ${width}`).toEqual([])
+    }
+  }
+})
