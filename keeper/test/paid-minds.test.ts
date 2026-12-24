@@ -45,7 +45,7 @@ test('a model of each provider can be added, always at its own address', async (
     assert.deepEqual(says(await w.addPaid({ provider, baseUrl: 'https://example.com' })), [400, 'the address of this provider is fixed and cannot be entered'])
   }
   assert.equal(readModels(w.models).length, 3)
-  assert.deepEqual(says(await w.addPaid({ provider: 'x' })), [400, 'provider must be local, openrouter, openai, gemini or anthropic'])
+  assert.deepEqual(says(await w.addPaid({ provider: 'x' })), [400, 'provider must be local, chatgpt, openrouter, openai, gemini or anthropic'])
 })
 
 test('the engine must be one that can speak to such a model, also the older one that could be put back', async () => {

@@ -23,7 +23,7 @@ const quiet = (p) => p.catch((err) => { if (err.status === 401 || err.name === '
 const cannot = (m) => (m.broken ? 'Its settings can’t be read.' : m.money?.varies ? 'It has no fixed price.' : m.money?.low ? 'Its limit is too low.' : m.test && !m.test.answered ? 'It didn’t answer when it was tested.' : m.test && !m.test.tools ? 'It can’t use tools.' : '')
 const usd = (v) => `$${Number.isInteger(v) ? v : v.toFixed(2)}`
 const amounts = (m) => [m.money.day === null ? '' : `${usd(m.money.day)} a day`, m.money.week === null ? '' : `${usd(m.money.week)} a week`].filter(Boolean).join(' and ')
-const about = (m) => cannot(m) || (m.id === 'claude' ? 'Through your Claude plan. It has to be signed in for itself, in its settings.' : m.money ? `You pay for what it uses, at most ${amounts(m)}${m.usedBy.length ? ', together with the others' : ''}.` : 'It costs nothing, and may think slowly.')
+const about = (m) => cannot(m) || (m.id === 'claude' ? 'Through your Claude plan. It has to be signed in for itself, in its settings.' : m.money ? `You pay for what it uses, at most ${amounts(m)}${m.usedBy.length ? ', together with the others' : ''}.` : m.provider === 'chatgpt' ? 'Through your ChatGPT plan. When that is used up, it sleeps.' : 'It costs nothing, and may think slowly.')
 
 /** Where it can live: {id, host, runtime, name, line, off} */
 function places() {

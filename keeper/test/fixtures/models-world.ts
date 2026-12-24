@@ -12,11 +12,13 @@ import { openSpend } from '../../src/spend.ts'
 import { startRelay } from '../../src/relay.ts'
 import { untouched } from './spend.ts'
 import { mindWorld, PRICE } from './minds.ts'
+import type { openAI } from './openai.ts'
 import { NOON } from './till.ts'
 import { fakePi, good, wordIn } from './probe.ts'
 import { makeWorld, T0 } from './seed.ts'
 
 export const MODELS = ['qwen3:8b', 'gemma3:12b', 'llama3.2:3b', 'gpt-oss:20b', '<b>odd</b>:1b']
+type AI = Awaited<ReturnType<typeof openAI>>
 type Script = Parameters<typeof startFakeOpenai>[0]
 export { good }
 /** It answers, but writes no tool call. */
@@ -49,11 +51,11 @@ export async function modelServer(script: Script = good, key?: string) {
 const life = { lifeId: 1, name: 'Wren', bornAt: T0 - 11.5 * 86_400_000, lifespanDays: null, diesAt: null, mode: 'with', diedAt: null, lastWords: null, archivePath: null }
 
 /** `alive: false`: nobody lives there yet. `setupDone: false`: the first run. */
-export async function modelsWorld(o: { alive?: boolean; login?: boolean; setupDone?: boolean; paid?: Awaited<ReturnType<typeof paidSide>>; free?: NonNullable<Parameters<typeof mindWorld>[0]>['free'] } = {}) {
+export async function modelsWorld(o: { alive?: boolean; login?: boolean; setupDone?: boolean; paid?: Awaited<ReturnType<typeof paidSide>>; free?: NonNullable<Parameters<typeof mindWorld>[0]>['free']; /** a stand-in for OpenAI, to sign in at */ ai?: AI } = {}) {
   const alive = o.alive !== false
   const at = { dir: '' }
-  const relay = await startRelay({ get dir() { return at.dir }, port: 0, spend: o.paid?.spend ?? untouched, ...(o.paid ? { reach: o.paid.reach } : {}), host: '127.0.0.1', keyOf: (id, url) => keyReader(at.dir)(id, url) })
-  const m = mindWorld({ alive, login: o.login, relayPort: relay.port, test: () => ({ bin: fakePi(), timeoutMs: 20_000 }), ...(o.free ? { free: o.free } : {}) })
+  const relay = await startRelay({ get dir() { return at.dir }, port: 0, spend: o.paid?.spend ?? untouched, ...(o.paid ? { reach: o.paid.reach } : o.ai ? { reach: o.ai.reach } : {}), host: '127.0.0.1', keyOf: (id, url) => keyReader(at.dir)(id, url) })
+  const m = mindWorld({ alive, login: o.login, relayPort: relay.port, test: () => ({ bin: fakePi(), timeoutMs: 20_000 }), ...(o.free ? { free: o.free } : {}), ...(o.ai ? { plan: o.ai.at } : {}) })
   at.dir = m.models
   const w = await makeWorld({ settings: true, web: (dir) => ({ keeperData: dir, creatureData: dir, ...(o.paid ? { reach: (u: string) => (u === BASE.openrouter ? o.paid!.listAt : o.paid!.reach(u)) } : {}), nameOf: () => (alive ? 'Wren' : null), send: async (c) => {
     // its schedule and limits are not what is tested here

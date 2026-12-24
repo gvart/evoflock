@@ -294,6 +294,10 @@ setInterval(() => { lookAfterCanvases().catch((err) => console.error('canvases:'
 const keepFree = () => { steward.keepFree().catch((err) => console.error('the free model:', err)) }
 keepFree()
 setInterval(keepFree, 10_000)
+// the sign-in with ChatGPT lasts an hour, and is renewed before
+const keepPlan = () => { steward.keepPlan().catch((err) => console.error('the sign-in with ChatGPT:', (err as Error).message)) }
+keepPlan()
+setInterval(keepPlan, 30_000)
 // a creature in a container that stopped is guarded and started again, as systemd does for creature 1
 setInterval(() => { try { containers.supervise() } catch (err) { console.error('supervise:', err) } }, 10_000)
 

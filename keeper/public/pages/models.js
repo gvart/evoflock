@@ -9,10 +9,11 @@ import { ask, dialog, did, icon, pick, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { frame } from './app-frame.js'
 import { sign } from './connections-brands.js'
-import { cannot, connectAI, field, keyKind, limitsOf, makerOf, priceForm, rate, runTest, sentence, testing, usd } from './connections-forms.js'
+import { cannot, connectAI, field, keyKind, limitsOf, makerOf, PLAN, priceForm, rate, runTest, sentence, testing, usd, USAGE } from './connections-forms.js'
 
 const quiet = (p) => p.catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
 const isClaude = (m) => m.id === 'claude'
+const isPlan = (m) => m.provider === 'chatgpt'
 const local = () => living().filter((c) => !c.host) // a creature on another computer has only Claude
 const COUNT = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine']
 const names = (l) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`)
@@ -23,6 +24,7 @@ const keyRefused = (m) => /key/i.test(m.test?.error ?? '') && !m.test.answered
 function standing(m) {
   if (testing(m.id)) return { word: 'It is being asked. This can take up to four minutes.', is: '' }
   const no = cannot(m)
+  if (isPlan(m) && keyRefused(m)) return { word: 'It needs a new sign-in', is: 'bad', more: sentence(m.test.error) }
   if (keyRefused(m)) return { word: 'The key was refused', is: 'bad', more: `${sentence(m.test.error)} Give it a new key to go on.` }
   if (no) return { word: m.test && !m.test.answered ? 'It didn’t answer' : 'No creature can use it', is: 'bad', more: no }
   if (m.money?.confirm) return { word: 'Its price changed', is: 'warn', more: 'The higher price counts until you look at it.' }
@@ -124,8 +126,8 @@ ${isClaude(m) ? '' : m.money ? html`<div class="aif"><span class="lab">How much 
 }
 const itemsOf = (cx, m) => (m.broken ? [{ icon: 'trash', text: 'Remove it', bad: true, do: () => remove(cx, m) }] : [
   local().length && !cannot(m) && { icon: 'people', text: 'Give it to someone', key: 'g', do: async () => { if (await give(m)) void cx.reload() } }, { icon: 'play', text: 'Test it', key: 't', do: () => tryIt(cx, m) }, '-',
-  m.money && { icon: 'sliders', text: 'Change the limit', key: 'l', do: () => changeLimit(cx, m) }, m.money && { icon: 'pen', text: 'Look at its price', do: () => changePrice(cx, m) }, !m.money && (m.provider !== 'local' || m.keyEnd) && { icon: 'sliders', text: 'Count its money', do: () => countMoney(cx, m) },
-  { icon: 'pen', text: 'Rename it', do: () => rename(cx, m) }, !m.free && { icon: 'lock', text: m.provider === 'local' ? 'Its address and key' : 'New key', do: () => newKey(cx, m) }, '-', { icon: 'trash', text: 'Remove it', bad: true, do: () => remove(cx, m) },
+  m.money && { icon: 'sliders', text: 'Change the limit', key: 'l', do: () => changeLimit(cx, m) }, m.money && { icon: 'pen', text: 'Look at its price', do: () => changePrice(cx, m) }, !m.money && !isPlan(m) && (m.provider !== 'local' || m.keyEnd) && { icon: 'sliders', text: 'Count its money', do: () => countMoney(cx, m) },
+  { icon: 'pen', text: 'Rename it', do: () => rename(cx, m) }, !m.free && !isPlan(m) && { icon: 'lock', text: m.provider === 'local' ? 'Its address and key' : 'New key', do: () => newKey(cx, m) }, '-', { icon: 'trash', text: 'Remove it', bad: true, do: () => remove(cx, m) },
 ].filter(Boolean))
 
 // ---- the cards
@@ -140,13 +142,24 @@ ${users.length ? mark(ready === users.length ? { word: 'Ready', is: 'ok' } : { w
 <div class="mdl">${users.slice(0, 6).map((u) => html`<div key=${u.id}>${byId(u.id) ? creature(byId(u.id), 24, { awake: true }) : ''}<span class="el"><span>${userName(u)}</span> <span class="sm">${state(u)}${on[u.id]?.kind === 'api-key' ? ', with a key' : ''}</span></span>${on[u.id]?.state === 'connected' ? html`<button type="button" class="tx" aria-label=${`Sign out ${userName(u)}`} onclick=${async () => { if (await ask({ title: `Sign ${userName(u)} out?`, text: 'It can’t wake up until you sign it in again or give it another model.', yes: 'Sign it out', red: true }) && await did(() => of(u.id).post('/claude/disconnect'), 'It is signed out.')) void cx.reload() }}>Sign out</button>` : html`<a class="tx" href=${cx.href('models', { sub: ['new', 'claude', u.id] })} aria-label=${`Sign in ${userName(u)}`}>Sign in</a>`}</div>`)}</div>
 <div class="mdf">${users.length > 6 ? html`<span class="sm">And ${users.length - 6} more</span>` : html`<span class="sm">${m.usedBy.length ? 'How much of the plan each may use is in its day.' : 'Nobody uses it'}</span>`}</div></article>`
 }
+/** The sign-in with ChatGPT, one for the house: shown while there is one, or while a model needs it. */
+function chatCard(cx) {
+  const p = cx.data.chat, uses = cx.data.models.filter(isPlan)
+  if (!p || (['out', 'waiting'].includes(p.state) && !uses.length)) return ''
+  const inside = p.state === 'in', again = html`<a class=${inside ? 'tx' : 'btn'} href=${cx.href('models', { sub: ['new', 'chatgpt'] })}>${inside ? 'Add another model' : 'Sign in again'}</a>`
+  const leave = async () => { if (await ask({ title: 'Sign out of ChatGPT?', text: `${uses.length ? `${names(uses.map((m) => m.name))} can’t be used until you sign in again. ` : ''}To end it at OpenAI too, open the settings of ChatGPT, then Security and login.`, yes: 'Sign out', red: true }) && await did(() => del(PLAN), 'You are signed out.')) void cx.reload() }
+  return html`<article class="bx mdc" key="chatgpt"><div class="mdh">${sign('chatgpt')}<div><h2 class="h2">ChatGPT</h2><p class="sm el">${p.email ?? 'One sign-in for all of them'}</p></div></div>
+${mark(inside ? { word: 'Using your ChatGPT plan', is: 'ok' } : { word: p.state === 'ended' ? 'Your sign-in has ended' : 'Not signed in', is: 'warn' })}
+<p class="mdw">What your creatures use counts towards your plan, like everything else you do there. <a class="tx" href=${USAGE} target="_blank" rel="noopener noreferrer">Manage usage</a></p>
+<div class="mdf">${again}${inside || p.state === 'ended' ? html`<button type="button" class="tx" onclick=${leave}>Sign out</button>` : ''}</div></article>`
+}
 const SPEED = { fast: 'answers fast', middling: 'takes a moment to answer', slow: 'answers slowly' }
 /** What is known of it: whether it understands pictures, and how fast it answered when it was tested. */
 const knows = (m) => { const t = [m.pictures === true ? 'understands pictures' : m.pictures === false ? 'reads only text' : '', SPEED[m.speed] ?? ''].filter(Boolean).join(', '); return t ? `${t[0].toUpperCase()}${t.slice(1)}.` : '' }
 function card(cx, m) {
-  const st = standing(m), $ = m.money, mk = makerOf(m), at = m.provider === 'local' ? (m.free ? 'free, on the observatory’s computer' : `on ${String(m.baseUrl ?? '').replace(/^https?:\/\//, '').replace(/\/v1$/, '')}`) : `${mk.name}, paid by use`
-  const own = !$ && !m.broken ? (m.provider === 'local' && !m.keyEnd ? 'Costs nothing for each use. Its limit is time.' : 'What it costs is not counted. Its limit is time.') : ''
-  const act = keyRefused(m) ? html`<button type="button" class="btn" onclick=${() => newKey(cx, m)}>New key</button>` : $?.confirm ? html`<button type="button" class="btn" onclick=${() => changePrice(cx, m)}>Look at it</button>` : $ ? html`<button type="button" class="tx" onclick=${() => changeLimit(cx, m)}>Change the limit</button>` : !m.usedBy.length && !cannot(m) && local().length ? html`<button type="button" class="tx" onclick=${async () => { if (await give(m)) void cx.reload() }}>Give it to someone</button>` : ''
+  const st = standing(m), $ = m.money, mk = makerOf(m), at = m.provider === 'local' ? (m.free ? 'free, on the observatory’s computer' : `on ${String(m.baseUrl ?? '').replace(/^https?:\/\//, '').replace(/\/v1$/, '')}`) : isPlan(m) ? 'with your ChatGPT plan' : `${mk.name}, paid by use`
+  const own = !$ && !m.broken ? (isPlan(m) ? 'Uses your ChatGPT plan. Its limit is time.' : m.provider === 'local' && !m.keyEnd ? 'Costs nothing for each use. Its limit is time.' : 'What it costs is not counted. Its limit is time.') : ''
+  const act = isPlan(m) && keyRefused(m) ? html`<a class="btn" href=${cx.href('models', { sub: ['new', 'chatgpt'] })}>Sign in again</a>` : keyRefused(m) ? html`<button type="button" class="btn" onclick=${() => newKey(cx, m)}>New key</button>` : $?.confirm ? html`<button type="button" class="btn" onclick=${() => changePrice(cx, m)}>Look at it</button>` : $ ? html`<button type="button" class="tx" onclick=${() => changeLimit(cx, m)}>Change the limit</button>` : !m.usedBy.length && !cannot(m) && local().length ? html`<button type="button" class="tx" onclick=${async () => { if (await give(m)) void cx.reload() }}>Give it to someone</button>` : ''
   return html`<article class="bx mdc" key=${m.id} data-cx="model" data-id=${m.id}><div class="mdh">${sign(mk.id)}<div><h2 class="h2 el">${m.name}</h2><p class="sm el">${m.modelId === m.name ? '' : `${m.modelId}, `}${at}</p></div><button type="button" class="btn mdm" aria-label=${`More for ${m.name}`} aria-haspopup="menu" onclick=${(e, b) => { const r = b.getBoundingClientRect(); openCx(b, r.left, r.bottom + 6) }}>•••</button></div>
 ${mark(st)}${st.more ? html`<p class="mdw">${st.more}</p>` : ''}${knows(m) && !m.broken ? html`<p class="mdw">${knows(m)}</p>` : ''}${$ && !m.broken ? ($.left ? html`<div class="mdu">${amountOf('Today', $.spentDay, $.day, $.left.day)}${amountOf('Week', $.spentWeek, $.week, $.left.week)}</div>${$.unsure ? html`<p class="sm">${usd($.unsure)} of this is for answers that broke off. The real cost may be lower.</p>` : ''}` : html`<p class="mdw">What it cost is not known right now. Its limit is ${usd($.day)} a day and ${usd($.week)} a week.</p>`) : own ? html`<p class="mdw">${own}</p>` : ''}
 <div class="mdf">${people(m)}${act}</div></article>`
@@ -164,7 +177,7 @@ function coming(cx) {
 }
 const list = (cx) => frame(cx, {
   title: 'What they think with', line: summary(cx), right: html`<a class="btn pri" href=${cx.href('models', { sub: 'new' })}>Connect a model</a>`,
-  body: html`<div class="mdg">${cx.data.models.map((m) => (isClaude(m) ? claudeCard(cx, m) : card(cx, m)))}${coming(cx)}<a class="mdn" key="new" href=${cx.href('models', { sub: 'new' })}><span aria-hidden="true">${['claude', 'openai', 'gemini', 'openrouter', 'ollama'].map((x) => sign(x, 34))}</span><b>Connect a model</b><span class="sm">A plan, a key, or one of your own</span></a></div>
+  body: html`<div class="mdg">${cx.data.models.map((m) => (isClaude(m) ? claudeCard(cx, m) : card(cx, m)))}${chatCard(cx)}${coming(cx)}<a class="mdn" key="new" href=${cx.href('models', { sub: 'new' })}><span aria-hidden="true">${['claude', 'chatgpt', 'gemini', 'openrouter', 'ollama'].map((x) => sign(x, 34))}</span><b>Connect a model</b><span class="sm">A plan, a key, or one of your own</span></a></div>
 <section class="bx mdx"><h2 class="h2">It stops a little before the limit</h2><p>Before each answer we set aside the most it could cost. If that doesn’t fit into what is left, the creature sleeps until the money is back, at midnight or on Monday. So you never pay more than the limit, and often a few cents less.</p></section>`,
 })
 
@@ -194,7 +207,7 @@ export default {
     const { models, free = null } = await get('/models', cx.signal), plan = models.find(isClaude)
     const ids = (plan?.usedBy.length ? plan.usedBy.map((u) => u.id) : living().slice(0, 1).map((c) => c.id)).slice(0, 12)
     const claude = Object.fromEntries(await Promise.all(ids.map(async (id) => [id, await quiet(of(id).get('/claude', cx.signal))])))
-    return { models, free, claude }
+    return { models, free, claude, chat: await quiet(get(PLAN, cx.signal)) }
   },
   view(cx) {
     if (cx.sub[0] === 'new') return ai ? adding(cx) : ''

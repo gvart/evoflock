@@ -17,10 +17,11 @@ import { childGenes, parseWhich } from './genes-read.ts'
 import { BORN_WITH, marksIn, only, parseGenes } from './genes.ts'
 import { addGenome, bornFrom, forgetInGenomes, getGenome, listGenomes, readBorn, readOwed, removeGenome, writeOwed, type OwedKin } from './genomes.ts'
 import { addModel, changeModel, checkGive, checkKey, checkModelId, deleteModel, deliver, finish, forget, keyNo, known, LIST_AWAY, NO_PROGRAM, oldEngine, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
-import { BASE, brokenModels, CLAUDE, FIRST_LAB_LIMIT, formatOf, givens, givenTo, isPaid, isZone, keyOf, keyReader, labLimit, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, setLab, sizesOf, tempToken, type ModelEntry } from './models.ts'
+import { BASE, brokenModels, CLAUDE, FIRST_LAB_LIMIT, formatOf, givens, givenTo, isPaid, isZone, PLAN, keyOf, keyReader, labLimit, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, setLab, sizesOf, tempToken, type ModelEntry } from './models.ts'
 import { KeyRefused, servedPictures, servedWindow } from './look.ts'
 import type { Listed, Prices } from './prices.ts'
 import { probe } from './model-probe.ts'
+import { chatGPT, type ChatGPTOptions } from './chatgpt.ts'
 import { freeModel, type FreeOptions } from './free-model.ts'
 import { envSecret } from './claude-auth.ts'
 import { centralFor, centralNames, handleCentral, sweep } from './central-accounts.ts'
@@ -70,6 +71,8 @@ export type StewardOptions = {
     lists(provider: keyof typeof BASE, ids: string[], key: string | null): Promise<Prices>
     /** what a test of a model runs, and as whom; null when that is not there, or why there can be none now */
     test?(): { bin: string; user?: Owner; under?: string; timeoutMs?: number } | string | null
+    /** other addresses for the sign-in with ChatGPT: only for tests */
+    plan?: ChatGPTOptions['at']
     /** where the small free model goes, and what runs it; without it there is none on this host */
     free?: Omit<FreeOptions, 'save' | 'test'> }
   /** for how many more copies this computer has memory now, and how many of them may be awake at once */
@@ -233,6 +236,8 @@ export function makeSteward(o: StewardOptions) {
     provider !== 'openrouter' ? null : set.key !== undefined ? checkKey(set.key) : typeof id === 'string' ? keyReader(dir)(id, BASE.openrouter) : null
   /** What the lists say of these models; null when that cannot be read. Throws a Refused when it is the key. */
   async function lookUp(provider: unknown, ids: unknown[], key: string | null, quiet = false): Promise<Prices | null> {
+    // the price list is only for whoever pays by use; the rest it knows is as true for a plan
+    if (provider === PLAN) return (await o.models!.lists('openai', ids.filter((x) => typeof x === 'string'), null).catch(() => [])).map((l) => ({ ...l, price: null }))
     if (!isPaid(provider)) return []
     try { return await o.models!.lists(provider, ids.filter((x) => typeof x === 'string'), key) } catch (err) { if (err instanceof KeyRefused) throw new Refused(400, keyNo(provider)); if (!quiet) console.error(`the price list of ${provider} could not be read:`, (err as Error).message); return null }
   }
@@ -273,6 +278,7 @@ export function makeSteward(o: StewardOptions) {
     testing = true
     try {
       const what = (e: ModelEntry) => JSON.stringify([e.modelId, e.baseUrl, keyOf(dir, e.id)])
+      if (m.provider === PLAN) await plan!.hold()
       const before = what(m)
       const { token, end } = tempToken(dir, m.id)
       let test: NonNullable<ModelEntry['test']>
@@ -297,11 +303,12 @@ export function makeSteward(o: StewardOptions) {
     save: (x, at) => addModel(o.models!.dir, { name: x.name, provider: 'local', modelId: x.modelId, ...at }).id,
     test: (id) => testModel(o.models!.dir, id),
   }) : null
+  const plan = o.models ? chatGPT({ dir: o.models.dir, clock: Date.now, ...(o.models.plan ? { at: o.models.plan } : {}) }) : null
   const zone = (dir: string) => { try { return { timeZone: readDesk(dir).timeZone } } catch { return {} } }
   /** The models every creature here can be given. A key goes in; what comes out holds none. */
   async function handleModels(dir: string, c: Record<string, unknown>): Promise<Result> {
     try {
-      const extra = Object.keys(c).filter((k) => !['do', 'id', 'set', ...(c.do === 'model-prices' ? ['provider', 'modelId', 'key'] : [])].includes(k))
+      const extra = Object.keys(c).filter((k) => !['do', 'id', 'set', ...(c.do === 'model-prices' ? ['provider', 'modelId', 'key'] : []), ...(c.do === 'model-plan-login' ? ['port'] : c.do === 'model-plan-finish' ? ['address'] : [])].includes(k))
       if (extra.length) throw new Refused(400, `unexpected fields: ${extra.join(', ')}`)
       switch (c.do) {
         case 'model-list': return { ok: true, ...zone(dir), ...(free ? { free: free.view() } : {}), models: [CLAUDE_ENTRY, ...readModels(dir), ...brokenModels(dir).map((m) => ({ ...m, broken: true as const }))].map((m) => ({ ...m, usedBy: usedBy(dir, m.id), ...(free?.entry === m.id ? { free: true as const } : {}),
@@ -351,6 +358,11 @@ export function makeSteward(o: StewardOptions) {
             await free.remove()
           }
           return { ok: true, free: free.view() }
+        case 'model-plan': return { ok: true, plan: plan!.view() }
+        case 'model-plan-login': { const url = plan!.begin(c.port); return { ok: true, url, plan: plan!.view() } }
+        case 'model-plan-finish': return { ok: true, plan: await plan!.finish(c.address) }
+        case 'model-plan-out': plan!.out(); return { ok: true, plan: plan!.view() }
+        case 'model-plan-models': return { ok: true, offers: await plan!.models(keyReader(dir)) }
         default: throw new Refused(400, 'unknown command')
       }
     } catch (err) {
@@ -868,6 +880,8 @@ export function makeSteward(o: StewardOptions) {
     envFor,
     /** The free model of this machine goes on or is started again, where there is one. */
     keepFree: async (): Promise<void> => { await free?.keep() },
+    /** The sign-in with ChatGPT is renewed before it ends, where there is one. */
+    keepPlan: async (): Promise<void> => { await plan?.hold() },
     handle: handleAny,
     ids,
     readPrices,
