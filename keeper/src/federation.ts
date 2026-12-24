@@ -2,10 +2,11 @@ import { request, type RequestOptions } from 'node:https'
 import type { IncomingMessage } from 'node:http'
 import type { PeerCertificate } from 'node:tls'
 import type { Host, Hosts } from './pairing.ts'
+import { cleanMachine, type Machine } from './machine.ts'
 import { fingerprint } from './tls.ts'
 import { readNeeds, type Needs } from './needs.ts'
 
-export type HostStatus = { id: string; name: string; url: string; pairedAt: number; status: 'online' | 'unreachable' | 'unknown'; lastSeen: number | null }
+export type HostStatus = { id: string; name: string; url: string; pairedAt: number; status: 'online' | 'unreachable' | 'unknown'; lastSeen: number | null; /** as it last said; null when it never did */ machine: Machine | null }
 export type RemoteCreature = Record<string, unknown> & { id: string; host: string }
 export type AgentResponse = { status: number; headers: IncomingMessage['headers']; stream: IncomingMessage; body(): Promise<Buffer> }
 
@@ -16,6 +17,7 @@ export class Federation {
   private readonly now: () => number
   private readonly seen = new Map<string, { at: number; creatures: Record<string, unknown>[] }>()
   private readonly wants = new Map<string, Needs>()
+  private readonly machines = new Map<string, Machine>()
   private readonly failed = new Set<string>()
   /** Takes what a host just said of its creatures, and gives back how many messages of each the owner has not read, by its
    *  number there: a host keeps no such marks itself. */
@@ -60,7 +62,7 @@ export class Federation {
         this.failed.delete(h.id)
         let unread = new Map<number, number>()
         try { unread = await this.told?.(h.id, this.seen.get(h.id)!.creatures) ?? unread } catch (err) { console.error('web: the chat of a paired host', (err as Error).message) }
-        await this.askNeeds(h.id, unread)
+        await Promise.all([this.askNeeds(h.id, unread), this.askMachine(h.id)])
       } catch { this.failed.add(h.id) }
     }))
   }
@@ -76,12 +78,21 @@ export class Federation {
       else this.wants.delete(id)
     } catch { /* it keeps what it last said */ }
   }
+  /** What computer it is. A host from before it could say so answers 404. */
+  private async askMachine(id: string): Promise<void> {
+    try {
+      const r = await this.request(id, 'GET', '/api/machine', { accept: 'application/json' }, undefined, 10_000)
+      if (r.status !== 200) return void r.stream.resume()
+      const m = cleanMachine(JSON.parse((await r.body()).toString('utf8')))
+      if (m) this.machines.set(id, m)
+    } catch { /* it keeps what it last said */ }
+  }
   needs(hostId: string): Needs | null { return this.wants.get(hostId) ?? null }
 
   hosts(): HostStatus[] {
     return this.hostsReg.list().map((h) => {
       const s = this.seen.get(h.id)
-      return { id: h.id, name: h.name, url: h.url, pairedAt: h.pairedAt, status: this.failed.has(h.id) ? 'unreachable' : s ? 'online' : 'unknown', lastSeen: s?.at ?? null }
+      return { id: h.id, name: h.name, url: h.url, pairedAt: h.pairedAt, status: this.failed.has(h.id) ? 'unreachable' : s ? 'online' : 'unknown', lastSeen: s?.at ?? null, machine: this.machines.get(h.id) ?? null }
     })
   }
 
@@ -98,6 +109,7 @@ export class Federation {
     try { await this.request(hostId, 'POST', '/api/agent/forget', { 'content-type': 'application/json' }, Buffer.from('{}'), 5000) } catch { /* it is forgotten here either way */ }
     this.seen.delete(hostId)
     this.wants.delete(hostId)
+    this.machines.delete(hostId)
     this.failed.delete(hostId)
   }
 }

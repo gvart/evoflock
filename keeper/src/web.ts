@@ -16,7 +16,7 @@ import { toEvent, type EventLog, type Event, type Row as EventRow } from './log.
 import { dur, findLeads, relate, saidFrom, spansFrom, type Lead } from './saidvsdid.ts'
 import type { ClaudeCommand, Command, ModelCommand, AccountCommand, GenomeCommand, HouseCommand, Result, Spent } from './helper.ts'
 import { checkKey, checkUrl, keyNo, limitWarning, windowWarning } from './minds.ts'
-import { CLAUDE, isPaid, BASE, largestOf, limitOf, nanoLimit, priceMark, sizesOf, cleanPrice, type Limit, type ModelEntry } from './models.ts'
+import { CLAUDE, isPaid, BASE, largestOf, limitOf, nanoLimit, priceMark, sizesOf, speedOf, cleanPrice, type Limit, type ModelEntry } from './models.ts'
 import { usd } from './money.ts'
 import { KeyRefused, look } from './look.ts'
 import { readPlain } from './creature-fs.ts'
@@ -45,7 +45,8 @@ import { addHosts, Gathering, machineOf, ofBody, reasonsOf, type Needs, type One
 import { doMany, readSteps, type Doer, type Outcome } from './many.ts'
 import { cutSteps, stepsOf, stepsText, versionBefore, type Span, type Step } from './steps.ts'
 import type { AnyCommand } from './helper-client.ts'
-import { connectionPages } from './web-connections.ts'
+import { bringsPicture, connectionPages } from './web-connections.ts'
+import { readMachine } from './machine.ts'
 import { experimentPages } from './web-experiments.ts'
 import { rolePages, type House } from './web-roles.ts'
 import { trialPages } from './web-trials.ts'
@@ -1065,7 +1066,7 @@ function makeSite(o: SiteOptions) {
   // ---- models: a key goes to the helper and never comes back; only the fields named here are passed on
   /** `spent`: what was counted; null when that is not known. */
   const modelView = (m: ModelEntry & { broken?: true; free?: true }, spent: Spent | null = null) => ({ id: m.id, name: m.name, provider: m.provider, modelId: m.modelId, deepId: m.deepId, baseUrl: m.baseUrl, keyEnd: m.keyEnd, contextWindow: m.contextWindow, warning: windowWarning(m), test: m.test,
-    money: moneyView(m, spent), priceMark: priceMark(m), ...(m.broken ? { broken: true } : {}), ...(m.free ? { free: true } : {}) })
+    money: moneyView(m, spent), priceMark: priceMark(m), ...(m.broken ? { broken: true } : {}), ...(m.free ? { free: true } : {}), pictures: m.pictures ?? null, speed: speedOf(m.test) })
   const ask = (c: AnyCommand): Promise<Result> => o.send(c).catch((err): Result => ({ ok: false, error: (err as Error).message }))
   const refusal = (res: ServerResponse, r: Result) => json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed' })
   // ---- genes, and the .genome files that were brought
@@ -1220,7 +1221,7 @@ function makeSite(o: SiteOptions) {
   const trialRoutes = trialPages({ ask, json, readBody, file: sendGenome, log: (payload, creature) => {
     try { if (creature !== undefined && o.noteTo) o.noteTo(creature, payload); else o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ }
   } })
-  const connectionRoute = connectionPages({ ask, json, readBody, withName, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
+  const connectionRoute = connectionPages({ now, ...(setupData ? { pictures: join(setupData, 'kind-pictures') } : {}), ask, json, readBody, withName, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
   const experimentRoute = experimentPages({ ask, json, readBody, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
   // ending a life: its name typed back, a same-origin request, and at most END_MAX tries in END_WINDOW
   const END_MAX = 5
@@ -1275,8 +1276,8 @@ function makeSite(o: SiteOptions) {
       if (Object.keys(d).length !== 3 || !keys.every((k) => typeof d[k] === 'boolean')) return json(res, 400, { ok: false, error: 'safety must give backups, alerts and saidVsDid as true or false' })
       writeSetup(setupData, { ...s, choices: { ...s.choices, safety: { backups: d.backups as boolean, alerts: d.alerts as boolean, saidVsDid: d.saidVsDid as boolean } } })
     } else if (step === 'size') {
-      if (Object.keys(d).length !== 1 || !SIZES.includes(d.size as Size)) return json(res, 400, { ok: false, error: `size must be ${SIZES.slice(0, -1).join(', ')} or ${SIZES.at(-1)}` })
-      writeSetup(setupData, { ...s, size: d.size as Size })
+      if (Object.keys(d).length !== 1 || (d.size !== null && !SIZES.includes(d.size as Size))) return json(res, 400, { ok: false, error: `size must be ${SIZES.join(', ')}, or null to follow how many creatures there are` })
+      writeSetup(setupData, { ...s, size: d.size as Size | null })
     } else if (step === 'done') {
       writeSetup(setupData, { ...s, setupDone: true })
     } else return json(res, 400, { ok: false, error: 'step must be password, size, mind, limits, day, safety or done' })
@@ -1755,7 +1756,7 @@ function makeSite(o: SiteOptions) {
         try { same = new URL(origin).host === req.headers.host } catch { /* malformed */ }
         if (!same) return json(res, 403, { ok: false, error: 'cross-origin request refused' })
       }
-      if (method !== 'DELETE' && !o.chat?.takesFile(req, path) && !/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return json(res, 415, { ok: false, error: 'content-type must be application/json' })
+      if (method !== 'DELETE' && !o.chat?.takesFile(req, path) && !bringsPicture(req, path) && !/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return json(res, 415, { ok: false, error: 'content-type must be application/json' })
     }
 
     if (method === 'POST' && path === '/login') return login(req, res)
@@ -1766,7 +1767,7 @@ function makeSite(o: SiteOptions) {
     if (o.chat && await o.chat.route(req, res, path, url.searchParams)) return
     if (o.work && await o.work.route(req, res, path)) return
     if (o.jobs && await o.jobs.route(req, res, path, url.searchParams)) return
-    if (ownModels && await connectionRoute(req, res, path)) return
+    if (ownModels && await connectionRoute(req, res, path, url.searchParams)) return
     if (ownModels && await houseRoute(req, res, path)) return
     if (ownModels && await trialRoutes.route(req, res, path, url.searchParams)) return
     if (ownModels && await experimentRoute(req, res, path)) return
@@ -1776,7 +1777,8 @@ function makeSite(o: SiteOptions) {
       if (path === '/api/setup') return json(res, 200, await setupView())
       if (path === '/api/creatures' && o.all) return json(res, 200, { creatures: o.all(), ...bareHost, ...(fed ? { hosts: fed.fed.hosts() } : {}) })
       if (path === '/api/needs' && o.house) return json(res, 200, await o.house.needs(url.searchParams))
-      if (path === '/api/hosts' && fed) return json(res, 200, { hosts: fed.fed.hosts() })
+      if (path === '/api/hosts' && fed) return json(res, 200, { here: readMachine(setupData ?? '/', now()), hosts: fed.fed.hosts() })
+      if (path === '/api/machine' && !o.scoped) return json(res, 200, readMachine(setupData ?? '/', now()))
       if (path === '/api/claude') return json(res, 200, claudeView(await claudeStatus()))
       if (path === '/api/models' && ownModels) return modelsList(res)
       if (path === '/api/models/free' && ownModels) return freeModel(req, res, 'get')

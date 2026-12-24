@@ -50,7 +50,7 @@ async function world(t: TestContext, answer?: (req: IncomingMessage, res: Server
   const w = accountsWorld({ relayPort })
   // as the helper does when it starts: the word the relay knows it by
   saveDesk(w.m.models, { timeZone: 'UTC', ask: 'e'.repeat(64) })
-  const relay = await startRelay({ dir: w.m.models, connections: w.m.connections, port: relayPort, host: '127.0.0.1', keyOf: () => null, spend: untouched, asks: join(w.m.root, 'asks.db') })
+  const relay = await startRelay({ dir: w.m.models, connections: w.m.connections, port: relayPort, host: '127.0.0.1', keyOf: () => null, spend: untouched, asks: join(w.m.root, 'asks.db'), uses: join(w.m.root, 'uses.db') })
   t.after(async () => { await relay.close(); server.closeAllConnections(); server.close() })
   const send = async (c: Record<string, unknown>) => { const r = await w.m.s.handle(c); plain(r); return r }
   const form = (over: Record<string, unknown> = {}) => ({ kind: 'homeassistant', name: 'House', values: { address: url, secret: SECRET }, ...over })
@@ -452,4 +452,146 @@ test('over the web: what waits is in the list of what needs you, and is answered
   // the relay is away: said, and nothing breaks
   await x.relay.close()
   assert.equal((await call('GET', '/api/asks')).body.away, true)
+})
+
+test('a kind of one\'s own keeps how its secret is sent when a change says nothing of it, and says it', async (t) => {
+  const x = await world(t)
+  const fields = [{ name: 'Address', type: 'web', needed: true }, { name: 'Key', type: 'secret', needed: true }]
+  const set = { name: 'Birds', fields, use: { how: 'header', header: 'X-Key' } }
+  const { id, use } = (await x.send({ do: 'connection-kind-add', set })).connect!.kind!
+  assert.deepEqual(use, { how: 'header', header: 'x-key' })
+  const change = async (more: object) => (await x.send({ do: 'connection-kind-change', id, set: { name: 'Birds', fields, ...more } })).connect!.kind!.use
+  assert.deepEqual(await change({ name: 'More birds' }), { how: 'header', header: 'x-key' })
+  assert.deepEqual((await x.send({ do: 'connection-kinds' })).connect!.kinds!.flatMap((k) => ('use' in k ? [k.use] : [])), [{ how: 'header', header: 'x-key' }], 'only of one\'s own')
+  assert.deepEqual(await change({ use: { how: 'bearer' } }), { how: 'bearer' })
+  // nobody chose this one, so it follows the fields
+  assert.deepEqual(await change({ fields: [...fields, { name: 'User name', type: 'text', needed: true }] }), { how: 'basic' })
+  assert.equal(await change({ fields: [fields[0]] }), null)
+})
+
+test('money: each call that does more than look counts, one that was refused or never came there does not, and the day has an end', async (t) => {
+  let status = 200
+  const x = await world(t, (_q, res) => { res.writeHead(status); res.end('{}') })
+  const id = await x.add({ may: 'alone', money: { each: 0.12, day: 0.3 } })
+  await x.give(id); await x.free()
+  const one = async () => (await x.send({ do: 'connection-list' })).connect!.connections![0]!
+  assert.deepEqual([(await one()).money, (await one()).today], [{ each: 0.12, day: 0.3 }, { uses: 0, cost: 0 }])
+  assert.equal((await x.use(2, id, 'POST', '/films')).status, 200)
+  await x.use(2, id, 'GET', '/films')
+  status = 422
+  await x.use(2, id, 'POST', '/films')
+  assert.deepEqual((await one()).today, { uses: 1, cost: 0.12 })
+  // it answered with an error of its own: nobody knows whether it was done
+  status = 500
+  await x.use(2, id, 'POST', '/films')
+  assert.deepEqual((await one()).today, { uses: 2, cost: 0.24 })
+  status = 200
+  const n = x.got.length
+  await assert.rejects(x.use(2, id, 'POST', '/films'), /used up/)
+  assert.equal(x.got.length, n, 'nothing was sent')
+  assert.equal((await x.use(2, id, 'GET', '/films')).status, 200)
+  assert.deepEqual((await x.as(2).about(id) as any).values.at(-1), { name: 'Left to spend today', value: '$0.06 of $0.30. Each call that does more than look counts as $0.12' })
+  // more for the day helps at once, and so does no limit
+  const change = (money: unknown) => x.send({ do: 'connection-change', id, set: { money } })
+  assert.equal((await change({ each: 0.12, day: 0.36 })).ok, true)
+  await x.use(2, id, 'POST', '/films')
+  await assert.rejects(x.use(2, id, 'POST', '/films'), /used up/)
+  for (const [bad, field] of [[{ each: 0, day: 1 }, 'each'], [{ each: 1, day: 0.5 }, 'day'], [{ day: 1 }, 'each'], [{ each: 1, day: 1.001 }, 'day']] as const) assert.deepEqual(Object.keys((await change(bad)).connect!.wrong!), [field])
+  assert.equal((await change(null)).ok, true)
+  await x.use(2, id, 'POST', '/films')
+  assert.deepEqual([(await one()).money, (await one()).today], [null, { uses: 4, cost: 0.36 }])
+})
+
+test('money of calls at the same time: together they never cost more than the day has', async (t) => {
+  const x = await world(t, (_q, res) => { setTimeout(() => res.end('{}'), 100) })
+  const id = await x.add({ may: 'alone', money: { each: 1, day: 1 } })
+  for (const n of [2, 3]) { await x.give(id, n); await x.free(n) }
+  const r = await Promise.allSettled([2, 2, 3, 3].map((n) => x.use(n, id, 'POST', '/a')))
+  assert.deepEqual([r.filter((y) => y.status === 'fulfilled').length, x.got.length], [1, 1])
+})
+
+test('a service that is not there costs nothing; a tool server counts what it is asked, not how that is written', async (t) => {
+  const x = await world(t)
+  const gone = await x.add({ name: 'Gone', may: 'alone', money: { each: 1, day: 1 }, values: { address: `http://127.0.0.1:${await freePort()}`, secret: SECRET } })
+  await x.give(gone); await x.free()
+  for (let i = 0; i < 2; i++) await assert.rejects(x.use(2, gone, 'POST', '/a'), /could not be reached/)
+  const id = await x.add({ kind: 'mcp', name: 'Tools', may: 'alone', money: { each: 1, day: 1 } })
+  await x.give(id)
+  const rpc = (body: string) => x.use(2, id, 'POST', '', { body })
+  await rpc('{"jsonrpc":"2.0","id":1,"method":"tools/list"}')
+  await rpc('{"jsonrpc":"2.0","id":1,"method":"tools/call"}')
+  await assert.rejects(rpc('{"jsonrpc":"2.0","id":1,"method":"tools/call"}'), /used up/)
+  await assert.rejects(rpc('[{"jsonrpc":"2.0","id":1,"method":"tools/call"},{"jsonrpc":"2.0","id":2,"method":"tools/call"}]'), /one JSON-RPC message/)
+  // what is sent is what was counted
+  await rpc('{"jsonrpc":"2.0","id":1,"method":"tools/call","method":"tools/list"}')
+  assert.equal(x.got.at(-1)!.body, '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')
+})
+
+test('what was made with a connection: who, when, what for, and the file it was kept in; also after a yes', async (t) => {
+  const x = await world(t)
+  const id = await x.add({ may: 'alone', money: { each: 0.5, day: 1 } })
+  await x.give(id)
+  const post = (path: string, file?: string) => x.as(2).use(id, { method: 'POST', path, ...(file ? { file } : {}) })
+  const uses = async (more: object = {}) => (await x.send({ do: 'connection-uses', id, ...more })).connect!.uses!
+  await x.as(2).use(id, { method: 'GET', path: '/look' })
+  await x.as(2).use(id, { method: 'GET', path: '/film.mp4', file: 'films/dusk-fan.mp4' })
+  const a = await post('/after-yes')
+  assert.equal((await uses()).length, 1, 'what only waits was not made')
+  await x.send({ do: 'ask-answer', id: a.waits, yes: true })
+  await x.as(2).kept(a.waits!, 'song.mp3')
+  await x.give(id, 3); await x.as(3).kept(a.waits!, 'theirs.mp3')
+  await x.free()
+  await post('/alone', 'x.json')
+  const all = await uses()
+  assert.deepEqual(all.map((u) => [u.creature, u.does, u.method, u.path, u.file, u.status, u.cost]), [[2, 'changes', 'POST', '/alone', 'x.json', 200, 0.5], [2, 'changes', 'POST', '/after-yes', 'song.mp3', 200, 0.5], [2, null, 'GET', '/film.mp4', 'films/dusk-fan.mp4', 200, 0]])
+  assert.deepEqual((await uses({ before: all[1]!.id })).map((u) => u.path), ['/film.mp4'])
+  // a yes is no way around the limit
+  await x.send({ do: 'connection-asks', creature: 2, asks: true })
+  const b = await post('/one-more')
+  const r = (await x.send({ do: 'ask-answer', id: b.waits, yes: true })).ask!.one!
+  assert.deepEqual([r.state, /used up/.test(r.say!)], ['failed', true])
+  assert.equal((await fetch(`http://127.0.0.1:${x.relay.port}/uses`, { headers: { authorization: `Bearer ${JSON.parse(readFileSync(x.access(2), 'utf8')).token}` } })).status, 401, 'no creature reads what others did')
+  // without the relay the list of connections is still there
+  await x.relay.close()
+  assert.deepEqual([(await x.send({ do: 'connection-list' })).connect!.connections![0]!.today, (await x.send({ do: 'connection-uses', id })).status], [null, 503])
+})
+
+test('over the web: what was made, the money, and a picture for a kind of one\'s own', async (t) => {
+  const x = await world(t)
+  const { x: site } = await x.w.web()
+  t.after(() => site.close())
+  const cookie = (await fetch(site.base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
+  const call = (method: string, path: string, body?: unknown, type = 'application/json') => fetch(site.base + path, { method, headers: { cookie, origin: site.base, 'content-type': type }, ...(body === undefined ? {} : { body: Buffer.isBuffer(body) ? new Uint8Array(body) : JSON.stringify(body) }) })
+  const { id } = await (await call('POST', '/api/connections', x.form({ may: 'alone', money: { each: 0.1, day: 2 } }))).json() as any
+  await x.give(id); await x.free()
+  await x.use(2, id, 'POST', '/a')
+  const l = (await (await call('GET', '/api/connections')).json() as any).connections[0]
+  assert.deepEqual([l.money, l.today], [{ each: 0.1, day: 2 }, { uses: 1, cost: 0.1 }])
+  const { uses } = await (await call('GET', `/api/connections/${id}/uses`)).json() as any
+  assert.deepEqual([uses.length, uses[0].creature, uses[0].path], [1, { id: 2, name: 'Moss' }, '/a'])
+  assert.equal((await call('GET', '/api/connections/nope/uses')).status, 404)
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+  const at = '/api/connection-pictures', bytes = 'application/octet-stream'
+  const sent = await (await call('POST', at, png, bytes)).json() as any
+  assert.match(sent.icon, /^pic-[0-9a-f]{32}$/)
+  const got = await call('GET', `${at}/${sent.icon}`)
+  assert.deepEqual([got.status, got.headers.get('content-type'), Buffer.from(await got.arrayBuffer()).equals(png)], [200, 'image/png', true])
+  const kind = await (await call('POST', '/api/connection-kinds', { name: 'Birds', icon: sent.icon, fields: [{ name: 'Key', type: 'secret' }] })).json() as any
+  assert.equal(kind.kind.icon, sent.icon)
+  assert.equal((await call('POST', at, Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), bytes)).status, 400)
+  assert.equal((await call('POST', at, Buffer.alloc(1024 * 1024 + 1), bytes)).status, 413)
+  assert.equal((await call('GET', `${at}/..%2fsetup.json`)).status, 404)
+  assert.equal((await fetch(site.base + at + '/' + sent.icon)).status, 401)
+})
+
+test('when nothing can be counted, only what has a limit in money waits', async (t) => {
+  const x = await world(t)
+  const free = await x.add({ name: 'Free', may: 'alone' }), paid = await x.add({ name: 'Paid', may: 'alone', money: { each: 1, day: 5 } })
+  for (const id of [free, paid]) await x.give(id)
+  await x.free()
+  rmSync(join(x.w.m.models, 'desk.json'))
+  assert.equal((await x.use(2, free, 'POST', '/a')).status, 200)
+  await assert.rejects(x.use(2, paid, 'POST', '/a'), /cannot be counted right now/)
+  assert.equal((await x.use(2, paid, 'GET', '/a')).status, 200)
+  assert.equal(x.got.length, 2)
 })

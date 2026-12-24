@@ -7,9 +7,11 @@ import type { Price, Rate } from './money.ts'
  *  `varies`: the list says that it has no fixed price. */
 /** `open`: they are from the list for everyone, though a key was there. */
 export type Prices = Listed[] & { open?: true }
-export type Listed = { id: string; contextWindow: number | null; price: Price | null; thinks?: boolean; varies?: true }
+export type Listed = { id: string; contextWindow: number | null; price: Price | null; thinks?: boolean; /** whether it understands pictures */ pictures?: boolean; varies?: true }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+/** what goes into a model, as a list of words; nothing when the list does not say */
+const seesIn = (v: unknown) => (Array.isArray(v) ? { pictures: v.includes('image') } : {})
 const tokens = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : null)
 const RATES = ['input', 'cached', 'write', 'output'] as const
 const dearest = (all: Rate[]): Rate => Object.fromEntries(RATES.map((k) => [k, Math.max(...all.map((r) => r[k]))])) as Rate
@@ -57,7 +59,7 @@ export function fromOpenRouter(body: unknown): Listed[] {
     const price = openRouterPrice(m.pricing)
     return [{
       id: m.id, contextWindow: tokens(m.context_length), price,
-      ...(Array.isArray(m.supported_parameters) ? { thinks: m.supported_parameters.includes('reasoning') } : {}), ...(!price && varies(m.pricing) ? { varies: true as const } : {}),
+      ...(Array.isArray(m.supported_parameters) ? { thinks: m.supported_parameters.includes('reasoning') } : {}), ...seesIn(isObj(m.architecture) ? m.architecture.input_modalities : null), ...(!price && varies(m.pricing) ? { varies: true as const } : {}),
     }]
   })
 }
@@ -92,7 +94,7 @@ export function fromInstalled(provider: keyof typeof FILES, dir?: string): Liste
     try {
       const v: unknown = JSON.parse(readFileSync(join(d, FILES[provider]), 'utf8'))
       return Object.values(v as object).filter(isObj).flatMap((api) => Object.values(api)).flatMap((m) => (isObj(m) && m.type === 'chat' && typeof m.id === 'string' && m.id ? [{
-        id: m.id, contextWindow: tokens(m.contextWindow), price: provider === 'gemini' ? storing(m.id, installedPrice(m.cost)) : installedPrice(m.cost), ...(typeof m.reasoning === 'boolean' ? { thinks: m.reasoning } : {}),
+        id: m.id, contextWindow: tokens(m.contextWindow), price: provider === 'gemini' ? storing(m.id, installedPrice(m.cost)) : installedPrice(m.cost), ...(typeof m.reasoning === 'boolean' ? { thinks: m.reasoning } : {}), ...seesIn(m.input),
       }] : []))
     } catch { /* not there, or not a list */ }
   }
