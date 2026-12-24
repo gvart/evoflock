@@ -43,10 +43,11 @@ const plain = (w, colour, awake) => {
 }
 /** A creature, `w` wide. `c` is one of house.creatures; below 38 px it is drawn plain. Purely a picture: write its name and
  *  its state beside it, or give `label`. */
+/** `o.mark`: 'gold' or 'crown', for one that lives long as it is. */
 export function creature(c, w, o = {}) {
   const colour = o.colour ?? colourOf(c), awake = o.awake ?? !!c?.awake, face = o.face ?? (awake ? 'awake' : 'asleep'), b = o.body ?? c?.body
   const box = `width:${w}px;height:${Math.round(w * 0.92)}px`
-  const inside = w < 38 ? plain(w, colour, awake) : raw(drawBody({ c: colour, s: b?.shape ?? 'born', b: b?.sign ?? '', a: b?.second ?? '', g: b?.glow ?? '', f: face, w }))
+  const inside = w < 38 ? plain(w, colour, awake) : raw(drawBody({ c: colour, s: b?.shape ?? 'born', b: b?.sign ?? '', a: b?.second ?? '', g: b?.glow ?? '', f: face, w, r: o.mark ?? '' }))
   const lit = awake && w >= 90 ? html`<span class="cgl" style=${`background:radial-gradient(closest-side,${colour},transparent)`}></span>` : ''
   return o.label ? html`<span class="cr" role="img" aria-label=${o.label} style=${box}>${lit}${inside}</span>` : html`<span class="cr" aria-hidden="true" style=${box}>${lit}${inside}</span>`
 }
