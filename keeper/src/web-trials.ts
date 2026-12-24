@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Result } from './helper.ts'
 import type { TrialCommand } from './trials.ts'
+import type { Said } from './web-roles.ts'
 
 /** The addresses of the lab for tests, training, check-ups and breeding. The helper does and decides all of it. */
 type Needs = {
@@ -30,18 +31,26 @@ export function trialPages({ ask, json, readBody, log, file }: Needs) {
     if (act) return method === 'POST' && act !== 'file' ? make({ do: `trial-${act}`, id, ...said }) : null
     return method === 'GET' ? { do: 'trial-get', id } : method === 'PUT' ? make({ do: 'trial-set', id, ...said }) : method === 'DELETE' ? { do: 'trial-drop', id } : null
   }
+  /** Asks for it and keeps in the log what was done. */
+  async function run(c: TrialCommand, get = false): Promise<{ r: Result; said: Said }> {
+    const r = await ask(c), at = r.trial
+    // never what was asked or answered; and what only says a price is no deed
+    if (!get && !(r.ok && r.estimate && !at)) log({ do: c.do, ok: r.ok, ...('kind' in c && typeof c.kind === 'string' ? { kind: c.kind.slice(0, 20) } : {}), ...('id' in c ? { id: c.id } : at?.run || at?.test ? { id: at.run?.id ?? at.test?.id } : {}), ...(r.version ? { version: r.version } : {}), ...(r.error ? { error: r.error } : {}) }, r.creatureId)
+    return { r, said: !r.ok ? { status: r.status ?? 502, body: { ok: false, error: r.error ?? 'the helper failed' } }
+      : { status: 200, body: { ok: true, ...at, ...(r.estimate ? { estimate: r.estimate } : {}), ...(r.creatureId !== undefined ? { creature: r.creatureId, version: r.version, kept: r.kept, ...(r.note ? { note: r.note } : {}) } : {}) } } }
+  }
   /** Whether it was one of these addresses. */
-  return async function route(req: IncomingMessage, res: ServerResponse, path: string, q: URLSearchParams): Promise<boolean> {
+  async function route(req: IncomingMessage, res: ServerResponse, path: string, q: URLSearchParams): Promise<boolean> {
     const method = req.method ?? 'GET'
     if (!/^\/api\/trials(\/|$)/.test(path) || !commandOf(method, path, q, {})) return false
     let b: Record<string, unknown> = {}
     if (method === 'POST' || method === 'PUT') try { b = obj(await readBody(req, MAX_TEST)) } catch (err) { json(res, 400, { ok: false, error: (err as Error).message }); return true }
-    const c = commandOf(method, path, q, b)!, r = await ask(c), at = r.trial
-    // never what was asked or answered; and what only says a price is no deed
-    if (method !== 'GET' && !(r.ok && r.estimate && !at)) log({ do: c.do, ok: r.ok, ...('kind' in c && typeof c.kind === 'string' ? { kind: c.kind.slice(0, 20) } : {}), ...('id' in c ? { id: c.id } : at?.run || at?.test ? { id: at.run?.id ?? at.test?.id } : {}), ...(r.version ? { version: r.version } : {}), ...(r.error ? { error: r.error } : {}) }, r.creatureId)
-    if (!r.ok) json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed' })
-    else if (c.do === 'trial-file') file(res, r)
-    else json(res, 200, { ok: true, ...at, ...(r.estimate ? { estimate: r.estimate } : {}), ...(r.creatureId !== undefined ? { creature: r.creatureId, version: r.version, kept: r.kept, ...(r.note ? { note: r.note } : {}) } : {}) })
+    const c = commandOf(method, path, q, b)!, { r, said } = await run(c, method === 'GET')
+    if (r.ok && c.do === 'trial-file') file(res, r)
+    else json(res, said.status, said.body)
     return true
   }
+  /** What was learned in a training: the real one gets it, or nobody. */
+  const answer = async (id: string, yes: boolean): Promise<Said> => (await run({ do: yes ? 'trial-keep' : 'trial-throw', id })).said
+  return { route, answer }
 }

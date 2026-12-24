@@ -13,6 +13,9 @@ import { remoteAuthor, startBoardServer } from '../src/board-server.ts'
 import { creatureOfToken } from '../src/board-tokens.ts'
 import { addCreature, pathsOf, type Roots } from '../src/creatures.ts'
 import { Federation } from '../src/federation.ts'
+import { answer as answerBody, readGrowth } from '../src/evolution.ts'
+import { start } from '../src/evolve.ts'
+import type { Result } from '../src/helper.ts'
 import { EventLog } from '../src/log.ts'
 import { localWeb } from '../src/local-web.ts'
 import { nameReader } from '../src/names.ts'
@@ -26,7 +29,7 @@ const freePort = () => new Promise<number>((resolve) => { const s = createServer
 const named = (path: string, name: string) => { const db = createBrain(path); db.prepare("INSERT INTO state (key, value) VALUES ('name', ?)").run(name); db.close() }
 
 /** A host agent over `roots`: creature 1 bare, and whatever its registry holds. */
-async function agentHost(roots: Roots, observatory: string, code: string, name: string) {
+async function agentHost(roots: Roots, observatory: string, code: string, name: string, send: (c: any, creature?: number) => Promise<Result> = async () => ({ ok: true })) {
   const creatureData = join(roots.keeperData, '..', 'creature1')
   mkdirSync(creatureData, { recursive: true })
   createBrain(join(creatureData, 'brain.db')).close()
@@ -36,7 +39,7 @@ async function agentHost(roots: Roots, observatory: string, code: string, name: 
   const forgot: string[] = []
   const web = await startWeb({
     port, host: '127.0.0.1', passwordHash: '',
-    ...localWeb({ keeperData: roots.keeperData, creatureData, socketPath: '/nonexistent', creatureUid: 1001, roots, send: async () => ({ ok: true }) }),
+    ...localWeb({ keeperData: roots.keeperData, creatureData, socketPath: '/nonexistent', creatureUid: 1001, roots, send }),
     boardDb: undefined,
     mtls: { ...agentTls(dir)!, peer: () => readAgent(dir)?.clientFingerprint ?? null, forget: () => { forgetAgent(dir); forgot.push('forgot') } },
   })
@@ -68,7 +71,7 @@ test('two hosts pair with one observatory; their creatures are listed and reache
   const e = addCreature(ca.roots.keeperData, Date.now())
   ca.host.prepare(e.id)
   named(join(pathsOf(ca.roots, e.id).data, 'brain.db'), 'Fjörd')
-  const a = await agentHost(ca.roots, w.base, await code(), 'attic')
+  const a = await agentHost(ca.roots, w.base, await code(), 'attic', async (c, id) => { if (c.do === 'body-take' || c.do === 'body-keep') answerBody(join(pathsOf(ca.roots, id!).keeper, 'backups'), c); return { ok: true } })
   const rootB = mkdtempSync(join(tmpdir(), 'hostb-'))
   const rb: Roots = { keeperData: join(rootB, 'keeper'), creaturesDir: join(rootB, 'creatures'), envDir: join(rootB, 'etc'), livesDir: join(rootB, 'lives') }
   mkdirSync(rb.keeperData, { recursive: true })
@@ -92,6 +95,21 @@ test('two hosts pair with one observatory; their creatures are listed and reache
     const row = needs.body.creatures.find((c: any) => c.id === `h1:${e.id}`)
     assert.deepEqual([row.name, row.host, row.reasons.map((x: any) => x.kind)], ['Fjörd', 'h1', ['failed']])
     assert.deepEqual(needs.body.unseen, [])
+    assert.deepEqual([needs.body.count, needs.body.yes], [needs.body.creatures.length, 0])
+
+    // a change of its body that waits there is answered here
+    const backups = join(c2.keeper, 'backups'), look = { body: start().body, stage: 0, ready: 0 }
+    mkdirSync(backups, { recursive: true })
+    writeFileSync(join(backups, 'evolution.json'), JSON.stringify({ until: 5, counted: 1, st: start(), life: null, pace: 1, typical: {}, known: [], nights: [], changes: [],
+      last: { what: 'sign', to: 'maker', why: 'clear', at: 5, night: 1, was: look, then: { ...look, body: { ...look.body, sign: 'maker' } }, taken: null } }))
+    await fed.poll()
+    const asks = async () => { const { body } = await call('GET', '/api/needs'); return [body.yes, body.creatures.find((c: any) => c.id === `h1:${e.id}`)?.reasons.flatMap((x: any) => x.waits ?? [])] }
+    const [yes, [body]] = await asks() as any
+    assert.deepEqual([yes, body.id, body.from, body.what, body.answer, body.see], [1, `h1:b${e.id}-5`, 'body', 'sign', 'yes', `/api/c/h1:${e.id}/evolution`])
+    assert.equal((await call('POST', `/api/needs/h9:b${e.id}-5`, { yes: true })).status, 404)
+    assert.equal((await call('POST', `/api/needs/${body.id}`, { yes: 'x' })).status, 400)
+    const took = await call('POST', `/api/needs/${body.id}`, { yes: true })
+    assert.deepEqual([took.status, took.body.needs.yes, readGrowth(backups)!.st.body.sign], [200, 0, 'maker'], JSON.stringify(took.body))
     const many = await call('POST', '/api/many', { steps: [{ creature: 1, do: 'pause' }, { creature: `h1:${e.id}`, do: 'pause' }, { creature: 'h9:1', do: 'pause' }] })
     assert.deepEqual(many.body.results, [{ creature: 1, ok: true }, { creature: `h1:${e.id}`, ok: true }, { creature: 'h9:1', ok: false, error: 'no such host' }])
     assert.deepEqual(many.body.undo, [{ creature: 1, do: 'resume' }, { creature: `h1:${e.id}`, do: 'resume' }])

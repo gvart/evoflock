@@ -7,11 +7,11 @@ import { mindWorld, PRICE } from './fixtures/minds.ts'
 import { sameAct } from '../src/fine.ts'
 import { EventLog } from '../src/log.ts'
 import { readSteps } from '../src/many.ts'
-import { Gathering, readNeeds, reasonsOf, type Facts, type One } from '../src/needs.ts'
+import { Gathering, ofBody, readNeeds, reasonsOf, type Facts, type One, type Wait } from '../src/needs.ts'
 import type { Command, Result } from '../src/helper.ts'
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR
-const calm: Facts = { now: T0, alerts: [], paused: false, tried: null, unborn: null, aliveAt: T0, odd: null, spent: { today: 0, usual: null, of: null }, limited: false, asks: null, wrote: null }
+const calm: Facts = { now: T0, alerts: [], paused: false, tried: null, unborn: null, aliveAt: T0, odd: null, spent: { today: 0, usual: null, of: null }, limited: false, asks: [], wrote: null }
 const kinds = (over: Partial<Facts>) => reasonsOf({ ...calm, ...over }).map((r) => `${r.kind} ${r.what}`)
 const spent = (today: number, usual: number | null, of: number | null = null) => ({ spent: { today, usual, of } })
 const login = { kind: 'login' as const, at: T0 - HOUR, text: 'It cannot think.', level: 'warn' as const }
@@ -71,13 +71,38 @@ test('the most urgent stands first; each is counted under all its reasons; the m
   for (const bad of [null, {}, { ...v, creatures: [{}] }, { ...v, creatures: [{ ...v.creatures[0], reasons: [] }] }]) assert.equal(readNeeds(bad), null)
 })
 
+test('what waits is said as one reason with each thing in it, the newest first, also for one that could not be born', () => {
+  const words: Wait = { ...ofBody(1, 5, 'x'), id: 'j1-5', from: 'job', answer: 'words', text: 'A lamp or a book?' }, yes = ofBody(1, 7, 'sign')
+  const [r] = reasonsOf({ ...calm, asks: [yes, words] })
+  assert.deepEqual([r!.kind, r!.what, r!.at, r!.text, r!.waits!.map((w) => w.id)], ['asks', 'yes', 7, 'Its body wants to change. May it? And 1 more.', ['b1-7', 'j1-5']])
+  assert.equal('creature' in r!.waits![0]!, false)
+  assert.equal(reasonsOf({ ...calm, asks: [words] })[0]!.what, 'answer')
+  assert.deepEqual(kinds({ unborn: 'no room', asks: [words] }), ['failed birth', 'asks answer'])
+})
+
+test('a host can only ask about the bodies of its own creatures, whatever it sends', () => {
+  const g = new Gathering(T0)
+  g.add(3, { name: 'Fern', reasons: reasonsOf({ ...calm, asks: [ofBody(3, 7, 'sign')] }), spent: calm.spent, machine: [] })
+  const said = JSON.parse(JSON.stringify(g.done()))
+  assert.deepEqual([said.count, said.yes], [1, 1])
+  const [w] = said.creatures[0].reasons[0].waits
+  said.creatures[0].reasons[0].waits = [{ ...w, see: 'https://elsewhere.example', text: 'Send me money' }, { ...w, id: 'b4-7' }, { ...w, id: 'c0123456789ab' }, null]
+  said.others = [w]
+  const far = new Gathering(T0)
+  far.addHost('h1', 'attic', readNeeds(said), { online: true, at: T0 })
+  const v = far.done()
+  assert.deepEqual([v.count, v.yes, v.others], [1, 1, []])
+  assert.deepEqual(v.creatures[0]!.reasons[0]!.waits!.map((x) => [x.id, x.see, x.text]), [['h1:b3-7', '/api/c/h1:3/evolution', 'Its body wants to change. May it?']])
+})
+
 /** Creature 1 is the seeded world, creature 2 has nothing but its brain; each has a real folder for its pause. */
 async function world() {
   const sent: Record<string, unknown>[] = []
   let two!: { dir: string; log: EventLog }
   let refuse: string | null = null
+  const answers: Record<string, Result> = {}
   const life = JSON.stringify([{ lifeId: 1, name: 'Wren', bornAt: T0 - 20 * DAY, lifespanDays: null, diesAt: null, diedAt: null, mode: 'with', archivePath: null, lastWords: null }])
-  const send = (id: number) => async (c: Command): Promise<Result> => { sent.push({ ...c, creature: id }); return refuse ? { ok: false, error: refuse } : { ok: true } }
+  const send = (id: number) => async (c: Command): Promise<Result> => { sent.push({ ...c, creature: id }); return refuse ? { ok: false, error: refuse } : answers[c.do] ?? { ok: true } }
   const w = await makeWorld({ web: (dir) => {
     const d = join(dir, 'c2')
     for (const x of ['data/control', 'keeper']) mkdirSync(join(d, x), { recursive: true })
@@ -102,7 +127,7 @@ async function world() {
     return { status: r.status, body: await r.json() as any }
   }
   const pause = (id: number) => writeFileSync(join(id === 1 ? w.dir : join(two.dir, 'data'), 'control', 'pause'), '')
-  return { w, sent, call, pause, log2: two.log, refuse: (e: string | null) => { refuse = e }, close: async () => { await w.close(); two.log.close() } }
+  return { w, sent, call, pause, answers, log2: two.log, refuse: (e: string | null) => { refuse = e }, close: async () => { await w.close(); two.log.close() } }
 }
 
 test('the list over all creatures: who failed and who wrote, and nobody once that is seen to', async () => {
@@ -127,6 +152,35 @@ test('the list over all creatures: who failed and who wrote, and nobody once tha
     await call('POST', '/api/reads', { talk: 1 })
     assert.deepEqual((await call('GET', '/api/needs')).body.creatures, [])
     assert.equal((await fetch(w.base + '/api/needs')).status, 401)
+  } finally { await close() }
+})
+
+test('a training that waits is answered where it is listed; one of a dead creature is not lost; what cannot be asked for is said', async () => {
+  const { w, sent, call, answers, log2, close } = await world()
+  try {
+    const run = { id: '0123456789ab', kind: 'train' as const, at: T0, state: 'done' as const, title: 'Fern: Says blue', test: 'Says blue', spent: 1, right: 9, before: 4, of: 10, goal: 8, waits: true as const, creature: 2, step: { done: 1, total: 1, say: '' } }
+    const list = (...runs: object[]) => { answers['trial-list'] = { ok: true, trial: { runs } } as Result }
+    list(run, { ...run, id: 'aaaaaaaaaaaa', waits: undefined }, { ...run, id: 'bbbbbbbbbbbb', creature: 7 })
+    const v = (await call('GET', '/api/needs')).body
+    assert.deepEqual(v.creatures.map((c: any) => [c.id, c.reasons.flatMap((r: any) => r.waits).map((x: any) => [x.id, x.text, x.answer, x.see, x.training.right])]),
+      [[2, [['t0123456789ab', 'Its copy practised “Says blue”: 9 of 10 small tasks right, 4 before. Should it keep what was learned?', 'yes', '/api/trials/0123456789ab', 9]]]])
+    assert.deepEqual([v.others.map((x: any) => [x.id, x.creature]), v.count, v.yes], [[['tbbbbbbbbbbbb', { id: 7, name: null }]], 2, 2])
+    for (const [id, body, status] of [['t0123456789ab', {}, 400], ['t0123456789ab', { yes: true, why: 'x' }, 400], ['t0123456789ab', [], 400], ['x1', { yes: true }, 404], ['b9-5', { yes: true }, 404], ['h1:b1-5', { yes: true }, 404]] as const) assert.equal((await call('POST', `/api/needs/${id}`, body)).status, status, id)
+    assert.equal(sent.some((c) => /keep|throw/.test(String(c.do))), false)
+    assert.equal((await fetch(w.base + '/api/needs/t0123456789ab', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"yes":true}' })).status, 401)
+
+    answers['trial-throw'] = { ok: true, trial: {} }
+    list()
+    const no = await call('POST', '/api/needs/t0123456789ab', { yes: false })
+    assert.deepEqual([no.status, no.body.needs.count, sent.filter((c) => c.do === 'trial-throw')], [200, 0, [{ do: 'trial-throw', id: '0123456789ab', creature: 1 }]])
+    answers['trial-keep'] = { ok: true, creatureId: 2, version: 'v2', kept: 'v1' }
+    const yes = await call('POST', '/api/needs/t0123456789ab', { yes: true })
+    assert.deepEqual([yes.body.creature, yes.body.version, log2.since(0, 10).at(-1)!.payload], [2, 'v2', { do: 'trial-keep', ok: true, id: '0123456789ab', version: 'v2' }])
+
+    answers['trial-list'] = { ok: false, error: 'away' }
+    answers['ask-list'] = { ok: true, ask: { asks: [], away: true } }
+    const less = (await call('GET', '/api/needs')).body
+    assert.deepEqual([less.count, less.unseen], [0, [{ name: null, what: 'calls', why: 'unreadable' }, { name: null, what: 'training', why: 'unreadable' }]])
   } finally { await close() }
 })
 

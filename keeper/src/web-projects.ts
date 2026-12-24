@@ -59,6 +59,18 @@ export function projectRoutes(c: ProjectContext) {
     return { ...b, team: f.team.map((x) => x.id), lead: b.lead === undefined || b.lead === FIT ? f.lead : b.lead }
   }
 
+  /** Does it and keeps that in the log. */
+  function logged(word: string, id: number | null, fn: () => unknown): Whole {
+    try {
+      const project = fn() as ProjectView
+      if (word !== 'seen') c.log({ do: `team-project-${word}`, ok: true, project: project.id })
+      return whole(project)
+    } catch (err) {
+      if (err instanceof No) c.log({ do: `team-project-${word}`, ok: false, ...(id === null ? {} : { project: id }), error: err.message })
+      throw err
+    }
+  }
+
   async function answer(req: IncomingMessage, at: string): Promise<unknown> {
     const method = req.method ?? 'GET', all = projects()
     const [, pid, rest = ''] = /^(?:\/(\d{1,12})(\/.*)?)?$/.exec(at) ?? [undefined, undefined, '?']
@@ -87,14 +99,7 @@ export function projectRoutes(c: ProjectContext) {
     if (!d) throw new No('not found', 404)
     let body: Record<string, unknown> = {}
     if (method !== 'DELETE') body = await read()
-    try {
-      const project = d[1](body) as ProjectView
-      if (d[0] !== 'seen') c.log({ do: `team-project-${d[0]}`, ok: true, project: project.id })
-      return { ok: true, project: whole(project) }
-    } catch (err) {
-      if (err instanceof No) c.log({ do: `team-project-${d[0]}`, ok: false, ...(pid ? { project: id } : {}), error: err.message })
-      throw err
-    }
+    return { ok: true, project: logged(d[0], pid ? id : null, () => d[1](body)) }
   }
 
   return {
@@ -105,11 +110,19 @@ export function projectRoutes(c: ProjectContext) {
       }
       return true
     },
-    /** What needs the owner, as one of the questions; with `yes`, only those a yes or no answers. */
-    asks: (yes: boolean): Ask[] => projects().waiting().filter((w) => !yes || w.yes).map(asAsk).reverse(),
+    /** What a yes or no answers, as one of the questions, the newest first. */
+    asks: (): Ask[] => projects().waiting().filter((w) => w.yes).map(asAsk).reverse(),
     answer(id: string, yes: unknown, why: unknown): Ask {
       const { state, ...w } = projects().answer(id, yes, why)
       return { ...asAsk(w), state, answeredAt: c.now(), say: state === 'no' ? String(why) : null }
+    },
+    waiting: (): Waiting[] => projects().waiting(),
+    /** The owner's words about a step: to a question, to one that is stuck, or what came of a step of the owner's own. */
+    say(w: Waiting, b: Record<string, unknown>): Whole {
+      const p = projects(), step = w.step!.id
+      return w.kind === 'yours' ? logged('step-done', w.project, () => p.stepDone(w.project, step, b))
+        : w.kind === 'question' ? logged('step-answer', w.project, () => p.stepAnswer(w.project, step, b))
+        : logged('step-change', w.project, () => { const { text, ...more } = b; return p.stepChange(w.project, step, { ...more, words: text }) })
     },
     /** The project that needs this room, by name. */
     uses: (room: number): string | null => projects().uses(room),

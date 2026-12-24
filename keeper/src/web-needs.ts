@@ -1,0 +1,108 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { askText, type Ask } from './asks.ts'
+import { No } from './chat.ts'
+import type { Result } from './helper.ts'
+import type { JobWaiting } from './jobs.ts'
+import type { Needs, Wait } from './needs.ts'
+import type { Waiting } from './projects.ts'
+import type { TrialAnswer } from './trials.ts'
+import type { JobRoutes } from './web-jobs.ts'
+import type { TeamProjects } from './web-projects.ts'
+import type { Said } from './web-roles.ts'
+
+/** What waits for an answer of the person, from everywhere it can come from, in one shape; and the one address where any of
+ *  it is answered. Whoever keeps the question decides about the answer: here it is only passed on. */
+
+type Row = NonNullable<TrialAnswer['runs']>[number]
+
+// ---- in one shape. An id also says which question it was: a page left open does not answer the next one
+export const ofAsk = (a: Ask, nameOf: (id: number) => string | null): Wait => ({
+  id: a.id, from: 'call' in a ? 'call' : 'role', what: 'call' in a ? a.call.does : 'act' in a ? a.act.tool : 'ask', creature: a.creature, at: a.at, text: askText(a, nameOf), answer: 'yes', options: [],
+  why: 'call' in a ? a.call.why : 'act' in a ? a.act.why : null, see: '/api/asks', ...('call' in a ? { call: a.call } : {}),
+})
+const workId = (w: Waiting) => `${w.id}-${w.plan ?? w.at}`
+const WORK: Record<Waiting['kind'], Wait['answer']> = { plan: 'yes', result: 'yes', question: 'words', stuck: 'words', yours: 'done', money: 'look', still: 'look' }
+export const ofWork = (w: Waiting): Wait => ({
+  id: workId(w), from: 'project', what: w.kind, creature: w.creature, at: w.at, text: w.text, answer: WORK[w.kind], options: w.options, ...(w.yes ? { needsWhy: true as const } : {}),
+  see: `/api/team-projects/${w.project}`, project: { id: w.project, name: w.name, step: w.step },
+})
+const jobId = (w: JobWaiting) => `${w.id}-${w.at}`
+export const ofJob = (w: JobWaiting): Wait => ({
+  id: jobId(w), from: 'job', what: w.kind, creature: w.creature, at: w.at, text: w.text, answer: w.kind === 'question' || w.kind === 'cannot' ? 'words' : 'look', options: w.options,
+  see: `/api/jobs/${w.job}`, job: { id: w.job, name: w.name },
+})
+export function ofTrial(r: Row): Wait {
+  const { right, before, of, goal, test } = r
+  const counts = of === undefined ? '' : right === undefined ? '. Nobody has tried it with only these habits' : `: ${right} of ${of} small tasks right${before === undefined ? '' : `, ${before} before`}`
+  return { id: `t${r.id}`, from: 'training', what: 'result', creature: r.creature!, at: r.at, text: `Its copy practised “${test ?? r.title}”${counts}. Should it keep what was learned?`, answer: 'yes', options: [],
+    see: `/api/trials/${r.id}`, training: { id: r.id, ...(right === undefined ? {} : { right }), ...(before === undefined ? {} : { before }), ...(of === undefined ? {} : { of }), ...(goal === undefined ? {} : { goal }) } }
+}
+
+// ---- answering
+const ID = /^(?:(h\d{1,6}):)?(?:(r\d{1,12}|c[0-9a-f]{12})|t([0-9a-f]{12})|j(\d{1,12}-\d{1,16})|([pqm]\d{1,12}-\d{1,16})|b(\d{1,4})-(\d{1,16}))$/
+export type Answering = {
+  /** the whole list as it is now */ list(): Promise<Needs>
+  asks: ((id: string, b: Record<string, unknown>) => Promise<Said>) | undefined
+  training: ((id: string, yes: boolean) => Promise<Said>) | undefined
+  /** null: nobody of this number is here */ body(creature: number, at: number, yes: boolean): Promise<Result> | null
+  jobs?: JobRoutes; work?: TeamProjects
+  /** what the host of one answers; null where no such host is paired */ host(id: string, need: string, b: Record<string, unknown>): Promise<Said> | null
+}
+const over = () => new No('this was answered already, or waits no more', 409)
+const only = (b: Record<string, unknown>, keys: string[]) => { const x = Object.keys(b).filter((k) => !keys.includes(k)); if (x.length) throw new No(`unexpected fields: ${x.join(', ')}`) }
+function yesOf(b: Record<string, unknown>, more: string[] = []): boolean {
+  only(b, ['yes', ...more])
+  if (typeof b.yes !== 'boolean') throw new No('yes must be true or false')
+  return b.yes
+}
+
+async function answer(a: Answering, need: string, b: Record<string, unknown>): Promise<Said> {
+  const [, host, ask, trial, job, work, creature, at] = ID.exec(need) ?? []
+  const said = (r: Record<string, unknown>): Said => ({ status: 200, body: { ok: true, ...r } })
+  const none = () => new No('no such question', 404)
+  if (host) { const r = a.host(host, need.slice(host.length + 1), b); if (!r) throw none(); return r }
+  if (ask && a.asks) { yesOf(b, ['why']); return a.asks(ask, b) }
+  if (trial && a.training) return a.training(trial, yesOf(b))
+  if (creature) {
+    const r = a.body(Number(creature), Number(at), yesOf(b))
+    if (!r) throw none()
+    const { ok, error, status, ...rest } = await r
+    return ok ? said(rest) : { status: status ?? 502, body: { ok, error: error ?? 'the helper failed' } }
+  }
+  if (job && a.jobs) {
+    const w = a.jobs.waiting().find((x) => jobId(x) === `j${job}`)
+    if (!w) throw over()
+    if (ofJob(w).answer === 'look') throw new No('this has no answer in words: give the job to somebody else, or take it back', 409)
+    return said({ job: a.jobs.answer(w.job, b) })
+  }
+  if (work && a.work) {
+    const w = a.work.waiting().find((x) => workId(x) === work)
+    if (!w) throw over()
+    switch (WORK[w.kind]) {
+      case 'yes': if (!a.asks) throw none(); yesOf(b, ['why']); return a.asks(w.id, b)
+      case 'words': return said({ project: a.work.say(w, b) })
+      // a step that is done cannot be taken back by whoever sent nothing
+      case 'done': { const { done, ...more } = b; if (done !== true) throw new No('say done: true, and in text what came of it'); return said({ project: a.work.say(w, more) }) }
+      default: throw new No('this has no answer in words: open the project', 409)
+    }
+  }
+  throw none()
+}
+
+/** POST /api/needs/<id>. The answer has the whole list as it is after it, so that every number on the page falls at once. */
+export async function answerNeed(a: Answering, req: IncomingMessage, res: ServerResponse, need: string, c: { json(res: ServerResponse, status: number, v: unknown): void; readBody(req: IncomingMessage): Promise<unknown> }): Promise<void> {
+  let b: unknown
+  try { b = await c.readBody(req) } catch (err) { return c.json(res, 400, { ok: false, error: (err as Error).message }) }
+  let r: Said
+  try {
+    if (typeof b !== 'object' || b === null || Array.isArray(b)) throw new No('say your answer')
+    r = await answer(a, need, b as Record<string, unknown>)
+  } catch (err) {
+    if (!(err instanceof No)) { console.error('web: needs', err); return c.json(res, 500, { ok: false, error: 'the answer failed; the log has the details' }) }
+    r = { status: err.status, body: { ok: false, error: err.message, ...err.more } }
+  }
+  // it is answered, whether or not the list can be made; a no longer waiting one is off the page too
+  let needs: Needs | null = null
+  if (r.status === 200 || r.status === 409) try { needs = await a.list() } catch (err) { console.error('web: needs', err) }
+  c.json(res, r.status, { ...r.body, ...(r.status === 200 || needs ? { needs } : {}) })
+}
