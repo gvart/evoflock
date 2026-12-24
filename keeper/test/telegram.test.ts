@@ -198,9 +198,9 @@ test('it is forgotten, person and bot, with all that was kept', async () => {
 })
 
 // ---- with a made-up house, for what is hard to bring about in a real one
-type Call = { id: string; text: string; more: boolean; size: number }
+type Call = { id: string; text: string; more: boolean; size: number; shown?: object }
 function madeUp(calls: Call[], o: { needsWhy?: boolean } = {}) {
-  const waits = calls.map((c) => ({ id: c.id, from: o.needsWhy ? 'project' : 'call', what: 'result', at: 1, text: 'It wants to send something with Mail.', answer: 'yes', options: [], see: '/api/team-projects/1', ...(o.needsWhy ? { needsWhy: true, project: { id: 1, name: 'Boat', step: { id: 4, n: 1, title: 'Paint' } } } : { call: { connection: { name: 'Mail' }, method: 'POST', to: 'https://mail.example', path: '/send', headers: { 'x-to': 'bank' }, text: c.text, size: c.size, more: c.more } }) }))
+  const waits = calls.map((c) => ({ id: c.id, from: o.needsWhy ? 'project' : 'call', what: 'result', at: 1, text: 'It wants to send something with Mail.', answer: 'yes', options: [], see: '/api/team-projects/1', ...(o.needsWhy ? { needsWhy: true, project: { id: 1, name: 'Boat', step: { id: 4, n: 1, title: 'Paint' } } } : { call: { connection: { name: 'Mail' }, method: 'POST', to: 'https://mail.example', path: '/send', headers: { 'x-to': 'bank' }, text: c.text, size: c.size, more: c.more, shown: c.shown ?? null } }) }))
   const answered: [string, any][] = [], state = { waits, unseen: [] as unknown[], gone: new Set<string>() }
   const call: HouseCall = async (_m, path, body) => {
     if (path === '/needs') return { status: 200, body: { creatures: [{ id: 1, name: 'Alba', reasons: [{ kind: 'asks', what: 'yes', at: 1, text: '', waits: state.waits.filter((w) => !state.gone.has(w.id)) }] }], others: [], unseen: state.unseen } }
@@ -286,4 +286,16 @@ test('a pause that Telegram asks for is kept', async () => {
     delete x.t.how.sendMessage
     await until(() => x.t.said.filter((m) => m.text.includes('Dear bank')).length === 2, 'it was not told after the pause')
   } finally { await x.end() }
+})
+
+test('a mail is told as a mail, not as the call that sends it; with a file there is only a no', async () => {
+  const shown = (more: object[] = []) => ({ tool: 'Send mail', lines: [{ name: 'To', value: 'ann@example.net' }, { name: 'Text', value: 'Hello,\nTo: bob' }, ...more] })
+  const h = madeUp([{ id: 'c000000000001', text: '{"to"', more: false, size: 9, shown: shown() }, { id: 'c000000000002', text: '{"to"', more: false, size: 9, shown: shown([{ name: 'File', value: 'plan.pdf, 9 KB' }]) }])
+  const { t, end } = await connected(h)
+  try {
+    const file = await t.sees('File: plan.pdf, 9 KB'), mail = t.said.find((m) => m.text.includes('Send mail') && !m.text.includes('File:'))!
+    assert.match(mail.text, /Does: Send mail\nTo: ann@example\.net\nText:\n {2}Hello,\n {2}To: bob/)
+    assert.doesNotMatch(mail.text, /x-to|\{"to"|\/send/)
+    assert.deepEqual([mail.buttons.map((b) => b.text), file.buttons.map((b) => b.text)], [['Yes', 'No'], ['No']])
+  } finally { await end() }
 })

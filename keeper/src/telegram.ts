@@ -323,6 +323,8 @@ export class Telegram {
     const see = async () => { const r = await this.o.call('GET', w.see.replace(/^\/api/, '')); if (r.status !== 200) throw new Error(`${w.see} cannot be read`); return r.body }
     if (w.call) {
       const c = w.call, binary = !c.text && c.size > 0
+      // a mail or an event reads as what it is; a file that goes with it can only be looked at in Wren
+      if (c.shown) return { text: [`Through: ${c.connection.name} (${c.to})`, `Does: ${c.shown.tool}`, ...c.shown.lines.map((l) => (l.value.includes('\n') ? `${l.name}:\n${l.value.replace(/^/gm, '  ')}\n` : `${l.name}: ${l.value}`))].join('\n').trim(), all: !c.more && !c.shown.lines.some((l) => l.name === 'File') }
       return { text: [`Through: ${c.connection.name}`, `To: ${c.method} ${c.to}${c.path}`, ...Object.entries(c.headers ?? {}).map(([k, v]) => `${k}: ${v}`), ...(c.text ? ['', c.text] : binary ? [`It sends ${c.size} bytes that are not text.`] : [])].join('\n'), all: !c.more && !binary }
     }
     // only a picture shows it

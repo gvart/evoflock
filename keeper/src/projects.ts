@@ -166,6 +166,11 @@ export class Projects {
   private restsOn(s: Step): Step[] { return this.all<Step>('SELECT s.* FROM rests r JOIN steps s ON s.id = r.on_step WHERE r.step = ? ORDER BY s.n', s.id) }
   private restingOn(s: Step): Step[] { return this.all<Step>('SELECT s.* FROM rests r JOIN steps s ON s.id = r.step WHERE r.on_step = ? ORDER BY s.n', s.id) }
   private spent(p: Project): number { return (this.one('SELECT coalesce(sum(usd), 0) AS n FROM works WHERE project = ?', p.id) as { n: number }).n }
+  /** What each project cost in the work that began since then, the dearest first. */
+  costsSince(from: number): { id: number; name: string; usd: number }[] {
+    return this.all<{ id: number; name: string; usd: number }>('SELECT p.id, p.name, sum(w.usd) AS usd FROM works w JOIN projects p ON p.id = w.project WHERE w.from_at >= ? GROUP BY p.id HAVING sum(w.usd) > 0 ORDER BY usd DESC, p.id DESC LIMIT 50', from)
+      .map((x) => ({ ...x, usd: Math.round(x.usd * 10_000) / 10_000 }))
+  }
   private worked(s: Step): number { return (this.one('SELECT coalesce(sum(coalesce(to_at, ?) - from_at), 0) AS n FROM works WHERE step = ?', this.now(), s.id) as { n: number }).n }
   private question(s: Step): Asked | undefined { return this.one<Asked>('SELECT * FROM asked WHERE step = ? AND answer IS NULL ORDER BY id DESC LIMIT 1', s.id) }
   private answers(s: Step): Asked[] { return this.all<Asked>('SELECT * FROM asked WHERE step = ? AND answer IS NOT NULL ORDER BY id', s.id) }
