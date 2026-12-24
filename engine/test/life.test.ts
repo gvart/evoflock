@@ -2341,3 +2341,27 @@ test("a change of mind after a wake that never happened wakes it at once with th
     assert.deepEqual(s.brain.unread(), []);
   }
 });
+
+test("a wake is told of the connections it was given, and has their tools until they are taken back", async (t) => {
+  const { createServer } = await import("node:http");
+  let connections: object[] = [{ id: "c1", name: "House", kind: "Home Assistant", may: "alone" }];
+  let up = true;
+  const server = createServer((_q, res) => { res.writeHead(up ? 200 : 500, { "content-type": "application/json" }); res.end(JSON.stringify({ connections })); });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const s: ReturnType<typeof setup> = setup(Array.from({ length: 6 }, (): Script => (req) => { s.brain.rest(req.wakeId, { note: "n", nextWakeAt: s.clock.now() + MIN, deepNext: false }); return [{ type: "text", text: "x" }, { type: "end", reason: "done", costUsd: 0 }]; }));
+  const wake = async () => { s.clock.advance(2 * MIN); await s.step(); return s.requests.at(-1)!.prompt; };
+  await s.step();
+  assert.doesNotMatch(await wake(), /to use outside/);
+  fs.writeFileSync(s.ctl("connect.json"), JSON.stringify({ url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, token: "tok" }));
+  assert.match(await wake(), /- c1: "House" \("Home Assistant"\), you may change things\n/);
+  assert.equal(s.brain.state("connections"), "1");
+  up = false;
+  assert.match(await wake(), /could not be looked up just now/);
+  assert.equal(s.brain.state("connections"), "1");
+  up = true; connections = [];
+  assert.doesNotMatch(await wake(), /to use outside/);
+  assert.equal(s.brain.state("connections"), "");
+  up = false;
+  assert.doesNotMatch(await wake(), /to use outside/);
+});

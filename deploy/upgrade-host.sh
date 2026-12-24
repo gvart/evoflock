@@ -83,8 +83,14 @@ id keeper-relay >/dev/null 2>&1 \
 install -d -m 0750 -o root -g keeper-relay /etc/creature-models
 
 say "accounts for creatures"
-# Those set up once for all of them, with their secrets: written and read by the helper only.
+# Those set up once for all of them, encrypted: written and read by the helper only.
 install -d -m 0700 -o root -g root /etc/creature-accounts
+
+say "connections"
+# Encrypted; written by the helper, read by the relay, which uses them for the creatures. The keys to these files and to
+# the accounts lie apart from them; the relay's group can read only its own.
+install -d -m 0750 -o root -g keeper-relay /etc/creature-connections
+install -d -m 0750 -o root -g keeper-relay /etc/creature-keys
 
 say "test account"
 # Runs the test of a model, and can read none of ours.
