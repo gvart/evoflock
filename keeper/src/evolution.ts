@@ -144,6 +144,12 @@ export function bodyBack(dir: string, st: State | undefined, at: number, undone:
   } catch (err) { console.error('its body did not go back with it:', (err as Error).message) }
 }
 
+/** One that is born from another's genes has its look from the first day, and grows on from there. */
+export function bornLike(dir: string, body: Body, bornAt: number, life: number | null): void {
+  const st: State = { ...start(), body, stage: Object.values(body).filter((x) => x !== null).length }
+  put(dir, FILE, { until: bornAt, counted: 0, st, life, pace: 1, typical: TYPICAL, known: [], nights: [], changes: [] } satisfies Growth)
+}
+
 // ---- counting a night
 const clocks = new Map<string, Intl.DateTimeFormat>()
 function clockAt(t: number, zone: string): { hour: number; minute: number } {

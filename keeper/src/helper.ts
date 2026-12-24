@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { gitAs, readAs, removeAs, resolveOwner, writeAs, type Owner } from './creature-fs.ts'
 import { applyPatch, checkPatch, effectiveWith, Invalid, plainReason, type Patch, type Settings } from './settings.ts'
-import { birth, checkDeath, checkNewLife, endNow, isOver, OVER, setMode, startBirth, talkRefusal, type LifeEnv, type LifeOps, type NewLife } from './lifecycle.ts'
+import { birth, checkDeath, checkNewLife, endNow, isOver, OVER, setMode, startBirth, talkRefusal, type LifeEnv, type LifeOps, type NewLife, type Seed } from './lifecycle.ts'
 import { checkProject, checkRel, homeAs, MAX_FILE, type ProjectInfo, type TreeEntry } from './home-files.ts'
 import { checkGive, deliver, forget, give, Refused, thinksWith, waits, type MindHost, type MindLink, type ThinksWith } from './minds.ts'
 import { CLAUDE, givenTo, isZone, type Limit, type ModelEntry } from './models.ts'
@@ -18,6 +18,10 @@ import { answer, parseBody, type BodyCommand } from './evolution.ts'
 import type { ConnectionAnswer } from './connections.ts'
 import { finish, forgetMemory, goBack, OPENS_BRAIN, parseVersion, save, setVersion, type VersionCommand } from './versions.ts'
 
+import { getGenes, giveGenes, parseGenesCommand, type GenesCommand } from './genes-read.ts'
+import type { GenesView, Genome } from './genes.ts'
+import type { Shown } from './genomes.ts'
+
 export { listBackups } from './version-list.ts'
 
 export type Command =
@@ -29,7 +33,7 @@ export type Command =
   | ({ do: 'creature-new' } & NewLife) | { do: 'creature-mode'; mode: 'alone' | 'with' } | { do: 'creature-end'; confirmName: string } | { do: 'life-check' }
   | { do: 'creature-model'; model: unknown; limit?: unknown } | { do: 'creature-model-get' }
   | { do: 'home-projects'; projects: string[] } | { do: 'home-tree'; project: string } | { do: 'home-file'; project: string; path: string }
-  | VersionCommand | BodyCommand
+  | VersionCommand | GenesCommand | BodyCommand
 export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: string; service(action: 'stop' | 'start'): void; isEnabled(): boolean; clock: () => number; owner?: Owner
   /** The life cycle: where lives are kept and what only root can do. Without it, no creature can be woken here. */
   life?: { keeperData: string; livesDir: string; ops: LifeOps; setupData?: string }
@@ -39,8 +43,16 @@ export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: stri
   mind?: MindLink
   /** Whether an account is one from the list for all creatures: nobody has one of those from birth, or keeps it when dead. */
   central?: CentralFor
+  /** The names of all others, here and on the boards: none of them goes along with its genes. */
+  others?: () => Promise<string[]>
+  /** The marks of memories that were deleted for good since this helper started. */
+  gone?: () => ReadonlySet<string>
+  /** Whom a new creature is born from, for the birth that is asked for. */
+  seed?: Seed
   /** Takes back every connection that was given to its place. */
   disconnect?: () => void }
+/** The .genome files that were brought, answered by the steward. */
+export type GenomeCommand = { do: 'genome-list' } | { do: 'genome-add'; genome: unknown } | { do: 'genome-get'; id: string } | { do: 'genome-remove'; id: string }
 /** The saved models of this host, answered by the steward. */
 export type ModelCommand = { do: 'model-list' } | { do: 'model-add'; set: unknown } | { do: 'model-change'; id: string; set: unknown } | { do: 'model-remove'; id: string } | { do: 'model-test'; id: string }
   | { do: 'model-prices'; provider: string; modelId: string; id?: string; key?: string | null } | { do: 'model-spend' }
@@ -60,10 +72,14 @@ export type Result = { ok: boolean; error?: string; status?: number; waiting?: b
   projects?: ProjectInfo[]; entries?: TreeEntry[]; data?: string; size?: number; missing?: boolean; tooBig?: boolean
   /** about the connections */ connect?: ConnectionAnswer
   /** the version that was saved, or what it was before it went back */ version?: string
-  /** a deleted memory: the copies that still have it, and the memories that came from it or that it came from */ left?: string[]; grew?: number[]; from?: number[] }
+  /** a deleted memory: the copies that still have it, and the memories that came from it or that it came from */ left?: string[]; grew?: number[]; from?: number[]
+  /** the creatures that were born with it, and lost it too; and those that still have it */ kin?: number[]; kinLeft?: number[]
+  /** by which its wordings are found; never for a page */ marks?: string[]
+  genes?: GenesView; genome?: Genome; genomes?: Shown[]; card?: Shown }
 
 const MAX_TEXT = 4000
 const MAX_REQUEST = 16 * 1024
+const BRINGS = '{"do":"genome-add",', MAX_BROUGHT = 2 * 1024 * 1024 // only a file that somebody brings is larger
 const LIMIT_KEYS = ['weeklyShare', 'fiveHourReserve', 'weeklyReserve'] as const
 
 
@@ -132,7 +148,7 @@ function parse(cmd: unknown): Command {
       only(['service', 'username'])
       return { do: 'accounts-remove', ...checkName(o.service, o.username) }
     default: {
-      const c = parseVersion(o) ?? parseBody(o)
+      const c = parseVersion(o) ?? parseGenesCommand(o) ?? parseBody(o)
       if (!c) throw new Invalid('unknown command')
       return c
     }
@@ -259,7 +275,7 @@ function lifeEnv(env: HelperEnv, owner: Owner): LifeEnv {
   if (!env.life) throw new Invalid('the life cycle is not set up on this helper')
   const mind = mindHost(env, owner)
   return {
-    dataDir: env.dataDir, backupDir: env.backupDir, creatureHome: env.creatureHome, clock: env.clock, owner, ...env.life, ...(env.central ? { central: env.central } : {}), ...(env.disconnect ? { disconnect: env.disconnect } : {}),
+    dataDir: env.dataDir, backupDir: env.backupDir, creatureHome: env.creatureHome, clock: env.clock, owner, ...env.life, ...(env.central ? { central: env.central } : {}), ...(env.disconnect ? { disconnect: env.disconnect } : {}), ...(env.gone ? { gone: env.gone } : {}),
     ...(mind ? { mind: { born: (n, diesAt) => tell(() => { forget(mind); give({ ...mind, lifeEnds: () => diesAt }, n.model, n.limit) }), died: () => forget(mind) } } : {}),
   }
 }
@@ -301,7 +317,7 @@ export async function handle(cmd: unknown, env: HelperEnv): Promise<Result> {
       case 'accounts-get': return { ok: true, accounts: views(readAccounts(env, owner)) }
       case 'creature-new': {
         const le = lifeEnv(env, owner)
-        const { do: _do, ...n } = c
+        const { do: _do, ...asked } = c, n: NewLife = { ...asked, ...(env.seed ? { seed: env.seed } : {}) }
         if (n.model !== undefined) {
           if (!env.mind) throw new Invalid('no model can be given here')
           checkGive(env.mind.dir, n.model, n.limit, env.mind.has)
@@ -341,6 +357,8 @@ export async function handle(cmd: unknown, env: HelperEnv): Promise<Result> {
         if (Buffer.isBuffer(r)) return { ok: true, data: r.toString('base64'), size: r.length }
         return { ok: true, tooBig: true, size: (r as { size: number }).size }
       }
+      case 'genes-get': return { ok: true, genes: await getGenes(env, owner, c) }
+      case 'genes-give': return { ok: true, genome: await giveGenes(env, owner, c) }
       case 'version-save': return { ok: true, version: await save(env, owner, 'hand', c) }
       case 'body-take': case 'body-keep':
         // its body is another one already, whether or not that can be kept as a version
@@ -408,8 +426,8 @@ export function startHelper(opts: { socketPath: string; env: HelperEnv; claudeWa
     socket.on('data', (chunk: string) => {
       if (done) return
       buf += chunk
-      const nl = buf.indexOf('\n')
-      if (nl >= 0 && nl <= MAX_REQUEST) {
+      const nl = buf.indexOf('\n'), max = buf.startsWith(BRINGS) ? MAX_BROUGHT : MAX_REQUEST
+      if (nl >= 0 && nl <= max) {
         let cmd: unknown
         try { cmd = JSON.parse(buf.slice(0, nl)) } catch { return reply({ ok: false, error: 'invalid JSON' }) }
         const what = (cmd as { do?: unknown } | null)?.do
@@ -426,7 +444,7 @@ export function startHelper(opts: { socketPath: string; env: HelperEnv; claudeWa
         }
         return void handle(cmd, opts.env).then(reply)
       }
-      if (buf.length > MAX_REQUEST) reply({ ok: false, error: 'request too large' })
+      if (buf.length > max) reply({ ok: false, error: 'request too large' })
     })
   })
   return new Promise((resolve, reject) => {

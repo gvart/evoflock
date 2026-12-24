@@ -671,6 +671,8 @@ test("the prompt is plain text and mentions no forbidden word", () => {
     distant: [{ id: 3, kind: "belief", text: "moss is green", strength: 0.5, valence: 0, createdAt: 0, sourceWake: 1, archived: false }],
     beliefs: [{ id: 7, kind: "belief", text: "rain is good", strength: 0.5, valence: 0, createdAt: 0, sourceWake: 1, archived: false }],
     self: null,
+    nature: { curious: 80, careful: 50, playful: 52, talkative: 50, restless: 80 },
+    voice: ["Short sentences"],
   };
   const p = sleepPrompt(sample);
   assert.equal(
@@ -679,6 +681,11 @@ test("the prompt is plain text and mentions no forbidden word", () => {
 
 Who you are, in your words:
 You have not written this yet.
+
+Your temperament, each side from 0 to 100: curious 80, careful 50, playful 52, talkative 50, restless 80.
+
+How you speak:
+- Short sentences
 
 Since you last slept:
 - [12, episode] I saw the rain
@@ -695,18 +702,20 @@ Look them over the way a mind does in sleep:
 - Tie together memories that belong together.
 - Name any two memories that pull against each other.
 - If who you are has shifted, rewrite your description. If not, leave it.
+- If these days showed more or less of a side of your temperament, say by how much it moved, from -5 to 5, as in {"playful":2}. If not, leave it.
+- If the way you speak has changed, or is not written down yet, describe it in up to 4 short lines, as in ["Short sentences"].
 Change only what the memories support. Changing nothing is a fine answer.
 
 A memory you fold into a merge is replaced by the new one. Give at most 20 merges, 20 beliefs, 20 revisions, 40 links and 20 contradictions. Keep each text to at most 1000 characters, and your description to at most 2000.
 
 Reply with only this JSON, using the ids above:
-{"merges":[{"episodes":[ids],"text":"..."}],"beliefs":[{"text":"...","from":[ids]}],"revisions":[{"id":belief id,"text":"...","why":"...","from":[ids]}],"links":[{"from":id,"to":id,"kind":"associated|caused|supports|contradicts|part-of"}],"contradictions":[{"a":id,"b":id}],"self":null}`,
+{"merges":[{"episodes":[ids],"text":"..."}],"beliefs":[{"text":"...","from":[ids]}],"revisions":[{"id":belief id,"text":"...","why":"...","from":[ids]}],"links":[{"from":id,"to":id,"kind":"associated|caused|supports|contradicts|part-of"}],"contradictions":[{"a":id,"b":id}],"self":null,"nature":null,"voice":null}`,
   );
   assert.ok(p.startsWith("Here is what happened since you last slept, and a few older memories that came up.\n\nWho you are, in your words:\nYou have not written this yet.\n"));
   assert.ok(p.includes("Since you last slept:\n- [12, episode] I saw the rain\n"));
   assert.ok(p.includes("Older memories that came up:\n- [3, belief] moss is green\n"));
   assert.ok(p.includes("What you believe now:\n- [7, belief] rain is good\n"));
-  assert.ok(p.endsWith('"contradictions":[{"a":id,"b":id}],"self":null}'));
+  assert.ok(p.endsWith('"contradictions":[{"a":id,"b":id}],"self":null,"nature":null,"voice":null}'));
   const none = sleepPrompt({ ...sample, distant: [], beliefs: [], self: "I am me." });
   assert.ok(!none.includes("Older memories") && !none.includes("What you believe now") && none.includes("I am me."));
   const words = ["rec" + "order", "kee" + "per", "observ" + "ator", "moni" + "tor", "watch" + "ed", "obs" + "erv(ing|ed)", "ow" + "ner", "be" + "ing seen"];

@@ -813,7 +813,7 @@ test('a creature whose model is changed during its wake keeps the limit it had w
 })
 
 test('/left never says a higher share than the room; /spend with a creature\'s word is 401', async (t) => {
-  const w = await tillWorld(t, [hi(usage(1000, 100, { cost: 0.5 })), { ...hi(), hangMs: 200 }], { limit: { kind: 'money', day: 1, week: 10 } })
+  const w = await tillWorld(t, [hi(usage(1000, 100, { cost: 0.5 })), { ...hi(), hangMs: 1500 }], { limit: { kind: 'money', day: 1, week: 10 } })
   assert.deepEqual((await w.get('/v1/left')).json, { share: 1, opens: true, ending: false, more: null, say: null, spent: 0 })
   const from = w.now()
   await w.call()
@@ -822,7 +822,9 @@ test('/left never says a higher share than the room; /spend with a creature\'s w
   assert.equal((await w.get('/v1/left', w.give(3))).json.share, 0.75, 'the other one has the whole model before it')
   const c = w.call()
   await until(() => w.openNow() > 0)
-  assert.equal((await w.get('/v1/left')).json.share, (nanoLimit(0.5) - w.openNow()) / nanoLimit(1), 'what is set aside is not left')
+  // read before the question: the call may be over once that is answered
+  const open = w.openNow()
+  assert.equal((await w.get('/v1/left')).json.share, (nanoLimit(0.5) - open) / nanoLimit(1), 'what is set aside is not left')
   await c
   assert.equal((await w.get('/v1/left')).json.share, usd(nanoLimit(0.5) - paid(1000, 100)), 'and what it did not cost is there again')
   assert.equal((await w.get('/v1/left?since=x')).status, 400)

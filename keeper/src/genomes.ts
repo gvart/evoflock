@@ -1,0 +1,81 @@
+import { randomBytes } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { cardOf, parseGenome, without, type Card, type Genome } from './genes.ts'
+import { Refused } from './minds.ts'
+import { Invalid } from './settings.ts'
+
+/** The .genome files somebody brought: they lie here until someone is woken from them. And what is still to do so that a
+ *  memory that was deleted for good is in none of them, and in no creature that was born with it. */
+
+const DIR = 'genomes', MAX_KEPT = 200
+const dirOf = (keeperData: string) => join(keeperData, DIR)
+const ID = /^[a-z0-9]{12}$/
+const fileOf = (keeperData: string, id: string) => join(dirOf(keeperData), `${id}.json`)
+function write(file: string, v: unknown): void {
+  writeFileSync(`${file}.tmp`, JSON.stringify(v), { mode: 0o640, flush: true })
+  renameSync(`${file}.tmp`, file)
+}
+type Kept = { at: number; genome: Genome }
+export type Shown = Card & { id: string; /** when it was brought */ at: number }
+
+const idsIn = (keeperData: string) => (existsSync(dirOf(keeperData)) ? readdirSync(dirOf(keeperData)).filter((f) => f.endsWith('.json') && ID.test(f.slice(0, -5))).map((f) => f.slice(0, -5)) : [])
+function read(keeperData: string, id: string): Kept { return JSON.parse(readFileSync(fileOf(keeperData, id), 'utf8')) as Kept }
+
+export function addGenome(keeperData: string, v: unknown, at: number): Shown {
+  const genome = parseGenome(v)
+  if (idsIn(keeperData).length >= MAX_KEPT) throw new Invalid(`${MAX_KEPT} .genome files are kept already; remove one first`)
+  mkdirSync(dirOf(keeperData), { recursive: true, mode: 0o750 })
+  const id = randomBytes(6).toString('hex')
+  write(fileOf(keeperData, id), { at, genome } satisfies Kept)
+  return { id, at, ...cardOf(genome) }
+}
+export function listGenomes(keeperData: string): Shown[] {
+  return idsIn(keeperData).flatMap((id) => {
+    try { const k = read(keeperData, id); return [{ id, at: k.at, ...cardOf(k.genome) }] } catch (err) { console.error(`genome ${id} could not be read:`, (err as Error).message); return [] }
+  }).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1))
+}
+export function getGenome(keeperData: string, id: unknown): Genome {
+  if (typeof id !== 'string' || !ID.test(id) || !existsSync(fileOf(keeperData, id))) throw new Refused(404, 'no such genome')
+  return read(keeperData, id).genome
+}
+export function removeGenome(keeperData: string, id: unknown): void {
+  getGenome(keeperData, id)
+  rmSync(fileOf(keeperData, id as string))
+}
+
+// ---- who was born with what
+/** Where the genes of a creature came from. A genome that was brought has no creature. */
+export type Parent = { creature: number | null; lifeId: number | null; name: string | null; /** the version it was read from; null: as it was then */ version: string | null }
+/** Beside its life, on the keeper's side, as the creature is not told: by these marks a memory it was born with is found. */
+export type BornWith = { lifeId: number; made: number; parents: Parent[]; marks: [id: number, mark: string][] }
+const bornFile = (keeperData: string) => join(keeperData, 'born-with.json')
+export const writeBorn = (keeperData: string, b: BornWith): void => write(bornFile(keeperData), b)
+export const dropBorn = (keeperData: string): void => rmSync(bornFile(keeperData), { force: true })
+export function readBorn(keeperData: string): BornWith | null {
+  return existsSync(bornFile(keeperData)) ? JSON.parse(readFileSync(bornFile(keeperData), 'utf8')) as BornWith : null
+}
+
+/** A memory that was deleted for good, by the marks of its wordings: whose it was, and which creatures were not looked at yet. */
+export type OwedKin = { marks: string[]; creature: number; lifeId: number | null; left: number[] }
+const owedFile = (keeperData: string) => join(dirOf(keeperData), 'owed.json')
+export function readOwed(keeperData: string): OwedKin[] {
+  return existsSync(owedFile(keeperData)) ? JSON.parse(readFileSync(owedFile(keeperData), 'utf8')) as OwedKin[] : []
+}
+export function writeOwed(keeperData: string, l: OwedKin[]): void {
+  if (l.length) { mkdirSync(dirOf(keeperData), { recursive: true, mode: 0o750 }); write(owedFile(keeperData), l) } else rmSync(owedFile(keeperData), { force: true })
+}
+/** Takes it out of the files that were brought. */
+export function forgetInGenomes(keeperData: string, marks: ReadonlySet<string>): void {
+  for (const id of idsIn(keeperData)) {
+    const k = read(keeperData, id), g = without(k.genome, marks)
+    if (g) write(fileOf(keeperData, id), { ...k, genome: g })
+  }
+}
+/** The memories of one that it was born with and that came from there: from this creature, or from a file, which does not say
+ *  whose it was. */
+export function bornFrom(b: BornWith, o: OwedKin): { id: number; made: number }[] {
+  if (!b.parents.some((p) => p.creature === null || (p.creature === o.creature && p.lifeId === o.lifeId))) return []
+  const marks = new Set(o.marks)
+  return b.marks.filter(([, m]) => marks.has(m)).map(([id]) => ({ id, made: b.made }))
+}

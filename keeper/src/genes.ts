@@ -1,0 +1,250 @@
+import { createHash } from 'node:crypto'
+import { bodyFrom, type Body } from './evolve.ts'
+import { COMMON, NameGuard } from './masks.ts'
+import { Invalid } from './settings.ts'
+
+/** What a creature is made of, read from its mind: eight genes. They can go along in a file, `.genome`, or into a new
+ *  creature. What must not go along (passwords, folders, names of others) is found here. Only plain functions: who reads the
+ *  brain is brain-as.ts, where files lie is genomes.ts. */
+
+export const GENES = ['look', 'nature', 'voice', 'self', 'beliefs', 'skills', 'dreams', 'memories'] as const
+export type Gene = (typeof GENES)[number]
+export const TRAITS = ['curious', 'careful', 'playful', 'talkative', 'restless'] as const
+export type Nature = Record<(typeof TRAITS)[number], number>
+/** The nature of one that has none written down, as in the engine's genes.ts. */
+export const FIRST_NATURE: Nature = { curious: 80, careful: 50, playful: 50, talkative: 50, restless: 80 }
+/** What goes into a file when nobody chooses: memories and dreams can hold things about a person. */
+export const GIVEN: Gene[] = ['look', 'nature', 'voice', 'self', 'beliefs', 'skills']
+/** What goes into a new creature when nobody chooses. */
+export const BORN_WITH: Gene[] = [...GIVEN, 'dreams']
+
+type Kind = 'episode' | 'belief' | 'preference' | 'project' | 'skill' | 'question' | 'self' | 'person'
+const KINDS: Record<Kind, Gene> = { preference: 'nature', belief: 'beliefs', skill: 'skills', question: 'dreams', episode: 'memories', project: 'memories', self: 'memories', person: 'memories' }
+type Node = { id: number; made: number; kind: Kind; text: string; strength: number; valence: number }
+type Goal = { id: number; made: number; text: string; reason: string }
+/** A mind as it was read: every text is the creature's own, so none of it is trusted to be what it should be. */
+export type RawMind = { name: string | null; self: string | null; nature: Nature; born: Nature | null; voice: string[]; nodes: Node[]; goals: Goal[] }
+
+export type Stays = 'secret' | 'folder' | 'name'
+export type GeneItem = { id?: number; made?: number; kind?: Kind | 'goal'; text: string; reason?: string; strength?: number; /** why it never goes along */ stays?: Stays }
+export type GeneView = { gene: Gene; items: GeneItem[]; /** the look is no text */ body?: Body; /** nothing is kept of it yet */ unknown?: true }
+export type GenesView = { creature: string | null; nature: { now: Nature; /** where it began, when that is known */ born: Nature | null }; genes: GeneView[]; /** what goes along when nobody chooses */ given: Gene[] }
+
+type Item = { text: string; strength: number; valence: number; kind?: 'goal' | 'question' | 'episode' | 'project' | 'self'; reason?: string }
+export type Genome = {
+  format: 'wren-genome'; v: 1; name: string; /** when it was written */ made: number; /** how old the creature was */ day: number | null; generation: number
+  genes: { look?: Body; nature?: Nature; likes?: Item[]; voice?: string[]; self?: string; beliefs?: Item[]; skills?: Item[]; dreams?: Item[]; memories?: Item[] }
+}
+export type Card = { name: string; about: string | null; made: number; day: number | null; generation: number; genes: Partial<Record<Gene, number>> }
+
+export const MAX_GENOME = 1024 * 1024 // bytes
+const MAX_LIST = 1000, MAX_TEXT = 2000, MAX_SELF = 4000, MAX_VOICE = 4, MAX_VOICE_LINE = 120, MAX_NAME = 80
+const LISTS = ['likes', 'beliefs', 'skills', 'dreams', 'memories'] as const
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+// what cannot be seen, or turns the text round, has no place in what a creature is told
+const UNSEEN = /[\p{Cc}\u2028\u2029\u202a-\u202e\u2060-\u2069\ufeff\u{e0000}-\u{e007f}]/gu
+/** A text as it goes along: what cannot be seen is out, and a long one is cut. */
+export function clean(text: string, max = MAX_TEXT): string {
+  const t = text.replace(/\r\n?/g, '\n').replace(UNSEEN, (c) => (c === '\n' ? c : c === '\t' ? ' ' : '')).trim()
+  return t.length > max ? `${t.slice(0, max - 1).replace(/[\ud800-\udbff]$/, '')}…` : t
+}
+const line = (v: unknown, max: number): string => clean(typeof v === 'string' ? v : '', max * 4).replace(/\s+/g, ' ').slice(0, max).trim()
+/** By this a text is found again after it went along, without keeping the text. */
+export const markOf = (text: string): string => createHash('sha256').update(clean(text)).digest('hex').slice(0, 32)
+
+function natureFrom(v: unknown): Nature | null {
+  if (!isObj(v)) return null
+  return Object.fromEntries(TRAITS.map((t) => { const x = v[t]; return [t, typeof x === 'number' && Number.isFinite(x) ? Math.round(Math.min(100, Math.max(0, x))) : FIRST_NATURE[t]] })) as Nature
+}
+export function parseNature(v: unknown): Partial<Nature> {
+  if (!isObj(v) || Object.entries(v).some(([k, x]) => !(TRAITS as readonly string[]).includes(k) || typeof x !== 'number' || !(x >= 0 && x <= 100))) throw new Invalid(`nature must give numbers from 0 to 100 for some of: ${TRAITS.join(', ')}`)
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, Math.round(x as number)]))
+}
+/** Reads which genes are meant. */
+export function parseGenes(v: unknown): Gene[] {
+  if (!Array.isArray(v) || v.length === 0 || !v.every((g) => (GENES as readonly unknown[]).includes(g))) throw new Invalid(`with must be a list of some of: ${GENES.join(', ')}`)
+  return GENES.filter((g) => v.includes(g))
+}
+const json = (v: unknown): unknown => { try { return typeof v === 'string' ? JSON.parse(v) : null } catch { return null } }
+const share = (v: unknown, lo: number, otherwise: number): number => (typeof v === 'number' && v >= lo && v <= 1 ? Math.round(v * 1000) / 1000 : otherwise)
+const whole = (v: unknown): number => (Number.isSafeInteger(v) ? v as number : 0)
+
+/** What was read from a brain, by whoever may read it, in the shape it should have. `hidden`: memories that are being deleted for good. */
+export function mindFrom(raw: string, hidden: { id: number; made: number }[] = []): RawMind {
+  const o = json(raw)
+  if (!isObj(o)) throw new Invalid('its brain could not be read')
+  const list = (v: unknown) => (Array.isArray(v) ? v.filter(isObj) : [])
+  const nodes = list(o.nodes).flatMap((n): Node[] => {
+    if (!Object.hasOwn(KINDS, String(n.kind)) || typeof n.text !== 'string' || !n.text.trim()) return []
+    return [{ id: whole(n.id), made: whole(n.made), kind: n.kind as Kind, text: n.text, strength: share(n.strength, 0, 0.5), valence: share(n.valence, -1, 0) }]
+  }).filter((n) => !hidden.some((h) => h.id === n.id && h.made === n.made))
+  const voice = json(o.voice)
+  return {
+    name: line(o.name, 40) || null, self: typeof o.self === 'string' && o.self.trim() ? o.self : null,
+    nature: natureFrom(json(o.nature)) ?? FIRST_NATURE, born: natureFrom(json(o.born)),
+    voice: Array.isArray(voice) ? voice.map((x) => line(x, MAX_VOICE_LINE)).filter(Boolean).slice(0, MAX_VOICE) : [],
+    nodes, goals: list(o.goals).flatMap((g): Goal[] => (typeof g.text === 'string' && g.text.trim() ? [{ id: whole(g.id), made: whole(g.made), text: g.text, reason: typeof g.reason === 'string' ? g.reason : '' }] : [])),
+  }
+}
+
+/** What this house knows that nobody else should: names of its other creatures, and its accounts. */
+export type Private = { names: string[]; accounts: { username: string; secret: string }[] }
+
+const SECRETS = [
+  /\b(pass(word|phrase|code|wd)?|pwd|passwort|kennwort|pin|secret|api[ _-]?key|access[ _-]?key|token|credentials?)\b[^.!?\n]{0,30}?(\bis\b|\bwas\b|\bist\b|[:=])/i,
+  /(парол\p{L}*|ключ\p{L}*|секрет\p{L}*)[^.!?\n]{0,30}?[:=—-]/iu,
+  /-----BEGIN/, /\b(sk|pk|rk|ghp|gho|ghs|github_pat|glpat|xox[abps]|AKIA|ASIA|AIza|hf)[-_]?[A-Za-z0-9_-]{12,}/, /\beyJ[\w-]{10,}\./,
+  /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)+/u, /\b[a-z][a-z0-9+.-]*:\/\/[^\s/@]+@/i,
+]
+// letters and digits mixed, longer than a word gets
+const RANDOM = /(?<![\w/+=-])(?=[\w/+=-]*\d)(?=[\w/+=-]*[A-Za-z])[\w/+=-]{20,}/
+const FOLDERS = [/(^|[\s"'`(\[<{=:,;„“«])(~|\.{1,2}|\$\w+)?\/[\p{L}\p{N}._@$-]/u, /(^|[^\p{L}\p{N}])[A-Za-z]:\\/u, /\\\\[\w.-]+\\/, /\bfile:/i, /[\p{L}\p{N}._-]+\/[\p{L}\p{N}._ -]+\/[\p{L}_-]/u,
+  /\b(localhost|10(\.\d{1,3}){3}|192\.168(\.\d{1,3}){2}|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2}|100\.\d{1,3}(\.\d{1,3}){2}|[\w-]+\.(local|lan|internal))\b/i]
+const URLS = /\bhttps?:\/\/[^\s)>\]"']+/gi
+const NOT_NAMES = new Set(`a an i my me mine is in on at it if as of to by so we us no or do go he person people someone somebody nobody everyone maker human friend creature today yesterday sometimes always never maybe perhaps likes wants says said knows thinks`.split(' '))
+
+/** Names of people that its memories of people hold: words with a capital letter that it never writes without one. */
+function peopleIn(mind: RawMind): string[] {
+  const small = new Set([...mind.nodes.map((n) => n.text), ...mind.goals.flatMap((g) => [g.text, g.reason]), mind.self ?? ''].flatMap((t) => t.match(/(?<![\p{L}\p{N}])\p{Ll}[\p{L}\p{M}]*/gu) ?? []))
+  const found = mind.nodes.filter((n) => n.kind === 'person').flatMap((n) => n.text.match(/(?<![\p{L}\p{N}])\p{Lu}[\p{L}\p{M}]+/gu) ?? [])
+  return [...new Set(found)].filter((w) => { const l = w.toLowerCase(); return !small.has(l) && !COMMON.has(l) && !NOT_NAMES.has(l) })
+}
+
+/** Tells why a text must stay here, or null. It is meant to say no too often rather than too seldom. */
+export function guard(mind: RawMind, p: Private): (text: string) => Stays | null {
+  const own = mind.name?.toLowerCase()
+  const names = new NameGuard([...p.names, ...peopleIn(mind)].filter((n) => n.toLowerCase() !== own), [])
+  const secrets = p.accounts.map((a) => a.secret).filter((s) => s.trim().length >= 4)
+  const users = p.accounts.map((a) => a.username.toLowerCase()).filter((u) => u.length >= 4 && u !== own)
+  return (raw) => {
+    // as it is written, and as it goes along: neither may hide it
+    for (const t of new Set([raw, clean(raw, raw.length + 1), raw.normalize('NFKC').replace(/\p{Cf}/gu, '')])) {
+      const low = t.toLowerCase()
+      if (secrets.some((s) => t.includes(s)) || users.some((u) => low.includes(u)) || SECRETS.some((r) => r.test(t)) || RANDOM.test(t.replace(URLS, ' '))) return 'secret'
+      if (FOLDERS.some((r) => r.test(t.replace(URLS, (u) => (/^https?:\/\/(localhost|[\d.]+|[\w-]+\.(local|lan|internal))([:/]|$)/i.test(u) ? ' localhost ' : ' '))))) return 'folder'
+      if (names.find(t) !== null) return 'name'
+    }
+    return null
+  }
+}
+
+const strongest = <T extends { strength: number; id: number }>(l: T[]): T[] => l.sort((a, b) => b.strength - a.strength || a.id - b.id)
+/** Its sentences, each with the space after it. */
+const sentences = (t: string): string[] => t.split(/(?<=[.!?…]["'”’)]?\s)|(?<=\n)/).filter((s) => s.trim())
+
+/** The eight genes for a page: everything that is in them, and what of it never goes along. */
+export function viewGenes(mind: RawMind, p: Private, look: Body | null = null): GenesView {
+  const why = guard(mind, p)
+  const mark = (i: GeneItem, ...texts: string[]): GeneItem => { const s = texts.map(why).find((x) => x !== null); return s ? { ...i, stays: s } : i }
+  const nodes = (g: Gene) => strongest(mind.nodes.filter((n) => KINDS[n.kind] === g)).map((n) => {
+    const i = { id: n.id, made: n.made, kind: n.kind, text: n.text, strength: n.strength }
+    // whom it met is not its own to give
+    return n.kind === 'person' ? { ...i, stays: 'name' as const } : mark(i, n.text)
+  })
+  const of = (gene: Gene): GeneView => {
+    switch (gene) {
+      case 'look': return look ? { gene, items: [], body: look } : { gene, items: [], unknown: true }
+      case 'voice': return { gene, items: mind.voice.map((text) => mark({ text }, text)), ...(mind.voice.length ? {} : { unknown: true as const }) }
+      case 'self': return { gene, items: sentences(mind.self ?? '').map((s) => mark({ text: s.trim() }, s)) }
+      case 'dreams': return { gene, items: [...mind.goals.map((g) => mark({ id: g.id, made: g.made, kind: 'goal' as const, text: g.text, ...(g.reason ? { reason: g.reason } : {}) }, g.text, g.reason)), ...nodes('dreams')] }
+      default: return { gene, items: nodes(gene) }
+    }
+  }
+  return { creature: mind.name, nature: { now: mind.nature, born: mind.born }, genes: GENES.map(of), given: GIVEN }
+}
+
+const size = (g: Genome) => Buffer.byteLength(JSON.stringify(g))
+/** Writes the genes that were chosen, without what must stay. */
+export function makeGenome(mind: RawMind, p: Private, o: { with: Gene[]; name: string; made: number; day: number | null; generation: number; look?: Body | null }): Genome {
+  const why = guard(mind, p), has = (g: Gene) => o.with.includes(g)
+  const nodes = (kinds: Kind[]): Item[] => strongest(mind.nodes.filter((n) => kinds.includes(n.kind) && !why(n.text))).slice(0, MAX_LIST)
+    .map((n) => ({ text: clean(n.text), strength: n.strength, valence: n.valence, ...(kinds.length > 1 || n.kind === 'question' ? { kind: n.kind as Item['kind'] } : {}) })).filter((n) => n.text)
+  const genes: Genome['genes'] = {}
+  if (has('look') && o.look) genes.look = o.look
+  if (has('nature')) { genes.nature = mind.nature; genes.likes = nodes(['preference']) }
+  if (has('voice')) genes.voice = mind.voice.filter((v) => !why(v))
+  if (has('self') && mind.self) {
+    const s = clean(sentences(mind.self).filter((x) => !why(x)).join(''), MAX_SELF)
+    // cut in sentences, a secret can be in two of them
+    if (s && !why(s) && !p.accounts.some((a) => a.secret.trim().length >= 4 && mind.self!.includes(a.secret))) genes.self = s
+  }
+  if (has('beliefs')) genes.beliefs = nodes(['belief'])
+  if (has('skills')) genes.skills = nodes(['skill'])
+  if (has('dreams')) genes.dreams = [...mind.goals.filter((g) => !why(g.text) && !why(g.reason)).map((g): Item => ({ kind: 'goal', text: clean(g.text), strength: 0.5, valence: 0, ...(g.reason.trim() ? { reason: clean(g.reason) } : {}) })), ...nodes(['question'])].slice(0, MAX_LIST)
+  if (has('memories')) genes.memories = nodes(['episode', 'project', 'self'])
+  const g: Genome = { format: 'wren-genome', v: 1, name: o.name, made: o.made, day: o.day, generation: o.generation, genes }
+  // the weakest of the longest list go first
+  while (size(g) > MAX_GENOME) {
+    const l = LISTS.map((k) => genes[k] ?? []).sort((a, b) => b.length - a.length)[0]!
+    l.length -= Math.ceil(l.length / 10)
+  }
+  return g
+}
+
+/** Reads a file somebody brought. All of it is right, or it is refused: nobody should wonder what is missing. */
+export function parseGenome(v: unknown): Genome {
+  const no = (what: string) => new Invalid(`this is no whole .genome file: ${what}`)
+  if (!isObj(v) || v.format !== 'wren-genome') throw new Invalid('this is no .genome file')
+  if (v.v !== 1) throw new Invalid('this .genome file is from a newer version of the app')
+  if (Buffer.byteLength(JSON.stringify(v)) > MAX_GENOME) throw new Invalid('this .genome file is larger than 1 MB')
+  const name = line(v.name, MAX_NAME)
+  if (!name) throw no('it has no name')
+  if (!isObj(v.genes)) throw no('it has no genes')
+  const from = v.genes, genes: Genome['genes'] = {}
+  if (from.look !== undefined) { const look = bodyFrom(from.look); if (!look) throw no('its look'); genes.look = look }
+  if (from.nature !== undefined) { try { genes.nature = { ...FIRST_NATURE, ...parseNature(from.nature) } } catch { throw no('its nature') } }
+  if (from.voice !== undefined) {
+    if (!Array.isArray(from.voice) || from.voice.length > MAX_VOICE || !from.voice.every((x) => typeof x === 'string' && x.length <= MAX_VOICE_LINE)) throw no('its voice')
+    genes.voice = from.voice.map((x) => line(x, MAX_VOICE_LINE)).filter(Boolean)
+  }
+  if (from.self !== undefined) {
+    if (typeof from.self !== 'string' || from.self.length > MAX_SELF) throw no('who it is')
+    if (clean(from.self, MAX_SELF)) genes.self = clean(from.self, MAX_SELF)
+  }
+  const kinds: Record<(typeof LISTS)[number], string[]> = { likes: [], beliefs: [], skills: [], dreams: ['goal', 'question'], memories: ['episode', 'project', 'self'] }
+  for (const k of LISTS) if (from[k] !== undefined) {
+    const l = from[k]
+    if (!Array.isArray(l) || l.length > MAX_LIST) throw no(`${k} must be a list of up to ${MAX_LIST}`)
+    genes[k] = l.map((x, i): Item => {
+      if (!isObj(x) || typeof x.text !== 'string' || x.text.length > MAX_TEXT || !clean(x.text) || (kinds[k].length ? !kinds[k].includes(x.kind as string) : x.kind !== undefined) || (x.reason !== undefined && (typeof x.reason !== 'string' || x.reason.length > MAX_TEXT))) throw no(`${k}, number ${i + 1}`)
+      return { text: clean(x.text), strength: share(x.strength, 0, 0.5), valence: share(x.valence, -1, 0), ...(x.kind !== undefined ? { kind: x.kind as Item['kind'] } : {}), ...(k === 'dreams' && x.reason ? { reason: clean(x.reason as string) } : {}) }
+    })
+  }
+  const num = (x: unknown, lo: number, hi: number) => (Number.isSafeInteger(x) && (x as number) >= lo && (x as number) <= hi ? x as number : null)
+  return { format: 'wren-genome', v: 1, name, made: num(v.made, 0, 8.64e15) ?? 0, day: num(v.day, 1, 1e6), generation: num(v.generation, 1, 1e6) ?? 1, genes }
+}
+
+export function cardOf(g: Genome): Card {
+  const { genes } = g, count = (n: number | undefined) => n ?? 0
+  const about = genes.self ? sentences(genes.self)[0]!.trim() : null
+  const all: Record<Gene, number> = { look: genes.look ? 1 : 0, nature: genes.nature ? 1 + count(genes.likes?.length) : 0, voice: count(genes.voice?.length), self: genes.self ? 1 : 0, beliefs: count(genes.beliefs?.length), skills: count(genes.skills?.length), dreams: count(genes.dreams?.length), memories: count(genes.memories?.length) }
+  return { name: g.name, about: about && about.length > 160 ? `${about.slice(0, 159)}…` : about, made: g.made, day: g.day, generation: g.generation, genes: Object.fromEntries(Object.entries(all).filter(([, n]) => n > 0)) }
+}
+/** Leaves out the memories with these marks; null when it had none of them. */
+export function without(g: Genome, marks: ReadonlySet<string>): Genome | null {
+  let had = false
+  const genes = { ...g.genes }
+  for (const k of LISTS) if (genes[k]) { const l = genes[k]!.filter((i) => i.kind === 'goal' || !marks.has(markOf(i.text))); had ||= l.length < genes[k]!.length; genes[k] = l }
+  return had ? { ...g, genes } : null
+}
+
+/** Only the genes that were chosen. */
+export function only(g: Genome, chosen: Gene[]): Genome['genes'] {
+  const { nature, likes, ...rest } = g.genes
+  return { ...(chosen.includes('nature') ? { ...(nature ? { nature } : {}), ...(likes ? { likes } : {}) } : {}), ...Object.fromEntries(Object.entries(rest).filter(([k]) => chosen.includes(k as Gene))) }
+}
+
+/** What the engine reads before the first wake (genes.json, engine/src/genes.ts), and by which marks its memories are found
+ *  again: the first has number 1, and all were made at `made`. */
+export function seedOf(genes: Genome['genes'], made: number, o: { name?: string; about?: string; nature?: Partial<Nature> } = {}): { file: Record<string, unknown>; marks: [id: number, mark: string][] } {
+  const node = (kind: string) => (i: Item) => ({ kind: i.kind ?? kind, text: i.text, strength: i.strength, valence: i.valence })
+  const dreams = genes.dreams ?? []
+  const nodes = [...(genes.likes ?? []).map(node('preference')), ...(genes.beliefs ?? []).map(node('belief')), ...(genes.skills ?? []).map(node('skill')), ...dreams.filter((d) => d.kind !== 'goal').map(node('question')), ...(genes.memories ?? []).map(node('episode'))]
+  const self = [o.about, genes.self].filter(Boolean).join('\n')
+  const nature = genes.nature || o.nature ? { ...FIRST_NATURE, ...genes.nature, ...o.nature } : null
+  return {
+    file: { v: 1, made, ...(o.name ? { name: o.name } : {}), ...(nature ? { nature } : {}), ...(genes.voice?.length ? { voice: genes.voice } : {}), ...(self ? { self } : {}), nodes, goals: dreams.filter((d) => d.kind === 'goal').map((d) => ({ text: d.text, reason: d.reason ?? '' })) },
+    marks: nodes.map((n, i) => [i + 1, markOf(n.text)]),
+  }
+}
