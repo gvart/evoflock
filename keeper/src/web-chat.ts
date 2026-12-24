@@ -5,7 +5,7 @@ import type { Afar } from './afar.ts'
 import { Board } from './board.ts'
 import { REMOTE_BASE } from './board-server.ts'
 import { quotes, type CatchAnswer, type Heard } from './catch-up.ts'
-import { Chat, No, type BrainWord, type Life, type People, type RoomView, type WordView } from './chat.ts'
+import { Chat, KINDS, No, type BrainWord, type Kind, type Life, type People, type RoomView, type WordView } from './chat.ts'
 import { sendFile, syncTalk, takeFile } from './chat-serve.ts'
 import type { CatchCommand, Command, Result } from './helper.ts'
 import { tiesOf, type Feelings } from './ties.ts'
@@ -119,7 +119,7 @@ export function chatRoutes(c: ChatContext) {
   const id_ = (n: number): number | string => (c.afar ? c.afar.of.global(n) : n)
   const local = (v: unknown): unknown => (c.afar ? c.afar.of.local(v) : v)
   const locals = (v: unknown): unknown => (Array.isArray(v) ? v.map(local) : v)
-  const wordOut = (w: WordView) => ({ ...w, creature: w.creature === null ? null : id_(w.creature), readBy: w.readBy.map(id_), faces: w.faces.map((f) => ({ ...f, who: f.who.map(id_) })), ask: w.ask && w.ask.map((o) => ({ ...o, who: o.who.map(id_) })) })
+  const wordOut = (w: WordView) => ({ ...w, creature: w.creature === null ? null : id_(w.creature), readBy: w.readBy.map(id_), only: w.only && { ...w.only, creature: id_(w.only.creature) }, faces: w.faces.map((f) => ({ ...f, who: f.who.map(id_) })), ask: w.ask && w.ask.map((o) => ({ ...o, who: o.who.map(id_) })) })
   const unreadIn = (r: RoomView) => (r.kind === 'one' && !r.closed && !isAfar(r.creature!) ? c.talkUnread(r.creature!) : r.unread)
   const unread = (r: RoomView) => ({ ...r, unread: unreadIn(r), creature: r.creature === null ? null : id_(r.creature), members: r.members.map((m) => ({ ...m, creature: id_(m.creature) })), last: r.last && wordOut(r.last) })
 
@@ -167,7 +167,13 @@ export function chatRoutes(c: ChatContext) {
       const t = tiesOf(ch, c.people, (id) => (isAfar(id) ? null : c.feelings(id)), c.now())
       return { creatures: t.creatures.map((x) => ({ ...x, id: id_(x.id) })), ties: t.ties.map((x) => ({ ...x, a: id_(x.a), b: id_(x.b) })) }
     }
-    if (method === 'GET' && at === '/find') { for (const id of c.people.ids()) if (!isAfar(id) && c.people.life(id)) sync(ch, id); return { messages: ch.find((q.get('q') ?? '').slice(0, 200)).map(wordOut) } }
+    if (method === 'GET' && at === '/find') {
+      const kind = q.get('kind') || undefined, limit = Math.min(200, num('limit') || 50)
+      if (kind !== undefined && !Object.hasOwn(KINDS, kind)) throw new No(`kind must be one of ${Object.keys(KINDS).join(', ')}`)
+      for (const id of c.people.ids()) if (!isAfar(id) && c.people.life(id)) sync(ch, id)
+      const l = ch.find((q.get('q') ?? '').slice(0, 200), { kind: kind as Kind | undefined, room: num('room'), before: num('before'), limit: limit + 1 })
+      return { messages: l.slice(0, limit).map(wordOut), more: l.length > limit }
+    }
     if (at === '/me' && (method === 'GET' || method === 'PUT')) { const me = method === 'PUT' ? ch.setAboutMe(await body()) : ch.aboutMe(); return { ok: true, me, quiet: isQuiet(me, c.now()) } }
     if (method === 'POST' && at === '/strangers') return { strangers: pairs(ch.strangers(locals((await body()).members))) }
     if (method === 'POST' && at === '/rooms') {
@@ -197,7 +203,7 @@ export function chatRoutes(c: ChatContext) {
         return { messages: ch.words(id, { before: num('before'), after: num('after'), limit: num('limit'), pinned: q.get('pinned') === '1' }).map(wordOut) }
       }
       if (r[2] === '/messages' && method === 'POST') {
-        const said = ch.say(id, await body())
+        const b = await body(), said = ch.say(id, { ...b, only: local(b.only) })
         await deliver(ch, said.id, id)
         return { ok: true, ...said }
       }

@@ -53,6 +53,7 @@ import { trialPages } from './web-trials.ts'
 import { answerNeed, ofAsk, ofJob, ofTrial, ofWork, type Answering } from './web-needs.ts'
 import { howIs } from './role-serve.ts'
 import type { Day } from './project-hours.ts'
+import { addReads, cameIn, type Came, type Reads as BoardReads } from './came.ts'
 import { habitsFrom, projectsFrom, type Habit, type GoalRow } from './origins.ts'
 import { readLives, review, summary, withoutBrain, type LifeEntry, type Life } from './lives.ts'
 import { lifeAt, readPause } from './pause.ts'
@@ -2301,6 +2302,16 @@ function makeSite(o: SiteOptions) {
 
   /** What it holds to be true, likes, can do, and whom and what it knows: the strongest of it. */
   const knows = (): string[] => brain((db) => (db.prepare("SELECT substr(text, 1, 300) AS text FROM nodes WHERE archived = 0 AND kind IN ('belief', 'preference', 'skill', 'person', 'project') ORDER BY strength DESC, id DESC LIMIT 400").all() as { text: string }[]).map((r) => r.text)) ?? []
+  /** What changed on its mind in wakes in which it read on the boards; `since`: when this life began. The log is read once. */
+  const boardReads = { since: -1, to: 0, at: 0, seq: -1, reads: new Map() as BoardReads, came: [] as Came[] }
+  function cameOfBoards(since: number): Came[] {
+    const r = boardReads, t = now(), head = maxSeq()
+    if (r.since !== since) Object.assign(r, { since, to: 0, at: 0, seq: -1, reads: new Map(), came: [] })
+    if (r.seq === head || (t >= r.at && t - r.at < LEAD_CACHE_MS)) return r.came
+    addReads(r.reads, slim("type = 'model-tool_call' AND source = 'creature' AND at >= ? AND seq > ? AND seq <= ? AND payload LIKE '%board\\_re%' ESCAPE '\\'", MAX_HABIT_ROWS, Math.max(since, t - HABIT_DAYS * DAY), r.to, head))
+    Object.assign(r, { to: head, at: t, seq: head, came: brain((db) => (isV3(db) ? cameIn(db, r.reads) : [])) ?? r.came })
+    return r.came
+  }
   /** What it did from one moment to another, and in which of its wakes. */
   function didBetween(from: number, to: number): { steps: Step[]; wakes: number[] } | null {
     const t = now(), wakes = brain((db) => db.prepare(`SELECT id, started_at AS startedAt, ended_at AS endedAt FROM wakes WHERE started_at <= ? AND coalesce(ended_at, ?) >= ? ${hasKind(db) ? "AND COALESCE(kind, 'wake') = 'wake'" : ''} ORDER BY id DESC LIMIT 50`).all(to, t, from).reverse() as Span[])
@@ -2322,7 +2333,7 @@ function makeSite(o: SiteOptions) {
     if (!o.backupDir || !life) return null
     return (whole ? bodyHistory : bodyView)(o.backupDir, now(), life.bornAt + (lifeAt(life, readPause(o.keeperData!), now()).pausedMs ?? 0), readRules(o.globalData ?? o.keeperData!).who)
   }
-  return { route, warm, note, needs, answerBody, doer, listing, short, wildness, feelings, body, streams, authed, talkUnread, markTalk, talkRows, knows, day, didBetween, send: o.send, canvasFile, homeFile }
+  return { route, warm, note, needs, answerBody, doer, listing, short, wildness, feelings, body, streams, authed, talkUnread, markTalk, talkRows, knows, cameOfBoards, day, didBetween, send: o.send, canvasFile, homeFile }
 }
 type Site = ReturnType<typeof makeSite>
 
@@ -2530,6 +2541,12 @@ export function startWeb(o: WebOptions): Promise<Web> {
       ...list().flatMap((c) => { const s = siteOf(c.id); if (!s) return []; try { const v = s.short(); return v.copy ? [] : [{ creatureId: c.id as CreatureKey, name: v.name }] } catch { return [] } }),
       ...(fed?.fed.creatures() ?? []).map((c) => ({ creatureId: c.id as CreatureKey, name: (c.name as string | null | undefined) ?? null })),
     ],
+    came: () => list().flatMap((c) => {
+      const s = siteOf(c.id), l = people.life(c.id)
+      if (!s || !l || l.bornAt === null || s.short().experiment) return []
+      const came = s.cameOfBoards(l.bornAt)
+      return came.length ? [{ creatureId: c.id, name: s.short().name, came }] : []
+    }),
     talkUnread: (r) => ({ ...Object.fromEntries(list().flatMap((c) => { const s = siteOf(c.id); if (!s) return []; try { return [[String(c.id), s.talkUnread(r, c.id)]] } catch { return [] } })), ...(afar ? chat!.unreadAfar() : {}) }),
     ...(afar ? { readAfar: chat!.readAfar } : {}),
     ...(chat ? { quiet: chat.quiet } : {}),

@@ -12,7 +12,7 @@ const EVERY_MS = 10_000;
 const AFTER_ERROR_MS = 60_000;
 const NO_CHAT_MS = 10 * 60_000; // an address that knows no chat
 const TIMEOUT_MS = 20_000;
-const CAN = "jobs"; // what this engine knows besides rooms, told with each call
+const CAN = "jobs only"; // what this engine knows besides rooms, told with each call
 const FILE_TIMEOUT_MS = 10 * 60_000;
 const MAX_SHOWN = 30; // words of rooms told at once; the rest can be read with room_read
 const MAX_SHOWN_CHARS = 4_000;
@@ -27,7 +27,7 @@ export type Extra = { n?: number | null; about?: string | null; files?: ChatFile
 export type ChatClient = {
   /** "none" where there is no chat */
   next(after: number, read: number): Promise<Next | "none">;
-  say(room: number, text: string, files: string[], answers?: number): Promise<{ n: number }>;
+  say(room: number, text: string, files: string[], answers?: number): Promise<{ n: number; /** it answers words that only this creature heard: so do only its person and it */ only?: boolean }>;
   upload(file: string, name: string): Promise<ChatFile>;
   file(id: string): Promise<{ name: string; type: string; body: ReadableStream<Uint8Array> }>;
   face(message: number, face: string): Promise<unknown>;
@@ -49,7 +49,7 @@ export function chatFrom(url: string | undefined, token: string | undefined): Ch
   return {
     next: async (after, read) => {
       try {
-        return (await (await ask("GET", `/next?after=${after}&read=${read}&can=${CAN}`)).json()) as Next;
+        return (await (await ask("GET", `/next?after=${after}&read=${read}&can=${encodeURIComponent(CAN)}`)).json()) as Next;
       } catch (e) {
         if ((e as { status?: number }).status === 404) return "none";
         throw e;
@@ -68,6 +68,7 @@ export function chatFrom(url: string | undefined, token: string | undefined): Ch
 }
 
 // ---- how words are told
+export const ONLY_PERSON = "only to your person";
 const size = (n: number) => (n < 1024 ? `${n} bytes` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 /** A message on its own line: its number, what it is about, the words, its files. Names are quoted as data. */
 export function wordsLine(text: string, x: Extra): string {
@@ -79,6 +80,7 @@ const aboutOf = (e: Record<string, unknown>): string | null => {
     typeof e.about === "string" ? `about: ${e.about}` : "",
     typeof e.answers === "string" ? `answering ${JSON.stringify(e.answers)}` : "",
     e.aside === true ? "an aside" : "",
+    e.only === true ? (e.by === "me" ? ONLY_PERSON : "only to you: nobody else in the room hears it, nor what you say with answers and its number") : "",
     e.passed === true ? "passed on by your person" : "",
   ].filter(Boolean);
   return parts.length ? parts.join("; ") : null;
