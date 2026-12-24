@@ -384,9 +384,30 @@ test('how long steps took is kept, for the next plan', () => {
 test('projects from before are read as they were', () => {
   const { all, dir, now, people, chat } = world()
   const { id } = all.create(GUIDE)
-  for (const [t, c] of [['projects', 'plan'], ['projects', 'own'], ['projects', 'gives'], ['projects', 'seen_at'], ['steps', 'minutes'], ['steps', 'progress'], ['steps', 'handed_at']]) all.db.exec(`ALTER TABLE ${t} DROP COLUMN ${c}`)
+  for (const [t, c] of [['projects', 'plan'], ['projects', 'own'], ['projects', 'gives'], ['projects', 'seen_at'], ['steps', 'minutes'], ['steps', 'progress'], ['steps', 'handed_at'], ['projects', 'files']]) all.db.exec(`ALTER TABLE ${t} DROP COLUMN ${c}`)
   all.db.exec('DROP TABLE asked')
   all.close()
   const again = new Projects(join(dir, 'projects.db'), () => now.t, people, () => chat)
   assert.deepEqual([again.get(id).plan, again.get(id).steps.map((s) => s.minutes), again.start(id).state], [1, [null, null, null], 'running'])
+})
+
+test('files the owner gives with a project are for the whole team, also for one who comes later, and for nobody else', () => {
+  const { all, chat, me, now } = world()
+  const give = (name: string) => { const id = chat.newFileId(); writeFileSync(chat.fileAt(id), 'x'); return chat.keep(id, null, name, 1).id }
+  const f = give('garden.jpg')
+  no(() => all.create({ ...GUIDE, files: ['nothing'] }), /no such file/, 404)
+  no(() => all.create({ ...GUIDE, files: [give('for Fern.txt')] }), /does not know Fern/, 409)
+  const p = all.create({ ...GUIDE, files: [f] })
+  assert.deepEqual(p.files.map((x) => x.name), ['garden.jpg'])
+  assert.deepEqual((all.seenBy(me(1))!.projects[0] as any).files, [{ id: f, name: 'garden.jpg', size: 1 }])
+  assert.deepEqual([chat.file(f, me(2))?.name, chat.file(f, me(3))], ['garden.jpg', null])
+  all.change(p.id, { team: [1, 2, 3] })
+  assert.equal(chat.file(f, me(3))?.name, 'garden.jpg')
+  // a file in no message goes after a day, but not one that is needed
+  now.t += 2 * 24 * 60 * MIN; chat.settle()
+  assert.equal(chat.file(f, me(1))?.name, 'garden.jpg')
+  const g = give('two.jpg')
+  assert.deepEqual(all.change(p.id, { files: [g] }).files.map((x) => x.name), ['two.jpg'])
+  assert.equal(chat.file(f, me(1)), null)
+  assert.deepEqual(all.change(p.id, { name: 'Birds' }).files.map((x) => x.id), [g], 'left as they are')
 })

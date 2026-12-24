@@ -991,7 +991,7 @@ function makeSite(o: SiteOptions) {
       ...(last.pausedMs ? { pausedMs: last.pausedMs } : {}),
       daysLeft: last.diesAt === null ? null : Math.max(0, Math.ceil((last.diesAt - t) / DAY_MS)),
       state, lastWords: last.lastWords ?? (typeof ended?.lastWords === 'string' ? ended.lastWords : null),
-      ...(last.copyOf ? { copyOf: last.copyOf } : {}), ...(last.held ? { held: true as const } : {}), parents: last.parents ?? [], generation: last.generation ?? 1,
+      ...(last.copyOf ? { copyOf: last.copyOf } : {}), ...(last.held ? { held: true as const } : {}), parents: last.parents ?? [], generation: last.generation ?? 1, ...(last.colours ? { colours: last.colours } : {}),
     }
   }
   const lifeCache = new Map<number, Life>()
@@ -1670,7 +1670,7 @@ function makeSite(o: SiteOptions) {
     // which version or memory, never what is said of it
     if (c.do.startsWith('version-') || c.do === 'memory-forget') { if (typeof c.id === 'string' || typeof c.id === 'number') payload.id = c.id; if (result.version) payload.version = result.version; if (result.left?.length) payload.left = result.left; if (result.kin?.length) payload.kin = result.kin }
     if (c.do === 'lock-set' && (c.how === null || c.how === 'self' || c.how === 'all')) payload.how = c.how
-    if (c.do === 'evolution-rules' || c.do === 'body-take' || c.do === 'body-keep') for (const k of ['who', 'pace', 'at']) if (typeof c[k] === 'string' || typeof c[k] === 'number') payload[k] = c[k]
+    if (c.do === 'evolution-rules' || c.do === 'body-take' || c.do === 'body-keep' || c.do === 'body-stay') for (const k of ['who', 'pace', 'at', 'on']) if (typeof c[k] === 'string' || typeof c[k] === 'number' || typeof c[k] === 'boolean') payload[k] = c[k]
     if (c.do === 'message' && typeof c.text === 'string') payload.length = c.text.length
     if (c.do === 'pause' && typeof c.until === 'number') payload.until = c.until
     if (c.do === 'limits') for (const k of ['weeklyShare', 'fiveHourReserve', 'weeklyReserve']) if (k in c) payload[k] = c[k]
@@ -2090,7 +2090,7 @@ function makeSite(o: SiteOptions) {
       awake: last !== undefined && last.endedAt === null && c?.state !== 'dead',
       lastWakeAt: (last?.startedAt as number | undefined) ?? null, lastTitle: last ? titleOf(last.title, last.note) : null, mood: b?.mood ?? null,
       /** the number of its newest message to its person */ said: b?.said ?? null, ...(c?.copyOf ? { copy: true, ...(c.held ? { experiment: true } : {}) } : {}),
-      state: c?.state ?? 'empty', day: c?.day ?? null,
+      state: c?.state ?? 'empty', day: c?.day ?? null, ...(c?.colours ? { colours: c.colours } : {}),
       /** for a page over many: how it rests, until when, and whether it waits for its person */
       paused: c !== null && c.state !== 'dead' && pausedNow(), onCall: onCallNow(), longSleep: last?.kind === 'sleep', nextWakeAt: (last?.nextWakeAt as number | undefined) ?? null,
     }

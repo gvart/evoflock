@@ -14,7 +14,7 @@ import { helperClient } from './helper-client.ts'
 import { howIs, roleForCreature } from './role-serve.ts'
 import { pathsOf } from './creatures.ts'
 import { Projects } from './projects.ts'
-import { lookAfter, projectForCreature } from './project-serve.ts'
+import { costsFrom, lookAfter, projectForCreature } from './project-serve.ts'
 import { Jobs } from './jobs.ts'
 import { jobForCreature } from './job-serve.ts'
 import { placeForCopies } from './place-serve.ts'
@@ -57,7 +57,10 @@ let looking = false
 setInterval(() => {
   if (looking) return
   looking = true
-  lookAfter(projects, helper).catch((err) => console.error('projects:', (err as Error).message)).finally(() => { looking = false })
+  Promise.all([
+    lookAfter(projects, helper).catch((err) => console.error('projects:', (err as Error).message)),
+    jobs.count(costsFrom(helper)).catch((err) => console.error('jobs:', (err as Error).message)),
+  ]).finally(() => { looking = false })
 }, 60_000)
 // copies in an experiment reach their place here, and nothing else
 const apart = placeForCopies({ creatureOf: creatureOfToken(keeperData, PLACES_FILE), ask: (c) => helper(c) })

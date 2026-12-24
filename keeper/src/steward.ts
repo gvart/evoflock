@@ -8,6 +8,7 @@ import { addCreature, pathsOf, readRegistry, removeCreature, updateEntry, type R
 import type { ContainerHost } from './container.ts'
 import type { ClaudeConnect } from './claude-auth.ts'
 import type { Owner } from './creature-fs.ts'
+import { coloursFrom } from './colours.ts'
 import { clearCopies, copyFrom, parseCopy, type CopyOf } from './copies.ts'
 import { abandonBirth, checkNewLife, isOver, keepCopy, readBirth, type Seed, type WholeMind } from './lifecycle.ts'
 import { readLives } from './lives.ts'
@@ -489,7 +490,14 @@ export function makeSteward(o: StewardOptions) {
     const { creature } = from, env = envFor(creature), which = parseWhich(from)
     if (!env) throw new Refused(404, 'no such creature')
     const r = await inTurn(creature, () => childGenes(env, env.owner ?? resolveOwner(env.dataDir), which, genes))
-    return { genes: r.genes, parents: [{ creature, lifeId: r.life?.lifeId ?? null, name: r.name, version: which.version ?? null }], generation: (r.life?.generation ?? 1) + 1 }
+    return { genes: r.genes, parents: [{ creature, lifeId: r.life?.lifeId ?? null, name: r.name, version: which.version ?? null }], generation: (r.life?.generation ?? 1) + 1, takesAfter: genes.includes('look') ? [0] : [] }
+  }
+  const inColour = (s: Seed): Seed => {
+    const colours = coloursFrom(s.takesAfter ? s.parents.filter((_, i) => s.takesAfter!.includes(i)) : s.parents, (creature, lifeId) => {
+      const data = envFor(creature)?.life?.keeperData
+      return data === undefined ? undefined : readLives(data).find((l) => l.lifeId === lifeId)
+    })
+    return colours ? { ...s, colours } : s
   }
   /** Somebody who is born with the whole mind of another. They live where copies live, one after the other. */
   const taken = new Set<number>()
@@ -748,7 +756,7 @@ export function makeSteward(o: StewardOptions) {
         if (readRegistry(o.roots.keeperData).some((c) => c.id === id && c.copy)) throw new Refused(409, 'only copies live there')
       } catch (err) { return failed('a copy', err) }
       let seed: Seed | undefined
-      if (from !== undefined) try { seed = await seedFrom(from) } catch (err) { return failed('a birth', err) }
+      if (from !== undefined) try { seed = inColour(await seedFrom(from)) } catch (err) { return failed('a birth', err) }
       const born = (env: HelperEnv): HelperEnv => (seed ? { ...env, seed } : env)
       if (runtime !== undefined && runtime !== 'bare' && runtime !== 'container') return { ok: false, error: 'runtime must be bare or container' }
       if (runtime === 'container' && (cmd as Record<string, unknown>).creature === undefined) {

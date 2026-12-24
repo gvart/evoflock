@@ -34,6 +34,7 @@ export type Growth = {
   /** counted up to here */ until: number; counted: number; st: State
   /** the days it lives, the pace and the ordinary day it was last held against */ life: number | null; pace: number; typical: Counts
   last?: Last; /** no change up to this night: you said "not this one" */ still?: number
+  /** it keeps the body it has, until you say otherwise */ stays?: true
   /** it once went back to an older version */ gold?: true
   /** marks of places and tools it knows, so that a new one can be told. Only a hash: no address is kept */ known: string[]
   nights: Night[]; changes: Grown[]
@@ -105,8 +106,14 @@ function keep(g: Growth): void {
 
 /** `body-take`: yes to a change that waits, or to one that was refused. `body-keep`: "Not this one", also after it came.
  *  `at` names the change, so that a page left open does not answer about another one. */
-export type BodyCommand = { do: 'body-take' | 'body-keep'; at: number }
+export type BodyCommand = { do: 'body-take' | 'body-keep'; at: number } | /** "Keep this body for good", and no longer */ { do: 'body-stay'; on: boolean }
 export function parseBody(o: Record<string, unknown>): BodyCommand | null {
+  if (o.do === 'body-stay') {
+    const extra = Object.keys(o).filter((k) => k !== 'do' && k !== 'on')
+    if (extra.length) throw new Invalid(`unexpected fields: ${extra.join(', ')}`)
+    if (typeof o.on !== 'boolean') throw new Invalid('on must be true or false')
+    return { do: o.do, on: o.on }
+  }
   if (o.do !== 'body-take' && o.do !== 'body-keep') return null
   const extra = Object.keys(o).filter((k) => k !== 'do' && k !== 'at')
   if (extra.length) throw new Invalid(`unexpected fields: ${extra.join(', ')}`)
@@ -116,6 +123,13 @@ export function parseBody(o: Record<string, unknown>): BodyCommand | null {
 /** Whether its body is another one now. */
 export function answer(dir: string, c: BodyCommand): boolean {
   const g = readGrowth(dir)
+  if (c.do === 'body-stay') {
+    if (!g) throw new Refused(409, 'it has no body of its own yet; wait for its first night')
+    // a change that waits is answered with this
+    if (c.on) { if (g.last?.taken === null) keep(g); g.stays = true } else delete g.stays
+    put(dir, FILE, g)
+    return false
+  }
   if (!g?.last || g.last.at !== c.at) throw new Refused(404, 'no such change')
   const yes = c.do === 'body-take', was = g.last.taken
   if (was === yes) return false
@@ -289,7 +303,7 @@ export function grow(e: Grower, now: number): boolean {
   const db = new DatabaseSync(e.events, { readOnly: true, timeout: 5000 })
   try {
     // it was asked, and now it happens by itself
-    if (g.last?.taken === null && e.rules.who === 'itself') { take(g); other = true }
+    if (!g.stays && g.last?.taken === null && e.rules.who === 'itself') { take(g); other = true }
     for (let i = 0; i < MOST_NIGHTS && nightOver(g, e.bornAt, e.zone, now); i++) {
       const to = nightEnd(g.until, e.zone)
       const day = countNight(db, g.until, to, e.zone, known, g.counted < NEW_HERE)
@@ -297,7 +311,7 @@ export function grow(e: Grower, now: number): boolean {
       if (!day) continue
       g.counted++
       const o = { life: e.life, typical: e.typical, pace }
-      const still = e.rules.who === 'never' || g.last?.taken === null || (g.still !== undefined && g.st.night < g.still)
+      const still = e.rules.who === 'never' || g.stays === true || g.last?.taken === null || (g.still !== undefined && g.st.night < g.still)
       const was = lookOf(g.st), r = night(g.st, day, { ...o, still })
       g.nights = [...g.nights, { at: to, night: r.st.night, ...day }].slice(-KEPT_NIGHTS)
       if (!r.change) { g.st = r.st; continue }
@@ -328,7 +342,8 @@ export function bodyView(dir: string, now: number, bornAt: number | null, who: W
     /** the newest change: taken null waits for your word, false was not wanted */
     last: last ? { at: last.at, what: last.what, to: last.to, why: last.why, before: last.was.body, body: last.then.body, taken: last.taken } : null,
     /** nights that it keeps its body, since you said so */ kept,
-    next: never || last?.taken === null || kept ? null : ahead(st, o),
+    /** it keeps this body for good, or until you let it change again */ stays: g.stays === true,
+    next: never || g.stays || last?.taken === null || kept ? null : ahead(st, o),
   }
 }
 /** The same, with all its nights and changes. */

@@ -429,6 +429,7 @@ export async function handle(cmd: unknown, env: HelperEnv): Promise<Result> {
       case 'genes-get': return { ok: true, genes: await getGenes(env, owner, c) }
       case 'genes-give': return { ok: true, genome: await giveGenes(env, owner, c) }
       case 'version-save': return { ok: true, version: await save(env, owner, 'hand', c) }
+      case 'body-stay': answer(env.backupDir, c); break
       case 'body-take': case 'body-keep':
         // its body is another one already, whether or not that can be kept as a version
         if (answer(env.backupDir, c)) try { return { ok: true, version: await save(env, owner, 'grew') } } catch (err) { note = `no version was saved: ${plainReason(err)}` }
