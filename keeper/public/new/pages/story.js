@@ -45,7 +45,7 @@ function list(cx, cur) {
   const found = wanted(cx), n = all(cx).length, first = !cx.state.q && !cx.state.only ? nowOn(found) : null, rest = found.filter((p) => p !== first), week = Date.now() - 7 * DAY
   const part = (name, l) => (l.length ? html`<h2 class="lab spg" key=${name}>${name}</h2>${l.map((p) => row(cx, p, p === cur))}` : '')
   return html`<section class="stc"><div class="sq">${icon('find')}<label class="vh" for="sq">Search its projects</label><input id="sq" class="fd" type="search" autocomplete="off" placeholder=${n === 1 ? 'Search its project' : `Search ${n} projects`} value=${cx.state.q ?? ''} oninput=${(_e, i) => { cx.set({ q: i.value, pick: null }); if (!isPhone()) void look(cx, open(cx)?.id) }}><span class="vh" role="status">${cx.state.q || cx.state.only ? some(found.length, 'project') : ''}</span></div>
-<div class="scr in">${first ? hero(cx, first, first === cur) : ''}${part('This week', rest.filter((p) => p.lastAt >= week))}${part('Before that', rest.filter((p) => p.lastAt < week))}${found.length ? '' : html`<p class="snn">${cx.state.q ? 'Nothing by that name. Try one word of it.' : 'None of its projects.'}</p>`}</div></section>`
+<div class="scr sin">${first ? hero(cx, first, first === cur) : ''}${part('This week', rest.filter((p) => p.lastAt >= week))}${part('Before that', rest.filter((p) => p.lastAt < week))}${found.length ? '' : html`<p class="snn">${cx.state.q ? 'Nothing by that name. Try one word of it.' : 'None of its projects.'}</p>`}</div></section>`
 }
 function detail(cx, p) {
   if (!p) return html`<section class="stp"></section>`

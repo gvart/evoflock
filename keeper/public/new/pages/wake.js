@@ -12,7 +12,7 @@ const inLog = (cx) => idOf(cx) !== null && cx.sub[1] === 'steps'
 const dayBefore = (at, n = 1) => { let d = midnight(at); for (; n > 0; n--) d = midnight(d - DAY / 2); return d }
 const dayAfter = (at) => midnight(midnight(at) + DAY + DAY / 2)
 const today = () => midnight(Date.now())
-const across = () => (isPhone() ? 7 : 14)
+const across = () => (innerWidth < 1240 ? 7 : 14)
 
 // ---- the wakes that are known here. `below`: which one comes before which, so that a gap is seen
 const store = (cx) => (cx.state.wakes ??= { known: new Map(), below: new Map(), top: 0 })
@@ -112,7 +112,7 @@ function told(cx, w) {
   return html`<section class="stp" id="wd" aria-label="The wake that is open"><p class="sm">${date(w.startedAt)}, ${clock(w.startedAt)}, ${how(w)}</p><h2 class="sf wti">${title(w)}</h2>${w.why ? html`<p class="wwy">It ended early: ${w.why}.</p>` : ''}
 ${sleep ? night(w) : t?.error ? html`<p>${t.error}</p>` : !t?.thread ? html`<div class="sk" style="height:160px"></div>` : items.length ? html`${t.cut ? html`<p class="sm" style="margin-bottom:12px">Only the last part of this wake is shown.</p>` : ''}<ol class="wst">${items.map((x, i) => { const key = `${w.id}.${x.at}.${i}`; return x.kind === 'tools' ? did(cx, x, key) : step({ thought: 'Thought', said: 'Said', decision: 'Decided' }[x.kind], x.at, longer(cx, key, x.kind === 'said' ? `“${x.text}”` : x.kind === 'decision' ? decided(x) : x.text), key) })}</ol>` : html`<p style="color:var(--t2)">${w.endedAt ? 'Nothing was written down of this wake.' : 'It has only just woken up.'}</p>`}
 ${w.note && w.endedAt ? html`<h3 class="lab">${sleep ? 'What it took from the night' : 'Its note to itself'}</h3><p class="sf wnt">“${w.note}”</p>` : ''}
-<div class="tg wac">${project ? html`<a class="btn" href=${cx.href('files', { sub: project[0] })}>See what it made</a>` : ''}<a class="tx" href=${cx.href('wake', { sub: [w.id, 'steps'] })}>Every step</a></div></section>`
+${t?.thread || t?.error || sleep ? html`<div class="tg wac">${project ? html`<a class="btn" href=${cx.href('files', { sub: project[0] })}>See what it made</a>` : ''}<a class="tx" href=${cx.href('wake', { sub: [w.id, 'steps'] })}>Every step</a></div>` : ''}</section>`
 }
 
 // ---- the days
@@ -126,14 +126,19 @@ function move(cx, n) {
   if (cx.sub.length) address(cx)
   void fill(cx).then(() => look(cx, open(cx))).catch((err) => { if (!isUp(err)) cx.set({ failed: err.message }) })
 }
+/** The two arrows beside the days; on a phone they stand beside the day's name, so that each day is wide enough to press. */
+function arrows(cx) {
+  const born = house.now?.creature?.bornAt ?? Math.min(...[...store(cx).known.values()].map((w) => w.startedAt), Infinity)
+  return [html`<button type="button" class="btn" aria-label="Earlier days" ?disabled=${startOf(cx) <= born} onclick=${() => move(cx, -1)}>${icon('back')}</button>`, html`<button type="button" class="btn" aria-label="Later days" ?disabled=${endOf(cx) >= today()} onclick=${() => move(cx, 1)}>${icon('next')}</button>`]
+}
 function days(cx) {
   const n = across(), l = Array.from({ length: n }).reduce((a) => [a.length ? dayBefore(a[0]) : endOf(cx), ...a], []), on = dayOf(cx), counts = l.map((d) => ofDay(cx, d).length), top = Math.max(6, ...counts), high = isPhone() ? 66 : 82
-  const born = house.now?.creature?.bornAt ?? Math.min(...[...store(cx).known.values()].map((w) => w.startedAt), Infinity)
-  return html`<div class="wds"><button type="button" class="btn" aria-label="Earlier days" ?disabled=${l[0] <= born} onclick=${() => move(cx, -1)}>${icon('back')}</button><div class="wdb" role="group" aria-label="Days">${l.map((d, i) => html`<button key=${d} type="button" aria-label=${`${nameDay(d)}, ${some(counts[i], 'wake')}`} data-tip=${`${date(d + DAY / 2)}, ${some(counts[i], 'wake')}`} aria-pressed=${String(d === on)} onclick=${() => press(cx, d)}><i class=${counts[i] ? '' : 'no'} style=${`height:${counts[i] ? Math.round(8 + (counts[i] / top) * high) : 4}px`}></i>${d === today() ? 'Today' : weekday(d + DAY / 2).slice(0, 3)}</button>`)}</div><button type="button" class="btn" aria-label="Later days" ?disabled=${endOf(cx) >= today()} onclick=${() => move(cx, 1)}>${icon('next')}</button></div>`
+  const [back, next] = arrows(cx)
+  return html`<div class="wds">${isPhone() ? '' : back}<div class="wdb" role="group" aria-label="Days">${l.map((d, i) => html`<button key=${d} type="button" aria-label=${`${nameDay(d)}, ${some(counts[i], 'wake')}`} data-tip=${`${date(d + DAY / 2)}, ${some(counts[i], 'wake')}`} aria-pressed=${String(d === on)} onclick=${() => press(cx, d)}><i class=${counts[i] ? '' : 'no'} style=${`height:${counts[i] ? Math.round(8 + (counts[i] / top) * high) : 4}px`}></i>${d === today() ? (isPhone() ? 'Now' : 'Today') : weekday(d + DAY / 2).slice(0, innerWidth < 380 ? 2 : 3)}</button>`)}</div>${isPhone() ? '' : next}</div>`
 }
 function main(cx, cur) {
   const day = dayOf(cx), l = ofDay(cx, day)
-  return html`<section class="stc">${days(cx)}<div class="scr in"><h2 class="h2 wdh">${nameDay(day)}</h2>${cx.state.failed ? html`<p class="wno" role="alert">${cx.state.failed}</p>` : ''}${l.map((w) => html`<button key=${w.id} type="button" class="rw wwk" aria-pressed=${String(w === cur)} onclick=${() => { address(cx, w.id); if (isPhone()) cx.state.to = true }}><span class="sm">${clock(w.startedAt)}</span><i class=${w.kind === 'sleep' ? 'z' : w.endedAt ? '' : 'on'}></i><span class="el"><span class="sf el">${title(w)}</span><span class="sm">${how(w)}</span></span></button>`)}${l.length ? '' : html`<p class="wno">${store(cx).known.size ? 'It wasn’t awake on this day.' : `${nameOf(cx.creature)} has not been awake yet.`}</p>`}</div></section>`
+  return html`<section class="stc">${days(cx)}<div class="scr sin"><div class="wdh"><h2 class="h2">${nameDay(day)}</h2>${isPhone() ? arrows(cx) : ''}</div>${cx.state.failed ? html`<p class="wno" role="alert">${cx.state.failed}</p>` : ''}${l.map((w) => html`<button key=${w.id} type="button" class="rw wwk" aria-pressed=${String(w === cur)} onclick=${() => { address(cx, w.id); if (isPhone()) cx.state.to = true }}><span class="sm">${clock(w.startedAt)}</span><i class=${w.kind === 'sleep' ? 'z' : w.endedAt ? '' : 'on'}></i><span class="el"><span class="sf el">${title(w)}</span><span class="sm">${how(w)}</span></span></button>`)}${l.length ? '' : html`<p class="wno">${store(cx).known.size ? 'It wasn’t awake on this day.' : `${nameOf(cx.creature)} has not been awake yet.`}</p>`}</div></section>`
 }
 const brief = (ms) => { const m = Math.round(ms / 60_000); return m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60}` : `${m / 60} h` }
 

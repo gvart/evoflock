@@ -1,6 +1,6 @@
 // Something to tell: two weeks of days for the first creature of the demo house, with projects, files, a long sleep, a canvas
 // and what the computer saw of it. For the tests of Story's pages, and for looking at them: `node test/fixtures/story.ts`.
-import { mkdirSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { copyCanvas, readCanvas } from '../../src/canvas.ts'
@@ -47,18 +47,26 @@ export type Told = { house: Demo; home: string; keeper: string; log<T>(fn: (l: E
 export async function told(o: { port?: number; projects?: number; canvas?: boolean } = {}): Promise<Told> {
   const house = await demo({ size: 3, ...(o.port ? { port: o.port } : {}) }), root = dirname(house.dataOf(1)), home = join(root, 'creature', 'home'), keeper = join(dirname(dirname(dirname(house.dataOf(2)))), 'keeper'), now = Date.now()
   const log = <T>(fn: (l: EventLog) => T): T => { const l = new EventLog(join(keeper, 'events.db')); try { return fn(l) } finally { l.close() } }
+  // it was not born when the house was made, but two weeks ago
+  const lives = join(keeper, 'lives.json'), born = JSON.parse(readFileSync(lives, 'utf8')) as { bornAt: number }[]
+  born.at(-1)!.bornAt = now - 14 * DAY; writeFileSync(lives, JSON.stringify(born))
   const file = (path: string, data: string | Buffer, at = now - 3 * HOUR) => { const f = join(home, path); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, data); utimesSync(f, at / 1000, at / 1000) }
   file('birds/README.md', '# Dusk bird log\n\nWho comes to the feeder when the light goes.\n'); file('birds/notes/today.md', NOTE); file('birds/count.py', CODE); file('birds/sky.csv', 'day,bird\n2026-12-24,tree sparrow\n')
   file('birds/wire.png', fakePng(640, 400)); file('birds/song.wav', wav()); file('birds/page.html', '<!doctype html>\n<!-- a face -->\n<body class="eye">\n<script>document.title = "ran"</script>\n</body>\n'); file('birds/data.bin', Buffer.from([0, 1, 2, 255, 0]))
+  file('log/README.md', '# The log\n\nA line for each day.\n', now - DAY)
   for (let i = 0; i < (o.projects ?? 6); i++) file(`thing-${i}/README.md`, `# ${['Tide clock', 'A letter to the moon', 'Weather face', 'Small poems', 'How bread works', 'Map of the garden'][i % 6]}${i > 5 ? ` ${i}` : ''}\n\nMade on a quiet day, for no reason at all.\n`, now - (i + 2) * DAY)
-  // 1 to 4 are the demo's own
+  // the four wakes of the demo are its newest
   let wake = 0, sleep = 0
+  const days: { id: number; at: number; ms: number; sleep: boolean }[] = []
   house.brain(1, (db) => {
+    db.exec('PRAGMA foreign_keys = OFF; UPDATE wakes SET id = id + 1000')
+    for (const t of ['messages', 'nodes', 'mood', 'identity', 'goals']) db.exec(`UPDATE ${t} SET source_wake = source_wake + 1000`)
+    db.exec('UPDATE goal_steps SET done_wake = done_wake + 1000; DELETE FROM wakes WHERE id = 1001')
     const w = db.prepare('INSERT INTO wakes (id, reason, started_at, ended_at, status, model, cost_usd, note, next_wake_at, kind, title) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)')
     let id = 100
     for (let d = 13; d >= 1; d--) {
-      for (let k = 0; k < 2 + ((d * 5) % 7); k++) { const at = now - d * DAY - 8 * HOUR + k * 70 * MIN; w.run(id++, 'timer', at, at + 22 * MIN, 'rested', 'sonnet', 0.1, 'The light was good today.', 'wake', ['Watched the feeder', 'Read about sparrows', 'Wrote to the moon', null][k % 4]!) }
-      const at = now - d * DAY + 60 * MIN; sleep = id++
+      for (let k = 0; k < 2 + ((d * 5) % 7); k++) { const at = now - d * DAY - 8 * HOUR + k * 70 * MIN; days.push({ id, at, ms: 22 * MIN, sleep: false }); w.run(id++, 'timer', at, at + 22 * MIN, 'rested', 'sonnet', 0.1, 'The light was good today.', 'wake', ['Watched the feeder', 'Read about sparrows', 'Wrote to the moon', null][k % 4]!) }
+      const at = now - d * DAY + 60 * MIN; sleep = id++; days.push({ id: sleep, at, ms: 3 * HOUR, sleep: true })
       w.run(sleep, 'sleep', at, at + 3 * HOUR, 'rested', 'sonnet', 0.2, 'Slept on it.', 'sleep', null)
       db.prepare('INSERT INTO sleeps (wake_id, started_at, ended_at, status, applied) VALUES (?, ?, ?, ?, ?)').run(sleep, at, at + 3 * HOUR, 'applied', JSON.stringify({ merges: 4, beliefs: 1, revisions: 0, links: 7, contradictions: 1, archivedNodes: 3, archivedLinks: 0, self: true }))
     }
@@ -67,22 +75,34 @@ export async function told(o: { port?: number; projects?: number; canvas?: boole
   })
   const t = now - 4 * HOUR
   log((l) => {
+    l.db.exec('UPDATE events SET wake_id = wake_id + 1000 WHERE wake_id < 100')
     const c = (at: number, id: number | null, type: string, payload: unknown) => l.append({ at, wakeId: id, source: 'creature', type, payload }), h = (at: number, type: string, payload: unknown) => l.append({ at, wakeId: null, source: 'host', type, payload })
     const use = (at: number, name: string, input: unknown) => c(at, wake, 'model-tool_call', { type: 'tool_call', id: `t${at}`, name, input })
+    const uid = process.getuid!(), night = now - 2 * DAY + 90 * MIN, proc = (at: number, pid: number, argv: string[]) => { for (const [when, action] of [[at, 'start'], [at + 2 * MIN, 'end']] as const) h(when, 'host-process', { action, key: `${pid}-${at}`, pid, ppid: 1, uid, user: 'creature', startedAt: at, comm: 'python3', argv, argvTruncated: false, parentComm: null, unit: 'session-4.scope', boot: false }) }
     c(t, wake, 'wake-start', { reason: 'timer', model: 'sonnet' })
     c(t + 1000, wake, 'prompt', { system: 'You are Alba.', prompt: 'It is afternoon. You are awake.' })
     c(t + 2 * MIN, wake, 'model-text', { type: 'text', text: 'Three on the left perch again. They know each other.' })
     use(t + 3 * MIN, 'Bash', { command: 'python3 count.py --day today' }); use(t + 4 * MIN, 'WebSearch', { query: 'pale sparrow long tail' })
     c(t + 6 * MIN, wake, 'model-text', { type: 'text', text: `The fourth one is paler. ${'I wonder whether it is lost, or early, or only shy. '.repeat(12)}` })
-    use(t + 7 * MIN, 'mcp__self__set_goal', { goal: 'Find out what the pale one is', reason: 'It came alone.' })
-    use(t + 9 * MIN, 'Write', { file_path: '/home/creature/home/birds/notes/today.md', content: NOTE }); use(t + 10 * MIN, 'Edit', { file_path: '/home/creature/home/birds/count.py', old_string: 'a', new_string: 'b' })
+    use(t + 7 * MIN, 'mcp__self__set_goal', { text: 'Find out what the pale one is', reason: 'It came alone.' })
+    use(t + 5 * MIN, 'Write', { file_path: '/home/creature/home/birds/notes/today.md', content: NOTE.replace('Three **tree sparrows**', 'Two sparrows') }); use(t + 9 * MIN, 'Edit', { file_path: '/home/creature/home/birds/notes/today.md', old_string: 'Two sparrows', new_string: 'Three **tree sparrows**' }); use(t + 10 * MIN, 'Write', { file_path: '/home/creature/home/birds/count.py', content: CODE })
     use(t + 12 * MIN, 'mcp__self__say', { text: 'A fourth sparrow came. I do not know it yet.' }); c(t + 12 * MIN, wake, 'said', { text: 'A fourth sparrow came. I do not know it yet.' })
     c(t + 36 * MIN, wake, 'wake-end', { status: 'rested', kind: 'wake', costUsd: 0.14, weekDelta: 0.002 })
-    const uid = process.getuid!(), night = now - 2 * DAY + 90 * MIN, proc = (at: number, pid: number, argv: string[]) => h(at, 'host-process', { action: 'start', key: `${pid}-${at}`, pid, ppid: 1, uid, user: 'creature', startedAt: at, comm: 'python3', argv, argvTruncated: false, parentComm: null, unit: 'session-4.scope', boot: false })
     h(night, 'host-port', { action: 'opened', proto: 'tcp', local: '0.0.0.0:8123', port: 8123, uid })
     proc(night - MIN, 5001, ['python3', '/home/creature/home/share.py'])
     proc(t + 3 * MIN, 5002, ['python3', 'count.py', '--day', 'today'])
-    for (let d = 1; d < 12; d++) h(now - d * DAY - 6 * HOUR, 'host-file', { root: 'home', changes: [{ path: `home/birds/day-${d}.md`, change: 'changed', size: 10, mtime: now - d * DAY - 6 * HOUR, ctime: now - d * DAY - 6 * HOUR }], more: 0, capped: [], blind: [] })
+    for (const w of days) {
+      c(w.at, w.id, 'wake-start', { reason: w.sleep ? 'sleep' : 'timer', model: 'sonnet' })
+      if (!w.sleep) {
+        c(w.at + MIN, w.id, 'model-tool_call', { type: 'tool_call', id: `g${w.id}`, name: 'mcp__self__set_goal', input: { text: 'Know who comes to the feeder', reason: 'I like them.' } })
+        c(w.at + 2 * MIN, w.id, 'model-tool_call', { type: 'tool_call', id: `w${w.id}`, name: 'Write', input: { file_path: `/home/creature/home/log/day-${w.id}.md`, content: 'Three came.' } })
+        if (w.id % 5 === 0) {
+          c(w.at + 3 * MIN, w.id, 'model-tool_call', { type: 'tool_call', id: `p${w.id}`, name: 'Bash', input: { command: `pip install feather${w.id}` } })
+          h(w.at + 5 * MIN, 'host-package', { manager: 'pip', changes: [{ name: `feather${w.id}`, change: 'added' }] })
+        }
+      }
+      c(w.at + w.ms, w.id, 'wake-end', { status: 'rested', kind: w.sleep ? 'sleep' : 'wake', costUsd: 0.1, weekDelta: 0.001 })
+    }
   })
   let at = now - 3 * DAY
   const put: Told['put'] = async (files, picture) => {

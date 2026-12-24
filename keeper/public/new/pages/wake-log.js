@@ -21,7 +21,7 @@ export async function load(cx, id) {
 const long_ = (cx, key, text, cls) => { const o = cx.state.opened ?? {}, big = text.length > 240 || text.split('\n').length > 3; return html`<div class=${cls}><span class=${big && !o[key] ? 'cl' : ''}>${text}</span>${big ? html`<button type="button" class="tx" aria-expanded=${String(!!o[key])} onclick=${() => cx.set({ opened: { ...o, [key]: !o[key] } })}>${o[key] ? 'Show less' : 'Show all'}</button>` : ''}</div>` }
 function row(cx, s) {
   const loud = s.act === 'opened' && /for others/.test(s.result ?? '')
-  return html`<li key=${`${s.seq}.${s.act}.${s.exact.slice(0, 60)}`} class=${loud || s.failed ? 'w' : ''}><span class="sm mn">${seconds(s.at)}</span><b class="h">${ACT[s.act] ?? s.act}${s.failed ? ', failed' : ''}</b>${long_(cx, `x${s.seq}.${s.act}`, ['wrote', 'read', 'changed'].includes(s.act) ? place(s.exact) : s.exact, 'x mn')}${s.result ? long_(cx, `r${s.seq}.${s.act}`, s.result, 'r') : html`<span class="r"></span>`}<span class="sm">${took(s.ms)}</span></li>`
+  return html`<li key=${`${s.seq}.${s.act}.${s.exact.slice(0, 60)}`} class=${loud || s.failed ? 'w' : ''}><span class="sm mn">${seconds(s.at)}</span><b class="h">${ACT[s.act] ?? s.act}${s.failed ? ', failed' : ''}</b>${long_(cx, `x${s.seq}.${s.act}`, ['wrote', 'read', 'changed'].includes(s.act) ? place(s.exact) : s.exact, 'x mn')}${s.result ? long_(cx, `r${s.seq}.${s.act}`, s.result, 'r') : html`<span class="r"></span>`}<span class="sm">${/^ran for /.test(s.result ?? '') ? '' : took(s.ms)}</span></li>`
 }
 export function view(cx, id) {
   const d = cx.data.log, w = d.wake, name = nameOf(cx.creature), plan = house.now?.thinks === 'claude' && d.week !== null, n = d.changed.count

@@ -12,3 +12,5 @@
 .stp .lab { margin-top: 20px } .sfl { --c: minmax(0, 1fr) 18px; --mc: minmax(0, 1fr) 18px; --h: 46px; font-size: 15px } .sfl .ic { color: var(--t3) }
 .stp .sgo { width: 100%; margin-top: 18px } .sbk { margin-bottom: 14px }
 .m .shr { grid-template-columns: 96px minmax(0, 1fr); gap: 16px; padding: 12px } .m .shr.no { grid-template-columns: minmax(0, 1fr); padding: 16px 18px } .m .shr b { font-size: 20px } .m .shr b + span { font-size: 16px } .m .spg { padding: 14px 0 4px } .m .sgo { min-height: 50px }
+@media (max-width: 1239px) { :root:not(.m) .shr:not(.no) { grid-template-columns: 110px minmax(0, 1fr); gap: 14px } }
+.m .slw { display: flex; align-items: center; min-height: 44px }

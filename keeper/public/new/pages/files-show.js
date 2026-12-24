@@ -103,6 +103,6 @@ export function changes(change) {
     if (l.sign !== '-') is++
     out.append(row)
   }
-  if (change.lines.length > MOST) out.append(el('p', 'fsk', 'There is more than fits here.'))
+  if (change.cut || change.lines.length > MOST) out.append(el('p', 'fsk', 'There is more than fits here.'))
   return out
 }

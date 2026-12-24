@@ -17,6 +17,8 @@ button.vt { cursor: pointer } button.vt:hover { background: var(--surface) } .vt
 .std h2 { font-size: 28px; font-weight: 650; letter-spacing: -.02em } .std p { max-width: 460px; font-size: 19px; line-height: 1.45; color: var(--t2) }
 .m .stm { gap: 14px } .m .stn { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 }
 .m .vt { border: 0; border-top: 3px solid transparent; padding: 8px 0 } .m .vt > b { font-size: 26px } .m .vt[aria-pressed=true] { border-top-color: var(--acc) }
+.m .sin { overflow: visible }
 .m .stp { overflow: visible; margin: 0; padding: 0 } .m .std { min-height: 340px }
 :root:not(.m) .stc > .scr { flex: 1; margin: 0 -14px; padding: 2px 14px 90px }
 @media (max-width: 1239px) { :root:not(.m) .stg { grid-template-columns: 200px minmax(0, 1fr) min(var(--w), 300px); gap: 24px } }
+@media (max-width: 359px) { .m .stt .ch { padding: 0 6px } }
