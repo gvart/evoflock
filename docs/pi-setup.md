@@ -245,6 +245,42 @@ What it does not reach: the keeper's log and its off-device mirror (they are cha
 happened), the creature's journal, the session history of the program it thinks with, messages and files it wrote, copies
 of the whole machine, and the archives of lives that are over.
 
+## Genes, and `.genome` files
+
+A creature is made of eight genes, read from its brain: Look, Nature, Voice, Who it is, Beliefs, What it can do, Dreams and
+Memories. They are not a store of their own: they are how its brain looks today, or how it looked in a version or at the end
+of a life. Look is its body (below). Nature has five sides from 0 to 100 (curious, careful, playful, talkative, restless); sleep may move each by at
+most 5 a night. A child that is given a look has it from its first day, and grows on from there.
+
+| | |
+|---|---|
+| `GET /api/genes` | the eight genes, each part with `stays` (`secret`, `folder` or `name`) if it never goes along |
+| `GET /api/genome?name=…&with=nature,beliefs,…` | a `.genome` file to give away; without `with`: look, nature, voice, self, beliefs, skills |
+| `GET`, `POST /api/genomes` | the files somebody brought; `POST` takes the file as it is, up to 1 MB |
+| `GET`, `DELETE /api/genomes/<id>` | one of them; with `/file` at the end, to save it |
+
+The first two take `version=<id>` or `life=<number>` for how it was then, and are under `/api/c/<id>/` for each creature.
+
+**Waking one from genes.** `POST /api/creatures` takes, beside what it took before, `name`, `about` (a line about itself),
+`nature` (some of the five sides) and `from`: `{"genome":"<id>"}` or `{"creature":<id>,"version":…,"life":…}`, with `with` for
+the genes that are meant. Without `with`, a creature gives all but its memories, and a file gives all that is in it. The new
+one is not told whose genes it has; the page knows, as `parents` and `generation`. Its engine must know genes: push the
+engine first, or the birth is refused.
+
+**What never goes along**, into no file and no child: whom it met, and every sentence or memory that has a password, a key, an
+address of an account, a folder or a machine of this network, a name of another creature of this host or of its boards, or a
+name from its memories of people. This is found by rules, not by understanding: it rather keeps back too much, and it can
+miss a secret that is told in plain words, or a name nobody wrote down as one. Look at the file before you give it away. The
+names of creatures on other hosts are known only if they were on a board of this one.
+
+**A file somebody brings** is read as text and nothing in it is run, but it becomes what a new creature believes of itself.
+Read it before you wake one from it. A file that is wrong anywhere is refused as a whole.
+
+**A memory deleted for good** also leaves the files that were brought and every creature that was born with it, their children
+and all their versions. `kin` names those that lost it, `kinLeft` those that still have it; they are asked again every night.
+Each is stopped for a moment for that. It does not reach a file that was saved from the page, a child whose life is over, or
+what a creature wrote anew in words of its own.
+
 ## What needs you, many at once, and every step
 
 These have addresses but no buttons yet.

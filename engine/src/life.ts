@@ -18,7 +18,8 @@ import type { EnergyState, Usage } from "./energy.ts";
 import { birthText } from "./birth.ts";
 import { WAKE_INBOX_FILE } from "./nudge.ts";
 import { ENDED_FILE, LAST_WAKE_MS, lastWakeAt, lastWakeLine, lifeLines, quietFrom, readLife } from "./lifespan.ts";
-import { CANVAS, SYSTEM, buildPrompt, localZone, timeLine } from "./context.ts";
+import { CANVAS, buildPrompt, localZone, systemText, timeLine } from "./context.ts";
+import { NATURE, bornWith, readNature } from "./genes.ts";
 import type { LifeFacts } from "./context.ts";
 import { checkMind, dayEnd, dayLimit, keptMind, mindId, mindLine } from "./mind.ts";
 import type { Mind } from "./mind.ts";
@@ -466,6 +467,7 @@ export class Life {
     const told = brain.state("mindTold") || (brain.state("born") === "1" ? "" : null);
     const mindText = this.mind && this.mind.name !== told ? mindLine(this.mind, told) : undefined;
     const canvas = brain.state("canvasTold") === "1" ? undefined : this.makeCanvas();
+    const system = systemText(readNature(brain.state(NATURE)));
     let prompt: string;
     let unreadIds: number[] = [];
     let given: Running["notice"];
@@ -475,7 +477,9 @@ export class Life {
       unreadIds = unread.map((m) => m.id);
       const said = unread.map((m) => `\n\nA message from the person who made you: ${m.line}`).join("");
       const note = life?.inheritedNote ? `\n\nThe one who lived here before you left this note: ${life.inheritedNote}` : "";
-      prompt = `${birthText(life?.mode === "alone", body.screens.length > 0)}${this.d.board && this.boardNews?.boards?.length ? `\n\n${boardBirth(this.boardNews)}` : ""}\n\n${mindText ? `${mindText}\n\n` : ""}${describeBody(body)}\n\n${canvas ? `${canvas}\n\n` : ""}${timeLine(now, endsAt, zone, energy)}${lifeText}\n\nWhen you have chosen a name, keep it with choose_name.${said}${note}`;
+      const name = brain.state("name") || null;
+      const genes = bornWith(brain);
+      prompt = `${birthText(life?.mode === "alone", body.screens.length > 0, name)}${genes ? `\n\n${genes}` : ""}${this.d.board && this.boardNews?.boards?.length ? `\n\n${boardBirth(this.boardNews)}` : ""}\n\n${mindText ? `${mindText}\n\n` : ""}${describeBody(body)}\n\n${canvas ? `${canvas}\n\n` : ""}${timeLine(now, endsAt, zone, energy)}${lifeText}\n\n${name ? "If you want another name, keep it with choose_name." : "When you have chosen a name, keep it with choose_name."}${said}${note}`;
     } else {
       const file = path.join(ctl, "notice.json");
       let notice: string | null = null;
@@ -491,7 +495,7 @@ export class Life {
       prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, zone, restMin: restMinutes(c.schedule, now, c.timeZone), asleepMs, interrupted, notice, mind: mindText, canvas, rooms, wakeId: w.id, life: this.lifeFacts(c, ctl, w.id), lifespan: lifeText.trim() || undefined });
       this.outMs = null;
     }
-    journal.write("prompt", w.id, { system: SYSTEM, prompt });
+    journal.write("prompt", w.id, { system, prompt });
     this.decide("awake", reason);
     this.face("awake", "waking");
     this.onWakeHook();
@@ -500,7 +504,7 @@ export class Life {
     const r: Running = { sleep: null, id: w.id, startedAt: now, ctrl, why: null, abortedAt: 0, abandoned: false, events: 0, spoke: false, done: Promise.resolve(), endsAt, forced: overrode, open: [], readings: [], ending: endsAt === minutesEnd ? "quota" : null, last: isLast, ...(unreadIds.length > 0 ? { given: unreadIds, offered: new Set(unreadIds) } : {}), ...(given ? { notice: given } : {}), canvas };
     this.running = r;
     this.writeEnd(r, c);
-    r.done = this.live(r, { kind: "wake", wakeId: w.id, model, system: SYSTEM, prompt, cwd: c.homeDir });
+    r.done = this.live(r, { kind: "wake", wakeId: w.id, model, system, prompt, cwd: c.homeDir });
   }
 
   // when a wake starting now must end: the window's run time per wake, never past the window's end.

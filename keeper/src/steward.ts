@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { failed, handle, handleClaude, inhabited, mindHost, type HelperEnv, type Result, type Spent } from './helper.ts'
@@ -7,9 +7,12 @@ import { addCreature, pathsOf, readRegistry, removeCreature, type Roots } from '
 import type { ContainerHost } from './container.ts'
 import type { ClaudeConnect } from './claude-auth.ts'
 import type { Owner } from './creature-fs.ts'
-import { abandonBirth, isOver, readBirth } from './lifecycle.ts'
+import { abandonBirth, isOver, readBirth, type Seed } from './lifecycle.ts'
 import { readLives } from './lives.ts'
-import { ending, endSignal } from './brain-as.ts'
+import { boardNames, chosenName, ending, endSignal } from './brain-as.ts'
+import { childGenes, parseWhich } from './genes-read.ts'
+import { BORN_WITH, only, parseGenes } from './genes.ts'
+import { addGenome, bornFrom, forgetInGenomes, getGenome, listGenomes, readBorn, readOwed, removeGenome, writeOwed, type OwedKin } from './genomes.ts'
 import { addModel, changeModel, checkGive, checkKey, checkModelId, deleteModel, deliver, finish, forget, keyNo, known, LIST_AWAY, NO_PROGRAM, oldEngine, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
 import { BASE, brokenModels, CLAUDE, formatOf, givens, givenTo, isPaid, isZone, keyOf, keyReader, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, sizesOf, tempToken, type ModelEntry } from './models.ts'
 import { KeyRefused, servedWindow } from './look.ts'
@@ -22,7 +25,7 @@ import { handleConnections, letAllIn, takeBack, type Home } from './connections.
 import { NoAnswer, resolveOwner } from './creature-fs.ts'
 import { OPENS_BRAIN } from './versions.ts'
 import { grow, nightOver, ordinary, readGrowth, readRules, setRules, type Growth } from './evolution.ts'
-import { readIndex, type Index } from './version-list.ts'
+import { BRAIN, readIndex, type Index } from './version-list.ts'
 
 const SILENT_MS = 60_000, MAX_PAUSE_MS = 5 * 60_000
 const HOUR_MS = 3_600_000, DAY_MS = 24 * HOUR_MS
@@ -73,14 +76,23 @@ async function readSpent(dir: string, port: number, ms = 3000): Promise<Spent> {
 export function makeSteward(o: StewardOptions) {
   const claudes = new Map<number, ClaudeConnect>()
   const troubles = new Map<number, string>()
+  /** marks of memories that were deleted for good: a birth that has begun must not bring one back. No birth outlives this process */
+  const gone = new Set<string>()
+  /** The names of all creatures but this one, now and before, and every name on the boards. */
+  async function othersOf(id: number): Promise<string[]> {
+    const board = join(o.roots.keeperData, 'board', 'board.db'), st = lstatSync(board, { throwIfNoEntry: false })
+    const now = await Promise.all(ids().filter((n) => n !== id).map((n) => { const env = envFor(n)!; return existsSync(env.dataDir) ? chosenName(env.owner ?? resolveOwner(env.dataDir), env.dataDir) : null }))
+    const lives = ids().flatMap((n) => { const k = envFor(n)?.life?.keeperData; return k === undefined ? [] : readLives(k).filter((l) => n !== id || l.diedAt !== null).map((l) => l.name) })
+    return [...now, ...lives, ...(st ? await boardNames({ uid: st.uid, gid: st.gid }, board) : [])].filter((n) => n !== null)
+  }
   function envFor(id: number): HelperEnv | null {
-    if (id === 1) return o.one
+    if (id === 1) return { ...o.one, others: () => othersOf(1), gone: () => gone }
     const e = readRegistry(o.roots.keeperData).find((c) => c.id === id)
     if (!e) return null
     const p = pathsOf(o.roots, id)
     if (o.claude && !claudes.has(id)) claudes.set(id, o.claude(id))
     return {
-      dataDir: p.data, backupDir: join(p.keeper, 'backups'), creatureHome: p.home, clock: o.clock,
+      dataDir: p.data, backupDir: join(p.keeper, 'backups'), creatureHome: p.home, clock: o.clock, others: () => othersOf(id), gone: () => gone,
       owner: o.owner ? o.owner(e.uid) : { uid: e.uid, gid: e.uid },
       service: (a) => o.host.service(id, a), isEnabled: () => o.host.isEnabled(id),
       life: { keeperData: p.keeper, livesDir: p.lives, ops: o.host.ops(id), setupData: o.roots.keeperData },
@@ -343,17 +355,94 @@ export function makeSteward(o: StewardOptions) {
     return r.accounts ? { ...r, accounts: r.accounts.map((x) => (x.by !== 'self' && central(x) ? { ...x, central: true as const } : x)) } : r
   }
 
+  // ---- genes
+  /** The genes for a birth, from a file that was brought or from a creature here: as it is now, a version, or a life that is over. */
+  async function seedFrom(v: unknown): Promise<Seed> {
+    const { with: chosen, ...from } = isObj(v) ? v : {}
+    const genes = chosen === undefined ? BORN_WITH : parseGenes(chosen)
+    if (typeof from.genome === 'string' && Object.keys(from).length === 1) {
+      const g = getGenome(o.roots.keeperData, from.genome)
+      return { genes: only(g, chosen === undefined ? [...BORN_WITH, 'memories'] : genes), parents: [{ creature: null, lifeId: null, name: g.name, version: null }], generation: g.generation + 1 }
+    }
+    if (typeof from.creature !== 'number' || Object.keys(from).some((k) => !['creature', 'version', 'life'].includes(k))) throw new Refused(400, 'from must name a genome, or a creature and maybe its version or life')
+    const { creature } = from, env = envFor(creature), which = parseWhich(from)
+    if (!env) throw new Refused(404, 'no such creature')
+    const r = await inTurn(creature, () => childGenes(env, env.owner ?? resolveOwner(env.dataDir), which, genes))
+    return { genes: r.genes, parents: [{ creature, lifeId: r.life?.lifeId ?? null, name: r.name, version: which.version ?? null }], generation: (r.life?.generation ?? 1) + 1 }
+  }
+  function handleGenomes(c: Record<string, unknown>): Result {
+    try {
+      const dir = o.roots.keeperData, extra = Object.keys(c).filter((k) => !['do', c.do === 'genome-add' ? 'genome' : c.do === 'genome-list' ? '' : 'id'].includes(k))
+      if (extra.length) throw new Refused(400, `unexpected fields: ${extra.join(', ')}`)
+      switch (c.do) {
+        case 'genome-list': return { ok: true, genomes: listGenomes(dir) }
+        case 'genome-add': return { ok: true, card: addGenome(dir, c.genome, o.clock()) }
+        case 'genome-get': return { ok: true, genome: getGenome(dir, c.id) }
+        case 'genome-remove': removeGenome(dir, c.id); return { ok: true }
+        default: throw new Refused(400, 'unknown command')
+      }
+    } catch (err) { return failed(String(c.do), err) }
+  }
+  let kinNow: Promise<unknown> = Promise.resolve()
+  /** Takes a memory that was deleted for good out of the files that were brought and of the creatures that were born with it, and
+   *  of theirs. What cannot be done now is tried again every night. Answers who lost it, and who still has it. */
+  function forgetKin(first: OwedKin[] = []): Promise<{ kin: number[]; kinLeft: number[] }> {
+    const r = kinNow.then(() => forgetKinNow(first))
+    kinNow = r.catch(() => {})
+    return r
+  }
+  async function forgetKinNow(first: OwedKin[]): Promise<{ kin: number[]; kinLeft: number[] }> {
+    const dir = o.roots.keeperData, kin = new Set<number>(), kinLeft = new Set<number>()
+    const todo = [...readOwed(dir), ...first], still: OwedKin[] = []
+    const keep = () => writeOwed(dir, [...still, ...todo])
+    for (const k of todo) for (const m of k.marks) gone.add(m)
+    keep()
+    for (let k = todo[0]; k; k = todo[0]) {
+      forgetInGenomes(dir, new Set(k.marks))
+      const left: number[] = []
+      for (const id of k.left) {
+        const env = envFor(id), life = env ? lifeOf(env) : null
+        if (!env?.life || inhabited(env) === false) continue
+        let ok = true
+        try {
+          const born = readBorn(env.life.keeperData)
+          for (const m of born && born.lifeId === life ? bornFrom(born, k) : []) {
+            const r = await run(id, { do: 'memory-forget', ...m }, env)
+            // not there: it was deleted before, or it has not taken its genes yet
+            if (!r.ok && !(r.status === 404 && !existsSync(join(env.dataDir, 'genes.json')))) { ok = false; continue }
+            if (!r.ok) continue
+            kin.add(id)
+            if (r.left?.length) kinLeft.add(id)
+            // what came of it there may have gone on to its own children, in other words
+            if (r.marks?.length) { for (const x of r.marks) gone.add(x); todo.push({ marks: r.marks, creature: id, lifeId: life, left: ids().filter((n) => n !== id) }) }
+          }
+        } catch (err) { console.error(`a deleted memory could not be looked for in creature ${id}:`, (err as Error).message); ok = false }
+        if (!ok) { left.push(id); kinLeft.add(id) }
+      }
+      todo.shift()
+      if (left.length) still.push({ ...k, left })
+      keep()
+    }
+    const sorted = (s: Set<number>) => [...s].sort((a, b) => a - b)
+    return { kin: sorted(kin), kinLeft: sorted(kinLeft) }
+  }
+  const owedBy = (id: number, env: HelperEnv, marks: string[]): OwedKin => ({ marks, creature: id, lifeId: lifeOf(env), left: ids().filter((n) => n !== id) })
+
   async function handleAny(cmd: unknown): Promise<Result> {
     const s = split(cmd)
     if ('error' in s) return { ok: false, error: s.error }
     const { id, rest } = s
     if (typeof rest?.do === 'string' && rest.do.startsWith('model-')) return o.models ? handleModels(o.models.dir, rest) : { ok: false, error: 'models are not kept on this host' }
     if (typeof rest?.do === 'string' && rest.do.startsWith('account-')) return !o.accounts ? { ok: false, error: 'accounts are not kept on this host' } : ids().includes(id) ? handleCentral(o.accounts, living, rest, id) : { ok: false, status: 404, error: 'no such creature' }
+    if (typeof rest?.do === 'string' && rest.do.startsWith('genome-')) return handleGenomes(rest)
     if (rest?.do === 'evolution-rules') try { setRules(o.roots.keeperData, rest); return { ok: true } } catch (err) { return failed('evolution-rules', err) }
     if (typeof rest?.do === 'string' && rest.do.startsWith('connection-')) return !o.connections ? { ok: false, error: 'connections are not kept on this host' } : ids().includes(id) ? handleConnections(o.connections, living, rest, id, o.clock) : { ok: false, status: 404, error: 'no such creature' }
     if (rest?.do === 'creature-new') {
       if (o.accounts) sweep(o.accounts)
-      const { runtime, ...n } = rest
+      const { runtime, from, ...n } = rest
+      let seed: Seed | undefined
+      if (from !== undefined) try { seed = await seedFrom(from) } catch (err) { return failed('a birth', err) }
+      const born = (env: HelperEnv): HelperEnv => (seed ? { ...env, seed } : env)
       if (runtime !== undefined && runtime !== 'bare' && runtime !== 'container') return { ok: false, error: 'runtime must be bare or container' }
       if (runtime === 'container' && (cmd as Record<string, unknown>).creature === undefined) {
         // before a place is made for it
@@ -368,17 +457,17 @@ export function makeSteward(o: StewardOptions) {
           created = addCreature(o.roots.keeperData, o.clock()).id
           o.host.prepare(created)
         } catch (err) { return failed('a birth', err) }
-        const r = await run(created, n, envFor(created)!)
+        const r = await run(created, n, born(envFor(created)!))
         // refused before anything began: it was never born
         if (!r.ok) removeCreature(o.roots.keeperData, created)
         return r.ok ? { ...r, creatureId: created } : r
       }
-      if (id === 1) return runtime === 'container' ? { ok: false, error: 'creature 1 lives bare' } : run(1, n, await asked(n.model, n.limit, o.one))
+      if (id === 1) return runtime === 'container' ? { ok: false, error: 'creature 1 lives bare' } : run(1, n, born(await asked(n.model, n.limit, envFor(1)!)))
       // a new life where a container creature lived before
       if (runtime === 'bare') return { ok: false, error: `creature ${id} lives in a container` }
       const env = envFor(id)
       if (!env) return { ok: false, error: 'no such creature' }
-      const r = await run(id, n, await asked(n.model, n.limit, env))
+      const r = await run(id, n, born(await asked(n.model, n.limit, env)))
       return r.ok ? { ...r, creatureId: id } : r
     }
     let env = envFor(id)
@@ -394,6 +483,11 @@ export function makeSteward(o: StewardOptions) {
     } catch (err) { return failed('wake-now', err) }
     const what = typeof rest?.do === 'string' ? rest.do : ''
     if (o.accounts && what.startsWith('accounts-')) return handleOwn(o.accounts, rest, id, env)
+    if (what === 'memory-forget') {
+      const { marks, ...r } = await run(id, rest, env)
+      if (!r.ok || !marks?.length) return r
+      try { return { ...r, ...await forgetKin([owedBy(id, env, marks)]) } } catch (err) { console.error('a deleted memory could not be looked for in the others:', (err as Error).message); return { ...r, note: 'it is deleted here, but creatures that were born with it could not be asked' } }
+    }
     return what.startsWith('claude-') ? handleClaude(rest, env) : run(id, rest, env)
   }
 
@@ -462,6 +556,7 @@ export function makeSteward(o: StewardOptions) {
     /** The nightly version of every creature; with `age`, only of those whose newest one is older. What is left of deleting
      *  a memory is done first. Without a brain there is nothing to save: worth a word only if somebody lives there. */
     async backupAll(age = 0): Promise<void> {
+      if (readOwed(o.roots.keeperData).length) await forgetKin().catch((err) => console.error('a deleted memory could not be looked for in the others:', (err as Error).message))
       await Promise.all(ids().map(async (id) => {
         const h = envFor(id)!
         if (!existsSync(join(h.dataDir, 'brain.db'))) {
@@ -471,7 +566,10 @@ export function makeSteward(o: StewardOptions) {
         let list: Index | null = null
         try { list = readIndex(h.backupDir) } catch { /* it is saved all the same */ }
         if (list?.forgotten.length) {
+          const marks = list.forgotten.filter((f) => f.left.includes(BRAIN)).flatMap((f) => f.marks ?? [])
           const r = await run(id, { do: 'memory-forget' }, h)
+          // one that was cut short: only now is it gone from its brain
+          if (r.ok && marks.length) await forgetKin([owedBy(id, h, marks)]).catch((err) => console.error('a deleted memory could not be looked for in the others:', (err as Error).message))
           if (!r.ok) console.error(`a deleted memory of creature ${id} is not gone everywhere yet:`, r.error)
         }
         if (age > 0 && Object.values(list?.versions ?? {}).some((v) => v.why === 'night' && h.clock() - v.at <= age)) return

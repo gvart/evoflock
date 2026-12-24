@@ -26,6 +26,8 @@ const memories = (db: BrainDb, hidden: Memory[]): Row[] => (db.prepare('SELECT i
   .filter((n) => !hidden.some((m) => m.id === n.id && m.made === n.made))
 const nameIn = (db: BrainDb) => (db.prepare("SELECT value FROM state WHERE key = 'name'").get()?.value as string | undefined) ?? null
 const selfIn = (db: BrainDb) => (db.prepare('SELECT substr(text, 1, 4000) AS text FROM identity ORDER BY version DESC LIMIT 1').get()?.text as string | undefined) ?? null
+/** Its nature and how it speaks; null for one that has none written down. */
+const stateIn = (db: BrainDb, key: 'nature' | 'voice'): unknown => { try { return JSON.parse(db.prepare('SELECT value FROM state WHERE key = ?').get(key)?.value as string) ?? null } catch { return null } }
 const goalsIn = (db: BrainDb) => db.prepare('SELECT id, created_at AS made, substr(text, 1, ?) AS text, status FROM goals ORDER BY id').all(MAX_TEXT) as (Item & { status: string })[]
 
 function inside(db: BrainDb, hidden: Memory[]) {
@@ -71,11 +73,11 @@ export function versionsView(dir: string, brainPath: string, path: string, q: UR
     const [from, to] = [q.get('from'), q.get('to') ?? NOW]
     const [a, b] = [file(from), file(to)]
     if (!a || !b) return none
-    const read = (p: string) => reading(p, (db) => ({ rows: memories(db, hidden), self: selfIn(db), goals: goalsIn(db) }))
+    const read = (p: string) => reading(p, (db) => ({ rows: memories(db, hidden), self: selfIn(db), goals: goalsIn(db), nature: stateIn(db, 'nature'), voice: stateIn(db, 'voice') }))
     const x = read(a), y = x && read(b)
     if (!x || !y) return unread
     const before = new Map(x.goals.map((g) => [key(g), g])), after = new Set(y.goals.map(key))
-    return { status: 200, body: { brain: 'ok', from, to, kinds: differences(x.rows, y.rows), ...(x.self !== y.self ? { self: { before: x.self, after: y.self } } : {}),
+    return { status: 200, body: { brain: 'ok', from, to, kinds: differences(x.rows, y.rows), nature: { before: x.nature, after: y.nature }, voice: { before: x.voice, after: y.voice }, ...(x.self !== y.self ? { self: { before: x.self, after: y.self } } : {}),
       goals: { came: y.goals.filter((g) => !before.has(key(g))).slice(-MAX_LIST), went: x.goals.filter((g) => !after.has(key(g))).slice(-MAX_LIST), changed: y.goals.filter((g) => { const w = before.get(key(g)); return w && w.status !== g.status }).map((g) => ({ ...g, before: before.get(key(g))!.status })).slice(-MAX_LIST) } } }
   }
   const id = path.slice('/api/versions/'.length), p = file(id)

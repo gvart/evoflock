@@ -82,6 +82,18 @@ const forget = (file, list) => {
   db.close();
   return true;
 };
+// all that its genes are read from; what an older brain does not have is left out
+const genes = (db) => {
+  const all = (t, sql) => (has(db, t) ? db.prepare(sql).all() : []);
+  const state = Object.fromEntries(all('state', "SELECT key, value FROM state WHERE key IN ('name', 'nature', 'natureBorn', 'voice')").map((r) => [r.key, r.value]));
+  const reason = has(db, 'goals') && db.prepare('PRAGMA table_info(goals)').all().some((c) => c.name === 'reason') ? 'substr(reason, 1, 20000)' : "''";
+  return JSON.stringify({
+    name: state.name, nature: state.nature, born: state.natureBorn, voice: state.voice,
+    self: all('identity', 'SELECT substr(text, 1, 20000) AS text FROM identity ORDER BY version DESC LIMIT 1')[0]?.text,
+    nodes: all('nodes', 'SELECT id, created_at AS made, kind, substr(text, 1, 20000) AS text, strength, valence FROM nodes WHERE archived = 0 ORDER BY strength DESC, id LIMIT 5000'),
+    goals: all('goals', "SELECT id, created_at AS made, substr(text, 1, 20000) AS text, " + reason + " AS reason FROM goals WHERE status = 'active' ORDER BY id LIMIT 1000"),
+  });
+};
 if (op === 'name') {
   const row = new DatabaseSync(brain, { readOnly: true, timeout: 1000 }).prepare("SELECT value FROM state WHERE key = 'name'").get();
   process.stdout.write(String(row?.value ?? ''));
@@ -103,7 +115,27 @@ if (op === 'name') {
   const { id, made } = JSON.parse(asked), db = new DatabaseSync(brain, { readOnly: true, timeout: 1000 });
   const ids = (sql) => (has(db, 'derived_from') ? db.prepare(sql).all(id).map((r) => r.id) : []);
   const here = db.prepare('SELECT 1 FROM nodes WHERE id = ? AND created_at = ?').get(id, made) !== undefined;
-  process.stdout.write(JSON.stringify({ here, grew: here ? ids('SELECT node_id AS id FROM derived_from WHERE from_node = ? ORDER BY id LIMIT 20') : [], from: here ? ids('SELECT from_node AS id FROM derived_from WHERE node_id = ? ORDER BY id LIMIT 20') : [] }));
+  // every wording it had: by them it is found where it went along
+  const said = here ? [db.prepare('SELECT text FROM nodes WHERE id = ?').get(id).text, ...(has(db, 'revisions') ? db.prepare('SELECT before, after FROM revisions WHERE node_id = ? ORDER BY id DESC LIMIT 500').all(id).flatMap((r) => [r.before, r.after]) : [])] : [];
+  process.stdout.write(JSON.stringify({ here, texts: [...new Set(said)], grew: here ? ids('SELECT node_id AS id FROM derived_from WHERE from_node = ? ORDER BY id LIMIT 20') : [], from: here ? ids('SELECT from_node AS id FROM derived_from WHERE node_id = ? ORDER BY id LIMIT 20') : [] }));
+} else if (op === 'genes') {
+  const db = new DatabaseSync(fs.existsSync(brain + '-wal') ? brain : pathToFileURL(brain).href + '?immutable=1', { readOnly: true, timeout: 1000 });
+  process.stdout.write(genes(db));
+  db.close();
+} else if (op === 'genes-of') {
+  for (const f of [copy, copy + '-journal']) fs.rmSync(f, { force: true });
+  process.stdin.pipe(fs.createWriteStream(copy)).on('finish', () => {
+    const db = new DatabaseSync(pathToFileURL(copy).href + '?immutable=1', { readOnly: true });
+    const said = genes(db);
+    db.close();
+    fs.unlinkSync(copy);
+    process.stdout.write(said);
+  });
+} else if (op === 'board-names') {
+  const db = new DatabaseSync(fs.existsSync(brain + '-wal') ? brain : pathToFileURL(brain).href + '?immutable=1', { readOnly: true, timeout: 1000 });
+  const names = ['names', 'masks', 'posts'].flatMap((t) => (has(db, t) ? db.prepare('SELECT DISTINCT name FROM ' + t + ' WHERE name IS NOT NULL').all().map((r) => r.name) : []));
+  process.stdout.write(JSON.stringify([...new Set(names)]));
+  db.close();
 } else if (op === 'forget') {
   for (const f of [copy, copy + '-journal']) fs.rmSync(f, { force: true });
   process.stdin.pipe(fs.createWriteStream(copy)).on('finish', () => {
@@ -145,12 +177,15 @@ export function brainState(brain: string): 'file' | 'missing' {
   return 'file'
 }
 
+/** What an op may answer with, in bytes, when it is more than a word. */
+const SAYS: Record<string, number> = { has: 4 * 1024 * 1024, genes: 32 * 1024 * 1024, 'genes-of': 32 * 1024 * 1024, 'board-names': 4 * 1024 * 1024 }
+
 /** Runs one op as the creature. What it writes is returned, or saved in the file `to`; `from` is an open file it reads. */
-async function ask(owner: Owner, brain: string, op: 'name' | 'copy' | 'check' | 'close' | 'has' | 'forget' | 'forget-old', ms: number, o: { from?: number; to?: string; list?: Memory | Memory[] } = {}): Promise<string> {
-  if (op !== 'check' && op !== 'forget' && brainState(brain) === 'missing') throw new Invalid('brain.db does not exist')
+async function ask(owner: Owner, brain: string, op: 'name' | 'copy' | 'check' | 'close' | 'has' | 'forget' | 'forget-old' | 'genes' | 'genes-of' | 'board-names', ms: number, o: { from?: number; to?: string; list?: Memory | Memory[] } = {}): Promise<string> {
+  if (op !== 'check' && op !== 'forget' && op !== 'genes-of' && brainState(brain) === 'missing') throw new Invalid('brain.db does not exist')
   // what it takes on the disk: the size of a file can be any number
   const size = o.from === undefined ? [brain, `${brain}-wal`].reduce((n, f) => n + (lstatSync(f, { throwIfNoEntry: false })?.blocks ?? 0) * 512, 0) : fstatSync(o.from).size
-  const end = op === 'name' || op === 'close' || op === 'has' ? null : endSignal(brain)
+  const end = op === 'name' || op === 'close' || op === 'has' || op === 'board-names' ? null : endSignal(brain)
   end?.throwIfAborted()
   const late = AbortSignal.timeout(op === 'name' ? ms : timeFor(size, ms, op === 'close' ? CLOSE_MS : undefined))
   const signal = end ? AbortSignal.any([late, end]) : late
@@ -159,8 +194,9 @@ async function ask(owner: Owner, brain: string, op: 'name' | 'copy' | 'check' | 
     uid: owner.uid, gid: owner.gid, cwd: '/', env: { PATH: '/usr/local/bin:/usr/bin:/bin' }, stdio: [o.from ?? 'ignore', 'pipe', 'pipe'], signal, killSignal: 'SIGKILL',
   })
   // a whole copy is never much larger than the brain; one whose pages lead in circles would fill the disk
-  const out = p.stdout!, max = o.to === undefined ? 1024 : size * 2 + 16 * 1024 * 1024
-  let said = '', trouble = '', large = false
+  const out = p.stdout!, max = o.to === undefined ? SAYS[op] ?? 1024 : size * 2 + 16 * 1024 * 1024
+  const said: Buffer[] = []
+  let trouble = '', large = false
   const watch = setInterval(() => { if (op === 'copy' && (lstatSync(`${brain}-copy`, { throwIfNoEntry: false })?.size ?? 0) > max) { large = true; p.kill('SIGKILL') } }, 200)
   p.stderr!.on('data', (b: Buffer) => { trouble = (trouble + b.toString()).slice(-4000) })
   const over = new Promise<void>((resolve, reject) => {
@@ -173,12 +209,12 @@ async function ask(owner: Owner, brain: string, op: 'name' | 'copy' | 'check' | 
   }
   try {
     await Promise.all([over, o.to === undefined
-      ? pipeline(out, limited, async (src: AsyncIterable<Buffer>) => { for await (const b of src) said += b.toString() }, { signal })
+      ? pipeline(out, limited, async (src: AsyncIterable<Buffer>) => { for await (const b of src) said.push(b) }, { signal })
       : pipeline(out, limited, createWriteStream(o.to, { flush: true }), { signal })])
-    return said
+    return Buffer.concat(said).toString()
   } catch (err) {
     p.kill('SIGKILL')
-    if (op !== 'name' && op !== 'has') for (const f of ['-copy', '-copy-journal']) try { rmSync(brain + f, { force: true }) } catch { /* not a file: not ours */ }
+    if (op !== 'name' && op !== 'has' && op !== 'genes' && op !== 'board-names') for (const f of ['-copy', '-copy-journal']) try { rmSync(brain + f, { force: true }) } catch { /* not a file: not ours */ }
     if (o.to !== undefined) rmSync(o.to, { force: true })
     end?.throwIfAborted()
     if (large) throw new Invalid(TOO_LARGE)
@@ -202,8 +238,13 @@ export const cleanName = (v: unknown): string | null => {
 export const copyBrain = async (owner: Owner, brain: string, to: string, ms = 45_000): Promise<void> => { await ask(owner, brain, 'copy', ms, { to }) }
 /** Throws unless the open file `from`, a copy of a brain, is whole. It is checked beside `brain`, which is not touched. */
 export const checkCopy = async (owner: Owner, brain: string, from: number, ms = 45_000): Promise<void> => { await ask(owner, brain, 'check', ms, { from }) }
-/** Whether the brain has this memory, and which others came from it (`grew`) or it came from (`from`): they may say the same. */
-export const hasMemory = async (owner: Owner, brain: string, m: Memory, ms = 10_000): Promise<{ here: boolean; grew: number[]; from: number[] }> => JSON.parse(await ask(owner, brain, 'has', ms, { list: m }))
+/** What its genes are read from, as JSON (genes.ts makes sense of it): from its brain as it is now, or from the open file
+ *  `from`, a copy of a brain, which is laid beside `brain` for that. */
+export const readGenes = async (owner: Owner, brain: string, from?: number, ms = 20_000): Promise<string> => ask(owner, brain, from === undefined ? 'genes' : 'genes-of', ms, from === undefined ? {} : { from })
+/** Every name a creature has had on the boards of this host, read as whoever keeps them. */
+export const boardNames = async (owner: Owner, board: string, ms = 10_000): Promise<string[]> => JSON.parse(await ask(owner, board, 'board-names', ms))
+/** Whether the brain has this memory, in which words it had it (`texts`), and which others came from it (`grew`) or it came from (`from`): they may say the same. */
+export const hasMemory = async (owner: Owner, brain: string, m: Memory, ms = 10_000): Promise<{ here: boolean; texts: string[]; grew: number[]; from: number[] }> => JSON.parse(await ask(owner, brain, 'has', ms, { list: m }))
 /** Saves the open file `from`, a copy of a brain, without these memories at `to`, whole and checked. `to` is empty when it had
  *  none of them. It is done beside `brain`, which is not touched. */
 export const forgetIn = async (owner: Owner, brain: string, from: number, to: string, list: Memory[], ms = 60_000): Promise<void> => { await ask(owner, brain, 'forget', ms, { from, to, list }) }

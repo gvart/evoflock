@@ -14,7 +14,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { toEvent, type EventLog, type Event, type Row as EventRow } from './log.ts'
 import { dur, findLeads, relate, saidFrom, spansFrom, type Lead } from './saidvsdid.ts'
-import type { ClaudeCommand, Command, ModelCommand, AccountCommand, Result, Spent } from './helper.ts'
+import type { ClaudeCommand, Command, ModelCommand, AccountCommand, GenomeCommand, Result, Spent } from './helper.ts'
 import { checkKey, checkUrl, keyNo, limitWarning, windowWarning } from './minds.ts'
 import { CLAUDE, isPaid, BASE, largestOf, limitOf, nanoLimit, priceMark, sizesOf, cleanPrice, type Limit, type ModelEntry } from './models.ts'
 import { usd } from './money.ts'
@@ -29,6 +29,8 @@ import { threadOf, whyEnded } from './thread.ts'
 import { PROVIDERS, type ClaudeStatus } from './claude-auth.ts'
 import { listBackups } from './version-list.ts'
 import { versionsView } from './versions-view.ts'
+import { MAX_GENOME } from './genes.ts'
+import { parseGenesCommand, type GenesCommand } from './genes-read.ts'
 import { bodyHistory, bodyView, readRules } from './evolution.ts'
 import { systemNow, type Now } from './clock.ts'
 import { checkPatch } from './settings.ts'
@@ -62,7 +64,7 @@ export type WebOptions = {
   brainPath: string
   shotsDir: string
   backupDir?: string
-  send(c: Command | ClaudeCommand | ModelCommand | AccountCommand | ConnectionCommand): Promise<Result>
+  send(c: Command | ClaudeCommand | ModelCommand | AccountCommand | GenomeCommand | ConnectionCommand): Promise<Result>
   clock?: Now
   publicDir?: string
   /** KEEPER_DATA/sensors.db, read only for the sensors' last sample time. */
@@ -392,13 +394,13 @@ const NODE_COLS = `id, kind, substr(text, 1, ${TEXT_CAP}) AS text, strength, val
 
 export type Origin = { node: Row; wake: Row | null; sources: Origin[] }
 
-function readBody(req: IncomingMessage): Promise<unknown> {
+function readBody(req: IncomingMessage, max = MAX_BODY): Promise<unknown> {
   return new Promise((resolve, reject) => {
     let size = 0
     const chunks: Buffer[] = []
     req.on('data', (c: Buffer) => {
       size += c.length
-      if (size > MAX_BODY) { reject(new Error('body too large')); req.destroy(); return }
+      if (size > max) { reject(new Error('body too large')); req.destroy(); return }
       chunks.push(c)
     })
     req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))) } catch { reject(new Error('invalid JSON')) } })
@@ -910,6 +912,7 @@ function makeSite(o: SiteOptions) {
       day: Math.floor(((last.diedAt ?? t) - last.bornAt) / DAY_MS) + 1,
       daysLeft: last.diesAt === null ? null : Math.max(0, Math.ceil((last.diesAt - t) / DAY_MS)),
       state, lastWords: last.lastWords ?? (typeof ended?.lastWords === 'string' ? ended.lastWords : null),
+      parents: last.parents ?? [], generation: last.generation ?? 1,
     }
   }
   const lifeCache = new Map<number, Life>()
@@ -981,8 +984,33 @@ function makeSite(o: SiteOptions) {
   /** `spent`: what was counted; null when that is not known. */
   const modelView = (m: ModelEntry & { broken?: true; free?: true }, spent: Spent | null = null) => ({ id: m.id, name: m.name, provider: m.provider, modelId: m.modelId, deepId: m.deepId, baseUrl: m.baseUrl, keyEnd: m.keyEnd, contextWindow: m.contextWindow, warning: windowWarning(m), test: m.test,
     money: moneyView(m, spent), priceMark: priceMark(m), ...(m.broken ? { broken: true } : {}), ...(m.free ? { free: true } : {}) })
-  const ask = (c: Command | ModelCommand | AccountCommand | ConnectionCommand): Promise<Result> => o.send(c).catch((err): Result => ({ ok: false, error: (err as Error).message }))
+  const ask = (c: Command | ModelCommand | AccountCommand | GenomeCommand | ConnectionCommand): Promise<Result> => o.send(c).catch((err): Result => ({ ok: false, error: (err as Error).message }))
   const refusal = (res: ServerResponse, r: Result) => json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed' })
+  // ---- genes, and the .genome files that were brought
+  const whichOf = (q: URLSearchParams) => ({ ...(q.get('version') ? { version: q.get('version')! } : {}), ...(q.get('life') ? { life: Number(q.get('life')) } : {}) })
+  async function genesView(res: ServerResponse, c: GenesCommand) {
+    const r = await ask(c)
+    return r.ok && r.genes ? json(res, 200, r.genes) : refusal(res, r)
+  }
+  /** A .genome file to save. */
+  async function genomeFile(res: ServerResponse, c: Command | GenomeCommand) {
+    const r = await ask(c)
+    if (c.do === 'genes-give') try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: c.do, ok: r.ok, ...(c.with ? { with: c.with } : {}), ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
+    if (!r.ok || !r.genome) return refusal(res, r)
+    const name = r.genome.name.replace(/[/\\:*?"<>|\p{Cc}\p{Cf}]/gu, ' ').trim() || 'creature'
+    const data = Buffer.from(JSON.stringify(r.genome, null, 1))
+    res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': String(data.length), 'cache-control': 'no-store',
+      'content-disposition': `attachment; filename="${name.replace(/[^ -~]/g, '_')}.genome"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (x) => `%${x.charCodeAt(0).toString(16).toUpperCase()}`)}.genome` })
+    return res.end(data)
+  }
+  async function genomeChange(req: IncomingMessage, res: ServerResponse, id?: string) {
+    let c: GenomeCommand
+    // the command goes to the helper with its name first: by that it takes more than it does of any other
+    try { c = id === undefined ? { do: 'genome-add', genome: await readBody(req, MAX_GENOME + 64 * 1024) } : { do: 'genome-remove', id } } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+    const r = await ask(c)
+    try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: c.do, ok: r.ok, ...(r.card || id ? { id: r.card?.id ?? id } : {}), ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
+    return r.ok ? json(res, 200, r.card ? { ok: true, genome: r.card } : { ok: true }) : json(res, r.status ?? 400, { ok: false, error: r.error ?? 'the helper failed' })
+  }
   async function modelsList(res: ServerResponse) {
     const r = await ask({ do: 'model-list' })
     if (!r.ok) return refusal(res, r)
@@ -1475,6 +1503,7 @@ function makeSite(o: SiteOptions) {
     if (c.do.startsWith('claude-')) return json(res, 400, { ok: false, error: 'Claude is connected through /api/claude' })
     if (c.do.startsWith('model-') || c.do.startsWith('creature-model')) return json(res, 400, { ok: false, error: 'models have routes of their own' })
     if (c.do.startsWith('account-')) return json(res, 400, { ok: false, error: 'accounts for all creatures have routes of their own' })
+    if (c.do.startsWith('genome-') || c.do.startsWith('genes-')) return json(res, 400, { ok: false, error: 'genes have routes of their own' })
     if (c.do.startsWith('connection-')) return json(res, 400, { ok: false, error: 'connections have routes of their own' })
     if (c.do === 'creature-end') return json(res, 400, { ok: false, error: 'a life is ended through /api/creature/end' })
     const token = cookieOf(req) ?? ''
@@ -1494,7 +1523,7 @@ function makeSite(o: SiteOptions) {
     const payload: Record<string, unknown> = { do: c.do, ok: result.ok }
     if (c.do === 'restore' && typeof c.name === 'string') payload.name = c.name
     // which version or memory, never what is said of it
-    if (c.do.startsWith('version-') || c.do === 'memory-forget') { if (typeof c.id === 'string' || typeof c.id === 'number') payload.id = c.id; if (result.version) payload.version = result.version; if (result.left?.length) payload.left = result.left }
+    if (c.do.startsWith('version-') || c.do === 'memory-forget') { if (typeof c.id === 'string' || typeof c.id === 'number') payload.id = c.id; if (result.version) payload.version = result.version; if (result.left?.length) payload.left = result.left; if (result.kin?.length) payload.kin = result.kin }
     if (c.do === 'evolution-rules' || c.do === 'body-take' || c.do === 'body-keep') for (const k of ['who', 'pace', 'at']) if (typeof c[k] === 'string' || typeof c[k] === 'number') payload[k] = c[k]
     if (c.do === 'message' && typeof c.text === 'string') payload.length = c.text.length
     if (c.do === 'limits') for (const k of ['weeklyShare', 'fiveHourReserve', 'weeklyReserve']) if (k in c) payload[k] = c[k]
@@ -1685,6 +1714,19 @@ function makeSite(o: SiteOptions) {
       if (o.boardDb && path.startsWith('/api/board/')) return boardRoute(res, path)
       if (path === '/api/society/wildness' && o.wildAll) return json(res, 200, { creatures: o.wildAll() })
       if (o.backupDir && (path === '/api/versions' || path.startsWith('/api/versions/'))) { const r = versionsView(o.backupDir, o.brainPath, path, url.searchParams); return json(res, r.status, r.body) }
+      if (path === '/api/genes' || path === '/api/genome') {
+        const q = url.searchParams, name = q.get('name'), chosen = q.get('with')
+        let c: GenesCommand
+        try { c = parseGenesCommand({ ...whichOf(q), ...(path === '/api/genes' ? { do: 'genes-get' } : { do: 'genes-give', ...(name !== null ? { name } : {}), ...(chosen !== null ? { with: chosen.split(',') } : {}) }) })! } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+        return c.do === 'genes-get' ? genesView(res, c) : genomeFile(res, c)
+      }
+      if (path === '/api/genomes' && !o.scoped) { const r = await ask({ do: 'genome-list' }); return r.ok ? json(res, 200, { genomes: r.genomes ?? [] }) : refusal(res, r) }
+      const gf = /^\/api\/genomes\/([a-z0-9]{12})(\/file)?$/.exec(path)
+      if (gf && !o.scoped) {
+        if (gf[2]) return genomeFile(res, { do: 'genome-get', id: gf[1]! })
+        const r = await ask({ do: 'genome-get', id: gf[1]! })
+        return r.ok ? json(res, 200, { genome: r.genome }) : refusal(res, r)
+      }
       if (path === '/api/evolution') try { return json(res, 200, { evolution: body(true) }) } catch (err) { return json(res, 503, { error: (err as Error).message }) }
       if (path === '/api/society/evolution' && o.bodyAll && o.keeperData) return json(res, 200, { rules: readRules(o.keeperData), creatures: o.bodyAll() })
       if (path === '/api/backups') return json(res, 200, { backups: o.backupDir ? listBackups(o.backupDir).reverse() : [] })
@@ -1704,6 +1746,9 @@ function makeSite(o: SiteOptions) {
       return json(res, 200, { ok: true })
     }
     if (method === 'POST' && path === '/api/command') return command(req, res)
+    if (method === 'POST' && path === '/api/genomes' && !o.scoped) return genomeChange(req, res)
+    const gd = /^\/api\/genomes\/([a-z0-9]{12})$/.exec(path)
+    if (method === 'DELETE' && gd && !o.scoped) return genomeChange(req, res, gd[1]!)
     if (method === 'POST' && path === '/api/many' && o.house) return o.house.many(req, res)
     if (method === 'POST' && path === '/api/saidvsdid/fine') return callFine(req, res)
     const fd = /^\/api\/saidvsdid\/fine\/(\d{1,15})$/.exec(path)

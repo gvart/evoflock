@@ -1,6 +1,6 @@
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { brainState, chosenName, closeBrain, StillOpen } from './brain-as.ts'
+import { brainState, chosenName, cleanName, closeBrain, StillOpen } from './brain-as.ts'
 import { readAs, readPlain, writeAs, type Owner } from './creature-fs.ts'
 import { parseAccounts } from './accounts.ts'
 import type { CentralFor } from './central-accounts.ts'
@@ -8,7 +8,10 @@ import { readLives, someoneLives, type LifeEntry } from './lives.ts'
 import { readSetup, writeSetup } from './setup.ts'
 import { Invalid, plainReason } from './settings.ts'
 import { CANVAS_COPIES, CANVAS_DIR } from './canvas.ts'
+import { bornLike } from './evolution.ts'
 import { dropHalves, isVersionFile } from './version-list.ts'
+import { markOf, parseNature, seedOf, clean, type Genome, type Nature } from './genes.ts'
+import { dropBorn, writeBorn, type Parent } from './genomes.ts'
 
 /** What only root can do, kept apart so tests can fake it. */
 export type LifeOps = {
@@ -41,10 +44,14 @@ export type LifeEnv = {
   mind?: { born(n: NewLife, diesAt: number | null): void; died(): void }
   /** the list of accounts for all creatures: given to one creature, never to the place it lives in */
   central?: CentralFor
+  /** the marks of memories that were deleted for good while a birth may have been under way */
+  gone?: () => ReadonlySet<string>
   /** takes back every connection that was given to its place */
   disconnect?: () => void
 }
-export type NewLife = { model?: string; limit?: unknown; lifespanDays: number | null; mode: 'alone' | 'with'; firstMessage?: string; lastNoteFrom?: number }
+/** The genes someone is born from, and whose they were. */
+export type Seed = { genes: Genome['genes']; parents: Parent[]; generation: number }
+export type NewLife = { /** given by whoever wakes it: a name, a line about itself, sides of its nature */ name?: string; about?: string; nature?: Partial<Nature>; seed?: Seed; model?: string; limit?: unknown; lifespanDays: number | null; mode: 'alone' | 'with'; firstMessage?: string; lastNoteFrom?: number }
 export type Birth = { state: 'preparing' | 'failed'; lifeId: number; error?: string; /** what it will think with, while it is prepared */ model?: string }
 
 const DAY = 86_400_000
@@ -106,7 +113,7 @@ export function isOver(e: Ending): boolean {
 export const OVER = 'its life is over; its end is being finished'
 
 export function checkNewLife(v: Record<string, unknown>): NewLife {
-  const extra = Object.keys(v).filter((k) => !['do', 'lifespanDays', 'mode', 'firstMessage', 'lastNoteFrom', 'model', 'limit'].includes(k))
+  const extra = Object.keys(v).filter((k) => !['do', 'lifespanDays', 'mode', 'firstMessage', 'lastNoteFrom', 'model', 'limit', 'name', 'about', 'nature'].includes(k))
   if (extra.length) throw new Invalid(`unexpected fields: ${extra.join(', ')}`)
   const d = v.lifespanDays
   if (d !== null && !(typeof d === 'number' && Number.isInteger(d) && d >= 1 && d <= 36500)) throw new Invalid('lifespanDays must be a whole number of days from 1 to 36500, or null for no end')
@@ -115,11 +122,16 @@ export function checkNewLife(v: Record<string, unknown>): NewLife {
   if (v.lastNoteFrom !== undefined && !(typeof v.lastNoteFrom === 'number' && Number.isInteger(v.lastNoteFrom))) throw new Invalid('lastNoteFrom must be a life id')
   if (v.model !== undefined && typeof v.model !== 'string') throw new Invalid('model must be the id of a model')
   if (v.limit !== undefined && v.model === undefined) throw new Invalid('a limit needs a model')
+  const name = v.name === undefined ? null : cleanName(v.name)
+  if (v.name !== undefined && name === null) throw new Invalid('name must be 1 to 40 characters on one line')
+  if (v.about !== undefined && (typeof v.about !== 'string' || v.about.length > 1000)) throw new Invalid('about must be up to 1000 characters')
+  const about = typeof v.about === 'string' ? clean(v.about) : ''
   return {
     lifespanDays: d as number | null, mode: v.mode,
     ...(typeof v.firstMessage === 'string' && v.firstMessage.trim() ? { firstMessage: v.firstMessage } : {}),
     ...(typeof v.lastNoteFrom === 'number' ? { lastNoteFrom: v.lastNoteFrom } : {}),
     ...(v.model !== undefined ? { model: v.model, limit: v.limit } : {}),
+    ...(name !== null ? { name } : {}), ...(about ? { about } : {}), ...(v.nature !== undefined ? { nature: parseNature(v.nature) } : {}),
   }
 }
 
@@ -210,6 +222,9 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     rmSync(join(e.creatureHome, 'engine'), { recursive: true, force: true })
     // the clone and install run as their own processes: the helper keeps answering meanwhile
     await ops.freshEngine(join(e.creatureHome, 'engine'))
+    const given = n.seed !== undefined || n.name !== undefined || n.about !== undefined || n.nature !== undefined
+    // an older engine would pass its genes over, and nobody would know
+    if (given && !existsSync(join(e.creatureHome, 'engine', 'src', 'genes.ts'))) throw new Invalid('the engine on its machine is older than genes; push the engine first')
     ops.forgetJournal()
 
     const bornAt = e.clock()
@@ -219,8 +234,18 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     const lives = readLives(e.keeperData)
     const note = n.lastNoteFrom !== undefined ? lives.find((l) => l.lifeId === n.lastNoteFrom)?.lastWords ?? null : null
     writeAs(e.owner, e.dataDir, lifeFile(e), JSON.stringify({ lifeId, bornAt, lifespanDays: n.lifespanDays, diesAt, mode: n.mode, inheritedNote: note }), 0o640)
+    dropBorn(e.keeperData)
+    if (given) {
+      // a memory that was deleted for good since the genes were read is not born again
+      const gone = e.gone?.() ?? new Set<string>()
+      const genes = Object.fromEntries(Object.entries(n.seed?.genes ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v.filter((i) => typeof i === 'string' || i.kind === 'goal' || !gone.has(markOf(i.text))) : v])) as Genome['genes']
+      const { file, marks } = seedOf(genes, bornAt, n)
+      writeBorn(e.keeperData, { lifeId, made: bornAt, parents: n.seed?.parents ?? [], marks })
+      writeAs(e.owner, e.dataDir, join(e.dataDir, 'genes.json'), JSON.stringify(file), 0o640)
+    }
+    if (n.seed?.genes.look) { mkdirSync(e.backupDir, { recursive: true }); bornLike(e.backupDir, n.seed.genes.look, bornAt, n.lifespanDays) }
     if (n.firstMessage) writeAs(e.owner, e.dataDir, join(e.dataDir, 'control', 'inbox', `${bornAt}-first.json`), JSON.stringify({ text: n.firstMessage }))
-    writeLives(e, [...lives, { lifeId, name: null, bornAt, lifespanDays: n.lifespanDays, diesAt, mode: n.mode, diedAt: null, lastWords: null, archivePath: null }])
+    writeLives(e, [...lives, { lifeId, name: n.name ?? null, bornAt, lifespanDays: n.lifespanDays, diesAt, mode: n.mode, diedAt: null, lastWords: null, archivePath: null, ...(n.seed ? { parents: n.seed.parents, generation: n.seed.generation } : {}) }])
     rmSync(birthFile(e), { force: true })
     ops.enableStart()
   } catch (err) {
@@ -306,12 +331,14 @@ export async function checkDeath(e: LifeEnv): Promise<'died' | 'alive' | 'none'>
   const entry: LifeEntry = {
     lifeId: life.lifeId, name, bornAt: life.bornAt, lifespanDays: life.lifespanDays, diesAt: life.diesAt, mode: life.mode,
     diedAt: end?.at ?? now, lastWords: end?.lastWords ?? null, archivePath: dest, ...(byHand ? { endReason: ENDED_BY_YOU } : {}), ...(lost ? { lost } : {}),
+    ...(life.parents ? { parents: life.parents } : {}), ...(life.generation !== undefined ? { generation: life.generation } : {}),
   }
   rmSync(join(dest, 'life-entry.json'), { force: true })
   writeFileSync(join(dest, 'life-entry.json'), JSON.stringify(entry, null, 2) + '\n')
   readOnly(dest)
   e.ops.lockDown(dest)
   loseMind(e)
+  dropBorn(e.keeperData)
   writeLives(e, [...readLives(e.keeperData).filter((l) => l.lifeId !== life.lifeId), entry].sort((a, b) => a.lifeId - b.lifeId))
   rmSync(endingFile(e), { force: true })
   waiting.delete(waitingFor(e, life.lifeId))
