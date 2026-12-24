@@ -79,3 +79,21 @@ test('nothing there yet; it fits every window', async ({ page }) => {
   await page.locator('.cvt').first().waitFor()
   await fits(page)
 })
+
+test('a press on "Run it live" right after another picture was chosen runs that one, however late the address follows', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window !== top) return
+    let again = false
+    addEventListener('hashchange', (e) => { if (again) return; e.stopImmediatePropagation(); setTimeout(() => { again = true; dispatchEvent(new HashChangeEvent('hashchange')); again = false }, 1000) })
+  })
+  await enter(page, s.house.base, '#/c/1/canvas')
+  await expect(page.getByRole('button', { name: 'Run it live' })).toBeVisible()
+  await page.locator('.cvt').last().click()
+  await page.getByRole('button', { name: 'Run it live' }).click()
+  const live = page.frameLocator('.lv iframe')
+  await expect(live.locator('h1')).toHaveText('A small garden')
+  await page.waitForTimeout(1300)
+  await expect(live.locator('h1')).toHaveText('A small garden')
+  await expect(page).toHaveURL(/canvas\/\d+$/)
+  await expect(page.locator('.cvt').last()).toHaveAttribute('aria-pressed', 'true')
+})
