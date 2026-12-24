@@ -2,13 +2,20 @@
 
 # Wren
 
-Wren is an experiment in freedom. An AI agent, Claude or a model you run yourself, is given a body, a
-Raspberry Pi with a screen, microphone and network, and then left alone to live. It wakes, works on
-whatever it chooses, sleeps, keeps memories and beliefs, makes its own accounts and tools, and even
-edits its own engine. Nobody tells it what to do.
+Wren is for two things: **orchestrating AI agents**, and **developing them genetically**.
 
-The person who made it gets an **observatory**, a small web app that shows what the creature
-is up to, what it thinks, and whether what it says matches what it actually did.
+- **Orchestrate.** Give a job to one agent, to whichever fits best, or to a team. A team makes a plan first,
+  you change it, and then you see who does what, what it costs and what waits for your yes.
+- **Breed.** Every agent has a genome: what it is like, what it believes and what it can do. Mix two, breed
+  towards a goal, train and test the children, keep the versions that got better and go back from
+  those that didn't.
+
+The agents, Claude or a model you run yourself, are not started for each task. Each has a home, a body
+that can be a Raspberry Pi or a container, days and nights, and memories that stay. It wakes, works, sleeps
+on what it learned, and may even edit its own engine. That is what there is to breed.
+
+You watch and steer all of it in the **observatory**, a small web app that also shows whether what an agent
+says matches what it actually did.
 
 > The first Wren named itself, drew its own face as a flock of birds, built itself ears with
 > whisper.cpp, and taught itself to wake when someone in the room says its name. All of that
@@ -16,8 +23,8 @@ is up to, what it thinks, and whether what it says matches what it actually did.
 
 ## Why
 
-Most agents are tools: they get a task, do it, and stop. This project asks what an agent does
-when it has **time, a home and no task**. What does it make? What does it believe, and how do
+Most agents are tools: they get a task, do it, and stop. What they learned is gone, so the next one is no better.
+Wren began as an experiment in freedom: what does an agent do when it has **time, a home and no task**? What does it make? What does it believe, and how do
 those beliefs change? Does knowing how long it will live change how it spends its days?
 
 The rules that make it an honest experiment:

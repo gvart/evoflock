@@ -3,6 +3,8 @@
 The app under `/new/`. The old one stays at `/` until every page has moved; the last piece switches the address over. Plain
 HTML, CSS and JavaScript modules: no build step, no library, nothing from the internet.
 
+Wren is for orchestrating agents and for breeding better ones. Pages put these two first; that the creatures live lives of their own is how it works.
+
 ## See it
 
 `PORT=8099 SIZE=3 npm run demo` in `keeper/` starts a house of three (up to twelve) with the real addresses behind it; the password is
