@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { chmodSync, chownSync, copyFileSync, existsSync, readFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { chmodSync, chownSync, copyFileSync, existsSync, readdirSync, readFileSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathsOf, readRegistry, updateEntry, type CreatureEntry, type CreaturePaths, type Roots } from './creatures.ts'
 import { engineGit, type LifeOps } from './lifecycle.ts'
@@ -7,6 +8,7 @@ import { boardEnv, ensureToken, placeEnv, PLACES_FILE } from './board-tokens.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { note } from './note.ts'
 import { PI_BIN } from './minds.ts'
+import { claudeWay, isOff, type Bound } from './bounds.ts'
 
 /** The container runtime's command line: podman on the host, docker in the Mac's integration test. Both take the same verbs. */
 export type Runner = {
@@ -20,11 +22,28 @@ export type Runner = {
 const HOME = '/home/creature'
 const DATA = '/var/lib/creature'
 const BUNDLE_AT = '/tmp/engine.bundle'
+const NOBODY = 65534
 /** No capabilities, no way to gain any, a bounded number of processes: every container a creature's code runs in. */
 export const BARE = ['--pids-limit', '512', '--cap-drop=ALL', '--security-opt', 'no-new-privileges']
 
+/** The network of containers in which no creature lives: what is fetched for one without the internet is fetched there. */
+export const OPEN_NET = { network: 'creature-0', subnet: '10.90.0.0/24', gateway: '10.90.0.1' }
+/** Where the engine is that a creature without commands runs. Not under its home: node looks for modules in every folder
+ *  above, and what lies in its home it can write. */
+export const FIXED = '/opt/engine'
+/** What is told to whoever cannot start programs, and closes the ways by which a file that it writes would be run. */
+export const FIXED_ENV = { PATH: '/usr/local/bin:/usr/bin:/bin', GIT_CONFIG_GLOBAL: '/dev/null', JITI_FS_CACHE: 'false', NODE_DISABLE_COMPILE_CACHE: '1' }
+/** What its program is told of what is switched off, and how it reaches Claude then. */
+export const boundEnv = (b: Bound, gateway: string, relayPort: number): Record<string, string> => ({
+  CREATURE_WITHOUT: b.off.join(','),
+  ...(isOff(b, 'internet') ? { ANTHROPIC_BASE_URL: claudeWay(gateway, relayPort), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' } : {}),
+  ...(isOff(b, 'commands') ? FIXED_ENV : {}),
+})
+
 /** How the creature's container is run: its own uid, two processors, 2 GB, its home and data, its secret file and its own network. */
-export function runArgs(p: CreaturePaths, e: CreatureEntry, o: { image: string; kind: Runner['kind']; memoryLimit: boolean }): string[] {
+export function runArgs(p: CreaturePaths, e: CreatureEntry, o: { image: string; kind: Runner['kind']; memoryLimit: boolean; bound?: Bound | null; /** the engine it cannot change */ fixed?: string; relayPort?: number }): string[] {
+  const b = o.bound ?? null, fixed = isOff(b, 'commands')
+  if (fixed && !o.fixed) throw new Error('there is no engine for a creature without commands')
   return [
     'run', '-d', '--name', p.name, '--hostname', p.name, '--init', '--restart=no', '--user', `${e.uid}:${e.uid}`,
     '--cpus', '2', ...(o.memoryLimit ? ['--memory', '2g'] : []), ...BARE, '--network', p.network,
@@ -32,7 +51,12 @@ export function runArgs(p: CreaturePaths, e: CreatureEntry, o: { image: string; 
     ...(o.kind === 'podman' ? ['--security-opt', 'mask=/sys/class/drm'] : []),
     '-v', `${p.home}:${HOME}`, '-v', `${p.data}:${DATA}`, '--env-file', p.envFile,
     '-e', `HOME=${HOME}`, '-e', `CREATURE_DATA=${DATA}`,
-    o.image, 'node', `${HOME}/engine/src/main.ts`,
+    ...(b ? Object.entries(boundEnv(b, p.gateway, o.relayPort ?? 8091)).flatMap(([k, v]) => ['-e', `${k}=${v}`]) : []),
+    // the runtime's own name service would ask this computer's, outside of the creature's network
+    ...(isOff(b, 'internet') ? ['--dns', '127.0.0.1'] : []),
+    // its own engine is kept as it was: what it wrote there could run when that is updated. And no git, which runs what a folder says
+    ...(fixed ? ['-v', `${o.fixed}:${FIXED}:ro`, '-v', `${p.engine}:${HOME}/engine:ro`, '-v', '/dev/null:/usr/bin/git:ro'] : []),
+    o.image, 'node', `${fixed ? FIXED : `${HOME}/engine`}/src/main.ts`,
   ]
 }
 
@@ -51,6 +75,12 @@ export type ContainerHostOptions = {
   config: Record<string, unknown>
   /** the board's port on each creature network's gateway; each creature is given it with its own token */
   boardPort?: number
+  /** the relay's port there */
+  relayPort?: number
+  /** what is switched off for a creature; throws when that cannot be read, and then it is not started */
+  bound?(id: number): Bound | null
+  /** makes sure that whoever has no internet is behind the wall; throws when they are not */
+  wall?(): void
   /** locks an archived life to root and the keeper's group; chown by default */
   lockDown?(dir: string): void
   /** runs before each start the supervisor makes: the same guard as creature 1's */
@@ -78,7 +108,11 @@ export function containerHost(o: ContainerHostOptions) {
     if (s) return s.running
     try { return o.runner.run(['ps', '-a', '--filter', `name=^${name}$`, '--format', '{{.Names}}']).trim() !== '' } catch { return true }
   }
-  const ensureNetwork = (p: CreaturePaths) => {
+  const bound = (id: number): Bound | null => o.bound?.(id) ?? null
+  const fixedDir = (hash: string) => join(o.roots.creaturesDir, `engine-${hash}`)
+  /** Where something is fetched for it. */
+  const netFor = (id: number) => (isOff(bound(id), 'internet') ? OPEN_NET : pathsOf(o.roots, id))
+  const ensureNetwork = (p: Pick<CreaturePaths, 'network' | 'subnet' | 'gateway'>) => {
     try { o.runner.run(['network', 'inspect', p.network]) } catch {
       o.runner.run(['network', 'create', '--subnet', p.subnet, '--gateway', p.gateway, p.network])
     }
@@ -87,9 +121,12 @@ export function containerHost(o: ContainerHostOptions) {
   const create = (id: number) => {
     const e = entry(id)
     const p = pathsOf(o.roots, id)
+    const b = bound(id)
     ensureNetwork(p)
     quiet(['rm', '-f', p.name])
-    const cid = o.runner.run(runArgs(p, e, { image: o.image, kind: o.runner.kind, memoryLimit: o.memoryLimit })).trim()
+    if (isOff(b, 'internet')) { if (!o.wall) throw new Error('nothing here can keep it from the internet'); o.wall() }
+    if (b?.engine && !existsSync(join(fixedDir(b.engine), 'src', 'main.ts'))) throw new Error('the engine that it cannot change is not there')
+    const cid = o.runner.run(runArgs(p, e, { image: o.image, kind: o.runner.kind, memoryLimit: o.memoryLimit, bound: b, ...(b?.engine ? { fixed: fixedDir(b.engine) } : {}), ...(o.relayPort === undefined ? {} : { relayPort: o.relayPort }) })).trim()
     updateEntry(o.roots.keeperData, id, { enabled: true, containerId: cid || null })
   }
   const start = (id: number) => {
@@ -153,8 +190,8 @@ export function containerHost(o: ContainerHostOptions) {
       // cloned and installed as the creature, in a container of its own that is gone when done
       freshEngine: async (dir) => {
         if (dir !== p.engine) throw new Error('the engine lives in the creature home')
-        const { uid } = e()
-        ensureNetwork(p)
+        const { uid } = e(), net = netFor(id)
+        ensureNetwork(net)
         // the kept bundle is the keeper's alone: the creature clones from its own copy, gone when done
         const copy = join(p.home, '.engine.bundle')
         mkdirSync(p.home, { recursive: true })
@@ -162,7 +199,7 @@ export function containerHost(o: ContainerHostOptions) {
         try { chownSync(copy, uid, uid) } catch { /* only root can */ }
         try {
           await o.runner.runAsync([
-            'run', '--rm', '--user', `${uid}:${uid}`, ...BARE, '--network', p.network, '-e', `HOME=${HOME}`, '-v', `${p.home}:${HOME}`, '-v', `${copy}:${BUNDLE_AT}:ro`, o.image,
+            'run', '--rm', '--user', `${uid}:${uid}`, ...BARE, '--network', net.network, '-e', `HOME=${HOME}`, '-v', `${p.home}:${HOME}`, '-v', `${copy}:${BUNDLE_AT}:ro`, o.image,
             'sh', '-c', `${engineGit(BUNDLE_AT, `${HOME}/engine`).map((a) => `git ${a.join(' ')}`).join(' && ')} && cd ${HOME}/engine && npm ci --omit=dev --no-audit --no-fund`,
           ], { timeout: 900_000 })
         } finally {
@@ -191,11 +228,54 @@ export function containerHost(o: ContainerHostOptions) {
     }
   }
 
+  const bundleHash = () => createHash('sha256').update(readFileSync(o.bundle)).digest('hex').slice(0, 16)
+  let making: Promise<string> | null = null
+  /** The engine as it comes with the update that was brought last, which no creature can change; made once, and named by what
+   *  it was made from. */
+  async function makeFixed(): Promise<string> {
+    const hash = bundleHash(), dir = fixedDir(hash)
+    if (existsSync(join(dir, 'src', 'main.ts'))) return hash
+    const tmp = join(o.roots.creaturesDir, `.engine-${hash}`)
+    rmSync(tmp, { recursive: true, force: true })
+    mkdirSync(tmp, { recursive: true, mode: 0o700 })
+    try {
+      const copy = join(tmp, 'bundle'), out = join(tmp, 'out')
+      copyFileSync(o.bundle, copy)
+      mkdirSync(out)
+      // by an account that owns nothing else
+      for (const f of [tmp, copy, out]) try { chownSync(f, NOBODY, NOBODY) } catch { /* only root can */ }
+      const who = process.getuid?.() === 0 ? NOBODY : process.getuid!()
+      ensureNetwork(OPEN_NET)
+      await o.runner.runAsync(['run', '--rm', '--user', `${who}:${who}`, ...BARE, '--network', OPEN_NET.network, '-e', 'HOME=/tmp', '-e', 'NPM_CONFIG_PREFIX=/tmp/npm', '-w', '/tmp', '-v', `${copy}:${BUNDLE_AT}:ro`, '-v', `${out}:/out`, o.image,
+        'sh', '-c', `git clone -q -b main ${BUNDLE_AT} /out/engine && rm -rf /out/engine/.git && cd /out/engine && npm ci --omit=dev --no-audit --no-fund`], { timeout: 900_000 })
+      const made = join(out, 'engine')
+      if (process.getuid?.() === 0) execFileSync('chown', ['-hR', '0:0', made], { stdio: 'ignore', timeout: 300_000 })
+      execFileSync('chmod', ['-R', 'a+rX,go-w', made], { stdio: 'ignore', timeout: 300_000 })
+      if (!existsSync(join(made, 'src', 'main.ts'))) throw new Error('the engine is not whole')
+      rmSync(dir, { recursive: true, force: true })
+      renameSync(made, dir)
+      return hash
+    } finally { rmSync(tmp, { recursive: true, force: true }) }
+  }
+
   return {
     prepare,
+    /** The engine for whoever may not change it: made if it is not there yet, which takes a minute. */
+    fixed: (): Promise<string> => (making ??= makeFixed().finally(() => { making = null })),
+    /** which one that would be now; null without one to make it from */
+    fixedNow: (): string | null => { try { return bundleHash() } catch { return null } },
+    fixedDir,
+    /** takes away those that nobody runs any more */
+    dropFixed: (used: Set<string>): void => {
+      if (making) return
+      for (const f of existsSync(o.roots.creaturesDir) ? readdirSync(o.roots.creaturesDir) : []) {
+        const hash = /^engine-([0-9a-f]{16})$/.exec(f)?.[1]
+        if (hash && !used.has(hash)) rmSync(join(o.roots.creaturesDir, f), { recursive: true, force: true })
+      }
+    },
     ops,
-    /** its own network, made when missing: every container of its runs on it */
-    network: (id: number) => ensureNetwork(pathsOf(o.roots, id)),
+    /** the network for a container that does something for it and in which nothing of it runs, made when missing: its own, unless that has no internet */
+    network: (id: number): string => { const net = netFor(id); ensureNetwork(net); return net.network },
     service: (id: number, action: 'stop' | 'start') => (action === 'stop' ? stop(id) : start(id)),
     isEnabled: (id: number) => entry(id).enabled,
     /** Whether the image has the program for a model that is not Claude. Each start makes the container anew from it, so
@@ -213,7 +293,8 @@ export function containerHost(o: ContainerHostOptions) {
       for (const c of readRegistry(o.roots.keeperData)) {
         if (!c.enabled || held.has(c.id)) continue
         if (state(pathsOf(o.roots, c.id).name)?.running) continue
-        try { o.guard(c.id) } catch (err) { console.error(`guard of creature ${c.id} failed, starting anyway:`, err) }
+        // whoever cannot change its engine has nothing to be set back
+        try { if (!isOff(bound(c.id), 'commands')) o.guard(c.id) } catch (err) { console.error(`guard of creature ${c.id} failed, starting anyway:`, err) }
         try { start(c.id) } catch (err) { console.error(`could not start creature ${c.id}:`, err) }
       }
     },

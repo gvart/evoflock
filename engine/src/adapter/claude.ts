@@ -56,6 +56,7 @@ export function claudeAdapter(opts: {
   mcpConfig(wakeId: number): object;
   settings?(wakeId: number): object; // more settings for a wake, such as hooks
   env: NodeJS.ProcessEnv;
+  tools?: string[]; // options that say which of its own tools a wake has; all of them without
 }): ModelAdapter {
   return {
     async *run(req: WakeRequest, signal: AbortSignal): AsyncGenerator<ModelEvent> {
@@ -72,6 +73,7 @@ export function claudeAdapter(opts: {
         "--model", req.model, "--system-prompt", req.system,
         // a sleep has no tools at all
         ...(req.kind === "sleep" ? ["--tools", ""] : ["--mcp-config", JSON.stringify(opts.mcpConfig(req.wakeId))]),
+        ...(req.kind === "wake" ? (opts.tools ?? []) : []),
         ...(req.kind === "wake" && opts.settings ? ["--settings", JSON.stringify(opts.settings(req.wakeId))] : []),
       ];
       const child = spawn(opts.bin, args, { cwd: req.cwd, env, stdio: ["pipe", "pipe", "pipe"] });

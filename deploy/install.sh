@@ -90,7 +90,8 @@ write_sudoers() { # name content
   visudo -cqf "$tmp" || { rm -f "$tmp"; echo "bad sudoers for $1" >&2; exit 1; }
   install -m 0440 -o root -g root "$tmp" "/etc/sudoers.d/$1"; rm -f "$tmp"
 }
-write_sudoers 010-creature 'creature ALL=(ALL) NOPASSWD: ALL'
+# laid aside while something is switched off for it on the Safety page: the helper puts it back
+[[ -e /etc/creatures/creature-sudoers ]] || write_sudoers 010-creature 'creature ALL=(ALL) NOPASSWD: ALL'
 if [[ $desktop == yes ]]; then
 # Exactly one command: grim, as the creature, into the drop folder, keeping only the two
 # variables grim needs to find the creature's Wayland session.
@@ -132,7 +133,8 @@ else
   as_creature git -C /home/creature/engine remote remove origin
   rm -f /tmp/engine.bundle
 fi
-(cd /home/creature/engine && as_creature npm ci --omit=dev --no-audit --no-fund)
+# behind the firewall it cannot fetch anything; what it has was installed before
+[[ -e /etc/creatures/creature-sudoers && -d /home/creature/engine/node_modules ]] || (cd /home/creature/engine && as_creature npm ci --omit=dev --no-audit --no-fund)
 
 say "keeper code"
 install -d -m 0750 -o root -g keeper /opt/keeper
@@ -204,7 +206,7 @@ bash "$stage/deploy/upgrade-host.sh" "$stage"
 say "services"
 # the relay cannot read /opt/keeper: it gets a copy of the few files it runs
 install -d -m 0750 -o root -g keeper-relay /opt/keeper-relay
-install -m 0640 -o root -g keeper-relay "$stage/keeper/src/"{main-relay,relay,formats,format-common,format-responses,format-gemini,format-messages,models,money,spend,till,seal,connection-asks,connection-call,connection-kinds,connection-store,connection-uses}.ts "$stage/keeper/package.json" /opt/keeper-relay/
+install -m 0640 -o root -g keeper-relay "$stage/keeper/src/"{main-relay,relay,formats,format-common,format-responses,format-gemini,format-messages,models,money,spend,till,seal,connection-asks,connection-call,connection-kinds,connection-store,connection-uses,bounds,claude-way}.ts "$stage/keeper/package.json" /opt/keeper-relay/
 for u in creature keeper-recorder keeper-helper keeper-web keeper-sensors keeper-board keeper-relay keeper-agent; do
   install -m 0644 "$stage/deploy/systemd/$u.service" "/etc/systemd/system/$u.service"
 done

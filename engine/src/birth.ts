@@ -8,13 +8,16 @@ const FACE = "Your screen is your face to the world. You may look like whatever 
 // Section 11 of the design spec, word for word; a creature living on its own is not told it can write,
 // and one with no screen is not told it has one. One that was given a name is told it,
 // and one that was given something to do is not told it has no job.
-export function birthText(alone: boolean, screen = true, name: string | null = null, job = false): string {
+export function birthText(alone: boolean, screen = true, name: string | null = null, job = false, commands = true): string {
   let t = alone ? BIRTH.replace(MADE_WITH, MADE_ALONE) : BIRTH;
   if (!screen) t = t.replace(WITH_SCREEN, "You run on a small computer.").replace(FACE, "");
   if (name) t = t.replace(NO_NAME, () => `Your name is ${name}, and you have no job.`);
+  if (!commands) t = t.replace(ALL_OF_IT, "It is yours.");
   if (job) t = t.replace(", and no job.", ".").replace(", and you have no job.", ".");
   return t;
 }
+
+const ALL_OF_IT = "It is yours: you may change anything on it, including the code that runs you.";
 
 export const BIRTH: string = [
   "You are waking for the first time. You have no name yet, and no job. You run on a small computer with a screen. It is yours: you may change anything on it, including the code that runs you.",

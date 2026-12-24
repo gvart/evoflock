@@ -13,6 +13,7 @@ import { EventLog } from '../../src/log.ts'
 import { saveDesk } from '../../src/models.ts'
 import { writeSetup } from '../../src/setup.ts'
 import { makeSteward, type StewardOptions } from '../../src/steward.ts'
+import type { Binder, BoundsView } from '../../src/bounds-set.ts'
 import { hashPassword, startWeb, type Web } from '../../src/web.ts'
 import { containerWorld } from './container.ts'
 import { lifeWorld } from './life.ts'
@@ -75,6 +76,21 @@ const PLAN = [['07:00', '09:00', 'rest'], ['09:00', '17:00', 'work'], ['17:00', 
 
 export type Demo = { base: string; web: Web; dataOf(id: number): string; brain<T>(id: number, fn: (db: DatabaseSync) => T): T; close(): Promise<void> }
 
+/** What is switched off, as the pages see it: nothing is really kept from anyone here. */
+function switches(): Binder {
+  const off = new Map<number, Set<string>>()
+  const view = (id: number): BoundsView => ({ internet: !off.get(id)?.has('internet'), commands: !off.get(id)?.has('commands'), bare: id === 1, unable: id === 3 && !off.get(3)?.has('commands') ? { commands: 'engine' } : {}, doubts: id === 1 ? ['before'] : [] })
+  return {
+    view, born: async (id) => { off.delete(id) }, open: () => {}, hold: () => {}, keep: async () => {},
+    set: async (id, _env, c) => {
+      const s = new Set(off.get(id))
+      for (const k of ['internet', 'commands']) if (typeof c[k] === 'boolean') { if (c[k]) s.delete(k); else s.add(k) }
+      off.set(id, s)
+      return view(id)
+    },
+  }
+}
+
 /** `size`: how many live there, up to twelve; 0 is a house that was only just installed. `models`: what its models need more. */
 export async function demo(o: { port?: number; size?: number; publicDir?: string; models?: (dir: string) => Partial<NonNullable<StewardOptions['models']>> } = {}): Promise<Demo> {
   const c = containerWorld(), { e } = lifeWorld(), { keeperData } = c.roots, clock = Date.now
@@ -82,7 +98,7 @@ export async function demo(o: { port?: number; size?: number; publicDir?: string
   mkdirSync(join(c.root, 'models'), { recursive: true }); saveDesk(join(c.root, 'models'), { timeZone: 'UTC', ask: 'demo' })
   const life = { ...e, clock }
   const one: helper.HelperEnv = { dataDir: e.dataDir, backupDir: e.backupDir, creatureHome: e.creatureHome, service: () => {}, isEnabled: () => true, clock, owner: e.owner, life: { keeperData, livesDir: life.livesDir, ops: life.ops } }
-  const steward = makeSteward({ roots: c.roots, host: c.host, one, clock, owner: () => e.owner, models: { dir: join(c.root, 'models'), relayPort: 8091, lists: async () => [], ...o.models?.(join(c.root, 'models')) }, accounts: join(c.root, 'accounts'), connections: join(c.root, 'connections') })
+  const steward = makeSteward({ binder: switches(), roots: c.roots, host: c.host, one, clock, owner: () => e.owner, models: { dir: join(c.root, 'models'), relayPort: 8091, lists: async () => [], ...o.models?.(join(c.root, 'models')) }, accounts: join(c.root, 'accounts'), connections: join(c.root, 'connections') })
   const dataOf = (id: number) => (id === 1 ? e.dataDir : pathsOf(c.roots, id).data)
   const now = clock(), lives = [...DEMO, ...MORE].slice(0, o.size ?? 3)
   for (const [i, s] of lives.entries()) {

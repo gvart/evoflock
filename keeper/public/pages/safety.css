@@ -2,3 +2,4 @@
 /* Safety and privacy */
 .sft { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 20px } .sft > div:first-child { flex: 1; min-width: min(220px, 100%) } .sft p { color: var(--t2) }
 .sfw { display: flex; align-items: center; gap: 10px } .sfw > span:last-child { min-width: 0 }
+.sfm { flex-wrap: wrap } .asr.sfm > .sfw:first-child { flex: 1; min-width: min(240px, 100%); align-items: flex-start } .sfb { display: flex; flex-wrap: wrap; gap: 8px 16px } .sfs { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--t2) }

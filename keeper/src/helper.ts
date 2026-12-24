@@ -18,6 +18,7 @@ import { parcel, type Parcel } from './parcel.ts'
 import { answer, parseBody, type BodyCommand } from './evolution.ts'
 import type { ConnectionAnswer } from './connections.ts'
 import type { AskAnswer } from './asks.ts'
+import type { BoundsView } from './bounds-set.ts'
 import type { Cost, Stretch } from './projects.ts'
 import type { RoleAnswer } from './roles.ts'
 import type { ExperimentAnswer } from './experiments.ts'
@@ -67,7 +68,9 @@ export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: stri
   /** The same for a copy the lab makes: what it spends is the lab's money too. */
   lab?: true
   /** Takes back every connection that was given to its place. */
-  disconnect?: () => void }
+  disconnect?: () => void
+  /** Gives a new one all it may use, or what the one it is a copy of has. */
+  unbound?: () => Promise<void> }
 /** The .genome files that were brought, answered by the steward. */
 export type GenomeCommand = { do: 'genome-list' } | { do: 'genome-add'; genome: unknown } | { do: 'genome-get'; id: string } | { do: 'genome-remove'; id: string }
 /** Of more than one creature, answered by the steward: a mix, the family tree, today's costs and the limit of the lab. */
@@ -96,6 +99,7 @@ export type Result = { ok: boolean; error?: string; status?: number; /** refused
     creatures: { creature: number; /** its accounts.json is no list */ unreadable?: true }[]; /** the ones they made themselves */ own: { creature: number; service: string; username: string; note?: string }[] }
   projects?: ProjectInfo[]; folders?: string[]; entries?: TreeEntry[]; data?: string; size?: number; missing?: boolean; tooBig?: boolean
   /** about the connections */ connect?: ConnectionAnswer
+  /** what a creature may use */ bounds?: BoundsView
   /** about the roles */ role?: RoleAnswer
   /** about the experiments */ experiment?: ExperimentAnswer
   /** what stretches of work cost */ workCosts?: Cost[]
@@ -324,7 +328,7 @@ function lifeEnv(env: HelperEnv, owner: Owner): LifeEnv {
   if (!env.life) throw new Invalid('the life cycle is not set up on this helper')
   const mind = mindHost(env, owner)
   return {
-    dataDir: env.dataDir, backupDir: env.backupDir, creatureHome: env.creatureHome, clock: env.clock, owner, ...env.life, ...(env.central ? { central: env.central } : {}), ...(env.disconnect ? { disconnect: env.disconnect } : {}), ...(env.gone ? { gone: env.gone } : {}),
+    dataDir: env.dataDir, backupDir: env.backupDir, creatureHome: env.creatureHome, clock: env.clock, owner, ...env.life, ...(env.central ? { central: env.central } : {}), ...(env.disconnect ? { disconnect: env.disconnect } : {}), ...(env.unbound ? { unbound: env.unbound } : {}), ...(env.gone ? { gone: env.gone } : {}),
     ...(mind ? { mind: { born: (n, diesAt) => tell(() => { forget(mind); give({ ...mind, lifeEnds: () => diesAt }, n.model, n.limit); if (env.lab) setLab(mind.dir, mind.creature, true) }), died: () => forget(mind), moved: () => deliverMind(env, owner) } } : {}),
   }
 }
@@ -507,7 +511,7 @@ export function startHelper(opts: { socketPath: string; env: HelperEnv; claudeWa
         if (opts.dispatch) {
           // stopping a container, or calling Claude, takes longer than a command usually may; the test of a model has 3 minutes;
           // a backup ends by itself, after a time that fits the size of the brain
-          socket.setTimeout(TAKES_LONG.has(what) ? 0 : what === 'model-test' ? 230_000 : opts.claudeWaitMs ?? 120_000, () => socket.destroy())
+          socket.setTimeout(TAKES_LONG.has(what) ? 0 : what === 'model-test' || what === 'bounds-set' ? 230_000 : opts.claudeWaitMs ?? 120_000, () => socket.destroy())
           return void opts.dispatch(cmd).then(reply, (err) => reply(failed('a command', err)))
         }
         if (typeof what === 'string' && what.startsWith('claude-')) {

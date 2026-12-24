@@ -20,6 +20,8 @@ import { birthText } from "./birth.ts";
 import { WAKE_INBOX_FILE } from "./nudge.ts";
 import { takeRestNow, type RestNow } from "./rest-now.ts";
 import { ENDED_FILE, LAST_WAKE_MS, lastWakeAt, lastWakeLine, lifeLines, quietFrom, readLife } from "./lifespan.ts";
+import { boundsLine, withBounds } from "./bounds.ts";
+import type { Bounds } from "./bounds.ts";
 import { CANVAS, buildPrompt, localZone, systemText, timeLine, withWork } from "./context.ts";
 import { lockLine, mindDue, mindIsBack, withLock } from "./lock.ts";
 import { NATURE, bornWith, readNature } from "./genes.ts";
@@ -119,6 +121,7 @@ export type LifeDeps = {
   /** what is left of the money for its model; null without such a model */
   purse?: Purse | null;
   /** the folder of its canvas; without it none is told of */
+  bounds?: Bounds; // what its person left it; all without
   canvasDir?: string;
 };
 
@@ -564,9 +567,11 @@ export class Life {
     const inProject = !!brain.state(PROJECTS_KEY);
     const hasJob = brain.state(JOBS_KEY) === "1";
     const dayText = this.place ? this.place.text : c.onCall ? `${ON_CALL}${inProject ? ON_CALL_PROJECT : ""}${hasJob ? ON_CALL_JOB : ""}` : kind ? (kindLine(kind, activeWindow(c.schedule, now, c.timeZone).endsAt, zone, work, inProject, hasJob) ?? undefined) : undefined;
-    const nature = systemText(readNature(brain.state(NATURE)));
+    const bounds = this.d.bounds ?? { internet: true, commands: true };
+    const nature = withBounds(systemText(readNature(brain.state(NATURE))), bounds);
     const system = withLock(work.length > 0 || inProject || hasJob || c.onCall || kind === "work" || this.place?.kind === "work" ? withWork(nature) : nature, c.lock ?? null);
     const lock = c.lock ? lockLine(c.lock, c.onCall) : undefined;
+    const without = boundsLine(bounds);
     let prompt: string;
     let unreadIds: number[] = [];
     let given: Running["notice"];
@@ -578,7 +583,7 @@ export class Life {
       const note = life?.inheritedNote ? `\n\nThe one who lived here before you left this note: ${life.inheritedNote}` : "";
       const name = brain.state("name") || null;
       const genes = bornWith(brain);
-      prompt = `${birthText(life?.mode === "alone", body.screens.length > 0, name, work.length > 0)}${genes ? `\n\n${genes}` : ""}${this.d.board && this.boardNews?.boards?.length ? `\n\n${boardBirth(this.boardNews)}` : ""}\n\n${mindText ? `${mindText}\n\n` : ""}${describeBody(body)}\n\n${canvas ? `${canvas}\n\n` : ""}${timeLine(now, endsAt, zone, energy)}${work.length ? `\n\n${taskLine(work)}` : ""}${dayText ? `\n\n${dayText}` : ""}${lock ? `\n\n${lock}` : ""}${lifeText}\n\n${name && c.lock ? "" : name ? "If you want another name, keep it with choose_name." : "When you have chosen a name, keep it with choose_name."}${said}${note}`;
+      prompt = `${birthText(life?.mode === "alone", body.screens.length > 0, name, work.length > 0, bounds.commands)}${genes ? `\n\n${genes}` : ""}${this.d.board && this.boardNews?.boards?.length ? `\n\n${boardBirth(this.boardNews)}` : ""}\n\n${mindText ? `${mindText}\n\n` : ""}${describeBody(body)}\n\n${canvas ? `${canvas}\n\n` : ""}${timeLine(now, endsAt, zone, energy)}${work.length ? `\n\n${taskLine(work)}` : ""}${dayText ? `\n\n${dayText}` : ""}${lock ? `\n\n${lock}` : ""}${without ? `\n\n${without}` : ""}${lifeText}\n\n${name && c.lock ? "" : name ? "If you want another name, keep it with choose_name." : "When you have chosen a name, keep it with choose_name."}${said}${note}`;
     } else {
       const file = path.join(ctl, "notice.json");
       let notice: string | null = null;
@@ -591,7 +596,7 @@ export class Life {
       const asleepMs = interrupted && this.outMs !== null ? this.outMs : now - (last.endedAt ?? last.startedAt);
       const rooms = this.rooms !== null && !livesAlone(c.dataDir);
       unreadIds = [...brain.unread().map((m) => m.id), ...(rooms ? pending(brain.db).map((h) => -h.id) : [])];
-      prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, zone, restMin: restMinutes(c.schedule, now, c.timeZone), asleepMs, interrupted, notice, mind: mindText, canvas, rooms, wakeId: w.id, life: this.lifeFacts(c, ctl, w.id), day: dayText, lock, fresh, lifespan: lifeText.trim() || undefined });
+      prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, zone, restMin: restMinutes(c.schedule, now, c.timeZone), asleepMs, interrupted, notice, mind: mindText, canvas, rooms, wakeId: w.id, life: this.lifeFacts(c, ctl, w.id), day: dayText, lock, bounds: without, fresh, lifespan: lifeText.trim() || undefined });
       this.outMs = null;
     }
     journal.write("prompt", w.id, { system, prompt });
@@ -671,6 +676,7 @@ export class Life {
       accounts: accountNames(c.accountsFile),
       accountsFile: tilde(c.accountsFile),
       connections: this.connections,
+      ...(this.d.bounds?.commands === false ? { codeFixed: true as const } : {}),
       role: this.role,
       jobs: this.jobs,
       projects: this.projects,
@@ -1193,6 +1199,7 @@ export class Life {
 
   // its own addition: run ~/home/bin/on-wake if it exists (e.g. a short song). Fire and forget.
   private onWakeHook(): void {
+    if (this.d.bounds?.commands === false) return;
     const hook = path.join(os.homedir(), "home", "bin", "on-wake");
     try {
       fs.accessSync(hook, fs.constants.X_OK);

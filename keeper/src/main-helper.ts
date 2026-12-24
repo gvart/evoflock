@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { startHelper, type HelperEnv } from './helper.ts'
 import { systemNow } from './clock.ts'
 import { resolveOwner } from './creature-fs.ts'
-import { ClaudeConnect, envVar, type LoginProc } from './claude-auth.ts'
+import { ClaudeConnect, ClaudeError, envVar, type LoginProc } from './claude-auth.ts'
 import { BARE, containerHost, type Runner } from './container.ts'
 import { pathsOf, readRegistry, type Roots } from './creatures.ts'
 import { makeSteward } from './steward.ts'
@@ -20,6 +20,10 @@ import { takeBack } from './connections.ts'
 import { listed } from './look.ts'
 import { freshDir } from './model-probe.ts'
 import { runGuard } from './guard.ts'
+import { boundOf, claudeWay, isOff } from './bounds.ts'
+import { makeBinder, makeWall } from './bounds-set.ts'
+import { RULES } from './bare-bounds.ts'
+import { canRaise, raise } from './wall.ts'
 import { gitAs } from './creature-fs.ts'
 import { browserHere, canvases, drawCanvas, drawnBy } from './canvas.ts'
 import { abandonBirth, adoptExisting, engineGit, type LifeOps } from './lifecycle.ts'
@@ -95,6 +99,7 @@ function terminal(cmd: string, args: string[]): LoginProc {
 // A secret only ever travels in the environment of a process run as the creature: never on a command line, never logged.
 const CREATURE_ENV = '/etc/creature.env'
 const claudeBin = `${creatureHome}/.local/bin/claude`
+const firstOffline = () => isOff(boundOf(MODELS_DIR, 1), 'internet')
 const claude = new ClaudeConnect({
   clock: systemNow,
   readEnv: () => readSecret(CREATURE_ENV),
@@ -107,14 +112,19 @@ const claude = new ClaudeConnect({
     // nothing goes in, and its output is never kept: it could echo the secret
     const p = spawn(claudeBin, ['-p', 'Reply with the word ok.', '--model', 'haiku', '--max-turns', '1'], {
       uid: owner.uid, gid: owner.gid, cwd: creatureHome, stdio: 'ignore', timeout: 30_000,
-      env: { HOME: creatureHome, PATH: '/usr/local/bin:/usr/bin:/bin', [envVar(kind)]: secret },
+      env: { HOME: creatureHome, PATH: '/usr/local/bin:/usr/bin:/bin', [envVar(kind)]: secret,
+        // as it will reach Claude itself
+        ...(firstOffline() ? { ANTHROPIC_BASE_URL: claudeWay('127.0.0.1', RELAY_PORT), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' } : {}) },
     })
     p.on('error', () => resolve(false))
     p.on('exit', (code) => resolve(code === 0))
   }),
   // setup-token in a terminal of its own (util-linux script), wide enough that the token is not wrapped
-  spawnLogin: () => terminal('runuser', ['-u', 'creature', '--', 'env', `HOME=${creatureHome}`, 'PATH=/usr/local/bin:/usr/bin:/bin', 'TERM=xterm-256color',
-    'script', '-qfec', `stty cols 1000 rows 50; exec ${claudeBin} setup-token`, '/dev/null']),
+  spawnLogin: () => {
+    if (firstOffline()) throw new ClaudeError('it has no internet, and this sign-in needs it; paste a token instead, or let it use the internet for a moment')
+    return terminal('runuser', ['-u', 'creature', '--', 'env', `HOME=${creatureHome}`, 'PATH=/usr/local/bin:/usr/bin:/bin', 'TERM=xterm-256color',
+    'script', '-qfec', `stty cols 1000 rows 50; exec ${claudeBin} setup-token`, '/dev/null'])
+  },
 })
 
 const RELAY_PORT = Number(process.env.RELAY_PORT ?? 8091)
@@ -167,7 +177,10 @@ const firstConfig = (() => { try { const c = JSON.parse(readFileSync(join(dataDi
 const keeperGid = process.getgid!()
 const memoryLimit = (() => { try { return /\bmemory\b/.test(readFileSync('/sys/fs/cgroup/cgroup.controllers', 'utf8')) } catch { return false } })()
 if (!memoryLimit) console.error('the kernel has no memory controller: creatures in containers run without a memory limit')
+const WALL_FILE = join(roots.envDir, RULES)
+const wall = makeWall({ dir: MODELS_DIR, keeperData, ports: [BOARD_PORT, RELAY_PORT], bareUid: process.env.BARE_HOST === 'off' ? null : owner.uid, raise: (rules) => { mkdirSync(roots.envDir, { recursive: true, mode: 0o700 }); raise(WALL_FILE, rules) } })
 const containers = containerHost({
+  relayPort: RELAY_PORT, bound: (id) => boundOf(MODELS_DIR, id), wall: wall.hold,
   roots, runner, image: IMAGE, bundle: ENGINE_BUNDLE, keeperGid, memoryLimit, boardPort: BOARD_PORT,
   timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, config: firstConfig,
   guard: (id) => {
@@ -182,10 +195,10 @@ const containers = containerHost({
 const containerClaude = (id: number) => {
   const p = pathsOf(roots, id)
   const uid = () => readRegistry(keeperData).find((c) => c.id === id)!.uid
-  // on its own network, made first when it has none yet
+  // on its own network, made first when it has none yet; for one without the internet on the open one, where nothing of it runs
   const oneOff = (extra: string[]) => {
-    containers.network(id)
-    return ['run', '--rm', '--user', `${uid()}:${uid()}`, ...BARE, '--network', p.network, '-e', 'HOME=/tmp', ...extra]
+    const network = containers.network(id)
+    return ['run', '--rm', '--user', `${uid()}:${uid()}`, ...BARE, '--network', network, '-e', 'HOME=/tmp', ...extra]
   }
   return new ClaudeConnect({
     clock: systemNow,
@@ -205,7 +218,18 @@ const containerClaude = (id: number) => {
     spawnLogin: () => terminal('script', ['-qfec', `stty cols 1000 rows 50; exec ${RUNTIME} ${oneOff(['-it', IMAGE, 'claude', 'setup-token']).join(' ')}`, '/dev/null']),
   })
 }
-const steward = makeSteward({ roots, host: containers, one: env, clock: systemNow, claude: containerClaude, accounts: ACCOUNTS_DIR, connections: CONNECTIONS_DIR, models: { dir: MODELS_DIR, relayPort: RELAY_PORT, lists: listed, test: probeHow, free: { dir: join(keeperData, 'free-model'), runner } },
+const binder = makeBinder({
+  dir: MODELS_DIR, keeperData, host: containers, bundle: ENGINE_BUNDLE, wall, canWall: () => canRaise(WALL_FILE), clock: systemNow,
+  ...(process.env.BARE_HOST === 'off' ? {} : { bare: {
+    keep: roots.envDir, dropIn: '/etc/systemd/system/creature.service.d', sudoers: '/etc/sudoers.d/010-creature', crontab: '/var/spool/cron/crontabs/creature',
+    home: creatureHome, data: dataDir, owner, relayPort: RELAY_PORT, systemctl: (args: string[]) => sh('systemctl', args),
+    // sudo says "not allowed" for one without any rights
+    rights: () => { const out = execFileSync('sudo', ['-n', '-l', '-U', 'creature'], { encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'] }); return /may run the following/.test(out) ? out : '' },
+  } }),
+})
+binder.open()
+setInterval(binder.hold, 10_000)
+const steward = makeSteward({ binder, roots, host: containers, one: env, clock: systemNow, claude: containerClaude, accounts: ACCOUNTS_DIR, connections: CONNECTIONS_DIR, models: { dir: MODELS_DIR, relayPort: RELAY_PORT, lists: listed, test: probeHow, free: { dir: join(keeperData, 'free-model'), runner } },
   // in a container there is no computer to restart. A moment later, so that whoever asked hears of it first
   ...(process.env.BARE_HOST === 'off' ? {} : { reboot: () => { setTimeout(() => { try { sh('systemctl', ['reboot']) } catch (err) { console.error('the restart of this computer failed:', (err as Error).message) } }, 5_000) } }),
   // what the engine of a copy that sleeps takes, with something left for those who are awake; not measured on a Pi
@@ -246,6 +270,7 @@ for (const c of readRegistry(keeperData)) { try { containers.prepare(c.id) } cat
 // each creature with a model of its own has it as it is now; one that was awake when it was given gets it after
 void steward.settleMinds(true)
 setInterval(() => void steward.settleMinds(), 10_000)
+setInterval(() => { steward.keepBounds().catch((err) => console.error('what is switched off:', err)) }, 30_000)
 setInterval(() => { steward.stepExperiments().catch((err) => console.error('an experiment:', err)) }, 5_000)
 setInterval(() => { steward.stepTrials().catch((err) => console.error('a planned practice:', err)) }, 30_000)
 setInterval(() => { steward.settleRoles().catch((err) => console.error('roles:', err)) }, 60_000)

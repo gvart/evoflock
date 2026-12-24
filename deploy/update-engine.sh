@@ -49,7 +49,14 @@ helper() { # one JSON command to the helper; fails unless it answers ok
     s.on("end", () => { const r = JSON.parse(buf); if (!r.ok) { console.error(r.error); process.exit(1) } })
   ' "$socket" "$1"
 }
-g() { as_creature git -C "$engine" -c user.name=maker -c user.email=maker@localhost "$@"; }
+without_internet() { # by what the helper keeps; when that cannot be read, nobody knows, so it counts as without
+  [[ -e /etc/creature-models/bounds.json ]] || return 1
+  local says=0
+  node -e 'const b = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))[process.argv[2]]; process.exit(b && b.off.includes("internet") ? 0 : 3)' /etc/creature-models/bounds.json "$creature" 2>/dev/null || says=$?
+  (( says != 3 ))
+}
+# what its folder says is to be run along with git is not run here
+g() { as_creature git -C "$engine" -c core.hooksPath=/dev/null -c core.fsmonitor=false -c user.name=maker -c user.email=maker@localhost "$@"; }
 
 # The "why" goes into the creature's notice: same disclosure words as export-engine.sh.
 pattern="rec""order|kee""per|observ""ator|moni""tor|watch""ed|obs""erv(ing|ed)|ow""ner"
@@ -138,7 +145,19 @@ if [[ $(g rev-parse HEAD) == "$before" ]]; then
 fi
 
 if ! g diff --quiet "$before" HEAD -- package.json package-lock.json; then
-  if [[ $creature == 1 ]]; then (cd "$engine" && as_creature npm ci --omit=dev --no-audit --no-fund)
+  # Without the internet it cannot fetch them itself. They are fetched in a container on another network, where nothing of
+  # its own may run: only when they are the maker's list, and without their scripts.
+  if without_internet; then
+    if ! g diff --quiet refs/maker/main HEAD -- package.json package-lock.json .npmrc; then
+      g reset -q --hard "$before"
+      echo "Creature $creature has no internet and has its own list of packages, so the new ones cannot be fetched for it. Let it use the internet, update, and switch it off again." >&2
+      exit 1
+    fi
+    "$runtime" network inspect creature-0 >/dev/null 2>&1 || "$runtime" network create --subnet 10.90.0.0/24 --gateway 10.90.0.1 creature-0 >/dev/null
+    owner=$(stat -c '%u:%g' "$engine")
+    "$runtime" run --rm --user "$owner" --pids-limit 512 --cap-drop=ALL --security-opt no-new-privileges --network creature-0 -e HOME=/tmp -e NPM_CONFIG_PREFIX=/tmp/npm -w /engine -v "$engine:/engine" localhost/creature \
+      npm ci --omit=dev --ignore-scripts --no-audit --no-fund || { g reset -q --hard "$before"; echo "the packages could not be fetched; the engine is as it was" >&2; exit 1; }
+  elif [[ $creature == 1 ]]; then (cd "$engine" && as_creature npm ci --omit=dev --no-audit --no-fund)
   # with the node its container has, in a container of its own
   else "$runtime" run --rm --user "$uid:$uid" --pids-limit 512 --cap-drop=ALL --security-opt no-new-privileges --network "creature-$creature" -e HOME=/home/creature -v "/var/lib/creatures/$creature/home:/home/creature" localhost/creature \
     sh -c 'cd /home/creature/engine && npm ci --omit=dev --no-audit --no-fund'

@@ -12,6 +12,7 @@
     "test:ui": "playwright test",
     "demo": "node --disable-warning=ExperimentalWarning test/fixtures/demo.ts",
     "test:docker": "node --disable-warning=ExperimentalWarning --test test/docker.it.ts",
+    "test:bounds": "node --disable-warning=ExperimentalWarning --test test/bounds.it.ts",
     "test:free": "node --disable-warning=ExperimentalWarning --test test/free-model.it.ts"
   },
   "devDependencies": {

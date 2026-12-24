@@ -50,6 +50,8 @@ export type LifeEnv = {
   gone?: () => ReadonlySet<string>
   /** takes back every connection that was given to its place */
   disconnect?: () => void
+  /** what was switched off for whoever lived here before is not for the new one, unless it is a copy of one that has it so */
+  unbound?: () => Promise<void>
 }
 /** The genes someone is born from, and whose they were. */
 export type Seed = { genes: Genome['genes']; parents: Parent[]; generation: number; /** it is a copy of the first of `parents` */ whole?: WholeMind
@@ -229,6 +231,7 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     const { ops } = e
     ops.note(`a new creature is woken (life ${lifeId})`)
     ops.stop()
+    await e.unbound?.()
     // how often the engine before this one did not start says nothing about the new one
     rmSync(join(e.keeperData, 'guard-state.json'), { force: true })
     forgetPause(e.keeperData)
