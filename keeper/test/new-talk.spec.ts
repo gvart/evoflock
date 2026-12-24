@@ -193,6 +193,7 @@ test('the small chat has faces and commands, and shares what you began to write 
   const wrong = await enter(page), r = await room(page)
   v.say(2, r.id, 'I am here.')
   await page.evaluate(() => { location.hash = '#/c/2' })
+  await page.evaluate(() => import('/new/lib/chat.js' as string).then((m) => m.loadChat())) // its head comes with the next look at the rooms, within 6 seconds
   await page.getByRole('button', { name: `Talk to ${r.name}` }).click()
   const small = page.getByLabel('Your words')
   await expect(page.getByRole('log')).toContainText('I am here.')
