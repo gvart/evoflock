@@ -210,6 +210,24 @@ test('another memory that has the same number in another version stays', async (
   assert.deepEqual([w.calls, texts(w)], [[], ['first', 'a new one']])
 })
 
+test('a memory deleted for good leaves nothing in its topics or its feelings', async () => {
+  const w = setup()
+  for (const [id, text] of [[1, 'Robins like zirconium.'], [2, 'Robins sing early.'], [3, 'Vera likes tea.'], [4, 'Vera has a palladium ring.'], [5, 'A lone thought.']] as const) remember(w, id, text)
+  w.sql((db) => db.exec(`INSERT INTO topics (id, name, place, created_at) VALUES (1, 'Robins', 0, 1), (2, 'Palladium', 1, 1), (3, 'Thoughts', 2, 1);
+    UPDATE nodes SET topic = CASE WHEN id < 3 THEN 1 WHEN id < 5 THEN 2 ELSE 3 END;
+    INSERT INTO sleeps (wake_id, started_at, status, output) VALUES (1, 1, 'invalid', '{"topics":[{"name":"Palladium","ids":[4]}]}');
+    INSERT INTO mood (at, label, note, towards) VALUES (1, 'cross', ' Vera has a palladium ring. ', 'Moss'), (2, 'glad', 'tea', 'Moss')`))
+  await ok(w, { do: 'version-save', star: true })
+  for (const id of [1, 4, 5]) await ok(w, { do: 'memory-forget', id, made: T + id })
+  for (const word of ['zirconium', 'palladium', 'thought']) assert.deepEqual(holding(w.root, word), [])
+  for (const file of [w.brain, ...versionFiles(w.backupDir).map((f) => join(w.backupDir, f))]) w.sql((db) => {
+    // the first one keeps its name, which the memory that is left speaks of; one that lost its name is sorted again
+    assert.deepEqual(db.prepare('SELECT name FROM topics').all().map((t) => t.name), ['Robins'])
+    assert.deepEqual(db.prepare('SELECT id, topic FROM nodes ORDER BY id').all().map((n) => [n.id, n.topic]), [[2, 1], [3, null]])
+    assert.deepEqual(db.prepare('SELECT note, towards FROM mood ORDER BY id').all().map((m) => [m.note, m.towards]), [['', 'Moss'], ['tea', 'Moss']])
+  }, file)
+})
+
 test('a version that does not answer is named, cannot bring the memory back, and is tried again', () => quietly(async () => {
   const w = setup()
   traces(w)

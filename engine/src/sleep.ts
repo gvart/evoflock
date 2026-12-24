@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type { Config } from "./config.ts";
+import { applySorting, readSorting, sortingText, toSort, type Sorting, type ToSort } from "./topics.ts";
 import { addChange, insertNode, insertRevision, upsertLink, type LinkKind, type Memory } from "./brain.ts";
 
 type Row = Record<string, any>;
@@ -42,7 +43,7 @@ export function sleepDue(
   return night || since >= c.sleepLatestMs;
 }
 
-export type Material = { since: number; episodes: Memory[]; distant: Memory[]; beliefs: Memory[]; self: string | null };
+export type Material = { since: number; episodes: Memory[]; distant: Memory[]; beliefs: Memory[]; self: string | null; sort?: ToSort };
 
 function memory(r: Row): Memory {
   return {
@@ -119,7 +120,8 @@ export function gatherMaterial(db: DatabaseSync, _c: Config): Material {
   }
 
   const self = (db.prepare("SELECT text FROM identity ORDER BY version DESC LIMIT 1").get() as Row | undefined)?.text ?? null;
-  return { since, episodes, distant, beliefs, self };
+  const sort = toSort(db, [...episodes, ...distant, ...beliefs].map((x) => x.id), memory);
+  return { since, episodes, distant, beliefs, self, sort };
 }
 
 export const SLEEP_SYSTEM =
@@ -146,12 +148,14 @@ export function sleepPrompt(m: Material): string {
       "Change only what the memories support. Changing nothing is a fine answer.",
     ].join("\n"),
   );
+  const sorting = m.sort ? sortingText(m.sort) : null;
+  if (sorting) parts.push(sorting);
   parts.push(
     `A memory you fold into a merge is replaced by the new one. Give at most ${MAX_ITEMS} merges, ${MAX_ITEMS} beliefs, ${MAX_ITEMS} revisions, ${MAX_LINKS} links and ${MAX_ITEMS} contradictions. Keep each text to at most ${MAX_TEXT} characters, and your description to at most ${MAX_SELF}.`,
   );
   parts.push(
     "Reply with only this JSON, using the ids above:\n" +
-      '{"merges":[{"episodes":[ids],"text":"..."}],"beliefs":[{"text":"...","from":[ids]}],"revisions":[{"id":belief id,"text":"...","why":"...","from":[ids]}],"links":[{"from":id,"to":id,"kind":"associated|caused|supports|contradicts|part-of"}],"contradictions":[{"a":id,"b":id}],"self":null}',
+      '{"merges":[{"episodes":[ids],"text":"..."}],"beliefs":[{"text":"...","from":[ids]}],"revisions":[{"id":belief id,"text":"...","why":"...","from":[ids]}],"links":[{"from":id,"to":id,"kind":"associated|caused|supports|contradicts|part-of"}],"contradictions":[{"a":id,"b":id}],"self":null' + (sorting ? ',"topics":[]}' : "}"),
   );
   return parts.join("\n\n");
 }
@@ -163,6 +167,7 @@ export type SleepChanges = {
   links: { from: number; to: number; kind: LinkKind }[];
   contradictions: { a: number; b: number }[];
   self: string | null;
+  topics?: Sorting;
 };
 
 // small models write ids as "1"
@@ -289,7 +294,10 @@ export function parseSleep(text: string, m: Material): { ok: true; changes: Slee
   const kept = merges.length + beliefs.length + revisions.length + links.length + contradictions.length;
   // when nothing else held up, the self that came with it is not trusted either
   if (kept === 0 && dropped.length > 0) return { ok: false, error: [...few(dropped), ...(self === null ? [] : ["self: nothing else held up"])].join("; ") };
-  return { ok: true, changes: { merges, beliefs, revisions, links, contradictions, self }, dropped: few(dropped) };
+  // what is wrong here says nothing about the memories, so it is judged after them
+  const sorted = m.sort ? readSorting(raw.topics, m.sort) : { sorting: [], dropped: [] };
+  dropped.push(...sorted.dropped);
+  return { ok: true, changes: { merges, beliefs, revisions, links, contradictions, self, ...(sorted.sorting.length ? { topics: sorted.sorting } : {}) }, dropped: few(dropped) };
 }
 
 // one transaction: any throw rolls everything back; writes nothing to the journal
@@ -303,6 +311,7 @@ export function applySleep(db: DatabaseSync, now: number, wakeId: number, ch: Sl
     if (!r || r.archived === 1) throw new Error(`memory ${nid} is missing or archived`);
     return r;
   };
+  let sorted = 0;
   db.exec("BEGIN");
   try {
     // every id must name a live memory before anything is written
@@ -359,6 +368,7 @@ export function applySleep(db: DatabaseSync, now: number, wakeId: number, ch: Sl
       ).run(ch.self, now, wakeId);
       addChange(db, { at: now, wakeId, subject: "identity", subjectId: "self", action: "rewritten" });
     }
+    sorted = applySorting(db, now, ch.topics ?? []);
     db.exec("COMMIT");
   } catch (e) {
     db.exec("ROLLBACK");
@@ -371,6 +381,7 @@ export function applySleep(db: DatabaseSync, now: number, wakeId: number, ch: Sl
     links: ch.links.length,
     contradictions: ch.contradictions.length,
     self: ch.self === null ? 0 : 1,
+    ...(sorted ? { topics: sorted } : {}),
   };
 }
 
