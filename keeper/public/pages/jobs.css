@@ -65,3 +65,4 @@
 .m .jbp .jgr { display: block } .m .jbp .ppr { margin-top: 46px; padding: 26px 20px 20px } .m .jbp .big { width: 100% }
 @media (prefers-reduced-motion: reduce) { .jbp * { transition: none !important } }
 .jbp .jvo > summary { min-height: 44px; padding: 10px 0; color: inherit; font-weight: 600; cursor: pointer } .jbp .jvo > summary::after { content: " (open)"; font-weight: 500; opacity: .75 } .jbp .jvo[open] > summary::after { content: " (close)" }
+.jbp .by a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; text-decoration: underline; text-underline-offset: 3px }

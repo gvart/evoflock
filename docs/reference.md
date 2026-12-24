@@ -892,6 +892,36 @@ You say what should be done, one creature does it, and you get the result back: 
 - **When one dies**, its open jobs wait for you to give them to somebody else.
 - A creature that lives on its own, a copy, and one on another host can't be given a job, nor can one with an engine from before jobs: update it first.
 
+## Automatic jobs
+
+Under Jobs, Automatic jobs. You say once what should be done and by whom, and each time something happens outside, that is given as a job.
+Three things can start one: a call from another program (`call`), a new issue on GitHub (`issues`), and a new or changed file in a folder (`files`).
+
+| Address | What it does |
+|---|---|
+| `GET /api/starts` | all of them (`starts`), with how many jobs each began in the last 24 hours (`today`), the last five, and `trouble`: why nothing comes of it now, in words. `folders`: which can be chosen, or `null` when none is watched |
+| `POST /api/starts` `{kind, name, text, who, most}` | makes one. `text` is what should be done, `who` a creature's number or `"fit"`, `most` the most jobs in 24 hours, 10 unless you say otherwise. With `call` also `results`; with `issues` also `connection`, `repo` and `anyone`; with `files` also `folder`. For a `call` the answer has its `key`, this one time |
+| `PATCH /api/starts/<id>`, `DELETE /api/starts/<id>` | changes it, also `{on: false}`; deletes it. Its jobs stay |
+| `POST /api/starts/<id>/key` | a new key. The old one opens nothing from then on |
+
+A program calls this address, with the key and no login:
+
+```bash
+curl http://your-wren:8080/api/call/1 \
+  -H "Authorization: Bearer wren_..." -H "Content-Type: application/json" \
+  -d '{"title": "Order 17", "text": "Two lamps, to Hamburg"}'
+```
+
+- **The answer** is `202` with the number of the `job`. Any other JSON, or plain text, is passed on as it is, up to 20,000 characters. With an `Idempotency-Key` the same call starts only one job. `401` is a wrong key, `409` means that it is switched off or that nobody can take the job now, and `429` that it began as many as you allowed.
+- **What came of it** is at `GET /api/call/<id>/<job>` with the same key, if you allowed that: `state`, `done`, and the `result` without the content of its files. A key can start jobs and read results of its own, nothing else.
+- **What comes from outside is not your word.** The creature gets your text, and below it what came, each line marked with `>`, and is told that you did not write it. A model can still be misled by a text, so give such jobs to one that may do little: its connections ask you first unless you changed that, and it can be kept from the internet and from programs.
+- **Issues** are asked for once a minute through a connection to GitHub, with a key that may read the project. Only issues of its owner, members and collaborators count, unless `anyone` is true. Pull requests don't count.
+- **Files** are looked for every 15 seconds, right in the folder that is chosen: at most 20 in one job, each up to 100 MB, as copies. A file counts when it has stopped growing. Hidden files, empty ones, links and folders further down don't.
+- **The folder** that is watched is `WATCH_DIR` in the settings of the web service: `/etc/keeper-web.env` on a bare host, `observatory.env` with Docker, where the folder must also be a volume of the `observatory` service. The user `keeper` must be able to read it. Only this folder and those right in it can be chosen. A house that the desktop app set up has no such folder yet.
+- **The most in 24 hours** also holds for issues and files, but nothing of those is lost: the next ones wait. What happens while one is switched off is left out.
+- The newest 100 jobs of each are kept. Older ones go with their results once they are over.
+- Keys are kept only as hashes, in `KEEPER_DATA/starts.db`. The pages use plain HTTP, so on a network that you don't trust, put something with HTTPS in front.
+
 ## Projects with a team
 
 Several creatures work on one thing: you say what they should make, who is in the team, who is in charge and what it may cost. The steps form a line that branches and joins, and each has one who does it. (`/api/projects` is something else: what one creature made in its own home.)
