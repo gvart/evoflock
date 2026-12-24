@@ -514,6 +514,27 @@ A role lets one creature look after others. It is told of its role when it wakes
 - `/room` only answers: nobody here has a limit for room on the disk.
 - Creatures on other hosts can't be looked after, and a creature that lives on its own can't have a role.
 
+## Projects with a team
+
+Several creatures work on one thing: you say what they should make, who is in the team, who is in charge and what it may cost. The steps form a line that branches and joins, and each has one who does it. These have addresses but no page yet. (`/api/projects` is something else: what one creature made in its own home.)
+
+| Address | What it does |
+|---|---|
+| `GET /api/team-projects` | all projects, and what waits for you in them |
+| `POST /api/team-projects` `{name, about, team, lead, steps, most, show, start}` | a new one. `lead` is a creature, or `null` for yourself. `steps` is a list of `{title, about, who, after}`; `after` holds the places of the steps it rests on, counted from 0. `most` is in dollars |
+| `GET` or `PATCH /api/team-projects/<id>`, `GET /api/team-projects/<id>/log` | one project; change its name, words, team, who is in charge, money and what you are shown; everything that happened in it |
+| `POST /api/team-projects/<id>/start`, `/pause`, `/go`, `/end` | |
+| `POST /api/team-projects/<id>/steps`, `PATCH` or `DELETE …/steps/<step>`, `POST …/steps/<step>/done` | add, change or drop a step, or do one yourself. Here `after` holds step numbers, counted from 1 |
+
+- **Who does what:** a step without a name is done by whoever is in charge. A step without `after` rests on the one before it. Each creature does one step at a time.
+- **Who is in charge** is asked for a plan as soon as you make a project without steps (that is a wake, and costs what a wake costs), shares out, helps one that is stuck and sends a result back. It can't start the project, change the money or the team, or drop a step you wrote. Its plan always waits for your yes.
+- **What you are shown:** with `show: "each"` every result waits for your yes, with `"end"` only those that nothing else rests on. A no needs a reason and goes back to the same creature. Plans and results are in `GET /api/asks` too, and are answered there.
+- **They meet in a room** made for the project, so they learn of each other. No one else hears of the project. Files handed in can be read by the whole team, also by one who joins later. The room can't be closed, and nobody taken out of it, while the project needs it.
+- **What wakes a creature:** a step it can begin, also when another creature's work made it possible. It does not in its free time or its sleep. On call it goes on waking until it has handed the step in. So that nobody works in circles, creatures can hand one step to each other 6 times; then it is for you.
+- **Money** is counted by the relay, from the moment a creature takes a step until it hands it in, with everything else it does in that time. It is looked at every minute. When it is used up, the project pauses and whoever is at work is sent to rest, with 3 minutes to finish, so a project can cost a little more than its limit. Creatures on Claude or on a free model have no price: they are listed as not counted, and the limit does not stop them.
+- **When one dies**, its steps go to whoever is in charge; when that one dies, to you.
+- A creature that lives on its own, and one on another host, can't be in a project.
+
 ## Other models
 
 A creature can think with a model that is not Claude: a paid one from OpenRouter, OpenAI, Google or Anthropic, one on your own computer, or any server with an OpenAI-style address (and a key, if it wants one). Add it in Settings → Models → Add a model, then give it to a creature in the nursery or with "Change its model" in Settings. This works for the creatures of this observatory's own machine; one on another machine can have only Claude for now.

@@ -27,6 +27,7 @@ import { OPENS_BRAIN } from './versions.ts'
 import { grow, nightOver, ordinary, readGrowth, readRules, setRules, type Growth } from './evolution.ts'
 import { BRAIN, readIndex, type Index } from './version-list.ts'
 import { makeAsks } from './asks.ts'
+import type { Stretch } from './projects.ts'
 import { HOUSEKEEPER, makeRoles, type RoleAnswer, type Roles } from './roles.ts'
 
 const SILENT_MS = 60_000, MAX_PAUSE_MS = 5 * 60_000
@@ -73,6 +74,16 @@ async function readSpent(dir: string, port: number, ms = 3000): Promise<Spent> {
     console.error('what was spent could not be read:', (err as Error).message)
     throw new Refused(503, 'what was spent cannot be read at the moment; try again in a minute')
   }
+}
+
+/** What one creature spent in a stretch of time, by the relay's count; an error when it cannot be told. */
+async function readSpentIn(dir: string, port: number, w: Stretch): Promise<number> {
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/spend/of?creature=${w.creature}&from=${w.from}${w.to === null ? '' : `&to=${w.to}`}`, { redirect: 'error', signal: AbortSignal.timeout(3000), headers: { authorization: `Bearer ${readDesk(dir).ask}` } })
+    const v: unknown = r.ok ? await r.json() : null
+    if (!sums(v, ['usd'])) throw new Error(`an answer that is none (${r.status})`)
+    return (v as { usd: number }).usd
+  } catch (err) { throw new Refused(503, `what was spent cannot be read at the moment: ${(err as Error).message}`) }
 }
 
 export function makeSteward(o: StewardOptions) {
@@ -363,6 +374,13 @@ export function makeSteward(o: StewardOptions) {
     if (!env || inhabited(env) !== true || (env.life && isOver({ ...env, ...env.life }))) throw new Refused(409, 'nobody lives there')
     return env
   }
+  async function restNow(id: number): Promise<void> {
+    const env = alive(id)
+    if (!existsSync(join(env.creatureHome, 'engine', 'src', 'roles.ts'))) throw new Refused(409, 'its engine is from before it could be sent to rest; update it first')
+    // with the time: one that comes to nothing must not end a later wake
+    writeAs(env.owner ?? resolveOwner(env.dataDir), env.dataDir, join(env.dataDir, 'control', 'rest-now'), JSON.stringify({ at: o.clock() }))
+  }
+  function noteTo(id: number, text: string): void { try { envFor(id)?.life?.ops.note(text) } catch (err) { console.error('note failed:', err) } }
   let kept: Roles | null = null
   /** Opened when first asked for. */
   const roles = (): Roles => (kept ??= makeRoles(join(o.roots.keeperData, 'roles.db'), {
@@ -376,13 +394,8 @@ export function makeSteward(o: StewardOptions) {
       if (!m || !env.isEnabled()) throw new Refused(409, 'it cannot be started again from here')
       m.mind.restart()
     }),
-    rest: async (id) => {
-      const env = alive(id)
-      if (!existsSync(join(env.creatureHome, 'engine', 'src', 'roles.ts'))) throw new Refused(409, 'its engine is from before it could be sent to rest; update it first')
-      // with the time: one that comes to nothing must not end a later wake
-      writeAs(env.owner ?? resolveOwner(env.dataDir), env.dataDir, join(env.dataDir, 'control', 'rest-now'), JSON.stringify({ at: o.clock() }))
-    },
-    note: (id, text) => { try { envFor(id)?.life?.ops.note(text) } catch (err) { console.error('note failed:', err) } },
+    rest: restNow,
+    note: noteTo,
   }))
   const anyRoles = () => kept !== null || existsSync(join(o.roots.keeperData, 'roles.db'))
   const asks = makeAsks(o.connections && o.models ? { port: o.models.relayPort, models: o.models.dir } : null, roles)
@@ -402,6 +415,30 @@ export function makeSteward(o: StewardOptions) {
       if (String(c.do).startsWith('ask-')) return { ok: true, ask: await asks.handle(c) }
       if (c.do === 'role-add' && isObj(c.set) && c.set.who === 'new') { const { who: _, ...set } = c.set; return { ok: true, role: await newHelper(set, c.birth ?? {}) } }
       return { ok: true, role: await roles().handle(c) }
+    } catch (err) { return failed(String(c.do), err) }
+  }
+  // ---- projects: the board service keeps them; what they cost and who has to stop is asked here
+  async function handleProjects(c: Record<string, unknown>, id: number): Promise<Result> {
+    try {
+      if (c.do === 'project-spent') {
+        const whole = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
+        const of = c.of
+        if (!Array.isArray(of) || of.length > 500 || !of.every((w) => isObj(w) && whole(w.id) && whole(w.creature) && whole(w.from) && (w.to === null || whole(w.to)))) throw new Refused(400, 'of must be a list of stretches of work')
+        const dir = o.models?.dir
+        // without a model that has a price there is nothing to ask the relay for
+        const any = dir !== undefined && readModels(dir).some((m) => m.money)
+        const priced = (n: number) => { const g = dir === undefined ? null : givenTo(dir, n); return !!g && readModels(dir!).some((m) => m.id === g.model && m.money) }
+        return { ok: true, costs: await Promise.all((of as Stretch[]).map(async (w) => {
+          const usd = any ? await readSpentIn(dir, o.models!.relayPort, w) : 0
+          return { id: w.id, usd, counted: usd > 0 || priced(w.creature) }
+        })) }
+      }
+      if (c.do === 'project-rest') {
+        await restNow(id)
+        if (typeof c.why === 'string') noteTo(id, c.why.slice(0, 300))
+        return { ok: true }
+      }
+      throw new Refused(400, 'unknown command')
     } catch (err) { return failed(String(c.do), err) }
   }
   // ---- genes
@@ -492,6 +529,7 @@ export function makeSteward(o: StewardOptions) {
     if (typeof rest?.do === 'string' && rest.do.startsWith('model-')) return o.models ? handleModels(o.models.dir, rest) : { ok: false, error: 'models are not kept on this host' }
     if (typeof rest?.do === 'string' && rest.do.startsWith('account-')) return !o.accounts ? { ok: false, error: 'accounts are not kept on this host' } : ids().includes(id) ? handleCentral(o.accounts, living, rest, id) : { ok: false, status: 404, error: 'no such creature' }
     if (typeof rest?.do === 'string' && rest.do.startsWith('genome-')) return handleGenomes(rest)
+    if (typeof rest?.do === 'string' && rest.do.startsWith('project-')) return handleProjects(rest, id)
     if (rest?.do === 'evolution-rules') try { setRules(o.roots.keeperData, rest); return { ok: true } } catch (err) { return failed('evolution-rules', err) }
     if (typeof rest?.do === 'string' && rest.do.startsWith('connection-')) return !o.connections ? { ok: false, error: 'connections are not kept on this host' } : ids().includes(id) ? handleConnections(o.connections, living, rest, id, o.clock) : { ok: false, status: 404, error: 'no such creature' }
     if (rest?.do === 'creature-new') {

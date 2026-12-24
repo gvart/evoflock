@@ -1,6 +1,7 @@
 import { boardFrom, hasBoard, modelEnv } from "./board.ts";
 import { chatFrom } from "./chat.ts";
 import { ROLE_KEY, rolesFrom } from "./roles.ts";
+import { PROJECTS_KEY, projectsFrom } from "./projects.ts";
 import { readLife } from "./lifespan.ts";
 import fs from "node:fs";
 import os from "node:os";
@@ -72,10 +73,12 @@ const boardEnv = process.env.BOARD_URL && process.env.BOARD_TOKEN ? { BOARD_URL:
 const chatEnv = () => (boardEnv.BOARD_URL && brain.state("chat") === "1" && readLife(dataDir)?.mode !== "alone" ? { CHAT_URL: boardEnv.BOARD_URL, CHAT_TOKEN: boardEnv.BOARD_TOKEN! } : {});
 // so is its role, while it has one
 const roleEnv = () => (boardEnv.BOARD_URL && brain.state(ROLE_KEY) === "1" ? { ROLE_URL: boardEnv.BOARD_URL, ROLE_TOKEN: boardEnv.BOARD_TOKEN! } : {});
+// and its projects, while it is in one
+const projectEnv = () => (boardEnv.BOARD_URL && brain.state(PROJECTS_KEY) ? { PROJECT_URL: boardEnv.BOARD_URL, PROJECT_TOKEN: boardEnv.BOARD_TOKEN! } : {});
 const nudgePath = path.join(engineDir, "src", "nudge.ts");
 const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 const mcpServers = (wakeId: number) => ({
-  self: { command: process.execPath, args: [selfToolsPath], env: { CREATURE_DATA: dataDir, CREATURE_WAKE_ID: String(wakeId), ...(hasBoard(brain, brain.state("born") === "1") ? boardEnv : {}), ...chatEnv(), ...roleEnv() } },
+  self: { command: process.execPath, args: [selfToolsPath], env: { CREATURE_DATA: dataDir, CREATURE_WAKE_ID: String(wakeId), ...(hasBoard(brain, brain.state("born") === "1") ? boardEnv : {}), ...chatEnv(), ...roleEnv(), ...projectEnv() } },
 });
 // after each tool call: a reminder when the wake is near its end
 const hooks = {
@@ -131,6 +134,7 @@ const life = new Life({ brain, adapter, config, clock, journal, body: { ...detec
   board: boardFrom(process.env),
   chat: chatFrom(process.env.BOARD_URL, process.env.BOARD_TOKEN),
   roles: rolesFrom(process.env.BOARD_URL, process.env.BOARD_TOKEN),
+  projects: projectsFrom(process.env.BOARD_URL, process.env.BOARD_TOKEN),
   purse: process.env.MIND_URL && process.env.MIND_TOKEN ? purse(process.env.MIND_URL, process.env.MIND_TOKEN, clock) : null,
 });
 life.recover();

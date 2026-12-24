@@ -14,7 +14,7 @@ import { describeBody } from "./hardware.ts";
 import type { FaceState } from "./face/server.ts";
 import { FIVE_HOURS, energyLevel, fiveDelta, mayWake, parseUsage, restInterval, weekDelta } from "./energy.ts";
 import { activeWindow, kindAt, restCap, restMinutes } from "./schedule.ts";
-import { ON_CALL, kindLine, takeTask, taskLine, workNow } from "./day.ts";
+import { ON_CALL, ON_CALL_PROJECT, kindLine, takeTask, taskLine, workNow } from "./day.ts";
 import type { EnergyState, Usage } from "./energy.ts";
 import { birthText } from "./birth.ts";
 import { WAKE_INBOX_FILE } from "./nudge.ts";
@@ -27,10 +27,11 @@ import type { Mind } from "./mind.ts";
 import { Asking, OFTEN_MS, SELDOM_MS } from "./purse.ts";
 import type { Left, Purse } from "./purse.ts";
 import { accountNames } from "./accounts.ts";
-import { calledInRoom, markHeard, pending, readParcel, Rooms } from "./chat.ts";
+import { calledInRoom, calledToWork, markHeard, pending, readParcel, Rooms } from "./chat.ts";
 import type { ChatClient, Extra } from "./chat.ts";
 import { askedLines, connectionLines, CONNECTIONS_KEY, connectionsFrom } from "./connections.ts";
 import { ROLE_KEY, roleLines, type RoleClient } from "./roles.ts";
+import { AT_WORK_KEY, keepProjects, projectLines, PROJECTS_KEY, type ProjectClient } from "./projects.ts";
 import { boardBirth, boardChange, hasBoard, OWN_BOARDS_KEY, type BoardClient, type BoardNews } from "./board.ts";
 import { decay } from "./forget.ts";
 import { SLEEP_SYSTEM, applySleep, dreamFragments, gatherMaterial, parseSleep, sleepDue, sleepPrompt } from "./sleep.ts";
@@ -105,6 +106,8 @@ export type LifeDeps = {
   chat?: ChatClient | null;
   /** its role, when this host can give one */
   roles?: RoleClient | null;
+  /** what it works on with others, when this host can have such projects */
+  projects?: ProjectClient | null;
   /** what is left of the money for its model; null without such a model */
   purse?: Purse | null;
   /** the folder of its canvas; without it none is told of */
@@ -173,6 +176,7 @@ export class Life {
   private boardNews: BoardNews | null | undefined = undefined;
   private connections: string | undefined = undefined;
   private role: string | undefined = undefined;
+  private projects: string | undefined = undefined;
   private lastDecision = "";
   private lastBeat = 0;
   private started: EngineStart;
@@ -359,11 +363,13 @@ export class Life {
     // unread messages wake it early, wherever they came from, unless it lives on its own. After a wake in
     // which the model said nothing they wait their turn, or one that cannot be read would start wake after wake.
     else if ((brain.unread().length > 0 || calledInRoom(brain.db)) && !livesAlone(c.dataDir) && (brain.state("silentWake") !== String(last.id) || now >= this.nextAt(last, c))) reason = "message";
+    // a step of a project that it can begin wakes it too, but not in its free time
+    else if (kind !== "rest" && calledToWork(brain.db) && !livesAlone(c.dataDir) && (brain.state("silentWake") !== String(last.id) || now >= this.nextAt(last, c))) reason = "project";
     else if (called) reason = `someone in the room said your name (${called})`;
-    else if (now >= this.nextAt(last, c) && (!c.onCall || this.cutShort(last) || this.sleepDue(now, c))) {
+    else if (now >= this.nextAt(last, c) && (!c.onCall || this.cutShort(last) || this.atWork() || this.sleepDue(now, c))) {
       reason = last.status === "interrupted" ? "recovery" : "alarm";
     }
-    if (!reason) return c.onCall && !this.cutShort(last!) ? this.decide("asleep", "on call") : this.decide("asleep", "", last ? this.nextAt(last, c) : null);
+    if (!reason) return c.onCall && !this.cutShort(last!) && !this.atWork() ? this.decide("asleep", "on call") : this.decide("asleep", "", last ? this.nextAt(last, c) : null);
     const left = money ? await this.asking.ready() : undefined;
     if (this.stopping) return;
     if (reason === "alarm" || reason === "recovery") {
@@ -405,7 +411,15 @@ export class Life {
     const role = await this.d.roles?.mine();
     if (role !== undefined || !this.d.roles) brain.setState(ROLE_KEY, role ? "1" : "");
     this.role = roleLines(role, told);
+    const projects = await this.d.projects?.mine();
+    if (projects !== undefined || !this.d.projects) keepProjects(brain, projects ?? null);
+    this.projects = projectLines(projects);
     this.start(reason, last ?? null, energyLevel(es, c), c, ctl, overrode);
+  }
+
+  // One that took up a step goes on with it until it is handed in, also on call.
+  private atWork(): boolean {
+    return this.d.brain.state(AT_WORK_KEY) === "1";
   }
 
   // On call no clock wakes it, but it goes on with a wake that was cut off before it was done: somebody waits for that.
@@ -518,9 +532,10 @@ export class Life {
     takeTask(brain, life?.task, w.id);
     const work = workNow(brain);
     const kind = kindAt(c.schedule, now, c.timeZone);
-    const dayText = c.onCall ? ON_CALL : kind ? (kindLine(kind, activeWindow(c.schedule, now, c.timeZone).endsAt, zone, work) ?? undefined) : undefined;
+    const inProject = !!brain.state(PROJECTS_KEY);
+    const dayText = c.onCall ? `${ON_CALL}${inProject ? ON_CALL_PROJECT : ""}` : kind ? (kindLine(kind, activeWindow(c.schedule, now, c.timeZone).endsAt, zone, work, inProject) ?? undefined) : undefined;
     const nature = systemText(readNature(brain.state(NATURE)));
-    const system = work.length > 0 || c.onCall || kind === "work" ? withWork(nature) : nature;
+    const system = work.length > 0 || inProject || c.onCall || kind === "work" ? withWork(nature) : nature;
     let prompt: string;
     let unreadIds: number[] = [];
     let given: Running["notice"];
@@ -629,6 +644,7 @@ export class Life {
       accountsFile: tilde(c.accountsFile),
       connections: this.connections,
       role: this.role,
+      projects: this.projects,
       board: this.boardNews,
       previousWakeAt: brain.lastWakes(2, "wake").find((x) => x.id !== wakeId)?.startedAt ?? null,
     };

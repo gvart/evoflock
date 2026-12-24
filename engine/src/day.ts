@@ -37,20 +37,24 @@ export function takeTask(brain: Brain, task: string | undefined, wakeId: number)
 const list = (work: Goal[]) => work.map((g) => `[${g.id}] ${JSON.stringify(g.text.length > 300 ? `${g.text.slice(0, 299)}…` : g.text)}`).join(", ");
 
 /** What this part of the day is for, as a wake in it is told. */
-export function kindLine(kind: Kind, until: number, zone: string, work: Goal[]): string | null {
+export function kindLine(kind: Kind, until: number, zone: string, work: Goal[], projects = false): string | null {
   const end = `until ${clockAt(until, zone)}`;
   if (kind === "work") {
     return work.length
-      ? `This is your time for work, ${end}. Your person gave you this to do, kept in your goals: ${list(work)}. Go on with it before anything else, and mark a goal done when it is.`
+      ? `This is your time for work, ${end}. Your person gave you this to do, kept in your goals: ${list(work)}. Go on with it${projects ? ", and with the steps that are yours in a project," : ""} before anything else, and mark a goal done when it is.`
+      : projects ? `This is your time for work, ${end}. If a step of a project is yours to do now, go on with that before anything else. If your person asked you for something, do that too. If there is nothing to do, do what you like, or rest.`
       : `This is your time for work, ${end}. If your person asked you for something, in a message or a room, do that. If there is nothing to do, do what you like, or rest.`;
   }
-  if (kind === "rest") return `This is your free time, ${end}. No work is asked of you now${work.length ? ", and what your person gave you can wait" : ""}. Talk with others, look at the boards, draw on your canvas, or go on with something of your own.`;
-  if (kind === "anything") return `This time is yours to fill, ${end}: ${work.length ? "work, " : ""}something of your own, others, or rest.`;
+  if (kind === "rest") return `This is your free time, ${end}. No work is asked of you now${work.length || projects ? ", and what your person gave you can wait" : ""}. Talk with others, look at the boards, draw on your canvas, or go on with something of your own.`;
+  if (kind === "anything") return `This time is yours to fill, ${end}: ${work.length || projects ? "work, " : ""}something of your own, others, or rest.`;
   return null;
 }
 
 export const ON_CALL =
   "You are on call: no clock wakes you, only a message from your person. Do what they ask, tell them what came of it, and rest. You then sleep until they write again, however long you say you want to rest.";
+
+/** With the line above, for one that is in a project with others. */
+export const ON_CALL_PROJECT = " A step of a project that you can begin wakes you too, and you go on waking until you have handed it in.";
 
 /** Told at its birth, with the task it was given. */
 export const taskLine = (work: Goal[]): string => `Your person has something for you to do, kept in your goals: ${list(work)}. Mark it done when it is.`;

@@ -285,6 +285,12 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
       if (!token || !ask || !sameWord(token, ask)) throw new Refused(401, SAYS.token)
     }
     if (req.method === 'GET' && address === '/spend') { fromHelper(); return tell(res, till.spent) }
+    if (req.method === 'GET' && address === '/spend/of') {
+      fromHelper()
+      const q = new URLSearchParams(query), [creature, from, to] = ['creature', 'from', 'to'].map((k) => q.get(k))
+      if (![creature, from, to ?? '0'].every((v) => /^\d{1,15}$/.test(v ?? ''))) throw new Refused(400, 'creature, from and to must be whole numbers')
+      return tell(res, () => till.spentIn(Number(creature), Number(from), to === null ? null : Number(to)))
+    }
     if (connections && /^\/asks(\/|$)/.test(address)) { fromHelper(); return connections.person(req, res, address) }
     if (connections && /^\/connections(\/|$)/.test(address)) return connections.creature(req, res, address, token)
     const who = token ? byToken(o.dir, token) : null

@@ -1,0 +1,50 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { No, type Chat } from './chat.ts'
+import type { AnyCommand } from './helper-client.ts'
+import type { Result } from './helper.ts'
+import type { Projects } from './projects.ts'
+import { readSmall, type How } from './role-serve.ts'
+
+/** The projects of a team as its creatures reach them: under /project on the board's address, with the same token. One that is
+ *  in none gets the answer of any address that is not there. */
+export type ProjectServe = { projects: Projects; chat: Chat; how(id: number): How }
+
+const MAX_BODY = 256 * 1024
+const send = (res: ServerResponse, status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
+
+export function projectForCreature(o: ProjectServe) {
+  o.chat.lent = (id, by) => o.projects.lends(id, by)
+  return async function route(id: number, req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+    const path = new URL(req.url ?? '/', 'http://board').pathname
+    if (path !== '/project' && !path.startsWith('/project/')) return false
+    try {
+      const me = o.chat.me(id), seen = me && o.projects.seenBy(me)
+      if (!me || !seen) throw new No('not found', 404)
+      const what = `${req.method} ${path}`
+      if (what === 'GET /project') send(res, 200, seen)
+      else if (what === 'POST /project/do') {
+        const b = await readSmall(req, MAX_BODY), h = o.how(id)
+        send(res, 200, o.projects.act(me, b, h.state === 'awake' && h.since ? Date.parse(h.since) : null))
+      } else throw new No('not found', 404)
+    } catch (err) {
+      if (!(err instanceof No)) console.error('project:', err)
+      send(res, err instanceof No ? err.status : 500, { error: err instanceof No ? err.message : 'that failed' })
+    }
+    return true
+  }
+}
+
+/** What is looked at every minute: who is gone, what is still owed, what the work costs. */
+export async function lookAfter(projects: Projects, ask: (c: AnyCommand, creature?: number) => Promise<Result>): Promise<void> {
+  projects.settle()
+  const stopped = await projects.count(async (of) => {
+    const r = await ask({ do: 'project-spent', of })
+    if (!r.ok || !r.costs) throw new Error(r.error ?? 'the helper failed')
+    return r.costs
+  })
+  for (const { project, who } of stopped) for (const l of who) {
+    // its engine tells it as well; one from before that goes on until its own limit
+    const r = await ask({ do: 'project-rest', why: `sent it to rest: the money for the project ${JSON.stringify(project)} is used up` }, l.creature)
+    if (!r.ok) console.error(`creature ${l.creature} could not be sent to rest:`, r.error)
+  }
+}

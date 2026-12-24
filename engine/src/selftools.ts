@@ -1,5 +1,5 @@
 import { chatFrom, knownAs, type ChatClient } from "./chat.ts";
-import { chatTools } from "./chat-tools.ts";
+import { chatTools, sendFiles } from "./chat-tools.ts";
 import { boardFrom, OWN_BOARDS_KEY, type BoardClient } from "./board.ts";
 import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -26,6 +26,7 @@ import { openJournal } from "./journal.ts";
 import { accountSecrets, removeOwnAccount, saveAccount } from "./accounts.ts";
 import { CONNECTIONS_KEY, connectionsFrom, connectionTools } from "./connections.ts";
 import { ROLE_KEY, rolesFrom, roleTools } from "./roles.ts";
+import { PROJECTS_KEY, projectsFrom, projectTools } from "./projects.ts";
 
 const MIN = 60_000;
 const kinds = ["episode", "belief", "preference", "person", "project", "skill", "question", "self"] as const;
@@ -276,6 +277,11 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
   if (connections) connectionTools(server, connections, config.homeDir);
   const roles = brain.state(ROLE_KEY) ? rolesFrom(process.env.ROLE_URL, process.env.ROLE_TOKEN) : null;
   if (roles) roleTools(server, roles);
+  const projects = brain.state(PROJECTS_KEY) ? projectsFrom(process.env.PROJECT_URL, process.env.PROJECT_TOKEN) : null;
+  if (projects) projectTools(server, brain, projects, async (files) => {
+    if (files.length && !chat) throw new Error("files cannot be sent just now; hand it in without them");
+    return files.length ? (await sendFiles(chat!, config, files)).map((f) => f.id) : [];
+  });
   if (board) boardTools(server, board, config.homeDir, !!brain.state(OWN_BOARDS_KEY));
   return server;
 }

@@ -580,6 +580,23 @@ test('a zone written into the creature\'s config.json or limits.json does not re
   assert.notEqual(readDesk(w.models).ask, d.ask, 'a new word at each start')
 })
 
+test('what work on a project cost is asked of the relay, and only counted for a model with a price', async () => {
+  const f = await spendServer(() => ({ usd: 0.25 }))
+  const w = mindWorld({ relayPort: f.port })
+  try {
+    w.s.openDesk()
+    const of = [{ id: 7, creature: 1, from: 1000, to: 2000 }, { id: 8, creature: 1, from: 3000, to: null }]
+    assert.deepEqual(await w.s.handle({ do: 'project-spent', of }), { ok: true, costs: of.map(({ id }) => ({ id, usd: 0, counted: false })) })
+    assert.equal(f.asked.length, 0, 'without such a model nobody is asked')
+    const { model: m } = await w.addPaid()
+    await w.s.handle({ do: 'creature-model', model: m!.id, limit: { kind: 'money', day: 1, week: 5 } })
+    assert.deepEqual((await w.s.handle({ do: 'project-spent', of })).costs, of.map(({ id }) => ({ id, usd: 0.25, counted: true })))
+    assert.deepEqual(f.asked.map((x) => x.url).sort(), ['/spend/of?creature=1&from=1000&to=2000', '/spend/of?creature=1&from=3000'])
+    for (const bad of [undefined, [{ id: 1 }], [{ id: 1, creature: 1, from: '1&creature=2', to: null }]]) assert.equal((await w.s.handle({ do: 'project-spent', of: bad } as any)).status, 400)
+  } finally { await f.close() }
+  assert.equal((await w.s.handle({ do: 'project-spent', of: [{ id: 7, creature: 1, from: 1, to: null }] })).status, 503, 'never taken for nothing')
+})
+
 test('wake-now with no money left is 409 and writes no file; with the relay away it is 503 and writes none', async () => {
   let now: Record<string, object> = {}
   const f = await spendServer(() => now)

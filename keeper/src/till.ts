@@ -309,5 +309,8 @@ export function makeTill(o: RelayOptions) {
     }]
   }))
 
-  return { few, right, askTime, compare, take, settled, left: leftSoon, spent, close: () => { closed = true } }
+  /** What one creature spent from one moment up to another, or up to now, with every model; in dollars. */
+  const spentIn = (creature: number, from: number, to: number | null) => ({ usd: usd(Math.max(0, spend.spentSince(creature, from) - (to === null ? 0 : spend.spentSince(creature, Math.max(from, to))))) })
+
+  return { few, right, askTime, compare, take, settled, left: leftSoon, spent, spentIn, close: () => { closed = true } }
 }
