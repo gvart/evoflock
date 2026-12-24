@@ -30,24 +30,27 @@ const drawBody = (() => {
 
 const COLOURS = ['#FF9ECF', '#E3B878', '#A9B8FF', '#B7D36A', '#7FD0C2', '#F2A07B', '#C4A8FF', '#8FC7E8', '#E5D36B', '#E58FA8', '#9BD69B', '#D6AE9A']
 export const GONE = '#7C868C'
-/** A creature keeps its colour through its life, the same on every page and on every visit. */
-export const colourOf = (c) => {
-  if (!c || c.alive === false) return GONE
+/** One or two colours: those it got from its parents, or else the one of its number. */
+export const coloursOf = (c) => {
+  // only colours: these end up inside a drawing, and a creature on another computer says its own
+  if (c.colours?.length && c.colours.every((x) => /^#[0-9a-f]{6}$/i.test(x))) return c.colours
   const n = String(c.id).split(':').reduce((a, x) => a * 31 + (Number(x.replace(/\D/g, '')) || 0), 0) + (c.lifeId ?? 1) - 1
-  return COLOURS[(((n - 1) % COLOURS.length) + COLOURS.length) % COLOURS.length]
+  return [COLOURS[(((n - 1) % COLOURS.length) + COLOURS.length) % COLOURS.length]]
 }
-const plain = (w, colour, awake) => {
+/** A creature keeps its colour through its life, the same on every page and on every visit. */
+export const colourOf = (c) => (!c || c.alive === false ? GONE : coloursOf(c)[0])
+const plain = (w, colour, awake, mix) => {
   const px = (v) => `${Math.max(2, Math.round(v))}px`, s = Math.max(2, Math.round(w * 0.1))
   const eye = (side) => (awake ? html`<i style=${`top:38%;${side}:29%;width:${px(w * 0.095)};height:${px(w * 0.135)};border-radius:50%`}></i>` : html`<i style=${`top:47%;${side}:24%;width:${px(w * 0.14)};height:${px(w * 0.035)};border-radius:3px`}></i>`)
-  return html`<span class="cr-plain" style=${`background:${colour};box-shadow:inset -${s}px -${Math.round(s * 1.2)}px 0 rgba(0,0,0,.16),inset ${Math.round(s * 0.8)}px ${s}px 0 rgba(255,255,255,.26)`}>${eye('left')}${eye('right')}</span>`
+  return html`<span class="cr-plain" style=${`background:${mix ? `linear-gradient(100deg,${colour} 56%,${mix} 57%)` : colour};box-shadow:inset -${s}px -${Math.round(s * 1.2)}px 0 rgba(0,0,0,.16),inset ${Math.round(s * 0.8)}px ${s}px 0 rgba(255,255,255,.26)`}>${eye('left')}${eye('right')}</span>`
 }
 /** A creature, `w` wide. `c` is one of house.creatures; below 38 px it is drawn plain. Purely a picture: write its name and
- *  its state beside it, or give `label`. `mix`: a second colour, for a child that takes after two.
+ *  its state beside it, or give `label`. `colour` and `mix`: other colours than its own; a child that takes after two has a second one, `mix`.
  *  `mark`: 'gold' or 'crown', for one that lives long as it is. */
 export function creature(c, w, o = {}) {
-  const colour = o.colour ?? colourOf(c), awake = o.awake ?? !!c?.awake, face = o.face ?? (awake ? 'awake' : 'asleep'), b = o.body ?? c?.body
+  const colour = o.colour ?? colourOf(c), mix = o.mix ?? (o.colour || !c || c.alive === false ? null : coloursOf(c)[1]), awake = o.awake ?? !!c?.awake, face = o.face ?? (awake ? 'awake' : 'asleep'), b = o.body ?? c?.body
   const box = `width:${w}px;height:${Math.round(w * 0.92)}px`
-  const inside = w < 38 ? plain(w, colour, awake) : raw(drawBody({ c: colour, s: b?.shape ?? 'born', b: b?.sign ?? '', a: b?.second ?? '', g: b?.glow ?? '', f: face, w, r: o.mark ?? '', ...(o.mix ? { m: o.mix } : {}) }))
+  const inside = w < 38 ? plain(w, colour, awake, mix) : raw(drawBody({ c: colour, s: b?.shape ?? 'born', b: b?.sign ?? '', a: b?.second ?? '', g: b?.glow ?? '', f: face, w, r: o.mark ?? '', ...(mix ? { m: mix } : {}) }))
   const lit = awake && w >= 90 ? html`<span class="cgl" style=${`background:radial-gradient(closest-side,${colour},transparent)`}></span>` : ''
   return o.label ? html`<span class="cr" role="img" aria-label=${o.label} style=${box}>${lit}${inside}</span>` : html`<span class="cr" aria-hidden="true" style=${box}>${lit}${inside}</span>`
 }
