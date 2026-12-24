@@ -45,6 +45,7 @@ import { addHosts, Gathering, machineOf, ofBody, reasonsOf, type Needs, type One
 import { doMany, readSteps, type Doer, type Outcome } from './many.ts'
 import { cutSteps, stepsOf, stepsText, versionBefore, type Span, type Step } from './steps.ts'
 import type { AnyCommand } from './helper-client.ts'
+import type { BoundsCommand } from './bounds-set.ts'
 import { bringsPicture, connectionPages } from './web-connections.ts'
 import { readMachine } from './machine.ts'
 import { experimentPages } from './web-experiments.ts'
@@ -1285,6 +1286,22 @@ function makeSite(o: SiteOptions) {
     const { status: _s, ...out } = r
     return json(res, r.ok ? 200 : 409, out)
   }
+  /** What a creature may use of the computer. */
+  async function boundsRoute(req: IncomingMessage | null, res: ServerResponse) {
+    let c: BoundsCommand = { do: 'bounds-get' }
+    if (req) {
+      let b: Record<string, unknown>
+      try { b = obj(await readBody(req)) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+      c = { ...b, do: 'bounds-set' }
+    }
+    const r = await ask(c)
+    if (req) try {
+      const set = Object.fromEntries((['internet', 'commands'] as const).flatMap((k) => { const v = (c as Record<string, unknown>)[k]; return typeof v === 'boolean' ? [[k, v]] : [] }))
+      o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: c.do, ok: r.ok, ...set, ...(r.error ? { error: r.error } : {}) } })
+    } catch { /* it ran */ }
+    if (!r.ok || !r.bounds) return json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed' })
+    return json(res, 200, { bounds: r.bounds })
+  }
   function download(res: ServerResponse, id: number) {
     const l = lifeById(id)
     // only a life that is over, and only the archive lives.json names
@@ -1639,6 +1656,7 @@ function makeSite(o: SiteOptions) {
     if (c.do.startsWith('genome-') || c.do.startsWith('genes-')) return json(res, 400, { ok: false, error: 'genes have routes of their own' })
     if (c.do.startsWith('connection-')) return json(res, 400, { ok: false, error: 'connections have routes of their own' })
     if (c.do.startsWith('mix-') || c.do === 'family-get' || c.do === 'costs-get' || c.do === 'lab-set') return json(res, 400, { ok: false, error: 'mixing, the family and the costs have routes of their own' })
+    if (c.do.startsWith('bounds-')) return json(res, 400, { ok: false, error: 'what it may use has a route of its own' })
     if (c.do.startsWith('catch-')) return json(res, 400, { ok: false, error: 'the chat has routes of its own' })
     if (c.do.startsWith('trial-')) return json(res, 400, { ok: false, error: 'the lab has routes of its own' })
     if (c.do.startsWith('project-')) return json(res, 400, { ok: false, error: 'projects of a team have routes of their own' })
@@ -1867,6 +1885,7 @@ function makeSite(o: SiteOptions) {
         const rows = brain((db) => db.prepare('SELECT id, direction, text, at, read_at AS readAt FROM messages ORDER BY id DESC LIMIT 200').all().reverse())
         return json(res, 200, { brain: rows ? 'ok' : 'unavailable', messages: rows ?? [] })
       }
+      if (path === '/api/bounds') return boundsRoute(null, res)
       if (path === '/api/settings') {
         let r: Result
         try { r = await o.send({ do: 'settings-get' }) } catch (err) { r = { ok: false, error: err instanceof Error ? err.message : String(err) } }
@@ -1915,6 +1934,7 @@ function makeSite(o: SiteOptions) {
       fed.hosts.remove(hd[1]!)
       return json(res, 200, { ok: true })
     }
+    if (method === 'PUT' && path === '/api/bounds') return boundsRoute(req, res)
     if (method === 'POST' && path === '/api/command') return command(req, res)
     if (method === 'POST' && path === '/api/genomes' && !o.scoped) return genomeChange(req, res)
     const gd = /^\/api\/genomes\/([a-z0-9]{12})$/.exec(path)

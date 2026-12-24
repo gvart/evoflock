@@ -36,6 +36,7 @@ import { makeMixing } from './mixing.ts'
 import { makeTrials, type Trials } from './trials.ts'
 import { BRAIN, readIndex, type Index } from './version-list.ts'
 import { makeAsks } from './asks.ts'
+import type { Binder } from './bounds-set.ts'
 import type { Stretch } from './projects.ts'
 import { makeExperiments, type Experiments } from './experiments.ts'
 import type { Nature } from './genes.ts'
@@ -73,6 +74,8 @@ export type StewardOptions = {
     free?: Omit<FreeOptions, 'save' | 'test'> }
   /** for how many more copies this computer has memory now, and how many of them may be awake at once */
   lab?: { room(): number; atOnce(free: boolean): number }
+  /** what is switched off for creatures, and keeps it so; without it nothing can be */
+  binder?: Binder
   /** restarts this computer a moment later; left out where that cannot be done */
   reboot?(): void
 }
@@ -111,8 +114,9 @@ export function makeSteward(o: StewardOptions) {
     const lives = ids().flatMap((n) => { const k = envFor(n)?.life?.keeperData; return k === undefined ? [] : readLives(k).filter((l) => n !== id || l.diedAt !== null).map((l) => l.name) })
     return [...now, ...lives, ...(st ? await boardNames({ uid: st.uid, gid: st.gid }, board) : [])].filter((n) => n !== null)
   }
+  const unbound = (id: number, from?: number) => (o.binder ? { unbound: () => o.binder!.born(id, from) } : {})
   function envFor(id: number): HelperEnv | null {
-    if (id === 1) return { ...o.one, others: () => othersOf(1), gone: () => gone }
+    if (id === 1) return { ...o.one, others: () => othersOf(1), gone: () => gone, ...unbound(1) }
     const e = readRegistry(o.roots.keeperData).find((c) => c.id === id)
     if (!e) return null
     const p = pathsOf(o.roots, id)
@@ -129,6 +133,7 @@ export function makeSteward(o: StewardOptions) {
       ...(claudes.has(id) ? { claude: claudes.get(id)! } : {}),
       ...(o.accounts ? { central: centralFor(o.accounts, id) } : {}),
       ...(o.connections ? { disconnect: () => takeBack(o.connections!, id) } : {}),
+      ...unbound(id),
     }
   }
 
@@ -525,7 +530,7 @@ export function makeSteward(o: StewardOptions) {
       const at = id = free?.id ?? addCreature(o.roots.keeperData, o.clock(), true).id
       taken.add(at)
       o.host.prepare(at)
-      const r = await run(at, { ...n, ...(name === undefined && seed.parents[0]!.name ? { name: seed.parents[0]!.name } : {}) }, { ...envFor(at)!, seed, ...(chance || of.lab ? { lab: true as const } : {}) })
+      const r = await run(at, { ...n, ...(name === undefined && seed.parents[0]!.name ? { name: seed.parents[0]!.name } : {}) }, { ...envFor(at)!, seed, ...unbound(at, chance ? undefined : of.creature), ...(chance || of.lab ? { lab: true as const } : {}) })
       if (!r.ok) throw new Refused(r.status ?? 409, r.error ?? 'it could not be woken')
       whole = undefined // the birth sees to it
       return { ...r, creatureId: at }
@@ -727,6 +732,20 @@ export function makeSteward(o: StewardOptions) {
   }
   const owedBy = (id: number, env: HelperEnv, marks: string[], words: Words[] = []): OwedKin => ({ marks, words, creature: id, lifeId: lifeOf(env), left: ids() })
 
+  const livesNow = (id: number) => { const env = envFor(id); return !!env && inhabited(env) === true && !(env.life && isOver({ ...env, ...env.life })) }
+  async function handleBounds(c: Record<string, unknown>, id: number, env: HelperEnv): Promise<Result> {
+    try {
+      if (!o.binder) throw new Refused(409, 'nothing can be switched off for creatures on this host')
+      if (c.do === 'bounds-get') {
+        if (Object.keys(c).length > 1) throw new Refused(400, 'bounds-get takes nothing else')
+        if (!livesNow(id)) throw new Refused(409, 'nobody lives there')
+        return { ok: true, bounds: o.binder.view(id, env) }
+      }
+      if (c.do !== 'bounds-set') throw new Refused(400, 'unknown command')
+      return { ok: true, bounds: await o.binder.set(id, env, c, () => livesNow(id), (fn) => inTurn(id, fn)) }
+    } catch (err) { return failed(String(c.do), err) }
+  }
+
   async function handleAny(cmd: unknown): Promise<Result> {
     const c = isObj(cmd) ? cmd : {}
     if (typeof c.do === 'string' && /^(role|group|ask)-/.test(c.do)) return handleRoles(c)
@@ -800,6 +819,7 @@ export function makeSteward(o: StewardOptions) {
       if (why) throw new Refused(409, why)
     } catch (err) { return failed('wake-now', err) }
     const what = typeof rest?.do === 'string' ? rest.do : ''
+    if (what.startsWith('bounds-')) return handleBounds(rest, id, env)
     if (what === 'copy-keep') return Object.keys(rest).length > 1 ? { ok: false, status: 400, error: 'copy-keep takes nothing else' } : copyKeep(id, env)
     if (o.accounts && what.startsWith('accounts-')) return handleOwn(o.accounts, rest, id, env)
     if (what === 'memory-forget') {
@@ -879,6 +899,8 @@ export function makeSteward(o: StewardOptions) {
     /** What waited for the end of a wake or sleep is done for each creature that is asleep now: a token and the restart it
      *  needs, and the end of its earlier model. At the helper's start, every creature gets its mind.json again, and one
      *  that died meanwhile loses its model. No creature waits for another. */
+    /** What was switched off for a creature reaches it, and so does a new engine for one that cannot change its own. */
+    keepBounds: async (): Promise<void> => { await o.binder?.keep(envFor, livesNow, asleep, inTurn) },
     settleMinds: async (start = false): Promise<void> => { await Promise.all(ids().map((id) => settle(id, start))) },
     /** At the helper's start: a container creature's birth that was running is over, as creature 1's is. */
     abandonBirths(): void {

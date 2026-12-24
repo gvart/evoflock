@@ -9,6 +9,8 @@ import { connectionRoutes } from './connection-call.ts'
 import { openAsks, type Asks } from './connection-asks.ts'
 import { openUses, type Uses } from './connection-uses.ts'
 import type { Spend } from './spend.ts'
+import { boundOf, isOff } from './bounds.ts'
+import { checkOther, claudeRoute } from './claude-way.ts'
 import { makeTill, PAID, type End, type Paid } from './till.ts'
 
 export { LAST_WAKE_MS, PAID } from './till.ts'
@@ -104,6 +106,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     return uses
   }
   const connections = o.connections === undefined ? null : connectionRoutes(o.connections, openedAsks, openedUses)
+  const claude = claudeRoute(o)
   /** theirs: it is what a provider said, in our words. With rules an error looks as in that format. */
   const refuse = (res: ServerResponse, rules: FormatRules | undefined, status: number, message: string, more: { headers?: OutgoingHttpHeaders; theirs?: Kind } = {}) => {
     if (res.headersSent) return void res.destroy()
@@ -282,6 +285,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
   }
 
   async function route(req: IncomingMessage, res: ServerResponse) {
+    if (/^\/claude(\/|\?|$)/.test(req.url ?? '')) return claude.handle(req, res)
     const at = Date.now()
     const found = req.method === 'POST' ? formatAt(req.url ?? '') : undefined
     const other = found?.rules.word && req.headers[found.rules.word]
@@ -346,6 +350,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     }, req)
     if (holds) { hold(who.creature, raw.length - body); body = raw.length }
     const { rules } = found
+    if (who.creature && isOff(boundOf(o.dir, who.creature), 'internet')) checkOther(found.format, raw)
     // what of its headers goes on; one with odd signs in it does not
     const pass = Object.fromEntries((rules.pass ?? []).flatMap((h) => { const v = req.headers[h]; return typeof v === 'string' && /^[\w.,: -]{1,2000}$/.test(v) ? [[h, v]] : [] }))
     let checked: Checked | null = null
@@ -456,7 +461,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     server.once('error', reject)
     server.listen(o.port, o.host ?? '0.0.0.0', () => {
       const addr = server.address()
-      resolve({ port: typeof addr === 'object' && addr ? addr.port : o.port, close: () => new Promise<void>((done) => { till.close(); asks?.close(); asks = null; uses?.close(); uses = null; server.close(() => done()); server.closeAllConnections(); for (const up of running) up.destroy() }) })
+      resolve({ port: typeof addr === 'object' && addr ? addr.port : o.port, close: () => new Promise<void>((done) => { till.close(); claude.close(); asks?.close(); asks = null; uses?.close(); uses = null; server.close(() => done()); server.closeAllConnections(); for (const up of running) up.destroy() }) })
     })
   })
 }

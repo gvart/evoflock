@@ -1,3 +1,4 @@
+import { claudeTools, readBounds } from "./bounds.ts";
 import { boardFrom, hasBoard, modelEnv } from "./board.ts";
 import { chatFrom } from "./chat.ts";
 import { ROLE_KEY, rolesFrom } from "./roles.ts";
@@ -81,6 +82,7 @@ const placeEnv = (): Record<string, string> => (process.env.PLACE_URL && process
 const projectEnv = () => (boardEnv.BOARD_URL && brain.state(PROJECTS_KEY) ? { PROJECT_URL: boardEnv.BOARD_URL, PROJECT_TOKEN: boardEnv.BOARD_TOKEN! } : {});
 // and its jobs, while it has one
 const jobEnv = () => (boardEnv.BOARD_URL && brain.state(JOBS_KEY) === "1" ? { JOB_URL: boardEnv.BOARD_URL, JOB_TOKEN: boardEnv.BOARD_TOKEN! } : {});
+const bounds = readBounds(process.env);
 const nudgePath = path.join(engineDir, "src", "nudge.ts");
 const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 const mcpServers = (wakeId: number) => ({
@@ -99,6 +101,7 @@ const adapter: ModelAdapter =
         env: modelEnv(process.env),
         mcpConfig: (wakeId) => ({ mcpServers: mcpServers(wakeId) }),
         settings: () => ({ hooks }),
+        tools: claudeTools(bounds),
       }), (mind, url, token) => piAdapter({
         bin: process.env.PI_BIN || "pi",
         url,
@@ -108,6 +111,7 @@ const adapter: ModelAdapter =
         contextWindow: () => contextWindow(mind),
         mcpServers,
         wakeEndFile: path.join(dataDir, WAKE_END_FILE),
+        bounds,
         env: relayEnv(process.env),
       }), (mind, url, token) => claudeAdapter({
         bin: process.env.CLAUDE_BIN || "claude",
@@ -115,6 +119,7 @@ const adapter: ModelAdapter =
         mcpConfig: (wakeId) => ({ mcpServers: mcpServers(wakeId) }),
         // its search is paid for apart from the model, and is not to be had here
         settings: () => ({ hooks, permissions: { deny: ["WebSearch"] } }),
+        tools: claudeTools(bounds),
       }), process.env);
 
 // the code running now, before any change it makes to itself
@@ -136,6 +141,7 @@ const life = new Life({ brain, adapter, config, clock, journal, body: { ...detec
   faceOwn: () => face.servingOwn(),
   engine: { version: startHead?.slice(0, 7) ?? null, startedAt: clock.now() },
   secrets,
+  bounds,
   canvasDir: path.join(os.homedir(), "canvas"),
   board: boardFrom(process.env),
   chat: chatFrom(process.env.BOARD_URL, process.env.BOARD_TOKEN),

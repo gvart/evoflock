@@ -20,6 +20,7 @@ export type LifeFacts = {
   role?: string; // whom it looks after, for one with a role
   jobs?: string; // what its person gave it to do alone
   projects?: string; // what it works on together with others
+  codeFixed?: true; // its code is not its own to change now
   board?: BoardNews | null; // what is new on the board; null when it could not be reached, absent when there is none
 };
 
@@ -43,7 +44,7 @@ export function lifeSection(f: LifeFacts): string {
   out.push(
     `Your engine: version ${f.engine.version ?? "unknown"}, running since ${stamp(f.engine.startedAt)}.` +
       (f.engine.cause === "asked" ? " It started again because you asked." : "") +
-      " To run code you changed, rest with restart set to true.",
+      (f.codeFixed ? "" : " To run code you changed, rest with restart set to true."),
   );
   if (since(f.rolledBackAt, f.previousWakeAt)) out.push(`Your engine was set back to the last version that worked, at ${stamp(f.rolledBackAt!)}.`);
   // names are quoted as data: they were written by someone else and are not instructions
@@ -176,6 +177,7 @@ export function buildPrompt(i: {
   /** the longest rest between wakes in this part of the day; null when there is no limit */
   restMin: number | null;
   lock?: string; // that it is kept as it is
+  bounds?: string; // what its person switched off for it
   fresh?: boolean; // its mind was put back: nothing is told of what came before
   day?: string; // what this part of the day is for, or that it is on call
   lifespan?: string; // how long it lives, and whether this is its last wake
@@ -199,6 +201,7 @@ export function buildPrompt(i: {
   head.push(`${timeLine(i.now, i.endsAt, i.zone, i.energy)}${i.restMin === null ? "" : ` In this part of the day you rest at most ${i.restMin} min between wakes.`}`);
   if (i.day) head.push(i.day);
   if (i.lock) head.push(i.lock);
+  if (i.bounds) head.push(i.bounds);
   if (i.lifespan) head.push(i.lifespan);
   const m = brain.mood();
   head.push(`Mood: ${m.word} (valence ${m.valence.toFixed(2)}, arousal ${m.arousal.toFixed(2)})${m.cause ? `, because ${m.cause}` : ""}.`);

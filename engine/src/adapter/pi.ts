@@ -4,6 +4,8 @@ import type { Socket } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { piTools } from "../bounds.ts";
+import type { Bounds } from "../bounds.ts";
 import type { EndReason, ModelAdapter, ModelEvent, WakeRequest } from "./types.ts";
 
 const KILL_AFTER_MS = 10_000;
@@ -133,6 +135,15 @@ function writeConfig(dir: string, file: string, content: object): void {
   fs.writeFileSync(path.join(dir, file), JSON.stringify(content), { mode: 0o600 });
 }
 
+// Pi keeps code that it made ready in /tmp and runs it from there the next time: whoever writes files there writes programs.
+const NO_CACHE = { JITI_FS_CACHE: "false", NODE_DISABLE_COMPILE_CACHE: "1" };
+// For one that may start no program: in each of these a value can be a command, and Pi may read them again during a wake. Its
+// tool that writes files cannot change them then.
+function seal(dir: string): void {
+  for (const f of ["auth.json", "mcp-auth.json"]) writeConfig(dir, f, {});
+  for (const f of fs.readdirSync(dir)) fs.chmodSync(path.join(dir, f), 0o400);
+}
+
 // Each command Pi starts is a process group of its own, which outlives a SIGKILL to Pi. So Pi is halted
 // first, to start nothing new, then the group of each of its descendants goes, then Pi.
 // Returns what went wrong, if the descendants could not be found.
@@ -171,6 +182,7 @@ export function piAdapter(opts: {
   contextWindow(): number;
   mcpServers(wakeId: number): Record<string, object>;
   wakeEndFile: string;
+  bounds?: Bounds; // what it may use; all without
   env: NodeJS.ProcessEnv;
 }): ModelAdapter {
   // the token is in Pi's environment, so a tool can print it and a server can echo it
@@ -194,7 +206,7 @@ export function piAdapter(opts: {
       cacheWarming: "off", // no call that nobody asked for
     });
     if (req.kind === "sleep") return;
-    const servers: Record<string, any> = { ...opts.mcpServers(req.wakeId), web: { command: process.execPath, args: [WEBTOOLS] } };
+    const servers: Record<string, any> = { ...opts.mcpServers(req.wakeId), ...(opts.bounds?.internet === false ? {} : { web: { command: process.execPath, args: [WEBTOOLS] } }) };
     const mcpServers = Object.fromEntries(
       Object.entries(servers).map(([name, s]) => {
         const env = s.env && { env: Object.fromEntries(Object.entries(s.env).map(([k, v]) => [k, literal(String(v))])) };
@@ -209,9 +221,9 @@ export function piAdapter(opts: {
       "--mode", "json", "--agent-dir", dir, "--no-session", "--offline", "-nc", "-ns", "-np", "-na", "-ne",
       "--model", `mind/${req.model}`, "--system-prompt", req.system,
       // a sleep has no tools at all
-      ...(req.kind === "sleep" ? ["--no-tools", "--no-mcp"] : ["-e", "builtin:mcp", "-e", EXTENSION]),
+      ...(req.kind === "sleep" ? ["--no-tools", "--no-mcp"] : ["-e", "builtin:mcp", "-e", EXTENSION, ...(opts.bounds ? piTools(opts.bounds) : [])]),
     ];
-    const env = { ...opts.env, MIND_TOKEN: opts.token, CREATURE_WAKE_END: opts.wakeEndFile };
+    const env = { ...opts.env, MIND_TOKEN: opts.token, CREATURE_WAKE_END: opts.wakeEndFile, ...(opts.bounds?.commands === false ? NO_CACHE : {}) };
     const child = spawn(opts.bin, args, { cwd: req.cwd, env, stdio: ["pipe", "pipe", "pipe"] });
 
     const reader = { busy: false };
@@ -324,6 +336,7 @@ export function piAdapter(opts: {
       try {
         dir = fs.mkdtempSync(path.join(os.tmpdir(), "mind-")); // mode 0700
         configure(dir, req);
+        if (opts.bounds?.commands === false) seal(dir);
         end = yield* think(req, signal, dir);
       } catch (e) {
         end = { type: "end", reason: "error", costUsd: 0, detail: scrub(e instanceof Error ? e.message : String(e)) };
