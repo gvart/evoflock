@@ -3,6 +3,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { night, start, type Counts, type State } from '../../src/evolve.ts'
+import { markOf } from '../../src/genes.ts'
 import type { Index } from '../../src/version-list.ts'
 import { DEMO_PASSWORD, type Demo } from './demo.ts'
 
@@ -78,4 +79,14 @@ export async function kin(api: Api, version: string, id = 2): Promise<Kin> {
     return r.creatureId as number
   }
   return { child: await make('Linden', { version }), copy: await make('Moss two', { whole: true }) }
+}
+/** The demo starts no creature, so a child has no brain yet: here it gets what its first start would write, from the keeper's own
+ *  record of what it was born with. */
+export function wakeChild(d: Demo, child: number, parent = 2): void {
+  const born = JSON.parse(readFileSync(join(keeperOf(d, child), 'born-with.json'), 'utf8')) as { made: number; marks: [number, string][] }, file = join(d.dataOf(child), 'brain.db')
+  const nodes = d.brain(parent, (db) => { db.prepare('VACUUM INTO ?').run(file); return db.prepare('SELECT kind, text FROM nodes').all() as { kind: string; text: string }[] })
+  d.brain(child, (db) => {
+    db.exec('DELETE FROM nodes')
+    for (const [id, mark] of born.marks) { const n = nodes.find((x) => markOf(x.text) === mark); if (n) db.prepare('INSERT INTO nodes (id, kind, text, created_at, strength, valence, source_wake, archived) VALUES (?, ?, ?, ?, 0.7, 0.2, 1, 0)').run(id, n.kind, n.text, born.made) }
+  })
 }

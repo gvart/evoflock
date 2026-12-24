@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
 import { playCheckup } from './fixtures/new-checkup.ts'
-import { apiOf, body, kin, past, type Api, type Kin } from './fixtures/new-versions.ts'
+import { apiOf, body, kin, past, wakeChild, type Api, type Kin } from './fixtures/new-versions.ts'
 
 let house: Demo, api: Api, v: Awaited<ReturnType<typeof past>>, family: Kin
 test.beforeAll(async () => {
@@ -95,19 +95,23 @@ test('the eight genes, and one that stays here', async ({ page }) => {
 })
 
 test('whom a gene came from, and how it did in tests', async ({ page }) => {
-  // the demo house has nobody with two parents who took a test
-  await page.route('**/api/c/2/genes', async (r) => {
-    const v = await (await r.fetch()).json(), l = v.genes.find((g: any) => g.gene === 'beliefs').items
-    l[0].from = [0, 1]; l[1].from = [1]
-    await r.fulfill({ json: { ...v, sources: [{ creature: 3, life: 1, name: 'Iris' }, { creature: null, life: null, name: null }] } })
-  })
   const tests = [{ id: 'gap', name: 'Admits a gap', points: 80, give: 12, at: 1 }]
+  // the demo house has nobody who took a test
   await page.route(/\/api\/c\/2\/genome\?/, async (r) => r.fulfill({ json: { ...await (await r.fetch()).json(), tests } }))
-  const wrong = await enter(page, '#/c/2/genome/beliefs')
-  await expect(page.locator('.gn-fr')).toHaveText(['From Iris and somebody without a name', 'From somebody without a name'])
+  wakeChild(house, family.child)
+  const wrong = await enter(page, `#/c/${family.child}/genome/beliefs`)
+  await expect(page.locator('.gn-fr').first()).toHaveText('From Moss')
   await go(page, '#/c/2/genome/give')
   await expect(page.getByRole('listitem').filter({ hasText: 'Admits a gap' })).toContainText('80 of 100')
   expect(wrong).toEqual([])
+})
+
+test('a file that was brought shows its tests as what it says', async ({ page }) => {
+  await api('POST', '/genomes', { format: 'wren-genome', v: 1, name: 'Tested', made: 1, day: 3, generation: 1, genes: { beliefs: [{ text: 'Rain is good.', strength: 0.6, valence: 0.1 }] }, tests: [{ id: 'gap', name: 'Admits a gap', points: 70, give: 12, at: 1 }] })
+  await enter(page, '#/c/2/genome/bring')
+  await page.getByRole('listitem').filter({ hasText: 'Tested' }).getByRole('button', { name: 'Read it' }).click()
+  await expect(page.getByRole('dialog')).toContainText('70 of 100')
+  await expect(page.getByRole('dialog')).toContainText('Nobody here has checked them.')
 })
 
 test('a genome goes away as a file, and comes back in as one', async ({ page }) => {
