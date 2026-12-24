@@ -1,5 +1,5 @@
-// What starts jobs by itself: a call of another program, a new issue, a file in a folder. Over the real addresses, with the
-// real steward and a stand-in for GitHub.
+// What starts jobs by itself: a call of another program, a new e-mail, a new issue, a file in a folder. Over the real addresses, with the
+// real steward and stand-ins for GitHub and a mailbox.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
+import { mailServer, PASS } from './fixtures/services.ts'
 import { workIn } from './fixtures/work.ts'
 
 const watch = mkdtempSync(join(tmpdir(), 'watch-'))
@@ -157,6 +158,58 @@ test('a new issue starts a job, once; older ones, closed ones, pull requests and
   assert.equal(await one(start.id), undefined)
   // its jobs stay
   assert.equal((await jobsOf(start.id)).length, 4)
+})
+
+test('a new e-mail starts a job with what it says and its files, once; those of others do not, and all stay unread', async (t) => {
+  const m = await mailServer(t), put = (uid: number, user: string, subject: string, odd = false) => { m.box.mails.push({ uid, user, subject, odd }) }
+  const c = await api('POST', '/connections', { kind: 'mail', name: 'My mail', values: m.values })
+  assert.equal(c.status, 200, c.error)
+  const connection = (await api('GET', '/connections')).connections.find((x: any) => x.kind === 'mail').id
+  const make = (v: object) => api('POST', '/starts', { kind: 'mail', name: 'M', text: 'Read it.', who: 1, connection, ...v })
+  assert.match((await make({})).error, /say whose mails count/)
+  assert.match((await make({ from: ['ann'] })).error, /not an address/)
+  assert.equal((await make({ from: ['a@b.org'], connection: (await api('GET', '/connections')).connections.find((x: any) => x.kind === 'github')?.id ?? 'x' })).status, 409)
+  const { start } = await make({ from: [' Ann@Example.net ', '@friends.org'], subject: 'invoice', most: 2 })
+  assert.deepEqual([start.from, start.subject, start.anyone], [['ann@example.net', 'friends.org'], 'invoice', false])
+  put(43, 'eve', 'Invoice'); put(44, 'ann', 'Hello'); put(45, 'joann', 'Invoice'); put(46, 'ann', 'Your Invoice 7')
+  const [j] = await until(async () => { const l = await jobsOf(start.id); return l.length ? l : undefined }, 'no job came')
+  assert.equal(j.came.title, 'E-mail from Ann "A" Lee <ann@example.net>: Your Invoice 7')
+  assert.match(j.came.text, /Its id in the mailbox: INBOX:7:46\n\nHallo – wie geht es\?$/)
+  assert.deepEqual(j.files.map((f: any) => [f.name, f.size]), [['März.pdf', 11]])
+  await looks()
+  assert.equal((await jobsOf(start.id)).length, 1)
+  // one that cannot be read is told as such after some tries, and what is over the most waits
+  put(47, 'ann', 'invoice 8', true); put(48, 'ann', 'invoice 9')
+  await until(async () => /24 hours/.test((await one(start.id)).trouble), 'nothing is said')
+  let l = await jobsOf(start.id)
+  assert.equal(l.length, 2)
+  assert.match(l[1].came.text, /INBOX:7:47\n\n\[What it says could not be read\.\]$/)
+  // more than one page waits meanwhile, and the one for us is the oldest
+  for (let i = 100; i < 170; i++) put(i, 'eve', 'x')
+  await api('PATCH', `/starts/${start.id}`, { most: 50 })
+  await until(async () => (await jobsOf(start.id)).length === 3, 'the last one is lost')
+  // an empty inbox forgets nothing; one that is counted anew begins from there
+  const had = m.box.mails
+  m.box.mails = []; await looks(); m.box.mails = had; await looks()
+  assert.equal((await jobsOf(start.id)).length, 3)
+  m.box.validity = 8; await looks(); put(200, 'ann', 'Invoice 10')
+  l = await until(async () => { const x = await jobsOf(start.id); return x.length === 4 && x }, 'counted anew, nothing comes')
+  assert.match(l[3].came.text, /INBOX:8:200/)
+  assert.ok(!m.got.some((x) => /SELECT|STORE|BODY\[/.test(x)), 'it was only looked at')
+  assert.ok(!JSON.stringify(await api('GET', '/starts')).includes(PASS))
+  await api('PATCH', `/starts/${start.id}`, { on: false })
+})
+
+test('an e-mail in a mailbox that was empty is new', async (t) => {
+  const m = await mailServer(t), had = m.box.mails
+  m.box.mails = []
+  await api('POST', '/connections', { kind: 'mail', name: 'Empty', values: m.values })
+  const connection = (await api('GET', '/connections')).connections.find((x: any) => x.name === 'Empty').id
+  const { start } = await api('POST', '/starts', { kind: 'mail', name: 'E', text: 'Read it.', who: 1, connection, anyone: true })
+  await looks()
+  m.box.mails = had
+  await until(async () => (await jobsOf(start.id)).length === 1, 'the first one is lost')
+  await api('PATCH', `/starts/${start.id}`, { on: false })
 })
 
 test('new and changed files start one job, with a copy of them; nothing outside the folder is ever read', async () => {
