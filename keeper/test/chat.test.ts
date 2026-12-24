@@ -245,3 +245,88 @@ test('the words with one alone are those of its brain, once each, whoever sent t
   chat.face(w.at(-2)!.id, '❤️', true)
   assert.deepEqual(all(1).events.map((e) => [e.kind, e.alone, e.of, e.brain, e.text ?? e.was]), [['changed', true, p.n, 2, 'with one file'], ['face', true, null, 3, 'thanks']])
 })
+
+test('words for one alone in a room: the others get nothing of them, nor of the answer, and no gap in their numbers', () => {
+  const { chat, me, all, who } = world()
+  const r = chat.openRoom('kitchen', [1, 2])
+  for (const id of [1, 2]) { chat.next(me(id), 0, 0); chat.knows(me(id), 'jobs only') }
+  const before = JSON.stringify(all(2))
+  const said = chat.say(r, { text: 'a present for Moss, shh', only: 1, namesOk: true }).id
+  const got = all(1).events.at(-1)!
+  assert.deepEqual([got.text, got.only], ['a present for Moss, shh', true])
+  // whoever it is about is not told, by nothing that is done with it either
+  const n = chat.sayAs(me(1), { room: 1, text: 'a hat?', answers: got.n as number })
+  assert.equal(n.only, true)
+  chat.edit(said, 'a present for Moss, psst', true); chat.face(chat.words(r).at(-1)!.id, '🎩', true); chat.takeBack(said); chat.bringBack(said)
+  assert.equal(JSON.stringify(all(2)), before)
+  const [q, a] = chat.words(r).filter((w) => w.kind === 'said')
+  assert.deepEqual([q!.only, a!.only, a!.creature, q!.readBy], [{ creature: 1, name: 'Alba' }, { creature: 1, name: 'Alba' }, 1, []])
+  // an answer to it stays between the two, unless the owner says it to all: then what it answers is not told
+  chat.say(r, { text: 'yes, a hat', answers: a!.id })
+  assert.equal(JSON.stringify(all(2)), before)
+  chat.say(r, { text: 'who likes hats?', answers: a!.id, only: null })
+  assert.deepEqual([all(2).events.at(-1)!.text, all(2).events.at(-1)!.answers, all(1).events.at(-1)!.answers], ['who likes hats?', null, 'a hat?'])
+  no(() => chat.faceAs(me(2), 99, '🙂'), /no such message/)
+  no(() => chat.say(r, { text: 'x', only: 3 }), /not in this room/)
+  no(() => chat.say(r, { text: 'x', only: 1, ask: ['a', 'b'] }), /all of them/)
+  chat.changeRoom(r, { remove: [1] })
+  no(() => chat.say(r, { text: 'still there?', answers: a!.id }), /not in this room/)
+  // one whose engine would tell all of them its answer
+  chat.knows(me(2), 'jobs')
+  no(() => chat.say(r, { text: 'x', only: 2 }), /update it first/, 409)
+  assert.equal(chat.rooms().find((x) => x.id === r)!.members[0]!.takesOnly, false)
+  // of a life that is over, its name as it was
+  who.set(1, { name: 'Fern', life: 2 })
+  assert.equal(chat.words(r).find((w) => w.id === said)!.only!.name, 'Alba')
+})
+
+test('found by what it is, without a word: pictures, sounds, what is kept, in one room or all, page by page', () => {
+  const { chat, upload } = world()
+  const a = chat.openRoom('kitchen', [1, 2]), b = chat.openRoom('attic', [1])
+  const send = (r: number, name: string, text = '') => chat.say(r, { text, files: [upload(null, name).id] }).id
+  const pic = send(a, 'moon.png', 'the moon'), song = send(b, 'song.mp3'), voice = send(a, 'voice.weba'), more = send(b, 'sun.JPG'), list = send(a, 'list.txt')
+  const plain = chat.say(a, { text: 'the moon again' }).id
+  chat.pin(plain, true)
+  const ids = (q: string, o: Parameters<Chat['find']>[1]) => chat.find(q, o).map((w) => w.id)
+  assert.deepEqual(ids('', { kind: 'pictures' }), [more, pic])
+  assert.deepEqual(ids('', { kind: 'sounds' }), [voice, song])
+  assert.deepEqual(ids('', { kind: 'files', limit: 2 }), [list, more])
+  assert.deepEqual(ids('', { kind: 'files', limit: 2, before: more }), [voice, song])
+  assert.deepEqual(ids('', { kind: 'kept' }), [plain])
+  assert.deepEqual(ids('', { kind: 'pictures', room: a }), [pic])
+  assert.deepEqual(ids('moon', { kind: 'pictures' }), [pic])
+  assert.deepEqual(ids('moon', {}), [plain, pic])
+  assert.deepEqual(ids('', {}), [])
+  assert.deepEqual(ids('?!', { kind: 'pictures' }), [])
+  chat.takeBack(pic)
+  assert.deepEqual(ids('', { kind: 'pictures' }), [more])
+})
+
+test('a command typed in a room is kept there for the owner alone, with what came of it', () => {
+  const { chat, all } = world()
+  const r = chat.openRoom('kitchen', [1])
+  const before = JSON.stringify(all(1))
+  const id = chat.keepCommand(r, '/pause Moss', { ok: true, do: 'pause', results: [{ creature: { id: 2, name: 'Moss' }, ok: true, log: 7, canUndo: true }] })
+  assert.equal(JSON.stringify(all(1)), before)
+  const w = chat.words(r).at(-1)!
+  assert.deepEqual([w.id, w.kind, w.creature, w.text, (w.did as any).results[0].log], [id, 'did', null, '/pause Moss', 7])
+  chat.commandUndone(8)
+  assert.equal((chat.words(r).at(-1)!.did as any).results[0].canUndo, true)
+  chat.commandUndone(7)
+  assert.deepEqual([(chat.words(r).at(-1)!.did as any).results[0].canUndo, (chat.words(r).at(-1)!.did as any).results[0].undoneAt], [false, T0])
+  assert.deepEqual([chat.find('pause'), chat.rooms().find((x) => x.id === r)!.unread, chat.missed(r).words], [[], 0, []])
+  chat.closeRoom(r)
+  no(() => chat.mayCommand(r), /closed/, 409)
+})
+
+test('a chat from before opens with all its words', () => {
+  const { chat, me } = world()
+  const r = chat.openRoom('kitchen', [1])
+  chat.say(r, { text: 'old words' })
+  for (const c of ['only_to', 'only_life', 'did']) chat.db.exec(`ALTER TABLE words DROP COLUMN ${c}`)
+  const path = (chat.db.prepare('PRAGMA database_list').get() as { file: string }).file
+  const people = { ids: () => [1], name: () => 'Alba', life: () => ({ id: 1, bornAt: T0, alone: false }) }
+  const again = [new Chat(path, () => T0, people), new Chat(path, () => T0, people)]
+  assert.deepEqual(again.map((c) => [c.words(r).at(-1)!.text, c.words(r).at(-1)!.only]), [['old words', null], ['old words', null]])
+  assert.equal(again[0]!.next(me(1), 0, 0).events.at(-1)!.text, 'old words')
+})

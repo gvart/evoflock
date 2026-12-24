@@ -401,11 +401,11 @@ export class Brain {
   }
 
   // its own words in a room, under the number the chat gave them
-  saidIn(room: { room: number; name: string }, n: number, text: string, files: ChatFile[], wakeId: number): void {
+  saidIn(room: { room: number; name: string }, n: number, text: string, files: ChatFile[], wakeId: number, about: string | null = null): void {
     const now = this.clock.now();
     this.db
-      .prepare("INSERT OR IGNORE INTO heard (n, room, room_name, kind, text, files, at, read_at, source_wake) VALUES (?, ?, ?, 'mine', ?, ?, ?, ?, ?)")
-      .run(n, room.room, room.name, text, files.length ? JSON.stringify(files) : null, now, now, wakeId);
+      .prepare("INSERT OR IGNORE INTO heard (n, room, room_name, kind, text, about, files, at, read_at, source_wake) VALUES (?, ?, ?, 'mine', ?, ?, ?, ?, ?, ?)")
+      .run(n, room.room, room.name, text, about, files.length ? JSON.stringify(files) : null, now, now, wakeId);
     this.journal.write("said", wakeId, { text, room: room.name, ...(files.length ? { files: files.map((f) => f.name) } : {}) });
   }
 

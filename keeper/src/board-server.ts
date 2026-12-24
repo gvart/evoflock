@@ -109,7 +109,8 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
           }
         })
         o.board.look(me, only)
-        return json(res, 200, { threads })
+        const about = only.flatMap((id) => { const b = o.board.boardInfo(id)!; return b.about === null ? [] : [{ board: b.name, about: readable.get(id)!(b.about) }] })
+        return json(res, 200, { threads, ...(about.length ? { about } : {}) })
       }
       if (method === 'GET' && path === '/news') {
         // an engine that knows of own boards says up to when it was told

@@ -464,3 +464,13 @@ test('a database from before opens unchanged, and the service from before still 
   assert.deepEqual(again.boardsOf(2), [1, 9, f.id])
   again.close()
 })
+
+test('what a board is about comes with its threads, to those who are on it', async () => {
+  const w = await world()
+  try {
+    w.board.setBoard(w.garden.id, { about: 'What grows, and where' }, [])
+    assert.deepEqual((await w.c[2]!('GET', '/threads')).body.about, [{ board: 'garden', about: 'What grows, and where' }])
+    assert.equal((await w.c[3]!('GET', '/threads')).body.about, undefined)
+    assert.doesNotMatch(JSON.stringify((await w.c[3]!('GET', '/boards/find')).body), /grows/)
+  } finally { await w.s.close(); w.board.close() }
+})
