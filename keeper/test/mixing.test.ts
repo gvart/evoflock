@@ -81,6 +81,9 @@ test('one of the two is changed: what it was is a version, it keeps its life, an
   await w.no({ do: 'mix-get', id: m.id }, 404, /start it again/)
   // it goes back; a version still has the memory of the other one, and loses it when that is deleted
   await w.ok({ do: 'version-back', id: r.kept })
+  // and its journal tells of the days when it had it
+  mkdirSync(join(w.e.dataDir, 'journal'))
+  writeFileSync(join(w.e.dataDir, 'journal', '2026-12-20.jsonl'), JSON.stringify({ at: T, wakeId: 1, type: 'prompt', payload: { prompt: `- [9, belief] ${NEVER}` } }) + '\n')
   assert.deepEqual(w.texts(1), [...was, 'Learned since.'])
   await w.ok({ do: 'memory-forget', creature: w.other, id: 1, made: T + 501 })
   assert.deepEqual(w.holding(NEVER), [])

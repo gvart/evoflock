@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { EventLog, canonical } from '../src/log.ts'
+import { EventLog, canonical, hashV2, REMOVED, TRIM_AFTER_MS } from '../src/log.ts'
+import { CUT, wordsOf } from '../src/words.ts'
 import { tailJournal } from '../src/tail.ts'
 import { shotInterval, captureScreen } from '../src/sensors.ts'
 
@@ -443,4 +444,40 @@ test('both databases use WAL, and an existing rollback-journal events.db convert
   assert.equal((again.db.prepare('PRAGMA journal_mode').get() as { journal_mode: string }).journal_mode, 'wal')
   add(again, 0, { n: 2 })
   assert.equal(again.verify().ok, true)
+})
+
+test('rows of every age lose the words of a deleted memory, are trimmed later, and any other change is still a break', async () => {
+  const p = join(tmp(), 'events.db'), sha = (s: string) => createHash('sha256').update(s).digest('hex'), said = 'The robin sleeps in the shed.'
+  let now = 1_800_000_000_000
+  new EventLog(p).close()
+  // one of stage 2, and one of the first v2 build, as those wrote them
+  const raw = new DatabaseSync(p), ZERO = '0'.repeat(64)
+  const a = { at: 1, wakeId: 1, source: 'creature' as const, type: 'said', payload: { text: said } }, h1 = sha(ZERO + canonical(a)), ps = sha(canonical(a.payload)), h2 = hashV2(h1, a, ps)
+  const put = raw.prepare("INSERT INTO events (at, wake_id, source, type, payload, prev, hash, payload_sha) VALUES (1, 1, 'creature', 'said', ?, ?, ?, ?)")
+  put.run(JSON.stringify(a.payload), ZERO, h1, null)
+  put.run(JSON.stringify(a.payload), h1, h2, ps)
+  raw.prepare('INSERT OR REPLACE INTO meta (id, seq, hash) VALUES (1, 2, ?)').run(h2)
+  const log = new EventLog(p, () => now)
+  log.append({ ...a, payload: { prompt: `${'x'.repeat(5000)} ${said}` } })
+  log.append(ev('other'))
+  assert.equal(await log.remove(wordsOf([said]), { chunk: 2 }), 3)
+  assert.deepEqual(log.since(0, 2).map((e) => e.payload), [{ text: CUT }, { text: CUT }])
+  assert.equal(log.verify().ok, true)
+  assert.equal(await log.remove(wordsOf([said])), 0) // said again, for the mirror, which may still have what was trimmed here
+  assert.deepEqual(log.since(4, 9).map((e) => e.type), [REMOVED, REMOVED, REMOVED])
+  const was = raw.prepare('SELECT payload FROM events WHERE seq = ?')
+  for (const seq of [1, 2, 3]) {
+    const { payload } = was.get(seq) as { payload: string }
+    raw.prepare('UPDATE events SET payload = ? WHERE seq = ?').run(payload.replace(CUT, 'I never said it.'), seq)
+    assert.deepEqual(log.verify(), { ok: false, seq })
+    raw.prepare('UPDATE events SET payload = ? WHERE seq = ?').run(payload, seq)
+  }
+  raw.exec("UPDATE events SET payload = '{}', trimmed = 2 WHERE seq = 4")
+  assert.deepEqual(log.verify(), { ok: false, seq: 4 }) // no order speaks of it
+  raw.exec(`UPDATE events SET payload = '{"n":0}', trimmed = 0 WHERE seq = 4`)
+  now += TRIM_AFTER_MS + 1
+  assert.equal(log.trim(now), 1)
+  assert.equal(log.verify().ok, true)
+  raw.close()
+  log.close()
 })

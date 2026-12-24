@@ -5,16 +5,18 @@ import { utcStamp } from './clock.ts'
 import { removeAs, writeLongAs, type Owner } from './creature-fs.ts'
 import { bodyBack, bodyMixed, bodyNow } from './evolution.ts'
 import type { Body } from './evolve.ts'
+import { forgetInJournal, forgetInLog } from './forget-record.ts'
 import type { HelperEnv } from './helper.ts'
 import { markOf, mindFrom, type RawMind } from './genes.ts'
 import { move } from './lifecycle.ts'
 import { Refused } from './minds.ts'
 import { Invalid } from './settings.ts'
-import { BRAIN, dropHalves, HALVES, OLD, prune, readIndex, versionFiles, writeIndex, type Index, type Memory, type Why } from './version-list.ts'
+import { BRAIN, dropHalves, HALVES, JOURNAL, LOG, OLD, prune, readIndex, versionFiles, writeIndex, type Index, type Memory, type Why } from './version-list.ts'
+import { sameWords, wordsOf, type Words } from './words.ts'
 
 /** Saving a version of a creature, going back to one, and deleting a memory from all of them. */
 
-type Env = Pick<HelperEnv, 'dataDir' | 'backupDir' | 'clock' | 'service' | 'isEnabled'>
+type Env = Pick<HelperEnv, 'dataDir' | 'backupDir' | 'clock' | 'service' | 'isEnabled' | 'life' | 'words'>
 export type Said = { name?: string | null; note?: string | null; star?: boolean }
 export type VersionPatch = Said & { /** true deletes it, false within a day brings it back */ gone?: boolean }
 export type VersionCommand =
@@ -210,23 +212,24 @@ export async function mixInto(env: Env, owner: Owner, name: string, life: number
   } finally { dropHalves(dir) }
 }
 
-/** Deletes a memory for good: from its brain, and from every version. Its text is in neither of them afterwards, nor in
- *  their search tables. What the keeper's log recorded of its days is not touched. `left` names the copies it could not be
+/** Deletes a memory for good: from its brain, from every version, and from what was recorded of its days, its journal and the
+ *  keeper's log. Its text is in none of them afterwards, nor in their search tables. `left` names the copies it could not be
  *  taken out of: that is tried again with every nightly version. */
-export async function forgetMemory(env: Env, owner: Owner, m: Memory, mixed = false): Promise<{ note?: string; left: string[]; grew: number[]; from: number[]; marks: string[] }> {
+export async function forgetMemory(env: Env, owner: Owner, m: Memory, mixed = false): Promise<{ note?: string; left: string[]; grew: number[]; from: number[]; marks: string[]; words: Words[] }> {
   const brain = join(env.dataDir, 'brain.db')
   mkdirSync(env.backupDir, { recursive: true })
   const same = (o: Memory) => o.id === m.id && o.made === m.made
   const begun = readIndex(env.backupDir).forgotten.some(same)
-  const { here, texts, grew, from } = await hasMemory(owner, brain, m)
+  const { here, texts, whys, grew, from } = await hasMemory(owner, brain, m)
   // it may have gone back to before it had it, and a version still has it
   const others = mixed && !here && !begun ? versionFiles(env.backupDir) : []
   if (!here && !begun && !mixed) throw new Refused(404, 'no such memory')
   const ix = readIndex(env.backupDir)
   const marks = [...new Set([...texts.map(markOf), ...(ix.forgotten.find(same)?.marks ?? [])])]
-  if (here || others.length) {
+  const words = sameWords([...wordsOf([...texts, ...whys]), ...(env.words ?? []), ...(ix.forgotten.find(same)?.words ?? [])])
+  if (here || others.length || (mixed && env.words?.length)) {
     // written down first: whatever cuts this short, it is finished later
-    ix.forgotten = [...ix.forgotten.filter((o) => !same(o)), { id: m.id, made: m.made, left: here ? [BRAIN, OLD, ...versionFiles(env.backupDir)] : others, marks }]
+    ix.forgotten = [...ix.forgotten.filter((o) => !same(o)), { id: m.id, made: m.made, left: [...(here ? [BRAIN, OLD, ...versionFiles(env.backupDir)] : others), ...(words.length ? [JOURNAL, LOG] : [])], marks, words }]
     writeIndex(env.backupDir, ix)
   }
   let note: string | undefined
@@ -239,7 +242,7 @@ export async function forgetMemory(env: Env, owner: Owner, m: Memory, mixed = fa
     }
     throw err
   }
-  return { ...(note ? { note } : {}), left: readIndex(env.backupDir).forgotten.find(same)?.left ?? [], grew, from, marks }
+  return { ...(note ? { note } : {}), left: readIndex(env.backupDir).forgotten.find(same)?.left ?? [], grew, from, marks, words }
 }
 
 /** Takes the memories that are being deleted out of what still has them. A version that does not answer is passed over. */
@@ -248,8 +251,10 @@ export async function finish(env: Env, owner: Owner, only?: string[]): Promise<s
   const [half, clean] = HALVES.map((f) => join(dir, f)) as [string, string]
   const owed = readIndex(dir).forgotten
   const all = [...new Set(owed.flatMap((o) => o.left))].filter((f) => !only || only.includes(f))
-  // its brain first
-  all.sort((a, b) => Number(b === BRAIN) - Number(a === BRAIN))
+  const eventsDb = env.life ? join(env.life.keeperData, 'events.db') : null
+  // its brain first, and its journal while it is stopped for that
+  const rank = (f: string) => [BRAIN, JOURNAL, LOG].indexOf(f) + 1 || 9
+  all.sort((a, b) => rank(a) - rank(b))
   const ticked = (where: string, list: Memory[]) => {
     // read again: a version may have got a name meanwhile
     const ix = readIndex(dir)
@@ -262,10 +267,28 @@ export async function finish(env: Env, owner: Owner, only?: string[]): Promise<s
     try { await forgetIn(owner, brain, fd, clean, list) } finally { closeSync(fd) }
     return statSync(clean).size > 0
   }
+  /** What was recorded of it. When that fails it is tried again later: its brain does not have it any more. */
+  const record = async (where: string) => {
+    const list = owed.filter((o) => o.left.includes(where)), words = sameWords(list.flatMap((o) => o.words ?? []))
+    try {
+      if (words.length && where === JOURNAL) await forgetInJournal(owner, env.dataDir, eventsDb, words, half)
+      if (words.length && where === LOG && eventsDb !== null) await forgetInLog(eventsDb, words)
+      ticked(where, list)
+    } catch (err) {
+      if (err instanceof GaveWay) throw err
+      console.error(`a memory could not be taken out of its ${where}; it is tried again:`, (err as Error).message)
+    }
+  }
   let note: string | undefined
   try {
     for (const where of all) {
       const list = owed.filter((o) => o.left.includes(where)).map(({ id, made }) => ({ id, made }))
+      if (where === LOG) { await record(LOG); continue }
+      if (where === JOURNAL) {
+        // done with its brain, if that was still to be done
+        if (readIndex(dir).forgotten.some((o) => o.left.includes(JOURNAL)) && !all.includes(BRAIN)) note = await whileStopped(env, () => record(JOURNAL))
+        continue
+      }
       if (where === BRAIN) {
         if (brainState(brain) === 'missing') ticked(BRAIN, list)
         else note = await whileStopped(env, async () => {
@@ -276,6 +299,7 @@ export async function finish(env: Env, owner: Owner, only?: string[]): Promise<s
           if (changed) await putBrain(env, owner, clean)
           ticked(BRAIN, list)
           if (changed) dropLogs(env, owner)
+          if (all.includes(JOURNAL)) await record(JOURNAL)
         })
         continue
       }

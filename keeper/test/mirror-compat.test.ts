@@ -5,10 +5,12 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { EventLog, canonical, hashV2, TRIM_AFTER_MS } from '../src/log.ts'
+import { EventLog, canonical, hashV2, REMOVED, rowSha, TRIM_AFTER_MS } from '../src/log.ts'
 import { send, parseRequest } from '../src/mirror-send.ts'
-import { checkRow } from '../../mirror/chain.ts'
+import { cutPayload, cutter, CUT, wordsOf } from '../src/words.ts'
+import * as mirror from '../../mirror/chain.ts'
 
+const { checkRow } = mirror
 const T0 = 1_800_000_000_000
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 
@@ -54,4 +56,23 @@ test("events made by EventLog (v1 and v2, trimmed and not) pass the mirror's che
   assert.equal(checkRow(rows[0].hash, { ...rows[1], type: 'other' }, now), false)
   assert.equal(checkRow(ZERO, { ...rows[0], payload: '{"text":"ho"}' }, now), false)
   log.close()
+})
+
+test('the mirror takes the same words out of a row, and hashes what is left the same', () => {
+  const texts = ['Vera hides the ring.', 'Vera hides the ring. In the "blue"\nshed, under a pot.', 'tea', '  Ünïcode 🐦 lives here too ', 'aaaaaaaaaaaaaa']
+  const words = wordsOf(texts)
+  const payloads: unknown[] = [
+    { text: texts[1] }, { result: JSON.stringify([{ id: 2, text: texts[1] }]) }, { line: `{"payload":${JSON.stringify(JSON.stringify({ a: texts[1] }))}` },
+    { prompt: `Things:\n- [1, belief] ${texts[0]}\n- [2, belief] tea\n- [3, belief] teapots` }, { a: ['tea', 'steam', { b: 'Ünïcode 🐦 lives here too' }], n: 1, no: null },
+    { x: 'a'.repeat(30) }, 'plain', { text: 'In the "blue" shed, under a pot.' }, { 2: 'b', 1: `x${texts[0]}${texts[0]}y`, __proto__: null },
+  ]
+  const out = payloads.map((p) => { const s = JSON.stringify(p), here = cutPayload(s, cutter(words)); assert.equal(mirror.cutPayload(s, mirror.cutter(words)), here); return here === null ? null : JSON.parse(here) })
+  assert.deepEqual(out, [
+    { text: CUT }, { result: JSON.stringify([{ id: 2, text: CUT }]) }, { line: `{"payload":"{\\"a\\":\\"${CUT}\\"}"` },
+    { prompt: `Things:\n- [1, belief] ${CUT}\n- [2, belief] ${CUT}\n- [3, belief] teapots` }, { a: [CUT, 'steam', { b: CUT }], n: 1, no: null },
+    { x: `${CUT}${CUT}aa` }, null, null, { 1: `x${CUT}${CUT}y`, 2: 'b' },
+  ])
+  const r = { at: 5, source: 'creature' as const, type: 'said', payload: '{"b":1,"a":[2]}' }
+  assert.equal(mirror.rowSha({ ...r, wakeId: 3 }), rowSha({ ...r, wake_id: 3 }))
+  assert.equal(mirror.REMOVED, REMOVED)
 })

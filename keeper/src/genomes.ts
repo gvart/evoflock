@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { cardOf, parseGenome, without, type Card, type Gene, type Genome } from './genes.ts'
 import { Refused } from './minds.ts'
 import { Invalid } from './settings.ts'
+import type { Words } from './words.ts'
 
 /** The .genome files somebody brought: they lie here until someone is woken from them. And what is still to do so that a
  *  memory that was deleted for good is in none of them, and in no creature that was born with it. */
@@ -59,7 +60,7 @@ export function readBorn(keeperData: string): BornWith | null {
 }
 
 /** A memory that was deleted for good, by the marks of its wordings: whose it was, and which creatures were not looked at yet. */
-export type OwedKin = { marks: string[]; creature: number; lifeId: number | null; left: number[] }
+export type OwedKin = { marks: string[]; /** the same for what was recorded */ words?: Words[]; creature: number; lifeId: number | null; left: number[] }
 const owedFile = (keeperData: string) => join(dirOf(keeperData), 'owed.json')
 export function readOwed(keeperData: string): OwedKin[] {
   return existsSync(owedFile(keeperData)) ? JSON.parse(readFileSync(owedFile(keeperData), 'utf8')) as OwedKin[] : []

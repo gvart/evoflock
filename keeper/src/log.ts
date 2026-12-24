@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
 import { systemNow, type Now } from './clock.ts'
+import { cutPayload, cutter, type Words } from './words.ts'
 
 export type Event = {
   seq: number; at: number; wakeId: number | null; source: 'creature' | 'host' | 'keeper'
@@ -31,6 +32,9 @@ function hashOf(prev: string, e: NewEvent): string {
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex')
 export const TRIM_AFTER_MS = 90 * 86_400_000
 const MIN_TRIM_BYTES = 4096
+/** The event that says which others lost the words of a deleted memory: { words, rows: [[seq, what the row hashes to now]] }.
+ *  Such a row (trimmed = 2) keeps its hash, and with it the chain; it is whole only as this event, in the same chain, has it. */
+export const REMOVED = 'memory-removed'
 
 /** v2: the payload is hashed on its own, so it can be trimmed later without breaking the chain. */
 export function hashV2(prev: string, e: NewEvent, payloadSha: string, bytes?: number, recordedAt?: number): string {
@@ -40,6 +44,10 @@ export function hashV2(prev: string, e: NewEvent, payloadSha: string, bytes?: nu
     : { at: e.at, wakeId: e.wakeId, source: e.source, type: e.type, payloadSha, bytes, recordedAt })
   return sha256(prev + body)
 }
+
+/** What is bound by a REMOVED event: all of the row but its place in the chain. */
+export const rowSha = (r: Pick<Row, 'at' | 'wake_id' | 'source' | 'type' | 'payload'>): string =>
+  sha256(canonical({ at: r.at, wakeId: r.wake_id, source: r.source, type: r.type, payload: JSON.parse(r.payload) }))
 
 export type Row = { seq: number; at: number; wake_id: number | null; source: Event['source']; type: string; payload: string; prev: string; hash: string; payload_sha: string | null; trimmed: number; payload_bytes: number | null; recorded_at: number | null }
 export const toEvent = (r: Row): Event => ({
@@ -56,7 +64,7 @@ export class EventLog {
   constructor(path: string, now: Now = systemNow) {
     this.now = now
     this.db = new DatabaseSync(path)
-    this.db.exec('PRAGMA busy_timeout = 5000')
+    this.db.exec('PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON') // what is trimmed or taken out does not stay in the file
     // the recorder and the web both open a new file at the first start; of two that make it a WAL one at once, SQLite sends one away without waiting
     for (let tries = 1; ; tries++) {
       try { this.db.exec('PRAGMA journal_mode = WAL'); break } catch (err) {
@@ -105,11 +113,18 @@ export class EventLog {
     return this.db.prepare('SELECT seq, hash FROM meta WHERE id = 1').get() as { seq: number; hash: string } | undefined
   }
 
-  /** Stores events and the journal position in one transaction. */
-  appendWithPosition(events: NewEvent[], pos: Position | { file: string; remove: true } | null): Event[] {
+  /** Stores events and the journal position in one transaction. With `was`, only if the position is still that one (null:
+   *  none): a deleted memory may have been taken out of the file meanwhile. Returns null when it is not. */
+  appendWithPosition(events: NewEvent[], pos: Position | { file: string; remove: true } | null): Event[]
+  appendWithPosition(events: NewEvent[], pos: Position | { file: string; remove: true }, was: Omit<Position, 'file'> | null): Event[] | null
+  appendWithPosition(events: NewEvent[], pos: Position | { file: string; remove: true } | null, was?: Omit<Position, 'file'> | null): Event[] | null {
     const saved = this.lastHash
     this.db.exec('BEGIN IMMEDIATE')
     try {
+      if (pos !== null && was !== undefined) {
+        const is = this.positions().get(pos.file)
+        if (is?.offset !== was?.offset || is?.prefixHash !== was?.prefixHash || is?.check !== was?.check) { this.db.exec('ROLLBACK'); return null }
+      }
       // another process (the observatory) may have appended since this one last did
       this.lastHash = this.head()?.hash ?? this.lastHash
       const out = events.map((e) => this.insert(e))
@@ -156,11 +171,17 @@ export class EventLog {
     const sql = 'SELECT * FROM events WHERE seq > ? ORDER BY seq' + (opts.limit === undefined ? '' : ' LIMIT ?')
     const args = opts.limit === undefined ? [expected - 1] : [expected - 1, opts.limit]
     let count = 0
+    let removed: Map<number, { by: number; sha: string }> | undefined
     for (const r of this.db.prepare(sql).iterate(...args) as Iterable<Row>) {
       if (r.seq !== expected) return { ok: false, seq: expected }
       const e = toEvent(r)
       if (e.prev !== prev) return { ok: false, seq: r.seq }
-      if (r.payload_sha === null) {
+      if (r.trimmed === 2) {
+        const now = (removed ??= this.removed()).get(r.seq)
+        if (!now || now.by <= r.seq || now.sha !== rowSha(r)) return { ok: false, seq: r.seq }
+        // the oldest rows hash their payload itself: what it was is gone, and only the next row vouches for the hash
+        if (r.payload_sha !== null && e.hash !== hashV2(prev, e, r.payload_sha, r.payload_bytes ?? undefined, r.recorded_at ?? undefined)) return { ok: false, seq: r.seq }
+      } else if (r.payload_sha === null) {
         if (e.hash !== hashOf(prev, e)) return { ok: false, seq: r.seq }
       } else if (r.payload_bytes === null || r.recorded_at === null) {
         // written by the first v2 build: no length or keeper time bound, so it is never trimmed
@@ -186,13 +207,62 @@ export class EventLog {
     return { ok: true, seq: last, hash: prev, done: true }
   }
 
+  /** What each row that lost words must hash to now, by the last event that names it. */
+  private removed(): Map<number, { by: number; sha: string }> {
+    const all = new Map<number, { by: number; sha: string }>()
+    for (const d of this.db.prepare(`SELECT seq, payload FROM events WHERE type = ? AND source = 'keeper' ORDER BY seq`).iterate(REMOVED) as Iterable<{ seq: number; payload: string }>) {
+      const { rows } = JSON.parse(d.payload) as { rows?: [number, string][] }
+      if (Array.isArray(rows)) for (const [seq, sha] of rows) all.set(seq, { by: d.seq, sha })
+    }
+    return all
+  }
+
+  /** Takes these words out of every event there is, and says so in the log. The mirror does the same when it reads that; it
+   *  looks for them itself too, as it still has what was trimmed here. Afterwards they are in no file of the log. */
+  async remove(words: Words[], o: { chunk?: number } = {}): Promise<number> {
+    const cut = cutter(words)
+    const next = this.db.prepare('SELECT * FROM events WHERE seq > ? ORDER BY seq LIMIT ?')
+    const put = this.db.prepare('UPDATE events SET payload = ?, trimmed = 2 WHERE seq = ? AND payload = ?')
+    let from = 0, n = 0, told = false
+    for (;;) {
+      const rows = next.all(from, o.chunk ?? 100) as Row[]
+      const found = rows.flatMap((r) => {
+        const payload = r.trimmed === 1 || r.type === REMOVED ? null : cutPayload(r.payload, cut)
+        return payload === null ? [] : [{ r, payload }]
+      })
+      if (found.length || (!rows.length && !told)) {
+        const saved = this.lastHash
+        this.db.exec('BEGIN IMMEDIATE')
+        try {
+          this.lastHash = this.head()?.hash ?? this.lastHash
+          // one that was trimmed meanwhile has nothing left to take out
+          const done = found.filter(({ r, payload }) => put.run(payload, r.seq, r.payload).changes > 0)
+          const e = this.insert({ at: this.now(), wakeId: null, source: 'keeper', type: REMOVED, payload: { words, rows: done.map(({ r, payload }) => [r.seq, rowSha({ ...r, payload })]) } })
+          this.db.exec('COMMIT')
+          told = true
+          n += done.length
+          this.emit([e])
+        } catch (err) { this.lastHash = saved; this.db.exec('ROLLBACK'); throw err }
+      }
+      if (!rows.length) break
+      from = rows.at(-1)!.seq
+      await new Promise((resolve) => setImmediate(resolve))
+    }
+    // the write-ahead log still has the pages as they were
+    for (let tries = 1; (this.db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get() as { busy: number }).busy !== 0; tries++) {
+      if (tries === 5) throw new Error('the log is in use, and its old pages could not be cleared yet')
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    }
+    return n
+  }
+
   /** Replaces the payload of v2 rows recorded before `before` (keeper time, never later than 90 days ago) that are larger than `minBytes` (never below 4096). */
   trim(before: number, minBytes = MIN_TRIM_BYTES): number {
     minBytes = Math.max(minBytes, MIN_TRIM_BYTES)
     before = Math.min(before, this.now() - TRIM_AFTER_MS) // a too-young cutoff would make verify see tampering
     const r = this.db.prepare(
-      `UPDATE events SET payload = '{"trimmed":true,"bytes":' || length(CAST(payload AS BLOB)) || '}', trimmed = 1
-       WHERE payload_sha IS NOT NULL AND payload_bytes IS NOT NULL AND recorded_at IS NOT NULL AND trimmed = 0 AND recorded_at < ? AND length(CAST(payload AS BLOB)) > ?`).run(before, minBytes)
+      `UPDATE events SET payload = '{"trimmed":true,"bytes":' || payload_bytes || '}', trimmed = 1
+       WHERE payload_sha IS NOT NULL AND payload_bytes IS NOT NULL AND recorded_at IS NOT NULL AND trimmed <> 1 AND type <> '${REMOVED}' AND recorded_at < ? AND payload_bytes > ?`).run(before, minBytes)
     return Number(r.changes)
   }
 

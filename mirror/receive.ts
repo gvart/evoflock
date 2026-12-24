@@ -5,7 +5,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { appendFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { checkRow, ZERO, type Row } from './chain.ts'
+import { checkRow, cutPayload, cutter, REMOVED, rowSha, ZERO, type Row, type Words } from './chain.ts'
 
 export type Status = 'ok' | 'gap' | 'broken' | 'rewritten' | 'new'
 export type Fetch = (after: number, status: Status, verified: number) => Promise<string[]>
@@ -19,7 +19,9 @@ function open(path: string): DatabaseSync {
       type TEXT NOT NULL, payload TEXT NOT NULL, prev TEXT NOT NULL, hash TEXT NOT NULL,
       payload_sha TEXT, trimmed INTEGER NOT NULL DEFAULT 0, payload_bytes INTEGER, recorded_at INTEGER);
     CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY CHECK (id = 1), status TEXT NOT NULL, at INTEGER NOT NULL,
-      last_error TEXT, last_error_at INTEGER);`)
+      last_error TEXT, last_error_at INTEGER);
+    PRAGMA secure_delete = ON;`)
+  if (!(db.prepare('PRAGMA table_info(meta)').all() as { name: string }[]).some((c) => c.name === 'removed_to')) db.exec('ALTER TABLE meta ADD COLUMN removed_to INTEGER NOT NULL DEFAULT 0')
   return db
 }
 
@@ -43,15 +45,59 @@ const strOrNull = (v: unknown) => v === null || str(v)
 /** Rejects anything that is not exactly a row of the expected shape; the Pi's claims are not trusted. */
 function asRow(v: Record<string, unknown>): Row {
   if (!int(v.seq) || !int(v.at) || !intOrNull(v.wakeId) || !str(v.source) || !str(v.type) || !str(v.payload) ||
-    !strOrNull(v.payloadSha) || !intOrNull(v.payloadBytes) || !intOrNull(v.recordedAt) || !(v.trimmed === 0 || v.trimmed === 1) ||
+    !strOrNull(v.payloadSha) || !intOrNull(v.payloadBytes) || !intOrNull(v.recordedAt) || !(v.trimmed === 0 || v.trimmed === 1 || v.trimmed === 2) ||
     !str(v.prev) || !str(v.hash)) throw new Error('bad row from the Pi')
   return v as unknown as Row
 }
 
-/** The owner's reset after looking into a broken or rewritten verdict. */
+/** The owner's reset after looking into a broken or rewritten verdict. Words that were to be taken out until then stay. */
 export function clear(path: string): void {
   const db = open(path)
-  try { db.exec(`UPDATE meta SET status = 'ok', last_error = NULL, last_error_at = NULL WHERE id = 1`) } finally { db.close() }
+  try { db.exec(`UPDATE meta SET status = 'ok', last_error = NULL, last_error_at = NULL,
+    removed_to = (SELECT coalesce(max(seq), 0) FROM events) WHERE id = 1`) } finally { db.close() }
+}
+
+const isWords = (v: unknown): v is Words => { const w = v as Words | null; return typeof w === 'object' && w !== null && int(w.len) && w.len > 0 && int(w.roll) && str(w.sha) }
+
+/** Does what the REMOVED events since the last time say: takes the words of deleted memories out of this copy too. The Pi
+ *  sends only fingerprints of them and what each row hashes to without them, so it can have words taken out here, but never
+ *  put any in. Returns the first row that is not what was said of it, or how many lost words. */
+function remove(db: DatabaseSync, head: number): { fault: number } | { fault: null; rows: number } {
+  const done = (db.prepare('SELECT removed_to AS n FROM meta WHERE id = 1').get() as { n: number } | undefined)?.n ?? 0
+  const get = db.prepare('SELECT seq, at, wake_id AS wakeId, source, type, payload, trimmed FROM events WHERE seq = ?')
+  const put = db.prepare('UPDATE events SET payload = ?, trimmed = ? WHERE seq = ?')
+  const orders = db.prepare(`SELECT seq, payload FROM events WHERE type = ? AND source = 'keeper' AND trimmed = 0 AND seq > ? ORDER BY seq`).all(REMOVED, done) as { seq: number; payload: string }[]
+  const last = new Map<number, string>(), changed = new Set<number>()
+  let words: Words[] = []
+  for (const o of orders) {
+    const p = JSON.parse(o.payload) as { words?: unknown; rows?: unknown }
+    if (!Array.isArray(p?.words) || !p.words.every(isWords) || !Array.isArray(p.rows) || !p.rows.every((r) => Array.isArray(r) && int(r[0]) && r[0] > 0 && r[0] < o.seq && str(r[1]))) return { fault: o.seq }
+    const cut = cutter(p.words)
+    words = [...words, ...p.words]
+    for (const [seq, sha] of p.rows as [number, string][]) {
+      last.set(seq, sha)
+      const r = get.get(seq) as Row
+      if (r.trimmed === 1 || rowSha(r) === sha) continue
+      // one that came without the words of a later order too is looked at below
+      const payload = cutPayload(r.payload, cut)
+      if (payload !== null && rowSha({ ...r, payload }) === sha) { put.run(payload, 2, seq); changed.add(seq) }
+    }
+  }
+  for (const [seq, sha] of last) { const r = get.get(seq) as Row; if (r.trimmed !== 1 && rowSha(r) !== sha) return { fault: seq } }
+  // one without words that no order speaks of
+  for (const { seq } of db.prepare('SELECT seq FROM events WHERE trimmed = 2 AND seq > ? ORDER BY seq').iterate(done) as Iterable<{ seq: number }>) if (!last.has(seq)) return { fault: seq }
+  if (words.length) {
+    // the Pi trims what is old, and cannot say what was in there: here it still is (3: lost words only here)
+    const cut = cutter(words), next = db.prepare('SELECT seq, payload FROM events WHERE seq > ? AND seq < ? AND trimmed <> 1 AND type <> ? ORDER BY seq LIMIT 500')
+    for (let from = 0; ;) {
+      const rows = next.all(from, orders.at(-1)!.seq, REMOVED) as { seq: number; payload: string }[]
+      for (const r of rows) { const payload = cutPayload(r.payload, cut); if (payload !== null) { put.run(payload, 3, r.seq); changed.add(r.seq) } }
+      if (!rows.length) break
+      from = rows.at(-1)!.seq
+    }
+  }
+  db.prepare(`INSERT INTO meta (id, status, at, removed_to) VALUES (1, 'new', 0, ?) ON CONFLICT (id) DO UPDATE SET removed_to = excluded.removed_to`).run(head)
+  return { fault: null, rows: changed.size }
 }
 
 export async function pull(o: { db: string; fetch: Fetch; now: () => number; alert: (msg: string) => void }): Promise<{ status: Status; head: number; added: number; error?: string }> {
@@ -118,6 +164,18 @@ export async function pull(o: { db: string; fetch: Fetch; now: () => number; ale
       if (status !== 'ok') break
       if (end.head < expected - 1) { status = 'rewritten'; faultSeq = expected - 1; break } // the Pi's history is shorter than the mirror's
       if (!end.more || good.length === 0) break
+    }
+    // a copy that found the record broken obeys no more orders to take words out, until the owner has looked into it
+    if (status === 'ok' && sticky === null) {
+      db.exec('BEGIN')
+      let r: ReturnType<typeof remove>
+      try { r = remove(db, headOf().seq); db.exec(r.fault === null ? 'COMMIT' : 'ROLLBACK') } catch { db.exec('ROLLBACK'); throw new Error('the words of a deleted memory could not be taken out') }
+      if (r.fault !== null) { status = 'broken'; faultSeq = r.fault }
+      else if (r.rows > 0) {
+        db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+        // said each time: whoever controls the Pi could have words taken out here, but not in silence
+        raise(`note: a memory was deleted for good, and its words were taken out of ${r.rows} events here`)
+      }
     }
   } catch (err) {
     error = err instanceof Error ? err.message : String(err)

@@ -20,6 +20,15 @@ there is no end line, a line is not JSON, a field has the wrong type, or the dat
 A fault stores nothing from that batch, keeps the last verdict for the next pull, records
 `last_error` and `last_error_at` in the mirror's `meta` table, raises an alert and exits 3.
 
+**A memory that is deleted for good** goes from the mirror too, with the next pull. The Pi sends fingerprints of its words and
+what each event hashes to without them. The mirror takes the words out of its own copy, and also looks for them in events that
+the Pi has trimmed by then. So the Pi can have words taken out here, but never put any in; anything else is `broken`. Each time,
+`alerts.log` gets a `note: a memory was deleted for good, …` line: if you did not delete one, look into it. While a `broken` or
+`rewritten` verdict stands, nothing is taken out, and `--clear` drops what was asked for until then.
+
+An older mirror does not know this: it keeps the words, and after a deletion it can report a `fault`. When you update the Pi,
+copy `chain.ts` and `receive.ts` again (step 4).
+
 ## 1. Make a key on the mirror machine
 
 ```sh

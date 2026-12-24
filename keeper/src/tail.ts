@@ -5,8 +5,9 @@ import type { EventLog, NewEvent } from './log.ts'
 import { systemNow, type Now } from './clock.ts'
 import { makeReporter } from './errors.ts'
 
-const FILE = /^\d{4}-\d{2}-\d{2}\.jsonl$/
-const WINDOW = 256
+export const JOURNAL_FILE = /^\d{4}-\d{2}-\d{2}\.jsonl$/
+/** How much before the end of what was read is looked at with every poll. */
+export const TAIL_WINDOW = 256
 const CHECK_EVERY_MS = 60_000
 const CHUNK = 1 << 20
 
@@ -55,7 +56,7 @@ export function tailJournal(dir: string, log: EventLog, now: Now = systemNow): {
 
   const checkedAt = new Map<string, number>()
   // running digest of [0, len) per file, kept in step with the offset from the bytes each poll reads
-  const running = new Map<string, { h: Hash; len: number }>()
+  const running = new Map<string, { h: Hash; len: number; hash: string }>()
 
   function pollFile(file: string, known: Known | undefined): void {
     const fd = openSync(join(dir, file), 'r')
@@ -74,7 +75,9 @@ export function tailJournal(dir: string, log: EventLog, now: Now = systemNow): {
       // match the digest stored when those bytes were first read
       const t = now()
       const lastCheck = checkedAt.get(file)
-      let state = running.get(file)
+      let state: { h: Hash; len: number } | undefined = running.get(file)
+      // the file was written anew by the keeper itself, without a deleted memory
+      if (known && running.get(file)?.hash !== known.prefixHash) state = undefined
       if (lastCheck === undefined || t - lastCheck >= CHECK_EVERY_MS) {
         checkedAt.set(file, t)
         const upTo = Math.min(known?.offset ?? 0, size)
@@ -101,13 +104,18 @@ export function tailJournal(dir: string, log: EventLog, now: Now = systemNow): {
       }
       const prefixLen = end
       const prefixHash = end > 0 ? h.copy().digest('hex') : ''
-      const tailLen = Math.min(end, WINDOW)
+      const tailLen = Math.min(end, TAIL_WINDOW)
       const check = tailLen > 0 ? sha(readAt(fd, end - tailLen, end)) : ''
       if (events.length > 0 || end !== known?.offset || size !== known?.size || check !== known?.check ||
         prefixLen !== known?.prefixLen || prefixHash !== known?.prefixHash) {
-        log.appendWithPosition(events, { file, offset: end, size, tailLen, check, prefixLen, prefixHash })
+        if (log.appendWithPosition(events, { file, offset: end, size, tailLen, check, prefixLen, prefixHash }, known ?? null) === null) {
+          // the same happened while it was read: what was found of it does not count, and it is read again
+          running.delete(file)
+          checkedAt.delete(file)
+          return
+        }
       }
-      running.set(file, { h, len: end })
+      running.set(file, { h, len: end, hash: prefixHash })
     } finally { closeSync(fd) }
   }
 
@@ -117,11 +125,11 @@ export function tailJournal(dir: string, log: EventLog, now: Now = systemNow): {
       let known: ReturnType<EventLog['positions']>
       try {
         known = log.positions()
-        present = existsSync(dir) ? readdirSync(dir).filter((f) => FILE.test(f)).sort() : []
+        present = existsSync(dir) ? readdirSync(dir).filter((f) => JOURNAL_FILE.test(f)).sort() : []
       } catch (err) { report('journal', err); return }
       for (const file of known.keys()) {
         if (present.includes(file)) continue
-        try { log.appendWithPosition([tampered(file, { reason: 'vanished' })], { file, remove: true }) } catch (err) { report(file, err) }
+        try { log.appendWithPosition([tampered(file, { reason: 'vanished' })], { file, remove: true }, known.get(file)!) } catch (err) { report(file, err) }
       }
       for (const file of present) {
         try { pollFile(file, known.get(file)) } catch (err) {

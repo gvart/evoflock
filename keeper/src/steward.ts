@@ -38,6 +38,7 @@ import type { Stretch } from './projects.ts'
 import { makeExperiments, type Experiments } from './experiments.ts'
 import type { Nature } from './genes.ts'
 import { HOUSEKEEPER, makeRoles, type RoleAnswer, type Roles } from './roles.ts'
+import type { Words } from './words.ts'
 
 const SILENT_MS = 60_000, MAX_PAUSE_MS = 5 * 60_000
 const HOUR_MS = 3_600_000, DAY_MS = 24 * HOUR_MS
@@ -670,7 +671,7 @@ export function makeSteward(o: StewardOptions) {
         try {
           const born = readBorn(env.life.keeperData)
           for (const m of born && born.lifeId === life ? bornFrom(born, k) : []) {
-            const { later, ...memory } = m, r = await run(id, { do: 'memory-forget', ...memory, ...(later ? { mixed: true } : {}) }, env)
+            const { later, ...memory } = m, r = await run(id, { do: 'memory-forget', ...memory, ...(later ? { mixed: true } : {}) }, { ...env, words: k.words })
             // not there: it was deleted before, or it has not taken its genes yet
             if (!r.ok && !(r.status === 404 && !existsSync(join(env.dataDir, 'genes.json')))) { ok = false; continue }
             if (!r.ok) continue
@@ -679,7 +680,7 @@ export function makeSteward(o: StewardOptions) {
             // what came of it there may have gone on to its own children, in other words
             const fresh = (r.marks ?? []).filter((x) => !told.has(`${id} ${x}`))
             for (const x of fresh) { isGone(x); told.add(`${id} ${x}`) }
-            if (fresh.length) todo.push(owedBy(id, env, fresh))
+            if (fresh.length) todo.push(owedBy(id, env, fresh, r.words))
           }
         } catch (err) { console.error(`a deleted memory could not be looked for in creature ${id}:`, (err as Error).message); ok = false }
         if (!ok) { left.push(id); kinLeft.add(id) }
@@ -691,7 +692,7 @@ export function makeSteward(o: StewardOptions) {
     const sorted = (s: Set<number>) => [...s].sort((a, b) => a - b)
     return { kin: sorted(kin), kinLeft: sorted(kinLeft) }
   }
-  const owedBy = (id: number, env: HelperEnv, marks: string[]): OwedKin => ({ marks, creature: id, lifeId: lifeOf(env), left: ids() })
+  const owedBy = (id: number, env: HelperEnv, marks: string[], words: Words[] = []): OwedKin => ({ marks, words, creature: id, lifeId: lifeOf(env), left: ids() })
 
   async function handleAny(cmd: unknown): Promise<Result> {
     const c = isObj(cmd) ? cmd : {}
@@ -769,9 +770,9 @@ export function makeSteward(o: StewardOptions) {
     if (what === 'copy-keep') return Object.keys(rest).length > 1 ? { ok: false, status: 400, error: 'copy-keep takes nothing else' } : copyKeep(id, env)
     if (o.accounts && what.startsWith('accounts-')) return handleOwn(o.accounts, rest, id, env)
     if (what === 'memory-forget') {
-      const { marks, ...r } = await run(id, rest, env)
+      const { marks, words, ...r } = await run(id, rest, env)
       if (!r.ok || !marks?.length) return r
-      try { return { ...r, ...await forgetKin([owedBy(id, env, marks)]) } } catch (err) { console.error('a deleted memory could not be looked for in the others:', (err as Error).message); return { ...r, note: 'it is deleted here, but creatures that were born with it could not be asked' } }
+      try { return { ...r, ...await forgetKin([owedBy(id, env, marks, words)]) } } catch (err) { console.error('a deleted memory could not be looked for in the others:', (err as Error).message); return { ...r, note: 'it is deleted here, but creatures that were born with it could not be asked' } }
     }
     return what.startsWith('claude-') ? handleClaude(rest, env) : run(id, rest, env)
   }
@@ -856,10 +857,10 @@ export function makeSteward(o: StewardOptions) {
         let list: Index | null = null
         try { list = readIndex(h.backupDir) } catch { /* it is saved all the same */ }
         if (list?.forgotten.length) {
-          const marks = list.forgotten.filter((f) => f.left.includes(BRAIN)).flatMap((f) => f.marks ?? [])
+          const cut = list.forgotten.filter((f) => f.left.includes(BRAIN)), marks = cut.flatMap((f) => f.marks ?? [])
           const r = await run(id, { do: 'memory-forget' }, h)
           // one that was cut short: only now is it gone from its brain
-          if (r.ok && marks.length) await forgetKin([owedBy(id, h, marks)]).catch((err) => console.error('a deleted memory could not be looked for in the others:', (err as Error).message))
+          if (r.ok && marks.length) await forgetKin([owedBy(id, h, marks, cut.flatMap((f) => f.words ?? []))]).catch((err) => console.error('a deleted memory could not be looked for in the others:', (err as Error).message))
           if (!r.ok) console.error(`a deleted memory of creature ${id} is not gone everywhere yet:`, r.error)
         }
         if (age > 0 && Object.values(list?.versions ?? {}).some((v) => v.why === 'night' && h.clock() - v.at <= age)) return
