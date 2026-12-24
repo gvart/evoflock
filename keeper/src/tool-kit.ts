@@ -1,0 +1,75 @@
+import type { Does } from './connection-asks.ts'
+import type { Values } from './connection-kinds.ts'
+import { Refused } from './formats.ts'
+
+/** What the tools of a connection are made of. A creature names a tool and gives its inputs; what the service itself speaks
+ *  is spoken here. */
+export type Input = { type: 'string' | 'boolean' | 'integer' | 'array'; description: string; maxLength?: number; minimum?: number; maximum?: number; items?: { type: 'string'; maxLength?: number }; maxItems?: number }
+export type File = { name: string; data: Buffer }
+/** `key`: of this connection as it is now and of who calls, for what is remembered between two calls. */
+export type At = { values: Values; signal: AbortSignal; zone: string; now: number; key: string }
+/** One line of what a person reads before they say yes. */
+export type Line = { name: string; value: string }
+/** `failed`: the tool ran, and says that it did not work. */
+export type Result = { body: Buffer; type: string; failed?: true }
+export type Tool = {
+  name: string; about: string; /** it only reads */ looks: boolean; does?: Does; input: Record<string, Input>; needs: string[]; /** it takes files */ files?: true
+  run(a: Record<string, unknown>, at: At, files: File[]): Promise<Result>
+  /** For the person: what stands in the place of an input that says little by itself, such as an id. null leaves one out. */
+  shows?(a: Record<string, unknown>, at: At): Promise<Record<string, string | Line[] | null>>
+}
+/** It went wrong, and nobody knows whether it was done. */
+export class Unsure extends Refused {}
+export const answerOf = (v: unknown): Result => ({ body: Buffer.from(JSON.stringify(v)), type: 'application/json' })
+
+/** The inputs as the tool takes them, or what is wrong with them in words that help to do it right. */
+export function inputsOf(t: Pick<Tool, 'name' | 'input' | 'needs'>, given: Record<string, unknown>): Record<string, unknown> {
+  const names = Object.keys(t.input), out: Record<string, unknown> = {}
+  const other = Object.keys(given).filter((k) => !names.includes(k))
+  if (other.length) throw new Refused(400, `${t.name} has no input ${JSON.stringify(other[0]!.slice(0, 60))}; it has ${names.length ? names.join(', ') : 'none'}`)
+  for (const [k, s] of Object.entries(t.input)) {
+    let v = given[k]
+    if (v === undefined || v === null || (v === '' && t.needs.includes(k))) { if (t.needs.includes(k)) throw new Refused(400, `${t.name} needs ${k}: ${s.description}`); continue }
+    const no = (what: string) => new Refused(400, `${k} must be ${what}: ${s.description}`)
+    if (s.type === 'array') {
+      if (typeof v === 'string') v = [v]
+      if (!Array.isArray(v) || !v.every((x) => typeof x === 'string')) throw no('a list of texts')
+      if (v.length > (s.maxItems ?? 50)) throw no(`a list of at most ${s.maxItems ?? 50}`)
+      if (v.some((x: string) => x.length > (s.items?.maxLength ?? 1000))) throw no('a list of shorter texts')
+      if (!v.length) { if (t.needs.includes(k)) throw no('a list with something in it'); continue }
+    } else if (s.type === 'integer') {
+      if (typeof v === 'string' && /^\d+$/.test(v)) v = Number(v)
+      if (!Number.isSafeInteger(v) || (v as number) < (s.minimum ?? 0) || (v as number) > (s.maximum ?? Number.MAX_SAFE_INTEGER)) throw no(`a whole number${s.maximum === undefined ? '' : ` from ${s.minimum ?? 0} to ${s.maximum}`}`)
+    } else if (s.type === 'boolean') {
+      if (v === 'true' || v === 'false') v = v === 'true'
+      if (typeof v !== 'boolean') throw no('true or false')
+    } else {
+      if (typeof v !== 'string') throw no('a text')
+      if (v.length > (s.maxLength ?? 1000)) throw no(`at most ${s.maxLength ?? 1000} characters`)
+    }
+    out[k] = v
+  }
+  return out
+}
+
+/** The bytes of an answer, up to a size. */
+export async function sizeOf(r: Response, max: number): Promise<Buffer> {
+  const parts: Uint8Array[] = []
+  let size = 0
+  for await (const p of r.body ?? []) { size += p.length; if (size > max) throw new Refused(502, 'its answer is too long'); parts.push(p) }
+  return Buffer.concat(parts)
+}
+
+const MAX_KEPT = 200
+const kept = new Map<string, { until: number; value: Promise<unknown> }>()
+/** What a service says of itself is asked once and kept for a while, not at every call. */
+export function remembered<T>(at: Pick<At, 'key' | 'now'>, what: string, ask: () => Promise<T>, ms = 5 * 60_000): Promise<T> {
+  const key = `${at.key} ${what}`, had = kept.get(key)
+  if (had && had.until > at.now) return had.value as Promise<T>
+  while (kept.size >= MAX_KEPT) kept.delete(kept.keys().next().value!)
+  const value = ask()
+  kept.set(key, { until: at.now + ms, value })
+  value.catch(() => { if (kept.get(key)?.value === value) kept.delete(key) })
+  return value
+}
+export const forgotten = (at: Pick<At, 'key'>, what: string): void => { kept.delete(`${at.key} ${what}`) }

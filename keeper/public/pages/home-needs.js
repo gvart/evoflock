@@ -79,7 +79,13 @@ async function wholeOf(it) {
   const w = it.wait
   if (w.call) {
     const c = w.call
-    return html`<dl class="nwd"><div><dt>Through</dt><dd>${c.connection.name}</dd></div><div><dt>To</dt><dd class="mn">${c.method} ${c.to}${c.path}</dd></div>${Object.entries(c.headers ?? {}).map(([k, v]) => html`<div><dt>${k}</dt><dd class="mn">${v}</dd></div>`)}</dl>${c.text ? html`<pre class="mn nwp" tabindex="0">${c.text}</pre>` : c.size ? html`<p class="sm">${c.size} bytes that are not text.</p>` : ''}${c.more ? html`<p class="ntc warn">${icon('warn', 18)}<span>This is only the beginning of what it sends. <a href=${`/api/asks/${encodeURIComponent(w.id)}/body`} download>Save all of it</a></span></p>` : ''}`
+    const cutOff = c.more ? html`<p class="ntc warn">${icon('warn', 18)}<span>This is only the beginning of what it sends. <a href=${`/api/asks/${encodeURIComponent(w.id)}/body`} download>Save all of it</a></span></p>` : ''
+    // a mail, an event or a tool reads as what it is, not as the call that makes it
+    if (c.shown) {
+      const long = (v) => v.length > 200 || v.includes('\n')
+      return html`<dl class="nwd"><div><dt>Through</dt><dd>${c.connection.name}<span class="sm"> ${c.to}</span></dd></div><div><dt>Does</dt><dd>${c.shown.tool}</dd></div>${c.shown.lines.filter((l) => !long(l.value)).map((l) => html`<div><dt>${l.name}</dt><dd>${l.value}</dd></div>`)}</dl>${c.shown.lines.filter((l) => long(l.value)).map((l) => html`<h3 class="lab nwh">${l.name}</h3><pre class="nwp" tabindex="0">${l.value}</pre>`)}${cutOff}`
+    }
+    return html`<dl class="nwd"><div><dt>Through</dt><dd>${c.connection.name}</dd></div><div><dt>To</dt><dd class="mn">${c.method} ${c.to}${c.path}</dd></div>${Object.entries(c.headers ?? {}).map(([k, v]) => html`<div><dt>${k}</dt><dd class="mn">${v}</dd></div>`)}</dl>${c.text ? html`<pre class="mn nwp" tabindex="0">${c.text}</pre>` : c.size ? html`<p class="sm">${c.size} bytes that are not text.</p>` : ''}${cutOff}`
   }
   if (w.from === 'project') {
     const { project: p } = await get(w.see.replace(/^\/api/, ''))

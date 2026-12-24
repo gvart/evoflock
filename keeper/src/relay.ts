@@ -107,7 +107,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     if (!uses && o.uses !== undefined) try { uses = openUses(o.uses, { zone: () => readDesk(o.dir).timeZone, now: o.clock?.now ?? Date.now }) } catch (err) { console.error('what was done with connections cannot be opened:', (err as Error).message) }
     return uses
   }
-  const connections = o.connections === undefined ? null : connectionRoutes(o.connections, openedAsks, openedUses)
+  const connections = o.connections === undefined ? null : connectionRoutes(o.connections, openedAsks, openedUses, () => { try { return readDesk(o.dir).timeZone } catch { return 'UTC' } })
   const claude = claudeRoute(o)
   /** theirs: it is what a provider said, in our words. With rules an error looks as in that format. */
   const refuse = (res: ServerResponse, rules: FormatRules | undefined, status: number, message: string, more: { headers?: OutgoingHttpHeaders; theirs?: Kind } = {}) => {
