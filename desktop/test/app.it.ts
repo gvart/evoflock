@@ -1,0 +1,214 @@
+// The real app against a real observatory with seeded creatures. Needs a display and an installed keeper/ (npm ci there):
+//   xvfb-run -a npm run test:app
+// SHOTS=<folder> keeps pictures of every window. ELECTRON=<program> tests a packed app instead of the source.
+import { after, before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { _electron, type ElectronApplication, type Page } from 'playwright-core'
+import { createBrain, makeWorld, PASSWORD, T0, type World } from '../../keeper/test/fixtures/seed.ts'
+import { EventLog } from '../../keeper/src/log.ts'
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
+const data = mkdtempSync(join(tmpdir(), 'desk-app-'))
+let w: World, app: ElectronApplication, log2: EventLog, brain2: string
+const sent2: { do: string; text?: string }[] = []
+
+const life = (dir: string, mode: string) => {
+  writeFileSync(join(dir, 'lives.json'), JSON.stringify([{ lifeId: 1, name: null, bornAt: T0 - 3_600_000, lifespanDays: null, diesAt: null, diedAt: null, mode, archivePath: null, lastWords: null }]))
+  writeFileSync(join(dir, 'life.json'), JSON.stringify({ lifeId: 1, mode }))
+}
+async function launch(...args: string[]) {
+  const packed = process.env.ELECTRON
+  app = await _electron.launch({ ...(packed ? { executablePath: packed } : {}), args: ['--no-sandbox', `--user-data-dir=${data}`, ...(packed ? [] : [ROOT]), ...args] })
+}
+/** One of the app's windows, by the file or address it shows. */
+async function page(part: string): Promise<Page> {
+  for (let i = 0; i < 100; i++) {
+    const p = app.windows().find((x) => x.url().includes(part))
+    if (p) return p
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  throw new Error(`no window with ${part}: ${app.windows().map((x) => x.url()).join(', ')}`)
+}
+async function until(what: string, fn: () => unknown | Promise<unknown>) {
+  for (let i = 0; i < 100; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 100)) }
+  assert.fail(`never: ${what} (sent: ${JSON.stringify(sent2.map((c) => c.do))})`)
+}
+/** A picture for a person to look at. A window that has drawn nothing yet can't give one: that fails no test. */
+async function shot(p: Page, name: string) {
+  if (!process.env.SHOTS) return
+  mkdirSync(process.env.SHOTS, { recursive: true })
+  for (let i = 0; i < 5; i++) {
+    try { await p.screenshot({ path: join(process.env.SHOTS, `${name}.png`), omitBackground: true }); return } catch { await new Promise((r) => setTimeout(r, 200)) }
+  }
+  console.error(`no picture of ${name}`)
+}
+const visible = (part: string) => app.evaluate(({ BrowserWindow }, x) => BrowserWindow.getAllWindows().some((b) => b.isVisible() && b.webContents.getURL().includes(x)), part)
+
+before(async () => {
+  w = await makeWorld({
+    settings: true,
+    web: (dir) => {
+      const d2 = join(dir, 'c2')
+      mkdirSync(d2)
+      mkdirSync(join(dir, 'board'))
+      brain2 = join(d2, 'brain.db')
+      const db = createBrain(brain2)
+      db.prepare("INSERT INTO wakes (reason, started_at, ended_at, status, cost_usd, note, title) VALUES ('first', ?, NULL, 'running', 0, NULL, 'looking around')").run(T0 - 60_000)
+      db.prepare("INSERT INTO state (key, value) VALUES ('name', 'Fern')").run()
+      db.close()
+      life(dir, 'with'); life(d2, 'with')
+      log2 = new EventLog(join(d2, 'events.db'))
+      return {
+        keeperData: dir, creatureData: dir, boardDb: join(dir, 'board', 'board.db'),
+        creatures: {
+          list: () => [{ id: 1, runtime: 'bare' as const }, { id: 2, runtime: 'container' as const }],
+          options: (id: number) => (id !== 2 ? null : { log: log2, brainPath: brain2, shotsDir: d2, backupDir: d2, keeperData: d2, creatureData: d2, clock: () => T0, timeZone: 'Europe/Berlin', send: async (c) => { if (['message', 'pause', 'resume'].includes(c.do)) sent2.push(c as { do: string }); return { ok: true } } }),
+        },
+      }
+    },
+  })
+  writeFileSync(join(w.dir, 'setup.json'), JSON.stringify({ setupDone: true, passwordChanged: true, choices: {} }))
+  await launch()
+})
+after(async () => { await app?.close().catch(() => {}); await w?.close(); log2?.close() })
+
+test('the first start asks for the address, and says plainly what is wrong with one', async () => {
+  const p = await page('connect.html')
+  await shot(p, 'connect')
+  await p.fill('#address', '127.0.0.1:1')
+  await p.click('#go')
+  await p.waitForFunction(() => /Nothing answers/.test(document.getElementById('said')!.textContent!))
+  const other = createServer((_q, r) => r.end('{"hello":1}')).listen(0, '127.0.0.1')
+  await once(other, 'listening')
+  await p.fill('#address', `127.0.0.1:${(other.address() as { port: number }).port}`)
+  await p.click('#go')
+  await p.waitForFunction(() => /not an observatory/.test(document.getElementById('said')!.textContent!))
+  other.close()
+  await p.fill('#address', w.base.slice('http://'.length))
+  await p.click('#go')
+})
+
+test('the window shows the observatory; its page gets nothing of the app; a login there counts for the app', async () => {
+  const p = await page(w.base)
+  await p.waitForSelector('#login:not([hidden])')
+  assert.deepEqual(await p.evaluate(() => ['desk', 'require', 'process'].filter((k) => k in window)), [])
+  await p.fill('#password', PASSWORD)
+  await p.click('#login-form button[type="submit"]')
+  await p.waitForSelector('#sw-list .sw-item')
+  assert.equal(await p.locator('#sw-list .sw-item').count(), 2)
+  assert.ok(Number(/Chrome\/(\d+)/.exec(await p.evaluate(() => navigator.userAgent))?.[1]) >= 152, 'a live canvas needs Chromium 152')
+  await shot(p, 'window')
+})
+
+test('the page can’t be led elsewhere: other addresses go to the person’s browser, and only web ones', async () => {
+  const p = await page(w.base)
+  await app.evaluate(({ shell }) => { const g = globalThis as unknown as { opened: string[] }; g.opened = []; shell.openExternal = async (u) => { g.opened.push(u) } })
+  await p.evaluate(() => { window.open('https://example.com/sign-in'); window.open('file:///etc/passwd'); location.href = 'https://example.org/' })
+  await until('both opened outside', async () => (await app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened.length)) === 2)
+  assert.deepEqual(await app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened), ['https://example.com/sign-in', 'https://example.org/'])
+  assert.ok(p.url().startsWith(w.base))
+  assert.equal(app.windows().length, 1)
+})
+
+test('with the window closed they look over the edge; a press there opens the one chat, and a message arrives', async () => {
+  await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0]!.close() })
+  const p = await page('edge.html')
+  await until('the edge shows', () => visible('edge.html'))
+  assert.equal(await visible(w.base), false)
+  await until('two heads', async () => (await p.locator('.head').count()) === 2)
+  await shot(p, 'edge')
+  await p.click('.head[aria-label^="Write to Fern"]')
+  await p.waitForSelector('#chat:not([hidden])')
+  assert.equal(await p.textContent('#name'), 'Fern')
+  await p.fill('#text', 'Good morning, Fern')
+  await p.press('#text', 'Enter')
+  await until('it was sent', () => sent2.some((c) => c.do === 'message'))
+  assert.deepEqual(sent2.filter((c) => c.do === 'message'), [{ do: 'message', text: 'Good morning, Fern' }])
+  await until('the field is empty', async () => (await p.inputValue('#text')) === '')
+  // its answer, as its program would store it
+  const db = w.brain.call(null) && new (await import('node:sqlite')).DatabaseSync(brain2)
+  db.prepare("INSERT INTO messages (direction, text, at, read_at) VALUES ('in', 'Good morning, Fern', ?, ?), ('out', 'Good morning. I found <b>moss</b>.', ?, NULL)").run(T0 - 3000, T0 - 2000, T0 - 1000)
+  db.close()
+  await p.waitForSelector('.msg.it', { timeout: 15_000 })
+  assert.match((await p.textContent('.msg.it'))!, /<b>moss<\/b>/) // words are words, never a page
+  assert.match((await p.textContent('.msg.me'))!, /read$/)
+  await shot(p, 'chat')
+  await p.press('#text', 'Escape')
+  await p.waitForSelector('#chat', { state: 'hidden' })
+})
+
+test('the app’s settings are kept; a key that would take a letter away is refused; the key is really there', async () => {
+  const edge = await page('edge.html')
+  await edge.evaluate(() => (window as unknown as { desk: { call(n: string): Promise<unknown> } }).desk.call('prefs'))
+  const p = await page('settings.html')
+  await p.waitForFunction(() => /\S/.test(document.getElementById('key')!.textContent!))
+  await shot(p, 'settings')
+  await p.click('#key')
+  await p.keyboard.press('k')
+  assert.match((await p.textContent('#key-why'))!, /Hold Ctrl/)
+  await p.keyboard.press('Control+Alt+k')
+  await p.waitForFunction(() => document.getElementById('key')!.textContent === 'Ctrl + Alt + K')
+  assert.equal(await app.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Control+Alt+K')), true)
+  assert.equal(await app.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Alt+Space')), false)
+  await p.click('input[name="onClose"][value="sleep"]')
+  await p.click('input[name="theme"][value="light"]')
+  await p.waitForFunction(() => matchMedia('(prefers-color-scheme: light)').matches)
+  await shot(p, 'settings-light')
+  const refused = await p.evaluate(() => (window as unknown as { desk: { call(n: string, a: unknown): Promise<{ ok: boolean }> } }).desk.call('set', { origin: 'http://evil' }))
+  assert.equal(refused.ok, false)
+  await p.click('input[name="theme"][value="dark"]')
+})
+
+test('the panel says who is awake and pauses all', async () => {
+  // the system draws the bar and no test can press it: the panel's own page is opened here as the app does it
+  await app.evaluate(({ BrowserWindow }, [ui, preload]) => {
+    const b = new BrowserWindow({ width: 372, height: 420, show: true, frame: false, webPreferences: { preload, sandbox: true } })
+    void b.loadFile(ui!)
+  }, process.env.ELECTRON ? [] : [join(ROOT, 'ui', 'panel.html'), join(ROOT, 'src', 'preload.cjs')])
+  const p = await page('panel.html')
+  await p.waitForFunction(() => /awake/.test(document.getElementById('heading')!.textContent!))
+  assert.equal(await p.textContent('#heading'), 'One is awake')
+  await shot(p, 'panel')
+  const before = sent2.length
+  await p.click('#pause')
+  await until('Fern was paused', () => sent2.slice(before).some((c) => c.do === 'pause'))
+  assert.ok(w.sent.some((c) => c.do === 'pause'))
+  await p.click('#pause')
+  await until('Fern goes on', () => sent2.at(-1)?.do === 'resume')
+  await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows().find((b) => b.webContents.getURL().includes('panel.html'))!.destroy() })
+})
+
+test('"all pause" on closing: quitting pauses them, and the next start lets them go on, still logged in', async () => {
+  const before = sent2.length
+  await app.close()
+  assert.equal(sent2.at(-1)?.do, 'pause')
+  assert.equal(sent2.length, before + 1)
+  await launch()
+  const p = await page(w.base)
+  await p.waitForSelector('#sw-list .sw-item')
+  await until('they go on', () => sent2.at(-1)?.do === 'resume')
+})
+
+test('started by the computer it shows no window; an observatory that is gone is said, and it comes back by itself', async () => {
+  await app.close()
+  const port = Number(new URL(w.base).port)
+  await w.web.close()
+  await launch('--hidden')
+  await new Promise((r) => setTimeout(r, 1500))
+  assert.equal(await visible(w.base) || await visible('connect.html'), false)
+  // a second start asks the first one for its window
+  await app.evaluate(({ app: a }) => { a.emit('second-instance') })
+  const p = await page('connect.html#gone')
+  await p.waitForFunction(() => document.getElementById('title')!.textContent === 'It does not answer')
+  await shot(p, 'gone')
+  const back = createServer((q, r) => { r.setHeader('content-type', q.url === '/' ? 'text/html' : 'application/json'); r.statusCode = q.url === '/' ? 200 : 401; r.end(q.url === '/' ? '<title>Observatory</title>' : '{}') }).listen(port, '127.0.0.1')
+  await p.click('#again')
+  await page(w.base)
+  back.closeAllConnections(); back.close()
+})

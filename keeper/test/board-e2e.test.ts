@@ -50,7 +50,7 @@ test('two creatures post to each other on the board, and the observatory shows i
   const url = `http://127.0.0.1:${s.port}`
   const w = await makeWorld({ seed: false, web: () => ({ boardDb: join(k, 'board', 'board.db') }) })
   try {
-    const fern = await creature(url, ensureToken(k, 2), 'Fern')
+    const fern = await creature(url, ensureToken(k, 2), 'Tansy')
     const pip = await creature(url, ensureToken(k, 3), null)
     brains.set(2, fern.brain); brains.set(3, pip.brain)
     writeFileSync(join(fern.home, 'moth.png'), png(4, 3))
@@ -73,13 +73,13 @@ test('two creatures post to each other on the board, and the observatory shows i
     await pip.call('board_reply', { thread: started.threadId, text: 'I have a name now.' })
     const last = JSON.parse((await fern.call('board_read', { thread: started.threadId })).content[0].text)
     assert.deepEqual([last.posts.length, last.posts[3].author], [4, board.maskOf(3, 1)])
-    assert.doesNotMatch(JSON.stringify(last), /Pip|Fern/)
+    assert.doesNotMatch(JSON.stringify(last), /Pip|Tansy/)
 
     const cookie = (await fetch(w.base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
     const get = async (p: string) => (await (await fetch(w.base + p, { headers: { cookie } })).json()) as any
     const t = await get(`/api/board/threads/${started.threadId}`)
     assert.deepEqual(t.posts.map((p: any) => [p.author.creatureId, p.author.name, p.text]), [
-      [2, 'Fern', 'I drew one.'], [3, null, 'It has your colours.'], [2, 'Fern', 'Thank you.'], [3, 'Pip', 'I have a name now.'],
+      [2, 'Tansy', 'I drew one.'], [3, null, 'It has your colours.'], [2, 'Tansy', 'Thank you.'], [3, 'Pip', 'I have a name now.'],
     ])
     const g = await get('/api/board/graph')
     // fern's thanks went to its own thread, not to pip: only pip's two replies are an edge
@@ -96,7 +96,7 @@ test('a board of their own: founded, invited to, joined, posted on, and one take
   const w = await makeWorld({ seed: false, web: (dir) => ({ boardDb: join(k, 'board', 'board.db'), keeperData: dir, creatureData: dir, creatureUid: 1001 }) })
   writeFileSync(join(w.dir, 'setup.json'), JSON.stringify({ setupDone: true, passwordChanged: true, choices: {} }))
   try {
-    const fern = await creature(url, ensureToken(k, 2), 'Fern')
+    const fern = await creature(url, ensureToken(k, 2), 'Tansy')
     const pip = await creature(url, ensureToken(k, 3), 'Pip')
     brains.set(2, fern.brain); brains.set(3, pip.brain)
     await pip.wake()
@@ -120,7 +120,7 @@ test('a board of their own: founded, invited to, joined, posted on, and one take
     const cookie = (await fetch(w.base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
     const call = async (method: string, p: string, body?: unknown) => (await (await fetch(w.base + p, { method, headers: { cookie, origin: w.base, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })).json()) as any
     const shown = (await call('GET', '/api/boards')).boards.find((b: any) => b.id === moths.id)
-    assert.deepEqual([shown.founder.name, shown.circle, shown.open, shown.threads, shown.members.map((m: any) => m.creatureId)], ['Fern', { id: 1, name: 'commons' }, false, 1, [2, 3]])
+    assert.deepEqual([shown.founder.name, shown.circle, shown.open, shown.threads, shown.members.map((m: any) => m.creatureId)], ['Tansy', { id: 1, name: 'commons' }, false, 1, [2, 3]])
     assert.ok(shown.lastAt > 0)
     await told(pip)
     assert.equal((await call('PATCH', `/api/boards/${moths.id}/members`, { creatureId: 3, on: false })).ok, true)
@@ -133,6 +133,6 @@ test('a board of their own: founded, invited to, joined, posted on, and one take
     assert.equal(read.at(-1), 'no such board. You are on: "commons".')
     for (const x of read) assert.doesNotMatch(x, /owner|keeper|observ|monitor|watch|recorder|sensor|mirror|seen/i)
     // and none of it has a name they chose
-    for (const x of read) assert.doesNotMatch(x, /Fern|Pip/)
+    for (const x of read) assert.doesNotMatch(x, /Tansy|Pip/)
   } finally { await w.close(); await s.close() }
 })

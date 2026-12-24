@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'">
+<title>Wren</title>
+<link rel="stylesheet" href="ui.css">
+<style>
+body { display: grid; place-items: center; }
+form { width: min(480px, 100vw - 40px); display: grid; gap: 18px; }
+.who { width: 92px; height: 85px; justify-self: center; --tint: var(--mood-pleasant-calm); }
+.head { text-align: center; }
+.row { display: flex; gap: 12px; }
+.row .btn { flex: 1; }
+</style>
+</head>
+<body>
+<form id="form">
+  <span class="crt who asleep" aria-hidden="true"><i></i><i></i></span>
+  <div class="head">
+    <h1 id="title">Where do they live?</h1>
+    <p class="serif" id="lead">Type the address of your observatory, the one you open in the browser.</p>
+  </div>
+  <div>
+    <label for="address">Address</label>
+    <input class="field" id="address" name="address" placeholder="wren.local:8080" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="said">
+  </div>
+  <p id="said" role="status" class="bad"></p>
+  <div class="row">
+    <button class="btn main" id="go">Open it</button>
+    <button class="btn" id="again" type="button" hidden>Try again</button>
+  </div>
+</form>
+<script src="common.js"></script>
+<script src="connect.js"></script>
+</body>
+</html>
