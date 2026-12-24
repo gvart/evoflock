@@ -1,6 +1,6 @@
 import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { containerWorld } from './fixtures/container.ts'
@@ -131,14 +131,14 @@ test('at a start, only a creature whose newest backup is a day old gets one, who
   // nobody lives in creature 1's place, as in a container: it has no backup, and that says nothing about creature 2
   await w.s.backupAll(DAY)
   assert.equal(all().length, 1)
-  const made = (ago: number) => utimesSync(join(p.keeper, 'backups', all()[0]!), new Date(w.now.t - ago), new Date(w.now.t - ago))
-  w.now.t += 60_000
-  made(DAY - 60_000)
+  w.now.t += DAY
   await w.s.backupAll(DAY)
   assert.equal(all().length, 1)
-  made(DAY + 60_000)
+  // one saved by hand is no night
+  assert.equal((await w.s.handle({ do: 'version-save', creature: 2 })).ok, true)
+  w.now.t += 60_000
   await w.s.backupAll(DAY)
-  assert.equal(all().length, 2)
+  assert.equal(all().length, 3)
 })
 
 test('the daily backup: every creature with a brain; one nobody was born as is passed over in silence, a living one without a brain is named', async () => {

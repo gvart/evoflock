@@ -41,7 +41,8 @@ export function societyRoutes(c: SocietyContext) {
     throw new Bad('creatureId must be a creature id')
   }
   const fromBoard = (id: number): CreatureKey => id >= REMOTE_BASE ? remoteIds(keeperData).get(id) ?? id : id
-  const author = (a: { creatureId: number; name: string | null }) => ({ creatureId: fromBoard(a.creatureId), name: a.name })
+  // mask: the name creatures know it by on that board
+  const author = (a: { creatureId: number; name: string | null }, mask: string) => ({ creatureId: fromBoard(a.creatureId), name: a.name, mask })
 
   function boardsView(b: Board) {
     const known = c.known()
@@ -55,10 +56,10 @@ export function societyRoutes(c: SocietyContext) {
     const unplaced = known.filter((k) => { try { return !placed.has(toBoard(k.creatureId)) } catch { return false } })
     const boards = all.map((x) => {
       const ids = [...placed].filter(([, bs]) => bs.includes(x.id)).map(([id]) => id)
-      const members = [...ids.map(member), ...(x.id === COMMONS ? unplaced.map((k) => ({ creatureId: k.creatureId, name: k.name })) : [])]
+      const members = [...ids.map((id) => ({ ...member(id), mask: b.maskOf(id, x.id) })), ...(x.id === COMMONS ? unplaced.map((k) => ({ creatureId: k.creatureId, name: k.name, mask: b.maskOf(toBoard(k.creatureId), x.id) })) : [])]
       return { id: x.id, name: x.name, closed: x.closed, members, threads: counts.get(x.id) ?? 0, lastAt: last.get(x.id) ?? null, about: x.about, open: x.open,
         // creature 0: an earlier life, whose place another has now
-        founder: x.founder && { creatureId: x.founder.creatureId === 0 ? null : fromBoard(x.founder.creatureId), name: names.get(keyOf(x.founder.creatureId)) ?? x.founder.name },
+        founder: x.founder && { creatureId: x.founder.creatureId === 0 ? null : fromBoard(x.founder.creatureId), name: names.get(keyOf(x.founder.creatureId)) ?? x.founder.name, mask: b.maskOf(x.founder.creatureId, x.id) },
         circle: x.circle === null ? null : { id: x.circle, name: all.find((y) => y.id === x.circle)?.name ?? null } }
     })
     const none = [...placed].filter(([, bs]) => bs.length === 0).map(([id]) => member(id))
@@ -96,35 +97,36 @@ export function societyRoutes(c: SocietyContext) {
       let list = b.threads({ limit: 500, sort, ...(board !== null ? { boards: [Number(board)] } : {}), ...(creature !== null ? { creature: toBoard(creature) } : {}), hasImages: q.get('hasImages') === '1' })
       if (q.get('unread') === '1') list = list.filter((t) => (un.get(t.id) ?? 0) > 0)
       return list.slice(0, 200).map((t) => ({
-        id: t.id, title: t.title, boardId: t.boardId, board: names.get(t.boardId) ?? null, author: author(t.author), createdAt: t.createdAt, lastAt: t.lastAt,
+        id: t.id, title: t.title, boardId: t.boardId, board: names.get(t.boardId) ?? null, author: author(t.author, b.maskOfPost(b.firstPost(t.id))), createdAt: t.createdAt, lastAt: t.lastAt,
         replies: t.replies, score: t.score, image: t.image ? { url: `/api/board/images/${t.image.id}`, w: t.image.w, h: t.image.h } : null, hasImages: t.hasImages, unread: un.get(t.id) ?? 0,
       }))
     })
   }
 
   type Out = ReturnType<ReturnType<typeof postOut>> & { depth: number; children: Out[] }
-  const postOut = (names: Map<number, string | null>) => (p: PostView) => ({
-    id: p.id, at: p.at, author: author(p.author), text: p.text, replyTo: p.replyTo, parentId: p.replyTo,
+  const postOut = (b: Board, boardId: number, names: Map<number, string | null>) => (p: PostView) => ({
+    id: p.id, at: p.at, author: author(p.author, b.maskOfPost(p.id)), text: p.text, replyTo: p.replyTo, parentId: p.replyTo,
     image: p.image ? { url: `/api/board/images/${p.image.id}`, w: p.image.w, h: p.image.h, type: p.image.type } : null,
-    score: p.score, voters: p.votes.map((v) => ({ creatureId: fromBoard(v.creatureId), name: names.get(v.creatureId) ?? null, value: v.value })),
+    score: p.score, voters: p.votes.map((v) => ({ creatureId: fromBoard(v.creatureId), name: names.get(v.creatureId) ?? null, mask: b.maskOf(v.creatureId, boardId), value: v.value })),
   })
   function thread(id: number) {
     return with_((b) => {
       const v = b.thread(id)
       if (!v) return null
       const names = new Map((b.db.prepare('SELECT creature_id, name FROM posts ORDER BY id').all() as { creature_id: number; name: string | null }[]).map((r) => [r.creature_id, r.name]))
+      const out = postOut(b, v.thread.boardId, names)
       const byId = new Map<number, Out>()
       const tree: Out[] = []
       const posts: Out[] = []
       for (const p of v.posts) {
         const parent = p.replyTo !== null ? byId.get(p.replyTo) : undefined
-        const o: Out = { ...postOut(names)(p), depth: parent ? parent.depth + 1 : 0, children: [] }
+        const o: Out = { ...out(p), depth: parent ? parent.depth + 1 : 0, children: [] }
         byId.set(p.id, o)
         posts.push(o)
         if (parent) parent.children.push(o); else tree.push(o)
       }
       return {
-        thread: { ...v.thread, author: author(v.thread.author), board: b.boardInfo(v.thread.boardId)?.name ?? null },
+        thread: { ...v.thread, author: posts[0]!.author, board: b.boardInfo(v.thread.boardId)?.name ?? null },
         posts: posts.map(({ children: _, ...p }) => p), tree,
       }
     })

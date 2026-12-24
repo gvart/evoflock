@@ -6,6 +6,7 @@ import type { Command, ClaudeCommand, ModelCommand, AccountCommand, Result } fro
 import type { ConnectionCommand } from './connections.ts'
 import { pathsOf, readRegistry, type Roots } from './creatures.ts'
 import { rootsFromEnv } from './names.ts'
+import { OPENS_BRAIN } from './versions.ts'
 
 /** This host's creatures as the web shows them: creature 1, and every creature in a container. Shared by the
  *  observatory and a host agent. */
@@ -22,7 +23,7 @@ export function localWeb(o: { keeperData: string; creatureData: string; socketPa
       const fail = (error: string) => { socket.destroy(); resolve({ ok: false, error }) }
       socket.setEncoding('utf8')
       // connecting Claude waits on setup-token and a call to Claude: longer than the helper waits for it
-      socket.setTimeout(c.do === 'backup' || c.do === 'restore' ? 0 : c.do === 'model-test' ? 240_000 : c.do.startsWith('claude-') ? 130_000 : 70_000, () => fail('the helper did not answer'))
+      socket.setTimeout(OPENS_BRAIN.has(c.do) ? 0 : c.do === 'model-test' ? 240_000 : c.do.startsWith('claude-') ? 130_000 : 70_000, () => fail('the helper did not answer'))
       socket.on('error', (err) => fail(`cannot reach the helper: ${err.message}`))
       socket.on('connect', () => socket.write(JSON.stringify(creature === undefined ? c : { ...c, creature }) + '\n'))
       socket.on('data', (chunk: string) => { buf += chunk })

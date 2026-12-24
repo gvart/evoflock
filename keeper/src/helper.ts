@@ -1,13 +1,11 @@
 import { ClaudeError, type ClaudeConnect, type ClaudeStatus } from './claude-auth.ts'
-import { chmodSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:net'
 import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
-import { utcStamp } from './clock.ts'
-import { brainState, checkCopy, copyBrain, endSignal, GaveWay, timeFor } from './brain-as.ts'
-import { gitAs, readAs, removeAs, resolveOwner, writeAs, writeLongAs, type Owner } from './creature-fs.ts'
+import { gitAs, readAs, removeAs, resolveOwner, writeAs, type Owner } from './creature-fs.ts'
 import { applyPatch, checkPatch, effectiveWith, Invalid, plainReason, type Patch, type Settings } from './settings.ts'
-import { birth, checkDeath, checkNewLife, endNow, isOver, move, OVER, setMode, startBirth, talkRefusal, type LifeEnv, type LifeOps, type NewLife } from './lifecycle.ts'
+import { birth, checkDeath, checkNewLife, endNow, isOver, OVER, setMode, startBirth, talkRefusal, type LifeEnv, type LifeOps, type NewLife } from './lifecycle.ts'
 import { checkProject, checkRel, homeAs, MAX_FILE, type ProjectInfo, type TreeEntry } from './home-files.ts'
 import { checkGive, deliver, forget, give, Refused, thinksWith, waits, type MindHost, type MindLink, type ThinksWith } from './minds.ts'
 import { CLAUDE, givenTo, isZone, type Limit, type ModelEntry } from './models.ts'
@@ -16,16 +14,20 @@ import { readLives, someoneLives } from './lives.ts'
 import { addAccount, checkAccount, checkName, parseAccounts, removeAccount, views, type Account, type AccountView } from './accounts.ts'
 import type { CentralFor } from './central-accounts.ts'
 import type { ConnectionAnswer } from './connections.ts'
+import { finish, forgetMemory, goBack, OPENS_BRAIN, parseVersion, save, setVersion, type VersionCommand } from './versions.ts'
+
+export { listBackups } from './version-list.ts'
 
 export type Command =
   | { do: 'pause' } | { do: 'resume' } | { do: 'wake-now' } | { do: 'message'; text: string }
   | { do: 'limits'; weeklyShare?: number; fiveHourReserve?: number; weeklyReserve?: number }
-  | { do: 'backup' } | { do: 'restore'; name: string }
+  | { do: 'backup'; why?: 'night' } | { do: 'restore'; name: string }
   | { do: 'settings'; set: Patch } | { do: 'settings-get' }
   | { do: 'accounts-add'; account: Account } | { do: 'accounts-remove'; service: string; username: string } | { do: 'accounts-get' }
   | ({ do: 'creature-new' } & NewLife) | { do: 'creature-mode'; mode: 'alone' | 'with' } | { do: 'creature-end'; confirmName: string } | { do: 'life-check' }
   | { do: 'creature-model'; model: unknown; limit?: unknown } | { do: 'creature-model-get' }
   | { do: 'home-projects'; projects: string[] } | { do: 'home-tree'; project: string } | { do: 'home-file'; project: string; path: string }
+  | VersionCommand
 export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: string; service(action: 'stop' | 'start'): void; isEnabled(): boolean; clock: () => number; owner?: Owner
   /** The life cycle: where lives are kept and what only root can do. Without it, no creature can be woken here. */
   life?: { keeperData: string; livesDir: string; ops: LifeOps; setupData?: string }
@@ -54,14 +56,12 @@ export type Result = { ok: boolean; error?: string; status?: number; waiting?: b
   shared?: { accounts: { id: string; service: string; username: string; note?: string; who: { creature: number; /** its file has another secret, note or name for it */ differs?: true; /** its file has it no more */ missing?: true }[]; /** who has an entry of its name that was not given from here */ others: number[] }[]
     creatures: { creature: number; /** its accounts.json is no list */ unreadable?: true }[]; /** the ones they made themselves */ own: { creature: number; service: string; username: string; note?: string }[] }
   projects?: ProjectInfo[]; entries?: TreeEntry[]; data?: string; size?: number; missing?: boolean; tooBig?: boolean
-  /** about the connections */ connect?: ConnectionAnswer }
+  /** about the connections */ connect?: ConnectionAnswer
+  /** the version that was saved, or what it was before it went back */ version?: string
+  /** a deleted memory: the copies that still have it, and the memories that came from it or that it came from */ left?: string[]; grew?: number[]; from?: number[] }
 
-const KEEP = 14
-const KEEP_BEFORE_RESTORE = 5
-const RESTORE_MS = 60_000 // a whole brain is written; it is stopped then, so nothing of its own can pause that
 const MAX_TEXT = 4000
 const MAX_REQUEST = 16 * 1024
-const BACKUP_NAME = /^brain-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.db$/
 const LIMIT_KEYS = ['weeklyShare', 'fiveHourReserve', 'weeklyReserve'] as const
 
 
@@ -95,8 +95,12 @@ function parse(cmd: unknown): Command {
     case 'home-file':
       only(['project', 'path'])
       try { checkRel(o.path); return { do: 'home-file', project: checkProject(o.project), path: o.path as string } } catch (err) { throw new Invalid((err as Error).message) }
-    case 'pause': case 'resume': case 'wake-now': case 'backup': case 'settings-get': case 'accounts-get': case 'creature-model-get':
+    case 'pause': case 'resume': case 'wake-now': case 'settings-get': case 'accounts-get': case 'creature-model-get':
       only([]); return { do: o.do }
+    case 'backup':
+      only(['why'])
+      if (o.why !== undefined && o.why !== 'night') throw new Invalid('why must be night')
+      return { do: 'backup', ...(o.why ? { why: o.why } : {}) }
     case 'message':
       only(['text'])
       if (typeof o.text !== 'string' || o.text.length === 0 || o.text.length > MAX_TEXT) throw new Invalid(`text must be a string of 1 to ${MAX_TEXT} characters`)
@@ -125,67 +129,12 @@ function parse(cmd: unknown): Command {
     case 'accounts-remove':
       only(['service', 'username'])
       return { do: 'accounts-remove', ...checkName(o.service, o.username) }
-    default: throw new Invalid('unknown command')
-  }
-}
-
-export function listBackups(backupDir: string): string[] {
-  if (!existsSync(backupDir)) return []
-  return readdirSync(backupDir).filter((f) => BACKUP_NAME.test(f)).sort()
-}
-
-async function backup(env: HelperEnv, owner: Owner): Promise<void> {
-  const brain = join(env.dataDir, 'brain.db')
-  if (brainState(brain) === 'missing') throw new Invalid('brain.db does not exist')
-  mkdirSync(env.backupDir, { recursive: true })
-  const target = join(env.backupDir, `brain-${utcStamp(env.clock())}.db`)
-  await copyBrain(owner, brain, target)
-  for (const old of listBackups(env.backupDir).slice(0, -KEEP)) rmSync(join(env.backupDir, old), { force: true })
-}
-
-const NOT_STARTED = 'creature.service is not enabled, so it was not started'
-
-/** Returns a note when the engine was left stopped. */
-async function restore(env: HelperEnv, owner: Owner, name: string): Promise<string | undefined> {
-  if (name.includes('/') || name.includes('..') || !listBackups(env.backupDir).includes(name)) throw new Invalid('no such backup')
-  const source = join(env.backupDir, name)
-  const brain = join(env.dataDir, 'brain.db')
-  const state = brainState(brain)
-  const fd = openSync(source, 'r')
-  try { await checkCopy(owner, brain, fd) } catch (err) {
-    console.error(`backup ${name} was not restored:`, (err as Error).message)
-    throw new Invalid(`${err instanceof Invalid ? err.message : 'backup failed its integrity check'}; nothing was changed`)
-  } finally { closeSync(fd) }
-  let failure: unknown, moved = ''
-  try {
-    env.service('stop')
-    if (state === 'file') {
-      const keep = join(env.backupDir, `before-restore-${utcStamp(env.clock())}.db`)
-      // what does not answer is kept as it is
-      try { await copyBrain(owner, brain, keep) } catch (err) { if (err instanceof GaveWay) throw err; move(brain, keep); moved = keep }
-      const olds = readdirSync(env.backupDir).filter((f) => /^before-restore-.*\.db$/.test(f)).sort().slice(0, -KEEP_BEFORE_RESTORE)
-      for (const old of olds) rmSync(join(env.backupDir, old), { force: true })
+    default: {
+      const c = parseVersion(o)
+      if (!c) throw new Invalid('unknown command')
+      return c
     }
-    const fd = openSync(source, 'r')
-    try { await writeLongAs(owner, env.dataDir, brain, fd, timeFor(fstatSync(fd).size, RESTORE_MS), endSignal(brain)) } catch (err) { if (moved) move(moved, brain); throw err } finally { closeSync(fd) }
-    removeAs(owner, env.dataDir, brain + '-wal')
-    removeAs(owner, env.dataDir, brain + '-shm')
-    // what it was given last, not what it had when the backup was made
-    const mind = mindHost(env, owner)
-    if (mind) tell(() => deliver(mind))
-  } catch (err) {
-    failure = err
   }
-  // never start a creature that is not enabled: before birth the brain must not come alive
-  let note: string | undefined
-  try {
-    if (env.isEnabled()) env.service('start')
-    else note = NOT_STARTED
-  } catch (err) {
-    failure ??= err
-  }
-  if (failure) throw failure
-  return note
 }
 
 function limits(env: HelperEnv, owner: Owner, patch: Record<string, number>): void {
@@ -269,6 +218,10 @@ export function mindHost(env: HelperEnv, owner: Owner): MindHost | null {
     },
   } : null
 }
+function deliverMind(env: HelperEnv, owner: Owner): void {
+  const mind = mindHost(env, owner)
+  if (mind) tell(() => deliver(mind))
+}
 /** Whether somebody lives there, by the record a creature cannot change; null when that cannot be read. */
 export const inhabited = (env: HelperEnv): boolean | null => !env.life || someoneLives(env.life.keeperData)
 
@@ -325,7 +278,7 @@ export async function handle(cmd: unknown, env: HelperEnv): Promise<Result> {
   let id: string | undefined
   try {
     const owner = env.owner ?? resolveOwner(env.dataDir)
-    if ((c.do === 'backup' || c.do === 'restore') && env.life && isOver({ ...env, ...env.life })) throw new Invalid(OVER)
+    if (OPENS_BRAIN.has(c.do) && env.life && isOver({ ...env, ...env.life })) throw new Invalid(OVER)
     switch (c.do) {
       case 'pause': put(owner, join(control, 'pause'), ''); break
       case 'resume': removeAs(owner, env.dataDir, join(control, 'pause')); break
@@ -337,8 +290,8 @@ export async function handle(cmd: unknown, env: HelperEnv): Promise<Result> {
         id = `${env.clock()}-${randomBytes(4).toString('hex')}`; put(owner, join(control, 'inbox', `${id}.json`), JSON.stringify({ text: c.text })); break
       }
       case 'limits': { const { do: _do, ...patch } = c; limits(env, owner, patch as Record<string, number>); break }
-      case 'backup': await backup(env, owner); break
-      case 'restore': note = await restore(env, owner, c.name); break
+      case 'backup': await save(env, owner, c.why ?? 'backup'); break
+      case 'restore': note = (await goBack(env, owner, c.name, () => deliverMind(env, owner))).note; break
       case 'settings': settings(env, owner, c.set); break
       case 'settings-get': return settingsGet(env, owner)
       case 'accounts-add': writeAccounts(env, owner, addAccount(readAccounts(env, owner), { ...c.account, by: 'maker' })); break
@@ -386,6 +339,16 @@ export async function handle(cmd: unknown, env: HelperEnv): Promise<Result> {
         if (Buffer.isBuffer(r)) return { ok: true, data: r.toString('base64'), size: r.length }
         return { ok: true, tooBig: true, size: (r as { size: number }).size }
       }
+      case 'version-save': return { ok: true, version: await save(env, owner, 'hand', c) }
+      case 'version-set': setVersion(env, c.id, c); break
+      case 'version-back': {
+        const r = await goBack(env, owner, c.id, () => deliverMind(env, owner))
+        return { ok: true, ...(r.note ? { note: r.note } : {}), ...(r.kept ? { version: r.kept } : {}) }
+      }
+      case 'memory-forget':
+        if (c.id !== undefined) return { ok: true, ...await forgetMemory(env, owner, { id: c.id, made: c.made! }) }
+        note = await finish(env, owner)
+        break
     }
     return { ok: true, ...(note ? { note } : {}), ...(id ? { id } : {}) }
   } catch (err) {
@@ -447,7 +410,7 @@ export function startHelper(opts: { socketPath: string; env: HelperEnv; claudeWa
         if (opts.dispatch) {
           // stopping a container, or calling Claude, takes longer than a command usually may; the test of a model has 3 minutes;
           // a backup ends by itself, after a time that fits the size of the brain
-          socket.setTimeout(what === 'backup' || what === 'restore' ? 0 : what === 'model-test' ? 230_000 : opts.claudeWaitMs ?? 120_000, () => socket.destroy())
+          socket.setTimeout(OPENS_BRAIN.has(what) ? 0 : what === 'model-test' ? 230_000 : opts.claudeWaitMs ?? 120_000, () => socket.destroy())
           return void opts.dispatch(cmd).then(reply, (err) => reply(failed('a command', err)))
         }
         if (typeof what === 'string' && what.startsWith('claude-')) {

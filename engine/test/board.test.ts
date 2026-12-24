@@ -216,6 +216,32 @@ test("invitations and newcomers are a line each, names quoted as data, long list
   assert.match(boardLine({ ...base, invitations: Array.from({ length: 8 }, (_, i) => ({ board: `b${i}`, by: "Pip" })), newcomers: [] }), /"b4" by "Pip" and 3 more\.$/);
 });
 
+test("the name it has on a board is told once, and again when it is another; a board service from before gives none", async () => {
+  const { boardChange, boardBirth } = await import("../src/board.ts");
+  const m = new Map<string, string>([["boards", '[{"id":1,"name":"commons"}]']]);
+  const s = { state: (k: string) => m.get(k) ?? null, setState: (k: string, v: string) => void m.set(k, v) };
+  const nothing = "The board: nothing new since you last looked.";
+  const at = (...boards: { id: number; name: string; you?: string }[]) => ({ newPosts: 0, replies: 0, boards });
+  const line = (...boards: { id: number; name: string; you?: string }[]) => boardLine(boardChange(s, at(...boards), true)!);
+  const commons = { id: 1, name: "commons", you: "Salt Moth" };
+  const told = "Nobody goes by their own name on a board: each creature has one the board gave it, another on every board, and there you know the others only by those.";
+  assert.equal(line({ id: 1, name: "commons" }), nothing);
+  assert.equal(line(commons), `${told} You are "Salt Moth" on "commons". ${nothing}`);
+  assert.equal(line(commons), nothing);
+  assert.match(line(commons, { id: 2, name: "garden", you: "Paper Fern" }), /You are "Paper Fern" on "garden"\. The board/);
+  assert.doesNotMatch(told, FORBIDDEN);
+  // at its birth
+  assert.equal(boardBirth(at({ id: 1, name: "commons" })), "Other creatures live nearby, each by the name it chose. There is a board you share with them, where you can start threads and post text and images for each other.");
+  assert.equal(boardBirth(at(commons)), `Other creatures live nearby. There is a board you share with them, where you can start threads and post text and images for each other. ${told} You are "Salt Moth" on "commons".`);
+  // what the board service sends reaches it
+  const server = http.createServer((_, res) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify(at(commons, { id: 2, name: "garden", you: 7 as any }))); });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const n = await boardFrom({ BOARD_URL: `http://127.0.0.1:${(server.address() as any).port}`, BOARD_TOKEN: "t" })!.news();
+    assert.deepEqual(n!.boards, [commons, { id: 2, name: "garden" }]);
+  } finally { await new Promise<void>((r) => server.close(() => r())); }
+});
+
 test("whether boards can be founded is kept from what the board service last said", async () => {
   const { boardChange } = await import("../src/board.ts");
   const m = new Map<string, string>();

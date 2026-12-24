@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto'
-import { existsSync, statSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { failed, handle, handleClaude, inhabited, listBackups, mindHost, type HelperEnv, type Result, type Spent } from './helper.ts'
+import { failed, handle, handleClaude, inhabited, mindHost, type HelperEnv, type Result, type Spent } from './helper.ts'
 import { addCreature, pathsOf, readRegistry, removeCreature, type Roots } from './creatures.ts'
 import type { ContainerHost } from './container.ts'
 import type { ClaudeConnect } from './claude-auth.ts'
@@ -19,6 +19,8 @@ import { envSecret } from './claude-auth.ts'
 import { centralFor, centralNames, handleCentral, sweep } from './central-accounts.ts'
 import { handleConnections, letAllIn, takeBack, type Home } from './connections.ts'
 import { NoAnswer, resolveOwner } from './creature-fs.ts'
+import { OPENS_BRAIN } from './versions.ts'
+import { readIndex, type Index } from './version-list.ts'
 
 const SILENT_MS = 60_000, MAX_PAUSE_MS = 5 * 60_000
 const HOUR_MS = 3_600_000, DAY_MS = 24 * HOUR_MS
@@ -99,7 +101,7 @@ export function makeSteward(o: StewardOptions) {
 
   // one creature's commands that open its brain or begin or end its life come one after the other; everything else, and
   // every other creature, goes on meanwhile
-  const IN_TURN = new Set<unknown>(['backup', 'restore', 'creature-new', 'creature-end', 'life-check'])
+  const IN_TURN = new Set<unknown>([...OPENS_BRAIN, 'creature-new', 'creature-end', 'life-check'])
   const turns = new Map<number, Promise<unknown>>()
   function inTurn<T>(id: number, fn: () => Promise<T>): Promise<T> {
     const r = (turns.get(id) ?? Promise.resolve()).then(fn)
@@ -109,7 +111,7 @@ export function makeSteward(o: StewardOptions) {
   function run(id: number, cmd: Record<string, unknown>, env: HelperEnv): Promise<Result> {
     if (!IN_TURN.has(cmd?.do)) return handle(cmd, env)
     const brain = join(env.dataDir, 'brain.db'), turn = () => inTurn(id, () => handle(cmd, env))
-    if ((cmd.do === 'backup' || cmd.do === 'restore') && endSignal(brain).aborted) return Promise.resolve(failed(cmd.do, endSignal(brain).reason))
+    if (OPENS_BRAIN.has(cmd.do) && endSignal(brain).aborted) return Promise.resolve(failed(String(cmd.do), endSignal(brain).reason))
     // a creature can make its brain so that a copy of it takes hours: its end does not wait for that
     const ends = cmd.do === 'creature-end' || (cmd.do === 'life-check' && env.life !== undefined && isOver({ ...env, ...env.life }))
     return ends ? ending(brain, turn) : turn()
@@ -435,8 +437,8 @@ export function makeSteward(o: StewardOptions) {
         try { abandonBirth({ dataDir: h.dataDir, backupDir: h.backupDir, creatureHome: h.creatureHome, clock: h.clock, owner: h.owner!, ...h.life! }) } catch (err) { console.error(`birth state of creature ${c.id}:`, err) }
       }
     },
-    /** The daily backup of every creature; with `age`, only of those whose newest one is older. Without a brain there is
-     *  nothing to save: worth a word only if somebody lives there. */
+    /** The nightly version of every creature; with `age`, only of those whose newest one is older. What is left of deleting
+     *  a memory is done first. Without a brain there is nothing to save: worth a word only if somebody lives there. */
     async backupAll(age = 0): Promise<void> {
       await Promise.all(ids().map(async (id) => {
         const h = envFor(id)!
@@ -444,11 +446,14 @@ export function makeSteward(o: StewardOptions) {
           if (inhabited(h) !== false) console.error(`creature ${id} has no brain: nothing to back up`)
           return
         }
-        if (age > 0) {
-          const newest = listBackups(h.backupDir).at(-1)
-          try { if (newest && h.clock() - statSync(join(h.backupDir, newest)).mtimeMs <= age) return } catch { /* treat as missing */ }
+        let list: Index | null = null
+        try { list = readIndex(h.backupDir) } catch { /* it is saved all the same */ }
+        if (list?.forgotten.length) {
+          const r = await run(id, { do: 'memory-forget' }, h)
+          if (!r.ok) console.error(`a deleted memory of creature ${id} is not gone everywhere yet:`, r.error)
         }
-        const r = await run(id, { do: 'backup' }, h)
+        if (age > 0 && Object.values(list?.versions ?? {}).some((v) => v.why === 'night' && h.clock() - v.at <= age)) return
+        const r = await run(id, { do: 'backup', why: 'night' }, h)
         if (!r.ok) console.error(`backup of creature ${id} failed:`, r.error)
       }))
     },

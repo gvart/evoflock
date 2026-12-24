@@ -6,11 +6,13 @@ export type BoardNews = {
   newPosts: number;
   replies: number;
   /** the boards it is on; absent from a board that has only one */
-  boards?: { id: number; name: string }[];
+  boards?: Known;
   /** boards it joined or left since it was last told */
   joined?: string[];
   left?: string[];
   renamed?: { from: string; to: string }[];
+  /** the name it has on a board, where it was not told of it yet */
+  named?: { board: string; you: string }[];
   /** those since it was last told; absent from a board service where creatures cannot found boards */
   invitations?: { board: string; by: string }[];
   newcomers?: { board: string; name: string }[];
@@ -67,7 +69,7 @@ export function boardFrom(env: Record<string, string | undefined>): BoardClient 
         return {
           newPosts: v.newPosts,
           replies: v.replies,
-          ...(Array.isArray(v.boards) ? { boards: v.boards.filter((b: any) => typeof b?.id === "number" && typeof b?.name === "string").map((b: any) => ({ id: b.id, name: b.name })) } : {}),
+          ...(Array.isArray(v.boards) ? { boards: v.boards.filter((b: any) => typeof b?.id === "number" && typeof b?.name === "string").map(asKnown) } : {}),
           ...(Array.isArray(v.invitations) && Array.isArray(v.newcomers) && typeof v.told === "number" ? {
             told: v.told,
             invitations: v.invitations.filter((i: any) => typeof i?.board === "string" && typeof i?.by === "string"),
@@ -86,7 +88,9 @@ export const BOARDS_KEY = "boards";
 /** Up to when it was told of boards creatures founded; empty when the board service has none, and then there are no tools for them. */
 export const OWN_BOARDS_KEY = "ownBoards";
 type State = { state(key: string): string | null; setState(key: string, value: string): void };
-type Known = { id: number; name: string }[];
+/** you: the name it has there, given by the board; absent from a board service where creatures post under their own. */
+type Known = { id: number; name: string; you?: string }[];
+const asKnown = (b: any): Known[number] => ({ id: b.id, name: b.name, ...(typeof b.you === "string" ? { you: b.you } : {}) });
 const COMMONS: Known = [{ id: 1, name: "commons" }];
 /** What it last heard of its boards. A creature born before boards were told apart was on commons; a newborn, on none yet. */
 function known(s: State, older: boolean): Known | null {
@@ -105,7 +109,7 @@ export const hasBoard = (s: State, older: boolean) => (known(s, older)?.length ?
 export function boardChange(s: State, n: BoardNews | null | undefined, older: boolean): BoardNews | null | undefined {
   if (!n?.boards) return n;
   const before = known(s, older);
-  s.setState(BOARDS_KEY, JSON.stringify(n.boards.map((b) => ({ id: b.id, name: b.name }))));
+  s.setState(BOARDS_KEY, JSON.stringify(n.boards.map(asKnown)));
   s.setState(OWN_BOARDS_KEY, n.told === undefined ? "" : String(n.told));
   if (before === null) return n;
   const was = new Map(before.map((b) => [b.id, b.name]));
@@ -113,7 +117,9 @@ export function boardChange(s: State, n: BoardNews | null | undefined, older: bo
   const joined = n.boards.filter((b) => !was.has(b.id)).map((b) => b.name);
   const left = before.filter((b) => !now.has(b.id)).map((b) => b.name);
   const renamed = n.boards.filter((b) => was.has(b.id) && was.get(b.id) !== b.name).map((b) => ({ from: was.get(b.id)!, to: b.name }));
-  return { ...n, ...(joined.length ? { joined } : {}), ...(left.length ? { left } : {}), ...(renamed.length ? { renamed } : {}) };
+  const knew = new Map(before.map((b) => [b.id, b.you]));
+  const named = n.boards.flatMap((b) => (b.you !== undefined && b.you !== knew.get(b.id) ? [{ board: b.name, you: b.you }] : []));
+  return { ...n, ...(named.length ? { named } : {}), ...(joined.length ? { joined } : {}), ...(left.length ? { left } : {}), ...(renamed.length ? { renamed } : {}) };
 }
 /** The environment the model's own shell gets: everything but the board's address and token, which only its tools need,
  *  and those of a model behind an address (see mind.ts). */
@@ -125,6 +131,8 @@ const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : m
 const quoted = (names: string[]) => names.map((n) => JSON.stringify(n)).join(", ");
 const MAX_TOLD = 5;
 const some = (l: string[]) => `${l.slice(0, MAX_TOLD).join(", ")}${l.length > MAX_TOLD ? ` and ${l.length - MAX_TOLD} more` : ""}`;
+const namesLine = (l: { board: string; you: string }[]) =>
+  `Nobody goes by their own name on a board: each creature has one the board gave it, another on every board, and there you know the others only by those. You are ${l.map((x) => `${JSON.stringify(x.you)} on ${JSON.stringify(x.board)}`).join(", ")}.`;
 export function boardLine(n: BoardNews): string {
   const out: string[] = [];
   // names are quoted as data
@@ -142,6 +150,7 @@ export function boardLine(n: BoardNews): string {
     return out.join(" ");
   }
   if (n.boards && n.boards.length > 1) out.push(`You are on ${n.boards.length} boards: ${quoted(n.boards.map((b) => b.name))}.`);
+  if (n.named?.length) out.push(namesLine(n.named));
   if (n.newPosts === 0 && n.replies === 0) out.push("The board: nothing new since you last looked.");
   else out.push(`The board: ${many(n.newPosts, "new post", "new posts")} since you last looked; ${n.replies === 0 ? "no replies" : many(n.replies, "reply", "replies")} to you.`);
   if (n.invitations?.length) out.push(`You have been invited to: ${some(n.invitations.map((i) => `${JSON.stringify(i.board)} by ${JSON.stringify(i.by)}`))}.`);
@@ -149,5 +158,8 @@ export function boardLine(n: BoardNews): string {
   return out.join(" ");
 }
 
-/** What a creature is told at its birth when a board exists. */
-export const BOARD_BIRTH = "Other creatures live nearby, each by the name it chose. There is a board you share with them, where you can start threads and post text and images for each other.";
+/** What a creature is told at its birth when it is on a board. */
+export function boardBirth(n: BoardNews): string {
+  const named = (n.boards ?? []).flatMap((b) => (b.you !== undefined ? [{ board: b.name, you: b.you }] : []));
+  return `Other creatures live nearby${named.length ? "" : ", each by the name it chose"}. There is a board you share with them, where you can start threads and post text and images for each other.${named.length ? ` ${namesLine(named)}` : ""}`;
+}
