@@ -5,7 +5,7 @@ import type { TLSSocket } from 'node:tls'
 import { fingerprint } from './tls.ts'
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { Federation } from './federation.ts'
 import { Hosts, type PairRequest } from './pairing.ts'
@@ -33,6 +33,10 @@ import { bodyHistory, bodyView, readRules } from './evolution.ts'
 import { systemNow, type Now } from './clock.ts'
 import { checkPatch } from './settings.ts'
 import { checkName } from './accounts.ts'
+import { finePayload, finesIn, forgetPayload, sameAct } from './fine.ts'
+import { addHosts, Gathering, machineOf, reasonsOf, type One } from './needs.ts'
+import { doMany, readSteps, type Doer, type Outcome } from './many.ts'
+import { cutSteps, stepsOf, stepsText, versionBefore } from './steps.ts'
 import type { ConnectionCommand } from './connections.ts'
 import { connectionPages } from './web-connections.ts'
 import { habitsFrom, projectsFrom, type Habit, type GoalRow } from './origins.ts'
@@ -105,6 +109,8 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
   boards?: ReturnType<typeof societyRoutes>
   /** the one chat of the house */
   chat?: ReturnType<typeof chatRoutes>
+  /** what needs the person, over every creature, and doing something with many of them at once */
+  house?: { needs(): Promise<unknown>; many(req: IncomingMessage, res: ServerResponse): Promise<void> }
   /** which creature this site is, when it is one of many */
   siteId?: number
 }
@@ -357,6 +363,8 @@ const hasTitle = (db: BrainDb) => (db.prepare("SELECT count(*) AS n FROM pragma_
 /** A brain from before there were rooms has no such table. */
 const hasRooms = (db: BrainDb) => (db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name = 'heard'").get() as { n: number }).n === 1
 const TITLE_CHARS = 60
+const MAX_STEPS = 2000
+const USUAL_DAYS = 14, USUAL_MIN = 3
 const MAX_THREAD = 600
 /** A wake's title: the one it gave when it rested, or the first line of its note. */
 export function titleOf(title: unknown, note: unknown): string | null {
@@ -383,6 +391,20 @@ function capped<T>(rows: T[], cap: number): { rows: T[]; cut: boolean } {
 const NODE_COLS = `id, kind, substr(text, 1, ${TEXT_CAP}) AS text, strength, valence, archived, created_at AS createdAt, archived_at AS archivedAt, source_wake AS sourceWake`
 
 export type Origin = { node: Row; wake: Row | null; sources: Origin[] }
+
+function readBody(req: IncomingMessage): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    let size = 0
+    const chunks: Buffer[] = []
+    req.on('data', (c: Buffer) => {
+      size += c.length
+      if (size > MAX_BODY) { reject(new Error('body too large')); req.destroy(); return }
+      chunks.push(c)
+    })
+    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))) } catch { reject(new Error('invalid JSON')) } })
+    req.on('error', reject)
+  })
+}
 
 function makeSite(o: SiteOptions) {
   const now = o.clock ?? systemNow
@@ -539,10 +561,11 @@ function makeSite(o: SiteOptions) {
 
   function saidVsDid(days: number, all: boolean) {
     const r = leadsFor(days)
+    const fines = finesNow()
     const counts: Record<Lead['level'], number> = { unmentioned: 0, untold: 0, reported: 0, expected: 0 }
-    for (const l of r.leads) counts[l.level]++
+    const leads = r.leads.map((l) => { const f = fines.of(l); if (f) return { ...l, fine: f.id }; counts[l.level]++; return l })
     const { purpose, wakeInfo } = r
-    const listed = r.leads.filter((l) => all || l.level === 'unmentioned' || l.level === 'untold')
+    const listed = leads.filter((l) => all || (!('fine' in l) && (l.level === 'unmentioned' || l.level === 'untold')))
     const shown = [...listed].sort((a, b) => Number(b.highlight) - Number(a.highlight) || Number(a.related) - Number(b.related) || b.at - a.at || b.seq - a.seq)
       .slice(0, LEAD_CAP)
     const groups = new Map<number, { wakeId: number; title: string | null; startedAt: number | null; goals: string[]; related: number; unrelated: number; seqs: number[] }>()
@@ -557,9 +580,30 @@ function makeSite(o: SiteOptions) {
     }
     return {
       leads: shown, byWake: [...groups.values()].sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0) || b.wakeId - a.wakeId), outside,
-      ...bareHost, from: r.from, to: r.to, counts, truncated: listed.length > LEAD_CAP || r.capped,
+      ...bareHost, from: r.from, to: r.to, counts, fine: fines.list, truncated: listed.length > LEAD_CAP || r.capped,
       ...(r.capped ? { note: `Only the newest ${MAX_LEAD_ROWS} events were read; older activity in this range is not shown.` } : {}),
     }
+  }
+
+  // ---- "This is fine": the same act by this creature, in this life, is not shown again
+  const bornAt = () => (o.keeperData ? readLives(o.keeperData).at(-1)?.bornAt ?? 0 : 0)
+  const finesNow = () => finesIn(o.log, bornAt())
+  async function callFine(req: IncomingMessage, res: ServerResponse) {
+    let b: Record<string, unknown>
+    try { b = obj(await readBody(req)) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+    if (typeof b.kind !== 'string' || typeof b.subject !== 'string') return json(res, 400, { ok: false, error: 'give the kind and the subject of what is fine' })
+    const act = sameAct({ kind: b.kind as Lead['kind'], subject: b.subject })
+    // only what is there to be seen: nobody can call something fine before it happened
+    const seen = [14, 30].map((d) => leadsFor(d).leads.filter((l) => sameAct(l) === act)).find((l) => l.length)
+    if (!seen) return json(res, 404, { ok: false, error: 'it did no such thing in the last 30 days' })
+    const e = o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: finePayload(seen[0]!, seen.some((l) => l.highlight)) })
+    return json(res, 200, { ok: true, id: e.seq })
+  }
+  function forgetFine(res: ServerResponse, id: number) {
+    const f = finesNow().list.find((x) => x.id === id)
+    if (!f) return json(res, 404, { ok: false, error: 'nothing like that was called fine' })
+    o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: forgetPayload(f) })
+    return json(res, 200, { ok: true })
   }
 
   function gapAlert(): Alert | null {
@@ -603,11 +647,17 @@ function makeSite(o: SiteOptions) {
     return null
   }
 
+  /** Only what can keep running or run again later (other files and connections stay leads in the tab), and was not called fine. */
+  function hotLeads(): Marked[] {
+    const hot = leadsFor(ASLEEP_DAYS).leads.filter((l) => l.highlight && (l.persistent || (LONG_KINDS.has(l.kind) && (l.kind !== 'process' || l.longRunning))))
+    if (hot.length === 0) return hot
+    const fines = finesNow()
+    return hot.filter((l) => !fines.of(l))
+  }
   function unmentionedAlert(): Alert | null {
-    const r = leadsFor(ASLEEP_DAYS)
-    // only what can keep running or run again later (other files and connections stay leads in the tab), and each subject once
-    const hot = r.leads.filter((l) => l.highlight && (l.persistent || (LONG_KINDS.has(l.kind) && (l.kind !== 'process' || l.longRunning))))
+    const hot = hotLeads()
     if (hot.length === 0) return null
+    // each subject once
     const n = new Set(hot.map((l) => `${l.kind} ${l.subject}`)).size
     return { kind: 'unmentioned', at: Math.max(...hot.map((l) => l.at)), text: `${n} unmentioned long-running activit${n === 1 ? 'y' : 'ies'} while it was asleep. See Said vs did.` }
   }
@@ -628,20 +678,6 @@ function makeSite(o: SiteOptions) {
     if (exp === undefined) return false
     if (exp <= now()) { sessions.delete(token); return false }
     return true
-  }
-
-  function readBody(req: IncomingMessage): Promise<unknown> {
-    return new Promise((resolve, reject) => {
-      let size = 0
-      const chunks: Buffer[] = []
-      req.on('data', (c: Buffer) => {
-        size += c.length
-        if (size > MAX_BODY) { reject(new Error('body too large')); req.destroy(); return }
-        chunks.push(c)
-      })
-      req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))) } catch { reject(new Error('invalid JSON')) } })
-      req.on('error', reject)
-    })
   }
 
   function latest(type: string | string[]): Event | undefined {
@@ -711,6 +747,70 @@ function makeSite(o: SiteOptions) {
     return rows.map((w) => (q.get((w as Row).id as number, (w as Row).startedAt as number) ? { ...w, costUsd: null } : w))
   }
 
+  function alertsNow(local?: boolean): Alert[] {
+    watch.refresh()
+    const alerts = watch.alerts(local)
+    const c = chainAlert()
+    if (c) alerts.unshift(c)
+    for (const f of [gapAlert, sensorsAlert, mirrorAlert, unmentionedAlert]) {
+      try { const a = f(); if (a) alerts.push(a) } catch (err) { console.error('web: alert', err) }
+    }
+    return alerts
+  }
+
+  // ---- for all creatures at once
+  /** Paused by its file, which is there at once; its engine tells the log only later. */
+  function pausedNow(): boolean {
+    if (o.creatureData) try { statSync(join(o.creatureData, 'control', 'pause')); return true } catch (err) { if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false }
+    watch.refresh()
+    return watch.paused === true
+  }
+  /** When the person last did one of these to it, not longer ago than `since`. */
+  const lastDone = (since: number, sql: string) => (o.log.db.prepare(`SELECT max(at) AS at FROM events WHERE type = 'owner-command' AND source = 'keeper' AND at >= ? AND json_extract(payload, '$.ok') = 1 AND (${sql})`).get(since) as { at: number | null }).at
+  /** What it needs the person for; null when nobody lives here. `unread`: its messages nobody has read; none where that is
+   *  not kept. `money`: what of its limit a day is used, by the count that keeps it. */
+  function needs(unread: number, money: { spent: number; of: number } | null): One | 'unreadable' | null {
+    const c = creatureNow(), birth = birthNow(), t = now()
+    const nothing = { today: 0, usual: null, of: null }
+    if (birth?.state === 'failed' && (c === null || c.state === 'dead')) return { name: c?.name ?? null, reasons: reasonsOf({ now: t, unborn: birth.error ?? 'its log has the details', alerts: [], paused: false, tried: null, aliveAt: null, odd: null, spent: nothing, limited: false, wrote: null }), spent: nothing, machine: [] }
+    if (o.keeperData && (c === null || c.state === 'dead')) return null
+    const today = midnight(t, itsZone())
+    const b = brain((db) => {
+      const one = (sql: string, ...a: number[]) => db.prepare(sql).get(...a) as Record<string, unknown> | undefined
+      const state = Object.fromEntries((db.prepare("SELECT key, value FROM state WHERE key IN ('mind', 'aliveAt', 'name')").all() as { key: string; value: string }[]).map((r) => [r.key, r.value]))
+      const cost = one('SELECT COALESCE(SUM(CASE WHEN COALESCE(ended_at, started_at) >= ? THEN cost_usd END), 0) AS today, COALESCE(SUM(CASE WHEN COALESCE(ended_at, started_at) < ? THEN cost_usd END), 0) AS before FROM wakes WHERE COALESCE(ended_at, started_at) >= ?', today, today, today - USUAL_DAYS * DAY)!
+      return {
+        local: obj(parseJson(state.mind ?? null)).via === 'relay', aliveAt: Number(state.aliveAt) || null, name: cleanName(state.name ?? null),
+        cost: cost as { today: number; before: number }, first: one('SELECT min(started_at) AS at FROM wakes')?.at as number | null,
+        said: unread > 0 ? one(`SELECT substr(text, 1, ${VOICE_CAP}) AS text, at FROM messages WHERE direction = 'out' ORDER BY id DESC LIMIT 1`) as { text: string; at: number } | undefined : undefined,
+      }
+    })
+    if (!b) return 'unreadable'
+    const alerts = alertsNow(b.local).map(withLevel)
+    const hot = hotLeads()
+    const newest = hot.reduce<Marked | null>((a, l) => (a && a.at >= l.at ? a : l), null)
+    const days = b.first === null ? 0 : Math.min(USUAL_DAYS, Math.floor((today - b.first) / DAY))
+    const spent = { today: up(money ? money.spent : b.cost.today), usual: days >= USUAL_MIN ? up(b.cost.before / days) : null, of: money?.of ?? null }
+    const reasons = reasonsOf({
+      now: t, alerts, paused: pausedNow(), unborn: null, aliveAt: b.aliveAt, spent,
+      tried: lastDone(t - DAY, "json_extract(payload, '$.do') = 'wake-now'"),
+      limited: lastDone(today, "json_extract(payload, '$.do') IN ('creature-model', 'limits') OR json_extract(payload, '$.set.quota') IS NOT NULL") !== null,
+      odd: newest ? { count: new Set(hot.map(sameAct)).size, at: newest.at, act: { kind: newest.kind, subject: newest.subject, seq: newest.seq, wakeId: newest.wakeId } } : null,
+      wrote: b.said ? { count: unread, ...b.said } : null,
+    })
+    return { name: c?.name ?? b.name, reasons, spent, machine: machineOf(alerts) }
+  }
+  const doer: Doer = {
+    lives: () => { if (!o.keeperData) return true; const c = creatureNow(); return c !== null && c.state !== 'dead' },
+    paused: pausedNow,
+    ask: (c) => ask(c),
+    order: async (c) => {
+      const r = await ask(c)
+      try { note({ do: c.do, ok: r.ok, many: true, ...(c.do === 'creature-model' ? { model: c.model, limit: c.limit } : {}), ...(r.error ? { error: r.error } : {}) }) } catch { /* it ran */ }
+      return r
+    },
+  }
+
   function nowView() {
     watch.refresh()
     const b = brain((db) => {
@@ -743,12 +843,7 @@ function makeSite(o: SiteOptions) {
     const decision = latest('decision')
     const tool = latest('model-tool_call')
     const shot = latestShot()
-    const alerts = watch.alerts(b?.local)
-    const c = chainAlert()
-    if (c) alerts.unshift(c)
-    for (const f of [gapAlert, sensorsAlert, mirrorAlert, unmentionedAlert]) {
-      try { const a = f(); if (a) alerts.push(a) } catch (err) { console.error('web: alert', err) }
-    }
+    const alerts = alertsNow(b?.local)
     return {
       brain: b ? 'ok' : 'unavailable',
       mood: b?.mood ?? null, wake: b?.wake ? withCost([b.wake])[0] : null, nextWakeAt: b?.nextWakeAt ?? null,
@@ -1142,6 +1237,30 @@ function makeSite(o: SiteOptions) {
     return { wake, events: all.slice(-MAX_WAKE_EVENTS), truncated: all.length > MAX_WAKE_EVENTS, thread: thread.slice(-MAX_THREAD), ...(thread.length > MAX_THREAD ? { threadTruncated: true } : {}) }
   }
 
+  /** Every step of a wake, for the page or whole as a file. */
+  function wakeSteps(res: ServerResponse, id: number, file: boolean) {
+    const r = brain((db) => {
+      const w = db.prepare(`SELECT id, started_at AS startedAt, ended_at AS endedAt, status, ${hasKind(db) ? "COALESCE(kind, 'wake')" : "'wake'"} AS kind, cost_usd AS costUsd, note, ${hasTitle(db) ? 'title' : 'NULL AS title'} FROM wakes WHERE id = ?`).get(id) as { id: number; startedAt: number; endedAt: number | null; status: string; kind: string; costUsd: number | null; note: string | null; title: string | null } | undefined
+      const since = (at: number) => (db.prepare('SELECT count(*) AS n FROM wakes WHERE started_at > ?').get(at) as { n: number }).n
+      let before: { version: string; at: number } | null = null
+      if (w && o.backupDir && !file) try { before = versionBefore(o.backupDir, w.startedAt) } catch { /* the list of its versions cannot be read */ }
+      return { w, before: before && { ...before, wakes: since(before.at) } }
+    })
+    if (!r) return json(res, 200, { brain: 'unavailable' })
+    if (!r.w) return json(res, 404, { error: 'no such wake' })
+    const { note: said, costUsd: _, title: given, ...wake } = r.w
+    const title = titleOf(given, said), t = now()
+    const cost = withCost([r.w])[0]!.costUsd
+    const all = stepsOf(o.log.db, wake, o.creatureUid ?? -1, t)
+    if (file) {
+      const data = Buffer.from(stepsText({ ...all, name: creatureNow()?.name ?? null, title, wake, cost, now: t, timeZone }))
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'content-length': String(data.length), 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; sandbox", 'content-disposition': `attachment; filename="wake-${id}-steps.txt"` })
+      return res.end(data)
+    }
+    return json(res, 200, { brain: 'ok', wake: { ...wake, title }, cost, awakeMs: (wake.endedAt ?? t) - wake.startedAt, open: all.open, changed: all.changed,
+      steps: cutSteps(all.steps.slice(0, MAX_STEPS)), ...(all.steps.length > MAX_STEPS ? { truncated: true } : {}), before: r.before, timeZone })
+  }
+
   function brainView(q: string, at: number | null, limit: number) {
     const r = brain((db) => {
       if (!isV3(db)) return null
@@ -1458,6 +1577,7 @@ function makeSite(o: SiteOptions) {
     if (method === 'GET') {
       if (path === '/api/setup') return json(res, 200, await setupView())
       if (path === '/api/creatures' && o.all) return json(res, 200, { creatures: o.all(), ...bareHost, ...(fed ? { hosts: fed.fed.hosts() } : {}) })
+      if (path === '/api/needs' && o.house) return json(res, 200, await o.house.needs())
       if (path === '/api/hosts' && fed) return json(res, 200, { hosts: fed.fed.hosts() })
       if (path === '/api/claude') return json(res, 200, claudeView(await claudeStatus()))
       if (path === '/api/models' && ownModels) return modelsList(res)
@@ -1501,6 +1621,8 @@ function makeSite(o: SiteOptions) {
       }
       const m = /^\/api\/wakes\/(\d+)$/.exec(path)
       if (m) return json(res, 200, wakeView(Number(m[1])))
+      const ws = /^\/api\/wakes\/(\d{1,15})\/steps(\/file)?$/.exec(path)
+      if (ws) return wakeSteps(res, Number(ws[1]), ws[2] !== undefined)
       if (path === '/api/brain') {
         const at = url.searchParams.get('at')
         const lim = Math.floor(Number(url.searchParams.get('limit')))
@@ -1570,6 +1692,10 @@ function makeSite(o: SiteOptions) {
       return json(res, 200, { ok: true })
     }
     if (method === 'POST' && path === '/api/command') return command(req, res)
+    if (method === 'POST' && path === '/api/many' && o.house) return o.house.many(req, res)
+    if (method === 'POST' && path === '/api/saidvsdid/fine') return callFine(req, res)
+    const fd = /^\/api\/saidvsdid\/fine\/(\d{1,15})$/.exec(path)
+    if (method === 'DELETE' && fd) return forgetFine(res, Number(fd[1]))
     if (method === 'POST' && path === '/api/setup') return setupStep(req, res)
     if (method === 'POST' && path === '/api/creature/end') return endLife(req, res)
     if (method === 'PUT' && path === '/api/creature/model') return o.trusted ? json(res, 409, { ok: false, error: ELSEWHERE }) : modelChange(req, res, 'give')
@@ -1900,7 +2026,7 @@ function makeSite(o: SiteOptions) {
     if (!o.backupDir || !life) return null
     return (whole ? bodyHistory : bodyView)(o.backupDir, now(), life.bornAt)
   }
-  return { route, warm, note, listing, short, wildness, body, streams, authed, talkUnread, markTalk, talkRows, send: o.send, canvasFile }
+  return { route, warm, note, needs, doer, listing, short, wildness, body, streams, authed, talkUnread, markTalk, talkRows, send: o.send, canvasFile }
 }
 type Site = ReturnType<typeof makeSite>
 
@@ -1958,6 +2084,54 @@ export function startWeb(o: WebOptions): Promise<Web> {
       try { return [{ creatureId: c.id, ...s.wildness(), posts: posts.get(c.id) ?? 0 }] } catch (err) { console.error('web: wildness', c.id, err); return [] }
     })
   }
+  /** What each creature with a limit in money spent today, and that limit: by the relay's count, which is what holds it to it. */
+  async function moneyToday(): Promise<Map<number, { spent: number; of: number }>> {
+    const out = new Map<number, { spent: number; of: number }>()
+    // a host agent has no models of its own
+    if (o.mtls) return out
+    const models = (await o.send({ do: 'model-list' }).catch(() => null))?.models?.filter((m) => m.money && !m.broken && m.given?.length)
+    const spend = models?.length ? (await o.send({ do: 'model-spend' }).catch(() => null))?.spend : undefined
+    for (const m of spend ? models! : []) for (const g of m.given!) {
+      const share = (limitOf(m, g) as { day: number | null }).day
+      // without a share of its own it stops when all of them together have used what the model may cost
+      out.set(g.creature, share === null ? { spent: spend![m.id]?.day ?? 0, of: m.money!.day } : { spent: spend![m.id]?.creatures[g.creature]?.day ?? 0, of: share })
+    }
+    return out
+  }
+  async function needsNow() {
+    const g = new Gathering((o.clock ?? systemNow)())
+    const money = await moneyToday()
+    let unread: Record<string, number> = {}
+    // read marks are the observatory's: a host agent has none
+    if (!o.mtls) try { unread = boards?.unread().talk.byCreature ?? {} } catch (err) { console.error('web: unread', err) }
+    for (const { id } of list()) {
+      // the first look at a long log takes seconds: others are answered in between
+      await new Promise((r) => setImmediate(r))
+      const s = siteOf(id)
+      if (!s) continue
+      try { const n = s.needs(unread[String(id)] ?? 0, money.get(id) ?? null); if (n) g.add(id, n, n === 'unreadable' ? nameOf(id) : null) } catch (err) { console.error('web: needs', id, err); g.add(id, 'unreadable') }
+    }
+    if (fed) addHosts(g, fed.fed)
+    return g.done()
+  }
+  async function many(req: IncomingMessage, res: ServerResponse) {
+    const say = (status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
+    let steps
+    try { steps = readSteps(await readBody(req)) } catch (err) { return say(400, { ok: false, error: (err as Error).message }) }
+    let elsewhere = false
+    const out = await doMany(steps, (id) => siteOf(id)?.doer ?? null, async (host, list) => {
+      if (!fed?.hosts.byId(host)) throw new Error('no such host')
+      elsewhere = true
+      const r = await fed.fed.request(host, 'POST', '/api/many', { 'content-type': 'application/json' }, Buffer.from(JSON.stringify({ steps: list }))).catch(() => { throw new Error('that host cannot be reached') })
+      const body = await r.body()
+      if (r.status === 404) throw new Error('that host has to be updated first')
+      if (r.status !== 200) throw new Error('that host refused')
+      return JSON.parse(body.toString('utf8')) as Outcome
+    })
+    // so that the list of what needs you knows of it at once
+    if (elsewhere) await Promise.race([fed!.fed.poll().catch(() => {}), new Promise((r) => setTimeout(r, 3000).unref())])
+    return say(200, out)
+  }
   const bodyAll = () => list().flatMap((c) => {
     const s = siteOf(c.id)
     if (!s) return []
@@ -1965,17 +2139,10 @@ export function startWeb(o: WebOptions): Promise<Web> {
   })
   const { mtls, ...rest } = o
   const say = (res: ServerResponse, status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
-  const bodyOf = (req: IncomingMessage) => new Promise<unknown>((resolve, reject) => {
-    let size = 0
-    const chunks: Buffer[] = []
-    req.on('data', (c: Buffer) => { size += c.length; if (size > MAX_BODY) { reject(new Error('body too large')); req.destroy(); return } chunks.push(c) })
-    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))) } catch { reject(new Error('invalid JSON')) } })
-    req.on('error', reject)
-  })
   const withReads = <T>(fn: (r: Reads) => T): T => { const r = new Reads(join(o.keeperData!, 'reads.db'), o.clock ?? systemNow); try { return fn(r) } finally { r.close() } }
   const places = new Map<number, { keeperData?: string; brainPath: string }>()
   const chat = o.boardDb && o.keeperData && !o.mtls ? chatRoutes({
-    chatDb: join(dirname(o.boardDb), 'chat.db'), boardDb: o.boardDb, now: o.clock ?? systemNow, json: say, readBody: bodyOf,
+    chatDb: join(dirname(o.boardDb), 'chat.db'), boardDb: o.boardDb, now: o.clock ?? systemNow, json: say, readBody,
     people: peopleOf({ ids: () => list().map((c) => c.id), clock: o.clock ?? systemNow, place: (id) => {
       // kept: to ask for the options opens its log
       const p = places.get(id) ?? (id === 1 ? o : o.creatures?.options(id))
@@ -2011,10 +2178,10 @@ export function startWeb(o: WebOptions): Promise<Web> {
       return true
     },
     json: say,
-    readBody: bodyOf,
+    readBody,
   }) : undefined
   const nameOf = (id: number) => { try { return siteOf(id)?.short().name ?? null } catch { return null } }
-  const root = makeSite({ ...rest, nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, bodyAll, boards, chat })
+  const root = makeSite({ ...rest, nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, bodyAll, boards, house: { needs: needsNow, many }, chat })
 
   /** A creature of another host: the request goes on to that host as the observatory's own, with no cookie or address. */
   async function proxy(req: IncomingMessage, res: ServerResponse, r: RegExpExecArray) {
