@@ -1,0 +1,122 @@
+// A house with three creatures, their brains, logs and words, behind the real web API and the real steward. Page tests
+// use it, and `npm run demo` starts it for whoever builds a page. No engine runs: a creature answers nothing by itself.
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { pathToFileURL } from 'node:url'
+import { Chat } from '../../src/chat.ts'
+import { peopleHere } from '../../src/chat-serve.ts'
+import { pathsOf } from '../../src/creatures.ts'
+import * as helper from '../../src/helper.ts'
+import { localWeb } from '../../src/local-web.ts'
+import { EventLog } from '../../src/log.ts'
+import { saveDesk } from '../../src/models.ts'
+import { writeSetup } from '../../src/setup.ts'
+import { makeSteward } from '../../src/steward.ts'
+import { hashPassword, startWeb, type Web } from '../../src/web.ts'
+import { containerWorld } from './container.ts'
+import { lifeWorld } from './life.ts'
+import { createBrain } from './seed.ts'
+
+const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR
+export const DEMO_PASSWORD = 'pw'
+
+type Seed = { name: string; mood: [string, number, number]; awake: boolean; note: string; goal: string; say: string; remembers: string[]; believes: string[] }
+export const DEMO: Seed[] = [
+  { name: 'Alba', mood: ['curious', 0.6, 0.7], awake: true, note: 'I am comparing two tide tables.', goal: 'Draw a tide clock', say: 'The tide clock works. Would you like to see it?', remembers: ['I read about tide tables.', 'The moon has a column of its own.', 'My first clock ran backwards.'], believes: ['The sea keeps a schedule the moon sets.', 'A drawing explains more than a paragraph.'] },
+  { name: 'Moss', mood: ['content', 0.4, -0.4], awake: false, note: 'The notes are sorted. I rest until the evening.', goal: 'Sort the garden notes', say: 'All the garden notes are in one list now.', remembers: ['I sorted forty garden notes.', 'Two notes said the opposite.'], believes: ['One list is better than five.'] },
+  { name: 'Pip', mood: ['calm', 0.2, -0.2], awake: false, note: 'I am new here. I looked around.', goal: 'Find out what I like', say: 'Hello. I am Pip.', remembers: ['I woke up for the first time.'], believes: [] },
+]
+
+function seedBrain(file: string, s: Seed, now: number): void {
+  const db = createBrain(file, { wal: true })
+  const wake = db.prepare('INSERT INTO wakes (id, reason, started_at, ended_at, status, model, cost_usd, note, next_wake_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+  wake.run(1, 'first light', now - 2 * DAY, now - 2 * DAY + 20 * MIN, 'ok', 'sonnet', 0.12, 'I looked around.', now - DAY)
+  db.prepare("INSERT INTO wakes (id, reason, started_at, ended_at, status, model, cost_usd, note, kind) VALUES (2, 'sleep', ?, ?, 'ok', 'sonnet', 0.2, 'Slept on it.', 'sleep')").run(now - 10 * HOUR, now - 7 * HOUR)
+  wake.run(3, 'curiosity', now - 5 * HOUR, now - 5 * HOUR + 24 * MIN, 'ok', 'sonnet', 0.31, s.note, now - 2 * HOUR)
+  wake.run(4, 'timer', now - 12 * MIN, s.awake ? null : now - 4 * MIN, s.awake ? 'running' : 'ok', 'sonnet', 0.08, s.awake ? null : s.note, s.awake ? null : now + 80 * MIN)
+  const mood = db.prepare('INSERT INTO mood (at, label, intensity, note, valence, arousal, source_wake) VALUES (?, ?, 0.6, ?, ?, ?, 3)')
+  for (let i = 12; i > 0; i--) mood.run(now - i * 4 * HOUR, i % 3 ? s.mood[0] : 'calm', '', i % 3 ? s.mood[1] : 0.1, i % 3 ? s.mood[2] : -0.2)
+  mood.run(now - 6 * MIN, s.mood[0], s.goal.toLowerCase(), s.mood[1], s.mood[2])
+  const say = db.prepare('INSERT INTO messages (direction, text, at, read_at, source_wake) VALUES (?, ?, ?, ?, ?)')
+  say.run('in', 'Good morning. What are you doing today?', now - 5 * HOUR - 5 * MIN, now - 5 * HOUR, 3)
+  say.run('out', s.say, now - 6 * MIN, null, 4)
+  const node = db.prepare("INSERT INTO nodes (kind, text, created_at, strength, valence, source_wake, archived) VALUES (?, ?, ?, ?, 0.3, 3, 0)")
+  s.remembers.forEach((t, i) => node.run('episode', t, now - (i + 1) * 5 * HOUR, 0.8 - i / 10))
+  s.believes.forEach((t, i) => node.run('belief', t, now - (i + 1) * 9 * HOUR, 0.9 - i / 10))
+  db.prepare('INSERT INTO identity (version, text, created_at, source_wake) VALUES (1, ?, ?, 1)').run(`I am ${s.name}.`, now - 2 * DAY)
+  db.prepare("INSERT INTO goals (text, status, created_at, updated_at, source_wake, reason, notes) VALUES (?, 'active', ?, ?, 3, 'I want to', '')").run(s.goal, now - DAY, now - 12 * MIN)
+  const step = db.prepare('INSERT INTO goal_steps (goal_id, text, status, created_at, done_at, done_wake) VALUES (1, ?, ?, ?, ?, ?)')
+  step.run('Start small', 'done', now - DAY, now - 5 * HOUR, 3); step.run('Look at it again', 'pending', now - DAY, null, null)
+  const state = db.prepare('INSERT OR REPLACE INTO state (key, value) VALUES (?, ?)')
+  state.run('name', s.name); state.run('aliveAt', String(now)); state.run('ownCostUsd', '1.84')
+  state.run('usage', JSON.stringify({ fiveHour: { used: 0.32, resetsAt: now + 140 * MIN }, week: { used: 0.41, resetsAt: now + 3 * DAY }, at: now }))
+  db.close()
+}
+function seedLog(file: string, s: Seed, now: number): void {
+  const log = new EventLog(file)
+  const ev = (at: number, wakeId: number | null, type: string, payload: unknown) => log.append({ at, wakeId, source: 'creature', type, payload })
+  ev(now - 5 * HOUR, 3, 'wake-start', { reason: 'curiosity', model: 'sonnet' })
+  ev(now - 5 * HOUR + MIN, 3, 'model-thinking', { type: 'thinking', text: 'I would like to start with the small one.' })
+  ev(now - 5 * HOUR + 4 * MIN, 3, 'model-tool_call', { type: 'tool_call', name: 'WebSearch', input: { query: s.goal } })
+  ev(now - 5 * HOUR + 9 * MIN, 3, 'model-tool_call', { type: 'tool_call', name: 'Write', input: { file_path: '/home/creature/home/notes.md', content: s.note } })
+  ev(now - 5 * HOUR + 24 * MIN, 3, 'wake-end', { status: 'ok', costUsd: 0.31, weekDelta: 0.01 })
+  ev(now - 12 * MIN, 4, 'wake-start', { reason: 'timer', model: 'sonnet' })
+  ev(now - 9 * MIN, 4, 'model-thinking', { type: 'thinking', text: s.note })
+  ev(now - 6 * MIN, 4, 'model-tool_call', { type: 'tool_call', name: 'mcp__self__say', input: { text: s.say } })
+  if (!s.awake) { ev(now - 4 * MIN, 4, 'wake-end', { status: 'ok', costUsd: 0.08, weekDelta: 0 }); ev(now - 4 * MIN, null, 'decision', { decision: 'asleep', reason: '', until: now + 80 * MIN }) }
+  log.close()
+}
+
+/** More of them, for the pages that show many. */
+const MORE = ['Rook', 'Juno', 'Fern', 'Otto', 'Wren', 'Isla', 'Bram', 'Suki', 'Noor'].map((name, i): Seed => ({ ...DEMO[i % 3]!, name, awake: i % 4 === 1, say: `${name} has nothing new to tell.` }))
+/** What its hours are for. */
+const PLAN = [['07:00', '09:00', 'rest'], ['09:00', '17:00', 'work'], ['17:00', '21:00', 'rest'], ['21:00', '23:00', 'anything'], ['23:00', '07:00', 'sleep']].map(([start, end, kind]) => ({ start, end, kind }))
+
+export type Demo = { base: string; web: Web; dataOf(id: number): string; brain<T>(id: number, fn: (db: DatabaseSync) => T): T; close(): Promise<void> }
+
+/** `size`: how many live there, up to twelve. */
+export async function demo(o: { port?: number; size?: number; publicDir?: string } = {}): Promise<Demo> {
+  const c = containerWorld(), { e } = lifeWorld(), { keeperData } = c.roots, clock = Date.now
+  writeSetup(keeperData, { setupDone: true, passwordChanged: true, choices: {} })
+  mkdirSync(join(c.root, 'models'), { recursive: true }); saveDesk(join(c.root, 'models'), { timeZone: 'UTC', ask: 'demo' })
+  const life = { ...e, clock }
+  const one: helper.HelperEnv = { dataDir: e.dataDir, backupDir: e.backupDir, creatureHome: e.creatureHome, service: () => {}, isEnabled: () => true, clock, owner: e.owner, life: { keeperData, livesDir: life.livesDir, ops: life.ops } }
+  const steward = makeSteward({ roots: c.roots, host: c.host, one, clock, owner: () => e.owner, models: { dir: join(c.root, 'models'), relayPort: 8091, lists: async () => [] }, accounts: join(c.root, 'accounts'), connections: join(c.root, 'connections') })
+  const dataOf = (id: number) => (id === 1 ? e.dataDir : pathsOf(c.roots, id).data)
+  const now = clock(), lives = [...DEMO, ...MORE].slice(0, o.size ?? 3)
+  for (const [i, s] of lives.entries()) {
+    const born = await steward.handle({ do: 'creature-new', runtime: i ? 'container' : 'bare', lifespanDays: i === 1 ? 30 : null, mode: 'with' })
+    if (!born.ok) throw new Error(born.error)
+    await helper.lastBirth
+    const id = i + 1
+    seedBrain(join(dataOf(id), 'brain.db'), s, now)
+    const keeper = id === 1 ? keeperData : pathsOf(c.roots, id).keeper
+    seedLog(join(keeper, 'events.db'), s, now)
+    const home = join(id === 1 ? e.creatureHome : pathsOf(c.roots, id).home, 'home')
+    mkdirSync(home, { recursive: true }); writeFileSync(join(home, 'notes.md'), `# ${s.goal}\n\n${s.note}\n`)
+  }
+  const web = await startWeb({ port: o.port ?? 0, host: '127.0.0.1', passwordHash: hashPassword(DEMO_PASSWORD), clock, ...(o.publicDir ? { publicDir: o.publicDir } : {}),
+    ...localWeb({ keeperData, creatureData: e.dataDir, socketPath: '/nonexistent', creatureUid: e.owner.uid, roots: c.roots, send: (cmd, creature) => steward.handle(creature === undefined ? cmd : { ...cmd, creature }) }) })
+  if (lives.length > 1) {
+    const chat = new Chat(join(keeperData, 'board', 'chat.db'), clock, peopleHere(c.roots, e.dataDir, true, clock))
+    const room = chat.openRoom('Tide clock', lives.slice(0, 3).map((_, i) => i + 1))
+    chat.say(room, { text: 'Please work on the tide clock together.' })
+    chat.close()
+  }
+  const planned = await steward.handle({ do: 'settings', set: { schedule: PLAN }, creature: 1 })
+  if (!planned.ok) throw new Error(planned.error)
+  const base = `http://127.0.0.1:${web.port}`, json = { 'content-type': 'application/json' }
+  // what was there when the chat was opened first counts as read; the last one wrote after that
+  const cookie = (await fetch(`${base}/login`, { method: 'POST', headers: json, body: JSON.stringify({ password: DEMO_PASSWORD }) })).headers.get('set-cookie')?.split(';')[0] ?? ''
+  await fetch(`${base}/api/chat`, { headers: { cookie } })
+  const db = new DatabaseSync(join(dataOf(lives.length), 'brain.db'))
+  db.prepare("INSERT INTO messages (direction, text, at, read_at, source_wake) VALUES ('out', 'May I ask you something later?', ?, NULL, 4)").run(clock())
+  db.close()
+  return { base, web, dataOf, brain: (id, fn) => { const db = new DatabaseSync(join(dataOf(id), 'brain.db')); try { return fn(db) } finally { db.close() } }, close: () => web.close() }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const d = await demo({ port: Number(process.env.PORT ?? 8099), size: Number(process.env.SIZE ?? 3) })
+  console.log(`${d.base}  password: ${DEMO_PASSWORD}`)
+}

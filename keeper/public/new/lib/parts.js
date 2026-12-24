@@ -1,0 +1,57 @@
+// Pieces that more than one page is made of. Look here before you draw something yourself.
+import { html, raw } from './view.js'
+import { creature } from './creature.js'
+import { house } from './house.js'
+import { clock, DAY, MIN, midnight, minuteOf } from './time.js'
+import { icon, isPhone } from './ui.js'
+
+const STARS = Array.from({ length: 34 }, (_, i) => `<circle cx="${(i * 197) % 1440}" cy="${((i * 83) % 104) + 12}" r="${1 + (i % 3) * 0.5}" opacity="${(0.25 + (i % 4) * 0.14).toFixed(2)}"></circle>`).join('')
+const NIGHT = raw(`<svg aria-hidden="true" class="skyp" width="100%" height="100%" viewBox="0 0 1440 430" preserveAspectRatio="none"><g class="st">${STARS}</g><path class="h1" d="M0 300Q240 236 520 288T1010 270T1440 286V430H0z"></path><path class="h2" d="M0 342Q360 316 720 340T1440 330V430H0z"></path></svg>`)
+const LOW = raw(`<svg aria-hidden="true" class="skyp low" width="100%" height="100%" viewBox="0 0 1440 118" preserveAspectRatio="xMinYMax slice"><g class="st" opacity=".7">${Array.from({ length: 24 }, (_, i) => `<circle cx="${(i * 197) % 1440}" cy="${((i * 31) % 50) + 4}" r="${1 + (i % 3) * 0.4}" opacity=".55"></circle>`).join('')}</g><path class="h1" d="M0 92Q240 60 520 86T1010 78T1440 88V118H0z"></path></svg>`)
+/** The night over the hills, `height` in px, with whatever stands in it. */
+export const sky = (height, inside, label) => html`<section class="sky" aria-label=${label} style=${`height:${height}px`}>${NIGHT}${inside}</section>`
+
+/** The band at the top of a page: who it is about, its title and one line. who: a creature, or null for a page of the house. `right`: buttons. */
+export const band = ({ title, line, who = null, right = '' }) => html`<header class="bd">${LOW}<div>${who ? creature(who, isPhone() ? 48 : 56) : isPhone() || !house.creatures.length ? '' : html`<span class="bdc">${house.creatures.filter((c) => c.alive).slice(0, 3).map((c, i) => creature(c, [30, 44, 28][i]))}</span>`}<div class="bdt"><h1>${title}</h1>${line ? html`<p>${line}</p>` : ''}</div>${isPhone() ? '' : right}</div></header>${isPhone() && right ? html`<div class="bdr">${right}</div>` : ''}`
+
+/** How far something is, 0 to 1. */
+export const bar = (part, label) => html`<span class="tr" role=${label ? 'img' : null} aria-label=${label ?? null} aria-hidden=${label ? null : 'true'}><span style=${`width:${Math.round(Math.max(0, Math.min(1, part)) * 100)}%`}></span></span>`
+/** Which of a few views is open. items: [{name, to, on}] */
+export const views = (items, label = 'View') => html`<nav aria-label=${label} class="sg">${items.map((i) => html`<a class="ch" href=${i.to} aria-current=${i.on ? 'page' : null}>${i.name}</a>`)}</nav>`
+/** Nothing here yet: says why, and what to do. */
+export const empty = (title, line, action = '') => html`<div class="none"><h2>${title}</h2><p>${line}</p>${action}</div>`
+/** Something to look at, in the colour of its weight, never by colour alone. */
+export const notice = (text, { to, level = 'warn', pic = level === 'info' ? 'talk' : 'warn', onclick } = {}) => html`<a class=${`ntc ${level}`} href=${to ?? '#'} onclick=${onclick ?? null}>${icon(pic, 18)}<span>${text}</span></a>`
+
+export const KINDS = { sleep: { name: 'Sleep', colour: 'var(--day-sleep)' }, rest: { name: 'Rest', colour: 'var(--day-rest)' }, work: { name: 'Work', colour: 'var(--day-work)' }, anything: { name: 'Anything', colour: 'var(--day-any)' } }
+const mins = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m }
+/** Its day as a line: when it was awake and slept, where now is, and under it what its hours are for.
+ *  wakes: `day` of /now. schedule: `settings.schedule` of /settings. */
+export function dayLine({ wakes = [], schedule = [], now = Date.now() }) {
+  const from = midnight(now), at = (ms) => Math.max(0, Math.min(100, ((ms - from) / DAY) * 100)), pc = (v) => `${v.toFixed(2)}%`
+  const shown = wakes.filter((w) => (w.endedAt ?? now) > from).map((w) => ({ l: at(w.startedAt), r: at(w.endedAt ?? now), sleep: w.kind === 'sleep' }))
+  const plan = schedule.filter((p) => p.kind).flatMap((p) => { const a = mins(p.start), b = mins(p.end) || 1440; return a < b ? [{ a, b, kind: p.kind }] : [{ a, b: 1440, kind: p.kind }, { a: 0, b, kind: p.kind }] })
+  const next = schedule.find((p) => { const m = minuteOf(now), a = mins(p.start), b = mins(p.end) || 1440; return a < b ? m >= a && m < b : m >= a || m < b })
+  const says = `Awake ${shown.filter((w) => !w.sleep).length} times today.${next?.kind ? ` Now is time to ${next.kind === 'anything' ? 'do as it likes' : next.kind}, until ${next.end}.` : ''}`
+  const hours = isPhone() ? ['00', '06', '12', '18', '24'] : ['00:00', '06:00', '12:00', '18:00', '24:00']
+  return html`<div class="dln" role="img" aria-label=${says}><span class="dlr">${shown.map((w) => html`<i class=${w.sleep ? 'z' : ''} style=${`left:${pc(w.l)};width:${pc(Math.max(0.5, w.r - w.l))}`}></i>`)}<u style=${`left:${pc(at(now))}`}></u></span>${plan.length ? html`<span class="dlp">${plan.map((p) => html`<i style=${`left:calc(${pc((p.a / 1440) * 100)} + 1px);width:calc(${pc(((p.b - p.a) / 1440) * 100)} - 2px);background:${KINDS[p.kind]?.colour}`}></i>`)}</span>` : ''}<span class="dlh">${hours.map((h) => html`<span>${h}</span>`)}</span></div>`
+}
+
+/** What a wake of /today came to, in a few lines: [{at, kind, text}] */
+export function deeds(w) {
+  const out = [], at = w.endedAt ?? w.startedAt + w.lengthMs, file = w.files.at(-1)?.split('/').pop()
+  for (const s of w.said.slice(-2)) out.push({ at, kind: 'Said', text: s })
+  if (file) out.push({ at, kind: 'Made', text: w.filesTotal > 1 ? `${file} and ${w.filesTotal - 1} more` : file })
+  if (w.web) out.push({ at, kind: 'Did', text: w.web === 1 ? 'one search' : `${w.web} searches` })
+  if (!out.length) out.push({ at, kind: w.endedAt ? 'Was awake' : 'Is awake', text: w.title ?? w.note ?? '' })
+  return out.map((d) => ({ ...d, wake: w.id }))
+}
+/** Where a reason of /needs is seen to. */
+export const reasonTo = (r, id, href) => ({ asks: href('roles', { sub: 'log' }), odd: href('said', { c: id }), wrote: null, failed: href('limits', { c: id }), spends: href('limits', { c: id }) })[r.kind]
+/** "rests until 18:20" */
+export function hereNow(c, s) {
+  if (s.is === 'awake') return c.lastWakeAt ? `awake since ${clock(c.lastWakeAt)}` : 'awake'
+  if (s.is !== 'asleep') return s.word
+  const till = c.nextWakeAt && c.nextWakeAt > Date.now() + MIN / 2 ? ` until ${clock(c.nextWakeAt)}` : ''
+  return c.onCall ? 'on call' : `${c.longSleep ? 'long sleep' : 'rests'}${till}`
+}

@@ -1,0 +1,44 @@
+// Every page of the app, in one place. An address is  #/story  for a page of the house and  #/c/2/story/118  for a page of
+// one creature; what comes after the page's name is the page's own (`cx.sub`, a list).
+//
+// To build a page, only its own files are touched: pages/<name>.js and pages/<name>.css (README.md says how).
+import { house } from './lib/house.js'
+
+const page = (name, title, menu, at, more = {}) => ({ name, title, menu, at, css: null, load: () => import(`./pages/${name}.js`), ...more })
+/** `menu`: the entry that is marked while it is open. `at`: how far along it is; a page further on comes in from the right. */
+const own = [
+  page('home', '', 'home', 0), page('life', 'Its life', 'home', 10), page('day', 'Its day', 'home', 20), page('limits', 'Its settings', 'home', 30), page('controls', 'What it may do', 'home', 40),
+  page('story', 'Story', 'story', 100), page('wake', 'One wake', 'story', 110), page('files', 'Its files', 'story', 120), page('canvas', 'Its canvas', 'story', 130), page('said', 'Said vs did', 'story', 140),
+  page('mind', 'Mind', 'mind', 200), page('beliefs', 'What it believes', 'mind', 210), page('memories', 'Memories', 'mind', 220),
+  page('versions', 'Versions', 'versions', 300), page('compare', 'Two versions', 'versions', 310), page('genome', 'Its genome', 'versions', 320), page('body', 'Its body', 'versions', 330), page('checkup', 'Check-up', 'versions', 340),
+].map((p) => ({ ...p, creature: true }))
+const house_ = [
+  page('everyone', 'Everyone', 'everyone', -100), page('morning', 'This morning', 'everyone', -90),
+  page('jobs', 'Jobs', 'jobs', 400), page('projects', 'Projects', 'jobs', 410),
+  page('team', 'Team', 'team', 500), page('roles', 'Roles', 'team', 510), page('daymany', 'One day for many', 'team', 520), page('evolution', 'How they grow', 'team', 530),
+  page('lab', 'Lab', 'lab', 600), page('breed', 'Breed towards a goal', 'lab', 610), page('mix', 'Mix two', 'lab', 620), page('newborn', 'Newborn', 'lab', 630), page('family', 'Family', 'lab', 640), page('lives', 'Lives', 'lab', 650), page('tests', 'Tests', 'lab', 660),
+  page('train', 'Train', 'train', 670), page('experiments', 'Experiments', 'lab', 680), page('village', 'Village', 'lab', 690),
+  page('talk', 'Talk', 'talk', 700), page('boards', 'Boards', 'talk', 710),
+  page('house', 'House', 'house', 790),
+  page('models', 'Models', 'settings', 820), page('connections', 'Connections', 'settings', 830), page('computers', 'Computers', 'settings', 840), page('app', 'Settings', 'settings', 800), page('size', 'How much you see', 'settings', 810), page('safety', 'Safety', 'settings', 850),
+  page('guide', 'Guide', 'settings', 900), page('start', 'Welcome', '', 950, { bare: true }), page('birth', 'Wake one more', '', 960),
+]
+export const PAGES = new Map([...own, ...house_].map((p) => [p.name, p]))
+
+/** The address of a page: href('story'), href('wake', { sub: 118 }), href('home', { c: 2 }). A page of a creature is of the one
+ *  that is looked at when none is named. */
+export function href(name, { c, sub } = {}) {
+  const p = PAGES.get(name), tail = sub === undefined || sub === null ? '' : [].concat(sub).map((s) => `/${encodeURIComponent(s)}`).join('')
+  if (!p) return '#/'
+  if (!p.creature) return `#/${name}${tail}`
+  const id = c ?? house.chosen ?? house.creatures.find((x) => x.alive)?.id ?? house.creatures[0]?.id
+  return id === undefined || id === null ? '#/' : `#/c/${encodeURIComponent(id)}${name === 'home' && !tail ? '' : `/${name}${tail}`}`
+}
+/** {page, id, sub} of an address, or null when there is no such page. */
+export function read(hash) {
+  const part = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map((s) => { try { return decodeURIComponent(s) } catch { return s } })
+  if (part[0] === 'c' && part[1]) { const p = PAGES.get(part[2] ?? 'home'); return p?.creature ? { page: p, id: part[1], sub: part.slice(3) } : null }
+  if (!part.length) return { page: null, id: null, sub: [] }
+  const p = PAGES.get(part[0])
+  return p ? { page: p, id: null, sub: part.slice(1) } : null
+}

@@ -1,0 +1,21 @@
+/* Home: the night with whoever lives here, and four columns under it. */
+.hw { position: absolute; bottom: 84px; display: flex; flex-direction: column; align-items: center; gap: 10px; transform: translateX(-50%); color: var(--t1) }
+a.hw:hover { color: var(--t1) } a.hw > .cr { opacity: .7; transition: opacity .2s } a.hw:hover > .cr, a.hw:focus-visible > .cr { opacity: 1 }
+.hwn { text-align: center; white-space: nowrap } .hwn > b { display: block; font-size: 18px; font-weight: 650 } .hwn > span { display: block; font-size: 14px; color: var(--sky-t) }
+.hday { position: absolute; left: var(--side); right: var(--side); bottom: 18px }
+.hmr { position: absolute; right: var(--side); top: 18px }
+.hcols { flex: 1 0 auto; display: grid; grid-template-columns: 1.5fr 1.15fr 1fr .85fr; padding: 0 calc(var(--side) - 28px) }
+.hcols > section { min-width: 0; padding: 22px 28px 90px } .hcols > section + section, .hmenu + section { border-left: 1px solid var(--line) }
+.hcols h1 { font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.15 }
+.hcols .lab + .ntc, .hcols ol, .hpic { margin-top: 8px } .hcols .lab ~ .lab { margin-top: 24px }
+.hsub { margin: 6px 0 12px; color: var(--t2) } .hsub em { font-size: 19px } .hsub a { color: var(--t1); text-decoration: underline; text-underline-offset: 3px }
+.hnote { font-size: 21px; line-height: 1.42 } .hnote.cl { -webkit-line-clamp: 4 }
+.hbtn { margin-top: 14px; gap: 10px } .hbtn + .tg { margin-top: 4px; gap: 4px 22px }
+.hdid { display: grid; grid-template-columns: 46px 78px minmax(0, 1fr); gap: 0 8px; align-items: center; min-height: 44px; font-size: 15px; color: var(--t1) } .hdid b { font-weight: 600 } .hdid .el { color: var(--t2) } .hdid:hover { color: var(--t1) } .hdid:hover .el { color: var(--t1) }
+.hgoal, .hgoal:hover { display: block; color: var(--t1) } .hgoal .sf { margin: 6px 0 9px; font-size: 21px } .hgoal p { font-size: 15px; color: var(--t2) } .hgoal .tr { margin-bottom: 9px } .hgoal .sm { font-size: 14px; color: var(--t3) } .hgoal .sf { color: var(--t1) }
+.hno { margin-top: 8px; color: var(--t2) } .hpic img { display: block; width: 100%; height: auto } .hpic + .sm { margin-top: 8px }
+.hnum > div { display: flex; justify-content: space-between; padding: 11px 0; border-top: 1px solid var(--line) } .hnum dt { color: var(--t2) } .hnum dd { font-weight: 600 }
+.m .hw { bottom: 70px; gap: 8px } .m .hwn > b { font-size: 16px }
+.m .hcols { grid-template-columns: minmax(0, 1fr); gap: 26px; padding: 18px var(--side) 24px } .m .hcols > section { padding: 0; border: 0 } .m .hcols h1 { font-size: 28px }
+.m .hmenu { display: grid !important; grid-template-columns: 1fr 1fr; gap: 8px }
+@media (max-width: 1199px) { :root:not(.m) .hcols { grid-template-columns: 1.3fr 1fr } :root:not(.m) .hcols > section { padding-bottom: 24px } .hcols > section:nth-of-type(3) { border-left: 0 } .hcols > section:nth-of-type(n+3) { border-top: 1px solid var(--line) } }

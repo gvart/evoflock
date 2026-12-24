@@ -1,0 +1,163 @@
+// Starts the app: signs in, draws the menu, and puts the page that the address names under it.
+import { get, onSignedOut } from './lib/api.js'
+import { onChat, startChat, stopChat, unread } from './lib/chat.js'
+import { creature } from './lib/creature.js'
+import { choose, chosen, house, nameOf, onHouse, refresh, start, stop } from './lib/house.js'
+import { initLook, onLook, size } from './lib/look.js'
+import { initMenu, menuFor } from './lib/menu.js'
+import { arrive, GOO, LAYER, liquid, slide } from './lib/motion.js'
+import { icon, initUi, isPhone, keepFocus, say } from './lib/ui.js'
+import { draw, html } from './lib/view.js'
+import { initEdge, showEdge, talkTo } from './edge.js'
+import { href, read } from './routes.js'
+
+const $ = (id) => document.getElementById(id)
+let here = null // the page that is open: {route, id, sub, mod, el, cx}
+let liquids = null
+
+// ---- the menu
+const newMark = (n, on) => (n && !on ? html`<span class="newn"><span class="vh">, </span>${n} new</span>` : '')
+function menu() {
+  const at = here?.route.menu, sz = size(), me = chosen(), own = !!here?.route.creature, warn = house.needs?.machine?.length ?? 0
+  const on = (m) => (at === m || (m === 'talk' && at === 'boards') ? 'page' : null)
+  if (isPhone()) {
+    const mine = ['home', 'story', 'mind', 'versions'].includes(at), tab = (to, m, pic, name, n) => html`<a href=${to} aria-current=${on(m) ?? (m === 'home' && mine) ? 'page' : null}>${pic}<span class="el">${name}</span>${n ? html`<span class="vh">, ${n} new</span><span class="dt" aria-hidden="true"></span>` : ''}</a>`
+    const inHouse = ['house', 'everyone', 'team', 'lab', 'train', 'settings'].includes(at)
+    return html`<nav aria-label="Main" class="lqnav tabs">${LAYER}${tab(href('home'), 'home', me ? creature(me, 24) : icon('people', 22), me ? nameOf(me) : 'Home', 0)}${tab(href('jobs'), 'jobs', icon('jobs', 22), 'Jobs', at === 'jobs' ? 0 : house.freshJobs)}${tab(href('talk'), 'talk', icon('talk', 22), 'Talk', at === 'talk' ? 0 : unread())}${sz === 'one' ? tab(href('app'), at === 'settings' ? 'settings' : 'house', icon('gear', 22), 'Settings', 0) : html`<a href=${href('house')} aria-current=${inHouse ? 'page' : null}>${icon('house', 22)}<span class="el">House</span></a>`}</nav>`
+  }
+  const item = (name, to, m, n = 0) => html`<a class="tn" href=${to} aria-current=${on(m)}>${name}${newMark(n, on(m))}</a>`
+  // with many, one creature's pages are in the menu only while you look at it
+  const mine = me && (sz !== 'lab' || own)
+  return html`<nav aria-label="Main" class="lqnav nav">${LAYER}${sz === 'lab' ? html`<a class="tn me" href=${href('everyone')} aria-current=${on('everyone')}>${icon('people', 22)}Everyone</a>` : ''}${mine ? html`<a class="tn me" href=${href('home')} data-cx="creature" data-id=${me.id} aria-current=${on('home')}>${creature(me, 26)}<span class="el">${nameOf(me)}</span></a>${item('Story', href('story'), 'story')}${item('Mind', href('mind'), 'mind')}${sz !== 'one' ? item('Versions', href('versions'), 'versions') : ''}` : ''}<span class="gap"></span>${item('Jobs', href('jobs'), 'jobs', house.freshJobs)}${sz === 'team' ? html`${item('Team', href('team'), 'team')}${item('Train', href('train'), 'train', house.labWaits)}` : ''}${sz === 'lab' ? html`<a class="tn" href=${href('lab')} aria-current=${on('lab') ?? on('train')}>Lab${newMark(house.labWaits, on('lab') ?? on('train'))}</a>` : ''}${sz !== 'one' ? item('Talk', href('talk'), 'talk', unread()) : ''}<a class="tn" href=${href('app')} aria-current=${on('settings')}>${icon('gear', 20)}Settings${warn ? html`<span class="vh">, something to check</span><span class="dotw" aria-hidden="true"></span>` : ''}</a></nav>`
+}
+function drawMenu() {
+  if ($('pg').hidden) return
+  draw($('menu'), menu())
+  const nav = $('menu').firstElementChild
+  if (liquids?.nav !== nav) liquids = { nav, ...liquid(nav) }
+  liquids.settle()
+}
+
+// ---- pages
+const Wait = () => html`<div class="wt" role="status"><span class="vh">Loading</span><div class="sk" style="height:34px;width:min(320px,70%)"></div><div class="sk" style="height:18px;width:min(520px,90%)"></div><div class="sk" style="height:220px"></div></div>`
+const Broken = (err, again) => html`<div class="none" role="alert"><h1>This page didn’t load</h1><p>${err.message}</p><button type="button" class="btn pri" onclick=${again}>Try again</button></div>`
+const None = (words, to, go) => html`<div class="none"><h1>${words}</h1><p>It may have been moved or deleted.</p><a class="btn pri" href=${to}>${go}</a></div>`
+const styles = new Set()
+/** A page's own styles are there before it is drawn. */
+const style = (name) => (styles.has(name) ? null : new Promise((r) => { styles.add(name); const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = `pages/${name}.css`; l.onload = l.onerror = r; document.head.append(l) }))
+const scrolled = new Map()
+let turn = 0
+
+/** What a page is given. `set` keeps something and draws the page again; `reload` asks the server again. */
+function contextOf(p) {
+  const cx = {
+    get creature() { return p.route.creature ? house.creatures.find((c) => String(c.id) === String(p.id)) ?? null : chosen() },
+    get sub() { return p.sub }, route: p.route, id: p.id, state: {}, data: null, error: null, el: p.el, signal: p.stop.signal, house,
+    set(o) { Object.assign(cx.state, o); paint(p) }, draw: () => paint(p),
+    reload: () => fetchFor(p), go: (name, o) => { location.hash = typeof name === 'string' && name.startsWith('#') ? name : href(name, o) }, href, talkTo,
+  }
+  return cx
+}
+function paint(p) {
+  if (p !== here || !p.el.isConnected) return
+  const { mod, cx } = p
+  keepFocus(p.el, () => draw(p.el, !p.asked && mod.load ? (p.slow ? Wait() : '') : cx.error && cx.data === null ? Broken(cx.error, () => fetchFor(p)) : html`${cx.error || house.offline ? html`<div class="stale" role="status">The observatory doesn’t answer. This is how it was.<button type="button" class="tx" onclick=${() => { void refresh(); void fetchFor(p) }}>Try again</button></div>` : ''}${mod.view(cx)}`))
+  mod.drawn?.(cx)
+}
+async function fetchFor(p) {
+  if (!p.mod.load) { p.asked = true; return paint(p) }
+  const n = ++p.n
+  try { const d = await p.mod.load(p.cx); if (n !== p.n) return; p.cx.data = d ?? {}; p.cx.error = null } catch (err) { if (err.name === 'AbortError' || err.status === 401 || n !== p.n) return; if (!err.status && !(err instanceof TypeError)) console.error(err); p.cx.error = err }
+  p.asked = true; paint(p)
+}
+function close(p) { p.stop.abort(); clearInterval(p.timer); p.mod?.leave?.(p.cx) }
+
+async function open() {
+  const to = read(location.hash), n = ++turn
+  if (!to) return show(null, None('There is no such page', '#/', 'Go home'))
+  if (!to.page) {
+    const c = chosen()
+    if (house.setup && !house.setup.setupDone && !house.creatures.length) return location.replace(href('start'))
+    return location.replace(size() === 'lab' ? href('everyone') : c ? href('home', { c: c.id }) : href('birth'))
+  }
+  if (to.id !== null) {
+    if (!house.creatures.some((c) => String(c.id) === String(to.id))) return show(null, None('Nobody lives here', '#/', 'Go home'))
+    choose(to.id)
+  }
+  if (here && here.route === to.page && here.id === to.id) { // the same page, deeper
+    if (here.sub.join('/') !== to.sub.join('/')) { here.sub = to.sub; if (here.mod.turn) here.mod.turn(here.cx); else { here.el.scrollTop = 0; void fetchFor(here) } }
+    paint(here); return
+  }
+  let mod
+  try { mod = (await to.page.load()).default; if (mod.css) await style(to.page.name) } catch (err) { console.error(err); if (n === turn) show(null, Broken(new Error('The observatory can’t be reached.'), () => void open())); return }
+  if (n !== turn) return
+  const p = { route: to.page, id: to.id, sub: to.sub, mod, n: 0, asked: false, slow: false, stop: new AbortController(), el: document.createElement('div') }
+  p.cx = contextOf(p)
+  const first = fetchFor(p)
+  // a page that answers at once is drawn whole; a slow one shows that it comes
+  await Promise.race([first, new Promise((r) => { setTimeout(r, 250) })])
+  if (n !== turn) return close(p)
+  p.slow = true
+  await show(p)
+  if (mod.every) p.timer = setInterval(() => { if (!document.hidden) void fetchFor(p) }, mod.every)
+}
+async function show(p, instead) {
+  const was = here, old = $('page').lastElementChild, el = p?.el ?? document.createElement('div')
+  if (was) { scrolled.set(was.hash, was.el.scrollTop); close(was) }
+  el.className = 'body'; el.tabIndex = -1
+  if (p) p.hash = location.hash
+  here = p ?? null
+  el.style.visibility = 'hidden'
+  $('page').append(el)
+  if (p) { paint(p); p.mod.enter?.(p.cx) } else draw(el, instead)
+  el.scrollTop = (p && scrolled.get(location.hash)) || 0
+  document.title = `${p ? [p.route.title, p.route.creature ? nameOf(p.cx.creature) : ''].filter(Boolean).join(', ') : 'Not found'} · Observatory`
+  const bare = p?.route.bare ?? false
+  $('menu').hidden = bare
+  drawMenu(); showEdge(!bare && p?.route.menu !== 'talk')
+  const h = el.querySelector('h1') ?? el
+  h.tabIndex = -1; el.style.visibility = ''; h.focus({ preventScroll: true })
+  if (old) { old.inert = true; await slide(old, el, (p?.route.at ?? 0) >= (was?.route.at ?? 0) ? 1 : -1); old.remove() } else arrive(el)
+  for (const x of [...$('page').children]) if (x !== $('page').lastElementChild) x.remove()
+}
+
+// ---- signing in and out
+let signedIn = false
+function signIn(words = '') {
+  signedIn = false; stop(); stopChat()
+  const box = $('in')
+  $('pg').hidden = true; box.hidden = false
+  const go = async (f) => {
+    const b = f.querySelector('button'); b.disabled = true
+    try { const r = await fetch('/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: f.querySelector('input').value }) }), a = await r.json().catch(() => null); if (!r.ok) throw new Error(a?.error ?? 'It didn’t work.'); box.hidden = true; await enter() } catch (err) { signIn(err instanceof TypeError ? 'The observatory can’t be reached.' : err.message) }
+  }
+  draw(box, html`<form onsubmit=${(e, f) => { e.preventDefault(); void go(f) }}>${creature({ id: 1, alive: true, lifeId: 1 }, 132, { awake: false })}<h1>Observatory</h1><p>Somebody lives here. Sign in to see how they are.</p><label class="vh" for="pw">Password</label><input id="pw" class="fd" type="password" autocomplete="current-password" placeholder="Password" required aria-describedby="pwe"><button type="submit" class="btn pri">Come in</button><p class="bad" id="pwe" role="alert">${words}</p></form>`)
+  const b = box.querySelector('button'); b.disabled = false
+  box.querySelector('input').focus()
+}
+async function enter() {
+  house.setup = await get('/setup')
+  await start()
+  signedIn = true
+  $('pg').hidden = false; $('in').hidden = true
+  void startChat()
+  await open(); drawMenu()
+}
+
+function begin() {
+  draw($('pg'), html`<a class="skip" href="#page" onclick=${(e) => { e.preventDefault(); $('page').lastElementChild?.focus() }}>Skip to the page</a><div id="menu" style="flex:none"></div><main id="page" data-own></main><div data-edge data-own aria-hidden="true"></div><span class="lqd" data-own aria-hidden="true"></span><div id="edge" class="ldg" data-own></div>${GOO}`)
+  document.querySelector('[data-edge]').innerHTML = '<svg viewBox="0 0 120 836" preserveAspectRatio="none"><path class="ef" d="M120 0C118 130 92 190 58 270C22 354 14 430 40 520C62 600 112 690 120 836z"></path><path class="es" d="M120 0C118 130 92 190 58 270C22 354 14 430 40 520C62 600 112 690 120 836" fill="none" stroke-width="2" vector-effect="non-scaling-stroke"></path></svg>'
+  document.querySelector('.lqd').innerHTML = '<span class="dr"></span><span class="ri"></span><span class="sp"></span><span class="sp"></span><span class="sp"></span><span class="sp"></span>'
+  initLook(); initUi(); initMenu(); initEdge($('edge'))
+  menuFor('creature', (e) => { const c = house.creatures.find((x) => String(x.id) === e.dataset.id); return c && { title: nameOf(c), items: [{ icon: 'house', text: 'Its page', key: 'o', do: () => { location.hash = href('home', { c: c.id }) } }, ...(c.alive ? [{ icon: 'talk', text: 'Write to it', key: 'w', do: () => talkTo({ creature: c.id }) }, { icon: 'jobs', text: 'Give it a job', key: 'j', do: () => { location.hash = href('jobs', { sub: ['new', c.id] }) } }] : []), '-', { icon: 'day', text: 'Its story', key: 's', do: () => { location.hash = href('story', { c: c.id }) } }, { icon: 'eye', text: 'Its mind', key: 'm', do: () => { location.hash = href('mind', { c: c.id }) } }, { icon: 'versions', text: 'Its versions', key: 'v', do: () => { location.hash = href('versions', { c: c.id }) } }] } })
+  menuFor('page', () => ({ title: '', items: [{ icon: 'back', text: 'Back', key: 'b', do: () => history.back() }, { icon: 'talk', text: 'Write to someone', key: 'w', do: () => talkTo() }, { icon: 'copy', text: 'Copy the address', key: 'c', do: () => navigator.clipboard?.writeText(location.href).then(() => say('Copied.')) }] }))
+  onHouse(() => { drawMenu(); if (here) paint(here) })
+  onChat(drawMenu)
+  onLook(() => { drawMenu(); showEdge(here?.route.menu !== 'talk' && !here?.route.bare); if (here) paint(here) })
+  let sized = 0; addEventListener('resize', () => { clearTimeout(sized); sized = setTimeout(() => here && paint(here), 120) })
+  addEventListener('hashchange', () => { if (signedIn) void open() })
+  onSignedOut(() => { if (signedIn || $('in').hidden) signIn(signedIn ? 'Please sign in again.' : '') })
+  setInterval(() => { if (signedIn && Math.random() < 0.5) liquids?.drop() }, 25_000)
+  enter().catch((err) => { if (err.status !== 401) { $('in').hidden = false; draw($('in'), Broken(err, () => location.reload())) } })
+}
+begin()

@@ -1,0 +1,39 @@
+import { expect, test } from '@playwright/test'
+import { demo, type Demo } from './fixtures/demo.ts'
+
+let house: Demo
+test.beforeAll(async () => { house = await demo({ size: 1 }) })
+test.afterAll(async () => { await house.close() })
+test.beforeEach(async ({ page }) => { await page.goto(`${house.base}/new/icon.svg`); await page.goto(`${house.base}/new/`) })
+
+test('drawing: what is said is never markup, and an attribute without a value is not there', async ({ page }) => {
+  const out = await page.evaluate(async () => {
+    const { draw, html } = await import('/new/lib/view.js' as string), el = document.createElement('div')
+    draw(el, html`<a href=${'/x"onclick="y'} title=${null} aria-current=${undefined} ?hidden=${false}>${'<img src=x onerror=alert(1)>'}${null}${[html`<b>1</b>`, 2]}</a>`)
+    return el.innerHTML
+  })
+  expect(out).toBe('<a href="/x&quot;onclick=&quot;y">&lt;img src=x onerror=alert(1)&gt;<b>1</b>2</a>')
+})
+
+test('drawing again leaves alone what somebody types, and keeps a sorted thing its element', async ({ page }) => {
+  const out = await page.evaluate(async () => {
+    const { draw, html } = await import('/new/lib/view.js' as string), el = document.createElement('div')
+    document.body.append(el)
+    const view = (l: string[], n: number) => html`<p>${n}</p><input value="a"><ul>${l.map((k) => html`<li key=${k}>${k}</li>`)}</ul>`
+    draw(el, view(['a', 'b', 'c'], 1))
+    const input = el.querySelector('input')!, b = el.querySelectorAll('li')[1]
+    input.value = 'typed'; input.focus()
+    draw(el, view(['c', 'b'], 2))
+    return { typed: input.value, focused: document.activeElement === input, same: el.querySelectorAll('li')[1] === b, words: [...el.querySelectorAll('li')].map((x) => x.textContent), n: el.querySelector('p')!.textContent }
+  })
+  expect(out).toEqual({ typed: 'typed', focused: true, same: true, words: ['c', 'b'], n: '2' })
+})
+
+test('a listener is the newest one, and is gone when it is left out', async ({ page }) => {
+  const out = await page.evaluate(async () => {
+    const { draw, html } = await import('/new/lib/view.js' as string), el = document.createElement('div'), got: number[] = []
+    for (const n of [1, 2, 0]) { draw(el, html`<button onclick=${n ? () => got.push(n) : null}>x</button>`); el.querySelector('button')!.click() }
+    return got
+  })
+  expect(out).toEqual([1, 2])
+})
