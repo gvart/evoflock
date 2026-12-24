@@ -3,8 +3,8 @@
 //
 // #/talk, #/talk/<room>, #/talk/<room>/<message>
 import { get } from '../lib/api.js'
-import { chat, chooseFiles, bringFiles, draftOf, fileUrl, loadChat, loadCommands, loadWords, onChat, openRooms, roomName, roomOf, roomWith, send, sendDraft, watch, words } from '../lib/chat.js'
-import { commandList, said, toldBox } from '../lib/chat-parts.js'
+import { answerTo, chat, chooseFiles, bringFiles, draftOf, fileUrl, loadChat, loadCommands, loadWords, onChat, openRooms, roomName, roomOf, roomWith, send, sendDraft, watch, words } from '../lib/chat.js'
+import { commandList, didCard, said } from '../lib/chat-parts.js'
 import { colourOf, creature } from '../lib/creature.js'
 import { face, faces as FACES, faceSays } from '../lib/faces.js'
 import { byId, nameOf, stateOf } from '../lib/house.js'
@@ -17,6 +17,7 @@ import { href } from '../routes.js'
 import { braid } from './talk-braid.js'
 import { catchUp, holds, lens, missed, SPARK } from './talk-lens.js'
 import { all, closedRoom, faces, findDialog, night, passOn, roomDialog, which, who } from './talk-parts.js'
+import { dropVoice, micButton, voiceRow } from './talk-voice.js'
 
 const rooms = () => openRooms().filter((r) => r.kind === 'room' || byId(r.creature)?.alive)
 const kept = { get: () => { try { return localStorage.getItem('room') } catch { return null } }, set: (id) => { try { localStorage.setItem('room', String(id)) } catch { /* private window */ } } }
@@ -27,6 +28,7 @@ function seat(cx) {
   S.gone = name !== undefined && (!want || want.closed)
   const r = S.gone ? null : want ?? (S.room && l.find((x) => x.id === S.room)) ?? l.find((x) => String(x.id) === kept.get()) ?? l.find((x) => x.unread) ?? l[0] ?? null
   if (r?.id !== S.room) {
+    dropVoice(S)
     Object.assign(S, { room: r?.id ?? null, at: null, cat: null, top: 0, menu: '', asideOf: null, side: '', sounds: {}, poll: null, missed: r?.unread ?? 0, readTo: r?.readTo ?? 0, fresh: null, lost: '', scrolled: '' })
     if (r) kept.set(r.id)
     watch(r?.id ?? null)
@@ -45,6 +47,7 @@ function moments(S) {
   for (const m of l) {
     if (m.aside && m.answers && has.has(m.answers.id)) { asides.set(m.answers.id, [...(asides.get(m.answers.id) ?? []), m]); continue }
     if (m.kind === 'said') out.push({ id: m.id, m })
+    else if (m.kind === 'did') out.push({ id: m.id, done: m })
     else if (out.at(-1)?.was) out.at(-1).was.push(m)
     else out.push({ id: m.id, was: [m] })
   }
@@ -97,8 +100,8 @@ const feel = (cx, m, f) => { cx.state.menu = ''; cx.draw(); return did(() => wor
 const keep = (m) => did(() => words.pin(m.room, m.id, !m.pinned), m.pinned ? 'Not kept any more.' : 'Kept. You find it under Find.')
 const take = (m) => did(() => words.takeBack(m.room, m.id), 'Taken back.', { undo: () => words.bringBack(m.room, m.id) })
 const box = (cx) => setTimeout(() => cx.el.querySelector('#tw')?.focus({ preventScroll: true }), 0)
-const answer = (cx, m) => { const d = draftOf(m.room); d.answers = m.id; if (d.edit) { d.edit = null; d.text = '' } cx.state.menu = ''; cx.draw(); box(cx) }
-const better = (cx, m) => { Object.assign(draftOf(m.room), { edit: m.id, text: m.text, answers: null, about: '', files: [] }); cx.state.menu = ''; cx.draw(); box(cx) }
+const answer = (cx, m) => { answerTo(m); cx.state.menu = ''; cx.draw(); box(cx) }
+const better = (cx, m) => { Object.assign(draftOf(m.room), { edit: m.id, text: m.text, answers: null, only: null, about: '', files: [] }); cx.state.menu = ''; cx.draw(); box(cx) }
 const besides = (cx, m) => { go(cx, m.id); cx.state.asideOf = m.id; cx.draw(); setTimeout(() => cx.el.querySelector('#tas')?.focus(), 0) }
 const more = (cx, m) => [
   { icon: 'talk', text: 'Say something aside', key: 'd', do: () => besides(cx, m) }, { icon: 'next', text: 'Pass it on', key: 'p', do: () => { cx.state.menu = ''; cx.draw(); void passOn(m) } },
@@ -110,17 +113,19 @@ const open = (cx, k) => { cx.state.menu = cx.state.menu === k ? '' : k; cx.draw(
 const named = (m) => (m.creature === null ? 'You' : nameOf(byId(m.creature)) || m.name || 'Someone')
 const toWhom = (m) => (m.creature === null ? 'you' : named(m))
 const plain = (m) => (m.gone ? 'taken back' : m.text || m.files.map((f) => f.name).join(', '))
-const event = (m) => (m.kind === 'came' ? `${m.name} came in` : m.kind === 'went' ? `${m.name} left` : m.kind === 'named' ? `The room is called ${m.text} now` : 'The room was closed')
+const event = (m) => (m.kind === 'came' ? `${m.name} came in` : m.kind === 'went' ? `${m.name} left` : m.kind === 'named' ? `The room is called ${m.text} now` : m.kind === 'closed' ? 'The room was closed' : m.text)
 function events(l) {
   const same = (k) => l.filter((m) => m.kind === k), rest = l.filter((m) => !['came', 'went'].includes(m.kind)), out = []
   if (same('came').length) out.push(`${all([...new Set(same('came').map((m) => m.name))])} came in`)
   if (same('went').length) out.push(`${all([...new Set(same('went').map((m) => m.name))])} left`)
   return `${[...out, ...rest.map(event)].join('. ')}, ${when(l.at(-1).at)}`
 }
+/** What was between you and one alone, in a room of more. */
+const alone = (m) => (m.only ? html` <b class="tol">only to ${m.creature === null ? m.only.name ?? 'one of them' : 'you'}</b>` : '')
 const star = () => html`<span role="img" aria-label="Kept" class="tkp">${icon('star', 16, 2)}</span>`
 function inFront(cx, S, M, x, up) {
   const m = x.m, to = m.answers && M.said.find((y) => y.id === m.answers.id)?.m, words_ = plain(m), size = words_.length > 420 ? 's' : words_.length > 150 ? 'm' : 'l'
-  return html`<div class="fc8" key="front" aria-current="true" tabindex="-1" data-cx="said" data-id=${m.id}><p class="sm"><b>${named(m)}</b> ${m.answers ? html`to ${to ? toWhom(to) : m.answers.name ?? 'you'} ` : ''}${when(m.at)}${m.about ? ` about “${m.about}”` : ''}${m.passed ? ', passed on' : ''}${m.editedAt ? ', said better' : ''}${m.aside ? ', aside' : ''}${isNew(S, m) ? html` <b class="new">new</b>` : ''}${m.pinned ? star() : ''}</p><p class=${`sf tbg ${size}`}>${m.gone ? html`<i>taken back</i>` : said(words_)}</p>
+  return html`<div class="fc8" key="front" aria-current="true" tabindex="-1" data-cx="said" data-id=${m.id}><p class="sm"><b>${named(m)}</b> ${m.answers ? html`to ${to ? toWhom(to) : m.answers.name ?? 'you'} ` : ''}${when(m.at)}${m.about ? ` about “${m.about}”` : ''}${m.passed ? ', passed on' : ''}${m.editedAt ? ', said better' : ''}${m.aside ? ', aside' : ''}${alone(m)}${isNew(S, m) ? html` <b class="new">new</b>` : ''}${m.pinned ? star() : ''}</p><p class=${`sf tbg ${size}`}>${m.gone ? html`<i>taken back</i>` : said(words_)}</p>
 ${m.faces.length ? html`<ul class="tfa" aria-label="What they felt">${m.faces.map((f) => { const names = f.who.map((w) => (w === 0 ? 'you' : nameOf(byId(w)) || 'someone')); return html`<li key=${f.face}><button type="button" aria-pressed=${String(f.who.includes(0))} aria-label=${`${f.face}, ${all(names)}`} data-tip=${all(names)} onclick=${() => feel(cx, m, f.face)}>${face(f.face, 30)}<span>${f.who.length}</span></button></li>` })}</ul>` : ''}
 ${m.gone || roomOf(S.room)?.closed ? '' : html`<div class="tac"><button type="button" class="acb" onclick=${() => answer(cx, m)}>${icon('undo', 18)}Answer</button><button type="button" class="acb" aria-expanded=${String(S.menu === 'feel')} onclick=${() => open(cx, 'feel')}>${icon('smile', 18)}Feel</button><button type="button" class=${`acb${m.pinned ? ' on' : ''}`} aria-pressed=${String(m.pinned)} onclick=${() => keep(m)}>${icon('star', 18)}${m.pinned ? 'Kept' : 'Keep'}</button><button type="button" class="acb" aria-label="More" aria-expanded=${String(S.menu === 'more')} onclick=${() => open(cx, 'more')}>${icon('more', 18, 2.4)}</button>
 ${S.menu === 'feel' ? html`<div class=${`flo tff${up ? ' up' : ''}`} key="feel" role="group" aria-label="How it feels">${FACES.map((f) => html`<button type="button" aria-label=${`${f}, ${faceSays(f)}`} aria-pressed=${String(ownFace(m, f))} data-tip=${f} onclick=${() => feel(cx, m, f)}>${face(f, 34)}</button>`)}</div>` : ''}
@@ -128,36 +133,41 @@ ${S.menu === 'more' ? html`<div class=${`flo tmm${up ? ' up' : ''}`} key="more" 
 }
 function moment(cx, S, M, x, d, up) {
   const phone = isPhone()
+  if (x.done) return html`<li class="tdi" key=${x.id}>${didCard(x.done)}</li>`
   if (x.was) return html`<li class="tev" key=${x.id}>${events(x.was)}</li>`
   const m = x.m, on = d === 0, side = M.asides.get(m.id) ?? [], has = m.gone ? '' : holds(m, side.length), to = m.answers && M.said.find((y) => y.id === m.answers.id)?.m
   const bead = phone ? html`<span class="bn8" aria-hidden="true">${on ? who(m.creature, 40) : html`<i></i>`}</span>` : ''
-  const words_ = on ? inFront(cx, S, M, x, up) : html`<button type="button" class="fr8" key="far" data-cx="said" data-id=${m.id} onclick=${() => go(cx, m.id)}>${Math.abs(d) === 1 || phone ? html`<span class="sm">${named(m)}${to ? ` to ${toWhom(to)}` : ''}, ${when(m.at)}${has ? ` · ${has}` : ''}${isNew(S, m) ? html` <b class="new">new</b>` : ''}${m.pinned ? star() : ''}</span><span class="sf cl">${plain(m)}</span>` : html`<span class="el"><b>${named(m)}</b><span class="sf">${plain(m)}</span>${isNew(S, m) ? html` <b class="new">new</b>` : ''}</span>`}</button>`
+  const words_ = on ? inFront(cx, S, M, x, up) : html`<button type="button" class="fr8" key="far" data-cx="said" data-id=${m.id} onclick=${() => go(cx, m.id)}>${Math.abs(d) === 1 || phone ? html`<span class="sm">${named(m)}${to ? ` to ${toWhom(to)}` : ''}, ${when(m.at)}${has ? ` · ${has}` : ''}${alone(m)}${isNew(S, m) ? html` <b class="new">new</b>` : ''}${m.pinned ? star() : ''}</span><span class="sf cl">${plain(m)}</span>` : html`<span class="el"><b>${named(m)}</b><span class="sf">${plain(m)}</span>${isNew(S, m) ? html` <b class="new">new</b>` : ''}</span>`}</button>`
   return html`<li key=${x.id} data-id=${x.id} class=${`${on ? 'on' : Math.abs(d) === 1 ? 'tnr' : 'far'}`} style=${`--k:${m.creature === null ? 'var(--acc)' : colourOf(byId(m.creature) ?? { id: m.creature })}`}>${bead}${words_}${on && phone && !S.cat ? html`<div class="lin">${lens(S, m, roomOf(S.room), side)}</div>` : ''}</li>`
 }
 function list(cx, S, M) {
   if (S.lost && !M) return html`<div class="tno" role="alert"><p>${S.lost}</p><button type="button" class="btn" onclick=${() => { S.lost = ''; cx.draw(); void first(cx, S.room) }}>Try again</button></div>`
   if (!M) return html`<div class="tno"><span class="vh" role="status">Loading</span><div class="sk" style="height:26px;width:60%"></div><div class="sk" style="height:26px;width:80%"></div><div class="sk" style="height:60px"></div></div>`
-  if (!M.said.length) return html`<div class="tno">${M.list.map((x) => html`<p class="sm">${events(x.was)}</p>`)}<p class="sf tbg m">Nobody has said anything yet.</p></div>`
+  if (!M.said.length) return html`<div class="tno">${M.list.map((x) => (x.done ? didCard(x.done) : html`<p class="sm">${events(x.was)}</p>`))}<p class="sf tbg m">Nobody has said anything yet.</p></div>`
   const f = M.said.indexOf(front(S, M)), n = M.said.length
   return html`<ol class="tl">${M.list.map((x) => { const i = M.said.indexOf(x); return moment(cx, S, M, x, i - f, i >= n - 2 && n > 3) })}</ol>`
 }
 
+/** A command that was done just now, for those who hear the page. */
+const lately = (S) => { const m = chat.words.get(S.room)?.at(-1); return m?.kind === 'did' && Date.now() - m.at < 8000 ? `${m.text}: ${m.did.say ?? (m.did.ok ? 'done' : 'it did not work for all')}` : '' }
 const about = (r) => (r.kind === 'one' ? `Only you and ${roomName(r)}` : r.members.length > 6 ? `${r.members.length} of them and you` : `${all([...r.members.map((m) => m.name), 'you'])}`)
 const pills = (cx, S) => html`<div class="tps8" role="group" aria-label="Your rooms">${rooms().sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'room' ? -1 : 1)).map((r) => { const on = r.id === S.room, n = on ? 0 : r.unread; return html`<a class="pon" key=${r.id} data-id=${r.id} data-cx="room" href=${href('talk', { sub: r.id })} aria-current=${on ? 'page' : null}>${faces(r, 24)}${roomName(r)}${n ? html`<span class="pnn">${n > 99 ? '99+' : n}<span class="vh"> new</span></span>` : ''}</a>` })}<button type="button" class="pon" aria-label="Open a room" data-tip="Open a room" onclick=${async () => { const id = await roomDialog(); if (id) cx.go('talk', { sub: id }) }}>${icon('plus')}</button></div>`
 async function find(cx) { const m = await findDialog(); if (m && !closedRoom(m)) { if (String(cx.sub[0]) === String(m.room) && String(cx.sub[1]) === String(m.id)) void jump(cx, m.id); else cx.go('talk', { sub: [m.room, m.id] }) } }
 const change = async (cx, r) => { const a = await roomDialog(r); if (a === 'closed') { cx.state.room = null; cx.go('talk') } }
 
 function composer(cx, S, r) {
-  const d = draftOf(r.id), phone = isPhone(), re = d.answers && chat.words.get(r.id)?.find((m) => m.id === d.answers), again = () => { cx.draw(); box(cx) }
+  const d = draftOf(r.id), phone = isPhone(), re = d.answers && chat.words.get(r.id)?.find((m) => m.id === d.answers), again = () => { cx.draw(); box(cx) }, onlyTo = d.only === null ? '' : r.members?.find((m) => String(m.creature) === String(d.only))?.name ?? 'one of them'
   const tag = (text, drop) => html`<button type="button" class="tgx" aria-label=${`${text}, take it away`} onclick=${() => { drop(); again() }}><span class="el">${text}</span>${icon('close', 14, 2.2)}</button>`
-  const to = d.edit ? 'Say it better' : phone ? 'Say something' : `Say something to ${r.kind === 'one' ? roomName(r) : r.members.length > 4 ? 'all of them' : all(r.members.map((m) => m.name))}`
-  const go_ = async () => { S.at = null; const ok = await sendDraft(r.id); if (ok) { S.fresh = Infinity; S.at = null; S.cat = null; cx.draw() } box(cx) }
-  const key = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); void go_() } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !d.text) { e.preventDefault(); step(cx, e.key === 'ArrowUp' ? -1 : 1) } else if (e.key === 'Escape' && (d.edit || d.answers || d.about)) { e.preventDefault(); e.stopPropagation(); if (d.edit) d.text = ''; Object.assign(d, { edit: null, answers: null, about: '' }); cx.draw() } }
-  return html`<div class="tcm" key=${`c${r.id}`}>${toldBox(r.id)}<form class="cmp" onsubmit=${(e) => { e.preventDefault(); void go_() }}>${commandList(r.id, again)}
-${S.menu === 'plus' ? html`<div class="flo up tmm" key="plus" role="group" aria-label="Add something"><button type="button" class="mi" onclick=${() => { S.menu = ''; cx.draw(); chooseFiles(r.id) }}>${icon('file')}Files, 1 to 20</button>${r.kind === 'room' ? html`<button type="button" class="mi" onclick=${() => { S.menu = ''; S.poll = { q: '', at: ['', ''], busy: false }; cx.draw(); setTimeout(() => cx.el.querySelector('#tq')?.focus(), 0) }}>${icon('ask')}Ask everyone</button>` : ''}<button type="button" class="mi" onclick=${() => { S.menu = ''; d.text = '/'; again() }}>${icon('house')}Ask the house for something</button></div>` : ''}
-${d.answers || d.edit || d.about ? html`<div class="tgs">${d.edit ? tag('Saying it better', () => { d.edit = null; d.text = '' }) : ''}${d.answers ? tag(`Answer to ${re ? named(re) : 'it'}`, () => { d.answers = null }) : ''}${d.about ? tag(`About “${d.about}”`, () => { d.about = '' }) : ''}</div>` : ''}
+  const to = d.edit ? 'Say it better' : d.only !== null ? `Only ${onlyTo} gets this` : phone ? 'Say something' : `Say something to ${r.kind === 'one' ? roomName(r) : r.members.length > 4 ? 'all of them' : all(r.members.map((m) => m.name))}`
+  const after = () => { Object.assign(S, { fresh: Infinity, at: null, cat: null, spot: S.spot && { ...S.spot, key: `${r.id} ` } }); cx.draw() }
+  const go_ = async () => { S.at = null; if (await sendDraft(r.id)) after(); box(cx) }
+  const key = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); void go_() } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !d.text) { e.preventDefault(); step(cx, e.key === 'ArrowUp' ? -1 : 1) } else if (e.key === 'Escape' && (d.edit || d.answers || d.about || d.only !== null)) { e.preventDefault(); e.stopPropagation(); if (d.edit) d.text = ''; Object.assign(d, { edit: null, answers: null, about: '', only: null }); cx.draw() } }
+  return html`<div class="tcm" key=${`c${r.id}`}><form class="cmp" onsubmit=${(e) => { e.preventDefault(); void go_() }}>${commandList(r.id, again)}
+${S.menu === 'plus' ? html`<div class="flo up tmm" key="plus" role="group" aria-label="Add something"><button type="button" class="mi" onclick=${() => { S.menu = ''; cx.draw(); chooseFiles(r.id) }}>${icon('file')}Files, 1 to 20</button>${r.kind === 'room' ? html`<button type="button" class="mi" onclick=${() => { S.menu = ''; S.poll = { q: '', at: ['', ''], busy: false }; cx.draw(); setTimeout(() => cx.el.querySelector('#tq')?.focus(), 0) }}>${icon('ask')}Ask everyone</button>${r.members.length > 1 ? html`<button type="button" class="mi" onclick=${() => { S.menu = ''; open(cx, 'only') }}>${icon('eye')}Say it to only one</button>` : ''}` : ''}<button type="button" class="mi" onclick=${() => { S.menu = ''; d.text = '/'; again() }}>${icon('house')}Ask the house for something</button></div>` : ''}
+${S.menu === 'only' ? html`<div class="flo up tmm" key="only" role="group" aria-label="Who alone gets it">${r.members.map((m) => html`<button type="button" class="mi" key=${m.creature} ?disabled=${m.takesOnly === false} onclick=${() => { S.menu = ''; d.only = m.creature; again() }}>${who(m.creature, 28)}<span>${m.name}${m.takesOnly === false ? html`<span class="sm">Not until it is updated</span>` : ''}</span></button>`)}</div>` : ''}
+${d.answers || d.edit || d.about || d.only !== null ? html`<div class="tgs">${d.edit ? tag('Saying it better', () => { d.edit = null; d.text = '' }) : ''}${d.answers ? tag(`Answer to ${re ? named(re) : 'it'}`, () => { d.answers = null }) : ''}${d.about ? tag(`About “${d.about}”`, () => { d.about = '' }) : ''}${d.only !== null ? tag(`Only to ${onlyTo}`, () => { d.only = null }) : ''}</div>` : ''}
 ${d.files.length || d.coming ? html`<div class="tpr">${d.files.map((f, i) => html`<span class="prl" key=${f.id}><span class="prb" data-tip=${f.name}>${f.type.startsWith('image/') ? html`<img src=${fileUrl(f.id)} alt=${f.name}>` : html`${icon('file', 24)}<span class="vh">${f.name}</span>`}</span><button type="button" aria-label=${`Take out ${f.name}`} onclick=${() => { d.files.splice(i, 1); cx.draw() }}>${icon('close', 12, 2.6)}</button></span>`)}${d.coming ? html`<span class="prl"><span class="prb sk"></span></span>` : ''}<span class="sm" role="status">${d.coming ? `${d.coming} on the way` : d.files.length === 1 ? d.files[0].name : `${d.files.length} files`}</span></div>` : ''}
-<div class="tcr"><button type="button" class="rnd" aria-label="Add something" aria-expanded=${String(S.menu === 'plus')} ?disabled=${!!d.edit} onclick=${() => open(cx, 'plus')}>${icon('plus', 22)}</button><label class="vh" for="tw">${to}</label><textarea id="tw" rows="1" maxlength="4000" placeholder=${to} value=${d.text} oninput=${(e, t) => { d.text = t.value; cx.draw() }} onkeydown=${key} onpaste=${(e) => { if (e.clipboardData?.files.length) { e.preventDefault(); void bringFiles(r.id, e.clipboardData.files) } }}></textarea><button type="submit" class="rnd snb" aria-label="Send" ?disabled=${d.sending || !!d.coming || !(d.text.trim() || d.files.length)}>${icon('up', 22, 2)}</button></div></form>${S.poll ? poll(cx, S, r) : ''}</div>`
+${S.voice ? voiceRow(S, (ok) => { if (ok) after(); box(cx) }) : html`<div class="tcr" key="text"><button type="button" class="rnd" aria-label="Add something" aria-expanded=${String(S.menu === 'plus')} ?disabled=${!!d.edit} onclick=${() => open(cx, 'plus')}>${icon('plus', 22)}</button><label class="vh" for="tw">${to}</label><textarea id="tw" rows="1" maxlength="4000" placeholder=${to} value=${d.text} oninput=${(e, t) => { d.text = t.value; cx.draw() }} onkeydown=${key} onpaste=${(e) => { if (e.clipboardData?.files.length) { e.preventDefault(); void bringFiles(r.id, e.clipboardData.files) } }}></textarea>${d.edit ? '' : micButton(S, r.id)}<button type="submit" class="rnd snb" aria-label="Send" ?disabled=${d.sending || !!d.coming || !(d.text.trim() || d.files.length)}>${icon('up', 22, 2)}</button></div>`}</form>${S.poll ? poll(cx, S, r) : ''}</div>`
 }
 /** A question with places to stand on. */
 function poll(cx, S, r) {
@@ -256,7 +266,7 @@ export default {
     menuFor('said', (e) => { const m = chat.words.get(S.room)?.find((x) => x.id === Number(e.dataset.id)); return m && !m.gone && { title: `${named(m)}, ${when(m.at)}`, items: [{ icon: 'undo', text: 'Answer', key: 'a', do: () => { go(cx, m.id); answer(cx, m) } }, { icon: 'star', text: m.pinned ? 'Don’t keep it' : 'Keep it', key: 'k', do: () => keep(m) }, { icon: 'copy', text: 'Copy the words', key: 'c', do: () => navigator.clipboard?.writeText(m.text).then(() => say('Copied.')) }, '-', ...more(cx, m)] } })
     menuFor('room', (e) => { const r = roomOf(e.dataset.id); return r?.kind === 'room' && { title: roomName(r), items: [{ icon: 'people', text: 'Who is in it, its name', key: 'w', do: () => void change(cx, r) }] } })
   },
-  leave(cx) { const S = cx.state; S.off?.(); clearInterval(S.listen); document.removeEventListener('keydown', S.keys); watch(null) },
+  leave(cx) { const S = cx.state; S.off?.(); dropVoice(S); clearInterval(S.listen); document.removeEventListener('keydown', S.keys); watch(null) },
   turn(cx) { seat(cx); setTimeout(() => cx.el.querySelector('.pon[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), 0) },
   drawn(cx) { place(cx) },
   view(cx) {
@@ -266,7 +276,7 @@ export default {
     const canCatch = S.missed > 0 && S.fresh !== null && S.fresh !== Infinity && !S.cat, cat = () => void catchUp(S, r.id, S.fresh - 1), back = () => { go(cx, M.said.at(-1).id) }
     const settle = r.kind === 'room' ? html`<button type="button" class="rnd" aria-label="Who is in this room, and its name" data-tip="Who is in it, its name" onclick=${() => void change(cx, r)}>${icon('people', 21)}</button>` : ''
     const over = S.drag ? html`<div class="tdr" key="drag"><span class="dpo" aria-hidden="true"><i></i><i></i><i></i>${icon('plus', 54, 1.8)}</span><b>Let go, and ${r.kind === 'one' ? `${roomName(r)} gets them` : 'everyone here gets them'}</b><span>From 1 to 20 at once, up to 100 MB each</span></div>` : ''
-    const news = html`<p class="vh" aria-live="polite">${last && last.creature !== null && isNew(S, last) ? `${named(last)}: ${plain(last)}` : ''}</p>`
+    const news = html`<p class="vh" aria-live="polite">${last && last.creature !== null && isNew(S, last) ? `${named(last)}: ${plain(last)}` : ''}</p><p class="vh" role="status">${lately(S)}</p>`
     const jumpTo = (id) => { if (phone) S.cat = null; void jump(cx, id) }
     if (phone) return html`<div class="tkph" ondragover=${D.over} ondragleave=${D.leave} ondrop=${D.drop}><header class="tph">${night()}<div class="tpt"><div><h1 class="el">${roomName(r)}</h1><p class="sm el">${about(r)}</p></div>${settle}${canCatch ? html`<button type="button" class="rnd" aria-label="Catch me up" onclick=${cat}>${icon(SPARK, 21)}</button>` : ''}<button type="button" class="rnd" aria-label="Find" onclick=${() => void find(cx)}>${icon('find', 21)}</button></div>${which('talk')}${pills(cx, S)}</header>${news}${S.cat ? html`<div class="tcp">${missed(S, jumpTo)}</div>` : ''}${list(cx, S, M)}${composer(cx, S, r)}${over}</div>`
     return html`<div class="tk8" ondragover=${D.over} ondragleave=${D.leave} ondrop=${D.drop}>${night()}<div class="ttp">${which('talk')}${pills(cx, S)}${canCatch ? html`<button type="button" class="pon acc" onclick=${cat}>${icon(SPARK, 18)}Catch me up</button>` : ''}<button type="button" class="pon" onclick=${() => void find(cx)}>${icon('find', 18)}Find</button></div>${news}
