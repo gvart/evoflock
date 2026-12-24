@@ -256,7 +256,7 @@ for (const how of ['by hand', 'by itself'] as const) test(`an end ${how} does no
 test('a brain that is written back for a long time holds up nobody else, and an end stops it', () => quietly(async () => {
   const w = world()
   for (const runtime of ['bare', 'container']) { await w.s.handle({ do: 'creature-new', runtime, lifespanDays: null, mode: 'with' }); await helper.lastBirth }
-  badBrain(w.one.dataDir, 'a brain')
+  badBrain(w.one.dataDir, 'a long brain')
   const brain = join(w.one.dataDir, 'brain.db')
   assert.equal((await w.s.handle({ do: 'backup' })).ok, true)
   const done = pauser('write', brain)

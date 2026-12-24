@@ -5,6 +5,15 @@ import { enter, fits } from './fixtures/story-page.ts'
 let s: Told
 test.beforeAll(async () => { s = await told({ projects: 0 }) })
 test.afterAll(async () => { await s.house.close() })
+// what came of each frame is told when a test fails: on a picture of the page an empty one says nothing
+let seen: string[] = []
+test.beforeEach(({ page }) => {
+  seen = []
+  const note = (what: string, url: string) => { if (url.includes('/canvas/') && !url.includes('/picture')) seen.push(`${what} ${new URL(url).pathname}`) }
+  page.on('request', (r) => note('asked', r.url())); page.on('response', (r) => note(String(r.status()), r.url()))
+  page.on('requestfailed', (r) => note(r.failure()?.errorText ?? 'failed', r.url())); page.on('framenavigated', (f) => note('shown', f.url()))
+})
+test.afterEach(({ page }, info) => { if (info.status !== info.expectedStatus) console.log([...seen, `now: ${page.frames().map((f) => f.url()).join(' ')}`].join('\n')) })
 // what the browser says of the policy that closes the page in, and of what the second probe may not load, is as it should be
 const known = /ERR_NETWORK_ACCESS_REVOKED|Permissions-Policy|directive 'webrtc'|origin-keyed/
 
@@ -45,7 +54,10 @@ test('a picture of its page, the ones before it, and live only after a press', a
   await expect(live.locator('h1')).toHaveText('A small garden')
   await page.getByRole('link', { name: 'Days' }).click()
   await expect(page.locator('iframe')).toHaveCount(0)
+  // the page that was left is there until it has faded
+  await expect(page.locator('#page > .body')).toHaveCount(1)
   await page.goBack()
+  await expect(page.locator('#page > .body')).toHaveCount(1)
   await expect(page.getByRole('button', { name: 'Run it live' })).toBeVisible()
   await expect(page.locator('iframe')).toHaveCount(0)
   expect(wrong.filter((w) => !known.test(w))).toEqual([])
@@ -66,4 +78,22 @@ test('nothing there yet; it fits every window', async ({ page }) => {
   await page.evaluate(() => { location.hash = '#/c/1/canvas' })
   await page.locator('.cvt').first().waitFor()
   await fits(page)
+})
+
+test('a press on "Run it live" right after another picture was chosen runs that one, however late the address follows', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window !== top) return
+    let again = false
+    addEventListener('hashchange', (e) => { if (again) return; e.stopImmediatePropagation(); setTimeout(() => { again = true; dispatchEvent(new HashChangeEvent('hashchange')); again = false }, 1000) })
+  })
+  await enter(page, s.house.base, '#/c/1/canvas')
+  await expect(page.getByRole('button', { name: 'Run it live' })).toBeVisible()
+  await page.locator('.cvt').last().click()
+  await page.getByRole('button', { name: 'Run it live' }).click()
+  const live = page.frameLocator('.lv iframe')
+  await expect(live.locator('h1')).toHaveText('A small garden')
+  await page.waitForTimeout(1300)
+  await expect(live.locator('h1')).toHaveText('A small garden')
+  await expect(page).toHaveURL(/canvas\/\d+$/)
+  await expect(page.locator('.cvt').last()).toHaveAttribute('aria-pressed', 'true')
 })
