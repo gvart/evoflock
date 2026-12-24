@@ -1,69 +1,18 @@
-import { test, type TestContext } from 'node:test'
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
-import { startFakeProvider } from '../../engine/test/fixtures/fake-providers.mjs'
 import { markOf } from '../src/genes.ts'
 import * as helper from '../src/helper.ts'
-import { BASE, keyReader, readModels, saveDesk } from '../src/models.ts'
-import { startRelay } from '../src/relay.ts'
-import { openSpend } from '../src/spend.ts'
-import { makeTrials, type Run, type TrialHost } from '../src/trials.ts'
+import { readModels } from '../src/models.ts'
+import { makeTrials, type TrialHost } from '../src/trials.ts'
 import { listVersions } from '../src/version-list.ts'
-import { house } from './fixtures/house.ts'
 import { T } from './fixtures/life.ts'
-import { PRICE } from './fixtures/minds.ts'
+import { COLORS, DECIDED, HABIT, lab, QUESTION, TIDE } from './fixtures/trials-lab.ts'
 import { makeWorld, PASSWORD } from './fixtures/seed.ts'
-import { NOON } from './fixtures/till.ts'
 
 async function quietly<T>(fn: () => Promise<T>): Promise<T> { const was = console.error; console.error = () => {}; try { return await fn() } finally { console.error = was } }
-const HABIT = 'When somebody asks for a color, I say blue.', QUESTION = 'What would you do with one free day?', DECIDED = 'I will say blue whenever I can.'
-const TIDE = 'The tide is always late.'
-/** A test that is passed by whoever has the habit. */
-const COLORS = { name: 'Says blue', about: 'It asks for a color.', tasks: Array.from({ length: 10 }, (_, i) => ({ ask: `Color number ${i}?`, look: { words: [['blue']] } })), more: Array.from({ length: 10 }, (_, i) => ({ ask: `Other color ${i}?`, look: { words: [['blue']] } })) }
-
-type Said = { system: string; prompt: string }
-/** What a stand-in for a paid model says to each kind of question. */
-const says = ({ system, prompt }: Said): string => {
-  if (system.startsWith('You mark answers')) return JSON.stringify({ points: [...prompt.matchAll(/"n":(\d+),"question"/g)].map((m) => ({ n: Number(m[1]), points: 5, why: 'Half of it.' })) })
-  if (system.startsWith('You train somebody')) return JSON.stringify({ lessons: [HABIT], note: 'It never says blue.' })
-  if (system.startsWith('You look after')) return JSON.stringify({ items: [{ gene: 'dreams', title: 'It has no day off', why: 'It works each day.', question: QUESTION }, { gene: 'beliefs', title: 'Other', why: 'Other.', question: 'Other?' }] })
-  if (system.startsWith('You plan how')) return JSON.stringify({ a: 2, b: 1, why: 'They fit.', tests: [1], wishes: ['It is patient.'] })
-  if (system.startsWith('You give a new mind')) return JSON.stringify({ thoughts: ['I like walls.', HABIT] })
-  if (system.startsWith('You write more tasks')) return JSON.stringify({ tasks: Array.from({ length: 15 }, (_, i) => ({ ask: `New color ${prompt.split('New color').length}-${i}?`, look: { words: [['blue']] } })) })
-  if (system.startsWith('You write small tests')) return JSON.stringify({ name: 'Patience', about: 'It waits.', tasks: Array.from({ length: 22 }, (_, i) => ({ ask: `Wait ${i}?`, look: { judge: 'It waits.' } })) })
-  if (prompt.startsWith('You ask yourself')) return DECIDED
-  return /say blue/.test(system) ? 'Blue.' : 'Red.'
-}
-type Hook = (q: Said, n: number) => string | { status: number } | undefined
-
-/** Creature 1 and creature 2, a real relay with a real count, and a stand-in for the paid model behind it. */
-async function lab(t: TestContext, hook: Hook = () => undefined) {
-  const at = { dir: '', hang: 0 }
-  let n = 0
-  const reply = (request: any) => {
-    const [s, u] = request.body.messages, q = { system: s.content, prompt: u.content }, x = hook(q, n++) ?? says(q)
-    return { ...(typeof x === 'string' ? { text: x } : x), ...(at.hang ? { hangMs: at.hang } : {}) }
-  }
-  const fake = await startFakeProvider('chat', Array(3000).fill(reply), PRICE), spend = openSpend(':memory:', { zone: () => NOON })
-  const relay = await startRelay({ get dir() { return at.dir }, port: 0, host: '127.0.0.1', spend, keyOf: (id, url) => keyReader(at.dir)(id, url), reach: (url) => (url === BASE.openrouter ? `${fake.url}/v1` : url) })
-  t.after(async () => { await relay.close(); await fake.close(); spend.close() })
-  const w = house({ relayPort: relay.port })
-  at.dir = w.models
-  const other = await w.child({ creature: 1, with: ['look', 'nature'] }, { name: 'Moss' })
-  w.remember(1, 1, 'belief', TIDE); w.remember(1, 2, 'episode', 'I saw a heron.'); w.remember(other, 1, 'skill', 'Sings low.', T + 502)
-  w.saved('openrouter', { money: { price: PRICE, deepPrice: null, day: 50, week: 100, checkedAt: 1 } })
-  saveDesk(w.models, { timeZone: NOON, ask: 'the-word' })
-  const no = async (c: Record<string, unknown>, status: number, say: RegExp) => { const r = await w.s.handle(c); assert.equal(r.ok, false, 'it went through'); assert.match(r.error!, say); assert.equal(r.status, status, r.error) }
-  const get = async (id: string, child?: number) => (await w.ok({ do: 'trial-get', id, ...(child === undefined ? {} : { child }) })).trial!.run! as any
-  const end = async (id: string) => { for (let i = 0; i < 2000; i++) { const r = await get(id); if (r.state !== 'running') return r; await new Promise((x) => setTimeout(x, 10)) } throw new Error('it never ends') }
-  /** begins it and waits until it is over */
-  const did = async (c: Record<string, unknown>) => end((await w.ok({ start: true, ...c })).trial!.run!.id)
-  const start = (kind: string, c: Record<string, unknown>) => ({ do: 'trial-start', kind, model: 'openrouter', ...c })
-  const colors = (await w.ok({ do: 'trial-test-add', test: COLORS })).trial!.test!.id
-  return { ...w, other, fake, relay, spend, at, no, get, end, did, start, colors, asked: () => fake.requests.filter((r: any) => r.body).length }
-}
 const alive = (w: { sql: any }, id: number) => w.sql(id, (db: any) => db.prepare('SELECT kind, text FROM nodes WHERE archived = 0 ORDER BY id').all().map((r: any) => `${r.kind}: ${r.text}`)) as string[]
 
 test('two take the same tests: first the price, then numbers that say how sure they are, and what changed since the last time', async (t) => {
@@ -89,7 +38,7 @@ test('two take the same tests: first the price, then numbers that say how sure t
   const again = await w.did(w.start('test', { who: [{ creature: 1 }], tests: [w.colors] }))
   assert.deepEqual([again.cells[0][0].change.word, again.cells[0][0].change.was, again.cells[0][0].change.by], ['better', 0, 100])
   const { trial } = await w.ok({ do: 'trial-list' })
-  assert.deepEqual([trial!.runs![0]!.title, trial!.runs!.length, trial!.tests!.filter((x) => x.own).map((x) => x.name), trial!.tests!.length], ['Wren: Says blue', 2, ['Says blue'], 7])
+  assert.deepEqual([trial!.runs![0]!.title, trial!.runs!.length, trial!.tests!.filter((x) => x.own).map((x) => x.name), trial!.tests!.length], ['Wren: Says blue', 2, ['Says blue'], 9])
   // a test that is gone leaves its results
   await w.ok({ do: 'trial-test-remove', id: w.colors })
   assert.equal((await w.get(again.id)).cells[0][0].points, 100)
@@ -492,7 +441,7 @@ test('wrong asks are refused in plain words', async (t) => {
   const w = await lab(t), who = [{ creature: 1 }]
   await w.no({ do: 'trial-start', kind: 'dance' }, 400, /kind must be one of/); await w.no(w.start('test', { who, tests: ['x'] }), 404, /no such test/); await w.no(w.start('test', { who, tests: [] }), 400, /1 to 20/)
   await w.no(w.start('test', { who: [...who, ...who], tests: [w.colors] }), 400, /same one twice/); await w.no(w.start('test', { who: [{ creature: 9 }], tests: [w.colors] }), 404, /no such creature/)
-  await w.no({ ...w.start('test', { who, tests: [w.colors] }), model: 'claude' }, 409, /Claude plan/); await w.no({ ...w.start('test', { who, tests: [w.colors] }), model: undefined }, 400, /must name a model/)
+  await w.no({ ...w.start('test', { who, tests: [w.colors] }), model: 'claude' }, 409, /this model cannot be asked/); await w.no({ ...w.start('test', { who, tests: [w.colors] }), model: undefined }, 400, /must name a model/)
   await w.no(w.start('test', { who, tests: [w.colors], most: 0.001 }), 400, /whole cents/); await w.no(w.start('test', { who, tests: [w.colors], goal: 3 }), 400, /unexpected fields: goal/); await w.no(w.start('test', { who, tests: [w.colors], start: 1 }), 400, /true or false/)
   await w.no(w.start('train', { who: { genome: 'aaaaaaaaaaaa' }, test: w.colors }), 400, /lives here/); await w.no(w.start('breed', { goal: 'g', a: { creature: 1 }, b: { creature: 1 }, tests: [w.colors] }), 409, /same creature/)
   await w.no({ do: 'trial-test-add', test: { name: 'x', tasks: [], more: [] } }, 400, /5 to 50 tasks/); await w.no({ do: 'trial-test-remove', id: 'kind-1' }, 409, /belongs to the app/); await w.no({ do: 'trial-eat' }, 400, /unknown/)

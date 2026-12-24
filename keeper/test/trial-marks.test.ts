@@ -4,7 +4,7 @@ import { temperament as engines } from '../../engine/src/genes.ts'
 import { TRAITS, type Nature } from '../src/genes.ts'
 import type { Side } from '../src/mix.ts'
 import { added, bear, checked, compare, invented, jsonIn, judged, judging, nameless, parseTest, planned, pointsOf, rightOf, sheet, taught, temperament, whyOf, worth, written } from '../src/trial-marks.ts'
-import { TESTS } from '../src/trial-tasks.ts'
+import { isWork, TESTS } from '../src/trial-tasks.ts'
 
 const nature = (n: number): Nature => Object.fromEntries(TRAITS.map((t) => [t, n])) as Nature
 const item = (text: string, strength = 0.5) => ({ text, strength, valence: 0 })
@@ -13,10 +13,11 @@ test('a copy on paper is told of its nature in the words of its engine', () => {
   for (const n of [0, 15, 16, 35, 36, 50, 64, 65, 84, 85, 100]) assert.ok(engines(nature(n)).startsWith(temperament(nature(n))), String(n))
 })
 
-test('every test of the app has ten tasks that count and ten others, and none twice', () => {
+test('every test of the app has ten tasks that count and ten others, or five of each when it is real work, and none twice', () => {
   assert.equal(new Set(TESTS.map((t) => t.id)).size, TESTS.length)
   for (const t of TESTS) {
-    assert.deepEqual([t.tasks.length, t.more.length, new Set([...t.tasks, ...t.more].map((x) => x.ask + JSON.stringify(x.notes))).size], [10, 10, 20], t.id)
+    const n = isWork(t) ? 5 : 10
+    assert.deepEqual([t.tasks.length, t.more.length, new Set([...t.tasks, ...t.more].map((x) => x.ask + JSON.stringify([x.notes, x.work?.files]))).size], [n, n, 2 * n], t.id)
     // the question by itself must not be a right answer
     for (const x of [...t.tasks, ...t.more]) if ('words' in x.look) assert.ok(worth(x.look, x.ask)! < 1, `${t.id}: ${x.ask}`)
     assert.deepEqual(parseTest({ name: t.name, about: t.about, tasks: t.tasks, more: t.more }).tasks, t.tasks)

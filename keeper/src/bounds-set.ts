@@ -154,9 +154,12 @@ export function makeBinder(o: BinderOptions) {
         return view(id, env)
       })
     },
-    /** At a birth, before anything of the new one runs: it starts with what `from` has, for a copy, and else with everything. */
-    async born(id: number, from?: number): Promise<void> {
-      const b = from === undefined ? null : boundOf(o.dir, from)
+    /** At a birth, before anything of the new one runs: it starts with what `from` has, for a copy, and else with everything.
+     *  `inside`: it lives for a test, with the genes of these. It may do no more than any of them, and has no internet where that
+     *  can be: all that take a test have the same, and genes that somebody brought reach nothing. */
+    async born(id: number, from?: number, inside?: number[]): Promise<void> {
+      const off = inside && OFF.filter((x) => (x === 'internet' && canWall()) || inside.some((n) => isOff(boundOf(o.dir, n), x)))
+      const b: Bound | null = from !== undefined ? boundOf(o.dir, from) : off?.length ? { off, at: 0 } : null
       put(id, b ? { off: b.off, at: o.clock(), ...(isOff(b, 'commands') ? { engine: await o.host.fixed() } : {}) } : null)
     },
     /** When the helper starts. */
