@@ -1,4 +1,4 @@
-/** Where the observatory is, as an origin ("http://wren.local:8080"), from what a person types. */
+/** Where the observatory is, as an origin ("http://evoflock.local:8080"), from what a person types. */
 export function originFrom(typed: string): string {
   const text = typed.trim()
   if (!text) throw new Error('Type the address of your observatory.')

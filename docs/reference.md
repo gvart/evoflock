@@ -1,6 +1,6 @@
 # Reference
 
-How each part of Wren behaves, and the addresses (API) and commands behind the pages of the observatory. To install it, see
+How each part of Evoflock behaves, and the addresses (API) and commands behind the pages of the observatory. To install it, see
 [Install it yourself](self-hosting.md); for what agents think with, [Models](models.md).
 
 - [Versions, and deleting a memory](#versions-and-deleting-a-memory)
@@ -254,7 +254,7 @@ block them; the log says when it can't. Its children don't. Something mixed into
 | `signed` | `key` and `sig`, both base64url |
 
 **The signature.** Each file that is given away is signed with the Ed25519 key of the house, which is made the first time and stays on the keeper's side
-(`genome-key.pem` in its data folder). Signed is `wren-genome`, a line break, and the file without `signed` as JSON with the names in each object
+(`genome-key.pem` in its data folder). Signed is `evoflock-genome`, a line break, and the file without `signed` as JSON with the names in each object
 sorted and no spaces. A file that was changed after it was signed is refused. A signature says that nobody changed the file and which files are
 from the same house. It does not say who that is, and anybody can take a signature off. A file that lost a memory which was deleted for good loses its signature too.
 
@@ -773,7 +773,7 @@ page. From then on it tells you what needs you and which jobs are done, takes a 
 
 - **No port is opened.** The web service asks Telegram for news. What you write goes through the same addresses as the pages, with the same rules and the same log.
 - **Only you are heard,** in a chat alone with the bot. Anybody else gets no answer, and five wrong tries at a code shut out whoever made them until the next code.
-- **A yes needs all of it.** What a yes would allow is in the message. When it doesn't fit, has files or is no text, there is only a No, and the yes is given in Wren. The change of a body is such a case, as it is a picture.
+- **A yes needs all of it.** What a yes would allow is in the message. When it doesn't fit, has files or is no text, there is only a No, and the yes is given in Evoflock. The change of a body is such a case, as it is a picture.
 - **When it tells.** It looks every 20 seconds, tells each thing once, and at most eight at a time. It keeps the hours in which you don't want to be written to. What waited before you connected is only counted. When something is answered on a page, its buttons go.
 - **Telegram can read it.** Chats with bots are not encrypted from end to end. Links in a message are not looked up, so a creature can't send anything out that way.
 - **What is kept:** the key, encrypted, in `KEEPER_DATA/telegram`, with the key to it in `KEEPER_DATA/keys`; beside it who you are, what was told, and for a day what you typed and did not press a button for.
@@ -907,8 +907,8 @@ Three things can start one: a call from another program (`call`), a new issue on
 A program calls this address, with the key and no login:
 
 ```bash
-curl http://your-wren:8080/api/call/1 \
-  -H "Authorization: Bearer wren_..." -H "Content-Type: application/json" \
+curl http://your-evoflock:8080/api/call/1 \
+  -H "Authorization: Bearer evoflock_..." -H "Content-Type: application/json" \
   -d '{"title": "Order 17", "text": "Two lamps, to Hamburg"}'
 ```
 

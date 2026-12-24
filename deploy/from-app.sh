@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# What the desktop app runs on another computer, over SSH, to put Wren there or to bring it up to date. As root, from the
+# What the desktop app runs on another computer, over SSH, to put Evoflock there or to bring it up to date. As root, from the
 # folder it copied over (deploy/, engine/ and keeper/):
 #
 #   sudo bash <stage>/deploy/from-app.sh <stage> observatory              # on stdin: the password's hash, the app key's hash
@@ -15,16 +15,18 @@ if [[ $mode == observatory ]]; then IFS= read -r secret; IFS= read -r key; fi
 # nothing below may take what is said to somebody else, or wait for a person
 exec 9<&0 < /dev/null
 refuse() { echo "REFUSED: $*" >&2; exit 3; }
-kept=/var/lib/wren-export/engine
+kept=/var/lib/evoflock-export/engine
+# the app was called Wren when it was put here first
+[[ ! -d /var/lib/wren-export || -e /var/lib/evoflock-export ]] || mv /var/lib/wren-export /var/lib/evoflock-export
 why="This is a newer version of the program you run on."
 
 here=''
 if [[ -f /etc/keeper-agent.env ]] && systemctl is-enabled --quiet keeper-agent 2>/dev/null; then here=host-agent
 elif [[ -f /etc/keeper-web.env ]]; then here=observatory; fi
 # one that broke off half way is begun again from the start: install.sh leaves alone what is there
-[[ ! -d $kept || -e /var/lib/wren-export/done ]] || here=
-[[ -z $here || $here == "$mode" ]] || refuse "$([[ $here == observatory ]] && echo "Wren already runs there, with a house of its own." || echo "That computer already belongs to another house.")"
-[[ -z $here || -d $kept ]] || refuse "Wren was put there without this app. Open it by its address instead, and update it as it was installed."
+[[ ! -d $kept || -e /var/lib/evoflock-export/done ]] || here=
+[[ -z $here || $here == "$mode" ]] || refuse "$([[ $here == observatory ]] && echo "Evoflock already runs there, with a house of its own." || echo "That computer already belongs to another house.")"
+[[ -z $here || -d $kept ]] || refuse "Evoflock was put there without this app. Open it by its address instead, and update it as it was installed."
 
 say() { printf '\n== %s\n' "$*"; }
 say "tools"
@@ -54,5 +56,5 @@ else
   # no desktop: what a person has on that computer stays as it is. Again also when it was here: it may belong to a new house
   CODE_FD=9 bash "$stage/deploy/install.sh" --host-agent --observatory "$observatory" --headless
 fi
-touch /var/lib/wren-export/done
+touch /var/lib/evoflock-export/done
 say "from-app done"

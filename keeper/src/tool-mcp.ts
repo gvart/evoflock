@@ -5,7 +5,7 @@ import { answerOf, forgotten, remembered, sizeOf, Unsure, type At, type Result }
  *  which begins with "initialize" and may keep a session. */
 const NEW = '2026-07-28', OLD = '2025-11-25'
 const MAX_READ = 20 * 1024 * 1024, MAX_PAGES = 20, MAX_TOOLS = 1000
-const ME = { name: 'wren', version: '1' }
+const ME = { name: 'evoflock', version: '1' }
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 type Schema = Record<string, unknown>
 export type McpTool = { name: string; about: string; input: Schema; /** it says of itself that it only reads */ reads: boolean; /** inputs that also go into a header: [path, header] */ heads: [string[], string][] }
@@ -134,4 +134,4 @@ export async function useMcp(at: At, t: McpTool, a: Record<string, unknown>): Pr
   return { ...(parts.length ? { ...answerOf({ text, parts }), type: PARTS } : { body: Buffer.from(text), type: 'text/plain; charset=utf-8' }), ...(r.isError === true ? { failed: true as const } : {}) }
 }
 /** Words and files in one answer: {text, parts: [{type, data in base64}]} */
-export const PARTS = 'application/vnd.wren.parts+json'
+export const PARTS = 'application/vnd.evoflock.parts+json'

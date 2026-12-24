@@ -28,7 +28,7 @@ const begin = (page: Page) => page.getByRole('link', { name: 'Begin' })
 test('from the film to the first one: everything that was answered is kept or sent', async ({ page }) => {
   const wrong = await enter(page)
   // it says what it is for, also to who can't see the film; the buttons come with the title
-  await expect(page.locator('#page h1')).toHaveText('Wren runs your agents as a team, and breeds better ones.')
+  await expect(page.locator('#page h1')).toHaveText('Evoflock runs your agents as a team, and breeds better ones.')
   await expect(page.getByRole('img', { name: /gets a job.*mixed/ })).toBeVisible()
   await expect(page.locator('.flt')).not.toHaveClass(/on/)
   await page.keyboard.press('Tab')

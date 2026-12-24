@@ -34,8 +34,11 @@ export type Source = { creature: number | null; life: number | null; name: strin
 export type Tested = { id: string; name: string; points: number; give: number; at: number }
 
 export type Item = { text: string; strength: number; valence: number; kind?: 'goal' | 'question' | 'episode' | 'project' | 'self'; reason?: string; /** in this house only: the marks of what a mix made it from */ of?: string[] }
+export const FORMAT = 'evoflock-genome'
+/** The app was called Wren up to 0.2.0: what was given away then can still be read. */
+const OLD_FORMAT = 'wren-genome'
 export type Genome = {
-  format: 'wren-genome'; v: 1; name: string; /** when it was written */ made: number; /** how old the creature was */ day: number | null; generation: number
+  format: typeof FORMAT; v: 1; name: string; /** when it was written */ made: number; /** how old the creature was */ day: number | null; generation: number
   genes: { look?: Body; nature?: Nature; likes?: Item[]; voice?: string[]; self?: string; beliefs?: Item[]; skills?: Item[]; dreams?: Item[]; memories?: Item[] }
   /** how it did in the tests of the app. Whoever wrote the file says so; only taking the tests again can check it */ tests?: Tested[]
   /** whom it is by, as they call themselves */ by?: string
@@ -208,7 +211,7 @@ export function makeGenome(mind: RawMind, p: Private, o: { with: Gene[]; name: s
   if (has('skills')) genes.skills = nodes(['skill'])
   if (has('dreams')) genes.dreams = [...mind.goals.filter((g) => !why(g.text) && !why(g.reason)).map((g): Item => ({ kind: 'goal', text: clean(g.text), strength: 0.5, valence: 0, ...(g.reason.trim() ? { reason: clean(g.reason) } : {}) })), ...nodes(['question'])].slice(0, MAX_LIST)
   if (has('memories')) genes.memories = nodes(['episode', 'project', 'self'])
-  const g: Genome = { format: 'wren-genome', v: 1, name: o.name, made: o.made, day: o.day, generation: o.generation, genes }
+  const g: Genome = { format: FORMAT, v: 1, name: o.name, made: o.made, day: o.day, generation: o.generation, genes }
   // the weakest of the longest list go first
   while (size(g) > MAX_GENOME - ROOM) {
     const l = LISTS.map((k) => genes[k] ?? []).sort((a, b) => b.length - a.length)[0]!
@@ -220,7 +223,7 @@ export function makeGenome(mind: RawMind, p: Private, o: { with: Gene[]; name: s
 /** Reads a file somebody brought. All of it is right, or it is refused: nobody should wonder what is missing. */
 export function parseGenome(v: unknown): Genome {
   const no = (what: string) => new Invalid(`this is no whole .genome file: ${what}`)
-  if (!isObj(v) || v.format !== 'wren-genome') throw new Invalid('this is no .genome file')
+  if (!isObj(v) || (v.format !== FORMAT && v.format !== OLD_FORMAT)) throw new Invalid('this is no .genome file')
   if (v.v !== 1) throw new Invalid('this .genome file is from a newer version of the app')
   if (Buffer.byteLength(JSON.stringify(v)) > MAX_GENOME) throw new Invalid('this .genome file is larger than 1 MB')
   const name = line(v.name, MAX_NAME)
@@ -262,7 +265,7 @@ export function parseGenome(v: unknown): Genome {
   const s = v.signed
   if (s !== undefined && !(isObj(s) && typeof s.key === 'string' && /^[\w-]{43}$/.test(s.key) && typeof s.sig === 'string' && /^[\w-]{86}$/.test(s.sig))) throw no('its signature')
   const num = (x: unknown, lo: number, hi: number) => (Number.isSafeInteger(x) && (x as number) >= lo && (x as number) <= hi ? x as number : null)
-  return { format: 'wren-genome', v: 1, name, made: num(v.made, 0, 8.64e15) ?? 0, day: num(v.day, 1, 1e6), generation: num(v.generation, 1, 1e6) ?? 1, genes, ...(tests?.length ? { tests } : {}), ...said, ...(needs ? { needs } : {}), ...(isObj(s) ? { signed: { key: s.key as string, sig: s.sig as string } } : {}) }
+  return { format: FORMAT, v: 1, name, made: num(v.made, 0, 8.64e15) ?? 0, day: num(v.day, 1, 1e6), generation: num(v.generation, 1, 1e6) ?? 1, genes, ...(tests?.length ? { tests } : {}), ...said, ...(needs ? { needs } : {}), ...(isObj(s) ? { signed: { key: s.key as string, sig: s.sig as string } } : {}) }
 }
 
 export function cardOf(g: Genome): Card {

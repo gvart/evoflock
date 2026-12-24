@@ -71,18 +71,18 @@ export const team = {
 const GENES = [{ id: 'look', name: 'Look', pic: 'smile' }, { id: 'nature', name: 'Nature', pic: PIC.heart }, { id: 'voice', name: 'Voice', pic: PIC.talk }, { id: 'beliefs', name: 'Beliefs', pic: 'eye' }, { id: 'skills', name: 'Skills', pic: PIC.map }]
 const OLD = { shape: 'daring', sign: 'explorer', second: 'maker' }
 export const genome = {
-  id: 'genome', name: 'Genome', title: 'What it is fits in one file', line: 'Its genome holds its look, its nature, its voice, what it believes and what it can do. A new one can start from it.', todo: 'Press what the new one should get from Wren.', link: ['genome', 'Open it in the app'],
+  id: 'genome', name: 'Genome', title: 'What it is fits in one file', line: 'Its genome holds its look, its nature, its voice, what it believes and what it can do. A new one can start from it.', todo: 'Press what the new one should get from Robin.', link: ['genome', 'Open it in the app'],
   start: () => ({ g: [] }),
   view(t) {
     const { g } = t.s, has = (id) => g.includes(id), w = t.small ? 90 : 168
-    return html`<div class="gtoy dusk">${hill(24)}<div class="ggl">${who(PINK, w, OLD)}<b>Wren</b></div>
+    return html`<div class="gtoy dusk">${hill(24)}<div class="ggl">${who(PINK, w, OLD)}<b>Robin</b></div>
       <div class="ggr"><span class="ggi" aria-hidden="true">${has('nature') ? html`<i>${icon(PIC.heart, 22, 1.9)}</i>` : ''}${has('beliefs') ? html`<i>${bird(28)}</i>` : ''}${has('skills') ? html`<i>${icon(PIC.map, 22, 1.9)}</i>` : ''}</span>${who('#8FC7E8', w, has('look') ? OLD : {}, { face: g.length ? 'awake' : 'asleep' })}<b>The new one</b>${has('voice') ? html`<span class="gsay">“Look, look!”</span>` : ''}</div>
-      <div class="gfile" role="group" aria-label="What the new one gets"><span class="gfh" aria-hidden="true">wren.genome</span>${GENES.map((x) => html`<button type="button" aria-pressed=${String(has(x.id))} onclick=${() => t.set({ g: has(x.id) ? g.filter((y) => y !== x.id) : [...g, x.id] })}>${icon(x.pic, 22, 1.8)}<b>${x.name}</b><span class="gck" aria-hidden="true">${has(x.id) ? icon('check', 16, 3) : ''}</span></button>`)}</div></div>`
+      <div class="gfile" role="group" aria-label="What the new one gets"><span class="gfh" aria-hidden="true">robin.genome</span>${GENES.map((x) => html`<button type="button" aria-pressed=${String(has(x.id))} onclick=${() => t.set({ g: has(x.id) ? g.filter((y) => y !== x.id) : [...g, x.id] })}>${icon(x.pic, 22, 1.8)}<b>${x.name}</b><span class="gck" aria-hidden="true">${has(x.id) ? icon('check', 16, 3) : ''}</span></button>`)}</div></div>`
   },
   says({ s: { g } }) {
     if (!g.length) return 'A new one, with nothing of its own yet.'
     if (g.length === GENES.length) return 'It has all of it, and is still somebody new: it has no memories yet.'
-    const W = { look: 'looks like Wren', nature: 'is as curious as Wren', voice: 'speaks like Wren', beliefs: 'believes what Wren believes', skills: 'can read a map' }, l = GENES.filter((x) => g.includes(x.id)).map((x) => W[x.id])
+    const W = { look: 'looks like Robin', nature: 'is as curious as Robin', voice: 'speaks like Robin', beliefs: 'believes what Robin believes', skills: 'can read a map' }, l = GENES.filter((x) => g.includes(x.id)).map((x) => W[x.id])
     return `It ${l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0]}.`
   },
 }

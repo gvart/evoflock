@@ -171,7 +171,7 @@ export class Starts {
   remove(id: number): Promise<{ id: number }> {
     return this.turn(async () => { this.row(id); this.run('DELETE FROM starts WHERE id = ?', id); this.before.delete(id); this.o.log({ do: 'start-removed', ok: true, start: id }); return { id } })
   }
-  private newKey(): string { return `wren_${randomBytes(32).toString('base64url')}` }
+  private newKey(): string { return `evoflock_${randomBytes(32).toString('base64url')}` }
   /** The old key opens nothing from now on. */
   rekey(id: number): { start: StartView; key: string } {
     if (this.row(id).kind !== 'call') throw new No('only a program has a key')

@@ -1,6 +1,6 @@
 // The packed app, as a person installs it, starts here and shows an observatory. Its fuses shut out Playwright's own way
 // in, so it is looked at through Chromium's port. The observatory is a few lines: test/app.it.ts has the real one.
-//   APP=dist/linux-unpacked/wren-desktop npm run test:packed
+//   APP=dist/linux-unpacked/evoflock-desktop npm run test:packed
 // HOUSE=1 also presses "On this computer". That makes a house here, or an unfinished one its own, so only on a machine for tests:
 // on Linux with Docker the real one is built and somebody is born there; elsewhere the app has to say what is missing.
 import { test } from 'node:test'
@@ -124,18 +124,18 @@ test('"On this computer" makes a house here and opens it, or says what is missin
       const born = await api('POST', '/api/creatures', { runtime: 'container', lifespanDays: null, mode: 'with', firstMessage: 'Hello.', model: added.body.id, limit: { kind: 'time', minutesPerDay: 60 } })
       assert.equal(born.body.ok, true, JSON.stringify(born.body))
       const name = `creature-${born.body.creatureId}`
-      const inside = (...a: string[]) => { try { return execFileSync('docker', ['exec', 'wren', 'docker', ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() } catch (err) { return `failed: ${(err as Error).message}` } }
+      const inside = (...a: string[]) => { try { return execFileSync('docker', ['exec', 'evoflock', 'docker', ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() } catch (err) { return `failed: ${(err as Error).message}` } }
       await until('it runs', () => inside('ps', '--format', '{{.Names}}').split('\n').includes(name) || undefined)
       await until('it thinks', () => asked > 0 || undefined)
       const opens = (to: string, p: number) => inside('exec', name, 'node', '-e', `const s=require('net').connect({host:'${to}',port:${p},timeout:4000});const say=(x)=>{console.log(x);process.exit()};s.on('connect',()=>say('open')).on('timeout',()=>say('shut')).on('error',()=>say('shut'))`)
       const gate = inside('inspect', '-f', '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}', name)
-      const outer = execFileSync('docker', ['inspect', '-f', '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}', 'wren'], { encoding: 'utf8' }).trim()
+      const outer = execFileSync('docker', ['inspect', '-f', '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}', 'evoflock'], { encoding: 'utf8' }).trim()
       assert.deepEqual({ relay: opens(gate, 8091), observatory: opens(gate, 8080), computer: opens(outer, port), internet: opens('registry.npmjs.org', 443) }, { relay: 'open', observatory: 'shut', computer: 'shut', internet: 'open' })
       const most = inside('exec', name, 'cat', '/sys/fs/cgroup/memory.max')
       assert.match(most, /^\d+$/, 'its memory has a limit')
     } finally { open.close(); await model.close() }
   }).catch((err) => {
-    if (process.platform === 'linux') try { console.error(execFileSync('docker', ['logs', '--tail', '60', 'wren'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })) } catch { /* there is none */ }
+    if (process.platform === 'linux') try { console.error(execFileSync('docker', ['logs', '--tail', '60', 'evoflock'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })) } catch { /* there is none */ }
     throw err
   })
 })

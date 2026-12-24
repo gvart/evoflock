@@ -10,7 +10,7 @@ if (location.protocol === 'file:') {
   })
 } else if (/^https?:$/.test(location.protocol) && window === window.top) {
   const ask = async (name, arg) => {
-    const r = await ipcRenderer.invoke('wren-app', name, arg)
+    const r = await ipcRenderer.invoke('evoflock-app', name, arg)
     if (!r.ok) throw new Error(r.error)
     return r.value
   }
@@ -23,8 +23,8 @@ if (location.protocol === 'file:') {
     getUpdate: () => ask('getUpdate'),
     onChange: (fn) => {
       const heard = (_e, state) => fn(state)
-      ipcRenderer.on('wren-app', heard)
-      return () => { ipcRenderer.off('wren-app', heard) }
+      ipcRenderer.on('evoflock-app', heard)
+      return () => { ipcRenderer.off('evoflock-app', heard) }
     },
   })
 }

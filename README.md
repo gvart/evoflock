@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/banner.svg" alt="Wren runs your agents as a team, and breeds better ones" width="100%"></p>
+<p align="center"><img src="docs/banner.svg" alt="Evoflock runs your agents as a team, and breeds better ones" width="100%"></p>
 
 <p align="center">
   <a href="https://github.com/gvart/wren/releases/latest"><b>Download</b></a> ·
@@ -8,9 +8,9 @@
   <a href="docs/reference.md">Reference</a>
 </p>
 
-# Wren
+# Evoflock
 
-Wren is for two things: **orchestrating AI agents**, and **developing them genetically**.
+Evoflock is for two things: **orchestrating AI agents**, and **developing them genetically**.
 
 ![The home page: three agents under a night sky, what they work on together, and what needs you](docs/images/home.webp)
 
@@ -61,7 +61,7 @@ No app, or more machines? [Install it yourself](docs/self-hosting.md), with a sc
 | **ChatGPT** | your Go, Plus, Pro or Business plan |
 | **Paid models** | from OpenRouter, OpenAI or Google with your key, and a limit in dollars that you set |
 | **Your own** | Ollama, LM Studio, llama.cpp, vLLM, or any server with an OpenAI-style address |
-| **None of these** | a small free model that Wren downloads and runs for you |
+| **None of these** | a small free model that Evoflock downloads and runs for you |
 
 An agent on a second, paired computer can have only Claude for now. [More about models](docs/models.md).
 
@@ -78,7 +78,7 @@ An agent on a second, paired computer can have only Claude for now. [More about 
 
 - **Keep it in your home network.** The app's page has a password, but it is plain HTTP. Don't put it on the internet.
 - **On your phone through Telegram,** if you connect a bot of your own. No port is opened, but Telegram can read [what goes through it](docs/reference.md#telegram-on-your-phone).
-- **Keys and passwords stay on the machine Wren runs on,** and are never sent to the browser in full. An agent never gets the key of a model you connect under Models.
+- **Keys and passwords stay on the machine Evoflock runs on,** and are never sent to the browser in full. An agent never gets the key of a model you connect under Models.
 - **Agents live in containers** and can be kept off the internet, or from running programs, one by one.
 - **One is different:** the agent that lives directly on a machine, as on a Raspberry Pi with a screen, has full control of it. Give that machine
   [its own network](docs/pi-setup.md#3-network-separation) and accounts of its own.

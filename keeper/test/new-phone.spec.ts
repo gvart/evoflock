@@ -32,7 +32,7 @@ for (const [width, theme] of [[1440, 'dark'], [390, 'light']] as const) test(`fr
     await press('Get a code')
     const shown = page.locator('.phc')
     await expect(shown).toHaveText(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/)
-    await expect(page.getByRole('link', { name: 'Open @my_wren_bot' })).toHaveAttribute('href', /^https:\/\/t\.me\/my_wren_bot\?start=[A-Z2-9]{8}$/)
+    await expect(page.getByRole('link', { name: 'Open @my_evoflock_bot' })).toHaveAttribute('href', /^https:\/\/t\.me\/my_evoflock_bot\?start=[A-Z2-9]{8}$/)
     await looks('code')
     tg.write((await shown.textContent())!)
     // the page goes on by itself

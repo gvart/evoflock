@@ -10,19 +10,22 @@ const look = (answer: () => Response, version = '0.9.0', platform = 'win32') => 
 test('the newest installer for this system counts, not the newest release', () => {
   const all = [
     release('engine-9', ['engine.tgz']),
-    release('v0.10.0', ['Wren-0.10.0-mac-arm64.dmg', 'Wren-0.10.0-linux-x64.AppImage']),
-    release('v0.9.1', ['Wren-0.9.1-win-x64.exe', 'Wren-0.9.1-mac-arm64.dmg']),
-    release('v1.0.0', ['Wren-1.0.0-win.exe'], { prerelease: true }), release('v2.0.0', ['Wren-2.0.0-win.exe'], { draft: true }),
-    release('v3.0.0', ['Wren-3.0.0-win.exe'], { html_url: 'https://example.com/wren' }),
+    release('v0.10.0', ['Evoflock-0.10.0-mac-arm64.dmg', 'Evoflock-0.10.0-linux-x64.AppImage']),
+    release('v0.9.1', ['Evoflock-0.9.1-win-x64.exe', 'Evoflock-0.9.1-mac-arm64.dmg']),
+    release('v1.0.0', ['Evoflock-1.0.0-win.exe'], { prerelease: true }), release('v2.0.0', ['Evoflock-2.0.0-win.exe'], { draft: true }),
+    release('v3.0.0', ['Evoflock-3.0.0-win.exe'], { html_url: 'https://example.com/evoflock' }),
   ]
   assert.equal(newest(all, 'win32')?.version, '0.9.1')
   assert.deepEqual(newest(all, 'darwin'), { version: '0.10.0', url: `${RELEASES}/tag/v0.10.0` })
   assert.equal(newest(all, 'freebsd'), null)
+  // as GitHub answers once the repository has the new name
+  const url = 'https://github.com/gvart/evoflock/releases/tag/v1.1.0'
+  assert.deepEqual(newest([release('v1.1.0', ['Evoflock-1.1.0-win.exe'], { html_url: url })], 'win32'), { version: '1.1.0', url })
   assert.ok(compare('0.10.0', '0.9.9') > 0 && compare('1.0.0', '1.0.0') === 0)
 })
 
 test('what comes of a look: newer, the newest, none published, or GitHub did not answer', async () => {
-  const body = JSON.stringify([release('v0.9.1', ['Wren-0.9.1-win.exe'])])
+  const body = JSON.stringify([release('v0.9.1', ['Evoflock-0.9.1-win.exe'])])
   assert.deepEqual(await look(() => new Response(body)), { state: 'newer', version: '0.9.1', url: `${RELEASES}/tag/v0.9.1`, at: 7, installs: true, percent: null })
   assert.equal((await look(() => new Response(body), '0.9.1')).state, 'newest')
   assert.equal((await look(() => new Response('[]'))).state, 'none')
@@ -31,7 +34,7 @@ test('what comes of a look: newer, the newest, none published, or GitHub did not
 
 test('only an installed app is replaced', () => {
   const at = (o: object) => canInstall({ packaged: true, platform: 'linux', signedForMac: false, resources: '/nowhere', env: {}, ...o })
-  assert.deepEqual([at({}), at({ env: { APPIMAGE: '/home/a/Wren.AppImage' } }), at({ platform: 'win32' }), at({ platform: 'darwin' }), at({ platform: 'darwin', signedForMac: true }), at({ platform: 'win32', packaged: false })], [false, true, true, false, true, false])
+  assert.deepEqual([at({}), at({ env: { APPIMAGE: '/home/a/Evoflock.AppImage' } }), at({ platform: 'win32' }), at({ platform: 'darwin' }), at({ platform: 'darwin', signedForMac: true }), at({ platform: 'win32', packaged: false })], [false, true, true, false, true, false])
 })
 
 test('it is fetched only when asked, a .deb never asks for a password at quitting, and what goes wrong later is told too', async () => {

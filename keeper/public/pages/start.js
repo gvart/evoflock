@@ -27,7 +27,7 @@ const SHADES = ['Pink', 'Sand', 'Blue', 'Lime', 'Teal', 'Coral', 'Violet', 'Sky'
 const clocks = Array.from({ length: 24 }, (_, h) => ({ value: `${String(h).padStart(2, '0')}:00`, label: `${h}:00` }))
 const third = (v) => (v > 60 ? 2 : v < 40 ? 0 : 1)
 
-const blank = () => ({ at: 0, size: null, me: '', care: [], hours: false, from: '08:00', until: '22:00', colour: null, pass: '', x: 78, y: 70, name: 'Wren', about: '', days: null, asks: true, backups: true, watch: true, model: null, minutes: 240, other: false, busy: false, wrong: '', born: null, unset: [] })
+const blank = () => ({ at: 0, size: null, me: '', care: [], hours: false, from: '08:00', until: '22:00', colour: null, pass: '', x: 78, y: 70, name: 'Robin', about: '', days: null, asks: true, backups: true, watch: true, model: null, minutes: 240, other: false, busy: false, wrong: '', born: null, unset: [] })
 // kept while the app is open; the film is shown once
 const KEPT = 'startAnswers'
 /** What was answered is still there after the page is loaded again, in this tab only. A password is never kept. */
@@ -35,7 +35,7 @@ const kept = () => { try { const o = JSON.parse(sessionStorage.getItem(KEPT) ?? 
 const keep = () => { try { if (s.born !== null) sessionStorage.removeItem(KEPT); else { const { pass: _p, busy: _b, wrong: _w, born: _n, unset: _u, at: _a, other: _o, ...o } = s; sessionStorage.setItem(KEPT, JSON.stringify({ ...o, seen })) } } catch { /* private window */ } }
 let s = { ...blank(), ...kept(), seen: undefined }, seen = kept().seen === true, fresh = false, ai = null, asked = '', reel = null, flower = null, now = null
 
-const name = () => s.name.trim() || 'Wren'
+const name = () => s.name.trim() || 'Robin'
 /** Unless one is chosen, its number decides; the first one in a room of its own gets this one. */
 const colour = () => s.colour ?? colourOf({ id: Math.max(1, ...house.creatures.map((c) => c.id)) + 1, lifeId: 1, alive: true })
 const cares = () => { const l = s.care.map((c) => c.toLowerCase()); return l.length ? `Cares about ${l.length === 1 ? l[0] : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`}.` : '' }
@@ -110,7 +110,7 @@ ${s.hours ? html`<div class="tg shr"><span>From</span>${pick({ value: s.from, op
 <div class="slg">${[['x', 'Quiet', 'Talkative'], ['y', 'Careful', 'Daring']].map(([k, a, b]) => html`<label class="slr"><span><span>${a}</span><span>${b}</span></span>${slider({ value: s[k], min: 4, max: 96, label: `From ${a.toLowerCase()} to ${b.toLowerCase()}`, oninput: (v) => set({ [k]: v }) })}</label>`)}</div>
 <div class="sbx"><p class="sm">You say: “There is a noise in the attic.” It could say:</p><p class="sf" role="status">“${SAYS[third(s.x)][third(s.y)]}”</p><ul><li>${TALKS[third(s.x)]}</li><li>${DARES[third(s.y)]}</li></ul></div>
 <div class="swt" role="radiogroup" aria-label="Its colour">${COLOURS.map((c, i) => html`<label style=${`color:${c}`}><input class="vh" type="radio" name="colour" aria-label=${SHADES[i]} ?checked=${c === colour()} onchange=${() => set({ colour: c })}><i></i></label>`)}</div>
-<div class="s2"><div class="sfd"><label for="nm">Its name</label><input id="nm" class="fd" maxlength="40" autocomplete="off" value=${s.name} placeholder="Wren" oninput=${(_e, el) => set({ name: el.value })}></div><div class="sfd"><label for="ab">Something it should know about itself</label><input id="ab" class="fd" maxlength="1000" autocomplete="off" value=${s.about} placeholder="You love old maps" oninput=${(_e, el) => set({ about: el.value })}></div></div>`],
+<div class="s2"><div class="sfd"><label for="nm">Its name</label><input id="nm" class="fd" maxlength="40" autocomplete="off" value=${s.name} placeholder="Robin" oninput=${(_e, el) => set({ name: el.value })}></div><div class="sfd"><label for="ab">Something it should know about itself</label><input id="ab" class="fd" maxlength="1000" autocomplete="off" value=${s.about} placeholder="You love old maps" oninput=${(_e, el) => set({ about: el.value })}></div></div>`],
   (cx, set) => [`How long will ${name()} live?`, 'It knows from the first day. It can’t be changed after that.', html`${tape({ days: s.days, set: (days) => set({ days }), big: true })}<div class="tg" role="group" aria-label="Ready lengths">${LIVES.map(([t, d]) => chip(t, s.days === d, () => set({ days: d })))}</div>
 <div class="sbx"><p class="sm">It will read</p><p class="sf" role="status">“${firstWords.life(s.days)}”</p></div>
 <div class="sck">${box(s.asks, 'It asks before it sends, pays or deletes', '', (asks) => set({ asks }))}${box(s.backups, 'It is saved every night', '', (backups) => set({ backups }))}${house.setup?.bareHost === false ? '' : box(s.watch, 'What it says is compared with what it did', '', (watch) => set({ watch }))}</div>`],
@@ -131,7 +131,7 @@ function missing() {
 // ---- the first and the last picture
 const intro = (cx) => { const lives = lived()
   return html`<div class="flm" onpointerdown=${() => reel?.skip()}><canvas class="flc" data-own role="img" aria-label="A star falls, and somebody wakes. It gets a job. Two more come, and each does a part of it. Two of them are mixed, and their child does the same job faster. Then there are many, on a small world."></canvas>
-<header class="shd"><b>Observatory</b>${seen ? '' : html`<button type="button" class="tx" onclick=${skip}>Skip</button>`}</header><div class=${`flt ${seen ? 'on' : ''}`}><h1>Wren runs your agents as a team, and breeds better ones.</h1><p class="sf">Give a job to one agent or a whole team, and see who does what. Mix the best ones, test their children, keep what works, and go back when it doesn’t.</p>
+<header class="shd"><b>Observatory</b>${seen ? '' : html`<button type="button" class="tx" onclick=${skip}>Skip</button>`}</header><div class=${`flt ${seen ? 'on' : ''}`}><h1>Evoflock runs your agents as a team, and breeds better ones.</h1><p class="sf">Give a job to one agent or a whole team, and see who does what. Mix the best ones, test their children, keep what works, and go back when it doesn’t.</p>
 <div class="tg" ?inert=${!seen}>${lives ? html`<a class="btn pri" href="#/">Go home</a>` : html`<a class="btn pri" href=${cx.href('start', { sub: 1 })}>Begin</a>`}<a class="btn" href=${cx.href('guide')}>See how it works</a></div>${lives ? '' : html`<p class="sm">Five short steps. You can change almost everything later.${isPhone() ? ' They live on a computer that stays on. The phone is your window to it.' : ''}</p>`}</div></div>` }
 function born(cx) {
   const c = byId(s.born), is = c ? stateOf(c).is : 'waking', failed = is === 'failed', there = !!c?.alive && !failed && is !== 'waking' && c.state !== 'waking', z = chosenSize() ?? 'one', again = () => { s.born = null; fresh = true; cx.draw() }

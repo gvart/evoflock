@@ -61,7 +61,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: wren-*
+          pattern: evoflock-*
           path: packed
       - name: Add the files and publish it
         run: |
@@ -69,14 +69,20 @@ jobs:
           if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" != true ]; then
             echo "::error::$TAG is published already"; exit 1
           fi
-          mapfile -t files < <(find packed -path '*/dist/*' -type f \( -name 'Wren-*' -o -name 'latest*.yml' \))
-          for need in "Wren-${TAG#v}-win*.exe" "Wren-${TAG#v}-mac-arm64.dmg" "Wren-${TAG#v}-mac-arm64.zip" "Wren-${TAG#v}-linux-*.AppImage" latest.yml latest-mac.yml latest-linux.yml; do
+          mapfile -t files < <(find packed -path '*/dist/*' -type f \( -name 'Evoflock-*' -o -name 'latest*.yml' \))
+          for need in "Evoflock-${TAG#v}-win*.exe" "Evoflock-${TAG#v}-mac-arm64.dmg" "Evoflock-${TAG#v}-mac-arm64.zip" "Evoflock-${TAG#v}-linux-*.AppImage" latest.yml latest-mac.yml latest-linux.yml; do
             [ -n "$(find packed -name "$need")" ] || { echo "::error::there is no $need"; exit 1; }
+          done
+          # 0.2.0 was called Wren and finds a newer version only by a file of that name
+          for system in mac win linux; do
+            old="Wren-${TAG#v}-$system-is-now-Evoflock.txt"
+            echo "Wren is called Evoflock now. Get it from https://github.com/$GH_REPO/releases/latest" > "$old"
+            files+=("$old")
           done
           gh release upload "$TAG" "${files[@]}" --clobber
           gh release view "$TAG" --json body --jq .body | sed '/^## The first start$/,$d' > notes.md
           steps=()
-          [ -n "$(find packed -name signed-macOS)" ] || steps+=("- **Mac:** Drag Wren to Applications and open it. macOS stops it, because the app isn't signed with an Apple certificate. Press Done, open System Settings, Privacy & Security, scroll down and press **Open Anyway**. On a Mac the app tells you about a new version, and you download it yourself.")
+          [ -n "$(find packed -name signed-macOS)" ] || steps+=("- **Mac:** Drag Evoflock to Applications and open it. macOS stops it, because the app isn't signed with an Apple certificate. Press Done, open System Settings, Privacy & Security, scroll down and press **Open Anyway**. On a Mac the app tells you about a new version, and you download it yourself.")
           [ -n "$(find packed -name signed-Windows)" ] || steps+=('- **Windows:** At "Windows protected your PC", press More info, then **Run anyway**.')
           if [ ${#steps[@]} -gt 0 ]; then { printf '\n## The first start\n\n'; printf '%s\n' "${steps[@]}"; } >> notes.md; fi
           gh release edit "$TAG" --draft=false --latest --notes-file notes.md

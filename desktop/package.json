@@ -28,10 +28,10 @@
   "description": "The observatory as a desktop app",
   "author": "Vladlen",
   "license": "MIT",
-  "homepage": "https://github.com/gvart/wren",
+  "homepage": "https://evoflock.com",
   "build": {
     "appId": "io.github.gvart.wren",
-    "productName": "Wren",
+    "productName": "Evoflock",
     "publish": {
       "provider": "github",
       "owner": "gvart",
@@ -51,7 +51,7 @@
       "!node_modules/{nan,cpu-features,buildcheck}/**",
       "!**/*.node"
     ],
-    "artifactName": "Wren-${version}-${os}-${arch}.${ext}",
+    "artifactName": "Evoflock-${version}-${os}-${arch}.${ext}",
     "electronFuses": {
       "runAsNode": false,
       "enableNodeOptionsEnvironmentVariable": false,
@@ -120,7 +120,7 @@
         }
       ],
       "maintainer": "gvart (https://github.com/gvart/wren)",
-      "executableName": "wren-desktop",
+      "executableName": "evoflock-desktop",
       "syncDesktopName": true
     },
     "extraResources": [
@@ -139,7 +139,7 @@
       }
     ]
   },
-  "desktopName": "wren-desktop.desktop",
+  "desktopName": "evoflock-desktop.desktop",
   "dependencies": {
     "electron-updater": "^6.8.11",
     "ssh2": "^2.0.0"

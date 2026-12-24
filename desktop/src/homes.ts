@@ -95,7 +95,7 @@ export class Homes {
       this.file.set({ keys: { ...this.file.now.keys, [origin]: key } })
       this.tell({ step: 'open', line: '' })
       for (let i = 0; i < 40; i++) { if (await this.p.answers(origin)) return origin; await new Promise((r) => setTimeout(r, 1500)) }
-      throw new Error(`Wren was put on ${there.host}, but its page does not answer at ${origin}. A firewall there may be in the way.`)
+      throw new Error(`Evoflock was put on ${there.host}, but its page does not answer at ${origin}. A firewall there may be in the way.`)
     })
   }
   /** Adds another computer to the house that is open: creatures can live on it. */

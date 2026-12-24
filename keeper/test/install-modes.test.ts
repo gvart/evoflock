@@ -85,5 +85,5 @@ test('compose.yaml: the observatory drives creature containers through the socke
   const built = JSON.parse(execFileSync('docker', ['compose', '--profile', 'build', 'config', '--format', 'json'], { cwd: dir, encoding: 'utf8' }))
   assert.equal(built.services['creature-image'].image, 'localhost/creature')
   // nothing a creature sees names the observatory
-  assert.doesNotMatch(readFileSync(join(root, 'deploy', 'container', 'Containerfile'), 'utf8').split('\n').filter((l) => !l.startsWith('#')).join('\n'), /owner|keeper|observ|monitor|watch|recorder|sensor|mirror|wren/i)
+  assert.doesNotMatch(readFileSync(join(root, 'deploy', 'container', 'Containerfile'), 'utf8').split('\n').filter((l) => !l.startsWith('#')).join('\n'), /owner|keeper|observ|monitor|watch|recorder|sensor|mirror|wren|evoflock/i)
 })

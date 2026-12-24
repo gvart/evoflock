@@ -1,6 +1,6 @@
 # Install it yourself
 
-The easiest way is the [desktop app](../desktop/README.md), which sets Wren up on your computer or on another one. This page is
+The easiest way is the [desktop app](../desktop/README.md), which sets Evoflock up on your computer or on another one. This page is
 for doing it by hand.
 
 Four ways, from one repo. Each creature needs something to think with, chosen later in the
@@ -8,7 +8,7 @@ observatory in the browser: a **Claude subscription or Anthropic API key**, or [
 You also need a Mac or Linux machine with Node 24+ to push from:
 
 ```bash
-git clone https://github.com/gvart/wren.git && cd wren
+git clone https://github.com/gvart/wren.git evoflock && cd evoflock
 (cd engine && npm ci) && (cd keeper && npm ci)
 ```
 
@@ -60,7 +60,7 @@ in front of each `docker` below, or add yourself to the group `docker`, which is
 (`sudo usermod -aG docker $USER`, then log in again). Node is not needed on this server. On it:
 
 ```bash
-git clone https://github.com/gvart/wren.git && cd wren
+git clone https://github.com/gvart/wren.git evoflock && cd evoflock
 docker compose --profile build build          # the observatory image and the creatures' image
 cp deploy/container/observatory.env.example observatory.env   # set WEB_PASSWORD_HASH and TZ as the file says
 sudo install -d -m 0750 /var/lib/keeper/engine

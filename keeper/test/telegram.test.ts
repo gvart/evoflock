@@ -37,7 +37,7 @@ test('a bot is connected by its key, which is kept locked and never shown', asyn
   assert.equal((await api('POST', '/telegram/code', {})).status, 409)
   const r = await api('PUT', '/telegram', { key: ` ${BOT_KEY}\n` })
   assert.equal(r.status, 200, r.error)
-  assert.deepEqual(r.bot, { name: 'My Wren', username: 'my_wren_bot' })
+  assert.deepEqual(r.bot, { name: 'My Evoflock', username: 'my_evoflock_bot' })
   assert.doesNotMatch(JSON.stringify(r), /SENTINEL/)
   assert.deepEqual(files(house.keeperData).filter((f) => readFileSync(f).includes('SENTINEL')), [])
   assert.equal(statSync(join(house.keeperData, 'telegram', 'bot.json')).mode & 0o777, 0o600)
@@ -48,7 +48,7 @@ test('a bot is connected by its key, which is kept locked and never shown', asyn
 test('only who sends the code is listened to, and nobody else gets a word', async () => {
   const { code } = await api('POST', '/telegram/code', {})
   assert.match(code.code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/)
-  assert.equal(code.link, `https://t.me/my_wren_bot?start=${code.code.replace('-', '')}`)
+  assert.equal(code.link, `https://t.me/my_evoflock_bot?start=${code.code.replace('-', '')}`)
   tg.write('/start', { from: 9 }); tg.write('/start AAAABBBB', { from: 9 }); tg.write(`/start ${code.code}`, { from: 7, group: true })
   await looks()
   assert.equal((await api('GET', '/telegram')).person, null)
@@ -59,7 +59,7 @@ test('only who sends the code is listened to, and nobody else gets a word', asyn
   await looks()
   assert.equal((await api('GET', '/telegram')).person, null)
   tg.write(`/start ${code.code.replace('-', '')}`)
-  const hello = await tg.sees('Wren is connected to you')
+  const hello = await tg.sees('Evoflock is connected to you')
   assert.equal(hello.chat, 7)
   // Pip wrote before; that is counted and not told
   assert.match(hello.text, /One thing waits for you already/)
@@ -219,7 +219,7 @@ async function connected(h: ReturnType<typeof madeUp>, dir = mkdtempSync(join(tm
   const bot = open()
   await bot.connect(BOT_KEY); bot.newCode()
   t.write(bot.view().code!.code)
-  await t.sees('Wren is connected')
+  await t.sees('Evoflock is connected')
   h.state.waits = waits
   return { t, bot, open, end: async () => { await bot.close(); await t.close() } }
 }
@@ -231,7 +231,7 @@ test('a yes is offered only for what was shown whole', async () => {
     const whole = await t.sees('Dear bank')
     assert.match(whole.text, /To: POST https:\/\/mail\.example\/send\nx-to: bank/)
     assert.deepEqual(whole.buttons.map((b) => b.text), ['Yes', 'No'])
-    for (const words of ['Beginning', 'xxxx', '77 bytes that are not text']) { const m = await t.sees(words); assert.deepEqual(m.buttons.map((b) => b.text), ['No']); assert.match(m.text, /look at it in Wren/) }
+    for (const words of ['Beginning', 'xxxx', '77 bytes that are not text']) { const m = await t.sees(words); assert.deepEqual(m.buttons.map((b) => b.text), ['No']); assert.match(m.text, /look at it in Evoflock/) }
     t.press(whole, 'Yes')
     await until(() => whole.text.endsWith('✓ You said yes.'), 'the yes was not taken')
     assert.deepEqual(h.answered, [['c000000000001', { yes: true }]])

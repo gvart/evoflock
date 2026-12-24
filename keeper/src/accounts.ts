@@ -1,7 +1,7 @@
 import { Invalid } from './settings.ts'
 
-/** One of Wren's own accounts, as stored in /home/creature/accounts.json. Keyed by (service, username).
- *  by: 'maker' when added here, 'self' when Wren saved it itself; older entries have none. */
+/** One of a creature's own accounts, as stored in /home/creature/accounts.json. Keyed by (service, username).
+ *  by: 'maker' when added here, 'self' when the creature saved it itself; older entries have none. */
 export type Account = { service: string; username: string; secret: string; note?: string; by?: 'self' | 'maker' }
 export type AccountView = Omit<Account, 'secret'> & { /** from the list for all creatures, where it is changed */ central?: true }
 

@@ -31,7 +31,7 @@ Needs a membership in the [Apple Developer Program](https://developer.apple.com/
 
 | Secret | What it is |
 |---|---|
-| `APPLE_CERTIFICATE` | the "Developer ID Application" certificate with its private key, exported from Keychain Access as `.p12`, in base64: `base64 -i wren.p12 \| pbcopy` |
+| `APPLE_CERTIFICATE` | the "Developer ID Application" certificate with its private key, exported from Keychain Access as `.p12`, in base64: `base64 -i evoflock.p12 \| pbcopy` |
 | `APPLE_CERTIFICATE_PASSWORD` | the password you gave that export |
 | `APPLE_API_KEY` | the whole text of the `.p8` file of a team key from App Store Connect, Users and Access, Integrations, with the role Developer |
 | `APPLE_API_KEY_ID` | the ID of that key |

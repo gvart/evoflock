@@ -15,7 +15,10 @@ export type Step = 'look' | 'parts' | 'start' | 'folders' | 'runtime' | 'bodies'
 export type Kept = { key: string; port: number; /** other computers can reach it */ shared: boolean; /** where paired computers reach its boards */ boardPort: number }
 export type HereState = { step: Step | null; trouble: Trouble | null; line: string; running: boolean }
 
-export const NAME = 'wren', VOLUME = 'wren-house', LABEL = 'io.github.gvart.wren.house'
+export const NAME = 'evoflock', VOLUME = 'evoflock-house', LABEL = 'com.evoflock.house'
+/** The app was called Wren up to 0.2.0. A house from then gets the new names at its next update; only its volume, with all who
+ *  live there, keeps the old one, since Docker can't rename a volume. */
+export const OLD = { name: 'wren', volume: 'wren-house', label: 'io.github.gvart.wren.house' }
 /** Where `docker` is when the app was not started from a terminal, whose PATH it does not have. */
 export function places(platform: NodeJS.Platform, env: Record<string, string | undefined>): string[] {
   const home = env.HOME ?? '', files = env.ProgramFiles ?? 'C:\\Program Files'
@@ -61,12 +64,12 @@ export function unfit(info: { OSType?: string; MemTotal?: number; SecurityOption
   if ((info.MemTotal ?? Infinity) < 1.8e9) return { why: 'kind', words: 'Docker may use less than 2 GB of memory here. Give it 4 GB or more in its settings, under Resources.' }
   return null
 }
-export function runArgs(k: Kept, o: { image: string; hash: string; timeZone: string; passwordHash: string; keyHash: string }): string[] {
+export function runArgs(k: Kept, o: { image: string; volume: string; hash: string; timeZone: string; passwordHash: string; keyHash: string }): string[] {
   const at = k.shared ? '0.0.0.0' : '127.0.0.1'
   return [
     'run', '-d', '--name', NAME, '--privileged', '--restart', 'unless-stopped', '--stop-timeout', '60', '--tmpfs', '/run', '--hostname', NAME,
     '--label', `${LABEL}=${seal(k, o.hash)}`, '--log-opt', 'max-size=10m', '--log-opt', 'max-file=3',
-    '-v', `${VOLUME}:/house`, '-p', `${at}:${k.port}:8080`, ...(k.shared ? ['-p', `0.0.0.0:${k.boardPort}:${k.boardPort}`] : []), '-e', `BOARD_FED_PORT=${k.boardPort}`,
+    '-v', `${o.volume}:/house`, '-p', `${at}:${k.port}:8080`, ...(k.shared ? ['-p', `0.0.0.0:${k.boardPort}:${k.boardPort}`] : []), '-e', `BOARD_FED_PORT=${k.boardPort}`,
     '--add-host', 'host.docker.internal:host-gateway', '-e', 'AROUND_HOST=host.docker.internal',
     '-e', `TZ=${o.timeZone}`, '-e', `WEB_PASSWORD_HASH=${o.passwordHash}`, '-e', `WEB_APP_KEY_HASH=${o.keyHash}`, o.image,
   ]
@@ -153,8 +156,8 @@ export class Here {
   }
 
   /** The container, as it is: null when there is none. */
-  private async container(): Promise<{ running: boolean; seal: string } | null> {
-    const r = await this.docker(['container', 'inspect', '--format', `{{.State.Running}} {{index .Config.Labels "${LABEL}"}}`, NAME])
+  private async container(name = NAME, label = LABEL): Promise<{ running: boolean; seal: string } | null> {
+    const r = await this.docker(['container', 'inspect', '--format', `{{.State.Running}} {{index .Config.Labels "${label}"}}`, name])
     const m = /^(true|false) (\S*)$/m.exec(r.out)
     return r.code === 0 && m ? { running: m[1] === 'true', seal: m[2]! } : null
   }
@@ -200,11 +203,16 @@ export class Here {
           if (b.code !== 0) return fail({ why: 'failed', words: /no space left/i.test(b.err) ? 'The disk is full. The house needs about 5 GB.' : 'The parts could not be fetched or put together. Is this computer on the internet?' })
         }
         this.say({ step: 'start', line: '' })
-        if (is) {
-          if (is.running) await this.docker(['stop', NAME], { timeout: 2 * MINUTE })
-          await this.docker(['rm', '-f', NAME])
+        const v = await this.docker(['volume', 'inspect', '--format', 'ok', OLD.volume])
+        // in doubt nothing is started: an empty house would look as if everybody were gone
+        if (v.code !== 0 && !/no such volume/i.test(v.err)) { line(v.err); return fail({ why: 'failed', words: 'Docker does not say where the house is kept.' }) }
+        const volume = v.code === 0 ? OLD.volume : VOLUME
+        for (const [name, c] of [[NAME, is], [OLD.name, await this.container(OLD.name, OLD.label)]] as const) {
+          if (!c?.seal) continue
+          if (c.running) await this.docker(['stop', name], { timeout: 2 * MINUTE })
+          await this.docker(['rm', '-f', name])
         }
-        const r = await this.docker(runArgs(kept, { image, hash, timeZone: this.o.timeZone, passwordHash: hashKey(newKey()), keyHash: hashKey(kept.key) }), { timeout: 2 * MINUTE })
+        const r = await this.docker(runArgs(kept, { image, volume, hash, timeZone: this.o.timeZone, passwordHash: hashKey(newKey()), keyHash: hashKey(kept.key) }), { timeout: 2 * MINUTE })
         if (r.code !== 0) {
           await this.docker(['rm', '-f', NAME])
           line(r.err)
@@ -247,8 +255,8 @@ export class Here {
   }
   /** Images of earlier versions take room and are of no use. */
   private async tidy(image: string): Promise<void> {
-    const r = await this.docker(['image', 'ls', '--format', '{{.Repository}}:{{.Tag}}', `${NAME}-house`])
-    for (const old of r.out.split('\n').map((x) => x.trim()).filter((x) => x && x !== image && x.startsWith(`${NAME}-house:`))) await this.docker(['image', 'rm', old])
+    const r = await this.docker(['image', 'ls', '--format', '{{.Repository}}:{{.Tag}}', ...[NAME, OLD.name].flatMap((n) => ['--filter', `reference=${n}-house:*`])])
+    for (const old of r.out.split('\n').map((x) => x.trim()).filter((x) => x && x !== image && [NAME, OLD.name].some((n) => x.startsWith(`${n}-house:`)))) await this.docker(['image', 'rm', old])
   }
   /** Stops it until somebody starts it again: those who live there sleep meanwhile. */
   async stop(): Promise<void> {

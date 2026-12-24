@@ -31,9 +31,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Linux, os: ubuntu-latest, app: dist/linux-unpacked/wren-desktop }
-          - { name: Windows, os: windows-latest, app: dist/win-unpacked/Wren.exe }
-          - { name: Mac, os: macos-latest, app: dist/mac-arm64/Wren.app/Contents/MacOS/Wren }
+          - { name: Linux, os: ubuntu-latest, app: dist/linux-unpacked/evoflock-desktop }
+          - { name: Windows, os: windows-latest, app: dist/win-unpacked/Evoflock.exe }
+          - { name: Mac, os: macos-latest, app: dist/mac-arm64/Evoflock.app/Contents/MacOS/Evoflock }
     defaults:
       run:
         shell: bash
@@ -100,13 +100,13 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           mkdir "$RUNNER_TEMP/got"
-          for zip in dist/Wren-*.zip; do ditto -x -k "$zip" "$RUNNER_TEMP/got/$(basename "$zip" .zip)"; done
-          for dmg in dist/Wren-*.dmg; do
+          for zip in dist/Evoflock-*.zip; do ditto -x -k "$zip" "$RUNNER_TEMP/got/$(basename "$zip" .zip)"; done
+          for dmg in dist/Evoflock-*.dmg; do
             hdiutil attach -quiet -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "$dmg"
-            ditto "$RUNNER_TEMP/dmg/Wren.app" "$RUNNER_TEMP/got/$(basename "$dmg")/Wren.app"
+            ditto "$RUNNER_TEMP/dmg/Evoflock.app" "$RUNNER_TEMP/got/$(basename "$dmg")/Evoflock.app"
             hdiutil detach -quiet "$RUNNER_TEMP/dmg"
           done
-          for app in "$RUNNER_TEMP"/got/*/Wren.app; do
+          for app in "$RUNNER_TEMP"/got/*/Evoflock.app; do
             echo "$app"
             codesign --verify --deep --strict --verbose=2 "$app"
             codesign --display --verbose=2 "$app" 2>&1 | grep -E 'Signature|Identifier|flags'
@@ -118,13 +118,13 @@ jobs:
         run: |
           [ -e "signed-$RUNNER_OS" ] || { echo "not signed on $RUNNER_OS"; exit 0; }
           if [ "$RUNNER_OS" = macOS ]; then
-            for app in dist/mac*/Wren.app; do
+            for app in dist/mac*/Evoflock.app; do
               codesign --verify --deep --strict "$app"
               xcrun stapler validate "$app"
               spctl --assess --type execute --verbose "$app"
             done
           else
-            pwsh -NoProfile -Command 'foreach ($f in Get-ChildItem dist/Wren-*.exe) { $s = Get-AuthenticodeSignature $f; "$($f.Name): $($s.Status), $($s.SignerCertificate.Subject)"; if ($s.Status -ne "Valid") { exit 1 } }'
+            pwsh -NoProfile -Command 'foreach ($f in Get-ChildItem dist/Evoflock-*.exe) { $s = Get-AuthenticodeSignature $f; "$($f.Name): $($s.Status), $($s.SignerCertificate.Subject)"; if ($s.Status -ne "Valid") { exit 1 } }'
           fi
       - name: Start what was packed
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npm run test:packed
@@ -137,16 +137,20 @@ jobs:
         if: ${{ !inputs.tag && runner.os != 'macOS' }}
         run: |
           npm run pack -- ${{ runner.os == 'Windows' && '--win' || '--linux AppImage' }} --x64 -c.extraMetadata.version=99.0.0 -c.directories.output=dist-new
-          APP=$(find dist -maxdepth 1 \( -name 'Wren-*win*.exe' -o -name 'Wren-*x86_64.AppImage' \) | sort | tail -1)
+          APP=$(find dist -maxdepth 1 \( -name 'Evoflock-*win*.exe' -o -name 'Evoflock-*x86_64.AppImage' \) | sort | tail -1)
           APP="$APP" NEW=dist-new ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npm run test:update
+          # the last one that was called Wren
+          OLD=${{ runner.os == 'Windows' && 'Wren-0.2.0-win-x64.exe' || 'Wren-0.2.0-linux-x86_64.AppImage' }}
+          curl -fsSL --retry 3 -o "$OLD" "https://github.com/${{ github.repository }}/releases/download/v0.2.0/$OLD"
+          APP="$OLD" NEW=dist-new ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npm run test:update
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: wren-${{ matrix.name }}
+          name: evoflock-${{ matrix.name }}
           retention-days: 14
           if-no-files-found: error
           path: |
-            desktop/dist/Wren-*
+            desktop/dist/Evoflock-*
             desktop/dist/latest*.yml
             desktop/signed-*
             desktop/shots

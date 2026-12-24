@@ -518,7 +518,7 @@ test('the page: a test, a breeding and its winner as a file, and nothing of it b
     assert.equal((await call('GET', `/api/trials/${run.id}`)).v.run.won, r.won)
     assert.equal((await call('GET', `/api/trials/${run.id}/${r.won}`)).v.run.kids[r.won].cells[0].said[0], 'Blue.')
     const file = await call('GET', `/api/trials/${run.id}/${r.won}/file?name=Ada`)
-    assert.deepEqual([file.v.format, file.v.name], ['wren-genome', 'Ada']); assert.match(file.head.get('content-disposition')!, /Ada\.genome/)
+    assert.deepEqual([file.v.format, file.v.name], ['evoflock-genome', 'Ada']); assert.match(file.head.get('content-disposition')!, /Ada\.genome/)
     assert.equal((await call('POST', `/api/trials/${run.id}/keep`, {})).status, 409)
     assert.equal((await call('POST', `/api/trials/${run.id}/dance`, {})).status, 404)
     assert.equal((await call('GET', '/api/trials')).v.runs.length, 1)

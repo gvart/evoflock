@@ -202,7 +202,7 @@ export const CALENDAR: Tool[] = [
       const e: Comp = { name: 'VEVENT', props: [], comps: [] }
       for (const [k, v, p] of [['UID', uid, ''], ['DTSTAMP', packedTime(at.now), ''], ...t.lines, ['SUMMARY', escaped(String(a.title)), ''], ...(a.place ? [['LOCATION', escaped(String(a.place)), '']] : []), ...(a.text ? [['DESCRIPTION', escaped(String(a.text)), '']] : [])] as [string, string, string][]) setProp(e, k, v, p)
       const cover: Comp = { name: 'VCALENDAR', props: [], comps: [e] }
-      setProp(cover, 'VERSION', '2.0'); setProp(cover, 'PRODID', '-//Wren//Calendar//EN')
+      setProp(cover, 'VERSION', '2.0'); setProp(cover, 'PRODID', '-//Evoflock//Calendar//EN')
       await save(at, url, { name: '', props: [], comps: [cover] }, { 'if-none-match': '*' })
       return answerOf({ added: url.pathname, calendar: cal!.name, when: inWords(t, at.zone) })
     } },

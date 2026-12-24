@@ -12,8 +12,12 @@ import { T } from './fixtures/life.ts'
 
 const wire = (g: unknown) => JSON.parse(JSON.stringify(g)) as Genome
 const item = (text: string) => ({ text, strength: 0.5, valence: 0 })
-const plain = (o: Partial<Genome> = {}): Genome => ({ format: 'wren-genome', v: 1, name: 'Fern', made: T, day: 3, generation: 1, genes: { beliefs: [item('The tide is late.')], skills: [item('Draws maps.')] }, ...o })
+const plain = (o: Partial<Genome> = {}): Genome => ({ format: 'evoflock-genome', v: 1, name: 'Fern', made: T, day: 3, generation: 1, genes: { beliefs: [item('The tide is late.')], skills: [item('Draws maps.')] }, ...o })
 const place = () => mindWorld().roots.keeperData
+
+test('a file from when the app was called Wren can still be read, and is written with the new name', () => {
+  assert.deepEqual(parseGenome({ ...plain(), format: 'wren-genome' }), plain())
+})
 
 test('a file says whom it is by, under which licence, which one it is and what it worked with; a wrong word refuses it', () => {
   const g = plain({ by: 'Ada', licence: 'cc-by-4.0', edition: 3, needs: { model: { provider: 'openrouter', id: 'some/model' }, connections: ['github', 'mail'] } })

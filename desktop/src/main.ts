@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { forBrowser, onThisComputer, originFrom, sameOrigin } from './address.ts'
-import { canStartWithComputer, startedByComputer, startWithComputer } from './autostart.ts'
+import { canStartWithComputer, startedByComputer, startStill, startWithComputer } from './autostart.ts'
 import { Homes, type Join } from './homes.ts'
 import { House } from './house.ts'
 import { Observatory } from './observatory.ts'
@@ -64,7 +64,7 @@ function changed(): void {
   const s = state()
   for (const w of [main, panel, edge, prefs, joining]) if (w && !w.isDestroyed() && isOwn(w)) w.webContents.send('state', s)
   const c = choices(), key = JSON.stringify(c)
-  if (key !== lastChoices) { lastChoices = key; if (main && !isOwn(main)) main.webContents.send('wren-app', c) }
+  if (key !== lastChoices) { lastChoices = key; if (main && !isOwn(main)) main.webContents.send('evoflock-app', c) }
   drawTray(s)
   placeEdge()
   // the observatory is back: from the page that said it was gone to the real one
@@ -90,7 +90,7 @@ function makeMain(): BrowserWindow {
   // a place on a screen that is no longer there is not used
   const onScreen = bounds && screen.getAllDisplays().some((d) => bounds.x < d.workArea.x + d.workArea.width - 80 && bounds.x + bounds.width > d.workArea.x + 80 && bounds.y >= d.workArea.y - 10 && bounds.y < d.workArea.y + d.workArea.height - 80)
   const w = new BrowserWindow({
-    ...(onScreen ? bounds : { width: 1440, height: 900 }), minWidth: 390, minHeight: 560, show: false, title: 'Wren', autoHideMenuBar: true,
+    ...(onScreen ? bounds : { width: 1440, height: 900 }), minWidth: 390, minHeight: 560, show: false, title: 'Evoflock', autoHideMenuBar: true,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0C0F14' : '#F7F6F2', icon: ICON,
     webPreferences: { ...own, session: net },
   })
@@ -177,7 +177,7 @@ function togglePanel(): void {
   // the press on the picture took the focus from the panel, which closed it: that press means "close"
   if (Date.now() - panelHiddenAt < 250) return
   if (!panel) {
-    panel = ownPage(new BrowserWindow({ width: 372, height: 420, show: false, frame: false, resizable: false, movable: false, skipTaskbar: true, transparent: true, alwaysOnTop: true, title: 'Wren', webPreferences: own }), 'panel.html')
+    panel = ownPage(new BrowserWindow({ width: 372, height: 420, show: false, frame: false, resizable: false, movable: false, skipTaskbar: true, transparent: true, alwaysOnTop: true, title: 'Evoflock', webPreferences: own }), 'panel.html')
     panel.on('blur', () => panel?.hide())
     panel.on('hide', () => { panelHiddenAt = Date.now() })
   }
@@ -257,7 +257,7 @@ function drawTray(s: State): void {
   lastTray = key
   tray.setImage(nativeImage.createFromPath(join(ROOT, 'assets', picture)))
   const waits = s.waiting.length
-  tray.setToolTip(`Wren: ${s.heading}${waits ? `, ${waits} ${waits === 1 ? 'thing waits' : 'things wait'} for you` : ''}`)
+  tray.setToolTip(`Evoflock: ${s.heading}${waits ? `, ${waits} ${waits === 1 ? 'thing waits' : 'things wait'} for you` : ''}`)
   // on Linux the system shows the menu itself, and a press on the picture is not told
   if (process.platform === 'linux') tray.setContextMenu(trayMenu(s))
 }
@@ -339,8 +339,8 @@ async function lookByItself(): Promise<void> {
   const { version, state } = update as Update, { toldVersion } = settings.now
   if ((state !== 'newer' && state !== 'fetching') || (toldVersion !== null && compare(version!, toldVersion) <= 0)) return
   settings.set({ toldVersion: version })
-  if (state === 'fetching') tell(`Wren ${version} is there`, 'The app gets it by itself. Press to see it.', showPrefs)
-  else tell(`Wren ${version} is there`, 'Press to see it and to download it.', getUpdate)
+  if (state === 'fetching') tell(`Evoflock ${version} is there`, 'The app gets it by itself. Press to see it.', showPrefs)
+  else tell(`Evoflock ${version} is there`, 'Press to see it and to download it.', getUpdate)
 }
 
 // ---------------------------------------------------------------- what the app's own pages may ask for
@@ -433,13 +433,13 @@ const plainly = (calls: Record<string, (arg: unknown) => unknown>, allowed: (e: 
   try { return { ok: true, value: await answer(calls, allowed(e), name, arg) } } catch (err) { return { ok: false, error: err instanceof Error ? err.message : String(err) } }
 }
 ipcMain.handle('desk', plainly(CALLS, fromOwnPage))
-ipcMain.handle('wren-app', plainly(PAGE_CALLS, fromPage))
+ipcMain.handle('evoflock-app', plainly(PAGE_CALLS, fromPage))
 
 const fetcher = (url: string, init?: RequestInit) => net.fetch(url, init)
 
 function appMenu(): Menu {
   return Menu.buildFromTemplate([
-    ...(MAC ? [{ label: 'Wren', submenu: [{ role: 'about' as const }, { type: 'separator' as const }, { label: 'App settings', accelerator: 'Command+,', click: showPrefs }, { type: 'separator' as const }, { role: 'hide' as const }, { role: 'hideOthers' as const }, { role: 'unhide' as const }, { type: 'separator' as const }, { role: 'quit' as const }] }] : []),
+    ...(MAC ? [{ label: 'Evoflock', submenu: [{ role: 'about' as const }, { type: 'separator' as const }, { label: 'App settings', accelerator: 'Command+,', click: showPrefs }, { type: 'separator' as const }, { role: 'hide' as const }, { role: 'hideOthers' as const }, { role: 'unhide' as const }, { type: 'separator' as const }, { role: 'quit' as const }] }] : []),
     {
       label: 'File', submenu: [
         { label: 'Open Observatory', accelerator: 'CommandOrControl+O', click: () => showMain() },
@@ -463,6 +463,7 @@ function appMenu(): Menu {
 async function start(): Promise<void> {
   settings = new Settings(join(app.getPath('userData'), 'app.json'))
   nativeTheme.themeSource = settings.now.theme
+  try { startStill(settings.now.startWithComputer) } catch (err) { console.error('start with the computer:', (err as Error).message) }
   net = session.fromPartition('persist:observatory')
   // the page needs none of what a site can ask for, except to put a text on the clipboard
   net.setPermissionRequestHandler((_w, what, done) => done(what === 'clipboard-sanitized-write'))
@@ -508,5 +509,5 @@ else {
     void Promise.race([house.pauseAll(true).catch((err: Error) => console.error('pause:', err.message)), new Promise((r) => setTimeout(r, 5000))]).then(() => app.quit())
   })
   app.on('will-quit', () => { homes?.here.cancel(); globalShortcut.unregisterAll(); house?.stop() })
-  app.whenReady().then(start).catch((err: Error) => { dialog.showErrorBox('Wren can’t start', err.message); app.exit(1) })
+  app.whenReady().then(start).catch((err: Error) => { dialog.showErrorBox('Evoflock can’t start', err.message); app.exit(1) })
 }

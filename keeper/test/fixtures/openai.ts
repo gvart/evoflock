@@ -55,7 +55,7 @@ export async function openAI(script: Script = useWord) {
     reach: (url: string) => { if (url !== BASE.openai) throw new Error('no real provider is called'); return `${at}/api` },
     /** What its page does with that address when the person says yes: where the browser is sent. */
     yes(url: string): string {
-      const q = new URL(url).searchParams, code = `code-SENTINEL-${codes.size}-${asked.length}`, client = q.get('client_id') === 'dynamic_agent_client' ? 'app_made_for_wren' : q.get('client_id')!
+      const q = new URL(url).searchParams, code = `code-SENTINEL-${codes.size}-${asked.length}`, client = q.get('client_id') === 'dynamic_agent_client' ? 'app_made_for_evoflock' : q.get('client_id')!
       codes.set(code, { challenge: q.get('code_challenge')!, redirect: q.get('redirect_uri')!, nonce: q.get('nonce')!, client })
       return `${q.get('redirect_uri')}?${new URLSearchParams({ code, state: q.get('state')!, client_id: client })}`
     },

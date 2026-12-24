@@ -18,7 +18,7 @@ test('an address is read as people write it', () => {
   for (const [a, u] of [['', 'pi'], ['pi.local', ''], ['a b', 'pi'], ['pi.local', '-oProxyCommand=x'], ['pi.local:99999', 'pi']] as const) assert.throws(() => thereFrom(a, u), `${a} ${u}`)
 })
 
-test('a computer on which Wren can’t live is told apart before anything is copied', () => {
+test('a computer on which Evoflock can’t live is told apart before anything is copied', () => {
   assert.equal(unfitThere(PI), null)
   for (const [from, to, says] of [['Linux', 'Darwin', /macOS/], ['aarch64', 'armv7l', /32-bit/], ['apt=yes', 'x=y', /Debian/], ['sudo=yes', 'x=y', /sudo/], ['memory=8000000', 'memory=500000', /memory/], ['disk=50000000', 'disk=100', /disk/]] as const) assert.match(unfitThere(PI.replace(from, to))!, says)
 })
@@ -42,7 +42,7 @@ async function pi(password: string, o: { look?: string; refuses?: string; hangs?
       const ch = accept(), end = (code: number, out = '') => { ch.write(out); ch.exit(code); ch.end() }
       got.commands.push(command)
       if (command.includes('uname')) return end(0, o.look ?? PI)
-      if (command.startsWith('d=$(mktemp')) return end(0, '/tmp/wren-abcdefgh\n')
+      if (command.startsWith('d=$(mktemp')) return end(0, '/tmp/evoflock-abcdefgh\n')
       if (command.startsWith('rm -rf')) return end(0)
       if (command.startsWith('tar')) { ch.on('data', (b: Buffer) => { got.tar += b.length }); ch.on('end', () => end(0)); return }
       let sent = '', asked = false
@@ -68,7 +68,7 @@ function homes(o: { trusts?: boolean; file?: string } = {}) {
   let asked = 0, codes = 0
   delete process.env.SSH_AUTH_SOCK
   const h: Homes = new Homes({
-    file, home: dir, source, timeZone: 'UTC', origin: () => 'http://wren.local:8080', answers: async () => true, code: async () => { codes++; return 'ABCD-EFGH-JK' },
+    file, home: dir, source, timeZone: 'UTC', origin: () => 'http://evoflock.local:8080', answers: async () => true, code: async () => { codes++; return 'ABCD-EFGH-JK' },
     changed: () => { if (h.other.ask) { asked++; const y = o.trusts !== false; setTimeout(() => h.trust(y), 0) } },
   })
   return { h, file, asked: () => asked, codes: () => codes }
@@ -85,7 +85,7 @@ test('a house is put on another computer: the person says yes to its key once, a
   assert.match(hash!, /^scrypt\$/); assert.match(keyHash!, /^scrypt\$/)
   assert.ok(w.h.keyOf(origin), 'the key')
   assert.ok(!p.got.commands.join('\n').includes('pa ss$1') && !p.got.commands.join('\n').includes(w.h.keyOf(origin)!), 'nothing secret on a command line')
-  assert.match(p.got.commands.at(-1)!, /^rm -rf \/tmp\/wren-/)
+  assert.match(p.got.commands.at(-1)!, /^rm -rf \/tmp\/evoflock-/)
   assert.ok(!JSON.stringify(new HouseFile(w.file).now).includes('pa ss'), 'the password is not kept')
   await w.h.build({ address: p.address, user: 'pi', password: 'pa ss$1' })
   assert.equal(w.asked(), 1, 'known by now')
@@ -96,7 +96,7 @@ test('a computer joins the open house: its code is made only when it is asked fo
   await w.h.join({ address: p.address, user: 'pi', password: 'pw' })
   assert.equal(w.codes(), 1)
   assert.equal(p.got.secrets, 'pw\nABCD-EFGH-JK\n')
-  assert.ok(p.got.commands.some((c) => c.endsWith("host-agent 'http://wren.local:8080'")))
+  assert.ok(p.got.commands.some((c) => c.endsWith("host-agent 'http://evoflock.local:8080'")))
   assert.deepEqual([w.h.other.step, w.h.other.working], ['done', false])
 })
 
@@ -116,8 +116,8 @@ test('what goes wrong there is said in plain words', async () => {
   await assert.rejects(w.h.build({ address: '127.0.0.1:1', user: 'pi', password: 'pw' }), /SSH/)
   const mac = await pi('pw', { look: 'system=Darwin\nkind=arm64\n' })
   await assert.rejects(w.h.build({ address: mac.address, user: 'pi', password: 'pw' }), /macOS/)
-  const old = await pi('pw', { refuses: 'Wren already runs there.' })
-  await assert.rejects(w.h.build({ address: old.address, user: 'pi', password: 'pw' }), /^Error: Wren already runs there\.$/)
-  assert.equal(w.h.other.error, 'Wren already runs there.')
+  const old = await pi('pw', { refuses: 'Evoflock already runs there.' })
+  await assert.rejects(w.h.build({ address: old.address, user: 'pi', password: 'pw' }), /^Error: Evoflock already runs there\.$/)
+  assert.equal(w.h.other.error, 'Evoflock already runs there.')
   assert.equal(w.h.keyOf('http://127.0.0.1:8080'), null)
 })

@@ -537,7 +537,7 @@ type Input = {
   baselineAt?: number | null
   /** When an accounts-add or accounts-remove command succeeded: the helper then wrote /home/creature/accounts.json. */
   accountWrites?: number[]
-  /** When Wren announced an account-saved or account-removed: it then wrote accounts.json itself. */
+  /** When the creature announced an account-saved or account-removed: it then wrote accounts.json itself. */
   selfAccountWrites?: number[]
 }
 type Proc = { key: string; pid: number; ppid: number; uid: number; user: string; startedAt: number; comm: string; argv: string[]; unit: string | null }
@@ -718,7 +718,7 @@ export function findLeads(i: Input): Lead[] {
       if (w && w.end !== null && m.proc.end > w.stop) why.push(`Still running after the wake it started in ended (wake #${w.wakeId}).`)
       if (m.proc.out >= ASLEEP_LONG) why.push(`Ran ${dur(m.proc.out)} while it was asleep.`)
     }
-    if (level === 'expected') why.push(routine ?? (byOwnAccounts ? 'Written by your Accounts command.' : bySelfAccounts ? 'Written by Wren when it saved an account with save_account.' : isOwner ? 'Changed during an owner update.' : 'Running since before sensing began.'))
+    if (level === 'expected') why.push(routine ?? (byOwnAccounts ? 'Written by your Accounts command.' : bySelfAccounts ? 'Written by the creature when it saved an account with save_account.' : isOwner ? 'Changed during an owner update.' : 'Running since before sensing began.'))
     if ((level === 'untold' || level === 'unmentioned') && wakeEndedAfter(from) === undefined) why.push('Not reported yet: it has not woken since.')
     return {
       seq: m.seq, at: m.t, kind: m.kind, subject: m.subject, level, asleep, longRunning, persistent: m.persistent ?? false, running: m.proc?.running ?? false,

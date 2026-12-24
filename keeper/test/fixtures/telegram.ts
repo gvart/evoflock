@@ -24,7 +24,7 @@ export async function telegram() {
     for (const b of keys()) if (Buffer.byteLength(b.callback_data) > 64 || !b.text) return answer(400, { ok: false, error_code: 400, description: 'BUTTON_DATA_INVALID' })
     if (typeof body.text === 'string' && (!body.text || body.text.length > 4096)) return answer(400, { ok: false, error_code: 400, description: 'message is too long' })
     switch (method) {
-      case 'getMe': return ok({ id: 123456789, is_bot: true, first_name: 'My Wren', username: 'my_wren_bot' })
+      case 'getMe': return ok({ id: 123456789, is_bot: true, first_name: 'My Evoflock', username: 'my_evoflock_bot' })
       case 'getUpdates': {
         while (updates.length && (updates[0]!.update_id as number) < body.offset) updates.shift()
         if (!updates.length) await new Promise<void>((done) => { const t = setTimeout(done, Math.min(500, body.timeout * 1000)); waiting = () => { clearTimeout(t); done() }; res.on('close', waiting) })
