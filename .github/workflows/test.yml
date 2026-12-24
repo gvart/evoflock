@@ -71,3 +71,43 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm test
         working-directory: mirror
+
+  # The pages in a real browser, against a house with made-up creatures. Cut into parts that run side by side.
+  pages:
+    name: Pages in the browser, part ${{ matrix.part }} of 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            engine/package-lock.json
+            keeper/package-lock.json
+      - name: Install
+        run: |
+          npm ci --prefix engine
+          npm ci --prefix keeper
+          sudo groupadd --system --force keeper-relay # the keys of models and connections belong to it
+      - name: Get the browser
+        run: npx playwright install --with-deps chromium
+        working-directory: keeper
+      - name: Tests of the pages
+        run: npx playwright test --forbid-only --reporter=list,github --shard=${{ matrix.part }}/3
+        working-directory: keeper
+      - name: Keep what a failed test saw
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: pages-part-${{ matrix.part }}
+          path: keeper/test-results
+          retention-days: 7
+          if-no-files-found: ignore
