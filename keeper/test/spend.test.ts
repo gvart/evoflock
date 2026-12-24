@@ -650,6 +650,33 @@ test('what is set aside is on the disk before the answer: the connection of the 
   assert.deepEqual({ ...db.prepare('PRAGMA journal_mode').get() }, { journal_mode: 'delete' })
 })
 
+test("the lab has one limit over all models, that holds nobody else; it begins anew at midnight", (t) => {
+  const w = count(t), lab = { lab: 50 }
+  paid(w.s, 30, { ...lab, creature: 0 })
+  const open = take(w.s, 15, { ...lab, creature: 0, model: 'b' })
+  const no = w.s.reserve(ask(10, { ...lab, creature: 0, model: 'c' }))
+  assert.deepEqual([no.ok, !no.ok && no.why, !no.ok && no.whose], [false, 'busy', 'lab'])
+  assert.deepEqual([w.s.room(ask(1, { ...lab, model: 'c' })).day, w.s.room(ask(1, { ...lab, model: 'c' })).open], [5, 15])
+  w.s.settle(open, 15)
+  const day = w.s.reserve(ask(10, { ...lab, creature: 0, model: 'c' }))
+  assert.deepEqual([!day.ok && day.why, !day.ok && day.whose, !day.ok && day.more], ['day', 'lab', at('2026-12-24T00:00:00+01:00')])
+  paid(w.s, 60) // a creature's own
+  assert.deepEqual(w.s.lab(), { day: 45, open: 0, broken: 0, ends: at('2026-12-24T00:00:00+01:00'), all: 105 })
+  w.now += DAY
+  assert.equal(w.s.lab().day, 0)
+  take(w.s, 50, { ...lab, model: 'c' })
+})
+
+test('a count from before the lab had a limit is read on', (t) => {
+  const file = newFile(), db = new DatabaseSync(file)
+  db.exec('CREATE TABLE calls (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, model TEXT NOT NULL, creature INTEGER NOT NULL, reserved INTEGER NOT NULL, cost INTEGER, broken INTEGER NOT NULL DEFAULT 0)')
+  db.prepare("INSERT INTO calls (at, model, creature, reserved, cost) VALUES (?, 'a', 2, 9, 7)").run(NOON)
+  db.close()
+  const s = openSpend(file, { zone: () => BERLIN, now: () => NOON })
+  t.after(() => s.close())
+  assert.deepEqual([s.totals('a').day, s.lab().day, s.lab().all], [7, 0, 7])
+})
+
 test('dayStart agrees with localDay of the engine on every hour of 2026 in four zones', () => {
   // the last two change their clocks at midnight, and by half an hour
   for (const zone of [BERLIN, LA, 'Africa/Cairo', 'Australia/Lord_Howe']) {

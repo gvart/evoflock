@@ -284,7 +284,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
       try { ask = readDesk(o.dir).ask } catch { /* nobody has the word */ }
       if (!token || !ask || !sameWord(token, ask)) throw new Refused(401, SAYS.token)
     }
-    if (req.method === 'GET' && address === '/spend') { fromHelper(); return tell(res, till.spent) }
+    if (req.method === 'GET' && (address === '/spend' || address === '/spend/lab')) { fromHelper(); return tell(res, address === '/spend' ? till.spent : till.spentByLab) }
     if (connections && /^\/asks(\/|$)/.test(address)) { fromHelper(); return connections.person(req, res, address) }
     if (connections && /^\/connections(\/|$)/.test(address)) return connections.creature(req, res, address, token)
     const who = token ? byToken(o.dir, token) : null
@@ -296,7 +296,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
       return tell(res, () => till.left(who.creature, who.model, since === null ? null : Number(since)))
     }
     let kind: Kind | null = null
-    const name = who.creature ? `creature ${who.creature}` : 'test'
+    const name = who.creature ? `creature ${who.creature}` : who.lab ? 'lab' : 'test'
     // a client may close as soon as it has the last piece, before our side is done: whether it had all is known when the call is settled
     let unsettled = false, settled = false, whole = true
     let later: (() => void) | null = null
@@ -344,7 +344,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
       const of = (asked: unknown) => {
         model = found.model ?? asked
         const now = byToken(o.dir, token!)
-        if (now?.creature !== who.creature) throw new Refused(401, SAYS.token)
+        if (now?.creature !== who.creature || now.lab !== who.lab) throw new Refused(401, SAYS.token)
         const x = [now.model, ...now.before].find((x) => model === x.modelId || model === x.deepId)
         if (!x || x.provider === 'claude' || !x.baseUrl || formatOf(x) !== found.format || typeof model !== 'string') throw new Refused(403, SAYS.other)
         if (moneyTrouble(x)) throw new Refused(403, PAID.price)
@@ -368,7 +368,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
           continue
         }
         let got: ReturnType<typeof till.take>
-        try { got = till.take(who.creature, m, model as string, price!, checked) } catch (err) {
+        try { got = till.take(who.creature, m, model as string, price!, checked, who.lab) } catch (err) {
           if (err instanceof Refused) throw err
           till.few('a paid call', `a paid call was refused, as it could not be counted: ${(err as Error).message}`, console.error)
           throw new Refused(503, PAID.away)
@@ -409,7 +409,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
           note: (k) => { kind = k },
           missed: () => { whole = false },
           tooLong: () => {
-            console.log(`${who.creature ? `creature ${who.creature}` : 'test'}: its answer was longer than ${who.creature ? MAX_ANSWER : MAX_TEST_ANSWER} MB and was ended`)
+            console.log(`${name}: its answer was longer than ${who.creature ? MAX_ANSWER : MAX_TEST_ANSWER} MB and was ended`)
             if (who.creature) return
             // each test has a token of its own; the old ones are of no use
             if (long.size >= 100) long.clear()

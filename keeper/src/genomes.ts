@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { cardOf, parseGenome, without, type Card, type Genome } from './genes.ts'
+import { cardOf, parseGenome, without, type Card, type Gene, type Genome } from './genes.ts'
 import { Refused } from './minds.ts'
 import { Invalid } from './settings.ts'
 
@@ -46,9 +46,11 @@ export function removeGenome(keeperData: string, id: unknown): void {
 
 // ---- who was born with what
 /** Where the genes of a creature came from. A genome that was brought has no creature. */
-export type Parent = { creature: number | null; lifeId: number | null; name: string | null; /** the version it was read from; null: as it was then */ version: string | null }
+export type Parent = { creature: number | null; lifeId: number | null; name: string | null; /** the version it was read from; null: as it was then */ version: string | null; /** what of it went along, where more than one gave */ gave?: Gene[] }
 /** Beside its life, on the keeper's side, as the creature is not told: by these marks a memory it was born with is found. */
-export type BornWith = { lifeId: number; made: number; parents: Parent[]; marks: [id: number, mark: string][] }
+type Given = { made: number; parents: Parent[]; marks: [id: number, mark: string][] }
+/** later: what was mixed into it while it lived. */
+export type BornWith = { lifeId: number; later?: Given[] } & Given
 const bornFile = (keeperData: string) => join(keeperData, 'born-with.json')
 export const writeBorn = (keeperData: string, b: BornWith): void => write(bornFile(keeperData), b)
 export const dropBorn = (keeperData: string): void => rmSync(bornFile(keeperData), { force: true })
@@ -72,10 +74,10 @@ export function forgetInGenomes(keeperData: string, marks: ReadonlySet<string>):
     if (g) write(fileOf(keeperData, id), { ...k, genome: g })
   }
 }
-/** The memories of one that it was born with and that came from there: from this creature, or from a file, which does not say
+/** The memories of one that it was born with, or got in a mix (`later`), and that came from there: from this creature, or from a file, which does not say
  *  whose it was. */
-export function bornFrom(b: BornWith, o: OwedKin): { id: number; made: number }[] {
-  if (!b.parents.some((p) => p.creature === null || (p.creature === o.creature && p.lifeId === o.lifeId))) return []
+export function bornFrom(b: BornWith, o: OwedKin): { id: number; made: number; later: boolean }[] {
   const marks = new Set(o.marks)
-  return b.marks.filter(([, m]) => marks.has(m)).map(([id]) => ({ id, made: b.made }))
+  return [b, ...(b.later ?? [])].flatMap((g) => (g.parents.some((p) => p.creature === null || (p.creature === o.creature && p.lifeId === o.lifeId))
+    ? [...new Set(g.marks.filter(([, m]) => marks.has(m)).map(([id]) => id))].map((id) => ({ id, made: g.made, later: g !== b })) : []))
 }

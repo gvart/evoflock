@@ -9,8 +9,9 @@ import { Invalid } from './settings.ts'
  *  from before there were versions: a night, or what was kept when a backup was put back. */
 
 /** night: made by itself every 24 hours. hand: "Save this moment". backup: before an update of its engine, or by a page
- *  that knows no versions. before: what it was when it went back to an earlier one. grew: its body changed. */
-export type Why = 'night' | 'hand' | 'backup' | 'before' | 'grew'
+ *  that knows no versions. before: what it was when it went back to an earlier one, or when another was
+ *  mixed into it. grew: its body changed. mixed: genes of another were mixed into it. */
+export type Why = 'night' | 'hand' | 'backup' | 'before' | 'grew' | 'mixed'
 type Entry = { at: number; why: Why; /** the one it grew from */ parent: string | null; name?: string; note?: string; star?: true; /** when it was deleted: for a day that can be undone */ gone?: number; /** its body, and how far the next change was */ grown?: State }
 export type Memory = { id: number; /** its created_at. An id alone is not enough: after going back, the same number is given again */ made: number }
 /** A memory that is being deleted for good, and what still has it: names of versions, BRAIN and OLD. */
@@ -87,7 +88,7 @@ const newestFirst = (ix: Index, why: Why) => Object.entries(ix.versions).filter(
 /** Takes away the files of those whose time is over, and returns the list without them. The one it lives on from stays. */
 export function prune(dir: string, ix: Index, now: number): Index {
   const over = new Set<string>()
-  for (const [f, e] of Object.entries(ix.versions)) if (e.gone !== undefined ? now - e.gone >= UNDO_MS : !e.star && (e.why === 'hand' || e.why === 'before') && now - e.at >= BY_YOU_MS) over.add(f)
+  for (const [f, e] of Object.entries(ix.versions)) if (e.gone !== undefined ? now - e.gone >= UNDO_MS : !e.star && (e.why === 'hand' || e.why === 'before' || e.why === 'mixed') && now - e.at >= BY_YOU_MS) over.add(f)
   for (const [why, most] of [['night', NIGHTS], ['backup', NIGHTS], ['before', BEFORE], ['grew', GREW]] as const) for (const [f] of newestFirst(ix, why).slice(most)) over.add(f)
   if (ix.head !== null && ix.versions[ix.head]?.gone === undefined) over.delete(ix.head)
   if (ix.locked) over.delete(ix.locked.id)

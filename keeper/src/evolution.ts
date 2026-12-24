@@ -26,7 +26,7 @@ const MOST = 10
 
 type Night = { at: number; night: number } & Day
 /** back: it went back to an older version, and to the body it had then. */
-type Grown = { at: number; night: number; what: Change['what'] | 'back'; to?: Change['to']; why?: Change['why']; body: Body }
+type Grown = { at: number; night: number; what: Change['what'] | 'back' | 'mixed'; to?: Change['to']; why?: Change['why']; body: Body }
 type Look = Pick<State, 'body' | 'stage' | 'ready'>
 /** The newest change. taken null: it waits for your word. */
 type Last = Change & { at: number; night: number; was: Look; then: Look; taken: boolean | null }
@@ -144,9 +144,21 @@ export function bodyBack(dir: string, st: State | undefined, at: number, undone:
   } catch (err) { console.error('its body did not go back with it:', (err as Error).message) }
 }
 
+/** Its look came out of a mix. It grows on from there. */
+export function bodyMixed(dir: string, body: Body, at: number, life: number | null): void {
+  const g = readGrowth(dir)
+  if (!g) return bornLike(dir, body, at, life)
+  g.st = { ...g.st, body, stage: stageOf(body), last: g.st.night, held: 0, against: 0 }
+  delete g.last
+  delete g.still
+  changed(g, { at, night: g.st.night, what: 'mixed', body })
+  put(dir, FILE, g)
+}
+
+const stageOf = (b: Body) => Object.values(b).filter((x) => x !== null).length
 /** One that is born from another's genes has its look from the first day, and grows on from there. */
 export function bornLike(dir: string, body: Body, bornAt: number, life: number | null): void {
-  const st: State = { ...start(), body, stage: Object.values(body).filter((x) => x !== null).length }
+  const st: State = { ...start(), body, stage: stageOf(body) }
   put(dir, FILE, { until: bornAt, counted: 0, st, life, pace: 1, typical: TYPICAL, known: [], nights: [], changes: [] } satisfies Growth)
 }
 
