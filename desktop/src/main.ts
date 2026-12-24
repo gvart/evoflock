@@ -15,6 +15,8 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const UI = pathToFileURL(join(ROOT, 'ui')).href + '/'
 const MAC = process.platform === 'darwin'
 const PRELOAD = join(ROOT, 'src', 'preload.cjs')
+/** The Mac's has air around it, as all icons there. */
+const ICON = join(ROOT, 'assets', MAC ? 'icon.png' : 'app.png')
 const MAX_TEXT = 4000
 
 let settings: Settings, house: House, net: Session
@@ -82,7 +84,7 @@ function makeMain(): BrowserWindow {
   const onScreen = bounds && screen.getAllDisplays().some((d) => bounds.x < d.workArea.x + d.workArea.width - 80 && bounds.x + bounds.width > d.workArea.x + 80 && bounds.y >= d.workArea.y - 10 && bounds.y < d.workArea.y + d.workArea.height - 80)
   const w = new BrowserWindow({
     ...(onScreen ? bounds : { width: 1440, height: 900 }), minWidth: 390, minHeight: 560, show: false, title: 'Wren', autoHideMenuBar: true,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0C0F14' : '#F7F6F2', icon: join(ROOT, 'assets', 'icon.png'),
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0C0F14' : '#F7F6F2', icon: ICON,
     webPreferences: { ...own, session: net },
   })
   w.webContents.on('will-navigate', (e) => {
@@ -131,7 +133,7 @@ const placeOf = (id: string, where = '') => (id ? `#/c/${id}${where && `/${where
 
 function showPrefs(): void {
   if (!prefs) {
-    prefs = ownPage(new BrowserWindow({ width: 980, height: 900, minWidth: 420, minHeight: 480, title: 'The app', autoHideMenuBar: true, backgroundColor: nativeTheme.shouldUseDarkColors ? '#0C0F14' : '#F7F6F2', icon: join(ROOT, 'assets', 'icon.png'), webPreferences: own }), 'settings.html')
+    prefs = ownPage(new BrowserWindow({ width: 980, height: 900, minWidth: 420, minHeight: 480, title: 'The app', autoHideMenuBar: true, backgroundColor: nativeTheme.shouldUseDarkColors ? '#0C0F14' : '#F7F6F2', icon: ICON, webPreferences: own }), 'settings.html')
     prefs.on('closed', () => { prefs = null; setKey() }) // a key that was being chosen works again
   }
   prefs.show()
@@ -241,7 +243,7 @@ function look(key: string): void {
 const shown = new Set<Notification>() // kept, or a press on one that was cleaned up does nothing
 function tell(title: string, body: string, press: (() => void) | null, stays = false): void {
   if (!Notification.isSupported()) return
-  const n = new Notification({ title, body: body.length > 240 ? `${body.slice(0, 239)}…` : body, icon: join(ROOT, 'assets', 'icon.png'), ...(stays ? { timeoutType: 'never' as const } : {}) })
+  const n = new Notification({ title, body: body.length > 240 ? `${body.slice(0, 239)}…` : body, icon: ICON, ...(stays ? { timeoutType: 'never' as const } : {}) })
   shown.add(n)
   n.on('click', () => { shown.delete(n); (press ?? showMain)() })
   n.on('close', () => shown.delete(n))
