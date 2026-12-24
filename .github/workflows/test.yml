@@ -1,0 +1,73 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Types and unit tests, Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # the oldest version the packages allow, and the one the containers run
+        node: [24, 26]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: |
+            engine/package-lock.json
+            keeper/package-lock.json
+            deploy/container/pi/package-lock.json
+
+      # Without the real pi program, the tests that need it are skipped. It is installed outside the
+      # repository, so the tests see deploy/ as it is in git.
+      - name: Install
+        id: install
+        run: |
+          npm ci --prefix engine
+          npm ci --prefix keeper
+          cp -r deploy/container/pi "$RUNNER_TEMP/pi"
+          npm ci --prefix "$RUNNER_TEMP/pi"
+          echo "PI_BIN=$RUNNER_TEMP/pi/node_modules/.bin/pi" >> "$GITHUB_ENV"
+
+      # Each step below runs even when one before it failed, so one run shows everything that is wrong.
+      - name: Engine types
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run typecheck
+        working-directory: engine
+      - name: Keeper types
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run typecheck
+        working-directory: keeper
+      - name: Mirror types
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run typecheck
+        working-directory: mirror
+      - name: Engine tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm test
+        working-directory: engine
+      - name: Keeper tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm test
+        working-directory: keeper
+      - name: Mirror tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm test
+        working-directory: mirror
