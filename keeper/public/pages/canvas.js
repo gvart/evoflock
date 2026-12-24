@@ -10,13 +10,16 @@ import { closes, load } from './canvas-live.js'
 import { some, tabs } from './story-parts.js'
 
 const versions = (cx) => cx.data?.versions ?? []
-const chosen = (cx) => versions(cx).find((v) => v.id === cx.sub[0]) ?? versions(cx)[0] ?? null
+/** The one that was pressed counts at once; the address follows. */
+const chosen = (cx) => versions(cx).find((v) => v.id === (cx.state.going ?? cx.sub[0])) ?? versions(cx)[0] ?? null
+/** The one the address names. */
+const named = (cx) => cx.sub[0] ?? versions(cx)[0]?.id
 const picture = (cx, v) => of(cx.id).url(`/canvas/picture?version=${v.id}`)
 
 let run = 0, page = null
 async function start(cx) {
   const v = chosen(cx), me = ++run
-  cx.set({ busy: true })
+  cx.set({ busy: true, wants: v.id })
   let r = null
   try { r = await of(cx.id).post(`/canvas/live?version=${v.id}`) } catch { /* said below */ }
   if (me !== run) return
@@ -36,7 +39,7 @@ function stop(cx, focus) {
 }
 const hide = () => { if (page) stop(page) }
 /** The other picture; Back leads out of the page, not through every one that was looked at. */
-const show = (cx, v) => { stop(cx); location.replace(cx.href('canvas', v === versions(cx)[0] ? {} : { sub: v.id })) }
+const show = (cx, v) => { stop(cx); cx.set({ going: v.id === named(cx) ? null : v.id }); location.replace(cx.href('canvas', v === versions(cx)[0] ? {} : { sub: v.id })) }
 const day = (ms) => (midnight(Date.now()) - midnight(ms) < DAY * 7 ? (midnight(ms) === midnight(Date.now()) ? `Today, ${clock(ms)}` : `${weekday(ms)}, ${clock(ms)}`) : `${when(ms)}, ${clock(ms)}`)
 
 function noPicture(cx, v) {
@@ -66,7 +69,8 @@ export default {
   },
   enter(cx) { page = cx; addEventListener('pagehide', hide) },
   leave(cx) { stop(cx); page = null; removeEventListener('pagehide', hide) },
-  turn(cx) { stop(cx) },
+  // what was started on the way here goes on
+  turn(cx) { cx.state.going = null; if (cx.state.wants !== named(cx)) stop(cx) },
   drawn(cx) {
     const box = cx.el.querySelector('.lv'), live = cx.state.live
     if (!box || !live || box.firstChild) return
