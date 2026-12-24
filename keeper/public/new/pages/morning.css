@@ -1,0 +1,22 @@
+/* This morning: one row for each that needs you. */
+.mpg { flex: 1 0 auto; min-height: 0; padding-bottom: 110px }
+.mpg h1 { font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.15 }
+.mpg header > .tx { margin-left: -6px; gap: 2px }
+.msy { margin-top: 4px; font-size: 17px; color: var(--t2) } .jmi > svg { margin: -4px 2px }
+.mfl { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between }
+.mfl .sg { overflow: auto; scrollbar-width: none } .mfl .ch { flex: none }
+.mso { display: flex; align-items: center; gap: 10px }
+.mal { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 48px } .mal label { display: flex; align-items: center; gap: 14px; min-height: 44px; margin-right: 8px; cursor: pointer }
+.mst { color: var(--t2) } .mst:not(:empty) { padding: 4px 0 12px; font-weight: 600 }
+.mrw { display: grid; grid-template-columns: 28px 136px minmax(0, 1fr) 132px; gap: 0 16px; align-items: start; min-height: 52px; border-top: 1px solid var(--line) }
+.mck, .mwh, .mspt { display: flex; align-items: center; min-height: 52px }
+.mwh, .mwh:hover { gap: 14px; min-width: 0; color: var(--t1) } a.mwh[href]:hover b { text-decoration: underline; text-underline-offset: 3px }
+.mln { display: grid; grid-template-columns: 78px minmax(0, 1fr) auto; gap: 0 16px; align-items: center; min-height: 52px }
+.mkd { font-size: 14px; font-weight: 650 } .mkd.danger { color: var(--danger) } .mkd.warn { color: var(--warn) } .mkd.acc { color: var(--acc) }
+.mtx { padding: 6px 0; overflow-wrap: anywhere } .mbt { display: flex; gap: 8px; justify-content: flex-end } .mbt .btn { min-height: 40px; padding: 0 16px }
+.mspt { justify-content: flex-end; text-align: right } .msb { flex: 1; height: 6px; border-radius: 3px; background: var(--press); overflow: hidden } .msb > span { display: block; height: 6px; border-radius: 3px; background: var(--acc) } .msb.full > span { background: var(--warn) }
+.mno { padding: 18px 0 }
+.mli + .lab { margin-top: 26px } .mdn .mrw { grid-template-columns: 32px 120px minmax(0, 1fr); align-items: center; color: var(--t3) }
+.m .mpg { padding-bottom: 24px } .m .mrw { grid-template-columns: 24px minmax(0, 1fr); padding: 10px 0 14px } .m .mls { grid-column: 2 } .m .mspt { grid-column: 2; min-height: 0; justify-content: flex-start; text-align: left } .m .mspt .msb { max-width: 160px; margin: 8px 0 }
+.m .mln { grid-template-columns: minmax(0, 1fr); padding: 4px 0 } .m .mbt { justify-content: flex-start; margin-top: 4px } .m .mbt .btn { min-height: 44px }
+.m .mdn .mrw { grid-template-columns: 32px minmax(0, 1fr); gap: 2px 12px } .m .mdn .mrw > span:last-child { grid-column: 2 }

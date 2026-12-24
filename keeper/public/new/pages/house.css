@@ -1,0 +1,4 @@
+/* The house on the phone. */
+.hsp { gap: 0; padding-bottom: 28px } .hsp .lab { margin: 20px 0 6px } .hsp > .btn { margin-top: 22px; min-height: 50px }
+.hsr { --c: minmax(0, 1fr) auto 18px; --mc: minmax(0, 1fr) auto 18px; --h: 62px; padding: 10px 0 } .hsr b { display: block; font-size: 17px; font-weight: 600 } .hsr > svg { color: var(--t3) }
+.hsf { display: flex; gap: 3px } .hsn { font-size: 14px; font-weight: 600; color: var(--acc); white-space: nowrap } .hsw { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--warn) }

@@ -112,3 +112,10 @@ html, body { height: 100%; overflow: hidden }
 .dlr > u { position: absolute; top: -7px; bottom: -7px; width: 2px; background: var(--t1) }
 .dlp { position: relative; height: 5px; margin-top: 7px } .dlp > i { position: absolute; top: 0; height: 5px; border-radius: 3px }
 .dln > .dlh { display: flex; justify-content: space-between; margin-top: 7px; font-size: 14px; color: var(--t2) }
+/* A question shown whole before a yes (pages/home-needs.js), on whatever page it is asked */
+.nwd { margin: 14px 0; font-size: 15px } .nwd > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; padding: 6px 0 } .nwd dt { color: var(--t3) } .nwd dd { overflow-wrap: anywhere }
+.nwp { max-height: 220px; margin: 0 0 12px; padding: 12px 14px; overflow: auto; border-radius: 12px; background: var(--field); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere }
+.nwq { margin: 10px 0; font-size: 19px; line-height: 1.4; overflow-wrap: anywhere } .nwh { margin-top: 14px } .nwl { max-height: 280px; margin: 8px 0 12px; overflow: auto } .nwl > li { display: grid; gap: 2px; padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere }
+.nwt > summary { min-height: 44px; padding: 10px 0; color: var(--acc); font-weight: 600; cursor: pointer }
+.nwf { display: grid; gap: 6px; margin-top: 14px } .nwf .fd { width: 100%; height: auto; padding: 11px 13px; resize: vertical } .nwe { min-height: 21px; font-size: 14px; color: var(--danger) } .nws { margin-top: 14px } .nwo { margin-top: 10px }
+.nwb { display: flex; justify-content: center; gap: 40px; margin: 18px 0 } .nwb figure { display: grid; justify-items: center; gap: 10px; margin: 0 } .nwb figcaption { font-weight: 600 }

@@ -1,0 +1,88 @@
+import { expect, test, type Page } from '@playwright/test'
+import { demo, type Demo } from './fixtures/demo.ts'
+import { change, enter, fits, NEEDS, unreadable } from './fixtures/new-house.ts'
+
+let house: Demo
+test.beforeAll(async () => { house = await demo({ size: 12 }) })
+test.afterAll(async () => { await house.close() })
+const needs = () => ({ ...NEEDS(), total: 12 })
+/** Presses the one of this id in the picture: it is found with the mouse, as anybody would. */
+async function press(page: Page, id: number): Promise<void> {
+  const box = (await page.locator('canvas.evk').boundingBox())!
+  for (let y = box.y + box.height - 60; y > box.y + 120; y -= 24) for (let x = box.x + 24; x < box.x + box.width - 160; x += 30) {
+    await page.mouse.move(x, y)
+    if (await page.locator('canvas.evk').getAttribute('data-id') === String(id)) return page.mouse.click(x, y)
+  }
+  throw new Error(`${id} is not in the picture`)
+}
+
+test('the crowd says who needs you, and a press opens a card with its question', async ({ page }) => {
+  await change(page, '/needs', needs)
+  const sent: unknown[] = []
+  await page.route('**/api/needs/p7', async (r) => { sent.push(r.request().postDataJSON()); const n = needs(); n.creatures = n.creatures.slice(1); n.count = 2; await r.fulfill({ json: { ok: true, needs: n } }) })
+  const wrong = await enter(page, house.base, '#/everyone', { size: 'lab' })
+  await expect(page.getByRole('heading', { name: '3 need you' })).toBeVisible()
+  await expect(page.getByText('The other 9 are fine.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Go through them' })).toHaveAttribute('href', '#/morning')
+  await press(page, 2)
+  const card = page.getByRole('region', { name: 'Moss' })
+  await expect(card.getByText('May I pause Pip for the night?')).toBeVisible()
+  await expect(card.getByRole('link', { name: 'Give Moss a job' })).toHaveAttribute('href', '#/jobs/new/2')
+  await card.getByRole('button', { name: 'Yes, Moss' }).click()
+  await expect(card.getByText('You said yes to Moss.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: '2 need you' })).toBeVisible()
+  expect(sent).toEqual([{ yes: true }])
+  await page.keyboard.press('Escape')
+  await expect(card).toBeHidden()
+  expect(wrong).toEqual([])
+})
+
+test('Find opens the card of whoever is meant; one who needs nothing says what it works on', async ({ page }) => {
+  await enter(page, house.base, '#/everyone', { size: 'lab' })
+  await page.getByLabel('Find one').fill('ju')
+  const card = page.getByRole('region', { name: 'Juno' })
+  await expect(card.getByText('Works on: Sort the garden notes')).toBeVisible()
+  await expect(page.getByLabel('Find one')).toBeFocused()
+  await card.getByRole('button', { name: 'Close' }).click()
+  await expect(page.getByLabel('Find one')).toBeFocused()
+})
+
+test('the list says the same as text, works with the keyboard alone, and gives the focus back', async ({ page }) => {
+  await change(page, '/needs', needs)
+  await enter(page, house.base, '#/everyone', { size: 'lab' })
+  await page.getByRole('link', { name: 'List' }).press('Enter')
+  await expect(page).toHaveURL(/#\/everyone\/list$/)
+  const rows = page.locator('.evr')
+  await expect(rows).toHaveCount(12)
+  await expect(rows.first()).toContainText('Moss')
+  await expect(rows.first()).toContainText('Needs you.')
+  await rows.nth(3).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.evc')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(rows.nth(3)).toBeFocused()
+  await page.getByRole('button', { name: 'Awake 3' }).click()
+  await expect(rows).toHaveCount(3)
+})
+
+test('with nobody here it says what this place is for', async ({ page }) => {
+  await change(page, '/creatures', (b) => ({ ...b, creatures: b.creatures.map((c: object) => ({ ...c, alive: false, awake: false })) }))
+  await enter(page, house.base, '#/everyone', { size: 'lab' })
+  await expect(page.getByRole('heading', { name: 'Nobody lives here yet' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Wake the first one' })).toHaveAttribute('href', '#/birth')
+  await fits(page)
+})
+
+for (const theme of ['dark', 'light']) test(`picture and list fit every width, ${theme}`, async ({ page }) => {
+  await change(page, '/needs', needs)
+  await enter(page, house.base, '#/everyone', { size: 'lab', theme })
+  await fits(page)
+  await page.getByLabel('Find one').fill('moss')
+  await expect(page.locator('.evc')).toBeVisible()
+  expect(await unreadable(page, '.evc')).toEqual([])
+  await fits(page)
+  await page.getByRole('link', { name: 'List' }).click()
+  await expect(page.locator('.evr')).toHaveCount(1)
+  expect(await unreadable(page, '.evl')).toEqual([])
+  await fits(page)
+})
