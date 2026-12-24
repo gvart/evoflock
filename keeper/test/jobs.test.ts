@@ -268,3 +268,41 @@ test('what the record shows of how it was done, in plain lines', () => {
   ]), ['Searched the web: “blue lamp”', 'Read 2 web pages: shop.de, lamp.example', 'Ran 2 commands on its computer', 'Wrote a file: list.txt', 'Used the connection Shop', 'One thing it tried did not work'])
   assert.deepEqual(plainSteps([]), [])
 })
+
+test('what a job cost: nothing known at first, then each time and all together, and what has no price is said', async () => {
+  const { jobs, act, now, news, me } = world()
+  const cost = (id: number) => { const j = jobs.get(id); return [j.run!.cost, j.cost] }
+  const price = (usd: number, counted = true) => jobs.count(async (of) => of.map((w) => ({ id: w.id, usd, counted })))
+  const { id } = jobs.give({ text: 'New about Kotlin', who: 1, repeat: EVERY })
+  now.t = jobs.get(id).nextAt!; jobs.settle(); news(1)
+  assert.deepEqual(cost(id), [null, null])
+  act(1, 'take')
+  assert.deepEqual(cost(id), [null, null])
+  await price(0.00421)
+  assert.deepEqual(cost(id)[0], { usd: 0.0042, counted: true }, 'also while it is at it')
+  now.t += 60_000; act(1, 'hand_in', { text: 'one' })
+  await price(0.02)
+  now.t += 16 * 60_000; await price(0.03)
+  let asked = 0
+  await jobs.count(async (of) => { asked += of.length; return [] })
+  assert.equal(asked, 0, 'a time that is over is asked for no more')
+  assert.deepEqual(jobs.paces(), [{ ...me(1), ms: 60_000, guess: null, usd: 0.03 }])
+  now.t = jobs.get(id).nextAt!; jobs.settle()
+  act(1, 'hand_in', { text: 'two' })
+  await price(0, false)
+  assert.deepEqual(cost(id), [{ usd: 0, counted: false }, { usd: 0.03, counted: false }])
+  // when nobody can say, what is known stays
+  await assert.rejects(jobs.count(async () => { throw new Error('away') }))
+  assert.deepEqual(cost(id)[1], { usd: 0.03, counted: false })
+})
+
+test('jobs from before are read as they were', () => {
+  const { jobs, act } = world()
+  const { id } = jobs.give({ text: 'Look', who: 1 })
+  act(1, 'take')
+  const file = (jobs.db.prepare('PRAGMA database_list').get() as { file: string }).file
+  for (const c of ['usd', 'counted', 'settled']) jobs.db.exec(`ALTER TABLE works DROP COLUMN ${c}`)
+  const again = new Jobs(file, () => 0, { ids: () => [1], name: () => 'Alba', life: () => ({ id: 1, bornAt: 0, alone: false }) }, () => { throw new Error('not asked') })
+  assert.equal(again.get(id).run!.cost, null)
+  again.close()
+})

@@ -106,13 +106,13 @@ async function remove(cx, m) {
   if (m.usedBy.length) return say(`${names(m.usedBy.map(userName))} still ${m.usedBy.length === 1 ? 'thinks' : 'think'} with it. Give ${m.usedBy.length === 1 ? 'it' : 'them'} another one first.`, { bad: true })
   if (await ask({ title: `Remove ${m.name}?`, text: `${m.keyEnd ? 'Its key is deleted here. ' : ''}${m.free ? 'The download is deleted too.' : 'You can connect it again at any time.'}`, yes: 'Remove it', no: 'Keep it', red: true }) && await did(() => (m.free ? del('/models/free') : del(`/models/${m.id}`)), `${m.name} is removed.`)) void cx.reload()
 }
-const HOURS = [30, 60, 120, 240, 480, 720, 1440].map((v) => ({ value: v, label: v === 1440 ? 'All day' : long(v * 60_000) }))
-/** Gives a model to a creature, with its share of the money or its hours. True when it was given. */
-export async function give(m, to = null) {
+const hours = (now) => [...new Set([30, 60, 120, 240, 480, 720, 1440, now])].sort((a, b) => a - b).map((v) => ({ value: v, label: v === 1440 ? 'All day' : long(v * 60_000) }))
+/** Gives a model to a creature, with its share of the money or its hours. `now`: the limit it has. True when it was given. */
+export async function give(m, to = null, now = null) {
   const all = local()
-  const ok = await formBox(`Who thinks with ${m.name}?`, { id: to ?? all.find((c) => !m.usedBy?.some((u) => String(u.id) === String(c.id)))?.id ?? all[0]?.id, own: false, day: '', week: '', minutes: 240 }, (s, set) => html`<div class="aif"><span class="lab">Creature</span>${pick({ label: 'Creature', value: s.id, options: all.map((c) => ({ value: c.id, label: nameOf(c) })), onchange: (v) => set({ id: v }) })}</div>
+  const ok = await formBox(`Who thinks with ${m.name}?`, { id: to ?? all.find((c) => !m.usedBy?.some((u) => String(u.id) === String(c.id)))?.id ?? all[0]?.id, own: now?.kind === 'money' && now.day !== null, day: rate(now?.day), week: rate(now?.week), minutes: now?.minutesPerDay ?? 240 }, (s, set) => html`<div class="aif"><span class="lab">Creature</span>${pick({ label: 'Creature', value: s.id, options: all.map((c) => ({ value: c.id, label: nameOf(c) })), onchange: (v) => set({ id: v }) })}</div>
 ${isClaude(m) ? '' : m.money ? html`<div class="aif"><span class="lab">How much it may spend</span>${pick({ label: 'How much it may spend', value: s.own ? 'own' : 'all', options: [{ value: 'all', label: `Up to all of it, ${usd(m.money.day)} a day` }, { value: 'own', label: 'A part of its own' }], onchange: (v) => set({ own: v === 'own' }) })}</div>${s.own ? twoFields(s, set, 'sh') : ''}`
-    : html`<div class="aif"><span class="lab">Awake each day, at most</span>${pick({ label: 'Awake each day, at most', value: s.minutes, options: HOURS, onchange: (v) => set({ minutes: Number(v) }) })}</div>`}`, 'Give it', async (s, set) => {
+    : html`<div class="aif"><span class="lab">Awake each day, at most</span>${pick({ label: 'Awake each day, at most', value: s.minutes, options: hours(s.minutes), onchange: (v) => set({ minutes: Number(v) }) })}</div>`}`, 'Give it', async (s, set) => {
     let limit = { kind: 'usage' }
     if (m.money) { const l = s.own ? limitsOf(s.day, s.week, m.money.largest) : { day: null, week: null }; if (l.wrong) { set({ wrong: l.wrong }); return false } limit = { kind: 'money', day: l.day, week: l.week } } else if (!isClaude(m)) limit = { kind: 'time', minutesPerDay: s.minutes }
     await put(`/c/${s.id}/creature/model`, { model: m.id, limit })
