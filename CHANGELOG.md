@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/gvart/evoflock/compare/v0.3.0...v0.4.0) (2026-12-24)
+
+
+### New
+
+* sign in to evoflock.com, bring agents in by link and share them ([41aa564](https://github.com/gvart/evoflock/commit/41aa564e22c87d1e43066f0b87578042a8c9b24c))
+
 ## [0.3.0](https://github.com/gvart/wren/compare/v0.2.0...v0.3.0) (2026-12-24)
 
 
