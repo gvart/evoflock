@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.3.0](https://github.com/gvart/wren/compare/v0.2.0...v0.3.0) (2026-12-24)
+
+
+### New
+
+* agent files say who made them, are signed, and are checked when you bring one in ([3e6bc18](https://github.com/gvart/wren/commit/3e6bc1815e803e43d1ba60324b25068895ab4541))
+* automatic jobs, started by a program, a GitHub issue or a file ([67852a5](https://github.com/gvart/wren/commit/67852a5bf726a72d25e5ed0fe12a921f944e8833))
+* E-mail, calendars and tool servers that creatures can use ([cfb5f08](https://github.com/gvart/wren/commit/cfb5f0827da8ff34c0f7836a55b8a17dca52ce9d))
+* reach your creatures from your phone, through Telegram ([c431b03](https://github.com/gvart/wren/commit/c431b0320e53bc5ce270ee12cc122180aa8594fe))
+* save the whole house to one encrypted file, and start a new house from it ([5cc64ce](https://github.com/gvart/wren/commit/5cc64ce599f99d848d35dbd11c846de51b45653c))
+* see what your creatures cost over the last weeks, by creature, job and model ([feffe48](https://github.com/gvart/wren/commit/feffe48e9b14aace9d63d3d4278518634a2c24a7))
+* start a job when an e-mail comes ([442eac7](https://github.com/gvart/wren/commit/442eac70be061bdaed97e08427dc489997f51d72))
+* tests of real work, and finished jobs as evidence in the lab ([e88c09b](https://github.com/gvart/wren/commit/e88c09b2e37c1fb92496da016083f38038f24c91))
+* Wren is called Evoflock now ([e8ad977](https://github.com/gvart/wren/commit/e8ad9773da019482f54b1ad37d71c3b44d66ab6d))
+
+
+### Fixed
+
+* Wren speaks of models in general, not of one maker ([68fe210](https://github.com/gvart/wren/commit/68fe210c1bc85af40f259cb6e33a321d17cb5f5f))
+
 ## [0.2.0](https://github.com/gvart/wren/compare/v0.1.0...v0.2.0) (2026-12-24)
 
 
