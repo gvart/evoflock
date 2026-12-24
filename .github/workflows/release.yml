@@ -73,25 +73,16 @@ jobs:
           for need in "Evoflock-${TAG#v}-win*.exe" "Evoflock-${TAG#v}-mac-arm64.dmg" "Evoflock-${TAG#v}-mac-arm64.zip" "Evoflock-${TAG#v}-linux-*.AppImage" latest.yml latest-mac.yml latest-linux.yml; do
             [ -n "$(find packed -name "$need")" ] || { echo "::error::there is no $need"; exit 1; }
           done
-<<<<<<< HEAD
-          # 0.2.0 was called Wren and finds a newer version only by a file of that name
-          for system in mac win linux; do
-            old="Wren-${TAG#v}-$system-is-now-Evoflock.txt"
-            echo "Wren is called Evoflock now. Get it from https://github.com/$GH_REPO/releases/latest" > "$old"
-            files+=("$old")
-          done
           # the one command of docs/self-hosting.md: https://evoflock.com/install.sh leads to this file of the newest release
           gh api -H 'Accept: application/vnd.github.raw' "repos/$GH_REPO/contents/deploy/get.sh?ref=${{ github.sha }}" > install.sh
           bash -n install.sh && grep -q '^main "\$@"$' install.sh
           files+=(install.sh)
-=======
           # so that a person can check a download: the app isn't signed everywhere (docs/releasing.md)
           for file in "${files[@]}"; do
-            case "$file" in *.exe|*.dmg|*.zip|*.AppImage|*.deb) printf '%s  %s\n' "$(sha256sum < "$file" | cut -d' ' -f1)" "$(basename "$file")" ;; esac
+            case "$file" in *.exe|*.dmg|*.zip|*.AppImage|*.deb|install.sh) printf '%s  %s\n' "$(sha256sum < "$file" | cut -d' ' -f1)" "$(basename "$file")" ;; esac
           done | sort -k2 > SHA256SUMS.txt
           [ -s SHA256SUMS.txt ] || { echo "::error::no checksums were made"; exit 1; }
           files+=(SHA256SUMS.txt)
->>>>>>> origin/main
           gh release upload "$TAG" "${files[@]}" --clobber
           gh release view "$TAG" --json body --jq .body | sed '/^## The first start$/,$d' > notes.md
           steps=()
