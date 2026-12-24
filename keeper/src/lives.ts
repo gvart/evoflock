@@ -17,6 +17,8 @@ export type LifeEntry = {
   parents?: Parent[]; generation?: number
   /** it is a copy of this one, with its whole mind. It is in no family, and nothing of it is kept */
   copyOf?: Parent
+  /** a copy for an experiment: it lives only when it is its turn there, and its person has nothing to do with it */
+  held?: true
   /** whose genes were mixed into it while it lived */
   mixed?: { at: number; parents: Parent[] }[]
 }
@@ -54,7 +56,7 @@ export function readLives(keeperData: string): LifeEntry[] {
       ...(typeof o.endReason === 'string' ? { endReason: o.endReason } : {}), ...(typeof o.lost === 'string' ? { lost: o.lost } : {}),
       ...(isNum(o.pausedMs) && o.pausedMs > 0 ? { pausedMs: o.pausedMs } : {}),
       ...(Array.isArray(o.parents) ? { parents: o.parents as Parent[] } : {}), ...(isNum(o.generation) ? { generation: o.generation } : {}),
-      ...(o.copyOf && typeof o.copyOf === 'object' ? { copyOf: o.copyOf as Parent } : {}),
+      ...(o.copyOf && typeof o.copyOf === 'object' ? { copyOf: o.copyOf as Parent } : {}), ...(o.held === true ? { held: true as const } : {}),
       ...(Array.isArray(o.mixed) ? { mixed: o.mixed as LifeEntry['mixed'] } : {}),
     }]
   })
