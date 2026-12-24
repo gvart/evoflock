@@ -21,6 +21,12 @@ test('each body says how far it is and what comes next', async ({ page }) => {
   expect(wrong).toEqual([])
 })
 
+test('one that keeps its body for good says so', async ({ page }) => {
+  await page.route('**/api/society/evolution', (r) => r.fulfill({ json: { rules: { who: 'itself', pace: 'normal' }, creatures: [{ creatureId: 1, evolution: grown({ next: null, stays: true }) }] } }))
+  await enter(house, page, '#/evolution')
+  await expect(page.locator('.evc').filter({ hasText: 'Alba' })).toContainText('Keeps this body for good')
+})
+
 test('the rules are changed for everyone, and kept', async ({ page }) => {
   await enter(house, page, '#/evolution')
   await page.getByRole('link', { name: 'How it decides' }).click()

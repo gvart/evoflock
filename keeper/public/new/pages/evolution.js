@@ -18,6 +18,7 @@ function next(e, lock) {
   if (lock) return 'Never changes: you asked for it'
   if (!e) return 'It grows from its first night on'
   if (e.last?.taken === null) return html`<b class="you" style="margin:0;font-size:14px">It wants ${WHAT[e.last.what] ?? 'a change'}. Yes or no?</b>`
+  if (e.stays) return 'Keeps this body for good'
   if (e.kept) return `Keeps this body for ${e.kept === 1 ? 'one more night' : `${count(e.kept)} more nights`}`
   if (e.next) return `Next: ${WHAT[e.next.what]}, ${e.next.nights <= 1 ? 'tonight or tomorrow' : `in about ${count(e.next.nights)} nights`}`
   return 'Grown. It still changes when its life does'

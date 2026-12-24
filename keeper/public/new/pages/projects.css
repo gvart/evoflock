@@ -1,0 +1,46 @@
+@import 'jobs.css';
+/* who does what: a lane for each, a card for each step */
+.jbp .jab { flex: none; max-width: 900px; margin-top: -8px; color: var(--t2); white-space: pre-line; overflow-wrap: anywhere; max-height: 140px; overflow: auto }
+.jbp .jyo { flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--press); color: var(--t1) }
+.jbp .lnb { padding: 6px 24px; border-radius: 26px; background: var(--surface) }
+.jbp .lnr { display: grid; grid-template-columns: 152px minmax(0, 1fr); gap: 10px; align-items: center; min-height: 92px } .jbp .lnr + .lnr { border-top: 1px solid var(--line) }
+.jbp .lnw { display: flex; align-items: center; gap: 11px; min-width: 0; font-size: 15px } .jbp .lnw > span:last-child { min-width: 0 } .jbp .lnw b { display: block; font-weight: 650 } .jbp .lnw small { display: block; font-size: 14px; color: var(--t3) }
+.jbp .lnt2 { position: relative; height: 72px } .jbp .lnt2::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 3px dotted var(--edge) }
+.jbp .tkt, .jbp .tkm { border: 0; color: var(--t1); font: inherit; text-align: left; cursor: pointer; background: var(--raised) }
+.jbp .tkt { position: absolute; top: 0; height: 72px; padding: 7px 12px; border-radius: 16px; overflow: hidden; transition: transform .25s cubic-bezier(.3, 1.5, .5, 1), left .5s } .jbp .tkt:hover { transform: translateY(-3px) }
+.jbp .tkt[aria-pressed=true], .jbp .tkm[aria-pressed=true] { box-shadow: 0 0 0 2.5px var(--t1) }
+.jbp .ti { display: flex; gap: 7px; align-items: flex-start } .jbp .ti b { min-width: 0; font-size: 15px; font-weight: 650; line-height: 1.22; overflow-wrap: anywhere } .jbp .tkt b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
+.jbp .ts { display: block; margin-top: 2px; font-size: 14px; line-height: 1.25; color: var(--t2) } .jbp .tkt .ts { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.jbp .wk { background: var(--scan-on) } .jbp .wk .ts { color: var(--t1) } .jbp .wa { background: var(--bg); box-shadow: inset 0 0 0 1.5px var(--edge-hi) } .jbp .nd { box-shadow: inset 0 0 0 2px var(--warn) }
+.jbp .ti i { flex: none; box-shadow: none } .jbp .ti .ok { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--ok); color: var(--bg) } .jbp .ti .go { width: 12px; height: 12px; margin: 4px 3px 0; border-radius: 50%; background: var(--acc); animation: jgo 1s ease-in-out infinite alternate } .jbp .ti .nd { color: var(--warn) } .jbp .ti .nd svg { display: block }
+@keyframes jgo { from { opacity: .5 } }
+.jbp .lnl { display: grid; gap: 6px; padding: 14px 0 } .m .jbp .lnl { padding: 0 } .jbp .tkm { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 12px; align-items: center; width: 100%; min-height: 64px; padding: 8px 12px; border-radius: 16px } .jbp .lnh { font-size: 17px; font-weight: 650 }
+
+/* the step that was pressed */
+.jbp .jsp { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; min-height: 64px } .jbp .jsx { flex: 1; min-width: min(220px, 100%); overflow-wrap: anywhere } .jbp .jsx > b { font-size: 17px; font-weight: 650 } .jbp .jsx > p { font-size: 15px; color: var(--t2) }
+.jbp .jmr { gap: 8px 26px }
+
+/* before the start */
+.jbp .jwt { display: grid; justify-items: center; gap: 8px; padding: 34px 20px; text-align: center } .jbp .jwt h2 { margin-top: 10px; font-size: 24px; font-weight: 650; letter-spacing: -.02em } .jbp .jwt p { max-width: 520px; color: var(--t2) } .jbp .jwt .cr { animation: bob 4s ease-in-out infinite }
+.jbp .jwt + .jst { justify-content: center }
+.jbp .jpl { display: flex; flex-direction: column; gap: 16px } .jbp .jph { display: flex; align-items: center; gap: 14px } .jbp .jpl .sm { font-size: 15px }
+@media (min-width: 1200px) { :root:not(.m) .jbp .jgo { padding-right: 170px } }
+
+/* what waits for the person */
+.jbp .askb { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 14px 18px; border-radius: 20px; background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--warn) } .jbp .askb .jas { font-size: 17px; font-weight: 600; line-height: 1.35; color: var(--t1) }
+.jbp .jwf { display: flex; flex-wrap: wrap; flex: 1; gap: 8px; min-width: min(300px, 100%); max-width: 680px } .jbp .jwf .fd { flex: 1; min-width: min(200px, 100%) } .jbp .jwf .fd::placeholder { color: var(--t3); opacity: 1 }
+.jbp .jres { max-height: 220px; overflow: auto; white-space: pre-line; overflow-wrap: anywhere }
+
+/* what you get */
+.jbp .jrn { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 44px; align-items: start } .jbp .jrm { display: flex; flex-direction: column; gap: 16px; min-width: 0 }
+.jbp .jgt { text-align: center } .jbp .jgt > .lab { margin-bottom: 18px } .jbp .jgt .jgw { margin-top: 28px; font-size: 18px; overflow-wrap: anywhere } .jbp .jgt .sm { font-size: 15px } .jbp .jmy { margin-top: 14px } .jbp .jmp { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 6px 0 }
+.jbp .bok { position: relative; display: flex; flex-direction: column; justify-content: space-between; margin: 0 auto; width: 190px; height: 236px; padding: 22px 18px 18px 32px; border: 0; border-radius: 6px 16px 16px 6px; background: linear-gradient(90deg, #26545A 0 14px, #2C6262 14px); color: var(--paper); font: inherit; text-align: left; cursor: pointer; box-shadow: 0 26px 50px rgba(0, 0, 0, .35), 6px 6px 0 -1px var(--rule), 10px 10px 0 -2px #CEC6B4; transform: rotate(-2.5deg); transition: transform .4s cubic-bezier(.3, 1.4, .5, 1) } .jbp .bok:hover { transform: rotate(0) translateY(-5px) } .jbp .bok b { font: 650 21px/1.2 Georgia, serif; overflow-wrap: anywhere; overflow: hidden } .jbp .bok span { font-size: 15px }
+.jbp .nob { display: grid; place-items: center; width: 190px; height: 236px; margin: 0 auto; border: 2px dashed var(--edge-hi); border-radius: 18px; color: var(--t3) }
+.jbp .tds { display: flex; justify-content: center; gap: 4px; max-width: 210px; margin: 12px auto 6px } .jbp .tds i { flex: 1; max-width: 20px; height: 8px; border-radius: 4px; background: var(--press) } .jbp .tds i.y { background: var(--ok) }
+.dlg > .jbp { padding: 0 } .jbp .spd { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin-top: 16px } .jbp .spd.one { grid-template-columns: 1fr }
+.jbp .spd > div { min-width: 0; padding: 16px; border-radius: 14px; background: var(--paper); color: var(--ink); min-height: 150px; font-size: 15px; line-height: 1.4; overflow-wrap: anywhere } .jbp .spd b { display: block; margin-bottom: 6px } .jbp .spd small { display: block; margin-top: 8px; font-size: 14px; color: var(--ink2) } .jbp .spd .jfl { display: grid } .jbp .spd > .e { display: grid; place-items: center; background: transparent; color: var(--t2); box-shadow: inset 0 0 0 1.5px var(--edge-hi); text-align: center }
+.jbp .jlg ol { display: grid; gap: 2px; margin-top: 4px; max-height: 420px; overflow: auto } .jbp .jlg li { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 15px; overflow-wrap: anywhere } .jbp .jlg small { font-size: 14px; color: var(--t3) } .jbp .jlg i { display: block; font-style: normal; color: var(--t2) }
+@media (max-width: 1199px) { :root:not(.m) .jbp .jrn { gap: 28px } }
+
+.m .jbp .jrn { display: flex; flex-direction: column; align-items: stretch; gap: 26px } .m .jbp .jgt { order: -1 } .m .jbp .lnb { padding: 0; border-radius: 0; background: none } .m .jbp .tkm:not(.wk, .wa) { background: var(--surface) } .m .jbp .jwf .btn, .m .jbp .askb > .tg > .btn { flex: 1 } .m .jbp .jlg li { grid-template-columns: 1fr; gap: 2px }
+@media (prefers-reduced-motion: reduce) { .jbp .jwt .cr, .jbp .ti .go { animation: none } }

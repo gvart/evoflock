@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { No, PERSON, type Chat, type FileRef, type Life, type People } from './chat.ts'
 import { DAYS, isZone, nextTime, tonight, type Repeat } from './job-times.ts'
 import type { Pace } from './project-time.ts'
-import { isObj, line, only, text } from './projects.ts'
+import { isObj, line, only, SETTLE_MS, text, type Cost, type Stretch as Paid } from './projects.ts'
 
 /** Jobs that one creature does alone for the owner (KEEPER_DATA/board/jobs.db): what should be done, who does it, what came
  *  of it, questions on the way, what should be different, and when it is done again. The web app and the board service each
@@ -22,12 +22,14 @@ export type Who = { id: number; name: string | null }
 export type RunView = {
   id: number; state: RunState; who: Who; at: number; /** when something last happened */ since: number; takenAt: number | null; endedAt: number | null
   progress: { done: number | null; of: number | null; text: string } | null; question: { text: string; options: string[] } | null; /** why it cannot be done */ said: string | null
-  result: Outcome | null; /** what the owner wanted to be different, last */ asked: string | null; /** something is new that the owner has not seen */ fresh: boolean; /** nothing came of it for a day */ still: boolean; /** the last thing the owner did can be undone */ undo: boolean
+  result: Outcome | null; /** what the owner wanted to be different, last */ asked: string | null; /** something is new that the owner has not seen */ fresh: boolean; /** null: not known yet */ cost: JobCost | null; /** nothing came of it for a day */ still: boolean; /** the last thing the owner did can be undone */ undo: boolean
 }
 export type JobView = {
   id: number; text: string; files: FileRef[]; who: Who; /** why this one, when the owner let the app choose */ fit: string | null; createdAt: number; state: JobState
-  group: 'needs' | 'working' | 'done' | 'repeating'; repeat: Repeat | null; /** of one that repeats */ series: 'on' | 'paused' | 'stopped' | null; nextAt: number | null; runs: number; run: RunView | null
+  group: 'needs' | 'working' | 'done' | 'repeating'; repeat: Repeat | null; /** of one that repeats */ series: 'on' | 'paused' | 'stopped' | null; nextAt: number | null; runs: number; /** of all its times together */ cost: JobCost | null; run: RunView | null
 }
+/** In dollars. `counted` is false when some of it was done on a plan, or by a model without a price: that is not in `usd`. */
+export type JobCost = { usd: number; counted: boolean }
 /** Something the owner has to see to. */
 export type JobWaiting = { id: string; kind: 'question' | 'cannot' | 'gone' | 'still'; job: number; run: number; name: string; creature: number; at: number; text: string; options: string[] }
 /** From when to when a run was worked on, and by whom. */
@@ -92,6 +94,8 @@ export class Jobs {
     this.db = new DatabaseSync(path)
     this.db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
     this.db.exec(SCHEMA)
+    // came later; the other service may do this at the same moment
+    this.tx(() => { for (const [c, type] of [['usd', 'REAL NOT NULL DEFAULT 0'], /* null: nobody was asked yet */ ['counted', 'INTEGER'], ['settled', 'INTEGER NOT NULL DEFAULT 0']]) if (!this.one("SELECT 1 AS y FROM pragma_table_info('works') WHERE name = ?", c!)) this.db.exec(`ALTER TABLE works ADD COLUMN ${c} ${type}`) })
     try { chmodSync(path, 0o640) } catch { /* the other service made it */ }
   }
   close(): void { this.db.close() }
@@ -131,13 +135,18 @@ export class Jobs {
   private who(l: Life, name: string | null): Who { return { id: l.creature, name: this.people.life(l.creature)?.id === l.life ? this.people.name(l.creature) : name } }
   private still(r: Run): boolean { return (r.state === 'given' || r.state === 'working') && this.now() - r.since > DAY }
 
+  private costOf(where: 'run' | 'job', id: number): JobCost | null {
+    const c = this.one<{ usd: number; counted: number | null }>(`SELECT coalesce(sum(w.usd), 0) AS usd, min(w.counted) AS counted FROM works w JOIN runs r ON r.id = w.run WHERE ${where === 'run' ? 'r.id' : 'r.job'} = ?`, id)!
+    // a job often costs less than a cent
+    return c.counted === null ? null : { usd: Math.round(c.usd * 10_000) / 10_000, counted: c.counted === 1 }
+  }
   private runView(r: Run, turns = this.turns(r)): RunView {
     const newest = (kind: Turn['kind']) => turns.findLast((t) => t.kind === kind)?.data
     const q = r.state === 'asks' ? newest('question') : undefined
     return {
       id: r.id, state: r.state, who: this.who(doer(r), r.name), at: r.at, since: r.since, takenAt: r.taken_at, endedAt: r.ended_at, progress: r.progress === null ? null : JSON.parse(r.progress) as RunView['progress'],
       question: q ? { text: q.text ?? '', options: q.options ?? [] } : null, said: r.state === 'cannot' ? newest('cannot')?.text ?? null : null,
-      result: newest('result')?.result ?? null, asked: newest('change')?.text ?? null, fresh: r.seen === 0, still: this.still(r), undo: r.was !== null,
+      result: newest('result')?.result ?? null, asked: newest('change')?.text ?? null, fresh: r.seen === 0, cost: this.costOf('run', r.id), still: this.still(r), undo: r.was !== null,
     }
   }
   private view(j: Job): JobView {
@@ -148,7 +157,7 @@ export class Jobs {
     return {
       id: j.id, text: j.text, files: JSON.parse(j.files) as FileRef[], who: this.who({ creature: j.who, life: j.life }, j.name), fit: j.fit, createdAt: j.created_at, state,
       group: needs ? 'needs' : repeat ? 'repeating' : state === 'later' || OPEN.includes(state as RunState) ? 'working' : 'done',
-      repeat, series: repeat ? j.series : null, nextAt: j.next_at, runs: (this.one('SELECT count(*) AS n FROM runs WHERE job = ?', j.id) as { n: number }).n, run: r ? this.runView(r) : null,
+      repeat, series: repeat ? j.series : null, nextAt: j.next_at, runs: (this.one('SELECT count(*) AS n FROM runs WHERE job = ?', j.id) as { n: number }).n, cost: this.costOf('job', j.id), run: r ? this.runView(r) : null,
     }
   }
   /** All that are not over, all that repeat, and the newest of the others. */
@@ -192,9 +201,9 @@ export class Jobs {
   record(l: Life): { open: number; did: string[] } {
     return { open: this.openOf(l).length, did: this.all('SELECT DISTINCT j.text FROM runs r JOIN jobs j ON j.id = r.job WHERE r.who = ? AND r.life = ? AND r.state = ? ORDER BY r.id DESC LIMIT 100', l.creature, l.life, 'good').map((r) => r.text as string) }
   }
-  /** How long jobs took that were handed in. What they cost is not counted. */
+  /** How long jobs took that were handed in, and what they cost. */
   paces(): Pace[] {
-    return this.all<Life & { ms: number }>("SELECT r.who AS creature, r.life, sum(w.to_at - w.from_at) AS ms FROM runs r JOIN works w ON w.run = r.id AND w.creature = r.who AND w.life = r.life WHERE r.state IN ('ready', 'good') GROUP BY r.id HAVING count(*) = count(w.to_at) AND ms > 0 ORDER BY r.id DESC LIMIT 300").map((x) => ({ ...x, guess: null, usd: null }))
+    return this.all<Life & { ms: number; usd: number; counted: number }>("SELECT r.who AS creature, r.life, sum(w.to_at - w.from_at) AS ms, sum(w.usd) AS usd, count(*) = sum(coalesce(w.counted, 0)) AS counted FROM runs r JOIN works w ON w.run = r.id AND w.creature = r.who AND w.life = r.life WHERE r.state IN ('ready', 'good') GROUP BY r.id HAVING count(*) = count(w.to_at) AND ms > 0 ORDER BY r.id DESC LIMIT 300").map(({ counted, usd, ...x }) => ({ ...x, guess: null, usd: counted ? usd : null }))
   }
   /** Who can be given a job now. */
   able(): Life[] { return this.people.ids().flatMap((id) => { try { return [this.living(id)] } catch { return [] } }) }
@@ -511,6 +520,19 @@ export class Jobs {
   }
 
   // ---- looked at again and again
+  /** Asks what the work has cost since the last time. No job is stopped for it. */
+  async count(ask: (of: Paid[]) => Promise<Cost[]>): Promise<void> {
+    const open = this.all<{ id: number; creature: number; from_at: number; to_at: number | null }>('SELECT id, creature, from_at, to_at FROM works WHERE settled = 0 ORDER BY id LIMIT 500')
+    if (!open.length) return
+    const at = this.now(), costs = await ask(open.map((w) => ({ id: w.id, creature: w.creature, from: w.from_at, to: w.to_at }))), was = new Map(open.map((w) => [w.id, w]))
+    this.tx(() => {
+      for (const c of costs) {
+        const w = was.get(c.id)
+        if (!w || !Number.isFinite(c.usd) || c.usd < 0) continue
+        this.run('UPDATE works SET usd = ?, counted = ?, settled = ? WHERE id = ?', c.usd, c.counted ? 1 : 0, w.to_at !== null && at - w.to_at > SETTLE_MS ? 1 : 0, c.id)
+      }
+    })
+  }
   /** What is due begins, who is gone has no job any more, and what is still owed is told. */
   settle(): void {
     const gone = (l: Life) => { const x = this.people.life(l.creature); return x !== undefined && (x === null || x.id !== l.life || x.alone) }
