@@ -62,7 +62,7 @@ test('a whole house goes into a file and comes out of it in another house', asyn
   const file = await saved(a)
   assert.equal([2, 1].some((id) => existsSync(join(a.dataOf(id), 'control', 'pause'))), false, 'a backup lets everybody go on')
   for (const s of ['of-moss', 'the key', 'its own change', 'Moss']) assert.equal(file.includes(s), false, s)
-  assert.deepEqual(readdirSync(join(p.roots.keeperData, 'moving')).sort(), ['house.wren', 'last.json', 'made.json'])
+  assert.deepEqual(readdirSync(join(p.roots.keeperData, 'moving')).sort(), ['house.evoflock', 'last.json', 'made.json'])
 
   const b = await demo({ size: 0 })
   try {
@@ -92,7 +92,7 @@ test('a whole house goes into a file and comes out of it in another house', asyn
     assert.equal(existsSync(join(home(b, 2), 'engine', 'node_modules')), false)
     // nothing of the file or its key is left
     assert.equal(existsSync(join(q.roots.envDir, 'moving-in.json')), false)
-    assert.equal(existsSync(join(q.roots.keeperData, 'moving', 'coming.wren')), false)
+    assert.equal(existsSync(join(q.roots.keeperData, 'moving', 'coming.evoflock')), false)
     // they sleep, from the moment it was saved on
     assert.deepEqual(readRegistry(q.roots.keeperData).map((c) => [c.id, c.enabled]), [[2, false], [3, false]])
     assert.equal(readPause(join(q.roots.keeperData, 'creatures', '2'))!.at, seen.coming!.holds!.at)

@@ -13,7 +13,7 @@ export type PlanView = { state: PlanState; email: string | null; since: number |
 
 const AUTHORIZE = 'https://auth.openai.com/api/accounts/authorize'
 const TOKEN = 'https://auth.openai.com/api/accounts/oauth/token'
-const NAME = 'wren', NEW_CLIENT = 'dynamic_agent_client'
+const NAME = 'evoflock', NEW_CLIENT = 'dynamic_agent_client'
 const DIRECT = 'chatgpt.tokens.use.direct'
 const SCOPE = `openid profile email offline_access resource.invoke ${DIRECT}`
 const PATH = '/auth/callback'

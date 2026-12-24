@@ -61,7 +61,7 @@ export function housePages({ ask, json, readBody, log, dir }: Needs) {
     res.writeHead(part ? 206 : 200, {
       'content-type': 'application/octet-stream', 'content-length': String(made.size - (part ? from : 0)), 'cache-control': 'no-store', 'accept-ranges': 'bytes', etag: tag,
       ...(part ? { 'content-range': `bytes ${from}-${made.size - 1}/${made.size}` } : {}),
-      'content-disposition': `attachment; filename="wren-house-${new Date(made.at).toISOString().slice(0, 10)}.wren"`,
+      'content-disposition': `attachment; filename="evoflock-house-${new Date(made.at).toISOString().slice(0, 10)}.evoflock"`,
     })
     if (req.method === 'HEAD') return void res.end()
     createReadStream(file, part ? { start: from } : {}).on('error', () => res.destroy()).pipe(res)

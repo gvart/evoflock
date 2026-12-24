@@ -8,7 +8,7 @@ import { html } from '../lib/view.js'
 import { field, sentence } from './connections-forms.js'
 import { able, carry, change, copy, face, short, SPARK } from './jobs-parts.js'
 
-const KINDS = [['call', 'A program calls', 'Your shop, a script, another app'], ['mail', 'A new e-mail', 'In a mailbox of yours'], ['issues', 'A new issue on GitHub', 'In a project of yours'], ['files', 'A new or changed file', 'In a folder on Wren’s computer']]
+const KINDS = [['call', 'A program calls', 'Your shop, a script, another app'], ['mail', 'A new e-mail', 'In a mailbox of yours'], ['issues', 'A new issue on GitHub', 'In a project of yours'], ['files', 'A new or changed file', 'In a folder on Evoflock’s computer']]
 const MOST = [1, 5, 10, 25, 50, 100, 200, 500]
 const whatOf = (s) => (s.kind === 'call' ? 'When a program calls' : s.kind === 'mail' ? `When an e-mail comes from ${s.anyone ? 'anybody' : s.from.length === 1 ? s.from[0] : `one of ${s.from.length} senders`}` : s.kind === 'issues' ? `When an issue is opened in ${s.repo}` : `When a file is new or changed${s.folder ? ` in ${s.folder}` : ''}`)
 const whoOf = (s) => (s.who === 'fit' ? 'whoever fits best' : s.gone ? 'nobody' : nameOf(byId(s.who)))
@@ -77,7 +77,7 @@ ${f.anyone ? '' : field({ id: 'sf', label: 'From whom', value: f.from, holder: '
 ${row('any', 'From everybody', f.anyone ? 'Whoever opens an issue there starts a job, strangers too.' : 'Off: only issues of people who belong to the project start a job.', toggle({ on: f.anyone, label: 'Issues from everybody', onchange: (v) => set({ anyone: v }) }))}`
   }
   const all = cx.data.folders
-  if (!all) return html`<p class="ain">No folder is watched on Wren’s computer. Whoever set Wren up there can choose one with <b>WATCH_DIR</b>, as the self-hosting guide says. With the app on this computer that is not possible yet: let a program call instead.</p>`
+  if (!all) return html`<p class="ain">No folder is watched on Evoflock’s computer. Whoever set Evoflock up there can choose one with <b>WATCH_DIR</b>, as the self-hosting guide says. With the app on this computer that is not possible yet: let a program call instead.</p>`
   return row('dir', 'Which folder', 'Files right in it count. Those in folders further down, hidden ones and links don’t.', pick({ value: f.folder, label: 'Which folder', options: [...new Set([...all, f.folder])].map((v) => ({ value: v, label: v || 'The watched folder itself' })), onchange: (v) => set({ folder: v }) }))
 }
 const cannot = (cx, f) => (['mail', 'issues'].includes(f.kind) && !through(cx, f.kind).length) || (f.kind === 'files' && !cx.data.folders)

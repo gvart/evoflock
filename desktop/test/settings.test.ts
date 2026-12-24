@@ -11,7 +11,7 @@ test('settings are kept, and a broken file or value falls back to the default', 
   const f = file()
   const s = new Settings(f)
   assert.deepEqual(s.now, DEFAULTS)
-  s.set({ onClose: 'sleep', origin: 'http://wren.local:8080' })
+  s.set({ onClose: 'sleep', origin: 'http://evoflock.local:8080' })
   assert.equal(new Settings(f).now.onClose, 'sleep')
   writeFileSync(f, JSON.stringify({ ...JSON.parse(readFileSync(f, 'utf8')), theme: 'pink', origin: 'file:///x', key: 'A', edge: false, extra: 1 }))
   const again = new Settings(f).now

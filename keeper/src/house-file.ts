@@ -12,7 +12,7 @@ import { createGunzip, createGzip } from 'node:zlib'
  *  password. What follows is packed (gzip) and then sealed in pieces (AES-256-GCM). The number of a piece and whether it is
  *  the last one are its nonce, so none can be left out, moved, changed or cut off at the end without a word. No key is used
  *  for two files. Unpacked it is a list of parts, each with a head in JSON and any number of bytes. */
-const MAGIC = Buffer.from('WRENHOUSE1\n')
+const MAGIC = Buffer.from('EVOFLOCKHOUSE1\n')
 const PIECE = 1024 * 1024, TAG = 16
 // what making the key costs: 128 MB and about a second on a small computer. A file may ask for no more
 const COST = { N: 2 ** 17, r: 8, p: 1 }
@@ -121,7 +121,7 @@ async function start(file: string): Promise<{ header: Buffer; check: Buffer; at:
   try {
     const first = Buffer.alloc(MAGIC.length + 4)
     await f.read(first, 0, first.length, 0)
-    if (!first.subarray(0, MAGIC.length).equals(MAGIC)) throw new BadFile(first.subarray(0, 9).toString() === 'WRENHOUSE' ? 'This file was made by a newer version. Bring this one up to date first.' : NOT_ONE)
+    if (!first.subarray(0, MAGIC.length).equals(MAGIC)) throw new BadFile(first.subarray(0, 13).toString() === 'EVOFLOCKHOUSE' ? 'This file was made by a newer version. Bring this one up to date first.' : NOT_ONE)
     const size = first.readUInt32BE(MAGIC.length)
     if (size > 4096) throw new BadFile(DAMAGED)
     const rest = Buffer.alloc(size + 32)

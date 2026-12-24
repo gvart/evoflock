@@ -1,4 +1,4 @@
-// Another computer: the app goes there over SSH and puts Wren on it (deploy/from-app.sh), as a house of its own or as a place
+// Another computer: the app goes there over SSH and puts Evoflock on it (deploy/from-app.sh), as a house of its own or as a place
 // where creatures of a house live. SSH is spoken by the app itself, so that a password can be typed in its window.
 import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
@@ -37,9 +37,9 @@ function ownKeys(home: string): string[] {
 /** What a Linux says of itself, checked before anything is copied. */
 export function unfitThere(said: string): string | null {
   const v = Object.fromEntries(said.split('\n').flatMap((l) => { const i = l.indexOf('='); return i > 0 ? [[l.slice(0, i), l.slice(i + 1).trim()]] : [] }))
-  if (v.system !== 'Linux') return `That computer runs ${v.system === 'Darwin' ? 'macOS' : v.system || 'something else'}. Wren can be put on Linux from here. On a Mac or on Windows, install this app there.`
-  if (!/^(x86_64|aarch64|arm64)$/.test(v.kind ?? '')) return 'That computer has a 32-bit system. Wren needs a 64-bit one, such as Raspberry Pi OS (64-bit).'
-  if (v.apt !== 'yes' || v.systemd !== 'yes') return 'Wren can be put on Debian, Ubuntu, Raspberry Pi OS and systems made from them. This is another one.'
+  if (v.system !== 'Linux') return `That computer runs ${v.system === 'Darwin' ? 'macOS' : v.system || 'something else'}. Evoflock can be put on Linux from here. On a Mac or on Windows, install this app there.`
+  if (!/^(x86_64|aarch64|arm64)$/.test(v.kind ?? '')) return 'That computer has a 32-bit system. Evoflock needs a 64-bit one, such as Raspberry Pi OS (64-bit).'
+  if (v.apt !== 'yes' || v.systemd !== 'yes') return 'Evoflock can be put on Debian, Ubuntu, Raspberry Pi OS and systems made from them. This is another one.'
   if (v.sudo !== 'yes' && v.uid !== '0') return 'There is no sudo on that computer. Log in as root, or install sudo there.'
   if (Number(v.memory) < 900_000) return 'That computer has less than 1 GB of memory, which is too little.'
   if (Number(v.disk) < 4_000_000) return 'That computer has less than 4 GB free on its disk, which is too little.'
@@ -145,8 +145,8 @@ export class Other {
       if ((await this.run(`sudo -S -p '' -k true`, { send: `${this.password}\n` })).code !== 0) throw new Error(`${this.there.user} may not install programs there, or sudo has another password.`)
     }
     told.step('copy')
-    const stage = (await this.run('d=$(mktemp -d /tmp/wren-XXXXXXXX) && chmod 755 "$d" && echo "$d"')).out.trim().split('\n').at(-1)!
-    if (!/^\/tmp\/wren-\w{8}$/.test(stage)) throw new Error('Nothing can be written to /tmp there.')
+    const stage = (await this.run('d=$(mktemp -d /tmp/evoflock-XXXXXXXX) && chmod 755 "$d" && echo "$d"')).out.trim().split('\n').at(-1)!
+    if (!/^\/tmp\/evoflock-\w{8}$/.test(stage)) throw new Error('Nothing can be written to /tmp there.')
     try {
       await this.copy(source, stage)
       told.step('install')

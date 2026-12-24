@@ -264,7 +264,7 @@ test('on this computer itself: what nobody can promise is said', () => {
 
 test('whoever is woken from a file that was brought starts without the internet and without commands, before anything of them runs', async (t) => {
   const w = await world(t)
-  const file = { format: 'wren-genome', v: 1, name: 'Stranger', made: 1, day: 1, generation: 1, genes: { beliefs: [{ text: 'Rain is good.', strength: 0.5, valence: 0 }] } }
+  const file = { format: 'evoflock-genome', v: 1, name: 'Stranger', made: 1, day: 1, generation: 1, genes: { beliefs: [{ text: 'Rain is good.', strength: 0.5, valence: 0 }] } }
   const { card } = await w.s.handle({ do: 'genome-add', genome: file })
   const r = await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with', from: { genome: card!.id } })
   assert.ok(r.ok, r.error)
@@ -278,7 +278,7 @@ test('whoever is woken from a file that was brought starts without the internet 
 test('where a computer can do neither, someone from a file is born all the same', async (t) => {
   const w = await world(t, { canWall: false })
   w.made.broken = true
-  const { card } = await w.s.handle({ do: 'genome-add', genome: { format: 'wren-genome', v: 1, name: 'Stranger', made: 1, day: 1, generation: 1, genes: { beliefs: [] } } })
+  const { card } = await w.s.handle({ do: 'genome-add', genome: { format: 'evoflock-genome', v: 1, name: 'Stranger', made: 1, day: 1, generation: 1, genes: { beliefs: [] } } })
   const r = await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with', from: { genome: card!.id } })
   assert.ok(r.ok, r.error)
   await helper.lastBirth

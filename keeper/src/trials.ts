@@ -964,7 +964,7 @@ export function makeTrials(file: string, o: TrialHost) {
           case 'trial-file': {
             const { r, kid, genes } = born(c.id, c.child), name = c.name === undefined ? `No. ${kid.n}` : line(c.name, 80), tests = resultsIn(r.tests, kid.cells, r.at)
             if (!name) throw new Refused(400, 'name must be 1 to 80 characters')
-            return { ok: true, genome: parseGenome({ format: 'wren-genome', v: 1, name, made: o.clock(), day: null, generation: generationOf(r, kid), genes, ...(tests.length ? { tests } : {}) }) }
+            return { ok: true, genome: parseGenome({ format: 'evoflock-genome', v: 1, name, made: o.clock(), day: null, generation: generationOf(r, kid), genes, ...(tests.length ? { tests } : {}) }) }
           }
           case 'trial-test-get': return { ok: true, trial: { test: test(c.id) } }
           case 'trial-test-add': return { ok: true, trial: { test: addTest(parseTest(c.test)) } }

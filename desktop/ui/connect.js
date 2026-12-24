@@ -43,9 +43,9 @@ $('here-get').addEventListener('click', () => call('getDocker'))
 $('here-back').addEventListener('click', () => { void call('hereCancel'); show('first') })
 
 // ---- another computer
-const OTHER = [['reach', 'Reach it'], ['check', 'See whether Wren fits there'], ['copy', 'Copy Wren there'], ['install', 'Install it, which takes 5 to 20 minutes'], ['open', 'Open the door']]
+const OTHER = [['reach', 'Reach it'], ['check', 'See whether Evoflock fits there'], ['copy', 'Copy Evoflock there'], ['install', 'Install it, which takes 5 to 20 minutes'], ['open', 'Open the door']]
 const JOIN = [['share', 'Open this house for it: the house starts again for a moment'], ...OTHER.slice(0, 4)].sort((a, b) => ['reach', 'share', 'check', 'copy', 'install'].indexOf(a[0]) - ['reach', 'share', 'check', 'copy', 'install'].indexOf(b[0]))
-$('other-title').textContent = joining ? 'Add a computer' : 'Put Wren on another computer'
+$('other-title').textContent = joining ? 'Add a computer' : 'Put Evoflock on another computer'
 $('other-lead').textContent = joining ? 'Creatures can live on it, and you see them here with the others.' : 'It should be one that stays on, in the same network as this one.'
 $('other-back').textContent = joining ? 'Close' : 'Choose another place'
 function drawOther() {

@@ -3,7 +3,7 @@
 Plain
 HTML, CSS and JavaScript modules: no build step, no library, nothing from the internet.
 
-Wren is for orchestrating agents and for breeding better ones. Pages put these two first; that the creatures live lives of their own is how it works.
+Evoflock is for orchestrating agents and for breeding better ones. Pages put these two first; that the creatures live lives of their own is how it works.
 
 ## See it
 

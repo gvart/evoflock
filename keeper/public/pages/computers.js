@@ -50,7 +50,7 @@ function add(cx) {
     : html`<button type="button" class="btn pri" ?disabled=${cx.state.busy} onclick=${() => code(cx)}>Get a code for it</button>`}</section>`
   // the code is a part of the command, so it is typed nowhere else
   return html`<section class="cpa" key="add"><h2 class="h2">Add a computer</h2><ol>
-<li><b>1. Get Wren onto the new one</b><p class="sm">Download it there as you did here, and open a terminal in its folder.</p></li>
+<li><b>1. Get Evoflock onto the new one</b><p class="sm">Download it there as you did here, and open a terminal in its folder.</p></li>
 <li><b>2. Run this there</b><div class="cpk"><code class="mn">${p.command}</code><button type="button" class="tx" onclick=${() => copy(p.command)}>Copy</button></div><p class="sm" role="status">${left > 0 ? `Works once, for ${left} more ${left === 1 ? 'minute' : 'minutes'}.` : 'This code is too old now.'}</p><button type="button" class="tx" ?disabled=${cx.state.busy} onclick=${() => code(cx)}>New code</button></li>
 <li><b>3. It shows up here</b><p class="sm">Then you can wake a creature on it.</p></li></ol></section>`
 }
@@ -63,6 +63,6 @@ export default {
   view(cx) {
     const { hosts, alone } = cx.data, off = hosts.filter((h) => h.status === 'unreachable').length, n = hosts.length + 1
     const line = n === 1 ? 'One computer, this one.' : `${NUM[n] ?? n} computers, ${off ? `${off === 1 ? 'one' : off} can’t be reached` : hosts.some((h) => h.status !== 'online') ? 'one not heard from yet' : n === 2 ? 'both on' : 'all on'}.`
-    return frame(cx, { title: 'Where they live', line, body: html`${(house.needs?.machine ?? []).map((m) => html`<p class="cpw2" role="status">${icon('warn', 18)}<span>${m.text}</span></p>`)}<div class="cpg">${card(cx, null)}${hosts.map((h) => card(cx, h))}${alone ? html`<section class="cpa" key="add"><h2 class="h2">Add a computer</h2><p class="asn">This house keeps to one computer. Others can join a house that was set up with Wren’s own installation.</p></section>` : add(cx)}</div>` })
+    return frame(cx, { title: 'Where they live', line, body: html`${(house.needs?.machine ?? []).map((m) => html`<p class="cpw2" role="status">${icon('warn', 18)}<span>${m.text}</span></p>`)}<div class="cpg">${card(cx, null)}${hosts.map((h) => card(cx, h))}${alone ? html`<section class="cpa" key="add"><h2 class="h2">Add a computer</h2><p class="asn">This house keeps to one computer. Others can join a house that was set up with Evoflock’s own installation.</p></section>` : add(cx)}</div>` })
   },
 }

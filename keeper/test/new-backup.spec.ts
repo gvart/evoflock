@@ -42,7 +42,7 @@ async function save(page: Page, why: RegExp): Promise<string> {
   if (String(why).includes('move')) await page.getByRole('dialog').getByRole('button', { name: 'Pause and save' }).click()
   await expect(page.getByText('Your file is ready')).toBeVisible({ timeout: 15_000 })
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Download it' }).click()])
-  expect(file.suggestedFilename()).toMatch(/^wren-house-\d{4}-\d\d-\d\d\.wren$/)
+  expect(file.suggestedFilename()).toMatch(/^evoflock-house-\d{4}-\d\d-\d\d\.evoflock$/)
   return file.path()
 }
 

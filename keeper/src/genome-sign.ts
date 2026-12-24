@@ -1,7 +1,7 @@
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, type KeyObject } from 'node:crypto'
 import { existsSync, linkSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { canonical, type Genome } from './genes.ts'
+import { canonical, FORMAT, type Genome } from './genes.ts'
 import { Invalid } from './settings.ts'
 
 /** Every .genome file that leaves this house is signed with the key of the house. That says two things, and no more: nobody
@@ -24,7 +24,7 @@ const publicOf = (k: KeyObject): string => createPublicKey(k).export({ format: '
 export const ownKey = (keeperData: string): string | null => (existsSync(join(keeperData, FILE)) ? publicOf(houseKey(keeperData)) : null)
 
 /** What is signed: the file without its signature, always written the same way. */
-const said = (g: object): Buffer => { const { signed: _, ...rest } = g as { signed?: unknown }; return Buffer.from(`wren-genome\n${canonical(rest)}`) }
+const said = (g: object): Buffer => { const { signed: _, ...rest } = g as { signed?: unknown }; return Buffer.from(`${FORMAT}\n${canonical(rest)}`) }
 
 export function signGenome(keeperData: string, g: Genome): Genome {
   const key = houseKey(keeperData), { signed: _, ...rest } = g

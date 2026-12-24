@@ -44,10 +44,10 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends iptables rsync tini \
  && rm -rf /var/lib/apt/lists/*
 # what the creatures' image is built from, and the engine they are born with
-COPY deploy/ /opt/wren/deploy/
-COPY engine/ /opt/wren/engine/
+COPY deploy/ /opt/evoflock/deploy/
+COPY engine/ /opt/evoflock/engine/
 COPY deploy/house/house-entry.sh /usr/local/sbin/house-entry
-RUN rm -rf /opt/wren/engine/node_modules /opt/wren/engine/test && chmod 0755 /usr/local/sbin/house-entry
+RUN rm -rf /opt/evoflock/engine/node_modules /opt/evoflock/engine/test && chmod 0755 /usr/local/sbin/house-entry
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["tini", "--", "/usr/local/sbin/house-entry"]
 CMD []

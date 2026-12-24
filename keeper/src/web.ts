@@ -554,7 +554,7 @@ function makeSite(o: SiteOptions) {
     // the helper's own writes of accounts.json
     const accountWrites = eventsWhere("type = 'owner-command' AND source = 'keeper' AND at >= ? ORDER BY seq", since - DAY)
       .filter((e) => { const p = obj(e.payload); return (p.do === 'accounts-add' || p.do === 'accounts-remove') && p.ok === true }).map((e) => e.at)
-    // Wren's own saves, as it announced them
+    // the creature's own saves, as it announced them
     const selfAccountWrites = eventsWhere("type IN ('account-saved', 'account-removed') AND source = 'creature' AND at >= ? ORDER BY seq", since - DAY).map((e) => e.at)
     const all = findLeads({
       host: [...before, ...host], said: saidFrom(said), spans: spansFrom(said),

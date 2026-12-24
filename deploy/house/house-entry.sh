@@ -9,7 +9,7 @@
 # open. "== ready" comes when the page answers.
 set -euo pipefail
 step() { echo "== $1"; }
-SRC=/opt/wren
+SRC=/opt/evoflock
 WHY="This is a newer version of the program you run on."
 
 step folders

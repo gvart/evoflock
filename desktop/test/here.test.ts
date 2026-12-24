@@ -3,13 +3,13 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { findDocker, fingerprint, freePort, Here, LABEL, runArgs, unfit, type Kept, type Run } from '../src/here.ts'
+import { findDocker, fingerprint, freePort, Here, LABEL, OLD, runArgs, unfit, VOLUME, type Kept, type Run } from '../src/here.ts'
 
 const source = () => { const d = mkdtempSync(join(tmpdir(), 'house-')); for (const p of ['deploy', 'engine', 'keeper']) { mkdirSync(join(d, p, 'node_modules'), { recursive: true }); writeFileSync(join(d, p, 'a.ts'), p) } return d }
 
 /** A computer with a pretended docker: `is` is what there is, and every command is written down. */
-function world(o: { info?: object | string; kept?: Kept; build?: number; ends?: boolean; platform?: NodeJS.Platform; docker?: boolean } = {}) {
-  const is = { up: false, made: null as string | null, image: new Set<string>(), awake: typeof o.info !== 'string', said: '' }
+function world(o: { info?: object | string; kept?: Kept; build?: number; ends?: boolean; platform?: NodeJS.Platform; docker?: boolean; /** a house of the app when it was called Wren */ old?: boolean; volume?: string } = {}) {
+  const is = { up: false, made: null as string | null, image: new Set<string>(), awake: typeof o.info !== 'string', said: '', old: o.old === true }
   const calls: string[][] = [], steps: string[] = []
   let kept: Kept | null = o.kept ?? null
   const ok = (out = '') => ({ code: 0, out, err: '' }), no = (err = 'no') => ({ code: 1, out: '', err })
@@ -18,6 +18,12 @@ function world(o: { info?: object | string; kept?: Kept; build?: number; ends?: 
     if (!/docker(\.exe)?$/.test(cmd)) { calls.push([cmd, ...a]); is.awake = true; return ok() }
     if (a[0] === 'info') return is.awake ? ok(JSON.stringify(typeof o.info === 'object' ? o.info : { OSType: 'linux', MemTotal: 8e9 })) : no(String(o.info))
     if (a[0] !== 'logs' && !(a[1] === 'inspect')) calls.push(a)
+    if (a[0] === 'volume') return o.old ? ok('ok') : no(o.volume ?? 'Error response from daemon: get wren-house: no such volume')
+    if (a.at(-1) === OLD.name) {
+      if (a[0] === 'rm') { is.old = false; return ok() }
+      if (a[0] === 'stop') return ok()
+      return is.old && a[3]!.includes(OLD.label) ? ok('true abc.8481.alone.k\n') : no()
+    }
     if (a[0] === 'desktop') { is.awake = true; return ok() }
     if (a[0] === 'image' && a[1] === 'inspect') return is.image.has(a.at(-1)!) ? ok('ok') : no()
     if (a[0] === 'build') { x.line?.('#1 fetching'); if (o.build) return no('boom'); is.image.add(a[a.indexOf('-t') + 1]!); return ok() }
@@ -72,6 +78,18 @@ test('the next start leaves alone what runs, starts what was stopped, and makes 
   assert.deepEqual(verbs(w.calls), ['build', 'stop', 'rm', 'run', 'image ls', 'image rm'], 'built while the old one still runs')
   assert.deepEqual(w.kept(), before)
   assert.equal(w.is.image.size, 1)
+})
+
+test('a house from when the app was called Wren gets the new names, and everybody in it stays', async () => {
+  const w = world({ old: true, kept: { key: 'k', port: 8481, shared: false, boardPort: 8444 } })
+  assert.equal(await w.here.up(), true)
+  assert.deepEqual(verbs(w.calls).slice(0, 4), ['build', 'stop', 'rm', 'run'], 'built while the old one still runs')
+  assert.equal(w.is.old, false)
+  const args = w.calls.find((c) => c[0] === 'run')!
+  assert.ok(args.includes(`${OLD.volume}:/house`) && args.includes('evoflock') && args.includes('127.0.0.1:8481:8080'))
+  const doubt = world({ volume: 'Cannot connect to the Docker daemon' })
+  assert.equal(await doubt.here.up(), false, 'no empty house takes its place')
+  assert.ok(!verbs(doubt.calls).includes('run'))
 })
 
 test('sharing it opens it to the network, and is taken back when that fails', async () => {
@@ -132,9 +150,9 @@ test('a house is known by all that it is made from, but not by what is only ther
 
 test('a free port is found, and the house is run as its start script needs it', async () => {
   assert.equal(await freePort(10, async (p) => p > 12), 13)
-  const args = runArgs({ key: 'k', port: 8480, shared: false, boardPort: 8443 }, { image: 'i', hash: 'h', timeZone: 'UTC', passwordHash: 'p', keyHash: 'q' })
+  const args = runArgs({ key: 'k', port: 8480, shared: false, boardPort: 8443 }, { image: 'i', hash: 'h', timeZone: 'UTC', passwordHash: 'p', keyHash: 'q', volume: VOLUME })
   const entry = readFileSync(join(import.meta.dirname, '../../deploy/house/house-entry.sh'), 'utf8')
   assert.match(entry, /\/house\/\$d/)
-  for (const a of ['--privileged', 'wren-house:/house', 'WEB_APP_KEY_HASH=q', 'AROUND_HOST=host.docker.internal']) assert.ok(args.includes(a), a)
+  for (const a of ['--privileged', 'evoflock-house:/house', 'WEB_APP_KEY_HASH=q', 'AROUND_HOST=host.docker.internal']) assert.ok(args.includes(a), a)
   assert.ok(!args.some((a) => a.includes('docker.sock')), 'the computer’s own Docker is not given to it')
 })

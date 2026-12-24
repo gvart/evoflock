@@ -21,7 +21,7 @@ export type Places = {
 
 /** The folder of the files that are made, brought and on their way. It is in none of them. */
 export const movingDir = (p: Places) => join(p.roots.keeperData, 'moving')
-export const MADE = 'house.wren', COMING = 'coming.wren', ARRIVED = 'arrived.json', FAILED = 'failed.json', SETTLING = 'settling', FOLLOW = 'follow-engine'
+export const MADE = 'house.evoflock', COMING = 'coming.evoflock', ARRIVED = 'arrived.json', FAILED = 'failed.json', SETTLING = 'settling', FOLLOW = 'follow-engine'
 /** What waits to be unpacked, with the key of its file: only root gets into that folder. */
 export const markerFile = (p: Places) => join(p.roots.envDir, 'moving-in.json')
 export type Marker = { key: string; /** when it was saved */ at: number; tries: number; passwordChanged: boolean; /** whose homes and minds are in it */ creatures: Guest[] }

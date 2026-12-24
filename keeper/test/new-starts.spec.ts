@@ -64,7 +64,7 @@ for (const [width, theme] of [[1440, 'dark'], [390, 'light']] as const) test(`fr
     await button('Switch it on').click()
     await expect(page.getByRole('heading', { level: 1, name: 'My shop' })).toBeVisible()
     const key = (await page.locator('.stk code').first().textContent())!, id = page.url().split('/').at(-1)!
-    expect(key).toMatch(/^wren_/)
+    expect(key).toMatch(/^evoflock_/)
     await looks('key')
     const call = (text: string, k = key) => fetch(`${house.base}/api/call/${id}`, { method: 'POST', headers: { authorization: `Bearer ${k}`, 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Order 17', text }) })
     const { job } = await (await call('Two <b>lamps</b>')).json() as { job: number }

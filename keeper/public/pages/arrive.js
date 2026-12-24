@@ -65,7 +65,7 @@ const back = (cx) => html`<a class="tx" href=${cx.href('start')}>${icon('back', 
 
 const choose = (cx, d) => page('Start from a backup', 'Bring the file that you saved in your other house. Everyone in it moves in here.', html`${wrong(cx.state.wrong || (d.failed ? `They could not move in. ${said(d.failed)}` : ''))}
 ${up ? html`${bar(up.have / up.size, `${large(up.have)} of ${large(up.size)}`)}<button type="button" class="tx" onclick=${() => leave(cx)}>Stop</button>`
-  : html`<label class=${`ard${cx.state.over ? ' on' : ''}`} ondragover=${(e) => { e.preventDefault(); if (!cx.state.over) cx.set({ over: true }) }} ondragleave=${() => cx.set({ over: false })} ondrop=${(e) => { e.preventDefault(); cx.state.over = false; void bring(cx, e.dataTransfer.files[0]) }}><b>Choose the file</b><span class="sm">Its name ends in .wren. You can also drop it here.</span><input type="file" class="vh" onchange=${(_e, el) => { const f = el.files[0]; el.value = ''; void bring(cx, f) }}></label>${back(cx)}`}`)
+  : html`<label class=${`ard${cx.state.over ? ' on' : ''}`} ondragover=${(e) => { e.preventDefault(); if (!cx.state.over) cx.set({ over: true }) }} ondragleave=${() => cx.set({ over: false })} ondrop=${(e) => { e.preventDefault(); cx.state.over = false; void bring(cx, e.dataTransfer.files[0]) }}><b>Choose the file</b><span class="sm">Its name ends in .evoflock. You can also drop it here.</span><input type="file" class="vh" onchange=${(_e, el) => { const f = el.files[0]; el.value = ''; void bring(cx, f) }}></label>${back(cx)}`}`)
 
 const locked = (cx, d) => { const c = d.coming; return c.reading
   ? page('Reading the file', 'All of it is checked before anything here changes.', html`${bar(c.bytes / c.size, `${large(c.bytes)} of ${large(c.size)}`)}`)

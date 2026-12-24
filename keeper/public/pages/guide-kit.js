@@ -10,7 +10,7 @@ export const PIC = {
 }
 /** Three that work together in the first chapters, and what each is good at. */
 export const CREW = [
-  { name: 'Wren', colour: PINK, sign: 'explorer', good: 'finding things' },
+  { name: 'Robin', colour: PINK, sign: 'explorer', good: 'finding things' },
   { name: 'Moss', colour: SAND, sign: 'friend', good: 'words' },
   { name: 'Pip', colour: GREEN, sign: 'maker', good: 'pictures' },
 ]

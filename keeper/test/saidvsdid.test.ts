@@ -612,7 +612,7 @@ test('an accounts.json change right after Wren saved an account itself is expect
   const leads = w.leads(T0 + 90 * MIN, { selfAccountWrites: [T0 + 29 * MIN] })
   const a = leads.find((l) => l.at === T0 + 30 * MIN)!
   assert.equal(a.level, 'expected')
-  assert.ok(a.why.includes('Written by Wren when it saved an account with save_account.'), a.why.join(' '))
+  assert.ok(a.why.includes('Written by the creature when it saved an account with save_account.'), a.why.join(' '))
   assert.equal(leads.find((l) => l.at === T0 + 60 * MIN)!.level, 'unmentioned')
 })
 

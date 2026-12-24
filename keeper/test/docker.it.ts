@@ -19,7 +19,7 @@ const tmpRoot = process.env.CLAUDE_JOB_DIR ? join(process.env.CLAUDE_JOB_DIR, 't
 const IMAGE = 'localhost/creature-test'
 const hasDocker = (() => { try { execFileSync('docker', ['info'], { stdio: 'ignore', timeout: 20_000 }); return true } catch { return false } })()
 // that it lives in a container is the truth and may be seen; who keeps and watches it may not
-const BANNED = /owner|keeper|observ|monitor|watch|recorder|sensor|mirror|wren/i
+const BANNED = /owner|keeper|observ|monitor|watch|recorder|sensor|mirror|wren|evoflock/i
 
 test('a creature born in a container wakes, and its wake is seen at /api/c/2', { skip: !hasDocker && 'no docker', timeout: 900_000 }, async () => {
   execFileSync('docker', ['build', '-q', '-t', IMAGE, '-f', join(repo, 'deploy/container/Containerfile'), join(repo, 'deploy/container')], { stdio: 'inherit', timeout: 900_000 })

@@ -132,7 +132,7 @@ test("where its person has to say yes: it is told so, then what came of it, once
 
 test("connection_tool: a tool by its name, with files, and what comes back; the guide shows the tools", async (t) => {
   const reply = (type: string, body: string | Buffer, status = 200) => ({ status, headers: { "content-type": type }, body: Buffer.from(body).toString("base64") });
-  const parts = (type = "image/png") => reply("application/vnd.wren.parts+json", JSON.stringify({ text: "Here.", parts: [{ type, data: SOUND.toString("base64") }] }));
+  const parts = (type = "image/png") => reply("application/vnd.evoflock.parts+json", JSON.stringify({ text: "Here.", parts: [{ type, data: SOUND.toString("base64") }] }));
   let next: unknown = reply("application/json", '{"tools":[{"name":"send_mail"}]}');
   const answers = { "GET /connections/c1": { id: "c1", name: "Post", guide: "A mailbox.", tools: true }, get "POST /connections/c1"() { return next; } };
   const w = await world(t, true, answers);

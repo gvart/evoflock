@@ -183,7 +183,7 @@ for (const era of ['new', 'old'] as const) test(`a tool server of the ${era} pro
   assert.ok((await x.use('draw')).waits)
   await x.free()
   const d = await x.raw('POST', '/tools/draw', {})
-  assert.deepEqual([d.headers['content-type'], JSON.parse(d.bytes.toString())], ['application/vnd.wren.parts+json', { text: 'Here.', parts: [{ type: 'image/png', data: 'AAEC' }] }])
+  assert.deepEqual([d.headers['content-type'], JSON.parse(d.bytes.toString())], ['application/vnd.evoflock.parts+json', { text: 'Here.', parts: [{ type: 'image/png', data: 'AAEC' }] }])
   assert.deepEqual(await x.use('fail'), { status: 500, text: 'no luck' })
   if (era === 'new') await assert.rejects(x.use('asks'), /asks something back/)
   await assert.rejects(x.use('nope'), /no tool "nope"; it has search, draw/)

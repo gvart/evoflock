@@ -107,7 +107,7 @@ export function connectionLines(list: Connection[] | null | undefined): string |
 
 const fail = (e: unknown): CallToolResult => ({ isError: true, content: [{ type: "text", text: e instanceof Error ? e.message : String(e) }] });
 /** Words and files in one answer, as the relay gives them for a tool: {text, parts: [{type, data in base64}]} */
-const PARTS = "application/vnd.wren.parts+json";
+const PARTS = "application/vnd.evoflock.parts+json";
 const ENDS: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg", "audio/mpeg": "mp3", "audio/wav": "wav", "audio/ogg": "ogg", "video/mp4": "mp4", "application/pdf": "pdf", "text/plain": "txt", "text/csv": "csv", "application/json": "json", "application/zip": "zip" };
 const RECEIVED = "received";
 const inHome = (home: string, file: string) => path.resolve(home, file.replace(/^~(?=\/|$)/, home));

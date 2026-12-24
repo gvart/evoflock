@@ -16,7 +16,7 @@ export const versions = {
     const v = DAYS[t.s.v]
     return html`<div class="gtoy glass"><div class="gvb">${who(PINK, t.small ? 116 : 176, v.body, { lit: true })}<span class="gsay">“${v.says}”</span></div><span class="gvl" aria-hidden="true"></span>${DAYS.map((d, i) => html`<button type="button" class="gvn" aria-pressed=${String(i === t.s.v)} style=${`left:${8 + i * 16.8}%`} onclick=${() => t.set({ v: i })}><span></span><b>${d.name}</b></button>`)}</div><div class="gct">${t.s.v === 5 ? '' : html`<button type="button" class="btn pri" onclick=${() => t.set({ v: 5 })}>Come back to today</button>`}</div>`
   },
-  says: ({ s }) => (s.v === 5 ? 'This is Wren today.' : `Wren is as it was on ${DAYS[s.v].name.toLowerCase()}. Today is kept.`),
+  says: ({ s }) => (s.v === 5 ? 'This is Robin today.' : `Robin is as it was on ${DAYS[s.v].name.toLowerCase()}. Today is kept.`),
 }
 
 const PA = { shape: 'daring', sign: 'explorer', colour: PINK, voice: 'Look, look!', nature: 'curious' }, PB = { shape: 'finisher', sign: 'friend', colour: SAND, voice: 'Let me think.', nature: 'careful' }, CHILD = '#C4A8FF'
@@ -27,11 +27,11 @@ export const mixing = {
   view(t) {
     const { g } = t.s, from = (i) => (g[i] ? PB : PA), w = t.small ? (innerWidth < 360 ? 54 : 74) : 138, side = (i, v) => t.set((q) => ({ g: q.g.map((y, j) => (j === i ? v : y)) }))
     const shuffle = () => { let n; do n = g.map(() => (Math.random() < 0.5 ? 0 : 1)); while (n.join() === g.join() || new Set(n).size < 2); t.set({ g: n }) }
-    return html`<div class="gtoy dusk" onpointerdown=${pull((i, v) => side(Number(i), v))}><div class="gpa" style="left:13%">${who(PINK, w, PA)}<b>Wren</b></div><div class="gpa" style="left:87%">${who(SAND, w, PB)}<b>Moss</b></div>
-      <div class="grs">${BEADS.map((b, i) => html`<span class="grw"><span class="grp" aria-hidden="true"></span><span class="grl" aria-hidden="true">${b}</span><button type="button" class="gbe" data-drag=${i} data-rope aria-label=${`${b} from ${g[i] ? 'Moss' : 'Wren'}`} style=${`left:${(g[i] ? 78 : 22) + (t.small ? (g[i] ? 9 : -9) : 0)}%;background:${from(i).colour}`} onclick=${pressed(() => side(i, 1 - g[i]))}>${icon(['smile', 'star', PIC.heart, PIC.talk][i], 24, 1.9)}</button></span>`)}</div>
+    return html`<div class="gtoy dusk" onpointerdown=${pull((i, v) => side(Number(i), v))}><div class="gpa" style="left:13%">${who(PINK, w, PA)}<b>Robin</b></div><div class="gpa" style="left:87%">${who(SAND, w, PB)}<b>Moss</b></div>
+      <div class="grs">${BEADS.map((b, i) => html`<span class="grw"><span class="grp" aria-hidden="true"></span><span class="grl" aria-hidden="true">${b}</span><button type="button" class="gbe" data-drag=${i} data-rope aria-label=${`${b} from ${g[i] ? 'Moss' : 'Robin'}`} style=${`left:${(g[i] ? 78 : 22) + (t.small ? (g[i] ? 9 : -9) : 0)}%;background:${from(i).colour}`} onclick=${pressed(() => side(i, 1 - g[i]))}>${icon(['smile', 'star', PIC.heart, PIC.talk][i], 24, 1.9)}</button></span>`)}</div>
       <button type="button" class="gch" aria-label="Surprise me" onclick=${shuffle}>${who(CHILD, t.small ? 112 : 172, { shape: from(0).shape, sign: from(1).sign })}</button><span class="gsay kid">“${from(3).voice}”</span><span class="gnt">${from(2).nature}</span></div>`
   },
-  says({ s }) { const n = s.g.filter((x) => !x).length; return n === 4 ? 'This one has everything from Wren.' : !n ? 'This one has everything from Moss.' : `Somebody new. ${n === 1 ? 'One thing' : `${['', '', 'Two', 'Three'][n]} things`} from Wren, ${['', 'one', 'two', 'three'][4 - n]} from Moss.` },
+  says({ s }) { const n = s.g.filter((x) => !x).length; return n === 4 ? 'This one has everything from Robin.' : !n ? 'This one has everything from Moss.' : `Somebody new. ${n === 1 ? 'One thing' : `${['', '', 'Two', 'Three'][n]} things`} from Robin, ${['', 'one', 'two', 'three'][4 - n]} from Moss.` },
 }
 
 const COLOURS = ['#FF9ECF', '#E3B878', '#A9B8FF', '#9BD69B', '#F2A07B', '#7FD0C2', '#C4A8FF', '#8FC7E8', '#E5D36B', '#E58FA8', '#B7D36A', '#D6AE9A']

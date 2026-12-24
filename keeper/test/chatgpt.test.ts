@@ -38,14 +38,14 @@ test('the page to sign in on is asked for as OpenAI wants it, and again under th
   const u = new URL(w.p.begin(4321)), q = Object.fromEntries(u.searchParams)
   assert.equal(u.origin + u.pathname, 'https://auth.openai.com/api/accounts/authorize')
   const { state, nonce, code_challenge, ext_agent_host_id, ...rest } = q
-  assert.deepEqual(rest, { client_id: 'dynamic_agent_client', agent_name_hint: 'wren', response_type: 'code', redirect_uri: 'http://127.0.0.1:4321/auth/callback', scope: 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct', resource: 'https://api.openai.com/v1', code_challenge_method: 'S256' })
+  assert.deepEqual(rest, { client_id: 'dynamic_agent_client', agent_name_hint: 'evoflock', response_type: 'code', redirect_uri: 'http://127.0.0.1:4321/auth/callback', scope: 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct', resource: 'https://api.openai.com/v1', code_challenge_method: 'S256' })
   assert.ok([state, nonce, code_challenge].every((x) => x!.length === 43) && new Set([state, nonce, code_challenge]).size === 3)
   assert.match(ext_agent_host_id!, /^urn:uuid:[0-9a-f-]{36}$/)
   assert.equal(w.p.view().state, 'waiting')
   assert.equal(new URL(w.p.begin(null)).searchParams.get('redirect_uri'), 'http://127.0.0.1:1455/auth/callback')
   await w.enter()
   const again = new URL(w.p.begin(1)).searchParams
-  assert.deepEqual([again.get('client_id'), again.get('agent_name_hint'), again.get('ext_agent_host_id')], ['app_made_for_wren', null, ext_agent_host_id])
+  assert.deepEqual([again.get('client_id'), again.get('agent_name_hint'), again.get('ext_agent_host_id')], ['app_made_for_evoflock', null, ext_agent_host_id])
 })
 
 test('a sign-in is kept: what renews it in a file of its own, for its owner alone; the relay gets the other one until it ends', async (t) => {
@@ -99,7 +99,7 @@ test('it is renewed before it ends, once at a time, and what renews it changes e
   w.now.at += HOUR - 5 * 60_000
   await Promise.all([w.p.hold(), w.p.hold(), w.p.hold()])
   assert.equal(w.ai.asked.length, 2)
-  assert.deepEqual([w.ai.asked[1]!.grant_type, w.ai.asked[1]!.refresh_token, w.ai.asked[1]!.client_id], ['refresh_token', 'refresh-SENTINEL-1', 'app_made_for_wren'])
+  assert.deepEqual([w.ai.asked[1]!.grant_type, w.ai.asked[1]!.refresh_token, w.ai.asked[1]!.client_id], ['refresh_token', 'refresh-SENTINEL-1', 'app_made_for_evoflock'])
   assert.deepEqual([w.kept().refresh, w.key()], ['refresh-SENTINEL-2', 'access-SENTINEL-2'])
   assert.equal(w.kept().email, EMAIL)
 })
@@ -200,7 +200,7 @@ test('from another computer the address is pasted; nobody without a login or fro
   assert.equal((await x.call('POST', '/api/plans/chatgpt/login', undefined, { origin: 'http://evil.example' })).status, 403)
   // the name under which another computer knows this one
   const far = await new Promise<{ url: string; direct: boolean }>((yes, no) => {
-    const q = request(`${x.w.base}/api/plans/chatgpt/login`, { method: 'POST', headers: { host: 'wren.home:8080', origin: 'http://wren.home:8080', 'content-type': 'application/json', cookie: x.cookie } }, async (r) => { let s = ''; for await (const c of r) s += c; yes(JSON.parse(s)) })
+    const q = request(`${x.w.base}/api/plans/chatgpt/login`, { method: 'POST', headers: { host: 'evoflock.home:8080', origin: 'http://evoflock.home:8080', 'content-type': 'application/json', cookie: x.cookie } }, async (r) => { let s = ''; for await (const c of r) s += c; yes(JSON.parse(s)) })
     q.on('error', no).end()
   })
   assert.equal(far.direct, false)

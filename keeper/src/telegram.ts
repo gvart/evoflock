@@ -45,7 +45,7 @@ const EVERY = 20_000, CODE_MS = 10 * 60_000, DRAFT_MS = 86_400_000
 const MAX_TOLD = 500, MAX_DRAFTS = 30, AT_ONCE = 8, MAX_TRIES = 5
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const HELP = 'I tell you here what needs you, and when a job is done.\n\n• Press a button to answer.\n• Reply to a message to answer it in your own words, or to write to whoever it is from.\n• Write anything else to give it to somebody as a job.\n\n/needs shows what needs you now, /jobs the jobs that are open.'
-const NO_YES = 'There is more to it than fits here. To say yes, look at it in Wren.'
+const NO_YES = 'There is more to it than fits here. To say yes, look at it in Evoflock.'
 
 const button = (text: string, data: string): Button => ({ text: cut(text, 60), callback_data: data })
 const rows = (l: Button[], n = 2): Button[][] => l.reduce<Button[][]>((a, b, i) => { if (i % n) a.at(-1)!.push(b); else a.push([b]); return a }, [])
@@ -139,7 +139,7 @@ export class Telegram {
       this.halt()
       this.code = null
       const p = this.state.person
-      if (p) try { await this.bot?.say(p.id, { text: 'Wren is not connected to you here any more.' }) } catch { /* it is so all the same */ }
+      if (p) try { await this.bot?.say(p.id, { text: 'Evoflock is not connected to you here any more.' }) } catch { /* it is so all the same */ }
       this.state = { ...this.state, person: null, told: [], drafts: [] }
       this.mute = null
       if (all) { this.kept = null; this.bot = null; this.deaf = null; rmSync(this.dir, { recursive: true, force: true }); rmSync(this.place.key, { force: true }) } else this.save()
@@ -288,7 +288,7 @@ export class Telegram {
       return { say: { text: cut(`${who} wrote:\n\n${text}`, MAX_SAY), buttons: r.id && fits(`a:${r.id}`) ? [[button('Put aside', `a:${r.id}`)]] : [] }, ...(word ? { word } : {}) }
     } }
     const [head, b] = r.kind === 'failed' ? [`${who} has a problem`, r.what === 'stopped' ? button('Try again', `u:${id}`) : null] : r.kind === 'spends' ? [`${who} spends a lot`, button('Pause it', `p:${id}`)] : [`${who}: something looks odd`, null]
-    return { key: `r:${id}:${r.kind}:${r.what}`, about, make: async () => ({ say: { text: cut(`${head}\n\n${r.text}${b ? '' : '\n\nLook at it in Wren.'}`, MAX_SAY), buttons: b ? [[b]] : [] } }) }
+    return { key: `r:${id}:${r.kind}:${r.what}`, about, make: async () => ({ say: { text: cut(`${head}\n\n${r.text}${b ? '' : '\n\nLook at it in Evoflock.'}`, MAX_SAY), buttons: b ? [[b]] : [] } }) }
   }
   /** All it wrote since the owner's last word that was not passed on yet. */
   private async wordsOf(id: Id, r: Reason): Promise<{ text: string; word?: number }> {
@@ -296,7 +296,7 @@ export class Telegram {
       const room = await this.roomOf(id), got = await this.o.call('GET', `/chat/rooms/${room}/messages?limit=30`), all = got.body.messages as WordView[]
       const from = Math.max(0, ...this.state.told.filter((t) => t.key !== `n:${r.id}` && String(t.about.creature) === String(id)).map((t) => t.word ?? 0)), mine = all.findLastIndex((w) => w.creature === null)
       const fresh = all.slice(mine + 1).filter((w) => w.kind === 'said' && !w.gone && w.id > from)
-      const text = fresh.map((w) => [w.text, ...(w.files.length ? [`(with ${w.files.map((f) => f.name).join(', ')}, which you find in Wren)`] : [])].filter(Boolean).join('\n')).join('\n\n')
+      const text = fresh.map((w) => [w.text, ...(w.files.length ? [`(with ${w.files.map((f) => f.name).join(', ')}, which you find in Evoflock)`] : [])].filter(Boolean).join('\n')).join('\n\n')
       if (text) return { text, word: fresh.at(-1)!.id }
     } catch (err) { console.error('telegram: what was written', err) }
     return { text: r.text }
@@ -307,10 +307,10 @@ export class Telegram {
     return room.id
   }
   private ofWait(w: Shown, id: Id | undefined, name: string | null): Item {
-    const who = name ?? (id === undefined ? 'Wren' : `Number ${id}`), about: About = { ...(id === undefined ? {} : { creature: id }), need: w.id, how: w.answer }
+    const who = name ?? (id === undefined ? 'Evoflock' : `Number ${id}`), about: About = { ...(id === undefined ? {} : { creature: id }), need: w.id, how: w.answer }
     return { key: `n:${w.id}`, about, make: async () => {
       const head = `${who}${w.project && w.project.name !== who ? `, project “${w.project.name}”` : w.job ? `, job “${w.job.name}”` : ''}\n\n${w.text}${w.why ? `\n\nWhy: ${w.why}` : ''}`
-      if (w.answer === 'look') return { say: { text: cut(`${head}\n\nSee to it in Wren.`, MAX_SAY) } }
+      if (w.answer === 'look') return { say: { text: cut(`${head}\n\nSee to it in Evoflock.`, MAX_SAY) } }
       if (w.answer === 'words') return { say: { text: `${cut(head, MAX_SAY - 100)}\n\n${w.options.length ? 'Press one, or reply to this message in your own words.' : 'Reply to this message with your answer.'}`, buttons: rows(w.options.flatMap((x, i) => (fits(`o${i}:${w.id}`) ? [button(x, `o${i}:${w.id}`)] : [])), 1) } }
       if (w.answer === 'done') return { say: { text: `${cut(head, MAX_SAY - 100)}\n\nReply to this message if there is something to say about it.`, buttons: [[button('It’s done', `d:${w.id}`)]] } }
       const { text, all } = await this.wholeOf(w), said = [head, text].filter(Boolean).join('\n\n'), whole = all && said.length <= MAX_SAY - 100
@@ -323,7 +323,7 @@ export class Telegram {
     const see = async () => { const r = await this.o.call('GET', w.see.replace(/^\/api/, '')); if (r.status !== 200) throw new Error(`${w.see} cannot be read`); return r.body }
     if (w.call) {
       const c = w.call, binary = !c.text && c.size > 0
-      // a mail or an event reads as what it is; a file that goes with it can only be looked at in Wren
+      // a mail or an event reads as what it is; a file that goes with it can only be looked at in Evoflock
       if (c.shown) return { text: [`Through: ${c.connection.name} (${c.to})`, `Does: ${c.shown.tool}`, ...c.shown.lines.map((l) => (l.value.includes('\n') ? `${l.name}:\n${l.value.replace(/^/gm, '  ')}\n` : `${l.name}: ${l.value}`))].join('\n').trim(), all: !c.more && !c.shown.lines.some((l) => l.name === 'File') }
       return { text: [`Through: ${c.connection.name}`, `To: ${c.method} ${c.to}${c.path}`, ...Object.entries(c.headers ?? {}).map(([k, v]) => `${k}: ${v}`), ...(c.text ? ['', c.text] : binary ? [`It sends ${c.size} bytes that are not text.`] : [])].join('\n'), all: !c.more && !binary }
     }
@@ -331,7 +331,7 @@ export class Telegram {
     if (w.from === 'body') return { text: '', all: false }
     if (w.from === 'project') {
       const p = (await see()).project as ProjectView, step = p.steps.find((s) => s.id === w.project!.step?.id)
-      if (w.what === 'result') return { text: `${step?.result || 'It gave no words with it.'}${step?.files?.length ? `\n\nFiles, which you find in Wren: ${step.files.map((f) => f.name).join(', ')}` : ''}`, all: !step?.files?.length }
+      if (w.what === 'result') return { text: `${step?.result || 'It gave no words with it.'}${step?.files?.length ? `\n\nFiles, which you find in Evoflock: ${step.files.map((f) => f.name).join(', ')}` : ''}`, all: !step?.files?.length }
       return { text: [...(p.gives ? [`You get: ${p.gives}`, ''] : []), ...p.steps.filter((s) => s.state !== 'dropped').map((s, i) => `${i + 1}. ${s.title} (${s.who?.name ?? 'you'}${s.minutes ? `, about ${s.minutes} min` : ''})`), '', p.most ? `It may use up to ${usd(p.most)}.` : 'It has no limit of its own for money.'].join('\n'), all: true }
     }
     if (w.from === 'training') {
@@ -343,7 +343,7 @@ export class Telegram {
   private ofJob(j: JobView): Item {
     const r = j.run!, x = r.result
     return { key: `d:${r.id}-${r.since}`, about: { creature: r.who.id, job: { id: j.id, run: r.id } }, make: async () => {
-      const text = [`${r.who.name ?? 'Somebody'} has done “${callIt(j, 200)}”`, x?.title, x?.about, x?.text, x?.items.map((i) => `• ${[i.title, i.about, i.note].filter(Boolean).join(', ')}`).join('\n'), x?.files.length ? `Files, which you find in Wren: ${x.files.map((f) => f.name).join(', ')}` : ''].filter(Boolean).join('\n\n')
+      const text = [`${r.who.name ?? 'Somebody'} has done “${callIt(j, 200)}”`, x?.title, x?.about, x?.text, x?.items.map((i) => `• ${[i.title, i.about, i.note].filter(Boolean).join(', ')}`).join('\n'), x?.files.length ? `Files, which you find in Evoflock: ${x.files.map((f) => f.name).join(', ')}` : ''].filter(Boolean).join('\n\n')
       return { say: { text: `${cut(text, MAX_SAY - 100)}\n\nIf something should be different, reply to this message.`, buttons: [[button('Good', `g:${j.id}:${r.id}`)]] } }
     } }
   }
@@ -361,7 +361,7 @@ export class Telegram {
     } catch (err) {
       if (err instanceof BotError) { this.failed(err); return }
       if (!(err instanceof Refusal)) console.error('telegram: what was asked', err)
-      await bot.say(from.id, { text: err instanceof Refusal ? `That didn’t work: ${sentence(err.message)}` : 'That didn’t work. The log of Wren has the details.' }).catch((e) => this.failed(e))
+      await bot.say(from.id, { text: err instanceof Refusal ? `That didn’t work: ${sentence(err.message)}` : 'That didn’t work. The log of Evoflock has the details.' }).catch((e) => this.failed(e))
     }
   }
   /** Whether it was the code, or a try at it. */
@@ -380,8 +380,8 @@ export class Telegram {
     this.count(items)
     this.save()
     this.o.log({ do: 'telegram-person', ok: true, name: this.state.person!.name })
-    if (old && old.id !== from.id) await bot.say(old.id, { text: 'Wren is not connected to you here any more.' }).catch(() => {})
-    await bot.say(from.id, { text: `Wren is connected to you. ${HELP}${items.length ? `\n\n${items.length === 1 ? 'One thing waits' : `${items.length} things wait`} for you already.` : ''}` })
+    if (old && old.id !== from.id) await bot.say(old.id, { text: 'Evoflock is not connected to you here any more.' }).catch(() => {})
+    await bot.say(from.id, { text: `Evoflock is connected to you. ${HELP}${items.length ? `\n\n${items.length === 1 ? 'One thing waits' : `${items.length} things wait`} for you already.` : ''}` })
     return true
   }
 
@@ -403,7 +403,7 @@ export class Telegram {
     if (to.why) { r = await this.answer(to.need!, { yes: false, why: text }); said = 'You said no, and why.' }
     else if (to.job) {
       const now = await this.o.call('GET', `/jobs/${to.job.id}`)
-      if (now.status === 200 && now.body.job.run?.id !== to.job.run) throw new Refusal('this job was done again since; look at it in Wren', 409)
+      if (now.status === 200 && now.body.job.run?.id !== to.job.run) throw new Refusal('this job was done again since; look at it in Evoflock', 409)
       r = await this.o.call('POST', `/jobs/${to.job.id}/again`, { text, ...more }); said = 'It does it again, with what you said.'
     } else if (to.need && to.how === 'yes') { await bot.say(chat, { text: 'Please press one of the buttons under that message.' }); return }
     else if (to.need && to.how !== 'look') { r = await this.answer(to.need, { ...(to.how === 'done' ? { done: true } : {}), text, ...more }); said = 'Your answer is on its way.' }
@@ -442,8 +442,8 @@ export class Telegram {
   private async showNeeds(): Promise<void> {
     const chat = this.state.person!.id, { items, unseen } = await this.itemsNow()
     if (!items.length) { await this.bot!.say(chat, { text: !unseen.length ? 'Nothing needs you now.' : 'Nobody asked for you, but not everyone can be asked just now.' }); return }
-    for (const i of items.slice(0, 10)) if (!await this.send(i)) await this.bot!.say(chat, { text: 'One thing can’t be shown now. Look at it in Wren.' })
-    if (items.length > 10) await this.bot!.say(chat, { text: `And ${items.length - 10} more. You find them in Wren.` })
+    for (const i of items.slice(0, 10)) if (!await this.send(i)) await this.bot!.say(chat, { text: 'One thing can’t be shown now. Look at it in Evoflock.' })
+    if (items.length > 10) await this.bot!.say(chat, { text: `And ${items.length - 10} more. You find them in Evoflock.` })
   }
   private async showJobs(): Promise<void> {
     const r = await this.o.call('GET', '/jobs')
@@ -492,7 +492,7 @@ export class Telegram {
     }
     if (op === 'g') {
       const [job, run] = rest.split(':').map(Number), now = await this.o.call('GET', `/jobs/${job}`)
-      if (now.status !== 200 || now.body.job.run?.id !== run) return over('This is not its newest result any more. Look at it in Wren.')
+      if (now.status !== 200 || now.body.job.run?.id !== run) return over('This is not its newest result any more. Look at it in Evoflock.')
       return settle(await this.o.call('POST', `/jobs/${job}/good`, {}), 'You said it is good.')
     }
     // what was typed

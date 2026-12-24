@@ -1,11 +1,11 @@
-# Wren on the desktop
+# Evoflock on the desktop
 
-The whole of Wren as an app, for Windows, Mac and Linux. At its first start it asks where your agents should live:
+The whole of Evoflock as an app, for Windows, Mac and Linux. At its first start it asks where your agents should live:
 
 - **On this computer.** The app sets everything up. It needs Docker, see [below](#on-this-computer).
 - **On another computer**, such as a Raspberry Pi or a server, that is always on. You type its address, your name and your
-  password there, and the app puts Wren on it, see [below](#on-another-computer).
-- **Wren already runs somewhere.** You type the address that you open in the browser.
+  password there, and the app puts Evoflock on it, see [below](#on-another-computer).
+- **Evoflock already runs somewhere.** You type the address that you open in the browser.
 
 Then it shows that observatory in a window of its own. The agents don't stop when the window is closed.
 
@@ -37,8 +37,9 @@ computer can open the page, until you add another one.
 
 - **It sleeps when the computer does**, and starts again with Docker. App settings can stop and start it.
 - **A newer app brings a newer house.** It is built beside the old one, then takes its place. What the agents are and know stays.
-- **To remove it with everybody in it:** `docker rm -f wren && docker volume rm wren-house`. The only way back is a file you saved before under
+- **To remove it with everybody in it:** `docker rm -f evoflock && docker volume rm evoflock-house`. The only way back is a file you saved before under
   Settings, Backup: a new house can [start from it](../docs/reference.md#a-backup-and-moving-house). That is also how they move to another computer.
+  Who has had a house since the app was called Wren has it in the volume `wren-house`.
 - A model on this computer (Ollama, LM Studio) is found under `localhost`, as the page suggests. On Linux it has to listen on more than 127.0.0.1.
 - There are no pictures of canvases there, and "Said vs did" sees what happens in the house, not on your computer.
 
@@ -47,9 +48,9 @@ computer can open the page, until you add another one.
 It needs Debian, Ubuntu or Raspberry Pi OS, 64-bit, SSH, and a name there that may use `sudo`. The app copies its own files over and
 runs [`deploy/from-app.sh`](../deploy/from-app.sh). The password is used once and not kept. The first time it shows the
 computer's key and asks whether that is the right one, and it stops if the key is another one later. A key from your SSH agent or
-`~/.ssh` works too, if it has no password of its own. To bring that Wren up to date, put it there again: who lives there stays.
+`~/.ssh` works too, if it has no password of its own. To bring that Evoflock up to date, put it there again: who lives there stays.
 
-**Add a computer** (App settings, or Settings > Computers) puts only a part of Wren there, which joins the open house: then agents
+**Add a computer** (App settings, or Settings > Computers) puts only a part of Evoflock there, which joins the open house: then agents
 can live on it and you see all of them in one place. A house on this computer is opened to your network for it, on ports 8480 and
 8443 or the next free ones. The other computer finds it by its address, so give this one a fixed address in your router.
 
@@ -88,9 +89,9 @@ npm test                          # the logic, without a window
 npm run typecheck
 (cd ../keeper && npm ci)          # once, for the next one
 npm run test:app                  # the real app with a real observatory and made-up creatures; needs a display
-APP=dist/linux-unpacked/wren-desktop npm run test:packed    # what was packed
+APP=dist/linux-unpacked/evoflock-desktop npm run test:packed    # what was packed
 HOUSE=1 APP=... npm run test:packed    # also makes a house on this computer: only on a machine for tests
-APP=dist/Wren-0.1.0-linux-x86_64.AppImage NEW=dist-new npm run test:update   # it updates itself; dist-new: packed with a higher version
+APP=dist/Evoflock-0.1.0-linux-x86_64.AppImage NEW=dist-new npm run test:update   # it updates itself; dist-new: packed with a higher version
 ```
 
 Without a display, put `xvfb-run -a` in front of the last three.
@@ -103,7 +104,7 @@ Without a display, put `xvfb-run -a` in front of the last three.
 | `src/house.ts` | looks at the observatory every 20 seconds; "Pause all" and who it paused |
 | `src/observatory.ts` | the observatory's addresses, read with the login of the page |
 | `src/here.ts` | the house on this computer: finds Docker, builds, starts, updates and opens it |
-| `src/other.ts` | puts Wren on another computer over SSH |
+| `src/other.ts` | puts Evoflock on another computer over SSH |
 | `src/homes.ts` | both of them for the app, and `houses.json` with the keys to the houses it set up |
 | `src/words.ts` | what is said: heading, what waits, what is new, whose heads show |
 | `src/updates.ts` | whether GitHub has a newer version, and putting it in |
@@ -149,6 +150,15 @@ this system), `newest`, `newer`, `fetching` (`percent` of it is here), `ready` (
 `getUpdate`) or `failed`. Where `installs` is false the app can't put it in by itself: a link to `url` opens in the person's
 browser.
 
+## Where it still says wren
+
+The app was called Wren up to 0.2.0. These names stay, because apps and houses that are there depend on them:
+
+- `wren-desktop`, the name in `package.json`: the folder with the app's settings, and the Linux package that a new version replaces.
+- `io.github.gvart.wren`, the app's id: by it Windows and Mac know that a new version is the same app.
+- `window.wrenApp`: a page and an app of different versions find each other by it.
+- The volume `wren-house` of a house from then, and `format: "wren-genome"` in `.genome` files from then, which can still be read.
+
 ## Limits
 
 - **Wayland (Linux):** a program can't place its own windows there, so the heads may show somewhere else, and the key works
@@ -158,4 +168,4 @@ browser.
   one, checks it, and puts it in when you quit or press Restart now. That can be turned off. A `.deb` is only put in when you
   press the button, because the system then asks for your password. An unsigned Mac app and one that was unpacked
   instead of installed show a link.
-  A release counts when it has a file named as `npm run pack` names it, such as `Wren-0.2.0-mac-arm64.dmg`.
+  A release counts when it has a file named as `npm run pack` names it, such as `Evoflock-0.2.0-mac-arm64.dmg`.

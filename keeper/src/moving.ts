@@ -145,7 +145,7 @@ export function makeMoving(o: MoveOptions, h: Home) {
           manifest = head as unknown as Manifest
           const here = versionHere()
           if ((head as { v?: unknown }).v !== 1 || (here && manifest.version && isLater(manifest.version, here))) throw new BadFile(`This file was made by a newer version${manifest.version ? ` (${manifest.version})` : ''}. Bring this one up to date first.`)
-          if (!p.one.can && manifest.creatures.some((x) => x.id === 1)) throw new BadFile(`${manifest.creatures.find((x) => x.id === 1)!.name ?? 'One of them'} lives directly on its computer, not in a container, and this house has only containers. Start from this file on a computer that Wren was installed on without them.`)
+          if (!p.one.can && manifest.creatures.some((x) => x.id === 1)) throw new BadFile(`${manifest.creatures.find((x) => x.id === 1)!.name ?? 'One of them'} lives directly on its computer, not in a container, and this house has only containers. Start from this file on a computer that Evoflock was installed on without them.`)
         }
         for await (const b of data) bytes += b.length
       }

@@ -86,7 +86,7 @@ export default {
     if (!d?.leads) return ''
     const name = nameOf(cx.creature), loud = acts(d.leads.filter(odd)), rest = d.leads.filter((l) => !odd(l)), told = rest.filter((l) => l.level === 'reported'), quiet = rest.filter((l) => l.level !== 'reported'), blind = d.bareHost === false, none = blind && !d.leads.length
     const head = (t, line) => band({ title: t, line, who: cx.creature, right: tabs(cx, 'said') })
-    const unseen = html`<p class="sdn">Wren runs in a container here, so it can’t see the computer itself: programs, open doors, installed things and changed files are not written down. What ${name} said, and the tools it used, are in its days.</p>`
+    const unseen = html`<p class="sdn">Evoflock runs in a container here, so it can’t see the computer itself: programs, open doors, installed things and changed files are not written down. What ${name} said, and the tools it used, are in its days.</p>`
     if (none) return html`${head('Said vs did', `What ${name} did, next to what it said.`)}<div class="mainx">${unseen}<div><a class="btn" href=${cx.href('wake')}>See its days</a></div></div>`
     const all = cx.state.more ? loud : loud.slice(0, MOST)
     return html`${head(!loud.length ? 'Nothing unusual' : loud.length === 1 ? 'One thing stands out' : `${loud.length} things stand out`, loud.length ? 'The rest of the last two weeks was ordinary.' : `What ${name} did and what it said fit together.`)}
