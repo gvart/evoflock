@@ -142,7 +142,8 @@ test('nothing scrolls sideways, from a small phone to a wide screen; narrow wind
 
 test('on a phone everything that can be pressed is large enough, and Talk is a tab', async ({ page }) => {
   await enter(page, '#/', { width: 390, height: 844 })
-  const small = await page.evaluate(() => [...document.querySelectorAll('#pg a, #pg button')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && !e.classList.contains('skip') && !e.closest('p') && (r.height < 44 || r.width < 44) }).map((e) => e.textContent))
+  // a button of 44 px can be measured as 43.99997 while the page comes in
+  const small = await page.evaluate(() => [...document.querySelectorAll('#pg a, #pg button')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && !e.classList.contains('skip') && !e.closest('p') && (r.height < 43.5 || r.width < 43.5) }).map((e) => e.textContent))
   expect(small).toEqual([])
   await page.getByRole('button', { name: 'Write to Alba' }).click()
   await expect(page).toHaveURL(/#\/talk\/\d+$/)
