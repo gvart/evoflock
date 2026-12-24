@@ -1,0 +1,90 @@
+// What the pages Jobs and Projects share: how a change is sent, files, times to come, and who can be asked.
+import { Failed } from '../lib/api.js'
+import { bringFile, fileUrl } from '../lib/chat.js'
+import { creature } from '../lib/creature.js'
+import { byId, house, living, nameOf, refresh } from '../lib/house.js'
+import { clock, date, DAY, midnight, weekday, when } from '../lib/time.js'
+import { ask, icon, say } from '../lib/ui.js'
+import { html } from '../lib/view.js'
+
+export const SPARK = 'M10 3l1.800 5.200L17 10l-5.200 1.800L10 17l-1.800-5.200L3 10l5.200-1.800z', CLIP = 'M13 6l-6 6a2 2 0 0 0 3 3l6-6a4 4 0 0 0-6-6l-6 6'
+export const short = (s, n = 90) => { const l = String(s ?? '').replace(/\s+/g, ' ').trim(); return l.length > n ? `${l.slice(0, n - 1).trimEnd()}…` : l }
+export const and = (l) => (l.length < 2 ? l[0] ?? '' : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`)
+export const nameIn = (who) => who?.name ?? (who ? `Creature ${who.id}` : 'You')
+/** The face of somebody a job or a step names; also of one that is not there any more. */
+export const face = (who, w, o) => creature(byId(who?.id) ?? { id: who?.id ?? 0 }, w, o)
+/** "today at 18:20", "tomorrow at 07:30", "on Thursday at 07:30", "on 3 Jan at 07:30"; what is over as everywhere else. */
+export function soon(ms, now = Date.now()) {
+  if (ms < now - 60_000) return when(ms)
+  const d = Math.round((midnight(ms) - midnight(now)) / DAY)
+  return `${d < 1 ? 'today' : d === 1 ? 'tomorrow' : d < 7 ? `on ${weekday(ms)}` : `on ${date(ms)}`} at ${clock(ms)}`
+}
+/** The clock that the app shows is the one that counts for what is typed. */
+export const zoneHere = () => house.now?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+/** Who can take work: lives here, on this machine, and not on its own. The server has the last word. */
+export const able = () => living().filter((c) => !c.host && c.mode !== 'alone')
+
+/** Sends something; where the server first wants a word from the person, asks for it. Null: the person said no. */
+async function sure(call, body) {
+  try { return await call(body) } catch (err) {
+    const needs = err instanceof Failed ? err.body?.needs : null
+    if (needs === 'names' && !body.namesOk) {
+      const n = and(err.body.names)
+      return (await ask({ title: `Mention ${n}?`, text: `Somebody who reads this doesn’t know ${n} yet. After this they do.`, yes: 'Send it', no: 'Change it' })) ? sure(call, { ...body, namesOk: true }) : null
+    }
+    if (needs === 'join' && !body.joinOk) {
+      const n = nameOf(byId(err.body.creature)) || 'it'
+      return (await ask({ title: `Take ${n} into the team?`, text: `${n} gets to know the others and what the project is about.`, yes: `Take ${n} in` })) ? sure(call, { ...body, joinOk: true }) : null
+    }
+    throw err
+  }
+}
+let busy = false
+/** Does one change of the page: sends it, says what came of it, and asks for everything anew. Null when nothing was changed. */
+export async function change(cx, call, { body = {}, words = '', undo } = {}) {
+  if (busy) return null
+  busy = true
+  try {
+    const v = await sure(call, body)
+    if (v === null) return null
+    if (words) say(typeof words === 'function' ? words(v) : words, undo ? { undo } : {})
+    void refresh(); await cx.reload()
+    return v
+  } catch (err) {
+    if (err.status !== 401) say(err.message, { bad: true })
+    // it changed meanwhile: show how it is now
+    if (err.status === 409 || err.status === 404) void cx.reload()
+    return null
+  } finally { busy = false }
+}
+
+const size = (n) => (n < 1000 ? `${n} bytes` : n < 1e6 ? `${Math.round(n / 1000)} kB` : `${(n / 1e6).toFixed(1)} MB`)
+/** Files that came with something, to open or keep. */
+export const files = (list) => (list?.length ? html`<ul class="jfl" aria-label="Files">${list.map((f) => html`<li><a href=${fileUrl(f.id)} download=${f.name}>${icon('file', 20)}<span class="el">${f.name}</span><small>${size(f.size)}</small></a></li>`)}</ul>` : '')
+/** Files to send along: `list` is changed in place, `draw` draws the page again. */
+export async function bring(list, from, draw) {
+  for (const f of from) {
+    if (list.length >= 20) { say('Twenty files are the most.', { bad: true }); break }
+    try { list.push(await bringFile(f)) } catch (err) { if (err.status !== 401) say(err.message || 'The file could not be brought.', { bad: true }) }
+    draw()
+  }
+}
+export const clip = (list, draw) => html`<label class="btn jcl" data-tip="Add a file"><span class="vh">Add a file</span>${icon(CLIP)}<input type="file" class="vh" multiple onchange=${(_e, el) => { const l = [...el.files]; el.value = ''; void bring(list, l, draw) }}></label>`
+export const chips = (list, draw) => (list.length ? html`<div class="tg jch">${list.map((f, i) => html`<span class="gdc" key=${f.id}><span class="el">${f.name}</span><button type="button" aria-label=${`Leave out ${f.name}`} onclick=${() => { list.splice(i, 1); draw() }}>${icon('close', 16)}</button></span>`)}</div>` : '')
+
+/** Copies, also where the page has no right to the clipboard: over plain http it has none. */
+export async function copy(text) {
+  try { await navigator.clipboard.writeText(text) } catch {
+    const t = document.createElement('textarea'), had = document.activeElement
+    t.value = text; t.className = 'vh'; document.body.append(t); t.select()
+    const ok = document.execCommand('copy'); t.remove(); had?.focus({ preventScroll: true })
+    if (!ok) return say('It could not be copied.', { bad: true })
+  }
+  say('Copied.')
+}
+/** Keeps a text as a file on the person's computer. */
+export function keep(name, text) {
+  const a = document.createElement('a'), url = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }))
+  a.href = url; a.download = `${name.replace(/[^\p{L}\p{N} ,.-]+/gu, '').trim().slice(0, 60) || 'Result'}.md`
+  a.click(); setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}

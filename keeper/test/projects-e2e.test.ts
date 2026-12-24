@@ -118,7 +118,7 @@ async function world() {
     prices.asked++
     return { ok: true, workCosts: x.of.map((s) => ({ id: s.id, usd: prices.usd, counted: true })) }
   })
-  return { call, creature, url, steward, chat, look, prices, close: async () => { await web.close(); await s.close(); projects.close(); chat.close(); board.close() } }
+  return { call, creature, base, cookie, url, steward, chat, look, prices, close: async () => { await web.close(); await s.close(); projects.close(); chat.close(); board.close() } }
 }
 
 type C = ReturnType<Awaited<ReturnType<typeof world>>['creature']>
@@ -248,10 +248,16 @@ test('a job for a team: the app chooses who, a plan with minutes, changed before
   const fit = await w.call('POST', '/team-projects/fit', { text: 'A song about rain' })
   assert.equal(fit.status, 200, fit.error)
   assert.deepEqual([fit.fit.team.length, fit.fit.team.every((f: any) => typeof f.why.text === 'string'), fit.fit.lead], [3, true, fit.fit.team[0].id])
-  const { project: p } = await w.call('POST', '/team-projects', { about: 'A song about rain', team: 'fit' })
+  const up = await (await fetch(`${w.base}/api/chat/files?name=rain.txt`, { method: 'POST', headers: { cookie: w.cookie, origin: w.base, 'content-type': 'application/octet-stream' }, body: 'plip' })).json() as any
+  const sent = (up.file ?? up).id as string
+  const { project: p } = await w.call('POST', '/team-projects', { about: 'A song about rain', team: 'fit', files: [sent] })
   assert.deepEqual([p.state, p.team.length, p.lead.id, p.time], ['planning', 3, fit.fit.lead, null])
   const all = [alba, moss, fern], lead = all[p.lead.id - 1]!, other = all.find((c) => c !== lead)!, name = other.brain.state('name')!
   await lead.minute(async () => {
+    assert.match(lead.last(), /rain\.txt/)
+    const got = await lead.use('get_file', { id: sent })
+    assert.equal(got.error, false, got.text)
+    assert.equal(readFileSync(join(lead.home, 'from-talk', 'rain.txt'), 'utf8'), 'plip')
     const r = await lead.use('project_plan', { gives: 'A song', steps: [{ title: 'Words', who: name, minutes: 10 }, { title: 'Hum it', minutes: 5 }, { title: 'Write it down', minutes: 15 }] })
     assert.equal(r.error, false, r.text)
   })

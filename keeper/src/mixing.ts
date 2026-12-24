@@ -12,7 +12,7 @@ import { mayChange, NEVER } from './lock.ts'
 import { isOver, mixedInto, OVER, type Seed } from './lifecycle.ts'
 import { readLives } from './lives.ts'
 import { Refused } from './minds.ts'
-import { clashesOf, CLASH_ANSWERS, compose, joinOf, parseAnswer, questionFor, takeAdvice, viewMix, type ClashAnswer, type Mix, type MixView, type Side, type SideName } from './mix.ts'
+import { answerOf, clashesOf, CLASH_ANSWERS, compose, joinOf, parseAnswer, questionFor, takeAdvice, viewMix, type ClashAnswer, type Mix, type MixView, type Side, type SideName } from './mix.ts'
 import { CLAUDE, labLimit, moneyTrouble, readModels, tempToken, type ModelEntry } from './models.ts'
 import { plainReason } from './settings.ts'
 import { mixInto } from './versions.ts'
@@ -181,10 +181,10 @@ export function makeMixing(o: Mixing) {
     side: sideFrom,
     /** For the birth of someone new. The mix stays: a birth can fail. */
     seed(id: unknown): Seed {
-      const { mix } = draft(id), { genes, gave } = compose(mix, o.gone)
+      const { mix } = draft(id), { genes, gave } = compose(mix, o.gone), look = answerOf(mix, 'look')
       if (!Object.keys(genes).length) throw new Refused(409, 'nothing would go along; choose something first')
       const { generation } = viewMix(mix, o.gone).child
-      return { genes, parents: [{ ...mix.a.parent, ...(mix.b ? { gave: gave.a } : {}) }, ...(mix.b ? [{ ...mix.b.parent, gave: gave.b }] : [])], generation }
+      return { genes, parents: [{ ...mix.a.parent, ...(mix.b ? { gave: gave.a } : {}) }, ...(mix.b ? [{ ...mix.b.parent, gave: gave.b }] : [])], generation, takesAfter: (['a', 'b'] as const).flatMap((s, i) => (mix[s] && (look === s || look === 'both' || (typeof look === 'object' && look[s].length > 0)) ? [i] : [])) }
     },
   }
 }

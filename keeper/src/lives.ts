@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { openBrain } from './brain-read.ts'
+import { isColours } from './colours.ts'
 import type { Parent } from './genomes.ts'
 
 /** One life, as the helper keeps it in lives.json: written at birth, completed at death. */
@@ -15,6 +16,8 @@ export type LifeEntry = {
   pausedMs?: number
   /** whose genes it was born from, and how many generations that makes; not there for one that began with nothing */
   parents?: Parent[]; generation?: number
+  /** whom it takes after, as colours: its own first; not there for one that has the colour of its number */
+  colours?: string[]
   /** it is a copy of this one, with its whole mind. It is in no family, and nothing of it is kept */
   copyOf?: Parent
   /** a copy for an experiment: it lives only when it is its turn there, and its person has nothing to do with it */
@@ -55,7 +58,7 @@ export function readLives(keeperData: string): LifeEntry[] {
       mode: o.mode, diedAt: numOrNull(o.diedAt), lastWords: strOrNull(o.lastWords), archivePath: strOrNull(o.archivePath),
       ...(typeof o.endReason === 'string' ? { endReason: o.endReason } : {}), ...(typeof o.lost === 'string' ? { lost: o.lost } : {}),
       ...(isNum(o.pausedMs) && o.pausedMs > 0 ? { pausedMs: o.pausedMs } : {}),
-      ...(Array.isArray(o.parents) ? { parents: o.parents as Parent[] } : {}), ...(isNum(o.generation) ? { generation: o.generation } : {}),
+      ...(Array.isArray(o.parents) ? { parents: o.parents as Parent[] } : {}), ...(isNum(o.generation) ? { generation: o.generation } : {}), ...(isColours(o.colours) ? { colours: o.colours } : {}),
       ...(o.copyOf && typeof o.copyOf === 'object' ? { copyOf: o.copyOf as Parent } : {}), ...(o.held === true ? { held: true as const } : {}),
       ...(Array.isArray(o.mixed) ? { mixed: o.mixed as LifeEntry['mixed'] } : {}),
     }]
