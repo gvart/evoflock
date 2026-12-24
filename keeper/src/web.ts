@@ -64,6 +64,8 @@ import { societyRoutes, type CreatureKey } from './web-society.ts'
 import { Reads } from './reads.ts'
 import { CANVAS_COPIES, CANVAS_DIR, readCanvas } from './canvas.ts'
 import { canvasPath, LiveCanvases, plainHost } from './canvas-serve.ts'
+import { canvasLeft, pictureLeft, picturesLeft } from './life-pictures.ts'
+import { sendPart } from './range.ts'
 import { checkProject, checkRel, contentType, isText, projectOf, type ProjectInfo } from './home-files.ts'
 
 export type WebOptions = {
@@ -1780,11 +1782,21 @@ function makeSite(o: SiteOptions) {
       if (path === '/api/shared-accounts' && ownModels) return sharedList(res)
       if (path === '/api/creature/model') return modelNow(res)
       if (path === '/api/lives') return json(res, 200, { lives: livesView() })
-      const lr = /^\/api\/lives\/(\d+)\/(review|download)$/.exec(path)
+      const lr = /^\/api\/lives\/(\d+)\/(review|download|pictures|picture|canvas|canvas\/picture)$/.exec(path)
       if (lr) {
         const id = Number(lr[1])
         if (lr[2] === 'download') return download(res, id)
         const l = lifeById(id)
+        if (lr[2] !== 'review') {
+          if (!l || l.diedAt === null || !l.archivePath) return json(res, 404, { error: 'no archive for that life' })
+          if (lr[2] === 'pictures') return json(res, 200, await picturesLeft(l.archivePath))
+          if (lr[2] === 'canvas') return json(res, 200, canvasView(canvasLeft(l.archivePath)))
+          if (lr[2] === 'canvas/picture') return canvasPicture(res, url.searchParams.get('version'), canvasLeft(l.archivePath))
+          const p = await pictureLeft(l.archivePath, url.searchParams.get('path'))
+          if (!p) return json(res, 404, { error: 'no such picture' })
+          res.writeHead(200, { 'content-type': p.type, 'content-length': String(p.data.length), 'cache-control': 'private, max-age=31536000, immutable', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
+          return res.end(p.data)
+        }
         if (l?.lost) return json(res, 200, { life: withoutBrain(l) })
         const b = l ? brainOf(l) : null
         if (!l || !b || !existsSync(b)) return json(res, 404, { error: 'no such life' })
@@ -1795,7 +1807,7 @@ function makeSite(o: SiteOptions) {
       }
       if (path === '/api/projects') return json(res, 200, { projects: await projectsView() })
       if (path === '/api/projects/tree') return projectTree(res, url.searchParams)
-      if (path === '/api/projects/file') return projectFile(res, url.searchParams)
+      if (path === '/api/projects/file') return projectFile(res, url.searchParams, req.headers.range)
       if (path === '/api/projects/changes') return fileChanges(res, url.searchParams)
       if (path === '/api/canvas') return json(res, 200, canvasView())
       if (path === '/api/canvas/picture') return canvasPicture(res, url.searchParams.get('version'))
@@ -2218,7 +2230,11 @@ function makeSite(o: SiteOptions) {
       from: a < 0 ? null : a, to: b, change: between(all, a, b), ...(r.missing ? { gone: true } : {}),
     })
   }
-  async function projectFile(res: ServerResponse, q: URLSearchParams) {
+  async function homeFile(project: string, rel: string): Promise<Buffer | null> {
+    const r = await o.send({ do: 'home-file', project, path: rel })
+    return r.ok && r.data !== undefined ? Buffer.from(r.data, 'base64') : null
+  }
+  async function projectFile(res: ServerResponse, q: URLSearchParams, range?: string) {
     let project: string
     try { project = checkProject(q.get('project')) } catch { return json(res, 404, { error: 'no such project' }) }
     const rel = q.get('path')
@@ -2233,12 +2249,11 @@ function makeSite(o: SiteOptions) {
     // a creature's file never runs here: text is plain text, pictures and sound are shown, the rest is a download
     const type = t.inline ? t.type : isText(data) ? 'text/plain; charset=utf-8' : t.type
     const inline = t.inline || type.startsWith('text/plain')
-    res.writeHead(200, {
-      'content-type': type, 'content-length': String(data.length), 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
+    return sendPart(res, range, data, {
+      'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
       'content-security-policy': "default-src 'none'; sandbox",
       'content-disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`,
     })
-    return res.end(data)
   }
 
   // ---- its canvas: the copies the helper keeps. An ended life's went with it into the archive
@@ -2247,10 +2262,10 @@ function makeSite(o: SiteOptions) {
     const last = readLives(o.keeperData).at(-1)
     return last?.diedAt ? last.archivePath && join(last.archivePath, CANVAS_COPIES) : join(o.keeperData, CANVAS_DIR)
   }
-  function canvasView() {
-    const dir = canvasDir()
+  function canvasView(left?: string) {
+    const dir = left ?? canvasDir()
     const i = dir ? readCanvas(dir) : null
-    return { versions: [...(i?.versions ?? [])].reverse(), none: i?.none === true, noBrowser: i?.noBrowser === true, ended: o.keeperData ? Boolean(readLives(o.keeperData).at(-1)?.diedAt) : false }
+    return { versions: [...(i?.versions ?? [])].reverse(), none: i?.none === true, noBrowser: i?.noBrowser === true, ended: left !== undefined || (o.keeperData ? Boolean(readLives(o.keeperData).at(-1)?.diedAt) : false) }
   }
   /** The newest one with a picture, for Now; none once its page is gone. */
   function canvasNow() {
@@ -2258,13 +2273,12 @@ function makeSite(o: SiteOptions) {
     const v = c.none ? undefined : c.versions.find((x) => x.picture)
     return v ? { id: v.id, at: v.at } : null
   }
-  async function canvasFile(version: string, rel: string): Promise<Buffer | null> {
-    const dir = canvasDir()
+  async function canvasFile(version: string, rel: string, dir = canvasDir()): Promise<Buffer | null> {
     if (!dir || !/^\d{1,16}$/.test(version)) return null
     try { return await readFile(join(dir, version, rel)) } catch { return null }
   }
-  async function canvasPicture(res: ServerResponse, version: string | null) {
-    const data = await canvasFile(version ?? '', `../${version}.png`)
+  async function canvasPicture(res: ServerResponse, version: string | null, dir = canvasDir()) {
+    const data = await canvasFile(version ?? '', `../${version}.png`, dir)
     if (!data) return json(res, 404, { error: 'no such picture' })
     res.writeHead(200, { 'content-type': 'image/png', 'content-length': String(data.length), 'cache-control': 'private, max-age=31536000, immutable' })
     return res.end(data)
@@ -2306,13 +2320,13 @@ function makeSite(o: SiteOptions) {
     if (!o.backupDir || !life) return null
     return (whole ? bodyHistory : bodyView)(o.backupDir, now(), life.bornAt + (lifeAt(life, readPause(o.keeperData!), now()).pausedMs ?? 0), readRules(o.globalData ?? o.keeperData!).who)
   }
-  return { route, warm, note, needs, answerBody, doer, listing, short, wildness, feelings, body, streams, authed, talkUnread, markTalk, talkRows, knows, day, didBetween, send: o.send, canvasFile }
+  return { route, warm, note, needs, answerBody, doer, listing, short, wildness, feelings, body, streams, authed, talkUnread, markTalk, talkRows, knows, day, didBetween, send: o.send, canvasFile, homeFile }
 }
 type Site = ReturnType<typeof makeSite>
 
 const SCOPED = /^\/api\/c\/(\d{1,4})(\/[^?]*)?(\?.*)?$/
 const REMOTE = /^\/api\/c\/(h\d{1,6})(?::|%3[aA])(\d{1,4})(\/[^?]*)?(\?.*)?$/
-const LIVE = /^\/api\/(?:c\/(?:(h\d{1,6})(?::|%3[aA]))?(\d{1,4})\/)?canvas\/live$/
+const LIVE = /^\/api\/(?:c\/(?:(h\d{1,6})(?::|%3[aA]))?(\d{1,4})\/)?(canvas|projects)\/live$/
 const PROXY_MAX = 1_000_000
 const ELSEWHERE = 'that is not possible yet for a creature on another machine'
 
@@ -2550,7 +2564,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     let up
     try { up = await fed!.fed.request(r[1]!, method, `/api/c/${r[2]}${r[3] ?? ''}${r[4] ?? ''}`, headers, chunks.length ? Buffer.concat(chunks) : undefined) } catch { return fail(502, 'that host cannot be reached') }
     const out: Record<string, string> = {}
-    for (const h of ['content-type', 'cache-control', 'content-disposition', 'content-length']) if (typeof up.headers[h] === 'string') out[h] = up.headers[h] as string
+    for (const h of ['content-type', 'cache-control', 'content-disposition', 'content-length', 'content-range', 'accept-ranges']) if (typeof up.headers[h] === 'string') out[h] = up.headers[h] as string
     out['x-content-type-options'] = 'nosniff'
     // a creature's file from there is held to the same rules as one from here: it never runs on this page
     if (r[3] === '/projects/file') out['content-security-policy'] = "default-src 'none'; sandbox"
@@ -2564,13 +2578,14 @@ export function startWeb(o: WebOptions): Promise<Web> {
 
   const live = new LiveCanvases(o.clock ?? systemNow)
   /** An address to run one version at, for this login and a short time. */
-  async function runLive(req: IncomingMessage, res: ServerResponse, host: string | undefined, id: number) {
+  async function runLive(req: IncomingMessage, res: ServerResponse, host: string | undefined, id: number, kind: string) {
     const say = (status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
     const origin = req.headers.origin ?? ''
     // from the page itself: its own word for where it is, which is what the frame's address is made of
     if (!/^https?:\/\/[\w.:-]+$/.test(origin) || new URL(origin).host !== req.headers.host || !plainHost(req.headers.host)) return say(403, { ok: false, error: 'cross-origin request refused' })
     if (!root.authed(req)) return say(401, { error: 'login required' })
-    const version = new URL(req.url!, 'http://keeper').searchParams.get('version') ?? ''
+    const q = new URL(req.url!, 'http://keeper').searchParams, version = q.get('version') ?? ''
+    if (kind === 'projects') return runPage(host, id, origin, q, say)
     if (!/^\d{1,16}$/.test(version)) return say(404, { ok: false, error: 'no such canvas' })
     const read = async (rel: string): Promise<Buffer | null> => {
       if (host === undefined) return await siteOf(id)?.canvasFile(version, rel) ?? null
@@ -2582,6 +2597,23 @@ export function startWeb(o: WebOptions): Promise<Web> {
     }
     if ((host !== undefined && !fed?.hosts.byId(host)) || !await read('index.html')) return say(404, { ok: false, error: 'no such canvas' })
     return say(200, { ok: true, url: live.give(origin, version, read) })
+  }
+  /** The same for a page in one of its folders, as it is now. It is as much a stranger's program as a canvas, and gets out as little. */
+  async function runPage(host: string | undefined, id: number, origin: string, q: URLSearchParams, say: (status: number, body: unknown) => void) {
+    const page = q.get('path') ?? 'index.html', none = () => say(404, { ok: false, error: 'no such page' })
+    let project: string
+    try { project = checkProject(q.get('project')); checkRel(page) } catch { return none() }
+    if (!/\.html?$/i.test(page) || canvasPath(encodeURI(page)) !== page) return none()
+    const read = async (rel: string): Promise<Buffer | null> => {
+      try {
+        checkRel(rel)
+        if (host === undefined) return await siteOf(id)?.homeFile(project, rel) ?? null
+        const r = await fed!.fed.request(host, 'GET', `/api/c/${id}/projects/file?project=${encodeURIComponent(project)}&path=${encodeURIComponent(rel)}`, {}), data = await r.body()
+        return r.status === 200 ? data : null
+      } catch { return null }
+    }
+    if ((host !== undefined && !fed?.hosts.byId(host)) || !await read(page)) return none()
+    return say(200, { ok: true, url: live.give(origin, '1', read, page) })
   }
 
   const handler = (req: IncomingMessage, res: ServerResponse) => {
@@ -2601,7 +2633,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     const oops = (err: unknown) => { console.error('web: canvas', err); if (!res.headersSent) res.writeHead(500); res.end() }
     if (!mtls && /^\/canvas(\/|$)/.test(req.url ?? '')) return void live.answer(req, res).catch(oops)
     const lm = !mtls && req.method === 'POST' ? LIVE.exec((req.url ?? '').split('?')[0]!) : null
-    if (lm) return void runLive(req, res, lm[1], Number(lm[2] ?? 1)).catch(oops)
+    if (lm) return void runLive(req, res, lm[1], Number(lm[2] ?? 1), lm[3]!).catch(oops)
     const rm = fed ? REMOTE.exec(req.url ?? '') : null
     if (rm) return void proxy(req, res, rm).catch((err) => { console.error('web: proxy', err); if (!res.headersSent) { res.writeHead(502); res.end() } else res.end() })
     const m = SCOPED.exec(req.url ?? '')

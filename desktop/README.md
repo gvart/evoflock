@@ -9,7 +9,8 @@ somewhere (see [Install](../README.md#install)): the creatures do not live in th
 - **The edge of the screen.** With the window closed they look over the bottom edge. Press one to write to it. These are
   the same messages as in Talk.
 - **A key for every program:** Alt and Space (Option and Space on a Mac) opens the chat. You can choose another one.
-- **App settings:** start with the computer, what happens when you close the window, what to be told about, light or dark.
+- **App settings:** start with the computer, what happens when you close the window, what to be told about, light or dark,
+  and whether there is a newer version. The observatory's own settings page can show and change them too.
 
 ## Run it from here
 
@@ -59,17 +60,49 @@ Without a display, put `xvfb-run -a` in front of the last two.
 | `src/house.ts` | looks at the observatory every 20 seconds; "Pause all" and who it paused |
 | `src/observatory.ts` | the observatory's addresses, read with the login of the page |
 | `src/words.ts` | what is said: heading, what waits, what is new, whose heads show |
+| `src/updates.ts` | whether GitHub has a newer version |
 | `src/settings.ts` | the app's settings, in `app.json` in its own folder |
 | `ui/` | its own pages: panel, edge, settings, address. Plain HTML, CSS and JS |
 
 Electron runs the TypeScript as it is, so there is no build step, as in the rest of the repository.
 
-**The page from the network gets nothing of the app.** It runs in a sandbox, without Node and without the bridge that the
-app's own pages have. It can't lead the window to another address, and every call is checked for who made it.
+**The page from the network gets only the choices about the app.** It runs in a sandbox, without Node and without the bridge
+that the app's own pages have. It can't lead the window to another address, and every call is checked for who made it: no
+frame in the page, so no canvas, and no other address of the observatory is answered.
+
+### For the observatory's page
+
+In this app the page finds `window.wrenApp`; in a browser it is not there.
+
+```js
+const app = window.wrenApp
+let s = await app.read()
+// { prefs, canStart, keyWorks, here, version, platform: 'darwin' | 'win32' | 'linux', update }
+s = await app.set({ onClose: 'sleep' })        // one or more of prefs; throws an Error in plain words when refused
+const stop = app.onChange((s) => { ... })      // also when it was changed in the app's own settings
+await app.lookForUpdate()                      // asks GitHub; onChange tells of it too
+await app.choosingKey(true)                    // lets go of the key while a new one is pressed; then set({ key }) or choosingKey(false)
+```
+
+| In `prefs` | Can be | |
+|---|---|---|
+| `startWithComputer` | true, false | does nothing where `canStart` is false: the app is not installed |
+| `onClose` | `live`, `sleep` | they live on, or all pause until the window opens again |
+| `onNap` | `wait`, `awake` | only where `here`: the observatory runs on this computer |
+| `edge` | true, false | they look over the edge of the screen |
+| `tellAsks`, `tellDone`, `tellWrote`, `tellNeeds`, `tellDrew` | true, false | needs a yes or an answer, a job is done, wrote, something is wrong, a new picture |
+| `key` | such as `Alt+Space`, or empty | `ui/settings.js` shows how to read one from the keyboard. `keyWorks` is false when another program has it |
+| `theme` | `system`, `light`, `dark` | of the app's own windows; the page keeps its own choice, so set both |
+| `lookForUpdates` | true, false | once a day |
+
+`update` is `{ state, version, url, at }`. `state`: `never`, `looking`, `none` (nothing is published for this system),
+`newest`, `newer` or `failed`. A link to `url` opens in the person's browser.
 
 ## Limits
 
 - **Wayland (Linux):** a program can't place its own windows there, so the heads may show somewhere else, and the key works
   only where the desktop offers it. The app settings say when the key does not work.
 - **GNOME** shows no pictures of programs in its bar without an extension. Start the app once more to get its window back.
-- **It does not update itself.** That needs signed releases.
+- **It does not update itself.** That needs signed releases. It can say that there is a newer version: when you press the
+  button, or once a day if you turn that on. It asks GitHub for the list of releases and sends nothing about you or them.
+  A release counts when it has a file named as `npm run pack` names it, such as `Wren-0.2.0-mac-arm64.dmg`.

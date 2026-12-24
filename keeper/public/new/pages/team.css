@@ -1,0 +1,14 @@
+@import "./team-parts.css";
+@import "./day-paint.css";
+.tmw { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px 12px }
+.m .tmw { justify-content: stretch } .m .tmw .btn { flex: 1 1 140px }
+.crw { display: grid; grid-template-columns: 104px 210px minmax(0, 1fr) auto; gap: 0 26px; align-items: center; padding: 26px 0; border-top: 1px solid var(--line) }
+.crw h2 { font-size: 25px; font-weight: 650; letter-spacing: -.02em } .crw h2 a { color: var(--t1) }
+.crw .st { font-size: 15px; color: var(--t3) }
+.crw .gl { font-size: 17px; font-weight: 600 } .crw .tr { max-width: 300px; margin-top: 9px }
+.crw .nd { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0; border: 0; background: none; font: 650 15px/1.35 system-ui, sans-serif; text-align: left; color: var(--warn); cursor: pointer }
+.crw .nd.info { color: var(--acc) } .crw .nd.danger { color: var(--danger) } .crw .nd svg { flex: none }
+.crw .gj { min-height: 48px; border-radius: 16px }
+@media (max-width: 1199px) { :root:not(.m) .crw { grid-template-columns: 104px minmax(0, 1fr) auto } :root:not(.m) .crw .wk { grid-column: 2 / 4; margin-top: 12px } :root:not(.m) .crw .gj { grid-row: 1; grid-column: 3 } }
+.m .crw { grid-template-columns: 64px minmax(0, 1fr); gap: 10px 16px; padding: 18px 0 } .m .crw h2 { font-size: 21px } .m .crw h2 a { display: flex; align-items: center; min-height: 44px }
+.m .crw .wk, .m .crw .gj { grid-column: 1 / -1 }

@@ -53,9 +53,11 @@ const from = (v) => (typeof v !== 'object' ? v : v.a.length && v.b.length ? 'bot
 
 // ---- changing it. One after the other, so that the last answer is what stays
 let line = Promise.resolve()
+/** `body` can be a function: it gets the mix as it is once everything before it was saved. */
 function change(cx, body) {
   const id = cx.state.id
   return line = line.then(async () => {
+    if (typeof body === 'function') { if (cx.state.id !== id) return; body = body(cx.data.mix) }
     try { const { mix } = await put(`/mix/${id}`, body); if (cx.state.id === id) { cx.data.mix = mix; cx.draw() } } catch (err) {
       if (err.status === 401) return
       say(err.status === 404 ? 'This mix is not kept any more, so it is begun again.' : err.message, { bad: true })
@@ -71,13 +73,16 @@ function answer(cx, q, v) {
   // the next one comes by itself, unless somebody wants things to stand still
   if (!still()) cx.state.t = setTimeout(() => cx.set({ at: Math.min(cx.state.at + 1, questions(cx.data.mix).length) }), 520)
 }
-function single(cx, q, side, key, on) {
-  const now = q.answer, has = (s) => (typeof now === 'object' ? now[s] : now === s || now === 'both' ? q[s].map((t) => t.key) : [])
-  const next = { a: [...has('a')], b: [...has('b')] }
-  next[side] = on ? [...next[side], key] : next[side].filter((k) => k !== key)
-  const all = (s) => q[s].length > 0 && next[s].length === q[s].length, no = (s) => !next[s].length
-  const whole = no('a') && no('b') ? 'none' : all('a') && all('b') ? 'both' : all('a') && no('b') ? 'a' : no('a') && all('b') ? 'b' : null
-  void change(cx, { genes: { [q.id]: whole ?? next } })
+function single(cx, gene, side, key, on) {
+  // worked out from the newest answer, not from the drawn one: two quick ticks both count
+  void change(cx, (m) => {
+    const q = m.questions.find((x) => x.gene === gene), now = q.answer, has = (s) => (typeof now === 'object' ? now[s] : now === s || now === 'both' ? q[s].map((t) => t.key) : [])
+    const next = { a: [...has('a')], b: [...has('b')] }
+    next[side] = [...next[side].filter((k) => k !== key), ...(on ? [key] : [])]
+    const all = (s) => q[s].length > 0 && next[s].length === q[s].length, no = (s) => !next[s].length
+    const whole = no('a') && no('b') ? 'none' : all('a') && all('b') ? 'both' : all('a') && no('b') ? 'a' : no('a') && all('b') ? 'b' : null
+    return { genes: { [gene]: whole ?? next } }
+  })
 }
 async function take(cx, sides) {
   const s = cx.state, m = cx.data.mix, old = s.id
@@ -186,7 +191,7 @@ function cards(cx, q) {
 }
 function singles(cx, q) {
   const m = cx.data.mix, c = colours(cx), on = (s, k) => (typeof q.answer === 'object' ? q.answer[s].includes(k) : q.answer === s || q.answer === 'both')
-  const side = (s) => (q[s].length ? html`<fieldset key=${s}><legend>${dot(s, c, 18)}From ${m[s].name}</legend><div class="scr">${q[s].map((t) => html`<label key=${t.key}><input type="checkbox" ?checked=${on(s, t.key)} ?disabled=${t.gone} onchange=${(e, el) => single(cx, q, s, t.key, el.checked)}><span class="sf">${thingOf(q.gene, t)}</span></label>`)}</div></fieldset>` : '')
+  const side = (s) => (q[s].length ? html`<fieldset key=${s}><legend>${dot(s, c, 18)}From ${m[s].name}</legend><div class="scr">${q[s].map((t) => html`<label key=${t.key}><input type="checkbox" ?checked=${on(s, t.key)} ?disabled=${t.gone} onchange=${(e, el) => single(cx, q.gene, s, t.key, el.checked)}><span class="sf">${thingOf(q.gene, t)}</span></label>`)}</div></fieldset>` : '')
   return html`<div class="bx mx-sg">${side('a')}${side('b')}</div>`
 }
 function question(cx, Q) {

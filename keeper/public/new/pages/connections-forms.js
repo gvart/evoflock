@@ -10,6 +10,7 @@
 // - ai.step is 'maker', 'connect', 'model', 'limits', 'test' or 'done'; ai.steps is the same as a list to draw
 // - ai.model is what was saved, {id, name, ...} as GET /api/models has it, or {id: 'claude'} for a Claude plan
 // - `who`: the creature that signs in with a Claude plan, as every one does for itself; null before there is one
+// - `plan: false`: Claude asks only for a key, and nothing speaks of signing in with a plan; `free: false`: no small free one
 // - `done` is called once the AI answered and can be used. Without `ending` the last step has only what was found
 // A key goes out once in the body of a request. It is not kept, and nothing the server says of it is shown as markup.
 import { del, get, patch, post } from '../lib/api.js'
@@ -120,8 +121,8 @@ export function limitsOf(day, week, largest = 0) {
   return wrong.day || wrong.week ? { wrong } : { day: d, week: w }
 }
 
-export function connectAI({ redraw, who = () => null, done = () => {}, ending = null, free: withFree = true }) {
-  const fresh = () => ({ step: 'maker', maker: null, way: 'plan', key: '', address: '', wrong: null, busy: '', models: [], note: '', find: '', thinks: false, modelId: '', deepId: '', all: false, more: false, info: null, deepInfo: null, prices: null, showPrice: false, day: '', week: '', largest: null, wrongs: {}, hours: false, model: null, fail: '', name: '', login: null, code: '', free: null, freePick: null })
+export function connectAI({ redraw, who = () => null, done = () => {}, ending = null, free: withFree = true, plan: withPlan = true }) {
+  const fresh = () => ({ step: 'maker', maker: null, way: withPlan ? 'plan' : 'key', key: '', address: '', wrong: null, busy: '', models: [], note: '', find: '', thinks: false, modelId: '', deepId: '', all: false, more: false, info: null, deepInfo: null, prices: null, showPrice: false, day: '', week: '', largest: null, wrongs: {}, hours: false, model: null, fail: '', name: '', login: null, code: '', free: null, freePick: null })
   let s = fresh(), turn = 0, timer = 0
   const set = (o) => { Object.assign(s, o); redraw() }
   const maker = () => (s.maker === 'free' ? FREE : MAKERS.find((m) => m.id === s.maker))
@@ -141,7 +142,7 @@ export function connectAI({ redraw, who = () => null, done = () => {}, ending = 
     goto('connect', same ? { maker: id } : { ...fresh(), step: 'connect', maker: id })
     if (id === 'free') void lookFree()
   }
-  const makerView = () => html`<div class="aim" role="group" aria-label="Maker">${MAKERS.map((m) => html`<button type="button" key=${m.id} onclick=${() => choose(m.id)}>${sign(m.id)}<span><b>${m.name}</b><span class="sm">${m.sub}</span></span></button>`)}</div>
+  const makerView = () => html`<div class="aim" role="group" aria-label="Maker">${MAKERS.map((m) => html`<button type="button" key=${m.id} onclick=${() => choose(m.id)}>${sign(m.id)}<span><b>${m.name}</b><span class="sm">${m.plan && !withPlan ? 'With a key' : m.sub}</span></span></button>`)}</div>
 ${withFree ? html`<button type="button" class="aifr" onclick=${() => choose('free')}>${sign('spark', 40)}<span><b>I have none of these</b><span class="sm">We put a small, free one on the computer the observatory runs on. No account, no key.</span></span></button>` : ''}`
 
   // ---- a key or an address
@@ -149,7 +150,7 @@ ${withFree ? html`<button type="button" class="aifr" onclick=${() => choose('fre
     const m = maker(), of = keyKind(key)
     if (!key) return { text: 'Paste the key first.' }
     if (/\s/.test(key)) return { text: 'There is a space or a line break in this key. Copy it again, without them.' }
-    if (of === 'plan') return { text: 'This is the token of a Claude plan, not a key.', move: ['Use it for the plan', () => { goto('connect', { maker: 'claude', way: 'plan', key: '', code: key }) }] }
+    if (of === 'plan') return { text: 'This is the token of a Claude plan, not a key.', move: withPlan && ['Use it for the plan', () => { goto('connect', { maker: 'claude', way: 'plan', key: '', code: key }) }] }
     // a server of one's own may want any key; the others know theirs
     if (m.provider && of && of !== m.id) { const to = MAKERS.find((x) => x.id === of); return { text: `This key is from ${to.name}, not from ${m.name}.`, move: [`Use it for ${to.name}`, () => { goto('connect', { maker: of, way: 'key', key }); void sendKey() }] } }
     if (key.length < 12 && m.provider) return { text: `This key is too short. Copy all of it${m.starts ? `; it starts with ${m.starts}` : ''}.` }
@@ -169,7 +170,7 @@ ${withFree ? html`<button type="button" class="aifr" onclick=${() => choose('fre
   function connectView() {
     const m = maker()
     if (s.maker === 'free') return freeView()
-    const ways = m.plan ? html`<div class="sg" role="group" aria-label="How to connect">${[['plan', 'My Claude plan'], ['key', 'A key']].map(([w, t]) => html`<button type="button" class="ch" aria-pressed=${String(s.way === w)} onclick=${() => goto('connect', { way: w })}>${t}</button>`)}</div>` : ''
+    const ways = m.plan && withPlan ? html`<div class="sg" role="group" aria-label="How to connect">${[['plan', 'My Claude plan'], ['key', 'A key']].map(([w, t]) => html`<button type="button" class="ch" aria-pressed=${String(s.way === w)} onclick=${() => goto('connect', { way: w })}>${t}</button>`)}</div>` : ''
     if (isPlan()) return html`${ways}${planView()}`
     if (m.local) return form(sendKey, html`${field({ id: 'ai-address', label: 'Its address', value: s.address, oninput: (v) => set({ address: v, wrong: null }), holder: m.keyed ? 'https://models.example.com/v1' : 'http://192.168.1.20:11434', mode: 'url', hint: m.keyed ? 'The address that its maker gives for programs.' : 'If Ollama runs on another computer, it must listen to others: set OLLAMA_HOST=0.0.0.0 there.' })}
 ${m.keyed ? field({ id: 'ai-key', label: 'Its key, if it has one', type: 'password', value: s.key, oninput: (v) => set({ key: v, wrong: null }), hint: 'You will only see its last four characters again.' }) : ''}${Wrong()}${s.wrong?.status === 502 ? html`<button type="button" class="tx" onclick=${() => goto('model', { models: [], note: 'Type the name of the model.' })}>Go on and type the model’s name</button>` : ''}${Busy()}${Row('Look for it')}`)

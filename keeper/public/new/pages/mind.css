@@ -1,0 +1,6 @@
+@import url("mind-parts.css");
+.mdy { flex: none; display: flex; align-items: center; gap: 16px } .mdy > span { flex: none; font-size: 15px; color: var(--t2) } .mdy > b { flex: none; min-width: 112px; text-align: right; font-size: 15px } .mdy > input { min-width: 0 }
+.slp svg { display: block; width: 100%; height: 48px; margin-top: 4px } .slp path { fill: none; stroke: var(--acc); stroke-width: 1.8; stroke-linejoin: round }
+.slp ol { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 16px } .slp li { text-align: center } .slp li b { display: block; font-size: 15px; font-weight: 400 }
+.slp h2 a { color: inherit; text-decoration: underline; text-underline-offset: 3px }
+.m .slp ol { grid-auto-flow: row } .m .slp ol { gap: 0 } .m .slp li { padding: 9px 0; text-align: left }

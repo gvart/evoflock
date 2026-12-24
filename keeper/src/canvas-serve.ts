@@ -61,11 +61,11 @@ export class LiveCanvases {
   constructor(now: Now) { this.now = now }
 
   /** An address for this version, for whoever has logged in at `origin`. Its files come without the login: the address is all there is. */
-  give(origin: string, version: string, read: Read): string {
+  give(origin: string, version: string, read: Read, page = 'index.html'): string {
     for (const [t, g] of this.given) if (g.until <= this.now()) this.given.delete(t)
     const token = randomBytes(16).toString('hex')
     this.given.set(token, { origin, version, until: this.now() + LIVE_MS, read })
-    return `/canvas/${token}/${version}/index.html`
+    return `/canvas/${token}/${version}/${page.split('/').map(encodeURIComponent).join('/')}`
   }
 
   /** Answers everything under /canvas/. Never with a redirect. */

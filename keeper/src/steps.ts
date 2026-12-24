@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { ambient, dur, isThinker } from './saidvsdid.ts'
+import { reachable, ambient, dur, isThinker } from './saidvsdid.ts'
 import { readIndex, versionFiles } from './version-list.ts'
 
 /** Every step of one wake, from the keeper's record: what it did, exactly, what came of it and how long that took. Its
@@ -47,7 +47,6 @@ function called(p: Obj): { act: Act; exact: string } {
 }
 
 /** Whether an address is listened on for more than the machine itself. A firewall may still stop others. */
-const reachable = (local: string) => !/^(127\.|\[?::1\]?[%:]|\[?::ffff:127\.|localhost:)/.test(local)
 
 export function stepsOf(db: DatabaseSync, w: Span, uid: number, now: number): { steps: Step[] } & Numbers {
   const from = w.startedAt, to = w.endedAt ?? now

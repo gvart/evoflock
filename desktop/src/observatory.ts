@@ -18,9 +18,15 @@ export type Creature = {
   needs: Need[]
   /** the newest message, when the creature wrote it */
   wrote: { text: string; at: number } | null
+  /** which picture of its canvas is the newest */
+  drew: number | string | null
 }
+/** Something that waits for the person's yes or words. creature: null when it is of none that lives. */
+export type Asked = { id: string; creature: string | null; name: string | null; text: string }
+/** A job that came back and was not looked at. */
+export type Done = { job: number; run: number; creature: string; name: string; text: string }
 export type Message = { id: number; mine: boolean; text: string; at: number; readAt: number | null; time: string }
-export type Seen = { status: 'login' } | { status: 'offline' } | { status: 'ok'; creatures: Creature[] }
+export type Seen = { status: 'login' } | { status: 'offline' } | { status: 'ok'; creatures: Creature[]; /** null: could not be read, or an older observatory that has no such list */ asks: Asked[] | null; done: Done[] | null }
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
 
 export class LoginNeeded extends Error {}
@@ -61,7 +67,24 @@ export function creatureFrom(row: Row, now: Row | null, unread: number): Creatur
     unread, talks: row.mode !== 'alone', reachable: now !== null,
     needs: list(now?.alerts).filter((a) => a.level === 'danger' || a.kind === 'login').map((a) => ({ kind: String(a.kind), text: str(a.text) ?? 'Something needs a look.', security: a.security === true })),
     wrote: message.direction === 'out' && wroteAt !== null && wroteText ? { text: wroteText, at: wroteAt } : null,
+    drew: num(obj(now?.canvas).id) ?? str(obj(now?.canvas).id),
   }
+}
+
+/** What waits, from /api/needs. */
+export function asksFrom(needs: Row): Asked[] {
+  const asked = (w: Row, creature: string | null, name: string | null): Asked[] => { const id = str(w.id); return id ? [{ id, creature, name, text: str(w.text) ?? 'Something waits for your answer.' }] : [] }
+  return [
+    ...list(needs.creatures).flatMap((c) => list(c.reasons).flatMap((r) => list(r.waits)).flatMap((w) => asked(w, ID.test(String(c.id)) ? String(c.id) : null, str(c.name)))),
+    ...list(needs.others).flatMap((w) => { const c = obj(w.creature); return asked(w, null, str(c.name)) }),
+  ]
+}
+/** What came back, from /api/jobs. */
+export function doneFrom(jobs: Row): Done[] {
+  return list(jobs.jobs).flatMap((j) => {
+    const run = obj(j.run), who = obj(run.who), job = num(j.id), n = num(run.id)
+    return run.state !== 'ready' || run.fresh !== true || job === null || n === null ? [] : [{ job, run: n, creature: String(who.id), name: str(who.name) ?? `Creature ${String(who.id)}`, text: str(obj(run.result).title) ?? str(j.text) ?? '' }]
+  })
 }
 
 export class Observatory {
@@ -112,7 +135,8 @@ export class Observatory {
           return creatureFrom(row, now, num(obj(unread)[String(row.id)]) ?? 0)
         })))
       }
-      return { status: 'ok', creatures }
+      const [needs, jobs] = await Promise.all(['/api/needs', '/api/jobs'].map((p) => this.get(p).catch(ifLogin(null))))
+      return { status: 'ok', creatures, asks: needs ? asksFrom(needs) : null, done: jobs ? doneFrom(jobs) : null }
     } catch (err) { return { status: err instanceof LoginNeeded ? 'login' : 'offline' } }
   }
 

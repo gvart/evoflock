@@ -232,6 +232,21 @@ test('a check-up asks questions, a copy answers them for itself, and is tried be
   assert.deepEqual([alive(w, 1), k.creatureId], [[...was, `question: ${QUESTION}`, `belief: ${DECIDED}`], 1])
 })
 
+test('a .genome file has how its creature did in the tests of the app, and not in those of its person', async (t) => {
+  const w = await lab(t), give = async (c = {}) => (await w.ok({ do: 'genes-give', ...c })).genome!
+  assert.equal('tests' in await give(), false)
+  const r = await w.did(w.start('test', { who: [{ creature: 1 }, { creature: w.other }], tests: [w.colors, 'kind-1'] }))
+  const { points, give: within } = r.cells[0][1], file = await give()
+  assert.deepEqual(file.tests, [{ id: 'kind-1', name: r.tests[1].name, points: Math.round(points), give: Math.round(within), at: r.at }])
+  // a version has its own results, and this one took none
+  const { version } = await w.ok({ do: 'version-save' })
+  assert.equal('tests' in await give({ version }), false)
+  // it comes back in with them, and a file that says nonsense is refused
+  const added = await w.ok({ do: 'genome-add', genome: file })
+  assert.deepEqual(((added as any).genomes ?? (await w.ok({ do: 'genome-list' }) as any).genomes)[0].tests, file.tests)
+  assert.equal((await w.s.handle({ do: 'genome-add', genome: { ...file, tests: [{ id: 'kind-1', name: 'x', points: 900, give: 1, at: 1 }] } })).ok, false)
+})
+
 test('a check-up that is not wanted stays in the list, and nothing of it can go into the real one any more', async (t) => {
   const w = await lab(t), r = await w.did(w.start('check', { who: { creature: 1 } }))
   await w.did({ do: 'trial-try', id: r.id, items: ['f1'], tests: [w.colors] })
