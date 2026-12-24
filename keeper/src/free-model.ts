@@ -26,7 +26,7 @@ export type Offer = {
 // (4b-q4_K_M and 2b-q4_K_M), and are asked for by their checksum: what arrives is this file or none.
 export const OFFERS: Offer[] = [
   { id: 'qwen4b', name: 'Qwen3.5 4B', modelId: 'qwen3.5-4b', maker: 'Alibaba', licence: 'Apache 2.0', licenceUrl: 'https://www.apache.org/licenses/LICENSE-2.0',
-    bytes: 2_740_937_888, sha256: '00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4', memory: 7_000_000_000, note: 'The better of the two: it uses its tools reliably.' },
+    bytes: 2_740_937_888, sha256: '00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4', memory: 7_000_000_000, note: 'The better of the two, also at using its tools.' },
   { id: 'qwen2b', name: 'Qwen3.5 2B', modelId: 'qwen3.5-2b', maker: 'Alibaba', licence: 'Apache 2.0', licenceUrl: 'https://www.apache.org/licenses/LICENSE-2.0',
     bytes: 1_280_835_840, sha256: 'aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223', memory: 3_500_000_000, note: 'About twice as fast, but it understands less and sometimes forgets that it has tools.' },
 ]

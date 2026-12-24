@@ -339,7 +339,7 @@ export function addModel(root, onDone, { onCancel = () => {}, counted = true, fr
       if (!x) return about.replaceChildren('Neither fits on this computer. Choose another way to connect an AI.')
       ok.textContent = `Download ${gb(x.bytes + x.program)}`
       const l = el('a', '', x.licence); l.href = x.licenceUrl; l.target = '_blank'; l.rel = 'noopener'
-      about.replaceChildren(`${gb(x.bytes)} is the model, made by ${x.maker}, free to use under `, l, ` licence. ${gb(x.program)} is the program that runs it, llama.cpp. It takes about ${gb(x.bytes + 1.3e9)} on the disk.`)
+      about.replaceChildren(`${gb(x.bytes)} is the model, made by ${x.maker}, free to use under the `, l, ` licence. ${gb(x.program)} is the program that runs it, llama.cpp. It takes about ${gb(x.bytes + 1.3e9)} on the disk.`)
     }
     set.addEventListener('change', draw)
     draw()
