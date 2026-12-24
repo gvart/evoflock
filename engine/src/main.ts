@@ -75,7 +75,7 @@ const chatEnv = () => (boardEnv.BOARD_URL && brain.state("chat") === "1" && read
 // so is its role, while it has one
 const roleEnv = () => (boardEnv.BOARD_URL && brain.state(ROLE_KEY) === "1" ? { ROLE_URL: boardEnv.BOARD_URL, ROLE_TOKEN: boardEnv.BOARD_TOKEN! } : {});
 // a place it shares with a few others has an address of its own
-const placeEnv = (): Record<string, string> => (process.env.PLACE_URL && process.env.PLACE_TOKEN && brain.state(PLACE_KEY) === "1" ? { PLACE_URL: process.env.PLACE_URL, PLACE_TOKEN: process.env.PLACE_TOKEN } : {});
+const placeEnv = (): Record<string, string> => (process.env.PLACE_URL && process.env.PLACE_TOKEN && brain.state(PLACE_KEY) ? { PLACE_URL: process.env.PLACE_URL, PLACE_TOKEN: process.env.PLACE_TOKEN } : {});
 // and its projects, while it is in one
 const projectEnv = () => (boardEnv.BOARD_URL && brain.state(PROJECTS_KEY) ? { PROJECT_URL: boardEnv.BOARD_URL, PROJECT_TOKEN: boardEnv.BOARD_TOKEN! } : {});
 const nudgePath = path.join(engineDir, "src", "nudge.ts");

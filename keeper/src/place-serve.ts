@@ -6,7 +6,8 @@ import type { Result } from './helper.ts'
  *  that opens nothing else here. The helper says each time what one knows, and decides what it may do. */
 export type PlaceServe = { creatureOf(token: string): number | null; ask(c: ExperimentCommand): Promise<Result> }
 
-const MAX = 8 * 1024
+/** A whole paper fits, also in letters that take more than one byte. */
+const MAX = 64 * 1024
 async function readBody(req: IncomingMessage): Promise<unknown> {
   const parts: Buffer[] = []
   let size = 0

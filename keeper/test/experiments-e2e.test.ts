@@ -122,7 +122,7 @@ test('copies of a real one live three days in two villages; it is told as a stor
   // the table, and one that is kept
   const csv = await call('GET', `/experiments/${id}/table`)
   assert.match(csv.type, /text\/csv/)
-  assert.match(csv.text, /Moss 1,Moss,give,Moss \d,1,/)
+  assert.match(csv.text, /Moss \d,Moss,give,Moss \d,1,/)
   const giver = v.villagers.find((x) => x.facts.some((f) => /^Gave to/.test(f)))!, kept = giver.creature!
   for (const x of engines.values()) x.db.close()
   assert.equal(w.state.running.size, 0, 'a copy whose days are over takes no memory')

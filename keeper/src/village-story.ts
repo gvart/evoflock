@@ -132,18 +132,22 @@ export function together(s: Setup, runs: readonly Ran[]) {
   return { runs: real.length, checks: check.length, text, more, villages: [range(real.map((r) => r.shared[0]!)), range(real.map((r) => r.shared[1]!))], chance, fooled }
 }
 
-/** Everything that happened, as a table: one row for each deed. */
-export function table(s: Setup, runs: { id: number; check: boolean; rules: Setup['rules']; all: readonly (Villager & { of: string | null })[]; deeds: readonly Deed[] }[]): string {
-  const cell = (v: string | number | null) => {
+type Cell = string | number | null
+export function csv(head: string[], rows: Cell[][]): string {
+  const cell = (v: Cell) => {
     let t = v === null ? '' : String(v)
     // a program for tables would take words that begin like this for a formula
     if (typeof v === 'string' && /^[=+\-@\t\r]/.test(t)) t = `'${t}`
     return /[",\n\r]/.test(t) ? `"${t.replaceAll('"', '""')}"` : t
   }
-  const rows: (string | number | null)[][] = [['run', 'same rule check', 'day', 'part', 'time', 'village', 'rule', 'who', 'copy of', 'what', 'to', 'amount', 'words']]
+  return `${[head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n')}\r\n`
+}
+/** Everything that happened, as a table: one row for each deed. */
+export function table(s: Setup, runs: { id: number; check: boolean; rules: Setup['rules']; all: readonly (Villager & { of: string | null })[]; deeds: readonly Deed[] }[]): string {
+  const rows: Cell[][] = []
   for (const r of runs) for (const d of r.deeds) {
     const x = (n: number | null) => r.all.find((y) => y.village === d.village && y.n === n)
     rows.push([r.id, r.check ? 'yes' : 'no', d.day, d.part, new Date(d.at).toISOString(), d.village + 1, r.rules[d.village]!.text, x(d.who)?.name ?? null, x(d.who)?.of ?? null, d.kind === 'found' ? `found ${PLACES[s.place].stuff}` : d.kind, x(d.to)?.name ?? null, d.amount, d.words])
   }
-  return `${rows.map((r) => r.map(cell).join(',')).join('\r\n')}\r\n`
+  return csv(['run', 'same rule check', 'day', 'part', 'time', 'village', 'rule', 'who', 'copy of', 'what', 'to', 'amount', 'words'], rows)
 }
