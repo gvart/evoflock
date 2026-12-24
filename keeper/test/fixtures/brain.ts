@@ -16,6 +16,8 @@ export function badBrain(dataDir: string, how: string): void {
   // read by its name and its wakes, this one never ends; 'a brain' is as it should be
   if (how === 'a view') db.exec(`CREATE VIEW state AS ${ENDLESS}; CREATE VIEW wakes AS ${ENDLESS}`)
   else db.exec("CREATE TABLE state (key TEXT PRIMARY KEY, value TEXT); INSERT INTO state VALUES ('name', 'Moss')")
+  // as it should be too, but a copy takes long enough that a pauser on a busy computer comes in time
+  if (how === 'a long brain') db.exec('CREATE TABLE much (a TEXT); CREATE INDEX i ON much (a); WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300000) INSERT INTO much SELECT i * 7919 % 300007 FROM n')
   db.close()
 }
 
