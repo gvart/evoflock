@@ -9,7 +9,7 @@ How each part of Wren behaves, and the addresses (API) and commands behind the p
 - [Experiments with any task](#experiments-with-any-task)
 - [Genes, and `.genome` files](#genes-and-genome-files)
 - [Mixing two creatures, and the family tree](#mixing-two-creatures-and-the-family-tree)
-- [What today costs, and the lab's own limit](#what-today-costs-and-the-labs-own-limit)
+- [What it costs, and the lab's own limit](#what-it-costs-and-the-labs-own-limit)
 - [Tests, training, a check-up, and breeding towards a goal](#tests-training-a-check-up-and-breeding-towards-a-goal)
 - [What needs you, many at once, and every step](#what-needs-you-many-at-once-and-every-step)
 - [What Story, the boards and the first start say](#what-story-the-boards-and-the-first-start-say)
@@ -303,11 +303,17 @@ as it always had.
 
 No creature is told of its family by the app. When you told it, the page says so with the command `family-told`; `told` in `/api/family` is when. The family tree knows this host only.
 
-## What today costs, and the lab's own limit
+## What it costs, and the lab's own limit
 
 `GET /api/costs` adds up today in one place: `today` for everything, `lab` with its limit and what is left, each model, each
 creature, and the short tests of a model. A creature on the Claude plan has `plan` and no dollars, as a plan has no price for
 a single thought.
+
+`GET /api/costs/days?days=7` looks back over 1 to 56 days, today last: `days` has each day from midnight to midnight where you live, with `usd`. `creatures` (each life by itself, so
+one that ended keeps what it spent), `models`, `lab` and `tests` have `usd` and their own `days`, one amount for each of those. A model with `name` null was removed since. A copy that was made for the
+lab counts as the lab's. `since` is the first call that is still kept: calls are kept for 60 days, and before it nothing is known. What a job or a project cost since a time (`from`, in milliseconds) is in
+`GET /api/jobs/costs?from=<ms>` and `GET /api/team-projects/costs?from=<ms>`, the dearest 50 first. That is everything the creature spent while it worked on it. Only what has a price is counted, by the prices you confirmed:
+the bill is made by the model's maker. The page is under Settings, Costs.
 
 What the lab does (help with a mix, tests, training, check-ups, breeding, experiments with copies, summaries of a room) has a limit for each day of its own, over all models: $5 until you choose
 another with `PUT /api/lab` and `{"day":7}`; 0 allows nothing that costs money. The limit of the model holds as well, and

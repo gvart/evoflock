@@ -8,7 +8,7 @@ import { cost, type Price } from './money.ts'
 import { connectionRoutes } from './connection-call.ts'
 import { openAsks, type Asks } from './connection-asks.ts'
 import { openUses, type Uses } from './connection-uses.ts'
-import type { Spend } from './spend.ts'
+import { MAX_DAYS, type Spend } from './spend.ts'
 import { boundOf, isOff } from './bounds.ts'
 import { checkOther, claudeRoute } from './claude-way.ts'
 import { makeTill, PAID, type End, type Paid } from './till.ts'
@@ -302,6 +302,12 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
       if (!token || !ask || !sameWord(token, ask)) throw new Refused(401, SAYS.token)
     }
     if (req.method === 'GET' && (address === '/spend' || address === '/spend/lab')) { fromHelper(); return tell(res, address === '/spend' ? till.spent : till.spentByLab) }
+    if (req.method === 'GET' && address === '/spend/days') {
+      fromHelper()
+      const n = new URLSearchParams(query).get('n') ?? ''
+      if (!/^\d{1,2}$/.test(n) || Number(n) < 1 || Number(n) > MAX_DAYS) throw new Refused(400, `n must be a number of days from 1 to ${MAX_DAYS}`)
+      return tell(res, () => till.spentByDay(Number(n)))
+    }
     if (req.method === 'GET' && address === '/spend/of') {
       fromHelper()
       const q = new URLSearchParams(query), [creature, from, to] = ['creature', 'from', 'to'].map((k) => q.get(k))

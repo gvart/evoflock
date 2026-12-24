@@ -11,7 +11,7 @@ import { html } from '../lib/view.js'
 
 const PIC = {
   limits: 'M10 3a7 7 0 1 0 .1 0M10 6v4l3 2', controls: 'M7 5v10M13 5v10', models: 'M10 3l1.800 5.200L17 10l-5.200 1.800L10 17l-1.800-5.200L3 10l5.200-1.800z',
-  connections: 'M8 12l4-4M7 9l-2 2a2.800 2.800 0 0 0 4 4l2-2M13 11l2-2a2.800 2.800 0 0 0-4-4L9 7', computers: 'M3 4h14v9H3zM7 17h6M10 13v4', size: 'M4 12v4M10 8v8M16 4v12', app: 'M3 6h14M3 14h14M7 4v4M13 12v4', backup: 'M4 13v3h12v-3M10 3v9M6.500 8.500L10 12l3.500-3.500', phone: 'M6 2.500h8v15H6zM9 15h2', safety: 'M10 3l6 2v5c0 4-3 6-6 7c-3-1-6-3-6-7V5z',
+  costs: 'M4 16v-5M8 16V5M12 16v-8M16 16v-3', connections: 'M8 12l4-4M7 9l-2 2a2.800 2.800 0 0 0 4 4l2-2M13 11l2-2a2.800 2.800 0 0 0-4-4L9 7', computers: 'M3 4h14v9H3zM7 17h6M10 13v4', size: 'M4 12v4M10 8v8M16 4v12', app: 'M3 6h14M3 14h14M7 4v4M13 12v4', backup: 'M4 13v3h12v-3M10 3v9M6.500 8.500L10 12l3.500-3.500', phone: 'M6 2.500h8v15H6zM9 15h2', safety: 'M10 3l6 2v5c0 4-3 6-6 7c-3-1-6-3-6-7V5z',
 }
 /** The settings in their three groups. A creature's own are of the one that is looked at. */
 function groups(me) {
@@ -19,7 +19,7 @@ function groups(me) {
   return [
     ...(me ? [{ id: 'own', name: nameOf(me), who: me, items: [['limits', 'Its day', 'When it sleeps and works'], ['controls', 'Pause or end', 'And how it thinks']] }] : []),
     { id: 'all', name: 'Everyone', items: [['models', 'Models', 'What they think with'], ['connections', 'Connections', 'What they can reach'], ['computers', 'Computers', away ? (away === 1 ? 'One can’t be reached' : `${away} can’t be reached`) : ill ? 'Something there needs you' : 'Where they live', away > 0 || ill > 0]] },
-    { id: 'app', name: 'The app', items: [['size', 'Size', 'One, a team or a lab'], ['phone', 'Your phone', 'Reach them from Telegram'], ['app', 'This app', 'Look, keys, password'], ['safety', 'Safety', 'Who reads what, and costs'], ['backup', 'Backup', 'Keep or move everyone']] },
+    { id: 'app', name: 'The app', items: [['size', 'Size', 'One, a team or a lab'], ['phone', 'Your phone', 'Reach them from Telegram'], ['app', 'This app', 'Look, keys, password'], ['safety', 'Safety', 'Who reads what, and limits'], ['costs', 'Costs', 'What was spent'], ['backup', 'Backup', 'Keep or move everyone']] },
   ]
 }
 /** The list of all settings; `but`: a page to leave out. */

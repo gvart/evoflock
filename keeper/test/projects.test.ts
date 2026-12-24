@@ -212,6 +212,8 @@ test('the work is counted from taking up to handing in, and a project stops when
   await all.count(cost(0.45)); asked.length = 0
   await all.count(cost(9))
   assert.deepEqual([asked, all.get(id).spent], [[], 0.9])
+  assert.deepEqual(all.costsSince(0).map((p) => [p.id, p.usd]), [[id, 0.9]])
+  assert.deepEqual(all.costsSince(Number.MAX_SAFE_INTEGER), [])
 })
 
 test('one who dies is in no team any more: its steps go to whoever is in charge, and then to the owner', () => {
