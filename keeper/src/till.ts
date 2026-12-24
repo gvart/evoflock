@@ -316,5 +316,8 @@ export function makeTill(o: RelayOptions) {
   /** What the lab spent today, in dollars, and when it can spend anew. */
   const spentByLab = () => { const l = spend.lab(); return { day: usd(l.day), open: usd(l.open), broken: usd(l.broken), ends: l.ends, all: usd(l.all) } }
 
-  return { few, right, askTime, compare, take, settled, left: leftSoon, spent, spentByLab, close: () => { closed = true } }
+  /** What one creature spent from one moment up to another, or up to now, with every model; in dollars. */
+  const spentIn = (creature: number, from: number, to: number | null) => ({ usd: usd(Math.max(0, spend.spentSince(creature, from) - (to === null ? 0 : spend.spentSince(creature, Math.max(from, to))))) })
+
+  return { few, right, askTime, compare, take, settled, left: leftSoon, spent, spentByLab, spentIn, close: () => { closed = true } }
 }

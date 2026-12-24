@@ -55,10 +55,11 @@ export async function doYours(a: ActView, chat: Chat, people: People, tell: (c: 
 }
 
 const send = (res: ServerResponse, status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
-async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+/** The body of a small request of a creature. */
+export async function readSmall(req: IncomingMessage, max = 8 * 1024): Promise<Record<string, unknown>> {
   const parts: Buffer[] = []
   let size = 0
-  for await (const c of req) { size += (c as Buffer).length; if (size > 8 * 1024) throw new No('that is too long', 413); parts.push(c as Buffer) }
+  for await (const c of req) { size += (c as Buffer).length; if (size > max) throw new No('that is too long', 413); parts.push(c as Buffer) }
   let v: unknown
   try { v = JSON.parse(Buffer.concat(parts).toString('utf8') || '{}') } catch { throw new No('the body must be JSON') }
   return v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {}
@@ -93,7 +94,7 @@ export function roleForCreature(o: RoleServe) {
         if (m.stopped) throw new No('your person has stopped all helpers for now', 403)
         send(res, 200, { creatures: m.over.map((n) => ({ id: n, name: nameOf(n), ...o.how(n) })) })
       } else if (what === 'POST /role/do') {
-        const b = await readBody(req), go = b.do === 'go'
+        const b = await readSmall(req), go = b.do === 'go'
         const act = { tool: go ? 'pause' : b.do, target: whom(m, b.creature), ...(go ? { off: true } : {}), ...(b.why === undefined ? {} : { why: b.why }), ...(b.percent === undefined ? {} : { percent: b.percent }), ...(b.words === undefined ? {} : { words: b.words }) }
         let r = said(await o.ask({ do: 'role-act', by: id, act }))
         if (r.role?.yours) r = said(await doYours(r.role.act!, o.chat, o.people, o.ask))

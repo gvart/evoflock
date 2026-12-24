@@ -1,11 +1,12 @@
 import type { AskView } from './connection-asks.ts'
 import { Refused } from './minds.ts'
 import { readDesk } from './models.ts'
+import type { Waiting } from './projects.ts'
 import type { ActView, Roles } from './roles.ts'
 
 /** What waits for a person's yes, in one list: calls over a connection, which the relay keeps and makes, and what a role
  *  asks for, which the helper does. */
-export type Ask = { id: string; creature: number; at: number; state: AskView['state'] | ActView['state']; answeredAt: number | null; say: string | null } & ({ call: AskView } | { act: ActView })
+export type Ask = { id: string; creature: number; at: number; state: AskView['state'] | ActView['state']; answeredAt: number | null; say: string | null } & ({ call: AskView } | { act: ActView } | /** about a project of a team; web-projects.ts has them */ { work: Waiting })
 export type AskAnswer = { asks?: Ask[]; /** the relay does not answer: calls may wait that are not in the list */ away?: true; one?: Ask; body?: string; /** as RoleAnswer has it */ yours?: true }
 export type AskCommand = { do: 'ask-list' } | { do: 'ask-answer'; id: string; yes: unknown; why?: unknown } | { do: 'ask-body'; id: string }
 
@@ -65,4 +66,4 @@ const ACTS: Record<ActView['tool'], (who: string, a: ActView) => string> = {
 }
 /** What it asks, in one line. */
 export const askText = (a: Ask, nameOf: (id: number) => string | null): string =>
-  'call' in a ? `It wants to ${DOES[a.call.does]} with ${a.call.connection.name}.` : `It wants to ${ACTS[a.act.tool](nameOf(a.act.target) ?? `number ${a.act.target}`, a.act)}.`
+  'work' in a ? a.work.text : 'call' in a ? `It wants to ${DOES[a.call.does]} with ${a.call.connection.name}.` : `It wants to ${ACTS[a.act.tool](nameOf(a.act.target) ?? `number ${a.act.target}`, a.act)}.`

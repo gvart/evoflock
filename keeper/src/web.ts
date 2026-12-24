@@ -22,6 +22,7 @@ import { KeyRefused, look } from './look.ts'
 import { readPlain } from './creature-fs.ts'
 import { cleanName } from './brain-as.ts'
 import { chatRoutes } from './web-chat.ts'
+import { projectRoutes, type TeamProjects } from './web-projects.ts'
 import { hasTopics, scanOf } from './scan.ts'
 import type { Feelings, Felt } from './ties.ts'
 import { peopleOf } from './chat-serve.ts'
@@ -117,6 +118,8 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
   boards?: ReturnType<typeof societyRoutes>
   /** the one chat of the house */
   chat?: ReturnType<typeof chatRoutes>
+  /** what teams of creatures work on together */
+  work?: TeamProjects
   /** what needs the person, over every creature, and doing something with many of them at once */
   house?: { needs(): Promise<unknown>; many(req: IncomingMessage, res: ServerResponse): Promise<void>; /** whom roles and commands are about, and the chat */ roles: House }
   /** which creature this site is, when it is one of many */
@@ -1581,6 +1584,7 @@ function makeSite(o: SiteOptions) {
     if (c.do.startsWith('genome-') || c.do.startsWith('genes-')) return json(res, 400, { ok: false, error: 'genes have routes of their own' })
     if (c.do.startsWith('connection-')) return json(res, 400, { ok: false, error: 'connections have routes of their own' })
     if (c.do.startsWith('mix-') || c.do === 'family-get' || c.do === 'costs-get' || c.do === 'lab-set') return json(res, 400, { ok: false, error: 'mixing, the family and the costs have routes of their own' })
+    if (c.do.startsWith('project-')) return json(res, 400, { ok: false, error: 'projects of a team have routes of their own' })
     if (/^(role|group|ask)-/.test(c.do)) return json(res, 400, { ok: false, error: 'roles and what waits for a yes have routes of their own' })
     if (c.do === 'creature-end') return json(res, 400, { ok: false, error: 'a life is ended through /api/creature/end' })
     const token = cookieOf(req) ?? ''
@@ -1691,6 +1695,7 @@ function makeSite(o: SiteOptions) {
     if (!authed(req)) return json(res, 401, { error: 'login required' })
     if (o.boards && await o.boards.route(req, res, path, url.searchParams)) return
     if (o.chat && await o.chat.route(req, res, path, url.searchParams)) return
+    if (o.work && await o.work.route(req, res, path)) return
     if (ownModels && await connectionRoute(req, res, path)) return
     if (ownModels && await houseRoute(req, res, path)) return
     if (ownModels && roleRoute && await roleRoute(req, res, path, url.searchParams)) return
@@ -2244,6 +2249,8 @@ export function startWeb(o: WebOptions): Promise<Web> {
     const money = await moneyToday()
     // a host agent has no connections and no roles
     const asks = o.mtls ? [] : (await o.send({ do: 'ask-list' }).catch(() => null))?.ask?.asks?.filter((a) => a.state === 'waiting') ?? []
+    // what a project of a team waits for, by the one it comes from
+    try { asks.unshift(...work?.asks(false) ?? []) } catch (err) { console.error('web: projects', err) }
     let unread: Record<string, number> = {}
     // read marks are the observatory's: a host agent has none
     if (!o.mtls) try { unread = boards?.unread().talk.byCreature ?? {} } catch (err) { console.error('web: unread', err) }
@@ -2293,7 +2300,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
   }
   const people = peopleOf({ ids: () => list().map((c) => c.id), clock: o.clock ?? systemNow, place })
   const chat = o.boardDb && o.keeperData && !o.mtls ? chatRoutes({
-    chatDb: join(dirname(o.boardDb), 'chat.db'), boardDb: o.boardDb, now: o.clock ?? systemNow, json: say, readBody, people,
+    chatDb: join(dirname(o.boardDb), 'chat.db'), boardDb: o.boardDb, now: o.clock ?? systemNow, json: say, readBody, people, uses: (room): string | null => work?.uses(room) ?? null,
     talk: (id, count, before) => siteOf(id)?.talkRows(count, before) ?? null,
     feelings: (id) => siteOf(id)?.feelings() ?? null,
     talkUnread: (id) => withReads((r) => siteOf(id)?.talkUnread(r, id) ?? 0),
@@ -2306,6 +2313,10 @@ export function startWeb(o: WebOptions): Promise<Web> {
       try { s.note({ do: c.do, ok: r.ok, ...about, ...(r.error ? { error: r.error } : {}) }) } catch { /* it ran */ }
       return r
     },
+  }) : undefined
+  const work: TeamProjects | undefined = chat ? projectRoutes({
+    projectsDb: join(dirname(o.boardDb!), 'projects.db'), now: o.clock ?? systemNow, people, chat: chat.chat, json: say, readBody,
+    log: (payload) => { try { o.log.append({ at: (o.clock ?? systemNow)(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } },
   }) : undefined
   const boards = o.boardDb && o.keeperData ? societyRoutes({
     boardDb: o.boardDb, readsDb: join(o.keeperData, 'reads.db'), now: o.clock ?? systemNow,
@@ -2326,7 +2337,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     readBody,
   }) : undefined
   const nameOf = (id: number) => { try { return siteOf(id)?.short().name ?? null } catch { return null } }
-  const root = makeSite({ ...rest, nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, bodyAll, boards, house: { needs: needsNow, many, roles: { people, chat: () => chat?.chat() ?? null, how: (id) => { const p = place(id); return howIs(p?.brain ?? '', p !== null && existsSync(join(dirname(p.brain), 'control', 'pause')), (o.clock ?? systemNow)()) } } }, chat })
+  const root = makeSite({ ...rest, nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, bodyAll, boards, house: { needs: needsNow, many, roles: { people, chat: () => chat?.chat() ?? null, work, how: (id) => { const p = place(id); return howIs(p?.brain ?? '', p !== null && existsSync(join(dirname(p.brain), 'control', 'pause')), (o.clock ?? systemNow)()) } } }, chat, work })
 
   /** A creature of another host: the request goes on to that host as the observatory's own, with no cookie or address. */
   async function proxy(req: IncomingMessage, res: ServerResponse, r: RegExpExecArray) {
@@ -2436,6 +2447,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
         close: () => new Promise<void>((done) => {
           for (const s of [root, ...sites.values()]) for (const r of s.streams) r.end()
           chat?.close()
+          work?.close()
           server.close(() => done())
           server.closeAllConnections()
         }),

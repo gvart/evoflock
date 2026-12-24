@@ -31,7 +31,7 @@ const SOMEONE = 'someone'
 export type People = {
   ids(): number[]
   name(id: number): string | null
-  life(id: number): { id: number; bornAt: number; alone: boolean } | null | undefined
+  life(id: number): { id: number; bornAt: number; alone: boolean; /** a copy of another one: it hears of no room */ copy?: true } | null | undefined
 }
 export type Life = { creature: number; life: number }
 export type FileRef = { id: string; name: string; type: string; size: number }
@@ -192,6 +192,38 @@ export class Chat {
       return texts.some((t) => nameRe(name).test(t)) ? [name] : []
     })
   }
+
+  /** The same, for texts about to be shown outside a room; `by`: a creature that wrote them, or null for the owner. */
+  strange(texts: string[], readers: Life[], by: Life | null): string[] { return this.unknownNames(texts, readers, by) }
+  /** A text of another creature, without the names of those this one does not know. */
+  readableFor(me: Life, text: string): string {
+    return this.unknownNames([text], [me], null).reduce((t, n) => t.replace(nameRe(n), SOMEONE), text)
+  }
+
+  // ---- for a project (projects.ts), which has a room of its own
+  /** A room of this name, or of one like it while that is taken. */
+  openRoomLike(name: string, ids: number[]): number {
+    const taken = (n: string) => this.one("SELECT 1 AS y FROM rooms WHERE kind = 'room' AND closed_at IS NULL AND name = ? COLLATE NOCASE", n) !== undefined
+    const base = name.slice(0, MAX_NAME - 5).trim()
+    let free = base
+    for (let i = 2; taken(free); i++) free = `${base} ${i}`
+    return this.openRoom(free, ids)
+  }
+  /** What a project has to tell one of its team, in order with everything else it hears. */
+  tellWork(to: Life, roomId: number, data: Record<string, unknown>): void {
+    this.tx(() => { if (this.one('SELECT 1 AS y FROM members WHERE room_id = ? AND creature = ? AND life = ?', roomId, to.creature, to.life)) this.tell([to], 'work', roomId, null, data) })
+  }
+  /** As sayAs, by the room's own id. Gives back the files that went with it. */
+  sayIn(me: Life, roomId: number, text: string, files: unknown): FileRef[] {
+    return this.tx(() => {
+      const m = this.one('SELECT n FROM members WHERE room_id = ? AND creature = ? AND life = ? AND left_at IS NULL', roomId, me.creature, me.life)
+      if (!m) throw new No('you are not in the room of this project', 409)
+      this.sayAs(me, { room: m.n, text, files })
+      return this.filesOf(files, me)
+    })
+  }
+  /** The name of a file that a creature may have although it was not there when it was sent: a result it works with. */
+  lent: ((id: string, by: Life) => string | null) | null = null
 
   // ---- rooms
   private room(id: unknown): Row {
@@ -516,8 +548,9 @@ export class Chat {
     if (by && !(f.creature === by.creature && f.life === by.life)) {
       const given = this.one(`SELECT wf.name FROM word_files wf JOIN words w ON w.id = wf.word_id JOIN feed e ON e.word_id = w.id AND e.kind IN ('said', 'back')
         WHERE wf.file_id = ? AND w.gone_at IS NULL AND e.creature = ? AND e.life = ? LIMIT 1`, id, by.creature, by.life)
-      if (!given) return null
-      name = given.name as string
+      const known = (given?.name as string | undefined) ?? this.lent?.(id, by)
+      if (!known) return null
+      name = known
     }
     return { id, name, type: f.type as string, size: f.size as number }
   }
@@ -679,11 +712,7 @@ export class Chat {
       const two = (id: number) => { const l = this.inRoom(id); return l.length === 2 && [me, other].every((x) => l.some((y) => y.creature === x.creature && y.life === x.life)) }
       let id = this.all("SELECT m.room_id AS id FROM members m JOIN rooms r ON r.id = m.room_id WHERE m.creature = ? AND m.life = ? AND m.left_at IS NULL AND r.closed_at IS NULL ORDER BY r.id", me.creature, me.life).map((r) => r.id as number).find(two)
       if (id === undefined) {
-        const name = `${this.nameFor(me.creature)} and ${this.nameFor(other.creature)}`.slice(0, MAX_NAME - 5)
-        const taken = (n: string) => this.one("SELECT 1 AS y FROM rooms WHERE kind = 'room' AND closed_at IS NULL AND name = ? COLLATE NOCASE", n) !== undefined
-        let free = name
-        for (let i = 2; taken(free); i++) free = `${name} ${i}`
-        id = this.openRoom(free, [me.creature, other.creature])
+        id = this.openRoomLike(`${this.nameFor(me.creature)} and ${this.nameFor(other.creature)}`, [me.creature, other.creature])
       }
       const { n } = this.one('SELECT n FROM members WHERE room_id = ? AND creature = ? AND life = ?', id, me.creature, me.life) as { n: number }
       this.sayAs(me, { room: n, text })

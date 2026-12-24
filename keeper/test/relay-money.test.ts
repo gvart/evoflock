@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { startFakeProvider, type Reply } from '../../engine/test/fixtures/fake-providers.mjs'
-import { assign, BASE, keyReader, saveModel, sizesOf, tempToken, readModels, nanoLimit, putGiven } from '../src/models.ts'
+import { assign, BASE, keyReader, saveModel, sizesOf, tempToken, readDesk, readModels, nanoLimit, putGiven } from '../src/models.ts'
 import { cost, FLOOR, most, sizes, usd } from '../src/money.ts'
 import { THEIRS } from '../src/formats.ts'
 import { LAST_WAKE_MS, PAID, startRelay } from '../src/relay.ts'
@@ -1018,4 +1018,21 @@ test('a local model works as before, and writes no row; so does a paid provider 
   assert.deepEqual([w.fake.requests.length, w.calls()[0]!.body.max_tokens, w.calls()[0]!.body.provider], [1, 99_999, undefined])
   assert.deepEqual(w.spend.creatures('m1').concat(w.spend.creatures('free')), [])
   assert.equal(BASE.openrouter, 'https://openrouter.ai/api/v1')
+})
+
+test('what one creature spent in a stretch of time: only the helper is told', async (t) => {
+  const w = await tillWorld(t, [hi(), hi(), hi()])
+  const word = readDesk(w.dir).ask, one = paid(1000, 100), from = w.now()
+  w.fake.dates(w.now)
+  assert.equal((await w.call()).status, 200)
+  await until(() => w.openNow() === 0)
+  w.time.now += HOUR; w.time.mono += HOUR
+  const middle = w.now()
+  assert.equal((await w.call()).status, 200)
+  assert.equal((await w.call({}, w.give(3))).status, 200)
+  await until(() => w.openNow() === 0)
+  const of = async (q: string) => (await w.get(`/spend/of?${q}`, word)).json?.usd
+  assert.deepEqual([await of(`creature=2&from=${from}`), await of(`creature=2&from=${from}&to=${middle}`), await of(`creature=2&from=${middle}`), await of(`creature=9&from=${from}`)], [usd(2 * one), usd(one), usd(one), 0])
+  assert.equal((await w.get(`/spend/of?creature=2&from=${from}`)).status, 401, 'not a creature')
+  for (const q of ['', 'creature=2', 'creature=x&from=1', 'creature=2&from=-1', 'creature=2&from=1&to=x']) assert.equal((await w.get(`/spend/of?${q}`, word)).status, 400, q)
 })

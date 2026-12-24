@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Brain } from "./brain.ts";
 import type { Clock } from "./clock.ts";
 import type { Journal } from "./journal.ts";
+import { workNews } from "./projects.ts";
 
 const EVERY_MS = 10_000;
 const AFTER_ERROR_MS = 60_000;
@@ -119,6 +120,9 @@ const lineOf = (r: Row): string => (r.kind === "note" ? String(r.text) : said(r)
 export function pending(db: DatabaseSync): Heard[] {
   return (db.prepare("SELECT * FROM heard WHERE read_at IS NULL ORDER BY n").all() as Row[]).map((r) => ({ id: r.id as number, n: r.n as number, line: lineOf(r) }));
 }
+const WORK = "work"; // in `who` of a note: it is about a project, and there is something for it to do
+/** Whether something in a project waits for it that it was not told yet. */
+export const calledToWork = (db: DatabaseSync): boolean => db.prepare("SELECT 1 FROM heard WHERE read_at IS NULL AND kind = 'note' AND who = ? LIMIT 1").get(WORK) !== undefined;
 /** Whether its person said something in a room that it has not read: that wakes it, as a message to it alone does. What
  *  another creature says never does, or two of them could keep each other awake for ever. */
 export const calledInRoom = (db: DatabaseSync): boolean => db.prepare("SELECT 1 FROM heard WHERE read_at IS NULL AND kind = 'person' LIMIT 1").get() !== undefined;
@@ -262,6 +266,11 @@ export function take(brain: Brain, now: number, v: Next, inboxEmpty: boolean): n
         case "closed":
           put(e, "note", `The room ${room} was closed.`);
           break;
+        case "work": {
+          const news = workNews(e);
+          if (news) put(e, "note", news, { who: e.wakes === true ? WORK : undefined });
+          break;
+        }
         // anything else came later than this engine
       }
       seen = e.n;
