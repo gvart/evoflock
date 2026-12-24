@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { brainState, checkCopy, closeBrain, copyBrain, endSignal, forgetIn, forgetInOld, GaveWay, hasMemory, StillOpen, timeFor } from './brain-as.ts'
 import { utcStamp } from './clock.ts'
 import { removeAs, writeLongAs, type Owner } from './creature-fs.ts'
+import { bodyBack, bodyNow } from './evolution.ts'
 import type { HelperEnv } from './helper.ts'
 import { move } from './lifecycle.ts'
 import { Refused } from './minds.ts'
@@ -22,7 +23,7 @@ export type VersionCommand =
   | { do: 'memory-forget'; id?: number; made?: number }
 
 /** The commands that open its brain. They come one after the other, and take as long as its size needs. */
-export const OPENS_BRAIN: ReadonlySet<unknown> = new Set(['backup', 'restore', 'version-save', 'version-back', 'memory-forget'])
+export const OPENS_BRAIN: ReadonlySet<unknown> = new Set(['backup', 'restore', 'version-save', 'version-back', 'memory-forget', 'body-take', 'body-keep'])
 const WRITE_MS = 60_000 // a whole brain is written; it is stopped then, so nothing of its own can pause that
 const MAX_NAME = 80, MAX_NOTE = 1000
 
@@ -74,7 +75,8 @@ function say(e: { name?: string; note?: string; star?: true }, s: Said): void {
 /** Puts a new file on the line, after the one it lives on from. */
 function add(env: Env, id: string, at: number, why: Why, said: Said = {}): Index {
   const ix = readIndex(env.backupDir)
-  const e: Index['versions'][string] = { at, why, parent: ix.head }
+  const grown = bodyNow(env.backupDir)
+  const e: Index['versions'][string] = { at, why, parent: ix.head, ...(grown ? { grown } : {}) }
   say(e, said)
   ix.versions[id] = e
   ix.head = id
@@ -156,7 +158,9 @@ export async function goBack(env: Env, owner: Owner, id: string, deliver: () => 
     }
     try { await putBrain(env, owner, source) } catch (err) { if (moved) move(moved, brain); throw err }
     dropLogs(env, owner)
+    const { why, grown } = ix.versions[id]!
     tidy(env, { ...readIndex(env.backupDir), head: id })
+    bodyBack(env.backupDir, grown, env.clock(), why === 'before')
     // what it was given last, not what it had when this version was made
     deliver()
   })
