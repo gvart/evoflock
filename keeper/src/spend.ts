@@ -11,6 +11,8 @@ export type Room = { day: number; week: number; open: number } // left after eve
 /** busy: it would fit if the open calls cost nothing. more: the first midnight after which it fits, as things stand;
  *  if none brings enough, the one that ends what counts now */
 export type Answer = { ok: true; id: number } | { ok: false; why: 'busy' | 'day' | 'week'; whose: 'model' | 'share' | 'lab'; more: number }
+/** One day where the owner lives, and who spent what with which model; creature 0 is nobody. */
+export type DaySpent = { start: number; end: number; of: { model: string; creature: number; lab: boolean; cost: number }[] }
 export interface Spend {
   reserve(a: Ask): Answer
   /** null: the reserve is the cost, until a higher one is known. Otherwise only the first end of a call counts; a call it
@@ -31,9 +33,13 @@ export interface Spend {
   /** every model with a call, among those still kept, that cost more than was set aside for it */
   overran(): string[]
   spentSince(creature: number, since: number): number
+  /** what was spent on each of the last days, today last. `since`: the first call that is still kept */
+  days(n: number): { since: number | null; days: DaySpent[] }
   close(): void
 }
 
+/** So many days can be looked back on: a few less than are kept. */
+export const MAX_DAYS = 56
 const KEEP_MS = 60 * 86_400_000, KEEP_ROWS = 20_000
 type Span = { start: number; end: number }
 
@@ -144,6 +150,10 @@ export function openSpend(file: string, o: { zone(): string; now?(): number }): 
   const end = db.prepare('UPDATE calls SET cost = ?, broken = ? WHERE id = ?')
   const remove = db.prepare('DELETE FROM calls WHERE id = ? AND cost IS NULL')
   const since = db.prepare('SELECT coalesce(sum(coalesce(cost, reserved)), 0) AS n FROM calls WHERE creature = ? AND at >= ?')
+
+  const oldest = db.prepare('SELECT min(at) AS at FROM calls')
+  // by quarters of an hour: every midnight of every zone is at the end of one
+  const quarters = db.prepare('SELECT at / 900000 AS quarter, model, creature, lab, sum(coalesce(cost, reserved)) AS cost FROM calls WHERE at >= ? GROUP BY 1, 2, 3, 4 ORDER BY 1')
 
   const known = new Map<string, { day: Span; week: Span }>()
   const spansIn = (t: number, zone: string) => {
@@ -274,6 +284,22 @@ export function openSpend(file: string, o: { zone(): string; now?(): number }): 
     overran: () => (db.prepare('SELECT DISTINCT model FROM calls WHERE cost > reserved ORDER BY model').all() as { model: string }[]).map((r) => r.model),
 
     spentSince: (creature, from) => (since.get(whole(creature, 'the creature'), whole(from, 'the time')) as { n: number }).n,
+
+    days: (n) => alone(() => {
+      if (!Number.isInteger(n) || n < 1 || n > MAX_DAYS) throw new RangeError(`that many days are not kept: ${n}`)
+      const { t, zone } = present(), days: DaySpent[] = []
+      for (let s = dayOf(t, zone); ; s = dayOf(s.start - 1, zone)) { days.unshift({ ...s, of: [] }); if (days.length === n) break }
+      const by = new Map<string, DaySpent['of'][number]>()
+      let i = 0
+      for (const r of quarters.all(days[0]!.start) as { quarter: number; model: string; creature: number; lab: number; cost: number }[]) {
+        // they come in the order of time; what a clock that ran ahead wrote counts as today, as it does for the limits
+        while (i < n - 1 && r.quarter * 900_000 >= days[i]!.end) i++
+        const key = JSON.stringify([i, r.model, r.creature, r.lab]), had = by.get(key)
+        if (had) had.cost += r.cost
+        else { const one = { model: r.model, creature: r.creature, lab: r.lab === 1, cost: r.cost }; by.set(key, one); days[i]!.of.push(one) }
+      }
+      return { since: (oldest.get() as { at: number | null }).at, days }
+    }),
 
     close: () => db.close(),
   }

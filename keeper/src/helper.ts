@@ -32,7 +32,7 @@ import { CHANGES_IT, keepAsItIs, LOCK_FILE, lockOf, NEVER, parseLock, setLock, t
 import { getGenes, giveGenes, parseGenesCommand, type GenesCommand } from './genes-read.ts'
 import type { GenesView, Genome } from './genes.ts'
 import type { Checked, Shown } from './genomes.ts'
-import type { Costs, Estimate } from './lab.ts'
+import type { Costs, Estimate, SpentDays } from './lab.ts'
 import type { Family } from './family.ts'
 import type { CatchAnswer } from './catch-up.ts'
 import type { MixAnswer, MixCommand } from './mixing.ts'
@@ -76,7 +76,7 @@ export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: stri
 /** The .genome files that were brought, answered by the steward. */
 export type GenomeCommand = { do: 'genome-list' } | { do: 'genome-add'; genome: unknown } | { do: 'genome-get'; id: string } | { do: 'genome-remove'; id: string }
 /** Of more than one creature, answered by the steward: a mix, the family tree, today's costs and the limit of the lab. */
-export type HouseCommand = MixCommand | { do: 'family-get' } | { do: 'costs-get' } | { do: 'lab-set'; day: unknown }
+export type HouseCommand = MixCommand | { do: 'family-get' } | { do: 'costs-get' } | { do: 'costs-days'; days: unknown } | { do: 'lab-set'; day: unknown }
 /** What the owner missed in a room, summed up by a saved model; answered by the steward. */
 export type CatchCommand = { do: 'catch-up'; model: unknown; start?: unknown; words: unknown } | { do: 'catch-get' | 'catch-stop'; id: string }
 /** The saved models of this host, answered by the steward. */
@@ -113,7 +113,7 @@ export type Result = { ok: boolean; error?: string; status?: number; /** refused
   /** the creatures that were born with it, and lost it too; and those that still have it */ kin?: number[]; kinLeft?: number[]
   /** by which its wordings are found; never for a page */ marks?: string[]; words?: Words[]
   /** a mix that is being made, and what help with it would cost */ mix?: MixAnswer; estimate?: Estimate
-  family?: Family; costs?: Costs
+  family?: Family; costs?: Costs; spentDays?: SpentDays
   catch?: CatchAnswer
   /** about tests, training and breeding */ trial?: TrialAnswer
   genes?: GenesView; genome?: Genome; genomes?: Shown[]; card?: Shown; /** what this house found out about a file */ check?: Checked }
