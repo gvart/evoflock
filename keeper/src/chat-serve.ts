@@ -121,7 +121,7 @@ export function peopleOf(o: { ids(): number[]; /** its keeper's folder and its b
     life(id) {
       const l = last(id)
       // no record is no answer: nobody is put out of a room for that
-      return !l ? undefined : l.diedAt !== null ? null : { id: l.lifeId, bornAt: l.bornAt, alone: l.mode === 'alone' }
+      return !l ? undefined : l.diedAt !== null ? null : { id: l.lifeId, bornAt: l.bornAt, alone: l.mode === 'alone', ...(l.copyOf ? { copy: true as const } : {}) }
     },
   }
 }

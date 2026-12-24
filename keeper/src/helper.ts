@@ -18,6 +18,7 @@ import { parcel, type Parcel } from './parcel.ts'
 import { answer, parseBody, type BodyCommand } from './evolution.ts'
 import type { ConnectionAnswer } from './connections.ts'
 import type { AskAnswer } from './asks.ts'
+import type { Cost, Stretch } from './projects.ts'
 import type { RoleAnswer } from './roles.ts'
 import { checkUntil, pause, resume, type PauseEnv } from './pause.ts'
 import { finish, forgetMemory, goBack, OPENS_BRAIN, parseVersion, save, setVersion, TAKES_LONG, type VersionCommand } from './versions.ts'
@@ -72,6 +73,8 @@ export type ModelCommand = { do: 'model-list' } | { do: 'model-add'; set: unknow
 /** The accounts set up once for all creatures of this host, answered by the steward. */
 export type AccountCommand = { do: 'account-list' } | { do: 'account-add'; account: unknown } | { do: 'account-change'; id: string; set: unknown } | { do: 'account-remove'; id: string }
   | { do: 'account-give'; id: string; creature: number; give: unknown }
+/** For the projects of a team, answered by the steward. `project-rest`: it did paid work for one whose money is used up. */
+export type ProjectCommand = { do: 'project-spent'; of: Stretch[] } | { do: 'project-rest'; why: string }
 /** What was spent with each model, in dollars, as the relay counts it: by the id of its entry, then by creature. `day` and
  *  `week` hold the open calls too; `held` is what of today and of this week is kept for last wakes; `broken` is what today's broken answers may have cost. */
 export type Spent = Record<string, { day: number; week: number; held: { day: number; week: number }; open: number; broken: number; creatures: Record<string, { day: number; week: number }> }>
@@ -85,6 +88,7 @@ export type Result = { ok: boolean; error?: string; status?: number; waiting?: b
   projects?: ProjectInfo[]; entries?: TreeEntry[]; data?: string; size?: number; missing?: boolean; tooBig?: boolean
   /** about the connections */ connect?: ConnectionAnswer
   /** about the roles */ role?: RoleAnswer
+  /** what stretches of work cost */ workCosts?: Cost[]
   /** about what waits for a yes */ ask?: AskAnswer
   /** the version that was saved, or what it was before it went back */ version?: string; /** what it was before something was mixed into it */ kept?: string
   /** a deleted memory: the copies that still have it, and the memories that came from it or that it came from */ left?: string[]; grew?: number[]; from?: number[]

@@ -17,6 +17,8 @@ import { lifeLines, readLife } from "../src/lifespan.ts";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { selfTools } from "../src/selftools.ts";
+import { take } from "../src/chat.ts";
+import type { Mine } from "../src/projects.ts";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -24,7 +26,7 @@ const START = Date.UTC(2026, 0, 1, 8);
 const CUT: ModelEvent[] = [{ type: "text", text: "hm" }, { type: "end", reason: "error", costUsd: 0 }];
 
 /** One creature on UTC. Each wake rests for `minutes`, unless `how` says otherwise; a long sleep changes nothing. */
-function world(limits: object, o: { life?: object; minutes?: number; how?: (req: WakeRequest, n: number) => ModelEvent[] | null; at?: number } = {}) {
+function world(limits: object, o: { life?: object; minutes?: number; how?: (req: WakeRequest, n: number) => ModelEvent[] | null; at?: number; mine?: () => Mine | null | undefined } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "day-"));
   fs.mkdirSync(path.join(dir, "control", "inbox"), { recursive: true });
   fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ homeDir: fs.mkdtempSync(path.join(os.tmpdir(), "day-home-")), timeZone: "UTC" }));
@@ -47,7 +49,7 @@ function world(limits: object, o: { life?: object; minutes?: number; how?: (req:
     brain.rest(req.wakeId, { note: "done", nextWakeAt: clock.now() + (o.minutes ?? 30) * MIN, deepNext: false });
     return [{ type: "text", text: "hello" }] as ModelEvent[];
   }));
-  const life = new Life({ brain, adapter, config: () => loadConfig(dir, {}), clock, journal, body: { memoryMb: 1, diskFreeMb: 1, cpus: 1, screens: [], touch: false, audioOut: false, microphone: false, camera: false, desktop: null }, onState: () => {} });
+  const life = new Life({ brain, ...(o.mine ? { chat: {} as any, projects: { mine: async () => o.mine!(), read: async () => o.mine!()!, act: async () => ({ say: "", working: false }) } } : {}), adapter, config: () => loadConfig(dir, {}), clock, journal, body: { memoryMb: 1, diskFreeMb: 1, cpus: 1, screens: [], touch: false, audioOut: false, microphone: false, camera: false, desktop: null }, onState: () => {} });
   const step = async () => { await life.tick(); await life.settled(); };
   const run = async (ms: number) => { for (let t = 0; t < ms; t += MIN) { clock.advance(MIN); await step(); } };
   return { dir, set, clock, brain, wakes, sleeps, step, run };
@@ -182,4 +184,71 @@ test("days on pause are not days of its life", () => {
   const w = world({}, { life: { lifespanDays: 10, diesAt: START + 13 * DAY, pausedMs: 3 * DAY } });
   const text = lifeLines(readLife(w.dir)!, START + 4.5 * DAY, "UTC");
   assert.match(text, /today is day 2 of 10\. You were on pause for 3 days in all, which are not counted\./);
+});
+
+// ---- steps of a project
+const STEP = { step: 1, title: "Record", about: "", who: "you", state: "ready", after: [] };
+const project = (working: boolean): Mine => ({ working, projects: [{ project: 1, name: "Guide", about: "", state: "running", inCharge: "your person", show: "each", team: ["Moss"], steps: [{ ...STEP, state: working ? "working" : "ready" }] }] });
+const newsOf = (w: ReturnType<typeof world>, n: number, wakes: boolean) => take(w.brain, w.clock.now(), { events: [{ n, at: w.clock.now(), kind: "work", what: wakes ? "step" : "done", name: "Guide", step: 1, title: "Record", wakes }], seen: n } as any, true);
+
+test("a step that it can begin wakes it in its hours for work, but not in its free time or its sleep", async () => {
+  const w = world(PLAN, { minutes: 24 * 60, at: START + 50 * MIN, mine: () => project(false) }); // 08:50, free until 09:00
+  await w.step();
+  newsOf(w, 1, true);
+  await w.run(9 * MIN);
+  assert.equal(w.wakes.length, 1);
+  await w.run(2 * MIN);
+  assert.deepEqual(w.wakes.map((x) => x.reason).slice(1), ["project"]);
+  assert.match(w.wakes[1]!.prompt, /Yours to do now: step 1, "Record"[^]*you can begin with step 1, "Record"/);
+  await w.run(5 * MIN);
+  assert.equal(w.wakes.length, 2, "told once");
+
+  const night = world(PLAN, { minutes: 24 * 60, at: START + 14 * HOUR + 55 * MIN, mine: () => project(false) }); // 22:55
+  await night.step();
+  await night.run(15 * MIN);
+  newsOf(night, 1, true);
+  await night.run(7 * HOUR + 40 * MIN);
+  assert.equal(night.wakes.length, 1);
+});
+
+test("news without anything to do wakes nobody", async () => {
+  const w = world(PLAN, { minutes: 24 * 60, at: START + 2 * HOUR, mine: () => project(false) });
+  await w.step();
+  newsOf(w, 1, false);
+  await w.run(3 * HOUR);
+  assert.ok(w.wakes.slice(1).every((x) => x.reason === "alarm"));
+  assert.equal(w.wakes.filter((x) => x.prompt.includes("All steps of the project")).length, 1);
+});
+
+test("on call a step wakes it, and it goes on by the clock only while it is at it", async () => {
+  let working = false;
+  const w = world({ onCall: true }, { mine: () => project(working) });
+  await w.step();
+  await w.run(4 * HOUR);
+  assert.equal(w.wakes.length, 1);
+  working = true;
+  newsOf(w, 1, true);
+  await w.run(2 * HOUR);
+  assert.equal(w.wakes[1]!.reason, "project");
+  assert.match(w.wakes[1]!.prompt, /You are on call.*A step of a project that you can begin wakes you too/);
+  const during = w.wakes.length;
+  assert.ok(during >= 4, String(during));
+  working = false;
+  await w.run(HOUR);
+  const n = w.wakes.length;
+  await w.run(6 * HOUR);
+  assert.equal(w.wakes.length, n);
+});
+
+test("a host that cannot be asked changes nothing of what it knew", async () => {
+  let mine: Mine | null | undefined = project(true);
+  const w = world({}, { mine: () => mine });
+  await w.step();
+  assert.deepEqual([w.brain.state("projects"), w.brain.state("atWork")], ["1", "1"]);
+  mine = undefined;
+  await w.run(HOUR);
+  assert.deepEqual([w.brain.state("projects"), w.brain.state("atWork")], ["1", "1"]);
+  mine = null;
+  await w.run(HOUR);
+  assert.deepEqual([w.brain.state("projects"), w.brain.state("atWork")], ["", ""]);
 });

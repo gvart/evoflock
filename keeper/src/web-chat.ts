@@ -22,6 +22,8 @@ export type ChatContext = {
   markTalk(id: number): void
   /** a command to the helper for one creature, kept in its log */
   tell(id: number, c: Command, note: Record<string, unknown>): Promise<Result>
+  /** the name of a project that needs this room as it is */
+  uses?(room: number): string | null
   json(res: ServerResponse, status: number, body: unknown): void
   readBody(req: IncomingMessage): Promise<unknown>
 }
@@ -116,8 +118,9 @@ export function chatRoutes(c: ChatContext) {
       const id = Number(r[1]), room = ch.rooms().find((x) => x.id === id)
       if (!room) throw new No('no such room', 404)
       const now = () => ({ ok: true, room: unread(ch.rooms().find((x) => x.id === id)!) })
-      if (!r[2] && method === 'PATCH') { ch.changeRoom(id, await body()); return now() }
-      if (!r[2] && method === 'DELETE') { ch.closeRoom(id); return now() }
+      const project = () => { const p = c.uses?.(id); if (p) throw new No(`the project ${JSON.stringify(p)} needs this room: change its team, or end it first`, 409) }
+      if (!r[2] && method === 'PATCH') { const b = await body(); if (b.remove !== undefined) project(); ch.changeRoom(id, b); return now() }
+      if (!r[2] && method === 'DELETE') { project(); ch.closeRoom(id); return now() }
       if (r[2] === '/messages' && method === 'GET') {
         if (room.kind === 'one' && !room.closed) sync(ch, room.creature!)
         return { messages: ch.words(id, { before: num('before'), after: num('after'), limit: num('limit'), pinned: q.get('pinned') === '1' }) }
