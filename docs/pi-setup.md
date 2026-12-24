@@ -739,11 +739,14 @@ folder. Each version of its brain has the body of that moment, and going back br
 
 | | |
 |---|---|
-| `{"do":"evolution-rules","who":…,"pace":…}` | for everyone on this machine: `itself` or `ask`; `slow`, `normal` or `fast` |
+| `{"do":"evolution-rules","who":…,"pace":…}` | for everyone on this machine: `itself`, `ask` or `never`; `slow`, `normal` or `fast` |
 | `{"do":"body-keep","at":…}` | "not this one": the old body stays for 14 nights. `at` is the `at` of `last` |
 | `{"do":"body-take","at":…}` | yes to a change that waits (with `ask`), or to one that was refused |
 | `/api/evolution` | its body, how strongly each side pulls, the newest change, what is next, all its nights and changes |
 | `/api/society/evolution` | the rules, and the body of everyone on this machine |
+
+With `never` no body changes. The nights are still counted, `next` is `null`, and a change that waited for your yes is not asked any more.
+It is there again when you go back to `ask`, and comes with the next night when you go back to `itself`.
 
 ## Its own face
 
@@ -829,23 +832,39 @@ A role lets one creature look after others. It is told of its role when it wakes
 
 | Address | What it does |
 |---|---|
-| `GET /api/roles` | all roles and groups, the tools there are, presets, and what the Housekeeper begins with |
+| `GET /api/roles` | all roles and groups, the tools there are, presets, what the Housekeeper begins with, and `cannot`: tools that do nothing on this machine |
 | `POST /api/roles` `{name, job, who, over, tools, most}`, `PATCH` or `DELETE /api/roles/<id>` | `who` is a creature, or `"new"` to have one born for it, with `birth: {lifespanDays, model, limit}`. `over` is `{all}`, `{creatures}` or `{groups}` |
 | `POST /api/groups` `{name, members}`, `PATCH` or `DELETE /api/groups/<id>` | groups of creatures |
 | `POST /api/roles/stop` `{stop}` | stops all helpers, or lets them go on |
 | `GET /api/roles/log?before=<id>`, `POST /api/roles/log/<id>/undo` | everything a role or a command did, with why |
-| `GET /api/commands`, `POST /api/commands` `{text}` | does what you type: `/how`, `/pause Moss`, `/go Moss`, `/wake Moss`, `/rest all`, `/energy Moss 20%`, `/restart Moss`, `/save all`, `/room` |
+| `GET /api/commands`, `POST /api/commands` `{text}` | does what you type: `/how`, `/pause Moss`, `/go Moss`, `/wake Moss`, `/rest all`, `/energy Moss 20%`, `/restart Moss`, `/save all`, `/room Moss 20%` |
 
-- **The tools** are `how`, `remind`, `wake`, `pause` (and going on), `rest`, `energy`, `restart` and `save`. Each is `no`, `asks` (you say yes each time) or `alone`.
-- **What no role can do:** end a life, see a password or a memory, change its own role, give a role, or do anything to itself. There is no tool for it. The helper, which runs as root, checks each act against the role as it is at that moment, whatever the creature was told.
+- **The tools.** Each is `no`, `asks` (you say yes each time) or `alone`. The presets `watch`, `help` and `all` set all of them.
+
+  | Tools | What they do |
+  |---|---|
+  | `how`, `story`, `thoughts`, `talks` | see how they are; read what they did and made, what they think and remember, what was said in their talks |
+  | `remind`, `wake`, `pause` (and going on), `rest`, `stop` | `rest` lets a wake end in 3 minutes, `stop` ends it at once |
+  | `limits`, `room`, `energy` | a higher or lower daily limit for good, more room for files, more energy for today |
+  | `restart`, `model`, `computer` | restart one that is stuck, let it think with another model, restart the whole computer |
+  | `join`, `board`, `connection` | bring one into a room, close a board, give a connection |
+  | `save`, `back`, `born` | save a version, go back to one, wake someone new |
+
+- **What no role can do:** end a life, see a password, change its own role, give a role, or do anything to itself. There is no tool for it. The helper, which runs as root, checks each act against the role as it is at that moment, whatever the creature was told.
 - **Two that look after each other** always need your yes, whatever their roles say. So does anyone who does something to a creature that has a role.
 - **A role never lets a creature go on that you paused**, only one that a role paused.
+- **Reading** (`story`, `thoughts`, `talks`) is one line in the log and holds for a day: with `asks`, your yes is good for 24 hours. Passwords and keys that the observatory knows are taken out, and so is the name of anyone the reader has not met. A password that is known only to the creature itself can't be told from other words.
+- **Limits** go up or down by percent, for good. A role can raise a limit at most `most.percent` above what you set, however often it tries, and a dollar limit also counts against `most.dollars`. **Another model** never costs more a day than the one before; one that had no price before gets at most `most.dollars` a day.
+- **More room** is room for the files it sends in the chat: 2 GB for everyone, and more by percent. There is no other limit for room on the disk.
+- **Rooms and boards:** only those in which everyone is looked after by that role, or is the helper itself. If somebody else has come in since you were asked, your yes does nothing. The board for everyone can't be closed.
+- **The whole computer** can be restarted only by a role that looks after everyone on it. A version of everyone is saved first. It needs systemd and does not work with `BARE_HOST=off`; then it is in `cannot`.
+- **Someone new** is born with the first words the helper gives it, lives 90 days unless it says otherwise, and thinks with the helper's own model unless you allowed another. Once a day at most.
 - **Energy** is for the day: at most `most.percent` more, at most `most.dollars` a day for all together, once a day for each creature. At midnight the limit is as it was, unless you changed it meanwhile.
 - **Often enough:** each tool can be used only a few times a day with one creature.
-- **Undo** works for a pause, going on, energy and a saved version. A wake, a rest, a restart and a reminder can't be undone.
+- **Undo** works for a pause, going on, energy, limits, another model, a connection, going back and a saved version. Everything else can't be undone. A limit or model that was changed again since is left as it is.
 - **How they are** is what can be seen from outside: awake or asleep, when it wakes, how its last wake ended, what today cost. No thought, no word and no file.
 - A reminder goes into a room of the two in the chat, where you can read it. It does not wake anybody.
-- `/room` only answers: nobody here has a limit for room on the disk.
+- `/room` alone only answers; `/room Moss 20%` gives more room for files.
 - Creatures on other hosts can't be looked after, and a creature that lives on its own can't have a role.
 
 ## Jobs for one creature

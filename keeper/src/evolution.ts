@@ -40,12 +40,13 @@ export type Growth = {
 }
 
 // ---- who decides, and how fast: one answer for everyone here
-export type Who = 'itself' | 'ask'
+/** `never`: no body changes while it is so. Its nights are still counted, and a change that waited waits on, unasked. */
+export type Who = 'itself' | 'ask' | 'never'
 export type Pace = 'slow' | 'normal' | 'fast'
 export type Rules = { who: Who; pace: Pace }
 const PACES: Record<Pace, number> = { slow: 2, normal: 1, fast: 0.5 }
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
-const isWho = (v: unknown): v is Who => v === 'itself' || v === 'ask'
+const isWho = (v: unknown): v is Who => v === 'itself' || v === 'ask' || v === 'never'
 const isPace = (v: unknown): v is Pace => typeof v === 'string' && Object.hasOwn(PACES, v)
 /** Whole or not at all, also when the power goes. */
 function put(dir: string, file: string, v: unknown): void {
@@ -65,7 +66,7 @@ export function readRules(keeperData: string): Rules {
 export function setRules(keeperData: string, c: Record<string, unknown>): void {
   const extra = Object.keys(c).filter((k) => !['do', 'who', 'pace'].includes(k))
   if (extra.length) throw new Invalid(`unexpected fields: ${extra.join(', ')}`)
-  if (c.who !== undefined && !isWho(c.who)) throw new Invalid('who must be itself or ask')
+  if (c.who !== undefined && !isWho(c.who)) throw new Invalid('who must be itself, ask or never')
   if (c.pace !== undefined && !isPace(c.pace)) throw new Invalid('pace must be slow, normal or fast')
   const now = readRules(keeperData)
   put(keeperData, RULES, { who: c.who ?? now.who, pace: c.pace ?? now.pace })
@@ -296,7 +297,7 @@ export function grow(e: Grower, now: number): boolean {
       if (!day) continue
       g.counted++
       const o = { life: e.life, typical: e.typical, pace }
-      const still = g.last?.taken === null || (g.still !== undefined && g.st.night < g.still)
+      const still = e.rules.who === 'never' || g.last?.taken === null || (g.still !== undefined && g.st.night < g.still)
       const was = lookOf(g.st), r = night(g.st, day, { ...o, still })
       g.nights = [...g.nights, { at: to, night: r.st.night, ...day }].slice(-KEPT_NIGHTS)
       if (!r.change) { g.st = r.st; continue }
@@ -313,10 +314,12 @@ export function grow(e: Grower, now: number): boolean {
 }
 
 /** What a page is told of a body. Null before its first night. */
-export function bodyView(dir: string, now: number, bornAt: number | null) {
+export function bodyView(dir: string, now: number, bornAt: number | null, who: Who = 'itself') {
   const g = readGrowth(dir)
   if (!g) return null
-  const { st, last } = g
+  const { st } = g, never = who === 'never'
+  // nothing is asked while no body may change
+  const last = never && g.last?.taken === null ? undefined : g.last
   const o = { life: g.life, typical: g.typical, pace: g.pace }
   const kept = g.still !== undefined ? Math.max(0, g.still - st.night) : 0
   return {
@@ -325,11 +328,11 @@ export function bodyView(dir: string, now: number, bornAt: number | null) {
     /** the newest change: taken null waits for your word, false was not wanted */
     last: last ? { at: last.at, what: last.what, to: last.to, why: last.why, before: last.was.body, body: last.then.body, taken: last.taken } : null,
     /** nights that it keeps its body, since you said so */ kept,
-    next: last?.taken === null || kept ? null : ahead(st, o),
+    next: never || last?.taken === null || kept ? null : ahead(st, o),
   }
 }
 /** The same, with all its nights and changes. */
-export function bodyHistory(dir: string, now: number, bornAt: number | null) {
-  const v = bodyView(dir, now, bornAt), g = v && readGrowth(dir)
+export function bodyHistory(dir: string, now: number, bornAt: number | null, who?: Who) {
+  const v = bodyView(dir, now, bornAt, who), g = v && readGrowth(dir)
   return v && g ? { ...v, changes: g.changes, nights: g.nights } : null
 }

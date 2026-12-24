@@ -2304,7 +2304,7 @@ function makeSite(o: SiteOptions) {
   function body(whole = false) {
     const life = o.keeperData ? readLives(o.keeperData).find((l) => l.diedAt === null) : undefined
     if (!o.backupDir || !life) return null
-    return (whole ? bodyHistory : bodyView)(o.backupDir, now(), life.bornAt + (lifeAt(life, readPause(o.keeperData!), now()).pausedMs ?? 0))
+    return (whole ? bodyHistory : bodyView)(o.backupDir, now(), life.bornAt + (lifeAt(life, readPause(o.keeperData!), now()).pausedMs ?? 0), readRules(o.globalData ?? o.keeperData!).who)
   }
   return { route, warm, note, needs, answerBody, doer, listing, short, wildness, feelings, body, streams, authed, talkUnread, markTalk, talkRows, knows, day, didBetween, send: o.send, canvasFile }
 }
