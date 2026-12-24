@@ -9,7 +9,8 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { startFakeProvider, type Reply } from '../../engine/test/fixtures/fake-providers.mjs'
-import { assign, BASE, keyReader, saveModel, sizesOf, tempToken, readModels, nanoLimit, putGiven } from '../src/models.ts'
+import { assign, BASE, keyReader, saveModel, setLab, sizesOf, tempToken, readModels, nanoLimit, putGiven } from '../src/models.ts'
+import { setLabLimit } from '../src/lab.ts'
 import { cost, FLOOR, most, sizes, usd } from '../src/money.ts'
 import { THEIRS } from '../src/formats.ts'
 import { LAST_WAKE_MS, PAID, startRelay } from '../src/relay.ts'
@@ -1018,4 +1019,30 @@ test('a local model works as before, and writes no row; so does a paid provider 
   assert.deepEqual([w.fake.requests.length, w.calls()[0]!.body.max_tokens, w.calls()[0]!.body.provider], [1, 99_999, undefined])
   assert.deepEqual(w.spend.creatures('m1').concat(w.spend.creatures('free')), [])
   assert.equal(BASE.openrouter, 'https://openrouter.ai/api/v1')
+})
+
+test("a copy that the lab made is held to the lab's day beside its own limits, and hears of no lab", async (t) => {
+  const w = await tillWorld(t, Array(90).fill(hi(usage(1000, 1000))), { money: { day: 20, week: 20 } })
+  setLab(w.dir, 2, true)
+  setLabLimit(w.dir, 0.1)
+  const other = w.give(3)
+  const own = await w.get('/v1/left')
+  assert.deepEqual([own.json.opens, own.json.share], [false, 1], 'one wake can cost more than the lab has')
+  assert.doesNotMatch(own.json.say, /lab/)
+  setLabLimit(w.dir, 0.4)
+  let last
+  for (let i = 0; i < 60 && last?.status !== 402; i++) last = await w.call({ seed: i })
+  assert.equal(last!.status, 402)
+  await w.call({}, other)
+  const said = async () => (await w.get('/spend/lab', 'the-word')).json
+  assert.deepEqual([(await said()).alone, usd(w.day(2)) === (await said()).day, w.day(3) > 0], [0, true, true])
+  setLabLimit(w.dir, 0.1)
+  const no = await w.call()
+  assert.equal(no.status, 402)
+  assert.doesNotMatch(no.says!, /lab/)
+  assert.equal((await w.call({}, other)).status, 200, 'nobody else is held up')
+  // made one of its own
+  setLab(w.dir, 2, false)
+  assert.equal((await w.call()).status, 200)
+  assert.equal((await w.get('/v1/left')).json.opens, true)
 })

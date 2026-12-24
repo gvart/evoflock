@@ -162,10 +162,10 @@ export function makeTill(o: RelayOptions) {
   /** Sets aside what the call can cost at most, or throws a Refused. 'busy' when only calls that still run
    *  are in the way; a number: so many ms until the count is asked again for this creature. */
   function take(creature: number, m: ModelEntry, model: string, price: Price, c: Checked, lab = false): Paid | 'busy' | number {
-    const key = `${lab ? 'lab' : creature} ${m.id}`
+    const key = `${lab && !creature ? 'lab' : creature} ${m.id}`
     if (mono() < (paused.get(key) ?? -Infinity)) throw new Refused(402, PAID.broken)
     const a = limits(m, creature, lab)
-    const strict = byBytes(lab ? 'lab' : creature, m)
+    const strict = byBytes(lab && !creature ? 'lab' : creature, m)
     const bytes = inputBound(c, null, strict), low = strict || c.whole ? bytes : inputBound(c, last.get(`${key} ${model}`) ?? null)
     const beside = low < bytes && leaning.has(key), leans = low < bytes && !beside
     const input = beside ? bytes : low
@@ -197,7 +197,7 @@ export function makeTill(o: RelayOptions) {
       r = spend.reserve({ ...a, need })
     }
     if (!r.ok) {
-      const says = r.why === 'busy' ? null : r.whose === 'lab' ? PAID.lab : PAID[r.why]
+      const says = r.why === 'busy' ? null : r.whose === 'lab' && !creature ? PAID.lab : PAID[r.why]
       no(need, says)
       return says === null ? 'busy' : refuse(says)
     }
@@ -228,7 +228,7 @@ export function makeTill(o: RelayOptions) {
         if (how === 'kept') {
           const n = (failed.get(key) ?? 0) + 1
           failed.set(key, n % 2)
-          if (n === 2) { paused.set(key, mono() + PAUSE_MS); console.log(`${m.id}: two calls of ${lab ? 'the lab' : `creature ${creature}`} in a row without a proper end; no more of them for 10 minutes`) }
+          if (n === 2) { paused.set(key, mono() + PAUSE_MS); console.log(`${m.id}: two calls of ${lab && !creature ? 'the lab' : `creature ${creature}`} in a row without a proper end; no more of them for 10 minutes`) }
           return write(m.id, keep, lab)
         }
         failed.delete(key)
@@ -255,11 +255,11 @@ export function makeTill(o: RelayOptions) {
 
   const ratio = (left: number, limit: number | null | undefined) => (limit === null || limit === undefined ? 1 : left / limit)
   /** What a creature hears of its money. since: when its wake began, as it says; it changes nothing but this answer. */
-  function left(creature: number, m: ModelEntry, since: number | null) {
-    const a = limits(m, creature)
+  function left(creature: number, m: ModelEntry, since: number | null, lab: boolean) {
+    const a = limits(m, creature, lab)
     const { opening } = sizesOf(m)
     // asked every few seconds, and each sum goes over every call of the week: only those that are needed
-    const room = spend.room(a), all = a.share?.day != null || a.share?.week != null ? spend.room({ ...a, share: null }) : room
+    const room = spend.room(a), all = a.share?.day != null || a.share?.week != null || lab ? spend.room({ ...a, share: null, lab: null }) : room
     const least = Math.min(room.day, room.week)
     const opens = opening <= least
     let more = opens ? null : spend.when({ ...a, need: opening })
@@ -267,7 +267,7 @@ export function makeTill(o: RelayOptions) {
     if (!opens) {
       // it does not fit, so nothing is set aside: this only tells why
       const ask = () => { const r = spend.reserve({ ...a, need: opening }); if (r.ok) spend.release(r.id); return r.ok ? 'busy' : r.why }
-      const why = opening > whole(a) ? 'big' : plainNo(room, opening) ?? ask()
+      const why = opening > whole(a) ? 'big' : (lab ? null : plainNo(room, opening)) ?? ask()
       say = PAID[why]
       // calls that run end soon, and no midnight helps against a limit that is too low
       if (why === 'busy' || why === 'big') more = null
@@ -279,7 +279,7 @@ export function makeTill(o: RelayOptions) {
     const input = l ? Math.ceil(byBytes(creature, m) ? l.bytes : l.prompt * 1.05) + l.output + 4000 : 0
     // Claude Code asks twice to end a wake, and its calls cannot be made shorter
     const next = l && formatOf(m) === 'messages' ? 2 * dearest(l.price, input, CAP, IN_US) : l ? Math.max(most(l.price, input, CAP), most(l.price, input, FLOOR) + 3 * l.cost) : opening
-    const share = Math.min(ratio(all.day, a.total.day), ratio(all.week, a.total.week), ratio(room.day, a.share?.day), ratio(room.week, a.share?.week))
+    const share = Math.min(ratio(all.day, a.total.day), ratio(all.week, a.total.week), ratio(room.day, a.share?.day), ratio(room.week, a.share?.week), ratio(room.day, a.lab))
     // before its first call a wake has no size: the last one of the wake before says nothing about it
     const begun = since === null || (!!l && l.at >= since)
     return { share: Math.max(0, Math.min(1, share)), opens: opens && !trouble, ending: begun && least < next, more, say, spent: since === null ? 0 : usd(spend.spentSince(creature, since)) }
@@ -287,8 +287,8 @@ export function makeTill(o: RelayOptions) {
 
   /** The same, counted at most once a second, or when a call of its own began or ended, or a limit changed. Another question of the same
    *  creature waits for that second, and one more is refused. */
-  async function leftSoon(creature: number, m: ModelEntry, since: number | null): Promise<object> {
-    const key = `${m.id} ${since}`, by = JSON.stringify(limits(m, creature))
+  async function leftSoon(creature: number, m: ModelEntry, since: number | null, lab = false): Promise<object> {
+    const key = `${m.id} ${since}`, by = JSON.stringify(limits(m, creature, lab))
     let a = answers.get(creature) ?? null
     if (a && (mono() - a.at >= HOLDS_MS || a.by !== by)) a = null
     if (a && a.key !== key) {
@@ -298,7 +298,7 @@ export function makeTill(o: RelayOptions) {
       a = null
     }
     if (a) return a.v
-    const v = left(creature, m, since)
+    const v = left(creature, m, since, lab)
     answers.set(creature, { at: mono(), key, by, v })
     return v
   }
@@ -314,7 +314,7 @@ export function makeTill(o: RelayOptions) {
   }))
 
   /** What the lab spent today, in dollars, and when it can spend anew. */
-  const spentByLab = () => { const l = spend.lab(); return { day: usd(l.day), open: usd(l.open), broken: usd(l.broken), ends: l.ends, all: usd(l.all) } }
+  const spentByLab = () => { const l = spend.lab(); return { day: usd(l.day), alone: usd(l.alone), open: usd(l.open), broken: usd(l.broken), ends: l.ends, all: usd(l.all) } }
 
   return { few, right, askTime, compare, take, settled, left: leftSoon, spent, spentByLab, close: () => { closed = true } }
 }

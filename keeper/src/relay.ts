@@ -293,7 +293,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     if (req.method === 'GET' && address === '/v1/left' && who.creature && who.model.money) {
       const since = new URLSearchParams(query).get('since')
       if (since !== null && !/^\d{1,15}$/.test(since)) throw new Refused(400, 'since must be a time in milliseconds')
-      return tell(res, () => till.left(who.creature, who.model, since === null ? null : Number(since)))
+      return tell(res, () => till.left(who.creature, who.model, since === null ? null : Number(since), who.lab))
     }
     let kind: Kind | null = null
     const name = who.creature ? `creature ${who.creature}` : who.lab ? 'lab' : 'test'

@@ -15,7 +15,7 @@ export function setLabLimit(dir: string, day: unknown): void {
 }
 
 /** What the relay says of the lab's day; dollars, and a time. */
-export type LabSpent = { day: number; open: number; broken: number; ends: number; /** with everything else that was spent today */ all: number }
+export type LabSpent = { day: number; /** of it what no copy spent */ alone?: number; open: number; broken: number; ends: number; /** with everything else that was spent today */ all: number }
 export type LabMoney = { /** what it may spend in a day */ limit: number; today: number; left: number; /** when it can spend anew; null where nothing is counted, as no model has a price */ fills: number | null }
 export const moneyOf = (limit: number, s: LabSpent | null): LabMoney => ({ limit, today: s?.day ?? 0, left: Math.max(0, limit - (s?.day ?? 0)), fills: s?.ends ?? null })
 

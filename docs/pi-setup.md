@@ -287,6 +287,7 @@ never changes is copied as it is kept, and everybody else as they are now.
 - When its life is over, or you end it, its mind, home, versions and journal are deleted, not archived. Take what you need
   before. The keeper's log of it stays, and the next copy gets its place and its number: what a model was paid under that number
   today counts for both.
+- With `"lab":true` in `from`, what it spends counts for the lab's day as well as for its own limits, until it is kept or over.
 - `{"do":"copy-keep"}`, sent to a copy that sleeps, makes a creature like all others of it: a child of the one it was copied
   from, on the boards, with an end that is archived.
 - A memory that you delete for good is deleted in the copies too, and in copies of copies.
@@ -369,7 +370,7 @@ a single thought.
 
 What the lab does (now the help with a mix) has a limit for each day of its own, over all models: $5 until you choose
 another with `PUT /api/lab` and `{"day":7}`; 0 allows nothing that costs money. The limit of the model holds as well, and
-creatures are not held up by the lab's. The relay counts it with every call, as it does the other limits. Before a start, the estimate says
+creatures are not held up by the lab's, but for copies that were made for the lab. The relay counts it with every call, as it does the other limits. Before a start, the estimate says
 `about`, `most`, whether it is `big` (5% of the lab's day or more), and whether it `fits`; if not, `short` says whose money is too
 little, and `lab.fills` when the lab has more. A model without a price is `free`.
 
