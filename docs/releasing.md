@@ -53,3 +53,6 @@ single persons only in the USA and Canada
 
 Keep the same publisher from then on: an installed app takes only updates signed with that name, on a Mac with the same team.
 Linux has no such signature; there the app checks the file's checksum from the release.
+
+Every release from 0.4.0 on has a file `SHA256SUMS.txt` with the checksum of each download. To check one, put both into the same folder and run
+`sha256sum --ignore-missing -c SHA256SUMS.txt` (on a Mac `shasum -a 256 --ignore-missing -c SHA256SUMS.txt`).

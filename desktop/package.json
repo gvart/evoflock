@@ -35,7 +35,7 @@
     "publish": {
       "provider": "github",
       "owner": "gvart",
-      "repo": "wren",
+      "repo": "evoflock",
       "releaseType": "draft"
     },
     "protocols": [
@@ -127,7 +127,7 @@
           ]
         }
       ],
-      "maintainer": "gvart (https://github.com/gvart/wren)",
+      "maintainer": "gvart (https://github.com/gvart/evoflock)",
       "executableName": "evoflock-desktop",
       "syncDesktopName": true
     },

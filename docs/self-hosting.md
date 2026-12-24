@@ -8,7 +8,7 @@ observatory in the browser: a plan, a key, or a model of your own. [Which ones w
 You also need a Mac or Linux machine with Node 24+ to push from:
 
 ```bash
-git clone https://github.com/gvart/wren.git evoflock && cd evoflock
+git clone https://github.com/gvart/evoflock.git && cd evoflock
 (cd engine && npm ci) && (cd keeper && npm ci)
 ```
 
@@ -60,7 +60,7 @@ in front of each `docker` below, or add yourself to the group `docker`, which is
 (`sudo usermod -aG docker $USER`, then log in again). Node is not needed on this server. On it:
 
 ```bash
-git clone https://github.com/gvart/wren.git evoflock && cd evoflock
+git clone https://github.com/gvart/evoflock.git && cd evoflock
 docker compose --profile build build          # the observatory image and the creatures' image
 cp deploy/container/observatory.env.example observatory.env   # set WEB_PASSWORD_HASH and TZ as the file says
 sudo install -d -m 0750 /var/lib/keeper/engine
