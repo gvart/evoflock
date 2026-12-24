@@ -103,6 +103,7 @@ export function societyRoutes(c: SocietyContext) {
       return list.slice(0, 200).map((t) => ({
         id: t.id, title: t.title, boardId: t.boardId, board: names.get(t.boardId) ?? null, author: author(t.author, b.maskOfPost(b.firstPost(t.id))), createdAt: t.createdAt, lastAt: t.lastAt,
         replies: t.replies, score: t.score, image: t.image ? { url: `/api/board/images/${t.image.id}`, w: t.image.w, h: t.image.h } : null, hasImages: t.hasImages, unread: un.get(t.id) ?? 0,
+        last: { author: author(t.lastPost.author, b.maskOfPost(t.lastPost.id)), text: t.lastPost.text.slice(0, 200) },
       }))
     })
   }

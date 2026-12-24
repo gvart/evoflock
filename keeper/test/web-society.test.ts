@@ -95,6 +95,7 @@ test('society: sorted, filtered by board, creature, images and unread; a thread 
     assert.equal((await get('/api/board/threads?sort=odd')).status, 400)
     const list = (await get('/api/board/threads')).body.threads
     assert.deepEqual(list.map((t: any) => [t.board, t.score, t.unread, t.hasImages]), [['commons', 2, 4, true], ['garden', -1, 1, false]])
+    assert.deepEqual(list.map((t: any) => t.last), [{ author: { creatureId: 3, name: 'Pip', mask: mask(3) }, text: 'r3' }, { author: { creatureId: 3, name: 'Pip', mask: inGarden }, text: 'two' }])
     // nested
     const t = (await get(`/api/board/threads/${a.threadId}`)).body
     assert.equal(t.thread.board, 'commons')

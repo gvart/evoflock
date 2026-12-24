@@ -37,6 +37,7 @@ export type Estimate = {
   /** a guess, and what it cannot go over; dollars */ about: number; most: number
   /** a part of the lab's day worth asking about before it starts */ big: boolean
   /** whether it can start now, and if not, whose money is too little */ fits: boolean; short?: 'lab' | 'model'
+  /** a guess at how long it takes, from what this model needed before; null when it has not done anything here yet. Only tests, training, check-ups and breeding say it */ minutes?: number | null
   lab: LabMoney
 }
 /** What some work would cost with a model. `room`: what is left of the model's own money. */

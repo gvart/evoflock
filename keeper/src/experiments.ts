@@ -15,7 +15,8 @@ import { answerOf, chapters, factsOf, table, together, whole, type Answer, type 
 export type RunState = /** another run goes first */ 'waiting' | /** the copies are being woken */ 'making' | 'running' | /** a task is done on both sides, and the results are compared */ 'checking' | 'done' | 'stopped' | 'failed'
 export type RunView = { id: number; kind: 'village' | 'task'; series: number; no: number; check: boolean; /** or the task */ question: string; state: RunState; /** or the round, and how many there are at most */ day: number; days: number; part: Part; stopping: boolean
   /** why it does not go on now, and when that is looked at again */ held: string | null; heldUntil: number | null; why: string | null
-  madeAt: number; beganAt: number | null; endedAt: number | null; /** until when one of them can be kept */ keepUntil: number | null; /** the newest line of an evening, or the answer */ line: string }
+  madeAt: number; beganAt: number | null; endedAt: number | null; /** until when one of them can be kept */ keepUntil: number | null; /** the newest line of an evening, or the answer */ line: string
+  /** in the list of runs of a task: which side was better this time; null: neither, or not known yet */ better?: 0 | 1 | null }
 export type OneView = RunView & { setup: Setup; villagers: (Villager & { of: { creature: number; name: string | null } | null; /** its place while it lives, or for good when it was kept */ creature: number | null; state: string; facts: string[] })[]
   chapters: Chapter[]; answer: Answer | null; runs: RunView[]; together: ReturnType<typeof together> }
 type Person = { side: number; n: number; name: string; /** what a new one is like */ new: string | null; of: { creature: number; name: string | null } | null; creature: number | null; state: string }
@@ -133,7 +134,7 @@ export function makeExperiments(file: string, h: ExperimentHost) {
   }
   function task1(r: Run, s: TaskSetup): TaskView {
     const m = members(r.id), v = villagers(r.id), d = workOf(r.id), runs = series(r), first = taskOf(runs.find((x) => !x.chk) ?? r)!
-    return { ...view(r), setup: s, fair: fair(s), sides: s.sides.map((x, i) => ({ name: x.name, way: x.way, ...resultOf(i, v, d) })), rounds: roundsOf(v, d, r.day), compared: verdict(r, s, d), answer: workAnswer(r, s), runs: runs.map(view),
+    return { ...view(r), setup: s, fair: fair(s), sides: s.sides.map((x, i) => ({ name: x.name, way: x.way, ...resultOf(i, v, d) })), rounds: roundsOf(v, d, r.day), compared: verdict(r, s, d), answer: workAnswer(r, s), runs: runs.map((x) => ({ ...view(x), better: verdict(x, taskOf(x)!)?.better ?? null })),
       people: m.map((x) => { const w = s.sides[x.village]!.who[x.n]!; return { side: x.village, n: x.n, name: x.name, new: 'new' in w ? w.new : null, of: x.of_creature === null ? null : { creature: x.of_creature, name: x.of_name }, creature: x.state === 'over' || x.state === 'gone' ? null : x.creature, state: x.state } }),
       together: togetherWork(first, runs.filter((x) => x.state === 'done').map((x) => { const dx = workOf(x.id); return { check: x.chk === 1, better: verdict(x, taskOf(x)!, dx)!.better, missed: dx.filter((y) => y.kind === 'late' || y.kind === 'missed').length } })) }
   }

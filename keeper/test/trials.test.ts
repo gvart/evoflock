@@ -72,7 +72,10 @@ test('two take the same tests: first the price, then numbers that say how sure t
   const first = await w.ok(c)
   assert.ok(first.estimate!.fits && first.estimate!.about > 0 && first.estimate!.most > first.estimate!.about && !first.trial)
   assert.equal(w.asked(), 0)
+  // nobody knows how long it takes, until this model has done something
+  assert.equal(first.estimate!.minutes, null)
   const r = await w.did(c)
+  assert.equal((await w.ok(c)).estimate!.minutes, 1)
   assert.deepEqual([r.state, r.who.map((x: any) => x.name), r.cells.map((l: any) => l.map((x: any) => x.points))], ['done', ['Wren', 'Moss'], [[0, 50], [100, 50]]])
   assert.ok(r.cells[1][0].give > 10); assert.equal(r.cells[0][0].said[0], 'Red.')
   // 40 answers, and one mark for each ten that an AI has to read

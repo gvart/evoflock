@@ -365,7 +365,7 @@ The same work done in two ways, side by side, by copies: which way is better? Th
 - **How sure.** One run says "This time". Several say "Probably" when luck alone would give as much at most one time in four, "Very likely" at one in
   twenty, and otherwise "Too close to say". Runs without a difference are not counted in that. `.../again` with `"check":true` puts the first side on both.
 - `GET /api/experiments/<id>` has `sides` (paper, messages, minutes of work), `rounds` (the story, made only from what they did), `compared`, `answer` and
-  `together`. In the list, `kind` is `task` or `village`. `POST .../keep` takes `side` and `n`.
+  `together`. Each of its `runs` has `better`: the side that was better that time, 0 or 1, `null` for neither or not known yet. In the list, `kind` is `task` or `village`. `POST .../keep` takes `side` and `n`.
 - When the results could not be compared the run is `failed`, and both papers are there: `POST .../compare` tries again, with another `judge` if you like.
 - The copies need an engine that knows of such work: push the engine first. Nothing of this has run with a real model yet.
 
@@ -470,7 +470,7 @@ without one of them living. It shows how somebody thinks and answers. It does no
 | Address | What it does |
 |---|---|
 | `GET /api/trials` | all that was done in the lab, newest first, and the tests there are |
-| `POST /api/trials` | begins one, see below. Without `"start":true` it only answers with the `estimate` |
+| `POST /api/trials` | begins one, see below. Without `"start":true` it only answers with the `estimate`; `minutes` in it is how long it may take, from the last runs with the same model, `null` before there were any |
 | `GET`, `DELETE /api/trials/<id>` | how far it is and what it found, or deletes it; with `/<n>` at the end, also the answers of child `n` |
 | `POST /api/trials/<id>/stop`, `/more` | stops it, or lets it go on where it was; `{"rounds":3}` for training and breeding, `most` for more money |
 | `POST /api/trials/<id>/try` | `{"items":["f1"],"tests":["kind-1"]}`: tries what a check-up found on a copy |

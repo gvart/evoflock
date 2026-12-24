@@ -101,6 +101,7 @@ test('six times: how sure it is, and a check with the same on both sides', async
   const w = world(plain), ids = await w.start({}, { times: 6 })
   assert.equal(ids.length, 6)
   const v = await w.until(ids[5]!)
+  assert.deepEqual(v.runs.map((r) => r.better), [0, 0, 0, 0, 0, 0])
   assert.deepEqual([v.runs.length, v.together.won, v.together.sure, v.together.better], [6, [6, 0], 'very likely', 0])
   assert.equal(v.together.text, 'Very likely “Moss leads” is better.')
   assert.equal(v.together.say, '“Moss leads” won 6 of 6 runs. By luck alone that happens about one time in 32.')
