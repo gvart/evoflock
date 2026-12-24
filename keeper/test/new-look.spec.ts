@@ -1,0 +1,149 @@
+import { expect, test, type Page } from '@playwright/test'
+import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
+
+let house: Demo
+test.beforeAll(async () => { house = await demo() })
+test.afterAll(async () => { await house.close() })
+
+/** Signs in and waits for the page. Anything the browser complains about later fails the test. */
+async function enter(page: Page, hash = '#/', o: { size?: string; theme?: string; width?: number; height?: number } = {}): Promise<string[]> {
+  const wrong: string[] = []
+  await page.setViewportSize({ width: o.width ?? 1440, height: o.height ?? 900 })
+  await page.addInitScript(([size, theme]) => { if (size) localStorage.setItem('size', size); if (theme) localStorage.setItem('theme', theme) }, [o.size, o.theme])
+  await page.goto(`${house.base}/new/${hash}`)
+  await page.getByLabel('Password').waitFor()
+  page.on('pageerror', (e) => wrong.push(String(e)))
+  page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) wrong.push(m.text()) })
+  await page.getByLabel('Password').fill(DEMO_PASSWORD)
+  await page.keyboard.press('Enter')
+  await page.locator('#page h1').waitFor()
+  return wrong
+}
+const settled = (page: Page) => expect(page.locator('#page > .body')).toHaveCount(1)
+const sideways = (page: Page) => page.evaluate(() => [document.documentElement, document.querySelector('#page > .body')!].some((e) => e.scrollWidth > e.clientWidth))
+const entries = (page: Page) => page.getByRole('navigation', { name: 'Main' }).getByRole('link').allInnerTexts().then((t) => t.map((x) => x.replace(/,?\s*(\d+ new|something to check)$/, '').trim()))
+
+test('a wrong password says so, the right one opens the creature that lives here', async ({ page }) => {
+  await page.goto(`${house.base}/new`)
+  await page.getByLabel('Password').fill('nope')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('alert')).not.toBeEmpty()
+  await page.getByLabel('Password').fill(DEMO_PASSWORD)
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { name: 'Alba is awake' })).toBeVisible()
+  await expect(page.getByText('Draw a tide clock')).toBeVisible()
+  await expect(page).toHaveTitle('Alba · Observatory')
+})
+
+test('the menu has what each size needs, and no more', async ({ page }) => {
+  await enter(page, '#/c/1', { size: 'one' })
+  expect(await entries(page)).toEqual(['Alba', 'Story', 'Mind', 'Jobs', 'Settings'])
+  for (const [size, want] of [['team', ['Alba', 'Story', 'Mind', 'Versions', 'Jobs', 'Team', 'Train', 'Talk', 'Settings']], ['lab', ['Everyone', 'Alba', 'Story', 'Mind', 'Versions', 'Jobs', 'Lab', 'Talk', 'Settings']]] as const) {
+    await page.evaluate((s) => import('/new/lib/look.js' as string).then((m) => m.setSize(s)), size)
+    await expect.poll(() => entries(page)).toEqual([...want])
+  }
+  // with many, one creature's pages are there only while you look at it
+  await page.getByRole('link', { name: 'Lab' }).click()
+  await settled(page)
+  expect(await entries(page)).toEqual(['Everyone', 'Jobs', 'Lab', 'Talk', 'Settings'])
+})
+
+test('a page opens under its address, back goes back, and an address of nothing says so', async ({ page }) => {
+  const wrong = await enter(page)
+  await page.getByRole('link', { name: 'Story', exact: true }).click()
+  await expect(page).toHaveURL(/#\/c\/1\/story$/)
+  await expect(page.getByRole('heading', { name: 'Story' })).toBeVisible()
+  await settled(page)
+  await expect(page.locator('#page h1')).toBeFocused()
+  await page.goBack()
+  await expect(page.getByRole('heading', { name: 'Alba is awake' })).toBeVisible()
+  await page.getByRole('link', { name: /^Moss/ }).click()
+  await expect(page.getByRole('heading', { name: /^Moss/ })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Moss' })).toBeVisible()
+  await page.evaluate(() => { location.hash = '#/nowhere' })
+  await expect(page.getByRole('heading', { name: 'There is no such page' })).toBeVisible()
+  await page.evaluate(() => { location.hash = '#/c/77' })
+  await expect(page.getByRole('heading', { name: 'Nobody lives here' })).toBeVisible()
+  expect(wrong).toEqual([])
+})
+
+test('the heads open the one chat, and what is written there is sent once', async ({ page }) => {
+  const wrong = await enter(page, '#/c/2')
+  await page.getByRole('button', { name: 'Write to Moss' }).click()
+  const words = page.getByLabel('Your words')
+  await expect(words).toBeFocused()
+  await words.fill('Is <b>this</b> yours?')
+  await words.press('Enter')
+  await expect(page.getByRole('log').getByText('Is <b>this</b> yours?')).toHaveCount(1)
+  await expect(words).toHaveValue('')
+  await words.press('Escape')
+  await expect(words).toBeHidden()
+  expect(wrong).toEqual([])
+})
+
+test('pausing works from the page, and can be ended there', async ({ page }) => {
+  await enter(page, '#/c/2')
+  await page.getByRole('button', { name: 'Pause it for a while' }).click()
+  await expect(page.getByRole('heading', { name: 'Moss is on pause' })).toBeVisible()
+  await page.getByRole('button', { name: 'End the pause' }).click()
+  await expect(page.getByRole('heading', { name: 'Moss is resting' })).toBeVisible()
+})
+
+test('a right click and Shift F10 open the same menu, and Escape gives the focus back', async ({ page }) => {
+  await enter(page)
+  const moss = page.locator('#page').getByRole('link', { name: /^Moss/ })
+  await moss.click({ button: 'right' })
+  await expect(page.getByRole('menuitem', { name: 'Its story' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await moss.focus()
+  await page.keyboard.press('Shift+F10')
+  await expect(page.getByRole('menuitem', { name: 'Its page' })).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('menuitem', { name: 'Write to it' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(moss).toBeFocused()
+})
+
+test('nothing scrolls sideways, from a small phone to a wide screen; narrow windows get the phone’s menu', async ({ page }) => {
+  await enter(page)
+  for (const width of [320, 390, 640, 959, 960, 1100, 1440, 2200]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect(page.locator('html')).toHaveClass(width < 960 ? /\bm\b/ : /^(?!.*\bm\b)/)
+    await expect(page.locator('.tabs')).toHaveCount(width < 960 ? 1 : 0)
+    expect(await sideways(page), String(width)).toBe(false)
+  }
+})
+
+test('on a phone everything that can be pressed is large enough, and Talk is a tab', async ({ page }) => {
+  await enter(page, '#/', { width: 390, height: 844 })
+  const small = await page.evaluate(() => [...document.querySelectorAll('#pg a, #pg button')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && !e.classList.contains('skip') && !e.closest('p') && (r.height < 44 || r.width < 44) }).map((e) => e.textContent))
+  expect(small).toEqual([])
+  await page.getByRole('button', { name: 'Write to Alba' }).click()
+  await expect(page).toHaveURL(/#\/talk\/\d+$/)
+})
+
+for (const theme of ['dark', 'light']) {
+  test(`every text on the page can be read: ${theme}`, async ({ page }) => {
+    await enter(page, '#/', { theme })
+    const weak = await page.evaluate(() => {
+      const rgb = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number), lum = (c: number[]) => c.slice(0, 3).map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i]!, 0)
+      const under = (e: Element | null): number[] | null => { for (; e; e = e.parentElement) { const s = getComputedStyle(e); if (s.backgroundImage !== 'none') return null; const c = rgb(s.backgroundColor); if ((c[3] ?? 1) === 1) return c } return [0, 0, 0] }
+      return [...document.querySelectorAll('#pg *')].filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.nodeValue!.trim()) && (e as HTMLElement).offsetParent && !e.closest('.vh,.skip,.lqnav a[aria-current]')).flatMap((e) => {
+        const s = getComputedStyle(e), b = under(e)
+        if (parseFloat(s.fontSize) < 14) return [`small: ${e.textContent}`]
+        if (!b) return []
+        const [x, y] = [lum(rgb(s.color)), lum(b)].sort((p, q) => q - p) as [number, number]
+        return (x + 0.05) / (y + 0.05) < 4.5 ? [`${e.textContent} ${s.color}`] : []
+      })
+    })
+    expect(weak).toEqual([])
+  })
+}
+
+test('when the server is gone the page stays, and says that it is old', async ({ page }) => {
+  await enter(page)
+  await page.route('**/api/**', (r) => r.abort())
+  await page.evaluate(() => import('/new/lib/house.js' as string).then((m) => m.refresh()))
+  await expect(page.getByText('The observatory doesn’t answer')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Alba is awake' })).toBeVisible()
+})

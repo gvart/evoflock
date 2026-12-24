@@ -1,0 +1,114 @@
+/* The window: the menu, the page under it, what lies over it. Below 960 px (or a wide window at 150% zoom) it is the phone's:
+   <html class="m">, set in look.js. */
+html, body { height: 100%; overflow: hidden }
+#page { position: relative; flex: 1; min-height: 0; overflow: clip }
+#page > .body { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: auto; background: var(--bg); scrollbar-width: thin; scrollbar-color: var(--edge) transparent }
+#page > .body:focus { outline: none }
+#page h1:focus { outline: none }
+/* what fills the rest of the page: it shrinks a little before the page scrolls, so that long lists scroll inside */
+.mainx { flex: 1 1 640px; min-height: 520px; display: flex; flex-direction: column; gap: 18px; padding: 22px var(--side) 0 }
+:root { --side: max(40px, calc((100vw - 1600px) / 2)) }
+.m { --side: max(20px, calc((100vw - 640px) / 2)) }
+.m #page > .body { display: block; padding-bottom: calc(92px + env(safe-area-inset-bottom)); scrollbar-width: none }
+.m .mainx { min-height: 0; padding: 18px var(--side) 24px; gap: 22px }
+
+/* the band at the top of a page */
+.bd { position: relative; flex: none; min-height: 108px; overflow: hidden; background: linear-gradient(var(--sky-1b), var(--sky-2)) }
+.bd > svg { position: absolute; inset: 0 }
+.bd > div { position: relative; display: flex; align-items: center; gap: 18px; min-height: 108px; padding: 10px var(--side) }
+.bd h1 { font-size: 30px; font-weight: 650; letter-spacing: -.025em; line-height: 1.15 }
+.bd p { margin-top: 4px; font-size: 17px; line-height: 1.35; color: var(--t2-hi) }
+.bdt { flex: 1; min-width: 0 }
+.m .bd, .m .bd > div { min-height: 118px }
+.m .bd h1 { font-size: 24px } .m .bd p { font-size: 16px }
+.bdr { padding: 16px var(--side) 0 }
+
+/* menu */
+.nav { flex: none; display: flex; align-items: center; gap: 4px; height: 64px; padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--bg) }
+.nav .me { gap: 9px; max-width: 260px; font-size: 18px; font-weight: 650; color: var(--t1) }
+.nav .gap { flex: 1 }
+.nav .dotw, .tabs .dotw { width: 8px; height: 8px; border-radius: 50%; background: var(--warn) }
+.newn { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--acc); white-space: nowrap }
+.newn::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--acc) }
+.tabs { position: absolute; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); height: calc(80px + env(safe-area-inset-bottom)); padding: 6px max(6px, calc((100vw - 560px) / 2)) calc(18px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--nav) }
+.tabs > a { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; font-size: 14px; font-weight: 550; color: var(--t3) }
+.tabs > a[aria-current] { color: var(--t1) }
+.tabs > a > .el { max-width: 100% }
+.tabs .dt { position: absolute; top: 4px; right: calc(50% - 24px); width: 9px; height: 9px; border-radius: 50%; background: var(--acc) }
+.lqnav { z-index: 3 } .tabs.lqnav { position: absolute; z-index: 20 }
+.goo { position: absolute }
+.lqd, #top { position: fixed; inset: 0; pointer-events: none }
+.lqd { z-index: 6; overflow: hidden }
+#top { z-index: 60; font: 400 16px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif } #top > * { pointer-events: auto } #top > .tip { pointer-events: none }
+.csl, .cxm, .csk, .cxt, .tip, .jrs, .jrp, .jrt { position: fixed }
+[data-edge] { position: absolute; top: 0; bottom: 0; left: -400px; z-index: 5; width: 120px; opacity: 0; pointer-events: none }
+[data-edge] svg { display: block; width: 100%; height: 100%; transform-origin: inherit }
+.skip { position: absolute; left: 12px; top: -60px; z-index: 70; padding: 12px 18px; border-radius: 12px; background: var(--t1); color: var(--bg); font-weight: 600 } .skip:focus { top: 8px; color: var(--bg) }
+
+/* creatures */
+.cr { position: relative; display: block; flex: none }
+.cr > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible }
+.cgl { position: absolute; inset: -34%; border-radius: 50%; opacity: .42 }
+.cr-plain { position: absolute; inset: 0; border-radius: 52% 48% 46% 54% / 60% 58% 42% 40% }
+.cr-plain > i { position: absolute; background: #1A1220 }
+
+/* a switch */
+.sw { position: relative; flex: none; width: 52px; height: 44px; padding: 0; border: 0; background: none; cursor: pointer }
+.sw::before { content: ""; position: absolute; inset: 7px 0; border: 2px solid var(--check); border-radius: 16px; transition: background .2s, border-color .2s }
+.sw > span { position: absolute; left: 7px; top: 14px; width: 16px; height: 16px; border-radius: 50%; background: var(--check); transition: transform .3s cubic-bezier(.3, 1.6, .5, 1), background .2s }
+.sw[aria-checked=true]::before { border-color: var(--acc); background: var(--acc) }
+.sw[aria-checked=true] > span { transform: translateX(22px); background: var(--bg) }
+.sw:disabled { opacity: .45; cursor: default }
+
+/* a box over the page */
+.dlv { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; overflow: auto; background: rgba(6, 8, 11, .6) }
+.dlg { width: min(480px, 100%); max-height: calc(100dvh - 32px); overflow: auto; padding: 26px 28px 24px; border-radius: 28px; background: var(--surface); color: var(--t1); box-shadow: 0 0 0 1px var(--edge), 0 30px 80px rgba(0, 0, 0, .4); font: 400 16px/1.45 system-ui, sans-serif }
+.dlg.wide { width: min(760px, 100%) }
+.dlh { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; line-height: 1.25 }
+.dlt { margin: 10px 0 0; color: var(--t2) }
+.dlb { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 24px }
+.m .dlv { place-items: end center; padding: 10px } .m .dlb > .btn { flex: 1 }
+.cxt { padding: 0 8px 0 22px } .cxt.alone { padding-right: 22px }
+.kyl { margin-top: 16px }
+
+/* the jar */
+.jrp .jrb { flex-wrap: wrap }
+.jrg { fill: rgba(127, 216, 255, .12) } .jrh { fill: #FFC45C } .jrc { fill: #FFF0C4 } .jro { fill: none; stroke: var(--check); stroke-width: 3.5 } .jrl { stroke: var(--check); stroke-width: 9; stroke-linecap: round }
+
+/* nothing here yet, something went wrong, still coming */
+.none { margin: auto; padding: 40px 20px; max-width: 460px; text-align: center }
+.none h1, .none h2 { font-size: 24px; font-weight: 650; letter-spacing: -.02em }
+.none p { margin: 10px 0 20px; color: var(--t2) }
+.none .cr { margin: 0 auto 18px }
+.stale { flex: none; display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 44px; padding: 4px var(--side); background: var(--warn-bg); color: var(--t1); font-size: 15px }
+.wt { padding: 26px var(--side); display: grid; gap: 14px }
+
+/* signing in */
+.in { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; overflow: auto; padding: 24px 20px; background: linear-gradient(var(--sky-1), var(--sky-2) 55%, var(--sky-3) 85%, var(--sky-4)); color: var(--t1); font: 400 16px/1.45 system-ui, sans-serif }
+.in form { display: grid; justify-items: center; gap: 14px; width: min(340px, 100%); text-align: center }
+.in h1 { margin: 6px 0 0; font-size: 32px; font-weight: 650; letter-spacing: -.025em }
+.in p { margin: 0; color: var(--sky-t) }
+.in .fd, .in .btn { width: 100%; height: 50px; font-size: 16px }
+.in .bad { min-height: 23px; font-weight: 600; color: var(--t1) }
+#pg[hidden], .in[hidden] { display: none }
+@media (prefers-reduced-motion: no-preference) { .dlg { animation: csi .22s cubic-bezier(.3, 1.35, .5, 1) } }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important } .sw * , .sw::before { transition: none } }
+/* the chat over the page's end: a page that is longer than the window can be scrolled past it */
+:root:not(.m) #page > .body::after { content: ""; flex: none; height: 0 }
+.sky { position: relative; flex: none; overflow: hidden }
+.sky > svg { position: absolute; inset: 0 }
+[data-edge] .ef { fill: var(--bg) } [data-edge] .es { stroke: var(--acc-past) }
+.sky { background: linear-gradient(var(--sky-1), var(--sky-2) 55%, var(--sky-3) 82%, var(--sky-4)) }
+.skyp .st { fill: var(--star) } .skyp .h1 { fill: var(--hill-1) } .skyp .h2 { fill: var(--hill-2) }
+.bdc { display: flex; align-items: flex-end; gap: 4px }
+.ntc { display: flex; gap: 10px; align-items: center; min-height: 44px; padding: 6px 0; font-size: 15px; font-weight: 650; line-height: 1.3 }
+.ntc.warn, .ntc.warn:hover { color: var(--warn) } .ntc.danger, .ntc.danger:hover { color: var(--danger) } .ntc > svg { flex: none }
+.ntc:hover span { text-decoration: underline; text-underline-offset: 3px }
+
+/* its day as a line */
+.dln, .dln span { display: block }
+.dlr { position: relative; height: 14px; border-radius: 7px; background: var(--raised) }
+.dlr > i { position: absolute; top: 0; bottom: 0; border-radius: 7px; background: var(--acc) } .dlr > i.z { background: var(--slept) }
+.dlr > u { position: absolute; top: -7px; bottom: -7px; width: 2px; background: var(--t1) }
+.dlp { position: relative; height: 5px; margin-top: 7px } .dlp > i { position: absolute; top: 0; height: 5px; border-radius: 3px }
+.dln > .dlh { display: flex; justify-content: space-between; margin-top: 7px; font-size: 14px; color: var(--t2) }

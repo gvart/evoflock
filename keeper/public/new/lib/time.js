@@ -1,0 +1,30 @@
+// One clock for the whole app: the time zone of the creature that is looked at, as the server gives it.
+export const MIN = 60_000, HOUR = 3_600_000, DAY = 86_400_000
+let zone
+export const setZone = (z) => { if (z) zone = z }
+const as = (o, ms) => new Intl.DateTimeFormat('en-GB', { timeZone: zone, ...o }).format(new Date(ms))
+const parts = (ms) => Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(ms)).map((p) => [p.type, p.value]))
+/** "16:41" */
+export const clock = (ms) => { if (!Number.isFinite(ms)) return '–'; const p = parts(ms); return `${p.hour}:${p.minute}` }
+/** Minutes since midnight. */
+export const minuteOf = (ms) => { const p = parts(ms); return Number(p.hour) * 60 + Number(p.minute) + Number(p.second) / 60 }
+export const midnight = (ms) => ms - Math.round(minuteOf(ms) * MIN) - (ms % 1000)
+export const dayKey = (ms) => { const p = parts(ms); return `${p.year}-${p.month}-${p.day}` }
+/** "24 Dec" */
+export const date = (ms) => as({ day: 'numeric', month: 'short' }, ms)
+/** "Thursday" */
+export const weekday = (ms) => as({ weekday: 'long' }, ms)
+/** "16:41", "yesterday, 16:41", "Mon, 16:41", "3 Dec" */
+export function when(ms, now = Date.now()) {
+  const d = Math.round((midnight(now) - midnight(ms)) / DAY)
+  return d === 0 ? clock(ms) : d === 1 ? `yesterday, ${clock(ms)}` : d > 1 && d < 7 ? `${as({ weekday: 'short' }, ms)}, ${clock(ms)}` : date(ms)
+}
+/** "43 min", "1 h 29 min", "2 days" */
+export function long(ms) {
+  const m = Math.max(0, Math.round(ms / MIN))
+  if (m < 60) return `${m} min`
+  if (m < 48 * 60) return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`
+  return `${Math.round(m / 1440)} days`
+}
+/** "just now", "12 min ago" */
+export const ago = (ms, now = Date.now()) => (now - ms < 90_000 ? 'just now' : `${long(now - ms)} ago`)

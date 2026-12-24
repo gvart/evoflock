@@ -1,0 +1,64 @@
+# The new look
+
+The app under `/new/`. The old one stays at `/` until every page has moved; the last piece switches the address over. Plain
+HTML, CSS and JavaScript modules: no build step, no library, nothing from the internet.
+
+Wren is for orchestrating agents and for breeding better ones. Pages put these two first; that the creatures live lives of their own is how it works.
+
+## See it
+
+`PORT=8099 SIZE=3 npm run demo` in `keeper/` starts a house of three (up to twelve) with the real addresses behind it; the password is
+`pw`. Open `/new/`. Files are read at every load, so a change needs only a reload.
+
+## Build a page
+
+1. Its address and title are in `routes.js` already, and `pages/<name>.js` is a stub. Replace the stub. Touch only `pages/<name>.js`,
+   `pages/<name>.css` and files of your own such as `pages/<name>-parts.js`: others build their pages at the same time.
+2. Take the look from the design (HANDOFF.md of the design, and its page). Its colours have names in `tokens.css`; never write a colour that
+   has a name there. `pages/home.js` is a whole example.
+
+```js
+import { get, of } from '../lib/api.js'
+import { band } from '../lib/parts.js'
+import { html } from '../lib/view.js'
+export default {
+  css: true,          // pages/<name>.css is loaded before it is drawn
+  every: 15_000,      // asks again so often while it is open; leave out for never
+  async load(cx) { return get('/jobs', cx.signal) }, // throws: the page says so itself, with "Try again"
+  view(cx) { return html`${band({ title: 'Jobs', line: 'What you asked for.' })}<div class="mainx">...</div>` },
+  // also: enter(cx) once it is in the window, drawn(cx) after each drawing, leave(cx), turn(cx) when only cx.sub changed
+}
+```
+
+`cx`: `creature` (of `house.creatures`), `id`, `sub` (what follows in the address, a list), `data`, `error`, `state`, `set({...})`
+(keeps it in `state` and draws again), `reload()`, `go('wake', { sub: 118 })`, `href(...)`, `talkTo({ creature, about })`, `signal`, `el`, `house`.
+
+## What is there
+
+| File | For |
+|---|---|
+| `lib/view.js` | `html`, `draw`. Values are escaped. Only what changed is touched, so what is typed stays |
+| `lib/api.js` | `get post put patch del`, `of(id)` for one creature, `Failed` with `status` and `body` |
+| `lib/house.js` | who lives here, `refresh()` after you changed something, `stateOf(c)`, `nameOf(c)` |
+| `lib/parts.js` | `band`, `sky`, `dayLine`, `bar`, `views`, `empty`, `notice` |
+| `lib/ui.js` | `pick` (list to choose from), `slider`, `toggle`, `icon`, `ask` (before a big step), `dialog`, `say` (with Undo), `did`; `data-tip` |
+| `lib/creature.js` | `creature(c, width)` |
+| `lib/chat.js`, `edge.js` | the one chat; `talkTo` |
+| `lib/jar.js` | `await spend(button, { about, go })` before anything that costs money. Never a price on a button |
+| `lib/menu.js` | `menuFor('belief', (el) => ({ title, items }))` with `data-cx="belief"`: the right-click menu |
+| `lib/look.js` | dark or light, the size of the app, `size()` |
+| `base.css`, `shell.css` | buttons `.btn .pri .red .tx .ch`, fields `.fd`, rows `.rw`, columns `.co`, lists that scroll inside `.scr`, boxes `.bx` |
+
+Something you need in `lib/` or a colour in `tokens.css`: add it at the end of the file in a small change, and don't alter what others use.
+
+## Rules
+
+- One look on every width. `<html class="m">` is the phone's look, below 960 px, which is also a wide window at 150% zoom. `isPhone()` in code;
+  `.mo` shows only there, `.dk` only on a wide window. The window may be 320 px wide; nothing scrolls sideways.
+- `data-z="23"` shows something only in those sizes of the app: 1 just one, 2 a small team, 3 the whole lab.
+- Text 14 px or more, contrast 4.5 to 1 in dark and in light, 44 px to press on a phone, everything by keyboard. A state is never told by colour alone.
+- Short plain words. Not: token, relay, daemon, harness. No price beside a button.
+- Every page has its first `h1`, and shows four states: loading (done for you), nothing yet (`empty`), went wrong, and there.
+- Never draw something made up: if the server has no such thing, leave it out and say so in the pull request.
+- No inline handlers or styles in markup made by hand (`innerHTML`): the server forbids them. `style="..."` in `html` is fine.
+- Tests: `test/new-<name>.spec.ts` against `demo()` (`test/fixtures/demo.ts`), as `test/new-look.spec.ts` does. Seed what your page needs in your own test.

@@ -213,6 +213,15 @@ const FILES: Record<string, [string, string]> = {
     .map((m): [string, [string, string]] => [`/${m}.js`, [`${m}.js`, 'text/javascript; charset=utf-8']])),
 }
 
+/** The new look (public/new, its README.md): any file of it, by a name that can't lead out of its folder. */
+const NEW = /^\/new\/((?:[a-z][a-z0-9-]*\/)?[a-z][a-z0-9-]*\.(js|css|html|svg))$/
+const TYPES: Record<string, string> = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', html: 'text/html; charset=utf-8', svg: 'image/svg+xml' }
+const fileOf = (path: string): [string, string] | undefined => {
+  if (path === '/new/') return ['new/index.html', TYPES.html!]
+  const m = NEW.exec(path)
+  return m ? [`new/${m[1]}`, TYPES[m[2]!]!] : FILES[path]
+}
+
 const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : {})
 
 const maxSeqOf = (log: EventLog) => (log.db.prepare('SELECT max(seq) AS n FROM events').get() as { n: number | null }).n ?? 0
@@ -1699,8 +1708,10 @@ function makeSite(o: SiteOptions) {
     const host = plainHost(req.headers.host)
     res.setHeader('content-security-policy', "default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; frame-src " + (host ? `${host}/canvas/` : "'none'"))
 
-    if (method === 'GET' && FILES[path]) {
-      const [file, type] = FILES[path]
+    if (method === 'GET' && path === '/new') { res.writeHead(308, { location: '/new/' }); return res.end() }
+    const page = method === 'GET' ? fileOf(path) : undefined
+    if (page) {
+      const [file, type] = page
       try {
         const data = readFileSync(join(publicDir, file))
         // asked for again at every load, but sent again only when it changed
@@ -2048,7 +2059,7 @@ function makeSite(o: SiteOptions) {
   function listing() {
     const c = creatureNow()
     const b = brain((db) => ({
-      last: db.prepare(`SELECT started_at AS startedAt, ended_at AS endedAt, note, ${hasTitle(db) ? 'title' : 'NULL'} AS title FROM wakes ORDER BY id DESC LIMIT 1`).get() as Row | undefined,
+      last: db.prepare(`SELECT started_at AS startedAt, ended_at AS endedAt, note, ${hasTitle(db) ? 'title' : 'NULL'} AS title, ${hasKind(db) ? 'kind' : 'NULL'} AS kind, next_wake_at AS nextWakeAt FROM wakes ORDER BY id DESC LIMIT 1`).get() as Row | undefined,
       mood: (db.prepare('SELECT label FROM mood ORDER BY at DESC, id DESC LIMIT 1').get() as { label: string } | undefined)?.label ?? null,
       said: (db.prepare("SELECT max(id) AS id FROM messages WHERE direction = 'out'").get() as { id: number | null }).id ?? 0,
     }))
@@ -2059,6 +2070,8 @@ function makeSite(o: SiteOptions) {
       lastWakeAt: (last?.startedAt as number | undefined) ?? null, lastTitle: last ? titleOf(last.title, last.note) : null, mood: b?.mood ?? null,
       /** the number of its newest message to its person */ said: b?.said ?? null, ...(c?.copyOf ? { copy: true } : {}),
       state: c?.state ?? 'empty', day: c?.day ?? null,
+      /** for a page over many: how it rests, until when, and whether it waits for its person */
+      paused: c !== null && c.state !== 'dead' && pausedNow(), onCall: onCallNow(), longSleep: last?.kind === 'sleep', nextWakeAt: (last?.nextWakeAt as number | undefined) ?? null,
     }
   }
 
