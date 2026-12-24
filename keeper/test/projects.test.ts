@@ -265,3 +265,128 @@ test('what a project may not be', () => {
   assert.equal(chat.rooms().find((r) => r.id === p.room)!.name, 'Row 2')
   no(() => all.stepChange(p.id, p.steps[0]!.id, { after: [1] }), /circle/)
 })
+
+const PLAN = [{ title: 'Words', who: 'alba', minutes: 10 }, { title: 'Tune', who: 'Moss', minutes: 15 }, { title: 'Both', who: 'you', minutes: 5 }]
+test('the plan the owner changed is the one that starts: nobody makes it anew over that, and none starts unseen', () => {
+  const { all, act, states, news } = world()
+  const { id } = all.create({ about: 'A song for my mother.\nShe likes rain.', team: [1, 2], lead: 3 })
+  assert.equal(all.get(id).name, 'A song for my mother.')
+  act(3, 'plan', { steps: PLAN, gives: 'A song, two minutes' })
+  const seen = all.get(id)
+  assert.deepEqual([seen.gives, seen.steps.map((s) => s.minutes)], ['A song, two minutes', [10, 15, 5]])
+  act(3, 'plan', { steps: PLAN })
+  no(() => all.start(id, { plan: seen.plan }), /changed since you looked/, 409)
+  // given to somebody else, and one left out: what waited for it waits for what that one waited for
+  all.stepChange(id, all.get(id).steps[0]!.id, { who: 2 })
+  const mine = all.stepDrop(id, all.get(id).steps[1]!.id)
+  assert.deepEqual(mine.steps.map((s) => [s.who!.name, s.after]), [['Moss', []], ['Moss', [1]], ['Pip', [1]]])
+  no(() => act(3, 'plan', { steps: PLAN }), /changed the plan already/, 409)
+  assert.equal(all.waiting()[0]!.kind, 'plan', 'it still waits for the yes')
+  no(() => all.start(id, { plan: mine.plan, most: -1 }), /most must be/)
+  const going = all.start(id, { plan: mine.plan, most: 4 })
+  assert.deepEqual([going.state, going.most, states(id)], ['running', 4, ['ready', 'dropped', 'waits']])
+  assert.deepEqual(news(1), [], 'whose steps were given away or left out hears nothing')
+})
+
+test('after a no the one in charge may plan anew, also over what the owner changed', () => {
+  const { all, act } = world()
+  const { id } = all.create({ name: 'A song', team: [1, 2], lead: 3 })
+  act(3, 'plan', { steps: PLAN })
+  all.stepChange(id, all.get(id).steps[0]!.id, { title: 'Rhymes' })
+  all.answer(all.waiting()[0]!.id, false, 'Think again')
+  act(3, 'plan', { steps: PLAN.slice(0, 1).concat({ title: 'Sing', who: 'you', minutes: 5 }) })
+  assert.deepEqual(all.get(id).steps.map((s) => s.title), ['Words', 'Sing'])
+})
+
+test('a step can go to somebody outside the team, when the owner says that they come in', () => {
+  const { all, chat } = world()
+  const p = all.create(GUIDE), s = p.steps[0]!.id
+  assert.throws(() => all.stepChange(p.id, s, { who: 4 }), (e: any) => e.status === 409 && e.more.needs === 'join' && e.more.creature === 4)
+  assert.equal(chat.known().some((k) => k.a === 4 || k.b === 4), false)
+  const now = all.stepChange(p.id, s, { who: 4, joinOk: true })
+  assert.deepEqual([now.team.map((l) => l.id), now.steps[0]!.who!.id], [[1, 2, 4], 4])
+  no(() => all.stepChange(p.id, s, { who: 5, joinOk: true }), /on its own/, 409)
+})
+
+test('a question on the way waits for the owner, costs nothing meanwhile, and goes on with the answer', () => {
+  const { all, act, news, states, now, me } = world()
+  const { id } = all.create({ ...GUIDE, start: true })
+  news(2)
+  act(2, 'take', { step: 1 })
+  no(() => act(2, 'ask', { step: 1, text: 'Which?', options: ['one'] }), /two or more/)
+  assert.equal(act(2, 'ask', { step: 1, text: 'Is this a blackbird?', options: ['Yes', 'No'] }).working, false)
+  now.t += 10 * MIN
+  assert.equal(all.get(id).steps[0]!.worked, 0)
+  const [w] = all.waiting()
+  assert.deepEqual([w!.kind, w!.creature, w!.yes, w!.options], ['question', 2, false, ['Yes', 'No']])
+  assert.match(w!.text, /Is this a blackbird\?/)
+  no(() => act(2, 'take', { step: 1 }), /asked your person/, 409)
+  const step = all.get(id).steps[0]!
+  no(() => all.stepAnswer(id, step.id, { text: ' ' }), /your answer/)
+  const after = all.stepAnswer(id, step.id, { text: 'Not sure' }).steps[0]!
+  assert.deepEqual([after.state, after.question, after.answers.map((a) => [a.question, a.answer])], ['ready', null, [['Is this a blackbird?', 'Not sure']]])
+  assert.deepEqual([news(2), all.waiting()], [[['answer', 1, true]], []])
+  assert.deepEqual((all.seenBy(me(2))!.projects[0] as any).steps[0].asked, [{ question: 'Is this a blackbird?', answer: 'Not sure' }])
+  no(() => all.stepAnswer(id, step.id, { text: 'x' }), /asks nothing/, 409)
+  // an answer on pause waits for the project; a question of one who does it no more is gone
+  act(2, 'ask', { step: 1, text: 'And this?' })
+  all.pause(id)
+  all.stepAnswer(id, step.id, { text: 'A robin' }); assert.deepEqual(news(2), [])
+  all.go(id); assert.deepEqual(news(2), [['step', 1, true]])
+  act(2, 'ask', { step: 1, text: 'Once more?' })
+  all.stepChange(id, step.id, { who: 1 })
+  assert.deepEqual([states(id)[0], news(2), all.waiting()], ['ready', [['taken', 1, false]], []])
+})
+
+test('what there is so far can be looked at, and finished parts are new until the owner has seen them', () => {
+  const { all, act, file, now, chat } = world()
+  const { id } = all.create({ ...GUIDE, show: 'end', start: true })
+  no(() => act(2, 'progress', { step: 1, text: 'x' }), /take it up first/)
+  act(2, 'take', { step: 1 })
+  no(() => act(2, 'progress', { step: 1 }), /how far/)
+  no(() => act(2, 'progress', { step: 1, done: 3, of: 2 }), /part of/)
+  no(() => act(2, 'progress', { step: 1, text: 'x', files: [file(1, 'not mine.txt')] }), /no such file/, 404)
+  act(2, 'progress', { step: 1, text: 'Two mornings', done: 2, of: 7, files: [file(2, 'two.txt')] })
+  const so = all.get(id).steps[0]!.progress!
+  assert.deepEqual([so.text, so.done, so.of, so.files[0]!.name], ['Two mornings', 2, 7, 'two.txt'])
+  assert.ok(chat.file(so.files[0]!.id, null), 'the owner can have it')
+  assert.equal(all.get(id).fresh, 0)
+  now.t += MIN
+  act(2, 'hand_in', { step: 1, text: 'Seven mornings', files: [file(2, 'seven.txt')] })
+  const p = all.get(id)
+  assert.deepEqual([p.fresh, p.done, p.steps[0]!.fresh, p.steps[0]!.progress, p.steps[0]!.files[0]!.name, p.steps[0]!.handedAt], [1, 1, true, null, 'seven.txt', now.t])
+  assert.equal(all.see(id).fresh, 0)
+})
+
+test('a day without anything: the owner is told, for a step and for a plan that never came', () => {
+  const { all, act, now } = world()
+  all.create({ ...GUIDE, start: true })
+  const song = all.create({ name: 'A song', team: [1], lead: 3 })
+  act(1, 'take', { step: 2, project: 1 })
+  now.t += 23 * 60 * MIN
+  act(1, 'progress', { step: 2, project: 1, text: 'one drawing' })
+  assert.deepEqual(all.waiting(), [])
+  now.t += 2 * 60 * MIN
+  assert.deepEqual(all.waiting().map((w) => [w.kind, w.project, w.step?.n ?? null, w.creature]).sort(), [['still', 1, 1, 2], ['still', 2, null, 3]])
+  assert.equal(all.get(song.id).still, true)
+})
+
+test('how long steps took is kept, for the next plan', () => {
+  const { all, act, now, me } = world()
+  const { id } = all.create({ ...GUIDE, steps: [{ title: 'Record', who: 2, minutes: 30 }, { title: 'Draw', who: 1 }], show: 'end', start: true })
+  assert.deepEqual(all.tasks(id).map((t) => [t.n, t.who?.creature, t.after, t.guess, t.yes]), [[1, 2, [], 30, false], [2, 1, [1], null, true]])
+  act(2, 'take', { step: 1 }); now.t += 12 * MIN
+  assert.deepEqual([all.paces(), all.get(id).steps[0]!.worked], [[], 12 * MIN])
+  act(2, 'hand_in', { step: 1, text: 'done' })
+  assert.deepEqual(all.paces(), [{ ...me(2), ms: 12 * MIN, guess: 30, usd: 0 }])
+})
+
+test('projects from before are read as they were', () => {
+  const { all, dir, now, people, chat } = world()
+  const { id } = all.create(GUIDE)
+  for (const [t, c] of [['projects', 'plan'], ['projects', 'own'], ['projects', 'gives'], ['projects', 'seen_at'], ['steps', 'minutes'], ['steps', 'progress'], ['steps', 'handed_at']]) all.db.exec(`ALTER TABLE ${t} DROP COLUMN ${c}`)
+  all.db.exec('DROP TABLE asked')
+  all.close()
+  const again = new Projects(join(dir, 'projects.db'), () => now.t, people, () => chat)
+  assert.deepEqual([again.get(id).plan, again.get(id).steps.map((s) => s.minutes), again.start(id).state], [1, [null, null, null], 'running'])
+})

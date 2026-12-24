@@ -48,3 +48,11 @@ test("its day tells it of steps in its time for work, and lets it be in its free
   assert.doesNotMatch(kindLine("work", 0, "UTC", [])!, /project/);
   assert.match(kindLine("rest", 0, "UTC", [], true)!, /can wait/);
 });
+
+test("a question to its person: left alone while it waits, told with the answer when it goes on", () => {
+  const asks = projectLines(mine({ steps: [step(1, { who: "you", state: "asks" })] }))!;
+  assert.match(asks, /You asked your person about step 1, "s1"\. Leave it until they answer/);
+  const on = projectLines(mine({ steps: [step(1, { who: "you", state: "ready", asked: [{ question: "a or b?", answer: 'b "now"' }] })] }))!;
+  assert.match(on, /Yours to do now: step 1.*\n\s+You asked: "a or b\?" Your person answered: "b \\"now\\""/);
+  assert.match(workNews({ what: "answer", name: "G", step: 1, title: "s1", by: "person", words: "b" })!, /your person answered what you asked about step 1, "s1"\. In their words: "b"/);
+});
