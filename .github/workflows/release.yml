@@ -2,7 +2,7 @@ name: Release
 
 # From the commits on main, release-please keeps one pull request open with the next version and what is new in it.
 # Merging that one makes a draft of the release here; it is packed, signed and tried on each system, and published when
-# the files for Windows and Mac are signed. Without the keys it stays a draft (docs/releasing.md).
+# the files for Mac are signed: a Mac takes no update without that. Else it stays a draft (docs/releasing.md).
 on:
   push:
     branches: [main]
@@ -63,7 +63,7 @@ jobs:
         with:
           pattern: wren-*
           path: packed
-      - name: Add the files, and publish it when they are signed
+      - name: Add the files, and publish it when those for Mac are signed
         run: |
           # what is out is never changed: an app may be downloading it
           if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" != true ]; then
@@ -74,11 +74,9 @@ jobs:
             [ -n "$(find packed -name "$need")" ] || { echo "::error::there is no $need"; exit 1; }
           done
           gh release upload "$TAG" "${files[@]}" --clobber
-          missing=()
-          [ -n "$(find packed -name signed-Windows)" ] || missing+=(Windows)
-          [ -n "$(find packed -name signed-macOS)" ] || missing+=(Mac)
-          if [ ${#missing[@]} -gt 0 ]; then
-            echo "::warning::$TAG stays a draft: not signed for ${missing[*]}. docs/releasing.md says which keys are needed"
+          [ -n "$(find packed -name signed-Windows)" ] || echo "::warning::The Windows files are not signed: Windows warns before installing them"
+          if [ -z "$(find packed -name signed-macOS)" ]; then
+            echo "::warning::$TAG stays a draft: not signed for Mac. docs/releasing.md says which keys are needed"
             exit 0
           fi
           gh release edit "$TAG" --draft=false --latest

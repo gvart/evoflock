@@ -9,7 +9,8 @@
 3. **Merging that pull request makes the release.** The [Release workflow](../.github/workflows/release.yml) packs the app on
    Windows, Mac and Linux, signs it, starts what it packed, and publishes it. Installed apps find it within a day.
 
-A release that is not signed for both Windows and Mac stays a draft that only you can see. After adding keys, run the Release
+A release that is not signed for Mac stays a draft that only you can see. Without the Windows keys it is published, and
+Windows warns before installing it. After adding keys, run the Release
 workflow by hand with its tag. To publish a draft without signatures anyway, press Publish on it.
 
 ## Once, before the first release
@@ -29,7 +30,7 @@ Needs a membership in the [Apple Developer Program](https://developer.apple.com/
 | `APPLE_API_KEY_ID` | the ID of that key |
 | `APPLE_API_ISSUER` | the Issuer ID above the list of keys |
 
-### Windows
+### Windows, when you have it
 
 Uses [Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/), because the keys of ordinary certificates
 have to stay on a USB stick or the like. Microsoft gives it to organizations in the USA, Canada, the EU and the UK, and to

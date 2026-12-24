@@ -37,7 +37,7 @@ You need none of these computers: the **Desktop app** workflow in GitHub Actions
 starts each one. The installers are at the bottom of its run, under Artifacts, for two weeks.
 
 Those are not signed: Windows says "Windows protected your PC" (press More info, then Run anyway), and a Mac that it can't
-check the app (System Settings, Privacy & Security, Open Anyway). Releases are signed: [how one is made](../docs/releasing.md).
+check the app (System Settings, Privacy & Security, Open Anyway). Releases are signed for Mac, and for Windows once there is a certificate: [how one is made](../docs/releasing.md).
 
 ## Test it
 
