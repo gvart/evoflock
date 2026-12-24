@@ -1268,6 +1268,22 @@ test("asked to rest from outside: the wake that runs gets 3 minutes; one asked b
   assert.equal(s.entries().filter((e) => e.type === "wake-abort").length, 1);
 });
 
+test("stopped from outside: the wake that runs ends at once, and it sleeps as long as it would have", async () => {
+  const s = setup(usesThenBlocks([]));
+  await s.life.tick();
+  s.clock.advance(MIN);
+  fs.writeFileSync(s.ctl("rest-now"), JSON.stringify({ at: s.clock.now(), now: true }));
+  await s.life.tick();
+  await s.life.settled();
+  assert.deepEqual(s.entries().find((e) => e.type === "wake-abort")?.payload, { why: "asked" });
+  assert.ok(!s.entries().some((e) => e.type === "wake-ending"));
+  const w = s.brain.lastWakes(1)[0]!;
+  assert.equal(w.status, "interrupted");
+  assert.ok(w.nextWakeAt! > s.clock.now() + MIN);
+  await s.life.tick();
+  assert.equal(s.brain.lastWakes(5).length, 1, "it does not begin again at once");
+});
+
 test("a reserve crossed mid-wake tells the wake to end, gives it 3 minutes, then stops it", async () => {
   const s = setup(usesThenBlocks([usageInfo(0.1, 0.1, FAR_RESET, FAR_RESET), usageInfo(0.75, 0.1, FAR_RESET, FAR_RESET)]), { utilizationScale: 1, schedule: [{ start: "00:00", end: "00:00", share: 1, maxWakeMinutes: 480 }] });
   known(s, 0.1, 0.1);

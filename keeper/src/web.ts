@@ -27,7 +27,7 @@ import { jobRoutes, type JobRoutes } from './web-jobs.ts'
 import { projectRoutes, type TeamProjects } from './web-projects.ts'
 import { hasTopics, scanOf, USED_AT, goesAt } from './scan.ts'
 import type { Feelings, Felt } from './ties.ts'
-import { peopleOf } from './chat-serve.ts'
+import { peopleOf, talkIn } from './chat-serve.ts'
 import type { BrainWord } from './chat.ts'
 import { openBrain, type BrainDb } from './brain-read.ts'
 import { threadOf, whyEnded } from './thread.ts'
@@ -2308,10 +2308,7 @@ function makeSite(o: SiteOptions) {
   }
 
   function talkRows(count: number, before: number): BrainWord[] | null {
-    return brain((db) => {
-      const has = (db.prepare("SELECT name FROM pragma_table_info('messages')").all() as { name: string }[]).some((r) => r.name === 'chat_n')
-      return db.prepare(`SELECT id, direction, text, at, read_at AS readAt${has ? ', chat_n AS n, files, answers' : ''} FROM messages WHERE id < ? ORDER BY id DESC LIMIT ?`).all(before, count).reverse() as BrainWord[]
-    })
+    return brain((db) => talkIn(db, count, before))
   }
 
   /** Reads the log once, so the first page asked for does not wait for that. */
@@ -2323,7 +2320,7 @@ function makeSite(o: SiteOptions) {
   function body(whole = false) {
     const life = o.keeperData ? readLives(o.keeperData).find((l) => l.diedAt === null) : undefined
     if (!o.backupDir || !life) return null
-    return (whole ? bodyHistory : bodyView)(o.backupDir, now(), life.bornAt + (lifeAt(life, readPause(o.keeperData!), now()).pausedMs ?? 0))
+    return (whole ? bodyHistory : bodyView)(o.backupDir, now(), life.bornAt + (lifeAt(life, readPause(o.keeperData!), now()).pausedMs ?? 0), readRules(o.globalData ?? o.keeperData!).who)
   }
   return { route, warm, note, needs, answerBody, doer, listing, short, wildness, feelings, body, streams, authed, talkUnread, markTalk, talkRows, knows, day, didBetween, send: o.send, canvasFile, homeFile }
 }
@@ -2548,7 +2545,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     readBody,
   }) : undefined
   const nameOf = (id: number) => { try { return siteOf(id)?.short().name ?? null } catch { return null } }
-  const root = makeSite({ ...rest, nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, bodyAll, boards, house: { needs: needsNow, answers, many, roles: { people, chat: () => chat?.chat() ?? null, work, how: howOf } }, chat, work, jobs })
+  const root = makeSite({ ...rest, nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, bodyAll, boards, house: { needs: needsNow, answers, many, roles: { people, chat: () => chat?.chat() ?? null, boards: (fn) => { if (!o.boardDb) return null; const b = new Board(o.boardDb, o.clock ?? systemNow); try { return fn(b) } finally { b.close() } }, work, how: howOf } }, chat, work, jobs })
 
   /** A creature of another host: the request goes on to that host as the observatory's own, with no cookie or address. */
   async function proxy(req: IncomingMessage, res: ServerResponse, r: RegExpExecArray) {
