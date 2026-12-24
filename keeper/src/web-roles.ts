@@ -16,6 +16,8 @@ type Needs = {
   log(payload: Record<string, unknown>, creature?: number): void
   house: House
 }
+/** What an address answers. */
+export type Said = { status: number; body: Record<string, unknown> }
 export type House = { people: People; /** null when there is none here */ chat(): Chat | null; how(id: number): How; /** the projects of teams, which have questions too */ work?: TeamProjects }
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
@@ -72,7 +74,8 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     if (req.method === 'DELETE') return {}
     try { return obj(await readBody(req)) } catch (err) { json(res, 400, { ok: false, error: (err as Error).message }); return undefined }
   }
-  const failed = (res: ServerResponse, r: Result) => json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed' })
+  const failure = (r: Result): Said => ({ status: r.status ?? 502, body: { ok: false, error: r.error ?? 'the helper failed' } })
+  const failed = (res: ServerResponse, r: Result) => { const f = failure(r); json(res, f.status, f.body) }
 
   async function command(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const b = await said(req, res)
@@ -96,7 +99,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     if (req.method === 'GET' && path === '/api/asks') {
       const r = await ask({ do: 'ask-list' })
       if (!r.ok || !r.ask?.asks) failed(res, r)
-      else json(res, 200, { asks: [...house.work?.asks(true) ?? [], ...r.ask.asks].map(asked), ...(r.ask.away ? { away: true } : {}) })
+      else json(res, 200, { asks: [...house.work?.asks() ?? [], ...r.ask.asks].map(asked), ...(r.ask.away ? { away: true } : {}) })
       return true
     }
     if (!id) return false
@@ -112,16 +115,21 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     if (req.method !== 'POST' || body) return false
     const b = await said(req, res)
     if (!b) return true
+    const r = await answer(id, b)
+    json(res, r.status, r.body)
+    return true
+  }
+  /** The person's yes or no to one of them. */
+  async function answer(id: string, b: Record<string, unknown>): Promise<Said> {
     if (house.work && /^[pq]/.test(id)) {
       try {
         const one = house.work.answer(id, b.yes, b.why)
         log({ do: 'ask-answer', ok: true, yes: b.yes === true, creature: one.creature, ...('work' in one ? { project: one.work.project } : {}) })
-        json(res, 200, { ok: true, ask: asked(one) })
+        return { status: 200, body: { ok: true, ask: asked(one) } }
       } catch (err) {
         if (!(err instanceof No)) throw err
-        json(res, err.status, { ok: false, error: err.message, ...err.more })
+        return { status: err.status, body: { ok: false, error: err.message, ...err.more } }
       }
-      return true
     }
     let r = await ask({ do: 'ask-answer', id, yes: b.yes, ...(b.why === undefined ? {} : { why: b.why }) })
     let one = r.ask?.one
@@ -131,12 +139,10 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
       if (a) one = { ...one, state: a.state, say: a.say, act: a }
     }
     log({ do: 'ask-answer', ok: r.ok, yes: b.yes === true, ...(one ? { creature: one.creature, ...('call' in one ? { connection: one.call.connection.name } : 'act' in one ? { tool: one.act.tool, target: one.act.target } : {}) } : {}), ...(r.error ? { error: r.error } : {}) })
-    if (!r.ok || !one) failed(res, r)
-    else json(res, 200, { ok: true, ask: asked(one) })
-    return true
+    return r.ok && one ? { status: 200, body: { ok: true, ask: asked(one) } } : failure(r)
   }
 
-  return async function route(req: IncomingMessage, res: ServerResponse, path: string, q: URLSearchParams): Promise<boolean> {
+  async function route(req: IncomingMessage, res: ServerResponse, path: string, q: URLSearchParams): Promise<boolean> {
     const method = req.method ?? 'GET'
     if (path === '/api/asks' || path.startsWith('/api/asks/')) return asks(req, res, path)
     if (path === '/api/commands') {
@@ -183,4 +189,5 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     else json(res, 200, { ok: true, ...(r.role?.id ? { id: r.role.id } : {}), ...(r.role?.stopped === undefined ? {} : { stopped: r.role.stopped }), ...(a ? { act: act(a) } : {}) })
     return true
   }
+  return { route, answer }
 }

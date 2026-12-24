@@ -160,7 +160,14 @@ test('the app says who fits and why; the job wakes that one and nobody else', as
 
 test('the answer wakes it, with all that was said; the result comes with text, a file and how it was done', async () => {
   assert.equal(await moss.minute(), '', 'it sleeps while it waits')
-  assert.equal((await w.call('POST', `/jobs/${id}/answer`, { text: 'Yes' })).ok, true)
+  const before = await w.call('GET', '/needs'), [q] = before.creatures.find((c: any) => c.id === 2).reasons.find((r: any) => r.kind === 'asks').waits
+  assert.deepEqual([q.from, q.what, q.answer, q.text, q.options, q.job.id, q.see, before.yes], ['job', 'question', 'words', 'May the history part go?', ['Yes', 'No'], id, `/api/jobs/${id}`, 0])
+  assert.equal((await w.call('POST', `/needs/${q.id}`, { yes: true })).status, 400)
+  assert.equal((await w.call('POST', `/needs/${q.id.replace(/\d$/, (d: string) => String((Number(d) + 1) % 10))}`, { text: 'Yes' })).status, 409, 'that was another question')
+  const said = await w.call('POST', `/needs/${q.id}`, { text: 'Yes' })
+  assert.deepEqual([said.ok, said.job.state, said.needs.counts.asks], [true, 'given', before.counts.asks - 1], said.error)
+  const again = await w.call('POST', `/needs/${q.id}`, { text: 'No' })
+  assert.deepEqual([again.status, again.needs.counts.asks], [409, before.counts.asks - 1])
   const told = await moss.minute(async () => {
     writeFileSync(join(moss.home, 'short.txt'), 'a speech')
     const r = await moss.use('job', { do: 'hand_in', title: 'Your speech', text: 'Good evening.', files: ['short.txt'], how: ['Read it twice', 'Took out the history part'] })
