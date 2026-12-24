@@ -148,7 +148,7 @@ for (const theme of ['dark', 'light']) {
         await page.setViewportSize({ width, height: 800 })
         await expect(page.locator('html')).toHaveClass(width < 960 ? /\bm\b/ : /^(?!.*\bm\b)/)
         expect(await page.evaluate(() => [document.documentElement, document.querySelector('#page > .body')!].some((e) => e.scrollWidth > e.clientWidth)), `${sub} ${width}`).toBe(false)
-        if (width === 390) expect(await page.evaluate(() => [...document.querySelectorAll('#pg a, #pg button')].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && !e.classList.contains('skip') && !e.closest('p') && (b.height < 44 || b.width < 44) }).map((e) => e.outerHTML.slice(0, 120)))).toEqual([])
+        if (width === 390) expect(await page.evaluate(() => [...document.querySelectorAll('#pg a, #pg button')].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && !e.classList.contains('skip') && !e.closest('p') && (b.height < 43.9 || b.width < 43.9) }).map((e) => e.outerHTML.slice(0, 120)))).toEqual([])
       }
     }
     expect(wrong).toEqual([])

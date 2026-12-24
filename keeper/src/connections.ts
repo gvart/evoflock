@@ -3,6 +3,7 @@ import { statSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { callWith, tryConnection } from './connection-call.ts'
+import { mailFile, mailText, newMails, type MailNews, type MailText } from './connection-mail.ts'
 import { isSecret, kindOf, KINDS, type Field, type Kind, type May, type Use, type Value, type Values } from './connection-kinds.ts'
 import { hasTools } from './connection-tools.ts'
 import { linkOf } from './tool-calendar.ts'
@@ -28,6 +29,10 @@ export type ConnectionCommand = { do: 'connection-list' } | { do: 'connection-ki
   | { do: 'connection-asks'; creature: number; asks: unknown }
   /** what is new there, for the owner's own use (starts.ts): it only looks */
   | { do: 'connection-news'; id: string; repo: unknown }
+  /** `mark`: up to where it was looked before; null: only where it is now */
+  | { do: 'connection-mails'; id: string; mark: string | null }
+  /** what one of them says, or a file of it */
+  | { do: 'connection-mail'; id: string; mail: string; file?: number }
   /** what was done with it, the newest first */
   | { do: 'connection-uses'; id: string; before?: number }
   | { do: 'connection-kind-add'; set: unknown } | { do: 'connection-kind-change'; id: string; set: unknown } | { do: 'connection-kind-remove'; id: string }
@@ -42,7 +47,7 @@ export type ConnectionAnswer = { connections?: ConnectionView[]; kinds?: KindVie
   /** `old`: its engine does not know connections yet. `asks`: it asks before it changes something, whatever a connection allows */
   creatures?: { creature: number; asks: boolean; old?: true }[]
   /** `gone`: whoever did it lives no more */ uses?: (Omit<UseView, 'life'> & { gone?: true })[]
-  /** the oldest first */ news?: NewsItem[]
+  /** the oldest first */ news?: NewsItem[]; mails?: MailNews; mail?: MailText; /** in base64 */ file?: string
   /** which one a command was about */ about?: { id: string; name: string; kind: string }; test?: { ok: boolean; say: string }; /** by field, what is wrong with it */ wrong?: Record<string, string>; note?: string }
 /** A creature that lives here, its data folder, and where it reaches the relay. */
 export type Home = Place & { data: string; relay: string | null }
@@ -329,6 +334,8 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         return yes({ about: about(x), uses: all.map(({ life, ...u }) => ({ ...u, ...(here.some((p) => p.id === u.creature && p.life === life) ? {} : { gone: true as const }) })) })
       }
       case 'connection-news': { const x = known(); return yes({ about: about(x), news: await issuesOf(x, c.repo) }) }
+      case 'connection-mails': { const x = known(); return yes({ about: about(x), mails: await newMails(x, c.mark) }) }
+      case 'connection-mail': { const x = known(); return yes({ about: about(x), ...(c.file === undefined ? { mail: await mailText(x, c.mail) } : { file: await mailFile(x, c.mail, c.file) }) }) }
       case 'connection-asks': {
         if (typeof c.asks !== 'boolean') throw new Refused(400, 'asks must be true or false')
         const p = living().find((y) => y.id === creature)

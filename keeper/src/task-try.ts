@@ -25,7 +25,7 @@ export const TASK_FORM = { new: Object.entries(NEWCOMERS).map(([id, { name, abou
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const only = (o: Record<string, unknown>, what: string, ...keys: string[]) => { const x = Object.keys(o).filter((k) => !keys.includes(k)); if (x.length) throw new Refused(400, `unexpected fields in ${what}: ${x.join(', ')}`) }
-const textOf = (v: unknown, what: string, max: number): string => { const t = typeof v === 'string' && v.length <= max ? clean(v, max).trim() : ''; if (!t) throw new Refused(400, `${what} must be 1 to ${max} characters`); return t }
+export const textOf = (v: unknown, what: string, max: number): string => { const t = typeof v === 'string' && v.length <= max ? clean(v, max).trim() : ''; if (!t) throw new Refused(400, `${what} must be 1 to ${max} characters`); return t }
 
 /** Reads what a person chose. Who lives here, and which models there are, is not known here. `seed`: for the characters by chance. `taken`: names a new one is not given by itself, as somebody has them. */
 export function readTask(v: unknown, seed: number, taken: (string | null)[] = []): TaskSetup {

@@ -41,8 +41,10 @@ async function speaks(t: After, hello: string, on: (line: string, say: (s: strin
 const TEXT = 'Hallo =E2=80=93 wie geht=\r\n=20es?\r\n', FILE = Buffer.from('%PDF-1 file').toString('base64')
 /** One mailbox with one mail in the inbox, which has a file, and a server for sending. */
 export async function mailServer(t: After) {
+  /** what is in the inbox, all with the same text and file; `odd`: its text cannot be had */
+  const box = { validity: 7, mails: [{ uid: 42, user: 'ann', subject: '=?utf-8?Q?Gr=C3=BC?= =?utf-8?Q?=C3=9Fe?=' }] as { uid: number; user: string; subject: string; odd?: boolean }[] }
   const got: string[] = [], sent: { from: string; to: string[]; data: string }[] = [], kept: { to: string; data: string }[] = []
-  let here = true, waits: { tag: string; to: string; size: number; data: string } | null = null
+  let waits: { tag: string; to: string; size: number; data: string } | null = null
   const good = Buffer.from(`\0robin@example.org\0${PASS}`).toString('base64')
   let signing = ''
   const imap = await speaks(t, '* OK hello', (l, say) => {
@@ -54,14 +56,15 @@ export async function mailServer(t: After) {
     if (c === 'CAPABILITY') return ok('* CAPABILITY IMAP4rev1 AUTH=PLAIN MOVE')
     if (c === 'AUTHENTICATE PLAIN') { signing = tag!; return say('+ ') }
     if (c.startsWith('LIST')) return ok('* LIST (\\HasNoChildren) "/" INBOX', '* LIST (\\Sent) "/" "Gesendet"', '* LIST (\\Drafts) "/" "Entw&APw-rfe"', '* LIST (\\Trash) "/" Trash', '* LIST (\\Noselect) "/" Dir')
-    if (/^(EXAMINE|SELECT)/.test(c)) return ok('* 1 EXISTS', '* OK [UIDVALIDITY 7] x')
-    if (c.startsWith('UID SEARCH')) return ok(here ? '* SEARCH 42' : '* SEARCH')
-    if (c.startsWith('UID MOVE')) { here = false; return ok() }
+    if (/^(EXAMINE|SELECT)/.test(c)) return ok(`* ${box.mails.length} EXISTS`, `* OK [UIDVALIDITY ${box.validity}] x`)
+    if (c.startsWith('UID SEARCH')) return ok(['* SEARCH', ...box.mails.map((m) => m.uid)].join(' '))
+    if (c.startsWith('UID MOVE')) { box.mails = []; return ok() }
     if (c.startsWith('UID FETCH')) {
-      if (!here) return ok()
-      const parts = [c.includes('ENVELOPE') && `FLAGS () INTERNALDATE "24-Dec-2026 10:00:00 +0100" RFC822.SIZE 900 ENVELOPE ("Thu, 24 Dec 2026 10:00:00 +0100" "=?utf-8?Q?Gr=C3=BC?= =?utf-8?Q?=C3=9Fe?=" (("Ann \\"A\\" Lee" NIL "ann" "example.net")) NIL NIL (("" NIL "robin" "example.org")) NIL NIL NIL "<m1@example.net>") BODYSTRUCTURE (("TEXT" "PLAIN" ("CHARSET" "utf-8") NIL NIL "QUOTED-PRINTABLE" ${TEXT.length} 2 NIL NIL NIL)("APPLICATION" "PDF" ("NAME" "x") NIL NIL "BASE64" ${FILE.length} NIL ("ATTACHMENT" ("FILENAME*" "utf-8''M%C3%A4rz.pdf")) NIL) "MIXED" ("BOUNDARY" "b") NIL NIL)`,
+      const wanted = c.split(' ')[2]!.split(',').map(Number), l = box.mails.filter((m) => wanted.includes(m.uid))
+      if (c.includes('PEEK') && l.some((m) => m.odd)) return say(`${tag} NO it is odd`)
+      return ok(...l.map((m, i) => { const parts = [c.includes('ENVELOPE') && `FLAGS () INTERNALDATE "24-Dec-2026 10:00:00 +0100" RFC822.SIZE 900 ENVELOPE ("Thu, 24 Dec 2026 10:00:00 +0100" "${m.subject}" (("Ann \\"A\\" Lee" NIL "${m.user}" "example.net")) NIL NIL (("" NIL "robin" "example.org")) NIL NIL NIL "<m${m.uid === 42 ? 1 : m.uid}@example.net>") BODYSTRUCTURE (("TEXT" "PLAIN" ("CHARSET" "utf-8") NIL NIL "QUOTED-PRINTABLE" ${TEXT.length} 2 NIL NIL NIL)("APPLICATION" "PDF" ("NAME" "x") NIL NIL "BASE64" ${FILE.length} NIL ("ATTACHMENT" ("FILENAME*" "utf-8''M%C3%A4rz.pdf")) NIL) "MIXED" ("BOUNDARY" "b") NIL NIL)`,
         c.includes('FLAGS)') && 'FLAGS ()', c.includes('PEEK[1]') && `BODY[1]<0> {${TEXT.length}}\r\n${TEXT}`, c.includes('PEEK[2]') && `BODY[2] {${FILE.length}}\r\n${FILE}`].filter(Boolean)
-      return ok(`* 1 FETCH (UID 42 ${parts.join(' ')})`)
+        return `* ${i + 1} FETCH (UID ${m.uid} ${parts.join(' ')})` }))
     }
     const a = /^APPEND "([^"]*)" \([^)]*\) \{(\d+)\}$/.exec(c)
     if (a) { waits = { tag: tag!, to: a[1]!, size: Number(a[2]), data: '' }; return say('+ go') }
@@ -83,7 +86,7 @@ export async function mailServer(t: After) {
     if (l === 'DATA') { reading = true; return say('354 go') }
     say('221 bye')
   })
-  return { values: { email: 'robin@example.org', secret: PASS, name: 'Robin', server: `localhost:${imap}`, out: `localhost:${smtp}` }, got, sent, kept, way }
+  return { values: { email: 'robin@example.org', secret: PASS, name: 'Robin', server: `localhost:${imap}`, out: `localhost:${smtp}` }, got, sent, kept, way, box }
 }
 
 type Said = { status: number; type?: string; body?: string; headers?: Record<string, string> }

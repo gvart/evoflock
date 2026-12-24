@@ -1270,7 +1270,7 @@ function makeSite(o: SiteOptions) {
   const roleRoutes = o.house ? rolePages({ ask, json, readBody, house: o.house.roles, log: (payload, creature) => {
     try { if (creature === undefined) o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }); else o.noteTo?.(creature, payload) } catch { /* it ran */ }
   } }) : undefined
-  const trialRoutes = trialPages({ ask, json, readBody, file: sendGenome, log: (payload, creature) => {
+  const trialRoutes = trialPages({ ask, json, readBody, file: sendGenome, ...(o.jobs ? { jobs: o.jobs } : {}), log: (payload, creature) => {
     try { if (creature !== undefined && o.noteTo) o.noteTo(creature, payload); else o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ }
   } })
   const connectionRoute = connectionPages({ now, ...(setupData ? { pictures: join(setupData, 'kind-pictures') } : {}), ask, json, readBody, withName, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })

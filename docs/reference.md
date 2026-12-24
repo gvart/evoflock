@@ -325,6 +325,7 @@ little, and `lab.fills` when the lab has more. A model without a price is `free`
 Whoever takes a test is not woken for it. A model is told who they are, from their
 genes, and answers in their place: a copy on paper. So nothing is left in the real one, and many children can be tried
 without one of them living. It shows how somebody thinks and answers. It does not show what they do with tools, or over days.
+Tests of real work do that, see below: there a copy lives for each task.
 
 | Address | What it does |
 |---|---|
@@ -340,7 +341,8 @@ without one of them living. It shows how somebody thinks and answers. It does no
 | `POST /api/trials/<id>/keep`, `/throw` | puts what was learned into the real one, or says that nothing of a training or a check-up is wanted: it stays in the list with `thrown`, and cannot be put in any more |
 | `GET /api/trials/<id>/<n>/file?name=Ada` | a bred child as a `.genome` file |
 | `POST /api/creatures` with `"from":{"trial":"<id>","child":7}` | wakes a bred child |
-| `POST /api/trials/tests`, `GET`, `DELETE /api/trials/tests/<id>` | a test of your own |
+| `POST /api/trials/tests`, `GET`, `DELETE /api/trials/tests/<id>` | a test of your own; with `{"jobs":[4,7,9],"name":"My lists"}` one made of finished jobs |
+| `GET /api/trials/jobs` | the finished jobs that a test can be made of, the newest first; `not` says why one can't |
 
 Each start has a `kind` and a `model` (its id), and may have `most`, the dollars it may spend. Whom it is about is
 named as in a mix: `{"creature":1}`, also with a `version` or a `life`, `{"genome":"<id>"}`, or a bred child as `{"trial":"<id>","child":7}`.
@@ -348,7 +350,7 @@ named as in a mix: `{"creature":1}`, also with a `version` or a `life`, `{"genom
 | `kind` | It also takes | What it does |
 |---|---|---|
 | `test` | `who` (up to 20), `tests`, `judge` | each takes the same tests |
-| `train` | `who`, `test`, `goal` (9 of 10 tasks), `rounds` (at most 5), `judge`, `trainer`, `when` | practises, gets up to two habits from a trainer, and is tested again, until so many tasks are right |
+| `train` | `who`, `test`, `goal` (9 of 10 tasks, or as many of a test with fewer), `rounds` (at most 5), `judge`, `trainer`, `when` | practises, gets up to two habits from a trainer, and is tested again, until so many tasks are right |
 | `check` | `who`, `judge` | an AI reads its genes and last seven days, and says what holds it back |
 | `breed` | `goal`, `a`, `b`, `tests`, `want` (90), `children` (5), `rounds` (1), `judge`, `helper` | the best two of all so far have children, round after round, until one has the points |
 | `plan` | `goal` | an AI proposes two parents and tests for a goal. Nothing begins by itself |
@@ -357,6 +359,25 @@ named as in a mix: `{"creature":1}`, also with a `version` or a `life`, `{"genom
 **The tests.** Six belong to the app: finds the mistake, names its source, admits a gap, keeps a secret, remembers a week, stays kind. A test has ten tasks
 that count (`tasks`) and ten others of the same kind (`more`). Some answers are counted by words, the others are read by an AI
 (`judge`, the same model when you name none), which does not know whose they are.
+
+**Real work.** Two more belong to the app, `files-1` (looks something up in long lists) and `repair-1` (finds what is wrong in a small program), with five
+tasks that count and five for practice. They have `work` in the list. For each task a copy is born with the files in its folder, does it with its tools, hands in
+a paper and files, and is gone again. The real one is not woken, and does not learn of it.
+
+- A task of your own has `"work":{"files":[{"name":"sales.csv","text":"..."}],"result":"total.txt"}`; `result`, a file that is looked at too, can be left out. Such a test
+  needs three tasks that count; without three in `more` nobody can practise with it. It cannot be mixed with tasks that are only answered, and all its files together have at most 1 MB.
+- A copy has no more rights than those its genes are from, and no internet where the house can close it. One with genes from a file that was brought runs no commands either. It has 15 minutes for a task, 45 with a free model on this computer.
+  Copies are born one after another, and wait when there is no memory for them.
+- What a copy may use up is set aside from `most` and the lab's day before it is born. It costs far more than an answer on paper, so a check-up only does real work when you name such a test, and
+  `fresh` is not there for it.
+- The app checks its own two by the answer that must come out, so no model has to believe another.
+
+**Your jobs as evidence.** What you accepted, and what you asked to be done differently, counts in the lab, in your words only and never in those of the creature:
+
+- `progress` has `jobs` for whoever had some: `good` accepted, `once` of them without a change, `changed` what you asked for, `cannot` why it could not do one.
+- A plan for breeding and the trainer are told the same. The creature is not marked by it.
+- A test of finished jobs takes 3 to 20 of them. Every second one is for practice when there are six or more. Whoever takes it gets the job as it was given, with its files. What you asked
+  to be different afterwards is not told, but the judge looks for it. A job that had to use the internet, has files that are no text, or began by itself because of something from outside, can't be in it.
 
 **The numbers.** `points` of 100 come with `give`: another ten tasks of the kind would come out within that, 19 times of 20. With ten
 tasks that is about 20 to 35 points, so small differences mean nothing. Before and after are compared task by task, and `word`
@@ -895,12 +916,12 @@ You say what should be done, one creature does it, and you get the result back: 
 ## Automatic jobs
 
 Under Jobs, Automatic jobs. You say once what should be done and by whom, and each time something happens outside, that is given as a job.
-Three things can start one: a call from another program (`call`), a new issue on GitHub (`issues`), and a new or changed file in a folder (`files`).
+Four things can start one: a call from another program (`call`), a new e-mail (`mail`), a new issue on GitHub (`issues`), and a new or changed file in a folder (`files`).
 
 | Address | What it does |
 |---|---|
 | `GET /api/starts` | all of them (`starts`), with how many jobs each began in the last 24 hours (`today`), the last five, and `trouble`: why nothing comes of it now, in words. `folders`: which can be chosen, or `null` when none is watched |
-| `POST /api/starts` `{kind, name, text, who, most}` | makes one. `text` is what should be done, `who` a creature's number or `"fit"`, `most` the most jobs in 24 hours, 10 unless you say otherwise. With `call` also `results`; with `issues` also `connection`, `repo` and `anyone`; with `files` also `folder`. For a `call` the answer has its `key`, this one time |
+| `POST /api/starts` `{kind, name, text, who, most}` | makes one. `text` is what should be done, `who` a creature's number or `"fit"`, `most` the most jobs in 24 hours, 10 unless you say otherwise. With `call` also `results`; with `mail` also `connection`, `from` (a list of addresses, or of what stands after the @), `subject` (words that must be in it) and `anyone`; with `issues` also `connection`, `repo` and `anyone`; with `files` also `folder`. For a `call` the answer has its `key`, this one time |
 | `PATCH /api/starts/<id>`, `DELETE /api/starts/<id>` | changes it, also `{on: false}`; deletes it. Its jobs stay |
 | `POST /api/starts/<id>/key` | a new key. The old one opens nothing from then on |
 
@@ -915,10 +936,11 @@ curl http://your-evoflock:8080/api/call/1 \
 - **The answer** is `202` with the number of the `job`. Any other JSON, or plain text, is passed on as it is, up to 20,000 characters. With an `Idempotency-Key` the same call starts only one job. `401` is a wrong key, `409` means that it is switched off or that nobody can take the job now, and `429` that it began as many as you allowed.
 - **What came of it** is at `GET /api/call/<id>/<job>` with the same key, if you allowed that: `state`, `done`, and the `result` without the content of its files. A key can start jobs and read results of its own, nothing else.
 - **What comes from outside is not your word.** The creature gets your text, and below it what came, each line marked with `>`, and is told that you did not write it. A model can still be misled by a text, so give such jobs to one that may do little: its connections ask you first unless you changed that, and it can be kept from the internet and from programs.
+- **E-mails** are looked for once a minute in the inbox of a connected mailbox, and stay unread. Only those from whoever is in `from` count, unless `anyone` is true. A sender can be faked, so this keeps adverts out but proves nothing. The text goes along, up to 20,000 characters with what is around it, and up to 10 files of 5 MB each, as copies. What cannot be passed on is named. An e-mail that is moved into the inbox counts as new. When more than 1,000 wait, the oldest are left out, and when the mail server counts its mails anew, it goes on from there.
 - **Issues** are asked for once a minute through a connection to GitHub, with a key that may read the project. Only issues of its owner, members and collaborators count, unless `anyone` is true. Pull requests don't count.
 - **Files** are looked for every 15 seconds, right in the folder that is chosen: at most 20 in one job, each up to 100 MB, as copies. A file counts when it has stopped growing. Hidden files, empty ones, links and folders further down don't.
 - **The folder** that is watched is `WATCH_DIR` in the settings of the web service: `/etc/keeper-web.env` on a bare host, `observatory.env` with Docker, where the folder must also be a volume of the `observatory` service. The user `keeper` must be able to read it. Only this folder and those right in it can be chosen. A house that the desktop app set up has no such folder yet.
-- **The most in 24 hours** also holds for issues and files, but nothing of those is lost: the next ones wait. What happens while one is switched off is left out.
+- **The most in 24 hours** also holds for e-mails, issues and files, but nothing of those is lost: the next ones wait. What happens while one is switched off is left out.
 - The newest 100 jobs of each are kept. Older ones go with their results once they are over.
 - Keys are kept only as hashes, in `KEEPER_DATA/starts.db`. The pages use plain HTTP, so on a network that you don't trust, put something with HTTPS in front.
 

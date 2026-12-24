@@ -34,6 +34,9 @@ export type JobView = {
 export type JobCost = { usd: number; counted: boolean }
 /** Something the owner has to see to. */
 export type JobWaiting = { id: string; kind: 'question' | 'cannot' | 'gone' | 'still'; job: number; run: number; name: string; creature: number; at: number; text: string; options: string[] }
+/** What finished jobs show of somebody. `changed`: what the owner wanted to be different; `cannot`: jobs it could not do. */
+export type Proof = { good: number; once: number; changed: string[]; cannot: string[] }
+export type Finished = { job: number; text: string; who: Who; at: number; files: FileRef[]; changed: string[]; answers: string[] }
 /** From when to when a run was worked on, and by whom. */
 export type Stretch = { creature: number; life: number; from: number; to: number | null }
 
@@ -211,6 +214,22 @@ export class Jobs {
   /** What tells whom a job fits, of each creature: jobs it has open, and the words of those that were good. */
   record(l: Life): { open: number; did: string[] } {
     return { open: this.openOf(l).length, did: this.all('SELECT DISTINCT j.text FROM runs r JOIN jobs j ON j.id = r.job WHERE r.who = ? AND r.life = ? AND r.state = ? ORDER BY r.id DESC LIMIT 100', l.creature, l.life, 'good').map((r) => r.text as string) }
+  }
+  /** What finished jobs show of somebody: how many were good, how many of them at once, what had to be different, and what it said it
+   *  could not do. All in the words of the owner. */
+  proof(l: Life): Proof {
+    const n = (sql: string) => (this.one(`SELECT count(*) AS n FROM runs r WHERE r.who = ? AND r.life = ? AND r.state = 'good' ${sql}`, l.creature, l.life) as { n: number }).n
+    const changed = this.all("SELECT t.data FROM turns t JOIN runs r ON r.id = t.run WHERE r.who = ? AND r.life = ? AND t.kind = 'change' ORDER BY t.id DESC LIMIT 5", l.creature, l.life).map((t) => short((JSON.parse(t.data as string) as Said).text ?? '', 200))
+    const cannot = this.all("SELECT DISTINCT j.id, j.text FROM turns t JOIN runs r ON r.id = t.run JOIN jobs j ON j.id = r.job WHERE t.by = ? AND t.life = ? AND t.kind = 'cannot' ORDER BY t.id DESC LIMIT 5", l.creature, l.life).map((j) => short(j.text as string, 200))
+    return { good: n(''), once: n("AND NOT EXISTS (SELECT 1 FROM turns t WHERE t.run = r.id AND t.kind = 'change')"), changed: changed.filter(Boolean), cannot }
+  }
+  /** Jobs whose last result was good, the newest first: what was wanted, and what the owner said on the way. Without those that
+   *  something from outside began: by the owner's words alone nobody could do them, and what came is a stranger's. */
+  finished(most: number): Finished[] {
+    return this.all<Run>("SELECT * FROM runs WHERE state = 'good' AND id IN (SELECT max(id) FROM runs GROUP BY job) AND job IN (SELECT id FROM jobs WHERE came IS NULL) ORDER BY id DESC LIMIT ?", most).map((r) => {
+      const j = this.job(r.job), turns = this.turns(r).filter((t) => t.by === PERSON), said = (kind: Turn['kind']) => turns.flatMap((t) => (t.kind === kind && t.data.text ? [t.data.text] : []))
+      return { job: j.id, text: j.text, who: this.who(doer(r), r.name), at: r.since, files: [...JSON.parse(j.files) as FileRef[], ...turns.flatMap((t) => t.data.files ?? [])], changed: said('change'), answers: said('answer') }
+    })
   }
   /** What each job cost in the work that began since then, the dearest first. Work without a price is left out. */
   costsSince(from: number): { id: number; text: string; usd: number; runs: number; repeats: boolean }[] {

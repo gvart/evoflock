@@ -1,6 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { No } from './chat.ts'
 import type { Result } from './helper.ts'
+import type { Proof } from './jobs.ts'
 import type { TrialCommand } from './trials.ts'
+import type { Again } from './web-jobs.ts'
 import type { Said } from './web-roles.ts'
 
 /** The addresses of the lab for tests, training, check-ups and breeding. The helper does and decides all of it. */
@@ -10,19 +13,23 @@ type Needs = {
   readBody(req: IncomingMessage, max?: number): Promise<unknown>
   /** in the log of the page for all, or in the one of the creature that was changed */
   log(payload: Record<string, unknown>, creature?: number): void
+  /** the finished jobs, which this side keeps; without them the lab goes by its tests alone */
+  jobs?: { proofs(): Record<number, Proof>; finished(): Again[]; asTest(ids: unknown, name: string): object }
   /** sends a .genome file */
   file(res: ServerResponse, r: Result): void
 }
 const MAX_TEST = 512 * 1024
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
 
-export function trialPages({ ask, json, readBody, log, file }: Needs) {
+export function trialPages({ ask, json, readBody, log, file, jobs }: Needs) {
+  /** What jobs show; the lab goes on without it. */
+  const proofs = (): Record<number, Proof> => { try { return jobs?.proofs() ?? {} } catch (err) { console.error('what finished jobs show could not be read:', (err as Error).message); return {} } }
   /** What is asked for at this address; null when there is nothing. */
   function commandOf(method: string, path: string, q: URLSearchParams, b: Record<string, unknown>): TrialCommand | null {
     const { do: _, id: __, ...said } = b, make = (c: object) => c as TrialCommand
-    if (path === '/api/trials') return method === 'GET' ? { do: 'trial-list' } : method === 'POST' ? make({ do: 'trial-start', ...said }) : null
+    if (path === '/api/trials') return method === 'GET' ? { do: 'trial-list' } : method === 'POST' ? make({ do: 'trial-start', ...said, ...(b.kind === 'train' || b.kind === 'plan' ? { jobs: proofs() } : {}) }) : null
     if (path === '/api/trials/progress') return method === 'GET' ? { do: 'trial-progress' } : null
-    if (path === '/api/trials/tests') return method === 'POST' ? { do: 'trial-test-add', test: b } : null
+    if (path === '/api/trials/tests') return method === 'POST' ? { do: 'trial-test-add', test: jobs && Array.isArray(b.jobs) ? jobs.asTest(b.jobs, typeof b.name === 'string' && b.name.trim() ? b.name : 'Your finished jobs') : b } : null
     const t = /^\/api\/trials\/tests\/([a-z0-9-]{1,40})$/.exec(path)?.[1]
     if (t) return method === 'GET' ? { do: 'trial-test-get', id: t } : method === 'DELETE' ? { do: 'trial-test-remove', id: t } : null
     const [, id, n, act] = /^\/api\/trials\/([a-f0-9]{12})(?:\/(\d{1,4}))?(?:\/(more|try|stop|keep|throw|retest|fresh|file))?$/.exec(path) ?? []
@@ -43,10 +50,15 @@ export function trialPages({ ask, json, readBody, log, file }: Needs) {
   /** Whether it was one of these addresses. */
   async function route(req: IncomingMessage, res: ServerResponse, path: string, q: URLSearchParams): Promise<boolean> {
     const method = req.method ?? 'GET'
+    // not from the helper: what could be made into a test
+    if (path === '/api/trials/jobs' && method === 'GET') { json(res, 200, { ok: true, jobs: jobs?.finished() ?? [] }); return true }
     if (!/^\/api\/trials(\/|$)/.test(path) || !commandOf(method, path, q, {})) return false
     let b: Record<string, unknown> = {}
     if (method === 'POST' || method === 'PUT') try { b = obj(await readBody(req, MAX_TEST)) } catch (err) { json(res, 400, { ok: false, error: (err as Error).message }); return true }
-    const c = commandOf(method, path, q, b)!, { r, said } = await run(c, method === 'GET')
+    let c: TrialCommand
+    try { c = commandOf(method, path, q, b)! } catch (err) { if (!(err instanceof No)) throw err; json(res, err.status, { ok: false, error: err.message }); return true }
+    const { r, said } = await run(c, method === 'GET')
+    if (c.do === 'trial-progress' && r.trial?.progress) { const by = proofs(); for (const p of r.trial.progress) if (by[p.creature]) p.jobs = by[p.creature] }
     if (r.ok && c.do === 'trial-file') file(res, r)
     else json(res, said.status, said.body)
     return true
