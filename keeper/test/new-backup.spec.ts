@@ -28,8 +28,8 @@ const button = (page: Page, name: string | RegExp) => page.locator('#page').getB
 const heading = (page: Page, name: string | RegExp) => expect(page.getByRole('heading', { level: 1, name })).toBeVisible({ timeout: 15_000 })
 /** Everything that has to be right about how a step looks, at this width. */
 async function looks(page: Page, what: string): Promise<void> {
-  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${what}-${page.viewportSize()!.width}.png` })
   await page.waitForTimeout(500)
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${what}-${page.viewportSize()!.width}.png` })
   expect(await sideways(page), what).toBe(false)
   expect(await weak(page), what).toEqual([])
   if (page.viewportSize()!.width < 960) expect(await small(page), what).toEqual([])
