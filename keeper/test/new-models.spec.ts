@@ -246,10 +246,9 @@ test('where no plan can be signed in to, Claude asks only for a key', async ({ p
     })
     const box = page.locator('#try')
     // ChatGPT's plan is another matter: it is signed in to for the whole house
-    await box.getByRole('button', { name: 'Claude A key, or plan credits', exact: true }).click()
-    await expect(box.getByRole('link', { name: 'How that works' })).toHaveAttribute('href', /17154008/)
+    await box.getByRole('button', { name: 'Claude With a key', exact: true }).click()
     await expect(box).toContainText('Make a key at Anthropic')
-    await expect(box).not.toContainText(/my claude plan|sign in/i)
+    await expect(box).not.toContainText(/plan/i)
     await box.getByLabel(/Paste the key/).fill('sk-ant-oat01-' + 'a'.repeat(60))
     await box.getByRole('button', { name: 'Check the key' }).click()
     await expect(box.getByRole('alert')).toHaveText('This is the token of a Claude plan, not a key.')

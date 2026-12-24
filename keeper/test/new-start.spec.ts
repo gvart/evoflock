@@ -86,7 +86,7 @@ test('from the film to the first one: everything that was answered is kept or se
   // a plan is not offered here
   await press(page, /^Claude/)
   await title(page, 'What is your key?')
-  await expect(page.locator('#page')).not.toContainText(/my claude plan|sign in/i)
+  await expect(page.locator('#page')).not.toContainText('plan')
   await press(page, 'Back')
   await press(page, /^I have none of these/)
   await title(page, 'A small one, for nothing')

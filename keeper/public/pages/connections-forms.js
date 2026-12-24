@@ -19,11 +19,9 @@ import { icon, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { sign } from './connections-brands.js'
 
-/** Who makes a model. `keys`: where a key is made; `starts`: how it begins; `limits`: where a limit is set at the maker;
- *  `credits`: what a plan of theirs pays for a key. Anthropic doesn't let other apps offer the sign-in of a Claude plan. */
+/** Who makes a model. `keys`: where a key is made; `starts`: how it begins; `limits`: where a limit is set at the maker. */
 export const MAKERS = [
-  { id: 'claude', name: 'Claude', sub: 'Your plan or a key', maker: 'Anthropic', provider: 'anthropic', plan: true, keys: 'https://platform.claude.com/settings/keys', starts: 'sk-ant-api', limits: 'https://platform.claude.com/spending/spend-limits',
-    credits: { line: 'A Max, Ultra or Team plan has credits for a key every month. Link them in Claude’s billing settings first, then make the key in the organization you linked. A Pro plan has none.', page: 'https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans' } },
+  { id: 'claude', name: 'Claude', sub: 'Your plan or a key', maker: 'Anthropic', provider: 'anthropic', plan: true, keys: 'https://platform.claude.com/settings/keys', starts: 'sk-ant-api', limits: 'https://platform.claude.com/spending/spend-limits' },
   { id: 'chatgpt', name: 'ChatGPT', sub: 'With your plan', maker: 'OpenAI', provider: 'chatgpt', signs: true },
   { id: 'openai', name: 'OpenAI', sub: 'With a key', maker: 'OpenAI', provider: 'openai', keys: 'https://platform.openai.com/api-keys', starts: 'sk-', limits: 'https://platform.openai.com/settings/organization/limits' },
   { id: 'gemini', name: 'Gemini', sub: 'With a key', maker: 'Google', provider: 'gemini', keys: 'https://aistudio.google.com/apikey', starts: 'AIza', limits: 'https://aistudio.google.com/spend', note: 'If your key is on Google’s free plan, less is charged than we count.' },
@@ -152,7 +150,7 @@ export function connectAI({ redraw, who = () => null, done = () => {}, ending = 
     if (id === 'free') void lookFree()
     if (id === 'chatgpt') void lookChat()
   }
-  const makerView = () => html`<div class="aim" role="group" aria-label="Maker">${MAKERS.map((m) => html`<button type="button" key=${m.id} onclick=${() => choose(m.id)}>${sign(m.id)}<span><b>${m.name}</b><span class="sm">${m.plan && !withPlan ? 'A key, or plan credits' : m.sub}</span></span></button>`)}</div>
+  const makerView = () => html`<div class="aim" role="group" aria-label="Maker">${MAKERS.map((m) => html`<button type="button" key=${m.id} onclick=${() => choose(m.id)}>${sign(m.id)}<span><b>${m.name}</b><span class="sm">${m.plan && !withPlan ? 'With a key' : m.sub}</span></span></button>`)}</div>
 ${withFree ? html`<button type="button" class="aifr" onclick=${() => choose('free')}>${sign('spark', 40)}<span><b>I have none of these</b><span class="sm">We put a small, free one on the computer the observatory runs on. No account, no key.</span></span></button>` : ''}`
 
   // ---- a key or an address
@@ -185,7 +183,7 @@ ${withFree ? html`<button type="button" class="aifr" onclick=${() => choose('fre
     if (isPlan()) return html`${ways}${planView()}`
     if (m.local) return form(sendKey, html`${field({ id: 'ai-address', label: 'Its address', value: s.address, oninput: (v) => set({ address: v, wrong: null }), holder: m.keyed ? 'https://models.example.com/v1' : 'http://192.168.1.20:11434', mode: 'url', hint: m.keyed ? 'The address that its maker gives for programs.' : 'If Ollama runs on another computer, it must listen to others: set OLLAMA_HOST=0.0.0.0 there. Then everybody in your network can use it, so do this only at home.' })}
 ${m.keyed ? field({ id: 'ai-key', label: 'Its key, if it has one', type: 'password', value: s.key, oninput: (v) => set({ key: v, wrong: null }), hint: 'You will only see its last four characters again.' }) : ''}${Wrong()}${s.wrong?.status === 502 ? html`<button type="button" class="tx" onclick=${() => goto('model', { models: [], note: 'Type the name of the model.' })}>Go on and type the model’s name</button>` : ''}${Busy()}${Row('Look for it')}`)
-    return html`${ways}${form(sendKey, html`<ol class="ais"><li><span aria-hidden="true">1</span><div><p>Make a key at ${m.maker}. ${out(m.keys, 'Open their page')}</p>${m.credits ? html`<p class="sm">${m.credits.line} ${out(m.credits.page, 'How that works')}</p>` : ''}</div></li>
+    return html`${ways}${form(sendKey, html`<ol class="ais"><li><span aria-hidden="true">1</span><div><p>Make a key at ${m.maker}. ${out(m.keys, 'Open their page')}</p></div></li>
 <li><span aria-hidden="true">2</span><div>${field({ id: 'ai-key', label: `Paste the key${m.starts ? `, it starts with ${m.starts}` : ''}`, type: 'password', value: s.key, oninput: (v) => set({ key: v, wrong: null }), hint: 'You will only see its last four characters again. Creatures in a container never get it; one that lives outside a container could read it.' })}${Wrong()}</div></li></ol>${Busy()}${Row('Check the key')}`)}`
   }
 
