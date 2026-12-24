@@ -3,7 +3,7 @@ const say = (t) => { $('said').textContent = t }
 /** Changes one thing; refused, the page goes back to what counts. */
 const set = (patch) => { say(''); return call('set', patch).catch(async (err) => { draw(await call('state')); say(err.message) }) }
 
-const said = (u) => ({ looking: 'Looking for a newer one.', none: 'No version is published for this system yet.', newest: 'It is the newest one.', newer: `Version ${u.version} is there.`, failed: 'GitHub could not be asked. Try it later.' })[u.state] ?? ''
+const said = (u) => ({ looking: 'Looking for a newer one.', none: 'No version is published for this system yet.', newest: 'It is the newest one.', newer: `Version ${u.version} is there.`, fetching: `Getting version ${u.version}${u.percent ? `, ${u.percent} %` : ''}.`, ready: `Version ${u.version} is ready. Restart the app to use it.`, failed: 'GitHub could not be asked. Try it later.' })[u.state] ?? ''
 function draw(next) {
   s = next
   const p = s.prefs
@@ -23,7 +23,9 @@ function draw(next) {
   if (!typed) $('address').value = s.origin ?? ''
   $('version').textContent = `Version ${s.version}. ${said(s.update)}`
   $('look').disabled = s.update.state === 'looking'
-  $('get').hidden = !s.update.url || s.update.state !== 'newer'
+  $('look').hidden = ['fetching', 'ready'].includes(s.update.state)
+  $('get').hidden = !['newer', 'ready'].includes(s.update.state)
+  $('get').textContent = s.update.state === 'ready' ? 'Restart now' : s.update.installs ? 'Update' : 'Download it'
 }
 follow(draw)
 

@@ -78,12 +78,12 @@ export function desktopKey(cx) {
   return html`<div class="asr apw"><span><b>Write to someone</b><span class=${`sm${key && !d.keyWorks && !on ? ' bad' : ''}`} role="status">${line}</span></span><button type="button" class="btn" aria-pressed=${String(!!on)} aria-label=${`Key for writing to someone: ${on ? 'press the keys' : key ? keyWords(key, d.platform) : 'none'}`} onclick=${() => void pressing(cx)} onkeydown=${(e) => pressed(cx, e)} onkeyup=${(e) => { if (e.code === 'Space') e.preventDefault() }} onblur=${() => void letGo(cx)}>${on ? 'Press the keys' : key ? keyWords(key, d.platform) : 'Choose one'}</button>${key && !on ? html`<button type="button" class="tx" onclick=${() => void change(cx, { key: '' })}>No key</button>` : ''}</div>`
 }
 
-const found = (u) => ({ looking: 'Looking for a newer one.', none: 'No version is published for this system yet.', newest: 'It is the newest one.', newer: `Version ${u.version} is there.`, failed: 'GitHub could not be asked. Try it later.' })[u.state] ?? ''
+const found = (u) => ({ looking: 'Looking for a newer one.', none: 'No version is published for this system yet.', newest: 'It is the newest one.', newer: `Version ${u.version} is there.`, fetching: `Getting version ${u.version}${u.percent ? `, ${u.percent} %` : ''}.`, ready: `Version ${u.version} is ready. Restart the app to use it.`, failed: 'GitHub could not be asked. Try it later.' })[u.state] ?? ''
 export function desktopVersions(cx) {
   const d = cx.state.desk
   if (!d) return ''
-  const u = d.update, get = u.state === 'newer' && /^https:\/\//.test(u.url ?? '')
+  const u = d.update, link = u.state === 'newer' && !u.installs && /^https:\/\//.test(u.url ?? '')
   return html`<section><h2 class="h2">New versions</h2>
-${onOff(cx, 'lookForUpdates', 'Look for them by itself', 'Once a day, at GitHub. You download and install them.')}
-<div class="asr"><span><b>Version ${d.version}</b><span class="sm" role="status">${found(u)}${u.at && !['looking', 'never'].includes(u.state) ? ` Looked ${ago(u.at)}.` : ''}</span></span>${get ? html`<a class="btn" href=${u.url} target="_blank" rel="noreferrer">Download it</a>` : ''}<button type="button" class="tx" ?disabled=${u.state === 'looking'} onclick=${() => void did(() => bridge().lookForUpdate())}>Look now</button></div></section>`
+${onOff(cx, 'lookForUpdates', 'Keep it up to date', 'Looks at GitHub once a day and gets a newer version by itself.')}
+<div class="asr"><span><b>Version ${d.version}</b><span class="sm" role="status">${found(u)}${u.at && !['looking', 'never', 'fetching', 'ready'].includes(u.state) ? ` Looked ${ago(u.at)}.` : ''}</span></span>${link ? html`<a class="btn" href=${u.url} target="_blank" rel="noreferrer">Download it</a>` : ''}${u.state === 'ready' || (u.state === 'newer' && u.installs) ? html`<button type="button" class="btn" onclick=${() => void did(() => bridge().getUpdate())}>${u.state === 'ready' ? 'Restart now' : 'Update'}</button>` : ''}${['fetching', 'ready'].includes(u.state) ? '' : html`<button type="button" class="tx" ?disabled=${u.state === 'looking'} onclick=${() => void did(() => bridge().lookForUpdate())}>Look now</button>`}</div></section>`
 }

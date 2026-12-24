@@ -8,7 +8,7 @@ import { canStartWithComputer, startedByComputer, startWithComputer } from './au
 import { House } from './house.ts'
 import { Observatory } from './observatory.ts'
 import { checkPrefs, prefsOf, Settings, type Prefs } from './settings.ts'
-import { compare, lookForUpdate, NOT_LOOKED, type Update } from './updates.ts'
+import { canInstall, compare, Installer, lookForUpdate, NOT_LOOKED, type Update } from './updates.ts'
 import { allPaused, creaturesOf, heading, heads, waiting, type Notice } from './words.ts'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
@@ -21,6 +21,8 @@ let settings: Settings, house: House, net: Session
 let main: BrowserWindow | null = null, panel: BrowserWindow | null = null, edge: BrowserWindow | null = null, prefs: BrowserWindow | null = null
 let tray: Tray | null = null
 let quitting = false
+/** nobody is paused at this end of the app: it was done already, or the app comes back at once */
+let noPause = false
 let keyWorks = true
 /** a new key is being pressed: the old one must not open the chat */
 let choosingKey = false
@@ -256,22 +258,55 @@ function news(n: Notice): void {
 // ---------------------------------------------------------------- newer versions
 const DAY = 86_400_000
 let looking: Promise<Update> | null = null
+let installer: Installer | null = null
+const isNow = (u: Partial<Update>): void => { update = { ...update, ...u }; changed() }
+/** Looks for a newer one; where that was chosen, it is fetched too, which goes on after this has answered. */
 function lookNow(): Promise<Update> {
+  if (update.state === 'fetching' || update.state === 'ready') return Promise.resolve(update)
   return (looking ??= (async () => {
-    update = { ...update, state: 'looking' }
-    changed()
-    update = await lookForUpdate({ fetch: (url, init) => internet.fetch(url, init), version: app.getVersion(), platform: process.platform, now: Date.now() })
-    changed()
+    isNow({ state: 'looking' })
+    const installs = canInstall({ packaged: app.isPackaged, platform: process.platform, resources: process.resourcesPath, env: process.env })
+    isNow(await lookForUpdate({ fetch: (url, init) => internet.fetch(url, init), version: app.getVersion(), platform: process.platform, now: Date.now(), installs }))
+    if (settings.now.lookForUpdates) void fetchUpdate()
     return update
   })().finally(() => { looking = null }))
+}
+/** When it can't be fetched or put in, the person still gets the link to it. */
+function notInstalled(err: Error): void {
+  console.error('update:', err.message)
+  quitting = noPause = false
+  if (update.state === 'fetching' || update.state === 'ready') isNow({ state: 'newer', installs: false, percent: null })
+}
+async function fetchUpdate(): Promise<void> {
+  if (update.state !== 'newer' || !update.installs) return
+  isNow({ state: 'fetching', percent: 0 })
+  const fetching = () => update.state === 'fetching' // false once something went wrong
+  try {
+    if (!installer) {
+      const { default: updater } = await import('electron-updater')
+      installer = new Installer(updater.autoUpdater, { percent: (percent) => { if (fetching()) isNow({ percent }) }, failed: notInstalled }, process.platform, process.env)
+    }
+    const version = await installer.fetch()
+    if (fetching()) isNow({ state: 'ready', version, percent: null })
+  } catch (err) { notInstalled(err as Error) }
+}
+/** The next step to the newer version: get it, or start again with it. */
+function getUpdate(): void {
+  if (update.state === 'ready') {
+    // the windows must close for it, and nobody is paused for the few seconds
+    quitting = noPause = true
+    installer!.restart()
+  } else if (update.state === 'newer') { if (update.installs) void fetchUpdate(); else if (update.url) toBrowser(update.url) }
 }
 /** Once a day (once an hour while GitHub can't be reached), only when that was chosen; a version is told about once. */
 async function lookByItself(): Promise<void> {
   if (!settings.now.lookForUpdates || (update.at !== null && update.state !== 'failed' && Date.now() - update.at < DAY)) return
-  const u = await lookNow(), { toldVersion } = settings.now
-  if (u.state !== 'newer' || (toldVersion !== null && compare(u.version!, toldVersion) <= 0)) return
-  settings.set({ toldVersion: u.version })
-  tell(`Wren ${u.version} is there`, 'Press to see it and to download it.', () => toBrowser(u.url!))
+  await lookNow()
+  const { version, state } = update as Update, { toldVersion } = settings.now
+  if ((state !== 'newer' && state !== 'fetching') || (toldVersion !== null && compare(version!, toldVersion) <= 0)) return
+  settings.set({ toldVersion: version })
+  if (state === 'fetching') tell(`Wren ${version} is there`, 'The app gets it by itself. Press to see it.', showPrefs)
+  else tell(`Wren ${version} is there`, 'Press to see it and to download it.', getUpdate)
 }
 
 // ---------------------------------------------------------------- what the app's own pages may ask for
@@ -323,7 +358,7 @@ const CALLS: Record<string, (arg: unknown) => unknown> = {
   set: choose,
   choosing,
   lookForUpdate: async () => { await lookNow() },
-  getUpdate: () => { if (update.url) toBrowser(update.url) },
+  getUpdate: () => getUpdate(),
   tall: (arg) => { if (panel && typeof arg === 'number' && arg > 80 && arg < 2000) { const [w, h] = panel.getSize() as [number, number]; const tall = Math.min(Math.ceil(arg), 640); if (h !== tall) panel.setSize(w, tall) } },
 }
 /** The observatory's page comes over the network. It may see and change these choices, and that is all. */
@@ -332,6 +367,7 @@ const PAGE_CALLS: Record<string, (arg: unknown) => unknown> = {
   set: (arg) => { choose(arg); return choices() },
   choosingKey: (arg) => choosing(arg),
   lookForUpdate: () => lookNow(),
+  getUpdate: () => getUpdate(),
 }
 const fromOwnPage = (e: IpcMainInvokeEvent): boolean => { const f = e.senderFrame; return !!f && !f.parent && f.url.startsWith(UI) }
 /** Only the page itself, in the main window: no frame in it, and nothing else the observatory serves, such as a creature's file. */
@@ -406,12 +442,11 @@ else {
   app.on('second-instance', () => { if (house) showMain() })
   app.on('activate', () => { if (house) showMain() })
   app.on('window-all-closed', () => { /* the app lives on in the bar */ })
-  let sleeping = false
   app.on('before-quit', (e) => {
     quitting = true
-    if (sleeping || !house || settings.now.onClose !== 'sleep' || house.look.status !== 'ok') return
+    if (noPause || !house || settings.now.onClose !== 'sleep' || house.look.status !== 'ok') return
     // "all sleep" also counts for quitting; not for longer than a few seconds
-    sleeping = true
+    noPause = true
     e.preventDefault()
     void Promise.race([house.pauseAll(true).catch((err: Error) => console.error('pause:', err.message)), new Promise((r) => setTimeout(r, 5000))]).then(() => app.quit())
   })
