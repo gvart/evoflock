@@ -8,7 +8,7 @@ run() { OPTIONS="--from . $*" expect .github/install/get.exp "$password"; }
 enter() { # the cookie of somebody who knows the password
   curl -fsS --retry 10 --retry-connrefused --retry-delay 2 -o /dev/null -D - -H 'content-type: application/json' -d "{\"password\":\"$1\"}" "$at/login" | tr -d '\r' | sed -n 's/^[Ss]et-[Cc]ookie: \([^;]*\).*/\1/p'
 }
-ask() { curl -fsS -H "cookie: $cookie" -H "origin: $at" -H 'content-type: application/json' "$@"; }
+ask() { curl -sS --fail-with-body -H "cookie: $cookie" -H "origin: $at" -H 'content-type: application/json' "$@"; }
 
 # what is tried below comes from the clone, so the way to the newest release is tried by itself
 # shellcheck disable=SC2016
@@ -41,8 +41,12 @@ cookie=$(enter "$password"); [[ -n $cookie ]] || fails "the password was lost"
 echo "== it was brought up to date"
 
 # somebody is born, so that there is more to take away than an empty house
-born=$(ask -d '{"runtime":"container","lifespanDays":null,"mode":"with","firstMessage":"Hello."}' "$at/api/creatures") && echo "$born"
-[[ $way == docker ]] || sudo podman ps -a --format '{{.Names}}' | grep creature-
+ask -d '{"step":"done","data":{}}' "$at/api/setup"; echo
+model=$(ask -d '{"name":"Nobody","provider":"local","baseUrl":"http://localhost:9999","modelId":"none","contextWindow":65536}' "$at/api/models" | sed 's/.*"id":"\([^"]*\)".*/\1/')
+ask -d '{"runtime":"container","lifespanDays":null,"mode":"with","firstMessage":"Hello.","model":"'"$model"'","limit":{"kind":"time","minutesPerDay":60}}' "$at/api/creatures"; echo
+if [[ $way == system ]]; then
+  for i in $(seq 30); do ! sudo podman ps -a --format '{{.Names}}' | grep creature- || break; (( i < 30 )) || fails "nobody was born"; sleep 2; done
+fi
 
 # removed: not without a yes, and then nothing is left of it
 if ANSWER=no run $options --remove; then fails "it was removed without a yes"; fi

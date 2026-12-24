@@ -153,9 +153,9 @@ jobs:
           npm run pack -- ${{ runner.os == 'Windows' && '--win' || '--linux AppImage' }} --x64 -c.extraMetadata.version=99.0.0 -c.directories.output=dist-new
           APP=$(find dist -maxdepth 1 \( -name 'Evoflock-*win*.exe' -o -name 'Evoflock-*x86_64.AppImage' \) | sort | tail -1)
           APP="$APP" NEW=dist-new ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npm run test:update
-          # the last one that was called Wren
-          OLD=${{ runner.os == 'Windows' && 'Wren-0.2.0-win-x64.exe' || 'Wren-0.2.0-linux-x86_64.AppImage' }}
-          curl -fsSL --retry 3 -o "$OLD" "https://github.com/${{ github.repository }}/releases/download/v0.2.0/$OLD"
+          # the last one that asks for the repository by its old name
+          OLD=${{ runner.os == 'Windows' && 'Evoflock-0.3.0-win-x64.exe' || 'Evoflock-0.3.0-linux-x86_64.AppImage' }}
+          curl -fsSL --retry 3 -o "$OLD" "https://github.com/${{ github.repository }}/releases/download/v0.3.0/$OLD"
           chmod +x "$OLD"
           APP="$OLD" NEW=dist-new ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npm run test:update
       - uses: actions/upload-artifact@v7

@@ -94,7 +94,7 @@ function switches(): Binder {
 }
 
 /** `size`: how many live there, up to twelve; 0 is a house that was only just installed. `models`: what its models need more. */
-export async function demo(o: { telegram?: { api?: string; every?: number }; outside?: { watch?: string; every?: number; askEvery?: number }; port?: number; size?: number; publicDir?: string; models?: (dir: string) => Partial<NonNullable<StewardOptions['models']>> } = {}): Promise<Demo> {
+export async function demo(o: { telegram?: { api?: string; every?: number }; evoflock?: { base?: string; every?: number }; outside?: { watch?: string; every?: number; askEvery?: number }; port?: number; size?: number; publicDir?: string; models?: (dir: string) => Partial<NonNullable<StewardOptions['models']>> } = {}): Promise<Demo> {
   const c = containerWorld(), { e } = lifeWorld(), { keeperData } = c.roots, clock = Date.now
   writeSetup(keeperData, { setupDone: o.size !== 0, passwordChanged: o.size !== 0, choices: {} })
   mkdirSync(join(c.root, 'models'), { recursive: true }); saveDesk(join(c.root, 'models'), { timeZone: 'UTC', ask: 'demo' })
@@ -118,7 +118,7 @@ export async function demo(o: { telegram?: { api?: string; every?: number }; out
     const home = join(id === 1 ? e.creatureHome : pathsOf(c.roots, id).home, 'home')
     mkdirSync(home, { recursive: true }); writeFileSync(join(home, 'notes.md'), `# ${s.goal}\n\n${s.note}\n`)
   }
-  const page = (port: number) => startWeb({ port, host: '127.0.0.1', passwordHash: hashPassword(DEMO_PASSWORD), clock, ...(o.telegram ? { telegram: o.telegram } : {}), ...(o.outside ? { outside: o.outside } : {}), ...(o.publicDir ? { publicDir: o.publicDir } : {}),
+  const page = (port: number) => startWeb({ port, host: '127.0.0.1', passwordHash: hashPassword(DEMO_PASSWORD), clock, ...(o.telegram ? { telegram: o.telegram } : {}), ...(o.evoflock ? { evoflock: o.evoflock } : {}), ...(o.outside ? { outside: o.outside } : {}), ...(o.publicDir ? { publicDir: o.publicDir } : {}),
     ...localWeb({ keeperData, creatureData: e.dataDir, socketPath: '/nonexistent', creatureUid: e.owner.uid, roots: c.roots, send: (cmd, creature) => steward.handle(creature === undefined ? cmd : { ...cmd, creature }) }) })
   let web = await page(o.port ?? 0)
   if (lives.length > 1) {

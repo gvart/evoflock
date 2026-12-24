@@ -1,0 +1,210 @@
+import { createHash } from 'node:crypto'
+import { mkdirSync, rmSync } from 'node:fs'
+import { hostname } from 'node:os'
+import { join } from 'node:path'
+import { COLOURS } from './colours.ts'
+import { bodyFrom, type Body } from './evolve.ts'
+import { MAX_GENOME } from './genes.ts'
+import { readSealed, writeSealed, type Place } from './seal.ts'
+
+/** evoflock.com, where people share agents: signing in with an account there, bringing an agent from there, and sharing one.
+ *
+ *  This house can be at any address, so the site can't send anybody back to it. It gets a code, the person says yes to that code
+ *  on the site in a browser of their own, and the house, which asks meanwhile, gets a key. With it the house can see who that is and what
+ *  they shared, and leave a file there for them to read and publish. No password comes through here. Nothing here needs an account but sharing. */
+
+export const SITE = 'https://evoflock.com'
+export type Shared = { name: string; slug: string; latest: number; page: string }
+export type AccountView = { state: 'out' | 'waiting' | 'in'; username: string | null; page: string | null; since: number | null
+  /** what the person says yes to, and where */ code: string | null; link: string | null; until: number | null
+  /** why the last sign-in came to nothing, or ended */ trouble: string | null }
+/** An agent on the site, as it says itself. */
+export type Offer = { maker: string; agent: string; name: string; tagline: string; licence: string; stars: { stars: number; from: number } | null; tags: string[]; page: string; latest: number; version: number; made: number; notes: string
+  /** how it is drawn there; null: the site doesn't say */ look: Body | null; colour: string | null }
+/** Which agent, and which version of it; null: the newest. */
+export type Ref = { maker: string; agent: string; version: number | null }
+/** Where a file came from. */
+export type Origin = { maker: string; agent: string; version: number }
+/** A reason that can be shown. */
+export class NotDone extends Error { readonly status: number; constructor(message: string, status = 400) { super(message); this.status = status } }
+
+type Kept = { token: string; username: string; since: number }
+type Waiting = { secret: string; code: string; link: string; until: number; every: number; stop: AbortController }
+export type EvoflockOptions = { /** KEEPER_DATA */ dir: string; clock: () => number; log(payload: Record<string, unknown>): void
+  /** for tests: another site, and how often it is asked, in ms */ base?: string; every?: number }
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const MAX_ANSWER = 512 * 1024, TIMEOUT = 30_000
+const NAME = /^[a-z0-9](?:-?[a-z0-9]){0,40}$/
+const line = (v: unknown, max: number): string => (typeof v === 'string' ? v.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim().slice(0, max) : '')
+const count = (v: unknown): number => (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 1e6 ? v : 0)
+
+/** An agent from what somebody has of it: its page's address, the app's own link, or @maker/agent. */
+export function refFrom(typed: unknown, base = SITE): Ref {
+  const no = new NotDone(`That is not the link of an agent. It looks like ${new URL(base).host}/@maker/agent.`)
+  const s = typeof typed === 'string' && typed.length <= 500 ? typed.trim() : ''
+  const host = new URL(base).host.replaceAll('.', '\\.')
+  const path = /^evoflock:\/\/agents\/(.*)$/i.exec(s)?.[1] ?? new RegExp(`^(?:https?://)?(?:www\\.)?${host}/(.*)$`, 'i').exec(s)?.[1] ?? s
+  const m = /^@([a-z0-9-]+)\/([a-z0-9-]+)(?:\/v\/(\d{1,6}))?(?:\/file)?\/?(?:[?#].*)?$/i.exec(path)
+  const maker = m?.[1]!.toLowerCase(), agent = m?.[2]!.toLowerCase(), version = m?.[3] === undefined ? null : Number(m[3])
+  if (!maker || !agent || !NAME.test(maker) || !NAME.test(agent) || version === 0) throw no
+  return { maker, agent, version }
+}
+/** Checked field by field, as it comes from outside. */
+export function parseOrigin(v: unknown): Origin {
+  if (!isObj(v) || Object.keys(v).some((k) => !['maker', 'agent', 'version'].includes(k)) || typeof v.maker !== 'string' || typeof v.agent !== 'string' || !NAME.test(v.maker) || !NAME.test(v.agent) || !count(v.version)) throw new Error('from must name an agent on the site')
+  return { maker: v.maker, agent: v.agent, version: v.version as number }
+}
+
+/** What this house is called on the site. In a container the name of the computer is only a number, and says nothing. */
+const calledHere = (): string => { const h = line(hostname().replace(/\.(local|lan|home|fritz\.box)$/i, ''), 40); return !h || /^[0-9a-f]{12}$|^localhost$/i.test(h) ? 'Evoflock' : `Evoflock on ${h}` }
+
+export class Evoflock {
+  private readonly o: EvoflockOptions
+  private readonly base: string
+  private readonly place: Place
+  private kept: Kept | null = null
+  private waiting: Waiting | null = null
+  private trouble: string | null = null
+
+  constructor(o: EvoflockOptions) {
+    this.o = o
+    this.base = o.base ?? SITE
+    this.place = { file: join(o.dir, 'evoflock', 'account.json'), key: join(o.dir, 'keys', 'evoflock.key'), what: 'Evoflock account' }
+    try { this.kept = (readSealed(this.place) as Kept | undefined) ?? null } catch (err) { this.trouble = 'The sign-in could not be read. Sign in again.'; console.error('evoflock:', (err as Error).message) }
+  }
+
+  private get host(): string { return new URL(this.base).host }
+  private async read(r: Response, max: number): Promise<Buffer> {
+    const chunks: Uint8Array[] = []
+    let n = 0
+    for await (const c of r.body ?? []) { n += (c as Uint8Array).length; if (n > max) throw new NotDone(`${this.host} sent too much.`, 502); chunks.push(c as Uint8Array) }
+    return Buffer.concat(chunks)
+  }
+  private async ask(path: string, init: RequestInit = {}, max = MAX_ANSWER): Promise<{ status: number; body: Buffer }> {
+    try {
+      const signal = AbortSignal.any([AbortSignal.timeout(TIMEOUT), ...(init.signal ? [init.signal] : [])])
+      const r = await fetch(`${this.base}${path}`, { ...init, redirect: 'error', signal })
+      return { status: r.status, body: await this.read(r, max) }
+    } catch (err) {
+      if (err instanceof NotDone) throw err
+      throw new NotDone(`${this.host} can’t be reached from the computer this runs on.`, 502)
+    }
+  }
+  /** Asks for JSON. A refusal comes with the site's own words, which are for people. */
+  private async json(path: string, init?: RequestInit): Promise<Record<string, unknown>> {
+    const r = await this.ask(path, init)
+    let v: unknown = null
+    try { v = JSON.parse(r.body.toString('utf8')) } catch { /* said below */ }
+    if (r.status !== 200) throw new NotDone((isObj(v) && line(v.error, 300)) || (r.status === 404 ? `There is no such agent on ${this.host}.` : `${this.host} could not do it now. Try again later.`), r.status === 404 ? 404 : r.status < 500 ? 409 : 502)
+    if (!isObj(v)) throw new NotDone(`${this.host} sent an answer that cannot be read.`, 502)
+    return v
+  }
+  private readonly post = (path: string, body: unknown, signal?: AbortSignal) => this.json(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), ...(signal ? { signal } : {}) })
+  /** The same with the key of who is signed in. When the site knows it no more, so does this house. */
+  private async own(path: string, init: RequestInit = {}): Promise<Record<string, unknown>> {
+    const k = this.kept
+    if (!k) throw new NotDone('Sign in first.', 409)
+    const r = await this.ask(path, { ...init, headers: { ...init.headers, authorization: `Bearer ${k.token}` } })
+    if (r.status === 401) {
+      if (this.kept === k) { this.drop(); this.trouble = `This app was disconnected on ${this.host}. Sign in again.` }
+      throw new NotDone(`This app was disconnected on ${this.host}. Sign in again.`, 409)
+    }
+    let v: unknown = null
+    try { v = JSON.parse(r.body.toString('utf8')) } catch { /* said below */ }
+    if (r.status !== 200 || !isObj(v)) throw new NotDone((isObj(v) && line(v.error, 300)) || `${this.host} could not do it now. Try again later.`, r.status >= 400 && r.status < 500 ? 409 : 502)
+    return v
+  }
+
+  // ---- the account
+  view(): AccountView {
+    const w = this.waiting, k = this.kept
+    return { state: w ? 'waiting' : k ? 'in' : 'out', username: k?.username ?? null, page: k ? `${this.base}/@${k.username}` : null, since: k?.since ?? null, code: w?.code ?? null, link: w?.link ?? null, until: w?.until ?? null, trouble: this.trouble }
+  }
+  /** Begins a sign-in. `fresh`: with making an account. */
+  async begin(fresh: boolean): Promise<void> {
+    this.cancel()
+    const v = await this.post('/api/apps/start', { name: calledHere() })
+    const code = line(v.code, 20), secret = line(v.secret, 100), seconds = count(v.seconds)
+    if (!/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code) || !secret || !seconds) throw new NotDone(`${this.host} sent an answer that cannot be read.`, 502)
+    this.cancel() // another one may have begun meanwhile
+    this.trouble = null
+    // the address is made here: whatever an answer says, nobody is sent to another site
+    this.waiting = { code, secret, link: `${this.base}/link?code=${code}${fresh ? '&new=1' : ''}`, until: this.o.clock() + Math.min(seconds, 3600) * 1000, every: this.o.every ?? Math.min(60, Math.max(5, count(v.every))) * 1000, stop: new AbortController() }
+    void this.wait(this.waiting)
+  }
+  private async wait(w: Waiting): Promise<void> {
+    const over = (trouble: string | null) => { if (this.waiting === w) { this.waiting = null; this.trouble = trouble } }
+    while (this.waiting === w) {
+      await new Promise((r) => { setTimeout(r, w.every).unref() })
+      if (this.waiting !== w) return
+      if (this.o.clock() > w.until) return over('Nobody said yes to the code in time. Start again.')
+      let v: Record<string, unknown>
+      // the site may be away for a moment: it is asked again until the code ends
+      try { v = await this.post('/api/apps/token', { secret: w.secret }, w.stop.signal) } catch { continue }
+      if (v.state === 'waiting') continue
+      const token = line(v.token, 200), username = line(v.username, 40)
+      if (v.state !== 'yes') return over(v.state === 'no' ? `You said no on ${this.host}, so nothing was connected.` : 'The code is too old. Start again.')
+      if (this.waiting !== w) return void this.end(token) // called off while the answer was on its way
+      if (!token || !NAME.test(username)) return over(`${this.host} sent an answer that cannot be read.`)
+      try {
+        const old = this.kept?.token, kept = { token, username, since: this.o.clock() }
+        for (const d of ['evoflock', 'keys']) mkdirSync(join(this.o.dir, d), { recursive: true, mode: 0o700 })
+        writeSealed(this.place, kept)
+        this.kept = kept
+        if (old) void this.end(old)
+        this.o.log({ do: 'evoflock-login', ok: true, username })
+        return over(null)
+      } catch (err) { console.error('evoflock:', (err as Error).message); void this.end(token); return over('The sign-in could not be saved. The log has the details.') }
+    }
+  }
+  /** Tells the site that a key is not used any more. When it can't be reached, the person can still end it there. */
+  private async end(token: string): Promise<void> { try { await this.ask('/api/apps/token', { method: 'DELETE', headers: { authorization: `Bearer ${token}` } }) } catch { /* see above */ } }
+  private drop(): void { rmSync(this.place.file, { force: true }); this.kept = null }
+  cancel(): void { this.waiting?.stop.abort(); this.waiting = null }
+  async out(): Promise<void> {
+    this.cancel()
+    this.trouble = null
+    const k = this.kept
+    this.drop()
+    if (k) { this.o.log({ do: 'evoflock-logout', ok: true }); await this.end(k.token) }
+  }
+  close(): void { this.cancel() }
+
+  // ---- agents
+  /** What this person shared there. */
+  async mine(): Promise<Shared[]> {
+    const v = await this.own('/api/me'), l = Array.isArray(v.agents) ? v.agents : []
+    return l.filter(isObj).flatMap((a) => { const slug = line(a.slug, 60); return NAME.test(slug) ? [{ name: line(a.name, 80) || slug, slug, latest: count(a.latest) || 1, page: `${this.base}/@${this.kept!.username}/${slug}` }] : [] }).slice(0, 200)
+  }
+  private async look(ref: Ref): Promise<{ offer: Offer; sha256: string }> {
+    const v = await this.json(`/api/agents/@${ref.maker}/${ref.agent}`)
+    const latest = count(v.latest), version = ref.version ?? latest
+    const one = (Array.isArray(v.versions) ? v.versions : []).filter(isObj).find((x) => x.number === version)
+    if (!one || !/^[0-9a-f]{64}$/.test(String(one.sha256))) throw new NotDone('There is no such version of this agent.', 404)
+    const r = isObj(v.rating) && typeof v.rating.stars === 'number' && count(v.rating.from) ? { stars: Math.min(5, Math.max(1, v.rating.stars)), from: count(v.rating.from) } : null
+    return { sha256: String(one.sha256), offer: { maker: ref.maker, agent: ref.agent, name: line(v.name, 80) || ref.agent, tagline: line(v.tagline, 200), licence: line(v.licence, 40), stars: r, tags: (Array.isArray(v.tags) ? v.tags : []).map((t) => line(t, 24)).filter(Boolean).slice(0, 6), page: `${this.base}/@${ref.maker}/${ref.agent}`, latest, version, made: typeof one.made === 'number' ? one.made : 0, notes: line(one.notes, 500), look: bodyFrom(v.look), colour: COLOURS.find((c) => c === v.colour) ?? null } }
+  }
+  async offer(typed: unknown): Promise<Offer> { return (await this.look(refFrom(typed, this.base))).offer }
+  /** The file of a version, whole as the site says it is. */
+  async fetch(typed: unknown): Promise<{ from: Origin; genome: unknown }> {
+    const ref = refFrom(typed, this.base), { offer: { maker, agent, version }, sha256 } = await this.look(ref)
+    const r = await this.ask(`/@${maker}/${agent}/v/${version}/file`, {}, MAX_GENOME + 64 * 1024)
+    if (r.status !== 200) throw new NotDone(`${this.host} did not give the file. Try again later.`, 502)
+    if (createHash('sha256').update(r.body).digest('hex') !== sha256) throw new NotDone('The file did not arrive as it should be, so it was not taken. Try again.', 502)
+    try { return { from: { maker, agent, version }, genome: JSON.parse(r.body.toString('utf8')) } } catch { throw new NotDone('That file is no .genome file.', 502) }
+  }
+  /** Leaves a .genome file at the site, and gives the page where its owner reads and publishes it. */
+  async share(genome: unknown, agent: string | null): Promise<string> {
+    const genes = isObj(genome) && isObj(genome.genes) ? genome.genes : null
+    if (!genes) throw new NotDone('That is not a .genome file.')
+    // the site takes them out too, but they need not go there at all
+    if (genes.memories !== undefined || genes.dreams !== undefined) throw new NotDone('Memories and dreams are never shared there. Leave them out.')
+    if (agent !== null && !NAME.test(agent)) throw new NotDone('There is no such agent of yours.', 404)
+    const v = await this.own(`/api/uploads${agent === null ? '' : `?agent=${agent}`}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(genome) })
+    const id = typeof v.review === 'string' && v.review.startsWith(`${this.base}/new/`) ? v.review.slice(`${this.base}/new/`.length) : ''
+    if (!/^[\w-]{1,60}$/.test(id)) throw new NotDone(`${this.host} sent an answer that cannot be read.`, 502)
+    this.o.log({ do: 'evoflock-share', ok: true, ...(agent === null ? {} : { agent }) })
+    return `${this.base}/new/${id}`
+  }
+}

@@ -32,6 +32,7 @@ import { finish, forgetMemory, goBack, OPENS_BRAIN, parseVersion, save, setVersi
 import { CHANGES_IT, keepAsItIs, LOCK_FILE, lockOf, NEVER, parseLock, setLock, type LockCommand } from './lock.ts'
 import { getGenes, giveGenes, parseGenesCommand, type GenesCommand } from './genes-read.ts'
 import type { GenesView, Genome } from './genes.ts'
+import type { Origin } from './evoflock.ts'
 import type { Checked, Shown } from './genomes.ts'
 import type { Costs, Estimate, SpentDays } from './lab.ts'
 import type { Family } from './family.ts'
@@ -75,7 +76,7 @@ export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: stri
   /** Gives a new one all it may use, or what the one it is a copy of has. */
   unbound?: () => Promise<void> }
 /** The .genome files that were brought, answered by the steward. */
-export type GenomeCommand = { do: 'genome-list' } | { do: 'genome-add'; genome: unknown } | { do: 'genome-get'; id: string } | { do: 'genome-remove'; id: string }
+export type GenomeCommand = { do: 'genome-list' } | { do: 'genome-add'; genome: unknown; /** where on evoflock.com it came from */ from?: Origin } | { do: 'genome-get'; id: string } | { do: 'genome-remove'; id: string }
 /** Of more than one creature, answered by the steward: a mix, the family tree, today's costs and the limit of the lab. */
 export type HouseCommand = MixCommand | { do: 'family-get' } | { do: 'costs-get' } | { do: 'costs-days'; days: unknown } | { do: 'lab-set'; day: unknown }
 /** What the owner missed in a room, summed up by a saved model; answered by the steward. */

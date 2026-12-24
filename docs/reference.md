@@ -213,6 +213,7 @@ most 5 a night. A child that is given a look has it from its first day, and grow
 | `GET /api/genes`, for one with parents | also `sources`, whose genes it was born with or got in a mix, and on each thing `from`: which of them it came from, two for what both had. Nothing on what it came to by itself, and nothing for a creature born before this was kept |
 | `GET /api/genome?name=…&with=nature,beliefs,…` | a `.genome` file to give away; without `with`: look, nature, voice, self, beliefs, skills. Also `by`, `licence` and `edition`, see below |
 | `GET`, `POST /api/genomes` | the files somebody brought; `POST` takes the file as it is, up to 1 MB |
+| in that list, `from` | `maker`, `agent` and `version` on evoflock.com, for one that was brought in by its link |
 | `GET`, `DELETE /api/genomes/<id>` | one of them as `genome`, and as `check` what this house found out about it; with `/file` at the end, to save it |
 
 The first two take `version=<id>` or `life=<number>` for how it was then, and are under `/api/c/<id>/` for each creature.
@@ -801,6 +802,34 @@ page. From then on it tells you what needs you and which jobs are done, takes a 
 - **What is kept:** the key, encrypted, in `KEEPER_DATA/telegram`, with the key to it in `KEEPER_DATA/keys`; beside it who you are, what was told, and for a day what you typed and did not press a button for.
 - A bot can be used by one house at a time, and not at the same time as a connection of a creature that reads its messages.
 - Files, pictures and voice messages are not passed on, in either direction.
+
+## An account on evoflock.com
+
+On [evoflock.com](https://evoflock.com) people share agents. Bringing one in from there needs no account: under a genome, "Bring one in", paste the link of its page,
+or open an `evoflock://agents/@maker/agent` link in the desktop app. You see who made it, its licence and its stars, and it comes in when you press "Bring it in".
+From then on it is a file somebody brought, with everything said above about those. `evoflock://mix/@maker/agent/@maker/agent` shows two at once, and
+"Bring both in" leads on to mixing them.
+
+An account is for sharing. Under Settings, Evoflock account, press "Sign in" or "Make an account". A browser opens evoflock.com, you sign in there and compare the
+code, and the app goes on by itself. Then "Give it away" on a genome has "Share it on Evoflock": the file goes there as a draft that only you see, and nothing is
+public until you have read it there and published it.
+
+| Address | What it does |
+|---|---|
+| `GET /api/evoflock` | `state` (`out`, `waiting` or `in`), `username`, and while it waits the `code` and the `link` to open; `trouble`: why the last try came to nothing. Never the key |
+| `POST /api/evoflock/login` `{fresh}` | begins a sign-in, good for ten minutes; `fresh`: with making an account. `DELETE` calls it off |
+| `DELETE /api/evoflock` | signs out, here and there |
+| `GET /api/evoflock/mine` | what you shared |
+| `GET /api/evoflock/agent?at=…` | what the site says of an agent; `at` is its link, or `@maker/agent`, with `/v/3` for one version |
+| `POST /api/evoflock/bring` `{at}` | lays its file with those that were brought |
+| `POST /api/evoflock/share?agent=…` | sends a `.genome` file as a draft, as a new version of `agent` if that is given; answers with `review`, the page where you read and publish it |
+
+- **No password comes through here,** and the site can't reach this house: the house asks. What it gets is a key that can see your name and what you shared,
+  and leave drafts. It can't publish, change or delete anything. It ends when you sign out, when you disconnect the app in the settings of the site, or when it isn't used for 180 days.
+- **Memories and dreams are never sent.** A file that has them is refused here already.
+- **A link only opens a page.** Any site can have such a link, so nothing comes in before you press the button.
+- **What arrives is checked** against the SHA-256 the site gives for that version.
+- **What is kept:** the key, encrypted, in `KEEPER_DATA/evoflock`, with the key to it in `KEEPER_DATA/keys`. Both are in a backup.
 
 ## What waits for your yes
 

@@ -21,7 +21,7 @@ const save = (blob, name) => { const a = document.createElement('a'), url = URL.
 const results = (l) => html`<ul class="gc-ts">${l.map((t) => html`<li><span>${t.name}</span><b>${t.points} of 100</b></li>`)}</ul>`
 /** What others may do with a file, in plain words, by the short names of the licences. */
 const LICENCES = { 'cc0-1.0': 'Anything', 'cc-by-4.0': 'Anything, if they name me', 'cc-by-sa-4.0': 'Anything, if they name me and share alike', 'cc-by-nc-4.0': 'Anything but earn money, if they name me' }
-const licence = (id) => id.toUpperCase().replace(/^CC-(.+)-(\d\.\d)$/, 'CC $1 $2').replace(/^CC0-/, 'CC0 ')
+export const licence = (id) => id.toUpperCase().replace(/^CC-(.+)-(\d\.\d)$/, 'CC $1 $2').replace(/^CC0-/, 'CC0 ')
 // what one says of a file stays in this browser, so that the next file begins with it
 const kept = (k) => { try { return localStorage.getItem(k) ?? '' } catch { return '' } }
 const keep = (k, v) => { try { localStorage.setItem(k, v) } catch { /* private window */ } }
@@ -40,11 +40,15 @@ export function giveView(cx) {
   const d = cx.data, c = chosenOf(cx), none = !c.name.trim() || !c.genes.size
   const tap = (g) => { const w = new Set(c.genes); if (!w.delete(g)) w.add(g); cx.set({ with: [...w] }) }
   const said = saidOf(cx), edition = Number(said.edition), odd = !(Number.isInteger(edition) && edition >= 1 && edition <= 1e6)
+  const fileWith = async (genes) => {
+    const v = cx.sub[1], q = new URLSearchParams({ name: c.name.trim(), with: genes.join(','), edition: String(edition), ...(said.by.trim() ? { by: said.by.trim() } : {}), ...(said.licence ? { licence: said.licence } : {}), ...(v ? { version: v } : {}) })
+    const r = await fetch(of(cx.id).url(`/genome?${q}`))
+    if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? 'The file could not be made.')
+    return r
+  }
   const give = async () => {
     try {
-      const v = cx.sub[1], q = new URLSearchParams({ name: c.name.trim(), with: [...c.genes].join(','), edition: String(edition), ...(said.by.trim() ? { by: said.by.trim() } : {}), ...(said.licence ? { licence: said.licence } : {}), ...(v ? { version: v } : {}) })
-      const r = await fetch(of(cx.id).url(`/genome?${q}`))
-      if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? 'The file could not be made.')
+      const r = await fileWith([...c.genes])
       save(await r.blob(), `${fileName(c.name)}.genome`)
       keep('genome-by', said.by.trim()); keep('genome-licence', said.licence); keep(editionOf(cx), String(edition)); cx.set({ edition: null })
       say(`Saved as “${fileName(c.name)}.genome” in your downloads.`)
@@ -56,7 +60,35 @@ export function giveView(cx) {
 <fieldset class="gc-f"><legend class="lab">What goes along</legend>${d.genes.map((g) => { const k = goes(g), stay = g.items.length - g.items.filter((x) => !x.stays).length; return html`<label><input type="checkbox" checked=${c.genes.has(g.gene) ? '' : null} ?disabled=${!k} onchange=${() => tap(g.gene)}><span>${g.gene === 'skills' ? 'What it can do' : NAMES[g.gene]}<span class="sm">${!k ? 'Nothing that can go along' : g.gene === 'memories' && c.genes.has('memories') ? html`<span class="gc-w">They can hold things about you. <a href=${cx.href('genome', { sub: 'memories' })}>Read them first</a></span>` : [['beliefs', 'skills', 'dreams', 'memories'].includes(g.gene) && `${k} ${k === 1 ? 'part' : 'parts'}`, stay && `${stay} ${stay === 1 ? 'stays' : 'stay'} here`].filter(Boolean).join(', ')}</span></span></label>` })}</fieldset>
 <div class="gc-by"><div><label for="gb" class="lab">Made by</label><input id="gb" class="fd" maxlength="80" autocomplete="off" placeholder="Your name, if you like" value=${said.by} oninput=${(_e, f) => cx.set({ by: f.value })}></div><div><label for="gv" class="lab">Version</label><input id="gv" class="fd" inputmode="numeric" maxlength="7" autocomplete="off" value=${said.edition} aria-invalid=${odd ? 'true' : null} oninput=${(_e, f) => cx.set({ edition: f.value })}></div><div><label for="gl" class="lab">What others may do with it</label>${pick({ id: 'gl', label: 'What others may do with it', value: said.licence, style: 'width:100%', options: [{ value: '', label: 'I don’t say' }, ...Object.entries(LICENCES).map(([value, label]) => ({ value, label }))], onchange: (licence) => cx.set({ licence }) })}</div></div>
 ${d.tests.length ? html`<h3 class="lab gc-h">How it did in tests goes along too</h3>${results(d.tests)}` : ''}
-<p class="sm vs-gap">Passwords, folders and the names of others never go along, as far as they can be told. Read the file before you give it away.</p><p class="sm vs-gap">The file is signed by this house, so others can tell that nobody changed it, and which files are from the same house. It also says which model and which kinds of connections it has.</p><div class="vs-do"><button type="button" class="btn pri" ?disabled=${none || odd} onclick=${give}>${icon('save', 18)}Save the file</button><button type="button" class="btn" ?disabled=${none} onclick=${() => picture(cx, c)}>Make a picture to show</button></div></section></div></div>`
+<p class="sm vs-gap">Passwords, folders and the names of others never go along, as far as they can be told. Read the file before you give it away.</p><p class="sm vs-gap">The file is signed by this house, so others can tell that nobody changed it, and which files are from the same house. It also says which model and which kinds of connections it has.</p><div class="vs-do"><button type="button" class="btn pri" ?disabled=${none || odd} onclick=${give}>${icon('save', 18)}Save the file</button><button type="button" class="btn" ?disabled=${none} onclick=${() => picture(cx, c)}>Make a picture to show</button></div>${shareBox(cx, c, fileWith, none || odd)}</section></div></div>`
+}
+
+// ---- sharing it on evoflock.com. The file goes there, and the person reads and publishes it on the site
+const PRIVATE = ['memories', 'dreams']
+/** The account, and what was shared before: a new version of one of these keeps its page. */
+async function beginShare(cx) {
+  cx.set({ share: { busy: true } })
+  try {
+    const { state } = await get('/evoflock')
+    if (state !== 'in') { cx.set({ share: null }); return cx.go('account', { sub: ['then', location.hash] }) }
+    cx.set({ share: { agents: (await get('/evoflock/mine')).agents, as: '' } })
+  } catch (err) { cx.set({ share: null }); if (err.status !== 401) say(err.message, { bad: true }) }
+}
+async function sendShare(cx, genes, fileWith) {
+  const { as } = cx.state.share
+  cx.set({ share: { ...cx.state.share, busy: true } })
+  try {
+    const { review } = await post(`/evoflock/share${as ? `?agent=${encodeURIComponent(as)}` : ''}`, await (await fileWith(genes)).json())
+    cx.set({ share: { review } })
+    cx.el.querySelector('.gc-sh a')?.focus()
+  } catch (err) { cx.set({ share: { ...cx.state.share, busy: false } }); if (err.status !== 401) say(err instanceof TypeError ? 'The observatory can’t be reached.' : err.message, { bad: true }) }
+}
+function shareBox(cx, c, fileWith, off) {
+  const s = cx.state.share, genes = [...c.genes].filter((g) => !PRIVATE.includes(g)), stay = PRIVATE.filter((g) => c.genes.has(g)).map((g) => NAMES[g].toLowerCase())
+  const inside = s?.review ? html`<p>It lies on evoflock.com now, and only you can see it. Read it there once more, then publish it.</p><div class="tg"><a class="btn pri" href=${s.review} target="_blank" rel="noopener">Read and publish it</a><button type="button" class="btn" onclick=${() => cx.set({ share: null })}>Done</button></div>`
+    : s?.agents ? html`${s.agents.length ? html`<label for="ga" class="lab">What is it there?</label>${pick({ id: 'ga', label: 'What is it there?', value: s.as, style: 'width:100%', options: [{ value: '', label: 'A new agent' }, ...s.agents.map((a) => ({ value: a.slug, label: `A new version of ${a.name}` }))], onchange: (as) => cx.set({ share: { ...s, as } }) })}` : html`<p>The file goes to evoflock.com. Nobody but you sees it until you publish it there.</p>`}${stay.length ? html`<p class="sm">Its ${stay.join(' and ')} stay here. They are never shared there.</p>` : ''}<div class="tg"><button type="button" class="btn pri" ?disabled=${s.busy || off || !genes.length} onclick=${() => sendShare(cx, genes, fileWith)}>Send it there</button><button type="button" class="btn" onclick=${() => cx.set({ share: null })}>Not now</button></div>`
+    : html`<p>Everybody can find it on evoflock.com, install it and breed from it.</p><div class="tg"><button type="button" class="btn" ?disabled=${s?.busy || off || !genes.length} onclick=${() => beginShare(cx)}>${icon('up', 18)}Share it on Evoflock</button></div>`
+  return html`<div class="gc-sh" key="share"><h3 class="lab">Share it with everybody</h3>${inside}</div>`
 }
 
 // ---- the picture: the same card, drawn by hand, because the page may show no picture that isn't the house's own
@@ -126,6 +158,12 @@ async function take(cx, f) {
   try { v = JSON.parse(await f.text()) } catch { return say('That is not a .genome file.', { bad: true }) }
   try { const r = await post('/genomes', v); say(`“${r.genome?.name ?? f.name}” lies in the lab now. Nobody wakes until you say so.`); await cx.reload() } catch (err) { if (err.status !== 401) say(err.message, { bad: true }) }
 }
+/** The link of an agent on evoflock.com leads to what it is, and from there it is brought in. */
+function follow(cx) {
+  const m = /@([a-z0-9-]+)\/([a-z0-9-]+)(?:\/v\/(\d+))?/i.exec(cx.state.link ?? '')
+  if (!m) { cx.set({ wrong: 'That is not the link of an agent. It looks like evoflock.com/@maker/agent.' }); return cx.el.querySelector('#gu')?.focus() }
+  cx.go('agent', { sub: [`@${m[1]}`, m[2], ...(m[3] ? [m[3]] : [])] })
+}
 async function drop(cx, x) {
   try {
     const { genome } = await get(`/genomes/${x.id}`)
@@ -159,7 +197,7 @@ function findings(x, check) {
 /** What the file says of its tests, and what came out here. */
 const tested = (says, here) => html`<h3 class="lab gc-h">Tests</h3><ul class="gc-ts">${[...new Map([...says, ...here].map((t) => [t.id, t])).values()].map((t) => { const a = says.find((y) => y.id === t.id), b = here.find((y) => y.id === t.id); return html`<li><span>${t.name}</span><span>${a ? html`The file says <b>${a.points} of 100</b>` : ''}${a && b ? ', ' : ''}${b ? html`${a ? 'here' : 'Here'} <b>${b.points} of 100</b>` : ''}</span></li>` })}</ul>${here.length ? '' : html`<p class="sm">Nobody here has checked them.</p>`}`
 
-async function read(cx, x) {
+export async function read(cx, x) {
   let r
   try { r = await get(`/genomes/${x.id}`) } catch (err) { if (err.status !== 401) say(err.message, { bad: true }); return }
   const g = r.genome.genes, says = r.genome.tests ?? [], here = r.check.tests
@@ -173,6 +211,7 @@ async function read(cx, x) {
 const has = (genes) => Object.entries(genes).map(([k, n]) => (['beliefs', 'skills', 'memories'].includes(k) ? count(n, { beliefs: 'belief', skills: 'skill', memories: 'episode' }[k]) : NAMES[k].toLowerCase())).join(', ')
 export function bringView(cx) {
   const l = cx.data.brought
-  return html`${head(cx, 'It lies in the lab first. Read its genes before anyone wakes.', { title: 'Bring a genome in' })}<div class="mainx vs-main"><div class="gn-two gc-two br"><section>${l === null ? html`<p class="vs-no" role="alert">The list can’t be read right now.</p>` : !l.length ? empty('Nobody was brought here yet', 'A .genome file is one creature’s genes, saved from another house.') : html`<h2 class="h2">What was brought here</h2><ul>${l.map((x) => html`<li class="gc-r" key=${x.id}>${creature({ id: 0 }, 44, { colour: GONE, awake: false })}<div><b>${x.name}</b><p class="sm">${[x.about?.replace(/\.$/, ''), `${generation(x.generation)}, brought ${date(x.at)}`, has(x.genes)].filter(Boolean).join('. ')}</p><p class="sm">${[x.by ? `By ${x.by}` : 'It doesn’t say who made it', x.edition && `version ${x.edition}`, x.licence && licence(x.licence)].filter(Boolean).join(', ')}</p>${x.odd || x.signer?.is === 'other' ? html`<p class="sm gc-od">${icon('warn', 15)}${[x.odd && `${many(x.odd, 'part', 'parts')} to look at twice`, x.signer?.is === 'other' && 'from another house than the last by this name'].filter(Boolean).join(', ')}</p>` : ''}</div><div class="tg"><button type="button" class="btn" onclick=${() => read(cx, x)}>Read it</button><a class="btn" href=${cx.href('mix', { sub: ['new', `genome@${x.id}`] })}>Wake someone</a><a class="vs-ic" href=${`/api/genomes/${x.id}/file`} download aria-label=${`Save “${x.name}”`} data-tip="Save the file">${icon('save', 20)}</a><button type="button" class="vs-ic" aria-label=${`Delete “${x.name}”`} data-tip="Delete it" onclick=${() => drop(cx, x)}>${icon('trash', 20)}</button></div></li>`)}</ul>`}</section>
-<section>${tabs(cx, 'bring')}<label class=${`gc-d${cx.state.over ? ' over' : ''}`} ondragover=${(e) => { e.preventDefault(); if (!cx.state.over) cx.set({ over: true }) }} ondragleave=${() => cx.set({ over: false })} ondrop=${(e) => { e.preventDefault(); cx.set({ over: false }); void take(cx, e.dataTransfer.files[0]) }}>${icon('M10 14V4M6 8l4-4 4 4M4 16h12', 30)}<b>Drop a .genome file here</b><span class="sm">or press to choose one</span><input type="file" class="vh" accept=".genome,application/json" onchange=${async (_e, f) => { await take(cx, f.files[0]); f.value = '' }}></label><p class="vs-no">Nothing in it is run. Whoever wakes from it starts without the internet and without programs, where this computer can hold them back. You can switch both on later.</p></section></div></div>`
+  return html`${head(cx, 'It lies in the lab first. Read its genes before anyone wakes.', { title: 'Bring a genome in' })}<div class="mainx vs-main"><div class="gn-two gc-two br"><section>${l === null ? html`<p class="vs-no" role="alert">The list can’t be read right now.</p>` : !l.length ? empty('Nobody was brought here yet', 'A .genome file is one creature’s genes, saved from another house.') : html`<h2 class="h2">What was brought here</h2><ul>${l.map((x) => html`<li class="gc-r" key=${x.id}>${creature({ id: 0 }, 44, { colour: GONE, awake: false })}<div><b>${x.name}</b><p class="sm">${[x.about?.replace(/\.$/, ''), `${generation(x.generation)}, brought ${date(x.at)}`, has(x.genes)].filter(Boolean).join('. ')}</p><p class="sm">${[x.by ? `By ${x.by}` : 'It doesn’t say who made it', x.edition && `version ${x.edition}`, x.licence && licence(x.licence), x.from && `from evoflock.com/@${x.from.maker}/${x.from.agent}`].filter(Boolean).join(', ')}</p>${x.odd || x.signer?.is === 'other' ? html`<p class="sm gc-od">${icon('warn', 15)}${[x.odd && `${many(x.odd, 'part', 'parts')} to look at twice`, x.signer?.is === 'other' && 'from another house than the last by this name'].filter(Boolean).join(', ')}</p>` : ''}</div><div class="tg"><button type="button" class="btn" onclick=${() => read(cx, x)}>Read it</button><a class="btn" href=${cx.href('mix', { sub: ['new', `genome@${x.id}`] })}>Wake someone</a><a class="vs-ic" href=${`/api/genomes/${x.id}/file`} download aria-label=${`Save “${x.name}”`} data-tip="Save the file">${icon('save', 20)}</a><button type="button" class="vs-ic" aria-label=${`Delete “${x.name}”`} data-tip="Delete it" onclick=${() => drop(cx, x)}>${icon('trash', 20)}</button></div></li>`)}</ul>`}</section>
+<section>${tabs(cx, 'bring')}<label class=${`gc-d${cx.state.over ? ' over' : ''}`} ondragover=${(e) => { e.preventDefault(); if (!cx.state.over) cx.set({ over: true }) }} ondragleave=${() => cx.set({ over: false })} ondrop=${(e) => { e.preventDefault(); cx.set({ over: false }); void take(cx, e.dataTransfer.files[0]) }}>${icon('M10 14V4M6 8l4-4 4 4M4 16h12', 30)}<b>Drop a .genome file here</b><span class="sm">or press to choose one</span><input type="file" class="vh" accept=".genome,application/json" onchange=${async (_e, f) => { await take(cx, f.files[0]); f.value = '' }}></label>
+<form class="gc-u" novalidate onsubmit=${(e) => { e.preventDefault(); follow(cx) }}><label for="gu" class="lab">Or paste the link of an agent on evoflock.com</label><div><input id="gu" class="fd" maxlength="300" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="evoflock.com/@maker/agent" value=${cx.state.link ?? ''} aria-invalid=${cx.state.wrong ? 'true' : null} aria-describedby=${cx.state.wrong ? 'guw' : null} oninput=${(_e, f) => cx.set({ link: f.value, wrong: '' })}><button type="submit" class="btn">Look at it</button></div>${cx.state.wrong ? html`<p id="guw" class="gc-w" role="alert">${cx.state.wrong}</p>` : ''}<p class="sm"><a href="https://evoflock.com/agents" target="_blank" rel="noopener">See the agents there</a></p></form><p class="vs-no">Nothing in it is run. Whoever wakes from it starts without the internet and without programs, where this computer can hold them back. You can switch both on later.</p></section></div></div>`
 }

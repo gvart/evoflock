@@ -16,7 +16,7 @@
   "packages": {
     ".": {
       "release-type": "simple",
-      "package-name": "wren",
+      "package-name": "evoflock",
       "extra-files": [
         { "type": "json", "path": "keeper/package.json", "jsonpath": "$.version" },
         { "type": "json", "path": "keeper/package-lock.json", "jsonpath": "$.version" },

@@ -5,10 +5,8 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AppUpdater } from 'electron-updater'
 
-export const RELEASES = 'https://github.com/gvart/wren/releases'
-const ASK = 'https://api.github.com/repos/gvart/wren/releases?per_page=30'
-/** The app was called Wren. When the repository gets the new name too, GitHub sends the addresses above on, and answers with the new one. */
-const PAGE = /^https:\/\/github\.com\/gvart\/(wren|evoflock)\/releases\//
+export const RELEASES = 'https://github.com/gvart/evoflock/releases'
+const ASK = 'https://api.github.com/repos/gvart/evoflock/releases?per_page=30'
 const TIMEOUT = 15_000
 
 export type Update = {
@@ -40,7 +38,7 @@ export function newest(releases: unknown, platform: string): { version: string; 
   if (!Array.isArray(releases)) throw new Error('GitHub answered something else')
   let best: { version: string; url: string } | null = null
   for (const r of releases as Record<string, unknown>[]) {
-    if (r?.draft !== false || r.prerelease !== false || !Array.isArray(r.assets) || typeof r.html_url !== 'string' || !PAGE.test(r.html_url)) continue
+    if (r?.draft !== false || r.prerelease !== false || !Array.isArray(r.assets) || typeof r.html_url !== 'string' || !r.html_url.startsWith(`${RELEASES}/`)) continue
     for (const a of r.assets as Record<string, unknown>[]) {
       const [, version, system] = /^Evoflock-(\d{1,5}\.\d{1,5}\.\d{1,5})-(mac|win|linux)\b/.exec(String(a?.name)) ?? []
       if (version && system === SYSTEM[platform] && (!best || compare(version, best.version) > 0)) best = { version, url: r.html_url }

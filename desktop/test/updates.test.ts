@@ -18,9 +18,6 @@ test('the newest installer for this system counts, not the newest release', () =
   assert.equal(newest(all, 'win32')?.version, '0.9.1')
   assert.deepEqual(newest(all, 'darwin'), { version: '0.10.0', url: `${RELEASES}/tag/v0.10.0` })
   assert.equal(newest(all, 'freebsd'), null)
-  // as GitHub answers once the repository has the new name
-  const url = 'https://github.com/gvart/evoflock/releases/tag/v1.1.0'
-  assert.deepEqual(newest([release('v1.1.0', ['Evoflock-1.1.0-win.exe'], { html_url: url })], 'win32'), { version: '1.1.0', url })
   assert.ok(compare('0.10.0', '0.9.9') > 0 && compare('1.0.0', '1.0.0') === 0)
 })
 

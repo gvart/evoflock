@@ -1,0 +1,50 @@
+// A stand-in for evoflock.com, as far as the app asks it: codes, keys, one agent, uploads. Its own tests are in its repository.
+import { createHash, randomUUID } from 'node:crypto'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+
+/** A second one, by another maker. */
+const OSLO = { name: 'Oslo', beliefs: [{ text: 'A job is done when it is checked.', strength: 0.9, valence: 0.1 }] }
+export const FILE = { format: 'evoflock-genome', v: 1, name: 'Marlow', about: 'Reads maps.', made: Date.UTC(2026, 11, 20), day: 40, generation: 2, genes: { nature: { curious: 90, careful: 20, playful: 60, talkative: 40, restless: 70 }, beliefs: [{ text: 'A map is a promise.', strength: 0.9, valence: 0.2 }], skills: [{ text: 'I find the short way.', strength: 0.8, valence: 0.3 }] } }
+type Upload = { genome: any; agent: string | null }
+
+export async function evoflock() {
+  const file = JSON.stringify(FILE), oslo = JSON.stringify({ ...FILE, name: OSLO.name, genes: { ...FILE.genes, beliefs: OSLO.beliefs } }), uploads: Upload[] = [], names: string[] = [], keys = new Map<string, string>(), codes = new Map<string, { code: string; answer: 'yes' | 'no' | null }>()
+  const how = { away: false, broken: false, shared: [{ name: 'Old Moss', slug: 'old-moss', latest: 2 }] }
+  let n = 0
+  const s = createServer(async (req, res) => {
+    const chunks: Buffer[] = []
+    for await (const c of req) chunks.push(c as Buffer)
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null, u = new URL(req.url!, 'http://x'), at = `${req.method} ${u.pathname}`
+    const json = (status: number, v: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)) }
+    if (how.away) return json(500, null)
+    if (at === 'POST /api/apps/start') { names.push(body.name); const secret = `secret-SENTINEL-${++n}`, code = `ABCD-EFG${'23456789'[n % 8]}`; codes.set(secret, { code, answer: null }); return json(200, { secret, code, page: 'https://evil.example/', seconds: 600, every: 5 }) }
+    if (at === 'POST /api/apps/token') {
+      const c = codes.get(body.secret)
+      if (!c) return json(200, { state: 'gone' })
+      if (!c.answer) return json(200, { state: 'waiting' })
+      codes.delete(body.secret)
+      if (c.answer === 'no') return json(200, { state: 'no' })
+      const token = `evo_SENTINEL_${randomUUID()}`; keys.set(token, 'vera-v')
+      return json(200, { state: 'yes', token, username: 'vera-v' })
+    }
+    if (u.pathname === '/api/agents/@bo/oslo') return json(200, { name: OSLO.name, maker: 'bo', tagline: 'Finishes what others begin', licence: 'cc0-1.0', rating: null, tags: [], look: null, colour: '#F2A07B', latest: 1, versions: [{ number: 1, made: FILE.made, notes: '', sha256: createHash('sha256').update(oslo).digest('hex'), bytes: oslo.length }] })
+    if (u.pathname === '/@bo/oslo/v/1/file') { res.writeHead(200); return res.end(oslo) }
+    if (u.pathname.startsWith('/api/agents/')) {
+      if (u.pathname !== '/api/agents/@ada-l/marlow') return json(404, { error: 'There is no such agent.' })
+      return json(200, { name: 'Marlow', maker: 'ada-l', tagline: 'Reads maps and finds the short way', licence: 'cc-by-4.0', rating: { stars: 4.5, from: 12 }, tags: ['maps', 'travel'], look: { sign: 'explorer', shape: 'calm', second: null, glow: null }, colour: '#7FD0C2', latest: 2, versions: [2, 1].map((number) => ({ number, made: FILE.made, notes: number === 2 ? 'Knows the sea too' : '', sha256: createHash('sha256').update(file).digest('hex'), bytes: file.length })) })
+    }
+    if (/^\/@ada-l\/marlow\/v\/[12]\/file$/.test(u.pathname)) { res.writeHead(200); return res.end(how.broken ? file.replace('promise', 'command') : file) }
+    const key = req.headers.authorization?.replace('Bearer ', '') ?? ''
+    if (!keys.has(key)) return json(401, { error: 'This app is not signed in any more.' })
+    if (at === 'GET /api/me') return json(200, { username: 'vera-v', agents: how.shared })
+    if (at === 'DELETE /api/apps/token') { keys.delete(key); return json(200, { ok: true }) }
+    if (at === 'POST /api/uploads') { uploads.push({ genome: body, agent: u.searchParams.get('agent') }); return json(200, { review: `${base}/new/draft${uploads.length}` }) }
+    json(404, { error: 'not found' })
+  })
+  await new Promise<void>((r) => s.listen(0, '127.0.0.1', r))
+  const base = `http://127.0.0.1:${(s.address() as AddressInfo).port}`
+  return { base, uploads, names, keys, how,
+    answer(code: string, answer: 'yes' | 'no') { const c = [...codes.values()].find((x) => x.code === code); if (!c) throw new Error('no such code'); c.answer = answer },
+    close: async () => { s.closeAllConnections(); await new Promise((r) => s.close(r)) } }
+}

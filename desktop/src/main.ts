@@ -4,7 +4,7 @@ import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage,
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { forBrowser, onThisComputer, originFrom, sameOrigin } from './address.ts'
+import { forBrowser, onThisComputer, originFrom, placeFromLink, sameOrigin } from './address.ts'
 import { canStartWithComputer, startedByComputer, startStill, startWithComputer } from './autostart.ts'
 import { Homes, type Join } from './homes.ts'
 import { House } from './house.ts'
@@ -37,6 +37,8 @@ let choosingKey = false
 let update: Update = NOT_LOOKED
 let panelHiddenAt = 0
 let awakeBlock: number | null = null
+/** where a link of the app leads, until the observatory shows it: it may have to be found or started first */
+let wanted = ''
 /** the chat on the edge: whether it is open, and with whom (null: the list of all) */
 let chat: { open: boolean; id: string | null } = { open: false, id: null }
 
@@ -108,6 +110,9 @@ function makeMain(): BrowserWindow {
     // the one on this computer is started again, or brought up to date, and the page shows how far that is
     if (homes.isHere(settings.now.origin)) { void w.loadFile(join(ROOT, 'ui', 'connect.html'), { hash: 'here' }); void openHere() } else void w.loadFile(join(ROOT, 'ui', 'connect.html'), { hash: 'gone' })
   })
+  const arrived = (_e: unknown, url: string) => { if (wanted && sameOrigin(url, settings.now.origin) && url.endsWith(wanted)) wanted = '' }
+  w.webContents.on('did-navigate', arrived)
+  w.webContents.on('did-navigate-in-page', arrived)
   w.on('close', (e) => {
     settings.set({ bounds: w.getNormalBounds() })
     if (quitting) return
@@ -122,13 +127,13 @@ function makeMain(): BrowserWindow {
   return w
 }
 /** Loads the observatory, at a place in it when one is given; without an address, the page that asks for it. */
-function openPage(place = ''): void {
+function openPage(place = wanted): void {
   if (!main) return
   const { origin } = settings.now
   if (origin === null) void main.loadFile(join(ROOT, 'ui', 'connect.html'))
   else if (place || !sameOrigin(main.webContents.getURL(), origin)) main.loadURL(`${origin}/${place}`).catch(() => { /* did-fail-load shows why */ })
 }
-function showMain(place = ''): void {
+function showMain(place = wanted): void {
   main ??= makeMain()
   openPage(place)
   if (main.isMinimized()) main.restore()
@@ -137,6 +142,13 @@ function showMain(place = ''): void {
   panel?.hide()
   house.wokenByWindow().catch((err: Error) => tell('Not everybody goes on', err.message, null))
 }
+/** A link of the app that was pressed somewhere, on evoflock.com for example. */
+function followLink(link: string | undefined): void {
+  const place = link === undefined ? null : placeFromLink(link)
+  if (place) wanted = place
+  if (house) showMain()
+}
+const linkIn = (argv: string[]) => argv.find((a) => /^evoflock:/i.test(a))
 /** The house on this computer: starts it, or brings it up to date, and opens it. */
 async function openHere(): Promise<boolean> {
   const ok = await homes.hereUp(), { origin } = homes.here
@@ -487,7 +499,7 @@ async function start(): Promise<void> {
   net.cookies.on('changed', (_e, c) => { if (c.name === 'session') void house.refresh() })
   setInterval(() => void lookByItself(), 3_600_000)
   setTimeout(() => void lookByItself(), 30_000) // the network may come up after the login
-  if (startedByComputer() && settings.now.origin !== null) changed(); else showMain()
+  if (startedByComputer() && settings.now.origin !== null && !wanted) changed(); else showMain()
   // it may have been stopped with the computer, or be older than this app
   if (homes.isHere(settings.now.origin)) void openHere()
 }
@@ -497,7 +509,12 @@ else {
   if (process.platform === 'linux' && process.env.XDG_SESSION_TYPE === 'wayland') app.commandLine.appendSwitch('enable-features', 'GlobalShortcutsPortal')
   // Chromium would fetch a dictionary from Google: the app asks nobody on the internet by itself
   app.on('session-created', (s) => { s.setSpellCheckerEnabled(false); s.setSpellCheckerLanguages([]) })
-  app.on('second-instance', () => { if (house) showMain() })
+  // only an installed app takes these links: one that is being worked on would leave its own path behind in the system
+  if (app.isPackaged) app.setAsDefaultProtocolClient('evoflock')
+  app.on('second-instance', (_e, argv) => followLink(linkIn(argv)))
+  // a Mac tells of it this way, also before the app is ready
+  app.on('open-url', (e, link) => { e.preventDefault(); followLink(link) })
+  wanted = placeFromLink(linkIn(process.argv) ?? '') ?? ''
   app.on('activate', () => { if (house) showMain() })
   app.on('window-all-closed', () => { /* the app lives on in the bar */ })
   app.on('before-quit', (e) => {

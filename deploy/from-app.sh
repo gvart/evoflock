@@ -39,7 +39,9 @@ if [[ $mode == update ]]; then [[ -n $here ]] || refuse "Evoflock is not there y
 
 # not into somebody else's place. One of ours that broke off half way may hold them already
 if [[ -z $here && ! -f /etc/keeper.env ]] && command -v ss >/dev/null; then
-  for p in 8080 8090 8091 8443; do
+  # a computer that joins has no page and no boards of its own
+  if [[ $mode == host-agent ]]; then ports=(8090 8091 8444); else ports=(8080 8090 8091 8443); fi
+  for p in "${ports[@]}"; do
     [[ -z $(ss -Hltn "sport = :$p") ]] || refuse "Another program on that computer uses the port $p, which Evoflock needs. Stop it, or use Evoflock with Docker."
   done
 fi
