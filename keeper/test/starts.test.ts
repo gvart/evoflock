@@ -40,6 +40,8 @@ const until = async <T>(fn: () => Promise<T | undefined | false>, what: string):
 const looks = () => new Promise((r) => setTimeout(r, 250))
 const jobsOf = async (start: number) => ((await api('GET', '/jobs')).jobs as any[]).filter((j) => j.came?.start === start).sort((a, b) => a.id - b.id)
 const one = async (id: number) => ((await api('GET', '/starts')).starts as any[]).find((s) => s.id === id)
+/** Until the mailbox was looked at anew, and what was seen there is kept: one look may be on its way already. */
+const mailLooks = async (got: string[]) => { const n = () => got.filter((x) => / EXAMINE /.test(x)).length, from = n(); await until(async () => n() >= from + 3, 'nobody looks into the mailbox') }
 /** The job as the creature reads it. */
 const seen = (id: number) => work.jobs.seenBy({ creature: id, life: JSON.parse(JSON.stringify(work.jobs.able().find((l) => l.creature === id))).life })!.jobs as any[]
 
@@ -176,7 +178,7 @@ test('a new e-mail starts a job with what it says and its files, once; those of 
   assert.equal(j.came.title, 'E-mail from Ann "A" Lee <ann@example.net>: Your Invoice 7')
   assert.match(j.came.text, /Its id in the mailbox: INBOX:7:46\n\nHallo – wie geht es\?$/)
   assert.deepEqual(j.files.map((f: any) => [f.name, f.size]), [['März.pdf', 11]])
-  await looks()
+  await mailLooks(m.got)
   assert.equal((await jobsOf(start.id)).length, 1)
   // one that cannot be read is told as such after some tries, and what is over the most waits
   put(47, 'ann', 'invoice 8', true); put(48, 'ann', 'invoice 9')
@@ -190,9 +192,9 @@ test('a new e-mail starts a job with what it says and its files, once; those of 
   await until(async () => (await jobsOf(start.id)).length === 3, 'the last one is lost')
   // an empty inbox forgets nothing; one that is counted anew begins from there
   const had = m.box.mails
-  m.box.mails = []; await looks(); m.box.mails = had; await looks()
+  m.box.mails = []; await mailLooks(m.got); m.box.mails = had; await mailLooks(m.got)
   assert.equal((await jobsOf(start.id)).length, 3)
-  m.box.validity = 8; await looks(); put(200, 'ann', 'Invoice 10')
+  m.box.validity = 8; await mailLooks(m.got); put(200, 'ann', 'Invoice 10')
   l = await until(async () => { const x = await jobsOf(start.id); return x.length === 4 && x }, 'counted anew, nothing comes')
   assert.match(l[3].came.text, /INBOX:8:200/)
   assert.ok(!m.got.some((x) => /SELECT|STORE|BODY\[/.test(x)), 'it was only looked at')
@@ -206,7 +208,7 @@ test('an e-mail in a mailbox that was empty is new', async (t) => {
   await api('POST', '/connections', { kind: 'mail', name: 'Empty', values: m.values })
   const connection = (await api('GET', '/connections')).connections.find((x: any) => x.name === 'Empty').id
   const { start } = await api('POST', '/starts', { kind: 'mail', name: 'E', text: 'Read it.', who: 1, connection, anyone: true })
-  await looks()
+  await mailLooks(m.got)
   m.box.mails = had
   await until(async () => (await jobsOf(start.id)).length === 1, 'the first one is lost')
   await api('PATCH', `/starts/${start.id}`, { on: false })
