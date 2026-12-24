@@ -1,0 +1,17 @@
+@import url("lab-parts.css");
+/* The family tree, the list of all lives, and what is told about one of them. */
+.fm-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px } .fm-top h2 { font-size: 28px; font-weight: 650; letter-spacing: -.025em; line-height: 1.15 } .fm-top p { margin-top: 4px; font-size: 17px; line-height: 1.4; color: var(--t2) }
+.fm-tree { position: relative; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--acc-past) transparent } .fm-tree > div { position: relative }
+.fm-tree > div > svg { position: absolute; inset: 0; width: 100%; height: 100% } .fm-tree > div > svg path { fill: none; stroke-width: 2.5; stroke-linecap: round; opacity: .5; vector-effect: non-scaling-stroke } .fm-tree > div > svg path.near { stroke-width: 4; opacity: 1 }
+.fm-one { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; min-width: 84px; padding: 12px 10px 8px; border: 2px solid transparent; border-radius: 22px; background: none; color: var(--t1); font: inherit; cursor: pointer }
+.fm-one b { max-width: 110px; margin-top: 8px; overflow: hidden; font-size: 16px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap } .fm-one .sm { color: var(--t2); line-height: 1.2 }
+.fm-one:hover { background: var(--scan-body) } .fm-one[aria-pressed=true] { border-color: var(--acc); background: var(--scan-body) }
+.fm-solo { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px } .fm-solo button { display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 6px 16px 6px 10px; border: 2px solid transparent; border-radius: 16px; background: var(--surface); color: var(--t1); font: inherit; text-align: left; cursor: pointer }
+.fm-solo button:hover { background: var(--raised) } .fm-solo button[aria-pressed=true] { border-color: var(--acc) } .fm-solo b { display: block; font-weight: 600 } .fm-solo .sm { display: block; line-height: 1.2 }
+.fm-non { padding: 40px 24px; border-radius: 26px; background: var(--scan-glass); text-align: center; color: var(--t2) }
+.fm-who h2 { margin: 4px 0 6px; font-size: 30px; font-weight: 650; letter-spacing: -.025em; overflow-wrap: anywhere } .fm-who h3 { margin: 20px 0 4px } .fm-who p { line-height: 1.45 }
+.fm-say { font-size: 20px; line-height: 1.35; color: var(--t2); overflow-wrap: anywhere }
+.fm-who a:not(.btn):not(.tx) { color: var(--t1); text-decoration: underline; text-underline-offset: 3px } .fm-who ul { margin: 0; padding: 0; list-style: none } .fm-who li { display: flex; gap: 10px; padding: 5px 0; line-height: 1.45 } .fm-who li i { flex: none; width: 14px; height: 14px; margin-top: 4px; border-radius: 50% } .fm-gene { font-size: 15px; color: var(--t2) }
+.fm-bar { display: flex; gap: 3px; height: 10px; margin: 8px 0 6px; overflow: hidden; border-radius: 5px }
+.fm-tell { padding: 0 6px } .fm-do { display: flex; flex-direction: column; gap: 10px; margin-top: 20px }
+.m .fm-top h2 { font-size: 24px } .m .fm-one { min-width: 70px; padding: 8px 6px } .m .fm-one b { max-width: 76px; font-size: 15px } .m .fm-tree { margin: 0 } .m .fm-who { padding-top: 6px; border-top: 1px solid var(--line); scroll-margin-top: 10px }
