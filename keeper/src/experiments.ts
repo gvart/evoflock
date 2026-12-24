@@ -6,7 +6,7 @@ import type { Estimate, Work } from './lab.ts'
 import { Refused } from './minds.ts'
 import { Invalid } from './settings.ts'
 import { DAYS, finds, held, lineOf, MAX_ACTS, natures, PLACES, QUESTIONS, readAct, readSetup, RULES, sameRules, shuffled, SIZES, told, type Deed, type Kind, type Part, type Setup, type Villager } from './village.ts'
-import { answerOfWork, compared, comparing, creaturesOf, fair, isReady, namesOf, paperOf, people, planOf, readTask, readWork, resultOf, roundsOf, tableOfWork, TASK_FORM, togetherWork, toldWork, verdictOf, type Fair, type LookAt, type Result, type Round, type TaskSetup, type Verdict, type WorkAnswer, type WorkDeed, type WorkKind, type WorkTogether } from './task-try.ts'
+import { answerOfWork, compared, comparing, creaturesOf, fair, isReady, namesOf, paperOf, people, planOf, readTask, realOf, readWork, resultOf, roundsOf, tableOfWork, TASK_FORM, togetherWork, toldWork, verdictOf, type Fair, type LookAt, type Real, type Result, type Round, type TaskSetup, type Verdict, type WorkAnswer, type WorkDeed, type WorkKind, type WorkTogether } from './task-try.ts'
 import { cutPayload, cutter, sameWords, type Words } from './words.ts'
 import type { Asked } from './trial-marks.ts'
 import { answerOf, chapters, factsOf, table, together, whole, type Answer, type Chapter } from './village-story.ts'
@@ -16,11 +16,12 @@ import { answerOf, chapters, factsOf, table, together, whole, type Answer, type 
 export type RunState = /** another run goes first */ 'waiting' | /** the copies are being woken */ 'making' | 'running' | /** a task is done on both sides, and the results are compared */ 'checking' | 'done' | 'stopped' | 'failed'
 export type RunView = { id: number; kind: 'village' | 'task'; series: number; no: number; check: boolean; /** or the task */ question: string; state: RunState; /** or the round, and how many there are at most */ day: number; days: number; part: Part; stopping: boolean
   /** why it does not go on now, and when that is looked at again */ held: string | null; heldUntil: number | null; why: string | null
-  madeAt: number; beganAt: number | null; endedAt: number | null; /** until when one of them can be kept */ keepUntil: number | null; /** the newest line of an evening, or the answer */ line: string }
+  madeAt: number; beganAt: number | null; endedAt: number | null; /** until when one of them can be kept */ keepUntil: number | null; /** the newest line of an evening, or the answer */ line: string
+  /** the side, or the village, that did better in this run, or where more was shared; null: neither, or no answer yet */ better: 0 | 1 | null; /** in a village, the part that each gave away in all days; null for a task, and before the end */ shared: [number | null, number | null] | null }
 export type OneView = RunView & { setup: Setup; villagers: (Villager & { of: { creature: number; name: string | null } | null; /** its place while it lives, or for good when it was kept */ creature: number | null; state: string; facts: string[] })[]
   chapters: Chapter[]; answer: Answer | null; runs: RunView[]; together: ReturnType<typeof together> }
 type Person = { side: number; n: number; name: string; /** what a new one is like */ new: string | null; of: { creature: number; name: string | null } | null; creature: number | null; state: string }
-export type TaskView = RunView & { setup: TaskSetup; fair: Fair; people: Person[]; sides: ({ name: string; way: string | null } & Result)[]; rounds: Round[]
+export type TaskView = RunView & { setup: TaskSetup; fair: Fair; people: Person[]; sides: ({ name: string; way: string | null; /** once the run is done: the same for real */ real: Real | null } & Result)[]; rounds: Round[]
   /** the blind check */ compared: Verdict | null; answer: WorkAnswer | null; runs: RunView[]; together: WorkTogether }
 export type ExperimentAnswer = { runs?: RunView[]; one?: OneView; task?: TaskView; /** of a task, before the start */ plan?: string[]; fair?: Fair; ids?: number[]; table?: string; creature?: number
   form?: { questions: readonly string[]; places: { id: string; name: string }[]; rules: typeof RULES; sizes: readonly number[]; days: readonly number[]; task: typeof TASK_FORM }
@@ -136,9 +137,17 @@ export function makeExperiments(file: string, h: ExperimentHost) {
     const last = roundsOf(villagers(r.id), workOf(r.id), r.day).findLast((x) => x.sides.some((y) => y.line))
     return last ? `Round ${last.round}: ${last.sides.map((y) => y.line).filter(Boolean).join(' ')}` : 'They have begun.'
   }
-  function task1(r: Run, s: TaskSetup): TaskView {
+  /** Those of a side who are here for real: whom the copies were of, and new ones that were kept. */
+  function realSide(s: TaskSetup, m: Member[], side: 0 | 1, living: { creature: number; name: string | null }[]): Real {
+    return realOf(s, side, m.filter((x) => x.village === side).map((x) => {
+      const id = x.of_creature ?? (x.state === 'kept' && h.state(x.creature!, x.life!) === 'here' ? x.creature : null)
+      return { n: x.n, name: x.name, real: living.find((l) => l.creature === id) ?? null, was: x.of_name }
+    }))
+  }
+  async function task1(r: Run, s: TaskSetup): Promise<TaskView> {
+    const living = r.state === 'done' ? await h.living() : null
     const m = members(r.id), v = villagers(r.id), d = workOf(r.id), runs = series(r), first = taskOf(runs.find((x) => !x.chk) ?? r)!
-    return { ...view(r), setup: s, fair: fair(s), sides: s.sides.map((x, i) => ({ name: x.name, way: x.way, ...resultOf(i, v, d) })), rounds: roundsOf(v, d, r.day), compared: verdict(r, s, d), answer: workAnswer(r, s), runs: runs.map(view),
+    return { ...view(r), setup: s, fair: fair(s), sides: s.sides.map((x, i) => ({ name: x.name, way: x.way, real: living && realSide(s, m, i as 0 | 1, living), ...resultOf(i, v, d) })), rounds: roundsOf(v, d, r.day), compared: verdict(r, s, d), answer: workAnswer(r, s), runs: runs.map(view),
       people: m.map((x) => { const w = s.sides[x.village]!.who[x.n]!; return { side: x.village, n: x.n, name: x.name, new: 'new' in w ? w.new : null, of: x.of_creature === null ? null : { creature: x.of_creature, name: x.of_name }, creature: x.state === 'over' || x.state === 'gone' ? null : x.creature, state: x.state } }),
       together: togetherWork(first, runs.filter((x) => x.state === 'done').map((x) => { const dx = workOf(x.id); return { check: x.chk === 1, better: verdict(x, taskOf(x)!, dx)!.better, missed: dx.filter((y) => y.kind === 'late' || y.kind === 'missed').length } })) }
   }
@@ -153,7 +162,13 @@ export function makeExperiments(file: string, h: ExperimentHost) {
     const c = chaptersOf(r), last = c.findLast((x) => x.line !== null)
     return last ? `Day ${last.day}: ${last.line}` : 'The first day has begun.'
   }
-  const view = (r: Run): RunView => ({ id: r.id, kind: taskOf(r) ? 'task' : 'village', series: r.series, no: r.no, check: r.chk === 1, question: taskOf(r)?.task ?? setupOf(r).question, state: r.state, day: r.day, days: taskOf(r)?.rounds ?? setupOf(r).days, part: r.part, stopping: r.stop === 1 && !isOver(r),
+  const outcome = (r: Run): Pick<RunView, 'better' | 'shared'> => {
+    const s = taskOf(r)
+    if (s) return { better: verdict(r, s)?.better ?? null, shared: null }
+    const a = answer(r)
+    return { better: a?.more ?? null, shared: a?.shared ?? null }
+  }
+  const view = (r: Run): RunView => ({ ...outcome(r), id: r.id, kind: taskOf(r) ? 'task' : 'village', series: r.series, no: r.no, check: r.chk === 1, question: taskOf(r)?.task ?? setupOf(r).question, state: r.state, day: r.day, days: taskOf(r)?.rounds ?? setupOf(r).days, part: r.part, stopping: r.stop === 1 && !isOver(r),
     held: r.held, heldUntil: r.held_until, why: r.why, madeAt: r.made, beganAt: r.began, endedAt: r.ended, keepUntil: isOver(r) && members(r.id).some((m) => m.state === 'here') ? r.keep_until : null, line: lineFor(r) })
   const series = (r: Run) => all<Run>('SELECT * FROM runs WHERE series = ? ORDER BY id', r.series)
   const missedIn = (d: Deed[]) => d.filter((x) => x.kind === 'late' || x.kind === 'missed').length
@@ -460,7 +475,7 @@ export function makeExperiments(file: string, h: ExperimentHost) {
       case 'experiment-list':
         only()
         return { runs: all<Run>('SELECT * FROM runs ORDER BY id DESC').map(view), form: { questions: QUESTIONS, places: Object.entries(PLACES).map(([id, p]) => ({ id, name: p.name })), rules: RULES, sizes: SIZES, days: DAYS, task: TASK_FORM } }
-      case 'experiment-get': only('id'); { const r = runOf(c.id), s = taskOf(r); return s ? { task: task1(r, s) } : { one: whole1(r) } }
+      case 'experiment-get': only('id'); { const r = runOf(c.id), s = taskOf(r); return s ? { task: await task1(r, s) } : { one: whole1(r) } }
       case 'experiment-table': {
         only('id')
         const r = runOf(c.id), ofs = (m: Member) => m.of_name ?? (m.of_creature === null ? null : `number ${m.of_creature}`)

@@ -98,6 +98,8 @@ test('a run from the first morning to the answer: the story has only what was do
   assert.match(v.answer!.note, /One run can be chance/)
   assert.ok(v.answer!.turn && /gives/.test(v.answer!.turn.lines[0]!.text) && /hides/.test(v.answer!.turn.lines[1]!.text))
   assert.equal(v.line, v.answer!.text)
+  assert.deepEqual([v.better, v.shared, v.runs[0]!.better], [0, v.answer!.shared, 0])
+  for (const c of v.chapters) assert.deepEqual(c.found, [0, 1].map((g) => deeds.filter((d) => d.kind === 'found' && d.day === c.day && d.village === g).map((d) => ({ n: d.who, amount: d.amount }))))
   // nobody lives now, but one can still be kept for a day; a helper that starts anew stops their programs again
   w.calls.length = 0
   w.reopen()

@@ -311,10 +311,10 @@ in the morning and at noon, and may give, ask, say something, hide what it has, 
 
 | | |
 |---|---|
-| `GET /api/experiments` | all runs, the newest first, and in `form` what can be chosen |
+| `GET /api/experiments` | all runs, the newest first, each with `better` (0, 1, or `null` for neither or not over) and, for villages, `shared`, and in `form` what can be chosen |
 | `POST /api/experiments` `{"set":{"model":"<id>"}}` | what it would cost (`estimate`); nothing begins |
 | the same with `"start":true` | begins; answers with `ids`. When it costs more than the lab has today it is refused, unless you add `"wait":true`: then it stops when the money is used up and goes on after midnight |
-| `GET /api/experiments/<id>` | the whole story: `chapters`, `answer`, `villagers`, and `together` for all runs of the same |
+| `GET /api/experiments/<id>` | the whole story: `chapters` (each with `found`: how much each one found that morning), `answer`, `villagers`, and `together` for all runs of the same |
 | `POST .../stop` | today goes on until its evening, then it ends |
 | `POST .../keep` `{"village":0,"n":3,"name":"Four"}` | makes one a creature of its own, up to 24 hours after the end |
 | `POST .../again` `{"times":5,"start":true}` | the same once more; with `"check":true` with the first rule in both villages |
@@ -366,6 +366,11 @@ The same work done in two ways, side by side, by copies: which way is better? Th
   twenty, and otherwise "Too close to say". Runs without a difference are not counted in that. `.../again` with `"check":true` puts the first side on both.
 - `GET /api/experiments/<id>` has `sides` (paper, messages, minutes of work), `rounds` (the story, made only from what they did), `compared`, `answer` and
   `together`. In the list, `kind` is `task` or `village`. `POST .../keep` takes `side` and `n`.
+- **Do it for real.** Once a run is done, each of its `sides` has `real`. `give` says where it goes (`to`: `jobs` for one creature, `team-projects` for more) and has the
+  `body` to send there: the task, how to do it, what counts, and who. The two addresses take it as it is; nothing is given before you send it. As with
+  every job, a text that names somebody whom they do not know is asked about first (409 with `needs: "names"`; send `namesOk: true` with it). `lead` is the one who
+  your own words say leads; it is `null` when they name nobody, and then you are in charge and write the steps. `missing` lists who took part and is not here
+  (a new one that was not kept, or one that died), and `notes` says in sentences what is different from the experiment. `give` is `null` when nobody is left.
 - When the results could not be compared the run is `failed`, and both papers are there: `POST .../compare` tries again, with another `judge` if you like.
 - The copies need an engine that knows of such work: push the engine first. Nothing of this has run with a real model yet.
 
