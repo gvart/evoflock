@@ -23,7 +23,7 @@ test('the page of the models has none of the words of the machinery, and says no
 })
 
 test('the new look has none of the words of the machinery either', () => {
-  const texts = pages('new').filter((f) => f.endsWith('.js')).flatMap((f) => (lines(f).join('\n').match(/>[^<>{}=;]*[a-z]{3}[^<>{}=;]*</g) ?? []).map((t) => `${f}: ${t}`))
+  const texts = pages('new').filter((f) => f.endsWith('.js')).flatMap((f) => (lines(f).join('\n').match(/>[^<>{}=;]*[a-z]{3}[^<>{}=;]*</g) ?? []).map((text) => ({ f, text })))
   assert.ok(texts.length > 30)
-  for (const t of texts) assert.doesNotMatch(t, /\brelay\b|\bPi\b|\bMCP\b|\brunner\b|\bharness\b|\bdaemon\b|\btoken\b/i)
+  for (const { f, text } of texts) assert.doesNotMatch(text, /\brelay\b|\bPi\b|\bMCP\b|\brunner\b|\bharness\b|\bdaemon\b|\btoken\b/i, `${f}: ${text}`)
 })
