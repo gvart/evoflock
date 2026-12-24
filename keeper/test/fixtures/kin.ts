@@ -4,9 +4,8 @@ import { chmodSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'n
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { start, type Body } from '../../src/evolve.ts'
-import { png } from './board-mock.ts'
 import { demo, DEMO_PASSWORD, type Demo } from './demo.ts'
-import { createBrain } from './seed.ts'
+import { createBrain, fakePng } from './seed.ts'
 
 const DAY = 86_400_000
 export type Kin = Demo & { /** asks as somebody who is signed in */ api(path: string, body?: unknown, method?: string): Promise<any>; /** the creature that came out of Alba and Moss */ fern: number }
@@ -53,8 +52,8 @@ export async function kin(o: { port?: number } = {}): Promise<Kin> {
   const left = (JSON.parse(readFileSync(file, 'utf8')) as any[]).at(-1).archivePath as string, drawings = join(left, 'home', 'drawings'), page = join(left, 'canvas-copies')
   for (const dir of [left, join(left, 'home')]) { mkdirSync(dir, { recursive: true }); chmodSync(dir, 0o755) }
   for (const dir of [drawings, page]) mkdirSync(dir, { recursive: true })
-  for (let i = 0; i < 14; i++) { const f = join(drawings, i ? `sketch-${i}.png` : 'the owl that looked back at me.png'), at = (now - (4 + i) * DAY) / 1000; writeFileSync(f, png(240, 160, [40 + i * 14, 90, 160], [230, 180 - i * 8, 120])); utimesSync(f, at, at) }
-  writeFileSync(join(page, '1.png'), png(480, 300, [30, 40, 90], [240, 200, 140]))
+  for (let i = 0; i < 14; i++) { const f = join(drawings, i ? `sketch-${i}.png` : 'the owl that looked back at me.png'), at = (now - (4 + i) * DAY) / 1000; writeFileSync(f, fakePng(240, 160)); utimesSync(f, at, at) }
+  writeFileSync(join(page, '1.png'), fakePng(480, 300))
   writeFileSync(join(page, 'index.json'), JSON.stringify({ versions: [{ id: '1', at: now - 3 * DAY, size: 100, files: 1, picture: true }] }))
 
   const { mix } = await api('/mix', { a: { creature: 1 }, b: { creature: 2 } })
