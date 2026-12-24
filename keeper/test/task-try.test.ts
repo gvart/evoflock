@@ -2,13 +2,14 @@
 // model that compares are not real here; experiments-e2e.test.ts has real engines.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { makeExperiments, type ExperimentHost } from '../src/experiments.ts'
 import type { Estimate, Work } from '../src/lab.ts'
 import { Refused } from '../src/minds.ts'
 import { compared, comparing, differs, fair, luck, namesOf, readTask, togetherWork, unnamed, verdictOf } from '../src/task-try.ts'
+import { wordsOf, type Words } from '../src/words.ts'
 
 const T = Date.UTC(2026, 11, 24, 8), MIN = 60_000, DAY = 86_400_000
 const FREE: Estimate = { free: true, about: 0, most: 0, big: false, fits: true, lab: { limit: 5, today: 0, left: 5, fills: null } }
@@ -50,7 +51,7 @@ function world(play: (me: Me) => Promise<void>) {
   const start = async (set: Record<string, unknown> = {}, more: Record<string, unknown> = {}) => (await ask({ do: 'experiment-new', set: { ...SET, ...set }, start: true, ...more })).ids!
   const get = async (id: number) => (await ask({ do: 'experiment-get', id })).task!
   const until = async (id: number, fn: (v: Awaited<ReturnType<typeof get>>) => boolean = (v) => ['done', 'stopped', 'failed'].includes(v.state)) => { for (let i = 0; i < 400; i++) { const v = await get(id); if (fn(v)) return v; await step() } throw new Error(`not in time: ${(await get(id)).line}`) }
-  return { w, now, ask, step, start, get, until, made, alive, held, awake, said, asked, calls, works, most: () => most, tick: () => x.tick(), reopen: () => { x.close(); x = makeExperiments(file, host) } }
+  return { w, now, ask, step, start, get, until, made, alive, held, awake, said, asked, calls, works, most: () => most, tick: () => x.tick(), file, forget: (words: Words[]) => x.forget(words), reopen: () => { x.close(); x = makeExperiments(file, host) } }
 }
 /** Alba writes, Moss makes it good where it leads, and both call it ready in the next round. */
 const plain = async (me: Me) => {
@@ -95,6 +96,20 @@ test('from the plan to the answer: both sides work, somebody compares blind, and
   assert.match((await w.get(id!)).sides[0]!.paper!.text, /GOOD/)
   assert.match((await w.ask({ do: 'experiment-table', id })).table!, /^run,same on both sides,round,time,side,who,copy of,what,seconds,words\r\n1,no,1,.*,Moss leads,Alba,Alba,write,/)
   assert.deepEqual((await w.ask({ do: 'experiment-list' })).runs!.map((r) => [r.kind, r.line]), [['task', v.line]])
+})
+
+test('a memory that is deleted for good goes from what the copies wrote, said and were found to have, also when one says it later', async () => {
+  const SAID = 'The tide is always late in Lisbon.', files = (f: string) => ['', '-wal'].map((x) => f + x).filter(existsSync).some((x) => readFileSync(x).includes(SAID))
+  const w = world(async (me) => { if (me.round > 1) { await me.act({ do: 'ready' }); return } await me.act({ do: 'say', words: SAID }); if (me.name === 'Alba') await me.act({ do: 'write', text: `Day 1: castle.\n${SAID} GOOD` }) })
+  w.w.judge = () => JSON.stringify({ counts: [1, 2].map((n) => ({ n, first: { points: 9, found: SAID }, second: { points: 2, found: 'x' } })) })
+  const [id] = await w.start(), v = await w.until(id!)
+  assert.deepEqual([JSON.stringify(v).includes(SAID), files(w.file)], [true, true])
+  w.forget(wordsOf([SAID]))
+  const now = await w.get(id!)
+  assert.deepEqual([JSON.stringify(now).includes(SAID), files(w.file), now.state, now.sides[0]!.paper !== null, now.rounds.length], [false, false, 'done', true, v.rounds.length])
+  assert.match(JSON.stringify(now), /\[deleted\]/)
+  const [next] = await w.start(), later = await w.until(next!)
+  assert.deepEqual([later.state, JSON.stringify(later).includes(SAID), files(w.file)], ['done', false, false])
 })
 
 test('six times: how sure it is, and a check with the same on both sides', async () => {

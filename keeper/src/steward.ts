@@ -680,6 +680,7 @@ export function makeSteward(o: StewardOptions) {
     for (let k = todo[0]; k; k = todo[0]) {
       forgetInGenomes(dir, new Set(k.marks))
       if (existsSync(trialsFile)) trials().forget(k.creature, new Set(k.marks))
+      if (k.words?.length && anyExperiments()) experiments().forget(k.words)
       const left: number[] = []
       for (const id of k.left) {
         const env = envFor(id), life = env ? lifeOf(env) : null

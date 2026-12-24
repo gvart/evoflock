@@ -138,13 +138,15 @@ export function makeTrials(file: string, o: TrialHost) {
     const { now: _, ...rest } = r as Of<'train'>; put(rest as Run) }
   const put = (r: Run) => db.prepare('INSERT INTO runs (id, at, data) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET at = excluded.at, data = excluded.data').run(r.id, r.at, JSON.stringify(r))
   const save = (j: Job) => { if (!j.dead) write(j.run) }
-  const keepMind = (run: string, n: number, g: Genes) => db.prepare('INSERT INTO minds (run, n, genes) VALUES (?, ?, ?) ON CONFLICT(run, n) DO UPDATE SET genes = excluded.genes').run(run, n, JSON.stringify(g))
+  /** These genes without what was deleted for good, also since they were read. */
+  const without = (g: Genes): Genes => Object.fromEntries(Object.entries(g).map(([k, v]) => [k, Array.isArray(v) ? v.filter((i: Item | string) => typeof i === 'string' || !isGone(i, o.gone)) : v])) as Genes
+  const keepMind = (run: string, n: number, g: Genes) => db.prepare('INSERT INTO minds (run, n, genes) VALUES (?, ?, ?) ON CONFLICT(run, n) DO UPDATE SET genes = excluded.genes').run(run, n, JSON.stringify(without(g)))
   function mind(run: string, n: number): Genes {
     const r = db.prepare('SELECT genes FROM minds WHERE run = ? AND n = ?').get(run, n) as { genes: string } | undefined
     if (!r) throw new Refused(404, 'its genes are not kept any more')
     return JSON.parse(r.genes) as Genes
   }
-  const drop = (id: string) => { plans.delete(id); const j = live.get(id); if (j) { j.dead = true; j.stop.abort() } db.prepare('DELETE FROM minds WHERE run = ?').run(id); db.prepare('DELETE FROM runs WHERE id = ?').run(id) }
+  const drop = (id: string) => { plans.delete(id); const j = live.get(id); if (j) { j.dead = true; j.stop.abort(); /* its calls still come to an end, but nobody can read it from now on */ live.delete(id) } db.prepare('DELETE FROM minds WHERE run = ?').run(id); db.prepare('DELETE FROM runs WHERE id = ?').run(id) }
   for (const r of all()) if (r.state === 'planned') write(r)
   else if (r.state === 'running') write({ ...r, state: 'stopped', why: 'the helper started again; let it go on' })
 
@@ -524,7 +526,7 @@ export function makeTrials(file: string, o: TrialHost) {
   async function doPlan(j: Job, who: { w: Whom; m: Mind }[]): Promise<void> {
     const r = j.run as Of<'plan'>, tests = [...TESTS, ...own()].slice(0, 40)
     say(j, 'The genes of all are compared.')
-    const p = await read(j, model(r.model), planning(r.goal, who.map((x, i) => ({ n: i + 1, genes: x.m.genes })), tests), HELP, (s) => planned(s, who.length, tests.length)), a = who[p.a - 1]!, b = who[p.b - 1]!
+    const p = await read(j, model(r.model), planning(r.goal, who.map((x, i) => ({ n: i + 1, genes: without(x.m.genes) })), tests), HELP, (s) => planned(s, who.length, tests.length)), a = who[p.a - 1]!, b = who[p.b - 1]!
     r.plan = { a: a.w, b: b.w, names: [a.m.name ?? 'Unnamed', b.m.name ?? 'Unnamed'], why: p.why, tests: p.tests.map((n) => tests[n - 1]!.id), wishes: p.wishes }
   }
   /** Everybody who could be a parent: those who live, those whose life is over, and the files that were brought. */
@@ -698,7 +700,8 @@ export function makeTrials(file: string, o: TrialHost) {
     if (!env?.life) throw new Refused(404, 'no such creature')
     keeping.add(r.id)
     try { return await o.inTurn(creature!, async () => {
-      // it may have died, or been kept, while this waited
+      // it may have died while this waited, or this was deleted, as a memory in it was
+      run(r.id)
       const life = lifeNow(creature!)
       if (!life || life.lifeId !== lifeId) throw new Refused(409, GONE)
       if (isOver({ ...env, ...env.life! })) throw new Refused(409, OVER)
@@ -822,8 +825,7 @@ export function makeTrials(file: string, o: TrialHost) {
   const born = (id: unknown, n: unknown): { r: Of<'breed'>; kid: Kid; genes: Genes } => {
     const { r, kid } = child(id, n)
     if (kid.round === 0) throw new Refused(409, 'this is one of the parents, who live or lived already')
-    const genes = Object.fromEntries(Object.entries(mind(r.id, kid.n)).map(([k, v]) => [k, Array.isArray(v) ? v.filter((i: Item | string) => typeof i === 'string' || !isGone(i, o.gone)) : v])) as Genes
-    return { r, kid, genes }
+    return { r, kid, genes: without(mind(r.id, kid.n)) }
   }
   return {
     async handle(c: Record<string, unknown>): Promise<Result> {
