@@ -44,7 +44,6 @@ test('the menu has what each size needs, and no more', async ({ page }) => {
   }
   // with many, one creature's pages are there only while you look at it
   await page.getByRole('link', { name: 'Lab' }).click()
-  await settled(page)
   await expect.poll(() => entries(page)).toEqual(['Everyone', 'Jobs', 'Lab', 'Talk', 'Settings'])
 })
 
@@ -52,7 +51,7 @@ test('a page opens under its address, back goes back, and an address of nothing 
   const wrong = await enter(page)
   await page.getByRole('link', { name: 'Story', exact: true }).click()
   await expect(page).toHaveURL(/#\/c\/1\/story$/)
-  await expect(page.getByRole('heading', { name: 'Story' })).toBeVisible()
+  await expect(page).toHaveTitle('Story, Alba · Observatory')
   await settled(page)
   await expect(page.locator('#page h1')).toBeFocused()
   await page.goBack()
