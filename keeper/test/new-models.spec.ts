@@ -1,0 +1,234 @@
+// Connecting an AI and the Models page of the new look, over the real steward, relay and list of models. The servers of
+// models are stand-ins: no real one is asked.
+import { expect, test, type Page } from '@playwright/test'
+import { sideways, small, weak } from './fixtures/look-checks.ts'
+import { good, modelServer, modelsWorld, noTools, paidWorld } from './fixtures/models-world.ts'
+import { PASSWORD } from './fixtures/seed.ts'
+
+async function enter(page: Page, base: string, hash: string, o: { width?: number; theme?: string } = {}): Promise<string[]> {
+  const wrong: string[] = []
+  await page.setViewportSize({ width: o.width ?? 1440, height: 900 })
+  await page.addInitScript((t) => { localStorage.setItem('theme', t); localStorage.setItem('size', 'team') }, o.theme ?? 'dark')
+  await page.goto(`${base}/new/${hash}`)
+  await page.getByLabel('Password').waitFor()
+  page.on('pageerror', (e) => wrong.push(String(e)))
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.keyboard.press('Enter')
+  await page.locator('#page h1').waitFor()
+  return wrong
+}
+const press = (page: Page, name: string | RegExp) => page.locator('#page').getByRole('button', { name, exact: typeof name === 'string' }).click()
+const card = (page: Page, name: string) => page.locator('article').filter({ has: page.getByRole('heading', { name, exact: true }) })
+const title = (page: Page, name: string) => expect(page.getByRole('heading', { level: 1, name })).toBeVisible()
+
+test('one’s own server: a wrong key says so, then the model is chosen, tried, named and given', async ({ page }) => {
+  const x = await modelsWorld(), s = await modelServer(good, 'sk-SENTINEL-key-9876')
+  try {
+    const wrong = await enter(page, x.w.base, '#/models')
+    await title(page, 'What they think with')
+    await page.getByRole('link', { name: 'Connect a model', exact: true }).first().click()
+    await press(page, /^Own server/)
+    await press(page, 'Look for it')
+    await expect(page.getByRole('alert')).toHaveText('Enter its address first.')
+    await page.getByLabel('Its address').fill(s.at)
+    await page.getByLabel('Its key, if it has one').fill('not-the-key-at-all')
+    await press(page, 'Look for it')
+    await expect(page.getByRole('alert')).toContainText(/key/)
+    await page.getByLabel('Its key, if it has one').fill('sk-SENTINEL-key-9876')
+    await press(page, 'Look for it')
+    await title(page, 'Which model?')
+    await expect(page.locator('#page h1')).toBeFocused()
+    await expect(page.getByRole('radio')).toHaveCount(5)
+    await expect(page.getByRole('radio', { name: '<b>odd</b>:1b' })).toBeVisible() // as text
+    await page.getByLabel('Search models').fill('GEMMA')
+    await expect(page.getByRole('radio')).toHaveCount(1)
+    await page.getByRole('radio').click()
+    const added = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/models'))
+    await press(page, 'Next')
+    expect((await added).postDataJSON()).toEqual({ name: 'gemma3:12b', provider: 'local', modelId: 'gemma3:12b', baseUrl: s.at, key: 'sk-SENTINEL-key-9876' })
+    await expect(page.getByText('It can use tools')).toBeVisible({ timeout: 20_000 })
+    await press(page, 'Next')
+    await page.getByLabel('What you call it').fill('<i>Cellar</i>')
+    await press(page, 'Give it to a creature')
+    await page.getByRole('dialog').getByRole('button', { name: 'Give it' }).click()
+    await expect(card(page, '<i>Cellar</i>')).toContainText('Ready, tested today')
+    expect(x.entries()[0]).toMatchObject({ name: '<i>Cellar</i>', keyEnd: '9876', test: { tools: true } })
+    expect(await page.evaluate(() => document.documentElement.outerHTML + location.href + JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain('SENTINEL')
+    expect(wrong).toEqual([])
+  } finally { await x.close(); await s.close() }
+})
+
+test('one that can’t use tools is refused in words, and is gone when it is not kept', async ({ page }) => {
+  const x = await modelsWorld(), s = await modelServer(noTools)
+  try {
+    await enter(page, x.w.base, '#/models/new/ollama')
+    await page.getByLabel('Its address').fill(s.at)
+    await press(page, 'Look for it')
+    await page.getByRole('radio', { name: /qwen3/ }).click()
+    await press(page, 'Next')
+    await expect(page.getByText(/can’t use tools/)).toBeVisible({ timeout: 20_000 })
+    await press(page, 'Don’t keep it')
+    await title(page, 'Who makes it?')
+    expect(x.entries()).toEqual([])
+  } finally { await x.close(); await s.close() }
+})
+
+test('a paid one: its price is shown, the limit is checked, it is asked only when told to, and the limit can be changed', async ({ page }) => {
+  const x = await paidWorld()
+  try {
+    const wrong = await enter(page, x.w.base, '#/models/new/openrouter')
+    await page.getByLabel(/^Paste the key/).fill('sk-or-v1-0123456789abcdef')
+    await press(page, 'Check the key')
+    await page.getByRole('radio', { name: /z\/plain/ }).click()
+    await press(page, 'Next')
+    await title(page, 'How much may it spend?')
+    await expect(page.getByText(/^Reading \$/)).toBeVisible()
+    await page.getByLabel('Dollars a day').fill('0.001')
+    await press(page, 'Next')
+    await expect(page.getByRole('alert').first()).toContainText('Enter an amount in dollars')
+    await page.getByLabel('Dollars a day').fill('3')
+    await page.getByLabel('Dollars a week').fill('2')
+    await press(page, 'Next')
+    await expect(page.getByRole('alert')).toContainText('A week can’t be less than a day.')
+    await page.getByLabel('Dollars a week').fill('9.50')
+    await press(page, 'Next')
+    await title(page, 'Does it work?')
+    expect(x.entries()[0]).toMatchObject({ provider: 'openrouter', money: { day: 3, week: 9.5 }, test: null })
+    await press(page, 'Ask it now')
+    await expect(page.getByText('It can use tools')).toBeVisible({ timeout: 20_000 })
+    await press(page, 'Next')
+    await press(page, 'To the list')
+    await expect(card(page, 'plain')).toContainText('of $3.00')
+    await card(page, 'plain').getByRole('button', { name: 'Change the limit' }).click()
+    await page.getByLabel('A day, in $').fill('4')
+    await page.getByRole('button', { name: 'Set the limit' }).click()
+    await expect(card(page, 'plain')).toContainText('of $4.00')
+    await card(page, 'plain').getByRole('button', { name: 'More for plain' }).click()
+    await page.getByRole('menuitem', { name: 'Remove it' }).click()
+    await page.getByRole('button', { name: 'Remove it' }).click()
+    await expect(card(page, 'plain')).toHaveCount(0)
+    expect(x.entries()).toEqual([])
+    expect(wrong).toEqual([])
+  } finally { await x.close() }
+})
+
+test('one without a fixed price gets a limit in hours, and says that nothing is counted', async ({ page }) => {
+  const x = await paidWorld()
+  try {
+    await enter(page, x.w.base, '#/models/new/openrouter')
+    await page.getByLabel(/^Paste the key/).fill('sk-or-v1-0123456789abcdef')
+    await press(page, 'Check the key')
+    await page.getByRole('radio', { name: /z\/auto/ }).click()
+    await press(page, 'Next')
+    await expect(page.getByText(/^This model has no fixed price/)).toBeVisible()
+    await press(page, 'Go on without a price')
+    await title(page, 'Does it work?')
+    expect(x.entries()[0]!.money).toBeUndefined()
+  } finally { await x.close() }
+})
+
+test('a key under the wrong maker can be moved, and the token of a plan is no key', async ({ page }) => {
+  const x = await modelsWorld()
+  try {
+    await enter(page, x.w.base, '#/models/new/openai')
+    await page.route('**/api/models/look', (r) => r.fulfill({ json: { models: [{ id: 'gemini-x', contextWindow: 1_000_000, price: null }] } }))
+    await page.getByLabel(/^Paste the key/).fill('AIzaSyA-0123456789abcdef')
+    await press(page, 'Check the key')
+    await expect(page.getByRole('alert')).toContainText('This key is from Gemini, not from OpenAI.')
+    const looked = page.waitForRequest('**/api/models/look')
+    await press(page, 'Use it for Gemini')
+    expect((await looked).postDataJSON()).toEqual({ provider: 'gemini', key: 'AIzaSyA-0123456789abcdef' })
+    await title(page, 'Which model?')
+    await press(page, 'Back')
+    await page.getByLabel(/^Paste the key/).fill(`sk-ant-oat01-${'a'.repeat(30)}`)
+    await press(page, 'Check the key')
+    await press(page, 'Use it for the plan')
+    await title(page, 'Sign in with your plan')
+    await expect(page.getByLabel('Paste the code that Claude shows you')).toHaveValue(/^sk-ant-oat01/)
+  } finally { await x.close() }
+})
+
+test('a Claude plan: Claude’s page opens, its code connects, and a refused one asks for a new one', async ({ page }) => {
+  const x = await modelsWorld()
+  try {
+    await enter(page, x.w.base, '#/models/new/claude')
+    let state = 'failed'
+    await page.route('**/claude/login', (r) => r.fulfill({ json: { url: 'https://claude.ai/oauth/x', loginId: 'l1' } }))
+    await page.route('**/claude/login/code', (r) => r.fulfill({ json: { state, kind: 'subscription', checkedAt: 1 } }))
+    for (const s of ['failed', 'connected']) {
+      state = s
+      await press(page, 'Sign in with Claude')
+      await expect(page.getByRole('link', { name: 'Open Claude’s page' })).toHaveAttribute('href', 'https://claude.ai/oauth/x')
+      await page.getByLabel('Paste the code that Claude shows you').fill('a-code-of-enough-length')
+      await press(page, 'Connect')
+      if (s === 'failed') await expect(page.getByRole('alert')).toContainText('Claude didn’t accept this')
+    }
+    await title(page, 'Done')
+  } finally { await x.close() }
+})
+
+test('a small free one shows how far it is, and can be stopped', async ({ page }) => {
+  const x = await modelsWorld()
+  const offers = [{ id: 'a', name: 'Small 4B', maker: 'Someone', licence: 'Apache 2.0', licenceUrl: 'https://example.com/l', bytes: 2.7e9, program: 3e8, needs: 7e9, note: 'The better one.', no: null, best: true }, { id: 'b', name: 'Tiny 2B', maker: 'Someone', licence: 'Apache 2.0', licenceUrl: 'https://example.com/l', bytes: 1.3e9, program: 3e8, needs: 4e9, note: 'Faster.', no: 'It needs more memory.', best: false }]
+  let f: Record<string, unknown> = { phase: 'none', id: null, have: 0, error: null, model: null, memory: 8e9, offers }
+  try {
+    await enter(page, x.w.base, '#/models')
+    await page.route('**/api/models/free', (r) => { const m = r.request().method(); if (m === 'POST') f = { ...f, phase: 'model', id: 'a', have: 1.35e9 }; if (m === 'DELETE') f = { ...f, phase: 'none', id: null, have: 0 }; return r.fulfill({ json: f }) })
+    await page.evaluate(() => { location.hash = '#/models/new' })
+    await press(page, /^I have none of these/)
+    await expect(page.getByRole('radio', { name: /Tiny 2B/ })).toBeDisabled()
+    await press(page, 'Download 3.0 GB')
+    await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50')
+    await expect(page.getByText('1.4 GB of 2.7 GB is here.')).toBeVisible()
+    await press(page, 'Stop and delete it')
+    await expect(page.getByRole('radio', { name: /Small 4B/ })).toBeVisible()
+  } finally { await x.close() }
+})
+
+test('nothing scrolls sideways and everything can be pressed on a phone', async ({ page }) => {
+  const x = await paidWorld()
+  try {
+    await enter(page, x.w.base, '#/models', { width: 390 })
+    expect(await small(page)).toEqual([])
+    for (const hash of ['#/models', '#/models/new', '#/models/new/openrouter']) {
+      await page.evaluate((h) => { location.hash = h }, hash)
+      if (hash !== '#/models') await expect(page.getByText('Connect a model', { exact: true })).toBeVisible()
+      for (const width of [320, 390, 960, 1440]) { await page.setViewportSize({ width, height: 844 }); await page.waitForTimeout(60); expect(await sideways(page), `${hash} ${width}`).toBe(false) }
+      await page.setViewportSize({ width: 390, height: 844 })
+    }
+    await page.getByLabel(/^Paste the key/).fill('sk-or-v1-0123456789abcdef')
+    await press(page, 'Check the key')
+    await title(page, 'Which model?')
+    expect(await sideways(page)).toBe(false)
+    expect(await small(page)).toEqual([])
+    await page.getByRole('radio', { name: /z\/dear/ }).click()
+    await press(page, 'Next')
+    await title(page, 'How much may it spend?')
+    expect(await sideways(page)).toBe(false)
+    expect(await small(page)).toEqual([])
+  } finally { await x.close() }
+})
+
+for (const theme of ['dark', 'light']) {
+  test(`every text can be read, from the list to the limits: ${theme}`, async ({ page }) => {
+    const x = await paidWorld()
+    try {
+      await enter(page, x.w.base, '#/models', { theme })
+      expect(await weak(page)).toEqual([])
+      await page.evaluate(() => { location.hash = '#/models/new' })
+      await title(page, 'Who makes it?')
+      expect(await weak(page)).toEqual([])
+      await press(page, /^OpenRouter/)
+      await press(page, 'Check the key')
+      await expect(page.getByRole('alert')).toHaveText('Paste the key first.')
+      expect(await weak(page)).toEqual([])
+      await page.getByLabel(/^Paste the key/).fill('sk-or-v1-0123456789abcdef')
+      await press(page, 'Check the key')
+      await page.getByRole('radio', { name: /z\/dear/ }).click()
+      expect(await weak(page)).toEqual([])
+      await press(page, 'Next')
+      await title(page, 'How much may it spend?')
+      expect(await weak(page)).toEqual([])
+    } finally { await x.close() }
+  })
+}

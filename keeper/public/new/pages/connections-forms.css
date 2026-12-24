@@ -1,0 +1,51 @@
+/* Connecting an AI (connections-forms.js) and the signs of the services */
+.sgn { display: grid; place-items: center; flex: none }
+.aiq { display: flex; flex-direction: column; gap: 16px; max-width: 900px; min-width: 0 }
+.sg + .aiq { margin-top: 22px }
+.aim { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 12px; max-width: 820px }
+.aim.two { grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)) }
+.aim > button, .aifr { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; min-height: 136px; padding: 18px; border: 0; border-radius: 18px; background: var(--surface); color: var(--t1); font: inherit; text-align: left; cursor: pointer }
+.aim > button:hover, .aifr:hover { background: var(--raised) }
+.aim > button b, .aifr b { display: block; font-size: 17px; font-weight: 650 }
+.aim > button .sm, .aifr .sm { display: block; margin-top: 2px; color: var(--t2) }
+.aim > [aria-checked=true] { box-shadow: inset 0 0 0 2px var(--acc) }
+.aim > button:disabled { cursor: default; background: none; box-shadow: inset 0 0 0 1px var(--line) }
+.aifr { flex-direction: row; align-items: center; min-height: 72px; width: 100%; max-width: 820px; margin-top: 12px }
+.aif { display: flex; flex-direction: column; gap: 6px; min-width: 0; width: 100%; max-width: 520px }
+.aif > label { font-size: 15px; color: var(--t2) }
+.aif > .fd { width: 100%; height: 50px } .aif > [aria-invalid] { border-color: var(--danger) }
+.aif.big > .fd { height: 60px; font-size: 24px; font-weight: 650 }
+.aip2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 14px 16px; max-width: 620px }
+.aiw { color: var(--danger); font-size: 15px; font-weight: 600 }
+.aiw .tx { min-height: 44px; vertical-align: middle }
+.ain { max-width: 640px; color: var(--t2) }
+.aib { display: flex; align-items: center; gap: 12px; color: var(--t2) } .aib:empty { display: none }
+.spn { flex: none; width: 18px; height: 18px; border: 2.5px solid var(--edge); border-top-color: var(--acc); border-radius: 50% }
+@media (prefers-reduced-motion: no-preference) { .spn { animation: aisp .9s linear infinite } }
+@keyframes aisp { to { transform: rotate(360deg) } }
+.aio { display: flex; align-items: center; gap: 10px; color: var(--ok); font-weight: 600 }
+.aid { display: flex; flex-direction: column; gap: 10px; max-width: 620px } .aid .tr { margin: 4px 0 }
+.ais { display: flex; flex-direction: column; gap: 20px }
+.ais > li { display: flex; gap: 14px } .ais > li > span { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--raised); color: var(--t2); font-size: 14px; font-weight: 650 }
+.ais > li > div { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-top: 2px }
+.ais p .tx, .aid p .tx, .aid .tg .tx, .aiq .sm .tx { gap: 5px }
+.ais p .tx, .aid p .tx, .aiq .sm .tx { min-height: 0; white-space: normal; text-decoration: underline; text-underline-offset: 3px }
+.ais p, .aid p { max-width: 100% }
+.aig .btn { min-height: 50px } .aig .pri { min-width: 130px }
+.aiq #ai-find { width: min(320px, 100%) }
+.aich { min-height: 44px; border-radius: 22px; box-shadow: inset 0 0 0 1px var(--edge) }
+.aiend { margin-left: auto }
+.ail { max-height: 380px; overflow: auto; margin: 0 -12px; scrollbar-width: thin; scrollbar-color: var(--edge) transparent }
+.aih, .ail > button { display: grid; grid-template-columns: 22px minmax(0, 1fr) 130px 76px 76px 60px; align-items: center; gap: 0 16px; width: 100%; padding: 0 12px }
+.own > .aih, .own > button { grid-template-columns: 22px minmax(0, 1fr) 130px }
+.aih { position: sticky; top: 0; z-index: 1; min-height: 28px; background: var(--bg); font-size: 14px; font-weight: 600; color: var(--t3) }
+.ail > button { min-height: 52px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--t1); font: inherit; text-align: left; cursor: pointer }
+.ail > button:hover:enabled, .ail > [aria-checked=true] { background: var(--raised) } .ail > button:disabled { cursor: default; color: var(--t3) }
+.ail > button:focus-visible { outline-offset: -2px }
+.ail b { font-weight: 600 } .ail b, .ail .el .sm { display: block; overflow: hidden; text-overflow: ellipsis }
+.ail i { width: 20px; height: 20px; border: 2px solid var(--check); border-radius: 50% } .ail [aria-checked=true] i { border: 7px solid var(--acc) }
+.aic { font-size: 15px; color: var(--t2) }
+.m .ail { max-height: none; margin: 0 } .m .ail > button { display: flex; flex-wrap: wrap; gap: 0 12px; padding: 10px 0 10px 34px; position: relative }
+.m .ail > button > i { position: absolute; left: 4px; top: 13px } .m .ail .el { flex: 1 0 100%; white-space: normal; overflow-wrap: anywhere }
+.m .aic { font-size: 14px } .m .aic .mo { display: inline !important }
+.m .aig > .btn { flex: 1 1 auto } .m .aiq #ai-find { width: 100% }
