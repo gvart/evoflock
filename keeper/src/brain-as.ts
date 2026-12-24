@@ -157,7 +157,8 @@ if (op === 'name') {
   const here = db.prepare('SELECT 1 FROM nodes WHERE id = ? AND created_at = ?').get(id, made) !== undefined;
   // every wording it had: by them it is found where it went along
   const said = here ? [db.prepare('SELECT text FROM nodes WHERE id = ?').get(id).text, ...(has(db, 'revisions') ? db.prepare('SELECT before, after FROM revisions WHERE node_id = ? ORDER BY id DESC LIMIT 500').all(id).flatMap((r) => [r.before, r.after]) : [])] : [];
-  process.stdout.write(JSON.stringify({ here, texts: [...new Set(said)], grew: here ? ids('SELECT node_id AS id FROM derived_from WHERE from_node = ? ORDER BY id LIMIT 20') : [], from: here ? ids('SELECT from_node AS id FROM derived_from WHERE node_id = ? ORDER BY id LIMIT 20') : [] }));
+  const whys = here && has(db, 'revisions') ? db.prepare('SELECT DISTINCT why FROM revisions WHERE node_id = ? AND why IS NOT NULL ORDER BY id DESC LIMIT 500').all(id).map((r) => r.why) : [];
+  process.stdout.write(JSON.stringify({ here, texts: [...new Set(said)], whys, grew: here ? ids('SELECT node_id AS id FROM derived_from WHERE from_node = ? ORDER BY id LIMIT 20') : [], from: here ? ids('SELECT from_node AS id FROM derived_from WHERE node_id = ? ORDER BY id LIMIT 20') : [] }));
 } else if (op === 'genes') {
   const db = new DatabaseSync(fs.existsSync(brain + '-wal') ? brain : pathToFileURL(brain).href + '?immutable=1', { readOnly: true, timeout: 1000 });
   process.stdout.write(genes(db));
@@ -300,8 +301,8 @@ export const checkCopy = async (owner: Owner, brain: string, from: number, ms = 
 export const readGenes = async (owner: Owner, brain: string, from?: number, ms = 20_000): Promise<string> => ask(owner, brain, from === undefined ? 'genes' : 'genes-of', ms, from === undefined ? {} : { from })
 /** Every name a creature has had on the boards of this host, read as whoever keeps them. */
 export const boardNames = async (owner: Owner, board: string, ms = 10_000): Promise<string[]> => JSON.parse(await ask(owner, board, 'board-names', ms))
-/** Whether the brain has this memory, in which words it had it (`texts`), and which others came from it (`grew`) or it came from (`from`): they may say the same. */
-export const hasMemory = async (owner: Owner, brain: string, m: Memory, ms = 10_000): Promise<{ here: boolean; texts: string[]; grew: number[]; from: number[] }> => JSON.parse(await ask(owner, brain, 'has', ms, { list: m }))
+/** Whether the brain has this memory, in which words it had it (`texts`), why those changed (`whys`), and which others came from it (`grew`) or it came from (`from`): they may say the same. */
+export const hasMemory = async (owner: Owner, brain: string, m: Memory, ms = 10_000): Promise<{ here: boolean; texts: string[]; whys: string[]; grew: number[]; from: number[] }> => JSON.parse(await ask(owner, brain, 'has', ms, { list: m }))
 /** Saves the open file `from`, a copy of a brain, without these memories at `to`, whole and checked. `to` is empty when it had
  *  none of them. It is done beside `brain`, which is not touched. */
 export const forgetIn = async (owner: Owner, brain: string, from: number, to: string, list: Memory[], ms = 60_000): Promise<void> => { await ask(owner, brain, 'forget', ms, { from, to, list }) }

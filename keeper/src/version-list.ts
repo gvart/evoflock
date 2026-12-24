@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { Body, State } from './evolve.ts'
 import type { How } from './mind-keep.ts'
 import { Invalid } from './settings.ts'
+import type { Words } from './words.ts'
 
 /** The versions of a creature: whole copies of its brain, one file each, in its keeper's folder `backups`. What a person
  *  says of them, and the line they stand on, is in versions.json beside them. A file that is not in there yet is one
@@ -14,8 +15,8 @@ import { Invalid } from './settings.ts'
 export type Why = 'night' | 'hand' | 'backup' | 'before' | 'grew' | 'mixed'
 type Entry = { at: number; why: Why; /** the one it grew from */ parent: string | null; name?: string; note?: string; star?: true; /** when it was deleted: for a day that can be undone */ gone?: number; /** its body, and how far the next change was */ grown?: State }
 export type Memory = { id: number; /** its created_at. An id alone is not enough: after going back, the same number is given again */ made: number }
-/** A memory that is being deleted for good, and what still has it: names of versions, BRAIN and OLD. */
-export type Owed = Memory & { left: string[]; /** by these its wordings are found in what was made from its genes */ marks?: string[] }
+/** A memory that is being deleted for good, and what still has it: names of versions, BRAIN, OLD, JOURNAL and LOG. */
+export type Owed = Memory & { left: string[]; /** by these its wordings are found in what was made from its genes */ marks?: string[]; /** and by these in what was recorded */ words?: Words[] }
 export type Index = { /** the version it lives on from */ head: string | null; versions: Record<string, Entry>; forgotten: Owed[]; /** it is kept as this version is: see lock.ts */ locked?: { id: string; how: How; at: number } }
 export type Version = { id: string; at: number; why: Why; parent: string | null; name: string | null; note: string | null; star: boolean; /** null: from before it had one */ body: Body | null
   /** what takes it away: so many newer nights, or a time; null when it stays for good */
@@ -24,6 +25,8 @@ export type Version = { id: string; at: number; why: Why; parent: string | null;
 export const BRAIN = 'brain.db'
 /** The copies the engine made in its own folder before its tables changed. */
 export const OLD = 'pre-migration'
+/** What was recorded of it: by itself, and by the keeper. */
+export const JOURNAL = 'journal', LOG = 'log'
 const FILE = /^(brain|before-restore)-(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)\.db$/
 const INDEX = 'versions.json'
 /** A copy that is being written. It never has a name of a version, so half of one is never gone back to. */

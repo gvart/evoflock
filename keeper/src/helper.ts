@@ -22,6 +22,7 @@ import type { Cost, Stretch } from './projects.ts'
 import type { RoleAnswer } from './roles.ts'
 import type { ExperimentAnswer } from './experiments.ts'
 import { checkUntil, pause, resume, type PauseEnv } from './pause.ts'
+import type { Words } from './words.ts'
 import { finish, forgetMemory, goBack, OPENS_BRAIN, parseVersion, save, setVersion, TAKES_LONG, type VersionCommand } from './versions.ts'
 
 import { CHANGES_IT, keepAsItIs, LOCK_FILE, lockOf, NEVER, parseLock, setLock, type LockCommand } from './lock.ts'
@@ -59,6 +60,8 @@ export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: stri
   others?: () => Promise<string[]>
   /** The marks of memories that were deleted for good since this helper started. */
   gone?: () => ReadonlySet<string>
+  /** How a memory that is being deleted was worded where it came from: its record may have it when its brain does not. */
+  words?: Words[]
   /** Whom a new creature is born from, for the birth that is asked for. */
   seed?: Seed
   /** The same for a copy the lab makes: what it spends is the lab's money too. */
@@ -100,7 +103,7 @@ export type Result = { ok: boolean; error?: string; status?: number; waiting?: b
   /** the version that was saved, or what it was before it went back */ version?: string; /** what it was before something was mixed into it */ kept?: string
   /** a deleted memory: the copies that still have it, and the memories that came from it or that it came from */ left?: string[]; grew?: number[]; from?: number[]
   /** the creatures that were born with it, and lost it too; and those that still have it */ kin?: number[]; kinLeft?: number[]
-  /** by which its wordings are found; never for a page */ marks?: string[]
+  /** by which its wordings are found; never for a page */ marks?: string[]; words?: Words[]
   /** a mix that is being made, and what help with it would cost */ mix?: MixAnswer; estimate?: Estimate
   family?: Family; costs?: Costs
   catch?: CatchAnswer

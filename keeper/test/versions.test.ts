@@ -1,11 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { EventLog, REMOVED } from '../src/log.ts'
 import { handle, type HelperEnv } from '../src/helper.ts'
 import { BRAIN, isVersionFile, listBackups, listVersions, OLD, readIndex, versionFiles, writeIndex } from '../src/version-list.ts'
+import { tailJournal } from '../src/tail.ts'
+import { CUT } from '../src/words.ts'
 import { differences } from '../src/versions-view.ts'
 import { createBrain, makeWorld, PASSWORD, type World } from './fixtures/seed.ts'
 
@@ -257,6 +260,80 @@ test('when its brain cannot be changed nothing is deleted, not later either, and
   assert.ok(texts(w).includes(SECRET))
   assert.ok(texts(w, join(w.backupDir, id!)).includes(SECRET))
   assert.deepEqual(readIndex(w.backupDir).forgotten, [])
+}))
+
+/** What a recorder has of a creature with those traces: of two days, one of which it has not read to its end. */
+function recorded(w: W) {
+  const journal = join(w.dataDir, 'journal'), keeperData = join(w.root, 'keeper'), clock = { t: T }
+  mkdirSync(journal); mkdirSync(keeperData)
+  const line = (type: string, payload: unknown) => JSON.stringify({ at: T, wakeId: 1, type, payload }) + '\n'
+  const [one, two] = ['2026-12-19.jsonl', '2026-12-20.jsonl'].map((f) => join(journal, f)) as [string, string]
+  appendFileSync(one, line('memory-added', { id: 2, kind: 'episode', text: SECRET }) + line('said', { text: 'Tea?' }))
+  appendFileSync(two, line('prompt', { prompt: `Things you remember:\n- [2, episode] ${SECRET}\n- [3, belief] People have secrets.` }) + line('belief-revised', { id: 2, before: 'Vera has a palladium box', after: SECRET, why: 'I looked' }) + `half of it: ${SECRET}\n`)
+  const log = new EventLog(join(keeperData, 'events.db')), tail = tailJournal(journal, log, () => clock.t)
+  w.env.life = { keeperData, livesDir: join(w.root, 'lives'), ops: {} as never }
+  const said = () => log.since(0, 100).filter((e) => e.source === 'creature').map((e) => e.payload)
+  const types = () => log.since(0, 100).filter((e) => e.source === 'keeper').map((e) => e.type)
+  return { journal, one, two, log, tail, clock, line, said, types, poll: () => { clock.t += 61_000; tail.poll() } }
+}
+
+test('a deleted memory is gone from its journal and the log, and neither looks changed by somebody else', async () => {
+  const w = setup()
+  traces(w)
+  const r = recorded(w)
+  r.poll()
+  appendFileSync(r.two, r.line('model-tool_result', { output: JSON.stringify([{ id: 2, text: SECRET }]) }) + r.line('said', { text: 'Good night.' }))
+  // the recorder goes on meanwhile
+  const goes = setInterval(() => r.poll(), 5)
+  try { assert.deepEqual((await ok(w, { do: 'memory-forget', id: 2, made: T + 2 })).left, []) } finally { clearInterval(goes) }
+  r.poll(); r.poll()
+  assert.deepEqual(r.types(), [REMOVED])
+  assert.equal(r.log.verify().ok, true)
+  assert.deepEqual(r.said(), [
+    { id: 2, kind: 'episode', text: CUT }, { text: 'Tea?' }, { prompt: `Things you remember:\n- [2, episode] ${CUT}\n- [3, belief] People have secrets.` },
+    { id: 2, before: CUT, after: CUT, why: CUT }, { line: `half of it: ${CUT}` }, { output: JSON.stringify([{ id: 2, text: CUT }]) }, { text: 'Good night.' },
+  ])
+  for (const word of ['zirconium', 'palladium']) assert.deepEqual(holding(w.root, word), [])
+  assert.equal(readFileSync(r.one, 'utf8'), r.line('memory-added', { id: 2, kind: 'episode', text: CUT }) + r.line('said', { text: 'Tea?' }))
+  // it goes on where it was, and a change by somebody else is still told
+  appendFileSync(r.two, r.line('said', { text: 'Morning.' }))
+  r.poll()
+  assert.deepEqual([r.said().length, r.types()], [8, [REMOVED]])
+  writeFileSync(r.one, readFileSync(r.one, 'utf8').replace('Tea?', 'Rum?'))
+  r.poll()
+  assert.deepEqual(r.types(), [REMOVED, 'journal-tampered'])
+  r.log.close()
+})
+
+test('a journal that was changed before a memory is deleted is still told', async () => {
+  const w = setup()
+  traces(w)
+  const r = recorded(w)
+  r.poll()
+  writeFileSync(r.one, readFileSync(r.one, 'utf8').replace('Tea?', 'Rum?'))
+  await ok(w, { do: 'memory-forget', id: 2, made: T + 2 })
+  r.poll()
+  assert.ok(r.types().includes('journal-tampered'))
+  assert.deepEqual(holding(w.root, 'zirconium'), [])
+  r.log.close()
+})
+
+test('a journal that cannot be written is named, and done later without its words in the list', () => quietly(async () => {
+  const w = setup()
+  traces(w)
+  const r = recorded(w)
+  r.poll()
+  chmodSync(r.journal, 0o500)
+  const { left } = await ok(w, { do: 'memory-forget', id: 2, made: T + 2 })
+  chmodSync(r.journal, 0o700)
+  assert.deepEqual(left, ['journal'])
+  assert.deepEqual(holding(w.root, 'zirconium'), ['2026-12-19.jsonl', '2026-12-20.jsonl'])
+  w.calls.length = 0
+  await ok(w, { do: 'memory-forget' })
+  assert.deepEqual([w.calls, holding(w.root, 'zirconium'), listVersions(w.backupDir).owed], [['stop', 'start'], [], 0])
+  r.poll()
+  assert.equal(r.types().includes('journal-tampered'), false)
+  r.log.close()
 }))
 
 test('one that was cut short is finished later, also in a version saved meanwhile', async () => {

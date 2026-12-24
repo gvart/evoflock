@@ -1,10 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, existsSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, existsSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { EventLog } from '../../keeper/src/log.ts'
+import { EventLog, REMOVED, rowSha, type Row } from '../../keeper/src/log.ts'
+import { CUT, wordsOf } from '../../keeper/src/words.ts'
 import { send } from '../../keeper/src/mirror-send.ts'
 import { pull, clear, sshFetch, runAlertCmd, type Fetch } from '../receive.ts'
 import { spawnSync } from 'node:child_process'
@@ -271,4 +272,66 @@ test('the CLI exits 3 with a message when it cannot write its state', () => {
   const r = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'receive.ts'), '--host', 'h', '--key', 'k', '--db', '/nonexistent/dir/events.db'], { encoding: 'utf8' })
   assert.equal(r.status, 3)
   assert.ok(r.stderr.trim().length > 0)
+})
+
+test('the words of a deleted memory go from the mirror too, also where the Pi has trimmed them, and it says so', async () => {
+  const DAY = 86_400_000, SECRET = 'Vera hides the zirconium ring in the shed.'
+  const dir = mkdtempSync(join(tmpdir(), 'mirror-words-')), eventsDb = join(dir, 'events.db')
+  const at = { t: T0 }, alerts: string[] = []
+  const say = (type: string, payload: unknown) => log.append({ at: at.t, wakeId: 1, source: 'creature', type, payload })
+  const fetchFrom = (file: string): Fetch => async (after, status, verified) => {
+    const lines: string[] = []
+    send({ eventsDb: file, stateFile: join(dir, 'state.json'), req: { after, status, verified }, now: () => at.t, client: null, out: (l) => { lines.push(l) }, limit: 3 })
+    return lines
+  }
+  const into = (name: string) => ({ db: join(mkdtempSync(join(tmpdir(), 'mirror-')), name), fetch: fetchFrom(eventsDb), now: () => at.t, alert: (m: string) => { alerts.push(m) } })
+  const payloads = (file: string) => { const db = new DatabaseSync(file); try { return (db.prepare("SELECT payload FROM events WHERE source = 'creature' ORDER BY seq").all() as { payload: string }[]).map((r) => JSON.parse(r.payload)) } finally { db.close() } }
+  const log = new EventLog(eventsDb, () => at.t)
+  say('prompt', { prompt: `${'x'.repeat(5000)}\n- [2, belief] ${SECRET}` })
+  at.t += 91 * DAY
+  say('memory-added', { id: 2, text: SECRET })
+  say('said', { text: 'Tea?' })
+  const old = into('events.db')
+  assert.equal((await pull(old)).status, 'ok')
+  log.trim(at.t)
+  await log.remove(wordsOf([SECRET]))
+  assert.equal((await pull(old)).status, 'ok')
+  assert.deepEqual(payloads(old.db), [{ prompt: `${'x'.repeat(5000)}\n- [2, belief] ${CUT}` }, { id: 2, text: CUT }, { text: 'Tea?' }])
+  assert.match(alerts.join(), /note: a memory was deleted for good, and its words were taken out of 2 events/)
+  for (const f of readdirSync(join(old.db, '..'))) assert.equal(readFileSync(join(old.db, '..', f)).includes('zirconium'), false, f)
+  // a second one, of which one row lost words before
+  say('said', { text: 'The shed is locked at night.' })
+  say('model-text', { text: `${SECRET} The shed is locked at night.` })
+  await log.remove(wordsOf([SECRET]))
+  await log.remove(wordsOf(['The shed is locked at night.']))
+  assert.equal((await pull(old)).status, 'ok')
+  assert.deepEqual(payloads(old.db).slice(3), [{ text: CUT }, { text: `${CUT} ${CUT}` }])
+  // a new mirror takes them as they are now
+  const fresh = into('events.db')
+  alerts.length = 0
+  assert.equal((await pull(fresh)).status, 'ok')
+  assert.deepEqual([payloads(fresh.db).slice(1), alerts], [payloads(old.db).slice(1), []])
+  log.close()
+})
+
+test('nobody can call a change of the record a deleted memory', async () => {
+  const words = wordsOf(['some words that were never said'])
+  // other words in the place of what was there, with an order that has their hash
+  const { s, o } = setup(5)
+  await pull(o)
+  const log = new EventLog(s.eventsDb, () => T0)
+  const row = log.db.prepare('SELECT * FROM events WHERE seq = 3').get() as Row
+  const forged = JSON.stringify({ i: 3, x: 'something else' })
+  log.db.prepare('UPDATE events SET payload = ?, trimmed = 2 WHERE seq = 3').run(forged)
+  log.append({ at: T0, wakeId: null, source: 'keeper', type: REMOVED, payload: { words, rows: [[3, rowSha({ ...row, payload: forged })]] } })
+  assert.equal(log.verify().ok, true) // on the Pi it adds up; the mirror still has what was said
+  assert.equal((await pull(o)).status, 'broken')
+  assert.equal((new DatabaseSync(o.db).prepare('SELECT payload FROM events WHERE seq = 3').get() as { payload: string }).payload, JSON.stringify({ i: 3, x: 'same' }))
+  log.close()
+  // words that are missing, and no order that says so: also where the mirror is new
+  const n = setup(5)
+  const db = new DatabaseSync(n.s.eventsDb)
+  db.exec(`UPDATE events SET payload = '{"i":3,"x":"${CUT}"}', trimmed = 2 WHERE seq = 3`)
+  db.close()
+  assert.equal((await pull(n.o)).status, 'broken')
 })

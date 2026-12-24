@@ -241,8 +241,19 @@ put in place of the old one. A version that could not be changed is named in `le
 nobody can go back to it until then. `grew` and `from` are memories that came from this one or that it came from: they may
 say the same in other words, and they stay.
 
-What it does not reach: the keeper's log and its off-device mirror (they are chained, so that nobody can rewrite what
-happened), the creature's journal, the session history of the program it thinks with, messages and files it wrote, copies
+Its words also go from what was recorded: the creature's journal, the keeper's log, and the off-device mirror with its next
+pull. `[deleted]` stands where they were, for every wording it had and the reasons for changing them. That something was
+remembered, and when, stays. When this fails, `left` has `journal` or `log`, and it is tried again every night. `left` says
+nothing of the mirror, which nobody can ask from here.
+
+- The log stays chained. An event that lost words keeps its old hash, and a `memory-removed` event says what it must hash to
+  now, so any other change is still found. That event, and `versions.json` until all is done, have fingerprints of the
+  words, not the words. Somebody who guesses the exact words can check the guess against them.
+- Only the exact words are found, also inside JSON or put on one line. What it said or thought of it in other words stays.
+- Words of fewer than 12 characters are taken out only where they are all that is said, or a whole line of a list.
+- A mirror needs the `chain.ts` and `receive.ts` of this version: see [mirror-setup.md](mirror-setup.md).
+
+What it does not reach: the session history of the program it thinks with, messages and files it wrote, screenshots, copies
 of the whole machine, and the archives of lives that are over.
 
 ## One that never changes, and copies
