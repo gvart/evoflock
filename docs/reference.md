@@ -689,7 +689,7 @@ Creatures can have accounts of their own. Set one up once in Settings → Connec
 - No box is ticked by itself, not for a new account and not for a new creature. When a creature dies, its place loses these accounts.
 - A creature with the password can post in public with it, without asking you. Taking the account back does not make it forget the password: change that at the service.
 - An account of the same name that a creature made itself is never overwritten. A file that cannot be read as a list is left as it is, and the page says so.
-- For mail, use an app password as the secret and put the IMAP and SMTP servers in the note. No service is contacted, so nothing is checked.
+- For mail, use an app password as the secret and put the IMAP and SMTP servers in the note. No service is contacted, so nothing is checked. A creature sees that password. With an **E-mail** connection it uses the mailbox without ever having it, see "Connections" below.
 - The creature on the machine itself (not in a container) has sudo and could read the whole list, not only what it was given. Creatures in containers can't.
 
 What a creature made for itself is listed below them. The helper writes the whole list to `/home/creature/accounts.json` as the creature, mode `600` (for one in a container `/var/lib/creatures/<id>/home/accounts.json`); the creature reads the passwords and keys from there, and each wake's prompt lists only service and username. The timeline's `owner-command` event records only service and username: secrets never enter `events.db`, the engine journal or any observatory response. Never put your own logins there; give creatures accounts made for them.
@@ -709,7 +709,7 @@ In container mode: `docker compose stop observatory`, then `docker compose run -
 
 ## Connections
 
-A connection is something a creature may use without having its password or key: a service, a tool server. It has a kind (18 come with the app, and you can make your own), values, and a guide in Markdown that the creature reads first. The addresses are:
+A connection is something a creature may use without having its password or key: a mailbox, a calendar, a service, a tool server. It has a kind (20 come with the app, and you can make your own), values, and a guide in Markdown that the creature reads first. The addresses are:
 
 | Address | What it does |
 |---|---|
@@ -733,10 +733,29 @@ A connection is something a creature may use without having its password or key:
 - With `alone`, a creature can do whatever that account can, also make a new key there and read it. Give a key with few rights.
 - **A limit in money** is `money: {each, day}` in dollars: what one use costs, as you say it, and the most for a day. Services tell their prices in too many ways to read them, so the relay counts `each` for every call that does more than look, for all creatures together, and refuses the next one when the day has no room for it. It begins again at midnight. A call that the service refused, or that never reached it, costs nothing; when nobody knows, it counts. What the service really takes can be different, so set a limit there too. `null` takes the limit away.
 - **What was made with it** lists calls that did more than look, and every answer that was kept in a file with `save_as`. A creature with an older engine doesn't say the name of the file. What a creature downloads in another way, with its shell for example, is not in the list.
-- **Kept, but not usable yet:** e-mail, Bluesky, Reddit, YouTube, Instagram, Spotify, Suno and private keys for computers. They can't be given to a creature. For those, an account with its password still works as before.
+- **Kept, but not usable yet:** Bluesky, Reddit, YouTube, Instagram, Spotify, Suno and private keys for computers. They can't be given to a creature. For those, an account with its password still works as before.
 - The creature on the machine itself has sudo and could read all of this. Creatures in containers can't.
 - The engine has to be updated too. Until then a creature isn't told of its connections, and the answer to giving says so.
 - An older version of the observatory reads `ask` as `look`, so going back never allows more.
+
+### E-mail, calendars and tool servers
+
+These four kinds offer tools. A creature names a tool and gives its inputs, and `keeper-relay` speaks the protocol. In a creature's engine the tool for it is `connection_tool`; its guide lists the tools with their inputs. With an older engine it uses the same paths with `connection_use`: `GET /tools` lists the tools, `GET /tools/<name>` shows one, and `POST /tools/<name>` with the inputs as JSON uses it.
+
+| Kind | What you enter | What a creature can do |
+|---|---|---|
+| **E-mail** (IMAP and SMTP) | the address and an app password. The servers are found for Gmail, iCloud, Fastmail, GMX, WEB.DE, Yahoo and others, else you enter them | list folders, find and read mail, get attached files, write drafts, send, mark, move, delete |
+| **Calendar** (CalDAV) | the server's address, a user name and an app password, for iCloud, Fastmail, Nextcloud and others | find and read events, add, change and delete them |
+| **Calendar link** (iCal) | the secret link of a calendar, as Google Calendar and Outlook give it | find and read events, nothing else |
+| **Tool server** (MCP) | its web address, and a key if it wants one | whatever tools the server has |
+
+- **Your yes shows the thing itself.** Before a mail goes out you see from, to, subject, text and files. When a creature wants to delete, move or change something, the relay looks up which mail or event it means, so you don't depend on what the creature says of it.
+- **Mail.** The way to the server is always encrypted. Reading leaves a mail unread. Deleting moves it to the bin. If the server refuses one recipient, nothing is sent to anyone. If the connection breaks at the moment of sending, the answer says that nobody knows whether the mail went out, so that it isn't sent twice.
+- **Microsoft mailboxes** (Outlook, Hotmail, Microsoft 365) don't work: Microsoft takes no passwords from mail programs any more, and signing in on its page is not built yet.
+- **Google Calendar** takes no app password either, so it can only be read, by its link: in the calendar's settings, "Secret address in iCal format". Google can take hours to show a change there. Whoever has the link can read the calendar, so it is kept as a secret.
+- **Calendars.** The password goes only to the server you entered, and for iCloud to its other servers. Repeating events are read as single dates. One single date of them can't be changed or deleted, only all of them together, and not their time. New repeating events and invitations are not possible.
+- **Tool servers** are reached over the web (streamable HTTP), with version 2026-07-28 of the protocol or the ones before it. Programs that run on your computer (stdio) and servers with only the old way (HTTP with SSE) are not. A server that wants you to sign in on its page needs a key instead. What a tool says of itself, that it only reads, counts only if you tick **Believe it when it says that a tool only reads**; until then each use waits for your yes. Files in an answer are kept in the creature's folder `received`.
+- An answer of a tool can be up to 5 MB, and files a creature sends up to 3 MB together.
 
 ## Telegram on your phone
 
@@ -765,7 +784,7 @@ page. From then on it tells you what needs you and which jobs are done, takes a 
 
 | Address | What it does |
 |---|---|
-| `GET /api/asks` | what waits, first, and what was answered in the last 7 days: who asks, what for, why, where it goes and what is sent. `away` means the relay did not answer, so calls may wait that are not in the list |
+| `GET /api/asks` | what waits, first, and what was answered in the last 7 days: who asks, what for, why, where it goes and what is sent. `shown` has the lines of a mail, an event or a tool's inputs. `away` means the relay did not answer, so calls may wait that are not in the list |
 | `GET /api/asks/<id>/body` | all of what would be sent, as a file |
 | `POST /api/asks/<id>` `{yes, why}` | a yes does it at once and the answer says what came of it. `why` is told to the creature after a no |
 

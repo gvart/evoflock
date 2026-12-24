@@ -214,7 +214,7 @@ bash "$stage/deploy/upgrade-host.sh" "$stage"
 say "services"
 # the relay cannot read /opt/keeper: it gets a copy of the few files it runs
 install -d -m 0750 -o root -g keeper-relay /opt/keeper-relay
-install -m 0640 -o root -g keeper-relay "$stage/keeper/src/"{main-relay,relay,formats,format-common,format-responses,format-gemini,format-messages,models,money,spend,till,seal,connection-asks,connection-call,connection-kinds,connection-store,connection-uses,bounds,claude-way}.ts "$stage/keeper/package.json" /opt/keeper-relay/
+install -m 0640 -o root -g keeper-relay "$stage/keeper/src/"{main-relay,relay,formats,format-common,format-responses,format-gemini,format-messages,models,money,spend,till,seal,connection-asks,connection-call,connection-kinds,connection-store,connection-uses,connection-tools,tool-kit,tool-mail,tool-calendar,tool-mcp,wire,imap,smtp,mime,ical,bounds,claude-way}.ts "$stage/keeper/package.json" /opt/keeper-relay/
 for u in creature keeper-recorder keeper-helper keeper-web keeper-sensors keeper-board keeper-relay keeper-agent; do
   install -m 0644 "$stage/deploy/systemd/$u.service" "/etc/systemd/system/$u.service"
 done
