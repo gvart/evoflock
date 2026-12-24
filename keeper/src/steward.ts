@@ -14,7 +14,7 @@ import { abandonBirth, checkNewLife, isOver, keepCopy, readBirth, type Seed, typ
 import { readLives } from './lives.ts'
 import { boardNames, chosenName, ending, endSignal } from './brain-as.ts'
 import { childGenes, parseWhich } from './genes-read.ts'
-import { BORN_WITH, only, parseGenes } from './genes.ts'
+import { BORN_WITH, marksIn, only, parseGenes } from './genes.ts'
 import { addGenome, bornFrom, forgetInGenomes, getGenome, listGenomes, readBorn, readOwed, removeGenome, writeOwed, type OwedKin } from './genomes.ts'
 import { addModel, changeModel, checkGive, checkKey, checkModelId, deleteModel, deliver, finish, forget, keyNo, known, LIST_AWAY, NO_PROGRAM, oldEngine, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
 import { BASE, brokenModels, CLAUDE, FIRST_LAB_LIMIT, formatOf, givens, givenTo, isPaid, isZone, keyOf, keyReader, labLimit, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, setLab, sizesOf, tempToken, type ModelEntry } from './models.ts'
@@ -469,13 +469,14 @@ export function makeSteward(o: StewardOptions) {
     }
     if (typeof from.genome === 'string' && Object.keys(from).length === 1) {
       const g = getGenome(o.roots.keeperData, from.genome)
-      return { genes: only(g, chosen === undefined ? [...BORN_WITH, 'memories'] : genes), parents: [{ creature: null, lifeId: null, name: g.name, version: null }], generation: g.generation + 1 }
+      const mine = only(g, chosen === undefined ? [...BORN_WITH, 'memories'] : genes)
+      return { genes: mine, parents: [{ creature: null, lifeId: null, name: g.name, version: null, had: marksIn(mine) }], generation: g.generation + 1 }
     }
     if (typeof from.creature !== 'number' || Object.keys(from).some((k) => !['creature', 'version', 'life'].includes(k))) throw new Refused(400, 'from must name a genome, or a creature and maybe its version or life')
     const { creature } = from, env = envFor(creature), which = parseWhich(from)
     if (!env) throw new Refused(404, 'no such creature')
     const r = await inTurn(creature, () => childGenes(env, env.owner ?? resolveOwner(env.dataDir), which, genes))
-    return { genes: r.genes, parents: [{ creature, lifeId: r.life?.lifeId ?? null, name: r.name, version: which.version ?? null }], generation: (r.life?.generation ?? 1) + 1, takesAfter: genes.includes('look') ? [0] : [] }
+    return { genes: r.genes, parents: [{ creature, lifeId: r.life?.lifeId ?? null, name: r.name, version: which.version ?? null, had: marksIn(r.genes) }], generation: (r.life?.generation ?? 1) + 1, takesAfter: genes.includes('look') ? [0] : [] }
   }
   const inColour = (s: Seed): Seed => {
     const colours = coloursFrom(s.takesAfter ? s.parents.filter((_, i) => s.takesAfter!.includes(i)) : s.parents, (creature, lifeId) => {
@@ -788,6 +789,15 @@ export function makeSteward(o: StewardOptions) {
       const { marks, words, ...r } = await run(id, rest, env)
       if (!r.ok || !marks?.length) return r
       try { return { ...r, ...await forgetKin([owedBy(id, env, marks, words)]) } } catch (err) { console.error('a deleted memory could not be looked for in the others:', (err as Error).message); return { ...r, note: 'it is deleted here, but creatures that were born with it could not be asked' } }
+    }
+    if (what === 'genes-give') {
+      const r = await run(id, rest, env)
+      if (r.ok && r.genome && env.life && existsSync(trialsFile)) try {
+        const life = typeof rest.life === 'number' ? rest.life : readLives(env.life.keeperData).find((l) => l.diedAt === null)?.lifeId ?? null
+        const tests = trials().resultsOf(id, life, typeof rest.version === 'string' && rest.version !== 'now' ? rest.version : null)
+        if (tests.length) r.genome = { ...r.genome, tests }
+      } catch (err) { console.error('the tests of a creature could not be read:', (err as Error).message) }
+      return r
     }
     return what.startsWith('claude-') ? handleClaude(rest, env) : run(id, rest, env)
   }
