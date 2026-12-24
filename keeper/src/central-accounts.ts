@@ -1,14 +1,16 @@
 import { randomBytes } from 'node:crypto'
-import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { checkAccount, cleanAccounts, type Account } from './accounts.ts'
 import { readAs, writeAs, type Owner } from './creature-fs.ts'
 import type { Result } from './helper.ts'
 import { Refused } from './minds.ts'
 import { Invalid } from './settings.ts'
+import { keyFor, readSealed, Sealed, writePlain, writeSealed, type Place as SealedAt } from './seal.ts'
 
-/** The accounts made for creatures, set up once for all of them, in a folder only root can open, each with whom it was given
- *  to. A creature's own file never decides that: it can write there what it likes. */
+/** The accounts made for creatures, set up once for all of them, encrypted in a folder only root can open, each with whom it
+ *  was given to. A creature's own file never decides that: it can write there what it likes. */
 export const ACCOUNTS_DIR = '/etc/creature-accounts'
 type Name = { service: string; username: string }
 /** `given`: to which creature, and in which of its lives. `was`: the names it had before, while one of them may still have
@@ -19,33 +21,64 @@ type Central = Account & { id: string; given?: { creature: number; life: number 
 export type Place = { id: number; life: number | null; over: boolean; home: string; owner: Owner }
 
 /** A name save gives the list before it is whole. */
-const HALF = /^accounts\.json\.[0-9a-f]{12}\.tmp$/
+const HALF = /^accounts\.(json|sealed)\.[0-9a-f]{12}\.tmp$/
 const CHANGE_IT = 'change the password at the service.'
 /** Of what a creature made itself no more is listed: it could fill the page. */
 const OWN_MAX = 50
 
 const fileOf = (dir: string) => join(dir, 'accounts.json')
+const sealedAt = (dir: string): SealedAt => ({ file: join(dir, 'accounts.sealed'), key: keyFor(dir, 'accounts'), what: 'accounts' })
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isName = (v: unknown): v is Name => isObj(v) && typeof v.service === 'string' && typeof v.username === 'string'
 const isCentral = (v: unknown): v is Central => isName(v) && 'id' in v && typeof v.id === 'string' && 'secret' in v && typeof v.secret === 'string'
   && (!('was' in v) || (Array.isArray(v.was) && v.was.every(isName)))
   && (!('given' in v) || (Array.isArray(v.given) && v.given.every((g) => isObj(g) && typeof g.creature === 'number' && typeof g.life === 'number')))
 
-function readCentral(dir: string): Central[] {
+const UNREADABLE = 'the list of accounts cannot be read; it is left as it is'
+/** The list as it was kept before it was encrypted; undefined when there is none. */
+function readOld(dir: string): Central[] | undefined {
   let v: unknown
   // what a parser says of a text quotes it: nothing of that goes on
-  try { v = JSON.parse(readFileSync(fileOf(dir), 'utf8')) } catch (err) { if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [] }
-  if (!Array.isArray(v) || !v.every(isCentral)) throw new Refused(500, 'the list of accounts cannot be read; it is left as it is')
+  try { v = JSON.parse(readFileSync(fileOf(dir), 'utf8')) } catch (err) { if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined }
+  if (!Array.isArray(v) || !v.every(isCentral)) throw new Refused(500, UNREADABLE)
   return v
+}
+function readNew(dir: string): Central[] | undefined {
+  let v: unknown
+  try { v = readSealed(sealedAt(dir)) } catch (err) { if (!(err instanceof Sealed)) throw err; console.error('accounts:', err.message); throw new Refused(500, UNREADABLE) }
+  if (v === undefined) return undefined
+  if (!Array.isArray(v) || !v.every(isCentral)) throw new Refused(500, UNREADABLE)
+  return v
+}
+function readCentral(dir: string): Central[] {
+  const old = readOld(dir), now = readNew(dir)
+  // an older version was used in between and began a list of its own: nobody but a person knows which one counts
+  if (old && now && !isDeepStrictEqual(old, now)) throw new Refused(500, 'there are two lists of accounts, an encrypted one and an older one, and they differ; move one of the two files away')
+  return now ?? old ?? []
 }
 function save(dir: string, list: Central[]): void {
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   chmodSync(dir, 0o700)
-  const tmp = `${fileOf(dir)}.${randomBytes(6).toString('hex')}.tmp`
-  try {
-    writeFileSync(tmp, JSON.stringify(list, null, 2) + '\n', { mode: 0o600, flag: 'wx', flush: true })
-    renameSync(tmp, fileOf(dir))
-  } catch (err) { rmSync(tmp, { force: true }); throw err }
+  writeSealed(sealedAt(dir), list)
+  // what it held is in the new one, which was read back
+  rmSync(fileOf(dir), { force: true })
+}
+/** Encrypts a list that is still plain, and only then takes the plain one away. Can be done again at any time, also after a
+ *  stop in the middle. How many accounts were moved; null when there was nothing to do. */
+export function lockAccounts(dir: string): number | null {
+  if (readOld(dir) === undefined) return null
+  const list = readCentral(dir)
+  save(dir, list)
+  return list.length
+}
+/** The way back, for a version that knows only the plain list: the helper must not run. */
+export function unlockAccounts(dir: string): number | null {
+  if (readNew(dir) === undefined) return null
+  const list = readCentral(dir)
+  writePlain(fileOf(dir), list)
+  if (!isDeepStrictEqual(readOld(dir), list)) throw new Refused(500, 'the plain list could not be written; the encrypted one is still there')
+  rmSync(sealedAt(dir).file)
+  return list.length
 }
 
 const same = (a: unknown, b: Name) => isName(a) && a.service === b.service && a.username === b.username

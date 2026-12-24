@@ -3,19 +3,20 @@ import { join } from 'node:path'
 import { EventLog } from './log.ts'
 import type { WebOptions } from './web.ts'
 import type { Command, ClaudeCommand, ModelCommand, AccountCommand, Result } from './helper.ts'
+import type { ConnectionCommand } from './connections.ts'
 import { pathsOf, readRegistry, type Roots } from './creatures.ts'
 import { rootsFromEnv } from './names.ts'
 import { OPENS_BRAIN } from './versions.ts'
 
 /** This host's creatures as the web shows them: creature 1, and every creature in a container. Shared by the
  *  observatory and a host agent. */
-export function localWeb(o: { keeperData: string; creatureData: string; socketPath: string; creatureUid: number; bareHost?: boolean; roots?: Roots; send?: (c: Command | ClaudeCommand | ModelCommand | AccountCommand, creature?: number) => Promise<Result> }): Omit<WebOptions, 'port' | 'host' | 'passwordHash'> {
+export function localWeb(o: { keeperData: string; creatureData: string; socketPath: string; creatureUid: number; bareHost?: boolean; roots?: Roots; send?: (c: Command | ClaudeCommand | ModelCommand | AccountCommand | ConnectionCommand, creature?: number) => Promise<Result> }): Omit<WebOptions, 'port' | 'host' | 'passwordHash'> {
   const { keeperData, creatureData, socketPath, creatureUid, bareHost } = o
   const roots = o.roots ?? rootsFromEnv(keeperData)
   const log = new EventLog(join(keeperData, 'events.db'))
   /** One JSON line to the helper socket, one JSON line back. */
   const send = o.send ?? helperSend
-  function helperSend(c: Command | ClaudeCommand | ModelCommand | AccountCommand, creature?: number): Promise<Result> {
+  function helperSend(c: Command | ClaudeCommand | ModelCommand | AccountCommand | ConnectionCommand, creature?: number): Promise<Result> {
     return new Promise((resolve) => {
       let buf = ''
       const socket = connect(socketPath)

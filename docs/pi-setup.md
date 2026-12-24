@@ -48,7 +48,9 @@ What it sets up:
 | Desktop autologin as `creature` | `/etc/lightdm/lightdm.conf.d/50-creature-autologin.conf` |
 | Program for models other than Claude | `/opt/pi` |
 | Those models and their keys | `/etc/creature-models` (`root:keeper-relay`, mode 0750) |
-| Accounts for creatures, set up once | `/etc/creature-accounts` (`root:root`, mode 0700) |
+| Accounts for creatures, set up once, encrypted | `/etc/creature-accounts` (`root:root`, mode 0700) |
+| Connections, encrypted | `/etc/creature-connections` (`root:keeper-relay`, mode 0750) |
+| The keys to those two | `/etc/creature-keys` (`root:keeper-relay`, mode 0750; the one for accounts is readable by root only) |
 | What the paid ones cost | `/var/lib/keeper-relay/spend.db` (owner `keeper-relay`, mode 0600) |
 | Kiosk (Chromium on the face, http://127.0.0.1:7070) | `/home/creature/.config/autostart/creature-face.desktop` |
 
@@ -287,7 +289,7 @@ The start guard still applies. Every start counts as failed until the engine wri
 
 ## Accounts
 
-Creatures can have accounts of their own. Set one up once in Settings → Accounts, then tick the creatures that may use it. The list is kept in `/etc/creature-accounts/accounts.json`, which only root can read; it works for the creatures of this observatory's own machine, not yet for those on another one.
+Creatures can have accounts of their own. Set one up once in Settings → Accounts, then tick the creatures that may use it. The list is kept encrypted in `/etc/creature-accounts/accounts.sealed`, which only root can read, and its key in `/etc/creature-keys/accounts.key`; it works for the creatures of this observatory's own machine, not yet for those on another one.
 
 - Ticked, the account is written into that creature's `accounts.json`. Unticked, it is taken out. Whom it was given to is kept in the list; a changed username, secret or note is written to them and to nobody else.
 - What a creature writes into its own file changes none of that: an entry of the same name that is not from this list is said beside the box and gets nothing.
@@ -299,6 +301,42 @@ Creatures can have accounts of their own. Set one up once in Settings → Accoun
 - The creature on the machine itself (not in a container) has sudo and could read the whole list, not only what it was given. Creatures in containers can't.
 
 Settings → Its accounts shows what one creature has, and adds one for it alone. The helper writes the whole list to `/home/creature/accounts.json` as the creature, mode `600` (for one in a container `/var/lib/creatures/<id>/home/accounts.json`); the creature reads the passwords and keys from there, and each wake's prompt lists only service and username. The timeline's `owner-command` event records only service and username: secrets never enter `events.db`, the engine journal or any observatory response. Never put your own logins there; give creatures accounts made for them.
+
+**From plain to encrypted.** Before, the list was plain text in `accounts.json`. The helper encrypts it at its first start with this version: it writes the new file, reads it back, compares, and only then removes the old one. If that fails, the old file stays and is used as it is; the log of `keeper-helper` says why. Nothing changes for the creatures. If both files are there and differ, for example because an older version was used in between, nothing is written until you move one of them away.
+
+**Going back to an older version.** An older version doesn't know the encrypted list and would begin an empty one. So make it plain first, while this version is still installed, and don't start this version's helper again afterwards, as it would encrypt it again:
+
+```
+sudo systemctl stop keeper-helper
+sudo node /opt/keeper/src/main-accounts.ts unlock
+```
+
+In container mode: `docker compose stop observatory`, then `docker compose run --rm --no-deps observatory node /opt/keeper/src/main-accounts.ts unlock`. Connections are not touched by this: an older version leaves them where they are.
+
+**Copies.** A copy of `/etc/creature-accounts` or `/etc/creature-connections` can't be read without `/etc/creature-keys`. Keep a copy of the keys too, in another place: without them, everything in those two folders is lost. Encryption protects such copies. It doesn't protect against someone who is root on the machine, and what was plain before may still be in old backups or in free space of the disk.
+
+## Connections
+
+A connection is something a creature may use without having its password or key: a service, a tool server. It has a kind (18 come with the app, and you can make your own), values, and a guide in Markdown that the creature reads first. The page for them is not made yet; the addresses are:
+
+| Address | What it does |
+|---|---|
+| `GET /api/connection-kinds`, `POST` one, `PATCH` or `DELETE /api/connection-kinds/<id>` | the kinds with their forms; only your own can be changed |
+| `GET /api/connections` | all of them, who has which, and whether a creature's engine knows connections. A secret only by its last four characters, and only if it has 12 or more |
+| `POST /api/connections` `{kind, name, values, guide, may}` | adds one, given to nobody. An error names its field in `wrong` |
+| `PATCH` or `DELETE /api/connections/<id>` | an empty secret keeps the old one, but not when the address changes |
+| `PUT /api/connections/<id>/creatures/<n>` `{give}` | gives it or takes it back |
+| `POST /api/connections/test` with a form, `POST /api/connections/<id>/test` | makes one call that changes nothing |
+
+- **How a creature uses one.** It says which path to call. `keeper-relay` adds the secret, makes the call, and takes the secret out of the answer should the service repeat it. A call goes only to the address of that connection, and a redirect is told, not followed. The creature knows the relay by a token of its own in `control/connect.json`, which opens only what it was given.
+- **What it may do.** `look`: only calls that read, by their method, and for Telegram, Notion and tool servers by a list of what reads. `alone`: everything. Asking you before each change is not there yet.
+- **Taking one back** works at once, also in the middle of a wake. The creature never had the password, so there is no need to change it.
+- **At a death and a birth** everything given to that place is taken back.
+- With `alone`, a creature can do whatever that account can, also make a new key there and read it. Give a key with few rights.
+- **No limit in money is kept here.** For a service that costs money, set one there.
+- **Kept, but not usable yet:** e-mail, Bluesky, Reddit, YouTube, Instagram, Spotify, Suno and private keys for computers. They can't be given to a creature. For those, an account with its password still works as before.
+- The creature on the machine itself has sudo and could read all of this. Creatures in containers can't.
+- The engine has to be updated too. Until then a creature isn't told of its connections, and the answer to giving says so.
 
 ## Other models
 

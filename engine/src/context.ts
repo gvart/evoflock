@@ -14,6 +14,7 @@ export type LifeFacts = {
   accounts: { service: string; username: string }[];
   accountsFile: string; // shown as written, ~ for the home folder
   previousWakeAt: number | null; // start of the previous wake; "since" checks compare to it
+  connections?: string; // what it was given to use outside, as it is told
   board?: BoardNews | null; // what is new on the board; null when it could not be reached, absent when there is none
 };
 
@@ -44,6 +45,7 @@ export function lifeSection(f: LifeFacts): string {
   if (f.accounts.length > 0) {
     out.push(`Accounts that are yours:\n${f.accounts.map((a) => `- ${JSON.stringify(a.service)}: ${JSON.stringify(a.username)}`).join("\n")}\nThe passwords and keys are in ${f.accountsFile}.`);
   }
+  if (f.connections) out.push(f.connections);
   if (f.board !== undefined) {
     const line = f.board === null ? "The board could not be reached just now." : boardLine(f.board);
     if (line) out.push(line);
