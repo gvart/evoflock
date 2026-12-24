@@ -80,6 +80,7 @@ test("connection_guide and connection_use: what is sent and what comes back", as
   assert.match((await call("connection_use", { connection: "c1", method: "GET", path: "/sound" })).text, /not text \(5 bytes\)/);
   assert.match((await call("connection_use", { connection: "c1", method: "GET", path: "/sound", save_as: "~/made/a.mp3" })).text, /Saved 5 bytes/);
   assert.deepEqual(fs.readFileSync(path.join(w.home, "made", "a.mp3")), SOUND);
+  assert.equal(w.seen.at(-1)!.body.file, path.join("made", "a.mp3"));
   assert.match((await call("connection_use", { connection: "c1", method: "GET", path: "/long" })).text, /cut here/);
   await call("connection_use", { connection: "c1", method: "PUT", path: "/f", file: "made/a.mp3" });
   assert.equal(w.seen.at(-1)!.body.body, SOUND.toString("base64"));
@@ -125,5 +126,6 @@ test("where its person has to say yes: it is told so, then what came of it, once
   assert.match(await call("connection_answers", {}), /^- cabc, .*answered 200$/);
   assert.match(await call("connection_answers", { id: "cabc", save_as: "a.mp3" }), /Saved 5 bytes/);
   assert.deepEqual(fs.readFileSync(path.join(w.home, "a.mp3")), SOUND);
+  assert.deepEqual([w.seen.at(-1)!.url, w.seen.at(-1)!.body], ["/connections/asks/cabc/kept", { file: "a.mp3" }]);
   assert.match(await call("connection_answers", { id: "cdef" }), /they said no/);
 });

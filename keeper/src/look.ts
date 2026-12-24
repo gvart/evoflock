@@ -7,7 +7,7 @@ import { fromInstalled, fromOpenRouter, type Listed, type Prices } from './price
 export class LookError extends Error {}
 /** The provider refused the key itself. */
 export class KeyRefused extends LookError {}
-export type Offer = { id: string; contextWindow: number | null; price?: Price | null; thinks?: boolean }
+export type Offer = { id: string; contextWindow: number | null; price?: Price | null; thinks?: boolean; pictures?: boolean }
 
 const NOT_A_LIST = "the server's answer is not a list of models"
 const MAX = 1024 * 1024
@@ -63,6 +63,19 @@ function windowIn(live: Record<string, unknown>[], id: string): number | null {
 export const servedWindow = async (base: string, id: string, key: string | null, ms = 10_000): Promise<number | null> =>
   windowIn(await running(base, reader(key, AbortSignal.timeout(ms))), id)
 
+/** Whether a model of an Ollama server understands pictures; null when it does not say, as every other server. */
+export async function servedPictures(base: string, id: string, key: string | null, ms = 10_000): Promise<boolean | null> {
+  try {
+    const r = await fetch(base.replace(/\/v1$/, '/api/show'), { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(ms), headers: { 'content-type': 'application/json', ...(key ? keyHeaders('local', key) : {}) }, body: JSON.stringify({ model: id }) })
+    const chunks: Uint8Array[] = []
+    let size = 0
+    // its answer holds the names of all the parts of the model
+    for await (const c of r.body ?? []) { size += c.length; if (size > MAX_PAID) return null; chunks.push(c) }
+    const can = r.ok ? (JSON.parse(Buffer.concat(chunks).toString('utf8')) as { capabilities?: unknown }).capabilities : null
+    return Array.isArray(can) ? can.includes('vision') : null
+  } catch { return null }
+}
+
 const count = (v: unknown) => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : null)
 /** A provider's own list. What it leaves out, for all but OpenRouter the price, comes from the list installed here. */
 async function paid(provider: keyof typeof BASE, base: string, get: Get, dir?: string): Promise<Listed[]> {
@@ -82,7 +95,7 @@ async function paid(provider: keyof typeof BASE, base: string, get: Get, dir?: s
     if (!isModelId(id)) return []
     const known = here.find((x) => x.id === id)
     const thinks = typeof m.thinking === 'boolean' ? m.thinking : known?.thinks
-    return [{ id, contextWindow: count(m.inputTokenLimit) ?? count(m.max_input_tokens) ?? known?.contextWindow ?? null, price: known?.price ?? null, ...(thinks === undefined ? {} : { thinks }) }]
+    return [{ id, contextWindow: count(m.inputTokenLimit) ?? count(m.max_input_tokens) ?? known?.contextWindow ?? null, price: known?.price ?? null, ...(thinks === undefined ? {} : { thinks }), ...(known?.pictures === undefined ? {} : { pictures: known.pictures }) }]
   })
 }
 

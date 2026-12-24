@@ -14,7 +14,7 @@ import { MONEY_WHY, whyEnded } from '../src/thread.ts'
 import { untouched } from './fixtures/spend.ts'
 import { call as useTool, fakePi, good } from './fixtures/probe.ts'
 import { startFakeOpenai } from '../../engine/test/fixtures/fake-openai.mjs'
-import { KeyRefused, look } from '../src/look.ts'
+import { KeyRefused, look, servedPictures } from '../src/look.ts'
 import type { WebOptions } from '../src/web.ts'
 
 const KEY = 'sk-local-SENTINEL-key-9876'
@@ -50,7 +50,7 @@ test('a key is stored in the secret file and never returned; the entry shows its
     const r = await call('POST', '/api/models', { ...local, key: KEY })
     assert.equal(r.status, 200)
     const { id, ...rest } = r.body
-    assert.deepEqual(rest, { name: 'Home server', provider: 'local', modelId: 'qwen3:8b', deepId: null, baseUrl: 'http://host:11434/v1', keyEnd: '9876', contextWindow: null, warning: null, test: null, money: null, priceMark: null })
+    assert.deepEqual(rest, { name: 'Home server', provider: 'local', modelId: 'qwen3:8b', deepId: null, baseUrl: 'http://host:11434/v1', keyEnd: '9876', contextWindow: null, warning: null, test: null, money: null, priceMark: null, pictures: null, speed: null })
     assert.equal(keyReader(m.models)(id, 'http://host:11434/v1'), KEY)
     const list = await call('GET', '/api/models')
     const change = await call('PATCH', `/api/models/${id}`, { name: 'N', key: KEY + '2' })
@@ -158,6 +158,20 @@ test('look lists what the server has, with the window of a model that runs; the 
     assert.equal((await call('POST', '/api/models/look', { baseUrl: 'ftp://x' })).status, 400)
     assert.equal((await call('POST', '/api/models/look', { baseUrl: s.at, key: `${KEY}\n` + 'x y' })).status, 400)
   } finally { await close(); await s.close() }
+})
+
+test('a server at home says whether a model sees pictures, if it can', async () => {
+  const s = await server((req, res) => {
+    let b = ''
+    req.on('data', (c) => { b += c }).on('end', () => {
+      if (req.url !== '/api/show' || req.headers.authorization !== `Bearer ${KEY}`) { res.statusCode = 404; return res.end() }
+      const { model } = JSON.parse(b)
+      res.end(model === 'old' ? '{}' : JSON.stringify({ capabilities: ['completion', ...(model === 'gemma:12b' ? ['vision'] : [])] }))
+    })
+  })
+  const base = normalUrl(s.at)
+  try { assert.deepEqual(await Promise.all(['gemma:12b', 'qwen3', 'old'].map((m) => servedPictures(base, m, KEY))), [true, false, null]) } finally { await s.close() }
+  assert.equal(await servedPictures(base, 'gemma:12b', KEY), null)
 })
 
 test('look: unreachable, a wrong key, a redirect, no list, too much and too slow each give a plain reason', async () => {

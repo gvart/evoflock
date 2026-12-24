@@ -7,6 +7,7 @@ import { byToken, formatOf, moneyTrouble, readDesk, type Format, type ModelEntry
 import { cost, type Price } from './money.ts'
 import { connectionRoutes } from './connection-call.ts'
 import { openAsks, type Asks } from './connection-asks.ts'
+import { openUses, type Uses } from './connection-uses.ts'
 import type { Spend } from './spend.ts'
 import { makeTill, PAID, type End, type Paid } from './till.ts'
 
@@ -25,6 +26,8 @@ export type RelayOptions = {
   connections?: string
   /** the file of the calls that wait for a yes; without it none that needs one is made */
   asks?: string
+  /** the file of what was done with the connections; without it none that costs money is used */
+  uses?: string
   /** what paid models cost; no other call touches it */
   spend: Spend
   /** the time as this computer has it, and one that only runs forward; both in ms */
@@ -95,7 +98,12 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     if (!asks && o.asks !== undefined) try { asks = openAsks(o.asks, o.clock?.now ?? Date.now) } catch (err) { console.error('what waits for a yes cannot be opened:', (err as Error).message) }
     return asks
   }
-  const connections = o.connections === undefined ? null : connectionRoutes(o.connections, openedAsks)
+  let uses: Uses | null = null
+  const openedUses = (): Uses | null => {
+    if (!uses && o.uses !== undefined) try { uses = openUses(o.uses, { zone: () => readDesk(o.dir).timeZone, now: o.clock?.now ?? Date.now }) } catch (err) { console.error('what was done with connections cannot be opened:', (err as Error).message) }
+    return uses
+  }
+  const connections = o.connections === undefined ? null : connectionRoutes(o.connections, openedAsks, openedUses)
   /** theirs: it is what a provider said, in our words. With rules an error looks as in that format. */
   const refuse = (res: ServerResponse, rules: FormatRules | undefined, status: number, message: string, more: { headers?: OutgoingHttpHeaders; theirs?: Kind } = {}) => {
     if (res.headersSent) return void res.destroy()
@@ -291,7 +299,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
       if (![creature, from, to ?? '0'].every((v) => /^\d{1,15}$/.test(v ?? ''))) throw new Refused(400, 'creature, from and to must be whole numbers')
       return tell(res, () => till.spentIn(Number(creature), Number(from), to === null ? null : Number(to)))
     }
-    if (connections && /^\/asks(\/|$)/.test(address)) { fromHelper(); return connections.person(req, res, address) }
+    if (connections && (/^\/asks(\/|$)/.test(address) || (address === '/uses' && req.method === 'GET'))) { fromHelper(); return connections.person(req, res, address, query) }
     if (connections && /^\/connections(\/|$)/.test(address)) return connections.creature(req, res, address, token)
     const who = token ? byToken(o.dir, token) : null
     if (!who) throw new Refused(401, SAYS.token)
@@ -448,7 +456,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     server.once('error', reject)
     server.listen(o.port, o.host ?? '0.0.0.0', () => {
       const addr = server.address()
-      resolve({ port: typeof addr === 'object' && addr ? addr.port : o.port, close: () => new Promise<void>((done) => { till.close(); asks?.close(); asks = null; server.close(() => done()); server.closeAllConnections(); for (const up of running) up.destroy() }) })
+      resolve({ port: typeof addr === 'object' && addr ? addr.port : o.port, close: () => new Promise<void>((done) => { till.close(); asks?.close(); asks = null; uses?.close(); uses = null; server.close(() => done()); server.closeAllConnections(); for (const up of running) up.destroy() }) })
     })
   })
 }

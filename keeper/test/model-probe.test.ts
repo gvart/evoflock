@@ -34,7 +34,10 @@ for (const [kind, bin, skip] of [['stand-in', fake, false], ['real program', () 
     quiet(t)
     const w = await probeWorld(t, good, {}, KEY)
     const r = await run(t, w)
-    assert.deepEqual({ ...r, at: 0 }, { at: 0, answered: true, tools: true, error: null })
+    const { ms, ...rest } = r
+    assert.deepEqual({ ...rest, at: 0 }, { at: 0, answered: true, tools: true, error: null })
+    // the stand-in does not say when it was asked
+    assert.ok(kind === 'stand-in' ? ms === undefined : ms! > 0 && ms! < 30_000)
     assert.ok(Math.abs(r.at - Date.now()) < 60_000)
     for (const q of w.server.requests) {
       assert.deepEqual(q.body.tools.map((x: any) => x.function.name), ['random_word'], 'the only tool')

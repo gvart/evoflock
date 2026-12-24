@@ -623,8 +623,8 @@ files that are not text, or over 1 MB: `change` is `null` then, and `why` says s
 
 `GET /api/boards` has `invites` on each board: who was asked, when and by whom, as long as there is no answer. Copies made for tests and experiments are on no board.
 
-`GET /api/setup` has `size`: how much of the app is shown, `one`, `team` or `lab`, and `null` until somebody chose.
-`POST /api/setup` with `{"step":"size","data":{"size":"team"}}` changes it at any time. It hides pages and never deletes anything.
+`GET /api/setup` has `size`: how much of the app is shown, `one`, `team` or `lab`, and `null` when nobody chose, so that the page goes by how many creatures there are.
+`POST /api/setup` with `{"step":"size","data":{"size":"team"}}` changes it at any time, and `null` goes back to that. It hides pages and never deletes anything.
 
 `POST /api/c/<id>/projects/live?project=<id>&path=<page.html>` gives a `url` for a frame that shows a web page of its as it looks, as it is now, for half an hour.
 It is closed in as a canvas is: `sandbox="allow-scripts"`, no network, no way to the observatory, and files only from that folder. Check that the browser can do it
@@ -823,16 +823,18 @@ In container mode: `docker compose stop observatory`, then `docker compose run -
 
 ## Connections
 
-A connection is something a creature may use without having its password or key: a service, a tool server. It has a kind (18 come with the app, and you can make your own), values, and a guide in Markdown that the creature reads first. The page for them is not made yet; the addresses are:
+A connection is something a creature may use without having its password or key: a service, a tool server. It has a kind (18 come with the app, and you can make your own), values, and a guide in Markdown that the creature reads first. The addresses are:
 
 | Address | What it does |
 |---|---|
-| `GET /api/connection-kinds`, `POST` one, `PATCH` or `DELETE /api/connection-kinds/<id>` | the kinds with their forms; only your own can be changed |
-| `GET /api/connections` | all of them, who has which, and whether a creature's engine knows connections. A secret only by its last four characters, and only if it has 12 or more |
-| `POST /api/connections` `{kind, name, values, guide, may}` | adds one, given to nobody. An error names its field in `wrong` |
+| `GET /api/connection-kinds`, `POST` one, `PATCH` or `DELETE /api/connection-kinds/<id>` | the kinds with their forms; only your own can be changed. For those, `use` says how the secret is sent: `{how, header}`. A change that says nothing of `use` keeps it |
+| `POST /api/connection-pictures` with the bytes as `application/octet-stream`, `GET /api/connection-pictures/<name>` | a picture for a kind of your own: PNG, JPEG, GIF or WebP, up to 1 MB. The answer has the name to give as `icon`. One that no kind uses goes after a day |
+| `GET /api/connections` | all of them, who has which, and whether a creature's engine knows connections. A secret only by its last four characters, and only if it has 12 or more. `today` has how often it was used for more than looking, and what that cost; `null` when the relay did not answer |
+| `POST /api/connections` `{kind, name, values, guide, may, money}` | adds one, given to nobody. An error names its field in `wrong` |
 | `PATCH` or `DELETE /api/connections/<id>` | an empty secret keeps the old one, but not when the address changes |
 | `PUT /api/connections/<id>/creatures/<n>` `{give}` | gives it or takes it back |
 | `PUT /api/connections/creatures/<n>` `{asks}` | whether this creature has to ask you before it changes something with any of them; yes, until you say no |
+| `GET /api/connections/<id>/uses?before=<id>` | what was made with it, the newest first: who, when, what was called, the `file` the answer was kept in, and the cost. Kept for 60 days |
 | `POST /api/connections/test` with a form, `POST /api/connections/<id>/test` | makes one call that changes nothing |
 
 - **How a creature uses one.** It says which path to call. `keeper-relay` adds the secret, makes the call, and takes the secret out of the answer should the service repeat it. A call goes only to the address of that connection, and a redirect is told, not followed. The creature knows the relay by a token of its own in `control/connect.json`, which opens only what it was given.
@@ -843,7 +845,8 @@ A connection is something a creature may use without having its password or key:
 - **Taking one back** works at once, also in the middle of a wake. The creature never had the password, so there is no need to change it.
 - **At a death and a birth** everything given to that place is taken back.
 - With `alone`, a creature can do whatever that account can, also make a new key there and read it. Give a key with few rights.
-- **No limit in money is kept here.** For a service that costs money, set one there.
+- **A limit in money** is `money: {each, day}` in dollars: what one use costs, as you say it, and the most for a day. Services tell their prices in too many ways to read them, so the relay counts `each` for every call that does more than look, for all creatures together, and refuses the next one when the day has no room for it. It begins again at midnight. A call that the service refused, or that never reached it, costs nothing; when nobody knows, it counts. What the service really takes can be different, so set a limit there too. `null` takes the limit away.
+- **What was made with it** lists calls that did more than look, and every answer that was kept in a file with `save_as`. A creature with an older engine doesn't say the name of the file. What a creature downloads in another way, with its shell for example, is not in the list.
 - **Kept, but not usable yet:** e-mail, Bluesky, Reddit, YouTube, Instagram, Spotify, Suno and private keys for computers. They can't be given to a creature. For those, an account with its password still works as before.
 - The creature on the machine itself has sudo and could read all of this. Creatures in containers can't.
 - The engine has to be updated too. Until then a creature isn't told of its connections, and the answer to giving says so.
