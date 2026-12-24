@@ -379,6 +379,7 @@ most 5 a night. A child that is given a look has it from its first day, and grow
 | | |
 |---|---|
 | `GET /api/genes` | the eight genes, each part with `stays` (`secret`, `folder` or `name`) if it never goes along |
+| `GET /api/genes`, for one with parents | also `sources`, whose genes it was born with or got in a mix, and on each thing `from`: which of them it came from, two for what both had. Nothing on what it came to by itself, and nothing for a creature born before this was kept |
 | `GET /api/genome?name=…&with=nature,beliefs,…` | a `.genome` file to give away; without `with`: look, nature, voice, self, beliefs, skills |
 | `GET`, `POST /api/genomes` | the files somebody brought; `POST` takes the file as it is, up to 1 MB |
 | `GET`, `DELETE /api/genomes/<id>` | one of them; with `/file` at the end, to save it |
@@ -396,6 +397,9 @@ address of an account, a folder or a machine of this network, a name of another 
 name from its memories of people. This is found by rules, not by understanding: it rather keeps back too much, and it can
 miss a secret that is told in plain words, or a name nobody wrote down as one. Look at the file before you give it away. The
 names of creatures on other hosts are known only if they were on a board of this one.
+
+**Test results.** A file has `tests` when this creature, as it is or as the version that is given away, took tests of the app: for each its `points`, `give` and when (`at`), the newest one. The list of
+files shows them too. Tests of your own are left out, as their names can say anything. In a file somebody brought they are only what that file says.
 
 **A file somebody brings** is read as text and nothing in it is run, but it becomes what a new creature believes of itself.
 Read it before you wake one from it. A file that is wrong anywhere is refused as a whole.

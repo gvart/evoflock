@@ -277,7 +277,7 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     }
     if (n.seed?.genes.look) { mkdirSync(e.backupDir, { recursive: true }); bornLike(e.backupDir, n.seed.genes.look, bornAt, n.lifespanDays) }
     if (n.firstMessage) writeAs(e.owner, e.dataDir, join(e.dataDir, 'control', 'inbox', `${bornAt}-first.json`), JSON.stringify({ text: n.firstMessage }))
-    writeLives(e, [...lives, { lifeId, name: n.name ?? null, bornAt, lifespanDays: n.lifespanDays, diesAt, mode: n.mode, diedAt: null, lastWords: null, archivePath: null, ...(n.seed ? { ...(whole || n.seed.guest ? { copyOf: n.seed.parents[0]!, ...(n.seed.held ? { held: true as const } : {}) } : { parents: n.seed.parents, ...(n.seed.colours ? { colours: n.seed.colours } : {}) }), generation: n.seed.generation } : {}) }])
+    writeLives(e, [...lives, { lifeId, name: n.name ?? null, bornAt, lifespanDays: n.lifespanDays, diesAt, mode: n.mode, diedAt: null, lastWords: null, archivePath: null, ...(n.seed ? { ...(whole || n.seed.guest ? { copyOf: n.seed.parents[0]!, ...(n.seed.held ? { held: true as const } : {}) } : { parents: n.seed.parents.map(({ had: _h, ...p }) => p), ...(n.seed.colours ? { colours: n.seed.colours } : {}) }), generation: n.seed.generation } : {}) }])
     if (n.seed?.held) writeAs(e.owner, e.dataDir, join(e.dataDir, 'control', 'pause'), '')
     rmSync(birthFile(e), { force: true })
     ops.enableStart()

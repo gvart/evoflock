@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { askModel } from './ai-help.ts'
 import { resolveOwner } from './creature-fs.ts'
 import { childGenes, parseWhich } from './genes-read.ts'
-import { GENES } from './genes.ts'
+import { GENES, hadOf } from './genes.ts'
 import { getGenome, readBorn, writeBorn, type Parent } from './genomes.ts'
 import { refused, type HelperEnv, type Result } from './helper.ts'
 import { estimate, moneyOf, type Estimate, type LabSpent } from './lab.ts'
@@ -184,7 +184,7 @@ export function makeMixing(o: Mixing) {
       const { mix } = draft(id), { genes, gave } = compose(mix, o.gone), look = answerOf(mix, 'look')
       if (!Object.keys(genes).length) throw new Refused(409, 'nothing would go along; choose something first')
       const { generation } = viewMix(mix, o.gone).child
-      return { genes, parents: [{ ...mix.a.parent, ...(mix.b ? { gave: gave.a } : {}) }, ...(mix.b ? [{ ...mix.b.parent, gave: gave.b }] : [])], generation, takesAfter: (['a', 'b'] as const).flatMap((s, i) => (mix[s] && (look === s || look === 'both' || (typeof look === 'object' && look[s].length > 0)) ? [i] : [])) }
+      return { genes, parents: [{ ...mix.a.parent, ...(mix.b ? { gave: gave.a } : {}), had: hadOf(mix.a.genes, genes) }, ...(mix.b ? [{ ...mix.b.parent, gave: gave.b, had: hadOf(mix.b.genes, genes) }] : [])], generation, takesAfter: (['a', 'b'] as const).flatMap((s, i) => (mix[s] && (look === s || look === 'both' || (typeof look === 'object' && look[s].length > 0)) ? [i] : [])) }
     },
   }
 }
