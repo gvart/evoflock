@@ -2,6 +2,7 @@ import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { writeFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import { startFakeProvider } from '../../engine/test/fixtures/fake-providers.mjs'
 import * as helper from '../src/helper.ts'
 import { BASE, keyReader, readModels, saveDesk } from '../src/models.ts'
@@ -24,11 +25,12 @@ const COLORS = { name: 'Says blue', about: 'It asks for a color.', tasks: Array.
 type Said = { system: string; prompt: string }
 /** What a stand-in for a paid model says to each kind of question. */
 const says = ({ system, prompt }: Said): string => {
-  if (system.startsWith('You mark answers')) return JSON.stringify({ points: [...prompt.matchAll(/"n":(\d+),"question"/g)].map((m) => ({ n: Number(m[1]), points: 5 })) })
+  if (system.startsWith('You mark answers')) return JSON.stringify({ points: [...prompt.matchAll(/"n":(\d+),"question"/g)].map((m) => ({ n: Number(m[1]), points: 5, why: 'Half of it.' })) })
   if (system.startsWith('You train somebody')) return JSON.stringify({ lessons: [HABIT], note: 'It never says blue.' })
   if (system.startsWith('You look after')) return JSON.stringify({ items: [{ gene: 'dreams', title: 'It has no day off', why: 'It works each day.', question: QUESTION }, { gene: 'beliefs', title: 'Other', why: 'Other.', question: 'Other?' }] })
   if (system.startsWith('You plan how')) return JSON.stringify({ a: 2, b: 1, why: 'They fit.', tests: [1], wishes: ['It is patient.'] })
   if (system.startsWith('You give a new mind')) return JSON.stringify({ thoughts: ['I like walls.', HABIT] })
+  if (system.startsWith('You write more tasks')) return JSON.stringify({ tasks: Array.from({ length: 15 }, (_, i) => ({ ask: `New color ${prompt.split('New color').length}-${i}?`, look: { words: [['blue']] } })) })
   if (system.startsWith('You write small tests')) return JSON.stringify({ name: 'Patience', about: 'It waits.', tasks: Array.from({ length: 22 }, (_, i) => ({ ask: `Wait ${i}?`, look: { judge: 'It waits.' } })) })
   if (prompt.startsWith('You ask yourself')) return DECIDED
   return /say blue/.test(system) ? 'Blue.' : 'Red.'
@@ -97,7 +99,9 @@ test('training: it practises with other tasks, gets a habit, and only your yes p
   const w = await lab(t), was = alive(w, 1)
   const c = w.start('train', { who: { creature: 1 }, test: w.colors, rounds: 3 })
   const r = await w.did(c)
-  assert.deepEqual([r.state, r.rounds.map((x: any) => x.points), r.lessons.map((l: any) => [l.text, l.up]), r.left, r.rounds[1].note], ['done', [0, 100], [[HABIT, 100]], 2, 'It never says blue.'])
+  assert.deepEqual([r.state, r.rounds.map((x: any) => [x.right, x.of]), r.lessons.map((l: any) => [l.text, l.up]), r.left, r.rounds[1].note], ['done', [[0, 10], [10, 10]], [[HABIT, 10]], 2, 'It never says blue.'])
+  assert.deepEqual([r.goal, r.tasks, r.result, r.now], [9, 10, { right: 10, of: 10, before: 0 }, undefined])
+  assert.deepEqual([r.rounds[0].tasks[3], r.rounds[1].tasks[3]], [{ ask: 'Color number 3?', said: 'Red.', right: false, why: 'It did not say “blue”.' }, { ask: 'Color number 3?', said: 'Blue.', right: true, why: 'It said “blue”.' }])
   // its trainer sees the tasks for practice, and never one of those that count
   const trainer = w.fake.requests.map((x: any) => x.body?.messages).find((m: any) => m?.[0].content.startsWith('You train'))
   assert.ok(trainer[1].content.includes('Other color 3?') && !trainer[1].content.includes('Color number'))
@@ -113,6 +117,97 @@ test('training: it practises with other tasks, gets a habit, and only your yes p
   await w.no({ do: 'trial-keep', id: r.id }, 409, /in it already/)
   await w.ok({ do: 'version-back', id: k.kept })
   assert.equal(alive(w, 1).includes(`skill: ${HABIT}`), false)
+})
+
+test('training can be watched: each task as it is answered, then marked, and the habit that is tried', async (t) => {
+  const w = await lab(t)
+  w.at.hang = 40
+  const { id } = (await w.ok({ ...w.start('train', { who: { creature: 1 }, test: w.colors }), start: true })).trial!.run!, seen = new Map<string, any[]>()
+  for (let i = 0; i < 3000; i++) { const r = await w.get(id); if (r.state !== 'running') break; if (r.now) seen.set(r.now.doing, [...(seen.get(r.now.doing) ?? []), r.now]); await new Promise((x) => setTimeout(x, 5)) }
+  assert.deepEqual([...seen.keys()], ['before', 'practice', 'habits', 'test'])
+  const part = seen.get('test')!.find((n) => n.right > 0 && n.right < 10)
+  assert.ok(part, 'only the whole was seen')
+  assert.deepEqual([part.round, part.habits, part.tasks.length, part.tasks.filter((x: any) => x.right === null).length], [1, [HABIT], 10, 10 - part.right])
+  assert.deepEqual([(await w.get(id)).now, (await w.get(id)).waits], [undefined, true])
+})
+
+test('what was learned waits until somebody says yes or no', async (t) => {
+  const w = await lab(t), c = w.start('train', { who: { creature: 1 }, test: w.colors }), was = alive(w, 1)
+  const row = async (id: string) => (await w.ok({ do: 'trial-list' })).trial!.runs!.find((x) => x.id === id)!
+  const a = await w.did(c), b = await w.did(c)
+  const { waits, creature, right, before, of, goal } = await row(a.id)
+  assert.deepEqual([waits, creature, right, before, of, goal], [true, 1, 10, 0, 10, 9])
+  const no = (await w.ok({ do: 'trial-throw', id: a.id })).trial!.run as any
+  assert.deepEqual([no.waits, typeof no.thrown, (await row(a.id)).waits, alive(w, 1)], [false, 'number', undefined, was])
+  for (const x of ['trial-keep', 'trial-more', 'trial-retest', 'trial-fresh', 'trial-throw']) await w.no({ do: x, id: a.id }, 409, /threw this away/)
+  await w.no({ do: 'trial-set', id: a.id, off: [] }, 409, /threw this away/)
+  await w.ok({ do: 'trial-keep', id: b.id })
+  assert.equal((await row(b.id)).waits, undefined)
+  await w.no({ do: 'trial-throw', id: b.id }, 409, /in it already/)
+  // nothing learned, nothing to decide
+  const none = await w.did({ ...c, who: { creature: w.other }, rounds: 1, goal: 1, test: 'kind-1' })
+  assert.equal(none.waits, none.lessons.length > 0)
+})
+
+test('with only some of its habits nobody knows how good it is, until it is tried with just these', async (t) => {
+  // the first habit helps, the second does nothing
+  let n = 0
+  const w = await lab(t, (q) => (q.system.startsWith('You train') ? JSON.stringify({ lessons: n++ ? [HABIT] : ['I look at walls.'], note: 'x' }) : undefined))
+  const r = await w.did(w.start('train', { who: { creature: 1 }, test: w.colors, rounds: 3 }))
+  assert.deepEqual(r.rounds.map((x: any) => [x.right, x.with]), [[0, []], [0, ['l1']], [10, ['l1', 'l2']]])
+  await w.no({ do: 'trial-retest', id: r.id }, 409, /just these habits already/)
+  const set = async (off: string[]) => (await w.ok({ do: 'trial-set', id: r.id, off })).trial!.run as any
+  assert.deepEqual((await set(['l2'])).result, { right: 0, of: 10, before: 0 })
+  assert.equal((await set(['l1'])).result, null)
+  const before = w.asked()
+  assert.ok((await w.ok({ do: 'trial-retest', id: r.id })).estimate!.about > 0); assert.equal(w.asked(), before)
+  const x = await w.did({ do: 'trial-retest', id: r.id })
+  assert.deepEqual([x.state, x.result, x.tries.length, x.tries[0].with, x.doing, x.waits, w.asked() - before], ['done', { right: 10, of: 10, before: 0 }, 1, ['l2'], undefined, true, 10])
+  await set(['l1', 'l2']); await w.no({ do: 'trial-retest', id: r.id }, 409, /at least one habit/)
+  // more practice begins from the habits that are chosen, and tries them first when nobody has
+  await set(['l2'])
+  const same = await w.did({ do: 'trial-more', id: r.id, rounds: 1 })
+  // what you left out is not taught again
+  assert.deepEqual([same.rounds.length, same.step.say], [3, 'Its trainer had nothing new to say.'])
+  n = 0
+  const b = await w.did(w.start('train', { who: { creature: 1 }, test: w.colors, rounds: 2 }))
+  await w.ok({ do: 'trial-set', id: b.id, off: ['l1'] })
+  const on = await w.did({ do: 'trial-more', id: b.id, rounds: 1 })
+  assert.deepEqual([on.rounds.length, on.tries.length, on.result], [3, 1, { right: 10, of: 10, before: 0 }])
+  await set(['l1']); await w.ok({ do: 'trial-keep', id: r.id })
+  assert.deepEqual([alive(w, 1).includes(`skill: ${HABIT}`), alive(w, 1).includes('skill: I look at walls.')], [true, false])
+})
+
+test('30 new tasks show whether it was luck: nobody practised with them, and they are taken without the habits too', (t) => quietly(async () => {
+  let bad = 0
+  const w = await lab(t, (q) => (q.system.startsWith('You write more tasks') && bad-- > 0 ? '{"tasks":[]}' : undefined))
+  const r = await w.did(w.start('train', { who: { creature: 1 }, test: w.colors })), n = w.asked()
+  assert.ok((await w.ok({ do: 'trial-fresh', id: r.id })).estimate!.about > 0); assert.equal(w.asked(), n)
+  bad = 99
+  const failed = await w.did({ do: 'trial-fresh', id: r.id })
+  assert.deepEqual([failed.state, /only 0 new tasks/.test(failed.why), failed.waits, failed.doing], ['failed', true, true, 'fresh'])
+  bad = 0
+  // it goes on with what it was at
+  const x = await w.did({ do: 'trial-more', id: r.id }), f = x.fresh
+  assert.deepEqual([x.state, x.doing, f.of, f.before.right, f.after.right, f.after.of, f.change.word, f.old, x.rounds.length], ['done', undefined, 30, 0, 30, 30, 'better', false, 2])
+  assert.deepEqual([new Set(f.after.tasks.map((k: any) => k.ask)).size, f.after.tasks[0].why, f.after.tasks.some((k: any) => /^(Color|Other)/.test(k.ask))], [30, 'It said “blue”.', false])
+  assert.ok(f.after.give < r.rounds[1].give)
+  await w.no({ do: 'trial-fresh', id: r.id }, 409, /new tasks already/)
+  const off = (await w.ok({ do: 'trial-set', id: r.id, off: ['l1'] })).trial!.run as any
+  assert.equal(off.fresh.old, true)
+  await w.no({ do: 'trial-fresh', id: (await w.did(w.start('test', { who: [{ creature: 1 }], tests: [w.colors] }))).id }, 409, /only what was learned/)
+}))
+
+test('a training from before the counts is read as one with counts', async (t) => {
+  const w = await lab(t), r = await w.did(w.start('train', { who: { creature: 1 }, test: w.colors })), file = join(w.roots.keeperData, 'trials.db')
+  const db = new DatabaseSync(file), old = JSON.parse((db.prepare('SELECT data FROM runs WHERE id = ?').get(r.id) as any).data)
+  for (const k of ['asked', 'tries', 'fresh']) delete old[k]
+  for (const c of old.rounds) for (const k of ['right', 'why', 'with']) delete c[k]
+  old.goal = 90; old.lessons[0].up = 100
+  db.prepare('UPDATE runs SET data = ? WHERE id = ?').run(JSON.stringify(old), r.id); db.close()
+  const second = makeTrials(file, { keeperData: w.roots.keeperData, clock: () => T, gone: new Set(), ids: () => [], envFor: () => null, inTurn: (_, fn) => fn(), side: () => { throw new Error('no') } } as TrialHost)
+  const x = (await second.handle({ do: 'trial-get', id: r.id })).trial!.run as any
+  assert.deepEqual([x.goal, x.lessons[0].up, x.result, x.rounds[1].tasks[0], x.rounds[1].with], [9, 10, { right: 10, of: 10, before: 0 }, { ask: 'Color number 0?', said: 'Blue.', right: true, why: null }, ['l1']])
 })
 
 test('one that never changes can be tested and trained, but nothing is put into it', async (t) => {
@@ -281,6 +376,7 @@ test('the page: a test, a breeding and its winner as a file, and nothing of it b
     const tr = (await call('POST', '/api/trials', { kind: 'train', model: 'openrouter', who: { creature: 1 }, test: own.v.test.id, start: true })).v.run
     await m.end(tr.id)
     assert.equal((await call('PUT', `/api/trials/${tr.id}`, { off: [] })).status, 200)
+    assert.ok((await call('POST', `/api/trials/${tr.id}/fresh`, {})).v.estimate.about > 0); assert.equal((await call('POST', `/api/trials/${tr.id}/retest`, {})).status, 409); assert.equal((await call('POST', `/api/trials/${run.id}/throw`, {})).status, 409)
     assert.equal((await call('POST', `/api/trials/${tr.id}/keep`, {})).v.creature, 1)
     assert.equal((await call('DELETE', `/api/trials/${run.id}`)).status, 200); assert.equal((await call('GET', `/api/trials/${run.id}`)).status, 404)
     assert.equal((await call('DELETE', `/api/trials/tests/${own.v.test.id}`)).status, 200)

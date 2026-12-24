@@ -465,7 +465,9 @@ without one of them living. It shows how somebody thinks and answers. It does no
 | `POST /api/trials/<id>/stop`, `/more` | stops it, or lets it go on where it was; `{"rounds":3}` for training and breeding, `most` for more money |
 | `POST /api/trials/<id>/try` | `{"items":["f1"],"tests":["kind-1"]}`: tries what a check-up found on a copy |
 | `PUT /api/trials/<id>` | `{"off":["l2"]}`: habits from training that are left out |
-| `POST /api/trials/<id>/keep` | puts what was learned into the real one |
+| `POST /api/trials/<id>/retest` | training: the same tasks once more, with just the habits that are chosen now |
+| `POST /api/trials/<id>/fresh` | training: 30 new tasks, without the habits and with them. Both of these take `start` and `most` like a start |
+| `POST /api/trials/<id>/keep`, `/throw` | puts what was learned into the real one, or says that nothing of a training is wanted |
 | `GET /api/trials/<id>/<n>/file?name=Ada` | a bred child as a `.genome` file |
 | `POST /api/creatures` with `"from":{"trial":"<id>","child":7}` | wakes a bred child |
 | `POST /api/trials/tests`, `GET`, `DELETE /api/trials/tests/<id>` | a test of your own |
@@ -476,7 +478,7 @@ named as in a mix: `{"creature":1}`, also with a `version` or a `life`, `{"genom
 | `kind` | It also takes | What it does |
 |---|---|---|
 | `test` | `who` (up to 20), `tests`, `judge` | each takes the same tests |
-| `train` | `who`, `test`, `goal` (90), `rounds` (1), `judge`, `trainer` | practises, gets up to two habits from a trainer, and is tested again, until it has the points |
+| `train` | `who`, `test`, `goal` (9 of 10 tasks), `rounds` (1), `judge`, `trainer` | practises, gets up to two habits from a trainer, and is tested again, until so many tasks are right |
 | `check` | `who`, `judge` | an AI reads its genes and last seven days, and says what holds it back |
 | `breed` | `goal`, `a`, `b`, `tests`, `want` (90), `children` (5), `rounds` (1), `judge`, `helper` | the best two of all so far have children, round after round, until one has the points |
 | `plan` | `goal` | an AI proposes two parents and tests for a goal. Nothing begins by itself |
@@ -490,7 +492,21 @@ that count (`tasks`) and ten others of the same kind (`more`). Some answers are 
 tasks that is about 20 to 35 points, so small differences mean nothing. Before and after are compared task by task, and `word`
 says `better` or `worse` only when chance would hardly do it, otherwise `about the same`.
 
-**Training** practises with `more` and is counted by `tasks`, so that it cannot learn the answers by heart. A bred child that
+An answer is **right** from 7 of 10 points for it on, as a half answer gets 5. `right` counts them, and `why` says for each what earned its points or cost them.
+
+**Training** practises with `more` and is counted by `tasks`, so that it cannot learn the answers by heart. Its numbers are counts: `goal`, and
+in each of `rounds` how many are `right` of how many (`of`), and each task with what was `said`, whether it was `right` and `why`. While it runs, `now` has the
+same for the tasks it is at, one by one as they are answered, what it is `doing` (`before`, `practice`, `habits`, `test`, `retest`, `writing`, `fresh-before`,
+`fresh-after`), and the `habits` that are tried for the first time.
+
+- **It waits for you.** When it ends, also when it was stopped, nothing is changed. `waits` is true, there and in the list of all, until you `keep` or
+  `throw` it, or the life of that creature ends. What waits is never cleared away to make room.
+- **Only some habits.** `result` says how good it is with just those that are chosen now, and is null when nobody has tried it with only these: then `retest`. A habit that
+  you left out is not taught again.
+- **Was it luck?** `fresh` has the trainer's model write 30 new tasks of the kind. The copy takes them without the habits and with them, and `change` says `better`
+  only when chance would hardly do it. `old` is true when you chose other habits since. The new tasks are not checked by anybody, but a wrong one is as wrong before as after.
+
+A bred child that
 reaches the goal must show it with `more` as well: whoever is chosen by a test looks better on it than it is. `won` names it.
 
 **A check-up** never says what to do. It asks questions; the copy answers them for itself, and what it decides is tried before and after.

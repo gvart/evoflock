@@ -23,7 +23,7 @@ export function trialPages({ ask, json, readBody, log, file }: Needs) {
     if (path === '/api/trials/tests') return method === 'POST' ? { do: 'trial-test-add', test: b } : null
     const t = /^\/api\/trials\/tests\/([a-z0-9-]{1,40})$/.exec(path)?.[1]
     if (t) return method === 'GET' ? { do: 'trial-test-get', id: t } : method === 'DELETE' ? { do: 'trial-test-remove', id: t } : null
-    const [, id, n, act] = /^\/api\/trials\/([a-f0-9]{12})(?:\/(\d{1,4}))?(?:\/(more|try|stop|keep|file))?$/.exec(path) ?? []
+    const [, id, n, act] = /^\/api\/trials\/([a-f0-9]{12})(?:\/(\d{1,4}))?(?:\/(more|try|stop|keep|throw|retest|fresh|file))?$/.exec(path) ?? []
     if (!id) return null
     const child = Number(n)
     if (n !== undefined) return method !== 'GET' ? null : act === 'file' ? { do: 'trial-file', id, child, ...(q.get('name') ? { name: q.get('name') } : {}) } : act ? null : { do: 'trial-get', id, child }
