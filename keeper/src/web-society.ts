@@ -15,6 +15,8 @@ export type SocietyContext = {
   /** unread Talk messages from each local creature, and marking one read */
   talkUnread(reads: Reads): Record<string, number>
   markTalk(reads: Reads, creatureId: CreatureKey): boolean
+  /** the same for one on a paired host, whose marks the chat keeps; false when it is none of them */
+  readAfar?(creatureId: string): Promise<boolean>
   json(res: ServerResponse, status: number, body: unknown): void
   readBody(req: IncomingMessage): Promise<unknown>
 }
@@ -201,7 +203,7 @@ export function societyRoutes(c: SocietyContext) {
           })
           if (!found) throw new Bad('no such thread', 404)
         } else if (b.talk !== undefined) {
-          if (!with_((_, r) => c.markTalk(r, b.talk as CreatureKey))) throw new Bad('no such creature', 404)
+          if (!(typeof b.talk === 'string' && await c.readAfar?.(b.talk)) && !with_((_, r) => c.markTalk(r, b.talk as CreatureKey))) throw new Bad('no such creature', 404)
         } else throw new Bad('give thread or talk')
         c.json(res, 200, { ok: true })
         return true

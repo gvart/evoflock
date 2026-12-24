@@ -1,12 +1,13 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { Board } from './board.ts'
-import { remoteAuthor, startBoardServer } from './board-server.ts'
+import { remoteAuthor, remoteName, startBoardServer } from './board-server.ts'
 import { Hosts } from './pairing.ts'
 import { boardServerCert } from './tls.ts'
 import { creatureOfToken, PLACES_FILE } from './board-tokens.ts'
 import { nameReader, rootsFromEnv } from './names.ts'
 import { systemNow } from './clock.ts'
+import { Afar, chatFromAfar, withAfar } from './afar.ts'
 import { Chat } from './chat.ts'
 import { chatForCreature, peopleHere } from './chat-serve.ts'
 import { helperClient } from './helper-client.ts'
@@ -26,10 +27,12 @@ if (!keeperData || !creatureData) {
 const nameOf = nameReader(rootsFromEnv(keeperData), creatureData)
 const FED_PORT = Number(process.env.BOARD_FED_PORT ?? 8443)
 const board = new Board(join(keeperData, 'board', 'board.db'), systemNow)
-// the chat's rooms, on the same address: only for the creatures of this host
+// the chat's rooms, on the same address: for the creatures of this host, and further down for those of paired hosts
 const roots = rootsFromEnv(keeperData)
 const people = peopleHere(roots, creatureData, process.env.BARE_HOST !== 'off', systemNow)
-const chat = new Chat(join(keeperData, 'board', 'chat.db'), systemNow, people)
+const hosts = new Hosts(keeperData, systemNow, { boardPort: FED_PORT })
+const afar = new Afar(keeperData, systemNow, hosts)
+const chat = new Chat(join(keeperData, 'board', 'chat.db'), systemNow, withAfar(people, afar.people))
 // what a creature with a role can do, on the same address again: the helper says each time whether it has one
 const helper = helperClient(process.env.HELPER_SOCKET ?? '/run/keeper/helper.sock')
 const how = (id: number) => {
@@ -51,8 +54,7 @@ const apart = placeForCopies({ creatureOf: creatureOfToken(keeperData, PLACES_FI
 const s = await startBoardServer({ board, apart, also: async (id, req, res) => await chatForCreature(chat, id, req, res) || await role(id, req, res) || await project(id, req, res), port: Number(process.env.BOARD_PORT ?? 8090), host: process.env.BOARD_HOST ?? '0.0.0.0', creatureOf: creatureOfToken(keeperData), nameOf })
 console.log(`board listening on ${s.port}`)
 // creatures of paired hosts, through their host over mutual TLS
-const hosts = new Hosts(keeperData, systemNow, { boardPort: FED_PORT })
-const fed = await startBoardServer({ board, port: FED_PORT, host: '0.0.0.0', creatureOf: () => null, nameOf: () => null,
+const fed = await startBoardServer({ board, also: chatFromAfar(chat, afar, remoteName), port: FED_PORT, host: '0.0.0.0', creatureOf: () => null, nameOf: () => null,
   tls: boardServerCert(join(keeperData, 'tls')), who: (req) => remoteAuthor(keeperData, hosts, req) })
 console.log(`board for paired hosts listening on ${fed.port}`)
 process.on('SIGTERM', () => { void Promise.all([s.close(), fed.close()]).then(() => process.exit(0)) })

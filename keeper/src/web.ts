@@ -9,7 +9,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { Federation } from './federation.ts'
 import { Hosts, type PairRequest } from './pairing.ts'
-import { remoteIds } from './board-server.ts'
+import { REMOTE_BASE, remoteIds } from './board-server.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { toEvent, type EventLog, type Event, type Row as EventRow } from './log.ts'
@@ -22,6 +22,7 @@ import { KeyRefused, look } from './look.ts'
 import { readPlain } from './creature-fs.ts'
 import { cleanName } from './brain-as.ts'
 import { chatRoutes } from './web-chat.ts'
+import { Afar, readTalk, withAfar } from './afar.ts'
 import { projectRoutes, type TeamProjects } from './web-projects.ts'
 import { hasTopics, scanOf } from './scan.ts'
 import type { Feelings, Felt } from './ties.ts'
@@ -123,7 +124,7 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
   /** what teams of creatures work on together */
   work?: TeamProjects
   /** what needs the person, over every creature, and doing something with many of them at once */
-  house?: { needs(): Promise<unknown>; many(req: IncomingMessage, res: ServerResponse): Promise<void>; /** whom roles and commands are about, and the chat */ roles: House }
+  house?: { needs(q: URLSearchParams): Promise<unknown>; many(req: IncomingMessage, res: ServerResponse): Promise<void>; /** whom roles and commands are about, and the chat */ roles: House }
   /** which creature this site is, when it is one of many */
   siteId?: number
 }
@@ -1593,6 +1594,7 @@ function makeSite(o: SiteOptions) {
     if (c.do.startsWith('genome-') || c.do.startsWith('genes-')) return json(res, 400, { ok: false, error: 'genes have routes of their own' })
     if (c.do.startsWith('connection-')) return json(res, 400, { ok: false, error: 'connections have routes of their own' })
     if (c.do.startsWith('mix-') || c.do === 'family-get' || c.do === 'costs-get' || c.do === 'lab-set') return json(res, 400, { ok: false, error: 'mixing, the family and the costs have routes of their own' })
+    if (c.do.startsWith('catch-')) return json(res, 400, { ok: false, error: 'the chat has routes of its own' })
     if (c.do.startsWith('trial-')) return json(res, 400, { ok: false, error: 'the lab has routes of its own' })
     if (c.do.startsWith('project-')) return json(res, 400, { ok: false, error: 'projects of a team have routes of their own' })
     if (/^(role|group|ask)-/.test(c.do)) return json(res, 400, { ok: false, error: 'roles and what waits for a yes have routes of their own' })
@@ -1600,7 +1602,7 @@ function makeSite(o: SiteOptions) {
     if (c.do === 'creature-end') return json(res, 400, { ok: false, error: 'a life is ended through /api/creature/end' })
     const token = cookieOf(req) ?? ''
     const prev = lastSent.get(token)
-    if (c.do === 'message' && prev && prev.text === c.text && now() - prev.at < DUPE_MS) {
+    if (c.do === 'message' && c.n === undefined && prev && prev.text === c.text && now() - prev.at < DUPE_MS) {
       const first = await prev.result
       if (first.ok) return json(res, 200, first)
     }
@@ -1716,7 +1718,7 @@ function makeSite(o: SiteOptions) {
     if (method === 'GET') {
       if (path === '/api/setup') return json(res, 200, await setupView())
       if (path === '/api/creatures' && o.all) return json(res, 200, { creatures: o.all(), ...bareHost, ...(fed ? { hosts: fed.fed.hosts() } : {}) })
-      if (path === '/api/needs' && o.house) return json(res, 200, await o.house.needs())
+      if (path === '/api/needs' && o.house) return json(res, 200, await o.house.needs(url.searchParams))
       if (path === '/api/hosts' && fed) return json(res, 200, { hosts: fed.fed.hosts() })
       if (path === '/api/claude') return json(res, 200, claudeView(await claudeStatus()))
       if (path === '/api/models' && ownModels) return modelsList(res)
@@ -1792,6 +1794,12 @@ function makeSite(o: SiteOptions) {
           res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' })
           return res.end(data)
         } catch { return json(res, 404, { error: 'no screenshot' }) }
+      }
+      if (path === '/api/messages' && url.searchParams.has('count')) {
+        // for the chat of the observatory that shows this host's creatures
+        const [count, before] = ['count', 'before'].map((k) => Number(url.searchParams.get(k)))
+        const life = creatureNow()?.lifeId ?? null, rows = talkRows(count! >= 1 ? Math.min(300, Math.floor(count!)) : 300, before! >= 1 ? before! : Number.MAX_SAFE_INTEGER)
+        return json(res, 200, { brain: rows ? 'ok' : 'unavailable', life, messages: rows ?? [] })
       }
       if (path === '/api/messages') {
         const rows = brain((db) => db.prepare('SELECT id, direction, text, at, read_at AS readAt FROM messages ORDER BY id DESC LIMIT 200').all().reverse())
@@ -2012,12 +2020,14 @@ function makeSite(o: SiteOptions) {
     const b = brain((db) => ({
       last: db.prepare(`SELECT started_at AS startedAt, ended_at AS endedAt, note, ${hasTitle(db) ? 'title' : 'NULL'} AS title FROM wakes ORDER BY id DESC LIMIT 1`).get() as Row | undefined,
       mood: (db.prepare('SELECT label FROM mood ORDER BY at DESC, id DESC LIMIT 1').get() as { label: string } | undefined)?.label ?? null,
+      said: (db.prepare("SELECT max(id) AS id FROM messages WHERE direction = 'out'").get() as { id: number | null }).id ?? 0,
     }))
     const last = b?.last
     return {
       name: c?.name ?? null, lifeId: c?.lifeId ?? null, alive: c !== null && c.state !== 'dead', birth: birthNow(), mode: c?.mode ?? null,
       awake: last !== undefined && last.endedAt === null && c?.state !== 'dead',
       lastWakeAt: (last?.startedAt as number | undefined) ?? null, lastTitle: last ? titleOf(last.title, last.note) : null, mood: b?.mood ?? null,
+      /** the number of its newest message to its person */ said: b?.said ?? null, ...(c?.copyOf ? { copy: true } : {}),
       state: c?.state ?? 'empty', day: c?.day ?? null,
     }
   }
@@ -2257,7 +2267,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     }
     return out
   }
-  async function needsNow() {
+  async function needsNow(q?: URLSearchParams) {
     const g = new Gathering((o.clock ?? systemNow)())
     const money = await moneyToday()
     // a host agent has no connections and no roles
@@ -2265,8 +2275,9 @@ export function startWeb(o: WebOptions): Promise<Web> {
     // what a project of a team waits for, by the one it comes from
     try { asks.unshift(...work?.asks(false) ?? []) } catch (err) { console.error('web: projects', err) }
     let unread: Record<string, number> = {}
-    // read marks are the observatory's: a host agent has none
-    if (!o.mtls) try { unread = boards?.unread().talk.byCreature ?? {} } catch (err) { console.error('web: unread', err) }
+    // a host agent keeps no read marks: the observatory says with its question how many of whom are not read
+    if (o.mtls) unread = Object.fromEntries((q?.get('wrote') ?? '').split(',').flatMap((x) => { const m = /^(\d{1,4}):(\d{1,9})$/.exec(x); return m ? [[m[1]!, Number(m[2])]] : [] }))
+    else try { unread = boards?.unread().talk.byCreature ?? {} } catch (err) { console.error('web: unread', err) }
     for (const { id } of list()) {
       // the first look at a long log takes seconds: others are answered in between
       await new Promise((r) => setImmediate(r))
@@ -2274,7 +2285,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
       if (!s) continue
       try { const n = s.needs(unread[String(id)] ?? 0, money.get(id) ?? null, asks.filter((a) => a.creature === id)); if (n) g.add(id, n, n === 'unreadable' ? nameOf(id) : null) } catch (err) { console.error('web: needs', id, err); g.add(id, 'unreadable') }
     }
-    if (fed) addHosts(g, fed.fed)
+    if (fed) addHosts(g, fed.fed, afar && ((id) => unread[id] ?? 0))
     return g.done()
   }
   async function many(req: IncomingMessage, res: ServerResponse) {
@@ -2312,13 +2323,34 @@ export function startWeb(o: WebOptions): Promise<Web> {
     return { keeper: p.keeperData, brain: p.brainPath }
   }
   const people = peopleOf({ ids: () => list().map((c) => c.id), clock: o.clock ?? systemNow, place })
+  const afar = fed && o.boardDb && o.keeperData && !o.mtls ? new Afar(dirname(dirname(o.boardDb)), o.clock ?? systemNow, fed.hosts) : undefined
+  /** A question to the host of a creature that lives there, answered with JSON. */
+  const toHost = async (id: number, method: string, path: string, body?: unknown, ms?: number): Promise<Record<string, unknown>> => {
+    const at = afar!.at(id)
+    if (!at || !fed!.hosts.byId(at.host)) throw new Error('no such creature')
+    const r = await fed!.fed.request(at.host, method, `/api/c/${at.n}${path}`, { accept: 'application/json', ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, body === undefined ? undefined : Buffer.from(JSON.stringify(body)), ms).catch(() => { throw new Error('that host cannot be reached') })
+    let v: Record<string, unknown> = {}
+    try { v = obj(JSON.parse((await r.body()).toString('utf8'))) } catch { /* said below */ }
+    if (r.status !== 200 && v.ok !== false) throw new Error('that host did not answer properly')
+    return v
+  }
   const chat = o.boardDb && o.keeperData && !o.mtls ? chatRoutes({
-    chatDb: join(dirname(o.boardDb), 'chat.db'), boardDb: o.boardDb, now: o.clock ?? systemNow, json: say, readBody, people, uses: (room): string | null => work?.uses(room) ?? null,
+    chatDb: join(dirname(o.boardDb), 'chat.db'), boardDb: o.boardDb, now: o.clock ?? systemNow, json: say, readBody, people: afar ? withAfar(people, afar.people) : people, uses: (room): string | null => work?.uses(room) ?? null,
+    ...(afar ? { afar: { of: afar, here: (host) => fed!.fed.hosts().some((h) => h.id === host && h.status === 'online'), pairedAt: (host) => fed!.hosts.byId(host)?.pairedAt ?? 0,
+      talk: async (id, count, before) => { const v = await toHost(id, 'GET', `/messages?count=${count}&before=${before}`, undefined, 10_000); if (v.brain !== 'ok') throw new Error('its brain cannot be read'); return { life: typeof v.life === 'number' ? v.life : null, rows: readTalk(v.messages) } } } } : {}),
+    ask: async (c, about) => {
+      let r: Result
+      try { r = await o.send(c) } catch (err) { r = { ok: false, error: (err as Error).message } }
+      if (about) try { o.log.append({ at: (o.clock ?? systemNow)(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: c.do, ok: r.ok, ...about, ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
+      return r
+    },
     talk: (id, count, before) => siteOf(id)?.talkRows(count, before) ?? null,
     feelings: (id) => siteOf(id)?.feelings() ?? null,
     talkUnread: (id) => withReads((r) => siteOf(id)?.talkUnread(r, id) ?? 0),
     markTalk: (id) => withReads((r) => siteOf(id)?.markTalk(r, id)),
     tell: async (id, c, about) => {
+      // its own host keeps it in the log there
+      if (id >= REMOTE_BASE) try { return await toHost(id, 'POST', '/command', c) as Result } catch (err) { return { ok: false, error: (err as Error).message } }
       const s = siteOf(id)
       if (!s) return { ok: false, error: 'no such creature' }
       let r: Result
@@ -2327,6 +2359,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
       return r
     },
   }) : undefined
+  if (fed && chat && afar) fed.fed.told = chat.fromHost
   const work: TeamProjects | undefined = chat ? projectRoutes({
     projectsDb: join(dirname(o.boardDb!), 'projects.db'), now: o.clock ?? systemNow, people, chat: chat.chat, json: say, readBody,
     log: (payload) => { try { o.log.append({ at: (o.clock ?? systemNow)(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } },
@@ -2337,7 +2370,8 @@ export function startWeb(o: WebOptions): Promise<Web> {
       ...list().flatMap((c) => { const s = siteOf(c.id); if (!s) return []; try { return [{ creatureId: c.id as CreatureKey, name: s.short().name }] } catch { return [] } }),
       ...(fed?.fed.creatures() ?? []).map((c) => ({ creatureId: c.id as CreatureKey, name: (c.name as string | null | undefined) ?? null })),
     ],
-    talkUnread: (r) => Object.fromEntries(list().flatMap((c) => { const s = siteOf(c.id); if (!s) return []; try { return [[String(c.id), s.talkUnread(r, c.id)]] } catch { return [] } })),
+    talkUnread: (r) => ({ ...Object.fromEntries(list().flatMap((c) => { const s = siteOf(c.id); if (!s) return []; try { return [[String(c.id), s.talkUnread(r, c.id)]] } catch { return [] } })), ...(afar ? chat!.unreadAfar() : {}) }),
+    ...(afar ? { readAfar: chat!.readAfar } : {}),
     markTalk: (r, id) => {
       if (typeof id === 'string' && /^h\d{1,6}:\d{1,4}$/.test(id)) return true // on its own host: nothing kept here
       const n = Number(id)
@@ -2460,6 +2494,8 @@ export function startWeb(o: WebOptions): Promise<Web> {
         close: () => new Promise<void>((done) => {
           for (const s of [root, ...sites.values()]) for (const r of s.streams) r.end()
           chat?.close()
+          if (fed) fed.fed.told = null
+          afar?.close()
           work?.close()
           server.close(() => done())
           server.closeAllConnections()

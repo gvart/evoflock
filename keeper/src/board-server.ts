@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
 import type { TLSSocket } from 'node:tls'
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Author, type Board, type BoardInfo, type PostView, type Sort } from './board.ts'
 import type { Hosts } from './pairing.ts'
@@ -199,13 +199,29 @@ export function remoteId(keeperData: string, hostId: string, n: number): number 
   const all = readRemote(keeperData)
   const key = `${hostId}:${n}`
   if (all[key] !== undefined) return all[key]
-  const id = Math.max(REMOTE_BASE - 1, ...Object.values(all)) + 1
   mkdirSync(join(keeperData, 'board'), { recursive: true })
-  const tmp = `${remoteFile(keeperData)}.tmp`
-  writeFileSync(tmp, JSON.stringify({ ...all, [key]: id }), { mode: 0o640 })
-  chmodSync(tmp, 0o640)
-  renameSync(tmp, remoteFile(keeperData))
-  return id
+  return alone(`${remoteFile(keeperData)}.lock`, () => {
+    // the web app and the board service both give numbers, and one number must never be two creatures
+    const now = readRemote(keeperData)
+    if (now[key] !== undefined) return now[key]
+    const id = Math.max(REMOTE_BASE - 1, ...Object.values(now)) + 1
+    const tmp = `${remoteFile(keeperData)}.tmp`
+    writeFileSync(tmp, JSON.stringify({ ...now, [key]: id }), { mode: 0o640 })
+    chmodSync(tmp, 0o640)
+    renameSync(tmp, remoteFile(keeperData))
+    return id
+  })
+}
+/** Runs while no other process does the same. A lock left behind by one that was stopped does not hold for long. */
+function alone<T>(lock: string, fn: () => T): T {
+  for (let i = 0; ; i++) {
+    try { mkdirSync(lock); break } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST' || i > 1000) throw err
+      try { if (Date.now() - statSync(lock).mtimeMs > 5000) rmdirSync(lock) } catch { /* it was given back meanwhile */ }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
+    }
+  }
+  try { return fn() } finally { try { rmdirSync(lock) } catch { /* taken for left behind */ } }
 }
 /** Board id to global id ("h1:2"), for the observatory. */
 export const remoteIds = (keeperData: string) => new Map(Object.entries(readRemote(keeperData)).map(([k, v]) => [v, k]))
@@ -217,7 +233,8 @@ export function remoteAuthor(keeperData: string, hosts: Hosts, req: IncomingMess
   const host = hosts.byFingerprint(fingerprint(peer.raw))
   const n = Number(req.headers['x-creature'])
   if (!host || !Number.isInteger(n) || n < 1 || n > 9999) return null
-  let name: string | null = null
-  try { name = decodeURIComponent(String(req.headers['x-creature-name'] ?? '')).trim().slice(0, 60) || null } catch { name = null }
-  return { creatureId: remoteId(keeperData, host.id, n), name }
+  return { creatureId: remoteId(keeperData, host.id, n), name: remoteName(req) }
+}
+export function remoteName(req: IncomingMessage): string | null {
+  try { return decodeURIComponent(String(req.headers['x-creature-name'] ?? '')).trim().slice(0, 60) || null } catch { return null }
 }
