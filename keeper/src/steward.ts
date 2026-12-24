@@ -11,7 +11,8 @@ import type { Owner } from './creature-fs.ts'
 import { coloursFrom } from './colours.ts'
 import { clearCopies, copyFrom, parseCopy, type CopyOf } from './copies.ts'
 import { abandonBirth, checkNewLife, isOver, keepCopy, readBirth, type Seed, type WholeMind } from './lifecycle.ts'
-import { readLives } from './lives.ts'
+import { readLives, type LifeEntry } from './lives.ts'
+import { MAX_DAYS } from './spend.ts'
 import { boardNames, chosenName, ending, endSignal } from './brain-as.ts'
 import { childGenes, parseWhich } from './genes-read.ts'
 import { BORN_WITH, clean, marksIn, only, parseGenes, type Genome, type Needs } from './genes.ts'
@@ -33,7 +34,7 @@ import { OPENS_BRAIN } from './versions.ts'
 import { lockOf, mayChange, noMind } from './lock.ts'
 import { bodyNow, grow, nightOver, ordinary, readGrowth, readRules, setRules, type Growth } from './evolution.ts'
 import { familyOf, type Family } from './family.ts'
-import { estimate, moneyOf, setLabLimit, type Costs, type LabSpent } from './lab.ts'
+import { estimate, moneyOf, setLabLimit, spentDays, type Costs, type DaysAsCounted, type LabSpent, type SpentDays } from './lab.ts'
 import { makeCatchUp } from './catch-up.ts'
 import { makeMixing } from './mixing.ts'
 import { makeTrials, type Trials } from './trials.ts'
@@ -691,6 +692,20 @@ export function makeSteward(o: StewardOptions) {
       creatures: ids().filter((n) => by.has(n) || plan.has(n)).map((creature) => ({ creature, today: cents(by.get(creature) ?? 0), ...(plan.has(creature) ? { plan: true as const } : {}) })),
     }
   }
+  /** What the last days cost. Where nothing was ever counted, nobody has to be asked. */
+  async function costsOfDays(n: unknown): Promise<SpentDays> {
+    if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > MAX_DAYS) throw new Refused(400, `days must be a whole number from 1 to ${MAX_DAYS}`)
+    if (!o.models) throw new Refused(409, 'models are not kept on this host')
+    const all = readModels(o.models.dir), lives = new Map<number, LifeEntry[]>()
+    const counted = await askSpent<DaysAsCounted>(o.models.dir, o.models.relayPort, `/spend/days?n=${n}`, (v) => isObj(v) && Array.isArray(v.days) && v.days.length === n
+      && v.days.every((d) => sums(d, ['start', 'end']) && Array.isArray(d.of) && d.of.every((x: unknown) => sums(x, ['usd', 'creature']))))
+    return spentDays(counted, (id) => all.find((m) => m.id === id)?.name ?? null, (creature, day) => {
+      let l = lives.get(creature)
+      if (!l) { const at = envFor(creature)?.life?.keeperData; lives.set(creature, (l = at === undefined ? [] : readLives(at))) }
+      const x = l.findLast((y) => y.bornAt < day.end)
+      return x ? { life: x.lifeId, name: x.name, alive: x.diedAt === null } : null
+    })
+  }
   const catchUp = makeCatchUp({ clock: o.clock, ...(o.models ? { models: { ...o.models, lab: spentByLab, room: roomOf } } : {}) })
   const family = (): Family => familyOf(ids().flatMap((creature) => {
     const env = envFor(creature), data = env?.life?.keeperData
@@ -698,10 +713,11 @@ export function makeSteward(o: StewardOptions) {
   }))
   async function handleHouse(c: Record<string, unknown>): Promise<Result> {
     try {
-      const extra = Object.keys(c).filter((k) => k !== 'do' && !(c.do === 'lab-set' && k === 'day'))
+      const extra = Object.keys(c).filter((k) => k !== 'do' && !(c.do === 'lab-set' && k === 'day') && !(c.do === 'costs-days' && k === 'days'))
       if (extra.length) throw new Refused(400, `unexpected fields: ${extra.join(', ')}`)
       if (c.do === 'family-get') return { ok: true, family: family() }
       if (c.do === 'lab-set') { if (!o.models) throw new Refused(409, 'models are not kept on this host'); setLabLimit(o.models.dir, c.day); return { ok: true } }
+      if (c.do === 'costs-days') return { ok: true, spentDays: await costsOfDays(c.days) }
       return { ok: true, costs: await costsToday() }
     } catch (err) { return refused(String(c.do), err) }
   }
@@ -825,7 +841,7 @@ export function makeSteward(o: StewardOptions) {
     if (typeof rest?.do === 'string' && rest.do.startsWith('mix-')) return mixing.handle(rest)
     if (typeof rest?.do === 'string' && rest.do.startsWith('catch-')) return catchUp(rest).catch((err) => refused(String(rest.do), err))
     if (typeof rest?.do === 'string' && rest.do.startsWith('trial-')) { const r = await trials().handle(rest); return rest.do === 'trial-file' ? signed(r) : r }
-    if (rest?.do === 'family-get' || rest?.do === 'costs-get' || rest?.do === 'lab-set') return handleHouse(rest)
+    if (rest?.do === 'family-get' || rest?.do === 'costs-get' || rest?.do === 'costs-days' || rest?.do === 'lab-set') return handleHouse(rest)
     if (typeof rest?.do === 'string' && rest.do.startsWith('project-')) return handleProjects(rest, id)
     if (rest?.do === 'evolution-rules') try { setRules(o.roots.keeperData, rest); return { ok: true } } catch (err) { return failed('evolution-rules', err) }
     if (typeof rest?.do === 'string' && rest.do.startsWith('connection-')) return !o.connections ? { ok: false, error: 'connections are not kept on this host' } : ids().includes(id) ? handleConnections(o.connections, living, rest, id, o.clock, o.models && { port: o.models.relayPort, models: o.models.dir }) : { ok: false, status: 404, error: 'no such creature' }

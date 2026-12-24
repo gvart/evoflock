@@ -125,6 +125,7 @@ export function jobRoutes(c: JobContext) {
     const id = Number(jid)
     if (method === 'GET') {
       if (at === '') { const list = all.list(); return { jobs: list, waiting: all.waiting(), fresh: list.filter((j) => j.run?.fresh).length } }
+      if (at === '/costs') { const from = q.get('from') ?? ''; if (!/^\d{1,15}$/.test(from)) throw new No('from must be a time in milliseconds'); return { jobs: all.costsSince(Number(from)) } }
       if (jid && word === '') return { job: all.get(id), runs: all.history(id) }
       if (jid && word === 'how') { const run = q.get('run'); if (run !== null && !/^\d{1,12}$/.test(run)) throw new No('no such time', 404); return how(id, run === null ? undefined : Number(run)) }
       throw new No('not found', 404)

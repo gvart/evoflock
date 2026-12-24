@@ -219,6 +219,12 @@ export class Jobs {
       return { job: j.id, text: j.text, who: this.who(doer(r), r.name), at: r.since, files: [...JSON.parse(j.files) as FileRef[], ...turns.flatMap((t) => t.data.files ?? [])], changed: said('change'), answers: said('answer') }
     })
   }
+  /** What each job cost in the work that began since then, the dearest first. Work without a price is left out. */
+  costsSince(from: number): { id: number; text: string; usd: number; runs: number; repeats: boolean }[] {
+    return this.all<{ id: number; text: string; usd: number; runs: number; repeats: number }>(`SELECT j.id, j.text, sum(w.usd) AS usd, count(DISTINCT r.id) AS runs, j.repeat IS NOT NULL AS repeats
+      FROM works w JOIN runs r ON r.id = w.run JOIN jobs j ON j.id = r.job WHERE w.from_at >= ? GROUP BY j.id HAVING sum(w.usd) > 0 ORDER BY usd DESC, j.id DESC LIMIT 50`, from)
+      .map((x) => ({ ...x, usd: Math.round(x.usd * 10_000) / 10_000, repeats: x.repeats === 1 }))
+  }
   /** How long jobs took that were handed in, and what they cost. */
   paces(): Pace[] {
     return this.all<Life & { ms: number; usd: number; counted: number }>("SELECT r.who AS creature, r.life, sum(w.to_at - w.from_at) AS ms, sum(w.usd) AS usd, count(*) = sum(coalesce(w.counted, 0)) AS counted FROM runs r JOIN works w ON w.run = r.id AND w.creature = r.who AND w.life = r.life WHERE r.state IN ('ready', 'good') GROUP BY r.id HAVING count(*) = count(w.to_at) AND ms > 0 ORDER BY r.id DESC LIMIT 300").map(({ counted, usd, ...x }) => ({ ...x, guess: null, usd: counted ? usd : null }))
