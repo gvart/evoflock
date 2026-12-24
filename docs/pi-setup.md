@@ -658,7 +658,8 @@ face. One that sleeps is not silent. In a room of three or more, only words that
 | | |
 |---|---|
 | `/api/brain/topics` | the topics with their sizes, how many memories have none yet, and `days`, the oldest first. `topics` is `null` until its engine is updated |
-| `/api/brain` | each memory has its `topic` |
+| `/api/brain` | the 300 strongest memories. Each has its `topic`, `lastUsedAt`, and `goesAt`: when it is put away if nothing brings it up; `null` when it is put away already |
+| `/api/brain?live=1&after=<id>&limit=300` | everything still on its mind, in parts, in order of id, also with `q`. `total` is how many there are; ask again with `after` as `next` says until `next` is `null`. A link comes with the memory it goes from, so its other end can be in another part |
 | `/api/chat/ties` | every pair that met: `line` (`well`, `angry`, `silent` or `null`), whether they are `talking` now, and for each side what it feels, when it last wrote and since when it owes an answer. Of one on a paired host only what the rooms show is known, not what it feels |
 
 Deleting a memory for good also empties a feeling's reason that repeats it word for word, and removes a topic whose name only that memory explains.

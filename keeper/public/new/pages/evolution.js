@@ -34,7 +34,7 @@ function bodies(cx) {
   const gal = (w, c, name, words, cls, o) => html`<div class=${cls}>${creature(c, w, { awake: true, face: 'awake', ...o })}<b>${name}</b><span class="sm">${words}</span></div>`
   return page(head(cx, 'The creatures', 'They grow into what they do.', how, true), html`${l.length ? html`<div class="evs">${l.map((c) => one(cx, c, c === me && l.length <= 5))}</div>` : empty('Nobody lives here yet', 'A body grows with a life. Wake the first one.', html`<a class="btn pri" href=${cx.href('birth')}>Wake a new creature</a>`)}
 ${isPhone() ? html`<div>${how}</div>` : ''}<section><h2 class="h2" style="margin:26px 0 34px">What can grow</h2><div class="gal">${SIDES.map(([k, name, words], i) => gal(58, only(k), name, words, '', { colour: TINTS[i] }))}</div>
-<div class="gal" style="margin-top:46px">${GLOWS.map(([k, name, words]) => gal(44, { ...plain, body: { glow: k } }, name, words, 'g', { colour: GREY }))}${gal(50, plain, 'Gold seams', 'went back to an older version, and healed', '', { colour: TINTS[0], mark: 'gold' })}${gal(50, plain, 'Star crown', 'lived 100 days', '', { colour: TINTS[0], mark: 'crown' })}${gal(50, plain, 'Two colours', 'has two parents', '', { colour: TINTS[0], second: TINTS[1] })}</div></section>`)
+<div class="gal" style="margin-top:46px">${GLOWS.map(([k, name, words]) => gal(44, { ...plain, body: { glow: k } }, name, words, 'g', { colour: GREY }))}${gal(50, plain, 'Gold seams', 'went back to an older version, and healed', '', { colour: TINTS[0], mark: 'gold' })}${gal(50, plain, 'Star crown', 'lived 100 days', '', { colour: TINTS[0], mark: 'crown' })}${gal(50, plain, 'Two colours', 'has two parents', '', { colour: TINTS[0], mix: TINTS[1] })}</div></section>`)
 }
 
 // ---- how it decides

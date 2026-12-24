@@ -42,11 +42,11 @@ const plain = (w, colour, awake) => {
   return html`<span class="cr-plain" style=${`background:${colour};box-shadow:inset -${s}px -${Math.round(s * 1.2)}px 0 rgba(0,0,0,.16),inset ${Math.round(s * 0.8)}px ${s}px 0 rgba(255,255,255,.26)`}>${eye('left')}${eye('right')}</span>`
 }
 /** A creature, `w` wide. `c` is one of house.creatures; below 38 px it is drawn plain. Purely a picture: write its name and
- *  its state beside it, or give `label`. `mark`: gold or crown, `second`: the colour of its other parent. */
+ *  its state beside it, or give `label`. `mix`: a second colour, for a child that takes after two. `mark`: gold or crown. */
 export function creature(c, w, o = {}) {
   const colour = o.colour ?? colourOf(c), awake = o.awake ?? !!c?.awake, face = o.face ?? (awake ? 'awake' : 'asleep'), b = o.body ?? c?.body
   const box = `width:${w}px;height:${Math.round(w * 0.92)}px`
-  const inside = w < 38 ? plain(w, colour, awake) : raw(drawBody({ c: colour, s: b?.shape ?? 'born', b: b?.sign ?? '', a: b?.second ?? '', g: b?.glow ?? '', f: face, w, ...(o.mark ? { r: o.mark } : {}), ...(o.second ? { m: o.second } : {}) }))
+  const inside = w < 38 ? plain(w, colour, awake) : raw(drawBody({ c: colour, s: b?.shape ?? 'born', b: b?.sign ?? '', a: b?.second ?? '', g: b?.glow ?? '', f: face, w, ...(o.mark ? { r: o.mark } : {}), ...(o.mix ? { m: o.mix } : {}) }))
   const lit = awake && w >= 90 ? html`<span class="cgl" style=${`background:radial-gradient(closest-side,${colour},transparent)`}></span>` : ''
   return o.label ? html`<span class="cr" role="img" aria-label=${o.label} style=${box}>${lit}${inside}</span>` : html`<span class="cr" aria-hidden="true" style=${box}>${lit}${inside}</span>`
 }
