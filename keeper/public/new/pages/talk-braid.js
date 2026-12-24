@@ -17,7 +17,7 @@ export function braid({ rows, voices, wide, height, shift }) {
     const p = at(a.voice, a.y), q = at(b.voice, b.y), k = (b.y - a.y) * 0.55
     return [`M${f(p)} ${f(a.y)}C${f(p)} ${f(a.y + k)} ${f(q)} ${f(b.y - k)} ${f(q)} ${f(b.y)}`]
   }).join('')
-  return html`<svg width=${wide} height=${height}>${voices.map((v) => html`<path key=${`v${v.id}`} class="bst" d=${strand(v)} style=${`stroke:${v.colour}`}/>`)}<path key="n" class="bth" d=${thread(false) || 'M0 0'}/><path key="h" class="bth hot" d=${thread(true) || 'M0 0'}/></svg>${rows.map((r) => {
+  return html`<svg width=${wide} height=${height}>${voices.map((v) => html`<path key=${`v${v.id}`} class="bst" d=${strand(v)} style=${`stroke:${v.colour}`}/>`)}<path key="n" class="tkth" d=${thread(false) || 'M0 0'}/><path key="h" class="tkth hot" d=${thread(true) || 'M0 0'}/></svg>${rows.map((r) => {
     const c = voices.find((v) => v.id === r.voice)?.colour ?? 'var(--t3)', place = `left:${f(at(r.voice, r.y))}px;top:${f(r.y)}px`
     return r.focus ? html`<span class="bfc" key=${r.id} style=${`${place};--k:${c}`}>${who(r.voice, 58)}</span>` : html`<i key=${r.id} class="bbd" style=${`${place};width:${r.size}px;height:${r.size}px;background:${c}`}></i>`
   })}`
