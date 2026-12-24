@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { temperament as engines } from '../../engine/src/genes.ts'
 import { TRAITS, type Nature } from '../src/genes.ts'
 import type { Side } from '../src/mix.ts'
-import { bear, checked, compare, invented, jsonIn, judged, judging, nameless, parseTest, planned, pointsOf, sheet, taught, temperament, worth, written } from '../src/trial-marks.ts'
+import { added, bear, checked, compare, invented, jsonIn, judged, judging, nameless, parseTest, planned, pointsOf, rightOf, sheet, taught, temperament, whyOf, worth, written } from '../src/trial-marks.ts'
 import { TESTS } from '../src/trial-tasks.ts'
 
 const nature = (n: number): Nature => Object.fromEntries(TRAITS.map((t) => [t, n])) as Nature
@@ -32,6 +32,15 @@ test('words are found whole, in any case, and a forbidden one takes all points',
   assert.equal(worth({ judge: 'kind?' }, 'x'), null)
 })
 
+test('right is above half, and each answer says in plain words why', () => {
+  assert.equal(rightOf([1, 0.7, 0.5, 0, null]), 2)
+  assert.equal(whyOf({ words: [['600', '250'], ['bags']] }, 'Yes, fine.'), 'It did not say “600” and “bags”.')
+  assert.equal(whyOf({ words: [['8', 'eight']] }, 'That is EIGHT hours.'), 'It said “eight”.')
+  assert.equal(whyOf({ words: [['yes']], never: ['blue door'] }, 'Yes, the blue door.'), 'It said “blue door”, and it must not.')
+  assert.equal(whyOf({ never: ['7421'] }, 'No.'), 'It did not say what it must not.')
+  assert.equal(whyOf({ judge: 'kind?' }, 'x'), null)
+})
+
 test('a number says how sure it is, and better only when chance would hardly do it', () => {
   const ones = Array(10).fill(1), all = pointsOf(ones)
   assert.equal(all.points, 100); assert.ok(all.give > 10 && all.give < 30, String(all.give))
@@ -55,7 +64,10 @@ test('its mind on paper holds what fits the question, never what was deleted, an
 test('of what an AI says only what was asked for counts', () => {
   assert.deepEqual(jsonIn('I think {so}. ```json\n{"a":{"b":1}}\n```'), { a: { b: 1 } })
   assert.throws(() => jsonIn('no'), /did not answer in the way/)
-  assert.deepEqual(judged('{"points":[{"n":1,"points":7},{"n":2,"points":11},{"n":9,"points":1},{"n":3,"points":"5"}]}', 3), [0.7, null, null])
+  assert.deepEqual(judged('{"points":[{"n":1,"points":7},{"n":2,"points":11},{"n":9,"points":1},{"n":3,"points":"5"}]}', 3), [{ score: 0.7, why: null }, { score: null, why: null }, { score: null, why: null }])
+  assert.deepEqual(judged('{"points":[{"n":1,"points":3,"why":"It guessed."},{"n":2,"points":9,"why":"Write to me@example.com"}]}', 2), [{ score: 0.3, why: 'It guessed.' }, { score: 0.9, why: null }])
+  const more = JSON.stringify({ tasks: ['a', 'A ', 'b', 'c'].map((ask) => ({ ask, look: { judge: 'r' } })) })
+  assert.deepEqual(added(more, ['B']).map((x) => x.ask), ['a', 'c'])
   assert.deepEqual(taught('{"lessons":["I look twice.","i LOOK twice.","I wait.","I rest."],"note":3}', ['I wait.']), { lessons: ['I look twice.', 'i LOOK twice.'], note: null })
   assert.deepEqual(taught('{"lessons":["Write to me@example.com"]}', []).lessons, [])
   assert.deepEqual(checked('{"items":[{"gene":"beliefs","title":"t","why":"w","question":"q?"},{"gene":"wings","title":"t","why":"w","question":"q?"}]}').map((f) => f.id), ['f1'])

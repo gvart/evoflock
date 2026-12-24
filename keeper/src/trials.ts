@@ -17,9 +17,9 @@ import { clashesOf, isGone, type Side } from './mix.ts'
 import { CLAUDE, formatOf, labLimit, moneyTrouble, readModels, tempToken, type ModelEntry } from './models.ts'
 import { most } from './money.ts'
 import { plainReason } from './settings.ts'
-import { bear, checked, checking, compare, deciding, invented, inventing, judged, judging, line, mustBe, nameless, parseTest, planned, planning, pointsOf, sheet, taught, teaching, worth, writing, written, type Asked, type Change, type Finding, type Score } from './trial-marks.ts'
+import { added as addedTasks, alike, bear, checked, checking, compare, deciding, invented, inventing, isRight, judged, judging, line, mustBe, nameless, parseTest, planned, planning, pointsOf, rightOf, sheet, taught, teaching, whyOf, worth, writing, written, type Asked, type Change, type Finding, type Score } from './trial-marks.ts'
 import { PAID } from './till.ts'
-import { TESTS, type Test } from './trial-tasks.ts'
+import { TESTS, type Task, type Test } from './trial-tasks.ts'
 import { mixInto } from './versions.ts'
 
 /** Tests that compare creatures, training, a check-up, and breeding towards a goal. Whoever takes a test is not woken for
@@ -31,26 +31,44 @@ type Genes = Genome['genes']
 export type Whom = { creature: number; version?: string; life?: number } | { genome: string } | { trial: string; child: number }
 type State = 'running' | 'done' | 'stopped' | 'failed'
 /** What came of one test. `said` is what was answered; null: the model gave no answer, which counts for nothing. */
-export type Cell = { points: number; give: number; scores: Score; said: (string | null)[]; /** against the last time that the same one took it with the same model */ change?: Change & { was: number; at: number } }
+export type Cell = { points: number; give: number; /** how many answers were right; older ones do not have it */ right?: number; scores: Score; said: (string | null)[]; /** why each got its points, for the person */ why?: (string | null)[]; /** against the last time that the same one took it with the same model */ change?: Change & { was: number; at: number } }
 type Named = { id: string; name: string }
 /** `key`: by it the same one is found again in another run. */
 type Taker = { name: string | null; key: string; parents: Parent[]; generation: number }
-type Lesson = { id: string; text: string; round: number; /** the points of that round against the one before */ up: number; off?: true }
+type Lesson = { id: string; text: string; round: number; /** so many more tasks were right in that round than before it */ up: number; off?: true }
+/** `with`: the habits that it had when it was tried, as ids; without it nobody knows any more. */
+type Tried = Cell & { with?: string[] }
+/** Whether what was learned holds: the same 30 tasks, which nobody practised with, without the habits and with them. */
+type Fresh = { with: string[]; tasks: Task[]; before: Cell | null; after: Cell | null; change: Change | null }
+type Doing = 'before' | 'practice' | 'habits' | 'test' | 'retest' | 'writing' | 'fresh-before' | 'fresh-after'
+/** What a training does just now; only while it runs. */
+type Now = { doing: Doing; round: number; /** habits that are being tried for the first time */ habits: string[]; asked: string[]; scores: Score; said: (string | null)[]; why: (string | null)[] }
 export type Kid = { n: number; round: number; name: string | null; from: [number, number] | null; /** the one thing that neither parent had */ thought?: string; cells: (Cell | null)[]
   /** null: it has not taken all tests yet */ points: number | null; give: number | null; /** the other ten tasks of each test, once it reached the goal: whoever is chosen by a test looks better on it than it is */ again?: (Cell | null)[] }
 type Base = { id: string; at: number; state: State; /** why it stopped */ why?: string; model: string; judge: string; /** dollars */ spent: number; /** the most it may spend; null: as much as the lab has */ most: number | null
   step: { done: number; total: number; say: string }; /** the creatures whose thoughts are in it */ of: number[] }
 export type Run = Base & (
   | { kind: 'test'; tests: Named[]; who: Taker[]; cells: (Cell | null)[][] }
-  | { kind: 'train'; tests: Named[]; who: Taker[]; trainer: string; goal: number; left: number; rounds: (Cell & { note: string | null })[]; lessons: Lesson[]; kept?: string }
+  | { kind: 'train'; tests: Named[]; who: Taker[]; trainer: string; /** so many of its tasks must be right */ goal: number; left: number; /** the questions that count, as the test may be removed */ asked: string[]; rounds: (Tried & { note: string | null })[]; lessons: Lesson[]
+    /** other choices of habits, tried with the same tasks */ tries: Tried[]; fresh: Fresh | null; /** begun and not finished */ doing?: 'retest' | 'fresh'; now?: Now; kept?: string; /** nothing of it was wanted, since */ thrown?: number }
   | { kind: 'check'; who: Taker[]; found: Finding[] | null; tests: Named[]; chosen: string[]; decided: Record<string, string>; before: Record<string, Cell>; after: Record<string, Cell>; change: Change | null; kept?: string }
   | { kind: 'breed'; goal: string; want: number; tests: Named[]; children: number; left: number; helper: string | null; who: Taker[]; kids: Kid[]; /** who reached the goal, also with tasks nobody was chosen by */ won: number | null }
   | { kind: 'write'; wish: string; test: string | null }
   | { kind: 'plan'; goal: string; plan: { a: Whom; b: Whom; names: [string, string]; why: string; tests: string[]; wishes: string[] } | null })
+/** A task as a page shows it. right: null while it is not marked. */
+export type Lamp = { ask: string; said: string | null; right: boolean | null; why: string | null }
+export type Shown = { right: number; of: number; points: number; give: number; tasks: Lamp[]; with?: string[]; note?: string | null }
+/** A training as a page gets it: every number is a count of tasks. */
+export type Training = Omit<Of<'train'>, 'asked' | 'rounds' | 'tries' | 'fresh' | 'now'> & {
+  /** how many tasks count */ tasks: number; rounds: Shown[]; tries: Shown[]
+  fresh: { with: string[]; of: number; before: Shown | null; after: Shown | null; change: Change | null; /** the habits were chosen anew since */ old: boolean } | null
+  /** how good it is with just the habits that are chosen now; null: nobody has tried it with only these */ result: { right: number; of: number; before: number } | null
+  /** it is over, and nobody has said yet what stays */ waits: boolean
+  now?: { doing: Doing; round: number; habits: string[]; right: number; tasks: Lamp[] } }
 type Of<K extends Run['kind']> = Extract<Run, { kind: K }>
-export type TrialAnswer = { runs?: { id: string; kind: Run['kind']; at: number; state: State; why?: string; title: string; spent: number; points?: number; step: Base['step'] }[]; tests?: (Named & { about: string; own: boolean; tasks: number })[]; test?: Test; run?: Run }
+export type TrialAnswer = { runs?: { id: string; kind: Run['kind']; at: number; state: State; why?: string; title: string; spent: number; points?: number; /** training: how many of its tasks are right now, and were before */ right?: number; before?: number; of?: number; goal?: number; /** what it learned waits for a yes or no, for this creature */ waits?: true; creature?: number; step: Base['step'] }[]; tests?: (Named & { about: string; own: boolean; tasks: number })[]; test?: Test; run?: Run | Training }
 export type TrialCommand = { do: 'trial-list' } | { do: 'trial-start'; kind: unknown } | { do: 'trial-get'; id: string; child?: number } | { do: 'trial-more'; id: string } | { do: 'trial-try'; id: string } | { do: 'trial-stop'; id: string } | { do: 'trial-drop'; id: string }
-  | { do: 'trial-set'; id: string; off: unknown } | { do: 'trial-keep'; id: string } | { do: 'trial-file'; id: string; child: number; name?: unknown }
+  | { do: 'trial-set'; id: string; off: unknown } | { do: 'trial-keep'; id: string } | { do: 'trial-throw'; id: string } | { do: 'trial-retest'; id: string } | { do: 'trial-fresh'; id: string } | { do: 'trial-file'; id: string; child: number; name?: unknown }
   | { do: 'trial-test-get'; id: string } | { do: 'trial-test-add'; test: unknown } | { do: 'trial-test-remove'; id: string }
 
 export type TrialHost = {
@@ -67,12 +85,15 @@ export type TrialHost = {
 
 const MAX_RUNS = 200, MAX_RUNNING = 4, MAX_TESTS = 100, MAX_TAKERS = 20
 /** Tokens: what an answer usually takes, and the most it may, with what is thought first. */
-const ANSWER = { usual: 200, most: 4000 }, HELP = { usual: 700, most: 8000 }, WRITE = { usual: 4500, most: 16_000 }
+const ANSWER = { usual: 200, most: 4000 }, HELP = { usual: 700, most: 8000 }, WRITE = { usual: 4500, most: 16_000 }, MARK = { usual: 1000, most: 8000 }
+/** New tasks for a last look at what was learned: so many, so many in one call, and so many calls at most. */
+const FRESH = 30, AT_ONCE = 15, WRITES = 5
 const CALL_MS = 270_000, TOKEN_MS = 240_000, LANES = 4, TRIES = 3, KEPT_SAID = 1000
 /** So many of ten may stay without an answer, or a mark; with more nobody can say how good it was. */
 const VOID = 0.2
 /** These end a piece of work for now; it can go on when there is money. */
 const NO_MONEY: ReadonlySet<string> = new Set([PAID.day, PAID.week, PAID.lab, PAID.big, PAID.credit])
+const NO_ANSWER = 'It gave no answer.'
 class Halt extends Refused { constructor(why: string) { super(409, why) } }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -81,7 +102,7 @@ const newId = () => randomBytes(6).toString('hex')
 const text = (v: unknown, what: string): string => { const t = typeof v === 'string' && v.length <= 1000 ? clean(v, 1000) : ''; if (!t) throw new Refused(400, `${what} must be 1 to 1000 characters`); return t }
 const dollars = (v: unknown): number | null => { if (v === undefined || v === null) return null; if (typeof v !== 'number' || !(v >= 0.01 && v <= 1000) || Math.round(v * 100) / 100 !== v) throw new Refused(400, 'most must be an amount in dollars with whole cents, from 0.01 to 1000'); return v }
 const KINDS: Record<Run['kind'], string[]> = { test: ['who', 'tests', 'judge'], train: ['who', 'test', 'judge', 'trainer', 'goal', 'rounds'], check: ['who', 'judge'], breed: ['goal', 'a', 'b', 'tests', 'judge', 'helper', 'want', 'children', 'rounds'], write: ['wish'], plan: ['goal'] }
-const FIELDS: Record<TrialCommand['do'], string[]> = { 'trial-list': [], 'trial-start': [], 'trial-get': ['id', 'child'], 'trial-more': ['id', 'rounds', 'most', 'start'], 'trial-try': ['id', 'items', 'tests', 'most', 'start'], 'trial-stop': ['id'], 'trial-drop': ['id'], 'trial-set': ['id', 'off'], 'trial-keep': ['id'], 'trial-file': ['id', 'child', 'name'], 'trial-test-get': ['id'], 'trial-test-add': ['test'], 'trial-test-remove': ['id'] }
+const FIELDS: Record<TrialCommand['do'], string[]> = { 'trial-list': [], 'trial-start': [], 'trial-get': ['id', 'child'], 'trial-more': ['id', 'rounds', 'most', 'start'], 'trial-try': ['id', 'items', 'tests', 'most', 'start'], 'trial-stop': ['id'], 'trial-drop': ['id'], 'trial-set': ['id', 'off'], 'trial-keep': ['id'], 'trial-throw': ['id'], 'trial-retest': ['id', 'most', 'start'], 'trial-fresh': ['id', 'most', 'start'], 'trial-file': ['id', 'child', 'name'], 'trial-test-get': ['id'], 'trial-test-add': ['test'], 'trial-test-remove': ['id'] }
 
 /** How the calls of one run are made: its money, its tokens, and how to stop it. */
 type Job = { run: Run; stop: AbortController; /** it was deleted, or a memory in it was: nothing of it is written any more */ dead: boolean; held: number; open: Set<Promise<unknown>>; tokens: Map<string, { token: string; at: number; ends: (() => void)[] }> }
@@ -98,7 +119,9 @@ export function makeTrials(file: string, o: TrialHost) {
     CREATE TABLE IF NOT EXISTS tests (id TEXT PRIMARY KEY, at INTEGER NOT NULL, data TEXT NOT NULL)`)
   const all = () => (db.prepare('SELECT data FROM runs ORDER BY at DESC, rowid DESC').all() as { data: string }[]).map((r) => live.get((JSON.parse(r.data) as Run).id)?.run ?? JSON.parse(r.data) as Run)
   const live = new Map<string, Job>()
-  const write = (r: Run) => db.prepare('INSERT INTO runs (id, at, data) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data').run(r.id, r.at, JSON.stringify(r))
+  /** what is just going on is not written down: after a restart it would be a lie */
+  const write = (r: Run) => { const { now: _, ...rest } = r as Of<'train'>; put(rest as Run) }
+  const put = (r: Run) => db.prepare('INSERT INTO runs (id, at, data) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data').run(r.id, r.at, JSON.stringify(r))
   const save = (j: Job) => { if (!j.dead) write(j.run) }
   const keepMind = (run: string, n: number, g: Genes) => db.prepare('INSERT INTO minds (run, n, genes) VALUES (?, ?, ?) ON CONFLICT(run, n) DO UPDATE SET genes = excluded.genes').run(run, n, JSON.stringify(g))
   function mind(run: string, n: number): Genes {
@@ -130,6 +153,18 @@ export function makeTrials(file: string, o: TrialHost) {
     const x: Test = { id: newId(), ...t, made: o.clock(), ...(wish ? { wish } : {}) }
     db.prepare('INSERT INTO tests (id, at, data) VALUES (?, ?, ?)').run(x.id, x.made!, JSON.stringify(x))
     return x
+  }
+
+  // a training of before the counts: its goal was in points of 100
+  for (const r of all()) if (r.kind === 'train' && !r.asked) {
+    const of = r.rounds[0]?.scores.length ?? 10, asks = [...TESTS, ...own()].find((x) => x.id === r.tests[0]!.id)?.tasks.map((x) => x.ask), whole = !r.lessons.some((l) => l.off)
+    const n = r.rounds.map((c) => rightOf(c.scores))
+    r.asked = asks ?? Array.from({ length: of }, () => '')
+    r.goal = Math.min(r.asked.length, Math.max(1, Math.round(r.goal * r.asked.length / 100)))
+    r.rounds.forEach((c, i) => { if (whole) c.with = r.lessons.filter((l) => l.round <= i).map((l) => l.id) })
+    for (const l of r.lessons) l.up = (n[l.round] ?? 0) - (n[l.round - 1] ?? 0)
+    r.tries = []; r.fresh = null
+    write(r)
   }
 
   // ---- who
@@ -170,7 +205,7 @@ export function makeTrials(file: string, o: TrialHost) {
     return tests.flatMap((t) => which.flatMap((k): Part[] => {
       const marks = t[k].filter((x) => 'judge' in x.look)
       return [{ m, work: [{ calls: times * t[k].length, bytes: bytesOf(sheet('Someone', genes, t[k][0]!)), answer: ANSWER.usual, atMost: ANSWER.most }] },
-        ...(marks.length ? [{ m: j, work: [{ calls: times * Math.ceil(marks.length / 10), bytes: bytesOf(judging(marks.slice(0, 10).map((task) => ({ task, said: 'x'.repeat(600) })))), answer: HELP.usual, atMost: HELP.most }] }] : [])]
+        ...(marks.length ? [{ m: j, work: [{ calls: times * Math.ceil(marks.length / 10), bytes: bytesOf(judging(marks.slice(0, 10).map((task) => ({ task, said: 'x'.repeat(600) })))), answer: MARK.usual, atMost: MARK.most }] }] : [])]
     }))
   }
   const helping = (m: ModelEntry, calls: number, bytes: number, size = HELP): Part => ({ m, work: [{ calls, bytes, answer: size.usual, atMost: size.most }] })
@@ -246,27 +281,32 @@ export function makeTrials(file: string, o: TrialHost) {
     const first = await ask(j, m, q, size.most)
     try { return fn(first) } catch { return fn(await ask(j, m, q, size.most)) }
   }
-  /** Somebody takes the ten tasks of a test. `more`: what they hold to besides. */
-  async function take(j: Job, who: { name: string | null; genes: Genes }, t: Test, which: 'tasks' | 'more' = 'tasks', more: string[] = []): Promise<Cell> {
-    const { run: r } = j, m = model(r.model), tasks = t[which]
+  /** Somebody takes the tasks of a test. `more`: what they hold to besides. `seen`: where whoever watches can see it happen. */
+  async function take(j: Job, who: { name: string | null; genes: Genes }, tasks: Task[], more: string[] = [], seen?: Now): Promise<Cell> {
+    const { run: r } = j, m = model(r.model)
     // strong enough to be among what it is told in any case
     const genes = more.length ? { ...who.genes, skills: [...more.map((x): Item => ({ text: x, strength: 99, valence: 0 })), ...(who.genes.skills ?? [])] } : who.genes
-    const said = await each(tasks, lanes(m), async (task) => {
+    const said = await each(tasks, lanes(m), async (task, i) => {
       const q = sheet(who.name, genes, task, o.gone), a = await ask(j, m, q, ANSWER.most) || await ask(j, m, q, ANSWER.most)
       r.step.done++
+      if (seen) { seen.said[i] = a ? clean(a, KEPT_SAID) : null; seen.scores[i] = a ? worth(task.look, a) : 0; seen.why[i] = a ? whyOf(task.look, a) : NO_ANSWER }
       return a ? clean(a, 4000) : null
     })
     const empty = said.filter((x) => x === null).length
     if (empty > tasks.length * VOID) throw new Refused(502, `the model gave no answer to ${empty} of ${tasks.length} tasks; take another one`)
     const scores: Score = tasks.map((task, i) => (said[i] === null ? null : worth(task.look, said[i]!)))
+    const why = tasks.map((task, i) => (said[i] === null ? NO_ANSWER : whyOf(task.look, said[i]!)))
     const open = () => tasks.flatMap((task, i) => ('judge' in task.look && said[i] !== null && scores[i] === null ? [i] : []))
     for (let n = 0; n < 2 && open().length; n++) {
       const parts = Array.from({ length: Math.ceil(open().length / 10) }, (_, k) => open().slice(k * 10, k * 10 + 10)), judge = model(r.judge)
-      await each(parts, lanes(judge), async (l) => { const p = await read(j, judge, judging(l.map((i) => ({ task: tasks[i]!, said: said[i]! }))), HELP, (s) => judged(s, l.length)); l.forEach((i, k) => { scores[i] = p[k]! }) })
+      await each(parts, lanes(judge), async (l) => { const p = await read(j, judge, judging(l.map((i) => ({ task: tasks[i]!, said: said[i]! }))), MARK, (s) => judged(s, l.length))
+        l.forEach((i, k) => { scores[i] = p[k]!.score; why[i] = p[k]!.why; if (seen) { seen.scores[i] = scores[i]!; seen.why[i] = why[i]! } })
+      })
     }
     if (scores.filter((x) => x === null).length > tasks.length * VOID) throw new Refused(502, 'the answers could not be marked; let another model read them')
+    scores.forEach((x, i) => { if (x === null && said[i] !== null) why[i] = 'Nobody could mark this answer, so it does not count as right.' })
     save(j)
-    return { ...pointsOf(scores), scores, said: said.map((x) => (x === null ? null : clean(x, KEPT_SAID))) }
+    return { ...pointsOf(scores), right: rightOf(scores), scores, why, said: said.map((x) => (x === null ? null : clean(x, KEPT_SAID))) }
   }
   const say = (j: Job, words: string, total = 0) => { j.run.step = { done: 0, total, say: words }; save(j) }
   const size = (l: Test[], which: 'tasks' | 'more' = 'tasks') => l.reduce((n, t) => n + t[which].length, 0)
@@ -283,6 +323,7 @@ export function makeTrials(file: string, o: TrialHost) {
         r.why = j.stop.signal.aborted ? 'You stopped it.' : plainReason(err)
         if (!j.stop.signal.aborted && !(err instanceof Refused)) console.error(`${r.kind} ${r.id} in the lab:`, (err as Error).message)
       }
+      if (r.kind === 'train') delete r.now
       await Promise.all(j.open)
       for (const t of j.tokens.values()) for (const end of t.ends) try { end() } catch (err) { console.error('a token of the lab was not taken back; it ends by itself:', (err as Error).message) }
       live.delete(r.id)
@@ -292,8 +333,8 @@ export function makeTrials(file: string, o: TrialHost) {
   function begin(r: Run, minds: Genes[], fn: (j: Job) => Promise<void>): Run {
     minds.forEach((g, n) => keepMind(r.id, n, g))
     write(r)
-    // the oldest go; those that run stay
-    for (const x of all().slice(MAX_RUNS)) if (!live.has(x.id) && x.id !== r.id) drop(x.id)
+    // the oldest go; those that run stay, and what waits for a word of the person
+    for (const x of all().filter((x) => !waits(x)).slice(MAX_RUNS)) if (!live.has(x.id) && x.id !== r.id) drop(x.id)
     go(r, fn)
     return r
   }
@@ -311,27 +352,74 @@ export function makeTrials(file: string, o: TrialHost) {
     const r = j.run as Of<'test'>, tests = r.tests.map((t) => test(t.id))
     say(j, 'They take the tests.', r.cells.reduce((n, row) => n + row.reduce((k, c, t) => k + (c ? 0 : tests[t]!.tasks.length), 0), 0))
     for (const [i, w] of r.who.entries()) for (const [k, t] of tests.entries()) if (!r.cells[i]![k]) {
-      const c = await take(j, { name: w.name, genes: mind(r.id, i) }, t), was = last(r, w.key, t.id), change = was && compare(was.cell.scores, c.scores)
+      const c = await take(j, { name: w.name, genes: mind(r.id, i) }, t.tasks), was = last(r, w.key, t.id), change = was && compare(was.cell.scores, c.scores)
       r.cells[i]![k] = { ...c, ...(change ? { change: { ...change, was: was.cell.points, at: was.at } } : {}) }
       save(j)
     }
   }
+  const chosen = (r: Of<'train'>): string[] => r.lessons.filter((l) => !l.off).map((l) => l.id)
+  const holds = (r: Of<'train'>, ids: string[]): string[] => r.lessons.filter((l) => ids.includes(l.id)).map((l) => l.text)
+  const sameAs = (a: string[] | undefined, b: string[]) => a !== undefined && a.join() === b.join()
+  /** How good it was with just the habits that are chosen now, if that was tried. */
+  const measured = (r: Of<'train'>): Tried | undefined => { const now = chosen(r); return [...r.rounds, ...r.tries].findLast((c) => sameAs(c.with, now)) }
+  /** It is over, somebody can still get what was learned, and nobody has said yet whether they do. */
+  const waits = (r: Run): boolean => r.kind === 'train' && !live.has(r.id) && r.lessons.length > 0 && !r.kept && r.thrown === undefined && lifeNow(r.of[0]!)?.lifeId === r.who[0]!.parents[0]!.lifeId
+  /** Tasks that whoever watches can see being done. */
+  function seen(j: Job, doing: Doing, tasks: Task[] = [], habits: string[] = []): Now {
+    const r = j.run as Of<'train'>, none = () => tasks.map(() => null)
+    return r.now = { doing, round: r.rounds.length, habits, asked: tasks.map((x) => x.ask), scores: none(), said: none(), why: none() }
+  }
+  /** The tasks that count, with the habits that are chosen now. */
+  async function again(j: Job, t: Test): Promise<Tried> {
+    const r = j.run as Of<'train'>, ids = chosen(r)
+    say(j, 'It takes the same tasks with just these habits.', t.tasks.length)
+    const c = { ...await take(j, { name: r.who[0]!.name, genes: mind(r.id, 0) }, t.tasks, holds(r, ids), seen(j, 'retest', t.tasks)), with: ids }
+    r.tries.push(c)
+    save(j)
+    return c
+  }
   async function doTrain(j: Job): Promise<void> {
     const r = j.run as Of<'train'>, t = test(r.tests[0]!.id), who = { name: r.who[0]!.name, genes: mind(r.id, 0) }
-    const holds = () => r.lessons.filter((l) => !l.off).map((l) => l.text)
-    if (!r.rounds.length) { say(j, 'How it is before it practises.', t.tasks.length); r.rounds.push({ ...await take(j, who, t), note: null }); save(j) }
-    while (r.left > 0 && r.rounds.at(-1)!.points < r.goal) {
+    if (!r.rounds.length) { say(j, 'How it is before it practises.', t.tasks.length); r.rounds.push({ ...await take(j, who, t.tasks, [], seen(j, 'before', t.tasks)), with: [], note: null }); save(j) }
+    let at: Tried = measured(r) ?? await again(j, t)
+    while (r.left > 0 && rightOf(at.scores) < r.goal) {
       // it practises with other tasks than those that count: else it would only learn these ten by heart
       say(j, 'It practises.', t.more.length + t.tasks.length)
-      const tried = await take(j, who, t, 'more', holds()), weak = t.more.flatMap((task, i) => (tried.scores[i] !== null && tried.scores[i]! < 1 ? [{ task, said: tried.said[i]!, score: tried.scores[i]! }] : []))
-      const got = weak.length ? await read(j, model(r.trainer), teaching(t, weak, r.lessons.map((l) => l.text)), HELP, (s) => taught(s, r.lessons.map((l) => l.text))) : { lessons: [], note: null }
+      const ids = chosen(r), has = holds(r, ids), known = r.lessons.map((l) => l.text)
+      const tried = await take(j, who, t.more, has, seen(j, 'practice', t.more)), weak = t.more.flatMap((task, i) => (tried.scores[i] !== null && tried.scores[i]! < 1 ? [{ task, said: tried.said[i]!, score: tried.scores[i]! }] : []))
+      seen(j, 'habits')
+      const got = weak.length ? await read(j, model(r.trainer), teaching(t, weak, known), HELP, (s) => taught(s, known)) : { lessons: [], note: null }
       if (!got.lessons.length) { r.left = 0; r.step.say = weak.length ? 'Its trainer had nothing new to say.' : 'It made no mistake in practice.'; return }
-      const c = await take(j, who, t, 'tasks', [...holds(), ...got.lessons]), up = c.points - r.rounds.at(-1)!.points
-      r.lessons.push(...got.lessons.map((x, i): Lesson => ({ id: `l${r.lessons.length + i + 1}`, text: x, round: r.rounds.length, up })))
-      r.rounds.push({ ...c, note: got.note })
+      const c: Cell = await take(j, who, t.tasks, [...has, ...got.lessons], seen(j, 'test', t.tasks, got.lessons)), up = rightOf(c.scores) - rightOf(at.scores)
+      const fresh = got.lessons.map((x, i): Lesson => ({ id: `l${r.lessons.length + i + 1}`, text: x, round: r.rounds.length, up }))
+      r.lessons.push(...fresh)
+      at = { ...c, with: [...ids, ...fresh.map((l) => l.id)] }
+      r.rounds.push({ ...at, note: got.note })
       r.left--
       save(j)
     }
+  }
+  async function doRetest(j: Job): Promise<void> {
+    const r = j.run as Of<'train'>
+    await again(j, test(r.tests[0]!.id))
+    delete r.doing
+  }
+  const hadIn = (t: Test, l: Task[]) => [...t.tasks, ...t.more, ...l].map((x) => x.ask)
+  async function doFresh(j: Job): Promise<void> {
+    const r = j.run as Of<'train'>, t = test(r.tests[0]!.id), f = r.fresh!, who = { name: r.who[0]!.name, genes: mind(r.id, 0) }
+    for (let n = 0; f.tasks.length < FRESH; n++) {
+      if (n === WRITES) throw new Refused(502, `the model wrote only ${f.tasks.length} new tasks that can be used, and ${FRESH} are needed; let it go on, or begin anew with another trainer`)
+      say(j, 'New tasks are written, which nobody has seen.')
+      seen(j, 'writing')
+      const had = hadIn(t, f.tasks)
+      f.tasks.push(...(await read(j, model(r.trainer), alike(t, AT_ONCE, had), WRITE, (s) => addedTasks(s, had))).slice(0, FRESH - f.tasks.length))
+      save(j)
+    }
+    say(j, `It takes ${FRESH} new tasks, without the habits and with them.`, FRESH * (f.before ? 1 : 2))
+    if (!f.before) { f.before = await take(j, who, f.tasks, [], seen(j, 'fresh-before', f.tasks)); save(j) }
+    f.after = await take(j, who, f.tasks, holds(r, f.with), seen(j, 'fresh-after', f.tasks))
+    f.change = compare(f.before.scores, f.after.scores)
+    delete r.doing
   }
   async function doCheck(j: Job): Promise<void> {
     const r = j.run as Of<'check'>, creature = r.of[0]!, env = o.envFor(creature)
@@ -348,8 +436,8 @@ export function makeTrials(file: string, o: TrialHost) {
       if (!said) throw new Refused(502, 'the copy came to no decision; try again, or take another model')
       r.decided[f.id] = said
     }
-    for (const t of tests) if (!r.before[t.id]) { r.before[t.id] = await take(j, who, t); save(j) }
-    for (const t of tests) if (!r.after[t.id]) { r.after[t.id] = await take(j, who, t, 'tasks', added(r).filter((a) => a.kind === 'belief').map((a) => a.text)); save(j) }
+    for (const t of tests) if (!r.before[t.id]) { r.before[t.id] = await take(j, who, t.tasks); save(j) }
+    for (const t of tests) if (!r.after[t.id]) { r.after[t.id] = await take(j, who, t.tasks, added(r).filter((a) => a.kind === 'belief').map((a) => a.text)); save(j) }
     r.change = compare(tests.flatMap((t) => r.before[t.id]!.scores), tests.flatMap((t) => r.after[t.id]!.scores))
   }
   /** What a check-up or a training leaves in it, when you say so. */
@@ -361,14 +449,14 @@ export function makeTrials(file: string, o: TrialHost) {
     const r = j.run as Of<'breed'>, tests = r.tests.map((t) => test(t.id)), m = r.helper === null ? null : model(r.helper)
     const missing = () => r.kids.reduce((n, k) => n + k.cells.reduce((x, c, t) => x + (c ? 0 : tests[t]!.tasks.length), 0), 0)
     const fill = async () => { for (const k of r.kids) {
-      for (const [i, t] of tests.entries()) if (!k.cells[i]) { k.cells[i] = await take(j, { name: k.name, genes: mind(r.id, k.n) }, t); save(j) }
+      for (const [i, t] of tests.entries()) if (!k.cells[i]) { k.cells[i] = await take(j, { name: k.name, genes: mind(r.id, k.n) }, t.tasks); save(j) }
       if (k.points === null) { Object.assign(k, pointsOf(k.cells.flatMap((c) => c!.scores))); save(j) }
     } }
     const look = async () => { for (let k = ranked(r)[0]!; k.points! >= r.want; k = ranked(r)[0]!) {
       if (k.again?.every(Boolean)) { r.won = k.n; return }
       k.again ??= tests.map(() => null)
       say(j, `${k.round ? `No. ${k.n}` : k.name ?? 'A parent'} reached the goal. It takes other tasks of the same kind, to be sure.`, size(tests, 'more'))
-      for (const [i, t] of tests.entries()) if (!k.again[i]) { k.again[i] = await take(j, { name: k.name, genes: mind(r.id, k.n) }, t, 'more'); save(j) }
+      for (const [i, t] of tests.entries()) if (!k.again[i]) { k.again[i] = await take(j, { name: k.name, genes: mind(r.id, k.n) }, t.more); save(j) }
       Object.assign(k, pointsOf([...k.cells, ...k.again].flatMap((c) => c!.scores)))
       save(j)
     } }
@@ -431,8 +519,8 @@ export function makeTrials(file: string, o: TrialHost) {
         return answer(who.flatMap((w) => taking(m, judge, w.genes, tests, 1)), () => begin({ ...base(who.flatMap((w) => w.of)), kind, tests: named(tests), who: who.map(taker), cells: who.map(() => tests.map(() => null)) }, who.map((w) => w.genes), doTest))
       }
       case 'train': {
-        const t = test(c.test), w = await living(c.who), trainer = c.trainer === undefined ? m : model(c.trainer), goal = c.goal === undefined ? 90 : mustBe(c.goal, 1, 100, 'goal'), rounds = c.rounds === undefined ? 1 : mustBe(c.rounds, 1, 20, 'rounds')
-        return answer(training(m, judge, trainer, w.genes, t, rounds, true), () => begin({ ...base(w.of), kind, tests: named([t]), who: [taker(w)], trainer: trainer.id, goal, left: rounds, rounds: [], lessons: [] }, [w.genes], doTrain))
+        const t = test(c.test), w = await living(c.who), trainer = c.trainer === undefined ? m : model(c.trainer), goal = c.goal === undefined ? Math.ceil(t.tasks.length * 0.9) : mustBe(c.goal, 1, t.tasks.length, 'goal'), rounds = c.rounds === undefined ? 1 : mustBe(c.rounds, 1, 20, 'rounds')
+        return answer(training(m, judge, trainer, w.genes, t, rounds, true), () => begin({ ...base(w.of), kind, tests: named([t]), who: [taker(w)], trainer: trainer.id, goal, left: rounds, asked: t.tasks.map((x) => x.ask), rounds: [], lessons: [], tries: [], fresh: null }, [w.genes], doTrain))
       }
       case 'check': {
         const w = await living(c.who)
@@ -462,19 +550,46 @@ export function makeTrials(file: string, o: TrialHost) {
     if (!isObj(v) || typeof v.creature !== 'number' || Object.keys(v).length > 1) throw new Refused(400, 'who must name a creature that lives here')
     return whom(v)
   }
-  const idle = (r: Run) => { if (live.has(r.id)) throw new Refused(409, 'it is still running; wait, or stop it') }
-  const notKept = (r: { kept?: string }) => { if (r.kept) throw new Refused(409, 'this is in it already; begin anew from how it is now') }
+  /** what is being put into the real one just now */
+  const keeping = new Set<string>()
+  const idle = (r: Run) => { if (live.has(r.id)) throw new Refused(409, 'it is still running; wait, or stop it'); if (keeping.has(r.id)) throw new Refused(409, 'this is being put into the real one just now') }
+  /** Nothing else began or changed with it while the money was counted. */
+  const still = (r: Run) => { idle(r); if (JSON.stringify(run(r.id)) !== JSON.stringify(r)) throw new Refused(409, 'something changed in it meanwhile; try again') }
+  const notKept = (r: { kept?: string; thrown?: number }) => { if (r.thrown !== undefined) throw new Refused(409, 'you threw this away; begin anew'); if (r.kept) throw new Refused(409, 'this is in it already; begin anew from how it is now') }
+
+  async function goOn(r: Run, c: Record<string, unknown>, parts: Part[], fn: (j: Job) => Promise<void>, before = () => {}): Promise<Result> {
+    const cap = c.most === undefined ? r.most : dollars(c.most)
+    const x = await may(parts, cap === null ? null : Math.max(0, Math.round((cap - r.spent) * 1e6) / 1e6), c.start)
+    if (x.go) { still(r); before(); r.most = cap; go(r, fn) }
+    return { ok: true, estimate: x.e, ...(x.go ? { trial: { run: view(r) } } : {}) }
+  }
+  const trained = (r: Run): Of<'train'> => {
+    if (r.kind !== 'train') throw new Refused(409, 'only what was learned in training can be tried like this')
+    idle(r); notKept(r)
+    if (!chosen(r).length) throw new Refused(409, r.lessons.length ? 'choose at least one habit' : 'it has learned nothing yet')
+    return r
+  }
+  /** The same tasks once more, with just the habits that are chosen now. */
+  async function retest(x: Run, c: Record<string, unknown>): Promise<Result> {
+    const r = trained(x)
+    if (measured(r)) throw new Refused(409, 'it was tried with just these habits already')
+    return goOn(r, c, taking(model(r.model), model(r.judge), mind(r.id, 0), [test(r.tests[0]!.id)], 1), doRetest, () => { r.doing = 'retest' })
+  }
+  /** 30 tasks that nobody has seen, without the habits and with them. */
+  async function fresh(x: Run, c: Record<string, unknown>): Promise<Result> {
+    const r = trained(x), t = test(r.tests[0]!.id), same = r.fresh && sameAs(r.fresh.with, chosen(r)) ? r.fresh : null
+    if (same?.change) throw new Refused(409, 'these habits were checked with new tasks already')
+    const lack = FRESH - (same?.tasks.length ?? 0), all30 = { ...t, tasks: Array.from({ length: FRESH }, (_, i) => t.tasks[i % t.tasks.length]!) }
+    const parts = [...(lack ? [helping(model(r.trainer), Math.ceil(lack / AT_ONCE), bytesOf(alike(t, AT_ONCE, hadIn(t, []))) + 2000, WRITE)] : []), ...taking(model(r.model), model(r.judge), mind(r.id, 0), [all30], same?.before ? 1 : 2)]
+    return goOn(r, c, parts, doFresh, () => { r.doing = 'fresh'; if (!same) r.fresh = { with: chosen(r), tasks: [], before: null, after: null, change: null } })
+  }
 
   /** One that stopped goes on where it was; training and breeding do so many more rounds. */
   async function more(r: Run, c: Record<string, unknown>): Promise<Result> {
     idle(r)
-    const m = model(r.model), judge = model(r.judge), cap = c.most === undefined ? r.most : dollars(c.most), rounds = c.rounds === undefined ? null : mustBe(c.rounds, 1, 20, 'rounds')
+    const m = model(r.model), judge = model(r.judge), rounds = c.rounds === undefined ? null : mustBe(c.rounds, 1, 20, 'rounds')
     if (rounds !== null && r.kind !== 'train' && r.kind !== 'breed') throw new Refused(400, 'only training and breeding have rounds')
-    const next = async (parts: Part[], fn: (j: Job) => Promise<void>, before = () => {}): Promise<Result> => {
-      const x = await may(parts, cap === null ? null : Math.max(0, Math.round((cap - r.spent) * 1e6) / 1e6), c.start)
-      if (x.go) { idle(r); before(); r.most = cap; go(r, fn) }
-      return { ok: true, estimate: x.e, ...(x.go ? { trial: { run: view(r) } } : {}) }
-    }
+    const next = (parts: Part[], fn: (j: Job) => Promise<void>, before?: () => void) => goOn(r, c, parts, fn, before)
     switch (r.kind) {
       case 'test': {
         const parts = r.who.flatMap((_, i) => { const t = r.tests.filter((_, k) => !r.cells[i]![k]).map((x) => test(x.id)); return t.length ? taking(m, judge, mind(r.id, i), t, 1) : [] })
@@ -483,9 +598,10 @@ export function makeTrials(file: string, o: TrialHost) {
       }
       case 'train': {
         notKept(r)
-        const n = rounds ?? Math.max(1, r.left)
-        if ((r.rounds.at(-1)?.points ?? 0) >= r.goal) throw new Refused(409, 'it is as good as you wanted it already')
-        return next(training(m, judge, model(r.trainer), mind(r.id, 0), test(r.tests[0]!.id), n, !r.rounds.length), doTrain, () => { r.left = n })
+        if (rounds === null && r.doing) return r.doing === 'fresh' ? fresh(r, c) : retest(r, c)
+        const n = rounds ?? Math.max(1, r.left), at = measured(r)
+        if (at && rightOf(at.scores) >= r.goal) throw new Refused(409, 'it is as good as you wanted it already')
+        return next(training(m, judge, model(r.trainer), mind(r.id, 0), test(r.tests[0]!.id), n, !at), doTrain, () => { r.left = n; delete r.doing })
       }
       case 'breed': {
         if (r.won !== null) throw new Refused(409, 'one of them reached the goal already')
@@ -507,7 +623,7 @@ export function makeTrials(file: string, o: TrialHost) {
     if (!Array.isArray(items) || !items.length || new Set(items).size < items.length || !items.every((x) => found.some((f) => f.id === x))) throw new Refused(400, 'items must name some of what was found')
     const m = model(r.model), judge = model(r.judge), tests = c.tests === undefined ? TESTS.slice() : testsOf(c.tests, 10), cap = c.most === undefined ? null : dollars(c.most)
     const x = await may([...taking(m, judge, mind(r.id, 0), tests, 2), helping(m, items.length, 8000, ANSWER)], cap, c.start)
-    if (x.go) { idle(r); Object.assign(r, { chosen: items, tests: named(tests), after: {}, change: null, most: cap === null ? null : Math.round((r.spent + cap) * 100) / 100 }); go(r, doTry) }
+    if (x.go) { still(r); Object.assign(r, { chosen: items, tests: named(tests), after: {}, change: null, most: cap === null ? null : Math.round((r.spent + cap) * 100) / 100 }); go(r, doTry) }
     return { ok: true, estimate: x.e, ...(x.go ? { trial: { run: view(r) } } : {}) }
   }
 
@@ -519,10 +635,10 @@ export function makeTrials(file: string, o: TrialHost) {
     const list = added(r), { creature, lifeId } = r.who[0]!.parents[0]!, env = o.envFor(creature!)
     if (!list.length) throw new Refused(409, 'there is nothing to keep')
     if (!env?.life) throw new Refused(404, 'no such creature')
-    return o.inTurn(creature!, async () => {
+    keeping.add(r.id)
+    try { return await o.inTurn(creature!, async () => {
       // it may have died, or been kept, while this waited
       const life = lifeNow(creature!)
-      notKept(run(r.id) as typeof r)
       if (!life || life.lifeId !== lifeId) throw new Refused(409, 'the one who practised does not live here any more')
       if (isOver({ ...env, ...env.life! })) throw new Refused(409, OVER)
       if (!mayChange(env.backupDir)) throw new Refused(409, NEVER)
@@ -536,27 +652,39 @@ export function makeTrials(file: string, o: TrialHost) {
       // it may have been deleted meanwhile
       if (db.prepare('SELECT 1 FROM runs WHERE id = ?').get(r.id)) write(r)
       return { ok: true, creatureId: creature!, version: x.version, kept: x.kept, ...(x.note ? { note: x.note } : {}) }
-    })
+    }) } finally { keeping.delete(r.id) }
   }
 
+  /** A training for a page: tasks with their answers instead of lists of numbers. */
+  function shown(r: Of<'train'>): Training {
+    const { asked, rounds, tries, fresh, now, ...rest } = structuredClone(r), of = asked.length, on = chosen(r), at = measured(r)
+    const lamps = (asks: string[], c: Pick<Cell, 'scores' | 'said' | 'why'>, open = false): Lamp[] => asks.map((ask, i) => ({ ask, said: c.said[i] ?? null, right: open && c.scores[i] === null ? null : isRight(c.scores[i] ?? null), why: c.why?.[i] ?? null }))
+    const cell = (asks: string[], c: Tried & { note?: string | null }): Shown => ({ right: rightOf(c.scores), of: asks.length, points: c.points, give: c.give, tasks: lamps(asks, c), ...(c.with ? { with: c.with } : {}), ...('note' in c ? { note: c.note } : {}) })
+    const asks = fresh?.tasks.map((t) => t.ask) ?? []
+    return { ...rest, tasks: of, rounds: rounds.map((c) => cell(asked, c)), tries: tries.map((c) => cell(asked, c)),
+      fresh: fresh && { with: fresh.with, of: FRESH, before: fresh.before && cell(asks, fresh.before), after: fresh.after && cell(asks, fresh.after), change: fresh.change, old: !sameAs(fresh.with, on) },
+      result: at ? { right: rightOf(at.scores), of, before: rightOf(r.rounds[0]!.scores) } : null, waits: waits(r),
+      ...(now ? { now: { doing: now.doing, round: now.round, habits: now.habits, right: rightOf(now.scores), tasks: lamps(now.asked, now, true) } } : {}) }
+  }
   /** As a page gets it. A breeding is long, so its answers are given for one child at a time. */
-  function view(r: Run, n?: number): Run {
+  function view(r: Run, n?: number): Run | Training {
+    if (r.kind === 'train') return shown(r)
     const v = structuredClone(r)
-    if (v.kind === 'breed') for (const k of v.kids) if (k.n !== n) for (const c of [...k.cells, ...(k.again ?? [])]) if (c) c.said = []
+    if (v.kind === 'breed') for (const k of v.kids) if (k.n !== n) for (const c of [...k.cells, ...(k.again ?? [])]) if (c) { c.said = []; delete c.why }
     return v
   }
-  function titleOf(r: Run): { title: string; points?: number } {
+  function titleOf(r: Run): { title: string } & Partial<Record<'points' | 'right' | 'before' | 'of' | 'goal' | 'creature', number>> {
     const who = 'who' in r ? r.who.map((w) => w.name ?? 'Unnamed').join(', ') : ''
     switch (r.kind) {
       case 'test': return { title: `${who}: ${r.tests.map((t) => t.name).join(', ')}`.slice(0, 200) }
-      case 'train': return { title: `${who}: ${r.tests[0]!.name}`, ...(r.rounds.length ? { points: r.rounds.at(-1)!.points } : {}) }
+      case 'train': { const c = measured(r), first = r.rounds[0]; return { title: `${who}: ${r.tests[0]!.name}`, creature: r.of[0]!, goal: r.goal, of: r.asked.length, ...(c ? { points: c.points, right: rightOf(c.scores) } : {}), ...(first ? { before: rightOf(first.scores) } : {}) } }
       case 'check': return { title: who }
       case 'write': return { title: r.wish.slice(0, 200) }
       default: { const best = r.kind === 'breed' ? ranked(r)[0]?.points : null; return { title: r.goal.slice(0, 200), ...(best ? { points: best } : {}) } }
     }
   }
   const only = (c: Record<string, unknown>, keys: string[]) => { const x = Object.keys(c).filter((k) => k !== 'do' && !keys.includes(k)); if (x.length) throw new Refused(400, `unexpected fields: ${x.join(', ')}`) }
-  const list = (): Result => ({ ok: true, trial: { runs: all().map((r) => ({ id: r.id, kind: r.kind, at: r.at, state: r.state, ...(r.why ? { why: r.why } : {}), ...titleOf(r), spent: r.spent, step: r.step })),
+  const list = (): Result => ({ ok: true, trial: { runs: all().map((r) => ({ id: r.id, kind: r.kind, at: r.at, state: r.state, ...(r.why ? { why: r.why } : {}), ...titleOf(r), ...(waits(r) ? { waits: true as const } : {}), spent: r.spent, step: r.step })),
     tests: [...TESTS.map((t) => ({ t, own: false })), ...own().map((t) => ({ t, own: true }))].map(({ t, own }) => ({ id: t.id, name: t.name, about: t.about, own, tasks: t.tasks.length })) } })
 
   /** The genes of a child, without what was deleted meanwhile. */
@@ -585,11 +713,24 @@ export function makeTrials(file: string, o: TrialHost) {
             if (r.kind !== 'train') throw new Refused(409, 'only what was learned in training can be left out')
             idle(r); notKept(r)
             if (!Array.isArray(off) || !off.every((x) => r.lessons.some((l) => l.id === x))) throw new Refused(400, 'off must be a list of what it learned')
+            const was = chosen(r)
             for (const l of r.lessons) if (off.includes(l.id)) l.off = true; else delete l.off
+            // what was begun was for the other choice
+            if (!sameAs(was, chosen(r))) delete r.doing
             write(r)
             return { ok: true, trial: { run: view(r) } }
           }
           case 'trial-keep': return await keep(run(c.id))
+          case 'trial-throw': {
+            const r = run(c.id)
+            if (r.kind !== 'train') throw new Refused(409, 'only what was learned in training waits for a yes or no; delete this instead')
+            idle(r); notKept(r)
+            r.thrown = o.clock(); delete r.doing
+            write(r)
+            return { ok: true, trial: { run: view(r) } }
+          }
+          case 'trial-retest': return await retest(run(c.id), c)
+          case 'trial-fresh': return await fresh(run(c.id), c)
           case 'trial-file': {
             const { r, kid, genes } = born(c.id, c.child), name = c.name === undefined ? `No. ${kid.n}` : line(c.name, 80)
             if (!name) throw new Refused(400, 'name must be 1 to 80 characters')
@@ -626,7 +767,7 @@ export function makeTrials(file: string, o: TrialHost) {
         const j = live.get(r.id)
         if (j || r.kind === 'train' || r.kind === 'check' || r.kind === 'plan') { drop(r.id); continue }
         const cells = r.kind === 'test' ? r.cells.flat() : r.kind === 'breed' ? r.kids.flatMap((k) => [...k.cells, ...(k.again ?? [])]) : []
-        for (const c of cells) if (c) c.said = c.said.map(() => null)
+        for (const c of cells) if (c) { c.said = c.said.map(() => null); if (c.why) c.why = c.why.map(() => null) }
         write(r)
       }
     },
