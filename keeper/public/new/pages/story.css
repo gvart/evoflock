@@ -1,0 +1,14 @@
+@import url("story-parts.css");
+.sq { position: relative } .sq > .ic { position: absolute; left: 16px; top: 16px; color: var(--t3); pointer-events: none }
+.sq > .fd { width: 100%; height: 52px; padding-left: 46px; border-radius: 16px; font-size: 17px }
+.shr, .shr:hover { display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: 26px; align-items: center; width: 100%; padding: 14px; border: 0; border-radius: 22px; background: var(--surface); color: var(--t1); font: inherit; text-align: left; cursor: pointer }
+.shr[aria-pressed=true] { box-shadow: 0 0 0 2px var(--acc) } .shr.no { grid-template-columns: minmax(0, 1fr); padding: 20px 24px }
+.shr img { display: block; width: 100%; aspect-ratio: 8/5; object-fit: cover } .shr > span { min-width: 0 }
+.shr b { display: block; font-size: 26px; font-weight: 650; letter-spacing: -.02em; line-height: 1.2; overflow-wrap: anywhere } .shr b + span { margin-top: 4px; font-size: 17px; color: var(--t2) }
+.spg { padding: 14px 14px 4px } .spj { --c: 20px minmax(0, 1fr) auto; --mc: 20px minmax(0, 1fr) auto; --h: 64px; border: 0; border-radius: 14px; padding: 0 14px } .m a.spj { padding: 8px 0 }
+.spj[aria-pressed=true] { background: var(--surface) } .spj b { font-size: 17px; font-weight: 600 } .spj .sf { display: block; font-size: 15px; color: var(--t3) }
+.spi { font-weight: 700 } .snn { padding: 28px 14px; color: var(--t2) }
+.sst { font-size: 14px; font-weight: 600 } .sab { font-size: 18px; line-height: 1.4; color: var(--t2) } .slw { display: block; margin: 4px 0 0; font-size: 22px; line-height: 1.4; color: var(--t1) } a.slw:hover { color: var(--t1); text-decoration: underline; text-underline-offset: 4px }
+.stp .lab { margin-top: 20px } .sfl { --c: minmax(0, 1fr) 18px; --mc: minmax(0, 1fr) 18px; --h: 46px; font-size: 15px } .sfl .ic { color: var(--t3) }
+.stp .sgo { width: 100%; margin-top: 18px } .sbk { margin-bottom: 14px }
+.m .shr { grid-template-columns: 96px minmax(0, 1fr); gap: 16px; padding: 12px } .m .shr.no { grid-template-columns: minmax(0, 1fr); padding: 16px 18px } .m .shr b { font-size: 20px } .m .shr b + span { font-size: 16px } .m .spg { padding: 14px 0 4px } .m .sgo { min-height: 50px }
