@@ -86,7 +86,7 @@ const keyOf = (w) => (w ? 'creature' in w ? `c ${w.creature} ${w.life ?? ''}` : 
 
 function asking(cx, { tests, models, run }) {
   const st = cx.state, all = here(), goal = st.goal ?? run?.goal ?? '', thinking = run?.kind === 'plan' && run.state === 'running', planned = st.took && !thinking && !st.edit
-  const free = models.find((m) => m.id === brainOf(models))?.money === null, most = st.most ?? 5, chosen = (st.tests ?? []).map((id) => tests.find((t) => t.id === id)).filter(Boolean)
+  const brain = models.find((m) => m.id === brainOf(models)), free = brain?.money === null, most = st.most ?? 5, chosen = (st.tests ?? []).map((id) => tests.find((t) => t.id === id)).filter(Boolean)
   const plan = async (e, f) => { e?.preventDefault(); if (!goal.trim()) return; const r = await begin(f.closest('form,section').querySelector('button'), '/trials', { kind: 'plan', model: brainOf(models), goal: goal.trim() }, 'Make a plan'); if (r) { cx.set({ plan: r.run.id, edit: false, failed: null }); void anew(cx) } }
   const write = async (b, wish) => { const r = await begin(b, '/trials', { kind: 'write', model: brainOf(models), wish }, 'Write the test'); if (r) { cx.set({ wrote: r.run.id, wish, word: '', wishes: (st.wishes ?? []).filter((w) => w !== wish) }); void anew(cx) } }
   const start = async (e, b) => {
@@ -109,6 +109,6 @@ function asking(cx, { tests, models, run }) {
     <div class="lb-f"><div class="tg"><span>In each generation</span>${pick({ value: st.children ?? 5, label: 'In each generation', options: [3, 5, 8].map((n) => ({ value: n, label: `${n} children` })), onchange: (v) => cx.set({ children: Number(v) }) })}</div>
       ${free ? '' : html`<div class="tg"><span>Spend at most</span><span class="jpk" role="group" aria-label="How much it may use">${JARS.map((j) => html`<button type="button" data-jv=${j.v} aria-pressed=${String(j.v === most)} aria-label=${`${j.name}, at most ${usd(j.v)}`} onclick=${() => cx.set({ most: j.v })}>${jarPic(j.v / 11, 0, 26 + j.v)}${j.name}</button>`)}</span><span class="lb-m2" role="status">at most ${usd(most)}</span></div>`}
       <button type="button" class="btn pri lbg" ?disabled=${!ready} onclick=${start}>Start breeding</button></div>
-    <p class="sm">${free ? 'It thinks on this computer, so it costs nothing. ' : ''}It stops when one reaches ${WANT} of 100, ${free ? `or after ${FREE} generations` : 'or when the money is used'}. The parents stay as they are.</p>` : '',
+    <p class="sm">${brain?.provider === 'chatgpt' ? 'It uses your ChatGPT plan. ' : free ? 'It thinks on this computer, so it costs nothing. ' : ''}It stops when one reaches ${WANT} of 100, ${free ? `or after ${FREE} generations` : 'or when the money is used'}. The parents stay as they are.</p>` : '',
   ]
 }

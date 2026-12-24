@@ -55,7 +55,7 @@ test('a part that is -1 means no fixed price, one that cannot be read no usable 
 
 test('the installed list gives gpt-6.1-terra with its long rate; a missing or broken file gives an empty list', () => {
   const dir = folder(INSTALLED)
-  assert.deepEqual(fromInstalled('openai', dir), [{ id: 'gpt-6.1-terra', contextWindow: 272_000, thinks: true, price: TERRA }])
+  assert.deepEqual(fromInstalled('openai', dir), [{ id: 'gpt-6.1-terra', contextWindow: 272_000, thinks: true, price: TERRA, plainTools: true }])
   assert.deepEqual(fromInstalled('gemini', dir), [
     { id: 'gemini-3.8-flash', contextWindow: 1_048_576, thinks: true, price: { input: 1.5, cached: 0.15, write: 1.5, output: 7.5 } },
     { id: 'gemma-4-31b-it', contextWindow: 262_144, thinks: false, price: null },

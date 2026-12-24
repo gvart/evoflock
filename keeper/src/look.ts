@@ -1,5 +1,5 @@
 import { isModelId } from './minds.ts'
-import { BASE, isPaid, type Provider } from './models.ts'
+import { BASE, isPaid, PLAN, type Provider } from './models.ts'
 import type { Price } from './money.ts'
 import { fromInstalled, fromOpenRouter, type Listed, type Prices } from './prices.ts'
 
@@ -21,7 +21,7 @@ const list = (v: unknown, k: string): Record<string, unknown>[] | null => {
 function whyNot(err: unknown, provider: Provider = 'local'): string {
   const code = String(((err as Error).cause as { code?: unknown } | undefined)?.code ?? '')
   // its address is known to be right: then it is the way there
-  if (isPaid(provider) && /^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT)$/.test(code)) return 'it cannot be reached; check the internet of the computer the observatory runs on'
+  if ((isPaid(provider) || provider === PLAN) && /^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT)$/.test(code)) return 'it cannot be reached; check the internet of the computer the observatory runs on'
   if (code === 'ECONNREFUSED') return 'nothing answers at that address; is the server running?'
   if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return 'no machine with that name was found'
   if (/CERT|TLS|SSL|SIGNED|ALTNAME/.test(code)) return 'a secure connection to that address could not be made'
@@ -101,6 +101,18 @@ async function paid(provider: keyof typeof BASE, base: string, get: Get, dir?: s
   })
 }
 
+/** What a ChatGPT plan can use, as OpenAI lists it for one, with what is known here of each. */
+async function ofPlan(base: string, get: Get, dir?: string): Promise<Offer[]> {
+  const offered = list(await get(`${base}/models`), 'models')
+  if (!offered) throw new LookError(NOT_A_LIST)
+  const here = fromInstalled('openai', dir)
+  return offered.flatMap((m) => {
+    if (!isModelId(m.slug) || m.visibility !== 'list') return []
+    const known = here.find((x) => x.id === m.slug)
+    return [{ id: m.slug, contextWindow: known?.contextWindow ?? null, ...(known?.thinks === undefined ? {} : { thinks: known.thinks }), ...(known?.pictures === undefined ? {} : { pictures: known.pictures }) }]
+  })
+}
+
 /** What the price lists say of these models: OpenRouter's own, or the one installed here. OpenRouter's is read with the key,
  *  if there is one: what its account may use, and at which price, is not what the public list says. */
 export async function listed(provider: keyof typeof BASE, ids: string[], key: string | null = null, o: { base?: string; dir?: string; ms?: number } = {}): Promise<Prices> {
@@ -131,6 +143,7 @@ export async function look(base: string, key: string | null, ms = 10_000, provid
   const get = reader(key, ended.signal, provider)
   try {
     if (isPaid(provider)) return await paid(provider, base, get, dir)
+    if (provider === PLAN) return await ofPlan(base, get, dir)
     const ps = running(base, get)
     const offered = list(await get(`${base}/models`), 'data')
     if (!offered) throw new LookError(NOT_A_LIST)

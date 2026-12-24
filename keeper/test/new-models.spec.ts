@@ -245,8 +245,8 @@ test('where no plan can be signed in to, Claude asks only for a key', async ({ p
       const ai = connectAI({ plan: false, redraw: () => draw(box, ai.view()) }); draw(box, ai.view())
     })
     const box = page.locator('#try')
-    await expect(box).not.toContainText(/plan/i)
-    await box.getByRole('button', { name: 'Claude With a key' }).click()
+    // ChatGPT's plan is another matter: it is signed in to for the whole house
+    await box.getByRole('button', { name: 'Claude With a key', exact: true }).click()
     await expect(box).toContainText('Make a key at Anthropic')
     await expect(box).not.toContainText(/plan/i)
     await box.getByLabel(/Paste the key/).fill('sk-ant-oat01-' + 'a'.repeat(60))

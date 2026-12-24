@@ -1,4 +1,5 @@
-import { count, hash, isObj, lengthOf, meterOf, moreAsJson, object, ONLY_TEXT, pick, Refused, size, sound, texts, written, type FormatRules, type Reader } from './format-common.ts'
+import { count, hash, isObj, lengthOf, meterOf, moreAsJson, object, ONLY_TEXT, pick, Refused, size, sound, texts, written, type Checked, type FormatRules, type Reader } from './format-common.ts'
+import { PLAN } from './models.ts'
 
 // OpenAI's own way of asking a model: POST /responses.
 
@@ -45,6 +46,16 @@ function tool(t: unknown): Obj {
   throw new Refused(400, TOOLS)
 }
 
+/** For a ChatGPT plan OpenAI takes less: no length, nothing about chance or speed, no word of the system's, and only a stream. It
+ *  wants the tools among what was said; `added` is false for a model that is too old for that. */
+function forPlan(rest: Obj, input: Obj[], added: boolean): Checked {
+  const { temperature: _, top_p: __, service_tier: ___, tools, ...most } = rest
+  const said = input.map((i) => (i.role === 'system' ? { ...i, role: 'developer' } : i))
+  const list = Array.isArray(tools) && tools.length ? tools : null
+  const body = Buffer.from(written({ ...most, stream: true, ...(list && !added ? { tools: list } : {}), input: list && added ? [{ type: 'additional_tools', role: 'developer', tools: list }, ...said] : said }), 'utf8')
+  return { bytes: body.length, rest: '', items: [], asked: null, send: () => body }
+}
+
 const errorIn = (v: Obj): Obj | null => {
   if (v.type === 'error') return isObj(v.error) ? v.error : v
   if (isObj(v.error)) return v.error
@@ -73,7 +84,7 @@ export const responses: FormatRules = {
   path: (url) => (url === '/v1/responses' ? { model: null, to: '/responses' } : null),
   check(raw, of) {
     const v = pick(object(raw), FIELDS)
-    of(v.model)
+    const { provider, plainTools } = of(v.model)
     const asked = lengthOf(v.max_output_tokens, 'max_output_tokens')
     const input = (typeof v.input === 'string' ? [{ role: 'user', content: v.input }] : list(v.input, 'the input must be a list of objects')).map(item)
     const tools = v.tools === undefined || v.tools === null ? undefined : list(v.tools, TOOLS).map(tool)
@@ -89,6 +100,7 @@ export const responses: FormatRules = {
       // nothing is kept there, and nothing runs faster for more money
       store: false, service_tier: 'default',
     }
+    if (provider === PLAN) return forPlan(rest, input, !plainTools)
     const body = (cap: number) => written({ ...rest, input, ...(cap ? { max_output_tokens: Math.max(cap, MIN_CAP) } : {}) })
     return {
       bytes: size(body(99_999)) + moreAsJson([tools, shape], input.map((i) => i.arguments)), rest: hash(written(rest)),

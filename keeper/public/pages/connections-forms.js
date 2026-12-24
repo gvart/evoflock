@@ -10,7 +10,8 @@
 // - ai.step is 'maker', 'connect', 'model', 'limits', 'test' or 'done'; ai.steps is the same as a list to draw
 // - ai.model is what was saved, {id, name, ...} as GET /api/models has it, or {id: 'claude'} for a Claude plan
 // - `who`: the creature that signs in with a Claude plan, as every one does for itself; null before there is one
-// - `plan: false`: Claude asks only for a key, and nothing speaks of signing in with a plan; `free: false`: no small free one
+// - ChatGPT is signed in to once for the whole house; its models have no price and get a limit in hours
+// - `plan: false`: Claude asks only for a key, and nothing speaks of signing in with its plan; `free: false`: no small free one
 // - `done` is called once the AI answered and can be used. Without `ending` the last step has only what was found
 // A key goes out once in the body of a request. It is not kept, and nothing the server says of it is shown as markup.
 import { del, get, patch, post } from '../lib/api.js'
@@ -21,6 +22,7 @@ import { sign } from './connections-brands.js'
 /** Who makes a model. `keys`: where a key is made; `starts`: how it begins; `limits`: where a limit is set at the maker. */
 export const MAKERS = [
   { id: 'claude', name: 'Claude', sub: 'Your plan or a key', maker: 'Anthropic', provider: 'anthropic', plan: true, keys: 'https://platform.claude.com/settings/keys', starts: 'sk-ant-api', limits: 'https://platform.claude.com/spending/spend-limits' },
+  { id: 'chatgpt', name: 'ChatGPT', sub: 'With your plan', maker: 'OpenAI', provider: 'chatgpt', signs: true },
   { id: 'openai', name: 'OpenAI', sub: 'With a key', maker: 'OpenAI', provider: 'openai', keys: 'https://platform.openai.com/api-keys', starts: 'sk-', limits: 'https://platform.openai.com/settings/organization/limits' },
   { id: 'gemini', name: 'Gemini', sub: 'With a key', maker: 'Google', provider: 'gemini', keys: 'https://aistudio.google.com/apikey', starts: 'AIza', limits: 'https://aistudio.google.com/spend', note: 'If your key is on Google’s free plan, less is charged than we count.' },
   { id: 'openrouter', name: 'OpenRouter', sub: 'One key, many makers', maker: 'OpenRouter', provider: 'openrouter', keys: 'https://openrouter.ai/settings/keys', starts: 'sk-or-', limits: 'https://openrouter.ai/settings/keys' },
@@ -82,6 +84,10 @@ export function cannot(m) {
   return ''
 }
 
+// ---- the sign-in with ChatGPT, one for the house
+export const USAGE = 'https://chatgpt.com/settings/usage'
+export const PLAN = '/plans/chatgpt'
+
 // ---- small parts
 const out = (href, words) => html`<a class="tx" href=${href} target="_blank" rel="noopener noreferrer">${words}${icon('open', 16)}<span class="vh"> (opens a new page)</span></a>`
 const okay = (words) => html`<p class="aio">${icon('check', 18, 2.4)}<span>${words}</span></p>`
@@ -122,11 +128,12 @@ export function limitsOf(day, week, largest = 0) {
 }
 
 export function connectAI({ redraw, who = () => null, done = () => {}, ending = null, free: withFree = true, plan: withPlan = true }) {
-  const fresh = () => ({ step: 'maker', maker: null, way: withPlan ? 'plan' : 'key', key: '', address: '', wrong: null, busy: '', models: [], note: '', find: '', thinks: false, pictures: false, modelId: '', deepId: '', all: false, more: false, info: null, deepInfo: null, prices: null, showPrice: false, day: '', week: '', largest: null, wrongs: {}, hours: false, model: null, fail: '', name: '', login: null, code: '', free: null, freePick: null })
+  const fresh = () => ({ step: 'maker', maker: null, way: withPlan ? 'plan' : 'key', key: '', address: '', wrong: null, busy: '', models: [], note: '', find: '', thinks: false, pictures: false, modelId: '', deepId: '', all: false, more: false, info: null, deepInfo: null, prices: null, showPrice: false, day: '', week: '', largest: null, wrongs: {}, hours: false, model: null, fail: '', name: '', login: null, code: '', chat: null, chatUrl: '', direct: false, stuck: false, free: null, freePick: null })
   let s = fresh(), turn = 0, timer = 0
   const set = (o) => { Object.assign(s, o); redraw() }
   const maker = () => (s.maker === 'free' ? FREE : MAKERS.find((m) => m.id === s.maker))
   const isPlan = () => s.maker === 'claude' && s.way === 'plan'
+  const isChat = () => s.maker === 'chatgpt'
   const claude = () => { const c = who(); return c ? `/c/${c.id}/claude` : '/claude' }
   /** Asks the server something, and forgets the answer when somebody went on meanwhile. */
   async function ask(busy, fn) {
@@ -141,6 +148,7 @@ export function connectAI({ redraw, who = () => null, done = () => {}, ending = 
     const same = id === s.maker
     goto('connect', same ? { maker: id } : { ...fresh(), step: 'connect', maker: id })
     if (id === 'free') void lookFree()
+    if (id === 'chatgpt') void lookChat()
   }
   const makerView = () => html`<div class="aim" role="group" aria-label="Maker">${MAKERS.map((m) => html`<button type="button" key=${m.id} onclick=${() => choose(m.id)}>${sign(m.id)}<span><b>${m.name}</b><span class="sm">${m.plan && !withPlan ? 'With a key' : m.sub}</span></span></button>`)}</div>
 ${withFree ? html`<button type="button" class="aifr" onclick=${() => choose('free')}>${sign('spark', 40)}<span><b>I have none of these</b><span class="sm">We put a small, free one on the computer the observatory runs on. No account, no key.</span></span></button>` : ''}`
@@ -170,6 +178,7 @@ ${withFree ? html`<button type="button" class="aifr" onclick=${() => choose('fre
   function connectView() {
     const m = maker()
     if (s.maker === 'free') return freeView()
+    if (isChat()) return chatView()
     const ways = m.plan && withPlan ? html`<div class="sg" role="group" aria-label="How to connect">${[['plan', 'My Claude plan'], ['key', 'A key']].map(([w, t]) => html`<button type="button" class="ch" aria-pressed=${String(s.way === w)} onclick=${() => goto('connect', { way: w })}>${t}</button>`)}</div>` : ''
     if (isPlan()) return html`${ways}${planView()}`
     if (m.local) return form(sendKey, html`${field({ id: 'ai-address', label: 'Its address', value: s.address, oninput: (v) => set({ address: v, wrong: null }), holder: m.keyed ? 'https://models.example.com/v1' : 'http://192.168.1.20:11434', mode: 'url', hint: m.keyed ? 'The address that its maker gives for programs.' : 'If Ollama runs on another computer, it must listen to others: set OLLAMA_HOST=0.0.0.0 there. Then everybody in your network can use it, so do this only at home.' })}
@@ -196,6 +205,57 @@ ${m.keyed ? field({ id: 'ai-key', label: 'Its key, if it has one', type: 'passwo
   }
   const planView = () => form(sendCode, html`<ol class="ais"><li><span aria-hidden="true">1</span><div><p>Sign in there and say yes.</p>${s.login ? html`<a class="btn pri" key="open" href=${s.login.url} target="_blank" rel="noopener noreferrer">Open Claude’s page${icon('open', 16)}</a>` : html`<button type="button" class="btn pri" key="ask" ?disabled=${!!s.busy} onclick=${openLogin}>Sign in with Claude</button>`}</div></li>
 <li><span aria-hidden="true">2</span><div>${field({ id: 'ai-code', label: 'Paste the code that Claude shows you', type: 'password', value: s.code, oninput: (v) => set({ code: v, wrong: null }), hint: 'You can also paste a token from “claude setup-token”; it starts with sk-ant-oat.' })}${Wrong()}</div></li></ol>${Busy()}${Row('Connect')}`)
+
+  // ---- a ChatGPT plan: OpenAI's page opens, and says itself that it is done where it can reach the observatory
+  async function lookChat() {
+    const c = await ask('', () => get(PLAN))
+    // a page that was opened before is no use here: its address is gone
+    if (c) set({ chat: c.state === 'waiting' ? { ...c, state: 'out' } : c })
+  }
+  async function openChat() {
+    const c = await ask('One moment…', () => post(`${PLAN}/login`))
+    if (!c) return
+    set({ chat: c, chatUrl: /^https:\/\/auth\.openai\.com\//.test(c.url ?? '') ? c.url : '', direct: c.direct, stuck: !c.direct, code: '' })
+    if (c.direct) waitChat()
+  }
+  function waitChat() {
+    const n = turn
+    clearTimeout(timer)
+    timer = setTimeout(async () => {
+      const c = await get(PLAN).catch(() => null)
+      if (n !== turn || s.step !== 'connect' || !isChat()) return
+      if (c?.state === 'in') return void chatModels()
+      if (c?.trouble) return set({ chat: c, chatUrl: '', wrong: { text: c.trouble } })
+      waitChat()
+    }, 2000)
+  }
+  async function sendAddress() {
+    const address = s.code.trim()
+    clearTimeout(timer)
+    if (!address) { if (s.direct) waitChat(); return set({ wrong: { text: 'Paste the address first.' } }) }
+    const c = await ask('Asking OpenAI…', () => post(`${PLAN}/address`, { address }))
+    if (c) { s.code = ''; return void chatModels() }
+    const now = await get(PLAN).catch(() => null)
+    if (!s.busy && now && isChat() && s.step === 'connect') { if (now.state === 'waiting') { if (s.direct) waitChat() } else set({ chat: now, chatUrl: '', code: '' }) }
+  }
+  async function chatModels() {
+    clearTimeout(timer)
+    set({ chat: { ...s.chat, state: 'in' }, chatUrl: '' })
+    const r = await ask('Looking at what your plan can use…', () => get(`${PLAN}/models`))
+    if (r) goto('model', { models: r.models, note: r.models.length ? '' : 'OpenAI names no model for your plan. If you know one, type its name.' })
+  }
+  async function leaveChat() {
+    if (await ask('', () => del(PLAN))) void lookChat()
+  }
+  const chatView = () => {
+    const c = s.chat, back = Row('', {})
+    if (!c) return html`<div class="aiq" key="chat-0">${Wrong()}${Busy()}${back}</div>`
+    if (c.state === 'in') return form(chatModels, html`${okay(c.email ? `Signed in as ${c.email}` : 'Signed in')}${Wrong()}${Busy()}${Row(s.busy ? '' : 'Choose a model', { extra: html`<button type="button" class="btn" ?disabled=${!!s.busy} onclick=${leaveChat}>Use another account</button>` })}`)
+    const start = html`<p class="ain">It uses what your Go, Plus, Pro or Business plan includes, together with everything else you do in ChatGPT. No key, and no extra bill from us. When the plan is used up, your creatures sleep until there is more.</p><p class="sm">After you sign in, you can set how much of your plan this app may use. ${out(USAGE, 'Open that page')}</p>`
+    if (!s.chatUrl) return form(openChat, html`${start}${c.state === 'ended' ? html`<p class="aiw">Your sign-in has ended. Please sign in again.</p>` : ''}${Wrong()}${Busy()}${Row('Continue with ChatGPT', { extra: c.state === 'ended' ? html`<button type="button" class="btn" ?disabled=${!!s.busy} onclick=${leaveChat}>Use another account</button>` : '' })}`)
+    return form(sendAddress, html`<ol class="ais"><li><span aria-hidden="true">1</span><div><p>Sign in there, and allow the use of your plan.</p><a class="btn pri" href=${s.chatUrl} target="_blank" rel="noopener noreferrer">Open OpenAI’s page${icon('open', 16)}</a></div></li>
+<li><span aria-hidden="true">2</span><div>${s.direct ? html`<p role="status">Then come back here. This page goes on by itself.</p>` : ''}${s.stuck ? html`${field({ id: 'ai-code', label: 'Paste the address of the page you end on', value: s.code, mode: 'url', holder: 'http://127.0.0.1:…', oninput: (v) => set({ code: v, wrong: null }), hint: s.direct ? 'Copy all of it from the top of the browser.' : 'That page will say that it can’t be reached. That is expected: only its address matters. Copy all of it from the top of the browser.' })}` : html`<button type="button" class="tx" onclick=${() => set({ stuck: true })}>The page could not be reached</button>`}${Wrong()}</div></li></ol>${Busy()}${Row(s.stuck ? 'Connect' : '')}`)
+  }
 
   // ---- a small free one: it is downloaded to the computer the observatory runs on
   async function lookFree() {
@@ -238,7 +298,7 @@ ${m.keyed ? field({ id: 'ai-key', label: 'Its key, if it has one', type: 'passwo
     const m = maker(), q = s.find.trim(), id = s.modelId || q
     if (!id) return set({ wrong: { text: s.models.length ? 'Choose one first.' : 'Type its name first.' } })
     s.modelId = id
-    if (!m.provider) return save(null)
+    if (!m.provider || isChat()) return save(null)
     const key = s.key.trim(), found = await ask('Looking up what it costs…', async () => {
       const [info, deepInfo] = await Promise.all([id, s.deepId].map((x) => (x ? post('/models/prices', { provider: m.provider, modelId: x, key }) : null)))
       const price = info.price, size = sizeOf(info)
@@ -250,7 +310,7 @@ ${m.keyed ? field({ id: 'ai-key', label: 'Its key, if it has one', type: 'passwo
   }
   const sizeOf = (info) => (s.all && info.contextWindow ? info.contextWindow : Math.min(info.contextWindow ?? PLAIN, PLAIN))
   function modelView() {
-    const l = hits(), paid = !!maker().provider, q = s.find.trim(), exact = s.models.some((m) => m.id === q), at = s.models.find((m) => m.id === s.modelId)
+    const l = hits(), paid = !!maker().provider && !isChat(), q = s.find.trim(), exact = s.models.some((m) => m.id === q), at = s.models.find((m) => m.id === s.modelId)
     const deep = [{ value: '', label: 'The same model' }, ...s.models.filter((m) => m.price && m.id !== s.modelId && usable(m)).slice(0, 60).map((m) => ({ value: m.id, label: m.id }))]
     return form(takeModel, html`<div class="tg"><label class="vh" for="ai-find">${s.models.length ? 'Search models' : 'Name of the model'}</label><input id="ai-find" class="fd" type="search" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder=${s.models.length ? `Search ${s.models.length} models` : 'For example qwen3:8b'} value=${s.find} oninput=${(e, el) => set({ find: el.value, wrong: null, ...(s.models.length ? {} : { modelId: '' }) })}>
 ${s.models.some((m) => m.thinks) ? html`<button type="button" class="ch aich" aria-pressed=${String(s.thinks)} onclick=${() => set({ thinks: !s.thinks })}>Thinks first</button>` : ''}${s.models.some((m) => m.pictures) ? html`<button type="button" class="ch aich" aria-pressed=${String(s.pictures)} onclick=${() => set({ pictures: !s.pictures })}>Understands pictures</button>` : ''}${paid ? html`<span class="sm dk aiend">Prices per million tokens</span>` : ''}</div>${s.note ? html`<p class="sm">${s.note}</p>` : ''}
@@ -291,14 +351,14 @@ ${paid && s.models.length ? html`<div class="aimo"><button type="button" class="
   // ---- saving and trying it
   async function save(money) {
     const m = maker(), key = s.key.trim(), all = s.all && s.info?.contextWindow
-    const r = await ask('Saving…', () => post('/models', { name: [...s.modelId.split('/').at(-1)].slice(0, 80).join(''), provider: m.provider ?? 'local', modelId: s.modelId, ...(m.provider ? {} : { baseUrl: s.address.trim() }), ...(key ? { key } : {}), ...(m.provider && s.deepId ? { deepId: s.deepId } : {}), ...(all ? { contextWindow: s.info.contextWindow } : {}), ...(money ? { money } : {}) }))
+    const r = await ask('Saving…', () => post('/models', { name: [...s.modelId.split('/').at(-1)].slice(0, 80).join(''), provider: m.provider ?? 'local', modelId: s.modelId, ...(m.provider ? {} : { baseUrl: s.address.trim() }), ...(key ? { key } : {}), ...(m.provider && !isChat() && s.deepId ? { deepId: s.deepId } : {}), ...(all ? { contextWindow: s.info.contextWindow } : {}), ...(money ? { money } : {}) }))
     if (r) saved(r)
   }
   function saved(m) {
     goto('test', { model: m, name: m.name, key: '', fail: '' })
     if (m.test && !cannot(m)) return finish(m)
     // only what costs nothing is asked at once
-    if (!m.provider || m.provider === 'local') void tryIt()
+    if (!m.provider || m.provider === 'local' || m.provider === 'chatgpt') void tryIt()
   }
   async function tryIt() {
     const { model } = s
@@ -309,7 +369,7 @@ ${paid && s.models.length ? html`<div class="aimo"><button type="button" class="
   }
   function testView() {
     const m = s.model, busy = testing(m.id), t = m.test, no = t ? cannot(m) : '', good = t && !no
-    return form(() => (good ? finish(m) : tryIt()), html`<div class="bx aid" role="status">${busy ? html`<p class="aib"><i class="spn" aria-hidden="true"></i>${m.modelId} is thinking about it. This can take up to four minutes, and goes on if you leave.</p>` : s.fail ? html`<p class="aiw">${s.fail}</p>` : !t ? html`<p>${m.money || m.provider !== 'local' ? 'This is one short call that you pay for.' : 'It is asked in a moment.'}</p>` : html`${t.answered ? okay('It answered') : ''}${t.tools ? okay('It can use tools') : ''}${no ? html`<p class="aiw">${no}</p><p class="sm">${t.answered ? 'Please choose another model.' : 'You can try it again, or keep it and test it later under Models.'}</p>` : ''}${good && m.warning ? html`<p class="sm">${sentence(m.warning)}</p>` : ''}`}</div>${Wrong()}
+    return form(() => (good ? finish(m) : tryIt()), html`<div class="bx aid" role="status">${busy ? html`<p class="aib"><i class="spn" aria-hidden="true"></i>${m.modelId} is thinking about it. This can take up to four minutes, and goes on if you leave.</p>` : s.fail ? html`<p class="aiw">${s.fail}</p>` : !t ? html`<p>${m.provider === 'chatgpt' ? 'This is one short call on your plan.' : m.money || m.provider !== 'local' ? 'This is one short call that you pay for.' : 'It is asked in a moment.'}</p>` : html`${t.answered ? okay('It answered') : ''}${t.tools ? okay('It can use tools') : ''}${no ? html`<p class="aiw">${no}</p><p class="sm">${t.answered ? 'Please choose another model.' : 'You can try it again, or keep it and test it later under Models.'}</p>` : ''}${good && m.warning ? html`<p class="sm">${sentence(m.warning)}</p>` : ''}`}</div>${Wrong()}
 <div class="tg aig"><button type="button" class="btn" ?disabled=${busy || !!s.busy} onclick=${drop}>Don’t keep it</button>${busy ? '' : html`<button type="submit" class="btn pri" ?disabled=${!!s.busy}>${good ? 'Next' : t || s.fail ? 'Ask it again' : 'Ask it now'}</button>`}</div>`)
   }
   async function drop() { if (await ask('', () => del(`/models/${s.model.id}`))) goto('maker', fresh()) }
@@ -331,15 +391,15 @@ ${paid && s.models.length ? html`<div class="aimo"><button type="button" class="
     if (s.step === 'model') return goto('connect')
     if (s.step === 'limits') return goto('model')
   }
-  const order = () => (s.maker === 'free' || isPlan() ? ['maker', 'connect', 'done'] : maker()?.local ? ['maker', 'connect', 'model', 'test', 'done'] : ['maker', 'connect', 'model', 'limits', 'test', 'done'])
+  const order = () => (s.maker === 'free' || isPlan() ? ['maker', 'connect', 'done'] : maker()?.local || isChat() ? ['maker', 'connect', 'model', 'test', 'done'] : ['maker', 'connect', 'model', 'limits', 'test', 'done'])
   return {
     get step() { return s.step }, get maker() { return s.maker }, get model() { return s.model }, get busy() { return !!s.busy },
-    get steps() { const l = order(), at = l.indexOf(s.step), names = { maker: 'Maker', connect: s.maker === 'free' ? 'Download' : isPlan() ? 'Sign in' : maker()?.local ? 'Address' : 'Key', model: 'Model', limits: 'Limits', test: 'Test', done: 'Done' }; return l.map((id, i) => ({ id, name: names[id], on: i === at, past: i < at })) },
-    get title() { const m = maker(); return { maker: 'Who makes it?', connect: s.maker === 'free' ? 'A small one, for nothing' : isPlan() ? 'Sign in with your plan' : m?.local ? 'Where does it run?' : 'What is your key?', model: 'Which model?', limits: 'How much may it spend?', test: 'Does it work?', done: 'Done' }[s.step] },
+    get steps() { const l = order(), at = l.indexOf(s.step), names = { maker: 'Maker', connect: s.maker === 'free' ? 'Download' : isPlan() || isChat() ? 'Sign in' : maker()?.local ? 'Address' : 'Key', model: 'Model', limits: 'Limits', test: 'Test', done: 'Done' }; return l.map((id, i) => ({ id, name: names[id], on: i === at, past: i < at })) },
+    get title() { const m = maker(); return { maker: 'Who makes it?', connect: s.maker === 'free' ? 'A small one, for nothing' : isPlan() ? 'Sign in with your plan' : isChat() ? 'Use your ChatGPT plan' : m?.local ? 'Where does it run?' : 'What is your key?', model: 'Which model?', limits: 'How much may it spend?', test: 'Does it work?', done: 'Done' }[s.step] },
     get line() {
       const m = maker()
-      return { maker: 'You can connect the same one twice, with another key.', connect: s.maker === 'free' ? 'It runs at home. What your creature thinks stays there.' : isPlan() ? `${who() ? `${who().name ?? 'Your creature'} signs in for itself. ` : ''}Claude opens in your browser, and gives you a code to paste here.` : m?.local ? 'It answers from your own network and costs nothing for each use.' : `${m?.maker} gives it to you.`,
-        model: m?.provider ? 'These work with your key.' : 'These are on this server.', limits: 'It stops a little before the limit, so you never pay more.', test: 'We ask it one short question and let it use one tool.', done: s.model?.id === 'claude' ? `Claude is connected${who()?.name ? ` for ${who().name}` : ''}.` : `${s.model?.name} is ready.` }[s.step]
+      return { maker: 'You can connect the same one twice, with another key.', connect: s.maker === 'free' ? 'It runs at home. What your creature thinks stays there.' : isPlan() ? `${who() ? `${who().name ?? 'Your creature'} signs in for itself. ` : ''}Claude opens in your browser, and gives you a code to paste here.` : isChat() ? 'You sign in once, on OpenAI’s own page. All your creatures can then use it.' : m?.local ? 'It answers from your own network and costs nothing for each use.' : `${m?.maker} gives it to you.`,
+        model: isChat() ? 'These come with your plan.' : m?.provider ? 'These work with your key.' : 'These are on this server.', limits: 'It stops a little before the limit, so you never pay more.', test: 'We ask it one short question and let it use one tool.', done: s.model?.id === 'claude' ? `Claude is connected${who()?.name ? ` for ${who().name}` : ''}.` : `${s.model?.name} is ready.` }[s.step]
     },
     view: () => VIEWS[s.step](),
     pick: (id, way) => { choose(id); if (way) set({ way }) }, back: goBack, reset: () => goto('maker', fresh()),

@@ -3,7 +3,7 @@ import { request as httpsRequest } from 'node:https'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import type { Socket } from 'node:net'
 import { explain, FORMATS, Refused, THEIRS, TOO_BIG, type Checked, type FormatRules, type Kind } from './formats.ts'
-import { byToken, formatOf, moneyTrouble, readDesk, type Format, type ModelEntry } from './models.ts'
+import { byToken, formatOf, keyIdOf, moneyTrouble, PLAN, readDesk, type Format, type ModelEntry } from './models.ts'
 import { cost, type Price } from './money.ts'
 import { connectionRoutes } from './connection-call.ts'
 import { openAsks, type Asks } from './connection-asks.ts'
@@ -41,6 +41,7 @@ export type RelayOptions = {
 /** What it says of itself: whoever reads why a call failed knows it by these words. */
 export const SAYS = {
   away: 'your model cannot be reached right now', strange: 'your model answered with something that is not an answer',
+  plan: 'your model needs a new sign-in',
   token: 'this needs your token', other: 'this is not the model you think with', open: 'you have too many calls open at once',
 }
 
@@ -89,7 +90,8 @@ function plain(text: string, key: string | null, hosts: string[]): string {
 }
 
 // what kind of error a provider sent, for the journal
-const KINDS: Record<Kind, string> = { long: 'too long', tools: 'no tools', none: 'no such model', refused: 'not accepted', credit: 'no credit', slow: 'too slow', many: 'too many calls', bad: 'a bad call', error: 'an error', strange: 'no answer' }
+const KINDS: Record<Kind, string> = { long: 'too long', tools: 'no tools', none: 'no such model', refused: 'not accepted', credit: 'no credit', slow: 'too slow', many: 'too many calls', bad: 'a bad call', error: 'an error', strange: 'no answer', plan: 'the plan is used up', barred: 'the plan does not allow it' }
+const UNCOUNTED: Pick<Paid, 'price' | 'end'> = { price: { input: 0, cached: 0, write: 0, output: 0 }, end() {} }
 const sameWord = (a: string, b: string) => timingSafeEqual(...[a, b].map((x) => createHash('sha256').update(x).digest()) as [Buffer, Buffer])
 
 export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Promise<void> }> {
@@ -134,7 +136,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     /** a part of the answer came after its client had left, or never went out */
     missed(): void
     rules: FormatRules
-    paid: { m: ModelEntry; ticket: Paid } | null }
+    paid: { m: ModelEntry; ticket: Pick<Paid, 'price' | 'end'> } | null }
   function forward(req: IncomingMessage, res: ServerResponse, { url, headers, body, key, mb, tooLong, note, missed, rules, paid }: Call) {
     let answered = false, connected = false, cut = false
     // an answer that waits behind another on its connection is not destroyed with it
@@ -160,7 +162,8 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
       left = true
       if (coming?.isPaused()) missed()
       clearTimeout(tired)
-      if (!paid || over) return void up.destroy()
+      // a plan is not billed: nothing is worth waiting for
+      if (!paid || over || paid.m.provider === PLAN) return void up.destroy()
       // it is paid for anyway, and its end says how much
       readOn = setTimeout(() => { cut = true; up.destroy() }, READ_ON_MS)
       coming?.unpipe(res)
@@ -232,6 +235,8 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
         if (paid) {
           const x = explain(status, text), wait = r.headers['retry-after']
           note(x.kind)
+          // it was taken back at OpenAI, or ended early
+          if (paid.m.provider === PLAN && status === 401) return refuse(res, rules, 503, SAYS.plan)
           return refuse(res, rules, x.status, THEIRS[x.kind], { theirs: x.kind, headers: wait && /^\d{1,6}$/.test(wait) ? { 'retry-after': wait } : {} })
         }
         res.writeHead(status, pass)
@@ -369,7 +374,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
         if (moneyTrouble(x)) throw new Refused(403, PAID.price)
         m = x
         price = x.money ? (model === x.modelId ? x.money.price : x.money.deepPrice!) : null
-        return { money: !!x.money, provider: x.provider, price }
+        return { money: !!x.money, provider: x.provider, price, ...(x.plainTools ? { plainTools: true as const } : {}) }
       }
       const use = checked ? of(model) : null
       if (!checked || JSON.stringify(use) !== was) { checked = rules.check(raw, (asked) => { const u = of(asked); was = JSON.stringify(u); return u }) }
@@ -412,7 +417,8 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
         got.end = (how, used) => { end(how, used); drop(); unsettled = false; settled = typeof how === 'number'; later?.() }
       }
       try {
-        const key = o.keyOf(m.id, m.baseUrl!)
+        const key = o.keyOf(keyIdOf(m), m.baseUrl!)
+        if (m.provider === PLAN && !key) throw new Refused(503, SAYS.plan)
         const out = checked.send(ticket?.cap ?? 0)
         forward(req, res, {
           url: new URL((o.reach?.(m.baseUrl!) ?? m.baseUrl!) + found.to), key, body: out, mb: who.creature ? MAX_ANSWER : MAX_TEST_ANSWER,
@@ -424,7 +430,8 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
             ...pass,
             ...(key ? rules.auth(key) : {}),
           },
-          rules, paid: ticket && { m, ticket },
+          // its errors and its end are read as those of a paid one, and nothing is counted
+          rules, paid: ticket ? { m, ticket } : m.provider === PLAN ? { m, ticket: UNCOUNTED } : null,
           note: (k) => { kind = k },
           missed: () => { whole = false },
           tooLong: () => {

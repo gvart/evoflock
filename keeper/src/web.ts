@@ -1177,6 +1177,49 @@ function makeSite(o: SiteOptions) {
     if (what !== 'get') try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: `model-free-${what}`, ok: r.ok, ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
     return r.ok && r.free ? json(res, 200, r.free) : refusal(res, r)
   }
+  // ---- signing in with ChatGPT, so that its models are used with the person's own plan
+  /** The port at which the browser finds this house on its own computer; null when it is on another one. */
+  function portHere(req: IncomingMessage): number | null {
+    try {
+      const u = new URL(`http://${req.headers.host}`)
+      return ['localhost', '127.0.0.1'].includes(u.hostname) && String(req.headers.origin).startsWith('http:') ? Number(u.port || 80) : null
+    } catch { return null }
+  }
+  async function planRoute(req: IncomingMessage, res: ServerResponse, what: string) {
+    const method = req.method ?? 'GET'
+    if (method === 'GET') {
+      if (what === '/models') { const r = await ask({ do: 'model-plan-models' }); return r.ok ? json(res, 200, { models: r.offers }) : refusal(res, r) }
+      const r = what ? null : await ask({ do: 'model-plan' })
+      return !r ? json(res, 404, { ok: false, error: 'not found' }) : r.ok ? json(res, 200, r.plan) : refusal(res, r)
+    }
+    if (req.headers.origin === undefined) return json(res, 403, { ok: false, error: 'cross-origin request refused' })
+    let c: ModelCommand
+    const port = portHere(req)
+    if (method === 'POST' && what === '/login') c = { do: 'model-plan-login', port }
+    else if (method === 'POST' && what === '/address') { try { c = { do: 'model-plan-finish', address: obj(await readBody(req)).address } } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) } }
+    else if (method === 'DELETE' && !what) c = { do: 'model-plan-out' }
+    else return json(res, 404, { ok: false, error: 'not found' })
+    const r = await planAsk(c)
+    return r.ok ? json(res, 200, { ...r.plan, ...(r.url ? { url: r.url, direct: port !== null } : {}) }) : refusal(res, r)
+  }
+  /** Noted without the address or the account. */
+  async function planAsk(c: ModelCommand): Promise<Result> {
+    const r = await ask(c)
+    try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: c.do, ok: r.ok, ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
+    return r
+  }
+  /** Where OpenAI sends the browser after the sign-in. It may be another browser than the one that is logged in here, so nobody is
+   *  asked for a login: the word in the address, which only this sign-in has, is what counts. */
+  async function planBack(req: IncomingMessage, res: ServerResponse) {
+    const state = new URL(req.url!, 'http://127.0.0.1').searchParams.get('state')
+    // without one it is nobody's, and leaves no line in the log
+    const r: Result = state && req.url!.length <= 8000 ? await ask({ do: 'model-plan-finish', address: `http://127.0.0.1${req.url}` }) : { ok: false, error: 'This is not the end of a sign-in.' }
+    if (r.ok) try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: 'model-plan-finish', ok: true } }) } catch { /* it ran */ }
+    const [title, line] = r.ok ? ['You are signed in', 'You can close this page and go back to the observatory.'] : ['That did not work', r.error ?? 'Start the sign-in again.']
+    const safe = (s: string) => s.replace(/[&<>"']/g, (x) => `&#${x.charCodeAt(0)};`)
+    res.writeHead(r.ok ? 200 : 400, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' })
+    res.end(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${safe(title)}</title><h1>${safe(title)}</h1><p>${safe(line)}</p></html>`)
+  }
   async function modelNow(res: ServerResponse) {
     const r = await ask({ do: 'creature-model-get' })
     return r.ok && r.mind ? json(res, 200, { model: r.mind.model, limit: r.mind.limit, waiting: r.mind.waiting, before: r.mind.before }) : refusal(res, r)
@@ -1775,7 +1818,10 @@ function makeSite(o: SiteOptions) {
     if (method === 'POST' && path === '/login') return login(req, res)
     // a new host pairing: it proves it holds a code; no login, few tries
     if (method === 'POST' && path === '/api/hosts/accept' && fed) return accept(req, res)
+    if (method === 'GET' && path === '/auth/callback' && ownModels) return planBack(req, res)
     if (!authed(req)) return json(res, 401, { error: 'login required' })
+    const plan = /^\/api\/plans\/chatgpt(\/\w+)?$/.exec(path)
+    if (plan && ownModels) return planRoute(req, res, plan[1] ?? '')
     if (o.boards && await o.boards.route(req, res, path, url.searchParams)) return
     if (o.chat && await o.chat.route(req, res, path, url.searchParams)) return
     if (o.work && await o.work.route(req, res, path)) return

@@ -1072,6 +1072,15 @@ If Ollama runs on the observatory's own machine, nothing has to be opened: enter
 
 **Limits.** With a model that has no price here the limit is awake time per day, wakes and sleeps together, starting again at midnight where the creature is. When the time is used up it rests until then; a wake is told before it ends. "Wake now", the last wake of a life and a long sleep that has begun may go over it, and nothing counts its money. If the server is off, a wake ends early, the observatory says why, and the creature tries again later by itself.
 
+**A ChatGPT plan.** Settings → Models → Connect a model → ChatGPT, or ChatGPT in the last step of the welcome. You sign in once on OpenAI's page, for all creatures of this house, and choose a model of your plan. This is OpenAI's own [Sign in with ChatGPT](https://learn.chatgpt.com/docs/sign-in-with-chatgpt), a preview for Go, Plus, Pro and Business plans; in a Business plan an administrator has to allow it.
+
+- What the creatures use counts towards your plan, together with everything else you do in ChatGPT and Codex. You can cap what this app may use at [chatgpt.com/settings/usage](https://chatgpt.com/settings/usage). When the plan is used up, a creature's wake ends and it tries again later. There is no money to limit here; each creature gets a limit in hours.
+- OpenAI allows this for open-source apps and apps you run yourself, as this one is. An app that is sold, or that its maker runs for others, needs an agreement with OpenAI first.
+- When your browser reaches the observatory as `localhost` or `127.0.0.1`, OpenAI's page leads back by itself. From anywhere else it ends on a page that can't be reached: copy its address into the field on the Models page. It is good for 15 minutes and only once.
+- What renews the sign-in is in `/etc/creature-models/chatgpt.json`, which only root can read, and is renewed about once an hour. The relay gets only what is good for one hour, and a creature gets neither. The creature on the machine itself has sudo, though, as with keys.
+- "Sign out" on the Models page forgets it here. To end it at OpenAI too: ChatGPT → Settings → Security and login.
+- An older version of the observatory drops these models from its list the first time it saves.
+
 **Paid models.** You need an account with credit at the provider and a key from it. Enter the key only on the Models page. Give it a limit at the provider as well: it is the second lock, if a price here is wrong or the key gets out. Its day may begin at another hour than the one here.
 
 | Provider | Where to set its limit | Where the price here comes from |

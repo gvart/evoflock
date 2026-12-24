@@ -21,7 +21,7 @@ export type Checked = { bytes: number; rest: string; items: { hash: string; byte
  *  may be higher by, for where it is computed */
 export type Whole = { ask: Buffer; counted?: number | null; pages: boolean; margin: number }
 /** The model that was asked for, as the relay knows it. Throws for one that is not allowed. */
-export type Of = (model: unknown) => { money: boolean; provider: Provider; price: Price | null }
+export type Of = (model: unknown) => { money: boolean; provider: Provider; price: Price | null; plainTools?: true }
 /** Reads an answer on its way, and says what of it may go on: all but the provider's own words about an error. cost:
  *  dollars, if it says. rest: what comes last. */
 export type Meter = { feed(chunk: Buffer): string; end(): { used: Used | null; cost: number | null; rest: string }; kind(): Kind | null }
@@ -48,6 +48,7 @@ export const THEIRS = {
   refused: 'your model did not accept this call', credit: 'The model has no credit left at its provider.', slow: 'The model took too long to answer.',
   many: 'The model gets too many calls at the moment. Try again in a few minutes.', bad: 'The model did not accept this call.', error: 'The model answered with a server error.',
   strange: 'The model answered with something that is not an answer.',
+  plan: 'The plan of your model is used up for now.', barred: 'The plan of your model cannot be used for this.',
 }
 export type Kind = keyof typeof THEIRS
 // how providers say that a text is too long; the list is from Pi 1.11.0, utils/overflow.js, without what could be about money or a rate
@@ -60,8 +61,12 @@ const THEIR_LIMIT = /You have reached your specified .{0,20}API usage limits/, A
 // Google says it with the status of a bad call
 const BAD_KEY = /API_KEY_INVALID|API key not valid/
 
+// what OpenAI says of a ChatGPT plan, before an answer or in the middle of one
+const PLAN_USED = /"subscription_sharing_(?:usage_limit|workplace_individual_usage_limit)_exceeded"/, PLAN_NOT = /"(?:subscription_sharing_user_not_eligible|chatpass_v2_\w+)"/
 /** What an error is, by its status and what the provider wrote, and the status it is told with. */
 export function explain(status: number, text: string): { status: number; kind: Kind } {
+  if (PLAN_USED.test(text)) return { status: 402, kind: 'plan' }
+  if (PLAN_NOT.test(text)) return { status: 403, kind: 'barred' }
   if (status === 402) return { status, kind: 'credit' }
   if (status === 429) {
     // OpenAI says that there is no credit with the status for too many calls

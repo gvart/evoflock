@@ -7,7 +7,7 @@
 .mdm { width: 44px; padding: 0; border-color: transparent }
 .mds { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; color: var(--t2) }
 .mds.ok { color: var(--ok) } .mds.bad { color: var(--danger) } .mds.warn { color: var(--warn) }
-.mdw { font-size: 15px; color: var(--t2) }
+.mdw { font-size: 15px; color: var(--t2) } .mdw .tx { display: inline; min-height: 0; padding: 0; white-space: normal; text-decoration: underline; text-underline-offset: 3px }
 .mdu { display: grid; grid-template-columns: 1fr 1fr; gap: 20px }
 .mdu > div > p:first-child { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; margin-bottom: 6px; font-size: 15px; color: var(--t2) }
 .mdu b { font-size: 19px; color: var(--t1) } .mdu .sm { margin-top: 5px } .mdu .out .tr > span { background: var(--warn) }

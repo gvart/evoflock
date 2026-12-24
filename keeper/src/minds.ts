@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { envSecret } from './claude-auth.ts'
 import { writeAs, type Owner } from './creature-fs.ts'
-import { assign, BASE, brokenModels, CLAUDE, cleanPrice, earlier, formatOf, givenTo, inUse, isLimit, isPaid, keyOf, largestOf, limitOf, moneyTrouble, nanoLimit, normalUrl, PAID_WINDOW, priceMark, putGiven, readModels, removeModel, saveKey, saveModel, unassign, type Format, type Limit, type ModelEntry, type Money } from './models.ts'
+import { assign, BASE, brokenModels, CLAUDE, cleanPrice, earlier, fixedBase, formatOf, givenTo, inUse, isLimit, isPaid, keyOf, largestOf, limitOf, moneyTrouble, nanoLimit, normalUrl, PAID_WINDOW, PLAN, priceMark, putGiven, readModels, removeModel, saveKey, saveModel, unassign, type Format, type Limit, type ModelEntry, type Money } from './models.ts'
 import type { Price } from './money.ts'
 import { higher, type Listed } from './prices.ts'
 import { Invalid } from './settings.ts'
@@ -324,15 +324,21 @@ const SELLERS: Record<keyof typeof BASE, string> = { openrouter: 'OpenRouter', o
 export const keyNo = (provider: keyof typeof BASE) => `${SELLERS[provider]} does not accept this key. Check it, or enter another one.`
 export const LIST_AWAY = 'The price list could not be read. Try again in a moment.'
 
+/** The memory of a model of a plan: a long book, and not so much that a long wake eats the plan. */
+const PLAN_WINDOW = 128_000
+const NO_KEY = 'a model of your plan has no key: sign in with ChatGPT', NO_MONEY = 'what a plan costs does not depend on use, so there is no money to count; it gets a limit in hours'
 /** What an entry that is about to be saved holds at once, and whether it thinks, where nobody said so. */
 function settleSize(m: ModelEntry, old: ModelEntry | null, counted: boolean, found: Listed[] | null): void {
   const thinks = [find(found, m.modelId), find(found, m.deepId)].flatMap((l) => l?.thinks ?? [])
-  const known = thinks.length ? thinks.includes(true) : m.modelId === old?.modelId && old?.thinks !== undefined ? old.thinks : m.provider === 'openai' || m.provider === 'gemini' ? true : undefined
+  const known = thinks.length ? thinks.includes(true) : m.modelId === old?.modelId && old?.thinks !== undefined ? old.thinks : m.provider === 'openai' || m.provider === PLAN || m.provider === 'gemini' ? true : undefined
   if (known === undefined) delete m.thinks
   else m.thinks = known
   const pictures = find(found, m.modelId)?.pictures ?? (m.modelId === old?.modelId && m.baseUrl === old?.baseUrl ? old.pictures : undefined)
   if (pictures === undefined) delete m.pictures
   else m.pictures = pictures
+  if (m.provider === PLAN && find(found, m.modelId)?.plainTools) m.plainTools = true
+  else if (m.modelId !== old?.modelId) delete m.plainTools
+  if (m.provider === PLAN) m.contextWindow ??= Math.min(PLAN_WINDOW, find(found, m.modelId)?.contextWindow ?? PLAN_WINDOW)
   if (!counted && !isPaid(m.provider)) return
   m.contextWindow ??= Math.min(PAID_WINDOW, find(found, m.modelId)?.contextWindow ?? PAID_WINDOW)
   // no test changes it from now on: the limit was checked with it
@@ -423,7 +429,7 @@ function checkEntry(v: unknown): Partial<ModelEntry> {
   }
   if ('provider' in v) {
     if (v.provider === CLAUDE) throw new Refused(400, 'Claude is not added here: it is connected for each creature')
-    if (v.provider !== 'local' && !isPaid(v.provider)) throw new Refused(400, `provider must be local, ${Object.keys(BASE).slice(0, -1).join(', ')} or ${Object.keys(BASE).at(-1)}`)
+    if (v.provider !== 'local' && v.provider !== PLAN && !isPaid(v.provider)) throw new Refused(400, `provider must be local, ${PLAN}, ${Object.keys(BASE).slice(0, -1).join(', ')} or ${Object.keys(BASE).at(-1)}`)
     out.provider = v.provider
   }
   if ('modelId' in v) {
@@ -432,7 +438,7 @@ function checkEntry(v: unknown): Partial<ModelEntry> {
   if ('deepId' in v) {
     out.deepId = v.deepId === null || v.deepId === '' ? null : checkModelId(v.deepId, 'a model id for deep thinking')
   }
-  if ('baseUrl' in v && !isPaid(v.provider)) out.baseUrl = checkUrl(v.baseUrl)
+  if ('baseUrl' in v && fixedBase(v.provider) === null) out.baseUrl = checkUrl(v.baseUrl)
   if ('contextWindow' in v) {
     if (v.contextWindow !== null && !isWhole(v.contextWindow, 100_000_000)) throw new Refused(400, 'the context window must be a whole number of tokens')
     out.contextWindow = v.contextWindow
@@ -442,16 +448,23 @@ function checkEntry(v: unknown): Partial<ModelEntry> {
 const endOf = (key: string | null) => (key !== null && key.length >= 12 ? key.slice(-4) : null)
 
 const FIXED = 'the address of this provider is fixed and cannot be entered'
+/** What is only for a model that is paid by use. */
+function noPlan(set: Record<string, unknown>): void {
+  if (set.key !== undefined && set.key !== null && set.key !== '') throw new Refused(400, NO_KEY)
+  if (set.money !== undefined && set.money !== null) throw new Refused(400, NO_MONEY)
+}
 /** `found`: what the price lists say of its models; null when they could not be read. */
 export function addModel(dir: string, v: unknown, found: Listed[] | null = []): ModelEntry {
   const e = checkEntry(v)
   const set = v as Record<string, unknown>
   const key = checkKey(set.key)
   if (!e.name || !e.provider || !e.modelId) throw new Refused(400, 'a model needs a name, a provider and a model id')
-  if (isPaid(e.provider)) {
+  const fixed = fixedBase(e.provider)
+  if (fixed !== null) {
     if ('baseUrl' in set) throw new Refused(400, FIXED)
-    e.baseUrl = BASE[e.provider]
+    e.baseUrl = fixed
   }
+  if (e.provider === PLAN) noPlan(set)
   if (!e.baseUrl) throw new Refused(400, 'this model needs an address')
   const m: ModelEntry = { id: `m${randomBytes(6).toString('hex')}`, name: e.name, provider: e.provider, modelId: e.modelId, deepId: e.deepId ?? null, baseUrl: e.baseUrl, keyEnd: endOf(key), contextWindow: e.contextWindow ?? null, test: null }
   const money = 'money' in set ? checkMoney(set.money) : null
@@ -487,7 +500,8 @@ function change(dir: string, old: ModelEntry, v: unknown, found: Listed[] | null
   const e = checkEntry(v)
   const set = v as Record<string, unknown>
   if (e.provider !== undefined && e.provider !== old.provider) throw new Refused(400, 'the provider of a saved model cannot be changed; add it as a new model')
-  if (isPaid(old.provider) && 'baseUrl' in set) throw new Refused(400, FIXED)
+  if (fixedBase(old.provider) !== null && 'baseUrl' in set) throw new Refused(400, FIXED)
+  if (old.provider === PLAN) noPlan(set)
   const money = 'money' in set ? checkMoney(set.money) : undefined
   if (money === null && old.money && inUse(dir, old.id)) throw new Refused(409, 'this model is in use, so its money stays counted; give its creatures another one first')
   const saved = keyOf(dir, old.id)
