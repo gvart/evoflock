@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS owed (id INTEGER PRIMARY KEY, creature INTEGER NOT NU
 /** What came later. */
 const COLUMNS: [table: string, name: string, type: string][] = [
   ['projects', 'plan', 'INTEGER NOT NULL DEFAULT 1'], /* the owner changed the plan: it is not made anew over that */ ['projects', 'own', 'INTEGER NOT NULL DEFAULT 0'], ['projects', 'gives', 'TEXT'], ['projects', 'files', "TEXT NOT NULL DEFAULT '[]'"], ['projects', 'seen_at', 'INTEGER NOT NULL DEFAULT 0'],
+  /* the owner gave its last step to somebody else, while there was only a plan */ ['team', 'spare', 'INTEGER NOT NULL DEFAULT 0'],
   ['steps', 'minutes', 'INTEGER'], ['steps', 'progress', 'TEXT'], ['steps', 'handed_at', 'INTEGER'],
 ]
 type Row = Record<string, unknown>
@@ -404,7 +405,7 @@ export class Projects {
   }
   private join(p: number, l: Life): void {
     const { n } = this.one('SELECT coalesce(max(n), 0) + 1 AS n FROM team WHERE creature = ? AND life = ?', l.creature, l.life) as { n: number }
-    this.run('INSERT INTO team (project, creature, life, name, n) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET left_at = NULL, name = excluded.name', p, l.creature, l.life, this.people.name(l.creature), n)
+    this.run('INSERT INTO team (project, creature, life, name, n) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET left_at = NULL, spare = 0, name = excluded.name', p, l.creature, l.life, this.people.name(l.creature), n)
   }
 
   /** They stay as long as the project is there. */
@@ -469,6 +470,7 @@ export class Projects {
       this.setState(p, 'running')
       this.run('UPDATE projects SET started_at = ?, planned_at = NULL WHERE id = ?', this.now(), p.id)
       this.note(p, OWNER, 'started')
+      for (const l of this.all<Life>('SELECT creature, life FROM team WHERE project = ? AND left_at IS NULL AND spare = 1', p.id)) this.letGo(this.project(p.id), l)
       this.advance(p.id, OWNER)
       return this.get(p.id)
     })
@@ -549,6 +551,15 @@ export class Projects {
     for (const s of this.steps(p)) if (same(doer(s), l) && !over(s)) this.pass(p, s, leadOf(p), null, null)
     this.run('UPDATE team SET left_at = ? WHERE project = ? AND creature = ? AND life = ?', this.now(), p.id, l.creature, l.life)
   }
+  /** The owner gave its step to somebody else. With no other one, and not in charge, it is in the team and hears its room for
+   *  nothing, so it goes; from a plan only when that starts, as it can get another step until then. */
+  private letGo(p: Project, l: Life): void {
+    if (!this.team(p).some((t) => same(t, l)) || same(l, leadOf(p)) || this.steps(p).some((s) => s.state !== 'dropped' && same(doer(s), l))) return
+    if (p.state === 'planning' || p.state === 'planned') { this.run('UPDATE team SET spare = 1 WHERE project = ? AND creature = ? AND life = ?', p.id, l.creature, l.life); return }
+    this.leave(p, l)
+    this.chat().changeRoom(p.room, { remove: [l.creature] })
+    this.note(p, l, 'let go')
+  }
   stepAdd(id: unknown, v: unknown): ProjectView {
     if (!isObj(v)) throw new No('a step must be an object')
     only(v, ['title', 'about', 'who', 'after', 'minutes', 'namesOk', 'joinOk'])
@@ -585,7 +596,8 @@ export class Projects {
       this.run('UPDATE steps SET title = ?, about = ?, minutes = ?, given = 0 WHERE id = ?', title, about, minutes, s.id)
       s = this.stepOf(p, s.id)
       if (reworded || v.after !== undefined) this.note(p, OWNER, 'changed', s, title)
-      if (!same(to, doer(s)) || s.state === 'stuck') this.pass(p, s, to, OWNER, said)
+      const was = doer(s)
+      if (!same(to, was) || s.state === 'stuck') { this.pass(p, s, to, OWNER, said); if (!same(to, was)) this.letGo(p, was) }
       else if (s.state === 'asks' && said !== null) this.reply(p, s, said)
       else if ((reworded || said !== null) && (s.state === 'working' || s.state === 'ready') && p.state === 'running') this.tell(p, to, 'changed', { step: s, words: said, by: OWNER, wakes: true })
       this.advance(p.id, OWNER)

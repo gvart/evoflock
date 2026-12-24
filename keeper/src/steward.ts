@@ -27,7 +27,7 @@ import { centralFor, centralNames, handleCentral, sweep } from './central-accoun
 import { connectionSecrets, handleConnections, letAllIn, takeBack, type Home } from './connections.ts'
 import { NoAnswer, removeAs, resolveOwner, writeAs } from './creature-fs.ts'
 import { OPENS_BRAIN } from './versions.ts'
-import { lockOf, mayChange } from './lock.ts'
+import { lockOf, mayChange, noMind } from './lock.ts'
 import { bodyNow, grow, nightOver, ordinary, readGrowth, readRules, setRules, type Growth } from './evolution.ts'
 import { familyOf, type Family } from './family.ts'
 import { estimate, moneyOf, setLabLimit, type Costs, type LabSpent } from './lab.ts'
@@ -589,7 +589,7 @@ export function makeSteward(o: StewardOptions) {
     now: o.clock,
     living: async () => {
       const copies = new Set(readRegistry(o.roots.keeperData).filter((c) => c.copy).map((c) => c.id))
-      return (await Promise.all(ids().filter((id) => !copies.has(id)).map(async (id) => { const env = envFor(id)!, l = nowLiving(env); return l ? [{ creature: id, name: await chosenName(env.owner ?? resolveOwner(env.dataDir), env.dataDir) ?? l.name }] : [] }))).flat()
+      return (await Promise.all(ids().filter((id) => !copies.has(id)).map(async (id) => { const env = envFor(id)!, l = nowLiving(env); return l ? [{ creature: id, name: await chosenName(env.owner ?? resolveOwner(env.dataDir), env.dataDir) ?? l.name, noMind: noMind(env.dataDir) }] : [] }))).flat()
     },
     model: async (id) => { const m = modelFor(id); checkGive(o.models!.dir, id, m.money ? undefined : ALL_DAY, await o.host.ready()); return { free: !m.money } },
     estimate: async (id, work) => { const m = modelFor(id); return estimate(m, work, moneyOf(labLimit(o.models!.dir), m.money ? await spentByLab() : null), m.money ? await roomOf(m) : 0) },

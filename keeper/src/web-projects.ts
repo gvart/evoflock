@@ -17,7 +17,7 @@ export type ProjectContext = {
   /** what single jobs took, which says as much about somebody as steps do */
   paces(): Pace[]
   /** whom this fits best, the best first */
-  fits(text: string, many: number): Fit[]
+  fits(text: string, many: number): Promise<Fit[]>
   json(res: ServerResponse, status: number, body: unknown): void
   readBody(req: IncomingMessage): Promise<unknown>
   /** in the log of the page */
@@ -45,17 +45,17 @@ export function projectRoutes(c: ProjectContext) {
     return views.map((v) => ({ ...v, time: ['planned', 'running', 'paused'].includes(v.state) && v.of > v.done ? timeOf(projects().tasks(v.id), paces ??= [...projects().paces(), ...c.paces()], day, c.now()) : null }))
   }
   const whole = (v: ProjectView): Whole => timed([v])[0]!
-  function fit(text: unknown): { team: Fit[]; lead: number } {
+  async function fit(text: unknown): Promise<{ team: Fit[]; lead: number }> {
     if (typeof text !== 'string' || !text.trim() || text.length > 4000) throw new No('say what they should make')
-    const team = c.fits(text, TEAM)
+    const team = await c.fits(text, TEAM)
     if (!team.length) throw new No('nobody here can be in a team now', 409)
     return { team, lead: team[0]!.id }
   }
   /** `team: "fit"` leaves the choice to the app, and `lead: "fit"` who is in charge of it. */
-  function chosen(b: Record<string, unknown>): Record<string, unknown> {
+  async function chosen(b: Record<string, unknown>): Promise<Record<string, unknown>> {
     if (b.team !== FIT && b.lead !== FIT) return b
     if (b.team !== FIT) throw new No('the app can choose who is in charge only when it chooses the team')
-    const f = fit([b.name, b.about].filter((x) => typeof x === 'string').join('\n'))
+    const f = await fit([b.name, b.about].filter((x) => typeof x === 'string').join('\n'))
     return { ...b, team: f.team.map((x) => x.id), lead: b.lead === undefined || b.lead === FIT ? f.lead : b.lead }
   }
 
@@ -84,9 +84,9 @@ export function projectRoutes(c: ProjectContext) {
     if (req.headers.origin === undefined) throw new No('cross-origin request refused', 403)
     const read = async () => { try { return obj(await c.readBody(req)) } catch (err) { throw new No((err as Error).message) } }
     // changes nothing: asked while the owner writes
-    if (method === 'POST' && at === '/fit') return { ok: true, fit: fit((await read()).text) }
+    if (method === 'POST' && at === '/fit') return { ok: true, fit: await fit((await read()).text) }
     const does = (): [string, (b: Record<string, unknown>) => unknown] | null => {
-      if (at === '') return method === 'POST' ? ['made', (b) => all.create(chosen(b))] : null
+      if (at === '') return method === 'POST' ? ['made', (b) => all.create(b)] : null
       if (rest === '' && pid) return method === 'PATCH' ? ['changed', (b) => all.change(id, b)] : null
       if (rest === '/steps') return method === 'POST' ? ['step-add', (b) => all.stepAdd(id, b)] : null
       if (step?.[2] === 'answer') return method === 'POST' ? ['step-answer', (b) => all.stepAnswer(id, Number(step[1]), b)] : null
@@ -99,7 +99,9 @@ export function projectRoutes(c: ProjectContext) {
     if (!d) throw new No('not found', 404)
     let body: Record<string, unknown> = {}
     if (method !== 'DELETE') body = await read()
-    return { ok: true, project: logged(d[0], pid ? id : null, () => d[1](body)) }
+    // a choice that can't be made is a refusal like the others, and kept in the log
+    const given = at === '' ? await chosen(body).then((b) => () => b, (err) => () => { throw err }) : () => body
+    return { ok: true, project: logged(d[0], pid ? id : null, () => d[1](given())) }
   }
 
   return {

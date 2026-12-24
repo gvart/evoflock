@@ -308,6 +308,37 @@ test('a step can go to somebody outside the team, when the owner says that they 
   no(() => all.stepChange(p.id, s, { who: 5, joinOk: true }), /on its own/, 409)
 })
 
+test('whose last step the owner gives to somebody else leaves the team and its room; with another step, in charge, or by the one in charge, it stays', () => {
+  const { all, act, chat } = world()
+  const { id, room } = all.create({ ...GUIDE, team: [1, 2, 3], lead: 3, start: true })
+  const team = () => all.get(id).team.map((l) => l.id), inRoom = () => chat.rooms().find((r) => r.id === room)!.members.map((m) => m.creature), step = (n: number) => all.get(id).steps[n - 1]!.id
+  all.stepChange(id, step(2), { who: 2 })
+  assert.deepEqual([team(), inRoom()], [[1, 2, 3], [1, 2, 3]], 'it has another step')
+  all.stepChange(id, step(3), { who: 2 })
+  assert.deepEqual([team(), inRoom()], [[2, 3], [2, 3]])
+  assert.deepEqual([all.log(id)[0]!.what, all.log(id)[0]!.by?.name], ['let go', 'Alba'])
+  all.stepChange(id, step(1), { who: 3 })
+  all.stepChange(id, step(1), { who: 2 })
+  assert.deepEqual(team(), [2, 3], 'it is in charge')
+  act(2, 'hand_in', { step: 1, text: 'Done.' })
+  for (const n of [2, 3]) all.stepChange(id, step(n), { who: 3 })
+  assert.deepEqual(team(), [2, 3], 'it did one of them')
+  const two = all.create({ ...GUIDE, name: 'Another', team: [1, 2, 3], lead: 3, start: true })
+  act(3, 'give', { project: 2, step: 1, who: 'Alba' })
+  assert.deepEqual(all.get(two.id).team.map((l) => l.id), [1, 2, 3], 'who is in the team is for the owner to say')
+})
+
+test('in a plan nobody leaves before it starts, as they can get another step until then', () => {
+  const { all, chat } = world()
+  const p = all.create({ ...GUIDE, team: [1, 2, 4] }), s = p.steps[0]!.id, team = () => all.get(p.id).team.map((l) => l.id)
+  all.stepChange(p.id, s, { who: 1 })
+  assert.deepEqual(team(), [1, 2, 4])
+  all.stepChange(p.id, s, { who: 2 })
+  all.stepChange(p.id, s, { who: 1 })
+  all.start(p.id)
+  assert.deepEqual([team(), chat.rooms().find((r) => r.id === p.room)!.members.map((m) => m.creature)], [[1, 4], [1, 4]], 'whom the owner put there without a step stays')
+})
+
 test('a question on the way waits for the owner, costs nothing meanwhile, and goes on with the answer', () => {
   const { all, act, news, states, now, me } = world()
   const { id } = all.create({ ...GUIDE, start: true })

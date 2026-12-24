@@ -125,6 +125,9 @@ export const typeOf = (name: string): string => TYPES[/\.([^.]+)$/.exec(name.toL
 /** Finds a name as a whole word. */
 export const nameRe = (name: string) => new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'gu')
 
+/** What the owner said and did not take back. */
+const OWNERS = "w.creature = 0 AND w.kind = 'said' AND w.gone_at IS NULL"
+
 export class Chat {
   readonly db: DatabaseSync
   readonly folder: string
@@ -142,6 +145,8 @@ export class Chat {
     // the other service may open it at the same moment
     this.tx(() => {
       const has = this.all("SELECT name FROM pragma_table_info('words')").map((r) => r.name)
+      // up to where the owner put aside what one wrote; what was read before there was this is not asked about anew
+      if (!this.one("SELECT 1 AS y FROM pragma_table_info('rooms') WHERE name = 'aside_id'")) this.db.exec('ALTER TABLE rooms ADD COLUMN aside_id INTEGER NOT NULL DEFAULT 0; UPDATE rooms SET aside_id = read_id')
       for (const c of ['only_to INTEGER', 'only_life INTEGER', 'did TEXT']) if (!has.includes(c.split(' ')[0]!)) this.db.exec(`ALTER TABLE words ADD COLUMN ${c}`)
     })
     try { chmodSync(path, 0o640) } catch { /* the other service made it */ }
@@ -709,6 +714,23 @@ export class Chat {
   /** Counts as read what was said up to then, in a room whose words came from elsewhere just now. */
   seeUntil(roomId: number, at: number): void {
     this.run("UPDATE rooms SET read_id = max(read_id, (SELECT coalesce(max(id), 0) FROM words WHERE room_id = ? AND at <= ?)) WHERE id = ?", roomId, at, roomId)
+    this.run('UPDATE rooms SET aside_id = max(aside_id, read_id) WHERE id = ?', roomId)
+  }
+  /** When the owner last said something to a creature alone; 0 for never. */
+  lastSaidTo(creature: number): number {
+    const l = this.people.life(creature)
+    return l ? (this.one(`SELECT coalesce(max(w.at), 0) AS at FROM words w JOIN rooms r ON r.id = w.room_id WHERE r.kind = 'one' AND r.creature = ? AND r.life = ? AND ${OWNERS}`, creature, l.id) as { at: number }).at : 0
+  }
+  /** How much a creature wrote to the owner alone that was neither answered nor put aside, read or not. */
+  unansweredFrom(creature: number): number {
+    const l = this.people.life(creature)
+    return l ? (this.one(`SELECT count(*) AS n FROM words x JOIN rooms r ON r.id = x.room_id WHERE r.kind = 'one' AND r.creature = ? AND r.life = ? AND x.creature <> 0 AND x.kind = 'said'
+      AND x.id > max(r.aside_id, (SELECT coalesce(max(w.id), 0) FROM words w WHERE w.room_id = r.id AND ${OWNERS}))`, creature, l.id) as { n: number }).n : 0
+  }
+  /** Puts aside what a creature wrote up to one message, by its number in its own brain; 0: all of it. */
+  putAside(creature: number, brainId: number): void {
+    const room = this.roomWith(creature)
+    this.run(`UPDATE rooms SET aside_id = max(aside_id, (SELECT coalesce(max(id), 0) FROM words WHERE room_id = ? AND creature <> 0 ${brainId ? 'AND brain_id <= ?' : ''})) WHERE id = ?`, room, ...(brainId ? [brainId] : []), room)
   }
   /** What the owner has not read of a creature alone, by the marks of this chat. */
   unreadFrom(creature: number): number {

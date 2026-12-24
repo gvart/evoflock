@@ -68,6 +68,17 @@ test('a body that changed shows one card; Lovely puts it away for good, and Not 
   await expect(card).toBeHidden()
 })
 
+test('what it said in a wake that is not over has its time; what else it did there is now', async ({ page }) => {
+  const at = Date.now() - 1_800_000, at2 = at + 600_000
+  await change(page, '/c/1/today', (b) => ({ ...b, wakes: [{ id: 9, kind: 'heartbeat', startedAt: at - 60_000, endedAt: null, lengthMs: 1_860_000, title: null, note: null, said: ['The first word.', 'The second word.'], saidAt: [at, at2], files: ['a/plan.md'], filesTotal: 1, web: 0 }] }))
+  await enter(page, house.base, '#/c/1', { size: 'lab' })
+  const did = page.getByRole('region', { name: 'What it did today' }).or(page.locator('section').filter({ has: page.getByRole('heading', { name: 'What it did today' }) })).first()
+  const clock = (t: number) => page.evaluate((x) => new Date(x).toTimeString().slice(0, 5), t)
+  await expect(did.locator('li').filter({ hasText: 'The first word.' })).toContainText(await clock(at))
+  await expect(did.locator('li').filter({ hasText: 'The second word.' })).toContainText(await clock(at2))
+  await expect(did.locator('li').filter({ hasText: 'plan.md' })).toContainText('now')
+})
+
 test('when its computer doesn’t answer, the page says since when and can ask again', async ({ page }) => {
   await change(page, '/creatures', (b) => ({ hosts: [{ id: 'h1', name: 'The attic', status: 'unreachable', lastSeen: Date.now() - 3_600_000 }], creatures: b.creatures.map((c: any) => (c.id === 1 ? { ...c, host: 'h1' } : c)) }))
   await enter(page, house.base, '#/')

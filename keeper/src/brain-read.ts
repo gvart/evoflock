@@ -23,25 +23,31 @@ export type BrainDb = {
   prepare(sql: string): { get(...args: SQLInputValue[]): Record<string, SQLOutputValue> | undefined; all(...args: SQLInputValue[]): Record<string, SQLOutputValue>[] }
   close(): void
 }
-type Read = { id: number; path: string; do: 'get' | 'all'; sql: string; args: SQLInputValue[] }
+type Read = { id: number; /** which question it is, as the flag says it back */ n: number; path: string; do: 'get' | 'all'; sql: string; args: SQLInputValue[] }
 type Question = Read | { id: number; do: 'close' }
 type Answer = { json?: string; error?: string }
 type Relay = { port: MessagePort; flag: Int32Array }
 
 let relay: Relay | undefined
 let lastId = 0
+let asked = 0
 
-function ask(q: Read): unknown {
+function ask(o: Omit<Read, 'n'>): unknown {
   if (!relay) {
     const { port1, port2 } = new MessageChannel(), flag = new Int32Array(new SharedArrayBuffer(4))
     new Worker(new URL(import.meta.url), { workerData: { brainRelay: { port: port2, flag } }, transferList: [port2] }).unref()
     relay = { port: port1, flag }
   }
   const { port, flag } = relay
-  Atomics.store(flag, 0, 0)
+  const q: Read = { ...o, n: asked = asked % 0x7fffffff + 1 }
   port.postMessage(q)
   // the thread always answers within LIMIT_MS once the reader runs; longer means that one of them could not start
-  if (Atomics.wait(flag, 0, 0, 20_000) === 'timed-out') { port.close(); relay = undefined; throw new Error('the reader of brains does not run') }
+  // woken is not answered: the call of the answer before can come this late, and going on by it alone would give each
+  // question from then on the answer of the one before it
+  const until = performance.now() + 20_000
+  for (let is = Atomics.load(flag, 0); is !== q.n; is = Atomics.load(flag, 0)) {
+    if (Atomics.wait(flag, 0, is, Math.max(0, until - performance.now())) === 'timed-out') { port.close(); relay = undefined; throw new Error('the reader of brains does not run') }
+  }
   const a = receiveMessageOnPort(port)!.message as Answer
   if (a.error !== undefined) throw new Error(a.error)
   return a.json === undefined ? undefined : JSON.parse(a.json)
@@ -93,7 +99,7 @@ function keepTime({ port, flag }: Relay): void {
       if (t.left <= 0) t.until = performance.now() + t.rest
     } catch (err) { a = { error: (err as Error).message } }
     port.postMessage(a)
-    Atomics.store(flag, 0, 1)
+    Atomics.store(flag, 0, q.n)
     Atomics.notify(flag, 0)
   })
 }

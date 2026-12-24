@@ -63,6 +63,17 @@ for (const how of ['a view', 'a loop', 'a pipe']) test(`${how} in the brain of o
   } finally { await web.close() }
 })
 
+test('woken by the late call of the answer before, a question still gets its own answer', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'late-')), 'brain.db')
+  createBrain(path).close()
+  const db = openBrain(path), real = Atomics.wait
+  const n = (i: number) => { try { return db.prepare('SELECT ? AS n').get(i)?.n } catch (err) { return (err as Error).message } }
+  assert.equal(n(0), 0)
+  let early = true
+  Atomics.wait = ((...a: Parameters<typeof real>) => { if (early) { early = false; return 'ok' } return real(...a) }) as typeof real
+  try { assert.deepEqual([1, 2, 3].map(n), [1, 2, 3]) } finally { Atomics.wait = real; db.close() }
+})
+
 test('a brain that did not answer rests, and holds up no other; one that is only wrong does not rest', () => {
   const [bad, good] = ['a view', 'a brain'].map((how) => { const d = mkdtempSync(join(tmpdir(), 'brain-read-')); badBrain(d, how); return join(d, 'brain.db') }) as [string, string]
   const name = (path: string) => { const db = openBrain(path); try { return db.prepare("SELECT value FROM state WHERE key = 'name'").get()?.value } finally { db.close() } }

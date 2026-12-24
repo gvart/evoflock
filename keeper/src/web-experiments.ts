@@ -17,7 +17,7 @@ export function experimentPages({ ask, json, readBody, log }: Needs) {
     const at = /^\/api\/experiments(?:\/(\d{1,9})(?:\/(table|again|stop|keep|compare))?)?$/.exec(path)
     if (!at) return false
     const method = req.method ?? 'GET', id = Number(at[1]), what = `${method} ${at[2] ?? (at[1] ? 'one' : 'all')}`
-    const failed = (r: Result) => { json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed' }); return true }
+    const failed = (r: Result) => { json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed', ...r.noMind }); return true }
     if (method === 'GET') {
       const c: ExperimentCommand | null = what === 'GET all' ? { do: 'experiment-list' } : what === 'GET one' ? { do: 'experiment-get', id } : what === 'GET table' ? { do: 'experiment-table', id } : null
       if (!c) return false
@@ -34,13 +34,13 @@ export function experimentPages({ ask, json, readBody, log }: Needs) {
     if (req.headers.origin === undefined) { json(res, 403, { ok: false, error: 'cross-origin request refused' }); return true }
     let b: Record<string, unknown> = {}
     if (what !== 'DELETE one' && what !== 'POST stop') try { b = obj(await readBody(req)) } catch (err) { json(res, 400, { ok: false, error: (err as Error).message }); return true }
-    const c: ExperimentCommand = what === 'POST all' ? { do: 'experiment-new', set: b.set, times: b.times, start: b.start, wait: b.wait } : what === 'POST again' ? { do: 'experiment-again', id, times: b.times, check: b.check, start: b.start, wait: b.wait }
+    const c: ExperimentCommand = what === 'POST all' ? { do: 'experiment-new', set: b.set, times: b.times, start: b.start, wait: b.wait, leaveOut: b.leaveOut } : what === 'POST again' ? { do: 'experiment-again', id, times: b.times, check: b.check, start: b.start, wait: b.wait }
       : what === 'POST keep' ? { do: 'experiment-keep', id, village: b.village ?? b.side, n: b.n, name: b.name } : what === 'POST compare' ? { do: 'experiment-compare', id, judge: b.judge } : { do: what === 'POST stop' ? 'experiment-stop' : 'experiment-remove', id }
     const r = await ask(c), x = r.experiment
     // asking what it would cost changes nothing
     if (!('start' in c) || c.start === true) log({ do: c.do, ok: r.ok, ...(x?.ids ? { runs: x.ids } : at[1] ? { runs: [id] } : {}), ...(x?.creature !== undefined ? { creature: x.creature } : {}), ...(r.error ? { error: r.error } : {}) })
     if (!r.ok) return failed(r)
-    json(res, 200, { ok: true, ...(x?.ids ? { ids: x.ids } : {}), ...(x?.creature !== undefined ? { creature: x.creature } : {}), ...(r.estimate ? { estimate: r.estimate } : {}), ...(x?.plan ? { plan: x.plan, fair: x.fair } : {}) })
+    json(res, 200, { ok: true, ...(x?.ids ? { ids: x.ids } : {}), ...(x?.creature !== undefined ? { creature: x.creature } : {}), ...(r.estimate ? { estimate: r.estimate } : {}), ...(x?.plan ? { plan: x.plan, fair: x.fair } : {}), ...(x?.leftOut ? { leftOut: x.leftOut } : {}) })
     return true
   }
 }

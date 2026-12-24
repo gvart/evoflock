@@ -93,7 +93,7 @@ export function chatRoutes(c: ChatContext) {
   }
   // by creature: up to which of its messages this has been done
   const taken = new Map<number, string>()
-  /** What a paired host said of its creatures: who lives there, and whether one has written. */
+  /** What a paired host said of its creatures: who lives there. Of each, how much it wrote that still waits for an answer. */
   async function fromHost(host: string, creatures: Record<string, unknown>[]): Promise<Map<number, number>> {
     const { of } = c.afar!, out = new Map<number, number>(), living: { id: number; n: number; said: unknown }[] = []
     for (const x of creatures) {
@@ -110,7 +110,7 @@ export function chatRoutes(c: ChatContext) {
     for (const { id, n, said } of living) {
       const mark = `${c.people.life(id)?.id} ${said}`
       if (typeof said === 'number' && taken.get(id) !== mark) try { await syncAfar(ch, id); taken.set(id, mark) } catch { /* the next time */ }
-      out.set(n, ch.unreadFrom(id))
+      out.set(n, ch.unansweredFrom(id))
     }
     return out
   }
@@ -261,6 +261,17 @@ export function chatRoutes(c: ChatContext) {
     fromHost,
     /** What the owner has not read of those on paired hosts, by their ids on the page. */
     unreadAfar: (): Record<string, number> => (made || c.afar?.of.people.ids().length ? Object.fromEntries(c.afar?.of.people.ids().map((id) => [String(id_(id)), chat().unreadFrom(id)]) ?? []) : {}),
+    /** What they wrote that was neither answered nor put aside, the same way. */
+    unansweredAfar: (): Record<string, number> => (made || c.afar?.of.people.ids().length ? Object.fromEntries(c.afar?.of.people.ids().map((id) => [String(id_(id)), chat().unansweredFrom(id)]) ?? []) : {}),
+    /** When the owner last wrote to one alone; 0 for never, or without a chat. */
+    lastSaidTo: (id: number): number => (made || existsSync(c.chatDb) ? chat().lastSaidTo(id) : 0),
+    /** Puts aside what one on a paired host wrote. False: nobody of this id is there. */
+    putAsideAfar(global: string, message: number): boolean {
+      const id = local(global)
+      if (typeof id !== 'number' || !isAfar(id) || !c.people.life(id)) return false
+      chat().putAside(id, message)
+      return true
+    },
     /** Whether the owner does not want to be written to now. Without a chat nobody said so. */
     quiet: (): boolean => (made || existsSync(c.chatDb) ? isQuiet(chat().aboutMe(), c.now()) : false),
     /** The owner has read all that one on a paired host wrote. */

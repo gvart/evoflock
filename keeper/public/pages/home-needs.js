@@ -50,7 +50,7 @@ async function answer(cx, it, body, words, o) {
   if (busy.has(it.key)) return false
   busy.add(it.key); cx.draw()
   try {
-    const r = await post(`/needs/${it.wait.id}`, body)
+    const r = await post(`/needs/${it.wait?.id ?? it.reason.id}`, body)
     taken(r.needs); if (o.done) o.done(words, it); else say(words)
     return true
   } catch (err) {
@@ -143,5 +143,6 @@ export function answerButtons(cx, it, o = {}) {
   if (r.kind === 'failed') return r.what === 'login' ? a(it, 'Sign in again', cx.href('models')) : r.what === 'birth' ? a(it, 'Look', cx.href('home', { c: it.id })) : b(it, 'Try again', () => step({ do: 'wake-now' }, 'Trying again'), first)
   if (r.kind === 'odd') return a(it, 'Look', cx.href('said', { c: it.id }))
   if (r.kind === 'spends') return b(it, 'Pause', () => step({ do: 'pause' }, 'Paused'), first)
-  return b(it, 'Answer', () => cx.talkTo({ creature: it.id }), first)
+  // it waits here until it is answered; reading it is not enough
+  return html`${b(it, 'Answer', () => cx.talkTo({ creature: it.id }), first)}${r.id ? b(it, 'Put aside', () => answer(cx, it, { aside: true }, `You put aside what ${it.name} wrote.`, o)) : ''}`
 }

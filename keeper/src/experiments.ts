@@ -3,7 +3,7 @@ import { chmodSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import type { Nature } from './genes.ts'
 import type { Estimate, Work } from './lab.ts'
-import { Refused } from './minds.ts'
+import { NoMind, Refused, type Lacking } from './minds.ts'
 import { Invalid } from './settings.ts'
 import { DAYS, finds, held, lineOf, MAX_ACTS, natures, PLACES, QUESTIONS, readAct, readSetup, RULES, sameRules, shuffled, SIZES, told, type Deed, type Kind, type Part, type Setup, type Villager } from './village.ts'
 import { answerOfWork, compared, comparing, creaturesOf, fair, isReady, namesOf, paperOf, people, planOf, readTask, realOf, readWork, resultOf, roundsOf, tableOfWork, TASK_FORM, togetherWork, toldWork, verdictOf, type Fair, type LookAt, type Real, type Result, type Round, type TaskSetup, type Verdict, type WorkAnswer, type WorkDeed, type WorkKind, type WorkTogether } from './task-try.ts'
@@ -24,10 +24,11 @@ type Person = { side: number; n: number; name: string; /** what a new one is lik
 export type TaskView = RunView & { setup: TaskSetup; fair: Fair; people: Person[]; sides: ({ name: string; way: string | null; /** once the run is done: the same for real */ real: Real | null } & Result)[]; rounds: Round[]
   /** the blind check */ compared: Verdict | null; answer: WorkAnswer | null; runs: RunView[]; together: WorkTogether }
 export type ExperimentAnswer = { runs?: RunView[]; one?: OneView; task?: TaskView; /** of a task, before the start */ plan?: string[]; fair?: Fair; ids?: number[]; table?: string; creature?: number
+  /** who was asked for and has no mind yet, so it goes on without them */ leftOut?: Lacking[]
   form?: { questions: readonly string[]; places: { id: string; name: string }[]; rules: typeof RULES; sizes: readonly number[]; days: readonly number[]; task: typeof TASK_FORM }
   /** for a villager */ mine?: { text: string; until: number | null; kind?: 'work' } }
 export type ExperimentCommand = { do: 'experiment-list' } | { do: 'experiment-get'; id: number } | { do: 'experiment-table'; id: number }
-  /** without `start` only what it would cost. `wait`: also when the lab has too little for it today */ | { do: 'experiment-new'; set: unknown; times?: unknown; start?: unknown; wait?: unknown }
+  /** without `start` only what it would cost. `wait`: also when the lab has too little for it today. `leaveOut`: without those who have no mind yet */ | { do: 'experiment-new'; set: unknown; times?: unknown; start?: unknown; wait?: unknown; leaveOut?: unknown }
   /** the same once more, or up to ten times; `check`: with the first rule in both villages */ | { do: 'experiment-again'; id: number; times?: unknown; check?: unknown; start?: unknown; wait?: unknown }
   /** the results of a task once more, when they could not be compared */ | { do: 'experiment-compare'; id: number; judge?: unknown }
   | { do: 'experiment-stop'; id: number } | { do: 'experiment-remove'; id: number } | { do: 'experiment-keep'; id: number; village: unknown; n: unknown; name?: unknown }
@@ -37,7 +38,7 @@ export type ExperimentCommand = { do: 'experiment-list' } | { do: 'experiment-ge
 export type ExperimentHost = {
   now(): number
   /** by which a run draws who finds what; by chance when left out */ seed?(): number
-  /** who can be copied */ living(): Promise<{ creature: number; name: string | null }[]>
+  /** who can be copied */ living(): Promise<(Lacking & { /** it has not woken once */ noMind?: boolean })[]>
   /** throws a Refused when they cannot think with it */ model(id: string): Promise<{ free: boolean }>
   estimate(model: string, work: Work[]): Promise<Estimate>
   /** one question to a model, for the lab's money. Throws a Refused with 409 when there is none */ ask(model: string, q: Asked & { atMost: number }): Promise<string>
@@ -469,6 +470,7 @@ export function makeExperiments(file: string, h: ExperimentHost) {
     if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > MAX_TIMES) throw new Refused(400, `times must be from 1 to ${MAX_TIMES}`)
     return n
   }
+  const mindless = (living: (Lacking & { noMind?: boolean })[], of: number[]): Lacking[] => living.filter((x) => x.noMind && of.includes(x.creature)).map(({ creature, name }) => ({ creature, name }))
   async function handle(c: Record<string, unknown>): Promise<ExperimentAnswer & { estimate?: Estimate }> {
     const only = (...keys: string[]) => { const x = Object.keys(c).filter((k) => k !== 'do' && !keys.includes(k)); if (x.length) throw new Refused(400, `unexpected fields: ${x.join(', ')}`) }
     switch (c.do) {
@@ -483,8 +485,8 @@ export function makeExperiments(file: string, h: ExperimentHost) {
         return { table: table(setupOf(r), series(r).map((x) => ({ id: x.id, check: x.chk === 1, rules: setupOf(x).rules, all: members(x.id).map((m) => ({ village: m.village, n: m.n, name: m.name, of: ofs(m) })), deeds: deedsOf(x.id) }))) }
       }
       case 'experiment-new': {
-        only('set', 'times', 'start', 'wait')
-        const start = flag(c.start, 'start'), wants = flag(c.wait, 'wait'), times = timesOf(c.times, 1)
+        only('set', 'times', 'start', 'wait', 'leaveOut')
+        const leaveOut = flag(c.leaveOut, 'leaveOut'), start = flag(c.start, 'start'), wants = flag(c.wait, 'wait'), times = timesOf(c.times, 1)
         const begin = async (s: Setup | TaskSetup, living: { creature: number; name: string | null }[]) => {
           const x = await mayStart(s, times, start, wants)
           if (!start) return { estimate: x.estimate }
@@ -497,25 +499,35 @@ export function makeExperiments(file: string, h: ExperimentHost) {
           const living = await h.living(), s = readTask(c.set, newSeed(), living.map((x) => x.name)), names = new Map(living.map((x) => [x.creature, x.name]))
           const unknown = creaturesOf(s).filter((x) => !names.has(x))
           if (unknown.length) throw new Refused(404, `nobody lives there: ${unknown.join(', ')}`)
+          const none = mindless(living, creaturesOf(s)), has = (w: TaskSetup['sides'][0]['who'][0]) => !('creature' in w) || !none.some((n) => n.creature === w.creature)
+          if (none.length) {
+            const others = s.sides.every((x) => x.who.some(has))
+            if (!leaveOut || !others) throw new NoMind(none, others)
+            for (const x of s.sides) x.who = x.who.filter(has)
+          }
           for (const w of s.sides.flatMap((x) => x.who)) if ('creature' in w && w.version !== undefined && !h.version(w.creature, w.version)) throw new Refused(404, `${names.get(w.creature) ?? `number ${w.creature}`} has no such version`)
-          return { ...await begin(s, living), fair: fair(s), plan: planOf(s, times, { nameOf: (x) => names.get(x) ?? null, modelName: h.modelName }) }
+          return { ...await begin(s, living), fair: fair(s), plan: planOf(s, times, { nameOf: (x) => names.get(x) ?? null, modelName: h.modelName }), ...(none.length ? { leftOut: none } : {}) }
         }
         const said = readSetup(c.set), living = await h.living(), here = living.map((x) => x.creature)
         const of = said.of === undefined ? here : said.of
         if (of !== null && !of.length) throw new Refused(409, 'nobody lives here who could be copied')
         const unknown = (of ?? []).filter((x) => !here.includes(x))
         if (unknown.length) throw new Refused(404, `nobody lives there: ${unknown.join(', ')}`)
-        return begin({ ...said, of }, living)
+        const none = mindless(living, of ?? []), rest = of && of.filter((x) => !none.some((n) => n.creature === x))
+        // when nobody was named, it is with whoever can be copied
+        if (none.length && (!rest!.length || (said.of !== undefined && !leaveOut))) throw new NoMind(none, rest!.length > 0)
+        return { ...await begin({ ...said, of: rest }, living), ...(none.length ? { leftOut: none } : {}) }
       }
       case 'experiment-again': {
         only('id', 'times', 'check', 'start', 'wait')
         const r = runOf(c.id), start = flag(c.start, 'start'), wants = flag(c.wait, 'wait'), check = flag(c.check, 'check'), times = timesOf(c.times, check ? 1 : 5)
         const s: Setup | TaskSetup = setupOf(series(r).find((x) => !x.chk) ?? r)
         if (check && (isTask(s) ? !fair(s).differs.length : sameRules(s.rules))) throw new Refused(409, isTask(s) ? 'both sides are the same already' : 'both villages have the same rule already')
+        const living = await h.living(), none = mindless(living, (isTask(s) ? creaturesOf(s) : s.of) ?? [])
+        if (none.length) throw new NoMind(none)
         const x = await mayStart(s, times, start, wants)
         if (!start) return { estimate: x.estimate }
         enough(times)
-        const living = await h.living()
         return { ids: Array.from({ length: times }, () => add(s, living, { series: r.series, check, free: x.free, share: x.share })), estimate: x.estimate }
       }
       case 'experiment-stop': {

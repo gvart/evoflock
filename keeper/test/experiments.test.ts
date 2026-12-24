@@ -20,12 +20,13 @@ function world(play: Play = () => {}) {
   const file = join(mkdtempSync(join(tmpdir(), 'lab-')), 'lab.db'), now = { t: T }
   const w = { money: null as string | null, room: 100, atOnce: 3, estimate: FREE, silent: new Set<number>(), stuck: new Set<number>(), knows: true, failBirth: 0, unended: false }
   const made: { of: number | null; name: string; nature?: unknown; share: number }[] = [], alive = new Map<number, number>(), held = new Set<number>(), calls: string[] = [], awake = new Set<number>()
+  const mindless = new Set<number>()
   let most = 0, x: ReturnType<typeof makeExperiments>
   const said: string[] = []
   let seeds = 0
   const host: ExperimentHost = {
     seed: () => ++seeds,
-    now: () => now.t, living: async () => [{ creature: 1, name: 'Alba' }, { creature: 2, name: 'Moss' }],
+    now: () => now.t, living: async () => [{ creature: 1, name: 'Alba' }, { creature: 2, name: 'Moss' }].map((x) => ({ ...x, noMind: mindless.has(x.creature) })),
     model: async () => ({ free: w.estimate.free }), estimate: async (_m, work) => ({ ...w.estimate, about: w.estimate.about * work[0]!.calls / 5, fits: w.estimate.free || w.estimate.about * work[0]!.calls / 5 <= w.estimate.lab.left }), ask: async () => '', modelName: (id) => id, version: () => true, room: () => w.room, atOnce: () => w.atOnce,
     birth: async (b) => {
       if (w.failBirth-- > 0) throw new Error('no disk')
@@ -66,7 +67,7 @@ function world(play: Play = () => {}) {
   const get = async (id: number) => (await ask({ do: 'experiment-get', id })).one!
   const until = async (id: number, fn: (v: Awaited<ReturnType<typeof get>>) => boolean, n = 500) => { for (let i = 0; i < n; i++) { const v = await get(id); if (fn(v)) return v; await step() } throw new Error(`not in time: ${JSON.stringify((await get(id)).line)}`) }
   const reopen = () => { x.close(); x = makeExperiments(file, host) }
-  return { w, now, ask, step, start, get, until, made, alive, held, calls, said, awake, reopen, file, SET, most: () => most, tick: () => x.tick(), has: (c: number) => x.has(c) }
+  return { w, mindless, now, ask, step, start, get, until, made, alive, held, calls, said, awake, reopen, file, SET, most: () => most, tick: () => x.tick(), has: (c: number) => x.has(c) }
 }
 const over = (v: { state: string }) => ['done', 'stopped', 'failed'].includes(v.state)
 const others = (text: string) => [...(/What the others had this morning: (.*)\./.exec(text)?.[1] ?? '').matchAll(/"([^"]+)" (nothing|does not show it|\d+)/g)].map((m) => ({ name: m[1]!, has: m[2]! }))
@@ -77,6 +78,26 @@ const kind: Play = async (me) => {
   const poor = others(me.text).find((o) => o.has === 'nothing')
   if (poor && me.has > 1) await me.act({ do: 'give', to: poor.name, amount: 1 })
 }
+
+test('one without a mind yet is named, and left out when the person says so', async () => {
+  const w = world(), none = { creature: 2, name: 'Moss' }
+  w.mindless.add(2)
+  const refused = (c: Record<string, unknown>, others: boolean) => assert.rejects(w.ask(c), (e: any) => e.status === 409 && /^Moss has no mind yet; it gets one when it first wakes$/.test(e.message) && e.others === others && JSON.stringify(e.creatures) === JSON.stringify([none]))
+  const task = (a: number[], b: number[]) => ({ task: 'Write a poem', sides: [a, b].map((l) => ({ who: l.map((creature) => ({ creature })) })), better: ['It is short'], model: 'm1' })
+  await refused({ do: 'experiment-new', set: task([1, 2], [1]) }, true)
+  await refused({ do: 'experiment-new', set: task([1], [2]), leaveOut: true }, false)
+  const r = await w.ask({ do: 'experiment-new', set: task([1, 2], [1]), leaveOut: true, start: true })
+  assert.deepEqual([r.leftOut, r.fair!.differs, (await w.ask({ do: 'experiment-get', id: r.ids![0]! })).task!.people.map((p) => p.name)], [[none], [], ['Alba', 'Alba']])
+  // a village: with everybody it is just without them, by name it is asked first
+  assert.deepEqual((await w.ask({ do: 'experiment-new', set: w.SET })).leftOut, [none])
+  await refused({ do: 'experiment-new', set: { ...w.SET, of: [1, 2] } }, true)
+  await refused({ do: 'experiment-new', set: { ...w.SET, of: [2] }, leaveOut: true }, false)
+  await assert.rejects(w.ask({ do: 'experiment-new', set: w.SET, leaveOut: 'yes' }), /leaveOut must be/)
+  w.mindless.clear()
+  const id = await w.start({ of: [1, 2] })
+  w.mindless.add(2)
+  await refused({ do: 'experiment-again', id }, false)
+})
 
 test('a run from the first morning to the answer: the story has only what was done, and both villages found the same', async () => {
   const w = world(kind), id = await w.start()
