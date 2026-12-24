@@ -35,11 +35,11 @@ def count(day):
 
 print(count("2026-12-24"))
 `
-/** 0.4 seconds of a tone, as a small WAV. */
+/** 0.4 seconds of a tone that grows louder, as a small WAV. */
 function wav(): Buffer {
   const n = 3200, b = Buffer.alloc(44 + n)
   b.write('RIFF', 0); b.writeUInt32LE(36 + n, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write('data', 36); b.writeUInt32LE(n, 40)
-  for (let i = 0; i < n; i++) b[44 + i] = 128 + Math.round(40 * Math.sin(i / 3))
+  for (let i = 0; i < n; i++) b[44 + i] = 128 + Math.round(((100 * i) / n) * Math.sin(i / 3))
   return b
 }
 
@@ -52,7 +52,7 @@ export async function told(o: { port?: number; projects?: number; canvas?: boole
   born.at(-1)!.bornAt = now - 14 * DAY; writeFileSync(lives, JSON.stringify(born))
   const file = (path: string, data: string | Buffer, at = now - 3 * HOUR) => { const f = join(home, path); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, data); utimesSync(f, at / 1000, at / 1000) }
   file('birds/README.md', '# Dusk bird log\n\nWho comes to the feeder when the light goes.\n'); file('birds/notes/today.md', NOTE); file('birds/count.py', CODE); file('birds/sky.csv', 'day,bird\n2026-12-24,tree sparrow\n')
-  file('birds/wire.png', fakePng(640, 400)); file('birds/song.wav', wav()); file('birds/page.html', '<!doctype html>\n<!-- a face -->\n<body class="eye">\n<script>document.title = "ran"</script>\n</body>\n'); file('birds/data.bin', Buffer.from([0, 1, 2, 255, 0]))
+  file('birds/wire.png', fakePng(640, 400)); file('birds/song.wav', wav()); file('birds/page.html', '<!doctype html>\n<!-- a face -->\n<body class="eye">\n<script>document.title = "ran"; document.body.append("Two eyes")</script>\n</body>\n'); file('birds/data.bin', Buffer.from([0, 1, 2, 255, 0]))
   file('log/README.md', '# The log\n\nA line for each day.\n', now - DAY)
   for (let i = 0; i < (o.projects ?? 6); i++) file(`thing-${i}/README.md`, `# ${['Tide clock', 'A letter to the moon', 'Weather face', 'Small poems', 'How bread works', 'Map of the garden'][i % 6]}${i > 5 ? ` ${i}` : ''}\n\nMade on a quiet day, for no reason at all.\n`, now - (i + 2) * DAY)
   // the four wakes of the demo are its newest
@@ -89,6 +89,7 @@ export async function told(o: { port?: number; projects?: number; canvas?: boole
     use(t + 12 * MIN, 'mcp__self__say', { text: 'A fourth sparrow came. I do not know it yet.' }); c(t + 12 * MIN, wake, 'said', { text: 'A fourth sparrow came. I do not know it yet.' })
     c(t + 36 * MIN, wake, 'wake-end', { status: 'rested', kind: 'wake', costUsd: 0.14, weekDelta: 0.002 })
     h(night, 'host-port', { action: 'opened', proto: 'tcp', local: '0.0.0.0:8123', port: 8123, uid })
+    h(night + 125 * MIN, 'host-port', { action: 'closed', proto: 'tcp', local: '0.0.0.0:8123', port: 8123, uid })
     proc(night - MIN, 5001, ['python3', '/home/creature/home/share.py'])
     proc(t + 3 * MIN, 5002, ['python3', 'count.py', '--day', 'today'])
     for (const w of days) {
