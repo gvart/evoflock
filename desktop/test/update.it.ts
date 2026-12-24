@@ -5,7 +5,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { copyFileSync, createReadStream, existsSync, mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { copyFileSync, createReadStream, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { createServer } from 'node:https'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -47,6 +47,7 @@ test('it finds the newer version, gets it, puts it in, and is that version', { t
   let program: string, isIn: () => boolean
   if (WINDOWS) {
     assert.ok(process.env.CI, 'this installs Evoflock on the computer: only on a build machine')
+    rmSync(join(process.env.LOCALAPPDATA!, 'wren-desktop-updater'), { recursive: true, force: true }) // what another test had fetched would be taken
     execFileSync(resolve(process.env.APP), ['/S'])
     program = join(process.env.LOCALAPPDATA!, 'Programs', ...(fromWren ? ['Wren', 'Wren.exe'] : ['Evoflock', 'Evoflock.exe']))
     const asar = join(program, '..', 'resources', 'app.asar')
