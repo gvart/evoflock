@@ -1,7 +1,7 @@
 // Mind, memories: one dot is one memory, at the place of its topic; amber ones are fading. A memory can be deleted for good
 // here, the only thing about a mind that a person changes by hand.
 //   #/c/1/memories            all            .../fading    .../people (or /you)    .../used   .../topic/3    .../one/118
-import { of } from '../lib/api.js'
+import { get, of } from '../lib/api.js'
 import { nameOf, refresh } from '../lib/house.js'
 import { menuFor } from '../lib/menu.js'
 import { DAY, when } from '../lib/time.js'
@@ -68,8 +68,9 @@ async function remove(cx, n) {
   const r = await did(() => of(cx.id).post('/command', { do: 'memory-forget', id: n.id, made: n.createdAt }))
   if (!r) return cx.set({ busy: false })
   forgetMoved()
+  const file = (await quiet(get('/house-file', cx.signal)).catch(() => null))?.last ?? null
   cx.data.nodes = cx.data.nodes.filter((x) => x.id !== n.id)
-  cx.set({ busy: false, pick: null, gone: { text: n.text, left: r.left?.length ?? 0, kin: new Set([...(r.grew ?? []), ...(r.from ?? [])]).size, note: r.note } })
+  cx.set({ busy: false, pick: null, gone: { text: n.text, left: r.left?.length ?? 0, kin: new Set([...(r.grew ?? []), ...(r.from ?? [])]).size, note: r.note, file } })
   cx.el.querySelector('.gon')?.focus({ preventScroll: true })
   void refresh(); await cx.reload()
 }
@@ -83,7 +84,7 @@ function fate(n) {
 }
 function chosen(cx, n) {
   const s = cx.state
-  if (s.gone) return html`<div class="gon" tabindex="-1"><p role="status">${s.gone.left ? 'Deleted. A few copies follow.' : 'Deleted, from every version too.'}</p><p class="sf">${s.gone.text}</p>${s.gone.left ? html`<p class="say">${many(s.gone.left, 'copy', 'copies')} couldn’t be changed yet. It is tried again every night, and nobody can go back to such a version until then.</p>` : ''}${s.gone.kin ? html`<p class="say">${many(s.gone.kin, 'memory that belongs to it stays', 'memories that belong to it stay')}, and may say something like it.</p>` : ''}${s.gone.note ? html`<p class="say">${s.gone.note}</p>` : ''}<p class="say">${nameOf(cx.creature)} now has ${many(cx.data.scan.remembers, 'memory', 'memories')}. Pick one to read it.</p></div>`
+  if (s.gone) return html`<div class="gon" tabindex="-1"><p role="status">${s.gone.left ? 'Deleted. A few copies follow.' : 'Deleted, from every version too.'}</p><p class="sf">${s.gone.text}</p>${s.gone.left ? html`<p class="say">${many(s.gone.left, 'copy', 'copies')} couldn’t be changed yet. It is tried again every night, and nobody can go back to such a version until then.</p>` : ''}${s.gone.kin ? html`<p class="say">${many(s.gone.kin, 'memory that belongs to it stays', 'memories that belong to it stay')}, and may say something like it.</p>` : ''}${s.gone.file ? html`<p class="say">The backup file you saved ${when(s.gone.file.at).replace(/^(\d+:)/, 'at $1')} still has it. <a class="tx" href=${cx.href('backup')}>Save a new one</a> and delete the old.</p>` : ''}${s.gone.note ? html`<p class="say">${s.gone.note}</p>` : ''}<p class="say">${nameOf(cx.creature)} now has ${many(cx.data.scan.remembers, 'memory', 'memories')}. Pick one to read it.</p></div>`
   if (!n) return s.away ? html`<h2 class="big">${s.away === 'none' ? 'This memory isn’t here' : 'It let this one go'}</h2>${s.away === 'none' ? '' : html`<p class="sf was">“${s.away}”</p>`}` : ''
   const f = fades(n), [cls, pic, word] = STATES[f], ties = tiesOf(cx, n), from = s.from?.id === n.id ? s.from.d : null, w = from?.wake
   return html`<div class="pop" key=${n.id} data-cx="memory" data-id=${n.id}><p class="sm">${[topicName(cx, n) ?? KIND[n.kind] ?? 'No topic yet', when(n.createdAt)].join(', ')}</p><h2 class=${`sf${n.text.length > 120 ? ' lng' : ''}`}>${n.text}</h2><span class=${`mvd ${cls}`}>${icon(pic, 15, 2.2)}${word}</span><p class="fate">${fate(n)}</p>

@@ -49,6 +49,7 @@ import { cutSteps, stepsOf, stepsText, versionBefore, type Span, type Step } fro
 import type { AnyCommand } from './helper-client.ts'
 import type { BoundsCommand } from './bounds-set.ts'
 import { bringsPicture, connectionPages } from './web-connections.ts'
+import { bringsHouse, housePages } from './web-house.ts'
 import { readMachine } from './machine.ts'
 import { experimentPages } from './web-experiments.ts'
 import { rolePages, type House } from './web-roles.ts'
@@ -1262,6 +1263,7 @@ function makeSite(o: SiteOptions) {
     try { if (creature !== undefined && o.noteTo) o.noteTo(creature, payload); else o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ }
   } })
   const connectionRoute = connectionPages({ now, ...(setupData ? { pictures: join(setupData, 'kind-pictures') } : {}), ask, json, readBody, withName, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
+  const fileRoute = setupData ? housePages({ dir: join(setupData, 'moving'), ask, json, readBody, log: (payload) => { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } }) : null
   const experimentRoute = experimentPages({ ask, json, readBody, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
   // ending a life: its name typed back, a same-origin request, and at most END_MAX tries in END_WINDOW
   const END_MAX = 5
@@ -1705,6 +1707,7 @@ function makeSite(o: SiteOptions) {
     if (c.do.startsWith('genome-') || c.do.startsWith('genes-')) return json(res, 400, { ok: false, error: 'genes have routes of their own' })
     if (c.do.startsWith('connection-')) return json(res, 400, { ok: false, error: 'connections have routes of their own' })
     if (c.do.startsWith('mix-') || c.do === 'family-get' || c.do === 'costs-get' || c.do === 'lab-set') return json(res, 400, { ok: false, error: 'mixing, the family and the costs have routes of their own' })
+    if (c.do.startsWith('house-')) return json(res, 400, { ok: false, error: 'the file of the house has routes of its own' })
     if (c.do.startsWith('bounds-')) return json(res, 400, { ok: false, error: 'what it may use has a route of its own' })
     if (c.do.startsWith('catch-')) return json(res, 400, { ok: false, error: 'the chat has routes of its own' })
     if (c.do.startsWith('trial-')) return json(res, 400, { ok: false, error: 'the lab has routes of its own' })
@@ -1814,7 +1817,7 @@ function makeSite(o: SiteOptions) {
         try { same = new URL(origin).host === req.headers.host } catch { /* malformed */ }
         if (!same) return json(res, 403, { ok: false, error: 'cross-origin request refused' })
       }
-      if (method !== 'DELETE' && !o.chat?.takesFile(req, path) && !bringsPicture(req, path) && !/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return json(res, 415, { ok: false, error: 'content-type must be application/json' })
+      if (method !== 'DELETE' && !o.chat?.takesFile(req, path) && !bringsPicture(req, path) && !bringsHouse(req, path) && !/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return json(res, 415, { ok: false, error: 'content-type must be application/json' })
     }
 
     if (method === 'POST' && path === '/login') return login(req, res)
@@ -1830,6 +1833,7 @@ function makeSite(o: SiteOptions) {
     if (o.jobs && await o.jobs.route(req, res, path, url.searchParams)) return
     if (ownModels && await connectionRoute(req, res, path, url.searchParams)) return
     if (ownModels && await houseRoute(req, res, path)) return
+    if (ownModels && fileRoute && await fileRoute(req, res, path, url.searchParams)) return
     if (ownModels && await trialRoutes.route(req, res, path, url.searchParams)) return
     if (ownModels && await experimentRoute(req, res, path)) return
     if (ownModels && roleRoutes && await roleRoutes.route(req, res, path, url.searchParams)) return

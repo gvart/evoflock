@@ -25,6 +25,8 @@ export type LifeOps = {
   enableStart(): void
   /** A fresh engine repo at `dir`, cloned as the creature from the latest bundle, with npm ci. */
   freshEngine(dir: string): void | Promise<void>
+  /** Fetches the packages its engine names, for one that came here without them. */
+  packages?(): Promise<void>
   /** An empty folder at `dir` that the creature owns. */
   creatureDir(dir: string): void
   /** root:keeper, so keeper can read it and a later creature cannot write it. */

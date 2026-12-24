@@ -1,0 +1,10 @@
+@import "./app-frame.css";
+@import "./connections-forms.css";
+@import "./birth-parts.css";
+/* The whole house in one file: saving it (backup.js) */
+.bkg { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr)); gap: 32px 56px; align-items: start }
+.bkg h2 { margin-bottom: 10px }
+.bkf { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; max-width: 520px }
+.bkn { display: flex; flex-direction: column; gap: 12px; max-width: 640px; padding: 20px 22px; border-radius: 18px; background: var(--surface) }
+.bkn b { font-size: 19px; font-weight: 650 } .bkn .tr { margin: 4px 0 }
+.bkl li { padding: 9px 0; border-top: 1px solid var(--line); color: var(--t2) } .bkl b { color: var(--t1); font-weight: 600 }

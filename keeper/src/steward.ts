@@ -43,8 +43,14 @@ import { makeExperiments, type Experiments } from './experiments.ts'
 import type { Nature } from './genes.ts'
 import { HOUSEKEEPER, makeRoles, type RoleAnswer, type Roles } from './roles.ts'
 import type { Words } from './words.ts'
+import { makeMoving, samePackages, type MoveOptions } from './moving.ts'
+import type { Saved } from './house-save.ts'
+import { copyBrain } from './brain-as.ts'
+import { boundOf, isOff, saveBound } from './bounds.ts'
+import { readPause } from './pause.ts'
 
 const SILENT_MS = 60_000, MAX_PAUSE_MS = 5 * 60_000
+const BRAIN_MS = 30 * 60_000 // a copy of a whole mind, on a slow disk
 const HOUR_MS = 3_600_000, DAY_MS = 24 * HOUR_MS
 const TEST_MS = 180_000 // a local model may have to load first
 const CLAUDE_ENTRY: ModelEntry = { id: CLAUDE, name: 'Claude', provider: 'claude', modelId: CLAUDE, deepId: null, baseUrl: null, keyEnd: null, contextWindow: null, test: null }
@@ -79,6 +85,8 @@ export type StewardOptions = {
   lab?: { room(): number; atOnce(free: boolean): number }
   /** what is switched off for creatures, and keeps it so; without it nothing can be */
   binder?: Binder
+  /** where the file of the whole house is made and unpacked; without it there is none */
+  move?: MoveOptions
   /** restarts this computer a moment later; left out where that cannot be done */
   reboot?(): void
 }
@@ -767,12 +775,56 @@ export function makeSteward(o: StewardOptions) {
     if (r.ok && (c.do === 'pause' || c.do === 'resume') && anyRoles()) try { roles().touched(typeof c.creature === 'number' ? c.creature : 1) } catch (err) { console.error('roles:', (err as Error).message) }
     return r
   }
+  // ---- the whole house in one file
+  const must = async (cmd: Record<string, unknown>) => { const r = await handleOne(cmd); if (!r.ok) throw new Error(r.error) }
+  const moving = o.move ? makeMoving(o.move, {
+    clock: o.clock, roots: o.roots,
+    guests: (move) => Promise.all(ids().filter(livesNow).map(async (id): Promise<Saved> => {
+      const env = envFor(id)!, life = nowLiving(env), owner = env.owner ?? resolveOwner(env.dataDir)
+      return {
+        id, owner, name: await chosenName(owner, env.dataDir) ?? life?.name ?? null, uid: id === 1 ? null : owner.uid, bornAt: life?.bornAt ?? 0,
+        awake: !existsSync(join(env.dataDir, 'control', 'pause')), ...(life?.colours ? { colours: life.colours } : {}),
+        copyMind: (to) => copyBrain(owner, join(env.dataDir, 'brain.db'), to, BRAIN_MS),
+        still: (fn) => inTurn(id, async () => {
+          if (!move || !env.life?.ops.active()) return fn()
+          env.service('stop')
+          try { return await fn() } finally { env.service('start') }
+        }),
+      }
+    })),
+    gone: () => ids().reduce((n, id) => { const k = envFor(id)?.life?.keeperData; return n + (k ? readLives(k).filter((l) => l.diedAt !== null).length : 0) }, 0),
+    // a record that cannot be read is no empty house
+    used: () => ids().some((id) => { const env = envFor(id); return !!env && (inhabited(env) !== false || (env.life !== undefined && (readLives(env.life.keeperData).length > 0 || readBirth(env.life.keeperData)?.state === 'preparing')) || existsSync(join(env.dataDir, 'brain.db'))) }),
+    pause: (id) => must({ do: 'pause', creature: id }), resume: (id) => must({ do: 'resume', creature: id }),
+    paused: (id) => { const env = envFor(id); return !!env?.life && existsSync(join(env.dataDir, 'control', 'pause')) && readPause(env.life.keeperData) !== null && livesNow(id) },
+    where: (id) => { const env = envFor(id); return env && { data: env.dataDir, owner: env.owner ?? resolveOwner(env.dataDir) } },
+    ready: (id) => inTurn(id, async () => {
+      const env = envFor(id), ops = env?.life?.ops
+      if (!env || !ops) return
+      if (id !== 1) o.host.prepare(id)
+      const b = o.models ? boundOf(o.models.dir, id) : null
+      if (b) {
+        // whoever may not fetch, or run, what it wants gets them from an engine of ours, which one without commands runs anyway
+        const engine = await o.host.fixed()
+        samePackages(o.host.fixedDir(engine), join(env.creatureHome, 'engine'), env.owner ?? resolveOwner(env.dataDir))
+        const { waits: _, ...rest } = b
+        saveBound(o.models!.dir, id, { ...rest, ...(isOff(b, 'commands') ? { engine } : {}) })
+        if (id === 1) o.binder?.open()
+      } else await ops.packages?.()
+      ops.enableStart()
+    }),
+  }) : null
+
   async function handleOne(cmd: unknown): Promise<Result> {
     const s = split(cmd)
     if ('error' in s) return { ok: false, error: s.error }
     const { id, rest } = s
     if (typeof rest?.do === 'string' && rest.do.startsWith('model-')) return o.models ? handleModels(o.models.dir, rest) : { ok: false, error: 'models are not kept on this host' }
     if (typeof rest?.do === 'string' && rest.do.startsWith('account-')) return !o.accounts ? { ok: false, error: 'accounts are not kept on this host' } : ids().includes(id) ? handleCentral(o.accounts, living, rest, id) : { ok: false, status: 404, error: 'no such creature' }
+    if (typeof rest?.do === 'string' && rest.do.startsWith('house-')) {
+      if (!moving) return { ok: false, error: 'this house cannot be saved in a file', status: 409 }
+      try { return { ok: true, house: await moving.handle(rest) } } catch (err) { return refused(String(rest.do), err) }
+    }
     if (typeof rest?.do === 'string' && rest.do.startsWith('genome-')) return handleGenomes(rest)
     if (typeof rest?.do === 'string' && rest.do.startsWith('mix-')) return mixing.handle(rest)
     if (typeof rest?.do === 'string' && rest.do.startsWith('catch-')) return catchUp(rest).catch((err) => refused(String(rest.do), err))
@@ -909,6 +961,9 @@ export function makeSteward(o: StewardOptions) {
     stepExperiments: async (): Promise<void> => { if (anyExperiments()) await experiments().tick() },
     /** Every half minute: a practice that is planned begins when its time has come. */
     stepTrials: async (): Promise<void> => { if (existsSync(trialsFile)) await trials().tick() },
+    /** Those who came here with a file sleep until they are let go on: until then nothing new begins with anybody. */
+    held: (): boolean => moving?.held() ?? false,
+    settleMove: async (): Promise<void> => { await moving?.settle() },
     settleRoles: async (): Promise<void> => { if (anyRoles()) await roles().settle() },
     /** What waited for the end of a wake or sleep is done for each creature that is asleep now: a token and the restart it
      *  needs, and the end of its earlier model. At the helper's start, every creature gets its mind.json again, and one

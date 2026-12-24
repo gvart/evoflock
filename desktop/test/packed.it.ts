@@ -133,6 +133,44 @@ test('"On this computer" makes a house here and opens it, or says what is missin
       assert.deepEqual({ relay: opens(gate, 8091), observatory: opens(gate, 8080), computer: opens(outer, port), internet: opens('registry.npmjs.org', 443) }, { relay: 'open', observatory: 'shut', computer: 'shut', internet: 'open' })
       const most = inside('exec', name, 'cat', '/sys/fs/cgroup/memory.max')
       assert.match(most, /^\d+$/, 'its memory has a limit')
+
+      // all of it goes into one file, everything here is taken away, and the house starts again from that file
+      const base = new URL(main.url()).origin, secret = 'a password for the file', body = JSON.stringify
+      assert.equal((await api('POST', '/api/setup', { step: 'password', data: { password: 'of this house' } })).status, 200)
+      const enter = async () => (await fetch(`${base}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: body({ password: 'of this house' }) }).catch(() => null))?.headers.get('set-cookie')?.split(';')[0]
+      let cookie = await until('a way in', enter)
+      const file = async (method: string, path: string, data?: object | Uint8Array<ArrayBuffer>) => {
+        const raw = data instanceof Uint8Array, r = await fetch(`${base}/api/house-file${path}`, { method, headers: { cookie, 'content-type': raw ? 'application/octet-stream' : 'application/json' }, ...(method === 'POST' ? { body: raw ? data : body(data ?? {}) } : {}) })
+        const said = await r.json() as Record<string, any>
+        assert.equal(r.status, 200, body(said))
+        return said
+      }
+      await file('POST', '', { password: secret, moving: true })
+      const saved = await until('it is saved', async () => { const h = await file('GET', ''); assert.equal(h.error, null); return h.made as { size: number } | undefined })
+      const all = new Uint8Array(await (await fetch(`${base}/api/house-file/download`, { headers: { cookie } })).arrayBuffer())
+      assert.equal(all.length, saved.size)
+      console.log(`the house is in a file of ${all.length} bytes`)
+      const docker = (...a: string[]) => execFileSync('docker', a, { encoding: 'utf8' }).trim()
+      docker('stop', '-t', '60', 'wren')
+      // only the images inside are kept, which take minutes to build, and the password
+      docker('run', '--rm', '-v', 'wren-house:/h', '--entrypoint', 'bash', docker('inspect', '-f', '{{.Image}}', 'wren'), '-c',
+        'cp /h/var/lib/keeper/password.json /h/kept && rm -rf /h/etc /h/engine-export /h/var/lib/keeper /h/var/lib/keeper-relay /h/var/lib/creature* && mkdir -p /h/var/lib/keeper && mv /h/kept /h/var/lib/keeper/password.json')
+      docker('start', 'wren')
+      cookie = await until('an empty house', enter)
+      assert.equal((await file('GET', '')).empty, true)
+      await file('POST', '/bring?at=0&last=1', all)
+      await file('POST', '/open', { password: secret })
+      await until('it is read', async () => { const c = (await file('GET', '')).coming; assert.equal(c.error, null); return c.holds as object | undefined })
+      await file('POST', '/in')
+      await wait(3000)
+      cookie = await until('the house with everybody', enter)
+      await until('it is at home', async () => { const a = (await file('GET', '')).arrived; return a?.waiting.every((w: { ready: boolean }) => w.ready) || undefined })
+      assert.equal(execFileSync('docker', ['exec', 'wren', 'git', '-C', '/house/engine-export/engine', 'rev-parse', 'HEAD'], { encoding: 'utf8' }), execFileSync('docker', ['exec', 'wren', 'git', '-C', `/var/lib/creatures/${born.body.creatureId}/home/engine`, '-c', 'safe.directory=*', 'rev-parse', 'HEAD'], { encoding: 'utf8' }), 'the next engine follows its own')
+      asked = 0
+      await file('POST', '/go')
+      await until('nobody waits', async () => (await file('GET', '')).arrived === null || undefined)
+      await fetch(`${base}/api/c/${born.body.creatureId}/command`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: body({ do: 'wake-now' }) })
+      await until('it thinks again', () => asked > 0 || undefined)
     } finally { open.close(); await model.close() }
   }).catch((err) => {
     if (process.platform === 'linux') try { console.error(execFileSync('docker', ['logs', '--tail', '60', 'wren'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })) } catch { /* there is none */ }
