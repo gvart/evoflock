@@ -452,13 +452,14 @@ test('a memory that is deleted for good leaves the lab too: answers, genes, and 
   const bred = await w.did(w.start('breed', { goal: 'G.', a: { creature: 1 }, b: { creature: w.other }, tests: [w.colors], helper: null, children: 4 }))
   const trained = await w.did(w.start('train', { who: { creature: 1 }, test: w.colors }))
   const checkup = await w.did(w.start('check', { who: { creature: 1 } }))
-  w.at.hang = 200
+  // long enough that it is still running when the memory goes, also on a slow machine: one that is over keeps its points
+  w.at.hang = 2000
   const runs = (await w.ok({ ...w.start('test', { who: [{ creature: 1 }], tests: [w.colors] }), start: true })).trial!.run!
   assert.notDeepEqual(w.holding(TIDE), [])
   await w.ok({ do: 'memory-forget', id: 1, made: T + 1 })
   for (const x of [trained, checkup, runs]) await w.no({ do: 'trial-get', id: x.id }, 404, /nothing of this name/)
   assert.deepEqual([(await w.get(tested.id)).cells[0][0].points, (await w.get(tested.id)).cells[0][0].said[0], (await w.get(bred.id)).kids.length], [0, null, 6])
-  await new Promise((x) => setTimeout(x, 500))
+  await new Promise((x) => setTimeout(x, 2300))
   assert.deepEqual(w.holding(TIDE), [])
   w.at.hang = 0
   const ada = await w.child({ trial: bred.id, child: 3 })
