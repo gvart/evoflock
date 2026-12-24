@@ -1,0 +1,59 @@
+/* What Scan, Beliefs and Memories share: the left column, the glass with its body, and the chosen part on the right. */
+.mdg { flex: 1 0 auto; display: grid; grid-template-columns: 230px minmax(0, 1fr) 340px; gap: 36px; height: 100%; min-height: 660px; padding: 24px var(--side) 0 }
+.mdl, .mdc { display: flex; flex-direction: column; min-width: 0; min-height: 0 }
+.mdl h1 { font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.1; overflow-wrap: anywhere }
+.mdl > p:first-of-type { margin: 8px 0 14px; min-height: 72px; font-size: 17px; line-height: 1.4; color: var(--t2) }
+.mdh { margin-top: auto !important; padding: 12px 0 28px }
+.mdv { margin-top: 22px }
+.vt { display: flex; flex-direction: column; width: 100%; padding: 12px 0 12px 14px; border: 0; border-top: 1px solid var(--line); border-left: 3px solid transparent; background: none; color: var(--t1); font: inherit; text-align: left; cursor: pointer }
+.vt:hover { color: var(--t1); background: var(--surface) } .vt[aria-current] { border-left-color: var(--acc) }
+.vt b { font-size: 34px; font-weight: 650; letter-spacing: -.03em; line-height: 1.1 } .vt b.w { color: var(--warn) }
+.mdc { gap: 12px } .mdl .ch { padding: 0 12px }
+.mdu { flex: none; padding: 12px 0 18px; border-top: 1px solid var(--line) }
+.pn { min-height: 0; padding-bottom: 96px; overflow: auto; scrollbar-width: none }
+.pn h3 { margin-top: 20px }
+.pn h2.big { font-size: 26px; font-weight: 650; letter-spacing: -.02em; line-height: 1.2; overflow-wrap: anywhere } .pn h2.sf { margin: 4px 0 8px; font-size: 28px; font-weight: 400; line-height: 1.25; overflow-wrap: anywhere } .pn h2.sf.lng { font-size: 21px; line-height: 1.35 }
+.pn .say { margin-top: 6px; font-size: 17px; line-height: 1.4; color: var(--t2) }
+.pn .was { margin-top: 4px; font-size: 18px; color: var(--t2); overflow-wrap: anywhere }
+.pn .ln { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: 46px; padding: 8px 0; border-bottom: 1px solid var(--line); color: var(--t1) } .pn .ln:hover { background: var(--surface) }
+.pn .ln .sf { min-width: 0; font-size: 18px; line-height: 1.3 } .pn .ln.t .sf { font-size: 17px; color: var(--t2) }
+.pn .ln .sm { flex: none }
+.mvd { display: inline-flex; flex: none; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; white-space: nowrap } .mvd.ok { color: var(--ok) } .mvd.warn { color: var(--warn) } .mvd.plain { color: var(--t2) }
+.fdn { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 15px; color: var(--t2) } .fdn > i { width: 9px; height: 9px; border-radius: 50%; background: var(--warn) }
+
+/* the glass */
+.stg { position: relative; flex: 1 1 552px; min-height: 340px; max-height: 620px; border-radius: 26px; overflow: hidden; background: var(--scan-glass); display: grid; place-items: center; container-type: size }
+.grd { position: absolute; inset: 0; background-image: radial-gradient(var(--scan-on) 1.1px, transparent 1.2px); background-size: 24px 24px; opacity: .55 }
+.crn > i { position: absolute; width: 22px; height: 22px; border: 0 solid var(--acc-past) } .crn > i:nth-child(1) { left: 14px; top: 14px; border-width: 2px 0 0 2px } .crn > i:nth-child(2) { left: 14px; bottom: 14px; border-width: 0 0 2px 2px } .crn > i:nth-child(3) { right: 14px; bottom: 14px; border-width: 0 2px 2px 0 }
+.bod { position: relative; width: min(590px, 100cqw - 16px, 100cqh - 22px); aspect-ratio: 1 } .bod > svg { position: absolute; inset: 0; width: 100%; height: 100% }
+.shl { position: absolute; inset: 3% 1%; border-radius: 52% 48% 46% 54% / 60% 58% 42% 40%; background: var(--scan-body); box-shadow: inset 0 0 0 1.5px var(--scan-edge), inset 0 0 70px rgba(127, 216, 255, .16) }
+.cel { position: absolute; aspect-ratio: 1; transform: translate(-50%, -50%); display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: var(--acc-bg); box-shadow: inset 0 0 0 1px var(--scan-edge); color: var(--t1); font: inherit; text-align: center; cursor: pointer; transition: width .7s cubic-bezier(.3, 1.3, .5, 1), opacity .5s, box-shadow .25s, background .25s }
+.cel:hover:not(:disabled) { scale: 1.04 } .cel:disabled { cursor: default } .cel[hidden] { display: none }
+.cel[aria-pressed=true] { background: var(--scan-on); box-shadow: 0 0 0 2px var(--acc), 0 0 44px rgba(127, 216, 255, .35) }
+.cel > svg { position: absolute; inset: 0; width: 100%; height: 100% } .cel > span { position: relative; max-width: 92% }
+.cel b { display: block; font-size: 15px; font-weight: 650; line-height: 1.15 } .cel.bg b { font-size: 21px } .cel small { display: block; font-size: 14px; color: var(--t2) } .cel[aria-pressed=true] small { color: var(--t1) }
+.m .cel b { font-size: 14px } .m .cel.bg b { font-size: 17px } .cel.dn { box-shadow: inset 0 0 0 1.5px var(--warn) } .cel.dn[aria-pressed=true] { box-shadow: 0 0 0 2px var(--acc) } .cel.off { opacity: .22 }
+.cel .l3 { font-size: 14px; font-weight: 600; line-height: 17px; white-space: nowrap } .cel > span:has(.l3) { max-width: none }
+.scn { position: absolute; left: 0; right: 0; top: 0; height: 22%; pointer-events: none; border-bottom: 2px solid var(--acc); background: linear-gradient(transparent, rgba(127, 216, 255, .13)); opacity: 0; animation: scn 7s ease-in-out 1s infinite }
+@keyframes scn { 0% { transform: translateY(-30%); opacity: 0 } 8% { opacity: 1 } 42% { opacity: 1 } 52%, 100% { transform: translateY(355%); opacity: 0 } }
+.ddd { fill: var(--acc) } .ddw { fill: var(--warn) } .ddt { fill: var(--t1) } .ddo { fill: var(--scan-edge) } .ddk { fill: var(--ok) } .ddl { stroke: var(--t1); stroke-width: .35; fill: none } .ddr { fill: rgba(127, 216, 255, .07); stroke: var(--scan-edge); stroke-width: .3; stroke-dasharray: 1 1.2 }
+.stm { position: relative; max-width: 74%; text-align: center } .stm h2 { font-size: 21px; font-weight: 650 } .stm p { margin: 8px 0 14px; color: var(--t2) } .stm .btn { background: var(--scan-body); white-space: normal }
+.pic1, .lst { position: absolute; inset: 0 } .pic1 { display: grid; place-items: center }
+.stg > .sg { position: absolute; right: 14px; top: 14px; z-index: 3; background: var(--scan-body) } .stg .ch { color: var(--t1) } .stg .ch[aria-pressed=true] { background: var(--scan-on) }
+.lst { top: 66px; padding: 0 24px 16px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--scan-edge) transparent }
+.lst .rw { padding: 0 10px; border-color: var(--acc-bg) } .lst button.rw:hover { background: var(--scan-body) } .lst .rw[aria-pressed=true] { background: var(--acc-bg) } .lst .rw .sf { font-size: 17px } .lst > p { padding: 20px 10px; color: var(--t2) }
+.lst .rw .sm { color: var(--t2) } .lst .rw .r { text-align: right }
+.mpt { position: absolute; transform: translate(-50%, -50%); padding: 0 6px; border-radius: 8px; background: var(--scan-body); font-size: 14px; font-weight: 650; line-height: 1.3; white-space: nowrap; pointer-events: none }
+.mph { position: absolute; z-index: 2; max-width: 70%; padding: 4px 12px; border-radius: 12px; background: var(--t1); color: var(--bg); font-size: 16px; transform: translate(-50%, -150%); pointer-events: none }
+.mft { flex: none; gap: 8px; min-height: 44px } .mft > div { display: flex; min-width: 0; margin-left: -8px; overflow: auto; scrollbar-width: none } .mft .ch { flex: none } .mft .ch > span { font-weight: 500; color: var(--t3) } .mft .ch[aria-pressed=true] > span { color: var(--t2) } .mft > .fd { margin-left: auto; width: 150px; min-width: 110px; flex: 0 1 150px }
+.mv3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 24px; margin-top: 2px } .mv3 .rw { --c: minmax(0, 1fr); --h: 58px; border: 0; align-content: center } .mv3 .sf { font-size: 17px }
+.mno { margin-top: 6px; font-size: 15px; color: var(--t2) }
+
+@media (max-width: 1239px) { :root:not(.m) .mdg { grid-template-columns: 210px minmax(0, 1fr) 264px; gap: 24px } :root:not(.m) .mft { flex-wrap: wrap } :root:not(.m) .mdl .ch { padding: 0 9px } :root:not(.m) .stg:has(> .sg) .pic1 { top: 58px } :root:not(.m) .stg:has(> .sg) .bod { width: min(100cqw - 16px, 100cqh - 68px) } }
+.m .mdt { padding: 16px var(--side) 0 } .m .stg { flex: none; min-height: 0; max-height: none; aspect-ratio: 1; margin: 0 -8px } .m .stg.ls { aspect-ratio: auto; height: 460px } .m .lst { top: 0; padding: 8px 12px }
+.m .pn { padding: 0; overflow: visible } .m .mft > div { width: calc(100% + 40px); margin: 0 -20px; padding: 0 14px } .m .mft > .fd { flex: 1 1 100%; width: 100%; margin: 0 }
+.m .mv3 { grid-template-columns: minmax(0, 1fr); gap: 0 } .m .mv3 .rw { border-top: 1px solid var(--line) } .m .mdu { padding-bottom: 0 }
+.m .mdv { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; padding-top: 6px; border-top: 1px solid var(--line) } .m .vt { border: 0; border-top: 3px solid transparent; padding: 8px 0 } .m .vt[aria-current] { border-top-color: var(--acc) } .m .vt b { font-size: 26px } .m .pn .ln { min-height: 48px }
+.m .mdc > .sg { width: max-content }
+@media (prefers-reduced-motion: reduce) { .scn { animation: none } .cel { transition: none } }
+@media (prefers-reduced-motion: no-preference) { .pop { animation: pop .3s cubic-bezier(.2, .8, .2, 1) } @keyframes pop { from { opacity: 0; transform: translateY(8px) } } }

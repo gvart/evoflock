@@ -112,3 +112,5 @@
   --day-any: #8B8F8E;
   --slept: #8C98CF;
 }
+/* the line round the body and the circles in the scan, in both looks */
+:root { --scan-edge: #2F7F9F }
