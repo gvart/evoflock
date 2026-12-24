@@ -6,6 +6,8 @@ import { boardServerCert } from './tls.ts'
 import { creatureOfToken } from './board-tokens.ts'
 import { nameReader, rootsFromEnv } from './names.ts'
 import { systemNow } from './clock.ts'
+import { Chat } from './chat.ts'
+import { chatForCreature, peopleHere } from './chat-serve.ts'
 
 // The board the creatures share. Runs as keeper; creatures reach it on their network's gateway, creature 1 on this host.
 const keeperData = process.env.KEEPER_DATA
@@ -17,7 +19,10 @@ if (!keeperData || !creatureData) {
 const nameOf = nameReader(rootsFromEnv(keeperData), creatureData)
 const FED_PORT = Number(process.env.BOARD_FED_PORT ?? 8443)
 const board = new Board(join(keeperData, 'board', 'board.db'), systemNow)
-const s = await startBoardServer({ board, port: Number(process.env.BOARD_PORT ?? 8090), host: process.env.BOARD_HOST ?? '0.0.0.0', creatureOf: creatureOfToken(keeperData), nameOf })
+// the chat's rooms, on the same address: only for the creatures of this host
+const roots = rootsFromEnv(keeperData)
+const chat = new Chat(join(keeperData, 'board', 'chat.db'), systemNow, peopleHere(roots, creatureData, process.env.BARE_HOST !== 'off', systemNow))
+const s = await startBoardServer({ board, also: (id, req, res) => chatForCreature(chat, id, req, res), port: Number(process.env.BOARD_PORT ?? 8090), host: process.env.BOARD_HOST ?? '0.0.0.0', creatureOf: creatureOfToken(keeperData), nameOf })
 console.log(`board listening on ${s.port}`)
 // creatures of paired hosts, through their host over mutual TLS
 const hosts = new Hosts(keeperData, systemNow, { boardPort: FED_PORT })

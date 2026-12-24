@@ -13,6 +13,7 @@ import type { Listed } from './prices.ts'
 import { readLives, someoneLives } from './lives.ts'
 import { addAccount, checkAccount, checkName, parseAccounts, removeAccount, views, type Account, type AccountView } from './accounts.ts'
 import type { CentralFor } from './central-accounts.ts'
+import { parcel, type Parcel } from './parcel.ts'
 import { answer, parseBody, type BodyCommand } from './evolution.ts'
 import type { ConnectionAnswer } from './connections.ts'
 import { finish, forgetMemory, goBack, OPENS_BRAIN, parseVersion, save, setVersion, type VersionCommand } from './versions.ts'
@@ -20,7 +21,7 @@ import { finish, forgetMemory, goBack, OPENS_BRAIN, parseVersion, save, setVersi
 export { listBackups } from './version-list.ts'
 
 export type Command =
-  | { do: 'pause' } | { do: 'resume' } | { do: 'wake-now' } | { do: 'message'; text: string }
+  | { do: 'pause' } | { do: 'resume' } | { do: 'wake-now' } | { do: 'message'; text: string } & Parcel
   | { do: 'limits'; weeklyShare?: number; fiveHourReserve?: number; weeklyReserve?: number }
   | { do: 'backup'; why?: 'night' | 'grew' } | { do: 'restore'; name: string }
   | { do: 'settings'; set: Patch } | { do: 'settings-get' }
@@ -103,9 +104,9 @@ function parse(cmd: unknown): Command {
       if (o.why !== undefined && o.why !== 'night' && o.why !== 'grew') throw new Invalid('why must be night or grew')
       return { do: 'backup', ...(o.why ? { why: o.why } : {}) }
     case 'message':
-      only(['text'])
-      if (typeof o.text !== 'string' || o.text.length === 0 || o.text.length > MAX_TEXT) throw new Invalid(`text must be a string of 1 to ${MAX_TEXT} characters`)
-      return { do: 'message', text: o.text }
+      only(['text', 'n', 'files', 'about', 'answers'])
+      if (typeof o.text !== 'string' || (o.text.length === 0 && !(Array.isArray(o.files) && o.files.length)) || o.text.length > MAX_TEXT) throw new Invalid(`text must be a string of 1 to ${MAX_TEXT} characters`)
+      return { do: 'message', text: o.text, ...parcel(o) }
     case 'restore':
       only(['name'])
       if (typeof o.name !== 'string') throw new Invalid('name must be a string')
@@ -288,7 +289,7 @@ export async function handle(cmd: unknown, env: HelperEnv): Promise<Result> {
         // Talk is closed while it lives on its own, and when nobody lives here
         const closed = env.life ? talkRefusal(lifeEnv(env, owner)) : null
         if (closed) throw new Invalid(closed)
-        id = `${env.clock()}-${randomBytes(4).toString('hex')}`; put(owner, join(control, 'inbox', `${id}.json`), JSON.stringify({ text: c.text })); break
+        id = `${env.clock()}-${randomBytes(4).toString('hex')}`; put(owner, join(control, 'inbox', `${id}.json`), JSON.stringify({ ...c, do: undefined })); break
       }
       case 'limits': { const { do: _do, ...patch } = c; limits(env, owner, patch as Record<string, number>); break }
       case 'backup': await save(env, owner, c.why ?? 'backup'); break

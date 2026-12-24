@@ -1,4 +1,6 @@
 import { boardFrom, hasBoard, modelEnv } from "./board.ts";
+import { chatFrom } from "./chat.ts";
+import { readLife } from "./lifespan.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -63,10 +65,12 @@ function demoAdapter(): ModelAdapter {
 const selfToolsPath = path.join(engineDir, "src", "selftools.ts");
 // the board, when this host has one: its tools run beside the others
 const boardEnv = process.env.BOARD_URL && process.env.BOARD_TOKEN ? { BOARD_URL: process.env.BOARD_URL, BOARD_TOKEN: process.env.BOARD_TOKEN } : {};
+// the chat's rooms are on the same address; without them, or on its own, it has the plain say
+const chatEnv = () => (boardEnv.BOARD_URL && brain.state("chat") === "1" && readLife(dataDir)?.mode !== "alone" ? { CHAT_URL: boardEnv.BOARD_URL, CHAT_TOKEN: boardEnv.BOARD_TOKEN! } : {});
 const nudgePath = path.join(engineDir, "src", "nudge.ts");
 const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 const mcpServers = (wakeId: number) => ({
-  self: { command: process.execPath, args: [selfToolsPath], env: { CREATURE_DATA: dataDir, CREATURE_WAKE_ID: String(wakeId), ...(hasBoard(brain, brain.state("born") === "1") ? boardEnv : {}) } },
+  self: { command: process.execPath, args: [selfToolsPath], env: { CREATURE_DATA: dataDir, CREATURE_WAKE_ID: String(wakeId), ...(hasBoard(brain, brain.state("born") === "1") ? boardEnv : {}), ...chatEnv() } },
 });
 // after each tool call: a reminder when the wake is near its end
 const hooks = {
@@ -120,6 +124,7 @@ const life = new Life({ brain, adapter, config, clock, journal, body: { ...detec
   secrets,
   canvasDir: path.join(os.homedir(), "canvas"),
   board: boardFrom(process.env),
+  chat: chatFrom(process.env.BOARD_URL, process.env.BOARD_TOKEN),
   purse: process.env.MIND_URL && process.env.MIND_TOKEN ? purse(process.env.MIND_URL, process.env.MIND_TOKEN, clock) : null,
 });
 life.recover();

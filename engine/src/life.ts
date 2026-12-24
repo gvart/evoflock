@@ -25,6 +25,8 @@ import type { Mind } from "./mind.ts";
 import { Asking, OFTEN_MS, SELDOM_MS } from "./purse.ts";
 import type { Left, Purse } from "./purse.ts";
 import { accountNames } from "./accounts.ts";
+import { calledInRoom, markHeard, pending, readParcel, Rooms } from "./chat.ts";
+import type { ChatClient, Extra } from "./chat.ts";
 import { connectionLines, CONNECTIONS_KEY, connectionsFrom } from "./connections.ts";
 import { boardBirth, boardChange, hasBoard, OWN_BOARDS_KEY, type BoardClient, type BoardNews } from "./board.ts";
 import { decay } from "./forget.ts";
@@ -37,6 +39,7 @@ const LIMIT_BACKOFF = [15, 30, 60, 120, 240].map((m) => m * MIN);
 const HEARTBEAT_MS = MIN;
 const ABANDON_MS = MIN; // a wake still running this long after abort is given up on
 const INBOX_SETTLE_MS = 2000;
+const MAX_HEARD = 20; // words from rooms put into a running wake at once
 const COST_SAMPLE = 10; // wakes averaged to price one that ended without a cost
 const MIN_GUESS_USD = 0.05;
 const SLEPT = "I slept.";
@@ -53,6 +56,7 @@ const CONTINUE_MS = MIN; // a wake that ended by itself, did something and did n
 export const WAKE_END_FILE = "wake-end.json"; // in the data folder: when the running wake ends
 export { WAKE_INBOX_FILE };
 
+type Message = Extra & { text: string };
 type End = Extract<ModelEvent, { type: "end" }>;
 type AbortWhy = "limit" | "pause" | "stop" | "rested" | "stuck";
 type Dreaming = { material: Material; energy: number; text: string[] };
@@ -65,7 +69,7 @@ type Running = {
   ending: string | null; // why it was told to end early
   offered?: Set<number>; // messages put out for the running wake to read with its next tool call
   last?: boolean; // the last wake of its life
-  given?: number[]; // messages in its prompt: read only once the wake has really happened
+  given?: number[]; // messages in its prompt: read only once the wake has really happened. Below 0: heard in a room (see read)
   notice?: { file: string; text: string }; // the same for a notice
   canvas?: string; // its prompt told it of its canvas
   restedAt?: number; // when its rest was accepted, for one on another model than Claude
@@ -93,6 +97,8 @@ export type LifeDeps = {
   secrets?: () => string[];
   /** the board other creatures share, when there is one */
   board?: BoardClient | null;
+  /** the chat with rooms, when this host has one */
+  chat?: ChatClient | null;
   /** what is left of the money for its model; null without such a model */
   purse?: Purse | null;
   /** the folder of its canvas; without it none is told of */
@@ -162,6 +168,7 @@ export class Life {
   private started: EngineStart;
   private mind: Mind | null; // chosen by tick when nothing runs, so it holds until a wake or sleep has ended
   private mindProblem: string | null = null;
+  private rooms: Rooms | null;
   private asking: Asking; // used only with a limit in money
 
   constructor(d: LifeDeps) {
@@ -170,6 +177,7 @@ export class Life {
     this.limitUntil = num(d.brain.state("limitUntil"));
     this.limitStep = num(d.brain.state("limitStep"));
     this.mind = keptMind(d.brain.state("mind"));
+    this.rooms = d.chat ? new Rooms(d.brain, d.chat, d.clock, d.journal) : null;
     this.asking = new Asking(d.purse ?? null, d.clock, (left) => {
       const kept = JSON.stringify({ ...left, spent: 0 }); // its own tools read it, in another process
       if (kept !== d.brain.state("money")) d.brain.setState("money", kept);
@@ -220,6 +228,7 @@ export class Life {
     }
     const ctl = path.join(c.dataDir, "control");
     this.importInbox(path.join(ctl, "inbox"));
+    if (this.rooms && !livesAlone(c.dataDir)) this.rooms.tick(path.join(ctl, "inbox"));
 
     const pause = fs.existsSync(path.join(ctl, "pause"));
     if (pause !== this.paused) {
@@ -327,7 +336,7 @@ export class Life {
     else if (wakeNow) reason = "wake-now";
     // unread messages wake it early, wherever they came from, unless it lives on its own. After a wake in
     // which the model said nothing they wait their turn, or one that cannot be read would start wake after wake.
-    else if (brain.unread().length > 0 && !livesAlone(c.dataDir) && (brain.state("silentWake") !== String(last.id) || now >= this.nextAt(last, c))) reason = "message";
+    else if ((brain.unread().length > 0 || calledInRoom(brain.db)) && !livesAlone(c.dataDir) && (brain.state("silentWake") !== String(last.id) || now >= this.nextAt(last, c))) reason = "message";
     else if (called) reason = `someone in the room said your name (${called})`;
     else if (now >= this.nextAt(last, c)) {
       reason = last.status === "interrupted" ? "recovery" : "alarm";
@@ -464,7 +473,7 @@ export class Life {
       // the birth text stays until a wake has really happened
       const unread = brain.unread();
       unreadIds = unread.map((m) => m.id);
-      const said = unread.map((m) => `\n\nA message from the person who made you: ${m.text}`).join("");
+      const said = unread.map((m) => `\n\nA message from the person who made you: ${m.line}`).join("");
       const note = life?.inheritedNote ? `\n\nThe one who lived here before you left this note: ${life.inheritedNote}` : "";
       prompt = `${birthText(life?.mode === "alone", body.screens.length > 0)}${this.d.board && this.boardNews?.boards?.length ? `\n\n${boardBirth(this.boardNews)}` : ""}\n\n${mindText ? `${mindText}\n\n` : ""}${describeBody(body)}\n\n${canvas ? `${canvas}\n\n` : ""}${timeLine(now, endsAt, zone, energy)}${lifeText}\n\nWhen you have chosen a name, keep it with choose_name.${said}${note}`;
     } else {
@@ -477,8 +486,9 @@ export class Life {
       else fs.rmSync(file, { force: true }); // one that says nothing would only hold up its sleep
       const interrupted = last.status === "interrupted" && last.kind === "wake";
       const asleepMs = interrupted && this.outMs !== null ? this.outMs : now - (last.endedAt ?? last.startedAt);
-      unreadIds = brain.unread().map((m) => m.id);
-      prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, zone, restMin: restMinutes(c.schedule, now, c.timeZone), asleepMs, interrupted, notice, mind: mindText, canvas, wakeId: w.id, life: this.lifeFacts(c, ctl, w.id), lifespan: lifeText.trim() || undefined });
+      const rooms = this.rooms !== null && !livesAlone(c.dataDir);
+      unreadIds = [...brain.unread().map((m) => m.id), ...(rooms ? pending(brain.db).map((h) => -h.id) : [])];
+      prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, zone, restMin: restMinutes(c.schedule, now, c.timeZone), asleepMs, interrupted, notice, mind: mindText, canvas, rooms, wakeId: w.id, life: this.lifeFacts(c, ctl, w.id), lifespan: lifeText.trim() || undefined });
       this.outMs = null;
     }
     journal.write("prompt", w.id, { system: SYSTEM, prompt });
@@ -907,7 +917,7 @@ export class Life {
   private happened(r: Running): void {
     const { brain } = this.d;
     brain.setState("born", "1");
-    if (r.given) brain.markRead(r.given);
+    if (r.given) this.read(r.given);
     if (r.notice) {
       const { file, text } = r.notice;
       r.notice = undefined;
@@ -1031,9 +1041,10 @@ export class Life {
     const file = path.join(c.dataDir, WAKE_INBOX_FILE);
     if (fs.existsSync(file) || fs.existsSync(`${file}.given`)) return;
     r.offered ??= new Set();
-    const fresh = this.d.brain.unread().filter((m) => !r.offered!.has(m.id));
+    const heard = this.rooms && !livesAlone(c.dataDir) ? pending(this.d.brain.db).filter((h) => !r.offered!.has(-h.id)).slice(0, MAX_HEARD) : [];
+    const fresh = [...this.d.brain.unread().map((m) => ({ id: m.id, text: m.line })), ...heard.map((h) => ({ id: -h.id, text: h.line, room: true }))].filter((m) => !r.offered!.has(m.id));
     if (fresh.length === 0) return;
-    fs.writeFileSync(`${file}.tmp`, JSON.stringify(fresh.map((m) => ({ id: m.id, text: m.text }))));
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify(fresh));
     fs.renameSync(`${file}.tmp`, file);
     for (const m of fresh) r.offered.add(m.id);
   }
@@ -1046,8 +1057,15 @@ export class Life {
     } catch {
       return;
     }
-    if (ids.length > 0) this.d.brain.markRead(ids);
+    if (ids.length > 0) this.read(ids);
     fs.rmSync(given, { force: true });
+  }
+
+  // messages to it alone by their id, what it heard in rooms by the id below 0
+  private read(ids: number[]): void {
+    const { brain, clock } = this.d;
+    brain.markRead(ids.filter((id) => id > 0));
+    markHeard(brain.db, clock.now(), ids.filter((id) => id < 0).map((id) => -id));
   }
 
   // its own addition: run ~/home/bin/on-wake if it exists (e.g. a short song). Fire and forget.
@@ -1078,11 +1096,11 @@ export class Life {
         this.d.journal.write("inbox-error", null, { file: f, error: e instanceof Error ? e.message : String(e) });
         continue;
       }
-      let text: string | null = null;
+      let msg: Message | null = null;
       try {
-        text = readText(file);
+        msg = readParcel(file);
       } catch {}
-      if (text === null) {
+      if (msg === null) {
         try {
           fs.renameSync(file, `${file}.bad`);
           this.d.journal.write("inbox-bad", null, { file: f });
@@ -1099,12 +1117,12 @@ export class Life {
         this.d.journal.write("inbox-error", null, { file: f, error: e instanceof Error ? e.message : String(e) });
         continue;
       }
-      this.take(taking, text);
+      this.take(taking, msg);
     }
   }
 
-  private take(taking: string, text: string): void {
-    this.d.brain.receive(text);
+  private take(taking: string, { text, ...x }: Message): void {
+    this.d.brain.receive(text, x);
     try {
       fs.rmSync(taking, { force: true });
     } catch (e) {
@@ -1123,17 +1141,17 @@ export class Life {
     }
     for (const f of names) {
       const file = path.join(dir, f);
-      let text: string | null = null;
+      let msg: Message | null = null;
       try {
-        text = readText(file);
+        msg = readParcel(file);
       } catch {}
-      if (text === null || text === this.d.brain.lastReceived()) {
+      if (msg === null || (!msg.n && msg.text === this.d.brain.lastReceived())) { // one with a number is never received twice
         try {
           fs.rmSync(file, { force: true });
         } catch {}
         continue;
       }
-      this.take(file, text);
+      this.take(file, msg);
     }
   }
 

@@ -166,6 +166,30 @@ export const migrations: string[] = [
   `
   ALTER TABLE wakes ADD COLUMN title TEXT;
   `,
+  // the chat: what came with a message (its number there, its files), and all that was said in rooms
+  `
+  ALTER TABLE messages ADD COLUMN chat_n INTEGER;
+  ALTER TABLE messages ADD COLUMN about TEXT;
+  ALTER TABLE messages ADD COLUMN files TEXT;
+  ALTER TABLE messages ADD COLUMN answers INTEGER;
+  CREATE TABLE heard (
+    id INTEGER PRIMARY KEY,
+    n INTEGER NOT NULL UNIQUE,
+    room INTEGER,
+    room_name TEXT,
+    kind TEXT NOT NULL CHECK (kind IN ('person','creature','mine','note')),
+    who TEXT,
+    text TEXT NOT NULL,
+    about TEXT,
+    files TEXT,
+    ask TEXT,
+    at INTEGER NOT NULL,
+    read_at INTEGER,
+    source_wake INTEGER REFERENCES wakes(id)
+  );
+  CREATE INDEX heard_unread ON heard(read_at, kind);
+  CREATE INDEX heard_room ON heard(room, n);
+  `,
 ];
 
 function userVersion(db: DatabaseSync): number {

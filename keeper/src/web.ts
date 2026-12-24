@@ -21,6 +21,9 @@ import { usd } from './money.ts'
 import { KeyRefused, look } from './look.ts'
 import { readPlain } from './creature-fs.ts'
 import { cleanName } from './brain-as.ts'
+import { chatRoutes } from './web-chat.ts'
+import { peopleOf } from './chat-serve.ts'
+import type { BrainWord } from './chat.ts'
 import { openBrain, type BrainDb } from './brain-read.ts'
 import { threadOf, whyEnded } from './thread.ts'
 import { PROVIDERS, type ClaudeStatus } from './claude-auth.ts'
@@ -42,7 +45,7 @@ import { readPasswordHash, readSetup, writePasswordHash, writeSetup, type SetupS
 import { spawn } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { societyRoutes, type CreatureKey } from './web-society.ts'
-import type { Reads } from './reads.ts'
+import { Reads } from './reads.ts'
 import { CANVAS_COPIES, CANVAS_DIR, readCanvas } from './canvas.ts'
 import { canvasPath, LiveCanvases, plainHost } from './canvas-serve.ts'
 import { checkProject, checkRel, contentType, isText, projectOf } from './home-files.ts'
@@ -104,6 +107,8 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
   noteTo?: (id: number, payload: Record<string, unknown>) => void
   /** boards, membership, threads with votes, and the owner's read marks */
   boards?: ReturnType<typeof societyRoutes>
+  /** the one chat of the house */
+  chat?: ReturnType<typeof chatRoutes>
   /** what needs the person, over every creature, and doing something with many of them at once */
   house?: { needs(): Promise<unknown>; many(req: IncomingMessage, res: ServerResponse): Promise<void> }
   /** which creature this site is, when it is one of many */
@@ -355,6 +360,8 @@ export function goalsWithSteps(db: BrainDb, limit: number): GoalView[] {
 
 /** A v2 brain's wakes have no kind: every row is a wake. */
 const hasTitle = (db: BrainDb) => (db.prepare("SELECT count(*) AS n FROM pragma_table_info('wakes') WHERE name = 'title'").get() as { n: number }).n === 1
+/** A brain from before there were rooms has no such table. */
+const hasRooms = (db: BrainDb) => (db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name = 'heard'").get() as { n: number }).n === 1
 const TITLE_CHARS = 60
 const MAX_STEPS = 2000
 const USUAL_DAYS = 14, USUAL_MIN = 3
@@ -1393,7 +1400,8 @@ function makeSite(o: SiteOptions) {
       }
       const to = Math.max(0, ...goals.map((g) => g.createdAt))
       const messages = own.length
-        ? db.prepare("SELECT at, substr(text, 1, ?) AS text FROM messages WHERE direction = 'in' AND at >= ? AND at <= ? ORDER BY at DESC LIMIT ?")
+        // what the owner said in a room can be what it began from too
+        ? db.prepare(`SELECT at, substr(text, 1, ?) AS text FROM (SELECT at, text FROM messages WHERE direction = 'in'${hasRooms(db) ? " UNION ALL SELECT at, text FROM heard WHERE kind = 'person'" : ''}) WHERE at >= ? AND at <= ? ORDER BY at DESC LIMIT ?`)
           .all(TEXT_CAP, from, to, MAX_ORIGIN_MESSAGES + 1) as { at: number; text: string }[]
         : []
       if (messages.length > MAX_ORIGIN_MESSAGES) { messages.length = MAX_ORIGIN_MESSAGES; truncated.messages = true }
@@ -1555,7 +1563,7 @@ function makeSite(o: SiteOptions) {
         try { same = new URL(origin).host === req.headers.host } catch { /* malformed */ }
         if (!same) return json(res, 403, { ok: false, error: 'cross-origin request refused' })
       }
-      if (method !== 'DELETE' && !/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return json(res, 415, { ok: false, error: 'content-type must be application/json' })
+      if (method !== 'DELETE' && !o.chat?.takesFile(req, path) && !/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return json(res, 415, { ok: false, error: 'content-type must be application/json' })
     }
 
     if (method === 'POST' && path === '/login') return login(req, res)
@@ -1563,6 +1571,7 @@ function makeSite(o: SiteOptions) {
     if (method === 'POST' && path === '/api/hosts/accept' && fed) return accept(req, res)
     if (!authed(req)) return json(res, 401, { error: 'login required' })
     if (o.boards && await o.boards.route(req, res, path, url.searchParams)) return
+    if (o.chat && await o.chat.route(req, res, path, url.searchParams)) return
     if (ownModels && await connectionRoute(req, res, path)) return
 
     if (method === 'GET') {
@@ -1999,6 +2008,13 @@ function makeSite(o: SiteOptions) {
     if (last !== null) r.markTalk(talkKey(id), last)
   }
 
+  function talkRows(count: number, before: number): BrainWord[] | null {
+    return brain((db) => {
+      const has = (db.prepare("SELECT name FROM pragma_table_info('messages')").all() as { name: string }[]).some((r) => r.name === 'chat_n')
+      return db.prepare(`SELECT id, direction, text, at, read_at AS readAt${has ? ', chat_n AS n, files, answers' : ''} FROM messages WHERE id < ? ORDER BY id DESC LIMIT ?`).all(before, count).reverse() as BrainWord[]
+    })
+  }
+
   /** Reads the log once, so the first page asked for does not wait for that. */
   const warm = () => { nowView(); readTouches() }
 
@@ -2010,7 +2026,7 @@ function makeSite(o: SiteOptions) {
     if (!o.backupDir || !life) return null
     return (whole ? bodyHistory : bodyView)(o.backupDir, now(), life.bornAt)
   }
-  return { route, warm, note, needs, doer, listing, short, wildness, body, streams, authed, talkUnread, markTalk, canvasFile }
+  return { route, warm, note, needs, doer, listing, short, wildness, body, streams, authed, talkUnread, markTalk, talkRows, send: o.send, canvasFile }
 }
 type Site = ReturnType<typeof makeSite>
 
@@ -2122,6 +2138,30 @@ export function startWeb(o: WebOptions): Promise<Web> {
     try { return [{ creatureId: c.id, evolution: s.body() }] } catch { return [{ creatureId: c.id, evolution: null, broken: true }] } // evolution.ts said why
   })
   const { mtls, ...rest } = o
+  const say = (res: ServerResponse, status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
+  const withReads = <T>(fn: (r: Reads) => T): T => { const r = new Reads(join(o.keeperData!, 'reads.db'), o.clock ?? systemNow); try { return fn(r) } finally { r.close() } }
+  const places = new Map<number, { keeperData?: string; brainPath: string }>()
+  const chat = o.boardDb && o.keeperData && !o.mtls ? chatRoutes({
+    chatDb: join(dirname(o.boardDb), 'chat.db'), boardDb: o.boardDb, now: o.clock ?? systemNow, json: say, readBody,
+    people: peopleOf({ ids: () => list().map((c) => c.id), clock: o.clock ?? systemNow, place: (id) => {
+      // kept: to ask for the options opens its log
+      const p = places.get(id) ?? (id === 1 ? o : o.creatures?.options(id))
+      if (!p?.keeperData) return null
+      places.set(id, p)
+      return { keeper: p.keeperData, brain: p.brainPath }
+    } }),
+    talk: (id, count, before) => siteOf(id)?.talkRows(count, before) ?? null,
+    talkUnread: (id) => withReads((r) => siteOf(id)?.talkUnread(r, id) ?? 0),
+    markTalk: (id) => withReads((r) => siteOf(id)?.markTalk(r, id)),
+    tell: async (id, c, about) => {
+      const s = siteOf(id)
+      if (!s) return { ok: false, error: 'no such creature' }
+      let r: Result
+      try { r = await s.send(c) } catch (err) { r = { ok: false, error: (err as Error).message } }
+      try { s.note({ do: c.do, ok: r.ok, ...about, ...(r.error ? { error: r.error } : {}) }) } catch { /* it ran */ }
+      return r
+    },
+  }) : undefined
   const boards = o.boardDb && o.keeperData ? societyRoutes({
     boardDb: o.boardDb, readsDb: join(o.keeperData, 'reads.db'), now: o.clock ?? systemNow,
     known: () => [
@@ -2137,11 +2177,11 @@ export function startWeb(o: WebOptions): Promise<Web> {
       s.markTalk(r, n)
       return true
     },
-    json: (res, status, body) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) },
+    json: say,
     readBody,
   }) : undefined
   const nameOf = (id: number) => { try { return siteOf(id)?.short().name ?? null } catch { return null } }
-  const root = makeSite({ ...rest, nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, bodyAll, boards, house: { needs: needsNow, many } })
+  const root = makeSite({ ...rest, nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, bodyAll, boards, house: { needs: needsNow, many }, chat })
 
   /** A creature of another host: the request goes on to that host as the observatory's own, with no cookie or address. */
   async function proxy(req: IncomingMessage, res: ServerResponse, r: RegExpExecArray) {
@@ -2250,6 +2290,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
         },
         close: () => new Promise<void>((done) => {
           for (const s of [root, ...sites.values()]) for (const r of s.streams) r.end()
+          chat?.close()
           server.close(() => done())
           server.closeAllConnections()
         }),
