@@ -32,8 +32,25 @@ test('what to practise: how good it is today is only said where it was tried', a
   await page.getByRole('button', { name: 'Start practising' }).click()
   await expect(page).toHaveURL(/#\/train\/000000000005$/)
   expect(l.sent.at(-1)!.body).toEqual({ kind: 'train', model: 'm1', who: { creature: 3 }, test: 'source-1', goal: 8, rounds: 5, start: true })
-  await expect(page.getByText('It tries the ten tasks as it is today.').first()).toBeVisible()
+  await expect(page.getByText('It tries the tasks as it is today.').first()).toBeVisible()
   await expect(page.getByRole('group', { name: '2 of 10 tasks are right' })).toBeVisible()
+})
+
+test('real work is practised with as many tasks as it has, and what was asked for in jobs is said', async ({ page }) => {
+  const l = await lab(page, { progress: [{ creature: 1, tests: [], jobs: { good: 2, once: 1, changed: ['Shorter, and in a table.'], cannot: [] } }], own: [{ id: 'own-2', name: 'Too few', about: 'Jobs.', own: true, tasks: 3, more: 0, work: true, jobs: true }] })
+  const wrong = await enter(page, house, '#/train/new/1/files-1')
+  await expect(page.getByRole('button', { name: /^Works with files/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('heading', { name: 'Stop when 5 of 5 are right' })).toBeVisible()
+  await expect(page.getByText('In its jobs you asked for: “Shorter, and in a table.”')).toBeVisible()
+  await expect(page.getByText('five tasks with files and tools')).toBeVisible()
+  // nobody can practise with a test that has no tasks for it
+  await expect(page.getByRole('button', { name: /^Too few/ })).toHaveCount(0)
+  expect(wrong).toEqual([])
+  await looksRight(page, 'train-work')
+  await page.getByRole('button', { name: '4 of 5' }).click()
+  await expect(page.getByRole('heading', { name: 'Stop when 4 of 5 are right' })).toBeVisible()
+  await page.getByRole('button', { name: 'Start practising' }).click()
+  await expect.poll(() => l.sent.at(-1)?.body).toMatchObject({ kind: 'train', test: 'files-1', goal: 4, start: true })
 })
 
 test('own words: first ten tasks are written and shown, then it may start', async ({ page }) => {
@@ -44,7 +61,7 @@ test('own words: first ten tasks are written and shown, then it may start', asyn
   await expect(page.getByText('First ten small tasks are written for “write shorter mails”')).toBeVisible()
   await page.getByRole('button', { name: 'Write the ten tasks' }).click()
   await expect(page.getByRole('button', { name: 'Writing ten tasks' })).toBeDisabled()
-  l.own = [{ id: 'own-1', name: 'Shorter mails', about: 'Whether a mail is short.', own: true, tasks: 10 }]
+  l.own = [{ id: 'own-1', name: 'Shorter mails', about: 'Whether a mail is short.', own: true, tasks: 10, more: 10 }]
   l.runs = [{ ...base(7), kind: 'write', wish: 'write shorter mails', test: 'own-1' } as Any]
   await expect(page.getByRole('heading', { name: 'The ten tasks' })).toBeVisible()
   await expect(page.locator('.tr-all li')).toHaveCount(10)
