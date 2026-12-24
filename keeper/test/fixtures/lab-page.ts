@@ -54,7 +54,7 @@ export async function enter(page: Page, house: Demo, hash: string, o: { theme?: 
   const wrong: string[] = []
   await page.setViewportSize({ width: o.width ?? 1440, height: o.height ?? 900 })
   await page.addInitScript((theme) => { localStorage.setItem('size', 'lab'); if (theme) localStorage.setItem('theme', theme) }, o.theme)
-  await page.goto(`${house.base}/new/${hash}`)
+  await page.goto(`${house.base}/${hash}`)
   await page.getByLabel('Password').waitFor()
   page.on('pageerror', (e) => wrong.push(String(e)))
   page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) wrong.push(m.text()) })

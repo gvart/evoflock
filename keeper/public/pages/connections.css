@@ -39,6 +39,10 @@
 .m .cnp { padding-top: 14px } .m .cnh h1 { font-size: 26px } .m .cnh > .fd { width: 100% } .m .cnc, .m .cnc.two { grid-template-columns: minmax(0, 1fr) } .m .cnd { margin: 40px auto }
 .m .cnr { grid-template-columns: minmax(0, 1fr) 44px } .m .cnr > .fd:first-child { grid-column: 1 } .m .cnr > .cs { grid-column: 1; grid-row: 2 } .m .cnr > .cny { grid-column: 1; grid-row: 3 } .m .cnr > .cnb { grid-column: 2; grid-row: 1 } .m .cnr > .cnq, .m .cnr > .aiw { grid-column: 1 / -1 }
 .m .cnw { max-height: none }
+/* logins with a password, under the connections */
+.lg { display: flex; flex-direction: column; gap: 14px; margin-top: 40px } .lgt { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 20px } .lgt > div { flex: 1; min-width: min(280px, 100%) }
+.lga { padding: 14px 18px } .lgn { display: flex; align-items: center; gap: 12px; min-width: 0 } .lgn > span { flex: 1; min-width: 0 } .lgn b, .lgn .sm { display: block } .lgn .tx { min-height: 44px } .lga > .cnw { margin-top: 8px }
+.lgo p { overflow-wrap: anywhere; margin-top: 6px } .lgo .sm { display: block } .lgf { display: flex; flex-direction: column; gap: 14px; margin-top: 16px } .lgf .fd { width: 100% }
 .cnmo { display: flex; justify-content: space-between; align-items: baseline; margin: 6px 0; font-size: 15px; color: var(--t2) } .cnmo b { font-size: 19px; color: var(--t1) } .cnex p.sm { margin-top: 6px } .cnex > section { min-width: 0 }
 .cnms > li { display: flex; flex-direction: column; min-width: 0; padding: 10px 0; border-top: 1px solid var(--line) } .cnms > li > * { min-width: 0; overflow-wrap: anywhere } .cnms b { font-weight: 600 } .cnms > li > .tx { justify-content: flex-start }
 .cni .cnpi { box-shadow: none } .cni .cnpi:focus-within { outline: 2px solid var(--acc); outline-offset: 2px }

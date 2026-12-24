@@ -10,7 +10,7 @@ async function enter(page: Page, hash = '#/', o: { size?: string; theme?: string
   const wrong: string[] = []
   await page.setViewportSize({ width: o.width ?? 1440, height: o.height ?? 900 })
   await page.addInitScript(([size, theme]) => { if (size) localStorage.setItem('size', size); if (theme) localStorage.setItem('theme', theme) }, [o.size, o.theme])
-  await page.goto(`${house.base}/new/${hash}`)
+  await page.goto(`${house.base}/${hash}`)
   await page.getByLabel('Password').waitFor()
   page.on('pageerror', (e) => wrong.push(String(e)))
   page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) wrong.push(m.text()) })
@@ -39,7 +39,7 @@ test('the menu has what each size needs, and no more', async ({ page }) => {
   await enter(page, '#/c/1', { size: 'one' })
   expect(await entries(page)).toEqual(['Alba', 'Story', 'Mind', 'Jobs', 'Settings'])
   for (const [size, want] of [['team', ['Alba', 'Story', 'Mind', 'Versions', 'Jobs', 'Team', 'Train', 'Talk', 'Settings']], ['lab', ['Everyone', 'Alba', 'Story', 'Mind', 'Versions', 'Jobs', 'Lab', 'Talk', 'Settings']]] as const) {
-    await page.evaluate((s) => import('/new/lib/look.js' as string).then((m) => m.setSize(s)), size)
+    await page.evaluate((s) => import('/lib/look.js' as string).then((m) => m.setSize(s)), size)
     await expect.poll(() => entries(page)).toEqual([...want])
   }
   // with many, one creature's pages are there only while you look at it
@@ -58,7 +58,7 @@ test('where nobody lived yet the welcome opens, and after it the birth', async (
   await expect(page).toHaveURL(/#\/start$/)
   await expect(page.locator('.ldg')).toBeHidden()
   done = true
-  await page.goto(`${house.base}/new/?again#/`)
+  await page.goto(`${house.base}/?again#/`)
   await expect(page).toHaveURL(/#\/birth$/)
 })
 
@@ -79,6 +79,17 @@ test('a page opens under its address, back goes back, and an address of nothing 
   await page.evaluate(() => { location.hash = '#/c/77' })
   await expect(page.getByRole('heading', { name: 'Nobody lives here' })).toBeVisible()
   expect(wrong).toEqual([])
+})
+
+test('addresses of before lead to the page that took their place', async ({ page }) => {
+  await enter(page, '#/c/2/talk')
+  await expect(page).toHaveURL(/#\/talk\/\d+$/)
+  await expect(page.getByRole('heading', { name: 'Moss' }).first()).toBeVisible()
+  for (const [was, now] of [['#/all', '#/everyone'], ['#/c/2/now', '#/c/2'], ['#/story/3', '#/c/2/story'], ['#/c/1/settings', '#/c/1/limits'], ['#/settings', '#/app'], ['#/society/boards', '#/everyone'], ['#/nursery', '#/birth']] as const) {
+    await page.evaluate((h) => { location.hash = h }, was)
+    await expect.poll(() => new URL(page.url()).hash, was).toBe(now)
+    await settled(page)
+  }
 })
 
 test('the heads open the one chat, and what is written there is sent once', async ({ page }) => {
@@ -157,7 +168,7 @@ for (const theme of ['dark', 'light']) {
 test('when the server is gone the page stays, and says that it is old', async ({ page }) => {
   await enter(page)
   await page.route('**/api/**', (r) => r.abort())
-  await page.evaluate(() => import('/new/lib/house.js' as string).then((m) => m.refresh()))
+  await page.evaluate(() => import('/lib/house.js' as string).then((m) => m.refresh()))
   await expect(page.getByText('The observatory doesn’t answer')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Alba is awake' })).toBeVisible()
 })

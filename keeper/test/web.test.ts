@@ -1208,7 +1208,7 @@ test('a pause ends with what the creature does next, also when its program was s
 test('the page\'s files are sent packed, and not again while they are the same', async () => {
   const w = await makeWorld({ seed: false })
   try {
-    const ask = (h: Record<string, string>) => fetch(w.base + '/app.css', { headers: h })
+    const ask = (h: Record<string, string>) => fetch(w.base + '/base.css', { headers: h })
     const plain = await ask({ 'accept-encoding': 'identity' })
     const packed = await ask({ 'accept-encoding': 'gzip' })
     assert.deepEqual([plain.headers.get('content-encoding'), packed.headers.get('content-encoding')], [null, 'gzip'])
@@ -1250,7 +1250,7 @@ test('week lists the last seven days of wakes and sleeps, oldest first, and need
 test('every observatory file is served without a session, under the strict CSP', async () => {
   const w = await makeWorld()
   try {
-    for (const f of ['/', '/tokens.css', '/app.css', '/app.js', '/util.js', '/dial.js', '/story.js', '/mind.js', '/talk.js', '/saiddid.js', '/settings.js', '/graph.js', '/life.js', '/claude.js', '/thread.js', '/timeline.js', '/society.js', '/board.js', '/hosts.js']) {
+    for (const f of ['/', '/tokens.css', '/shell.css', '/app.js', '/routes.js', '/lib/view.js', '/pages/home.js', '/pages/home.css']) {
       const r = await fetch(w.base + f)
       assert.equal(r.status, 200, f)
       assert.match(r.headers.get('content-security-policy')!, /default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'/)

@@ -14,6 +14,7 @@ import { sign } from './connections-brands.js'
 import { back, chooseKind, forget, newForm } from './connections-new.js'
 import { madePart, moneyPart, usesOf } from './connections-uses.js'
 import { forgetKind, kindForm } from './connections-kind.js'
+import { logins } from './connections-logins.js'
 import { LOCKED, NOT_YET, guideText, mayForm, nameHere, names, valueField, whoForm, wrongOf } from './connections-parts.js'
 
 const WIDE = 4 // so many have a column each; with more, or on a phone, one is chosen
@@ -42,11 +43,11 @@ function list(cx) {
   const chips = [{ id: null, name: 'All', n: connections.length }, ...groups]
   const choose = one && creatures.length > 1 ? html`<div class="tg cnwho" key="who"><span class="asn">Who may use it</span>${creatures.length <= WIDE ? html`<div role="group" aria-label="Creature" class="tg">${creatures.map((c) => html`<button type="button" class="ch" aria-pressed=${String(c === me)} onclick=${() => cx.set({ who: c.id })}>${byId(c.id) ? creature(byId(c.id), 22, { awake: true }) : ''}${nameHere(c)}</button>`)}</div>` : pick({ label: 'Creature', value: me?.id, options: creatures.map((c) => ({ value: c.id, label: nameHere(c) })), onchange: (v) => cx.set({ who: v }) })}</div>` : ''
   return frame(cx, { title: 'What they can reach', line: 'Accounts, services and keys. Set one up once, then tick who gets it.', right: connections.length ? html`<a class="btn pri" href=${cx.href('connections', { sub: 'new' })}>Add a connection</a>` : '', body: !connections.length
-    ? empty('Nothing is connected yet', 'A creature thinks, writes and makes files by itself. To post, build or play somewhere else it needs a connection.', html`<a class="btn pri" href=${cx.href('connections', { sub: 'new' })}>Add a connection</a>`)
+    ? html`${empty('Nothing is connected yet', 'A creature thinks, writes and makes files by itself. To post, build or play somewhere else it needs a connection.', html`<a class="btn pri" href=${cx.href('connections', { sub: 'new' })}>Add a connection</a>`)}${logins(cx)}`
     : html`<div class="tg cns" key="show">${groups.length > 1 ? html`<div role="group" aria-label="Show" class="cnch">${chips.map((g) => html`<button type="button" class="ch" aria-pressed=${String((s.group ?? null) === g.id)} onclick=${() => cx.set({ group: g.id })}>${g.name} <span>${g.n}</span></button>`)}</div>` : ''}<label class="vh" for="cq">Search connections</label><input id="cq" class="fd" type="search" placeholder="Search connections" value=${s.q ?? ''} oninput=${(e, el) => cx.set({ q: el.value })}></div>${choose}
 <section key="rows" class="cnls" style=${`--n:${cols.length || 1}`}>${one ? '' : html`<div class="cnrow cnhd" key="head"><span class="lab">Connection</span><span class="lab">What it gives</span>${cols.map((c) => html`<span class="cnn2">${byId(c.id) ? creature(byId(c.id), 26, { awake: true }) : ''}<span class="el">${nameHere(c)}</span></span>`)}<span></span></div>`}
 ${rows.map((x) => html`<div class="cnrow" key=${x.id} data-cx="connection" data-id=${x.id}><a class="cnname" href=${cx.href('connections', { sub: x.id })}>${sign(x.icon, 42)}<span><b class="el">${x.name}</b>${x.name === x.kindName ? html`<span class="sm el mo">${about(x)?.about ?? ''}</span>` : html`<span class="sm el">${x.kindName}</span>`}${x.test && !x.test.ok ? html`<span class="sm cnbad">Didn’t work when it was tried</span>` : ''}</span></a><span class="el dk cnab">${about(x)?.about ?? ''}</span>${x.usable ? cols.map((c) => cell(x, c)) : html`<span class="sm cnall">Only kept here, not used yet</span>`}<a class="dk cngo" href=${cx.href('connections', { sub: x.id })} aria-label=${`Open ${x.name}`}>${icon('next', 20)}</a></div>`)}
-${rows.length ? '' : html`<p class="asn" role="status">No connection like that yet.</p>`}</section>` })
+${rows.length ? '' : html`<p class="asn" role="status">No connection like that yet.</p>`}</section>${logins(cx)}` })
 }
 
 // ---- one of them
@@ -109,8 +110,8 @@ export default {
   async load(cx) {
     menuFor('connection', (el) => { const x = cx.data?.connections?.find((y) => y.id === el.dataset.id); return x ? { title: x.name, items: items(cx, x) } : null })
     const one = cx.sub[0] && !isNew(cx) ? cx.sub[0] : null
-    const [l, k, uses] = await Promise.all([get('/connections', cx.signal), get('/connection-kinds', cx.signal), one ? usesOf(one, cx.signal) : undefined])
-    return { ...l, kinds: k.kinds, uses }
+    const [l, k, uses, logins] = await Promise.all([get('/connections', cx.signal), get('/connection-kinds', cx.signal), one ? usesOf(one, cx.signal) : undefined, get('/shared-accounts', cx.signal).catch((err) => { if (err.status === 401) throw err; return null })])
+    return { ...l, kinds: k.kinds, uses, logins }
   },
   view(cx) {
     if (cx.sub[0] === 'new') return cx.sub[1] ? newForm(cx) : chooseKind(cx)

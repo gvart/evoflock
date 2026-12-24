@@ -91,7 +91,7 @@ test('the genes of a child say from which parent each thing came', async () => {
 })
 
 test('the colours are those of the pages', () => {
-  const page = readFileSync(join(import.meta.dirname, '..', 'public', 'new', 'lib', 'creature.js'), 'utf8')
+  const page = readFileSync(join(import.meta.dirname, '..', 'public', 'lib', 'creature.js'), 'utf8')
   assert.deepEqual(/const COLOURS = \[(.+)\]/.exec(page)![1]!.match(/#[0-9A-F]{6}/g), COLOURS)
 })
 

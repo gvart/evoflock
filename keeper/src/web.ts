@@ -210,22 +210,12 @@ function checkPassword(pw: string, stored: string): boolean {
   return got.length === want.length && timingSafeEqual(got, want)
 }
 
-const FILES: Record<string, [string, string]> = {
-  '/': ['index.html', 'text/html; charset=utf-8'],
-  '/index.html': ['index.html', 'text/html; charset=utf-8'],
-  '/tokens.css': ['tokens.css', 'text/css; charset=utf-8'],
-  '/app.css': ['app.css', 'text/css; charset=utf-8'],
-  ...Object.fromEntries(['app', 'util', 'dial', 'story', 'mind', 'talk', 'saiddid', 'settings', 'graph', 'life', 'claude', 'thread', 'timeline', 'society', 'board', 'hosts', 'unread', 'projects', 'models', 'money', 'canvas', 'accounts']
-    .map((m): [string, [string, string]] => [`/${m}.js`, [`${m}.js`, 'text/javascript; charset=utf-8']])),
-}
-
-/** The new look (public/new, its README.md): any file of it, by a name that can't lead out of its folder. */
-const NEW = /^\/new\/((?:[a-z][a-z0-9-]*\/)?[a-z][a-z0-9-]*\.(js|css|html|svg))$/
+/** The page of the observatory (public/, its README.md): any file of it, by a name that can't lead out of its folder. */
+const PAGE = /^\/((?:[a-z][a-z0-9-]*\/)?[a-z][a-z0-9-]*\.(js|css|html|svg))$/
 const TYPES: Record<string, string> = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', html: 'text/html; charset=utf-8', svg: 'image/svg+xml' }
 const fileOf = (path: string): [string, string] | undefined => {
-  if (path === '/new/') return ['new/index.html', TYPES.html!]
-  const m = NEW.exec(path)
-  return m ? [`new/${m[1]}`, TYPES[m[2]!]!] : FILES[path]
+  const m = PAGE.exec(path === '/' ? '/index.html' : path)
+  return m ? [m[1]!, TYPES[m[2]!]!] : undefined
 }
 
 const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : {})
@@ -1731,7 +1721,8 @@ function makeSite(o: SiteOptions) {
     const host = plainHost(req.headers.host)
     res.setHeader('content-security-policy', "default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; frame-src " + (host ? `${host}/canvas/` : "'none'"))
 
-    if (method === 'GET' && path === '/new') { res.writeHead(308, { location: '/new/' }); return res.end() }
+    // where it was while it was built
+    if (method === 'GET' && (path === '/new' || path === '/new/')) { res.writeHead(308, { location: '/' }); return res.end() }
     const page = method === 'GET' ? fileOf(path) : undefined
     if (page) {
       const [file, type] = page
