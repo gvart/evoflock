@@ -126,7 +126,7 @@ for (const [width, height, theme] of [[1440, 900, 'light'], [1000, 760, 'dark'],
       await page.evaluate((h) => { location.hash = h }, `#/birth/${n}`)
       await expect(page.getByText(`Step ${n} of 5`)).toBeVisible()
       expect(await sideways(page), String(n)).toBe(false)
-      if (width < 960) expect(await small(page), String(n)).toEqual([])
+      if (width < 960) await expect.poll(() => small(page), String(n)).toEqual([]) // the page may still be sliding in
       expect(await weak(page), String(n)).toEqual([])
       if (width === 1440) await expect.poll(() => page.locator('#page > .body').evaluate((e) => e.scrollHeight - e.clientHeight), String(n)).toBeLessThanOrEqual(0)
     }

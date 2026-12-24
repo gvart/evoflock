@@ -6,7 +6,7 @@ import { byId, choose, house, nameOf, refresh, stateOf } from '../lib/house.js'
 import { sky } from '../lib/parts.js'
 import { icon, isPhone, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { answers, firstWords, tape } from './birth-parts.js'
+import { answers, box, firstWords, hours, tape } from './birth-parts.js'
 
 const JOBS = [
   { id: 'mail', name: 'Answer my mail', line: 'It writes answers. You say yes before one is sent.', task: 'Answer my mail: write the answers, and ask me before one is sent' },
@@ -15,7 +15,6 @@ const JOBS = [
   { id: 'none', name: 'Nothing special', line: 'It finds out by itself what it likes.', task: '' },
 ]
 const Q = [['What should it do?', 'This is its first job. It is still someone with a will of its own.'], ['How long will it live?', 'It will be told, and this can’t be changed later.'], ['What will it think with?', 'You can change this later. It keeps its memories.'], ['Where does it live, and with whom?', 'Each one has a place of its own that no other can open.'], ['Anything to tell it first?', 'It reads this when it opens its eyes.']]
-const HOURS = [[60, '1 hour'], [120, '2 hours'], [240, '4 hours'], [480, '8 hours'], [720, '12 hours'], [1440, 'All day']]
 const blank = () => ({ at: 1, job: 'none', own: '', days: 30, model: null, minutes: 240, share: false, day: '', place: null, mode: 'with', board: 'commons', asks: true, give: [], first: '', name: '', note: false, busy: false, wrong: '', born: null, unset: [] })
 // kept while the app is open, so that connecting another model on the way loses nothing
 let s = blank(), fresh = false
@@ -61,14 +60,13 @@ async function wake(cx) {
   cx.draw()
 }
 
-const box = (on, name, line, onchange) => html`<label class="bck"><input type="checkbox" ?checked=${on} onchange=${(_e, el) => onchange(el.checked)}><span>${name}${line ? html`<small>${line}</small>` : ''}</span></label>`
 function question(cx, d, set) {
   if (s.at === 1) return html`${answers({ name: 'job', label: Q[0][0], value: s.own.trim() ? null : s.job, list: JOBS, onpick: (job) => set({ job, own: '' }) })}<div class="bfd"><label for="own">Or in your words</label><input id="own" class="fd" maxlength="2000" value=${s.own} placeholder="Remind me of birthdays, and find a present" oninput=${(_e, el) => set({ own: el.value })}></div>`
   if (s.at === 2) return tape({ days: s.days, set: (days) => set({ days }) })
   if (s.at === 3) {
     const m = model(d)
     return html`${d.models.length ? answers({ name: 'mind', label: Q[2][0], value: m?.id, list: d.models.map((x) => ({ id: x.id, name: x.name, line: about(x), off: !!cannot(x) })), onpick: (id) => set({ model: id }) }) : ''}<a class="tx" href=${cx.href('models', { sub: 'new' })}>${icon('plus', 18)}&nbsp;Connect another one</a>
-      ${m?.money ? html`<fieldset class="bfs"><legend>How much of it may it use?</legend>${answers({ name: 'share', label: 'How much of it may it use?', value: s.share ? 'own' : 'all', list: [{ id: 'all', name: 'All of it', line: `${amounts(m)}, shared with everyone who has it.` }, { id: 'own', name: 'At most a part of it' }], onpick: (v) => set({ share: v === 'own' }) })}${s.share ? html`<div class="bfd"><label for="shr">Dollars a day</label><input id="shr" class="fd" inputmode="decimal" value=${s.day} oninput=${(_e, el) => set({ day: el.value })}></div>` : ''}</fieldset>` : m && m.id !== 'claude' ? html`<div class="brw"><span id="hrs">How long may it be awake each day?</span>${pick({ value: s.minutes, options: HOURS.map(([value, label]) => ({ value, label })), label: 'How long it may be awake each day', onchange: (v) => set({ minutes: Number(v) }) })}</div>` : ''}`
+      ${m?.money ? html`<fieldset class="bfs"><legend>How much of it may it use?</legend>${answers({ name: 'share', label: 'How much of it may it use?', value: s.share ? 'own' : 'all', list: [{ id: 'all', name: 'All of it', line: `${amounts(m)}, shared with everyone who has it.` }, { id: 'own', name: 'At most a part of it' }], onpick: (v) => set({ share: v === 'own' }) })}${s.share ? html`<div class="bfd"><label for="shr">Dollars a day</label><input id="shr" class="fd" inputmode="decimal" value=${s.day} oninput=${(_e, el) => set({ day: el.value })}></div>` : ''}</fieldset>` : m && m.id !== 'claude' ? hours({ minutes: s.minutes, set: (minutes) => set({ minutes }) }) : ''}`
   }
   if (s.at === 4) {
     const l = places(), boards = d.boards
