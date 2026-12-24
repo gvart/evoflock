@@ -586,11 +586,11 @@ test('what work on a project cost is asked of the relay, and only counted for a 
   try {
     w.s.openDesk()
     const of = [{ id: 7, creature: 1, from: 1000, to: 2000 }, { id: 8, creature: 1, from: 3000, to: null }]
-    assert.deepEqual(await w.s.handle({ do: 'project-spent', of }), { ok: true, costs: of.map(({ id }) => ({ id, usd: 0, counted: false })) })
+    assert.deepEqual(await w.s.handle({ do: 'project-spent', of }), { ok: true, workCosts: of.map(({ id }) => ({ id, usd: 0, counted: false })) })
     assert.equal(f.asked.length, 0, 'without such a model nobody is asked')
     const { model: m } = await w.addPaid()
     await w.s.handle({ do: 'creature-model', model: m!.id, limit: { kind: 'money', day: 1, week: 5 } })
-    assert.deepEqual((await w.s.handle({ do: 'project-spent', of })).costs, of.map(({ id }) => ({ id, usd: 0.25, counted: true })))
+    assert.deepEqual((await w.s.handle({ do: 'project-spent', of })).workCosts, of.map(({ id }) => ({ id, usd: 0.25, counted: true })))
     assert.deepEqual(f.asked.map((x) => x.url).sort(), ['/spend/of?creature=1&from=1000&to=2000', '/spend/of?creature=1&from=3000'])
     for (const bad of [undefined, [{ id: 1 }], [{ id: 1, creature: 1, from: '1&creature=2', to: null }]]) assert.equal((await w.s.handle({ do: 'project-spent', of: bad } as any)).status, 400)
   } finally { await f.close() }

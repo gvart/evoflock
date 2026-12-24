@@ -5,11 +5,12 @@ import { usd } from './money.ts'
  *  cost takes that place. In doubt it counts more, and what cannot be counted is an error, never an ok. */
 export type Limits = { day: number; week: number } // nano-dollars
 export type Share = { day: number | null; week: number | null } // nano-dollars
-export type Ask = { model: string; creature: number; need: number; total: Limits; share: Share | null; held: Limits }
+/** lab: what everything the lab does may cost in a day, whatever the model; null for a call that is not the lab's */
+export type Ask = { model: string; creature: number; need: number; total: Limits; share: Share | null; held: Limits; lab?: number | null }
 export type Room = { day: number; week: number; open: number } // left after everything set aside, not under 0; open: set aside for this model now, by anyone
 /** busy: it would fit if the open calls cost nothing. more: the first midnight after which it fits, as things stand;
  *  if none brings enough, the one that ends what counts now */
-export type Answer = { ok: true; id: number } | { ok: false; why: 'busy' | 'day' | 'week'; whose: 'model' | 'share'; more: number }
+export type Answer = { ok: true; id: number } | { ok: false; why: 'busy' | 'day' | 'week'; whose: 'model' | 'share' | 'lab'; more: number }
 export interface Spend {
   reserve(a: Ask): Answer
   /** null: the reserve is the cost, until a higher one is known. Otherwise only the first end of a call counts; a call it
@@ -22,6 +23,9 @@ export interface Spend {
   when(a: Ask): number | null
   /** broken: today's reserves kept without a known cost */
   totals(model: string, creature?: number): { day: number; week: number; broken: number }
+  /** what the lab's calls cost today, with every model; `ends`: when that begins anew; `all`: what every call cost, also of a
+   *  model that was removed since */
+  lab(): { day: number; open: number; broken: number; ends: number; all: number }
   /** everyone with a call for this model that counts today or this week: their totals add up to the model's */
   creatures(model: string): number[]
   /** every model with a call, among those still kept, that cost more than was set aside for it */
@@ -107,6 +111,9 @@ export function openSpend(file: string, o: { zone(): string; now?(): number }): 
       CREATE INDEX IF NOT EXISTS calls_creature_at ON calls (creature, at);
       CREATE TABLE IF NOT EXISTS zone (id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS old_zones (kind TEXT NOT NULL, name TEXT NOT NULL, until INTEGER NOT NULL);`)
+    // a file from before the lab had a limit of its own
+    if (!db.prepare('PRAGMA table_info(calls)').all().some((c) => c.name === 'lab')) db.exec('ALTER TABLE calls ADD COLUMN lab INTEGER NOT NULL DEFAULT 0')
+    db.exec('CREATE INDEX IF NOT EXISTS calls_lab_at ON calls (at) WHERE lab = 1')
     // whoever made these calls is gone: nobody knows what they cost
     db.exec('UPDATE calls SET cost = reserved, broken = 1 WHERE cost IS NULL')
     // the newest ones stay, however old they look: to a clock that runs far ahead, today's calls are old
@@ -125,9 +132,13 @@ export function openSpend(file: string, o: { zone(): string; now?(): number }): 
       coalesce(sum(reserved) FILTER (WHERE cost IS NULL AND at >= $week), 0) AS openWeek,
       coalesce(sum(cost) FILTER (WHERE broken = 1 AND at >= $day), 0) AS broken
     FROM calls WHERE model = $model AND at >= min($day, $week) AND ($creature IS NULL OR creature = $creature)`)
+  const labSums = db.prepare(`
+    SELECT coalesce(sum(coalesce(cost, reserved)), 0) AS day, coalesce(sum(reserved) FILTER (WHERE cost IS NULL), 0) AS open, coalesce(sum(cost) FILTER (WHERE broken = 1), 0) AS broken
+    FROM calls WHERE lab = 1 AND at >= ?`)
+  const allSum = db.prepare('SELECT coalesce(sum(coalesce(cost, reserved)), 0) AS n FROM calls WHERE at >= ?')
   const who = db.prepare('SELECT DISTINCT creature FROM calls WHERE model = ? AND at >= ? ORDER BY creature')
   const openNow = db.prepare('SELECT coalesce(sum(reserved), 0) AS n FROM calls WHERE model = ? AND cost IS NULL')
-  const insert = db.prepare('INSERT INTO calls (at, model, creature, reserved) VALUES (?, ?, ?, ?)')
+  const insert = db.prepare('INSERT INTO calls (at, model, creature, reserved, lab) VALUES (?, ?, ?, ?, ?)')
   const one = db.prepare('SELECT model, reserved, cost, broken FROM calls WHERE id = ?')
   const end = db.prepare('UPDATE calls SET cost = ?, broken = ? WHERE id = ?')
   const remove = db.prepare('DELETE FROM calls WHERE id = ? AND cost IS NULL')
@@ -170,6 +181,8 @@ export function openSpend(file: string, o: { zone(): string; now?(): number }): 
   }
   const counting = () => { const { t, zone } = present(); return spans(t, zone) }
 
+  const labSum = (from: number) => labSums.get(from) as { day: number; open: number; broken: number }
+
   type Sums = { day: number; week: number; openDay: number; openWeek: number; broken: number }
   // no upper end: what was written while the clock ran ahead still counts when it is put right
   const sum = (s: { day: Span; week: Span }, model: string, creature: number | null) =>
@@ -180,13 +193,14 @@ export function openSpend(file: string, o: { zone(): string; now?(): number }): 
     const held = { day: whole(a.held.day, 'held'), week: whole(a.held.week, 'held') }
     const all = sum(s, a.model, null)
     const own = sum(s, a.model, whole(a.creature, 'the creature'))
-    return (['week', 'day'] as const).flatMap((why) => {
+    const lab = a.lab == null ? [] : (() => { const by = labSum(s.day.start); return [{ why: 'day' as const, whose: 'lab' as const, left: whole(a.lab, 'a limit') - by.day, open: by.open, more: s.day.end }] })()
+    return [...(['week', 'day'] as const).flatMap((why) => {
       const line = (whose: 'model' | 'share', limit: number, by: Sums) =>
         ({ why, whose, left: whole(limit, 'a limit') - by[why], open: why === 'day' ? by.openDay : by.openWeek, more: s[why].end })
       const share = a.share ? a.share[why] : null
       const total = line('model', a.total[why], all)
       return [{ ...total, left: total.left - held[why] }, ...(share === null ? [] : [line('share', share, own)])]
-    })
+    }), ...lab]
   }
 
   /** Why a call does not fit now, and when it will; null when it does. */
@@ -213,7 +227,7 @@ export function openSpend(file: string, o: { zone(): string; now?(): number }): 
   return {
     reserve: (a) => alone(() => {
       const { t, zone } = present()
-      return refusal(a, t, zone) ?? { ok: true, id: Number(insert.run(t, a.model, a.creature, a.need).lastInsertRowid) }
+      return refusal(a, t, zone) ?? { ok: true, id: Number(insert.run(t, a.model, a.creature, a.need, a.lab == null ? 0 : 1).lastInsertRowid) }
     }),
 
     when: (a) => alone(() => {
@@ -240,13 +254,16 @@ export function openSpend(file: string, o: { zone(): string; now?(): number }): 
     room: (a) => alone(() => {
       const all = lefts(a, counting())
       const least = (why: 'day' | 'week') => Math.max(0, Math.min(...all.filter((l) => l.why === why).map((l) => l.left)))
-      return { day: least('day'), week: least('week'), open: (openNow.get(a.model) as { n: number }).n }
+      // what the lab has open with another model may be in the way too
+      return { day: least('day'), week: least('week'), open: (openNow.get(a.model) as { n: number }).n + (a.lab == null ? 0 : labSum(0).open) }
     }),
 
     totals: (model, creature) => alone(() => {
       const { day, week, broken } = sum(counting(), model, creature ?? null)
       return { day, week, broken }
     }),
+
+    lab: () => alone(() => { const { day } = counting(); return { ...labSum(day.start), ends: day.end, all: (allSum.get(day.start) as { n: number }).n } }),
 
     creatures: (model) => alone(() => {
       const { day, week } = counting()

@@ -281,6 +281,52 @@ and all their versions. `kin` names those that lost it, `kinLeft` those that sti
 Each is stopped for a moment for that. It does not reach a file that was saved from the page, a child whose life is over, or
 what a creature wrote anew in words of its own.
 
+## Mixing two creatures, and the family tree
+
+A mix is a draft that is answered piece by piece. Nothing happens to anyone before the last step. There are addresses, and no
+page for it yet.
+
+| | |
+|---|---|
+| `POST /api/mix` | begins one: `{"a":{"creature":1},"b":{"genome":"<id>"}}`; each as in `from` above, also with `version` or `life`. Without `b`, a new one from one alone |
+| `GET`, `PUT`, `DELETE /api/mix/<id>` | what is asked and who would come of it; the answers; away with it |
+| `POST /api/mix/<id>/help` | `{"model":"<id>"}` says what it would cost to ask an AI; with `"start":true` it is asked. `DELETE` stops it |
+| `POST /api/creatures` with `"from":{"mix":"<id>"}` | wakes someone new from it |
+| `POST /api/mix/<id>/into` | `{"side":"a"}` changes that one of the two, in place of making someone new |
+| `GET /api/family` | everyone who lives or lived here, with parents, children, and what was mixed in later |
+
+**The questions.** Each gene is one: `a`, `b`, `both`, `none`, or single things by their keys (`{"a":["beliefs-0"],"b":[]}`). When
+nobody chooses: look, nature, who it is, beliefs and skills come from both, voice and dreams from `a`, and memories from
+neither. Both natures make the middle. Of two looks it has the sign and glow of `a`, the shape of `b`, and the sign of `b` as
+its second one. Sentences in which one of the two says its own name are left out, as it is neither of them.
+
+**What does not go together** is asked too, as `clashes`: up to five pairs of beliefs or likes that say the opposite of each
+other. They are found by words alone (English, German, Russian), so some are missed. When nobody chooses (`both`), it lives
+with the two, and gets a question of its own that names them. With an AI's help there can be more pairs, also such as say
+the same twice, with advice and a sentence that is true to both (`new`). Its advice changes nothing until you take it
+(`{"advice":true}`, or one by one). Asking an AI sends up to 150 beliefs and likes of each of the two to the provider of that
+model: nothing else, and never what must stay. The Claude plan cannot be asked.
+
+**Changing one of the two** stops it for a moment, keeps what it was as a version, and puts the rest in. Its life, its
+memories, whom it knows, and what it learned since the mix began stay. What you did not choose of its beliefs, skills and dreams fades, as
+it does in sleep; it is not deleted. To undo it, go back to the version in `kept`.
+
+A memory deleted for good is also found in whoever was made from a mix or changed by one, in the questions and the sentences
+that were made from it, and in their versions. Drafts are only in the memory of the helper: after a day, or when it starts
+again, a mix has to be begun anew. No creature is told of its family. The family tree knows this host only.
+
+## What today costs, and the lab's own limit
+
+`GET /api/costs` adds up today in one place: `today` for everything, `lab` with its limit and what is left, each model, each
+creature, and the short tests of a model. A creature on the Claude plan has `plan` and no dollars, as a plan has no price for
+a single thought.
+
+What the lab does (now the help with a mix) has a limit for each day of its own, over all models: $5 until you choose
+another with `PUT /api/lab` and `{"day":7}`; 0 allows nothing that costs money. The limit of the model holds as well, and
+creatures are not held up by the lab's. The relay counts it with every call, as it does the other limits. Before a start, the estimate says
+`about`, `most`, whether it is `big` (5% of the lab's day or more), and whether it `fits`; if not, `short` says whose money is too
+little, and `lab.fills` when the lab has more. A model without a price is `free`.
+
 ## What needs you, many at once, and every step
 
 These have addresses but no buttons yet.

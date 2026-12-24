@@ -1,0 +1,34 @@
+import type { Body } from './evolve.ts'
+import type { Gene } from './genes.ts'
+import type { Parent } from './genomes.ts'
+import type { LifeEntry } from './lives.ts'
+
+/** The family tree: who came from whom, over all lives of this house, those that are over too. It is read from the records of
+ *  the lives, so it says nothing that is not there, and no creature is told of it. */
+
+export type Kin = { /** its place in this tree; null for a file that was brought, or one that is not here any more */ id: string | null; name: string | null; /** the version it was then */ version: string | null; /** what of it went along; null: not kept, as only one gave */ gave: Gene[] | null }
+export type Person = {
+  id: string; creature: number; life: number; name: string | null; born: number; died: number | null; generation: number; body: Body | null
+  parents: Kin[]; /** what was mixed into it while it lived */ mixed: { at: number; with: Kin[] }[]
+  /** who was born from it, and into whom it was mixed */ children: string[]; mixedInto: string[]
+}
+export type Family = { people: Person[] }
+
+export function familyOf(lives: { creature: number; life: LifeEntry; body: Body | null }[]): Family {
+  const idOf = (creature: number, life: number) => `${creature}-${life}`
+  const there = new Map(lives.map((l) => [idOf(l.creature, l.life.lifeId), l.life]))
+  const kin = (p: Parent): Kin => {
+    const id = p.creature === null || p.lifeId === null ? null : idOf(p.creature, p.lifeId), now = id === null ? undefined : there.get(id)
+    return { id: now ? id : null, name: now?.name ?? p.name, version: p.version, gave: p.gave ?? null }
+  }
+  const people = lives.map(({ creature, life, body }): Person => ({
+    id: idOf(creature, life.lifeId), creature, life: life.lifeId, name: life.name, born: life.bornAt, died: life.diedAt, generation: life.generation ?? 1, body,
+    parents: (life.parents ?? []).map(kin), mixed: (life.mixed ?? []).map((m) => ({ at: m.at, with: m.parents.map(kin) })), children: [], mixedInto: [],
+  }))
+  const by = new Map(people.map((p) => [p.id, p]))
+  // two versions of one creature can be both parents, and one can be mixed in again
+  const tell = (from: Kin[], to: string, k: 'children' | 'mixedInto') => { for (const id of new Set(from.map((x) => x.id))) if (id !== null && id !== to) { const l = by.get(id)![k]; if (!l.includes(to)) l.push(to) } }
+  people.sort((a, b) => a.born - b.born || a.creature - b.creature)
+  for (const p of people) { tell(p.parents, p.id, 'children'); tell(p.mixed.flatMap((m) => m.with), p.id, 'mixedInto') }
+  return { people }
+}

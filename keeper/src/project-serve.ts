@@ -39,8 +39,8 @@ export async function lookAfter(projects: Projects, ask: (c: AnyCommand, creatur
   projects.settle()
   const stopped = await projects.count(async (of) => {
     const r = await ask({ do: 'project-spent', of })
-    if (!r.ok || !r.costs) throw new Error(r.error ?? 'the helper failed')
-    return r.costs
+    if (!r.ok || !r.workCosts) throw new Error(r.error ?? 'the helper failed')
+    return r.workCosts
   })
   for (const { project, who } of stopped) for (const l of who) {
     // its engine tells it as well; one from before that goes on until its own limit

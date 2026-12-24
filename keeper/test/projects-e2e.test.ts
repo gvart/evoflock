@@ -116,7 +116,7 @@ async function world() {
   const look = () => lookAfter(projects, async (x: AnyCommand, creature?: number) => {
     if (x.do !== 'project-spent') return steward.handle(creature === undefined ? x : { ...x, creature })
     prices.asked++
-    return { ok: true, costs: x.of.map((s) => ({ id: s.id, usd: prices.usd, counted: true })) }
+    return { ok: true, workCosts: x.of.map((s) => ({ id: s.id, usd: prices.usd, counted: true })) }
   })
   return { call, creature, url, steward, chat, look, prices, close: async () => { await web.close(); await s.close(); projects.close(); chat.close(); board.close() } }
 }
