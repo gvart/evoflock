@@ -1,3 +1,4 @@
+import { changeMe, NOBODY, type AboutMe } from './about-me.ts'
 import { randomBytes } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -213,6 +214,20 @@ export class Chat {
     for (let i = 2; taken(free); i++) free = `${base} ${i}`
     return this.openRoom(free, ids)
   }
+  // ---- what the owner says of themselves
+  aboutMe(): AboutMe {
+    const v = this.one("SELECT value FROM meta WHERE key = 'me'")?.value
+    return typeof v === 'string' ? { ...NOBODY, ...JSON.parse(v) as Partial<AboutMe> } : NOBODY
+  }
+  setAboutMe(v: Record<string, unknown>): AboutMe {
+    return this.tx(() => {
+      let me: AboutMe
+      try { me = changeMe(this.aboutMe(), v) } catch (err) { throw new No((err as Error).message) }
+      this.run("INSERT INTO meta VALUES ('me', ?) ON CONFLICT DO UPDATE SET value = excluded.value", JSON.stringify(me))
+      return me
+    })
+  }
+
   /** What a project has to tell one of its team, in order with everything else it hears. */
   tellWork(to: Life, roomId: number, data: Record<string, unknown>): void {
     this.tx(() => { if (this.one('SELECT 1 AS y FROM members WHERE room_id = ? AND creature = ? AND life = ?', roomId, to.creature, to.life)) this.tell([to], 'work', roomId, null, data) })
@@ -689,11 +704,11 @@ export class Chat {
     return !!l && this.one('SELECT 1 AS y FROM heard WHERE creature = ? AND life = ?', id, l.id) !== undefined
   }
   /** What is new for it after `after`, in order. */
-  next(me: Life, after: number, read: number): { events: Row[]; seen: number; more: boolean; rooms: { room: number; name: string; with: string[] }[] } {
+  next(me: Life, after: number, read: number): { events: Row[]; seen: number; more: boolean; rooms: { room: number; name: string; with: string[] }[]; person: AboutMe } {
     this.run('INSERT INTO heard VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET read_n = max(read_n, excluded.read_n), called_at = excluded.called_at', me.creature, me.life, read, this.now())
     const rows = this.all('SELECT * FROM feed WHERE creature = ? AND life = ? AND n > ? ORDER BY n LIMIT ?', me.creature, me.life, after, FEED_PAGE)
     const events = rows.flatMap((f) => { const e = this.event(me, f); return e ? [e] : [] })
-    return { events, seen: (rows.at(-1)?.n as number | undefined) ?? after, more: rows.length === FEED_PAGE, rooms: this.roomsOf(me) }
+    return { events, seen: (rows.at(-1)?.n as number | undefined) ?? after, more: rows.length === FEED_PAGE, rooms: this.roomsOf(me), person: this.aboutMe() }
   }
   roomsOf(me: Life): { room: number; name: string; with: string[] }[] {
     return this.all('SELECT m.room_id, m.n, r.name FROM members m JOIN rooms r ON r.id = m.room_id WHERE m.creature = ? AND m.life = ? AND m.left_at IS NULL ORDER BY m.n', me.creature, me.life)

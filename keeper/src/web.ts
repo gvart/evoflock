@@ -2533,6 +2533,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     ],
     talkUnread: (r) => ({ ...Object.fromEntries(list().flatMap((c) => { const s = siteOf(c.id); if (!s) return []; try { return [[String(c.id), s.talkUnread(r, c.id)]] } catch { return [] } })), ...(afar ? chat!.unreadAfar() : {}) }),
     ...(afar ? { readAfar: chat!.readAfar } : {}),
+    ...(chat ? { quiet: chat.quiet } : {}),
     markTalk: (r, id) => {
       if (typeof id === 'string' && /^h\d{1,6}:\d{1,4}$/.test(id)) return true // on its own host: nothing kept here
       const n = Number(id)

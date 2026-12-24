@@ -20,7 +20,7 @@ const MAX_SHOWN_CHARS = 4_000;
 export type ChatFile = { id: string; name: string; type: string; size: number };
 export type Room = { room: number; name: string; with: string[] };
 export type ChatEvent = { n: number; kind: string; at: number } & Record<string, unknown>;
-export type Next = { events: ChatEvent[]; seen: number; more: boolean; rooms: Room[] };
+export type Next = { events: ChatEvent[]; seen: number; more: boolean; rooms: Room[]; /** what its person says of themselves; not there from an older chat */ person?: unknown };
 /** What came with a message: its number, what it is about or answers, its files. */
 export type Extra = { n?: number | null; about?: string | null; files?: ChatFile[] };
 
@@ -178,6 +178,21 @@ function feltTowards(brain: Brain, rooms: Room[]): string | null {
   return `How you last felt towards them: ${felt.map((f) => `${JSON.stringify(f.towards)}, ${cut(f.word)}${f.cause.trim() ? ` because ${cut(f.cause)}` : ""}`).join("; ")}.`;
 }
 
+/** What its person says of themselves, and when they want to be written to; null when they said nothing. */
+export function personLine(brain: Brain): string | null {
+  let v: Record<string, any> | null = null;
+  try {
+    v = JSON.parse(brain.state("person") ?? "null");
+  } catch {
+    // nothing that can be read
+  }
+  const out: string[] = [];
+  if (typeof v?.name === "string") out.push(`Your person wants to be called ${JSON.stringify(v.name)}.`);
+  if (typeof v?.about === "string") out.push(`Your person says of themselves: ${JSON.stringify(v.about)}`);
+  if (typeof v?.hours?.start === "string" && typeof v.hours.end === "string") out.push(`Your person wants to be written to from ${v.hours.start} to ${v.hours.end} (${v.hours.zone}). At other times keep what you have to say until then, unless it cannot wait or you answer them.`);
+  return out.length ? out.join(" ") : null;
+}
+
 /** The part of a wake's prompt about its rooms; null when there is nothing to tell. All that waits counts as told. */
 export function roomsSection(brain: Brain): string | null {
   const rooms = roomsNow(brain);
@@ -331,6 +346,8 @@ export class Rooms {
         const seen = take(brain, clock.now(), v, empty);
         const rooms = JSON.stringify(v.rooms);
         if (rooms !== (brain.state("rooms") ?? "[]")) brain.setState("rooms", rooms);
+        const person = v.person === undefined ? null : JSON.stringify(v.person);
+        if (person !== null && person !== brain.state("person")) brain.setState("person", person);
         if (v.more && seen === v.seen) wait = 0;
       }
       const known = v === "none" ? "" : "1";
