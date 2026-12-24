@@ -75,7 +75,7 @@ for (const [width, theme] of LOOKS) test(`an agent from the site is looked at by
     await field.fill('https://evoflock.com/@ada-l/marlow')
     await looks(page, 'bring', width)
     await field.press('Enter')
-    await expect(page.getByRole('heading', { level: 1, name: 'Marlow' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Marlow is at the door' })).toBeVisible()
     await expect(page.locator('#page')).toContainText('4.5 of 5, from 12')
     await expect(page.locator('#page')).toContainText('CC BY 4.0')
     const list = () => page.evaluate(() => fetch('/api/genomes').then((r) => r.json()).then((d) => d.genomes.length))

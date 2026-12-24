@@ -276,7 +276,7 @@ test('the limits of one that thinks with a paid model speak of its money, not of
     await expect(page.getByRole('heading', { name: 'What it may use of plain' })).toBeVisible()
     await expect(page.getByText('It may spend all that this model may cost.')).toBeVisible()
     await expect(page.locator('#page')).toContainText('$0.50 of $3.00')
-    await expect(page.locator('#page')).not.toContainText('Claude plan')
+    await expect(page.locator('#page')).not.toContainText('Its part of your plan')
     await press(page, 'Change this')
     await page.getByRole('combobox', { name: /How much it may spend/ }).click()
     await page.getByRole('option', { name: 'A part of its own' }).click()

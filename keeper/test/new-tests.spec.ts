@@ -97,7 +97,7 @@ test('something big opens the jar first, and no means no', async ({ page }) => {
 test('without a model of its own the page says so, and a failed run says why', async ({ page }) => {
   await lab(page, { models: [], runs: [testRun(3, { ...base(3, { state: 'failed', why: 'the model did not answer' }) } as never)] })
   await enter(page, house, '#/tests')
-  await expect(page.getByText('A Claude plan can’t be used here.')).toBeVisible()
+  await expect(page.getByText('The lab needs a model with a key, or one on this computer.')).toBeVisible()
   await expect(page.getByText('the model did not answer')).toBeVisible()
   await expect(page.getByRole('button', { name: 'New test' })).toBeDisabled()
 })

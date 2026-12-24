@@ -115,7 +115,7 @@ if ! cmp -s "$stage/deploy/container/pi/package-lock.json" /opt/pi/package-lock.
   if [[ -e $new ]]; then
     rm -rf "$new"
     [[ -e /opt/pi || ! -e /opt/pi.old ]] || mv /opt/pi.old /opt/pi
-    echo "the program for models other than Claude could not be downloaded or put in place; going on as it was" >&2
+    echo "Pi, the program for most models, could not be downloaded or put in place; going on as it was" >&2
     missing+=("on this host")
   fi
   rm -rf /opt/pi.old
@@ -174,7 +174,7 @@ if [[ $(podman image inspect --format '{{index .Labels "creature.sum"}}' localho
     if podman image exists localhost/creature; then
       echo "the creature image could not be built; it stays as it was" >&2
     else
-      echo "the creature image could not be built; trying without the program for models other than Claude" >&2
+      echo "the creature image could not be built; trying without Pi, the program for most models" >&2
       build_image "$sum-without" --build-arg PI=no
     fi
   fi
@@ -206,5 +206,5 @@ for f in "$db-wal" "$db-shm"; do
 done
 echo "host upgraded"
 if (( ${#missing[@]} )); then
-  printf 'WARNING: not everything could be downloaded (%s). Creatures on Claude are fine; no model other than Claude can be tested or given until this is run again with a working connection.\n' "$(IFS=,; echo "${missing[*]}")" >&2
+  printf 'WARNING: not everything could be downloaded (%s). Creatures that sign in to their model for themselves are fine; no other model can be tested or given until this is run again with a working connection.\n' "$(IFS=,; echo "${missing[*]}")" >&2
 fi

@@ -106,7 +106,7 @@ export function makeCatchUp(o: CatchUp) {
   async function ask(c: Record<string, unknown>): Promise<Result> {
     if (c.start !== undefined && typeof c.start !== 'boolean') throw new Refused(400, 'start must be true or false')
     if (!o.models) throw new Refused(409, 'models are not kept on this host')
-    if (c.model === CLAUDE) throw new Refused(409, 'the Claude plan cannot be asked for this; take a model with a key, or one of your own')
+    if (c.model === CLAUDE) throw new Refused(409, 'this model cannot be asked for this; take one with a key, or one of your own')
     const { dir, relayPort } = o.models, words = heardFrom(c.words), m = readModels(dir).find((x) => x.id === c.model)
     if (!m) throw new Refused(404, 'no such model')
     const trouble = moneyTrouble(m)

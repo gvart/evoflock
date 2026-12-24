@@ -98,7 +98,7 @@ test('the lab\'s limit holds for it, and wrong asks are refused in plain words',
   const x = await world(t, () => 'boats')
   const was = console.error; console.error = () => {}
   t.after(() => { console.error = was })
-  for (const [body, status, say] of [[{ model: 'claude' }, 409, /Claude plan/], [{ model: 'nope' }, 404, /no such model/], [{ model: x.model, start: 'yes' }, 400, /true or false/], [{ model: x.model, after: 'x' }, 400, /numbers of messages/]] as const) {
+  for (const [body, status, say] of [[{ model: 'claude' }, 409, /this model cannot be asked/], [{ model: 'nope' }, 404, /no such model/], [{ model: x.model, start: 'yes' }, 400, /true or false/], [{ model: x.model, after: 'x' }, 400, /numbers of messages/]] as const) {
     const r = await x.call('POST', x.path, body)
     assert.equal(r.status, status, r.v.error); assert.match(r.v.error, say)
   }

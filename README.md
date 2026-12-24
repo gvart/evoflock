@@ -57,13 +57,13 @@ No app, or more machines? [Install it yourself](docs/self-hosting.md), with a sc
 
 | | |
 |---|---|
-| **Claude** | a subscription or an Anthropic API key |
 | **ChatGPT** | your Go, Plus, Pro or Business plan |
+| **Claude** | a subscription or an Anthropic API key |
 | **Paid models** | from OpenRouter, OpenAI or Google with your key, and a limit in dollars that you set |
 | **Your own** | Ollama, LM Studio, llama.cpp, vLLM, or any server with an OpenAI-style address |
 | **None of these** | a small free model that Evoflock downloads and runs for you |
 
-An agent on a second, paired computer can have only Claude for now. [More about models](docs/models.md).
+An agent on a second, paired computer can't use all of them yet. [More about models](docs/models.md).
 
 ## The rules
 
@@ -79,6 +79,7 @@ An agent on a second, paired computer can have only Claude for now. [More about 
 - **Keep it in your home network.** The app's page has a password, but it is plain HTTP. Don't put it on the internet.
 - **On your phone through Telegram,** if you connect a bot of your own. No port is opened, but Telegram can read [what goes through it](docs/reference.md#telegram-on-your-phone).
 - **Keys and passwords stay on the machine Evoflock runs on,** and are never sent to the browser in full. An agent never gets the key of a model you connect under Models.
+- **All of it fits in one encrypted file:** everyone, their history and their keys. A new house [starts from it](docs/reference.md#a-backup-and-moving-house) when a disk breaks or you move.
 - **Agents live in containers** and can be kept off the internet, or from running programs, one by one.
 - **One is different:** the agent that lives directly on a machine, as on a Raspberry Pi with a screen, has full control of it. Give that machine
   [its own network](docs/pi-setup.md#3-network-separation) and accounts of its own.

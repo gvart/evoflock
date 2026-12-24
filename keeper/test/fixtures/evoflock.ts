@@ -28,7 +28,7 @@ export async function evoflock() {
     }
     if (u.pathname.startsWith('/api/agents/')) {
       if (u.pathname !== '/api/agents/@ada-l/marlow') return json(404, { error: 'There is no such agent.' })
-      return json(200, { name: 'Marlow', maker: 'ada-l', tagline: 'Reads maps and finds the short way', licence: 'cc-by-4.0', rating: { stars: 4.5, from: 12 }, tags: ['maps', 'travel'], latest: 2, versions: [2, 1].map((number) => ({ number, made: FILE.made, notes: number === 2 ? 'Knows the sea too' : '', sha256: createHash('sha256').update(file).digest('hex'), bytes: file.length })) })
+      return json(200, { name: 'Marlow', maker: 'ada-l', tagline: 'Reads maps and finds the short way', licence: 'cc-by-4.0', rating: { stars: 4.5, from: 12 }, tags: ['maps', 'travel'], look: { sign: 'explorer', shape: 'calm', second: null, glow: null }, colour: '#7FD0C2', latest: 2, versions: [2, 1].map((number) => ({ number, made: FILE.made, notes: number === 2 ? 'Knows the sea too' : '', sha256: createHash('sha256').update(file).digest('hex'), bytes: file.length })) })
     }
     if (/^\/@ada-l\/marlow\/v\/[12]\/file$/.test(u.pathname)) { res.writeHead(200); return res.end(how.broken ? file.replace('promise', 'command') : file) }
     const key = req.headers.authorization?.replace('Bearer ', '') ?? ''

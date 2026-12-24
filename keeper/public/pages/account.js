@@ -26,9 +26,9 @@ async function change(cx, fn, words) {
 }
 const leave = async (cx) => { if (await ask({ title: 'Sign out of evoflock.com?', text: 'What you shared stays there. Your agents here stay as they are.', yes: 'Sign out' })) await change(cx, () => del('/evoflock'), 'You are signed out.') }
 
-const offer = (cx) => html`<section key="offer"><h2 class="h2">Share your agents, and use what others made</h2><p>With an account you put an agent on evoflock.com in a few presses, and you can rate and like the agents of others there.</p>
+const offer = (cx) => html`<section key="offer"><h2 class="h2">Take one home, give one away</h2><p>With an account you put an agent on evoflock.com in a few presses, and you can rate and like the agents of others there.</p>
 <div class="tg acb"><button type="button" class="btn pri" ?disabled=${cx.state.busy} onclick=${() => begin(cx, false)}>Sign in</button><button type="button" class="btn" ?disabled=${cx.state.busy} onclick=${() => begin(cx, true)}>Make an account</button></div>
-<p class="sm acn">Everything else here works without one, and so does bringing in an agent from there.</p></section>`
+<p class="sm acn">Everything else here works without one, and so does bringing in an agent from there. Only what you share leaves this house, and memories never do.</p></section>`
 const waiting = (cx) => { const { code, link } = cx.data
   return html`<section key="waiting"><h2 class="h2">Say yes in your browser</h2><p>Open ${siteOf(link)}, sign in there, and compare the code. It has to be this one:</p><p class="acc" role="status">${code}</p>
 <div class="tg acb acg"><a class="btn pri" href=${link} target="_blank" rel="noopener">Open ${siteOf(link)}</a><button type="button" class="btn" ?disabled=${cx.state.busy} onclick=${() => change(cx, () => del('/evoflock/login'))}>Not now</button></div>

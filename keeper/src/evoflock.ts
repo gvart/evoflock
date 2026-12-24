@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, rmSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
+import { COLOURS } from './colours.ts'
+import { bodyFrom, type Body } from './evolve.ts'
 import { MAX_GENOME } from './genes.ts'
 import { readSealed, writeSealed, type Place } from './seal.ts'
 
@@ -17,7 +19,8 @@ export type AccountView = { state: 'out' | 'waiting' | 'in'; username: string | 
   /** what the person says yes to, and where */ code: string | null; link: string | null; until: number | null
   /** why the last sign-in came to nothing, or ended */ trouble: string | null }
 /** An agent on the site, as it says itself. */
-export type Offer = { maker: string; agent: string; name: string; tagline: string; licence: string; stars: { stars: number; from: number } | null; tags: string[]; page: string; latest: number; version: number; made: number; notes: string }
+export type Offer = { maker: string; agent: string; name: string; tagline: string; licence: string; stars: { stars: number; from: number } | null; tags: string[]; page: string; latest: number; version: number; made: number; notes: string
+  /** how it is drawn there; null: the site doesn't say */ look: Body | null; colour: string | null }
 /** Which agent, and which version of it; null: the newest. */
 export type Ref = { maker: string; agent: string; version: number | null }
 /** Where a file came from. */
@@ -180,7 +183,7 @@ export class Evoflock {
     const one = (Array.isArray(v.versions) ? v.versions : []).filter(isObj).find((x) => x.number === version)
     if (!one || !/^[0-9a-f]{64}$/.test(String(one.sha256))) throw new NotDone('There is no such version of this agent.', 404)
     const r = isObj(v.rating) && typeof v.rating.stars === 'number' && count(v.rating.from) ? { stars: Math.min(5, Math.max(1, v.rating.stars)), from: count(v.rating.from) } : null
-    return { sha256: String(one.sha256), offer: { maker: ref.maker, agent: ref.agent, name: line(v.name, 80) || ref.agent, tagline: line(v.tagline, 200), licence: line(v.licence, 40), stars: r, tags: (Array.isArray(v.tags) ? v.tags : []).map((t) => line(t, 24)).filter(Boolean).slice(0, 6), page: `${this.base}/@${ref.maker}/${ref.agent}`, latest, version, made: typeof one.made === 'number' ? one.made : 0, notes: line(one.notes, 500) } }
+    return { sha256: String(one.sha256), offer: { maker: ref.maker, agent: ref.agent, name: line(v.name, 80) || ref.agent, tagline: line(v.tagline, 200), licence: line(v.licence, 40), stars: r, tags: (Array.isArray(v.tags) ? v.tags : []).map((t) => line(t, 24)).filter(Boolean).slice(0, 6), page: `${this.base}/@${ref.maker}/${ref.agent}`, latest, version, made: typeof one.made === 'number' ? one.made : 0, notes: line(one.notes, 500), look: bodyFrom(v.look), colour: COLOURS.find((c) => c === v.colour) ?? null } }
   }
   async offer(typed: unknown): Promise<Offer> { return (await this.look(refFrom(typed, this.base))).offer }
   /** The file of a version, whole as the site says it is. */

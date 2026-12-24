@@ -23,7 +23,7 @@ test("a container creature's sensors record only its own processes, its engine a
     { pid: 50, uid: 0, comm: 'conmon', unit: `libpod-conmon-${CID}.scope`, ageS: 7200 },
     { pid: 51, ppid: 50, uid: 60002, comm: 'catatonit', unit: scope, ageS: 7200 },
     { pid: 52, ppid: 51, uid: 60002, comm: 'node', argv: ['node', 'main.ts'], unit: scope, ageS: 7200 },
-    { pid: 60, uid: 1000, comm: 'node', argv: ['node', 'wren'], unit: 'creature.service', ageS: 7200 },
+    { pid: 60, uid: 1000, comm: 'node', argv: ['node', 'evoflock'], unit: 'creature.service', ageS: 7200 },
     ...extra,
   ])
   const net = (lines: string[]) => {
@@ -47,7 +47,7 @@ test("a container creature's sensors record only its own processes, its engine a
   const started = ev.filter((e) => e.type === 'host-process').map((e) => [(e.payload as any).pid, (e.payload as any).unit])
   assert.deepEqual(started, [[70, 'creature.service']])
   const base = ev.find((e) => e.type === 'host-baseline')!.payload as any
-  assert.ok(!JSON.stringify(base).includes('wren') && !JSON.stringify(base).includes('conmon'), JSON.stringify(base))
+  assert.ok(!JSON.stringify(base).includes('evoflock') && !JSON.stringify(base).includes('conmon'), JSON.stringify(base))
   assert.ok(ev.some((e) => e.type === 'host-file'))
   assert.deepEqual(ev.filter((e) => e.type === 'host-port').map((e) => (e.payload as any).local), ['0.0.0.0:8080'])
   assert.deepEqual(ev.filter((e) => e.type === 'host-conn').map((e) => [(e.payload as any).uid, (e.payload as any).remote]), [[60002, '93.184.216.34']])

@@ -49,7 +49,7 @@ function reads(cx) {
   const line = (m) => (m.id === 'claude' ? ['Claude, by Anthropic', `Everything ${who(m)} ${m.usedBy.length === 1 ? 'thinks and reads' : 'think and read'}.`]
     : m.provider === 'local' ? [m.name, m.free ? `Nobody else. ${who(m)} ${m.usedBy.length === 1 ? 'thinks' : 'think'} on the observatory’s own computer.` : `Only the computer you gave the address of. ${who(m)} ${m.usedBy.length === 1 ? 'thinks' : 'think'} there.`]
       : [m.provider === 'openrouter' ? `${m.name}, through OpenRouter` : `${m.name}, by ${makerOf(m).maker}`, `Everything ${who(m)} ${m.usedBy.length === 1 ? 'thinks and reads' : 'think and read'}.`])
-  return html`<section><h2 class="h2">Who gets to read your words</h2>${models ? used.map((m) => row(m.id, ...line(m), go(cx.href('models'), 'Change', m.name))) : row('x', 'The models can’t be read now', '')}${models && !used.length ? row('no', 'Nobody thinks with a model yet', '', go(cx.href('models'), 'Connect one')) : ''}${cx.data.phone?.person ? row('phone', 'Telegram', 'What needs you and what they write to you, as you get it there.', go(cx.href('phone'), 'Change', 'Telegram')) : ''}${row('con', 'The services you connected', 'Only what a creature sends them.', go(cx.href('connections'), 'See them'))}<p class="asn">Everything else stays on the computers they live on.</p></section>`
+  return html`<section><h2 class="h2">Who gets to read your words</h2>${models ? used.map((m) => row(m.id, ...line(m), go(cx.href('models'), 'Change', m.name))) : row('x', 'The models can’t be read now', '')}${models && !used.length ? row('no', 'Nobody thinks with a model yet', '', go(cx.href('models'), 'Connect one')) : ''}${cx.data.phone?.person ? row('phone', 'Telegram', 'What needs you and what they write to you, as you get it there.', go(cx.href('phone'), 'Change', 'Telegram')) : ''}${cx.data.site?.state === 'in' ? row('site', 'evoflock.com', 'Only what you share there yourself. Never a memory or a dream.', go(cx.href('account'), 'Change', 'Evoflock account')) : ''}${row('con', 'The services you connected', 'Only what a creature sends them.', go(cx.href('connections'), 'See them'))}<p class="asn">Everything else stays on the computers they live on.</p></section>`
 }
 const JAR = [1, 5, 10, 20, 50]
 const setJar = async (cx, v) => { if (await did(() => put('/lab', { day: v }), `The lab may use ${usd(v)} a day now.`)) void cx.reload() }
@@ -67,11 +67,11 @@ function costs(cx) {
   const me = cx.creature ?? living()[0], byModel = (models ?? []).filter((m) => m.money), n = (x) => `$${Number.isInteger(x) ? x : x.toFixed(2)}`
   const on = [paid.length ? names(paid) : '', c.lab.today > 0 ? 'the lab' : '', c.tests > 0 ? 'testing models' : ''].filter(Boolean)
   return html`<section><h2 class="h2">What it may cost</h2>
-${row('today', c.today === null ? 'Today: not known right now' : `Today so far: ${usd(c.today)}`, `${on.length ? `For ${on.join(', ')}. ` : ''}${plan.length ? `${names(plan)} ${plan.length === 1 ? 'thinks with its' : 'think with their'} Claude plan. You pay for that by the month, so it isn’t counted here.` : ''}`)}
+${row('today', c.today === null ? 'Today: not known right now' : `Today so far: ${usd(c.today)}`, `${on.length ? `For ${on.join(', ')}. ` : ''}${plan.length ? `${names(plan)} ${plan.length === 1 ? 'thinks' : 'think'} with a plan. You pay for that by the month, so it isn’t counted here.` : ''}`)}
 ${row('days', 'The last days and weeks', 'Who spent how much, and on which jobs.', go(cx.href('costs'), 'See', 'The costs'))}
 ${typeof c.lab.limit === 'number' ? row('lab', `The lab’s jar: at most ${n(c.lab.limit)} a day`, `${usd(c.lab.today)} used, ${usd(Math.max(0, c.lab.left ?? 0))} left. Breeding, tests, practice and experiments share it.`, pick({ label: 'The lab’s jar', value: c.lab.limit, options: [...new Set([...JAR, c.lab.limit])].sort((a, b) => a - b).map((v) => ({ value: v, label: `${n(v)} a day` })).concat({ value: 'own', label: 'Another amount' }), onchange: (v) => (v === 'own' ? ownJar(cx, c.lab.limit) : setJar(cx, Number(v))) })) : ''}
 ${byModel.map((m) => row(m.id, `${m.name}: at most ${n(m.money.day)} a day`, m.money.left ? `${usd(m.money.spentDay)} today, ${usd(m.money.spentWeek)} this week.` : 'What it cost is not known right now.', go(cx.href('models'), 'Change', m.name)))}
-${plan.length && me ? row('plan', 'Your Claude plan', 'How much of it each may use. It never buys more by itself.', go(cx.href('limits', { c: me.id }), 'Change', nameOf(me))) : ''}</section>`
+${plan.length && me ? row('plan', 'Your plan', 'How much of it each may use. It never buys more by itself.', go(cx.href('limits', { c: me.id }), 'Change', nameOf(me))) : ''}</section>`
 }
 // ---- what each may use of the computer
 const few = () => { const l = living(); return l.length > SHOWN + 1 ? l.slice(0, SHOWN) : l }
@@ -121,8 +121,8 @@ export default {
   css: true, every: 20_000,
   async load(cx) {
     const first = living().slice(0, living().length > SHOWN + 1 ? SHOWN : SHOWN + 1)
-    const [c, m, l, phone, minds, bounds] = await Promise.all([quiet(get('/costs', cx.signal)), quiet(get('/models', cx.signal)), quiet(get('/connections', cx.signal)), quiet(get('/telegram', cx.signal)), Promise.all(first.map(async (x) => { const t = await quiet(of(x.id).get('/brain/topics', cx.signal)); return { c: x, n: t?.brain === 'ok' ? t.believes + t.remembers : null } })), Promise.all(shownOf(cx).map((x) => boundsOf(x, cx.signal)))])
-    return { costs: c, models: m?.models ?? null, connections: l, phone, minds, bounds: Object.fromEntries(bounds) }
+    const [c, m, l, phone, site, minds, bounds] = await Promise.all([quiet(get('/costs', cx.signal)), quiet(get('/models', cx.signal)), quiet(get('/connections', cx.signal)), quiet(get('/telegram', cx.signal)), quiet(get('/evoflock', cx.signal)), Promise.all(first.map(async (x) => { const t = await quiet(of(x.id).get('/brain/topics', cx.signal)); return { c: x, n: t?.brain === 'ok' ? t.believes + t.remembers : null } })), Promise.all(shownOf(cx).map((x) => boundsOf(x, cx.signal)))])
+    return { costs: c, models: m?.models ?? null, connections: l, phone, site, minds, bounds: Object.fromEntries(bounds) }
   },
   view: (cx) => frame(cx, { title: 'Safety and privacy', line: 'What they know, who can read it, what it costs, and how to stop it.', body: html`${stop(cx)}<div class="asg">${knows(cx)}${reads(cx)}${costs(cx)}${touches(cx)}</div>` }),
 }
