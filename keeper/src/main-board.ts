@@ -18,6 +18,7 @@ import { costsFrom, lookAfter, projectForCreature } from './project-serve.ts'
 import { Jobs } from './jobs.ts'
 import { jobForCreature } from './job-serve.ts'
 import { placeForCopies } from './place-serve.ts'
+import { readIndex } from './version-list.ts'
 
 // The board the creatures share. Runs as keeper; creatures reach it on their network's gateway, creature 1 on this host.
 const keeperData = process.env.KEEPER_DATA
@@ -41,7 +42,10 @@ const how = (id: number) => {
   const dir = id === 1 ? creatureData : pathsOf(roots, id).data
   return howIs(join(dir, 'brain.db'), existsSync(join(dir, 'control', 'pause')), systemNow())
 }
-const role = roleForCreature({ people, chat, ask: (c) => helper(c), how })
+const role = roleForCreature({ people, chat, board, ask: (c) => helper(c), how, mind: (id) => {
+  const at = id === 1 ? { data: creatureData, keeper: keeperData } : pathsOf(roots, id)
+  return { brain: join(at.data, 'brain.db'), hidden: readIndex(join(at.keeper, 'backups')).forgotten }
+} })
 // and the projects it is in with others
 const projects = new Projects(join(keeperData, 'board', 'projects.db'), systemNow, people, () => chat)
 const project = projectForCreature({ projects, chat, how })

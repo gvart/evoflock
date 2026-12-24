@@ -262,6 +262,39 @@ export function togetherWork(s: TaskSetup, all: readonly WorkRan[]): WorkTogethe
   return { runs: real.length, checks: checks.length, won, same, luck: p, sure, better, text, say, fooled }
 }
 
+/** One side as something to do for real: `body` goes to the address of jobs, or of projects of a team, as it is. */
+export type ForReal = { to: 'jobs'; body: { text: string; who: number } } | { to: 'team-projects'; body: { about: string; team: number[]; /** null: nobody of them was named as the one who leads */ lead: number | null } }
+export type Real = { /** null: nobody of them is there */ give: ForReal | null; /** who took part and cannot do it */ missing: { n: number; name: string; why: 'new' | 'gone' }[]; /** what is not as it was in the experiment */ notes: string[] }
+/** The longest text of a job, and of what a project is about. */
+const JOB_TEXT = 4000, PROJECT_TEXT = 2000
+/** `who`: for each of the side the real one, when there is one. */
+export function realOf(s: TaskSetup, side: 0 | 1, who: readonly { n: number; name: string; real: { creature: number; name: string | null } | null; was: string | null }[]): Real {
+  const x = s.sides[side], notes: string[] = [], real = new Map<number, string>(), missing: Real['missing'] = []
+  for (const w of who) {
+    const as = x.who[w.n]!
+    if (!w.real) { missing.push({ n: w.n, name: w.name, why: 'new' in as ? 'new' : 'gone' }); continue }
+    const name = w.real.name ?? `Number ${w.real.creature}`
+    if (real.has(w.real.creature)) { if (!notes.some((t) => t.startsWith(`More than one copy of ${name} `))) notes.push(`More than one copy of ${name} did it, and there is only one ${name}.`); continue }
+    real.set(w.real.creature, name)
+    if (w.was !== null && w.was !== name) notes.push(`${name} was called ${w.was} then.`)
+    if ('version' in as && as.version !== undefined) notes.push(`${name} did it as in an earlier version, and may be different now.`)
+  }
+  for (const m of missing) notes.push(m.why === 'new' ? `${m.name} was new and was not kept.` : `${m.name} does not live here any more.`)
+  const ids = [...real.keys()]
+  if (!ids.length) return { give: null, missing, notes }
+  const alone = ids.length === 1, max = alone ? JOB_TEXT : PROJECT_TEXT
+  let text = s.task
+  for (const [more, left] of [[x.way && `How to do it: ${x.way}`, 'how they work'], [`What counts:\n${s.better.map((b) => `- ${b}`).join('\n')}`, 'what counts']] as const) {
+    if (!more) continue
+    if (text.length + more.length + 2 <= max) text += `\n\n${more}`
+    else notes.push(`The task is so long that there was no room for ${left}.`)
+  }
+  if (alone) return { give: { to: 'jobs', body: { text, who: ids[0]! } }, missing, notes }
+  // a leader is taken over only where the person's own words name exactly one of them
+  const said = `${x.name}\n${x.way ?? ''}`, leads = /\b(lead|leads|leader|in charge|decides)\b/i.test(said) ? ids.filter((id) => unnamed(said, [real.get(id)!]) !== said) : []
+  return { give: { to: 'team-projects', body: { about: text, team: ids, lead: leads.length === 1 ? leads[0]! : null } }, missing, notes }
+}
+
 /** Everything that happened, one row for each deed. */
 export const tableOfWork = (runs: { id: number; check: boolean; setup: TaskSetup; all: readonly (Villager & { of: string | null })[]; deeds: readonly WorkDeed[] }[]): string =>
   csv(['run', 'same on both sides', 'round', 'time', 'side', 'who', 'copy of', 'what', 'seconds', 'words'], runs.flatMap((r) => r.deeds.map((d) => {
