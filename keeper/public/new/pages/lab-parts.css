@@ -1,0 +1,26 @@
+/* What the pages of the lab share (lab-parts.js). */
+.lpg { flex: 1 0 auto; display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 48px; padding: 24px var(--side) 0 }
+.lpg.lsd { grid-template-columns: 210px minmax(0, 1fr) clamp(270px, 24vw, 330px) }
+.lcl { position: sticky; top: 24px; align-self: start; display: flex; flex-direction: column; min-height: calc(100dvh - 64px - 40px) }
+.lcl h1 { margin-bottom: 26px; font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.1 }
+.lcl nav { display: flex; flex-direction: column; gap: 4px; margin-left: -12px }
+.lnv { display: flex; align-items: center; gap: 14px; min-height: 58px; padding: 6px 14px 6px 12px; border-radius: 16px; color: var(--t1) }
+.lnv > svg { flex: none; color: var(--t3) }
+.lnv b, .lnv .sm { display: block; line-height: 1.25 } .lnv b { font-size: 17px; font-weight: 650 }
+.lnv:hover { background: var(--surface); color: var(--t1) }
+.lnv[aria-current] { background: var(--acc-bg) } .lnv[aria-current] > svg { color: var(--acc) } .lnv[aria-current] .sm { color: var(--t2) }
+.lwt { display: block; font-size: 14px; font-weight: 650; line-height: 1.3; color: var(--warn) }
+.lhw { gap: 7px; margin-top: auto; padding-bottom: 16px }
+.lct { display: flex; flex-direction: column; gap: 20px; min-width: 0; padding-bottom: 40px }
+/* the chat stands at the lower right */
+.lsc { padding-bottom: 96px }
+.lnm { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px }
+.lnm a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 62px; padding: 6px 2px; border-radius: 16px; background: var(--surface); color: var(--t2); font-size: 14px; font-weight: 600; text-align: center }
+.lnm a[aria-current] { background: var(--acc-bg); color: var(--t1) }
+
+.lgl { position: relative; flex: none; overflow: hidden; border-radius: 26px; background: var(--scan-glass) }
+.lgd { position: absolute; inset: 0; background-image: radial-gradient(var(--scan-on) 1.1px, transparent 1.2px); background-size: 24px 24px; opacity: .55 }
+.lcr { position: absolute; left: 14px; right: 14px; top: 14px; height: 22px; pointer-events: none; --c: var(--acc-past); background: linear-gradient(var(--c), var(--c)) 0 0 / 22px 2px, linear-gradient(var(--c), var(--c)) 0 0 / 2px 22px, linear-gradient(var(--c), var(--c)) 100% 0 / 22px 2px, linear-gradient(var(--c), var(--c)) 100% 0 / 2px 22px; background-repeat: no-repeat }
+.lcr.b { top: auto; bottom: 14px; transform: scaleY(-1) }
+/* no room for three beside each other: the third goes under the second */
+@media (max-width: 1180px) { .lpg, .lpg.lsd { grid-template-columns: 210px minmax(0, 1fr); gap: 32px 40px } .lsc { grid-column: 2 } .lsd > .lcl { grid-row: 1 / span 2 } .lsd > .lcl + .lct { padding-bottom: 0 } }
