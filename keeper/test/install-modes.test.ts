@@ -27,6 +27,7 @@ test('install.sh --dry-run lists what each mode installs and enables, and change
   assert.equal(host.disable, 'keeper-web keeper-board')
   assert.equal(host.desktop, 'yes', 'its creature keeps a desktop')
   assert.deepEqual(plan('--pair', 'CODE', '--observatory', 'http://obs:8080'), host)
+  assert.equal(plan('--host-agent', '--observatory', 'http://obs:8080', '--headless').desktop, 'no', 'the desktop of a person stays as it is')
   for (const p of Object.values({ all, obs, host })) assert.equal(p.install, 'creature keeper-recorder keeper-helper keeper-web keeper-sensors keeper-board keeper-relay keeper-agent')
 })
 

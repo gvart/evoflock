@@ -6,6 +6,7 @@
   "main": "src/main.ts",
   "devDependencies": {
     "@types/node": "^24.19.5",
+    "@types/ssh2": "^1.15.6",
     "electron": "45.8.2",
     "electron-builder": "^26.18.0",
     "playwright-core": "^1.66.1",
@@ -46,7 +47,9 @@
       "src",
       "ui",
       "assets",
-      "package.json"
+      "package.json",
+      "!node_modules/{nan,cpu-features,buildcheck}/**",
+      "!**/*.node"
     ],
     "artifactName": "Wren-${version}-${os}-${arch}.${ext}",
     "electronFuses": {
@@ -119,10 +122,26 @@
       "maintainer": "gvart (https://github.com/gvart/wren)",
       "executableName": "wren-desktop",
       "syncDesktopName": true
-    }
+    },
+    "extraResources": [
+      {
+        "from": "..",
+        "to": "house",
+        "filter": [
+          "deploy/**",
+          "engine/**",
+          "keeper/**",
+          "!**/node_modules/**",
+          "!*/test/**",
+          "!**/test-results/**",
+          "!**/.DS_Store"
+        ]
+      }
+    ]
   },
   "desktopName": "wren-desktop.desktop",
   "dependencies": {
-    "electron-updater": "^6.8.11"
+    "electron-updater": "^6.8.11",
+    "ssh2": "^2.0.0"
   }
 }

@@ -1433,3 +1433,12 @@ test('a wake that failed tells why in our own words, never what the machine said
     assert.equal(await alert(), undefined)
   } finally { await w.close() }
 })
+
+test('the desktop app’s own key opens the house, also one without a password; another key doesn’t', async () => {
+  const w = await makeWorld({ web: () => ({ appKeyHash: hashPassword('the key of the app') }) })
+  try {
+    assert.equal((await post(w, '/login', { password: 'the key of the app' })).status, 200)
+    assert.equal((await post(w, '/login', { password: PASSWORD })).status, 200)
+    assert.equal((await post(w, '/login', { password: 'the key' })).status, 401)
+  } finally { await w.close() }
+})

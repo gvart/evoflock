@@ -147,6 +147,14 @@ test('a broken file that was never read whole is not written over', () => {
   assert.equal(readFileSync(join(k, 'models.json'), 'utf8'), '[{"id":"a"')
 })
 
+test('in a house in one container, this computer is the one around it', () => {
+  process.env.AROUND_HOST = 'host.docker.internal'
+  try {
+    for (const a of ['localhost:11434', 'http://127.0.0.1:11434/v1', '[::1]:11434']) assert.equal(normalUrl(a), 'http://host.docker.internal:11434/v1')
+    assert.equal(normalUrl('http://192.168.1.4:1234'), 'http://192.168.1.4:1234/v1')
+  } finally { delete process.env.AROUND_HOST }
+})
+
 test('normalUrl: every way to write one address is the same address', () => {
   for (const u of ['http://host:11434', 'http://host:11434/', 'http://host:11434/v1', 'http://host:11434/v1/', ' host:11434 ', 'HTTP://Host:11434/v1//'])
     assert.equal(normalUrl(u), 'http://host:11434/v1', u)

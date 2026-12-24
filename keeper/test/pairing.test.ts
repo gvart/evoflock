@@ -61,3 +61,12 @@ test('a host removed is forgotten: its pin, and its id is never given again', ()
   assert.equal(hosts.byFingerprint(fingerprint(a.cert)), null)
   assert.equal(pair().hostId, 'h2')
 })
+
+test('the same computer paired again, as after it was installed anew, stays who it was; another one at its address does not become it', () => {
+  const { hosts } = world()
+  const pair = (name: string) => { const { code } = hosts.newCode(); return checkReply(code, hosts.accept(pairRequest(code, newCsr('a').csr, 'https://x:1', name))) }
+  const a = pair('attic'), b = pair('attic'), c = pair('cellar')
+  assert.deepEqual([a.hostId, b.hostId, c.hostId], ['h1', 'h1', 'h2'])
+  assert.equal(hosts.byFingerprint(fingerprint(a.cert)), null, 'the old certificate opens nothing any more')
+  assert.equal(hosts.byFingerprint(fingerprint(b.cert))?.id, 'h1')
+})

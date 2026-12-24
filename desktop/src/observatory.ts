@@ -124,6 +124,17 @@ export class Observatory {
     }
   }
 
+  /** Comes in with the key of a house that the app set up. False: it does not know it. */
+  async enter(key: string): Promise<boolean> {
+    try { return (await this.ask('/login', { password: key })).status === 200 } catch (err) { if (err instanceof LoginNeeded) return false; throw err }
+  }
+  /** A code by which another computer joins this house, good once and for ten minutes. */
+  async code(): Promise<string> {
+    const r = await this.ask('/api/hosts/pair', {}), code = str(r.body.code)
+    if (r.status !== 200 || !code) throw new Error(str(r.body.error) ?? 'this house takes no other computers')
+    return code
+  }
+
   async look(): Promise<Seen> {
     try {
       const rows = list((await this.get('/api/creatures')).creatures).filter((c) => c.alive === true && ID.test(String(c.id)))

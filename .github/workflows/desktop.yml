@@ -4,10 +4,10 @@ name: Desktop app
 # weeks. Only for a release (release.yml calls this with its tag) are they signed, where the keys are there.
 on:
   pull_request:
-    paths: [desktop/**, .github/workflows/desktop.yml]
+    paths: [desktop/**, deploy/**, .github/workflows/desktop.yml, keeper/src/main-*.ts, keeper/src/container*.ts, .dockerignore]
   push:
     branches: [main]
-    paths: [desktop/**, .github/workflows/desktop.yml]
+    paths: [desktop/**, deploy/**, .github/workflows/desktop.yml, keeper/src/main-*.ts, keeper/src/container*.ts, .dockerignore]
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -131,6 +131,7 @@ jobs:
         env:
           APP: ${{ matrix.app }}
           SHOTS: shots
+          HOUSE: 1 # on Linux a real house is made; the others have no Docker for it, and the app has to say so
       # A Mac takes only an update that is signed, so there it can't be tried without the keys.
       - name: What was packed updates itself
         if: ${{ !inputs.tag && runner.os != 'macOS' }}

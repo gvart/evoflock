@@ -19,6 +19,7 @@ if (location.protocol === 'file:') {
     set: (choices) => ask('set', choices),
     choosingKey: (on) => ask('choosingKey', on),
     lookForUpdate: () => ask('lookForUpdate'),
+    addComputer: () => ask('addComputer'),
     getUpdate: () => ask('getUpdate'),
     onChange: (fn) => {
       const heard = (_e, state) => fn(state)
