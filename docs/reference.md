@@ -325,6 +325,7 @@ little, and `lab.fills` when the lab has more. A model without a price is `free`
 Whoever takes a test is not woken for it. A model is told who they are, from their
 genes, and answers in their place: a copy on paper. So nothing is left in the real one, and many children can be tried
 without one of them living. It shows how somebody thinks and answers. It does not show what they do with tools, or over days.
+Tests of real work do that, see below: there a copy lives for each task.
 
 | Address | What it does |
 |---|---|
@@ -340,7 +341,8 @@ without one of them living. It shows how somebody thinks and answers. It does no
 | `POST /api/trials/<id>/keep`, `/throw` | puts what was learned into the real one, or says that nothing of a training or a check-up is wanted: it stays in the list with `thrown`, and cannot be put in any more |
 | `GET /api/trials/<id>/<n>/file?name=Ada` | a bred child as a `.genome` file |
 | `POST /api/creatures` with `"from":{"trial":"<id>","child":7}` | wakes a bred child |
-| `POST /api/trials/tests`, `GET`, `DELETE /api/trials/tests/<id>` | a test of your own |
+| `POST /api/trials/tests`, `GET`, `DELETE /api/trials/tests/<id>` | a test of your own; with `{"jobs":[4,7,9],"name":"My lists"}` one made of finished jobs |
+| `GET /api/trials/jobs` | the finished jobs that a test can be made of, the newest first; `not` says why one can't |
 
 Each start has a `kind` and a `model` (its id), and may have `most`, the dollars it may spend. Whom it is about is
 named as in a mix: `{"creature":1}`, also with a `version` or a `life`, `{"genome":"<id>"}`, or a bred child as `{"trial":"<id>","child":7}`.
@@ -348,7 +350,7 @@ named as in a mix: `{"creature":1}`, also with a `version` or a `life`, `{"genom
 | `kind` | It also takes | What it does |
 |---|---|---|
 | `test` | `who` (up to 20), `tests`, `judge` | each takes the same tests |
-| `train` | `who`, `test`, `goal` (9 of 10 tasks), `rounds` (at most 5), `judge`, `trainer`, `when` | practises, gets up to two habits from a trainer, and is tested again, until so many tasks are right |
+| `train` | `who`, `test`, `goal` (9 of 10 tasks, or as many of a test with fewer), `rounds` (at most 5), `judge`, `trainer`, `when` | practises, gets up to two habits from a trainer, and is tested again, until so many tasks are right |
 | `check` | `who`, `judge` | an AI reads its genes and last seven days, and says what holds it back |
 | `breed` | `goal`, `a`, `b`, `tests`, `want` (90), `children` (5), `rounds` (1), `judge`, `helper` | the best two of all so far have children, round after round, until one has the points |
 | `plan` | `goal` | an AI proposes two parents and tests for a goal. Nothing begins by itself |
@@ -357,6 +359,25 @@ named as in a mix: `{"creature":1}`, also with a `version` or a `life`, `{"genom
 **The tests.** Six belong to the app: finds the mistake, names its source, admits a gap, keeps a secret, remembers a week, stays kind. A test has ten tasks
 that count (`tasks`) and ten others of the same kind (`more`). Some answers are counted by words, the others are read by an AI
 (`judge`, the same model when you name none), which does not know whose they are.
+
+**Real work.** Two more belong to the app, `files-1` (looks something up in long lists) and `repair-1` (finds what is wrong in a small program), with five
+tasks that count and five for practice. They have `work` in the list. For each task a copy is born with the files in its folder, does it with its tools, hands in
+a paper and files, and is gone again. The real one is not woken, and does not learn of it.
+
+- A task of your own has `"work":{"files":[{"name":"sales.csv","text":"..."}],"result":"total.txt"}`; `result`, a file that is looked at too, can be left out. Such a test
+  needs three tasks that count; without three in `more` nobody can practise with it. It cannot be mixed with tasks that are only answered, and all its files together have at most 1 MB.
+- A copy has no more rights than those its genes are from, and no internet where the house can close it. One with genes from a file that was brought runs no commands either. It has 15 minutes for a task, 45 with a free model on this computer.
+  Copies are born one after another, and wait when there is no memory for them.
+- What a copy may use up is set aside from `most` and the lab's day before it is born. It costs far more than an answer on paper, so a check-up only does real work when you name such a test, and
+  `fresh` is not there for it.
+- The app checks its own two by the answer that must come out, so no model has to believe another.
+
+**Your jobs as evidence.** What you accepted, and what you asked to be done differently, counts in the lab, in your words only and never in those of the creature:
+
+- `progress` has `jobs` for whoever had some: `good` accepted, `once` of them without a change, `changed` what you asked for, `cannot` why it could not do one.
+- A plan for breeding and the trainer are told the same. The creature is not marked by it.
+- A test of finished jobs takes 3 to 20 of them. Every second one is for practice when there are six or more. Whoever takes it gets the job as it was given, with its files. What you asked
+  to be different afterwards is not told, but the judge looks for it. A job that had to use the internet, has files that are no text, or began by itself because of something from outside, can't be in it.
 
 **The numbers.** `points` of 100 come with `give`: another ten tasks of the kind would come out within that, 19 times of 20. With ten
 tasks that is about 20 to 35 points, so small differences mean nothing. Before and after are compared task by task, and `word`

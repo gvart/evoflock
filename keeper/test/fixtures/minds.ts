@@ -20,7 +20,7 @@ export const PRICE = { input: 2, cached: 0.1, write: 2.5, output: 10 }
 const read = (f: string) => { try { return readFileSync(f, 'utf8') } catch { return '' } }
 
 /** The real steward over a creature 1 that lives, has Claude and is running, with a folder for the models. */
-export function mindWorld(o: { alive?: boolean; login?: boolean; relayPort?: number; test?: NonNullable<StewardOptions['models']>['test']; free?: NonNullable<StewardOptions['models']>['free']; plan?: NonNullable<StewardOptions['models']>['plan'] } = {}) {
+export function mindWorld(o: { alive?: boolean; login?: boolean; relayPort?: number; test?: NonNullable<StewardOptions['models']>['test']; free?: NonNullable<StewardOptions['models']>['free']; plan?: NonNullable<StewardOptions['models']>['plan']; lab?: StewardOptions['lab'] } = {}) {
   const c = containerWorld()
   const l = lifeWorld()
   const { e } = l
@@ -48,7 +48,7 @@ export function mindWorld(o: { alive?: boolean; login?: boolean; relayPort?: num
     central: centralFor(accounts, 1),
     disconnect: () => takeBack(connections, 1),
   }
-  const s = makeSteward({ roots: c.roots, host: c.host, one, clock: e.clock, owner: () => e.owner, accounts, connections, models: { dir: models, relayPort: o.relayPort ?? 8091,
+  const s = makeSteward({ roots: c.roots, host: c.host, one, clock: e.clock, owner: () => e.owner, accounts, connections, ...(o.lab ? { lab: o.lab } : {}), models: { dir: models, relayPort: o.relayPort ?? 8091,
     lists: async (provider, ids, key) => { listed.asked.push([provider, ids, key]); const now = typeof listed.now === 'function' ? listed.now(key) : listed.now; if (now instanceof Error) throw now; return Object.assign(now.filter((m) => ids.includes(m.id)), (now as Prices).open ? { open: true as const } : {}) },
     ...(o.test ? { test: o.test } : {}), ...(o.free ? { free: o.free } : {}), ...(o.plan ? { plan: o.plan } : {}) } })
   const mindOf = (id: number) => { const t = read(join(id === 1 ? e.dataDir : pathsOf(c.roots, id).data, 'control', 'mind.json')); return t ? JSON.parse(t) : null }

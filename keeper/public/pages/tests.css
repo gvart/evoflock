@@ -19,3 +19,7 @@
 .xt-ln { position: relative; height: 6px; margin: 0 7px; border-radius: 3px; background: var(--press) } .xt-ln > * { position: absolute } .xt-ln u { top: 0; height: 6px; background: var(--edge-hi) } .xt-ln i { top: -4px; margin-left: -7px }
 @media (prefers-reduced-motion: reduce) { .xt-ring { transition: none } }
 .xt-n { display: block } .xt-all { margin: 0; padding-left: 22px } .xt-all li { margin: 0 0 10px }
+.xt-jb { margin-top: 34px } .xt-jh { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px } .xt-jh h3 { margin: 0; font-size: 20px; font-weight: 650 }
+.xt-j { display: flex; gap: 14px; padding: 14px 0; border-top: 1px solid var(--line) } .xt-j:first-of-type { margin-top: 12px } .xt-j > div { min-width: 0; overflow-wrap: anywhere } .xt-j p { margin: 2px 0 0 }
+.xt-js { display: grid; margin-top: 14px } .xt-js label { display: flex; gap: 12px; align-items: start; min-height: 44px; padding: 10px 0; border-top: 1px solid var(--line); cursor: pointer } .xt-js input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--acc) } .xt-js label > span { min-width: 0; overflow-wrap: anywhere } .xt-js .sm { display: block } .xt-js :disabled + span { color: var(--t2) }
+.xt-jt { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2 }
