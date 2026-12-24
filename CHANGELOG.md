@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/gvart/wren/compare/v0.1.0...v0.2.0) (2026-12-24)
+
+
+### New
+
+* choose where your agents live: on this computer, or on another one that the app sets up ([e19e851](https://github.com/gvart/wren/commit/e19e85124a269823cdba5409808087886c524bbe))
+
 ## 0.1.0 (2026-12-24)
 
 
