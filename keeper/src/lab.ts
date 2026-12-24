@@ -29,6 +29,37 @@ export type Costs = {
   /** the short tests of a model */ tests: number
 }
 
+/** What the relay says of the last days; dollars. */
+export type DaysAsCounted = { since: number | null; days: { start: number; end: number; of: { model: string; creature: number; lab: boolean; usd: number }[] }[] }
+/** What the last days cost, today last. Every `days` below has one amount for each of `days` above. */
+export type SpentDays = {
+  /** the first call that is still kept; null: nothing was ever counted */ since: number | null
+  days: { start: number; end: number; usd: number }[]
+  /** each life that spent something. A place can have had more than one: a day on which one ended and the next began counts for the next */
+  creatures: { creature: number; life: number | null; name: string | null; alive: boolean; usd: number; days: number[] }[]
+  /** name: null for one that was removed since */
+  models: { id: string; name: string | null; usd: number; days: number[] }[]
+  /** with the copies that were made for it */ lab: { usd: number; days: number[] }
+  /** the short tests of a model */ tests: { usd: number; days: number[] }
+}
+export function spentDays(c: DaysAsCounted, name: (model: string) => string | null, lifeAt: (creature: number, day: { start: number; end: number }) => { life: number; name: string | null; alive: boolean } | null): SpentDays {
+  const micro = (n: number) => Math.round(n * 1e6) / 1e6, none = () => ({ usd: 0, days: c.days.map(() => 0) })
+  const lab = none(), tests = none(), models = new Map<string, SpentDays['models'][number]>(), creatures = new Map<string, SpentDays['creatures'][number]>()
+  const had = <K, V>(m: Map<K, V>, k: K, make: () => V): V => { let v = m.get(k); if (v === undefined) m.set(k, (v = make())); return v }
+  c.days.forEach((d, i) => {
+    for (const x of d.of) {
+      const who = x.lab ? lab : !x.creature ? tests : (() => {
+        const l = lifeAt(x.creature, d)
+        return had(creatures, `${x.creature} ${l?.life ?? ''}`, () => ({ creature: x.creature, life: l?.life ?? null, name: l?.name ?? null, alive: l?.alive ?? false, ...none() }))
+      })()
+      for (const to of [who, had(models, x.model, () => ({ id: x.model, name: name(x.model), ...none() }))]) { to.usd += x.usd; to.days[i]! += x.usd }
+    }
+  })
+  const round = <T extends { usd: number; days: number[] }>(x: T): T => ({ ...x, usd: micro(x.usd), days: x.days.map(micro) })
+  const list = <T extends { usd: number; days: number[] }>(m: Map<string, T>) => [...m.values()].map(round).filter((x) => x.usd > 0).sort((a, b) => b.usd - a.usd)
+  return { since: c.since, days: c.days.map((d) => ({ start: d.start, end: d.end, usd: micro(d.of.reduce((n, x) => n + x.usd, 0)) })), creatures: list(creatures), models: list(models), lab: round(lab), tests: round(tests) }
+}
+
 /** One sort of call that is about to be made: so many of them, each with a text of so many bytes, and an answer of so many tokens, as
  *  a guess and at most. */
 export type Work = { calls: number; bytes: number; answer: number; atMost?: number }

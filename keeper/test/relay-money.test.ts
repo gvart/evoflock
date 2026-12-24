@@ -1069,3 +1069,15 @@ test('what one creature spent in a stretch of time: only the helper is told', as
   assert.equal((await w.get(`/spend/of?creature=2&from=${from}`)).status, 401, 'not a creature')
   for (const q of ['', 'creature=2', 'creature=x&from=1', 'creature=2&from=-1', 'creature=2&from=1&to=x']) assert.equal((await w.get(`/spend/of?${q}`, word)).status, 400, q)
 })
+
+test('what the last days cost: only the helper is told, in dollars', async (t) => {
+  const w = await tillWorld(t, [hi()])
+  const word = readDesk(w.dir).ask
+  w.fake.dates(w.now)
+  assert.equal((await w.call()).status, 200)
+  await until(() => w.openNow() === 0)
+  const { days } = (await w.get('/spend/days?n=7', word)).json as { days: { of: { creature: number; lab: boolean; usd: number }[] }[] }
+  assert.deepEqual([days.length, days.slice(0, 6).every((d) => !d.of.length), days[6]!.of.map((x) => [x.creature, x.lab, x.usd])], [7, true, [[2, false, usd(paid(1000, 100))]]])
+  assert.equal((await w.get('/spend/days?n=7')).status, 401, 'not a creature')
+  for (const n of ['', '0', '57', 'x', '1.5']) assert.equal((await w.get(`/spend/days?n=${n}`, word)).status, 400, n)
+})

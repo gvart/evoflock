@@ -12,7 +12,7 @@ test('the house has what its size needs, and each row leads somewhere', async ({
   const rows = page.getByRole('navigation', { name: 'The house' }).getByRole('link')
   const names = () => rows.locator('b').allInnerTexts()
   await expect(page.getByText(/^Three creatures on this computer\./)).toBeVisible()
-  await expect.poll(names).toEqual(['Team', 'Train', 'Boards', 'Alba’s day', 'Models', 'Connections', 'Computers', 'Size', 'This app', 'Safety and privacy'])
+  await expect.poll(names).toEqual(['Team', 'Train', 'Boards', 'Alba’s day', 'Models', 'Connections', 'Computers', 'Size', 'This app', 'Safety and privacy', 'Costs'])
   await page.evaluate(() => import('/lib/look.js' as string).then((m) => m.setSize('lab')))
   await expect.poll(async () => (await names()).slice(0, 4)).toEqual(['Everyone', 'Team', 'Lab', 'Boards'])
   await page.evaluate(() => import('/lib/look.js' as string).then((m) => m.setSize('one')))

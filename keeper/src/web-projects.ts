@@ -71,11 +71,12 @@ export function projectRoutes(c: ProjectContext) {
     }
   }
 
-  async function answer(req: IncomingMessage, at: string): Promise<unknown> {
+  async function answer(req: IncomingMessage, at: string, q: URLSearchParams): Promise<unknown> {
     const method = req.method ?? 'GET', all = projects()
     const [, pid, rest = ''] = /^(?:\/(\d{1,12})(\/.*)?)?$/.exec(at) ?? [undefined, undefined, '?']
     const id = Number(pid), step = /^\/steps\/(\d{1,12})(?:\/(done|answer))?$/.exec(rest)
     if (method === 'GET') {
+      if (at === '/costs') { const from = q.get('from') ?? ''; if (!/^\d{1,15}$/.test(from)) throw new No('from must be a time in milliseconds'); return { projects: all.costsSince(Number(from)) } }
       if (at === '') return { projects: timed(all.list()), waiting: all.waiting() }
       if (pid && rest === '') return { project: whole(all.get(id)), waiting: all.waiting().filter((w) => w.project === id) }
       if (pid && rest === '/log') return { log: all.log(id) }
@@ -107,7 +108,7 @@ export function projectRoutes(c: ProjectContext) {
   return {
     async route(req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
       if (path !== '/api/team-projects' && !path.startsWith('/api/team-projects/')) return false
-      try { c.json(res, 200, await answer(req, path.slice('/api/team-projects'.length))) } catch (err) {
+      try { c.json(res, 200, await answer(req, path.slice('/api/team-projects'.length), new URL(req.url ?? '', 'http://x').searchParams)) } catch (err) {
         if (!(err instanceof No)) { console.error('web: projects', err); c.json(res, 500, { ok: false, error: 'the projects failed; the log has the details' }) } else c.json(res, err.status, { ok: false, error: err.message, ...err.more })
       }
       return true

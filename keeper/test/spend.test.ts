@@ -686,3 +686,20 @@ test('dayStart agrees with localDay of the engine on every hour of 2026 in four 
     }
   }
 })
+
+test('the last days: each from midnight to midnight where the owner lives, also when a clock was changed, today last', (t) => {
+  const w = count(t, at('2026-10-24T12:00:00+02:00'))
+  assert.deepEqual([w.s.days(2).since, w.s.days(2).days.map((d) => d.of)], [null, [[], []]])
+  const first = w.now
+  paid(w.s, 5); paid(w.s, 7); paid(w.s, 3, { model: 'b' })
+  w.now = at('2026-10-25T23:59:00+01:00'); paid(w.s, 11, { creature: 0, lab: BIG })
+  w.now = at('2026-10-26T00:01:00+01:00'); take(w.s, 13)
+  const { since, days } = w.s.days(4)
+  assert.equal(since, first)
+  assert.deepEqual(days.map((d) => (d.end - d.start) / HOUR), [24, 24, 25, 24])
+  assert.deepEqual(days.map((d) => d.start), ['2026-10-23T00:00+02:00', '2026-10-24T00:00+02:00', '2026-10-25T00:00+02:00', '2026-10-26T00:00+01:00'].map(at))
+  assert.deepEqual(days.map((d) => d.of), [[], [{ model: 'a', creature: 2, lab: false, cost: 12 }, { model: 'b', creature: 2, lab: false, cost: 3 }], [{ model: 'a', creature: 0, lab: true, cost: 11 }], [{ model: 'a', creature: 2, lab: false, cost: 13 }]], 'an open call counts with what was set aside')
+  assert.deepEqual(w.s.days(1).days, days.slice(3))
+  for (const n of [0, 1.5, 57]) assert.throws(() => w.s.days(n), /not kept/)
+  assert.equal(w.s.days(56).days.length, 56)
+})
