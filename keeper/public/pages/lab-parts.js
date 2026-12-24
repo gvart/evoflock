@@ -49,7 +49,7 @@ try { brain = localStorage.getItem('labModel') } catch { /* private window */ }
 export const brainOf = (list) => (list.find((m) => m.id === brain) ?? list.find((m) => m.test?.answered) ?? list[0])?.id ?? null
 export const brainPick = (list, redraw, label = 'Which model thinks') => (list.length < 2 ? '' : html`<div class="lbr"><span class="lab" aria-hidden="true">${label}</span>${pick({ value: brainOf(list), options: list.map((m) => ({ value: m.id, label: m.name })), label, onchange: (v) => { brain = v; try { localStorage.setItem('labModel', v) } catch { /* private window */ } redraw() } })}</div>`)
 /** Said in place of a start when no model can be asked. */
-export const noBrain = () => note('The lab needs a model with a key of its own, or one on this computer. A Claude plan can’t be used here.', html`<a class="btn" href=${href('models')}>Add a model</a>`, true)
+export const noBrain = () => note('The lab needs a model with a key of its own, or one on this computer. A Claude plan can’t be used here. A Max, Ultra or Team plan has monthly credits for a key, though.', html`<a class="btn" href=${href('models')}>Add a model</a>`, true)
 
 const going = new WeakSet()
 /** Asks what it would cost, shows the jar when it is much, and starts it. Gives the server's answer, or null when it was not started.

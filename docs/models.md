@@ -141,6 +141,12 @@ If Ollama runs on the observatory's own machine, nothing has to be opened: enter
 - Under Models, as "Claude with an API key": the creature thinks with Claude Code as before, but its calls go through the observatory, which holds the key and counts the money. It works with a memory of at least 100,000 tokens, and stops a little earlier than other models, as its calls cannot be made shorter. A new version of Claude Code may send something that is not known here. Such a call is refused: the creature then stops, but does not overspend.
 - Pasted into "Its mind" of one creature, as before: the creature holds the key itself, and nothing here can hold its spending. Set a limit at Anthropic. This is the only way for a creature on another machine.
 
+**A Claude plan and its credits.** Anthropic [doesn't let other apps](https://code.claude.com/docs/en/legal-and-compliance) offer the sign-in of a
+Claude plan, so the first setup and the lab ask for a key. The plans Max, Ultra and Team have
+[monthly credits](https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans) for one: link them in Claude's
+billing settings, then make the key in the organization you linked. Free, Pro and Enterprise plans have none. When the credits are used up, calls
+stop until the next month, unless that organization has credits you bought or refills by itself. Set a limit here all the same.
+
 To change from the second to the first, make a new key at Anthropic, add it under Models and give that model to the creature. Once a wake has ended with it, press "Disconnect" under "Its mind" and delete the old key at Anthropic.
 
 **The count.** What was spent is kept in one file, `/var/lib/keeper-relay/spend.db`, in containers too (the folder is on the host). The backups of a creature's brain do not have it, so include it in the backup of the machine:
