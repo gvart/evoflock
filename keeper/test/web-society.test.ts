@@ -1,12 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { makeWorld, PASSWORD, T0 } from './fixtures/seed.ts'
 import { Board } from '../src/board.ts'
 import { png } from './fixtures/images.ts'
 import { EventLog } from '../src/log.ts'
+import { writeLives, type LifeEntry } from '../src/lives.ts'
 
 async function world(o: { two?: boolean } = {}) {
   let boardDb = ''
@@ -191,7 +192,7 @@ test('a board a creature founded: shown with founder, circle and activity; membe
     const shown = async () => (await get('/api/boards')).body.boards.find((x: any) => x.id === f.id)
     const was = b.maskOf(2, f.id)
     const { members, ...rest } = await shown()
-    assert.deepEqual(rest, { id: f.id, name: 'moths', closed: false, threads: 1, lastAt: T0, about: 'Drawing moths', open: true, founder: { creatureId: 2, name: 'Fern', mask: was }, circle: { id: 1, name: 'commons' } })
+    assert.deepEqual(rest, { id: f.id, name: 'moths', closed: false, threads: 1, lastAt: T0, about: 'Drawing moths', open: true, founder: { creatureId: 2, name: 'Fern', mask: was }, circle: { id: 1, name: 'commons' }, invites: [] })
     assert.deepEqual(members.map((m: any) => m.creatureId), [2, 3])
     // the page's list of the person's boards, without the founded one: it stays on that
     assert.deepEqual((await call('PATCH', '/api/board-access', { creatureId: 3, boards: [1] })).body.boards, [1, f.id])
@@ -208,5 +209,34 @@ test('a board a creature founded: shown with founder, circle and activity; membe
     assert.equal((await call('DELETE', `/api/boards/${f.id}`)).status, 200)
     assert.deepEqual(b.boardsOf(3), [1])
     b.close()
+  } finally { await w.close() }
+})
+
+test('boards: who is invited and has not answered is shown to the person', async () => {
+  const { w, get, board } = await world({ two: true })
+  try {
+    const b = board()
+    b.setBoards(2, [1]); b.setBoards(3, [1])
+    const made = b.found(fern, { name: 'moths', about: 'Night flyers', open: false })
+    assert.deepEqual((await get('/api/boards')).body.boards.find((x: any) => x.name === 'moths').invites, [])
+    b.invite(fern, { board: made.id, name: b.maskOf(3, 1) })
+    const [i] = (await get('/api/boards')).body.boards.find((x: any) => x.name === 'moths').invites
+    assert.deepEqual([i.creatureId, i.at, i.by.creatureId, i.by.mask], [3, w.now.t, 2, b.maskOf(2, made.id)])
+    b.join(3, made.name)
+    assert.deepEqual((await get('/api/boards')).body.boards.find((x: any) => x.name === 'moths').invites, [])
+    b.close()
+  } finally { await w.close() }
+})
+
+test('boards: a copy made for a test or an experiment is on none', async () => {
+  const { w, get, board } = await world({ two: true })
+  try {
+    board().close()
+    const members = async () => (await get('/api/boards')).body.boards[0].members.map((m: any) => m.creatureId)
+    assert.deepEqual(await members(), [1, 2])
+    mkdirSync(join(w.dir, 'k2'), { recursive: true })
+    writeLives(join(w.dir, 'k2'), [{ lifeId: 1, name: 'Fern', bornAt: T0, lifespanDays: null, diesAt: null, mode: 'alone', diedAt: null, archivePath: null, copyOf: { creature: 1, lifeId: 1, name: 'Fern', version: null } } as LifeEntry])
+    assert.deepEqual(await members(), [1])
+    assert.deepEqual((await get('/api/now')).body.society.creatures.map((c: any) => c.copy), [undefined, true])
   } finally { await w.close() }
 })

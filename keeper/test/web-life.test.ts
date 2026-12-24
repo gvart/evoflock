@@ -35,7 +35,7 @@ test('setup: status with Claude checked by the helper, each step kept, a new pas
     const cookie = await login(w)
     w.onSend.fn = (c: any) => { w.reply.next = c.do === 'claude-status' ? { ok: true, claude: { state: 'not-connected', kind: null, checkedAt: T0 } } : { ok: true } }
     let s = await json(w, '/api/setup', cookie)
-    assert.deepEqual(s, { setupDone: false, choices: {}, passwordChanged: false, claude: { state: 'not-connected', kind: null, checkedAt: T0 } })
+    assert.deepEqual(s, { setupDone: false, size: null, choices: {}, passwordChanged: false, claude: { state: 'not-connected', kind: null, checkedAt: T0 } })
     assert.equal(JSON.stringify(s).includes('TOKEN'), false)
     assert.equal((await json(w, '/api/now', cookie)).setupDone, false)
     const step = async (step: string, data: unknown) => post(w, '/api/setup', { step, data }, { cookie })
@@ -48,6 +48,8 @@ test('setup: status with Claude checked by the helper, each step kept, a new pas
     assert.equal((await step('password', { password: 'short' })).status, 400)
     assert.equal((await step('password', { password: 'a much longer one' })).status, 200)
     assert.equal((await step('nope', {})).status, 400)
+    for (const size of ['huge', null, 1]) assert.equal((await step('size', { size })).status, 400)
+    assert.equal(((await (await step('size', { size: 'one' })).json()) as any).setup.size, 'one')
     s = await (await step('done', {})).json() as any
     assert.equal(s.setup.setupDone, true)
     assert.deepEqual(s.setup.choices, { models: { routine: 'opus', deep: 'opus' }, nightStartHour: 23, nightEndHour: 7, safety: { backups: true, alerts: true, saidVsDid: false } })
@@ -55,6 +57,10 @@ test('setup: status with Claude checked by the helper, each step kept, a new pas
     assert.equal((await post(w, '/login', { password: PASSWORD })).status, 401, 'the old password no longer works')
     await login(w, 'a much longer one')
     assert.equal((await json(w, '/api/now', cookie)).setupDone, true)
+    // the size can be changed at any time, and takes nothing away
+    assert.equal((await step('size', { size: 'lab' })).status, 200)
+    s = await json(w, '/api/setup', cookie)
+    assert.deepEqual([s.size, s.setupDone, s.choices.nightStartHour], ['lab', true, 23])
   } finally { await w.close() }
 })
 
