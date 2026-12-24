@@ -329,7 +329,7 @@ function nowCopy(n, st) {
   switch (st.card === 'stopped' ? 'stopped' : st.card === 'error' && n.brain !== 'ok' ? 'error' : st.body) {
     case 'dead': {
       const c = n.creature
-      const days = Math.max(1, Math.round(((c.diesAt ?? t) - c.bornAt) / DAY))
+      const days = Math.max(1, Math.round(((c.diesAt ?? t) - c.bornAt - (c.pausedMs ?? 0)) / DAY))
       return { h: 'Its life is over.', s: `${nameOf(n)} lived ${days === 1 ? '1 day' : `${days} days`}${c.lifespanDays ? ', as it was told' : ''}` }
     }
     case 'stopped': return { h: `${nameOf(n)} is stopped`, s: `Not by you · ${n.aliveAt ? `last heard from ${atTime(n.aliveAt, t)}` : `it was due ${atTime(n.nextWakeAt, t)}`}` }

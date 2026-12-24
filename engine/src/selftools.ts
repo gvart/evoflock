@@ -13,6 +13,7 @@ import type { Config } from "./config.ts";
 import { loadConfig } from "./config.ts";
 import { openBrainDb } from "./db.ts";
 import { FIVE_HOURS, energyLevel, opensAt, restInterval } from "./energy.ts";
+import { markWork } from "./day.ts";
 import { activeWindow, restCap } from "./schedule.ts";
 import { energyBand, localZone, span } from "./context.ts";
 import { clockAt, lastWakeAt, quietFrom, readLife } from "./lifespan.ts";
@@ -98,9 +99,10 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
     });
 
   tool("set_goal", "Give yourself something to work toward, with the reason you want it, and if you like the steps that get you there.",
-    { text: z.string().min(1), reason: z.string(), steps: z.array(z.string().min(1)).optional() },
+    { text: z.string().min(1), reason: z.string(), steps: z.array(z.string().min(1)).optional(), asked: z.boolean().optional().describe("true when your person asked you for it: then it is work") },
     (a) => {
       const g = brain.setGoal(a.text, a.reason, wakeId, a.steps ?? []);
+      if (a.asked === true) markWork(brain, g.id);
       return { id: g.id, steps: brain.steps(g.id).map((s) => ({ id: s.id, text: s.text })) };
     });
 
@@ -172,7 +174,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
   const tooEarly = (): string | null => {
     if (brain.state("restTurnedBack") === String(wakeId)) return null;
     const w = brain.wakeById(wakeId);
-    if (!w || w.kind !== "wake" || w.reason === "message") return null;
+    if (!w || w.kind !== "wake" || w.reason === "message" || config.onCall) return null;
     const { endsAt } = wakeEndNow();
     // with the money about to end, one more call could be the one too many
     if (typeof endsAt !== "number" || money()?.ending) return null;
@@ -261,6 +263,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       const open = opensAt(nextWakeAt, config, today, moneyAt);
       const at = open > quietFrom(last, paid()) ? last : open;
       const later = at !== last;
+      if (config.onCall && later) return `Your note is kept. You are on call: you sleep until your person writes to you.${a.restart === true ? " Your engine starts again after this wake." : ""} ${done}`;
       const sooner = life?.mode !== "alone" && opensAt(now, config, today, moneyAt) < at;
       const but = later ? ` A long sleep or little energy can make it later${sooner ? ", a message sooner" : ""}.` : sooner ? " A message can make it sooner." : "";
       return `Your note is kept. You will wake again at ${clockAt(at, localZone(config.timeZone))}${later ? " at the earliest" : ""}, in ${span(at - now)}.${but}${a.restart === true ? " Your engine starts again after this wake." : ""} ${done}`;
