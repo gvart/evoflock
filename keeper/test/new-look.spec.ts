@@ -109,6 +109,7 @@ test('the heads open the one chat, and what is written there is sent once', asyn
 test('pausing works from the page, and can be ended there', async ({ page }) => {
   await enter(page, '#/c/2')
   await page.getByRole('button', { name: 'Pause it for a while' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /tomorrow/i }).click()
   await expect(page.getByRole('heading', { name: 'Moss is on pause' })).toBeVisible()
   await page.getByRole('button', { name: 'End the pause' }).click()
   await expect(page.getByRole('heading', { name: 'Moss is resting' })).toBeVisible()

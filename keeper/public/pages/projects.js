@@ -78,7 +78,7 @@ const adds = (cx, p) => (cx.state.form?.id === 0 ? stepForm(cx, p, null) : html`
 function sentence(p, s) {
   const n = nameIn(s.who)
   if (BEFORE.includes(p.state)) return s.about || (s.minutes ? `Takes about ${long(s.minutes * 60_000)}.` : '')
-  if (s.state === 'working') return s.progress?.text ? `${s.progress.text}, ${when(s.progress.at)}.` : `${n} is on it${s.worked > 60_000 ? `, ${long(s.worked)} so far` : ''}.`
+  if (s.state === 'working') return s.progress?.text ? `${s.progress.text.trim().replace(/[.,;]+$/, '')}, ${when(s.progress.at)}.` : `${n} is on it${s.worked > 60_000 ? `, ${long(s.worked)} so far` : ''}.`
   if (s.state === 'done') return s.result ? '' : `${s.who ? `${n} is` : 'You are'} done with it.`
   if (s.state === 'waits') return `Begins ${says(p, s).replace(/^A/, 'a').replace(/^First$/, 'at the start')}.`
   if (s.state === 'ready') return s.who ? `${n} takes it up when it is awake and free.` : 'It is your turn.'

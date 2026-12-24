@@ -3,7 +3,7 @@ import { of } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
 import { house, nameOf, refresh, stateOf } from '../lib/house.js'
 import { empty } from '../lib/parts.js'
-import { clock, DAY, midnight, MIN, when } from '../lib/time.js'
+import { clock, morning, when } from '../lib/time.js'
 import { ask, did, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { frame } from './app-frame.js'
@@ -12,8 +12,6 @@ import { quiet } from './team-parts.js'
 
 const PLANS = [['sonnet', 'Sonnet'], ['opus', 'Opus'], ['haiku', 'Haiku']].map(([value, label]) => ({ value, label }))
 const HOURS = [20, 21, 22, 23, 0, 1, 2, 3, 4].map((h) => ({ value: h, label: `${String(h).padStart(2, '0')}:00` }))
-/** Seven in the morning, in so many days. */
-const morning = (days) => midnight(midnight(Date.now()) + days * DAY + 12 * 60 * MIN) + 7 * 60 * MIN
 const long = (ms) => `${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' }).format(ms)}, ${clock(ms)}`
 
 async function change(cx, fn, words) {

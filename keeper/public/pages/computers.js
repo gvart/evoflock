@@ -60,6 +60,6 @@ export default {
   view(cx) {
     const { hosts, alone } = cx.data, off = hosts.filter((h) => h.status === 'unreachable').length, n = hosts.length + 1
     const line = n === 1 ? 'One computer, this one.' : `${NUM[n] ?? n} computers, ${off ? `${off === 1 ? 'one' : off} can’t be reached` : hosts.some((h) => h.status !== 'online') ? 'one not heard from yet' : n === 2 ? 'both on' : 'all on'}.`
-    return frame(cx, { title: 'Where they live', line, body: html`<div class="cpg">${card(cx, null)}${hosts.map((h) => card(cx, h))}${alone ? html`<section class="cpa" key="add"><h2 class="h2">Add a computer</h2><p class="asn">This house keeps to one computer. Others can join a house that was set up with Wren’s own installation.</p></section>` : add(cx)}</div>` })
+    return frame(cx, { title: 'Where they live', line, body: html`${(house.needs?.machine ?? []).map((m) => html`<p class="cpw2" role="status">${icon('warn', 18)}<span>${m.text}</span></p>`)}<div class="cpg">${card(cx, null)}${hosts.map((h) => card(cx, h))}${alone ? html`<section class="cpa" key="add"><h2 class="h2">Add a computer</h2><p class="asn">This house keeps to one computer. Others can join a house that was set up with Wren’s own installation.</p></section>` : add(cx)}</div>` })
   },
 }

@@ -1,12 +1,12 @@
 // The one chat of the app. The heads at the edge, the page Talk and every "Write to ..." show these same rooms and words.
 import { Failed, get, post, patch, del, put } from './api.js'
-import { nameOf, byId, refresh } from './house.js'
+import { nameOf, byId, house, refresh } from './house.js'
 import { ask, say as tell } from './ui.js'
 
 export const chat = {
   /** GET /api/chat: each with unread and last. kind 'one': you and one creature; 'room': more */ rooms: [], creatures: [], known: [],
   loaded: false, /** room id -> its words, oldest first */ words: new Map(), /** room id -> there are older ones that were not asked for */ more: new Map(),
-  /** GET /api/commands */ commands: [],
+  /** GET /api/commands */ commands: [], /** "Write to …" was pressed: the page Talk begins in the box */ write: null,
 }
 const listeners = new Set()
 export const onChat = (fn) => { listeners.add(fn); return () => listeners.delete(fn) }
@@ -16,8 +16,8 @@ export const roomOf = (id) => chat.rooms.find((r) => String(r.id) === String(id)
 /** The room of you and this creature alone. */
 export const roomWith = (creature) => chat.rooms.find((r) => r.kind === 'one' && !r.closed && String(r.creature) === String(creature)) ?? null
 export const roomName = (r) => (r.kind === 'one' ? nameOf(byId(r.creature)) || chat.creatures.find((c) => String(c.id) === String(r.creature))?.name || 'Someone' : r.name ?? 'A room')
-/** Open rooms whose creature lives, or that have more than one in them. */
-export const openRooms = () => chat.rooms.filter((r) => !r.closed)
+/** The open rooms. A copy in a test or an experiment is nobody to talk to. */
+export const openRooms = () => chat.rooms.filter((r) => !r.closed && !(r.kind === 'one' && house.copies.some((c) => String(c.id) === String(r.creature))))
 export const unread = () => openRooms().reduce((n, r) => n + (r.unread ?? 0), 0)
 
 let busy = null

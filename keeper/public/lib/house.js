@@ -1,6 +1,6 @@
 // What every page knows: who lives here and how they are. One poll for the whole app; pages listen with onHouse().
 import { get } from './api.js'
-import { setZone } from './time.js'
+import { clock, setZone } from './time.js'
 
 export const house = {
   /** [{id, name, alive, awake, mode, state, lifeId, day, mood, host, body, on call ...}] as GET /api/creatures has them, with `body` from their evolution */
@@ -22,6 +22,8 @@ export const byId = (id) => [...house.creatures, ...house.copies].find((c) => St
 export const chosen = () => byId(house.chosen) ?? house.creatures.find((c) => c.alive) ?? house.creatures[0] ?? null
 export const living = () => house.creatures.filter((c) => c.alive)
 
+/** When one that sleeps hears what is said to it: "at 15:03", or '' when nobody knows. */
+export const hearsAt = (c) => (c?.nextWakeAt > Date.now() + 30_000 ? `at ${clock(c.nextWakeAt)}` : '')
 /** How it is, in a word and a line. `now`: its /now, if there is one. */
 export function stateOf(c, now = String(c?.id) === String(house.chosen) ? house.now : null) {
   if (!c) return { is: 'none', word: 'nobody' }

@@ -28,3 +28,5 @@ export function long(ms) {
 }
 /** "just now", "12 min ago" */
 export const ago = (ms, now = Date.now()) => (now - ms < 90_000 ? 'just now' : `${long(now - ms)} ago`)
+/** Seven in the morning, in so many days. */
+export const morning = (days) => midnight(midnight(Date.now()) + days * DAY + 12 * 60 * MIN) + 7 * 60 * MIN

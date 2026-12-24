@@ -81,7 +81,7 @@ test('nobody is called fine while something could not be looked at', async ({ pa
   await change(page, '/needs', () => ({ ...NEEDS(), creatures: [], others: [], count: 0, unseen: [{ what: 'jobs', why: 'unreadable' }] }))
   await enter(page, house.base, '#/morning', { size: 'lab' })
   await expect(page.getByRole('heading', { name: 'Nobody asked for you' }).first()).toBeVisible()
-  await expect(page.getByText('Not known just now: jobs.').first()).toBeVisible()
+  await expect(page.getByText('Can’t be asked just now: jobs').first()).toBeVisible()
   await expect(page.getByText(/are fine/)).toHaveCount(0)
 })
 

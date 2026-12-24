@@ -174,3 +174,16 @@ for (const [width, height, theme] of [[1440, 900, 'light'], [1440, 900, 'dark'],
     expect(wrong).toEqual([])
   })
 }
+
+test('the film can be skipped, and what was answered is there after loading again, but no password', async ({ page }) => {
+  await enter(page)
+  await press(page, 'Skip')
+  await expect(page.locator('.flt')).toHaveClass(/on/)
+  await to(page, '#/start/2')
+  await page.getByLabel('What should they call you?').fill('Ada')
+  await page.reload()
+  await expect(page.getByLabel('What should they call you?')).toHaveValue('Ada')
+  expect(await page.evaluate(() => sessionStorage.getItem('startAnswers'))).not.toContain('pass')
+  await to(page, '#/start')
+  await expect(page.getByRole('button', { name: 'Skip' })).toHaveCount(0)
+})

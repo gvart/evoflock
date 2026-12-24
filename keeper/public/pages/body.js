@@ -6,7 +6,7 @@ import { empty } from '../lib/parts.js'
 import { date } from '../lib/time.js'
 import { dialog, icon, isPhone, slider } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { change, zoneHere } from './jobs-parts.js'
+import { change, timeField, zoneHere } from './jobs-parts.js'
 import { bodyWords, command, GLOWS, head, isHere, over, quiet, SIDES } from './versions-parts.js'
 
 const PART = { sign: 'first sign', shape: 'shape', second: 'second sign', glow: 'glow' }, NONE = { sign: null, shape: null, second: null, glow: null }
@@ -52,7 +52,7 @@ const MORE = {
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
 async function more(cx, side) {
   const who = nameOf(cx.creature), d = { text: MORE[side][0], time: MORE[side][1] }
-  const yes = await dialog({ label: `More for its ${SIDES[side].name.toLowerCase()} side`, view: (close, draw) => html`<h2 class="dlh">More for its ${SIDES[side].name.toLowerCase()} side</h2><p class="dlt">${who} gets this as a job every day. It can say that it can’t.</p><label for="bot" class="lab bo-lb">What it does</label><textarea id="bot" class="fd bo-tx" maxlength="4000" value=${d.text} oninput=${(_e, t) => { d.text = t.value; draw() }}></textarea><label for="boh" class="lab bo-lb">Every day at</label><input id="boh" type="time" class="fd" value=${d.time} oninput=${(_e, t) => { d.time = t.value; draw() }}><div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(false)}>Not now</button><button type="button" class="btn pri" ?disabled=${!d.text.trim() || !d.time} onclick=${() => close(true)}>Give it this job</button></div>` })
+  const yes = await dialog({ label: `More for its ${SIDES[side].name.toLowerCase()} side`, view: (close, draw) => html`<h2 class="dlh">More for its ${SIDES[side].name.toLowerCase()} side</h2><p class="dlt">${who} gets this as a job every day. It can say that it can’t.</p><label for="bot" class="lab bo-lb">What it does</label><textarea id="bot" class="fd bo-tx" maxlength="4000" value=${d.text} oninput=${(_e, t) => { d.text = t.value; draw() }}></textarea><label for="boh" class="lab bo-lb">Every day at</label>${timeField({ id: 'boh', value: d.time, onchange: (v) => { d.time = v; draw() } })}<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(false)}>Not now</button><button type="button" class="btn pri" ?disabled=${!d.text.trim() || !d.time} onclick=${() => close(true)}>Give it this job</button></div>` })
   if (!yes) return
   const r = await change(cx, (b) => post('/jobs', b), { body: { text: d.text.trim(), who: Number(cx.id), repeat: { days: DAYS, time: d.time, zone: zoneHere() }, zone: zoneHere() }, words: `${who} has it, every day at ${d.time}.` })
   if (r) cx.go('jobs', { sub: r.job.id })

@@ -193,7 +193,8 @@ function cards(cx, q) {
 function singles(cx, q) {
   const m = cx.data.mix, c = colours(cx), on = (s, k) => (typeof q.answer === 'object' ? q.answer[s].includes(k) : q.answer === s || q.answer === 'both')
   const side = (s) => (q[s].length ? html`<fieldset key=${s}><legend>${dot(s, c, 18)}From ${m[s].name}</legend><div class="scr">${q[s].map((t) => html`<label key=${t.key}><input type="checkbox" ?checked=${on(s, t.key)} ?disabled=${t.gone} onchange=${(e, el) => single(cx, q.gene, s, t.key, el.checked)}><span class="sf">${thingOf(q.gene, t)}</span></label>`)}</div></fieldset>` : '')
-  return html`<div class="bx mx-sg">${side('a')}${side('b')}</div>`
+  const twice = q.gene === 'nature' && q.a.some((x) => on('a', x.key) && q.b.some((y) => y.key === x.key && on('b', y.key)))
+  return html`<div class="bx mx-sg">${side('a')}${side('b')}</div>${q.gene === 'nature' && q.a.length && q.b.length ? html`<p class="sm" role="status">${twice ? 'Where both are ticked, it gets the middle of the two.' : 'Tick the same one on both sides, and it gets the middle of the two.'}</p>` : ''}`
 }
 function question(cx, Q) {
   const s = cx.state, m = cx.data.mix, q = Q[s.at], one = !q.clash && (s.one ?? typeof q.answer === 'object'), two = q.a.length && q.b.length

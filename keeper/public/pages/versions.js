@@ -12,7 +12,7 @@ import { ask, dialog, icon, isPhone, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { at, brief, command, corners, count, dot, follow, goBack, head, isHere, labels, lines, nameIt, NOW, over, places, quiet, saysOf, staysOf, wayOf } from './versions-parts.js'
 
-const LOCKS = { self: ['Lock who it is', 'It remembers new days, but stays who it is here.'], all: ['Lock everything', 'Every night brings it back here. It forgets the day.'] }
+const LOCKS = { self: ['Lock who it is', 'It still remembers new days. What it is, believes and can do stays as it is here, and it keeps nothing from practice.'], all: ['Lock everything', 'After every job it is as it is here again. It forgets the day, learns nothing and grows no new body.'] }
 const chosenId = (cx) => cx.sub[0] ?? NOW
 /** Another moment, without a step more to go back through. */
 const choose = (cx, id) => location.replace(cx.href('versions', id === NOW ? {} : { sub: id }))

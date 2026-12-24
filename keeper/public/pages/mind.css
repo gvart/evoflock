@@ -4,3 +4,4 @@
 .slp ol { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 16px } .slp li { text-align: center } .slp li b { display: block; font-size: 15px; font-weight: 400 }
 .slp h2 a { color: inherit; text-decoration: underline; text-underline-offset: 3px }
 .m .slp ol { grid-auto-flow: row } .m .slp ol { gap: 0 } .m .slp li { padding: 9px 0; text-align: left }
+.m .slp .lab a { display: inline-flex; align-items: center; min-height: 44px }
