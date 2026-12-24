@@ -1208,7 +1208,7 @@ test('a pause ends with what the creature does next, also when its program was s
 test('the page\'s files are sent packed, and not again while they are the same', async () => {
   const w = await makeWorld({ seed: false })
   try {
-    const ask = (h: Record<string, string>) => fetch(w.base + '/app.css', { headers: h })
+    const ask = (h: Record<string, string>) => fetch(w.base + '/base.css', { headers: h })
     const plain = await ask({ 'accept-encoding': 'identity' })
     const packed = await ask({ 'accept-encoding': 'gzip' })
     assert.deepEqual([plain.headers.get('content-encoding'), packed.headers.get('content-encoding')], [null, 'gzip'])

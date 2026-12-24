@@ -18,3 +18,4 @@
 .m .wdb { height: 118px; gap: 0 } .m .wdb > button { padding-bottom: 8px } .m .wdh { display: flex; align-items: center; padding: 0 } .m .wdh > h2 { flex: 1 } .m .wdh > .btn { width: 44px; padding: 0; border: 0 } .m .wwk { padding: 6px 0 } .m .wwk[aria-pressed=true] { padding: 6px 10px; margin: 0 -10px; width: calc(100% + 20px) } .m .wlg { padding-top: 14px; padding-bottom: 24px } .m .wlg h1 { font-size: 26px }
 .m .wnr { grid-template-columns: 1fr 1fr; gap: 14px 20px } .m .wls > li { grid-template-columns: minmax(0, 1fr) auto; padding: 12px 0 } .m .wls > li.w { padding: 12px; margin: 0 -12px } .m .wls .x, .m .wls .r { grid-column: 1/-1 } .m .wls .h { order: -1 } .m .wls .tx, .m .wst .tx { min-height: 44px }
 .m .wtd { padding: 4px 0 12px }
+.wsh { display: block; width: 100%; margin: 8px 0 18px; border-radius: 14px }
