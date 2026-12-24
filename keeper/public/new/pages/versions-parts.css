@@ -1,0 +1,46 @@
+/* What the five pages of Versions share: the head, what changed, the line, the chosen moment. */
+.vs-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 22px var(--side) 0 }
+.vs-head > div { flex: 1 1 320px; min-width: 0 } .vs-head h1 { font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.1; overflow-wrap: anywhere } .vs-head p { margin-top: 5px; font-size: 19px; line-height: 1.35; color: var(--t2) }
+.vs-tabs { padding: 12px var(--side) 0 } .m .vs-tabs .sg { gap: 0; flex-wrap: wrap; border-radius: 26px } .m .vs-tabs .ch { padding: 0 9px }
+.vs-more { padding: 6px var(--side) 0 } .vs-help { gap: 7px } .tx > .ic { flex: none }
+.vs-main { gap: 16px } .vs-two { gap: 0 22px; justify-content: center }
+.vs-lock { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 48px; padding: 4px 18px; border-radius: 14px; background: var(--warn-bg); color: var(--t1); font-size: 15px; font-weight: 600 } .vs-lock > .ic { flex: none; color: var(--warn) } .vs-lock > span { flex: 1 1 200px; padding: 6px 0 }
+.vs-no { margin-top: 8px; color: var(--t2) } .vs-gap { margin: 10px 0 14px } .vs-bad, .vs-bad:hover { color: var(--danger) }
+
+/* what changed */
+.vs-ch { margin-top: 6px } .vs-ch > li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 0 10px; padding: 6px 0; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere } .vs-sgn { font-size: 20px; font-weight: 700; line-height: 1.1; text-align: center }
+.vs-wait { display: grid; gap: 12px } .vs-wait > .sk { height: 18px } .vs-wait > .sk + .sk { width: 80% }
+
+/* the glass that a line or a picture stands on */
+.vs-stage { position: relative; flex: none; height: 330px; border-radius: 26px; overflow: hidden; background: var(--scan-glass) }
+.vs-dots { position: absolute; inset: 0; opacity: .55; background-image: radial-gradient(var(--scan-on) 1.1px, transparent 1.2px); background-size: 24px 24px }
+.vs-cor { position: absolute; z-index: 1; top: 14px; left: 14px; width: 22px; height: 22px; border: solid var(--acc-past); border-width: 2px 0 0 2px; pointer-events: none }
+.vs-cor.b { left: auto; right: 14px; transform: scaleX(-1) } .vs-cor.c { top: auto; bottom: 14px; transform: scaleY(-1) } .vs-cor.d { top: auto; left: auto; right: 14px; bottom: 14px; transform: scale(-1) }
+.vs-scroll { position: absolute; inset: 0; overflow: auto hidden; scrollbar-width: thin; scrollbar-color: var(--acc-past) transparent } .vs-in { position: relative; height: 100% }
+.vs-in > svg { position: absolute; inset: 0; width: 100%; height: 100% } .vs-in > svg path { fill: none; stroke: var(--acc); stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke } .vs-in > svg path.of { stroke: var(--acc-past); stroke-width: 2; stroke-dasharray: 2 6 } .vs-in > svg path.dt { stroke: var(--acc-past); stroke-width: 2 }
+.vs-nd { position: absolute; display: grid; place-items: center; width: 46px; height: 46px; margin: -23px 0 0 -23px; padding: 0; border: 0; border-radius: 16px; background: none; color: var(--t1); font: inherit; cursor: pointer } .vs-nd:hover { color: var(--t1); z-index: 2 } .vs-nd[aria-pressed=true] { z-index: 3 }
+.vs-dot { display: grid; place-items: center; border-radius: 50%; background: var(--acc); color: var(--bg); transition: width .3s cubic-bezier(.3, 1.6, .5, 1), height .3s cubic-bezier(.3, 1.6, .5, 1), box-shadow .2s } .vs-nd:hover .vs-dot { scale: 1.2 }
+.vs-dot.st { background: var(--warn) } .vs-dot.of { background: var(--acc-past) } .vs-dot.of.st { background: var(--scan-glass); border: 3px solid var(--warn) }
+[aria-pressed=true] > .vs-dot { box-shadow: 0 0 0 4px var(--scan-glass), 0 0 0 7px var(--t1) }
+.vs-lb { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); max-width: 116px; padding: 1px 8px; overflow: hidden; border-radius: 9px; background: var(--scan-body); color: var(--t1); font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap }
+[aria-pressed=true] > .vs-lb { max-width: 190px; margin-top: 4px }
+.vs-me { display: grid; place-items: center; transition: scale .25s cubic-bezier(.3, 1.6, .5, 1) } .vs-nd:hover > .vs-me { scale: 1.07 } .vs-nd.now { width: 72px; height: 68px; margin: -34px 0 0 -36px } .vs-nd.kid { width: 50px; height: 48px; margin: -24px 0 0 -25px } .vs-nd.now[aria-pressed=true], .vs-nd.kid[aria-pressed=true] { box-shadow: 0 0 0 2px var(--t1); border-radius: 24px }
+.vs-bn { position: absolute; display: grid; place-items: center; width: 36px; height: 36px; margin: -18px } .vs-bn > i { width: 12px; height: 12px; border: 2.5px solid var(--acc-past); border-radius: 50%; background: var(--scan-glass) } .vs-bn > .vs-lb { left: -8px; transform: none }
+
+/* the chosen moment */
+.vs-det { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.1fr) minmax(210px, .72fr); gap: 24px 44px; padding: 8px 0 90px } .vs-det.cp { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) }
+.vs-who { display: flex; gap: 26px; align-items: flex-start } .vs-who > div { flex: 1; min-width: 0 } .vs-pic { flex: none; padding: 20px 8px 0 } .vs-top { display: flex; align-items: center; min-height: 44px } .vs-top > p, .vs-top > .vs-nm { flex: 1; min-width: 0 }
+.vs-nm { width: 100%; font-size: 26px; font-weight: 650; letter-spacing: -.025em; line-height: 1.2 } input.vs-nm { height: 46px; margin-left: -13px; width: calc(100% + 13px); max-width: none; border-color: transparent; background: transparent; text-overflow: ellipsis } input.vs-nm:hover, input.vs-nm:focus { border-color: var(--edge); background: var(--field) }
+.vs-say { margin: 4px 0 8px; font-size: 19px; line-height: 1.35; color: var(--t2) }
+.vs-ic { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 12px; background: none; color: var(--t3); cursor: pointer } .vs-ic:hover:not(:disabled) { background: var(--press); color: var(--t1) } .vs-ic:disabled { opacity: .35; cursor: default } .vs-ic.st, .vs-ic.st:hover { color: var(--warn) } .vs-ic.st path { fill: currentColor }
+.vs-do { display: flex; flex-direction: column; gap: 10px } .vs-do > .btn { white-space: normal }
+.vs-how { display: grid; gap: 8px; margin: 14px 0 0; padding: 0; border: 0 } .vs-how label { display: flex; gap: 14px; align-items: center; min-height: 64px; padding: 10px 14px; border: 1px solid var(--edge); border-radius: 16px; cursor: pointer } .vs-how label:has(:checked) { border-color: var(--acc) } .vs-how label span { display: block }
+:root:not(.m) .vs-bar { display: grid; gap: 48px } .vs-pad { padding-bottom: 90px }
+@media (max-width: 1240px) { :root:not(.m) .vs-det:not(.cp) { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) } :root:not(.m) .vs-det > .vs-new { grid-column: 1; grid-row: 2 } :root:not(.m) .vs-det > .vs-do { grid-column: 2; grid-row: 1 / 3 } }
+@media (prefers-reduced-motion: reduce) { .vs-dot, .vs-me { transition: none } }
+
+/* five sides of a nature: before, and now */
+.vs-tr { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; padding: 9px 0; font-size: 15px }
+.vs-tb { position: relative; grid-column: 1 / 3; height: 6px; margin: 4px 7px; border-radius: 3px; background: var(--raised) } .vs-tb > i { position: absolute; height: 6px; background: var(--acc-past) }
+.vs-tb > u, .vs-tb > b, .vs-key u, .vs-key b { width: 14px; height: 14px; border-radius: 50% } .vs-tb > u, .vs-tb > b { position: absolute; top: -4px; margin-left: -7px } .vs-tb > u, .vs-key u { border: 3px solid var(--warn); background: var(--bg) } .vs-tb > b, .vs-key b { background: var(--acc) }
+.vs-key { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 8px } .vs-key > span { display: flex; align-items: center; gap: 8px } .vs-key u, .vs-key b { flex: none }

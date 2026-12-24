@@ -1,0 +1,119 @@
+/* The guide. The colours in the toys are scenes of their own, the same in dark and in light. `.sl`: a small toy. */
+.gd { position: relative; min-height: 100%; overflow-x: clip; padding-bottom: 20px }
+.gd > .sky { position: absolute; inset: 0 0 auto }
+:root:not(.m) .gd > .sky { height: 100% !important }
+/* as in birth-parts.css */
+.tall > .sky .st { display: none } .tall > .sky::after { content: ""; position: absolute; inset: 0; opacity: .5; background: radial-gradient(circle 1.6px at 12% 9%, var(--star) 60%, transparent), radial-gradient(circle 1.6px at 31% 21%, var(--star) 60%, transparent), radial-gradient(circle 1.6px at 47% 6%, var(--star) 60%, transparent), radial-gradient(circle 1.6px at 68% 15%, var(--star) 60%, transparent), radial-gradient(circle 1.6px at 86% 8%, var(--star) 60%, transparent), radial-gradient(circle 1.6px at 93% 27%, var(--star) 60%, transparent), radial-gradient(circle 1.6px at 7% 34%, var(--star) 60%, transparent), radial-gradient(circle 1.6px at 58% 30%, var(--star) 60%, transparent), radial-gradient(circle 1.6px at 77% 38%, var(--star) 60%, transparent), radial-gradient(circle 1.6px at 24% 44%, var(--star) 60%, transparent) }
+.gh { position: relative; display: flex; align-items: center; gap: 14px; padding: 16px var(--side) 0 }
+.gh > b { font-size: 17px; font-weight: 650; white-space: nowrap }
+.gh > .tx { margin-left: auto; padding-left: 8px; color: var(--t1) }
+.gdt { display: flex; gap: 2px; min-width: 0 }
+.gdt a { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 11px 0 8px; border-radius: 22px; color: var(--t2-hi); font-size: 15px; font-weight: 600; white-space: nowrap }
+.gdt a:hover { background: var(--raised); color: var(--t1) } .gdt a[aria-current] { background: var(--liquid); color: var(--t1) }
+.gtk { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--check); color: var(--bg) }
+.gtk:has(svg) { background: var(--ok); border-color: var(--ok) }
+.gg { position: relative; display: grid; grid-template-columns: minmax(300px, 460fr) minmax(0, 760fr); gap: clamp(32px, 5vw, 72px); padding: 28px var(--side) 0 }
+.gl { display: flex; flex-direction: column; justify-content: space-between; gap: 24px; max-height: 640px }
+.gno { font-size: 14px; color: var(--t2-hi) }
+.gl h1 { margin-top: 6px; font-size: clamp(34px, 3.4vw, 46px); font-weight: 650; letter-spacing: -.035em; line-height: 1.08 }
+.gl .sf { margin-top: 18px; font-size: 21px; line-height: 1.42; color: var(--t2-hi) }
+.gl .todo { margin-top: 22px; font-size: 18px; font-weight: 650; line-height: 1.35; color: var(--acc) }
+.gnv { display: flex; align-items: center; gap: 14px } .gnv > span { flex: 1; min-width: 0 } .gnv .tx { white-space: normal; line-height: 1.2 } .gnv .btn { flex: none; min-height: 52px; min-width: 96px; border-radius: 18px } .gnv .pri { min-width: 132px }
+.gsy { min-height: 54px; margin-top: 14px; padding-right: 170px; font-size: 19px; font-weight: 600; line-height: 1.35 }
+@media (max-width: 1420px) { :root:not(.m) .gdn { display: none } :root:not(.m) .gdt a[aria-current] .gdn { display: inline } :root:not(.m) .gdt a { min-width: 44px; justify-content: center; padding: 0 12px } }
+
+.gr { --h: clamp(480px, calc(100dvh - 268px), 588px) }
+.gr.below { --h: clamp(410px, calc(100dvh - 336px), 520px) }
+.gtoy { position: relative; height: var(--h); overflow: hidden; border-radius: 32px; border: 1px solid var(--edge); color: #F5F2EA; touch-action: manipulation; user-select: none; transition: background .6s }
+.gtoy button { font-family: inherit; color: inherit } .gtoy .btn { color: var(--t1); background: var(--bg) } .gtoy .btn.pri { color: var(--bg); background: var(--acc) }
+.gtoy button:focus-visible { outline: 3px solid #FFFAEB; outline-offset: 2px }
+.gtoy.work { background: linear-gradient(#3F5F9E, #B4739A) } .gtoy.day { background: linear-gradient(#5EA0D6, #C4E2F0) } .gtoy.dawn { background: linear-gradient(#425CAA, #ECA480) } .gtoy.night { background: linear-gradient(#0E1330, #342C5C) }
+.gtoy.dusk { background: linear-gradient(#1E1C48, #54386E) } .gtoy.lab { background: linear-gradient(#162C4A, #345C70) } .gtoy.dark { background: #070916 } .gtoy.glass { background: #0B1A24 }
+.ghl { position: absolute; left: 0; bottom: 0; width: 100% } .ghl path { fill: #2B2950 }
+[data-drag] { touch-action: none; cursor: grab } [data-drag]:disabled { cursor: default }
+.drg { z-index: 9 !important; cursor: grabbing; transition: none !important; animation: none !important }
+.gsay { padding: 9px 18px; border-radius: 22px; background: #F5F2EA; color: #0C0F14; font: 500 19px/1.3 Georgia, serif; white-space: nowrap } .sl .gsay { padding: 7px 13px; font-size: 16px }
+.gct { display: flex; align-items: center; justify-content: center; min-height: 52px; margin-top: 16px }
+
+/* the row of buttons at the bottom of a toy */
+.gac { position: absolute; left: 14px; right: 14px; bottom: 18px; z-index: 4; display: flex; justify-content: center; gap: 12px }
+.gac button { flex: 0 1 118px; display: grid; justify-items: center; align-content: center; gap: 5px; min-width: 0; height: 78px; padding: 0; border: 0; border-radius: 26px; background: #14162E; cursor: pointer; transition: translate .25s cubic-bezier(.3, 1.7, .5, 1) }
+.gac button:hover { translate: 0 -4px } .gac button[aria-pressed=true] { background: #F5F2EA; color: #0C0F14 } .gac b { font-size: 15px; font-weight: 600; white-space: nowrap }
+.sl .gac { left: 8px; right: 8px; bottom: 10px; gap: 6px } .sl .gac button { flex-basis: 92px; height: 66px; border-radius: 20px } .sl .gac b { font-size: 14px }
+
+/* a job, a team */
+.gcw { position: absolute; left: 3%; right: 3%; bottom: 118px; display: grid; grid-template-columns: repeat(3, 1fr) }
+.gcw button { position: relative; display: grid; justify-items: center; gap: 1px; padding: 8px 0 6px; border: 0; border-radius: 28px; background: none; cursor: pointer } .gcw button:hover { background: rgba(255, 255, 255, .08) }
+.gcw b { margin-top: 10px; font-size: 18px } .gcw small { font-size: 14px }
+.gov { display: grid; place-items: center; height: 76px }
+.gwk { display: grid; place-items: center; width: 58px; height: 58px; border-radius: 50%; background: #F5F2EA; color: #0C0F14; box-shadow: 0 0 0 5px rgba(127, 216, 255, .55) } .gwk.ok { background: #7BD88F; box-shadow: none }
+.gbs1 { position: absolute; left: 50%; top: 26px; z-index: 3; transform: translateX(-50%) }
+.sl .gcw { bottom: 84px } .sl .gcw b { margin-top: 4px; font-size: 16px } .sl .gcw small { max-width: 104px; line-height: 1.2 } .sl .gov { height: 62px } .sl .gwk { width: 48px; height: 48px } .sl .gbs1 { top: 12px }
+.team .gov { display: none } .team .gcw { bottom: 88px } .gbt { position: absolute; left: 0; right: 0; bottom: 20px; z-index: 4; display: flex; justify-content: center } .gbt .btn { min-height: 52px; padding: 0 24px; border-radius: 18px }
+.gpl { position: absolute; left: 0; right: 0; top: 16px; height: calc(100% - 340px) } .gpl > svg { position: absolute; inset: 0; width: 100%; height: 100% } .gpl > svg path { fill: none; stroke: rgba(245, 242, 234, .5); stroke-width: 3; stroke-dasharray: 2 9; stroke-linecap: round; vector-effect: non-scaling-stroke } .gpl > svg .on { stroke: #7FD8FF; stroke-dasharray: 10 8 } .gpl > svg .ok { stroke: #7BD88F; stroke-dasharray: none }
+.gpl > svg path { transition: stroke .4s }
+.gpt { position: absolute; z-index: 2; display: flex; align-items: center; gap: 10px; min-height: 60px; margin: 0; padding: 6px 18px 6px 14px; transform: translate(-50%, -50%); border: 2px solid transparent; border-radius: 22px; background: #14162E; font-size: 16px; text-align: left; white-space: nowrap; cursor: pointer } .gpt svg { flex: none }
+.gpt b, .gpt small { display: block } .gpt b { font-weight: 650 } .gpt small { font-size: 14px; line-height: 1.25; color: #D3D6DA } .gpt[aria-pressed=true] { background: #F5F2EA; color: #0C0F14 } .gpt[aria-pressed=true] small { color: #3B4349 }
+.gpt.on { border-color: #7FD8FF } .gpt.ok { border-color: #7BD88F } .gpt:disabled, .gpt.end { cursor: default } .gpt.end { background: rgba(20, 22, 46, .82) }
+.sl .gpl { top: 6px; height: calc(100% - 238px) } .sl .gpt { gap: 6px; min-height: 52px; padding: 4px 9px 4px 7px; border-radius: 18px; font-size: 14px } .sl .gpt svg { display: none } .sl .team .gcw { bottom: 68px } .sl .gbt { bottom: 10px } .sl .gbt .btn { min-height: 48px }
+
+/* the genome */
+.ggl, .ggr { position: absolute; bottom: 15%; display: grid; justify-items: center; gap: 12px; width: 32%; font-size: 17px } .ggl { left: 1% } .ggr { right: 1% }
+.ggi { position: absolute; bottom: 100%; display: flex; gap: 8px; margin-bottom: 44px } .ggi i { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #F5F2EA; color: #0C0F14 } .ggr .gsay { position: absolute; bottom: calc(100% + 102px) }
+.gfile { position: absolute; left: 50%; top: 50%; z-index: 2; display: grid; gap: 4px; width: min(228px, 34%); transform: translate(-50%, -54%); padding: 14px 10px 10px; border-radius: 10px 40px 26px 26px; background: #F5F2EA; color: #14181C }
+.gfh { padding: 0 10px 6px; font: 600 14px ui-monospace, Menlo, monospace; color: #525A61 }
+.gfile button { display: flex; align-items: center; gap: 11px; min-height: 50px; padding: 0 10px; border: 0; border-radius: 16px; background: none; font-size: 16px; cursor: pointer } .gfile button:hover { background: #E2E0D8 } .gfile button[aria-pressed=true] { background: #C4E0EB } .gfile button:focus-visible { outline-color: #085C82 } .gfile b { flex: 1; text-align: left }
+.gfile svg, .gck { flex: none } .gck { display: grid; place-items: center; width: 24px; height: 24px; border: 2px solid #767D80; border-radius: 50%; color: #FFF } .gfile [aria-pressed=true] .gck { background: #085C82; border-color: #085C82 }
+.sl .ggl, .sl .ggr { bottom: auto; top: 106px; width: 42%; gap: 6px; font-size: 16px } .sl .ggi { margin-bottom: 22px; gap: 5px } .sl .ggi i { width: 34px; height: 34px } .sl .ggr .gsay { bottom: calc(100% + 62px) }
+.sl .gfile { top: auto; bottom: 10px; left: 10px; right: 10px; width: auto; transform: none; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); padding: 6px; border-radius: 22px } .sl .gfh { display: none } .sl .gfile button { min-height: 46px; gap: 7px; padding: 0 7px }
+
+/* versions */
+.gvb { position: absolute; left: 0; right: 0; top: 14%; display: grid; justify-items: center; gap: 24px } .gvl { position: absolute; left: 6%; right: 6%; bottom: 96px; height: 4px; border-radius: 2px; background: #4E8CA8 }
+.gvn { position: absolute; bottom: 76px; display: grid; place-items: center; width: 44px; height: 44px; margin-left: -22px; padding: 0; border: 0; background: none; cursor: pointer } .gvn > span { width: 20px; height: 20px; border-radius: 50%; background: #A9C7D6; transition: all .3s cubic-bezier(.3, 1.6, .5, 1) }
+.gvn[aria-pressed=true] > span { width: 30px; height: 30px; background: #FF9ECF; box-shadow: 0 0 0 4px #0B1A24, 0 0 0 7px #F5F2EA } .gvn b { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); font-size: 14px; font-weight: 600; white-space: nowrap }
+
+/* mixing */
+.gpa { position: absolute; top: 92px; transform: translateX(-50%); display: grid; justify-items: center; gap: 8px; font-size: 17px } .grs { position: absolute; left: 25%; right: 25%; top: 28px }
+.grw { position: relative; display: block; height: 68px } .grp { position: absolute; left: 0; right: 0; top: 29px; height: 10px; border-radius: 5px; background: linear-gradient(90deg, #FF9ECF, #E3B878); opacity: .55 } .grl { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 3px 12px; border-radius: 14px; background: #282250; font-size: 15px; font-weight: 600 }
+.gbe { position: absolute; top: 7px; display: grid; place-items: center; width: 54px; height: 54px; margin-left: -27px; padding: 0; border: 3px solid #FFFAEB; border-radius: 50%; box-shadow: 0 5px 14px rgba(0, 0, 0, .35); transition: left .4s cubic-bezier(.3, 1.5, .5, 1), background .3s } .gtoy .gbe { color: #14162E }
+.gch { position: absolute; left: 50%; bottom: 34px; padding: 0; border: 0; background: none; cursor: pointer; transform: translateX(-50%); transition: scale .3s cubic-bezier(.3, 1.9, .5, 1) } .gch:hover { scale: 1.04 } .gch:active { scale: .9 }
+.gsay.kid { position: absolute; left: 66%; bottom: 128px } .gnt { position: absolute; right: 66%; bottom: 128px; padding: 6px 14px; border-radius: 18px; background: #282250; font-size: 16px; font-weight: 600 }
+.sl .gpa { top: 66px } .sl .grs { top: 8px; left: 24%; right: 24% } .sl .grw { height: 50px } .sl .grp { top: 20px } .sl .gbe { top: 2px; width: 46px; height: 46px; margin-left: -23px } .sl .grl { padding: 2px 6px; font-size: 14px } .sl .gch { bottom: 20px } .sl .gch { left: 45% } .sl .gsay.kid { left: auto; right: 8px; bottom: 100px } .sl .gnt { left: 8px; right: auto; bottom: 102px; padding: 4px 10px; font-size: 15px }
+
+/* breeding */
+.gnl { position: absolute; inset: 0 } .gnl span { position: absolute; bottom: 84px; transform: translate(-50%, 50%); border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 226, 160, .62), rgba(255, 210, 130, .2) 55%, transparent); transition: all .7s }
+.gns { position: absolute; left: 50%; top: 12%; transform: translateX(-50%); transition: opacity .9s } .gfm { position: absolute; left: 22px; top: 20px; display: grid; gap: 12px } .gfm > span { display: flex; align-items: center } .gfm small { margin-left: 10px; font-size: 14px; color: #D6D8E6 } .gag { position: absolute; right: 16px; top: 16px; z-index: 3 }
+.gks { position: absolute; left: 0; right: 0; bottom: 22px; display: grid; grid-template-columns: repeat(5, 1fr) } .gks button { display: grid; justify-items: center; gap: 8px; padding: 40px 0 4px; border: 0; background: none; cursor: pointer; transition: transform .4s cubic-bezier(.3, 1.7, .5, 1), opacity .4s } .gks b { min-width: 34px; padding: 2px 6px; border-radius: 12px; background: #1B1C30; font-size: 15px } .gks button[aria-pressed=true] { transform: translateY(-26px) } .gks button[aria-pressed=true] b { background: #FFD678; color: #0C0F14 } .gks .no { opacity: .15 }
+.sl .gfm { left: 12px; top: 12px; gap: 4px } .sl .gfm small { display: none } .sl .gag { right: 10px; top: 10px } .sl .gns { top: 17% }
+
+/* memory */
+.gtr { position: absolute; right: 0; top: 14%; width: 44% } .gtr path { fill: none; stroke: #46343C; stroke-width: 9; stroke-linecap: round }
+.gbd .a { fill: #265C8C } .gbd .b { fill: none; stroke: #7FC8E8; stroke-width: 2.5; stroke-linecap: round } .gbd circle { fill: #FFFAEB } .gmm .a { fill: #94CEF0 } .gmm .b { stroke: #265C8C } .gmm circle { fill: #1A1220 } .gbd.bel .a { fill: #5C3A0A } .gbd.bel .b { stroke: #FFC454 }
+.gsn { position: absolute; right: 26px; top: 22px; z-index: 3; width: 92px; height: 92px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer } .gsn span { position: absolute; inset: 14px; border-radius: 50%; background: #FFD678; box-shadow: 0 0 50px #FFD678; transition: all .8s } .gsn:disabled { cursor: default } .gsn[data-on=true] span { box-shadow: 0 0 0 8px rgba(255, 255, 255, .75), 0 0 60px #FFD678 } .gsn[data-on=night] span { background: #E8EAF6; box-shadow: inset -14px -8px 0 #AAB0CE }
+.gbr { position: absolute; z-index: 4; display: grid; place-items: center; width: 76px; height: 66px; margin: -33px 0 0 -38px; padding: 0; border: 0; border-radius: 50%; background: none } .gbr:hover { scale: 1.12 }
+.gmd { position: absolute; left: 30%; top: 5%; width: 230px; height: 230px; transform: translateX(-50%); display: grid; place-items: center; border-radius: 50%; background: #1C2A56; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .7) } .gmd > * { grid-area: 1/1 } .gmd > i { position: absolute; left: 46%; bottom: -28px; width: 20px; height: 20px; border-radius: 50%; background: rgba(255, 255, 255, .75) } .gmd > i + i { left: 50%; bottom: -46px; width: 11px; height: 11px }
+.gmw { font-size: 15px } .gmm { transition: transform .9s cubic-bezier(.5, 0, .2, 1), opacity .4s .7s } .gbf { display: grid; place-items: center; border-radius: 50% 50% 50% 50%/58% 58% 42% 42%; background: #FFC454; box-shadow: 0 0 44px rgba(255, 196, 84, .8); transition: all .6s cubic-bezier(.3, 1.5, .5, 1) }
+.gmc { position: absolute; left: 30%; bottom: 8%; transform: translateX(-50%) } .gbl { position: absolute; right: 28px; bottom: 34px; display: grid; gap: 2px; max-width: 46%; padding: 12px 20px; border-radius: 24px; background: #F5F2EA; color: #0C0F14 } .gbl b { font: 500 20px/1.3 Georgia, serif } .gbl span { font-size: 14px; color: #4A4E56 }
+.sl .gmd { left: 27%; top: 4%; width: 166px; height: 166px } .sl .gsn { right: 8px; top: 6px; width: 76px; height: 76px } .sl .gbr { width: 56px; height: 50px; margin: -25px 0 0 -28px } .sl .gmc { left: 27%; bottom: 7% } .sl .gbl { right: 12px; bottom: 14px; padding: 9px 14px } .sl .gbl b { font-size: 17px }
+
+/* its day, growing, staying the same */
+.gsm { position: absolute; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; background: #FFD678; box-shadow: 0 0 60px #FFD678; transition: left .3s, top .3s } .gsm.mn { background: #E8EAF6; box-shadow: 0 0 40px rgba(232, 234, 246, .6) } .gdc { position: absolute; left: 50%; bottom: 15%; transform: translateX(-50%) }
+.gdy { position: absolute; left: 0; right: 0; top: 24px; display: flex; justify-content: center; gap: 8px } .gdy span { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: rgba(255, 255, 255, .16) } .gdy .on { background: #7FD8FF; color: #0C0F14 } .ggb { position: absolute; left: 50%; bottom: 25%; transform: translateX(-50%) } .sl .gdy { gap: 4px; top: 14px } .sl .gdy span { width: 30px; height: 30px }
+.gtw { position: absolute; left: 0; right: 0; bottom: 112px; display: flex; justify-content: space-evenly } .gtn { display: grid; justify-items: center; gap: 2px; font-size: 14px } .gtn > b { margin-top: 12px; font-size: 18px }
+.gtn button { position: relative; display: grid; place-items: end center; width: 260px; height: calc(var(--h) - 268px); padding: 0 0 26px; border: 0; background: none; cursor: pointer; overflow: hidden; border-radius: 130px 130px 20px 20px } .gdm { position: absolute; z-index: 2; inset: 6px 8px 12px; border-radius: 122px 122px 18px 18px; border: 3px solid rgba(214, 240, 255, .85); background: linear-gradient(105deg, rgba(255, 255, 255, .26) 12%, rgba(255, 255, 255, .04) 30%, rgba(180, 225, 255, .1) 75%, rgba(255, 255, 255, .2)); transition: transform .5s cubic-bezier(.4, 0, .2, 1), opacity .4s } .gdm.up { transform: translateY(-84%); opacity: .55 }
+.gsh { position: absolute; left: 0; right: 0; bottom: 0; height: 22px; border-radius: 11px; background: #18283E } .gfl { position: absolute; z-index: 3; left: 50%; top: 30px; margin-left: -26px } .gfl svg { padding: 12px; box-sizing: content-box; border-radius: 50%; background: #7FD8FF; color: #0C0F14 }
+.sl .gtw { bottom: 84px } .sl .gtn { flex: 0 1 160px } .sl .gtn button { width: min(150px, 100%); height: calc(var(--h) - 172px); border-radius: 75px 75px 14px 14px } .sl .gdm { border-radius: 70px 70px 12px 12px } .sl .gtn > b { margin-top: 6px; font-size: 16px }
+
+/* a phone */
+.m .gh { padding-top: 6px } .m .gh .gdt { position: absolute; left: var(--side); right: var(--side); top: 46px; gap: 0 } .m .gdt a { flex: 1; min-width: 0; padding: 0; background: none !important } .m .gdt a::before { content: ""; width: 100%; height: 5px; margin-right: 5px; border-radius: 3px; background: var(--check) } .m .gdt a:has(svg)::before { background: var(--ok) } .m .gdt a[aria-current]::before { height: 9px; border-radius: 5px; background: var(--acc) } .m .gtk { display: none } .m .gdn { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.m .gg { display: flex; flex-direction: column; gap: 10px; padding: 46px var(--side) 0 } .m .gl { display: contents } .m .gno { display: none } .m .gl h1 { margin: 0; font-size: 28px; letter-spacing: -.03em } .m .gl .sf { margin-top: 8px; font-size: 17px; line-height: 1.38 } .m .gsy { min-height: 46px; margin: 10px 0 0; padding: 0; font-size: 17px }
+.m .gr, .m .gr.below { --h: 392px; order: 1 } .m .gr.below { --h: 324px } .m .gct { margin-top: 10px } .m .gtoy { border-radius: 26px }
+.m .gnv { position: sticky; bottom: -12px; z-index: 8; order: 2; margin: 0 calc(-1 * var(--side)); padding: 10px var(--side) 12px; background: var(--bg); border-top: 1px solid var(--line) } .m .gnv .btn { min-height: 48px; min-width: 84px } .m .gd { padding-bottom: 0 }
+@media (max-width: 359px) { .gvn:not([aria-pressed=true]) b { opacity: 0 } .gdc { bottom: 12% } }
+@media (prefers-reduced-motion: no-preference) {
+  .gd .gr { animation: gin .4s cubic-bezier(.22, 1, .36, 1) } @keyframes gin { from { opacity: 0; transform: translateX(26px) } }
+  .gwk, .ggi i, .gsay { animation: gpp .45s cubic-bezier(.3, 1.6, .5, 1) } @keyframes gpp { from { scale: 0 } } .gwk:not(.ok) svg { animation: gwb 1s ease-in-out infinite } @keyframes gwb { 50% { transform: translateY(-4px) rotate(-6deg) } }
+  .gpl > svg .on { animation: gwr .8s linear infinite } @keyframes gwr { to { stroke-dashoffset: -18 } }
+  .gfl svg { animation: gfl .64s cubic-bezier(.5, 0, .8, 1) both } @keyframes gfl { 0% { transform: translateY(-30px) scale(.4); opacity: 0 } 30% { transform: none; opacity: 1 } 100% { transform: translateY(130px) scale(.3); opacity: .2 } }
+}
+@media (prefers-reduced-motion: reduce) { .gd * { transition: none !important; animation: none !important } }
