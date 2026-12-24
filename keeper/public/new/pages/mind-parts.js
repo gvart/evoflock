@@ -95,7 +95,7 @@ export function wordsIn(text, wide) {
     const lines = []
     let n = 0
     for (let i = 0; i < count; i++) {
-      const y = Math.abs(i - (count - 1) / 2) * LINE + 6, room = wide / 2 > y ? 2 * Math.sqrt((wide / 2) ** 2 - y * y) - 11 : 0
+      const y = Math.abs(i - (count - 1) / 2) * LINE + 6, room = wide / 2 > y ? 2 * Math.sqrt((wide / 2) ** 2 - y * y) - 4 : 0
       let line = ''
       while (n < words.length) {
         const next = line ? `${line} ${words[n]}` : words[n], more = i === count - 1 && n < words.length - 1 ? '…' : ''
