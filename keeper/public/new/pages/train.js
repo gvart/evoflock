@@ -117,7 +117,7 @@ function planned(cx, r) {
   return labPage(cx, 'train', [
     head({ back: { to: cx.href('train'), name: 'Train' }, title: `${name} will practise ${soon(r.when)}`, line: `${r.tests[0].name}, until ${r.goal} of ${r.tasks} small tasks are right. Then it waits for you to decide.` }),
     r.why ? note(r.why, '', true) : '',
-    html`<div class="tr-b">${c ? creature(c, 96) : ''}<p class="tr-bb">Nothing happens before that. A copy practises, and ${name} just lives on.</p></div>`,
+    html`<div class="tr-b">${c ? creature(c, 62) : ''}<p class="tr-bb">Nothing happens before that. A copy practises, and ${name} just lives on.</p></div>`,
     html`<div class="tg"><button type="button" class="btn pri lbg" onclick=${async (e, b) => { if (await begin(b, `/trials/${r.id}/more`, {}, 'Begin now')) void anew(cx) }}>Begin now</button><button type="button" class="btn" onclick=${() => did(() => post(`/trials/${r.id}/stop`), 'Called off.').then((x) => { if (x) cx.go('train') })}>Call it off</button></div>`,
   ], null, { deep: true })
 }

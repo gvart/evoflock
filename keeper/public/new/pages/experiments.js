@@ -153,6 +153,8 @@ export async function away(cx, r) {
 /** Every run of the same, and what could fool a person about them. */
 export const others = (cx, r) => html`${r.runs.length > 1 ? html`<section><h3 class="ex-h">All runs of this</h3>${r.runs.map((x) => html`<a class="ex-fd" key=${x.id} href=${runTo(cx, x)} aria-current=${x.id === r.id ? 'page' : null}><b>${x.check ? 'The same on both sides' : `Run ${x.no}`}</b><span class="sm">${x.line}</span></a>`)}</section>` : ''}
   ${r.together.runs ? html`<section><h3 class="ex-h">What can fool you here</h3><ul class="ex-fo">${r.together.fooled.map((t) => html`<li>${t}</li>`)}</ul></section>` : ''}`
+/** Whom Jobs begins with: the one that did it alone, or a team. New ones do not live here yet. */
+const forReal = (r, i) => { const who = r.people.filter((p) => p.side === i); return who.length > 1 ? ['team'] : who[0]?.of ? [who[0].of.creature] : [] }
 const keepable = (r) => (r.keepUntil && r.keepUntil > Date.now() ? r.people.filter((p) => p.new && p.state === 'here') : [])
 
 function ending(cx, r) {
@@ -175,7 +177,7 @@ function ending(cx, r) {
   return labPage(cx, 'experiments', [
     head({ back: { to: cx.href('experiments'), name: 'Experiments' }, title, line }),
     html`<p class="sm ex-jb">${r.question}. ${date(r.madeAt)}</p>`,
-    html`<div class="tg ex-ac">${better !== null ? html`<a class="btn pri lbg" href=${cx.href('jobs')}>Do it this way for real</a>` : ''}${keep.map((p) => html`<button type="button" class="btn ex-kp" key=${p.name} onclick=${() => wake(p)}>${fresh(p.new, 28)}Keep ${p.name}, the new one</button>`)}<button type="button" class="tx" onclick=${() => { cx.el.scrollTop = 0; cx.set({ watch: true, round: r.rounds[0]?.round ?? null }) }}>Watch it again</button></div>`,
+    html`<div class="tg ex-ac">${better !== null ? html`<a class="btn pri lbg" href=${cx.href('jobs', { sub: ['new', ...forReal(r, better)] })}>Do it this way for real</a>` : ''}${keep.map((p) => html`<button type="button" class="btn ex-kp" key=${p.name} onclick=${() => wake(p)}>${fresh(p.new, 28)}Keep ${p.name}, the new one</button>`)}<button type="button" class="tx" onclick=${() => { cx.el.scrollTop = 0; cx.set({ watch: true, round: r.rounds[0]?.round ?? null }) }}>Watch it again</button></div>`,
     kept.map((p) => html`<p class="ex-kt" role="status">${icon('check', 18, 2.4)}${p.name} is yours now, and remembers this.${p.creature ? html` <a class="tx" href=${cx.href('home', { c: p.creature })}>See it</a>` : ''}</p>`),
     keep.length ? html`<p class="sm">The copies can be kept until ${soon(r.keepUntil)}. Then they end.</p>` : '',
     r.state === 'failed' && r.sides.every((s) => s.paper) ? html`<div><button type="button" class="btn pri" onclick=${() => did(() => post(`/experiments/${r.id}/compare`), 'The two results are compared again.').then(() => anew(cx))}>Compare them again</button></div>` : '',

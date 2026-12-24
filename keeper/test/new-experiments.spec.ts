@@ -74,6 +74,7 @@ test('what came of it, the new one is kept, and more runs make it surer', async 
   await sees(page, 'One run can be luck')
   await expect(p).not.toContainText('not just luck')
   await sees(page, '$710 in all')
+  await expect(p.getByRole('link', { name: 'Do it this way for real' })).toHaveAttribute('href', '#/jobs/new/team')
   await p.getByRole('button', { name: 'Read the whole paper' }).first().click()
   await looksRight(page, 'experiment-end')
   await page.setViewportSize({ width: 1440, height: 900 })
