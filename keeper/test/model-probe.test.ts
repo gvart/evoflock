@@ -139,9 +139,8 @@ for (const [kind, bin, skip] of [['stand-in', fake, false], ['real program', () 
       await why(await probeWorld(t, [{ status: 400 }])),
       await why(await probeWorld(t, [{ text: '' }])),
     ]
-    const gone = await probeWorld(t, [])
-    await gone.server.close()
-    all.push(await why(gone))
+    // port 1, not one that was just closed: a test beside this one may be given that, and answers there
+    all.push(await why(await probeWorld(t, [], { baseUrl: 'http://127.0.0.1:1/v1' })))
     for (const [i, re] of [/enter the right key/, /does not know this model.*check its id/, /too slow.*smaller model/, /credit/, /answered with an error/, /empty/, /cannot be reached.*running/].entries()) assert.match(all[i]!, re)
     assert.equal(new Set(all).size, all.length)
     assert.doesNotMatch(said.join('\n'), /SENTINEL/)
