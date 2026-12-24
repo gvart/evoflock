@@ -1,0 +1,134 @@
+// The card of a creature: what goes along in a .genome file, the picture of it, and the files that somebody brought.
+import { del, get, of, post } from '../lib/api.js'
+import { creature, GONE } from '../lib/creature.js'
+import { nameOf } from '../lib/house.js'
+import { empty } from '../lib/parts.js'
+import { date } from '../lib/time.js'
+import { dialog, icon, say } from '../lib/ui.js'
+import { html } from '../lib/view.js'
+import { at, bodyWords, corners, count, cut, head, natureWords } from './versions-parts.js'
+
+const NAMES = { look: 'Look', nature: 'Nature', voice: 'Voice', self: 'Who it is', beliefs: 'Beliefs', skills: 'Can do', dreams: 'Dreams', memories: 'Memories' }
+const ORDER = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth', 'Ninth', 'Tenth']
+const generation = (g) => `${ORDER[g - 1] ?? `${g}th`} generation`
+const fileName = (name) => `${name.trim().replace(/[^\p{L}\p{N} _.-]/gu, '').replace(/^\.+/, '') || 'genome'}`
+/** What can go along of a gene: how many parts of it, or null when there is nothing. */
+const goes = (g) => (g.gene === 'look' ? (g.unknown ? 0 : 1) : g.gene === 'nature' ? 1 : g.items.filter((x) => !x.stays).length)
+const tabs = (cx, on) => html`<nav class="sg" aria-label="What to do"><a class="ch" href=${cx.href('genome', { sub: 'give' })} aria-current=${on === 'give' ? 'page' : null}>Give it away</a><a class="ch" href=${cx.href('genome', { sub: 'bring' })} aria-current=${on === 'bring' ? 'page' : null}>Bring one in</a></nav>`
+const save = (blob, name) => { const a = document.createElement('a'), url = URL.createObjectURL(blob); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 10_000) }
+
+function chosenOf(cx) {
+  const d = cx.data, s = cx.state
+  return { name: s.name ?? nameOf(cx.creature), genes: new Set(d.genes.filter((g) => goes(g) && (s.with ?? d.given).includes(g.gene)).map((g) => g.gene)) }
+}
+const about = (d, genes) => { const l = d.genes.find((g) => g.gene === 'self')?.items.find((x) => !x.stays); return genes.has('self') && l ? cut(l.text, 90) : genes.has('nature') ? `${natureWords(d.nature.now)}.` : null }
+const card = (cx, c) => { const d = cx.data, line = about(d, c.genes), look = c.genes.has('look') ? d.genes.find((g) => g.gene === 'look').body ?? null : null
+  return html`<article class="gc" aria-label="The card"><div class="gc-sky"><span class="gc-st" aria-hidden="true"></span><span class="gc-hl" aria-hidden="true"></span><span class="gc-g">${generation(cx.house.now?.creature?.generation ?? 1)}</span><span class="gc-cr">${creature({ ...cx.creature, body: look }, 116, { awake: true, mark: look ? d.marks[0] : undefined })}</span></div><div class="gc-t"><h2>${c.name.trim() || 'No name yet'}</h2>${line ? html`<p class="sf">${line}</p>` : ''}<ul>${d.genes.map((g) => { const on = c.genes.has(g.gene); return html`<li class=${on ? 'on' : ''}><i aria-hidden="true"></i><span>${NAMES[g.gene]}</span><span class="vh">${on ? ' goes along' : ' stays here'}</span></li>` })}</ul></div></article>` }
+
+export function giveView(cx) {
+  const d = cx.data, c = chosenOf(cx), none = !c.name.trim() || !c.genes.size
+  const tap = (g) => { const w = new Set(c.genes); if (!w.delete(g)) w.add(g); cx.set({ with: [...w] }) }
+  const give = async () => {
+    try {
+      const v = cx.sub[1], q = new URLSearchParams({ name: c.name.trim(), with: [...c.genes].join(','), ...(v ? { version: v } : {}) })
+      const r = await fetch(of(cx.id).url(`/genome?${q}`))
+      if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? 'The file could not be made.')
+      save(await r.blob(), `${fileName(c.name)}.genome`); say(`Saved as “${fileName(c.name)}.genome” in your downloads.`)
+    } catch (err) { say(err instanceof TypeError ? 'The observatory can’t be reached.' : err.message, { bad: true }) }
+  }
+  const lost = cx.sub[1] && !d.version
+  return html`${head(cx, d.version ? `As it was on ${at(d.version)}.` : 'Its genes, to give to somebody else.', { title: `Give ${nameOf(cx.creature)}’s genes away` })}<div class="mainx vs-main"><div class="gn-two gc-two"><section class="vs-stage gn-stage gc-stage"><div class="vs-dots" aria-hidden="true"></div>${corners}${card(cx, c)}</section><section>${tabs(cx, 'give')}${lost ? html`<p class="vs-no">That day is not there any more.</p>` : ''}
+<label for="gn" class="lab gc-l">Its name on the card</label><input id="gn" class="fd gc-n" maxlength="80" autocomplete="off" value=${c.name} oninput=${(_e, f) => cx.set({ name: f.value })}>
+<fieldset class="gc-f"><legend class="lab">What goes along</legend>${d.genes.map((g) => { const k = goes(g), stay = g.items.length - g.items.filter((x) => !x.stays).length; return html`<label><input type="checkbox" checked=${c.genes.has(g.gene) ? '' : null} ?disabled=${!k} onchange=${() => tap(g.gene)}><span>${g.gene === 'skills' ? 'What it can do' : NAMES[g.gene]}<span class="sm">${!k ? 'Nothing that can go along' : g.gene === 'memories' && c.genes.has('memories') ? html`<span class="gc-w">They can hold things about you. <a href=${cx.href('genome', { sub: 'memories' })}>Read them first</a></span>` : [['beliefs', 'skills', 'dreams', 'memories'].includes(g.gene) && `${k} ${k === 1 ? 'part' : 'parts'}`, stay && `${stay} ${stay === 1 ? 'stays' : 'stay'} here`].filter(Boolean).join(', ')}</span></span></label>` })}</fieldset>
+<p class="sm vs-gap">Passwords, folders and the names of others never go along, as far as they can be told. Read the file before you give it away.</p><div class="vs-do"><button type="button" class="btn pri" ?disabled=${none} onclick=${give}>${icon('save', 18)}Save the file</button><button type="button" class="btn" ?disabled=${none} onclick=${() => picture(cx, c)}>Make a picture to show</button></div></section></div></div>`
+}
+
+// ---- the picture: the same card, drawn by hand, because the page may show no picture that isn't the house's own
+const cssOf = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim()
+/** Paints a creature's drawing on a canvas, its middle at x, y; it is 200 wide, times `k`. */
+function paintSvg(g, svg, x, y, k) {
+  const root = svg.getScreenCTM().inverse(), base = g.getTransform().translate(x, y).scale(k)
+  const under = (e) => g.setTransform(base.multiply(root.multiply(e.getScreenCTM())))
+  const shape = (e) => { const v = (a) => Number(e.getAttribute(a) ?? 0); if (e.localName === 'path') return new Path2D(e.getAttribute('d')); const p = new Path2D(); p.ellipse(v('cx'), v('cy'), v('r') || v('rx'), v('r') || v('ry'), 0, 0, 7); return p }
+  const fillOf = (f) => {
+    const id = /^url\(#(.+)\)$/.exec(f)?.[1], stops = id && [...svg.querySelectorAll(`[id="${id}"] stop`)]
+    if (!id) return f
+    const w = g.createRadialGradient(0, 0, 0, 0, 0, 190)
+    for (const s of stops) w.addColorStop(Number(s.getAttribute('offset')), s.getAttribute('stop-color').replace('rgb(', 'rgba(').replace(')', `,${s.getAttribute('stop-opacity') ?? 1})`))
+    return w
+  }
+  const walk = (e) => {
+    if (['defs', 'clipPath', 'radialGradient'].includes(e.localName)) return
+    g.save()
+    const clip = /#(.+)\)/.exec(e.getAttribute('clip-path') ?? '')?.[1]
+    if (clip) { under(e); g.clip(shape(svg.querySelector(`[id="${clip}"] path`))) }
+    if (e.localName === 'g' || e === svg) for (const c of e.children) walk(c)
+    else {
+      under(e)
+      g.globalAlpha = Number(e.getAttribute('opacity') ?? 1)
+      const p = shape(e), fill = e.getAttribute('fill') ?? 'black', line = e.getAttribute('stroke')
+      if (fill !== 'none') { g.fillStyle = fillOf(fill); g.fill(p, e.getAttribute('fill-rule') ?? 'nonzero') }
+      if (line) { g.strokeStyle = line; g.lineWidth = Number(e.getAttribute('stroke-width') ?? 1); g.lineCap = e.getAttribute('stroke-linecap') ?? 'butt'; g.lineJoin = e.getAttribute('stroke-linejoin') ?? 'miter'; g.stroke(p) }
+    }
+    g.restore()
+  }
+  walk(svg)
+}
+function wrap(g, text, width, most) {
+  const out = ['']
+  for (const w of text.split(/\s+/)) { const t = out.at(-1) ? `${out.at(-1)} ${w}` : w; if (g.measureText(t).width <= width || !out.at(-1)) out[out.length - 1] = t; else out.push(w) }
+  if (out.length > most) { out.length = most; out[most - 1] = `${out[most - 1].replace(/[\s,.]+$/, '')}…` }
+  return out
+}
+function picture(cx, c) {
+  const d = cx.data, W = 1080, H = 1350, S = 720, can = document.createElement('canvas'), g = can.getContext('2d'), sans = 'system-ui, sans-serif', serif = 'Palatino, "Palatino Linotype", Georgia, serif'
+  can.width = W; can.height = H
+  const sky = g.createLinearGradient(0, 0, 0, S)
+  ;[[0, '--sky-1'], [0.55, '--sky-2'], [0.82, '--sky-3'], [1, '--sky-4']].forEach(([o, n]) => sky.addColorStop(o, cssOf(n)))
+  g.fillStyle = sky; g.fillRect(0, 0, W, S)
+  g.fillStyle = cssOf('--star')
+  for (let i = 0; i < 60; i++) { g.globalAlpha = 0.25 + (i % 4) * 0.14; g.beginPath(); g.arc((i * 197) % W, ((i * 83) % 380) + 24, 1.6 + (i % 3), 0, 7); g.fill() }
+  g.globalAlpha = 1
+  for (const [n, y, bend] of [['--hill-1', 560, 80], ['--hill-2', 630, -46]]) { g.fillStyle = cssOf(n); g.beginPath(); g.moveTo(0, y); g.bezierCurveTo(W * 0.3, y - bend, W * 0.6, y + bend, W, y - bend / 3); g.lineTo(W, S); g.lineTo(0, S); g.fill() }
+  g.fillStyle = cssOf('--surface'); g.fillRect(0, S, W, H - S)
+  const pic = cx.el.querySelector('.gc-cr svg')
+  if (pic) paintSvg(g, pic, W / 2, 450, 1.9)
+  g.setTransform(1, 0, 0, 1, 0, 0)
+  g.fillStyle = cssOf('--sky-t'); g.font = `600 36px ${sans}`; g.fillText(generation(cx.house.now?.creature?.generation ?? 1), 64, 92)
+  g.fillStyle = cssOf('--t1'); g.font = `650 84px ${sans}`; g.fillText(wrap(g, c.name.trim(), W - 128, 1)[0], 64, 838)
+  const line = about(d, c.genes)
+  if (line) { g.fillStyle = cssOf('--t2'); g.font = `44px ${serif}`; wrap(g, line, W - 128, 3).forEach((t, i) => g.fillText(t, 64, 912 + i * 58)) }
+  d.genes.forEach((x, i) => { const on = c.genes.has(x.gene), X = 64 + (i % 4) * 244, Y = 1130 + Math.floor(i / 4) * 96; g.fillStyle = cssOf(on ? '--acc' : '--edge'); g.beginPath(); g.roundRect(X, Y, 212, 12, 6); g.fill(); g.fillStyle = cssOf(on ? '--t1' : '--t3'); g.font = `500 32px ${sans}`; g.fillText(NAMES[x.gene], X, Y + 52) })
+  can.toBlob((b) => { if (!b) return say('The picture could not be made.', { bad: true }); save(b, `${fileName(c.name)}.png`); say('The picture is in your downloads. It shows the card, nothing else.') }, 'image/png')
+}
+
+// ---- files that somebody brought
+async function take(cx, f) {
+  if (!f) return
+  if (f.size > 1024 * 1024) return say('That file is too large to be a genome.', { bad: true })
+  let v
+  try { v = JSON.parse(await f.text()) } catch { return say('That is not a .genome file.', { bad: true }) }
+  try { const r = await post('/genomes', v); say(`“${r.genome?.name ?? f.name}” lies in the lab now. Nobody wakes until you say so.`); await cx.reload() } catch (err) { if (err.status !== 401) say(err.message, { bad: true }) }
+}
+async function drop(cx, x) {
+  try {
+    const { genome } = await get(`/genomes/${x.id}`)
+    await del(`/genomes/${x.id}`)
+    say(`“${x.name}” is deleted.`, { undo: async () => { await post('/genomes', genome); await cx.reload() } })
+    await cx.reload()
+  } catch (err) { if (err.status !== 401) say(err.message, { bad: true }) }
+}
+async function read(cx, x) {
+  let r
+  try { r = await get(`/genomes/${x.id}`) } catch (err) { if (err.status !== 401) say(err.message, { bad: true }); return }
+  const g = r.genome.genes, list = (l) => html`<ul>${l.map((t) => html`<li class="sf gn-i">${typeof t === 'string' ? t : t.text}</li>`)}</ul>`
+  const parts = [['look', g.look && html`<p>${bodyWords(g.look)}.</p>`], ['nature', (g.nature || g.likes?.length) && html`${g.nature ? html`<p>${natureWords(g.nature)}.</p>` : ''}${g.likes?.length ? list(g.likes) : ''}`], ['voice', g.voice?.length && list(g.voice)], ['self', g.self && html`<p class="sf gc-se">${g.self}</p>`], ...['beliefs', 'skills', 'dreams', 'memories'].map((k) => [k, g[k]?.length && list(g[k])])].filter(([, v]) => v)
+  const to = await dialog({ label: `What is in “${x.name}”`, wide: true, view: (close) => html`<h2 class="dlh">${x.name}</h2><p class="dlt">Whoever wakes from it takes all of this for its own. So read it first.</p>${parts.map(([k, v]) => html`<h3 class="lab gc-h">${NAMES[k]}</h3>${v}`)}<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close()}>Close</button><button type="button" class="btn pri" onclick=${() => close('wake')}>Wake someone from it</button></div>` })
+  if (to === 'wake') cx.go('mix', { sub: ['new', `genome@${x.id}`] })
+}
+const has = (genes) => Object.entries(genes).map(([k, n]) => (['beliefs', 'skills', 'memories'].includes(k) ? count(n, { beliefs: 'belief', skills: 'skill', memories: 'episode' }[k]) : NAMES[k].toLowerCase())).join(', ')
+export function bringView(cx) {
+  const l = cx.data.brought
+  return html`${head(cx, 'It lies in the lab first. Read its genes before anyone wakes.', { title: 'Bring a genome in' })}<div class="mainx vs-main"><div class="gn-two gc-two br"><section>${l === null ? html`<p class="vs-no" role="alert">The list can’t be read right now.</p>` : !l.length ? empty('Nobody was brought here yet', 'A .genome file is one creature’s genes, saved from another house.') : html`<h2 class="h2">What was brought here</h2><ul>${l.map((x) => html`<li class="gc-r" key=${x.id}>${creature({ id: 0 }, 44, { colour: GONE, awake: false })}<div><b>${x.name}</b><p class="sm">${[x.about, `${generation(x.generation)}, brought ${date(x.at)}`, has(x.genes)].filter(Boolean).join('. ')}</p></div><div class="tg"><button type="button" class="btn" onclick=${() => read(cx, x)}>Read it</button><a class="btn" href=${cx.href('mix', { sub: ['new', `genome@${x.id}`] })}>Wake someone</a><a class="vs-ic" href=${`/api/genomes/${x.id}/file`} download aria-label=${`Save “${x.name}”`} data-tip="Save the file">${icon('save', 20)}</a><button type="button" class="vs-ic" aria-label=${`Delete “${x.name}”`} data-tip="Delete it" onclick=${() => drop(cx, x)}>${icon('trash', 20)}</button></div></li>`)}</ul>`}</section>
+<section>${tabs(cx, 'bring')}<label class=${`gc-d${cx.state.over ? ' over' : ''}`} ondragover=${(e) => { e.preventDefault(); if (!cx.state.over) cx.set({ over: true }) }} ondragleave=${() => cx.set({ over: false })} ondrop=${(e) => { e.preventDefault(); cx.set({ over: false }); void take(cx, e.dataTransfer.files[0]) }}>${icon('M10 14V4M6 8l4-4 4 4M4 16h12', 30)}<b>Drop a .genome file here</b><span class="sm">or press to choose one</span><input type="file" class="vh" accept=".genome,application/json" onchange=${async (_e, f) => { await take(cx, f.files[0]); f.value = '' }}></label><p class="vs-no">Nothing in it is run. Mixed with somebody here, it is one side of a new creature.</p></section></div></div>`
+}
