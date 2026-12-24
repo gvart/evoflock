@@ -3,6 +3,7 @@ import type { IncomingMessage } from 'node:http'
 import type { PeerCertificate } from 'node:tls'
 import type { Host, Hosts } from './pairing.ts'
 import { fingerprint } from './tls.ts'
+import { readNeeds, type Needs } from './needs.ts'
 
 export type HostStatus = { id: string; name: string; url: string; pairedAt: number; status: 'online' | 'unreachable' | 'unknown'; lastSeen: number | null }
 export type RemoteCreature = Record<string, unknown> & { id: string; host: string }
@@ -14,6 +15,7 @@ export class Federation {
   private readonly hostsReg: Hosts
   private readonly now: () => number
   private readonly seen = new Map<string, { at: number; creatures: Record<string, unknown>[] }>()
+  private readonly wants = new Map<string, Needs>()
   private readonly failed = new Set<string>()
   /** how long a host may be silent: a stream beats every 25 s; a command waits on the host's helper (up to 130 s) */
   timeouts = { get: 60_000, other: 140_000 }
@@ -53,9 +55,22 @@ export class Federation {
         const v = JSON.parse((await r.body()).toString('utf8'))
         this.seen.set(h.id, { at: this.now(), creatures: Array.isArray(v?.creatures) ? v.creatures : [] })
         this.failed.delete(h.id)
+        await this.askNeeds(h.id)
       } catch { this.failed.add(h.id) }
     }))
   }
+
+  /** What its creatures need the person for. A host from before there was such a list has none. */
+  private async askNeeds(id: string): Promise<void> {
+    try {
+      const r = await this.request(id, 'GET', '/api/needs', { accept: 'application/json' }, undefined, 25_000)
+      const said = r.status === 200 ? readNeeds(JSON.parse((await r.body()).toString('utf8'))) : null
+      if (r.status !== 200) r.stream.resume()
+      if (said) this.wants.set(id, said)
+      else this.wants.delete(id)
+    } catch { /* it keeps what it last said */ }
+  }
+  needs(hostId: string): Needs | null { return this.wants.get(hostId) ?? null }
 
   hosts(): HostStatus[] {
     return this.hostsReg.list().map((h) => {
@@ -76,6 +91,7 @@ export class Federation {
   async forget(hostId: string): Promise<void> {
     try { await this.request(hostId, 'POST', '/api/agent/forget', { 'content-type': 'application/json' }, Buffer.from('{}'), 5000) } catch { /* it is forgotten here either way */ }
     this.seen.delete(hostId)
+    this.wants.delete(hostId)
     this.failed.delete(hostId)
   }
 }

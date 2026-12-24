@@ -87,7 +87,7 @@ const KEEPER_PORTS = new Set([8090, RELAY_PORT, 8443, 8444])
 const FACE = '127.0.0.1:7070'
 
 /** Why a file change or unit event is routine machine noise, or null. Never for places that make something run later. */
-function ambient(kind: 'file' | 'unit', a: { root?: string; path?: string; scope?: string; unit?: string; change?: string }): string | null {
+export function ambient(kind: 'file' | 'unit', a: { root?: string; path?: string; scope?: string; unit?: string; change?: string }): string | null {
   if (kind === 'unit') {
     if (a.scope === 'system' && DEPLOY_UNITS.test(a.unit ?? '')) return "Routine: part of the keeper or the container runtime, installed by an update."
     return a.scope === 'system' && OS_HELPERS.has(a.unit ?? '') && (a.change === 'started' || a.change === 'stopped') ? 'Routine: an OS helper the system starts by itself.' : null
@@ -258,7 +258,7 @@ function rawNeedles(argv: string[]): string[] {
 const THINKERS = new Set(['claude', 'pi'])
 /** The program's own name, whether started by its name, a path, or as the script that node runs. */
 const programOf = (argv: string[]) => basename((INTERPRETERS.test(basename(argv[0] ?? '')) ? argv[1] : argv[0]) ?? '')
-const isThinker = (argv: string[]) => THINKERS.has(programOf(argv))
+export const isThinker = (argv: string[]) => THINKERS.has(programOf(argv))
 
 /** The name of a program known only by a word that says nothing in other text: a short or common one ("pi"), or a
  *  creature's own name ("claude"). Such a name is looked for as a command it ran, not as a mention. */
