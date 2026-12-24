@@ -949,11 +949,17 @@ test('large bodies that are open at once are limited, for each creature and for 
   await until(() => no.length === 12)
   assert.deepEqual([w.calls().length, [...new Set(no)]], [8, [503]], '64 MB of them')
   // one creature alone does not fill it, and the room comes back
-  const v = await tillWorld(t, [...Array(2).fill({ ...hi(), hangMs: 1000 }), hi(), hi()], cheap)
-  const mine = Array.from({ length: 8 }, () => v.call(large))
+  let letGo = () => {}
+  const hold = new Promise<void>((resolve) => { letGo = resolve })
+  const v = await tillWorld(t, [...Array(2).fill({ ...hi(), hold }), hi(), hi()], cheap)
+  const said: unknown[] = []
+  const mine = Array.from({ length: 8 }, () => v.call(large).then((r) => { if (r.status !== 200) said.push(r.says) }))
   await until(() => v.calls().length === 2)
   assert.equal((await v.call({ messages: [{ role: 'user', content: 'x'.repeat(1_000_000) }] }, v.give(3))).status, 200)
-  const said = (await Promise.all(mine)).filter((r) => r.status !== 200).map((r) => r.says)
+  // the two stay open until the others were refused, however slow this machine is
+  await until(() => said.length === 6)
+  letGo()
+  await Promise.all(mine)
   assert.deepEqual(said, Array(6).fill('too much is being sent at once; try again in a minute'))
   assert.equal((await v.call(large)).status, 200)
   for (const c of all) c.leave()
