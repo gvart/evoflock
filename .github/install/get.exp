@@ -1,8 +1,10 @@
 # Runs deploy/get.sh as a person would, from a pipe, and answers what it asks:  expect get.exp <password> <options of get.sh...>
+# GET is a command that prints the script; without it, it is the one of this clone.
 # For --join: CODE is a command that prints a pairing code; it is run when the code is asked for.
 set timeout 2700
 set password [lindex $argv 0]
-spawn sh -c "cat deploy/get.sh | bash -s -- $env(OPTIONS)"
+set get [expr {[info exists env(GET)] ? $env(GET) : "cat deploy/get.sh"}]
+spawn sh -c "$get | bash -s -- $env(OPTIONS)"
 expect {
   "Choose a password for its page: " { send "$password\r"; exp_continue }
   "Once more: " { send "$password\r"; exp_continue }

@@ -1,0 +1,42 @@
+name: Public command
+
+# The very line that people are told to type, from evoflock.com and with the newest release, on a fresh computer.
+# After each release, because only then the address leads to the new script.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+    branches: [main]
+  pull_request:
+    paths: [.github/workflows/public-command.yml, .github/install/get.exp]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  try:
+    name: ${{ matrix.name }}
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: 'evoflock.com, without Docker', options: '' }
+          - { name: 'evoflock.com, with Docker', options: --docker }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -q && sudo apt-get install -y -q expect
+      - name: Install it and open its page
+        env:
+          GET: curl -fsSL https://evoflock.com/install.sh
+          OPTIONS: ${{ matrix.options }}
+        run: |
+          expect .github/install/get.exp 'a password for tests'
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 2 -o /dev/null -H 'content-type: application/json' \
+            -d '{"password":"a password for tests"}' http://127.0.0.1:8080/login
+          echo "== it opens"
