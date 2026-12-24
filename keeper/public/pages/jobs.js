@@ -7,7 +7,7 @@ import { usd } from '../lib/jar.js'
 import { when } from '../lib/time.js'
 import { ask, icon, isPhone, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { able, and, change, chips, clip, copy, face, files, keep, nameIn, short, soon, SPARK, timeField, zoneHere } from './jobs-parts.js'
+import { able, and, carry, change, chips, clip, copy, face, files, keep, nameIn, short, soon, SPARK, timeField, zoneHere } from './jobs-parts.js'
 
 // ---- the new job: kept while the app is open, so that a look at another page loses nothing
 const D = { q: '', who: null, when: 'now', days: 'mon,tue,wed,thu,fri,sat,sun', time: '07:30', files: [], fit: null, team: null, teamOwn: null, lead: null, most: '4', show: 'each' }
@@ -94,7 +94,7 @@ const EXAMPLES = { one: ['Find a train to Hamburg on Friday', 'Shorten this text
 function form(cx) {
   const w = who(), team = w === TEAM, has = !!D.q.trim(), bare = !has && (team || !cx.data.jobs.length)
   return html`<div class="jnw"><form class="jbw" onsubmit=${(e) => { e.preventDefault(); void give(cx) }}><label class="vh" for="jq">What should be done?</label><textarea id="jq" maxlength=${team ? 2000 : 4000} placeholder="What should be done? For example: find a train to Hamburg on Friday" value=${D.q} oninput=${(_e, t) => { D.q = t.value; cx.draw(); fits(cx) }} onkeydown=${(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void give(cx) } }}></textarea>${chips(D.files, cx.draw)}
-<div class="jbb">${whoRow(cx)}${clip(D.files, cx.draw)}${team ? '' : html`${pick({ value: D.when, label: 'When', options: [{ value: 'now', label: 'Now' }, { value: 'tonight', label: 'Tonight' }, { value: 'again', label: 'Again and again' }], onchange: (v) => { D.when = v; cx.draw() } })}<button type="submit" class="btn pri jgv" ?disabled=${!has || (D.when === 'again' && !D.time)}>Give it</button>`}</div></form>
+<div class="jbb">${whoRow(cx)}${clip(D.files, cx.draw)}${team ? '' : html`${pick({ value: D.when, label: 'When', options: [{ value: 'now', label: 'Now' }, { value: 'tonight', label: 'Tonight' }, { value: 'again', label: 'Again and again' }, { value: 'event', label: 'When something happens' }], onchange: (v) => { if (v === 'event') { Object.assign(carry, { text: D.q, who: w }); D.q = ''; return cx.go('starts', { sub: 'new' }) } D.when = v; cx.draw() } })}<button type="submit" class="btn pri jgv" ?disabled=${!has || (D.when === 'again' && !D.time)}>Give it</button>`}</div></form>
 <div class="tg jhn">${!team && D.when === 'again' ? html`${pick({ value: D.days, label: 'On which days', options: dayOptions(D.days), onchange: (v) => { D.days = v; cx.draw() } })}<label class="vh" for="jt">At what time</label>${timeField({ id: 'jt', value: D.time, onchange: (v) => { D.time = v; cx.draw() } })}` : ''}<p role="status">${hint()}</p></div>
 ${bare ? html`<div class="xpre" role="group" aria-label="Examples">${EXAMPLES[team ? 'team' : 'one'].map((t) => html`<button type="button" onclick=${() => { D.q = t; cx.draw(); fits(cx); cx.el.querySelector('#jq')?.focus() }}>${t}</button>`)}</div>` : ''}</div>`
 }
@@ -126,7 +126,7 @@ const firstJob = (d) => { const l = rows(d).filter((x) => x.job); for (const [g]
 function card(cx, x, at) {
   if (x.project) { const p = x.project, w = cx.data.projects.waiting, needs = x.group === 'needs'; return html`<a class="jcd" key=${`p${p.id}`} href=${cx.href('projects', { sub: p.id })}>${trio(p.team)}<span><b class="cl">${p.name}</b><span class=${`st ${needs ? 'q' : 'w'}`}>${projectSays(p, w)}</span></span>${p.fresh ? html`<span class="nwd" role="img" aria-label="new"></span>` : icon('next', 18)}</a>` }
   const j = x.job, [k, words] = stands(j)
-  return html`<a class="jcd" key=${`j${j.id}`} data-cx="job" data-id=${j.id} href=${cx.href('jobs', { sub: j.id })} aria-current=${j.id === at ? 'true' : null}>${face(j.who, 48, { awake: true, face: j.state === 'ready' ? 'happy' : 'awake' })}<span><b class="cl">${short(j.text, 120)}</b><span class=${`st ${k}`}>${words}</span></span>${j.run?.fresh ? html`<span class="nwd" role="img" aria-label="new"></span>` : ''}</a>`
+  return html`<a class="jcd" key=${`j${j.id}`} data-cx="job" data-id=${j.id} href=${cx.href('jobs', { sub: j.id })} aria-current=${j.id === at ? 'true' : null}>${face(j.who, 48, { awake: true, face: j.state === 'ready' ? 'happy' : 'awake' })}<span><b class="cl">${short(j.came?.title ?? j.text, 120)}</b><span class=${`st ${k}`}>${words}</span></span>${j.run?.fresh ? html`<span class="nwd" role="img" aria-label="new"></span>` : ''}</a>`
 }
 function list(cx, at) {
   const all = rows(cx.data)
@@ -152,7 +152,13 @@ function outcome(o, old) {
 }
 function heading(j, r, st) {
   if (st === 'asks' && r.question) return r.question.text
-  return r?.result && ['ready', 'good'].includes(st) ? r.result.title : short(j.text, 140)
+  return r?.result && ['ready', 'good'].includes(st) ? r.result.title : short(j.came?.title ?? j.text, 140)
+}
+/** What began it, when nobody did: its words are of somebody outside, so they are kept apart. */
+function came(cx, j) {
+  const c = j.came
+  if (!c) return ''
+  return html`<p class="by">Started by <a href=${cx.href('starts', { sub: c.start })}>${c.name}</a></p>${c.text ? html`<details class="jvo" key="came"><summary>What came from outside</summary><div class="jtx" tabindex="0" role="region" aria-label="What came from outside">${c.text}</div></details>` : ''}${c.link ? html`<p class="by"><a href=${c.link} target="_blank" rel="noopener noreferrer">Open it where it came from<span class="vh"> (opens a new page)</span></a></p>` : ''}`
 }
 function paper(cx, d) {
   const j = d.job, S = cx.state, chosen = d.runs.find((x) => String(x.id) === String(S.run)), now = d.runs[0] ?? null, r = chosen ?? now, old = r !== now, n = nameIn(r?.who ?? j.who)
@@ -161,7 +167,7 @@ function paper(cx, d) {
   const back = html`<button type="button" class="btn" onclick=${() => does(cx, j, 'take-back')}>Take it back</button>`
   const p = r?.progress, part = p?.of ? p.done / p.of : null
   return html`<div class="ppr" key=${`j${j.id}`}><span class="pk">${face(r?.who ?? j.who, 76, { awake: true, face: ['ready', 'good'].includes(st) ? 'happy' : 'awake' })}</span><h2>${title}</h2>
-${title === j.text ? '' : html`<p class="by">You asked: “${j.text}”</p>`}${['ready', 'good'].includes(st) && mine?.kind === 'change' ? html`<p class="by">Then you wanted: “${mine.text}”</p>` : ''}${files(j.files)}
+${title === j.text ? '' : html`<p class="by">You asked: “${j.text}”</p>`}${came(cx, j)}${['ready', 'good'].includes(st) && mine?.kind === 'change' ? html`<p class="by">Then you wanted: “${mine.text}”</p>` : ''}${files(j.files)}
 ${!old && ['given', 'working'].includes(st) && mine && ['answer', 'change'].includes(mine.kind) ? undone(cx, j, r, mine.kind === 'change' ? `${n} does it again. You asked: “${mine.text}”` : `You answered: “${mine.text}”`) : ''}
 ${st === 'later' && !j.repeat ? html`<p class="by">${n} begins ${soon(j.nextAt)}.</p>` : ''}
 ${still ? html`<p class="jwr">${icon('warn', 18)}Nothing came of it for a day. Give it to somebody else, or take it back.</p>` : ''}
@@ -252,7 +258,7 @@ export default {
     const detail = one ? html`${paper(cx, one)}${under(cx, one)}` : id !== null && d.id === id ? html`<div class="none"><h2>This job is not there any more</h2><p>It was taken off the list.</p></div>` : id !== null ? html`<div class="sk" style="height:220px;margin-top:52px"></div>` : ''
     if (alone) return html`<div class="mainx jbp" key="one"><div><h1 class="vh">Jobs</h1><a class="tx jbk" href=${cx.href('jobs')}>${icon('back', 18)}All jobs</a></div><section class="jpp">${detail}</section></div>`
     const team = who() === TEAM && D.q.trim()
-    return html`<div class="mainx jbp" key="all"><header class="hdx"><div><h1>Jobs</h1><p class="ss">Say what you need. You get the result here, not a conversation.</p></div>${d.projects?.projects.length ? html`<a class="btn" href=${cx.href('projects')}>Projects</a>` : ''}</header>${able().length ? form(cx) : ''}
+    return html`<div class="mainx jbp" key="all"><header class="hdx"><div><h1>Jobs</h1><p class="ss">Say what you need. You get the result here, not a conversation.</p></div><div class="tg"><a class="btn" href=${cx.href('starts')}>Automatic jobs</a>${d.projects?.projects.length ? html`<a class="btn" href=${cx.href('projects')}>Projects</a>` : ''}</div></header>${able().length ? form(cx) : ''}
 ${team ? teamBox(cx) : d.jobs.length || d.projects?.projects.length ? html`<div class="jgr">${list(cx, one?.job.id)}${phone ? '' : html`<section class="jpp" aria-label="The job">${detail}</section>`}</div>` : html`<div class="none"><h2>No jobs yet</h2><p>What you ask for stands here, with its result, until you take it off the list.</p></div>`}</div>`
   },
 }

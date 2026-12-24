@@ -292,7 +292,8 @@ for (const theme of ['dark', 'light']) {
       await expect(page.locator('html')).toHaveClass(width < 960 ? /\bm\b/ : /^(?!.*\bm\b)/)
       expect(await page.evaluate(() => [document.documentElement, document.querySelector('#page > .body')!].some((e) => e.scrollWidth > e.clientWidth)), String(width)).toBe(false)
       await expect(words(page)).toBeInViewport()
-      if (width === 390) expect(await page.evaluate(() => [...document.querySelectorAll('#pg a, #pg button')].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && !e.classList.contains('skip') && !e.closest('p') && (b.height < 44 || b.width < 44) }).map((e) => e.outerHTML.slice(0, 120)))).toEqual([])
+      // while the page still glides into its place, 44 px are measured as 43.99997
+      if (width === 390) expect(await page.evaluate(() => [...document.querySelectorAll('#pg a, #pg button')].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && !e.classList.contains('skip') && !e.closest('p') && (b.height < 43.9 || b.width < 43.9) }).map((e) => e.outerHTML.slice(0, 120)))).toEqual([])
     }
     expect(await page.evaluate(() => [...document.querySelectorAll('#pg *')].filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.nodeValue!.trim()) && (e as HTMLElement).offsetParent && !e.closest('.vh,.skip') && parseFloat(getComputedStyle(e).fontSize) < 14).map((e) => e.textContent))).toEqual([])
     expect(wrong).toEqual([])

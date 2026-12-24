@@ -9,10 +9,11 @@ import { z } from "zod";
 const LIST_MS = 3_000;
 const CALL_MS = 70_000;
 const MAX_FILE = 5 * 1024 * 1024;
+const MAX_SENT = 3 * 1024 * 1024;
 const MAX_TEXT = 40_000;
 const MAX_TOLD = 20;
 
-export type Connection = { id: string; name: string; kind: string; may: "look" | "alone"; /** what changes something waits for a yes from its person */ asks?: boolean };
+export type Connection = { id: string; name: string; kind: string; may: "look" | "alone"; /** what changes something waits for a yes from its person */ asks?: boolean; /** it offers tools, such as those of a mailbox */ tools?: boolean };
 /** What it asked its person for, and what became of it. */
 export type Asked = { id: string; name: string; method: string; path: string; state: string; answeredAt: number | null; status: number | null; say: string | null };
 type Reply = { status: number; headers: Record<string, string>; body: string; waits?: string };
@@ -101,10 +102,14 @@ export function connectionLines(list: Connection[] | null | undefined): string |
   if (!list?.length) return undefined;
   const lines = list.slice(0, MAX_TOLD).map((c) => `- ${c.id}: ${quoted(c.name)} (${quoted(c.kind)}), ${mayOf(c)}`);
   if (list.length > MAX_TOLD) lines.push(`- and ${list.length - MAX_TOLD} more`);
-  return `Connections you were given, to use outside:\n${lines.join("\n")}\nRead the guide of one with connection_guide before you use it, then call it with connection_use. Its password or key is added for you: you don't have it and don't need it.`;
+  return `Connections you were given, to use outside:\n${lines.join("\n")}\nRead the guide of one with connection_guide before you use it, then call it with connection_use${list.some((c) => c.tools) ? ", or with connection_tool where the guide shows tools" : ""}. Its password or key is added for you: you don't have it and don't need it.`;
 }
 
 const fail = (e: unknown): CallToolResult => ({ isError: true, content: [{ type: "text", text: e instanceof Error ? e.message : String(e) }] });
+/** Words and files in one answer, as the relay gives them for a tool: {text, parts: [{type, data in base64}]} */
+const PARTS = "application/vnd.wren.parts+json";
+const ENDS: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg", "audio/mpeg": "mp3", "audio/wav": "wav", "audio/ogg": "ogg", "video/mp4": "mp4", "application/pdf": "pdf", "text/plain": "txt", "text/csv": "csv", "application/json": "json", "application/zip": "zip" };
+const RECEIVED = "received";
 const inHome = (home: string, file: string) => path.resolve(home, file.replace(/^~(?=\/|$)/, home));
 
 /** as it is named from its home */
@@ -126,7 +131,36 @@ export function connectionTools(server: McpServer, connections: Connections, hom
   reg("connection_guide", "Read about a connection you were given: what it is, how to use it, and what you may do with it.", { connection: which },
     async (a) => {
       const { guide, ...rest } = await connections.about(a.connection);
-      return `${JSON.stringify(rest)}\n\n${typeof guide === "string" ? guide : ""}`;
+      const text = `${JSON.stringify(rest)}\n\n${typeof guide === "string" ? guide : ""}`;
+      if (rest.tools !== true) return text;
+      let tools: string;
+      try {
+        tools = Buffer.from((await connections.use(a.connection, { method: "GET", path: "/tools" })).body, "base64").toString("utf8");
+      } catch (e) {
+        tools = `They cannot be read right now: ${e instanceof Error ? e.message : String(e)}`;
+      }
+      return `${text}\n\n# Its tools, for connection_tool\n${tools}`;
+    });
+  reg("connection_tool", "Use a tool of a connection, such as sending a mail or adding an event. connection_guide shows its tools and their inputs. Where your person has to say yes first, the call waits for them and is made just as you gave it when they do.",
+    {
+      connection: which,
+      tool: z.string().describe("the name of the tool, such as find_mail"),
+      inputs: z.record(z.string(), z.unknown()).optional().describe("the inputs of the tool, by their names"),
+      files: z.array(z.string()).max(20).optional().describe("files of yours to send with it, where the tool takes files; together up to 3 MB"),
+      save_as: z.string().optional().describe("where to keep the answer or the file it gives, a path in your home"),
+      why: z.string().max(500).optional().describe("why, in a few words, where your person has to say yes: they read it"),
+    },
+    async (a) => {
+      let size = 0;
+      const files = ((a.files ?? []) as string[]).map((f) => {
+        const st = fs.statSync(inHome(home, f), { throwIfNoEntry: false });
+        if (!st?.isFile()) throw new Error(`there is no file ${f}`);
+        if ((size += st.size) > MAX_SENT) throw new Error("the files may be up to 3 MB together");
+        return { name: path.basename(f), data: fs.readFileSync(inHome(home, f)).toString("base64") };
+      });
+      const body = Buffer.from(JSON.stringify({ ...a.inputs, ...(files.length ? { $files: files } : {}) })).toString("base64");
+      const r = await connections.use(a.connection, { method: "POST", path: `/tools/${encodeURIComponent(a.tool)}`, body, ...(a.why ? { why: a.why } : {}), ...(a.save_as ? { file: named(home, a.save_as) } : {}) });
+      return r.waits ? Buffer.from(r.body, "base64").toString("utf8") : shown(r, a.save_as, a.tool);
     });
   reg("connection_use", "Make a call to a service over a connection you were given. The password or key is added for you, and the call always goes to that service. Give the method, and the path with anything after a ?. For something to send, give body, or file to send a file of yours. Give save_as to keep the answer in a file, for a picture, a sound or anything long. Where your person has to say yes first, the call waits for them and is made just as you gave it when they do.",
     {
@@ -152,22 +186,42 @@ export function connectionTools(server: McpServer, connections: Connections, hom
       if (r.waits) return Buffer.from(r.body, "base64").toString("utf8");
       return shown(r, a.save_as);
     });
-  const shown = (r: Reply, saveAs: string | undefined): string => {
+  const cut = (text: string) => (text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n\n[cut here; give save_as to keep all of it]` : text);
+  /** Keeps the files a tool gave beside its words. Without a name they get one, so that it never has to be called again for them. */
+  const withFiles = (bytes: Buffer, saveAs: string | undefined, tool: string): string => {
+    const v = JSON.parse(bytes.toString("utf8")) as { text?: string; parts: { type: string; data: string }[] };
+    const kept = v.parts.map((p, i) => {
+      const end = ENDS[p.type.split(";")[0]!.trim().toLowerCase()] ?? "bin";
+      let name = saveAs;
+      if (name !== undefined && i > 0) { const e = path.extname(name); name = `${name.slice(0, name.length - e.length)}-${i + 1}${e}`; }
+      for (let n = 1; name === undefined; n++) { const x = path.join(RECEIVED, `${tool.replace(/[^\w-]+/g, "-").slice(0, 60)}-${n}.${end}`); if (!fs.existsSync(inHome(home, x))) name = x; }
+      const to = inHome(home, name);
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      const data = Buffer.from(p.data, "base64");
+      fs.writeFileSync(to, data);
+      return `Saved ${data.length} bytes (${p.type}) as ${name}.`;
+    });
+    return [v.text ? cut(v.text) : "", ...kept].filter(Boolean).join("\n\n");
+  };
+  /** `tool`: it was a tool that answered, and then only its words count. */
+  const shown = (r: Reply, saveAs: string | undefined, tool?: string): string => {
     const bytes = Buffer.from(r.body, "base64");
-    const head = `${r.status} ${JSON.stringify(r.headers)}`;
+    const head = tool === undefined ? `${r.status} ${JSON.stringify(r.headers)}` : r.status < 400 ? "" : "It did not work:";
+    const say = (s: string) => (head ? `${head}\n\n${s}` : s);
+    if (r.headers["content-type"] === PARTS) return say(withFiles(bytes, saveAs, tool ?? "answer"));
     if (saveAs !== undefined && r.status < 400) {
       const to = inHome(home, saveAs);
       fs.mkdirSync(path.dirname(to), { recursive: true });
       fs.writeFileSync(to, bytes);
-      return `${head}\n\nSaved ${bytes.length} bytes as ${saveAs}.`;
+      return say(`Saved ${bytes.length} bytes as ${saveAs}.`);
     }
     let text: string;
     try {
       text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     } catch {
-      return `${head}\n\nThe answer is not text (${bytes.length} bytes). Give save_as to keep it in a file.`;
+      return say(`The answer is not text (${bytes.length} bytes). Give save_as to keep it in a file.`);
     }
-    return `${head}\n\n${text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n\n[cut here; give save_as to keep all of it]` : text}`;
+    return say(cut(text));
   };
   reg("connection_answers", "See what you asked your person about before a call was made, and what became of it. Give id to read what the service answered to one, and save_as to keep that in a file.",
     { id: z.string().optional().describe("such as c1a2b3c4d5e6"), save_as: z.string().optional() },
@@ -179,7 +233,7 @@ export function connectionTools(server: McpServer, connections: Connections, hom
       }
       const one = await connections.answer(a.id);
       if (!one.answer) return became(one);
-      const said = shown(one.answer, a.save_as);
+      const said = shown(one.answer, a.save_as, /^\/tools\/(.+)$/.exec(one.path)?.[1]);
       if (a.save_as && one.answer.status < 400) await connections.kept(a.id, named(home, a.save_as));
       return said;
     });

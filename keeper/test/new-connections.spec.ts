@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { expect, test, type Page } from '@playwright/test'
 import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
 import { sideways, small, weak } from './fixtures/look-checks.ts'
+import { mailServer, PASS } from './fixtures/services.ts'
 
 const KEY = 'SENTINEL-key-0987654321'
 let house: Demo, service: Server, at = ''
@@ -283,4 +284,38 @@ test('a kind of one’s own: a picture as its icon, and its secret in a header o
   await title(page, 'Birds')
   expect(await own()).toMatchObject({ name: 'Birds', icon: k.icon, use: { how: 'header', header: 'x-bird-key' } })
   expect(wrong).toEqual([])
+})
+
+test('a mailbox is connected with its app password, and a mail that waits for a yes is shown as a mail', async ({ page }) => {
+  const ends: (() => unknown)[] = [], { values } = await mailServer({ after: (f) => { ends.push(f) } })
+  try {
+    const wrong = await enter(page, '#/connections')
+    await page.getByRole('link', { name: 'Add a connection' }).click()
+    await expect(page.getByRole('link', { name: /Calendar/ })).toHaveCount(2)
+    await page.getByRole('link', { name: /E-mail/ }).click()
+    await title(page, 'E-mail')
+    await page.getByLabel('Name', { exact: true }).fill('Post')
+    await page.getByLabel('Address', { exact: true }).fill('robin@example.org')
+    await page.locator('#page').getByLabel('Password', { exact: true }).fill(PASS)
+    await button(page, 'Test it, then lock it').click()
+    await expect(page.getByText(/don.t know where example\.org/)).toBeVisible()
+    await page.getByLabel('Mail server', { exact: true }).fill(values.server)
+    await page.getByLabel('Server for sending', { exact: true }).fill(values.out)
+    await button(page, 'Test it, then lock it').click()
+    await expect.poll(async () => (await call(page, 'GET', '/connections')).connections.length).toBe(1)
+    expect(JSON.stringify(await call(page, 'GET', '/connections'))).not.toContain(PASS)
+
+    const shown = { tool: 'Send mail', lines: [{ name: 'From', value: 'robin@example.org' }, { name: 'To', value: 'Ann <ann@example.net>' }, { name: 'Subject', value: 'Friday' }, { name: 'Text', value: 'Hello Ann,\nis Friday at ten good?' }, { name: 'File', value: 'plan.pdf, 120 KB' }] }
+    const ask = { id: 'c1', creature: 2, at: Date.now(), connection: { id: 'x', name: 'Post', kind: 'E-mail' }, does: 'sends', method: 'POST', to: 'robin@example.org, by localhost', path: '/tools/send_mail', headers: {}, size: 90, text: null, more: false, shown, why: 'You asked for a date.', state: 'waiting', answeredAt: null, status: null, say: null }
+    const wait = { id: 'c1', from: 'call', what: 'sends', creature: 2, at: Date.now(), text: 'Send something with Post?', answer: 'yes', options: [], see: '/api/asks', why: ask.why, call: ask }
+    await page.route('**/api/needs', (r) => r.fulfill({ json: { creatures: [{ id: 2, name: 'Moss', host: null, level: 'warn', at: 1, reasons: [{ kind: 'asks', what: 'yes', level: 'warn', at: 1, text: wait.text, waits: [wait] }], spent: { today: 0, usual: null, of: null } }], others: [], count: 1, yes: 1, counts: {}, total: 3, machine: [], unseen: [] } }))
+    await page.goto(`${house.base}/#/morning/asks`)
+    await page.reload()
+    await page.getByRole('button', { name: /See|Read|Look|all of it/i }).first().click()
+    const box = page.getByRole('dialog')
+    await expect(box.getByText('Ann <ann@example.net>')).toBeVisible()
+    await expect(box.getByText('is Friday at ten good?')).toBeVisible()
+    await expect(box.getByText('/tools/send_mail')).toHaveCount(0)
+    expect(wrong).toEqual([])
+  } finally { for (const f of ends) await f() }
 })

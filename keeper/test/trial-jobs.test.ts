@@ -60,6 +60,11 @@ test('finished jobs with files become a test; what needed the internet or anothe
   const ids = [did('Add up the bills', [w.file('../bills.csv', 'a,1\nb,2\n')], 'With the total first'), did('Write a poem'), did('Sort the names')], picture = did('What is on it?', [w.file('cat.png', Buffer.from([0x89, 0x50, 0, 0xff]))])
   const list = (await w.call('GET', '/jobs')).body.jobs
   assert.deepEqual(list.map((x: any) => [x.job, x.changes, x.not]), [[picture, 0, 'files'], [ids[2], 0, undefined], [ids[1], 0, undefined], [ids[0], 1, undefined]])
+  // one that began by itself has a stranger's words with it, and is no use without them
+  const begun = jobs.give({ text: 'Answer this', who: 1, files: [] }, null, { start: 1, title: 'A letter', text: 'Hello', link: null } as never).id
+  for (const [what, x] of [['take', {}], ['hand_in', { text: 'Hi' }]] as const) jobs.act(w.me(1), { do: what, ...x }, null)
+  jobs.good(begun)
+  assert.equal((await w.call('GET', '/jobs')).body.jobs.length, 4)
   net = true
   assert.equal((await w.call('GET', '/jobs')).body.jobs[1].not, 'internet')
   for (const [body, status, say] of [[{ jobs: ids.slice(0, 2) }, 400, /3 to 20/], [{ jobs: [...ids.slice(0, 2), 99] }, 409, /not a job that you were content with/], [{ jobs: [...ids, picture] }, 409, /no text/]] as const) { const r = await w.call('POST', '/tests', body); assert.deepEqual([r.status, say.test(r.body.error)], [status, true], r.body.error) }
