@@ -1,0 +1,17 @@
+@import "./team-parts.css";
+.evh { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 24px; margin-bottom: 18px } .evh > div:first-child { flex: 1 1 260px }
+.evh h1 { font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.15 } .evh p { margin-top: 4px; font-size: 19px; color: var(--t2) }
+.evw { padding: 24px var(--side) 110px }
+.evs { display: flex; flex-wrap: wrap; justify-content: space-around; align-items: flex-end; gap: 30px 12px; min-height: 350px; padding: 60px 10px 18px; border-radius: 30px; background: linear-gradient(#0E1330, #3C2E60); color: #F5F2EA }
+.evc { display: grid; justify-items: center; gap: 5px; width: 200px; color: inherit; text-align: center; border-radius: 20px } .evc:hover { color: inherit } .evc:hover b { text-decoration: underline }
+.evc b { max-width: 100%; margin-top: 12px; font-size: 20px; font-weight: 650 } .evs .evc .sm { min-height: 42px; color: #E0DEE8 } .evs .evc .you { color: #FFB547; font-weight: 600 }
+.stg4 { display: flex; gap: 6px } .stg4 i { width: 22px; height: 6px; border-radius: 3px; background: #5C5480 } .stg4 .o { background: #7FD8FF }
+.m .evs { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 4px; min-height: 0; padding: 26px 18px 14px } .m .evc { grid-template-columns: 96px minmax(0, 1fr); justify-items: start; align-content: center; width: 100%; min-height: 112px; gap: 2px 18px; text-align: left }
+.m .evc .cr { grid-row: 1 / 4; place-self: center } .m .evc b { margin: 0 } .m .evs .evc .sm { min-height: 0 }
+.gal { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 24px 10px } .m .gal { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px 6px }
+.gal > div { display: grid; justify-items: center; align-content: start; gap: 3px; text-align: center; font-size: 15px } .gal b { margin-top: 9px; font-weight: 600 } .gal .sm { align-self: start; min-height: 36px; line-height: 1.25 } .gal .g b { margin-top: 20px }
+@media (max-width: 430px) { .m .gal { grid-template-columns: 1fr 1fr } }
+.alg { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px } .m .alg { grid-template-columns: minmax(0, 1fr) } @media (max-width: 1180px) { :root:not(.m) .alg { grid-template-columns: repeat(3, minmax(0, 1fr)) } }
+.alg li { padding: 18px; border-radius: 24px; background: var(--surface) } .alg h2 { margin: 12px 0 4px; font-size: 18px; font-weight: 650 } .alg .p { display: grid; place-items: center; height: 92px } .alg .sm { color: var(--t2) } .alg .p > span { display: flex; align-items: center; gap: 14px }
+.evq { display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 28px 48px; margin-top: 34px } .m .evq { grid-template-columns: minmax(0, 1fr) } .evq h2 { margin-bottom: 8px }
+.evo { display: grid; gap: 4px } .evo label { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer }
