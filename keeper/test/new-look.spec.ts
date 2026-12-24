@@ -44,8 +44,8 @@ test('the menu has what each size needs, and no more', async ({ page }) => {
   }
   // with many, one creature's pages are there only while you look at it
   await page.getByRole('link', { name: 'Lab' }).click()
-  await settled(page)
-  expect(await entries(page)).toEqual(['Everyone', 'Jobs', 'Lab', 'Talk', 'Settings'])
+  // the lab asks the house first, and the old page stays until its answer is there
+  await expect.poll(() => entries(page)).toEqual(['Everyone', 'Jobs', 'Lab', 'Talk', 'Settings'])
 })
 
 test('a page opens under its address, back goes back, and an address of nothing says so', async ({ page }) => {
