@@ -37,15 +37,24 @@ export type Item = { text: string; strength: number; valence: number; kind?: 'go
 export type Genome = {
   format: 'wren-genome'; v: 1; name: string; /** when it was written */ made: number; /** how old the creature was */ day: number | null; generation: number
   genes: { look?: Body; nature?: Nature; likes?: Item[]; voice?: string[]; self?: string; beliefs?: Item[]; skills?: Item[]; dreams?: Item[]; memories?: Item[] }
-  /** how it did in the tests of the app. Whoever wrote the file says so; nobody can check it */ tests?: Tested[]
+  /** how it did in the tests of the app. Whoever wrote the file says so; only taking the tests again can check it */ tests?: Tested[]
+  /** whom it is by, as they call themselves */ by?: string
+  /** what others may do with it: the short name of a licence as SPDX has it, in small letters */ licence?: string
+  /** which of the files of this creature it is, counted by its maker */ edition?: number
+  /** what it worked with where it is from */ needs?: Needs
+  /** the key of the house it is from, and its signature: genome-sign.ts */ signed?: { key: string; sig: string }
 }
-export type Card = { tests?: Tested[]; name: string; about: string | null; made: number; day: number | null; generation: number; genes: Partial<Record<Gene, number>> }
+/** The kinds of the connections it was given, never their names or accounts; and what it thought with. */
+export type Needs = { model?: { provider: string; id?: string }; connections?: string[] }
+/** The part of a file that is said by whoever gives it away. */
+export type Said = Pick<Genome, 'by' | 'licence' | 'edition'>
+export type Card = Said & { tests?: Tested[]; name: string; about: string | null; made: number; day: number | null; generation: number; genes: Partial<Record<Gene, number>> }
 
 export const MAX_GENOME = 1024 * 1024 // bytes
 export const MAX_LIST = 1000, MAX_SELF = 4000, MAX_VOICE = 4
 export const MAX_TESTED = 20
 const MAX_TEXT = 2000, MAX_VOICE_LINE = 120, MAX_NAME = 80
-const LISTS = ['likes', 'beliefs', 'skills', 'dreams', 'memories'] as const
+export const LISTS = ['likes', 'beliefs', 'skills', 'dreams', 'memories'] as const
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 // what cannot be seen, or turns the text round, has no place in what a creature is told
@@ -56,6 +65,8 @@ export function clean(text: string, max = MAX_TEXT): string {
   return t.length > max ? `${t.slice(0, max - 1).replace(/[\ud800-\udbff]$/, '')}…` : t
 }
 const line = (v: unknown, max: number): string => clean(typeof v === 'string' ? v : '', max * 4).replace(/\s+/g, ' ').slice(0, max).trim()
+/** The same thing is always written the same way: the names in order, no spaces. */
+export const canonical = (v: unknown): string => (Array.isArray(v) ? `[${v.map(canonical).join(',')}]` : isObj(v) ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}` : JSON.stringify(v))
 /** By this a text is found again after it went along, without keeping the text. */
 export const markOf = (text: string): string => createHash('sha256').update(clean(text)).digest('hex').slice(0, 32)
 
@@ -66,6 +77,22 @@ function natureFrom(v: unknown): Nature | null {
 export function parseNature(v: unknown): Partial<Nature> {
   if (!isObj(v) || Object.entries(v).some(([k, x]) => !(TRAITS as readonly string[]).includes(k) || typeof x !== 'number' || !(x >= 0 && x <= 100))) throw new Invalid(`nature must give numbers from 0 to 100 for some of: ${TRAITS.join(', ')}`)
   return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, Math.round(x as number)]))
+}
+const LICENCE = /^[a-z0-9][a-z0-9.+-]{0,39}$/, KIND = /^[a-z0-9][a-z0-9_-]{0,39}$/, MAX_KINDS = 60
+/** Reads whom a file is by, under which licence, and which one it is. What is there must be right. */
+export function parseSaid(v: { by?: unknown; licence?: unknown; edition?: unknown }): Said {
+  const by = line(v.by, MAX_NAME)
+  if (v.by !== undefined && !by) throw new Invalid('by must be a name of 1 to 80 characters')
+  if (v.licence !== undefined && !(typeof v.licence === 'string' && LICENCE.test(v.licence))) throw new Invalid('licence must be the short name of a licence, such as cc-by-4.0')
+  if (v.edition !== undefined && !(Number.isSafeInteger(v.edition) && (v.edition as number) >= 1 && (v.edition as number) <= 1e6)) throw new Invalid('edition must be a whole number from 1')
+  return { ...(by ? { by } : {}), ...(v.licence !== undefined ? { licence: v.licence as string } : {}), ...(v.edition !== undefined ? { edition: v.edition as number } : {}) }
+}
+function parseNeeds(v: unknown): Needs | null {
+  if (!isObj(v)) return null
+  const { model: m, connections: c } = v, kind = (x: unknown): x is string => typeof x === 'string' && KIND.test(x)
+  if (m !== undefined && !(isObj(m) && kind(m.provider) && (m.id === undefined || line(m.id, 100)))) return null
+  if (c !== undefined && !(Array.isArray(c) && c.length <= MAX_KINDS && c.every(kind))) return null
+  return { ...(isObj(m) ? { model: { provider: m.provider as string, ...(m.id !== undefined ? { id: line(m.id, 100) } : {}) } } : {}), ...(c !== undefined ? { connections: [...new Set(c as string[])] } : {}) }
 }
 /** Reads which genes are meant. */
 export function parseGenes(v: unknown): Gene[] {
@@ -160,6 +187,8 @@ export function viewGenes(mind: RawMind, p: Private, look: Body | null = null): 
   return { creature: mind.name, nature: { now: mind.nature, born: mind.born }, genes: GENES.map(of), given: GIVEN }
 }
 
+// for what is written into the file after its genes: its tests, what it needs, its signature
+const ROOM = 16 * 1024
 const size = (g: Genome) => Buffer.byteLength(JSON.stringify(g))
 /** Writes the genes that were chosen, without what must stay. */
 export function makeGenome(mind: RawMind, p: Private, o: { with: Gene[]; name: string; made: number; day: number | null; generation: number; look?: Body | null }): Genome {
@@ -181,7 +210,7 @@ export function makeGenome(mind: RawMind, p: Private, o: { with: Gene[]; name: s
   if (has('memories')) genes.memories = nodes(['episode', 'project', 'self'])
   const g: Genome = { format: 'wren-genome', v: 1, name: o.name, made: o.made, day: o.day, generation: o.generation, genes }
   // the weakest of the longest list go first
-  while (size(g) > MAX_GENOME) {
+  while (size(g) > MAX_GENOME - ROOM) {
     const l = LISTS.map((k) => genes[k] ?? []).sort((a, b) => b.length - a.length)[0]!
     l.length -= Math.ceil(l.length / 10)
   }
@@ -226,22 +255,30 @@ export function parseGenome(v: unknown): Genome {
       return { id: t.id, name: line(t.name, MAX_NAME), points: t.points, give: t.give, at: t.at }
     })
   }
+  let said: Said
+  try { said = parseSaid(v) } catch (err) { throw no((err as Error).message) }
+  const needs = v.needs === undefined ? undefined : parseNeeds(v.needs)
+  if (needs === null) throw no('what it needs')
+  const s = v.signed
+  if (s !== undefined && !(isObj(s) && typeof s.key === 'string' && /^[\w-]{43}$/.test(s.key) && typeof s.sig === 'string' && /^[\w-]{86}$/.test(s.sig))) throw no('its signature')
   const num = (x: unknown, lo: number, hi: number) => (Number.isSafeInteger(x) && (x as number) >= lo && (x as number) <= hi ? x as number : null)
-  return { format: 'wren-genome', v: 1, name, made: num(v.made, 0, 8.64e15) ?? 0, day: num(v.day, 1, 1e6), generation: num(v.generation, 1, 1e6) ?? 1, genes, ...(tests?.length ? { tests } : {}) }
+  return { format: 'wren-genome', v: 1, name, made: num(v.made, 0, 8.64e15) ?? 0, day: num(v.day, 1, 1e6), generation: num(v.generation, 1, 1e6) ?? 1, genes, ...(tests?.length ? { tests } : {}), ...said, ...(needs ? { needs } : {}), ...(isObj(s) ? { signed: { key: s.key as string, sig: s.sig as string } } : {}) }
 }
 
 export function cardOf(g: Genome): Card {
   const { genes } = g, count = (n: number | undefined) => n ?? 0
   const about = genes.self ? sentences(genes.self)[0]!.trim() : null
   const all: Record<Gene, number> = { look: genes.look ? 1 : 0, nature: genes.nature ? 1 + count(genes.likes?.length) : 0, voice: count(genes.voice?.length), self: genes.self ? 1 : 0, beliefs: count(genes.beliefs?.length), skills: count(genes.skills?.length), dreams: count(genes.dreams?.length), memories: count(genes.memories?.length) }
-  return { name: g.name, about: about && about.length > 160 ? `${about.slice(0, 159)}…` : about, made: g.made, day: g.day, generation: g.generation, ...(g.tests ? { tests: g.tests } : {}), genes: Object.fromEntries(Object.entries(all).filter(([, n]) => n > 0)) }
+  return { name: g.name, about: about && about.length > 160 ? `${about.slice(0, 159)}…` : about, made: g.made, day: g.day, generation: g.generation, ...(g.tests ? { tests: g.tests } : {}), ...(g.by ? { by: g.by } : {}), ...(g.licence ? { licence: g.licence } : {}), ...(g.edition ? { edition: g.edition } : {}), genes: Object.fromEntries(Object.entries(all).filter(([, n]) => n > 0)) }
 }
 /** Leaves out the memories with these marks; null when it had none of them. */
 export function without(g: Genome, marks: ReadonlySet<string>): Genome | null {
   let had = false
   const genes = { ...g.genes }
   for (const k of LISTS) if (genes[k]) { const l = genes[k]!.filter((i) => i.kind === 'goal' || !marks.has(markOf(i.text))); had ||= l.length < genes[k]!.length; genes[k] = l }
-  return had ? { ...g, genes } : null
+  // it is not what was signed any more
+  const { signed: _, ...rest } = g
+  return had ? { ...rest, genes } : null
 }
 
 /** Only the genes that were chosen. */
