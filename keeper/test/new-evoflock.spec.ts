@@ -2,6 +2,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { demo, DEMO_PASSWORD } from './fixtures/demo.ts'
 import { evoflock } from './fixtures/evoflock.ts'
+import { workIn } from './fixtures/work.ts'
 import { sideways, small, weak } from './fixtures/look-checks.ts'
 
 const LOOKS = [[1440, 'dark'], [390, 'light']] as const
@@ -27,6 +28,8 @@ const press = (page: Page, name: string) => page.locator('#page').getByRole('but
 
 for (const [width, theme] of LOOKS) test(`signing in with a code, sharing one, and signing out, ${width} wide, ${theme}`, async ({ page }) => {
   const hub = await evoflock(), house = await demo({ evoflock: { base: hub.base, every: 50 } })
+  const work = workIn(house)
+  work.jobs.give({ text: 'Three days in Lisbon', who: 1 }); work.job(1, 'take'); work.job(1, 'hand_in', { title: 'Lisbon', about: 'Without a car.', items: [{ title: 'The tram', about: 'line 28', note: '$3' }], how: ['Read a map.'] })
   try {
     const wrong = await enter(page, house.base, '#/c/1/genome/give', width, theme)
     await page.getByRole('checkbox', { name: /^Dreams/ }).check()
@@ -47,10 +50,19 @@ for (const [width, theme] of LOOKS) test(`signing in with a code, sharing one, a
     await expect(page.getByText('Its dreams stay here.')).toBeVisible()
     await page.locator('#page').getByRole('combobox', { name: 'What is it there?' }).click()
     await page.getByRole('option', { name: 'A new version of Old Moss' }).click()
+    await page.getByLabel('What is new?').fill('Knows the sea')
+    await page.getByLabel('About it, if you like').fill('For trips.')
+    await page.locator('#page').getByRole('combobox', { name: 'An example of its work' }).click()
+    await page.getByRole('option', { name: 'Three days in Lisbon' }).click()
+    await expect(page.getByLabel('What it answered')).toHaveValue('Lisbon\n\nWithout a car.\n\n- The tram, line 28, $3')
+    await page.getByLabel('What it answered').fill('')
+    await expect(page.locator('#page').getByRole('button', { name: 'Send it there' })).toBeDisabled()
+    await page.getByLabel('What it answered').fill('Day 1: the tram.')
     await looks(page, 'send', width)
     await press(page, 'Send it there')
     await expect(page.getByRole('link', { name: 'Read and publish it' })).toHaveAttribute('href', `${hub.base}/new/draft1`)
     expect(hub.uploads[0]!.agent).toBe('old-moss')
+    expect([hub.uploads[0]!.notes, hub.uploads[0]!.story.about, hub.uploads[0]!.story.example.job, hub.uploads[0]!.story.example.answer]).toEqual(['Knows the sea', 'For trips.', 'Three days in Lisbon', 'Day 1: the tram.'])
     expect(Object.keys(hub.uploads[0]!.genome.genes)).not.toContain('dreams')
     await looks(page, 'sent', width)
     await page.goto(`${house.base}/#/account`)
@@ -78,6 +90,7 @@ for (const [width, theme] of LOOKS) test(`an agent from the site is looked at by
     await expect(page.getByRole('heading', { level: 1, name: 'Marlow is at the door' })).toBeVisible()
     await expect(page.locator('#page')).toContainText('4.5 of 5, from 12')
     await expect(page.locator('#page')).toContainText('CC BY 4.0')
+    await expect(page.locator('#page')).toContainText('It thought with Qwen3.5 4B. The maker chose this example, and nobody has checked it.')
     const list = () => page.evaluate(() => fetch('/api/genomes').then((r) => r.json()).then((d) => d.genomes.length))
     expect(await list(), 'opening it brings nothing in').toBe(0)
     await looks(page, 'agent', width)
@@ -93,6 +106,9 @@ for (const [width, theme] of LOOKS) test(`an agent from the site is looked at by
     await expect(page.getByRole('button', { name: 'Bring it in' })).toBeVisible()
     await page.goto(`${house.base}/#/c/1/genome/bring`)
     await expect(page.getByRole('listitem').filter({ hasText: 'Marlow' })).toContainText('from evoflock.com/@ada-l/marlow')
+    hub.how.marlow = 3
+    await page.reload()
+    await expect(page.getByRole('link', { name: 'Version 3 is there now. You have 2.' })).toHaveAttribute('href', '#/agent/%40ada-l/marlow')
     expect(wrong).toEqual([])
   } finally { await house.close(); await hub.close() }
 })
@@ -113,6 +129,35 @@ for (const [width, theme] of LOOKS) test(`two from the mixing table are looked a
     await expect(page.locator('#page')).toContainText('A mix needs two different agents.')
     await page.goto(`${house.base}/#/pair/@ada-l/marlow/@ada-l/nobody`)
     await expect(page.getByRole('heading', { name: 'They can’t be mixed' })).toBeVisible()
+    expect(wrong).toEqual([])
+  } finally { await house.close(); await hub.close() }
+})
+
+for (const [width, theme] of LOOKS) test(`shared agents are looked through without leaving the app, ${width} wide, ${theme}`, async ({ page }) => {
+  const hub = await evoflock(), house = await demo({ evoflock: { base: hub.base, every: 50 } })
+  try {
+    const wrong = await enter(page, house.base, '#/shared', width, theme), one = (name: string) => page.locator('#page').getByRole('listitem').filter({ hasText: name })
+    await expect(one('Marlow')).toContainText('By @ada-l, 4.5 of 5 stars, taken 31 times')
+    await expect(one('Oslo')).toContainText('2 lines to look at twice')
+    await looks(page, 'shared', width)
+    await page.getByLabel('What should it be good at?').fill('others')
+    await press(page, 'Find')
+    await expect(one('Oslo')).toBeVisible(); await expect(one('Marlow')).toHaveCount(0)
+    await page.goBack()
+    await expect(one('Marlow')).toBeVisible()
+    await press(page, 'travel')
+    await expect(one('Oslo')).toHaveCount(0)
+    await one('Marlow').getByRole('link').click()
+    await press(page, 'Bring it in')
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+    await page.goto(`${house.base}/#/shared`)
+    await expect(one('Marlow')).toContainText('In your lab')
+    hub.how.away = true
+    await page.goto(`${house.base}/#/shared/rating`)
+    await expect(page.getByRole('heading', { name: 'They can’t be looked at now' })).toBeVisible()
+    hub.how.away = false
+    await press(page, 'Try again')
+    await expect(one('Marlow')).toBeVisible()
     expect(wrong).toEqual([])
   } finally { await house.close(); await hub.close() }
 })

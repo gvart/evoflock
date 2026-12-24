@@ -5,7 +5,7 @@ let house: Demo
 test.beforeAll(async () => { house = await demo() })
 test.afterAll(async () => { await house.close() })
 
-for (const width of [1440, 960, 390, 320]) test(`the lab leads to its five parts, ${width} px wide`, async ({ page }) => {
+for (const width of [1440, 960, 390, 320]) test(`the lab leads to its six parts, ${width} px wide`, async ({ page }) => {
   await page.setViewportSize({ width, height: 844 })
   await page.goto(`${house.base}/#/lab`)
   await page.getByLabel('Password').fill(DEMO_PASSWORD)
@@ -22,7 +22,7 @@ for (const width of [1440, 960, 390, 320]) test(`the lab leads to its five parts
   })
   await expect(page.locator('#page h1')).toHaveText('The lab: Family')
   const nav = page.getByRole('navigation', { name: 'The lab' })
-  await expect(nav.getByRole('link')).toHaveCount(5)
+  await expect(nav.getByRole('link')).toHaveCount(6)
   await expect(nav.locator('[aria-current]')).toContainText('Family')
   await expect(nav.getByRole('link', { name: /^Train/ })).toContainText('2 to decide')
   await expect(page.getByRole('group', { name: 'The family' })).toBeVisible()

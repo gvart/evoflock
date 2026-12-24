@@ -1,0 +1,10 @@
+@import url("lab-parts.css");
+/* Agents that people share */
+.shf { display: flex; flex-wrap: wrap; gap: 10px; margin: 22px 0 12px } .shf .fd { flex: 1 1 220px; min-width: 0 }
+.sht_ { gap: 6px; margin-bottom: 18px } .sht_ .ch[aria-pressed=true] { background: var(--acc-bg); color: var(--t1) }
+.shg { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 14px }
+.shc { display: grid; grid-template-columns: 124px minmax(0, 1fr); height: 100%; overflow: hidden; border-radius: 22px; background: var(--surface); color: var(--t1) } .shc:hover { box-shadow: 0 0 0 2px var(--acc) }
+.shp { display: grid; place-items: center; min-height: 132px; background: linear-gradient(#141A3A, color-mix(in srgb, var(--c) 34%, #141A3A) 76%, #191426 76%) }
+.sht { display: flex; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; padding: 14px 18px; overflow-wrap: anywhere } .sht b { font-size: 19px; font-weight: 650; letter-spacing: -.01em } .shl { line-height: 1.35; color: var(--t2) } .shw, .shh { display: flex; align-items: center; gap: 6px } .shw { color: var(--warn) } .shh .ic { color: var(--ok) } .shw .ic, .shh .ic { flex: none }
+.shm { margin-top: 20px; text-align: center }
+.m .shc { grid-template-columns: 104px minmax(0, 1fr) }

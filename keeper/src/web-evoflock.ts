@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { AnyCommand } from './helper-client.ts'
 import type { Result } from './helper.ts'
-import { NotDone, type Evoflock } from './evoflock.ts'
+import { NotDone, parseSaid, type Evoflock } from './evoflock.ts'
 import { MAX_GENOME } from './genes.ts'
 
 /** evoflock.com for the pages: /api/evoflock. The key of the account never comes out. */
@@ -26,8 +26,13 @@ export function evoflockRoutes(c: { site: Evoflock; ask(cmd: AnyCommand): Promis
     'DELETE ': async () => { await s.out(); return s.view() },
     'GET /mine': async () => ({ agents: await s.mine() }),
     'GET /agent': async (_req, q) => ({ agent: await s.offer(q.get('at')) }),
+    'GET /agents': async (_req, q) => s.find({ q: q.get('q'), tag: q.get('tag'), sort: q.get('sort'), page: q.get('page') }),
+    'GET /newer': async () => ({ agents: await s.newer(((await c.ask({ do: 'genome-list' })).genomes ?? []).flatMap((g) => (g.from ? [g.from] : []))) }),
     'POST /bring': async (req) => bring(obj(await body(req)).at),
-    'POST /share': async (req, q) => ({ review: await s.share(await body(req, MAX_GENOME + 64 * 1024), q.get('agent')) }),
+    'POST /share': async (req, q) => {
+      const v = await body(req, MAX_GENOME + 64 * 1024), o = obj(v)
+      return { review: 'genome' in o ? await s.share(o.genome, q.get('agent'), parseSaid(o)) : await s.share(v, q.get('agent')) }
+    },
   }
   return async (req: IncomingMessage, res: ServerResponse, path: string, q: URLSearchParams): Promise<boolean> => {
     if (path !== '/api/evoflock' && !path.startsWith('/api/evoflock/')) return false

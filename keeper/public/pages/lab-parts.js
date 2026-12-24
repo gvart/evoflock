@@ -15,6 +15,7 @@ const PARTS = [
   { name: 'train', title: 'Train', line: 'Get better at one thing', pic: 'M3 15l5-5 3 3 6-7M12 6h5v5' },
   { name: 'experiments', title: 'Experiments', line: 'Try two ways', pic: 'M8 3v5l-4.500 7.500A1.500 1.500 0 0 0 5 17.500h10a1.500 1.500 0 0 0 1.500-2L12 8V3M7 3h6' },
   { name: 'family', title: 'Family', line: 'Who comes from whom', pic: 'M10 4v5M5 16v-3.500h10V16M10 9v3.500' },
+  { name: 'shared', title: 'Shared', line: 'Made by others', pic: 'M10 3a7 7 0 1 0 .1 0M3.500 8h13M3.500 12h13M10 3c-4.500 4-4.500 10 0 14c4.500-4 4.500-10 0-14' },
 ]
 const waits = (p) => (p.name === 'train' && house.labWaits ? html`<span class="lwt">${house.labWaits} to decide</span>` : '')
 

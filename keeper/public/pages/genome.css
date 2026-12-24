@@ -23,6 +23,7 @@
 /* the site */
 .gc-sh { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 26px; padding: 18px 20px 20px; border-radius: 20px; background: var(--scan-body) }
 .gc-u { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 20px 0 6px } .gc-u > div { display: flex; gap: 10px } .gc-u .fd { flex: 1; min-width: 0 } .gc-u .btn { flex: none } .gc-u .sm { margin-top: 2px } .gc-u .sm a { text-decoration: underline; text-underline-offset: 3px }
+.gc-sf { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-top: 4px } .gc-sf .fd { width: 100% } .gc-sf textarea.fd { height: auto; padding: 11px 13px; resize: vertical; line-height: 1.4 } .gc-nw { text-decoration: underline; text-underline-offset: 3px }
 .gc-h { margin: 18px 0 2px } .gc-se { font-size: 18px; white-space: pre-line }
 @media (max-width: 1180px) { .gn-two { grid-template-columns: minmax(0, 1fr) 320px; gap: 24px 32px } .gn-in { width: calc(100% - 56px) } .gn-hx { width: 100px } .gn-b { padding-left: 116px } }
 .m .gn-two { grid-template-columns: minmax(0, 1fr); padding: 0 } .m .gn-in { width: calc(100% - 36px) } .m .gn-hx { width: 64px } .m .gn-b { padding-left: 74px } .m .gn-b > span { padding: 5px 10px } .m .gn-one { scroll-margin-top: 14px }
