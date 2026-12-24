@@ -3,5 +3,4 @@ node_modules/
 *.db-*
 .env
 .data/
-.superpowers/
 observatory.env

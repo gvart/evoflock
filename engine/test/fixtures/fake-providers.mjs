@@ -1,5 +1,5 @@
 // Stand-in for a paid model provider, one of four formats. Each model call takes the next reply of the script.
-// Where each stream shape comes from is in docs/superpowers/notes/pi-1.11.0.md, "Paid formats".
+// Where each stream shape comes from is in docs/notes/pi-1.11.0.md, "Paid formats".
 import http from "node:http";
 
 const PATHS = {
