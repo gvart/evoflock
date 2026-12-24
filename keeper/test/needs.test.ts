@@ -326,3 +326,18 @@ test('a pause shows at once, before its engine has said so, and so does its end'
     assert.deepEqual(await now(1), [false, null])
   } finally { await close() }
 })
+
+test('a copy in an experiment is nobody who needs you: it stops when its turn or the experiment is over', async () => {
+  const { w, call, log2, close } = await world()
+  try {
+    const life = { lifeId: 1, name: 'Fern', bornAt: T0 - 20 * DAY, lifespanDays: null, diesAt: null, diedAt: null, mode: 'with', archivePath: null, lastWords: null, copyOf: { creature: 1, lifeId: 1, name: 'Wren', version: null } }
+    const put = (o: object) => writeFileSync(join(w.dir, 'c2', 'keeper', 'lives.json'), JSON.stringify([{ ...life, ...o }]))
+    log2.append({ at: T0, wakeId: null, source: 'creature', type: 'decision', payload: { decision: 'cant-think', reason: '' } })
+    const rows = async () => { const v = (await call('GET', '/api/needs')).body; return [v.creatures.some((c: any) => c.id === 2), v.total] }
+    const mark = async () => { const c = (await call('GET', '/api/creatures')).body.creatures.find((x: any) => x.id === 2); return [c.copy, c.experiment] }
+    put({})
+    assert.deepEqual([await rows(), await mark()], [[true, 2], [true, undefined]], 'one that you made yourself is')
+    put({ held: true })
+    assert.deepEqual([await rows(), await mark()], [[false, 1], [true, true]])
+  } finally { await close() }
+})
