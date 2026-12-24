@@ -2,7 +2,7 @@ import { percent, PLACES, sameRules, sharing, type Deed, type Part, type Setup, 
 
 /** The story of an experiment, made from its record. Each line names the deeds it is made of, and there is none without. */
 export type Line = { text: string; kind: Deed['kind']; /** the numbers of those it is about */ who: number[]; deeds: number[] }
-export type Chapter = { day: number; over: boolean; parts: { part: Part; /** the line of each village */ villages: { line: string; lines: Line[] }[] }[]
+export type Chapter = { day: number; over: boolean; /** in each village, how much each one found that morning */ found: { n: number; amount: number }[][]; parts: { part: Part; /** the line of each village */ villages: { line: string; lines: Line[] }[] }[]
   /** of all that could be spared that day, the part that was given; null while there was nothing to spare, or before its evening */ shared: [number | null, number | null]; /** what the evening says */ line: string | null }
 export type Answer = { text: string; /** in which village more was given; null: in neither, or too early to say */ more: 0 | 1 | null; early: boolean; shared: [number | null, number | null]
   /** the day from which they stayed apart, and what happened on it */ turn: { day: number; lines: [Line | null, Line | null] } | null; note: string }
@@ -63,7 +63,8 @@ export function chapters(s: Setup, all: readonly Villager[], deeds: readonly Dee
     const parts = (['morning', 'noon', 'evening'] as const).filter((p) => day < at.day || (p === 'evening' ? over : p === 'morning' || at.part !== 'morning' || over))
     const shared: Chapter['shared'] = over ? both(deeds, day) : [null, null]
     const before = out.at(-1)
-    out.push({ day, over, shared, line: over ? evening(shared, before ? before.shared : null, at.over && day === at.day) : null,
+    const found = [0, 1].map((v) => deeds.filter((d) => d.village === v && d.day === day && d.kind === 'found').map((d) => ({ n: d.who, amount: d.amount! })))
+    out.push({ day, over, found, shared, line: over ? evening(shared, before ? before.shared : null, at.over && day === at.day) : null,
       parts: parts.map((part) => ({ part, villages: [0, 1].map((v) => { const lines = linesOf(s, v, all, deeds, day, part, over); return { line: best(lines, part), lines } }) })) })
   }
   return out

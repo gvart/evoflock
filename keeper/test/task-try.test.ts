@@ -5,10 +5,13 @@ import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Chat } from '../src/chat.ts'
 import { makeExperiments, type ExperimentHost } from '../src/experiments.ts'
 import type { Estimate, Work } from '../src/lab.ts'
+import { Jobs } from '../src/jobs.ts'
+import { Projects } from '../src/projects.ts'
 import { Refused } from '../src/minds.ts'
-import { compared, comparing, differs, fair, luck, namesOf, readTask, togetherWork, unnamed, verdictOf } from '../src/task-try.ts'
+import { compared, comparing, differs, fair, luck, namesOf, readTask, realOf, togetherWork, unnamed, verdictOf } from '../src/task-try.ts'
 
 const T = Date.UTC(2026, 11, 24, 8), MIN = 60_000, DAY = 86_400_000
 const FREE: Estimate = { free: true, about: 0, most: 0, big: false, fits: true, lab: { limit: 5, today: 0, left: 5, fills: null } }
@@ -23,9 +26,10 @@ function world(play: (me: Me) => Promise<void>) {
   const file = join(mkdtempSync(join(tmpdir(), 'task-')), 'lab.db'), now = { t: T }
   const w = { money: null as string | null, atOnce: 4, room: 20, knows: true, estimate: FREE, silent: false, judge: honest as (q: { system: string; prompt: string }) => string }
   const alive = new Map<number, number>(), awake = new Set<number>(), held = new Set<number>(), made: Record<string, unknown>[] = [], said: string[] = [], asked: { model: string; prompt: string; system: string }[] = [], calls: string[] = [], works: [string, Work[]][] = []
+  const here = [{ creature: 1, name: 'Alba' }, { creature: 2, name: 'Moss' }]
   let most = 0, seed = 0
   const host: ExperimentHost = {
-    seed: () => ++seed, now: () => now.t, living: async () => [{ creature: 1, name: 'Alba' }, { creature: 2, name: 'Moss' }], model: async () => ({ free: w.estimate.free }),
+    seed: () => ++seed, now: () => now.t, living: async () => here, model: async () => ({ free: w.estimate.free }),
     estimate: async (m, work) => { if (m === 'none') throw new Refused(404, 'no such model'); works.push([m, work]); return w.estimate }, modelName: (id) => `Model ${id}`, version: (_c, v) => v === 'v1',
     ask: async (model, q) => { asked.push({ model, ...q }); return w.judge(q) }, room: () => w.room, atOnce: () => w.atOnce,
     birth: async (b) => { made.push(b); const creature = 10 + made.length; alive.set(creature, 1); return { creature, life: 1 } },
@@ -50,7 +54,7 @@ function world(play: (me: Me) => Promise<void>) {
   const start = async (set: Record<string, unknown> = {}, more: Record<string, unknown> = {}) => (await ask({ do: 'experiment-new', set: { ...SET, ...set }, start: true, ...more })).ids!
   const get = async (id: number) => (await ask({ do: 'experiment-get', id })).task!
   const until = async (id: number, fn: (v: Awaited<ReturnType<typeof get>>) => boolean = (v) => ['done', 'stopped', 'failed'].includes(v.state)) => { for (let i = 0; i < 400; i++) { const v = await get(id); if (fn(v)) return v; await step() } throw new Error(`not in time: ${(await get(id)).line}`) }
-  return { w, now, ask, step, start, get, until, made, alive, held, awake, said, asked, calls, works, most: () => most, tick: () => x.tick(), reopen: () => { x.close(); x = makeExperiments(file, host) } }
+  return { w, here, now, ask, step, start, get, until, made, alive, held, awake, said, asked, calls, works, most: () => most, tick: () => x.tick(), reopen: () => { x.close(); x = makeExperiments(file, host) } }
 }
 /** Alba writes, Moss makes it good where it leads, and both call it ready in the next round. */
 const plain = async (me: Me) => {
@@ -87,6 +91,9 @@ test('from the plan to the answer: both sides work, somebody compares blind, and
   assert.ok(w.said.every((t) => /you are a copy that was made for it/.test(t) && !/Moss leads"|Nobody leads|other side/.test(t.replace('Moss leads: it decides.', ''))))
   assert.ok(w.said.some((t) => /How you work here/.test(t)) && w.said.some((t) => !/How you work here/.test(t)))
   assert.ok([...w.alive.keys()].every((c) => w.held.has(c) && w.calls.includes(`shut ${c}`)))
+  assert.deepEqual([v.better, v.shared, v.runs[0]!.better], [0, null, 0])
+  assert.deepEqual(v.sides[0]!.real, { give: { to: 'team-projects', body: { about: `${SET.task}\n\nHow to do it: Moss leads: it decides.\n\nWhat counts:\n- It costs less than $600\n- All seven days have a plan`, team: [1, 2], lead: 2 } }, missing: [], notes: [] })
+  assert.equal((v.sides[1]!.real!.give!.body as { lead: number | null }).lead, null)
   // one can be kept, the others go a day later, and the record stays
   assert.equal((await w.ask({ do: 'experiment-keep', id, village: 0, n: 1 })).creature, v.people[1]!.creature)
   w.now.t += DAY + 1
@@ -145,6 +152,40 @@ test('what differs: one thing is fair, two are said, and none is only chance', (
   assert.deepEqual(s[0].who[0], s[1].who[0])
   assert.notDeepEqual(s[0].who[0], s[0].who[1])
   assert.deepEqual(namesOf(sides({ who: [one, one, two, { new: 'bold', name: 'alba 1' }] }, { who: [one] }).sides[0], (c) => (c === 1 ? 'Alba' : null)), ['Alba 2', 'Alba 3', 'Number 2', 'alba 1'])
+})
+
+test('for real: a new one only when it was kept, and what is different is said', async () => {
+  const s = readTask({ ...SET, sides: [{ who: [{ creature: 1, version: 'v1' }, { creature: 1 }, { new: 'curious' }] }, { who: [{ creature: 9 }] }] }, 1), alba = { creature: 1, name: 'Alba' }
+  const who = [{ n: 0, name: 'Alba 1', real: alba, was: 'Alba' }, { n: 1, name: 'Alba 2', real: alba, was: 'Alba' }, { n: 2, name: 'Fern', real: null, was: null }]
+  const r = realOf(s, 0, who)
+  assert.deepEqual([r.give!.to, (r.give!.body as { who: number }).who, r.missing], ['jobs', 1, [{ n: 2, name: 'Fern', why: 'new' }]])
+  assert.deepEqual(r.notes, ['Alba did it as in an earlier version, and may be different now.', 'More than one copy of Alba did it, and there is only one Alba.', 'Fern was new and was not kept.'])
+  assert.deepEqual(realOf(s, 1, [{ n: 0, name: 'Rex', real: null, was: 'Rex' }]), { give: null, missing: [{ n: 0, name: 'Rex', why: 'gone' }], notes: ['Rex does not live here any more.'] })
+  const long = realOf({ ...s, task: 'x'.repeat(1990) }, 0, [who[0]!, { ...who[2]!, real: { creature: 5, name: 'Fern' } }])
+  assert.deepEqual([(long.give!.body as { about: string }).about.length, long.notes.at(-1)], [1990, 'The task is so long that there was no room for what counts.'])
+  // from the record: before it is kept, and after
+  const w = world(plain), [id] = await w.start({ sides: [{ who: [{ creature: 1 }, { new: 'curious' }] }, { who: [{ creature: 1 }] }] })
+  assert.equal((await w.until(id!, (v) => v.day === 1)).sides[0]!.real, null)
+  const v = await w.until(id!)
+  assert.equal(v.sides[0]!.real!.give!.to, 'jobs')
+  await w.ask({ do: 'experiment-keep', id, village: 0, n: 1 })
+  w.here.push({ creature: v.people[1]!.creature!, name: 'Fern' })
+  assert.deepEqual(((await w.get(id!)).sides[0]!.real!.give!.body as { team: number[] }).team, [1, v.people[1]!.creature])
+})
+
+test('for real: jobs and projects of a team take what comes out of it as it is, also at its longest', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'real-')), names = ['Alba', 'Moss'], people = { ids: () => [1, 2], name: (id: number) => names[id - 1] ?? null, life: (id: number) => (names[id - 1] ? { id: 1, bornAt: T, alone: false } : undefined) }
+  const chat = new Chat(join(dir, 'chat.db'), () => T, people), jobs = new Jobs(join(dir, 'jobs.db'), () => T, people, () => chat, () => 'UTC'), projects = new Projects(join(dir, 'projects.db'), () => T, people, () => chat)
+  const all = [1, 2].map((creature) => ({ n: creature - 1, name: names[creature - 1]!, real: { creature, name: names[creature - 1]! }, was: names[creature - 1]! }))
+  for (const set of [SET, { ...SET, task: 'x'.repeat(2000), better: Array.from({ length: 6 }, (_, i) => `${i}${'y'.repeat(199)}`), sides: SET.sides.map((x) => ({ ...x, way: 'z'.repeat(500) })) }]) {
+    const s = readTask(set, 1), one = realOf(s, 0, all.slice(0, 1)), two = realOf(s, 0, all)
+    assert.deepEqual([one.give!.to, two.give!.to, one.notes], ['jobs', 'team-projects', []])
+    // its way names somebody it has never met: that is asked first, as for every job
+    if (set === SET) assert.throws(() => jobs.give(one.give!.body), /Alba does not know Moss/)
+    assert.equal(jobs.give({ ...one.give!.body, namesOk: true }).text, (one.give!.body as { text: string }).text)
+    const p = projects.create(two.give!.body)
+    assert.deepEqual([p.about, p.team.map((x) => x.id), p.lead?.name ?? null, p.state], [(two.give!.body as { about: string }).about, [1, 2], 'Moss', 'planning'])
+  }
 })
 
 test('two that differ in more than one thing still begin, and the answer says what it cannot say', async () => {
