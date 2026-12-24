@@ -225,7 +225,7 @@ const desktopApp = () => {
     set: async (o: { onClose?: string; key?: string }) => { asked.push(o); if (o.onClose === 'sleep') throw new Error('They can’t be paused now.'); return give({ prefs: { ...state.prefs, ...o } }) },
     choosingKey: async (on: boolean) => { asked.push(on) },
     addComputer: async () => { asked.push('addComputer') },
-    lookForUpdate: async () => { hear?.(give({ update: { state: 'newer', version: '0.2.0', url: 'https://github.com/gvart/wren/releases/tag/v0.2.0', at: Date.now() } })) },
+    lookForUpdate: async () => { hear?.(give({ update: { state: 'newer', version: '0.2.0', url: 'https://github.com/gvart/evoflock/releases/tag/v0.2.0', at: Date.now() } })) },
     getUpdate: async () => { asked.push('getUpdate'); hear?.(give({ update: { ...state.update, state: 'ready', installs: true } })) },
     onChange: (fn: (s: unknown) => void) => { hear = fn; return () => { hear = null } },
   }
@@ -284,9 +284,9 @@ test('in the desktop app: what it does on this computer, what it tells, its key 
   await expect(page.getByRole('combobox', { name: /When the computer would sleep/ })).toHaveCount(0)
   await press(page, 'Look now')
   await expect(page.getByText('Version 0.2.0 is there.')).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Download it' })).toHaveAttribute('href', 'https://github.com/gvart/wren/releases/tag/v0.2.0')
+  await expect(page.getByRole('link', { name: 'Download it' })).toHaveAttribute('href', 'https://github.com/gvart/evoflock/releases/tag/v0.2.0')
   // where the app can put it in by itself: get it, then start again with it
-  await page.evaluate(() => (window as unknown as { give(o: object): void }).give({ update: { state: 'newer', version: '0.2.0', url: 'https://github.com/gvart/wren/releases/tag/v0.2.0', at: Date.now(), installs: true, percent: null } }))
+  await page.evaluate(() => (window as unknown as { give(o: object): void }).give({ update: { state: 'newer', version: '0.2.0', url: 'https://github.com/gvart/evoflock/releases/tag/v0.2.0', at: Date.now(), installs: true, percent: null } }))
   await expect(page.getByRole('link', { name: 'Download it' })).toHaveCount(0)
   await press(page, 'Update')
   await expect(page.getByText('Version 0.2.0 is ready. Restart the app to use it.')).toBeVisible()
