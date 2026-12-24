@@ -33,6 +33,7 @@ import type { ChatClient, Extra } from "./chat.ts";
 import { askedLines, connectionLines, CONNECTIONS_KEY, connectionsFrom } from "./connections.ts";
 import { ROLE_KEY, roleLines, type RoleClient } from "./roles.ts";
 import { AT_WORK_KEY, keepProjects, projectLines, PROJECTS_KEY, type ProjectClient } from "./projects.ts";
+import { PLACE_KEY, type Place, type PlaceClient } from "./place.ts";
 import { boardBirth, boardChange, hasBoard, OWN_BOARDS_KEY, type BoardClient, type BoardNews } from "./board.ts";
 import { decay } from "./forget.ts";
 import { SLEEP_SYSTEM, applySleep, dreamFragments, gatherMaterial, keptAsItIs, parseSleep, sleepDue, sleepPrompt } from "./sleep.ts";
@@ -109,6 +110,8 @@ export type LifeDeps = {
   roles?: RoleClient | null;
   /** what it works on with others, when this host can have such projects */
   projects?: ProjectClient | null;
+  /** the place it lives in with a few others for some days */
+  place?: PlaceClient | null;
   /** what is left of the money for its model; null without such a model */
   purse?: Purse | null;
   /** the folder of its canvas; without it none is told of */
@@ -178,6 +181,7 @@ export class Life {
   private connections: string | undefined = undefined;
   private role: string | undefined = undefined;
   private projects: string | undefined = undefined;
+  private place: Place | null = null;
   private lastDecision = "";
   private lastBeat = 0;
   private started: EngineStart;
@@ -417,6 +421,9 @@ export class Life {
     const projects = await this.d.projects?.mine();
     if (projects !== undefined || !this.d.projects) keepProjects(brain, projects ?? null);
     this.projects = projectLines(projects);
+    const place = await this.d.place?.mine();
+    if (place !== undefined || !this.d.place) brain.setState(PLACE_KEY, place ? "1" : "");
+    this.place = place ?? null;
     this.start(reason, last ?? null, energyLevel(es, c), c, ctl, overrode);
   }
 
@@ -524,6 +531,8 @@ export class Life {
     const day = overrode || reason === "wake-now" ? undefined : dayLimit(this.mind, brain, now, c.timeZone);
     const minutesEnd = day ? dayEnd(day, now) : Infinity;
     let endsAt = Math.min(this.wakeEnd(now, c, overrode, last), minutesEnd);
+    // its turn in a place where others wait for theirs
+    if (this.place?.until != null) endsAt = Math.min(endsAt, Math.max(this.place.until, now + ENDING_GRACE_MS));
     const zone = localZone(c.timeZone);
     const life = readLife(c.dataDir);
     // the wake that reaches its end is its last; one that starts after the end gets a short one. With a limit in
@@ -541,7 +550,7 @@ export class Life {
     const work = workNow(brain);
     const kind = kindAt(c.schedule, now, c.timeZone);
     const inProject = !!brain.state(PROJECTS_KEY);
-    const dayText = c.onCall ? `${ON_CALL}${inProject ? ON_CALL_PROJECT : ""}` : kind ? (kindLine(kind, activeWindow(c.schedule, now, c.timeZone).endsAt, zone, work, inProject) ?? undefined) : undefined;
+    const dayText = this.place ? this.place.text : c.onCall ? `${ON_CALL}${inProject ? ON_CALL_PROJECT : ""}` : kind ? (kindLine(kind, activeWindow(c.schedule, now, c.timeZone).endsAt, zone, work, inProject) ?? undefined) : undefined;
     const nature = systemText(readNature(brain.state(NATURE)));
     const system = withLock(work.length > 0 || inProject || c.onCall || kind === "work" ? withWork(nature) : nature, c.lock ?? null);
     const lock = c.lock ? lockLine(c.lock, c.onCall) : undefined;

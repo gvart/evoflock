@@ -28,6 +28,7 @@ import { accountSecrets, removeOwnAccount, saveAccount } from "./accounts.ts";
 import { CONNECTIONS_KEY, connectionsFrom, connectionTools } from "./connections.ts";
 import { ROLE_KEY, rolesFrom, roleTools } from "./roles.ts";
 import { PROJECTS_KEY, projectsFrom, projectTools } from "./projects.ts";
+import { PLACE_KEY, placeFrom, placeTools } from "./place.ts";
 
 const MIN = 60_000;
 const kinds = ["episode", "belief", "preference", "person", "project", "skill", "question", "self"] as const;
@@ -185,7 +186,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
   const tooEarly = (): string | null => {
     if (brain.state("restTurnedBack") === String(wakeId)) return null;
     const w = brain.wakeById(wakeId);
-    if (!w || w.kind !== "wake" || w.reason === "message" || config.onCall) return null;
+    if (!w || w.kind !== "wake" || w.reason === "message" || config.onCall || brain.state(PLACE_KEY)) return null;
     const { endsAt, why } = wakeEndNow();
     // it was asked to
     if (why === "asked") return null;
@@ -278,6 +279,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       const at = open > quietFrom(last, paid()) ? last : open;
       const later = at !== last;
       if (config.onCall && later) return `Your note is kept. You are on call: you sleep until your person writes to you.${a.restart === true ? " Your engine starts again after this wake." : ""} ${done}`;
+      if (brain.state(PLACE_KEY) && later) return `Your note is kept. You are woken when it is your turn again. ${done}`;
       const sooner = life?.mode !== "alone" && opensAt(now, config, today, moneyAt) < at;
       const but = later ? ` A long sleep or little energy can make it later${sooner ? ", a message sooner" : ""}.` : sooner ? " A message can make it sooner." : "";
       return `Your note is kept. You will wake again at ${clockAt(at, localZone(config.timeZone))}${later ? " at the earliest" : ""}, in ${span(at - now)}.${but}${a.restart === true ? " Your engine starts again after this wake." : ""} ${done}`;
@@ -287,6 +289,8 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
   if (connections) connectionTools(server, connections, config.homeDir);
   const roles = brain.state(ROLE_KEY) ? rolesFrom(process.env.ROLE_URL, process.env.ROLE_TOKEN) : null;
   if (roles) roleTools(server, roles);
+  const place = brain.state(PLACE_KEY) ? placeFrom(process.env.PLACE_URL, process.env.PLACE_TOKEN) : null;
+  if (place) placeTools(server, place);
   const projects = brain.state(PROJECTS_KEY) ? projectsFrom(process.env.PROJECT_URL, process.env.PROJECT_TOKEN) : null;
   if (projects) projectTools(server, brain, projects, async (files) => {
     if (files.length && !chat) throw new Error("files cannot be sent just now; hand it in without them");

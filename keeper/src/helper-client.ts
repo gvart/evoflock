@@ -3,9 +3,10 @@ import type { AskCommand } from './asks.ts'
 import type { ConnectionCommand } from './connections.ts'
 import type { AccountCommand, ClaudeCommand, Command, GenomeCommand, HouseCommand, ModelCommand, ProjectCommand, Result } from './helper.ts'
 import type { RoleCommand } from './roles.ts'
+import type { ExperimentCommand } from './experiments.ts'
 import { TAKES_LONG } from './versions.ts'
 
-export type AnyCommand = Command | ClaudeCommand | ModelCommand | AccountCommand | GenomeCommand | HouseCommand | ConnectionCommand | RoleCommand | AskCommand | ProjectCommand
+export type AnyCommand = Command | ClaudeCommand | ModelCommand | AccountCommand | GenomeCommand | HouseCommand | ConnectionCommand | RoleCommand | ExperimentCommand | AskCommand | ProjectCommand
 
 /** What sends one JSON line to the helper's socket and gives back the one it answers. */
 export function helperClient(socketPath: string) {
@@ -16,7 +17,7 @@ export function helperClient(socketPath: string) {
     socket.setEncoding('utf8')
     // a brain takes as long as its size needs, also one a creature is born from; connecting Claude waits on setup-token and a call to Claude: longer than the helper waits for it. A role, or a yes to
     // one, may save a whole brain or start a creature again
-    socket.setTimeout(TAKES_LONG.has(c.do) || (c.do === 'creature-new' && 'from' in c) ? 0 : c.do === 'model-test' ? 240_000 : /^(claude|role|ask)-/.test(c.do) ? 130_000 : 70_000, () => fail('the helper did not answer'))
+    socket.setTimeout(TAKES_LONG.has(c.do) || (c.do === 'creature-new' && 'from' in c) ? 0 : c.do === 'model-test' ? 240_000 : /^(claude|role|ask|experiment)-/.test(c.do) ? 130_000 : 70_000, () => fail('the helper did not answer'))
     socket.on('error', (err) => fail(`cannot reach the helper: ${err.message}`))
     socket.on('connect', () => socket.write(JSON.stringify(creature === undefined ? c : { ...c, creature }) + '\n'))
     socket.on('data', (chunk: string) => { buf += chunk })

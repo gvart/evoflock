@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { gitAs, readAs, removeAs, resolveOwner, writeAs, type Owner } from './creature-fs.ts'
 import { applyPatch, checkPatch, effectiveWith, Invalid, plainReason, type Patch, type Settings } from './settings.ts'
-import { birth, checkDeath, checkNewLife, currentLife, DAY_FILE, endNow, isOver, OVER, setMode, startBirth, talkRefusal, type LifeEnv, type LifeOps, type NewLife, type Seed } from './lifecycle.ts'
+import { birth, checkDeath, checkNewLife, currentLife, DAY_FILE, endCopy, endNow, isOver, OVER, setMode, startBirth, talkRefusal, type LifeEnv, type LifeOps, type NewLife, type Seed } from './lifecycle.ts'
 import { checkProject, checkRel, homeAs, MAX_FILE, type ProjectInfo, type TreeEntry } from './home-files.ts'
 import { checkGive, deliver, forget, give, Refused, thinksWith, waits, type MindHost, type MindLink, type ThinksWith } from './minds.ts'
 import type { FreeView } from './free-model.ts'
@@ -20,6 +20,7 @@ import type { ConnectionAnswer } from './connections.ts'
 import type { AskAnswer } from './asks.ts'
 import type { Cost, Stretch } from './projects.ts'
 import type { RoleAnswer } from './roles.ts'
+import type { ExperimentAnswer } from './experiments.ts'
 import { checkUntil, pause, resume, type PauseEnv } from './pause.ts'
 import { finish, forgetMemory, goBack, OPENS_BRAIN, parseVersion, save, setVersion, TAKES_LONG, type VersionCommand } from './versions.ts'
 
@@ -89,6 +90,7 @@ export type Result = { ok: boolean; error?: string; status?: number; waiting?: b
   projects?: ProjectInfo[]; entries?: TreeEntry[]; data?: string; size?: number; missing?: boolean; tooBig?: boolean
   /** about the connections */ connect?: ConnectionAnswer
   /** about the roles */ role?: RoleAnswer
+  /** about the experiments */ experiment?: ExperimentAnswer
   /** what stretches of work cost */ workCosts?: Cost[]
   /** about what waits for a yes */ ask?: AskAnswer
   /** the version that was saved, or what it was before it went back */ version?: string; /** what it was before something was mixed into it */ kept?: string
@@ -313,6 +315,9 @@ function lifeEnv(env: HelperEnv, owner: Owner): LifeEnv {
     ...(mind ? { mind: { born: (n, diesAt) => tell(() => { forget(mind); give({ ...mind, lifeEnds: () => diesAt }, n.model, n.limit); if (env.lab) setLab(mind.dir, mind.creature, true) }), died: () => forget(mind), moved: () => deliverMind(env, owner) } } : {}),
   }
 }
+
+/** The end of a copy that the steward made for something that is over. */
+export const overCopy = (env: HelperEnv, lifeId: number): Promise<void> => endCopy(lifeEnv(env, env.owner ?? resolveOwner(env.dataDir)), lifeId)
 
 const pauseEnv = (env: HelperEnv, owner: Owner): PauseEnv | null => (env.life ? { dataDir: env.dataDir, keeperData: env.life.keeperData, owner, clock: env.clock, moved: () => deliverMind(env, owner) } : null)
 

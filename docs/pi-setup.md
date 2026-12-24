@@ -292,6 +292,42 @@ never changes is copied as it is kept, and everybody else as they are now.
   from, on the boards, with an end that is archived.
 - A memory that you delete for good is deleted in the copies too, and in copies of copies.
 
+## Experiments with copies
+
+These have addresses but no page yet. Two villages stand side by side, each with a rule of its own and with copies of the same
+creatures. Every morning the well has water for some and nothing for others, the same in both. Each copy wakes twice a day,
+in the morning and at noon, and may give, ask, say something, hide what it has, or do nothing. In the evening everyone needs one cup.
+
+| | |
+|---|---|
+| `GET /api/experiments` | all runs, the newest first, and in `form` what can be chosen |
+| `POST /api/experiments` `{"set":{"model":"<id>"}}` | what it would cost (`estimate`); nothing begins |
+| the same with `"start":true` | begins; answers with `ids`. When it costs more than the lab has today it is refused, unless you add `"wait":true`: then it stops when the money is used up and goes on after midnight |
+| `GET /api/experiments/<id>` | the whole story: `chapters`, `answer`, `villagers`, and `together` for all runs of the same |
+| `POST .../stop` | today goes on until its evening, then it ends |
+| `POST .../keep` `{"village":0,"n":3,"name":"Four"}` | makes one a creature of its own, up to 24 hours after the end |
+| `POST .../again` `{"times":5,"start":true}` | the same once more; with `"check":true` with the first rule in both villages |
+| `GET .../table` | who gave what, of all runs of the same, as a CSV file |
+| `DELETE /api/experiments/<id>` | deletes the record of a run that is over, and ends its copies |
+
+`set` takes `model` (one from your list; copies cannot use the Claude plan), and may take `question`, `place` (`well`, `kitchen`, `market` or
+`chat`), `rules` (two of `{"text":"...","seen":true}`; the text is told word for word, and `seen` says whether everyone is told who gave), `of` (a
+list of creatures, or `new` for new ones with characters by chance; without it all who live here), `size` in each village (4, 8 or 16), `days` (3, 5
+or 14) and `told` (`false`: they are not told that it is an experiment, and the answer says so).
+
+- **The story is made only from what they did.** Every act is written into `lab.db` in the keeper's data when it happens, and each line of a chapter
+  names the acts it stands on (`deeds`). No model writes any of it.
+- **The number** is the part they gave away of what they could spare: all they had that morning but the one cup they need. The answer takes all
+  days together. Below 10 points apart it says that there is no difference. A run that was stopped answers "Too early to say".
+- One run goes on at a time; the others wait. Copies are born one after the other, and each birth installs an engine, so a start takes a while.
+  Out of its turn a copy is on pause. A turn may take 8 minutes, or 30 with a model that has no price. Who does not come or does not finish has
+  missed it, and the story says that too.
+- What the copies spend counts for the lab's day. Without money the run waits where it is and says why (`held`).
+- After the end the containers are stopped. A day later the copies are deleted, but for those you kept. The record stays until you delete it.
+- The real ones are not touched. A copy reaches nothing but its place, under `/place` on the board's address, with a token of its own.
+- Whether there is memory enough is reckoned with 200 MB for each copy and 1 GB to spare. This was never measured on a Pi, and no experiment
+  has run with a real model yet.
+
 ## Genes, and `.genome` files
 
 A creature is made of eight genes, read from its brain: Look, Nature, Voice, Who it is, Beliefs, What it can do, Dreams and
