@@ -1,3 +1,4 @@
+import { askCounted } from './ai-help.ts'
 import { randomBytes } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -562,12 +563,18 @@ export function makeSteward(o: StewardOptions) {
     },
     model: async (id) => { const m = modelFor(id); checkGive(o.models!.dir, id, m.money ? undefined : ALL_DAY, await o.host.ready()); return { free: !m.money } },
     estimate: async (id, work) => { const m = modelFor(id); return estimate(m, work, moneyOf(labLimit(o.models!.dir), m.money ? await spentByLab() : null), m.money ? await roomOf(m) : 0) },
+    ask: async (id, q) => {
+      const m = modelFor(id), t = tempToken(o.models!.dir, id, true)
+      try { return (await askCounted(m, q, { relayUrl: `http://127.0.0.1:${o.models!.relayPort}/v1`, token: t.token, signal: AbortSignal.timeout(270_000) })).text } finally { t.end() }
+    },
+    modelName: (id) => modelFor(id).name,
+    version: (id, version) => { const v = readIndex(envFor(id)!.backupDir).versions; return Object.hasOwn(v, version) && v[version]!.gone === undefined },
     room: () => o.lab?.room() ?? Infinity, atOnce: (free) => o.lab?.atOnce(free) ?? 4,
     birth: async (b) => {
       const m = modelFor(b.model), z = m.money ? sizesOf(m) : null
       // enough for a wake to begin, and never more than all have together
       const day = z ? Math.min(m.money!.day, Math.max(b.share, Math.ceil(Math.max(z.opening, z.largest) / 1e7) / 100)) : 0
-      const r = await newCopy(b.of === null ? { chance: b.nature! } : { creature: b.of, lab: true, held: true }, 'container', { do: 'creature-new', lifespanDays: null, mode: 'with', name: b.name, model: b.model, limit: z ? { kind: 'money', day, week: null } : ALL_DAY })
+      const r = await newCopy(b.of === null ? { chance: b.nature! } : { creature: b.of, ...(b.version !== undefined ? { version: b.version } : {}), lab: true, held: true }, 'container', { do: 'creature-new', lifespanDays: null, mode: 'with', name: b.name, model: b.model, limit: z ? { kind: 'money', day, week: null } : ALL_DAY })
       if (!r.ok) throw new Refused(r.status ?? 409, r.error ?? 'it could not be woken')
       return { creature: r.creatureId!, life: r.lifeId! }
     },
@@ -575,7 +582,7 @@ export function makeSteward(o: StewardOptions) {
       const env = envFor(id), b = env?.life ? readBirth(env.life.keeperData) : null
       return b?.state === 'preparing' && b.lifeId === life ? 'coming' : env && nowLiving(env)?.lifeId === life ? 'here' : 'gone'
     },
-    knows: (id) => existsSync(join(envFor(id)!.creatureHome, 'engine', 'src', 'place.ts')),
+    knows: (id, work) => existsSync(join(envFor(id)!.creatureHome, 'engine', 'src', work ? 'place-work.ts' : 'place.ts')),
     go: async (id) => {
       try { const why = await noMoney(o.models!.dir, id); if (why) return why } catch (err) { if (err instanceof Refused) return err.message; throw err }
       const env = envFor(id)!, owner = env.owner ?? resolveOwner(env.dataDir), control = join(env.dataDir, 'control')

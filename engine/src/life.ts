@@ -422,7 +422,7 @@ export class Life {
     if (projects !== undefined || !this.d.projects) keepProjects(brain, projects ?? null);
     this.projects = projectLines(projects);
     const place = await this.d.place?.mine();
-    if (place !== undefined || !this.d.place) brain.setState(PLACE_KEY, place ? "1" : "");
+    if (place !== undefined || !this.d.place) brain.setState(PLACE_KEY, place ? (place.kind ?? "1") : "");
     this.place = place ?? null;
     this.start(reason, last ?? null, energyLevel(es, c), c, ctl, overrode);
   }
@@ -552,7 +552,7 @@ export class Life {
     const inProject = !!brain.state(PROJECTS_KEY);
     const dayText = this.place ? this.place.text : c.onCall ? `${ON_CALL}${inProject ? ON_CALL_PROJECT : ""}` : kind ? (kindLine(kind, activeWindow(c.schedule, now, c.timeZone).endsAt, zone, work, inProject) ?? undefined) : undefined;
     const nature = systemText(readNature(brain.state(NATURE)));
-    const system = withLock(work.length > 0 || inProject || c.onCall || kind === "work" ? withWork(nature) : nature, c.lock ?? null);
+    const system = withLock(work.length > 0 || inProject || c.onCall || kind === "work" || this.place?.kind === "work" ? withWork(nature) : nature, c.lock ?? null);
     const lock = c.lock ? lockLine(c.lock, c.onCall) : undefined;
     let prompt: string;
     let unreadIds: number[] = [];

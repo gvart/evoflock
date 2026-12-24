@@ -113,7 +113,7 @@ export type Result = { ok: boolean; error?: string; status?: number; waiting?: b
 const MAX_TEXT = 4000
 const MAX_REQUEST = 16 * 1024
 const OLD_MOST_PARTS = 8 // of a day, for an engine without kinds
-const BRINGS = ['{"do":"genome-add",', '{"do":"mix-set",', '{"do":"trial-test-add",', '{"do":"catch-up",'], MAX_BROUGHT = 2 * 1024 * 1024 // only a file that somebody brings is larger, a mix of many single things, a test, and what was said in a room
+const BRINGS = ['{"do":"genome-add",', '{"do":"mix-set",', '{"do":"trial-test-add",', '{"do":"catch-up",', '{"do":"village-act",'], MAX_BROUGHT = 2 * 1024 * 1024 // only a file that somebody brings is larger, a mix of many single things, a test, what was said in a room, and the paper of a copy
 const LIMIT_KEYS = ['weeklyShare', 'fiveHourReserve', 'weeklyReserve'] as const
 
 

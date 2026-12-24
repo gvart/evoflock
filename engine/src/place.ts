@@ -6,14 +6,14 @@ import { z } from "zod";
 // what, says what one can know of it, and decides what one may do. One who is in none is told nothing and has no such tools.
 const ASK_MS = 10_000;
 
-export type Place = { text: string; /** when its turn is over; null when it is not its turn */ until: number | null };
+export type Place = { text: string; /** when its turn is over; null when it is not its turn */ until: number | null; /** a piece of work is done there, with tools of its own */ kind?: "work" };
 export type PlaceClient = {
   /** null when it is in none; undefined when that cannot be asked: a wake never waits on it */
   mine(): Promise<Place | null | undefined>;
   read(): Promise<Place>;
   act(a: Record<string, unknown>): Promise<Place>;
 };
-/** "1" while it is in one, as far as it knows: only then does it have the tools */
+/** "1", or its kind, while it is in one, as far as it knows: only then does it have the tools */
 export const PLACE_KEY = "place";
 
 export function placeFrom(url: string | undefined, token: string | undefined): PlaceClient | null {
@@ -28,7 +28,7 @@ export function placeFrom(url: string | undefined, token: string | undefined): P
     const v: any = await r.json().catch(() => ({}));
     if (!r.ok) throw Object.assign(new Error(typeof v?.error === "string" ? v.error : `no answer (${r.status})`), { status: r.status });
     if (typeof v?.text !== "string" || (v.until !== null && typeof v.until !== "number")) throw new Error("the answer could not be read");
-    return { text: v.text, until: v.until };
+    return { text: v.text, until: v.until, ...(v.kind === "work" ? { kind: v.kind } : {}) };
   };
   return {
     read: () => ask(),

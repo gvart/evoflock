@@ -339,6 +339,36 @@ or 14) and `told` (`false`: they are not told that it is an experiment, and the 
 - Whether there is memory enough is reckoned with 200 MB for each copy and 1 GB to spare. This was never measured on a Pi, and no experiment
   has run with a real model yet.
 
+## Experiments with any task
+
+The same work done in two ways, side by side, by copies: which way is better? The addresses are those above; only `set` is another one:
+
+```json
+{"set": {"task": "Plan a week in Lisbon for under $600",
+         "sides": [{"name": "Moss leads", "way": "Moss leads: it shares out the work and decides.", "who": [{"creature": 1}, {"creature": 2}]},
+                   {"name": "Nobody leads", "who": [{"creature": 1}, {"creature": 2}]}],
+         "better": ["It costs less than $600", "All seven days have a plan"],
+         "rounds": 5, "model": "<id>", "judge": "<id>"},
+ "times": 6, "start": true}
+```
+
+- `name` is only for you: nobody on that side hears it. `way` is told to them word for word, and may be left out.
+- `who` has 1 to 8 on each side: `{"creature":1}`, with `"version"` for how it was then, or `{"new":"curious"}` (`careful`, `bold`, `chance`), maybe
+  with a `name`. The first curious one of both sides is the same somebody.
+- `rounds` (3, 5 or 8) is how often each has a turn at most. `judge` compares; without it `model` does. `times` is 1 to 10.
+- **Without `start` nothing begins.** The answer has the `estimate`, the whole `plan` in sentences, and `fair`: what `differs` (`who`, `number`, `way`) and
+  a `warning` when that is more than one thing, or nothing. A warning does not stop you; the answer at the end repeats it.
+- **The work.** Each side has one paper of up to 12,000 characters. One after the other they change it, talk, and say that it is ready. A side is done
+  when all of it say so, or after its last round. What is on the paper then is the result; files are not compared.
+- **The check is blind.** The model that compares gets both results without the names of who made them, and is told nothing of sides or ways. It marks each thing
+  that counts from 0 to 10, twice, with the other result first the second time. Only a difference of half a point or more that is there both times counts.
+- **How sure.** One run says "This time". Several say "Probably" when luck alone would give as much at most one time in four, "Very likely" at one in
+  twenty, and otherwise "Too close to say". Runs without a difference are not counted in that. `.../again` with `"check":true` puts the first side on both.
+- `GET /api/experiments/<id>` has `sides` (paper, messages, minutes of work), `rounds` (the story, made only from what they did), `compared`, `answer` and
+  `together`. In the list, `kind` is `task` or `village`. `POST .../keep` takes `side` and `n`.
+- When the results could not be compared the run is `failed`, and both papers are there: `POST .../compare` tries again, with another `judge` if you like.
+- The copies need an engine that knows of such work: push the engine first. Nothing of this has run with a real model yet.
+
 ## Genes, and `.genome` files
 
 A creature is made of eight genes, read from its brain: Look, Nature, Voice, Who it is, Beliefs, What it can do, Dreams and
