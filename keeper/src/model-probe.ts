@@ -7,6 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import type { Owner } from './creature-fs.ts'
 import { Refused } from './minds.ts'
 import { formatOf, type Format, type ModelEntry } from './models.ts'
+import { THEIRS } from './format-common.ts'
 import { PAID, SAYS } from './relay.ts'
 
 // how the program calls each way of asking, and what its entry for the model needs there: one that thinks is asked for its thoughts, or it could not go on after a tool. Claude's
@@ -50,6 +51,9 @@ function statusIn(said: string): number {
 function whyNot(said: string, m: ModelEntry): string {
   // in Claude's format no credit is told as too many calls
   const status = said.includes(PAID.credit) ? 402 : statusIn(said)
+  if (said.includes(SAYS.plan)) return 'sign in with ChatGPT again; the sign-in has ended'
+  if (said.includes(THEIRS.plan)) return 'your ChatGPT plan is used up for now, or reached the limit you set for this app; look at chatgpt.com/settings/usage'
+  if (said.includes(THEIRS.barred)) return 'your ChatGPT plan or workspace does not allow this use; use another plan, or a key'
   if (status === 401 || status === 403) return 'the server does not accept the key, or wants one; enter the right key'
   if (status === 402) return 'the account at the provider has no credit left; add some there'
   // it is asked for no more than the saved price, and leaves out what the account excludes

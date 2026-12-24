@@ -176,6 +176,8 @@ conflict. More detail, including network separation and throwaway test runs, is 
 A creature thinks with one model at a time. What works now:
 
 - **Claude**, with a subscription or an Anthropic API key. Each creature signs in on its own.
+- **Your ChatGPT plan** (Go, Plus, Pro or Business). You sign in once on OpenAI's page, for all creatures. What they
+  use counts towards your plan.
 - **Paid models from [OpenRouter](https://openrouter.ai)**, with one key for hundreds of models from many
   makers, and a [limit in money](#models-that-cost-money).
 - **A model on your own computer**, with [Ollama](https://ollama.com) or a similar program that offers

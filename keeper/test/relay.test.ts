@@ -496,6 +496,6 @@ for (const [who, mb] of [['a test', 4], ['a creature', 64]] as const) test(`an a
 
 test('each thing the relay says of itself is known where a wake\'s end is told', () => {
   const why = ([says, status]: [keyof typeof SAYS, number]) => whyEnded({ reason: 'error', detail: `${status}: {"error":{"message":"${SAYS[says]}"}}` })
-  const all = ([['away', 502], ['strange', 502], ['token', 401], ['other', 403], ['open', 429]] as [keyof typeof SAYS, number][]).map(why)
+  const all = ([['away', 502], ['strange', 502], ['token', 401], ['other', 403], ['open', 429], ['plan', 503]] as [keyof typeof SAYS, number][]).map(why)
   assert.ok(all.every((x) => x !== null) && new Set(all).size === Object.keys(SAYS).length, String(all))
 })

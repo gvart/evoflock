@@ -6,7 +6,7 @@ import { sizes, type Price, type Rate } from './money.ts'
 /** The saved models (models.json), which one each creature was given, with the token the relay knows it by
  *  (minds.json), and the models' keys (keys.json, {model id: {key, url}}, each with the address it was saved for), in one folder: root:keeper-relay 0750, files 0640.
  *  Only the helper writes them, one change at a time; the relay reads them at every call, and no one else can. */
-export type Provider = 'claude' | 'local' | 'openrouter' | 'openai' | 'gemini' | 'anthropic'
+export type Provider = 'claude' | 'local' | 'chatgpt' | 'openrouter' | 'openai' | 'gemini' | 'anthropic'
 export type Format = 'chat' | 'responses' | 'gemini' | 'messages'
 /** What a model costs and may cost, in dollars. `list`: what a price list said last, by which a later rise is known.
  *  `confirm`: the list has changed since someone confirmed the price. `varies`: the list has no fixed price for it now. */
@@ -24,6 +24,8 @@ export type ModelEntry = {
   thinks?: boolean
   /** whether it understands pictures, where that is known */
   pictures?: boolean
+  /** it takes its tools only in the older place; see format-responses.ts */
+  plainTools?: true
   money?: Money
   /** `ms`: how long its first answer took */
   test: { at: number; answered: boolean; tools: boolean; error: string | null; ms?: number } | null
@@ -45,13 +47,19 @@ type Minds = {
 export const MODELS_DIR = '/etc/creature-models'
 /** Claude as a creature's own login gives it: always there, never saved, and not reached through here. */
 export const CLAUDE = 'claude'
+/** The provider of models that are used with a ChatGPT plan, and the name its one sign-in has among the keys. */
+export const PLAN = 'chatgpt'
 /** Where each provider is. Never entered by anyone, and a key is only ever sent there. */
-export const BASE: Record<Exclude<Provider, 'claude' | 'local'>, string> = {
+export const BASE: Record<Exclude<Provider, 'claude' | 'local' | 'chatgpt'>, string> = {
   openrouter: 'https://openrouter.ai/api/v1', openai: 'https://api.openai.com/v1',
   gemini: 'https://generativelanguage.googleapis.com/v1beta', anthropic: 'https://api.anthropic.com',
 }
 export const isPaid = (p: unknown): p is keyof typeof BASE => typeof p === 'string' && Object.hasOwn(BASE, p)
-const FORMAT: Partial<Record<Provider, Format>> = { openai: 'responses', gemini: 'gemini', anthropic: 'messages' }
+const FORMAT: Partial<Record<Provider, Format>> = { openai: 'responses', chatgpt: 'responses', gemini: 'gemini', anthropic: 'messages' }
+/** The address of a provider that has one of its own, null for a server of one's own. */
+export const fixedBase = (p: unknown): string | null => (isPaid(p) ? BASE[p] : p === PLAN ? BASE.openai : null)
+/** Under which name its key is saved: all models of the plan share one. */
+export const keyIdOf = (m: { id: string; provider: Provider }): string => (m.provider === PLAN ? PLAN : m.id)
 export const formatOf = (m: ModelEntry): Format => FORMAT[m.provider] ?? 'chat'
 /** The memory of a paid model when nobody chose another: what one call sets aside grows with it. */
 export const PAID_WINDOW = 64_000
@@ -169,17 +177,19 @@ const str = (v: unknown) => (typeof v === 'string' && v !== '' ? v : null)
 function clean(v: unknown): ModelEntry[] {
   if (!isObject(v)) return []
   const id = str(v.id), modelId = str(v.modelId)
-  if (id === null || modelId === null || (v.provider !== 'claude' && v.provider !== 'local' && !isPaid(v.provider))) return []
+  if (id === null || modelId === null || (v.provider !== 'claude' && v.provider !== 'local' && v.provider !== PLAN && !isPaid(v.provider))) return []
   // without its money it would be a model whose money nobody counts
   const money = v.money === undefined ? null : cleanMoney(v.money, str(v.deepId) !== null)
   if (v.money !== undefined && !money) return []
+  if (v.provider === PLAN && money) return []
   const t = isObject(v.test) ? v.test : null
   return [{
-    id, name: str(v.name) ?? modelId, provider: v.provider, modelId, deepId: str(v.deepId), baseUrl: isPaid(v.provider) ? BASE[v.provider] : str(v.baseUrl), keyEnd: str(v.keyEnd),
+    id, name: str(v.name) ?? modelId, provider: v.provider, modelId, deepId: str(v.deepId), baseUrl: fixedBase(v.provider) ?? str(v.baseUrl), keyEnd: str(v.keyEnd),
     contextWindow: typeof v.contextWindow === 'number' ? v.contextWindow : null,
     ...(v.measured === true ? { measured: true as const } : {}),
     ...(typeof v.thinks === 'boolean' ? { thinks: v.thinks } : {}),
     ...(typeof v.pictures === 'boolean' ? { pictures: v.pictures } : {}),
+    ...(v.plainTools === true ? { plainTools: true as const } : {}),
     ...(money ? { money } : {}),
     test: t && { at: Number(t.at), answered: t.answered === true, tools: t.tools === true, error: str(t.error), ...(typeof t.ms === 'number' && t.ms >= 0 ? { ms: t.ms } : {}) },
   }]
@@ -297,23 +307,23 @@ export function tempToken(dir: string, modelId: string, lab = false): { token: s
   return { token, end: () => { const now = minds(dir, true); save(dir, mindsFile(dir), { ...now, tests: others(now) }) } }
 }
 
-const savedKey = (v: unknown) => (isObject(v) && str(v.key) !== null ? { key: v.key as string, url: str(v.url) } : null)
+const savedKey = (v: unknown) => (isObject(v) && str(v.key) !== null ? { key: v.key as string, url: str(v.url), ...(typeof v.until === 'number' ? { until: v.until } : {}) } : null)
 /** A model's key, read at every call: only for the address it was saved with, so no other one ever gets it. */
 export const keyReader = (dir: string) => (id: string, url: string): string | null => {
   const k = keyOf(dir, id)
-  return k?.url === url ? k.key : null
+  return k?.url === url && (k.until === undefined || k.until > Date.now()) ? k.key : null
 }
 /** The saved key with its address, whatever the model's address is now. */
-export const keyOf = (dir: string, id: string): { key: string; url: string | null } | null => {
+export const keyOf = (dir: string, id: string): { key: string; url: string | null; until?: number } | null => {
   const all = load(join(dir, 'keys.json'), isObject, {})
   return Object.hasOwn(all, id) ? savedKey(all[id]) : null
 }
 
-/** Keeps a model's key and the address it is for, or removes it. */
-export function saveKey(dir: string, id: string, key: string | null, url: string | null = null): void {
+/** Keeps a model's key and the address it is for, or removes it. `until`: when it ends by itself. */
+export function saveKey(dir: string, id: string, key: string | null, url: string | null = null, until?: number): void {
   const file = join(dir, 'keys.json')
   const { [id]: old, ...rest } = load(file, isObject, {}, true)
-  if (key !== null) save(dir, file, { ...rest, [id]: { key, url } })
+  if (key !== null) save(dir, file, { ...rest, [id]: { key, url, ...(until === undefined ? {} : { until }) } })
   else if (old !== undefined) save(dir, file, rest)
 }
 

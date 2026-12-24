@@ -1,4 +1,5 @@
 import type { Event } from './log.ts'
+import { THEIRS } from './format-common.ts'
 import { PAID, SAYS } from './relay.ts'
 
 /** One wake told as Story reads it: its thoughts, what it said aloud, what it decided, and runs of tool calls as one. */
@@ -130,6 +131,9 @@ export function whyEnded(payload: unknown): string | null {
   if (status === 429 && said.includes(SAYS.open)) return 'it asked its model too many things at once'
   const money = status ? (Object.keys(PAID) as (keyof typeof PAID)[]).find((k) => said.includes(PAID[k])) : undefined
   if (money) return MONEY_WHY[money]
+  if (status === 503 && said.includes(SAYS.plan)) return 'you have to sign in with ChatGPT again'
+  if (status && said.includes(THEIRS.plan)) return 'your ChatGPT plan was used up for the moment'
+  if (status && said.includes(THEIRS.barred)) return 'your ChatGPT plan does not allow this use'
   if (p.reason === 'limit') return 'the limit of its model was reached'
   // a model on Claude's login names its status later in the line
   if (p.reason === 'auth') return status ? 'its model did not accept the key' : 'its login was not accepted'

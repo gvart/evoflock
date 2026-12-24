@@ -7,7 +7,7 @@ import type { Price, Rate } from './money.ts'
  *  `varies`: the list says that it has no fixed price. */
 /** `open`: they are from the list for everyone, though a key was there. */
 export type Prices = Listed[] & { open?: true }
-export type Listed = { id: string; contextWindow: number | null; price: Price | null; thinks?: boolean; /** whether it understands pictures */ pictures?: boolean; varies?: true }
+export type Listed = { id: string; contextWindow: number | null; price: Price | null; thinks?: boolean; /** whether it understands pictures */ pictures?: boolean; varies?: true; /** its tools go only where they always went */ plainTools?: true }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 /** what goes into a model, as a list of words; nothing when the list does not say */
@@ -95,6 +95,8 @@ export function fromInstalled(provider: keyof typeof FILES, dir?: string): Liste
       const v: unknown = JSON.parse(readFileSync(join(d, FILES[provider]), 'utf8'))
       return Object.values(v as object).filter(isObj).flatMap((api) => Object.values(api)).flatMap((m) => (isObj(m) && m.type === 'chat' && typeof m.id === 'string' && m.id ? [{
         id: m.id, contextWindow: tokens(m.contextWindow), price: provider === 'gemini' ? storing(m.id, installedPrice(m.cost)) : installedPrice(m.cost), ...(typeof m.reasoning === 'boolean' ? { thinks: m.reasoning } : {}), ...seesIn(m.input),
+        // what Pi itself goes by
+        ...(provider === 'openai' && !(isObj(m.compat) && m.compat.supportsAdditionalTools === true && m.compat.supportsMidConvoSystemMessages === true) ? { plainTools: true as const } : {}),
       }] : []))
     } catch { /* not there, or not a list */ }
   }

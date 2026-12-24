@@ -28,13 +28,28 @@ if (how.crash) { console.error('Error: it broke at /opt/secret/path'); process.e
 let prompt = ''
 for await (const d of process.stdin.setEncoding('utf8')) prompt += d
 const say = (e) => process.stdout.write(JSON.stringify(e) + '\n')
-const { baseUrl, models: [{ id }] } = JSON.parse(fs.readFileSync(path.join(dir, 'models.json'), 'utf8')).providers.mind
+const { baseUrl, api, models: [{ id }] } = JSON.parse(fs.readFileSync(path.join(dir, 'models.json'), 'utf8')).providers.mind
 const tools = []
 ;(await import(after('-e'))).default({ registerTool: (t) => tools.push(t) })
 const messages = [{ role: 'system', content: after('--system-prompt') }, { role: 'user', content: prompt }]
 say({ type: 'session', version: 3 }); say({ type: 'agent_start' })
 const end = (message) => { say({ type: 'message_start', message: { role: 'assistant', content: [] } }); say({ type: 'message_end', message: { role: 'assistant', ...message } }) }
-for (;;) {
+for (const said = [...messages]; api === 'openai-responses';) { // the other way of asking, which has a shape of its own
+  const r = await fetch(`${baseUrl}/responses`, {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.MIND_TOKEN}` },
+    body: JSON.stringify({ model: id, input: said, stream: true, tools: tools.map((t) => ({ type: 'function', name: t.name, description: t.description, parameters: t.parameters })) }),
+  })
+  const body = await r.text()
+  if (!r.ok) { end({ content: [], stopReason: 'error', errorMessage: `${r.status}: ${JSON.stringify(JSON.parse(body).error)}` }); break }
+  const { output } = JSON.parse(body.split('\n').filter((l) => l.startsWith('data: {')).at(-1).slice(6)).response
+  const call = output.find((o) => o.type === 'function_call'), text = output.flatMap((o) => o.content ?? []).map((c) => c.text).join('')
+  end({ content: [...(text ? [{ type: 'text', text }] : []), ...(call ? [{ type: 'toolCall', id: call.call_id, name: call.name, arguments: JSON.parse(call.arguments) }] : [])], stopReason: call ? 'toolUse' : 'stop' })
+  if (!call) break
+  const tool = tools.find((t) => t.name === call.name), result = await tool.execute(call.call_id, JSON.parse(call.arguments))
+  say({ type: 'tool_execution_end', toolCallId: call.call_id, toolName: call.name, result, isError: false })
+  said.push({ type: 'function_call', call_id: call.call_id, name: call.name, arguments: call.arguments }, { type: 'function_call_output', call_id: call.call_id, output: result.content[0].text })
+}
+while (api !== 'openai-responses') {
   const r = await fetch(`${baseUrl}/chat/completions`, {
     method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.MIND_TOKEN}` },
     body: JSON.stringify({ model: id, messages, stream: true, tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })) }),

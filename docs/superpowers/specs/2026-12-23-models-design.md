@@ -59,6 +59,8 @@ A creature has a shell. If it held a paid key, it could call the provider itself
 Pasted in the browser. Stored on the Pi, readable only by root and the relay, and never sent back to the browser: the page shows the last four characters. A creature with admin rights, such as Wren, could still read them; the page says so, and that a spending limit at the provider is the protection there.
 
 ### Subscriptions
+> **Changed on 2026-12-24 for ChatGPT.** OpenAI now has a way of its own for open programs that people run themselves ([Sign in with ChatGPT](https://developers.openai.com/siwc)). So there is one sign-in for the whole house, under wren's own name, not one for each creature through Pi. The helper keeps what renews the sign-in; the relay adds what is good for an hour, as it adds a key. That way a creature never holds a login, and can use no other model with it. What is written below still holds for Claude. Google plans are not built.
+
 In the browser where that is possible, one terminal command where it is not [owner].
 
 **ChatGPT and Google plans: in the browser.** The page starts Pi's own sign-in (`pi auth login`), unmodified, as that creature. It shows the link, and the code to enter on the provider's site or a field to paste the one it gives back. Pi keeps the login; the observatory never stores or logs it. The lead reads each provider's terms, and the builder proves it against real Pi, before that part is planned. A provider where either fails uses the terminal command instead.
