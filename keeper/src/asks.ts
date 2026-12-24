@@ -1,0 +1,68 @@
+import type { AskView } from './connection-asks.ts'
+import { Refused } from './minds.ts'
+import { readDesk } from './models.ts'
+import type { ActView, Roles } from './roles.ts'
+
+/** What waits for a person's yes, in one list: calls over a connection, which the relay keeps and makes, and what a role
+ *  asks for, which the helper does. */
+export type Ask = { id: string; creature: number; at: number; state: AskView['state'] | ActView['state']; answeredAt: number | null; say: string | null } & ({ call: AskView } | { act: ActView })
+export type AskAnswer = { asks?: Ask[]; /** the relay does not answer: calls may wait that are not in the list */ away?: true; one?: Ask; body?: string; /** as RoleAnswer has it */ yours?: true }
+export type AskCommand = { do: 'ask-list' } | { do: 'ask-answer'; id: string; yes: unknown; why?: unknown } | { do: 'ask-body'; id: string }
+
+const LIST_MS = 3000, YES_MS = 60_000
+const ofCall = (v: AskView): Ask => ({ id: v.id, creature: v.creature, at: v.at, state: v.state, answeredAt: v.answeredAt, say: v.say, call: v })
+const ofAct = (v: ActView): Ask => ({ id: `r${v.id}`, creature: v.by!, at: v.at, state: v.state, answeredAt: v.answeredAt, say: v.say, act: v })
+
+/** `relay`: where it is reached and where the word for it is kept; null where there are no connections. */
+export function makeAsks(relay: { port: number; models: string } | null, roles: () => Roles) {
+  async function ofRelay(path: string, ms: number, body?: unknown): Promise<Record<string, unknown>> {
+    if (!relay) throw new Refused(404, 'no such question')
+    let r: Response, v: { error?: { message?: unknown } } & Record<string, unknown>
+    try {
+      r = await fetch(`http://127.0.0.1:${relay.port}/asks${path}`, { method: body === undefined ? 'GET' : 'POST', redirect: 'error', signal: AbortSignal.timeout(ms), headers: { authorization: `Bearer ${readDesk(relay.models).ask}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+      v = await r.json() as typeof v
+    } catch (err) {
+      console.error('the relay did not answer about what waits for a yes:', (err as Error).message)
+      throw new Refused(503, body === undefined ? 'what waits cannot be read right now' : 'the relay did not answer; look at the list before you try again')
+    }
+    if (!r.ok) throw new Refused(r.status === 401 ? 503 : r.status, typeof v.error?.message === 'string' && r.status !== 401 ? v.error.message : 'what waits cannot be read right now')
+    return v
+  }
+  return {
+    async handle(c: Record<string, unknown>): Promise<AskAnswer> {
+      const id = typeof c.id === 'string' ? c.id : ''
+      const act = /^r(\d{1,12})$/.exec(id)?.[1]
+      const call = /^c[0-9a-f]{12}$/.test(id)
+      switch (c.do) {
+        case 'ask-list': {
+          const acts = roles().asks().map(ofAct)
+          if (!relay) return { asks: acts }
+          let calls: Ask[] = [], away = false
+          try { calls = ((await ofRelay('', LIST_MS)).asks as AskView[]).map(ofCall) } catch { away = true }
+          return { asks: [...acts, ...calls].sort((a, b) => Number(b.state === 'waiting') - Number(a.state === 'waiting') || b.at - a.at), ...(away ? { away: true as const } : {}) }
+        }
+        case 'ask-answer': {
+          if (typeof c.yes !== 'boolean') throw new Refused(400, 'yes must be true or false')
+          if (c.why !== undefined && (typeof c.why !== 'string' || c.why.length > 500)) throw new Refused(400, 'why must be up to 500 characters')
+          if (act) { const a = await roles().answer(Number(act), c.yes, c.why); return { one: ofAct(a.act!), ...(a.yours ? { yours: true as const } : {}) } }
+          if (call) return { one: ofCall((await ofRelay(`/${id}`, YES_MS, { yes: c.yes, ...(c.why ? { why: c.why } : {}) })).ask as AskView) }
+          throw new Refused(404, 'no such question')
+        }
+        case 'ask-body': {
+          if (!call) throw new Refused(404, 'no such question')
+          return { body: (await ofRelay(`/${id}/body`, LIST_MS)).body as string }
+        }
+        default: throw new Refused(400, 'unknown command')
+      }
+    },
+  }
+}
+
+const DOES: Record<AskView['does'], string> = { sends: 'send something', pays: 'pay or order something', deletes: 'delete something', changes: 'change something' }
+const ACTS: Record<ActView['tool'], (who: string, a: ActView) => string> = {
+  how: (w) => `look after ${w}`, remind: (w) => `remind ${w} of something`, wake: (w) => `wake ${w} now`, pause: (w, a) => (a.off ? `let ${w} go on` : `pause ${w}`),
+  rest: (w) => `send ${w} to rest`, energy: (w, a) => `give ${w} ${a.percent}% more energy for today`, restart: (w) => `start ${w} again`, save: (w) => `save a version of ${w}`,
+}
+/** What it asks, in one line. */
+export const askText = (a: Ask, nameOf: (id: number) => string | null): string =>
+  'call' in a ? `It wants to ${DOES[a.call.does]} with ${a.call.connection.name}.` : `It wants to ${ACTS[a.act.tool](nameOf(a.act.target) ?? `number ${a.act.target}`, a.act)}.`

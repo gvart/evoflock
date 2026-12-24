@@ -1,4 +1,4 @@
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { startRelay } from './relay.ts'
 import { keyReader, MODELS_DIR, readDesk } from './models.ts'
 import { CONNECTIONS_DIR } from './connection-store.ts'
@@ -14,6 +14,6 @@ const open = (): Spend => (count ??= openSpend(FILE, { zone: () => readDesk(MODE
 try { open() } catch (err) { console.error('what was spent cannot be opened, so no paid call is made; other models work:', (err as Error).message) }
 // until it can be opened, each paid call tries again, and is refused when that fails
 const spend = new Proxy({} as Spend, { get: (_t, name: keyof Spend) => open()[name] })
-const s = await startRelay({ dir: MODELS_DIR, port: Number(process.env.RELAY_PORT ?? 8091), host: process.env.RELAY_HOST ?? '0.0.0.0', keyOf: keyReader(MODELS_DIR), connections: CONNECTIONS_DIR, spend })
+const s = await startRelay({ dir: MODELS_DIR, port: Number(process.env.RELAY_PORT ?? 8091), host: process.env.RELAY_HOST ?? '0.0.0.0', keyOf: keyReader(MODELS_DIR), connections: CONNECTIONS_DIR, asks: join(dirname(FILE), 'asks.db'), spend })
 console.log(`relay listening on ${s.port}`)
 process.on('SIGTERM', () => { void s.close().then(() => { count?.close(); process.exit(0) }) })

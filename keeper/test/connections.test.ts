@@ -12,6 +12,7 @@ import { KINDS } from '../src/connection-kinds.ts'
 import { callWith } from '../src/connection-call.ts'
 import { readStore, readTokens, saveStore, type Connection } from '../src/connection-store.ts'
 import { pathsOf } from '../src/creatures.ts'
+import { saveDesk } from '../src/models.ts'
 import { lastBirth } from '../src/helper.ts'
 import { startRelay } from '../src/relay.ts'
 import { accountsWorld } from './fixtures/accounts-world.ts'
@@ -21,6 +22,14 @@ import { untouched } from './fixtures/spend.ts'
 const SECRET = 'SENTINEL/key"4321'
 const plain = (r: unknown) => { const s = typeof r === 'string' ? r : JSON.stringify(r); assert.doesNotMatch(s, /SENTINEL/); assert.ok(!s.includes(Buffer.from(SECRET).toString('base64').slice(0, 20))) }
 type Got = { method: string; url: string; headers: IncomingMessage['headers']; body: string }
+
+async function freePort(): Promise<number> {
+  const s = createServer()
+  await once(s.listen(0, '127.0.0.1'), 'listening')
+  const { port } = s.address() as AddressInfo
+  await new Promise((r) => s.close(r))
+  return port
+}
 
 /** The steward, a real relay over the same folder, and a stand-in for a service. */
 async function world(t: TestContext, answer?: (req: IncomingMessage, res: ServerResponse, body: string) => void) {
@@ -37,13 +46,18 @@ async function world(t: TestContext, answer?: (req: IncomingMessage, res: Server
   })
   await once(server.listen(0, '127.0.0.1'), 'listening')
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  const w = accountsWorld()
-  const relay = await startRelay({ dir: w.m.models, connections: w.m.connections, port: 0, host: '127.0.0.1', keyOf: () => null, spend: untouched })
+  const relayPort = await freePort()
+  const w = accountsWorld({ relayPort })
+  // as the helper does when it starts: the word the relay knows it by
+  saveDesk(w.m.models, { timeZone: 'UTC', ask: 'e'.repeat(64) })
+  const relay = await startRelay({ dir: w.m.models, connections: w.m.connections, port: relayPort, host: '127.0.0.1', keyOf: () => null, spend: untouched, asks: join(w.m.root, 'asks.db') })
   t.after(async () => { await relay.close(); server.closeAllConnections(); server.close() })
   const send = async (c: Record<string, unknown>) => { const r = await w.m.s.handle(c); plain(r); return r }
   const form = (over: Record<string, unknown> = {}) => ({ kind: 'homeassistant', name: 'House', values: { address: url, secret: SECRET }, ...over })
   const add = async (over: Record<string, unknown> = {}) => { const r = await send({ do: 'connection-add', set: form(over) }); assert.equal(r.ok, true, r.error); return r.connect!.about!.id }
   const give = (id: string, creature = 2, on = true) => send({ do: 'connection-give', id, creature, give: on })
+  /** Nobody needs to ask before it changes something, where the connection says so. */
+  const free = async (n = 2) => assert.equal((await send({ do: 'connection-asks', creature: n, asks: false })).ok, true)
   const access = (n: number) => join(n === 1 ? w.m.e.dataDir : pathsOf(w.m.roots, n).data, 'control', 'connect.json')
   /** As its engine has it, but for the address: the test's relay is not on its network. */
   const as = (n: number) => {
@@ -59,7 +73,7 @@ async function world(t: TestContext, answer?: (req: IncomingMessage, res: Server
     plain(text); plain(r.headers)
     return { status: r.status, headers: r.headers, text }
   }
-  return { w, url, got, lines, relay, send, form, add, give, access, as, use, dir: w.m.connections }
+  return { w, url, got, lines, relay, send, form, add, give, free, access, as, use, dir: w.m.connections }
 }
 
 test('a creature uses a connection it was given; the service gets the secret, the creature never does', async (t) => {
@@ -68,6 +82,7 @@ test('a creature uses a connection it was given; the service gets the secret, th
   // given to nobody by itself
   assert.deepEqual([(await x.send({ do: 'connection-list' })).connect!.connections![0]!.who, existsSync(x.access(2))], [[], false])
   assert.equal((await x.give(id)).ok, true)
+  await x.free()
   assert.deepEqual(await x.as(2).list(), [{ id, name: 'House', kind: 'Home Assistant', may: 'alone' }])
   const about = await x.as(2).about(id)
   plain(about)
@@ -108,7 +123,7 @@ test('one that was not given, or was taken back or removed, is as if it were not
   assert.equal(readFileSync(join(x.dir, 'connections.sealed'), 'utf8'), 'SENTINEL')
 })
 
-test('only look: nothing that changes something is sent; asking first is refused as not there yet', async (t) => {
+test('only look: nothing that changes something is sent; one that may do more does it, once nobody has to ask for it', async (t) => {
   const x = await world(t)
   const id = await x.add()
   await x.give(id)
@@ -116,7 +131,7 @@ test('only look: nothing that changes something is sent; asking first is refused
   for (const m of ['POST', 'PUT', 'PATCH', 'DELETE']) await assert.rejects(x.use(2, id, m, '/api/states', { body: '{}' }), /only look/)
   await assert.rejects(x.use(2, id, 'GET', '/', { headers: { 'X-HTTP-Method-Override': 'DELETE' } }), /cannot be sent/)
   assert.equal(x.got.length, 1)
-  assert.equal((await x.send({ do: 'connection-change', id, set: { may: 'ask' } })).status, 409)
+  await x.free()
   assert.equal((await x.send({ do: 'connection-change', id, set: { may: 'alone' } })).ok, true)
   assert.equal((await x.use(2, id, 'DELETE', '/api/states')).status, 200)
 })
@@ -301,7 +316,7 @@ test('an engine from before connections is said, and so is one that can use them
   mkdirSync(src, { recursive: true })
   writeFileSync(join(src, 'connections.ts'), '')
   assert.equal((await x.give(id)).connect!.note, undefined)
-  assert.deepEqual((await x.send({ do: 'connection-list' })).connect!.creatures, [{ creature: 1, old: true }, { creature: 2 }, { creature: 3, old: true }])
+  assert.deepEqual((await x.send({ do: 'connection-list' })).connect!.creatures, [{ creature: 1, asks: true, old: true }, { creature: 2, asks: true }, { creature: 3, asks: true, old: true }])
 })
 
 test('over the web: no secret in an answer or a log, no other way in, and the errors by field', async (t) => {
@@ -341,4 +356,100 @@ test('a store of another version is refused, not taken for an empty one', async 
   saveStore(x.dir, { v: 2, kinds: [], connections: [] as Connection[] } as any)
   assert.equal((await x.send({ do: 'connection-add', set: x.form() })).status, 500)
   assert.equal((await x.send({ do: 'connection-list' })).status, 500)
+})
+
+test('a change waits for a yes, by itself for everybody; after it exactly that call is made, once', async (t) => {
+  const x = await world(t)
+  const id = await x.add({ may: 'alone' })
+  await x.give(id)
+  assert.deepEqual(await x.as(2).list(), [{ id, name: 'House', kind: 'Home Assistant', may: 'alone', asks: true }])
+  assert.equal((await x.use(2, id, 'GET', '/api/states')).status, 200, 'to look needs none')
+  const post = (body = '{"on":true}', why?: string) => x.as(2).use(id, { method: 'POST', path: '/api/lamp?a=b', headers: { accept: 'text/x' }, body: Buffer.from(body).toString('base64'), ...(why ? { why } : {}) })
+  const a = await post('{"on":true}', 'it is dark')
+  assert.deepEqual([a.status, x.got.length], [202, 1])
+  assert.match(Buffer.from(a.body, 'base64').toString(), /waits for a yes/)
+  assert.equal((await post()).waits, a.waits, 'the same call again is the same question')
+  const list = async () => (await x.send({ do: 'ask-list' })).ask!.asks!
+  const [q] = await list() as any[]
+  assert.deepEqual([q.id, q.creature, q.state, q.call.connection.name, q.call.does, q.call.method, q.call.path, q.call.text, q.call.why], [a.waits, 2, 'waiting', 'House', 'changes', 'POST', '/api/lamp?a=b', '{"on":true}', 'it is dark'])
+  assert.equal(q.call.to, x.url)
+  // the creature cannot say yes, nor see what another asked for
+  assert.equal((await fetch(`http://127.0.0.1:${x.relay.port}/asks/${a.waits}`, { method: 'POST', headers: { authorization: `Bearer ${JSON.parse(readFileSync(x.access(2), 'utf8')).token}` }, body: '{"yes":true}' })).status, 401)
+  await x.give(id, 3)
+  assert.deepEqual(await x.as(3).asked(), [])
+  await assert.rejects(x.as(3).answer(a.waits!), /did not ask/)
+  const yes = await x.send({ do: 'ask-answer', id: a.waits, yes: true })
+  assert.deepEqual([yes.ok, yes.ask!.one!.state], [true, 'done'], yes.error)
+  const g = x.got[1]!
+  assert.deepEqual([g.method, g.url, g.headers.accept, g.headers.authorization, g.body, x.got.length], ['POST', '/api/lamp?a=b', 'text/x', `Bearer ${SECRET}`, '{"on":true}', 2])
+  assert.equal((await x.send({ do: 'ask-answer', id: a.waits, yes: true })).status, 409, 'a second yes does nothing')
+  assert.equal(x.got.length, 2)
+  assert.deepEqual((await x.as(2).asked())!.map((r) => [r.id, r.state, r.status]), [[a.waits, 'done', 200]])
+  assert.equal(Buffer.from((await x.as(2).answer(a.waits!)).answer!.body, 'base64').toString(), '{"hello":1}')
+  // a no holds for the day, and says why
+  const b = await post('{"on":false}')
+  assert.equal((await x.send({ do: 'ask-answer', id: b.waits, yes: false, why: 'leave it on' })).ok, true)
+  assert.equal((await x.as(2).answer(b.waits!)).say, 'leave it on')
+  await assert.rejects(post('{"on":false}'), /said no/)
+  assert.equal(x.got.length, 2)
+  plain(x.lines)
+})
+
+test('a yes makes nothing that is not allowed any more, and nothing at another address', async (t) => {
+  const x = await world(t)
+  const id = await x.add({ may: 'ask' })
+  await x.give(id)
+  await x.free()
+  assert.deepEqual((await x.as(2).list())!.map((c) => c.asks), [true], 'the connection asks, whoever uses it')
+  let n = 0
+  const wait = async () => (await x.as(2).use(id, { method: 'POST', path: `/${++n}`, body: '' })).waits!
+  const yes = async (q: string) => { const r = await x.send({ do: 'ask-answer', id: q, yes: true }); return r.ask?.one?.state ?? r.status! }
+  const one = await wait(), two = await wait()
+  assert.equal((await x.send({ do: 'connection-change', id, set: { may: 'look' } })).ok, true)
+  assert.equal(await yes(one), 'gone')
+  await x.send({ do: 'connection-change', id, set: { may: 'ask', values: { address: 'http://127.0.0.1:9', secret: SECRET } } })
+  assert.equal(await yes(two), 'gone')
+  await x.send({ do: 'connection-change', id, set: { values: { address: x.url, secret: SECRET } } })
+  const three = await wait()
+  await x.give(id, 2, false)
+  assert.ok(['gone', 404, 409].includes(await yes(three)))
+  assert.equal(x.got.length, 0)
+  // written so that a version from before takes it for "only look"
+  assert.equal(readStore(x.dir).connections[0]!.may, 'ask')
+})
+
+test('over the web: what waits is in the list of what needs you, and is answered there', async (t) => {
+  const x = await world(t)
+  const { x: site } = await x.w.web()
+  t.after(() => site.close())
+  const cookie = (await fetch(site.base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
+  const call = async (method: string, path: string, body?: unknown, origin: Record<string, string> = { origin: site.base }) => {
+    const r = await fetch(site.base + path, { method, headers: { cookie, 'content-type': 'application/json', ...origin }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+    const text = await r.text()
+    plain(text)
+    return { status: r.status, text, type: r.headers.get('content-type'), body: (() => { try { return JSON.parse(text) } catch { return null } })() }
+  }
+  const id = await x.add({ may: 'alone' })
+  await x.give(id)
+  const { waits } = await x.as(2).use(id, { method: 'DELETE', path: '/lamp', body: Buffer.from('<b>x</b>').toString('base64') })
+  const needs = (await call('GET', '/api/needs')).body
+  assert.deepEqual([needs.counts.asks, needs.creatures.find((c: any) => c.id === 2).reasons.find((r: any) => r.kind === 'asks').text], [1, 'It wants to delete something with House.'])
+  const { asks } = (await call('GET', '/api/asks')).body
+  assert.deepEqual([asks[0].id, asks[0].creature], [waits, { id: 2, name: 'Moss' }])
+  const whole = await call('GET', `/api/asks/${waits}/body`)
+  assert.deepEqual([whole.text, whole.type], ['<b>x</b>', 'application/octet-stream'])
+  assert.equal((await call('POST', `/api/asks/${waits}`, { yes: true }, {})).status, 403, 'not from another page')
+  assert.equal((await call('POST', `/api/asks/${waits}`, {})).status, 400)
+  assert.equal((await call('POST', '/api/command', { do: 'ask-answer', id: waits, yes: true })).status, 400)
+  assert.equal(x.got.length, 0)
+  assert.equal((await call('POST', `/api/asks/${waits}`, { yes: true })).body.ask.state, 'done')
+  assert.equal(x.got.length, 1)
+  assert.equal((await call('GET', '/api/needs')).body.counts.asks, 0)
+  // one that need not ask any more
+  assert.equal((await call('PUT', '/api/connections/creatures/2', { asks: false })).status, 200)
+  assert.equal((await call('GET', '/api/connections')).body.creatures.find((c: any) => c.id === 2).asks, false)
+  assert.equal((await x.as(2).use(id, { method: 'DELETE', path: '/lamp' })).status, 200)
+  // the relay is away: said, and nothing breaks
+  await x.relay.close()
+  assert.equal((await call('GET', '/api/asks')).body.away, true)
 })

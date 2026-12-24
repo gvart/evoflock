@@ -158,6 +158,7 @@ export function chatRoutes(c: ChatContext) {
   }
 
   return {
+    chat,
     /** Whether a request brings a file, and not JSON as every other does. */
     takesFile: (req: IncomingMessage, path: string) => req.method === 'POST' && path === '/api/chat/files' && /^application\/octet-stream\b/i.test(req.headers['content-type'] ?? ''),
     async route(req: IncomingMessage, res: ServerResponse, path: string, q: URLSearchParams): Promise<boolean> {

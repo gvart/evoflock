@@ -292,6 +292,7 @@ urgent first, with the sentence to show, and `counts` for each reason:
 |---|---|---|
 | `failed` | it could not be born, its program has not run for 20 minutes, or its last wake ended in error | it wakes well, it is paused, or for 10 minutes after you told it to wake |
 | `odd` | something from Said vs did that can go on or run again, done while it slept and never told; or its record was changed | you call it fine. A changed record stays |
+| `asks` | it waits for a yes from you, for a call with a connection or for something its role wants to do | you answer, or after 7 days |
 | `spends` | since midnight it used 90% of its limit in money; or at least $1 and twice its usual day; or $5 where it has lived less than three days | it is paused, or gets a limit today |
 | `wrote` | a message you have not read | you read it |
 
@@ -459,10 +460,14 @@ A connection is something a creature may use without having its password or key:
 | `POST /api/connections` `{kind, name, values, guide, may}` | adds one, given to nobody. An error names its field in `wrong` |
 | `PATCH` or `DELETE /api/connections/<id>` | an empty secret keeps the old one, but not when the address changes |
 | `PUT /api/connections/<id>/creatures/<n>` `{give}` | gives it or takes it back |
+| `PUT /api/connections/creatures/<n>` `{asks}` | whether this creature has to ask you before it changes something with any of them; yes, until you say no |
 | `POST /api/connections/test` with a form, `POST /api/connections/<id>/test` | makes one call that changes nothing |
 
 - **How a creature uses one.** It says which path to call. `keeper-relay` adds the secret, makes the call, and takes the secret out of the answer should the service repeat it. A call goes only to the address of that connection, and a redirect is told, not followed. The creature knows the relay by a token of its own in `control/connect.json`, which opens only what it was given.
-- **What it may do.** `look`: only calls that read, by their method, and for Telegram, Notion and tool servers by a list of what reads. `alone`: everything. Asking you before each change is not there yet.
+- **What it may do.** `look`: only calls that read, by their method, and for Telegram, Notion and tool servers by a list of what reads. `ask`: it may look by itself, and each call that changes, sends, pays or deletes waits for your yes. `alone`: everything.
+- **Every creature asks first, until you say otherwise.** The stricter of the two counts: with a connection that is `alone`, a creature still asks until you set `asks` to false for it. This is so for connections that were given before this version too.
+- **What a yes does.** The relay keeps the call as the creature gave it. After your yes it makes exactly that call, once, if the creature still has the connection and its address is the same. The creature can't change it in between. A no holds for that call for a day. See "What waits for your yes" below.
+- **What it does not cover.** Only calls over a connection wait. What a creature does with its shell, on the open web, or with an account whose password it has, does not.
 - **Taking one back** works at once, also in the middle of a wake. The creature never had the password, so there is no need to change it.
 - **At a death and a birth** everything given to that place is taken back.
 - With `alone`, a creature can do whatever that account can, also make a new key there and read it. Give a key with few rights.
@@ -470,6 +475,44 @@ A connection is something a creature may use without having its password or key:
 - **Kept, but not usable yet:** e-mail, Bluesky, Reddit, YouTube, Instagram, Spotify, Suno and private keys for computers. They can't be given to a creature. For those, an account with its password still works as before.
 - The creature on the machine itself has sudo and could read all of this. Creatures in containers can't.
 - The engine has to be updated too. Until then a creature isn't told of its connections, and the answer to giving says so.
+- An older version of the observatory reads `ask` as `look`, so going back never allows more.
+
+## What waits for your yes
+
+These have addresses but no buttons yet.
+
+| Address | What it does |
+|---|---|
+| `GET /api/asks` | what waits, first, and what was answered in the last 7 days: who asks, what for, why, where it goes and what is sent. `away` means the relay did not answer, so calls may wait that are not in the list |
+| `GET /api/asks/<id>/body` | all of what would be sent, as a file |
+| `POST /api/asks/<id>` `{yes, why}` | a yes does it at once and the answer says what came of it. `why` is told to the creature after a no |
+
+A question waits for 7 days. The creature goes on meanwhile, and is told what came of it when it wakes next. A yes does not wake it.
+
+## Roles, the Housekeeper and commands
+
+A role lets one creature look after others. It is told of its role when it wakes and has tools for it; a creature without a role is told nothing and has none. These have addresses but no buttons yet.
+
+| Address | What it does |
+|---|---|
+| `GET /api/roles` | all roles and groups, the tools there are, presets, and what the Housekeeper begins with |
+| `POST /api/roles` `{name, job, who, over, tools, most}`, `PATCH` or `DELETE /api/roles/<id>` | `who` is a creature, or `"new"` to have one born for it, with `birth: {lifespanDays, model, limit}`. `over` is `{all}`, `{creatures}` or `{groups}` |
+| `POST /api/groups` `{name, members}`, `PATCH` or `DELETE /api/groups/<id>` | groups of creatures |
+| `POST /api/roles/stop` `{stop}` | stops all helpers, or lets them go on |
+| `GET /api/roles/log?before=<id>`, `POST /api/roles/log/<id>/undo` | everything a role or a command did, with why |
+| `GET /api/commands`, `POST /api/commands` `{text}` | does what you type: `/how`, `/pause Moss`, `/go Moss`, `/wake Moss`, `/rest all`, `/energy Moss 20%`, `/restart Moss`, `/save all`, `/room` |
+
+- **The tools** are `how`, `remind`, `wake`, `pause` (and going on), `rest`, `energy`, `restart` and `save`. Each is `no`, `asks` (you say yes each time) or `alone`.
+- **What no role can do:** end a life, see a password or a memory, change its own role, give a role, or do anything to itself. There is no tool for it. The helper, which runs as root, checks each act against the role as it is at that moment, whatever the creature was told.
+- **Two that look after each other** always need your yes, whatever their roles say. So does anyone who does something to a creature that has a role.
+- **A role never lets a creature go on that you paused**, only one that a role paused.
+- **Energy** is for the day: at most `most.percent` more, at most `most.dollars` a day for all together, once a day for each creature. At midnight the limit is as it was, unless you changed it meanwhile.
+- **Often enough:** each tool can be used only a few times a day with one creature.
+- **Undo** works for a pause, going on, energy and a saved version. A wake, a rest, a restart and a reminder can't be undone.
+- **How they are** is what can be seen from outside: awake or asleep, when it wakes, how its last wake ended, what today cost. No thought, no word and no file.
+- A reminder goes into a room of the two in the chat, where you can read it. It does not wake anybody.
+- `/room` only answers: nobody here has a limit for room on the disk.
+- Creatures on other hosts can't be looked after, and a creature that lives on its own can't have a role.
 
 ## Other models
 

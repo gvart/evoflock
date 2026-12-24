@@ -65,3 +65,9 @@ test("run as a hook it hands over a waiting message mid-wake, before any reminde
   const r = spawnSync(process.execPath, [path.join(import.meta.dirname, "..", "src", "nudge.ts"), f], { input: "{}", encoding: "utf8" });
   assert.equal(JSON.parse(r.stdout).hookSpecificOutput.additionalContext, "A message from the person who made you: there is no speaker");
 });
+
+test("one that was asked to rest is told so, and not that its energy is gone", () => {
+  const text = nudge(file("asked"), END - 3 * MIN)!;
+  assert.match(text, /because you were asked to rest now\. Finish what you are doing/);
+  assert.doesNotMatch(text, /energy/);
+});

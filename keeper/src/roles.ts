@@ -1,0 +1,477 @@
+import { randomBytes } from 'node:crypto'
+import { chmodSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
+import { isDeepStrictEqual } from 'node:util'
+import type { Command, ModelCommand, Result } from './helper.ts'
+import { Refused } from './minds.ts'
+import type { Limit } from './models.ts'
+import type { Quota } from './settings.ts'
+
+/** Roles: one creature looks after others. What a role may do is kept and checked here, in the helper, at every single act:
+ *  what the creature is told of it is only a description. There is no tool to end a life, to see a password or a memory, to
+ *  change a role or to give one, so no role can. */
+export const TOOLS = ['how', 'remind', 'wake', 'pause', 'rest', 'energy', 'restart', 'save'] as const
+export type Tool = (typeof TOOLS)[number]
+/** `asks`: a person has to say yes each time. */
+export type Mode = 'no' | 'asks' | 'alone'
+export type Living = { creature: number; life: number }
+export type Role = {
+  id: string; name: string; /** what it is there for, in the person's words */ job: string; who: Living
+  /** all: also those that are born later */
+  over: { all: boolean; creatures: Living[]; groups: string[] }
+  tools: Record<Tool, Mode>
+  /** the most energy it may give: in percent of a creature's own day, and in dollars a day for all of them together */
+  most: { percent: number; dollars: number }
+}
+export type Group = { id: string; name: string; members: Living[] }
+export type ActState = 'waiting' | 'running' | 'done' | 'failed' | 'no' | 'gone' | 'undone'
+export type ActView = { id: number; at: number; /** null: the person did it */ role: { id: string; name: string } | null; by: number | null; tool: Tool; target: number
+  /** the other way round: it goes on after a pause */ off?: true; percent?: number; words?: string
+  why: string | null; asked: boolean; state: ActState; answeredAt: number | null; say: string | null; canUndo: boolean }
+export type RoleView = Omit<Role, 'who' | 'over'> & { who: number; /** coming: it is being born; gone: it lives no more */ holder: 'here' | 'coming' | 'gone'; over: { all: boolean; creatures: number[]; groups: string[] }; today: number; waits: number }
+/** What a creature with a role is told of it. */
+export type MyRole = { name: string; job: string; tools: Partial<Record<Tool, Mode>>; most: Role['most']; over: number[]; stopped: boolean; answers: ActView[] }
+export type RoleAnswer = { roles?: RoleView[]; groups?: { id: string; name: string; members: number[] }[]; stopped?: boolean; log?: ActView[]; mine?: MyRole | null; act?: ActView; id?: string
+  /** the helper allowed it, but whoever asked has to do it, and to say what came of it */ yours?: true }
+export type RoleCommand = { do: 'role-list' } | { do: 'role-log'; before?: number } | { do: 'role-stop'; stop: unknown }
+  | { do: 'role-add'; set: unknown; /** with `who: "new"`: how the helper made for it is born */ birth?: unknown } | { do: 'role-change'; id: string; set: unknown } | { do: 'role-remove'; id: string }
+  | { do: 'group-add'; set: unknown } | { do: 'group-change'; id: string; set: unknown } | { do: 'group-remove'; id: string }
+  /** from the person */ | { do: 'role-do'; act: unknown } | { do: 'role-undo'; id: number }
+  /** from a creature, whom the board knows by its token */ | { do: 'role-mine'; by: number } | { do: 'role-act'; by: number; act: unknown }
+  /** what came of one that was `yours` */ | { do: 'role-done'; id: number; ok: boolean; error?: string }
+
+/** What this file needs of the creatures here. */
+export type RoleHost = {
+  now(): number
+  ids(): number[]
+  /** who lives there, by the helper's own record; null when nobody does or it cannot be read */
+  life(id: number): { life: number; alone: boolean } | null
+  /** a life that is being prepared there */
+  coming(id: number): number | null
+  paused(id: number): boolean
+  run(c: Command | ModelCommand, id: number): Promise<Result>
+  restart(id: number): Promise<void>
+  /** asks its engine to end the wake that runs, with time to finish */
+  rest(id: number): Promise<void>
+  note(id: number, text: string): void
+}
+
+const DAY = 86_400_000
+const KEEP = 90 * DAY, WAITS = 7 * DAY
+const MAX_ROLES = 50, MAX_GROUPS = 100, MAX_LOG = 100, MAX_WAITING = 20
+/** How often in 24 hours a role may do this with one creature, whatever else it may; and all it may do together. */
+const OFTEN: Record<Tool, number> = { how: Infinity, remind: 10, wake: 4, pause: 10, rest: 6, energy: 2, restart: 3, save: 3 }
+const MOST_ACTS = 300
+/** What the caller does itself, as the helper does not open the chat. */
+const THEIRS: readonly Tool[] = ['remind']
+
+const HELP: Record<Tool, Mode> = { how: 'alone', remind: 'alone', wake: 'alone', save: 'alone', pause: 'asks', rest: 'asks', energy: 'asks', restart: 'asks' }
+/** What a new role can begin with. */
+export const PRESETS: Record<'watch' | 'help' | 'all', Record<Tool, Mode>> = {
+  watch: { ...HELP, wake: 'no', save: 'no', pause: 'no', rest: 'no', energy: 'no', restart: 'no', remind: 'asks' }, help: HELP,
+  all: Object.fromEntries(TOOLS.map((t) => [t, 'alone'])) as Record<Tool, Mode>,
+}
+export const HOUSEKEEPER = { name: 'Housekeeper', job: 'Look after everyone here. See how they are, remind them of what they meant to do, wake one that is needed, and help one that is stuck. Change as little as you can, and say why.', tools: HELP, most: { percent: 20, dollars: 2 } }
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const only = (o: Record<string, unknown>, keys: string[]) => { const x = Object.keys(o).filter((k) => !keys.includes(k)); if (x.length) throw new Refused(400, `unexpected fields: ${x.join(', ')}`) }
+const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]+/g
+const line = (v: unknown, what: string, max: number): string => {
+  const s = typeof v === 'string' ? v.replace(HIDDEN, ' ').replace(/\s+/g, ' ').trim() : ''
+  if (!s || s.length > max) throw new Refused(400, `${what} must be 1 to ${max} characters`)
+  return s
+}
+const text = (v: unknown, what: string, max: number): string => {
+  if (typeof v !== 'string' || v.length > max) throw new Refused(400, `${what} must be up to ${max} characters`)
+  return v.replace(HIDDEN, ' ').trim()
+}
+const nextMidnight = (t: number) => { const d = new Date(t); d.setHours(24, 0, 0, 0); return d.getTime() }
+const midnight = (t: number) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime() }
+const upTo5 = (v: number) => Math.min(1, Math.ceil(v * 20 - 1e-9) / 20)
+
+type Args = { off?: true; percent?: number; words?: string }
+type Undo = { do: 'pause' | 'go' } | { do: 'energy' } | { do: 'version'; id: string }
+type Row = { id: number; at: number; role: string | null; role_name: string | null; by_creature: number | null; by_life: number | null; tool: Tool; target: number; target_life: number; args: string; why: string | null; asked: number; state: ActState; answered_at: number | null; say: string | null; undo: string | null; dollars: number }
+type Had = { kind: 'limit'; model: string; limit: Limit } | { kind: 'quota'; quota: Quota }
+type Act = { tool: Tool; target: number; why: string | null; args: Args }
+
+/** One act as it was asked for, checked for its form only. */
+function readAct(v: unknown): Act {
+  if (!isObj(v)) throw new Refused(400, 'an act must be an object')
+  only(v, ['tool', 'target', 'why', 'percent', 'words', 'off'])
+  if (typeof v.tool !== 'string' || !(TOOLS as readonly string[]).includes(v.tool) || v.tool === 'how') throw new Refused(400, `what to do must be one of ${TOOLS.filter((t) => t !== 'how').join(', ')}`)
+  const tool = v.tool as Tool
+  if (typeof v.target !== 'number' || !Number.isInteger(v.target)) throw new Refused(400, 'target must be a creature id')
+  if (tool === 'energy' && !(typeof v.percent === 'number' && Number.isInteger(v.percent) && v.percent >= 1 && v.percent <= 100)) throw new Refused(400, 'say how much more energy, from 1 to 100 percent')
+  if (v.off !== undefined && (tool !== 'pause' || v.off !== true)) throw new Refused(400, 'only a pause has an off')
+  return { tool, target: v.target, why: v.why === undefined || v.why === null || v.why === '' ? null : line(v.why, 'why', 500),
+    args: { ...(v.off ? { off: true as const } : {}), ...(tool === 'energy' ? { percent: v.percent as number } : {}), ...(tool === 'remind' ? { words: ((s) => { if (!s) throw new Refused(400, 'say what to remind it of'); return s })(text(v.words ?? '', 'the reminder', 1000)) } : {}) } }
+}
+
+export function makeRoles(file: string, h: RoleHost) {
+  const db = new DatabaseSync(file)
+  try { chmodSync(file, 0o600) } catch { /* not ours to change */ }
+  db.exec(`PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;
+    CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS roles (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS groups (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS acts (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, role TEXT, role_name TEXT, by_creature INTEGER, by_life INTEGER, tool TEXT NOT NULL, target INTEGER NOT NULL, target_life INTEGER NOT NULL,
+      args TEXT NOT NULL, why TEXT, asked INTEGER NOT NULL, state TEXT NOT NULL, answered_at INTEGER, say TEXT, undo TEXT, dollars REAL NOT NULL DEFAULT 0);
+    CREATE INDEX IF NOT EXISTS acts_role ON acts(role, at);
+    /* who was paused by a role, or by a command: a role never lets one go on that the person paused */
+    CREATE TABLE IF NOT EXISTS pauses (creature INTEGER PRIMARY KEY, life INTEGER NOT NULL, act INTEGER NOT NULL);
+    /* energy given for a day, and what there was before */
+    CREATE TABLE IF NOT EXISTS gifts (creature INTEGER PRIMARY KEY, life INTEGER NOT NULL, act INTEGER NOT NULL, until INTEGER NOT NULL, before TEXT NOT NULL, after TEXT NOT NULL)`)
+  db.prepare("UPDATE acts SET state = 'failed', say = 'the helper stopped in the middle of it: it may have been done, or not' WHERE state = 'running'").run()
+  const all = <T>(sql: string, ...a: (string | number | null)[]) => db.prepare(sql).all(...a) as unknown as T[]
+  const one = <T>(sql: string, ...a: (string | number | null)[]) => db.prepare(sql).get(...a) as unknown as T | undefined
+  const run = (sql: string, ...a: (string | number | null)[]) => db.prepare(sql).run(...a)
+
+  const roles = (): Role[] => all<{ data: string }>('SELECT data FROM roles ORDER BY rowid').map((r) => JSON.parse(r.data) as Role)
+  const groups = (): Group[] => all<{ data: string }>('SELECT data FROM groups ORDER BY rowid').map((r) => JSON.parse(r.data) as Group)
+  const saveRole = (r: Role) => { run('INSERT INTO roles VALUES (?, ?) ON CONFLICT DO UPDATE SET data = excluded.data', r.id, JSON.stringify(r)) }
+  const saveGroup = (g: Group) => { run('INSERT INTO groups VALUES (?, ?) ON CONFLICT DO UPDATE SET data = excluded.data', g.id, JSON.stringify(g)) }
+  const stopped = () => one("SELECT 1 AS y FROM meta WHERE key = 'stopped'") !== undefined
+  const lives = (l: Living) => h.life(l.creature)?.life === l.life
+  /** The role of whoever lives there; none while it lives on its own. */
+  const roleOf = (creature: number): Role | undefined => roles().find((r) => r.who.creature === creature && lives(r.who) && !h.life(creature)!.alone)
+  /** Whether a role looks after whoever lives there now. Never itself. */
+  function covers(r: Role, creature: number, gs = groups()): boolean {
+    const l = h.life(creature)
+    if (!l || creature === r.who.creature) return false
+    const it = (x: Living) => x.creature === creature && x.life === l.life
+    return r.over.all || r.over.creatures.some(it) || gs.some((g) => r.over.groups.includes(g.id) && g.members.some(it))
+  }
+  const viewOf = (a: Row): ActView => ({ id: a.id, at: a.at, role: a.role === null ? null : { id: a.role, name: a.role_name! }, by: a.by_creature, tool: a.tool, target: a.target, ...(JSON.parse(a.args) as Args), why: a.why, asked: a.asked === 1, state: a.state, answeredAt: a.answered_at, say: a.say, canUndo: a.state === 'done' && a.undo !== null && undoable(a) })
+  const get = (id: unknown): Row => { const a = typeof id === 'number' && Number.isInteger(id) ? one<Row>('SELECT * FROM acts WHERE id = ?', id) : undefined; if (!a) throw new Refused(404, 'no such thing in the log'); return a }
+  function undoable(a: Row): boolean {
+    const u = JSON.parse(a.undo!) as Undo
+    if (h.life(a.target)?.life !== a.target_life) return false
+    if (u.do === 'go') return one('SELECT 1 AS y FROM pauses WHERE creature = ? AND act = ?', a.target, a.id) !== undefined
+    if (u.do === 'pause') return !h.paused(a.target)
+    return u.do === 'version' || one('SELECT 1 AS y FROM gifts WHERE creature = ? AND act = ?', a.target, a.id) !== undefined
+  }
+
+  // ---- what a person sets up
+  const living = (id: unknown): Living => {
+    const l = typeof id === 'number' && h.ids().includes(id) ? h.life(id) : null
+    if (!l) throw new Refused(409, 'nobody lives there')
+    return { creature: id as number, life: l.life }
+  }
+  /** Those named, each as who lives there now. One that was there before and has died since is left out. */
+  const several = (v: unknown, had: Living[] = []): Living[] => {
+    if (!Array.isArray(v) || v.length > 250) throw new Refused(400, 'creatures must be a list of creature ids')
+    return [...new Set(v)].flatMap((id) => (had.some((l) => l.creature === id && !lives(l)) && !h.life(id as number) ? [] : [living(id)]))
+  }
+  function checkRole(v: unknown, id: string, old?: Role, who?: Living): Role {
+    if (!isObj(v)) throw new Refused(400, 'a role must be an object')
+    only(v, ['name', 'job', 'who', 'over', 'tools', 'most'])
+    const base: Omit<Role, 'who'> & { who: Living | null } = old ?? { id, name: HOUSEKEEPER.name, job: '', who: null, over: { all: false, creatures: [], groups: [] }, tools: Object.fromEntries(TOOLS.map((t) => [t, 'no'])) as Record<Tool, Mode>, most: { percent: 0, dollars: 0 } }
+    const holder = who ?? (v.who === undefined ? base.who : living(v.who))
+    if (!holder) throw new Refused(400, 'say who has this role')
+    if (who === undefined && h.life(holder.creature)?.alone) throw new Refused(409, 'it lives on its own, so it cannot look after others')
+    if (roles().some((r) => r.id !== id && r.who.creature === holder.creature && r.who.life === holder.life)) throw new Refused(409, 'it has a role already; change that one')
+    let { over, tools, most } = base
+    if (v.over !== undefined) {
+      if (!isObj(v.over)) throw new Refused(400, 'over must say whom it looks after')
+      only(v.over, ['all', 'creatures', 'groups'])
+      const g = v.over.groups ?? [], known = groups()
+      if (!Array.isArray(g) || !g.every((x) => known.some((y) => y.id === x))) throw new Refused(400, 'no such group')
+      over = { all: v.over.all === true, creatures: several(v.over.creatures ?? [], over.creatures).filter((l) => l.creature !== holder.creature), groups: [...new Set(g as string[])] }
+    }
+    if (!over.all && !over.creatures.length && !over.groups.length) throw new Refused(400, 'choose whom it looks after')
+    if (v.tools !== undefined) {
+      if (!isObj(v.tools)) throw new Refused(400, 'tools must say for each: no, asks or alone')
+      only(v.tools, [...TOOLS])
+      if (!Object.values(v.tools).every((m) => m === 'no' || m === 'asks' || m === 'alone')) throw new Refused(400, 'a tool is no, asks or alone')
+      if (v.tools.how === 'asks') throw new Refused(400, 'seeing how they are is no or alone')
+      tools = { ...tools, ...v.tools as Partial<Record<Tool, Mode>> }
+    }
+    if (v.most !== undefined) {
+      if (!isObj(v.most)) throw new Refused(400, 'most must be percent and dollars')
+      only(v.most, ['percent', 'dollars'])
+      const { percent, dollars } = { ...most, ...v.most } as Role['most']
+      if (!Number.isInteger(percent) || percent < 0 || percent > 100) throw new Refused(400, 'it may give 0 to 100 percent more')
+      if (typeof dollars !== 'number' || !Number.isFinite(dollars) || dollars < 0 || dollars > 1000 || Math.round(dollars * 100) / 100 !== dollars) throw new Refused(400, 'dollars must be an amount up to 1000')
+      most = { percent, dollars }
+    }
+    return { id, name: v.name === undefined ? base.name : line(v.name, 'the name of a role', 60), job: v.job === undefined ? base.job : text(v.job, 'what it is there for', 1000), who: holder, over, tools, most }
+  }
+  function checkGroup(v: unknown, id: string, old?: Group): Group {
+    if (!isObj(v)) throw new Refused(400, 'a group must be an object')
+    only(v, ['name', 'members'])
+    const name = v.name === undefined && old ? old.name : line(v.name, 'the name of a group', 60)
+    if (groups().some((g) => g.id !== id && g.name.toLowerCase() === name.toLowerCase())) throw new Refused(409, 'there is a group of this name already')
+    return { id, name, members: v.members === undefined && old ? old.members : several(v.members ?? [], old?.members) }
+  }
+  const roleView = (r: Role): RoleView => ({ ...r, who: r.who.creature, holder: lives(r.who) ? 'here' : h.coming(r.who.creature) === r.who.life ? 'coming' : 'gone', over: { all: r.over.all, creatures: r.over.creatures.filter(lives).map((l) => l.creature), groups: r.over.groups },
+    today: one<{ n: number }>("SELECT count(*) AS n FROM acts WHERE role = ? AND at >= ? AND state IN ('done', 'undone')", r.id, midnight(h.now()))!.n, waits: one<{ n: number }>("SELECT count(*) AS n FROM acts WHERE role = ? AND state = 'waiting'", r.id)!.n })
+
+  // ---- acts
+  /** Why this may not be done by this role now; null when it may. Asked before an act and again after a yes. */
+  function barred(r: Role | undefined, a: { tool: Tool; target: number }): string | null {
+    if (!r || !lives(r.who)) return 'you have no role'
+    if (stopped()) return 'your person has stopped all helpers for now'
+    // the same words for one it does not look after and for one that is not there
+    if (!covers(r, a.target)) return 'you look after nobody like that'
+    if (r.tools[a.tool] === 'no') return 'your role does not let you do that'
+    return null
+  }
+  /** Ones that nobody can say yes to any more. */
+  function sweep(): void {
+    run('DELETE FROM acts WHERE at < ? AND state NOT IN (\'waiting\', \'running\')', h.now() - KEEP)
+    const rs = roles()
+    for (const a of all<Row>("SELECT * FROM acts WHERE state = 'waiting'")) {
+      const why = a.at < h.now() - WAITS ? 'nobody answered for 7 days' : !stopped() && (h.life(a.target)?.life !== a.target_life || barred(rs.find((r) => r.id === a.role), a)) ? 'it is not possible any more' : null
+      if (why) run("UPDATE acts SET state = 'gone', answered_at = ?, say = ? WHERE id = ?", h.now(), why, a.id)
+    }
+  }
+  const put = (r: Role | null, a: Act, state: ActState, asked: boolean): Row => {
+    const { lastInsertRowid } = run('INSERT INTO acts (at, role, role_name, by_creature, by_life, tool, target, target_life, args, why, asked, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      h.now(), r?.id ?? null, r?.name ?? null, r?.who.creature ?? null, r?.who.life ?? null, a.tool, a.target, living(a.target).life, JSON.stringify(a.args), a.why, asked ? 1 : 0, state)
+    return get(Number(lastInsertRowid))
+  }
+  const must = (r: Result): Result => { if (!r.ok) throw new Refused(r.status ?? 409, r.error ?? 'the helper failed'); return r }
+
+  // one after the other, so that two at once cannot both have what is left for today
+  let turn: Promise<unknown> = Promise.resolve()
+  const inTurn = <T>(fn: () => Promise<T>): Promise<T> => { const p = turn.then(fn); turn = p.catch(() => {}); return p }
+  const limitNow = async (id: number) => must(await h.run({ do: 'creature-model-get' }, id)).mind!
+  /** Gives it more for today. Tonight it is as before, unless the person has changed it by then. */
+  async function give(a: Row, r: Role | null, percent: number): Promise<number> {
+    if (one('SELECT 1 AS y FROM gifts WHERE creature = ?', a.target)) throw new Refused(409, 'it was given more for today already')
+    const more = 1 + percent / 100, { model, limit } = await limitNow(a.target)
+    let before: Had, after: Had, dollars = 0
+    if (!model || !limit) throw new Refused(409, 'it has no limit that could be raised')
+    if (limit.kind === 'money') {
+      if (limit.day === null) throw new Refused(409, 'it has no limit of its own: it may use all that its model may cost')
+      const all = must(await h.run({ do: 'model-list' }, a.target)).models?.find((m) => m.id === model.id)?.money?.day
+      const day = Math.min(all ?? 0, Math.floor(limit.day * more * 100 + 1e-6) / 100)
+      if (day <= limit.day) throw new Refused(409, 'its model may not cost more than it may use already')
+      dollars = Math.round((day - limit.day) * 100) / 100
+      const given = r ? one<{ n: number }>("SELECT coalesce(sum(dollars), 0) AS n FROM acts WHERE role = ? AND at >= ? AND id <> ?", r.id, midnight(h.now()), a.id)!.n : 0
+      if (r && given + dollars > r.most.dollars + 1e-6) throw new Refused(409, `that is $${dollars.toFixed(2)} more, and you may give $${Math.max(0, r.most.dollars - given).toFixed(2)} more today`)
+      before = { kind: 'limit', model: model.id, limit }
+      after = { kind: 'limit', model: model.id, limit: { ...limit, day } }
+    } else if (limit.kind === 'time') {
+      const minutesPerDay = Math.min(1440, Math.round(limit.minutesPerDay * more))
+      if (minutesPerDay <= limit.minutesPerDay) throw new Refused(409, 'it may be awake the whole day already')
+      before = { kind: 'limit', model: model.id, limit }
+      after = { kind: 'limit', model: model.id, limit: { ...limit, minutesPerDay } }
+    } else {
+      const { quota } = must(await h.run({ do: 'settings-get' }, a.target)).settings!
+      const next = { fiveHour: upTo5(quota.fiveHour * more), week: upTo5(quota.week * more) }
+      if (isDeepStrictEqual(next, { fiveHour: quota.fiveHour, week: quota.week })) throw new Refused(409, 'it may use the whole plan already')
+      before = { kind: 'quota', quota }
+      after = { kind: 'quota', quota: next }
+    }
+    // written first: whatever happens in between, it is taken back tonight
+    run('INSERT INTO gifts VALUES (?, ?, ?, ?, ?, ?)', a.target, a.target_life, a.id, nextMidnight(h.now()), JSON.stringify(before), JSON.stringify(after))
+    try { await setEnergy(a.target, after) } catch (err) { run('DELETE FROM gifts WHERE act = ?', a.id); throw err }
+    return dollars
+  }
+  const setEnergy = async (id: number, v: Had) => { must(await h.run(v.kind === 'limit' ? { do: 'creature-model', model: v.model, limit: v.limit } : { do: 'settings', set: { quota: v.quota } }, id)) }
+  type Gift = { creature: number; life: number; act: number; until: number; before: string; after: string }
+  async function takeBack(g: Gift): Promise<void> {
+    if (h.life(g.creature)?.life === g.life) {
+      const before = JSON.parse(g.before) as Had, after = JSON.parse(g.after) as Had
+      const now: Had = after.kind === 'limit' ? await limitNow(g.creature).then((m) => ({ kind: 'limit', model: m.model?.id ?? '', limit: m.limit! })) : { kind: 'quota', quota: must(await h.run({ do: 'settings-get' }, g.creature)).settings!.quota }
+      // its model may cost less by now, and then its own limit is told as that
+      if (now.kind === 'limit' && after.kind === 'limit' && now.model === after.model && now.limit?.kind === 'money' && after.limit.kind === 'money' && now.limit.day! < after.limit.day!) {
+        const cap = must(await h.run({ do: 'model-list' }, g.creature)).models?.find((m) => m.id === after.model)?.money?.day
+        if (cap === now.limit.day) after.limit = now.limit
+      }
+      // another limit by now is the person's own choice
+      if (isDeepStrictEqual(now, after)) await setEnergy(g.creature, before)
+    }
+    run('DELETE FROM gifts WHERE creature = ? AND act = ?', g.creature, g.act)
+  }
+
+  /** Does it, and what undoes it. */
+  async function does(a: Row, r: Role | null): Promise<{ undo?: Undo; dollars?: number }> {
+    const id = a.target, args = JSON.parse(a.args) as Args
+    switch (a.tool) {
+      case 'pause': {
+        const ours = one<{ life: number }>('SELECT p.life FROM pauses p JOIN acts a ON a.id = p.act WHERE p.creature = ? AND a.role IS NOT NULL', id)
+        if (args.off) {
+          if (!h.paused(id)) throw new Refused(409, 'it is not paused')
+          if (r && ours?.life !== a.target_life) throw new Refused(409, 'your person paused it, so only they can let it go on')
+          must(await h.run({ do: 'resume' }, id))
+          run('DELETE FROM pauses WHERE creature = ?', id)
+          return { undo: { do: 'pause' } }
+        }
+        if (h.paused(id)) throw new Refused(409, 'it is paused already')
+        must(await h.run({ do: 'pause' }, id))
+        run('INSERT INTO pauses VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET life = excluded.life, act = excluded.act', id, a.target_life, a.id)
+        return { undo: { do: 'go' } }
+      }
+      case 'wake':
+        if (h.paused(id)) throw new Refused(409, 'it is paused')
+        must(await h.run({ do: 'wake-now' }, id))
+        return {}
+      case 'rest': await h.rest(id); return {}
+      case 'restart': await h.restart(id); return {}
+      case 'energy': {
+        if (r && args.percent! > r.most.percent) throw new Refused(409, `you may give at most ${r.most.percent}% more`)
+        return inTurn(async () => {
+          const dollars = await give(a, r, args.percent!)
+          run('UPDATE acts SET dollars = ? WHERE id = ?', dollars, a.id)
+          return { dollars, undo: { do: 'energy' } }
+        })
+      }
+      case 'save': {
+        const { version } = must(await h.run({ do: 'version-save', name: `Saved by ${r?.name ?? 'you'}`.slice(0, 60) } as Command, id))
+        return version ? { undo: { do: 'version', id: version } } : {}
+      }
+      default: throw new Refused(400, 'that is not done here')
+    }
+  }
+  const PAST: Record<Tool, (a: Args) => string> = { how: () => 'looked after it', remind: () => 'reminded it', wake: () => 'woke it early', pause: (a) => (a.off ? 'let it go on' : 'paused it'), rest: () => 'sent it to rest', energy: (a) => `gave it ${a.percent}% more energy for today`, restart: () => 'started it again', save: () => 'saved a version of it' }
+  function finished(a: Row, undo?: Undo, dollars = 0): Row {
+    run("UPDATE acts SET state = 'done', undo = ?, dollars = ? WHERE id = ?", undo ? JSON.stringify(undo) : null, dollars, a.id)
+    // in its own log, where a change that nobody explained would look odd
+    h.note(a.target, `${a.role_name ? `the role ${a.role_name}` : 'you, by a command,'} ${PAST[a.tool](JSON.parse(a.args) as Args)}${a.why ? `: ${a.why}` : ''}`)
+    return get(a.id)
+  }
+  const failedAct = (a: Row, say: string) => { run("UPDATE acts SET state = 'failed', say = ? WHERE id = ?", say.slice(0, 500), a.id) }
+  /** Runs one whose state is `running`. */
+  async function perform(a: Row, r: Role | null): Promise<RoleAnswer> {
+    if (THEIRS.includes(a.tool)) return { act: viewOf(a), yours: true }
+    try {
+      const d = await does(a, r)
+      return { act: viewOf(finished(a, d.undo, d.dollars)) }
+    } catch (err) {
+      failedAct(a, err instanceof Refused ? err.message : 'something failed; the log of the helper has the details')
+      throw err
+    }
+  }
+
+  async function act(by: number, v: unknown): Promise<RoleAnswer> {
+    const a = readAct(v), r = roleOf(by)
+    if (!r) throw new Refused(404, 'not found')
+    sweep()
+    const no = barred(r, a)
+    if (no) throw new Refused(403, no)
+    if (!a.why) throw new Refused(400, 'say why, in a few words: your person reads it')
+    if (a.tool === 'energy' && a.args.percent! > r.most.percent) throw new Refused(403, `you may give at most ${r.most.percent}% more`)
+    const since = h.now() - DAY, args = JSON.stringify(a.args)
+    const did = all<Row>("SELECT * FROM acts WHERE role = ? AND at > ? AND state <> 'gone'", r.id, since)
+    const same = did.filter((x) => x.tool === a.tool && x.target === a.target && x.by_life === r.who.life)
+    const waits = same.find((x) => x.state === 'waiting' && x.args === args)
+    if (waits) return { act: viewOf(waits) }
+    if (same.some((x) => x.state === 'no' && (JSON.parse(x.args) as Args).off === a.args.off)) throw new Refused(403, 'your person said no to that. Do not ask for it again today')
+    if (same.length >= OFTEN[a.tool] || did.length >= MOST_ACTS) throw new Refused(429, 'you did that often enough today')
+    // two that look after each other could otherwise raise each other without end
+    const asks = r.tools[a.tool] === 'asks' || roleOf(a.target) !== undefined
+    if (!asks) return perform(put(r, a, 'running', false), r)
+    if (did.filter((x) => x.state === 'waiting').length >= MAX_WAITING) throw new Refused(429, 'too much waits for a yes from your person already')
+    return { act: viewOf(put(r, a, 'waiting', true)) }
+  }
+
+  /** The person answers; `yes` does it at once. */
+  async function answer(id: unknown, yes: boolean, why: unknown): Promise<RoleAnswer> {
+    sweep()
+    const a = get(id), late = () => new Refused(409, 'this was answered already, or waits no more')
+    if (a.state !== 'waiting') throw late()
+    if (!yes) {
+      if (run("UPDATE acts SET state = 'no', answered_at = ?, say = ? WHERE id = ? AND state = 'waiting'", h.now(), why ? line(why, 'why', 500) : null, a.id).changes !== 1) throw late()
+      return { act: viewOf(get(a.id)) }
+    }
+    const r = roles().find((x) => x.id === a.role)
+    if (stopped()) throw new Refused(409, 'all helpers are stopped; let them go on first')
+    if (barred(r, a)) throw late()
+    if (run("UPDATE acts SET state = 'running', answered_at = ? WHERE id = ? AND state = 'waiting'", h.now(), a.id).changes !== 1) throw late()
+    return perform(get(a.id), r!)
+  }
+
+  async function undo(id: unknown): Promise<RoleAnswer> {
+    const a = get(id)
+    if (a.state !== 'done' || !a.undo || !undoable(a)) throw new Refused(409, 'this cannot be undone, or not any more')
+    // one caller only
+    if (run("UPDATE acts SET state = 'undone' WHERE id = ? AND state = 'done'", a.id).changes !== 1) throw new Refused(409, 'this was undone already')
+    try {
+      const u = JSON.parse(a.undo) as Undo
+      if (u.do === 'version') must(await h.run({ do: 'version-set', id: u.id, gone: true } as Command, a.target))
+      else if (u.do === 'energy') await takeBack(one<Gift>('SELECT * FROM gifts WHERE act = ?', a.id)!)
+      else { must(await h.run({ do: u.do === 'go' ? 'resume' : 'pause' }, a.target)); run('DELETE FROM pauses WHERE creature = ?', a.target) }
+    } catch (err) { run("UPDATE acts SET state = 'done' WHERE id = ?", a.id); throw err }
+    h.note(a.target, `you undid what ${a.role_name ? `the role ${a.role_name}` : 'a command'} did: ${PAST[a.tool](JSON.parse(a.args) as Args)}`)
+    return { act: viewOf(get(a.id)) }
+  }
+
+  const known = <T extends { id: string }>(xs: T[], id: unknown, what: string): T => { const x = xs.find((y) => y.id === id); if (!x) throw new Refused(404, `no such ${what}`); return x }
+  const newId = (c: string) => c + randomBytes(4).toString('hex')
+  return {
+    /** A role checked and not saved yet, for a holder that is not born. */
+    check: (set: unknown) => { checkRole({ ...(isObj(set) ? set : {}), who: undefined }, 'new', undefined, { creature: -1, life: -1 }) },
+    add(set: unknown, who?: Living): RoleAnswer {
+      if (roles().length >= MAX_ROLES) throw new Refused(409, `there can be ${MAX_ROLES} roles`)
+      const r = checkRole(who && isObj(set) ? { ...set, who: undefined } : set, newId('r'), undefined, who)
+      saveRole(r)
+      return { id: r.id }
+    },
+    async handle(c: Record<string, unknown>): Promise<RoleAnswer> {
+      switch (c.do) {
+        case 'role-list': sweep(); return { roles: roles().map(roleView), groups: groups().map((g) => ({ id: g.id, name: g.name, members: g.members.filter(lives).map((l) => l.creature) })), stopped: stopped() }
+        case 'role-log': {
+          sweep()
+          if (c.before !== undefined && !Number.isInteger(c.before)) throw new Refused(400, 'before must be a number of the log')
+          return { log: all<Row>('SELECT * FROM acts WHERE id < ? ORDER BY id DESC LIMIT ?', (c.before as number | undefined) ?? Number.MAX_SAFE_INTEGER, MAX_LOG).map(viewOf) }
+        }
+        case 'role-stop':
+          if (typeof c.stop !== 'boolean') throw new Refused(400, 'stop must be true or false')
+          if (c.stop) run("INSERT OR IGNORE INTO meta VALUES ('stopped', ?)", String(h.now())); else run("DELETE FROM meta WHERE key = 'stopped'")
+          return { stopped: c.stop }
+        case 'role-add': return this.add(c.set)
+        case 'role-change': {
+          const old = known(roles(), c.id, 'role'), next = checkRole(c.set, old.id, old)
+          saveRole(next)
+          // what another one asked for is not for the new one to get
+          if (!isDeepStrictEqual(old.who, next.who)) run("UPDATE acts SET state = 'gone', answered_at = ?, say = 'somebody else has this role now' WHERE role = ? AND state = 'waiting'", h.now(), old.id)
+          sweep()
+          return { id: old.id }
+        }
+        case 'role-remove': { const r = known(roles(), c.id, 'role'); run('DELETE FROM roles WHERE id = ?', r.id); sweep(); return { id: r.id } }
+        case 'group-add': { if (groups().length >= MAX_GROUPS) throw new Refused(409, `there can be ${MAX_GROUPS} groups`); const g = checkGroup(c.set, newId('g')); saveGroup(g); return { id: g.id } }
+        case 'group-change': { const old = known(groups(), c.id, 'group'); saveGroup(checkGroup(c.set, old.id, old)); sweep(); return { id: old.id } }
+        case 'group-remove': {
+          const g = known(groups(), c.id, 'group')
+          run('DELETE FROM groups WHERE id = ?', g.id)
+          for (const r of roles()) if (r.over.groups.includes(g.id)) saveRole({ ...r, over: { ...r.over, groups: r.over.groups.filter((x) => x !== g.id) } })
+          sweep()
+          return { id: g.id }
+        }
+        case 'role-do': { const a = readAct(c.act); return perform(put(null, a, 'running', false), null) }
+        case 'role-undo': return undo(c.id)
+        case 'role-mine': {
+          const r = roleOf(c.by as number)
+          if (!r) return { mine: null }
+          sweep()
+          const gs = groups()
+          return { mine: { name: r.name, job: r.job, tools: Object.fromEntries(TOOLS.filter((t) => r.tools[t] !== 'no').map((t) => [t, r.tools[t]])), most: r.most, over: h.ids().filter((id) => covers(r, id, gs)), stopped: stopped(),
+            answers: all<Row>("SELECT * FROM acts WHERE role = ? AND by_creature = ? AND by_life = ? AND asked = 1 ORDER BY id DESC LIMIT 30", r.id, r.who.creature, r.who.life).map(viewOf) } }
+        }
+        case 'role-act': return act(c.by as number, c.act)
+        case 'role-done': {
+          const a = get(c.id)
+          if (a.state !== 'running' || !THEIRS.includes(a.tool)) throw new Refused(409, 'this does not run')
+          if (c.ok === true) return { act: viewOf(finished(a)) }
+          failedAct(a, typeof c.error === 'string' ? c.error : 'it could not be done')
+          return { act: viewOf(get(a.id)) }
+        }
+        default: throw new Refused(400, 'unknown command')
+      }
+    },
+    answer,
+    /** What waits, and what was answered in the last 7 days. */
+    asks(): ActView[] { sweep(); return all<Row>("SELECT * FROM acts WHERE asked = 1 AND (state = 'waiting' OR answered_at > ?) ORDER BY id DESC LIMIT 300", h.now() - WAITS).map(viewOf) },
+    /** The person paused it or let it go on: from now on that is theirs. */
+    touched(creature: number): void { run('DELETE FROM pauses WHERE creature = ?', creature) },
+    /** Energy given for a day that is over is taken back. Tried again each time until it works. */
+    async settle(): Promise<void> {
+      for (const g of all<Gift>('SELECT * FROM gifts WHERE until <= ?', h.now())) try { await takeBack(g) } catch (err) { console.error(`the energy given to creature ${g.creature} for a day could not be taken back:`, (err as Error).message) }
+    },
+    close: () => db.close(),
+  }
+}
+export type Roles = ReturnType<typeof makeRoles>

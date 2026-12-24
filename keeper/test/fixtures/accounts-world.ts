@@ -14,8 +14,8 @@ export const forum = { service: 'Forum', username: 'robin', secret: 'SENTINEL-fo
 const life = (name: string | null) => JSON.stringify([{ lifeId: 1, name, bornAt: 1, lifespanDays: null, diesAt: null, mode: 'with', diedAt: null, lastWords: null, archivePath: null }])
 
 /** 1 lives bare, 2 and 3 in containers. */
-export function accountsWorld() {
-  const m = mindWorld()
+export function accountsWorld(o: Parameters<typeof mindWorld>[0] = {}) {
+  const m = mindWorld(o)
   const homes = new Map([[1, m.e.creatureHome]])
   for (const id of [2, 3]) {
     addCreature(m.roots.keeperData, 1)

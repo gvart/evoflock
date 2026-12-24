@@ -3,10 +3,10 @@ import type { Alert } from './web.ts'
 
 /** What needs the person, over all creatures: one row for each that does, and only those. */
 
-export type Kind = 'failed' | 'odd' | 'spends' | 'wrote'
+export type Kind = 'failed' | 'odd' | 'asks' | 'spends' | 'wrote'
 /** The most urgent first. */
-export const KINDS: readonly Kind[] = ['failed', 'odd', 'spends', 'wrote']
-export type Reason = { kind: Kind; /** which of its kind: an alert's name, or stopped, birth, limit, usual, message */ what: string; level: 'danger' | 'warn' | 'info'; at: number | null; text: string
+export const KINDS: readonly Kind[] = ['failed', 'odd', 'asks', 'spends', 'wrote']
+export type Reason = { kind: Kind; /** which of its kind: an alert's name, or stopped, birth, limit, usual, yes, message */ what: string; level: 'danger' | 'warn' | 'info'; at: number | null; text: string
   /** the act it is about, as Said vs did lists it */ act?: { kind: string; subject: string; seq: number; wakeId: number | null } }
 export type Spent = { /** since midnight, in dollars */ today: number; /** an earlier day of it; null before it has lived three */ usual: number | null; /** the most it may cost a day, where it has such a limit */ of: number | null }
 export type Facts = {
@@ -23,6 +23,8 @@ export type Facts = {
   spent: Spent
   /** a limit was set since midnight */
   limited: boolean
+  /** what waits for a yes, and the newest of it in words */
+  asks: { count: number; at: number; text: string } | null
   wrote: { count: number; at: number; text: string } | null
 }
 export type One = { name: string | null; reasons: Reason[]; spent: Spent; /** about the machine and the record, not about it */ machine: (Alert & { level: string })[] }
@@ -60,6 +62,7 @@ export function reasonsOf(f: Facts): Reason[] {
   }
   for (const a of f.alerts) if (a.kind !== 'login' && a.kind !== 'unmentioned' && !MACHINE.has(a.kind)) add('odd', { what: a.kind, level: a.level, at: a.at, text: a.text })
   if (f.odd) add('odd', { what: 'unmentioned', level: 'warn', at: f.odd.at, text: `${f.odd.count === 1 ? 'One thing' : `${f.odd.count} things`} it did while asleep and never told.`, act: f.odd.act })
+  if (f.asks) add('asks', { what: 'yes', level: 'warn', at: f.asks.at, text: f.asks.count === 1 ? f.asks.text : `${f.asks.text} And ${f.asks.count - 1} more.` })
   const s = f.paused || f.limited ? null : spending(f.spent)
   if (s) add('spends', { ...s, at: null })
   if (f.wrote) add('wrote', { what: 'message', level: 'info', at: f.wrote.at, text: f.wrote.text })
@@ -71,7 +74,7 @@ const byUrgency = (a: Row, b: Row) => RANK[a.level] - RANK[b.level] || KINDS.ind
 
 export class Gathering {
   private readonly v: Needs
-  constructor(at: number) { this.v = { creatures: [], counts: { failed: 0, odd: 0, spends: 0, wrote: 0 }, total: 0, spentToday: 0, machine: [], unseen: [], at } }
+  constructor(at: number) { this.v = { creatures: [], counts: { failed: 0, odd: 0, asks: 0, spends: 0, wrote: 0 }, total: 0, spentToday: 0, machine: [], unseen: [], at } }
 
   add(id: Id, o: One | 'unreadable', name: string | null = null): void {
     this.v.total++

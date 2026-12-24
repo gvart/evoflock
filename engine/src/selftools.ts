@@ -26,6 +26,7 @@ import type { Usage } from "./energy.ts";
 import { openJournal } from "./journal.ts";
 import { accountSecrets, removeOwnAccount, saveAccount } from "./accounts.ts";
 import { CONNECTIONS_KEY, connectionsFrom, connectionTools } from "./connections.ts";
+import { ROLE_KEY, rolesFrom, roleTools } from "./roles.ts";
 
 const MIN = 60_000;
 const kinds = ["episode", "belief", "preference", "person", "project", "skill", "question", "self"] as const;
@@ -169,7 +170,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
   };
 
   // what the engine wrote down about the end of this wake
-  const wakeEndNow = (): { endsAt?: unknown; last?: unknown } => {
+  const wakeEndNow = (): { endsAt?: unknown; last?: unknown; why?: unknown } => {
     try {
       const f = JSON.parse(fs.readFileSync(path.join(config.dataDir, "wake-end.json"), "utf8"));
       if (f?.wakeId === wakeId) return f;
@@ -184,7 +185,9 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
     if (brain.state("restTurnedBack") === String(wakeId)) return null;
     const w = brain.wakeById(wakeId);
     if (!w || w.kind !== "wake" || w.reason === "message" || config.onCall) return null;
-    const { endsAt } = wakeEndNow();
+    const { endsAt, why } = wakeEndNow();
+    // it was asked to
+    if (why === "asked") return null;
     // with the money about to end, one more call could be the one too many
     if (typeof endsAt !== "number" || money()?.ending) return null;
     const now = clock.now();
@@ -281,6 +284,8 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
 
   const connections = brain.state(CONNECTIONS_KEY) ? connectionsFrom(config.dataDir) : null;
   if (connections) connectionTools(server, connections, config.homeDir);
+  const roles = brain.state(ROLE_KEY) ? rolesFrom(process.env.ROLE_URL, process.env.ROLE_TOKEN) : null;
+  if (roles) roleTools(server, roles);
   if (board) boardTools(server, board, config.homeDir, !!brain.state(OWN_BOARDS_KEY));
   return server;
 }

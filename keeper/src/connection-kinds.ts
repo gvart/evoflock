@@ -15,8 +15,8 @@ export type Kind = {
 }
 export type Value = string | number | boolean
 export type Values = Record<string, Value>
-/** `look`: only read. `alone`: change things without asking. */
-export type May = 'look' | 'alone'
+/** `look`: only read. `ask`: whatever does more waits for a person's yes. `alone`: change things without asking. */
+export type May = 'look' | 'ask' | 'alone'
 
 export const isSecret = (f: Pick<Field, 'type'>) => f.type === 'secret' || f.type === 'key'
 
@@ -83,6 +83,9 @@ export function baseOf(kind: string, use: Use, values: Values): string {
   if (use.how === 'path') return `${at}/bot${values[use.secret]}`
   return at
 }
+
+/** Where its calls go, in words that hold no secret. */
+export const shownBase = (kind: string, use: Use, values: Values): string => (use.how === 'path' ? use.base! : baseOf(kind, use, values))
 
 const TELEGRAM = /^\/(getMe|getUpdates|getChat|getChatMember|getChatMemberCount|getChatAdministrators|getFile|getMyCommands|getWebhookInfo)$/i
 const NOTION = /^\/v1\/(search|(databases|data_sources)\/[0-9a-f-]{32,36}\/query)$/i

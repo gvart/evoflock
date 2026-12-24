@@ -1244,6 +1244,30 @@ const FAR_RESET = START + 30 * 24 * HOUR;
 const known = (s: ReturnType<typeof setup>, five: number, week: number) =>
   s.brain.setState("usage", JSON.stringify({ fiveHour: { used: five, resetsAt: FAR_RESET }, week: { used: week, resetsAt: FAR_RESET }, at: s.clock.now() }));
 
+test("asked to rest from outside: the wake that runs gets 3 minutes; one asked before it began, or while it sleeps, comes to nothing", async () => {
+  const s = setup(usesThenBlocks([]));
+  const ask = (at: number) => fs.writeFileSync(s.ctl("rest-now"), JSON.stringify({ at }));
+  ask(START - MIN);
+  await s.life.tick();
+  assert.ok(!fs.existsSync(s.ctl("rest-now")));
+  ask(START - MIN);
+  s.clock.advance(MIN);
+  await s.life.tick();
+  assert.ok(!s.entries().some((e) => e.type === "wake-ending"));
+  for (const text of ["", "{}", '{"at":"x"}']) {
+    fs.writeFileSync(s.ctl("rest-now"), text);
+    await s.life.tick();
+    assert.ok(!fs.existsSync(s.ctl("rest-now")));
+  }
+  ask(s.clock.now());
+  await s.life.tick();
+  assert.deepEqual(s.entries().find((e) => e.type === "wake-ending")?.payload, { why: "asked", endsAt: START + 4 * MIN });
+  assert.equal(JSON.parse(fs.readFileSync(path.join(s.dir, "wake-end.json"), "utf8")).why, "asked");
+  await runFor(s, 3 * MIN);
+  await s.life.settled();
+  assert.equal(s.entries().filter((e) => e.type === "wake-abort").length, 1);
+});
+
 test("a reserve crossed mid-wake tells the wake to end, gives it 3 minutes, then stops it", async () => {
   const s = setup(usesThenBlocks([usageInfo(0.1, 0.1, FAR_RESET, FAR_RESET), usageInfo(0.75, 0.1, FAR_RESET, FAR_RESET)]), { utilizationScale: 1, schedule: [{ start: "00:00", end: "00:00", share: 1, maxWakeMinutes: 480 }] });
   known(s, 0.1, 0.1);

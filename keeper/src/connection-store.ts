@@ -14,7 +14,8 @@ export type Connection = {
   given: { creature: number; life: number }[]
   test?: { at: number; ok: boolean; say: string }
 }
-export type Store = { v: 1; kinds: Kind[]; connections: Connection[] }
+/** `free`: whom nobody needs to ask before they change something with a connection that may do so alone. Everybody else asks. */
+export type Store = { v: 1; kinds: Kind[]; connections: Connection[]; free?: { creature: number; life: number }[] }
 
 const at = (dir: string): Place => ({ file: join(dir, 'connections.sealed'), key: keyFor(dir, 'connections'), what: 'connections', relay: true })
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -26,11 +27,17 @@ export function readStore(dir: string): Store {
   const v = readSealed(at(dir))
   if (v === undefined) return { v: 1, kinds: [], connections: [] }
   if (!isStore(v)) throw new Error('the connections are not as this version writes them')
-  return v
+  return { ...v, connections: v.connections.map((c) => { const { asks, ...x } = c as Connection & { asks?: unknown }; return asks === true ? { ...x, may: 'ask' } : x }) }
 }
 export function saveStore(dir: string, s: Store): void {
   makeDir(dir)
-  writeSealed(at(dir), s)
+  // a version from before there were questions reads this as "only look", and not as more than it may
+  writeSealed(at(dir), { ...s, connections: s.connections.map((c) => (c.may === 'ask' ? { ...c, may: 'look', asks: true } : c)) })
+}
+/** What a creature may do with it now: the stricter of what the connection says and what it says of the creature. */
+export function mayNow(s: Store, c: Connection, creature: number): May {
+  const life = c.given.find((g) => g.creature === creature)?.life
+  return c.may === 'alone' && !s.free?.some((f) => f.creature === creature && f.life === life) ? 'ask' : c.may
 }
 /** Its kind; a built-in one as this version has it. */
 export const kindFor = (c: Pick<Connection, 'kind' | 'own'>): Kind | undefined => c.own ?? kindOf(c.kind)
