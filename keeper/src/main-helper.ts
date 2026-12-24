@@ -13,7 +13,9 @@ import { makeSteward } from './steward.ts'
 import { boardEnv, ensureToken } from './board-tokens.ts'
 import { PI_BIN, readSecret, writeSecret } from './minds.ts'
 import { groupId, MODELS_DIR } from './models.ts'
-import { ACCOUNTS_DIR, centralFor, sweep } from './central-accounts.ts'
+import { ACCOUNTS_DIR, centralFor, lockAccounts, sweep } from './central-accounts.ts'
+import { CONNECTIONS_DIR } from './connection-store.ts'
+import { takeBack } from './connections.ts'
 import { listed } from './look.ts'
 import { freshDir } from './model-probe.ts'
 import { runGuard } from './guard.ts'
@@ -131,6 +133,7 @@ const env: HelperEnv = {
   claude,
   mind: { dir: MODELS_DIR, creature: 1, url: `http://127.0.0.1:${RELAY_PORT}/v1`, readEnv: () => readSecret(CREATURE_ENV), writeEnv: (content) => writeSecret(CREATURE_ENV, content), ready: hasProgram },
   central: centralFor(ACCOUNTS_DIR, 1),
+  disconnect: () => takeBack(CONNECTIONS_DIR, 1),
   dataDir, backupDir, creatureHome, clock: systemNow, owner,
   life: { keeperData, livesDir: process.env.LIVES_DIR ?? '/var/lib/creature-lives', ops },
   service: (action) => { execFileSync('systemctl', [action, 'creature.service'], { stdio: 'ignore', timeout: 60_000 }) },
@@ -201,7 +204,7 @@ const containerClaude = (id: number) => {
     spawnLogin: () => terminal('script', ['-qfec', `stty cols 1000 rows 50; exec ${RUNTIME} ${oneOff(['-it', IMAGE, 'claude', 'setup-token']).join(' ')}`, '/dev/null']),
   })
 }
-const steward = makeSteward({ roots, host: containers, one: env, clock: systemNow, claude: containerClaude, accounts: ACCOUNTS_DIR, models: { dir: MODELS_DIR, relayPort: RELAY_PORT, lists: listed, test: probeHow } })
+const steward = makeSteward({ roots, host: containers, one: env, clock: systemNow, claude: containerClaude, accounts: ACCOUNTS_DIR, connections: CONNECTIONS_DIR, models: { dir: MODELS_DIR, relayPort: RELAY_PORT, lists: listed, test: probeHow } })
 // without it no paid model is used, and everything else goes on
 try { steward.openDesk() } catch (err) { console.error('the time zone for paid models could not be saved:', (err as Error).message) }
 
@@ -225,6 +228,9 @@ try { abandonBirth(lifeEnv) } catch (err) { console.error('birth state:', err) }
 steward.abandonBirths()
 // what a stop left half-written, with secrets in it
 sweep(ACCOUNTS_DIR)
+// a list of accounts from before they were encrypted. When that fails it stays as it was, and is used as it is
+try { const n = lockAccounts(ACCOUNTS_DIR); if (n !== null) console.log(`accounts: ${n} now encrypted`) } catch (err) { console.error('accounts: the list could not be encrypted:', (err as Error).message) }
+try { steward.openConnections() } catch (err) { console.error('connections:', (err as Error).message) }
 // creature 1 reaches the board on this host, with its own token; it takes it at its next start. In a container there is none.
 if (process.env.BARE_HOST !== 'off') try {
   const env = readSecret(CREATURE_ENV)
