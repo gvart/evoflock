@@ -114,3 +114,6 @@
 }
 /* the line round the body and the circles in the scan, in both looks */
 :root { --scan-edge: #2F7F9F }
+/* an hour that can be painted: the same in dark and light, with dark ink on the bright ones */
+:root { --slot-sleep: #8B98E0; --slot-rest: #8FD9C4; --slot-work: #7FD8FE; --slot-any: #2A3340; --slot-ink: #0C0F13; --slot-any-ink: #F5F2EA }
+[data-theme="light"] { --slot-any: #DAD8CF; --slot-any-ink: #14181C }

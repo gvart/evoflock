@@ -25,7 +25,7 @@ type Node = { id: number; belief: number; topic: number | null; made: number; ba
 export function scanOf(db: BrainDb, now: number): Scan {
   const sorted = hasTopics(db)
   const names = sorted ? db.prepare('SELECT id, substr(name, 1, 24) AS name, place FROM topics ORDER BY place LIMIT 7').all() as { id: number; name: string; place: number }[] : []
-  const nodes = db.prepare(`SELECT id, kind = 'belief' AS belief, ${sorted ? 'topic' : 'NULL AS topic'}, created_at AS made, max(coalesce(last_used_at, created_at), coalesce(decayed_at, 0)) AS base, strength, archived, archived_at AS archivedAt
+  const nodes = db.prepare(`SELECT id, kind = 'belief' AS belief, ${sorted ? 'topic' : 'NULL AS topic'}, created_at AS made, ${USED_AT} AS base, strength, archived, archived_at AS archivedAt
     FROM nodes WHERE created_at <= ? ORDER BY archived, id DESC LIMIT ?`).all(now, MAX_ROWS + 1) as Node[]
   const moves = db.prepare("SELECT CAST(subject_id AS INTEGER) AS id, at, action FROM changes WHERE subject = 'node' AND action IN ('archived', 'merged', 'restored') ORDER BY changes.id DESC LIMIT ?").all(MAX_ROWS) as { id: number; at: number; action: string }[]
   const uses = db.prepare('SELECT node_id AS id, CAST((? - at) / ? AS INTEGER) AS ago FROM wake_uses WHERE at <= ? GROUP BY 1, 2 ORDER BY 2 LIMIT ?').all(now, DAY, now, MAX_ROWS) as { id: number; ago: number }[]
@@ -67,6 +67,11 @@ export function scanOf(db: BrainDb, now: number): Scan {
   }
 }
 
+/** When a memory that is on its mind is put away if nothing brings it up. `base`: when it was last used, or last faded. */
+export const goesAt = (n: { base: number; strength: number }): number => (n.strength > 0 ? n.base + HALF_LIFE * Math.log2(n.strength / PUT_AWAY) : n.base)
+/** The column `base` of that, in SQL. */
+export const USED_AT = 'max(coalesce(last_used_at, created_at), coalesce(decayed_at, 0))'
+
 /** When a memory was on its mind, and when it goes (or went) for want of use; null when it was folded into another. */
 function spansOf(n: Node, moves: { at: number; action: string }[]): { from: number; to: number; goes: number | null }[] {
   const out: { from: number; to: number; goes: number | null }[] = []
@@ -77,6 +82,6 @@ function spansOf(n: Node, moves: { at: number; action: string }[]): { from: numb
   }
   if (from === null) return out
   if (n.archived) out.push({ from, to: n.archivedAt ?? from, goes: n.archivedAt })
-  else out.push({ from, to: Infinity, goes: n.strength > 0 ? n.base + HALF_LIFE * Math.log2(n.strength / PUT_AWAY) : n.base })
+  else out.push({ from, to: Infinity, goes: goesAt(n) })
   return out
 }
