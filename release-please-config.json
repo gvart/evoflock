@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bootstrap-sha": "28d2f6dfd9cabca1bbe13c814b683ec518456ca2",
+  "include-component-in-tag": false,
+  "draft": true,
+  "force-tag-creation": true,
+  "bump-minor-pre-major": true,
+  "pull-request-title-pattern": "chore: release ${version}",
+  "changelog-sections": [
+    { "type": "feat", "section": "New" },
+    { "type": "fix", "section": "Fixed" },
+    { "type": "perf", "section": "Faster" },
+    { "type": "revert", "section": "Taken back" }
+  ],
+  "packages": {
+    ".": {
+      "release-type": "simple",
+      "package-name": "wren",
+      "extra-files": [
+        { "type": "json", "path": "desktop/package.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "desktop/package-lock.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "desktop/package-lock.json", "jsonpath": "$.packages[''].version" }
+      ]
+    }
+  }
+}

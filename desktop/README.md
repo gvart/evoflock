@@ -10,7 +10,7 @@ somewhere (see [Install](../README.md#install)): the creatures do not live in th
   the same messages as in Talk.
 - **A key for every program:** Alt and Space (Option and Space on a Mac) opens the chat. You can choose another one.
 - **App settings:** start with the computer, what happens when you close the window, what to be told about, light or dark,
-  and whether there is a newer version. The observatory's own settings page can show and change them too.
+  and new versions, which it gets by itself. The observatory's own settings page can show and change them too.
 
 ## Run it from here
 
@@ -36,9 +36,9 @@ npm run pack        # installers for the system you are on, in dist/
 You need none of these computers: the **Desktop app** workflow in GitHub Actions packs all three at every change here and
 starts each one. The installers are at the bottom of its run, under Artifacts, for two weeks.
 
-**They are not signed yet.** Windows then says "Windows protected your PC": press More info, then Run anyway. A Mac says that
-it can't check the app: open System Settings, Privacy & Security, and press Open Anyway. To sign, you need an Apple
-Developer account and a Windows code signing certificate; electron-builder takes both from the environment.
+Without the keys for it they are not signed: Windows says "Windows protected your PC" (press More info, then Run anyway), and a
+Mac that it can't check the app (System Settings, Privacy & Security, Open Anyway).
+[How a release is made and signed](../docs/releasing.md).
 
 ## Test it
 
@@ -48,9 +48,10 @@ npm run typecheck
 (cd ../keeper && npm ci)          # once, for the next one
 npm run test:app                  # the real app with a real observatory and made-up creatures; needs a display
 APP=dist/linux-unpacked/wren-desktop npm run test:packed    # what was packed
+APP=dist/Wren-0.1.0-linux-x86_64.AppImage NEW=dist-new npm run test:update   # it updates itself; dist-new: packed with a higher version
 ```
 
-Without a display, put `xvfb-run -a` in front of the last two.
+Without a display, put `xvfb-run -a` in front of the last three.
 
 ## How it is built
 
@@ -60,7 +61,8 @@ Without a display, put `xvfb-run -a` in front of the last two.
 | `src/house.ts` | looks at the observatory every 20 seconds; "Pause all" and who it paused |
 | `src/observatory.ts` | the observatory's addresses, read with the login of the page |
 | `src/words.ts` | what is said: heading, what waits, what is new, whose heads show |
-| `src/updates.ts` | whether GitHub has a newer version |
+| `src/updates.ts` | whether GitHub has a newer version, and putting it in |
+| `release.config.mjs` | how a release is packed and signed |
 | `src/settings.ts` | the app's settings, in `app.json` in its own folder |
 | `ui/` | its own pages: panel, edge, settings, address. Plain HTML, CSS and JS |
 
@@ -81,6 +83,7 @@ let s = await app.read()
 s = await app.set({ onClose: 'sleep' })        // one or more of prefs; throws an Error in plain words when refused
 const stop = app.onChange((s) => { ... })      // also when it was changed in the app's own settings
 await app.lookForUpdate()                      // asks GitHub; onChange tells of it too
+await app.getUpdate()                          // the next step: gets the newer one, or starts the app again with it
 await app.choosingKey(true)                    // lets go of the key while a new one is pressed; then set({ key }) or choosingKey(false)
 ```
 
@@ -93,16 +96,20 @@ await app.choosingKey(true)                    // lets go of the key while a new
 | `tellAsks`, `tellDone`, `tellWrote`, `tellNeeds`, `tellDrew` | true, false | needs a yes or an answer, a job is done, wrote, something is wrong, a new picture |
 | `key` | such as `Alt+Space`, or empty | `ui/settings.js` shows how to read one from the keyboard. `keyWorks` is false when another program has it |
 | `theme` | `system`, `light`, `dark` | of the app's own windows; the page keeps its own choice, so set both |
-| `lookForUpdates` | true, false | once a day |
+| `lookForUpdates` | true, false | once a day, and it gets a newer one by itself |
 
-`update` is `{ state, version, url, at }`. `state`: `never`, `looking`, `none` (nothing is published for this system),
-`newest`, `newer` or `failed`. A link to `url` opens in the person's browser.
+`update` is `{ state, version, url, at, installs, percent }`. `state`: `never`, `looking`, `none` (nothing is published for
+this system), `newest`, `newer`, `fetching` (`percent` of it is here), `ready` (put in when the app quits, or at once by
+`getUpdate`) or `failed`. Where `installs` is false the app can't put it in by itself: a link to `url` opens in the person's
+browser.
 
 ## Limits
 
 - **Wayland (Linux):** a program can't place its own windows there, so the heads may show somewhere else, and the key works
   only where the desktop offers it. The app settings say when the key does not work.
 - **GNOME** shows no pictures of programs in its bar without an extension. Start the app once more to get its window back.
-- **It does not update itself.** That needs signed releases. It can say that there is a newer version: when you press the
-  button, or once a day if you turn that on. It asks GitHub for the list of releases and sends nothing about you or them.
+- **Updating itself:** once a day it asks GitHub for the list of releases and sends nothing about you or them. It gets a newer
+  one, checks it, and puts it in when you quit or press Restart now. That can be turned off. A `.deb` is only put in when you
+  press the button, because the system then asks for your password. An unsigned Mac app and one that was unpacked
+  instead of installed show a link.
   A release counts when it has a file named as `npm run pack` names it, such as `Wren-0.2.0-mac-arm64.dmg`.

@@ -1,7 +1,7 @@
 name: Desktop app
 
-# Tests the desktop app, packs it on each system and starts what was packed. Nothing is signed or released here:
-# the installers are kept with the run for two weeks.
+# Tests the desktop app, packs it on each system and starts what was packed. The installers are kept with the run for two
+# weeks. Only for a release (release.yml calls this with its tag) are they signed, where the keys are there.
 on:
   pull_request:
     paths: [desktop/**, .github/workflows/desktop.yml]
@@ -9,19 +9,24 @@ on:
     branches: [main]
     paths: [desktop/**, .github/workflows/desktop.yml]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: desktop-${{ github.event.pull_request.number || github.sha }}
+  group: desktop-${{ inputs.tag || github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
   pack:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -36,6 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.tag }}
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
@@ -57,14 +63,81 @@ jobs:
           xvfb-run -a -s "-screen 0 1600x1000x24" npm run test:app
       - name: Pack
         run: npm run pack
+        if: ${{ !inputs.tag }}
         env:
           # a release is signed with the owner's own certificates, never with one found on a build machine
           CSC_IDENTITY_AUTO_DISCOVERY: false
+          CSC_FOR_PULL_REQUEST: true # else the seal of the Mac app, which needs no certificate, is left out and not tried
+      - name: Pack and sign
+        if: ${{ inputs.tag }}
+        run: |
+          mkdir -p dist
+          if [ -n "$APPLE_CERTIFICATE" ]; then
+            export CSC_IDENTITY_AUTO_DISCOVERY=true # or it is not looked for in CSC_LINK either
+            export CSC_LINK="$APPLE_CERTIFICATE" CSC_KEY_PASSWORD="$APPLE_CERTIFICATE_PASSWORD" APPLE_API_KEY="$RUNNER_TEMP/apple.p8"
+            printf '%s' "$APPLE_API_KEY_P8" > "$APPLE_API_KEY"
+            trap 'rm -f "$APPLE_API_KEY"' EXIT
+          fi
+          npm run pack -- --config release.config.mjs
+          if [ -n "$APPLE_CERTIFICATE$AZURE_CLIENT_ID" ]; then touch "signed-$RUNNER_OS"; fi
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+          APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_API_KEY_P8: ${{ runner.os == 'macOS' && secrets.APPLE_API_KEY || '' }}
+          APPLE_API_KEY_ID: ${{ runner.os == 'macOS' && secrets.APPLE_API_KEY_ID || '' }}
+          APPLE_API_ISSUER: ${{ runner.os == 'macOS' && secrets.APPLE_API_ISSUER || '' }}
+          AZURE_TENANT_ID: ${{ runner.os == 'Windows' && secrets.AZURE_TENANT_ID || '' }}
+          AZURE_CLIENT_ID: ${{ runner.os == 'Windows' && secrets.AZURE_CLIENT_ID || '' }}
+          AZURE_CLIENT_SECRET: ${{ runner.os == 'Windows' && secrets.AZURE_CLIENT_SECRET || '' }}
+          AZURE_SIGN_ENDPOINT: ${{ runner.os == 'Windows' && secrets.AZURE_SIGN_ENDPOINT || '' }}
+          AZURE_SIGN_ACCOUNT: ${{ runner.os == 'Windows' && secrets.AZURE_SIGN_ACCOUNT || '' }}
+          AZURE_SIGN_PROFILE: ${{ runner.os == 'Windows' && secrets.AZURE_SIGN_PROFILE || '' }}
+          AZURE_SIGN_PUBLISHER: ${{ runner.os == 'Windows' && secrets.AZURE_SIGN_PUBLISHER || '' }}
+      # Without a certificate the app still has a seal. A Mac calls an app with a broken one damaged, and then there is no
+      # Open Anyway. Looked at as a person gets it: from the .zip and the .dmg.
+      - name: A Mac does not take it for damaged
+        if: runner.os == 'macOS'
+        run: |
+          mkdir "$RUNNER_TEMP/got"
+          for zip in dist/Wren-*.zip; do ditto -x -k "$zip" "$RUNNER_TEMP/got/$(basename "$zip" .zip)"; done
+          for dmg in dist/Wren-*.dmg; do
+            hdiutil attach -quiet -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "$dmg"
+            ditto "$RUNNER_TEMP/dmg/Wren.app" "$RUNNER_TEMP/got/$(basename "$dmg")/Wren.app"
+            hdiutil detach -quiet "$RUNNER_TEMP/dmg"
+          done
+          for app in "$RUNNER_TEMP"/got/*/Wren.app; do
+            echo "$app"
+            codesign --verify --deep --strict --verbose=2 "$app"
+            codesign --display --verbose=2 "$app" 2>&1 | grep -E 'Signature|Identifier|flags'
+            xattr -w com.apple.quarantine '0081;00000000;Safari;' "$app"
+            spctl --assess --type execute --verbose=4 "$app" || true # refused without a certificate; it says why
+          done
+      - name: The signatures are good
+        if: ${{ inputs.tag }}
+        run: |
+          [ -e "signed-$RUNNER_OS" ] || { echo "not signed on $RUNNER_OS"; exit 0; }
+          if [ "$RUNNER_OS" = macOS ]; then
+            for app in dist/mac*/Wren.app; do
+              codesign --verify --deep --strict "$app"
+              xcrun stapler validate "$app"
+              spctl --assess --type execute --verbose "$app"
+            done
+          else
+            pwsh -NoProfile -Command 'foreach ($f in Get-ChildItem dist/Wren-*.exe) { $s = Get-AuthenticodeSignature $f; "$($f.Name): $($s.Status), $($s.SignerCertificate.Subject)"; if ($s.Status -ne "Valid") { exit 1 } }'
+          fi
       - name: Start what was packed
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npm run test:packed
         env:
           APP: ${{ matrix.app }}
           SHOTS: shots
+      # A Mac takes only an update that is signed, so there it can't be tried without the keys.
+      - name: What was packed updates itself
+        if: ${{ !inputs.tag && runner.os != 'macOS' }}
+        run: |
+          npm run pack -- ${{ runner.os == 'Windows' && '--win' || '--linux AppImage' }} --x64 -c.extraMetadata.version=99.0.0 -c.directories.output=dist-new
+          APP=$(find dist -maxdepth 1 \( -name 'Wren-*win*.exe' -o -name 'Wren-*x86_64.AppImage' \) | sort | tail -1)
+          APP="$APP" NEW=dist-new ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npm run test:update
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
@@ -73,4 +146,6 @@ jobs:
           if-no-files-found: error
           path: |
             desktop/dist/Wren-*
+            desktop/dist/latest*.yml
+            desktop/signed-*
             desktop/shots

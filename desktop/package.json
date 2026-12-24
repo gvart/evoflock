@@ -18,7 +18,8 @@
     "test:app": "node --test test/app.it.ts",
     "icons": "node scripts/icons.ts",
     "pack": "electron-builder --publish never",
-    "test:packed": "node --test test/packed.it.ts"
+    "test:packed": "node --test test/packed.it.ts",
+    "test:update": "node --test test/update.it.ts"
   },
   "engines": {
     "node": ">=24"
@@ -30,7 +31,12 @@
   "build": {
     "appId": "io.github.gvart.wren",
     "productName": "Wren",
-    "publish": null,
+    "publish": {
+      "provider": "github",
+      "owner": "gvart",
+      "repo": "wren",
+      "releaseType": "draft"
+    },
     "npmRebuild": false,
     "directories": {
       "output": "dist",
@@ -115,5 +121,8 @@
       "syncDesktopName": true
     }
   },
-  "desktopName": "wren-desktop.desktop"
+  "desktopName": "wren-desktop.desktop",
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
 }

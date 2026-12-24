@@ -74,6 +74,7 @@ before(async () => {
     },
   })
   writeFileSync(join(w.dir, 'setup.json'), JSON.stringify({ setupDone: true, passwordChanged: true, choices: {} }))
+  writeFileSync(join(data, 'app.json'), JSON.stringify({ lookForUpdates: false })) // GitHub is not asked in a test
   await launch()
 })
 after(async () => { await app?.close().catch(() => {}); await w?.close(); log2?.close() })
@@ -182,7 +183,7 @@ test('the observatory’s page can read and change the choices about the app, an
       await a.set({ tellDrew: false, onClose: 'sleep' })
       return { has: Object.keys(a).sort(), first, set, refused, heard }
     })
-    assert.deepEqual(r.has, ['choosingKey', 'lookForUpdate', 'onChange', 'read', 'set'])
+    assert.deepEqual(r.has, ['choosingKey', 'getUpdate', 'lookForUpdate', 'onChange', 'read', 'set'])
     assert.deepEqual([r.first.prefs.onClose, r.first.prefs.key, r.first.prefs.tellDrew, r.first.canStart, r.first.update.state], ['sleep', 'Control+Alt+K', false, Boolean(process.env.ELECTRON), 'never'])
     assert.ok(!JSON.stringify(r.first).includes(w.base))
     assert.deepEqual([r.set.prefs.onClose, r.set.prefs.tellDrew], ['live', true])

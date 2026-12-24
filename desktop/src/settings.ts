@@ -23,7 +23,7 @@ export type Prefs = {
   /** the key for every program, as Electron names it; '' for none */
   key: string
   theme: 'system' | 'light' | 'dark'
-  /** ask GitHub once a day whether there is a newer version; off, only the button asks */
+  /** ask GitHub once a day for a newer version, and get it; off, only the button does */
   lookForUpdates: boolean
 }
 export type Saved = Prefs & {
@@ -39,7 +39,7 @@ export type Saved = Prefs & {
   toldVersion: string | null
 }
 export const DEFAULTS: Saved = {
-  startWithComputer: false, onClose: 'live', onNap: 'wait', edge: true, tellWrote: true, tellNeeds: true, tellAsks: true, tellDone: true, tellDrew: false, key: 'Alt+Space', theme: 'system', lookForUpdates: false,
+  startWithComputer: false, onClose: 'live', onNap: 'wait', edge: true, tellWrote: true, tellNeeds: true, tellAsks: true, tellDone: true, tellDrew: false, key: 'Alt+Space', theme: 'system', lookForUpdates: true,
   origin: null, bounds: null, away: [], pausedHere: [], pausedByClose: false, toldVersion: null,
 }
 
