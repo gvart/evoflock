@@ -98,7 +98,7 @@ async function world(t: TestContext, o: { canWall?: boolean } = {}) {
   git(c.root, 'clone', '-q', '-b', 'main', src, p.engine)
   const noise = t.mock.method(console, 'error', () => {})
   const last = () => c.calls.filter((x) => x.args[0] === 'run' && x.args.includes('-d')).at(-1)!.args.join(' ')
-  return { ...c, s, p, models, wallState, made, update, git, src, last, noise, set: (x: object, id = 2) => s.handle({ do: 'bounds-set', creature: id, ...x }), see: async (id = 2) => (await s.handle({ do: 'bounds-get', creature: id })) }
+  return { ...c, s, p, models, binder, wallState, made, update, git, src, last, noise, set: (x: object, id = 2) => s.handle({ do: 'bounds-set', creature: id, ...x }), see: async (id = 2) => (await s.handle({ do: 'bounds-get', creature: id })) }
 }
 
 test('a creature may do everything until its person switches something off, and its container is made as before', async (t) => {
@@ -283,4 +283,26 @@ test('where a computer can do neither, someone from a file is born all the same'
   assert.ok(r.ok, r.error)
   await helper.lastBirth
   assert.equal(boundOf(w.models, r.creatureId!), null)
+})
+
+test('a copy that lives for a test may do no more than those its genes are from, and one with genes from a file neither has the internet nor runs commands', async (t) => {
+  const w = await world(t), off = (id: number) => boundOf(w.models, id)?.off ?? []
+  await w.binder.born(7, undefined, [2])
+  assert.deepEqual(off(7), ['internet'])
+  await w.set({ commands: false })
+  await w.binder.born(7, undefined, [1, 2])
+  assert.deepEqual(off(7), ['internet', 'commands'])
+  await w.set({ commands: true })
+  await w.binder.born(7, undefined, [2, null])
+  assert.deepEqual(off(7), ['internet', 'commands'])
+  // the next one that lives there starts anew
+  await w.binder.born(7)
+  assert.deepEqual(off(7), [])
+})
+
+test('without the engine that runs no commands a test with genes from a file waits', async (t) => {
+  const w = await world(t)
+  w.made.broken = true
+  await assert.rejects(w.binder.born(7, undefined, [null]))
+  assert.equal(boundOf(w.models, 7), null)
 })

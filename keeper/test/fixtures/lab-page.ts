@@ -2,8 +2,9 @@
 // in the demo. The runs have the types of the server, so a change there is seen here.
 import { expect, type Page } from '@playwright/test'
 import type { Estimate } from '../../src/lab.ts'
-import type { Cell, Run, TrialAnswer, Training } from '../../src/trials.ts'
-import { TESTS } from '../../src/trial-tasks.ts'
+import type { Cell, Progress, Run, TrialAnswer, Training } from '../../src/trials.ts'
+import type { Again } from '../../src/web-jobs.ts'
+import { isWork, TESTS } from '../../src/trial-tasks.ts'
 import { DEMO_PASSWORD, type Demo } from './demo.ts'
 
 export type Any = Run | Training
@@ -20,13 +21,13 @@ export const base = (n: number, o: Partial<Of<'write'>> = {}) => ({ id: id(n), a
 export const taker = (creature: number, name: string, version = 'now') => ({ name, key: `c ${creature} 1 ${version}`, parents: [{ creature, lifeId: 1, name, version: version === 'now' ? null : version }], generation: 1 })
 export const testRun = (n: number, o: Partial<Of<'test'>> = {}): Of<'test'> => ({ ...base(n), kind: 'test', tests: named(6), who: [taker(1, 'Alba'), taker(2, 'Moss'), taker(1, 'Alba', 'brain-2026-12-20T08-00-00.db')], cells: [[10, 9, 5, 10, 3, 8], [5, 7, 10, 6, 2, 9], [4, 4, 6, 8, 3, 8]].map((l) => l.map((x) => cell(x))), ...o }) as Of<'test'>
 
-export type Lab = { runs: Any[]; models: unknown[]; own: { id: string; name: string; about: string; own: true; tasks: number }[]; estimate: Estimate; sent: { method: string; path: string; body: Record<string, unknown> }[]
+export type Lab = { runs: Any[]; models: unknown[]; own: { id: string; name: string; about: string; own: true; tasks: number; more: number; work?: true; jobs?: true }[]; estimate: Estimate; progress: Progress[]; jobs: Again[]; sent: { method: string; path: string; body: Record<string, unknown> }[]
   /** what a start or a deed answers; null: the usual */ answer: (method: string, path: string, body: Record<string, unknown>) => unknown }
 const titled = (r: Any) => ('goal' in r && typeof r.goal === 'string' ? r.goal : 'wish' in r ? r.wish : `${'who' in r ? r.who.map((w) => w.name).join(', ') : ''}: ${'tests' in r ? r.tests[0]?.name : ''}`)
 
 /** Puts the lab's answers in front of the house. */
 export async function lab(page: Page, o: Partial<Lab> = {}): Promise<Lab> {
-  const l: Lab = { runs: [], models: [MODEL], own: [], estimate: estimate(), sent: [], answer: () => null, ...o }
+  const l: Lab = { runs: [], models: [MODEL], own: [], estimate: estimate(), progress: [], jobs: [], sent: [], answer: () => null, ...o }
   const json = (v: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(v) })
   await page.route('**/api/models', (r) => r.fulfill(json({ models: [{ id: 'claude', name: 'Claude', provider: 'claude', test: null }, ...l.models] })))
   await page.route('**/api/trials**', async (r) => {
@@ -38,9 +39,10 @@ export async function lab(page: Page, o: Partial<Lab> = {}): Promise<Lab> {
     if (method === 'GET' && path === '') {
       const list: TrialAnswer = { runs: l.runs.map((x) => ({ id: x.id, kind: x.kind, at: x.at, state: x.state, ...(x.why ? { why: x.why } : {}), title: titled(x), spent: x.spent, step: x.step,
         ...(x.kind === 'train' && x.when ? { when: x.when } : {}), ...(x.kind === 'train' ? { creature: x.of[0]!, goal: x.goal, test: x.tests[0]!.name, of: 10, ...('result' in x && x.result ? { right: x.result.right, before: x.result.before } : {}), ...('waits' in x && x.waits ? { waits: true as const } : {}) } : {}) })),
-        tests: [...TESTS.map((t) => ({ id: t.id, name: t.name, about: t.about, own: false, tasks: t.tasks.length })), ...l.own] }
+        tests: [...TESTS.map((t) => ({ id: t.id, name: t.name, about: t.about, own: false, tasks: t.tasks.length, more: t.more.length, ...(isWork(t) ? { work: true as const } : {}) })), ...l.own] }
       return r.fulfill(json({ ok: true, ...list }))
     }
+    if (method === 'GET' && (path === '/progress' || path === '/jobs')) return r.fulfill(json({ ok: true, ...(path === '/jobs' ? { jobs: l.jobs } : { progress: l.progress }) }))
     const t = /^\/tests\/(.+)$/.exec(path)?.[1]
     if (t) { const test = TESTS.find((x) => x.id === t) ?? { ...TESTS[0]!, id: t }; return r.fulfill(json({ ok: true, test })) }
     const run = l.runs.find((x) => path.split('/')[1] === x.id)

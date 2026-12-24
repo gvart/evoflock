@@ -1,10 +1,13 @@
+import { readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { No, type Chat, type FileRef, type Life, type People } from './chat.ts'
 import { bestFit, goodAt, type Candidate, type Fit, type Good, type Tested } from './job-fit.ts'
 import { plainSteps } from './job-how.ts'
-import { Jobs, type Came, type JobView, type JobWaiting } from './jobs.ts'
+import { Jobs, type Came, type Finished, type JobView, type JobWaiting, type Proof, type Who } from './jobs.ts'
 import type { How } from './role-serve.ts'
 import type { Step } from './steps.ts'
+import { fromJobs, JOBS } from './trial-marks.ts'
+import type { Test, WorkFile } from './trial-tasks.ts'
 
 /** The jobs of single creatures, for the owner: /api/jobs and below. A job for a team is a project (web-projects.ts). */
 export type JobContext = {
@@ -29,6 +32,10 @@ export type JobContext = {
   log(payload: Record<string, unknown>): void
 }
 export type JobRoutes = ReturnType<typeof jobRoutes>
+/** A finished job that could be done anew as a task of a test. `not`: why it can't be. */
+export type Again = { job: number; text: string; who: Who; at: number; /** how often something had to be different */ changes: number; not?: 'internet' | 'files' }
+/** So many of the newest are looked at, and so large may a file be that a copy is given. */
+const LOOKED = 60, MAX_FILE = 200_000, MAX_FILES = 10
 
 const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : {})
 const FIT = 'fit'
@@ -80,6 +87,24 @@ export function jobRoutes(c: JobContext) {
     }
     return { run: w.run, said: w.said, seen: plainSteps(lines), wakes, whole }
   }
+
+  /** The files of a job as text; null when one is none, or too large. */
+  function texts(f: Finished): WorkFile[] | null {
+    const out = new Map<string, string>()
+    for (const { id, name } of f.files) {
+      const at = c.chat().file(id, null)
+      if (!at || at.size > MAX_FILE) return null
+      let text: string
+      try { text = new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(c.chat().fileAt(id))) } catch { return null }
+      // the last of one name is the one it worked with
+      if (text.includes('\0')) return null
+      out.set(name.replace(/[/\\\p{C}]+/gu, ' ').trim().replace(/^\.+/, '').slice(-100) || 'file', text)
+    }
+    return out.size > MAX_FILES ? null : [...out].map(([name, text]) => ({ name, text }))
+  }
+  /** A copy in a test has no internet and no connections, so it could not do again what was done with them. */
+  const outside = (f: Finished): boolean => jobs().worked(f.job).stretches.some((s) => c.people.life(s.creature)?.id === s.life && c.did(s.creature, s.from, s.to ?? c.now())?.steps.some((x) => x.act === 'searched' || x.act === 'fetched' || (x.act === 'used' && x.exact.startsWith('connection_use'))))
+  const again = (f: Finished): Again => { const not = texts(f) === null ? 'files' as const : outside(f) ? 'internet' as const : null; return { job: f.job, text: f.text, who: f.who, at: f.at, changes: f.changed.length, ...(not ? { not } : {}) } }
 
   /** Does it and keeps that in the log. */
   function logged(word: string, id: number | null, fn: () => JobView | { id: number }): JobView | { id: number } {
@@ -161,6 +186,21 @@ export function jobRoutes(c: JobContext) {
       return out
     },
     paces: () => jobs().paces(),
+    /** What finished jobs show of everybody who lives here, by number. */
+    proofs: (): Record<number, Proof> => Object.fromEntries(c.people.ids().flatMap((id) => { const l = c.people.life(id); return l && !l.copy ? [[id, jobs().proof({ creature: id, life: l.id })]] : [] })),
+    finished: (): Again[] => jobs().finished(LOOKED).map(again),
+    /** A test in which these jobs are done anew. */
+    asTest(ids: unknown, name: string): Pick<Test, 'name' | 'about' | 'tasks' | 'more'> {
+      if (!Array.isArray(ids) || ids.length < JOBS.least || ids.length > JOBS.most || new Set(ids).size < ids.length) throw new No(`choose ${JOBS.least} to ${JOBS.most} finished jobs`)
+      const all = jobs().finished(LOOKED)
+      return fromJobs(name, ids.map((id) => {
+        const f = all.find((x) => x.job === id)
+        if (!f) throw new No('one of these is not a job that you were content with', 409)
+        const files = texts(f)
+        if (!files) throw new No('one of these jobs has a file that is no text, or too large', 409)
+        return { text: f.text, files, changed: f.changed, answers: f.answers }
+      }))
+    },
     close: () => { made?.close(); made = undefined },
   }
 }

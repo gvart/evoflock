@@ -57,7 +57,7 @@ test('a goal in one’s own words, a plan for it, a test more, and the start wit
   l.answer = (_m, path, b) => {
     if (path || !b.start) return null
     if (b.kind === 'plan') l.runs = [plan('running')]
-    if (b.kind === 'write') { l.runs = [{ ...base(6), kind: 'write', wish: String(b.wish), test: 'own-1' } as Any, plan('done')]; l.own = [{ id: 'own-1', name: 'Short mails', about: '', own: true, tasks: 10 }] }
+    if (b.kind === 'write') { l.runs = [{ ...base(6), kind: 'write', wish: String(b.wish), test: 'own-1' } as Any, plan('done')]; l.own = [{ id: 'own-1', name: 'Short mails', about: '', own: true, tasks: 10, more: 10 }] }
     if (b.kind === 'breed') l.runs = [breed(7, { state: 'running', goal: String(b.goal), kids: [kid(0, 0, 58), kid(1, 0, null)] }), ...l.runs]
     return { ok: true, run: l.runs[0], estimate: l.estimate }
   }
