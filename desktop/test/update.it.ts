@@ -43,7 +43,7 @@ test('it finds the newer version, gets it, puts it in, and is that version', { t
   if (WINDOWS) {
     assert.ok(process.env.CI, 'this installs Wren on the computer: only on a build machine')
     execFileSync(resolve(process.env.APP), ['/S'])
-    program = join(process.env.LOCALAPPDATA!, 'Programs', 'wren-desktop', 'Wren.exe')
+    program = join(process.env.LOCALAPPDATA!, 'Programs', 'Wren', 'Wren.exe')
     const asar = join(program, '..', 'resources', 'app.asar')
     isIn = () => { try { return new RegExp(`"version": ?"${version.replaceAll('.', '\\.')}"`).test(readFileSync(asar, 'latin1')) } catch { return false } }
   } else {
