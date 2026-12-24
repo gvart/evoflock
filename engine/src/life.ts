@@ -18,6 +18,7 @@ import { ON_CALL, ON_CALL_JOB, ON_CALL_PROJECT, kindLine, takeTask, taskLine, wo
 import type { EnergyState, Usage } from "./energy.ts";
 import { birthText } from "./birth.ts";
 import { WAKE_INBOX_FILE } from "./nudge.ts";
+import { takeRestNow, type RestNow } from "./rest-now.ts";
 import { ENDED_FILE, LAST_WAKE_MS, lastWakeAt, lastWakeLine, lifeLines, quietFrom, readLife } from "./lifespan.ts";
 import { CANVAS, buildPrompt, localZone, systemText, timeLine, withWork } from "./context.ts";
 import { lockLine, mindDue, mindIsBack, withLock } from "./lock.ts";
@@ -66,7 +67,7 @@ export { WAKE_INBOX_FILE };
 
 type Message = Extra & { text: string };
 type End = Extract<ModelEvent, { type: "end" }>;
-type AbortWhy = "limit" | "pause" | "stop" | "rested" | "stuck";
+type AbortWhy = "limit" | "asked" | "pause" | "stop" | "rested" | "stuck";
 type Dreaming = { material: Material; energy: number; text: string[] };
 type SleepStatus = "applied" | "invalid" | "failed" | "skipped";
 type Running = {
@@ -309,7 +310,9 @@ export class Life {
             journal.write("wake-ending", r.id, { why, endsAt: r.endsAt });
           }
         }
-        // told to rest from outside: it has time to finish. Its last wake is its own
+        // stopped from outside, at once. Its last wake is its own
+        if (asked?.now && !r.last) return this.abort("asked");
+        // told to rest from outside: it has time to finish
         if (asked && !r.ending && !r.last) {
           r.ending = "asked";
           r.endsAt = Math.min(r.endsAt, now + ENDING_GRACE_MS);
@@ -622,15 +625,12 @@ export class Life {
     return Math.min(win.maxWakeMs === null ? win.endsAt : r.startedAt + win.maxWakeMs, win.endsAt);
   }
 
-  // whether control/rest-now ({ at }) is there, for the wake that runs: used up at once, and one from before it began,
+  // what control/rest-now says, for the wake that runs: used up at once, and one from before it began,
   // or that finds nothing awake, comes to nothing
-  private askedToRest(ctl: string, now: number): boolean {
-    const file = path.join(ctl, "rest-now");
-    if (!fs.existsSync(file)) return false;
-    const at = readAt(file);
-    fs.rmSync(file, { force: true });
+  private askedToRest(ctl: string, now: number): RestNow | null {
+    const asked = takeRestNow(ctl);
     const r = this.running;
-    return !!r && !r.sleep && !r.over && at !== null && at >= r.startedAt && at <= now + MIN;
+    return asked && r && !r.sleep && !r.over && asked.at >= r.startedAt && asked.at <= now + MIN ? asked : null;
   }
 
   private endFile(c: Config): string {
@@ -959,7 +959,7 @@ export class Life {
     const rested = !!cur?.note;
     let status: Wake["status"];
     // a wake that rested before its time ran out was not cut off
-    if ((r.why === "limit" || r.why === "rested" || r.why === "stuck") && rested) status = "rested";
+    if ((r.why === "limit" || r.why === "rested" || r.why === "stuck" || r.why === "asked") && rested) status = "rested";
     // nor one whose money ended in the words after its rest
     else if (this.counted() && !r.why && rested) status = "rested";
     else if (r.why === "stuck") status = "unfinished"; // an end like one of its own
