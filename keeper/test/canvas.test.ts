@@ -505,6 +505,14 @@ test('the versions, their pictures, and the small one on Now; an ended life show
     writeFileSync(join(s.k, 'lives.json'), JSON.stringify([{ ...LIFE, diedAt: T0, archivePath: dest }]))
     assert.deepEqual([(await body('/api/canvas')).versions.length, (await body('/api/canvas')).ended], [1, true])
     assert.equal((await raw(s.w.base, await s.url())).status, 200)
+    // what a life left has addresses of its own, whoever lives here now
+    mkdirSync(join(dest, 'home')); writeFileSync(join(dest, 'home', 'owl.png'), 'owl')
+    writeFileSync(join(s.k, 'lives.json'), JSON.stringify([{ ...LIFE, diedAt: T0, archivePath: dest }, { ...LIFE, lifeId: 2 }]))
+    assert.deepEqual([(await body('/api/lives/1/canvas')).versions[0].id, (await body('/api/lives/1/canvas')).ended, (await get(`/api/lives/1/canvas/picture?version=${s.v.id}`)).status], [s.v.id, true, 200])
+    assert.deepEqual((await body('/api/lives/1/pictures')).pictures.map((x: any) => x.path), ['home/owl.png'])
+    const owl = await get('/api/lives/1/picture?path=home/owl.png')
+    assert.deepEqual([owl.status, owl.headers['content-type'], owl.body.toString()], [200, 'image/png', 'owl'])
+    for (const p of ['1/picture?path=../../events.db', '1/canvas/picture?version=../1', '2/pictures', '2/canvas', '9/pictures']) assert.equal((await get(`/api/lives/${p}`)).status, 404, p)
   } finally { await s.w.close() }
 })
 
