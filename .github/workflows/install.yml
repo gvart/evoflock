@@ -35,9 +35,15 @@ jobs:
       - name: What the test needs
         run: |
           if [ "$RUNNER_OS" = macOS ]; then
-            brew install colima docker docker-buildx
-            mkdir -p ~/.docker/cli-plugins && ln -sf "$(brew --prefix)/opt/docker-buildx/bin/docker-buildx" ~/.docker/cli-plugins/
-            colima start --cpu 3 --memory 6 --disk 40
+            # not from Homebrew: for this Mac it would build them, and Go first
+            mkdir -p ~/bin ~/.docker/cli-plugins
+            curl -fsSL --retry 3 https://github.com/lima-vm/lima/releases/download/v2.3.1/lima-2.3.1-Darwin-x86_64.tar.gz | sudo tar -xz -C /usr/local
+            curl -fsSL --retry 3 -o ~/bin/colima https://github.com/abiosoft/colima/releases/download/v0.10.3/colima-Darwin-x86_64
+            curl -fsSL --retry 3 https://download.docker.com/mac/static/stable/x86_64/docker-29.10.2.tgz | tar -xz -C ~/bin --strip-components 1 docker/docker
+            curl -fsSL --retry 3 -o ~/.docker/cli-plugins/docker-buildx https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1.darwin-amd64
+            chmod +x ~/bin/* ~/.docker/cli-plugins/docker-buildx
+            echo "$HOME/bin" >> "$GITHUB_PATH"; export PATH="$HOME/bin:$PATH"
+            colima start --vm-type vz --cpu 3 --memory 6 --disk 40
           else
             sudo apt-get update -q && sudo apt-get install -y -q expect
           fi

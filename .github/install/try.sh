@@ -6,7 +6,7 @@ way=$1 password='a password for tests' at=http://127.0.0.1:8080
 fails() { echo "FAILED: $*" >&2; exit 1; }
 run() { OPTIONS="--from . $*" expect .github/install/get.exp "$password"; }
 enter() { # the cookie of somebody who knows the password
-  curl -fsS --retry 10 --retry-all-errors --retry-delay 2 -o /dev/null -D - -H 'content-type: application/json' -d "{\"password\":\"$1\"}" "$at/login" | tr -d '\r' | sed -n 's/^[Ss]et-[Cc]ookie: \([^;]*\).*/\1/p'
+  curl -fsS --retry 10 --retry-connrefused --retry-delay 2 -o /dev/null -D - -H 'content-type: application/json' -d "{\"password\":\"$1\"}" "$at/login" | tr -d '\r' | sed -n 's/^[Ss]et-[Cc]ookie: \([^;]*\).*/\1/p'
 }
 ask() { curl -fsS -H "cookie: $cookie" -H "origin: $at" -H 'content-type: application/json' "$@"; }
 
