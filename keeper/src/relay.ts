@@ -6,6 +6,7 @@ import { explain, FORMATS, Refused, THEIRS, TOO_BIG, type Checked, type FormatRu
 import { byToken, formatOf, moneyTrouble, readDesk, type Format, type ModelEntry } from './models.ts'
 import { cost, type Price } from './money.ts'
 import { connectionRoutes } from './connection-call.ts'
+import { openAsks, type Asks } from './connection-asks.ts'
 import type { Spend } from './spend.ts'
 import { makeTill, PAID, type End, type Paid } from './till.ts'
 
@@ -22,6 +23,8 @@ export type RelayOptions = {
   keyOf(id: string, url: string): string | null
   /** the folder of the connections; without it there are none */
   connections?: string
+  /** the file of the calls that wait for a yes; without it none that needs one is made */
+  asks?: string
   /** what paid models cost; no other call touches it */
   spend: Spend
   /** the time as this computer has it, and one that only runs forward; both in ms */
@@ -86,7 +89,13 @@ const sameWord = (a: string, b: string) => timingSafeEqual(...[a, b].map((x) => 
 
 export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Promise<void> }> {
   const till = makeTill(o)
-  const connections = o.connections === undefined ? null : connectionRoutes(o.connections)
+  let asks: Asks | null = null
+  // tried again at each question until it can be opened
+  const openedAsks = (): Asks | null => {
+    if (!asks && o.asks !== undefined) try { asks = openAsks(o.asks, o.clock?.now ?? Date.now) } catch (err) { console.error('what waits for a yes cannot be opened:', (err as Error).message) }
+    return asks
+  }
+  const connections = o.connections === undefined ? null : connectionRoutes(o.connections, openedAsks)
   /** theirs: it is what a provider said, in our words. With rules an error looks as in that format. */
   const refuse = (res: ServerResponse, rules: FormatRules | undefined, status: number, message: string, more: { headers?: OutgoingHttpHeaders; theirs?: Kind } = {}) => {
     if (res.headersSent) return void res.destroy()
@@ -270,13 +279,14 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     const other = found?.rules.word && req.headers[found.rules.word]
     const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1] ?? (typeof other === 'string' && /^\S+$/.test(other) ? other : undefined)
     const [address, query] = (req.url ?? '').split('?', 2) as [string, string | undefined]
-    if (req.method === 'GET' && (address === '/spend' || address === '/spend/lab')) {
+    const fromHelper = () => {
       let ask: string | null = null
       try { ask = readDesk(o.dir).ask } catch { /* nobody has the word */ }
       if (!token || !ask || !sameWord(token, ask)) throw new Refused(401, SAYS.token)
-      return tell(res, address === '/spend' ? till.spent : till.spentByLab)
     }
-    if (connections && /^\/connections(\/|$)/.test(address)) return connections(req, res, address, token)
+    if (req.method === 'GET' && (address === '/spend' || address === '/spend/lab')) { fromHelper(); return tell(res, address === '/spend' ? till.spent : till.spentByLab) }
+    if (connections && /^\/asks(\/|$)/.test(address)) { fromHelper(); return connections.person(req, res, address) }
+    if (connections && /^\/connections(\/|$)/.test(address)) return connections.creature(req, res, address, token)
     const who = token ? byToken(o.dir, token) : null
     if (!who) throw new Refused(401, SAYS.token)
     // asked every few seconds, so it leaves no line in the log
@@ -432,7 +442,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
     server.once('error', reject)
     server.listen(o.port, o.host ?? '0.0.0.0', () => {
       const addr = server.address()
-      resolve({ port: typeof addr === 'object' && addr ? addr.port : o.port, close: () => new Promise<void>((done) => { till.close(); server.close(() => done()); server.closeAllConnections(); for (const up of running) up.destroy() }) })
+      resolve({ port: typeof addr === 'object' && addr ? addr.port : o.port, close: () => new Promise<void>((done) => { till.close(); asks?.close(); asks = null; server.close(() => done()); server.closeAllConnections(); for (const up of running) up.destroy() }) })
     })
   })
 }

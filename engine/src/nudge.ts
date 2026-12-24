@@ -53,7 +53,7 @@ export function nudge(file: string, now: number): string | null {
   const min = Math.max(0, Math.round((end.endsAt - now) / 60_000));
   const left = min > 0 ? `About ${min} minute${min === 1 ? "" : "s"} of this wake ${min === 1 ? "is" : "are"} left (it ends at ${clockTime(end.endsAt, end.zone)})` : "This wake's time is up";
   // with a limit in money there can be a good part of it left, and still not enough to go on
-  const why = end.why === "money" ? " because what is left for now is only enough to finish well; it refills over time" : end.why ? " because your energy for now is used up; it refills over time" : "";
+  const why = end.why === "money" ? " because what is left for now is only enough to finish well; it refills over time" : end.why === "asked" ? " because you were asked to rest now" : end.why ? " because your energy for now is used up; it refills over time" : "";
   return `${left}${why}. Finish what you are doing, save what matters, and call rest with a note to your next self, or the wake is cut off.`;
 }
 

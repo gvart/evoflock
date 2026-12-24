@@ -1,0 +1,174 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { Ask, AskCommand } from './asks.ts'
+import type { Chat, People } from './chat.ts'
+import type { Result } from './helper.ts'
+import { doYours, type How } from './role-serve.ts'
+import { HOUSEKEEPER, PRESETS, TOOLS, type ActView, type RoleCommand, type Tool } from './roles.ts'
+
+/** The addresses for roles, for what waits for a yes, and for commands. The helper decides all of it; here it gets names,
+ *  and what the person did is kept in the log. */
+type Needs = {
+  ask(c: RoleCommand | AskCommand): Promise<Result>
+  json(res: ServerResponse, status: number, v: unknown): void
+  readBody(req: IncomingMessage): Promise<unknown>
+  /** in the log of the page for all, and in the one of the creature it was done to */
+  log(payload: Record<string, unknown>, creature?: number): void
+  house: House
+}
+export type House = { people: People; /** null when there is none here */ chat(): Chat | null; how(id: number): How }
+
+const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
+/** What can be typed. `one`: only for one creature at a time, as it costs money or stops what it does. */
+export const COMMANDS: readonly { word: string; tool: Tool | 'room'; off?: true; one?: true; say: string }[] = [
+  { word: 'how', tool: 'how', say: 'How they are. With a name: how that one is.' },
+  { word: 'pause', tool: 'pause', say: 'Pauses one, or all.' },
+  { word: 'go', tool: 'pause', off: true, say: 'Lets one go on after a pause, or all.' },
+  { word: 'wake', tool: 'wake', say: 'Wakes one now, or all.' },
+  { word: 'rest', tool: 'rest', say: 'Lets one end what it does and rest, or all.' },
+  { word: 'energy', tool: 'energy', one: true, say: 'Gives one more energy until midnight: /energy Alba 20%.' },
+  { word: 'restart', tool: 'restart', one: true, say: 'Starts the program of one again.' },
+  { word: 'save', tool: 'save', say: 'Saves a version of one, or of all.' },
+  { word: 'room', tool: 'room', say: 'How much room it has on the disk.' },
+]
+type Parsed = { tool: Tool | 'room'; off?: true; who: number[]; percent?: number }
+/** What was typed, or why it is no command. Names may have spaces in them. */
+export function parseCommand(text: unknown, living: { id: number; name: string | null }[]): Parsed | string {
+  const m = typeof text === 'string' && text.length <= 500 ? /^\/([a-z]+)(?:\s+(.*))?$/is.exec(text.trim()) : null
+  const c = m && COMMANDS.find((x) => x.word === m[1]!.toLowerCase())
+  if (!m || !c) return `there is no such command; there are ${COMMANDS.map((x) => `/${x.word}`).join(', ')}`
+  let rest = (m[2] ?? '').trim(), percent: number | undefined
+  if (c.tool === 'energy') {
+    const p = /^(.*\S)\s+(\d{1,3})\s*%?$/s.exec(rest)
+    if (!p) return 'say who and how much, as in /energy Alba 20%'
+    rest = p[1]!; percent = Number(p[2])
+  }
+  const said = { tool: c.tool, ...(c.off ? { off: c.off } : {}), ...(percent === undefined ? {} : { percent }) }
+  if (!rest && c.tool !== 'how' && c.tool !== 'room') return `say who, as in /${c.word} ${living.find((l) => l.name)?.name ?? '2'}`
+  const name = rest.replace(/^@/, '').toLowerCase(), named = living.filter((l) => l.name?.toLowerCase() === name)
+  if (named.length > 1) return `more than one is called ${rest}: say its number, ${named.map((l) => l.id).join(' or ')}`
+  if (named.length) return { ...said, who: [named[0]!.id] }
+  if (!name || name === 'all') return c.one ? `/${c.word} is for one at a time` : { ...said, who: living.map((l) => l.id) }
+  const n = /^#?(\d{1,4})$/.exec(name)?.[1], one = living.find((l) => l.id === Number(n))
+  return one ? { ...said, who: [one.id] } : `nobody here is called ${rest}`
+}
+
+export function rolePages({ ask, json, readBody, log, house }: Needs) {
+  const named = (id: number) => ({ id, name: house.people.name(id) })
+  const act = (a: ActView) => ({ ...a, by: a.by === null ? null : named(a.by), target: named(a.target) })
+  const asked = (a: Ask) => ({ ...a, creature: named(a.creature), ...('act' in a ? { act: act(a.act) } : {}) })
+  const living = () => house.people.ids().filter((id) => house.people.life(id)).map(named)
+  /** The words for what was done, as the page for one creature writes them to its log. A pause of the person's own has to be
+   *  there: without it, its end would look as if somebody else had ended it. */
+  const wordFor = (a: Pick<ActView, 'tool' | 'off'>, undo = false) => (a.tool === 'pause' ? ((a.off === true) !== undo ? 'resume' : 'pause') : a.tool === 'wake' ? 'wake-now' : `role-${undo ? 'undo' : 'do'}`)
+  async function yours(r: Result, a: ActView | undefined): Promise<Result> {
+    if (!a) return r
+    const chat = house.chat()
+    return chat ? doYours(a, chat, house.people, ask) : ask({ do: 'role-done', id: a.id, ok: false, error: 'there is no chat here' })
+  }
+  /** The body of a request that changes something. `undefined`: it was answered. */
+  async function said(req: IncomingMessage, res: ServerResponse): Promise<Record<string, unknown> | undefined> {
+    if (req.headers.origin === undefined) { json(res, 403, { ok: false, error: 'cross-origin request refused' }); return undefined }
+    if (req.method === 'DELETE') return {}
+    try { return obj(await readBody(req)) } catch (err) { json(res, 400, { ok: false, error: (err as Error).message }); return undefined }
+  }
+  const failed = (res: ServerResponse, r: Result) => json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed' })
+
+  async function command(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const b = await said(req, res)
+    if (!b) return
+    const p = parseCommand(b.text, living())
+    if (typeof p === 'string') return json(res, 400, { ok: false, error: p })
+    if (p.tool === 'room') return json(res, 200, { ok: true, do: 'room', say: 'Nobody here has a limit for room on the disk: each may use what is free on this machine.', results: [] })
+    if (p.tool === 'how') return json(res, 200, { ok: true, do: 'how', results: p.who.map((id) => ({ creature: named(id), ok: true, how: house.how(id) })) })
+    const results = []
+    // one after the other: a save of many at once would keep the disk busy for all
+    for (const id of p.who) {
+      const r = await ask({ do: 'role-do', act: { tool: p.tool, target: id, ...(p.off ? { off: true } : {}), ...(p.percent === undefined ? {} : { percent: p.percent }) } })
+      log({ do: wordFor({ tool: p.tool, off: p.off }), ok: r.ok, command: true, ...(p.tool === 'pause' || p.tool === 'wake' ? {} : { tool: p.tool, ...(p.percent === undefined ? {} : { percent: p.percent }) }), ...(r.error ? { error: r.error } : {}) }, id)
+      results.push({ creature: named(id), ok: r.ok, ...(r.ok ? { log: r.role?.act?.id, canUndo: r.role?.act?.canUndo ?? false } : { error: r.error ?? 'the helper failed' }) })
+    }
+    json(res, 200, { ok: results.every((r) => r.ok), do: p.tool === 'pause' && p.off ? 'go' : p.tool, results })
+  }
+
+  async function asks(req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
+    const [, id, body] = /^\/api\/asks(?:\/([a-z0-9]{1,20})(\/body)?)?$/.exec(path) ?? []
+    if (req.method === 'GET' && path === '/api/asks') {
+      const r = await ask({ do: 'ask-list' })
+      if (!r.ok || !r.ask?.asks) failed(res, r)
+      else json(res, 200, { asks: r.ask.asks.map(asked), ...(r.ask.away ? { away: true } : {}) })
+      return true
+    }
+    if (!id) return false
+    if (req.method === 'GET' && body) {
+      const r = await ask({ do: 'ask-body', id })
+      if (!r.ok || r.ask?.body === undefined) { failed(res, r); return true }
+      const data = Buffer.from(r.ask.body, 'base64')
+      // a creature wrote it: only ever saved, never shown as a page of this one
+      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': String(data.length), 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'content-disposition': `attachment; filename="asked-${id}"` })
+      res.end(data)
+      return true
+    }
+    if (req.method !== 'POST' || body) return false
+    const b = await said(req, res)
+    if (!b) return true
+    let r = await ask({ do: 'ask-answer', id, yes: b.yes, ...(b.why === undefined ? {} : { why: b.why }) })
+    let one = r.ask?.one
+    if (r.ok && r.ask?.yours && one && 'act' in one) {
+      r = await yours(r, one.act)
+      const a = r.role?.act
+      if (a) one = { ...one, state: a.state, say: a.say, act: a }
+    }
+    log({ do: 'ask-answer', ok: r.ok, yes: b.yes === true, ...(one ? { creature: one.creature, ...('call' in one ? { connection: one.call.connection.name } : { tool: one.act.tool, target: one.act.target }) } : {}), ...(r.error ? { error: r.error } : {}) })
+    if (!r.ok || !one) failed(res, r)
+    else json(res, 200, { ok: true, ask: asked(one) })
+    return true
+  }
+
+  return async function route(req: IncomingMessage, res: ServerResponse, path: string, q: URLSearchParams): Promise<boolean> {
+    const method = req.method ?? 'GET'
+    if (path === '/api/asks' || path.startsWith('/api/asks/')) return asks(req, res, path)
+    if (path === '/api/commands') {
+      if (method === 'GET') json(res, 200, { commands: COMMANDS.map(({ word, one, say }) => ({ word, one: one === true, say })) })
+      else if (method === 'POST') await command(req, res)
+      else return false
+      return true
+    }
+    if (!/^\/api\/(roles|groups)(\/|$)/.test(path)) return false
+    if (method === 'GET' && path === '/api/roles') {
+      const r = await ask({ do: 'role-list' })
+      if (!r.ok || !r.role?.roles) failed(res, r)
+      else json(res, 200, {
+        roles: r.role.roles.map((x) => ({ ...x, who: named(x.who), over: { ...x.over, creatures: x.over.creatures.map(named) } })),
+        groups: r.role.groups!.map((g) => ({ ...g, members: g.members.map(named) })),
+        stopped: r.role.stopped, tools: TOOLS, presets: PRESETS, housekeeper: HOUSEKEEPER, creatures: living(),
+      })
+      return true
+    }
+    if (method === 'GET' && path === '/api/roles/log') {
+      const before = q.get('before')
+      const r = await ask({ do: 'role-log', ...(before && /^\d{1,15}$/.test(before) ? { before: Number(before) } : {}) })
+      if (!r.ok || !r.role?.log) failed(res, r)
+      else json(res, 200, { log: r.role.log.map(act) })
+      return true
+    }
+    const undo = /^\/api\/roles\/log\/(\d{1,15})\/undo$/.exec(path)?.[1]
+    const [, list, id] = /^\/api\/(role|group)s(?:\/([rg][0-9a-f]{8}))?$/.exec(path) ?? []
+    const commandOf = (b: Record<string, unknown>): RoleCommand | null => {
+      if (undo) return method === 'POST' ? { do: 'role-undo', id: Number(undo) } : null
+      if (path === '/api/roles/stop') return method === 'POST' ? { do: 'role-stop', stop: b.stop } : null
+      const { birth, ...set } = b
+      if (list === 'role') return !id ? (method === 'POST' ? { do: 'role-add', set, ...(birth === undefined ? {} : { birth }) } : null) : method === 'PATCH' ? { do: 'role-change', id, set: b } : method === 'DELETE' ? { do: 'role-remove', id } : null
+      if (list === 'group') return !id ? (method === 'POST' ? { do: 'group-add', set: b } : null) : method === 'PATCH' ? { do: 'group-change', id, set: b } : method === 'DELETE' ? { do: 'group-remove', id } : null
+      return null
+    }
+    if (!commandOf({})) return false
+    const b = await said(req, res)
+    if (!b) return true
+    const c = commandOf(b)!, r = await ask(c), a = r.role?.act
+    if (c.do === 'role-undo') log({ do: a ? wordFor(a, true) : c.do, ok: r.ok, undo: true, ...(a && a.tool !== 'pause' ? { tool: a.tool } : {}), ...(r.error ? { error: r.error } : {}) }, a?.target)
+    else log({ do: c.do, ok: r.ok, ...('id' in c ? { id: c.id } : r.role?.id ? { id: r.role.id } : {}), ...(c.do === 'role-stop' ? { stop: c.stop === true } : {}), ...(r.error ? { error: r.error } : {}) })
+    if (!r.ok) failed(res, r)
+    else json(res, 200, { ok: true, ...(r.role?.id ? { id: r.role.id } : {}), ...(r.role?.stopped === undefined ? {} : { stopped: r.role.stopped }), ...(a ? { act: act(a) } : {}) })
+    return true
+  }
+}

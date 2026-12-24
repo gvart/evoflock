@@ -12,12 +12,18 @@ const MAX_FILE = 5 * 1024 * 1024;
 const MAX_TEXT = 40_000;
 const MAX_TOLD = 20;
 
-export type Connection = { id: string; name: string; kind: string; may: "look" | "alone" };
+export type Connection = { id: string; name: string; kind: string; may: "look" | "alone"; /** what changes something waits for a yes from its person */ asks?: boolean };
+/** What it asked its person for, and what became of it. */
+export type Asked = { id: string; name: string; method: string; path: string; state: string; answeredAt: number | null; status: number | null; say: string | null };
+type Reply = { status: number; headers: Record<string, string>; body: string; waits?: string };
 export type Connections = {
   /** null when they cannot be asked for: a wake never waits on them */
   list(): Promise<Connection[] | null>;
   about(id: string): Promise<Record<string, unknown>>;
-  use(id: string, call: { method: string; path: string; headers?: Record<string, string>; body?: string }): Promise<{ status: number; headers: Record<string, string>; body: string }>;
+  use(id: string, call: { method: string; path: string; headers?: Record<string, string>; body?: string; why?: string }): Promise<Reply>;
+  /** null when it cannot be asked for */
+  asked(): Promise<Asked[] | null>;
+  answer(id: string): Promise<Asked & { answer?: Reply }>;
 };
 
 const isConnection = (v: any): v is Connection => typeof v?.id === "string" && typeof v.name === "string" && typeof v.kind === "string" && (v.may === "look" || v.may === "alone");
@@ -52,6 +58,15 @@ export function connectionsFrom(dataDir: string): Connections | null {
         return null;
       }
     },
+    async asked() {
+      try {
+        const v = await ask("/asks", LIST_MS);
+        return Array.isArray(v?.asks) ? v.asks.filter((a: any) => typeof a?.id === "string" && typeof a.name === "string" && typeof a.state === "string") : null;
+      } catch {
+        return null;
+      }
+    },
+    answer: (id) => ask(`/asks/${encodeURIComponent(id)}`, LIST_MS * 3),
     about: (id) => ask(`/${encodeURIComponent(id)}`, LIST_MS * 3),
     use: (id, call) => ask(`/${encodeURIComponent(id)}`, CALL_MS, call),
   };
@@ -61,12 +76,25 @@ export function connectionsFrom(dataDir: string): Connections | null {
 export const CONNECTIONS_KEY = "connections";
 
 const quoted = (s: string) => JSON.stringify(s);
-const MAY = { look: "you may only look", alone: "you may change things" };
+const mayOf = (c: Connection) => (c.may === "look" ? "you may only look" : c.asks ? "you may look; your person has to say yes to each change first" : "you may change things");
+const became = (a: Asked) => {
+  const what = `${a.id}, ${a.method} ${quoted(a.path)} with ${quoted(a.name)}`;
+  if (a.state === "done") return `${what}: they said yes, and it answered ${a.status}`;
+  if (a.state === "no") return `${what}: they said no${a.say ? `: ${quoted(a.say)}` : ""}`;
+  if (a.state === "waiting" || a.state === "running") return `${what}: ${a.state === "waiting" ? "it still waits for their yes" : "it is being made"}`;
+  return `${what}: it was not made${a.say ? `: ${a.say}` : ""}`;
+};
+/** What became of what it asked for since it was last told. undefined when there is nothing to say. */
+export function askedLines(list: Asked[] | null | undefined, since: number): string | undefined {
+  const news = (list ?? []).filter((a) => a.answeredAt !== null && a.answeredAt > since).slice(0, MAX_TOLD);
+  if (!news.length) return undefined;
+  return `What became of the calls you asked your person about:\n${news.map((a) => `- ${became(a)}`).join("\n")}\nconnection_answers shows what a service answered.`;
+}
 /** What a wake is told; names are quoted as data. undefined when there is nothing to say. */
 export function connectionLines(list: Connection[] | null | undefined): string | undefined {
   if (list === null) return "What you were given to use outside could not be looked up just now.";
   if (!list?.length) return undefined;
-  const lines = list.slice(0, MAX_TOLD).map((c) => `- ${c.id}: ${quoted(c.name)} (${quoted(c.kind)}), ${MAY[c.may]}`);
+  const lines = list.slice(0, MAX_TOLD).map((c) => `- ${c.id}: ${quoted(c.name)} (${quoted(c.kind)}), ${mayOf(c)}`);
   if (list.length > MAX_TOLD) lines.push(`- and ${list.length - MAX_TOLD} more`);
   return `Connections you were given, to use outside:\n${lines.join("\n")}\nRead the guide of one with connection_guide before you use it, then call it with connection_use. Its password or key is added for you: you don't have it and don't need it.`;
 }
@@ -89,7 +117,7 @@ export function connectionTools(server: McpServer, connections: Connections, hom
       const { guide, ...rest } = await connections.about(a.connection);
       return `${JSON.stringify(rest)}\n\n${typeof guide === "string" ? guide : ""}`;
     });
-  reg("connection_use", "Make a call to a service over a connection you were given. The password or key is added for you, and the call always goes to that service. Give the method, and the path with anything after a ?. For something to send, give body, or file to send a file of yours. Give save_as to keep the answer in a file, for a picture, a sound or anything long.",
+  reg("connection_use", "Make a call to a service over a connection you were given. The password or key is added for you, and the call always goes to that service. Give the method, and the path with anything after a ?. For something to send, give body, or file to send a file of yours. Give save_as to keep the answer in a file, for a picture, a sound or anything long. Where your person has to say yes first, the call waits for them and is made just as you gave it when they do.",
     {
       connection: which,
       method: z.enum(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]),
@@ -98,6 +126,7 @@ export function connectionTools(server: McpServer, connections: Connections, hom
       body: z.string().optional(),
       file: z.string().optional().describe("a file to send instead of body, up to 5 MB"),
       save_as: z.string().optional().describe("where to keep the answer, a path in your home"),
+      why: z.string().max(500).optional().describe("why, in a few words, where your person has to say yes: they read it"),
     },
     async (a) => {
       if (a.body !== undefined && a.file !== undefined) throw new Error("give body or file, not both");
@@ -108,21 +137,36 @@ export function connectionTools(server: McpServer, connections: Connections, hom
         if (st.size > MAX_FILE) throw new Error("a file may be up to 5 MB");
         sent = fs.readFileSync(inHome(home, a.file));
       }
-      const r = await connections.use(a.connection, { method: a.method, path: a.path, ...(a.headers ? { headers: a.headers } : {}), ...(sent ? { body: sent.toString("base64") } : {}) });
-      const bytes = Buffer.from(r.body, "base64");
-      const head = `${r.status} ${JSON.stringify(r.headers)}`;
-      if (a.save_as !== undefined && r.status < 400) {
-        const to = inHome(home, a.save_as);
-        fs.mkdirSync(path.dirname(to), { recursive: true });
-        fs.writeFileSync(to, bytes);
-        return `${head}\n\nSaved ${bytes.length} bytes as ${a.save_as}.`;
+      const r = await connections.use(a.connection, { method: a.method, path: a.path, ...(a.headers ? { headers: a.headers } : {}), ...(sent ? { body: sent.toString("base64") } : {}), ...(a.why ? { why: a.why } : {}) });
+      if (r.waits) return Buffer.from(r.body, "base64").toString("utf8");
+      return shown(r, a.save_as);
+    });
+  const shown = (r: Reply, saveAs: string | undefined): string => {
+    const bytes = Buffer.from(r.body, "base64");
+    const head = `${r.status} ${JSON.stringify(r.headers)}`;
+    if (saveAs !== undefined && r.status < 400) {
+      const to = inHome(home, saveAs);
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.writeFileSync(to, bytes);
+      return `${head}\n\nSaved ${bytes.length} bytes as ${saveAs}.`;
+    }
+    let text: string;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      return `${head}\n\nThe answer is not text (${bytes.length} bytes). Give save_as to keep it in a file.`;
+    }
+    return `${head}\n\n${text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n\n[cut here; give save_as to keep all of it]` : text}`;
+  };
+  reg("connection_answers", "See what you asked your person about before a call was made, and what became of it. Give id to read what the service answered to one, and save_as to keep that in a file.",
+    { id: z.string().optional().describe("such as c1a2b3c4d5e6"), save_as: z.string().optional() },
+    async (a) => {
+      if (a.id === undefined) {
+        const list = await connections.asked();
+        if (!list) throw new Error("that could not be looked up just now");
+        return list.length ? list.map((x) => `- ${became(x)}`).join("\n") : "You have asked for nothing lately.";
       }
-      let text: string;
-      try {
-        text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-      } catch {
-        return `${head}\n\nThe answer is not text (${bytes.length} bytes). Give save_as to keep it in a file.`;
-      }
-      return `${head}\n\n${text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n\n[cut here; give save_as to keep all of it]` : text}`;
+      const one = await connections.answer(a.id);
+      return one.answer ? shown(one.answer, a.save_as) : became(one);
     });
 }

@@ -22,13 +22,15 @@ import { freeModel, type FreeOptions } from './free-model.ts'
 import { envSecret } from './claude-auth.ts'
 import { centralFor, centralNames, handleCentral, sweep } from './central-accounts.ts'
 import { handleConnections, letAllIn, takeBack, type Home } from './connections.ts'
-import { NoAnswer, resolveOwner } from './creature-fs.ts'
+import { NoAnswer, resolveOwner, writeAs } from './creature-fs.ts'
 import { OPENS_BRAIN } from './versions.ts'
 import { bodyNow, grow, nightOver, ordinary, readGrowth, readRules, setRules, type Growth } from './evolution.ts'
 import { familyOf, type Family } from './family.ts'
 import { moneyOf, setLabLimit, type Costs, type LabSpent } from './lab.ts'
 import { makeMixing } from './mixing.ts'
 import { BRAIN, readIndex, type Index } from './version-list.ts'
+import { makeAsks } from './asks.ts'
+import { HOUSEKEEPER, makeRoles, type RoleAnswer, type Roles } from './roles.ts'
 
 const SILENT_MS = 60_000, MAX_PAUSE_MS = 5 * 60_000
 const HOUR_MS = 3_600_000, DAY_MS = 24 * HOUR_MS
@@ -360,6 +362,53 @@ export function makeSteward(o: StewardOptions) {
     return r.accounts ? { ...r, accounts: r.accounts.map((x) => (x.by !== 'self' && central(x) ? { ...x, central: true as const } : x)) } : r
   }
 
+  // ---- roles, and what waits for a yes
+  const alive = (id: number): HelperEnv => {
+    const env = envFor(id)
+    if (!env || inhabited(env) !== true || (env.life && isOver({ ...env, ...env.life }))) throw new Refused(409, 'nobody lives there')
+    return env
+  }
+  let kept: Roles | null = null
+  /** Opened when first asked for. */
+  const roles = (): Roles => (kept ??= makeRoles(join(o.roots.keeperData, 'roles.db'), {
+    now: o.clock, ids,
+    life: (id) => { const env = envFor(id), l = env && nowLiving(env); return l && !isOver({ ...env, ...env.life! }) ? { life: l.lifeId, alone: l.mode === 'alone' } : null },
+    coming: (id) => { const life = envFor(id)?.life, b = life ? readBirth(life.keeperData) : null; return b?.state === 'preparing' ? b.lifeId : null },
+    paused: (id) => lstatSync(join(envFor(id)!.dataDir, 'control', 'pause'), { throwIfNoEntry: false }) !== undefined,
+    run: (c, id) => handleOne({ ...c, creature: id }),
+    restart: (id) => inTurn(id, async () => {
+      const env = alive(id), m = mindFor(id)
+      if (!m || !env.isEnabled()) throw new Refused(409, 'it cannot be started again from here')
+      m.mind.restart()
+    }),
+    rest: async (id) => {
+      const env = alive(id)
+      if (!existsSync(join(env.creatureHome, 'engine', 'src', 'roles.ts'))) throw new Refused(409, 'its engine is from before it could be sent to rest; update it first')
+      // with the time: one that comes to nothing must not end a later wake
+      writeAs(env.owner ?? resolveOwner(env.dataDir), env.dataDir, join(env.dataDir, 'control', 'rest-now'), JSON.stringify({ at: o.clock() }))
+    },
+    note: (id, text) => { try { envFor(id)?.life?.ops.note(text) } catch (err) { console.error('note failed:', err) } },
+  }))
+  const anyRoles = () => kept !== null || existsSync(join(o.roots.keeperData, 'roles.db'))
+  const asks = makeAsks(o.connections && o.models ? { port: o.models.relayPort, models: o.models.dir } : null, roles)
+
+  /** A role for a helper that is made for it: born in a container of its own, with the first words of its person. */
+  async function newHelper(set: unknown, birth: unknown): Promise<RoleAnswer> {
+    if (!isObj(set) || !isObj(birth) || Object.keys(birth).some((k) => !['lifespanDays', 'model', 'limit'].includes(k))) throw new Refused(400, 'to make a helper, birth may have lifespanDays, model and limit')
+    roles().check(set)
+    const name = typeof set.name === 'string' ? set.name : HOUSEKEEPER.name
+    const r = await handleOne({ do: 'creature-new', runtime: 'container', mode: 'with', lifespanDays: birth.lifespanDays ?? null, ...(birth.model === undefined ? {} : { model: birth.model, limit: birth.limit }),
+      firstMessage: `You were made to help here, and your role is called ${JSON.stringify(name)}. Keep a name for yourself with choose_name; that one is a good one. When you wake you are told whom you look after and what you may do for them. In between, your time is yours.` })
+    if (!r.ok) throw new Refused(r.status ?? 409, r.error ?? 'it could not be woken')
+    return { ...roles().add(set, { creature: r.creatureId!, life: r.lifeId! }) }
+  }
+  async function handleRoles(c: Record<string, unknown>): Promise<Result> {
+    try {
+      if (String(c.do).startsWith('ask-')) return { ok: true, ask: await asks.handle(c) }
+      if (c.do === 'role-add' && isObj(c.set) && c.set.who === 'new') { const { who: _, ...set } = c.set; return { ok: true, role: await newHelper(set, c.birth ?? {}) } }
+      return { ok: true, role: await roles().handle(c) }
+    } catch (err) { return failed(String(c.do), err) }
+  }
   // ---- genes
   /** The genes for a birth, from a file that was brought or from a creature here: as it is now, a version, or a life that is over. */
   async function seedFrom(v: unknown): Promise<Seed> {
@@ -476,6 +525,14 @@ export function makeSteward(o: StewardOptions) {
   const owedBy = (id: number, env: HelperEnv, marks: string[]): OwedKin => ({ marks, creature: id, lifeId: lifeOf(env), left: ids() })
 
   async function handleAny(cmd: unknown): Promise<Result> {
+    const c = isObj(cmd) ? cmd : {}
+    if (typeof c.do === 'string' && /^(role|group|ask)-/.test(c.do)) return handleRoles(c)
+    const r = await handleOne(cmd)
+    // whatever a role did before, from now on it is as the person said
+    if (r.ok && (c.do === 'pause' || c.do === 'resume') && anyRoles()) try { roles().touched(typeof c.creature === 'number' ? c.creature : 1) } catch (err) { console.error('roles:', (err as Error).message) }
+    return r
+  }
+  async function handleOne(cmd: unknown): Promise<Result> {
     const s = split(cmd)
     if ('error' in s) return { ok: false, error: s.error }
     const { id, rest } = s
@@ -591,6 +648,8 @@ export function makeSteward(o: StewardOptions) {
     },
     /** At the helper's start: whoever was given a connection can reach it. */
     openConnections(): void { if (o.connections) letAllIn(o.connections, living()) },
+    /** Every minute: energy a role gave for a day that is over is taken back. */
+    settleRoles: async (): Promise<void> => { if (anyRoles()) await roles().settle() },
     /** What waited for the end of a wake or sleep is done for each creature that is asleep now: a token and the restart it
      *  needs, and the end of its earlier model. At the helper's start, every creature gets its mind.json again, and one
      *  that died meanwhile loses its model. No creature waits for another. */

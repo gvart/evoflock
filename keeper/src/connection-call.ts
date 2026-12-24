@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { baseOf, HEADERS, isSecret, onlyLooks } from './connection-kinds.ts'
-import { creatureWith, kindFor, readStore, type Connection } from './connection-store.ts'
+import { oneLine, type AskRow, type Asks, type Does } from './connection-asks.ts'
+import { baseOf, HEADERS, isSecret, onlyLooks, shownBase, type May } from './connection-kinds.ts'
+import { creatureWith, kindFor, markOf, mayNow, readStore, readTokens, type Connection } from './connection-store.ts'
 import { Refused } from './formats.ts'
 
 /** How a creature uses a connection: it says what to call, and the call is made here with the secret added. It gets the
@@ -53,32 +54,42 @@ function whereTo(base: string, path: string): { url: URL; below: string } {
 }
 
 const OF_NET = /^(ENOTFOUND|ECONNREFUSED|ECONNRESET|EHOSTUNREACH|ENETUNREACH|ETIMEDOUT|EAI_AGAIN|CERT_[A-Z_]+|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|ERR_TLS_[A-Z_]+|UND_ERR_[A-Z_]+)$/
-/** Makes one call. `free`: also what "only look" does not allow, for a test by a person. */
-export async function callWith(c: Connection, a: Call, o: { gone?: AbortSignal; ms?: number; free?: boolean } = {}): Promise<Answer> {
-  const use = kindFor(c)?.use
+/** A call that would do more than look, where a yes is needed first. */
+class NeedsYes extends Error {
+  readonly call: Call
+  constructor(call: Call) { super('it needs a yes'); this.call = call }
+}
+/** Makes one call. `may`: what is allowed now, or else what the connection says; `free`: anything, for a test by a person or
+ *  after their yes. */
+export async function callWith(c: Connection, a: Call, o: { gone?: AbortSignal; ms?: number; free?: boolean; may?: May } = {}): Promise<Answer> {
+  const use = kindFor(c)?.use, may = o.free ? 'alone' : o.may ?? c.may
   if (!use) throw new Refused(409, 'this connection cannot be used yet')
   if (!METHODS.includes(a.method)) throw new Refused(400, `method must be one of ${METHODS.join(', ')}`)
   const { url, below } = whereTo(baseOf(c.kind, use, c.values), a.path)
   const headers: Record<string, string> = { 'user-agent': 'connection', ...HEADERS[c.kind] }
+  const own: Record<string, string> = {}
   for (const [k, v] of Object.entries(a.headers ?? {})) {
     const name = k.toLowerCase()
     if (!MAY_SEND.test(name)) throw new Refused(400, `the header ${JSON.stringify(k.slice(0, 60))} cannot be sent`)
     if (typeof v !== 'string' || !/^[\t\x20-\x7e]{0,2000}$/.test(v)) throw new Refused(400, `the header ${name} must be plain text`)
-    headers[name] = v
+    headers[name] = own[name] = v
   }
   let body = a.body?.length ? a.body : undefined
   if (body && (a.method === 'GET' || a.method === 'HEAD')) throw new Refused(400, 'a GET has no body')
   let rpc: unknown
-  if (c.kind === 'mcp' && c.may === 'look' && !o.free) {
+  if (c.kind === 'mcp' && may !== 'alone') {
     // sent as it was understood here: a name given twice could be read in another way there
     let v: unknown
     try { v = JSON.parse(body?.toString('utf8') ?? '') } catch { throw new Refused(400, 'the body must be one JSON-RPC message') }
     rpc = (v as { method?: unknown } | null)?.method
     if (Array.isArray(v) || typeof rpc !== 'string') throw new Refused(400, 'the body must be one JSON-RPC message')
     body = Buffer.from(JSON.stringify(v))
-    headers['mcp-method'] = rpc
+    headers['mcp-method'] = own['mcp-method'] = rpc
   }
-  if (c.may === 'look' && !o.free && !onlyLooks(c.kind, a.method, below, rpc)) throw new Refused(403, SAY.look)
+  if (may !== 'alone' && !onlyLooks(c.kind, a.method, below, rpc)) {
+    if (may === 'ask') throw new NeedsYes({ method: a.method, path: a.path === '' ? '' : below + url.search, headers: own, ...(body ? { body } : {}) })
+    throw new Refused(403, SAY.look)
+  }
   if (body) headers['content-type'] ??= 'application/json'
   if (c.kind === 'mcp') headers.accept ??= 'application/json, text/event-stream'
   const secret = c.values[use.secret]
@@ -122,42 +133,82 @@ const readAll = (req: IncomingMessage, max: number): Promise<Buffer> => new Prom
   req.on('close', () => reject(new Error('the client left')))
 })
 
-/** What the relay answers below /connections. Read anew at every call: one that was taken back ends at once. */
-export function connectionRoutes(dir: string) {
+/** What a call does, for the words of the question. */
+function doesOf(c: Connection, call: Call): Does {
+  const group = kindFor(c)?.group
+  return call.method === 'DELETE' ? 'deletes' : group === 'make' ? 'pays' : group === 'accounts' ? 'sends' : 'changes'
+}
+const placeOf = (c: Connection) => shownBase(c.kind, kindFor(c)!.use!, c.values)
+const json = (res: ServerResponse, v: unknown) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)) }
+async function bodyOf(req: IncomingMessage, max: number): Promise<Record<string, unknown>> {
+  let v: unknown
+  try { v = JSON.parse((await readAll(req, max)).toString('utf8')) } catch (err) { if (err instanceof SyntaxError) throw new Refused(400, 'that is not JSON'); throw err }
+  return typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : {}
+}
+/** Longer than any call may take is not waited for by whoever says yes. */
+const YES_MS = 45_000
+
+/** What the relay answers below /connections. Read anew at every call: one that was taken back ends at once. `asks`: where
+ *  calls wait for a yes; without it none that needs one is made. */
+export function connectionRoutes(dir: string, asks: () => Asks | null = () => null) {
   const open = new Map<number, number>()
-  const json = (res: ServerResponse, v: unknown) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)) }
-  return async function route(req: IncomingMessage, res: ServerResponse, address: string, token: string | undefined): Promise<void> {
+  const askable = () => {
+    const a = asks()
+    if (!a) throw new Refused(503, 'your person cannot be asked right now, and this needs their yes')
+    return a
+  }
+  const readable = () => { try { return readStore(dir) } catch (err) { console.error('connections:', (err as Error).message); throw new Refused(503, 'your connections cannot be read right now') } }
+  /** The connection of a question, if whoever asked still has it. */
+  const stillHas = (r: AskRow, s = readable(), tokens = readTokens(dir)) =>
+    (tokens[r.creature] === r.mark ? s.connections.find((c) => c.id === r.connection && c.given.some((g) => g.creature === r.creature && g.life === r.life) && kindFor(c)?.use) : undefined)
+  const own = (r: AskRow) => ({ id: r.id, connection: r.connection, name: r.name, method: r.call.method, path: r.call.path, at: r.at, state: r.state, answeredAt: r.answeredAt, status: r.status, say: r.say })
+
+  async function creature(req: IncomingMessage, res: ServerResponse, address: string, token: string | undefined): Promise<void> {
     const me = token ? creatureWith(dir, token) : null
     if (me === null) throw new Refused(401, 'this needs your token')
-    const mine = () => {
-      try { return readStore(dir).connections.filter((c) => c.given.some((g) => g.creature === me) && kindFor(c)?.use) } catch (err) {
-        console.error('connections:', (err as Error).message)
-        throw new Refused(503, 'your connections cannot be read right now')
-      }
+    const store = readable
+    const mine = (s = store()) => s.connections.filter((c) => c.given.some((g) => g.creature === me) && kindFor(c)?.use)
+    // an engine from before there were questions knows only look and alone, and leaves out what says anything else
+    const about = (c: Connection, s = store()) => { const may = mayNow(s, c, me); return { id: c.id, name: c.name, kind: kindFor(c)!.name, ...(may === 'ask' ? { may: 'alone', asks: true } : { may }) } }
+    if (address === '/connections' && req.method === 'GET') { const s = store(); return json(res, { connections: mine(s).map((c) => about(c, s)) }) }
+    if (/^\/connections\/asks(\/|$)/.test(address)) {
+      if (req.method !== 'GET') throw new Refused(404, 'not found')
+      const all = askable().of(me, markOf(token!))
+      if (address === '/connections/asks') return json(res, { asks: all.map(own) })
+      const r = all.find((x) => `/connections/asks/${x.id}` === address)
+      if (!r) throw new Refused(404, 'you did not ask for that')
+      const got = askable().got(r.id)
+      return json(res, { ...own(r), ...(got ? { answer: { status: got.status, headers: got.headers, body: got.body.toString('base64') } } : {}) })
     }
-    const about = (c: Connection) => ({ id: c.id, name: c.name, kind: kindFor(c)!.name, may: c.may })
-    if (address === '/connections' && req.method === 'GET') return json(res, { connections: mine().map(about) })
     const id = /^\/connections\/([a-z0-9]{1,40})$/.exec(address)?.[1]
     if (!id || (req.method !== 'GET' && req.method !== 'POST')) throw new Refused(404, 'not found')
-    const find = () => { const c = mine().find((x) => x.id === id); if (!c) throw new Refused(404, SAY.none); return c }
+    const find = (s = store()) => { const c = mine(s).find((x) => x.id === id); if (!c) throw new Refused(404, SAY.none); return c }
     const c = find()
     if (req.method === 'GET') return json(res, { ...about(c), guide: c.guide, values: kindFor(c)!.fields.filter((f) => !isSecret(f) && c.values[f.id] !== undefined).map((f) => ({ name: f.name, value: c.values[f.id] })) })
 
-    const own = open.get(me) ?? 0
-    if (own >= MAX_OWN || [...open.values()].reduce((x, y) => x + y, 0) >= MAX_OPEN) throw new Refused(429, 'too many calls are open at once; try again in a moment')
-    open.set(me, own + 1)
+    const calls = open.get(me) ?? 0
+    if (calls >= MAX_OWN || [...open.values()].reduce((x, y) => x + y, 0) >= MAX_OPEN) throw new Refused(429, 'too many calls are open at once; try again in a moment')
+    open.set(me, calls + 1)
     const gone = new AbortController(), from = Date.now()
     res.on('close', () => gone.abort())
     let how = 'refused'
     try {
-      let v: Record<string, unknown>
-      try { v = JSON.parse((await readAll(req, Math.ceil(MAX_SENT * 4 / 3) + 64 * 1024)).toString('utf8')) as Record<string, unknown> } catch (err) { if (err instanceof SyntaxError) throw new Refused(400, 'that is not JSON'); throw err }
-      if (typeof v !== 'object' || v === null || typeof v.method !== 'string' || typeof v.path !== 'string') throw new Refused(400, 'a call needs a method and a path')
+      const v = await bodyOf(req, Math.ceil(MAX_SENT * 4 / 3) + 64 * 1024)
+      if (typeof v.method !== 'string' || typeof v.path !== 'string') throw new Refused(400, 'a call needs a method and a path')
       if (v.headers !== undefined && (typeof v.headers !== 'object' || v.headers === null || Array.isArray(v.headers))) throw new Refused(400, 'headers must be names with texts')
       // as it is now: sending may have taken long
-      const a = await callWith(find(), { method: v.method.toUpperCase(), path: v.path, headers: v.headers as Record<string, string> | undefined, ...(typeof v.body === 'string' ? { body: Buffer.from(v.body, 'base64') } : {}) }, { gone: gone.signal })
-      how = String(a.status)
-      json(res, { status: a.status, headers: a.headers, body: a.body.toString('base64') })
+      const s = store(), now = find(s)
+      const call: Call = { method: v.method.toUpperCase(), path: v.path, headers: v.headers as Record<string, string> | undefined, ...(typeof v.body === 'string' ? { body: Buffer.from(v.body, 'base64') } : {}) }
+      try {
+        const a = await callWith(now, call, { gone: gone.signal, may: mayNow(s, now, me) })
+        how = String(a.status)
+        json(res, { status: a.status, headers: a.headers, body: a.body.toString('base64') })
+      } catch (err) {
+        if (!(err instanceof NeedsYes)) throw err
+        const ask = askable().put({ creature: me, life: now.given.find((g) => g.creature === me)!.life, mark: markOf(token!), connection: now.id, name: now.name, kind: kindFor(now)!.name, does: doesOf(now, err.call), to: placeOf(now), why: oneLine(v.why, 500), call: err.call })
+        how = `waits for a yes (${ask})`
+        json(res, { status: 202, headers: {}, waits: ask, body: Buffer.from(`This waits for a yes from your person, as ${ask}. Nothing was sent. Do not send it again: when they say yes it is made just as you gave it, and you are told what came of it.`).toString('base64') })
+      }
     } finally {
       const left = open.get(me)! - 1
       if (left) open.set(me, left); else open.delete(me)
@@ -165,4 +216,37 @@ export function connectionRoutes(dir: string) {
       console.log(`creature ${me}: connection ${id}: ${how} in ${Date.now() - from} ms`)
     }
   }
+
+  /** The questions, for the person, through the helper: the relay has checked its word. */
+  async function person(req: IncomingMessage, res: ServerResponse, address: string): Promise<void> {
+    const a = asks()
+    if (!a) throw new Refused(503, 'what waits for a yes cannot be read')
+    if (address === '/asks' && req.method === 'GET') {
+      const s = readable(), tokens = readTokens(dir)
+      return json(res, { asks: a.list((r) => stillHas(r, s, tokens) !== undefined) })
+    }
+    const [, id, body] = /^\/asks\/(c[0-9a-f]{12})(\/body)?$/.exec(address) ?? []
+    const r = id ? a.get(id) : null
+    if (!r) throw new Refused(404, 'no such question')
+    if (body && req.method === 'GET') return json(res, { body: (r.call.body ?? Buffer.alloc(0)).toString('base64') })
+    if (body || req.method !== 'POST') throw new Refused(404, 'not found')
+    const v = await bodyOf(req, 8 * 1024)
+    if (typeof v.yes !== 'boolean') throw new Refused(400, 'yes must be true or false')
+    const late = () => new Refused(409, 'this was answered already, or waits no more')
+    if (!v.yes) { if (!a.refuse(r.id, oneLine(v.why, 500))) throw late(); return json(res, { ask: a.view(a.get(r.id)!) }) }
+    if (!a.claim(r.id)) throw late()
+    const from = Date.now()
+    try {
+      const c = stillHas(r)
+      if (!c) a.fail(r.id, 'gone', 'the connection was taken back, or it lives no more')
+      else if (c.may === 'look') a.fail(r.id, 'gone', 'only looking is allowed with this connection now')
+      // the person read where it goes; it goes nowhere else
+      else if (placeOf(c) !== r.to) a.fail(r.id, 'gone', 'the connection has another address now')
+      else a.answered(r.id, await callWith(c, r.call, { free: true, ms: YES_MS }))
+    } catch (err) { a.fail(r.id, 'failed', err instanceof Refused ? err.message : 'it could not be made'); if (!(err instanceof Refused)) console.error('a call after a yes:', (err as Error).message) }
+    const done = a.get(r.id)!
+    console.log(`creature ${r.creature}: connection ${r.connection}: ${r.id} after a yes: ${done.status ?? done.state} in ${Date.now() - from} ms`)
+    json(res, { ask: a.view(done) })
+  }
+  return { creature, person }
 }

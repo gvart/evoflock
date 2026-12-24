@@ -17,6 +17,8 @@ import type { CentralFor } from './central-accounts.ts'
 import { parcel, type Parcel } from './parcel.ts'
 import { answer, parseBody, type BodyCommand } from './evolution.ts'
 import type { ConnectionAnswer } from './connections.ts'
+import type { AskAnswer } from './asks.ts'
+import type { RoleAnswer } from './roles.ts'
 import { checkUntil, pause, resume, type PauseEnv } from './pause.ts'
 import { finish, forgetMemory, goBack, OPENS_BRAIN, parseVersion, save, setVersion, TAKES_LONG, type VersionCommand } from './versions.ts'
 
@@ -80,6 +82,8 @@ export type Result = { ok: boolean; error?: string; status?: number; waiting?: b
     creatures: { creature: number; /** its accounts.json is no list */ unreadable?: true }[]; /** the ones they made themselves */ own: { creature: number; service: string; username: string; note?: string }[] }
   projects?: ProjectInfo[]; entries?: TreeEntry[]; data?: string; size?: number; missing?: boolean; tooBig?: boolean
   /** about the connections */ connect?: ConnectionAnswer
+  /** about the roles */ role?: RoleAnswer
+  /** about what waits for a yes */ ask?: AskAnswer
   /** the version that was saved, or what it was before it went back */ version?: string; /** what it was before something was mixed into it */ kept?: string
   /** a deleted memory: the copies that still have it, and the memories that came from it or that it came from */ left?: string[]; grew?: number[]; from?: number[]
   /** the creatures that were born with it, and lost it too; and those that still have it */ kin?: number[]; kinLeft?: number[]

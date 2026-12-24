@@ -13,7 +13,7 @@ type Needs = {
 const ID = '([a-z0-9]{1,40})'
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
 
-/** Whether it answered: GET and POST /api/connections, PATCH and DELETE of one, PUT .../creatures/<n> {give}, POST .../test
+/** Whether it answered: GET and POST /api/connections, PATCH and DELETE of one, PUT .../creatures/<n> {give}, PUT /api/connections/creatures/<n> {asks}, POST .../test
  *  of a saved one and POST /api/connections/test of a form; the same without the last two for /api/connection-kinds. */
 export function connectionPages({ ask, json, readBody, withName, log }: Needs) {
   /** The command an address and its body mean; null when there is none. */
@@ -23,6 +23,8 @@ export function connectionPages({ ask, json, readBody, withName, log }: Needs) {
     if (method === 'POST' && path === '/api/connection-kinds') return { do: 'connection-kind-add', set: body }
     const kind = new RegExp(`^/api/connection-kinds/${ID}$`).exec(path)?.[1]
     if (kind) return method === 'PATCH' ? { do: 'connection-kind-change', id: kind, set: body } : method === 'DELETE' ? { do: 'connection-kind-remove', id: kind } : null
+    const asker = /^\/api\/connections\/creatures\/(\d{1,4})$/.exec(path)?.[1]
+    if (asker) return method === 'PUT' ? { do: 'connection-asks', creature: Number(asker), asks: body.asks } : null
     const [, id, test, creature] = new RegExp(`^/api/connections/${ID}(?:(/test)|/creatures/(\\d{1,4}))?$`).exec(path) ?? []
     if (!id) return null
     if (test) return method === 'POST' ? { do: 'connection-test', id } : null
@@ -46,7 +48,7 @@ export function connectionPages({ ask, json, readBody, withName, log }: Needs) {
       if (!r.ok || !r.connect?.connections) failed(r)
       else json(res, 200, {
         connections: r.connect.connections.map((c) => ({ id: c.id, name: c.name, kind: c.kind, kindName: c.kindName, icon: c.icon, fields: c.fields, guide: c.guide, may: c.may, usable: c.usable, values: c.values, who: c.who.map(withName), test: c.test })),
-        creatures: (r.connect.creatures ?? []).map((c) => ({ ...withName(c.creature), ...(c.old ? { old: true } : {}) })),
+        creatures: (r.connect.creatures ?? []).map((c) => ({ ...withName(c.creature), asks: c.asks, ...(c.old ? { old: true } : {}) })),
       })
       return true
     }
@@ -58,7 +60,7 @@ export function connectionPages({ ask, json, readBody, withName, log }: Needs) {
     const r = await ask(c)
     // only which one it is, never what was typed
     const x = r.connect?.about
-    log({ do: c.do, ok: r.ok, ...(x ? { connection: x.name, kind: x.kind } : {}), ...(c.do === 'connection-give' ? { creature: c.creature, give: c.give === true } : {}), ...(r.error && !r.connect?.wrong ? { error: r.error } : {}) })
+    log({ do: c.do, ok: r.ok, ...(x ? { connection: x.name, kind: x.kind } : {}), ...(c.do === 'connection-give' ? { creature: c.creature, give: c.give === true } : c.do === 'connection-asks' ? { creature: c.creature, asks: c.asks === true } : {}), ...(r.error && !r.connect?.wrong ? { error: r.error } : {}) })
     if (!r.ok) failed(r)
     else json(res, 200, { ok: true, ...(x ? { id: x.id } : {}), ...(r.connect?.kind ? { kind: r.connect.kind } : {}), ...(r.connect?.test ? { test: r.connect.test } : {}), ...(r.connect?.note ? { note: r.connect.note } : {}) })
     return true

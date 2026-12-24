@@ -18,6 +18,8 @@ export type ConnectionCommand = { do: 'connection-list' } | { do: 'connection-ki
   | { do: 'connection-add'; set: unknown } | { do: 'connection-change'; id: string; set: unknown } | { do: 'connection-remove'; id: string }
   | { do: 'connection-give'; id: string; creature: number; give: unknown }
   | { do: 'connection-test'; id?: string; set?: unknown }
+  /** whether this creature asks before it changes something, also where the connection would let it do so alone */
+  | { do: 'connection-asks'; creature: number; asks: unknown }
   | { do: 'connection-kind-add'; set: unknown } | { do: 'connection-kind-change'; id: string; set: unknown } | { do: 'connection-kind-remove'; id: string }
 /** How a value is shown: a secret only by its end, and a short one not even by that. */
 export type Shown = Value | { set: true; end: string | null; kind?: string }
@@ -25,8 +27,8 @@ export type ConnectionView = { id: string; name: string; kind: string; kindName:
   who: number[]; test: { at: number; ok: boolean; say: string } | null }
 export type KindView = Omit<Kind, 'use' | 'test'> & { usable: boolean; own: boolean }
 export type ConnectionAnswer = { connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
-  /** `old`: its engine does not know connections yet */
-  creatures?: { creature: number; old?: true }[]
+  /** `old`: its engine does not know connections yet. `asks`: it asks before it changes something, whatever a connection allows */
+  creatures?: { creature: number; asks: boolean; old?: true }[]
   /** which one a command was about */ about?: { id: string; name: string; kind: string }; test?: { ok: boolean; say: string }; /** by field, what is wrong with it */ wrong?: Record<string, string>; note?: string }
 /** A creature that lives here, its data folder, and where it reaches the relay. */
 export type Home = Place & { data: string; relay: string | null }
@@ -107,9 +109,7 @@ function checkGuide(v: unknown): string {
   return v.replace(/\r\n?/g, '\n')
 }
 function checkMay(v: unknown): May {
-  // to hold a call until a person says yes needs a part of the app that is not there yet
-  if (v === 'ask') throw new Refused(409, 'asking before each change is not possible yet; choose only look, or change things alone')
-  if (v !== 'look' && v !== 'alone') throw new Refused(400, 'may must be look or alone')
+  if (v !== 'look' && v !== 'ask' && v !== 'alone') throw new Refused(400, 'may must be look, ask or alone')
   return v
 }
 
@@ -182,7 +182,7 @@ const knows = (p: Place) => statSync(join(p.home, 'engine', 'src', 'connections.
 /** At a birth and a death: nothing is given to its place any more, and its token opens nothing. */
 export function takeBack(dir: string, creature: number): void {
   const s = readStore(dir)
-  if (s.connections.some((c) => c.given.some((g) => g.creature === creature))) saveStore(dir, { ...s, connections: s.connections.map((c) => ({ ...c, given: c.given.filter((g) => g.creature !== creature) })) })
+  if (s.free?.some((f) => f.creature === creature) || s.connections.some((c) => c.given.some((g) => g.creature === creature))) saveStore(dir, { ...s, free: (s.free ?? []).filter((f) => f.creature !== creature), connections: s.connections.map((c) => ({ ...c, given: c.given.filter((g) => g.creature !== creature) })) })
   if (readTokens(dir)[creature]) saveToken(dir, creature, null)
 }
 /** At the helper's start: whoever was given something can reach it, also after its files or ours were lost. */
@@ -223,7 +223,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
             return { ...about(x), kindName: k?.name ?? x.kind, icon: k?.icon ?? 'spark', fields: k?.fields ?? [], guide: x.guide, may: x.may, usable: !!k?.use,
               values: Object.fromEntries((k?.fields ?? []).flatMap((f) => (x.values[f.id] === undefined ? [] : [[f.id, shown(f, x.values[f.id]!)]]))), who: here.filter((p) => givenTo(x, p)).map((p) => p.id), test: x.test ?? null }
           }),
-          creatures: here.map((p) => ({ creature: p.id, ...(knows(p) ? {} : { old: true as const }) })),
+          creatures: here.map((p) => ({ creature: p.id, asks: !s.free?.some((f) => f.creature === p.id && (p.life === null || f.life === p.life)), ...(knows(p) ? {} : { old: true as const }) })),
         })
       }
       case 'connection-add': {
@@ -263,6 +263,14 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         letIn(dir, p)
         put({ ...x, given: [...rest, { creature, life: p.life }] })
         return yes({ about: about(x), ...(knows(p) ? {} : { note: 'It can use this once its engine is updated.' }) })
+      }
+      case 'connection-asks': {
+        if (typeof c.asks !== 'boolean') throw new Refused(400, 'asks must be true or false')
+        const p = living().find((y) => y.id === creature)
+        if (!p || p.over) throw new Refused(409, 'nobody lives here')
+        if (p.life === null) throw new Refused(500, 'the record of who lives here cannot be read, so nothing was changed')
+        save({ free: [...(s.free ?? []).filter((f) => f.creature !== creature), ...(c.asks ? [] : [{ creature, life: p.life }])] })
+        return yes({})
       }
       case 'connection-test': {
         const x = c.id === undefined ? made(c.set) : known(), kind = itsKind(x)

@@ -1,0 +1,98 @@
+import { createHash, randomBytes } from 'node:crypto'
+import { DatabaseSync } from 'node:sqlite'
+import type { Answer, Call } from './connection-call.ts'
+import { Refused } from './formats.ts'
+
+/** Calls that wait for a yes. The relay keeps the whole call as the creature sent it, and makes that very call when the
+ *  person says yes: nothing can be changed in between. Each is made once at most. */
+export type AskState = 'waiting' | 'running' | 'done' | 'failed' | 'no' | 'gone'
+/** What a call does, as far as it can be told from outside: for the words on the page, never for a decision. */
+export type Does = 'sends' | 'pays' | 'deletes' | 'changes'
+export type NewAsk = { creature: number; life: number; /** of its token */ mark: string; connection: string; name: string; kind: string; does: Does; to: string; why: string | null; call: Call }
+export type AskRow = NewAsk & { id: string; at: number; state: AskState; answeredAt: number | null; status: number | null; say: string | null }
+export type AskView = { id: string; creature: number; at: number; connection: { id: string; name: string; kind: string }; does: Does; method: string; to: string; path: string; headers: Record<string, string>
+  /** what is sent: its size, and its beginning when it is text */ size: number; text: string | null; /** there is more than `text` shows */ more: boolean
+  why: string | null; state: AskState; answeredAt: number | null; /** what the service answered */ status: number | null; say: string | null }
+
+const DAY = 86_400_000
+/** how long a question waits, and how long it is kept after that */
+export const WAITS_MS = 7 * DAY
+const MAX_WAITING = 20, MAX_BYTES = 20 * 1024 * 1024
+const SHOWN = 4000, MAX_LIST = 300
+type Row = Record<string, unknown>
+
+/** On one line, without signs that are not seen or turn a text around. */
+export const oneLine = (v: unknown, max: number): string | null => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) || null : null)
+const textOf = (b: Uint8Array): string | null => { try { const s = new TextDecoder('utf-8', { fatal: true }).decode(b); return s.includes('\u0000') ? null : s } catch { return null } }
+const same = (a: Pick<NewAsk, 'connection' | 'call'>) => createHash('sha256').update(JSON.stringify([a.connection, a.call.method, a.call.path, a.call.headers ?? {}])).update('\n').update(a.call.body ?? '').digest('hex')
+
+export function openAsks(file: string, now: () => number) {
+  const db = new DatabaseSync(file)
+  db.exec(`PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON;
+    CREATE TABLE IF NOT EXISTS asks (id TEXT PRIMARY KEY, creature INTEGER NOT NULL, life INTEGER NOT NULL, mark TEXT NOT NULL, connection TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, does TEXT NOT NULL,
+      dest TEXT NOT NULL, why TEXT, method TEXT NOT NULL, path TEXT NOT NULL, headers TEXT NOT NULL, body BLOB, same TEXT NOT NULL, at INTEGER NOT NULL, state TEXT NOT NULL, answered_at INTEGER, status INTEGER, say TEXT, got_headers TEXT, got BLOB);
+    CREATE INDEX IF NOT EXISTS asks_creature ON asks(creature, state)`)
+  // whether it reached the service cannot be told, so it is not made again
+  db.prepare("UPDATE asks SET state = 'failed', answered_at = ?, say = 'the relay stopped in the middle of it: it may have been done, or not', body = NULL WHERE state = 'running'").run(now())
+  const all = (sql: string, ...a: (string | number)[]) => db.prepare(sql).all(...a) as Row[]
+  const rowOf = (r: Row): AskRow => ({ id: r.id as string, creature: r.creature as number, life: r.life as number, mark: r.mark as string, connection: r.connection as string, name: r.name as string, kind: r.kind as string, does: r.does as Does, to: r.dest as string, why: r.why as string | null,
+    call: { method: r.method as string, path: r.path as string, headers: JSON.parse(r.headers as string) as Record<string, string>, ...(r.body ? { body: Buffer.from(r.body as Uint8Array) } : {}) },
+    at: r.at as number, state: r.state as AskState, answeredAt: r.answered_at as number | null, status: r.status as number | null, say: r.say as string | null })
+  const viewOf = (r: AskRow): AskView => {
+    const text = r.call.body ? textOf(r.call.body) : null
+    return { id: r.id, creature: r.creature, at: r.at, connection: { id: r.connection, name: r.name, kind: r.kind }, does: r.does, method: r.call.method, to: r.to, path: r.call.path, headers: r.call.headers ?? {},
+      size: r.call.body?.length ?? 0, text: text === null ? null : text.slice(0, SHOWN), more: r.call.body !== undefined && (text === null || text.length > SHOWN), why: r.why, state: r.state, answeredAt: r.answeredAt, status: r.status, say: r.say }
+  }
+  const end = (id: string, state: AskState, say: string | null, status: number | null = null) => db.prepare('UPDATE asks SET state = ?, answered_at = ?, say = ?, status = ? WHERE id = ?').run(state, now(), say, status, id)
+  function sweep(): void {
+    db.prepare("UPDATE asks SET state = 'gone', answered_at = ?, say = 'nobody answered for 7 days' WHERE state = 'waiting' AND at < ?").run(now(), now() - WAITS_MS)
+    db.prepare("DELETE FROM asks WHERE state NOT IN ('waiting', 'running') AND answered_at < ?").run(now() - WAITS_MS)
+  }
+  const get = (id: string): AskRow | null => { const r = db.prepare('SELECT * FROM asks WHERE id = ?').get(id) as Row | undefined; return r ? rowOf(r) : null }
+
+  return {
+    /** Keeps a call until somebody answers; the id of the same one when that waits already. */
+    put(a: NewAsk): string {
+      sweep()
+      const key = same(a)
+      const old = all('SELECT id, state, answered_at FROM asks WHERE creature = ? AND mark = ? AND same = ? ORDER BY at DESC', a.creature, a.mark, key)
+      const waits = old.find((r) => r.state === 'waiting' || r.state === 'running')
+      if (waits) return waits.id as string
+      if (old.some((r) => r.state === 'no' && (r.answered_at as number) > now() - DAY)) throw new Refused(403, 'your person said no to this very call. Do not ask for it again today')
+      const { n, size } = db.prepare("SELECT count(*) AS n, coalesce(sum(length(body)), 0) AS size FROM asks WHERE creature = ? AND state = 'waiting'").get(a.creature) as { n: number; size: number }
+      if (n >= MAX_WAITING || size + (a.call.body?.length ?? 0) > MAX_BYTES) throw new Refused(429, 'too much waits for a yes from your person already; ask again when they have answered')
+      const id = `c${randomBytes(6).toString('hex')}`
+      db.prepare("INSERT INTO asks (id, creature, life, mark, connection, name, kind, does, dest, why, method, path, headers, body, same, at, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting')")
+        .run(id, a.creature, a.life, a.mark, a.connection, a.name, a.kind, a.does, a.to, oneLine(a.why, 500), a.call.method, a.call.path, JSON.stringify(a.call.headers ?? {}), a.call.body ?? null, key, now())
+      return id
+    },
+    /** All that wait and all that were answered lately, the newest first. `still`: whether one that waits can still be made. */
+    list(still: (r: AskRow) => boolean): AskView[] {
+      sweep()
+      return all('SELECT * FROM asks ORDER BY at DESC, rowid DESC LIMIT ?', MAX_LIST).map((x) => {
+        const r = rowOf(x)
+        if (r.state === 'waiting' && !still(r)) { end(r.id, 'gone', 'the connection was taken back, or it lives no more'); return viewOf(get(r.id)!) }
+        return viewOf(r)
+      })
+    },
+    get,
+    /** True for one caller only: whoever gets it makes the call. */
+    claim: (id: string): boolean => db.prepare("UPDATE asks SET state = 'running' WHERE id = ? AND state = 'waiting'").run(id).changes === 1,
+    refuse: (id: string, why: string | null): boolean => db.prepare("UPDATE asks SET state = 'no', answered_at = ?, say = ? WHERE id = ? AND state = 'waiting'").run(now(), oneLine(why, 500), id).changes === 1,
+    fail: (id: string, state: 'failed' | 'gone', say: string) => { end(id, state, say) },
+    answered(id: string, a: Answer): void {
+      end(id, a.status < 400 ? 'done' : 'failed', null, a.status)
+      db.prepare('UPDATE asks SET got_headers = ?, got = ? WHERE id = ?').run(JSON.stringify(a.headers), a.body, id)
+    },
+    /** What the service answered to one of these; null when there is no answer. */
+    got(id: string): Answer | null {
+      const r = db.prepare('SELECT status, got_headers, got FROM asks WHERE id = ? AND got IS NOT NULL').get(id) as Row | undefined
+      return r ? { status: r.status as number, headers: JSON.parse(r.got_headers as string) as Record<string, string>, body: Buffer.from(r.got as Uint8Array) } : null
+    },
+    /** Its own, by its token: another creature in the same place has another. */
+    of: (creature: number, mark: string): AskRow[] => { sweep(); return all('SELECT * FROM asks WHERE creature = ? AND mark = ? ORDER BY at DESC, rowid DESC LIMIT 50', creature, mark).map(rowOf) },
+    view: viewOf,
+    close: () => db.close(),
+  }
+}
+export type Asks = ReturnType<typeof openAsks>
