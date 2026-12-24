@@ -7,12 +7,12 @@ import { createServer } from 'node:net'
 import { delimiter, dirname, join } from 'node:path'
 
 /** Runs a program to its end. `line` is told each line it says. Never throws for an exit code; code null: it was not found or was stopped. */
-export type Run = (cmd: string, args: string[], o?: { env?: Record<string, string>; line?: (text: string) => void; timeout?: number; signal?: AbortSignal }) => Promise<{ code: number | null; out: string; err: string }>
+export type Run = (cmd: string, args: string[], o?: { env?: Record<string, string>; line?: (text: string) => void; timeout?: number; signal?: AbortSignal; /** what it is told on stdin */ send?: string }) => Promise<{ code: number | null; out: string; err: string }>
 /** Why it can't run here, in one word: `missing` nothing that runs containers, `off` it does not run, `denied` this account may not
  *  use it, `kind` it can't hold a house, `failed` something else, in `words`. */
 export type Trouble = { why: 'missing' | 'off' | 'denied' | 'kind' | 'failed'; words: string; /** the last lines that were said, for a person who wants to look */ log?: string }
 export type Step = 'look' | 'parts' | 'start' | 'folders' | 'runtime' | 'bodies' | 'engine' | 'open' | 'ready'
-export type Kept = { key: string; port: number; /** other computers can reach it */ shared: boolean; /** where paired computers reach its boards */ boardPort: number }
+export type Kept = { key: string; port: number; /** other computers can reach it */ shared: boolean; /** where paired computers reach its boards */ boardPort: number; /** installed on the system itself (system.ts), and from what */ way?: 'system'; hash?: string }
 export type HereState = { step: Step | null; trouble: Trouble | null; line: string; running: boolean }
 
 export const NAME = 'evoflock', VOLUME = 'evoflock-house', LABEL = 'com.evoflock.house'
@@ -160,6 +160,12 @@ export class Here {
     const r = await this.docker(['container', 'inspect', '--format', `{{.State.Running}} {{index .Config.Labels "${label}"}}`, name])
     const m = /^(true|false) (\S*)$/m.exec(r.out)
     return r.code === 0 && m ? { running: m[1] === 'true', seal: m[2]! } : null
+  }
+  /** Whether a house was made here with Docker, also one that this app does not know of. */
+  async hasHouse(): Promise<boolean> {
+    if ((await this.container())?.seal || (await this.container(OLD.name, OLD.label))?.seal) return true
+    for (const v of [VOLUME, OLD.volume]) if ((await this.docker(['volume', 'inspect', '--format', 'ok', v])).code === 0) return true
+    return false
   }
   async isRunning(): Promise<boolean> { return (await this.container())?.running === true }
 

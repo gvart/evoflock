@@ -44,8 +44,8 @@ creatures.
 ## Start
 
 1. **[Download the app](https://github.com/gvart/wren/releases/latest)** for Windows, Mac or Linux.
-2. **Say where they live:** on this computer (it needs [Docker](desktop/README.md#on-this-computer)), or on a Raspberry Pi or a server that is
-   always on. The app sets it up.
+2. **Say where they live:** on this computer (Windows, Mac and some Linux systems need [Docker](desktop/README.md#on-this-computer) for it), or on another
+   one with Linux that is always on. The app sets it up.
 3. **Choose what they think with,** and wake the first one.
 
 The app is not signed yet, so Windows and macOS warn before the first start.

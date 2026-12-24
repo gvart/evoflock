@@ -131,7 +131,21 @@ jobs:
         env:
           APP: ${{ matrix.app }}
           SHOTS: shots
+          EVOFLOCK_WAY: docker # the next step has the other way
           HOUSE: 1 # on Linux a real house is made; the others have no Docker for it, and the app has to say so
+      - name: What was packed makes a house without Docker
+        if: runner.os == 'Linux'
+        run: |
+          docker rm -f evoflock && docker volume rm evoflock-house
+          sudo apt-get update -q && sudo apt-get install -y -q pkexec polkitd
+          # there is nobody here to type a password
+          echo 'polkit.addRule(function (action) { if (action.id == "org.freedesktop.policykit.exec") return polkit.Result.YES })' | sudo tee /etc/polkit-1/rules.d/00-test.rules >/dev/null
+          sudo systemctl restart polkit
+          xvfb-run -a npm run test:packed
+        env:
+          APP: ${{ matrix.app }}
+          SHOTS: shots
+          HOUSE: system
       # A Mac takes only an update that is signed, so there it can't be tried without the keys.
       - name: What was packed updates itself
         if: ${{ !inputs.tag && runner.os != 'macOS' }}

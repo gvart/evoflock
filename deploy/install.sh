@@ -182,7 +182,7 @@ elif ! grep -qs '^WEB_PASSWORD_HASH=scrypt\$' /etc/keeper-web.env; then
   fi
   put 0640 root:keeper /etc/keeper-web.env <<EOF
 WEB_PASSWORD_HASH=$hash
-WEB_HOST=0.0.0.0
+WEB_HOST=${APP_WEB_HOST:-0.0.0.0}
 WEB_PORT=8080
 EOF
 fi

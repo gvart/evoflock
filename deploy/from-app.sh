@@ -3,6 +3,7 @@
 # own. As root, from a folder with deploy/, engine/ and keeper/:
 #
 #   sudo bash <stage>/deploy/from-app.sh <stage> observatory              # on stdin: the password's hash, the app key's hash
+#        ... observatory local                                           # the same; at first only this computer can open the page
 #   sudo bash <stage>/deploy/from-app.sh <stage> host-agent <observatory> # writes "== code", then on stdin: the pairing code
 #   sudo bash <stage>/deploy/from-app.sh <stage> screen                   # an observatory whose first creature has the screen
 #   sudo bash <stage>/deploy/from-app.sh <stage> update                   # whatever of these is there, as it is
@@ -36,6 +37,13 @@ if [[ $mode == update ]]; then [[ -n $here ]] || refuse "Evoflock is not there y
 [[ -z $here || $mode == update || $here == "$mode" ]] || refuse "$([[ $here == observatory ]] && echo "Evoflock already runs there, with a house of its own." || echo "That computer already belongs to another house.")"
 [[ -z $here || -d $kept ]] || refuse "Evoflock was put there in another way. Open it by its address instead, and update it as it was installed."
 
+# not into somebody else's place. One of ours that broke off half way may hold them already
+if [[ -z $here && ! -f /etc/keeper.env ]] && command -v ss >/dev/null; then
+  for p in 8080 8090 8091 8443; do
+    [[ -z $(ss -Hltn "sport = :$p") ]] || refuse "Another program on that computer uses the port $p, which Evoflock needs. Stop it, or use Evoflock with Docker."
+  done
+fi
+
 say() { printf '\n== %s\n' "$*"; }
 say "tools"
 export DEBIAN_FRONTEND=noninteractive
@@ -53,6 +61,7 @@ if [[ -n $here ]]; then
   bash "$stage/deploy/update-engine.sh" "$stage/engine.bundle" "$why"
   bash "$stage/deploy/update-keeper.sh" "$stage"
 elif [[ $mode == observatory ]]; then
+  [[ $observatory != local ]] || export APP_WEB_HOST=127.0.0.1
   APP_PASSWORD_HASH=$secret bash "$stage/deploy/install.sh" "$kind"
 fi
 if [[ $mode == observatory && -n $key ]]; then
@@ -65,5 +74,6 @@ elif [[ $mode == host-agent ]]; then
   # no desktop: what a person has on that computer stays as it is. Again also when it was here: it may belong to a new house
   CODE_FD=9 bash "$stage/deploy/install.sh" --host-agent --observatory "$observatory" --headless
 fi
+if [[ $observatory == local ]] && grep -qx 'WEB_HOST=0.0.0.0' /etc/keeper-web.env; then echo "== open to others"; fi
 touch /var/lib/evoflock-export/done
 say "from-app done"

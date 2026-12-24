@@ -2,7 +2,7 @@
 
 The whole of Evoflock as an app, for Windows, Mac and Linux. At its first start it asks where your agents should live:
 
-- **On this computer.** The app sets everything up. It needs Docker, see [below](#on-this-computer).
+- **On this computer.** The app sets everything up. On Debian, Ubuntu and systems made from them it needs nothing else; elsewhere it needs Docker, see [below](#on-this-computer).
 - **On another computer**, such as a Raspberry Pi or a server, that is always on. You type its address, your name and your
   password there, and the app puts Evoflock on it, see [below](#on-another-computer).
 - **Evoflock already runs somewhere.** You type the address that you open in the browser.
@@ -24,20 +24,26 @@ Then it shows that observatory in a window of its own. The agents don't stop whe
 |---|---|
 | Windows 10 or 11 | [Docker Desktop](https://www.docker.com/products/docker-desktop/), with Linux containers, which is how it comes. It sets up WSL 2 itself |
 | macOS | [Docker Desktop](https://www.docker.com/products/docker-desktop/), [OrbStack](https://orbstack.dev) or [Colima](https://github.com/abiosoft/colima) |
-| Linux | Docker as a service of the system (not rootless, not Podman), and you in the group `docker` |
+| Debian, Ubuntu and systems made from them, 64-bit | nothing. The computer asks for your password, and Evoflock is installed on it |
+| Another Linux | Docker as a service of the system (not rootless, not Podman), and you in the group `docker` |
+
+**Without Docker** it runs as services of the system, and Podman, which comes along, keeps the agents apart from each other and from your
+files. Only this computer can open the page, until you change that in App settings. A newer app asks for your password again and brings the
+house up to date. A house that was made with Docker stays there. To remove it with everybody in it:
+`curl -fsSL https://evoflock.com/install.sh | bash -s -- --remove`.
 
 Docker needs at least 2 GB of memory, better 4. The agents run on Linux only, and Docker brings that to Windows and Mac. If it
 is missing, off or set up in another way, the app says so, and it starts Docker Desktop itself. The first start gets about
 1 GB and takes some minutes.
 
-All of it is one container and one volume. Inside, the house has a container runtime of its own with the agents in it, so
+**With Docker** all of it is one container and one volume. Inside, the house has a container runtime of its own with the agents in it, so
 they are not among your other containers and see none of your files. The container is `--privileged`, which that needs: on
 Windows and Mac it stays within Docker's own virtual machine, on Linux it is as if the observatory were installed there. Only this
 computer can open the page, until you add another one.
 
-- **It sleeps when the computer does**, and starts again with Docker. App settings can stop and start it.
+- **It sleeps when the computer does**, and starts again with it. With Docker, App settings can stop and start it.
 - **A newer app brings a newer house.** It is built beside the old one, then takes its place. What the agents are and know stays.
-- **To remove it with everybody in it:** `docker rm -f evoflock && docker volume rm evoflock-house`. The only way back is a file you saved before under
+- **To remove one made with Docker, with everybody in it:** `docker rm -f evoflock && docker volume rm evoflock-house`. The only way back is a file you saved before under
   Settings, Backup: a new house can [start from it](../docs/reference.md#a-backup-and-moving-house). That is also how they move to another computer.
   Who has had a house since the app was called Wren has it in the volume `wren-house`.
 - A model on this computer (Ollama, LM Studio) is found under `localhost`, as the page suggests. On Linux it has to listen on more than 127.0.0.1.
@@ -90,7 +96,8 @@ npm run typecheck
 (cd ../keeper && npm ci)          # once, for the next one
 npm run test:app                  # the real app with a real observatory and made-up creatures; needs a display
 APP=dist/linux-unpacked/evoflock-desktop npm run test:packed    # what was packed
-HOUSE=1 APP=... npm run test:packed    # also makes a house on this computer: only on a machine for tests
+HOUSE=system APP=... npm run test:packed    # the same without Docker
+HOUSE=1 EVOFLOCK_WAY=docker APP=... npm run test:packed    # also makes a house on this computer: only on a machine for tests
 APP=dist/Evoflock-0.1.0-linux-x86_64.AppImage NEW=dist-new npm run test:update   # it updates itself; dist-new: packed with a higher version
 ```
 
@@ -104,6 +111,7 @@ Without a display, put `xvfb-run -a` in front of the last three.
 | `src/house.ts` | looks at the observatory every 20 seconds; "Pause all" and who it paused |
 | `src/observatory.ts` | the observatory's addresses, read with the login of the page |
 | `src/here.ts` | the house on this computer: finds Docker, builds, starts, updates and opens it |
+| `src/system.ts` | the house on this computer without Docker: installs it, updates it and lets others in |
 | `src/other.ts` | puts Evoflock on another computer over SSH |
 | `src/homes.ts` | both of them for the app, and `houses.json` with the keys to the houses it set up |
 | `src/words.ts` | what is said: heading, what waits, what is new, whose heads show |

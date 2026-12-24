@@ -53,7 +53,7 @@ function state() {
   return {
     status: look.status, heading: heading(look), paused: allPaused(cs), creatures: cs, waiting: waiting(cs, s.away, asks()), heads: h.shown.map((c) => c.id), more: h.more, chat,
     ...choices(), origin: s.origin,
-    home: { ...homes.here.state, there: homes.here.origin !== null, open: homes.isHere(s.origin), shared: homes.file.now.here?.shared ?? false, working: homes.here.working }, other: homes.other,
+    home: { ...homes.here.state, there: homes.here.origin !== null, open: homes.isHere(s.origin), shared: homes.file.now.here?.shared ?? false, working: homes.here.working, way: homes.way }, other: homes.other,
   }
 }
 const asks = () => (house.look.status === 'ok' ? house.look.asks ?? [] : [])
@@ -139,7 +139,7 @@ function showMain(place = ''): void {
 }
 /** The house on this computer: starts it, or brings it up to date, and opens it. */
 async function openHere(): Promise<boolean> {
-  const ok = await homes.here.up(), { origin } = homes.here
+  const ok = await homes.hereUp(), { origin } = homes.here
   if (!ok || !origin) return false
   goTo(origin)
   await house.refresh()
