@@ -17,7 +17,7 @@ import { addAccount, checkAccount, checkName, parseAccounts, removeAccount, view
 import type { CentralFor } from './central-accounts.ts'
 
 export type Command =
-  | { do: 'pause' } | { do: 'resume' } | { do: 'wake-now' } | { do: 'message'; text: string }
+  | { do: 'pause' } | { do: 'resume' } | { do: 'wake-now' } | { do: 'message'; text: string } & Parcel
   | { do: 'limits'; weeklyShare?: number; fiveHourReserve?: number; weeklyReserve?: number }
   | { do: 'backup' } | { do: 'restore'; name: string }
   | { do: 'settings'; set: Patch } | { do: 'settings-get' }
@@ -25,6 +25,8 @@ export type Command =
   | ({ do: 'creature-new' } & NewLife) | { do: 'creature-mode'; mode: 'alone' | 'with' } | { do: 'creature-end'; confirmName: string } | { do: 'life-check' }
   | { do: 'creature-model'; model: unknown; limit?: unknown } | { do: 'creature-model-get' }
   | { do: 'home-projects'; projects: string[] } | { do: 'home-tree'; project: string } | { do: 'home-file'; project: string; path: string }
+/** What comes with a message from the chat: its number for the creature, its files by their ids, what it is about, what it answers. */
+type Parcel = { n?: number; files?: { id: string; name: string; type: string; size: number }[]; about?: string; answers?: string }
 export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: string; service(action: 'stop' | 'start'): void; isEnabled(): boolean; clock: () => number; owner?: Owner
   /** The life cycle: where lives are kept and what only root can do. Without it, no creature can be woken here. */
   life?: { keeperData: string; livesDir: string; ops: LifeOps; setupData?: string }
@@ -94,9 +96,9 @@ function parse(cmd: unknown): Command {
     case 'pause': case 'resume': case 'wake-now': case 'backup': case 'settings-get': case 'accounts-get': case 'creature-model-get':
       only([]); return { do: o.do }
     case 'message':
-      only(['text'])
-      if (typeof o.text !== 'string' || o.text.length === 0 || o.text.length > MAX_TEXT) throw new Invalid(`text must be a string of 1 to ${MAX_TEXT} characters`)
-      return { do: 'message', text: o.text }
+      only(['text', 'n', 'files', 'about', 'answers'])
+      if (typeof o.text !== 'string' || (o.text.length === 0 && !(Array.isArray(o.files) && o.files.length)) || o.text.length > MAX_TEXT) throw new Invalid(`text must be a string of 1 to ${MAX_TEXT} characters`)
+      return { do: 'message', text: o.text, ...parcel(o) }
     case 'restore':
       only(['name'])
       if (typeof o.name !== 'string') throw new Invalid('name must be a string')
@@ -123,6 +125,14 @@ function parse(cmd: unknown): Command {
       return { do: 'accounts-remove', ...checkName(o.service, o.username) }
     default: throw new Invalid('unknown command')
   }
+}
+
+function parcel(o: Record<string, unknown>): Parcel {
+  const isFile = (f: unknown) => { const v = (f ?? {}) as Record<string, unknown>; return typeof v.id === 'string' && /^[a-f0-9]{24}$/.test(v.id) && typeof v.name === 'string' && v.name.length <= 200 && typeof v.type === 'string' && v.type.length <= 60 && typeof v.size === 'number' }
+  if (o.n !== undefined && !Number.isInteger(o.n)) throw new Invalid('n must be a number')
+  if (o.files !== undefined && !(Array.isArray(o.files) && o.files.length <= 20 && o.files.every(isFile))) throw new Invalid('files must be files of the chat')
+  for (const k of ['about', 'answers']) if (o[k] !== undefined && (typeof o[k] !== 'string' || (o[k] as string).length > 300)) throw new Invalid(`${k} must be up to 300 characters`)
+  return Object.fromEntries(['n', 'files', 'about', 'answers'].filter((k) => o[k] !== undefined).map((k) => [k, o[k]]))
 }
 
 export function listBackups(backupDir: string): string[] {
@@ -330,7 +340,7 @@ export async function handle(cmd: unknown, env: HelperEnv): Promise<Result> {
         // Talk is closed while it lives on its own, and when nobody lives here
         const closed = env.life ? talkRefusal(lifeEnv(env, owner)) : null
         if (closed) throw new Invalid(closed)
-        id = `${env.clock()}-${randomBytes(4).toString('hex')}`; put(owner, join(control, 'inbox', `${id}.json`), JSON.stringify({ text: c.text })); break
+        id = `${env.clock()}-${randomBytes(4).toString('hex')}`; put(owner, join(control, 'inbox', `${id}.json`), JSON.stringify({ ...c, do: undefined })); break
       }
       case 'limits': { const { do: _do, ...patch } = c; limits(env, owner, patch as Record<string, number>); break }
       case 'backup': await backup(env, owner); break

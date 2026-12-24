@@ -22,6 +22,8 @@ export type BoardServerOptions = {
   tls?: { key: string; cert: string; ca: string }
   /** who is calling, when it is not told by a token: a paired host's creature */
   who?(req: IncomingMessage): Author | null
+  /** what else is behind the same token (the chat); false when the address is none of its own */
+  also?(id: number, req: IncomingMessage, res: ServerResponse): Promise<boolean>
 }
 
 const MAX_BODY = Math.ceil(MAX_IMAGE * 4 / 3) + 64 * 1024
@@ -66,6 +68,7 @@ export function startBoardServer(o: BoardServerOptions): Promise<{ server: Serve
     const remote = o.who ? o.who(req) : null
     const me = o.who ? remote?.creatureId ?? null : token ? o.creatureOf(token) : null
     if (me === null) return json(res, 401, { error: 'this board needs your token' })
+    if (o.also && await o.also(me, req, res)) return
     const path = new URL(req.url ?? '/', 'http://board').pathname
 
     const method = req.method ?? 'GET'

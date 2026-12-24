@@ -1,0 +1,247 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Chat, fileName, HOUR_WORDS, No, typeOf, type Life } from '../src/chat.ts'
+
+const T0 = Date.UTC(2026, 11, 24)
+function world() {
+  const dir = mkdtempSync(join(tmpdir(), 'chat-'))
+  const now = { t: T0 }
+  const who = new Map<number, { name: string | null; life: number; alone?: boolean; dead?: boolean }>([[1, { name: 'Alba', life: 1 }], [2, { name: 'Moss', life: 1 }], [3, { name: 'Pip', life: 1 }]])
+  const chat = new Chat(join(dir, 'chat.db'), () => now.t, {
+    ids: () => [...who.keys()], name: (id) => who.get(id)?.name ?? null,
+    life: (id) => { const w = who.get(id); return !w ? undefined : w.dead ? null : { id: w.life, bornAt: T0, alone: w.alone === true } },
+  })
+  const me = (id: number): Life => ({ creature: id, life: who.get(id)!.life })
+  const all = (id: number, after = 0, read = 0) => chat.next(me(id), after, read)
+  const upload = (by: Life | null, name: string, data = 'x') => { const id = chat.newFileId(); writeFileSync(chat.fileAt(id), data); return chat.keep(id, by, name, data.length) }
+  return { chat, now, who, me, all, upload }
+}
+const no = (fn: () => unknown, m: RegExp, status?: number) => assert.throws(fn, (e) => e instanceof No && m.test(e.message) && (status === undefined || e.status === status))
+
+test('a creature is given only the rooms it is in, and nothing shows that there are others', () => {
+  const { chat, all, me } = world()
+  const one = chat.openRoom('kitchen', [1, 2])
+  chat.say(one, { text: 'tea?' })
+  chat.sayAs(me(1), { room: 1, text: 'yes, tea' })
+  assert.deepEqual(all(3), { events: [], seen: 0, more: false, rooms: [] })
+  const two = chat.openRoom('attic', [3])
+  chat.say(two, { text: 'hello up there' })
+  const p = all(3)
+  // numbered as if there were nothing before
+  assert.deepEqual(p.events.map((e) => [e.n, e.kind, e.room, e.text]), [[1, 'in', 1, undefined], [2, 'said', 1, 'hello up there']])
+  assert.deepEqual(p.rooms, [{ room: 1, name: 'attic', with: [] }])
+  assert.doesNotMatch(JSON.stringify(p), /kitchen|Alba|Moss|tea/)
+  // the same words for a room that is not there and for one it is not in
+  for (const room of [2, 99, one + 50]) no(() => chat.sayAs(me(3), { room, text: 'x' }), /^no such room$/, 404)
+  for (const n of [3, 99]) no(() => chat.faceAs(me(3), n, '🙂'), /^no such message$/, 404)
+})
+
+test('who comes later is told nothing from before; who is put out hears no more, not even a new name', () => {
+  const { chat, all, me } = world()
+  const r = chat.openRoom('kitchen', [1, 2])
+  const old = chat.say(r, { text: 'a secret about tea' }).id
+  chat.changeRoom(r, { add: [3] })
+  assert.deepEqual(all(3).events.map((e) => [e.kind, e.with]), [['in', ['Alba', 'Moss']]])
+  assert.deepEqual(all(1).events.at(-1), { n: 3, kind: 'came', at: T0, room: 1, roomName: 'kitchen', who: 'Pip' })
+  chat.say(r, { text: 'about that', answers: old })
+  assert.equal(all(3).events.at(-1)!.answers, null, 'what it answers was before its time')
+  assert.equal(all(1).events.at(-1)!.answers, 'a secret about tea')
+  chat.edit(old, 'a secret about coffee', undefined)
+  assert.doesNotMatch(JSON.stringify(all(3)), /coffee|secret/)
+
+  const last = chat.say(r, { text: 'one more' }).id
+  chat.changeRoom(r, { remove: [3] })
+  chat.changeRoom(r, { name: 'without Pip' })
+  chat.edit(last, 'changed after it left', undefined)
+  chat.say(r, { text: 'now we are alone' })
+  const p = all(3)
+  assert.deepEqual(p.events.slice(-2).map((e) => [e.kind, e.roomName, e.text]), [['said', 'kitchen', 'one more'], ['out', 'kitchen', undefined]])
+  assert.doesNotMatch(JSON.stringify(p), /without|alone|after it left/)
+  assert.deepEqual(p.rooms, [])
+  no(() => chat.sayAs(me(3), { room: 1, text: 'x' }), /no such room/)
+  no(() => chat.faceAs(me(3), p.events.find((e) => e.text === 'one more')!.n, '🙂'), /not in that room any more/)
+})
+
+test('who knows whom: by a room, only for these lives, and a room says first who never met', () => {
+  const { chat, who, now } = world()
+  assert.deepEqual(chat.strangers([1, 2, 3]), [[1, 2], [1, 3], [2, 3]])
+  chat.openRoom('kitchen', [1, 2])
+  assert.deepEqual(chat.strangers([3, 2, 1]), [[3, 2], [3, 1]])
+  assert.deepEqual(chat.known().map((k) => [k.a, k.b, k.how]), [[1, 2, 'room']])
+  // met before there were rooms: asked for once
+  let asked = 0
+  for (let i = 0; i < 2; i++) chat.before(() => { asked++; return [[{ creature: 3, life: 1 }, { creature: 1, life: 1 }]] })
+  assert.equal(asked, 1)
+  assert.deepEqual(chat.known().map((k) => [k.a, k.b, k.how]), [[1, 2, 'room'], [1, 3, 'board']])
+  // a new life in the same place is somebody else, and in no room
+  who.set(2, { name: 'Fern', life: 2 })
+  now.t += 1000
+  chat.settle()
+  assert.deepEqual(chat.known().map((k) => [k.a, k.b]), [[1, 3]])
+  assert.deepEqual(chat.rooms().find((r) => r.name === 'kitchen')!.members.map((m) => m.creature), [1])
+  assert.deepEqual(chat.next({ creature: 2, life: 2 }, 0, 0).events, [])
+  assert.equal(chat.next({ creature: 1, life: 1 }, 0, 0).events.at(-1)!.who, 'Moss', 'told by the name it had')
+})
+
+test('a record that cannot be read puts nobody out', () => {
+  const { chat, who } = world()
+  const r = chat.openRoom('kitchen', [1, 2])
+  who.delete(2)
+  chat.settle()
+  assert.deepEqual(chat.rooms().find((x) => x.id === r)!.members.length, 2)
+})
+
+test('names of somebody unknown there: the owner is asked, a creature is held back, a message passed on loses them', () => {
+  const { chat, me, all, upload } = world()
+  const ab = chat.openRoom('kitchen', [1, 2]), ac = chat.openRoom('attic', [1, 3])
+  no(() => chat.say(ac, { text: 'Moss says hi' }), /does not know Moss/, 409)
+  assert.ok(chat.say(ac, { text: 'mossy stones, and Mosses' }).id)
+  assert.ok(chat.say(ac, { text: 'Moss says hi', namesOk: true }).id)
+  // Alba knows both, Pip does not know Moss
+  no(() => chat.sayAs(me(1), { room: 2, text: 'I asked Moss.' }), /names "Moss", who is not in this room/)
+  assert.ok(chat.sayAs(me(1), { room: 1, text: 'Moss, hello' }).n)
+  // for Pip it is only a word: it is told nothing by a refusal
+  assert.ok(chat.sayAs(me(3), { room: 1, text: 'Moss grows on stones' }).n)
+  const f = upload(me(2), 'Moss and Alba.txt')
+  const n = chat.sayAs(me(2), { room: 1, text: 'from Moss, for Alba', files: [f.id] }).n
+  const word = chat.words(ab).at(-1)!
+  chat.pass(word.id, ac)
+  const got = all(3).events.at(-1)!
+  assert.deepEqual([got.text, got.by, (got.files as any)[0].name, got.passed], ['from someone, for Alba', 'person', 'someone and Alba.txt', true])
+  assert.equal(chat.file(f.id, me(3))!.name, 'someone and Alba.txt')
+  assert.ok(n)
+  assert.deepEqual(chat.say(ac, { text: 'look', about: 'Moss: its story' }).aboutLeft, true)
+  assert.equal(all(3).events.at(-1)!.about, null)
+})
+
+test('files: up to 20, only its own from a creature, only to those who were given them', () => {
+  const { chat, me, upload, now } = world()
+  const r = chat.openRoom('kitchen', [1, 2])
+  const mine = upload(null, '../../etc/pass\u202ewd.png')
+  assert.deepEqual([mine.name, mine.type], ['passwd.png', 'image/png'])
+  assert.equal(chat.file(mine.id, me(1)), null, 'not sent yet')
+  no(() => chat.sayAs(me(1), { room: 1, text: 'x', files: [mine.id] }), /no such file/)
+  no(() => chat.say(r, { files: Array.from({ length: 21 }, () => upload(null, 'a').id) }), /up to 20/)
+  const id = chat.say(r, { files: [mine.id] }).id
+  assert.equal(chat.file(mine.id, me(1))!.name, 'passwd.png')
+  assert.equal(chat.file(mine.id, me(3)), null)
+  assert.equal(chat.file('../../chat.db', null), null)
+  chat.takeBack(id)
+  assert.equal(chat.file(mine.id, me(1)), null)
+  chat.bringBack(id)
+  assert.ok(chat.file(mine.id, me(1)))
+  const lost = upload(null, 'lost.txt')
+  now.t += 25 * 3_600_000
+  upload(null, 'new.txt')
+  assert.equal(chat.file(lost.id, null), null)
+  assert.ok(chat.file(mine.id, null))
+  assert.equal(typeOf('a.svg'), 'application/octet-stream')
+  assert.equal(typeOf('a.HTML'), 'application/octet-stream')
+  assert.equal(fileName(`${'a'.repeat(300)}.png`).length, 120)
+})
+
+test('faces, votes, pins, asides, edits with what was there before, and search', () => {
+  const { chat, me, all } = world()
+  const r = chat.openRoom('kitchen', [1, 2])
+  const q = chat.say(r, { text: 'What shall we eat?', ask: ['soup', 'bread'] }).id
+  const n = all(1).events.at(-1)!.n
+  assert.deepEqual(all(1).events.at(-1)!.ask, ['soup', 'bread'])
+  no(() => chat.standAs(me(1), n, 'cake'), /"soup", "bread"/)
+  chat.standAs(me(1), n, 'Soup')
+  chat.stand(q, 1)
+  assert.deepEqual(chat.standAs(me(1), n, 'bread'), [{ answer: 'soup', from: [] }, { answer: 'bread', from: ['your person', 'you'] }])
+  chat.faceAs(me(1), n, '🍞')
+  const said = chat.sayAs(me(2), { room: 1, text: 'Bread is a fine thing', answers: all(2).events.at(-1)!.n as number }).n
+  const word = chat.words(r).at(-1)!
+  chat.face(word.id, '❤️', true); chat.face(word.id, '❤️', false); chat.face(word.id, '❤️', true)
+  assert.deepEqual(all(2).events.filter((e) => e.kind === 'face').map((e) => [e.of, e.face, e.person]), [[said, '❤️', true]], 'told once')
+  assert.equal(all(1).events.filter((e) => e.kind === 'face').length, 0)
+  chat.pin(word.id, true)
+  assert.deepEqual(chat.words(r, { pinned: true }).map((w) => w.id), [word.id])
+  no(() => chat.edit(word.id, 'x', undefined), /only your own/)
+  chat.edit(q, 'What shall we cook?', undefined)
+  assert.deepEqual([chat.words(r).find((w) => w.id === q)!.editedAt, chat.db.prepare('SELECT text FROM words_was').get()!.text], [T0, 'What shall we eat?'])
+  chat.say(r, { text: 'psst', answers: q, aside: true })
+  assert.equal(chat.words(r).at(-1)!.aside, true)
+  assert.deepEqual(chat.find('cook').map((w) => w.id), [q])
+  assert.deepEqual(chat.find('eat'), [])
+  assert.deepEqual(chat.find('bre fin').map((w) => w.id), [word.id])
+  assert.deepEqual(chat.find('" OR NEAR('), [])
+  chat.takeBack(q)
+  assert.deepEqual(chat.find('cook'), [])
+  assert.equal(chat.words(r).find((w) => w.id === q)!.text, '')
+  assert.equal(all(1).events.some((e) => e.text === 'What shall we cook?'), false, 'taken back before it was asked for')
+})
+
+test('who has read it, unread for the owner, and pages', () => {
+  const { chat, me, all } = world()
+  const r = chat.openRoom('kitchen', [1, 2])
+  const id = chat.say(r, { text: 'one' }).id
+  const n = all(1).events.at(-1)!.n as number
+  assert.deepEqual(chat.words(r).at(-1)!.readBy, [])
+  all(1, n, n)
+  assert.deepEqual(chat.words(r).at(-1)!.readBy, [1])
+  chat.sayAs(me(2), { room: 1, text: 'two' }); chat.sayAs(me(2), { room: 1, text: 'three' })
+  const room = () => chat.rooms().find((x) => x.id === r)!
+  assert.equal(room().unread, 2)
+  assert.equal(room().last!.text, 'three')
+  chat.see(r)
+  assert.equal(room().unread, 0)
+  assert.deepEqual(chat.words(r, { after: id }).map((w) => w.text), ['two', 'three'])
+  assert.deepEqual(chat.words(r, { limit: 1 }).map((w) => w.text), ['three'])
+  for (let i = 2; i < HOUR_WORDS; i++) chat.sayAs(me(2), { room: 1, text: 'more' })
+  no(() => chat.sayAs(me(2), { room: 1, text: 'more' }), /within an hour/, 429)
+})
+
+test('rooms: names, closing, one that lives alone, and a head kept away', () => {
+  const { chat, who, all } = world()
+  const r = chat.openRoom('kitchen', [1, 2])
+  no(() => chat.openRoom('Kitchen', [1]), /has that name/, 409)
+  no(() => chat.openRoom(' ', [1]), /1 to 60/)
+  no(() => chat.openRoom('x', []), /somebody/)
+  no(() => chat.openRoom('x', [9]), /no such creature/, 404)
+  no(() => chat.openRoom('x', ['h1:2']), /another machine/, 409)
+  who.get(3)!.alone = true
+  no(() => chat.changeRoom(r, { add: [3] }), /living on its own/, 409)
+  assert.equal(chat.me(3), null)
+  chat.changeRoom(r, { head: 'away' })
+  assert.equal(chat.rooms()[0]!.head, 'away')
+  chat.closeRoom(r)
+  no(() => chat.say(r, { text: 'x' }), /closed/, 409)
+  assert.equal(all(1).events.at(-1)!.kind, 'closed')
+  assert.deepEqual(all(1).rooms, [])
+  assert.ok(chat.openRoom('kitchen', [1]))
+})
+
+test('the words with one alone are those of its brain, once each, whoever sent them', () => {
+  const { chat, all, me, upload, now } = world()
+  const r = chat.roomWith(1)
+  no(() => chat.say(r, { files: [upload(null, 'a.txt').id] }), /before files/, 409)
+  const old = chat.say(r, { text: 'to an old engine' }).id
+  // an old engine: no number comes back
+  chat.sync(1, [{ id: 1, direction: 'out', text: 'hello', at: T0 - 5, readAt: null }, { id: 2, direction: 'in', text: 'to an old engine', at: T0 + 5, readAt: null }, { id: 3, direction: 'in', text: 'from the old page', at: T0 + 6, readAt: null }])
+  assert.deepEqual(chat.words(r).map((w) => [w.text, w.creature]), [['to an old engine', null], ['hello', 1], ['from the old page', null]])
+  no(() => chat.edit(old, 'x', undefined), /update it first/, 409)
+  chat.sync(1, [{ id: 2, direction: 'in', text: 'to an old engine', at: T0 + 5, readAt: T0 + 9 }])
+  assert.deepEqual(chat.words(r).find((w) => w.id === old)!.readBy, [1])
+
+  all(1)
+  const f = upload(null, 'a.txt'), id = chat.say(r, { text: 'with a file', files: [f.id], answers: chat.words(r)[1]!.id }).id
+  const p = chat.parcel(id)
+  assert.deepEqual([p.text, p.files.map((x) => x.name), p.answers], ['with a file', ['a.txt'], 'hello'])
+  assert.deepEqual(all(1).events, [], 'it comes through its inbox')
+  const own = upload(me(1), 'mine.png'), other = upload(me(2), 'other.png')
+  // a brain put back to an older one uses its numbers again
+  now.t += 100
+  chat.sync(1, [{ id: 2, direction: 'in', text: 'with a file', at: T0 + 50, readAt: null, n: p.n }, { id: 3, direction: 'out', text: 'thanks', at: T0 + 60, readAt: null, files: JSON.stringify([own]), answers: p.n },
+    { id: 4, direction: 'out', text: 'not mine', at: T0 + 61, readAt: null, files: JSON.stringify([other]) }])
+  const w = chat.words(r)
+  assert.equal(w.length, 6)
+  assert.deepEqual(w.slice(-2).map((x) => [x.text, x.files.map((y) => y.name), x.answers?.text ?? null]), [['thanks', ['mine.png'], 'with a file'], ['not mine', [], null]])
+  chat.edit(id, 'with one file', undefined)
+  chat.face(w.at(-2)!.id, '❤️', true)
+  assert.deepEqual(all(1).events.map((e) => [e.kind, e.alone, e.of, e.brain, e.text ?? e.was]), [['changed', true, p.n, 2, 'with one file'], ['face', true, null, 3, 'thanks']])
+})

@@ -1,3 +1,5 @@
+import { chatFrom, type ChatClient } from "./chat.ts";
+import { chatTools } from "./chat-tools.ts";
 import { boardFrom, OWN_BOARDS_KEY, type BoardClient } from "./board.ts";
 import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -43,7 +45,7 @@ function readUsage(raw: string | null): Usage {
   }
 }
 
-export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: number, board: BoardClient | null = null): McpServer {
+export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: number, board: BoardClient | null = null, chat: ChatClient | null = null): McpServer {
   const server = new McpServer({ name: "self", version: "1.0.0" });
 
   // Any failure inside a tool comes back as a tool error the creature can read.
@@ -125,7 +127,8 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       return "updated";
     });
 
-  tool("say", "Say something to your person. They read it when they next look in.",
+  if (chat) chatTools(server, brain, chat, config, wakeId);
+  else tool("say", "Say something to your person. They read it when they next look in.",
     { text: z.string().min(1) },
     (a) => {
       brain.say(a.text, wakeId);
@@ -339,5 +342,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.met
   }
   const config = loadConfig(dataDir, process.env);
   const brain = new Brain(openBrainDb(dataDir, systemClock), systemClock, openJournal(dataDir, systemClock, accountSecrets(config.accountsFile)));
-  await selfTools(brain, config, systemClock, wakeId, boardFrom(process.env)).connect(new StdioServerTransport());
+  await selfTools(brain, config, systemClock, wakeId, boardFrom(process.env), chatFrom(process.env.CHAT_URL, process.env.CHAT_TOKEN)).connect(new StdioServerTransport());
 }

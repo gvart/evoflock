@@ -1,0 +1,690 @@
+import { randomBytes } from 'node:crypto'
+import { chmodSync, existsSync, mkdirSync, rmSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { oneLine } from './board.ts'
+
+/** The one chat of the house (KEEPER_DATA/board/chat.db): a room with each creature alone, and rooms with several, which
+ *  only the owner makes. The web app and the board service each hold it open.
+ *
+ *  What a creature is given is in `feed` and nowhere else: one line for each thing it may know, numbered for it alone. So it
+ *  sees nothing of a room it is not in, not even a gap in the numbers, and nothing from before it came. */
+
+export const MAX_WORDS = 4000
+export const MAX_FILES = 20
+export const MAX_FILE = 100 * 1024 * 1024
+/** what the files of one creature may take together */
+export const MAX_KEPT = 2 * 1024 * 1024 * 1024
+export const HOUR_WORDS = 60
+const MAX_NAME = 60
+const MAX_FILE_NAME = 120
+const MAX_ABOUT = 200
+const MAX_OPTIONS = 6
+const FEED_PAGE = 100
+const HOUR = 3_600_000
+const DAY = 24 * HOUR
+export const PERSON = 0
+const NEWCOMER = 'a newcomer'
+const SOMEONE = 'someone'
+
+/** Who lives where. `life` is null when nobody does, and undefined when that cannot be told now. */
+export type People = {
+  ids(): number[]
+  name(id: number): string | null
+  life(id: number): { id: number; bornAt: number; alone: boolean } | null | undefined
+}
+export type Life = { creature: number; life: number }
+export type FileRef = { id: string; name: string; type: string; size: number }
+export type RoomView = {
+  id: number; kind: 'one' | 'room'; name: string | null; creature: number | null; closed: boolean; head: string | null; createdAt: number
+  members: { creature: number; name: string | null; since: number; /** its engine knows of rooms */ hears: boolean }[]; unread: number; last: WordView | null
+}
+export type WordView = {
+  id: number; room: number; kind: 'said' | 'came' | 'went' | 'named' | 'closed'; creature: number | null; name: string | null; text: string; at: number
+  editedAt: number | null; gone: boolean; answers: { id: number; name: string | null; text: string } | null; aside: boolean; about: string | null; passed: boolean
+  files: FileRef[]; faces: { face: string; who: number[] }[]; ask: { text: string; who: number[] }[] | null; pinned: boolean; readBy: number[]
+}
+/** A row of `messages` in a creature's own brain. */
+export type BrainWord = { id: number; direction: 'in' | 'out'; text: string; at: number; readAt: number | null; n?: number | null; files?: string | null; answers?: number | null }
+export type Draft = { text?: unknown; files?: unknown; about?: unknown; answers?: unknown; aside?: unknown; ask?: unknown
+  /** the owner was asked about the names in it, and said yes */
+  namesOk?: unknown }
+
+/** Something that cannot be done, in words for whoever asked. */
+export class No extends Error {
+  readonly status: number
+  readonly more: Record<string, unknown>
+  constructor(message: string, status = 400, more: Record<string, unknown> = {}) { super(message); this.status = status; this.more = more }
+}
+type Row = Record<string, unknown>
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS rooms (id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('one','room')), name TEXT, creature INTEGER, life INTEGER,
+  created_at INTEGER NOT NULL, closed_at INTEGER, head TEXT, read_id INTEGER NOT NULL DEFAULT 0);
+CREATE UNIQUE INDEX IF NOT EXISTS rooms_one ON rooms(creature, life) WHERE kind = 'one';
+CREATE TABLE IF NOT EXISTS members (room_id INTEGER NOT NULL REFERENCES rooms(id), creature INTEGER NOT NULL, life INTEGER NOT NULL, name TEXT,
+  /* the number of the room for this creature */ n INTEGER NOT NULL, joined_at INTEGER NOT NULL, left_at INTEGER, PRIMARY KEY (room_id, creature, life));
+CREATE TABLE IF NOT EXISTS words (id INTEGER PRIMARY KEY, room_id INTEGER NOT NULL REFERENCES rooms(id), kind TEXT NOT NULL DEFAULT 'said',
+  /* 0 is the owner */ creature INTEGER NOT NULL, life INTEGER NOT NULL, name TEXT, text TEXT NOT NULL, at INTEGER NOT NULL, edited_at INTEGER, gone_at INTEGER,
+  answers INTEGER REFERENCES words(id), aside INTEGER NOT NULL DEFAULT 0, about TEXT, passed INTEGER NOT NULL DEFAULT 0, ask TEXT, pinned_at INTEGER,
+  /* the same words in a creature's own brain, for a room with it alone */ brain_id INTEGER, brain_at INTEGER, read_at INTEGER);
+CREATE INDEX IF NOT EXISTS words_room ON words(room_id, id);
+CREATE TABLE IF NOT EXISTS words_was (word_id INTEGER NOT NULL REFERENCES words(id), text TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE VIRTUAL TABLE IF NOT EXISTS words_fts USING fts5(text, content='words', content_rowid='id');
+CREATE TRIGGER IF NOT EXISTS words_ai AFTER INSERT ON words BEGIN INSERT INTO words_fts(rowid, text) VALUES (new.id, new.text); END;
+CREATE TRIGGER IF NOT EXISTS words_ad AFTER DELETE ON words BEGIN INSERT INTO words_fts(words_fts, rowid, text) VALUES ('delete', old.id, old.text); END;
+CREATE TRIGGER IF NOT EXISTS words_au AFTER UPDATE OF text ON words BEGIN
+  INSERT INTO words_fts(words_fts, rowid, text) VALUES ('delete', old.id, old.text); INSERT INTO words_fts(rowid, text) VALUES (new.id, new.text); END;
+CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, creature INTEGER NOT NULL, life INTEGER NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL, size INTEGER NOT NULL, at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS word_files (word_id INTEGER NOT NULL REFERENCES words(id), pos INTEGER NOT NULL, file_id TEXT NOT NULL REFERENCES files(id), name TEXT NOT NULL, PRIMARY KEY (word_id, pos));
+CREATE INDEX IF NOT EXISTS word_files_file ON word_files(file_id);
+CREATE TABLE IF NOT EXISTS faces (word_id INTEGER NOT NULL REFERENCES words(id), creature INTEGER NOT NULL, face TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (word_id, creature, face));
+CREATE TABLE IF NOT EXISTS stands (word_id INTEGER NOT NULL REFERENCES words(id), creature INTEGER NOT NULL, option INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (word_id, creature));
+CREATE TABLE IF NOT EXISTS feed (creature INTEGER NOT NULL, life INTEGER NOT NULL, n INTEGER NOT NULL, kind TEXT NOT NULL, room_id INTEGER NOT NULL, word_id INTEGER, data TEXT, at INTEGER NOT NULL,
+  PRIMARY KEY (creature, life, n)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS feed_word ON feed(word_id, kind);
+CREATE TABLE IF NOT EXISTS heard (creature INTEGER NOT NULL, life INTEGER NOT NULL, read_n INTEGER NOT NULL DEFAULT 0, called_at INTEGER NOT NULL, PRIMARY KEY (creature, life));
+CREATE TABLE IF NOT EXISTS met (a INTEGER NOT NULL, a_life INTEGER NOT NULL, b INTEGER NOT NULL, b_life INTEGER NOT NULL, how TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (a, a_life, b, b_life));
+`
+
+/** On one line, without what cannot be seen; null when nothing is left. */
+const line = (v: unknown): string | null => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]+/g, ' ').replace(/\s+/g, ' ').trim() || null : null)
+const excerpt = (t: string, n = 120) => { const s = t.replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s }
+const FILE_ID = /^[a-f0-9]{24}$/
+/** A file's own name, without its folders or anything that is not to be seen. */
+export function fileName(v: unknown): string {
+  const s = (typeof v === 'string' ? v : '').split(/[/\\]/).pop()!.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, '').trim().replace(/^\.+/, '')
+  if (s.length <= MAX_FILE_NAME) return s || 'file'
+  const end = /\.[\w-]{1,12}$/.exec(s)?.[0] ?? ''
+  return s.slice(0, MAX_FILE_NAME - end.length) + end
+}
+const TYPES: Record<string, string> = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', mp3: 'audio/mpeg', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', wav: 'audio/wav', m4a: 'audio/mp4', flac: 'audio/flac',
+  mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg', mov: 'video/quicktime',
+}
+/** By its name alone, and only what a page can show without running anything of it. */
+export const typeOf = (name: string): string => TYPES[/\.([^.]+)$/.exec(name.toLowerCase())?.[1] ?? ''] ?? 'application/octet-stream'
+
+const nameRe = (name: string) => new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'gu')
+
+export class Chat {
+  readonly db: DatabaseSync
+  readonly folder: string
+  private readonly now: () => number
+  private readonly people: People
+  constructor(path: string, now: () => number, people: People) {
+    mkdirSync(dirname(path), { recursive: true })
+    this.folder = join(dirname(path), 'chat-files')
+    mkdirSync(this.folder, { recursive: true, mode: 0o750 })
+    this.now = now
+    this.people = people
+    this.db = new DatabaseSync(path)
+    this.db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
+    this.db.exec(SCHEMA)
+    try { chmodSync(path, 0o640) } catch { /* the other service made it */ }
+  }
+  close(): void { this.db.close() }
+
+  private one(sql: string, ...a: (string | number | null)[]): Row | undefined { return this.db.prepare(sql).get(...a) as Row | undefined }
+  private all(sql: string, ...a: (string | number | null)[]): Row[] { return this.db.prepare(sql).all(...a) as Row[] }
+  private run(sql: string, ...a: (string | number | null)[]) { return this.db.prepare(sql).run(...a) }
+  private tx<T>(fn: () => T): T {
+    if (this.db.isTransaction) return fn()
+    this.db.exec('BEGIN IMMEDIATE')
+    try { const v = fn(); this.db.exec('COMMIT'); return v } catch (err) { this.db.exec('ROLLBACK'); throw err }
+  }
+
+  // ---- who is who
+  private nameFor(id: number): string { return oneLine(this.people.name(id)) ?? NEWCOMER }
+  /** The life of whoever lives there and can be written to. */
+  private living(id: unknown): Life {
+    if (typeof id === 'string' && /^h\d+:\d+$/.test(id)) throw new No('that is not possible yet for a creature on another machine', 409)
+    if (typeof id !== 'number' || !this.people.ids().includes(id)) throw new No('no such creature', 404)
+    const l = this.people.life(id)
+    if (!l) throw new No('nobody lives there', 409)
+    if (l.alone) throw new No(`${this.nameFor(id)} is living on its own; Talk is closed`, 409)
+    return { creature: id, life: l.id }
+  }
+  private met(x: Life, y: Life): boolean {
+    const [a, b] = x.creature < y.creature ? [x, y] : [y, x]
+    return this.one('SELECT 1 AS y FROM met WHERE a = ? AND a_life = ? AND b = ? AND b_life = ?', a.creature, a.life, b.creature, b.life) !== undefined
+  }
+  /** From now on each of these knows every other one. */
+  meet(all: Life[], how: string): void {
+    for (const a of all) for (const b of all) if (a.creature < b.creature) this.run('INSERT OR IGNORE INTO met VALUES (?, ?, ?, ?, ?, ?)', a.creature, a.life, b.creature, b.life, how, this.now())
+  }
+  /** Those living now who know each other, and how they met. */
+  known(): { a: number; b: number; how: string; at: number }[] {
+    const life = new Map(this.people.ids().map((id) => [id, this.people.life(id)?.id]))
+    return this.all('SELECT * FROM met ORDER BY at, a, b').filter((r) => life.get(r.a as number) === r.a_life && life.get(r.b as number) === r.b_life)
+      .map((r) => ({ a: r.a as number, b: r.b as number, how: r.how as string, at: r.at as number }))
+  }
+  /** Which of these have never met. */
+  strangers(ids: unknown): [number, number][] {
+    const l = this.several(ids)
+    return l.flatMap((a, i) => l.slice(i + 1).filter((b) => !this.met(a, b)).map((b): [number, number] => [a.creature, b.creature]))
+  }
+  private several(ids: unknown): Life[] {
+    if (!Array.isArray(ids) || ids.length > 250) throw new No('members must be a list of creature ids')
+    return [...new Set(ids)].map((id) => this.living(id))
+  }
+  /** Runs once, when this chat is new: whom creatures already met by name before there were rooms. */
+  before(fn: () => [Life, Life][]): void {
+    if (this.one("SELECT 1 AS y FROM meta WHERE key = 'before'")) return
+    const pairs = fn()
+    this.tx(() => {
+      for (const p of pairs) this.meet(p, 'board')
+      this.run("INSERT OR IGNORE INTO meta VALUES ('before', ?)", String(this.now()))
+    })
+  }
+  /** Names in these texts of creatures that one of the readers does not know. By a creature, only those it knows itself count:
+   *  for any other it is just a word, and to say more would tell it that somebody has that name. */
+  private unknownNames(texts: string[], readers: Life[], by: Life | null): string[] {
+    const here = new Set([...readers, ...(by ? [by] : [])].map((r) => r.creature))
+    const own = new Set([...here].map((id) => this.people.name(id)))
+    return this.people.ids().flatMap((id) => {
+      const name = oneLine(this.people.name(id)), l = this.people.life(id)
+      if (here.has(id) || !name || !l || own.has(name)) return []
+      const it = { creature: id, life: l.id }
+      if ((by && !this.met(by, it)) || readers.every((r) => this.met(r, it))) return []
+      return texts.some((t) => nameRe(name).test(t)) ? [name] : []
+    })
+  }
+
+  // ---- rooms
+  private room(id: unknown): Row {
+    const r = typeof id === 'number' && Number.isInteger(id) ? this.one('SELECT * FROM rooms WHERE id = ?', id) : undefined
+    if (!r) throw new No('no such room', 404)
+    return r
+  }
+  private open(id: unknown): Row {
+    const r = this.room(id)
+    if (r.closed_at !== null) throw new No('this room is closed', 409)
+    return r
+  }
+  private inRoom(roomId: number): Life[] {
+    return this.all('SELECT creature, life FROM members WHERE room_id = ? AND left_at IS NULL ORDER BY creature', roomId).map((r) => ({ creature: r.creature as number, life: r.life as number }))
+  }
+  /** What it says of the room is how things are now: read later, by one who has left since, it must not tell more. */
+  private tell(to: Life[], kind: string, roomId: number, wordId: number | null, data: Row = {}): void {
+    const { name } = this.room(roomId)
+    for (const l of to) this.run(`INSERT INTO feed SELECT ?, ?, coalesce(max(n), 0) + 1, ?, ?, ?, ?, ? FROM feed WHERE creature = ? AND life = ?`,
+      l.creature, l.life, kind, roomId, wordId, JSON.stringify({ ...(name === null ? {} : { roomName: name }), ...data }), this.now(), l.creature, l.life)
+  }
+  private roomName(name: unknown, not?: number): string {
+    const n = line(name)
+    if (!n || n.length > MAX_NAME) throw new No(`a name must be 1 to ${MAX_NAME} characters`)
+    if (this.one("SELECT 1 AS y FROM rooms WHERE kind = 'room' AND closed_at IS NULL AND name = ? COLLATE NOCASE AND id IS NOT ?", n, not ?? null)) throw new No('an open room has that name already', 409)
+    return n
+  }
+  private mark(roomId: number, kind: WordView['kind'], l: Life | null, text = ''): void {
+    this.run('INSERT INTO words (room_id, kind, creature, life, name, text, at) VALUES (?, ?, ?, ?, ?, ?, ?)', roomId, kind, l?.creature ?? PERSON, l?.life ?? 0, l ? this.nameFor(l.creature) : null, text, this.now())
+  }
+
+  openRoom(name: unknown, ids: unknown): number {
+    const who = this.several(ids)
+    if (who.length === 0) throw new No('a room needs somebody in it')
+    return this.tx(() => {
+      const id = Number(this.run("INSERT INTO rooms (kind, name, created_at) VALUES ('room', ?, ?)", this.roomName(name), this.now()).lastInsertRowid)
+      this.let(id, who)
+      return id
+    })
+  }
+  private let(roomId: number, who: Life[]): void {
+    const before = this.inRoom(roomId)
+    const fresh = who.filter((w) => !before.some((b) => b.creature === w.creature && b.life === w.life))
+    for (const w of fresh) {
+      const n = (this.one('SELECT coalesce(max(n), 0) + 1 AS n FROM members WHERE creature = ? AND life = ?', w.creature, w.life) as { n: number }).n
+      this.run('INSERT INTO members (room_id, creature, life, name, n, joined_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET left_at = NULL, joined_at = excluded.joined_at, name = excluded.name',
+        roomId, w.creature, w.life, this.nameFor(w.creature), n, this.now())
+      this.mark(roomId, 'came', w)
+    }
+    this.meet([...before, ...fresh], 'room')
+    for (const w of fresh) {
+      this.tell([w], 'in', roomId, null, { with: this.inRoom(roomId).filter((l) => l.creature !== w.creature).map((l) => this.nameFor(l.creature)) })
+      this.tell(before, 'came', roomId, null, { who: this.nameFor(w.creature) })
+    }
+  }
+  changeRoom(id: unknown, set: { name?: unknown; add?: unknown; remove?: unknown; head?: unknown }): void {
+    this.tx(() => {
+      const r = this.open(id), roomId = r.id as number
+      if (set.head !== undefined) {
+        if (set.head !== null && !['pinned', 'closed', 'away'].includes(set.head as string)) throw new No('head must be pinned, closed, away or null')
+        this.run('UPDATE rooms SET head = ? WHERE id = ?', set.head as string | null, roomId)
+      }
+      if (set.name === undefined && set.add === undefined && set.remove === undefined) return
+      if (r.kind !== 'room') throw new No('this room is for the two of you', 409)
+      if (set.name !== undefined) {
+        const name = this.roomName(set.name, roomId)
+        if (name !== r.name) {
+          this.run('UPDATE rooms SET name = ? WHERE id = ?', name, roomId)
+          this.mark(roomId, 'named', null, name)
+          this.tell(this.inRoom(roomId), 'named', roomId, null, { was: r.name })
+        }
+      }
+      if (set.remove !== undefined) {
+        if (!Array.isArray(set.remove)) throw new No('remove must be a list of creature ids')
+        for (const l of this.inRoom(roomId).filter((m) => (set.remove as unknown[]).includes(m.creature))) this.out(roomId, l)
+      }
+      if (set.add !== undefined) this.let(roomId, this.several(set.add))
+    })
+  }
+  private out(roomId: number, l: Life, name = this.nameFor(l.creature)): void {
+    this.run('UPDATE members SET left_at = ?, name = ? WHERE room_id = ? AND creature = ? AND life = ?', this.now(), name, roomId, l.creature, l.life)
+    this.run("INSERT INTO words (room_id, kind, creature, life, name, text, at) VALUES (?, 'went', ?, ?, ?, '', ?)", roomId, l.creature, l.life, name, this.now())
+    this.tell([l], 'out', roomId, null)
+    this.tell(this.inRoom(roomId), 'went', roomId, null, { who: name })
+  }
+  closeRoom(id: unknown): void {
+    this.tx(() => {
+      const r = this.open(id), roomId = r.id as number
+      if (r.kind !== 'room') throw new No('this room is for the two of you', 409)
+      this.mark(roomId, 'closed', null)
+      this.tell(this.inRoom(roomId), 'closed', roomId, null)
+      this.run('UPDATE members SET left_at = ? WHERE room_id = ? AND left_at IS NULL', this.now(), roomId)
+      this.run('UPDATE rooms SET closed_at = ? WHERE id = ?', this.now(), roomId)
+    })
+  }
+  /** Whoever has died since is in no room any more. A new life in the same place knows nobody and is in none. */
+  settle(): void {
+    const over = (id: number, life: number) => { const l = this.people.life(id); return l !== undefined && l?.id !== life }
+    const gone = this.all('SELECT room_id, creature, life, name FROM members WHERE left_at IS NULL').filter((m) => over(m.creature as number, m.life as number))
+    const ones = this.all("SELECT id, creature, life FROM rooms WHERE kind = 'one' AND closed_at IS NULL").filter((r) => over(r.creature as number, r.life as number))
+    if (gone.length + ones.length === 0) return
+    this.tx(() => {
+      for (const m of gone) this.out(m.room_id as number, { creature: m.creature as number, life: m.life as number }, m.name as string)
+      for (const r of ones) this.run('UPDATE rooms SET closed_at = ? WHERE id = ?', this.now(), r.id as number)
+    })
+  }
+  /** The room with one creature alone, made the first time. */
+  roomWith(id: unknown): number {
+    const l = typeof id === 'number' && this.people.ids().includes(id) ? this.people.life(id) : null
+    if (!l) throw new No('nobody lives there', 404)
+    this.run("INSERT OR IGNORE INTO rooms (kind, creature, life, created_at) VALUES ('one', ?, ?, ?)", id as number, l.id, this.now())
+    return (this.one("SELECT id FROM rooms WHERE kind = 'one' AND creature = ? AND life = ?", id as number, l.id) as { id: number }).id
+  }
+
+  // ---- words
+  private word(id: unknown): Row {
+    const w = typeof id === 'number' && Number.isInteger(id) ? this.one("SELECT * FROM words WHERE id = ? AND kind = 'said'", id) : undefined
+    if (!w) throw new No('no such message', 404)
+    return w
+  }
+  private readers(room: Row): Life[] {
+    return room.kind === 'one' ? [{ creature: room.creature as number, life: room.life as number }] : this.inRoom(room.id as number)
+  }
+  private textOf(v: unknown, mayBeEmpty: boolean): string {
+    if (v === undefined && mayBeEmpty) return ''
+    if (typeof v !== 'string' || v.length > MAX_WORDS || (!mayBeEmpty && !v.trim())) throw new No(`text must be 1 to ${MAX_WORDS} characters`)
+    return v
+  }
+  /** The files of a message, by whoever may put them there: a creature only its own. */
+  private filesOf(v: unknown, by: Life | null): FileRef[] {
+    if (v === undefined) return []
+    if (!Array.isArray(v) || v.length > MAX_FILES || new Set(v).size !== v.length) throw new No(`files must be a list of up to ${MAX_FILES} files`)
+    return v.map((id) => {
+      const f = typeof id === 'string' ? this.one('SELECT * FROM files WHERE id = ?', id) : undefined
+      if (!f || (by && (f.creature !== by.creature || f.life !== by.life))) throw new No('no such file', 404)
+      return { id: f.id as string, name: f.name as string, type: f.type as string, size: f.size as number }
+    })
+  }
+  private put(room: Row, by: Life | null, w: { text: string; files: FileRef[]; answers?: number | null; aside?: boolean; about?: string | null; passed?: boolean; ask?: string[] | null; at?: number }): number {
+    const id = Number(this.run('INSERT INTO words (room_id, creature, life, name, text, at, answers, aside, about, passed, ask) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      room.id as number, by?.creature ?? PERSON, by?.life ?? 0, by ? this.nameFor(by.creature) : null, w.text, w.at ?? this.now(), w.answers ?? null, w.aside ? 1 : 0, w.about ?? null, w.passed ? 1 : 0, w.ask ? JSON.stringify(w.ask) : null).lastInsertRowid)
+    w.files.forEach((f, i) => this.run('INSERT INTO word_files VALUES (?, ?, ?, ?)', id, i, f.id, f.name))
+    return id
+  }
+
+  /** The owner says something in a room. */
+  say(roomId: unknown, d: Draft): { id: number; /** what it was about was left out, as it named somebody unknown there */ aboutLeft?: true } {
+    return this.tx(() => {
+      const room = this.open(roomId), to = this.readers(room)
+      if (to.length === 0) throw new No('nobody is in this room', 409)
+      if (room.kind === 'one') this.living(room.creature)
+      const files = this.filesOf(d.files, null)
+      if (files.length && room.kind === 'one') this.takesFiles(room)
+      const text = this.textOf(d.text, files.length > 0)
+      let ask: string[] | null = null
+      if (d.ask !== undefined) {
+        const l = Array.isArray(d.ask) ? d.ask.map(line) : []
+        if (l.length < 2 || l.length > MAX_OPTIONS || l.some((x) => !x || x.length > 100) || new Set(l).size !== l.length) throw new No(`ask must be 2 to ${MAX_OPTIONS} different answers of up to 100 characters`)
+        if (room.kind !== 'room') throw new No('a question for everyone needs a room', 409)
+        ask = l as string[]
+      }
+      let answers: number | null = null
+      if (d.answers !== undefined) {
+        const w = this.word(d.answers)
+        if (w.room_id !== room.id || w.gone_at !== null) throw new No('no such message', 404)
+        answers = w.id as number
+      }
+      if (d.aside === true && answers === null) throw new No('say which message it is about')
+      const about = line(d.about)?.slice(0, MAX_ABOUT) ?? null
+      const names = this.unknownNames([text, ...(ask ?? []), ...files.map((f) => f.name)], to, null)
+      if (names.length && d.namesOk !== true) throw new No(`somebody there does not know ${names.join(' or ')}. Send it anyway?`, 409, { needs: 'names', names })
+      const left = about !== null && this.unknownNames([about], to, null).length > 0
+      const id = this.put(room, null, { text, files, answers, aside: d.aside === true, about: left ? null : about, ask })
+      this.tell(to, 'said', room.id as number, id)
+      return { id, ...(left ? { aboutLeft: true as const } : {}) }
+    })
+  }
+  private takesFiles(room: Row): void {
+    if (!this.hears(room.creature as number)) throw new No('its engine is from before files; update it first', 409)
+  }
+  /** What goes into the inbox of a creature written to alone. */
+  parcel(id: number): { text: string; n: number; files: FileRef[]; about?: string; answers?: string } {
+    const w = this.word(id)
+    const f = this.one("SELECT n FROM feed WHERE word_id = ? AND kind = 'said'", id) as { n: number }
+    const a = w.answers === null ? undefined : this.word(w.answers)
+    return { text: w.text as string, n: f.n, files: this.filesIn(id), ...(w.about ? { about: w.about as string } : {}), ...(a && a.gone_at === null ? { answers: excerpt(a.text as string) } : {}) }
+  }
+  /** It never reached the creature: as if it had not been said. */
+  unsay(id: number): void {
+    this.tx(() => { for (const s of ['DELETE FROM feed WHERE word_id = ?', 'DELETE FROM word_files WHERE word_id = ?', 'DELETE FROM words WHERE id = ?']) this.run(s, id) })
+  }
+
+  /** The owner's own words, said better. What was there before is kept. */
+  edit(id: unknown, text: unknown, namesOk: unknown): void {
+    this.tx(() => {
+      const w = this.own(id), room = this.open(w.room_id)
+      const t = this.textOf(text, this.filesIn(w.id as number).length > 0)
+      if (t === w.text) return
+      const names = this.unknownNames([t], this.readers(room), null)
+      if (names.length && namesOk !== true) throw new No(`somebody there does not know ${names.join(' or ')}. Send it anyway?`, 409, { needs: 'names', names })
+      this.run('INSERT INTO words_was VALUES (?, ?, ?)', w.id as number, w.text as string, this.now())
+      this.run('UPDATE words SET text = ?, edited_at = ? WHERE id = ?', t, this.now(), w.id as number)
+      this.tellHeard(w, room, 'changed', { was: excerpt(w.text as string) })
+    })
+  }
+  private own(id: unknown): Row {
+    const w = this.word(id)
+    if (w.creature !== PERSON) throw new No('only your own words can be changed or taken back', 409)
+    if (w.gone_at !== null) throw new No('it was taken back', 409)
+    const room = this.room(w.room_id)
+    if (room.kind === 'one' && !this.hears(room.creature as number)) throw new No('its engine is from before messages could be changed; update it first', 409)
+    return w
+  }
+  takeBack(id: unknown): void {
+    this.tx(() => {
+      const w = this.own(id)
+      this.run('UPDATE words SET gone_at = ? WHERE id = ?', this.now(), w.id as number)
+      this.tellHeard(w, this.open(w.room_id), 'gone', { was: excerpt(w.text as string) })
+    })
+  }
+  /** Undo of takeBack. */
+  bringBack(id: unknown): void {
+    this.tx(() => {
+      const w = this.word(id)
+      if (w.gone_at === null) return
+      const room = this.open(w.room_id)
+      this.run('UPDATE words SET gone_at = NULL WHERE id = ?', w.id as number)
+      this.tellHeard(w, room, 'back')
+    })
+  }
+  /** Tells of a change those who were given these words and are still there. */
+  private tellHeard(w: Row, room: Row, kind: string, data: Row = {}): void {
+    const had = new Set(this.all("SELECT creature, life FROM feed WHERE word_id = ? AND kind = 'said'", w.id as number).map((r) => `${r.creature}@${r.life}`))
+    this.tell(this.readers(room).filter((l) => room.kind === 'one' || had.has(`${l.creature}@${l.life}`)), kind, room.id as number, w.id as number, data)
+  }
+  pin(id: unknown, on: unknown): void {
+    this.run('UPDATE words SET pinned_at = ? WHERE id = ?', on === true ? this.now() : null, this.word(id).id as number)
+  }
+  private putFace(w: Row, who: number, face: unknown, on: boolean): string {
+    const f = line(face)
+    if (!f || f.length > 24) throw new No('a face must be 1 to 24 characters')
+    if (w.gone_at !== null) throw new No('it was taken back', 409)
+    if (on) this.run('INSERT OR IGNORE INTO faces VALUES (?, ?, ?, ?)', w.id as number, who, f, this.now())
+    else this.run('DELETE FROM faces WHERE word_id = ? AND creature = ? AND face = ?', w.id as number, who, f)
+    return f
+  }
+  /** Whoever said it is told of a face, once, while it is still there. */
+  private tellFace(w: Row, room: Row, by: Row, face: string): void {
+    const to = this.readers(room).filter((l) => l.creature === w.creature && l.life === w.life)
+    if (this.one("SELECT 1 AS y FROM feed WHERE word_id = ? AND kind = 'face' AND data ->> 'face' = ? AND data ->> 'who' IS ?", w.id as number, face, (by.who as string | undefined) ?? null)) return
+    this.tell(to, 'face', room.id as number, w.id as number, { face, ...by })
+  }
+  face(id: unknown, face: unknown, on: boolean): void {
+    this.tx(() => {
+      const w = this.word(id), room = this.open(w.room_id)
+      const f = this.putFace(w, PERSON, face, on)
+      if (on && w.creature !== PERSON) this.tellFace(w, room, { person: true }, f)
+    })
+  }
+  private putStand(w: Row, who: number, option: unknown): void {
+    const ask = w.ask ? JSON.parse(w.ask as string) as string[] : null
+    if (!ask || w.gone_at !== null) throw new No('that is not a question', 409)
+    const i = typeof option === 'string' ? ask.findIndex((o) => o.toLowerCase() === option.trim().toLowerCase()) : typeof option === 'number' ? option : -1
+    if (option !== null && !(Number.isInteger(i) && i >= 0 && i < ask.length)) throw new No(`the answers are: ${ask.map((a) => JSON.stringify(a)).join(', ')}`)
+    if (option === null) this.run('DELETE FROM stands WHERE word_id = ? AND creature = ?', w.id as number, who)
+    else this.run('INSERT INTO stands VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET option = excluded.option, at = excluded.at', w.id as number, who, i, this.now())
+  }
+  stand(id: unknown, option: unknown): void {
+    this.tx(() => { const w = this.word(id); this.open(w.room_id); this.putStand(w, PERSON, option) })
+  }
+  /** Passes a message on to another room, without who said it, and without the names of those unknown there. */
+  pass(id: unknown, to: unknown): number {
+    return this.tx(() => {
+      const w = this.word(id)
+      if (w.gone_at !== null) throw new No('it was taken back', 409)
+      const room = this.open(to), readers = this.readers(room)
+      if (readers.length === 0) throw new No('nobody is in this room', 409)
+      if (room.kind === 'one') this.living(room.creature)
+      const files = this.filesIn(w.id as number)
+      if (files.length && room.kind === 'one') this.takesFiles(room)
+      let text = w.text as string
+      for (const n of this.unknownNames([text, ...files.map((f) => f.name)], readers, null)) {
+        text = text.replace(nameRe(n), SOMEONE)
+        for (const f of files) f.name = f.name.replace(nameRe(n), SOMEONE)
+      }
+      const made = this.put(room, null, { text: text.slice(0, MAX_WORDS), files, passed: true })
+      this.tell(readers, 'said', room.id as number, made)
+      return made
+    })
+  }
+
+  // ---- files
+  fileAt(id: string): string { return join(this.folder, id) }
+  /** What may still be sent by this creature, in bytes. */
+  roomFor(by: Life | null): number {
+    if (!by) return MAX_FILE
+    return Math.min(MAX_FILE, MAX_KEPT - (this.one('SELECT coalesce(sum(size), 0) AS n FROM files WHERE creature = ?', by.creature) as { n: number }).n)
+  }
+  newFileId(): string { return randomBytes(12).toString('hex') }
+  keep(id: string, by: Life | null, name: unknown, size: number): FileRef {
+    const n = fileName(name), type = typeOf(n)
+    this.run('INSERT INTO files VALUES (?, ?, ?, ?, ?, ?, ?)', id, by?.creature ?? PERSON, by?.life ?? 0, n, type, size, this.now())
+    this.sweep()
+    return { id, name: n, type, size }
+  }
+  /** Files in no message a day after they came. Those of a creature wait longer: what it said to its owner alone is read from its brain, whenever that is. */
+  private sweep(): void {
+    for (const f of this.all('SELECT id FROM files WHERE at < CASE creature WHEN 0 THEN ? ELSE ? END AND id NOT IN (SELECT file_id FROM word_files)', this.now() - DAY, this.now() - 30 * DAY)) {
+      this.run('DELETE FROM files WHERE id = ?', f.id as string)
+      rmSync(this.fileAt(f.id as string), { force: true })
+    }
+  }
+  private filesIn(wordId: number): FileRef[] {
+    return this.all('SELECT f.id, w.name, f.type, f.size FROM word_files w JOIN files f ON f.id = w.file_id WHERE w.word_id = ? ORDER BY w.pos', wordId) as unknown as FileRef[]
+  }
+  /** A file, for the owner, or for a creature that was given it or sent it. */
+  file(id: string, by: Life | null): FileRef | null {
+    if (!FILE_ID.test(id) || !existsSync(this.fileAt(id))) return null
+    const f = this.one('SELECT id, name, type, size, creature, life FROM files WHERE id = ?', id)
+    if (!f) return null
+    let { name } = f as { name: string }
+    if (by && !(f.creature === by.creature && f.life === by.life)) {
+      const given = this.one(`SELECT wf.name FROM word_files wf JOIN words w ON w.id = wf.word_id JOIN feed e ON e.word_id = w.id AND e.kind IN ('said', 'back')
+        WHERE wf.file_id = ? AND w.gone_at IS NULL AND e.creature = ? AND e.life = ? LIMIT 1`, id, by.creature, by.life)
+      if (!given) return null
+      name = given.name as string
+    }
+    return { id, name, type: f.type as string, size: f.size as number }
+  }
+
+  // ---- the words between a creature and the owner alone: its brain has them too, and says what was read
+  /** When the newest of these was said that is here already; 0 for none. */
+  syncedTo(creature: number): number {
+    return (this.one('SELECT coalesce(max(brain_at), 0) AS at FROM words WHERE room_id = ?', this.roomWith(creature)) as { at: number }).at
+  }
+  sync(creature: number, rows: BrainWord[]): void {
+    const roomId = this.roomWith(creature), room = this.room(roomId), l: Life = { creature, life: room.life as number }
+    this.tx(() => {
+      const linked = new Map(this.all('SELECT id, brain_id, brain_at, read_at FROM words WHERE room_id = ? AND brain_id IS NOT NULL', roomId).map((r) => [`${r.brain_id}@${r.brain_at}`, r]))
+      const link = (id: number, b: BrainWord) => this.run('UPDATE words SET brain_id = ?, brain_at = ?, read_at = ? WHERE id = ?', b.id, b.at, b.readAt, id)
+      for (const b of rows) {
+        const has = linked.get(`${b.id}@${b.at}`)
+        if (has) { if (b.direction === 'in' && b.readAt !== null && has.read_at === null) link(has.id as number, b); continue }
+        if (b.direction === 'in') {
+          const sent = b.n ? this.one("SELECT w.id FROM feed f JOIN words w ON w.id = f.word_id WHERE f.creature = ? AND f.life = ? AND f.n = ? AND f.kind = 'said' AND w.room_id = ?", creature, l.life, b.n, roomId)
+            // an engine that knows no numbers: the first one with these words that it had not taken yet
+            : this.one('SELECT id FROM words WHERE room_id = ? AND creature = 0 AND brain_id IS NULL AND text = ? ORDER BY id LIMIT 1', roomId, b.text)
+          if (sent) { link(sent.id as number, b); continue }
+          link(this.put(room, null, { text: b.text, files: [], at: b.at }), b)
+          continue
+        }
+        let files: FileRef[] = []
+        try { files = this.filesOf((JSON.parse(b.files ?? '[]') as { id: string }[]).map((f) => f.id), l) } catch { /* not its own, or gone: the words stand alone */ }
+        const answers = b.answers ? this.one("SELECT word_id FROM feed WHERE creature = ? AND life = ? AND n = ? AND kind = 'said'", creature, l.life, b.answers)?.word_id as number | undefined : undefined
+        link(this.put(room, l, { text: b.text, files, at: b.at, answers: answers ?? null }), b)
+      }
+    })
+  }
+
+  // ---- what the owner sees
+  private view(w: Row): WordView {
+    const id = w.id as number, gone = w.gone_at !== null, room = this.room(w.room_id)
+    const group = <K extends string | number>(rows: Row[], key: string) => { const m = new Map<K, number[]>(); for (const r of rows) m.set(r[key] as K, [...(m.get(r[key] as K) ?? []), r.creature as number]); return m }
+    const a = w.answers === null ? null : this.word(w.answers)
+    const stands = w.ask ? group<number>(this.all('SELECT creature, option FROM stands WHERE word_id = ? ORDER BY at', id), 'option') : null
+    return {
+      id, room: w.room_id as number, kind: w.kind as WordView['kind'], creature: w.creature === PERSON ? null : w.creature as number, name: w.name as string | null, text: gone ? '' : w.text as string, at: w.at as number,
+      editedAt: w.edited_at as number | null, gone, answers: a && { id: a.id as number, name: a.name as string | null, text: a.gone_at === null ? excerpt(a.text as string) : '' }, aside: w.aside === 1, about: w.about as string | null, passed: w.passed === 1,
+      files: gone ? [] : this.filesIn(id), faces: [...group<string>(this.all('SELECT creature, face FROM faces WHERE word_id = ? ORDER BY at', id), 'face')].map(([face, who]) => ({ face, who })),
+      ask: stands && (JSON.parse(w.ask as string) as string[]).map((text, i) => ({ text, who: stands.get(i) ?? [] })), pinned: w.pinned_at !== null,
+      readBy: w.kind !== 'said' ? [] : room.kind === 'one' ? (w.creature === PERSON && w.read_at !== null ? [room.creature as number] : [])
+        : this.all("SELECT f.creature FROM feed f JOIN heard h ON h.creature = f.creature AND h.life = f.life WHERE f.word_id = ? AND f.kind = 'said' AND h.read_n >= f.n AND f.creature <> ? ORDER BY f.creature", id, w.creature as number).map((r) => r.creature as number),
+    }
+  }
+  rooms(): RoomView[] {
+    return this.all('SELECT * FROM rooms ORDER BY id').map((r) => {
+      const last = this.one('SELECT * FROM words WHERE room_id = ? ORDER BY id DESC LIMIT 1', r.id as number)
+      return {
+        id: r.id as number, kind: r.kind as 'one' | 'room', name: r.name as string | null, creature: r.creature as number | null, closed: r.closed_at !== null, head: r.head as string | null, createdAt: r.created_at as number,
+        members: this.all('SELECT creature, joined_at FROM members WHERE room_id = ? AND left_at IS NULL ORDER BY creature', r.id as number).map((m) => ({ creature: m.creature as number, name: this.people.name(m.creature as number), since: m.joined_at as number, hears: this.hears(m.creature as number) })),
+        unread: (this.one("SELECT count(*) AS n FROM words WHERE room_id = ? AND id > ? AND creature <> 0 AND kind = 'said'", r.id as number, r.read_id as number) as { n: number }).n,
+        last: last ? this.view(last) : null,
+      }
+    })
+  }
+  /** Up to `limit` messages of a room in order: the newest, or those before or after one. */
+  words(roomId: unknown, o: { before?: number; after?: number; limit?: number; pinned?: boolean } = {}): WordView[] {
+    const id = this.room(roomId).id as number, limit = Math.min(200, Math.max(1, o.limit ?? 50)), up = o.after !== undefined
+    const rows = this.all(`SELECT * FROM words WHERE room_id = ? AND id > ? AND id < ? ${o.pinned ? 'AND pinned_at IS NOT NULL' : ''} ORDER BY id ${up ? 'ASC' : 'DESC'} LIMIT ?`, id, o.after ?? 0, o.before ?? Number.MAX_SAFE_INTEGER, limit)
+    return (up ? rows : rows.reverse()).map((w) => this.view(w))
+  }
+  see(roomId: unknown, wordId?: unknown): Row {
+    const r = this.room(roomId)
+    const last = (this.one('SELECT coalesce(max(id), 0) AS n FROM words WHERE room_id = ?', r.id as number) as { n: number }).n
+    this.run('UPDATE rooms SET read_id = max(read_id, ?) WHERE id = ?', typeof wordId === 'number' ? Math.min(wordId, last) : last, r.id as number)
+    return r
+  }
+  find(q: string, limit = 50): WordView[] {
+    const words = q.match(/[\p{L}\p{N}]+/gu)?.slice(0, 10)
+    if (!words) return []
+    // in quotes each is only a word, whatever it means to the search
+    return this.all("SELECT w.* FROM words_fts s JOIN words w ON w.id = s.rowid WHERE words_fts MATCH ? AND w.gone_at IS NULL AND w.kind = 'said' ORDER BY w.id DESC LIMIT ?", words.map((w) => `"${w}"*`).join(' '), limit).map((w) => this.view(w))
+  }
+
+  // ---- what a creature sees and does. `me` is told by its token
+  me(id: number): Life | null {
+    const l = this.people.life(id)
+    return l && !l.alone ? { creature: id, life: l.id } : null
+  }
+  /** Whether its engine knows of rooms: it has asked for them in this life. */
+  hears(id: number): boolean {
+    const l = this.people.life(id)
+    return !!l && this.one('SELECT 1 AS y FROM heard WHERE creature = ? AND life = ?', id, l.id) !== undefined
+  }
+  /** What is new for it after `after`, in order. */
+  next(me: Life, after: number, read: number): { events: Row[]; seen: number; more: boolean; rooms: { room: number; name: string; with: string[] }[] } {
+    this.run('INSERT INTO heard VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET read_n = max(read_n, excluded.read_n), called_at = excluded.called_at', me.creature, me.life, read, this.now())
+    const rows = this.all('SELECT * FROM feed WHERE creature = ? AND life = ? AND n > ? ORDER BY n LIMIT ?', me.creature, me.life, after, FEED_PAGE)
+    const events = rows.flatMap((f) => { const e = this.event(me, f); return e ? [e] : [] })
+    return { events, seen: (rows.at(-1)?.n as number | undefined) ?? after, more: rows.length === FEED_PAGE, rooms: this.roomsOf(me) }
+  }
+  roomsOf(me: Life): { room: number; name: string; with: string[] }[] {
+    return this.all('SELECT m.room_id, m.n, r.name FROM members m JOIN rooms r ON r.id = m.room_id WHERE m.creature = ? AND m.life = ? AND m.left_at IS NULL ORDER BY m.n', me.creature, me.life)
+      .map((r) => ({ room: r.n as number, name: r.name as string, with: this.inRoom(r.room_id as number).filter((l) => l.creature !== me.creature).map((l) => this.nameFor(l.creature)) }))
+  }
+  private event(me: Life, f: Row): Row | null {
+    const room = this.room(f.room_id), one = room.kind === 'one', kind = f.kind as string
+    const m = one ? null : this.one('SELECT n, left_at FROM members WHERE room_id = ? AND creature = ? AND life = ?', room.id as number, me.creature, me.life)
+    const base = { n: f.n, kind, at: f.at, ...(one ? { alone: true } : { room: m!.n }), ...JSON.parse(f.data as string) as Row }
+    if (f.word_id === null) return base
+    const w = this.word(f.word_id)
+    if (kind === 'said' && (one || w.gone_at !== null)) return null // alone, it comes through its inbox
+    const of = this.numberOf(me, w.id as number)
+    if (kind === 'face') return { ...base, of, brain: w.brain_id, was: excerpt(w.text as string) }
+    // changed twice, or changed and taken back: only how it is now
+    if (kind === 'gone' ? w.gone_at === null : w.gone_at !== null) return null
+    const a = w.answers === null ? undefined : this.word(w.answers)
+    // what it answers may be from before this creature came
+    const heardA = a && a.gone_at === null && (a.creature === me.creature || this.numberOf(me, a.id as number) !== null)
+    // said better after this creature left: it gets what was said while it was there
+    const then = m?.left_at == null ? undefined : this.one('SELECT text FROM words_was WHERE word_id = ? AND at >= ? ORDER BY at LIMIT 1', w.id as number, m.left_at as number)
+    return { ...base, of, brain: w.brain_id, ...(kind === 'gone' ? {} : {
+      by: w.creature === PERSON ? 'person' : w.creature === me.creature ? 'me' : 'creature', who: w.name, text: then?.text ?? w.text, saidAt: w.at, files: this.filesIn(w.id as number), about: w.about, aside: w.aside === 1, passed: w.passed === 1,
+      ask: w.ask ? JSON.parse(w.ask as string) : null, answers: heardA ? excerpt(a.text as string) : null,
+    }) }
+  }
+  private numberOf(me: Life, wordId: number): number | null {
+    return (this.one("SELECT n FROM feed WHERE word_id = ? AND kind = 'said' AND creature = ? AND life = ?", wordId, me.creature, me.life)?.n as number | undefined) ?? null
+  }
+  /** A message by the number it has for this creature, and its room. */
+  private given(me: Life, n: unknown): { w: Row; room: Row } {
+    const f = typeof n === 'number' && Number.isInteger(n) ? this.one("SELECT word_id, room_id FROM feed WHERE creature = ? AND life = ? AND n = ? AND kind = 'said'", me.creature, me.life, n) : undefined
+    const w = f && this.word(f.word_id)
+    if (!w || w.gone_at !== null) throw new No('no such message', 404)
+    const room = this.room(w.room_id)
+    if (room.closed_at !== null || (room.kind === 'room' && !this.inRoom(room.id as number).some((l) => l.creature === me.creature && l.life === me.life))) throw new No('you are not in that room any more', 409)
+    return { w, room }
+  }
+  sayAs(me: Life, d: { room?: unknown; text?: unknown; files?: unknown; answers?: unknown }): { n: number } {
+    return this.tx(() => {
+      const m = typeof d.room === 'number' && Number.isInteger(d.room) ? this.one('SELECT room_id FROM members WHERE creature = ? AND life = ? AND n = ? AND left_at IS NULL', me.creature, me.life, d.room) : undefined
+      if (!m) throw new No('no such room', 404)
+      const room = this.open(m.room_id), all = this.inRoom(room.id as number)
+      const files = this.filesOf(d.files, me), text = this.textOf(d.text, false)
+      const { n } = this.one("SELECT count(*) AS n FROM words WHERE room_id = ? AND creature = ? AND life = ? AND kind = 'said' AND at > ?", room.id as number, me.creature, me.life, this.now() - HOUR) as { n: number }
+      if (n >= HOUR_WORDS) throw new No(`you said ${HOUR_WORDS} things here within an hour; say more later`, 429)
+      let answers: number | null = null
+      if (d.answers !== undefined) {
+        const g = this.given(me, d.answers)
+        if (g.room.id !== room.id) throw new No('that message is not in this room')
+        answers = g.w.id as number
+      }
+      const names = this.unknownNames([text, ...files.map((f) => f.name)], all.filter((l) => l.creature !== me.creature), me)
+      if (names.length) throw new No(`not said: it names ${names.map((x) => JSON.stringify(x)).join(' and ')}, who is not in this room. Say it without the name`, 409)
+      const id = this.put(room, me, { text, files, answers })
+      this.tell(all, 'said', room.id as number, id)
+      return { n: this.numberOf(me, id)! }
+    })
+  }
+  faceAs(me: Life, n: unknown, face: unknown): void {
+    this.tx(() => {
+      const { w, room } = this.given(me, n)
+      const f = this.putFace(w, me.creature, face, true)
+      if (w.creature !== PERSON && w.creature !== me.creature) this.tellFace(w, room, { person: false, who: this.nameFor(me.creature) }, f)
+    })
+  }
+  /** Where it stands now, and where everybody else does. */
+  standAs(me: Life, n: unknown, option: unknown): { answer: string; from: string[] }[] {
+    return this.tx(() => {
+      const { w, room } = this.given(me, n)
+      if (option === null || option === undefined) throw new No('give the answer you choose')
+      this.putStand(w, me.creature, option)
+      const here = new Set(this.inRoom(room.id as number).map((l) => l.creature))
+      return this.view(w).ask!.map((o) => ({ answer: o.text, from: o.who.flatMap((id) => (id === PERSON ? ['your person'] : id === me.creature ? ['you'] : here.has(id) ? [this.nameFor(id)] : [])) }))
+    })
+  }
+}

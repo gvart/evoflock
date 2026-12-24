@@ -17,8 +17,9 @@ export function deliver(file: string): string | null {
     return null;
   }
   try {
-    const ms = JSON.parse(fs.readFileSync(given, "utf8")) as { text: string }[];
-    return ms.map((m) => `A message from the person who made you: ${m.text}`).join("\n\n") || null;
+    const ms = JSON.parse(fs.readFileSync(given, "utf8")) as { text: string; room?: boolean }[];
+    // what comes from a room says itself who said it
+    return ms.map((m) => (m.room ? m.text : `A message from the person who made you: ${m.text}`)).join("\n\n") || null;
   } catch {
     return null;
   }

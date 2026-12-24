@@ -1,0 +1,131 @@
+import { createReadStream, createWriteStream, renameSync, rmSync, statSync } from 'node:fs'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { join } from 'node:path'
+import { Transform } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import { openBrain } from './brain-read.ts'
+import { Chat, MAX_FILE, No, type FileRef, type Life, type People } from './chat.ts'
+import { pathsOf, readRegistry, type Roots } from './creatures.ts'
+import { cleanName } from './brain-as.ts'
+import { readLives } from './lives.ts'
+
+/** How files go in and out of the chat, and the chat as the creatures reach it: under /chat on the board's address, with the
+ *  same token. */
+
+const send = (res: ServerResponse, status: number, body: unknown) => {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+  res.end(JSON.stringify(body))
+}
+
+/** Takes the body of a request as one file. */
+export async function takeFile(chat: Chat, req: IncomingMessage, by: Life | null, name: string | null): Promise<FileRef> {
+  const room = chat.roomFor(by)
+  const tooBig = () => new No(room < MAX_FILE ? 'there is no room for more of your files here' : 'a file may be up to 100 MB', 413)
+  const id = chat.newFileId(), part = `${chat.fileAt(id)}.part`
+  let size = 0
+  const count = new Transform({ transform(b: Buffer, _e, done) {
+    size += b.length
+    // one that is too big is read on and dropped, so whoever sends it hears why; but not for ever
+    if (size > 4 * MAX_FILE) return done(tooBig())
+    done(null, size > room ? undefined : b)
+  } })
+  try {
+    await pipeline(req, count, createWriteStream(part, { mode: 0o640, flags: 'wx' }))
+    if (size > room) throw tooBig()
+    if (size === 0) throw new No('the file is empty')
+    renameSync(part, chat.fileAt(id))
+    return chat.keep(id, by, name, size)
+  } catch (err) { rmSync(part, { force: true }); throw err }
+}
+
+/** Sends a file so that nothing in it runs. A part of it can be asked for, as films are. */
+export function sendFile(chat: Chat, req: IncomingMessage, res: ServerResponse, f: FileRef): void {
+  const path = chat.fileAt(f.id), { size } = statSync(path)
+  const shown = f.type !== 'application/octet-stream'
+  const head: Record<string, string> = {
+    'content-type': f.type, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'accept-ranges': 'bytes',
+    'content-disposition': `${shown ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}`,
+  }
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '')
+  let start = 0, end = size - 1
+  if (m && (m[1] || m[2])) {
+    start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]))
+    if (m[1] && m[2]) end = Math.min(end, Number(m[2]))
+    if (start > end) { res.writeHead(416, { 'content-range': `bytes */${size}` }); res.end(); return }
+    head['content-range'] = `bytes ${start}-${end}/${size}`
+  }
+  res.writeHead(head['content-range'] ? 206 : 200, { ...head, 'content-length': String(end - start + 1) })
+  pipeline(createReadStream(path, { start, end }), res).catch(() => res.destroy())
+}
+
+const BODY = 64 * 1024
+async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const c of req) { size += (c as Buffer).length; if (size > BODY) throw new No('that is too long', 413); chunks.push(c as Buffer) }
+  let v: unknown
+  try { v = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') } catch { throw new No('the body must be JSON') }
+  return v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {}
+}
+
+/** The chat for the creature `id`, known by its token. False when the address is none of the chat's. */
+export async function chatForCreature(chat: Chat, id: number, req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+  const url = new URL(req.url ?? '/', 'http://board'), path = url.pathname
+  if (!path.startsWith('/chat/')) return false
+  try {
+    chat.settle()
+    const me = chat.me(id)
+    if (!me) throw new No('Talk is closed for you now', 409)
+    const what = `${req.method} ${path.slice('/chat'.length)}`
+    if (what === 'GET /next') {
+      const num = (k: string) => { const v = url.searchParams.get(k) ?? '0'; return /^\d{1,15}$/.test(v) ? Number(v) : 0 }
+      send(res, 200, chat.next(me, num('after'), num('read')))
+    } else if (what === 'POST /files') send(res, 200, await takeFile(chat, req, me, url.searchParams.get('name')))
+    else if (what.startsWith('GET /files/')) {
+      const f = chat.file(path.slice('/chat/files/'.length), me)
+      if (!f) throw new No('no such file', 404)
+      sendFile(chat, req, res, f)
+    } else if (what === 'POST /say') send(res, 200, chat.sayAs(me, await readBody(req)))
+    else if (what === 'POST /face') { const b = await readBody(req); chat.faceAs(me, b.message, b.face); send(res, 200, { ok: true }) }
+    else if (what === 'POST /answer') { const b = await readBody(req); send(res, 200, { answers: chat.standAs(me, b.message, b.answer) }) }
+    else throw new No('not found', 404)
+  } catch (err) {
+    if (res.headersSent) { res.destroy(); return true }
+    if (!(err instanceof No)) console.error('chat:', err)
+    send(res, err instanceof No ? err.status : 500, { error: err instanceof No ? err.message : 'the chat failed' })
+  }
+  return true
+}
+
+/** Who lives on this host, from the keeper's own records and each creature's brain. */
+export function peopleOf(o: { ids(): number[]; /** its keeper's folder and its brain */ place(id: number): { keeper: string; brain: string } | null; clock(): number }): People {
+  const last = (id: number) => { const p = o.place(id); return p ? readLives(p.keeper).at(-1) : undefined }
+  // asked for each member again and again within one answer
+  const names = new Map<number, { at: number; name: string | null }>()
+  return {
+    ids: o.ids,
+    name(id) {
+      const had = names.get(id)
+      if (had && Math.abs(o.clock() - had.at) < 2000) return had.name
+      const l = last(id)
+      let name: string | null = null, db
+      if (l?.diedAt === null) try {
+        db = openBrain(o.place(id)!.brain)
+        name = cleanName((db.prepare("SELECT value FROM state WHERE key = 'name'").get() as { value: string } | undefined)?.value ?? null)
+      } catch { /* no brain yet, or none that can be read */ } finally { db?.close() }
+      // the record has the name it had, for one whose brain cannot be read
+      name ??= l?.name ?? null
+      names.set(id, { at: o.clock(), name })
+      return name
+    },
+    life(id) {
+      const l = last(id)
+      // no record is no answer: nobody is put out of a room for that
+      return !l ? undefined : l.diedAt !== null ? null : { id: l.lifeId, bornAt: l.bornAt, alone: l.mode === 'alone' }
+    },
+  }
+}
+export const peopleHere = (roots: Roots, creatureData: string, bareHost: boolean, clock: () => number): People => peopleOf({
+  ids: () => [...(bareHost ? [1] : []), ...readRegistry(roots.keeperData).map((c) => c.id)], clock,
+  place: (id) => id === 1 ? { keeper: roots.keeperData, brain: join(creatureData, 'brain.db') } : { keeper: pathsOf(roots, id).keeper, brain: join(pathsOf(roots, id).data, 'brain.db') },
+})
