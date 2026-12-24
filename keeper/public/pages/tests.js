@@ -69,6 +69,7 @@ export default {
   },
   // the tasks of the test that is looked at; they are not in the list
   drawn(cx) {
+    if (cx.sub[0] === 'file' && cx.data && cx.state.file !== cx.sub[1]) { cx.state.file = cx.sub[1]; void takeFile(cx) }
     // the test that was just written is opened
     const wrote = cx.state.wrote && cx.data?.writes.find((r) => r.id === cx.state.wrote)
     if (wrote && wrote.state !== 'running') {
@@ -106,8 +107,9 @@ function one(cx, row, test) {
 }
 
 /** Who takes which tests. */
-async function take(cx, tests, models, only = null) {
-  const all = here(), st = { who: new Map(all.slice(0, 8).map((c) => [`${c.id}`, { creature: c.id }])), more: [], tests: new Set(tests.filter((t) => (only ? only.includes(t.id) : !t.own && !t.work)).map((t) => t.id)), of: null, versions: null }
+async function take(cx, tests, models, only = null, file = null) {
+  const all = here(), guest = file && { value: `g ${file.id}`, name: `${file.name}, from a file`, whom: { genome: file.id } }
+  const st = { who: new Map(guest ? [[guest.value, guest.whom]] : all.slice(0, 8).map((c) => [`${c.id}`, { creature: c.id }])), more: guest ? [guest] : [], tests: new Set(tests.filter((t) => (only ? only.includes(t.id) : !t.own && !t.work)).map((t) => t.id)), of: null, versions: null }
   const flip = (set, k, v) => { if (set.has(k)) set.delete(k); else if (set instanceof Map) set.set(k, v); else set.add(k) }
   const run = await dialog({ label: 'Who takes which tests?', wide: true, view: (close, redraw) => {
     const n = st.who.size, k = st.tests.size, many = n > 20 || k > 20, sum = (work) => n * tests.filter((t) => st.tests.has(t.id) && !!t.work === work).reduce((a, t) => a + t.tasks, 0), small = sum(false), real = sum(true), onpick = (v) => { flip(st.tests, v); redraw() }
@@ -121,6 +123,14 @@ async function take(cx, tests, models, only = null) {
       <div class="dlb"><button type="button" class="btn" onclick=${() => close()}>Not now</button><button type="button" class="btn pri" ?disabled=${!n || !k || many} onclick=${async (e, b) => { const r = await begin(b, '/trials', { kind: 'test', model: brainOf(models), who: [...st.who.values()], tests: [...st.tests] }, 'Start the tests'); if (r) close(r) }}>Start the tests</button></div>`
   } })
   if (run) void cx.reload()
+}
+
+/** #/tests/file/<id>: a file that was brought takes the tests, so that its marks are more than what it says. */
+async function takeFile(cx) {
+  const id = cx.sub[1], { tests, models } = cx.data
+  history.replaceState(null, '', cx.href('tests'))
+  const { genomes } = await get('/genomes').catch(() => ({ genomes: [] })), file = genomes.find((g) => g.id === id)
+  if (file && models.length) await take(cx, tests, models, null, file)
 }
 
 /** A test in the person's own words: an AI writes ten tasks for it. */

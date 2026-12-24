@@ -5,7 +5,7 @@ import { bodyNow } from './evolution.ts'
 import { bodyFrom, type Body } from './evolve.ts'
 import { brainState, readGenes } from './brain-as.ts'
 import { readAs, type Owner } from './creature-fs.ts'
-import { makeGenome, markOf, mindFrom, parseGenes, viewGenes, GIVEN, type Gene, type GenesView, type Genome, type Private, type RawMind } from './genes.ts'
+import { makeGenome, markOf, mindFrom, parseGenes, parseSaid, viewGenes, GIVEN, type Gene, type GenesView, type Genome, type Private, type RawMind, type Said } from './genes.ts'
 import { originsOf, readBorn } from './genomes.ts'
 import type { HelperEnv } from './helper.ts'
 import { readLives, type LifeEntry } from './lives.ts'
@@ -15,7 +15,7 @@ import { readIndex } from './version-list.ts'
 
 /** Which mind is meant: as it is now, one of its versions, or one of its lives that is over. */
 export type Which = { version?: string; life?: number }
-export type GenesCommand = ({ do: 'genes-get' } & Which) | ({ do: 'genes-give'; name?: string; with?: Gene[] } & Which)
+export type GenesCommand = ({ do: 'genes-get' } & Which) | ({ do: 'genes-give'; name?: string; with?: Gene[] } & Said & Which)
 
 export function parseWhich(o: Record<string, unknown>): Which {
   if (o.version !== undefined && typeof o.version !== 'string') throw new Invalid('version must be a version')
@@ -31,11 +31,11 @@ export const genomeName = (v: unknown): string => {
 /** Reads a command about genes; null when it is about something else. */
 export function parseGenesCommand(o: Record<string, unknown>): GenesCommand | null {
   if (o.do !== 'genes-get' && o.do !== 'genes-give') return null
-  const allowed = ['do', 'version', 'life', ...(o.do === 'genes-give' ? ['name', 'with'] : [])], extra = Object.keys(o).filter((k) => !allowed.includes(k))
+  const allowed = ['do', 'version', 'life', ...(o.do === 'genes-give' ? ['name', 'with', 'by', 'licence', 'edition'] : [])], extra = Object.keys(o).filter((k) => !allowed.includes(k))
   if (extra.length) throw new Invalid(`unexpected fields: ${extra.join(', ')}`)
   const which = parseWhich(o)
   if (o.do === 'genes-get') return { do: o.do, ...which }
-  return { do: o.do, ...which, ...(o.name !== undefined ? { name: genomeName(o.name) } : {}), ...(o.with !== undefined ? { with: parseGenes(o.with) } : {}) }
+  return { do: o.do, ...which, ...(o.name !== undefined ? { name: genomeName(o.name) } : {}), ...(o.with !== undefined ? { with: parseGenes(o.with) } : {}), ...parseSaid(o) }
 }
 
 export type Read = { mind: RawMind; /** its body; null before it grew one */ look: Body | null; /** whose life it was; null where lives are not kept */ life: LifeEntry | null; /** how it was then */ at: number }
@@ -91,10 +91,11 @@ export async function getGenes(env: HelperEnv, owner: Owner, w: Which): Promise<
   }
 }
 /** The file to give away. */
-export async function giveGenes(env: HelperEnv, owner: Owner, c: Which & { name?: string; with?: Gene[] }): Promise<Genome> {
+export async function giveGenes(env: HelperEnv, owner: Owner, c: Which & Said & { name?: string; with?: Gene[] }): Promise<Genome> {
   const { mind, look, life, at } = await readMind(env, owner, c)
   const name = c.name ?? mind.name ?? life?.name ?? 'Unnamed'
-  return makeGenome(mind, await privateOf(env, owner), { with: c.with ?? GIVEN, name, made: env.clock(), day: life ? Math.max(1, Math.floor((at - life.bornAt) / 86_400_000) + 1) : null, generation: life?.generation ?? 1, look })
+  const g = makeGenome(mind, await privateOf(env, owner), { with: c.with ?? GIVEN, name, made: env.clock(), day: life ? Math.max(1, Math.floor((at - life.bornAt) / 86_400_000) + 1) : null, generation: life?.generation ?? 1, look })
+  return { ...g, ...parseSaid(c) }
 }
 /** The genes for a child in the same house. The same things stay behind: a child has its own accounts, and whom its parent
  *  knows is not told to it. */

@@ -199,6 +199,12 @@ export function makeTrials(file: string, o: TrialHost) {
     write(r)
   }
 
+  function resultsFor(key: string): Tested[] {
+    const found = new Map<string, Tested>()
+    for (const r of all()) if (r.kind === 'test') { const i = r.who.findIndex((x) => x.key === key); if (i >= 0) for (const t of resultsIn(r.tests, r.cells[i]!, r.at)) if (!found.has(t.id)) found.set(t.id, t) }
+    return [...found.values()]
+  }
+
   // ---- who
   const lifeNow = (creature: number): LifeEntry | undefined => { const env = o.envFor(creature); return env?.life ? readLives(env.life.keeperData).find((l) => l.diedAt === null) : undefined }
   type Mind = Taker & { genes: Genes; of: number[]; /** how they are as one side of a pair */ side: Side }
@@ -347,7 +353,7 @@ export function makeTrials(file: string, o: TrialHost) {
   /** What somebody did with a task. `said`: for whoever reads it; `counts`: what the words are looked for in; null: it never came to it. */
   type Handed = { said: string | null; counts: string | null; /** nothing was handed in */ none?: string }
   /** A copy does a task of real work, from its birth to its end. */
-  async function does(j: Job, m: ModelEntry, who: { name: string | null; like: number[] }, genes: Genes, task: Task): Promise<Handed> {
+  async function does(j: Job, m: ModelEntry, who: { name: string | null; like: (number | null)[] }, genes: Genes, task: Task): Promise<Handed> {
     // it lives with these, so there is no paper on which something could stand first; how it looks is nothing it works with
     const { look: _, ...g } = without(genes), day = o.bench!.day(m.id, Math.ceil(SHARE * 100 * estimate(m, [DOES], moneyOf(0, null), 0).about) / 100), took = await setAside(j, Math.round(day * 1e9)), began = performance.now()
     const call = bench!.work({ name: line(who.name, 40) ?? 'Someone', genes: g, like: who.like, task, model: m.id, free: !m.money, day, stop: j.stop.signal, paid: (usd) => took(Math.round(usd * 1e9)) })
@@ -367,7 +373,7 @@ export function makeTrials(file: string, o: TrialHost) {
     }
   }
   /** Somebody takes the tasks of a test. `more`: what they hold to besides. `seen`: where whoever watches can see it happen. */
-  async function take(j: Job, who: { name: string | null; genes: Genes; /** the creatures it has them from; all that the run is about when left out */ like?: number[] }, tasks: Task[], more: string[] = [], seen?: Now): Promise<Cell> {
+  async function take(j: Job, who: { name: string | null; genes: Genes; /** the creatures it has them from, null for a file; all that the run is about when left out */ like?: (number | null)[] }, tasks: Task[], more: string[] = [], seen?: Now): Promise<Cell> {
     const { run: r } = j, m = model(r.model)
     // strong enough to be among what it is told in any case
     const having = (strength: number) => (more.length ? { ...who.genes, skills: [...more.map((x): Item => ({ text: x, strength, valence: 0 })), ...(who.genes.skills ?? [])] } : who.genes), genes = having(99)
@@ -375,7 +381,7 @@ export function makeTrials(file: string, o: TrialHost) {
     if (real && !bench) throw new Refused(409, 'real work cannot be tested on this host')
     const said = await each(tasks, real ? bench!.lanes(!m.money) : lanes(m), async (task, i) => {
       if (task.work) {
-        const d = await does(j, m, { name: who.name, like: who.like ?? r.of }, having(1), task)
+        const d = await does(j, m, { name: who.name, like: who.like ?? ('who' in r ? r.who.flatMap((w) => w.parents.map((p) => p.creature)) : r.of) }, having(1), task)
         r.step.done++
         if (d.counts !== null) counts.set(i, d.counts)
         if (d.none) none.set(i, d.none)
@@ -449,7 +455,7 @@ export function makeTrials(file: string, o: TrialHost) {
     const r = j.run as Of<'test'>, tests = r.tests.map((t) => test(t.id))
     say(j, 'They take the tests.', r.cells.reduce((n, row) => n + row.reduce((k, c, t) => k + (c ? 0 : tests[t]!.tasks.length), 0), 0))
     for (const [i, w] of r.who.entries()) for (const [k, t] of tests.entries()) if (!r.cells[i]![k]) {
-      const c = await take(j, { name: w.name, genes: mind(r.id, i), like: w.parents.flatMap((p) => p.creature ?? []) }, t.tasks), was = last(r, w.key, t.id), change = was && compare(was.cell.scores, c.scores)
+      const c = await take(j, { name: w.name, genes: mind(r.id, i), like: w.parents.map((p) => p.creature) }, t.tasks), was = last(r, w.key, t.id), change = was && compare(was.cell.scores, c.scores)
       r.cells[i]![k] = { ...c, ...(change ? { change: { ...change, was: was.cell.points, at: was.at } } : {}) }
       save(j)
     }
@@ -990,10 +996,10 @@ export function makeTrials(file: string, o: TrialHost) {
     },
     /** How somebody did in the tests of the app, the newest of each: for the file of their genes. Never a test of your own, whose name can say anything. */
     resultsOf(creature: number, lifeId: number | null, version: string | null): Tested[] {
-      const key = `c ${creature} ${lifeId} ${version ?? 'now'}`, found = new Map<string, Tested>()
-      for (const r of all()) if (r.kind === 'test') { const i = r.who.findIndex((x) => x.key === key); if (i >= 0) for (const t of resultsIn(r.tests, r.cells[i]!, r.at)) if (!found.has(t.id)) found.set(t.id, t) }
-      return [...found.values()]
+      return resultsFor(`c ${creature} ${lifeId} ${version ?? 'now'}`)
     },
+    /** The same for a file that was brought: what it did here, and not what it says. */
+    resultsOfFile: (id: string): Tested[] => resultsFor(`g ${id}`),
     /** A memory was deleted for good: nothing that was made with it stays. What somebody answered may repeat it in other words, so
      *  the answers of that creature go, and what a check-up or a trainer wrote after reading it. Its points stay. */
     forget(creature: number, marks: ReadonlySet<string>): void {

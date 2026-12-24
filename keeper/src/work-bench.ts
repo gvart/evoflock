@@ -17,7 +17,7 @@ export type BenchHost = {
   /** how many may be awake at once */ atOnce(free: boolean): number
   /** dollars one may spend, when about so much is thought to be enough */ day(model: string, share: number): number
   /** Begins the life of one that does not wake by itself, without the internet where that can be. `day`: dollars it may spend. */
-  birth(b: { name: string; genes: Genes; /** the creatures these genes are from */ like: number[]; model: string; day: number }): Promise<{ creature: number; life: number }>
+  birth(b: { name: string; genes: Genes; /** the creatures these genes are from, null for a file that was brought */ like: (number | null)[]; model: string; day: number }): Promise<{ creature: number; life: number }>
   state(creature: number, life: number): 'coming' | 'here' | 'gone'
   /** whether its engine knows of work in a place */ knows(creature: number): boolean
   put(creature: number, f: WorkFile): void
@@ -29,7 +29,7 @@ export type BenchHost = {
   end(creature: number, life: number): Promise<void>
   /** dollars it spent from then on */ spent(creature: number, from: number): Promise<number>
 }
-export type Order = { name: string; genes: Genes; like: number[]; task: Task; model: string; free: boolean; day: number; stop: AbortSignal; /** what it cost, told once in any case */ paid(usd: number): void }
+export type Order = { name: string; genes: Genes; like: (number | null)[]; task: Task; model: string; free: boolean; day: number; stop: AbortSignal; /** what it cost, told once in any case */ paid(usd: number): void }
 /** What was handed in. `paper` null: nothing. `missed`: it never came to it, which says nothing about how good it is. */
 export type Done = { paper: string | null; files: { name: string; text: string | null }[]; missed: boolean; late: boolean }
 /** There is no money for it now. */
