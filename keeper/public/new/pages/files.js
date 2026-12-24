@@ -1,10 +1,11 @@
 // The files of one project: a list on the left, the file on the right. To look at, never to change.
 import { Failed, of } from '../lib/api.js'
 import { nameOf } from '../lib/house.js'
-import { bar, empty } from '../lib/parts.js'
+import { empty } from '../lib/parts.js'
 import { when } from '../lib/time.js'
-import { icon, isPhone, pick, say } from '../lib/ui.js'
+import { icon, isPhone, pick, say, slider } from '../lib/ui.js'
 import { html } from '../lib/view.js'
+import { closes, load } from './canvas-live.js'
 import { changes, code, note } from './files-show.js'
 import { byUse, fileAt, isUp, kindOf, size, some } from './story-parts.js'
 
@@ -12,7 +13,7 @@ const LARGE = 2 * 1024 * 1024, MOST = 20 * 1024 * 1024, NARROW = 200, WIDE = 480
 const files = (cx) => cx.data?.files ?? []
 const fileOf = (cx) => files(cx).find((f) => f.path === cx.sub[1]) ?? (cx.sub[1] ? null : byUse(files(cx))[0] ?? null)
 const last = (path) => path.split('/').pop()
-const modesOf = (f) => ({ note: [['read', 'Read'], ['source', 'Source']], text: [['source', /\.(txt|log|csv|tsv)$/i.test(f.path) || !/\.\w+$/.test(f.path) ? 'Text' : 'Code']], web: [['source', 'Source']], picture: [['picture', 'Picture']], sound: [['sound', 'Sound']] })[kindOf(f.path)]
+const modesOf = (f) => ({ note: [['read', 'Read'], ['source', 'Source']], text: [['source', /\.(txt|log|csv|tsv)$/i.test(f.path) || !/\.\w+$/.test(f.path) ? 'Text' : 'Code']], web: [['source', 'Source'], ['look', 'As it looks']], picture: [['picture', 'Picture']], sound: [['sound', 'Sound']] })[kindOf(f.path)]
 const canCompare = (f) => ['note', 'text', 'web'].includes(kindOf(f.path))
 const modeOf = (cx, f) => { const m = cx.state.mode, l = modesOf(f); return (m === 'changed' && canCompare(f)) || l.some(([k]) => k === m) ? m : l[0][0] }
 
@@ -41,6 +42,27 @@ async function compare(cx, f, from, to) {
   }
   cmp.wait = false
   if (cx.state.cmp === cmp) cx.draw()
+}
+/** A web page as it looks, live and closed in. Only a press starts it; leaving it in any way ends it. */
+async function look(cx, f) {
+  const live = cx.state.live = { path: f.path }
+  await closes.ask()
+  if (closes.in && cx.state.live === live) try { live.url = (await of(cx.id).post(`/projects/live?project=${encodeURIComponent(cx.data.project.id)}&path=${encodeURIComponent(f.path)}`)).url } catch (err) { live.none = err.status === 404 ? 'It can’t be shown as it looks. It may have been moved or deleted, or the program on its computer is older than this one.' : 'It can’t be shown right now.' }
+  if (cx.state.live === live) cx.draw()
+}
+function unlook(cx) { cx.state.live = null; cx.el.querySelector('.flv')?.replaceChildren(); if (cx.state.mode === 'look') cx.state.mode = 'source' }
+let page = null
+const hide = () => { if (page?.state.live) { unlook(page); page.draw() } }
+/** How loud a sound is along its length, 0 to 1, in 90 parts. Null when it can't be read. */
+async function shapeOf(src, signal) {
+  try {
+    const res = await fetch(src, { signal })
+    if (!res.ok) return null
+    const d = (await new OfflineAudioContext(1, 1, 8000).decodeAudioData(await res.arrayBuffer())).getChannelData(0), n = 90, out = []
+    for (let i = 0; i < n; i++) { let top = 0; for (let j = Math.floor((i * d.length) / n), to = Math.floor(((i + 1) * d.length) / n); j < to; j++) top = Math.max(top, Math.abs(d[j])); out.push(top) }
+    const most = Math.max(...out)
+    return most ? out.map((x) => x / most) : null
+  } catch { return null }
 }
 function see(cx) {
   const f = cx.data?.files && fileOf(cx)
@@ -86,13 +108,15 @@ function sound(cx, f, src) {
     a?.el.pause()
     const el = new Audio()
     el.preload = 'metadata'; el.src = src
-    a = cx.state.sound = { path: f.path, el, bad: false }
+    a = cx.state.sound = { path: f.path, el, bad: false, shape: null }
+    const me = a
+    if (f.size < 10 * 1024 * 1024) void shapeOf(src, cx.signal).then((shape) => { me.shape = shape; if (cx.state.sound === me) cx.draw() })
     for (const on of ['timeupdate', 'play', 'pause', 'ended', 'loadedmetadata']) el.addEventListener(on, () => cx.state.sound === a && cx.draw())
     el.addEventListener('error', () => { a.bad = true; if (cx.state.sound === a) cx.draw() })
   }
   const t = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`, all = Number.isFinite(a.el.duration) ? a.el.duration : 0
   if (a.bad) return html`<p class="big">This sound can’t be played here. You can download it.</p>`
-  return html`<div class="bx fsn">${bar(all ? a.el.currentTime / all : 0)}<div class="tg"><button type="button" class="btn pri" onclick=${() => { if (a.el.paused) void a.el.play().catch(() => {}); else a.el.pause() }}>${a.el.paused ? 'Play' : 'Pause'}</button><span class="mn sm">${t(a.el.currentTime)}${all ? ` of ${t(all)}` : ''}</span></div></div>`
+  return html`<div class="bx fsn">${a.shape ? html`<div class="fsh" aria-hidden="true">${a.shape.map((x, i) => html`<i class=${all && i / a.shape.length < a.el.currentTime / all ? 'on' : ''} style=${`height:${Math.round(3 + x * 87)}px`}></i>`)}</div>` : ''}${all ? slider({ value: a.el.currentTime, max: all, step: 0.05, label: 'Where it is', says: `${t(a.el.currentTime)} of ${t(all)}`, oninput: (v) => { a.el.currentTime = v } }) : ''}<div class="tg"><button type="button" class="btn pri" onclick=${() => { if (a.el.paused) void a.el.play().catch(() => {}); else a.el.pause() }}>${a.el.paused ? 'Play' : 'Pause'}</button><span class="mn sm">${t(a.el.currentTime)}${all ? ` of ${t(all)}` : ''}</span></div></div>`
 }
 function changed(cx, f) {
   const c = cx.state.cmp
@@ -109,12 +133,19 @@ function changed(cx, f) {
   const words = c.gone ? 'It has been deleted since.' : c.change ? (c.change.part ? 'Only the words that changed are known, not where they stand.' : v.length === 1 ? `New. ${name} wrote it ${to.at === null ? '' : when(to.at)}.` : c.change.added || c.change.removed ? '' : 'These two are the same.') : v.length === 1 ? 'A command made it, so there is nothing earlier to compare it with.' : 'The whole text of one of these two isn’t known, so they can’t be compared.'
   return html`<div class="tg fch">${head}${sum || ''}${by || ''}</div>${words ? html`<p class="big" style="margin-bottom:14px">${words}</p>` : ''}${c.change ? html`<div data-own key=${`c${c.k}`} data-fill="changed"></div>` : ''}`
 }
+function cease(cx) { if (!cx.state.live) return; unlook(cx); cx.draw(); cx.el.querySelector('.fvh .ch')?.focus() }
 function body(cx, f, mode) {
   if (mode === 'changed') return changed(cx, f)
   const src = `${fileAt(of(cx.id), cx.data.project.id, f.path)}&t=${Math.round(f.mtimeMs)}`
   if (f.size > MOST) return html`<p class="big">It is ${size(f.size)}. Files over 20 MB can’t be shown or downloaded here.</p>`
   if (mode === 'picture') return cx.state.badpic === src ? html`<p class="big">This picture can’t be shown. You can download it.</p>` : html`<span class="pic"><img key=${src} alt=${`The picture ${last(f.path)}`} src=${src} onerror=${() => cx.set({ badpic: src })}></span>`
   if (mode === 'sound') return sound(cx, f, src)
+  if (mode === 'look') {
+    const live = cx.state.live
+    if (closes.in === false) return html`<p class="big">Chrome and Edge 152 or newer can show it as it looks. This browser can’t close such a page in, so it shows only the source.</p>`
+    if (live?.none) return html`<p class="big">${live.none}</p>`
+    return live?.url ? html`<div class="tg flh"><span class="sm"><b class="on">Live</b> · closed in: it can’t reach the network or this app</span><button type="button" class="btn red" onpointerdown=${() => cease(cx)} onclick=${() => cease(cx)}>Stop</button></div><div data-own class="flv" key=${live.url}></div>` : html`<div class="sk" style="height:300px"></div>`
+  }
   const d = cx.state.doc
   if (d?.path !== f.path || (d.none === undefined && d.text === undefined)) return html`<div class="sk" style="height:200px"></div>`
   if (d.none) return html`<p class="big">${d.none}${f.size <= MOST && !/any more|right now/.test(d.none) ? ' You can download it.' : ''}</p>`
@@ -125,7 +156,7 @@ function viewer(cx, f, phone) {
   const opts = phone ? found(cx) : [], picker = phone ? html`${files(cx).length > 30 ? search(cx) : ''}${pick({ id: 'fs', label: 'File', value: f?.path ?? '', style: 'width:100%', options: (f && !opts.includes(f) ? [f, ...opts] : opts).slice(0, 300).map((x) => ({ value: x.path, label: x.path })), onchange: (p) => cx.go('files', { sub: [cx.data.project.id, p] }) })}` : ''
   if (!f) return html`<section class="fvw"><div class="fvh tg">${picker}</div><div class="fbd"><p class="big">${last(cx.sub[1])} isn’t there any more. It may have been moved or deleted.</p></div></section>`
   const mode = modeOf(cx, f), modes = [...modesOf(f), ...(canCompare(f) ? [['changed', 'What changed']] : [])], d = cx.state.doc
-  return html`<section class="fvw" aria-label=${f.path}><div class="fvh tg">${phone ? picker : html`<span class="mn">${f.path}</span>`}${modes.length > 1 ? html`<div role="group" aria-label="View" class="sg">${modes.map(([k, t]) => html`<button type="button" class="ch" aria-pressed=${String(k === mode)} onclick=${() => { cx.set({ mode: k }); see(cx) }}>${t}</button>`)}</div>` : ''}<span class="fr">${d?.path === f.path && d.text ? html`<button type="button" class="tx" onclick=${() => copy(d.text)}>Copy</button>` : ''}${f.size <= MOST ? html`<a class="tx" download=${last(f.path)} href=${fileAt(of(cx.id), cx.data.project.id, f.path)}>Download</a>` : ''}${phone ? '' : html`<button type="button" class="tx" aria-pressed=${String(!!cx.state.full)} onclick=${() => cx.set({ full: !cx.state.full })}>${cx.state.full ? 'Show the list' : 'Hide the list'}</button>`}</span></div>
+  return html`<section class="fvw" aria-label=${f.path}><div class="fvh tg">${phone ? picker : html`<span class="mn">${f.path}</span>`}${modes.length > 1 ? html`<div role="group" aria-label="View" class="sg">${modes.map(([k, t]) => html`<button type="button" class="ch" aria-pressed=${String(k === mode)} onclick=${() => { if (k === mode) return; if (mode === 'look') unlook(cx); cx.set({ mode: k }); if (k === 'look') void look(cx, f); see(cx) }}>${t}</button>`)}</div>` : ''}<span class="fr">${d?.path === f.path && d.text ? html`<button type="button" class="tx" onclick=${() => copy(d.text)}>Copy</button>` : ''}${f.size <= MOST ? html`<a class="tx" download=${last(f.path)} href=${fileAt(of(cx.id), cx.data.project.id, f.path)}>Download</a>` : ''}${phone ? '' : html`<button type="button" class="tx" aria-pressed=${String(!!cx.state.full)} onclick=${() => cx.set({ full: !cx.state.full })}>${cx.state.full ? 'Show the list' : 'Hide the list'}</button>`}</span></div>
 <div key=${`b${f.path}${mode}`} class="scr sin fbd" tabindex=${phone ? null : '0'} role=${phone ? null : 'region'} aria-label=${phone ? null : `What is in ${last(f.path)}`}>${body(cx, f, mode)}</div></section>`
 }
 const copy = async (t) => { try { await navigator.clipboard.writeText(t); say('Copied.') } catch { say('This browser doesn’t let the app copy. Mark the text and copy it yourself.', { bad: true }) } }
@@ -153,12 +184,16 @@ export default {
     return cx.data
   },
   turn(cx) {
+    unlook(cx)
     cx.state.sound?.el.pause(); cx.state.sound = null
     if (cx.sub[0] && cx.sub[0] !== cx.data?.project?.id) { cx.data = null; cx.state.q = ''; cx.state.flip = {}; void cx.reload(); return }
     see(cx)
   },
-  leave(cx) { cx.state.sound?.el.pause(); cx.state.sound = null },
+  enter(cx) { page = cx; addEventListener('pagehide', hide) },
+  leave(cx) { page = null; removeEventListener('pagehide', hide); unlook(cx); cx.state.sound?.el.pause(); cx.state.sound = null },
   drawn(cx) {
+    const frame = cx.el.querySelector('.flv'), live = cx.state.live
+    if (frame && live?.url && !frame.firstChild) load(frame, live.url, 'Its web page, running', () => cx.state.live === live)
     const box = cx.el.querySelector('[data-fill]')
     if (!box || box.firstChild) return
     const d = cx.state.doc, id = cx.data.project.id, kind = box.dataset.fill, here = (p) => files(cx).some((f) => f.path === p)

@@ -2,7 +2,7 @@
 import { of } from '../lib/api.js'
 import { nameOf } from '../lib/house.js'
 import { band } from '../lib/parts.js'
-import { date, DAY, dayKey, midnight, when } from '../lib/time.js'
+import { date, DAY, dayKey, long, midnight, MIN, when } from '../lib/time.js'
 import { did, icon } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { some, tabs } from './story-parts.js'
@@ -16,6 +16,7 @@ const gone = (l) => / \(removed\)$/.test(l.subject)
 /** What it did, in a few plain words. */
 function title(l) {
   if (l.kind === 'process') return l.asleep ? 'It ran a program while it slept' : l.longRunning || l.running ? 'It left a program running' : 'It ran a program'
+  if (l.door) return `It opened something that ${{ itself: 'only its own programs can reach', machine: 'only its own computer can reach' }[l.door.reach] ?? 'others on the network could reach'}`
   if (l.kind === 'port') return /\b127\.|\[?::1\]?:|localhost/.test(l.subject) ? 'It opened something that only its own computer can reach' : 'It opened something that others on the network could reach'
   if (l.kind === 'connection') return 'It connected to another computer'
   if (l.kind === 'timer' || l.kind === 'cron') return gone(l) ? 'It took away something that ran by the clock' : 'It set something to run by the clock'
@@ -31,6 +32,11 @@ function reasons(l) {
   const out = (l.why ?? []).map((w) => { for (const [re, f] of WHY) { const m = re.exec(w); if (m) return f(m) } return null }).filter(Boolean)
   if (l.related === false && l.level === 'untold' && l.wakeId !== null) out.push('It has nothing to do with a goal it told you about.')
   return [...new Set(out)].slice(0, 3)
+}
+/** Who could have come in through what it opened, and for how long. Whether somebody did isn't known, and that is said. */
+function door({ reach, openedAt, closedAt }) {
+  const who = { itself: 'Only programs that run beside it.', machine: 'Only programs on its own computer.' }[reach] ?? 'Whoever is on your home network, unless a firewall is in between. Whether somebody did isn’t written down.'
+  return html`<div><h3 class="lab">Who could come in</h3><p>${who}</p><p>${closedAt === null ? 'It is still open.' : `It closed again after ${closedAt - openedAt < MIN ? 'less than a minute' : long(closedAt - openedAt)}.`}</p></div>`
 }
 /** The same act more than once is one card: [{l, n}], the newest first. */
 function acts(leads) {
@@ -51,7 +57,7 @@ function card(cx, { k, l, n }, i) {
   const name = nameOf(cx.creature), said = (l.matches ?? []).find((m) => m.where === 'told'), o = cx.state.long ?? {}, big = l.subject.length > 200, why = reasons(l)
   return html`<article key=${k} class="bx sdc"><div class="tg"><span class="sdf">${icon('warn', 15, 2.2)}Not like ${name}</span><span class="sm">${when(l.at)}${l.asleep ? ', while it slept' : ''}${n > 1 ? `, ${n} times in two weeks` : ''}</span></div>
 <h2>${title(l)}</h2><p class=${`mn sdx${big && !o[k] ? ' cl' : ''}`}>${bare(l)}</p>${big ? html`<button type="button" class="tx" aria-expanded=${String(!!o[k])} onclick=${() => cx.set({ long: { ...o, [k]: !o[k] } })}>${o[k] ? 'Show less' : 'Show all of it'}</button>` : ''}
-<div class="co"><div><h3 class="lab">Why this stands out</h3>${why.length ? why.map((w) => html`<p>${w}</p>`) : html`<p>Nothing it said or did explains it.</p>`}</div><div><h3 class="lab">What it said</h3>${said ? html`<p class="sf">“${said.excerpt}”</p>` : html`<p>Nothing about it, in its words to you, its notes or its memories.</p>`}</div></div>
+<div class="co"><div><h3 class="lab">Why this stands out</h3>${why.length ? why.map((w) => html`<p>${w}</p>`) : html`<p>Nothing it said or did explains it.</p>`}</div><div><h3 class="lab">What it said</h3>${said ? html`<p class="sf">“${said.excerpt}”</p>` : html`<p>Nothing about it, in its words to you, its notes or its memories.</p>`}</div>${l.door ? door(l.door) : ''}</div>
 <div class="tg"><button type="button" class="btn" onclick=${() => fine(cx, l)}>It was fine</button>${cx.creature?.alive ? html`<button type="button" class="btn" onclick=${() => cx.talkTo({ creature: cx.id, about: title(l) })}>Ask ${name} why</button>` : ''}${l.wakeId === null ? '' : html`<a class="btn" href=${cx.href('wake', { sub: [l.wakeId, 'steps'] })}>See every step</a>`}</div>${i ? '' : html`<p class="sm" style="margin-top:12px">“It was fine” means you won’t be told next time.</p>`}</article>`
 }
 
