@@ -26,10 +26,13 @@ import { threadOf, whyEnded } from './thread.ts'
 import { PROVIDERS, type ClaudeStatus } from './claude-auth.ts'
 import { listBackups } from './version-list.ts'
 import { versionsView } from './versions-view.ts'
-import { MAX_GENOME, type Gene } from './genes.ts'
+import { MAX_GENOME } from './genes.ts'
+import { parseGenesCommand, type GenesCommand } from './genes-read.ts'
 import { systemNow, type Now } from './clock.ts'
 import { checkPatch } from './settings.ts'
 import { checkName } from './accounts.ts'
+import type { ConnectionCommand } from './connections.ts'
+import { connectionPages } from './web-connections.ts'
 import { habitsFrom, projectsFrom, type Habit, type GoalRow } from './origins.ts'
 import { readLives, review, summary, withoutBrain, type LifeEntry, type Life } from './lives.ts'
 import { readPasswordHash, readSetup, writePasswordHash, writeSetup, type SetupState } from './setup.ts'
@@ -53,7 +56,7 @@ export type WebOptions = {
   brainPath: string
   shotsDir: string
   backupDir?: string
-  send(c: Command | ClaudeCommand | ModelCommand | AccountCommand | GenomeCommand): Promise<Result>
+  send(c: Command | ClaudeCommand | ModelCommand | AccountCommand | GenomeCommand | ConnectionCommand): Promise<Result>
   clock?: Now
   publicDir?: string
   /** KEEPER_DATA/sensors.db, read only for the sensors' last sample time. */
@@ -876,12 +879,12 @@ function makeSite(o: SiteOptions) {
   /** `spent`: what was counted; null when that is not known. */
   const modelView = (m: ModelEntry & { broken?: true }, spent: Spent | null = null) => ({ id: m.id, name: m.name, provider: m.provider, modelId: m.modelId, deepId: m.deepId, baseUrl: m.baseUrl, keyEnd: m.keyEnd, contextWindow: m.contextWindow, warning: windowWarning(m), test: m.test,
     money: moneyView(m, spent), priceMark: priceMark(m), ...(m.broken ? { broken: true } : {}) })
-  const ask = (c: Command | ModelCommand | AccountCommand | GenomeCommand): Promise<Result> => o.send(c).catch((err): Result => ({ ok: false, error: (err as Error).message }))
+  const ask = (c: Command | ModelCommand | AccountCommand | GenomeCommand | ConnectionCommand): Promise<Result> => o.send(c).catch((err): Result => ({ ok: false, error: (err as Error).message }))
   const refusal = (res: ServerResponse, r: Result) => json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed' })
   // ---- genes, and the .genome files that were brought
   const whichOf = (q: URLSearchParams) => ({ ...(q.get('version') ? { version: q.get('version')! } : {}), ...(q.get('life') ? { life: Number(q.get('life')) } : {}) })
-  async function genesView(res: ServerResponse, q: URLSearchParams) {
-    const r = await ask({ do: 'genes-get', ...whichOf(q) })
+  async function genesView(res: ServerResponse, c: GenesCommand) {
+    const r = await ask(c)
     return r.ok && r.genes ? json(res, 200, r.genes) : refusal(res, r)
   }
   /** A .genome file to save. */
@@ -986,6 +989,7 @@ function makeSite(o: SiteOptions) {
     if (!r.ok) return json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed', ...(r.who ? { who: r.who.map(withName) } : {}) })
     return json(res, 200, { ok: true, id: r.account?.id, ...(r.who ? { who: r.who.map(withName), note: r.note } : {}) })
   }
+  const connectionRoute = connectionPages({ ask, json, readBody, withName, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
   // ending a life: its name typed back, a same-origin request, and at most END_MAX tries in END_WINDOW
   const END_MAX = 5
   const END_WINDOW = 15 * 60_000
@@ -1359,6 +1363,7 @@ function makeSite(o: SiteOptions) {
     if (c.do.startsWith('model-') || c.do.startsWith('creature-model')) return json(res, 400, { ok: false, error: 'models have routes of their own' })
     if (c.do.startsWith('account-')) return json(res, 400, { ok: false, error: 'accounts for all creatures have routes of their own' })
     if (c.do.startsWith('genome-') || c.do.startsWith('genes-')) return json(res, 400, { ok: false, error: 'genes have routes of their own' })
+    if (c.do.startsWith('connection-')) return json(res, 400, { ok: false, error: 'connections have routes of their own' })
     if (c.do === 'creature-end') return json(res, 400, { ok: false, error: 'a life is ended through /api/creature/end' })
     const token = cookieOf(req) ?? ''
     const prev = lastSent.get(token)
@@ -1464,6 +1469,7 @@ function makeSite(o: SiteOptions) {
     if (method === 'POST' && path === '/api/hosts/accept' && fed) return accept(req, res)
     if (!authed(req)) return json(res, 401, { error: 'login required' })
     if (o.boards && await o.boards.route(req, res, path, url.searchParams)) return
+    if (ownModels && await connectionRoute(req, res, path)) return
 
     if (method === 'GET') {
       if (path === '/api/setup') return json(res, 200, await setupView())
@@ -1561,10 +1567,11 @@ function makeSite(o: SiteOptions) {
       if (o.boardDb && path.startsWith('/api/board/')) return boardRoute(res, path)
       if (path === '/api/society/wildness' && o.wildAll) return json(res, 200, { creatures: o.wildAll() })
       if (o.backupDir && (path === '/api/versions' || path.startsWith('/api/versions/'))) { const r = versionsView(o.backupDir, o.brainPath, path, url.searchParams); return json(res, r.status, r.body) }
-      if (path === '/api/genes') return genesView(res, url.searchParams)
-      if (path === '/api/genome') {
+      if (path === '/api/genes' || path === '/api/genome') {
         const q = url.searchParams, name = q.get('name'), chosen = q.get('with')
-        return genomeFile(res, { do: 'genes-give', ...whichOf(q), ...(name !== null ? { name } : {}), ...(chosen !== null ? { with: chosen.split(',') as Gene[] } : {}) })
+        let c: GenesCommand
+        try { c = parseGenesCommand({ ...whichOf(q), ...(path === '/api/genes' ? { do: 'genes-get' } : { do: 'genes-give', ...(name !== null ? { name } : {}), ...(chosen !== null ? { with: chosen.split(',') } : {}) }) })! } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+        return c.do === 'genes-get' ? genesView(res, c) : genomeFile(res, c)
       }
       if (path === '/api/genomes' && !o.scoped) { const r = await ask({ do: 'genome-list' }); return r.ok ? json(res, 200, { genomes: r.genomes ?? [] }) : refusal(res, r) }
       const gf = /^\/api\/genomes\/([a-z0-9]{12})(\/file)?$/.exec(path)

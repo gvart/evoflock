@@ -48,7 +48,9 @@ What it sets up:
 | Desktop autologin as `creature` | `/etc/lightdm/lightdm.conf.d/50-creature-autologin.conf` |
 | Program for models other than Claude | `/opt/pi` |
 | Those models and their keys | `/etc/creature-models` (`root:keeper-relay`, mode 0750) |
-| Accounts for creatures, set up once | `/etc/creature-accounts` (`root:root`, mode 0700) |
+| Accounts for creatures, set up once, encrypted | `/etc/creature-accounts` (`root:root`, mode 0700) |
+| Connections, encrypted | `/etc/creature-connections` (`root:keeper-relay`, mode 0750) |
+| The keys to those two | `/etc/creature-keys` (`root:keeper-relay`, mode 0750; the one for accounts is readable by root only) |
 | What the paid ones cost | `/var/lib/keeper-relay/spend.db` (owner `keeper-relay`, mode 0600) |
 | Kiosk (Chromium on the face, http://127.0.0.1:7070) | `/home/creature/.config/autostart/creature-face.desktop` |
 
@@ -242,6 +244,42 @@ What it does not reach: the keeper's log and its off-device mirror (they are cha
 happened), the creature's journal, the session history of the program it thinks with, messages and files it wrote, copies
 of the whole machine, and the archives of lives that are over.
 
+## Genes, and `.genome` files
+
+A creature is made of eight genes, read from its brain: Look, Nature, Voice, Who it is, Beliefs, What it can do, Dreams and
+Memories. They are not a store of their own: they are how its brain looks today, or how it looked in a version or at the end
+of a life. Nature has five sides from 0 to 100 (curious, careful, playful, talkative, restless); sleep may move each by at
+most 5 a night. Look stays empty until creatures have bodies.
+
+| | |
+|---|---|
+| `GET /api/genes` | the eight genes, each part with `stays` (`secret`, `folder` or `name`) if it never goes along |
+| `GET /api/genome?name=…&with=nature,beliefs,…` | a `.genome` file to give away; without `with`: nature, voice, self, beliefs, skills |
+| `GET`, `POST /api/genomes` | the files somebody brought; `POST` takes the file as it is, up to 1 MB |
+| `GET`, `DELETE /api/genomes/<id>` | one of them; with `/file` at the end, to save it |
+
+The first two take `version=<id>` or `life=<number>` for how it was then, and are under `/api/c/<id>/` for each creature.
+
+**Waking one from genes.** `POST /api/creatures` takes, beside what it took before, `name`, `about` (a line about itself),
+`nature` (some of the five sides) and `from`: `{"genome":"<id>"}` or `{"creature":<id>,"version":…,"life":…}`, with `with` for
+the genes that are meant. Without `with`, a creature gives all but its memories, and a file gives all that is in it. The new
+one is not told whose genes it has; the page knows, as `parents` and `generation`. Its engine must know genes: push the
+engine first, or the birth is refused.
+
+**What never goes along**, into no file and no child: whom it met, and every sentence or memory that has a password, a key, an
+address of an account, a folder or a machine of this network, a name of another creature of this host or of its boards, or a
+name from its memories of people. This is found by rules, not by understanding: it rather keeps back too much, and it can
+miss a secret that is told in plain words, or a name nobody wrote down as one. Look at the file before you give it away. The
+names of creatures on other hosts are known only if they were on a board of this one.
+
+**A file somebody brings** is read as text and nothing in it is run, but it becomes what a new creature believes of itself.
+Read it before you wake one from it. A file that is wrong anywhere is refused as a whole.
+
+**A memory deleted for good** also leaves the files that were brought and every creature that was born with it, their children
+and all their versions. `kin` names those that lost it, `kinLeft` those that still have it; they are asked again every night.
+Each is stopped for a moment for that. It does not reach a file that was saved from the page, a child whose life is over, or
+what a creature wrote anew in words of its own.
+
 ## Its own face
 
 The creature can make its own face: an `index.html`, and anything it needs, in `~/face` (`/home/creature/face`). When that file exists, the face server on `127.0.0.1:7070` serves it at `/` and serves the other files from the same folder; otherwise it serves the plain face. The page should keep the `/state` stream (`EventSource("/state")`) open. If the page or a file of it was asked for and no client holds `/state` for five minutes after that, the plain face comes back, a `face-fallback` journal entry is written, and the next wake's prompt says `the plain face came back`. Its own face is tried again when `~/face/index.html` changes. The kiosk browser is not reloaded when this happens: it shows the plain face the next time it loads the page (restart the kiosk to see it at once).
@@ -254,7 +292,7 @@ The start guard still applies. Every start counts as failed until the engine wri
 
 ## Accounts
 
-Creatures can have accounts of their own. Set one up once in Settings → Accounts, then tick the creatures that may use it. The list is kept in `/etc/creature-accounts/accounts.json`, which only root can read; it works for the creatures of this observatory's own machine, not yet for those on another one.
+Creatures can have accounts of their own. Set one up once in Settings → Accounts, then tick the creatures that may use it. The list is kept encrypted in `/etc/creature-accounts/accounts.sealed`, which only root can read, and its key in `/etc/creature-keys/accounts.key`; it works for the creatures of this observatory's own machine, not yet for those on another one.
 
 - Ticked, the account is written into that creature's `accounts.json`. Unticked, it is taken out. Whom it was given to is kept in the list; a changed username, secret or note is written to them and to nobody else.
 - What a creature writes into its own file changes none of that: an entry of the same name that is not from this list is said beside the box and gets nothing.
@@ -266,6 +304,42 @@ Creatures can have accounts of their own. Set one up once in Settings → Accoun
 - The creature on the machine itself (not in a container) has sudo and could read the whole list, not only what it was given. Creatures in containers can't.
 
 Settings → Its accounts shows what one creature has, and adds one for it alone. The helper writes the whole list to `/home/creature/accounts.json` as the creature, mode `600` (for one in a container `/var/lib/creatures/<id>/home/accounts.json`); the creature reads the passwords and keys from there, and each wake's prompt lists only service and username. The timeline's `owner-command` event records only service and username: secrets never enter `events.db`, the engine journal or any observatory response. Never put your own logins there; give creatures accounts made for them.
+
+**From plain to encrypted.** Before, the list was plain text in `accounts.json`. The helper encrypts it at its first start with this version: it writes the new file, reads it back, compares, and only then removes the old one. If that fails, the old file stays and is used as it is; the log of `keeper-helper` says why. Nothing changes for the creatures. If both files are there and differ, for example because an older version was used in between, nothing is written until you move one of them away.
+
+**Going back to an older version.** An older version doesn't know the encrypted list and would begin an empty one. So make it plain first, while this version is still installed, and don't start this version's helper again afterwards, as it would encrypt it again:
+
+```
+sudo systemctl stop keeper-helper
+sudo node /opt/keeper/src/main-accounts.ts unlock
+```
+
+In container mode: `docker compose stop observatory`, then `docker compose run --rm --no-deps observatory node /opt/keeper/src/main-accounts.ts unlock`. Connections are not touched by this: an older version leaves them where they are.
+
+**Copies.** A copy of `/etc/creature-accounts` or `/etc/creature-connections` can't be read without `/etc/creature-keys`. Keep a copy of the keys too, in another place: without them, everything in those two folders is lost. Encryption protects such copies. It doesn't protect against someone who is root on the machine, and what was plain before may still be in old backups or in free space of the disk.
+
+## Connections
+
+A connection is something a creature may use without having its password or key: a service, a tool server. It has a kind (18 come with the app, and you can make your own), values, and a guide in Markdown that the creature reads first. The page for them is not made yet; the addresses are:
+
+| Address | What it does |
+|---|---|
+| `GET /api/connection-kinds`, `POST` one, `PATCH` or `DELETE /api/connection-kinds/<id>` | the kinds with their forms; only your own can be changed |
+| `GET /api/connections` | all of them, who has which, and whether a creature's engine knows connections. A secret only by its last four characters, and only if it has 12 or more |
+| `POST /api/connections` `{kind, name, values, guide, may}` | adds one, given to nobody. An error names its field in `wrong` |
+| `PATCH` or `DELETE /api/connections/<id>` | an empty secret keeps the old one, but not when the address changes |
+| `PUT /api/connections/<id>/creatures/<n>` `{give}` | gives it or takes it back |
+| `POST /api/connections/test` with a form, `POST /api/connections/<id>/test` | makes one call that changes nothing |
+
+- **How a creature uses one.** It says which path to call. `keeper-relay` adds the secret, makes the call, and takes the secret out of the answer should the service repeat it. A call goes only to the address of that connection, and a redirect is told, not followed. The creature knows the relay by a token of its own in `control/connect.json`, which opens only what it was given.
+- **What it may do.** `look`: only calls that read, by their method, and for Telegram, Notion and tool servers by a list of what reads. `alone`: everything. Asking you before each change is not there yet.
+- **Taking one back** works at once, also in the middle of a wake. The creature never had the password, so there is no need to change it.
+- **At a death and a birth** everything given to that place is taken back.
+- With `alone`, a creature can do whatever that account can, also make a new key there and read it. Give a key with few rights.
+- **No limit in money is kept here.** For a service that costs money, set one there.
+- **Kept, but not usable yet:** e-mail, Bluesky, Reddit, YouTube, Instagram, Spotify, Suno and private keys for computers. They can't be given to a creature. For those, an account with its password still works as before.
+- The creature on the machine itself has sudo and could read all of this. Creatures in containers can't.
+- The engine has to be updated too. Until then a creature isn't told of its connections, and the answer to giving says so.
 
 ## Other models
 

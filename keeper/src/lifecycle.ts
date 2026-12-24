@@ -45,6 +45,8 @@ export type LifeEnv = {
   central?: CentralFor
   /** the marks of memories that were deleted for good while a birth may have been under way */
   gone?: () => ReadonlySet<string>
+  /** takes back every connection that was given to its place */
+  disconnect?: () => void
 }
 /** The genes someone is born from, and whose they were. */
 export type Seed = { genes: Genome['genes']; parents: Parent[]; generation: number }
@@ -168,7 +170,7 @@ export const engineGit = (bundle: string, dir: string): string[][] => [
 /** Takes away the accounts from the list for all creatures and half-written files, and at a birth also what the one before
  *  left there: those it made itself, and what is no plain file. */
 function dropAccounts(e: LifeEnv, atBirth: boolean): void {
-  if (atBirth) e.central?.ungive()
+  if (atBirth) { e.central?.ungive(); e.disconnect?.() }
   for (const f of readdirSync(e.creatureHome)) if (/^\.?accounts\.json\..*\.tmp$/.test(f)) rmSync(join(e.creatureHome, f), { recursive: true, force: true })
   const acc = join(e.creatureHome, 'accounts.json')
   const st = lstatSync(acc, { throwIfNoEntry: false })
@@ -187,6 +189,7 @@ function dropAccounts(e: LifeEnv, atBirth: boolean): void {
 
 /** At a death, which goes on without it; a birth does it again. */
 function takeAccounts(e: LifeEnv): void {
+  try { e.disconnect?.() } catch (err) { console.error('its connections could not be taken back:', (err as Error).message) }
   if (e.central) try { dropAccounts(e, false) } catch (err) { console.error('its accounts could not be taken back:', (err as Error).message) }
 }
 

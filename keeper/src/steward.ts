@@ -19,7 +19,8 @@ import { KeyRefused, servedWindow } from './look.ts'
 import type { Listed, Prices } from './prices.ts'
 import { probe } from './model-probe.ts'
 import { envSecret } from './claude-auth.ts'
-import { centralFor, centralNames, handleCentral, sweep, type Place } from './central-accounts.ts'
+import { centralFor, centralNames, handleCentral, sweep } from './central-accounts.ts'
+import { handleConnections, letAllIn, takeBack, type Home } from './connections.ts'
 import { NoAnswer, resolveOwner } from './creature-fs.ts'
 import { OPENS_BRAIN } from './versions.ts'
 import { BRAIN, readIndex, type Index } from './version-list.ts'
@@ -43,6 +44,8 @@ export type StewardOptions = {
   claude?: (id: number) => ClaudeConnect
   /** the folder of the accounts set up once for all creatures */
   accounts?: string
+  /** the folder of the connections */
+  connections?: string
   /** the folder of the saved models, and the port on each creature network's gateway where they are reached */
   models?: { dir: string; relayPort: number
     /** what the price lists say of these models of a provider now, to whoever has this key */
@@ -95,6 +98,7 @@ export function makeSteward(o: StewardOptions) {
       } } : {}),
       ...(claudes.has(id) ? { claude: claudes.get(id)! } : {}),
       ...(o.accounts ? { central: centralFor(o.accounts, id) } : {}),
+      ...(o.connections ? { disconnect: () => takeBack(o.connections!, id) } : {}),
     }
   }
 
@@ -316,10 +320,10 @@ export function makeSteward(o: StewardOptions) {
   /** Which of its lives this is; null when that cannot be read. */
   const lifeOf = (env: HelperEnv): number | null => (env.life ? nowLiving(env)?.lifeId ?? null : 0)
   /** Every creature that lives here, or may: a record that cannot be read is no reason to pass over one. */
-  const living = (): Place[] => ids().flatMap((id) => {
+  const living = (): Home[] => ids().flatMap((id) => {
     const env = envFor(id)
     if (!env || inhabited(env) === false) return []
-    return [{ id, life: lifeOf(env), over: env.life !== undefined && isOver({ ...env, ...env.life }), home: env.creatureHome, owner: env.owner ?? resolveOwner(env.dataDir) }]
+    return [{ id, life: lifeOf(env), over: env.life !== undefined && isOver({ ...env, ...env.life }), home: env.creatureHome, owner: env.owner ?? resolveOwner(env.dataDir), data: env.dataDir, relay: env.mind?.url.replace(/\/v1$/, '') ?? null }]
   })
   /** The accounts of one creature, with a word on those from the list. */
   async function handleOwn(dir: string, c: Record<string, unknown>, id: number, env: HelperEnv): Promise<Result> {
@@ -412,6 +416,7 @@ export function makeSteward(o: StewardOptions) {
     if (typeof rest?.do === 'string' && rest.do.startsWith('model-')) return o.models ? handleModels(o.models.dir, rest) : { ok: false, error: 'models are not kept on this host' }
     if (typeof rest?.do === 'string' && rest.do.startsWith('account-')) return !o.accounts ? { ok: false, error: 'accounts are not kept on this host' } : ids().includes(id) ? handleCentral(o.accounts, living, rest, id) : { ok: false, status: 404, error: 'no such creature' }
     if (typeof rest?.do === 'string' && rest.do.startsWith('genome-')) return handleGenomes(rest)
+    if (typeof rest?.do === 'string' && rest.do.startsWith('connection-')) return !o.connections ? { ok: false, error: 'connections are not kept on this host' } : ids().includes(id) ? handleConnections(o.connections, living, rest, id, o.clock) : { ok: false, status: 404, error: 'no such creature' }
     if (rest?.do === 'creature-new') {
       if (o.accounts) sweep(o.accounts)
       const { runtime, from, ...n } = rest
@@ -513,6 +518,8 @@ export function makeSteward(o: StewardOptions) {
       const { timeZone } = Intl.DateTimeFormat().resolvedOptions()
       if (o.models) saveDesk(o.models.dir, { timeZone: isZone(timeZone) ? timeZone : 'UTC', ask: randomBytes(32).toString('hex') })
     },
+    /** At the helper's start: whoever was given a connection can reach it. */
+    openConnections(): void { if (o.connections) letAllIn(o.connections, living()) },
     /** What waited for the end of a wake or sleep is done for each creature that is asleep now: a token and the restart it
      *  needs, and the end of its earlier model. At the helper's start, every creature gets its mind.json again, and one
      *  that died meanwhile loses its model. No creature waits for another. */

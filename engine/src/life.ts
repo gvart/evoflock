@@ -26,6 +26,7 @@ import type { Mind } from "./mind.ts";
 import { Asking, OFTEN_MS, SELDOM_MS } from "./purse.ts";
 import type { Left, Purse } from "./purse.ts";
 import { accountNames } from "./accounts.ts";
+import { connectionLines, CONNECTIONS_KEY, connectionsFrom } from "./connections.ts";
 import { boardBirth, boardChange, hasBoard, OWN_BOARDS_KEY, type BoardClient, type BoardNews } from "./board.ts";
 import { decay } from "./forget.ts";
 import { SLEEP_SYSTEM, applySleep, dreamFragments, gatherMaterial, parseSleep, sleepDue, sleepPrompt } from "./sleep.ts";
@@ -156,6 +157,7 @@ export class Life {
   private limitStep = 0;
   private outMs: number | null = null;
   private boardNews: BoardNews | null | undefined = undefined;
+  private connections: string | undefined = undefined;
   private lastDecision = "";
   private lastBeat = 0;
   private started: EngineStart;
@@ -362,6 +364,10 @@ export class Life {
     this.boardNews = this.d.board ? boardChange(brain, await this.d.board.news(brain.state(OWN_BOARDS_KEY)), older) : undefined;
     // not on a board as far as it knows, and the board out of reach: there is nothing to say
     if (this.boardNews === null && !hasBoard(brain, older)) this.boardNews = undefined;
+    // what it was given to use outside, asked in the same way; when nobody answers it keeps the tools it had
+    const given = await connectionsFrom(c.dataDir)?.list();
+    if (given !== null) brain.setState(CONNECTIONS_KEY, given?.length ? "1" : "");
+    this.connections = given === null && !brain.state(CONNECTIONS_KEY) ? undefined : connectionLines(given);
     this.start(reason, last ?? null, energyLevel(es, c), c, ctl, overrode);
   }
 
@@ -547,6 +553,7 @@ export class Life {
       rolledBackAt: readAt(path.join(ctl, "rollback.json")),
       accounts: accountNames(c.accountsFile),
       accountsFile: tilde(c.accountsFile),
+      connections: this.connections,
       board: this.boardNews,
       previousWakeAt: brain.lastWakes(2, "wake").find((x) => x.id !== wakeId)?.startedAt ?? null,
     };

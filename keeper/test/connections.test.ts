@@ -1,0 +1,344 @@
+import { test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { generateKeyPairSync } from 'node:crypto'
+import { join } from 'node:path'
+import { gzipSync } from 'node:zlib'
+import { connectionsFrom } from '../../engine/src/connections.ts'
+import { KINDS } from '../src/connection-kinds.ts'
+import { callWith } from '../src/connection-call.ts'
+import { readStore, readTokens, saveStore, type Connection } from '../src/connection-store.ts'
+import { pathsOf } from '../src/creatures.ts'
+import { lastBirth } from '../src/helper.ts'
+import { startRelay } from '../src/relay.ts'
+import { accountsWorld } from './fixtures/accounts-world.ts'
+import { PASSWORD } from './fixtures/seed.ts'
+import { untouched } from './fixtures/spend.ts'
+
+const SECRET = 'SENTINEL/key"4321'
+const plain = (r: unknown) => { const s = typeof r === 'string' ? r : JSON.stringify(r); assert.doesNotMatch(s, /SENTINEL/); assert.ok(!s.includes(Buffer.from(SECRET).toString('base64').slice(0, 20))) }
+type Got = { method: string; url: string; headers: IncomingMessage['headers']; body: string }
+
+/** The steward, a real relay over the same folder, and a stand-in for a service. */
+async function world(t: TestContext, answer?: (req: IncomingMessage, res: ServerResponse, body: string) => void) {
+  const got: Got[] = [], lines: string[] = []
+  for (const k of ['log', 'error'] as const) t.mock.method(console, k, (...a: unknown[]) => { lines.push(a.map(String).join(' ')) })
+  const server = createServer((req, res) => {
+    let body = ''
+    req.on('data', (c) => { body += c }).on('end', () => {
+      got.push({ method: req.method!, url: req.url!, headers: req.headers, body })
+      if (answer) return answer(req, res, body)
+      res.writeHead(200, { 'content-type': 'application/json', 'set-cookie': 'a=b' })
+      res.end(JSON.stringify({ hello: 1 }))
+    })
+  })
+  await once(server.listen(0, '127.0.0.1'), 'listening')
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const w = accountsWorld()
+  const relay = await startRelay({ dir: w.m.models, connections: w.m.connections, port: 0, host: '127.0.0.1', keyOf: () => null, spend: untouched })
+  t.after(async () => { await relay.close(); server.closeAllConnections(); server.close() })
+  const send = async (c: Record<string, unknown>) => { const r = await w.m.s.handle(c); plain(r); return r }
+  const form = (over: Record<string, unknown> = {}) => ({ kind: 'homeassistant', name: 'House', values: { address: url, secret: SECRET }, ...over })
+  const add = async (over: Record<string, unknown> = {}) => { const r = await send({ do: 'connection-add', set: form(over) }); assert.equal(r.ok, true, r.error); return r.connect!.about!.id }
+  const give = (id: string, creature = 2, on = true) => send({ do: 'connection-give', id, creature, give: on })
+  const access = (n: number) => join(n === 1 ? w.m.e.dataDir : pathsOf(w.m.roots, n).data, 'control', 'connect.json')
+  /** As its engine has it, but for the address: the test's relay is not on its network. */
+  const as = (n: number) => {
+    const at = JSON.parse(readFileSync(access(n), 'utf8'))
+    const dir = join(w.m.root, `view${n}`)
+    mkdirSync(join(dir, 'control'), { recursive: true })
+    writeFileSync(join(dir, 'control', 'connect.json'), JSON.stringify({ ...at, url: `http://127.0.0.1:${relay.port}` }))
+    return connectionsFrom(dir)!
+  }
+  const use = async (n: number, id: string, method: string, path: string, more: { headers?: Record<string, string>; body?: string } = {}) => {
+    const r = await as(n).use(id, { method, path, ...more, ...(more.body === undefined ? {} : { body: Buffer.from(more.body).toString('base64') }) })
+    const text = Buffer.from(r.body, 'base64').toString()
+    plain(text); plain(r.headers)
+    return { status: r.status, headers: r.headers, text }
+  }
+  return { w, url, got, lines, relay, send, form, add, give, access, as, use, dir: w.m.connections }
+}
+
+test('a creature uses a connection it was given; the service gets the secret, the creature never does', async (t) => {
+  const x = await world(t)
+  const id = await x.add({ may: 'alone' })
+  // given to nobody by itself
+  assert.deepEqual([(await x.send({ do: 'connection-list' })).connect!.connections![0]!.who, existsSync(x.access(2))], [[], false])
+  assert.equal((await x.give(id)).ok, true)
+  assert.deepEqual(await x.as(2).list(), [{ id, name: 'House', kind: 'Home Assistant', may: 'alone' }])
+  const about = await x.as(2).about(id)
+  plain(about)
+  assert.deepEqual(about.values, [{ name: 'Address', value: x.url }])
+  assert.match(String(about.guide), /# How to use it/)
+  assert.deepEqual(await x.use(2, id, 'POST', '/api/services/light/turn_on?a=b', { body: '{"on":true}' }), { status: 200, headers: { 'content-type': 'application/json' }, text: '{"hello":1}' })
+  const g = x.got.at(-1)!
+  assert.deepEqual([g.method, g.url, g.headers.authorization, g.headers['content-type'], g.body], ['POST', '/api/services/light/turn_on?a=b', `Bearer ${SECRET}`, 'application/json', '{"on":true}'])
+  // nothing of it is in what the creature can read, nor in a log, nor plain on the disk
+  plain(readFileSync(x.access(2), 'utf8'))
+  assert.equal(statSync(x.access(2)).mode & 0o777, 0o600)
+  assert.equal(existsSync(x.w.file(2)), false)
+  plain(readFileSync(join(x.dir, 'connections.sealed'), 'utf8'))
+  assert.doesNotMatch(readFileSync(join(x.dir, 'tokens.json'), 'utf8'), new RegExp(JSON.parse(readFileSync(x.access(2), 'utf8')).token))
+  assert.equal(statSync(x.dir).mode & 0o777, 0o750)
+  plain(x.lines)
+  assert.ok(x.lines.some((l) => l.startsWith(`creature 2: connection ${id}: 200`)) && !x.lines.some((l) => /turn_on/.test(l)))
+})
+
+test('one that was not given, or was taken back or removed, is as if it were not there, at once', async (t) => {
+  const x = await world(t)
+  const id = await x.add(), other = await x.add({ name: 'Other' })
+  await x.give(id); await x.give(other, 3)
+  await assert.rejects(x.use(2, other, 'GET', '/'), /no such connection/)
+  await x.use(2, id, 'GET', '/')
+  await x.give(id, 2, false)
+  await assert.rejects(x.use(2, id, 'GET', '/'), /no such connection/)
+  assert.deepEqual(await x.as(2).list(), [])
+  await x.send({ do: 'connection-remove', id: other })
+  await assert.rejects(x.use(3, other, 'GET', '/'), /no such connection/)
+  assert.equal(x.got.length, 1)
+  // no token, a wrong one, and the relay without the folder
+  for (const token of ['', 'Bearer nope']) assert.equal((await fetch(`http://127.0.0.1:${x.relay.port}/connections`, { headers: { authorization: token } })).status, 401)
+  // a broken file is no reason to let anyone in, and says nothing
+  writeFileSync(join(x.dir, 'connections.sealed'), 'SENTINEL')
+  await assert.rejects(x.use(2, id, 'GET', '/'), /cannot be read right now/)
+  assert.equal((await x.send({ do: 'connection-add', set: x.form({ name: 'New' }) })).status, 500)
+  assert.equal(readFileSync(join(x.dir, 'connections.sealed'), 'utf8'), 'SENTINEL')
+})
+
+test('only look: nothing that changes something is sent; asking first is refused as not there yet', async (t) => {
+  const x = await world(t)
+  const id = await x.add()
+  await x.give(id)
+  assert.equal((await x.use(2, id, 'get'.toUpperCase(), '/api/states')).status, 200)
+  for (const m of ['POST', 'PUT', 'PATCH', 'DELETE']) await assert.rejects(x.use(2, id, m, '/api/states', { body: '{}' }), /only look/)
+  await assert.rejects(x.use(2, id, 'GET', '/', { headers: { 'X-HTTP-Method-Override': 'DELETE' } }), /cannot be sent/)
+  assert.equal(x.got.length, 1)
+  assert.equal((await x.send({ do: 'connection-change', id, set: { may: 'ask' } })).status, 409)
+  assert.equal((await x.send({ do: 'connection-change', id, set: { may: 'alone' } })).ok, true)
+  assert.equal((await x.use(2, id, 'DELETE', '/api/states')).status, 200)
+})
+
+test('only look, where a GET can change something and a POST can only read', async (t) => {
+  const x = await world(t)
+  const id = await x.add({ kind: 'mcp', name: 'Tools', values: { address: `${x.url}/mcp`, secret: SECRET } })
+  await x.give(id)
+  await x.use(2, id, 'POST', '', { body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}', headers: { 'Mcp-Method': 'tools/call' } })
+  assert.deepEqual([x.got[0]!.url, x.got[0]!.headers['mcp-method'], x.got[0]!.headers.accept], ['/mcp', 'tools/list', 'application/json, text/event-stream'])
+  // the same name twice: what is sent is what was judged
+  await x.use(2, id, 'POST', '', { body: '{"method":"tools/call","method":"tools/list"}' })
+  assert.equal(x.got[1]!.body, '{"method":"tools/list"}')
+  for (const body of ['{"method":"tools/call"}', '[{"method":"tools/list"}]', '{"method":["tools/list"]}', 'x', '']) await assert.rejects(x.use(2, id, 'POST', '', { body }), /only look|JSON-RPC/)
+  await assert.rejects(x.use(2, id, 'GET', ''), /JSON-RPC|only look/)
+  assert.equal(x.got.length, 2)
+  // Telegram sends on a GET too
+  const tg = (path: string, method = 'GET') => callWith({ id: 'c', name: 'Bot', kind: 'telegram', guide: '', values: { user: 'b', secret: '12:SENTINEL' }, may: 'look', given: [] }, { method, path })
+  const asked = t.mock.method(globalThis, 'fetch', async (u: URL) => { assert.equal(String(u), 'https://api.telegram.org/bot12:SENTINEL/getMe'); return new Response('{}') })
+  await tg('/getMe')
+  for (const p of ['/sendMessage?chat_id=1&text=x', '/getMe/../sendMessage', '/send%4Dessage', '/deleteWebhook']) await assert.rejects(tg(p), /only look|path must/)
+  for (const p of ['/../../x', '/%2e%2e/bot1/getMe', '/..%2fgetMe']) await assert.rejects(tg(p), (e: Error) => /path must|only look/.test(e.message) && !/SENTINEL/.test(e.message))
+  assert.equal(asked.mock.callCount(), 1)
+})
+
+test('a call goes only where the connection goes, and no header of a creature takes the place of the secret', async (t) => {
+  const x = await world(t)
+  const id = await x.add({ values: { address: `${x.url}/base/`, secret: SECRET }, may: 'alone' })
+  await x.give(id)
+  await x.use(2, id, 'GET', '/x/../y')
+  assert.equal(x.got[0]!.url, '/base/y')
+  for (const p of ['//evil.example/', 'http://evil.example/', '@evil.example/', '/../x', '/%2e%2e/x', '/a/..%2f..%2fx', '/..\\..\\x', '/a#b', '/x'.repeat(3000)]) {
+    const n = x.got.length
+    await x.use(2, id, 'GET', p).then(() => assert.ok(x.got.slice(n).every((g) => g.url.startsWith('/base/')), p), (err) => assert.match(err.message, /path must/))
+  }
+  for (const h of ['Authorization', 'Cookie', 'Host', 'X-Forwarded-For', 'Transfer-Encoding', 'Accept-Encoding']) await assert.rejects(x.use(2, id, 'GET', '/', { headers: { [h]: 'x' } }), /cannot be sent/)
+  await assert.rejects(x.use(2, id, 'GET', '/', { headers: { accept: 'a\r\nauthorization: x' } }), /plain text/)
+  assert.ok(x.got.every((g) => g.headers.authorization === `Bearer ${SECRET}`))
+})
+
+test('a service that repeats the secret: it is taken out in every form; a redirect is told and not followed', async (t) => {
+  const b64 = (s: string) => Buffer.from(s).toString('base64')
+  const forms = [SECRET, JSON.stringify(SECRET), encodeURIComponent(SECRET), b64(SECRET), b64(`robin:${SECRET}`), Buffer.from(SECRET).toString('base64url'), [...SECRET].map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`).join(''), SECRET.replace('/', '\\/')]
+  const x = await world(t, (req, res) => {
+    if (req.url === '/go') { res.writeHead(302, { location: `http://127.0.0.1:1/?k=${encodeURIComponent(SECRET)}` }); return res.end() }
+    if (req.url === '/zip') { res.writeHead(200, { 'content-type': 'text/plain', 'content-encoding': 'gzip' }); return res.end(gzipSync(SECRET)) }
+    if (req.url === '/odd') { res.writeHead(200, { 'content-encoding': 'secret' }); return res.end('x') }
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end(`naïve ${forms.join(' ')} end`)
+  })
+  const id = await x.add({ kind: 'website', name: 'Site', values: { address: x.url, user: 'robin', secret: SECRET } })
+  await x.give(id)
+  const r = await x.use(2, id, 'GET', '/')
+  assert.equal(x.got[0]!.headers.authorization, `Basic ${b64(`robin:${SECRET}`)}`)
+  assert.ok(!forms.some((f) => r.text.includes(f)), r.text)
+  assert.match(r.text, /^naïve \*\*\*.* end$/)
+  const go = await x.use(2, id, 'GET', '/go')
+  assert.deepEqual([go.status, go.headers.location], [302, 'http://127.0.0.1:1/?k=***'])
+  assert.equal((await x.use(2, id, 'GET', '/zip')).text, '***')
+  await assert.rejects(x.use(2, id, 'GET', '/odd'), /cannot be read/)
+})
+
+test('what goes wrong on the way says nothing of the address or the secret; a long answer is ended', async (t) => {
+  const x = await world(t, (_req, res) => { res.writeHead(200); res.write(Buffer.alloc(3 * 1024 * 1024)); res.end(Buffer.alloc(3 * 1024 * 1024)) })
+  const id = await x.add()
+  await x.give(id)
+  await assert.rejects(x.use(2, id, 'GET', '/'), /longer than 5 MB/)
+  const off = await x.add({ name: 'Off', values: { address: 'http://127.0.0.1:1', secret: SECRET } })
+  await x.give(off)
+  await assert.rejects(x.use(2, off, 'GET', '/'), (e: Error) => /could not be reached/.test(e.message) && !/127|SENTINEL/.test(e.message))
+})
+
+test('the form: each value by its type, an error under its field, and a secret shown only by its end', async (t) => {
+  const x = await world(t)
+  const wrong = async (set: object) => { const r = await x.send({ do: 'connection-add', set }); assert.equal(r.status, 400); return r.connect?.wrong ?? r.error }
+  assert.deepEqual(Object.keys(await wrong({ kind: 'github', values: { address: 'github.com', user: ' ' } }) as object), ['address', 'user', 'secret'])
+  for (const address of ['ftp://x', 'https://', 'https://a:b@x', 'https://x?key=1']) assert.ok((await wrong(x.form({ values: { address, secret: SECRET } })) as any).address)
+  assert.ok((await wrong({ kind: 'mail', values: { email: 'robin', secret: SECRET, server: 's' } }) as any).email)
+  assert.ok((await wrong({ kind: 'key', values: { computer: 'c', user: 'u', secret: 'SENTINEL' } }) as any).secret)
+  assert.ok((await wrong(x.form({ values: { address: x.url, secret: 'SENTINEL a b' } })) as any).secret)
+  assert.match(String(await wrong(x.form({ values: { address: x.url, secret: SECRET, more: 1 } }))), /does not have/)
+  assert.match(String(await wrong(x.form({ guide: `use ${SECRET}` }))), /take it out/)
+  assert.match(String(await wrong(x.form({ name: SECRET }))), /take it out/)
+  await x.add()
+  assert.equal((await x.send({ do: 'connection-add', set: x.form({ name: 'house' }) })).status, 409)
+  const pem = generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }) as string
+  const key = await x.add({ kind: 'key', name: 'Box', values: { computer: 'c', user: 'u', secret: pem.replace(/\n/g, '\r\n') } })
+  const l = (await x.send({ do: 'connection-list' })).connect!.connections!
+  assert.deepEqual(l[0]!.values, { address: x.url, secret: { set: true, end: '4321' } })
+  assert.deepEqual(l[1]!.values.secret, { set: true, end: pem.trim().split('\n')[1]!.replace(/=+$/, '').slice(-4), kind: 'private key' })
+  // it can be kept, but giving it would promise what is not so
+  assert.equal(l[1]!.usable, false)
+  assert.match((await x.give(key)).error!, /nothing can use it/)
+})
+
+test('a change keeps a secret that is left empty, but not for another address', async (t) => {
+  const x = await world(t)
+  const id = await x.add()
+  await x.give(id)
+  const change = (set: object) => x.send({ do: 'connection-change', id, set })
+  assert.equal((await change({ name: 'Home', guide: 'Be kind.', values: { address: x.url, secret: '' } })).ok, true)
+  await x.use(2, id, 'GET', '/')
+  assert.equal(x.got[0]!.headers.authorization, `Bearer ${SECRET}`)
+  const r = await change({ values: { address: 'http://evil.example' } })
+  assert.deepEqual([r.status, Object.keys(r.connect!.wrong!)], [400, ['secret']])
+  assert.equal((await change({ values: { address: `${x.url}/b`, secret: 'SENTINEL-new' } })).ok, true)
+  await x.use(2, id, 'GET', '/')
+  assert.deepEqual([x.got[1]!.url, x.got[1]!.headers.authorization], ['/b/', 'Bearer SENTINEL-new'])
+  assert.deepEqual((await x.as(2).about(id)).guide, 'Be kind.')
+})
+
+test('a test calls the service once and says what came of it, before it is saved too', async (t) => {
+  let status = 200
+  const x = await world(t, (_q, res) => { res.writeHead(status, { location: '/x' }); res.end(SECRET) })
+  const tried = async (c: object) => { const r = await x.send({ do: 'connection-test', ...c }); assert.equal(r.ok, true, r.error); return r.connect!.test! }
+  assert.deepEqual(await tried({ set: x.form() }), { ok: true, say: 'It works.' })
+  assert.equal(readStore(x.dir).connections.length, 0)
+  assert.deepEqual([x.got[0]!.method, x.got[0]!.url], ['GET', '/api/'])
+  const id = await x.add()
+  for (const [s, ok, say] of [[401, false, /does not accept/], [302, false, /another address/], [500, false, /error \(500\)/], [200, true, /works/]] as const) { status = s; const r = await tried({ id }); assert.equal(r.ok, ok); assert.match(r.say, say) }
+  assert.equal((await x.send({ do: 'connection-list' })).connect!.connections![0]!.test!.ok, true)
+  assert.match((await tried({ set: x.form({ values: { address: 'http://127.0.0.1:1', secret: SECRET } }) })).say, /^No answer/)
+  assert.match((await tried({ set: { kind: 'suno', values: { secret: SECRET } } })).say, /cannot be tried/)
+})
+
+test('a kind of one\'s own: its form, its use, and what is connected keeps the kind it was made with', async (t) => {
+  const x = await world(t)
+  const birds = { name: 'Bird names', icon: 'bird', about: 'Look up a bird', guide: 'Send a sound.', fields: [{ name: 'Address', type: 'web', needed: true }, { name: 'User name', type: 'text', needed: true }, { name: 'Password', type: 'secret', needed: true }, { name: 'Country', type: 'choice', options: ['DE', 'CH'] }] }
+  const { kind } = (await x.send({ do: 'connection-kind-add', set: birds })).connect!
+  assert.deepEqual([kind!.usable, kind!.own, kind!.fields.map((f) => f.id)], [true, true, ['f1', 'f2', 'f3', 'f4']])
+  const values = { f1: x.url, f2: 'robin', f3: SECRET, f4: 'DE' }
+  assert.ok((await x.send({ do: 'connection-add', set: { kind: kind!.id, values: { ...values, f4: 'FR' } } })).connect!.wrong!.f4)
+  const id = await x.add({ kind: kind!.id, name: 'Birds', values })
+  await x.give(id)
+  await x.use(2, id, 'GET', '/')
+  assert.match(x.got[0]!.headers.authorization!, /^Basic /)
+  const { fields } = birds
+  assert.equal((await x.send({ do: 'connection-kind-change', id: kind!.id, set: { ...birds, use: { how: 'header', header: 'X-Key' }, fields } })).ok, true)
+  const b = await x.add({ kind: kind!.id, name: 'More birds', values })
+  await x.give(b)
+  await x.use(2, b, 'GET', '/'); await x.use(2, id, 'GET', '/')
+  assert.deepEqual(x.got.slice(1).map((g) => [g.headers['x-key'], !!g.headers.authorization]), [[SECRET, false], [undefined, true]])
+  await x.send({ do: 'connection-kind-remove', id: kind!.id })
+  assert.equal((await x.use(2, id, 'GET', '/')).status, 200)
+  for (const set of [{ ...birds, fields: [] }, { ...birds, fields: [{ name: 'A', type: 'odd' }] }, { ...birds, use: { how: 'header', header: 'Host' } }, { ...birds, fields: [{ name: 'P', type: 'secret', start: 'x' }] }]) assert.equal((await x.send({ do: 'connection-kind-add', set })).status, 400)
+  assert.equal((await x.send({ do: 'connection-kind-remove', id: 'github' })).status, 404)
+  // each built-in one is whole
+  assert.equal(KINDS.length, 18)
+  assert.equal(new Set(KINDS.map((k) => k.id)).size, 18)
+  for (const k of KINDS) if (k.use) assert.ok(k.fields.some((f) => f.id === k.use!.secret) && (k.use.base || k.fields.some((f) => f.id === k.use!.address)), k.id)
+})
+
+test('a new life in the same place has nothing of the one before, and its token opens nothing; a creature that lives gets its way in again', async (t) => {
+  const x = await world(t)
+  const id = await x.add()
+  await x.give(id, 1); await x.give(id, 2)
+  const old = x.as(1)
+  assert.equal((await old.list())!.length, 1)
+  await x.send({ do: 'creature-end', confirmName: 'Wren' })
+  assert.equal(await old.list(), null)
+  assert.deepEqual([Object.keys(readTokens(x.dir)), readStore(x.dir).connections[0]!.given.map((g) => g.creature)], [['2'], [2]])
+  assert.match((await x.give(id, 1)).error!, /nobody lives here/)
+  await x.send({ do: 'creature-new', lifespanDays: null, mode: 'with' })
+  await lastBirth
+  assert.equal(existsSync(x.access(1)), false)
+  assert.deepEqual((await x.send({ do: 'connection-list' })).connect!.connections![0]!.who, [2])
+  // at the helper's start
+  const was = readFileSync(x.access(2), 'utf8')
+  x.w.m.s.openConnections()
+  assert.equal(readFileSync(x.access(2), 'utf8'), was, 'one that works stays')
+  rmSync(x.access(2))
+  x.w.m.s.openConnections()
+  assert.equal((await x.as(2).list())!.length, 1)
+  assert.equal(existsSync(x.access(3)), false)
+})
+
+test('an engine from before connections is said, and so is one that can use them', async (t) => {
+  const x = await world(t)
+  const id = await x.add()
+  assert.match((await x.give(id)).connect!.note!, /engine is updated/)
+  const src = join(pathsOf(x.w.m.roots, 2).home, 'engine', 'src')
+  mkdirSync(src, { recursive: true })
+  writeFileSync(join(src, 'connections.ts'), '')
+  assert.equal((await x.give(id)).connect!.note, undefined)
+  assert.deepEqual((await x.send({ do: 'connection-list' })).connect!.creatures, [{ creature: 1, old: true }, { creature: 2 }, { creature: 3, old: true }])
+})
+
+test('over the web: no secret in an answer or a log, no other way in, and the errors by field', async (t) => {
+  const x = await world(t)
+  const { x: site } = await x.w.web()
+  t.after(() => site.close())
+  const cookie = (await fetch(site.base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })).headers.get('set-cookie')!.split(';')[0]!
+  const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {
+    const r = await fetch(site.base + path, { method, headers: { cookie, origin: site.base, 'content-type': 'application/json', ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+    const text = await r.text()
+    plain(text)
+    return { status: r.status, body: JSON.parse(text) }
+  }
+  const at = '/api/connections'
+  assert.equal((await call('GET', at, undefined, { cookie: '' })).status, 401)
+  assert.equal((await fetch(site.base + at, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(x.form()) })).status, 403)
+  assert.equal((await call('POST', '/api/command', { do: 'connection-list' })).status, 400)
+  assert.equal((await call('GET', '/api/connection-kinds')).body.kinds.length, 18)
+  assert.deepEqual(Object.keys((await call('POST', at, x.form({ values: { address: x.url } }))).body.wrong), ['secret'])
+  assert.equal((await call('POST', `${at}/test`, x.form())).body.test.ok, true)
+  const { id } = (await call('POST', at, x.form())).body
+  assert.equal((await call('PUT', `${at}/${id}/creatures/2`, { give: true })).status, 200)
+  assert.equal((await call('PUT', `${at}/${id}/creatures/77`, { give: true })).status, 404)
+  assert.equal((await call('POST', `${at}/${id}/test`)).body.test.say, 'It works.')
+  assert.equal((await call('PATCH', `${at}/${id}`, { may: 'alone' })).status, 200)
+  const l = (await call('GET', at)).body
+  assert.deepEqual([l.connections[0].who, l.connections[0].may, l.connections[0].values.secret], [[{ id: 2, name: 'Moss' }], 'alone', { set: true, end: '4321' }])
+  assert.equal((await call('DELETE', `${at}/${id}`)).status, 200)
+  assert.equal((await call('DELETE', `${at}/${id}`)).status, 404)
+  const events = site.log.since(0, 1000).filter((e: { type: string }) => e.type === 'owner-command')
+  plain(events); plain(x.lines)
+  assert.ok(events.some((e: any) => e.payload.do === 'connection-give' && e.payload.connection === 'House' && e.payload.creature === 2))
+})
+
+test('a store of another version is refused, not taken for an empty one', async (t) => {
+  const x = await world(t)
+  saveStore(x.dir, { v: 2, kinds: [], connections: [] as Connection[] } as any)
+  assert.equal((await x.send({ do: 'connection-add', set: x.form() })).status, 500)
+  assert.equal((await x.send({ do: 'connection-list' })).status, 500)
+})
