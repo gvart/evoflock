@@ -2,8 +2,11 @@ import { randomBytes } from 'node:crypto'
 import { statSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { callWith } from './connection-call.ts'
+import { callWith, tryConnection } from './connection-call.ts'
 import { isSecret, kindOf, KINDS, type Field, type Kind, type May, type Use, type Value, type Values } from './connection-kinds.ts'
+import { hasTools } from './connection-tools.ts'
+import { linkOf } from './tool-calendar.ts'
+import { mailServers } from './tool-mail.ts'
 import type { Money, Today, UseView } from './connection-uses.ts'
 import { readDesk } from './models.ts'
 import { kindFor, markOf, readStore, readTokens, saveStore, saveToken, type Connection, type Store } from './connection-store.ts'
@@ -85,6 +88,12 @@ function checkValue(f: Field, v: unknown): { value: Value } | { wrong: string } 
   }
   return s.length <= 500 ? { value: s } : no('this is too long.')
 }
+/** What can only be said of all the values of a form together. */
+function wrongTogether(kind: string, v: Values): Record<string, string> {
+  if (kind === 'mail') { const s = mailServers(v); return 'wrong' in s ? s.wrong : {} }
+  if (kind === 'callink' && !linkOf(v.secret)) return { secret: 'This is not a link. It begins with https:// or webcal:// and often ends with .ics.' }
+  return {}
+}
 /** The values of a form. `old`: what stays when a secret is left empty. */
 function checkValues(kind: Kind, v: unknown, old?: Values): Values {
   if (!isObj(v)) throw new Refused(400, 'values must be an object')
@@ -101,7 +110,8 @@ function checkValues(kind: Kind, v: unknown, old?: Values): Values {
   }
   const { use } = kind
   // as it travels in a header or an address
-  if (use && !wrong[use.secret] && typeof out[use.secret] === 'string' && use.how !== 'basic' && !(use.how === 'path' ? /^[\w:-]+$/ : /^[\x21-\x7e]+$/).test(out[use.secret] as string)) wrong[use.secret] = 'A key has only letters, digits and signs, and no spaces.'
+  if (use && !wrong[use.secret] && typeof out[use.secret] === 'string' && use.how !== 'basic' && use.how !== 'tools' && !(use.how === 'path' ? /^[\w:-]+$/ : /^[\x21-\x7e]+$/).test(out[use.secret] as string)) wrong[use.secret] = 'A key has only letters, digits and signs, and no spaces.'
+  if (!Object.keys(wrong).length) Object.assign(wrong, wrongTogether(kind.id, out))
   if (Object.keys(wrong).length) throw new Wrong(wrong)
   return out
 }
@@ -280,7 +290,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         noSecretIn(kind, x)
         const typed = (f: Field) => isObj(v.values) && typeof v.values[f.id] === 'string' && (v.values[f.id] as string).trim() !== ''
         // whoever has this page could otherwise send the saved secret to a server of their own
-        for (const f of kind.fields.filter((f) => f.type === 'web')) if (x.values[f.id] !== old.values[f.id]) for (const k of kind.fields.filter(isSecret)) if (old.values[k.id] !== undefined && !typed(k)) throw new Wrong({ [k.id]: `${k.name}: the saved one belongs to the old address. Type it again.` })
+        for (const f of kind.fields.filter((f) => f.type === 'web' || f.where)) if (x.values[f.id] !== old.values[f.id]) for (const k of kind.fields.filter(isSecret)) if (old.values[k.id] !== undefined && !typed(k)) throw new Wrong({ [k.id]: `${k.name}: the saved one belongs to the old address. Type it again.` })
         if (v.values !== undefined) delete x.test
         if (v.money === null) delete x.money
         else if (v.money !== undefined) x.money = checkMoney(v.money)
@@ -351,9 +361,9 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
 /** One call that changes nothing, and what it says of the address and the secret. */
 async function tryIt(x: Connection, kind: Kind): Promise<{ ok: boolean; say: string }> {
   if (!kind.use) return { ok: false, say: `${kind.name} cannot be tried: nothing can use it yet.` }
+  if (hasTools(x.kind)) return tryConnection(x, TEST_MS)
   try {
-    const rpc = x.kind === 'mcp'
-    const r = await callWith(x, rpc ? { method: 'POST', path: '', body: Buffer.from('{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}') } : { method: 'GET', path: kind.test ?? '' }, { ms: TEST_MS, free: true })
+    const r = await callWith(x, { method: 'GET', path: kind.test ?? '' }, { ms: TEST_MS, free: true })
     if (r.status === 401 || r.status === 403) return { ok: false, say: 'It answers, but it does not accept the password or key.' }
     if (kind.test === undefined) return r.status < 500 ? { ok: true, say: 'It answers. Whether the key is right shows when it is used.' } : { ok: false, say: `It answers with an error (${r.status}).` }
     if (r.status >= 200 && r.status < 300) return { ok: true, say: 'It works.' }

@@ -24,7 +24,7 @@ function kindOf(s: Step): Kind | null {
     case 'ran': return { key: 'ran', name: '', line: (n) => `Ran ${count(n, 'a command', 'commands')} on its computer` }
     case 'used': {
       const tool = plain(s.exact.split(' ')[0]!)
-      if (tool === 'connection_use') {
+      if (tool === 'connection_use' || tool === 'connection_tool') {
         let to = ''
         try { const v = (JSON.parse(s.exact.slice(tool.length)) as { connection?: unknown }).connection; if (typeof v === 'string' || typeof v === 'number') to = cut(plain(String(v))) } catch { /* cut in the record */ }
         return { key: 'connected', name: to, line: (n, w) => `Used ${w ? `the connection ${w}` : 'a connection'}${n > 1 ? ` ${n} times` : ''}` }
