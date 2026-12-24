@@ -148,8 +148,7 @@ test('the accounts in the observatory image have ids of our own: no system gives
 })
 
 test('an earlier image\'s numbers are handed over until none is left: by number, links themselves, never a creature\'s own files or its home', () => {
-  // no dash before the random part: with an R after it, the chown below would take the folder for its -R
-  const root = mkdtempSync(join(tmpdir(), 'ids_'))
+  const root = mkdtempSync(join(tmpdir(), 'ids-'))
   const bin = join(root, 'bin'), at = (p: string) => join(root, p)
   for (const d of ['bin', 'keeper', 'creature', 'creatures/2/data', 'creatures/2/home', 'creatures/3', 'lives']) mkdirSync(at(d), { recursive: true })
   // stands in for the disk: under each folder the numbers it still has; `late`: one more appears after the first hand-over there
