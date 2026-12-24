@@ -18,6 +18,7 @@ import { BASE, brokenModels, CLAUDE, formatOf, givens, givenTo, isPaid, isZone, 
 import { KeyRefused, servedWindow } from './look.ts'
 import type { Listed, Prices } from './prices.ts'
 import { probe } from './model-probe.ts'
+import { freeModel, type FreeOptions } from './free-model.ts'
 import { envSecret } from './claude-auth.ts'
 import { centralFor, centralNames, handleCentral, sweep } from './central-accounts.ts'
 import { handleConnections, letAllIn, takeBack, type Home } from './connections.ts'
@@ -52,7 +53,9 @@ export type StewardOptions = {
     /** what the price lists say of these models of a provider now, to whoever has this key */
     lists(provider: keyof typeof BASE, ids: string[], key: string | null): Promise<Prices>
     /** what a test of a model runs, and as whom; null when that is not there, or why there can be none now */
-    test?(): { bin: string; user?: Owner; under?: string; timeoutMs?: number } | string | null }
+    test?(): { bin: string; user?: Owner; under?: string; timeoutMs?: number } | string | null
+    /** where the small free model goes, and what runs it; without it there is none on this host */
+    free?: Omit<FreeOptions, 'save' | 'test'> }
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -255,6 +258,11 @@ export function makeSteward(o: StewardOptions) {
     } finally { testing = false }
   }
 
+  const free = o.models?.free ? freeModel({
+    ...o.models.free,
+    save: (x, at) => addModel(o.models!.dir, { name: x.name, provider: 'local', modelId: x.modelId, ...at }).id,
+    test: (id) => testModel(o.models!.dir, id),
+  }) : null
   const zone = (dir: string) => { try { return { timeZone: readDesk(dir).timeZone } } catch { return {} } }
   /** The models every creature here can be given. A key goes in; what comes out holds none. */
   async function handleModels(dir: string, c: Record<string, unknown>): Promise<Result> {
@@ -262,7 +270,7 @@ export function makeSteward(o: StewardOptions) {
       const extra = Object.keys(c).filter((k) => !['do', 'id', 'set', ...(c.do === 'model-prices' ? ['provider', 'modelId', 'key'] : [])].includes(k))
       if (extra.length) throw new Refused(400, `unexpected fields: ${extra.join(', ')}`)
       switch (c.do) {
-        case 'model-list': return { ok: true, ...zone(dir), models: [CLAUDE_ENTRY, ...readModels(dir), ...brokenModels(dir).map((m) => ({ ...m, broken: true as const }))].map((m) => ({ ...m, usedBy: usedBy(dir, m.id),
+        case 'model-list': return { ok: true, ...zone(dir), ...(free ? { free: free.view() } : {}), models: [CLAUDE_ENTRY, ...readModels(dir), ...brokenModels(dir).map((m) => ({ ...m, broken: true as const }))].map((m) => ({ ...m, usedBy: usedBy(dir, m.id), ...(free?.entry === m.id ? { free: true as const } : {}),
           ...(m.money ? { given: givens(dir).filter(([, g]) => g.model === m.id).map(([creature, { limit, lifeEnds }]) => ({ creature, limit, lifeEnds })) } : {}) })) }
         case 'model-add': {
           const s = isObj(c.set) ? c.set : {}
@@ -298,7 +306,17 @@ export function makeSteward(o: StewardOptions) {
         case 'model-remove':
           if (ids().some((n) => bornWith(n) === c.id)) throw new Refused(409, 'this model is in use: a creature is being woken with it')
           deleteModel(dir, c.id)
+          if (free && free.entry === c.id) await free.remove()
           return { ok: true }
+        case 'model-free': case 'model-free-start': case 'model-free-stop':
+          if (!free) throw new Refused(409, 'no free model can be put on this computer')
+          if (c.do === 'model-free-start') free.begin(c.id)
+          if (c.do === 'model-free-stop') {
+            // once it is in the list it goes the way every model goes
+            if (free.entry) throw new Refused(409, 'it is in the list already; delete it there')
+            await free.remove()
+          }
+          return { ok: true, free: free.view() }
         default: throw new Refused(400, 'unknown command')
       }
     } catch (err) {
@@ -500,6 +518,8 @@ export function makeSteward(o: StewardOptions) {
 
   return {
     envFor,
+    /** The free model of this machine goes on or is started again, where there is one. */
+    keepFree: async (): Promise<void> => { await free?.keep() },
     handle: handleAny,
     ids,
     readPrices,

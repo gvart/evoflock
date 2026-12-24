@@ -49,11 +49,11 @@ export async function modelServer(script: Script = good, key?: string) {
 const life = { lifeId: 1, name: 'Wren', bornAt: T0 - 11.5 * 86_400_000, lifespanDays: null, diesAt: null, mode: 'with', diedAt: null, lastWords: null, archivePath: null }
 
 /** `alive: false`: nobody lives there yet. `setupDone: false`: the first run. */
-export async function modelsWorld(o: { alive?: boolean; login?: boolean; setupDone?: boolean; paid?: Awaited<ReturnType<typeof paidSide>> } = {}) {
+export async function modelsWorld(o: { alive?: boolean; login?: boolean; setupDone?: boolean; paid?: Awaited<ReturnType<typeof paidSide>>; free?: NonNullable<Parameters<typeof mindWorld>[0]>['free'] } = {}) {
   const alive = o.alive !== false
   const at = { dir: '' }
   const relay = await startRelay({ get dir() { return at.dir }, port: 0, spend: o.paid?.spend ?? untouched, ...(o.paid ? { reach: o.paid.reach } : {}), host: '127.0.0.1', keyOf: (id, url) => keyReader(at.dir)(id, url) })
-  const m = mindWorld({ alive, login: o.login, relayPort: relay.port, test: () => ({ bin: fakePi(), timeoutMs: 20_000 }) })
+  const m = mindWorld({ alive, login: o.login, relayPort: relay.port, test: () => ({ bin: fakePi(), timeoutMs: 20_000 }), ...(o.free ? { free: o.free } : {}) })
   at.dir = m.models
   const w = await makeWorld({ settings: true, web: (dir) => ({ keeperData: dir, creatureData: dir, ...(o.paid ? { reach: (u: string) => (u === BASE.openrouter ? o.paid!.listAt : o.paid!.reach(u)) } : {}), nameOf: () => (alive ? 'Wren' : null), send: async (c) => {
     // its schedule and limits are not what is tested here

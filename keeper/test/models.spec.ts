@@ -61,7 +61,7 @@ for (const [size, viewport] of [['1440', { width: 1440, height: 900 }], ['390', 
         await expect(page.locator('#mo-sum')).toHaveText('One model is ready. Wren thinks with Claude.')
         await expect(item(page, 'Claude')).toContainText('Wren')
         await button(page, 'Add a model').click()
-        await expect(page.getByRole('radio')).toHaveCount(7)
+        await expect(page.getByRole('radio')).toHaveCount(8)
         await expect(page.locator('#mo-new')).not.toContainText(/later|soon/)
         // for one at home there is no key to ask for, and one line says what Ollama needs
         await page.getByRole('radio', { name: /^On my own computer/ }).check()
