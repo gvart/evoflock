@@ -56,7 +56,10 @@ TimeoutStartSec=300
 EOF
 if (( changed )); then systemctl daemon-reload; fi
 # keeper-sensors is enabled by update-keeper.sh, once /opt/keeper holds the code it runs.
-systemctl enable systemd-time-wait-sync
+# Newer Ubuntus keep the time with chrony, which has a unit of its own to wait for it.
+for u in systemd-time-wait-sync chrony-wait; do
+  if systemctl enable "$u" 2>/dev/null; then echo "$u waits for the time"; break; fi
+done
 
 say "keeper env"
 # The helper writes the creature's face and accounts under this folder. Added once, never changed.
