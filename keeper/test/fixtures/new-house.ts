@@ -10,7 +10,7 @@ export async function enter(page: Page, base: string, hash: string, o: Look = {}
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.setViewportSize({ width: o.width ?? 1440, height: o.height ?? 900 })
   await page.addInitScript(([size, theme]) => { if (size) localStorage.setItem('size', size); if (theme) localStorage.setItem('theme', theme) }, [o.size, o.theme])
-  await page.goto(`${base}/new/${hash}`)
+  await page.goto(`${base}/${hash}`)
   await page.getByLabel('Password').waitFor()
   page.on('pageerror', (e) => wrong.push(String(e)))
   page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) wrong.push(m.text()) })

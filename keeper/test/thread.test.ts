@@ -10,8 +10,6 @@ import { habitKey } from '../src/origins.ts'
 import { saidFrom } from '../src/saidvsdid.ts'
 import { threadOf } from '../src/thread.ts'
 import type { Event } from '../src/log.ts'
-// @ts-expect-error plain browser module
-import { thread } from '../public/thread.js'
 
 let seq = 0
 const ev = (at: number, type: string, payload: unknown): Event => ({ seq: ++seq, at, wakeId: 7, source: 'creature', type, payload, prev: '', hash: '' })
@@ -132,8 +130,6 @@ test('a journal made by the Pi adapter gives the same commands, files and thread
     assert.deepEqual(calls(pi).map(habitKey), calls(claude).map(habitKey), `habits: ${file}`)
     const items = (es: Event[]) => threadOf(es).map(({ at, ...i }) => (i.kind === 'tools' ? { ...i, endAt: 0, items: i.items.map((t) => ({ name: page(t.name), text: t.text, isError: t.isError })) } : i))
     assert.deepEqual(items(pi), items(claude), `thread: ${file}`)
-    const shown = (es: Event[]) => thread(es).map((x: { kind: string; text?: string; label?: string; items?: { text: string }[] }) => [x.kind, x.label ?? x.text, x.items?.map((i) => i.text)])
-    assert.deepEqual(shown(pi), shown(claude), `page: ${file}`)
   }
 })
 

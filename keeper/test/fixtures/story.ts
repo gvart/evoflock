@@ -122,5 +122,5 @@ export async function told(o: { port?: number; projects?: number; canvas?: boole
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const s = await told({ port: Number(process.env.PORT ?? 8099), projects: Number(process.env.PROJECTS ?? 6) })
-  console.log(`${s.house.base}/new/  password: pw  wake ${s.wake}`)
+  console.log(`${s.house.base}/  password: pw  wake ${s.wake}`)
 }

@@ -96,12 +96,12 @@ test('the first start asks for the address, and says plainly what is wrong with 
 
 test('the window shows the observatory; its page gets none of the app’s own bridge; a login there counts for the app', async () => {
   const p = await page(w.base)
-  await p.waitForSelector('#login:not([hidden])')
+  await p.waitForSelector('#in:not([hidden]) #pw')
   assert.deepEqual(await p.evaluate(() => ['desk', 'require', 'process'].filter((k) => k in window)), [])
-  await p.fill('#password', PASSWORD)
-  await p.click('#login-form button[type="submit"]')
-  await p.waitForSelector('#sw-list .sw-item')
-  assert.equal(await p.locator('#sw-list .sw-item').count(), 2)
+  await p.fill('#pw', PASSWORD)
+  await p.click('#in button[type="submit"]')
+  await p.waitForSelector('#page h1')
+  assert.deepEqual(await p.evaluate(() => fetch('/api/creatures').then((r) => r.json()).then((d: { creatures: { name: string }[] }) => d.creatures.map((c) => c.name).slice(1))), ['Fern'])
   assert.ok(Number(/Chrome\/(\d+)/.exec(await p.evaluate(() => navigator.userAgent))?.[1]) >= 152, 'a live canvas needs Chromium 152')
   await shot(p, 'window')
 })
@@ -168,9 +168,9 @@ test('the app’s settings are kept; a key that would take a letter away is refu
 type Choices = { prefs: Record<string, unknown>; canStart: boolean; keyWorks: boolean; version: string; platform: string; update: { state: string } }
 type Bridge = { read(): Promise<Choices>; set(v: unknown): Promise<Choices>; choosingKey(on: boolean): Promise<void>; lookForUpdate(): Promise<{ state: string }>; onChange(fn: (c: Choices) => void): () => void }
 
-test('the observatory’s page, old look and new, can read and change the choices about the app, and nothing else', async () => {
+test('the observatory’s page can read and change the choices about the app, and nothing else', async () => {
   const p = await page(w.base)
-  for (const path of ['/new/', '/']) {
+  for (const path of ['/', '/#/app']) {
     await p.goto(w.base + path)
     const r = await p.evaluate(async () => {
       const a = (window as unknown as { wrenApp: Bridge }).wrenApp, heard: unknown[] = []
@@ -240,7 +240,7 @@ test('"all pause" on closing: quitting pauses them, and the next start lets them
   assert.equal(sent2.length, before + 1)
   await launch()
   const p = await page(w.base)
-  await p.waitForSelector('#sw-list .sw-item')
+  await p.waitForSelector('#page h1')
   await until('they go on', () => sent2.at(-1)?.do === 'resume')
 })
 

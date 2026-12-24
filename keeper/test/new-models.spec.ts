@@ -9,7 +9,7 @@ async function enter(page: Page, base: string, hash: string, o: { width?: number
   const wrong: string[] = []
   await page.setViewportSize({ width: o.width ?? 1440, height: 900 })
   await page.addInitScript((t) => { localStorage.setItem('theme', t); localStorage.setItem('size', 'team') }, o.theme ?? 'dark')
-  await page.goto(`${base}/new/${hash}`)
+  await page.goto(`${base}/${hash}`)
   await page.getByLabel('Password').waitFor()
   page.on('pageerror', (e) => wrong.push(String(e)))
   await page.getByLabel('Password').fill(PASSWORD)
@@ -238,7 +238,7 @@ test('where no plan can be signed in to, Claude asks only for a key', async ({ p
   try {
     await enter(page, x.w.base, '#/models')
     await page.evaluate(async () => {
-      const { connectAI } = await import('/new/pages/connections-forms.js' as string), { draw } = await import('/new/lib/view.js' as string), box = document.createElement('div')
+      const { connectAI } = await import('/pages/connections-forms.js' as string), { draw } = await import('/lib/view.js' as string), box = document.createElement('div')
       document.querySelector('#page > .body')!.append(box); box.id = 'try'
       const ai = connectAI({ plan: false, redraw: () => draw(box, ai.view()) }); draw(box, ai.view())
     })
@@ -269,7 +269,7 @@ test('the limits of one that thinks with a paid model speak of its money, not of
     const id = x.entries()[0]!.id
     expect(await page.evaluate(async (m) => (await fetch('/api/c/1/creature/model', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: m, limit: { kind: 'money', day: null, week: null } }) })).status, id)).toBe(200)
     x.spent(id, 0.5)
-    await page.goto(`${x.w.base}/new/#/c/1/limits`)
+    await page.goto(`${x.w.base}/#/c/1/limits`)
     await title(page, 'Wren’s day')
     await expect(page.getByRole('heading', { name: 'What it may use of plain' })).toBeVisible()
     await expect(page.getByText('It may spend all that this model may cost.')).toBeVisible()

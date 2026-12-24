@@ -12,7 +12,7 @@ async function enter(page: Page, hash = '#/start', o: { theme?: string; width?: 
   const wrong: string[] = []
   await page.setViewportSize({ width: o.width ?? 1440, height: o.height ?? 900 })
   await page.addInitScript((t) => { localStorage.setItem('theme', t) }, o.theme ?? 'dark')
-  await page.goto(`${house.base}/new/${hash}`)
+  await page.goto(`${house.base}/${hash}`)
   await page.getByLabel('Password').waitFor()
   page.on('pageerror', (e) => wrong.push(String(e)))
   await page.getByLabel('Password').fill(o.password ?? DEMO_PASSWORD)

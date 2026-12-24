@@ -9,7 +9,7 @@
 #
 # --pair: this machine holds creatures for another machine's observatory. No observatory or board here;
 # keeper-agent shows its creatures to that observatory over mutual TLS once paired with the code from
-# Settings > Hosts (valid 10 minutes, once; asked for if --pair has none). The command there is ready to paste.
+# Settings > Computers (valid 10 minutes, once; asked for if --pair has none). The command there is ready to paste.
 #
 # <stage> holds deploy/, keeper/ and engine.bundle. Safe to run again: it never touches an
 # existing brain.db or events.db, never replaces an existing engine repo (updates go through
@@ -49,7 +49,7 @@ if (( dry )); then
 fi
 [[ $EUID -eq 0 ]] || { echo "run as root (sudo)" >&2; exit 1; }
 if (( agent )); then
-  [[ -n $code ]] || { read -rsp "Pairing code (Settings > Hosts): " code; echo; }
+  [[ -n $code ]] || { read -rsp "Pairing code (Settings > Computers): " code; echo; }
   [[ -n $agent_url ]] || agent_url="https://$(hostname -I | awk '{print $1}'):8444"
 fi
 stage=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)

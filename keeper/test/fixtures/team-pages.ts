@@ -7,7 +7,7 @@ export async function enter(house: Demo, page: Page, hash: string, o: { size?: s
   const wrong: string[] = []
   await page.setViewportSize({ width: o.width ?? 1440, height: o.height ?? 900 })
   await page.addInitScript(([size, theme]) => { localStorage.setItem('size', size!); localStorage.setItem('theme', theme!) }, [o.size ?? 'team', o.theme ?? 'dark'])
-  await page.goto(`${house.base}/new/${hash}`)
+  await page.goto(`${house.base}/${hash}`)
   await page.getByLabel('Password').waitFor()
   page.on('pageerror', (e) => wrong.push(String(e)))
   page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) wrong.push(m.text()) })
@@ -42,7 +42,7 @@ export async function sound(page: Page): Promise<void> {
   }
   for (const [width, theme] of [[1440, 'light'], [1440, 'dark'], [390, 'dark'], [390, 'light']] as const) {
     await page.setViewportSize({ width, height: 844 })
-    await page.evaluate((t) => import('/new/lib/look.js' as string).then((m) => m.setTheme(t)), theme)
+    await page.evaluate((t) => import('/lib/look.js' as string).then((m) => m.setTheme(t)), theme)
     await page.waitForTimeout(350)
     expect(await weak(page), `${theme} at ${width}`).toEqual([])
   }
