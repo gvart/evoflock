@@ -268,7 +268,7 @@ export function ordinary(house: Growth[]): Counts {
   return Object.fromEntries(PULLS.map((k) => [k, Math.max(TYPICAL[k] / 4, middle(k))])) as Counts
 }
 
-export type Grower = { dir: string; /** the keeper's log of this creature */ events: string; bornAt: number; life: number | null; zone: string; rules: Rules; typical: Counts }
+export type Grower = { dir: string; /** the keeper's log of this creature */ events: string; bornAt: number; life: number | null; zone: string; rules: Rules; typical: Counts; /** it is kept as it is: its nights pass and count for nothing */ kept?: boolean }
 /** Whether a night is over that was not counted yet. */
 export const nightOver = (g: Growth | null, bornAt: number, zone: string, now: number): boolean => now >= nightEnd(g?.until ?? bornAt, zone) + LATE_MS
 
@@ -277,6 +277,11 @@ export function grow(e: Grower, now: number): boolean {
   const pace = PACES[e.rules.pace]
   const g: Growth = readGrowth(e.dir) ?? { until: e.bornAt, counted: 0, st: start(), life: e.life, pace, typical: e.typical, known: [], nights: [], changes: [] }
   if (!nightOver(g, e.bornAt, e.zone, now) || !existsSync(e.events)) return false
+  if (e.kept) {
+    while (nightOver(g, e.bornAt, e.zone, now)) g.until = nightEnd(g.until, e.zone)
+    put(e.dir, FILE, g)
+    return false
+  }
   Object.assign(g, { life: e.life, pace, typical: e.typical })
   const known = new Set(g.known)
   let other = false

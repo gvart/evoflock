@@ -171,6 +171,8 @@ export function buildPrompt(i: {
   zone: string;
   /** the longest rest between wakes in this part of the day; null when there is no limit */
   restMin: number | null;
+  lock?: string; // that it is kept as it is
+  fresh?: boolean; // its mind was put back: nothing is told of what came before
   day?: string; // what this part of the day is for, or that it is on call
   lifespan?: string; // how long it lives, and whether this is its last wake
   asleepMs: number;
@@ -184,7 +186,7 @@ export function buildPrompt(i: {
 }): string {
   const { brain } = i;
   const head: string[] = [];
-  head.push(`It is ${localStamp(i.now, i.zone)} (${i.zone}). You slept for ${duration(i.asleepMs)}. You woke because of: ${i.reason}.`);
+  head.push(`It is ${localStamp(i.now, i.zone)} (${i.zone}). ${i.fresh ? "" : `You slept for ${duration(i.asleepMs)}. `}You woke because of: ${i.reason}.`);
   if (i.notice) head.push(`Notice: ${i.notice}`);
   if (i.interrupted) head.push(`Your last wake was cut off before you could rest. You were unconscious for about ${duration(i.asleepMs)}.`);
   if (i.mind) head.push(i.mind);
@@ -192,16 +194,17 @@ export function buildPrompt(i: {
   head.push(`Body: ${describeBody(i.body)}`);
   head.push(`${timeLine(i.now, i.endsAt, i.zone, i.energy)}${i.restMin === null ? "" : ` In this part of the day you rest at most ${i.restMin} min between wakes.`}`);
   if (i.day) head.push(i.day);
+  if (i.lock) head.push(i.lock);
   if (i.lifespan) head.push(i.lifespan);
   const m = brain.mood();
   head.push(`Mood: ${m.word} (valence ${m.valence.toFixed(2)}, arousal ${m.arousal.toFixed(2)})${m.cause ? `, because ${m.cause}` : ""}.`);
   head.push(lifeSection(i.life));
-  const prev = brain.lastWakes(2).find((w) => w.id !== i.wakeId);
+  const prev = i.fresh ? undefined : brain.lastWakes(2).find((w) => w.id !== i.wakeId);
   if (prev?.kind === "sleep") {
     const settled = afterSleep(brain, prev.id);
     if (settled) head.push(settled);
   }
-  const last = brain.lastWakes(3, "wake").filter((w) => w.id !== i.wakeId).slice(0, 2).find((w) => w.status !== "running" && w.note);
+  const last = i.fresh ? undefined : brain.lastWakes(3, "wake").filter((w) => w.id !== i.wakeId).slice(0, 2).find((w) => w.status !== "running" && w.note);
   if (last?.note) head.push(`Your last note to yourself:\n${last.note}`);
   // messages come before the sections that can grow
   const unread = brain.unread();

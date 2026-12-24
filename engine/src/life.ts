@@ -20,6 +20,7 @@ import { birthText } from "./birth.ts";
 import { WAKE_INBOX_FILE } from "./nudge.ts";
 import { ENDED_FILE, LAST_WAKE_MS, lastWakeAt, lastWakeLine, lifeLines, quietFrom, readLife } from "./lifespan.ts";
 import { CANVAS, buildPrompt, localZone, systemText, timeLine, withWork } from "./context.ts";
+import { lockLine, mindDue, mindIsBack, withLock } from "./lock.ts";
 import { NATURE, bornWith, readNature } from "./genes.ts";
 import type { LifeFacts } from "./context.ts";
 import { checkMind, dayEnd, dayLimit, keptMind, mindId, mindLine } from "./mind.ts";
@@ -33,7 +34,7 @@ import { askedLines, connectionLines, CONNECTIONS_KEY, connectionsFrom } from ".
 import { ROLE_KEY, roleLines, type RoleClient } from "./roles.ts";
 import { boardBirth, boardChange, hasBoard, OWN_BOARDS_KEY, type BoardClient, type BoardNews } from "./board.ts";
 import { decay } from "./forget.ts";
-import { SLEEP_SYSTEM, applySleep, dreamFragments, gatherMaterial, parseSleep, sleepDue, sleepPrompt } from "./sleep.ts";
+import { SLEEP_SYSTEM, applySleep, dreamFragments, gatherMaterial, keptAsItIs, parseSleep, sleepDue, sleepPrompt } from "./sleep.ts";
 import type { Material } from "./sleep.ts";
 
 const MIN = 60_000;
@@ -353,6 +354,8 @@ export class Life {
       if (typeof j.heardFile === "string" && fs.existsSync(j.heardFile)) called += `; what they heard lately is in ${j.heardFile.slice(0, 300)}`;
     } catch {}
     const last = brain.lastWakes(1)[0];
+    // nothing new begins on a mind that a job or a day has changed: it is put back from outside in a few seconds
+    if (last && this.mindDue(last, c) && !mindIsBack(brain, last)) return this.decide("waiting", "its mind is put back");
     let reason: string | null = null;
     if (!last) reason = "birth";
     else if (wakeNow) reason = "wake-now";
@@ -406,6 +409,10 @@ export class Life {
     if (role !== undefined || !this.d.roles) brain.setState(ROLE_KEY, role ? "1" : "");
     this.role = roleLines(role, told);
     this.start(reason, last ?? null, energyLevel(es, c), c, ctl, overrode);
+  }
+
+  private mindDue(last: Wake | null, c: Config): boolean {
+    return mindDue(c.lock ?? null, c.onCall, last, last !== null && this.cutShort(last));
   }
 
   // On call no clock wakes it, but it goes on with a wake that was cut off before it was done: somebody waits for that.
@@ -495,7 +502,8 @@ export class Life {
     const now = clock.now();
     // deep_next is asked for by a wake; a sleep in between does not drop it
     const lastWake = last?.kind === "wake" ? last : (this.d.brain.lastWakes(1, "wake")[0] ?? null);
-    const model = lastWake?.deepNext && energy !== null && energy >= 50 ? c.models.deep : c.models.routine;
+    const fresh = this.mindDue(last, c);
+    const model = !fresh && lastWake?.deepNext && energy !== null && energy >= 50 ? c.models.deep : c.models.routine;
     const w = brain.startWake(reason, model);
     if (this.mind?.via === "relay") brain.noteOther(w.id);
     // today's minutes end it too, unless it was woken by hand or is its last
@@ -520,7 +528,8 @@ export class Life {
     const kind = kindAt(c.schedule, now, c.timeZone);
     const dayText = c.onCall ? ON_CALL : kind ? (kindLine(kind, activeWindow(c.schedule, now, c.timeZone).endsAt, zone, work) ?? undefined) : undefined;
     const nature = systemText(readNature(brain.state(NATURE)));
-    const system = work.length > 0 || c.onCall || kind === "work" ? withWork(nature) : nature;
+    const system = withLock(work.length > 0 || c.onCall || kind === "work" ? withWork(nature) : nature, c.lock ?? null);
+    const lock = c.lock ? lockLine(c.lock, c.onCall) : undefined;
     let prompt: string;
     let unreadIds: number[] = [];
     let given: Running["notice"];
@@ -532,7 +541,7 @@ export class Life {
       const note = life?.inheritedNote ? `\n\nThe one who lived here before you left this note: ${life.inheritedNote}` : "";
       const name = brain.state("name") || null;
       const genes = bornWith(brain);
-      prompt = `${birthText(life?.mode === "alone", body.screens.length > 0, name, work.length > 0)}${genes ? `\n\n${genes}` : ""}${this.d.board && this.boardNews?.boards?.length ? `\n\n${boardBirth(this.boardNews)}` : ""}\n\n${mindText ? `${mindText}\n\n` : ""}${describeBody(body)}\n\n${canvas ? `${canvas}\n\n` : ""}${timeLine(now, endsAt, zone, energy)}${work.length ? `\n\n${taskLine(work)}` : ""}${dayText ? `\n\n${dayText}` : ""}${lifeText}\n\n${name ? "If you want another name, keep it with choose_name." : "When you have chosen a name, keep it with choose_name."}${said}${note}`;
+      prompt = `${birthText(life?.mode === "alone", body.screens.length > 0, name, work.length > 0)}${genes ? `\n\n${genes}` : ""}${this.d.board && this.boardNews?.boards?.length ? `\n\n${boardBirth(this.boardNews)}` : ""}\n\n${mindText ? `${mindText}\n\n` : ""}${describeBody(body)}\n\n${canvas ? `${canvas}\n\n` : ""}${timeLine(now, endsAt, zone, energy)}${work.length ? `\n\n${taskLine(work)}` : ""}${dayText ? `\n\n${dayText}` : ""}${lock ? `\n\n${lock}` : ""}${lifeText}\n\n${name && c.lock ? "" : name ? "If you want another name, keep it with choose_name." : "When you have chosen a name, keep it with choose_name."}${said}${note}`;
     } else {
       const file = path.join(ctl, "notice.json");
       let notice: string | null = null;
@@ -545,7 +554,7 @@ export class Life {
       const asleepMs = interrupted && this.outMs !== null ? this.outMs : now - (last.endedAt ?? last.startedAt);
       const rooms = this.rooms !== null && !livesAlone(c.dataDir);
       unreadIds = [...brain.unread().map((m) => m.id), ...(rooms ? pending(brain.db).map((h) => -h.id) : [])];
-      prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, zone, restMin: restMinutes(c.schedule, now, c.timeZone), asleepMs, interrupted, notice, mind: mindText, canvas, rooms, wakeId: w.id, life: this.lifeFacts(c, ctl, w.id), day: dayText, lifespan: lifeText.trim() || undefined });
+      prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, zone, restMin: restMinutes(c.schedule, now, c.timeZone), asleepMs, interrupted, notice, mind: mindText, canvas, rooms, wakeId: w.id, life: this.lifeFacts(c, ctl, w.id), day: dayText, lock, fresh, lifespan: lifeText.trim() || undefined });
       this.outMs = null;
     }
     journal.write("prompt", w.id, { system, prompt });
@@ -651,6 +660,8 @@ export class Life {
 
   private sleepDueNow(now: number, c: Config): boolean {
     const { brain } = this.d;
+    // there is no night in a mind that is put back after every job
+    if (c.lock === "all" && c.onCall) return false;
     const ls = brain.lastSleep();
     const first = brain.firstWakeAt();
     // where hours were given for sleep, those are its night, whatever hours are called so: it is long overdue before it
@@ -672,6 +683,8 @@ export class Life {
     try {
       brain.insertSleep(w.id, now);
       this.decide("sleeping");
+      // what the day left is taken away after this, so there is nothing to fold into it
+      if (c.lock === "all") return void this.closeSleep(w.id, 100, null, { status: "skipped" }, "rested", 0, 0);
       try {
         const d = decay(db, now, c, w.id, journal);
         brain.setSleepDecay(w.id, d.nodesArchived.length, d.linksArchived);
@@ -762,7 +775,7 @@ export class Life {
       if (!p.ok) s = { status: "invalid", error: p.error, output: text.slice(0, MAX_SLEEP_OUTPUT) };
       else {
         try {
-          const applied = applySleep(brain.db, now, r.id, p.changes);
+          const applied = applySleep(brain.db, now, r.id, this.d.config().lock ? keptAsItIs(p.changes) : p.changes);
           s = { status: "applied", applied: p.dropped.length ? { ...applied, dropped: p.dropped } : applied };
         } catch (e) {
           s = { status: "invalid", error: e instanceof Error ? e.message : String(e), output: text.slice(0, MAX_SLEEP_OUTPUT) };

@@ -8,6 +8,7 @@ import { GENES } from './genes.ts'
 import { getGenome, readBorn, writeBorn, type Parent } from './genomes.ts'
 import { refused, type HelperEnv, type Result } from './helper.ts'
 import { estimate, moneyOf, type Estimate, type LabSpent } from './lab.ts'
+import { mayChange, NEVER } from './lock.ts'
 import { isOver, mixedInto, OVER, type Seed } from './lifecycle.ts'
 import { readLives } from './lives.ts'
 import { Refused } from './minds.ts'
@@ -138,6 +139,7 @@ export function makeMixing(o: Mixing) {
       // it may have died, or been mixed, while this waited
       if (!canChange(d.mix, side)) throw new Refused(409, 'only one that lives here can be changed, as it is now')
       if (isOver({ ...env, ...env.life! })) throw new Refused(409, OVER)
+      if (!mayChange(env.backupDir)) throw new Refused(409, NEVER)
       const owner = env.owner ?? resolveOwner(env.dataDir), { keeperData } = env.life!, life = lifeNow(creature!)!
       // it is born with a file, which its engine reads at its first start
       if (existsSync(join(env.dataDir, 'genes.json'))) throw new Refused(409, 'it has not begun to live yet; try again when it has woken once')

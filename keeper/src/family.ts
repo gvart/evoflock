@@ -16,6 +16,8 @@ export type Family = { people: Person[] }
 
 export function familyOf(lives: { creature: number; life: LifeEntry; body: Body | null }[]): Family {
   const idOf = (creature: number, life: number) => `${creature}-${life}`
+  // a copy is nobody's child
+  lives = lives.filter((l) => !l.life.copyOf)
   const there = new Map(lives.map((l) => [idOf(l.creature, l.life.lifeId), l.life]))
   const kin = (p: Parent): Kin => {
     const id = p.creature === null || p.lifeId === null ? null : idOf(p.creature, p.lifeId), now = id === null ? undefined : there.get(id)

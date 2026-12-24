@@ -22,6 +22,7 @@ import type { RoleAnswer } from './roles.ts'
 import { checkUntil, pause, resume, type PauseEnv } from './pause.ts'
 import { finish, forgetMemory, goBack, OPENS_BRAIN, parseVersion, save, setVersion, TAKES_LONG, type VersionCommand } from './versions.ts'
 
+import { CHANGES_IT, keepAsItIs, LOCK_FILE, lockOf, NEVER, parseLock, setLock, type LockCommand } from './lock.ts'
 import { getGenes, giveGenes, parseGenesCommand, type GenesCommand } from './genes-read.ts'
 import type { GenesView, Genome } from './genes.ts'
 import type { Shown } from './genomes.ts'
@@ -40,7 +41,7 @@ export type Command =
   | ({ do: 'creature-new' } & NewLife) | { do: 'creature-mode'; mode: 'alone' | 'with' } | { do: 'creature-end'; confirmName: string } | { do: 'life-check' }
   | { do: 'creature-model'; model: unknown; limit?: unknown } | { do: 'creature-model-get' }
   | { do: 'home-projects'; projects: string[] } | { do: 'home-tree'; project: string } | { do: 'home-file'; project: string; path: string }
-  | VersionCommand | GenesCommand | BodyCommand
+  | VersionCommand | GenesCommand | BodyCommand | LockCommand
 export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: string; service(action: 'stop' | 'start'): void; isEnabled(): boolean; clock: () => number; owner?: Owner
   /** The life cycle: where lives are kept and what only root can do. Without it, no creature can be woken here. */
   life?: { keeperData: string; livesDir: string; ops: LifeOps; setupData?: string }
@@ -165,7 +166,7 @@ function parse(cmd: unknown): Command {
       only(['service', 'username'])
       return { do: 'accounts-remove', ...checkName(o.service, o.username) }
     default: {
-      const c = parseVersion(o) ?? parseGenesCommand(o) ?? parseBody(o)
+      const c = parseVersion(o) ?? parseGenesCommand(o) ?? parseBody(o) ?? parseLock(o)
       if (!c) throw new Invalid('unknown command')
       return c
     }
@@ -266,6 +267,10 @@ function deliverMind(env: HelperEnv, owner: Owner): void {
 /** Whether somebody lives there, by the record a creature cannot change; null when that cannot be read. */
 export const inhabited = (env: HelperEnv): boolean | null => !env.life || someoneLives(env.life.keeperData)
 
+/** Whether no clock wakes it, as its engine reads it. */
+const onCall = (env: HelperEnv, owner: Owner): boolean =>
+  effectiveWith(readObject(owner, env, join(env.dataDir, 'config.json')), readObject(owner, env, join(env.dataDir, 'control', 'limits.json'))).settings.onCall === true && !(env.life && currentLife(lifeEnv(env, owner))?.mode === 'alone')
+
 function settingsGet(env: HelperEnv, owner: Owner): Result {
   const config = readObject(owner, env, join(env.dataDir, 'config.json'))
   const { settings, overridden } = effectiveWith(config, readObject(owner, env, join(env.dataDir, 'control', 'limits.json')), readNames(env))
@@ -325,6 +330,7 @@ export async function handle(cmd: unknown, env: HelperEnv): Promise<Result> {
   try {
     const owner = env.owner ?? resolveOwner(env.dataDir)
     if (OPENS_BRAIN.has(c.do) && env.life && isOver({ ...env, ...env.life })) throw new Invalid(OVER)
+    if (CHANGES_IT.has(c.do) && lockOf(env.backupDir)) throw new Refused(409, NEVER)
     switch (c.do) {
       case 'pause': case 'resume': {
         const e = pauseEnv(env, owner)
@@ -398,6 +404,8 @@ export async function handle(cmd: unknown, env: HelperEnv): Promise<Result> {
         // its body is another one already, whether or not that can be kept as a version
         if (answer(env.backupDir, c)) try { return { ok: true, version: await save(env, owner, 'grew') } } catch (err) { note = `no version was saved: ${plainReason(err)}` }
         break
+      case 'lock-set': return { ok: true, ...await setLock(env, owner, c.how, onCall(env, owner), { knows: () => engineHas(env, owner, LOCK_FILE) }) }
+      case 'lock-keep': await keepAsItIs(env, owner, onCall(env, owner)); break
       case 'version-set': setVersion(env, c.id, c); break
       case 'version-back': {
         const r = await goBack(env, owner, c.id, () => deliverMind(env, owner))

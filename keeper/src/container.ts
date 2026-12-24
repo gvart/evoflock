@@ -3,7 +3,8 @@ import { chmodSync, chownSync, copyFileSync, existsSync, readFileSync, mkdirSync
 import { join } from 'node:path'
 import { pathsOf, readRegistry, updateEntry, type CreatureEntry, type CreaturePaths, type Roots } from './creatures.ts'
 import { engineGit, type LifeOps } from './lifecycle.ts'
-import { boardEnv, ensureToken } from './board-tokens.ts'
+import { boardEnv, ensureToken, withoutBoard } from './board-tokens.ts'
+import { DatabaseSync } from 'node:sqlite'
 import { note } from './note.ts'
 import { PI_BIN } from './minds.ts'
 
@@ -123,7 +124,7 @@ export function containerHost(o: ContainerHostOptions) {
     if (!existsSync(p.envFile)) writeFileSync(p.envFile, '', { mode: 0o600 })
     if (o.boardPort !== undefined) {
       const env = readFileSync(p.envFile, 'utf8')
-      const next = boardEnv(env, `http://${p.gateway}:${o.boardPort}`, ensureToken(o.roots.keeperData, id))
+      const next = e.copy ? withoutBoard(env) : boardEnv(env, `http://${p.gateway}:${o.boardPort}`, ensureToken(o.roots.keeperData, id))
       if (next !== env) writeFileSync(p.envFile, next, { mode: 0o600 })
     }
     const cfg = join(p.data, 'config.json')
@@ -173,8 +174,13 @@ export function containerHost(o: ContainerHostOptions) {
       },
       lockDown: (dir) => (o.lockDown ? o.lockDown(dir) : void execFileSync('chown', ['-R', `0:${o.keeperGid}`, dir], { stdio: 'ignore', timeout: 300_000 })),
       engineReady: () => existsSync(o.bundle),
-      // a container creature lives once: its journal positions start empty
-      forgetJournal: () => {},
+      // most live once; where one follows another, its journal has files of the same names
+      forgetJournal: () => {
+        const file = join(p.keeper, 'events.db')
+        if (!existsSync(file)) return
+        const db = new DatabaseSync(file)
+        try { db.exec('PRAGMA busy_timeout = 5000'); if (db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'positions'").get()) db.exec('DELETE FROM positions') } finally { db.close() }
+      },
       note: (text) => {
         const db = join(p.keeper, 'events.db')
         try { note(db, 'owner-update', text) } catch (err) { console.error('note failed:', err) }
