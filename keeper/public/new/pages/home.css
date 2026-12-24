@@ -32,3 +32,4 @@ a.hw:hover { color: var(--t1) } a.hw > .cr { opacity: .7; transition: opacity .2
 .m .hteam, .m .hlow { grid-template-columns: minmax(0, 1fr) } .m .hlow { border: 0; padding-top: 0 }
 .m .hnew { left: 12px; right: 12px; top: 10px; max-width: none } .m .sky:has(.hnew) { height: 430px !important }
 @media (max-width: 1199px) { :root:not(.m) .hteam > section:nth-of-type(3), :root:not(.m) .hlow > section:nth-of-type(3) { grid-column: 1 / -1 } }
+.hpl, .hpl:hover { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 0 12px; align-items: center; min-height: 56px; padding: 6px 0; color: var(--t1) } .hpl b { font-weight: 600 } .hpl > span > b, .hpl .sm { display: block } .hpl:hover b { text-decoration: underline; text-underline-offset: 3px }
