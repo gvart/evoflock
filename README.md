@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/banner.svg" alt="Evoflock runs your agents as a team, and breeds better ones" width="100%"></p>
 
 <p align="center">
-  <a href="https://github.com/gvart/wren/releases/latest"><b>Download</b></a> ·
+  <a href="https://github.com/gvart/evoflock/releases/latest"><b>Download</b></a> ·
   <a href="#start">Start</a> ·
   <a href="docs/models.md">Models</a> ·
   <a href="docs/self-hosting.md">Install it yourself</a> ·
@@ -43,7 +43,7 @@ creatures.
 
 ## Start
 
-1. **[Download the app](https://github.com/gvart/wren/releases/latest)** for Windows, Mac or Linux.
+1. **[Download the app](https://github.com/gvart/evoflock/releases/latest)** for Windows, Mac or Linux.
 2. **Say where they live:** on this computer (it needs [Docker](desktop/README.md#on-this-computer)), or on a Raspberry Pi or a server that is
    always on. The app sets it up.
 3. **Choose what they think with,** and wake the first one.
