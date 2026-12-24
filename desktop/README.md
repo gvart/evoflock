@@ -37,7 +37,8 @@ computer can open the page, until you add another one.
 
 - **It sleeps when the computer does**, and starts again with Docker. App settings can stop and start it.
 - **A newer app brings a newer house.** It is built beside the old one, then takes its place. What the agents are and know stays.
-- **To remove it with everybody in it:** `docker rm -f wren && docker volume rm wren-house`. There is no way back.
+- **To remove it with everybody in it:** `docker rm -f wren && docker volume rm wren-house`. The only way back is a file you saved before under
+  Settings, Backup: a new house can [start from it](../docs/reference.md#a-backup-and-moving-house). That is also how they move to another computer.
 - A model on this computer (Ollama, LM Studio) is found under `localhost`, as the page suggests. On Linux it has to listen on more than 127.0.0.1.
 - There are no pictures of canvases there, and "Said vs did" sees what happens in the house, not on your computer.
 

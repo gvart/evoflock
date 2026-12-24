@@ -20,6 +20,7 @@ import { parcel, type Parcel } from './parcel.ts'
 import { answer, parseBody, type BodyCommand } from './evolution.ts'
 import type { ConnectionAnswer } from './connections.ts'
 import type { AskAnswer } from './asks.ts'
+import type { HouseFile } from './moving.ts'
 import type { BoundsView } from './bounds-set.ts'
 import type { Cost, Stretch } from './projects.ts'
 import type { RoleAnswer } from './roles.ts'
@@ -104,6 +105,7 @@ export type Result = { ok: boolean; error?: string; status?: number; /** refused
   projects?: ProjectInfo[]; folders?: string[]; entries?: TreeEntry[]; data?: string; size?: number; missing?: boolean; tooBig?: boolean
   /** about the connections */ connect?: ConnectionAnswer
   /** what a creature may use */ bounds?: BoundsView
+  /** the file of the whole house */ house?: HouseFile
   /** about the roles */ role?: RoleAnswer
   /** about the experiments */ experiment?: ExperimentAnswer
   /** what stretches of work cost */ workCosts?: Cost[]

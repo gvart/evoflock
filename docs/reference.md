@@ -27,6 +27,7 @@ How each part of Wren behaves, and the addresses (API) and commands behind the p
 - [Roles, the Housekeeper and commands](#roles-the-housekeeper-and-commands)
 - [Jobs for one creature](#jobs-for-one-creature)
 - [Projects with a team](#projects-with-a-team)
+- [A backup, and moving house](#a-backup-and-moving-house)
 
 ## Versions, and deleting a memory
 
@@ -972,3 +973,47 @@ Several creatures work on one thing: you say what they should make, who is in th
 - **Money** is counted by the relay, from the moment a creature takes a step until it hands it in, with everything else it does in that time. It is looked at every minute. When it is used up, the project pauses and whoever is at work is sent to rest, with 3 minutes to finish, so a project can cost a little more than its limit. Creatures on a plan or on a free model have no price: they are listed as not counted, and the limit does not stop them.
 - **When one dies**, its steps go to whoever is in charge; when that one dies, to you.
 - A creature that lives on its own, a copy, and one on another host can't be in a project.
+
+## A backup, and moving house
+
+Under Settings, Backup, everything goes into one encrypted file. A new house, where nobody has lived yet, starts from it with "I have
+a backup" on its first page. Every mind is also copied each night, but to the same disk; the file is what helps when that disk breaks.
+
+**In the file:** everyone with mind, home folder, versions and history, also those whose lives are over; chats, boards, projects, tests and
+the lab; models, accounts and connections **with their keys**, and what was spent. A model's or a connection's key works in the new house
+at once, so whoever has the file and its password can use them too.
+
+**Not in it:** agents on paired computers (they stay where they are, and may have to be paired again when the address changes), the free
+local model and the programs that are fetched again, programs of creature 1 outside of its home folder, the mirror, and the password of the page.
+
+| | |
+|---|---|
+| **To keep it safe** | everybody goes on. Each one is copied as of one moment, not all of them as of the same |
+| **To move** | everybody is paused and stopped while it is made, and stays paused here. If it fails, whoever was not paused before goes on |
+
+**In the new house** everybody is asleep and paused, and the time since the file was made does not count for their lives. What they need is
+fetched again, which takes some minutes. Then you let them go on, and each is told that it slept, since when, and that it lives on another
+computer now. Make sure that the old house does not go on as well: two of the same would use the same accounts, and a Telegram bot answers
+only one of them.
+
+- **The password** has at least 12 characters. It is kept nowhere: without it, the file cannot be opened by anyone.
+- **The file stays for 24 hours** in `KEEPER_DATA/moving` and is removed then, or by you. It needs about as much free room as all that is in it.
+- **A memory that you delete later** is still in the files made before. The page says so; make a new file and delete the old one yourself.
+- **It is refused** with a wrong password, when a single byte of it is damaged or missing, when it comes from a newer Wren than the one that
+  opens it, when there is too little room, and in a house where somebody lives or lived. All of it is checked before anything is written.
+- **Creature 1 of a Raspberry Pi,** which lives on the computer itself and not in a container, needs a house that is installed in the same way.
+- **Only open a file that you made yourself.** It becomes the whole house: its agents, keys and settings.
+- Nothing makes this file by itself. How old your last one is stands on the page.
+
+**How it is closed:** AES-256-GCM in pieces of 1 MB, each with its place in the file, with a key from the password by scrypt (N = 2^17, r = 8).
+
+| Address | What it does |
+|---|---|
+| `GET /api/house-file` | where it stands: `saving`, `made`, `last`, `coming`, `arrived`, `failed` and `empty`, whether a file can be opened here |
+| `POST /api/house-file` `{password, moving}` | makes the file |
+| `GET /api/house-file/download` | the file, also from a place in the middle (`Range`) |
+| `DELETE /api/house-file` | removes it here |
+| `POST /api/house-file/bring?at=<byte>` | the next piece of a file, at most 16 MB, as `application/octet-stream`; `&last=1` with the last one. `DELETE` throws away what came |
+| `POST /api/house-file/open` `{password}` | reads all of it and tells who is in it (`coming.holds`) |
+| `POST /api/house-file/in` | restarts the house with everybody in it. You sign in again, with the password of this house |
+| `POST /api/house-file/go` | lets them go on |

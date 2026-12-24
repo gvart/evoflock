@@ -200,8 +200,8 @@ test('the limits: its part of the plan, and how long it is awake at a time witho
 
 for (const [width, theme] of [[1440, 'dark'], [1000, 'light'], [390, 'dark'], [360, 'light']] as const) test(`${width} px, ${theme}: nothing sideways, everything can be read and pressed`, async ({ page }) => {
   const wrong = await enter(page, '#/app', { width, theme })
-  if (width < 960) for (const name of ['Models', 'Connections', 'Computers', 'Size', 'Safety']) await expect(page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name })).toBeVisible()
-  for (const at of ['app', 'size', 'safety', 'computers', 'c/1/limits']) {
+  if (width < 960) for (const name of ['Models', 'Connections', 'Computers', 'Size', 'Safety', 'Backup']) await expect(page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name })).toBeVisible()
+  for (const at of ['app', 'size', 'safety', 'backup', 'computers', 'c/1/limits']) {
     await page.goto(`${house.base}/#/${at}`); await page.reload()
     await page.locator('#page h1').waitFor(); await page.waitForTimeout(500)
     expect(await sideways(page), at).toBe(false)

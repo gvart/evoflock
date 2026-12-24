@@ -29,6 +29,7 @@ services:
       - /etc/creature-accounts:/etc/creature-accounts
       - /etc/creature-connections:/etc/creature-connections
       - /etc/creature-keys:/etc/creature-keys
+      - /var/lib/keeper-relay:/var/lib/keeper-relay   # only for the file of the whole house
   # the creatures' calls to their models, and the count of what they cost. By itself: it has none of the
   # observatory's secrets, and what it holds in memory is limited
   relay:

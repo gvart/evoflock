@@ -1,0 +1,54 @@
+// Settings: everything of this house in one encrypted file, to keep or to move to another computer with.
+import { del, get, post } from '../lib/api.js'
+import { byId, nameOf, refresh } from '../lib/house.js'
+import { ask, did, icon } from '../lib/ui.js'
+import { html } from '../lib/view.js'
+import { frame } from './app-frame.js'
+import { answers } from './birth-parts.js'
+import { AT, at, large, moment, said } from './backup-parts.js'
+import { field } from './connections-forms.js'
+
+const LEAST = 12
+const fresh = () => ({ one: '', two: '', why: 'keep', wrong: null, busy: false })
+
+async function save(cx) {
+  const s = cx.state
+  if (s.busy) return
+  const wrong = s.one.length < LEAST ? { one: `At least ${LEAST} characters. Three or four words work well.` } : s.one !== s.two ? { two: 'This is not the same as above.' } : null
+  cx.set({ wrong })
+  if (wrong) return cx.el.querySelector('[aria-invalid]')?.focus()
+  const moving = s.why === 'move'
+  if (moving && !await ask({ title: 'Pause everyone and save them?', text: 'They sleep from now on, here and in the file, so that nobody lives in two places. You wake them on the other computer.', yes: 'Pause and save' })) return
+  cx.set({ busy: true })
+  const r = await did(() => post(AT, { password: s.one, moving }))
+  if (r) { cx.data = r; cx.set(fresh()); cx.el.querySelector('h1')?.focus({ preventScroll: true }) } else cx.set({ busy: false })
+}
+const drop = async (cx, words) => { const r = await did(() => del(AT), words); if (r) { cx.data = r; cx.draw(); void refresh() } }
+
+const form = (cx) => { const s = cx.state, set = (o) => cx.set({ ...o, wrong: null }); return html`<section key="form"><h2 class="h2">Save everything</h2><form class="bkf" novalidate onsubmit=${(e) => { e.preventDefault(); void save(cx) }}>
+${answers({ name: 'why', label: 'What the file is for', value: s.why, list: [{ id: 'keep', name: 'To keep it safe', line: 'Everyone goes on as usual.' }, { id: 'move', name: 'To move to another computer', line: 'Everyone here is paused, and goes on there.' }], onpick: (why) => set({ why }) })}
+<input type="text" class="vh" autocomplete="username" value="Backup of the house" tabindex="-1" aria-hidden="true" readonly>
+${field({ id: 'bk1', label: 'A password for the file', type: 'password', value: s.one, wrong: s.wrong?.one, max: 200, hint: 'Write it down. Without it nobody can open the file, and nobody can give you a new one.', oninput: (one) => set({ one }) })}
+${field({ id: 'bk2', label: 'The same again', type: 'password', value: s.two, wrong: s.wrong?.two, max: 200, oninput: (two) => set({ two }) })}
+<button type="submit" class="btn pri" ?disabled=${s.busy}>${s.why === 'move' ? 'Pause and save everyone' : 'Save everyone'}</button></form></section>` }
+
+/** It is being made: whose turn it is, and how large the file is. */
+const making = (cx, d) => { const w = d.saving, who = w.who === null ? null : byId(w.who); return html`<section class="bkn" key="making"><b role="status">${w.step === 0 ? 'Getting ready' : who ? `Saving ${nameOf(who)}` : 'Saving the house'}</b><span class="tr" aria-hidden="true"><span style=${`width:${Math.round((Math.max(0, w.step - 0.5) / w.of) * 100)}%`}></span></span><p class="sf">${large(w.bytes)} so far. You can leave this page.</p><div class="tg"><button type="button" class="tx" onclick=${() => drop(cx, 'Stopped. Nothing was saved.')}>Stop</button></div></section>` }
+const ready = (cx, d) => { const m = d.made; return html`<section class="bkn" key="ready"><b role="status">Your file is ready</b><p class="sf">${large(m.size)}, saved ${at(m.at)}. ${m.moving ? 'Everyone here is paused. Take the file to the other computer, open Wren there and choose “I have a backup”.' : 'Keep it on another disk, not only on this computer.'}</p>
+<div class="tg"><a class="btn pri" href="/api/house-file/download" download>Download it</a><button type="button" class="tx" onclick=${() => drop(cx, 'It is no longer on this computer.')}>Remove it from here</button></div><p class="sm">It is removed from this computer by itself on ${moment(m.until)}. Your download stays.</p>${m.moving ? html`<p class="sm">Not moving after all? <a class="tx" href=${cx.href('safety')}>Let them go on here</a></p>` : ''}</section>` }
+
+export default {
+  css: true, every: 2_000,
+  async load(cx) { if (cx.state.why === undefined) Object.assign(cx.state, fresh()); return get(AT, cx.signal) },
+  view(cx) {
+    const d = cx.data, last = d.last
+    return frame(cx, { title: 'Backup', line: 'Everyone and everything here, in one file that only you can open.', body: html`
+${d.arrived ? html`<a class="ntc warn" key="arrived" href=${cx.href('arrive')}>${icon('warn', 18)}<span>Those who moved in are asleep. Let them go on</span></a>` : ''}
+${d.error ? html`<p class="btx" role="alert" key="error">${icon('warn', 18)}<span>The last one was not made. ${said(d.error)}</span></p>` : ''}
+${d.saving ? making(cx, d) : d.made ? ready(cx, d) : ''}
+<div class="bkg">${d.saving ? '' : d.empty ? html`<section key="none"><h2 class="h2">Save everything</h2><p class="sf">Nobody lives here yet, so there is nothing to save.</p></section>` : form(cx)}
+<section key="what"><h2 class="h2">What is in it</h2><ul class="bkl"><li><b>Everyone:</b> their minds, files, versions and history, also of those who are gone.</li><li><b>Everything shared:</b> chats, boards, projects, tests and the lab.</li><li><b>What they use:</b> your models, accounts and connections with their keys. Whoever has the file and its password can use them.</li><li><b>Not in it:</b> agents on other computers, a model that runs on this one, and programs installed outside of their home folders.</li></ul>
+<p class="sm" style="margin-top:14px">${last ? `Last saved ${at(last.at)}. ` : 'It was never saved. '}Each night a copy of every mind is also kept on this computer. If its disk breaks, those are gone too.</p>
+<h2 class="h2" style="margin-top:28px">Start from a file</h2><p class="sf">${d.empty ? 'Nobody lives here yet, so you can bring back a house that you saved.' : 'Only in a new house, where nobody lived yet. Choose “I have a backup” on its first page.'}</p>${d.empty ? html`<a class="btn" style="margin-top:12px" href=${cx.href('arrive')}>I have a backup</a>` : ''}</section></div>` })
+  },
+}
