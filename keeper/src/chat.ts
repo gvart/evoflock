@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, rmSync, statfsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { oneLine } from './board.ts'
@@ -16,6 +16,8 @@ export const MAX_FILE = 100 * 1024 * 1024
 /** what the files of one creature may take together */
 export const MAX_KEPT = 2 * 1024 * 1024 * 1024
 export const HOUR_WORDS = 60
+/** What must stay free on the disk when somebody is given more room. */
+const SPARE = 5 * 1024 * 1024 * 1024
 const MAX_NAME = 60
 const MAX_FILE_NAME = 120
 const MAX_ABOUT = 200
@@ -90,6 +92,8 @@ CREATE TABLE IF NOT EXISTS heard (creature INTEGER NOT NULL, life INTEGER NOT NU
 CREATE TABLE IF NOT EXISTS can (creature INTEGER NOT NULL, life INTEGER NOT NULL, what TEXT NOT NULL, PRIMARY KEY (creature, life));
 /* files that something outside the messages needs, by its own mark */
 CREATE TABLE IF NOT EXISTS held (file_id TEXT NOT NULL REFERENCES files(id), by TEXT NOT NULL, PRIMARY KEY (file_id, by));
+/* more room for its files than everyone has */
+CREATE TABLE IF NOT EXISTS more_room (creature INTEGER PRIMARY KEY, life INTEGER NOT NULL, bytes INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS met (a INTEGER NOT NULL, a_life INTEGER NOT NULL, b INTEGER NOT NULL, b_life INTEGER NOT NULL, how TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (a, a_life, b, b_life));
 `
 
@@ -546,7 +550,18 @@ export class Chat {
   /** What may still be sent by this creature, in bytes. */
   roomFor(by: Life | null): number {
     if (!by) return MAX_FILE
-    return Math.min(MAX_FILE, MAX_KEPT - (this.one('SELECT coalesce(sum(size), 0) AS n FROM files WHERE creature = ?', by.creature) as { n: number }).n)
+    return Math.min(MAX_FILE, MAX_KEPT + this.moreFor(by) - (this.one('SELECT coalesce(sum(size), 0) AS n FROM files WHERE creature = ?', by.creature) as { n: number }).n)
+  }
+  private moreFor(l: Life): number { return (this.one('SELECT bytes FROM more_room WHERE creature = ? AND life = ?', l.creature, l.life)?.bytes as number | undefined) ?? 0 }
+  /** More room for its files here, for good: so many percent of what everyone has, and never more than `most` percent in all. */
+  giveRoom(id: number, percent: number, most: number): void {
+    this.tx(() => {
+      const l = this.living(id), add = Math.round(MAX_KEPT * percent / 100), bytes = this.moreFor(l) + add
+      if (bytes > MAX_KEPT * most / 100 + 1) throw new No(`with that it would have more than ${most}% above what everyone has`, 409)
+      const disk = statfsSync(this.folder)
+      if (disk.bavail * disk.bsize < add + SPARE) throw new No('there is not enough free on the disk of this computer', 409)
+      this.run('INSERT INTO more_room VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET life = excluded.life, bytes = excluded.bytes', l.creature, l.life, bytes)
+    })
   }
   newFileId(): string { return randomBytes(12).toString('hex') }
   keep(id: string, by: Life | null, name: unknown, size: number): FileRef {

@@ -12,9 +12,9 @@ const DAY = 86_400_000, NOON = new Date(2026, 11, 24, 12).getTime()
 const every = (m: string) => Object.fromEntries(TOOLS.map((t) => [t, t === 'how' && m === 'asks' ? 'alone' : m]))
 
 /** Roles over creatures 1 to 5 that are only numbers here; 5 lives on its own. */
-function world(t: TestContext) {
+function world(t: TestContext, o: { noReboot?: true } = {}) {
   const lives = new Map<number, { life: number; alone: boolean } | null>([1, 2, 3, 4, 5].map((id) => [id, { life: 1, alone: id === 5 }]))
-  const paused = new Set<number>(), did: string[] = [], notes: string[] = [], limits = new Map<number, Limit>(), now = { t: NOON }
+  const paused = new Set<number>(), did: string[] = [], notes: string[] = [], limits = new Map<number, Limit>(), models = new Map<number, string>(), has = new Set<number>(), now = { t: NOON }
   const quota = { fiveHour: 0.5, week: 0.4 }
   let fails: string | null = null
   const file = join(mkdtempSync(join(tmpdir(), 'roles-')), 'roles.db')
@@ -22,24 +22,30 @@ function world(t: TestContext) {
     now: () => now.t, ids: () => [...lives.keys()], life: (id) => lives.get(id) ?? null, coming: () => null, paused: (id) => paused.has(id),
     run: async (c, id) => {
       if (fails) return { ok: false, error: fails }
-      if (c.do === 'creature-model-get') return { ok: true, mind: { model: { id: 'm1' }, limit: limits.get(id) ?? { kind: 'usage' } } } as never
-      if (c.do === 'model-list') return { ok: true, models: [{ id: 'm1', money: { day: 10 } }] } as never
+      if (c.do === 'creature-model-get') return { ok: true, mind: { model: { id: models.get(id) ?? 'm1' }, limit: limits.get(id) ?? { kind: 'usage' } } } as never
+      if (c.do === 'model-list') return { ok: true, models: [{ id: 'claude', name: 'Claude' }, { id: 'm1', name: 'One', money: { day: 10, week: 50 } }, { id: 'm2', name: 'Two', money: { day: 4, week: 20 } }, { id: 'home', name: 'At home' }] } as never
       if (c.do === 'settings-get') return { ok: true, settings: { quota: { ...quota } } } as never
+      if (c.do === 'connection-list') return { ok: true, connect: { connections: [{ id: 'c1', name: 'Mail', usable: true, who: has.has(id) ? [id] : [] }, { id: 'c2', name: 'Old', usable: false, who: [] }] } } as never
       did.push(`${c.do} ${id}`)
+      if (c.do === 'connection-give') { if (c.give) has.add(id); else has.delete(id) }
+      if (c.do === 'version-back') return { ok: true, version: 'kept' }
       if (c.do === 'pause') paused.add(id)
       if (c.do === 'resume') paused.delete(id)
-      if (c.do === 'creature-model') limits.set(id, (c as unknown as { limit: Limit }).limit)
+      if (c.do === 'creature-model') { limits.set(id, (c as unknown as { limit: Limit }).limit); models.set(id, (c as unknown as { model: string }).model) }
       if (c.do === 'settings') Object.assign(quota, (c as unknown as { set: { quota: object } }).set.quota)
       return { ok: true, ...(c.do === 'version-save' ? { version: 'v1' } : {}) }
     },
-    restart: async (id) => { did.push(`restart ${id}`) }, rest: async (id) => { did.push(`rest ${id}`) }, note: (id, text) => { notes.push(`${id}: ${text}`) },
+    restart: async (id) => { did.push(`restart ${id}`) }, rest: async (id) => { did.push(`rest ${id}`) }, stop: async (id) => { did.push(`stop ${id}`) },
+    versions: () => [{ id: 'v9', name: 'Before the move', at: 9 }, { id: 'v8', name: 'Tuesday', at: 8 }], secrets: () => ['hunter2', 'hunter2-long', 'ab', 'line one\nline two'],
+    born: async (b) => { did.push(`born ${JSON.stringify(b)}`); lives.set(9, { life: 1, alone: false }); return { creature: 9, life: 1 } }, ...(o.noReboot ? {} : { reboot: () => { did.push('reboot') } }),
+    note: (id, text) => { notes.push(`${id}: ${text}`) },
   })
   let r = open()
   t.after(() => r.close())
   const role = async (over: object = {}) => (await r.handle({ do: 'role-add', set: { name: 'Coach', who: 1, over: { creatures: [2, 3] }, tools: every('alone'), most: { percent: 50, dollars: 3 }, ...over } })).id!
   const act = async (tool: string, target: number, more: object = {}, by = 1): Promise<ActView> => (await r.handle({ do: 'role-act', by, act: { tool, target, why: 'a reason', ...more } })).act!
   const log = async () => (await r.handle({ do: 'role-log' })).log!
-  return { get r() { return r }, again: () => { r.close(); r = open() }, lives, paused, did, notes, limits, quota, now, role, act, log, fail: (e: string | null) => { fails = e } }
+  return { models, has, get r() { return r }, again: () => { r.close(); r = open() }, lives, paused, did, notes, limits, quota, now, role, act, log, fail: (e: string | null) => { fails = e } }
 }
 const no = (status: number, say?: RegExp) => (err: unknown) => { assert.ok(err instanceof Refused, String(err)); assert.equal(err.status, status, err.message); if (say) assert.match(err.message, say); return true }
 
@@ -54,8 +60,8 @@ test('one without a role is told nothing, and can do nothing', async (t) => {
 test('no role ends a life, sees a password, changes itself or gives a role: there is no such thing to ask for', async (t) => {
   const w = world(t)
   await w.role()
-  for (const tool of ['end', 'creature-end', 'accounts', 'connection-give', 'role-add', 'role-change', 'group-change', 'how', 'model', '__proto__']) await assert.rejects(w.act(tool, 2), no(400))
-  assert.ok(!TOOLS.some((x) => /end|password|account|role|connection|memory/.test(x)))
+  for (const tool of ['end', 'creature-end', 'accounts', 'connection-give', 'role-add', 'role-change', 'group-change', 'how', '__proto__']) await assert.rejects(w.act(tool, 2), no(400))
+  assert.ok(!TOOLS.some((x) => /end|password|account|role|memory/.test(x)))
   // nor a field that would carry one
   await assert.rejects(w.act('pause', 2, { tools: every('alone') }), no(400, /unexpected/))
   // never itself, whatever the role says, also by a group or all
@@ -237,7 +243,7 @@ test('a role is checked whole: who, over whom, what and how much', async (t) => 
   await w.role()
   await bad({}, 409)
   for (const p of Object.values(PRESETS)) await w.role({ who: 2, over: { creatures: [3] }, tools: p }).then((id) => w.r.handle({ do: 'role-remove', id }))
-  assert.equal(HOUSEKEEPER.tools.energy, 'asks')
+  assert.deepEqual([HOUSEKEEPER.tools.energy, HOUSEKEEPER.tools.stop, HOUSEKEEPER.tools.born], ['alone', 'asks', 'no'])
   // a new one can do nothing until it is said
   const id = await w.role({ who: 3, over: { creatures: [2] }, tools: undefined, most: undefined })
   const r = (await w.r.handle({ do: 'role-list' })).roles!.find((x) => x.id === id)!
@@ -254,4 +260,128 @@ test('commands as they are typed', () => {
   assert.deepEqual(p('/save all'), { tool: 'save', who: [1, 2, 3, 4, 5] })
   assert.deepEqual(p('/rest 4'), { tool: 'rest', who: [4] })
   for (const [s, say] of [['/fern', /no such command/], ['pause Wren', /no such command/], ['/pause', /say who/], ['/pause Fern', /number, 3 or 4/], ['/pause Bob', /nobody/], ['/restart all', /one at a time/], ['/energy Wren', /how much/], [5, /no such/]] as const) assert.match(String(p(s)), say)
+})
+
+test('what a new role begins with is what the design says', () => {
+  const by = (p: Record<string, string>, m: string) => TOOLS.filter((x) => p[x] === m)
+  assert.deepEqual(by(PRESETS.help, 'no'), ['thoughts', 'talks', 'connection', 'born'])
+  assert.deepEqual(by(PRESETS.help, 'asks'), ['rest', 'stop', 'limits', 'model', 'computer', 'join', 'board', 'back'])
+  assert.deepEqual(by(PRESETS.all, 'asks'), ['thoughts', 'talks', 'connection', 'born'])
+  assert.deepEqual(TOOLS.filter((x) => PRESETS.watch[x] !== 'no'), ['how', 'story', 'remind', 'save'])
+})
+
+test('reading is allowed for a day at a time, from the yes on, and ends with the role', async (t) => {
+  const w = world(t), id = await w.role({ tools: every('asks') })
+  const a = await w.act('thoughts', 2)
+  assert.equal(a.state, 'waiting')
+  w.now.t += 3 * DAY
+  await w.r.answer(a.id, true, undefined)
+  w.now.t += DAY - 1000
+  assert.deepEqual([(await w.act('thoughts', 2)).id, (await w.act('talks', 2)).state], [a.id, 'waiting'])
+  await w.r.handle({ do: 'role-change', id, set: { tools: { thoughts: 'no' } } })
+  await assert.rejects(w.act('thoughts', 2), no(403))
+  await w.r.handle({ do: 'role-change', id, set: { tools: { thoughts: 'asks' } } })
+  w.now.t += 2000
+  assert.equal((await w.act('thoughts', 2)).state, 'waiting', 'the day is over')
+  assert.match(w.notes[0]!, /^2: the role Coach may read its thoughts for a day/)
+  // alone: once in the log, however often it reads; asked for again once the person wants to be asked
+  await w.r.handle({ do: 'role-change', id, set: { tools: { story: 'alone' } } })
+  const s = await w.act('story', 3)
+  assert.deepEqual([s.state, (await w.act('story', 3)).id], ['done', s.id])
+  await w.r.handle({ do: 'role-change', id, set: { tools: { story: 'asks' } } })
+  assert.equal((await w.act('story', 3)).state, 'waiting')
+})
+
+test('what is read has no password in it', async (t) => {
+  const w = world(t)
+  assert.deepEqual((await w.r.handle({ do: 'role-clean', target: 2, texts: ['it is hunter2-long.', 'or hunter2, about', 'line two', '{"k":"line one\\nline two"}'] })).texts, ['it is [hidden].', 'or [hidden], about', '[hidden]', '{"k":"[hidden]"}'])
+})
+
+test('limits for good: step by step never further than it may from what the person set, and undone', async (t) => {
+  const w = world(t)
+  await w.role({ most: { percent: 50, dollars: 5 } })
+  w.limits.set(2, { kind: 'money', day: 2, week: 10 })
+  const a = await w.act('limits', 2, { percent: 50 })
+  assert.deepEqual([w.limits.get(2), a.canUndo], [{ kind: 'money', day: 3, week: 15 }, true])
+  await assert.rejects(w.act('limits', 2, { percent: 10 }), no(409, /more than 50%/))
+  w.now.t += DAY
+  // not by another model either
+  await w.act('model', 2, { pick: 'Two' })
+  assert.deepEqual([w.models.get(2), w.limits.get(2)], ['m2', { kind: 'money', day: 3, week: 15 }])
+  await assert.rejects(w.act('limits', 2, { percent: 10 }), no(409, /more than 50%/))
+  w.now.t += DAY
+  await w.act('limits', 2, { percent: -50 })
+  assert.deepEqual(w.limits.get(2), { kind: 'money', day: 1.5, week: 7.5 })
+  await assert.rejects(w.r.handle({ do: 'role-undo', id: a.id }), no(409, /changed again/))
+  // what the person sets counts from then on
+  w.limits.set(2, { kind: 'money', day: 2, week: null })
+  w.now.t += DAY
+  const b = await w.act('limits', 2, { percent: 50 })
+  assert.deepEqual(w.limits.get(2), { kind: 'money', day: 3, week: null })
+  await w.r.handle({ do: 'role-undo', id: b.id })
+  assert.deepEqual(w.limits.get(2), { kind: 'money', day: 2, week: null })
+  await assert.rejects(w.act('limits', 3, { percent: 60 }), no(403, /at most 50%/))
+  await w.act('limits', 3, { percent: -20 })
+  assert.deepEqual(w.quota, { fiveHour: 0.4, week: 0.3 })
+})
+
+test('another model: never more money a day than it had, or than the role may spend', async (t) => {
+  const w = world(t)
+  await w.role({ most: { percent: 50, dollars: 3 } })
+  w.limits.set(2, { kind: 'money', day: 8, week: null })
+  const a = await w.act('model', 2, { pick: 'm2' })
+  assert.deepEqual([a.named, w.limits.get(2)], ['Two', { kind: 'money', day: 4, week: 20 }])
+  await w.r.handle({ do: 'role-undo', id: a.id })
+  assert.deepEqual([w.models.get(2), w.limits.get(2)], ['m1', { kind: 'money', day: 8, week: null }])
+  await assert.rejects(w.act('model', 2, { pick: 'Three' }), no(404))
+  w.models.set(3, 'claude')
+  await w.act('model', 3, { pick: 'One' })
+  assert.deepEqual(w.limits.get(3), { kind: 'money', day: 3, week: null })
+  await assert.rejects(w.act('energy', 3, { percent: 10 }), no(409, /\$0\.00 more today/), 'it has given all it may')
+})
+
+test('a connection by its name, a version, and a no to one is no no to another', async (t) => {
+  const w = world(t)
+  await w.role({ tools: { connection: 'asks', back: 'alone', born: 'alone' } })
+  assert.deepEqual((await w.r.handle({ do: 'role-choices', by: 1, target: 2 })).choices, { models: [{ id: 'claude', name: 'Claude' }, { id: 'm1', name: 'One' }, { id: 'm2', name: 'Two' }, { id: 'home', name: 'At home' }], connections: [{ id: 'c1', name: 'Mail' }], versions: [{ id: 'v9', name: 'Before the move', at: 9 }, { id: 'v8', name: 'Tuesday', at: 8 }] })
+  await assert.rejects(w.r.handle({ do: 'role-choices', by: 1, target: 4 }), no(403))
+  await assert.rejects(w.r.handle({ do: 'role-choices', by: 2 }), no(404))
+  await assert.rejects(w.act('connection', 2, { pick: 'Old' }), no(404))
+  const a = await w.act('connection', 2, { pick: 'mail' })
+  assert.deepEqual([a.pick, a.named, a.state], ['c1', 'Mail', 'waiting'])
+  await w.r.answer(a.id, true, undefined)
+  assert.ok(w.has.has(2))
+  await w.r.handle({ do: 'role-undo', id: a.id })
+  assert.ok(!w.has.has(2))
+  const b = await w.act('back', 2, { pick: 'Tuesday' })
+  assert.deepEqual([b.pick, b.canUndo], ['v8', true])
+  await assert.rejects(w.act('back', 2), no(400, /version/))
+})
+
+test('someone new, a board and the computer are about no one creature', async (t) => {
+  const w = world(t)
+  const id = await w.role({ over: { all: true } })
+  w.models.set(1, 'home')
+  await assert.rejects(w.act('born', 2, { words: 'Hello' }), no(400, /target/))
+  const born = async (more: object) => (await w.r.handle({ do: 'role-act', by: 1, act: { tool: 'born', why: 'many jobs', ...more } })).act!
+  await assert.rejects(born({}), no(400, /first|wakes/))
+  const a = await born({ words: 'Hello' })
+  assert.deepEqual([a.target, a.days, a.named, a.state, a.canUndo], [9, 90, 'At home', 'done', false])
+  assert.equal(w.did.at(-1), 'born {"words":"Hello","days":90,"model":"home","limit":{"kind":"time","minutesPerDay":1440}}')
+  await assert.rejects(born({ words: 'And you' }), no(429))
+  const board = (await w.r.handle({ do: 'role-act', by: 1, act: { tool: 'board', why: 'empty', pick: '4', named: 'Attic' } }))
+  assert.deepEqual([board.yours, board.act!.target, board.act!.named], [true, null, 'Attic'])
+  w.did.length = 0
+  const computer = () => w.r.handle({ do: 'role-act', by: 1, act: { tool: 'computer', why: 'slow' } })
+  assert.equal((await computer()).act!.state, 'done')
+  assert.deepEqual(w.did, [...[1, 2, 3, 4, 5, 9].map((x) => `version-save ${x}`), 'reboot'], 'everyone is saved first')
+  assert.match(w.notes.at(-1)!, /^1: the role Coach restarted this computer/)
+  // it stops everyone, so it has to look after everyone
+  await w.r.handle({ do: 'role-change', id, set: { over: { creatures: [2] } } })
+  w.now.t += 2 * DAY
+  await assert.rejects(computer(), no(403, /reach that far/))
+  const v = world(t, { noReboot: true })
+  await v.role({ over: { all: true } })
+  await assert.rejects(v.r.handle({ do: 'role-act', by: 1, act: { tool: 'computer', why: 'slow' } }), no(409, /from here/))
+  assert.deepEqual((await v.r.handle({ do: 'role-list' })).cannot, ['computer'])
 })

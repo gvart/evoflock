@@ -206,6 +206,8 @@ const containerClaude = (id: number) => {
   })
 }
 const steward = makeSteward({ roots, host: containers, one: env, clock: systemNow, claude: containerClaude, accounts: ACCOUNTS_DIR, connections: CONNECTIONS_DIR, models: { dir: MODELS_DIR, relayPort: RELAY_PORT, lists: listed, test: probeHow, free: { dir: join(keeperData, 'free-model'), runner } },
+  // in a container there is no computer to restart. A moment later, so that whoever asked hears of it first
+  ...(process.env.BARE_HOST === 'off' ? {} : { reboot: () => { setTimeout(() => { try { sh('systemctl', ['reboot']) } catch (err) { console.error('the restart of this computer failed:', (err as Error).message) } }, 5_000) } }),
   // what the engine of a copy that sleeps takes, with something left for those who are awake; not measured on a Pi
   lab: { room: () => Math.max(0, Math.floor((freemem() - 1024 ** 3) / (200 * 1024 ** 2))), atOnce: (free) => (free ? 2 : Math.max(2, Math.min(6, availableParallelism()))) } })
 // without it no paid model is used, and everything else goes on
