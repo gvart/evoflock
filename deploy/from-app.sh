@@ -15,6 +15,7 @@ set -euo pipefail
 stage=$(realpath "$1") mode=$2 observatory=${3:-}
 [[ $EUID -eq 0 ]] || { echo "run as root (sudo)" >&2; exit 1; }
 cd /   # a home that only its owner may read stops git and npm, which run as other users
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin:$PATH   # the Node of node.sh before any other
 secret='' key='' kind=--observatory
 if [[ $mode == screen ]]; then mode=observatory kind=--all-in-one; fi
 if [[ $mode == observatory ]]; then IFS= read -r secret; IFS= read -r key; fi

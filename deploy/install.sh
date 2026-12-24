@@ -59,6 +59,7 @@ fi
 stage=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 [[ -f "$stage/engine.bundle" && -d "$stage/keeper/src" ]] || { echo "missing $stage/engine.bundle or $stage/keeper/src" >&2; exit 1; }
 cd /   # a home that only its owner may read stops git and npm, which run as other users
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin:$PATH   # the Node of node.sh before any other
 
 say() { printf '\n== %s\n' "$*"; }
 as_creature() { runuser -u creature -- env HOME=/home/creature "$@"; }
@@ -70,7 +71,7 @@ put() { # mode owner:group path, content on stdin
 say "packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -y -q ca-certificates curl git rsync sqlite3
+apt-get install -y -q ca-certificates curl git rsync sqlite3 sudo
 [[ $desktop == yes ]] && apt-get install -y -q grim
 if [[ $desktop == yes ]] && ! dpkg -s chromium >/dev/null 2>&1 && ! dpkg -s chromium-browser >/dev/null 2>&1; then
   apt-get install -y -q chromium || apt-get install -y -q chromium-browser

@@ -30,8 +30,8 @@ if [[ $way == join ]]; then
 fi
 
 # again: up to date, nothing asked, the same password
-run $options | tee again.log
-grep -q 'whoever lives here stays' again.log || fails "it did not see that it is here"
-! grep -q 'Choose a password' again.log || fails "it asked for a password again"
+run $options | tee /tmp/again.log
+grep -q 'whoever lives here stays' /tmp/again.log || fails "it did not see that it is here"
+! grep -q 'Choose a password' /tmp/again.log || fails "it asked for a password again"
 cookie=$(enter "$password"); [[ -n $cookie ]] || fails "the password was lost"
 echo "== it was brought up to date"

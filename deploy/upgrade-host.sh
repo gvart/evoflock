@@ -137,8 +137,12 @@ Match User keeper-mirror
   PermitTunnel no
 EOF
 then
-  if ! sshd -t; then rm -f "$conf"; echo "sshd -t failed; removed $conf" >&2; exit 1; fi
-  systemctl reload ssh
+  # a computer that nobody logs in to from elsewhere may have no sshd; the file waits for one
+  if command -v sshd >/dev/null; then
+    install -d -m 0755 /run/sshd   # not there until somebody logged in, where sshd starts only then (Ubuntu)
+    if ! sshd -t; then rm -f "$conf"; echo "sshd -t failed; removed $conf" >&2; exit 1; fi
+    systemctl try-reload-or-restart ssh
+  fi
 fi
 
 say "creatures in containers"

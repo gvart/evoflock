@@ -97,7 +97,7 @@ on_system() {
   fetch
   if [[ -n $password ]]; then
     root bash "$work/deploy/node.sh"
-    hash=$(printf '%s' "$password" | node --input-type=module -e "$HASH" "$work/keeper/src/web.ts")
+    hash=$(printf '%s' "$password" | /usr/bin/node --input-type=module -e "$HASH" "$work/keeper/src/web.ts")
     password=''
   fi
   case $mode in
