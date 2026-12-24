@@ -158,3 +158,41 @@ test("in a life: its person in a room wakes it, another creature does not; awake
   await life.tick();
   assert.equal(asked.length, n);
 });
+
+test("a feeling towards another: only by a name from its rooms; told again while they share one, until it is long ago", async () => {
+  const { dir, clock, brain } = world();
+  const { selfTools } = await import("../src/selftools.ts");
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
+  const wake = brain.startWake("curiosity", "m").id;
+  const open = async (chat: ChatClient | null) => {
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const c = new Client({ name: "t", version: "1" });
+    await Promise.all([selfTools(brain, loadConfig(dir, {}), clock, wake, null, chat).connect(a), c.connect(b)]);
+    return c;
+  };
+  const c = await open({} as ChatClient);
+  const feel = async (towards?: string) => {
+    const r = await c.callTool({ name: "feel", arguments: { valence: -0.8, arousal: 0.9, word: "cross", cause: "it broke\nmy kite", ...(towards ? { towards } : {}) } });
+    return [r.isError === true, (r.content as { text: string }[])[0]!.text];
+  };
+  take(brain, START, { ...next([inRoom(1, "said", { by: "creature", who: "Moss", text: "hi" }), inRoom(2, "said", { by: "creature", who: "a newcomer", text: "hi" })]) }, true);
+  // a made-up name of a board, a real one it was never told, and one that nobody has: the same words
+  const [mask, real, none] = [await feel("Amber Finch"), await feel("Pip"), await feel("a newcomer")];
+  assert.equal(mask![0], true);
+  assert.deepEqual([real, none], [mask, mask]);
+  assert.doesNotMatch(String(mask![1]), /Amber|Finch/);
+  assert.equal(brain.feelings().length, 0);
+  assert.deepEqual(await feel(" moss "), [false, "noted"]);
+  assert.deepEqual([brain.feelings()[0]!.towards, brain.mood().word], ["Moss", "cross"]);
+  assert.equal(roomsSection(brain)?.includes("last felt") ?? false, false, "it shares no room with it now");
+  brain.setState("rooms", JSON.stringify([{ room: 1, name: "kitchen", with: ["Moss", "Pip"] }]));
+  assert.match(roomsSection(brain)!, /How you last felt towards them: "Moss", cross because it broke my kite\./);
+  clock.advance(5 * 86_400_000);
+  assert.ok(Math.abs(brain.feelings()[0]!.valence + 0.4) < 1e-9);
+  clock.advance(10 * 86_400_000);
+  assert.doesNotMatch(roomsSection(brain)!, /felt/);
+  // without a chat there is nobody to feel something towards
+  const alone = (await (await open(null)).listTools()).tools.find((t) => t.name === "feel")!;
+  assert.doesNotMatch(JSON.stringify(alone), /towards/);
+});

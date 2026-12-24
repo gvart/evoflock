@@ -22,6 +22,8 @@ import { KeyRefused, look } from './look.ts'
 import { readPlain } from './creature-fs.ts'
 import { cleanName } from './brain-as.ts'
 import { chatRoutes } from './web-chat.ts'
+import { hasTopics, scanOf } from './scan.ts'
+import type { Feelings, Felt } from './ties.ts'
 import { peopleOf } from './chat-serve.ts'
 import type { BrainWord } from './chat.ts'
 import { openBrain, type BrainDb } from './brain-read.ts'
@@ -1302,7 +1304,7 @@ function makeSite(o: SiteOptions) {
         args.push(like, like, like)
       }
       const rows = db.prepare(
-        `SELECT ${NODE_COLS} FROM nodes ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY strength DESC, id LIMIT ?`,
+        `SELECT ${NODE_COLS}${hasTopics(db) ? ', topic' : ''} FROM nodes ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY strength DESC, id LIMIT ?`,
       ).all(...args, limit + 1) as Row[]
       const truncated: Record<string, true> = {}
       const nc = capped(rows, limit)
@@ -1327,6 +1329,24 @@ function makeSite(o: SiteOptions) {
       return { range: { first: range.first ?? null, last: range.last ?? null }, nodes, links, truncated }
     })
     return r ? { brain: 'ok', ...r } : { brain: 'unavailable' }
+  }
+
+  /** What its memories are about, day by day. */
+  function scanView() {
+    const r = brain((db) => (isV3(db) ? scanOf(db, now()) : null))
+    return r ? { brain: 'ok', ...r } : { brain: 'unavailable' }
+  }
+
+  /** How it feels, and the last it felt towards each name it gave. */
+  function feelings(): Feelings | null {
+    return brain((db) => {
+      const cols = 'substr(label, 1, 100) AS word, substr(note, 1, 500) AS cause, valence, arousal, at'
+      const felt = (r: Row): Felt => ({ word: String(r.word), cause: String(r.cause ?? ''), valence: Number(r.valence), arousal: Number(r.arousal), at: Number(r.at) })
+      const last = db.prepare(`SELECT ${cols} FROM mood ORDER BY at DESC, id DESC LIMIT 1`).get() as Row | undefined
+      const since = db.prepare("SELECT 1 AS y FROM pragma_table_info('mood') WHERE name = 'towards'").get() !== undefined
+      const rows = since ? db.prepare(`SELECT ${cols}, substr(towards, 1, 100) AS name FROM mood WHERE id IN (SELECT max(id) FROM mood WHERE towards IS NOT NULL GROUP BY towards) ORDER BY id DESC LIMIT 200`).all() as Row[] : []
+      return { mood: last ? felt(last) : null, towards: rows.map((r) => ({ ...felt(r), name: String(r.name) })) }
+    })
   }
 
   function originView(id: number) {
@@ -1661,6 +1681,7 @@ function makeSite(o: SiteOptions) {
           Number.isFinite(lim) && lim > 0 ? Math.min(lim, MAX_GRAPH_NODES) : MAX_GRAPH_NODES,
         ))
       }
+      if (path === '/api/brain/topics') return json(res, 200, scanView())
       const om = /^\/api\/brain\/nodes\/(\d+)\/origin$/.exec(path)
       if (om) { const r = originView(Number(om[1])); return json(res, r.status, r.body) }
       if (path === '/api/self') return json(res, 200, selfView())
@@ -2071,7 +2092,7 @@ function makeSite(o: SiteOptions) {
     if (!o.backupDir || !life) return null
     return (whole ? bodyHistory : bodyView)(o.backupDir, now(), life.bornAt)
   }
-  return { route, warm, note, needs, doer, listing, short, wildness, body, streams, authed, talkUnread, markTalk, talkRows, send: o.send, canvasFile }
+  return { route, warm, note, needs, doer, listing, short, wildness, feelings, body, streams, authed, talkUnread, markTalk, talkRows, send: o.send, canvasFile }
 }
 type Site = ReturnType<typeof makeSite>
 
@@ -2196,6 +2217,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
       return { keeper: p.keeperData, brain: p.brainPath }
     } }),
     talk: (id, count, before) => siteOf(id)?.talkRows(count, before) ?? null,
+    feelings: (id) => siteOf(id)?.feelings() ?? null,
     talkUnread: (id) => withReads((r) => siteOf(id)?.talkUnread(r, id) ?? 0),
     markTalk: (id) => withReads((r) => siteOf(id)?.markTalk(r, id)),
     tell: async (id, c, about) => {
