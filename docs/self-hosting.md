@@ -30,6 +30,7 @@ Written after the command, as in `curl -fsSL https://evoflock.com/install.sh | b
 | `--join http://<house>:8080` | This computer joins a house that runs on another one, and agents can live on both. For Debian, Ubuntu and Raspberry Pi OS. At its end it asks for a code: get it in the house under Settings, Computers |
 | `--screen` | For a Raspberry Pi 5 with the desktop of Raspberry Pi OS: the first agent gets the screen for itself, and the computer logs in as that agent |
 | `--docker` | One container, also where it could run without |
+| `--remove` | Takes Evoflock off this computer again, with everybody who lives there, after it asked you. Save a [backup](#a-backup-and-another-computer) before. Node, Podman and other packages stay |
 | `--version v0.3.0` | That version and not the newest |
 
 ## With Docker or without
@@ -42,8 +43,6 @@ itself is made by Podman.
   that you give to it. "Said vs did" sees the whole computer only here, and pictures of canvases are made only with `--screen`.
 - **In one container** nothing is on your computer but that container and the volume `evoflock-house`. The container is
   `--privileged`: on a Mac it stays within Docker's own virtual machine, on Linux it is as if Evoflock were installed there.
-  To remove it with everybody in it: `docker rm -f evoflock && docker volume rm evoflock-house`. Save a
-  [backup](#a-backup-and-another-computer) before.
 
 ## Ports
 

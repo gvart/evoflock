@@ -35,3 +35,20 @@ grep -q 'whoever lives here stays' /tmp/again.log || fails "it did not see that 
 ! grep -q 'Choose a password' /tmp/again.log || fails "it asked for a password again"
 cookie=$(enter "$password"); [[ -n $cookie ]] || fails "the password was lost"
 echo "== it was brought up to date"
+
+# somebody is born, so that there is more to take away than an empty house
+born=$(ask -d '{"runtime":"container","lifespanDays":null,"mode":"with","firstMessage":"Hello."}' "$at/api/creatures") && echo "$born"
+[[ $way == docker ]] || sudo podman ps -a --format '{{.Names}}' | grep creature-
+
+# removed: not without a yes, and then nothing is left of it
+if ANSWER=no run $options --remove; then fails "it was removed without a yes"; fi
+enter "$password" | grep . >/dev/null || fails "a no changed something"
+ANSWER=remove run $options --remove
+! curl -fs -o /dev/null "$at/" || fails "the page is still there"
+if [[ $way == docker ]]; then
+  [[ -z $(docker ps -aq --filter name=evoflock)$(docker volume ls -q --filter name=evoflock)$(docker image ls -q 'evoflock-house') ]] || { docker ps -a; docker volume ls; docker image ls; fails "something of it is left"; }
+else
+  left=$(sudo sh -c "ls -d /etc/keeper* /etc/creature* /opt/keeper* /opt/pi* /var/lib/creature* /var/lib/keeper* /var/lib/evoflock* /home/creature /etc/sudoers.d/*creature* /etc/systemd/system/keeper* /etc/systemd/system/creature* 2>/dev/null; getent passwd | grep -E '^(creature|keeper)'; getent group | grep -E '^(creature|keeper)'; podman ps -aq; podman network ls --format '{{.Name}}' | grep creature; nft list tables | grep creatures; true")
+  [[ -z $left ]] || { echo "$left"; fails "something of it is left"; }
+fi
+echo "== it was removed"

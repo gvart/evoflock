@@ -8,6 +8,7 @@
 #   --join http://<address>:8080   this computer joins a house that runs on another one, instead of having its own
 #   --screen                       a Raspberry Pi with a desktop: the first agent gets the screen for itself
 #   --docker                       in one Docker container, also where it could run without
+#   --remove                       takes Evoflock off this computer again, with everybody who lives here, after a question
 #   --version v0.3.0               this version and not the newest
 #   --from <folder>                a clone of the repository instead of a download
 #
@@ -38,6 +39,15 @@ ask_password() { # sets $password. From the terminal, because the script itself 
     [[ $password != "$again" ]] || break
     echo "Those two were different."
   done
+}
+
+ask_removal() { # goes on only after a typed yes. $1: what goes
+  local said
+  terminal
+  echo "This takes Evoflock off this computer: $1."
+  echo "Everybody who lives here is gone then, with all they know. The only way back is a file saved before under Settings, Backup."
+  read -rp "Type remove to go on: " said <&3
+  [[ $said == remove ]] || stop "Nothing was changed."
 }
 
 fetch() { # puts deploy/, engine/ and keeper/ into a new folder, $work
@@ -75,6 +85,14 @@ on_system() {
   if command -v docker >/dev/null && [[ -n $(house_label $NAME) ]]; then
     [[ -z $join ]] || stop "This computer has a house of its own, in the container $NAME."
     in_docker; return
+  fi
+  if [[ -n $remove ]]; then
+    [[ -f /etc/keeper.env || -d /opt/keeper || -d /var/lib/evoflock-export || -d /var/lib/wren-export ]] || stop "Evoflock is not on this computer."
+    ask_removal "its services, its accounts and its files. Node, Podman and other packages stay"
+    fetch
+    root bash "$work/deploy/remove.sh" </dev/null || stop "That did not work. The lines above say why. You can run the same command again."
+    echo; echo "Evoflock is not on this computer any more."
+    return
   fi
   (( $(awk '/^MemTotal/ { print $2 }' /proc/meminfo) >= 900000 )) || stop "This computer has less than 1 GB of memory, which is too little."
   (( $(df -Pk /var | awk 'NR == 2 { print $4 }') >= 4000000 )) || stop "This computer has less than 4 GB free on its disk, which is too little."
@@ -161,11 +179,21 @@ in_docker() {
   [[ -z $screen ]] || stop "--screen is for Raspberry Pi OS with its desktop."
   label=$(house_label $NAME)
   if [[ -n $label ]]; then
+    if [[ -n $remove ]]; then
+      ask_removal "the container $NAME and its volume"
+      volume=$(d container inspect --format '{{range .Mounts}}{{if eq .Destination "/house"}}{{.Name}}{{end}}{{end}}' $NAME)
+      d rm -f $NAME >/dev/null
+      [[ -z $volume ]] || d volume rm "$volume" >/dev/null
+      d image ls --format '{{.Repository}}:{{.Tag}}' --filter "reference=$NAME-house:*" | while read -r i; do d image rm "$i" >/dev/null 2>&1 </dev/null || true; done
+      echo; echo "Evoflock is not on this computer any more."
+      return
+    fi
     [[ $label == script.* ]] || stop "The Evoflock app looks after the house on this computer and keeps it up to date. Nothing was changed."
     port=$(echo "$label" | cut -d. -f2); boards=$(echo "$label" | cut -d. -f3)
     hash=$(d container inspect --format '{{range .Config.Env}}{{println .}}{{end}}' $NAME | sed -n 's/^WEB_PASSWORD_HASH=//p')
     echo "Evoflock is here. This brings it up to date, and whoever lives here stays."
   else
+    [[ -z $remove ]] || stop "Evoflock is not on this computer."
     ! d container inspect $NAME >/dev/null 2>&1 || stop "There is another container named $NAME here. Rename it or remove it, and run this again."
     ! d container inspect wren >/dev/null 2>&1 || [[ -z $(d container inspect --format '{{index .Config.Labels "io.github.gvart.wren.house"}}' wren) ]] || stop "The app looks after the house on this computer. Open it, and it brings the house up to date. Nothing was changed."
     terminal
@@ -225,12 +253,13 @@ in_docker() {
 
 # all of it in a function: a download that breaks off half way then runs nothing
 main() {
-  join='' screen='' version='' from='' password='' work='' docker=''
+  join='' screen='' version='' from='' password='' work='' docker='' remove=''
   while (( $# )); do
     case $1 in
       --join) join=${2:-}; [[ $join =~ ^https?://[^/[:space:]]+/?$ ]] || stop "After --join comes the address of the house, such as http://192.168.1.20:8080"; join=${join%/}; shift ;;
       --screen) screen=1 ;;
       --docker) docker=1 ;;
+      --remove) remove=1 ;;
       --version) version=${2:-}; [[ $version =~ ^v[0-9][0-9A-Za-z.-]*$ ]] || stop "After --version comes one such as v0.3.0"; shift ;;
       --from) [[ -d ${2:-}/deploy ]] || stop "After --from comes the folder of a clone."; from=$(cd "$2" && pwd); shift ;;
       *) stop "There is no option $1. Without any, Evoflock is put on this computer." ;;

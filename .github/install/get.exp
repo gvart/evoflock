@@ -7,6 +7,7 @@ expect {
   "Choose a password for its page: " { send "$password\r"; exp_continue }
   "Once more: " { send "$password\r"; exp_continue }
   "Code from Settings, Computers in the other house: " { send "[exec sh -c $env(CODE)]\r"; exp_continue }
+  "Type remove to go on: " { send "$env(ANSWER)\r"; exp_continue }
   timeout { puts "it does not end"; exit 1 }
   eof {}
 }
