@@ -1,0 +1,23 @@
+name: Title
+
+# The next version and the list of what is new are made from the titles of the merged pull requests (docs/releasing.md).
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  title:
+    name: Title says the kind of change
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          kinds='feat|fix|perf|revert|docs|test|refactor|build|ci|chore'
+          if ! grep -qE "^($kinds)(\([a-z0-9 -]+\))?!?: .+" <<< "$TITLE"; then
+            echo "::error::Begin the title with the kind of change, such as \"feat: creatures can sing\" or \"fix: the door closes\". Kinds: ${kinds//|/, }"
+            exit 1
+          fi
