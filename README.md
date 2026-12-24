@@ -77,6 +77,7 @@ An agent on a second, paired computer can have only Claude for now. [More about 
 ## Safety
 
 - **Keep it in your home network.** The app's page has a password, but it is plain HTTP. Don't put it on the internet.
+- **On your phone through Telegram,** if you connect a bot of your own. No port is opened, but Telegram can read [what goes through it](docs/reference.md#telegram-on-your-phone).
 - **Keys and passwords stay on the machine Wren runs on,** and are never sent to the browser in full. An agent never gets the key of a model you connect under Models.
 - **Agents live in containers** and can be kept off the internet, or from running programs, one by one.
 - **One is different:** the agent that lives directly on a machine, as on a Raspberry Pi with a screen, has full control of it. Give that machine
