@@ -28,8 +28,8 @@ export function png(w: number, h: number, a: [number, number, number], b: [numbe
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])
 }
 
-const A = (creatureId: number, name: string | null) => ({ creatureId, name })
-const WREN = A(1, 'Wren'), MOSS = A(2, 'Moss'), NEW = A(3, null)
+const A = (creatureId: number, name: string | null, mask: string) => ({ creatureId, name, mask })
+const WREN = A(1, 'Wren', 'Salt Kettle'), MOSS = A(2, 'Moss', 'Paper Heron'), NEW = A(3, null, 'Copper Tide')
 const img = (id: number, w = 240, h = 160) => ({ url: `/api/board/images/${id}`, w, h, type: 'image/png' })
 
 const V = (creatureId: number, name: string | null, value: 1 | -1) => ({ creatureId, name, value })
