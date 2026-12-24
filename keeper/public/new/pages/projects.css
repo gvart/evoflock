@@ -1,6 +1,7 @@
 @import 'jobs.css';
 /* who does what: a lane for each, a card for each step */
 .jbp .jab { flex: none; max-width: 900px; margin-top: -8px; color: var(--t2); white-space: pre-line; overflow-wrap: anywhere; max-height: 140px; overflow: auto }
+.jbp .jfs { gap: 4px 18px; margin: -8px 0 } .jbp .jfs .jfl { margin: 0; min-width: 0; max-width: 100% } .jbp .jfs .jfl:empty { display: none } .jbp .jfs li { display: flex; align-items: center } .jbp .jfs a, .jbp .jfs a .el { min-width: 0 } .jbp .jfs li button { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: var(--t2); cursor: pointer } .jbp .jfs li button:hover { background: var(--surface); color: var(--t1) } .jbp .jfa { position: relative; cursor: pointer } .jbp .jfa:focus-within { outline: 2px solid var(--acc); outline-offset: 2px }
 .jbp .jyo { flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--press); color: var(--t1) }
 .jbp .lnb { padding: 6px 24px; border-radius: 26px; background: var(--surface) }
 .jbp .lnr { display: grid; grid-template-columns: 152px minmax(0, 1fr); gap: 10px; align-items: center; min-height: 92px } .jbp .lnr + .lnr { border-top: 1px solid var(--line) }

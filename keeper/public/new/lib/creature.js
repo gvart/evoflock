@@ -25,8 +25,11 @@ const drawBody = (() => {
     const E = (x) => (o.f === 'happy' ? '<path d="M' + (x - 12) + ' -4q12 -18 24 0" fill="none" stroke="' + INK + '" stroke-width="6" stroke-linecap="round"/>' : !up ? '<path d="M' + (x - 14) + ' -3h28" stroke="' + INK + '" stroke-width="7" stroke-linecap="round"/>' : big ? '<circle cx="' + x + '" cy="-10" r="22" fill="' + WHT + '"/><circle cx="' + x + '" cy="-9" r="16" fill="' + INK + '"/><circle cx="' + (x + 5) + '" cy="-15" r="5.500" fill="' + WHT + '"/>' : '<ellipse cx="' + x + '" cy="-9" rx="9.500" ry="13.500" fill="' + INK + '"/>');
     return '<svg class="bsv" viewBox="-100 -96 200 184" aria-hidden="true">' + (g ? '<defs><radialGradient id="g' + I + '"><stop offset=".3" stop-color="' + g[0] + '" stop-opacity=".62"/><stop offset="1" stop-color="' + g[0] + '" stop-opacity="0"/></radialGradient></defs><circle r="190" fill="url(#g' + I + ')"/>' + g[1]() : '') + '<g class="' + (up && o.w > 55 ? 'blv' : '') + '">' + P(0) + '<clipPath id="' + I + '"><path d="' + d + '"/></clipPath><path class="bmain" d="' + d + '" fill="' + c + '"/>' + (o.m ? '<g clip-path="url(#' + I + ')"><path d="M8 -140C40 -60 -40 20 10 140H200V-140z" fill="' + o.m + '"/></g>' : '') + '<g clip-path="url(#' + I + ')"><path d="' + R + '" fill-rule="evenodd" transform="translate(-19 -23)" fill="rgba(0,0,0,.16)"/><path d="' + R + '" fill-rule="evenodd" transform="translate(16 20)" fill="rgba(255,255,255,.26)"/>' + (o.r === 'gold' ? '<path d="M-96 -34L-60 -40L-46 -66L-20 -96M-60 -40L-66 44L-90 62M34 90L44 46L74 34L104 -10" fill="none" stroke="' + GOLD + '" stroke-width="5" stroke-linejoin="round"/>' : '') + '</g>' + (o.r === 'crown' ? [-60, -30, 0, 30, 60].map((x, i) => '<path transform="translate(' + x + ' ' + (T(n, x) - 24 - (i % 2) * 8) + ')" d="M0 -10L3 -3L10 0L3 3L0 10L-3 3L-10 0L-3 -3z" fill="' + GOLD + '"/>').join('') : '') + (o.f === 'none' ? '' : E(-32) + E(32) + (up ? '<path d="M-15 ' + (big ? 24 : 20) + 'q15 20 30 0" fill="none" stroke="' + INK + '" stroke-width="5.500" stroke-linecap="round"/><ellipse cx="-57" cy="24" rx="12" ry="6.500" fill="rgb(255,90,150)" opacity=".34"/><ellipse cx="57" cy="24" rx="12" ry="6.500" fill="rgb(255,90,150)" opacity=".34"/>' : '')) + P(1) + '</g></svg>'; };
   const made = new Map() // the same body is the same drawing, so a page drawn again changes nothing
-  return (o) => { const k = JSON.stringify(o); if (!made.has(k)) { if (made.size > 400) made.clear(); made.set(k, svg(o)) } return made.get(k) }
+  return Object.assign((o) => { const k = JSON.stringify(o); if (!made.has(k)) { if (made.size > 400) made.clear(); made.set(k, svg(o)) } return made.get(k) }, { path, parts })
 })()
+/** The same body for a canvas: its outline, as a path, and its signs [0 behind it or 1 before it, 'f' filled or 's' drawn, path, colour, width]. */
+export const outline = (shape) => drawBody.path(shape)
+export const signs = (shape, sign, colour) => drawBody.parts({ s: shape, a: sign, c: colour })
 
 const COLOURS = ['#FF9ECF', '#E3B878', '#A9B8FF', '#B7D36A', '#7FD0C2', '#F2A07B', '#C4A8FF', '#8FC7E8', '#E5D36B', '#E58FA8', '#9BD69B', '#D6AE9A']
 export const GONE = '#7C868C'
@@ -42,11 +45,12 @@ const plain = (w, colour, awake) => {
   return html`<span class="cr-plain" style=${`background:${colour};box-shadow:inset -${s}px -${Math.round(s * 1.2)}px 0 rgba(0,0,0,.16),inset ${Math.round(s * 0.8)}px ${s}px 0 rgba(255,255,255,.26)`}>${eye('left')}${eye('right')}</span>`
 }
 /** A creature, `w` wide. `c` is one of house.creatures; below 38 px it is drawn plain. Purely a picture: write its name and
- *  its state beside it, or give `label`. `mix`: a second colour, for a child that takes after two. */
+ *  its state beside it, or give `label`. `mix`: a second colour, for a child that takes after two.
+ *  `mark`: 'gold' or 'crown', for one that lives long as it is. */
 export function creature(c, w, o = {}) {
   const colour = o.colour ?? colourOf(c), awake = o.awake ?? !!c?.awake, face = o.face ?? (awake ? 'awake' : 'asleep'), b = o.body ?? c?.body
   const box = `width:${w}px;height:${Math.round(w * 0.92)}px`
-  const inside = w < 38 ? plain(w, colour, awake) : raw(drawBody({ c: colour, s: b?.shape ?? 'born', b: b?.sign ?? '', a: b?.second ?? '', g: b?.glow ?? '', f: face, w, ...(o.mix ? { m: o.mix } : {}) }))
+  const inside = w < 38 ? plain(w, colour, awake) : raw(drawBody({ c: colour, s: b?.shape ?? 'born', b: b?.sign ?? '', a: b?.second ?? '', g: b?.glow ?? '', f: face, w, r: o.mark ?? '', ...(o.mix ? { m: o.mix } : {}) }))
   const lit = awake && w >= 90 ? html`<span class="cgl" style=${`background:radial-gradient(closest-side,${colour},transparent)`}></span>` : ''
   return o.label ? html`<span class="cr" role="img" aria-label=${o.label} style=${box}>${lit}${inside}</span>` : html`<span class="cr" aria-hidden="true" style=${box}>${lit}${inside}</span>`
 }

@@ -1,0 +1,15 @@
+@import "./birth-parts.css";
+/* Waking one more. */
+.bth { display: grid; grid-template-columns: minmax(300px, 560fr) minmax(0, 880fr); min-height: 100% }
+.btl { position: relative; overflow: hidden } .btl > .sky { position: absolute; inset: 0; height: 100% !important }
+.btw { position: absolute; left: 48px; right: 40px; top: 72px; color: var(--sky-t) } .btw > p:first-child { font-size: 15px } .btw .sf { margin-top: 6px; font-size: clamp(20px, 1.9vw, 27px); line-height: 1.4; color: var(--t1); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 11; overflow: hidden; overflow-wrap: anywhere }
+.bte { position: absolute; left: 50%; bottom: 110px; transform: translateX(-50%) } .egg { display: block; width: 190px; height: 175px; border: 3px dashed var(--sky-t); border-radius: 52% 48% 46% 54% / 60% 58% 42% 40% }
+.btr { display: flex; flex-direction: column; gap: 18px; width: 100%; max-width: 900px; padding: 24px clamp(32px, 5vw, 72px) 28px; min-width: 0 }
+.btt { display: flex; justify-content: space-between; align-items: center; font-size: 14px; color: var(--t2) } .btb { display: flex; gap: 6px; max-width: 280px } .btb i { flex: 1; height: 4px; border-radius: 2px; background: var(--press) } .btb .on { background: var(--acc) }
+.bth1 h1 { font-size: 40px; font-weight: 650; letter-spacing: -.03em; line-height: 1.12 } .bth1 .sf { margin-top: 6px; font-size: 20px; line-height: 1.4; color: var(--t2) }
+.bfd { max-width: 560px } .bfd label, .bfs legend { display: block; padding: 0; margin-bottom: 7px; font-size: 14px; font-weight: 600; color: var(--t2) } .bfd .fd { width: 100%; height: 50px; font-size: 16px } .bfd textarea.fd { height: 130px; padding: 13px 15px; line-height: 1.45; resize: vertical }
+.bfs { min-width: 0; margin: 0; padding: 0; border: 0; display: grid; gap: 9px; align-content: start } .b2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px }
+.btn2 { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px } .btn2 .btn { min-height: 50px } .btn2 .pri { min-width: 140px }
+.m .bth { grid-template-columns: minmax(0, 1fr); min-height: 0 } .m .btl { height: 236px } .m .btw { left: var(--side); right: calc(var(--side) + 90px); top: 16px } .m .btw .sf { font-size: 18px; line-height: 1.35; -webkit-line-clamp: 7 } .m .bte { left: auto; right: var(--side); bottom: 26px; transform: none } .m .egg { width: 82px; height: 76px }
+.m .btr { max-width: none; padding: 16px var(--side) 0 } .m .bth1 h1 { font-size: 28px } .m .bth1 .sf { font-size: 17px } .m .b2 { grid-template-columns: minmax(0, 1fr) } .m .btn2 { position: sticky; bottom: -12px; z-index: 3; margin: 0 calc(-1 * var(--side)); padding: 10px var(--side) 12px; background: var(--bg); border-top: 1px solid var(--line) } .m .btn2 .btn { flex: 1 }
+@media (prefers-reduced-motion: no-preference) { .egg.on { animation: egg 2.4s ease-in-out infinite } @keyframes egg { 50% { transform: scale(1.05, .97) rotate(2deg) } } }

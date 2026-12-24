@@ -1,0 +1,41 @@
+@import "./app-frame.css";
+@import "./connections-forms.css";
+/* What they can reach: the list */
+.cns > .fd { margin-left: auto; width: 240px } .cnch { display: flex; margin-left: -10px } .cnch > button > span { font-weight: 500; color: var(--t3) }
+.cnrow { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.1fr) repeat(var(--n), minmax(104px, .8fr)) 20px; align-items: center; gap: 0 16px; min-height: 66px; padding: 4px 0; border-top: 1px solid var(--line) }
+.cnhd { min-height: 46px; border: 0 }
+.cnn2 { display: flex; align-items: center; gap: 10px; min-width: 0; font-weight: 600 }
+.cnname { display: flex; align-items: center; gap: 14px; min-width: 0; min-height: 44px; color: var(--t1) } .cnname > span:last-child { min-width: 0 } .cnname b, .cnname .sm { display: block } .cnname b { font-weight: 600 } .cnname .cnbad { color: var(--danger) }
+.cnab { font-size: 15px; color: var(--t2) } .cngo { display: grid; align-items: center; min-height: 44px; color: var(--t3) }
+.cnt1 { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer } .cnt1 .sm { line-height: 1.3 } .cnt1 input { flex: none }
+.cnall { grid-column: 3 / -2 }
+.m .cnrow { grid-template-columns: minmax(0, 1fr) 142px } .m .cnall { grid-column: 2 } .m .cns > .fd { width: 100% } .m .cnch { flex-wrap: wrap }
+/* choosing, filling in, one of them */
+.cnp { display: flex; flex-direction: column; gap: 18px; padding: 20px var(--side) 64px }
+.cnh { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px } .cnh h1 { font-size: 30px; font-weight: 650; letter-spacing: -.025em; line-height: 1.15; overflow-wrap: anywhere } .cnh > h1, .cnh > div { flex: 1; min-width: min(220px, 60%) } .cnh > .fd { width: 260px }
+.cnb { flex: none; width: 44px; padding: 0 } .cnr .cnb, .cnh > button.cnb { border-color: transparent }
+.cng { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 12px; margin-top: 10px }
+.cnk { display: flex; align-items: center; gap: 14px; min-width: 0; min-height: 76px; padding: 14px 16px; border-radius: 18px; background: var(--surface); color: var(--t1) } .cnk:hover { background: var(--raised); color: var(--t1) } .cnk > span:last-child { min-width: 0 } .cnk b, .cnk .sm { display: block } .cnk b { font-weight: 600 } .cnk .sm { color: var(--t2) }
+.cno { border: 2px dashed var(--edge); background: none }
+.cnc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) 290px; gap: 24px; align-items: start }
+.cnc.two { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) }
+.cnv, .cnx { display: flex; flex-direction: column; gap: 16px; min-width: 0 } .cnx { gap: 22px } .cnx .lab { margin-bottom: 8px } .cnx .aip2 { max-width: none }
+.cnf > div:first-child { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 12px; margin-bottom: 6px } .cnf > div > label { font-size: 15px; color: var(--t2) } .cnf .fd { width: 100% } .cnf .fd:not(textarea) { height: 50px } .cnf > p { margin-top: 5px } .cnf [aria-invalid], .cnr [aria-invalid] { border-color: var(--danger) }
+.cnp textarea { display: block; width: 100%; height: auto; padding: 12px 14px; font: 500 14px/1.6 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; resize: vertical }
+.cnu { display: flex; flex-direction: column; gap: 10px; min-width: 0 } .cnu > textarea { min-height: 300px } .cnx .cnu > textarea { min-height: 150px } .cngd { justify-content: space-between } .cngd .sg { background: var(--raised) } .cnu > .pri { align-self: flex-start }
+.cngt { overflow-wrap: anywhere } .cngt h3 { margin: 14px 0 4px } .cngt h3:first-child { margin-top: 0 } .cngt p { margin-top: 5px; color: var(--t2) } .cnl { display: flex; gap: 10px } .cnl > span:first-child { color: var(--acc) } .cnl > span:last-child { min-width: 0 }
+.cna { display: flex; flex-direction: column; gap: 12px; min-width: 0 } .cna > section + section { margin-top: 12px }
+.cnm > label { display: flex; align-items: center; gap: 14px; min-height: 56px; cursor: pointer } .cnm b { font-weight: 600 } .cnm .sm { display: block }
+.cnw { max-height: 420px; overflow: auto } .cnw > label { display: flex; align-items: center; gap: 12px; min-height: 56px; border-top: 1px solid var(--line); cursor: pointer } .cnw .el { flex: 1 } .cnw input { flex: none; margin-right: 2px }
+.cny { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; cursor: pointer }
+.cnn { display: flex; gap: 10px; align-items: flex-start; padding: 10px 14px; border-radius: 14px; background: var(--warn-bg); color: var(--warn); font-size: 15px } .cnn > svg { flex: none; margin-top: 2px }
+.cnp .mds { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; color: var(--t2) } .cnp .mds.ok { color: var(--ok) } .cnp .mds.bad { color: var(--danger) }
+.cnd { display: flex; flex-direction: column; align-items: center; gap: 14px; max-width: 560px; margin: 90px auto; padding: 0 20px; text-align: center } .cnd h1 { font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.15; overflow-wrap: anywhere } .cnd .sf { font-size: 20px; color: var(--t2) } .cnd .tg { justify-content: center }
+/* a kind of one's own */
+.cni { display: flex; flex-wrap: wrap; gap: 10px } .cni button { padding: 0; border: 0; border-radius: 14px; background: none; cursor: pointer } .cni [aria-pressed=true] { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5.5px var(--acc) }
+.cnr { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 104px 44px; align-items: center; gap: 8px 12px; padding: 9px 0; border-top: 1px solid var(--line) } .cnr > .fd { width: 100% } .cnr > .aiw, .cnr > .cnq { grid-column: 1 / -1 }
+.cnt { gap: 8px } .cnz { display: flex; align-items: center; gap: 14px } .cnz > span:last-child { min-width: 0 } .cnz b { display: block; font-size: 20px; font-weight: 650 } .cnz .sm { display: block }
+@media (max-width: 1240px) { .cnc { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) } .cnc > .cna { grid-column: 1 / -1; max-width: 560px } }
+.m .cnp { padding-top: 14px } .m .cnh h1 { font-size: 26px } .m .cnh > .fd { width: 100% } .m .cnc, .m .cnc.two { grid-template-columns: minmax(0, 1fr) } .m .cnd { margin: 40px auto }
+.m .cnr { grid-template-columns: minmax(0, 1fr) 44px } .m .cnr > .fd:first-child { grid-column: 1 } .m .cnr > .cs { grid-column: 1; grid-row: 2 } .m .cnr > .cny { grid-column: 1; grid-row: 3 } .m .cnr > .cnb { grid-column: 2; grid-row: 1 } .m .cnr > .cnq, .m .cnr > .aiw { grid-column: 1 / -1 }
+.m .cnw { max-height: none }

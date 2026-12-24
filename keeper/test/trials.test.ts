@@ -210,6 +210,91 @@ test('a training from before the counts is read as one with counts', async (t) =
   assert.deepEqual([x.goal, x.lessons[0].up, x.result, x.rounds[1].tasks[0], x.rounds[1].with], [9, 10, { right: 10, of: 10, before: 0 }, { ask: 'Color number 0?', said: 'Blue.', right: true, why: null }, ['l1']])
 })
 
+const HOUR = 3_600_000, DAY = 24 * HOUR
+test('practice for tonight: nothing runs before its time, it begins as the creature is then, and it can be put off or called off', async (t) => {
+  const w = await lab(t), c = w.start('train', { who: { creature: 1 }, test: w.colors, rounds: 1 }), row = async (id: string) => (await w.ok({ do: 'trial-list' })).trial!.runs!.find((x) => x.id === id)
+  await w.no({ ...c, when: 'soon', start: true }, 400, /when must be/); await w.no({ ...c, when: T + 31 * DAY }, 400, /within 30 days/); await w.no({ ...w.start('test', { who: [{ creature: 1 }], tests: [w.colors] }), when: 'tonight' }, 400, /unexpected fields: when/)
+  assert.ok((await w.ok({ ...c, when: T + HOUR })).estimate!.about > 0)
+  assert.equal((await w.ok({ do: 'trial-list' })).trial!.runs!.length, 0)
+  const plan = async (when: unknown) => (await w.ok({ ...c, when, start: true })).trial!.run! as any
+  const a = await plan(T + HOUR), b = await plan(T + HOUR), tonight = await plan('tonight')
+  assert.deepEqual([a.state, a.when, (await row(a.id))!.when, a.waits], ['planned', T + HOUR, T + HOUR, false])
+  assert.ok(tonight.when > T && tonight.when <= T + DAY)
+  await w.s.stepTrials(); assert.equal(w.asked(), 0)
+  assert.equal(((await w.ok({ do: 'trial-set', id: b.id, when: T + 5 * HOUR })).trial!.run as any).when, T + 5 * HOUR)
+  await w.no({ do: 'trial-throw', id: b.id }, 409, /has not begun/); await w.no({ do: 'trial-keep', id: b.id }, 409, /nothing to keep/)
+  await w.ok({ do: 'trial-drop', id: tonight.id })
+  // it learns the habit by itself before its practice begins
+  w.remember(1, 9, 'skill', HABIT)
+  w.l.now.t = T + HOUR
+  await w.s.stepTrials()
+  const r = await w.end(a.id)
+  assert.deepEqual([r.state, r.when, r.at, r.rounds.map((x: any) => x.right)], ['done', undefined, T + HOUR, [10]])
+  assert.equal((await row(b.id))!.state, 'planned')
+  const off = (await w.ok({ do: 'trial-stop', id: b.id })).trial!.run as any
+  assert.deepEqual([off.state, off.why, off.when], ['stopped', 'You called it off.', undefined])
+  w.l.now.t = T + 6 * HOUR
+  const n = w.asked(); await w.s.stepTrials(); assert.equal(w.asked(), n)
+  // it can begin by hand after all
+  assert.equal((await w.did({ do: 'trial-more', id: b.id })).state, 'done')
+})
+
+test('planned practice holds to the money of the lab: it waits for some, not for ever, and never spends more', (t) => quietly(async () => {
+  const w = await lab(t), c = w.start('train', { who: { creature: 1 }, test: w.colors, rounds: 1 }), get = async (id: string) => await w.get(id)
+  await w.ok({ do: 'lab-set', day: 0.01 })
+  await w.no({ ...c, when: T + HOUR, start: true }, 409, /more than the lab may spend in a day/)
+  await w.ok({ do: 'lab-set', day: 5 })
+  const a = (await w.ok({ ...c, when: T + HOUR, most: 0.06, start: true })).trial!.run!, b = (await w.ok({ ...c, when: T + HOUR, start: true })).trial!.run!
+  await w.ok({ do: 'lab-set', day: 0 })
+  w.l.now.t = T + HOUR; await w.s.stepTrials()
+  assert.deepEqual([w.asked(), (await get(a.id)).state, /too little money left for today/.test((await get(a.id)).why)], [0, 'planned', true])
+  // another helper takes it over, as after a restart
+  const second = makeTrials(join(w.roots.keeperData, 'trials.db'), { keeperData: w.roots.keeperData, clock: () => T, gone: new Set(), ids: () => [], envFor: () => null, inTurn: (_, fn) => fn(), side: () => { throw new Error('no') } } as TrialHost)
+  assert.equal((await second.handle({ do: 'trial-get', id: a.id })).trial!.run!.state, 'planned')
+  await w.ok({ do: 'trial-set', id: b.id, when: T + 90 * 60_000 })
+  await w.ok({ do: 'lab-set', day: 5 })
+  await w.s.stepTrials()
+  const r = await w.end(a.id)
+  assert.deepEqual([r.state, /used what it may spend/.test(r.why)], ['stopped', true]); assert.ok(r.spent > 0 && r.spent <= 0.06, String(r.spent))
+  // the app was off for a day
+  const n = w.asked()
+  w.l.now.t = T + DAY; await w.s.stepTrials()
+  assert.deepEqual([(await get(b.id)).state, (await get(b.id)).why, w.asked()], ['stopped', 'Its time had passed when the app was on again.', n])
+}))
+
+test('what is planned outlives a deleted memory, and does not have it any more', async (t) => {
+  const w = await lab(t), a = (await w.ok({ ...w.start('train', { who: { creature: 1 }, test: w.colors, when: T + HOUR }), start: true })).trial!.run!
+  assert.notDeepEqual(w.holding(TIDE), [])
+  await w.ok({ do: 'memory-forget', id: 1, made: T + 1 })
+  assert.deepEqual([(await w.get(a.id)).state, w.holding(TIDE)], ['planned', []])
+})
+
+test('how good each is, and was a week ago: by tests and by what it kept, not by what it practised only', async (t) => {
+  const w = await lab(t), of = async () => (await w.ok({ do: 'trial-progress' })).trial!.progress!, mine = async () => (await of()).find((x) => x.creature === 1)!.tests
+  assert.deepEqual(await of(), [{ creature: 1, tests: [] }, { creature: w.other, tests: [] }])
+  const test1 = () => w.did(w.start('test', { who: [{ creature: 1 }], tests: [w.colors] }))
+  await test1()
+  assert.deepEqual(await mine(), [{ test: w.colors, name: 'Says blue', now: { right: 0, of: 10, at: T }, before: null, change: null }])
+  w.l.now.t = T + 8 * DAY
+  const r = await w.did(w.start('train', { who: { creature: 1 }, test: w.colors, rounds: 1 }))
+  // it practised, and nobody has said yet that it gets the habit
+  assert.deepEqual((await mine())[0]!.now, { right: 0, of: 10, at: T + 8 * DAY })
+  w.l.now.t += HOUR
+  const k = await w.ok({ do: 'trial-keep', id: r.id }), [x] = await mine()
+  assert.deepEqual([x!.now, x!.before, x!.change!.word], [{ right: 10, of: 10, at: T + 8 * DAY + HOUR }, { right: 0, of: 10, at: T }, 'better'])
+  await w.ok({ do: 'version-back', id: k.kept })
+  assert.equal((await mine())[0]!.now.right, 0)
+})
+
+test('a start says how long it takes, by how long that model took before', async (t) => {
+  const w = await lab(t), c = w.start('train', { who: { creature: 1 }, test: w.colors })
+  const first = (await w.ok(c)).estimate!.time!
+  assert.equal(first.from, 'usual'); assert.ok(first.most > first.least && first.least >= 1)
+  const r = await w.did(c)
+  assert.deepEqual([r.left, r.pace], [4, undefined])
+  assert.deepEqual((await w.ok(c)).estimate!.time, { least: 1, most: 1, from: 'before' })
+})
+
 test('one that never changes can be tested and trained, but nothing is put into it', async (t) => {
   const w = await lab(t), r = await w.did(w.start('train', { who: { creature: 1 }, test: w.colors }))
   await w.ok({ do: 'lock-set', how: 'self' })
@@ -230,6 +315,21 @@ test('a check-up asks questions, a copy answers them for itself, and is tried be
   assert.deepEqual(alive(w, 1), was)
   const k = await w.ok({ do: 'trial-keep', id: r.id })
   assert.deepEqual([alive(w, 1), k.creatureId], [[...was, `question: ${QUESTION}`, `belief: ${DECIDED}`], 1])
+})
+
+test('a .genome file has how its creature did in the tests of the app, and not in those of its person', async (t) => {
+  const w = await lab(t), give = async (c = {}) => (await w.ok({ do: 'genes-give', ...c })).genome!
+  assert.equal('tests' in await give(), false)
+  const r = await w.did(w.start('test', { who: [{ creature: 1 }, { creature: w.other }], tests: [w.colors, 'kind-1'] }))
+  const { points, give: within } = r.cells[0][1], file = await give()
+  assert.deepEqual(file.tests, [{ id: 'kind-1', name: r.tests[1].name, points: Math.round(points), give: Math.round(within), at: r.at }])
+  // a version has its own results, and this one took none
+  const { version } = await w.ok({ do: 'version-save' })
+  assert.equal('tests' in await give({ version }), false)
+  // it comes back in with them, and a file that says nonsense is refused
+  const added = await w.ok({ do: 'genome-add', genome: file })
+  assert.deepEqual(((added as any).genomes ?? (await w.ok({ do: 'genome-list' }) as any).genomes)[0].tests, file.tests)
+  assert.equal((await w.s.handle({ do: 'genome-add', genome: { ...file, tests: [{ id: 'kind-1', name: 'x', points: 900, give: 1, at: 1 }] } })).ok, false)
 })
 
 test('a check-up that is not wanted stays in the list, and nothing of it can go into the real one any more', async (t) => {
@@ -381,6 +481,7 @@ test('the page: a test, a breeding and its winner as a file, and nothing of it b
     assert.equal((await call('POST', `/api/trials/${run.id}/keep`, {})).status, 409)
     assert.equal((await call('POST', `/api/trials/${run.id}/dance`, {})).status, 404)
     assert.equal((await call('GET', '/api/trials')).v.runs.length, 1)
+    assert.deepEqual((await call('GET', '/api/trials/progress')).v.progress.map((x: any) => x.creature), [1, m.other])
     const tr = (await call('POST', '/api/trials', { kind: 'train', model: 'openrouter', who: { creature: 1 }, test: own.v.test.id, start: true })).v.run
     await m.end(tr.id)
     assert.equal((await call('PUT', `/api/trials/${tr.id}`, { off: [] })).status, 200)

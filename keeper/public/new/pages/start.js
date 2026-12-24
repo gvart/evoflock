@@ -1,1 +1,182 @@
-export { default } from './soon.js'
+// The welcome: a film of 12 seconds, then five questions, then the first one wakes. #/start/3 is the third question.
+// Nobody lives here yet and nothing is set, so this page also finishes the setting up of the house.
+import { get, post, put } from '../lib/api.js'
+import { colourOf, creature, outline } from '../lib/creature.js'
+import { byId, choose, house, nameOf, refresh, stateOf } from '../lib/house.js'
+import { chosenSize, saveSize, SIZES } from '../lib/look.js'
+import { icon, isPhone, slider, still } from '../lib/ui.js'
+import { html, raw } from '../lib/view.js'
+import { answers, box, daysWord, firstWords, hours, tape } from './birth-parts.js'
+import { cannot, connectAI } from './connections-forms.js'
+import { END, film } from './start-film.js'
+
+const STEPS = ['Size', 'You', 'Who', 'Life', 'AI'], CARES = ['Code', 'Music', 'Books', 'Cooking', 'Maps', 'Games', 'Birds', 'Weather']
+const LINE = { one: 'One agent that works for you and gets better.', team: 'A few who share your work, and get better every week.', lab: 'Many teams at once. Breed, test and compare.' }
+// who stands in the picture of a size: colour, shape, sign, from the left in %, from the bottom in px, turned, width
+const WHO = {
+  one: [['#FF9ECF', 'maker', 'explorer', 50, 40, 0, 72]],
+  team: [['#EBB878', 'finisher', 'finisher', 22, 31, -8, 50], ['#FF9ECF', 'maker', 'explorer', 50, 40, 0, 58], ['#A9B8FE', 'born', 'friend', 78, 31, 8, 50]],
+  lab: [['#F0B09A', 'dreamer', '', 50, 102, 5, 38], ['#8FD9C4', 'explorer', '', 30, 72, -9, 38], ['#F7D35E', 'maker', '', 50, 70, 3, 38], ['#7FB8F0', 'friend', '', 70, 72, 10, 38], ['#7FD0C2', 'friend', '', 9, 15, -14, 38], ['#F0A07A', 'dreamer', '', 26, 32, -9, 38], ['#C6A4FF', 'daring', '', 42, 38, 0, 38], ['#FF9ECF', 'maker', 'explorer', 59, 38, 4, 38], ['#EBB878', 'finisher', 'finisher', 76, 32, 9, 38], ['#A9B8FE', 'born', '', 92, 15, 14, 38]],
+}
+// where it stands is who it is: quiet to talkative, careful to daring. `more`: what else such a start means for its nature
+const STARTS = [{ name: 'Curious', x: 78, y: 70, more: { curious: 85 } }, { name: 'Careful', x: 24, y: 18, more: {} }, { name: 'Restless', x: 60, y: 95, more: { restless: 85 } }, { name: 'Calm', x: 45, y: 30, more: { restless: 20 } }]
+const SAYS = [['I heard it. I wrote down the time.', 'A noise. I will listen for it tonight.', 'I went up. It is the fan.'], ['It may be the fan. Shall I look?', 'I think it is the fan. I will check the log.', 'I looked. The fan is loose, I noted where.'], ['Oh, the attic! Is it safe to go? Tell me first.', 'I heard it too! I have three ideas what it is.', 'I am already up there. You will not believe this!']]
+const TALKS = ['Speaks little, and mostly when asked.', 'Tells you what matters.', 'Tells you everything, at once.'], DARES = ['Asks before it tries something new.', 'Tries small things by itself.', 'Tries first and tells you later.']
+const LIVES = [['A weekend', 2], ['A month', 30], ['A season', 90], ['A year', 365], ['No end', null]]
+const third = (v) => (v > 60 ? 2 : v < 40 ? 0 : 1)
+
+const blank = () => ({ at: 0, size: null, me: '', care: [], pass: '', x: 78, y: 70, name: 'Wren', about: '', days: null, asks: true, backups: true, watch: true, model: null, minutes: 240, other: false, busy: false, wrong: '', born: null, unset: [] })
+// kept while the app is open; the film is shown once
+let s = blank(), seen = false, fresh = false, ai = null, asked = '', reel = null, flower = null, now = null
+
+const name = () => s.name.trim() || 'Wren'
+/** Its colour is its own, by its number; the first one in a room of its own gets this one. */
+const colour = () => colourOf({ id: Math.max(1, ...house.creatures.map((c) => c.id)) + 1, lifeId: 1, alive: true })
+const greeting = () => { const who = s.me.trim(), l = s.care.map((c) => c.toLowerCase()); return !who && !l.length ? '' : ['Hello.', who ? `I am ${who}.` : '', l.length ? `I care about ${l.length === 1 ? l[0] : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`}.` : ''].filter(Boolean).join(' ') }
+/** Somebody is here already. A place where nobody was born yet is in the list too. */
+const lived = () => house.creatures.some((c) => c.alive || (c.birth && c.birth.state !== 'failed'))
+const usable = (d) => d.models.filter((m) => m.id !== 'claude' && !cannot(m))
+const mind = (d) => { const l = usable(d); return l.find((m) => m.id === s.model) ?? (s.other ? null : l.find((m) => m.test) ?? l[0] ?? null) }
+const costs = (m) => (m.money ? [m.money.day === null ? '' : `$${m.money.day} a day`, m.money.week === null ? '' : `$${m.money.week} a week`].filter(Boolean).join(', ') : '')
+
+/** What the house has to know first, then the birth. What was kept once is not asked of it again. */
+async function wake(cx) {
+  const m = mind(cx.data), hello = greeting(), start = STARTS.find((p) => p.x === s.x && p.y === s.y), bare = house.setup?.bareHost === false
+  s.busy = true; s.wrong = ''; cx.draw()
+  try {
+    if (s.pass) { await post('/setup', { step: 'password', data: { password: s.pass } }); s.pass = '' }
+    await post('/setup', { step: 'safety', data: { backups: s.backups, alerts: true, saidVsDid: !bare && s.watch } })
+    await post('/setup', { step: 'done', data: {} })
+    house.setup = await get('/setup')
+    const r = await post('/creatures', { lifespanDays: s.days, mode: 'with', runtime: 'container', boards: 'commons', name: name(), nature: { talkative: s.x, careful: 100 - s.y, ...start?.more }, ...(s.about.trim() ? { about: s.about.trim() } : {}), ...(hello ? { firstMessage: hello } : {}), model: m.id, limit: m.money ? { kind: 'money', day: null, week: null } : { kind: 'time', minutesPerDay: s.minutes } })
+    s.born = r.creatureId; s.unset = r.boardsError ? [r.boardsError] : []
+  } catch (err) { s.busy = false; s.wrong = err.message; return cx.draw() }
+  if (!s.asks) await put(`/connections/creatures/${s.born}`, { asks: false }).catch((err) => s.unset.push(err.message))
+  s.busy = false; fresh = true
+  await refresh()
+  cx.draw()
+}
+
+// ---- pictures
+const face = (w) => raw(`<svg class="sfc" viewBox="-104 -100 208 194" width="${w}" height="${Math.round(w * 0.93)}" aria-hidden="true"><path class="b" d="${outline('born')}"/><ellipse class="i" cx="-32" cy="-9" rx="10" ry="${(8 + s.y * 0.1).toFixed(1)}"/><ellipse class="i" cx="32" cy="-9" rx="10" ry="${(8 + s.y * 0.1).toFixed(1)}"/><path class="l" d="M${(-9 - s.x * 0.11).toFixed(1)} 20Q0 ${(26 + s.x * 0.18).toFixed(1)} ${(9 + s.x * 0.11).toFixed(1)} 20"/></svg>`)
+let held = false
+function drag(set) {
+  const to = (e, el) => { const r = el.getBoundingClientRect(), v = (q) => Math.max(4, Math.min(96, Math.round(q))); set({ x: v(50 + ((e.clientX - r.left - r.width / 2) / (r.width * 0.52)) * 100), y: v(50 - ((e.clientY - r.top - r.height / 2) / (r.height * 0.52)) * 100) }) }
+  return html`<div class="sar sdr" key="who" aria-hidden="true" onpointerdown=${(e, el) => { held = true; el.setPointerCapture?.(e.pointerId); to(e, el) }} onpointermove=${(e, el) => { if (held) to(e, el) }} onpointerup=${() => { held = false }} onpointercancel=${() => { held = false }}><i class="rg1"></i><i class="rg2"></i><i class="axh"></i><i class="axv"></i><b class="axl t">Daring</b><b class="axl b">Careful</b><b class="axl l">Quiet</b><b class="axl r">Talkative</b><span class="swh" style=${`left:${50 + (s.x - 50) * 0.52}%;top:${50 - (s.y - 50) * 0.52}%;color:${colour()}`}>${face(150)}</span></div>`
+}
+const ORB = [[50, 9], [89, 37.3], [74.1, 83.2], [25.9, 83.2], [11, 37.3]]
+const ring = (inside) => html`<div class="sar" key="ring" aria-hidden="true"><i class="rg1"></i><i class="rg2"></i>${STEPS.map((t, i) => html`<span class=${`sob ${s.at > i + 1 || s.born !== null ? 'on' : ''}`} style=${`left:${ORB[i][0]}%;top:${ORB[i][1]}%`}><i></i><b>${t}</b></span>`)}${inside}</div>`
+const one = (awake, w) => creature({ id: 2, lifeId: 1, alive: true }, w, { colour: colour(), awake, body: { shape: 'born' } })
+/** A life as a flower: a dot is a day, a week or a month, every seventh is bright, the last one large. */
+const unit = (d) => (d <= 600 ? ['day', 1] : d <= 4200 ? ['week', 7] : ['month', 30.44])
+function bloom(cv) {
+  let shown = s.days ?? 37_000, raf = 0
+  const g = cv.getContext('2d'), calm = still()
+  const go = () => {
+    const to = s.days ?? 37_000, S = cv.clientWidth, none = s.days === null
+    if (!cv.isConnected) return
+    shown = calm || Math.abs(to - shown) < 0.4 ? to : shown + (to - shown) * 0.16
+    if (cv.width !== S * 2) cv.width = cv.height = S * 2
+    g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, S, S)
+    const n = Math.max(1, Math.min(1250, Math.round(shown / unit(shown)[1]))), R = S / 2 - 8, r0 = S * 0.2, k = Math.min(S * S * 0.0017, (R * R - r0 * r0) / n), dot = Math.max(1.3, Math.min(S * 0.0125, Math.sqrt(k) * 0.62)), turn = none && !calm ? performance.now() / 26_000 : 0, css = getComputedStyle(cv), [plain, bright, last] = ['--dot', '--acc', '--t1'].map((v) => css.getPropertyValue(v).trim())
+    for (let i = 0; i < n; i++) { const a = i * 2.399963 + turn, r = Math.sqrt(r0 * r0 + (i + 0.5) * k), end = i === n - 1 && !none; g.beginPath(); g.arc(S / 2 + Math.cos(a) * r, S / 2 + Math.sin(a) * r, end ? dot * 1.9 : dot, 0, 7); g.globalAlpha = none ? 1 - i / n : end ? 1 : 0.45 + 0.5 * (i / n); g.fillStyle = end ? last : i % 7 === 6 ? bright : plain; g.fill() }
+    g.globalAlpha = 1
+    raf = shown !== to || (none && !calm) ? requestAnimationFrame(go) : 0
+  }
+  go()
+  return { cv, again() { if (!raf) go() }, stop() { cancelAnimationFrame(raf) } }
+}
+
+// ---- the five questions: [title, line, what is asked]
+const chip = (words, on, onclick) => html`<button type="button" class="ch sch" aria-pressed=${String(on)} onclick=${onclick}>${words}</button>`
+const QUESTIONS = [
+  (cx, set) => ['How many do you want?', 'Start small. You can change it at any time.', html`<div class="szg" role="radiogroup" aria-label="Size of the app">${SIZES.map((z) => html`<label class="szc"><input class="vh" type="radio" name="size" ?checked=${s.size === z.id} onchange=${() => set({ size: z.id })}><span class="szp" aria-hidden="true">${WHO[z.id].map(([c, shape, sign, x, y, turn, w]) => html`<i style=${`left:${x}%;bottom:${y}px;transform:translateX(-50%) rotate(${turn}deg)`}>${creature(null, w, { colour: c, awake: true, body: { shape, sign } })}</i>`)}</span><span class="szt"><b>${z.name}</b><small>${LINE[z.id]}</small></span><span class="stk" aria-hidden="true">${s.size === z.id ? icon('check', 18, 2.6) : ''}</span></label>`)}</div>`],
+  (cx, set) => ['Who are you?', `${name()} will read this when it wakes. Leave out what you like.`, html`<div class="sfd"><label for="me">What should they call you?</label><input id="me" class="fd" maxlength="80" autocomplete="off" value=${s.me} oninput=${(_e, el) => set({ me: el.value })}></div>
+<fieldset class="sfs"><legend>What do you care about?</legend><div class="tg">${CARES.map((c) => chip(c, s.care.includes(c), () => set({ care: s.care.includes(c) ? s.care.filter((x) => x !== c) : [...s.care, c] })))}</div></fieldset>
+${house.setup?.passwordChanged === false ? html`<div class="sfd"><label for="pass">A password of your own for this house, if you want one</label><input id="pass" class="fd" type="password" maxlength="200" autocomplete="new-password" aria-describedby="passh" value=${s.pass} oninput=${(_e, el) => set({ pass: el.value })}><p id="passh" class="sm">At least 8 characters. Empty: the one you came in with stays.</p></div>` : ''}
+<div class="sbx" aria-live="polite"><p class="sm">Your first words to it</p><p class="sf">${greeting() ? `“${greeting()}”` : 'None yet. You can write to it later.'}</p></div>`],
+  (cx, set) => ['Who is the first?', `${isPhone() ? 'Use' : 'Drag it around on the right, or use'} the lines below. Where it stands is who it is.`, html`<div class="tg" role="group" aria-label="Where to start">${STARTS.map((p) => chip(p.name, p.x === s.x && p.y === s.y, () => set({ x: p.x, y: p.y })))}</div>
+<div class="slg">${[['x', 'Quiet', 'Talkative'], ['y', 'Careful', 'Daring']].map(([k, a, b]) => html`<label class="slr"><span><span>${a}</span><span>${b}</span></span>${slider({ value: s[k], min: 4, max: 96, label: `From ${a.toLowerCase()} to ${b.toLowerCase()}`, oninput: (v) => set({ [k]: v }) })}</label>`)}</div>
+<div class="sbx"><p class="sm">You say: “There is a noise in the attic.” It could say:</p><p class="sf" role="status">“${SAYS[third(s.x)][third(s.y)]}”</p><ul><li>${TALKS[third(s.x)]}</li><li>${DARES[third(s.y)]}</li></ul></div>
+<div class="s2"><div class="sfd"><label for="nm">Its name</label><input id="nm" class="fd" maxlength="40" autocomplete="off" value=${s.name} placeholder="Wren" oninput=${(_e, el) => set({ name: el.value })}></div><div class="sfd"><label for="ab">Something it should know about itself</label><input id="ab" class="fd" maxlength="1000" autocomplete="off" value=${s.about} placeholder="You love old maps" oninput=${(_e, el) => set({ about: el.value })}></div></div>`],
+  (cx, set) => [`How long will ${name()} live?`, 'It knows from the first day. It can’t be changed after that.', html`${tape({ days: s.days, set: (days) => set({ days }), big: true })}<div class="tg" role="group" aria-label="Ready lengths">${LIVES.map(([t, d]) => chip(t, s.days === d, () => set({ days: d })))}</div>
+<div class="sbx"><p class="sm">It will read</p><p class="sf" role="status">“${firstWords.life(s.days)}”</p></div>
+<div class="sck">${box(s.asks, 'It asks before it sends, pays or deletes', '', (asks) => set({ asks }))}${box(s.backups, 'It is saved every night', '', (backups) => set({ backups }))}${house.setup?.bareHost === false ? '' : box(s.watch, 'What it says is compared with what it did', '', (watch) => set({ watch }))}</div>`],
+  (cx, set) => {
+    const d = cx.data, l = usable(d), m = mind(d)
+    if (!l.length || s.other) return [ai.step === 'maker' ? `What does ${name()} think with?` : ai.title, ai.step === 'maker' ? `${name()} needs one AI to wake up. You can add more later.` : ai.line, html`<div class="sai">${ai.view()}</div>`]
+    return [`What does ${name()} think with?`, l.length > 1 ? 'You can change this later. It keeps its memories.' : 'This one works. You can change it later.', html`${answers({ name: 'mind', label: 'What it thinks with', value: m?.id, list: l.map((x) => ({ id: x.id, name: x.name, line: x.money ? `You pay for what it uses, at most ${costs(x)}.` : 'It costs nothing for each use, and may think slowly.' })), onpick: (model) => set({ model }) })}${m && !m.money ? hours({ minutes: s.minutes, set: (minutes) => set({ minutes }) }) : ''}<button type="button" class="tx" onclick=${() => { ai.reset(); set({ other: true }) }}>${icon('plus', 18)} Connect another one</button>`]
+  },
+]
+/** What is not answered yet. */
+function missing() {
+  if (s.at === 1 && !s.size) return 'Choose one of the three.'
+  if (s.at === 2 && s.pass && s.pass.length < 8) return 'The password needs at least 8 characters.'
+  return ''
+}
+
+// ---- the first and the last picture
+const intro = (cx) => { const lives = lived()
+  return html`<div class="flm" onpointerdown=${() => reel?.skip()}><canvas class="flc" data-own role="img" aria-label="A star falls, and somebody wakes. It gets a job. Two more come, and each does a part of it. Two of them are mixed, and their child does the same job faster. Then there are many, on a small world."></canvas>
+<header class="shd"><b>Observatory</b></header><div class=${`flt ${seen ? 'on' : ''}`}><h1>Wren runs your agents as a team, and breeds better ones.</h1><p class="sf">Give a job to one agent or a whole team, and see who does what. Mix the best ones, test their children, keep what works, and go back when it doesn’t.</p>
+<div class="tg" ?inert=${!seen}>${lives ? html`<a class="btn pri" href="#/">Go home</a>` : html`<a class="btn pri" href=${cx.href('start', { sub: 1 })}>Begin</a>`}<a class="btn" href=${cx.href('guide')}>See how it works</a></div>${lives ? '' : html`<p class="sm">Five short steps. You can change almost everything later.${isPhone() ? ' They live on a computer that stays on. The phone is your window to it.' : ''}</p>`}</div></div>` }
+function born(cx) {
+  const c = byId(s.born), is = c ? stateOf(c).is : 'waking', failed = is === 'failed', there = !!c?.alive && !failed && is !== 'waking' && c.state !== 'waking', z = chosenSize() ?? 'one', again = () => { s.born = null; fresh = true; cx.draw() }
+  const goes = [['jobs', 'Give it a job', 'Say what you need. It comes back with the result.', cx.href('jobs')], z === 'one' ? ['home', 'See its first hours', 'What it does and thinks, as it happens.', cx.href('home', { c: s.born })] : ['birth', 'Wake a second one', 'Two can share a job, and can be mixed.', cx.href('birth')], z === 'lab' ? ['genome', 'Look at its genes', 'What a child would get from it.', cx.href('genome', { c: s.born })] : null].filter(Boolean)
+  return html`<div class="sst"><header class="shd"><b>Observatory</b></header><div class="sgd"><div class="sq"><div><h1>${failed ? `${name()} could not be born` : there ? `${name()} is awake` : `${name()} is waking up`}</h1><p class="sf slin" role="status">${failed ? c.birth?.error ?? 'Its log has the details.' : there ? 'You will read its first words on its page.' : 'This takes about a minute. You can already look around.'}</p></div>
+${s.unset.length ? html`<p class="btx" role="alert">${icon('warn', 18)}<span>One thing could not be set: ${s.unset[0]} You can do it on its settings page.</span></p>` : ''}
+${failed ? html`<div class="tg"><button type="button" class="btn pri" onclick=${again}>Try again</button></div>` : html`<div class="tg"><a class="btn pri" href=${cx.href('guide')} onclick=${() => choose(s.born)}>Show me how it works</a><a class="btn" href=${cx.href('home', { c: s.born })} onclick=${() => choose(s.born)}>Go to ${c ? nameOf(c) : name()}</a></div><div class="sgs">${goes.map(([id, t, line, to]) => html`<a class="sgo" key=${id} href=${to} onclick=${() => choose(s.born)}><span><b>${t}</b><small>${line}</small></span>${icon('next', 20)}</a>`)}</div>`}</div>
+<div class="spi">${ring(html`<span class="sme">${c?.alive ? creature(c, isPhone() ? 96 : 230) : one(false, isPhone() ? 96 : 230)}</span>`)}</div></div></div>`
+}
+
+export default {
+  css: true,
+  load: async (cx) => ({ models: (await get('/models', cx.signal)).models }),
+  enter(cx) {
+    now = cx
+    s.size ??= house.setup?.size ?? chosenSize()
+    ai ??= connectAI({ redraw: () => now?.draw(), plan: false, done: async (m) => { s.model = m.id; await now?.reload(); s.other = false; ai.reset(); fresh = true; now?.draw() } })
+    addEventListener('keydown', skip); addEventListener('resize', again)
+    cx.draw()
+  },
+  turn() { fresh = true; s.wrong = '' },
+  leave() { removeEventListener('keydown', skip); removeEventListener('resize', again); reel?.stop(); flower?.stop(); reel = flower = now = null; ai?.leave(); if (s.born !== null) s = blank() },
+  drawn(cx) {
+    const cv = cx.el.querySelector('.flc'), fl = cx.el.querySelector('.sfl')
+    if (!cv) { reel?.stop(); reel = null } else if (!reel || reel.cv !== cv) play(cv, seen ? END : 0)
+    if (!fl) { flower?.stop(); flower = null } else if (flower?.cv !== fl) { flower?.stop(); flower = bloom(fl) } else flower.again()
+    const step = s.at === 5 && s.born === null ? `${ai?.step}${ai?.maker}` : ''
+    if (step !== asked) { if (asked && step) fresh = true; asked = step }
+    if (!fresh) return
+    fresh = false; cx.el.scrollTop = 0
+    const h = cx.el.querySelector('h1'); h.tabIndex = -1; h.focus({ preventScroll: true })
+  },
+  view(cx) {
+    if (!ai) return ''
+    if (s.born !== null) return born(cx)
+    s.at = lived() ? 0 : Math.max(0, Math.min(5, Number(cx.sub[0]) || 0))
+    if (!s.at) return intro(cx)
+    const set = (o) => { Object.assign(s, o, { wrong: '' }); cx.draw() }, [title, line, what] = QUESTIONS[s.at - 1](cx, set), connecting = s.at === 5 && (s.other || !usable(cx.data).length), phone = isPhone()
+    const go = async () => {
+      if (s.busy) return
+      s.wrong = missing()
+      if (s.wrong) return cx.draw()
+      if (s.at === 5) return wake(cx)
+      if (s.at === 1 && s.size !== house.setup?.size) { s.busy = true; cx.draw(); try { await saveSize(s.size) } catch (err) { s.wrong = err.message } s.busy = false; if (s.wrong) return cx.draw() }
+      cx.go('start', { sub: s.at + 1 })
+    }
+    const back = () => { if (s.other) { ai.reset(); return set({ other: false }) } cx.go('start', s.at > 1 ? { sub: s.at - 1 } : {}) }
+    const pic = s.at === 3 ? (phone ? html`<span class="sme" style=${`color:${colour()}`}>${face(96)}</span>` : drag(set)) : s.at === 4 ? html`<div class="sar" key="life"><canvas class="sfl" data-own role="img" aria-label="Its life as a flower of dots"></canvas><span class="sme">${one(false, phone ? 44 : 88)}</span><p class="sm">${s.days === null ? 'It goes on and on' : `One dot is one ${unit(s.days)[0]}`}</p></div>` : s.at === 1 || phone ? '' : ring(html`<span class="sme">${one(false, 150)}</span>`)
+    return html`<div class=${`sst q${s.at}`}><i class="spr" style=${`width:${s.at * 20}%`} aria-hidden="true"></i><header class="shd"><b>Observatory</b><span>Step ${s.at} of 5</span></header>
+<div class="sgd"><div class="sq"><div><h1>${title}</h1><p class="sf slin">${line}</p></div>${what}</div>${pic ? html`<div class="spi">${pic}</div>` : ''}</div>
+<div class="snv">${connecting && ai.step !== 'maker' ? '' : html`<button type="button" class="btn" onclick=${back}>Back</button>`}${s.wrong ? html`<p class="btx" role="alert">${icon('warn', 18)}<span>${s.wrong}</span></p>` : ''}${connecting ? '' : html`<button type="button" class="btn pri" ?disabled=${s.busy} onclick=${() => void go()}>${s.at < 5 ? 'Next' : s.busy ? 'It is on its way…' : `Wake ${name()}`}</button>`}</div></div>`
+  },
+}
+
+// ---- the film: any key or press goes to its end
+const skip = () => reel?.skip()
+function play(cv, from) {
+  reel?.stop()
+  reel = Object.assign(film(cv, { from, still: still(), light: document.documentElement.dataset.theme === 'light', onend: () => { if (!seen) { seen = true; now?.draw() } } }), { cv })
+}
+const again = () => { if (reel?.cv.isConnected) play(reel.cv, reel.now) }

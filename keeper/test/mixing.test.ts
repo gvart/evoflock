@@ -65,8 +65,29 @@ test('a child has the colours of whoever it takes after, in its life and after i
   assert.deepEqual(await colours(both), [[COLOURS[0], own], [COLOURS[0], own]])
   assert.deepEqual((await colours(await child('b')))[0], [own])
   assert.deepEqual((await colours(await child('none')))[0], undefined)
+  // the one its person chose goes before those
+  assert.deepEqual((await colours(await w.child({ creature: w.other, with: ['look'] }, { name: 'Blue', colour: COLOURS[7] })))[0], [COLOURS[7]])
+  const odd = await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with', colour: '#000000' })
+  assert.match(odd.error!, /colour must be one of/)
   // a child of a child: the first colour, and another one where that is the same
   assert.deepEqual((await colours(await w.child({ mix: (await w.start({ creature: 1 }, { creature: both })).id })))[0], [COLOURS[0], own])
+})
+
+test('the genes of a child say from which parent each thing came', async () => {
+  const w = await two(), m = await w.start(), ada = await w.child({ mix: m.id }, { name: 'Ada' })
+  // it learns something of its own
+  w.sql(ada, (db) => { db.prepare("INSERT INTO nodes (kind, text, created_at, strength) VALUES ('belief', 'I came to this myself.', ?, 0.9)").run(T + 9e6) })
+  const of = async (id: number) => { const g = (await w.ok({ do: 'genes-get', creature: id })).genes!; return [g.sources, Object.fromEntries(g.genes.flatMap((x) => x.items.map((i) => [i.text, i.from])))] as const }
+  const [sources, from] = await of(ada)
+  assert.deepEqual(sources!.map((s) => [s.creature, s.life]), [[1, 1], [w.other, 1]])
+  assert.deepEqual([from[LATE], from[STORMS], from[NEVER], from['Sings low.'], from['I came to this myself.']], [[0], [0], [1], [1], undefined])
+  // the question made of what does not go together is from both
+  assert.deepEqual(Object.entries(from).find(([t]) => /do not go together/.test(t))![1], [0, 1])
+  assert.equal(JSON.stringify(w.lifeOf(ada)).includes('had'), false)
+  // one that was changed later, and one from nobody
+  await w.ok({ do: 'mix-into', id: m.id, side: 'a' })
+  const [now, was] = await of(1)
+  assert.deepEqual([now!.map((s) => s.creature), was[NEVER], was[LATE]], [[w.other], [0], undefined])
 })
 
 test('the colours are those of the pages', () => {

@@ -20,7 +20,7 @@ follow((s) => {
     const d = el('div', 'wait'), b = el('button', 'btn', 'Look at it')
     b.dataset.key = w.key
     b.addEventListener('click', () => ask('look', w.key))
-    d.append(el('b', '', `${w.name} needs you`), el('p', '', w.text), b)
+    d.append(el('b', '', `${w.name} ${w.key.startsWith('ask ') ? 'asks you' : 'needs you'}`), el('p', '', w.text), b)
     return d
   })
   if (s.waiting.length > 2) waits.push(el('p', 'small', `${s.waiting.length - 2} more after ${s.waiting.length === 3 ? 'these' : 'these two'}`))

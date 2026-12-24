@@ -1,0 +1,15 @@
+@import "./day-paint.css";
+.dmp { display: flex; flex-direction: column; gap: 18px; padding: 22px var(--side) 110px }
+.dmp h1 { font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.15 } .m .dmp h1 { font-size: 26px }
+.dmp header p { margin-top: 4px; font-size: 17px; color: var(--t2) }
+.dmc { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 32px 56px } .m .dmc { grid-template-columns: minmax(0, 1fr) }
+.dmc h2 { margin-bottom: 10px }
+.dmd { display: grid; gap: 10px }
+.dmd button { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 4px 14px; align-items: center; padding: 14px 16px; border: 2px solid transparent; border-radius: 20px; background: var(--surface); color: var(--t1); font: inherit; text-align: left; cursor: pointer }
+.dmd button:hover { background: var(--raised) } .dmd button[aria-pressed=true] { border-color: var(--acc) }
+.dmd .f { grid-row: 1 / 3; display: grid; place-items: center; width: 44px; height: 44px; color: var(--acc) }
+.dmw { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px }
+.m .dmw { grid-template-columns: 1fr 1fr }
+.dmw button { display: flex; align-items: center; gap: 10px; min-height: 48px; min-width: 0; padding: 0 12px; border: 2px solid transparent; border-radius: 16px; background: var(--surface); color: var(--t1); font: 600 15px system-ui, sans-serif; cursor: pointer }
+.dmw button[aria-pressed=true] { border-color: var(--acc); background: var(--acc-bg) }
+.dmw svg { flex: none; margin-left: auto; color: var(--acc) }

@@ -18,4 +18,17 @@ a.hw:hover { color: var(--t1) } a.hw > .cr { opacity: .7; transition: opacity .2
 .m .hw { bottom: 70px; gap: 8px } .m .hwn > b { font-size: 16px }
 .m .hcols { grid-template-columns: minmax(0, 1fr); gap: 26px; padding: 18px var(--side) 24px } .m .hcols > section { padding: 0; border: 0 } .m .hcols h1 { font-size: 28px }
 .m .hmenu { display: grid !important; grid-template-columns: 1fr 1fr; gap: 8px }
-@media (max-width: 1199px) { :root:not(.m) .hcols { grid-template-columns: 1.3fr 1fr } :root:not(.m) .hcols > section { padding-bottom: 24px } .hcols > section:nth-of-type(3) { border-left: 0 } .hcols > section:nth-of-type(n+3) { border-top: 1px solid var(--line) } }
+@media (max-width: 1199px) { :root:not(.m) .hcols { grid-template-columns: 1.3fr 1fr } :root:not(.m) .hcols > section { padding-bottom: 24px } :root:not(.m) .hcols > section:nth-of-type(3) { border-left: 0 } :root:not(.m) .hcols > section:nth-of-type(n+3) { border-top: 1px solid var(--line) } }
+/* with a team: the creature, what they do together, what needs you; its own day is a row lower */
+.hteam { flex: 0 0 auto; grid-template-columns: 1.35fr 1.15fr 1fr } .hteam > section { padding-bottom: 28px } .hlow { grid-template-columns: 1.35fr 1.15fr 1fr; margin-top: 0; border-top: 1px solid var(--line) }
+.m .hsub a { display: inline-block; min-height: 44px; line-height: 44px }
+.hbt, .hbt:hover { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 0 12px; align-items: center; min-height: 62px; padding: 6px 0; border-top: 1px solid var(--line); color: var(--t1) } li:first-child > .hbt { border-top: 0 } .hbt b { font-weight: 600 } .hbt > span > b, .hbt .sm { display: block } .hbt:hover b { text-decoration: underline; text-underline-offset: 3px }
+.hbl { display: flex; height: 8px; margin: 6px 0; border-radius: 4px; background: var(--press); overflow: hidden } .hbl i { background: var(--acc-past) } .hbl u { background: var(--ok) } .hbn { text-align: right; white-space: nowrap } .hbn b { display: block; font-size: 17px } .hbn > span { font-size: 14px; color: var(--ok) }
+.hgoal + .hgoal { margin-top: 18px }
+.hnl > li { padding: 10px 0 12px } .hnl > li + li { border-top: 1px solid var(--line) } .hnl .warn, .hnl .danger, .hnl .acc { font-size: 14px; font-weight: 650 } .hnl .warn { color: var(--warn) } .hnl .danger { color: var(--danger) } .hnl .acc { color: var(--acc) } .hnt { margin-bottom: 8px; overflow-wrap: anywhere }
+.hone, .hone:hover { margin-top: 8px; color: var(--acc) }
+.halarm { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px var(--side); background: var(--warn-bg) } .halarm > svg { flex: none; color: var(--warn) } .halarm.bad { background: var(--danger-bg) } .halarm.bad > svg { color: var(--danger) } .halarm > p { flex: 1 1 240px; min-width: 0; color: var(--t2); overflow-wrap: anywhere } .halarm b { font-weight: 650; color: var(--t1) } .halarm .sm { white-space: nowrap }
+.hnew { position: absolute; z-index: 2; left: calc(var(--side) - 13px); top: 18px; max-width: 400px; padding: 16px 18px; border: 1px solid var(--edge); border-radius: 26px; background: var(--surface) } .hnew h2 { font-size: 18px; font-weight: 650 } .hnew .tg { margin-top: 12px }
+.m .hteam, .m .hlow { grid-template-columns: minmax(0, 1fr) } .m .hlow { border: 0; padding-top: 0 }
+.m .hnew { left: 12px; right: 12px; top: 10px; max-width: none } .m .sky:has(.hnew) { height: 430px !important }
+@media (max-width: 1199px) { :root:not(.m) .hteam > section:nth-of-type(3), :root:not(.m) .hlow > section:nth-of-type(3) { grid-column: 1 / -1 } }
