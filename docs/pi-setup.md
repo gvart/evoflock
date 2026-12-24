@@ -561,6 +561,9 @@ wait for a yes or no. Use these on every page and in the menu, and don't count a
 - A finished job, a finished part of a project and a finished experiment need no answer, so they are not in this list. The
   first two are marked `fresh` where they are.
 
+Copies in an experiment are not in the list: they stop when it is not their turn, and the experiment itself says how it goes. `GET /api/creatures` marks them with
+`experiment: true`. A copy that you made yourself has only `copy: true`, and is in the list like everybody else.
+
 `machine` is about the recording itself (a gap, the sensors, the mirror), said once and not for each creature. `unseen` names
 those that nobody could ask: a brain that cannot be read, a host that is away or has an older version. With `what` (`calls`,
 `asks`, `training`, `projects`, `jobs`) it is a kind of question that could not be asked for just now. Say "nobody needs you"
@@ -587,6 +590,13 @@ days, and in a container the files that its commands change are not seen. All bu
 in its own words. `state` is `working`, `done`, `dropped` or `null`. A creature says such a thing only of its goals, so it is taken from the `goal` whose
 text or steps name the folder. Without one, a folder touched in the last three days is `working`, and an older one is `null`: nobody said that it is done.
 `wakes` of a folder made with a command are those in which its oldest and newest file were changed.
+
+`GET /api/c/<id>/projects/changes?project=<id>&path=<path>` says what changed in a file. `versions` are numbered by `n`, the oldest first: `wrote` is the whole file,
+`changed` a part of it, and `else` says that the file is not what the record tells, so a command changed it. `change` is what stands between `from` and `to`,
+the last two if you name none: `added`, `removed` and `lines`, each with a `sign` or, for lines that are the same, only their number (`same`). `from` is `null`
+for a new file. With `part` only the changed words are known, not where they stand. No copies of files are kept for this: it is put together from the keeper's
+record, so it goes back as far as that does (90 days for long texts), and what a command changed shows only as it is now. There is none for pictures and other
+files that are not text, or over 1 MB: `change` is `null` then, and `why` says so.
 
 `GET /api/boards` has `invites` on each board: who was asked, when and by whom, as long as there is no answer. Copies made for tests and experiments are on no board.
 
