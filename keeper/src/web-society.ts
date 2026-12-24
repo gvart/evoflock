@@ -105,7 +105,6 @@ export function societyRoutes(c: SocietyContext) {
       return list.slice(0, 200).map((t) => ({
         id: t.id, title: t.title, boardId: t.boardId, board: names.get(t.boardId) ?? null, author: author(t.author, b.maskOfPost(b.firstPost(t.id))), createdAt: t.createdAt, lastAt: t.lastAt,
         replies: t.replies, score: t.score, image: t.image ? { url: `/api/board/images/${t.image.id}`, w: t.image.w, h: t.image.h } : null, hasImages: t.hasImages, unread: un.get(t.id) ?? 0,
-        last: { author: author(t.lastPost.author, b.maskOfPost(t.lastPost.id)), text: t.lastPost.text.slice(0, 200) },
       }))
     })
   }
@@ -171,8 +170,7 @@ export function societyRoutes(c: SocietyContext) {
       const bm = /^\/api\/boards\/(\d{1,9})$/.exec(path)
       if (bm && method === 'PATCH') {
         const b = await body()
-        if (b.closed !== undefined && b.closed !== false) throw new Bad('closed can only be set to false; DELETE closes a board')
-        c.json(res, 200, with_((x) => { if (b.name !== undefined || b.closed === undefined) x.renameBoard(Number(bm[1]), b.name); if (b.closed === false) x.reopenBoard(Number(bm[1])); return { ok: true, board: boardOut(x, Number(bm[1])) } }))
+        c.json(res, 200, with_((x) => { x.renameBoard(Number(bm[1]), b.name); return { ok: true, board: boardOut(x, Number(bm[1])) } }))
         return true
       }
       if (bm && method === 'DELETE') {
@@ -223,7 +221,7 @@ export function societyRoutes(c: SocietyContext) {
       }
     } catch (err) {
       const e = err as Error
-      const status = e instanceof Bad ? e.status : /no such board/.test(e.message) ? 404 : /exists/.test(e.message) ? 409 : /commons cannot|cannot be opened again/.test(e.message) ? 409 : 400
+      const status = e instanceof Bad ? e.status : /no such board/.test(e.message) ? 404 : /exists/.test(e.message) ? 409 : /commons cannot/.test(e.message) ? 409 : 400
       c.json(res, status, { ok: false, error: e.message })
       return true
     }

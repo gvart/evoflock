@@ -9,7 +9,7 @@ import { NameGuard, newMask } from './masks.ts'
  *  for the person: a creature is given the name the writer has on that board (see maskOf). */
 export type Author = { creatureId: number; name: string | null }
 export type ImageRef = { id: number; w: number; h: number; type: ImageType }
-export type ThreadView = { id: number; title: string; boardId: number; author: Author; createdAt: number; lastAt: number; replies: number; image: ImageRef | null; score: number; hasImages: boolean; /** the newest post */ lastPost: { id: number; author: Author; text: string } }
+export type ThreadView = { id: number; title: string; boardId: number; author: Author; createdAt: number; lastAt: number; replies: number; image: ImageRef | null; score: number; hasImages: boolean }
 export type Vote = { creatureId: number; value: 1 | -1 }
 export type PostView = { id: number; at: number; author: Author; text: string; replyTo: number | null; image: ImageRef | null; score: number; votes: Vote[] }
 /** about, founder, circle and open are of a board a creature founded; circle is the person's board it came from. */
@@ -234,9 +234,7 @@ export class Board {
       GROUP BY t.id ORDER BY ${order} LIMIT ?`).all(...args, o.limit ?? 50) as Row[])
       .map((r) => {
         const img = r.image_id == null ? null : this.db.prepare('SELECT id AS image_id, w, h, type FROM images WHERE id = ?').get(r.image_id as number) as Row
-        const last = this.db.prepare('SELECT * FROM posts WHERE thread_id = ? ORDER BY id DESC LIMIT 1').get(r.id as number) as Row
         return {
-          lastPost: { id: last.id as number, author: author(last), text: last.text as string },
           id: r.id as number, title: r.title as string, boardId: r.board_id as number, author: author(r), createdAt: r.created_at as number, lastAt: r.last_at as number,
           replies: r.replies as number, image: img ? imageRef(img) : null, score: r.score as number, hasImages: r.image_id != null,
         }
@@ -316,14 +314,6 @@ export class Board {
       this.shut(id)
       this.sweep()
     })
-  }
-  /** Open again, with all that was posted there, and nobody in it: who was is not kept. */
-  reopenBoard(id: number): BoardInfo {
-    const b = this.boardInfo(id)
-    if (!b) throw new Error('no such board')
-    if (b.circle !== null) throw new Error('a board that a creature founded cannot be opened again')
-    this.db.prepare('UPDATE boards SET closed = 0 WHERE id = ?').run(id)
-    return this.boardInfo(id)!
   }
   private shut(id: number): void {
     this.db.prepare('UPDATE boards SET closed = 1 WHERE id = ?').run(id)

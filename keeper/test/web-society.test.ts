@@ -61,12 +61,6 @@ test('boards: made with members, renamed, closed; access set per creature, none 
     assert.equal((await call('DELETE', `/api/boards/${made.body.board.id}`)).status, 200)
     v = await get('/api/boards')
     assert.deepEqual([v.body.boards[1].closed, v.body.boards[1].members], [true, []])
-    // open again: empty, and one can be put on it
-    const back = await call('PATCH', `/api/boards/${made.body.board.id}`, { closed: false })
-    assert.deepEqual([back.status, back.body.board.closed, back.body.board.name, back.body.board.members], [200, false, 'yard', []])
-    assert.deepEqual((await call('PATCH', '/api/board-access', { creatureId: 1, boards: [1, made.body.board.id] })).body.boards, [1, made.body.board.id])
-    assert.equal((await call('PATCH', `/api/boards/${made.body.board.id}`, { closed: true })).status, 400)
-    assert.equal((await call('PATCH', '/api/boards/99', { closed: false })).status, 404)
     assert.equal((await fetch(w.base + '/api/boards')).status, 401)
   } finally { await w.close() }
 })
@@ -101,7 +95,6 @@ test('society: sorted, filtered by board, creature, images and unread; a thread 
     assert.equal((await get('/api/board/threads?sort=odd')).status, 400)
     const list = (await get('/api/board/threads')).body.threads
     assert.deepEqual(list.map((t: any) => [t.board, t.score, t.unread, t.hasImages]), [['commons', 2, 4, true], ['garden', -1, 1, false]])
-    assert.deepEqual(list.map((t: any) => t.last), [{ author: { creatureId: 3, name: 'Pip', mask: mask(3) }, text: 'r3' }, { author: { creatureId: 3, name: 'Pip', mask: inGarden }, text: 'two' }])
     // nested
     const t = (await get(`/api/board/threads/${a.threadId}`)).body
     assert.equal(t.thread.board, 'commons')
@@ -245,5 +238,18 @@ test('boards: a copy made for a test or an experiment is on none', async () => {
     writeLives(join(w.dir, 'k2'), [{ lifeId: 1, name: 'Fern', bornAt: T0, lifespanDays: null, diesAt: null, mode: 'alone', diedAt: null, archivePath: null, copyOf: { creature: 1, lifeId: 1, name: 'Fern', version: null } } as LifeEntry])
     assert.deepEqual(await members(), [1])
     assert.deepEqual((await get('/api/now')).body.society.creatures.map((c: any) => c.copy), [undefined, true])
+  } finally { await w.close() }
+})
+
+test('what you say of yourself, and a page can keep still outside your hours', async () => {
+  const { w, call, get } = await world()
+  try {
+    assert.deepEqual((await get('/api/chat/me')).body, { ok: true, me: { name: null, about: null, hours: null }, quiet: false })
+    const t = new Date(w.now.t), at = (h: number) => `${String((t.getUTCHours() + h) % 24).padStart(2, '0')}:00`
+    const off = await call('PUT', '/api/chat/me', { name: 'Kim', hours: { start: at(2), end: at(3), zone: 'UTC' } })
+    assert.deepEqual([off.status, off.body.me.name, off.body.quiet, (await get('/api/unread')).body.quiet], [200, 'Kim', true, true])
+    await call('PUT', '/api/chat/me', { hours: null })
+    assert.deepEqual([(await get('/api/chat/me')).body.me.name, 'quiet' in (await get('/api/unread')).body], ['Kim', false])
+    assert.equal((await call('PUT', '/api/chat/me', { hours: 'late' })).status, 400)
   } finally { await w.close() }
 })

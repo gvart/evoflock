@@ -46,8 +46,7 @@ type Now = { doing: Doing; round: number; /** habits that are being tried for th
 export type Kid = { n: number; round: number; name: string | null; from: [number, number] | null; /** the one thing that neither parent had */ thought?: string; cells: (Cell | null)[]
   /** null: it has not taken all tests yet */ points: number | null; give: number | null; /** the other ten tasks of each test, once it reached the goal: whoever is chosen by a test looks better on it than it is */ again?: (Cell | null)[] }
 type Base = { id: string; at: number; state: State; /** why it stopped */ why?: string; model: string; judge: string; /** dollars */ spent: number; /** the most it may spend; null: as much as the lab has */ most: number | null
-  step: { done: number; total: number; say: string }; /** the creatures whose thoughts are in it */ of: number[]
-  /** how many answers it got, and how long it ran, in ms */ took?: { calls: number; ms: number } }
+  step: { done: number; total: number; say: string }; /** the creatures whose thoughts are in it */ of: number[] }
 export type Run = Base & (
   | { kind: 'test'; tests: Named[]; who: Taker[]; cells: (Cell | null)[][] }
   | { kind: 'train'; tests: Named[]; who: Taker[]; trainer: string; /** so many of its tasks must be right */ goal: number; left: number; /** the questions that count, as the test may be removed */ asked: string[]; rounds: (Tried & { note: string | null })[]; lessons: Lesson[]
@@ -227,15 +226,9 @@ export function makeTrials(file: string, o: TrialHost) {
     if (left(about) > lab.left && paid) short = 'lab'
     return { free: !paid, about: left(about), most: left(top), big: paid && left(about) >= lab.limit * 0.05, fits: short === undefined, ...(short ? { short } : {}), lab }
   }
-  /** In minutes, from the last runs with the same model: some models answer in a second, one at home may need a minute. */
-  function minutesOf(parts: Part[], model: string): number | null {
-    const before = all().filter((r) => r.model === model && !live.has(r.id) && (r.took?.calls ?? 0) >= 5).slice(0, 5)
-    const calls = before.reduce((n, r) => n + r.took!.calls, 0), ms = before.reduce((n, r) => n + r.took!.ms, 0)
-    return calls ? Math.max(1, Math.ceil((parts.reduce((n, p) => n + p.work.reduce((k, w) => k + w.calls, 0), 0) * ms) / calls / 60_000)) : null
-  }
-  async function may(parts: Part[], cap: number | null, go: unknown, by: string): Promise<{ e: Estimate; go: boolean }> {
+  async function may(parts: Part[], cap: number | null, go: unknown): Promise<{ e: Estimate; go: boolean }> {
     if (go !== undefined && typeof go !== 'boolean') throw new Refused(400, 'start must be true or false')
-    const e = { ...await cost(parts, cap), minutes: minutesOf(parts, by) }
+    const e = await cost(parts, cap)
     if (go && !e.fits) throw new Refused(409, e.short === 'lab' ? 'The lab has too little money left for today. More comes at midnight.' : 'This model has too little money left. Raise its limit, or take another one.')
     if (go && live.size >= MAX_RUNNING) throw new Refused(409, `${MAX_RUNNING} things run in the lab already; wait for one, or stop one`)
     return { e, go: go === true }
@@ -265,7 +258,7 @@ export function makeTrials(file: string, o: TrialHost) {
         .then((a) => { took(a.cost ?? hold); return a.text }, (err) => { took(err instanceof Refused ? 0 : hold); throw err })
       const settled: Promise<unknown> = call.then(() => {}, () => {}).finally(() => j.open.delete(settled))
       j.open.add(settled)
-      try { const a = (await call).trim(); (r.took ??= { calls: 0, ms: 0 }).calls++; return a } catch (err) {
+      try { return (await call).trim() } catch (err) {
         j.stop.signal.throwIfAborted()
         if (NO_MONEY.has((err as Error).message)) throw new Halt((err as Error).message)
         if (n >= TRIES) throw (err as Error).name === 'TimeoutError' ? new Refused(504, 'the model took too long; try again, or take another one') : err
@@ -324,14 +317,12 @@ export function makeTrials(file: string, o: TrialHost) {
     const j: Job = { run: r, stop: new AbortController(), dead: false, held: 0, open: new Set(), tokens: new Map() }
     live.set(r.id, j)
     save(j)
-    const began = performance.now()
     void (async () => {
       try { await fn(j); r.state = 'done' } catch (err) {
         r.state = j.stop.signal.aborted || err instanceof Halt ? 'stopped' : 'failed'
         r.why = j.stop.signal.aborted ? 'You stopped it.' : plainReason(err)
         if (!j.stop.signal.aborted && !(err instanceof Refused)) console.error(`${r.kind} ${r.id} in the lab:`, (err as Error).message)
       }
-      if (r.took) r.took.ms += Math.round(performance.now() - began)
       if (r.kind === 'train') delete r.now
       await Promise.all(j.open)
       for (const t of j.tokens.values()) for (const end of t.ends) try { end() } catch (err) { console.error('a token of the lab was not taken back; it ends by itself:', (err as Error).message) }
@@ -517,7 +508,7 @@ export function makeTrials(file: string, o: TrialHost) {
     only(c, ['kind', 'model', 'most', 'start', ...KINDS[kind]])
     const m = model(c.model), judge = c.judge === undefined ? m : model(c.judge), cap = dollars(c.most)
     const base = (of: number[]): Base => ({ id: newId(), at: o.clock(), state: 'running', model: m.id, judge: judge.id, spent: 0, most: cap, step: { done: 0, total: 0, say: '' }, of: [...new Set(of)] })
-    const answer = async (parts: Part[], make: () => Run): Promise<Result> => { const x = await may(parts, cap, c.start, m.id); return { ok: true, estimate: x.e, ...(x.go ? { trial: { run: view(make()) } } : {}) } }
+    const answer = async (parts: Part[], make: () => Run): Promise<Result> => { const x = await may(parts, cap, c.start); return { ok: true, estimate: x.e, ...(x.go ? { trial: { run: view(make()) } } : {}) } }
     switch (kind) {
       case 'test': {
         const tests = testsOf(c.tests, 20)
@@ -568,7 +559,7 @@ export function makeTrials(file: string, o: TrialHost) {
 
   async function goOn(r: Run, c: Record<string, unknown>, parts: Part[], fn: (j: Job) => Promise<void>, before = () => {}): Promise<Result> {
     const cap = c.most === undefined ? r.most : dollars(c.most)
-    const x = await may(parts, cap === null ? null : Math.max(0, Math.round((cap - r.spent) * 1e6) / 1e6), c.start, r.model)
+    const x = await may(parts, cap === null ? null : Math.max(0, Math.round((cap - r.spent) * 1e6) / 1e6), c.start)
     if (x.go) { still(r); before(); r.most = cap; go(r, fn) }
     return { ok: true, estimate: x.e, ...(x.go ? { trial: { run: view(r) } } : {}) }
   }
@@ -632,7 +623,7 @@ export function makeTrials(file: string, o: TrialHost) {
     const { found } = r, items = c.items
     if (!Array.isArray(items) || !items.length || new Set(items).size < items.length || !items.every((x) => found.some((f) => f.id === x))) throw new Refused(400, 'items must name some of what was found')
     const m = model(r.model), judge = model(r.judge), tests = c.tests === undefined ? TESTS.slice() : testsOf(c.tests, 10), cap = c.most === undefined ? null : dollars(c.most)
-    const x = await may([...taking(m, judge, mind(r.id, 0), tests, 2), helping(m, items.length, 8000, ANSWER)], cap, c.start, r.model)
+    const x = await may([...taking(m, judge, mind(r.id, 0), tests, 2), helping(m, items.length, 8000, ANSWER)], cap, c.start)
     if (x.go) { still(r); Object.assign(r, { chosen: items, tests: named(tests), after: {}, change: null, most: cap === null ? null : Math.round((r.spent + cap) * 100) / 100 }); go(r, doTry) }
     return { ok: true, estimate: x.e, ...(x.go ? { trial: { run: view(r) } } : {}) }
   }
