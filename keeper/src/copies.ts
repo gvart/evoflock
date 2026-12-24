@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
-import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, rmSync } from 'node:fs'
+import { chmodSync, closeSync, copyFileSync, mkdirSync, openSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { brainState, copyBrain } from './brain-as.ts'
+import { copyBrain } from './brain-as.ts'
 import type { Owner } from './creature-fs.ts'
 import { bodyFrom } from './evolve.ts'
 import { bodyNow } from './evolution.ts'
@@ -10,9 +10,9 @@ import { readBorn, type Parent } from './genomes.ts'
 import type { HelperEnv } from './helper.ts'
 import type { Seed, WholeMind } from './lifecycle.ts'
 import { readLives } from './lives.ts'
-import { lockOf } from './lock.ts'
+import { lockOf, noMind } from './lock.ts'
 import { mindTexts, wholeMind } from './mind-keep.ts'
-import { Refused } from './minds.ts'
+import { NoMind, Refused } from './minds.ts'
 import { Invalid } from './settings.ts'
 import { readIndex } from './version-list.ts'
 
@@ -42,8 +42,8 @@ export function parseCopy(from: unknown): CopyOf | null {
 export async function copyFrom(env: HelperEnv, owner: Owner, c: CopyOf, o: { keeperData: string; name?: string; owed: ReadonlySet<string> }): Promise<Seed & { whole: WholeMind }> {
   const brain = join(env.dataDir, 'brain.db')
   const life = env.life ? readLives(env.life.keeperData).find((l) => l.diedAt === null) : undefined
-  if (!life || brainState(brain) === 'missing') throw new Refused(409, 'nobody lives there')
-  if (existsSync(join(env.dataDir, 'genes.json'))) throw new Refused(409, 'it has no mind yet; try again once it has woken')
+  if (!life) throw new Refused(409, 'nobody lives there')
+  if (noMind(env.dataDir)) throw new NoMind([{ creature: c.creature, name: life.name }])
   const ix = readIndex(env.backupDir), version = c.version === undefined ? lockOf(env.backupDir)?.id : c.version === 'now' ? undefined : c.version
   const kept = version === undefined ? null : Object.hasOwn(ix.versions, version) ? ix.versions[version]! : undefined
   if (kept === undefined || kept?.gone !== undefined) throw new Refused(404, 'no such version')

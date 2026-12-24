@@ -4,7 +4,8 @@ import { brainState, GaveWay } from './brain-as.ts'
 import { readAs, removeAs, writeAs, type Owner } from './creature-fs.ts'
 import type { HelperEnv } from './helper.ts'
 import { isHow, mindBack, mindDue, mindFree, type Due, type How } from './mind-keep.ts'
-import { Refused } from './minds.ts'
+import { readLives } from './lives.ts'
+import { NoMind, Refused } from './minds.ts'
 import { Invalid } from './settings.ts'
 import { putWhole, save } from './versions.ts'
 import { readIndex, writeIndex, type Index } from './version-list.ts'
@@ -14,7 +15,7 @@ import { readIndex, writeIndex, type Index } from './version-list.ts'
  *  nothing new before its mind is back, and changes nothing of who it is by itself. Whatever it does about that, here its
  *  mind is put back all the same. */
 
-type Env = Pick<HelperEnv, 'dataDir' | 'backupDir' | 'clock' | 'service' | 'isEnabled'>
+type Env = Pick<HelperEnv, 'dataDir' | 'backupDir' | 'clock' | 'service' | 'isEnabled' | 'life'>
 export type LockCommand = { do: 'lock-set'; /** null: it may change again */ how: How | null } | { do: 'lock-keep' }
 /** In the engine: with this file it knows what it is to be kept as it is. */
 export const LOCK_FILE = 'src/lock.ts'
@@ -33,6 +34,8 @@ export function parseLock(o: Record<string, unknown>): LockCommand | null {
   return { do: o.do, how: o.how }
 }
 
+/** One who has not woken once: its brain, or what it is born with, still waits for that. */
+export const noMind = (dataDir: string): boolean => brainState(join(dataDir, 'brain.db')) === 'missing' || existsSync(join(dataDir, 'genes.json'))
 export const lockOf = (dir: string): Index['locked'] => readIndex(dir).locked
 /** The same for whoever only wants to know whether it may change; a list that cannot be read says no. */
 export const mayChange = (dir: string): boolean => { try { return lockOf(dir) === undefined } catch { return false } }
@@ -57,7 +60,7 @@ export async function setLock(env: Env, owner: Owner, how: How | null, onCall: b
   const brain = join(env.dataDir, 'brain.db'), was = readIndex(env.backupDir)
   if (was.locked?.how === how) { if (how) tell(env, owner, how); return { version: was.locked!.id } }
   if (how === null && !was.locked) return {}
-  if (brainState(brain) === 'missing' || existsSync(join(env.dataDir, 'genes.json'))) throw new Refused(409, 'it has no mind yet; try again once it has woken')
+  if (noMind(env.dataDir)) throw new Refused(409, `${(env.life && readLives(env.life.keeperData).find((l) => l.diedAt === null)?.name) ?? 'it'} has no mind yet; try again once it has woken`)
   if (how && !o.knows()) throw new Refused(409, 'This creature has an older engine, which does not know this yet. Update its engine first.')
   // first as it is kept, with nothing of the job or the day that is over
   if (was.locked) {

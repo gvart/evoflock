@@ -96,6 +96,23 @@ test('two take the same tests: first the price, then numbers that say how sure t
   await w.ok({ do: 'trial-drop', id: again.id }); await w.no({ do: 'trial-get', id: again.id }, 404, /nothing of this name/)
 })
 
+test('who has not woken once is named, and a test goes on without them when the person says so', async (t) => {
+  const w = await lab(t), { creatureId: kid } = await w.ok({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with', from: { creature: 1, with: ['look', 'nature'] }, name: 'Fern' })
+  await helper.lastBirth
+  const none = [{ creature: kid, name: 'Fern' }], says = 'Fern has no mind yet; it gets one when it first wakes'
+  const refused = async (c: Record<string, unknown>, leaveOut: boolean) => { const r = await w.s.handle(c); assert.deepEqual([r.ok, r.status, r.error, r.noMind], [false, 409, says, { needs: 'mind', creatures: none, leaveOut }]) }
+  const two = { who: [{ creature: 1 }, { creature: kid }], tests: [w.colors] }
+  await refused(w.start('test', two), true)
+  await refused(w.start('test', { ...two, who: [{ creature: kid }], leaveOut: true }), false)
+  await refused(w.start('train', { who: { creature: kid }, test: w.colors }), false)
+  await refused(w.start('check', { who: { creature: kid } }), false)
+  await refused(w.start('breed', { goal: 'blue', a: { creature: 1 }, b: { creature: kid }, tests: [w.colors] }), false)
+  const go = await w.ok(w.start('test', { ...two, leaveOut: true, start: true }))
+  assert.deepEqual([go.leftOut, (await w.end(go.trial!.run!.id)).who.map((x: any) => x.name)], [none, ['Wren']])
+  await w.starts(kid!)
+  assert.equal((await w.ok(w.start('test', two))).leftOut, undefined)
+})
+
 test('training: it practises with other tasks, gets a habit, and only your yes puts it into the real one; going back is whole', async (t) => {
   const w = await lab(t), was = alive(w, 1)
   const c = w.start('train', { who: { creature: 1 }, test: w.colors, rounds: 3 })

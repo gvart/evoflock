@@ -12,8 +12,8 @@ import { estimate, moneyOf, type Estimate, type LabMoney, type LabSpent, type Wo
 import { isZone, tonight } from './job-times.ts'
 import { isOver, OVER, type Seed } from './lifecycle.ts'
 import { readLives, type LifeEntry } from './lives.ts'
-import { mayChange, NEVER } from './lock.ts'
-import { Refused } from './minds.ts'
+import { mayChange, NEVER, noMind } from './lock.ts'
+import { NoMind, Refused, type Lacking } from './minds.ts'
 import { clashesOf, isGone, type Side } from './mix.ts'
 import { CLAUDE, formatOf, labLimit, moneyTrouble, readDesk, readModels, tempToken, type ModelEntry } from './models.ts'
 import { most } from './money.ts'
@@ -113,7 +113,7 @@ const ID = /^[a-f0-9]{12}$/
 const newId = () => randomBytes(6).toString('hex')
 const text = (v: unknown, what: string): string => { const t = typeof v === 'string' && v.length <= 1000 ? clean(v, 1000) : ''; if (!t) throw new Refused(400, `${what} must be 1 to 1000 characters`); return t }
 const dollars = (v: unknown): number | null => { if (v === undefined || v === null) return null; if (typeof v !== 'number' || !(v >= 0.01 && v <= 1000) || Math.round(v * 100) / 100 !== v) throw new Refused(400, 'most must be an amount in dollars with whole cents, from 0.01 to 1000'); return v }
-const KINDS: Record<Run['kind'], string[]> = { test: ['who', 'tests', 'judge'], train: ['who', 'test', 'judge', 'trainer', 'goal', 'rounds', 'when'], check: ['who', 'judge'], breed: ['goal', 'a', 'b', 'tests', 'judge', 'helper', 'want', 'children', 'rounds'], write: ['wish'], plan: ['goal'] }
+const KINDS: Record<Run['kind'], string[]> = { test: ['who', 'tests', 'judge', 'leaveOut'], train: ['who', 'test', 'judge', 'trainer', 'goal', 'rounds', 'when'], check: ['who', 'judge'], breed: ['goal', 'a', 'b', 'tests', 'judge', 'helper', 'want', 'children', 'rounds'], write: ['wish'], plan: ['goal'] }
 const FIELDS: Record<TrialCommand['do'], string[]> = { 'trial-list': [], 'trial-progress': [], 'trial-start': [], 'trial-get': ['id', 'child'], 'trial-more': ['id', 'rounds', 'most', 'start'], 'trial-try': ['id', 'items', 'tests', 'most', 'start'], 'trial-stop': ['id'], 'trial-drop': ['id'], 'trial-set': ['id', 'off', 'when'], 'trial-keep': ['id'], 'trial-throw': ['id'], 'trial-retest': ['id', 'most', 'start'], 'trial-fresh': ['id', 'most', 'start'], 'trial-file': ['id', 'child', 'name'], 'trial-test-get': ['id'], 'trial-test-add': ['test'], 'trial-test-remove': ['id'] }
 
 /** How the calls of one run are made: its money, its tokens, and how to stop it. */
@@ -532,8 +532,8 @@ export function makeTrials(file: string, o: TrialHost) {
   /** Everybody who could be a parent: those who live, those whose life is over, and the files that were brought. */
   async function everyone(): Promise<{ w: Whom; m: Mind }[]> {
     const lives = o.ids().flatMap((creature) => { const env = o.envFor(creature); return env?.life ? readLives(env.life.keeperData).filter((l) => !l.copyOf && (l.diedAt === null || (l.archivePath && !l.lost))).map((l) => ({ at: l.diedAt ?? Infinity, w: (l.diedAt === null ? { creature } : { creature, life: l.lifeId }) as Whom })) : [] })
-    const out: { w: Whom; m: Mind }[] = []
-    for (const w of [...lives.sort((a, b) => b.at - a.at).map((l) => l.w), ...listGenomes(o.keeperData).map((g): Whom => ({ genome: g.id }))]) {
+    const out: { w: Whom; m: Mind }[] = [], none = mindless(lives.map((l) => l.w)).map((n) => n.v)
+    for (const w of [...lives.sort((a, b) => b.at - a.at).map((l) => l.w).filter((w) => !none.includes(w)), ...listGenomes(o.keeperData).map((g): Whom => ({ genome: g.id }))]) {
       if (out.length >= MAX_TAKERS) break
       try { out.push({ w, m: await whom(w) }) } catch (err) { if (!(err instanceof Refused)) console.error('somebody was left out of a plan for the lab:', (err as Error).message) }
     }
@@ -541,7 +541,20 @@ export function makeTrials(file: string, o: TrialHost) {
   }
 
   // ---- what is asked for
+  /** Whoever of these has not woken once. A version, or a life that is over, has a mind of its own. */
+  const mindless = (l: unknown[]) => l.flatMap((v): (Lacking & { v: unknown })[] => {
+    if (!isObj(v) || typeof v.creature !== 'number' || v.version !== undefined || v.life !== undefined) return []
+    const life = lifeNow(v.creature)
+    return life && noMind(o.envFor(v.creature)!.dataDir) ? [{ creature: v.creature, name: life.name, v }] : []
+  })
   async function start(c: Record<string, unknown>): Promise<Result> {
+    const l = c.kind === 'test' ? c.who : c.kind === 'breed' ? [c.a, c.b] : [c.who], none = mindless(Array.isArray(l) ? l : [])
+    if (!none.length) return startWith(c)
+    const named = none.map(({ creature, name }) => ({ creature, name })), rest = (l as unknown[]).filter((v) => !none.some((n) => n.v === v)), others = c.kind === 'test' && rest.length > 0
+    if (!others || c.leaveOut !== true) throw new NoMind(named, others)
+    return { ...await startWith({ ...c, who: rest }), leftOut: named }
+  }
+  async function startWith(c: Record<string, unknown>): Promise<Result> {
     const kind = c.kind as Run['kind']
     if (typeof kind !== 'string' || !Object.hasOwn(KINDS, kind)) throw new Refused(400, `kind must be one of: ${Object.keys(KINDS).join(', ')}`)
     only(c, ['kind', 'model', 'most', 'start', ...KINDS[kind]])

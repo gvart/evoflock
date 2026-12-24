@@ -38,7 +38,7 @@ test('one that spends a lot: near its limit, or twice what it usually does; not 
 })
 
 test('a pause answers what failed and what it spends, but not what looks odd or what it wrote', () => {
-  const all = { ...spent(9, 1), alerts: [login, { kind: 'tampered' as const, at: T0, text: 'changed', level: 'danger' as const }, { kind: 'mirror' as const, at: T0, text: 'stale', level: 'warn' as const }], wrote: { count: 1, at: T0, text: 'Hello?' } }
+  const all = { ...spent(9, 1), alerts: [login, { kind: 'tampered' as const, at: T0, text: 'changed', level: 'danger' as const }, { kind: 'mirror' as const, at: T0, text: 'stale', level: 'warn' as const }], wrote: { count: 1, at: T0, text: 'Hello?', id: 'w1-5' } }
   assert.deepEqual(kinds(all), ['failed login', 'odd tampered', 'spends usual', 'wrote message'], 'the mirror is not its own')
   assert.deepEqual(kinds({ ...all, paused: true }), ['odd tampered', 'wrote message'])
 })
@@ -47,7 +47,7 @@ test('the most urgent stands first; each is counted under all its reasons; the m
   const g = new Gathering(T0)
   const one = (over: Partial<Facts>, machine: One['machine'] = []): One => ({ name: null, reasons: reasonsOf({ ...calm, ...over }), spent: { today: 1.005, usual: null, of: null }, machine })
   const gap = { kind: 'gap' as const, at: T0, text: 'stopped', level: 'warn' }
-  const wrote = { count: 1, at: T0, text: 'Hi' }
+  const wrote = { count: 1, at: T0, text: 'Hi', id: 'w1-5' }
   g.add(1, one({ wrote }, [gap]))
   g.add(2, one({}, [gap]))
   g.add(3, one({ alerts: [login], wrote }))
@@ -149,8 +149,24 @@ test('the list over all creatures: who failed and who wrote, and nobody once tha
     ])
     assert.deepEqual(v.counts, { failed: 1, odd: 0, asks: 0, spends: 0, wrote: 1 })
     pause(2)
+    // reading it is no answer
     await call('POST', '/api/reads', { talk: 1 })
-    assert.deepEqual((await call('GET', '/api/needs')).body.creatures, [])
+    const wrote = async () => (await call('GET', '/api/needs')).body.creatures.flatMap((c: any) => c.reasons.filter((r: any) => r.kind === 'wrote'))
+    const say = (direction: 'in' | 'out', text: string) => { w.now.t += MIN; const b = w.brain(); b.prepare('INSERT INTO messages (direction, text, at) VALUES (?, ?, ?)').run(direction, text, w.now.t); b.close() }
+    const [first_] = await wrote()
+    assert.match(first_.id, /^w1-\d+$/)
+    for (const [body, status] of [[{}, 400], [{ aside: false }, 400], [{ aside: true, text: 'x' }, 400]] as const) assert.equal((await call('POST', `/api/needs/${first_.id}`, body)).status, status)
+    assert.equal((await call('POST', '/api/needs/w9-1', { aside: true })).status, 404)
+    // what it wrote after the page was drawn still waits
+    say('out', 'Or later?')
+    const some = await call('POST', `/api/needs/${first_.id}`, { aside: true })
+    assert.deepEqual([some.status, some.body.needs.counts.wrote, (await wrote()).map((r: any) => r.text)], [200, 1, ['Or later?']])
+    const all = await call('POST', `/api/needs/${(await wrote())[0].id}`, { aside: true })
+    assert.deepEqual([all.body.needs.count, await wrote()], [0, []])
+    say('out', 'And now?')
+    assert.equal((await wrote()).length, 1)
+    say('in', 'Yes, tell me.')
+    assert.deepEqual(await wrote(), [])
     assert.equal((await fetch(w.base + '/api/needs')).status, 401)
   } finally { await close() }
 })

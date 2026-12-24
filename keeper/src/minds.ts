@@ -16,6 +16,19 @@ export class Refused extends Invalid {
   constructor(status: number, message: string) { super(message); this.status = status }
 }
 
+export type Lacking = { creature: number; name: string | null }
+/** Those who have not woken once, so that there is nothing to copy or to test. `others`: it can go on without them, when the person says so. */
+export class NoMind extends Refused {
+  readonly creatures: Lacking[]
+  readonly others: boolean
+  constructor(creatures: Lacking[], others = false) {
+    const names = creatures.map((c) => c.name ?? `Number ${c.creature}`), one = names.length === 1
+    super(409, `${names.join(', ').replace(/, ([^,]*)$/, ' and $1')} ${one ? 'has' : 'have'} no mind yet; ${one ? 'it gets one when it first wakes' : 'they get one when they first wake'}`)
+    this.creatures = creatures
+    this.others = others
+  }
+}
+
 // --- a copy of engine/src/mind.ts Mind and its rules; test/minds.test.ts checks the engine takes what is written here ---
 export type Mind = { via: 'claude' | 'relay'; name: string; model: string; deep: string | null; contextWindow: number | null; limit: Exclude<Limit, { kind: 'money' }> | { kind: 'money' }
   /** how its model is spoken to, when that is not chat; and that it thinks before it answers. An engine that does not know them passes them over */

@@ -745,14 +745,14 @@ test('stale sensors and a stale or broken mirror show alerts; no mirror state sh
   try {
     const cookie = await login(w)
     let a = await alertsOf(w, cookie)
-    assert.deepEqual(a.filter((x) => x.kind === 'sensors').map((x) => x.text), ['The host sensors have never reported.'])
+    assert.deepEqual(a.filter((x) => x.kind === 'sensors').map((x) => x.text), ['What runs on this computer is not recorded yet, so programs and open ports can’t be shown. To record it, run this on the computer: sudo systemctl enable --now keeper-sensors'])
     assert.equal(a.some((x) => x.kind === 'mirror'), false)
     const st = new SensorState(join(w.dir, 'sensors.db'))
     st.setMeta('sensors:lastSampleAt', String(T0 - 4 * SMIN)); st.close()
     assert.equal((await alertsOf(w, cookie)).some((x) => x.kind === 'sensors'), false)
     w.now.t = T0 + 3 * SMIN
     a = await alertsOf(w, cookie)
-    assert.deepEqual(a.filter((x) => x.kind === 'sensors').map((x) => x.text), ['The host sensors have not reported for 7 minutes.'])
+    assert.deepEqual(a.filter((x) => x.kind === 'sensors').map((x) => x.text), ['For 7 min nothing was recorded of what runs on this computer, so newer programs and open ports are missing. To go on, run this on the computer: sudo systemctl restart keeper-sensors'])
     const mirror = (s: object) => writeFileSync(join(w.dir, 'mirror-state.json'), JSON.stringify({ at: w.now.t - SMIN, status: 'ok', verified: 10, client: 'mac', ...s }))
     mirror({})
     assert.equal((await alertsOf(w, cookie)).some((x) => x.kind === 'mirror'), false)
@@ -815,12 +815,12 @@ test('an unreadable sensors store or mirror state raises an alert', async () => 
     writeFileSync(join(w.dir, 'sensors.db'), 'this is not a database'.repeat(100))
     writeFileSync(join(w.dir, 'mirror-state.json'), '{"at": "yesterday"}')
     const a = await alertsOf(w, cookie)
-    assert.deepEqual(a.filter((x) => x.kind === 'sensors').map((x) => x.text), ["The host sensors' store is unreadable."])
+    assert.deepEqual(a.filter((x) => x.kind === 'sensors').map((x) => x.text), ['The record of what runs on this computer can’t be read, so programs and open ports can’t be shown. To see why, run this on the computer: sudo journalctl -u keeper-sensors'])
     assert.deepEqual(a.filter((x) => x.kind === 'mirror').map((x) => x.text), ['The mirror reports a problem: its state file is unreadable.'])
     const wrong = new DatabaseSync(join(w.dir, 'other.db')); wrong.exec('CREATE TABLE x (y)'); wrong.close()
     const w2 = await makeWorld({ web: () => ({ sensorsDb: join(w.dir, 'other.db') }) })
     try {
-      assert.deepEqual((await alertsOf(w2, await login(w2))).filter((x) => x.kind === 'sensors').map((x) => x.text), ["The host sensors' store is unreadable."])
+      assert.deepEqual((await alertsOf(w2, await login(w2))).filter((x) => x.kind === 'sensors').map((x) => x.text), ['The record of what runs on this computer can’t be read, so programs and open ports can’t be shown. To see why, run this on the computer: sudo journalctl -u keeper-sensors'])
     } finally { await w2.close() }
   } finally { await w.close() }
 })
@@ -1072,7 +1072,12 @@ test('today lists projects and what each wake of the last day did, read-only', a
     assert.equal(two.tools, 9)
     assert.deepEqual(two.files, ['/home/creature/home/tides.html'])
     assert.equal(two.web, 3)
-    assert.deepEqual(two.said, [])
+    assert.deepEqual([two.said, two.saidAt], [[], []])
+    // also of a wake that goes on
+    const db = w.brain(); db.exec('UPDATE wakes SET ended_at = NULL WHERE id = 3'); db.close()
+    w.log.append({ at: T0 - 2 * MIN_, wakeId: 3, source: 'creature', type: 'model-tool_call', payload: { type: 'tool_call', name: 'say', input: { text: 'One more thing.' } } })
+    const on = (await (await get(w, '/api/today', cookie)).json() as any).wakes[0]
+    assert.deepEqual([on.endedAt, on.said.at(-1), on.saidAt.at(-1), on.saidAt.length], [null, 'One more thing.', T0 - 2 * MIN_, on.said.length])
     assert.deepEqual(t.wakes[0].said, ['Tide tables.'])
   } finally { await w.close() }
 })

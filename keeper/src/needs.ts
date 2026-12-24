@@ -17,6 +17,7 @@ export type Wait = { id: string; from: 'call' | 'role' | 'project' | 'job' | 'tr
 export type Shown = Omit<Wait, 'creature'>
 export type Reason = { kind: Kind; /** which of its kind: an alert's name, or stopped, birth, limit, usual, yes, message */ what: string; level: 'danger' | 'warn' | 'info'; at: number | null; text: string
   /** the act it is about, as Said vs did lists it */ act?: { kind: string; subject: string; seq: number; wakeId: number | null }
+  /** of `wrote`: to put it aside, at POST /api/needs/<id> */ id?: string
   /** of `asks`: each thing that waits, the newest first */ waits?: Shown[] }
 export type Spent = { /** since midnight, in dollars */ today: number; /** an earlier day of it; null before it has lived three */ usual: number | null; /** the most it may cost a day, where it has such a limit */ of: number | null }
 export type Facts = {
@@ -35,7 +36,7 @@ export type Facts = {
   limited: boolean
   /** what waits for an answer, the newest first */
   asks: Wait[]
-  wrote: { count: number; at: number; text: string } | null
+  /** neither answered nor put aside; read or not */ wrote: { count: number; at: number; text: string; /** to put it aside */ id: string } | null
 }
 export type One = { name: string | null; reasons: Reason[]; spent: Spent; /** about the machine and the record, not about it */ machine: (Alert & { level: string })[] }
 
@@ -84,7 +85,7 @@ export function reasonsOf(f: Facts): Reason[] {
   waiting()
   const s = f.paused || f.limited ? null : spending(f.spent)
   if (s) add('spends', { ...s, at: null })
-  if (f.wrote) add('wrote', { what: 'message', level: 'info', at: f.wrote.at, text: f.wrote.text })
+  if (f.wrote) add('wrote', { what: 'message', level: 'info', at: f.wrote.at, text: f.wrote.text, id: f.wrote.id })
   return out
 }
 export const machineOf = (alerts: Facts['alerts']) => alerts.filter((a) => MACHINE.has(a.kind))
@@ -110,16 +111,16 @@ export class Gathering {
   /** What waits of somebody who has no row here. */
   loose(w: Wait, name: string | null): void { this.v.others.push({ ...shown(w), creature: w.creature ? { id: w.creature, name } : null, host: null }) }
 
-  /** What a paired host said of its own. */
-  addHost(host: string, name: string, said: Needs | null, state: { online: boolean; at: number | null }, unread: (id: string) => number = () => 1): void {
+  /** What a paired host said of its own. `open`: how much one of them wrote that still waits for an answer. */
+  addHost(host: string, name: string, said: Needs | null, state: { online: boolean; at: number | null }, open: (id: string) => number = () => 1): void {
     const global = (id: Id) => `${host}:${id}`
     if (!state.online || !said) this.v.unseen.push({ host, name, why: state.online ? 'old' : 'unreachable' })
     if (!said) return
     this.v.total += said.total
     this.v.spentToday += said.spentToday
     for (const r of said.creatures) {
-      // it was asked a while ago: what was read since is not told again
-      const reasons = r.reasons.filter((x) => x.kind !== 'wrote' || unread(global(r.id)) > 0).map((x) => (x.waits ? { ...x, waits: x.waits.map((w) => ({ ...w, id: `${host}:${w.id}`, see: seeBody(global(r.id)) })) } : x)), first = reasons[0]
+      // it was asked a while ago: what was answered since is not told again
+      const reasons = r.reasons.filter((x) => x.kind !== 'wrote' || open(global(r.id)) > 0).map((x) => (x.kind === 'wrote' ? { ...x, id: `${host}:${x.id ?? wroteId(r.id, 0)}` } : x.waits ? { ...x, waits: x.waits.map((w) => ({ ...w, id: `${host}:${w.id}`, see: seeBody(global(r.id)) })) } : x)), first = reasons[0]
       if (first) this.v.creatures.push({ ...r, reasons, level: first.level, at: first.at, id: global(r.id), host, ...(state.online || state.at === null ? {} : { seenAt: state.at }) })
     }
     for (const m of said.machine) this.v.machine.push({ ...m, creatures: m.creatures.map(global) })
@@ -144,6 +145,8 @@ export class Gathering {
   }
 }
 
+/** What one wrote, up to a message; 0: all of it, where a host does not say which. */
+export const wroteId = (creature: Id, message: number) => `w${creature}-${message}`
 /** Its body would change, and the rules say that you are asked. */
 export const seeBody = (id: Id) => `/api/c/${id}/evolution`
 export const ofBody = (creature: number, at: number, what: string): Wait => ({ id: `b${creature}-${at}`, from: 'body', what, creature, at, text: 'Its body wants to change. May it?', answer: 'yes', options: [], see: seeBody(creature) })
@@ -162,10 +165,10 @@ export function readNeeds(v: unknown): Needs | null {
     && v.machine.every((m) => isObj(m) && Array.isArray(m.creatures)) && v.unseen.every((u) => isObj(u) && (u.id === undefined || id(u)))
   if (!good) return null
   const said = v as unknown as Needs
-  return { ...said, others: [], creatures: said.creatures.map((r) => ({ ...r, reasons: r.reasons.map(({ waits, ...x }) => (waits ? { ...x, waits: bodyOf(r.id, waits) } : x)) })) }
+  return { ...said, others: [], creatures: said.creatures.map((r) => ({ ...r, reasons: r.reasons.map(({ waits, id: of, ...x }) => ({ ...x, ...(typeof of === 'string' && /^w\d{1,4}-\d{1,15}$/.test(of) ? { id: of } : {}), ...(waits ? { waits: bodyOf(r.id, waits) } : {}) })) })) }
 }
 
-export function addHosts(g: Gathering, fed: Federation, unread?: (id: string) => number): void {
-  for (const h of fed.hosts()) if (h.status !== 'unknown') g.addHost(h.id, h.name, fed.needs(h.id), { online: h.status === 'online', at: h.lastSeen }, unread)
+export function addHosts(g: Gathering, fed: Federation, open?: (id: string) => number): void {
+  for (const h of fed.hosts()) if (h.status !== 'unknown') g.addHost(h.id, h.name, fed.needs(h.id), { online: h.status === 'online', at: h.lastSeen }, open)
     else g.addHost(h.id, h.name, null, { online: false, at: null })
 }
