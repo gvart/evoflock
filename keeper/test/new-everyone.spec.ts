@@ -8,10 +8,10 @@ test.afterAll(async () => { await house.close() })
 const needs = () => ({ ...NEEDS(), total: 12 })
 /** Presses the one of this id in the picture: it is found with the mouse, as anybody would. */
 async function press(page: Page, id: number): Promise<void> {
-  const box = (await page.locator('canvas.evk').boundingBox())!
+  const box = (await page.locator('canvas.ewk').boundingBox())!
   for (let y = box.y + box.height - 60; y > box.y + 120; y -= 24) for (let x = box.x + 24; x < box.x + box.width - 160; x += 30) {
     await page.mouse.move(x, y)
-    if (await page.locator('canvas.evk').getAttribute('data-id') === String(id)) return page.mouse.click(x, y)
+    if (await page.locator('canvas.ewk').getAttribute('data-id') === String(id)) return page.mouse.click(x, y)
   }
   throw new Error(`${id} is not in the picture`)
 }
@@ -52,13 +52,13 @@ test('the list says the same as text, works with the keyboard alone, and gives t
   await enter(page, house.base, '#/everyone', { size: 'lab' })
   await page.getByRole('link', { name: 'List' }).press('Enter')
   await expect(page).toHaveURL(/#\/everyone\/list$/)
-  const rows = page.locator('.evr')
+  const rows = page.locator('.ewr')
   await expect(rows).toHaveCount(12)
   await expect(rows.first()).toContainText('Moss')
   await expect(rows.first()).toContainText('Needs you.')
   await rows.nth(3).focus()
   await page.keyboard.press('Enter')
-  await expect(page.locator('.evc')).toBeFocused()
+  await expect(page.locator('.ewc')).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(rows.nth(3)).toBeFocused()
   await page.getByRole('button', { name: 'Awake 3' }).click()
@@ -78,11 +78,11 @@ for (const theme of ['dark', 'light']) test(`picture and list fit every width, $
   await enter(page, house.base, '#/everyone', { size: 'lab', theme })
   await fits(page)
   await page.getByLabel('Find one').fill('moss')
-  await expect(page.locator('.evc')).toBeVisible()
-  expect(await unreadable(page, '.evc')).toEqual([])
+  await expect(page.locator('.ewc')).toBeVisible()
+  expect(await unreadable(page, '.ewc')).toEqual([])
   await fits(page)
   await page.getByRole('link', { name: 'List' }).click()
-  await expect(page.locator('.evr')).toHaveCount(1)
-  expect(await unreadable(page, '.evl')).toEqual([])
+  await expect(page.locator('.ewr')).toHaveCount(1)
+  expect(await unreadable(page, '.ewl')).toEqual([])
   await fits(page)
 })

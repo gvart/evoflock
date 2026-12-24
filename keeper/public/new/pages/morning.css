@@ -15,8 +15,8 @@
 .mkd { font-size: 14px; font-weight: 650 } .mkd.danger { color: var(--danger) } .mkd.warn { color: var(--warn) } .mkd.acc { color: var(--acc) }
 .mtx { padding: 6px 0; overflow-wrap: anywhere } .mbt { display: flex; gap: 8px; justify-content: flex-end } .mbt .btn { min-height: 40px; padding: 0 16px }
 .mspt { justify-content: flex-end; text-align: right } .msb { flex: 1; height: 6px; border-radius: 3px; background: var(--press); overflow: hidden } .msb > span { display: block; height: 6px; border-radius: 3px; background: var(--acc) } .msb.full > span { background: var(--warn) }
-.mno { padding: 18px 0 }
-.mli + .lab { margin-top: 26px } .mdn .mrw { grid-template-columns: 32px 120px minmax(0, 1fr); align-items: center; color: var(--t3) }
+.mnone { padding: 18px 0 }
+.mli + .lab { margin-top: 26px } .mdone .mrw { grid-template-columns: 32px 120px minmax(0, 1fr); align-items: center; color: var(--t3) }
 .m .mpg { padding-bottom: 24px } .m .mrw { grid-template-columns: 24px minmax(0, 1fr); padding: 10px 0 14px } .m .mls { grid-column: 2 } .m .mspt { grid-column: 2; min-height: 0; justify-content: flex-start; text-align: left } .m .mspt .msb { max-width: 160px; margin: 8px 0 }
 .m .mln { grid-template-columns: minmax(0, 1fr); padding: 4px 0 } .m .mbt { justify-content: flex-start; margin-top: 4px } .m .mbt .btn { min-height: 44px }
-.m .mdn .mrw { grid-template-columns: 32px minmax(0, 1fr); gap: 2px 12px } .m .mdn .mrw > span:last-child { grid-column: 2 }
+.m .mdone .mrw { grid-template-columns: 32px minmax(0, 1fr); gap: 2px 12px } .m .mdone .mrw > span:last-child { grid-column: 2 }

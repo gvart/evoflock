@@ -43,9 +43,9 @@ function news(cx, me) {
 function alarm(cx, me, s, failed) {
   if (s.is === 'away') {
     const h = house.hosts.find((x) => x.id === me.host), again = async () => { cx.set({ asking: true }); await refresh(); cx.set({ asking: false }); if (stateOf(byId(me.id)).is === 'away') say('It still doesn’t answer.', { bad: true }); else cx.reload() }
-    return html`<div class="hal bad" role="alert">${icon('warn', 22, 2)}<p><b>${h?.name ?? 'Its computer'} ${h?.lastSeen ? `hasn’t answered since ${when(h.lastSeen)}` : 'doesn’t answer'}.</b> What you see is from then. Check that it is on and connected.</p><button type="button" class="btn" ?disabled=${cx.state.asking} onclick=${again}>${cx.state.asking ? 'Asking…' : 'Try again'}</button></div>`
+    return html`<div class="halarm bad" role="alert">${icon('warn', 22, 2)}<p><b>${h?.name ?? 'Its computer'} ${h?.lastSeen ? `hasn’t answered since ${when(h.lastSeen)}` : 'doesn’t answer'}.</b> What you see is from then. Check that it is on and connected.</p><button type="button" class="btn" ?disabled=${cx.state.asking} onclick=${again}>${cx.state.asking ? 'Asking…' : 'Try again'}</button></div>`
   }
-  return failed.slice(0, 2).map((it) => html`<div class="hal" key=${it.key} role="alert">${icon('warn', 22, 2)}<p><b>${it.name}:</b> ${it.text}${it.at ? html` <span class="sm">${ago(it.at)}</span>` : ''}</p>${answerButtons(cx, it, { pri: true })}</div>`)
+  return failed.slice(0, 2).map((it) => html`<div class="halarm" key=${it.key} role="alert">${icon('warn', 22, 2)}<p><b>${it.name}:</b> ${it.text}${it.at ? html` <span class="sm">${ago(it.at)}</span>` : ''}</p>${answerButtons(cx, it, { pri: true })}</div>`)
 }
 
 const TINT = (v) => (v == null ? 'var(--t1)' : v > 0.35 ? 'var(--mood-a)' : v < -0.1 ? 'var(--mood-c)' : 'var(--mood-b)')

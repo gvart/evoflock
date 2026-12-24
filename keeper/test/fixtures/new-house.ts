@@ -22,7 +22,10 @@ export async function enter(page: Page, base: string, hash: string, o: Look = {}
 /** Changes one answer of the server on its way to the page. */
 export const change = (page: Page, path: string, fn: (body: any) => any): Promise<unknown> => page.route((u) => u.pathname === `/api${path}`, async (r) => {
   if (r.request().method() !== 'GET') return r.fallback()
-  const res = await r.fetch(), body = await res.json().catch(() => ({}))
+  // the page asks again and again: one of its questions may be on its way when the test ends
+  const res = await r.fetch().catch(() => null)
+  if (!res) return
+  const body = await res.json().catch(() => ({}))
   await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fn(body)) })
 })
 
