@@ -1,10 +1,10 @@
 // The welcome: a film of 12 seconds, then five questions, then the first one wakes. #/start/3 is the third question.
 // Nobody lives here yet and nothing is set, so this page also finishes the setting up of the house.
 import { get, post, put } from '../lib/api.js'
-import { colourOf, creature, outline } from '../lib/creature.js'
+import { COLOURS, colourOf, creature, outline } from '../lib/creature.js'
 import { byId, choose, house, nameOf, refresh, stateOf } from '../lib/house.js'
 import { chosenSize, saveSize, SIZES } from '../lib/look.js'
-import { icon, isPhone, slider, still } from '../lib/ui.js'
+import { icon, isPhone, pick, slider, still } from '../lib/ui.js'
 import { html, raw } from '../lib/view.js'
 import { answers, box, daysWord, firstWords, hours, tape } from './birth-parts.js'
 import { cannot, connectAI } from './connections-forms.js'
@@ -23,16 +23,21 @@ const STARTS = [{ name: 'Curious', x: 78, y: 70, more: { curious: 85 } }, { name
 const SAYS = [['I heard it. I wrote down the time.', 'A noise. I will listen for it tonight.', 'I went up. It is the fan.'], ['It may be the fan. Shall I look?', 'I think it is the fan. I will check the log.', 'I looked. The fan is loose, I noted where.'], ['Oh, the attic! Is it safe to go? Tell me first.', 'I heard it too! I have three ideas what it is.', 'I am already up there. You will not believe this!']]
 const TALKS = ['Speaks little, and mostly when asked.', 'Tells you what matters.', 'Tells you everything, at once.'], DARES = ['Asks before it tries something new.', 'Tries small things by itself.', 'Tries first and tells you later.']
 const LIVES = [['A weekend', 2], ['A month', 30], ['A season', 90], ['A year', 365], ['No end', null]]
+const SHADES = ['Pink', 'Sand', 'Blue', 'Lime', 'Teal', 'Coral', 'Violet', 'Sky', 'Yellow', 'Rose', 'Green', 'Clay'] // what COLOURS look like, in their order
+const clocks = Array.from({ length: 24 }, (_, h) => ({ value: `${String(h).padStart(2, '0')}:00`, label: `${h}:00` }))
 const third = (v) => (v > 60 ? 2 : v < 40 ? 0 : 1)
 
-const blank = () => ({ at: 0, size: null, me: '', care: [], pass: '', x: 78, y: 70, name: 'Wren', about: '', days: null, asks: true, backups: true, watch: true, model: null, minutes: 240, other: false, busy: false, wrong: '', born: null, unset: [] })
+const blank = () => ({ at: 0, size: null, me: '', care: [], hours: false, from: '08:00', until: '22:00', colour: null, pass: '', x: 78, y: 70, name: 'Wren', about: '', days: null, asks: true, backups: true, watch: true, model: null, minutes: 240, other: false, busy: false, wrong: '', born: null, unset: [] })
 // kept while the app is open; the film is shown once
 let s = blank(), seen = false, fresh = false, ai = null, asked = '', reel = null, flower = null, now = null
 
 const name = () => s.name.trim() || 'Wren'
-/** Its colour is its own, by its number; the first one in a room of its own gets this one. */
-const colour = () => colourOf({ id: Math.max(1, ...house.creatures.map((c) => c.id)) + 1, lifeId: 1, alive: true })
-const greeting = () => { const who = s.me.trim(), l = s.care.map((c) => c.toLowerCase()); return !who && !l.length ? '' : ['Hello.', who ? `I am ${who}.` : '', l.length ? `I care about ${l.length === 1 ? l[0] : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`}.` : ''].filter(Boolean).join(' ') }
+/** Unless one is chosen, its number decides; the first one in a room of its own gets this one. */
+const colour = () => s.colour ?? colourOf({ id: Math.max(1, ...house.creatures.map((c) => c.id)) + 1, lifeId: 1, alive: true })
+const cares = () => { const l = s.care.map((c) => c.toLowerCase()); return l.length ? `Cares about ${l.length === 1 ? l[0] : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`}.` : '' }
+const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
+/** What all of them are told of their person, in every wake. What was left empty is left as it is. */
+const aboutMe = () => ({ ...(s.me.trim() ? { name: s.me.trim() } : {}), ...(cares() ? { about: cares() } : {}), ...(s.hours ? { hours: { start: s.from, end: s.until, zone: zone() } } : {}) })
 /** Somebody is here already. A place where nobody was born yet is in the list too. */
 const lived = () => house.creatures.some((c) => c.alive || (c.birth && c.birth.state !== 'failed'))
 const usable = (d) => d.models.filter((m) => m.id !== 'claude' && !cannot(m))
@@ -41,14 +46,15 @@ const costs = (m) => (m.money ? [m.money.day === null ? '' : `$${m.money.day} a 
 
 /** What the house has to know first, then the birth. What was kept once is not asked of it again. */
 async function wake(cx) {
-  const m = mind(cx.data), hello = greeting(), start = STARTS.find((p) => p.x === s.x && p.y === s.y), bare = house.setup?.bareHost === false
+  const m = mind(cx.data), me = aboutMe(), start = STARTS.find((p) => p.x === s.x && p.y === s.y), bare = house.setup?.bareHost === false
   s.busy = true; s.wrong = ''; cx.draw()
   try {
     if (s.pass) { await post('/setup', { step: 'password', data: { password: s.pass } }); s.pass = '' }
     await post('/setup', { step: 'safety', data: { backups: s.backups, alerts: true, saidVsDid: !bare && s.watch } })
+    if (Object.keys(me).length) await put('/chat/me', me)
     await post('/setup', { step: 'done', data: {} })
     house.setup = await get('/setup')
-    const r = await post('/creatures', { lifespanDays: s.days, mode: 'with', runtime: 'container', boards: 'commons', name: name(), nature: { talkative: s.x, careful: 100 - s.y, ...start?.more }, ...(s.about.trim() ? { about: s.about.trim() } : {}), ...(hello ? { firstMessage: hello } : {}), model: m.id, limit: m.money ? { kind: 'money', day: null, week: null } : { kind: 'time', minutesPerDay: s.minutes } })
+    const r = await post('/creatures', { lifespanDays: s.days, mode: 'with', runtime: 'container', boards: 'commons', name: name(), nature: { talkative: s.x, careful: 100 - s.y, ...start?.more }, ...(s.about.trim() ? { about: s.about.trim() } : {}), ...(s.colour ? { colour: s.colour } : {}), model: m.id, limit: m.money ? { kind: 'money', day: null, week: null } : { kind: 'time', minutesPerDay: s.minutes } })
     s.born = r.creatureId; s.unset = r.boardsError ? [r.boardsError] : []
   } catch (err) { s.busy = false; s.wrong = err.message; return cx.draw() }
   if (!s.asks) await put(`/connections/creatures/${s.born}`, { asks: false }).catch((err) => s.unset.push(err.message))
@@ -91,13 +97,15 @@ function bloom(cv) {
 const chip = (words, on, onclick) => html`<button type="button" class="ch sch" aria-pressed=${String(on)} onclick=${onclick}>${words}</button>`
 const QUESTIONS = [
   (cx, set) => ['How many do you want?', 'Start small. You can change it at any time.', html`<div class="szg" role="radiogroup" aria-label="Size of the app">${SIZES.map((z) => html`<label class="szc"><input class="vh" type="radio" name="size" ?checked=${s.size === z.id} onchange=${() => set({ size: z.id })}><span class="szp" aria-hidden="true">${WHO[z.id].map(([c, shape, sign, x, y, turn, w]) => html`<i style=${`left:${x}%;bottom:${y}px;transform:translateX(-50%) rotate(${turn}deg)`}>${creature(null, w, { colour: c, awake: true, body: { shape, sign } })}</i>`)}</span><span class="szt"><b>${z.name}</b><small>${LINE[z.id]}</small></span><span class="stk" aria-hidden="true">${s.size === z.id ? icon('check', 18, 2.6) : ''}</span></label>`)}</div>`],
-  (cx, set) => ['Who are you?', `${name()} will read this when it wakes. Leave out what you like.`, html`<div class="sfd"><label for="me">What should they call you?</label><input id="me" class="fd" maxlength="80" autocomplete="off" value=${s.me} oninput=${(_e, el) => set({ me: el.value })}></div>
+  (cx, set) => ['Who are you?', 'All of them will know this. Leave out what you like.', html`<div class="sfd"><label for="me">What should they call you?</label><input id="me" class="fd" maxlength="80" autocomplete="off" value=${s.me} oninput=${(_e, el) => set({ me: el.value })}></div>
 <fieldset class="sfs"><legend>What do you care about?</legend><div class="tg">${CARES.map((c) => chip(c, s.care.includes(c), () => set({ care: s.care.includes(c) ? s.care.filter((x) => x !== c) : [...s.care, c] })))}</div></fieldset>
 ${house.setup?.passwordChanged === false ? html`<div class="sfd"><label for="pass">A password of your own for this house, if you want one</label><input id="pass" class="fd" type="password" maxlength="200" autocomplete="new-password" aria-describedby="passh" value=${s.pass} oninput=${(_e, el) => set({ pass: el.value })}><p id="passh" class="sm">At least 8 characters. Empty: the one you came in with stays.</p></div>` : ''}
-<div class="sbx" aria-live="polite"><p class="sm">Your first words to it</p><p class="sf">${greeting() ? `“${greeting()}”` : 'None yet. You can write to it later.'}</p></div>`],
+<div class="sck">${box(s.hours, 'They may write to me only at certain hours', 'They are told this as a wish. What one writes at another time still arrives.', (hours) => set({ hours }))}</div>
+${s.hours ? html`<div class="tg shr"><span>From</span>${pick({ value: s.from, options: clocks, label: 'They may write from', onchange: (from) => set({ from }) })}<span>until</span>${pick({ value: s.until, options: clocks, label: 'They may write until', onchange: (until) => set({ until }) })}</div>` : ''}`],
   (cx, set) => ['Who is the first?', `${isPhone() ? 'Use' : 'Drag it around on the right, or use'} the lines below. Where it stands is who it is.`, html`<div class="tg" role="group" aria-label="Where to start">${STARTS.map((p) => chip(p.name, p.x === s.x && p.y === s.y, () => set({ x: p.x, y: p.y })))}</div>
 <div class="slg">${[['x', 'Quiet', 'Talkative'], ['y', 'Careful', 'Daring']].map(([k, a, b]) => html`<label class="slr"><span><span>${a}</span><span>${b}</span></span>${slider({ value: s[k], min: 4, max: 96, label: `From ${a.toLowerCase()} to ${b.toLowerCase()}`, oninput: (v) => set({ [k]: v }) })}</label>`)}</div>
 <div class="sbx"><p class="sm">You say: “There is a noise in the attic.” It could say:</p><p class="sf" role="status">“${SAYS[third(s.x)][third(s.y)]}”</p><ul><li>${TALKS[third(s.x)]}</li><li>${DARES[third(s.y)]}</li></ul></div>
+<div class="swt" role="radiogroup" aria-label="Its colour">${COLOURS.map((c, i) => html`<label style=${`color:${c}`}><input class="vh" type="radio" name="colour" aria-label=${SHADES[i]} ?checked=${c === colour()} onchange=${() => set({ colour: c })}><i></i></label>`)}</div>
 <div class="s2"><div class="sfd"><label for="nm">Its name</label><input id="nm" class="fd" maxlength="40" autocomplete="off" value=${s.name} placeholder="Wren" oninput=${(_e, el) => set({ name: el.value })}></div><div class="sfd"><label for="ab">Something it should know about itself</label><input id="ab" class="fd" maxlength="1000" autocomplete="off" value=${s.about} placeholder="You love old maps" oninput=${(_e, el) => set({ about: el.value })}></div></div>`],
   (cx, set) => [`How long will ${name()} live?`, 'It knows from the first day. It can’t be changed after that.', html`${tape({ days: s.days, set: (days) => set({ days }), big: true })}<div class="tg" role="group" aria-label="Ready lengths">${LIVES.map(([t, d]) => chip(t, s.days === d, () => set({ days: d })))}</div>
 <div class="sbx"><p class="sm">It will read</p><p class="sf" role="status">“${firstWords.life(s.days)}”</p></div>
@@ -111,6 +119,7 @@ ${house.setup?.passwordChanged === false ? html`<div class="sfd"><label for="pas
 /** What is not answered yet. */
 function missing() {
   if (s.at === 1 && !s.size) return 'Choose one of the three.'
+  if (s.at === 2 && s.hours && s.from === s.until) return 'Choose two different hours.'
   if (s.at === 2 && s.pass && s.pass.length < 8) return 'The password needs at least 8 characters.'
   return ''
 }
