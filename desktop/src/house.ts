@@ -13,6 +13,9 @@ type Parts = {
   changed(): void
   tell(n: Notice): void
   clock?(): number
+  /** the key to a house that the app set up itself, and what is to be done once it opened the door */
+  key?(origin: string): string | null
+  entered?(): void
 }
 
 export class House {
@@ -39,6 +42,7 @@ export class House {
     const { origin } = this.p.settings.now
     this.obs = origin === null ? null : this.p.observatory(origin)
     this.asked.clear()
+    this.notBefore = 0
     this.lastGood = { status: 'none' }
     this.look = { status: this.obs ? 'looking' : 'none' }
     this.p.changed()
@@ -62,7 +66,8 @@ export class House {
   private async once(): Promise<void> {
     const obs = this.obs
     if (!obs) return
-    const seen = await obs.look()
+    let seen = await obs.look()
+    if (seen.status === 'login' && await this.enter(obs)) seen = await obs.look()
     if (obs !== this.obs) return // the address was changed meanwhile
     const last = this.lastGood.status === 'ok' ? this.lastGood : null
     // a list that could not be read this time is as it was: nothing in it is new when it can be read again
@@ -78,6 +83,17 @@ export class House {
       this.p.changed()
       for (const n of told) this.p.tell(n)
     } else this.p.changed()
+  }
+  private notBefore = 0
+  /** A house that the app set up knows its key. One that doesn't is asked again after a while only: it counts wrong ones. */
+  private async enter(obs: Observatory): Promise<boolean> {
+    const key = this.p.key?.(obs.origin)
+    if (!key || this.now() < this.notBefore) return false
+    try {
+      if (!await obs.enter(key)) { this.notBefore = this.now() + 600_000; return false }
+    } catch { return false }
+    this.p.entered?.()
+    return true
   }
   private asAsked(c: Creature): Creature {
     const a = this.asked.get(c.id)

@@ -88,8 +88,10 @@ export class Hosts {
     this.pending.delete(code)
     const cert = (ensureCa(this.tlsDir), signCsr(this.tlsDir, b.csr))
     const all = this.read()
-    const host: Host = { id: `h${all.next}`, name, url: url.origin, fingerprint: fingerprint(cert), pairedAt: t }
-    this.write({ next: all.next + 1, hosts: [...all.hosts, host] })
+    // the same computer once more, as when it was installed again: it stays who it was, and so do those who live there
+    const was = all.hosts.find((h) => h.url === url.origin && h.name === name)
+    const host: Host = { id: was?.id ?? `h${all.next}`, name, url: url.origin, fingerprint: fingerprint(cert), pairedAt: t }
+    this.write({ next: was ? all.next : all.next + 1, hosts: was ? all.hosts.map((h) => (h === was ? host : h)) : [...all.hosts, host] })
     const r = { hostId: host.id, cert, ca: this.client().ca, clientFingerprint: fingerprint(this.client().cert), boardPort: this.o.boardPort, boardFingerprint: fingerprint(boardServerCert(this.tlsDir).cert) }
     return { ...r, mac: mac(code, replyParts(r)) }
   }

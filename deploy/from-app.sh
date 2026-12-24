@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# What the desktop app runs on another computer, over SSH, to put Wren there or to bring it up to date. As root, from the
+# folder it copied over (deploy/, engine/ and keeper/):
+#
+#   sudo bash <stage>/deploy/from-app.sh <stage> observatory              # on stdin: the password's hash, the app key's hash
+#   sudo bash <stage>/deploy/from-app.sh <stage> host-agent <observatory> # writes "== code", then on stdin: the pairing code
+#
+# The engine's export is kept here, not on the computer with the app: each later engine must follow the one the creatures
+# were born from. So a machine that was set up with push.sh is brought up to date with push.sh.
+set -euo pipefail
+stage=$(realpath "$1") mode=$2 observatory=${3:-}
+[[ $EUID -eq 0 ]] || { echo "run as root (sudo)" >&2; exit 1; }
+secret='' key=''
+if [[ $mode == observatory ]]; then IFS= read -r secret; IFS= read -r key; fi
+# nothing below may take what is said to somebody else, or wait for a person
+exec 9<&0 < /dev/null
+refuse() { echo "REFUSED: $*" >&2; exit 3; }
+kept=/var/lib/wren-export/engine
+why="This is a newer version of the program you run on."
+
+here=''
+if [[ -f /etc/keeper-agent.env ]] && systemctl is-enabled --quiet keeper-agent 2>/dev/null; then here=host-agent
+elif [[ -f /etc/keeper-web.env ]]; then here=observatory; fi
+# one that broke off half way is begun again from the start: install.sh leaves alone what is there
+[[ ! -d $kept || -e /var/lib/wren-export/done ]] || here=
+[[ -z $here || $here == "$mode" ]] || refuse "$([[ $here == observatory ]] && echo "Wren already runs there, with a house of its own." || echo "That computer already belongs to another house.")"
+[[ -z $here || -d $kept ]] || refuse "Wren was put there without this app. Open it by its address instead, and update it as it was installed."
+
+say() { printf '\n== %s\n' "$*"; }
+say "tools"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -q
+apt-get install -y -q ca-certificates curl git rsync
+say "engine export"
+install -d -m 0700 "$(dirname "$kept")"
+bash "$stage/deploy/export-engine.sh" "$kept" "$([[ -z $here ]] || echo "$why")"
+install -m 0644 "$kept.bundle" "$stage/engine.bundle"
+
+if [[ -n $here ]]; then
+  bash "$stage/deploy/trial-merge.sh" "$stage/engine.bundle" || refuse "A creature there changed its engine in a way that does not fit the new version. Nothing was changed."
+  bash "$stage/deploy/upgrade-host.sh" "$stage"
+  bash "$stage/deploy/update-engine.sh" "$stage/engine.bundle" "$why"
+  bash "$stage/deploy/update-keeper.sh" "$stage"
+elif [[ $mode == observatory ]]; then
+  APP_PASSWORD_HASH=$secret bash "$stage/deploy/install.sh" --observatory
+fi
+if [[ $mode == observatory ]]; then
+  # whoever is root there may come in: the app that did this keeps the key
+  f=/etc/keeper-web.env
+  { grep -v '^WEB_APP_KEY_HASH=' "$f" || true; printf 'WEB_APP_KEY_HASH=%s\n' "$key"; } > "$f.new"
+  chown root:keeper "$f.new"; chmod 0640 "$f.new"; mv "$f.new" "$f"
+  systemctl restart keeper-web
+else
+  # no desktop: what a person has on that computer stays as it is. Again also when it was here: it may belong to a new house
+  CODE_FD=9 bash "$stage/deploy/install.sh" --host-agent --observatory "$observatory" --headless
+fi
+touch /var/lib/wren-export/done
+say "from-app done"

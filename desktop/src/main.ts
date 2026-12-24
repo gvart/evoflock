@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { forBrowser, onThisComputer, originFrom, sameOrigin } from './address.ts'
 import { canStartWithComputer, startedByComputer, startWithComputer } from './autostart.ts'
+import { Homes, type Join } from './homes.ts'
 import { House } from './house.ts'
 import { Observatory } from './observatory.ts'
 import { checkPrefs, prefsOf, Settings, type Prefs } from './settings.ts'
@@ -20,10 +21,12 @@ const SIGNED_FOR_MAC = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf
 const PRELOAD = join(ROOT, 'src', 'preload.cjs')
 /** The Mac's has air around it, as all icons there. */
 const ICON = join(ROOT, 'assets', MAC ? 'icon.png' : 'app.png')
+/** What a house is made from: packed beside the app, or the repository itself. */
+const SOURCE = app.isPackaged ? join(process.resourcesPath, 'house') : join(ROOT, '..')
 const MAX_TEXT = 4000
 
-let settings: Settings, house: House, net: Session
-let main: BrowserWindow | null = null, panel: BrowserWindow | null = null, edge: BrowserWindow | null = null, prefs: BrowserWindow | null = null
+let settings: Settings, house: House, homes: Homes, net: Session
+let main: BrowserWindow | null = null, panel: BrowserWindow | null = null, edge: BrowserWindow | null = null, prefs: BrowserWindow | null = null, joining: BrowserWindow | null = null
 let tray: Tray | null = null
 let quitting = false
 /** nobody is paused at this end of the app: it was done already, or the app comes back at once */
@@ -50,6 +53,7 @@ function state() {
   return {
     status: look.status, heading: heading(look), paused: allPaused(cs), creatures: cs, waiting: waiting(cs, s.away, asks()), heads: h.shown.map((c) => c.id), more: h.more, chat,
     ...choices(), origin: s.origin,
+    home: { ...homes.here.state, there: homes.here.origin !== null, open: homes.isHere(s.origin), shared: homes.file.now.here?.shared ?? false, working: homes.here.working }, other: homes.other,
   }
 }
 const asks = () => (house.look.status === 'ok' ? house.look.asks ?? [] : [])
@@ -58,7 +62,7 @@ let lastTray = '', lastChoices = ''
 function changed(): void {
   if (!app.isReady() || !house || quitting) return // while quitting, no window may come back
   const s = state()
-  for (const w of [main, panel, edge, prefs]) if (w && !w.isDestroyed() && isOwn(w)) w.webContents.send('state', s)
+  for (const w of [main, panel, edge, prefs, joining]) if (w && !w.isDestroyed() && isOwn(w)) w.webContents.send('state', s)
   const c = choices(), key = JSON.stringify(c)
   if (key !== lastChoices) { lastChoices = key; if (main && !isOwn(main)) main.webContents.send('wren-app', c) }
   drawTray(s)
@@ -73,10 +77,10 @@ function changed(): void {
 // ---------------------------------------------------------------- windows
 const own = { preload: PRELOAD, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false }
 /** The app's own pages never go anywhere else. */
-function ownPage(w: BrowserWindow, page: string): BrowserWindow {
+function ownPage(w: BrowserWindow, page: string, hash = ''): BrowserWindow {
   w.webContents.on('will-navigate', (e) => e.preventDefault())
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  void w.loadFile(join(ROOT, 'ui', page))
+  void w.loadFile(join(ROOT, 'ui', page), hash ? { hash } : {})
   return w
 }
 function toBrowser(url: string): void { const u = forBrowser(url); if (u) void shell.openExternal(u) }
@@ -100,7 +104,9 @@ function makeMain(): BrowserWindow {
   w.webContents.setWindowOpenHandler(({ url }) => { toBrowser(url); return { action: 'deny' } })
   w.webContents.on('did-fail-load', (_e, code, _text, url, isMainFrame) => {
     const ABORTED = -3 // another page was asked for meanwhile
-    if (isMainFrame && code !== ABORTED && !url.startsWith(UI)) void w.loadFile(join(ROOT, 'ui', 'connect.html'), { hash: 'gone' })
+    if (!isMainFrame || code === ABORTED || url.startsWith(UI)) return
+    // the one on this computer is started again, or brought up to date, and the page shows how far that is
+    if (homes.isHere(settings.now.origin)) { void w.loadFile(join(ROOT, 'ui', 'connect.html'), { hash: 'here' }); void openHere() } else void w.loadFile(join(ROOT, 'ui', 'connect.html'), { hash: 'gone' })
   })
   w.on('close', (e) => {
     settings.set({ bounds: w.getNormalBounds() })
@@ -130,6 +136,29 @@ function showMain(place = ''): void {
   main.focus()
   panel?.hide()
   house.wokenByWindow().catch((err: Error) => tell('Not everybody goes on', err.message, null))
+}
+/** The house on this computer: starts it, or brings it up to date, and opens it. */
+async function openHere(): Promise<boolean> {
+  const ok = await homes.here.up(), { origin } = homes.here
+  if (!ok || !origin) return false
+  goTo(origin)
+  await house.refresh()
+  // a page that is open is loaded again once the app has come in: see `entered`
+  if (main && isOwn(main)) openPage()
+  return true
+}
+function goTo(origin: string): void {
+  if (origin === settings.now.origin) return
+  settings.set({ origin, away: [], pausedHere: [], pausedByClose: false })
+  house.open()
+}
+function showJoin(): void {
+  if (!joining) {
+    homes.clear()
+    joining = ownPage(new BrowserWindow({ width: 620, height: 760, minWidth: 420, minHeight: 480, title: 'Add a computer', autoHideMenuBar: true, backgroundColor: nativeTheme.shouldUseDarkColors ? '#0C0F14' : '#F7F6F2', icon: ICON, webPreferences: own }), 'connect.html', 'join')
+    joining.on('closed', () => { joining = null; if (homes.other.ask) homes.trust(false) })
+  }
+  joining.show()
 }
 /** Its home without `where`; the old look and the new one both have these addresses. */
 const placeOf = (id: string, where = '') => (id ? `#/c/${id}${where && `/${where}`}` : '#/')
@@ -326,6 +355,7 @@ function choose(arg: unknown): void {
 }
 const choosing = (on: unknown): void => { if (on === true) { choosingKey = true; globalShortcut.unregisterAll() } else setKey() }
 const text = (v: unknown): string => { if (typeof v !== 'string') throw new Error('that is not a text'); return v }
+const joinOf = (v: unknown): Join => { const j = (v ?? {}) as Record<string, unknown>; return { address: text(j.address), user: text(j.user), password: text(j.password) } }
 const known = (v: unknown): string => { const c = creaturesOf(house.look).find((x) => x.id === v); if (!c) throw new Error('no such creature'); return c.id }
 const obs = (): Observatory => { if (!house.observatory) throw new Error('no observatory yet'); return house.observatory }
 const CALLS: Record<string, (arg: unknown) => unknown> = {
@@ -335,10 +365,21 @@ const CALLS: Record<string, (arg: unknown) => unknown> = {
     let there: boolean
     try { there = await new Observatory(origin, fetcher).isThere() } catch { throw new Error(`Nothing answers at ${origin}. Is that computer on, and in the same network?`) }
     if (!there) throw new Error(`Something answers at ${origin}, but it is not an observatory.`)
-    if (origin !== settings.now.origin) settings.set({ origin, away: [], pausedHere: [], pausedByClose: false })
-    house.open()
+    if (origin === settings.now.origin) house.open(); else goTo(origin)
     showMain()
   },
+  // a house on this computer. How far it is, and what is wrong, is in the state
+  hereUp: () => { void openHere() },
+  hereCancel: () => homes.here.cancel(),
+  hereStop: async () => { await homes.here.stop(); await house.refresh() },
+  hereShare: async (arg) => { if (typeof arg !== 'boolean') throw new Error('yes or no'); if (!await homes.here.share(arg)) throw new Error(homes.here.state.trouble?.words ?? 'That did not work.'); await house.refresh() },
+  getDocker: () => toBrowser(process.platform === 'linux' ? 'https://docs.docker.com/engine/install/' : 'https://www.docker.com/products/docker-desktop/'),
+  // one on another computer
+  build: async (arg) => { goTo(await homes.build(joinOf(arg))); await house.refresh(); showMain() },
+  join: async (arg) => { await homes.join(joinOf(arg)); await house.refresh() },
+  trust: (arg) => homes.trust(arg === true),
+  joined: () => { joining?.close(); showMain('#/computers') },
+  addComputer: () => showJoin(),
   retry: async () => { await house.refresh() },
   open: (arg) => showMain(arg === undefined ? '' : placeOf(known(arg))),
   look: (arg) => look(text(arg)),
@@ -372,6 +413,8 @@ const PAGE_CALLS: Record<string, (arg: unknown) => unknown> = {
   set: (arg) => { choose(arg); return choices() },
   choosingKey: (arg) => choosing(arg),
   lookForUpdate: () => lookNow(),
+  // only opens the app's own window, where the person types where it is
+  addComputer: () => showJoin(),
   getUpdate: () => getUpdate(),
 }
 const fromOwnPage = (e: IpcMainInvokeEvent): boolean => { const f = e.senderFrame; return !!f && !f.parent && f.url.startsWith(UI) }
@@ -429,7 +472,14 @@ async function start(): Promise<void> {
     tray = new Tray(nativeImage.createFromPath(join(ROOT, 'assets', 'tray-asleep.png')))
     if (process.platform !== 'linux') { tray.on('click', togglePanel); tray.on('right-click', () => tray!.popUpContextMenu(trayMenu(state()))) }
   } catch (err) { console.error('no picture in the bar:', (err as Error).message) } // the app works without it
-  house = new House({ settings, observatory: (origin) => new Observatory(origin, fetcher), changed, tell: news })
+  homes = new Homes({
+    file: join(app.getPath('userData'), 'houses.json'), source: SOURCE, home: app.getPath('home'), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    changed, origin: () => settings.now.origin, code: () => obs().code(),
+    answers: async (origin) => { try { return await new Observatory(origin, fetcher).isThere() } catch { return false } },
+  })
+  // after the app has come in, a page that shows the door is loaded again
+  const entered = () => { if (main && !isOwn(main) && sameOrigin(main.webContents.getURL(), settings.now.origin)) main.webContents.reload() }
+  house = new House({ settings, observatory: (origin) => new Observatory(origin, fetcher), changed, tell: news, key: (origin) => homes.keyOf(origin), entered })
   setKey()
   screen.on('display-metrics-changed', placeEdge)
   // a login or a logout on the page is one for the app
@@ -437,6 +487,8 @@ async function start(): Promise<void> {
   setInterval(() => void lookByItself(), 3_600_000)
   setTimeout(() => void lookByItself(), 30_000) // the network may come up after the login
   if (startedByComputer() && settings.now.origin !== null) changed(); else showMain()
+  // it may have been stopped with the computer, or be older than this app
+  if (homes.isHere(settings.now.origin)) void openHere()
 }
 
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -455,6 +507,6 @@ else {
     e.preventDefault()
     void Promise.race([house.pauseAll(true).catch((err: Error) => console.error('pause:', err.message)), new Promise((r) => setTimeout(r, 5000))]).then(() => app.quit())
   })
-  app.on('will-quit', () => { globalShortcut.unregisterAll(); house?.stop() })
+  app.on('will-quit', () => { homes?.here.cancel(); globalShortcut.unregisterAll(); house?.stop() })
   app.whenReady().then(start).catch((err: Error) => { dialog.showErrorBox('Wren can’t start', err.message); app.exit(1) })
 }

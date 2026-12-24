@@ -336,6 +336,9 @@ export function normalUrl(raw: string): string {
   // the address is shown on the page; a password in it would be too
   if (u.username || u.password) throw new Error('the address cannot hold a user name or password')
   if (/[?#]/.test(s)) throw new Error('the address cannot have a ? or # part')
+  // in a house in one container "this computer" is the one around it, where the person started their program
+  const around = process.env.AROUND_HOST
+  if (around && /^(?:localhost|127(?:\.\d+){3}|\[::1\])$/.test(u.hostname)) u.hostname = around
   const path = u.pathname.replace(/\/+$/, '')
   return u.origin + (path.endsWith('/v1') ? path : `${path}/v1`)
 }

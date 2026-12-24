@@ -82,6 +82,9 @@ after(async () => { await app?.close().catch(() => {}); await w?.close(); log2?.
 test('the first start asks for the address, and says plainly what is wrong with one', async () => {
   const p = await page('connect.html')
   await shot(p, 'connect')
+  await p.waitForSelector('#to-here')
+  assert.ok(await p.isVisible('#to-other'))
+  await p.click('#to-address')
   await p.fill('#address', '127.0.0.1:1')
   await p.click('#go')
   await p.waitForFunction(() => /Nothing answers/.test(document.getElementById('said')!.textContent!))
@@ -183,7 +186,7 @@ test('the observatory’s page can read and change the choices about the app, an
       await a.set({ tellDrew: false, onClose: 'sleep' })
       return { has: Object.keys(a).sort(), first, set, refused, heard }
     })
-    assert.deepEqual(r.has, ['choosingKey', 'getUpdate', 'lookForUpdate', 'onChange', 'read', 'set'])
+    assert.deepEqual(r.has, ['addComputer', 'choosingKey', 'getUpdate', 'lookForUpdate', 'onChange', 'read', 'set'])
     assert.deepEqual([r.first.prefs.onClose, r.first.prefs.key, r.first.prefs.tellDrew, r.first.canStart, r.first.update.state], ['sleep', 'Control+Alt+K', false, Boolean(process.env.ELECTRON), 'never'])
     assert.ok(!JSON.stringify(r.first).includes(w.base))
     assert.deepEqual([r.set.prefs.onClose, r.set.prefs.tellDrew], ['live', true])

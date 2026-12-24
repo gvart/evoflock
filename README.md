@@ -65,7 +65,10 @@ The rules that make it an honest experiment:
 
 ## Install
 
-Four ways, from one repo. Each creature needs something to think with, chosen later in the
+**The easiest way is the [desktop app](desktop/README.md)** for Windows, Mac and Linux. It asks where your agents should live and sets
+that up: on the computer you sit at (with Docker), or on a Raspberry Pi or server that is always on.
+
+Or by hand, in four ways, from one repo. Each creature needs something to think with, chosen later in the
 observatory in the browser: a **Claude subscription or Anthropic API key**, or [another model](#models).
 You also need a Mac or Linux machine with Node 24+ to push from:
 

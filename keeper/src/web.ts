@@ -81,6 +81,8 @@ export type WebOptions = {
   port: number
   host?: string
   passwordHash: string
+  /** The hash of the key by which the desktop app comes in that set this house up. A password chosen later leaves it as it is. */
+  appKeyHash?: string
   log: EventLog
   brainPath: string
   shotsDir: string
@@ -1762,7 +1764,7 @@ function makeSite(o: SiteOptions) {
     // re-check after the await: parallel requests all passed the first check
     if (now() < lockedUntil) return json(res, 429, { ok: false, error: 'too many attempts; try again in a minute' })
     const pw = obj(body).password
-    if (typeof pw !== 'string' || !checkPassword(pw, (setupData && readPasswordHash(setupData)) || o.passwordHash)) {
+    if (typeof pw !== 'string' || ![(setupData && readPasswordHash(setupData)) || o.passwordHash, o.appKeyHash].some((h) => h && checkPassword(pw, h))) {
       if (++fails >= MAX_FAILS) { fails = 0; lockedUntil = now() + LOCK_MS }
       return json(res, 401, { ok: false, error: 'wrong password' })
     }

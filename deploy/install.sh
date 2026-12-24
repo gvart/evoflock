@@ -5,6 +5,8 @@
 #   sudo bash <stage>/deploy/install.sh --observatory    # headless: observatory, board and a local creature slot, no desktop
 #   sudo bash <stage>/deploy/install.sh --host-agent --pair <code> --observatory http://<observatory>:8080 [--url https://<this host>:8444]
 #
+# --headless: a host agent that leaves the desktop of this machine alone (the observatory mode always does).
+#
 # --dry-run prints the plan (mode, units installed, enabled, disabled, desktop) and changes nothing.
 #
 # --pair: this machine holds creatures for another machine's observatory. No observatory or board here;
@@ -16,7 +18,7 @@
 # update-engine.sh), and leaves creature.service disabled.
 set -euo pipefail
 
-mode='' agent=0 observatory='' code='' agent_url='' dry=0
+mode='' agent=0 observatory='' code='' agent_url='' dry=0 headless=0
 set_mode() { [[ -z $mode || $mode == "$1" ]] || { echo "choose one of --all-in-one, --observatory, --host-agent" >&2; exit 2; }; mode=$1; }
 while (( $# )); do
   case $1 in
@@ -26,6 +28,7 @@ while (( $# )); do
     # with a URL after it, the observatory a host agent pairs with; alone, the observatory mode
     --observatory) if [[ ${2:-} == http://* || ${2:-} == https://* ]]; then observatory=$2; shift; else set_mode observatory; fi ;;
     --dry-run) dry=1 ;;
+    --headless) headless=1 ;;
     --url) agent_url=${2:?}; shift ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
@@ -39,7 +42,7 @@ elif [[ -n $observatory ]]; then
   echo "--observatory <url> is for --host-agent; --observatory alone is the headless observatory" >&2; exit 2
 fi
 # a creature on this machine has a desktop; only the headless observatory has none
-desktop=yes; [[ $mode == observatory ]] && desktop=no
+desktop=yes; if [[ $mode == observatory ]] || (( headless )); then desktop=no; fi
 units=(creature keeper-recorder keeper-helper keeper-web keeper-sensors keeper-board keeper-relay keeper-agent)
 if (( agent )); then enable=(keeper-helper keeper-recorder keeper-sensors keeper-relay keeper-agent); disable=(keeper-web keeper-board)
 else enable=(keeper-helper keeper-recorder keeper-sensors keeper-relay keeper-web keeper-board); disable=(keeper-agent); fi
@@ -49,7 +52,8 @@ if (( dry )); then
 fi
 [[ $EUID -eq 0 ]] || { echo "run as root (sudo)" >&2; exit 1; }
 if (( agent )); then
-  [[ -n $code ]] || { read -rsp "Pairing code (Settings > Computers): " code; echo; }
+  # from-app.sh gives it at the end, when it is needed: it is good for ten minutes only
+  [[ -n $code || -n ${CODE_FD:-} ]] || { read -rsp "Pairing code (Settings > Computers): " code; echo; }
   [[ -n $agent_url ]] || agent_url="https://$(hostname -I | awk '{print $1}'):8444"
 fi
 stage=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -167,6 +171,9 @@ AGENT_HOST=0.0.0.0
 AGENT_PORT=8444
 EOF
 elif ! grep -qs '^WEB_PASSWORD_HASH=scrypt\$' /etc/keeper-web.env; then
+  # from-app.sh brings the hash along: nobody is there to be asked
+  hash=${APP_PASSWORD_HASH:-}
+  if [[ -z $hash ]]; then
   read -rsp "Observatory password: " pw1; echo
   read -rsp "Again: " pw2; echo
   [[ -n $pw1 && $pw1 == "$pw2" ]] || { echo "passwords empty or different" >&2; exit 1; }
@@ -175,6 +182,7 @@ elif ! grep -qs '^WEB_PASSWORD_HASH=scrypt\$' /etc/keeper-web.env; then
     let pw = ""; for await (const c of process.stdin) pw += c
     console.log(hashPassword(pw))')
   unset pw1 pw2
+  fi
   put 0640 root:keeper /etc/keeper-web.env <<EOF
 WEB_PASSWORD_HASH=$hash
 WEB_HOST=0.0.0.0
@@ -215,6 +223,7 @@ install -m 0750 -o root -g root "$stage/deploy/birth-check.sh" /usr/local/sbin/b
 rm -f /usr/local/sbin/set-claude-token
 systemctl daemon-reload
 if (( agent )); then
+  [[ -z ${CODE_FD:-} ]] || { say "code"; IFS= read -r code <&"$CODE_FD"; }
   # pair: the code goes on stdin (printf is a builtin), never on a command line
   printf '%s\n' "$code" | runuser -u keeper -- env KEEPER_DATA=/var/lib/keeper CREATURE_DATA=/var/lib/creature \
     node /opt/keeper/src/main-agent.ts pair --observatory "$observatory" --url "$agent_url" --name "$(hostname)"

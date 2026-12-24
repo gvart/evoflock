@@ -224,6 +224,7 @@ const desktopApp = () => {
     read: async () => state,
     set: async (o: { onClose?: string; key?: string }) => { asked.push(o); if (o.onClose === 'sleep') throw new Error('They can’t be paused now.'); return give({ prefs: { ...state.prefs, ...o } }) },
     choosingKey: async (on: boolean) => { asked.push(on) },
+    addComputer: async () => { asked.push('addComputer') },
     lookForUpdate: async () => { hear?.(give({ update: { state: 'newer', version: '0.2.0', url: 'https://github.com/gvart/wren/releases/tag/v0.2.0', at: Date.now() } })) },
     getUpdate: async () => { asked.push('getUpdate'); hear?.(give({ update: { ...state.update, state: 'ready', installs: true } })) },
     onChange: (fn: (s: unknown) => void) => { hear = fn; return () => { hear = null } },
@@ -235,6 +236,15 @@ test('in a browser nothing of the desktop app is shown', async ({ page }) => {
   await enter(page, '#/app')
   await expect(page.getByRole('heading', { name: 'Look', exact: true })).toBeVisible()
   for (const name of ['On this computer', 'Tell me when', 'New versions']) await expect(page.getByRole('heading', { name })).toHaveCount(0)
+})
+
+test('in the desktop app a computer is connected by the app; by hand it goes too', async ({ page }) => {
+  await page.addInitScript(desktopApp)
+  await page.route('**/api/hosts', (r) => r.fulfill({ json: { hosts: [] } }))
+  await enter(page, '#/computers')
+  await page.getByRole('button', { name: 'Connect a computer' }).click()
+  await expect.poll(() => asked(page)).toEqual(['addComputer'])
+  await expect(page.getByRole('button', { name: 'Do it by hand' })).toBeVisible()
 })
 
 test('in the desktop app: what it does on this computer, what it tells, its key and new versions', async ({ page }) => {

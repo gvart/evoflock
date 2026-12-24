@@ -1,19 +1,97 @@
-const gone = location.hash === '#gone'
-let touched = false
-$('address').addEventListener('input', () => { touched = true })
+/* Where the house is: on this computer, on another one, or at an address. The same page adds a computer to the open house (#join). */
+const why = location.hash.slice(1), joining = why === 'join'
+const PANES = ['first', 'here', 'other', 'address-pane']
+let touched = false, pane = '', s = null
+function show(name) {
+  pane = name
+  for (const p of PANES) $(p).hidden = p !== name
+  const first = { first: 'to-here', other: 'host', 'address-pane': why === 'gone' ? 'again' : 'address' }[name]
+  if (first) $(first).focus()
+}
+const step = (list, all, now, done) => list.replaceChildren(...all.map(([key, words], i) => {
+  const at = all.findIndex(([k]) => k === now)
+  const li = el('li', done || i < at ? 'done' : i === at ? 'now' : '', words)
+  if (i === at && !done) li.setAttribute('aria-current', 'step')
+  return li
+}))
 
-follow((s) => {
-  if (!touched && s.origin) $('address').value = s.origin
-  if (!gone) return
+// ---- this computer
+const HERE = [['look', 'Look for Docker, which brings the Linux they need'], ['parts', 'Get the parts of the house'], ['start', 'Start the house'], ['bodies', 'Make the bodies they are born with'], ['engine', 'Pack the program they think with'], ['open', 'Open the door']]
+const SAME = { folders: 'start', runtime: 'start', ready: 'open' }
+const WHAT = { missing: 'Docker is missing', off: 'Docker is not running', denied: 'Docker does not let you in', kind: 'Docker is set up in another way', failed: 'That did not work' }
+function drawHere() {
+  const h = s.home, now = SAME[h.step] ?? h.step, t = h.trouble
+  $('here-title').textContent = h.open && !['parts', 'bodies'].includes(now) ? 'Opening the house' : h.open ? 'Bringing the house up to date' : 'Making a house on this computer'
+  $('here-lead').textContent = t ? '' : now === 'parts' || now === 'bodies' ? 'This is a download of about 1 GB and takes some minutes. Later starts are quick.' : 'They live in a closed part of this computer, away from your files.'
+  $('here-lead').hidden = !!t
+  $('here-steps').hidden = !!t
+  if (!t) step($('here-steps'), HERE, now, h.step === 'ready')
+  $('here-line').textContent = t ? '' : h.line.replace(/^#\d+ (?:[\d.]+ )?/, '')
+  $('here-trouble').hidden = !t
+  if (!t) return
+  $('here-what').textContent = WHAT[t.why]
+  $('here-words').textContent = t.why === 'missing' ? `${t.words} ${s.platform === 'linux' ? 'Install it, then press Try again.' : `Install Docker Desktop, open it once, then press Try again.${s.platform === 'darwin' ? ' OrbStack and Colima work too.' : ''}`}` : t.words
+  $('here-get').hidden = t.why !== 'missing'
+  $('here-again').classList.toggle('main', t.why !== 'missing')
+  $('here-more').hidden = !t.log
+  $('here-log').textContent = t.log ?? ''
+}
+const startHere = () => { show('here'); void call('hereUp') }
+$('to-here').addEventListener('click', startHere)
+$('here-again').addEventListener('click', startHere)
+$('here-get').addEventListener('click', () => call('getDocker'))
+$('here-back').addEventListener('click', () => { void call('hereCancel'); show('first') })
+
+// ---- another computer
+const OTHER = [['reach', 'Reach it'], ['check', 'See whether Wren fits there'], ['copy', 'Copy Wren there'], ['install', 'Install it, which takes 5 to 20 minutes'], ['open', 'Open the door']]
+const JOIN = [['share', 'Open this house for it: the house starts again for a moment'], ...OTHER.slice(0, 4)].sort((a, b) => ['reach', 'share', 'check', 'copy', 'install'].indexOf(a[0]) - ['reach', 'share', 'check', 'copy', 'install'].indexOf(b[0]))
+$('other-title').textContent = joining ? 'Add a computer' : 'Put Wren on another computer'
+$('other-lead').textContent = joining ? 'Creatures can live on it, and you see them here with the others.' : 'It should be one that stays on, in the same network as this one.'
+$('other-back').textContent = joining ? 'Close' : 'Choose another place'
+function drawOther() {
+  const o = s.other, mine = o.mode === (joining ? 'host-agent' : 'observatory'), busy = o.working && mine, done = mine && o.step === 'done'
+  $('other-fields').hidden = busy || done
+  $('ask').hidden = !(busy && o.ask)
+  $('ask-at').textContent = o.ask?.at ?? ''
+  $('ask-print').textContent = o.ask?.print ?? ''
+  $('other-steps').hidden = $('other-line').hidden = !(busy || done) || !!o.ask
+  const steps = joining ? JOIN.filter(([k]) => k !== 'share' || o.step === 'share') : OTHER
+  if (busy || done) step($('other-steps'), steps, o.step, done)
+  $('other-line').textContent = busy ? o.line : ''
+  $('other-said').textContent = mine && !busy ? o.error : ''
+  $('other-more').hidden = !(mine && !busy && o.error && o.log)
+  $('other-log').textContent = o.log
+  $('other-go').hidden = busy
+  $('other-go').textContent = done ? 'See your computers' : joining ? 'Add it' : 'Put it there'
+  $('other-back').hidden = busy
+  if (done && joining) { $('other-title').textContent = `${o.name} is in the house`; $('other-lead').textContent = 'You can wake a creature on it now.' }
+}
+$('to-other').addEventListener('click', () => show('other'))
+$('other').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  if (s.other.step === 'done' && joining) return call('joined')
+  const password = $('pass').value
+  // what is wrong is in the state; before the work began, only here
+  try { await call(joining ? 'join' : 'build', { address: $('host').value, user: $('user').value, password }); $('pass').value = '' } catch (err) { $('other-said').textContent = err.message }
+})
+$('ask-yes').addEventListener('click', () => call('trust', true))
+$('ask-no').addEventListener('click', () => call('trust', false))
+$('other-back').addEventListener('click', () => (joining ? window.close() : show('first')))
+
+// ---- an address
+const gone = why === 'gone'
+if (gone) {
   $('title').textContent = 'It does not answer'
   $('lead').textContent = 'The computer may be off, or in another network. They go on without this window, and it opens as soon as they can be reached.'
   $('again').hidden = false
   $('go').textContent = 'Use this address'
   $('go').classList.remove('main')
   $('again').classList.add('main')
-}).then(() => { (gone ? $('again') : $('address')).focus() })
-
-$('form').addEventListener('submit', async (e) => {
+}
+$('to-address').addEventListener('click', () => show('address-pane'))
+$('address-back').addEventListener('click', () => show('first'))
+$('address').addEventListener('input', () => { touched = true })
+$('address-pane').addEventListener('submit', async (e) => {
   e.preventDefault()
   $('said').textContent = ''
   $('go').disabled = true
@@ -30,4 +108,13 @@ $('again').addEventListener('click', async () => {
   $('again').disabled = false
   $('again').focus()
   $('said').textContent = 'Still no answer.'
+})
+
+follow((next) => {
+  s = next
+  if (!touched && s.origin) $('address').value = s.origin
+  // it was closed and opened again while something was at work
+  if (!pane) show(joining || (s.other.working && s.other.mode === 'observatory') ? 'other' : why === 'here' || s.home.working ? 'here' : gone ? 'address-pane' : 'first')
+  drawHere()
+  drawOther()
 })

@@ -1,7 +1,7 @@
 # The observatory in a container (compose.yaml): web, board, helper and recorder, and the relay in one of its own. It drives the creature
 # containers through the host's container socket, as the helper does on a bare host, and loads the
 # creatures' firewall into the host (host network, NET_ADMIN).
-FROM docker.io/library/node:26-bookworm-slim
+FROM docker.io/library/node:26-bookworm-slim AS observatory
 COPY --from=docker.io/library/docker:cli /usr/local/bin/docker /usr/local/bin/docker
 # Ids of our own: the files they own are the host's too, where the numbers a system gives out (0-60000) are someone
 # else's. 65536-99999 is given out by nobody: below are the creatures (60000 + number) and systemd, above the
@@ -32,3 +32,25 @@ ENV KEEPER_DATA=/var/lib/keeper CREATURE_DATA=/var/lib/creature CREATURES_DIR=/v
     WEB_HOST=0.0.0.0 WEB_PORT=8080 BOARD_HOST=0.0.0.0 BOARD_PORT=8090 BOARD_FED_PORT=8443 \
     RELAY_HOST=0.0.0.0 RELAY_PORT=8091
 CMD ["/usr/local/sbin/observatory-entry"]
+
+# The whole house in one container (--target house), for a computer that is not a server: what the desktop app starts under
+# "This computer". Windows and Mac have no Linux to put the observatory on, and compose.yaml wants a Linux host's network
+# and folders. Here the observatory gets a container runtime of its own, so that nothing of it is on the computer but this
+# container and one volume. See deploy/house/house-entry.sh.
+FROM observatory AS house
+COPY --from=docker.io/library/docker:29-dind /usr/local/bin/ /usr/local/bin/
+COPY --from=docker.io/library/docker:29-dind /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends iptables rsync tini \
+ && rm -rf /var/lib/apt/lists/*
+# what the creatures' image is built from, and the engine they are born with
+COPY deploy/ /opt/wren/deploy/
+COPY engine/ /opt/wren/engine/
+COPY deploy/house/house-entry.sh /usr/local/sbin/house-entry
+RUN rm -rf /opt/wren/engine/node_modules /opt/wren/engine/test && chmod 0755 /usr/local/sbin/house-entry
+STOPSIGNAL SIGTERM
+ENTRYPOINT ["tini", "--", "/usr/local/sbin/house-entry"]
+CMD []
+
+# without --target: the observatory alone
+FROM observatory

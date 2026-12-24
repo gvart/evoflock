@@ -44,7 +44,10 @@ async function copy(text) {
 function add(cx) {
   const p = cx.state.pair, left = p ? Math.ceil((p.expiresAt - Date.now()) / MIN) : 0, come = p && cx.data.hosts.find((h) => !p.had.includes(h.id))
   if (come) return html`<section class="cpa" key="add"><div role="status"><h2 class="h2">${come.name} is here</h2></div><p>You can wake a creature on it now.</p><div class="tg"><a class="btn pri" href=${cx.href('birth')}>Wake one there</a><button type="button" class="btn" onclick=${() => cx.set({ pair: null })}>Add another</button></div></section>`
-  if (!p) return html`<section class="cpa" key="add"><h2 class="h2">Add a computer</h2><p class="asn">Another computer with Linux, also a small one. Creatures can live on it, and you see them here with the others.</p><button type="button" class="btn pri" ?disabled=${cx.state.busy} onclick=${() => code(cx)}>Get a code for it</button></section>`
+  if (!p) return html`<section class="cpa" key="add"><h2 class="h2">Add a computer</h2><p class="asn">Another computer with Linux, also a small one. Creatures can live on it, and you see them here with the others.</p>${window.wrenApp?.addComputer
+    // the desktop app goes there itself, and shows a window of its own for that
+    ? html`<button type="button" class="btn pri" onclick=${() => void did(() => window.wrenApp.addComputer())}>Connect a computer</button><button type="button" class="tx" ?disabled=${cx.state.busy} onclick=${() => code(cx)}>Do it by hand</button>`
+    : html`<button type="button" class="btn pri" ?disabled=${cx.state.busy} onclick=${() => code(cx)}>Get a code for it</button>`}</section>`
   // the code is a part of the command, so it is typed nowhere else
   return html`<section class="cpa" key="add"><h2 class="h2">Add a computer</h2><ol>
 <li><b>1. Get Wren onto the new one</b><p class="sm">Download it there as you did here, and open a terminal in its folder.</p></li>

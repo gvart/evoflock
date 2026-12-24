@@ -1,7 +1,13 @@
 # Wren on the desktop
 
-The observatory in a window of its own, for Windows, Mac and Linux. It looks at an observatory that already runs
-somewhere (see [Install](../README.md#install)): the creatures do not live in this app.
+The whole of Wren as an app, for Windows, Mac and Linux. At its first start it asks where your agents should live:
+
+- **On this computer.** The app sets everything up. It needs Docker, see [below](#on-this-computer).
+- **On another computer**, such as a Raspberry Pi or a server, that is always on. You type its address, your name and your
+  password there, and the app puts Wren on it, see [below](#on-another-computer).
+- **Wren already runs somewhere.** You type the address that you open in the browser.
+
+Then it shows that observatory in a window of its own. The agents don't stop when the window is closed.
 
 - **The window** shows the observatory's own page. Links to other sites open in your browser.
 - **The picture in the system's bar** shows whether somebody is awake. An orange dot means that somebody wrote or needs you.
@@ -11,6 +17,40 @@ somewhere (see [Install](../README.md#install)): the creatures do not live in th
 - **A key for every program:** Alt and Space (Option and Space on a Mac) opens the chat. You can choose another one.
 - **App settings:** start with the computer, what happens when you close the window, what to be told about, light or dark,
   and new versions, which it gets by itself. The observatory's own settings page can show and change them too.
+
+## On this computer
+
+| System | What has to be there first |
+|---|---|
+| Windows 10 or 11 | [Docker Desktop](https://www.docker.com/products/docker-desktop/), with Linux containers, which is how it comes. It sets up WSL 2 itself |
+| macOS | [Docker Desktop](https://www.docker.com/products/docker-desktop/), [OrbStack](https://orbstack.dev) or [Colima](https://github.com/abiosoft/colima) |
+| Linux | Docker as a service of the system (not rootless, not Podman), and you in the group `docker` |
+
+Docker needs at least 2 GB of memory, better 4. The agents run on Linux only, and Docker brings that to Windows and Mac. If it
+is missing, off or set up in another way, the app says so, and it starts Docker Desktop itself. The first start gets about
+1 GB and takes some minutes.
+
+All of it is one container and one volume. Inside, the house has a container runtime of its own with the agents in it, so
+they are not among your other containers and see none of your files. The container is `--privileged`, which that needs: on
+Windows and Mac it stays within Docker's own virtual machine, on Linux it is as if the observatory were installed there. Only this
+computer can open the page, until you add another one.
+
+- **It sleeps when the computer does**, and starts again with Docker. App settings can stop and start it.
+- **A newer app brings a newer house.** It is built beside the old one, then takes its place. What the agents are and know stays.
+- **To remove it with everybody in it:** `docker rm -f wren && docker volume rm wren-house`. There is no way back.
+- A model on this computer (Ollama, LM Studio) is found under `localhost`, as the page suggests. On Linux it has to listen on more than 127.0.0.1.
+- There are no pictures of canvases there, and "Said vs did" sees what happens in the house, not on your computer.
+
+## On another computer
+
+It needs Debian, Ubuntu or Raspberry Pi OS, 64-bit, SSH, and a name there that may use `sudo`. The app copies its own files over and
+runs [`deploy/from-app.sh`](../deploy/from-app.sh). The password is used once and not kept. The first time it shows the
+computer's key and asks whether that is the right one, and it stops if the key is another one later. A key from your SSH agent or
+`~/.ssh` works too, if it has no password of its own. To bring that Wren up to date, put it there again: who lives there stays.
+
+**Add a computer** (App settings, or Settings > Computers) puts only a part of Wren there, which joins the open house: then agents
+can live on it and you see all of them in one place. A house on this computer is opened to your network for it, on ports 8480 and
+8443 or the next free ones. The other computer finds it by its address, so give this one a fixed address in your router.
 
 ## Run it from here
 
@@ -48,6 +88,7 @@ npm run typecheck
 (cd ../keeper && npm ci)          # once, for the next one
 npm run test:app                  # the real app with a real observatory and made-up creatures; needs a display
 APP=dist/linux-unpacked/wren-desktop npm run test:packed    # what was packed
+HOUSE=1 APP=... npm run test:packed    # also makes a house on this computer: only on a machine for tests
 APP=dist/Wren-0.1.0-linux-x86_64.AppImage NEW=dist-new npm run test:update   # it updates itself; dist-new: packed with a higher version
 ```
 
@@ -60,6 +101,9 @@ Without a display, put `xvfb-run -a` in front of the last three.
 | `src/main.ts` | windows, bar, key, menus, and the only calls the app's own pages may make |
 | `src/house.ts` | looks at the observatory every 20 seconds; "Pause all" and who it paused |
 | `src/observatory.ts` | the observatory's addresses, read with the login of the page |
+| `src/here.ts` | the house on this computer: finds Docker, builds, starts, updates and opens it |
+| `src/other.ts` | puts Wren on another computer over SSH |
+| `src/homes.ts` | both of them for the app, and `houses.json` with the keys to the houses it set up |
 | `src/words.ts` | what is said: heading, what waits, what is new, whose heads show |
 | `src/updates.ts` | whether GitHub has a newer version, and putting it in |
 | `release.config.mjs` | how a release is packed and signed |
@@ -83,6 +127,7 @@ let s = await app.read()
 s = await app.set({ onClose: 'sleep' })        // one or more of prefs; throws an Error in plain words when refused
 const stop = app.onChange((s) => { ... })      // also when it was changed in the app's own settings
 await app.lookForUpdate()                      // asks GitHub; onChange tells of it too
+await app.addComputer()                        // opens the window that adds a computer to this house
 await app.getUpdate()                          // the next step: gets the newer one, or starts the app again with it
 await app.choosingKey(true)                    // lets go of the key while a new one is pressed; then set({ key }) or choosingKey(false)
 ```

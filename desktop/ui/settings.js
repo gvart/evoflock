@@ -21,6 +21,15 @@ function draw(next) {
     $('no-key').hidden = !p.key
   }
   if (!typed) $('address').value = s.origin ?? ''
+  const h = s.home, up = h.open && s.status !== 'offline'
+  $('house-row').hidden = !h.there
+  $('house-go').textContent = h.working ? 'Starting' : up ? 'Stop it' : 'Start it'
+  $('house-go').disabled = h.working
+  $('house-why').textContent = h.trouble ? h.trouble.words : h.working ? 'It is being started.' : up ? 'It runs also when this app is closed. Stopped, they all sleep until you start it or open this app again.' : h.open ? 'It is stopped, and they sleep.' : 'You are looking at another house now.'
+  $('share-row').hidden = !h.open
+  $('share').checked = h.shared
+  $('share').disabled = h.working
+  $('add-row').hidden = s.status !== 'ok'
   $('version').textContent = `Version ${s.version}. ${said(s.update)}`
   $('look').disabled = s.update.state === 'looking'
   $('look').hidden = ['fetching', 'ready'].includes(s.update.state)
@@ -61,6 +70,9 @@ $('look').addEventListener('click', () => call('lookForUpdate').catch((err) => s
 $('get').addEventListener('click', () => call('getUpdate').catch((err) => say(err.message)))
 
 // ---- where the observatory is
+$('house-go').addEventListener('click', () => { say(''); call($('house-go').textContent === 'Stop it' ? 'hereStop' : 'hereUp').catch((err) => say(err.message)) })
+$('share').addEventListener('change', () => { say(''); call('hereShare', $('share').checked).catch((err) => say(err.message)) })
+$('add').addEventListener('click', () => call('addComputer'))
 $('address').addEventListener('input', () => { typed = true })
 $('place').addEventListener('submit', async (e) => {
   e.preventDefault()

@@ -119,3 +119,32 @@ test('news over a loss of the network is told once; an alert that was put away c
   assert.equal(h.look.status, 'login')
   h.stop()
 })
+
+test('a house the app set up is entered with its key; one that does not know the key is not asked again at once', async () => {
+  const settings = new Settings(join(mkdtempSync(join(tmpdir(), 'desk-')), 'app.json'))
+  settings.set({ origin: 'http://obs:8080' })
+  const s = { in: false, knows: 'right', logins: [] as string[], entered: 0, t: 0, key: 'right' as string | null }
+  const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
+  const fetch = async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/login')) { const { password } = JSON.parse(String(init!.body)); s.logins.push(password); s.in = password === s.knows; return s.in ? answer(200, { ok: true }) : answer(401, {}) }
+    if (!s.in) return answer(401, {})
+    if (url.endsWith('/api/hosts/pair')) return answer(200, { code: 'ABCD' })
+    return url.endsWith('/api/creatures') ? answer(200, { creatures: [] }) : answer(404, {})
+  }
+  const h = new House({ settings, observatory: (o) => new Observatory(o, fetch), changed() {}, tell() {}, clock: () => s.t, key: (o) => (o === 'http://obs:8080' ? s.key : null), entered: () => { s.entered++ } })
+  await h.refresh()
+  assert.deepEqual([h.look.status, s.logins, s.entered], ['ok', ['right'], 1])
+  await h.refresh()
+  assert.equal(s.logins.length, 1, 'the login lasts')
+  assert.equal(await new Observatory('http://obs:8080', fetch).code(), 'ABCD')
+  s.in = false; s.knows = 'another'
+  await h.refresh(); await h.refresh()
+  assert.deepEqual([h.look.status, s.logins.length], ['login', 2])
+  s.t += 600_001
+  await h.refresh()
+  assert.equal(s.logins.length, 3)
+  s.key = null; s.t += 600_001
+  await h.refresh()
+  assert.equal(s.logins.length, 3, 'for a house of somebody else there is no key')
+  h.stop()
+})

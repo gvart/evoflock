@@ -1,0 +1,140 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { findDocker, fingerprint, freePort, Here, LABEL, runArgs, unfit, type Kept, type Run } from '../src/here.ts'
+
+const source = () => { const d = mkdtempSync(join(tmpdir(), 'house-')); for (const p of ['deploy', 'engine', 'keeper']) { mkdirSync(join(d, p, 'node_modules'), { recursive: true }); writeFileSync(join(d, p, 'a.ts'), p) } return d }
+
+/** A computer with a pretended docker: `is` is what there is, and every command is written down. */
+function world(o: { info?: object | string; kept?: Kept; build?: number; ends?: boolean; platform?: NodeJS.Platform; docker?: boolean } = {}) {
+  const is = { up: false, made: null as string | null, image: new Set<string>(), awake: typeof o.info !== 'string', said: '' }
+  const calls: string[][] = [], steps: string[] = []
+  let kept: Kept | null = o.kept ?? null
+  const ok = (out = '') => ({ code: 0, out, err: '' }), no = (err = 'no') => ({ code: 1, out: '', err })
+  const run: Run = async (cmd, a, x = {}) => {
+    if (x.signal?.aborted) return { code: null, out: '', err: 'aborted' }
+    if (!/docker(\.exe)?$/.test(cmd)) { calls.push([cmd, ...a]); is.awake = true; return ok() }
+    if (a[0] === 'info') return is.awake ? ok(JSON.stringify(typeof o.info === 'object' ? o.info : { OSType: 'linux', MemTotal: 8e9 })) : no(String(o.info))
+    if (a[0] !== 'logs' && !(a[1] === 'inspect')) calls.push(a)
+    if (a[0] === 'desktop') { is.awake = true; return ok() }
+    if (a[0] === 'image' && a[1] === 'inspect') return is.image.has(a.at(-1)!) ? ok('ok') : no()
+    if (a[0] === 'build') { x.line?.('#1 fetching'); if (o.build) return no('boom'); is.image.add(a[a.indexOf('-t') + 1]!); return ok() }
+    if (a[0] === 'run') { is.made = a.find((v) => v.startsWith(LABEL))!.split('=')[1]!; is.up = !o.ends; return ok() }
+    if (a[0] === 'start') { is.up = true; return ok() }
+    if (a[0] === 'stop') { is.up = false; return ok() }
+    if (a[0] === 'rm') { is.made = null; is.up = false; return ok() }
+    if (a[0] === 'container') return is.made === null ? no() : a[3]!.includes('RestartCount') ? ok(`${is.up} ${o.ends ? 3 : 0} 2026-12-24T00:00:00Z`) : ok(`${is.up} ${is.made}\n`)
+    if (a[0] === 'logs') { x.line?.('it broke'); return ok(is.said) }
+    if (a[0] === 'image' && a[1] === 'ls') return ok([...is.image].join('\n'))
+    if (a[0] === 'image' && a[1] === 'rm') { is.image.delete(a[2]!); return ok() }
+    throw new Error(a.join(' '))
+  }
+  let looks = 0
+  const src = source()
+  const here = new Here({
+    run, platform: o.platform ?? 'linux', env: { PATH: '/bin', HOME: '/home/me' }, source: src, timeZone: 'Europe/Berlin', kept: { get: () => kept, set: (k) => { kept = k } },
+    changed: () => { const s = here.state.step; if (s && s !== steps.at(-1)) steps.push(s) }, exists: (p) => (o.docker === false ? false : /docker(\.exe)?$|Docker\.app$/.test(p)), freePort: async (n) => n + 1, wait: async () => {},
+    answers: async () => { if (!is.up) return false; looks++; is.said = ['== folders\n== runtime', '== bodies\n#5 fetching', '== open'][looks - 1] ?? ''; return looks > 3 },
+  })
+  return { here, is, calls, steps, src, kept: () => kept, again: () => { looks = 3; calls.length = 0; steps.length = 0 } }
+}
+const verbs = (calls: string[][]) => calls.map((c) => c.slice(0, c[0] === 'image' ? 2 : 1).join(' '))
+
+test('the first start builds the house, starts it, and follows it until its page answers', async () => {
+  const w = world()
+  assert.equal(await w.here.up(), true)
+  assert.deepEqual(w.steps, ['look', 'parts', 'start', 'runtime', 'bodies', 'open', 'ready'])
+  assert.deepEqual(verbs(w.calls).slice(0, 2), ['build', 'run'])
+  assert.equal(w.here.origin, 'http://127.0.0.1:8481')
+  assert.ok(w.kept()!.key.length >= 32)
+  const args = w.calls.find((c) => c[0] === 'run')!
+  assert.ok(args.includes('127.0.0.1:8481:8080'), 'only this computer reaches it')
+  assert.ok(!args.join(' ').includes(w.kept()!.key), 'the key is on no command line, only its hash')
+})
+
+test('the next start leaves alone what runs, starts what was stopped, and makes it anew only when it is another version', async () => {
+  const w = world()
+  await w.here.up()
+  w.again()
+  assert.equal(await w.here.up(), true)
+  assert.deepEqual(verbs(w.calls).filter((v) => v !== 'image ls'), [])
+  await w.here.stop()
+  w.again()
+  await w.here.up()
+  assert.deepEqual(verbs(w.calls).filter((v) => v !== 'image ls'), ['start'])
+  const before = w.kept()
+  writeFileSync(join(w.src, 'keeper', 'a.ts'), 'newer')
+  w.again()
+  await w.here.up()
+  await new Promise((r) => setTimeout(r, 5))
+  assert.deepEqual(verbs(w.calls), ['build', 'stop', 'rm', 'run', 'image ls', 'image rm'], 'built while the old one still runs')
+  assert.deepEqual(w.kept(), before)
+  assert.equal(w.is.image.size, 1)
+})
+
+test('sharing it opens it to the network, and is taken back when that fails', async () => {
+  const w = world()
+  await w.here.up()
+  w.again()
+  assert.equal(await w.here.share(true), true)
+  const args = w.calls.find((c) => c[0] === 'run')!
+  assert.ok(args.includes('0.0.0.0:8481:8080') && args.includes('0.0.0.0:8444:8444') && args.includes('BOARD_FED_PORT=8444'))
+  const bad = world({ ends: true, kept: { key: 'k', port: 1, boardPort: 2, shared: false } })
+  assert.equal(await bad.here.share(true), false)
+  assert.equal(bad.kept()!.shared, false)
+})
+
+test('it says plainly what is in the way', async () => {
+  const why = async (w: ReturnType<typeof world>) => { assert.equal(await w.here.up(), false); return w.here.state.trouble! }
+  assert.equal((await why(world({ docker: false }))).why, 'missing')
+  assert.equal((await why(world({ info: 'permission denied while trying to connect' }))).why, 'denied')
+  assert.match((await why(world({ info: 'Cannot connect to the Docker daemon' }))).words, /systemctl start docker/)
+  assert.match((await why(world({ info: { OSType: 'windows' } }))).words, /Linux containers/)
+  assert.match((await why(world({ info: { OSType: 'linux', MemTotal: 1e9 } }))).words, /memory/)
+  const built = await why(world({ build: 1 }))
+  assert.deepEqual([built.why, built.log], ['failed', '#1 fetching'])
+  assert.match((await why(world({ ends: true }))).log!, /it broke/)
+  assert.equal(unfit({ OSType: 'linux', MemTotal: 8e9, SecurityOptions: ['name=rootless'] })?.why, 'kind')
+})
+
+test('on a Mac and on Windows it starts Docker itself', async () => {
+  const mac = world({ platform: 'darwin', info: 'Cannot connect' })
+  assert.equal(await mac.here.up(), true)
+  assert.deepEqual(mac.calls[0], ['/usr/bin/open', '-g', '-a', 'Docker'])
+  const win = world({ platform: 'win32', info: 'Cannot connect' })
+  assert.equal(await win.here.up(), true)
+  assert.deepEqual(win.calls[0], ['desktop', 'start', '--detach'])
+})
+
+test('giving up ends it without a complaint', async () => {
+  const w = world()
+  const going = w.here.up()
+  w.here.cancel()
+  assert.equal(await going, false)
+  assert.deepEqual([w.here.state.trouble, w.here.state.step], [null, null])
+})
+
+test('docker is found where a Mac keeps it, though the app has no PATH of a terminal', () => {
+  assert.equal(findDocker('darwin', { PATH: '/usr/bin', HOME: '/Users/me' }, (p) => p === join('/Users/me/.orbstack/bin', 'docker')), join('/Users/me/.orbstack/bin', 'docker'))
+  assert.equal(findDocker('linux', {}, () => false), null)
+})
+
+test('a house is known by all that it is made from, but not by what is only there for tests', () => {
+  const d = source(), a = fingerprint(d)
+  writeFileSync(join(d, 'keeper', 'node_modules', 'x'), '1')
+  mkdirSync(join(d, 'engine', 'test')); writeFileSync(join(d, 'engine', 'test', 'x'), '1')
+  assert.equal(fingerprint(d), a)
+  writeFileSync(join(d, 'deploy', 'b'), '1')
+  assert.notEqual(fingerprint(d), a)
+})
+
+test('a free port is found, and the house is run as its start script needs it', async () => {
+  assert.equal(await freePort(10, async (p) => p > 12), 13)
+  const args = runArgs({ key: 'k', port: 8480, shared: false, boardPort: 8443 }, { image: 'i', hash: 'h', timeZone: 'UTC', passwordHash: 'p', keyHash: 'q' })
+  const entry = readFileSync(join(import.meta.dirname, '../../deploy/house/house-entry.sh'), 'utf8')
+  assert.match(entry, /\/house\/\$d/)
+  for (const a of ['--privileged', 'wren-house:/house', 'WEB_APP_KEY_HASH=q', 'AROUND_HOST=host.docker.internal']) assert.ok(args.includes(a), a)
+  assert.ok(!args.some((a) => a.includes('docker.sock')), 'the computer’s own Docker is not given to it')
+})

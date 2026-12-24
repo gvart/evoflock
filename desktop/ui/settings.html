@@ -60,6 +60,9 @@ input[type=checkbox]:checked::before { left: auto; right: 3px; background: var(-
       <div class="set" role="radiogroup" aria-labelledby="l-theme"><span><b id="l-theme">Light or dark</b><span class="small">A choice made on the page itself comes first there.</span></span>
         <div class="pick"><label><input type="radio" name="theme" value="system">Like the computer</label><label><input type="radio" name="theme" value="light">Light</label><label><input type="radio" name="theme" value="dark">Dark</label></div></div>
       <form class="set" id="place"><span><b><label for="address">Your observatory</label></b><input class="field" id="address" autocomplete="off" autocapitalize="off" spellcheck="false"></span><button class="btn">Use it</button></form>
+      <div class="set" id="house-row" hidden><span><b>The house on this computer</b><span class="small" id="house-why" role="status"></span></span><button class="btn" id="house-go"></button></div>
+      <label class="set" id="share-row" hidden><span><b>Other computers may reach it</b><span class="small">Needed when creatures live on more than one, or to look from a phone. The house starts again when you change it.</span></span><input type="checkbox" id="share"></label>
+      <div class="set" id="add-row" hidden><span><b>Another computer for them</b><span class="small">A Raspberry Pi or a server with Linux joins this house.</span></span><button class="btn" id="add">Add a computer</button></div>
     </section>
     <section aria-labelledby="h-new">
       <h2 id="h-new">New versions</h2>
