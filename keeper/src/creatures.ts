@@ -12,6 +12,8 @@ export type CreatureEntry = {
   enabled: boolean
   /** the container it runs in now, as the runtime names it; its processes are told apart by this */
   containerId: string | null
+  /** a place for copies, one after the other: whoever lives here is not on the boards, and nothing of it stays */
+  copy?: true
 }
 
 /** Where things live on this host. */
@@ -39,7 +41,7 @@ export function readRegistry(keeperData: string): CreatureEntry[] {
     if (typeof o.id !== 'number' || !Number.isInteger(o.id) || o.id < 2 || o.runtime !== 'container' || typeof o.uid !== 'number') return []
     return [{
       id: o.id, runtime: 'container', uid: o.uid, createdAt: typeof o.createdAt === 'number' ? o.createdAt : 0,
-      enabled: o.enabled === true, containerId: typeof o.containerId === 'string' ? o.containerId : null,
+      enabled: o.enabled === true, containerId: typeof o.containerId === 'string' ? o.containerId : null, ...(o.copy === true ? { copy: true as const } : {}),
     }]
   }).sort((a, b) => a.id - b.id)
 }
@@ -51,21 +53,21 @@ export function writeRegistry(keeperData: string, list: CreatureEntry[]): void {
   renameSync(tmp, registryFile(keeperData))
 }
 
-export function updateEntry(keeperData: string, id: number, patch: Partial<Omit<CreatureEntry, 'id'>>): CreatureEntry {
+export function updateEntry(keeperData: string, id: number, patch: { [K in Exclude<keyof CreatureEntry, 'id'>]?: CreatureEntry[K] | undefined }): CreatureEntry {
   const list = readRegistry(keeperData)
   const i = list.findIndex((c) => c.id === id)
   if (i < 0) throw new Error(`no creature ${id}`)
-  list[i] = { ...list[i]!, ...patch }
+  list[i] = { ...list[i]!, ...patch } as CreatureEntry
   writeRegistry(keeperData, list)
   return list[i]!
 }
 
 /** A new container creature: the next free id, with its own uid. */
-export function addCreature(keeperData: string, now: number): CreatureEntry {
+export function addCreature(keeperData: string, now: number, copy = false): CreatureEntry {
   const list = readRegistry(keeperData)
   const id = Math.max(1, ...list.map((c) => c.id)) + 1
   if (id > MAX_CREATURES) throw new Invalid('no room for another creature')
-  const entry: CreatureEntry = { id, runtime: 'container', uid: FIRST_UID + id, createdAt: now, enabled: false, containerId: null }
+  const entry: CreatureEntry = { id, runtime: 'container', uid: FIRST_UID + id, createdAt: now, enabled: false, containerId: null, ...(copy ? { copy: true as const } : {}) }
   writeRegistry(keeperData, [...list, entry])
   return entry
 }

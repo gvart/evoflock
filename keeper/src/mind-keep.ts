@@ -39,7 +39,9 @@ const receive = (then) => {
   for (const f of [copy, copy + '-journal']) fs.rmSync(f, { force: true });
   process.stdin.pipe(fs.createWriteStream(copy)).on('finish', then);
 };
-const same = (db, a, b) => { if (db.prepare('SELECT 1 FROM (' + a + ' EXCEPT ' + b + ') LIMIT 1').get() || db.prepare('SELECT 1 FROM (' + b + ' EXCEPT ' + a + ') LIMIT 1').get()) throw new Error('its mind did not go back') };
+// looked at when everything is written: what it built into its tables could still change them
+const checks = [], same = (db, a, b) => { checks.push(() => compare(db, a, b)) };
+const compare = (db, a, b) => { if (db.prepare('SELECT 1 FROM (' + a + ' EXCEPT ' + b + ') LIMIT 1').get() || db.prepare('SELECT 1 FROM (' + b + ' EXCEPT ' + a + ') LIMIT 1').get()) throw new Error('its mind did not go back') };
 const whole = (db) => {
   for (const t of MIND) if (has(db, t)) db.exec('DELETE FROM main.' + t);
   for (const t of [...MIND].reverse()) {
@@ -49,6 +51,15 @@ const whole = (db) => {
     same(db, 'SELECT ' + c + ' FROM main.' + t, 'SELECT ' + c + ' FROM was.' + t);
   }
   states(db, [...STATE, 'work']);
+};
+// what acts by itself in its tables is part of how it is kept too. An engine that is newer than the version may have more
+const triggers = (db) => {
+  const v = (d) => db.prepare('PRAGMA ' + d + '.user_version').get().user_version;
+  if (v('main') !== v('was')) return;
+  const of = (d) => new Map(db.prepare('SELECT name, sql FROM ' + d + ".sqlite_schema WHERE type = 'trigger'").all().map((t) => [t.name, t.sql]));
+  const is = of('main'), then = of('was');
+  for (const [name, sql] of is) if (then.get(name) !== sql) db.exec('DROP TRIGGER main."' + name.replaceAll('"', '""') + '"');
+  for (const [name, sql] of then) if (is.get(name) !== sql) db.exec(sql);
 };
 const states = (db, keys) => {
   db.exec('DELETE FROM main.state WHERE key IN (' + list(keys) + ')');
@@ -84,8 +95,10 @@ if (op === 'mind-due') {
   db.exec('BEGIN IMMEDIATE');
   const now = due(db);
   if (now.is === 'due') {
+    triggers(db);
     (o.how === 'all' ? whole : self)(db);
     set(db, 'mindBack', String(now.last));
+    for (const c of checks) c();
     db.exec('COMMIT');
   } else db.exec('ROLLBACK');
   db.close();

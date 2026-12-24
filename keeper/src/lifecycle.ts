@@ -1,7 +1,7 @@
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, cpSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { brainState, chosenName, cleanName, closeBrain, StillOpen } from './brain-as.ts'
-import { readAs, readPlain, writeAs, type Owner } from './creature-fs.ts'
+import { brainState, chosenName, cleanName, closeBrain, endSignal, StillOpen, timeFor } from './brain-as.ts'
+import { readAs, readPlain, writeAs, writeLongAs, type Owner } from './creature-fs.ts'
 import { parseAccounts } from './accounts.ts'
 import type { CentralFor } from './central-accounts.ts'
 import { readLives, someoneLives, writeLives as putLives, type LifeEntry } from './lives.ts'
@@ -51,7 +51,10 @@ export type LifeEnv = {
   disconnect?: () => void
 }
 /** The genes someone is born from, and whose they were. */
-export type Seed = { genes: Genome['genes']; parents: Parent[]; generation: number }
+export type Seed = { genes: Genome['genes']; parents: Parent[]; generation: number; /** it is a copy of the first of `parents` */ whole?: WholeMind }
+/** A whole mind on its way: its file, by what its memories are found, whether one of them was deleted for good meanwhile, and
+ *  what is done when it is not needed any more. */
+export type WholeMind = { file: string; marks: [id: number, mark: string, made: number][]; spoilt: boolean; over(): void }
 export type NewLife = { /** given by whoever wakes it: a name, a line about itself, sides of its nature */ name?: string; about?: string; nature?: Partial<Nature>; seed?: Seed; model?: string; limit?: unknown; lifespanDays: number | null; mode: 'alone' | 'with'; firstMessage?: string; /** what it is to do first, kept as a goal of its own */ task?: string; lastNoteFrom?: number }
 export type Birth = { state: 'preparing' | 'failed'; lifeId: number; error?: string; /** what it will think with, while it is prepared */ model?: string }
 
@@ -74,6 +77,8 @@ export function readBirth(keeperData: string): Birth | null {
 /** A birth still marked preparing when the helper starts was cut off: it failed, and may be tried again. */
 export function abandonBirth(e: LifeEnv): void {
   const b = readBirth(e.keeperData)
+  // what a copy got before its life was written down is nobody's mind
+  if (b?.state === 'preparing' && someoneLives(e.keeperData) === false) rmSync(join(e.dataDir, 'brain.db'), { force: true })
   if (b?.state === 'preparing') writeFileSync(birthFile(e), JSON.stringify({ state: 'failed', lifeId: b.lifeId, error: 'the helper restarted during the birth; wake it again' } satisfies Birth))
 }
 
@@ -197,6 +202,21 @@ function takeAccounts(e: LifeEnv): void {
   if (e.central) try { dropAccounts(e, false) } catch (err) { console.error('its accounts could not be taken back:', (err as Error).message) }
 }
 
+/** Its data folder: everything goes but its config, and what is to stay in control. */
+function emptyData(e: LifeEnv, stays: string[]): void {
+  for (const f of readdirSync(e.dataDir)) {
+    if (f === 'config.json') continue
+    if (f === 'control') { for (const c of readdirSync(join(e.dataDir, f))) if (!stays.includes(c)) rmSync(join(e.dataDir, f, c), { recursive: true, force: true }); continue }
+    rmSync(join(e.dataDir, f), { recursive: true, force: true })
+  }
+}
+
+/** The mind of a copy, instead of genes. */
+async function giveWhole(e: LifeEnv, w: WholeMind): Promise<void> {
+  const brain = join(e.dataDir, 'brain.db'), fd = openSync(w.file, 'r')
+  try { await writeLongAs(e.owner, e.dataDir, brain, fd, timeFor(fstatSync(fd).size, 60_000), endSignal(brain)) } finally { closeSync(fd) }
+}
+
 /** A clean birth: a fresh brain, home, face and engine; the Claude login, the accounts it was given and the limits stay. */
 export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<void> {
   try {
@@ -206,12 +226,7 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     // how often the engine before this one did not start says nothing about the new one
     rmSync(join(e.keeperData, 'guard-state.json'), { force: true })
     forgetPause(e.keeperData)
-    // the data folder: everything but its config and limits
-    for (const f of readdirSync(e.dataDir)) {
-      if (f === 'config.json') continue
-      if (f === 'control') { for (const c of readdirSync(join(e.dataDir, f))) if (c !== 'limits.json') rmSync(join(e.dataDir, f, c), { recursive: true, force: true }); continue }
-      rmSync(join(e.dataDir, f), { recursive: true, force: true })
-    }
+    emptyData(e, ['limits.json'])
     dropHalves(e.backupDir)
     for (const f of existsSync(e.backupDir) ? readdirSync(e.backupDir) : []) if (isVersionFile(f)) rmSync(join(e.backupDir, f), { force: true })
     clearDir(join(e.creatureHome, 'home'))
@@ -226,10 +241,12 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     rmSync(join(e.creatureHome, 'engine'), { recursive: true, force: true })
     // the clone and install run as their own processes: the helper keeps answering meanwhile
     await ops.freshEngine(join(e.creatureHome, 'engine'))
-    const given = n.seed !== undefined || n.name !== undefined || n.about !== undefined || n.nature !== undefined
+    const whole = n.seed?.whole
+    const given = !whole && (n.seed !== undefined || n.name !== undefined || n.about !== undefined || n.nature !== undefined)
     // an older engine would pass its genes over, and nobody would know
     if (given && !existsSync(join(e.creatureHome, 'engine', 'src', 'genes.ts'))) throw new Invalid('the engine on its machine is older than genes; push the engine first')
     ops.forgetJournal()
+    if (whole) await giveWhole(e, whole)
 
     const bornAt = e.clock()
     const diesAt = n.lifespanDays === null ? null : bornAt + n.lifespanDays * DAY
@@ -242,6 +259,11 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     if (n.task !== undefined && !keepsTask) writeAs(e.owner, e.dataDir, join(e.dataDir, 'control', 'inbox', `${bornAt}-a-task.json`), JSON.stringify({ text: `This is for you to do first: ${n.task}` }))
     writeAs(e.owner, e.dataDir, lifeFile(e), JSON.stringify({ lifeId, bornAt, lifespanDays: n.lifespanDays, diesAt, mode: n.mode, inheritedNote: note, ...(n.task !== undefined && keepsTask ? { task: n.task } : {}) }), 0o640)
     dropBorn(e.keeperData)
+    // from here to the entry of its life nothing is waited for: whoever deletes a memory finds it there, or here
+    if (whole) {
+      if (whole.spoilt) throw new Invalid('a memory that it would have had was deleted meanwhile; try again')
+      writeBorn(e.keeperData, { lifeId, made: bornAt, parents: n.seed!.parents, marks: whole.marks })
+    }
     if (given) {
       // a memory that was deleted for good since the genes were read is not born again
       const gone = e.gone?.() ?? new Set<string>()
@@ -252,14 +274,15 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     }
     if (n.seed?.genes.look) { mkdirSync(e.backupDir, { recursive: true }); bornLike(e.backupDir, n.seed.genes.look, bornAt, n.lifespanDays) }
     if (n.firstMessage) writeAs(e.owner, e.dataDir, join(e.dataDir, 'control', 'inbox', `${bornAt}-first.json`), JSON.stringify({ text: n.firstMessage }))
-    writeLives(e, [...lives, { lifeId, name: n.name ?? null, bornAt, lifespanDays: n.lifespanDays, diesAt, mode: n.mode, diedAt: null, lastWords: null, archivePath: null, ...(n.seed ? { parents: n.seed.parents, generation: n.seed.generation } : {}) }])
+    writeLives(e, [...lives, { lifeId, name: n.name ?? null, bornAt, lifespanDays: n.lifespanDays, diesAt, mode: n.mode, diedAt: null, lastWords: null, archivePath: null, ...(n.seed ? { ...(whole ? { copyOf: n.seed.parents[0]! } : { parents: n.seed.parents }), generation: n.seed.generation } : {}) }])
     rmSync(birthFile(e), { force: true })
     ops.enableStart()
   } catch (err) {
     if (someoneLives(e.keeperData) === false) loseMind(e)
+    if (n.seed?.whole && someoneLives(e.keeperData) === false) { rmSync(join(e.dataDir, 'brain.db'), { force: true }); dropBorn(e.keeperData) }
     console.error(`the birth of life ${lifeId} failed:`, err instanceof Error ? err.message : err)
     writeFileSync(birthFile(e), JSON.stringify({ state: 'failed', lifeId, error: plainReason(err) } satisfies Birth))
-  }
+  } finally { n.seed?.whole?.over() }
 }
 
 // a birth or a death goes on without it; the helper's next start clears what is left
@@ -310,12 +333,13 @@ export async function checkDeath(e: LifeEnv): Promise<'died' | 'alive' | 'none'>
   const now = e.clock()
   const over = overNow(e, life)
   if (!over) { await lastName(e, life); return 'alive' }
-  const { byHand, end } = over
-  if (!waiting.has(waitingFor(e, life.lifeId))) e.ops.note(byHand ? `its life was ended by you (life ${life.lifeId}); it is archived` : `its life is over (life ${life.lifeId}); it is archived`)
+  const { byHand, end } = over, gone = life.copyOf ? 'it was a copy, and nothing of it is kept' : 'it is archived'
+  if (!waiting.has(waitingFor(e, life.lifeId))) e.ops.note(byHand ? `its life was ended by you (life ${life.lifeId}); ${gone}` : `its life is over (life ${life.lifeId}); ${gone}`)
   e.ops.stop()
   e.ops.disable()
   // its end may wait for its brain, and be tried again: its accounts are not left with it meanwhile
   takeAccounts(e)
+  if (life.copyOf) return wipeCopy(e, life, end?.at ?? now, byHand)
   const brain = join(e.dataDir, 'brain.db')
   const name = await lastName(e, life)
   // a death cut short is finished by the next check: every step can run again
@@ -353,6 +377,35 @@ export async function checkDeath(e: LifeEnv): Promise<'died' | 'alive' | 'none'>
   forgetPause(e.keeperData)
   waiting.delete(waitingFor(e, life.lifeId))
   return 'died'
+}
+
+const COPIES_KEPT = 20
+/** The end of a copy: nothing of what it was stays, only that it lived. Its log on the keeper's side is not touched. A wipe cut
+ *  short is done again by the next check. */
+function wipeCopy(e: LifeEnv, life: LifeEntry, at: number, byHand: boolean): 'died' {
+  // first what the recorder reads, so that it misses nothing
+  rmSync(join(e.dataDir, 'journal'), { recursive: true, force: true })
+  e.ops.forgetJournal()
+  emptyData(e, [])
+  clearDir(e.backupDir)
+  clearDir(e.creatureHome)
+  e.ops.creatureDir(join(e.creatureHome, 'home'))
+  rmSync(join(e.keeperData, CANVAS_DIR), { recursive: true, force: true })
+  loseMind(e)
+  dropBorn(e.keeperData)
+  const { diesAt, pausedMs } = lifeAt(life, readPause(e.keeperData), at)
+  const { mixed: _, ...was } = life
+  const entry: LifeEntry = { ...was, diesAt, diedAt: at, ...(byHand ? { endReason: ENDED_BY_YOU } : {}), ...(pausedMs ? { pausedMs } : {}), lost: 'It was a copy, so nothing of it was kept.' }
+  // the last ones are enough, and the numbers go on
+  writeLives(e, [...readLives(e.keeperData).filter((l) => l.lifeId !== life.lifeId), entry].sort((a, b) => a.lifeId - b.lifeId).slice(-COPIES_KEPT))
+  rmSync(endingFile(e), { force: true })
+  forgetPause(e.keeperData)
+  return 'died'
+}
+
+/** A copy becomes one like all others: a child of the one it was copied from, with everything of it. */
+export function keepCopy(keeperData: string): void {
+  putLives(keeperData, readLives(keeperData).flatMap(({ copyOf, ...l }) => (!copyOf ? [l] : l.diedAt !== null ? [] : [{ ...l, parents: [copyOf], generation: (l.generation ?? 1) + 1 }])))
 }
 
 /** Moves its brain into the archive, as one file that Lives can read. One that does not answer goes there under another

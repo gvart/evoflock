@@ -53,7 +53,7 @@ async function putBack(env: Env, owner: Owner, ix: Index, onCall: boolean, must 
 }
 
 /** Keeps it as it is now, or lets it change again. */
-export async function setLock(env: Env, owner: Owner, how: How | null, onCall: boolean, o: { knows: () => boolean; alone?: boolean }): Promise<{ version?: string }> {
+export async function setLock(env: Env, owner: Owner, how: How | null, onCall: boolean, o: { knows: () => boolean }): Promise<{ version?: string }> {
   const brain = join(env.dataDir, 'brain.db'), was = readIndex(env.backupDir)
   if (was.locked?.how === how) { if (how) tell(env, owner, how); return { version: was.locked!.id } }
   if (how === null && !was.locked) return {}

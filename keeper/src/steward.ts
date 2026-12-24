@@ -3,11 +3,12 @@ import { existsSync, lstatSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { failed, handle, refused, handleClaude, inhabited, mindHost, type HelperEnv, type Result, type Spent } from './helper.ts'
-import { addCreature, pathsOf, readRegistry, removeCreature, type Roots } from './creatures.ts'
+import { addCreature, pathsOf, readRegistry, removeCreature, updateEntry, type Roots } from './creatures.ts'
 import type { ContainerHost } from './container.ts'
 import type { ClaudeConnect } from './claude-auth.ts'
 import type { Owner } from './creature-fs.ts'
-import { abandonBirth, isOver, readBirth, type Seed } from './lifecycle.ts'
+import { clearCopies, copyFrom, parseCopy, type CopyOf } from './copies.ts'
+import { abandonBirth, checkNewLife, isOver, keepCopy, readBirth, type Seed, type WholeMind } from './lifecycle.ts'
 import { readLives } from './lives.ts'
 import { boardNames, chosenName, ending, endSignal } from './brain-as.ts'
 import { childGenes, parseWhich } from './genes-read.ts'
@@ -86,6 +87,9 @@ export function makeSteward(o: StewardOptions) {
   const troubles = new Map<number, string>()
   /** marks of memories that were deleted for good: a birth that has begun must not bring one back. No birth outlives this process */
   const gone = new Set<string>()
+  /** the minds of copies that are on their way: one that has a memory which is deleted now is not given to anybody */
+  const onTheWay = new Set<WholeMind>()
+  const isGone = (mark: string) => { gone.add(mark); for (const w of onTheWay) w.spoilt ||= w.marks.some(([, m]) => m === mark) }
   /** The names of all creatures but this one, now and before, and every name on the boards. */
   async function othersOf(id: number): Promise<string[]> {
     const board = join(o.roots.keeperData, 'board', 'board.db'), st = lstatSync(board, { throwIfNoEntry: false })
@@ -430,6 +434,56 @@ export function makeSteward(o: StewardOptions) {
     const r = await inTurn(creature, () => childGenes(env, env.owner ?? resolveOwner(env.dataDir), which, genes))
     return { genes: r.genes, parents: [{ creature, lifeId: r.life?.lifeId ?? null, name: r.name, version: which.version ?? null }], generation: (r.life?.generation ?? 1) + 1 }
   }
+  /** Somebody who is born with the whole mind of another. They live where copies live, one after the other. */
+  const taken = new Set<number>()
+  async function newCopy(of: CopyOf, runtime: unknown, n: Record<string, unknown>): Promise<Result> {
+    let id: number | null = null, whole: WholeMind | undefined, fresh = false
+    try {
+      if (runtime !== 'container') throw new Refused(400, 'a copy lives in a container')
+      const not = ['about', 'nature', 'lastNoteFrom'].filter((k) => k in n)
+      if (not.length) throw new Refused(400, `a copy is as the one it is of; it cannot be given: ${not.join(', ')}`)
+      const { name } = checkNewLife(n), env = ids().includes(of.creature) ? envFor(of.creature)! : null
+      if (!env) throw new Refused(404, 'no such creature')
+      if (n.model !== undefined && o.models) checkGive(o.models.dir, n.model, n.limit, other(n.model) ? await o.host.ready() : undefined)
+      const seed = await inTurn(of.creature, async () => {
+        const owed = new Set(readOwed(o.roots.keeperData).filter((k) => k.left.includes(of.creature)).flatMap((k) => k.marks))
+        const s = await copyFrom(env, env.owner ?? resolveOwner(env.dataDir), of, { keeperData: o.roots.keeperData, owed, ...(name !== undefined ? { name } : {}) })
+        const { over } = s.whole
+        whole = Object.assign(s.whole, { over: () => { onTheWay.delete(s.whole); over() } })
+        onTheWay.add(whole)
+        return s
+      })
+      const free = readRegistry(o.roots.keeperData).find((c) => c.copy && !taken.has(c.id) && inhabited(envFor(c.id)!) === false && readBirth(pathsOf(o.roots, c.id).keeper)?.state !== 'preparing')
+      fresh = !free
+      const at = id = free?.id ?? addCreature(o.roots.keeperData, o.clock(), true).id
+      taken.add(at)
+      o.host.prepare(at)
+      const r = await run(at, { ...n, ...(name === undefined && seed.parents[0]!.name ? { name: seed.parents[0]!.name } : {}) }, { ...envFor(at)!, seed })
+      if (!r.ok) throw new Refused(r.status ?? 409, r.error ?? 'it could not be woken')
+      whole = undefined // the birth sees to it
+      return { ...r, creatureId: at }
+    } catch (err) {
+      whole?.over()
+      if (fresh && id !== null) removeCreature(o.roots.keeperData, id)
+      return refused('a copy', err)
+    } finally { if (id !== null) taken.delete(id) }
+  }
+  /** A copy that is to stay: from now on it is a creature like the others, on the boards and with an end that is kept. */
+  const copyKeep = (id: number, env: HelperEnv): Promise<Result> => inTurn(id, async () => {
+    try {
+      const life = nowLiving(env)
+      if (!life?.copyOf || isOver({ ...env, ...env.life! })) throw new Refused(409, 'no copy lives there')
+      const runs = env.life!.ops.active()
+      if (runs && !await asleep(id, env)) throw new Refused(409, 'it is awake; try again when it sleeps')
+      if (nowLiving(env)?.lifeId !== life.lifeId) throw new Refused(409, 'no copy lives there')
+      updateEntry(o.roots.keeperData, id, { copy: undefined })
+      keepCopy(env.life!.keeperData)
+      o.host.prepare(id)
+      // it reads where the boards are when it starts
+      if (runs) { env.service('stop'); env.service('start') }
+      return { ok: true }
+    } catch (err) { return refused('copy-keep', err) }
+  })
   // ---- mixing, the lab's money, and the family tree
   const spentByLab = () => askSpent<LabSpent>(o.models!.dir, o.models!.relayPort, '/spend/lab', (v) => sums(v, ['day', 'open', 'broken', 'ends', 'all']))
   const mixing = makeMixing({
@@ -491,7 +545,7 @@ export function makeSteward(o: StewardOptions) {
     // two can have been mixed into each other: each word goes out from each only once
     const told = new Set<string>()
     const keep = () => writeOwed(dir, [...still, ...todo])
-    for (const k of todo) for (const m of k.marks) gone.add(m)
+    for (const k of todo) for (const m of k.marks) isGone(m)
     keep()
     for (let k = todo[0]; k; k = todo[0]) {
       forgetInGenomes(dir, new Set(k.marks))
@@ -511,7 +565,7 @@ export function makeSteward(o: StewardOptions) {
             if (r.left?.length) kinLeft.add(id)
             // what came of it there may have gone on to its own children, in other words
             const fresh = (r.marks ?? []).filter((x) => !told.has(`${id} ${x}`))
-            for (const x of fresh) { gone.add(x); told.add(`${id} ${x}`) }
+            for (const x of fresh) { isGone(x); told.add(`${id} ${x}`) }
             if (fresh.length) todo.push(owedBy(id, env, fresh))
           }
         } catch (err) { console.error(`a deleted memory could not be looked for in creature ${id}:`, (err as Error).message); ok = false }
@@ -548,6 +602,11 @@ export function makeSteward(o: StewardOptions) {
     if (rest?.do === 'creature-new') {
       if (o.accounts) sweep(o.accounts)
       const { runtime, from, ...n } = rest
+      try {
+        const of = parseCopy(from)
+        if (of) return id === 1 && (cmd as Record<string, unknown>).creature === undefined ? await newCopy(of, runtime, n) : { ok: false, status: 400, error: 'a copy gets a place of its own' }
+        if (readRegistry(o.roots.keeperData).some((c) => c.id === id && c.copy)) throw new Refused(409, 'only copies live there')
+      } catch (err) { return failed('a copy', err) }
       let seed: Seed | undefined
       if (from !== undefined) try { seed = await seedFrom(from) } catch (err) { return failed('a birth', err) }
       const born = (env: HelperEnv): HelperEnv => (seed ? { ...env, seed } : env)
@@ -590,6 +649,7 @@ export function makeSteward(o: StewardOptions) {
       if (why) throw new Refused(409, why)
     } catch (err) { return failed('wake-now', err) }
     const what = typeof rest?.do === 'string' ? rest.do : ''
+    if (what === 'copy-keep') return Object.keys(rest).length > 1 ? { ok: false, status: 400, error: 'copy-keep takes nothing else' } : copyKeep(id, env)
     if (o.accounts && what.startsWith('accounts-')) return handleOwn(o.accounts, rest, id, env)
     if (what === 'memory-forget') {
       const { marks, ...r } = await run(id, rest, env)
@@ -658,6 +718,7 @@ export function makeSteward(o: StewardOptions) {
     settleMinds: async (start = false): Promise<void> => { await Promise.all(ids().map((id) => settle(id, start))) },
     /** At the helper's start: a container creature's birth that was running is over, as creature 1's is. */
     abandonBirths(): void {
+      clearCopies(o.roots.keeperData)
       for (const c of readRegistry(o.roots.keeperData)) {
         const h = envFor(c.id)!
         try { abandonBirth({ dataDir: h.dataDir, backupDir: h.backupDir, creatureHome: h.creatureHome, clock: h.clock, owner: h.owner!, ...h.life! }) } catch (err) { console.error(`birth state of creature ${c.id}:`, err) }
@@ -707,7 +768,7 @@ export function makeSteward(o: StewardOptions) {
     async growAll(): Promise<void> {
       const all = ids().flatMap((id) => {
         const env = envFor(id), life = env && nowLiving(env)
-        if (!env?.life || !life || isOver({ ...env, ...env.life })) return []
+        if (!env?.life || !life || life.copyOf || isOver({ ...env, ...env.life })) return []
         try { return [{ id, env, life, keeperData: env.life.keeperData, was: readGrowth(env.backupDir) }] } catch { return [] } // readGrowth said why
       })
       const rules = readRules(o.roots.keeperData)
