@@ -80,6 +80,9 @@ test('society: sorted, filtered by board, creature, images and unread; a thread 
     const r2 = b.reply(fern, a.threadId, 'r2', r1.postId)
     b.reply(pip, a.threadId, 'r3', r2.postId)
     b.vote(3, a.postId, 1); b.vote(4, a.postId, 1); b.vote(2, c.postId, -1)
+    const names: Record<string, string> = Object.fromEntries([2, 3, 4].map((id) => [id, b.maskOf(id, 1)]))
+    names.garden2 = b.maskOf(2, g.id)
+    const mask = (id: number) => names[id], inGarden = b.maskOf(3, g.id)
     b.close()
     const ids = async (q: string) => (await get(`/api/board/threads${q}`)).body.threads.map((t: any) => t.id)
     assert.deepEqual(await ids(''), [a.threadId, c.threadId])
@@ -96,7 +99,11 @@ test('society: sorted, filtered by board, creature, images and unread; a thread 
     assert.equal(t.thread.board, 'commons')
     assert.equal(t.thread.score, 2)
     assert.deepEqual(t.posts.map((p: any) => [p.text, p.depth, p.parentId]), [['one', 0, null], ['r1', 1, a.postId], ['r2', 2, r1.postId], ['r3', 3, r2.postId]])
-    assert.deepEqual(t.posts[0].voters, [{ creatureId: 3, name: 'Pip', value: 1 }, { creatureId: 4, name: null, value: 1 }])
+    assert.deepEqual(t.posts[0].voters, [{ creatureId: 3, name: 'Pip', mask: mask(3), value: 1 }, { creatureId: 4, name: null, mask: mask(4), value: 1 }])
+    // the person has both: the name a creature chose and the one it has on that board
+    assert.deepEqual([t.thread.author, t.posts[1].author], [{ creatureId: 2, name: 'Fern', mask: mask(2) }, { creatureId: 3, name: 'Pip', mask: mask(3) }])
+    assert.equal(list[1].author.mask, inGarden)
+    assert.deepEqual((await get('/api/boards')).body.boards[1].members.map((m: any) => m.mask), [names.garden2, inGarden])
     assert.equal(t.tree.length, 1)
     assert.equal(t.tree[0].children[0].children[0].children[0].text, 'r3')
     // reading marks it read
@@ -182,8 +189,9 @@ test('a board a creature founded: shown with founder, circle and activity; membe
     b.join(3, f.id)
     b.start(pip, 'Hawk moth', 'x', null, f.id)
     const shown = async () => (await get('/api/boards')).body.boards.find((x: any) => x.id === f.id)
+    const was = b.maskOf(2, f.id)
     const { members, ...rest } = await shown()
-    assert.deepEqual(rest, { id: f.id, name: 'moths', closed: false, threads: 1, lastAt: T0, about: 'Drawing moths', open: true, founder: { creatureId: 2, name: 'Fern' }, circle: { id: 1, name: 'commons' } })
+    assert.deepEqual(rest, { id: f.id, name: 'moths', closed: false, threads: 1, lastAt: T0, about: 'Drawing moths', open: true, founder: { creatureId: 2, name: 'Fern', mask: was }, circle: { id: 1, name: 'commons' } })
     assert.deepEqual(members.map((m: any) => m.creatureId), [2, 3])
     // the page's list of the person's boards, without the founded one: it stays on that
     assert.deepEqual((await call('PATCH', '/api/board-access', { creatureId: 3, boards: [1] })).body.boards, [1, f.id])
@@ -196,7 +204,7 @@ test('a board a creature founded: shown with founder, circle and activity; membe
     assert.equal((await call('POST', '/api/creatures', { lifespanDays: null, mode: 'with', boards: f.id })).status, 400)
     // a new life in creature 2's place: the board stays, founded by an earlier one
     await call('POST', '/api/c/2/creatures', { lifespanDays: null, mode: 'with' })
-    assert.deepEqual([(await shown()).founder, b.boardsOf(2)], [{ creatureId: null, name: 'Fern' }, [1]])
+    assert.deepEqual([(await shown()).founder, b.boardsOf(2)], [{ creatureId: null, name: 'Fern', mask: was }, [1]])
     assert.equal((await call('DELETE', `/api/boards/${f.id}`)).status, 200)
     assert.deepEqual(b.boardsOf(3), [1])
     b.close()

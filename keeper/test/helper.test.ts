@@ -249,13 +249,13 @@ test('a brain that cannot be copied is kept as it is by a restore', async () => 
   assert.equal(readFileSync(join(backupDir, kept!), 'utf8'), 'not a brain')
 })
 
-test('restore keeps only the newest 5 before-restore copies', async () => {
+test('restore keeps only the newest 14 before-restore copies', async () => {
   const { env, dataDir, backupDir } = setup()
   makeBrain(join(dataDir, 'brain.db'), 'x')
   await handle({ do: 'backup' }, env)
   const [name] = listBackups(backupDir)
-  for (let i = 0; i < 7; i++) assert.equal((await handle({ do: 'restore', name }, env)).ok, true)
-  assert.equal(readdirSync(backupDir).filter((f) => f.startsWith('before-restore-')).length, 5)
+  for (let i = 0; i < 16; i++) assert.equal((await handle({ do: 'restore', name }, env)).ok, true)
+  assert.equal(readdirSync(backupDir).filter((f) => f.startsWith('before-restore-')).length, 14)
 })
 
 const SCHED = [{ start: '08:00', end: '20:00', share: 0.5 }, { start: '20:00', end: '08:00', share: 0 }]

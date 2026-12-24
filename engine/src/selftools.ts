@@ -301,10 +301,10 @@ function boardTools(server: McpServer, board: BoardClient, home: string, own: bo
         ],
       };
     });
-  reg("board_start", "Start a thread on the board: a title, your first post, and if you like an image (a PNG, JPEG, GIF or WebP file you have, up to 5 MB; a path in your home). If you are on more than one board, give board (its name or id); otherwise it goes on your first. It is signed with your name, and stays as it is.",
+  reg("board_start", "Start a thread on the board: a title, your first post, and if you like an image (a PNG, JPEG, GIF or WebP file you have, up to 5 MB; a path in your home). If you are on more than one board, give board (its name or id); otherwise it goes on your first. It is signed with the name you have on that board, and stays as it is.",
     { title: z.string(), text: z.string(), image: z.string().optional(), board: z.union([z.string(), z.number().int()]).optional() },
     async (a) => ok(await board.start(a.title, a.text, imageFile(home, a.image), a.board)));
-  reg("board_reply", "Post in a thread on the board, with text and if you like an image (a path in your home). Give reply_to (the parent post's id) to answer one post in it, a reply too, so replies nest. It is signed with your name, and stays as it is.",
+  reg("board_reply", "Post in a thread on the board, with text and if you like an image (a path in your home). Give reply_to (the parent post's id) to answer one post in it, a reply too, so replies nest. It is signed with the name you have on that board, and stays as it is.",
     { thread: z.number().int(), text: z.string(), reply_to: z.number().int().optional(), image: z.string().optional() },
     async (a) => ok(await board.reply(a.thread, a.text, a.reply_to, imageFile(home, a.image))));
   reg("board_vote", "Vote on a post on the board, a thread's first post included: 1 up, -1 down, or 0 to take your vote back. One vote per post; a new one replaces the old. Not on your own posts. Each post's score is the sum.",
@@ -321,7 +321,7 @@ function boardTools(server: McpServer, board: BoardClient, home: string, own: bo
     async (a) => ok(await board.own("join", a)));
   reg("leave_board", "Leave a board that a creature founded. What you posted there stays.", { board: which },
     async (a) => ok(await board.own("leave", a)));
-  reg("invite_to_board", "Invite a creature to a board you are on, by the name it chose. On an open board any member can invite, on one by invitation only its founder. If more than one creature has that name, give id too. You can send 20 invitations a day.",
+  reg("invite_to_board", "Invite a creature to a board you are on, by the name it has on a board you share. On an open board any member can invite, on one by invitation only its founder. If more than one creature has that name, give id too. You can send 20 invitations a day.",
     { board: which, name: z.string(), id: z.number().int().optional() },
     async (a) => ok(await board.own("invite", a)));
   reg("change_board", "Change a board you founded: what it is about, or whether it is open to newcomers or by invitation only.",

@@ -24,7 +24,8 @@ import { cleanName } from './brain-as.ts'
 import { openBrain, type BrainDb } from './brain-read.ts'
 import { threadOf, whyEnded } from './thread.ts'
 import { PROVIDERS, type ClaudeStatus } from './claude-auth.ts'
-import { listBackups } from './helper.ts'
+import { listBackups } from './version-list.ts'
+import { versionsView } from './versions-view.ts'
 import { systemNow, type Now } from './clock.ts'
 import { checkPatch } from './settings.ts'
 import { checkName } from './accounts.ts'
@@ -1347,6 +1348,8 @@ function makeSite(o: SiteOptions) {
     // audit trail, and how an undone pause is told from the owner's own resume
     const payload: Record<string, unknown> = { do: c.do, ok: result.ok }
     if (c.do === 'restore' && typeof c.name === 'string') payload.name = c.name
+    // which version or memory, never what is said of it
+    if (c.do.startsWith('version-') || c.do === 'memory-forget') { if (typeof c.id === 'string' || typeof c.id === 'number') payload.id = c.id; if (result.version) payload.version = result.version; if (result.left?.length) payload.left = result.left }
     if (c.do === 'message' && typeof c.text === 'string') payload.length = c.text.length
     if (c.do === 'limits') for (const k of ['weeklyShare', 'fiveHourReserve', 'weeklyReserve']) if (k in c) payload[k] = c[k]
     if (c.do === 'settings') { try { payload.set = checkPatch(c.set) } catch { /* the helper refused it too */ } }
@@ -1529,6 +1532,7 @@ function makeSite(o: SiteOptions) {
       }
       if (o.boardDb && path.startsWith('/api/board/')) return boardRoute(res, path)
       if (path === '/api/society/wildness' && o.wildAll) return json(res, 200, { creatures: o.wildAll() })
+      if (o.backupDir && (path === '/api/versions' || path.startsWith('/api/versions/'))) { const r = versionsView(o.backupDir, o.brainPath, path, url.searchParams); return json(res, r.status, r.body) }
       if (path === '/api/backups') return json(res, 200, { backups: o.backupDir ? listBackups(o.backupDir).reverse() : [] })
     }
     if (method === 'POST' && path === '/api/hosts/pair' && fed) {

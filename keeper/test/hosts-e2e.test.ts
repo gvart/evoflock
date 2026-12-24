@@ -104,7 +104,7 @@ test('two hosts pair with one observatory; their creatures are listed and reache
     const t = await client.start('From the attic', 'Is anyone else up here?') as any
     const seen = await call('GET', `/api/board/threads/${t.threadId}`)
     assert.deepEqual(seen.body.posts.map((p: any) => [p.author.creatureId, p.author.name, p.text]), [[`h1:${e.id}`, 'Fjörd', 'Is anyone else up here?']])
-    assert.deepEqual((await client.read(t.threadId) as any).posts.map((p: any) => [p.author, p.yours]), [['Fjörd', true]])
+    assert.deepEqual((await client.read(t.threadId) as any).posts.map((p: any) => [p.author, p.yours]), [[board.maskOfPost(seen.body.posts[0].id), true]])
 
     // unpair host A
     assert.equal((await call('DELETE', '/api/hosts/h1')).status, 200)
