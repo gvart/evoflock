@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { existsSync, lstatSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { failed, handle, handleClaude, inhabited, mindHost, type HelperEnv, type Result, type Spent } from './helper.ts'
@@ -23,6 +23,7 @@ import { centralFor, centralNames, handleCentral, sweep } from './central-accoun
 import { handleConnections, letAllIn, takeBack, type Home } from './connections.ts'
 import { NoAnswer, resolveOwner } from './creature-fs.ts'
 import { OPENS_BRAIN } from './versions.ts'
+import { grow, nightOver, ordinary, readGrowth, readRules, setRules, type Growth } from './evolution.ts'
 import { BRAIN, readIndex, type Index } from './version-list.ts'
 
 const SILENT_MS = 60_000, MAX_PAUSE_MS = 5 * 60_000
@@ -416,6 +417,7 @@ export function makeSteward(o: StewardOptions) {
     if (typeof rest?.do === 'string' && rest.do.startsWith('model-')) return o.models ? handleModels(o.models.dir, rest) : { ok: false, error: 'models are not kept on this host' }
     if (typeof rest?.do === 'string' && rest.do.startsWith('account-')) return !o.accounts ? { ok: false, error: 'accounts are not kept on this host' } : ids().includes(id) ? handleCentral(o.accounts, living, rest, id) : { ok: false, status: 404, error: 'no such creature' }
     if (typeof rest?.do === 'string' && rest.do.startsWith('genome-')) return handleGenomes(rest)
+    if (rest?.do === 'evolution-rules') try { setRules(o.roots.keeperData, rest); return { ok: true } } catch (err) { return failed('evolution-rules', err) }
     if (typeof rest?.do === 'string' && rest.do.startsWith('connection-')) return !o.connections ? { ok: false, error: 'connections are not kept on this host' } : ids().includes(id) ? handleConnections(o.connections, living, rest, id, o.clock) : { ok: false, status: 404, error: 'no such creature' }
     if (rest?.do === 'creature-new') {
       if (o.accounts) sweep(o.accounts)
@@ -553,6 +555,29 @@ export function makeSteward(o: StewardOptions) {
         if (age > 0 && Object.values(list?.versions ?? {}).some((v) => v.why === 'night' && h.clock() - v.at <= age)) return
         const r = await run(id, { do: 'backup', why: 'night' }, h)
         if (!r.ok) console.error(`backup of creature ${id} failed:`, r.error)
+      }))
+    },
+    /** Counts the nights that are over, for everyone who lives here, and lets their bodies grow. A new body is kept as a
+     *  version. Called often: it does nothing until a night is over. */
+    async growAll(): Promise<void> {
+      const all = ids().flatMap((id) => {
+        const env = envFor(id), life = env && nowLiving(env)
+        if (!env?.life || !life || isOver({ ...env, ...env.life })) return []
+        try { return [{ id, env, life, keeperData: env.life.keeperData, was: readGrowth(env.backupDir) }] } catch { return [] } // readGrowth said why
+      })
+      const rules = readRules(o.roots.keeperData)
+      // the same for all, whoever comes first
+      const typical = ordinary(all.flatMap((c): Growth[] => (c.was ? [c.was] : [])))
+      await Promise.all(all.map(async ({ id, env, life, keeperData, was }) => {
+        const zone = (await handle({ do: 'settings-get' }, env)).timeZone ?? 'UTC'
+        try {
+          // it may have died meanwhile
+          if (!nightOver(was, life.bornAt, zone, o.clock()) || nowLiving(env)?.lifeId !== life.lifeId) return
+          mkdirSync(env.backupDir, { recursive: true })
+          if (!grow({ dir: env.backupDir, events: join(keeperData, 'events.db'), bornAt: life.bornAt, life: life.lifespanDays, zone, rules, typical }, o.clock())) return
+        } catch (err) { return console.error(`the body of creature ${id} did not grow:`, (err as Error).message) }
+        const r = await run(id, { do: 'backup', why: 'grew' }, env)
+        if (!r.ok) console.error(`the new body of creature ${id} was not kept as a version:`, r.error)
       }))
     },
     /** each creature's end, checked: what came of it, for every creature */

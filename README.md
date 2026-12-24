@@ -51,6 +51,7 @@ The rules that make it an honest experiment:
 |-----------|------------|
 | `engine/` | The creature. A Node service that runs its wakes (Claude on Claude Code, any other model on the `pi` coding agent, a program that only shares its name with the computer), keeps the brain (SQLite: memories, beliefs, goals with steps, messages), decides when to wake and sleep, and holds its founding text. The creature can change this code itself. |
 | `keeper/` | The observatory: web app, privileged helper (births, deaths, Pause, Restore, Claude connection, other models), sensors that record what the Pi actually did, the "said vs did" check, and each creature's canvas: a web page of its own, shown as a picture and run live in a frame it cannot leave. Plain HTML, CSS and JS, no build step. |
+| `desktop/` | The observatory as an app for Windows, Mac and Linux: a window, the system's bar, a chat at the edge of the screen. |
 | `mirror/` | An off-device copy of the record, so the creature can't rewrite its own history. |
 | `deploy/` | Install and update scripts for the Pi. |
 | `docs/`   | The design, stage reports, plans and the observatory design handoff. |
@@ -223,6 +224,7 @@ shows what was spent and what is left.
 ```bash
 cd engine && npm test && npx tsc --noEmit
 cd keeper && npm test && npx tsc --noEmit && npx playwright test
+cd desktop && npm test && npx tsc --noEmit    # more in desktop/README.md
 ```
 
 The engine's tests run against a fake model, so no Claude calls are made.

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { BORN_WITH, cardOf, FIRST_NATURE, GENES, guard, makeGenome, markOf, MAX_GENOME, mindFrom, only, parseGenes, parseGenome, seedOf, TRAITS, viewGenes, without, type Gene, type Private } from '../src/genes.ts'
 import { addGenome, forgetInGenomes, listGenomes, readBorn, readOwed } from '../src/genomes.ts'
+import { bodyView, bornLike } from '../src/evolution.ts'
 import { pathsOf } from '../src/creatures.ts'
 import { readLives } from '../src/lives.ts'
 import * as helper from '../src/helper.ts'
@@ -54,15 +55,16 @@ test('a secret cut in two sentences does not go along', () => {
 
 // ---- the file
 
+const LOOK = { sign: 'maker', shape: 'calm', second: 'friend', glow: null } as const
 const full = () => makeGenome(mind({
   nature: JSON.stringify({ curious: 10, careful: 90, playful: 50, talkative: 50, restless: 20 }), voice: JSON.stringify(['short', 'dry jokes']), self: 'I am Wren. I watch the tide.',
   nodes: [N(1, 'belief', 'The tide is late.', 0.9), N(2, 'preference', 'Rain over sun.'), N(3, 'skill', 'Draws maps.'), N(4, 'question', 'Where does it end?'), N(5, 'episode', 'I saw a boat.'), N(6, 'project', 'A map of the coast.')], goals: [{ id: 1, made: T, text: 'Finish the map.', reason: 'it is half done' }],
-}), nobody, { with: [...GENES], name: 'Wren', made: T, day: 12, generation: 2 })
+}), nobody, { with: [...GENES], name: 'Wren', made: T, day: 12, generation: 2, look: LOOK })
 
 test('what is given away can be brought in again, whole', () => {
   const g = full()
   assert.deepEqual(parseGenome(JSON.parse(JSON.stringify(g))), g)
-  assert.deepEqual(cardOf(g), { name: 'Wren', about: 'I am Wren.', made: T, day: 12, generation: 2, genes: { nature: 2, voice: 2, self: 1, beliefs: 1, skills: 1, dreams: 2, memories: 2 } })
+  assert.deepEqual(cardOf(g), { name: 'Wren', about: 'I am Wren.', made: T, day: 12, generation: 2, genes: { look: 1, nature: 2, voice: 2, self: 1, beliefs: 1, skills: 1, dreams: 2, memories: 2 } })
   // by number and time nobody outside could tell whose memory it was
   assert.equal(/"id"|"made":\d+,"kind"/.test(JSON.stringify(g.genes)), false)
   assert.deepEqual(Object.keys(only(g, ['nature', 'beliefs'])).sort(), ['beliefs', 'likes', 'nature'])
@@ -72,7 +74,7 @@ test('a file that is wrong anywhere is refused as a whole, in plain words', () =
   const g = full(), but = (o: object) => ({ ...g, ...o }), genes = (o: object) => but({ genes: { ...g.genes, ...o } })
   for (const [v, say] of [
     [null, /no \.genome file/], [{ format: 'x' }, /no \.genome file/], [but({ v: 2 }), /newer version/], [but({ name: ' ' }), /no name/], [but({ genes: [] }), /no genes/],
-    [genes({ nature: { curious: 101 } }), /its nature/], [genes({ nature: { evil: 1 } }), /its nature/], [genes({ voice: ['a', 'b', 'c', 'd', 'e'] }), /its voice/], [genes({ self: 7 }), /who it is/],
+    [genes({ nature: { curious: 101 } }), /its nature/], [genes({ nature: { evil: 1 } }), /its nature/], [genes({ look: { shape: 'calm' } }), /its look/], [genes({ look: { sign: 'dragon' } }), /its look/], [genes({ voice: ['a', 'b', 'c', 'd', 'e'] }), /its voice/], [genes({ self: 7 }), /who it is/],
     [genes({ beliefs: [{ text: 'fine' }, { text: '' }] }), /beliefs, number 2/], [genes({ beliefs: [{ text: 'x', kind: 'person' }] }), /beliefs, number 1/], [genes({ memories: [{ text: 'x', kind: 'person' }] }), /memories, number 1/],
     [genes({ skills: Array(1001).fill({ text: 'x' }) }), /up to 1000/], [but({ extra: 'x'.repeat(MAX_GENOME) }), /larger than 1 MB/],
   ] as const) assert.throws(() => parseGenome(v), say, String(say))
@@ -182,6 +184,22 @@ test('a child is born from a version, and from a life that is over', async () =>
   const c = await w.child({ creature: 1, life: 1 })
   assert.deepEqual(w.texts(c), ['As it is now.'])
   assert.equal(w.lifeOf(c).parents![0]!.lifeId, 1)
+})
+
+test('a child looks like the one it is born from, as it was then, and grows on from there', async () => {
+  const w = house()
+  assert.equal((await w.ok({ do: 'genes-get' })).genes!.genes[0]!.unknown, true)
+  bornLike(w.e.backupDir, LOOK, T, null)
+  const { version } = await w.ok({ do: 'version-save' })
+  const now = { ...LOOK, glow: 'storm' as const }
+  bornLike(w.e.backupDir, now, T, null)
+  const body = (id: number) => bodyView(join(w.keeperOf(id), 'backups'), T, T)
+  assert.deepEqual((await w.ok({ do: 'genes-get' })).genes!.genes[0], { gene: 'look', items: [], body: now })
+  assert.deepEqual((await w.ok({ do: 'genes-give' })).genome!.genes.look, now)
+  assert.deepEqual(body(await w.child({ creature: 1 }))!.body, now)
+  const then = body(await w.child({ creature: 1, version }))!
+  assert.deepEqual([then.body, then.stage, then.next!.what], [LOOK, 3, 'glow'])
+  assert.equal(body(await w.child({ creature: 1, with: ['nature'] })), null)
 })
 
 test('wrong asks for a birth are refused before anything is made', async () => {

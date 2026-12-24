@@ -8,6 +8,7 @@ import { readLives, someoneLives, type LifeEntry } from './lives.ts'
 import { readSetup, writeSetup } from './setup.ts'
 import { Invalid, plainReason } from './settings.ts'
 import { CANVAS_COPIES, CANVAS_DIR } from './canvas.ts'
+import { bornLike } from './evolution.ts'
 import { dropHalves, isVersionFile } from './version-list.ts'
 import { markOf, parseNature, seedOf, clean, type Genome, type Nature } from './genes.ts'
 import { dropBorn, writeBorn, type Parent } from './genomes.ts'
@@ -242,6 +243,7 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
       writeBorn(e.keeperData, { lifeId, made: bornAt, parents: n.seed?.parents ?? [], marks })
       writeAs(e.owner, e.dataDir, join(e.dataDir, 'genes.json'), JSON.stringify(file), 0o640)
     }
+    if (n.seed?.genes.look) { mkdirSync(e.backupDir, { recursive: true }); bornLike(e.backupDir, n.seed.genes.look, bornAt, n.lifespanDays) }
     if (n.firstMessage) writeAs(e.owner, e.dataDir, join(e.dataDir, 'control', 'inbox', `${bornAt}-first.json`), JSON.stringify({ text: n.firstMessage }))
     writeLives(e, [...lives, { lifeId, name: n.name ?? null, bornAt, lifespanDays: n.lifespanDays, diesAt, mode: n.mode, diedAt: null, lastWords: null, archivePath: null, ...(n.seed ? { parents: n.seed.parents, generation: n.seed.generation } : {}) }])
     rmSync(birthFile(e), { force: true })

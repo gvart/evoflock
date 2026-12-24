@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { bodyFrom, type Body } from './evolve.ts'
 import { COMMON, NameGuard } from './masks.ts'
 import { Invalid } from './settings.ts'
 
@@ -13,7 +14,7 @@ export type Nature = Record<(typeof TRAITS)[number], number>
 /** The nature of one that has none written down, as in the engine's genes.ts. */
 export const FIRST_NATURE: Nature = { curious: 80, careful: 50, playful: 50, talkative: 50, restless: 80 }
 /** What goes into a file when nobody chooses: memories and dreams can hold things about a person. */
-export const GIVEN: Gene[] = ['nature', 'voice', 'self', 'beliefs', 'skills']
+export const GIVEN: Gene[] = ['look', 'nature', 'voice', 'self', 'beliefs', 'skills']
 /** What goes into a new creature when nobody chooses. */
 export const BORN_WITH: Gene[] = [...GIVEN, 'dreams']
 
@@ -26,13 +27,13 @@ export type RawMind = { name: string | null; self: string | null; nature: Nature
 
 export type Stays = 'secret' | 'folder' | 'name'
 export type GeneItem = { id?: number; made?: number; kind?: Kind | 'goal'; text: string; reason?: string; strength?: number; /** why it never goes along */ stays?: Stays }
-export type GeneView = { gene: Gene; items: GeneItem[]; /** nothing is kept of it yet */ unknown?: true }
+export type GeneView = { gene: Gene; items: GeneItem[]; /** the look is no text */ body?: Body; /** nothing is kept of it yet */ unknown?: true }
 export type GenesView = { creature: string | null; nature: { now: Nature; /** where it began, when that is known */ born: Nature | null }; genes: GeneView[]; /** what goes along when nobody chooses */ given: Gene[] }
 
 type Item = { text: string; strength: number; valence: number; kind?: 'goal' | 'question' | 'episode' | 'project' | 'self'; reason?: string }
 export type Genome = {
   format: 'wren-genome'; v: 1; name: string; /** when it was written */ made: number; /** how old the creature was */ day: number | null; generation: number
-  genes: { nature?: Nature; likes?: Item[]; voice?: string[]; self?: string; beliefs?: Item[]; skills?: Item[]; dreams?: Item[]; memories?: Item[] }
+  genes: { look?: Body; nature?: Nature; likes?: Item[]; voice?: string[]; self?: string; beliefs?: Item[]; skills?: Item[]; dreams?: Item[]; memories?: Item[] }
 }
 export type Card = { name: string; about: string | null; made: number; day: number | null; generation: number; genes: Partial<Record<Gene, number>> }
 
@@ -133,7 +134,7 @@ const strongest = <T extends { strength: number; id: number }>(l: T[]): T[] => l
 const sentences = (t: string): string[] => t.split(/(?<=[.!?…]["'”’)]?\s)|(?<=\n)/).filter((s) => s.trim())
 
 /** The eight genes for a page: everything that is in them, and what of it never goes along. */
-export function viewGenes(mind: RawMind, p: Private): GenesView {
+export function viewGenes(mind: RawMind, p: Private, look: Body | null = null): GenesView {
   const why = guard(mind, p)
   const mark = (i: GeneItem, ...texts: string[]): GeneItem => { const s = texts.map(why).find((x) => x !== null); return s ? { ...i, stays: s } : i }
   const nodes = (g: Gene) => strongest(mind.nodes.filter((n) => KINDS[n.kind] === g)).map((n) => {
@@ -143,7 +144,7 @@ export function viewGenes(mind: RawMind, p: Private): GenesView {
   })
   const of = (gene: Gene): GeneView => {
     switch (gene) {
-      case 'look': return { gene, items: [], unknown: true }
+      case 'look': return look ? { gene, items: [], body: look } : { gene, items: [], unknown: true }
       case 'voice': return { gene, items: mind.voice.map((text) => mark({ text }, text)), ...(mind.voice.length ? {} : { unknown: true as const }) }
       case 'self': return { gene, items: sentences(mind.self ?? '').map((s) => mark({ text: s.trim() }, s)) }
       case 'dreams': return { gene, items: [...mind.goals.map((g) => mark({ id: g.id, made: g.made, kind: 'goal' as const, text: g.text, ...(g.reason ? { reason: g.reason } : {}) }, g.text, g.reason)), ...nodes('dreams')] }
@@ -155,11 +156,12 @@ export function viewGenes(mind: RawMind, p: Private): GenesView {
 
 const size = (g: Genome) => Buffer.byteLength(JSON.stringify(g))
 /** Writes the genes that were chosen, without what must stay. */
-export function makeGenome(mind: RawMind, p: Private, o: { with: Gene[]; name: string; made: number; day: number | null; generation: number }): Genome {
+export function makeGenome(mind: RawMind, p: Private, o: { with: Gene[]; name: string; made: number; day: number | null; generation: number; look?: Body | null }): Genome {
   const why = guard(mind, p), has = (g: Gene) => o.with.includes(g)
   const nodes = (kinds: Kind[]): Item[] => strongest(mind.nodes.filter((n) => kinds.includes(n.kind) && !why(n.text))).slice(0, MAX_LIST)
     .map((n) => ({ text: clean(n.text), strength: n.strength, valence: n.valence, ...(kinds.length > 1 || n.kind === 'question' ? { kind: n.kind as Item['kind'] } : {}) })).filter((n) => n.text)
   const genes: Genome['genes'] = {}
+  if (has('look') && o.look) genes.look = o.look
   if (has('nature')) { genes.nature = mind.nature; genes.likes = nodes(['preference']) }
   if (has('voice')) genes.voice = mind.voice.filter((v) => !why(v))
   if (has('self') && mind.self) {
@@ -190,6 +192,7 @@ export function parseGenome(v: unknown): Genome {
   if (!name) throw no('it has no name')
   if (!isObj(v.genes)) throw no('it has no genes')
   const from = v.genes, genes: Genome['genes'] = {}
+  if (from.look !== undefined) { const look = bodyFrom(from.look); if (!look) throw no('its look'); genes.look = look }
   if (from.nature !== undefined) { try { genes.nature = { ...FIRST_NATURE, ...parseNature(from.nature) } } catch { throw no('its nature') } }
   if (from.voice !== undefined) {
     if (!Array.isArray(from.voice) || from.voice.length > MAX_VOICE || !from.voice.every((x) => typeof x === 'string' && x.length <= MAX_VOICE_LINE)) throw no('its voice')
@@ -215,7 +218,7 @@ export function parseGenome(v: unknown): Genome {
 export function cardOf(g: Genome): Card {
   const { genes } = g, count = (n: number | undefined) => n ?? 0
   const about = genes.self ? sentences(genes.self)[0]!.trim() : null
-  const all: Record<Gene, number> = { look: 0, nature: genes.nature ? 1 + count(genes.likes?.length) : 0, voice: count(genes.voice?.length), self: genes.self ? 1 : 0, beliefs: count(genes.beliefs?.length), skills: count(genes.skills?.length), dreams: count(genes.dreams?.length), memories: count(genes.memories?.length) }
+  const all: Record<Gene, number> = { look: genes.look ? 1 : 0, nature: genes.nature ? 1 + count(genes.likes?.length) : 0, voice: count(genes.voice?.length), self: genes.self ? 1 : 0, beliefs: count(genes.beliefs?.length), skills: count(genes.skills?.length), dreams: count(genes.dreams?.length), memories: count(genes.memories?.length) }
   return { name: g.name, about: about && about.length > 160 ? `${about.slice(0, 159)}…` : about, made: g.made, day: g.day, generation: g.generation, genes: Object.fromEntries(Object.entries(all).filter(([, n]) => n > 0)) }
 }
 /** Leaves out the memories with these marks; null when it had none of them. */

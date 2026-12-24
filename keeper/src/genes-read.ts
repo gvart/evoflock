@@ -1,6 +1,8 @@
 import { closeSync, constants, existsSync, lstatSync, openSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseAccounts } from './accounts.ts'
+import { bodyNow } from './evolution.ts'
+import { bodyFrom, type Body } from './evolve.ts'
 import { brainState, readGenes } from './brain-as.ts'
 import { readAs, type Owner } from './creature-fs.ts'
 import { makeGenome, mindFrom, parseGenes, viewGenes, GIVEN, type Gene, type GenesView, type Genome, type Private, type RawMind } from './genes.ts'
@@ -35,7 +37,7 @@ export function parseGenesCommand(o: Record<string, unknown>): GenesCommand | nu
   return { do: o.do, ...which, ...(o.name !== undefined ? { name: genomeName(o.name) } : {}), ...(o.with !== undefined ? { with: parseGenes(o.with) } : {}) }
 }
 
-export type Read = { mind: RawMind; /** whose life it was; null where lives are not kept */ life: LifeEntry | null; /** how it was then */ at: number }
+export type Read = { mind: RawMind; /** its body; null before it grew one */ look: Body | null; /** whose life it was; null where lives are not kept */ life: LifeEntry | null; /** how it was then */ at: number }
 /** Reads a mind as the creature it is of, without the memories that are being deleted for good. */
 export async function readMind(env: HelperEnv, owner: Owner, w: Which): Promise<Read> {
   const brain = join(env.dataDir, 'brain.db')
@@ -50,16 +52,16 @@ export async function readMind(env: HelperEnv, owner: Owner, w: Which): Promise<
     if (life.diedAt !== null) {
       const file = life.archivePath ? join(life.archivePath, 'brain.db') : ''
       if (life.lost || !file || !lstatSync(file, { throwIfNoEntry: false })?.isFile()) throw new Refused(409, 'the memories of this life were not kept')
-      return { mind: await from(file, []), life, at: life.diedAt }
+      return { mind: await from(file, []), look: bodyFrom(bodyNow(join(life.archivePath!, 'backups'))?.body), life, at: life.diedAt }
     }
   }
   const life = lives.find((l) => l.diedAt === null) ?? null
   if ((env.life && lives.length > 0 && !life) || brainState(brain) === 'missing') throw new Refused(409, 'nobody lives here')
   const ix = readIndex(env.backupDir)
-  if (w.version === undefined) return { mind: mindFrom(await readGenes(owner, brain), ix.forgotten), life, at: env.clock() }
+  if (w.version === undefined) return { mind: mindFrom(await readGenes(owner, brain), ix.forgotten), look: bodyFrom(bodyNow(env.backupDir)?.body), life, at: env.clock() }
   const e = Object.hasOwn(ix.versions, w.version) ? ix.versions[w.version]! : null
   if (!e || e.gone !== undefined || !existsSync(join(env.backupDir, w.version))) throw new Refused(404, 'no such version')
-  return { mind: await from(join(env.backupDir, w.version), ix.forgotten), life, at: e.at }
+  return { mind: await from(join(env.backupDir, w.version), ix.forgotten), look: bodyFrom(e.grown?.body), life, at: e.at }
 }
 
 /** What must stay in this house: the names of the others, and the accounts it was given or made. */
@@ -75,19 +77,19 @@ async function privateOf(env: HelperEnv, owner: Owner): Promise<Private> {
 }
 
 export async function getGenes(env: HelperEnv, owner: Owner, w: Which): Promise<GenesView> {
-  const { mind } = await readMind(env, owner, w)
-  return viewGenes(mind, await privateOf(env, owner))
+  const { mind, look } = await readMind(env, owner, w)
+  return viewGenes(mind, await privateOf(env, owner), look)
 }
 /** The file to give away. */
 export async function giveGenes(env: HelperEnv, owner: Owner, c: Which & { name?: string; with?: Gene[] }): Promise<Genome> {
-  const { mind, life, at } = await readMind(env, owner, c)
+  const { mind, look, life, at } = await readMind(env, owner, c)
   const name = c.name ?? mind.name ?? life?.name ?? 'Unnamed'
-  return makeGenome(mind, await privateOf(env, owner), { with: c.with ?? GIVEN, name, made: env.clock(), day: life ? Math.max(1, Math.floor((at - life.bornAt) / 86_400_000) + 1) : null, generation: life?.generation ?? 1 })
+  return makeGenome(mind, await privateOf(env, owner), { with: c.with ?? GIVEN, name, made: env.clock(), day: life ? Math.max(1, Math.floor((at - life.bornAt) / 86_400_000) + 1) : null, generation: life?.generation ?? 1, look })
 }
 /** The genes for a child in the same house. The same things stay behind: a child has its own accounts, and whom its parent
  *  knows is not told to it. */
 export async function childGenes(env: HelperEnv, owner: Owner, w: Which, chosen: Gene[]): Promise<{ genes: Genome['genes']; life: LifeEntry | null; name: string | null }> {
-  const { mind, life } = await readMind(env, owner, w)
-  const g = makeGenome(mind, await privateOf(env, owner), { with: chosen, name: 'child', made: env.clock(), day: null, generation: 1 })
+  const { mind, look, life } = await readMind(env, owner, w)
+  const g = makeGenome(mind, await privateOf(env, owner), { with: chosen, name: 'child', made: env.clock(), day: null, generation: 1, look })
   return { genes: g.genes, life, name: mind.name ?? life?.name ?? null }
 }
