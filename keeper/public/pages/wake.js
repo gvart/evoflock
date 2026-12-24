@@ -105,6 +105,11 @@ function night(w) {
   if (!w.endedAt) return html`<p class="did">It goes over its memories now.</p>`
   return l.length ? html`<ol class="wst">${l.map((t) => html`<li style=${`--k:${K.Slept}`}><p class="did">${t}</p></li>`)}</ol>` : html`<p>${w.sleep?.status && w.sleep.status !== 'applied' ? 'It went over its memories, but nothing came of it this time.' : 'It went over its memories.'}</p>`
 }
+/** A picture of its screen is taken when a wake ends, where it has one; only the newest is kept to look at. */
+function screen(cx, w) {
+  const at = String(cx.house.chosen) === String(cx.id) ? cx.house.now?.shot?.at : null
+  return at && w.endedAt && at > w.endedAt - 60_000 && at < w.endedAt + 600_000 ? html`<h3 class="lab">Its screen when it ended</h3><img class="wsh" src=${of(cx.id).url(`/shot/latest?at=${at}`)} alt=${`The screen of ${nameOf(cx.creature)} at ${clock(at)}`}>` : ''
+}
 function told(cx, w) {
   if (!w) return html`<section class="stp" id="wd">${cx.state.lost ? html`<h2 class="wti">That wake isn’t known here</h2><p>It may be from an earlier life.</p>` : ''}</section>`
   const t = cx.state.told?.get(w.id), items = (t?.thread ?? []).filter((x) => x.kind === 'tools' || x.text), sleep = w.kind === 'sleep'
@@ -112,7 +117,7 @@ function told(cx, w) {
   return html`<section class="stp" id="wd" aria-label="The wake that is open"><p class="sm">${date(w.startedAt)}, ${clock(w.startedAt)}, ${how(w)}</p><h2 class="sf wti">${title(w)}</h2>${w.why ? html`<p class="wwy">It ended early: ${w.why}.</p>` : ''}
 ${sleep ? night(w) : t?.error ? html`<p>${t.error}</p>` : !t?.thread ? html`<div class="sk" style="height:160px"></div>` : items.length ? html`${t.cut ? html`<p class="sm" style="margin-bottom:12px">Only the last part of this wake is shown.</p>` : ''}<ol class="wst">${items.map((x, i) => { const key = `${w.id}.${x.at}.${i}`; return x.kind === 'tools' ? did(cx, x, key) : step({ thought: 'Thought', said: 'Said', decision: 'Decided' }[x.kind], x.at, longer(cx, key, x.kind === 'said' ? `“${x.text}”` : x.kind === 'decision' ? decided(x) : x.text), key) })}</ol>` : html`<p style="color:var(--t2)">${w.endedAt ? 'Nothing was written down of this wake.' : 'It has only just woken up.'}</p>`}
 ${w.note && w.endedAt ? html`<h3 class="lab">${sleep ? 'What it took from the night' : 'Its note to itself'}</h3><p class="sf wnt">“${w.note}”</p>` : ''}
-${t?.thread || t?.error || sleep ? html`<div class="tg wac">${project ? html`<a class="btn" href=${cx.href('files', { sub: project[0] })}>See what it made</a>` : ''}<a class="tx" href=${cx.href('wake', { sub: [w.id, 'steps'] })}>Every step</a></div>` : ''}</section>`
+${screen(cx, w)}${t?.thread || t?.error || sleep ? html`<div class="tg wac">${project ? html`<a class="btn" href=${cx.href('files', { sub: project[0] })}>See what it made</a>` : ''}<a class="tx" href=${cx.href('wake', { sub: [w.id, 'steps'] })}>Every step</a></div>` : ''}</section>`
 }
 
 // ---- the days

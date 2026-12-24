@@ -15,7 +15,7 @@ async function enter(page: Page, hash: string, o: { width?: number; theme?: stri
   const wrong: string[] = []
   await page.setViewportSize({ width: o.width ?? 1440, height: 900 })
   await page.addInitScript((t) => { if (!localStorage.getItem('theme')) localStorage.setItem('theme', t) }, o.theme ?? 'dark')
-  await page.goto(`${house.base}/new/${hash}`)
+  await page.goto(`${house.base}/${hash}`)
   await page.getByLabel('Password').waitFor()
   page.on('pageerror', (e) => wrong.push(String(e)))
   await signIn(page)
@@ -35,7 +35,7 @@ test('the size is kept by the house: another device has it too, and a refusal ta
   await expect(menu.getByRole('link', { name: 'Team' })).toHaveCount(0)
   await expect.poll(async () => (await read(page, '/setup')).size).toBe('one')
   const other = await browser.newPage()
-  await other.goto(`${house.base}/new/#/size`)
+  await other.goto(`${house.base}/#/size`)
   await signIn(other)
   await expect(other.getByRole('button', { name: /^Just one/ })).toHaveAttribute('aria-pressed', 'true')
   // and it can follow how many live there again, also where the old size was seen before
@@ -156,7 +156,7 @@ for (const [width, theme] of [[1440, 'dark'], [1000, 'light'], [390, 'dark'], [3
   const wrong = await enter(page, '#/app', { width, theme })
   if (width < 960) for (const name of ['Models', 'Connections', 'Computers', 'Size', 'Safety']) await expect(page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name })).toBeVisible()
   for (const at of ['app', 'size', 'safety', 'computers', 'c/1/limits']) {
-    await page.goto(`${house.base}/new/#/${at}`); await page.reload()
+    await page.goto(`${house.base}/#/${at}`); await page.reload()
     await page.locator('#page h1').waitFor(); await page.waitForTimeout(500)
     expect(await sideways(page), at).toBe(false)
     expect(await weak(page), at).toEqual([])
@@ -228,7 +228,7 @@ test('in the desktop app: what it does on this computer, what it tells, its key 
   await press(page, 'Look now')
   await expect(page.getByText('Version 0.2.0 is there.')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Download it' })).toHaveAttribute('href', 'https://github.com/gvart/wren/releases/tag/v0.2.0')
-  await page.goto(`${house.base}/new/#/size`)
+  await page.goto(`${house.base}/#/size`)
   await expect(page.getByRole('heading', { level: 1, name: 'How much do you want to see?' })).toBeVisible()
   await expect.poll(() => page.evaluate(() => (window as unknown as { listens(): boolean }).listens())).toBe(false)
   expect(wrong).toEqual([])

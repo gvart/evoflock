@@ -8,7 +8,7 @@ export async function enter(page: Page, base: string, hash: string, o: { width?:
   await page.setViewportSize({ width: o.width ?? 1440, height: o.height ?? 900 })
   // the frames of a canvas are closed in and have no storage
   await page.addInitScript((theme) => { if (window === top) localStorage.setItem('theme', theme) }, o.theme ?? 'dark')
-  await page.goto(`${base}/new/${hash}`)
+  await page.goto(`${base}/${hash}`)
   await page.getByLabel('Password').waitFor()
   page.on('pageerror', (e) => wrong.push(String(e)))
   page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) wrong.push(m.text()) })

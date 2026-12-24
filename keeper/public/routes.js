@@ -34,11 +34,22 @@ export function href(name, { c, sub } = {}) {
   const id = c ?? house.chosen ?? house.creatures.find((x) => x.alive)?.id ?? house.creatures[0]?.id
   return id === undefined || id === null ? '#/' : `#/c/${encodeURIComponent(id)}${name === 'home' && !tail ? '' : `/${name}${tail}`}`
 }
+// addresses of before 2027, in bookmarks and in older desktop apps: the page each one became
+const WAS = { now: 'home', project: 'files', saiddid: 'said', settings: 'limits', all: 'everyone', society: 'everyone', nursery: 'birth', review: 'lives', setup: 'start' }
+/** Where an address of before leads: {page, id}, `page` null for the chat with that creature. Null when it is none of those. */
+export function moved(hash) {
+  const part = hash.replace(/^#\/?/, '').split(/[/?]/).filter(Boolean), own = part[0] === 'c', name = own ? part[2] : part[0]
+  if (!name || (own && !/^[\w-]+$/.test(part[1]))) return null
+  const id = own ? part[1] : undefined
+  if (own && name === 'talk') return { page: null, id }
+  if (WAS[name]) return { page: !own && name === 'settings' ? 'app' : WAS[name], id }
+  return !own && PAGES.get(name)?.creature ? { page: name, id } : null
+}
 /** {page, id, sub} of an address, or null when there is no such page. */
 export function read(hash) {
   const part = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map((s) => { try { return decodeURIComponent(s) } catch { return s } })
   if (part[0] === 'c' && part[1]) { const p = PAGES.get(part[2] ?? 'home'); return p?.creature ? { page: p, id: part[1], sub: part.slice(3) } : null }
   if (!part.length) return { page: null, id: null, sub: [] }
   const p = PAGES.get(part[0])
-  return p ? { page: p, id: null, sub: part.slice(1) } : null
+  return p && !p.creature ? { page: p, id: null, sub: part.slice(1) } : null
 }

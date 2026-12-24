@@ -45,7 +45,7 @@ The rules that make it an honest experiment:
 1. **Install** the app on a Pi. Nothing runs yet.
 2. **Set up** in the browser: a password, what it thinks with (Claude, by subscription sign-in or a
    token, or [another model](#models)), energy limits, its day rhythm, and safety.
-3. **Wake a creature** in the nursery. Choose how long it lives (a day, a week, 30 days, a year,
+3. **Wake a creature.** Choose how long it lives (a day, a week, 30 days, a year,
    any number of days, or no end), and whether you'll stay with it or let it be on its own.
 4. **It lives.** Every wake it is told the day of its life and its days left. It picks its own name.
 5. **It dies** when its days run out. It gets one last wake to leave its last words.
@@ -97,7 +97,7 @@ deploy/push.sh <user>@<pi-host>
 deploy/push.sh <user>@<host> install --observatory
 ```
 
-**Host agent.** In the observatory, open Settings > Hosts and pair a host: it shows a one-time
+**Host agent.** In the observatory, open Settings > Computers and pair a host: it shows a one-time
 code (10 minutes) and the exact command. Then:
 
 ```bash
@@ -105,7 +105,7 @@ deploy/push.sh <user>@<host> install --host-agent --observatory http://<observat
 ```
 
 install.sh asks for the code on the host (it is never put on a command line). The host's creatures
-then appear in the observatory's creature switcher.
+then appear in the observatory's list of creatures.
 
 **Containers.** The Linux server needs Docker with Compose 2.30 or later (`docker compose version` tells),
 and `git` and `rsync` (`sudo apt install git rsync`). The Docker in Ubuntu's own packages can be too old:
@@ -183,8 +183,8 @@ A creature thinks with one model at a time. What works now:
 - **Any other server** with an OpenAI-style address, with a key if it wants one.
 - **None of these?** The observatory can [download a small free model](#a-small-free-model) and run it itself.
 
-To add one, open **Settings > Models > Add a model**: say where it is, pick it from the server's list,
-wait for the test, give it a name. Then choose it in the nursery for a new creature, or in Settings
+To add one, open **Settings > Models > Connect a model**: say where it is, pick it from the server's list,
+wait for the test, give it a name. Then choose it for a new creature when you wake one, or in its settings
 with **Change its model** for one that lives. It counts from the next wake, and the creature keeps
 its memories.
 
