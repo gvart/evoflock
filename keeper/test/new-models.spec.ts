@@ -232,3 +232,57 @@ for (const theme of ['dark', 'light']) {
     } finally { await x.close() }
   })
 }
+
+test('where no plan can be signed in to, Claude asks only for a key', async ({ page }) => {
+  const x = await modelsWorld()
+  try {
+    await enter(page, x.w.base, '#/models')
+    await page.evaluate(async () => {
+      const { connectAI } = await import('/new/pages/connections-forms.js' as string), { draw } = await import('/new/lib/view.js' as string), box = document.createElement('div')
+      document.querySelector('#page > .body')!.append(box); box.id = 'try'
+      const ai = connectAI({ plan: false, redraw: () => draw(box, ai.view()) }); draw(box, ai.view())
+    })
+    const box = page.locator('#try')
+    await expect(box).not.toContainText(/plan/i)
+    await box.getByRole('button', { name: 'Claude With a key' }).click()
+    await expect(box).toContainText('Make a key at Anthropic')
+    await expect(box).not.toContainText(/plan/i)
+    await box.getByLabel(/Paste the key/).fill('sk-ant-oat01-' + 'a'.repeat(60))
+    await box.getByRole('button', { name: 'Check the key' }).click()
+    await expect(box.getByRole('alert')).toHaveText('This is the token of a Claude plan, not a key.')
+  } finally { await x.close() }
+})
+
+test('the limits of one that thinks with a paid model speak of its money, not of a plan', async ({ page }) => {
+  const x = await paidWorld()
+  try {
+    const wrong = await enter(page, x.w.base, '#/models/new/openrouter')
+    await page.getByLabel(/^Paste the key/).fill('sk-or-v1-0123456789abcdef')
+    await press(page, 'Check the key')
+    await page.getByRole('radio', { name: /z\/plain/ }).click()
+    await press(page, 'Next')
+    await page.getByLabel('Dollars a day').fill('3')
+    await page.getByLabel('Dollars a week').fill('9.50')
+    await press(page, 'Next')
+    await press(page, 'Ask it now')
+    await expect(page.getByText('It can use tools')).toBeVisible({ timeout: 20_000 })
+    const id = x.entries()[0]!.id
+    expect(await page.evaluate(async (m) => (await fetch('/api/c/1/creature/model', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: m, limit: { kind: 'money', day: null, week: null } }) })).status, id)).toBe(200)
+    x.spent(id, 0.5)
+    await page.goto(`${x.w.base}/new/#/c/1/limits`)
+    await title(page, 'Wren’s day')
+    await expect(page.getByRole('heading', { name: 'What it may use of plain' })).toBeVisible()
+    await expect(page.getByText('It may spend all that this model may cost.')).toBeVisible()
+    await expect(page.locator('#page')).toContainText('$0.50 of $3.00')
+    await expect(page.locator('#page')).not.toContainText('Claude plan')
+    await press(page, 'Change this')
+    await page.getByRole('combobox', { name: /How much it may spend/ }).click()
+    await page.getByRole('option', { name: 'A part of its own' }).click()
+    await page.getByLabel('A day, in $').fill('2.50')
+    await page.getByLabel('A week, in $').fill('4')
+    await page.getByRole('button', { name: 'Give it' }).click()
+    await expect(page.locator('#page')).toContainText('$0.50 of $2.50')
+    await expect(page.locator('#page')).toContainText('at most $4.00')
+    expect(wrong).toEqual([])
+  } finally { await x.close() }
+})

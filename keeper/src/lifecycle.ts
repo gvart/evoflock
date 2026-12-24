@@ -277,7 +277,7 @@ export async function birth(e: LifeEnv, n: NewLife, lifeId: number): Promise<voi
     }
     if (n.seed?.genes.look) { mkdirSync(e.backupDir, { recursive: true }); bornLike(e.backupDir, n.seed.genes.look, bornAt, n.lifespanDays) }
     if (n.firstMessage) writeAs(e.owner, e.dataDir, join(e.dataDir, 'control', 'inbox', `${bornAt}-first.json`), JSON.stringify({ text: n.firstMessage }))
-    writeLives(e, [...lives, { lifeId, name: n.name ?? null, bornAt, lifespanDays: n.lifespanDays, diesAt, mode: n.mode, diedAt: null, lastWords: null, archivePath: null, ...(n.seed ? { ...(whole || n.seed.guest ? { copyOf: n.seed.parents[0]!, ...(n.seed.held ? { held: true as const } : {}) } : { parents: n.seed.parents, ...(n.seed.colours ? { colours: n.seed.colours } : {}) }), generation: n.seed.generation } : {}) }])
+    writeLives(e, [...lives, { lifeId, name: n.name ?? null, bornAt, lifespanDays: n.lifespanDays, diesAt, mode: n.mode, diedAt: null, lastWords: null, archivePath: null, ...(n.seed ? { ...(whole || n.seed.guest ? { copyOf: n.seed.parents[0]!, ...(n.seed.held ? { held: true as const } : {}) } : { parents: n.seed.parents.map(({ had: _h, ...p }) => p), ...(n.seed.colours ? { colours: n.seed.colours } : {}) }), generation: n.seed.generation } : {}) }])
     if (n.seed?.held) writeAs(e.owner, e.dataDir, join(e.dataDir, 'control', 'pause'), '')
     rmSync(birthFile(e), { force: true })
     ops.enableStart()
@@ -368,7 +368,7 @@ export async function checkDeath(e: LifeEnv): Promise<'died' | 'alive' | 'none'>
   const entry: LifeEntry = {
     lifeId: life.lifeId, name, bornAt: life.bornAt, lifespanDays: life.lifespanDays, diesAt, mode: life.mode,
     diedAt: end?.at ?? now, lastWords: end?.lastWords ?? null, archivePath: dest, ...(byHand ? { endReason: ENDED_BY_YOU } : {}), ...(lost ? { lost } : {}), ...(pausedMs ? { pausedMs } : {}),
-    ...(life.parents ? { parents: life.parents } : {}), ...(life.generation !== undefined ? { generation: life.generation } : {}), ...(life.mixed ? { mixed: life.mixed } : {}), ...(life.colours ? { colours: life.colours } : {}),
+    ...(life.parents ? { parents: life.parents } : {}), ...(life.generation !== undefined ? { generation: life.generation } : {}), ...(life.mixed ? { mixed: life.mixed } : {}), ...(life.colours ? { colours: life.colours } : {}), ...(life.toldFamily !== undefined ? { toldFamily: life.toldFamily } : {}),
   }
   rmSync(join(dest, 'life-entry.json'), { force: true })
   writeFileSync(join(dest, 'life-entry.json'), JSON.stringify(entry, null, 2) + '\n')
@@ -406,6 +406,13 @@ function wipeCopy(e: LifeEnv, life: LifeEntry, at: number, byHand: boolean): 'di
   rmSync(endingFile(e), { force: true })
   forgetPause(e.keeperData)
   return 'died'
+}
+
+/** Its person told it who it comes from. Nothing else here tells it, so nothing else knows. */
+export function toldFamily(keeperData: string, at: number): void {
+  const lives = readLives(keeperData)
+  if (!lives.some((l) => l.diedAt === null)) throw new Invalid('nobody lives here')
+  putLives(keeperData, lives.map((l) => (l.diedAt === null ? { ...l, toldFamily: at } : l)))
 }
 
 /** A copy becomes one like all others: a child of the one it was copied from, with everything of it. */

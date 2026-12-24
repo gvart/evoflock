@@ -1,0 +1,72 @@
+// Connecting something: which kind, the form, done.  #/connections/new  and  #/connections/new/<kind>
+import { post, put } from '../lib/api.js'
+import { icon } from '../lib/ui.js'
+import { html } from '../lib/view.js'
+import { sentence } from './connections-forms.js'
+import { sign } from './connections-brands.js'
+import { LOCKED, NOT_YET, mayForm, nameHere, names, startOf, valueField, whoForm, wrongOf } from './connections-parts.js'
+
+const GROUPS = [['accounts', 'Accounts'], ['make', 'To make things with'], ['tools', 'Tools'], ['own', 'Your own kinds']]
+export const back = (href, words) => html`<a href=${href} aria-label=${words} class="btn cnb">${icon('back', 20, 2)}</a>`
+
+export function chooseKind(cx) {
+  const q = (cx.state.kq ?? '').trim().toLowerCase(), all = cx.data.kinds.filter((k) => `${k.name} ${k.about}`.toLowerCase().includes(q))
+  return html`<div class="cnp"><div class="cnh">${back(cx.href('connections'), 'All connections')}<h1>What do you want to connect?</h1><label class="vh" for="ck">Search</label><input id="ck" class="fd" type="search" placeholder="Search" value=${cx.state.kq ?? ''} oninput=${(e, el) => cx.set({ kq: el.value })}></div>
+${GROUPS.map(([g, name]) => { const l = all.filter((k) => k.group === g); return l.length ? html`<section key=${g}><h2 class="lab">${name}</h2><div class="cng">${l.map((k) => html`<a class="cnk" key=${k.id} href=${cx.href('connections', { sub: ['new', k.id] })}>${sign(k.icon, 44)}<span><b class="el">${k.name}</b><span class="sm el">${k.about}</span>${k.usable ? '' : html`<span class="sm">Only kept, not used yet</span>`}</span></a>`)}</div></section>` : '' })}
+${all.length ? '' : html`<p class="asn" role="status">No service like that here. You can make a kind of your own for it.</p>`}
+<a class="cnk cno" key="else" href=${cx.href('connections', { sub: 'kind' })}>${sign('spark', 44)}<span><b>Something else</b><span class="sm">Make your own kind: an icon, a form and a guide.</span></span></a></div>`
+}
+
+/** The form that is open. A secret is only in here, and goes when the page does. */
+let form = null
+export const forget = () => { form = null }
+function begin(cx, kind) {
+  let name = kind.name
+  for (let i = 2; cx.data.connections.some((x) => x.name.toLowerCase() === name.toLowerCase()); i++) name = `${kind.name} ${i}`
+  form = { kind: kind.id, name, values: startOf(kind), guide: kind.guide, may: 'look', who: new Set(), wrong: {}, fail: '', tried: false, busy: false, done: null }
+}
+async function save(cx, kind, anyway) {
+  const f = form
+  if (f.busy) return
+  const show = (o) => { if (form === f) { Object.assign(f, o); cx.draw() } }
+  const stop = (o) => { show({ busy: false, ...o }); cx.el.querySelector('.cnp [aria-invalid]')?.focus() }
+  if (!f.name.trim()) return stop({ wrong: { '': 'Give it a name.' } })
+  if (cx.data.connections.some((x) => x.name.toLowerCase() === f.name.trim().toLowerCase())) return stop({ wrong: { '': 'You have a connection of this name already.' } })
+  const set = { kind: kind.id, name: f.name.trim(), values: f.values, guide: f.guide, may: f.may }
+  show({ busy: true, wrong: {}, fail: '', tried: false })
+  try {
+    if (kind.usable && !anyway) { const { test } = await post('/connections/test', set); if (!test.ok) return stop({ fail: test.say, tried: true }) }
+    const { id } = await post('/connections', set), who = cx.data.creatures.filter((c) => f.who.has(c.id)), given = [], bad = []
+    f.values = {}
+    let note = ''
+    for (const c of who) try { note = (await put(`/connections/${id}/creatures/${c.id}`, { give: true })).note ?? note; given.push(nameHere(c)) } catch (err) { bad.push(`${nameHere(c)}: ${err.message}`) }
+    // so that the list knows that it answered
+    if (kind.usable && !anyway) post(`/connections/${id}/test`).catch(() => {})
+    show({ busy: false, done: { id, name: set.name, given, bad, note } })
+    cx.el.querySelector('h1')?.focus()
+  } catch (err) {
+    if (err.status === 401) return
+    const wrong = err.body?.wrong
+    stop(wrong ? { wrong: Object.fromEntries(kind.fields.filter((x) => wrong[x.id]).map((x) => [x.id, wrongOf(x, wrong[x.id])])) } : { fail: sentence(err.message) })
+  }
+}
+export function newForm(cx) {
+  const kind = cx.data.kinds.find((k) => k.id === cx.sub[1])
+  if (!kind) return html`<div class="none"><h1>There is no such kind</h1><p>It may have been removed.</p><a class="btn pri" href=${cx.href('connections', { sub: 'new' })}>Choose another</a></div>`
+  if (form?.kind !== kind.id) begin(cx, kind)
+  const f = form, set = (o) => { Object.assign(f, o); cx.draw() }
+  if (f.done) {
+    const d = f.done
+    return html`<section class="cnd" key="done">${sign(kind.icon, 84)}<h1 tabindex="-1">${d.name} is ${kind.usable ? 'connected' : 'kept'}</h1><p class="sf">${kind.usable ? (d.given.length ? `${names(d.given)} ${d.note ? (d.given.length === 1 ? 'has it now.' : 'have it now.') : 'can use it from the next wake.'}` : 'Nobody has it yet. Tick someone when you like.') : NOT_YET}</p>${d.note ? html`<p class="asn">${sentence(d.note)}</p>` : ''}${d.bad.map((b) => html`<p class="aiw" role="alert">${sentence(b)}</p>`)}<div class="tg"><a class="btn pri" href=${cx.href('connections')}>See all connections</a><a class="btn" href=${cx.href('connections', { sub: d.id })}>Look at this one</a></div></section>`
+  }
+  const own = kind.own ? html`<a class="tx" href=${cx.href('connections', { sub: ['kind', kind.id] })}>Change this kind</a>` : ''
+  return html`<form class="cnp" key="form" novalidate onsubmit=${(e) => { e.preventDefault(); void save(cx, kind, false) }}><div class="cnh">${back(cx.href('connections', { sub: 'new' }), 'Choose another kind')}${sign(kind.icon, 52)}<div><h1>${kind.name}</h1><p class="sm">${kind.about}</p></div>${own}</div>
+${kind.usable ? '' : html`<p class="cnn">${icon('warn', 18)}<span>${NOT_YET}</span></p>`}
+<div class="cnc"><section class="bx cnv"><h2 class="h2">Values</h2>${valueField({ id: '', name: 'Name', type: 'text', needed: true, hint: 'What you call it. The creatures see this name.' }, { value: f.name, wrong: f.wrong[''] ?? '', set: (v) => set({ name: v, wrong: { ...f.wrong, '': '' } }) })}${kind.fields.map((x) => valueField(x, { value: f.values[x.id], wrong: f.wrong[x.id] ?? '', set: (v) => { f.values[x.id] = v; set({ wrong: { ...f.wrong, [x.id]: '' } }) } }))}</section>
+<section class="bx cnu"><h2 class="h2"><label for="cg">Guide</label></h2><p class="sm">What it is and how to use it, in your words. The creature reads this first.</p><textarea id="cg" class="fd mn" maxlength="6000" spellcheck="false" value=${f.guide} oninput=${(e, el) => set({ guide: el.value })}></textarea></section>
+<section class="cna">${kind.usable ? html`<h2 class="lab">What may they do with it?</h2>${mayForm(f.may, (may) => set({ may }))}${f.may === 'alone' ? html`<p class="asn">Whoever has to ask you first with everything still does. You can change that for each once it is connected.</p>` : ''}<h2 class="lab">Who may use it</h2>${whoForm(cx.data.creatures, (c) => f.who.has(c.id), (c, on) => { if (on) f.who.add(c.id); else f.who.delete(c.id); cx.draw() })}` : ''}
+${kind.group === 'accounts' ? html`<p class="cnn">${icon('warn', 18)}<span>Better not your own private account. What it does there shows your name.</span></p>` : ''}
+${f.fail ? html`<p class="aiw" role="alert">${f.fail}</p>` : ''}
+<button type="submit" class="btn pri" ?disabled=${f.busy}>${f.busy ? (kind.usable ? 'It is being tried' : 'It is being locked') : kind.usable ? 'Test it, then lock it' : 'Lock it away'}</button>${f.tried ? html`<button type="button" class="btn" ?disabled=${f.busy} onclick=${() => save(cx, kind, true)}>Keep it anyway</button>` : ''}
+<p class="sm">${LOCKED}</p></section></div></form>`
+}
