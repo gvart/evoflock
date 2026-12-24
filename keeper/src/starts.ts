@@ -79,7 +79,13 @@ export class Starts {
     const next = () => { if (!this.closed) { this.timer = setTimeout(() => void this.look().finally(next), this.o.every ?? EVERY); this.timer.unref() } }
     next()
   }
-  async close(): Promise<void> { this.closed = true; if (this.timer) clearTimeout(this.timer); await this.last; this.db.close() }
+  /** may be called more than once, like the closing of the web service */
+  async close(): Promise<void> {
+    this.closed = true
+    if (this.timer) clearTimeout(this.timer)
+    await this.last
+    if (this.db.isOpen) this.db.close()
+  }
 
   private one<T>(sql: string, ...a: (string | number | null)[]): T | undefined { return this.db.prepare(sql).get(...a) as T | undefined }
   private all<T>(sql: string, ...a: (string | number | null)[]): T[] { return this.db.prepare(sql).all(...a) as T[] }

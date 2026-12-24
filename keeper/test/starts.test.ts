@@ -195,3 +195,9 @@ test('when whoever does it is gone, the start says so and gives nothing', async 
   assert.equal(r.status, 202, r.error)
   assert.ok((await api('GET', `/jobs/${r.job}`)).job.fit)
 })
+
+test('closing twice does no harm: the web service may be closed once more', async () => {
+  const other = await demo({ outside: { watch, every: 25, askEvery: 0 } })
+  await other.web.close()
+  await other.close()
+})
