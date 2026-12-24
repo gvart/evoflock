@@ -10,7 +10,8 @@
     "test": "node --disable-warning=ExperimentalWarning --test \"test/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "test:ui": "playwright test",
-    "test:docker": "node --disable-warning=ExperimentalWarning --test test/docker.it.ts"
+    "test:docker": "node --disable-warning=ExperimentalWarning --test test/docker.it.ts",
+    "test:free": "node --disable-warning=ExperimentalWarning --test test/free-model.it.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",

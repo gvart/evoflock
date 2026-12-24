@@ -984,8 +984,8 @@ function makeSite(o: SiteOptions) {
   }
   // ---- models: a key goes to the helper and never comes back; only the fields named here are passed on
   /** `spent`: what was counted; null when that is not known. */
-  const modelView = (m: ModelEntry & { broken?: true }, spent: Spent | null = null) => ({ id: m.id, name: m.name, provider: m.provider, modelId: m.modelId, deepId: m.deepId, baseUrl: m.baseUrl, keyEnd: m.keyEnd, contextWindow: m.contextWindow, warning: windowWarning(m), test: m.test,
-    money: moneyView(m, spent), priceMark: priceMark(m), ...(m.broken ? { broken: true } : {}) })
+  const modelView = (m: ModelEntry & { broken?: true; free?: true }, spent: Spent | null = null) => ({ id: m.id, name: m.name, provider: m.provider, modelId: m.modelId, deepId: m.deepId, baseUrl: m.baseUrl, keyEnd: m.keyEnd, contextWindow: m.contextWindow, warning: windowWarning(m), test: m.test,
+    money: moneyView(m, spent), priceMark: priceMark(m), ...(m.broken ? { broken: true } : {}), ...(m.free ? { free: true } : {}) })
   const ask = (c: Command | ModelCommand | AccountCommand | GenomeCommand | HouseCommand | ConnectionCommand): Promise<Result> => o.send(c).catch((err): Result => ({ ok: false, error: (err as Error).message }))
   const refusal = (res: ServerResponse, r: Result) => json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed' })
   // ---- genes, and the .genome files that were brought
@@ -1042,7 +1042,9 @@ function makeSite(o: SiteOptions) {
     if (!r.ok) return refusal(res, r)
     // the page is shown all the same when the count does not answer: its amounts are then not known
     const spent = r.models?.some((m) => m.money) ? (await ask({ do: 'model-spend' })).spend ?? null : null
-    return json(res, 200, { models: (r.models ?? []).map((m) => ({ ...modelView(m, spent), usedBy: m.usedBy.map((id) => ({ id, name: o.nameOf?.(id) ?? null, ...(m.money ? userView(m, m.given?.find((g) => g.creature === id), spent, id) : {}) })) })) })
+    // one that is on its way, or did not get here; when it is ready it is a model like any other
+    const f = r.free, offer = f && f.phase !== 'none' && f.phase !== 'ready' ? f.offers.find((x) => x.id === f.id) : undefined
+    return json(res, 200, { ...(f && offer ? { free: { phase: f.phase, name: offer.name, have: f.have, bytes: offer.bytes, error: f.error } } : {}), models: (r.models ?? []).map((m) => ({ ...modelView(m, spent), usedBy: m.usedBy.map((id) => ({ id, name: o.nameOf?.(id) ?? null, ...(m.money ? userView(m, m.given?.find((g) => g.creature === id), spent, id) : {}) })) })) })
   }
   /** What a list says of a model's price, for the form: read with the key that was typed, else with the saved one of the entry `id`. */
   async function modelPrices(res: ServerResponse, { provider, modelId, key, id, ...rest }: Record<string, unknown>) {
@@ -1086,6 +1088,15 @@ function makeSite(o: SiteOptions) {
     try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: c.do, ok: r.ok, ...(model ? { model } : {}), ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
     if (!r.ok) return refusal(res, r)
     return json(res, 200, r.model ? modelView(r.model) : { ok: true, ...(r.waiting ? { waiting: true } : {}) })
+  }
+  /** The small free model on this machine: what there is and how far it is; begun; or stopped and deleted. */
+  async function freeModel(req: IncomingMessage, res: ServerResponse, what: 'get' | 'start' | 'stop') {
+    if (what !== 'get' && req.headers.origin === undefined) return json(res, 403, { ok: false, error: 'cross-origin request refused' })
+    let id: unknown
+    try { if (what === 'start') id = obj(await readBody(req)).id } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+    const r = await ask(what === 'get' ? { do: 'model-free' } : what === 'start' ? { do: 'model-free-start', id } : { do: 'model-free-stop' })
+    if (what !== 'get') try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload: { do: `model-free-${what}`, ok: r.ok, ...(r.error ? { error: r.error } : {}) } }) } catch { /* it ran */ }
+    return r.ok && r.free ? json(res, 200, r.free) : refusal(res, r)
   }
   async function modelNow(res: ServerResponse) {
     const r = await ask({ do: 'creature-model-get' })
@@ -1656,6 +1667,7 @@ function makeSite(o: SiteOptions) {
       if (path === '/api/hosts' && fed) return json(res, 200, { hosts: fed.fed.hosts() })
       if (path === '/api/claude') return json(res, 200, claudeView(await claudeStatus()))
       if (path === '/api/models' && ownModels) return modelsList(res)
+      if (path === '/api/models/free' && ownModels) return freeModel(req, res, 'get')
       if (path === '/api/shared-accounts' && ownModels) return sharedList(res)
       if (path === '/api/creature/model') return modelNow(res)
       if (path === '/api/lives') return json(res, 200, { lives: livesView() })
@@ -1795,6 +1807,7 @@ function makeSite(o: SiteOptions) {
     if (method === 'POST' && path === '/api/models/look' && ownModels) return modelChange(req, res, 'look')
     if (method === 'POST' && path === '/api/models/prices' && ownModels) return modelChange(req, res, 'prices')
     if (method === 'POST' && path === '/api/models/largest' && ownModels) return modelChange(req, res, 'largest')
+    if ((method === 'POST' || method === 'DELETE') && path === '/api/models/free' && ownModels) return freeModel(req, res, method === 'POST' ? 'start' : 'stop')
     const mm = /^\/api\/models\/([a-z0-9]{1,40})$/.exec(path)
     if ((method === 'PATCH' || method === 'DELETE') && mm && ownModels) return modelChange(req, res, method === 'PATCH' ? 'change' : 'remove', mm[1]!)
     const mt = /^\/api\/models\/([a-z0-9]{1,40})\/test$/.exec(path)

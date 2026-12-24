@@ -1,0 +1,51 @@
+name: Free model
+
+# Downloads the small free model and its program as the observatory does, starts it on both kinds of processor, and lets
+# it answer and use a tool. Only when something about it changes: it is a download of 3 GB.
+on:
+  pull_request:
+    paths: &paths [keeper/src/free-model.ts, keeper/src/model-probe.ts, keeper/test/free-model.it.ts, deploy/container/pi/**, .github/workflows/free-model.yml]
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: free-model-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  real:
+    name: ${{ matrix.free }}, ${{ matrix.runtime }}, ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { free: qwen4b, runtime: docker, os: ubuntu-24.04 }
+          - { free: qwen4b, runtime: podman, os: ubuntu-24.04-arm }
+          - { free: qwen2b, runtime: podman, os: ubuntu-24.04 }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install
+        run: |
+          npm ci --prefix engine
+          npm ci --prefix keeper
+          cp -r deploy/container/pi "$RUNNER_TEMP/pi"
+          npm ci --prefix "$RUNNER_TEMP/pi" --ignore-scripts
+          echo "PI_BIN=$RUNNER_TEMP/pi/node_modules/.bin/pi" >> "$GITHUB_ENV"
+      - name: Download it, start it, ask it
+        run: npm run test:free
+        working-directory: keeper
+        env:
+          FREE: ${{ matrix.free }}
+          RUNTIME: ${{ matrix.runtime }}

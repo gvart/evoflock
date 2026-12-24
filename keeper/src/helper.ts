@@ -8,6 +8,7 @@ import { applyPatch, checkPatch, effectiveWith, Invalid, plainReason, type Patch
 import { birth, checkDeath, checkNewLife, endNow, isOver, OVER, setMode, startBirth, talkRefusal, type LifeEnv, type LifeOps, type NewLife, type Seed } from './lifecycle.ts'
 import { checkProject, checkRel, homeAs, MAX_FILE, type ProjectInfo, type TreeEntry } from './home-files.ts'
 import { checkGive, deliver, forget, give, Refused, thinksWith, waits, type MindHost, type MindLink, type ThinksWith } from './minds.ts'
+import type { FreeView } from './free-model.ts'
 import { CLAUDE, givenTo, isZone, type Limit, type ModelEntry } from './models.ts'
 import type { Listed } from './prices.ts'
 import { readLives, someoneLives } from './lives.ts'
@@ -61,6 +62,8 @@ export type HouseCommand = MixCommand | { do: 'family-get' } | { do: 'costs-get'
 /** The saved models of this host, answered by the steward. */
 export type ModelCommand = { do: 'model-list' } | { do: 'model-add'; set: unknown } | { do: 'model-change'; id: string; set: unknown } | { do: 'model-remove'; id: string } | { do: 'model-test'; id: string }
   | { do: 'model-prices'; provider: string; modelId: string; id?: string; key?: string | null } | { do: 'model-spend' }
+  /** the small free model on this machine */
+  | { do: 'model-free' } | { do: 'model-free-start'; id: unknown } | { do: 'model-free-stop' }
 /** The accounts set up once for all creatures of this host, answered by the steward. */
 export type AccountCommand = { do: 'account-list' } | { do: 'account-add'; account: unknown } | { do: 'account-change'; id: string; set: unknown } | { do: 'account-remove'; id: string }
   | { do: 'account-give'; id: string; creature: number; give: unknown }
@@ -70,7 +73,7 @@ export type Spent = Record<string, { day: number; week: number; held: { day: num
 /** Connecting Claude, answered by handleClaude. */
 export type ClaudeCommand = { do: 'claude-status'; force?: boolean } | { do: 'claude-use'; kind: unknown; secret: unknown }
   | { do: 'claude-login' } | { do: 'claude-code'; loginId: unknown; code: unknown } | { do: 'claude-disconnect' }
-export type Result = { ok: boolean; error?: string; status?: number; waiting?: boolean; mind?: ThinksWith; model?: ModelEntry; models?: (ModelEntry & { usedBy: number[]; /** with money: the share of each, and when its life ends */ given?: { creature: number; limit?: Limit; lifeEnds?: number }[]; /** its money cannot be read: it can only be removed */ broken?: true })[]; listed?: Listed & { /** the list does not have it */ missing?: true; open?: true }; spend?: Spent; id?: string; lifeId?: number; creatureId?: number; claude?: ClaudeStatus; url?: string; loginId?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[]
+export type Result = { ok: boolean; error?: string; status?: number; waiting?: boolean; mind?: ThinksWith; model?: ModelEntry; models?: (ModelEntry & { usedBy: number[]; /** with money: the share of each, and when its life ends */ given?: { creature: number; limit?: Limit; lifeEnds?: number }[]; /** its money cannot be read: it can only be removed */ broken?: true; /** it runs here, and was downloaded by us */ free?: true })[]; free?: FreeView; listed?: Listed & { /** the list does not have it */ missing?: true; open?: true }; spend?: Spent; id?: string; lifeId?: number; creatureId?: number; claude?: ClaudeStatus; url?: string; loginId?: string; note?: string; settings?: Settings; timeZone?: string; overridden?: string[]; accounts?: AccountView[]
   account?: { id: string; service: string; username: string }; /** whom it was not done for */ who?: number[]; /** whose accounts.json was written */ wrote?: { creature: number; do: 'accounts-add' | 'accounts-remove' }[]
   shared?: { accounts: { id: string; service: string; username: string; note?: string; who: { creature: number; /** its file has another secret, note or name for it */ differs?: true; /** its file has it no more */ missing?: true }[]; /** who has an entry of its name that was not given from here */ others: number[] }[]
     creatures: { creature: number; /** its accounts.json is no list */ unreadable?: true }[]; /** the ones they made themselves */ own: { creature: number; service: string; username: string; note?: string }[] }
