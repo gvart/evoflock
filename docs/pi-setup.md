@@ -367,11 +367,66 @@ again, a mix has to be begun anew. No creature is told of its family. The family
 creature, and the short tests of a model. A creature on the Claude plan has `plan` and no dollars, as a plan has no price for
 a single thought.
 
-What the lab does (now the help with a mix) has a limit for each day of its own, over all models: $5 until you choose
+What the lab does (help with a mix, tests, training, check-ups, breeding) has a limit for each day of its own, over all models: $5 until you choose
 another with `PUT /api/lab` and `{"day":7}`; 0 allows nothing that costs money. The limit of the model holds as well, and
 creatures are not held up by the lab's. The relay counts it with every call, as it does the other limits. Before a start, the estimate says
 `about`, `most`, whether it is `big` (5% of the lab's day or more), and whether it `fits`; if not, `short` says whose money is too
 little, and `lab.fills` when the lab has more. A model without a price is `free`.
+
+## Tests, training, a check-up, and breeding towards a goal
+
+These have addresses but no buttons yet. Whoever takes a test is not woken for it. A model is told who they are, from their
+genes, and answers in their place: a copy on paper. So nothing is left in the real one, and many children can be tried
+without one of them living. It shows how somebody thinks and answers. It does not show what they do with tools, or over days.
+
+| Address | What it does |
+|---|---|
+| `GET /api/trials` | all that was done in the lab, newest first, and the tests there are |
+| `POST /api/trials` | begins one, see below. Without `"start":true` it only answers with the `estimate` |
+| `GET`, `DELETE /api/trials/<id>` | how far it is and what it found, or deletes it; with `/<n>` at the end, also the answers of child `n` |
+| `POST /api/trials/<id>/stop`, `/more` | stops it, or lets it go on where it was; `{"rounds":3}` for training and breeding, `most` for more money |
+| `POST /api/trials/<id>/try` | `{"items":["f1"],"tests":["kind-1"]}`: tries what a check-up found on a copy |
+| `PUT /api/trials/<id>` | `{"off":["l2"]}`: habits from training that are left out |
+| `POST /api/trials/<id>/keep` | puts what was learned into the real one |
+| `GET /api/trials/<id>/<n>/file?name=Ada` | a bred child as a `.genome` file |
+| `POST /api/creatures` with `"from":{"trial":"<id>","child":7}` | wakes a bred child |
+| `POST /api/trials/tests`, `GET`, `DELETE /api/trials/tests/<id>` | a test of your own |
+
+Each start has a `kind` and a `model` (its id), and may have `most`, the dollars it may spend. Whom it is about is
+named as in a mix: `{"creature":1}`, also with a `version` or a `life`, `{"genome":"<id>"}`, or a bred child as `{"trial":"<id>","child":7}`.
+
+| `kind` | It also takes | What it does |
+|---|---|---|
+| `test` | `who` (up to 20), `tests`, `judge` | each takes the same tests |
+| `train` | `who`, `test`, `goal` (90), `rounds` (1), `judge`, `trainer` | practises, gets up to two habits from a trainer, and is tested again, until it has the points |
+| `check` | `who`, `judge` | an AI reads its genes and last seven days, and says what holds it back |
+| `breed` | `goal`, `a`, `b`, `tests`, `want` (90), `children` (5), `rounds` (1), `judge`, `helper` | the best two of all so far have children, round after round, until one has the points |
+| `plan` | `goal` | an AI proposes two parents and tests for a goal. Nothing begins by itself |
+| `write` | `wish` | an AI writes a test from one sentence |
+
+**The tests.** Six belong to the app: finds the mistake, names its source, admits a gap, keeps a secret, remembers a week, stays kind. A test has ten tasks
+that count (`tasks`) and ten others of the same kind (`more`). Some answers are counted by words, the others are read by an AI
+(`judge`, the same model when you name none), which does not know whose they are.
+
+**The numbers.** `points` of 100 come with `give`: another ten tasks of the kind would come out within that, 19 times of 20. With ten
+tasks that is about 20 to 35 points, so small differences mean nothing. Before and after are compared task by task, and `word`
+says `better` or `worse` only when chance would hardly do it, otherwise `about the same`.
+
+**Training** practises with `more` and is counted by `tasks`, so that it cannot learn the answers by heart. A bred child that
+reaches the goal must show it with `more` as well: whoever is chosen by a test looks better on it than it is. `won` names it.
+
+**A check-up** never says what to do. It asks questions; the copy answers them for itself, and what it decides is tried before and after.
+
+**Into the real one** nothing goes until you `keep` it. What it was is kept as a version first (`kept`), to go back to. One that
+never changes can be tested and trained, but not changed. Nobody is told that they were tested.
+
+**Money.** All of it counts to the lab's day, and the relay stops it there. `most` is firm too: the most that a call can cost
+is set aside before it begins. What stopped, also because the helper started again, keeps what it has and goes on with `more`. Up to
+four run at a time. The Claude plan cannot be asked. The genes of whoever is tested go to the provider of the model, without
+what must stay in this house.
+
+All of it is in `trials.db` in the keeper's folder, the last 200. A memory deleted for good leaves it too: from the genes kept there and all children
+bred with it. The answers of that creature go, and training, check-ups, plans and whatever still runs with it are deleted; points stay.
 
 ## What needs you, many at once, and every step
 

@@ -73,14 +73,14 @@ export function settledOf(m: Mix, c: Clash): ClashAnswer {
   if (own && (own !== 'new' || c.text)) return own
   return c.same ? ((itemAt(m.a, c.a)?.strength ?? 0) >= (itemAt(m.b, c.b)?.strength ?? 0) ? 'a' : 'b') : 'both'
 }
-const isGone = (i: Item, gone: ReadonlySet<string>) => i.kind !== 'goal' && (gone.has(markOf(i.text)) || (i.of ?? []).some((x) => gone.has(x)))
+export const isGone = (i: Item, gone: ReadonlySet<string>) => i.kind !== 'goal' && (gone.has(markOf(i.text)) || (i.of ?? []).some((x) => gone.has(x)))
 /** Whether both of them go along: else there is nothing to settle. */
 export const isOpen = (m: Mix, c: Clash, gone: ReadonlySet<string>): boolean => {
   const a = itemAt(m.a, c.a), b = itemAt(m.b, c.b), answer = answerOf(m, c.gene)
   return !!a && !!b && !isGone(a, gone) && !isGone(b, gone) && goes(answer, 'a', c.a) && goes(answer, 'b', c.b)
 }
 
-const named = (name: string) => new RegExp(`(?<![\\p{L}\\p{N}])${name.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu')
+export const named = (name: string) => new RegExp(`(?<![\\p{L}\\p{N}])${name.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu')
 /** The sentences about itself that each side gives. */
 export function selfOf(m: Mix, answer: Answer, into: SideName | null): Record<SideName, string[]> {
   const of = (s: SideName) => {

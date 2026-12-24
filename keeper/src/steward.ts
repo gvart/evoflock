@@ -30,6 +30,7 @@ import { bodyNow, grow, nightOver, ordinary, readGrowth, readRules, setRules, ty
 import { familyOf, type Family } from './family.ts'
 import { moneyOf, setLabLimit, type Costs, type LabSpent } from './lab.ts'
 import { makeMixing } from './mixing.ts'
+import { makeTrials, type Trials } from './trials.ts'
 import { BRAIN, readIndex, type Index } from './version-list.ts'
 import { makeAsks } from './asks.ts'
 import { HOUSEKEEPER, makeRoles, type RoleAnswer, type Roles } from './roles.ts'
@@ -420,6 +421,10 @@ export function makeSteward(o: StewardOptions) {
   async function seedFrom(v: unknown): Promise<Seed> {
     const { with: chosen, ...from } = isObj(v) ? v : {}
     const genes = chosen === undefined ? BORN_WITH : parseGenes(chosen)
+    if (from.trial !== undefined) {
+      if (chosen !== undefined || Object.keys(from).some((k) => k !== 'trial' && k !== 'child')) throw new Refused(400, 'a child of a breeding is named by trial and child, and nothing else')
+      return trials().seed(from.trial, from.child)
+    }
     if (from.mix !== undefined) {
       if (chosen !== undefined || Object.keys(from).length > 1) throw new Refused(400, 'a mix says by itself what goes along')
       return mixing.seed(from.mix)
@@ -486,10 +491,15 @@ export function makeSteward(o: StewardOptions) {
   })
   // ---- mixing, the lab's money, and the family tree
   const spentByLab = () => askSpent<LabSpent>(o.models!.dir, o.models!.relayPort, '/spend/lab', (v) => sums(v, ['day', 'open', 'broken', 'ends', 'all']))
+  const labModels = o.models && { ...o.models, lab: spentByLab, room: async (m: ModelEntry) => { const s = (await readSpent(o.models!.dir, o.models!.relayPort))[m.id]; return Math.max(0, Math.min(...(['day', 'week'] as const).map((k) => m.money![k] - (s ? s[k] + s.held[k] : 0)))) } }
   const mixing = makeMixing({
     keeperData: o.roots.keeperData, clock: o.clock, gone, envFor, inTurn,
-    ...(o.models ? { models: { ...o.models, lab: spentByLab, room: async (m: ModelEntry) => { const s = (await readSpent(o.models!.dir, o.models!.relayPort))[m.id]; return Math.max(0, Math.min(...(['day', 'week'] as const).map((k) => m.money![k] - (s ? s[k] + s.held[k] : 0)))) } } } : {}),
+    ...(labModels ? { models: labModels } : {}),
   })
+  const trialsFile = join(o.roots.keeperData, 'trials.db')
+  let tried: Trials | null = null
+  /** Tests, training and breeding. Opened when first asked for. */
+  const trials = (): Trials => (tried ??= makeTrials(trialsFile, { keeperData: o.roots.keeperData, clock: o.clock, gone, ids, envFor, inTurn, side: mixing.side, ...(labModels ? { models: labModels } : {}) }))
   async function costsToday(): Promise<Costs> {
     const dir = o.models?.dir, paid = dir === undefined ? [] : readModels(dir).filter((m) => m.money)
     const plan = new Set(dir === undefined ? ids().filter((n) => inhabited(envFor(n)!) !== false) : usedBy(dir, CLAUDE))
@@ -549,6 +559,7 @@ export function makeSteward(o: StewardOptions) {
     keep()
     for (let k = todo[0]; k; k = todo[0]) {
       forgetInGenomes(dir, new Set(k.marks))
+      if (existsSync(trialsFile)) trials().forget(k.creature, new Set(k.marks))
       const left: number[] = []
       for (const id of k.left) {
         const env = envFor(id), life = env ? lifeOf(env) : null
@@ -596,6 +607,7 @@ export function makeSteward(o: StewardOptions) {
     if (typeof rest?.do === 'string' && rest.do.startsWith('account-')) return !o.accounts ? { ok: false, error: 'accounts are not kept on this host' } : ids().includes(id) ? handleCentral(o.accounts, living, rest, id) : { ok: false, status: 404, error: 'no such creature' }
     if (typeof rest?.do === 'string' && rest.do.startsWith('genome-')) return handleGenomes(rest)
     if (typeof rest?.do === 'string' && rest.do.startsWith('mix-')) return mixing.handle(rest)
+    if (typeof rest?.do === 'string' && rest.do.startsWith('trial-')) return trials().handle(rest)
     if (rest?.do === 'family-get' || rest?.do === 'costs-get' || rest?.do === 'lab-set') return handleHouse(rest)
     if (rest?.do === 'evolution-rules') try { setRules(o.roots.keeperData, rest); return { ok: true } } catch (err) { return failed('evolution-rules', err) }
     if (typeof rest?.do === 'string' && rest.do.startsWith('connection-')) return !o.connections ? { ok: false, error: 'connections are not kept on this host' } : ids().includes(id) ? handleConnections(o.connections, living, rest, id, o.clock) : { ok: false, status: 404, error: 'no such creature' }
