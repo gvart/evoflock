@@ -56,7 +56,7 @@ test('a file that was changed, cut off or put together anew is refused', async (
     await assert.rejects(all(g), BadFile)
   }
   // a whole last piece less
-  const start = 11 + 4 + raw.readUInt32BE(11) + 32, last = (raw.length - start) % piece
+  const magic = 'EVOFLOCKHOUSE1\n'.length, start = magic + 4 + raw.readUInt32BE(magic) + 32, last = (raw.length - start) % piece
   await tried(raw.subarray(0, raw.length - last))
   // two pieces in the other order
   await tried(Buffer.concat([raw.subarray(0, start), raw.subarray(start + piece, start + 2 * piece), raw.subarray(start, start + piece), raw.subarray(start + 2 * piece)]))
