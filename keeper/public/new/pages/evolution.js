@@ -14,18 +14,19 @@ const WHAT = { sign: 'its first sign', shape: 'a shape', second: 'a second sign'
 const only = (id) => ({ id: 0, alive: true, body: { shape: id, sign: id, second: null, glow: null } })
 const plain = { id: 0, alive: true, body: null }
 
-function next(e, lock) {
+function next(e, lock, who) {
   if (lock) return 'Never changes: you asked for it'
   if (!e) return 'It grows from its first night on'
   if (e.last?.taken === null) return html`<b class="you" style="margin:0;font-size:14px">It wants ${WHAT[e.last.what] ?? 'a change'}. Yes or no?</b>`
   if (e.stays) return 'Keeps this body for good'
+  if (who === 'never') return 'Keeps its body, as everyone here does'
   if (e.kept) return `Keeps this body for ${e.kept === 1 ? 'one more night' : `${count(e.kept)} more nights`}`
   if (e.next) return `Next: ${WHAT[e.next.what]}, ${e.next.nights <= 1 ? 'tonight or tomorrow' : `in about ${count(e.next.nights)} nights`}`
   return 'Grown. It still changes when its life does'
 }
 function one(cx, c, first) {
   const e = cx.data.by.get(String(c.id)) ?? null, n = e?.stage ?? 0
-  return html`<a class="evc" key=${c.id} data-cx="creature" data-id=${c.id} href=${e?.last?.taken === null ? cx.href('roles', { sub: 'log' }) : cx.href('body', { c: c.id })}>${creature(c, isPhone() ? 72 : first ? 150 : 116, { body: e?.body ?? c.body, mark: e?.marks?.at(-1) })}<b class="el">${nameOf(c)}</b><span class="stg4" role="img" aria-label=${`${n} of 4 changes`}>${[0, 1, 2, 3].map((i) => html`<i class=${i < n ? 'o' : ''}></i>`)}</span><span class="sm">${next(e, cx.data.locks.get(String(c.id)))}</span></a>`
+  return html`<a class="evc" key=${c.id} data-cx="creature" data-id=${c.id} href=${e?.last?.taken === null ? cx.href('roles', { sub: 'log' }) : cx.href('body', { c: c.id })}>${creature(c, isPhone() ? 72 : first ? 150 : 116, { body: e?.body ?? c.body, mark: e?.marks?.at(-1) })}<b class="el">${nameOf(c)}</b><span class="stg4" role="img" aria-label=${`${n} of 4 changes`}>${[0, 1, 2, 3].map((i) => html`<i class=${i < n ? 'o' : ''}></i>`)}</span><span class="sm">${next(e, cx.data.locks.get(String(c.id)), cx.data.rules.who)}</span></a>`
 }
 const head = (cx, title, line, right, tabs) => (isPhone() ? html`${band({ title, line })}${tabs ? html`<div class="tmp">${teamTabs(cx, 'bodies')}</div>` : ''}` : html`<header class="evh"><div><h1>${title}</h1><p class="sf">${line}</p></div>${right}${teamTabs(cx, 'bodies')}</header>`)
 const page = (top, body) => (isPhone() ? html`${top}<div class="mainx">${body}</div>` : html`<div class="evw">${top}${body}</div>`)
@@ -56,7 +57,7 @@ function rules(cx) {
   const radio = (key, label, l) => html`<div class="evo" role="radiogroup" aria-label=${label}>${l.map(([v, w]) => html`<label><input type="radio" name=${`ev-${key}`} ?checked=${r[key] === v} ?disabled=${!c || !!cx.state.rules} onchange=${() => put({ [key]: v })}>${w}</label>`)}</div>`
   const back = html`<a class="tx" href=${cx.href('evolution')}>${icon('back')}All bodies</a>`
   return page(head(cx, 'How a body grows', 'The same life always gives the same body.', isPhone() ? '' : back, false), html`${isPhone() ? html`<div>${back}</div>` : ''}<ol class="alg">${STEPS().map(([name, words, pic]) => html`<li><div class="p" aria-hidden="true">${pic}</div><h2>${name}</h2><p class="sm">${words}</p></li>`)}</ol>
-<div class="evq"><section><h2 class="h2">Who decides</h2>${radio('who', 'Who decides', [['itself', 'It happens by itself'], ['ask', 'Ask me each time']])}</section><section><h2 class="h2">How fast</h2>${radio('pace', 'How fast', [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']])}<p class="sm" role="status">${DAYS[r.pace] ? `In a life of 90 days, about day ${DAYS[r.pace]}.` : ''}</p></section><section><h2 class="h2">What stays</h2><p style="color:var(--t2)">Only the body changes here. Its nature, its words and its memories stay its own.</p></section></div>`)
+<div class="evq"><section><h2 class="h2">Who decides</h2>${radio('who', 'Who decides', [['itself', 'It happens by itself'], ['ask', 'Ask me each time'], ['never', 'Never: each keeps its body']])}</section><section><h2 class="h2">How fast</h2>${radio('pace', 'How fast', [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']])}<p class="sm" role="status">${DAYS[r.pace] ? `In a life of 90 days, about day ${DAYS[r.pace]}.` : ''}</p></section><section><h2 class="h2">What stays</h2><p style="color:var(--t2)">Only the body changes here. Its nature, its words and its memories stay its own.</p></section></div>`)
 }
 
 export default {

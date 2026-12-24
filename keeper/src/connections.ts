@@ -213,6 +213,9 @@ export function letAllIn(dir: string, living: Home[]): void {
   for (const p of living) if (!p.over && connections.some((c) => givenTo(c, p))) try { letIn(dir, p) } catch (err) { console.error(`connections of creature ${p.id}:`, (err as Error).message) }
 }
 
+/** Every password and key in there, so that they can be taken out of something. */
+export const connectionSecrets = (dir: string): string[] => readStore(dir).connections.flatMap((x) => (kindFor(x)?.fields ?? []).filter(isSecret).map((f) => x.values[f.id]).filter((v): v is string => typeof v === 'string' && v !== ''))
+
 /** What the relay keeps of the uses. */
 async function ofRelay(relay: { port: number; models: string }, query: string): Promise<Record<string, unknown>> {
   try {

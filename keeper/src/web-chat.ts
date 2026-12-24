@@ -6,7 +6,7 @@ import { Board } from './board.ts'
 import { REMOTE_BASE } from './board-server.ts'
 import { quotes, type CatchAnswer, type Heard } from './catch-up.ts'
 import { Chat, KINDS, No, type BrainWord, type Kind, type Life, type People, type RoomView, type WordView } from './chat.ts'
-import { sendFile, takeFile } from './chat-serve.ts'
+import { sendFile, syncTalk, takeFile } from './chat-serve.ts'
 import type { CatchCommand, Command, Result } from './helper.ts'
 import { tiesOf, type Feelings } from './ties.ts'
 
@@ -66,15 +66,7 @@ export function chatRoutes(c: ChatContext) {
   }
   /** Its brain back to what is here already; the first time all of it. */
   function sync(ch: Chat, id: number): void {
-    const have = ch.syncedTo(id), rows: BrainWord[] = []
-    for (let before = Number.MAX_SAFE_INTEGER; ;) {
-      const page = c.talk(id, PAGE, before)
-      if (!page) return
-      rows.unshift(...page)
-      if (page.length < PAGE || page[0]!.at < have) break
-      before = page[0]!.id
-    }
-    ch.sync(id, rows)
+    syncTalk(ch, id, (count, before) => c.talk(id, count, before))
   }
   const isAfar = (id: number) => id >= REMOTE_BASE
   /** The same for one on a paired host, asked there. */
