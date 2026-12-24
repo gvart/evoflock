@@ -14,6 +14,7 @@ import { loadConfig } from "./config.ts";
 import { openBrainDb } from "./db.ts";
 import { FIVE_HOURS, energyLevel, opensAt, restInterval } from "./energy.ts";
 import { markWork } from "./day.ts";
+import { KEPT, SELF_KINDS } from "./lock.ts";
 import { activeWindow, restCap } from "./schedule.ts";
 import { energyBand, localZone, span } from "./context.ts";
 import { clockAt, lastWakeAt, quietFrom, readLife } from "./lifespan.ts";
@@ -68,9 +69,15 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
     });
   };
 
+  // in both ways of being kept as it is: no day, and no job, bends who it is. It is put back from outside as well
+  const same = () => {
+    if (config.lock) throw new Error(KEPT);
+  };
+
   tool("remember", "Keep something in your memory so you can find it in later wakes. Say what it is in a sentence or two.",
     { kind: z.enum(kinds).describe("what sort of thing this is"), text: z.string().min(1), valence: z.number().min(-1).max(1).optional().describe("how it felt, -1 bad to 1 good") },
     (a) => {
+      if (SELF_KINDS.includes(a.kind)) same();
       const m = brain.remember(a, wakeId);
       return { id: m.id };
     });
@@ -82,6 +89,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
   tool("revise_belief", "Change a belief you hold when you see it differently now. Give its id, the new wording, and why. The old wording is kept, so you can look back at how your mind has moved.",
     { id: z.number().int(), text: z.string().min(1), why: z.string().min(1) },
     (a) => {
+      same();
       brain.reviseBelief(a.id, a.text, a.why, wakeId);
       return "revised";
     });
@@ -128,6 +136,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
   tool("update_self", "Rewrite your description of who you are. This replaces the last one and is shown to you at the start of each wake.",
     { text: z.string().min(1) },
     (a) => {
+      same();
       brain.updateSelf(a.text, wakeId);
       return "updated";
     });
@@ -192,6 +201,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
   tool("choose_name", "Keep the name you chose for yourself. Choosing again replaces it.",
     { name: z.string() },
     (a) => {
+      same();
       const name = a.name.trim();
       if (name.length < 1 || name.length > 40 || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(name)) throw new Error("a name is 1 to 40 printable characters");
       brain.setState("name", name);

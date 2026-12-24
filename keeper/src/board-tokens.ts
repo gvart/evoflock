@@ -28,8 +28,8 @@ export const creatureOfToken = (keeperData: string) => (token: string): number |
   return typeof id === 'number' ? id : null
 }
 
-/** An env file with the board's address and the creature's token, in place of any earlier ones. */
+/** An env file without the board, and one with the board's address and the creature's token, in place of any earlier ones. */
+export const withoutBoard = (env: string): string => env.split('\n').filter((l) => l.trim() && !/^BOARD_(URL|TOKEN)=/.test(l)).map((l) => `${l}\n`).join('')
 export function boardEnv(env: string, url: string, token: string): string {
-  const rest = env.split('\n').filter((l) => l.trim() && !/^BOARD_(URL|TOKEN)=/.test(l))
-  return [...rest, `BOARD_URL=${url}`, `BOARD_TOKEN=${token}`].join('\n') + '\n'
+  return withoutBoard(env) + [ `BOARD_URL=${url}`, `BOARD_TOKEN=${token}`].join('\n') + '\n'
 }

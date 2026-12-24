@@ -31,7 +31,7 @@ const SOMEONE = 'someone'
 export type People = {
   ids(): number[]
   name(id: number): string | null
-  life(id: number): { id: number; bornAt: number; alone: boolean } | null | undefined
+  life(id: number): { id: number; bornAt: number; alone: boolean; /** a copy of another one: it hears of no room */ copy?: true } | null | undefined
 }
 export type Life = { creature: number; life: number }
 export type FileRef = { id: string; name: string; type: string; size: number }

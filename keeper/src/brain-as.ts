@@ -232,10 +232,11 @@ export function brainState(brain: string): 'file' | 'missing' {
 }
 
 /** What an op may answer with, in bytes, when it is more than a word. */
-const SAYS: Record<string, number> = { has: 4 * 1024 * 1024, genes: 32 * 1024 * 1024, 'genes-of': 32 * 1024 * 1024, 'board-names': 4 * 1024 * 1024 }
+const SAYS: Record<string, number> = { has: 4 * 1024 * 1024, genes: 32 * 1024 * 1024, 'genes-of': 32 * 1024 * 1024, 'board-names': 4 * 1024 * 1024, 'mind-texts': 256 * 1024 * 1024 }
+type Op = 'name' | 'copy' | 'check' | 'close' | 'has' | 'forget' | 'forget-old' | 'genes' | 'genes-of' | 'board-names' | 'join' | 'mind-due' | 'mind-back' | 'mind-free' | 'mind-whole' | 'mind-texts'
 
 /** Runs one op as the creature. What it writes is returned, or saved in the file `to`; `from` is an open file it reads. */
-async function ask(owner: Owner, brain: string, op: 'name' | 'copy' | 'check' | 'close' | 'has' | 'forget' | 'forget-old' | 'genes' | 'genes-of' | 'board-names' | 'join', ms: number, o: { from?: number; to?: string; list?: Memory | Memory[]; /** what is too long for an argument */ data?: string } = {}): Promise<string> {
+export async function ask(owner: Owner, brain: string, op: Op, ms: number, o: { from?: number; to?: string; list?: unknown; /** what is too long for an argument */ data?: string; /** what knows the op, when it is not the one here */ script?: string } = {}): Promise<string> {
   if (op !== 'check' && op !== 'forget' && op !== 'genes-of' && op !== 'join' && brainState(brain) === 'missing') throw new Invalid('brain.db does not exist')
   // what it takes on the disk: the size of a file can be any number
   const size = o.from === undefined ? [brain, `${brain}-wal`].reduce((n, f) => n + (lstatSync(f, { throwIfNoEntry: false })?.blocks ?? 0) * 512, 0) : fstatSync(o.from).size
@@ -244,7 +245,7 @@ async function ask(owner: Owner, brain: string, op: 'name' | 'copy' | 'check' | 
   const late = AbortSignal.timeout(op === 'name' ? ms : timeFor(size, ms, op === 'close' ? CLOSE_MS : undefined))
   const signal = end ? AbortSignal.any([late, end]) : late
   // only SIGKILL ends a process that the creature has paused
-  const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '-e', SCRIPT, op, brain, ...(o.list ? [JSON.stringify(o.list)] : [])], {
+  const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '-e', o.script ?? SCRIPT, op, brain, ...(o.list ? [JSON.stringify(o.list)] : [])], {
     uid: owner.uid, gid: owner.gid, cwd: '/', env: { PATH: '/usr/local/bin:/usr/bin:/bin' }, stdio: [o.from ?? 'ignore', 'pipe', 'pipe', ...(o.data === undefined ? [] : ['pipe' as const])], signal, killSignal: 'SIGKILL',
   })
   // it may end before it has read all of it: how it ended says why

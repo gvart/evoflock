@@ -315,6 +315,7 @@ export class Projects {
       if (typeof id === 'string' && /^h\d+:\d+$/.test(id)) throw new No('that is not possible yet for a creature on another machine', 409)
       if (typeof id !== 'number' || !this.people.ids().includes(id)) throw new No('no such creature', 404)
       const l = this.chat().me(id)
+      if (this.people.life(id)?.copy) throw new No(`${this.people.name(id) ?? 'it'} is a copy, and copies hear of no room, so it cannot be in a team`, 409)
       if (!l) throw new No(this.people.life(id) ? `${this.people.name(id) ?? 'it'} lives on its own, so it cannot be in a team` : 'nobody lives there', 409)
       return l
     })

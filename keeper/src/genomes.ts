@@ -48,7 +48,7 @@ export function removeGenome(keeperData: string, id: unknown): void {
 /** Where the genes of a creature came from. A genome that was brought has no creature. */
 export type Parent = { creature: number | null; lifeId: number | null; name: string | null; /** the version it was read from; null: as it was then */ version: string | null; /** what of it went along, where more than one gave */ gave?: Gene[] }
 /** Beside its life, on the keeper's side, as the creature is not told: by these marks a memory it was born with is found. */
-type Given = { made: number; parents: Parent[]; marks: [id: number, mark: string][] }
+type Given = { made: number; parents: Parent[]; marks: [id: number, mark: string, /** when it was made, where that was not at `made` */ made?: number][] }
 /** later: what was mixed into it while it lived. */
 export type BornWith = { lifeId: number; later?: Given[] } & Given
 const bornFile = (keeperData: string) => join(keeperData, 'born-with.json')
@@ -79,5 +79,5 @@ export function forgetInGenomes(keeperData: string, marks: ReadonlySet<string>):
 export function bornFrom(b: BornWith, o: OwedKin): { id: number; made: number; later: boolean }[] {
   const marks = new Set(o.marks)
   return [b, ...(b.later ?? [])].flatMap((g) => (g.parents.some((p) => p.creature === null || (p.creature === o.creature && p.lifeId === o.lifeId))
-    ? [...new Set(g.marks.filter(([, m]) => marks.has(m)).map(([id]) => id))].map((id) => ({ id, made: g.made, later: g !== b })) : []))
+    ? [...new Map(g.marks.filter(([, m]) => marks.has(m)).map(([id, , made]) => [id, made ?? g.made]))].map(([id, made]) => ({ id, made, later: g !== b })) : []))
 }

@@ -1,6 +1,8 @@
 import { join } from 'node:path'
 import { EventLog } from './log.ts'
 import type { WebOptions } from './web.ts'
+import { readBirth } from './lifecycle.ts'
+import { someoneLives } from './lives.ts'
 import type { Result } from './helper.ts'
 import { pathsOf, readRegistry, type Roots } from './creatures.ts'
 import { rootsFromEnv } from './names.ts'
@@ -27,7 +29,7 @@ export function localWeb(o: { keeperData: string; creatureData: string; socketPa
     boardDb: join(keeperData, 'board', 'board.db'),
     send: (c) => send(c),
     creatures: {
-      list: () => [...(bareHost === false ? [] : [{ id: 1, runtime: 'bare' as const }]), ...readRegistry(keeperData).map((c) => ({ id: c.id, runtime: c.runtime }))],
+      list: () => [...(bareHost === false ? [] : [{ id: 1, runtime: 'bare' as const }]), ...readRegistry(keeperData).filter((c) => !c.copy || someoneLives(pathsOf(roots, c.id).keeper) !== false || readBirth(pathsOf(roots, c.id).keeper)).map((c) => ({ id: c.id, runtime: c.runtime }))],
       // each creature in a container: its brain in its own data, its journal and history in its own keeper data
       options: (id) => {
         const e = readRegistry(keeperData).find((c) => c.id === id)

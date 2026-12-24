@@ -10,10 +10,10 @@ const T0 = Date.UTC(2026, 11, 24), MIN = 60_000
 function world() {
   const dir = mkdtempSync(join(tmpdir(), 'projects-'))
   const now = { t: T0 }
-  const who = new Map<number, { name: string | null; life: number; alone?: boolean; dead?: boolean }>([[1, { name: 'Alba', life: 1 }], [2, { name: 'Moss', life: 1 }], [3, { name: 'Pip', life: 1 }], [4, { name: 'Fern', life: 1 }], [5, { name: 'Solo', life: 1, alone: true }]])
+  const who = new Map<number, { name: string | null; life: number; alone?: boolean; dead?: boolean; copy?: true }>([[1, { name: 'Alba', life: 1 }], [2, { name: 'Moss', life: 1 }], [3, { name: 'Pip', life: 1 }], [4, { name: 'Fern', life: 1 }], [5, { name: 'Solo', life: 1, alone: true }], [6, { name: 'Alba', life: 1, copy: true }]])
   const people = {
     ids: () => [...who.keys()], name: (id: number) => who.get(id)?.name ?? null,
-    life: (id: number) => { const w = who.get(id); return !w ? undefined : w.dead ? null : { id: w.life, bornAt: T0, alone: w.alone === true } },
+    life: (id: number) => { const w = who.get(id); return !w ? undefined : w.dead ? null : { id: w.life, bornAt: T0, alone: w.alone === true, ...(w.copy ? { copy: true as const } : {}) } },
   }
   const chat = new Chat(join(dir, 'chat.db'), () => now.t, people)
   const all = new Projects(join(dir, 'projects.db'), () => now.t, people, () => chat)
@@ -250,6 +250,7 @@ test('what a project may not be', () => {
   no(() => all.create({ ...GUIDE, name: '' }), /1 to 60/)
   no(() => all.create({ ...GUIDE, team: [] }), /who is in the team/)
   no(() => all.create({ ...GUIDE, team: [1, 2, 5] }), /lives on its own/)
+  no(() => all.create({ ...GUIDE, team: [2, 6] }), /is a copy/)
   no(() => all.create({ ...GUIDE, team: [1, 9] }), /no such creature/)
   no(() => all.create({ ...GUIDE, team: ['h1:2'] }), /another machine/)
   no(() => all.create({ ...GUIDE, steps: [{ title: 'x', who: 4 }] }), /in the team/)

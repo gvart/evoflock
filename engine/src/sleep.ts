@@ -409,6 +409,9 @@ export function applySleep(db: DatabaseSync, now: number, wakeId: number, ch: Sl
   };
 }
 
+/** The same without what would change who it is, for one that is kept as it is. */
+export const keptAsItIs = (ch: SleepChanges): SleepChanges => ({ merges: ch.merges, beliefs: [], revisions: [], links: ch.links, contradictions: ch.contradictions, self: null, ...(ch.topics ? { topics: ch.topics } : {}) });
+
 function fragment(t: string): string {
   const s = t.trim().replace(/\s+/g, " ");
   if (s.length <= FRAGMENT_CHARS) return s;

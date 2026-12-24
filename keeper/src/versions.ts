@@ -25,7 +25,7 @@ export type VersionCommand =
   | { do: 'memory-forget'; id?: number; made?: number; /** it came in a mix: its versions may have it when it does not */ mixed?: true }
 
 /** The commands that open its brain. They come one after the other, and take as long as its size needs. */
-export const OPENS_BRAIN: ReadonlySet<unknown> = new Set(['backup', 'restore', 'version-save', 'version-back', 'memory-forget', 'genes-get', 'genes-give', 'body-take', 'body-keep'])
+export const OPENS_BRAIN: ReadonlySet<unknown> = new Set(['backup', 'restore', 'version-save', 'version-back', 'memory-forget', 'genes-get', 'genes-give', 'body-take', 'body-keep', 'lock-set', 'lock-keep'])
 /** What takes as long as a brain needs, though the steward does it for more than one creature. */
 export const TAKES_LONG: ReadonlySet<unknown> = new Set([...OPENS_BRAIN, 'mix-start', 'mix-into'])
 const WRITE_MS = 60_000 // a whole brain is written; it is stopped then, so nothing of its own can pause that
@@ -108,6 +108,7 @@ export function setVersion(env: Env, id: string, p: VersionPatch): void {
   const ix = readIndex(env.backupDir)
   const e = Object.hasOwn(ix.versions, id) ? ix.versions[id]! : null
   if (!e || (e.gone !== undefined && p.gone !== false)) throw new Refused(404, 'no such version')
+  if (p.gone === true && ix.locked?.id === id) throw new Refused(409, 'it is kept as this version is; let it change again first')
   say(e, p)
   if (p.gone === true) e.gone = env.clock()
   if (p.gone === false) delete e.gone
@@ -131,6 +132,11 @@ async function putBrain(env: Env, owner: Owner, source: string): Promise<void> {
   try { await writeLongAs(owner, env.dataDir, brain, fd, timeFor(fstatSync(fd).size, WRITE_MS), endSignal(brain)) } finally { closeSync(fd) }
 }
 const dropLogs = (env: Env, owner: Owner) => { for (const x of ['-wal', '-shm']) removeAs(owner, env.dataDir, join(env.dataDir, `brain.db${x}`)) }
+
+/** Puts a version in the place of its brain, and keeps nothing of what is there. */
+export async function putWhole(env: Env, owner: Owner, id: string): Promise<void> {
+  await whileStopped(env, async () => { await putBrain(env, owner, join(env.backupDir, id)); dropLogs(env, owner) })
+}
 
 /** Goes back to a version, and keeps what it is now as one more: `kept` is what to go back to for undoing this. */
 export async function goBack(env: Env, owner: Owner, id: string, deliver: () => void): Promise<{ note?: string; kept?: string }> {

@@ -30,7 +30,7 @@ import type { BrainWord } from './chat.ts'
 import { openBrain, type BrainDb } from './brain-read.ts'
 import { threadOf, whyEnded } from './thread.ts'
 import { PROVIDERS, type ClaudeStatus } from './claude-auth.ts'
-import { listBackups } from './version-list.ts'
+import { listBackups, readIndex } from './version-list.ts'
 import { versionsView } from './versions-view.ts'
 import { MAX_GENOME } from './genes.ts'
 import { parseGenesCommand, type GenesCommand } from './genes-read.ts'
@@ -737,6 +737,10 @@ function makeSite(o: SiteOptions) {
     if (!o.timeZone && /^(Etc\/)?UTC$/.test(timeZone)) try { const z = readFileSync('/etc/timezone', 'utf8').trim(); if (valid(z)) return z } catch { /* then it is UTC */ }
     return timeZone
   }
+  function lockNow(): { how: string; at: number; version: string } | null {
+    if (!o.backupDir) return null
+    try { const l = readIndex(o.backupDir).locked; return l ? { how: l.how, at: l.at, version: l.id } : null } catch { return null } // readIndex said why
+  }
   function onCallNow(): boolean {
     if (!o.creatureData) return false
     const is = (f: string) => readJson(join(o.creatureData!, f), readPlain)
@@ -885,6 +889,8 @@ function makeSite(o: SiteOptions) {
       pause: p && { ...p, ...(until ? { until } : {}) },
       // no clock wakes it, only a word from you
       onCall,
+      // whether it is kept as it is, and how: who it is (self), or its whole mind (all)
+      lock: lockNow(),
       thinks: b?.thinks ?? null,
       timeZone,
       firstWakeAt: b?.firstWakeAt ?? null,
@@ -939,7 +945,7 @@ function makeSite(o: SiteOptions) {
       ...(last.pausedMs ? { pausedMs: last.pausedMs } : {}),
       daysLeft: last.diesAt === null ? null : Math.max(0, Math.ceil((last.diesAt - t) / DAY_MS)),
       state, lastWords: last.lastWords ?? (typeof ended?.lastWords === 'string' ? ended.lastWords : null),
-      parents: last.parents ?? [], generation: last.generation ?? 1,
+      ...(last.copyOf ? { copyOf: last.copyOf } : {}), parents: last.parents ?? [], generation: last.generation ?? 1,
     }
   }
   const lifeCache = new Map<number, Life>()
@@ -1599,6 +1605,7 @@ function makeSite(o: SiteOptions) {
     if (c.do === 'restore' && typeof c.name === 'string') payload.name = c.name
     // which version or memory, never what is said of it
     if (c.do.startsWith('version-') || c.do === 'memory-forget') { if (typeof c.id === 'string' || typeof c.id === 'number') payload.id = c.id; if (result.version) payload.version = result.version; if (result.left?.length) payload.left = result.left; if (result.kin?.length) payload.kin = result.kin }
+    if (c.do === 'lock-set' && (c.how === null || c.how === 'self' || c.how === 'all')) payload.how = c.how
     if (c.do === 'evolution-rules' || c.do === 'body-take' || c.do === 'body-keep') for (const k of ['who', 'pace', 'at']) if (typeof c[k] === 'string' || typeof c[k] === 'number') payload[k] = c[k]
     if (c.do === 'message' && typeof c.text === 'string') payload.length = c.text.length
     if (c.do === 'pause' && typeof c.until === 'number') payload.until = c.until
@@ -1863,7 +1870,8 @@ function makeSite(o: SiteOptions) {
       }
       // which boards it starts on is the observatory's to keep, not the birth's
       let boards: number[] | null = null
-      if (o.boards) {
+      // a copy is on none
+      if (o.boards && !('whole' in obj(body.from))) {
         try { boards = o.boards.birthBoards(body.boards) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
       }
       const { boards: _b, ...born } = body
