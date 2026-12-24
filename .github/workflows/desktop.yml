@@ -1,0 +1,76 @@
+name: Desktop app
+
+# Tests the desktop app, packs it on each system and starts what was packed. Nothing is signed or released here:
+# the installers are kept with the run for two weeks.
+on:
+  pull_request:
+    paths: [desktop/**, .github/workflows/desktop.yml]
+  push:
+    branches: [main]
+    paths: [desktop/**, .github/workflows/desktop.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  pack:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, os: ubuntu-latest, app: dist/linux-unpacked/wren-desktop }
+          - { name: Windows, os: windows-latest, app: dist/win-unpacked/Wren.exe }
+          - { name: Mac, os: macos-latest, app: dist/mac-arm64/Wren.app/Contents/MacOS/Wren }
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            desktop/package-lock.json
+            keeper/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Types
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      - name: The app with a real observatory
+        if: runner.os == 'Linux'
+        run: |
+          npm ci --prefix ../keeper
+          xvfb-run -a -s "-screen 0 1600x1000x24" npm run test:app
+      - name: Pack
+        run: npm run pack
+        env:
+          # a release is signed with the owner's own certificates, never with one found on a build machine
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+      - name: Start what was packed
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npm run test:packed
+        env:
+          APP: ${{ matrix.app }}
+          SHOTS: shots
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: wren-${{ matrix.name }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            desktop/dist/Wren-*
+            desktop/shots

@@ -1,0 +1,61 @@
+let s = null, choosing = false, typed = false
+const say = (t) => { $('said').textContent = t }
+/** Changes one thing; refused, the page goes back to what counts. */
+const set = (patch) => { say(''); return call('set', patch).catch(async (err) => { draw(await call('state')); say(err.message) }) }
+
+function draw(next) {
+  s = next
+  const p = s.prefs
+  for (const i of document.querySelectorAll('[data-pref]')) i.checked = p[i.dataset.pref]
+  for (const i of document.querySelectorAll('input[type=radio]')) i.checked = p[i.name] === i.value
+  $('start-row').classList.toggle('off', !s.canStart)
+  $('start-row').querySelector('input').disabled = !s.canStart
+  if (!s.canStart) $('start-why').textContent = 'Only when the app is installed. This one runs from its source.'
+  $('close-why').textContent = p.onClose === 'live' ? 'They go on living when you close it.' : 'Nobody thinks until you open it again. Whoever was paused before stays paused.'
+  $('nap-row').hidden = !s.here
+  if (!choosing) {
+    $('key').textContent = keyWords(p.key, s.platform) || 'Choose one'
+    $('key-why').textContent = !p.key ? 'No key. The picture in the bar opens it too.' : s.keyWorks ? 'Works in every program.' : 'Another program or the system has this key. Choose another one.'
+    $('key-why').classList.toggle('bad', !s.keyWorks)
+    $('no-key').hidden = !p.key
+  }
+  if (!typed) $('address').value = s.origin ?? ''
+  $('version').textContent = `Version ${s.version}. It does not update by itself yet.`
+}
+follow(draw)
+
+for (const i of document.querySelectorAll('[data-pref]')) i.addEventListener('change', () => set({ [i.dataset.pref]: i.checked }))
+for (const i of document.querySelectorAll('input[type=radio]')) i.addEventListener('change', () => set({ [i.name]: i.value }))
+
+// ---- choosing the key
+function choose(on) {
+  choosing = on
+  $('key').setAttribute('aria-pressed', String(on))
+  if (on) { $('key').textContent = 'Press the keys'; $('key-why').textContent = 'With Ctrl, Alt or the like. Escape keeps the old one.'; $('key-why').classList.remove('bad') } else draw(s)
+}
+const stop = async () => { if (choosing) { choose(false); await call('choosing', false) } }
+$('key').addEventListener('click', async () => { if (choosing) return stop(); choose(true); await call('choosing', true) })
+$('key').addEventListener('blur', stop)
+$('key').addEventListener('keydown', async (e) => {
+  if (!choosing || e.key === 'Tab') return
+  e.preventDefault()
+  if (e.key === 'Escape') return stop()
+  const last = /^(?:Key([A-Z])|Digit(\d)|Arrow(\w+)|(F\d+|Space|Home|End|PageUp|PageDown|Insert|Enter))$/.exec(e.code)
+  if (!last) return // a modifier alone, or a key that can't be used: go on waiting
+  const mods = [e.ctrlKey && 'Control', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && (s.platform === 'darwin' ? 'Command' : 'Super')].filter(Boolean)
+  if (!mods.some((m) => m !== 'Shift')) { $('key-why').textContent = 'Hold Ctrl, Alt or the like with it.'; return }
+  choosing = false
+  $('key').setAttribute('aria-pressed', 'false')
+  await set({ key: [...mods, last.slice(1).find(Boolean)].join('+') })
+})
+// Space and Enter would press the button once more when they are let go
+$('key').addEventListener('keyup', (e) => { if (e.code === 'Space') e.preventDefault() })
+$('no-key').addEventListener('click', async () => { await set({ key: '' }); $('key').focus() })
+
+// ---- where the observatory is
+$('address').addEventListener('input', () => { typed = true })
+$('place').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  say('')
+  try { await call('connect', $('address').value); typed = false } catch (err) { say(err.message); $('address').focus() }
+})

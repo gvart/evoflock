@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'">
+<title>The app</title>
+<link rel="stylesheet" href="ui.css">
+<style>
+body { overflow-y: auto; }
+main { max-width: 1060px; margin: 0 auto; padding: 26px 40px 40px; }
+.sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 28px 64px; margin-top: 24px; }
+h2 { margin-bottom: 6px; }
+.set { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; min-height: 66px; padding: 10px 0; border: 0; border-top: 1px solid var(--line); }
+label.set { cursor: pointer; }
+.set > span:first-child { flex: 1; min-width: 190px; }
+.set b { display: block; font-weight: 600; }
+.set .small { display: block; }
+.set.off { opacity: .6; cursor: default; }
+input[type=checkbox] { appearance: none; flex: none; position: relative; width: 48px; height: 28px; border: 1px solid var(--edge); border-radius: 14px; background: var(--field); cursor: inherit; }
+input[type=checkbox]::before { content: ''; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 10px; background: var(--t3); }
+input[type=checkbox]:checked { border-color: var(--acc); background: var(--acc); }
+input[type=checkbox]:checked::before { left: auto; right: 3px; background: var(--acc-ink); }
+.pick { display: flex; padding: 3px; border-radius: 14px; background: var(--raised); }
+.pick label { position: relative; display: grid; place-items: center; min-height: 38px; padding: 0 14px; border-radius: 11px; font-size: 15px; cursor: pointer; }
+.pick input { position: absolute; inset: 0; appearance: none; border-radius: 11px; cursor: pointer; }
+.pick label:has(:checked) { background: var(--acc); color: var(--acc-ink); font-weight: 600; }
+#key { min-width: 140px; }
+@media (max-width: 480px) { main { padding: 20px; } .sections { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>The app</h1>
+  <p class="serif">How it behaves on this computer.</p>
+  <p id="said" role="status" class="bad"></p>
+  <div class="sections">
+    <section aria-labelledby="h-here">
+      <h2 id="h-here">On this computer</h2>
+      <label class="set" id="start-row"><span><b>Start with the computer</b><span class="small" id="start-why">Only the picture in the bar, no window.</span></span><input type="checkbox" data-pref="startWithComputer"></label>
+      <div class="set" role="radiogroup" aria-labelledby="l-close"><span><b id="l-close">When you close the window</b><span class="small" id="close-why"></span></span>
+        <div class="pick"><label><input type="radio" name="onClose" value="live">They live on</label><label><input type="radio" name="onClose" value="sleep">All pause</label></div></div>
+      <div class="set" role="radiogroup" aria-labelledby="l-nap" id="nap-row"><span><b id="l-nap">When the computer would sleep</b><span class="small">They live on this one, so its sleep is their night.</span></span>
+        <div class="pick"><label><input type="radio" name="onNap" value="wait">They wait</label><label><input type="radio" name="onNap" value="awake">Stay up while one is awake</label></div></div>
+      <label class="set"><span><b>Show them on the desktop</b><span class="small">They look over the edge of the screen when the window is closed.</span></span><input type="checkbox" data-pref="edge"></label>
+    </section>
+    <section aria-labelledby="h-tell">
+      <h2 id="h-tell">Tell me when</h2>
+      <label class="set"><span><b>Someone writes to me</b><span class="small">With the first words of the message.</span></span><input type="checkbox" data-pref="tellWrote"></label>
+      <label class="set"><span><b>Someone needs me</b><span class="small">It can’t think, or something was not as it should be.</span></span><input type="checkbox" data-pref="tellNeeds"></label>
+    </section>
+    <section aria-labelledby="h-keys">
+      <h2 id="h-keys">Keys</h2>
+      <div class="set"><span><b id="l-key">Write to someone</b><span class="small" id="key-why" role="status"></span></span><button class="btn" id="key" aria-describedby="l-key key-why"></button><button class="text-btn" id="no-key">No key</button></div>
+    </section>
+    <section aria-labelledby="h-look">
+      <h2 id="h-look">Look and place</h2>
+      <div class="set" role="radiogroup" aria-labelledby="l-theme"><span><b id="l-theme">Light or dark</b><span class="small">A choice made on the page itself comes first there.</span></span>
+        <div class="pick"><label><input type="radio" name="theme" value="system">Like the computer</label><label><input type="radio" name="theme" value="light">Light</label><label><input type="radio" name="theme" value="dark">Dark</label></div></div>
+      <form class="set" id="place"><span><b><label for="address">Your observatory</label></b><input class="field" id="address" autocomplete="off" autocapitalize="off" spellcheck="false"></span><button class="btn">Use it</button></form>
+      <div class="set"><span class="small" id="version"></span></div>
+    </section>
+  </div>
+</main>
+<script src="common.js"></script>
+<script src="settings.js"></script>
+</body>
+</html>
