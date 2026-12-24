@@ -1,5 +1,6 @@
 // What waking one more and the welcome share: how long it lives, as a tape to pull, and the words for it.
 import { DAY } from '../lib/time.js'
+import { pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 
 export const MAX_DAYS = 36_500
@@ -33,3 +34,8 @@ export const firstWords = { new: 'You are waking for the first time.', noName: '
 
 /** A few answers, one of which is right. list: [{id, name, line, off}] */
 export const answers = ({ name, label, value, list, onpick }) => html`<div class="ans" role="radiogroup" aria-label=${label}>${list.map((o) => html`<label class=${`an ${o.off ? 'off' : ''}`}><input type="radio" name=${name} ?checked=${o.id === value} ?disabled=${o.off} onchange=${() => onpick(o.id)}><span><b>${o.name}</b>${o.line ? html`<small>${o.line}</small>` : ''}</span></label>`)}</div>`
+/** Something to tick, with a line under it. */
+export const box = (on, name, line, onchange) => html`<label class="bck"><input type="checkbox" ?checked=${on} onchange=${(_e, el) => onchange(el.checked)}><span>${name}${line ? html`<small>${line}</small>` : ''}</span></label>`
+const HOURS = [[60, '1 hour'], [120, '2 hours'], [240, '4 hours'], [480, '8 hours'], [720, '12 hours'], [1440, 'All day']]
+/** For a model that costs nothing for each use: how long it may think with it. */
+export const hours = ({ minutes, set }) => html`<div class="brw"><span>How long may it be awake each day?</span>${pick({ value: minutes, options: HOURS.map(([value, label]) => ({ value, label })), label: 'How long it may be awake each day', onchange: (v) => set(Number(v)) })}</div>`

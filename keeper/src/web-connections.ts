@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ConnectionCommand } from './connections.ts'
 import type { Result } from './helper.ts'
+import { isPicture, readPicture, savePicture } from './kind-pictures.ts'
 
 /** The addresses for connections. A secret goes to the helper and never comes back; only the fields named here are passed on. */
 type Needs = {
@@ -9,13 +10,21 @@ type Needs = {
   readBody(req: IncomingMessage): Promise<unknown>
   withName(id: number): { id: number; name: string | null }
   log(payload: Record<string, unknown>): void
+  /** where the pictures of one's own kinds are; without it there are none */
+  pictures?: string
+  now(): number
 }
 const ID = '([a-z0-9]{1,40})'
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
 
+const PICTURES = '/api/connection-pictures', MAX_PICTURE = 1024 * 1024
+/** Whether a request brings a picture, and not JSON as every other does. */
+export const bringsPicture = (req: IncomingMessage, path: string) => req.method === 'POST' && path === PICTURES && /^application\/octet-stream\b/i.test(req.headers['content-type'] ?? '')
+
 /** Whether it answered: GET and POST /api/connections, PATCH and DELETE of one, PUT .../creatures/<n> {give}, PUT /api/connections/creatures/<n> {asks}, POST .../test
- *  of a saved one and POST /api/connections/test of a form; the same without the last two for /api/connection-kinds. */
-export function connectionPages({ ask, json, readBody, withName, log }: Needs) {
+ *  of a saved one and POST /api/connections/test of a form, GET .../uses?before= of what was done with one; the same without the last two for /api/connection-kinds. A
+ *  picture for a kind is sent to POST /api/connection-pictures, which gives its name for `icon`. */
+export function connectionPages({ ask, json, readBody, withName, log, pictures, now }: Needs) {
   /** The command an address and its body mean; null when there is none. */
   function commandOf(method: string, path: string, body: Record<string, unknown>): ConnectionCommand | null {
     if (method === 'POST' && path === '/api/connections') return { do: 'connection-add', set: body }
@@ -32,7 +41,34 @@ export function connectionPages({ ask, json, readBody, withName, log }: Needs) {
     return method === 'PATCH' ? { do: 'connection-change', id, set: body } : method === 'DELETE' ? { do: 'connection-remove', id } : null
   }
 
-  return async function route(req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
+  async function picture(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
+    if (!pictures) return json(res, 404, { ok: false, error: 'not found' })
+    if (req.method === 'GET') {
+      const p = readPicture(pictures, path.slice(PICTURES.length + 1))
+      if (!p) return json(res, 404, { ok: false, error: 'no such picture' })
+      res.writeHead(200, { 'content-type': p.type, 'content-length': String(p.data.length), 'cache-control': 'private, max-age=31536000, immutable', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
+      return void res.end(p.data)
+    }
+    if (req.method !== 'POST' || path !== PICTURES) return json(res, 404, { ok: false, error: 'not found' })
+    if (req.headers.origin === undefined) return json(res, 403, { ok: false, error: 'cross-origin request refused' })
+    if (!bringsPicture(req, path)) return json(res, 415, { ok: false, error: 'content-type must be application/octet-stream' })
+    const parts: Buffer[] = []
+    let size = 0
+    for await (const b of req) { size += (b as Buffer).length; if (size <= MAX_PICTURE + 1) parts.push(b as Buffer); else parts.length = 0 }
+    if (size > MAX_PICTURE) return json(res, 413, { ok: false, error: 'a picture may be up to 1 MB' })
+    // none is thrown away while nobody can say which are used
+    const [kinds, all] = [await ask({ do: 'connection-kinds' }), await ask({ do: 'connection-list' })]
+    if (!kinds.connect?.kinds || !all.connect?.connections) return json(res, 502, { ok: false, error: 'the kinds of connection cannot be read right now' })
+    const used = new Set([...kinds.connect.kinds, ...all.connect.connections].map((k) => k.icon).filter(isPicture))
+    try { json(res, 200, { ok: true, icon: savePicture(pictures, Buffer.concat(parts), used, now()) }) } catch (err) {
+      const own = (err as NodeJS.ErrnoException).code === undefined
+      if (!own) console.error('web: a picture for a kind of connection', (err as Error).message)
+      json(res, own ? 400 : 500, { ok: false, error: own ? (err as Error).message : 'the picture could not be saved' })
+    }
+  }
+
+  return async function route(req: IncomingMessage, res: ServerResponse, path: string, q: URLSearchParams): Promise<boolean> {
+    if (path === PICTURES || path.startsWith(`${PICTURES}/`)) { await picture(req, res, path); return true }
     if (!/^\/api\/connection(s|-kinds)(\/|$)/.test(path)) return false
     const method = req.method ?? 'GET'
     const failed = (r: Result) => json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed', ...(r.connect?.wrong ? { wrong: r.connect.wrong } : {}) })
@@ -43,11 +79,18 @@ export function connectionPages({ ask, json, readBody, withName, log }: Needs) {
         else json(res, 200, { kinds: r.connect.kinds })
         return true
       }
+      const of = new RegExp(`^/api/connections/${ID}/uses$`).exec(path)?.[1]
+      if (of) {
+        const r = await ask({ do: 'connection-uses', id: of, ...(q.get('before') ? { before: Number(q.get('before')) } : {}) })
+        if (!r.ok || !r.connect?.uses) failed(r)
+        else json(res, 200, { uses: r.connect.uses.map(({ creature, gone, ...u }) => ({ ...u, creature: gone ? { id: creature, name: null, gone } : withName(creature) })) })
+        return true
+      }
       if (path !== '/api/connections') return false
       const r = await ask({ do: 'connection-list' })
       if (!r.ok || !r.connect?.connections) failed(r)
       else json(res, 200, {
-        connections: r.connect.connections.map((c) => ({ id: c.id, name: c.name, kind: c.kind, kindName: c.kindName, icon: c.icon, fields: c.fields, guide: c.guide, may: c.may, usable: c.usable, values: c.values, who: c.who.map(withName), test: c.test })),
+        connections: r.connect.connections.map((c) => ({ id: c.id, name: c.name, kind: c.kind, kindName: c.kindName, icon: c.icon, fields: c.fields, guide: c.guide, may: c.may, usable: c.usable, values: c.values, who: c.who.map(withName), test: c.test, money: c.money, today: c.today })),
         creatures: (r.connect.creatures ?? []).map((c) => ({ ...withName(c.creature), asks: c.asks, ...(c.old ? { old: true } : {}) })),
       })
       return true

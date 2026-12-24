@@ -3,8 +3,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { openBrain } from './brain-read.ts'
-import { Chat, MAX_FILE, No, type FileRef, type Life, type People } from './chat.ts'
+import { openBrain, type BrainDb } from './brain-read.ts'
+import { Chat, MAX_FILE, No, type BrainWord, type FileRef, type Life, type People } from './chat.ts'
 import { pathsOf, readRegistry, type Roots } from './creatures.ts'
 import { cleanName } from './brain-as.ts'
 import { readLives } from './lives.ts'
@@ -15,6 +15,25 @@ import { readLives } from './lives.ts'
 const send = (res: ServerResponse, status: number, body: unknown) => {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
   res.end(JSON.stringify(body))
+}
+
+const PAGE = 300
+/** The words between a creature and its owner alone, from its brain back to what is in the chat already; the first time all of
+ *  them. `talk`: so many of them before one, oldest first; null when its brain cannot be read. */
+export function syncTalk(chat: Chat, id: number, talk: (count: number, before: number) => BrainWord[] | null): void {
+  const have = chat.syncedTo(id), rows: BrainWord[] = []
+  for (let before = Number.MAX_SAFE_INTEGER; ;) {
+    const page = talk(PAGE, before)
+    if (!page) return
+    rows.unshift(...page)
+    if (page.length < PAGE || page[0]!.at < have) break
+    before = page[0]!.id
+  }
+  chat.sync(id, rows)
+}
+export function talkIn(db: BrainDb, count: number, before: number): BrainWord[] {
+  const has = (db.prepare("SELECT name FROM pragma_table_info('messages')").all() as { name: string }[]).some((r) => r.name === 'chat_n')
+  return db.prepare(`SELECT id, direction, text, at, read_at AS readAt${has ? ', chat_n AS n, files, answers' : ''} FROM messages WHERE id < ? ORDER BY id DESC LIMIT ?`).all(before, count).reverse() as BrainWord[]
 }
 
 /** Takes the body of a request as one file. */

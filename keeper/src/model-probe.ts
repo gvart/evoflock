@@ -76,6 +76,9 @@ class Seen {
   private called = false
   private gave = false
   settled = false
+  /** when it was asked, and how long its first answer took: the start of the program itself is not in it */
+  private from: number | null = null
+  private took: number | null = null
   constructor(word: string, m: ModelEntry) { this.word = word; this.m = m }
 
   line(line: string): void {
@@ -85,10 +88,12 @@ class Seen {
     try { e = JSON.parse(line) } catch { return }
     if (e.type === 'agent_settled') this.settled = true
     else if (e.type === 'tool_execution_end') this.called ||= e.toolName === TOOL && e.isError !== true
+    else if (e.type === 'message_end' && e.message?.role === 'user') this.from ??= performance.now()
     else if (e.message?.role !== 'assistant') return
     else if (e.type === 'message_start') this.last = null
     else if (e.type === 'message_end') {
       this.last = e.message
+      if (this.from !== null) this.took ??= Math.round(performance.now() - this.from)
       const content: any[] = Array.isArray(e.message.content) ? e.message.content : []
       const text = content.map((c) => (c?.type === 'text' ? String(c.text) : '')).join('\n')
       if (text.trim() || content.some((c) => c?.type === 'toolCall')) this.spoke = true
@@ -100,8 +105,9 @@ class Seen {
     const no = (error: string) => ({ answered: false, tools: false, error })
     if (this.last?.stopReason !== 'stop' && this.last?.stopReason !== 'length') return no(whyNot(String(this.last?.errorMessage ?? ''), this.m))
     if (!this.spoke) return no('its answer was empty; try again, or choose another model')
-    if (this.gave) return { answered: true, tools: true, error: null }
-    return { answered: true, tools: false, error: this.called
+    const ms = this.took === null ? {} : { ms: this.took }
+    if (this.gave) return { answered: true, tools: true, error: null, ...ms }
+    return { answered: true, tools: false, ...ms, error: this.called
       ? 'it called the tool but did not give back what the tool said; choose a model made to use tools'
       : 'it answered, but did not use the tool it was given; choose a model made to use tools' }
   }

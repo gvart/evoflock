@@ -44,7 +44,22 @@ test('the menu has what each size needs, and no more', async ({ page }) => {
   }
   // with many, one creature's pages are there only while you look at it
   await page.getByRole('link', { name: 'Lab' }).click()
+  // the lab asks the house first, and the old page stays until its answer is there
   await expect.poll(() => entries(page)).toEqual(['Everyone', 'Jobs', 'Lab', 'Talk', 'Settings'])
+})
+
+test('where nobody lived yet the welcome opens, and after it the birth', async ({ page }) => {
+  let done = false
+  // before the sign-in the house refuses, as it does without this
+  const say = (what: string, more: () => object) => page.route(`**/api/${what}`, async (r) => { const response = await r.fetch(); await (response.ok() ? r.fulfill({ response, json: { ...await response.json(), ...more() } }) : r.fulfill({ response })) })
+  await say('creatures', () => ({ creatures: [{ id: 1, name: null, state: 'empty', alive: false }] }))
+  await say('setup', () => ({ setupDone: done }))
+  await enter(page)
+  await expect(page).toHaveURL(/#\/start$/)
+  await expect(page.locator('.ldg')).toBeHidden()
+  done = true
+  await page.goto(`${house.base}/new/?again#/`)
+  await expect(page).toHaveURL(/#\/birth$/)
 })
 
 test('a page opens under its address, back goes back, and an address of nothing says so', async ({ page }) => {

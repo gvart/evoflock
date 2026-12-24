@@ -12,7 +12,7 @@ const EVERY_MS = 10_000;
 const AFTER_ERROR_MS = 60_000;
 const NO_CHAT_MS = 10 * 60_000; // an address that knows no chat
 const TIMEOUT_MS = 20_000;
-const CAN = "jobs"; // what this engine knows besides rooms, told with each call
+const CAN = "jobs only"; // what this engine knows besides rooms, told with each call
 const FILE_TIMEOUT_MS = 10 * 60_000;
 const MAX_SHOWN = 30; // words of rooms told at once; the rest can be read with room_read
 const MAX_SHOWN_CHARS = 4_000;
@@ -20,14 +20,14 @@ const MAX_SHOWN_CHARS = 4_000;
 export type ChatFile = { id: string; name: string; type: string; size: number };
 export type Room = { room: number; name: string; with: string[] };
 export type ChatEvent = { n: number; kind: string; at: number } & Record<string, unknown>;
-export type Next = { events: ChatEvent[]; seen: number; more: boolean; rooms: Room[] };
+export type Next = { events: ChatEvent[]; seen: number; more: boolean; rooms: Room[]; /** what its person says of themselves; not there from an older chat */ person?: unknown };
 /** What came with a message: its number, what it is about or answers, its files. */
 export type Extra = { n?: number | null; about?: string | null; files?: ChatFile[] };
 
 export type ChatClient = {
   /** "none" where there is no chat */
   next(after: number, read: number): Promise<Next | "none">;
-  say(room: number, text: string, files: string[], answers?: number): Promise<{ n: number }>;
+  say(room: number, text: string, files: string[], answers?: number): Promise<{ n: number; /** it answers words that only this creature heard: so do only its person and it */ only?: boolean }>;
   upload(file: string, name: string): Promise<ChatFile>;
   file(id: string): Promise<{ name: string; type: string; body: ReadableStream<Uint8Array> }>;
   face(message: number, face: string): Promise<unknown>;
@@ -49,7 +49,7 @@ export function chatFrom(url: string | undefined, token: string | undefined): Ch
   return {
     next: async (after, read) => {
       try {
-        return (await (await ask("GET", `/next?after=${after}&read=${read}&can=${CAN}`)).json()) as Next;
+        return (await (await ask("GET", `/next?after=${after}&read=${read}&can=${encodeURIComponent(CAN)}`)).json()) as Next;
       } catch (e) {
         if ((e as { status?: number }).status === 404) return "none";
         throw e;
@@ -68,6 +68,7 @@ export function chatFrom(url: string | undefined, token: string | undefined): Ch
 }
 
 // ---- how words are told
+export const ONLY_PERSON = "only to your person";
 const size = (n: number) => (n < 1024 ? `${n} bytes` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 /** A message on its own line: its number, what it is about, the words, its files. Names are quoted as data. */
 export function wordsLine(text: string, x: Extra): string {
@@ -79,6 +80,7 @@ const aboutOf = (e: Record<string, unknown>): string | null => {
     typeof e.about === "string" ? `about: ${e.about}` : "",
     typeof e.answers === "string" ? `answering ${JSON.stringify(e.answers)}` : "",
     e.aside === true ? "an aside" : "",
+    e.only === true ? (e.by === "me" ? ONLY_PERSON : "only to you: nobody else in the room hears it, nor what you say with answers and its number") : "",
     e.passed === true ? "passed on by your person" : "",
   ].filter(Boolean);
   return parts.length ? parts.join("; ") : null;
@@ -176,6 +178,21 @@ function feltTowards(brain: Brain, rooms: Room[]): string | null {
   if (felt.length === 0) return null;
   const cut = (s: string) => (s.length > MAX_CAUSE ? `${s.slice(0, MAX_CAUSE - 1)}…` : s).replace(/\s+/g, " ");
   return `How you last felt towards them: ${felt.map((f) => `${JSON.stringify(f.towards)}, ${cut(f.word)}${f.cause.trim() ? ` because ${cut(f.cause)}` : ""}`).join("; ")}.`;
+}
+
+/** What its person says of themselves, and when they want to be written to; null when they said nothing. */
+export function personLine(brain: Brain): string | null {
+  let v: Record<string, any> | null = null;
+  try {
+    v = JSON.parse(brain.state("person") ?? "null");
+  } catch {
+    // nothing that can be read
+  }
+  const out: string[] = [];
+  if (typeof v?.name === "string") out.push(`Your person wants to be called ${JSON.stringify(v.name)}.`);
+  if (typeof v?.about === "string") out.push(`Your person says of themselves: ${JSON.stringify(v.about)}`);
+  if (typeof v?.hours?.start === "string" && typeof v.hours.end === "string") out.push(`Your person wants to be written to from ${v.hours.start} to ${v.hours.end} (${v.hours.zone}). At other times keep what you have to say until then, unless it cannot wait or you answer them.`);
+  return out.length ? out.join(" ") : null;
 }
 
 /** The part of a wake's prompt about its rooms; null when there is nothing to tell. All that waits counts as told. */
@@ -331,6 +348,8 @@ export class Rooms {
         const seen = take(brain, clock.now(), v, empty);
         const rooms = JSON.stringify(v.rooms);
         if (rooms !== (brain.state("rooms") ?? "[]")) brain.setState("rooms", rooms);
+        const person = v.person === undefined ? null : JSON.stringify(v.person);
+        if (person !== null && person !== brain.state("person")) brain.setState("person", person);
         if (v.more && seen === v.seen) wait = 0;
       }
       const known = v === "none" ? "" : "1";

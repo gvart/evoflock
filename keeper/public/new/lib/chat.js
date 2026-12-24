@@ -1,11 +1,12 @@
 // The one chat of the app. The heads at the edge, the page Talk and every "Write to ..." show these same rooms and words.
 import { Failed, get, post, patch, del, put } from './api.js'
-import { nameOf, byId } from './house.js'
+import { nameOf, byId, refresh } from './house.js'
 import { ask, say as tell } from './ui.js'
 
 export const chat = {
   /** GET /api/chat: each with unread and last. kind 'one': you and one creature; 'room': more */ rooms: [], creatures: [], known: [],
-  loaded: false, /** room id -> its words, oldest first */ words: new Map(),
+  loaded: false, /** room id -> its words, oldest first */ words: new Map(), /** room id -> there are older ones that were not asked for */ more: new Map(),
+  /** GET /api/commands */ commands: [], /** what came of the last command: {room, text, say, results} */ told: null,
 }
 const listeners = new Set()
 export const onChat = (fn) => { listeners.add(fn); return () => listeners.delete(fn) }
@@ -26,11 +27,12 @@ export function loadChat() {
 const SOME = 60
 /** The newest words of a room; `older` adds those before. Resolves true when there are more before. */
 export async function loadWords(id, { older = false } = {}) {
-  const have = chat.words.get(id) ?? [], first = have[0]?.id
+  const first = chat.words.get(id)?.[0]?.id
   const { messages } = await get(`/chat/rooms/${id}/messages?limit=${SOME}${older && first ? `&before=${first}` : ''}`)
   // the newest come again whole, as one may have been edited, taken back or given a face
-  const from = messages[0]?.id ?? Infinity
-  chat.words.set(id, older ? [...messages, ...have] : [...have.filter((m) => m.id < from), ...messages])
+  const have = chat.words.get(id) ?? [], from = messages[0]?.id ?? Infinity
+  if (older || !have.length) chat.more.set(id, messages.length === SOME)
+  chat.words.set(id, older ? [...messages.filter((m) => m.id < (have[0]?.id ?? Infinity)), ...have] : [...have.filter((m) => m.id < from), ...messages])
   changed()
   return messages.length === SOME
 }
@@ -43,15 +45,14 @@ export async function sawRoom(id) {
 /** draft: {text, files: [file ids], about, answers, aside, ask}. Resolves what the server said, or null when it was not sent. */
 export async function send(id, draft) {
   try { const said = await post(`/chat/rooms/${id}/messages`, draft); await loadWords(id); void loadChat(); return said } catch (err) {
-    // somebody there would hear a name they don't know
-    if (err instanceof Failed && err.body?.needs === 'names') {
-      const n = err.body.names.join(' and ')
-      return (await ask({ title: `Say ${n} in there?`, text: `Somebody in this room doesn’t know ${n} yet. After this they do.`, yes: 'Send it', no: 'Change it' })) ? send(id, { ...draft, namesOk: true }) : null
-    }
+    if (needsNames(err)) return (await mayName(err)) ? send(id, { ...draft, namesOk: true }) : null
     if (err.status !== 401) tell(err.message, { bad: true })
     return null
   }
 }
+/** Somebody there would hear a name they don't know. */
+const needsNames = (err) => err instanceof Failed && err.body?.needs === 'names'
+const mayName = (err) => { const n = err.body.names.join(' and '); return ask({ title: `Say ${n} in there?`, text: `Somebody in this room doesn’t know ${n} yet. After this they do.`, yes: 'Send it', no: 'Change it' }) }
 /** Brings a file of the person's; resolves {id, name, ...} for a draft's `files`. */
 export async function bringFile(file) {
   const res = await fetch(`/api/chat/files?name=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file })
@@ -63,10 +64,69 @@ export const fileUrl = (id) => `/api/chat/files/${id}`
 const word = (fn) => async (room, id, ...a) => { await fn(id, ...a); await loadWords(room) }
 /** What can be done with something that was said: words.pin(room, message, true) */
 export const words = {
-  edit: word((id, text) => patch(`/chat/messages/${id}`, { text })), takeBack: word((id) => del(`/chat/messages/${id}`)), bringBack: word((id) => post(`/chat/messages/${id}/undo`)),
+  edit: word((id, text, namesOk) => patch(`/chat/messages/${id}`, { text, ...(namesOk ? { namesOk } : {}) })), takeBack: word((id) => del(`/chat/messages/${id}`)), bringBack: word((id) => post(`/chat/messages/${id}/undo`)),
   pin: word((id, on) => (on ? put : del)(`/chat/messages/${id}/pin`)), face: word((id, face, on) => (on ? put(`/chat/messages/${id}/face`, { face }) : del(`/chat/messages/${id}/face?face=${encodeURIComponent(face)}`))),
   answer: word((id, n) => (n === null ? del(`/chat/messages/${id}/answer`) : put(`/chat/messages/${id}/answer`, { answer: n }))), pass: word((id, to) => post(`/chat/messages/${id}/pass`, { room: to })),
 }
+
+// ---- what is being written: one draft for each room, the same in the small chat and on the page Talk
+const drafts = new Map(), nothing = () => ({ text: '', files: [], about: '', /** the message it answers */ answers: null, /** the message of yours it says better */ edit: null, sending: false, /** files on their way */ coming: 0 })
+export const draftOf = (room) => { let d = drafts.get(String(room)); if (!d) drafts.set(String(room), d = nothing()); return d }
+export const MOST_FILES = 20
+export async function bringFiles(room, list) {
+  const d = draftOf(room), all = [...list], free = Math.max(0, MOST_FILES - d.files.length - d.coming), few = all.slice(0, free)
+  if (few.length < all.length) tell(`${MOST_FILES} files at a time. The first ones are in.`)
+  d.coming += few.length; changed()
+  for (const f of few) {
+    try { if (f.size > 100 * 1024 * 1024) throw new Failed(`${f.name} is larger than 100 MB.`, 413); d.files.push(await bringFile(f)) } catch (err) { if (err.status !== 401) tell(err instanceof Failed ? err.message : `${f.name} could not be brought.`, { bad: true }) }
+    d.coming--; changed()
+  }
+}
+/** Opens the computer's own window to choose files. */
+export function chooseFiles(room) {
+  const i = document.createElement('input')
+  i.type = 'file'; i.multiple = true; i.onchange = () => void bringFiles(room, i.files)
+  i.click()
+}
+/** Sends the draft of a room, does what it commands, or says a message better. True when it is done and the draft is empty. */
+export async function sendDraft(room) {
+  const d = draftOf(room), text = d.text.trim()
+  if (d.sending || d.coming || (!text && !d.files.length)) return false
+  d.sending = true; changed()
+  let done = null
+  if (d.edit) done = await sayBetter(room, d.edit, text)
+  else if (commandIn(text) && !d.files.length) done = await command(room, text)
+  else done = await send(room, { text, ...(d.files.length ? { files: d.files.map((f) => f.id) } : {}), ...(d.about ? { about: d.about } : {}), ...(d.answers ? { answers: d.answers } : {}) })
+  d.sending = false
+  // what was typed while it was on its way stays
+  if (done) Object.assign(d, { ...nothing(), coming: d.coming, text: d.text.trim() === text ? '' : d.text })
+  changed()
+  return !!done
+}
+async function sayBetter(room, id, text, namesOk) {
+  try { await words.edit(room, id, text, namesOk); return true } catch (err) {
+    if (needsNames(err)) return (await mayName(err)) ? sayBetter(room, id, text, true) : false
+    if (err.status !== 401) tell(err.message, { bad: true })
+    return false
+  }
+}
+
+// ---- commands: "/pause Moss". They are done by the house at once and are no words of the chat
+export async function loadCommands() { if (!chat.commands.length) { chat.commands = (await get('/commands').catch(() => null))?.commands ?? []; changed() } }
+export const commandIn = (text) => { const w = /^\/(\w+)/.exec(text)?.[1]; return chat.commands.find((c) => c.word === w) ?? null }
+/** Those that begin like what is typed, while the first word is typed. */
+export const commandsLike = (text) => (/^\/\w*$/.test(text) ? chat.commands.filter((c) => c.word.startsWith(text.slice(1))) : [])
+async function command(room, text) {
+  try { chat.told = { ...(await post('/commands', { text })), room, text } } catch (err) {
+    if (!err.body?.results) { if (err.status !== 401) tell(err.message, { bad: true }); return false }
+    chat.told = { ...err.body, room, text }
+  }
+  void refresh()
+  return true
+}
+export const undoCommand = (log) => post(`/roles/log/${log}/undo`).then(() => { void refresh() })
+export const hush = () => { chat.told = null; changed() }
+
 let timer = null, watching = null
 /** The room whose words are on the screen: asked for more often. null: none. */
 export const watch = (id) => { watching = id; if (id !== null) void loadWords(id).then(() => watching === id && sawRoom(id)).catch(() => {}) }

@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Ask, AskCommand } from './asks.ts'
 import { No, type Chat, type People } from './chat.ts'
+import type { Board } from './board.ts'
 import type { Result } from './helper.ts'
 import { doYours, type How } from './role-serve.ts'
 import type { TeamProjects } from './web-projects.ts'
@@ -18,11 +19,11 @@ type Needs = {
 }
 /** What an address answers. */
 export type Said = { status: number; body: Record<string, unknown> }
-export type House = { people: People; /** null when there is none here */ chat(): Chat | null; how(id: number): How; /** the projects of teams, which have questions too */ work?: TeamProjects }
+export type House = { people: People; /** null when there is none here */ chat(): Chat | null; /** null when there are none */ boards<T>(fn: (b: Board) => T): T | null; how(id: number): How; /** the projects of teams, which have questions too */ work?: TeamProjects }
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
 /** What can be typed. `one`: only for one creature at a time, as it costs money or stops what it does. */
-export const COMMANDS: readonly { word: string; tool: Tool | 'room'; off?: true; one?: true; say: string }[] = [
+export const COMMANDS: readonly { word: string; tool: Tool; off?: true; one?: true; say: string }[] = [
   { word: 'how', tool: 'how', say: 'How they are. With a name: how that one is.' },
   { word: 'pause', tool: 'pause', say: 'Pauses one, or all.' },
   { word: 'go', tool: 'pause', off: true, say: 'Lets one go on after a pause, or all.' },
@@ -31,18 +32,18 @@ export const COMMANDS: readonly { word: string; tool: Tool | 'room'; off?: true;
   { word: 'energy', tool: 'energy', one: true, say: 'Gives one more energy until midnight: /energy Alba 20%.' },
   { word: 'restart', tool: 'restart', one: true, say: 'Starts the program of one again.' },
   { word: 'save', tool: 'save', say: 'Saves a version of one, or of all.' },
-  { word: 'room', tool: 'room', say: 'How much room it has on the disk.' },
+  { word: 'room', tool: 'room', say: 'More room for the files it sends: /room Alba 20%.' },
 ]
-type Parsed = { tool: Tool | 'room'; off?: true; who: number[]; percent?: number }
+type Parsed = { tool: Tool; off?: true; who: number[]; percent?: number }
 /** What was typed, or why it is no command. Names may have spaces in them. */
 export function parseCommand(text: unknown, living: { id: number; name: string | null }[]): Parsed | string {
   const m = typeof text === 'string' && text.length <= 500 ? /^\/([a-z]+)(?:\s+(.*))?$/is.exec(text.trim()) : null
   const c = m && COMMANDS.find((x) => x.word === m[1]!.toLowerCase())
   if (!m || !c) return `there is no such command; there are ${COMMANDS.map((x) => `/${x.word}`).join(', ')}`
   let rest = (m[2] ?? '').trim(), percent: number | undefined
-  if (c.tool === 'energy') {
+  if (c.tool === 'energy' || (c.tool === 'room' && /\d\s*%\s*$/.test(rest))) {
     const p = /^(.*\S)\s+(\d{1,3})\s*%?$/s.exec(rest)
-    if (!p) return 'say who and how much, as in /energy Alba 20%'
+    if (!p) return `say who and how much, as in /${c.word} Alba 20%`
     rest = p[1]!; percent = Number(p[2])
   }
   const said = { tool: c.tool, ...(c.off ? { off: c.off } : {}), ...(percent === undefined ? {} : { percent }) }
@@ -57,7 +58,7 @@ export function parseCommand(text: unknown, living: { id: number; name: string |
 
 export function rolePages({ ask, json, readBody, log, house }: Needs) {
   const named = (id: number) => ({ id, name: house.people.name(id) })
-  const act = (a: ActView) => ({ ...a, by: a.by === null ? null : named(a.by), target: named(a.target) })
+  const act = (a: ActView) => ({ ...a, by: a.by === null ? null : named(a.by), target: a.target === null ? null : named(a.target) })
   const asked = (a: Ask) => ({ ...a, creature: named(a.creature), ...('act' in a ? { act: act(a.act) } : {}) })
   const living = () => house.people.ids().filter((id) => house.people.life(id)).map(named)
   /** The words for what was done, as the page for one creature writes them to its log. A pause of the person's own has to be
@@ -66,7 +67,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
   async function yours(r: Result, a: ActView | undefined): Promise<Result> {
     if (!a) return r
     const chat = house.chat()
-    return chat ? doYours(a, chat, house.people, ask) : ask({ do: 'role-done', id: a.id, ok: false, error: 'there is no chat here' })
+    return chat ? doYours(a, { chat, people: house.people, boards: house.boards, tell: ask }) : ask({ do: 'role-done', id: a.id, ok: false, error: 'there is no chat here' })
   }
   /** The body of a request that changes something. `undefined`: it was answered. */
   async function said(req: IncomingMessage, res: ServerResponse): Promise<Record<string, unknown> | undefined> {
@@ -82,16 +83,29 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     if (!b) return
     const p = parseCommand(b.text, living())
     if (typeof p === 'string') return json(res, 400, { ok: false, error: p })
-    if (p.tool === 'room') return json(res, 200, { ok: true, do: 'room', say: 'Nobody here has a limit for room on the disk: each may use what is free on this machine.', results: [] })
-    if (p.tool === 'how') return json(res, 200, { ok: true, do: 'how', results: p.who.map((id) => ({ creature: named(id), ok: true, how: house.how(id) })) })
+    // typed in a room, it is kept there for the person; looked at first, so that nothing is done that cannot be kept
+    const chat = b.room === undefined ? null : house.chat()
+    try { if (b.room !== undefined) { if (!chat) throw new No('there is no chat here', 404); chat.mayCommand(b.room) } } catch (err) {
+      if (!(err instanceof No)) throw err
+      return json(res, err.status, { ok: false, error: err.message })
+    }
+    const done = (v: Record<string, unknown>) => {
+      let message: number | undefined
+      // it was done, whether it can be written down or not
+      try { message = chat?.keepCommand(b.room, String(b.text).trim(), v) } catch (err) { console.error('web: keeping a command', err) }
+      json(res, 200, { ...v, ...(message === undefined ? {} : { message }) })
+    }
+    if (p.tool === 'room' && p.percent === undefined) return done({ ok: true, do: 'room', say: 'Nobody here has a limit for room on the disk: each may use what is free on this machine. Only the files it sends in the chat have one, of 2 GB; /room Alba 20% gives more.', results: [] })
+    if (p.tool === 'how') return done({ ok: true, do: 'how', results: p.who.map((id) => ({ creature: named(id), ok: true, how: house.how(id) })) })
     const results = []
     // one after the other: a save of many at once would keep the disk busy for all
     for (const id of p.who) {
-      const r = await ask({ do: 'role-do', act: { tool: p.tool, target: id, ...(p.off ? { off: true } : {}), ...(p.percent === undefined ? {} : { percent: p.percent }) } })
+      let r = await ask({ do: 'role-do', act: { tool: p.tool, target: id, ...(p.off ? { off: true } : {}), ...(p.percent === undefined ? {} : { percent: p.percent }) } })
+      if (r.ok && r.role?.yours) { r = await yours(r, r.role.act); if (r.role?.act?.state === 'failed') r = { ok: false, error: r.role.act.say ?? 'it could not be done' } }
       log({ do: wordFor({ tool: p.tool, off: p.off }), ok: r.ok, command: true, ...(p.tool === 'pause' || p.tool === 'wake' ? {} : { tool: p.tool, ...(p.percent === undefined ? {} : { percent: p.percent }) }), ...(r.error ? { error: r.error } : {}) }, id)
       results.push({ creature: named(id), ok: r.ok, ...(r.ok ? { log: r.role?.act?.id, canUndo: r.role?.act?.canUndo ?? false } : { error: r.error ?? 'the helper failed' }) })
     }
-    json(res, 200, { ok: results.every((r) => r.ok), do: p.tool === 'pause' && p.off ? 'go' : p.tool, results })
+    done({ ok: results.every((r) => r.ok), do: p.tool === 'pause' && p.off ? 'go' : p.tool, results })
   }
 
   async function asks(req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
@@ -158,7 +172,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
       else json(res, 200, {
         roles: r.role.roles.map((x) => ({ ...x, who: named(x.who), over: { ...x.over, creatures: x.over.creatures.map(named) } })),
         groups: r.role.groups!.map((g) => ({ ...g, members: g.members.map(named) })),
-        stopped: r.role.stopped, tools: TOOLS, presets: PRESETS, housekeeper: HOUSEKEEPER, creatures: living(),
+        stopped: r.role.stopped, tools: TOOLS, cannot: r.role.cannot ?? [], presets: PRESETS, housekeeper: HOUSEKEEPER, creatures: living(),
       })
       return true
     }
@@ -183,7 +197,8 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     const b = await said(req, res)
     if (!b) return true
     const c = commandOf(b)!, r = await ask(c), a = r.role?.act
-    if (c.do === 'role-undo') log({ do: a ? wordFor(a, true) : c.do, ok: r.ok, undo: true, ...(a && a.tool !== 'pause' ? { tool: a.tool } : {}), ...(r.error ? { error: r.error } : {}) }, a?.target)
+    if (c.do === 'role-undo' && r.ok) try { house.chat()?.commandUndone(c.id as number) } catch (err) { console.error('web: a command that was undone', err) }
+    if (c.do === 'role-undo') log({ do: a ? wordFor(a, true) : c.do, ok: r.ok, undo: true, ...(a && a.tool !== 'pause' ? { tool: a.tool } : {}), ...(r.error ? { error: r.error } : {}) }, a?.target ?? undefined)
     else log({ do: c.do, ok: r.ok, ...('id' in c ? { id: c.id } : r.role?.id ? { id: r.role.id } : {}), ...(c.do === 'role-stop' ? { stop: c.stop === true } : {}), ...(r.error ? { error: r.error } : {}) })
     if (!r.ok) failed(res, r)
     else json(res, 200, { ok: true, ...(r.role?.id ? { id: r.role.id } : {}), ...(r.role?.stopped === undefined ? {} : { stopped: r.role.stopped }), ...(a ? { act: act(a) } : {}) })

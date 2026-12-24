@@ -16,7 +16,7 @@ import { toEvent, type EventLog, type Event, type Row as EventRow } from './log.
 import { dur, findLeads, relate, saidFrom, spansFrom, type Lead } from './saidvsdid.ts'
 import type { ClaudeCommand, Command, ModelCommand, AccountCommand, GenomeCommand, HouseCommand, Result, Spent } from './helper.ts'
 import { checkKey, checkUrl, keyNo, limitWarning, windowWarning } from './minds.ts'
-import { CLAUDE, isPaid, BASE, largestOf, limitOf, nanoLimit, priceMark, sizesOf, cleanPrice, type Limit, type ModelEntry } from './models.ts'
+import { CLAUDE, isPaid, BASE, largestOf, limitOf, nanoLimit, priceMark, sizesOf, speedOf, cleanPrice, type Limit, type ModelEntry } from './models.ts'
 import { usd } from './money.ts'
 import { KeyRefused, look } from './look.ts'
 import { readPlain } from './creature-fs.ts'
@@ -27,7 +27,7 @@ import { jobRoutes, type JobRoutes } from './web-jobs.ts'
 import { projectRoutes, type TeamProjects } from './web-projects.ts'
 import { hasTopics, scanOf, USED_AT, goesAt } from './scan.ts'
 import type { Feelings, Felt } from './ties.ts'
-import { peopleOf } from './chat-serve.ts'
+import { peopleOf, talkIn } from './chat-serve.ts'
 import type { BrainWord } from './chat.ts'
 import { openBrain, type BrainDb } from './brain-read.ts'
 import { threadOf, whyEnded } from './thread.ts'
@@ -45,13 +45,15 @@ import { addHosts, Gathering, machineOf, ofBody, reasonsOf, type Needs, type One
 import { doMany, readSteps, type Doer, type Outcome } from './many.ts'
 import { cutSteps, stepsOf, stepsText, versionBefore, type Span, type Step } from './steps.ts'
 import type { AnyCommand } from './helper-client.ts'
-import { connectionPages } from './web-connections.ts'
+import { bringsPicture, connectionPages } from './web-connections.ts'
+import { readMachine } from './machine.ts'
 import { experimentPages } from './web-experiments.ts'
 import { rolePages, type House } from './web-roles.ts'
 import { trialPages } from './web-trials.ts'
 import { answerNeed, ofAsk, ofJob, ofTrial, ofWork, type Answering } from './web-needs.ts'
 import { howIs } from './role-serve.ts'
 import type { Day } from './project-hours.ts'
+import { addReads, cameIn, type Came, type Reads as BoardReads } from './came.ts'
 import { habitsFrom, projectsFrom, type Habit, type GoalRow } from './origins.ts'
 import { readLives, review, summary, withoutBrain, type LifeEntry, type Life } from './lives.ts'
 import { lifeAt, readPause } from './pause.ts'
@@ -1064,7 +1066,7 @@ function makeSite(o: SiteOptions) {
   // ---- models: a key goes to the helper and never comes back; only the fields named here are passed on
   /** `spent`: what was counted; null when that is not known. */
   const modelView = (m: ModelEntry & { broken?: true; free?: true }, spent: Spent | null = null) => ({ id: m.id, name: m.name, provider: m.provider, modelId: m.modelId, deepId: m.deepId, baseUrl: m.baseUrl, keyEnd: m.keyEnd, contextWindow: m.contextWindow, warning: windowWarning(m), test: m.test,
-    money: moneyView(m, spent), priceMark: priceMark(m), ...(m.broken ? { broken: true } : {}), ...(m.free ? { free: true } : {}) })
+    money: moneyView(m, spent), priceMark: priceMark(m), ...(m.broken ? { broken: true } : {}), ...(m.free ? { free: true } : {}), pictures: m.pictures ?? null, speed: speedOf(m.test) })
   const ask = (c: AnyCommand): Promise<Result> => o.send(c).catch((err): Result => ({ ok: false, error: (err as Error).message }))
   const refusal = (res: ServerResponse, r: Result) => json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed' })
   // ---- genes, and the .genome files that were brought
@@ -1219,7 +1221,7 @@ function makeSite(o: SiteOptions) {
   const trialRoutes = trialPages({ ask, json, readBody, file: sendGenome, log: (payload, creature) => {
     try { if (creature !== undefined && o.noteTo) o.noteTo(creature, payload); else o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ }
   } })
-  const connectionRoute = connectionPages({ ask, json, readBody, withName, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
+  const connectionRoute = connectionPages({ now, ...(setupData ? { pictures: join(setupData, 'kind-pictures') } : {}), ask, json, readBody, withName, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
   const experimentRoute = experimentPages({ ask, json, readBody, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
   // ending a life: its name typed back, a same-origin request, and at most END_MAX tries in END_WINDOW
   const END_MAX = 5
@@ -1274,8 +1276,8 @@ function makeSite(o: SiteOptions) {
       if (Object.keys(d).length !== 3 || !keys.every((k) => typeof d[k] === 'boolean')) return json(res, 400, { ok: false, error: 'safety must give backups, alerts and saidVsDid as true or false' })
       writeSetup(setupData, { ...s, choices: { ...s.choices, safety: { backups: d.backups as boolean, alerts: d.alerts as boolean, saidVsDid: d.saidVsDid as boolean } } })
     } else if (step === 'size') {
-      if (Object.keys(d).length !== 1 || !SIZES.includes(d.size as Size)) return json(res, 400, { ok: false, error: `size must be ${SIZES.slice(0, -1).join(', ')} or ${SIZES.at(-1)}` })
-      writeSetup(setupData, { ...s, size: d.size as Size })
+      if (Object.keys(d).length !== 1 || (d.size !== null && !SIZES.includes(d.size as Size))) return json(res, 400, { ok: false, error: `size must be ${SIZES.join(', ')}, or null to follow how many creatures there are` })
+      writeSetup(setupData, { ...s, size: d.size as Size | null })
     } else if (step === 'done') {
       writeSetup(setupData, { ...s, setupDone: true })
     } else return json(res, 400, { ok: false, error: 'step must be password, size, mind, limits, day, safety or done' })
@@ -1754,7 +1756,7 @@ function makeSite(o: SiteOptions) {
         try { same = new URL(origin).host === req.headers.host } catch { /* malformed */ }
         if (!same) return json(res, 403, { ok: false, error: 'cross-origin request refused' })
       }
-      if (method !== 'DELETE' && !o.chat?.takesFile(req, path) && !/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return json(res, 415, { ok: false, error: 'content-type must be application/json' })
+      if (method !== 'DELETE' && !o.chat?.takesFile(req, path) && !bringsPicture(req, path) && !/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return json(res, 415, { ok: false, error: 'content-type must be application/json' })
     }
 
     if (method === 'POST' && path === '/login') return login(req, res)
@@ -1765,7 +1767,7 @@ function makeSite(o: SiteOptions) {
     if (o.chat && await o.chat.route(req, res, path, url.searchParams)) return
     if (o.work && await o.work.route(req, res, path)) return
     if (o.jobs && await o.jobs.route(req, res, path, url.searchParams)) return
-    if (ownModels && await connectionRoute(req, res, path)) return
+    if (ownModels && await connectionRoute(req, res, path, url.searchParams)) return
     if (ownModels && await houseRoute(req, res, path)) return
     if (ownModels && await trialRoutes.route(req, res, path, url.searchParams)) return
     if (ownModels && await experimentRoute(req, res, path)) return
@@ -1775,7 +1777,8 @@ function makeSite(o: SiteOptions) {
       if (path === '/api/setup') return json(res, 200, await setupView())
       if (path === '/api/creatures' && o.all) return json(res, 200, { creatures: o.all(), ...bareHost, ...(fed ? { hosts: fed.fed.hosts() } : {}) })
       if (path === '/api/needs' && o.house) return json(res, 200, await o.house.needs(url.searchParams))
-      if (path === '/api/hosts' && fed) return json(res, 200, { hosts: fed.fed.hosts() })
+      if (path === '/api/hosts' && fed) return json(res, 200, { here: readMachine(setupData ?? '/', now()), hosts: fed.fed.hosts() })
+      if (path === '/api/machine' && !o.scoped) return json(res, 200, readMachine(setupData ?? '/', now()))
       if (path === '/api/claude') return json(res, 200, claudeView(await claudeStatus()))
       if (path === '/api/models' && ownModels) return modelsList(res)
       if (path === '/api/models/free' && ownModels) return freeModel(req, res, 'get')
@@ -2299,6 +2302,16 @@ function makeSite(o: SiteOptions) {
 
   /** What it holds to be true, likes, can do, and whom and what it knows: the strongest of it. */
   const knows = (): string[] => brain((db) => (db.prepare("SELECT substr(text, 1, 300) AS text FROM nodes WHERE archived = 0 AND kind IN ('belief', 'preference', 'skill', 'person', 'project') ORDER BY strength DESC, id DESC LIMIT 400").all() as { text: string }[]).map((r) => r.text)) ?? []
+  /** What changed on its mind in wakes in which it read on the boards; `since`: when this life began. The log is read once. */
+  const boardReads = { since: -1, to: 0, at: 0, seq: -1, reads: new Map() as BoardReads, came: [] as Came[] }
+  function cameOfBoards(since: number): Came[] {
+    const r = boardReads, t = now(), head = maxSeq()
+    if (r.since !== since) Object.assign(r, { since, to: 0, at: 0, seq: -1, reads: new Map(), came: [] })
+    if (r.seq === head || (t >= r.at && t - r.at < LEAD_CACHE_MS)) return r.came
+    addReads(r.reads, slim("type = 'model-tool_call' AND source = 'creature' AND at >= ? AND seq > ? AND seq <= ? AND payload LIKE '%board\\_re%' ESCAPE '\\'", MAX_HABIT_ROWS, Math.max(since, t - HABIT_DAYS * DAY), r.to, head))
+    Object.assign(r, { to: head, at: t, seq: head, came: brain((db) => (isV3(db) ? cameIn(db, r.reads) : [])) ?? r.came })
+    return r.came
+  }
   /** What it did from one moment to another, and in which of its wakes. */
   function didBetween(from: number, to: number): { steps: Step[]; wakes: number[] } | null {
     const t = now(), wakes = brain((db) => db.prepare(`SELECT id, started_at AS startedAt, ended_at AS endedAt FROM wakes WHERE started_at <= ? AND coalesce(ended_at, ?) >= ? ${hasKind(db) ? "AND COALESCE(kind, 'wake') = 'wake'" : ''} ORDER BY id DESC LIMIT 50`).all(to, t, from).reverse() as Span[])
@@ -2306,10 +2319,7 @@ function makeSite(o: SiteOptions) {
   }
 
   function talkRows(count: number, before: number): BrainWord[] | null {
-    return brain((db) => {
-      const has = (db.prepare("SELECT name FROM pragma_table_info('messages')").all() as { name: string }[]).some((r) => r.name === 'chat_n')
-      return db.prepare(`SELECT id, direction, text, at, read_at AS readAt${has ? ', chat_n AS n, files, answers' : ''} FROM messages WHERE id < ? ORDER BY id DESC LIMIT ?`).all(before, count).reverse() as BrainWord[]
-    })
+    return brain((db) => talkIn(db, count, before))
   }
 
   /** Reads the log once, so the first page asked for does not wait for that. */
@@ -2321,9 +2331,9 @@ function makeSite(o: SiteOptions) {
   function body(whole = false) {
     const life = o.keeperData ? readLives(o.keeperData).find((l) => l.diedAt === null) : undefined
     if (!o.backupDir || !life) return null
-    return (whole ? bodyHistory : bodyView)(o.backupDir, now(), life.bornAt + (lifeAt(life, readPause(o.keeperData!), now()).pausedMs ?? 0))
+    return (whole ? bodyHistory : bodyView)(o.backupDir, now(), life.bornAt + (lifeAt(life, readPause(o.keeperData!), now()).pausedMs ?? 0), readRules(o.globalData ?? o.keeperData!).who)
   }
-  return { route, warm, note, needs, answerBody, doer, listing, short, wildness, feelings, body, streams, authed, talkUnread, markTalk, talkRows, knows, day, didBetween, send: o.send, canvasFile, homeFile }
+  return { route, warm, note, needs, answerBody, doer, listing, short, wildness, feelings, body, streams, authed, talkUnread, markTalk, talkRows, knows, cameOfBoards, day, didBetween, send: o.send, canvasFile, homeFile }
 }
 type Site = ReturnType<typeof makeSite>
 
@@ -2531,8 +2541,15 @@ export function startWeb(o: WebOptions): Promise<Web> {
       ...list().flatMap((c) => { const s = siteOf(c.id); if (!s) return []; try { const v = s.short(); return v.copy ? [] : [{ creatureId: c.id as CreatureKey, name: v.name }] } catch { return [] } }),
       ...(fed?.fed.creatures() ?? []).map((c) => ({ creatureId: c.id as CreatureKey, name: (c.name as string | null | undefined) ?? null })),
     ],
+    came: () => list().flatMap((c) => {
+      const s = siteOf(c.id), l = people.life(c.id)
+      if (!s || !l || l.bornAt === null || s.short().experiment) return []
+      const came = s.cameOfBoards(l.bornAt)
+      return came.length ? [{ creatureId: c.id, name: s.short().name, came }] : []
+    }),
     talkUnread: (r) => ({ ...Object.fromEntries(list().flatMap((c) => { const s = siteOf(c.id); if (!s) return []; try { return [[String(c.id), s.talkUnread(r, c.id)]] } catch { return [] } })), ...(afar ? chat!.unreadAfar() : {}) }),
     ...(afar ? { readAfar: chat!.readAfar } : {}),
+    ...(chat ? { quiet: chat.quiet } : {}),
     markTalk: (r, id) => {
       if (typeof id === 'string' && /^h\d{1,6}:\d{1,4}$/.test(id)) return true // on its own host: nothing kept here
       const n = Number(id)
@@ -2545,7 +2562,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     readBody,
   }) : undefined
   const nameOf = (id: number) => { try { return siteOf(id)?.short().name ?? null } catch { return null } }
-  const root = makeSite({ ...rest, nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, bodyAll, boards, house: { needs: needsNow, answers, many, roles: { people, chat: () => chat?.chat() ?? null, work, how: howOf } }, chat, work, jobs })
+  const root = makeSite({ ...rest, nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, bodyAll, boards, house: { needs: needsNow, answers, many, roles: { people, chat: () => chat?.chat() ?? null, boards: (fn) => { if (!o.boardDb) return null; const b = new Board(o.boardDb, o.clock ?? systemNow); try { return fn(b) } finally { b.close() } }, work, how: howOf } }, chat, work, jobs })
 
   /** A creature of another host: the request goes on to that host as the observatory's own, with no cookie or address. */
   async function proxy(req: IncomingMessage, res: ServerResponse, r: RegExpExecArray) {

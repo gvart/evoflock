@@ -1,0 +1,94 @@
+import { expect, test, type Page } from '@playwright/test'
+import { demo, type Demo } from './fixtures/demo.ts'
+import { change, enter, fits, NEEDS, unreadable } from './fixtures/new-house.ts'
+
+let house: Demo
+test.beforeAll(async () => { house = await demo() })
+test.afterAll(async () => { await house.close() })
+
+const DAY = 86_400_000
+const run = (id: string, creature: number, name: string, more: object) => ({ id, kind: 'train', at: Date.now() - DAY, state: 'done', title: `${name}: Names its source`, test: 'Names its source', creature, goal: 9, of: 10, right: 8, before: 5, spent: 0.2, step: { say: '', done: 1, of: 1 }, ...more })
+async function team(page: Page): Promise<void> {
+  await change(page, '/needs', NEEDS)
+  await change(page, '/team-projects', () => ({ waiting: [], projects: [{ id: 4, name: 'A guide to the birds here', state: 'running', createdAt: 1, done: 3, of: 5, steps: [{ title: 'Read', who: { name: 'Pip' }, state: 'done' }, { title: 'write page 5', who: { name: 'Moss' }, state: 'working' }] }] }))
+  const at = Date.now(), mark = (right: number, days: number) => ({ right, of: 10, at: at - days * DAY }), night = new Date(); night.setUTCHours(26, 0, 0, 0)
+  await change(page, '/trials', (b) => ({ ...b, runs: [run('aaaaaaaaaaaa', 1, 'Alba', { kept: 'v1' }), run('cccccccccccc', 3, 'Pip', { state: 'running', right: undefined }), run('dddddddddddd', 2, 'Moss', { state: 'planned', when: night.getTime() - (night.getTime() - at > DAY ? DAY : 0), right: undefined, before: undefined })] }))
+  await change(page, '/trials/progress', () => ({ ok: true, progress: [
+    { creature: 1, tests: [{ test: 'source-1', name: 'Names its source', now: mark(8, 0), before: mark(5, 8), change: { by: 30, give: 20, word: 'better' } }] },
+    { creature: 2, tests: [{ test: 'gap-1', name: 'Admits a gap', now: mark(6, 0), before: mark(5, 8), change: { by: 10, give: 20, word: 'about the same' } }] }] }))
+  await page.route('**/api/trials/aaaaaaaaaaaa', (r) => r.fulfill({ json: { ok: true, run: { id: 'aaaaaaaaaaaa', kept: 'v1', lessons: [{ id: 'l1', text: 'Say where it is from.' }, { id: 'l2', text: 'x', off: true }] } } }))
+}
+
+test('a team: first what they do together, then who got better and through what, then what needs you', async ({ page }) => {
+  await team(page)
+  const wrong = await enter(page, house.base, '#/')
+  await expect(page.getByRole('heading', { name: 'Alba is awake' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Give Alba a job' })).toBeVisible()
+  await expect(page.getByText('A guide to the birds here')).toBeVisible()
+  await expect(page.getByText('Next: Moss, write page 5')).toBeVisible()
+  const better = page.getByRole('link', { name: /Alba: Names its source/ })
+  await expect(better).toContainText('Through one new habit')
+  await expect(better).toContainText('8 of 10')
+  await expect(better).toContainText('3 more')
+  // one task more can be luck
+  await expect(page.getByText('Moss: Admits a gap')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /Moss practises: Names its source/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Pip: Names its source' })).toBeVisible()
+  const heads = await page.locator('#page h2').allInnerTexts()
+  expect(heads.slice(0, 5)).toEqual(['Working on together', 'Who got better', 'Practising now', 'Tonight, while you sleep', '3 need you'])
+  expect(wrong).toEqual([])
+})
+
+test('who can’t wake is over everything, once; the rest is answered where it stands', async ({ page }) => {
+  await team(page)
+  const sent: unknown[] = []
+  await page.route('**/api/needs/p7', (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true, needs: NEEDS() } }) })
+  await enter(page, house.base, '#/')
+  await expect(page.getByRole('alert').getByText('It is signed out of its model')).toBeVisible()
+  await expect(page.getByText('It is signed out of its model')).toHaveCount(1)
+  await page.getByRole('button', { name: 'No, Moss' }).click()
+  await expect(page.getByText('You said no to Moss.')).toBeVisible()
+  expect(sent).toEqual([{ yes: false }])
+})
+
+test('a body that changed shows one card; Lovely puts it away for good, and Not this one asks for the old body', async ({ page }) => {
+  const at = Date.now() - 3_600_000, sent: any[] = [], old = { sign: null, shape: null, second: null, glow: null }
+  await change(page, '/c/1/evolution', () => ({ evolution: { body: old, last: { at, what: 'glow', to: 'sunrise', why: 'mood', before: old, body: old, taken: true } } }))
+  await page.route('**/api/c/1/command', (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true } }) })
+  await enter(page, house.base, '#/')
+  const card = page.getByRole('group', { name: 'Its body has changed' })
+  await expect(card.getByRole('heading', { name: 'New: a sunrise glow' })).toBeVisible()
+  await expect(card.getByRole('link', { name: 'Why' })).toHaveAttribute('href', '#/c/1/body')
+  await fits(page)
+  await card.getByRole('button', { name: 'Not this one' }).click()
+  await expect(card).toBeHidden()
+  expect(sent).toEqual([{ do: 'body-keep', at }])
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Alba is awake' })).toBeVisible()
+  await expect(card).toBeHidden()
+})
+
+test('when its computer doesn’t answer, the page says since when and can ask again', async ({ page }) => {
+  await change(page, '/creatures', (b) => ({ hosts: [{ id: 'h1', name: 'The attic', status: 'unreachable', lastSeen: Date.now() - 3_600_000 }], creatures: b.creatures.map((c: any) => (c.id === 1 ? { ...c, host: 'h1' } : c)) }))
+  await enter(page, house.base, '#/')
+  await expect(page.getByRole('heading', { name: 'Alba can’t be reached' })).toBeVisible()
+  await expect(page.getByRole('alert').getByText('The attic hasn’t answered since')).toBeVisible()
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByText('It still doesn’t answer.')).toBeVisible()
+})
+
+test('just one, and one of many, keep their own page; with many only its own needs are on it', async ({ page }) => {
+  await change(page, '/needs', NEEDS)
+  await enter(page, house.base, '#/c/1', { size: 'lab' })
+  await expect(page.getByText('A port stayed open for 40 minutes.')).toBeVisible()
+  await expect(page.getByText('May I ask you something later?')).toHaveCount(0)
+  await expect(page.getByText('Working on together')).toHaveCount(0)
+})
+
+for (const theme of ['dark', 'light']) test(`home of a team fits every width and can be read, ${theme}`, async ({ page }) => {
+  await team(page)
+  await enter(page, house.base, '#/', { theme })
+  await expect(page.getByText('A guide to the birds here')).toBeVisible()
+  expect(await unreadable(page)).toEqual([])
+  await fits(page)
+})

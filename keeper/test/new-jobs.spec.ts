@@ -135,6 +135,19 @@ test('who can’t do it gets help, or somebody else does it', async ({ page }) =
   await expect(page.getByText('You took it back.')).toBeVisible()
 })
 
+test('what a job cost is said as far as there is a price', async ({ page }) => {
+  const { id } = work.jobs.give({ text: 'Name the new boat', who: 3 })
+  work.job(3, 'take'); work.job(3, 'hand_in', { text: 'Tern.' })
+  await enter(page, `#/jobs/${id}`)
+  await expect(page.getByRole('heading', { name: 'Name the new boat' })).toBeVisible()
+  await expect(page.getByText(/^Used /)).toHaveCount(0)
+  for (const [usd, counted, says] of [[0.0042, true, 'Used less than a cent.'], [0.12, true, 'Used $0.12.'], [0.12, false, 'Used $0.12, and a part ran on a Claude plan or a free model, which has no price here.'], [0, false, 'It ran on a Claude plan or a free model, which has no price here.']] as const) {
+    work.cost(id, usd, counted)
+    await page.reload()
+    await expect(page.getByText(says, { exact: true })).toBeVisible()
+  }
+})
+
 test('on a phone a job has the page for itself, and nothing is made up when it is gone', async ({ page }) => {
   const { id } = work.jobs.give({ text: 'Count the boats', who: 3 })
   await enter(page, '#/jobs', { width: 390, height: 844 })

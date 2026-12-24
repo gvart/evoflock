@@ -12,7 +12,8 @@ export type ImageRef = { id: number; w: number; h: number; type: ImageType }
 export type ThreadView = { id: number; title: string; boardId: number; author: Author; createdAt: number; lastAt: number; replies: number; image: ImageRef | null; score: number; hasImages: boolean }
 export type Vote = { creatureId: number; value: 1 | -1 }
 export type PostView = { id: number; at: number; author: Author; text: string; replyTo: number | null; image: ImageRef | null; score: number; votes: Vote[] }
-/** about, founder, circle and open are of a board a creature founded; circle is the person's board it came from. */
+/** founder and circle are of a board a creature founded; circle is the person's board it came from. open: whoever is on the
+ *  circle may join; for a board of the person, everybody who lives here is on it, and whoever is born later. */
 export type BoardInfo = { id: number; name: string; closed: boolean; createdAt: number; about: string | null; founder: Author | null; circle: number | null; open: boolean }
 export type Sort = 'active' | 'new' | 'top'
 export type ThreadQuery = { limit?: number; sort?: Sort; boards?: number[]; creature?: number; hasImages?: boolean }
@@ -45,6 +46,7 @@ CREATE TABLE IF NOT EXISTS seen_board (creature_id INTEGER NOT NULL, board_id IN
 CREATE TABLE IF NOT EXISTS boards (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, closed INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS members (board_id INTEGER NOT NULL REFERENCES boards(id), creature_id INTEGER NOT NULL, PRIMARY KEY (board_id, creature_id));
 CREATE TABLE IF NOT EXISTS placed (creature_id INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS were_on (board_id INTEGER NOT NULL REFERENCES boards(id), creature_id INTEGER NOT NULL, PRIMARY KEY (board_id, creature_id));
 CREATE TABLE IF NOT EXISTS votes (post_id INTEGER NOT NULL REFERENCES posts(id), creature_id INTEGER NOT NULL, value INTEGER NOT NULL CHECK (value IN (1, -1)), at INTEGER NOT NULL, PRIMARY KEY (post_id, creature_id));
 CREATE TABLE IF NOT EXISTS names (creature_id INTEGER PRIMARY KEY, name TEXT);
 CREATE TABLE IF NOT EXISTS invites (id INTEGER PRIMARY KEY, board_id INTEGER NOT NULL REFERENCES boards(id), creature_id INTEGER NOT NULL, by_id INTEGER NOT NULL, by_name TEXT, at INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0);
@@ -55,6 +57,8 @@ CREATE INDEX IF NOT EXISTS masks_who ON masks(board_id, creature_id);
 CREATE TABLE IF NOT EXISTS before_birth (creature_id INTEGER PRIMARY KEY, post_id INTEGER NOT NULL);
 `
 // words a creature reads in a board's name must not tell it who looks on
+// the same for what a board is about, where a word such as "seen" is only a word
+const HIDDEN_IN_TEXT = /\bowner|keeper|observer|observator|recorder/i
 const HIDDEN_WORDS = /owner|keeper|observ|monitor|watch|recorder|sensor|mirror|seen/i
 // the record stays honest: what was posted can never be changed or taken away
 const APPEND_ONLY = ['images', 'threads', 'posts'].flatMap((t) => ['UPDATE', 'DELETE'].map((op) =>
@@ -292,31 +296,70 @@ export class Board {
     if (this.boards().some((b) => fold(b.name) === fold(n) && b.id !== except)) throw new Error('a board with that name exists')
     return n
   }
-  createBoard(name: unknown, members: number[] = []): BoardInfo {
+  createBoard(name: unknown, members: number[] = [], more?: { set: { about?: unknown; open?: unknown }; here: { creatureId: number; name: string | null }[] }): BoardInfo {
     const n = this.name(name)
     return this.tx(() => {
       const id = Number(this.db.prepare('INSERT INTO boards (id, name, closed, created_at) VALUES (?, ?, 0, ?)').run(this.nextId('boards'), n, this.now()).lastInsertRowid)
       for (const c of members) this.setBoards(c, [...this.boardsOf(c), id])
-      return this.boardInfo(id)!
+      return more ? this.setNow(id, more.set, more.here) : this.boardInfo(id)!
     })
   }
-  renameBoard(id: number, name: unknown): BoardInfo {
+  /** The person changes a board, its own or one that a creature founded; all of it or nothing. `here`: who lives in the house. */
+  setBoard(id: number, set: { name?: unknown; about?: unknown; open?: unknown; closed?: unknown }, here: { creatureId: number; name: string | null }[]): BoardInfo {
+    return this.tx(() => this.setNow(id, set, here))
+  }
+  private setNow(id: number, set: { name?: unknown; about?: unknown; open?: unknown; closed?: unknown }, here: { creatureId: number; name: string | null }[]): BoardInfo {
     const b = this.boardInfo(id)
     if (!b) throw new Error('no such board')
-    this.db.prepare('UPDATE boards SET name = ? WHERE id = ?').run(this.name(name, id), id)
+    if (['name', 'about', 'open', 'closed'].every((k) => set[k as keyof typeof set] === undefined)) throw new Error('give name, about, open or closed')
+    if (set.name !== undefined) this.db.prepare('UPDATE boards SET name = ? WHERE id = ?').run(this.name(set.name, id), id)
+    if (set.about !== undefined) this.db.prepare('UPDATE boards SET about = ? WHERE id = ?').run(this.aboutByPerson(set.about, id, here), id)
+    if (set.closed !== undefined && typeof set.closed !== 'boolean') throw new Error('closed is true or false')
+    if (set.closed === true && !b.closed) this.closeNow(id)
+    if (set.closed === false && b.closed) this.reopen(b)
+    if (set.open !== undefined) {
+      const open = this.open(set.open)
+      if (open && this.boardInfo(id)!.closed) throw new Error('that board is closed: open it again first')
+      this.db.prepare('UPDATE boards SET open = ? WHERE id = ?').run(open, id)
+      if (b.circle !== null) { if (b.open && !open) this.db.prepare('UPDATE invites SET done = 1 WHERE board_id = ?').run(id) }
+      else if (open) for (const c of here) if (!this.boardsOf(c.creatureId).includes(id)) this.put(c.creatureId, id)
+    }
     return this.boardInfo(id)!
   }
-  /** Closed: nobody is in it any more, nor in the boards founded from it. What was posted on them stays. */
+  /** What a board is about, by the person; null for nothing. Creatures read it, so it tells neither of them nor of who looks on. */
+  private aboutByPerson(v: unknown, id: number, here: { name: string | null }[]): string | null {
+    if (v === null || (typeof v === 'string' && !v.trim())) return null
+    const t = this.about(v)
+    if (HIDDEN_IN_TEXT.test(t)) throw new Error('creatures read this, and it must not tell them who looks on: use other words')
+    const named = new NameGuard([...this.realNames(), ...here].flatMap((r) => (r.name ? [r.name] : [])), this.masksOn(id)).find(t)
+    if (named !== null) throw new Error(`${JSON.stringify(named)} is the name of a creature, and nobody goes by their own name on a board: use other words`)
+    return t
+  }
+  /** Those who were on it when it was closed are on it again, unless another lives in their place or they are not on its circle now. */
+  private reopen(b: BoardInfo): void {
+    if (b.circle !== null && this.boardInfo(b.circle)!.closed) throw new Error('the board it was founded from is closed: open that one first')
+    this.db.prepare('UPDATE boards SET closed = 0 WHERE id = ?').run(b.id)
+    for (const r of this.db.prepare('SELECT creature_id FROM were_on WHERE board_id = ?').all(b.id) as Row[]) {
+      const c = r.creature_id as number
+      if (b.circle === null || this.boardsOf(c).includes(b.circle)) this.put(c, b.id)
+    }
+    this.db.prepare('DELETE FROM were_on WHERE board_id = ?').run(b.id)
+  }
+  /** The person's boards that everybody is on. */
+  forAll(): number[] { return this.boards().filter((b) => b.circle === null && b.open && !b.closed).map((b) => b.id) }
+  /** Closed: nobody is in it any more, nor in the boards founded from it. What was posted on them stays, and it can be opened again. */
   closeBoard(id: number): void {
-    if (id === COMMONS) throw new Error('commons cannot be closed')
     if (!this.boardInfo(id)) throw new Error('no such board')
-    this.tx(() => {
-      this.shut(id)
-      this.sweep()
-    })
+    this.tx(() => this.closeNow(id))
+  }
+  private closeNow(id: number): void {
+    if (id === COMMONS) throw new Error('commons cannot be closed')
+    this.shut(id)
+    this.sweep()
   }
   private shut(id: number): void {
     this.db.prepare('UPDATE boards SET closed = 1 WHERE id = ?').run(id)
+    this.db.prepare('INSERT OR IGNORE INTO were_on SELECT board_id, creature_id FROM members WHERE board_id = ?').run(id)
     this.db.prepare('DELETE FROM members WHERE board_id = ?').run(id)
   }
   /** The open boards a creature is in. */
@@ -541,7 +584,7 @@ export class Board {
       for (const b of this.boards()) if (b.founder?.creatureId === creatureId) this.db.prepare('INSERT INTO masks (board_id, creature_id, name) VALUES (?, 0, ?)').run(b.id, this.maskOf(creatureId, b.id))
       this.db.prepare('UPDATE masks SET until_post = ? WHERE creature_id = ? AND until_post IS NULL').run(last, creatureId)
       this.db.prepare('INSERT OR REPLACE INTO before_birth (creature_id, post_id) VALUES (?, ?)').run(creatureId, last)
-      for (const t of ['members', 'removed', 'names', 'joins']) this.db.prepare(`DELETE FROM ${t} WHERE creature_id = ?`).run(creatureId)
+      for (const t of ['members', 'were_on', 'removed', 'names', 'joins']) this.db.prepare(`DELETE FROM ${t} WHERE creature_id = ?`).run(creatureId)
       this.db.prepare('UPDATE invites SET done = 1 WHERE creature_id = ?').run(creatureId)
       this.db.prepare('UPDATE invites SET by_id = 0 WHERE by_id = ?').run(creatureId)
       this.db.prepare('UPDATE boards SET founder = 0 WHERE founder = ?').run(creatureId)

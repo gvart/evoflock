@@ -2,20 +2,27 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { openBrain } from './brain-read.ts'
 import { No, type Chat, type People } from './chat.ts'
 import type { Result } from './helper.ts'
-import type { ActView, MyRole, RoleCommand } from './roles.ts'
+import type { AnyCommand } from './helper-client.ts'
+import type { Board } from './board.ts'
+import { boardsOf, pickOf, readFor, roomsOf, type Reading } from './role-read.ts'
+import { READS, type ActView, type MyRole, type Read, type RoleCommand } from './roles.ts'
 
 /** A role as its creature reaches it: under /role on the board's address, with the same token. The helper decides every time
- *  whether it has one and what it may do; here is only what the helper does not do itself: seeing how they are, and the
- *  chat. One without a role gets the answer of any address that is not there. */
+ *  whether it has one and what it may do; here is only what the helper does not do itself: seeing how they are, reading, the
+ *  chat and the boards. One without a role gets the answer of any address that is not there. */
 export type RoleServe = {
   people: People
   chat: Chat
-  ask(c: RoleCommand): Promise<Result>
+  board: Board
+  ask(c: AnyCommand): Promise<Result>
+  mind: Reading['mind']
   how(id: number): How
 }
 /** How somebody is, in what can be seen from outside: no thought, no word and no file of its own is in it. */
 export type How = { state: 'awake' | 'long sleep' | 'asleep' | 'paused' | 'stopped' | 'unknown'; /** in this state since */ since: string | null; wakesAt: string | null; lastWakeEnded: string | null; wakesToday: number; costTodayUsd: number }
 
+/** A person can give so much more room for files, in percent of what everyone has. */
+const MOST_ROOM = 1000
 const MIN = 60_000, STOPPED_AFTER = 20 * MIN
 const iso = (t: unknown) => (typeof t === 'number' && Number.isFinite(t) && Math.abs(t) < 8e15 ? new Date(t).toISOString() : null)
 /** `status` in the words of its brain, which it can write itself: only the known ones are passed on. */
@@ -40,16 +47,28 @@ export function howIs(brain: string, paused: boolean, now: number): How {
 }
 
 /** What the caller has to do when the helper answered `yours`; what came of it is told to the helper. */
-export async function doYours(a: ActView, chat: Chat, people: People, tell: (c: RoleCommand) => Promise<Result>): Promise<Result> {
+export async function doYours(a: ActView, o: { chat: Chat; people: People; /** null: there are none here */ boards<T>(fn: (b: Board) => T): T | null; tell(c: RoleCommand): Promise<Result> }): Promise<Result> {
+  const { chat, people, tell } = o
   let error: string | undefined
   try {
     const life = a.by === null ? null : people.life(a.by), me = life && !life.alone ? { creature: a.by!, life: life.id } : null
-    if (a.tool !== 'remind' || !me) throw new No('that cannot be done', 409)
+    // a person may do it to anyone; a role reaches those it looks after now, which may be others than when it asked
+    const role = a.by === null ? null : (await tell({ do: 'role-mine', by: a.by })).role?.mine
+    if (a.by !== null && (!me || !role)) throw new No('that cannot be done', 409)
     chat.settle()
-    chat.remindAs(me, a.target, a.words ?? '')
+    if (a.tool === 'remind' && me) chat.remindAs(me, a.target, a.words ?? '')
+    else if (a.tool === 'room') chat.giveRoom(a.target!, a.percent!, role ? role.most.percent : MOST_ROOM)
+    else if (a.tool === 'join' && role) {
+      const room = roomsOf(chat, a.by!, role.over).find((r) => r.id === a.pick)
+      if (!room) throw new No('there is no room like that for you any more', 409)
+      if (room.with.includes(a.target!)) throw new No('it is in that room already', 409)
+      chat.changeRoom(Number(room.id), { add: [a.target] })
+    } else if (a.tool === 'board' && role) {
+      if (o.boards((b) => { const x = boardsOf(b, a.by!, role.over).find((y) => y.id === a.pick); if (x) b.closeBoard(Number(x.id)); return x !== undefined }) !== true) throw new No('there is no board like that for you any more', 409)
+    } else throw new No('that cannot be done', 409)
   } catch (err) {
-    if (!(err instanceof No)) console.error('a reminder:', err)
-    error = err instanceof No ? err.message : 'the chat failed'
+    if (!(err instanceof No)) console.error('what a role does in the chat or on a board:', err)
+    error = err instanceof No ? err.message : 'the chat or the boards failed'
   }
   return tell({ do: 'role-done', id: a.id, ok: error === undefined, ...(error === undefined ? {} : { error }) })
 }
@@ -69,7 +88,7 @@ export function roleForCreature(o: RoleServe) {
   const nameOf = (id: number) => o.people.name(id) ?? `number ${id}`
   const said = (r: Result): Result => { if (!r.ok) throw new No(r.status && r.status < 500 ? r.error ?? 'that was refused' : 'that cannot be done right now', r.status ?? 503); return r }
   const mine = async (id: number): Promise<MyRole> => { const m = said(await o.ask({ do: 'role-mine', by: id })).role?.mine; if (!m) throw new No('not found', 404); return m }
-  const told = (a: ActView) => ({ id: a.id, do: a.tool === 'pause' && a.off ? 'go' : a.tool, creature: nameOf(a.target), ...(a.percent ? { percent: a.percent } : {}), state: a.state, say: a.say, askedAt: iso(a.at), answeredAt: iso(a.answeredAt), answered: a.answeredAt })
+  const told = (a: ActView) => ({ id: a.id, do: a.tool === 'pause' && a.off ? 'go' : a.tool, creature: a.target === null ? null : nameOf(a.target), ...(a.percent ? { percent: a.percent } : {}), ...(a.named ? { what: a.named } : {}), state: a.state, say: a.say, askedAt: iso(a.at), answeredAt: iso(a.answeredAt), answered: a.answeredAt })
   /** By name or number, and only among those it looks after: for any other it is as if nobody were there. */
   function whom(m: MyRole, v: unknown): number {
     if (typeof v === 'number' || (typeof v === 'string' && /^\d{1,4}$/.test(v.trim()))) { const n = Number(v); if (m.over.includes(n)) return n }
@@ -93,11 +112,27 @@ export function roleForCreature(o: RoleServe) {
         if (m.tools.how !== 'alone') throw new No('your role does not let you do that', 403)
         if (m.stopped) throw new No('your person has stopped all helpers for now', 403)
         send(res, 200, { creatures: m.over.map((n) => ({ id: n, name: nameOf(n), ...o.how(n) })) })
+      } else if (what === 'GET /role/choices') {
+        // what it may choose from, for the tools it has
+        const q = new URL(req.url!, 'http://board').searchParams.get('creature'), has = (t: keyof MyRole['tools']) => m.tools[t] !== undefined
+        if (m.stopped) throw new No('your person has stopped all helpers for now', 403)
+        const c = said(await o.ask({ do: 'role-choices', by: id, ...(q === null ? {} : { target: whom(m, q) }) })).role!.choices!
+        o.chat.settle()
+        send(res, 200, { ...c, ...(c.versions ? { versions: c.versions.map((v) => ({ ...v, at: iso(v.at) })) } : {}),
+          ...(has('join') ? { rooms: roomsOf(o.chat, id, m.over).map((r) => ({ ...r, with: r.with.map(nameOf) })) } : {}), ...(has('board') ? { boards: boardsOf(o.board, id, m.over) } : {}) })
+      } else if (what === 'POST /role/read') {
+        const b = await readSmall(req), target = whom(m, b.creature), me = o.people.life(id)
+        if (!READS.includes(b.what as Read) || !me) throw new No(`what to read must be one of ${READS.join(', ')}`)
+        const a = said(await o.ask({ do: 'role-act', by: id, act: { tool: b.what, target, ...(b.why === undefined ? {} : { why: b.why }) } })).role!.act!
+        if (a.state !== 'done') return send(res, 200, told(a)), true
+        send(res, 200, { state: 'done', creature: nameOf(target), read: await readFor({ creature: id, life: me.id }, target, b.what as Read, b, o) })
       } else if (what === 'POST /role/do') {
-        const b = await readSmall(req), go = b.do === 'go'
-        const act = { tool: go ? 'pause' : b.do, target: whom(m, b.creature), ...(go ? { off: true } : {}), ...(b.why === undefined ? {} : { why: b.why }), ...(b.percent === undefined ? {} : { percent: b.percent }), ...(b.words === undefined ? {} : { words: b.words }) }
+        const b = await readSmall(req), go = b.do === 'go', alone = b.do === 'computer' || b.do === 'board' || b.do === 'born'
+        if (READS.includes(b.do as Read)) throw new No('that is read, not done')
+        const place = b.do === 'join' ? pickOf(roomsOf(o.chat, id, m.over), b.what, 'room') : b.do === 'board' ? pickOf(boardsOf(o.board, id, m.over), b.what, 'board') : null
+        const act = { tool: go ? 'pause' : b.do, ...(alone ? {} : { target: whom(m, b.creature) }), ...(place ? { pick: place.id, named: place.name } : b.what === undefined ? {} : { pick: b.what }), ...(b.days === undefined ? {} : { days: b.days }), ...(go ? { off: true } : {}), ...(b.why === undefined ? {} : { why: b.why }), ...(b.percent === undefined ? {} : { percent: b.percent }), ...(b.words === undefined ? {} : { words: b.words }) }
         let r = said(await o.ask({ do: 'role-act', by: id, act }))
-        if (r.role?.yours) r = said(await doYours(r.role.act!, o.chat, o.people, o.ask))
+        if (r.role?.yours) r = said(await doYours(r.role.act!, { chat: o.chat, people: o.people, boards: (fn) => fn(o.board), tell: o.ask }))
         const a = r.role!.act!
         if (a.state === 'failed') throw new No(a.say ?? 'it could not be done', 409)
         send(res, 200, told(a))

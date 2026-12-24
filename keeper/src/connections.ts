@@ -1,8 +1,11 @@
 import { randomBytes } from 'node:crypto'
 import { statSync } from 'node:fs'
 import { join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { callWith } from './connection-call.ts'
 import { isSecret, kindOf, KINDS, type Field, type Kind, type May, type Use, type Value, type Values } from './connection-kinds.ts'
+import type { Money, Today, UseView } from './connection-uses.ts'
+import { readDesk } from './models.ts'
 import { kindFor, markOf, readStore, readTokens, saveStore, saveToken, type Connection, type Store } from './connection-store.ts'
 import { readAs, writeAs, type Owner } from './creature-fs.ts'
 import type { Place } from './central-accounts.ts'
@@ -20,15 +23,18 @@ export type ConnectionCommand = { do: 'connection-list' } | { do: 'connection-ki
   | { do: 'connection-test'; id?: string; set?: unknown }
   /** whether this creature asks before it changes something, also where the connection would let it do so alone */
   | { do: 'connection-asks'; creature: number; asks: unknown }
+  /** what was done with it, the newest first */
+  | { do: 'connection-uses'; id: string; before?: number }
   | { do: 'connection-kind-add'; set: unknown } | { do: 'connection-kind-change'; id: string; set: unknown } | { do: 'connection-kind-remove'; id: string }
 /** How a value is shown: a secret only by its end, and a short one not even by that. */
 export type Shown = Value | { set: true; end: string | null; kind?: string }
 export type ConnectionView = { id: string; name: string; kind: string; kindName: string; icon: string; fields: Field[]; guide: string; may: May; usable: boolean; values: Record<string, Shown>
-  who: number[]; test: { at: number; ok: boolean; say: string } | null }
-export type KindView = Omit<Kind, 'use' | 'test'> & { usable: boolean; own: boolean }
+  who: number[]; test: { at: number; ok: boolean; say: string } | null; money: Money | null; /** null: the relay does not say */ today: Today | null }
+export type KindView = Omit<Kind, 'use' | 'test'> & { usable: boolean; own: boolean; /** how the secret of one's own kind is sent, as it is given when it is made */ use?: { how: string; header?: string } | null }
 export type ConnectionAnswer = { connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
   /** `old`: its engine does not know connections yet. `asks`: it asks before it changes something, whatever a connection allows */
   creatures?: { creature: number; asks: boolean; old?: true }[]
+  /** `gone`: whoever did it lives no more */ uses?: (Omit<UseView, 'life'> & { gone?: true })[]
   /** which one a command was about */ about?: { id: string; name: string; kind: string }; test?: { ok: boolean; say: string }; /** by field, what is wrong with it */ wrong?: Record<string, string>; note?: string }
 /** A creature that lives here, its data folder, and where it reaches the relay. */
 export type Home = Place & { data: string; relay: string | null }
@@ -113,8 +119,18 @@ function checkMay(v: unknown): May {
   return v
 }
 
+function checkMoney(v: unknown): Money {
+  if (!isObj(v)) throw new Refused(400, 'money must say what one use costs and the most for a day')
+  only(v, ['each', 'day'])
+  const amount = (x: unknown, step: number) => typeof x === 'number' && x > 0 && x <= 10_000 && Math.abs(x * step - Math.round(x * step)) < 1e-6
+  if (!amount(v.each, 1e4)) throw new Wrong({ each: 'Say about what one use costs, in dollars, like 0.12.' })
+  if (!amount(v.day, 100)) throw new Wrong({ day: 'The most for a day must be an amount in dollars above 0, like 2.00.' })
+  if ((v.day as number) < (v.each as number)) throw new Wrong({ day: 'That is less than one use costs, so it could never be used.' })
+  return { each: v.each as number, day: v.day as number }
+}
+
 /** A kind a person makes. How its secret is used can be said; otherwise it follows from its fields. */
-function checkKind(v: unknown, id: string): Kind {
+function checkKind(v: unknown, id: string, old?: Kind): Kind {
   if (!isObj(v)) throw new Refused(400, 'a kind must be an object')
   only(v, ['name', 'icon', 'about', 'fields', 'guide', 'use'])
   if (!Array.isArray(v.fields) || !v.fields.length || v.fields.length > 8) throw new Refused(400, 'a kind has 1 to 8 fields')
@@ -130,8 +146,14 @@ function checkKind(v: unknown, id: string): Kind {
     return { id: (x.id as string | undefined) ?? `f${i + 1}`, name, type: x.type as Field['type'], needed: x.needed === true, ...(x.hint ? { hint: line(x.hint, 'a hint', 200) } : {}), ...(x.start ? { start: line(x.start, 'the text it begins with', 200) } : {}), ...(options ? { options } : {}) }
   })
   if (new Set(fields.map((f) => f.id)).size < fields.length) throw new Refused(400, 'two fields have the same id')
-  return { id, name: line(v.name, 'the name of a kind', 60), icon: v.icon === undefined ? 'spark' : checkIcon(v.icon), about: v.about ? line(v.about, 'what it gives', 120) : '', group: 'own', fields, guide: checkGuide(v.guide ?? ''), use: useOf(fields, v.use) }
+  return { id, name: line(v.name, 'the name of a kind', 60), icon: v.icon === undefined ? 'spark' : checkIcon(v.icon), about: v.about ? line(v.about, 'what it gives', 120) : '', group: 'own', fields, guide: checkGuide(v.guide ?? ''), use: v.use === undefined && old ? keptUse(fields, old) : useOf(fields, v.use) }
 }
+/** Where nobody says how the secret is sent, it stays as it was said before, as long as the fields for it are there. */
+function keptUse(fields: Field[], old: Kind): Use | null {
+  const said = isDeepStrictEqual(old.use, useOf(old.fields, undefined)) ? undefined : howOf(old.use)
+  try { return useOf(fields, said) } catch { return useOf(fields, undefined) }
+}
+const howOf = (u: Use | null) => u && { how: u.how, ...(u.header ? { header: u.header } : {}) }
 function checkIcon(v: unknown): string {
   if (typeof v !== 'string' || !/^[a-z0-9-]{1,40}$/.test(v)) throw new Refused(400, 'icon must be the name of one of the icons')
   return v
@@ -160,7 +182,7 @@ function shown(f: Field, v: Value): Shown {
   const inside = /ssh-(ed25519|rsa|dss)|ecdsa-sha2/.exec(Buffer.from(raw, 'base64').toString('latin1'))?.[0]
   return { set: true, end: endOf(raw.replace(/=+$/, '')), kind: inside ?? (sort?.trim() || 'private key') }
 }
-const kindView = ({ use, test: _, ...k }: Kind): KindView => ({ ...k, usable: use !== null, own: k.group === 'own' })
+const kindView = ({ use, test: _, ...k }: Kind): KindView => ({ ...k, usable: use !== null, own: k.group === 'own', ...(k.group === 'own' ? { use: howOf(use) } : {}) })
 const givenTo = (c: Connection, p: Pick<Place, 'id' | 'life'>) => c.given.some((g) => g.creature === p.id && (p.life === null || g.life === p.life))
 
 /** What a creature uses the relay with: its own token, in its data folder. It opens nothing but what it was given. */
@@ -191,8 +213,21 @@ export function letAllIn(dir: string, living: Home[]): void {
   for (const p of living) if (!p.over && connections.some((c) => givenTo(c, p))) try { letIn(dir, p) } catch (err) { console.error(`connections of creature ${p.id}:`, (err as Error).message) }
 }
 
+/** Every password and key in there, so that they can be taken out of something. */
+export const connectionSecrets = (dir: string): string[] => readStore(dir).connections.flatMap((x) => (kindFor(x)?.fields ?? []).filter(isSecret).map((f) => x.values[f.id]).filter((v): v is string => typeof v === 'string' && v !== ''))
+
+/** What the relay keeps of the uses. */
+async function ofRelay(relay: { port: number; models: string }, query: string): Promise<Record<string, unknown>> {
+  try {
+    const r = await fetch(`http://127.0.0.1:${relay.port}/uses${query}`, { redirect: 'error', signal: AbortSignal.timeout(3000), headers: { authorization: `Bearer ${readDesk(relay.models).ask}` } })
+    if (r.ok) return await r.json() as Record<string, unknown>
+    await r.body?.cancel()
+  } catch { /* said below */ }
+  throw new Refused(503, 'what was made with it cannot be read right now')
+}
+
 /** One command about the connections. `creature`: whom one is given to or taken from. No answer holds a secret. */
-export async function handleConnections(dir: string, living: () => Home[], c: Record<string, unknown>, creature: number, now: () => number): Promise<Result> {
+export async function handleConnections(dir: string, living: () => Home[], c: Record<string, unknown>, creature: number, now: () => number, relay?: { port: number; models: string }): Promise<Result> {
   const yes = (a: ConnectionAnswer): Result => ({ ok: true, connect: a })
   const about = (x: Connection) => ({ id: x.id, name: x.name, kind: x.kind })
   try {
@@ -207,9 +242,9 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
     /** A whole connection from a form, not saved yet. */
     const made = (v: unknown): Connection => {
       if (!isObj(v)) throw new Refused(400, 'a connection must be an object')
-      only(v, ['kind', 'name', 'values', 'guide', 'may'])
+      only(v, ['kind', 'name', 'values', 'guide', 'may', 'money'])
       const kind = kindNow(v.kind)
-      const x: Connection = { id: newId('c'), name: v.name === undefined ? kind.name : line(v.name, 'the name', 60), kind: kind.id, ...(kind.group === 'own' ? { own: kind } : {}), guide: v.guide === undefined ? kind.guide : checkGuide(v.guide), values: checkValues(kind, v.values ?? {}), may: v.may === undefined ? 'look' : checkMay(v.may), given: [] }
+      const x: Connection = { id: newId('c'), name: v.name === undefined ? kind.name : line(v.name, 'the name', 60), kind: kind.id, ...(kind.group === 'own' ? { own: kind } : {}), guide: v.guide === undefined ? kind.guide : checkGuide(v.guide), values: checkValues(kind, v.values ?? {}), may: v.may === undefined ? 'look' : checkMay(v.may), given: [], ...(v.money === undefined || v.money === null ? {} : { money: checkMoney(v.money) }) }
       noSecretIn(kind, x)
       return x
     }
@@ -217,11 +252,13 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
       case 'connection-kinds': return yes({ kinds: [...KINDS, ...s.kinds].map(kindView) })
       case 'connection-list': {
         const here = living().filter((p) => !p.over)
+        // the list is there also when the relay is not
+        const today = s.connections.length && relay ? await ofRelay(relay, '').then((v) => v.today as Record<string, Today>, () => null) : null
         return yes({
           connections: s.connections.map((x) => {
             const k = kindFor(x)
             return { ...about(x), kindName: k?.name ?? x.kind, icon: k?.icon ?? 'spark', fields: k?.fields ?? [], guide: x.guide, may: x.may, usable: !!k?.use,
-              values: Object.fromEntries((k?.fields ?? []).flatMap((f) => (x.values[f.id] === undefined ? [] : [[f.id, shown(f, x.values[f.id]!)]]))), who: here.filter((p) => givenTo(x, p)).map((p) => p.id), test: x.test ?? null }
+              values: Object.fromEntries((k?.fields ?? []).flatMap((f) => (x.values[f.id] === undefined ? [] : [[f.id, shown(f, x.values[f.id]!)]]))), who: here.filter((p) => givenTo(x, p)).map((p) => p.id), test: x.test ?? null, money: x.money ?? null, today: today && (today[x.id] ?? { uses: 0, cost: 0 }) }
           }),
           creatures: here.map((p) => ({ creature: p.id, asks: !s.free?.some((f) => f.creature === p.id && (p.life === null || f.life === p.life)), ...(knows(p) ? {} : { old: true as const }) })),
         })
@@ -237,7 +274,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         const old = known(), kind = itsKind(old)
         if (!isObj(c.set)) throw new Refused(400, 'what to change must be an object')
         const v = c.set
-        only(v, ['name', 'values', 'guide', 'may'])
+        only(v, ['name', 'values', 'guide', 'may', 'money'])
         const x: Connection = { ...old, ...(v.name === undefined ? {} : { name: line(v.name, 'the name', 60) }), ...(v.guide === undefined ? {} : { guide: checkGuide(v.guide) }), ...(v.may === undefined ? {} : { may: checkMay(v.may) }), ...(v.values === undefined ? {} : { values: checkValues(kind, v.values, old.values) }) }
         alone(x.name, x.id)
         noSecretIn(kind, x)
@@ -245,6 +282,8 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         // whoever has this page could otherwise send the saved secret to a server of their own
         for (const f of kind.fields.filter((f) => f.type === 'web')) if (x.values[f.id] !== old.values[f.id]) for (const k of kind.fields.filter(isSecret)) if (old.values[k.id] !== undefined && !typed(k)) throw new Wrong({ [k.id]: `${k.name}: the saved one belongs to the old address. Type it again.` })
         if (v.values !== undefined) delete x.test
+        if (v.money === null) delete x.money
+        else if (v.money !== undefined) x.money = checkMoney(v.money)
         put(x)
         return yes({ about: about(x) })
       }
@@ -263,6 +302,13 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         letIn(dir, p)
         put({ ...x, given: [...rest, { creature, life: p.life }] })
         return yes({ about: about(x), ...(knows(p) ? {} : { note: 'It can use this once its engine is updated.' }) })
+      }
+      case 'connection-uses': {
+        const x = known()
+        if (c.before !== undefined && !Number.isSafeInteger(c.before)) throw new Refused(400, 'before must be the id of a use')
+        if (!relay) throw new Refused(503, 'what was made with it cannot be read right now')
+        const here = living(), all = (await ofRelay(relay, `?of=${x.id}${c.before === undefined ? '' : `&before=${c.before}`}`)).uses as UseView[]
+        return yes({ about: about(x), uses: all.map(({ life, ...u }) => ({ ...u, ...(here.some((p) => p.id === u.creature && p.life === life) ? {} : { gone: true as const }) })) })
       }
       case 'connection-asks': {
         if (typeof c.asks !== 'boolean') throw new Refused(400, 'asks must be true or false')
@@ -290,7 +336,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         return yes({ kind: kindView(k) })
       }
       // what is connected already has the kind as it was
-      case 'connection-kind-change': { const old = ownKind(), k = checkKind(c.set, old.id); save({ kinds: s.kinds.map((x) => (x === old ? k : x)) }); return yes({ kind: kindView(k) }) }
+      case 'connection-kind-change': { const old = ownKind(), k = checkKind(c.set, old.id, old); save({ kinds: s.kinds.map((x) => (x === old ? k : x)) }); return yes({ kind: kindView(k) }) }
       case 'connection-kind-remove': { const old = ownKind(); save({ kinds: s.kinds.filter((x) => x !== old) }); return yes({ kind: kindView(old) }) }
       default: throw new Refused(400, 'unknown command')
     }

@@ -21,6 +21,7 @@ export function trialPages({ ask, json, readBody, log, file }: Needs) {
   function commandOf(method: string, path: string, q: URLSearchParams, b: Record<string, unknown>): TrialCommand | null {
     const { do: _, id: __, ...said } = b, make = (c: object) => c as TrialCommand
     if (path === '/api/trials') return method === 'GET' ? { do: 'trial-list' } : method === 'POST' ? make({ do: 'trial-start', ...said }) : null
+    if (path === '/api/trials/progress') return method === 'GET' ? { do: 'trial-progress' } : null
     if (path === '/api/trials/tests') return method === 'POST' ? { do: 'trial-test-add', test: b } : null
     const t = /^\/api\/trials\/tests\/([a-z0-9-]{1,40})$/.exec(path)?.[1]
     if (t) return method === 'GET' ? { do: 'trial-test-get', id: t } : method === 'DELETE' ? { do: 'trial-test-remove', id: t } : null

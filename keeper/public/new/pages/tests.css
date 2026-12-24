@@ -1,0 +1,20 @@
+@import url("lab-parts.css");
+/* Tests: a ring for everybody in each test. */
+.xt-r { display: grid; grid-template-columns: 150px repeat(var(--n), minmax(0, 1fr)) 56px; gap: 4px; align-items: center; border-top: 1px solid var(--line) }
+.xt-h { border: 0; padding-bottom: 8px; font-size: 14px; font-weight: 600; line-height: 1.25; text-align: center; color: var(--t2) } .xt-h > span { letter-spacing: -.01em; overflow-wrap: anywhere }
+.xt-w { display: flex; align-items: center; gap: 12px; min-width: 0 } .xt-w > span:last-child { min-width: 0 } .xt-w b, .xt-w .sm { display: block } .xt-w b { font-weight: 650 }
+.xt-no { flex: none; width: 42px; height: 39px; border-radius: 52% 48% 46% 54% / 60% 58% 42% 40% }
+.xt-c { display: grid; place-items: center; height: 72px; padding: 0; border: 0; border-radius: 18px; background: none; cursor: pointer } .xt-c:hover .xt-ring { scale: 1.12 } .xt-c[aria-pressed=true] { background: var(--raised) }
+.xt-ring { display: block; flex: none; padding: 5px; border-radius: 50%; transition: scale .25s cubic-bezier(.3, 1.7, .5, 1) } .xt-ring > span { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; background: var(--bg) }
+.xt-ring.no { padding: 0; border: 2px dashed var(--edge-hi) } .xt-ok { display: grid; color: var(--ok) }
+.xt-of { text-align: right; white-space: nowrap } .xt-of b { font-size: 20px; color: var(--t1) }
+.m .xt-row { --mc: 38px minmax(0, 1fr) 40px; border: 0; border-radius: 14px; padding: 0 8px } .xt-row[aria-pressed=true] { background: var(--raised) } .xt-row > b { text-align: right }
+.xt-t { margin: 4px 0; font-size: 26px; font-weight: 650; letter-spacing: -.025em; line-height: 1.15; overflow-wrap: anywhere }
+.xt-p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px } .xt-p > b { font-size: 46px; font-weight: 650; letter-spacing: -.04em; line-height: 1.1 } .xt-p > span:last-child { margin-left: auto; font-weight: 600 }
+.lqs .llm { margin: 10px -4px 0 } .xt-q { white-space: pre-line; max-height: 240px; overflow: auto } .xt-go { width: 100%; margin-top: 22px }
+.xt-l { margin-top: 18px } h3.xt-l { margin-bottom: 8px } .xt-v { margin-top: 10px } .xt-f { width: 100%; margin-top: 14px }
+.xt-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 16px 0 8px } .xt-2 p { display: flex; align-items: center; gap: 8px; margin: 6px 0 0 }
+.xt-a, .xt-b { flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--acc) } .xt-b { border-radius: 4px; background: var(--warn) }
+.xt-3 { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.4fr) minmax(0, 1fr); gap: 14px; align-items: center; min-height: 46px; font-size: 15px } .xt-3 b { font-weight: 600 }
+.xt-ln { position: relative; height: 6px; margin: 0 7px; border-radius: 3px; background: var(--press) } .xt-ln > * { position: absolute } .xt-ln u { top: 0; height: 6px; background: var(--edge-hi) } .xt-ln i { top: -4px; margin-left: -7px }
+@media (prefers-reduced-motion: reduce) { .xt-ring { transition: none } }

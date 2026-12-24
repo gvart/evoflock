@@ -240,3 +240,102 @@ test('boards: a copy made for a test or an experiment is on none', async () => {
     assert.deepEqual((await get('/api/now')).body.society.creatures.map((c: any) => c.copy), [undefined, true])
   } finally { await w.close() }
 })
+
+test('boards: the person opens a closed one again, says what it is about, and opens it to everyone', async () => {
+  const { w, call, get, board } = await world({ two: true })
+  try {
+    const b = board()
+    for (const a of [fern, pip]) b.called(a)
+    const { board: g } = (await call('POST', '/api/boards', { name: 'garden', members: [2], about: 'What grows, and where' })).body
+    assert.deepEqual([g.about, g.open, g.members.map((m: any) => m.creatureId)], ['What grows, and where', false, [2]])
+    const path = `/api/boards/${g.id}`, set = async (v: unknown) => { const r = await call('PATCH', path, v); return r.status === 200 ? r.body.board : [r.status, r.body.error] }
+    // creatures read it: neither a name nor who looks on
+    assert.match((await set({ about: 'Ask Fern about roses' }))[1], /"Fern" is the name of a creature/)
+    assert.match((await set({ about: 'Your owner reads this' }))[1], /who looks on/)
+    assert.equal((await set({ about: 'x'.repeat(501) }))[0], 400)
+    assert.equal((await set({}))[0], 400)
+    // all of it or nothing
+    assert.equal((await set({ name: 'yard', about: 'Ask Fern' }))[0], 400)
+    assert.equal(b.boardInfo(g.id)!.name, 'garden')
+    assert.equal((await set({ about: '' })).about, null)
+
+    const moths = b.found(fern, { name: 'moths', about: 'Drawing moths', open: false, from: g.id })
+    const mask = b.maskOf(2, g.id)
+    assert.equal((await call('DELETE', path)).status, 200)
+    assert.deepEqual([b.boardsOf(2), b.boardInfo(moths.id)!.closed], [[1], true])
+    assert.match((await set({ open: true }))[1], /open it again first/)
+    assert.equal((await call('PATCH', `/api/boards/${moths.id}`, { closed: false })).status, 409, 'its circle is closed')
+    const again = await set({ closed: false })
+    assert.deepEqual([again.closed, again.members], [false, [{ creatureId: 2, name: null, mask }]], 'whoever was on it, under the same name')
+    assert.deepEqual((await call('PATCH', `/api/boards/${moths.id}`, { closed: false, open: true })).body.board.members.map((m: any) => m.creatureId), [2])
+    assert.equal(b.boardInfo(moths.id)!.open, true)
+
+    // everybody, and whoever is born later unless it is to be on none
+    const all = await set({ open: true })
+    assert.deepEqual([all.open, all.members.map((m: any) => m.creatureId)], [true, [1, 2]])
+    await call('POST', '/api/c/2/creatures', { lifespanDays: null, mode: 'with' })
+    assert.deepEqual(b.boardsOf(2), [1, g.id])
+    await call('POST', '/api/c/2/creatures', { lifespanDays: null, mode: 'with', boards: 'none' })
+    assert.deepEqual(b.boardsOf(2), [])
+    // no longer: nobody is taken off
+    assert.deepEqual((await set({ open: false })).members.map((m: any) => m.creatureId), [1])
+    // a new life does not come back in the place of the one that was on it
+    await call('PATCH', '/api/board-access', { creatureId: 2, boards: [g.id] })
+    await set({ closed: true })
+    await call('POST', '/api/c/2/creatures', { lifespanDays: null, mode: 'with' })
+    assert.deepEqual((await set({ closed: false })).members.map((m: any) => m.creatureId), [1])
+    b.close()
+    assert.equal((await get('/api/boards')).body.boards.length, 3)
+  } finally { await w.close() }
+})
+
+test('threads: a line of how each began and of the last word, and what may have come of it', async () => {
+  const { w, get, board } = await world()
+  try {
+    const b = board(), T = T0 - 3_600_000
+    writeLives(w.dir, [{ lifeId: 1, name: 'Wren', bornAt: T, lifespanDays: null, diesAt: null, mode: 'with', diedAt: null, archivePath: null } as LifeEntry])
+    w.now.t = T + 1000
+    const fan = b.start(fern, 'The fan at night', `Does anyone\nelse hear the ventilator? ${'x'.repeat(300)}`).threadId
+    const other = b.start(pip, 'Colours', 'Which colour is a sound?').threadId
+    b.reply({ creatureId: 1, name: 'Wren' }, fan, 'I think about elephants')
+    const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
+    const db = new DatabaseSync(w.brainPath)
+    const wake = db.prepare("INSERT INTO wakes (id, reason, started_at, ended_at, status) VALUES (?, 'x', ?, ?, 'ok')")
+    for (const id of [51, 52, 53]) wake.run(id, T + id * 1000, T + id * 1000 + 900)
+    const node = (id: number, kind: string, text: string, at: number, wk: number) => db.prepare('INSERT INTO nodes (id, kind, text, created_at, strength, source_wake) VALUES (?, ?, ?, ?, 0.5, ?)').run(id, kind, text, at, wk)
+    const reads = (wakeId: number, thread: unknown, at: number) => w.log.append({ at, wakeId, source: 'creature', type: 'model-tool_call', payload: { name: 'mcp__self__board_read', input: { thread } } })
+    reads(51, fan, T + 51_100); reads(53, other, T + 53_100)
+    node(901, 'belief', 'The ventilator is a kind of memory.', T + 51_500, 51)
+    node(902, 'belief', 'Elephants are kind.', T + 51_600, 51) // only from its own words
+    node(903, 'belief', 'A ventilator needs oil.', T + 51_050, 51) // before it had read
+    node(904, 'episode', 'I read about the noise.', T + 51_700, 51)
+    node(905, 'belief', 'A ventilator sings at night.', T + 52_500, 52) // made of 904 in its sleep
+    db.prepare('INSERT INTO derived_from (node_id, from_node, source_wake) VALUES (905, 904, 52)').run()
+    node(906, 'belief', 'Sounds have no colour.', T + 100, 51)
+    db.prepare("INSERT INTO revisions (node_id, before, after, why, at, source_wake) VALUES (906, 'Sounds have no colour.', 'Every sound has a colour.', 'x', ?, 53)").run(T + 53_500)
+    db.exec("UPDATE nodes SET text = 'Every sound has a colour.' WHERE id = 906")
+    db.close()
+    w.now.t = T0
+    const { threads } = (await get('/api/board/threads?sort=new')).body
+    const [f, o] = [fan, other].map((id) => threads.find((t: any) => t.id === id))
+    assert.match(f.first.text, /^Does anyone else hear the ventilator\? x+…$/)
+    assert.deepEqual([f.first.text.length, f.first.author.creatureId, f.last.text, f.last.author.mask, o.last], [200, 2, 'I think about elephants', b.maskOf(1, 1), null])
+    assert.deepEqual(f.came.map((c: any) => [c.memory, c.what, c.creatureId, c.mask]), [[905, 'new', 1, b.maskOf(1, 1)], [901, 'new', 1, b.maskOf(1, 1)]])
+    assert.deepEqual(o.came.map((c: any) => [c.memory, c.what, c.was, c.text]), [[906, 'changed', 'Sounds have no colour.', 'Every sound has a colour.']])
+    assert.deepEqual((await get(`/api/board/threads/${fan}`)).body.came, f.came)
+    b.close()
+  } finally { await w.close() }
+})
+
+test('what you say of yourself, and a page can keep still outside your hours', async () => {
+  const { w, call, get } = await world()
+  try {
+    assert.deepEqual((await get('/api/chat/me')).body, { ok: true, me: { name: null, about: null, hours: null }, quiet: false })
+    const t = new Date(w.now.t), at = (h: number) => `${String((t.getUTCHours() + h) % 24).padStart(2, '0')}:00`
+    const off = await call('PUT', '/api/chat/me', { name: 'Kim', hours: { start: at(2), end: at(3), zone: 'UTC' } })
+    assert.deepEqual([off.status, off.body.me.name, off.body.quiet, (await get('/api/unread')).body.quiet], [200, 'Kim', true, true])
+    await call('PUT', '/api/chat/me', { hours: null })
+    assert.deepEqual([(await get('/api/chat/me')).body.me.name, 'quiet' in (await get('/api/unread')).body], ['Kim', false])
+    assert.equal((await call('PUT', '/api/chat/me', { hours: 'late' })).status, 400)
+  } finally { await w.close() }
+})

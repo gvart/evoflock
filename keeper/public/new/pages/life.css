@@ -1,0 +1,7 @@
+/* How long it lives. */
+.lf-lpg { flex: 1 0 auto; padding-bottom: 90px } .lf-lpg h1 { font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.15 } .lf-lpg header p { margin-top: 4px; font-size: 17px; color: var(--t2) } .lf-lbk { width: max-content; margin: 0 0 -14px -6px; gap: 2px }
+.lf-lst { position: relative; flex: none; height: 230px; border-radius: 26px; background: var(--scan-glass) } .lf-ltr, .lf-ltd { position: absolute; left: 7%; top: 58%; height: 6px; border-radius: 3px } .lf-ltr { width: 86%; background: var(--press) } .lf-ltd { background: var(--acc) }
+.lf-lwh { position: absolute; bottom: 58px; display: flex; flex-direction: column; align-items: center; gap: 8px; transform: translateX(-50%); white-space: nowrap } .lf-lwh > b { font-size: 15px; font-weight: 600 }
+.lf-ltx { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px } .lf-ltx p { margin-top: 6px; color: var(--t2) } .lf-lpg > .tg { gap: 10px }
+.m .lf-ltr, .m .lf-ltd { left: 13% } .m .lf-ltr { width: 74% }
+.m .lf-lpg { padding-bottom: 24px } .m .lf-lst { height: 180px; border-radius: 20px } .m .lf-ltx { grid-template-columns: minmax(0, 1fr); gap: 22px } .m .lf-lwh { bottom: 42px }

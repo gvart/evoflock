@@ -58,9 +58,11 @@ export async function change(cx, call, { body = {}, words = '', undo } = {}) {
   } finally { busy = false }
 }
 
-const size = (n) => (n < 1000 ? `${n} bytes` : n < 1e6 ? `${Math.round(n / 1000)} kB` : `${(n / 1e6).toFixed(1)} MB`)
+const size = (n) => (n === 1 ? '1 byte' : n < 1000 ? `${n} bytes` : n < 1e6 ? `${Math.round(n / 1000)} kB` : `${(n / 1e6).toFixed(1)} MB`)
 /** Files that came with something, to open or keep. */
 export const files = (list) => (list?.length ? html`<ul class="jfl" aria-label="Files">${list.map((f) => html`<li><a href=${fileUrl(f.id)} download=${f.name}>${icon('file', 20)}<span class="el">${f.name}</span><small>${size(f.size)}</small></a></li>`)}</ul>` : '')
+/** The files of something that can still be changed: open one, leave one out, add some. `save` gets the whole new list. */
+export const filesOf = (list, save) => html`<div class="tg jfs"><ul class="jfl" aria-label="Files">${list.map((f) => html`<li key=${f.id}><a href=${fileUrl(f.id)} download=${f.name}>${icon('file', 20)}<span class="el">${f.name}</span><small>${size(f.size)}</small></a><button type="button" aria-label=${`Leave out ${f.name}`} onclick=${() => save(list.filter((x) => x !== f))}>${icon('close', 16)}</button></li>`)}</ul><label class="tx jfa">Add a file<input type="file" class="vh" multiple onchange=${async (_e, el) => { const more = [...el.files], l = [...list]; el.value = ''; await bring(l, more, () => {}); if (l.length > list.length) void save(l) }}></label></div>`
 /** Files to send along: `list` is changed in place, `draw` draws the page again. */
 export async function bring(list, from, draw) {
   for (const f of from) {

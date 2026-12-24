@@ -13,7 +13,7 @@ import { mindWorld, PRICE } from './fixtures/minds.ts'
 import { makeWorld, PASSWORD } from './fixtures/seed.ts'
 import { NOON, until } from './fixtures/till.ts'
 
-const word = (id: number, name: string | null, text: string, over: Partial<WordView> = {}): WordView => ({ id, room: 1, kind: 'said', creature: name === null ? null : name.charCodeAt(0), name, text, at: id, editedAt: null, gone: false, answers: null, aside: false, about: null, passed: false, files: [], faces: [], ask: null, pinned: false, readBy: [], ...over })
+const word = (id: number, name: string | null, text: string, over: Partial<WordView> = {}): WordView => ({ id, room: 1, kind: 'said', creature: name === null ? null : name.charCodeAt(0), name, text, at: id, editedAt: null, gone: false, answers: null, aside: false, about: null, passed: false, files: [], faces: [], ask: null, pinned: false, readBy: [], only: null, did: null, ...over })
 
 test('without an AI: up to four things that were said, questions, files and answers first, each with its message', () => {
   assert.deepEqual(quotes([]), [])

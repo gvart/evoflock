@@ -113,7 +113,7 @@ export type Result = { ok: boolean; error?: string; status?: number; waiting?: b
 const MAX_TEXT = 4000
 const MAX_REQUEST = 16 * 1024
 const OLD_MOST_PARTS = 8 // of a day, for an engine without kinds
-const BRINGS = ['{"do":"genome-add",', '{"do":"mix-set",', '{"do":"trial-test-add",', '{"do":"catch-up",', '{"do":"village-act",'], MAX_BROUGHT = 2 * 1024 * 1024 // only a file that somebody brings is larger, a mix of many single things, a test, what was said in a room, and the paper of a copy
+const BRINGS = ['{"do":"genome-add",', '{"do":"mix-set",', '{"do":"trial-test-add",', '{"do":"catch-up",', '{"do":"village-act",', '{"do":"role-clean",'], MAX_BROUGHT = 2 * 1024 * 1024 // only a file that somebody brings is larger, a mix of many single things, a test, what was said in a room, the paper of a copy, and what a role is about to read
 const LIMIT_KEYS = ['weeklyShare', 'fiveHourReserve', 'weeklyReserve'] as const
 
 
@@ -308,6 +308,9 @@ function readAccounts(env: HelperEnv, owner: Owner): Account[] {
   }
   return parseAccounts(raw)
 }
+
+/** Its passwords, so that they can be taken out of something. */
+export const accountSecrets = (env: HelperEnv): string[] => readAccounts(env, env.owner ?? resolveOwner(env.dataDir)).map((a) => a.secret)
 
 /** The whole list, as the creature, readable only by it. */
 function writeAccounts(env: HelperEnv, owner: Owner, list: Account[]): void {

@@ -1,0 +1,147 @@
+// What needs you, one thing after the other, and how each is answered where it stands. Home, Everyone, Morning and any other
+// page with a yes or no use this, so a question looks and works the same everywhere:
+//
+//   import { answerButtons, itemsOf } from './home-needs.js'
+//   itemsOf(row)                      the things of one row of house.needs.creatures, or of one of house.needs.others
+//   answerButtons(cx, item, o)        its buttons; o.done(words) is told what was said, once it went through
+//   waitItem(wait, { id, name })      the same for a single wait, wherever it comes from
+//
+// After an answer house.needs is the list that the server gave back, so every number falls at once.
+import { Failed, get, post } from '../lib/api.js'
+import { creature } from '../lib/creature.js'
+import { byId, house, nameOf, refresh } from '../lib/house.js'
+import { fileUrl } from '../lib/chat.js'
+import { usd } from '../lib/jar.js'
+import { long } from '../lib/time.js'
+import { dialog, did, icon, say } from '../lib/ui.js'
+import { html } from '../lib/view.js'
+
+/** In the order of urgency, as the server has them. */
+export const KINDS = [['failed', 'Failed', 'Failed', 'danger'], ['odd', 'Looks odd', 'Odd', 'warn'], ['asks', 'Your answer', 'Asks you', 'warn'], ['spends', 'Spends a lot', 'Spends', 'warn'], ['wrote', 'Wrote to you', 'Wrote', 'acc']]
+const word = Object.fromEntries(KINDS.map(([k, , short, tone]) => [k, { short, tone }]))
+
+const item = (kind, who, more) => ({ kind, short: word[kind].short, tone: word[kind].tone, id: who.id ?? null, name: who.name ?? (who.id != null ? nameOf(byId(who.id) ?? { id: who.id }) : 'Someone who is gone'), wait: null, reason: null, why: null, ...more })
+/** Whose it is; a project whose team is gone, or a step of yours in it, goes by the name of the project. */
+export const waitItem = (w, who) => item('asks', who.id == null && w.project ? { ...who, name: w.project.name } : who, { key: `w${w.id}`, wait: w, text: w.text, why: w.why ?? null, at: w.at })
+/** A row of `creatures` has reasons; one of `others` is itself something that waits, of somebody who has no row. */
+export function itemsOf(row) {
+  if (!row.reasons) return [waitItem(row, row.creature ?? {})]
+  return row.reasons.flatMap((r) => (r.kind === 'asks' ? (r.waits ?? []).map((w) => waitItem(w, row)) : [item(r.kind, row, { key: `${r.kind}-${r.what}-${row.id}`, reason: r, text: r.kind === 'wrote' ? `“${r.text}”` : r.text, at: r.at })]))
+}
+/** Each creature, or what waits without one, as {key, id, name, spent, items, seenAt}. */
+export const rowsOf = (needs) => [...(needs?.creatures ?? []).map((r) => ({ key: `c${r.id}`, id: r.id, name: r.name ?? nameOf(byId(r.id) ?? { id: r.id }), spent: r.spent, items: itemsOf(r), seenAt: r.seenAt ?? null })), ...(needs?.others ?? []).map((w) => { const [i] = itemsOf(w); return { key: `o${w.id}`, id: i.id, name: i.name, spent: null, items: [i], seenAt: null } })]
+
+const ASKED = { calls: 'questions about connections', asks: 'questions of helpers', training: 'results of training', projects: 'projects', jobs: 'jobs' }
+/** Of whom or what nobody knows now, as one sentence; '' when everything was looked at. */
+export function unseenLine(needs) {
+  const l = needs?.unseen ?? []
+  if (!l.length) return ''
+  const names = [...new Set(l.map((u) => (u.what ? ASKED[u.what] : u.why === 'old' ? `${u.name ?? 'a computer'} (it needs an update)` : u.name ?? (u.id !== undefined ? nameOf(byId(u.id) ?? { id: u.id }) : 'a computer'))))]
+  return `Not known just now: ${names.length > 4 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', ').replace(/, ([^,]*)$/, ' and $1')}.`
+}
+/** "3 need you", the one sentence that says it everywhere. Not "nobody" while something could not be looked at. */
+export const needsHead = (needs) => (!needs ? 'Everyone' : needs.count === 1 ? 'One needs you' : needs.count ? `${needs.count} need you` : needs.unseen.length ? 'Nobody asked for you' : 'Nobody needs you')
+
+// ---- answering
+const busy = new Set()
+const taken = (needs) => { if (needs) house.needs = needs; void refresh() }
+/** Sends an answer. Resolves true when it was taken. */
+async function answer(cx, it, body, words, o) {
+  if (busy.has(it.key)) return false
+  busy.add(it.key); cx.draw()
+  try {
+    const r = await post(`/needs/${it.wait.id}`, body)
+    taken(r.needs); if (o.done) o.done(words, it); else say(words)
+    return true
+  } catch (err) {
+    // answered elsewhere, or it changed since: the list as it is now comes with it
+    if (err instanceof Failed && err.body?.needs) taken(err.body.needs)
+    if (err.status !== 401) say(err.message, { bad: true })
+    return false
+  } finally { busy.delete(it.key); cx.draw() }
+}
+/** Does the same with some of them. Says who could not, and gives Undo where there is one. */
+export async function many(steps, words) {
+  const who = (id) => nameOf(byId(id) ?? { id })
+  let r
+  try { r = await post('/many', { steps }) } catch (err) { if (!err.body?.results) { if (err.status !== 401) say(err.message, { bad: true }); return null } r = err.body }
+  void refresh()
+  const good = r.results.filter((x) => x.ok), bad = r.results.filter((x) => !x.ok)
+  const line = [good.length ? `${words}: ${good.length === 1 ? who(good[0].creature) : `${good.length} of them`}.` : '', ...bad.slice(0, 3).map((x) => `${who(x.creature)}: ${x.error}.`), bad.length > 3 ? `And ${bad.length - 3} more could not.` : ''].filter(Boolean).join(' ')
+  say(line, { bad: !good.length, ...(r.undo?.length ? { undo: async () => { await post('/many', { steps: r.undo }); void refresh() } } : {}) })
+  return { good: good.map((x) => String(x.creature)), line }
+}
+
+// ---- all of it, before a yes
+const TASK = (t) => html`<li><b>${t.right ? 'Right' : t.right === false ? 'Wrong' : 'Not marked'}</b><span>${t.ask}</span>${t.said ? html`<span class="sf">“${t.said}”</span>` : ''}${t.why ? html`<span class="sm">${t.why}</span>` : ''}</li>`
+const files = (l) => (l?.length ? html`<p class="tg">${l.map((f) => html`<a class="tx" href=${fileUrl(f.id)} target="_blank" rel="noopener">${icon('file', 18)}${f.name}</a>`)}</p>` : '')
+async function wholeOf(it) {
+  const w = it.wait
+  if (w.call) {
+    const c = w.call
+    return html`<dl class="nwd"><div><dt>Through</dt><dd>${c.connection.name}</dd></div><div><dt>To</dt><dd class="mn">${c.method} ${c.to}${c.path}</dd></div>${Object.entries(c.headers ?? {}).map(([k, v]) => html`<div><dt>${k}</dt><dd class="mn">${v}</dd></div>`)}</dl>${c.text ? html`<pre class="mn nwp" tabindex="0">${c.text}</pre>` : c.size ? html`<p class="sm">${c.size} bytes that are not text.</p>` : ''}${c.more ? html`<p class="ntc warn">${icon('warn', 18)}<span>This is only the beginning of what it sends. <a href=${`/api/asks/${encodeURIComponent(w.id)}/body`} download>Save all of it</a></span></p>` : ''}`
+  }
+  if (w.from === 'project') {
+    const { project: p } = await get(w.see.replace(/^\/api/, ''))
+    const s = w.project.step && p.steps.find((x) => x.id === w.project.step.id)
+    if (w.what === 'result') return html`${s?.result ? html`<p class="sf nwq">${s.result}</p>` : html`<p class="dlt">It gave no words with it.</p>`}${files(s?.files)}`
+    return html`${p.gives ? html`<p class="dlt">You get: ${p.gives}</p>` : ''}<ol class="nwl">${p.steps.filter((x) => x.state !== 'dropped').map((x) => html`<li><b>${x.title}</b><span class="sm">${x.who?.name ?? 'You'}${x.minutes ? `, about ${long(x.minutes * 60_000)}` : ''}${x.after.length ? `, after step ${x.after.join(' and ')}` : ''}</span></li>`)}</ol>${p.most ? html`<p class="dlt">It may use up to ${usd(p.most)}.</p>` : html`<p class="dlt">It has no limit of its own for money.</p>`}`
+  }
+  if (w.from === 'training') {
+    const { run: r } = await get(w.see.replace(/^\/api/, '')), habits = r.lessons.filter((l) => !l.off), last = [...r.rounds, ...r.tries].at(-1)
+    return html`${r.result ? html`<p class="dlt"><b>${r.result.right} of ${r.result.of}</b> small tasks right with these habits, ${r.result.before} before.</p>` : html`<p class="dlt">Nobody has tried it with only these habits.</p>`}<h3 class="lab nwh">${habits.length === 1 ? 'The habit it learned' : 'The habits it learned'}</h3><ul class="nwl">${habits.map((l) => html`<li>${l.text}</li>`)}</ul>${last ? html`<details class="nwt"><summary>The last ${last.of} tasks and its answers</summary><ul class="nwl">${last.tasks.map(TASK)}</ul></details>` : ''}`
+  }
+  if (w.from === 'body') {
+    const { evolution: e } = await get(w.see.replace(/^\/api/, '')), c = byId(it.id)
+    if (!e?.last || !c) return html`<p class="dlt">What it would look like can’t be shown now.</p>`
+    return html`<div class="nwb"><figure>${creature(c, 110, { body: e.last.before, awake: true })}<figcaption>Now</figcaption></figure><figure>${creature(c, 110, { body: e.last.body, awake: true })}<figcaption>After a yes</figcaption></figure></div>`
+  }
+  return null
+}
+const wants = (it) => !!it.wait.call || ['project', 'training', 'body'].includes(it.wait.from)
+const NOES = { training: 'Throw it away', body: 'Not this one' }, YESES = { training: 'Keep them', body: 'Yes, let it' }
+/** Shows all of a question and takes the answer. */
+async function look(cx, it, o) {
+  const w = it.wait
+  let whole = null
+  if (wants(it)) { try { whole = await wholeOf(it) } catch (err) { if (err.status !== 401) say(err.message, { bad: true }); return } }
+  let why = '', bare = false
+  const got = await dialog({ label: w.text, wide: w.from === 'training' || !!w.call, view: (close, again) => {
+    const refuse = () => { if (w.needsWhy && !why.trim()) { bare = true; again(); document.getElementById('nwy')?.focus(); return } close({ yes: false }) }
+    return html`<h2 class="dlh">${it.name}</h2><p class="dlt">${w.text}</p>${it.why ? html`<p class="sf nwq">“${it.why}”</p>` : ''}${whole ?? ''}
+${w.from === 'training' || w.from === 'body' ? '' : html`<label class="nwf"><span>${w.needsWhy ? 'If not, what should change?' : 'A word with it, if you like'}</span><textarea id="nwy" class="fd" rows="2" maxlength="500" aria-describedby="nwe" oninput=${(e, t) => { why = t.value; if (bare && why.trim()) { bare = false; again() } }}></textarea></label><p id="nwe" class="nwe" role="alert">${bare ? 'Say what should change, so that it can do better.' : ''}</p>`}
+<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(null)}>Later</button><button type="button" class="btn" onclick=${refuse}>${NOES[w.from] ?? 'No'}</button>${w.onlyNo ? '' : html`<button type="button" class="btn pri" onclick=${() => close({ yes: true })}>${YESES[w.from] ?? 'Yes'}</button>`}</div>${w.onlyNo ? html`<p class="sm nwo">It is kept as it is, so nothing can be added.</p>` : ''}`
+  } })
+  if (!got) return
+  const reason = why.trim(), plain = w.from === 'training' || w.from === 'body'
+  await answer(cx, it, { yes: got.yes, ...(reason && !plain ? { why: reason } : {}) }, got.yes ? `You said yes to ${it.name}.` : `You said no to ${it.name}.`, o)
+}
+async function words(cx, it, o) {
+  const w = it.wait, done = w.answer === 'done'
+  let text = ''
+  const got = await dialog({ label: w.text, view: (close, again) => html`<form onsubmit=${(e) => { e.preventDefault(); if (done || text.trim()) close(text.trim()) }}><h2 class="dlh">${it.name}</h2><p class="dlt">${w.text}</p>${w.options.length ? html`<div class="tg nws">${w.options.map((x) => html`<button type="button" class="btn" onclick=${() => close(x)}>${x}</button>`)}</div>` : ''}<label class="nwf"><span>${done ? 'What came of it, if there is something to say' : w.options.length ? 'Or in your own words' : 'Your answer'}</span><textarea class="fd" rows="3" maxlength="1000" oninput=${(e, t) => { text = t.value; again() }}></textarea></label><div class="dlb"><button type="button" class="btn" onclick=${() => close(null)}>Later</button><button type="submit" class="btn pri" ?disabled=${!done && !text.trim()}>${done ? 'It’s done' : 'Send the answer'}</button></div></form>` })
+  if (got === null) return
+  await answer(cx, it, done ? { done: true, ...(got ? { text: got } : {}) } : { text: got }, done ? 'Marked as done.' : `${it.name} has your answer.`, o)
+}
+
+/** Where it is seen to when it can't be answered in place. */
+const whereOf = (cx, w) => (w.job ? cx.href('jobs', { sub: w.job.id }) : w.project ? cx.href('projects', { sub: w.project.id }) : cx.href('roles', { sub: 'log' }))
+const b = (it, text, fn, cls = '', off = false) => html`<button type="button" class=${`btn${cls}`} ?disabled=${off || busy.has(it.key)} aria-label=${`${text}, ${it.name}`} onclick=${fn}>${text}</button>`
+const a = (it, text, to) => html`<a class="btn" href=${to} aria-label=${`${text}, ${it.name}`}>${text}</a>`
+/** The buttons of one thing. o.done(words, item): told instead of the short message at the bottom. o.pri: the first one stands out. */
+export function answerButtons(cx, it, o = {}) {
+  const w = it.wait, r = it.reason, first = o.pri ? ' pri' : ''
+  const step = async (body, text) => { busy.add(it.key); cx.draw(); const d = await many([{ creature: it.id, ...body }], text); busy.delete(it.key); if (d?.good.length) o.done?.(`${text}: ${it.name}.`, it); cx.draw() }
+  if (w) {
+    if (w.answer === 'words') return b(it, 'Answer', () => words(cx, it, o), first)
+    if (w.answer === 'done') return b(it, 'It’s done', () => words(cx, it, o), first)
+    if (w.answer === 'look') return a(it, 'Look', whereOf(cx, w))
+    // whatever has more to it than its sentence is shown whole before a yes
+    if (wants(it)) return b(it, 'Look and answer', () => look(cx, it, o), first)
+    return html`${w.onlyNo ? '' : b(it, 'Yes', () => answer(cx, it, { yes: true }, `You said yes to ${it.name}.`, o), first)}${b(it, 'No', () => (w.needsWhy ? look(cx, it, o) : answer(cx, it, { yes: false }, `You said no to ${it.name}.`, o)))}`
+  }
+  if (r.kind === 'failed') return r.what === 'login' ? a(it, 'Sign in again', cx.href('models')) : r.what === 'birth' ? a(it, 'Look', cx.href('home', { c: it.id })) : b(it, 'Try again', () => step({ do: 'wake-now' }, 'Trying again'), first)
+  if (r.kind === 'odd') return a(it, 'Look', cx.href('said', { c: it.id }))
+  if (r.kind === 'spends') return b(it, 'Pause', () => step({ do: 'pause' }, 'Paused'), first)
+  return b(it, 'Answer', () => cx.talkTo({ creature: it.id }), first)
+}

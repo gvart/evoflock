@@ -12,7 +12,7 @@ import { localWeb } from '../../src/local-web.ts'
 import { EventLog } from '../../src/log.ts'
 import { saveDesk } from '../../src/models.ts'
 import { writeSetup } from '../../src/setup.ts'
-import { makeSteward } from '../../src/steward.ts'
+import { makeSteward, type StewardOptions } from '../../src/steward.ts'
 import { hashPassword, startWeb, type Web } from '../../src/web.ts'
 import { containerWorld } from './container.ts'
 import { lifeWorld } from './life.ts'
@@ -75,14 +75,14 @@ const PLAN = [['07:00', '09:00', 'rest'], ['09:00', '17:00', 'work'], ['17:00', 
 
 export type Demo = { base: string; web: Web; dataOf(id: number): string; brain<T>(id: number, fn: (db: DatabaseSync) => T): T; close(): Promise<void> }
 
-/** `size`: how many live there, up to twelve. */
-export async function demo(o: { port?: number; size?: number; publicDir?: string } = {}): Promise<Demo> {
+/** `size`: how many live there, up to twelve; 0 is a house that was only just installed. `models`: what its models need more. */
+export async function demo(o: { port?: number; size?: number; publicDir?: string; models?: (dir: string) => Partial<NonNullable<StewardOptions['models']>> } = {}): Promise<Demo> {
   const c = containerWorld(), { e } = lifeWorld(), { keeperData } = c.roots, clock = Date.now
-  writeSetup(keeperData, { setupDone: true, passwordChanged: true, choices: {} })
+  writeSetup(keeperData, { setupDone: o.size !== 0, passwordChanged: o.size !== 0, choices: {} })
   mkdirSync(join(c.root, 'models'), { recursive: true }); saveDesk(join(c.root, 'models'), { timeZone: 'UTC', ask: 'demo' })
   const life = { ...e, clock }
   const one: helper.HelperEnv = { dataDir: e.dataDir, backupDir: e.backupDir, creatureHome: e.creatureHome, service: () => {}, isEnabled: () => true, clock, owner: e.owner, life: { keeperData, livesDir: life.livesDir, ops: life.ops } }
-  const steward = makeSteward({ roots: c.roots, host: c.host, one, clock, owner: () => e.owner, models: { dir: join(c.root, 'models'), relayPort: 8091, lists: async () => [] }, accounts: join(c.root, 'accounts'), connections: join(c.root, 'connections') })
+  const steward = makeSteward({ roots: c.roots, host: c.host, one, clock, owner: () => e.owner, models: { dir: join(c.root, 'models'), relayPort: 8091, lists: async () => [], ...o.models?.(join(c.root, 'models')) }, accounts: join(c.root, 'accounts'), connections: join(c.root, 'connections') })
   const dataOf = (id: number) => (id === 1 ? e.dataDir : pathsOf(c.roots, id).data)
   const now = clock(), lives = [...DEMO, ...MORE].slice(0, o.size ?? 3)
   for (const [i, s] of lives.entries()) {
@@ -104,6 +104,8 @@ export async function demo(o: { port?: number; size?: number; publicDir?: string
     chat.say(room, { text: 'Please work on the tide clock together.' })
     chat.close()
   }
+  const none = { base: `http://127.0.0.1:${web.port}`, web, dataOf, brain: () => { throw new Error('nobody lives there') }, close: () => web.close() }
+  if (!lives.length) return none
   const planned = await steward.handle({ do: 'settings', set: { schedule: PLAN }, creature: 1 })
   if (!planned.ok) throw new Error(planned.error)
   const base = `http://127.0.0.1:${web.port}`, json = { 'content-type': 'application/json' }

@@ -47,7 +47,7 @@ async function world() {
   const board = new Board(join(keeperData, 'board', 'board.db'), e.clock)
   const chat = new Chat(join(keeperData, 'board', 'chat.db'), e.clock, people)
   const dataOf = (id: number) => (id === 1 ? e.dataDir : pathsOf(c.roots, id).data)
-  const role = roleForCreature({ people, chat, ask: (x) => steward.handle(x), how: (id) => howIs(join(dataOf(id), 'brain.db'), existsSync(join(dataOf(id), 'control', 'pause')), now.t) })
+  const role = roleForCreature({ people, chat, board, mind: (id) => ({ brain: join(dataOf(id), 'brain.db'), hidden: [] }), ask: (x) => steward.handle(x), how: (id) => howIs(join(dataOf(id), 'brain.db'), existsSync(join(dataOf(id), 'control', 'pause')), now.t) })
   const s = await startBoardServer({ board, port: 0, host: '127.0.0.1', creatureOf: creatureOfToken(keeperData), nameOf: people.name, also: async (id, req, res) => await chatForCreature(chat, id, req, res) || await role(id, req, res) })
   const base = `http://127.0.0.1:${web.port}`, url = `http://127.0.0.1:${s.port}`
   const cookie = (await fetch(`${base}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"password":"pw"}' })).headers.get('set-cookie')!.split(';')[0]!
@@ -101,7 +101,7 @@ async function world() {
       } }
   }
   const eventsOf = (id: number) => { const { DatabaseSync } = process.getBuiltinModule('node:sqlite'); const db = new DatabaseSync(id === 1 ? join(keeperData, 'events.db') : join(pathsOf(c.roots, id).keeper, 'events.db'), { readOnly: true }); try { return (db.prepare("SELECT payload FROM events WHERE type = 'owner-command'").all() as { payload: string }[]).map((r) => JSON.parse(r.payload)) } finally { db.close() } }
-  return { call, creature, dataOf, url, steward, eventsOf, chat, state: c.state, close: async () => { await web.close(); await s.close() } }
+  return { call, creature, dataOf, url, steward, eventsOf, chat, board, roots: c.roots, state: c.state, close: async () => { await web.close(); await s.close() } }
 }
 
 let w: Awaited<ReturnType<typeof world>>, wren: ReturnType<typeof w.creature>, moss: ReturnType<typeof w.creature>, fern: ReturnType<typeof w.creature>, role: string
@@ -131,7 +131,7 @@ test('the person gives a role; from its next wake on it knows of it, and of thos
   assert.match(told, /You look after "Moss"\./)
   assert.match(told, /by yourself: see how they are, remind one of something, wake one early, send one to rest\.\nFor this your person has to say yes first, each time: pause one[^.]*, give one more energy for today\./)
   assert.doesNotMatch(told, /Fern/)
-  assert.deepEqual((await wren.tools()).filter((x) => x.startsWith('team_')), ['team_how', 'team_do', 'team_answers'])
+  assert.deepEqual((await wren.tools()).filter((x) => x.startsWith('team_')), ['team_how', 'team_do', 'team_read', 'team_choices', 'team_answers'])
   await moss.wake(); await fern.wake()
   assert.doesNotMatch(moss.prompts.at(-1)!, /Wren|role/, 'nobody tells Moss')
 })
@@ -206,6 +206,84 @@ test('commands of the person: done at once, for one or all, in the log with undo
   assert.deepEqual([all.ok, all.results.length], [true, 3])
   assert.equal((await say('/go all')).ok, true)
   assert.match((await say('/room Moss')).say, /limit/)
+  // typed in a room, it stays there with what came of it, also after it was undone
+  const room = (await w.call('GET', '/chat')).rooms.find((r: any) => r.creature === 2).id
+  const kept = await w.call('POST', '/commands', { text: '/pause Moss', room })
+  const seen = async () => (await w.call('GET', `/chat/rooms/${room}/messages`)).messages.find((m: any) => m.id === kept.message)
+  assert.deepEqual([(await seen()).kind, (await seen()).text, (await seen()).did.results[0].canUndo], ['did', '/pause Moss', true])
+  assert.equal((await w.call('POST', `/roles/log/${kept.results[0].log}/undo`, {})).status, 200)
+  assert.equal(typeof (await seen()).did.results[0].undoneAt, 'number')
+  // a room that is not there: nothing is done
+  assert.equal((await w.call('POST', '/commands', { text: '/pause Moss', room: 999 })).status, 404)
+  assert.equal(existsSync(join(w.dataOf(2), 'control', 'pause')), false)
+})
+
+test('it reads what its role allows: story and files, thoughts, talks; with no password and no name it does not know', async () => {
+  await w.call('PATCH', `/roles/${role}`, { over: { creatures: [2] }, tools: { story: 'alone', thoughts: 'asks', talks: 'alone', wake: 'no' } })
+  const secret = 'correct-horse-battery'
+  const home = join(pathsOf(w.roots, 2).home, 'home')
+  mkdirSync(join(home, 'garden'), { recursive: true })
+  writeFileSync(join(home, 'garden', 'README.md'), `# Garden\nFern waters it. The key is ${secret}.`)
+  assert.equal((await w.steward.handle({ do: 'accounts-add', creature: 2, account: { service: 'mail', username: 'moss', secret } })).ok, true)
+  await moss.wake(async () => {
+    const { id } = moss.brain.openWake()!
+    moss.brain.remember({ kind: 'belief', text: `Rain is near; ${secret}` }, id)
+    moss.brain.say(`I met Fern. ${secret}`, id)
+  })
+  const read = async (a: object) => { const r = await wren.use('team_read', { creature: 'Moss', why: 'to help it', ...a }); assert.equal(r.error, false, r.text); return r.text }
+  const story = JSON.parse(await read({ what: 'story' }))
+  assert.ok(story.wakes.length > 0)
+  assert.deepEqual(story.projects.map((p: any) => [p.project, p.title]), [['home/garden', 'Garden']])
+  assert.deepEqual(JSON.parse(await read({ what: 'story', project: 'home/garden' })).files.map((f: any) => f.path), ['README.md'])
+  const file = JSON.parse(await read({ what: 'story', project: 'home/garden', path: 'README.md' })).text
+  assert.match(file, /The key is \[hidden\]\./)
+  assert.doesNotMatch(file, /Fern/)
+  for (const path of ['../../../data/brain.db', '.ssh/id']) assert.equal((await wren.use('team_read', { creature: 'Moss', why: 'x', what: 'story', project: 'home/garden', path })).error, true)
+  assert.match(await read({ what: 'talks' }), /I met [^F]+\. \[hidden\]/)
+  assert.match(await read({ what: 'thoughts' }), /waits for a yes/)
+  const [ask] = (await w.call('GET', '/asks')).asks
+  assert.equal((await w.call('GET', '/needs')).creatures.find((c: any) => c.id === 1).reasons.find((r: any) => r.kind === 'asks').text, 'It wants to read the thoughts of Moss for a day.')
+  assert.equal((await w.call('POST', `/asks/${ask.id}`, { yes: true })).ask.state, 'done')
+  const t = JSON.parse(await read({ what: 'thoughts', find: 'rain' }))
+  assert.deepEqual(t.thoughts.map((x: any) => x.text), ['Rain is near; [hidden]'])
+  assert.match((await wren.use('team_read', { creature: 'Fern', why: 'x', what: 'story' })).text, /nobody like that/)
+  assert.match(await wren.wake(), /read the thoughts of "Moss": they said yes, and for a day you can read it/)
+  // three readings of the story are one line in the log
+  assert.equal((await w.call('GET', '/roles/log')).log.filter((a: any) => a.tool === 'story').length, 1)
+})
+
+test('rooms and boards: only where everyone is somebody it looks after; more room for files; stopped at once', async () => {
+  await w.call('PATCH', `/roles/${role}`, { over: { creatures: [2] }, tools: { join: 'alone', board: 'asks', room: 'alone', stop: 'alone', back: 'alone' }, most: { percent: 20, dollars: 1 } })
+  const ours = w.chat.openRoom('Kitchen', [1]), theirs = w.chat.openRoom('Attic', [1, 3])
+  const b1 = w.board.createBoard('Recipes', [1, 2]), b2 = w.board.createBoard('Stars', [2, 3])
+  const c = JSON.parse((await wren.use('team_choices', { creature: 'Moss' })).text)
+  assert.ok(c.rooms.some((r: any) => r.name === 'Kitchen') && !c.rooms.some((r: any) => r.name === 'Attic'))
+  assert.deepEqual([c.boards.map((x: any) => x.name), Array.isArray(c.versions), c.connections], [['Recipes'], true, undefined])
+  assert.match((await wren.use('team_do', { do: 'join', creature: 'Moss', what: 'Attic', why: 'x' })).text, /no room like that/)
+  assert.equal((await wren.use('team_do', { do: 'join', creature: 'Moss', what: 'kitchen', why: 'to cook' })).text, 'Done.')
+  assert.deepEqual([ours, theirs].map((id) => w.chat.rooms().find((r) => r.id === id)!.members.map((m) => m.creature)), [[1, 2], [1, 3]])
+  assert.match((await wren.use('team_do', { do: 'board', what: 'Stars', why: 'x' })).text, /no board like that/)
+  assert.match((await wren.use('team_do', { do: 'board', what: 'Recipes', why: 'nobody writes' })).text, /waits for a yes/)
+  const { asks } = await w.call('GET', '/asks'), open = asks.find((a: any) => a.state === 'waiting')
+  assert.deepEqual([open.act.target, open.act.named], [null, 'Recipes'])
+  // somebody else came to it meanwhile: a yes to what was asked is none to that
+  w.board.setBoards(3, [...w.board.boardsOf(3), b1.id])
+  assert.equal((await w.call('POST', `/asks/${open.id}`, { yes: true })).ask.state, 'failed')
+  assert.equal(w.board.boardInfo(b1.id)!.closed, false)
+  w.board.setBoards(3, w.board.boardsOf(3).filter((id) => id !== b1.id))
+  await wren.use('team_do', { do: 'board', what: 'Recipes', why: 'nobody writes' })
+  const again = (await w.call('GET', '/asks')).asks.find((a: any) => a.state === 'waiting')
+  assert.equal((await w.call('POST', `/needs/${again.id}`, { yes: true })).ask.state, 'done')
+  assert.deepEqual([w.board.boardInfo(b1.id)!.closed, w.board.boardInfo(b2.id)!.closed], [true, false])
+  assert.equal((await wren.use('team_do', { do: 'room', creature: 'Moss', percent: 20, why: 'maps' })).text, 'Done.')
+  assert.match((await wren.use('team_do', { do: 'room', creature: 'Moss', percent: 10, why: 'maps' })).text, /more than 20%/)
+  assert.equal((await w.call('POST', '/commands', { text: '/room Moss 30%' })).ok, true)
+  assert.match((await wren.use('team_do', { do: 'stop', creature: 'Moss', why: 'x' })).text, /update it first/)
+  writeFileSync(join(w.dataOf(2), '..', 'home', 'engine', 'src', 'rest-now.ts'), '')
+  await moss.wake(async () => {
+    assert.equal((await wren.use('team_do', { do: 'stop', creature: 'Moss', why: 'it deletes things' })).text, 'Done.')
+    assert.equal(JSON.parse(readFileSync(join(w.dataOf(2), 'control', 'rest-now'), 'utf8')).now, true)
+  })
 })
 
 test('groups; all helpers stopped; and a role taken away is gone at once, with its tools at the next wake', async () => {

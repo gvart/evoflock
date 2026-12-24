@@ -77,8 +77,9 @@ async function open() {
   if (!to) return show(null, None('There is no such page', '#/', 'Go home'))
   if (!to.page) {
     const c = chosen()
-    if (house.setup && !house.setup.setupDone && !house.creatures.length) return location.replace(href('start'))
-    return location.replace(size() === 'lab' ? href('everyone') : c ? href('home', { c: c.id }) : href('birth'))
+    if (house.setup && !house.setup.setupDone && !house.creatures.some((x) => x.alive || x.birth)) return location.replace(href('start'))
+    // a place where one may live is in the list before anybody does
+    return location.replace(size() === 'lab' ? href('everyone') : c && (c.state !== 'empty' || c.birth) ? href('home', { c: c.id }) : href('birth'))
   }
   if (to.id !== null) {
     if (!house.creatures.some((c) => String(c.id) === String(to.id))) return show(null, None('Nobody lives here', '#/', 'Go home'))

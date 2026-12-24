@@ -6,7 +6,7 @@ export type Safety = { backups: boolean; alerts: boolean; saidVsDid: boolean }
 /** How much of the app is shown: for one creature, a small team, or the whole lab. It never deletes anything. */
 export const SIZES = ['one', 'team', 'lab'] as const
 export type Size = (typeof SIZES)[number]
-export type SetupState = { setupDone: boolean; passwordChanged: boolean; /** null: nobody chose yet */ size: Size | null; choices: Record<string, unknown> & { safety?: Safety } }
+export type SetupState = { setupDone: boolean; passwordChanged: boolean; /** null: nobody chose one, so it follows how many creatures there are */ size: Size | null; choices: Record<string, unknown> & { safety?: Safety } }
 
 const FILE = 'setup.json'
 

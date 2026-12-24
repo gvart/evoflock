@@ -21,6 +21,13 @@ test('an OpenRouter price in dollars per token becomes dollars per million, with
   assert.deepEqual(one('z/free').price, { input: 0, cached: 0, write: 0, output: 0 })
 })
 
+test('whether a model understands pictures is said by both lists, and left out where they do not say', () => {
+  const pictures = (more: object) => fromOpenRouter({ data: [{ id: 'g', ...more }] })[0]!.pictures
+  assert.deepEqual([pictures({ architecture: { input_modalities: ['text', 'image'] } }), pictures({ architecture: { input_modalities: ['text'] } }), pictures({})], [true, false, undefined])
+  const dir = folder({ 'openai.json': { a: { 'chat:x': { type: 'chat', id: 'x', input: ['text', 'image'] }, 'chat:y': { type: 'chat', id: 'y', input: ['text'] } } } })
+  assert.deepEqual(fromInstalled('openai', dir).map((m) => m.pictures), [true, false])
+})
+
 test('an OpenRouter model with no fixed price, or one that is not a price, has none', () => {
   for (const id of ['z/auto', 'z/auto-at-night', 'z/odd', 'z/none', 'z/odd-override']) assert.equal(one(id).price, null, id)
   assert.deepEqual(['z/auto', 'z/auto-at-night', 'z/odd', 'z/none', 'z/plain'].map((id) => one(id).varies), [true, true, undefined, undefined, undefined], 'and it says which of them have none on purpose')

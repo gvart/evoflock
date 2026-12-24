@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { dirname } from 'node:path'
 import { Board, COMMONS, type PostView, type Sort } from './board.ts'
+import { cameOf, type Came } from './came.ts'
 import { REMOTE_BASE, remoteId, remoteIds } from './board-server.ts'
 import { Reads } from './reads.ts'
 
@@ -14,9 +15,13 @@ export type SocietyContext = {
   known(): { creatureId: CreatureKey; name: string | null }[]
   /** unread Talk messages from each local creature, and marking one read */
   talkUnread(reads: Reads): Record<string, number>
+  /** whether it is a time at which the owner does not want to be written to */
+  quiet?(): boolean
   markTalk(reads: Reads, creatureId: CreatureKey): boolean
   /** the same for one on a paired host, whose marks the chat keeps; false when it is none of them */
   readAfar?(creatureId: string): Promise<boolean>
+  /** what changed on the minds of those who live on this machine after they read a thread */
+  came?(): { creatureId: number; name: string | null; came: Came[] }[]
   json(res: ServerResponse, status: number, body: unknown): void
   readBody(req: IncomingMessage): Promise<unknown>
 }
@@ -26,6 +31,10 @@ class Bad extends Error {
   constructor(msg: string, status = 400) { super(msg); this.status = status }
 }
 const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : {})
+
+const MAX_LINE = 200
+const MAX_CAME = 20
+const lineOf = (t: string) => { const s = t.replace(/\s+/g, ' ').trim(); return s.length > MAX_LINE ? `${s.slice(0, MAX_LINE - 1)}…` : s }
 
 export function societyRoutes(c: SocietyContext) {
   const keeperData = dirname(dirname(c.boardDb))
@@ -69,6 +78,7 @@ export function societyRoutes(c: SocietyContext) {
     const none = [...placed].filter(([, bs]) => bs.length === 0).map(([id]) => member(id))
     return { boards, none }
   }
+  const here = () => c.known().flatMap((k) => { try { return [{ creatureId: toBoard(k.creatureId), name: k.name }] } catch { return [] } })
   const boardOut = (b: Board, id: number) => boardsView(b).boards.find((x) => x.id === id)!
 
   function unreadIn(b: Board, r: Reads): Map<number, number> {
@@ -85,9 +95,20 @@ export function societyRoutes(c: SocietyContext) {
     return with_((b, r) => {
       const society = [...unreadIn(b, r).values()].reduce((n, x) => n + x, 0)
       const byCreature = c.talkUnread(r)
-      return { society, talk: { total: Object.values(byCreature).reduce((n, x) => n + x, 0), byCreature } }
+      return { society, talk: { total: Object.values(byCreature).reduce((n, x) => n + x, 0), byCreature }, ...(c.quiet?.() ? { quiet: true } : {}) }
     })
   }
+
+  /** What may have come of a thread, the newest first. */
+  function cameOut(b: Board, t: { id: number; boardId: number; title: string }, all: ReturnType<NonNullable<SocietyContext['came']>>) {
+    let posts: { creature: number; at: number; text: string }[] | undefined
+    return all.flatMap((c) => cameOf(c.came, t.id, () => {
+      posts ??= (b.db.prepare('SELECT creature_id AS creature, at, text FROM posts WHERE thread_id = ? ORDER BY id').all(t.id) as { creature: number; at: number; text: string }[]).map((p, i) => (i ? p : { ...p, text: `${t.title}\n${p.text}` }))
+      return posts.filter((p) => p.creature !== c.creatureId)
+    }).map(({ reads: _, ...x }) => ({ creatureId: c.creatureId, name: c.name, mask: b.maskOf(c.creatureId, t.boardId), ...x })))
+      .sort((x, y) => y.at - x.at).slice(0, MAX_CAME)
+  }
+  const cameNow = () => { try { return c.came?.() ?? [] } catch (err) { console.error('web: what came of the boards', err); return [] } }
 
   function threads(q: URLSearchParams) {
     const sort = (q.get('sort') ?? 'active') as Sort
@@ -100,9 +121,15 @@ export function societyRoutes(c: SocietyContext) {
       const un = unreadIn(b, r)
       let list = b.threads({ limit: 500, sort, ...(board !== null ? { boards: [Number(board)] } : {}), ...(creature !== null ? { creature: toBoard(creature) } : {}), hasImages: q.get('hasImages') === '1' })
       if (q.get('unread') === '1') list = list.filter((t) => (un.get(t.id) ?? 0) > 0)
+      const came = cameNow()
+      const edge = (first: boolean) => b.db.prepare(`SELECT id, text, at, creature_id AS creatureId, name FROM posts WHERE thread_id = ? ORDER BY id ${first ? 'ASC' : 'DESC'} LIMIT 1`)
+      const begin = edge(true), end = edge(false)
+      type P = { id: number; text: string; at: number; creatureId: number; name: string | null }
+      const post = (p: P) => ({ text: lineOf(p.text), at: p.at, author: author(p, b.maskOfPost(p.id)) })
       return list.slice(0, 200).map((t) => ({
         id: t.id, title: t.title, boardId: t.boardId, board: names.get(t.boardId) ?? null, author: author(t.author, b.maskOfPost(b.firstPost(t.id))), createdAt: t.createdAt, lastAt: t.lastAt,
         replies: t.replies, score: t.score, image: t.image ? { url: `/api/board/images/${t.image.id}`, w: t.image.w, h: t.image.h } : null, hasImages: t.hasImages, unread: un.get(t.id) ?? 0,
+        first: post(begin.get(t.id) as P), last: t.replies ? post(end.get(t.id) as P) : null, came: cameOut(b, t, came),
       }))
     })
   }
@@ -131,7 +158,7 @@ export function societyRoutes(c: SocietyContext) {
       }
       return {
         thread: { ...v.thread, author: posts[0]!.author, board: b.boardInfo(v.thread.boardId)?.name ?? null },
-        posts: posts.map(({ children: _, ...p }) => p), tree,
+        posts: posts.map(({ children: _, ...p }) => p), tree, came: cameOut(b, v.thread, cameNow()),
       }
     })
   }
@@ -149,7 +176,8 @@ export function societyRoutes(c: SocietyContext) {
   }
   /** After a birth: it starts where it was put, with nothing to be told of. */
   function placeBorn(creatureId: CreatureKey, boards: number[]): void {
-    with_((b) => b.born(toBoard(creatureId), boards))
+    // onto those for everybody too, unless it was to be on none
+    with_((b) => b.born(toBoard(creatureId), boards.length ? [...new Set([...boards, ...b.forAll()])] : []))
   }
 
   async function route(req: IncomingMessage, res: ServerResponse, path: string, query: URLSearchParams): Promise<boolean> {
@@ -162,13 +190,17 @@ export function societyRoutes(c: SocietyContext) {
         const b = await body()
         if (b.members !== undefined && !Array.isArray(b.members)) throw new Bad('members must be a list of creature ids')
         const members = ((b.members ?? []) as unknown[]).map(toBoard)
-        c.json(res, 200, with_((x) => { const made = x.createBoard(b.name, members); return { ok: true, board: boardOut(x, made.id) } }))
+        c.json(res, 200, with_((x) => {
+          const more = { ...(b.about === undefined ? {} : { about: b.about }), ...(b.open === undefined ? {} : { open: b.open }) }
+          const made = x.createBoard(b.name, members, Object.keys(more).length ? { set: more, here: here() } : undefined)
+          return { ok: true, board: boardOut(x, made.id) }
+        }))
         return true
       }
       const bm = /^\/api\/boards\/(\d{1,9})$/.exec(path)
       if (bm && method === 'PATCH') {
         const b = await body()
-        c.json(res, 200, with_((x) => { x.renameBoard(Number(bm[1]), b.name); return { ok: true, board: boardOut(x, Number(bm[1])) } }))
+        c.json(res, 200, with_((x) => { x.setBoard(Number(bm[1]), b, here()); return { ok: true, board: boardOut(x, Number(bm[1])) } }))
         return true
       }
       if (bm && method === 'DELETE') {
@@ -219,7 +251,7 @@ export function societyRoutes(c: SocietyContext) {
       }
     } catch (err) {
       const e = err as Error
-      const status = e instanceof Bad ? e.status : /no such board/.test(e.message) ? 404 : /exists/.test(e.message) ? 409 : /commons cannot/.test(e.message) ? 409 : 400
+      const status = e instanceof Bad ? e.status : /no such board/.test(e.message) ? 404 : /exists/.test(e.message) ? 409 : /commons cannot|is closed: open/.test(e.message) ? 409 : 400
       c.json(res, status, { ok: false, error: e.message })
       return true
     }
