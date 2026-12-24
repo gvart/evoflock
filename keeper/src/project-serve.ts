@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { No, type Chat } from './chat.ts'
 import type { AnyCommand } from './helper-client.ts'
 import type { Result } from './helper.ts'
-import type { Projects } from './projects.ts'
+import type { Cost, Projects, Stretch } from './projects.ts'
 import { readSmall, type How } from './role-serve.ts'
 
 /** The projects of a team as its creatures reach them: under /project on the board's address, with the same token. One that is
@@ -34,14 +34,18 @@ export function projectForCreature(o: ProjectServe) {
   }
 }
 
+type Ask = (c: AnyCommand, creature?: number) => Promise<Result>
+/** What stretches of work cost, from the relay through the helper. */
+export const costsFrom = (ask: Ask) => async (of: Stretch[]): Promise<Cost[]> => {
+  const r = await ask({ do: 'project-spent', of })
+  if (!r.ok || !r.workCosts) throw new Error(r.error ?? 'the helper failed')
+  return r.workCosts
+}
+
 /** What is looked at every minute: who is gone, what is still owed, what the work costs. */
-export async function lookAfter(projects: Projects, ask: (c: AnyCommand, creature?: number) => Promise<Result>): Promise<void> {
+export async function lookAfter(projects: Projects, ask: Ask): Promise<void> {
   projects.settle()
-  const stopped = await projects.count(async (of) => {
-    const r = await ask({ do: 'project-spent', of })
-    if (!r.ok || !r.workCosts) throw new Error(r.error ?? 'the helper failed')
-    return r.workCosts
-  })
+  const stopped = await projects.count(costsFrom(ask))
   for (const { project, who } of stopped) for (const l of who) {
     // its engine tells it as well; one from before that goes on until its own limit
     const r = await ask({ do: 'project-rest', why: `sent it to rest: the money for the project ${JSON.stringify(project)} is used up` }, l.creature)

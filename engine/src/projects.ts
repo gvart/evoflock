@@ -10,8 +10,9 @@ const ACT_MS = 30_000;
 const MAX_SHOWN = 20; // steps of one project told in a wake; project_look shows the rest
 const MAX_TEXT = 600;
 
-type Step = { step: number; title: string; about: string; who: string; state: string; after: number[]; result?: string; files?: { id: string; name: string; size: number }[]; said?: string; asked?: { question: string; answer: string }[] };
-export type TeamProject = { project: number; name: string; about: string; state: string; why?: string; inCharge: string; show: string; team: string[]; steps: Step[] };
+type File = { id: string; name: string; size: number };
+type Step = { step: number; title: string; about: string; who: string; state: string; after: number[]; result?: string; files?: File[]; said?: string; asked?: { question: string; answer: string }[] };
+export type TeamProject = { project: number; name: string; about: string; files?: File[]; state: string; why?: string; inCharge: string; show: string; team: string[]; steps: Step[] };
 export type Mine = { projects: TeamProject[]; /** it has taken up a step that it has not handed in */ working: boolean };
 export type ProjectClient = {
   /** null when it is in none; undefined when that cannot be asked: a wake never waits on it */
@@ -68,6 +69,7 @@ export function keepProjects(brain: Brain, m: Mine | null): void {
 
 // names and words are quoted as data
 const quoted = (s: string) => JSON.stringify(s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT - 1)}…` : s);
+const filesText = (f: File[] | undefined) => (f?.length ? ` [files, get_file brings one to your home: ${f.map((x) => `${quoted(x.name)} (id ${x.id})`).join(", ")}]` : "");
 const person = (s: string) => (s === "you" || s === "your person" ? s : quoted(s));
 const STATES: Record<string, string> = { waits: "waits for others", ready: "ready to begin", working: "being done", asks: "waits for an answer from your person", shown: "handed in, your person looks at it", stuck: "stuck", done: "done" };
 
@@ -77,7 +79,7 @@ export function projectLines(m: Mine | null | undefined): string | undefined {
   const out = ["Projects your person gave you to work on with others (project_look shows all of one):"];
   for (const p of m.projects) {
     const lead = p.inCharge === "you";
-    out.push(`- Project ${p.project}, ${quoted(p.name)}.${p.about ? ` In your person's words: ${quoted(p.about)}` : ""} ${lead ? "You are in charge of it." : `In charge: ${person(p.inCharge)}.`}${p.team.length ? ` With you: ${p.team.map(quoted).join(", ")}.` : ""}`);
+    out.push(`- Project ${p.project}, ${quoted(p.name)}.${p.about ? ` In your person's words: ${quoted(p.about)}` : ""}${filesText(p.files)} ${lead ? "You are in charge of it." : `In charge: ${person(p.inCharge)}.`}${p.team.length ? ` With you: ${p.team.map(quoted).join(", ")}.` : ""}`);
     if (p.state === "planning") {
       out.push(lead ? "  It has no plan yet: make one with project_plan, steps that each one of the team can do alone, who does which, and how many minutes each takes. Your person looks at it before anything begins." : "  It is still being planned.");
       continue;
@@ -96,7 +98,7 @@ export function projectLines(m: Mine | null | undefined): string | undefined {
       for (const a of s.asked ?? []) out.push(`    You asked: ${quoted(a.question)} Your person answered: ${quoted(a.answer)}`);
       for (const n of s.after) {
         const b = p.steps.find((x) => x.step === n);
-        if (b?.result) out.push(`    It rests on step ${n}, ${quoted(b.title)}: ${quoted(b.result)}${b.files?.length ? ` [files, get_file brings one to your home: ${b.files.map((f) => `${quoted(f.name)} (id ${f.id})`).join(", ")}]` : ""}`);
+        if (b?.result) out.push(`    It rests on step ${n}, ${quoted(b.title)}: ${quoted(b.result)}${filesText(b.files)}`);
       }
     }
     for (const s of p.steps.filter((x) => x.who === "you" && x.state === "asks")) out.push(`  You asked your person about step ${s.step}, ${quoted(s.title)}. Leave it until they answer.`);

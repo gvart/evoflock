@@ -876,6 +876,7 @@ You say what should be done, one creature does it, and you get the result back: 
 - **Who fits best** is worked out from jobs like it that you were happy with, from what each one knows and can do, and from who is free. No AI is asked, so it costs nothing. The reason is given in one sentence.
 - **A result** can have a title, a line about it, a text, a list of things (such as three presents with their prices) and up to 20 files of 100 MB each. The files are at `GET /api/chat/files/<id>`.
 - **How it did it** has two parts: `said`, the steps in its own words, and `seen`, what the observatory's record shows for the time it was at the job, with the wakes to open for every step. `seen` also holds what else it did in that time.
+- **What it cost** (`cost`, in dollars) is on each time it was done, and on the job for all its times that are kept. The relay counts it, with everything else the creature did meanwhile, and it is looked at every minute, so `null` means not known yet. `counted: false` means that some of it was done on your Claude plan or by a free model, which have no price: that part is not in `usd`. No job is stopped for its cost.
 - **One that repeats** is not begun again while the last time is still open: that day is left out. If the machine was off, what was missed is made up for once. What you wanted to be different is told to it again each time, with the last result. The newest 60 results are kept.
 - **Undo** takes back your last answer, change, praise or taking back, until the creature has gone on with it.
 - **When one dies**, its open jobs wait for you to give them to somebody else.
@@ -888,9 +889,9 @@ Several creatures work on one thing: you say what they should make, who is in th
 | Address | What it does |
 |---|---|
 | `GET /api/team-projects` | all projects, and what waits for you in them |
-| `POST /api/team-projects` `{name, about, team, lead, steps, most, show, start}` | a new one. `lead` is a creature, or `null` for yourself. `steps` is a list of `{title, about, who, after}`; `after` holds the places of the steps it rests on, counted from 0. `most` is in dollars. One text is enough: without `name`, the first line of `about` is the name. `team: "fit"` leaves the choice to the app: the three who fit best, with the best one in charge unless you say who |
+| `POST /api/team-projects` `{name, about, files, team, lead, steps, most, show, start}` | a new one. `lead` is a creature, or `null` for yourself. `steps` is a list of `{title, about, who, after}`; `after` holds the places of the steps it rests on, counted from 0. `most` is in dollars. `files` are ids from `POST /api/chat/files`, for the whole team to read. One text is enough: without `name`, the first line of `about` is the name. `team: "fit"` leaves the choice to the app: the three who fit best, with the best one in charge unless you say who |
 | `POST /api/team-projects/fit` `{text}` | whom the app would choose, and why. It changes nothing |
-| `GET` or `PATCH /api/team-projects/<id>`, `GET /api/team-projects/<id>/log` | one project; change its name, words, team, who is in charge, money and what you are shown; everything that happened in it |
+| `GET` or `PATCH /api/team-projects/<id>`, `GET /api/team-projects/<id>/log` | one project; change its name, words, files, team, who is in charge, money and what you are shown; everything that happened in it |
 | `POST /api/team-projects/<id>/start` `{plan, most}` | starts it. `plan` is the number of the plan you looked at: if it changed since, nothing starts. Both can be left out |
 | `POST /api/team-projects/<id>/pause`, `/go`, `/end`, `/seen` | `seen`: you have looked at the finished parts |
 | `POST /api/team-projects/<id>/steps`, `PATCH` or `DELETE …/steps/<step>`, `POST …/steps/<step>/done` | add, change or drop a step, or do one yourself. Here `after` holds step numbers, counted from 1. A step can go to somebody outside the team with `joinOk: true`; they join it |
