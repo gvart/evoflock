@@ -45,6 +45,7 @@ import type { ConnectionCommand } from './connections.ts'
 import { connectionPages } from './web-connections.ts'
 import { habitsFrom, projectsFrom, type Habit, type GoalRow } from './origins.ts'
 import { readLives, review, summary, withoutBrain, type LifeEntry, type Life } from './lives.ts'
+import { lifeAt, readPause } from './pause.ts'
 import { readPasswordHash, readSetup, writePasswordHash, writeSetup, type SetupState } from './setup.ts'
 import { spawn } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
@@ -129,6 +130,8 @@ const SECURITY_ALERTS = new Set<Alert['kind']>(['chain', 'tampered', 'pause-undo
 export const withLevel = (a: Alert) => ({ ...a, level: ALERT_LEVEL[a.kind], security: SECURITY_ALERTS.has(a.kind) })
 const WEEK_WAKES = 500
 
+/** How a wake ends that is not gone on with. */
+const DONE = new Set(['rested', 'unfinished'])
 const SESSION_MS = 30 * 24 * 3_600_000
 const DUPE_MS = 10_000 // the same text from one session this soon is a double send
 const LOCK_MS = 60_000
@@ -209,6 +212,7 @@ class Watch {
   /** when the current pause began, and whether the owner asked for it */
   pausedAt: number | null = null
   private ownerPaused = false
+  private until: number | null = null
   private pendingResume = 0
   private undone: Alert | null = null
   private tampered: Alert | null = null
@@ -247,7 +251,8 @@ class Watch {
     if (this.pendingResume > 0) { this.pendingResume--; this.ownerPaused = false }
     else if (this.ownerPaused) {
       this.ownerPaused = false
-      this.undone = { kind: 'pause-undone', at, text: 'You paused it, but it was resumed without your command.' }
+      // it was to end by itself
+      if (this.until === null || at < this.until) this.undone = { kind: 'pause-undone', at, text: 'You paused it, but it was resumed without your command.' }
     }
   }
 
@@ -257,7 +262,7 @@ class Watch {
       case 'model-end': this.why = { wakeId: e.wakeId, text: whyEnded(p) }; break
       case 'owner-command':
         if (p.ok === false) break
-        if (p.do === 'pause') { this.ownerPaused = true; this.undone = null }
+        if (p.do === 'pause') { this.ownerPaused = true; this.until = typeof p.until === 'number' ? p.until : null; this.undone = null }
         if (p.do === 'resume') { if (this.paused || this.ownerPaused) this.pendingResume++; this.undone = null }
         if (p.do === 'creature-end') { this.paused = false; this.pausedAt = null; this.ownerPaused = false; this.pendingResume = 0 }
         break
@@ -726,6 +731,11 @@ function makeSite(o: SiteOptions) {
     if (!o.timeZone && /^(Etc\/)?UTC$/.test(timeZone)) try { const z = readFileSync('/etc/timezone', 'utf8').trim(); if (valid(z)) return z } catch { /* then it is UTC */ }
     return timeZone
   }
+  function onCallNow(): boolean {
+    if (!o.creatureData) return false
+    const is = (f: string) => readJson(join(o.creatureData!, f), readPlain)
+    return (is('control/limits.json')?.onCall ?? is('config.json')?.onCall) === true && is('life.json')?.mode !== 'alone'
+  }
   /** As the engine counts it against a limit in minutes a day: all wakes and sleeps, also the running one. */
   function awakeToday(row: (sql: string, ...a: number[]) => Record<string, unknown> | undefined): number {
     const t = now(), from = midnight(t, itsZone())
@@ -807,10 +817,11 @@ function makeSite(o: SiteOptions) {
   const doer: Doer = {
     lives: () => { if (!o.keeperData) return true; const c = creatureNow(); return c !== null && c.state !== 'dead' },
     paused: pausedNow,
+    pausedUntil: () => (o.keeperData ? readPause(o.keeperData)?.until ?? null : null),
     ask: (c) => ask(c),
     order: async (c) => {
       const r = await ask(c)
-      try { note({ do: c.do, ok: r.ok, many: true, ...(c.do === 'creature-model' ? { model: c.model, limit: c.limit } : {}), ...(r.error ? { error: r.error } : {}) }) } catch { /* it ran */ }
+      try { note({ do: c.do, ok: r.ok, many: true, ...(c.do === 'pause' && c.until ? { until: c.until } : {}), ...(c.do === 'settings' ? { set: c.set } : {}), ...(c.do === 'creature-model' ? { model: c.model, limit: c.limit } : {}), ...(r.error ? { error: r.error } : {}) }) } catch { /* it ran */ }
       return r
     },
   }
@@ -848,9 +859,10 @@ function makeSite(o: SiteOptions) {
     const tool = latest('model-tool_call')
     const shot = latestShot()
     const alerts = alertsNow(b?.local)
+    const p = watch.pause(), onCall = onCallNow(), until = p && o.keeperData ? readPause(o.keeperData)?.until : null
     return {
       brain: b ? 'ok' : 'unavailable',
-      mood: b?.mood ?? null, wake: b?.wake ? withCost([b.wake])[0] : null, nextWakeAt: b?.nextWakeAt ?? null,
+      mood: b?.mood ?? null, wake: b?.wake ? withCost([b.wake])[0] : null, nextWakeAt: onCall && DONE.has(String(b?.wake?.status)) ? null : b?.nextWakeAt ?? null,
       aliveAt: b?.aliveAt ?? null, // its program says once a minute that it runs, whatever the creature does
       energy: b?.energy ?? null,
       day: withCost(b?.day ?? []),
@@ -861,7 +873,10 @@ function makeSite(o: SiteOptions) {
         tool: tool ? { at: tool.at, name: obj(tool.payload).name ?? null } : null,
       },
       paused: watch.paused,
-      pause: watch.pause(),
+      // `until`: when it ends by itself, if it does
+      pause: p && { ...p, ...(until ? { until } : {}) },
+      // no clock wakes it, only a word from you
+      onCall,
       thinks: b?.thinks ?? null,
       timeZone,
       firstWakeAt: b?.firstWakeAt ?? null,
@@ -901,9 +916,10 @@ function makeSite(o: SiteOptions) {
   function creatureNow() {
     if (!o.keeperData) return null
     const lives = readLives(o.keeperData)
-    const last = lives.at(-1)
-    if (!last) return null
     const t = now()
+    const kept = lives.at(-1)
+    if (!kept) return null
+    const last = lifeAt(kept, readPause(o.keeperData), t)
     const name = last.diedAt === null ? (cleanName(brain((db) => (db.prepare("SELECT value FROM state WHERE key = 'name'").get() as { value: string } | undefined)?.value ?? null)) ?? last.name) : last.name
     const life = o.creatureData ? readJson(join(o.creatureData, 'life.json'), readPlain) : null
     const mode = life?.mode === 'alone' || life?.mode === 'with' ? life.mode : last.mode
@@ -911,7 +927,8 @@ function makeSite(o: SiteOptions) {
     const state = last.diedAt !== null ? 'dead' : last.diesAt !== null && t >= last.diesAt ? 'dying' : (brain((db) => (db.prepare('SELECT COUNT(*) AS n FROM wakes').get() as { n: number }).n) ?? 0) === 0 ? 'waking' : 'alive'
     return {
       lifeId: last.lifeId, name, bornAt: last.bornAt, lifespanDays: last.lifespanDays, diesAt: last.diesAt, mode,
-      day: Math.floor(((last.diedAt ?? t) - last.bornAt) / DAY_MS) + 1,
+      day: Math.floor(((last.diedAt ?? t) - last.bornAt - (last.pausedMs ?? 0)) / DAY_MS) + 1,
+      ...(last.pausedMs ? { pausedMs: last.pausedMs } : {}),
       daysLeft: last.diesAt === null ? null : Math.max(0, Math.ceil((last.diesAt - t) / DAY_MS)),
       state, lastWords: last.lastWords ?? (typeof ended?.lastWords === 'string' ? ended.lastWords : null),
       parents: last.parents ?? [], generation: last.generation ?? 1,
@@ -1571,6 +1588,7 @@ function makeSite(o: SiteOptions) {
     if (c.do.startsWith('version-') || c.do === 'memory-forget') { if (typeof c.id === 'string' || typeof c.id === 'number') payload.id = c.id; if (result.version) payload.version = result.version; if (result.left?.length) payload.left = result.left; if (result.kin?.length) payload.kin = result.kin }
     if (c.do === 'evolution-rules' || c.do === 'body-take' || c.do === 'body-keep') for (const k of ['who', 'pace', 'at']) if (typeof c[k] === 'string' || typeof c[k] === 'number') payload[k] = c[k]
     if (c.do === 'message' && typeof c.text === 'string') payload.length = c.text.length
+    if (c.do === 'pause' && typeof c.until === 'number') payload.until = c.until
     if (c.do === 'limits') for (const k of ['weeklyShare', 'fiveHourReserve', 'weeklyReserve']) if (k in c) payload[k] = c[k]
     if (c.do === 'settings') { try { payload.set = checkPatch(c.set) } catch { /* the helper refused it too */ } }
     // only who the account is: never the secret or the note
@@ -2129,7 +2147,7 @@ function makeSite(o: SiteOptions) {
   function body(whole = false) {
     const life = o.keeperData ? readLives(o.keeperData).find((l) => l.diedAt === null) : undefined
     if (!o.backupDir || !life) return null
-    return (whole ? bodyHistory : bodyView)(o.backupDir, now(), life.bornAt)
+    return (whole ? bodyHistory : bodyView)(o.backupDir, now(), life.bornAt + (lifeAt(life, readPause(o.keeperData!), now()).pausedMs ?? 0))
   }
   return { route, warm, note, needs, doer, listing, short, wildness, feelings, body, streams, authed, talkUnread, markTalk, talkRows, send: o.send, canvasFile }
 }

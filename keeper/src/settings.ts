@@ -17,18 +17,27 @@
 export type WindowSpec = { start: string; end: string; share: number; maxWakeMinutes?: number; maxRestMinutes?: number } // "HH:MM" local time
 /** maxSessionMinutes null: the whole part (0 only for the built-in asleep); maxRestMinutes null: no limit */
 export type ProfileView = { id: string; name: string; builtin: boolean; maxSessionMinutes: number | null; maxRestMinutes: number | null }
-export type PartView = { start: string; end: string; profile: string }
+/** What a part of the day is for. Asleep is the only profile of sleep, and of nothing else. */
+export type Kind = 'sleep' | 'rest' | 'work' | 'anything'
+const KINDS: readonly unknown[] = ['sleep', 'rest', 'work', 'anything'] satisfies Kind[]
+/** kind: left out when nobody said what the part is for */
+export type PartView = { start: string; end: string; profile: string; kind?: Kind }
+/** A part as it is sent. No profile: it stays as long awake as it was at these hours. No kind: what these hours were for stays
+ *  as it is; null: nothing is said of it. */
+export type PartIn = { start: string; end: string; profile?: string | null; kind?: Kind | null }
 export type Quota = { fiveHour: number; week: number }
 export type Model = 'haiku' | 'sonnet' | 'opus'
 export type Settings = {
   quota: Quota; profiles: ProfileView[]; schedule: PartView[]; fiveHourReserve: number; weeklyReserve: number
   // what the engine runs with; config.json may name any model, only a patch is held to MODELS
   models: { routine: string; deep: string }; nightStartHour: number; nightEndHour: number
+  /** it wakes only when you write to it. Its hours are kept for when it is not on call any more */
+  onCall: boolean
 }
 /** a custom profile as the owner sends it: id null or 'new-…' for a new one */
 export type ProfileIn = { id: string | null; name: string; maxSessionMinutes: number | null; maxRestMinutes: number | null }
 export type Patch = Partial<Omit<Settings, 'quota' | 'profiles' | 'schedule'>> & {
-  quota?: Partial<Quota>; profiles?: ProfileIn[]; schedule?: PartView[]
+  quota?: Partial<Quota>; profiles?: ProfileIn[]; schedule?: PartIn[]
   /** the older form of a schedule: migrated by the helper against the profiles it has */
   oldSchedule?: WindowSpec[]
 }
@@ -46,7 +55,7 @@ const WAKE_LIMIT_MIN = 60
 const OLD_MAX_REST_MIN = 5
 // --- end of copy ---
 
-export const KEYS = ['quota', 'profiles', 'schedule', 'fiveHourReserve', 'weeklyReserve', 'models', 'nightStartHour', 'nightEndHour'] as const
+export const KEYS = ['quota', 'profiles', 'schedule', 'fiveHourReserve', 'weeklyReserve', 'models', 'nightStartHour', 'nightEndHour', 'onCall'] as const
 const MODELS: readonly string[] = ['haiku', 'sonnet', 'opus']
 
 export class Invalid extends Error {}
@@ -55,6 +64,7 @@ export const plainReason = (err: unknown): string => (err instanceof Invalid ? e
 
 // --- a copy of engine/src/schedule.ts validSchedule ---
 const DAY_MIN = 24 * 60
+const MAX_PARTS = 96 // one for every quarter of an hour
 function minutes(t: unknown): number | null {
   if (typeof t !== 'string') return null
   const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(t)
@@ -67,7 +77,7 @@ const validShare = (v: unknown) =>
 
 /** null when valid, else the reason */
 export function validSchedule(v: unknown): string | null {
-  if (!Array.isArray(v) || v.length < 1 || v.length > 8) return 'schedule must be a list of 1 to 8 windows'
+  if (!Array.isArray(v) || v.length < 1 || v.length > MAX_PARTS) return `schedule must be a list of 1 to ${MAX_PARTS} windows`
   const ws = v as Partial<Record<keyof WindowSpec, unknown>>[]
   if (!ws.every((w) => w && typeof w === 'object' && minutes(w.start) !== null && minutes(w.end) !== null)) {
     return 'times must be HH:MM in steps of 15 minutes'
@@ -114,6 +124,8 @@ function validStored(p: unknown): boolean {
   return Object.entries(p).every(([id, v]) => PROFILE_ID.test(id) && !BUILTIN_IDS.has(id) && isObj(v) &&
     (v.maxWakeMinutes === null || isMin(v.maxWakeMinutes, 1, DAY_MIN)) && (v.maxRestMinutes === null || isMin(v.maxRestMinutes, 0, DAY_MIN)))
 }
+/** Whether a part with this profile can be for that. */
+const fits = (kind: unknown, profile: string): kind is Kind => KINDS.includes(kind) && (kind === 'sleep') === (profile === 'asleep')
 const isNew = (l: Record<string, unknown>) => Array.isArray(l.schedule) && l.schedule.length > 0 && l.schedule.every((w) => isObj(w) && 'profile' in w)
 
 /** The older windows as parts and profiles: share 0 or no run time sleeps, a missing run time is the engine's
@@ -144,7 +156,7 @@ function defaults(): View {
   const m = migrate([{ start: '00:00', end: '00:00', share: 1, maxWakeMinutes: WAKE_LIMIT_MIN, maxRestMinutes: DAY_MIN }], [], new Set())
   return {
     quota: { fiveHour: 1, week: 0.5 }, profiles: [], schedule: m.schedule, customs: m.customs,
-    fiveHourReserve: 0.7, weeklyReserve: 0.85, models: { routine: 'opus', deep: 'opus' }, nightStartHour: 22, nightEndHour: 6,
+    fiveHourReserve: 0.7, weeklyReserve: 0.85, models: { routine: 'opus', deep: 'opus' }, nightStartHour: 22, nightEndHour: 6, onCall: false,
   }
 }
 
@@ -155,11 +167,12 @@ function layer(c: View, l: unknown, wakeLimitMin: number): (keyof Settings)[] {
   if (isNum(l.weeklyShare, 0, 1)) { c.quota.week = l.weeklyShare; took.add('quota') }
   for (const k of ['fiveHourReserve', 'weeklyReserve'] as const) if (isNum(l[k], 0, 1)) { c[k] = l[k]; took.add(k) }
   for (const k of ['nightStartHour', 'nightEndHour'] as const) if (isHour(l[k])) { c[k] = l[k]; took.add(k) }
+  if (typeof l.onCall === 'boolean') { c.onCall = l.onCall; took.add('onCall') }
   if (isNew(l)) {
     const stored = l.profiles === undefined ? {} : l.profiles
     if (validPartShape(l.schedule) === null && validStored(stored) &&
       (l.schedule as PartView[]).every((w) => BUILTIN_IDS.has(w.profile) || Object.hasOwn(stored as object, w.profile))) {
-      c.schedule = (l.schedule as PartView[]).map((w) => ({ start: w.start, end: w.end, profile: w.profile }))
+      c.schedule = (l.schedule as PartView[]).map((w) => ({ start: w.start, end: w.end, profile: w.profile, ...(fits(w.kind, w.profile) ? { kind: w.kind } : {}) }))
       c.customs = Object.entries(stored as Record<string, { maxWakeMinutes: number | null; maxRestMinutes: number | null }>)
         .map(([id, v], i) => ({ id, name: `Custom ${i + 1}`, builtin: false, maxSessionMinutes: v.maxWakeMinutes, maxRestMinutes: v.maxRestMinutes }))
       took.add('schedule'); took.add('profiles')
@@ -258,9 +271,15 @@ export function checkPatch(p: unknown): Patch {
         ...(w.maxRestMinutes === undefined ? {} : { maxRestMinutes: w.maxRestMinutes }),
       }))
     } else {
-      const why = validPartShape(v)
+      const why = validSchedule(Array.isArray(v) ? v.map((w) => ({ start: w?.start, end: w?.end, share: 1 })) : v)
       if (why) throw new Invalid(why)
-      out.schedule = (v as PartView[]).map((w) => ({ start: w.start, end: w.end, profile: w.profile }))
+      out.schedule = (v as Record<string, unknown>[]).map((w) => {
+        const { start, end, profile = null, kind } = w
+        if (kind !== undefined && kind !== null && !KINDS.includes(kind)) throw new Invalid('what a part is for must be sleep, rest, work or anything')
+        if (profile === null ? !kind : typeof profile !== 'string') throw new Invalid('every part must name a profile, or say what it is for')
+        if (typeof profile === 'string' && kind && !fits(kind, profile)) throw new Invalid('only a part for sleep has the profile asleep, and it has no other')
+        return { start, end, ...(profile === null ? {} : { profile }), ...(kind === undefined ? {} : { kind }) } as PartIn
+      })
     }
   }
   for (const k of ['fiveHourReserve', 'weeklyReserve'] as const) {
@@ -272,6 +291,10 @@ export function checkPatch(p: unknown): Patch {
     if (!(k in p)) continue
     if (!isHour(p[k])) throw new Invalid(`${k} must be a whole hour from 0 to 23`)
     out[k] = p[k]
+  }
+  if ('onCall' in p) {
+    if (typeof p.onCall !== 'boolean') throw new Invalid('onCall must be true or false')
+    out.onCall = p.onCall
   }
   if ('models' in p) {
     const m = p.models
@@ -288,6 +311,36 @@ export function checkPatch(p: unknown): Patch {
   }
   if (Object.keys(out).length === 0) throw new Invalid('nothing to change')
   return out
+}
+
+const pastStart = (w: { start: string }, m: number) => (m - minutes(w.start)! + DAY_MIN) % DAY_MIN
+/** What was left out of the parts is taken from the day as it was, hour by hour. Parts of a day with kinds that are alike and
+ *  follow each other become one: a wake ends with its part. `known`: whether there is such a profile. */
+function fill(set: PartIn[], was: PartView[], known: (id: string) => boolean): PartView[] {
+  const spoken = set.some((w) => w.kind) || was.some((w) => w.kind)
+  if (!spoken) return set.map(({ start, end, profile }) => ({ start, end, profile: profile! }))
+  // the profile it is awake with for most of its day, where these hours had none
+  const awake = new Map<string, number>()
+  for (const w of was) if (w.profile !== 'asleep' && known(w.profile)) awake.set(w.profile, (awake.get(w.profile) ?? 0) + lenOf(w))
+  const usual = [...awake].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'steady'
+  const hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+  const out: PartView[] = []
+  for (const w of set) {
+    const at = minutes(w.start)!, whole = lenOf(w)
+    const cuts = w.profile && w.kind !== undefined ? [] : was.map((x) => pastStart(w, minutes(x.start)!)).filter((d) => d > 0 && d < whole)
+    for (const d of [0, ...new Set(cuts)].sort((a, b) => a - b)) {
+      const m = (at + d) % DAY_MIN, before = was.find((x) => pastStart(x, m) < lenOf(x))!
+      const profile = w.profile ?? (w.kind === 'sleep' ? 'asleep' : before.profile !== 'asleep' && known(before.profile) ? before.profile : usual)
+      const kind = w.kind !== undefined ? w.kind : fits(before.kind, profile) ? before.kind : before.kind ? (profile === 'asleep' ? 'sleep' : 'anything') : null
+      const last = out.at(-1)
+      if (last && last.profile === profile && last.kind === (kind ?? undefined)) continue
+      out.push({ start: hm(m), end: '', profile, ...(kind ? { kind } : {}) })
+    }
+  }
+  const [first, last] = [out[0]!, out.at(-1)!]
+  // also over midnight
+  if (out.length > 1 && first.profile === last.profile && first.kind === last.kind) out.shift()
+  return out.map((w, i) => ({ ...w, end: out[(i + 1) % out.length]!.start }))
 }
 
 /** The patch applied to what limits.json holds: the new limits.json, and the names of its own profiles.
@@ -323,7 +376,7 @@ export function applyPatch(configJson: unknown, limitsJson: Record<string, unkno
     const m = migrate(oldSchedule, profiles || isNew(limitsJson) ? mine : [], profiles ? taken : new Set())
     parts = m.schedule; mine = m.customs; q.fiveHour = m.fiveHour
   }
-  if (schedule) parts = schedule.map((w) => ({ ...w, profile: ids.get(w.profile) ?? w.profile }))
+  if (schedule) parts = fill(schedule.map((w) => (w.profile ? { ...w, profile: ids.get(w.profile) ?? w.profile } : w)), cur.schedule, (id) => BUILTIN_IDS.has(id) || mine.some((c) => c.id === id))
   if (!parts.every((w) => BUILTIN_IDS.has(w.profile) || mine.some((c) => c.id === w.profile))) throw new Invalid('every part must name a known profile')
   q = { ...q, ...quota }
   delete out.weeklyShare

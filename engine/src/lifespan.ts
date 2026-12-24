@@ -3,7 +3,7 @@ import path from "node:path";
 
 // The life this creature was given, written before its first wake by the person who made it:
 // when it was born, how many days it lives (null: no set end) and whether it is written to.
-export type LifeRecord = { lifeId: number; bornAt: number; lifespanDays: number | null; diesAt: number | null; mode: "alone" | "with"; inheritedNote: string | null };
+export type LifeRecord = { lifeId: number; bornAt: number; lifespanDays: number | null; diesAt: number | null; mode: "alone" | "with"; inheritedNote: string | null; /** how long it was on pause, which is no part of its life */ pausedMs?: number; /** what it was given to do at its birth */ task?: string };
 export const LIFE_FILE = "life.json"; // in the data folder
 export const ENDED_FILE = "ended.json"; // in the data folder, written once the last wake is over
 export const LAST_WAKE_MS = 15 * 60_000; // the last wake, when its time comes while asleep, or with a limit in money
@@ -22,7 +22,7 @@ export function readLife(dataDir: string): LifeRecord | null {
   const days = v.lifespanDays ?? null;
   const dies = v.diesAt ?? null;
   if (days === null ? dies !== null : !(isNum(days) && days > 0 && isNum(dies))) return null;
-  return { lifeId: v.lifeId, bornAt: v.bornAt, lifespanDays: days as number | null, diesAt: dies as number | null, mode: v.mode, inheritedNote: typeof v.inheritedNote === "string" ? v.inheritedNote : null };
+  return { lifeId: v.lifeId, bornAt: v.bornAt, lifespanDays: days as number | null, diesAt: dies as number | null, mode: v.mode, inheritedNote: typeof v.inheritedNote === "string" ? v.inheritedNote : null, ...(isNum(v.pausedMs) && v.pausedMs > 0 ? { pausedMs: v.pausedMs } : {}), ...(typeof v.task === "string" && v.task.trim() ? { task: v.task } : {}) };
 }
 
 /** When the last wake begins, if none runs then; Infinity for a life with no set end. With a limit in money that is before
@@ -44,9 +44,11 @@ export function lifeLines(r: LifeRecord, now: number, zone: string): string {
   const span =
     r.lifespanDays === null || r.diesAt === null
       ? "Your life has no set end."
-      : `You will live ${r.lifespanDays} day${r.lifespanDays === 1 ? "" : "s"}, until ${clockAt(r.diesAt, zone)} on ${date(r.diesAt, zone)}; today is day ${Math.min(dayOf(r.bornAt, now), r.lifespanDays)} of ${r.lifespanDays}.`;
+      : `You will live ${r.lifespanDays} day${r.lifespanDays === 1 ? "" : "s"}, until ${clockAt(r.diesAt, zone)} on ${date(r.diesAt, zone)}; today is day ${Math.min(dayOf(r.bornAt + (r.pausedMs ?? 0), now), r.lifespanDays)} of ${r.lifespanDays}.`;
   const mode = r.mode === "alone" ? "You live on your own: nobody will write to you." : "The person who made you may write to you.";
-  return `${born} ${span} ${mode}`;
+  const days = Math.round((r.pausedMs ?? 0) / DAY);
+  const paused = r.diesAt !== null && days > 0 ? ` You were on pause for ${days} day${days === 1 ? "" : "s"} in all, which ${days === 1 ? "is" : "are"} not counted.` : "";
+  return `${born} ${span}${paused} ${mode}`;
 }
 
 export function lastWakeLine(r: LifeRecord, zone: string): string {

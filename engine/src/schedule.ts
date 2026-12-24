@@ -1,16 +1,20 @@
+import { isKind, type Kind } from "./day.ts";
+
 // The day split into parts. Each part names an activity profile: how long one wake may run (its session)
 // and how long it may rest between wakes. How much of the allowance it may use is the quota, not the schedule.
 //
 // A part as the engine uses it (Part): maxWakeMinutes 0 sleeps through the part, null lets a wake run the whole
 // part; maxRestMinutes null sets no limit on rest (it alone decides), 0 still waits about a minute.
 //
-// limits.json holds { schedule: [{start, end, profile}], profiles: {id: {maxWakeMinutes, maxRestMinutes}} }.
+// A part can also say what it is for (kind); one that does not is told nothing of that.
+//
+// limits.json holds { schedule: [{start, end, profile, kind?}], profiles: {id: {maxWakeMinutes, maxRestMinutes}} }.
 // The older form, windows with a share ({start, end, share, maxWakeMinutes?, maxRestMinutes?}), is still read.
 export type Profile = { maxWakeMinutes: number | null; maxRestMinutes: number | null };
-export type Part = { start: string; end: string } & Profile; // "HH:MM" local time
+export type Part = { start: string; end: string; kind?: Kind } & Profile; // "HH:MM" local time
 /** the older window form */
 export type WindowSpec = { start: string; end: string; share: number; maxWakeMinutes?: number; maxRestMinutes?: number };
-export type PartSpec = { start: string; end: string; profile: string };
+export type PartSpec = { start: string; end: string; profile: string; kind?: unknown };
 const OLD_MAX_REST_MIN = 5; // what an older window without a rest means
 export const BUILTIN_PROFILES: Readonly<Record<string, Profile>> = {
   // a rest before a part it sleeps through ends at that part's start; it then waits for the part to end
@@ -22,6 +26,7 @@ export const BUILTIN_PROFILES: Readonly<Record<string, Profile>> = {
 export const DEFAULT_SCHEDULE: Part[] = [{ start: "00:00", end: "00:00", maxWakeMinutes: 60, maxRestMinutes: null }];
 
 const DAY_MIN = 24 * 60;
+const MAX_PARTS = 96; // one for every quarter of an hour
 const STEP_MS = 15 * 60_000;
 const MAX_STEPS = (25 * 60) / 15; // 24 h + 1 h, so a DST day still finds the end
 
@@ -38,7 +43,7 @@ const validShare = (v: unknown) =>
 
 // null when valid, else the reason
 export function validSchedule(v: unknown): string | null {
-  if (!Array.isArray(v) || v.length < 1 || v.length > 8) return "schedule must be a list of 1 to 8 windows";
+  if (!Array.isArray(v) || v.length < 1 || v.length > MAX_PARTS) return `schedule must be a list of 1 to ${MAX_PARTS} windows`;
   const ws = v as Partial<Record<keyof WindowSpec, unknown>>[];
   if (!ws.every((w) => w && typeof w === "object" && minutes(w.start) !== null && minutes(w.end) !== null)) {
     return "times must be HH:MM in steps of 15 minutes";
@@ -113,7 +118,9 @@ export function partsFrom(l: Record<string, unknown>, wakeLimitMin: number): { s
     const profiles = (l.profiles ?? {}) as Record<string, Profile>;
     const schedule = (v as PartSpec[]).map((w) => {
       const p = BUILTIN_PROFILES[w.profile] ?? profiles[w.profile]!;
-      return { start: w.start, end: w.end, maxWakeMinutes: p.maxWakeMinutes, maxRestMinutes: p.maxRestMinutes };
+      // whether it sleeps is the profile's to say; a kind that is not known, or says otherwise, is left out
+      const kind = isKind(w.kind) && (w.kind === "sleep") === (p.maxWakeMinutes === 0) ? { kind: w.kind } : {};
+      return { start: w.start, end: w.end, maxWakeMinutes: p.maxWakeMinutes, maxRestMinutes: p.maxRestMinutes, ...kind };
     });
     return { schedule, fiveHourShare: null };
   }
@@ -158,6 +165,15 @@ function indexAt(s: { start: string; end: string }[], m: number): number {
     return (m - start + DAY_MIN) % DAY_MIN < len;
   });
   return i < 0 ? 0 : i;
+}
+
+/** What the part in force now is for; undefined when nobody said. */
+export const kindAt = (s: Part[], now: number, timeZone: string | null): Kind | undefined => s[indexAt(s, localMinute(now, timeZone))]!.kind;
+
+/** The day of one that is on call: no part of it sleeps, and a wake may last as long as the longest its own day allows. */
+export function onCallDay(s: Part[], wakeLimitMin: number): Part[] {
+  const most = Math.max(0, ...s.map((w) => w.maxWakeMinutes ?? wakeLimitMin));
+  return [{ start: "00:00", end: "00:00", maxWakeMinutes: most || wakeLimitMin, maxRestMinutes: null }];
 }
 
 // the longest rest a part allows, or null for no limit; 0 still waits a minute, so nothing loops hot
