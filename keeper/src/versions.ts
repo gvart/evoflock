@@ -5,6 +5,7 @@ import { utcStamp } from './clock.ts'
 import { removeAs, writeLongAs, type Owner } from './creature-fs.ts'
 import { bodyBack, bodyNow } from './evolution.ts'
 import type { HelperEnv } from './helper.ts'
+import { markOf } from './genes.ts'
 import { move } from './lifecycle.ts'
 import { Refused } from './minds.ts'
 import { Invalid } from './settings.ts'
@@ -23,7 +24,7 @@ export type VersionCommand =
   | { do: 'memory-forget'; id?: number; made?: number }
 
 /** The commands that open its brain. They come one after the other, and take as long as its size needs. */
-export const OPENS_BRAIN: ReadonlySet<unknown> = new Set(['backup', 'restore', 'version-save', 'version-back', 'memory-forget', 'body-take', 'body-keep'])
+export const OPENS_BRAIN: ReadonlySet<unknown> = new Set(['backup', 'restore', 'version-save', 'version-back', 'memory-forget', 'genes-get', 'genes-give', 'body-take', 'body-keep'])
 const WRITE_MS = 60_000 // a whole brain is written; it is stopped then, so nothing of its own can pause that
 const MAX_NAME = 80, MAX_NOTE = 1000
 
@@ -170,17 +171,18 @@ export async function goBack(env: Env, owner: Owner, id: string, deliver: () => 
 /** Deletes a memory for good: from its brain, and from every version. Its text is in neither of them afterwards, nor in
  *  their search tables. What the keeper's log recorded of its days is not touched. `left` names the copies it could not be
  *  taken out of: that is tried again with every nightly version. */
-export async function forgetMemory(env: Env, owner: Owner, m: Memory): Promise<{ note?: string; left: string[]; grew: number[]; from: number[] }> {
+export async function forgetMemory(env: Env, owner: Owner, m: Memory): Promise<{ note?: string; left: string[]; grew: number[]; from: number[]; marks: string[] }> {
   const brain = join(env.dataDir, 'brain.db')
   mkdirSync(env.backupDir, { recursive: true })
   const same = (o: Memory) => o.id === m.id && o.made === m.made
   const begun = readIndex(env.backupDir).forgotten.some(same)
-  const { here, grew, from } = await hasMemory(owner, brain, m)
+  const { here, texts, grew, from } = await hasMemory(owner, brain, m)
   if (!here && !begun) throw new Refused(404, 'no such memory')
   const ix = readIndex(env.backupDir)
+  const marks = [...new Set([...texts.map(markOf), ...(ix.forgotten.find(same)?.marks ?? [])])]
   if (here) {
     // written down first: whatever cuts this short, it is finished later
-    ix.forgotten = [...ix.forgotten.filter((o) => !same(o)), { ...m, left: [BRAIN, OLD, ...versionFiles(env.backupDir)] }]
+    ix.forgotten = [...ix.forgotten.filter((o) => !same(o)), { ...m, left: [BRAIN, OLD, ...versionFiles(env.backupDir)], marks }]
     writeIndex(env.backupDir, ix)
   }
   let note: string | undefined
@@ -193,7 +195,7 @@ export async function forgetMemory(env: Env, owner: Owner, m: Memory): Promise<{
     }
     throw err
   }
-  return { ...(note ? { note } : {}), left: readIndex(env.backupDir).forgotten.find(same)?.left ?? [], grew, from }
+  return { ...(note ? { note } : {}), left: readIndex(env.backupDir).forgotten.find(same)?.left ?? [], grew, from, marks }
 }
 
 /** Takes the memories that are being deleted out of what still has them. A version that does not answer is passed over. */

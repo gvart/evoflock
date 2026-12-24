@@ -28,7 +28,7 @@ export function newMask(taken: string[], real: string[]): string {
 }
 
 // one creature called "The" must not be able to keep every post off a board: such a name is only looked for as a signature
-const COMMON = new Set(`the and but for nor not yet you your yours they them their its his her him she our ours who what when where why how this that
+export const COMMON: ReadonlySet<string> = new Set(`the and but for nor not yet you your yours they them their its his her him she our ours who what when where why how this that
 these those there here then than with from into onto over under about after before are was were been being have has had can could will would shall should may might must
 did does done all any each every some none one two more most less least very just only also too out off yes now`.split(/\s+/))
 const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

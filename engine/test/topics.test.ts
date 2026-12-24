@@ -46,7 +46,7 @@ test("a sleep sorts what has no topic, and what comes of it goes where most of i
     topics: [{ name: "Birds", ids: [a, b] }, { name: "Clocks", ids: [String(d), 999] }],
   }));
   assert.match(sleepPrompt(m), /you have none yet/);
-  assert.match(sleepPrompt(m), /"self":null,"topics":\[\]\}$/);
+  assert.match(sleepPrompt(m), /"self":null,"nature":null,"voice":null,"topics":\[\]\}$/);
   assert.equal(applied.topics, 5);
   assert.deepEqual(w.places(), ["0 Birds", "1 Clocks"]);
   const by = (text: string) => (w.brain.db.prepare("SELECT id FROM nodes WHERE text = ?").get(text) as { id: number }).id;
