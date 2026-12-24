@@ -19,6 +19,7 @@ import { Jobs } from './jobs.ts'
 import { jobForCreature } from './job-serve.ts'
 import { placeForCopies } from './place-serve.ts'
 import { readIndex } from './version-list.ts'
+import { factsOf, stampOf, steady, type Stamp } from './steady.ts'
 
 // The board the creatures share. Runs as keeper; creatures reach it on their network's gateway, creature 1 on this host.
 const keeperData = process.env.KEEPER_DATA
@@ -52,6 +53,13 @@ const project = projectForCreature({ projects, chat, how })
 // and the jobs it does alone; what is due begins here
 const jobs = new Jobs(join(keeperData, 'board', 'jobs.db'), systemNow, people, () => chat)
 const job = jobForCreature({ jobs, chat, how })
+/** What the one who does a job is at this moment: see steady.ts. */
+const stampFor = async (id: number): Promise<Stamp | null> => {
+  const at = id === 1 ? { data: creatureData, keeper: keeperData } : pathsOf(roots, id)
+  const r = await helper({ do: 'bounds-get' }, id)
+  const reach = r.ok && r.bounds ? { internet: r.bounds.internet, commands: r.bounds.commands } : r.status === 409 && /switched off/.test(r.error ?? '') ? { internet: true, commands: true } : null
+  return stampOf(steady(factsOf({ brain: join(at.data, 'brain.db'), data: at.data, backups: join(at.keeper, 'backups'), reach }), systemNow()))
+}
 setInterval(() => { try { jobs.settle() } catch (err) { console.error('jobs:', (err as Error).message) } }, 15_000)
 let looking = false
 setInterval(() => {
@@ -60,6 +68,7 @@ setInterval(() => {
   Promise.all([
     lookAfter(projects, helper).catch((err) => console.error('projects:', (err as Error).message)),
     jobs.count(costsFrom(helper)).catch((err) => console.error('jobs:', (err as Error).message)),
+    jobs.stamp(stampFor).catch((err) => console.error('jobs:', (err as Error).message)),
   ]).finally(() => { looking = false })
 }, 60_000)
 // copies in an experiment reach their place here, and nothing else

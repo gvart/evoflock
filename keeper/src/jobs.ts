@@ -5,6 +5,7 @@ import { No, PERSON, type Chat, type FileRef, type Life, type People } from './c
 import { DAYS, isZone, nextTime, tonight, type Repeat } from './job-times.ts'
 import type { Pace } from './project-time.ts'
 import { isObj, line, only, SETTLE_MS, text, type Cost, type Stretch as Paid } from './projects.ts'
+import { changed, readStamp, type PartKey, type Stamp } from './steady.ts'
 
 /** Jobs that one creature does alone for the owner (KEEPER_DATA/board/jobs.db): what should be done, who does it, what came
  *  of it, questions on the way, what should be different, and when it is done again. The web app and the board service each
@@ -23,6 +24,8 @@ export type RunView = {
   id: number; state: RunState; who: Who; at: number; /** when something last happened */ since: number; takenAt: number | null; endedAt: number | null
   progress: { done: number | null; of: number | null; text: string } | null; question: { text: string; options: string[] } | null; /** why it cannot be done */ said: string | null
   result: Outcome | null; /** what the owner wanted to be different, last */ asked: string | null; /** something is new that the owner has not seen */ fresh: boolean; /** null: not known yet */ cost: JobCost | null; /** nothing came of it for a day */ still: boolean; /** the last thing the owner did can be undone */ undo: boolean
+  /** the mark of the one who did it, as it was then (steady.ts), and what of it was different when it last worked on this job before: null when it had not. Null: not known */
+  made: { mark: string; changed: PartKey[] | null } | null
 }
 /** What started a job by itself (starts.ts). `title` and `text` came from outside: whoever does the job is told so, and that nobody it works for wrote them. */
 export type Came = { start: number; /** the owner's name for it */ name: string; title: string; text: string; link: string | null }
@@ -109,7 +112,8 @@ export class Jobs {
     this.db.exec(SCHEMA)
     // came later; the other service may do this at the same moment
     this.tx(() => { for (const [c, type] of [['usd', 'REAL NOT NULL DEFAULT 0'], /* null: nobody was asked yet */ ['counted', 'INTEGER'], ['settled', 'INTEGER NOT NULL DEFAULT 0']]) if (!this.one("SELECT 1 AS y FROM pragma_table_info('works') WHERE name = ?", c!)) this.db.exec(`ALTER TABLE works ADD COLUMN ${c} ${type}`)
-      if (!this.one("SELECT 1 AS y FROM pragma_table_info('jobs') WHERE name = 'came'")) this.db.exec('ALTER TABLE jobs ADD COLUMN came TEXT') })
+      if (!this.one("SELECT 1 AS y FROM pragma_table_info('jobs') WHERE name = 'came'")) this.db.exec('ALTER TABLE jobs ADD COLUMN came TEXT')
+      if (!this.one("SELECT 1 AS y FROM pragma_table_info('works') WHERE name = 'made'")) this.db.exec('ALTER TABLE works ADD COLUMN made TEXT') })
     try { chmodSync(path, 0o640) } catch { /* the other service made it */ }
   }
   close(): void { this.db.close() }
@@ -154,13 +158,19 @@ export class Jobs {
     // a job often costs less than a cent
     return c.counted === null ? null : { usd: Math.round(c.usd * 10_000) / 10_000, counted: c.counted === 1 }
   }
+  /** The mark its doer had at the last stretch of work of this time, and what of it was another at the stretch before, of this time or an earlier one. */
+  private madeOf(r: Run): RunView['made'] {
+    const [is, was] = this.all<{ made: string }>('SELECT w.made FROM works w JOIN runs x ON x.id = w.run WHERE x.job = ? AND w.run <= ? AND w.made IS NOT NULL ORDER BY w.run DESC, w.id DESC LIMIT 2', r.job, r.id).map((w) => readStamp(w.made))
+    if (!is || !this.one('SELECT 1 AS y FROM works WHERE run = ? AND made IS NOT NULL', r.id)) return null
+    return { mark: is.mark, changed: was === undefined ? null : changed(was, is) }
+  }
   private runView(r: Run, turns = this.turns(r)): RunView {
     const newest = (kind: Turn['kind']) => turns.findLast((t) => t.kind === kind)?.data
     const q = r.state === 'asks' ? newest('question') : undefined
     return {
       id: r.id, state: r.state, who: this.who(doer(r), r.name), at: r.at, since: r.since, takenAt: r.taken_at, endedAt: r.ended_at, progress: r.progress === null ? null : JSON.parse(r.progress) as RunView['progress'],
       question: q ? { text: q.text ?? '', options: q.options ?? [] } : null, said: r.state === 'cannot' ? newest('cannot')?.text ?? null : null,
-      result: newest('result')?.result ?? null, asked: newest('change')?.text ?? null, fresh: r.seen === 0, cost: this.costOf('run', r.id), still: this.still(r), undo: r.was !== null,
+      result: newest('result')?.result ?? null, asked: newest('change')?.text ?? null, fresh: r.seen === 0, cost: this.costOf('run', r.id), still: this.still(r), undo: r.was !== null, made: this.madeOf(r),
     }
   }
   private view(j: Job): JobView {
@@ -573,6 +583,16 @@ export class Jobs {
         this.run('UPDATE works SET usd = ?, counted = ?, settled = ? WHERE id = ?', c.usd, c.counted ? 1 : 0, w.to_at !== null && at - w.to_at > SETTLE_MS ? 1 : 0, c.id)
       }
     })
+  }
+  /** Keeps with each stretch of work what its doer was then: asked once, soon after it began, and again only while nobody could say. */
+  async stamp(ask: (creature: number) => Promise<Stamp | null>): Promise<void> {
+    const open = this.all<{ id: number; creature: number }>('SELECT id, creature FROM works WHERE made IS NULL AND (to_at IS NULL OR to_at > ?) ORDER BY id LIMIT 500', this.now() - SETTLE_MS)
+    const asked = new Map<number, Stamp | null>()
+    for (const w of open) {
+      if (!asked.has(w.creature)) asked.set(w.creature, await ask(w.creature).catch(() => null))
+      const s = asked.get(w.creature)
+      if (s) this.run('UPDATE works SET made = ? WHERE id = ? AND made IS NULL', JSON.stringify(s), w.id)
+    }
   }
   /** What is due begins, who is gone has no job any more, and what is still owed is told. */
   settle(): void {

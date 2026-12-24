@@ -1,0 +1,11 @@
+@import "./app-frame.css";
+.sdy { display: flex; flex-direction: column; gap: 34px; max-width: 860px; min-width: 0 }
+.sdt { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px 36px; align-items: start } .m .sdt { grid-template-columns: minmax(0, 1fr) } @media (max-width: 1160px) { .sdt { grid-template-columns: minmax(0, 1fr) } }
+.sdt p { color: var(--t2) } .sdn { font-size: 20px; margin-bottom: 6px } .sdn b { font-size: 44px; font-weight: 650; letter-spacing: -.03em; color: var(--t1); margin-right: 6px }
+.sdm { display: flex; flex-direction: column; gap: 6px; min-width: 0 } .sdm code { font: 600 24px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .04em; color: var(--t1) }
+.sdl, .sdo { list-style: none; margin: 10px 0 0; padding: 0 }
+.sdr { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 6px 18px; align-items: start; padding: 16px 0; border-top: 1px solid var(--line) } .m .sdr { grid-template-columns: minmax(0, 1fr) }
+.sdr h3 { font-size: 16px; font-weight: 650 } .sdr p { color: var(--t2); margin-top: 3px } .sdr .btn { min-height: 44px; justify-self: start }
+.sds { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--warn); min-height: 24px } .sds.on { color: var(--ok) }
+.sdk { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 18px 0 0; border-top: 1px solid var(--line) } .sdk p { flex: 1 1 260px; color: var(--t2) }
+.sdo li { padding: 12px 0; border-top: 1px solid var(--line); color: var(--t2) }
