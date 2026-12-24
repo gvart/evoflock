@@ -34,6 +34,7 @@ test('a creature is told of its family only when somebody says so', async ({ pag
   await page.getByRole('button', { name: 'Tell it' }).click()
   const box = page.getByRole('dialog')
   await expect(box).toContainText('You come from Alba and Moss.')
+  expect((await house.api('/family')).people.find((p: any) => p.name === 'Fern').told).toBeNull()
   await box.getByRole('button', { name: 'Not now' }).click()
   await page.getByRole('button', { name: 'Tell it' }).click()
   await box.getByRole('button', { name: 'Tell it' }).click()
@@ -41,6 +42,31 @@ test('a creature is told of its family only when somebody says so', async ({ pag
   const { rooms } = await house.api('/chat'), room = rooms.find((r: any) => r.kind === 'one' && r.creature === house.fern)
   const said = (await house.api(`/chat/rooms/${room.id}/messages?limit=5`)).messages.at(-1)
   expect(said.text).toContain('You come from Alba and Moss.')
+  // it is noted, and still known when the page is opened again
+  await expect(page.getByText(/^You told it on /)).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Tell it again' })).toBeVisible()
+})
+
+test('one that was told by its first words is noted as soon as it lives', async ({ page }) => {
+  await enter(page, house.base, '#/family/1-1')
+  await expect(page.getByText('Only if you told it.')).toBeVisible()
+  await page.evaluate(() => localStorage.setItem('told-family', '[1, 4, 99]'))
+  await page.reload()
+  await expect(page.getByText(/^You told it on /)).toBeVisible()
+  // nothing is left over from those who don't live here any more
+  expect(await page.evaluate(() => localStorage.getItem('told-family'))).toBeNull()
+})
+
+test('a child has the colours of its parents, in the tree and wherever else it is drawn', async ({ page }) => {
+  const { people } = await house.api('/family'), [first, second] = people.find((p: any) => p.name === 'Fern').colours
+  expect(first && second && first !== second).toBe(true)
+  await enter(page, house.base, `#/family/${house.fern}-1`)
+  const body = page.getByRole('button', { name: 'Fern', pressed: true }).locator('.cr')
+  await expect(body.locator(`path[fill="${first}"]`)).toHaveCount(1)
+  await expect(body.locator(`path[fill="${second}"]`)).toHaveCount(1)
+  await visit(page, `#/newborn/born/${house.fern}`)
+  await expect(page.locator(`.nb-kid path[fill="${second}"]`)).toHaveCount(1)
 })
 
 test('all lives are listed; one that is over can be looked back at, day by day', async ({ page }) => {
@@ -56,11 +82,35 @@ test('all lives are listed; one that is over can be looked back at, day by day',
   await slide.press('ArrowRight')
   await expect(slide).toHaveAttribute('aria-valuetext', /^Day 2, awake/)
   await expect(page.getByText('A drawing explains more than a paragraph.')).toBeVisible()
+  // the day that moved it most, in its own words
+  await slide.fill('20')
+  await expect(day).toContainText('“I drew the owl from memory, and it looked back at me.”')
+  await expect(day).toContainText('What it felt most about that day')
   const save = page.waitForEvent('download')
   await page.getByRole('link', { name: 'Save everything' }).click()
   expect((await save).suggestedFilename()).toMatch(/\.tar\.gz$/)
   await page.getByRole('link', { name: 'Wake another like it' }).click()
   await expect(page.getByRole('heading', { name: 'Someone new, from Rook' })).toBeVisible()
+  expect(wrong).toEqual([])
+})
+
+test('the pictures that somebody left can be looked at, the newest first', async ({ page }) => {
+  const wrong = await enter(page, house.base, '#/lives/4/1')
+  const left = page.locator('.lv-left')
+  await expect(left.getByRole('listitem')).toHaveCount(12)
+  await expect(left.getByRole('button').nth(0)).toContainText('The page it made')
+  await left.getByRole('button', { name: '3 more pictures' }).click()
+  await expect(left.getByRole('listitem')).toHaveCount(15)
+  await left.getByRole('button', { name: /^the owl that looked back/ }).click()
+  const box = page.getByRole('dialog'), seen = () => box.getByRole('img').evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth)
+  await expect(box).toContainText('2 of 15')
+  await expect.poll(seen).toBe(240)
+  await box.getByRole('button', { name: 'Newer one' }).click()
+  await expect(box).toContainText('The page it made')
+  await expect.poll(seen).toBe(480)
+  await expect(box.getByRole('button', { name: 'Newer one' })).toBeDisabled()
+  await box.getByRole('button', { name: 'Close' }).click()
+  await expect(left.getByRole('button', { name: /^the owl that looked back/ })).toBeFocused()
   expect(wrong).toEqual([])
 })
 

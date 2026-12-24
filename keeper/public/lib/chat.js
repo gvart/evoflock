@@ -6,7 +6,7 @@ import { ask, say as tell } from './ui.js'
 export const chat = {
   /** GET /api/chat: each with unread and last. kind 'one': you and one creature; 'room': more */ rooms: [], creatures: [], known: [],
   loaded: false, /** room id -> its words, oldest first */ words: new Map(), /** room id -> there are older ones that were not asked for */ more: new Map(),
-  /** GET /api/commands */ commands: [], /** what came of the last command: {room, text, say, results} */ told: null, /** "Write to …" was pressed: the page Talk begins in the box */ write: null,
+  /** GET /api/commands */ commands: [], /** "Write to …" was pressed: the page Talk begins in the box */ write: null,
 }
 const listeners = new Set()
 export const onChat = (fn) => { listeners.add(fn); return () => listeners.delete(fn) }
@@ -42,7 +42,7 @@ export async function sawRoom(id) {
   r.unread = 0; changed()
   await post(`/chat/rooms/${id}/read`, { message: last.id }).catch(() => {})
 }
-/** draft: {text, files: [file ids], about, answers, aside, ask}. Resolves what the server said, or null when it was not sent. */
+/** draft: {text, files: [file ids], about, answers, aside, ask, only}. Resolves what the server said, or null when it was not sent. */
 export async function send(id, draft) {
   try { const said = await post(`/chat/rooms/${id}/messages`, draft); await loadWords(id); void loadChat(); return said } catch (err) {
     if (needsNames(err)) return (await mayName(err)) ? send(id, { ...draft, namesOk: true }) : null
@@ -70,8 +70,10 @@ export const words = {
 }
 
 // ---- what is being written: one draft for each room, the same in the small chat and on the page Talk
-const drafts = new Map(), nothing = () => ({ text: '', files: [], about: '', /** the message it answers */ answers: null, /** the message of yours it says better */ edit: null, sending: false, /** files on their way */ coming: 0 })
+const drafts = new Map(), nothing = () => ({ text: '', files: [], about: '', /** the message it answers */ answers: null, /** in a room of more: the only one who gets it */ only: null, /** the message of yours it says better */ edit: null, sending: false, /** files on their way */ coming: 0 })
 export const draftOf = (room) => { let d = drafts.get(String(room)); if (!d) drafts.set(String(room), d = nothing()); return d }
+/** The next words answer this. What was between you and one alone stays so, until you say otherwise. */
+export function answerTo(m) { const d = draftOf(m.room); Object.assign(d, { answers: m.id, only: m.only?.creature ?? null, ...(d.edit ? { edit: null, text: '' } : {}) }) }
 export const MOST_FILES = 20
 export async function bringFiles(room, list) {
   const d = draftOf(room), all = [...list], free = Math.max(0, MOST_FILES - d.files.length - d.coming), few = all.slice(0, free)
@@ -96,7 +98,7 @@ export async function sendDraft(room) {
   let done = null
   if (d.edit) done = await sayBetter(room, d.edit, text)
   else if (commandIn(text) && !d.files.length) done = await command(room, text)
-  else done = await send(room, { text, ...(d.files.length ? { files: d.files.map((f) => f.id) } : {}), ...(d.about ? { about: d.about } : {}), ...(d.answers ? { answers: d.answers } : {}) })
+  else done = await send(room, { text, ...(d.files.length ? { files: d.files.map((f) => f.id) } : {}), ...(d.about ? { about: d.about } : {}), ...(d.answers ? { answers: d.answers } : {}), ...(roomOf(room)?.kind === 'room' && (d.answers || d.only !== null) ? { only: d.only } : {}) })
   d.sending = false
   // what was typed while it was on its way stays
   if (done) Object.assign(d, { ...nothing(), coming: d.coming, text: d.text.trim() === text ? '' : d.text })
@@ -111,21 +113,17 @@ async function sayBetter(room, id, text, namesOk) {
   }
 }
 
-// ---- commands: "/pause Moss". They are done by the house at once and are no words of the chat
+// ---- commands: "/pause Moss". They are done by the house at once. What was done stays in the room, for the person alone (kind 'did')
 export async function loadCommands() { if (!chat.commands.length) { chat.commands = (await get('/commands').catch(() => null))?.commands ?? []; changed() } }
 export const commandIn = (text) => { const w = /^\/(\w+)/.exec(text)?.[1]; return chat.commands.find((c) => c.word === w) ?? null }
 /** Those that begin like what is typed, while the first word is typed. */
 export const commandsLike = (text) => (/^\/\w*$/.test(text) ? chat.commands.filter((c) => c.word.startsWith(text.slice(1))) : [])
 async function command(room, text) {
-  try { chat.told = { ...(await post('/commands', { text })), room, text } } catch (err) {
-    if (!err.body?.results) { if (err.status !== 401) tell(err.message, { bad: true }); return false }
-    chat.told = { ...err.body, room, text }
-  }
-  void refresh()
+  try { await post('/commands', { text, room }) } catch (err) { if (err.status !== 401) tell(err.message, { bad: true }); return false }
+  await loadWords(room).catch(() => {}); void refresh()
   return true
 }
-export const undoCommand = (log) => post(`/roles/log/${log}/undo`).then(() => { void refresh() })
-export const hush = () => { chat.told = null; changed() }
+export const undoCommand = (room, log) => post(`/roles/log/${log}/undo`).then(() => { void refresh(); return loadWords(room) })
 
 let timer = null, watching = null
 /** The room whose words are on the screen: asked for more often. null: none. */

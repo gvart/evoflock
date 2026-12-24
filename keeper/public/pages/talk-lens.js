@@ -34,7 +34,7 @@ function pictures(S, m, l) {
 const long = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '')
 function sound(S, f) {
   const p = S.sounds[f.id] ??= { on: false, at: 0, long: NaN }, el = () => S.el.querySelector(`audio[data-id="${f.id}"]`)
-  return html`<div class="lsn" key=${f.id}><audio data-id=${f.id} src=${fileUrl(f.id)} preload="metadata" onplay=${() => { p.on = true; S.draw() }} onpause=${() => { p.on = false; S.draw() }} onloadedmetadata=${(e, a) => { p.long = a.duration; S.draw() }} ontimeupdate=${(e, a) => { p.at = a.currentTime; S.draw() }}></audio><button type="button" class="pbt" aria-label=${`${p.on ? 'Stop' : 'Play'} ${f.name}`} onclick=${() => { const a = el(); if (a.paused) a.play().catch(() => say('This sound can’t be played here.', { bad: true })); else a.pause() }}>${icon(p.on ? 'pause' : 'play', 26, 2)}</button><span><b class="el">${f.name}</b>${Number.isFinite(p.long) ? slider({ value: Math.round(p.at * 10) / 10, max: Math.max(0.1, p.long), step: 0.1, label: 'Where in the sound', says: long(p.at), oninput: (v) => { el().currentTime = v } }) : ''}<span class="sm">${p.at ? `${long(p.at)} of ${long(p.long)}` : long(p.long)}</span></span></div>`
+  return html`<div class="lsn" key=${f.id}><audio data-id=${f.id} src=${fileUrl(f.id)} preload="metadata" onplay=${() => { p.on = true; S.draw() }} onpause=${() => { p.on = false; S.draw() }} onloadedmetadata=${(e, a) => { p.long = a.duration; S.draw() }} onended=${(e, a) => { p.long = a.currentTime; S.draw() }} ontimeupdate=${(e, a) => { p.at = a.currentTime; S.draw() }}></audio><button type="button" class="pbt" aria-label=${`${p.on ? 'Stop' : 'Play'} ${f.name}`} onclick=${() => { const a = el(); if (a.paused) a.play().catch(() => say('This sound can’t be played here.', { bad: true })); else a.pause() }}>${icon(p.on ? 'pause' : 'play', 26, 2)}</button><span><b class="el">${f.name}</b>${Number.isFinite(p.long) ? slider({ value: Math.round(p.at * 10) / 10, max: Math.max(0.1, p.long), step: 0.1, label: 'Where in the sound', says: long(p.at), oninput: (v) => { el().currentTime = v } }) : ''}<span class="sm">${p.at ? `${long(p.at)}${Number.isFinite(p.long) ? ` of ${long(p.long)}` : ''}` : long(p.long)}</span></span></div>`
 }
 function places(S, m) {
   return html`<div key="ask"><h2 class="lab">Stand where you agree</h2>${m.ask.map((o, i) => {
@@ -44,7 +44,7 @@ function places(S, m) {
 }
 /** Who has heard it, and when the others will. */
 function heard(m, room) {
-  const l = room.kind === 'one' ? (m.creature === null ? [{ creature: room.creature }] : []) : room.members.filter((x) => x.creature !== m.creature)
+  const l = room.kind === 'one' ? (m.creature === null ? [{ creature: room.creature }] : []) : m.only ? room.members.filter((x) => m.creature === null && String(x.creature) === String(m.only.creature)) : room.members.filter((x) => x.creature !== m.creature)
   const deaf = l.filter((x) => x.hears === false && !m.readBy.some((r) => String(r) === String(x.creature))).map((x) => x.name ?? 'It')
   const lines = l.flatMap((x) => {
     const c = byId(x.creature), n = c?.name ?? x.name ?? 'It', mine = m.creature === null

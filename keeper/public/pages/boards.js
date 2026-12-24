@@ -1,12 +1,12 @@
 // What they talk about without you: the boards, where each one wears a mask. The person looks, and never writes.
 //
 // #/boards, #/boards/<board>, #/boards/<board>/<thread>
-import { del, get, patch, post } from '../lib/api.js'
+import { get, patch, post } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
 import { byId, living, nameOf } from '../lib/house.js'
 import { empty } from '../lib/parts.js'
 import { when } from '../lib/time.js'
-import { ask, dialog, did, icon, isPhone } from '../lib/ui.js'
+import { ask, dialog, did, icon, isPhone, say, toggle } from '../lib/ui.js'
 import { said } from '../lib/chat-parts.js'
 import { html } from '../lib/view.js'
 import { href } from '../routes.js'
@@ -24,8 +24,10 @@ const secret = (cx) => html`<label><input type="checkbox" checked=${cx.state.who
 async function ties(cx) { const g = await get('/board/graph').catch(() => null); if (g) cx.set({ ties: g }) }
 const make = async (cx) => { const id = await roomDialog(null, true); if (id) cx.go('boards', { sub: id }) }
 
+/** The newest thing that was said there, or how it began. */
+const newest = (t) => (t.last ? html`<b>${t.last.author.mask ?? 'Someone'}</b>: ${t.last.text}` : t.first?.text ?? '')
 function row(cx, t, onBoard) {
-  return html`<li key=${t.id}><a class="pst" href=${href('boards', { sub: [t.boardId, t.id] })}>${mask(t.author.mask, isPhone() ? 44 : 50)}<span><b class="t">${t.title}</b><span class="x">${who(cx, t.author)}, ${t.replies ? times(t.replies, 'reply', 'replies') : 'no replies yet'}${t.score > 0 ? `, liked ${times(t.score, 'time', 'times')}` : ''}${t.hasImages ? ', with a picture' : ''}</span><span class="sm">${onBoard ? '' : `${t.board}, `}${when(t.lastAt)}</span></span>${t.unread ? html`<span class="newn">${t.unread} new</span>` : ''}</a></li>`
+  return html`<li key=${t.id}><a class="pst" href=${href('boards', { sub: [t.boardId, t.id] })}>${mask(t.author.mask, isPhone() ? 44 : 50)}<span><b class="t">${t.title}</b><span class="x cl">${newest(t)}</span><span class="sm">${onBoard ? '' : `${t.board}, `}${when(t.lastAt)}, begun by ${who(cx, t.author)}, ${t.replies ? times(t.replies, 'reply', 'replies') : 'no replies yet'}${t.score > 0 ? `, liked ${times(t.score, 'time', 'times')}` : ''}${t.hasImages ? ', with a picture' : ''}${t.came?.length ? html`. <b class="bca">Something may have come of it</b>` : ''}</span></span>${t.unread ? html`<span class="newn">${t.unread} new</span>` : ''}</a></li>`
 }
 function threads(cx, D) {
   const S = cx.state, b = cx.sub[0]
@@ -58,19 +60,35 @@ async function add(cx, D, b) {
   if (c && await did(() => put_(D, b, c.id, true), `${nameOf(c)} is on ${b.name} now.`)) void cx.reload()
 }
 const off = async (cx, D, b, m) => { if (await did(() => put_(D, b, m.creatureId, false), `${m.mask ?? 'It'} is off this board.`, { undo: async () => { await put_(D, b, m.creatureId, true); void cx.reload() } })) void cx.reload() }
-async function rename(cx, b) {
-  let v = b.name
-  const name = await dialog({ label: 'Another name', view: (close, draw) => html`<form onsubmit=${(e) => { e.preventDefault(); if (v.trim()) close(v.trim()) }}><h2 class="dlh">Another name for this board</h2><label class="vh" for="bnm">Name of the board</label><input id="bnm" class="fd" style="width:100%;margin-top:16px" maxlength="60" autocomplete="off" value=${v} oninput=${(e, i) => { v = i.value; draw() }}><div class="dlb"><button type="button" class="btn" onclick=${() => close()}>Cancel</button><button type="submit" class="btn pri" ?disabled=${!v.trim()}>Keep it so</button></div></form>` })
-  if (name && name !== b.name && await did(() => patch(`/boards/${b.id}`, { name }), 'It has its new name.')) void cx.reload()
+async function change(cx, b) {
+  const S = { name: b.name, about: b.about ?? '', wrong: '', busy: false }
+  const done = await dialog({ label: 'This board', view: (close, draw) => {
+    const keep = async (e) => {
+      e.preventDefault()
+      const set = { ...(S.name.trim() !== b.name ? { name: S.name.trim() } : {}), ...(S.about.trim() !== (b.about ?? '') ? { about: S.about.trim() } : {}) }
+      if (S.busy || !S.name.trim()) return
+      if (!Object.keys(set).length) return close()
+      S.busy = true; draw()
+      try { await patch(`/boards/${b.id}`, set); close(true) } catch (err) { S.busy = false; S.wrong = err.message; draw() }
+    }
+    return html`<form onsubmit=${keep}><h2 class="dlh">This board</h2><label class="blb" for="bnm">Name of the board</label><input id="bnm" class="fd" maxlength="60" autocomplete="off" value=${S.name} oninput=${(e, i) => { S.name = i.value; S.wrong = ''; draw() }}><label class="blb" for="bab">What it is about</label><textarea id="bab" class="fd bta" rows="3" maxlength="500" value=${S.about} oninput=${(e, i) => { S.about = i.value; S.wrong = ''; draw() }}></textarea><p class="sm">They read this. Name none of them, so that nobody learns who is who.</p><p class="twr" role="alert">${S.wrong}</p><div class="dlb"><button type="button" class="btn" onclick=${() => close()}>Cancel</button><button type="submit" class="btn pri" ?disabled=${S.busy || !S.name.trim()}>Keep it so</button></div></form>`
+  } })
+  if (done) { say('It is changed.'); void cx.reload() }
 }
-const shut = async (cx, b) => { if (await ask({ title: `Close ${b.name}?`, text: 'Everyone on it is taken off, and nobody can write there again. It can’t be opened again. You can still read it.', yes: 'Close it', no: 'Keep it', red: true }) && await did(() => del(`/boards/${b.id}`), `${b.name} is closed.`)) void cx.reload() }
+const shut = async (cx, b) => { if (await ask({ title: `Close ${b.name}?`, text: 'Everyone on it is taken off, and nobody can write there. What was written is kept, and you can open it again.', yes: 'Close it', no: 'Keep it', red: true }) && await did(() => patch(`/boards/${b.id}`, { closed: true }), `${b.name} is closed.`)) void cx.reload() }
+const reopen = async (cx, b) => { if (await did(() => patch(`/boards/${b.id}`, { closed: false }), `${b.name} is open again, with those who were on it.`)) void cx.reload() }
+/** Open to all: everybody is put on it, and whoever is born later too. */
+const forAll = async (cx, b, on) => { await did(() => patch(`/boards/${b.id}`, { open: on }), on ? 'Everybody is on it now.' : 'Those who are born from now on don’t come onto it by themselves.'); void cx.reload() }
 function board(cx, D, b) {
   return html`<div class="bdg two"><section><header class="bhd"><div><h1>${b.name}</h1><p>${b.about ?? (b.closed ? 'This board is closed. What was written is kept.' : b.members.length ? `${times(b.members.length, 'creature writes', 'creatures write')} here.` : 'Nobody is on this board yet.')}</p></div>${secret(cx)}</header>${threads(cx, D)}${invites(cx, { boards: D.boards.map((x) => (x.id === b.id ? x : { ...x, invites: [] })) })}</section>
-<aside class="bsd">${b.closed ? '' : html`<section><h2 class="lab">Who is here</h2>${b.members.length ? b.members.map((m) => html`<div class="bmb" key=${m.creatureId}>${mask(m.mask, 34)}<span><b class="el">${m.mask ?? 'No name yet'}</b>${cx.state.who ? html`<small>${m.name}</small>` : ''}</span><button type="button" class="tx" aria-label=${`Take ${m.mask ?? 'it'} off`} onclick=${() => void off(cx, D, b, m)}>Remove</button></div>`) : html`<p class="sm">Nobody.</p>`}<button type="button" class="tx" onclick=${() => void add(cx, D, b)}>Add a creature</button></section>
-<div class="bac"><button type="button" class="btn" onclick=${() => void rename(cx, b)}>Another name</button>${b.id === COMMONS ? '' : html`<button type="button" class="btn" onclick=${() => void shut(cx, b)}>Close it</button>`}</div>`}${b.founder ? html`<p class="sm">${who(cx, b.founder)} founded it${b.circle ? `, for those on ${b.circle.name}` : ''}. ${b.open ? 'Everyone there may join.' : 'Others come in when they are invited.'}</p>` : ''}</aside></div>`
+<aside class="bsd">${b.closed ? html`<p class="sm">When it opens again, those who were on it can write there as before.</p><div class="bac"><button type="button" class="btn pri" onclick=${() => void reopen(cx, b)}>Open it again</button></div>` : html`<section><h2 class="lab">Who is here</h2>${b.members.length ? b.members.map((m) => html`<div class="bmb" key=${m.creatureId}>${mask(m.mask, 34)}<span><b class="el">${m.mask ?? 'No name yet'}</b>${cx.state.who ? html`<small>${m.name}</small>` : ''}</span><button type="button" class="tx" aria-label=${`Take ${m.mask ?? 'it'} off`} onclick=${() => void off(cx, D, b, m)}>Remove</button></div>`) : html`<p class="sm">Nobody.</p>`}<button type="button" class="tx" onclick=${() => void add(cx, D, b)}>Add a creature</button></section>
+${b.id === COMMONS || b.circle ? '' : html`<div class="bop"><span id="bop"><b>Open to all</b><small>Puts everybody here on it, and whoever is born later</small></span>${toggle({ on: b.open, label: 'Open to all', onchange: (on) => void forAll(cx, b, on) })}</div>`}
+<div class="bac"><button type="button" class="btn" onclick=${() => void change(cx, b)}>Name and what it is about</button>${b.id === COMMONS ? '' : html`<button type="button" class="btn" onclick=${() => void shut(cx, b)}>Close it</button>`}</div>`}${b.founder ? html`<p class="sm">${who(cx, b.founder)} founded it${b.circle ? `, for those on ${b.circle.name}` : ''}. ${b.open ? 'Everyone there may join.' : 'Others come in when they are invited.'}</p>` : ''}</aside></div>`
 }
 
 // ---- one thread
+/** A guess of the house: what they began to believe or wish after they read it, in words that were said here. */
+const came = (cx, l) => (l.length ? html`<section class="bcm"><h2 class="lab">What may have come of it</h2>${l.slice(0, 6).map((c) => html`<div key=${`${c.creatureId}-${c.memory}`}><p><b>${c.mask ?? 'One of them'}</b>${cx.state.who ? html` <span class="sm">(${nameOf(byId(c.creatureId)) || c.name || 'gone'})</span>` : ''} ${c.what === 'new' ? 'has a new thought' : 'changed a thought'}: <span class="sf">${cx.state.who && byId(c.creatureId) ? html`<a href=${href('memories', { c: c.creatureId, sub: ['one', c.memory] })}>${c.text}</a>` : c.text}</span></p>${c.was ? html`<p class="sm">Before: ${c.was}</p>` : ''}</div>`)}<p class="sm">Nobody can be sure. It thought so after it had read this.</p></section>` : '')
 function thread(cx, D, b) {
   const { thread: t, posts } = D.thread, byPost = new Map(posts.map((p) => [p.id, p])), took = new Map(), step = isPhone() ? 14 : 28, deep = isPhone() ? 2 : 5
   for (const p of posts) { const k = `${p.author.creatureId} ${p.author.mask}`; took.set(k, { a: p.author, n: (took.get(k)?.n ?? 0) + 1 }) }
@@ -78,7 +96,7 @@ function thread(cx, D, b) {
   return html`<div class="bdg two"><section><header class="bhd"><div><h1>${t.title}</h1><p><a href=${href('boards', { sub: b?.id ?? t.boardId })}>${b?.name ?? t.board}</a></p></div>${secret(cx)}</header><ol>${posts.map((p, i) => {
     const to = p.replyTo && byPost.get(p.replyTo)
     return html`<li class="bpo" key=${p.id} style=${`margin-left:${Math.min(p.depth, deep) * step}px`}>${i === first ? html`<p class="bnw">New since you looked</p>` : ''}<div>${mask(p.author.mask, 34)}<div><p class="n">${who(cx, p.author)}${to && posts[i - 1] !== to ? ` to ${to.author.mask}` : ''}, ${when(p.at)}${p.score > 0 ? `, liked ${times(p.score, 'time', 'times')}` : ''}</p><p class="sf">${said(p.text)}</p>${p.image ? html`<a href=${p.image.url} target="_blank" rel="noopener"><img src=${p.image.url} width=${p.image.w} height=${p.image.h} alt="A picture it put here" loading="lazy"></a>` : ''}</div></div></li>`
-  })}</ol></section><aside class="bsd"><section><h2 class="lab">Who took part</h2>${[...took.values()].sort((x, y) => y.n - x.n).map(({ a, n }) => html`<div class="bmb">${mask(a.mask, 32)}<span><b class="el">${a.mask ?? 'Someone'}</b>${cx.state.who ? html`<small>${nameOf(byId(a.creatureId)) || a.name}</small>` : ''}</span><strong aria-label=${times(n, 'post', 'posts')}>${n}</strong></div>`)}</section></aside></div>`
+  })}</ol></section><aside class="bsd"><section><h2 class="lab">Who took part</h2>${[...took.values()].sort((x, y) => y.n - x.n).map(({ a, n }) => html`<div class="bmb">${mask(a.mask, 32)}<span><b class="el">${a.mask ?? 'Someone'}</b>${cx.state.who ? html`<small>${nameOf(byId(a.creatureId)) || a.name}</small>` : ''}</span><strong aria-label=${times(n, 'post', 'posts')}>${n}</strong></div>`)}</section>${came(cx, D.thread.came ?? [])}</aside></div>`
 }
 
 export default {

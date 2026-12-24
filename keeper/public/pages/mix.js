@@ -1,14 +1,14 @@
 // Mixing two: every question about the child is answered already; whoever likes changes an answer. The mix itself is kept by
 // the server, so its address can be opened again: #/mix/<id>/<a>/<b>. A new one: #/mix, #/mix/2 or #/mix/new/2/3.
 import { del, get, of, post, put } from '../lib/api.js'
-import { colourOf, creature, GONE } from '../lib/creature.js'
+import { creature, GONE } from '../lib/creature.js'
 import { house, living } from '../lib/house.js'
 import { spend } from '../lib/jar.js'
 import { band, empty } from '../lib/parts.js'
 import { clock, date } from '../lib/time.js'
 import { dialog, icon, isPhone, pick, say, still } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { cap, count, GENES, giftOf, givers, list, natureOf, sideFor, sideOf, thingOf, topicOf } from './mix-parts.js'
+import { cap, childColours, count, GENES, giftOf, givers, list, natureOf, sideFor, sideOf, thingOf, topicOf } from './mix-parts.js'
 
 const quiet = (p) => p.catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
 const isDraft = (s) => /^[0-9a-f]{16}$/.test(s ?? '')
@@ -150,7 +150,7 @@ function watch(cx) {
 const isOver = (x) => x?.includes('@life-')
 /** The colour of a side is that of the creature; somebody from a file has none here. */
 function colours(cx) {
-  const [a, b] = cx.state.sides, of1 = (x) => (!x || isOver(x) || x.startsWith('genome@') ? GONE : colourOf({ id: sideOf(x).creature, lifeId: house.creatures.find((c) => c.id === sideOf(x).creature)?.lifeId }))
+  const [a, b] = cx.state.sides, of1 = (x) => (!x || isOver(x) || x.startsWith('genome@') ? GONE : childColours([sideOf(x)], cx.data.people)[0])
   return { a: of1(a), b: of1(b) }
 }
 const paint = (v, c) => (v === 'a' ? c.a : v === 'b' ? c.b : v === 'both' ? `linear-gradient(90deg,${c.a} 50%,${c.b} 50%)` : v === 'new' ? 'var(--acc)' : 'transparent')
@@ -170,8 +170,9 @@ function parent(cx, i) {
   return html`<div class=${`mx-mxw ${side}`}>${me ? creature(null, small ? 60 : 66, { colour: c[side], body: me.look, awake: !isOver(now) }) : html`<span class="mx-mxn" aria-hidden="true"></span>`}<div>${pick({ id: `p${side}`, label: `${name} one`, value: who, style: 'width:100%', options: free, onchange: (v) => set(v === NOBODY ? null : v === other ? `${v}@${cx.data.versions[v][0].id}` : v) })}${versions ? pick({ id: `v${side}`, label: `Which moment of the ${name.toLowerCase()}`, value: at, style: 'width:100%', disabled: !versions.length, options: [{ value: 'now', label: 'Now', disabled: other === who }, ...versions.map((v) => ({ value: v.id, label: v.name ? `${v.name}, ${date(v.at)}` : `${date(v.at)}, ${clock(v.at)}`, disabled: other === `${who}@${v.id}` }))], onchange: (v) => set(v === 'now' ? who : `${who}@${v}`) }) : me ? html`<p class="sm">${isOver(now) ? `Its last night${ended ? `, ${date(ended)}` : ''}` : 'From a file'}</p>` : ''}</div></div>`
 }
 function child(cx, w) {
-  const m = cx.data.mix, c = colours(cx), v = from(m.questions.find((q) => q.gene === 'look').answer), only = !m.b || v === 'a'
-  return creature(null, w, { colour: v === 'none' ? GONE : only ? c.a : v === 'b' ? c.b : c.a, mix: !only && v === 'both' ? c.b : null, body: m.child.look, awake: false })
+  const m = cx.data.mix, c = colours(cx), v = from(m.questions.find((q) => q.gene === 'look').answer), [a, b] = cx.state.sides.map((x) => (x ? sideOf(x) : null))
+  const [first, second] = childColours(v === 'none' ? [] : v === 'a' || !m.b ? [a] : v === 'b' ? [b] : [a, b], cx.data.people)
+  return creature(null, w, { colour: first ?? GONE, mix: second, body: m.child.look, awake: false })
 }
 const saysOf = (m, q) => { const v = from(q.answer); return v === 'none' ? (q.clash ? 'neither' : 'its own') : v === 'both' ? 'both' : v === 'new' ? 'in new words' : m[v].name }
 function stage(cx, Q) {

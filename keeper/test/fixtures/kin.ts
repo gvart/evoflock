@@ -1,11 +1,11 @@
 // A family for the pages about breeding: Alba and Moss differ in all they are made of and disagree about two things,
 // Rook's life is over, and Fern came out of Alba and Moss. `node test/fixtures/kin.ts` starts it for whoever looks at those pages.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { start, type Body } from '../../src/evolve.ts'
 import { demo, DEMO_PASSWORD, type Demo } from './demo.ts'
-import { createBrain } from './seed.ts'
+import { createBrain, fakePng } from './seed.ts'
 
 const DAY = 86_400_000
 export type Kin = Demo & { /** asks as somebody who is signed in */ api(path: string, body?: unknown, method?: string): Promise<any>; /** the creature that came out of Alba and Moss */ fern: number }
@@ -45,8 +45,16 @@ export async function kin(o: { port?: number } = {}): Promise<Kin> {
   d.brain(4, (db) => {
     const wake = db.prepare("INSERT INTO wakes (reason, started_at, ended_at, status, model, cost_usd, note, kind) VALUES ('timer', ?, ?, 'ok', 'sonnet', 0.1, '', ?)"), mood = db.prepare('INSERT INTO mood (at, label, intensity, note, valence, arousal, source_wake) VALUES (?, ?, 0.6, ?, ?, 0.1, 3)')
     for (let i = 3; i < 30; i++) for (let j = 0; j < 1 + ((i * 7) % 5); j++) { const at = now - i * DAY + j * 3_600_000; wake.run(at, at + 1_200_000, j ? 'wake' : i % 4 ? 'wake' : 'sleep'); if (!j) mood.run(at, ['calm', 'curious', 'proud'][i % 3]!, '', 0.3) }
+    db.prepare("INSERT INTO nodes (kind, text, created_at, strength, valence, source_wake, archived) VALUES ('episode', 'I drew the owl from memory, and it looked back at me.', ?, 0.8, 0.9, 3, 0)").run(now - 10 * DAY)
   })
   await api('/c/4/creature/end', { name: 'Rook' })
+  // and it left some pictures, and a page
+  const left = (JSON.parse(readFileSync(file, 'utf8')) as any[]).at(-1).archivePath as string, drawings = join(left, 'home', 'drawings'), page = join(left, 'canvas-copies')
+  for (const dir of [left, join(left, 'home')]) { mkdirSync(dir, { recursive: true }); chmodSync(dir, 0o755) }
+  for (const dir of [drawings, page]) mkdirSync(dir, { recursive: true })
+  for (let i = 0; i < 14; i++) { const f = join(drawings, i ? `sketch-${i}.png` : 'the owl that looked back at me.png'), at = (now - (4 + i) * DAY) / 1000; writeFileSync(f, fakePng(240, 160)); utimesSync(f, at, at) }
+  writeFileSync(join(page, '1.png'), fakePng(480, 300))
+  writeFileSync(join(page, 'index.json'), JSON.stringify({ versions: [{ id: '1', at: now - 3 * DAY, size: 100, files: 1, picture: true }] }))
 
   const { mix } = await api('/mix', { a: { creature: 1 }, b: { creature: 2 } })
   const { creatureId } = await api('/creatures', { runtime: 'container', mode: 'with', lifespanDays: 90, name: 'Fern', from: { mix: mix.id } })
