@@ -3,9 +3,9 @@
 import { href } from '../routes.js'
 import { Failed, get, post } from '../lib/api.js'
 import { house, living } from '../lib/house.js'
-import { spend } from '../lib/jar.js'
+import { spend, usd } from '../lib/jar.js'
 import { band } from '../lib/parts.js'
-import { icon, isPhone, pick, say } from '../lib/ui.js'
+import { ask, icon, isPhone, pick, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 
 const PARTS = [
@@ -59,6 +59,11 @@ export async function begin(from, path, body, go = 'Start', most = null) {
   try {
     const { estimate: e } = await post(path, body)
     if (e.short === 'model') throw new Failed('The money of this model is used up for now. Give it more under Settings, Models, or take another one.', 409)
+    // an experiment may begin with too little, and go on whenever there is money again
+    if (e.short === 'lab' && path.startsWith('/experiments')) {
+      if (!await ask({ title: 'Your jar holds too little for all of it', text: `It costs about ${usd(e.about)}, and ${usd(e.lab.left)} is left today. It can begin now, and go on whenever there is money again.`, yes: 'Start, and wait when it is empty' })) return null
+      return await post(path, { ...body, start: true, wait: true })
+    }
     // what is counted is shown only where there is something to count
     if (!e.free && !await spend(from, { about: most ?? e.about, upTo: most !== null, go, jar: { limit: e.lab.limit, left: e.lab.left } })) return null
     return await post(path, { ...body, start: true })
