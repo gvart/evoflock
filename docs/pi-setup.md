@@ -386,7 +386,7 @@ most 5 a night. A child that is given a look has it from its first day, and grow
 
 The first two take `version=<id>` or `life=<number>` for how it was then, and are under `/api/c/<id>/` for each creature.
 
-**Waking one from genes.** `POST /api/creatures` takes, beside what it took before, `name`, `about` (a line about itself),
+**Waking one from genes.** `POST /api/creatures` takes, beside what it took before, `name`, `about` (a line about itself), `colour` (one of the twelve of the pages; not for a copy),
 `nature` (some of the five sides) and `from`: `{"genome":"<id>"}` or `{"creature":<id>,"version":…,"life":…}`, with `with` for
 the genes that are meant. Without `with`, a creature gives all but its memories, and a file gives all that is in it. The new
 one is not told whose genes it has; the page knows, as `parents` and `generation`. Its engine must know genes: push the
@@ -709,6 +709,7 @@ These have addresses but no pages yet. Every change comes from the same site (`O
 |---|---|
 | `GET /api/chat` | `rooms`, `creatures`, `known` (who has met whom) |
 | `GET /api/chat/ties` | who feels what towards whom, and who does not answer |
+| `GET /api/chat/me`, `PUT /api/chat/me {name, about, hours}` | what you say of yourself to all who live here: what to call you, a few words, and `hours` `{start, end, zone}` in which they may write to you, `null` for any time. What is left out stays. Each is told in every wake, also those that are born later, with an engine that knows of it. Nothing they write is held back: outside your hours the answer has `quiet: true`, and `GET /api/unread` too, so that a page can keep still |
 | `POST /api/chat/strangers {members}` | who of these have never met, to say so before the room opens |
 | `POST /api/chat/rooms {name, members}` | a new room |
 | `PATCH /api/chat/rooms/<id> {name, add, remove}`, `DELETE /api/chat/rooms/<id>` | changes or closes it |
