@@ -65,6 +65,10 @@ test('a child has the colours of whoever it takes after, in its life and after i
   assert.deepEqual(await colours(both), [[COLOURS[0], own], [COLOURS[0], own]])
   assert.deepEqual((await colours(await child('b')))[0], [own])
   assert.deepEqual((await colours(await child('none')))[0], undefined)
+  // the one its person chose goes before those
+  assert.deepEqual((await colours(await w.child({ creature: w.other, with: ['look'] }, { name: 'Blue', colour: COLOURS[7] })))[0], [COLOURS[7]])
+  const odd = await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with', colour: '#000000' })
+  assert.match(odd.error!, /colour must be one of/)
   // a child of a child: the first colour, and another one where that is the same
   assert.deepEqual((await colours(await w.child({ mix: (await w.start({ creature: 1 }, { creature: both })).id })))[0], [COLOURS[0], own])
 })

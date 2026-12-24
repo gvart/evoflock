@@ -7,7 +7,7 @@ import { nameOf } from '../lib/house.js'
 import { empty } from '../lib/parts.js'
 import { icon, isPhone, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { at, count, dot, follow, goBack, head, headOf, isHere, labels, nameIt, nature, NOW, over, places, quiet, sure, wayOf } from './versions-parts.js'
+import { at, count, dot, follow, goBack, head, isHere, labels, nameIt, nature, NOW, over, places, quiet, sure, wayOf } from './versions-parts.js'
 
 const GROUPS = [['belief', 'Beliefs'], ['skill', 'Skills'], ['preference', 'What it likes'], ['question', 'Questions'], ['project', 'Projects'], ['person', 'People']], FIRST = 12
 const GOAL = { active: 'Working on it', done: 'Reached', dropped: 'Let go', paused: 'Set aside' }
@@ -62,7 +62,7 @@ export default {
     if (cx.creature && !cx.creature.alive) return {}
     const c = of(cx.id), v = await c.get('/versions', cx.signal), s = sides(cx, v.versions)
     const x = s.from && s.from !== s.to ? await quiet(c.get(`/versions/compare?from=${s.from}&to=${s.to}`, cx.signal)) : null
-    return { ...v, ...s, head: headOf(v), x: x?.brain === 'ok' ? x : null }
+    return { ...v, ...s, x: x?.brain === 'ok' ? x : null }
   },
   turn(cx) { cx.state.all = false; void cx.reload() },
   drawn(cx) { if (cx.data?.from) follow(cx, `${cx.data.from} ${cx.data.to}`) },

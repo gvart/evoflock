@@ -15,6 +15,8 @@ export type SocietyContext = {
   known(): { creatureId: CreatureKey; name: string | null }[]
   /** unread Talk messages from each local creature, and marking one read */
   talkUnread(reads: Reads): Record<string, number>
+  /** whether it is a time at which the owner does not want to be written to */
+  quiet?(): boolean
   markTalk(reads: Reads, creatureId: CreatureKey): boolean
   /** the same for one on a paired host, whose marks the chat keeps; false when it is none of them */
   readAfar?(creatureId: string): Promise<boolean>
@@ -93,7 +95,7 @@ export function societyRoutes(c: SocietyContext) {
     return with_((b, r) => {
       const society = [...unreadIn(b, r).values()].reduce((n, x) => n + x, 0)
       const byCreature = c.talkUnread(r)
-      return { society, talk: { total: Object.values(byCreature).reduce((n, x) => n + x, 0), byCreature } }
+      return { society, talk: { total: Object.values(byCreature).reduce((n, x) => n + x, 0), byCreature }, ...(c.quiet?.() ? { quiet: true } : {}) }
     })
   }
 

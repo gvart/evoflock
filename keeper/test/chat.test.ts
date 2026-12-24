@@ -1,3 +1,4 @@
+import { NOBODY } from '../src/about-me.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync } from 'node:fs'
@@ -26,7 +27,7 @@ test('a creature is given only the rooms it is in, and nothing shows that there 
   const one = chat.openRoom('kitchen', [1, 2])
   chat.say(one, { text: 'tea?' })
   chat.sayAs(me(1), { room: 1, text: 'yes, tea' })
-  assert.deepEqual(all(3), { events: [], seen: 0, more: false, rooms: [] })
+  assert.deepEqual(all(3), { events: [], seen: 0, more: false, rooms: [], person: NOBODY })
   const two = chat.openRoom('attic', [3])
   chat.say(two, { text: 'hello up there' })
   const p = all(3)

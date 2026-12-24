@@ -21,6 +21,7 @@ export async function playCheckup(page: Page, o: { models?: any[]; run?: 'none' 
     p.posts.push({ path: `${q.method()} ${path}`, body })
     if (q.method() === 'DELETE') { p.run = null; return r.fulfill({ json: { ok: true } }) }
     if (path.endsWith('/stop')) { p.run.state = 'stopped'; return r.fulfill({ json: { ok: true } }) }
+    if (path.endsWith('/throw')) { p.run.thrown = Date.now(); return r.fulfill({ json: { ok: true, run: p.run } }) }
     if (path.endsWith('/keep')) { p.run.kept = 'brain-x.db'; return r.fulfill({ json: { ok: true, version: 'brain-x.db', kept: 'before-restore-x.db' } }) }
     if (path.endsWith('/try') && body.start) p.run = run(tried)
     r.fulfill({ json: { ok: true, estimate: { free: true, about: 0, most: 0, big: false, fits: true }, ...(body.start ? { run: p.run } : {}) } })

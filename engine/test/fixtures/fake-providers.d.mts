@@ -16,6 +16,7 @@ export type Reply = {
   // without final usage. failed: response.failed, which only responses has
   end?: "cap" | "error" | "failed";
   bill?: Used; // what this call costs, whatever it tells; also makes an HTTP error cost something
+  hold?: Promise<unknown>; // stall there until this is settled, for a stream
   hangMs?: number; // stall this long: after the content and before the last events, or before an error
 };
 export type FakeRequest = { method: string; path: string; headers: Record<string, string | undefined>; body: any; bytes: number };

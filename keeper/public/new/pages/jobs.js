@@ -3,6 +3,7 @@ import { del, get, patch, post } from '../lib/api.js'
 import { byId, house, nameOf, refresh, stateOf } from '../lib/house.js'
 import { creature } from '../lib/creature.js'
 import { menuFor } from '../lib/menu.js'
+import { usd } from '../lib/jar.js'
 import { when } from '../lib/time.js'
 import { ask, icon, isPhone, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
@@ -74,9 +75,9 @@ const leadId = () => { const t = teamIds(); return D.lead === 'you' ? 'you' : t.
 async function plan(cx) {
   const team = teamIds(), lead = leadId()
   if (!team.length) return
-  const r = await change(cx, (b) => post('/team-projects', b), { body: { about: D.q.trim(), team, lead: lead === 'you' ? null : lead, most: D.most ? Number(D.most) : null, show: D.show } })
+  const r = await change(cx, (b) => post('/team-projects', b), { body: { about: D.q.trim(), ...(D.files.length ? { files: D.files.map((f) => f.id) } : {}), team, lead: lead === 'you' ? null : lead, most: D.most ? Number(D.most) : null, show: D.show } })
   if (!r) return
-  Object.assign(D, { q: '', team: null, teamOwn: null, lead: null })
+  Object.assign(D, { q: '', files: [], team: null, teamOwn: null, lead: null })
   cx.go('projects', { sub: r.project.id })
 }
 function teamBox(cx) {
@@ -92,9 +93,9 @@ function teamBox(cx) {
 const EXAMPLES = { one: ['Find a train to Hamburg on Friday', 'Shorten this text to one page', 'Every morning: what is new about my subject?'], team: ['A small book about the birds on my balcony', 'A website for my café', 'A party for 20 people'] }
 function form(cx) {
   const w = who(), team = w === TEAM, has = !!D.q.trim(), bare = !has && (team || !cx.data.jobs.length)
-  return html`<div class="jnw"><form class="jbw" onsubmit=${(e) => { e.preventDefault(); void give(cx) }}><label class="vh" for="jq">What should be done?</label><textarea id="jq" maxlength=${team ? 2000 : 4000} placeholder="What should be done? For example: find a train to Hamburg on Friday" value=${D.q} oninput=${(_e, t) => { D.q = t.value; cx.draw(); fits(cx) }} onkeydown=${(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void give(cx) } }}></textarea>${team ? '' : chips(D.files, cx.draw)}
-<div class="jbb">${whoRow(cx)}${team ? '' : html`${clip(D.files, cx.draw)}${pick({ value: D.when, label: 'When', options: [{ value: 'now', label: 'Now' }, { value: 'tonight', label: 'Tonight' }, { value: 'again', label: 'Again and again' }], onchange: (v) => { D.when = v; cx.draw() } })}<button type="submit" class="btn pri jgv" ?disabled=${!has || (D.when === 'again' && !D.time)}>Give it</button>`}</div></form>
-<div class="tg jhn">${!team && D.when === 'again' ? html`${pick({ value: D.days, label: 'On which days', options: dayOptions(D.days), onchange: (v) => { D.days = v; cx.draw() } })}<label class="vh" for="jt">At what time</label><input id="jt" type="time" class="fd" value=${D.time} oninput=${(_e, t) => { D.time = t.value; cx.draw() }}>` : ''}<p role="status">${hint()}${team && D.files.length ? ' A file can’t go along with a team’s job yet. Put it into their room once the project is there.' : ''}</p></div>
+  return html`<div class="jnw"><form class="jbw" onsubmit=${(e) => { e.preventDefault(); void give(cx) }}><label class="vh" for="jq">What should be done?</label><textarea id="jq" maxlength=${team ? 2000 : 4000} placeholder="What should be done? For example: find a train to Hamburg on Friday" value=${D.q} oninput=${(_e, t) => { D.q = t.value; cx.draw(); fits(cx) }} onkeydown=${(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void give(cx) } }}></textarea>${chips(D.files, cx.draw)}
+<div class="jbb">${whoRow(cx)}${clip(D.files, cx.draw)}${team ? '' : html`${pick({ value: D.when, label: 'When', options: [{ value: 'now', label: 'Now' }, { value: 'tonight', label: 'Tonight' }, { value: 'again', label: 'Again and again' }], onchange: (v) => { D.when = v; cx.draw() } })}<button type="submit" class="btn pri jgv" ?disabled=${!has || (D.when === 'again' && !D.time)}>Give it</button>`}</div></form>
+<div class="tg jhn">${!team && D.when === 'again' ? html`${pick({ value: D.days, label: 'On which days', options: dayOptions(D.days), onchange: (v) => { D.days = v; cx.draw() } })}<label class="vh" for="jt">At what time</label><input id="jt" type="time" class="fd" value=${D.time} oninput=${(_e, t) => { D.time = t.value; cx.draw() }}>` : ''}<p role="status">${hint()}</p></div>
 ${bare ? html`<div class="xpre" role="group" aria-label="Examples">${EXAMPLES[team ? 'team' : 'one'].map((t) => html`<button type="button" onclick=${() => { D.q = t; cx.draw(); fits(cx); cx.el.querySelector('#jq')?.focus() }}>${t}</button>`)}</div>` : ''}</div>`
 }
 
@@ -179,6 +180,14 @@ ${['ready', 'good'].includes(st) && S.fix ? words(cx, { label: 'What should be d
 ${j.repeat ? html`<div class="tg jrep"><span class="lab">${j.series === 'on' && j.nextAt ? `Comes ${r ? 'again ' : ''}${soon(j.nextAt)}` : j.series === 'paused' ? 'On pause' : 'Stopped. It doesn’t come any more.'}</span>${j.series === 'stopped' ? html`<button type="button" class="btn" onclick=${() => does(cx, j, 'go')}>Start again</button>` : html`${pick({ value: j.repeat.days.join(), label: 'On which days', options: dayOptions(j.repeat.days.join()), onchange: (v) => change(cx, (b) => patch(`/jobs/${j.id}`, b), { body: { repeat: { days: v.split(',') } } }) })}<label class="vh" for="ht">At what time</label><input id="ht" type="time" class="fd" value=${j.repeat.time} onchange=${(_e, t) => t.value && change(cx, (b) => patch(`/jobs/${j.id}`, b), { body: { repeat: { time: t.value } } })}><button type="button" class="btn" onclick=${() => does(cx, j, j.series === 'paused' ? 'go' : 'pause')}>${j.series === 'paused' ? 'Go on' : 'Pause'}</button><button type="button" class="btn" onclick=${() => does(cx, j, 'stop')}>Stop it</button>`}</div>` : ''}
 ${['given', 'working', 'asks', 'cannot', 'gone', 'later'].includes(st) && !(j.repeat && !r) ? html`<div class="tg jac">${whoPick(cx, j)}${st === 'later' ? html`<button type="button" class="btn" onclick=${() => change(cx, (b) => patch(`/jobs/${j.id}`, b), { body: { when: 'now' } })}>Do it now</button>` : ''}${back}</div>` : j.repeat && j.series !== 'stopped' ? html`<div class="tg jac">${whoPick(cx, j)}</div>` : ''}`}</div>`
 }
+/** What it cost, as far as there is a price. Null: not known yet, so nothing is said. */
+function cost(j, r) {
+  const one = r?.cost, all = j.repeat && j.runs > 1 ? j.cost : null, part = 'on a Claude plan or a free model, which has no price here'
+  const say = (c) => (c.counted ? (c.usd ? usd(c.usd) : 'nothing yet') : c.usd ? `${usd(c.usd)}, and a part ran ${part}` : null)
+  if (!one && !all) return ''
+  const now = one && (say(one) ? `Used ${say(one)}.` : `It ran ${part}.`), sum = all && say(all) && `All times together: ${say(all)}.`
+  return html`<p class="sm jco">${[now, sum].filter(Boolean).join(' ')}</p>`
+}
 const KIND = { question: 'asked', answer: 'You answered', change: 'You wanted it different', cannot: 'could not do it', result: 'handed it in' }
 function under(cx, d) {
   const j = d.job, S = cx.state, r = d.runs.find((x) => String(x.id) === String(S.run)) ?? d.runs[0], n = nameIn(r?.who ?? j.who), res = r?.result, over = j.group === 'done', open = ['given', 'working', 'asks', 'cannot', 'gone', 'later'].includes(j.state) || (j.repeat && j.series !== 'stopped')
@@ -189,7 +198,7 @@ ${r?.takenAt ? html`<button type="button" class="tx" aria-expanded=${String(!!h)
 ${turns.length > 1 ? html`<button type="button" class="tx" aria-expanded=${String(!!S.said)} onclick=${() => cx.set({ said: !S.said })}>What was said</button>` : ''}
 ${byId(r?.who.id ?? j.who.id)?.alive ? html`<button type="button" class="tx" onclick=${() => cx.talkTo({ creature: r?.who.id ?? j.who.id, about: short(j.text, 60) })}>Talk about it</button>` : ''}
 ${open ? html`<button type="button" class="tx" aria-expanded=${String(S.edit !== undefined)} onclick=${() => cx.set({ edit: S.edit === undefined ? j.text : undefined })}>Change what you asked</button>` : ''}
-${over || (j.repeat && j.series === 'stopped') ? html`<button type="button" class="tx" onclick=${() => remove(cx, j)}>Take it off the list</button>` : ''}</div>
+${over || (j.repeat && j.series === 'stopped') ? html`<button type="button" class="tx" onclick=${() => remove(cx, j)}>Take it off the list</button>` : ''}</div>${cost(j, r)}
 ${S.edit !== undefined && open ? html`<form class="jed" onsubmit=${async (e) => { e.preventDefault(); if (S.edit.trim() && await change(cx, (b) => patch(`/jobs/${j.id}`, b), { body: { text: S.edit.trim() }, words: 'Changed.' })) cx.set({ edit: undefined }) }}><label for="je">What should be done</label><textarea id="je" class="fd" maxlength="4000" value=${S.edit} oninput=${(_e, t) => cx.set({ edit: t.value })}></textarea><div class="tg"><button type="submit" class="btn pri" ?disabled=${!S.edit.trim() || S.edit.trim() === j.text}>Keep it</button><button type="button" class="btn" onclick=${() => cx.set({ edit: undefined })}>Never mind</button></div></form>` : ''}
 ${h ? html`<section class="jhw" aria-label="How it did it">${h.wait ? html`<p class="sm" role="status">Looking it up…</p>` : h.error ? html`<p role="alert">${h.error}</p>` : html`${h.said.length ? html`<ol>${h.said.map((t) => html`<li>${t}</li>`)}</ol>` : ''}${h.seen.length ? html`<h3 class="lab">What the record shows</h3><ul>${h.seen.map((t) => html`<li>${t}</li>`)}</ul>` : ''}${!h.said.length && !h.seen.length ? html`<p>Nothing was noted.</p>` : ''}${h.whole ? '' : html`<p class="sm">A part of the record can’t be read any more.</p>`}${h.wakes.length ? html`<p class="tg">${h.wakes.map((w, i) => html`<a class="sm" href=${cx.href('wake', { c: w.creature, sub: w.wake })}>${h.wakes.length > 1 ? `The full record, part ${i + 1}` : 'The full record, for experts'}</a>`)}</p>` : ''}`}</section>` : ''}
 ${S.said && turns.length > 1 ? html`<section class="jhw" aria-label="What was said"><ul class="jsd">${turns.map((t) => html`<li><small>${t.by === 'you' ? '' : `${n} `}${KIND[t.kind]}, ${when(t.at)}</small>${t.result?.title ?? t.text}${files(t.files)}</li>`)}</ul></section>` : ''}`

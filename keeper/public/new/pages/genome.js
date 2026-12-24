@@ -14,6 +14,8 @@ import { bodyWords, corners, cut, head, isHere, nature, natureWords, over, quiet
 const LOOKS = { look: ['Look', 'It grows into what it does.'], nature: ['Nature', 'Sleep moves each side a little, never much in one night.'], voice: ['Voice', 'How it speaks, in a few lines of its own.'], self: ['Who it is', 'It writes this itself, and writes it again when it changes.'], beliefs: ['Beliefs', 'What it holds to be true, the surest first.'], skills: ['What it can do', 'What it learned to do, the surest first.'], dreams: ['Dreams', 'Its goals, and the questions that it carries.'], memories: ['Memories', 'What it went through, the clearest first.'] }
 const STAYS = { secret: 'Stays here: it holds something secret', folder: 'Stays here: it names a folder or a machine', name: 'Stays here: it names somebody' }
 const FIRST = 10, n = (k, one, many) => `${k} ${k === 1 ? one : many}`
+/** Which of those that gave it genes a thing came from. */
+const fromOf = (d, x) => { const l = [...new Set((x.from ?? []).map((i) => d.sources[i]?.name ?? 'somebody without a name'))]; return l.length ? html`<p class="sm gn-fr">${icon('mix', 15)}From ${l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0]}</p>` : '' }
 /** One gene in a few words. */
 export function short(g, d) {
   const l = g.items, first = l[0] && cut(l[0].text, 60)
@@ -34,7 +36,7 @@ function opened(cx, g) {
   return html`<h2 class="gn-h">${name}</h2><p class="sf vs-say">${line}</p>
 ${g.gene === 'look' ? html`<div class="gn-pic">${creature({ ...me, body: g.body ?? null }, 128, { awake: true })}</div><p>${short(g, d)}.</p><a class="tx" href=${cx.href('body')}>How it grew</a>` : ''}
 ${g.gene === 'nature' ? html`<h3 class="lab">${d.nature.born ? 'Now, and when it was born' : 'Now'}</h3>${nature(d.nature.now, d.nature.born, 'When it was born')}` : ''}
-${g.items.length ? html`<h3 class="lab">${g.gene === 'nature' ? 'What it likes' : 'What is in it'}</h3><ul>${l.map((x) => html`<li class="gn-i"><p class="sf">${x.text}</p>${x.stays ? html`<p class="sm gn-st">${icon('lock', 15)}${STAYS[x.stays]}</p>` : x.kind === 'goal' ? html`<p class="sm">Its goal</p>` : x.strength !== undefined && ['beliefs', 'skills'].includes(g.gene) ? html`<p class="sm">${sure(x.strength)}</p>` : ''}</li>`)}</ul>${g.items.length > FIRST ? html`<button type="button" class="tx" onclick=${() => cx.set({ all: all ? null : g.gene })}>${all ? 'Show fewer' : `Show all ${g.items.length}`}</button>` : ''}${stay && g.gene !== 'memories' ? html`<p class="sm">${n(stay, 'part of it', 'parts of it')} never ${stay === 1 ? 'goes' : 'go'} along to anybody.</p>` : ''}` : ['look', 'nature'].includes(g.gene) ? '' : html`<p class="vs-no">Nothing is written down here yet. It comes with its nights.</p>`}
+${g.items.length ? html`<h3 class="lab">${g.gene === 'nature' ? 'What it likes' : 'What is in it'}</h3><ul>${l.map((x) => html`<li class="gn-i"><p class="sf">${x.text}</p>${x.stays ? html`<p class="sm gn-st">${icon('lock', 15)}${STAYS[x.stays]}</p>` : x.kind === 'goal' ? html`<p class="sm">Its goal</p>` : x.strength !== undefined && ['beliefs', 'skills'].includes(g.gene) ? html`<p class="sm">${sure(x.strength)}</p>` : ''}${fromOf(d, x)}</li>`)}</ul>${g.items.length > FIRST ? html`<button type="button" class="tx" onclick=${() => cx.set({ all: all ? null : g.gene })}>${all ? 'Show fewer' : `Show all ${g.items.length}`}</button>` : ''}${stay && g.gene !== 'memories' ? html`<p class="sm">${n(stay, 'part of it', 'parts of it')} never ${stay === 1 ? 'goes' : 'go'} along to anybody.</p>` : ''}` : ['look', 'nature'].includes(g.gene) ? '' : html`<p class="vs-no">Nothing is written down here yet. It comes with its nights.</p>`}
 <div class="vs-do gn-do">${isHere(cx.id) ? html`<a class="btn pri" href=${cx.href('mix', { sub: ['new', String(cx.id)] })}>${icon('mix', 19)}Mix it with someone</a>` : ''}<button type="button" class="btn" onclick=${() => cx.talkTo({ creature: cx.id, about: `your ${name.toLowerCase()}` })}>Tell it what you think</button><div class="tg vs-two">${isHere(cx.id) ? html`<a class="tx" href=${cx.href('checkup')}>Check-up</a>` : ''}<a class="tx" href=${cx.href('versions')}>Go back to a day</a><a class="tx" href=${cx.href('genome', { sub: 'give' })}>Give it away</a></div></div>`
 }
 
@@ -44,8 +46,8 @@ export default {
   async load(cx) {
     if (cx.creature && !cx.creature.alive) return {}
     const c = of(cx.id), v = cx.sub[0] === 'give' && cx.sub[1]
-    const [genes, brought, versions, ev] = await Promise.all([c.get(`/genes${v ? `?version=${encodeURIComponent(v)}` : ''}`, cx.signal), quiet(get('/genomes', cx.signal)), v ? quiet(c.get('/versions', cx.signal)) : null, quiet(c.get('/evolution', cx.signal))])
-    return { ...genes, brought: brought?.genomes ?? null, version: v ? versions?.versions.find((x) => x.id === v) ?? null : null, marks: ev?.evolution?.marks ?? [] }
+    const [genes, brought, versions, ev, file] = await Promise.all([c.get(`/genes${v ? `?version=${encodeURIComponent(v)}` : ''}`, cx.signal), quiet(get('/genomes', cx.signal)), v ? quiet(c.get('/versions', cx.signal)) : null, quiet(c.get('/evolution', cx.signal)), cx.sub[0] === 'give' ? quiet(c.get(`/genome?${new URLSearchParams({ name: 'x', with: 'nature', ...(v ? { version: v } : {}) })}`, cx.signal)) : null])
+    return { ...genes, brought: brought?.genomes ?? null, version: v ? versions?.versions.find((x) => x.id === v) ?? null : null, marks: ev?.evolution?.marks ?? [], tests: file?.tests ?? [] }
   },
   // another gene is here already; the card may be about another day
   turn(cx) { const t = `${tabOf(cx)} ${cx.sub[0] === 'give' ? cx.sub[1] ?? '' : ''}`; if (t !== (cx.state.tab ?? 'genes ')) { cx.state.tab = t; void cx.reload() } },
