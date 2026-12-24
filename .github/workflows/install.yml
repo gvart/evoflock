@@ -1,0 +1,50 @@
+name: One command
+
+# deploy/get.sh for real, on machines that are thrown away: Evoflock is put on each, opened with its password and brought up to date.
+on:
+  pull_request:
+    paths: [deploy/**, .github/install/**, .github/workflows/install.yml, keeper/src/main-agent.ts, keeper/src/pairing.ts]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: install-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  try:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Ubuntu, on: ubuntu-latest, way: system }
+          - { name: 'Ubuntu on ARM, as a Raspberry Pi has', on: ubuntu-24.04-arm, way: system }
+          - { name: Linux with Docker, on: ubuntu-latest, way: docker }
+          - { name: A second computer joins, on: ubuntu-latest, way: join }
+          # the only Mac of GitHub's that can run a Linux inside
+          - { name: Mac, on: macos-15-intel, way: docker }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: What the test needs
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            brew install colima docker docker-buildx
+            mkdir -p ~/.docker/cli-plugins && ln -sf "$(brew --prefix)/opt/docker-buildx/bin/docker-buildx" ~/.docker/cli-plugins/
+            colima start --cpu 3 --memory 6 --disk 40
+          else
+            sudo apt-get update -q && sudo apt-get install -y -q expect
+          fi
+          for f in deploy/get.sh deploy/node.sh .github/install/try.sh; do bash -n "$f"; done
+      - run: .github/install/try.sh ${{ matrix.way }}
+      - name: What it said
+        if: ${{ failure() }}
+        run: |
+          docker logs --tail 100 evoflock || true
+          journalctl --no-pager -n 100 -u 'keeper-*' || true

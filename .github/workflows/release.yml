@@ -79,6 +79,10 @@ jobs:
             echo "Wren is called Evoflock now. Get it from https://github.com/$GH_REPO/releases/latest" > "$old"
             files+=("$old")
           done
+          # the one command of docs/self-hosting.md: https://evoflock.com/install.sh leads to this file of the newest release
+          gh api -H 'Accept: application/vnd.github.raw' "repos/$GH_REPO/contents/deploy/get.sh?ref=${{ github.sha }}" > install.sh
+          bash -n install.sh && grep -q '^main "\$@"$' install.sh
+          files+=(install.sh)
           gh release upload "$TAG" "${files[@]}" --clobber
           gh release view "$TAG" --json body --jq .body | sed '/^## The first start$/,$d' > notes.md
           steps=()

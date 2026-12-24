@@ -11,7 +11,7 @@
 #
 # --pair: this machine holds creatures for another machine's observatory. No observatory or board here;
 # keeper-agent shows its creatures to that observatory over mutual TLS once paired with the code from
-# Settings > Computers (valid 10 minutes, once; asked for if --pair has none). The command there is ready to paste.
+# Settings > Computers (valid 10 minutes, once; asked for if --pair has none). get.sh --join does all of this by itself.
 #
 # <stage> holds deploy/, keeper/ and engine.bundle. Safe to run again: it never touches an
 # existing brain.db or events.db, never replaces an existing engine repo (updates go through
@@ -74,12 +74,7 @@ apt-get install -y -q ca-certificates curl git rsync sqlite3
 if [[ $desktop == yes ]] && ! dpkg -s chromium >/dev/null 2>&1 && ! dpkg -s chromium-browser >/dev/null 2>&1; then
   apt-get install -y -q chromium || apt-get install -y -q chromium-browser
 fi
-node_major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
-if (( node_major < 26 )); then
-  curl -fsSL https://deb.nodesource.com/setup_26.x | bash -
-  apt-get install -y -q nodejs
-fi
-node --version
+bash "$stage/deploy/node.sh"
 
 say "users"
 id creature >/dev/null 2>&1 || useradd --create-home --shell /bin/bash creature
@@ -223,7 +218,8 @@ install -m 0750 -o root -g root "$stage/deploy/birth-check.sh" /usr/local/sbin/b
 rm -f /usr/local/sbin/set-claude-token
 systemctl daemon-reload
 if (( agent )); then
-  [[ -z ${CODE_FD:-} ]] || { say "code"; IFS= read -r code <&"$CODE_FD"; }
+  # a person at a terminal sees the question, the desktop app waits for the line before it
+  [[ -z ${CODE_FD:-} ]] || { say "code"; IFS= read -rp "Code from Settings, Computers in the other house: " code <&"$CODE_FD"; }
   # pair: the code goes on stdin (printf is a builtin), never on a command line
   printf '%s\n' "$code" | runuser -u keeper -- env KEEPER_DATA=/var/lib/keeper CREATURE_DATA=/var/lib/creature \
     node /opt/keeper/src/main-agent.ts pair --observatory "$observatory" --url "$agent_url" --name "$(hostname)"

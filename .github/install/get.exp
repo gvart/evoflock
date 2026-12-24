@@ -1,0 +1,13 @@
+# Runs deploy/get.sh as a person would, from a pipe, and answers what it asks:  expect get.exp <password> <options of get.sh...>
+# For --join: CODE is a command that prints a pairing code; it is run when the code is asked for.
+set timeout 2700
+set password [lindex $argv 0]
+spawn sh -c "cat deploy/get.sh | bash -s -- $env(OPTIONS)"
+expect {
+  "Choose a password for its page: " { send "$password\r"; exp_continue }
+  "Once more: " { send "$password\r"; exp_continue }
+  "Code from Settings, Computers in the other house: " { send "[exec sh -c $env(CODE)]\r"; exp_continue }
+  timeout { puts "it does not end"; exit 1 }
+  eof {}
+}
+exit [lindex [wait] 3]

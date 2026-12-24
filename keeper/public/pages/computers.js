@@ -32,7 +32,7 @@ async function leave(cx, h, who) {
   if (await did(() => del(`/hosts/${h.id}`), `${h.name} is out of the house.`)) { void refresh(); void cx.reload() }
 }
 
-// ---- adding one: a code that works once, for a short time
+// ---- adding one: a command (deploy/get.sh), and a code that works once, for a short time
 async function code(cx) {
   cx.set({ busy: true })
   const r = await did(() => post('/hosts/pair'))
@@ -48,10 +48,10 @@ function add(cx) {
     // the desktop app goes there itself, and shows a window of its own for that
     ? html`<button type="button" class="btn pri" onclick=${() => void did(() => window.wrenApp.addComputer())}>Connect a computer</button><button type="button" class="tx" ?disabled=${cx.state.busy} onclick=${() => code(cx)}>Do it by hand</button>`
     : html`<button type="button" class="btn pri" ?disabled=${cx.state.busy} onclick=${() => code(cx)}>Get a code for it</button>`}</section>`
-  // the code is a part of the command, so it is typed nowhere else
+  // the installation takes longer than a code is good for, so it asks for the code at its end
   return html`<section class="cpa" key="add"><h2 class="h2">Add a computer</h2><ol>
-<li><b>1. Get Evoflock onto the new one</b><p class="sm">Download it there as you did here, and open a terminal in its folder.</p></li>
-<li><b>2. Run this there</b><div class="cpk"><code class="mn">${p.command}</code><button type="button" class="tx" onclick=${() => copy(p.command)}>Copy</button></div><p class="sm" role="status">${left > 0 ? `Works once, for ${left} more ${left === 1 ? 'minute' : 'minutes'}.` : 'This code is too old now.'}</p><button type="button" class="tx" ?disabled=${cx.state.busy} onclick=${() => code(cx)}>New code</button></li>
+<li><b>1. Run this in a terminal there</b><div class="cpk"><code class="mn">${p.command}</code><button type="button" class="tx" aria-label="Copy the command" onclick=${() => copy(p.command)}>Copy</button></div><p class="sm">It takes 5 to 20 minutes, on Debian, Ubuntu or Raspberry Pi OS.</p></li>
+<li><b>2. Type this code when it asks</b><div class="cpk"><code class="mn">${p.code}</code><button type="button" class="tx" aria-label="Copy the code" onclick=${() => copy(p.code)}>Copy</button></div><p class="sm" role="status">${left > 0 ? `Works once, for ${left} more ${left === 1 ? 'minute' : 'minutes'}. Get a new one if it takes longer.` : 'This code is too old now.'}</p><button type="button" class="tx" ?disabled=${cx.state.busy} onclick=${() => code(cx)}>New code</button></li>
 <li><b>3. It shows up here</b><p class="sm">Then you can wake a creature on it.</p></li></ol></section>`
 }
 

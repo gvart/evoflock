@@ -32,7 +32,7 @@ test('Settings › Hosts: a code to pair with, the hosts and their state, removi
     assert.equal(p.status, 200)
     assert.match(p.body.code, /^\w{4}-\w{4}-\w{2}$/)
     assert.equal(p.body.expiresAt, T0 + 600_000)
-    assert.equal(p.body.command, `sudo bash install.sh --pair ${p.body.code} --observatory ${w.base}`)
+    assert.equal(p.body.command, `curl -fsSL https://evoflock.com/install.sh | bash -s -- --join ${w.base}`)
     assert.equal((await fetch(w.base + '/api/hosts/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401)
     const a = await agent(hosts, 'attic')
     await fed.poll()

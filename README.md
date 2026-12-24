@@ -51,7 +51,13 @@ creatures.
 The app is not signed yet, so Windows and macOS warn before the first start.
 [What to press then](desktop/README.md#pack-it).
 
-No app, or more machines? [Install it yourself](docs/self-hosting.md), with a script or with `docker compose`.
+No app? One command, on any computer that stays on. On Debian, Ubuntu and Raspberry Pi OS it needs no Docker; on a Mac it does:
+
+```bash
+curl -fsSL https://evoflock.com/install.sh | bash
+```
+
+[More about it](docs/self-hosting.md), and how more computers join one house.
 
 ### What they think with
 

@@ -146,7 +146,7 @@ test('computers: how each stands, one taken out after a question, and a code to 
   const now = Date.now(), hosts = [{ id: 'h1', name: 'attic', url: 'http://attic.local:8081', status: 'online', lastSeen: now }, { id: 'h2', name: 'garden', url: 'http://garden.local:8081', status: 'unreachable', lastSeen: now - 3 * 3_600_000 }]
   await page.route('**/api/hosts', (r) => r.fulfill({ json: { hosts } }))
   await page.route('**/api/hosts/h2', (r) => { hosts.pop(); return r.fulfill({ json: { ok: true } }) })
-  await page.route('**/api/hosts/pair', (r) => r.fulfill({ json: { code: 'FERN-4418', expiresAt: Date.now() + 9.5 * 60_000, command: 'sudo bash install.sh --pair FERN-4418 --observatory http://here:8080' } }))
+  await page.route('**/api/hosts/pair', (r) => r.fulfill({ json: { code: 'FERN-4418', expiresAt: Date.now() + 9.5 * 60_000, command: 'curl -fsSL https://evoflock.com/install.sh | bash -s -- --join http://here:8080' } }))
   const wrong = await enter(page, '#/computers')
   await expect(page.getByText('Three computers, one can’t be reached.')).toBeVisible()
   await expect(page.locator('article').filter({ hasText: 'garden' })).toContainText('3 h ago')
@@ -155,7 +155,8 @@ test('computers: how each stands, one taken out after a question, and a code to 
   await page.getByRole('button', { name: 'Take it out', exact: true }).click()
   await expect(page.getByText('Two computers, both on.')).toBeVisible()
   await press(page, 'Get a code for it')
-  await expect(page.getByText('sudo bash install.sh --pair FERN-4418')).toBeVisible()
+  await expect(page.getByText('bash -s -- --join http://here:8080')).toBeVisible()
+  await expect(page.getByText('FERN-4418')).toBeVisible()
   await expect(page.getByText('Works once, for 10 more minutes.')).toBeVisible()
   hosts.push({ id: 'h3', name: 'kitchen', url: 'http://kitchen.local:8081', status: 'online', lastSeen: Date.now() })
   await expect(page.getByRole('heading', { name: 'kitchen is here' })).toBeVisible({ timeout: 8000 })
