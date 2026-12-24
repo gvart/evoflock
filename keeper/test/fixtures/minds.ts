@@ -10,6 +10,7 @@ import { writeSetup } from '../../src/setup.ts'
 import { readSecret, writeSecret } from '../../src/minds.ts'
 import type { HelperEnv } from '../../src/helper.ts'
 import { centralFor } from '../../src/central-accounts.ts'
+import { takeBack } from '../../src/connections.ts'
 import { BASE, saveKey, saveModel, type ModelEntry } from '../../src/models.ts'
 import type { Prices } from '../../src/prices.ts'
 
@@ -24,7 +25,7 @@ export function mindWorld(o: { alive?: boolean; login?: boolean; relayPort?: num
   const l = lifeWorld()
   const { e } = l
   writeSetup(c.roots.keeperData, { setupDone: true, passwordChanged: true, choices: {} })
-  const models = join(c.root, 'models'), accounts = join(c.root, 'accounts')
+  const models = join(c.root, 'models'), accounts = join(c.root, 'accounts'), connections = join(c.root, 'connections')
   const envFile = join(l.root, 'creature.env')
   if (o.login !== false) writeFileSync(envFile, LOGIN)
   const brain = join(e.dataDir, 'brain.db')
@@ -45,8 +46,9 @@ export function mindWorld(o: { alive?: boolean; login?: boolean; relayPort?: num
     life: { keeperData: e.keeperData, livesDir: e.livesDir, ops: e.ops },
     mind: { dir: models, creature: 1, url: 'http://127.0.0.1:8091/v1', readEnv: () => readSecret(envFile), writeEnv: (s) => writeSecret(envFile, s), ready: () => program.there },
     central: centralFor(accounts, 1),
+    disconnect: () => takeBack(connections, 1),
   }
-  const s = makeSteward({ roots: c.roots, host: c.host, one, clock: e.clock, owner: () => e.owner, accounts, models: { dir: models, relayPort: o.relayPort ?? 8091,
+  const s = makeSteward({ roots: c.roots, host: c.host, one, clock: e.clock, owner: () => e.owner, accounts, connections, models: { dir: models, relayPort: o.relayPort ?? 8091,
     lists: async (provider, ids, key) => { listed.asked.push([provider, ids, key]); const now = typeof listed.now === 'function' ? listed.now(key) : listed.now; if (now instanceof Error) throw now; return Object.assign(now.filter((m) => ids.includes(m.id)), (now as Prices).open ? { open: true as const } : {}) },
     ...(o.test ? { test: o.test } : {}) } })
   const mindOf = (id: number) => { const t = read(join(id === 1 ? e.dataDir : pathsOf(c.roots, id).data, 'control', 'mind.json')); return t ? JSON.parse(t) : null }
@@ -67,5 +69,5 @@ export function mindWorld(o: { alive?: boolean; login?: boolean; relayPort?: num
   }
   mkdirSync(join(e.dataDir, 'control'), { recursive: true })
   engineAt(e.creatureHome)
-  return { ...c, l, e, s, one, models, accounts, envFile, services, broken, program, brain, mindOf, wake, add, addPaid, saved, listed, env: () => read(envFile), envOf: (id: number) => read(pathsOf(c.roots, id).envFile), dataOf: (id: number) => pathsOf(c.roots, id).data }
+  return { ...c, l, e, s, one, models, accounts, connections, envFile, services, broken, program, brain, mindOf, wake, add, addPaid, saved, listed, env: () => read(envFile), envOf: (id: number) => read(pathsOf(c.roots, id).envFile), dataOf: (id: number) => pathsOf(c.roots, id).data }
 }

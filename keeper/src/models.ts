@@ -77,8 +77,8 @@ export function groupId(text: string, name: string): number | null {
   const gid = Number(text.split('\n').map((l) => l.split(':')).find((f) => f[0] === name)?.[2] || NaN)
   return Number.isInteger(gid) ? gid : null
 }
-/** Its folder, as the installer makes it: closed to everyone else from the first moment. */
-function makeDir(dir: string): void {
+/** A folder of ours that the relay reads, as the installer makes it: closed to everyone else from the first moment. */
+export function makeDir(dir: string): void {
   if (existsSync(dir)) return
   const root = process.getuid?.() === 0
   const gid = root ? groupId(readFileSync('/etc/group', 'utf8'), 'keeper-relay') : null

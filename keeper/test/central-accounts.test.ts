@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import { accountsWorld as world, forum, mail, SECRET } from './fixtures/accounts-world.ts'
 import { holdOpen } from './fixtures/brain.ts'
 import { PASSWORD } from './fixtures/seed.ts'
-import { sweep } from '../src/central-accounts.ts'
+import { lockAccounts, sweep, unlockAccounts } from '../src/central-accounts.ts'
+import { keyFor } from '../src/seal.ts'
 import { pathsOf } from '../src/creatures.ts'
 import { readBirth } from '../src/lifecycle.ts'
 import type { EventLog } from '../src/log.ts'
@@ -22,8 +23,12 @@ test('an account is kept in a folder only root can open, given to nobody by itse
   const w = world()
   const id = await w.add()
   assert.equal(statSync(w.m.accounts).mode & 0o777, 0o700)
-  assert.equal(statSync(join(w.m.accounts, 'accounts.json')).mode & 0o777, 0o600)
-  assert.deepEqual(readdirSync(w.m.accounts), ['accounts.json'])
+  assert.equal(statSync(join(w.m.accounts, 'accounts.sealed')).mode & 0o777, 0o600)
+  assert.deepEqual(readdirSync(w.m.accounts), ['accounts.sealed'])
+  // encrypted, and its key is not beside it
+  plain(readFileSync(join(w.m.accounts, 'accounts.sealed'), 'utf8'))
+  assert.doesNotMatch(readFileSync(join(w.m.accounts, 'accounts.sealed'), 'utf8'), /Mail|robin/)
+  assert.equal(statSync(keyFor(w.m.accounts, 'accounts')).mode & 0o777, 0o600)
   assert.deepEqual(w.saved(), [{ id, ...mail }])
   const l = await w.list()
   assert.deepEqual(l, { accounts: [{ id, service: 'Mail', username: 'robin@example.org', note: mail.note, who: [], others: [] }], creatures: [{ creature: 1 }, { creature: 2 }, { creature: 3 }], own: [] })
@@ -291,7 +296,7 @@ test('of the ones a creature made itself the first 50 are listed', async () => {
 test('half-written files with secrets are cleared in the list\'s folder at the helper\'s start, and in a creature\'s home at its death and at a birth', async () => {
   const w = world()
   await w.add()
-  const at = [join(w.m.accounts, 'accounts.json.0123456789ab.tmp'), ...[1, 2, 3].map((n) => `${w.file(n)}.0123456789ab.tmp`)]
+  const at = [join(w.m.accounts, 'accounts.sealed.0123456789ab.tmp'), ...[1, 2, 3].map((n) => `${w.file(n)}.0123456789ab.tmp`)]
   const left = () => at.map((f) => existsSync(f))
   for (const f of at) writeFileSync(f, 'SENTINEL')
   sweep(w.m.accounts)
@@ -312,7 +317,7 @@ test('a list that cannot be read is never taken for an empty one, and what is in
   const w = world()
   const id = await w.add()
   await w.give(id, 2)
-  const file = join(w.m.accounts, 'accounts.json')
+  const file = join(w.m.accounts, 'accounts.sealed')
   for (const text of ['SENTINEL{', '{}', '[{"service":"SENTINEL"}]']) {
     writeFileSync(file, text)
     for (const c of [{ do: 'account-list' }, { do: 'account-add', account: forum }, { do: 'account-remove', id }, { do: 'account-give', id, creature: 3, give: true }]) {
@@ -423,7 +428,7 @@ test('a birth takes back all that was ever given to that place, also when its li
     await lastBirth
   }
   // a list that cannot be read or saved: nobody is born, as somebody could inherit
-  const file = join(w.m.accounts, 'accounts.json'), was = readFileSync(file, 'utf8')
+  const file = join(w.m.accounts, 'accounts.sealed'), was = readFileSync(file, 'utf8')
   rmSync(w.file(1), { force: true })
   writeFileSync(file, 'SENTINEL{')
   await born()
@@ -473,4 +478,71 @@ test('over the web: each creature\'s own log says that its file was written, and
     assert.deepEqual(of(x.log).map((p) => [p.do, p.ok]), [['account-add', true], ['account-give', true], ['account-change', true], ['account-remove', true]])
     plain([of(two), of(x.log), log()])
   } finally { await x.close(); two.close() }
+})
+
+test('a plain list from before is encrypted once, again without harm, and can be made plain for an older version', async (t) => {
+  logged(t)
+  const w = world()
+  const dir = w.m.accounts, old = join(dir, 'accounts.json'), sealed = join(dir, 'accounts.sealed'), key = keyFor(dir, 'accounts')
+  const list = [{ id: 'a1', ...mail, given: [{ creature: 2, life: 1 }] }, { id: 'a2', ...forum, was: [{ service: 'Forum', username: 'r' }] }]
+  assert.equal(lockAccounts(dir), null, 'nothing there')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(old, JSON.stringify(list))
+  w.write(2, [{ ...mail, by: 'maker' }])
+  // used as it is until it is moved
+  assert.deepEqual((await w.list()).accounts.map((a) => a.id), ['a1', 'a2'])
+  assert.equal(lockAccounts(dir), 2)
+  assert.deepEqual([existsSync(old), w.saved()], [false, list])
+  assert.equal(lockAccounts(dir), null)
+  // whoever had one still has it, and nobody else
+  assert.deepEqual((await w.list()).accounts.map((a) => a.who), [[{ creature: 2 }], []])
+
+  // stopped after the new one was written, before the old one was gone
+  writeFileSync(old, JSON.stringify(list))
+  assert.equal(lockAccounts(dir), 2)
+  assert.deepEqual([existsSync(old), w.saved()], [false, list])
+
+  // back, and forward again
+  assert.equal(unlockAccounts(dir), 2)
+  assert.deepEqual([existsSync(sealed), JSON.parse(readFileSync(old, 'utf8')), statSync(old).mode & 0o777], [false, list, 0o600])
+  assert.equal(unlockAccounts(dir), null)
+  assert.equal(lockAccounts(dir), 2)
+  assert.deepEqual(w.saved(), list)
+
+  // an older version began a list of its own meanwhile: neither is thrown away
+  writeFileSync(old, JSON.stringify([{ id: 'a3', ...forum }]))
+  const both = [readFileSync(old, 'utf8'), readFileSync(sealed, 'utf8')]
+  for (const f of [lockAccounts, unlockAccounts]) assert.throws(() => f(dir), /two lists/)
+  const r = await w.m.s.handle({ do: 'account-add', account: { ...forum, username: 'x' } })
+  assert.deepEqual([r.status, /two lists/.test(r.error!)], [500, true]); plain(r)
+  assert.deepEqual([readFileSync(old, 'utf8'), readFileSync(sealed, 'utf8')], both)
+  rmSync(old)
+
+  // without its key, or with another one: refused, and no new key is made over it
+  const was = readFileSync(key, 'utf8')
+  rmSync(key)
+  assert.equal((await w.m.s.handle({ do: 'account-add', account: { ...forum, username: 'x' } })).status, 500)
+  assert.equal(existsSync(key), false)
+  writeFileSync(key, 'ab'.repeat(32))
+  assert.throws(() => unlockAccounts(dir), /cannot be read/)
+  assert.equal(readFileSync(sealed, 'utf8'), both[1])
+  writeFileSync(key, was)
+  assert.deepEqual(w.saved(), list)
+})
+
+test('a plain list that cannot be encrypted stays, and what is in it is not said', (t) => {
+  const log = logged(t)
+  const w = world()
+  const old = join(w.m.accounts, 'accounts.json')
+  mkdirSync(w.m.accounts, { recursive: true })
+  writeFileSync(old, 'SENTINEL{')
+  assert.throws(() => lockAccounts(w.m.accounts), (err: Error) => !/SENTINEL/.test(err.message))
+  assert.equal(readFileSync(old, 'utf8'), 'SENTINEL{')
+  // no place for the key
+  writeFileSync(old, JSON.stringify([{ id: 'a1', ...forum }]))
+  writeFileSync(join(w.m.accounts, '..', 'creature-keys'), '')
+  assert.throws(() => lockAccounts(w.m.accounts))
+  assert.equal(JSON.parse(readFileSync(old, 'utf8')).length, 1)
+  assert.equal(existsSync(join(w.m.accounts, 'accounts.sealed')), false)
+  plain(log())
 })
