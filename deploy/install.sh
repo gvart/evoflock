@@ -58,6 +58,7 @@ if (( agent )); then
 fi
 stage=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 [[ -f "$stage/engine.bundle" && -d "$stage/keeper/src" ]] || { echo "missing $stage/engine.bundle or $stage/keeper/src" >&2; exit 1; }
+cd /   # a home that only its owner may read stops git and npm, which run as other users
 
 say() { printf '\n== %s\n' "$*"; }
 as_creature() { runuser -u creature -- env HOME=/home/creature "$@"; }
