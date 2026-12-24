@@ -15,6 +15,8 @@ Then it shows that observatory in a window of its own. The agents don't stop whe
 - **The edge of the screen.** With the window closed they look over the bottom edge. Press one to write to it. These are
   the same messages as in Talk.
 - **A key for every program:** Alt and Space (Option and Space on a Mac) opens the chat. You can choose another one.
+- **Links from [evoflock.com](https://evoflock.com):** "Open in Evoflock" on an agent's page (`evoflock://agents/@maker/agent`, or with `/v/3`), and two
+  from its mixing table (`evoflock://mix/@maker/agent/@maker/agent`), open the app and show them. Nothing is brought in before you press the button.
 - **App settings:** start with the computer, what happens when you close the window, what to be told about, light or dark,
   and new versions, which it gets by itself. The observatory's own settings page can show and change them too.
 

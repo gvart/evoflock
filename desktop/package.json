@@ -38,6 +38,14 @@
       "repo": "wren",
       "releaseType": "draft"
     },
+    "protocols": [
+      {
+        "name": "Evoflock",
+        "schemes": [
+          "evoflock"
+        ]
+      }
+    ],
     "npmRebuild": false,
     "directories": {
       "output": "dist",
