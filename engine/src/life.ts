@@ -29,7 +29,8 @@ import type { Left, Purse } from "./purse.ts";
 import { accountNames } from "./accounts.ts";
 import { calledInRoom, markHeard, pending, readParcel, Rooms } from "./chat.ts";
 import type { ChatClient, Extra } from "./chat.ts";
-import { connectionLines, CONNECTIONS_KEY, connectionsFrom } from "./connections.ts";
+import { askedLines, connectionLines, CONNECTIONS_KEY, connectionsFrom } from "./connections.ts";
+import { ROLE_KEY, roleLines, type RoleClient } from "./roles.ts";
 import { boardBirth, boardChange, hasBoard, OWN_BOARDS_KEY, type BoardClient, type BoardNews } from "./board.ts";
 import { decay } from "./forget.ts";
 import { SLEEP_SYSTEM, applySleep, dreamFragments, gatherMaterial, parseSleep, sleepDue, sleepPrompt } from "./sleep.ts";
@@ -102,6 +103,8 @@ export type LifeDeps = {
   board?: BoardClient | null;
   /** the chat with rooms, when this host has one */
   chat?: ChatClient | null;
+  /** its role, when this host can give one */
+  roles?: RoleClient | null;
   /** what is left of the money for its model; null without such a model */
   purse?: Purse | null;
   /** the folder of its canvas; without it none is told of */
@@ -169,6 +172,7 @@ export class Life {
   private outMs: number | null = null;
   private boardNews: BoardNews | null | undefined = undefined;
   private connections: string | undefined = undefined;
+  private role: string | undefined = undefined;
   private lastDecision = "";
   private lastBeat = 0;
   private started: EngineStart;
@@ -241,6 +245,7 @@ export class Life {
       this.paused = pause;
       journal.write(pause ? "paused" : "resumed", this.running?.id ?? null, {});
     }
+    const asked = this.askedToRest(ctl, now);
     if (this.running) {
       const r = this.running;
       if (r.over) return;
@@ -290,6 +295,13 @@ export class Life {
             this.writeEnd(r, c);
             journal.write("wake-ending", r.id, { why, endsAt: r.endsAt });
           }
+        }
+        // told to rest from outside: it has time to finish. Its last wake is its own
+        if (asked && !r.ending && !r.last) {
+          r.ending = "asked";
+          r.endsAt = Math.min(r.endsAt, now + ENDING_GRACE_MS);
+          this.writeEnd(r, c);
+          journal.write("wake-ending", r.id, { why: "asked", endsAt: r.endsAt });
         }
         if (now >= r.endsAt) this.abort("limit");
       }
@@ -384,9 +396,15 @@ export class Life {
     // not on a board as far as it knows, and the board out of reach: there is nothing to say
     if (this.boardNews === null && !hasBoard(brain, older)) this.boardNews = undefined;
     // what it was given to use outside, asked in the same way; when nobody answers it keeps the tools it had
-    const given = await connectionsFrom(c.dataDir)?.list();
+    const connections = connectionsFrom(c.dataDir);
+    const given = await connections?.list();
     if (given !== null) brain.setState(CONNECTIONS_KEY, given?.length ? "1" : "");
-    this.connections = given === null && !brain.state(CONNECTIONS_KEY) ? undefined : connectionLines(given);
+    // answers since its last wake that really happened
+    const told = brain.lastWakes(20, "wake").find((w) => w.status !== "limit" && w.status !== "error")?.startedAt ?? 0;
+    this.connections = given === null && !brain.state(CONNECTIONS_KEY) ? undefined : [connectionLines(given), given?.length ? askedLines(await connections!.asked(), told) : undefined].filter(Boolean).join("\n") || undefined;
+    const role = await this.d.roles?.mine();
+    if (role !== undefined || !this.d.roles) brain.setState(ROLE_KEY, role ? "1" : "");
+    this.role = roleLines(role, told);
     this.start(reason, last ?? null, energyLevel(es, c), c, ctl, overrode);
   }
 
@@ -561,6 +579,17 @@ export class Life {
     return Math.min(win.maxWakeMs === null ? win.endsAt : r.startedAt + win.maxWakeMs, win.endsAt);
   }
 
+  // whether control/rest-now ({ at }) is there, for the wake that runs: used up at once, and one from before it began,
+  // or that finds nothing awake, comes to nothing
+  private askedToRest(ctl: string, now: number): boolean {
+    const file = path.join(ctl, "rest-now");
+    if (!fs.existsSync(file)) return false;
+    const at = readAt(file);
+    fs.rmSync(file, { force: true });
+    const r = this.running;
+    return !!r && !r.sleep && !r.over && at !== null && at >= r.startedAt && at <= now + MIN;
+  }
+
   private endFile(c: Config): string {
     return path.join(c.dataDir, WAKE_END_FILE);
   }
@@ -569,7 +598,7 @@ export class Life {
   private writeEnd(r: Running, c: Config): void {
     try {
       // nothing refills after its last wake
-      const why = this.counted() && r.ending ? (r.last ? null : "money") : r.ending;
+      const why = this.counted() && r.ending && r.ending !== "asked" ? (r.last ? null : "money") : r.ending;
       fs.writeFileSync(this.endFile(c), JSON.stringify({ wakeId: r.id, endsAt: r.endsAt, why, zone: localZone(c.timeZone), ...(r.last ? { last: true } : {}) }));
     } catch (e) {
       this.d.journal.write("wake-end-error", r.id, { error: e instanceof Error ? e.message : String(e) });
@@ -599,6 +628,7 @@ export class Life {
       accounts: accountNames(c.accountsFile),
       accountsFile: tilde(c.accountsFile),
       connections: this.connections,
+      role: this.role,
       board: this.boardNews,
       previousWakeAt: brain.lastWakes(2, "wake").find((x) => x.id !== wakeId)?.startedAt ?? null,
     };

@@ -12,12 +12,12 @@ import { openBrainDb } from "../src/db.ts";
 import { openJournal } from "../src/journal.ts";
 import { Brain } from "../src/brain.ts";
 import { selfTools } from "../src/selftools.ts";
-import { connectionLines, CONNECTIONS_KEY, connectionsFrom } from "../src/connections.ts";
+import { askedLines, connectionLines, CONNECTIONS_KEY, connectionsFrom } from "../src/connections.ts";
 
 const SOUND = Buffer.from([0xff, 0xfb, 0x00, 0x80, 0xfe]);
 
 /** What answers for the connections, with one of them, and the tools of a creature that was given it. */
-async function world(t: { after(fn: () => unknown): void }, has = true) {
+async function world(t: { after(fn: () => unknown): void }, has = true, answers: Record<string, unknown> = {}) {
   const seen: { method: string; url: string; auth?: string; body: any }[] = [];
   const server = http.createServer((req, res) => {
     let b = "";
@@ -25,6 +25,8 @@ async function world(t: { after(fn: () => unknown): void }, has = true) {
       const body = b ? JSON.parse(b) : null;
       seen.push({ method: req.method!, url: req.url!, auth: req.headers.authorization, body });
       const send = (s: number, v: unknown) => { res.writeHead(s, { "content-type": "application/json" }); res.end(JSON.stringify(v)); };
+      const set = answers[`${req.method} ${req.url}`];
+      if (set) return send(200, set);
       if (req.url === "/connections") return send(200, { connections: [{ id: "c1", name: "House", kind: "Home Assistant", may: "look" }, { id: 5 }] });
       if (req.url !== "/connections/c1") return send(404, { error: { message: "you have no such connection" } });
       if (req.method === "GET") return send(200, { id: "c1", name: "House", guide: "# What it is\nA house.", values: [{ name: "Address", value: "http://house" }] });
@@ -57,7 +59,7 @@ test("the tools for connections are there only while it has one", async (t) => {
   const names = async () => (await (await w.client()).listTools()).tools.map((x) => x.name).filter((n) => n.startsWith("connection_"));
   assert.deepEqual(await names(), []);
   w.brain.setState(CONNECTIONS_KEY, "1");
-  assert.deepEqual(await names(), ["connection_guide", "connection_use"]);
+  assert.deepEqual(await names(), ["connection_guide", "connection_use", "connection_answers"]);
   fs.rmSync(w.file);
   assert.deepEqual(await names(), []);
 });
@@ -97,4 +99,31 @@ test("a wake is told what it was given, names as data; nothing when there is not
   fs.writeFileSync(w.file, JSON.stringify({ url: "http://127.0.0.1:1", token: "x" }));
   assert.equal(await connectionsFrom(w.dir)!.list(), null);
   for (const text of ["{", "null", '{"url":1}']) { fs.writeFileSync(w.file, text); assert.equal(connectionsFrom(w.dir), null); }
+});
+
+test("where its person has to say yes: it is told so, then what came of it, once; and it can read the answer", async (t) => {
+  const list = [{ id: "c1", name: "House", kind: "Home Assistant", may: "alone" as const, asks: true }];
+  assert.match(connectionLines(list)!, /your person has to say yes to each change first/);
+  const asked = (over: object) => ({ id: "cabc", name: "House", method: "POST", path: "/lamp", state: "done", answeredAt: 50, status: 200, say: null, ...over });
+  assert.match(askedLines([asked({})], 40)!, /- cabc, POST "\/lamp" with "House": they said yes, and it answered 200/);
+  assert.match(askedLines([asked({ state: "no", say: "too late" })], 40)!, /they said no: "too late"/);
+  assert.match(askedLines([asked({ state: "gone", say: "nobody answered for 7 days" })], 40)!, /not made: nobody answered/);
+  for (const none of [askedLines([asked({})], 50), askedLines([asked({ state: "waiting", answeredAt: null })], 0), askedLines([], 0), askedLines(null, 0)]) assert.equal(none, undefined);
+
+  const w = await world(t, true, {
+    "POST /connections/c1": { status: 202, headers: {}, waits: "cabc", body: Buffer.from("This waits for a yes.").toString("base64") },
+    "GET /connections/asks": { asks: [asked({}), { id: 5 }] },
+    "GET /connections/asks/cabc": { ...asked({}), answer: { status: 200, headers: {}, body: SOUND.toString("base64") } },
+    "GET /connections/asks/cdef": asked({ id: "cdef", state: "no" }),
+  });
+  w.brain.setState(CONNECTIONS_KEY, "1");
+  const c = await w.client();
+  const call = async (name: string, args: object) => ((await c.callTool({ name, arguments: args as any })) as any).content[0].text as string;
+  assert.equal(await call("connection_use", { connection: "c1", method: "POST", path: "/lamp", save_as: "x", why: "it is dark" }), "This waits for a yes.");
+  assert.equal(w.seen.at(-1)!.body.why, "it is dark");
+  assert.equal(fs.existsSync(path.join(w.home, "x")), false);
+  assert.match(await call("connection_answers", {}), /^- cabc, .*answered 200$/);
+  assert.match(await call("connection_answers", { id: "cabc", save_as: "a.mp3" }), /Saved 5 bytes/);
+  assert.deepEqual(fs.readFileSync(path.join(w.home, "a.mp3")), SOUND);
+  assert.match(await call("connection_answers", { id: "cdef" }), /they said no/);
 });

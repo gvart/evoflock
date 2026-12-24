@@ -41,8 +41,11 @@ import { finePayload, finesIn, forgetPayload, sameAct } from './fine.ts'
 import { addHosts, Gathering, machineOf, reasonsOf, type One } from './needs.ts'
 import { doMany, readSteps, type Doer, type Outcome } from './many.ts'
 import { cutSteps, stepsOf, stepsText, versionBefore } from './steps.ts'
-import type { ConnectionCommand } from './connections.ts'
+import type { AnyCommand } from './helper-client.ts'
+import { askText, type Ask } from './asks.ts'
 import { connectionPages } from './web-connections.ts'
+import { rolePages, type House } from './web-roles.ts'
+import { howIs } from './role-serve.ts'
 import { habitsFrom, projectsFrom, type Habit, type GoalRow } from './origins.ts'
 import { readLives, review, summary, withoutBrain, type LifeEntry, type Life } from './lives.ts'
 import { lifeAt, readPause } from './pause.ts'
@@ -67,7 +70,7 @@ export type WebOptions = {
   brainPath: string
   shotsDir: string
   backupDir?: string
-  send(c: Command | ClaudeCommand | ModelCommand | AccountCommand | GenomeCommand | ConnectionCommand): Promise<Result>
+  send(c: AnyCommand): Promise<Result>
   clock?: Now
   publicDir?: string
   /** KEEPER_DATA/sensors.db, read only for the sensors' last sample time. */
@@ -115,7 +118,7 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
   /** the one chat of the house */
   chat?: ReturnType<typeof chatRoutes>
   /** what needs the person, over every creature, and doing something with many of them at once */
-  house?: { needs(): Promise<unknown>; many(req: IncomingMessage, res: ServerResponse): Promise<void> }
+  house?: { needs(): Promise<unknown>; many(req: IncomingMessage, res: ServerResponse): Promise<void>; /** whom roles and commands are about, and the chat */ roles: House }
   /** which creature this site is, when it is one of many */
   siteId?: number
 }
@@ -782,11 +785,12 @@ function makeSite(o: SiteOptions) {
   /** When the person last did one of these to it, not longer ago than `since`. */
   const lastDone = (since: number, sql: string) => (o.log.db.prepare(`SELECT max(at) AS at FROM events WHERE type = 'owner-command' AND source = 'keeper' AND at >= ? AND json_extract(payload, '$.ok') = 1 AND (${sql})`).get(since) as { at: number | null }).at
   /** What it needs the person for; null when nobody lives here. `unread`: its messages nobody has read; none where that is
-   *  not kept. `money`: what of its limit a day is used, by the count that keeps it. */
-  function needs(unread: number, money: { spent: number; of: number } | null): One | 'unreadable' | null {
+   *  not kept. `money`: what of its limit a day is used, by the count that keeps it.
+   *  `asks`: what it waits for a yes to, the newest first. */
+  function needs(unread: number, money: { spent: number; of: number } | null, asks: Ask[]): One | 'unreadable' | null {
     const c = creatureNow(), birth = birthNow(), t = now()
     const nothing = { today: 0, usual: null, of: null }
-    if (birth?.state === 'failed' && (c === null || c.state === 'dead')) return { name: c?.name ?? null, reasons: reasonsOf({ now: t, unborn: birth.error ?? 'its log has the details', alerts: [], paused: false, tried: null, aliveAt: null, odd: null, spent: nothing, limited: false, wrote: null }), spent: nothing, machine: [] }
+    if (birth?.state === 'failed' && (c === null || c.state === 'dead')) return { name: c?.name ?? null, reasons: reasonsOf({ now: t, unborn: birth.error ?? 'its log has the details', alerts: [], paused: false, tried: null, aliveAt: null, odd: null, spent: nothing, limited: false, asks: null, wrote: null }), spent: nothing, machine: [] }
     if (o.keeperData && (c === null || c.state === 'dead')) return null
     const today = midnight(t, itsZone())
     const b = brain((db) => {
@@ -810,6 +814,7 @@ function makeSite(o: SiteOptions) {
       tried: lastDone(t - DAY, "json_extract(payload, '$.do') = 'wake-now'"),
       limited: lastDone(today, "json_extract(payload, '$.do') IN ('creature-model', 'limits') OR json_extract(payload, '$.set.quota') IS NOT NULL") !== null,
       odd: newest ? { count: new Set(hot.map(sameAct)).size, at: newest.at, act: { kind: newest.kind, subject: newest.subject, seq: newest.seq, wakeId: newest.wakeId } } : null,
+      asks: asks.length ? { count: asks.length, at: asks[0]!.at, text: askText(asks[0]!, (id) => o.nameOf?.(id) ?? null) } : null,
       wrote: b.said ? { count: unread, ...b.said } : null,
     })
     return { name: c?.name ?? b.name, reasons, spent, machine: machineOf(alerts) }
@@ -1003,7 +1008,7 @@ function makeSite(o: SiteOptions) {
   /** `spent`: what was counted; null when that is not known. */
   const modelView = (m: ModelEntry & { broken?: true; free?: true }, spent: Spent | null = null) => ({ id: m.id, name: m.name, provider: m.provider, modelId: m.modelId, deepId: m.deepId, baseUrl: m.baseUrl, keyEnd: m.keyEnd, contextWindow: m.contextWindow, warning: windowWarning(m), test: m.test,
     money: moneyView(m, spent), priceMark: priceMark(m), ...(m.broken ? { broken: true } : {}), ...(m.free ? { free: true } : {}) })
-  const ask = (c: Command | ModelCommand | AccountCommand | GenomeCommand | ConnectionCommand): Promise<Result> => o.send(c).catch((err): Result => ({ ok: false, error: (err as Error).message }))
+  const ask = (c: AnyCommand): Promise<Result> => o.send(c).catch((err): Result => ({ ok: false, error: (err as Error).message }))
   const refusal = (res: ServerResponse, r: Result) => json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed' })
   // ---- genes, and the .genome files that were brought
   const whichOf = (q: URLSearchParams) => ({ ...(q.get('version') ? { version: q.get('version')! } : {}), ...(q.get('life') ? { life: Number(q.get('life')) } : {}) })
@@ -1124,6 +1129,9 @@ function makeSite(o: SiteOptions) {
     if (!r.ok) return json(res, r.status ?? 502, { ok: false, error: r.error ?? 'the helper failed', ...(r.who ? { who: r.who.map(withName) } : {}) })
     return json(res, 200, { ok: true, id: r.account?.id, ...(r.who ? { who: r.who.map(withName), note: r.note } : {}) })
   }
+  const roleRoute = o.house ? rolePages({ ask, json, readBody, house: o.house.roles, log: (payload, creature) => {
+    try { if (creature === undefined) o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }); else o.noteTo?.(creature, payload) } catch { /* it ran */ }
+  } }) : undefined
   const connectionRoute = connectionPages({ ask, json, readBody, withName, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
   // ending a life: its name typed back, a same-origin request, and at most END_MAX tries in END_WINDOW
   const END_MAX = 5
@@ -1542,6 +1550,7 @@ function makeSite(o: SiteOptions) {
     if (c.do.startsWith('account-')) return json(res, 400, { ok: false, error: 'accounts for all creatures have routes of their own' })
     if (c.do.startsWith('genome-') || c.do.startsWith('genes-')) return json(res, 400, { ok: false, error: 'genes have routes of their own' })
     if (c.do.startsWith('connection-')) return json(res, 400, { ok: false, error: 'connections have routes of their own' })
+    if (/^(role|group|ask)-/.test(c.do)) return json(res, 400, { ok: false, error: 'roles and what waits for a yes have routes of their own' })
     if (c.do === 'creature-end') return json(res, 400, { ok: false, error: 'a life is ended through /api/creature/end' })
     const token = cookieOf(req) ?? ''
     const prev = lastSent.get(token)
@@ -1651,6 +1660,7 @@ function makeSite(o: SiteOptions) {
     if (o.boards && await o.boards.route(req, res, path, url.searchParams)) return
     if (o.chat && await o.chat.route(req, res, path, url.searchParams)) return
     if (ownModels && await connectionRoute(req, res, path)) return
+    if (ownModels && roleRoute && await roleRoute(req, res, path, url.searchParams)) return
 
     if (method === 'GET') {
       if (path === '/api/setup') return json(res, 200, await setupView())
@@ -2198,6 +2208,8 @@ export function startWeb(o: WebOptions): Promise<Web> {
   async function needsNow() {
     const g = new Gathering((o.clock ?? systemNow)())
     const money = await moneyToday()
+    // a host agent has no connections and no roles
+    const asks = o.mtls ? [] : (await o.send({ do: 'ask-list' }).catch(() => null))?.ask?.asks?.filter((a) => a.state === 'waiting') ?? []
     let unread: Record<string, number> = {}
     // read marks are the observatory's: a host agent has none
     if (!o.mtls) try { unread = boards?.unread().talk.byCreature ?? {} } catch (err) { console.error('web: unread', err) }
@@ -2206,7 +2218,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
       await new Promise((r) => setImmediate(r))
       const s = siteOf(id)
       if (!s) continue
-      try { const n = s.needs(unread[String(id)] ?? 0, money.get(id) ?? null); if (n) g.add(id, n, n === 'unreadable' ? nameOf(id) : null) } catch (err) { console.error('web: needs', id, err); g.add(id, 'unreadable') }
+      try { const n = s.needs(unread[String(id)] ?? 0, money.get(id) ?? null, asks.filter((a) => a.creature === id)); if (n) g.add(id, n, n === 'unreadable' ? nameOf(id) : null) } catch (err) { console.error('web: needs', id, err); g.add(id, 'unreadable') }
     }
     if (fed) addHosts(g, fed.fed)
     return g.done()
@@ -2238,15 +2250,16 @@ export function startWeb(o: WebOptions): Promise<Web> {
   const say = (res: ServerResponse, status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
   const withReads = <T>(fn: (r: Reads) => T): T => { const r = new Reads(join(o.keeperData!, 'reads.db'), o.clock ?? systemNow); try { return fn(r) } finally { r.close() } }
   const places = new Map<number, { keeperData?: string; brainPath: string }>()
+  const place = (id: number) => {
+    // kept: to ask for the options opens its log
+    const p = places.get(id) ?? (id === 1 ? o : o.creatures?.options(id))
+    if (!p?.keeperData) return null
+    places.set(id, p)
+    return { keeper: p.keeperData, brain: p.brainPath }
+  }
+  const people = peopleOf({ ids: () => list().map((c) => c.id), clock: o.clock ?? systemNow, place })
   const chat = o.boardDb && o.keeperData && !o.mtls ? chatRoutes({
-    chatDb: join(dirname(o.boardDb), 'chat.db'), boardDb: o.boardDb, now: o.clock ?? systemNow, json: say, readBody,
-    people: peopleOf({ ids: () => list().map((c) => c.id), clock: o.clock ?? systemNow, place: (id) => {
-      // kept: to ask for the options opens its log
-      const p = places.get(id) ?? (id === 1 ? o : o.creatures?.options(id))
-      if (!p?.keeperData) return null
-      places.set(id, p)
-      return { keeper: p.keeperData, brain: p.brainPath }
-    } }),
+    chatDb: join(dirname(o.boardDb), 'chat.db'), boardDb: o.boardDb, now: o.clock ?? systemNow, json: say, readBody, people,
     talk: (id, count, before) => siteOf(id)?.talkRows(count, before) ?? null,
     feelings: (id) => siteOf(id)?.feelings() ?? null,
     talkUnread: (id) => withReads((r) => siteOf(id)?.talkUnread(r, id) ?? 0),
@@ -2279,7 +2292,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     readBody,
   }) : undefined
   const nameOf = (id: number) => { try { return siteOf(id)?.short().name ?? null } catch { return null } }
-  const root = makeSite({ ...rest, nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, bodyAll, boards, house: { needs: needsNow, many }, chat })
+  const root = makeSite({ ...rest, nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, bodyAll, boards, house: { needs: needsNow, many, roles: { people, chat: () => chat?.chat() ?? null, how: (id) => { const p = place(id); return howIs(p?.brain ?? '', p !== null && existsSync(join(dirname(p.brain), 'control', 'pause')), (o.clock ?? systemNow)()) } } }, chat })
 
   /** A creature of another host: the request goes on to that host as the observatory's own, with no cookie or address. */
   async function proxy(req: IncomingMessage, res: ServerResponse, r: RegExpExecArray) {
