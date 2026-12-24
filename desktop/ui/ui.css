@@ -1,0 +1,49 @@
+/* The app's own pages. Values from the design handoff ("Night landscape"), section 2. */
+:root {
+  color-scheme: dark;
+  --bg: #0C0F14; --surface: #141921; --raised: #1B222C; --pressed: #2A3340; --field: #0F1318;
+  --line: #1E2630; --edge: #333D49; --t1: #F5F2EA; --t2: #C5CACD; --t3: #98A1A8;
+  --acc: #7FD8FF; --acc-ink: #0C0F14; --acc-hi: #A6E4FF; --ok: #7BD88F; --warn: #FFB547; --warn-bg: #2A2112; --danger: #FF6E6E; --danger-bg: #2A1416;
+  --ink: #1A1220;
+  --mood-pleasant-lively: #FF9ECF; --mood-pleasant-calm: #C4A8FF; --mood-unpleasant-calm: #8FA0C0; --mood-unpleasant-lively: #D6AE9A; --mood-unknown: #7C868C;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg: #F7F6F2; --surface: #FFFFFF; --raised: #E9E7E0; --pressed: #DAD8CF; --field: #FFFFFF;
+    --line: #DEDCD4; --edge: #B9B8B0; --t1: #14181C; --t2: #3B4349; --t3: #525A61;
+    --acc: #085C82; --acc-ink: #F7F6F2; --acc-hi: #0C557A; --ok: #1E7038; --warn: #8A5200; --warn-bg: #FBF0DC; --danger: #B3261E; --danger-bg: #FBE9E7;
+  }
+}
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--t1); font: 400 16px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; overflow: hidden; -webkit-user-select: none; user-select: none; }
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+h1 { font-size: 32px; font-weight: 650; letter-spacing: -.025em; line-height: 1.15; }
+h2 { font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
+.small { font-size: 14px; color: var(--t3); }
+.serif { font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif; font-size: 19px; color: var(--t2); }
+.btn { min-height: 44px; padding: 0 18px; border: 1px solid var(--edge); border-radius: 13px; background: none; font-weight: 600; }
+.btn:hover { background: var(--raised); }
+.btn.main { border-color: var(--acc); background: var(--acc); color: var(--acc-ink); }
+.btn.main:hover { background: var(--acc-hi); }
+.btn:disabled { opacity: .55; cursor: default; }
+.text-btn { min-height: 32px; padding: 0 8px; border: 0; border-radius: 9px; background: none; color: var(--acc); font-weight: 600; }
+.text-btn:hover { background: var(--raised); }
+.field { width: 100%; min-height: 44px; padding: 10px 14px; border: 1px solid var(--edge); border-radius: 12px; background: var(--field); }
+.bad { color: var(--danger); }
+
+/* a creature, as on the page */
+.crt { position: relative; display: inline-block; flex: none; width: 40px; height: 37px; border-radius: 52% 48% 46% 54% / 60% 58% 42% 40%; background: var(--tint, var(--mood-unknown)); box-shadow: inset -4px -5px 0 rgba(0, 0, 0, .16), inset 3px 4px 0 rgba(255, 255, 255, .28); }
+.crt i { position: absolute; top: 38%; left: 30%; width: 10%; height: 18%; border-radius: 50%; background: var(--ink); }
+.crt i + i { left: auto; right: 30%; }
+.crt.asleep i { top: 46%; left: 24%; width: 16%; height: 2px; border-radius: 2px; }
+.crt.asleep i + i { left: auto; right: 24%; }
+.crt.off { opacity: .6; }
+@media (prefers-reduced-motion: no-preference) {
+  .crt.awake { animation: bob 4s ease-in-out infinite; }
+  @keyframes bob { 50% { transform: translateY(-3px); } }
+}

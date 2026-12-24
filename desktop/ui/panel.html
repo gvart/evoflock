@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'">
+<title>Wren</title>
+<link rel="stylesheet" href="ui.css">
+<style>
+html, body { background: transparent; }
+main { max-height: 640px; overflow-y: auto; padding: 10px; border: 1px solid var(--edge); border-radius: 26px; background: var(--raised); }
+.top { display: flex; align-items: center; padding: 4px 0 8px 10px; }
+.top h1 { flex: 1; font-size: 19px; letter-spacing: -.01em; }
+.row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 58px; padding: 0 10px; border: 0; border-radius: 16px; background: none; text-align: left; }
+.row:hover { background: var(--pressed); }
+.row.act { min-height: 44px; }
+.row.act .cut { flex: 1; }
+.row > span:nth-child(2) { flex: 1; min-width: 0; }
+.row b { display: block; font-weight: 650; }
+.cut { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#who { max-height: 300px; overflow-y: auto; }
+.wait { margin: 8px 0; padding: 12px 14px; border-radius: 16px; background: var(--warn-bg); }
+.wait b { color: var(--warn); }
+.wait p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 2px 0 10px; color: var(--t2); font-size: 14px; }
+.wait .btn { width: 100%; }
+.new { min-width: 24px; padding: 0 7px; border-radius: 12px; background: var(--acc); color: var(--acc-ink); font-size: 14px; font-weight: 650; text-align: center; }
+hr { margin: 8px 10px; border: 0; border-top: 1px solid var(--edge); }
+kbd { font: 600 14px system-ui, sans-serif; color: var(--t3); }
+</style>
+</head>
+<body>
+<main id="panel" aria-label="Wren">
+  <div class="top"><h1 id="heading" role="status"></h1><button class="text-btn" id="pause" hidden></button></div>
+  <p id="said" role="status" class="bad small"></p>
+  <div id="who"></div>
+  <div id="waits"></div>
+  <hr>
+  <button class="row act" id="write"><span class="cut">Write to someone</span><kbd id="key"></kbd></button>
+  <button class="row act" id="open"><span class="cut">Open Observatory</span></button>
+  <button class="row act" id="prefs"><span class="cut">App settings</span></button>
+</main>
+<script src="common.js"></script>
+<script src="panel.js"></script>
+</body>
+</html>

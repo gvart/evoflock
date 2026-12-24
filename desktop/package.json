@@ -1,0 +1,119 @@
+{
+  "name": "wren-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/main.ts",
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "electron": "45.8.2",
+    "electron-builder": "^26.18.0",
+    "playwright-core": "^1.66.1",
+    "typescript": "^5.9.3"
+  },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "start": "electron .",
+    "test:app": "node --test test/app.it.ts",
+    "icons": "node scripts/icons.ts",
+    "pack": "electron-builder --publish never",
+    "test:packed": "node --test test/packed.it.ts"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "description": "The observatory as a desktop app",
+  "author": "Vladlen",
+  "license": "MIT",
+  "homepage": "https://github.com/gvart/wren",
+  "build": {
+    "appId": "io.github.gvart.wren",
+    "productName": "Wren",
+    "publish": null,
+    "npmRebuild": false,
+    "directories": {
+      "output": "dist",
+      "buildResources": "assets"
+    },
+    "files": [
+      "src",
+      "ui",
+      "assets",
+      "package.json"
+    ],
+    "artifactName": "Wren-${version}-${os}-${arch}.${ext}",
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true,
+      "enableEmbeddedAsarIntegrityValidation": true
+    },
+    "win": {
+      "icon": "assets/icon.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "mac": {
+      "icon": "assets/icon.png",
+      "category": "public.app-category.utilities",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ]
+    },
+    "linux": {
+      "icon": "assets/icon.png",
+      "category": "Utility",
+      "synopsis": "The observatory as a desktop app",
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "maintainer": "gvart (https://github.com/gvart/wren)",
+      "executableName": "wren-desktop",
+      "syncDesktopName": true
+    }
+  },
+  "desktopName": "wren-desktop.desktop"
+}
