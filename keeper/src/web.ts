@@ -53,6 +53,8 @@ import { readMachine } from './machine.ts'
 import { experimentPages } from './web-experiments.ts'
 import { rolePages, type House } from './web-roles.ts'
 import { trialPages } from './web-trials.ts'
+import { Telegram, type HouseCall } from './telegram.ts'
+import { telegramRoutes } from './web-telegram.ts'
 import { answerNeed, ofAsk, ofJob, ofTrial, ofWork, type Answering } from './web-needs.ts'
 import { howIs } from './role-serve.ts'
 import type { Day } from './project-hours.ts'
@@ -99,6 +101,8 @@ export type WebOptions = {
   creatureUid?: number
   /** For tests: another address in the place of a server whose models are listed. */
   reach?(base: string): string
+  /** For tests: another address in the place of Telegram's, and how often it looks for something to tell. */
+  telegram?: { api?: string; every?: number }
   /** The zone habits count days in; the Pi's system zone by default. */
   timeZone?: string
   /** KEEPER_DATA: setup.json, lives.json, birth.json and a password set in setup. Without it, setup counts as done and nobody's life is known. */
@@ -138,6 +142,8 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
   work?: TeamProjects
   /** what single creatures do alone for the owner */
   jobs?: JobRoutes
+  /** the owner's own bot */
+  phone?: ReturnType<typeof telegramRoutes>
   /** what needs the person, over every creature, and doing something with many of them at once */
   house?: { needs(q?: URLSearchParams): Promise<Needs>; /** where an answer goes that is not for this page's own machine or helper */ answers: Pick<Answering, 'body' | 'host' | 'aside'>; many(req: IncomingMessage, res: ServerResponse): Promise<void>; /** whom roles and commands are about, and the chat */ roles: House }
   /** which creature this site is, when it is one of many */
@@ -1828,6 +1834,7 @@ function makeSite(o: SiteOptions) {
     if (o.chat && await o.chat.route(req, res, path, url.searchParams)) return
     if (o.work && await o.work.route(req, res, path)) return
     if (o.jobs && await o.jobs.route(req, res, path, url.searchParams)) return
+    if (o.phone && await o.phone(req, res, path)) return
     if (ownModels && await connectionRoute(req, res, path, url.searchParams)) return
     if (ownModels && await houseRoute(req, res, path)) return
     if (ownModels && await trialRoutes.route(req, res, path, url.searchParams)) return
@@ -1960,7 +1967,7 @@ function makeSite(o: SiteOptions) {
       if (path === '/api/genes' || path === '/api/genome') {
         const q = url.searchParams, name = q.get('name'), chosen = q.get('with')
         let c: GenesCommand
-        try { c = parseGenesCommand({ ...whichOf(q), ...(path === '/api/genes' ? { do: 'genes-get' } : { do: 'genes-give', ...(name !== null ? { name } : {}), ...(chosen !== null ? { with: chosen.split(',') } : {}) }) })! } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
+        try { c = parseGenesCommand({ ...whichOf(q), ...(path === '/api/genes' ? { do: 'genes-get' } : { do: 'genes-give', ...(name !== null ? { name } : {}), ...(chosen !== null ? { with: chosen.split(',') } : {}), ...(q.has('by') ? { by: q.get('by') } : {}), ...(q.has('licence') ? { licence: q.get('licence') } : {}), ...(q.has('edition') ? { edition: Number(q.get('edition')) } : {}) }) })! } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
         return c.do === 'genes-get' ? genesView(res, c) : genomeFile(res, c)
       }
       if (path === '/api/genomes' && !o.scoped) { const r = await ask({ do: 'genome-list' }); return r.ok ? json(res, 200, { genomes: r.genomes ?? [] }) : refusal(res, r) }
@@ -1968,7 +1975,7 @@ function makeSite(o: SiteOptions) {
       if (gf && !o.scoped) {
         if (gf[2]) return genomeFile(res, { do: 'genome-get', id: gf[1]! })
         const r = await ask({ do: 'genome-get', id: gf[1]! })
-        return r.ok ? json(res, 200, { genome: r.genome }) : refusal(res, r)
+        return r.ok ? json(res, 200, { genome: r.genome, check: r.check }) : refusal(res, r)
       }
       if (path === '/api/evolution') try { return json(res, 200, { evolution: body(true) }) } catch (err) { return json(res, 503, { error: (err as Error).message }) }
       if (path === '/api/society/evolution' && o.bodyAll && o.keeperData) return json(res, 200, { rules: readRules(o.keeperData), creatures: o.bodyAll() })
@@ -2663,7 +2670,19 @@ export function startWeb(o: WebOptions): Promise<Web> {
     readBody,
   }) : undefined
   const nameOf = (id: number) => { try { return siteOf(id)?.short().name ?? null } catch { return null } }
-  const root = makeSite({ ...rest, nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, bodyAll, boards, house: { needs: needsNow, answers, many, roles: { people, chat: () => chat?.chat() ?? null, boards: (fn) => { if (!o.boardDb) return null; const b = new Board(o.boardDb, o.clock ?? systemNow); try { return fn(b) } finally { b.close() } }, work, how: howOf } }, chat, work, jobs })
+  /** The house for the owner's Telegram: by the same addresses as the pages, signed in for as long as this runs. */
+  const inside = randomBytes(32).toString('hex')
+  const house: HouseCall = async (method, path, body) => {
+    const at = server.address()
+    if (typeof at !== 'object' || !at) throw new Error('the pages are not there yet')
+    // wherever it listens; on every address also means on this one
+    const host = at.address === '0.0.0.0' || at.address === '::' ? '127.0.0.1' : at.address, base = `http://${host.includes(':') ? `[${host}]` : host}:${at.port}`
+    const r = await fetch(`${base}/api${path}`, { method, redirect: 'error', signal: AbortSignal.timeout(120_000), headers: { cookie: `session=${inside}`, origin: base, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+    return { status: r.status, body: await r.json() }
+  }
+  const telegram = chat && jobs ? new Telegram({ dir: o.keeperData!, call: house, ...o.telegram, log: (payload) => { try { o.log.append({ at: (o.clock ?? systemNow)(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } }) : undefined
+  if (telegram) sessions.set(inside, Infinity)
+  const root = makeSite({ ...rest, nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, bodyAll, boards, house: { needs: needsNow, answers, many, roles: { people, chat: () => chat?.chat() ?? null, boards: (fn) => { if (!o.boardDb) return null; const b = new Board(o.boardDb, o.clock ?? systemNow); try { return fn(b) } finally { b.close() } }, work, how: howOf } }, chat, work, jobs, ...(telegram ? { phone: telegramRoutes({ telegram, json: say, readBody }) } : {}) })
 
   /** A creature of another host: the request goes on to that host as the observatory's own, with no cookie or address. */
   async function proxy(req: IncomingMessage, res: ServerResponse, r: RegExpExecArray) {
@@ -2782,13 +2801,14 @@ export function startWeb(o: WebOptions): Promise<Web> {
     server.once('error', reject)
     server.listen(o.port, o.host ?? '0.0.0.0', () => {
       const addr = server.address()
+      telegram?.start()
       resolve({
         server,
         port: typeof addr === 'object' && addr ? addr.port : o.port,
         warm: () => {
           for (const { id } of list()) setImmediate(() => { try { siteOf(id)?.warm() } catch (err) { console.error('web: warm', id, err) } })
         },
-        close: () => new Promise<void>((done) => {
+        close: () => (telegram?.close() ?? Promise.resolve()).then(() => new Promise<void>((done) => {
           for (const s of [root, ...sites.values()]) for (const r of s.streams) r.end()
           chat?.close()
           if (fed) fed.fed.told = null
@@ -2797,7 +2817,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
           jobs?.close()
           server.close(() => done())
           server.closeAllConnections()
-        }),
+        })),
       })
     })
   })

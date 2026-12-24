@@ -213,6 +213,9 @@ export function letAllIn(dir: string, living: Home[]): void {
   for (const p of living) if (!p.over && connections.some((c) => givenTo(c, p))) try { letIn(dir, p) } catch (err) { console.error(`connections of creature ${p.id}:`, (err as Error).message) }
 }
 
+/** The kinds that a creature was given something of, and that there are here. Never one a person made: its name is theirs. */
+export const kindsOf = (dir: string, id: number, life: number | null): string[] => [...new Set(readStore(dir).connections.filter((c) => !c.own && givenTo(c, { id, life })).map((c) => c.kind))].sort()
+export const kindsHere = (dir: string): ReadonlySet<string> => new Set(readStore(dir).connections.map((c) => c.kind))
 /** Every password and key in there, so that they can be taken out of something. */
 export const connectionSecrets = (dir: string): string[] => readStore(dir).connections.flatMap((x) => (kindFor(x)?.fields ?? []).filter(isSecret).map((f) => x.values[f.id]).filter((v): v is string => typeof v === 'string' && v !== ''))
 

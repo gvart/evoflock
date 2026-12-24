@@ -185,6 +185,12 @@ export function makeTrials(file: string, o: TrialHost) {
     write(r)
   }
 
+  function resultsFor(key: string): Tested[] {
+    const found = new Map<string, Tested>()
+    for (const r of all()) if (r.kind === 'test') { const i = r.who.findIndex((x) => x.key === key); if (i >= 0) for (const t of resultsIn(r.tests, r.cells[i]!, r.at)) if (!found.has(t.id)) found.set(t.id, t) }
+    return [...found.values()]
+  }
+
   // ---- who
   const lifeNow = (creature: number): LifeEntry | undefined => { const env = o.envFor(creature); return env?.life ? readLives(env.life.keeperData).find((l) => l.diedAt === null) : undefined }
   type Mind = Taker & { genes: Genes; of: number[]; /** how they are as one side of a pair */ side: Side }
@@ -915,10 +921,10 @@ export function makeTrials(file: string, o: TrialHost) {
     },
     /** How somebody did in the tests of the app, the newest of each: for the file of their genes. Never a test of your own, whose name can say anything. */
     resultsOf(creature: number, lifeId: number | null, version: string | null): Tested[] {
-      const key = `c ${creature} ${lifeId} ${version ?? 'now'}`, found = new Map<string, Tested>()
-      for (const r of all()) if (r.kind === 'test') { const i = r.who.findIndex((x) => x.key === key); if (i >= 0) for (const t of resultsIn(r.tests, r.cells[i]!, r.at)) if (!found.has(t.id)) found.set(t.id, t) }
-      return [...found.values()]
+      return resultsFor(`c ${creature} ${lifeId} ${version ?? 'now'}`)
     },
+    /** The same for a file that was brought: what it did here, and not what it says. */
+    resultsOfFile: (id: string): Tested[] => resultsFor(`g ${id}`),
     /** A memory was deleted for good: nothing that was made with it stays. What somebody answered may repeat it in other words, so
      *  the answers of that creature go, and what a check-up or a trainer wrote after reading it. Its points stay. */
     forget(creature: number, marks: ReadonlySet<string>): void {
