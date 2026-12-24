@@ -10,8 +10,8 @@ import type { Owner } from './creature-fs.ts'
 import { abandonBirth, isOver, readBirth } from './lifecycle.ts'
 import { readLives } from './lives.ts'
 import { ending, endSignal } from './brain-as.ts'
-import { addModel, changeModel, checkGive, checkKey, checkModelId, deleteModel, deliver, finish, forget, KEY_NO, known, LIST_AWAY, NO_PROGRAM, OLD_ENGINE, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
-import { BASE, brokenModels, CLAUDE, givens, givenTo, isPaid, isZone, keyOf, keyReader, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, sizesOf, tempToken, type ModelEntry } from './models.ts'
+import { addModel, changeModel, checkGive, checkKey, checkModelId, deleteModel, deliver, finish, forget, keyNo, known, LIST_AWAY, NO_PROGRAM, oldEngine, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
+import { BASE, brokenModels, CLAUDE, formatOf, givens, givenTo, isPaid, isZone, keyOf, keyReader, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, sizesOf, tempToken, type ModelEntry } from './models.ts'
 import { KeyRefused, servedWindow } from './look.ts'
 import type { Listed, Prices } from './prices.ts'
 import { probe } from './model-probe.ts'
@@ -180,7 +180,7 @@ export function makeSteward(o: StewardOptions) {
   /** What the lists say of these models; null when that cannot be read. Throws a Refused when it is the key. */
   async function lookUp(provider: unknown, ids: unknown[], key: string | null, quiet = false): Promise<Prices | null> {
     if (!isPaid(provider)) return []
-    try { return await o.models!.lists(provider, ids.filter((x) => typeof x === 'string'), key) } catch (err) { if (err instanceof KeyRefused) throw new Refused(400, KEY_NO); if (!quiet) console.error(`the price list of ${provider} could not be read:`, (err as Error).message); return null }
+    try { return await o.models!.lists(provider, ids.filter((x) => typeof x === 'string'), key) } catch (err) { if (err instanceof KeyRefused) throw new Refused(400, keyNo(provider)); if (!quiet) console.error(`the price list of ${provider} could not be read:`, (err as Error).message); return null }
   }
 
   const nano = (dollars: number) => Math.round(dollars * 1e9)
@@ -254,7 +254,7 @@ export function makeSteward(o: StewardOptions) {
           const old = readModels(dir).find((m) => m.id === c.id)
           // the limit of a birth was chosen for the model as it was
           if (old && 'money' in s && (s.money === null) !== !old.money && ids().some((n) => bornWith(n) === c.id)) throw new Refused(409, 'a creature is being woken with this model; try again when it lives')
-          if (old && !old.money && isObj(s.money) && usedBy(dir, old.id).some((n) => bornWith(n) !== old.id && !mindFor(n)!.mind.knowsMoney())) throw new Refused(409, OLD_ENGINE)
+          if (old && !old.money && isObj(s.money) && usedBy(dir, old.id).some((n) => bornWith(n) !== old.id && !mindFor(n)!.mind.knowsMoney(formatOf(old)))) throw new Refused(409, oldEngine(formatOf(old)))
           let no: unknown = null
           const found = 'modelId' in s || 'deepId' in s || isObj(s.money) || ('contextWindow' in s && old?.money) ? await lookUp(old?.provider, [s.modelId ?? old?.modelId, s.deepId ?? old?.deepId], listKey(dir, old?.provider, c.id, s)).catch((err) => {
             // what needs no list is changed all the same, unless it is the new key that is refused

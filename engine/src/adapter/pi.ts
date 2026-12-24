@@ -13,6 +13,9 @@ const MAX_TOKENS = 16_000; // the longest answer: what a call with a limit in mo
 const EXTENSION = path.join(import.meta.dirname, "pi-extension.ts");
 const WEBTOOLS = path.join(import.meta.dirname, "..", "webtools.ts");
 
+// how Pi calls the ways a model is spoken to
+const APIS = { chat: "openai-completions", responses: "openai-responses", gemini: "google-generative-ai" };
+
 const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === "object" && !Array.isArray(v);
 
 // Pi takes a path as the model wrote it, from the working folder, the home (~) or as file://. Claude Code
@@ -100,11 +103,23 @@ export function translatePi(ev: Record<string, unknown>, cwd: string): ModelEven
   });
 }
 
+// the status an error text of Pi starts with, in each of its ways: "402 …", "mind API error (402): …" and Google's JSON
+function statusIn(detail: string): string | undefined {
+  const plain = /^(?:mind API error \()?(\d{3})\b/.exec(detail)?.[1];
+  if (plain || !detail.startsWith("{")) return plain;
+  try {
+    const { error } = JSON.parse(detail);
+    return isObj(error) && Number.isInteger(error.code) ? String(error.code) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // the exit code says nothing: Pi exits with 0 after a model error too
 function endFrom(last: Record<string, any>, exit: string): Extract<ModelEvent, { type: "end" }> {
   if (last.stopReason === "stop" || last.stopReason === "length") return { type: "end", reason: "done", costUsd: 0 };
   const detail = String(last.errorMessage ?? `stopped before an answer (${last.stopReason}), ${exit}`);
-  const status = /^\d{3}\b/.exec(detail)?.[0];
+  const status = statusIn(detail);
   let reason: EndReason = "error";
   if (status === "402" || status === "429") reason = "limit";
   else if (status === "401" || status === "403") reason = "auth";
@@ -151,6 +166,8 @@ export function piAdapter(opts: {
   bin: string;
   url: string; // ends in /v1
   token: string;
+  format?: keyof typeof APIS; // absent is chat
+  thinks?: boolean;
   contextWindow(): number;
   mcpServers(wakeId: number): Record<string, object>;
   wakeEndFile: string;
@@ -160,9 +177,12 @@ export function piAdapter(opts: {
   const scrub = (s: string) => (opts.token ? s.replaceAll(opts.token, "[secret]") : s);
 
   function configure(dir: string, req: WakeRequest): void {
+    const format = opts.format ?? "chat";
+    // without it no thoughts are asked for, and then none can be given back for the next step
+    const reasoning = opts.thinks && format !== "chat" ? { reasoning: true } : {};
     writeConfig(dir, "models.json", {
       providers: {
-        mind: { baseUrl: opts.url, api: "openai-completions", apiKey: "$MIND_TOKEN", models: [{ id: req.model, contextWindow: opts.contextWindow(), maxTokens: MAX_TOKENS }] },
+        mind: { baseUrl: opts.url, api: APIS[format], apiKey: "$MIND_TOKEN", models: [{ id: req.model, contextWindow: opts.contextWindow(), maxTokens: MAX_TOKENS, ...reasoning }] },
       },
     });
     const quarter = Math.floor(opts.contextWindow() / 4);

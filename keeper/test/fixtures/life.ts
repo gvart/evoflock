@@ -7,7 +7,8 @@ import { writeSetup } from '../../src/setup.ts'
 /** An engine as it is now, as far as the helper looks at it: it knows of money. */
 export function engineAt(home: string): void {
   mkdirSync(join(home, 'engine', 'src'), { recursive: true })
-  for (const f of ['main.ts', 'purse.ts']) writeFileSync(join(home, 'engine', 'src', f), '// engine')
+  mkdirSync(join(home, 'engine', 'src', 'adapter'), { recursive: true })
+  for (const f of ['main.ts', 'purse.ts', 'adapter/gateway.ts']) writeFileSync(join(home, 'engine', 'src', f), '// engine')
 }
 
 export const T = Date.UTC(2026, 11, 22, 9)

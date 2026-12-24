@@ -6,8 +6,17 @@ import { dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Owner } from './creature-fs.ts'
 import { Refused } from './minds.ts'
-import type { ModelEntry } from './models.ts'
+import { formatOf, type Format, type ModelEntry } from './models.ts'
 import { PAID, SAYS } from './relay.ts'
+
+// how the program calls each way of asking, and what its entry for the model needs there: one that thinks is asked for its thoughts, or it could not go on after a tool. Claude's
+// would not fit into so short an answer, whose length nobody can lower on its way
+const SPOKEN: Record<Format, (m: ModelEntry) => { api: string; more?: object }> = {
+  chat: () => ({ api: 'openai-completions' }),
+  responses: (m) => ({ api: 'openai-responses', more: m.thinks ? { reasoning: true } : {} }),
+  gemini: (m) => ({ api: 'google-generative-ai', more: m.thinks ? { reasoning: true } : {} }),
+  messages: () => ({ api: 'anthropic-messages', more: { maxTokens: 1000 } }),
+}
 
 /** One short real run of a model, through the program a creature would think with: whether it answers, and whether it
  *  can use a tool. The errors are our own sentences; what the program or the server said goes to the log. */
@@ -30,9 +39,17 @@ const newWord = () => Array.from({ length: 4 }, () => 'bdfgklmnprstvz'[randomInt
 
 const trouble = (status = 500) => new Refused(status, 'the test could not run on this machine; the log there has the details')
 
-/** Why the server did not answer, with the likely cure. `said` starts with the status, if there was one. */
+/** The status an error text of the program begins with; Google's is JSON. 0: there was none. */
+function statusIn(said: string): number {
+  const plain = /^(?:mind API error \()?(\d{3})\b/.exec(said)?.[1]
+  if (plain || !said.startsWith('{')) return Number(plain ?? 0)
+  try { return Number(JSON.parse(said).error?.code) || 0 } catch { return 0 }
+}
+
+/** Why the server did not answer, with the likely cure. */
 function whyNot(said: string, m: ModelEntry): string {
-  const status = Number(/^\d{3}\b/.exec(said)?.[0] ?? 0)
+  // in Claude's format no credit is told as too many calls
+  const status = said.includes(PAID.credit) ? 402 : statusIn(said)
   if (status === 401 || status === 403) return 'the server does not accept the key, or wants one; enter the right key'
   if (status === 402) return 'the account at the provider has no credit left; add some there'
   // it is asked for no more than the saved price, and leaves out what the account excludes
@@ -133,13 +150,16 @@ export async function probe(m: ModelEntry, o: ProbeOptions): Promise<Result> {
     throw trouble()
   }
   const word = newWord()
+  const { api, more } = SPOKEN[formatOf(m)](m)
+  // for Claude the program adds /v1 itself
+  const baseUrl = formatOf(m) === 'messages' ? o.relayUrl.replace(/\/v1\/?$/, '') : o.relayUrl
   const dir = mkdtempSync(join(o.under ?? tmpdir(), 'test-'))
   try {
     const [home, tmp, conf] = ['home', 'tmp', 'conf'].map((d) => join(dir, d)) as [string, string, string]
     for (const d of [home, tmp, conf]) mkdirSync(d, { mode: 0o700 })
     const put = (name: string, text: string) => { writeFileSync(join(conf, name), text, { mode: 0o600 }); return join(conf, name) }
     const files = [
-      put('models.json', JSON.stringify({ providers: { mind: { baseUrl: o.relayUrl, api: 'openai-completions', apiKey: '$MIND_TOKEN', models: [{ id: m.modelId, contextWindow: 32_000 }] } } })),
+      put('models.json', JSON.stringify({ providers: { mind: { baseUrl, api, apiKey: '$MIND_TOKEN', models: [{ id: m.modelId, contextWindow: 32_000, ...more }] } } })),
       put('settings.json', JSON.stringify({ httpIdleTimeoutMs: 'disabled', cacheWarming: 'off', compaction: { enabled: false } })),
       put('word.mjs', `export default (pi) => pi.registerTool({ name: '${TOOL}', label: 'Random word', description: 'Gives one random word.', parameters: { type: 'object', properties: {} },\n`
         + `  execute: async () => ({ content: [{ type: 'text', text: 'The word is ${word}.' }], details: {} }) })\n`),

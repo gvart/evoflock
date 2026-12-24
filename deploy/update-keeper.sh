@@ -25,7 +25,7 @@ rsync -a --delete --chown=root:keeper --chmod=D0750,F0640 \
 # the relay cannot read /opt/keeper: it gets a copy of the few files it runs (its account comes with upgrade-host.sh)
 if id keeper-relay >/dev/null 2>&1; then
   install -d -m 0750 -o root -g keeper-relay /opt/keeper-relay
-  install -m 0640 -o root -g keeper-relay "$stage/keeper/src/"{main-relay,relay,formats,models,money,spend,till}.ts "$stage/keeper/package.json" /opt/keeper-relay/
+  install -m 0640 -o root -g keeper-relay "$stage/keeper/src/"{main-relay,relay,formats,format-common,format-responses,format-gemini,format-messages,models,money,spend,till}.ts "$stage/keeper/package.json" /opt/keeper-relay/
 fi
 # the life cycle: ended lives, and the engine bundle each new creature is born from
 install -d -m 0750 -o root -g keeper /var/lib/creature-lives /var/lib/keeper/engine

@@ -5,7 +5,7 @@ import { mock, type TestContext } from 'node:test'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { startFakeProvider } from '../../../engine/test/fixtures/fake-providers.mjs'
+import { startFakeProvider, type Kind } from '../../../engine/test/fixtures/fake-providers.mjs'
 import { assign, BASE, givenTo, keyReader, putGiven, readDesk, saveDesk, saveKey, saveModel, type Limit, type ModelEntry, type Money } from '../../src/models.ts'
 import { startRelay } from '../../src/relay.ts'
 import { openSpend, type Spend } from '../../src/spend.ts'
@@ -19,12 +19,21 @@ type Script = Parameters<typeof startFakeProvider>[1]
 const hour = 12 - new Date().getUTCHours()
 export const NOON = `Etc/GMT${hour === 0 ? '' : hour > 0 ? `-${hour}` : `+${-hour}`}`
 
-/** The fake provider in the place of openrouter, a relay with a real count before it, and creature 2 with the model `m1`. */
-export async function tillWorld(t: TestContext, script: Script, o: { money?: Partial<Money>; entry?: Partial<ModelEntry>; limit?: Limit } = {}) {
-  const fake = await startFakeProvider('chat', script, o.money?.price ?? PRICE)
+// the fake's name of a format: who sells its models, where they are asked, and the shortest call
+const SOLD = {
+  chat: { provider: 'openrouter', under: '/v1', path: '/v1/chat/completions', body: { stream: true, messages: [{ role: 'user', content: 'hello' }] } },
+  responses: { provider: 'openai', under: '/v1', path: '/v1/responses', body: { stream: true, input: [{ role: 'user', content: 'hello' }] } },
+  gemini: { provider: 'gemini', under: '/v1beta', path: '/v1/models/z%2Fplain:streamGenerateContent?alt=sse', body: { contents: [{ role: 'user', parts: [{ text: 'hello' }] }] } },
+  messages: { provider: 'anthropic', under: '', path: '/v1/messages?beta=true', body: { max_tokens: 16_000, stream: true, messages: [{ role: 'user', content: 'hello' }] } },
+} as const
+
+/** The fake provider in the place of a real one, openrouter where none is named, a relay with a real count before it, and creature 2 with the model `m1`. */
+export async function tillWorld(t: TestContext, script: Script, o: { money?: Partial<Money>; entry?: Partial<ModelEntry>; limit?: Limit; kind?: Kind } = {}) {
+  const kind = o.kind ?? 'chat', sold = SOLD[kind], base = BASE[sold.provider]
+  const fake = await startFakeProvider(kind, script, o.money?.price ?? PRICE)
   const dir = mkdtempSync(join(tmpdir(), 'till-'))
   const save = (money: Partial<Money> = {}, entry: Partial<ModelEntry> = {}) => {
-    const m: ModelEntry = { id: 'm1', name: 'Paid', provider: 'openrouter', modelId: 'z/plain', deepId: null, baseUrl: BASE.openrouter, keyEnd: null, contextWindow: 64_000, test: null,
+    const m: ModelEntry = { id: 'm1', name: 'Paid', provider: sold.provider, modelId: 'z/plain', deepId: null, baseUrl: base, keyEnd: null, contextWindow: 64_000, test: null,
       money: { price: PRICE, deepPrice: null, day: 2, week: 10, checkedAt: 1, ...o.money, ...money }, ...o.entry, ...entry }
     saveModel(dir, m)
     saveKey(dir, m.id, KEY, m.baseUrl)
@@ -43,10 +52,10 @@ export async function tillWorld(t: TestContext, script: Script, o: { money?: Par
   const lines: string[] = []
   const said = (['log', 'error'] as const).map((k) => mock.method(console, k, (...a: unknown[]) => { lines.push(a.join(' ')) }))
   const relay = await startRelay({ dir, port: 0, host: '127.0.0.1', keyOf: keyReader(dir), spend, clock: { now, mono: () => performance.now() + time.mono },
-    reach: (url) => { if (url === BASE.openrouter) return `${fake.url}/v1`; if (!url.startsWith('http://127.0.0.1:')) throw new Error('no real provider is called'); return url } })
+    reach: (url) => { if (url === base) return `${fake.url}${sold.under}`; if (!url.startsWith('http://127.0.0.1:')) throw new Error('no real provider is called'); return url } })
   t.after(async () => { await relay.close(); await fake.close(); real.close(); for (const m of said) m.mock.restore(); rmSync(dir, { recursive: true, force: true }) })
 
-  const open = (method: string, path: string, word: string) => request({ port: relay.port, host: '127.0.0.1', agent: false, method, path, headers: { 'content-type': 'application/json', authorization: `Bearer ${word}` } })
+  const open = (method: string, path: string, word: string, headers: object = {}) => request({ port: relay.port, host: '127.0.0.1', agent: false, method, path, headers: { 'content-type': 'application/json', ...(word ? { authorization: `Bearer ${word}` } : {}), ...headers } })
   const finish = async (req: ReturnType<typeof open>, body?: string) => {
     req.end(body)
     const [res] = await once(req, 'response') as [IncomingMessage]
@@ -55,18 +64,18 @@ export async function tillWorld(t: TestContext, script: Script, o: { money?: Par
     const v = (() => { try { return JSON.parse(text) } catch { return null } })()
     return { status: res.statusCode!, text, says: v?.error?.message as string | undefined, json: v }
   }
-  const body = (over: object = {}) => ({ model: 'z/plain', stream: true, messages: [{ role: 'user', content: 'hello' }], ...over })
-  const call = (over: object = {}, word = token) => finish(open('POST', '/v1/chat/completions', word), JSON.stringify(body(over)))
+  const body = (over: object = {}) => ({ ...(kind === 'gemini' ? {} : { model: 'z/plain' }), ...sold.body, ...over })
+  const call = (over: object = {}, word = token, path: string = sold.path, headers = {}) => finish(open('POST', path, word, headers), JSON.stringify(body(over)))
   const get = (path: string, word = token) => finish(open('GET', path, word))
   /** A call whose caller can leave: `leave` breaks its connection. */
   const start = (over: object = {}, word = token) => {
-    const req = open('POST', '/v1/chat/completions', word)
+    const req = open('POST', sold.path, word)
     req.on('error', () => {})
     req.end(JSON.stringify(body(over)))
     return { req, leave: () => req.destroy() }
   }
   /** what reached the provider as a call to a model */
-  const calls = () => fake.requests.filter((r) => r.method === 'POST')
+  const calls = () => fake.requests.filter((r) => r.method === 'POST' && !r.path.includes('count_tokens'))
   const day = (creature?: number) => real.totals('m1', creature).day
   const openNow = () => real.room({ model: 'm1', creature: 0, total: { day: 0, week: 0 }, share: null, held: { day: 0, week: 0 } }).open
   return { fake, dir, save, give, token, dies, time, now, file, spend: real, broken, lines, relay, call, get, start, calls, day, openNow }

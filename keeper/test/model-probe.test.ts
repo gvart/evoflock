@@ -6,6 +6,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, s
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import type { Reply } from '../../engine/test/fixtures/fake-providers.mjs'
 import { endUser, freshDir, probe } from '../src/model-probe.ts'
 import { readModels, tempToken } from '../src/models.ts'
 import { PAID } from '../src/relay.ts'
@@ -50,6 +51,22 @@ for (const [kind, bin, skip] of [['stand-in', fake, false], ['real program', () 
     assert.deepEqual(w.calls().map((c) => c.body.max_tokens), [1000, 1000])
     assert.ok(w.day(0) > 0)
     assert.equal(w.day(), w.day(0))
+  })
+
+  for (const way of ['responses', 'gemini', 'messages'] as const) test(`${kind}: a model that is spoken to as ${way} says is tested with a tool, asked for short answers, and counted`, { skip: skip || (kind === 'stand-in' && 'it only speaks chat') }, async (t) => {
+    const back = (r: { body: any }): Reply => ({ text: `The word is ${/The word is (\w+)\./.exec(JSON.stringify(r.body))![1]}.` })
+    const go = async (script: Parameters<typeof tillWorld>[1]) => {
+      const w = await tillWorld(t, script, { kind: way, entry: { thinks: true, modelId: 'm-1' } })
+      return { w, r: await probe(readModels(w.dir)[0]!, { bin: bin(), relayUrl: `http://127.0.0.1:${w.relay.port}/v1`, token: tempToken(w.dir, 'm1').token, timeoutMs: 30_000 }) }
+    }
+    const { w, r } = await go([{ thinking: 'hm', ...call }, back])
+    assert.deepEqual([r.answered, r.tools, r.error], [true, true, null])
+    assert.equal(w.calls().length, 2)
+    for (const { body: b } of w.calls()) assert.equal(b.max_tokens ?? b.max_output_tokens ?? b.generationConfig.maxOutputTokens, 1000)
+    assert.ok(w.day(0) > 0)
+    // what each says when the key is wrong, and when there is no credit
+    assert.match((await go([{ status: 403 }])).r.error!, /enter the right key/)
+    assert.match((await go(Array(8).fill({ status: 402 }))).r.error!, /no credit left/)
   })
 
   test(`${kind}: a model that OpenRouter does not offer at the saved price: the person hears both reasons, the creature the plain sentence`, { skip }, async (t) => {
@@ -130,6 +147,20 @@ for (const [kind, bin, skip] of [['stand-in', fake, false], ['real program', () 
     assert.doesNotMatch(said.join('\n'), /SENTINEL/)
   })
 }
+
+test('the program is told how to speak to each kind of model, and with which address', async (t) => {
+  quiet(t)
+  const spoken = async (way: 'chat' | 'responses' | 'gemini' | 'messages') => {
+    const w = await tillWorld(t, [], { kind: way, entry: { thinks: true } }), dump = join(mkdtempSync(join(tmpdir(), 'dump-')), 'dump.json')
+    await probe(readModels(w.dir)[0]!, { bin: fakePi({ dump }), relayUrl: `http://127.0.0.1:${w.relay.port}/v1`, token: tempToken(w.dir, 'm1').token, timeoutMs: 30_000 }).catch(() => {})
+    const { api, baseUrl, models: [{ id: _, contextWindow: __, ...more }] } = JSON.parse(JSON.parse(readFileSync(dump, 'utf8')).files['models.json']).providers.mind
+    return [api, baseUrl.replace(/^.*:\d+/, ''), more]
+  }
+  assert.deepEqual(await spoken('chat'), ['openai-completions', '/v1', {}])
+  assert.deepEqual(await spoken('responses'), ['openai-responses', '/v1', { reasoning: true }])
+  assert.deepEqual(await spoken('gemini'), ['google-generative-ai', '/v1', { reasoning: true }])
+  assert.deepEqual(await spoken('messages'), ['anthropic-messages', '', { maxTokens: 1000 }])
+})
 
 test('a server that says the model has no tools, or lacks it, is understood by its words', async (t) => {
   quiet(t)

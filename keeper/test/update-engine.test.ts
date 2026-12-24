@@ -6,7 +6,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { join } from 'node:path'
 
 const script = join(import.meta.dirname, '..', '..', 'deploy', 'update-engine.sh')
 
@@ -34,12 +34,12 @@ test('in container mode the engine is kept for the next births, and each creatur
   stub('install', 'mkdir -p "$(dirname "${!#}")"; cp "${@: -2}"')
   // nothing of this machine's own but what the script needs, so a podman here is not found
   const own = (n: string) => execFileSync('/bin/sh', ['-c', `command -v ${n}`], { encoding: 'utf8', env: process.env }).trim()
-  for (const n of ['node', 'git', 'bash', 'realpath']) symlinkSync(own(n), at(`bin/${n}`))
+  for (const n of ['node', 'git', 'bash', 'sh', 'env', 'realpath', 'dirname', 'cat', 'grep', 'head', 'sed', 'mkdir', 'cp', 'chmod', 'rm']) symlinkSync(own(n), at(`bin/${n}`))
   const here = at('update-engine')
   writeFileSync(here, readFileSync(script, 'utf8').replace(/^\[\[ \$EUID -eq 0 \]\].*$/m, '').replaceAll('PATH=/usr/local/bin:/usr/bin:/bin', 'PATH="$PATH"')
     .replaceAll('/run/keeper', at('run/keeper')).replaceAll('/var/lib/', `${at('var/lib')}/`).replaceAll('/opt/keeper', join(import.meta.dirname, '..')).replaceAll('/tmp/engine-update', at('engine-update')))
   const run = (why: string) => new Promise<{ code: number | null; out: string }>((done) => {
-    const p = spawn('bash', [here, at('new.bundle'), why], { env: { ...env, PATH: [at('bin'), '/usr/bin', '/bin'].join(delimiter), BARE_HOST: 'off' } })
+    const p = spawn('bash', [here, at('new.bundle'), why], { env: { ...env, PATH: at('bin'), BARE_HOST: 'off' } })
     let out = ''
     for (const o of [p.stdout, p.stderr]) o.on('data', (d) => { out += d })
     p.on('close', (code) => done({ code, out }))

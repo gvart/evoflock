@@ -13,6 +13,7 @@ import { openBrainDb } from "../src/db.ts";
 import { openJournal } from "../src/journal.ts";
 import { WAKE_INBOX_FILE } from "../src/nudge.ts";
 import { startFakeOpenai } from "./fixtures/fake-openai.mjs";
+import { signature, startFakeProvider } from "./fixtures/fake-providers.mjs";
 
 const FAKE = path.join(import.meta.dirname, "fixtures", "fake-pi.mjs");
 const FIXTURES = path.join(import.meta.dirname, "fixtures", "pi");
@@ -161,6 +162,12 @@ test("401 is auth, 402 and 429 are limit, a refused connection is error, though 
   assert.deepEqual(await failed('402: {"message":"used up"}'), { type: "end", reason: "limit", costUsd: 0, detail: '402: {"message":"used up"}' });
   assert.equal((await failed("429: {}")).reason, "limit");
   assert.equal((await failed("500: 401 things went wrong")).reason, "error");
+  // as it says it of OpenAI's format, and of Google's
+  for (const [status, reason] of [[401, "auth"], [402, "limit"], [403, "auth"], [429, "limit"], [503, "error"]] as const) {
+    assert.equal((await failed(`mind API error (${status}): {"message":"402"}`)).reason, reason);
+    assert.equal((await failed(JSON.stringify({ error: { code: status, message: "402", status: "X" } }))).reason, reason);
+  }
+  for (const odd of ["{", "{}", '{"error":"402"}', '{"error":{"code":"x"}}']) assert.equal((await failed(odd)).reason, "error", odd);
   const refused = await failed("Connection error.: connect ECONNREFUSED 127.0.0.1:52611");
   assert.equal(refused.reason, "error");
   assert.match(refused.detail!, /ECONNREFUSED/);
@@ -198,6 +205,19 @@ test("a crash while a tool runs says how it ended", async () => {
   assert.equal(e.reason, "error");
   assert.match(e.detail!, /toolUse.*code 7.*out of memory/s);
   assert.ok(!e.detail!.includes(TOKEN));
+});
+
+test("the way its model is spoken to, and that it thinks", async () => {
+  const mindOf = async (more: Partial<Opts>) => {
+    const dump = dumpFile();
+    await collect(adapter({ FAKE_PI_DUMP: dump, FAKE_PI_OUT: fixture("text") }, more));
+    const { api, models: [m] } = JSON.parse(readDump(dump).files["models.json"]).providers.mind;
+    return [api, m.reasoning];
+  };
+  assert.deepEqual(await mindOf({ format: "responses", thinks: true }), ["openai-responses", true]);
+  assert.deepEqual(await mindOf({ format: "gemini", thinks: true }), ["google-generative-ai", true]);
+  assert.deepEqual(await mindOf({ format: "gemini" }), ["google-generative-ai", undefined]);
+  assert.deepEqual(await mindOf({ format: "chat", thinks: true }), ["openai-completions", undefined]);
 });
 
 test("a wake: arguments, prompt, folder and the two config files", async () => {
@@ -542,6 +562,24 @@ test("a sleep declares no tools", real, async (t) => {
   assert.deepEqual(await run({ kind: "sleep" }).then((e) => e.filter((x) => x.type !== "other")), [{ type: "text", text: "A dream." }, { type: "end", reason: "done", costUsd: 0 }]);
   assert.deepEqual(toolNames(posts()[0].body), []);
 });
+
+for (const kind of ["responses", "gemini"] as const)
+  test(`real: ${kind}: a thought comes back with its encrypted part unchanged after a tool, and no money is a limit after one try`, real, async (t) => {
+    const at = kind === "gemini" ? "/v1beta" : "/v1";
+    const go = async (script: Parameters<typeof startFakeProvider>[1]) => {
+      const fake = await startFakeProvider(kind, script);
+      t.after(() => fake.close());
+      const events = await collect(adapter({}, { bin: process.env.PI_BIN!, url: fake.url + at, format: kind, thinks: true, mcpServers: () => ({}) }));
+      return { fake, events };
+    };
+    const { fake, events } = await go([{ thinking: "hm", tool: { name: "bash", args: { command: "echo hello" } } }, { text: "Done." }]);
+    assert.equal(end(events).reason, "done");
+    assert.equal(of(events, "tool_result")[0]!.output.trim(), "hello");
+    assert.ok(JSON.stringify(fake.requests[1]!.body).includes(signature(1)));
+    const no = { error: { message: "used up", code: kind === "gemini" ? 402 : undefined, status: "RESOURCE_EXHAUSTED" } };
+    const used = await go([{ status: 402, body: no }]);
+    assert.deepEqual([end(used.events).reason, used.fake.requests.length], ["limit", 1]);
+  });
 
 test("real: 401 is auth, 402 and 429 are limit, a refused connection is error", real, async (t) => {
   const ending = async (status: number) => {

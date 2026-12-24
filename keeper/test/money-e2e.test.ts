@@ -145,7 +145,7 @@ console.log('ready')`)
       move(lived.ago)
     }
     const thinks = mindAdapter({ run() { throw new Error('no creature here has Claude') } } as ModelAdapter,
-      (mind, url, token) => piAdapter({ bin: pi, url, token, contextWindow: () => mind.contextWindow!, mcpServers: () => ({}), wakeEndFile: join(dir, 'wake-end.json'), env: { PATH: process.env.PATH, HOME: dir } }), { MIND_URL: url, MIND_TOKEN: token })
+      (mind, url, token) => piAdapter({ bin: pi, url, token, contextWindow: () => mind.contextWindow!, mcpServers: () => ({}), wakeEndFile: join(dir, 'wake-end.json'), env: { PATH: process.env.PATH, HOME: dir } }), () => { throw new Error('none is spoken to as Claude is') }, { MIND_URL: url, MIND_TOKEN: token })
     const real = purse(url, token, clock)
     const home = join(w.root, `home-${id}`)
     mkdirSync(home, { recursive: true })

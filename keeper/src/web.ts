@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url'
 import { toEvent, type EventLog, type Event, type Row as EventRow } from './log.ts'
 import { dur, findLeads, relate, saidFrom, spansFrom, type Lead } from './saidvsdid.ts'
 import type { ClaudeCommand, Command, ModelCommand, AccountCommand, Result, Spent } from './helper.ts'
-import { checkKey, checkUrl, KEY_NO, limitWarning, windowWarning } from './minds.ts'
+import { checkKey, checkUrl, keyNo, limitWarning, windowWarning } from './minds.ts'
 import { CLAUDE, isPaid, BASE, largestOf, limitOf, nanoLimit, priceMark, sizesOf, cleanPrice, type Limit, type ModelEntry } from './models.ts'
 import { usd } from './money.ts'
 import { KeyRefused, look } from './look.ts'
@@ -274,7 +274,10 @@ const cents = (dollars: number) => Math.ceil(Math.round(dollars * 1e9) / 1e7)
 const up = (dollars: number) => cents(dollars) / 100
 const SPANS = ['day', 'week'] as const
 /** Where a provider has the price of a model. */
-const PRICE_PAGES: Partial<Record<string, (modelId: string) => string>> = { openrouter: (id) => `https://openrouter.ai/${encodeURI(id)}` }
+const PRICE_PAGES: Partial<Record<string, (modelId: string) => string>> = {
+  openrouter: (id) => `https://openrouter.ai/${encodeURI(id)}`, openai: () => 'https://developers.openai.com/api/docs/pricing',
+  gemini: () => 'https://aistudio.google.com/docs/pricing', anthropic: () => 'https://platform.claude.com/docs/en/about-claude/pricing',
+}
 const pricePage = (provider: string, modelId: string) => PRICE_PAGES[provider]?.(modelId) ?? null
 /** For how long there is no money for a wake, as wake-now sees it. `free`: what is left, in dollars; open calls may still cost less. */
 const usedUp = (m: ModelEntry, free: (k: 'day' | 'week') => number | null) => (['week', 'day'] as const).find((k) => { const f = free(k); return f !== null && Math.round(f * 1e9) < sizesOf(m).opening }) ?? null
@@ -899,7 +902,7 @@ function makeSite(o: SiteOptions) {
       let url: string, key: string | null
       const provider = isPaid(b.provider) ? b.provider : 'local'
       try { url = isPaid(provider) ? BASE[provider] : checkUrl(b.baseUrl); key = checkKey(b.key) } catch (err) { return json(res, 400, { ok: false, error: (err as Error).message }) }
-      try { return json(res, 200, { models: await look(o.reach?.(url) ?? url, key, undefined, provider) }) } catch (err) { return err instanceof KeyRefused && provider === 'openrouter' ? json(res, 400, { ok: false, error: KEY_NO }) : json(res, 502, { ok: false, error: (err as Error).message }) }
+      try { return json(res, 200, { models: await look(o.reach?.(url) ?? url, key, undefined, provider) }) } catch (err) { return err instanceof KeyRefused && isPaid(provider) ? json(res, 400, { ok: false, error: keyNo(provider) }) : json(res, 502, { ok: false, error: (err as Error).message }) }
     }
     // the most one answer can cost at a price that is not saved yet
     if (what === 'largest') {

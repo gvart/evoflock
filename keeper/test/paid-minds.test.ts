@@ -37,11 +37,34 @@ test('a paid model is saved with its price and limits; it has 64,000 tokens of m
   assert.deepEqual([noPrice.money, noPrice.contextWindow], [undefined, 64_000])
 })
 
-test('only an own server and OpenRouter can be added until the others are built', async () => {
+test('a model of each provider can be added, always at its own address', async () => {
   const w = mindWorld()
-  for (const provider of ['openai', 'gemini', 'anthropic']) for (const over of [{}, { money: null }]) assert.deepEqual(says(await w.addPaid({ provider, ...over })), [400, 'A model of this provider cannot be added yet. Choose OpenRouter, or a server with its address.'])
-  assert.deepEqual(says(await w.addPaid({ provider: 'x' })), [400, 'provider must be local or openrouter'])
-  assert.deepEqual(readModels(w.models), [])
+  for (const provider of ['openai', 'gemini', 'anthropic'] as const) {
+    const { model: m } = await w.addPaid({ provider, money: { price: PRICE, day: 5, week: 10 } })
+    assert.deepEqual([m!.provider, m!.baseUrl, m!.contextWindow, m!.keyEnd, m!.money!.day], [provider, BASE[provider], 64_000, '4321', 5])
+    assert.deepEqual(says(await w.addPaid({ provider, baseUrl: 'https://example.com' })), [400, 'the address of this provider is fixed and cannot be entered'])
+  }
+  assert.equal(readModels(w.models).length, 3)
+  assert.deepEqual(says(await w.addPaid({ provider: 'x' })), [400, 'provider must be local, openrouter, openai, gemini or anthropic'])
+})
+
+test('the engine must be one that can speak to such a model, also the older one that could be put back', async () => {
+  const w = mindWorld()
+  const { model: m } = await w.addPaid({ provider: 'gemini' })
+  const no = [409, 'This creature cannot think with a model of this provider yet. It has to be updated, and to finish one wake with the new version first.']
+  const give = async () => says(await w.s.handle({ do: 'creature-model', model: m!.id }))
+  const without = () => rmSync(join(w.e.creatureHome, 'engine', 'src', 'adapter', 'gateway.ts'))
+  without()
+  assert.deepEqual(await give(), no)
+  const hours = w.saved('gemini', { money: undefined })
+  assert.deepEqual(says(await w.s.handle({ do: 'creature-model', model: hours.id, limit: time })), no, 'also without money')
+  assert.equal(w.mindOf(1), null)
+  const g = repo(w.e.creatureHome)
+  g('init', '-q', '-b', 'main'); g('add', '-A'); g('commit', '-qm', 'old'); g('tag', 'last-good')
+  engineAt(w.e.creatureHome)
+  assert.deepEqual(await give(), no)
+  g('tag', '-d', 'last-good')
+  assert.deepEqual(await give(), [undefined, undefined])
 })
 
 test('whether it thinks comes from the list, else openai and gemini do', async () => {

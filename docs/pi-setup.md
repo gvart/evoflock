@@ -231,7 +231,7 @@ Settings → Its accounts shows what one creature has, and adds one for it alone
 
 ## Other models
 
-A creature can think with a model that is not Claude: a paid one from OpenRouter, one on your own computer, or any server with an OpenAI-style address (and a key, if it wants one). Add it in Settings → Models → Add a model, then give it to a creature in the nursery or with "Change its model" in Settings. This works for the creatures of this observatory's own machine; one on another machine can have only Claude for now.
+A creature can think with a model that is not Claude: a paid one from OpenRouter, OpenAI, Google or Anthropic, one on your own computer, or any server with an OpenAI-style address (and a key, if it wants one). Add it in Settings → Models → Add a model, then give it to a creature in the nursery or with "Change its model" in Settings. This works for the creatures of this observatory's own machine; one on another machine can have only Claude for now.
 
 **Ollama on another computer.** Out of the box Ollama answers only the computer it runs on. On that computer:
 
@@ -253,16 +253,32 @@ If Ollama runs on the observatory's own machine, nothing has to be opened: enter
 
 **Limits.** With a model that has no price here the limit is awake time per day, wakes and sleeps together, starting again at midnight where the creature is. When the time is used up it rests until then; a wake is told before it ends. "Wake now", the last wake of a life and a long sleep that has begun may go over it, and nothing counts its money. If the server is off, a wake ends early, the observatory says why, and the creature tries again later by itself.
 
-**Paid models.** You need an account with credit at [OpenRouter](https://openrouter.ai) and a key from [its settings](https://openrouter.ai/settings/keys). Give that key a limit there as well: it is the second lock, if a price here is wrong or the key gets out. Its day may begin at another hour than the one here.
+**Paid models.** You need an account with credit at the provider and a key from it. Enter the key only on the Models page. Give it a limit at the provider as well: it is the second lock, if a price here is wrong or the key gets out. Its day may begin at another hour than the one here.
 
-- The page fills in the price from OpenRouter's list; compare it with the model's own page and confirm it. If the list rises later, the higher price counts until you confirm it. The test of the model makes one short paid call.
+| Provider | Where to set its limit | Where the price here comes from |
+|---|---|---|
+| OpenRouter | [the key's settings](https://openrouter.ai/settings/keys) | its own list, read with your key |
+| OpenAI | [limits](https://platform.openai.com/settings/organization/limits) | the list that came with the installed Pi |
+| Google (Gemini) | [spend](https://aistudio.google.com/spend) | the list that came with the installed Pi |
+| Anthropic (Claude) | [spend limits](https://platform.claude.com/spending/spend-limits) | the list that came with the installed Pi |
+
+- The page fills in the price from a list; compare it with the provider's own page and confirm it. If the list rises later, the higher price counts until you confirm it. The test of the model makes one short paid call.
 - The limits are for a day and a week, in dollars, for all creatures with this model together. A day begins at midnight in the time zone of the observatory's machine, a week on Monday.
 - It stops a little before the limit. Each call first sets aside the most it can cost: all its text at the highest price, and the longest answer it may give. One that might not fit is not started. With $2 a day and a model at $2 per million tokens read and $10 per million written, about $1.70 can be used. The dearer the model, the more is left over, and a limit under one longest answer is refused with the amount it needs.
 - The last wake of a life gets money that is kept for it, at most a quarter of the day's limit.
 - An answer that broke off counts with all that was set aside for it. The page names that part of today's sum. After two in a row that creature waits 10 minutes.
-- A creature must have finished one wake with this version of its engine before it can get a paid model.
+- A creature must have finished one wake with this version of its engine before it can get a paid model. Update the creatures' engines after the observatory, before you give them a model of OpenAI, Google or Anthropic.
+- Text and the creature's own tools go to a paid model, but no search or code that runs at the provider, and nothing faster or stored for longer for more money. OpenAI's and Google's models get no pictures; Claude does.
+- With a key on Google's free plan less is charged than is counted here.
 - Creatures that share a model share its limits, and each can notice from what is left that someone else spends. If one shall not know that there are others, give it an entry of its own: add the same model once more.
 - If this machine's clock is more than 5 minutes off, no paid call is made until it is right again.
+
+**Claude with an API key.** There are two ways, and only one has a limit here.
+
+- Under Models, as "Claude with an API key": the creature thinks with Claude Code as before, but its calls go through the observatory, which holds the key and counts the money. It works with a memory of at least 100,000 tokens, and stops a little earlier than other models, as its calls cannot be made shorter. A new version of Claude Code may send something that is not known here. Such a call is refused: the creature then stops, but does not overspend.
+- Pasted into "Its mind" of one creature, as before: the creature holds the key itself, and nothing here can hold its spending. Set a limit at Anthropic. This is the only way for a creature on another machine.
+
+To change from the second to the first, make a new key at Anthropic, add it under Models and give that model to the creature. Once a wake has ended with it, press "Disconnect" under "Its mind" and delete the old key at Anthropic.
 
 **The count.** What was spent is kept in one file, `/var/lib/keeper-relay/spend.db`, in containers too (the folder is on the host). The backups of a creature's brain do not have it, so include it in the backup of the machine:
 

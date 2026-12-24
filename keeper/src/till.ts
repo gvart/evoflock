@@ -1,7 +1,8 @@
 import { request as httpRequest, type IncomingMessage } from 'node:http'
 import { request as httpsRequest } from 'node:https'
+import { IN_US } from './format-messages.ts'
 import { inputBound, Refused, THEIRS, type Checked, type Last } from './formats.ts'
-import { earlier, givens, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, sizesOf, type ModelEntry } from './models.ts'
+import { earlier, formatOf, givens, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, sizesOf, type ModelEntry } from './models.ts'
 import { CAP, capFor, FLOOR, most, usd, type Price } from './money.ts'
 import type { RelayOptions } from './relay.ts'
 import { dayStart, weekStart, type Ask, type Limits, type Room, type Spend } from './spend.ts'
@@ -52,6 +53,8 @@ export function plainNo(r: Room, need: number): 'day' | 'week' | null {
   if (need > r.week + r.open) return 'week'
   return need > r.day + r.open && need <= r.week ? 'day' : null
 }
+
+const dearest = (p: Price, input: number, cap: number, margin = 1) => Math.ceil(most(p, input, cap) * margin)
 
 /** Everything about money. It decides without an await between the check and the amount set aside. */
 export function makeTill(o: RelayOptions) {
@@ -160,15 +163,17 @@ export function makeTill(o: RelayOptions) {
     const key = `${creature} ${m.id}`
     if (mono() < (paused.get(key) ?? -Infinity)) throw new Refused(402, PAID.broken)
     const a = limits(m, creature)
-    const bytes = inputBound(c, null), low = byBytes(creature, m) ? bytes : inputBound(c, last.get(`${key} ${model}`) ?? null)
+    const strict = byBytes(creature, m)
+    const bytes = inputBound(c, null, strict), low = strict || c.whole ? bytes : inputBound(c, last.get(`${key} ${model}`) ?? null)
     const beside = low < bytes && leaning.has(key), leans = low < bytes && !beside
     const input = beside ? bytes : low
     // beside another one it may fit as soon as that one is over
     const refuse = (says: string) => { if (beside) return 'busy' as const; throw new Refused(402, says) }
-    const want = Math.min(c.asked ?? CAP, creature ? CAP : TEST_CAP)
+    // a body that goes on as it came has its length in it
+    const want = c.whole ? c.asked! : Math.min(c.asked ?? CAP, creature ? CAP : TEST_CAP)
     let cap = want
-    let need = most(price, input, cap)
-    const least = most(price, input, Math.min(want, FLOOR))
+    let need = dearest(price, input, cap, c.whole?.margin)
+    const least = c.whole ? need : most(price, input, Math.min(want, FLOOR))
     if (least > whole(a)) return refuse(PAID.big)
     const by = JSON.stringify(a)
     let n = noes.get(key)
@@ -182,7 +187,7 @@ export function makeTill(o: RelayOptions) {
     const sure = noes.has(key) ? plainNo(spend.room(a), least) : null
     if (sure) { no(least, PAID[sure]); return refuse(PAID[sure]) }
     let r = spend.reserve({ ...a, need })
-    if (!r.ok && r.why !== 'busy' && want > FLOOR) {
+    if (!r.ok && r.why !== 'busy' && want > FLOOR && !c.whole) {
       const room = spend.room(a)
       cap = Math.min(want, capFor(price, input, Math.min(room.day, room.week)) ?? FLOOR)
       need = most(price, input, cap)
@@ -268,7 +273,8 @@ export function makeTill(o: RelayOptions) {
     const l = latest.get(`${creature} ${m.id}`)
     // the next call has the last answer in it, and what a tool said
     const input = l ? Math.ceil(byBytes(creature, m) ? l.bytes : l.prompt * 1.05) + l.output + 4000 : 0
-    const next = l ? Math.max(most(l.price, input, CAP), most(l.price, input, FLOOR) + 3 * l.cost) : opening
+    // Claude Code asks twice to end a wake, and its calls cannot be made shorter
+    const next = l && formatOf(m) === 'messages' ? 2 * dearest(l.price, input, CAP, IN_US) : l ? Math.max(most(l.price, input, CAP), most(l.price, input, FLOOR) + 3 * l.cost) : opening
     const share = Math.min(ratio(all.day, a.total.day), ratio(all.week, a.total.week), ratio(room.day, a.share?.day), ratio(room.week, a.share?.week))
     // before its first call a wake has no size: the last one of the wake before says nothing about it
     const begun = since === null || (!!l && l.at >= since)
