@@ -17,7 +17,7 @@ export const setScope = (id) => { scope = id }
 export const getScope = () => scope
 /** A creature id from an address: 2 here, or "h1:2" on another host. */
 export const cidOf = (s) => (/^\d+$/.test(s ?? '') ? Number(s) : /^[\w-]+:\d+$/.test(s ?? '') ? s : null)
-const SCOPED = /^\/api\/(now|today|week|wakes|events|stream|mood|brain|self|origins|saidvsdid|live|shot|messages|settings|accounts|backups|versions|command|claude|creature|projects|canvas)(?=[/?]|$)/
+const SCOPED = /^\/api\/(now|today|week|wakes|events|stream|mood|brain|self|origins|saidvsdid|live|shot|messages|settings|accounts|backups|versions|evolution|command|claude|creature|projects|canvas)(?=[/?]|$)/
 export const scoped = (p, id = scope) => (id !== null && SCOPED.test(p) ? `/api/c/${id}${p.slice(4)}` : p)
 /** A place's address: with many creatures it names the creature. */
 export const hrefFor = (path) => (scope !== null && !/^#\/(all|society|lives|review|nursery|setup)(\/|$)/.test(path) ? `#/c/${scope}${path.slice(1)}` : path)

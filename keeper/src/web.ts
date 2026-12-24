@@ -26,6 +26,7 @@ import { threadOf, whyEnded } from './thread.ts'
 import { PROVIDERS, type ClaudeStatus } from './claude-auth.ts'
 import { listBackups } from './version-list.ts'
 import { versionsView } from './versions-view.ts'
+import { bodyHistory, bodyView, readRules } from './evolution.ts'
 import { systemNow, type Now } from './clock.ts'
 import { checkPatch } from './settings.ts'
 import { checkName } from './accounts.ts'
@@ -91,6 +92,8 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
   society?: () => unknown
   /** every creature's wildness, for /api/society/wildness */
   wildAll?: () => unknown[]
+  /** every creature's body, for /api/society/evolution */
+  bodyAll?: () => unknown[]
   /** a creature's name, for who uses a model */
   nameOf?: (id: number) => string | null
   /** keeps in a creature's own log what was done to it from a page for all */
@@ -1354,6 +1357,7 @@ function makeSite(o: SiteOptions) {
     if (c.do === 'restore' && typeof c.name === 'string') payload.name = c.name
     // which version or memory, never what is said of it
     if (c.do.startsWith('version-') || c.do === 'memory-forget') { if (typeof c.id === 'string' || typeof c.id === 'number') payload.id = c.id; if (result.version) payload.version = result.version; if (result.left?.length) payload.left = result.left }
+    if (c.do === 'evolution-rules' || c.do === 'body-take' || c.do === 'body-keep') for (const k of ['who', 'pace', 'at']) if (typeof c[k] === 'string' || typeof c[k] === 'number') payload[k] = c[k]
     if (c.do === 'message' && typeof c.text === 'string') payload.length = c.text.length
     if (c.do === 'limits') for (const k of ['weeklyShare', 'fiveHourReserve', 'weeklyReserve']) if (k in c) payload[k] = c[k]
     if (c.do === 'settings') { try { payload.set = checkPatch(c.set) } catch { /* the helper refused it too */ } }
@@ -1538,6 +1542,8 @@ function makeSite(o: SiteOptions) {
       if (o.boardDb && path.startsWith('/api/board/')) return boardRoute(res, path)
       if (path === '/api/society/wildness' && o.wildAll) return json(res, 200, { creatures: o.wildAll() })
       if (o.backupDir && (path === '/api/versions' || path.startsWith('/api/versions/'))) { const r = versionsView(o.backupDir, o.brainPath, path, url.searchParams); return json(res, r.status, r.body) }
+      if (path === '/api/evolution') try { return json(res, 200, { evolution: body(true) }) } catch (err) { return json(res, 503, { error: (err as Error).message }) }
+      if (path === '/api/society/evolution' && o.bodyAll && o.keeperData) return json(res, 200, { rules: readRules(o.keeperData), creatures: o.bodyAll() })
       if (path === '/api/backups') return json(res, 200, { backups: o.backupDir ? listBackups(o.backupDir).reverse() : [] })
     }
     if (method === 'POST' && path === '/api/hosts/pair' && fed) {
@@ -1872,7 +1878,13 @@ function makeSite(o: SiteOptions) {
 
   const note = (payload: Record<string, unknown>) => { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) }
 
-  return { route, warm, note, listing, short, wildness, streams, authed, talkUnread, markTalk, canvasFile }
+  /** What its body grew into; null before its first night, or when nobody lives here. */
+  function body(whole = false) {
+    const life = o.keeperData ? readLives(o.keeperData).find((l) => l.diedAt === null) : undefined
+    if (!o.backupDir || !life) return null
+    return (whole ? bodyHistory : bodyView)(o.backupDir, now(), life.bornAt)
+  }
+  return { route, warm, note, listing, short, wildness, body, streams, authed, talkUnread, markTalk, canvasFile }
 }
 type Site = ReturnType<typeof makeSite>
 
@@ -1930,6 +1942,11 @@ export function startWeb(o: WebOptions): Promise<Web> {
       try { return [{ creatureId: c.id, ...s.wildness(), posts: posts.get(c.id) ?? 0 }] } catch (err) { console.error('web: wildness', c.id, err); return [] }
     })
   }
+  const bodyAll = () => list().flatMap((c) => {
+    const s = siteOf(c.id)
+    if (!s) return []
+    try { return [{ creatureId: c.id, evolution: s.body() }] } catch { return [{ creatureId: c.id, evolution: null, broken: true }] } // evolution.ts said why
+  })
   const { mtls, ...rest } = o
   const boards = o.boardDb && o.keeperData ? societyRoutes({
     boardDb: o.boardDb, readsDb: join(o.keeperData, 'reads.db'), now: o.clock ?? systemNow,
@@ -1956,7 +1973,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     }),
   }) : undefined
   const nameOf = (id: number) => { try { return siteOf(id)?.short().name ?? null } catch { return null } }
-  const root = makeSite({ ...rest, nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, boards })
+  const root = makeSite({ ...rest, nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, bodyAll, boards })
 
   /** A creature of another host: the request goes on to that host as the observatory's own, with no cookie or address. */
   async function proxy(req: IncomingMessage, res: ServerResponse, r: RegExpExecArray) {
