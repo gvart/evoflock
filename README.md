@@ -241,3 +241,7 @@ The engine's tests run against a fake model, so no Claude calls are made.
 
 A personal experiment, built in stages (see `docs/stage-*-report.md`). Several creatures can
 live on one computer at the same time.
+
+## Licence
+
+[MIT](LICENSE). The copy of React in `docs/design/observatory/_runtime/` is Meta's, under the MIT licence too.
