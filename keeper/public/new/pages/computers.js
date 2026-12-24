@@ -3,7 +3,7 @@ import { del, get, post } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
 import { house, living, nameOf, refresh } from '../lib/house.js'
 import { sky } from '../lib/parts.js'
-import { MIN, ago } from '../lib/time.js'
+import { MIN, ago, clock, date, dayKey } from '../lib/time.js'
 import { ask, did, icon, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { frame } from './app-frame.js'
@@ -13,11 +13,17 @@ const NUM = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight
 const STATE = { online: ['ok', 'check', 'On'], unreachable: ['warn', 'warn', 'Can’t be reached'], unknown: ['', 'more', 'Not heard from yet'] }
 const mine = (id) => living().filter((c) => (c.host ?? null) === id)
 
+// what a computer says of itself; whatever it can't say has no line
+const GB = 1e9, size = (b) => (b >= 1e12 ? [b / 1e12, 'TB'] : [b / GB, 'GB']), short = (n) => (n < 10 ? n.toFixed(1).replace(/\.0$/, '') : String(Math.round(n)))
+function room({ free, total }) { const [t, unit] = size(total), f = unit === 'TB' && free < 1e12 ? [free / GB, 'GB'] : [free / (unit === 'TB' ? 1e12 : GB), unit]; return f[1] === unit ? `${short(f[0])} of ${short(t)} ${unit}` : `${short(f[0])} ${f[1]} of ${short(t)} ${unit}` }
+const FEELS = { fine: 'fine', warm: 'a bit warm', hot: 'too hot, it goes slower' }
+const about = (m) => [m?.room && ['Room left', room(m.room)], typeof m?.warmth === 'number' && ['Warmth', `${m.warmth} °C${FEELS[m.feels] ? `, ${FEELS[m.feels]}` : ''}`], m?.onSince && ['On since', dayKey(m.onSince) === dayKey(Date.now()) ? `today, ${clock(m.onSince)}` : date(m.onSince)]].filter(Boolean)
+
 function card(cx, h) {
-  const who = mine(h?.id ?? null), [is, pic, word] = STATE[h?.status ?? 'online'] ?? STATE.unknown
+  const who = mine(h?.id ?? null), [is, pic, word] = STATE[h?.status ?? 'online'] ?? STATE.unknown, m = h ? h.machine : cx.data.here
   return html`<article class="cpc" key=${h?.id ?? 'here'}>${sky(130, html`<div class="cpw">${who.slice(0, 4).map((c) => creature(c, who.length > 2 ? 46 : 60))}</div>`)}
-<div class="cpb"><div class="cph"><h2 class="h2">${h ? h.name : 'This computer'}</h2><span class=${`cps ${is}`}>${icon(pic, 16, 2.2)}${word}</span></div><p class="sm">${h ? h.url : 'The observatory, with this app'}</p>
-<dl><div><dt>Lives here</dt><dd>${names(who.map(nameOf)) || 'Nobody'}</dd></div>${h ? html`<div><dt>Last seen</dt><dd>${h.lastSeen ? ago(h.lastSeen) : 'never'}</dd></div>` : ''}</dl>
+<div class="cpb"><div class="cph"><h2 class="h2">${h ? h.name : 'This computer'}</h2><span class=${`cps ${is}`}>${icon(pic, 16, 2.2)}${word}</span></div><p class="sm">${m?.model ?? (h ? h.url : 'The observatory, with this app')}</p>
+<dl><div><dt>Lives here</dt><dd>${names(who.map(nameOf)) || 'Nobody'}</dd></div>${h ? html`<div><dt>Last seen</dt><dd>${h.lastSeen ? ago(h.lastSeen) : 'never'}</dd></div>` : ''}${h && m?.model ? html`<div><dt>Address</dt><dd>${h.url}</dd></div>` : ''}${h?.status === 'unreachable' ? '' : about(m).map(([k, v]) => html`<div key=${k}><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>
 ${h ? html`<button type="button" class="tx" aria-label=${`Take ${h.name} out of the house`} onclick=${() => leave(cx, h, who)}>Take it out of the house</button>` : html`<span class="sm cpe">The app you are looking at runs here.</span>`}</div></article>`
 }
 async function leave(cx, h, who) {
@@ -49,7 +55,7 @@ function add(cx) {
 export default {
   css: true, every: 5000,
   async load(cx) {
-    try { return { hosts: (await get('/hosts', cx.signal)).hosts } } catch (err) { if (err.status === 404) return { hosts: [], alone: true }; throw err }
+    try { const { hosts, here } = await get('/hosts', cx.signal); return { hosts, here } } catch (err) { if (err.status === 404) return { hosts: [], alone: true }; throw err }
   },
   view(cx) {
     const { hosts, alone } = cx.data, off = hosts.filter((h) => h.status === 'unreachable').length, n = hosts.length + 1

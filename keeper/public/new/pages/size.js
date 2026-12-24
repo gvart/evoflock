@@ -1,7 +1,7 @@
 // How much of the app is shown: one creature, a small team or a whole lab. Nothing is lost in a smaller one.
 import { creature } from '../lib/creature.js'
 import { chosen, nameOf } from '../lib/house.js'
-import { SIZES, saveSize, size } from '../lib/look.js'
+import { SIZES, chosenSize, saveSize, size } from '../lib/look.js'
 import { sky } from '../lib/parts.js'
 import { did, icon, isPhone } from '../lib/ui.js'
 import { html } from '../lib/view.js'
@@ -29,6 +29,6 @@ export default {
     const now = size(), phone = isPhone(), all = menu(nameOf(chosen()) || 'Its name'), fresh = more(all, now), k = phone ? 0.42 : 1
     return frame(cx, { title: 'How much do you want to see?', line: 'The same app in three sizes.', body: html`<div class="szg" role="group" aria-label="Size of the app">${SIZES.map((s) => html`<button type="button" class="szc" key=${s.id} aria-pressed=${String(s.id === now)} onclick=${() => did(() => saveSize(s.id))}>${sky(phone ? 108 : 250, WHO[s.id].map(([colour, shape, second, x, y, turn, w]) => html`<span class="szp" style=${`left:${x}%;bottom:${y}%;transform:translateX(-50%) rotate(${turn}deg)`}>${creature(null, Math.round(w * k), { colour, awake: true, body: { shape, second } })}</span>`))}<span class="szt"><b>${s.name}</b><span>${LINE[s.id]}</span></span><span class="szk" aria-hidden="true">${s.id === now ? icon('check', 17, 2.6) : ''}</span></button>`)}</div>
 <section class="szi" aria-live="polite">${phone ? '' : html`<div><h2 class="lab">Your menu</h2><div class="szm">${all[now].map((t) => html`<span class=${now !== 'one' && fresh(t) ? 'zn' : ''}>${t}</span>`)}</div></div>`}<div><h2 class="lab">${SIZES.find((s) => s.id === now).name}</h2><ul>${WHAT[now].map((t) => html`<li>${t}</li>`)}</ul></div></section>
-<div class="tg sze"><a class="btn pri" href=${now === 'lab' ? cx.href('everyone') : cx.href('home')}>${now === 'lab' ? 'See everyone' : 'See its home'}</a><p class="sm">Change it whenever you like. Nobody is lost: the others live on, you only see fewer pages.</p></div>` })
+<div class="tg sze"><a class="btn pri" href=${now === 'lab' ? cx.href('everyone') : cx.href('home')}>${now === 'lab' ? 'See everyone' : 'See its home'}</a>${chosenSize() ? html`<button type="button" class="tx" onclick=${() => did(() => saveSize(null), 'It follows how many live here now.')}>Let it follow how many live here</button>` : html`<p class="sm" role="status">Right now it follows how many live here.</p>`}<p class="sm">Change it whenever you like. Nobody is lost: the others live on, you only see fewer pages.</p></div>` })
   },
 }
