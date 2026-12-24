@@ -21,3 +21,10 @@
 .m .stf { display: block; min-height: 0 }
 .m .stm { padding: 14px var(--side) 24px }
 .m .sth h1 { font-size: 26px } .m .sth .sf { font-size: 17px }
+/* a line of settings: its words, and what there is to do on the right */
+.asr { display: flex; align-items: center; justify-content: space-between; gap: 8px 20px; min-height: 66px; padding: 8px 0; border-top: 1px solid var(--line) }
+.asr > span:first-child { flex: 1; min-width: 0 } .asr b { display: block; font-weight: 600 } .asr .sm { display: block } .asr > .tx, .asr > .btn { flex: none }
+.asg { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr)); gap: 28px 56px; align-items: start }
+.asg h2 { margin-bottom: 8px }
+.asn { font-size: 15px; color: var(--t2) }
+.m .asr > .tx { min-width: 44px; justify-content: flex-end }
