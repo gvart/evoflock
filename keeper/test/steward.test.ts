@@ -176,7 +176,7 @@ test('a creature whose brain does not answer holds up only itself: a backup of i
   await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with' })
   await helper.lastBirth
   const p = pathsOf(w.roots, 2)
-  badBrain(p.data, 'a brain'); badBrain(w.one.dataDir, 'a brain')
+  badBrain(p.data, 'a long brain'); badBrain(w.one.dataDir, 'a brain')
   const done = pauser('copy', join(p.data, 'brain.db'))
   try {
     let over = false
@@ -235,7 +235,7 @@ for (const how of ['by hand', 'by itself'] as const) test(`an end ${how} does no
   await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: how === 'by hand' ? null : 1, mode: 'with' })
   await helper.lastBirth
   const p = pathsOf(w.roots, 2)
-  badBrain(p.data, 'a brain')
+  badBrain(p.data, 'a long brain')
   const done = pauser('copy', join(p.data, 'brain.db'))
   try {
     const slow = [w.s.handle({ do: 'backup', creature: 2 }), w.s.handle({ do: 'backup', creature: 2 })]

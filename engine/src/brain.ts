@@ -1,3 +1,5 @@
+import { extraOf, wordsLine } from "./chat.ts";
+import type { ChatFile, Extra } from "./chat.ts";
 import type { DatabaseSync } from "node:sqlite";
 import type { Clock } from "./clock.ts";
 import type { Journal } from "./journal.ts";
@@ -382,15 +384,27 @@ export class Brain {
     return r?.text ?? null;
   }
 
-  say(text: string, wakeId: number): void {
+  say(text: string, wakeId: number, x: { files?: ChatFile[]; answers?: number } = {}): void {
     this.db
-      .prepare("INSERT INTO messages (direction, text, at, source_wake) VALUES ('out', ?, ?, ?)")
-      .run(text, this.clock.now(), wakeId);
-    this.journal.write("said", wakeId, { text });
+      .prepare("INSERT INTO messages (direction, text, at, source_wake, files, answers) VALUES ('out', ?, ?, ?, ?, ?)")
+      .run(text, this.clock.now(), wakeId, x.files?.length ? JSON.stringify(x.files) : null, x.answers ?? null);
+    this.journal.write("said", wakeId, { text, ...(x.files?.length ? { files: x.files.map((f) => f.name) } : {}) });
   }
 
-  receive(text: string): void {
-    this.db.prepare("INSERT INTO messages (direction, text, at) VALUES ('in', ?, ?)").run(text, this.clock.now());
+  // its own words in a room, under the number the chat gave them
+  saidIn(room: { room: number; name: string }, n: number, text: string, files: ChatFile[], wakeId: number): void {
+    const now = this.clock.now();
+    this.db
+      .prepare("INSERT OR IGNORE INTO heard (n, room, room_name, kind, text, files, at, read_at, source_wake) VALUES (?, ?, ?, 'mine', ?, ?, ?, ?, ?)")
+      .run(n, room.room, room.name, text, files.length ? JSON.stringify(files) : null, now, now, wakeId);
+    this.journal.write("said", wakeId, { text, room: room.name, ...(files.length ? { files: files.map((f) => f.name) } : {}) });
+  }
+
+  receive(text: string, x: Extra = {}): void {
+    if (x.n && this.db.prepare("SELECT 1 FROM messages WHERE chat_n = ?").get(x.n)) return; // it has this one
+    this.db
+      .prepare("INSERT INTO messages (direction, text, at, chat_n, about, files) VALUES ('in', ?, ?, ?, ?, ?)")
+      .run(text, this.clock.now(), x.n ?? null, x.about ?? null, x.files?.length ? JSON.stringify(x.files) : null);
     this.journal.write("message-received", null, { text });
   }
 
@@ -404,10 +418,10 @@ export class Brain {
     this.journal.write(type, wakeId, payload);
   }
 
-  unread(): { id: number; text: string; at: number }[] {
-    return this.db
-      .prepare("SELECT id, text, at FROM messages WHERE direction = 'in' AND read_at IS NULL ORDER BY id")
-      .all() as { id: number; text: string; at: number }[];
+  // line: the words with their number, their files and what they are about, as it is told them
+  unread(): { id: number; text: string; at: number; line: string }[] {
+    return (this.db.prepare("SELECT id, text, at, chat_n, about, files FROM messages WHERE direction = 'in' AND read_at IS NULL ORDER BY id").all() as Row[])
+      .map((r) => ({ id: r.id as number, text: r.text as string, at: r.at as number, line: wordsLine(r.text as string, extraOf(r)) }));
   }
 
   markRead(ids: number[]): void {

@@ -2,6 +2,7 @@ import { boardLine, type BoardNews } from "./board.ts";
 import fs from "node:fs";
 import { ownNote } from "./brain.ts";
 import type { Brain, Goal, Step } from "./brain.ts";
+import { roomsSection } from "./chat.ts";
 import type { Body } from "./hardware.ts";
 import { describeBody } from "./hardware.ts";
 import { FIRST_NATURE, VOICE, readVoice, temperament, voiceText, type Nature } from "./genes.ts";
@@ -170,6 +171,7 @@ export function buildPrompt(i: {
   notice: string | null;
   mind?: string; // what it thinks with, when that is new to it
   canvas?: string; // its canvas, when that is new to it
+  rooms?: boolean; // it has a chat with rooms: told of them and of what is new there
   wakeId: number;
   life: LifeFacts;
 }): string {
@@ -195,7 +197,9 @@ export function buildPrompt(i: {
   if (last?.note) head.push(`Your last note to yourself:\n${last.note}`);
   // messages come before the sections that can grow
   const unread = brain.unread();
-  if (unread.length > 0) head.push(`Unread messages from your person:\n${unread.map((u) => `- ${u.text}`).join("\n")}`);
+  if (unread.length > 0) head.push(`Unread messages from your person:\n${unread.map((u) => `- ${u.line}`).join("\n")}`);
+  const rooms = i.rooms ? roomsSection(brain) : null;
+  if (rooms) head.push(rooms);
   const self = brain.self();
   if (self) head.push(`Who you are, in your words:\n${cap(self)}`);
   const voice = readVoice(brain.state(VOICE));

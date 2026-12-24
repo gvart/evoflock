@@ -1,0 +1,212 @@
+// The one chat from end to end: the real web API, steward and helper (the container runtime faked), the real board service
+// with the chat behind it, and for three creatures the real engine and its own tools, with a fake model.
+import { after, before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { Client } from '../../engine/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js'
+import { InMemoryTransport } from '../../engine/node_modules/@modelcontextprotocol/sdk/dist/esm/inMemory.js'
+import { fakeClock } from '../../engine/src/clock.ts'
+import { loadConfig } from '../../engine/src/config.ts'
+import { openBrainDb } from '../../engine/src/db.ts'
+import { openJournal } from '../../engine/src/journal.ts'
+import { Brain } from '../../engine/src/brain.ts'
+import { fakeAdapter } from '../../engine/src/adapter/fake.ts'
+import { chatFrom, Rooms } from '../../engine/src/chat.ts'
+import { Life } from '../../engine/src/life.ts'
+import { selfTools } from '../../engine/src/selftools.ts'
+import { Board } from '../src/board.ts'
+import { startBoardServer } from '../src/board-server.ts'
+import { creatureOfToken, ensureToken } from '../src/board-tokens.ts'
+import { Chat } from '../src/chat.ts'
+import { chatForCreature, peopleHere } from '../src/chat-serve.ts'
+import { pathsOf } from '../src/creatures.ts'
+import * as helper from '../src/helper.ts'
+import { localWeb } from '../src/local-web.ts'
+import { writeSetup } from '../src/setup.ts'
+import { makeSteward } from '../src/steward.ts'
+import { hashPassword, startWeb } from '../src/web.ts'
+import { containerWorld } from './fixtures/container.ts'
+import { png } from './fixtures/images.ts'
+import { lifeWorld } from './fixtures/life.ts'
+
+async function world() {
+  const c = containerWorld()
+  const { e, now } = lifeWorld()
+  const { keeperData } = c.roots
+  writeSetup(keeperData, { setupDone: true, passwordChanged: true, choices: {} })
+  const one: helper.HelperEnv = { dataDir: e.dataDir, backupDir: e.backupDir, creatureHome: e.creatureHome, service: () => {}, isEnabled: () => true, clock: e.clock, owner: e.owner, life: { keeperData, livesDir: e.livesDir, ops: e.ops } }
+  const steward = makeSteward({ roots: c.roots, host: c.host, one, clock: e.clock, owner: () => e.owner })
+  for (const runtime of ['bare', 'container', 'container']) {
+    assert.equal((await steward.handle({ do: 'creature-new', runtime, lifespanDays: null, mode: 'with' })).ok, true)
+    await helper.lastBirth
+  }
+  const web = await startWeb({ port: 0, host: '127.0.0.1', passwordHash: hashPassword('pw'), clock: e.clock,
+    ...localWeb({ keeperData, creatureData: e.dataDir, socketPath: '/nonexistent', creatureUid: e.owner.uid, roots: c.roots, send: (cmd, creature) => steward.handle(creature === undefined ? cmd : { ...cmd, creature }) }) })
+  const people = peopleHere(c.roots, e.dataDir, true, e.clock)
+  const board = new Board(join(keeperData, 'board', 'board.db'), e.clock)
+  const chat = new Chat(join(keeperData, 'board', 'chat.db'), e.clock, people)
+  const s = await startBoardServer({ board, port: 0, host: '127.0.0.1', creatureOf: creatureOfToken(keeperData), nameOf: people.name, also: (id, req, res) => chatForCreature(chat, id, req, res) })
+  const base = `http://127.0.0.1:${web.port}`
+  const cookie = (await fetch(`${base}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"password":"pw"}' })).headers.get('set-cookie')!.split(';')[0]!
+  const call = async (method: string, path: string, body?: unknown) => {
+    const r = await fetch(`${base}/api/chat${path}`, { method, headers: { cookie, ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body) })
+    return { status: r.status, ...(await r.json() as any) }
+  }
+  const upload = async (name: string, data: Buffer) => (await (await fetch(`${base}/api/chat/files?name=${encodeURIComponent(name)}`, { method: 'POST', headers: { cookie, 'content-type': 'application/octet-stream' }, body: new Uint8Array(data) })).json() as any)
+
+  async function creature(id: number, name: string) {
+    const dataDir = id === 1 ? e.dataDir : pathsOf(c.roots, id).data, home = join(id === 1 ? e.creatureHome : pathsOf(c.roots, id).home, 'home')
+    mkdirSync(home, { recursive: true })
+    const token = ensureToken(keeperData, id), url = `http://127.0.0.1:${s.port}`
+    const clock = fakeClock(now.t), journal = openJournal(dataDir, clock), db = openBrainDb(dataDir, clock), brain = new Brain(db, clock, journal)
+    brain.setState('name', name)
+    const inbox = join(dataDir, 'control', 'inbox')
+    mkdirSync(inbox, { recursive: true }) // as its engine does when it starts
+    const client = chatFrom(url, token)!
+    const config = () => ({ ...loadConfig(dataDir, {}), homeDir: home, timeZone: 'UTC' })
+    const rooms = new Rooms(brain, client, clock, journal)
+    const prompts: string[] = []
+    let act: (() => Promise<void>) | null = null
+    const step = async (req: any) => {
+      prompts.push(req.prompt)
+      if (act) await act()
+      act = null
+      brain.rest(req.wakeId, { note: 'rested', nextWakeAt: clock.now() + 3_600_000, deepNext: false })
+      return [{ type: 'text' as const, text: 'ok' }]
+    }
+    const life = new Life({ brain, chat: client, adapter: fakeAdapter(Array(9).fill(step)), config, clock, journal, body: { memoryMb: 4096, diskFreeMb: 20_000, cpus: 4, screens: [], touch: false, audioOut: false, microphone: false, camera: false, desktop: null }, onState: () => {} })
+    const use = async (tool: string, args: Record<string, unknown>) => {
+      const server = selfTools(brain, config(), clock, brain.lastWakes(1)[0]!.id, null, client)
+      const [a, b] = InMemoryTransport.createLinkedPair()
+      const cl = new Client({ name: 't', version: '0' })
+      await Promise.all([server.connect(a), cl.connect(b)])
+      const r = await cl.callTool({ name: tool, arguments: args }) as any
+      return { error: r.isError === true, text: r.content[0].text as string, content: r.content }
+    }
+    return { brain, home, use, prompts, db,
+      /** a minute goes by: its engine takes what came, and wakes if there is a reason; returns what it was told */
+      async minute(o: { act?: () => Promise<void> } = {}): Promise<string> {
+        now.t += 60_000
+        clock.advance(now.t - clock.now())
+        for (const f of readdirSync(inbox)) utimesSync(join(inbox, f), new Date(now.t - 5000), new Date(now.t - 5000))
+        const n = prompts.length
+        if (brain.state('chat') === '1') await rooms.ask(inbox)
+        act = o.act ?? null
+        await life.tick(); await life.settled()
+        await rooms.ask(inbox) // and says what it has read
+        return prompts.slice(n).join('\n')
+      } }
+  }
+  return { base, cookie, now, call, upload, steward, creature, keeperData, dataDir: e.dataDir, close: async () => { await web.close(); await s.close(); chat.close(); board.close() } }
+}
+
+let w: Awaited<ReturnType<typeof world>>, alba: any, moss: any, pip: any
+before(async () => {
+  w = await world()
+  alba = await w.creature(1, 'Alba'); moss = await w.creature(2, 'Moss'); pip = await w.creature(3, 'Pip')
+  for (const c of [alba, moss, pip]) await c.minute()
+})
+after(() => w.close())
+
+test('from the page to a room, to the creatures in it, and back; the third is told nothing', async () => {
+  const all = await w.call('GET', '')
+  assert.deepEqual(all.creatures.map((c: any) => [c.id, c.name, c.hears]), [[1, 'Alba', true], [2, 'Moss', true], [3, 'Pip', true]])
+  assert.deepEqual((await w.call('POST', '/strangers', { members: [1, 2] })).strangers, [[1, 2]])
+  const made = await w.call('POST', '/rooms', { name: 'kitchen', members: [1, 2] })
+  assert.deepEqual([made.ok, made.strangers], [true, [[1, 2]]])
+  const room = made.room.id
+  const picture = png(3, 2)
+  const files = [await w.upload('tea.png', picture), await w.upload('list.txt', Buffer.from('tea, milk'))].map((f) => f.file.id)
+  assert.equal((await w.call('POST', `/rooms/${room}/messages`, { text: 'what goes well with tea?', files, ask: ['cake', 'bread'] })).ok, true)
+
+  let said: any
+  const told = await alba.minute({ act: async () => {
+    const id = /"tea\.png" \([^)]*id ([a-f0-9]{24})\)/.exec(alba.prompts.at(-1))![1]!
+    const got = await alba.use('get_file', { id })
+    assert.equal(got.error, false, got.text)
+    assert.deepEqual(readFileSync(join(alba.home, 'from-talk', 'tea.png')), Buffer.from(picture))
+    assert.equal(got.content[1].type, 'image')
+    writeFileSync(join(alba.home, 'cake.txt'), 'flour')
+    const n = Number(/\((\d+)\) In "kitchen", your person/.exec(alba.prompts.at(-1))![1])
+    assert.match((await alba.use('answer_question', { message: n, answer: 'cake' })).text, /"cake","from":\["you"\]/)
+    await alba.use('put_face', { message: n, face: '🍰' })
+    said = await alba.use('say', { room: 'kitchen', text: 'cake, always', files: ['cake.txt'], answers: n })
+    assert.equal(said.error, false, said.text)
+  } })
+  assert.match(told, /You woke because of: message/)
+  assert.match(told, /let you into the room "kitchen", where "Moss" is too/)
+
+  const heard = await moss.minute()
+  assert.match(heard, /"Alba": "cake, always"/)
+  assert.equal(await pip.minute(), '')
+  const dump = JSON.stringify([pip.db.prepare('SELECT * FROM heard').all(), pip.db.prepare('SELECT * FROM state').all(), pip.prompts])
+  assert.doesNotMatch(dump, /kitchen|Alba|Moss|cake/)
+  assert.equal((await pip.use('say', { room: 'kitchen', text: 'x' })).text, 'no such room. You are in none')
+
+  const { messages } = await w.call('GET', `/rooms/${room}/messages`)
+  const [q, a] = messages.filter((m: any) => m.kind === 'said')
+  assert.deepEqual([q.readBy, q.faces, q.ask], [[1, 2], [{ face: '🍰', who: [1] }], [{ text: 'cake', who: [1] }, { text: 'bread', who: [] }]])
+  assert.deepEqual([a.creature, a.name, a.text, a.files[0].name, a.answers.id, a.readBy], [1, 'Alba', 'cake, always', 'cake.txt', q.id, [2]])
+  const f = await fetch(`${w.base}/api/chat/files/${a.files[0].id}`, { headers: { cookie: w.cookie, range: 'bytes=1-3' } })
+  assert.deepEqual([f.status, await f.text(), f.headers.get('content-range'), f.headers.get('content-security-policy')], [206, 'lou', 'bytes 1-3/5', "default-src 'none'; sandbox"])
+  assert.match(f.headers.get('content-disposition')!, /^attachment/)
+  const view = (await w.call('GET', '')).rooms.find((r: any) => r.id === room)
+  assert.equal(view.unread, 1)
+  await w.call('POST', `/rooms/${room}/read`, {})
+  assert.equal((await w.call('GET', '')).rooms.find((r: any) => r.id === room).unread, 0)
+  // what one creature says wakes no other: Moss heard it in a wake its person had caused
+  await moss.minute({ act: undefined })
+  const saying = alba.brain.lastWakes(1)[0]!.id
+  assert.ok(saying)
+  assert.equal((await alba.use('say', { room: 1, text: 'anyone?' })).error, false)
+  assert.equal(await moss.minute(), '')
+})
+
+test('alone with one: the same words on the old page and the new, with files both ways, edits and take back', async () => {
+  const one = (await w.call('GET', '')).rooms.find((r: any) => r.kind === 'one' && r.creature === 3).id
+  const file = (await w.upload('song.mp3', Buffer.from('la la'))).file
+  const sent = await w.call('POST', `/rooms/${one}/messages`, { text: 'a song', files: [file.id], about: 'your canvas' })
+  assert.equal(sent.ok, true, sent.error)
+  w.now.t += 1000
+  // the page as it is now still writes its way
+  const old = await fetch(`${w.base}/api/c/3/command`, { method: 'POST', headers: { cookie: w.cookie, 'content-type': 'application/json' }, body: JSON.stringify({ do: 'message', text: 'from the old page' }) })
+  assert.equal(old.status, 200)
+  const told = await pip.minute({ act: async () => {
+    writeFileSync(join(pip.home, 'reply.png'), png(2, 2))
+    assert.equal((await pip.use('say', { text: 'thank you', files: ['reply.png'] })).text, 'said')
+  } })
+  assert.match(told, /\(\d+\) \[about: your canvas\] a song \[a file, get_file brings one to your home: "song\.mp3"/)
+  assert.match(told, /- from the old page/)
+  const words = async () => (await w.call('GET', `/rooms/${one}/messages`)).messages.map((m: any) => [m.text, m.files.map((f: any) => f.name), m.readBy])
+  assert.deepEqual(await words(), [['a song', ['song.mp3'], [3]], ['from the old page', [], [3]], ['thank you', ['reply.png'], []]])
+  const page = await (await fetch(`${w.base}/api/c/3/messages`, { headers: { cookie: w.cookie } })).json() as any
+  assert.deepEqual(page.messages.map((m: any) => m.text), ['a song', 'from the old page', 'thank you'])
+  assert.equal((await w.call('GET', '')).rooms.find((r: any) => r.id === one).unread, 1)
+  await w.call('POST', `/rooms/${one}/read`, {})
+  assert.equal((await w.call('GET', '')).rooms.find((r: any) => r.id === one).unread, 0)
+
+  assert.equal((await w.call('PATCH', `/messages/${sent.id}`, { text: 'a better song' })).ok, true)
+  const next = await w.call('POST', `/rooms/${one}/messages`, { text: 'never mind' })
+  await w.call('DELETE', `/messages/${next.id}`)
+  assert.equal((await w.call('PATCH', `/messages/${next.id}`, { text: 'x' })).status, 409)
+  await pip.minute() // takes both; what was taken back is gone before it was read, if its engine asks in time
+  await pip.minute()
+  const lines = pip.db.prepare("SELECT text FROM heard WHERE kind = 'note'").all().map((r: any) => r.text)
+  assert.ok(lines.includes('Your person said better what they said before ("a song"): a better song'), JSON.stringify(lines))
+  assert.deepEqual((await w.call('GET', '/find?q=better')).messages.map((m: any) => m.text), ['a better song'])
+})
+
+test('refusals: no login, another origin, a file as JSON, a room for one on its own, a message its helper refuses', async () => {
+  assert.equal((await fetch(`${w.base}/api/chat`)).status, 401)
+  const bad = await fetch(`${w.base}/api/chat/files?name=x`, { method: 'POST', headers: { cookie: w.cookie, 'content-type': 'application/octet-stream', origin: 'http://evil.example' }, body: 'x' })
+  assert.equal(bad.status, 403)
+  assert.equal((await fetch(`${w.base}/api/chat/rooms`, { method: 'POST', headers: { cookie: w.cookie, 'content-type': 'application/octet-stream' }, body: 'x' })).status, 415)
+  assert.equal((await fetch(`${w.base}/api/chat/files?name=x`, { method: 'POST', headers: { cookie: w.cookie, 'content-type': 'text/plain' }, body: 'x' })).status, 415)
+  const ask = await w.call('POST', `/rooms/${(await w.call('GET', '')).rooms.find((r: any) => r.creature === 3).id}/messages`, { text: 'do you know Moss?' })
+  assert.deepEqual([ask.status, ask.needs, ask.names], [409, 'names', ['Moss']])
+  assert.equal((await w.steward.handle({ do: 'creature-mode', creature: 3, mode: 'alone' })).ok, true)
+  assert.match((await w.call('POST', '/rooms', { name: 'attic', members: [3] })).error, /living on its own/)
+  assert.equal((await w.call('GET', '/nothing')).status, 404)
+  assert.equal(existsSync(join(w.keeperData, 'board', 'chat.db')), true)
+})
