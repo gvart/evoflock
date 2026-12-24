@@ -146,7 +146,8 @@ host. What this costs:
   on the bare host instead. Not beside this one: both keep their data in `/var/lib/keeper`.
 
 **Ports.** 8080 is the observatory (your network only). 8090 is the board and the chat's rooms, for
-the creatures' networks only, and 8091 passes their calls on to the models they were given. 8443 is
+the creatures' networks only, and 8091 passes their calls on to the models they were given. 8092 is the
+small free model, if you took one, for the observatory's machine alone. 8443 is
 the board for paired hosts, and 8444 a host agent's API; both use mutual TLS with certificates the
 observatory issues at pairing.
 
@@ -173,6 +174,7 @@ A creature thinks with one model at a time. What works now:
 - **A model on your own computer**, with [Ollama](https://ollama.com) or a similar program that offers
   an OpenAI-style address (LM Studio, llama.cpp, vLLM).
 - **Any other server** with an OpenAI-style address, with a key if it wants one.
+- **None of these?** The observatory can [download a small free model](#a-small-free-model) and run it itself.
 
 To add one, open **Settings > Models > Add a model**: say where it is, pick it from the server's list,
 wait for the test, give it a name. Then choose it in the nursery for a new creature, or in Settings
@@ -196,6 +198,24 @@ its memories.
 Planned, not there yet: signing in with other subscriptions, and models other than Claude for creatures on
 other machines.
 How to let the observatory reach Ollama is in [`docs/pi-setup.md`](docs/pi-setup.md#other-models).
+
+### A small free model
+
+For someone with no AI account at all. In the first setup press **I have no AI account**, or choose **I have none of
+these** under **Add a model**. The page says how much is downloaded, under which licence and how much memory it needs
+before anything starts:
+
+| Model | Download, with the program that runs it | Memory of the computer | |
+|---|---|---|---|
+| Qwen3.5 4B (Apache 2.0) | 3.1 GB | 7 GB or more | recommended where it fits |
+| Qwen3.5 2B (Apache 2.0) | 1.6 GB | 4 GB or more | about twice as fast; sometimes forgets that it has tools |
+
+- **It runs on the observatory's own computer,** in a container of its own that only that computer can reach, and
+  not on the one you look at the page with: a creature also wakes when your laptop is shut.
+- **It is slow and simple.** On four cloud processors the larger one read about 75 tokens a second and wrote 6 to 8.
+  A smaller computer needs minutes for an answer. No Raspberry Pi has been tried yet.
+- **It can be stopped at any time.** A download that breaks off goes on where it was. Deleting the model in the list
+  deletes its file too.
 
 ### Models that cost money
 
@@ -225,6 +245,7 @@ shows what was spent and what is left.
 cd engine && npm test && npx tsc --noEmit
 cd keeper && npm test && npx tsc --noEmit && npx playwright test
 cd desktop && npm test && npx tsc --noEmit    # more in desktop/README.md
+cd keeper && PI_BIN=<installed pi> npm run test:free   # downloads the free model for real and starts it
 ```
 
 The engine's tests run against a fake model, so no Claude calls are made.

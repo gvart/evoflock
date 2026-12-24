@@ -1558,6 +1558,8 @@ select { -webkit-appearance: none; appearance: none; min-height: 48px; padding: 
 .mo-fld[hidden] { display: none; }
 .mo-fld input, .mo-fld select { width: 100%; min-width: 0; }
 .mo-tip { font-size: 16px; }
+.mo-coming { display: flex; flex-direction: column; gap: 4px; margin-bottom: 14px; }
+.mo-coming .link-btn { align-self: flex-start; min-height: 44px; }
 .mo-step .adv { margin: 0; }
 .mo-step .adv[open] { display: flex; flex-direction: column; gap: 14px; }
 .mo-step .link-btn { align-self: flex-start; }
