@@ -16,7 +16,7 @@ export type Memory = {
   sourceWake: number | null;
   archived: boolean;
 };
-export type Mood = { valence: number; arousal: number; word: string; cause: string; at: number };
+export type Mood = { valence: number; arousal: number; word: string; cause: string; at: number; towards?: string };
 export type Goal = { id: number; text: string; reason: string; status: "active" | "done" | "dropped"; notes: string };
 export type Step = { id: number; goalId: number; text: string; status: "pending" | "done" | "dropped"; createdAt: number; doneAt: number | null; doneWake: number | null };
 export type WakeKind = "wake" | "sleep";
@@ -48,6 +48,8 @@ const LINK_WEIGHT = 0.3;
 const DAY = 86_400_000;
 const MOOD_HALF_LIFE = 12 * 3_600_000;
 const BASE_AROUSAL = 0.3;
+const TIE_HALF_LIFE = 5 * DAY; // what it feels towards another lasts longer than a mood
+const TIE_LASTS = 14 * DAY;
 const FTS_CANDIDATES = 200;
 const NEIGHBOURS = 20;
 const HOPS = 2;
@@ -279,14 +281,14 @@ export class Brain {
     this.journal.write("link-added", wakeId, { from, to, kind });
   }
 
-  feel(m: { valence: number; arousal: number; word: string; cause: string }, wakeId: number): Mood {
+  feel(m: { valence: number; arousal: number; word: string; cause: string; towards?: string }, wakeId: number): Mood {
     const valence = clamp(m.valence, -1, 1);
     const arousal = clamp(m.arousal, 0, 1);
     const at = this.clock.now();
     this.db
-      .prepare("INSERT INTO mood (at, label, note, valence, arousal, source_wake) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(at, m.word, m.cause, valence, arousal, wakeId);
-    const mood = { valence, arousal, word: m.word, cause: m.cause, at };
+      .prepare("INSERT INTO mood (at, label, note, valence, arousal, source_wake, towards) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(at, m.word, m.cause, valence, arousal, wakeId, m.towards ?? null);
+    const mood = { valence, arousal, word: m.word, cause: m.cause, at, ...(m.towards ? { towards: m.towards } : {}) };
     this.journal.write("mood-changed", wakeId, mood);
     return mood;
   }
@@ -303,6 +305,13 @@ export class Brain {
       cause: r.note ?? "",
       at: r.at,
     };
+  }
+
+  // the last it felt towards each of the others, newest first, weaker with time
+  feelings(): (Mood & { towards: string })[] {
+    const now = this.clock.now();
+    const rows = this.db.prepare("SELECT * FROM mood WHERE id IN (SELECT max(id) FROM mood WHERE towards IS NOT NULL GROUP BY towards) AND at > ? ORDER BY id DESC").all(now - TIE_LASTS) as Row[];
+    return rows.map((r) => ({ valence: r.valence * 0.5 ** (Math.max(0, now - r.at) / TIE_HALF_LIFE), arousal: r.arousal, word: r.label, cause: r.note ?? "", at: r.at, towards: r.towards }));
   }
 
   setGoal(text: string, reason: string, wakeId: number, steps: string[] = []): Goal {

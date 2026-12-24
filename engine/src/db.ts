@@ -190,6 +190,18 @@ export const migrations: string[] = [
   CREATE INDEX heard_unread ON heard(read_at, kind);
   CREATE INDEX heard_room ON heard(room, n);
   `,
+  // what a memory is about, and towards whom a mood is
+  `
+  CREATE TABLE topics (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    place INTEGER NOT NULL UNIQUE CHECK (place BETWEEN 0 AND 6),
+    created_at INTEGER NOT NULL
+  );
+  ALTER TABLE nodes ADD COLUMN topic INTEGER REFERENCES topics(id);
+  CREATE INDEX nodes_topic ON nodes(topic);
+  ALTER TABLE mood ADD COLUMN towards TEXT;
+  `,
 ];
 
 function userVersion(db: DatabaseSync): number {

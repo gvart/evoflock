@@ -147,12 +147,36 @@ export function roomOf(brain: Brain, which: string | number, past = false): Room
   return r;
 }
 
+const NAMELESS = new Set(["a newcomer", "someone"]);
+/** The name of a creature it shares a room with or heard in one, as it is written there. Names from boards are made up and
+ *  refused in the same words as names that nobody has: the answer never says who is who. */
+export function knownAs(brain: Brain, name: string): string {
+  const key = (s: string) => s.normalize("NFKC").trim().toLowerCase();
+  const heard = brain.db.prepare("SELECT who FROM heard WHERE kind = 'creature' AND who IS NOT NULL GROUP BY who ORDER BY max(n) DESC").all() as { who: string }[];
+  const all = [...roomsNow(brain).flatMap((r) => r.with), ...heard.map((h) => h.who)].filter((n) => !NAMELESS.has(n));
+  const found = all.find((n) => n === name.trim()) ?? all.find((n) => key(n) === key(name));
+  if (!found) throw new Error("you have met nobody by that name in a room. Nothing was noted: leave towards out to say how you feel");
+  return found;
+}
+const MAX_FELT = 5;
+const MAX_CAUSE = 160;
+/** What it felt last towards those in its rooms; null for nothing. */
+function feltTowards(brain: Brain, rooms: Room[]): string | null {
+  const here = new Set(rooms.flatMap((r) => r.with));
+  const felt = brain.feelings().filter((f) => here.has(f.towards)).slice(0, MAX_FELT);
+  if (felt.length === 0) return null;
+  const cut = (s: string) => (s.length > MAX_CAUSE ? `${s.slice(0, MAX_CAUSE - 1)}…` : s).replace(/\s+/g, " ");
+  return `How you last felt towards them: ${felt.map((f) => `${JSON.stringify(f.towards)}, ${cut(f.word)}${f.cause.trim() ? ` because ${cut(f.cause)}` : ""}`).join("; ")}.`;
+}
+
 /** The part of a wake's prompt about its rooms; null when there is nothing to tell. All that waits counts as told. */
 export function roomsSection(brain: Brain): string | null {
   const rooms = roomsNow(brain);
   const all = pending(brain.db);
   const out: string[] = [];
   if (rooms.length > 0) out.push(`Rooms you are in: ${rooms.map((r) => `${JSON.stringify(r.name)}, with your person${r.with.length ? ` and ${r.with.map((w) => JSON.stringify(w)).join(", ")}` : ""}`).join("; ")}. Use say with room to speak there; without room only your person hears you.`);
+  const felt = feltTowards(brain, rooms);
+  if (felt) out.push(felt);
   if (all.length > 0) {
     let shown = all.slice(-MAX_SHOWN);
     while (shown.length > 1 && shown.reduce((n, h) => n + h.line.length, 0) > MAX_SHOWN_CHARS) shown = shown.slice(1);
