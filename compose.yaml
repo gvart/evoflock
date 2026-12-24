@@ -27,6 +27,8 @@ services:
       - /etc/creatures:/etc/creatures
       - /etc/creature-models:/etc/creature-models
       - /etc/creature-accounts:/etc/creature-accounts
+      - /etc/creature-connections:/etc/creature-connections
+      - /etc/creature-keys:/etc/creature-keys
   # the creatures' calls to models other than Claude, and the count of what they cost. By itself: it has none of the
   # observatory's secrets, and what it holds in memory is limited
   relay:
@@ -36,9 +38,11 @@ services:
     mem_limit: 512m
     restart: unless-stopped
     logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }   # a creature decides how often it calls
-    depends_on: [observatory]   # which loads the firewall and makes the folder of the models
+    depends_on: [observatory]   # which loads the firewall and makes the folders of the models and the connections
     volumes:
       - /etc/creature-models:/etc/creature-models:ro
+      - /etc/creature-connections:/etc/creature-connections:ro
+      - /etc/creature-keys:/etc/creature-keys:ro
       - /var/lib/keeper-relay:/var/lib/keeper-relay
   # built, never run by compose: the image each creature's container is made from
   creature-image:

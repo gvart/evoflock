@@ -15,6 +15,7 @@ import type { Listed } from './prices.ts'
 import { readLives, someoneLives } from './lives.ts'
 import { addAccount, checkAccount, checkName, parseAccounts, removeAccount, views, type Account, type AccountView } from './accounts.ts'
 import type { CentralFor } from './central-accounts.ts'
+import type { ConnectionAnswer } from './connections.ts'
 
 export type Command =
   | { do: 'pause' } | { do: 'resume' } | { do: 'wake-now' } | { do: 'message'; text: string }
@@ -33,7 +34,9 @@ export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: stri
   /** Which model it thinks with. Without it, none can be given here. */
   mind?: MindLink
   /** Whether an account is one from the list for all creatures: nobody has one of those from birth, or keeps it when dead. */
-  central?: CentralFor }
+  central?: CentralFor
+  /** Takes back every connection that was given to its place. */
+  disconnect?: () => void }
 /** The saved models of this host, answered by the steward. */
 export type ModelCommand = { do: 'model-list' } | { do: 'model-add'; set: unknown } | { do: 'model-change'; id: string; set: unknown } | { do: 'model-remove'; id: string } | { do: 'model-test'; id: string }
   | { do: 'model-prices'; provider: string; modelId: string; id?: string; key?: string | null } | { do: 'model-spend' }
@@ -50,7 +53,8 @@ export type Result = { ok: boolean; error?: string; status?: number; waiting?: b
   account?: { id: string; service: string; username: string }; /** whom it was not done for */ who?: number[]; /** whose accounts.json was written */ wrote?: { creature: number; do: 'accounts-add' | 'accounts-remove' }[]
   shared?: { accounts: { id: string; service: string; username: string; note?: string; who: { creature: number; /** its file has another secret, note or name for it */ differs?: true; /** its file has it no more */ missing?: true }[]; /** who has an entry of its name that was not given from here */ others: number[] }[]
     creatures: { creature: number; /** its accounts.json is no list */ unreadable?: true }[]; /** the ones they made themselves */ own: { creature: number; service: string; username: string; note?: string }[] }
-  projects?: ProjectInfo[]; entries?: TreeEntry[]; data?: string; size?: number; missing?: boolean; tooBig?: boolean }
+  projects?: ProjectInfo[]; entries?: TreeEntry[]; data?: string; size?: number; missing?: boolean; tooBig?: boolean
+  /** about the connections */ connect?: ConnectionAnswer }
 
 const KEEP = 14
 const KEEP_BEFORE_RESTORE = 5
@@ -300,7 +304,7 @@ function lifeEnv(env: HelperEnv, owner: Owner): LifeEnv {
   if (!env.life) throw new Invalid('the life cycle is not set up on this helper')
   const mind = mindHost(env, owner)
   return {
-    dataDir: env.dataDir, backupDir: env.backupDir, creatureHome: env.creatureHome, clock: env.clock, owner, ...env.life, ...(env.central ? { central: env.central } : {}),
+    dataDir: env.dataDir, backupDir: env.backupDir, creatureHome: env.creatureHome, clock: env.clock, owner, ...env.life, ...(env.central ? { central: env.central } : {}), ...(env.disconnect ? { disconnect: env.disconnect } : {}),
     ...(mind ? { mind: { born: (n, diesAt) => tell(() => { forget(mind); give({ ...mind, lifeEnds: () => diesAt }, n.model, n.limit) }), died: () => forget(mind) } } : {}),
   }
 }

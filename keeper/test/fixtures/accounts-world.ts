@@ -6,6 +6,7 @@ import { mindWorld } from './minds.ts'
 import { createBrain, makeWorld } from './seed.ts'
 import { addCreature, pathsOf } from '../../src/creatures.ts'
 import { EventLog } from '../../src/log.ts'
+import { keyFor, readSealed } from '../../src/seal.ts'
 
 export const SECRET = 'SENTINEL-pass-1'
 export const mail = { service: 'Mail', username: 'robin@example.org', secret: SECRET, note: 'IMAP imap.example.org' }
@@ -26,7 +27,7 @@ export function accountsWorld() {
   const file = (id: number) => join(homes.get(id)!, 'accounts.json')
   const read = (id: number) => (existsSync(file(id)) ? JSON.parse(readFileSync(file(id), 'utf8')) : [])
   const write = (id: number, v: unknown) => writeFileSync(file(id), typeof v === 'string' ? v : JSON.stringify(v))
-  const saved = () => JSON.parse(readFileSync(join(m.accounts, 'accounts.json'), 'utf8'))
+  const saved = () => readSealed({ file: join(m.accounts, 'accounts.sealed'), key: keyFor(m.accounts, 'accounts'), what: 'accounts' }) as any[]
   const add = async (a: object = mail) => { const r = await m.s.handle({ do: 'account-add', account: a }); assert.equal(r.ok, true, r.error); return r.account!.id }
   const give = (id: string, creature: number, on = true) => m.s.handle({ do: 'account-give', id, creature, give: on })
   const list = async () => (await m.s.handle({ do: 'account-list' })).shared!
