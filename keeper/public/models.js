@@ -14,7 +14,7 @@ const TEST_WAIT = 4.5 * MIN // a test ends within 4 minutes
 
 const isClaude = (m) => m?.id === CLAUDE
 /** Where it runs: the name of a provider, or its address. */
-const place = (m) => PAID[m.provider]?.name ?? at(m)
+const place = (m) => PAID[m.provider]?.name ?? (m.free ? 'free, on the observatory’s computer' : at(m))
 const at = (m) => String(m.baseUrl ?? '').replace(/^http:\/\//, '').replace(/\/v1$/, '')
 const sentence = (s) => { const t = String(s ?? '').trim(); return t ? t[0].toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? '' : '.') : '' }
 const userName = (u) => u.name ?? (society() ? society().creatures.find((c) => c.id === u.id)?.name ?? `creature ${u.id}` : nameOf())
@@ -60,7 +60,9 @@ async function follow(id) {
   }
   ended(id, { error: 'no result came back; test it again' })
 }
-async function readModels() { try { return (await getJson('/api/models')).models ?? [] } catch { return null } }
+async function readModels() { try { const r = await getJson('/api/models'); coming = r.free ?? null; return r.models ?? [] } catch { return null } }
+/** The free model while it is on its way, or when it did not get here, as the list last said. */
+let coming = null
 /** The saved models, Claude first; null when they cannot be read. */
 async function loadModels() {
   if (!resumed) {
@@ -137,12 +139,38 @@ export function fillMinutes(sel, value = START_MINUTES) {
   sel.value = String(value)
 }
 
+// ---- the small free model
+const gb = (n) => `${(n / 1e9).toFixed(1)} GB`
+/** How far it is, in words. */
+const farWords = (phase, have, bytes) => ({ model: `${gb(have)} of ${gb(bytes)} downloaded`, checking: 'Downloaded. Checking that it is the right file…', program: 'Now the program that runs it. This can take a few minutes…', starting: 'Starting it…', testing: 'Trying it out: does it answer, and can it use tools?' })[phase] ?? ''
+/** A line for one that is on its way: `see` opens it, `ready` runs when it is there. Null when there is none. */
+function comingNote(see, ready) {
+  if (!coming) return null
+  const box = el('div', 'say-box mo-coming'), words = el('span'), b = btn('link-btn', 'See how far it is', see)
+  const say = (f) => { words.textContent = f.phase === 'failed' ? `${f.name} did not get here. ${f.error ?? ''}` : `${f.name}, the free model, is on its way. ${farWords(f.phase, f.have, f.bytes)}` }
+  say(coming)
+  box.append(words, b)
+  const look = async () => {
+    if (!box.isConnected) return
+    if (box.offsetParent) { // not while nobody can see it
+      await readModels()
+      if (!box.isConnected) return
+      if (!coming) return ready()
+      say(coming)
+    }
+    setTimeout(look, 3000)
+  }
+  setTimeout(look, 3000)
+  return box
+}
+
 // ---- adding one, a question at a time
 const WHO = [
   [CLAUDE, 'Claude', 'With your Claude subscription. Each creature signs in on its own.'],
   ...Object.entries(PAID).map(([id, p]) => [id, p.title ?? p.name, p.sub]),
   ['local', 'On my own computer', 'A model you run at home with Ollama or a program like it. It costs nothing per use.'],
   ['other', 'Other', 'Any service that gives you an address and a key.'],
+  ['free', 'I have none of these', 'Download a small free model to the computer the observatory runs on. No account, and it costs nothing.'],
 ]
 function field(label, type = 'text', hint = '') {
   const box = el('div', 'mo-fld')
@@ -232,9 +260,9 @@ function more(m) {
   }]
 }
 
-/** Draws the steps into root. onDone gets the saved model, or Claude, which is always there. `counted` false: inside steps that
+/** Draws the steps into root; `free`: from the free model on. onDone gets the saved model, or Claude, which is always there. `counted` false: inside steps that
  *  have a count of their own. Whoever takes the steps out of root ends them: an answer that comes later draws nothing. */
-export function addModel(root, onDone, { onCancel = () => {}, counted = true } = {}) {
+export function addModel(root, onDone, { onCancel = () => {}, counted = true, free = false } = {}) {
   const a = { who: null, address: '', key: '', models: [], note: '', model: null, modelId: '', listed: null, twin: null, price: null, prices: null, limits: null } // prices and limits: their forms, kept as they were typed
   const paid = () => PAID[a.who]
   root.hidden = false
@@ -277,8 +305,113 @@ export function addModel(root, onDone, { onCancel = () => {}, counted = true } =
       a.models = []
       if (a.who !== was) { a.modelId = ''; a.prices = a.limits = null }
       if (paid()) return theKey()
+      if (a.who === 'free') return small()
       address()
     })
+  }
+
+  /** The free model: which one, with what is downloaded; or how far it is, when one is on its way. */
+  async function small() {
+    a.who = 'free'
+    const s = step(2, 'A small free model', [el('p', 't2', 'Looking at the computer…')], [btn('btn', 'Back', who)])
+    let f
+    try { const r = await api('/api/models/free'); f = await r.json(); if (!r.ok) f = { error: f.error } } catch { f = { error: noAnswer } }
+    if (s.left) return
+    if (!f.offers) return s.fail(sentence(f.error ?? noAnswer))
+    if (f.model) return arrived(f, s)
+    return f.phase === 'none' ? choose(f) : wait(f)
+  }
+  function choose(f) {
+    const can = f.offers.filter((x) => !x.no)
+    const set = el('div', 'opts')
+    set.setAttribute('role', 'radiogroup')
+    set.setAttribute('aria-label', 'Which one?')
+    set.append(...f.offers.map((x) => {
+      const o = radio(`${root.id}-free`, x.id, `${x.name}${x.best ? ' (recommended here)' : ''}`, x.no ?? `${gb(x.bytes + x.program)} to download. Needs a computer with about ${Math.ceil(x.needs / 1e9)} GB of memory. ${x.note}`, x.best)
+      o.querySelector('input').disabled = !!x.no
+      return o
+    }))
+    const picked = () => f.offers.find((x) => x.id === set.querySelector('input:checked')?.value)
+    const about = el('p', 'small t2'), ok = go('Download')
+    const draw = () => {
+      const x = picked()
+      ok.disabled = !x
+      if (!x) return about.replaceChildren('Neither fits on this computer. Choose another way to connect an AI.')
+      ok.textContent = `Download ${gb(x.bytes + x.program)}`
+      const l = el('a', '', x.licence); l.href = x.licenceUrl; l.target = '_blank'; l.rel = 'noopener'
+      about.replaceChildren(`${gb(x.bytes)} is the model, made by ${x.maker}, free to use under `, l, ` licence. ${gb(x.program)} is the program that runs it, llama.cpp. It takes about ${gb(x.bytes + 1.3e9)} on the disk.`)
+    }
+    set.addEventListener('change', draw)
+    draw()
+    const s = step(2, 'A small free model', [
+      el('p', '', 'It runs on the computer the observatory runs on, which may not be the one you are looking at now. What your creature thinks stays there.'),
+      ...(can.length ? [] : [el('p', 'small warn-t', `That computer has ${gb(f.memory)} of memory.`)]), set, about,
+      el('p', 'say-box mo-tip', 'It is much simpler than a paid model, and slow: on a small computer one answer can take minutes, and the computer is busy meanwhile. You can change the model at any time, and your creature keeps its memories.'),
+    ], [btn('btn', 'Back', who), ok], async () => {
+      const x = picked()
+      if (!x) return
+      s.fail(''); s.busy(true)
+      const r = await send('POST', '/api/models/free', { id: x.id })
+      s.busy(false)
+      if (s.left) return
+      if (!r.ok) return s.fail(sentence(r.error ?? noAnswer))
+      wait(r)
+    })
+  }
+  function wait(f) {
+    const x = f.offers.find((y) => y.id === f.id)
+    const bar = el('div', 'bar'), fill = el('div', 'bar-fill')
+    bar.append(fill)
+    bar.setAttribute('role', 'progressbar'); bar.setAttribute('aria-label', `Download of ${x.name}`)
+    bar.setAttribute('aria-valuemin', '0'); bar.setAttribute('aria-valuemax', '100')
+    const far = el('p', 'mo-far'), more = btn('btn btn-acc', 'Try again', async () => {
+      s.busy(true)
+      const r = await send('POST', '/api/models/free', { id: x.id })
+      s.busy(false)
+      if (s.left) return
+      if (!r.ok) return s.fail(sentence(r.error ?? noAnswer))
+      wait(r)
+    })
+    let told = null
+    const news = el('p', 'sr'); news.setAttribute('role', 'status')
+    const draw = (now) => {
+      const part = Math.min(100, Math.floor((now.have / x.bytes) * 100)), failed = now.phase === 'failed'
+      fill.style.setProperty('--w', `${part}%`)
+      bar.setAttribute('aria-valuenow', String(part))
+      far.textContent = failed ? '' : farWords(now.phase, now.have, x.bytes)
+      // each new part of the way is read out once, not every number
+      if (told !== now.phase) { told = now.phase; news.textContent = now.phase === 'model' ? 'The download runs.' : far.textContent }
+      more.hidden = !failed
+      s.fail(failed ? sentence(now.error ?? noAnswer) : '')
+    }
+    const s = step(3, `${x.name} is on its way`, [bar, far, news, el('p', 'small t2', 'You can close this page: it goes on, and is in your list of models when it is ready.')], [btn('btn', 'Stop and delete it', async () => {
+      s.busy(true)
+      const r = await send('DELETE', '/api/models/free')
+      s.busy(false)
+      if (s.left) return
+      if (!r.ok) return s.fail(sentence(r.error ?? noAnswer))
+      coming = null
+      small()
+    }), more])
+    draw(f)
+    const look = async () => {
+      if (s.left) return
+      let now = null
+      try { now = await getJson('/api/models/free') } catch { /* asked again */ }
+      if (s.left) return
+      if (now?.phase === 'none') return small()
+      if (now?.phase === 'ready') return arrived(now, s)
+      if (now && !s.waiting) draw(now)
+      setTimeout(look, 1500)
+    }
+    setTimeout(look, 1500)
+  }
+  async function arrived(f, s) {
+    const m = (await readModels())?.find((y) => y.id === f.model)
+    if (s.left) return
+    if (!m) return s.fail(sentence(noAnswer))
+    a.model = m; a.modelId = m.modelId; a.moved = false
+    name()
   }
 
   /** `no`: why the one that was entered will not do. */
@@ -483,7 +616,8 @@ export function addModel(root, onDone, { onCancel = () => {}, counted = true } =
     listeners.add(heard)
     draw()
   }
-  who()
+  if (free) small()
+  else who()
 }
 
 // ---- choosing one for a creature
@@ -553,7 +687,9 @@ export function mindPicker(root, { onChange = () => {}, onAdding = () => {}, pla
       const row = el('div', 'row-actions')
       const all = el('a', 'mo-all', 'All models ›')
       all.href = hrefFor('#/settings/models')
-      row.append(btn('btn', 'Add a new one', add), ...(plain ? [] : [all]))
+      const small = p.models.some((m) => m.free) ? null : comingNote(() => add(true), () => load())
+      row.append(btn('btn', 'Add a new one', () => add()), ...(plain && !small && !p.models.some((m) => m.free) ? [btn('btn', 'I have no AI account', () => add(true))] : []), ...(plain ? [] : [all]))
+      if (small) kids.push(small)
       kids.push(row, ...(plain ? [] : [time, share]))
     }
     // drawn anew, the focus stays where it was
@@ -564,7 +700,7 @@ export function mindPicker(root, { onChange = () => {}, onAdding = () => {}, pla
     // a choice that can no longer be had passes it to the one that is chosen, or the first
     ;(can.find((e) => e.tagName === was.tagName && e.value === was.value && e.textContent === was.textContent) ?? can.find((e) => e.checked) ?? can[0])?.focus()
   }
-  function add() {
+  function add(free = false) {
     p.turn++; p.loading = Promise.resolve() // a list still on its way must not draw over the steps
     onAdding(true)
     const back = async (m) => {
@@ -572,7 +708,7 @@ export function mindPicker(root, { onChange = () => {}, onAdding = () => {}, pla
       await load()
       ;(root.querySelector('input:checked') ?? root.querySelector('.row-actions button'))?.focus()
     }
-    addModel(root, back, { onCancel: () => back(null), counted: false })
+    addModel(root, back, { onCancel: () => back(null), counted: false, free })
   }
   listeners.add(() => { if (root.isConnected && root.offsetParent && root.querySelector('.opts') && !root.querySelector('.mo-step')) load() })
   return {
@@ -601,11 +737,12 @@ let raising = null // the model whose limit someone came to raise, and for which
 export function raiseLimit(id, k) { raising = { id, k }; const to = hrefFor('#/settings/models'); if (location.hash === to) showModels(); else location.hash = to }
 const msg = (t, bad = false) => { $('mo-msg').textContent = t; $('mo-msg').classList.toggle('is-err', bad) }
 
+let seeComing = () => {}
 export function initModels() {
-  $('mo-add').addEventListener('click', () => {
+  const add = (free) => {
     closePanel(); msg('')
     // the steps have the page to themselves, or they would begin far down on a phone
-    const whole = (on) => { for (const id of ['mo-add', 'mo-list', 'mo-sum']) $(id).hidden = on; $('mo-new').hidden = !on }
+    const whole = (on) => { for (const id of ['mo-add', 'mo-list', 'mo-sum', 'mo-coming']) $(id).hidden = on; $('mo-new').hidden = !on }
     whole(true)
     const back = () => { whole(false); $('mo-new').replaceChildren(); $('mo-add').focus() }
     addModel($('mo-new'), async (m) => {
@@ -613,8 +750,10 @@ export function initModels() {
       if (isClaude(m)) return msg('Claude is already in the list. Each creature signs in to it in Settings, under “Its mind”.')
       await showModels()
       msg(`${m.name} is saved.`)
-    }, { onCancel: () => { back(); showModels() } })
-  })
+    }, { free, onCancel: () => { back(); showModels() } })
+  }
+  $('mo-add').addEventListener('click', () => add(false))
+  seeComing = () => add(true)
   listeners.add((id, r) => {
     if ($('p-settings').hidden || $('sp-models').hidden) return
     if (r.error) msg(`Not tested: ${sentence(r.error)}`, true)
@@ -634,6 +773,7 @@ export async function showModels() {
   const focus = $('mo-list').contains(document.activeElement) ? document.activeElement : null
   const of = focus?.closest('.mo-item').dataset.model
   $('mo-list').replaceChildren(...models.map((m) => row(m, connected)))
+  if ($('mo-new').hidden) $('mo-coming').replaceChildren(...[comingNote(seeComing, showModels)].filter(Boolean))
   const up = raising && models.find((m) => m.id === raising.id && m.money)
   if (up) { const { k } = raising; raising = null; return limits(up, k) }
   if (!focus) return
@@ -869,7 +1009,7 @@ function remove(m, word = 'Delete') {
     box.append(el('h3', '', `${m.name} is in use`), el('p', '', `${who} ${m.usedBy.length === 1 ? 'uses' : 'use'} it. Give ${who} another model first.`), row)
     row.append(btn('btn', 'Close', close))
   } else {
-    box.append(el('h3', '', `Delete ${m.name}?`), el('p', '', `It is taken off this list${m.keyEnd ? ' and its key is removed' : ''}.${m.provider in PAID ? '' : ' The model itself stays where it runs.'}`), row)
+    box.append(el('h3', '', `Delete ${m.name}?`), el('p', '', m.free ? 'It is taken off this list and deleted from the observatory’s computer. To have it again, it has to be downloaded again.' : `It is taken off this list${m.keyEnd ? ' and its key is removed' : ''}.${m.provider in PAID ? '' : ' The model itself stays where it runs.'}`), row)
     const bad = el('p', 'form-error'); bad.setAttribute('role', 'alert'); bad.hidden = true
     const go = btn('btn btn-dan', 'Delete it', async () => {
       go.disabled = true

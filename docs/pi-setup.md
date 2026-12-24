@@ -378,6 +378,14 @@ A connection is something a creature may use without having its password or key:
 
 A creature can think with a model that is not Claude: a paid one from OpenRouter, OpenAI, Google or Anthropic, one on your own computer, or any server with an OpenAI-style address (and a key, if it wants one). Add it in Settings → Models → Add a model, then give it to a creature in the nursery or with "Change its model" in Settings. This works for the creatures of this observatory's own machine; one on another machine can have only Claude for now.
 
+**A small free model, run by the observatory.** For someone without an account: Settings → Models → Add a model → "I have none of these", or "I have no AI account" in the first setup. The helper downloads one file from Docker's registry (`ai/qwen3.5`, asked for by its checksum, which is checked again at the end) into `/var/lib/keeper/free-model`, and the program for it, [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT), as the image its makers publish, pinned by its digest. It runs as the container `free-model`: no account of this machine, no rights, its file read-only, on `127.0.0.1:8092` with a key of its own that only the helper and the relay know. It is looked at every 10 seconds and started again when it is down, also after a restart of the machine.
+
+- When memory runs out, the system ends it before anything else, and other programs get the processors first.
+- What it wrote last: `sudo podman logs free-model`. Why a download failed: `journalctl -u keeper-helper`.
+- It holds 32,768 tokens at once, or 65,536 on a machine with 16 GB of memory, and doesn't think before it answers: on a small machine that would take minutes each time.
+- The folder is large. Leave `/var/lib/keeper/free-model` out of a backup: it can be downloaded again.
+- With network separation (section 3), the machine needs to reach `registry-1.docker.io`, `auth.docker.io` and `ghcr.io`, and the servers they send it on to.
+
 **Ollama on another computer.** Out of the box Ollama answers only the computer it runs on. On that computer:
 
 1. Set `OLLAMA_HOST=0.0.0.0` and start Ollama again. On Linux with systemd: `sudo systemctl edit ollama`, add the two lines below, then `sudo systemctl restart ollama`.

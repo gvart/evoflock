@@ -204,7 +204,7 @@ const containerClaude = (id: number) => {
     spawnLogin: () => terminal('script', ['-qfec', `stty cols 1000 rows 50; exec ${RUNTIME} ${oneOff(['-it', IMAGE, 'claude', 'setup-token']).join(' ')}`, '/dev/null']),
   })
 }
-const steward = makeSteward({ roots, host: containers, one: env, clock: systemNow, claude: containerClaude, accounts: ACCOUNTS_DIR, connections: CONNECTIONS_DIR, models: { dir: MODELS_DIR, relayPort: RELAY_PORT, lists: listed, test: probeHow } })
+const steward = makeSteward({ roots, host: containers, one: env, clock: systemNow, claude: containerClaude, accounts: ACCOUNTS_DIR, connections: CONNECTIONS_DIR, models: { dir: MODELS_DIR, relayPort: RELAY_PORT, lists: listed, test: probeHow, free: { dir: join(keeperData, 'free-model'), runner } } })
 // without it no paid model is used, and everything else goes on
 try { steward.openDesk() } catch (err) { console.error('the time zone for paid models could not be saved:', (err as Error).message) }
 
@@ -255,6 +255,10 @@ const lookAfterCanvases = canvases({
   now: systemNow, draw: browser ? (copy) => drawCanvas(copy, browser) : null,
 })
 setInterval(() => { lookAfterCanvases().catch((err) => console.error('canvases:', err)) }, 10_000)
+// the free model, if someone wanted one: its download goes on, and its server is started when it is down
+const keepFree = () => { steward.keepFree().catch((err) => console.error('the free model:', err)) }
+keepFree()
+setInterval(keepFree, 10_000)
 // a creature in a container that stopped is guarded and started again, as systemd does for creature 1
 setInterval(() => { try { containers.supervise() } catch (err) { console.error('supervise:', err) } }, 10_000)
 
