@@ -94,6 +94,22 @@ test('the eight genes, and one that stays here', async ({ page }) => {
   expect(wrong).toEqual([])
 })
 
+test('whom a gene came from, and how it did in tests', async ({ page }) => {
+  // the demo house has nobody with two parents who took a test
+  await page.route('**/api/c/2/genes', async (r) => {
+    const v = await (await r.fetch()).json(), l = v.genes.find((g: any) => g.gene === 'beliefs').items
+    l[0].from = [0, 1]; l[1].from = [1]
+    await r.fulfill({ json: { ...v, sources: [{ creature: 3, life: 1, name: 'Iris' }, { creature: null, life: null, name: null }] } })
+  })
+  const tests = [{ id: 'gap', name: 'Admits a gap', points: 80, give: 12, at: 1 }]
+  await page.route(/\/api\/c\/2\/genome\?/, async (r) => r.fulfill({ json: { ...await (await r.fetch()).json(), tests } }))
+  const wrong = await enter(page, '#/c/2/genome/beliefs')
+  await expect(page.locator('.gn-fr')).toHaveText(['From Iris and somebody without a name', 'From somebody without a name'])
+  await go(page, '#/c/2/genome/give')
+  await expect(page.getByRole('listitem').filter({ hasText: 'Admits a gap' })).toContainText('80 of 100')
+  expect(wrong).toEqual([])
+})
+
 test('a genome goes away as a file, and comes back in as one', async ({ page }) => {
   const wrong = await enter(page, '#/c/2/genome/give')
   await page.getByLabel('Its name on the card').fill('Second Moss')
@@ -139,9 +155,40 @@ test('its body: the days before, what could be, and no to a change', async ({ pa
   await expect(page.getByText('It keeps this body for 14 nights more.')).toBeVisible()
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Undo its last change' })).toBeVisible()
+  await page.getByRole('button', { name: 'Keep this body for good' }).click()
+  await expect(page.getByText('It keeps this body for good.')).toBeVisible()
+  expect((await api('GET', '/c/2/evolution')).evolution.stays).toBe(true)
+  await page.getByRole('button', { name: 'Let it change again' }).click()
+  await expect(page.getByRole('button', { name: 'Keep this body for good' })).toBeVisible()
   await go(page, '#/c/3/body')
   await expect(page.getByRole('heading', { name: 'Round, as on its first day' })).toBeVisible()
   expect(wrong).toEqual([])
+})
+
+test('more of one side is a job that comes every day', async ({ page }) => {
+  const wrong = await enter(page, '#/c/2/body')
+  await page.getByRole('button', { name: /^Dreamer/ }).click()
+  await expect(page.getByRole('button', { name: 'Give it more of this to do' })).toHaveCount(0)
+  await page.getByRole('button', { name: /^Maker/ }).click()
+  await page.getByRole('button', { name: 'Give it more of this to do' }).click()
+  await page.getByRole('textbox', { name: 'What it does' }).fill('Draw one leaf.')
+  await page.getByRole('button', { name: 'Give it this job' }).click()
+  await expect(page).toHaveURL(/#\/jobs\/\d+$/)
+  expect((await api('GET', '/jobs')).jobs[0]).toMatchObject({ text: 'Draw one leaf.', group: 'repeating', who: { id: 2 }, repeat: { time: '10:00', days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] } })
+  expect(wrong).toEqual([])
+})
+
+test('a check-up that is not wanted stays to be read, and can be deleted', async ({ page }) => {
+  const play = await playCheckup(page, { run: 'tried' })
+  await enter(page, '#/c/2/checkup')
+  await page.getByRole('button', { name: 'I don’t want it' }).click()
+  await page.getByRole('button', { name: 'Leave it', exact: true }).click()
+  await expect(page.getByText('You didn’t want this one, so Moss stayed as it was.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Put it into Moss' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Delete this check-up' }).click()
+  await page.getByRole('button', { name: 'Delete it', exact: true }).click()
+  await expect(page.getByText('What is wrong with it?')).toBeVisible()
+  expect(play.posts.map((p) => p.path)).toEqual(['POST /api/trials/abcdefghijkl/throw', 'DELETE /api/trials/abcdefghijkl'])
 })
 
 test('a check-up: started, tried on a copy, and put in only after a yes', async ({ page }) => {

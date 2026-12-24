@@ -43,16 +43,18 @@ function result(cx, run) {
   const a = sum(run.before), b = sum(run.after), who = nameOf(cx.creature), title = { better: 'The copy does better', worse: 'The copy does worse' }[run.change.word] ?? 'The copy does about the same', row = (name, x, cl) => html`<div class="ck-bar"><span>${name}</span><span class="ck-t" aria-hidden="true"><i class=${cl} style=${`width:${(x.right / Math.max(1, x.of)) * 100}%`}></i></span><b>${x.right} of ${x.of} right</b></div>`
   return html`<h2 class="h2">${title}</h2>${row(`${who} now`, a, '')}${row('The copy', b, 'ok')}<p class="sm">${run.change.word === 'about the same' ? 'So small a difference may be chance.' : 'That is more than chance would do.'}</p>
 <details class="ck-ts"><summary>Test by test</summary><ul>${run.tests.map((t) => { const [x, y] = [run.before[t.id], run.after[t.id]].map((c) => c && sum({ c })); return html`<li><span>${t.name}</span><b>${x ? x.right : '–'} before, ${y ? y.right : '–'} after, of ${x?.of ?? y?.of ?? 10}</b></li>` })}</ul></details>
-${run.kept ? html`<p class="ck-ok" role="status">${icon('check', 18)}<span>It is part of ${who}. You can go back to the day before it.</span></p><a class="tx" href=${cx.href('versions')}>See its versions</a>` : cx.data.lock ? html`<p class="vs-no">${who} is locked, so nothing can go into it. <a href=${cx.href('versions')}>See the lock</a></p>` : html`<div class="tg vs-gap"><button type="button" class="btn pri" onclick=${() => keep(cx, run)}>Put it into ${who}</button><button type="button" class="btn" onclick=${() => cx.set({ again: true, pick: null })}>Try other questions</button><button type="button" class="btn" onclick=${() => leave(cx, run)}>Leave it</button></div>`}`
+${run.thrown ? html`<p class="vs-no" role="status">You didn’t want this one, so ${who} stayed as it was.</p><button type="button" class="tx" onclick=${() => remove(cx, run)}>Delete this check-up</button>` : run.kept ? html`<p class="ck-ok" role="status">${icon('check', 18)}<span>It is part of ${who}. You can go back to the day before it.</span></p><a class="tx" href=${cx.href('versions')}>See its versions</a>` : cx.data.lock ? html`<p class="vs-no">${who} is locked, so nothing can go into it. <a href=${cx.href('versions')}>See the lock</a></p>` : html`<div class="tg vs-gap"><button type="button" class="btn pri" onclick=${() => keep(cx, run)}>Put it into ${who}</button><button type="button" class="btn" onclick=${() => cx.set({ again: true, pick: null })}>Try other questions</button><button type="button" class="btn" onclick=${() => leave(cx, run)}>I don’t want it</button></div>`}`
 }
 async function leave(cx, run) {
-  if (!await ask({ title: 'Leave it as it is?', text: `${nameOf(cx.creature)} stays as it is. This check-up and what the copy said are deleted.`, yes: 'Delete it', no: 'Keep it here', red: true })) return
-  await act(cx, () => del(`/trials/${run.id}`))
-  location.replace(cx.href('checkup'))
+  if (await ask({ title: 'Leave it as it is?', text: `${nameOf(cx.creature)} stays as it is. You can still read this check-up, but what the copy decided can’t be put in any more.`, yes: 'Leave it', no: 'Not yet' })) await act(cx, () => post(`/trials/${run.id}/throw`))
+}
+async function remove(cx, run) {
+  if (!await ask({ title: 'Delete this check-up?', text: 'What was found and what the copy said are gone then.', yes: 'Delete it', no: 'Keep it', red: true })) return
+  if (await act(cx, () => del(`/trials/${run.id}`))) location.replace(cx.href('checkup'))
 }
 
 function report(cx, run) {
-  const l = run.found, who = nameOf(cx.creature), p = picked(cx), at = l.find((f) => f.id === cx.state.at) ?? l[0], open = run.state !== 'running' && !run.kept && (!run.change || cx.state.again)
+  const l = run.found, who = nameOf(cx.creature), p = picked(cx), at = l.find((f) => f.id === cx.state.at) ?? l[0], open = run.state !== 'running' && !run.kept && !run.thrown && (!run.change || cx.state.again)
   if (!l.length) return html`<div class="ck-in">${creature(cx.creature, 120, { face: 'happy' })}<div><h2>${who} is well.</h2><p>Nothing was found that holds it back.</p>${choice(cx)}</div></div>`
   const tap = (f) => { const s = new Set(p); if (!s.delete(f.id)) s.add(f.id); cx.set({ pick: s, at: f.id }) }
   return html`<div class="gn-ck"><section><div class="bx ck-top">${creature(cx.creature, 54)}<div><p class="ck-h">${things(l.length)} ${l.length === 1 ? 'thing holds' : 'things hold'} it back.</p><p class="sm">Its genes and its last seven days were read, ${when(run.at)}.</p></div>${run.state !== 'running' ? html`<button type="button" class="tx" onclick=${() => cx.set({ fresh: true })}>A new check-up</button>` : ''}</div>

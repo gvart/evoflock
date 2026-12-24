@@ -38,8 +38,6 @@ export function staysOf(v) {
   if (v.goes.nights) return `It makes room for newer ones after ${v.goes.nights} more. A star keeps it for good.`
   return `It stays until ${date(v.goes.at)}. A star keeps it for good.`
 }
-/** The one it lives on from. The server may name one that was just deleted: then it is the newest that is there. */
-export const headOf = ({ head: id, versions }) => (versions.some((v) => v.id === id) ? id : versions[0]?.id ?? null)
 /** Those it lives on from. The others are ways it left when it went back. */
 export function wayOf(versions, headId) {
   const by = new Map(versions.map((v) => [v.id, v])), way = new Set()
