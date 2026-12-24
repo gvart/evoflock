@@ -76,7 +76,7 @@ const MORE = ['Rook', 'Juno', 'Fern', 'Otto', 'Wren', 'Isla', 'Bram', 'Suki', 'N
 /** What its hours are for. */
 const PLAN = [['07:00', '09:00', 'rest'], ['09:00', '17:00', 'work'], ['17:00', '21:00', 'rest'], ['21:00', '23:00', 'anything'], ['23:00', '07:00', 'sleep']].map(([start, end, kind]) => ({ start, end, kind }))
 
-export type Demo = { base: string; web: Web; places: Places; steward(): Steward; dataOf(id: number): string; brain<T>(id: number, fn: (db: DatabaseSync) => T): T; close(): Promise<void> }
+export type Demo = { keeperData: string; base: string; web: Web; places: Places; steward(): Steward; dataOf(id: number): string; brain<T>(id: number, fn: (db: DatabaseSync) => T): T; close(): Promise<void> }
 
 /** What is switched off, as the pages see it: nothing is really kept from anyone here. */
 function switches(): Binder {
@@ -94,7 +94,7 @@ function switches(): Binder {
 }
 
 /** `size`: how many live there, up to twelve; 0 is a house that was only just installed. `models`: what its models need more. */
-export async function demo(o: { port?: number; size?: number; publicDir?: string; models?: (dir: string) => Partial<NonNullable<StewardOptions['models']>> } = {}): Promise<Demo> {
+export async function demo(o: { telegram?: { api?: string; every?: number }; port?: number; size?: number; publicDir?: string; models?: (dir: string) => Partial<NonNullable<StewardOptions['models']>> } = {}): Promise<Demo> {
   const c = containerWorld(), { e } = lifeWorld(), { keeperData } = c.roots, clock = Date.now
   writeSetup(keeperData, { setupDone: o.size !== 0, passwordChanged: o.size !== 0, choices: {} })
   mkdirSync(join(c.root, 'models'), { recursive: true }); saveDesk(join(c.root, 'models'), { timeZone: 'UTC', ask: 'demo' })
@@ -118,7 +118,7 @@ export async function demo(o: { port?: number; size?: number; publicDir?: string
     const home = join(id === 1 ? e.creatureHome : pathsOf(c.roots, id).home, 'home')
     mkdirSync(home, { recursive: true }); writeFileSync(join(home, 'notes.md'), `# ${s.goal}\n\n${s.note}\n`)
   }
-  const page = (port: number) => startWeb({ port, host: '127.0.0.1', passwordHash: hashPassword(DEMO_PASSWORD), clock, ...(o.publicDir ? { publicDir: o.publicDir } : {}),
+  const page = (port: number) => startWeb({ port, host: '127.0.0.1', passwordHash: hashPassword(DEMO_PASSWORD), clock, ...(o.telegram ? { telegram: o.telegram } : {}), ...(o.publicDir ? { publicDir: o.publicDir } : {}),
     ...localWeb({ keeperData, creatureData: e.dataDir, socketPath: '/nonexistent', creatureUid: e.owner.uid, roots: c.roots, send: (cmd, creature) => steward.handle(creature === undefined ? cmd : { ...cmd, creature }) }) })
   let web = await page(o.port ?? 0)
   if (lives.length > 1) {
@@ -127,7 +127,7 @@ export async function demo(o: { port?: number; size?: number; publicDir?: string
     chat.say(room, { text: 'Please work on the tide clock together.' })
     chat.close()
   }
-  const none = { base: `http://127.0.0.1:${web.port}`, web, places, steward: () => steward, dataOf, brain: () => { throw new Error('nobody lives there') }, close: () => web.close() }
+  const none = { keeperData, base: `http://127.0.0.1:${web.port}`, web, places, steward: () => steward, dataOf, brain: () => { throw new Error('nobody lives there') }, close: () => web.close() }
   if (!lives.length) return none
   const planned = await steward.handle({ do: 'settings', set: { schedule: PLAN }, creature: 1 })
   if (!planned.ok) throw new Error(planned.error)
@@ -138,7 +138,7 @@ export async function demo(o: { port?: number; size?: number; publicDir?: string
   const db = new DatabaseSync(join(dataOf(lives.length), 'brain.db'))
   db.prepare("INSERT INTO messages (direction, text, at, read_at, source_wake) VALUES ('out', 'May I ask you something later?', ?, NULL, 4)").run(clock())
   db.close()
-  return { base, web, places, steward: () => steward, dataOf, brain: (id, fn) => { const db = new DatabaseSync(join(dataOf(id), 'brain.db')); try { return fn(db) } finally { db.close() } }, close: () => web.close() }
+  return { keeperData, base, web, places, steward: () => steward, dataOf, brain: (id, fn) => { const db = new DatabaseSync(join(dataOf(id), 'brain.db')); try { return fn(db) } finally { db.close() } }, close: () => web.close() }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

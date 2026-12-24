@@ -32,7 +32,7 @@ import { finish, forgetMemory, goBack, OPENS_BRAIN, parseVersion, save, setVersi
 import { CHANGES_IT, keepAsItIs, LOCK_FILE, lockOf, NEVER, parseLock, setLock, type LockCommand } from './lock.ts'
 import { getGenes, giveGenes, parseGenesCommand, type GenesCommand } from './genes-read.ts'
 import type { GenesView, Genome } from './genes.ts'
-import type { Shown } from './genomes.ts'
+import type { Checked, Shown } from './genomes.ts'
 import type { Costs, Estimate } from './lab.ts'
 import type { Family } from './family.ts'
 import type { CatchAnswer } from './catch-up.ts'
@@ -118,7 +118,7 @@ export type Result = { ok: boolean; error?: string; status?: number; /** refused
   family?: Family; costs?: Costs
   catch?: CatchAnswer
   /** about tests, training and breeding */ trial?: TrialAnswer
-  genes?: GenesView; genome?: Genome; genomes?: Shown[]; card?: Shown }
+  genes?: GenesView; genome?: Genome; genomes?: Shown[]; card?: Shown; /** what this house found out about a file */ check?: Checked }
 
 const MAX_TEXT = 4000
 const MAX_REQUEST = 16 * 1024

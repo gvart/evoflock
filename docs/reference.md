@@ -27,6 +27,7 @@ How each part of Wren behaves, and the addresses (API) and commands behind the p
 - [Roles, the Housekeeper and commands](#roles-the-housekeeper-and-commands)
 - [Jobs for one creature](#jobs-for-one-creature)
 - [Projects with a team](#projects-with-a-team)
+- [A backup, and moving house](#a-backup-and-moving-house)
 
 ## Versions, and deleting a memory
 
@@ -210,9 +211,9 @@ most 5 a night. A child that is given a look has it from its first day, and grow
 |---|---|
 | `GET /api/genes` | the eight genes, each part with `stays` (`secret`, `folder` or `name`) if it never goes along |
 | `GET /api/genes`, for one with parents | also `sources`, whose genes it was born with or got in a mix, and on each thing `from`: which of them it came from, two for what both had. Nothing on what it came to by itself, and nothing for a creature born before this was kept |
-| `GET /api/genome?name=…&with=nature,beliefs,…` | a `.genome` file to give away; without `with`: look, nature, voice, self, beliefs, skills |
+| `GET /api/genome?name=…&with=nature,beliefs,…` | a `.genome` file to give away; without `with`: look, nature, voice, self, beliefs, skills. Also `by`, `licence` and `edition`, see below |
 | `GET`, `POST /api/genomes` | the files somebody brought; `POST` takes the file as it is, up to 1 MB |
-| `GET`, `DELETE /api/genomes/<id>` | one of them; with `/file` at the end, to save it |
+| `GET`, `DELETE /api/genomes/<id>` | one of them as `genome`, and as `check` what this house found out about it; with `/file` at the end, to save it |
 
 The first two take `version=<id>` or `life=<number>` for how it was then, and are under `/api/c/<id>/` for each creature.
 
@@ -232,7 +233,31 @@ names of creatures on other hosts are known only if they were on a board of this
 files shows them too. Tests of your own are left out, as their names can say anything. In a file somebody brought they are only what that file says.
 
 **A file somebody brings** is read as text and nothing in it is run, but it becomes what a new creature believes of itself.
-Read it before you wake one from it. A file that is wrong anywhere is refused as a whole.
+Read it before you wake one from it. A file that is wrong anywhere is refused as a whole. Beside the file, `check` has:
+
+- `signer`: null when nobody signed it, or the `key` in a short form and whether it `is` from `here`, from the same house as a file from `before`,
+  from a `new` one, or from an `other` house than earlier files with the same `by`.
+- `odd`: which lines sound like an order, or have a command or a link in them. Found by rules, so it can miss one, and be wrong.
+- `tests`: the points it got in tests that were taken here (`POST /api/trials` with `{"genome":"<id>"}`), beside those the file claims.
+- `needs`: what it worked with, and which kinds of connections this house has too.
+
+Whoever is woken from such a file, or from a mix with one, starts with **no internet and no programs** (below), as far as this computer can
+block them; the log says when it can't. Its children don't. Something mixed into a creature that lives already changes nothing about what it may use.
+
+**What a file says of itself.** All of this can be left out, and files from before have none of it. An older app reads a newer file and passes over it.
+
+| | |
+|---|---|
+| `by` | who made it, as they call themselves, up to 80 characters |
+| `licence` | the short SPDX name in small letters: `cc0-1.0`, `cc-by-4.0`, `cc-by-sa-4.0`, `cc-by-nc-4.0`, or another |
+| `edition` | which version of this creature's file it is, a whole number from 1 (`v` is the version of the format) |
+| `needs` | `model` (`provider`, and its `id`) and `connections`, the ids of their kinds. Never the name, address or account of one, and none of a kind you made |
+| `signed` | `key` and `sig`, both base64url |
+
+**The signature.** Each file that is given away is signed with the Ed25519 key of the house, which is made the first time and stays on the keeper's side
+(`genome-key.pem` in its data folder). Signed is `wren-genome`, a line break, and the file without `signed` as JSON with the names in each object
+sorted and no spaces. A file that was changed after it was signed is refused. A signature says that nobody changed the file and which files are
+from the same house. It does not say who that is, and anybody can take a signature off. A file that lost a memory which was deleted for good loses its signature too.
 
 **A memory deleted for good** also leaves the files that were brought and every creature that was born with it, their children
 and all their versions. `kin` names those that lost it, `kinLeft` those that still have it; they are asked again every night.
@@ -708,6 +733,29 @@ A connection is something a creature may use without having its password or key:
 - The engine has to be updated too. Until then a creature isn't told of its connections, and the answer to giving says so.
 - An older version of the observatory reads `ask` as `look`, so going back never allows more.
 
+## Telegram on your phone
+
+Under Settings, Your phone. You make a bot with [BotFather](https://t.me/BotFather) and enter its key there, then send the bot a code from the
+page. From then on it tells you what needs you and which jobs are done, takes a yes, a no or an answer, and gives out new jobs.
+
+| Address | What it does |
+|---|---|
+| `GET /api/telegram` | `bot`, `person`, the `code` that connects a person, `jobs`, and `trouble`: what is wrong now, in words. Never the key |
+| `PUT /api/telegram` `{key}` | asks Telegram whose key it is, and keeps it. Another bot begins without a person |
+| `POST /api/telegram/code` | a code for ten minutes, for one use. Whoever sends it takes the place of who was connected |
+| `PATCH /api/telegram` `{jobs}` | whether it tells of jobs that are done |
+| `POST /api/telegram/test` | sends you a message |
+| `DELETE /api/telegram/person`, `DELETE /api/telegram` | forgets who you are; forgets the bot too |
+
+- **No port is opened.** The web service asks Telegram for news. What you write goes through the same addresses as the pages, with the same rules and the same log.
+- **Only you are heard,** in a chat alone with the bot. Anybody else gets no answer, and five wrong tries at a code shut out whoever made them until the next code.
+- **A yes needs all of it.** What a yes would allow is in the message. When it doesn't fit, has files or is no text, there is only a No, and the yes is given in Wren. The change of a body is such a case, as it is a picture.
+- **When it tells.** It looks every 20 seconds, tells each thing once, and at most eight at a time. It keeps the hours in which you don't want to be written to. What waited before you connected is only counted. When something is answered on a page, its buttons go.
+- **Telegram can read it.** Chats with bots are not encrypted from end to end. Links in a message are not looked up, so a creature can't send anything out that way.
+- **What is kept:** the key, encrypted, in `KEEPER_DATA/telegram`, with the key to it in `KEEPER_DATA/keys`; beside it who you are, what was told, and for a day what you typed and did not press a button for.
+- A bot can be used by one house at a time, and not at the same time as a connection of a creature that reads its messages.
+- Files, pictures and voice messages are not passed on, in either direction.
+
 ## What waits for your yes
 
 | Address | What it does |
@@ -721,7 +769,7 @@ A question waits for 7 days. The creature goes on meanwhile, and is told what ca
 ## Without the internet, or without programs
 
 Under **Safety and privacy, What they may touch** each creature has two switches: **Internet** and **Programs**. Both are on
-until you change them. A change starts the creature again right away, which cuts short what it is doing. `GET` and
+until you change them, except for one that was woken from a `.genome` file somebody brought: it starts with both off where this computer can do that. A change starts the creature again right away, which cuts short what it is doing. `GET` and
 `PUT /api/c/<id>/bounds` do the same. Nothing the creature does can turn a switch, and no role can.
 
 **No internet.** The block is in this computer's firewall, in a table of its own (`nft list table inet creatures_limits`), and
@@ -848,3 +896,47 @@ Several creatures work on one thing: you say what they should make, who is in th
 - **Money** is counted by the relay, from the moment a creature takes a step until it hands it in, with everything else it does in that time. It is looked at every minute. When it is used up, the project pauses and whoever is at work is sent to rest, with 3 minutes to finish, so a project can cost a little more than its limit. Creatures on Claude or on a free model have no price: they are listed as not counted, and the limit does not stop them.
 - **When one dies**, its steps go to whoever is in charge; when that one dies, to you.
 - A creature that lives on its own, a copy, and one on another host can't be in a project.
+
+## A backup, and moving house
+
+Under Settings, Backup, everything goes into one encrypted file. A new house, where nobody has lived yet, starts from it with "I have
+a backup" on its first page. Every mind is also copied each night, but to the same disk; the file is what helps when that disk breaks.
+
+**In the file:** everyone with mind, home folder, versions and history, also those whose lives are over; chats, boards, projects, tests and
+the lab; models, accounts and connections **with their keys**, and what was spent. A model's or a connection's key works in the new house
+at once, so whoever has the file and its password can use them too.
+
+**Not in it:** agents on paired computers (they stay where they are, and may have to be paired again when the address changes), the free
+local model and the programs that are fetched again, programs of creature 1 outside of its home folder, the mirror, and the password of the page.
+
+| | |
+|---|---|
+| **To keep it safe** | everybody goes on. Each one is copied as of one moment, not all of them as of the same |
+| **To move** | everybody is paused and stopped while it is made, and stays paused here. If it fails, whoever was not paused before goes on |
+
+**In the new house** everybody is asleep and paused, and the time since the file was made does not count for their lives. What they need is
+fetched again, which takes some minutes. Then you let them go on, and each is told that it slept, since when, and that it lives on another
+computer now. Make sure that the old house does not go on as well: two of the same would use the same accounts, and a Telegram bot answers
+only one of them.
+
+- **The password** has at least 12 characters. It is kept nowhere: without it, the file cannot be opened by anyone.
+- **The file stays for 24 hours** in `KEEPER_DATA/moving` and is removed then, or by you. It needs about as much free room as all that is in it.
+- **A memory that you delete later** is still in the files made before. The page says so; make a new file and delete the old one yourself.
+- **It is refused** with a wrong password, when a single byte of it is damaged or missing, when it comes from a newer Wren than the one that
+  opens it, when there is too little room, and in a house where somebody lives or lived. All of it is checked before anything is written.
+- **Creature 1 of a Raspberry Pi,** which lives on the computer itself and not in a container, needs a house that is installed in the same way.
+- **Only open a file that you made yourself.** It becomes the whole house: its agents, keys and settings.
+- Nothing makes this file by itself. How old your last one is stands on the page.
+
+**How it is closed:** AES-256-GCM in pieces of 1 MB, each with its place in the file, with a key from the password by scrypt (N = 2^17, r = 8).
+
+| Address | What it does |
+|---|---|
+| `GET /api/house-file` | where it stands: `saving`, `made`, `last`, `coming`, `arrived`, `failed` and `empty`, whether a file can be opened here |
+| `POST /api/house-file` `{password, moving}` | makes the file |
+| `GET /api/house-file/download` | the file, also from a place in the middle (`Range`) |
+| `DELETE /api/house-file` | removes it here |
+| `POST /api/house-file/bring?at=<byte>` | the next piece of a file, at most 16 MB, as `application/octet-stream`; `&last=1` with the last one. `DELETE` throws away what came |
+| `POST /api/house-file/open` `{password}` | reads all of it and tells who is in it (`coming.holds`) |
+| `POST /api/house-file/in` | restarts the house with everybody in it. You sign in again, with the password of this house |
+| `POST /api/house-file/go` | lets them go on |

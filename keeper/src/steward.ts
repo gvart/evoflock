@@ -14,8 +14,9 @@ import { abandonBirth, checkNewLife, isOver, keepCopy, readBirth, type Seed, typ
 import { readLives } from './lives.ts'
 import { boardNames, chosenName, ending, endSignal } from './brain-as.ts'
 import { childGenes, parseWhich } from './genes-read.ts'
-import { BORN_WITH, marksIn, only, parseGenes } from './genes.ts'
-import { addGenome, bornFrom, forgetInGenomes, getGenome, listGenomes, readBorn, readOwed, removeGenome, writeOwed, type OwedKin } from './genomes.ts'
+import { BORN_WITH, clean, marksIn, only, parseGenes, type Genome, type Needs } from './genes.ts'
+import { signGenome } from './genome-sign.ts'
+import { addGenome, bornFrom, checkGenome, forgetInGenomes, getGenome, listGenomes, readBorn, readOwed, removeGenome, writeOwed, type Checked, type OwedKin } from './genomes.ts'
 import { addModel, changeModel, checkGive, checkKey, checkModelId, deleteModel, deliver, finish, forget, keyNo, known, LIST_AWAY, NO_PROGRAM, oldEngine, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
 import { BASE, brokenModels, CLAUDE, FIRST_LAB_LIMIT, formatOf, givens, givenTo, isPaid, isZone, PLAN, keyOf, keyReader, labLimit, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, setLab, sizesOf, tempToken, type ModelEntry } from './models.ts'
 import { KeyRefused, servedPictures, servedWindow } from './look.ts'
@@ -25,7 +26,8 @@ import { chatGPT, type ChatGPTOptions } from './chatgpt.ts'
 import { freeModel, type FreeOptions } from './free-model.ts'
 import { envSecret } from './claude-auth.ts'
 import { centralFor, centralNames, handleCentral, sweep } from './central-accounts.ts'
-import { connectionSecrets, handleConnections, letAllIn, takeBack, type Home } from './connections.ts'
+import { kindOf } from './connection-kinds.ts'
+import { connectionSecrets, handleConnections, kindsHere, kindsOf, letAllIn, takeBack, type Home } from './connections.ts'
 import { NoAnswer, removeAs, resolveOwner, writeAs } from './creature-fs.ts'
 import { OPENS_BRAIN } from './versions.ts'
 import { lockOf, mayChange, noMind } from './lock.ts'
@@ -125,7 +127,7 @@ export function makeSteward(o: StewardOptions) {
     const lives = ids().flatMap((n) => { const k = envFor(n)?.life?.keeperData; return k === undefined ? [] : readLives(k).filter((l) => n !== id || l.diedAt !== null).map((l) => l.name) })
     return [...now, ...lives, ...(st ? await boardNames({ uid: st.uid, gid: st.gid }, board) : [])].filter((n) => n !== null)
   }
-  const unbound = (id: number, from?: number) => (o.binder ? { unbound: () => o.binder!.born(id, from) } : {})
+  const unbound = (id: number, from?: number | 'file') => (o.binder ? { unbound: () => o.binder!.born(id, from) } : {})
   function envFor(id: number): HelperEnv | null {
     if (id === 1) return { ...o.one, others: () => othersOf(1), gone: () => gone, ...unbound(1) }
     const e = readRegistry(o.roots.keeperData).find((c) => c.id === id)
@@ -688,6 +690,29 @@ export function makeSteward(o: StewardOptions) {
       return { ok: true, costs: await costsToday() }
     } catch (err) { return refused(String(c.do), err) }
   }
+  /** What it works with now, for the file of its genes: only of which kind, never what a person called it. */
+  function needsOf(id: number, env: HelperEnv): Needs {
+    const needs: Needs = {}
+    if (o.models) try {
+      const given = givenTo(o.models.dir, id), m = given ? readModels(o.models.dir).find((x) => x.id === given.model) : undefined
+      // one's own may be named by where it lies
+      if (m) needs.model = { provider: m.provider, id: clean(m.provider === 'local' ? m.modelId.split(/[\\/]/).at(-1)! : m.modelId, 100) }
+      else if (!given) needs.model = { provider: CLAUDE }
+    } catch (err) { console.error('what a creature thinks with could not be read:', (err as Error).message) }
+    if (o.connections) try { const kinds = kindsOf(o.connections, id, lifeOf(env)); if (kinds.length) needs.connections = kinds } catch (err) { console.error('the connections could not be read:', (err as Error).message) }
+    return needs
+  }
+  function signed(r: Result, needs: Needs | null = null): Result {
+    if (!r.ok || !r.genome) return r
+    try { return { ...r, genome: signGenome(o.roots.keeperData, { ...r.genome, ...(needs && Object.keys(needs).length ? { needs } : {}) }) } } catch (err) { return failed('signing a genome', err) }
+  }
+  function checked(id: string, g: Genome): Checked {
+    let tests: Checked['tests'] = [], here: ReadonlySet<string> | null = new Set()
+    if (existsSync(trialsFile)) try { tests = trials().resultsOfFile(id) } catch (err) { console.error('the tests of a file could not be read:', (err as Error).message) }
+    if (o.connections) try { here = kindsHere(o.connections) } catch (err) { console.error('the connections could not be read:', (err as Error).message); here = null }
+    const { needs } = g
+    return { ...checkGenome(o.roots.keeperData, id), tests, needs: needs && here ? { ...(needs.model ? { model: needs.model } : {}), connections: (needs.connections ?? []).map((kind) => ({ kind, name: kindOf(kind)?.name ?? kind, here: here!.has(kind) })) } : null }
+  }
   function handleGenomes(c: Record<string, unknown>): Result {
     try {
       const dir = o.roots.keeperData, extra = Object.keys(c).filter((k) => !['do', c.do === 'genome-add' ? 'genome' : c.do === 'genome-list' ? '' : 'id'].includes(k))
@@ -695,7 +720,7 @@ export function makeSteward(o: StewardOptions) {
       switch (c.do) {
         case 'genome-list': return { ok: true, genomes: listGenomes(dir) }
         case 'genome-add': return { ok: true, card: addGenome(dir, c.genome, o.clock()) }
-        case 'genome-get': return { ok: true, genome: getGenome(dir, c.id) }
+        case 'genome-get': { const genome = getGenome(dir, c.id); return { ok: true, genome, check: checked(c.id as string, genome) } }
         case 'genome-remove': removeGenome(dir, c.id); return { ok: true }
         default: throw new Refused(400, 'unknown command')
       }
@@ -828,7 +853,7 @@ export function makeSteward(o: StewardOptions) {
     if (typeof rest?.do === 'string' && rest.do.startsWith('genome-')) return handleGenomes(rest)
     if (typeof rest?.do === 'string' && rest.do.startsWith('mix-')) return mixing.handle(rest)
     if (typeof rest?.do === 'string' && rest.do.startsWith('catch-')) return catchUp(rest).catch((err) => refused(String(rest.do), err))
-    if (typeof rest?.do === 'string' && rest.do.startsWith('trial-')) return trials().handle(rest)
+    if (typeof rest?.do === 'string' && rest.do.startsWith('trial-')) { const r = await trials().handle(rest); return rest.do === 'trial-file' ? signed(r) : r }
     if (rest?.do === 'family-get' || rest?.do === 'costs-get' || rest?.do === 'lab-set') return handleHouse(rest)
     if (typeof rest?.do === 'string' && rest.do.startsWith('project-')) return handleProjects(rest, id)
     if (rest?.do === 'evolution-rules') try { setRules(o.roots.keeperData, rest); return { ok: true } } catch (err) { return failed('evolution-rules', err) }
@@ -843,7 +868,9 @@ export function makeSteward(o: StewardOptions) {
       } catch (err) { return failed('a copy', err) }
       let seed: Seed | undefined
       if (from !== undefined) try { seed = inColour(await seedFrom(from)) } catch (err) { return failed('a birth', err) }
-      const born = (env: HelperEnv): HelperEnv => (seed ? { ...env, seed } : env)
+      // a parent without a number is from a file, also as one side of a mix
+      const brought = seed?.parents.some((p) => p.creature === null) ?? false
+      const born = (env: HelperEnv, at: number): HelperEnv => (seed ? { ...env, seed, ...(brought ? unbound(at, 'file') : {}) } : env)
       if (runtime !== undefined && runtime !== 'bare' && runtime !== 'container') return { ok: false, error: 'runtime must be bare or container' }
       if (runtime === 'container' && (cmd as Record<string, unknown>).creature === undefined) {
         // before a place is made for it
@@ -858,17 +885,17 @@ export function makeSteward(o: StewardOptions) {
           created = addCreature(o.roots.keeperData, o.clock()).id
           o.host.prepare(created)
         } catch (err) { return failed('a birth', err) }
-        const r = await run(created, n, born(envFor(created)!))
+        const r = await run(created, n, born(envFor(created)!, created))
         // refused before anything began: it was never born
         if (!r.ok) removeCreature(o.roots.keeperData, created)
         return r.ok ? { ...r, creatureId: created } : r
       }
-      if (id === 1) return runtime === 'container' ? { ok: false, error: 'creature 1 lives bare' } : run(1, n, born(await asked(n.model, n.limit, envFor(1)!)))
+      if (id === 1) return runtime === 'container' ? { ok: false, error: 'creature 1 lives bare' } : run(1, n, born(await asked(n.model, n.limit, envFor(1)!), 1))
       // a new life where a container creature lived before
       if (runtime === 'bare') return { ok: false, error: `creature ${id} lives in a container` }
       const env = envFor(id)
       if (!env) return { ok: false, error: 'no such creature' }
-      const r = await run(id, n, born(await asked(n.model, n.limit, env)))
+      const r = await run(id, n, born(await asked(n.model, n.limit, env), id))
       return r.ok ? { ...r, creatureId: id } : r
     }
     let env = envFor(id)
@@ -898,7 +925,7 @@ export function makeSteward(o: StewardOptions) {
         const tests = trials().resultsOf(id, life, typeof rest.version === 'string' && rest.version !== 'now' ? rest.version : null)
         if (tests.length) r.genome = { ...r.genome, tests }
       } catch (err) { console.error('the tests of a creature could not be read:', (err as Error).message) }
-      return r
+      return signed(r, rest.life === undefined ? needsOf(id, env) : null)
     }
     return what.startsWith('claude-') ? handleClaude(rest, env) : run(id, rest, env)
   }
