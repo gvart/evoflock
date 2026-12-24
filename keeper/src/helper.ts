@@ -14,6 +14,7 @@ import { readLives, someoneLives } from './lives.ts'
 import { addAccount, checkAccount, checkName, parseAccounts, removeAccount, views, type Account, type AccountView } from './accounts.ts'
 import type { CentralFor } from './central-accounts.ts'
 import { parcel, type Parcel } from './parcel.ts'
+import type { ConnectionAnswer } from './connections.ts'
 import { finish, forgetMemory, goBack, OPENS_BRAIN, parseVersion, save, setVersion, type VersionCommand } from './versions.ts'
 
 export { listBackups } from './version-list.ts'
@@ -36,7 +37,9 @@ export type HelperEnv = { dataDir: string; backupDir: string; creatureHome: stri
   /** Which model it thinks with. Without it, none can be given here. */
   mind?: MindLink
   /** Whether an account is one from the list for all creatures: nobody has one of those from birth, or keeps it when dead. */
-  central?: CentralFor }
+  central?: CentralFor
+  /** Takes back every connection that was given to its place. */
+  disconnect?: () => void }
 /** The saved models of this host, answered by the steward. */
 export type ModelCommand = { do: 'model-list' } | { do: 'model-add'; set: unknown } | { do: 'model-change'; id: string; set: unknown } | { do: 'model-remove'; id: string } | { do: 'model-test'; id: string }
   | { do: 'model-prices'; provider: string; modelId: string; id?: string; key?: string | null } | { do: 'model-spend' }
@@ -54,6 +57,7 @@ export type Result = { ok: boolean; error?: string; status?: number; waiting?: b
   shared?: { accounts: { id: string; service: string; username: string; note?: string; who: { creature: number; /** its file has another secret, note or name for it */ differs?: true; /** its file has it no more */ missing?: true }[]; /** who has an entry of its name that was not given from here */ others: number[] }[]
     creatures: { creature: number; /** its accounts.json is no list */ unreadable?: true }[]; /** the ones they made themselves */ own: { creature: number; service: string; username: string; note?: string }[] }
   projects?: ProjectInfo[]; entries?: TreeEntry[]; data?: string; size?: number; missing?: boolean; tooBig?: boolean
+  /** about the connections */ connect?: ConnectionAnswer
   /** the version that was saved, or what it was before it went back */ version?: string
   /** a deleted memory: the copies that still have it, and the memories that came from it or that it came from */ left?: string[]; grew?: number[]; from?: number[] }
 
@@ -254,7 +258,7 @@ function lifeEnv(env: HelperEnv, owner: Owner): LifeEnv {
   if (!env.life) throw new Invalid('the life cycle is not set up on this helper')
   const mind = mindHost(env, owner)
   return {
-    dataDir: env.dataDir, backupDir: env.backupDir, creatureHome: env.creatureHome, clock: env.clock, owner, ...env.life, ...(env.central ? { central: env.central } : {}),
+    dataDir: env.dataDir, backupDir: env.backupDir, creatureHome: env.creatureHome, clock: env.clock, owner, ...env.life, ...(env.central ? { central: env.central } : {}), ...(env.disconnect ? { disconnect: env.disconnect } : {}),
     ...(mind ? { mind: { born: (n, diesAt) => tell(() => { forget(mind); give({ ...mind, lifeEnds: () => diesAt }, n.model, n.limit) }), died: () => forget(mind) } } : {}),
   }
 }

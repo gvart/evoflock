@@ -23,6 +23,7 @@ import fs from "node:fs";
 import type { Usage } from "./energy.ts";
 import { openJournal } from "./journal.ts";
 import { accountSecrets, removeOwnAccount, saveAccount } from "./accounts.ts";
+import { CONNECTIONS_KEY, connectionsFrom, connectionTools } from "./connections.ts";
 
 const MIN = 60_000;
 const kinds = ["episode", "belief", "preference", "person", "project", "skill", "question", "self"] as const;
@@ -265,6 +266,8 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
       return `Your note is kept. You will wake again at ${clockAt(at, localZone(config.timeZone))}${later ? " at the earliest" : ""}, in ${span(at - now)}.${but}${a.restart === true ? " Your engine starts again after this wake." : ""} ${done}`;
     });
 
+  const connections = brain.state(CONNECTIONS_KEY) ? connectionsFrom(config.dataDir) : null;
+  if (connections) connectionTools(server, connections, config.homeDir);
   if (board) boardTools(server, board, config.homeDir, !!brain.state(OWN_BOARDS_KEY));
   return server;
 }

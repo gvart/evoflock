@@ -1,0 +1,100 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { fakeClock } from "../src/clock.ts";
+import { loadConfig } from "../src/config.ts";
+import { openBrainDb } from "../src/db.ts";
+import { openJournal } from "../src/journal.ts";
+import { Brain } from "../src/brain.ts";
+import { selfTools } from "../src/selftools.ts";
+import { connectionLines, CONNECTIONS_KEY, connectionsFrom } from "../src/connections.ts";
+
+const SOUND = Buffer.from([0xff, 0xfb, 0x00, 0x80, 0xfe]);
+
+/** What answers for the connections, with one of them, and the tools of a creature that was given it. */
+async function world(t: { after(fn: () => unknown): void }, has = true) {
+  const seen: { method: string; url: string; auth?: string; body: any }[] = [];
+  const server = http.createServer((req, res) => {
+    let b = "";
+    req.on("data", (c) => (b += c)).on("end", () => {
+      const body = b ? JSON.parse(b) : null;
+      seen.push({ method: req.method!, url: req.url!, auth: req.headers.authorization, body });
+      const send = (s: number, v: unknown) => { res.writeHead(s, { "content-type": "application/json" }); res.end(JSON.stringify(v)); };
+      if (req.url === "/connections") return send(200, { connections: [{ id: "c1", name: "House", kind: "Home Assistant", may: "look" }, { id: 5 }] });
+      if (req.url !== "/connections/c1") return send(404, { error: { message: "you have no such connection" } });
+      if (req.method === "GET") return send(200, { id: "c1", name: "House", guide: "# What it is\nA house.", values: [{ name: "Address", value: "http://house" }] });
+      if (body.path === "/sound") return send(200, { status: 200, headers: { "content-type": "audio/mpeg" }, body: SOUND.toString("base64") });
+      send(200, { status: 200, headers: {}, body: Buffer.from(body.path === "/long" ? "x".repeat(50_000) : "naïve").toString("base64") });
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cn-"));
+  const home = path.join(dir, "home");
+  fs.mkdirSync(path.join(dir, "control"));
+  fs.mkdirSync(home);
+  const file = path.join(dir, "control", "connect.json");
+  if (has) fs.writeFileSync(file, JSON.stringify({ url: `http://127.0.0.1:${(server.address() as any).port}`, token: "tok" }));
+  const clock = fakeClock(1_000_000);
+  const brain = new Brain(openBrainDb(dir, clock), clock, openJournal(dir, clock));
+  const client = async () => {
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const c = new Client({ name: "t", version: "1" });
+    await Promise.all([selfTools(brain, { ...loadConfig(dir, {}), homeDir: home }, clock, 1).connect(b), c.connect(a)]);
+    t.after(() => c.close());
+    return c;
+  };
+  return { dir, home, file, seen, brain, client };
+}
+
+test("the tools for connections are there only while it has one", async (t) => {
+  const w = await world(t);
+  const names = async () => (await (await w.client()).listTools()).tools.map((x) => x.name).filter((n) => n.startsWith("connection_"));
+  assert.deepEqual(await names(), []);
+  w.brain.setState(CONNECTIONS_KEY, "1");
+  assert.deepEqual(await names(), ["connection_guide", "connection_use"]);
+  fs.rmSync(w.file);
+  assert.deepEqual(await names(), []);
+});
+
+test("connection_guide and connection_use: what is sent and what comes back", async (t) => {
+  const w = await world(t);
+  w.brain.setState(CONNECTIONS_KEY, "1");
+  const c = await w.client();
+  const call = async (name: string, args: object) => {
+    const r = (await c.callTool({ name, arguments: args as any })) as any;
+    return { bad: r.isError === true, text: r.content[0].text as string };
+  };
+  assert.match((await call("connection_guide", { connection: "c1" })).text, /"http:\/\/house"[^]*A house\./);
+  assert.deepEqual(await call("connection_guide", { connection: "../c2" }), { bad: true, text: "you have no such connection" });
+  assert.equal((await call("connection_use", { connection: "c1", method: "POST", path: "/a?b=c", headers: { accept: "x" }, body: "{}" })).text, "200 {}\n\nnaïve");
+  assert.deepEqual(w.seen.at(-1), { method: "POST", url: "/connections/c1", auth: "Bearer tok", body: { method: "POST", path: "/a?b=c", headers: { accept: "x" }, body: "e30=" } });
+  // what is no text is kept in a file
+  assert.match((await call("connection_use", { connection: "c1", method: "GET", path: "/sound" })).text, /not text \(5 bytes\)/);
+  assert.match((await call("connection_use", { connection: "c1", method: "GET", path: "/sound", save_as: "~/made/a.mp3" })).text, /Saved 5 bytes/);
+  assert.deepEqual(fs.readFileSync(path.join(w.home, "made", "a.mp3")), SOUND);
+  assert.match((await call("connection_use", { connection: "c1", method: "GET", path: "/long" })).text, /cut here/);
+  await call("connection_use", { connection: "c1", method: "PUT", path: "/f", file: "made/a.mp3" });
+  assert.equal(w.seen.at(-1)!.body.body, SOUND.toString("base64"));
+  assert.equal((await call("connection_use", { connection: "c1", method: "PUT", path: "/f", file: "none" })).bad, true);
+  assert.equal((await call("connection_use", { connection: "c1", method: "PUT", path: "/f", file: "made/a.mp3", body: "x" })).bad, true);
+});
+
+test("a wake is told what it was given, names as data; nothing when there is nothing, and it never waits on it", async (t) => {
+  const w = await world(t);
+  const list = await connectionsFrom(w.dir)!.list();
+  assert.deepEqual(list, [{ id: "c1", name: "House", kind: "Home Assistant", may: "look" }]);
+  assert.match(connectionLines(list)!, /- c1: "House" \("Home Assistant"\), you may only look\n/);
+  assert.match(connectionLines([{ ...list![0]!, name: 'a"\nb' }])!, /"a\\"\\nb"/);
+  assert.equal(connectionLines([]), undefined);
+  assert.equal(connectionLines(undefined), undefined);
+  assert.match(connectionLines(null)!, /could not be looked up/);
+  fs.writeFileSync(w.file, JSON.stringify({ url: "http://127.0.0.1:1", token: "x" }));
+  assert.equal(await connectionsFrom(w.dir)!.list(), null);
+  for (const text of ["{", "null", '{"url":1}']) { fs.writeFileSync(w.file, text); assert.equal(connectionsFrom(w.dir), null); }
+});

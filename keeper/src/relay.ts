@@ -5,6 +5,7 @@ import type { Socket } from 'node:net'
 import { explain, FORMATS, Refused, THEIRS, TOO_BIG, type Checked, type FormatRules, type Kind } from './formats.ts'
 import { byToken, formatOf, moneyTrouble, readDesk, type Format, type ModelEntry } from './models.ts'
 import { cost, type Price } from './money.ts'
+import { connectionRoutes } from './connection-call.ts'
 import type { Spend } from './spend.ts'
 import { makeTill, PAID, type End, type Paid } from './till.ts'
 
@@ -19,6 +20,8 @@ export type RelayOptions = {
   host?: string
   /** the key of a saved model, if it was saved for this address; else null */
   keyOf(id: string, url: string): string | null
+  /** the folder of the connections; without it there are none */
+  connections?: string
   /** what paid models cost; no other call touches it */
   spend: Spend
   /** the time as this computer has it, and one that only runs forward; both in ms */
@@ -83,6 +86,7 @@ const sameWord = (a: string, b: string) => timingSafeEqual(...[a, b].map((x) => 
 
 export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Promise<void> }> {
   const till = makeTill(o)
+  const connections = o.connections === undefined ? null : connectionRoutes(o.connections)
   /** theirs: it is what a provider said, in our words. With rules an error looks as in that format. */
   const refuse = (res: ServerResponse, rules: FormatRules | undefined, status: number, message: string, more: { headers?: OutgoingHttpHeaders; theirs?: Kind } = {}) => {
     if (res.headersSent) return void res.destroy()
@@ -272,6 +276,7 @@ export function startRelay(o: RelayOptions): Promise<{ port: number; close(): Pr
       if (!token || !ask || !sameWord(token, ask)) throw new Refused(401, SAYS.token)
       return tell(res, till.spent)
     }
+    if (connections && /^\/connections(\/|$)/.test(address)) return connections(req, res, address, token)
     const who = token ? byToken(o.dir, token) : null
     if (!who) throw new Refused(401, SAYS.token)
     // asked every few seconds, so it leaves no line in the log

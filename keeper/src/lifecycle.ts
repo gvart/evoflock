@@ -41,6 +41,8 @@ export type LifeEnv = {
   mind?: { born(n: NewLife, diesAt: number | null): void; died(): void }
   /** the list of accounts for all creatures: given to one creature, never to the place it lives in */
   central?: CentralFor
+  /** takes back every connection that was given to its place */
+  disconnect?: () => void
 }
 export type NewLife = { model?: string; limit?: unknown; lifespanDays: number | null; mode: 'alone' | 'with'; firstMessage?: string; lastNoteFrom?: number }
 export type Birth = { state: 'preparing' | 'failed'; lifeId: number; error?: string; /** what it will think with, while it is prepared */ model?: string }
@@ -157,7 +159,7 @@ export const engineGit = (bundle: string, dir: string): string[][] => [
 /** Takes away the accounts from the list for all creatures and half-written files, and at a birth also what the one before
  *  left there: those it made itself, and what is no plain file. */
 function dropAccounts(e: LifeEnv, atBirth: boolean): void {
-  if (atBirth) e.central?.ungive()
+  if (atBirth) { e.central?.ungive(); e.disconnect?.() }
   for (const f of readdirSync(e.creatureHome)) if (/^\.?accounts\.json\..*\.tmp$/.test(f)) rmSync(join(e.creatureHome, f), { recursive: true, force: true })
   const acc = join(e.creatureHome, 'accounts.json')
   const st = lstatSync(acc, { throwIfNoEntry: false })
@@ -176,6 +178,7 @@ function dropAccounts(e: LifeEnv, atBirth: boolean): void {
 
 /** At a death, which goes on without it; a birth does it again. */
 function takeAccounts(e: LifeEnv): void {
+  try { e.disconnect?.() } catch (err) { console.error('its connections could not be taken back:', (err as Error).message) }
   if (e.central) try { dropAccounts(e, false) } catch (err) { console.error('its accounts could not be taken back:', (err as Error).message) }
 }
 
