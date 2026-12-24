@@ -2,12 +2,15 @@
 // in the demo. The runs have the types of the server, so a change there is seen here.
 import { expect, type Page } from '@playwright/test'
 import type { Estimate } from '../../src/lab.ts'
-import type { Cell, Progress, Run, TrialAnswer, Training } from '../../src/trials.ts'
+import { against, grade } from '../../src/bench-marks.ts'
+import { BENCHES, benchTasks } from '../../src/bench-tasks.ts'
+import { pointsOf, rightOf, whyOf, worth, type Score } from '../../src/trial-marks.ts'
+import type { Benchmark, Cell, Progress, Run, TrialAnswer, Training } from '../../src/trials.ts'
 import type { Again } from '../../src/web-jobs.ts'
 import { isWork, TESTS } from '../../src/trial-tasks.ts'
 import { DEMO_PASSWORD, type Demo } from './demo.ts'
 
-export type Any = Run | Training
+export type Any = Run | Training | Benchmark
 type Of<K extends Run['kind']> = Extract<Run, { kind: K }>
 export const MODEL = { id: 'm1', name: 'Stand-in', provider: 'local', modelId: 'standin', test: { at: 1, answered: true, tools: true, error: null }, money: null }
 export const estimate = (o: Partial<Estimate> = {}): Estimate => ({ free: false, about: 0.02, most: 0.1, big: false, fits: true, lab: { limit: 5, today: 1, left: 4, fills: null }, ...o })
@@ -21,9 +24,23 @@ export const base = (n: number, o: Partial<Of<'write'>> = {}) => ({ id: id(n), a
 export const taker = (creature: number, name: string, version = 'now') => ({ name, key: `c ${creature} 1 ${version}`, parents: [{ creature, lifeId: 1, name, version: version === 'now' ? null : version }], generation: 1 })
 export const testRun = (n: number, o: Partial<Of<'test'>> = {}): Of<'test'> => ({ ...base(n), kind: 'test', tests: named(6), who: [taker(1, 'Alba'), taker(2, 'Moss'), taker(1, 'Alba', 'brain-2026-12-20T08-00-00.db')], cells: [[10, 9, 5, 10, 3, 8], [5, 7, 10, 6, 2, 9], [4, 4, 6, 8, 3, 8]].map((l) => l.map((x) => cell(x))), ...o }) as Of<'test'>
 
+/** A benchmark that two took three times, and the model alone: made and marked by the server's own rules. Alba is right but for two
+ *  tasks that she has only sometimes; Moss has every third; the model alone knows the first four of each part. */
+export function benchRun(n: number, o: Partial<Benchmark> = {}): Benchmark {
+  const seed = '00c0ffee', parts = benchTasks('core-1', seed), times = 3
+  const cells = (right: (part: number, task: number, time: number) => boolean): Cell[][] => parts.map((p, k) => Array.from({ length: times }, (_, t) => {
+    const said = p.tasks.map((_, i) => (right(k, i, t) ? p.keys[i]!.right : p.keys[i]!.wrong)), scores = p.tasks.map((x, i) => worth(x.look, said[i]!))
+    return { ...pointsOf(scores), right: rightOf(scores), scores, said, why: p.tasks.map((x, i) => whyOf(x.look, said[i]!)) }
+  }))
+  const of = (l: Cell[][]) => { const runs: Score[] = Array.from({ length: times }, (_, t) => l.flatMap((row) => row[t]!.scores)); return { g: { parts: l.map((row) => grade(row.map((c) => c.scores))), all: grade(runs) }, runs } }
+  const who = [cells((k, i, t) => !(k === 1 && i >= 8 && t === 1)), cells((_k, i, t) => (i + t) % 3 === 0)], bare = cells((_k, i) => i < 4), alone = of(bare)
+  return { ...base(n), kind: 'bench', bench: { id: 'core-1', name: 'Core' }, seed, times, parts: parts.map(({ id, name }) => ({ id, name })), with: 'local/standin', who: [taker(1, 'Alba'), taker(2, 'Moss')], bare, cells: who,
+    asks: parts.map((p) => p.tasks.map((x) => x.ask)), grades: { bare: alone.g, who: who.map((l) => { const x = of(l); return { ...x.g, change: against(alone.runs, x.runs) } }) }, ...o } as Benchmark
+}
+
 export type Lab = { runs: Any[]; models: unknown[]; own: { id: string; name: string; about: string; own: true; tasks: number; more: number; work?: true; jobs?: true }[]; estimate: Estimate; progress: Progress[]; jobs: Again[]; sent: { method: string; path: string; body: Record<string, unknown> }[]
   /** what a start or a deed answers; null: the usual */ answer: (method: string, path: string, body: Record<string, unknown>) => unknown }
-const titled = (r: Any) => ('goal' in r && typeof r.goal === 'string' ? r.goal : 'wish' in r ? r.wish : `${'who' in r ? r.who.map((w) => w.name).join(', ') : ''}: ${'tests' in r ? r.tests[0]?.name : ''}`)
+const titled = (r: Any) => (r.kind === 'bench' ? `${r.who.map((w) => w.name).join(', ')}: ${r.bench.name}` : 'goal' in r && typeof r.goal === 'string' ? r.goal : 'wish' in r ? r.wish : `${'who' in r ? r.who.map((w) => w.name).join(', ') : ''}: ${'tests' in r ? r.tests[0]?.name : ''}`)
 
 /** Puts the lab's answers in front of the house. */
 export async function lab(page: Page, o: Partial<Lab> = {}): Promise<Lab> {
@@ -39,6 +56,7 @@ export async function lab(page: Page, o: Partial<Lab> = {}): Promise<Lab> {
     if (method === 'GET' && path === '') {
       const list: TrialAnswer = { runs: l.runs.map((x) => ({ id: x.id, kind: x.kind, at: x.at, state: x.state, ...(x.why ? { why: x.why } : {}), title: titled(x), spent: x.spent, step: x.step,
         ...(x.kind === 'train' && x.when ? { when: x.when } : {}), ...(x.kind === 'train' ? { creature: x.of[0]!, goal: x.goal, test: x.tests[0]!.name, of: 10, ...('result' in x && x.result ? { right: x.result.right, before: x.result.before } : {}), ...('waits' in x && x.waits ? { waits: true as const } : {}) } : {}) })),
+        benches: BENCHES.map((b) => ({ ...b, tasks: benchTasks(b.id, '00000000').reduce((k, x) => k + x.tasks.length, 0) })),
         tests: [...TESTS.map((t) => ({ id: t.id, name: t.name, about: t.about, own: false, tasks: t.tasks.length, more: t.more.length, ...(isWork(t) ? { work: true as const } : {}) })), ...l.own] }
       return r.fulfill(json({ ok: true, ...list }))
     }

@@ -16,7 +16,7 @@ const house_ = [
   page('everyone', 'Everyone', 'everyone', -100), page('morning', 'This morning', 'everyone', -90),
   page('jobs', 'Jobs', 'jobs', 400), page('projects', 'Projects', 'jobs', 410), page('starts', 'Automatic jobs', 'jobs', 420),
   page('team', 'Team', 'team', 500), page('roles', 'Roles', 'team', 510), page('daymany', 'One day for many', 'team', 520), page('evolution', 'How they grow', 'team', 530),
-  page('lab', 'Lab', 'lab', 600), page('breed', 'Breed towards a goal', 'lab', 610), page('mix', 'Mix two', 'lab', 620), page('newborn', 'Newborn', 'lab', 630), page('family', 'Family', 'lab', 640), page('lives', 'Lives', 'lab', 650), page('tests', 'Tests', 'lab', 660),
+  page('lab', 'Lab', 'lab', 600), page('breed', 'Breed towards a goal', 'lab', 610), page('mix', 'Mix two', 'lab', 620), page('newborn', 'Newborn', 'lab', 630), page('family', 'Family', 'lab', 640), page('lives', 'Lives', 'lab', 650), page('tests', 'Tests', 'lab', 660), page('benchmarks', 'Benchmarks', 'lab', 665),
   page('train', 'Train', 'train', 670), page('experiments', 'Experiments', 'lab', 680), page('village', 'Village', 'lab', 690), page('shared', 'Shared agents', 'lab', 694), page('agent', 'An agent from evoflock.com', 'lab', 695), page('pair', 'Two agents from evoflock.com', 'lab', 696),
   page('talk', 'Talk', 'talk', 700), page('boards', 'Boards', 'talk', 710),
   page('house', 'House', 'house', 790),

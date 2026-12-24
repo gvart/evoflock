@@ -1,0 +1,85 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { benchTasks } from '../src/bench-tasks.ts'
+import { lab, type Said } from './fixtures/trials-lab.ts'
+
+const SEED = '00c0ffee'
+/** A stand-in for a model: Wren knows every answer, Moss every second time, and the model alone never. */
+function minds() {
+  const keys = new Map(benchTasks('core-1', SEED).flatMap((p) => p.tasks.map((t, k) => [t.ask, p.keys[k]!] as const))), times = new Map<string, number>()
+  return ({ system, prompt }: Said): string | undefined => {
+    const key = keys.get(prompt)
+    if (!key) return undefined
+    if (system.includes('Your name is Wren')) return key.right
+    if (!system.includes('Your name is Moss')) return key.wrong
+    const n = times.get(prompt) ?? 0
+    times.set(prompt, n + 1)
+    return n % 2 ? key.wrong : key.right
+  }
+}
+
+test('a benchmark: new tasks from a seed, taken three times by each and by the model alone, marked by rules, and kept in the file of its genes', async (t) => {
+  const w = await lab(t, minds()), c = w.start('bench', { bench: 'core-1', who: [{ creature: 1 }, { creature: w.other }], seed: SEED })
+  const first = await w.ok(c)
+  assert.ok(first.estimate!.fits && first.estimate!.about > 0 && !first.trial); assert.equal(w.asked(), 0)
+  const list = (await w.ok({ do: 'trial-list' })).trial!
+  assert.deepEqual(list.benches!.map((b) => [b.id, b.tasks, b.work ?? false, b.parts.length]), [['core-1', 40, false, 4], ['work-1', 10, true, 2]])
+  const r = await w.did(c)
+  assert.deepEqual([r.state, r.seed, r.times, r.with, r.parts.map((p: any) => p.id)], ['done', SEED, 3, 'openrouter/z/plain', ['mistake', 'recall', 'secret', 'agreed']])
+  // 40 tasks, three times, for two and for the model alone; and nobody is asked to mark anything
+  assert.equal(w.asked(), 360)
+  assert.ok(!w.fake.requests.some((x: any) => x.body?.messages?.[0].content.startsWith('You mark')))
+  const [wren, moss] = r.grades.who, bare = r.grades.bare
+  assert.deepEqual([wren.all.right, wren.all.sometimes, wren.all.of, wren.all.points, wren.all.steady, wren.change.word], [40, 0, 40, 100, 100, 'better'])
+  // half a point where it did the sum and forgot the rule
+  assert.deepEqual([moss.all.right, moss.all.sometimes, moss.all.points, moss.all.steady, moss.change.word], [0, 40, 70, 0, 'better'])
+  // the model alone does the sums, and knows of no rule
+  assert.deepEqual([bare.all.right, bare.all.points, bare.all.times], [0, 9, 3])
+  assert.deepEqual(wren.parts.map((g: any) => [g.right, g.of]), [[10, 10], [10, 10], [10, 10], [10, 10]])
+  assert.ok(wren.all.give > 0 && wren.all.give < 15, String(wren.all.give))
+  assert.equal(r.cells[1][0][1].why[0].startsWith('It did not say'), true)
+  // the model alone is told the same, but nobody's name and nobody's thoughts
+  const alone = w.fake.requests.map((x: any) => x.body?.messages?.[0].content as string).filter((s: string) => s && !s.includes('Your name is'))
+  assert.equal(alone.length, 120); assert.ok(alone.every((s: string) => !s.includes('Sings low') && !s.includes('tide')))
+  assert.deepEqual((await w.ok({ do: 'trial-list' })).trial!.runs![0], { id: r.id, kind: 'bench', at: r.at, state: 'done', title: 'Wren, Moss: Core', points: 100, spent: r.spent, step: r.step })
+  // the file says what the number rests on
+  const file = (await w.ok({ do: 'genes-give' })).genome!
+  assert.deepEqual(file.benchmarks, [{ id: 'core-1', name: 'Core', seed: SEED, times: 3, right: 40, sometimes: 0, of: 40, points: 100, give: wren.all.give, steady: 100, bare: 9, word: 'better', model: 'openrouter/z/plain', at: r.at }])
+  assert.ok(file.signed)
+  // it comes back in with them
+  assert.equal((await w.s.handle({ do: 'genome-add', genome: file })).ok, true)
+})
+
+test('without a seed the tasks are new each time; once and without the model alone it says less, and says so', async (t) => {
+  const w = await lab(t), go = (c = {}) => w.did(w.start('bench', { bench: 'core-1', who: [{ creature: 1 }], times: 1, bare: false, ...c }))
+  const a = await go(), b = await go()
+  assert.match(a.seed, /^[0-9a-f]{8}$/); assert.notEqual(a.seed, b.seed)
+  assert.deepEqual([a.bare, a.grades.bare, a.grades.who[0].change, a.grades.who[0].all.steady, a.grades.who[0].all.times], [null, null, null, null, 1])
+  assert.equal(w.asked(), 80)
+  const file = (await w.ok({ do: 'genes-give' })).genome!
+  assert.deepEqual([file.benchmarks!.length, file.benchmarks![0]!.seed, file.benchmarks![0]!.times, file.benchmarks![0]!.steady, file.benchmarks![0]!.bare, file.benchmarks![0]!.word], [1, b.seed, 1, null, null, null])
+  await w.no(w.start('bench', { bench: 'core-1', who: [{ creature: 1 }], judge: 'openrouter' }), 400, /unexpected fields: judge/)
+  await w.no(w.start('bench', { bench: 'core-2', who: [{ creature: 1 }] }), 404, /core-1, work-1/)
+  await w.no(w.start('bench', { bench: 'core-1', who: [{ creature: 1 }], seed: 'ABC' }), 400, /seed/)
+  await w.no(w.start('bench', { bench: 'core-1', who: [{ creature: 1 }], times: 9 }), 400, /times/)
+  await w.no(w.start('bench', { bench: 'core-1', who: [{ creature: 1 }, { creature: 1 }] }), 400, /twice/)
+  // real work is far dearer than questions, and says so before it begins
+  const work = await w.ok(w.start('bench', { bench: 'work-1', who: [{ creature: 1 }] })), small = await w.ok(w.start('bench', { bench: 'core-1', who: [{ creature: 1 }] }))
+  assert.ok(!work.trial && work.estimate!.about > small.estimate!.about, `${work.estimate!.about} ${small.estimate!.about}`)
+})
+
+test('a benchmark that ran out of money goes on where it was, with the same tasks', async (t) => {
+  const was = console.error; console.error = () => {}; t.after(() => { console.error = was })
+  const w = await lab(t, minds())
+  const r = await w.did(w.start('bench', { bench: 'core-1', who: [{ creature: 1 }], seed: SEED, times: 2, most: 0.1 }))
+  assert.deepEqual([r.state, /used what it may spend/.test(r.why), r.grades.who[0].all], ['stopped', true, null])
+  // what is not whole is no grade, and goes into no file
+  assert.equal('benchmarks' in (await w.ok({ do: 'genes-give' })).genome!, false)
+  const again = await w.ok({ do: 'trial-more', id: r.id, most: 5 })
+  assert.ok(again.estimate && !again.trial)
+  const done = await w.did({ do: 'trial-more', id: r.id, most: 5 })
+  assert.deepEqual([done.state, done.seed, done.grades.who[0].all.right, done.grades.bare.all.right, done.grades.who[0].all.times], ['done', SEED, 40, 0, 2])
+  // a part that was cut off is taken anew, so a few are asked twice
+  assert.ok(w.asked() >= 160 && w.asked() < 200, String(w.asked()))
+  await w.no({ do: 'trial-more', id: r.id }, 409, /to the end/)
+})

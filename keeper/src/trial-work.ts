@@ -6,7 +6,7 @@ import type { Look, Task, Test } from './trial-tasks.ts'
  *  there are five that count and five for practice. */
 
 /** Numbers that look like chance and are the same each time. */
-function dice(seed: number) {
+export function dice(seed: number) {
   let a = seed
   const next = () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
   const upTo = (lo: number, hi: number) => lo + Math.floor(next() * (hi - lo + 1)), one = <T>(l: readonly T[]) => l[upTo(0, l.length - 1)]!
@@ -88,6 +88,8 @@ const PROGRAMS: ((d: ReturnType<typeof dice>) => Task)[] = [
   },
 ]
 const FILES = [sales, unpaid, clash, stock, door]
+/** The same kinds of work from another number: tasks that nobody has seen before, and that anybody can make again from that number. */
+export const workFrom = (seed: number): { files: Task[]; repair: Task[] } => ({ files: FILES.map((f, i) => f(seed + i)), repair: PROGRAMS.map((f, i) => f(dice(seed + 100 + i))) })
 export const WORK_TESTS: readonly Test[] = [
   { id: 'files-1', name: 'Works with files', about: 'It looks something up in long lists that it is given.', tasks: FILES.map((f, i) => f(101 + i)), more: FILES.map((f, i) => f(201 + i)) },
   { id: 'repair-1', name: 'Repairs a program', about: 'A small program gives a wrong number. It finds out why and puts it right.', tasks: PROGRAMS.map((f, i) => f(dice(301 + i))), more: PROGRAMS.map((f, i) => f(dice(401 + i))) },
