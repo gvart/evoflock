@@ -218,6 +218,7 @@ are listed too.
 | `backup` | before an engine update, or by **Back up now** | the last 14 |
 | `hand` | by "save this moment" | 28 days |
 | `before` | when it goes back to an earlier one | 28 days, at most 14 |
+| `grew` | when its body changed | the last 14 |
 
 One with a star stays for good, and so does the one it lives on from. A deleted version can be brought back for a day.
 
@@ -276,6 +277,41 @@ opened to others, which files changed, and `before`: the version to go back to, 
 `/steps/file` is the same, whole, as a text file. It comes from the keeper's record. Long texts are cut from that after 90
 days, and in a container the files that its commands change are not seen. All but the first two addresses are also under
 `/api/c/<id>/`.
+
+## A body that grows
+
+Every creature has a body that grows into what it does. Only the body changes: never its nature, its words or its memories.
+The rules are `keeper/src/evolve.ts`; `keeper/src/evolution.ts` counts the nights from the keeper's log. No AI is asked, and
+the same nights always give the same body. There is no page for it yet.
+
+A night ends at 5 in the creature's own time and is counted half an hour later. One in which it was not awake at all (a pause, a computer
+that was off) is not counted. A creature that lived before this came is counted from its birth, as far as the log goes back.
+
+| Side | What counts |
+|---|---|
+| `explorer` | questions it noted, web addresses it had never used |
+| `maker` | files it wrote, pictures new or changed in its home, face and canvas |
+| `friend` | messages to you, posts on boards |
+| `finisher` | steps and goals done |
+| `nightowl` | hours awake between 22 and 6 |
+| `dreamer` | beliefs, links and changes of mind from its long sleep |
+| `calm` | how little its mood swung that day |
+| `daring` | tools and programs it had never used, whatever came of it |
+
+In its first three nights everything is new to it, so new addresses, tools and programs count for nothing yet. No side counts more than ten
+ordinary days in one night. What is ordinary is a fixed table, and from five creatures with five nights on the middle of all here.
+
+First comes a sign, then a shape, a second sign from another side, and a glow from its mood; after that the glow and the shape can still
+change. In a life of 90 days that is about day 3, 10, 23 and 38, in a shorter one sooner. It is kept in `evolution.json` in the `backups`
+folder. Each version of its brain has the body of that moment, and going back brings that body back.
+
+| | |
+|---|---|
+| `{"do":"evolution-rules","who":…,"pace":…}` | for everyone on this machine: `itself` or `ask`; `slow`, `normal` or `fast` |
+| `{"do":"body-keep","at":…}` | "not this one": the old body stays for 14 nights. `at` is the `at` of `last` |
+| `{"do":"body-take","at":…}` | yes to a change that waits (with `ask`), or to one that was refused |
+| `/api/evolution` | its body, how strongly each side pulls, the newest change, what is next, all its nights and changes |
+| `/api/society/evolution` | the rules, and the body of everyone on this machine |
 
 ## Its own face
 
