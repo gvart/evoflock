@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { No, type Chat, type People } from './chat.ts'
-import { bestFit, type Fit } from './job-fit.ts'
+import { No, type Chat, type Life, type People } from './chat.ts'
+import { bestFit, goodAt, type Candidate, type Fit, type Good, type Tested } from './job-fit.ts'
 import { plainSteps } from './job-how.ts'
 import { Jobs, type JobView, type JobWaiting } from './jobs.ts'
 import type { How } from './role-serve.ts'
@@ -17,6 +17,10 @@ export type JobContext = {
   how(id: number): How
   /** what it holds to be true, likes, can do and whom it knows, in its own words; empty when that cannot be read */
   knows(id: number): string[]
+  /** how each did in tests, last; empty when the lab does not answer */
+  tests(): Promise<Map<number, Tested[]>>
+  /** those on paired hosts, and what they know: null when their host does not say */
+  afar(): Promise<{ id: string; name: string | null; paused: boolean; knows: string[] | null }[]>
   /** what it did from one moment to another, and in which wakes; null when that cannot be read */
   did(id: number, from: number, to: number): { steps: Step[]; wakes: number[] } | null
   json(res: ServerResponse, status: number, body: unknown): void
@@ -34,17 +38,33 @@ export function jobRoutes(c: JobContext) {
   /** Opened when it is first asked for. */
   const jobs = () => (made ??= new Jobs(c.jobsDb, c.now, c.people, c.chat, () => c.zone))
 
-  const candidates = () => jobs().able().map((l) => ({ id: l.creature, name: c.people.name(l.creature), paused: ['paused', 'stopped'].includes(c.how(l.creature).state), ...jobs().record(l), knows: c.knows(l.creature) }))
-  function fit(text: unknown): Fit {
+  type Marks = Map<number, Tested[]>
+  const candidate = (l: Life, tests: Marks): Candidate => ({ id: l.creature, name: c.people.name(l.creature), paused: ['paused', 'stopped'].includes(c.how(l.creature).state), ...jobs().record(l), knows: c.knows(l.creature), tests: tests.get(l.creature) ?? [] })
+  const candidates = (tests: Marks) => jobs().able().map((l) => candidate(l, tests))
+  function fit(text: unknown, tests: Marks): Fit {
     if (typeof text !== 'string' || !text.trim() || text.length > 4000) throw new No('say what should be done')
-    const found = bestFit(text, candidates())
+    const found = bestFit(text, candidates(tests))
     if (!found) throw new No('nobody here can take a job now', 409)
     return found
   }
+  /** Who here is good at something, the best first, by the same rule. Those who take no jobs are looked at too. */
+  async function skilled(q: unknown): Promise<unknown> {
+    if (typeof q !== 'string' || !q.trim() || q.length > 200) throw new No('say in a few words what they should be good at')
+    const [tests, far] = await Promise.all([c.tests(), c.afar()]), able = new Set(jobs().able().map((l) => l.creature)), ids: (number | string)[] = []
+    // numbers of their own while they are compared: one on a paired host is known by a text
+    const all = c.people.ids().flatMap((id): Candidate[] => {
+      const life = c.people.life(id)
+      return !life || life.copy ? [] : [{ ...candidate({ creature: id, life: life.id }, tests), id: ids.push(id) - 1 }]
+    })
+    for (const f of far) if (f.knows) all.push({ id: ids.push(f.id) - 1, name: f.name, paused: f.paused, open: 0, did: [], knows: f.knows })
+    const found = goodAt(q, all)
+    if (!found) throw new No('say in a word or two what they should be good at, such as contracts')
+    return { found: found.map((g: Good) => ({ ...g, id: ids[g.id]!, job: able.has(ids[g.id] as number) })), looked: all.length, unread: far.filter((f) => !f.knows).map(({ id, name }) => ({ id, name })) }
+  }
   /** `who: "fit"` leaves the choice to the app. */
-  const chosen = (b: Record<string, unknown>, text: () => unknown): [Record<string, unknown>, string | null] => {
+  const chosen = (b: Record<string, unknown>, text: () => unknown, tests: Marks): [Record<string, unknown>, string | null] => {
     if (b.who !== FIT) return [b, null]
-    const f = fit(text())
+    const f = fit(text(), tests)
     return [{ ...b, who: f.id }, f.why.text]
   }
   /** In plain lines: what it says of how it did it, and what the record shows. */
@@ -73,7 +93,7 @@ export function jobRoutes(c: JobContext) {
     }
   }
 
-  type Does = [string, (b: Record<string, unknown>) => JobView | { id: number }]
+  type Does = [string, (b: Record<string, unknown>, tests: Marks) => JobView | { id: number }]
   async function answer(req: IncomingMessage, at: string, q: URLSearchParams): Promise<unknown> {
     const method = req.method ?? 'GET', all = jobs()
     const [, jid, word = ''] = /^\/(\d{1,12})(?:\/([a-z-]{1,12}))?$/.exec(at) ?? []
@@ -87,11 +107,11 @@ export function jobRoutes(c: JobContext) {
     if (req.headers.origin === undefined) throw new No('cross-origin request refused', 403)
     const body = async () => { try { return obj(await c.readBody(req)) } catch (err) { throw new No((err as Error).message) } }
     // changes nothing: asked while the owner writes
-    if (method === 'POST' && at === '/fit') return { ok: true, fit: fit((await body()).text) }
+    if (method === 'POST' && at === '/fit') return { ok: true, fit: fit((await body()).text, await c.tests()) }
     const does = (): Does | null => {
-      if (at === '') return method === 'POST' ? ['given', (b) => all.give(...chosen(b, () => b.text))] : null
+      if (at === '') return method === 'POST' ? ['given', (b, t) => all.give(...chosen(b, () => b.text, t))] : null
       if (!jid) return null
-      if (word === '') return method === 'PATCH' ? ['changed', (b) => all.change(id, ...chosen(b, () => b.text ?? all.get(id).text))] : method === 'DELETE' ? ['removed', () => all.remove(id)] : null
+      if (word === '') return method === 'PATCH' ? ['changed', (b, t) => all.change(id, ...chosen(b, () => b.text ?? all.get(id).text, t))] : method === 'DELETE' ? ['removed', () => all.remove(id)] : null
       if (method !== 'POST') return null
       const one: Record<string, Does[1]> = { answer: (b) => all.answer(id, b), again: (b) => all.again(id, b), good: () => all.good(id), 'take-back': () => all.takeBack(id), undo: () => all.undo(id), pause: () => all.pause(id), go: () => all.goOn(id), stop: () => all.stop(id), seen: () => all.see(id) }
       return Object.hasOwn(one, word) ? [word, one[word]!] : null
@@ -99,13 +119,15 @@ export function jobRoutes(c: JobContext) {
     const d = does()
     if (!d) throw new No('not found', 404)
     const b = method === 'DELETE' ? {} : await body()
-    return { ok: true, job: logged(d[0], jid ? id : null, () => d[1](b)) }
+    const tests: Marks = b.who === FIT ? await c.tests() : new Map()
+    return { ok: true, job: logged(d[0], jid ? id : null, () => d[1](b, tests)) }
   }
 
   return {
     async route(req: IncomingMessage, res: ServerResponse, path: string, q: URLSearchParams): Promise<boolean> {
-      if (path !== '/api/jobs' && !path.startsWith('/api/jobs/')) return false
-      try { c.json(res, 200, await answer(req, path.slice('/api/jobs'.length), q)) } catch (err) {
+      const skills = path === '/api/skills' && req.method === 'GET'
+      if (!skills && path !== '/api/jobs' && !path.startsWith('/api/jobs/')) return false
+      try { c.json(res, 200, skills ? await skilled(q.get('q')) : await answer(req, path.slice('/api/jobs'.length), q)) } catch (err) {
         if (!(err instanceof No)) { console.error('web: jobs', err); c.json(res, 500, { ok: false, error: 'the jobs failed; the log has the details' }) } else c.json(res, err.status, { ok: false, error: err.message, ...err.more })
       }
       return true
@@ -115,9 +137,9 @@ export function jobRoutes(c: JobContext) {
     /** The owner's words to a question, or to why it can't be done. */
     answer: (job: number, b: Record<string, unknown>) => logged('answer', job, () => jobs().answer(job, b)),
     /** The best few for something that more than one works on, the best first. */
-    fits(text: string, many: number): Fit[] {
+    async fits(text: string, many: number): Promise<Fit[]> {
       const out: Fit[] = []
-      for (let left = candidates(); out.length < many;) {
+      for (let left = candidates(await c.tests()); out.length < many;) {
         const f = bestFit(text, left)
         if (!f) break
         out.push(f)

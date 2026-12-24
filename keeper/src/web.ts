@@ -24,6 +24,8 @@ import { cleanName } from './brain-as.ts'
 import { chatRoutes } from './web-chat.ts'
 import { Afar, readTalk, withAfar } from './afar.ts'
 import { jobRoutes, type JobRoutes } from './web-jobs.ts'
+import type { Tested } from './job-fit.ts'
+import { reachOf } from './reach.ts'
 import { projectRoutes, type TeamProjects } from './web-projects.ts'
 import { hasTopics, scanOf, USED_AT, goesAt } from './scan.ts'
 import type { Feelings, Felt } from './ties.ts'
@@ -1775,6 +1777,8 @@ function makeSite(o: SiteOptions) {
       if (path === '/api/models/free' && ownModels) return freeModel(req, res, 'get')
       if (path === '/api/shared-accounts' && ownModels) return sharedList(res)
       if (path === '/api/creature/model') return modelNow(res)
+      // for the observatory it is paired with, which looks for who is good at something
+      if (path === '/api/knows') return json(res, 200, { knows: knowsNow() })
       if (path === '/api/lives') return json(res, 200, { lives: livesView() })
       const lr = /^\/api\/lives\/(\d+)\/(review|download|pictures|picture|canvas|canvas\/picture)$/.exec(path)
       if (lr) {
@@ -2088,6 +2092,7 @@ function makeSite(o: SiteOptions) {
     const b = brain((db) => ({
       last: db.prepare(`SELECT started_at AS startedAt, ended_at AS endedAt, note, ${hasTitle(db) ? 'title' : 'NULL'} AS title, ${hasKind(db) ? 'kind' : 'NULL'} AS kind, next_wake_at AS nextWakeAt FROM wakes ORDER BY id DESC LIMIT 1`).get() as Row | undefined,
       mood: (db.prepare('SELECT label FROM mood ORDER BY at DESC, id DESC LIMIT 1').get() as { label: string } | undefined)?.label ?? null,
+      aliveAt: Number(db.prepare("SELECT value FROM state WHERE key = 'aliveAt'").get()?.value) || null,
       said: (db.prepare("SELECT max(id) AS id FROM messages WHERE direction = 'out'").get() as { id: number | null }).id ?? 0,
     }))
     const last = b?.last
@@ -2099,6 +2104,7 @@ function makeSite(o: SiteOptions) {
       state: c?.state ?? 'empty', day: c?.day ?? null, ...(c?.colours ? { colours: c.colours } : {}),
       /** for a page over many: how it rests, until when, and whether it waits for its person */
       paused: c !== null && c.state !== 'dead' && pausedNow(), onCall: onCallNow(), longSleep: last?.kind === 'sleep', nextWakeAt: (last?.nextWakeAt as number | undefined) ?? null,
+      /** when a word from its person reaches it */ reach: c === null || c.state === 'dead' ? null : reachOf({ day: day(), onCall: onCallNow(), alone: c.mode === 'alone', aliveAt: b?.aliveAt ?? null }, now()),
     }
   }
 
@@ -2292,7 +2298,8 @@ function makeSite(o: SiteOptions) {
   }
 
   /** What it holds to be true, likes, can do, and whom and what it knows: the strongest of it. */
-  const knows = (): string[] => brain((db) => (db.prepare("SELECT substr(text, 1, 300) AS text FROM nodes WHERE archived = 0 AND kind IN ('belief', 'preference', 'skill', 'person', 'project') ORDER BY strength DESC, id DESC LIMIT 400").all() as { text: string }[]).map((r) => r.text)) ?? []
+  const knows = (): string[] => knowsNow() ?? []
+  const knowsNow = (): string[] | null => brain((db) => (db.prepare("SELECT substr(text, 1, 300) AS text FROM nodes WHERE archived = 0 AND kind IN ('belief', 'preference', 'skill', 'person', 'project') ORDER BY strength DESC, id DESC LIMIT 400").all() as { text: string }[]).map((r) => r.text))
   /** What changed on its mind in wakes in which it read on the boards; `since`: when this life began. The log is read once. */
   const boardReads = { since: -1, to: 0, at: 0, seq: -1, reads: new Map() as BoardReads, came: [] as Came[] }
   function cameOfBoards(since: number): Came[] {
@@ -2515,14 +2522,28 @@ export function startWeb(o: WebOptions): Promise<Web> {
   }) : undefined
   if (fed && chat && afar) fed.fed.told = chat.fromHost
   const work: TeamProjects | undefined = chat ? projectRoutes({
-    day: (id) => siteOf(id)?.day() ?? null, paces: () => jobs?.paces() ?? [], fits: (text, many) => jobs?.fits(text, many) ?? [],
+    day: (id) => siteOf(id)?.day() ?? null, paces: () => jobs?.paces() ?? [], fits: async (text, many) => await jobs?.fits(text, many) ?? [],
     projectsDb: join(dirname(o.boardDb!), 'projects.db'), now: o.clock ?? systemNow, people, chat: chat.chat, json: say, readBody,
     log: (payload) => { try { o.log.append({ at: (o.clock ?? systemNow)(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } },
   }) : undefined
   const howOf = (id: number) => { const p = place(id); return howIs(p?.brain ?? '', p !== null && existsSync(join(dirname(p.brain), 'control', 'pause')), (o.clock ?? systemNow)()) }
+  /** How each did in its tests, last. The helper keeps them; without its answer nobody was tested. */
+  const testMarks = async (): Promise<Map<number, Tested[]>> => {
+    const r = await o.send({ do: 'trial-progress' }).catch(() => null)
+    return new Map((r?.ok ? r.trial?.progress ?? [] : []).map((p) => [p.creature, p.tests.map((t) => ({ name: t.name, about: t.about, right: t.now.right, of: t.now.of }))]))
+  }
+  /** What those on paired hosts know, as their hosts say it. One that is away, or from before this, says nothing. */
+  const farMinds = () => Promise.all((fed?.fed.creatures() ?? []).filter((c) => c.alive === true && !c.copy).map(async (c) => {
+    let knows: string[] | null = null
+    try {
+      const r = await fed!.fed.request(c.host, 'GET', `/api/c/${c.id.split(':')[1]}/knows`, { accept: 'application/json' }, undefined, 5000), v = obj(JSON.parse((await r.body()).toString('utf8'))).knows
+      if (r.status === 200 && Array.isArray(v)) knows = v.filter((x): x is string => typeof x === 'string').slice(0, 400).map((x) => x.slice(0, 300))
+    } catch { /* it can't be reached */ }
+    return { id: c.id, name: typeof c.name === 'string' ? c.name : null, paused: c.paused === true, knows }
+  }))
   const jobs: JobRoutes | undefined = chat ? jobRoutes({
     jobsDb: join(dirname(o.boardDb!), 'jobs.db'), now: o.clock ?? systemNow, people, chat: chat.chat, json: say, readBody, zone: o.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
-    how: howOf, knows: (id) => siteOf(id)?.knows() ?? [], did: (id, from, to) => siteOf(id)?.didBetween(from, to) ?? null,
+    how: howOf, knows: (id) => siteOf(id)?.knows() ?? [], tests: testMarks, afar: farMinds, did: (id, from, to) => siteOf(id)?.didBetween(from, to) ?? null,
     log: (payload) => { try { o.log.append({ at: (o.clock ?? systemNow)(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } },
   }) : undefined
   const boards = o.boardDb && o.keeperData ? societyRoutes({
