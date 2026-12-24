@@ -7,6 +7,7 @@ import { Refused } from './minds.ts'
 import { Invalid } from './settings.ts'
 import { DAYS, finds, held, lineOf, MAX_ACTS, natures, PLACES, QUESTIONS, readAct, readSetup, RULES, sameRules, shuffled, SIZES, told, type Deed, type Kind, type Part, type Setup, type Villager } from './village.ts'
 import { answerOfWork, compared, comparing, creaturesOf, fair, isReady, namesOf, paperOf, people, planOf, readTask, realOf, readWork, resultOf, roundsOf, tableOfWork, TASK_FORM, togetherWork, toldWork, verdictOf, type Fair, type LookAt, type Real, type Result, type Round, type TaskSetup, type Verdict, type WorkAnswer, type WorkDeed, type WorkKind, type WorkTogether } from './task-try.ts'
+import { cutPayload, cutter, sameWords, type Words } from './words.ts'
 import type { Asked } from './trial-marks.ts'
 import { answerOf, chapters, factsOf, table, together, whole, type Answer, type Chapter } from './village-story.ts'
 
@@ -85,12 +86,12 @@ const flag = (v: unknown, what: string): boolean => { if (v !== undefined && typ
 export function makeExperiments(file: string, h: ExperimentHost) {
   const db = new DatabaseSync(file)
   try { chmodSync(file, 0o600) } catch { /* not ours to change */ }
-  db.exec(`PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;
+  db.exec(`PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;
     CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY AUTOINCREMENT, series INTEGER NOT NULL, no INTEGER NOT NULL, chk INTEGER NOT NULL, setup TEXT NOT NULL, seed INTEGER NOT NULL, state TEXT NOT NULL, stop INTEGER NOT NULL DEFAULT 0, why TEXT,
       held TEXT, held_until INTEGER, made INTEGER NOT NULL, began INTEGER, ended INTEGER, day INTEGER NOT NULL DEFAULT 0, part TEXT NOT NULL DEFAULT 'morning', keep_until INTEGER, free INTEGER NOT NULL, share REAL NOT NULL);
     CREATE TABLE IF NOT EXISTS members (run INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE, village INTEGER NOT NULL, n INTEGER NOT NULL, name TEXT NOT NULL, of_creature INTEGER, of_name TEXT, nature TEXT, creature INTEGER, life INTEGER,
       state TEXT NOT NULL DEFAULT 'next', tries INTEGER NOT NULL DEFAULT 0, turn TEXT, sent INTEGER, came INTEGER, PRIMARY KEY (run, village, n));
-    /* what happened: nothing in it is ever changed */
+    /* what happened: nothing in it is ever changed, but for the words of a memory that is deleted for good */
     CREATE TABLE IF NOT EXISTS deeds (id INTEGER PRIMARY KEY AUTOINCREMENT, run INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE, day INTEGER NOT NULL, part TEXT NOT NULL, at INTEGER NOT NULL, village INTEGER NOT NULL, kind TEXT NOT NULL, who INTEGER NOT NULL,
       to_n INTEGER, amount INTEGER, words TEXT);
     CREATE INDEX IF NOT EXISTS deeds_run ON deeds(run);
@@ -103,6 +104,9 @@ export function makeExperiments(file: string, h: ExperimentHost) {
   // a birth that this helper had just begun when it stopped: nobody knows its place, so another is made
   run("UPDATE members SET state = 'next' WHERE state = 'coming' AND creature IS NULL")
 
+  /** wordings of memories that were deleted since this began: a copy can still say one until it is out of its own mind too */
+  let deleted: Words[] = [], cut = (s: string): string => s
+
   const runOf = (id: unknown): Run => { const r = typeof id === 'number' && Number.isInteger(id) ? one<Run>('SELECT * FROM runs WHERE id = ?', id) : undefined; if (!r) throw new Refused(404, 'no such experiment'); return r }
   const setupOf = (r: Run) => JSON.parse(r.setup) as Setup
   const isTask = (s: Setup | TaskSetup): s is TaskSetup => 'kind' in s
@@ -112,8 +116,9 @@ export function makeExperiments(file: string, h: ExperimentHost) {
   const deedsOf = (r: number) => all<Deed>('SELECT id, day, part, at, village, kind, who, to_n AS "to", amount, words FROM deeds WHERE run = ? ORDER BY id', r)
   const workOf = (r: number) => deedsOf(r) as unknown as WorkDeed[]
   const wrote = (r: Run, m: { village: number; n: number }, kind: Kind | WorkKind, part: Part, x: { to?: number | null; amount?: number; words?: string | null; day?: number } = {}) =>
-    run('INSERT INTO deeds (run, day, part, at, village, kind, who, to_n, amount, words) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', r.id, x.day ?? r.day, part, h.now(), m.village, kind, m.n, x.to ?? null, x.amount ?? null, x.words ?? null)
+    run('INSERT INTO deeds (run, day, part, at, village, kind, who, to_n, amount, words) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', r.id, x.day ?? r.day, part, h.now(), m.village, kind, m.n, x.to ?? null, x.amount ?? null, typeof x.words === 'string' ? cut(x.words) : null)
   const put = (m: Member, to: Partial<Member>) => { Object.assign(m, to); const k = Object.keys(to); run(`UPDATE members SET ${k.map((x) => `${x} = ?`).join(', ')} WHERE run = ? AND village = ? AND n = ?`, ...(Object.values(to) as V[]), m.run, m.village, m.n) }
+  const cutIn = (json: string) => cutPayload(json, cut) ?? json
   const change = (r: Run, to: Partial<Run>) => { Object.assign(r, to); const k = Object.keys(to); run(`UPDATE runs SET ${k.map((x) => `${x} = ?`).join(', ')} WHERE id = ?`, ...(Object.values(to) as V[]), r.id) }
   const isOver = (r: Pick<Run, 'state'>) => r.state === 'done' || r.state === 'stopped' || r.state === 'failed'
 
@@ -383,7 +388,7 @@ export function makeExperiments(file: string, h: ExperimentHost) {
     const papers = papersOf(workOf(r.id)), names = members(r.id).flatMap((m) => [m.name, ...(m.of_name ? [m.of_name] : [])])
     if (papers[0] !== null && papers[1] !== null) for (let { looks, tries } = looksOf(r.id); looks.length < LOOKS;) {
       const first = ((r.seed + looks.length) % 2) as 0 | 1
-      const keep = () => run('INSERT INTO checks (run, looks, tries) VALUES (?, ?, ?) ON CONFLICT (run) DO UPDATE SET looks = excluded.looks, tries = excluded.tries', r.id, JSON.stringify(looks), tries)
+      const keep = () => run('INSERT INTO checks (run, looks, tries) VALUES (?, ?, ?) ON CONFLICT (run) DO UPDATE SET looks = excluded.looks, tries = excluded.tries', r.id, cutIn(JSON.stringify(looks)), tries)
       try { looks.push(compared(await h.ask(s.judge, { ...comparing(s, papers as [string, string], names, first), atMost: CHECK.atMost! }), s.better.length, first)); keep() } catch (err) {
         const why = err instanceof Refused || err instanceof Invalid ? err.message : 'the model did not answer'
         // no money is nobody's mistake: it is asked again when there may be some
@@ -563,6 +568,17 @@ export function makeExperiments(file: string, h: ExperimentHost) {
   }
   /** Whether it lives in an experiment now: nobody else has to do with it. */
   const has = (creature: number) => one("SELECT 1 FROM members WHERE creature = ? AND state IN ('here', 'coming')", creature) !== undefined
-  return { handle, tick, has, close: () => db.close() }
+  /** A memory was deleted for good: its words go from all that copies wrote and said, and from what was found in their results. What the
+   *  person wrote in a task stays, and so does who did what. */
+  function forget(words: Words[]): void {
+    deleted = sameWords([...deleted, ...words]); cut = cutter(deleted)
+    once(() => {
+      for (const d of all<{ id: number; words: string }>('SELECT id, words FROM deeds WHERE words IS NOT NULL')) { const now = cut(d.words); if (now !== d.words) run('UPDATE deeds SET words = ? WHERE id = ?', now, d.id) }
+      for (const c of all<{ run: number; looks: string }>('SELECT run, looks FROM checks')) { const now = cutIn(c.looks); if (now !== c.looks) run('UPDATE checks SET looks = ? WHERE run = ?', now, c.run) }
+    })
+    // else they stay in the file beside it
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+  }
+  return { handle, tick, has, forget, close: () => db.close() }
 }
 export type Experiments = ReturnType<typeof makeExperiments>
